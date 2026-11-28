@@ -1,7 +1,8 @@
 {
-  "name": "Auris — lecteur audiophile",
+  "name": "Auris — self-hosted music server (bit-perfect, alternative à Volumio)",
   "short_name": "Auris",
-  "description": "Lecteur audiophile local : bibliothèque, radios web, lecture bit-perfect.",
+  "description": "Self-hosted music server & bit-perfect player : bibliothèque NAS, DAC USB jusqu'au DSD256, API Subsonic + MPD, radios web. Alternative à Volumio, moOde, Navidrome, Roon.",
+  "categories": ["music", "utilities"],
   "lang": "fr",
   "start_url": "/?source=pwa",
   "scope": "/",
