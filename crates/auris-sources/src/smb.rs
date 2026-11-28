@@ -9,6 +9,7 @@ use std::io::{Read, Seek, SeekFrom};
 use std::sync::mpsc::{channel, Receiver, Sender, SyncSender};
 use std::sync::Arc;
 use std::thread::JoinHandle;
+use std::time::Duration;
 
 use async_trait::async_trait;
 use auris_core::{is_audio_file, AurisError, BrowseEntry, Result, Source, SourceKind};
@@ -16,6 +17,30 @@ use auris_core::{is_audio_file, AurisError, BrowseEntry, Result, Source, SourceK
 use crate::{make_uri, SeekRead, SourceBackend};
 
 const MAX_READ: u32 = 512 * 1024;
+/// Timeout de connexion TCP/SMB (le NAS ne répond pas : éteint, veille...).
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+/// Timeout de chaque opération I/O SMB (list, open, read_at, write...).
+const IO_TIMEOUT: Duration = Duration::from_secs(30);
+/// Timeout côté appelant (thread lecteur) : un peu plus long que le timeout
+/// I/O interne. Sans ça, un serveur mort bloque le thread de lecture — et
+/// l'UI — indéfiniment.
+const CALL_TIMEOUT: Duration = Duration::from_secs(45);
+
+/// Exécute une opération SMB avec timeout : un NAS en veille ou planté ne
+/// doit pas bloquer le worker (et donc toutes les lectures) indéfiniment.
+async fn io<T, F>(timeout: Duration, what: String, fut: F) -> Result<T>
+where
+    F: std::future::Future<Output = std::result::Result<T, smb2::Error>>,
+{
+    match tokio::time::timeout(timeout, fut).await {
+        Ok(Ok(v)) => Ok(v),
+        Ok(Err(e)) => Err(AurisError::Network(format!("{what}: {e}"))),
+        Err(_) => Err(AurisError::Network(format!(
+            "{what}: délai dépassé (timeout {} s) — le serveur SMB ne répond plus (NAS éteint ou en veille ?)",
+            timeout.as_secs()
+        ))),
+    }
+}
 
 enum Job {
     List {
@@ -62,6 +87,18 @@ struct Worker {
     _handle: JoinHandle<()>,
 }
 
+/// Reçoit la réponse d'un job avec timeout : si le worker est bloqué ou mort,
+/// le thread appelant (lecture audio) ne doit pas attendre indéfiniment.
+fn recv_res<T>(rx: Receiver<Result<T>>) -> Result<T> {
+    match rx.recv_timeout(CALL_TIMEOUT) {
+        Ok(r) => r,
+        Err(_) => Err(AurisError::Network(format!(
+            "pas de réponse du worker SMB depuis {} s (worker bloqué ou mort — NAS éteint/veille ?)",
+            CALL_TIMEOUT.as_secs()
+        ))),
+    }
+}
+
 impl Worker {
     fn spawn(
         host: &str,
@@ -96,8 +133,7 @@ impl Worker {
         self.tx
             .send(Job::List { path, tx })
             .map_err(|_| AurisError::Network("worker smb mort".into()))?;
-        rx.recv()
-            .map_err(|_| AurisError::Network("worker smb mort".into()))?
+        recv_res(rx)
     }
 
     fn call_open(&self, path: String) -> Result<(u64, u64)> {
@@ -105,8 +141,7 @@ impl Worker {
         self.tx
             .send(Job::Open { path, tx })
             .map_err(|_| AurisError::Network("worker smb mort".into()))?;
-        rx.recv()
-            .map_err(|_| AurisError::Network("worker smb mort".into()))?
+        recv_res(rx)
     }
 
     fn call_read(&self, handle: u64, offset: u64, len: u32) -> Result<Vec<u8>> {
@@ -119,8 +154,7 @@ impl Worker {
                 tx,
             })
             .map_err(|_| AurisError::Network("worker smb mort".into()))?;
-        rx.recv()
-            .map_err(|_| AurisError::Network("worker smb mort".into()))?
+        recv_res(rx)
     }
 
     fn call_close(&self, handle: u64) {
@@ -132,8 +166,7 @@ impl Worker {
         self.tx
             .send(Job::OpenWrite { path, tx })
             .map_err(|_| AurisError::Network("worker smb mort".into()))?;
-        rx.recv()
-            .map_err(|_| AurisError::Network("worker smb mort".into()))?
+        recv_res(rx)
     }
 
     fn call_write_chunk(&self, handle: u64, data: Vec<u8>) -> Result<()> {
@@ -141,8 +174,7 @@ impl Worker {
         self.tx
             .send(Job::WriteChunk { handle, data, tx })
             .map_err(|_| AurisError::Network("worker smb mort".into()))?;
-        rx.recv()
-            .map_err(|_| AurisError::Network("worker smb mort".into()))?
+        recv_res(rx)
     }
 
     fn call_finish_write(&self, handle: u64) -> Result<u64> {
@@ -150,8 +182,7 @@ impl Worker {
         self.tx
             .send(Job::FinishWrite { handle, tx })
             .map_err(|_| AurisError::Network("worker smb mort".into()))?;
-        rx.recv()
-            .map_err(|_| AurisError::Network("worker smb mort".into()))?
+        recv_res(rx)
     }
 
     fn call_close_write(&self, handle: u64) {
@@ -163,8 +194,7 @@ impl Worker {
         self.tx
             .send(Job::Mkdir { path, tx })
             .map_err(|_| AurisError::Network("worker smb mort".into()))?;
-        rx.recv()
-            .map_err(|_| AurisError::Network("worker smb mort".into()))?
+        recv_res(rx)
     }
 }
 
@@ -187,10 +217,16 @@ fn run_worker(
         }
     };
     rt.block_on(async move {
-        let mut client = match smb2::connect(addr, user, password).await {
+        let mut client = match io(
+            CONNECT_TIMEOUT,
+            format!("connexion {addr}"),
+            smb2::connect(addr, user, password),
+        )
+        .await
+        {
             Ok(c) => c,
             Err(e) => {
-                tracing::error!("smb: connexion {addr}: {e}");
+                tracing::error!("smb: {e}");
                 let msg = friendly_connect_error(&e.to_string());
                 // Repond l'erreur a tous les jobs restants.
                 while let Ok(job) = rx.recv() {
@@ -199,12 +235,18 @@ fn run_worker(
                 return;
             }
         };
-        let mut tree = match client.connect_share(share).await {
+        let mut tree = match io(
+            CONNECT_TIMEOUT,
+            format!("partage {share}"),
+            client.connect_share(share),
+        )
+        .await
+        {
             Ok(t) => t,
             Err(e) => {
-                tracing::error!("smb: partage {share}: {e}");
+                tracing::error!("smb: {e}");
                 while let Ok(job) = rx.recv() {
-                    respond_err(job, format!("partage SMB {share} inaccessible: {e}"));
+                    respond_err(job, e.to_string());
                 }
                 return;
             }
@@ -216,21 +258,23 @@ fn run_worker(
             match job {
                 Job::List { path, tx } => {
                     let full = join_path(base_path, &path);
-                    let res = client
-                        .list_directory(&mut tree, &full)
-                        .await
-                        .map(|entries| {
-                            entries
-                                .into_iter()
-                                .map(|e| (e.name, e.size, e.is_directory))
-                                .collect::<Vec<_>>()
-                        });
-                    let _ =
-                        tx.send(res.map_err(|e| AurisError::Network(format!("list {full}: {e}"))));
+                    let res = io(
+                        IO_TIMEOUT,
+                        format!("list {full}"),
+                        client.list_directory(&mut tree, &full),
+                    )
+                    .await
+                    .map(|entries| {
+                        entries
+                            .into_iter()
+                            .map(|e| (e.name, e.size, e.is_directory))
+                            .collect::<Vec<_>>()
+                    });
+                    let _ = tx.send(res);
                 }
                 Job::Open { path, tx } => {
                     let full = join_path(base_path, &path);
-                    let res = async {
+                    let res = io(IO_TIMEOUT, format!("open {full}"), async {
                         let conn = client.connection_for(&tree)?;
                         let fr = smb2::client::stream::open_file_reader(
                             Arc::new(tree.clone()),
@@ -242,12 +286,10 @@ fn run_worker(
                         let id = next_id;
                         next_id += 1;
                         readers.insert(id, fr);
-                        Ok((id, size))
-                    }
+                        Ok::<(u64, u64), smb2::Error>((id, size))
+                    })
                     .await;
-                    let _ = tx.send(res.map_err(|e: smb2::Error| {
-                        AurisError::Network(format!("open {full}: {e}"))
-                    }));
+                    let _ = tx.send(res);
                 }
                 Job::ReadAt {
                     handle,
@@ -256,10 +298,14 @@ fn run_worker(
                     tx,
                 } => {
                     let res = match readers.get(&handle) {
-                        Some(fr) => fr
-                            .read_at(offset, len as u64)
+                        Some(fr) => {
+                            io(
+                                IO_TIMEOUT,
+                                "read_at".to_string(),
+                                fr.read_at(offset, len as u64),
+                            )
                             .await
-                            .map_err(|e| AurisError::Network(format!("read_at: {e}"))),
+                        }
                         None => Err(AurisError::Network("handle smb inconnu".into())),
                     };
                     let _ = tx.send(res);
@@ -269,7 +315,7 @@ fn run_worker(
                 }
                 Job::OpenWrite { path, tx } => {
                     let full = join_path(base_path, &path);
-                    let res = async {
+                    let res = io(IO_TIMEOUT, format!("open_write {full}"), async {
                         let conn = client.connection_for(&tree)?;
                         let w = smb2::client::stream::open_file_writer(
                             Arc::new(tree.clone()),
@@ -280,29 +326,23 @@ fn run_worker(
                         let id = next_id;
                         next_id += 1;
                         writers.insert(id, w);
-                        Ok(id)
-                    }
+                        Ok::<u64, smb2::Error>(id)
+                    })
                     .await;
-                    let _ = tx.send(res.map_err(|e: smb2::Error| {
-                        AurisError::Network(format!("open_write {full}: {e}"))
-                    }));
+                    let _ = tx.send(res);
                 }
                 Job::WriteChunk { handle, data, tx } => {
                     let res = match writers.get_mut(&handle) {
-                        Some(w) => w
-                            .write_chunk(&data)
-                            .await
-                            .map_err(|e| AurisError::Network(format!("write_chunk: {e}"))),
+                        Some(w) => {
+                            io(IO_TIMEOUT, "write_chunk".to_string(), w.write_chunk(&data)).await
+                        }
                         None => Err(AurisError::Network("handle smb write inconnu".into())),
                     };
                     let _ = tx.send(res);
                 }
                 Job::FinishWrite { handle, tx } => {
                     let res = match writers.remove(&handle) {
-                        Some(w) => w
-                            .finish()
-                            .await
-                            .map_err(|e| AurisError::Network(format!("finish_write: {e}"))),
+                        Some(w) => io(IO_TIMEOUT, "finish_write".to_string(), w.finish()).await,
                         None => Err(AurisError::Network("handle smb write inconnu".into())),
                     };
                     let _ = tx.send(res);
@@ -312,10 +352,12 @@ fn run_worker(
                 }
                 Job::Mkdir { path, tx } => {
                     let full = join_path(base_path, &path);
-                    let res = client
-                        .create_directory(&tree, &full)
-                        .await
-                        .map_err(|e| AurisError::Network(format!("mkdir {full}: {e}")));
+                    let res = io(
+                        IO_TIMEOUT,
+                        format!("mkdir {full}"),
+                        client.create_directory(&tree, &full),
+                    )
+                    .await;
                     let _ = tx.send(res);
                 }
             }
@@ -374,8 +416,9 @@ fn friendly_connect_error(raw: &str) -> String {
     raw.to_string()
 }
 
-/// Refuse les chemins relatifs qui sortiraient de la racine du partage.
-fn safe_rel(rel: &str) -> Result<String> {
+/// Refuse les chemins relatifs qui sortiraient de la racine du partage
+/// (anti path-traversal `../`). Pub pour être fuzzée (voir `fuzz/`).
+pub fn safe_rel(rel: &str) -> Result<String> {
     let rel = rel.trim_matches('/');
     for seg in rel.split('/') {
         if seg.is_empty() || seg == "." {

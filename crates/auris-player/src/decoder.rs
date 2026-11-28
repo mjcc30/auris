@@ -341,10 +341,7 @@ impl Decoder for PcmDecoder {
                     self.decoder.reset();
                     continue;
                 }
-                Err(e) => {
-                    tracing::debug!("pcm: next_packet erreur: {e}");
-                    return Ok(None);
-                }
+                Err(e) => return packet_error(e),
             }
         }
     }
@@ -363,6 +360,25 @@ impl Decoder for PcmDecoder {
             .map_err(|e| AurisError::Decode(format!("seek: {e}")))?;
         self.decoder.reset();
         Ok(())
+    }
+}
+
+/// Transforme une erreur de paquet symphonia en résultat de chunk. Une erreur
+/// I/O du flux (NAS éteint, câble tiré, timeout SMB/HTTP...) est fatale et
+/// remonte au moteur (message d'erreur + repli) au lieu de terminer la piste
+/// en silence — sauf l'EOF inattendu, qui est une fin de conteneur normale.
+/// Les autres erreurs de démuxage (paquet corrompu...) marquent la fin de
+/// piste comme avant.
+fn packet_error(e: SymError) -> Result<Option<ChunkData>> {
+    match e {
+        SymError::IoError(io) if io.kind() != std::io::ErrorKind::UnexpectedEof => {
+            tracing::warn!("pcm: erreur de lecture du flux: {io}");
+            Err(AurisError::Decode(format!("lecture du flux: {io}")))
+        }
+        other => {
+            tracing::debug!("pcm: next_packet erreur: {other}");
+            Ok(None)
+        }
     }
 }
 
@@ -604,6 +620,28 @@ mod tests {
         assert_eq!(m.isrc.as_deref(), Some("DEUM71800001"));
         assert_eq!(m.copyright.as_deref(), Some("© 2018"));
         assert_eq!(m.label.as_deref(), Some("DG"));
+    }
+
+    #[test]
+    fn erreur_io_reseau_est_fatale_mais_pas_l_eof() {
+        // NAS injoignable en cours de lecture -> l'erreur remonte (pas de
+        // fin de piste silencieuse qui ferait croire que le morceau est fini).
+        let e = SymError::IoError(std::io::Error::new(
+            std::io::ErrorKind::TimedOut,
+            "NAS injoignable",
+        ));
+        assert!(packet_error(e).is_err());
+        // EOF inattendu = fin de conteneur normale.
+        let e = SymError::IoError(std::io::Error::new(
+            std::io::ErrorKind::UnexpectedEof,
+            "eof",
+        ));
+        assert!(matches!(packet_error(e), Ok(None)));
+        // Paquet corrompu = fin de piste, comme avant.
+        assert!(matches!(
+            packet_error(SymError::DecodeError("corrompu")),
+            Ok(None)
+        ));
     }
 
     #[test]

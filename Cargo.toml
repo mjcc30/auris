@@ -41,7 +41,7 @@ symphonia = { version = "0.6", default-features = false, features = [
 # WavPack (.wv) : demuxer + decodeur purs Rust compatibles symphonia-core 0.6
 symphonia-codec-wavpack = "0.1.1"
 cpal = "0.18"
-ringbuf = "0.4"
+ringbuf = "0.5"
 bytemuck = "1"
 
 # stockage / sources

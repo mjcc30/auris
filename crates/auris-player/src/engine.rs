@@ -336,6 +336,10 @@ struct Engine {
     /// Dernière tentative de reconnexion après invalidation du flux exclusif
     /// (garde-fou anti-spam si le device meurt en boucle).
     exclusive_recover_at: Option<std::time::Instant>,
+    /// Watchdog anti-blocage : dernier échantillon sorti et son horodatage.
+    last_frames: u64,
+    last_frames_at: std::time::Instant,
+    stall_warned: bool,
     /// 0 = DAC local, 1 = « Jouer ici » (navigateur).
     out_mode: Arc<AtomicU8>,
     /// Mode WASAPI exclusif demandé (Windows, bit-perfect).
@@ -529,6 +533,42 @@ impl Engine {
             if let Some(uri) = uri {
                 self.start_track(uri, Some(pos));
             }
+        }
+    }
+
+    /// Watchdog anti-blocage : en lecture (hors flux live), si aucun échantillon
+    /// n'est sorti depuis 15 s, la source ou le décodeur est bloqué (NAS éteint,
+    /// câble tiré, read réseau qui pend...) — on avertit l'utilisateur au lieu
+    /// de laisser l'UI figée sur « lecture » à 0:00. Les sources réseau ont
+    /// désormais un timeout (voir auris-sources) : l'erreur remonte ensuite.
+    fn check_playback_stall(&mut self) {
+        let (status, is_live) = {
+            let st = self.state.read().unwrap();
+            (st.status, st.is_live)
+        };
+        let frames = self.frames_out.load(Ordering::SeqCst);
+        let now = std::time::Instant::now();
+        if status == PlayStatus::Playing && !is_live {
+            if frames != self.last_frames {
+                self.last_frames = frames;
+                self.last_frames_at = now;
+                self.stall_warned = false;
+            } else if !self.stall_warned
+                && now.duration_since(self.last_frames_at) > Duration::from_secs(15)
+            {
+                self.stall_warned = true;
+                tracing::warn!(
+                    "lecture bloquée: aucun échantillon depuis 15 s (source ou décodeur bloqué)"
+                );
+                self.publish_msg(
+                    "warning",
+                    "lecture bloquée — la source ne répond plus (NAS/réseau) ? Réessayez ou changez de piste.",
+                );
+            }
+        } else {
+            self.last_frames = frames;
+            self.last_frames_at = now;
+            self.stall_warned = false;
         }
     }
 
@@ -1482,6 +1522,7 @@ impl Engine {
                 }
             }
             self.maybe_recover_exclusive();
+            self.check_playback_stall();
             self.maybe_preload();
         }
     }
@@ -1582,6 +1623,9 @@ impl PlayerEngine {
             output: None,
             device_name: device,
             exclusive_recover_at: None,
+            last_frames: 0,
+            last_frames_at: std::time::Instant::now(),
+            stall_warned: false,
             out_mode: out_mode.clone(),
             browser_tx: browser_tx.clone(),
             browser_spec: browser_spec.clone(),

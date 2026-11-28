@@ -14,6 +14,21 @@ use auris_core::{AurisError, BrowseEntry, Result, Source};
 use crate::{SeekRead, SourceBackend};
 
 const CHUNK: u64 = 1024 * 1024; // read-ahead 1 Mo
+/// Timeout côté appelant (thread lecteur) : le client reqwest a déjà un
+/// timeout de 30 s, mais si le worker est bloqué/mort le `recv` ne doit pas
+/// attendre indéfiniment (sinon l'UI reste figée en « lecture »).
+const CALL_TIMEOUT: Duration = Duration::from_secs(45);
+
+/// Reçoit la réponse d'un job avec timeout (voir `smb::CALL_TIMEOUT`).
+fn recv_res<T>(rx: Receiver<Result<T>>) -> Result<T> {
+    match rx.recv_timeout(CALL_TIMEOUT) {
+        Ok(r) => r,
+        Err(_) => Err(AurisError::Network(format!(
+            "pas de réponse du worker HTTP depuis {} s (worker bloqué ou mort — serveur injoignable ?)",
+            CALL_TIMEOUT.as_secs()
+        ))),
+    }
+}
 
 enum Job {
     Open {
@@ -57,8 +72,7 @@ impl Worker {
                 tx,
             })
             .map_err(|_| AurisError::Network("worker http mort".into()))?;
-        rx.recv()
-            .map_err(|_| AurisError::Network("worker http mort".into()))?
+        recv_res(rx)
     }
 
     fn read_at(&self, handle: u64, offset: u64, len: u64) -> Result<Vec<u8>> {
@@ -71,8 +85,7 @@ impl Worker {
                 tx,
             })
             .map_err(|_| AurisError::Network("worker http mort".into()))?;
-        rx.recv()
-            .map_err(|_| AurisError::Network("worker http mort".into()))?
+        recv_res(rx)
     }
 
     fn close(&self, handle: u64) {
@@ -313,45 +326,52 @@ impl HttpSource {
         }
         let body = fetch_text(url).await?;
         let base_dir = url.rsplit_once('/').map(|(d, _)| d).unwrap_or(url);
-        let mut out = Vec::new();
-        let mut extinf: Option<String> = None;
-        for line in body.lines() {
-            let line = line.trim();
-            if line.is_empty() {
-                continue;
-            }
-            if let Some(rest) = line.strip_prefix("#EXTINF:") {
-                extinf = rest.split(',').nth(1).map(|s| s.trim().to_string());
-                continue;
-            }
-            if line.starts_with('#') {
-                continue;
-            }
-            let abs = if line.starts_with("http://") || line.starts_with("https://") {
-                line.to_string()
-            } else {
-                format!("{}/{}", base_dir, line.trim_start_matches('/'))
-            };
-            let name = extinf.take().unwrap_or_else(|| {
-                abs.rsplit('/')
-                    .next()
-                    .unwrap_or(&abs)
-                    .split('?')
-                    .next()
-                    .unwrap_or(&abs)
-                    .to_string()
-            });
-            out.push(BrowseEntry {
-                name,
-                uri: abs,
-                is_dir: false,
-                size: None,
-                format: None,
-                is_audio: true,
-            });
-        }
-        Ok(out)
+        Ok(parse_m3u(&body, base_dir))
     }
+}
+
+/// Parse un corps de playlist m3u/m3u8 en entrées de navigation. Fonction pure
+/// (fuzzée dans `fuzz/`). `base_dir` = URL du dossier de la playlist, pour
+/// résoudre les chemins relatifs.
+pub fn parse_m3u(body: &str, base_dir: &str) -> Vec<BrowseEntry> {
+    let mut out = Vec::new();
+    let mut extinf: Option<String> = None;
+    for line in body.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("#EXTINF:") {
+            extinf = rest.split(',').nth(1).map(|s| s.trim().to_string());
+            continue;
+        }
+        if line.starts_with('#') {
+            continue;
+        }
+        let abs = if line.starts_with("http://") || line.starts_with("https://") {
+            line.to_string()
+        } else {
+            format!("{}/{}", base_dir, line.trim_start_matches('/'))
+        };
+        let name = extinf.take().unwrap_or_else(|| {
+            abs.rsplit('/')
+                .next()
+                .unwrap_or(&abs)
+                .split('?')
+                .next()
+                .unwrap_or(&abs)
+                .to_string()
+        });
+        out.push(BrowseEntry {
+            name,
+            uri: abs,
+            is_dir: false,
+            size: None,
+            format: None,
+            is_audio: true,
+        });
+    }
+    out
 }
 
 async fn fetch_text(url: &str) -> Result<String> {
