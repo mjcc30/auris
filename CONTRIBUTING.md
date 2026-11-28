@@ -3,6 +3,17 @@
 Merci de votre intérêt. Ce projet suit une discipline stricte mais simple —
 elle tient en quatre règles : **commits conventionnels, TDD, couverture, revue**.
 
+## Signaler un bug (pour les utilisateurs comme pour les contributeurs)
+
+Ouvrez une [issue « Bug report » guidée](https://github.com/mjcc30/auris/issues/new?template=bug_report.yml)
+— ou le bouton **« Signaler un bug »** dans l'app (Réglages), qui pré-remplit
+version, OS et sortie audio. Voir [docs/BUG_REPORTING.md](docs/BUG_REPORTING.md)
+pour ce qui rend un rapport actionnable : étapes courtes de reproduction, logs
+(`AURIS_LOG=debug auris serve 2>&1 | tee auris.log`, ou Réglages → Journaux dans
+l'UI), version, OS, DAC, source et format du fichier. **Censurez toujours les
+identifiants** (mots de passe NAS, tokens) dans les logs joints.
+Faille de sécurité : [SECURITY.md](SECURITY.md), jamais d'issue publique.
+
 ## 1. Mise en place
 
 ```bash

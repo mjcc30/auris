@@ -1,0 +1,12 @@
+# Pas d'issue "blank" : passez par les formulaires guidés.
+blank_issues_enabled: false
+contact_links:
+  - name: Documentation
+    url: https://mjcc30.github.io/auris/
+    about: Consultez la doc (installation, sources, FAQ) avant de signaler un bug.
+  - name: Discussions (questions d'utilisation)
+    url: https://github.com/mjcc30/auris/discussions
+    about: Pour une question d'usage, pas un bug — discutez ici.
+  - name: Faille de sécurité
+    url: https://github.com/mjcc30/auris/blob/main/SECURITY.md
+    about: Divulgation privée uniquement — jamais d'issue publique pour une vulnérabilité.
