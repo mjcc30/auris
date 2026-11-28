@@ -6,6 +6,6 @@ fuzz_target!(|data: &[u8]| {
     if let Ok(r) = auris_sources::smb::safe_rel(&s) {
         // Invariant anti path-traversal : aucun segment ".." ne survit.
         assert!(!r.split('/').any(|seg| seg == ".."), "path traversal: {r}");
-        assert!(!r.contains('\') && !r.contains(':'));
+        assert!(!r.contains('\\') && !r.contains(':'));
     }
 });
