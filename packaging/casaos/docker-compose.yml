@@ -1,0 +1,48 @@
+# Auris — application custom CasaOS (#109).
+#
+# Importer dans CasaOS : Apps → « Custom App » → coller ce fichier (ou importer
+# ce dépôt comme source d'app). Les chemins /DATA/... sont les conventions
+# CasaOS ; adaptez-les à votre arborescence.
+
+name: auris
+
+services:
+  auris:
+    image: ghcr.io/mjcc30/auris:latest
+    container_name: auris
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    volumes:
+      - /DATA/AppData/auris/data:/data
+      - /DATA/Media/Music:/music:ro
+    devices:
+      - /dev/snd:/dev/snd
+    environment:
+      AURIS_DATA_DIR: /data
+      AURIS_PORT: "3000"
+      AURIS_AUTO_UPDATE: "false"
+      # AURIS_DEVICE: "hw:0,0"  # DAC hôte, voir `docker exec auris auris audio-devices`
+
+x-casaos:
+  architectures:
+    - amd64
+    - arm64
+  main: auris
+  category: Music
+  port_map: "3000"
+  title:
+    en: Auris
+    fr: Auris
+  description:
+    en: "Self-hosted music player: indexed local library, Subsonic API, bit-perfect local playback, web UI + PWA."
+    fr: "Lecteur de musique auto-hébergé : bibliothèque locale indexée, API Subsonic, lecture bit-perfect, UI web + PWA."
+  tagline:
+    en: "Your music, your server, bit-perfect."
+    fr: "Votre musique, votre serveur, en bit-perfect."
+  icon: https://raw.githubusercontent.com/mjcc30/auris/main/ui/public/icon-512.png
+  developer: mjcc30
+  website: https://github.com/mjcc30/auris
+  tips:
+    en: "Mount your music folder at /music and add it as a local source in the UI. /dev/snd gives bit-perfect playback on the host DAC."
+    fr: "Montez votre dossier musique dans /music et déclarez-le comme source locale dans l'UI. /dev/snd donne la lecture bit-perfect sur le DAC de l'hôte."

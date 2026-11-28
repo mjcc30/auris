@@ -1,0 +1,12 @@
+#!/bin/bash
+# Restauration Yunohost — Auris (#109).
+set -euo pipefail
+source "$(dirname "$0")/_common.sh"
+
+ynh_restore --src="$data_dir"
+ynh_restore --src="/etc/systemd/system/$service_name"
+ynh_restore --src="/etc/nginx/conf.d/$domain.d/$app.conf"
+
+chown -R "$app:$app" "$data_dir"
+systemctl daemon-reload
+systemctl restart "$service_name"

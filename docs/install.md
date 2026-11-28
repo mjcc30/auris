@@ -1,5 +1,54 @@
 # Installer Auris
 
+## Docker (recommandé pour un serveur / NAS)
+
+Image officielle multi-arch (amd64 + arm64) sur GHCR :
+
+```bash
+docker run -d --name auris -p 3000:3000 \
+  -v auris-data:/data -v /chemin/vers/ma/musique:/music:ro \
+  --device /dev/snd \
+  ghcr.io/mjcc30/auris:latest
+# puis ouvrir http://<hote>:3000
+```
+
+Ou avec l'exemple fourni à la racine du dépôt :
+
+```bash
+git clone https://github.com/mjcc30/auris.git && cd auris
+mkdir -p data music   # music = votre bibliothèque
+$EDITOR docker-compose.yml   # ajustez le chemin ./music
+ docker compose up -d
+```
+
+- `data` : persistance (bibliothèque indexée, playlists, réglages, partages).
+- `music` : bibliothèque musicale montée en lecture seule — à déclarer comme
+  source « local » dans l'UI (chemin `/music` dans le conteneur).
+- `/dev/snd` : accès au DAC de l'hôte pour la lecture bit-perfect (ALSA).
+  Sans ce device, retirez l'option : Auris pilote alors d'autres sorties
+  (DLNA, navigateur, multiroom).
+
+### CasaOS
+
+App custom prête à l'emploi : `packaging/casaos/docker-compose.yml`.
+CasaOS → Apps → Custom App → coller le compose (les labels `x-casaos` remplissent
+titre, description, icône et port_map automatiquement), puis ouvrir
+`http://<ip-casaos>:3000`. Voir `packaging/casaos/README.md`.
+
+### Yunohost
+
+Package Yunohost (schéma v2) dans `packaging/yunohost/` : le binaire de la
+release est déployé dans `/opt/auris`, servi par systemd en `127.0.0.1` et
+exposé par le nginx de Yunohost (WebSocket inclus pour le temps réel de l'UI).
+
+```bash
+sudo yunohost app install https://github.com/mjcc30/auris.git \
+  --args "domain=exemple.tld&path=/auris&is_public=false&admin=$USER"
+# puis ouvrir https://exemple.tld/auris
+```
+
+Voir `packaging/yunohost/README.md` (mise à jour des sha256 à chaque release).
+
 ## Raspberry Pi (clé en main)
 
 ```bash

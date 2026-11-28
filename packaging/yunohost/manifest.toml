@@ -1,0 +1,62 @@
+# Package Yunohost — Auris (#109)
+# Schéma packaging_format = 2 (Yunohost >= 11.2).
+#
+# ⚠️ Avant chaque release, mettre à jour :
+#   - `version` ci-dessous (0.1.0~ynh1 → ex. 0.2.0~ynh1)
+#   - les url + sha256 de [resources.sources.main] pour amd64 / arm64
+#     (sha256 : `curl -sL <url> | sha256sum` sur l'asset publié de la release)
+
+packaging_format = 2
+
+id = "auris"
+name = "Auris"
+version = "0.1.0~ynh1"
+
+maintainer = { name = "mjcc30", email = "mjcc30@users.noreply.github.com" }
+
+[description]
+en = "Self-hosted music player: indexed local library, Subsonic API, bit-perfect playback, web UI + PWA."
+fr = "Lecteur de musique auto-hébergé : bibliothèque locale indexée, API Subsonic, lecture bit-perfect, UI web + PWA."
+
+[requirements]
+yunohost = ">= 11.2"
+
+[arguments]
+install = [
+    { name = "domain", type = "domain" },
+    { name = "path", type = "path", default = "/" },
+    { name = "is_public", type = "boolean", default = false },
+    { name = "admin", type = "user" },
+]
+
+[resources]
+
+[resources.sources]
+
+[resources.sources.main]
+amd64.url = "https://github.com/mjcc30/auris/releases/download/v0.1.0/auris-x86_64-unknown-linux-gnu.tar.gz"
+amd64.sha256 = "REMPLACER_PAR_SHA256_AMD64"
+arm64.url = "https://github.com/mjcc30/auris/releases/download/v0.1.0/auris-aarch64-unknown-linux-gnu.tar.gz"
+arm64.sha256 = "REMPLACER_PAR_SHA256_ARM64"
+# autoupdate : asset de release GitHub (binaire précompilé)
+#   upstream = "https://github.com/mjcc30/auris"
+
+[resources.system_user]
+
+[resources.ports]
+web = { url = "/__PATH__" }
+
+[resources.apt]
+packages = ["ffmpeg", "alsa-utils", "libasound2"]
+
+[resources.services]
+
+[install]
+
+[remove]
+
+[upgrade]
+
+[backup]
+
+[restore]
