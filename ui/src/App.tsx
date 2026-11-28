@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { api, dopCarrier, fmtBytes, fmtMix, fmtTime, makeSource, type AlarmsInfo, type Album, type AppearanceSettings, type Artist, type ArtistDetail, type ArtistInfo, type AudioDevice, type AuthStatus, type BrowseEntry, type CamillaSettings, type CamillaStatusResponse, type CopyReport, type DopStatus, type Facets, type FavKind, type Favorites, type FavoritesResolved, type HistoryTrack, type InfosResponse, type InputDevice, type LibraryStats, type LyricsResponse, type MultiroomState, type MrGroup, type NetInterface, type PinKind, type Pins, type MountInfo, type Packs, type Playlist, type PluginInfo, type PlaylistDetail, type PlayerState, type PodcastEpisode, type PodcastFeed, type PodcastShow, type RadioEntry, type RadioList, type RecordStatus, type RipStatus, type DirCountry, type DirSection, type DirStation, type DirTag, type SearchResults, type Settings, type ShareLink, type SignalPath, type SmartField, type SmartOp, type SmartRule, type SmartRules, type Source, type SpotifySettings, type SpotStatus, type StorageInfo, type SystemInfo, type Track, type UpnpDevice } from "./api";
+import { api, dopCarrier, fmtBytes, fmtMix, fmtTime, makeSource, type AlarmsInfo, type Album, type AppearanceSettings, type Artist, type ArtistDetail, type ArtistInfo, type AudioDevice, type AuthStatus, type BrowseEntry, type CamillaSettings, type CamillaStatusResponse, type CopyReport, type DopStatus, type Facets, type FavKind, type Favorites, type FavoritesResolved, type HistoryTrack, type InfosResponse, type InputDevice, type LibraryStats, type ListenStats, type LyricsResponse, type MultiroomState, type MrGroup, type NetInterface, type PinKind, type Pins, type MountInfo, type Packs, type Playlist, type PluginInfo, type PlaylistDetail, type PlayerState, type PodcastEpisode, type PodcastFeed, type PodcastShow, type RadioEntry, type RadioList, type RecordStatus, type RipStatus, type DirCountry, type DirSection, type DirStation, type DirTag, type SearchResults, type Settings, type ShareLink, type SignalPath, type SmartField, type SmartOp, type SmartRule, type SmartRules, type Source, type SpotifySettings, type SpotStatus, type StorageInfo, type SystemInfo, type Track, type UpnpDevice } from "./api";
 import { Icon } from "./Icon";
 import { BrowserAudio } from "./browserAudio";
 import { loadLocalePack, setLocale, t } from "./i18n";
@@ -649,6 +649,60 @@ function Rail({ title, children }: { title: string; children: React.ReactNode })
   );
 }
 
+/// Stats d'écoute (#108) : top titres / artistes / albums sur la période choisie,
+/// calculés depuis l'historique d'écoute (`GET /api/listens/stats`).
+function ListenStats({ playTrack }: { playTrack: (t: Track) => void }) {
+  const [period, setPeriod] = useState<"7d" | "30d" | "all">("30d");
+  const [stats, setStats] = useState<ListenStats | null>(null);
+  useEffect(() => {
+    let dead = false;
+    api.listenStats(period, 8).then((s) => { if (!dead) setStats(s); }).catch(() => {});
+    return () => { dead = true; };
+  }, [period]);
+  if (!stats || stats.total === 0) return null;
+  return (
+    <section className="rail-sec">
+      <h2 style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+        {t("Stats d'écoute")}
+        <div className="seg">
+          {([["7d", t("7 j")], ["30d", t("30 j")], ["all", t("Tout")]] as const).map(([p, label]) => (
+            <button key={p} className={`seg-btn${period === p ? " active" : ""}`} onClick={() => setPeriod(p)}>{label}</button>
+          ))}
+        </div>
+      </h2>
+      <div className="stats-cols">
+        <div>
+          <h3>{t("Top titres")}</h3>
+          {stats.top_tracks.map((tr) => (
+            <div key={tr.id} className="stat-row" onClick={() => playTrack(tr)} title={t("Lire maintenant")}>
+              <span className="stat-name">{tr.title}<span className="dim"> — {tr.artist}</span></span>
+              <span className="badge">{cl(tr.count, "écoute", "écoutes")}</span>
+            </div>
+          ))}
+        </div>
+        <div>
+          <h3>{t("Top artistes")}</h3>
+          {stats.top_artists.map((a) => (
+            <div key={a.name} className="stat-row">
+              <span className="stat-name">{a.name}</span>
+              <span className="badge">{cl(a.count, "écoute", "écoutes")}</span>
+            </div>
+          ))}
+        </div>
+        <div>
+          <h3>{t("Top albums")}</h3>
+          {stats.top_albums.map((a) => (
+            <div key={`${a.artist}-${a.title}`} className="stat-row">
+              <span className="stat-name">{a.title}<span className="dim"> — {a.artist}</span></span>
+              <span className="badge">{cl(a.count, "écoute", "écoutes")}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
 /// Bouton cœur de favori (#68) : `on` = rempli. Le clic ne propage pas (cartes/ lignes cliquables).
 function FavHeart({ on, onToggle, title }: { on: boolean; onToggle: () => void; title?: string }) {
   return (
@@ -782,6 +836,7 @@ function Home({ state, sources, favs, onToggleFav, pins, onTogglePin, playTrack,
           ))}
         </Rail>
       )}
+      <ListenStats playTrack={playTrack} />
       {favAlbums.length > 0 && (
         <Rail title={t("Favoris")}>
           {favAlbums.slice(0, 14).map((a) => (
@@ -3097,6 +3152,8 @@ function SettingsView({ settings, updateSettings, say, refresh, packs, searchQ }
     updateSettings((s) => ({ ...s, sources: { ...s.sources, [k]: v } }));
   const setLastfm = <K extends keyof Settings["lastfm"]>(k: K, v: Settings["lastfm"][K]) =>
     updateSettings((s) => ({ ...s, lastfm: { ...s.lastfm, [k]: v } }));
+  const setLb = <K extends keyof Settings["listenbrainz"]>(k: K, v: Settings["listenbrainz"][K]) =>
+    updateSettings((s) => ({ ...s, listenbrainz: { ...s.listenbrainz, [k]: v } }));
   const setMb = <K extends keyof Settings["musicbrainz"]>(k: K, v: Settings["musicbrainz"][K]) =>
     updateSettings((s) => ({ ...s, musicbrainz: { ...s.musicbrainz, [k]: v } }));
 
@@ -3164,7 +3221,7 @@ function SettingsView({ settings, updateSettings, say, refresh, packs, searchQ }
   };
 
   const p = settings.playback, ap = settings.appearance, sy = settings.system, nw = settings.network, so = settings.sources;
-  const lf = settings.lastfm, mb = settings.musicbrainz;
+  const lf = settings.lastfm, lb = settings.listenbrainz, mb = settings.musicbrainz;
 
   const sections: { icon: string; title: string; rows: React.ReactNode[] }[] = [
     {
@@ -3568,6 +3625,37 @@ function SettingsView({ settings, updateSettings, say, refresh, packs, searchQ }
         show("MusicBrainz", "Fiche recording (sortie, label, tags, ISRC, note) dans l'onglet Infos") && (
           <SetRow key="mb" label="MusicBrainz" desc="API publique WS2 (1 req/s, cache 10 min) — enrichit l'onglet Infos de la lecture en cours">
             <Switch checked={mb.enabled} label="MusicBrainz" onChange={(v) => setMb("enabled", v)} />
+          </SetRow>
+        ),
+      ].filter(Boolean) as React.ReactNode[],
+    },
+    {
+      icon: "wave",
+      title: t("ListenBrainz"),
+      rows: [
+        show("ListenBrainz", "Scrobble automatique vers ListenBrainz (serveur public ou auto-hébergé)") && (
+          <SetRow key="lb-on" label="ListenBrainz" desc="Chaque morceau écouté au-delà du seuil (50 % ou 4 min) est envoyé à ListenBrainz (#108)">
+            <Switch checked={lb.enabled} label="ListenBrainz" onChange={(v) => setLb("enabled", v)} />
+          </SetRow>
+        ),
+        show("Token ListenBrainz", "User token du compte (listenbrainz.org/settings ou instance perso)") && (
+          <SetRow key="lb-token" label="Token ListenBrainz" desc="User token du compte — visible sur la page des réglages de votre instance ListenBrainz">
+            <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+              <input type="password" value={lb.user_token} placeholder="user token" style={{ width: 260 }}
+                onChange={(e) => setLb("user_token", e.target.value.trim())} />
+              <button className="btn ghost sm" disabled={!lb.user_token} onClick={async () => {
+                try {
+                  const r = await api.listenbrainzTest();
+                  say(`ListenBrainz connecté : ${r.user ?? "?"}`);
+                } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+              }}>Tester</button>
+            </div>
+          </SetRow>
+        ),
+        show("URL ListenBrainz", "Instance auto-hébergée (défaut : api.listenbrainz.org)") && (
+          <SetRow key="lb-url" label="URL ListenBrainz" desc="Laisser vide pour le serveur public ; ex. https://lb.mondomaine.tld pour une instance perso">
+            <input type="text" value={lb.base_url ?? ""} placeholder="https://api.listenbrainz.org" style={{ width: 260 }}
+              onChange={(e) => setLb("base_url", e.target.value.trim() || null)} />
           </SetRow>
         ),
       ].filter(Boolean) as React.ReactNode[],
