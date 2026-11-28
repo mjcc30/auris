@@ -350,6 +350,27 @@ async fn dispatch(state: &AppState, cmd: &str, args: &[String], out: &mut String
             eng.seek(secs);
             Ok(())
         }
+        "seekcur" => {
+            // seekcur <secondes> ; préfixe « + »/« - » = relatif à la position
+            // courante (utilisé notamment par Music Assistant).
+            let raw = arg(args, 0)?;
+            let parsed = |s: &str| s.parse::<f64>().map_err(|_| err(2, "secondes attendues"));
+            let st = eng.state();
+            let secs = if let Some(r) = raw.strip_prefix('+') {
+                st.position_secs + parsed(r)?
+            } else if let Some(r) = raw.strip_prefix('-') {
+                st.position_secs - parsed(r)?
+            } else {
+                parsed(raw)?
+            };
+            let max = if st.duration_secs > 0.0 {
+                st.duration_secs
+            } else {
+                f64::MAX
+            };
+            eng.seek(secs.clamp(0.0, max));
+            Ok(())
+        }
         "setvol" | "volume" => {
             let v: i64 = arg(args, 0)?
                 .parse()
@@ -419,6 +440,29 @@ async fn dispatch(state: &AppState, cmd: &str, args: &[String], out: &mut String
                 return Err(err(50, "id inconnu"));
             };
             eng.remove_queue_item(i);
+            Ok(())
+        }
+        "move" => {
+            let from = arg_usize(args, 0)?;
+            let to = arg_usize(args, 1)?;
+            let st = eng.state();
+            if from >= st.queue.len() || to >= st.queue.len() {
+                return Err(err(50, "index hors file"));
+            }
+            eng.move_queue_item(from, to);
+            Ok(())
+        }
+        "moveid" => {
+            let id = arg(args, 0)?;
+            let to = arg_usize(args, 1)?;
+            let st = eng.state();
+            let Some(from) = st.queue.iter().position(|t| t.id == id) else {
+                return Err(err(50, "id inconnu"));
+            };
+            if to >= st.queue.len() {
+                return Err(err(50, "index hors file"));
+            }
+            eng.move_queue_item(from, to);
             Ok(())
         }
         "playlistinfo" => {
@@ -603,6 +647,27 @@ async fn dispatch(state: &AppState, cmd: &str, args: &[String], out: &mut String
             Ok(())
         }
         "disableoutput" => Ok(()),
+        "toggleoutput" => {
+            let id: u32 = arg(args, 0)?
+                .parse()
+                .map_err(|_| err(2, "outputid attendu"))?;
+            let target = match id {
+                0 => OutputMode::Local,
+                1 => OutputMode::Browser,
+                _ => return Err(err(50, "outputid inconnu")),
+            };
+            let st = eng.state();
+            let next = if st.output_mode == target {
+                match target {
+                    OutputMode::Local => OutputMode::Browser,
+                    OutputMode::Browser => OutputMode::Local,
+                }
+            } else {
+                target
+            };
+            eng.set_output_mode(next);
+            Ok(())
+        }
         "idle" => Ok(()), // v1 : pas de notification push
         other => Err(err(5, format!("commande inconnue \"{other}\""))),
     }
@@ -631,6 +696,7 @@ const COMMANDS: &[&str] = &[
     "previous",
     "seek",
     "seekid",
+    "seekcur",
     "setvol",
     "volume",
     "repeat",
@@ -642,6 +708,8 @@ const COMMANDS: &[&str] = &[
     "addid",
     "delete",
     "deleteid",
+    "move",
+    "moveid",
     "playlistinfo",
     "plchanges",
     "plchangesposid",
@@ -656,6 +724,7 @@ const COMMANDS: &[&str] = &[
     "outputs",
     "enableoutput",
     "disableoutput",
+    "toggleoutput",
     "idle",
     "noidle",
 ];

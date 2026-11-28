@@ -189,10 +189,12 @@ MPD 0.24 pour clients tiers (Cantata, Mpdroid, MALP, mconnectHD…) : salutation
 par `OK` (ou `ACK [code@0] {cmd} msg`). Commandes : `ping`, `close`, `commands`,
 `notcommands`, `tagtypes`, `urlhandlers`, `status`, `currentsong`, `stats`,
 `play [pos]`, `playid`, `pause [0|1]`, `stop`, `next`, `previous`, `seek`, `seekid`,
-`setvol`, `volume`, `repeat`, `random`, `single`, `consume`, `clear`, `add`, `addid`,
-`delete`, `deleteid`, `playlistinfo`, `plchanges`, `listplaylists`, `listplaylist`,
-`listplaylistinfo`, `load`, `lsinfo`, `list`, `find`, `search`, `outputs`,
-`enableoutput`, `disableoutput`, `idle`, `noidle` (`idle` répond `OK` sans push en v1).
+`seekcur` (`+5`/`-5` relatifs — Home Assistant / Music Assistant, #110), `setvol`,
+`volume`, `repeat`, `random`, `single`, `consume`, `clear`, `add`, `addid`,
+`delete`, `deleteid`, `move`, `moveid`, `playlistinfo`, `plchanges`, `listplaylists`,
+`listplaylist`, `listplaylistinfo`, `load`, `lsinfo`, `list`, `find`, `search`,
+`outputs`, `enableoutput`, `disableoutput`, `toggleoutput`, `idle`, `noidle`
+(`idle` répond `OK` sans push en v1). Voir [Home Assistant & Music Assistant](home-assistant.md).
 
 ```bash
 printf 'status\nplaylistinfo\nplay 0\n' | nc <ip> 6600

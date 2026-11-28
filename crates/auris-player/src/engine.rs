@@ -43,6 +43,11 @@ pub enum Command {
     SetShuffle(bool),
     ClearQueue,
     RemoveQueueItem(usize),
+    /// Déplace la piste `from` vers la position `to` dans la file (MPD `move`).
+    MoveQueueItem {
+        from: usize,
+        to: usize,
+    },
     /// Joue la piste à l'index donné de la file (exposé pour socket.io #45).
     PlayQueueIndex(usize),
     SelectDevice(Option<String>),
@@ -734,6 +739,28 @@ impl Engine {
                         } else if qi > i {
                             st.queue_index = Some(qi - 1);
                         }
+                    }
+                }
+                drop(st);
+                let q = self.state.read().unwrap().queue.clone();
+                let _ = self.events.send(WsEvent::queue(&q));
+                self.publish();
+            }
+            Command::MoveQueueItem { from, to } => {
+                let mut st = self.state.write().unwrap();
+                if from < st.queue.len() && to < st.queue.len() && from != to {
+                    let t = st.queue.remove(from);
+                    st.queue.insert(to, t);
+                    if let Some(qi) = st.queue_index {
+                        st.queue_index = Some(if qi == from {
+                            to
+                        } else if from < qi && to >= qi {
+                            qi - 1
+                        } else if from > qi && to <= qi {
+                            qi + 1
+                        } else {
+                            qi
+                        });
                     }
                 }
                 drop(st);
@@ -1615,6 +1642,10 @@ impl PlayerEngine {
     }
     pub fn remove_queue_item(&self, i: usize) {
         self.send(Command::RemoveQueueItem(i));
+    }
+    /// Déplace la piste `from` vers la position `to` dans la file d'attente.
+    pub fn move_queue_item(&self, from: usize, to: usize) {
+        self.send(Command::MoveQueueItem { from, to });
     }
     /// Joue la piste à l'index `idx` de la file d'attente.
     pub fn play_queue_index(&self, idx: usize) {
