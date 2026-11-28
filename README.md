@@ -112,6 +112,7 @@ cocogitto), TDD (tests exigés avec le code), couverture minimale, revues de PR.
 Le board kanban et les labels sont décrits dans [docs/BOARD.md](docs/BOARD.md).
 
 Code of conduct : [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+Signaler un bug : [issue guidée](https://github.com/mjcc30/auris/issues/new?template=bug_report.yml) (ou bouton « Signaler un bug » dans Réglages) — voir [docs/BUG_REPORTING.md](docs/BUG_REPORTING.md).
 Signaler une faille : [SECURITY.md](SECURITY.md) (divulgation privée, pas d'issue publique).
 
 ## Licence

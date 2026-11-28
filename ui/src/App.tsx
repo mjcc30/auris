@@ -82,6 +82,18 @@ function shade(hex: string, amt: number): string {
 /// Applique thème / accent / fond au document (persisté côté backend).
 /// Un thème hors dark/light/system est un pack CSS servi par `/api/packs/theme/{id}.css`
 /// (embarqué ou déposé dans `<data-dir>/themes/`).
+/** URL d'une issue « Bug report » guidée, pré-remplie (version, OS, sortie audio). */
+function bugReportUrl(sys: SystemInfo | null): string {
+  const os = (sys?.os ?? "").toLowerCase();
+  const osOpt = os.includes("windows") ? "Windows 10/11"
+    : os.includes("macos") || os.includes("darwin") ? "macOS"
+    : os.includes("linux") ? "Raspberry Pi OS / Debian / Ubuntu (Linux)"
+    : "Autre";
+  const p = new URLSearchParams({ template: "bug_report.yml", version: sys?.version ?? "inconnue", os: osOpt });
+  if (sys?.audio_device) p.set("dac", sys.audio_device);
+  return `https://github.com/mjcc30/auris/issues/new?${p.toString()}`;
+}
+
 function applyAppearance(a: AppearanceSettings) {
   const root = document.documentElement;
   const theme = a.theme === "system"
@@ -579,7 +591,7 @@ export default function App() {
           {view === "sources" && <Sources sources={sources} refresh={refresh} say={say} />}
           {view === "multiroom" && <MultiroomView state={state} act={act} say={say} />}
           {view === "plugins" && <PluginsView act={act} say={say} />}
-          {view === "settings" && <SettingsView settings={settings} updateSettings={updateSettings} say={say} refresh={refresh} packs={packs} searchQ={searchQ} />}
+          {view === "settings" && <SettingsView settings={settings} updateSettings={updateSettings} say={say} refresh={refresh} packs={packs} searchQ={searchQ} system={system} />}
         </main>
         {npOpen && state?.current && (
           <NowPlayingPanel
@@ -3126,13 +3138,14 @@ function NetInterfaces({ say }: { say: (m: string) => void }) {
   );
 }
 
-function SettingsView({ settings, updateSettings, say, refresh, packs, searchQ }: {
+function SettingsView({ settings, updateSettings, say, refresh, packs, searchQ, system }: {
   settings: Settings | null;
   updateSettings: (patch: (s: Settings) => Settings, ok?: string) => Promise<void>;
   say: (m: string) => void;
   refresh: () => Promise<void>;
   packs: Packs | null;
   searchQ: string;
+  system: SystemInfo | null;
 }) {
   // La recherche des réglages passe par la barre unique de la topbar (#99).
   const q = searchQ;
@@ -3570,6 +3583,11 @@ function SettingsView({ settings, updateSettings, say, refresh, packs, searchQ }
         show("Journaux", "Dernières lignes du journal Auris") && (
           <SetRow key="logs" label="Journaux" desc="400 dernières lignes du fichier de logs">
             <button className="btn ghost sm" onClick={async () => { try { setLogs(await api.systemLogs()); } catch (e) { say(e instanceof Error ? e.message : String(e)); } }}><Icon name="list" size={16} /> Voir les logs</button>
+          </SetRow>
+        ),
+        show("Signaler un bug", "Rapport de bug guidé sur GitHub, pré-rempli (version, OS, sortie)") && (
+          <SetRow key="bug" label="Signaler un bug" desc="Formulaire GitHub pré-rempli — pensez à joindre les logs (Journaux ci-dessus, censurés)">
+            <button className="btn ghost sm" onClick={() => window.open(bugReportUrl(system), "_blank", "noopener")}><Icon name="bug" size={16} /> Ouvrir le rapport</button>
           </SetRow>
         ),
         show("Reset usine", "Supprime bibliothèque, playlists, sources et réglages") && (
