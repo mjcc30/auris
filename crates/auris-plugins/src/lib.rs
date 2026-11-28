@@ -174,6 +174,10 @@ impl PluginHost {
     pub fn install_from_dir(&self, src: &Path) -> Result<PluginInfo> {
         let m = Self::read_manifest(src)?;
         let id = m.plugin.id.clone();
+        safe_component(&id)?;
+        if let Some(i) = &m.install {
+            safe_rel_path(&i.bin)?;
+        }
         let dst = self.plugins_dir.join(&id);
         if dst.exists() {
             return Err(AurisError::other(format!("plugin déjà installé: {id}")));
@@ -297,6 +301,38 @@ impl PluginHost {
     }
 }
 
+/// Composant de chemin sûr (anti path-traversal) : non vide, pas "." / "..",
+/// que des caractères [A-Za-z0-9._-]. Utilisé pour l'id du plugin, qui vient
+/// du manifest fourni par le plugin lui-même.
+fn safe_component(c: &str) -> Result<()> {
+    if c.is_empty() || c == "." || c == ".." {
+        return Err(AurisError::other(format!(
+            "composant de chemin interdit: {c:?}"
+        )));
+    }
+    if !c
+        .chars()
+        .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.'))
+    {
+        return Err(AurisError::other(format!(
+            "caractère interdit dans le composant {c:?}"
+        )));
+    }
+    Ok(())
+}
+
+/// Chemin relatif sûr : chaque composant (séparateurs '/' et '') doit être
+/// un `safe_component`. Ex. "bin/plugin" OK, "../../x" rejeté.
+fn safe_rel_path(p: &str) -> Result<()> {
+    if p.starts_with('/') || p.contains(':') {
+        return Err(AurisError::other(format!("chemin relatif attendu: {p:?}")));
+    }
+    for comp in p.split(['/', '\\']) {
+        safe_component(comp)?;
+    }
+    Ok(())
+}
+
 fn copy_dir(src: &Path, dst: &Path) -> Result<()> {
     std::fs::create_dir_all(dst).map_err(|e| AurisError::other(e.to_string()))?;
     for entry in std::fs::read_dir(src).map_err(|e| AurisError::other(e.to_string()))? {
@@ -413,6 +449,19 @@ bin = "demo-plugin"
         let m: PluginManifest = toml::from_str(txt).unwrap();
         assert_eq!(m.plugin.id, "demo");
         assert_eq!(m.install.unwrap().bin, "demo-plugin");
+    }
+
+    #[test]
+    fn safe_component_et_safe_rel_path_rejettent_la_traversée() {
+        assert!(safe_component("mon-plugin_2").is_ok());
+        assert!(safe_component("..").is_err());
+        assert!(safe_component("../x").is_err());
+        assert!(safe_component("a/b").is_err());
+        assert!(safe_component("").is_err());
+        assert!(safe_rel_path("bin/plugin").is_ok());
+        assert!(safe_rel_path("../../etc/cron.d/x").is_err());
+        assert!(safe_rel_path("/absolu").is_err());
+        assert!(safe_rel_path("C:/x").is_err());
     }
 
     #[test]

@@ -214,6 +214,7 @@ fn try_record_stream(
     stop: &AtomicBool,
     shared: &Arc<Mutex<Shared>>,
 ) -> Result<(), AurisError> {
+    auris_core::check_fetch_url(url)?;
     let client = reqwest::blocking::Client::builder()
         .connect_timeout(Duration::from_secs(15))
         // pas de timeout de lecture global (un flux live ne se termine pas) ;

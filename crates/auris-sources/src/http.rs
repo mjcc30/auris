@@ -375,6 +375,7 @@ pub fn parse_m3u(body: &str, base_dir: &str) -> Vec<BrowseEntry> {
 }
 
 async fn fetch_text(url: &str) -> Result<String> {
+    auris_core::check_fetch_url(url)?;
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(15))
         .build()

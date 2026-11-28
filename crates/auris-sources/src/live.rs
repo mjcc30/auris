@@ -14,8 +14,6 @@ use std::time::Duration;
 
 use auris_core::{AurisError, Result};
 
-use crate::is_http_uri;
-
 /// Registre global URL -> titre ICY courant (`StreamTitle`).
 static RADIO_TITLES: LazyLock<Mutex<HashMap<String, String>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -325,9 +323,7 @@ impl Drop for LiveStream {
 /// HTTP >= 400) ; la lecture du corps est transférée à un thread dédié
 /// (pas de timeout global de requête, un flux live ne se termine pas).
 pub fn open_live(url: &str) -> Result<LiveStream> {
-    if !is_http_uri(url) {
-        return Err(AurisError::InvalidUri(url.to_string()));
-    }
+    auris_core::check_fetch_url(url)?;
     let client = reqwest::blocking::Client::builder()
         .connect_timeout(Duration::from_secs(15))
         .user_agent(concat!("auris/", env!("CARGO_PKG_VERSION")))
