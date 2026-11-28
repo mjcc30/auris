@@ -1,0 +1,26 @@
+# Auris — manifest Umbrel App Store (getumbrel/umbrel-apps), manifestVersion 1.
+# Soumission : PR sur getumbrel/umbrel-apps avec ce dossier `auris/` contenant
+# umbrel-app.yml + docker-compose.yml + icon.svg.
+# À chaque release : bump `version` ici ET le tag de l'image dans docker-compose.yml.
+manifestVersion: 1
+id: auris
+category: music
+name: Auris
+version: "0.8.0"
+tagline: "Your music, your server, bit-perfect."
+description: >-
+  Lecteur de musique auto-hébergé : bibliothèque locale indexée, sources NAS
+  (SMB/CIFS), UPnP/DLNA, radios web avec métadonnées ICY et enregistrement des
+  titres, API compatible Subsonic, lecture bit-perfect sur le DAC de l'hôte
+  (ALSA via /dev/snd), UI web + PWA, multiroom, DSP 100 % local (crossfade,
+  loudness, égaliseur), paroles synchronisées. Interface en français et en
+  anglais. Aucune dépendance cloud : vos données restent chez vous.
+developer: mjcc30
+website: https://mjcc30.github.io/auris/
+repo: https://github.com/mjcc30/auris
+support: https://github.com/mjcc30/auris/issues
+port: 3000
+path: ""
+defaultUsername: ""
+defaultPassword: ""
+dependencies: []

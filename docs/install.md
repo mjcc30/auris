@@ -35,6 +35,17 @@ CasaOS → Apps → Custom App → coller le compose (les labels `x-casaos` remp
 titre, description, icône et port_map automatiquement), puis ouvrir
 `http://<ip-casaos>:3000`. Voir `packaging/casaos/README.md`.
 
+### Umbrel
+
+App Umbrel App Store prête à soumettre : `packaging/umbrel/`
+(`umbrel-app.yml` + `docker-compose.yml` + `icon.svg`, voir
+`packaging/umbrel/README.md`). En attendant la validation du store, test local :
+
+```bash
+APP_PORT=3000 APP_DATA_DIR=$PWD/.umbrel-test   docker compose -f packaging/umbrel/docker-compose.yml up
+# puis ouvrir http://localhost:3000
+```
+
 ### Yunohost
 
 Package Yunohost (schéma v2) dans `packaging/yunohost/` : le binaire de la

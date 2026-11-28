@@ -209,7 +209,7 @@ def check_docker() -> None:
     scripts Yunohost en bash -n (fait dans main), manifest v2 parsable."""
     import yaml
 
-    for f in ("docker-compose.yml", "packaging/casaos/docker-compose.yml", ".github/workflows/docker.yml"):
+    for f in ("docker-compose.yml", "packaging/casaos/docker-compose.yml", "packaging/umbrel/docker-compose.yml", "packaging/umbrel/umbrel-app.yml", ".github/workflows/docker.yml"):
         p = ROOT / f
         if not p.exists():
             err(f"{f} manquant")
@@ -230,6 +230,30 @@ def check_docker() -> None:
             err(f"Dockerfile: manquant: {', '.join(missing)}")
         else:
             ok("Dockerfile: multi-stage cohérent")
+
+    u = ROOT / "packaging/umbrel/umbrel-app.yml"
+    if not u.exists():
+        err("packaging/umbrel/umbrel-app.yml manquant")
+    else:
+        try:
+            um = yaml.safe_load(u.read_text(encoding="utf-8"))
+            if um.get("manifestVersion") != 1:
+                err("umbrel-app.yml: manifestVersion != 1")
+            if um.get("id") != "auris":
+                err("umbrel-app.yml: id != auris")
+            if not re.fullmatch(r"[0-9]+[.][0-9]+[.][0-9]+", str(um.get("version", ""))):
+                err("umbrel-app.yml: version semver invalide")
+            compose = (ROOT / "packaging/umbrel/docker-compose.yml").read_text(encoding="utf-8")
+            mimg = re.search(r"image:[ ]*ghcr[.]io/mjcc30/auris:([0-9.]+)", compose)
+            if not mimg:
+                err("umbrel/docker-compose.yml: image ghcr.io/mjcc30/auris:<tag> manquante")
+            elif mimg.group(1) != str(um.get("version")):
+                err(f"umbrel: version manifest {um.get('version')} != tag image {mimg.group(1)}")
+            if not (ROOT / "packaging/umbrel/icon.svg").exists():
+                err("packaging/umbrel/icon.svg manquant")
+            ok("umbrel: manifeste cohérent") if not errors else None
+        except yaml.YAMLError as e:
+            err(f"umbrel-app.yml: YAML invalide: {e}")
 
     m = ROOT / "packaging/yunohost/manifest.toml"
     if not m.exists():
@@ -256,7 +280,7 @@ def check_docs() -> None:
         err("docs/install.md manquant")
         return
     src = p.read_text(encoding="utf-8").lower()
-    for token in ("install.sh", ".deb", ".rpm", "brew", "winget", "img", ".exe", "flatpak", "nix", "docker", "casaos", "yunohost"):
+    for token in ("install.sh", ".deb", ".rpm", "brew", "winget", "img", ".exe", "flatpak", "nix", "docker", "casaos", "yunohost", "umbrel"):
         if token not in src:
             err(f"docs/install.md: méthode d'installation non documentée: {token}")
     if not errors:
