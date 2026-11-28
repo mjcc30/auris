@@ -69,6 +69,12 @@ kanban avec critères d'acceptation (voir [USER_STORIES.md](USER_STORIES.md)).
       `/share/<token>/stream[/<track_id>]`, JSON public `/api/public/shares/<token>`,
       révocation (`DELETE /api/shares/<token>`), expiration optionnelle ; boutons
       « Partager » barre de lecture / album / playlist + liste dans Réglages > Partage
+- [x] **Serveur MPD** (`TCP 0.0.0.0:6600`, `mpd_port`, `0` = off) : Home Assistant
+      (intégration MPD) et Music Assistant (provider) comme clients natifs —
+      voir [home-assistant.md](home-assistant.md) (#110)
+- [x] **Télécommande matérielle** : boutons GPIO (Raspberry Pi, gpiochip) et
+      récepteur IR (lircd) mappés sur lecture/volume — `[settings.hardware]`,
+      voir [hardware.md](hardware.md) (#43)
 - [ ] Multiroom synchronisé (style SnapCast) entre instances Auris
 - [ ] AirPlay / Roon Ready (RAAT) / Chromecast (protocoles ouverts)
 - [ ] Spotify Connect via librespot (MIT), Tidal/Qobuz via API communautaires
@@ -88,6 +94,11 @@ kanban avec critères d'acceptation (voir [USER_STORIES.md](USER_STORIES.md)).
 
 ## Should have — v1.0.0 (stable)
 
+- [x] **PWA installable** : manifest + service worker hors-ligne, bouton
+      « Installer » (beforeinstallprompt), **Media Session** (métadonnées +
+      play/pause/next/prev/seek + position dans les contrôles OS mobiles) (#95)
+- [x] **Docker / CasaOS / Yunohost** : image officielle GHCR + `docker-compose.yml`
+      fourni (#109)
 - [ ] Mise à jour automatique (check 6 h + bouton + checksums SHA-256)
 - [ ] Install clé en main : `install.sh` Raspberry Pi + unité systemd,
       paquets macOS (brew) et Windows (winget) — dépôts publics

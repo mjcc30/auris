@@ -27,6 +27,8 @@ Cette page compare **Auris** à Volumio, moOde, Navidrome et Roon, sans langue d
 | Radio web « artiste » (Instant Mix-like) | ✅ | ⚠️ plugins | ❌ | ✅ (smart playlists) | ✅ (Roon Radio, payant) |
 | PWA installable / hors-ligne | ✅ | ❌ | ❌ | ❌ | ✅ app |
 | Docker / CasaOS / Yunohost | ✅ (image officielle) | ⚠️ image officielle | ❌ | ✅ | ❌ |
+| Boutons GPIO + télécommande IR (Raspberry Pi) | ✅ natif (`[settings.hardware]`) | ⚠️ plugin payant/premium | ❌ | ❌ | ❌ |
+| Serveur MPD (Home Assistant, Music Assistant) | ✅ natif (port 6600) | ✅ MPD interne | ✅ MPD interne | ❌ | ❌ |
 | Auto-hébergé, zéro cloud obligatoire | ✅ | ⚠️ compte MyVolumio poussé | ✅ | ✅ | ❌ (compte Roon requis) |
 
 ## Quand choisir quoi ?
