@@ -2,6 +2,16 @@
 
 Jalons GitHub (milestones) + board kanban : https://github.com/users/mjcc30/projects/2
 
+## Livraisons — ordre chronologique (du plus ancien au plus récent)
+
+Historique réel de ce qui a été livré (commit + ticket), pour s'y retrouver.
+
+- **24/11** — `7223ad3` fondations + moteur Auris (workspace Rust, lecture PCM/DSD, API web, UI embarquée, MAJ auto) · `cbe1ba0` sources multiples (USB/SMB/local/radio), arborescence, import/export ZIP, playlists (#4, #5) · `4f076af` UI façon Nova conforme à la charte graphique + édition des sources
+- **25/11** — `26c8e96` menu Réglages façon Volumio Nova (v0.5, #18) · `92c069b` « Jouer ici » : le navigateur devient la sortie audio (#19) · `8fa6717` liens de partage publics `/share/<token>` · `8d738ca` sleep timer + réveil + EQ 10 bandes · `1221c75` DAC à chaud, « Jouer ici » sans DAC, pochettes Parcourir, recherche globale, page artiste · `2183516` spec parité Volumio 4.245 → tickets #34–#46 · `e365358` panneau « lecture en cours » (Pochette / Infos / Paroles) · `30c0346` repli ffmpeg (Opus, WMA, APE, TTA…) + WavPack/CAF
+- **26/11** — `5938a4b` + `c76a7fb` DoP transparent + WASAPI exclusif bit-perfect (Windows) · `40750fe` Parcourir façon Volumio (clic simple, menu ⋮, lecture récursive) · `98cff98` radios web : lecture infinie, favoris, métadonnées ICY (#36) · `b3f6092` onglet Radios façon Volumio, tuiles + radio-browser.info (#67)
+- **27/11** — `a72ccec` accueil façon Nova (rails, facettes, page artiste enrichie #41) · `8e9cb54` i18n + packs communautaires thèmes/langues · `e07af3b` favoris (#68) · `c6d3aff` historique d'écoute (#69) · `a9d3359` épinglage « Pin anything » (#70) · `8287980` recherche groupée façon Nova (#71) · `884e4a9` presets d'accent + thème clair (#72) · `c1cee1d` crédits album étendus (#73) · `0d17ecd` stats bibliothèque (#74) · `4ac73e9` Signal path façon Roon (#77) · `31fcd2b` API REST v1 façon Volumio `/api/v1` (#76) · `d9c415c` source line-in (#75) · `100a3f5` radios éditoriales + radio d'artiste (#78) · `22536cf` packs communautaires dans l'UI · `21c15d4` podcasts RSS/iTunes (#81) · `e131a3d` super recherche sémantique multi-sources (#38) · `824af19` affichage HDMI « de loin » (#42) · `e12c47c` page Réglages→Réseau (#44) · `465e057` multiroom / regroupement LAN (#23) · `eccecf7` Auris annonce comme enceinte DLNA (#35) · `024f9f0` source UPnP/DLNA complète (#11) · `7804f49` Last.fm + fiche MusicBrainz (#26) · `436e903` crossfade + gapless preload (#37) · `6bf9aab` normalisation loudness R128 (#37) · `c267574` sauvegarde/restauration config ZIP + WebDAV (#40) · `5fbaf49` plugins communautaires v1 (#8) · `5de16bb` rip CD via whipper (#27) · `6cba834` Spotify Connect via librespot (#24) · `31a0c0e` + `50c388a` sources Qobuz + Tidal (#25) · `032458b` compat socket.io Volumio (#45) · `68ed582` packaging clé en main (.deb/.rpm/brew/winget/Inno/flatpak/nix) + images disque (#12, #46) · `dafcb22` pont CamillaDSP (#82) · `65668bb` sources Internet Archive + extraits Deezer (#84, #85) · `be51a95` API Subsonic `/rest` (#79) · `73bacab` serveur MPD port 6600 (#80) · `87dfcf8` source Jamendo CC (#86) · `895ef5c` source YouTube via yt-dlp (#87)
+- **28/11** — `09e18b2` enregistrement radio façon K7, découpe auto par titre ICY (#101) · `888ce1a` page artiste façon Roon : MusicBrainz + Wikipedia + galerie (#102) · `bbbb689` OpenSubsonic étendu : scrobble, star, getStarred2, getRandomSongs (#103) · `ee339f3` comparatif FR « alternatives à Volumio/moOde/Navidrome/Roon » + README SEO (#104) · `e0e2d3b` Instant Mix depuis un morceau/album/artiste (#105) · `067b282` workflow « morceau d'abord » : menu ⋮ par piste, file auto, playlists réordonnables (#106) · `629e39d` PWA hors-ligne : pochettes SWR, état en cache, bannière offline (#107) · `3d69e94` scrobbling ListenBrainz auto-hébergé + stats d'écoute par période (#108) · `98a6e5f` image Docker officielle GHCR + CasaOS + Yunohost (#109) · `9b46a46` serveur MPD pour Home Assistant / Music Assistant + doc (#110) · `cf93957` SEO : positionnement du nom « auris » (#111) · `52cf6de` accessibilité WCAG + audit i18n (#112) · `68d97e3` PWA installable + Media Session complet (#95) · `7edf262` boutons GPIO + télécommande IR lircd (#43)
+
 ## v0.1.0 — MVP (31/12/2026)
 
 Binaire unique, lecture locale PCM, UI web embarquée style Spotify,
@@ -138,10 +148,11 @@ Livré dans cette beta :
 - À part : **plugin YouTube Music (compte Google + cookies)** dans un repo plugin
   séparé (catégorie `source`, manifeste `auris-plugin.toml`) — voir issue dédiée.
 
-Reste du backlog embarqué dans cette beta (milestone v0.9.0) : #24 Spotify Connect,
-#25 Tidal & Qobuz, #28 Cast (Chromecast/AirPlay), #34 sortie Bluetooth,
-#42 affichage HDMI, #43 GPIO/IR, #44 Ethernet+Wi-Fi, #83 éditorial Qobuz,
-#88 plugin YT Music.
+Reste du backlog ouvert (milestone v0.9.0) : **#24 Spotify Connect** et
+**#25 Tidal & Qobuz** (code livré, validation avec un vrai compte requise),
+**#28 Cast** (Chromecast/AirPlay), **#34 sortie Bluetooth** (matériel requis),
+**#83 éditorial Qobuz** (bloqué sur #25), **#88 plugin YT Music**.
+Voir l'historique chronologique en haut de cette page pour ce qui est déjà livré.
 
 ## Au-delà (idées, non planifiées)
 
