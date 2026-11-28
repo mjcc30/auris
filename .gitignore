@@ -17,3 +17,8 @@ token.txt
 # OS
 .DS_Store
 Thumbs.db
+
+# fuzz (cargo-fuzz)
+fuzz/target/
+fuzz/artifacts/
+fuzz/corpus/

@@ -1,0 +1,46 @@
+# Cibles de fuzzing cargo-fuzz (libFuzzer) pour les parsers maison d'auris-sources.
+# Hors du workspace principal (son propre [workspace] ci-dessous) : `cargo fuzz`
+# exige un crate dédié. CI : job `fuzz` (smoke 60 s par cible, ubuntu).
+[package]
+name = "auris-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+auris-sources = { path = "../crates/auris-sources" }
+
+# Workspace indépendant : ne pas inclure dans le workspace racine.
+[workspace]
+
+[[bin]]
+name = "percent_decode"
+path = "fuzz_targets/percent_decode.rs"
+
+[[bin]]
+name = "src_uri"
+path = "fuzz_targets/src_uri.rs"
+
+[[bin]]
+name = "url_parse"
+path = "fuzz_targets/url_parse.rs"
+
+[[bin]]
+name = "m3u"
+path = "fuzz_targets/m3u.rs"
+
+[[bin]]
+name = "icy_title"
+path = "fuzz_targets/icy_title.rs"
+
+[[bin]]
+name = "upnp_uri"
+path = "fuzz_targets/upnp_uri.rs"
+
+[[bin]]
+name = "safe_rel"
+path = "fuzz_targets/safe_rel.rs"

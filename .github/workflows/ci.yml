@@ -117,3 +117,21 @@ jobs:
       - run: npm ci --prefix ui
       - run: npm run build --prefix ui
       - run: npm test --prefix ui -- --run --passWithNoTests
+
+  fuzz:
+    name: fuzz (smoke 60s/cible)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rust-src
+      - name: dépendances système (ALSA + TLS)
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config libssl-dev
+      - run: cargo install cargo-fuzz --locked
+      - name: smoke fuzz
+        run: |
+          for t in percent_decode src_uri url_parse m3u icy_title upnp_uri safe_rel; do
+            echo "== $t =="
+            cargo fuzz run "$t" -- -max_total_time=60
+          done
