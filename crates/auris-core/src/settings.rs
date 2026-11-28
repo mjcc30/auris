@@ -409,6 +409,7 @@ pub struct Settings {
     pub musicbrainz: MusicBrainzSettings,
     pub spotify: SpotifySettings,
     pub camilla: CamillaSettings,
+    pub hardware: HardwareSettings,
 }
 
 impl Settings {
@@ -571,6 +572,110 @@ impl Settings {
             }
         }
         Ok(())
+    }
+}
+
+/// Action déclenchée par un bouton GPIO ou une touche de télécommande IR (#43).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RemoteAction {
+    PlayPause,
+    Play,
+    Pause,
+    Stop,
+    Next,
+    Prev,
+    VolumeUp,
+    VolumeDown,
+    Mute,
+}
+
+impl RemoteAction {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            RemoteAction::PlayPause => "play_pause",
+            RemoteAction::Play => "play",
+            RemoteAction::Pause => "pause",
+            RemoteAction::Stop => "stop",
+            RemoteAction::Next => "next",
+            RemoteAction::Prev => "prev",
+            RemoteAction::VolumeUp => "volume_up",
+            RemoteAction::VolumeDown => "volume_down",
+            RemoteAction::Mute => "mute",
+        }
+    }
+}
+
+/// Résistance de pull d'une entrée GPIO (#43) : bouton entre la broche et GND
+/// (`up`, défaut), entre la broche et 3.3V (`down`), ou flottante (`none`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum GpioPull {
+    #[default]
+    Up,
+    Down,
+    None,
+}
+
+/// Bouton physique GPIO (Raspberry Pi, #43) : broche BCM -> action de lecture.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GpioButton {
+    pub pin: u32,
+    pub action: RemoteAction,
+    pub pull: GpioPull,
+}
+
+impl Default for GpioButton {
+    fn default() -> Self {
+        GpioButton {
+            pin: 0,
+            action: RemoteAction::PlayPause,
+            pull: GpioPull::Up,
+        }
+    }
+}
+
+/// Touche de télécommande IR (lircd) -> action de lecture (#43).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct IrKey {
+    pub key: String,
+    pub action: RemoteAction,
+}
+
+impl Default for IrKey {
+    fn default() -> Self {
+        IrKey {
+            key: String::new(),
+            action: RemoteAction::PlayPause,
+        }
+    }
+}
+
+/// Section matérielle : boutons GPIO (Linux gpiochip) + récepteur IR (lirc) — #43.
+/// Vide par défaut : aucune télécommande matérielle active.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HardwareSettings {
+    /// Puce GPIO (chardev Linux) : "gpiochip0" par défaut.
+    pub gpio_chip: String,
+    /// Broches BCM configurées (vide = GPIO inactif).
+    pub gpio_buttons: Vec<GpioButton>,
+    /// Socket lircd : "/run/lirc/lircd" par défaut.
+    pub lirc_socket: String,
+    /// Touches IR mappées (vide = IR inactif).
+    pub ir_keys: Vec<IrKey>,
+}
+
+impl Default for HardwareSettings {
+    fn default() -> Self {
+        HardwareSettings {
+            gpio_chip: "gpiochip0".into(),
+            gpio_buttons: Vec::new(),
+            lirc_socket: "/run/lirc/lircd".into(),
+            ir_keys: Vec::new(),
+        }
     }
 }
 
@@ -790,5 +895,54 @@ mod tests {
         assert_eq!(partial.playback.max_volume, 80);
         assert_eq!(partial.appearance.theme, "dark");
         assert_eq!(partial.playback.volume_mode, VolumeMode::Software);
+    }
+
+    #[test]
+    fn hardware_default_vide() {
+        let s = Settings::default();
+        assert_eq!(s.hardware.gpio_chip, "gpiochip0");
+        assert!(s.hardware.gpio_buttons.is_empty());
+        assert_eq!(s.hardware.lirc_socket, "/run/lirc/lircd");
+        assert!(s.hardware.ir_keys.is_empty());
+        s.validate().unwrap();
+        // un settings.json existant sans section hardware charge quand même
+        let old: Settings = serde_json::from_str("{}").unwrap();
+        assert!(old.hardware.gpio_buttons.is_empty());
+    }
+
+    #[test]
+    fn hardware_serde_roundtrip() {
+        let toml_txt = r#"
+            [hardware]
+            gpio_chip = "gpiochip4"
+            lirc_socket = "/run/lirc/lircd0"
+            [[hardware.gpio_buttons]]
+            pin = 17
+            action = "play_pause"
+            pull = "up"
+            [[hardware.gpio_buttons]]
+            pin = 27
+            action = "next"
+            [[hardware.ir_keys]]
+            key = "KEY_PLAY"
+            action = "play"
+            [[hardware.ir_keys]]
+            key = "KEY_VOLUMEUP"
+            action = "volume_up"
+        "#;
+        let s: Settings = toml::from_str(toml_txt).unwrap();
+        assert_eq!(s.hardware.gpio_chip, "gpiochip4");
+        assert_eq!(s.hardware.gpio_buttons.len(), 2);
+        assert_eq!(s.hardware.gpio_buttons[0].pin, 17);
+        assert_eq!(s.hardware.gpio_buttons[0].action, RemoteAction::PlayPause);
+        assert_eq!(s.hardware.gpio_buttons[0].pull, GpioPull::Up);
+        assert_eq!(s.hardware.gpio_buttons[1].pull, GpioPull::Up); // défaut
+        assert_eq!(s.hardware.ir_keys[1].action.as_str(), "volume_up");
+        let back: Settings = toml::from_str(&toml::to_string_pretty(&s).unwrap()).unwrap();
+        assert_eq!(s.hardware, back.hardware);
+        // JSON aussi (settings.json)
+        let j = serde_json::to_string(&s.hardware).unwrap();
+        let back: HardwareSettings = serde_json::from_str(&j).unwrap();
+        assert_eq!(s.hardware, back);
     }
 }

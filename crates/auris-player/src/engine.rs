@@ -1409,6 +1409,9 @@ impl Engine {
 }
 
 /// Handle public vers le moteur de lecture.
+/// Cloneable : chaque clone partage le même moteur (commandes + état) —
+/// utilisé par les workers matériels (GPIO/IR, #43).
+#[derive(Clone)]
 pub struct PlayerEngine {
     cmd_tx: mpsc::Sender<Command>,
     state: Arc<RwLock<PlayerState>>,

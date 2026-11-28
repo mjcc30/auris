@@ -27,3 +27,7 @@ tracing-subscriber.workspace = true
 anyhow.workspace = true
 dirs.workspace = true
 chrono.workspace = true
+
+# boutons GPIO (chardev /dev/gpiochip*, ioctl) — Linux uniquement (#43)
+[target.'cfg(target_os = "linux")'.dependencies]
+libc.workspace = true

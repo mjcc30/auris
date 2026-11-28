@@ -28,6 +28,7 @@ nav:
       - Fonctionnalités: FEATURES.md
       - Alternatives à Volumio, moOde, Navidrome, Roon: alternatives.md
       - Home Assistant & Music Assistant: home-assistant.md
+      - Boutons GPIO & télécommande IR: hardware.md
       - Sources & import/export: SOURCES.md
       - User stories: USER_STORIES.md
       - Roadmap: ROADMAP.md

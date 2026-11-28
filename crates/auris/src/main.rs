@@ -4,6 +4,7 @@
 mod app;
 mod cli;
 mod config;
+mod remote;
 
 use std::io::Write;
 use std::path::PathBuf;

@@ -54,6 +54,9 @@ reqwest = { version = "0.12", default-features = false, features = ["stream", "n
 rss = "2"
 md-5 = "0.10"
 
+# matériel (GPIO Linux, IR lirc — #43)
+libc = "0.2"
+
 # mise a jour
 
 [profile.release]
