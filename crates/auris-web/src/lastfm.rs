@@ -483,11 +483,15 @@ impl MbCache {
 
 struct ScrobbleState {
     track_id: String,
+    /// Seuil Last.fm atteint et scrobblé.
     scrobbled: bool,
+    /// Seuil ListenBrainz atteint et envoyé (#108).
+    lb_done: bool,
 }
 
-/// Tâche de fond : à chaque changement de piste, `track.updateNowPlaying` ;
-/// quand la position dépasse le seuil, `track.scrobble` (une fois par piste).
+/// Tâche de fond : à chaque changement de piste, `track.updateNowPlaying` (Last.fm)
+/// ; quand la position dépasse le seuil, `track.scrobble` (Last.fm) et/ou
+/// `submit-listens` (ListenBrainz #108) — une fois par piste et par service.
 pub fn spawn_scrobbler(state: AppState) {
     tokio::spawn(async move {
         let mut current: Option<ScrobbleState> = None;
@@ -495,15 +499,21 @@ pub fn spawn_scrobbler(state: AppState) {
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             ticker.tick().await;
-            let (lf_cfg, enabled) = {
+            let (lf_cfg, lf_on, lb_cfg, lb_on) = {
                 let s = state.settings.read().unwrap();
-                (s.lastfm.clone(), s.lastfm.enabled)
+                (
+                    s.lastfm.clone(),
+                    s.lastfm.enabled,
+                    s.listenbrainz.clone(),
+                    s.listenbrainz.enabled,
+                )
             };
-            if !enabled
-                || lf_cfg.api_key.is_empty()
-                || lf_cfg.shared_secret.is_empty()
-                || lf_cfg.session_key.is_empty()
-            {
+            let lf_ready = lf_on
+                && !lf_cfg.api_key.is_empty()
+                && !lf_cfg.shared_secret.is_empty()
+                && !lf_cfg.session_key.is_empty();
+            let lb_ready = lb_on && !lb_cfg.user_token.trim().is_empty();
+            if !lf_ready && !lb_ready {
                 current = None;
                 continue;
             }
@@ -518,45 +528,65 @@ pub fn spawn_scrobbler(state: AppState) {
                 current = None;
                 continue;
             };
-            let client = LastfmClient::new(lf_cfg);
             match &current {
                 Some(c) if c.track_id == t.id => {
-                    // même piste : scrobble au seuil
-                    if !c.scrobbled {
-                        if let (Some(dur), Some(thr)) = (
-                            t.duration_secs,
-                            t.duration_secs.and_then(scrobble_threshold),
-                        ) {
-                            let _ = dur;
-                            if st.position_secs >= thr {
-                                let ts = chrono::Utc::now().timestamp()
-                                    - st.position_secs.round() as i64;
+                    // même piste : scrobble au seuil, une fois par service
+                    let need_lf = lf_ready && !c.scrobbled;
+                    let need_lb = lb_ready && !c.lb_done;
+                    if let Some(thr) = t.duration_secs.and_then(scrobble_threshold) {
+                        if st.position_secs >= thr {
+                            let ts =
+                                chrono::Utc::now().timestamp() - st.position_secs.round() as i64;
+                            if need_lf {
+                                let client = LastfmClient::new(lf_cfg.clone());
                                 match client.scrobble(&t, ts).await {
                                     Ok(_) => {
                                         tracing::info!(
                                             "lastfm scrobble: {} — {}",
                                             t.artist,
                                             t.title
-                                        );
+                                        )
                                     }
                                     Err(e) => tracing::warn!("lastfm scrobble: {e}"),
                                 }
-                                if let Some(c) = &mut current {
+                            }
+                            if need_lb {
+                                let client = crate::listenbrainz::ListenBrainzClient::new(&lb_cfg);
+                                match client.submit_listen(&t, ts).await {
+                                    Ok(_) => {
+                                        tracing::info!(
+                                            "listenbrainz listen: {} — {}",
+                                            t.artist,
+                                            t.title
+                                        )
+                                    }
+                                    Err(e) => tracing::warn!("listenbrainz listen: {e}"),
+                                }
+                            }
+                            if let Some(c) = &mut current {
+                                if c.track_id == t.id {
                                     c.scrobbled = true;
+                                    c.lb_done = true;
                                 }
                             }
                         }
                     }
                 }
                 _ => {
-                    // nouvelle piste : now-playing
-                    match client.now_playing(&t).await {
-                        Ok(_) => tracing::info!("lastfm now-playing: {} — {}", t.artist, t.title),
-                        Err(e) => tracing::warn!("lastfm now-playing: {e}"),
+                    // nouvelle piste : now-playing Last.fm
+                    if lf_ready {
+                        let client = LastfmClient::new(lf_cfg.clone());
+                        match client.now_playing(&t).await {
+                            Ok(_) => {
+                                tracing::info!("lastfm now-playing: {} — {}", t.artist, t.title)
+                            }
+                            Err(e) => tracing::warn!("lastfm now-playing: {e}"),
+                        }
                     }
                     current = Some(ScrobbleState {
                         track_id: t.id.clone(),
                         scrobbled: false,
+                        lb_done: false,
                     });
                 }
             }

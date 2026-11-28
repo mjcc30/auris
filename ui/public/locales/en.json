@@ -333,5 +333,21 @@
   "Mix auto : quand la file se termine, un Instant Mix de la piste en cours la complète automatiquement": "Auto mix: when the queue runs out, an Instant Mix of the current track fills it automatically",
   "Mix auto activé : la file se complète toute seule": "Auto mix on: the queue fills itself",
   "Mix auto désactivé": "Auto mix off",
-  "Hors-ligne — affichage du dernier état connu (PWA)": "Offline — showing last known state (PWA)"
+  "Hors-ligne — affichage du dernier état connu (PWA)": "Offline — showing last known state (PWA)",
+  "Stats d'écoute": "Listening stats",
+  "7 j": "7 d",
+  "30 j": "30 d",
+  "Tout": "All",
+  "Top titres": "Top tracks",
+  "Top artistes": "Top artists",
+  "Top albums": "Top albums",
+  "{count} écoute": "{count} listen",
+  "{count} écoutes": "{count} listens",
+  "ListenBrainz": "ListenBrainz",
+  "Scrobble automatique vers ListenBrainz (serveur public ou auto-hébergé)": "Automatic scrobbling to ListenBrainz (public server or self-hosted)",
+  "Chaque morceau écouté au-delà du seuil (50 % ou 4 min) est envoyé à ListenBrainz (#108)": "Every track played past the threshold (50% or 4 min) is sent to ListenBrainz (#108)",
+  "Token ListenBrainz": "ListenBrainz token",
+  "User token du compte — visible sur la page des réglages de votre instance ListenBrainz": "Account user token — visible on your ListenBrainz instance settings page",
+  "URL ListenBrainz": "ListenBrainz URL",
+  "Laisser vide pour le serveur public ; ex. https://lb.mondomaine.tld pour une instance perso": "Leave empty for the public server; e.g. https://lb.mydomain.tld for a self-hosted instance"
 }

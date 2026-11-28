@@ -808,6 +808,21 @@ export interface LastfmSettings {
   api_url: string | null;
 }
 
+export interface ListenBrainzSettings {
+  enabled: boolean;
+  user_token: string;
+  base_url: string | null;
+}
+
+/** Stats d'écoute (#108) : top titres/artistes/albums sur une période. */
+export interface ListenStats {
+  period: string;
+  total: number;
+  top_tracks: (Track & { count: number })[];
+  top_artists: { name: string; count: number }[];
+  top_albums: { title: string; artist: string; count: number }[];
+}
+
 export interface MusicBrainzSettings {
   enabled: boolean;
   api_url: string | null;
@@ -856,6 +871,7 @@ export interface Settings {
   network: NetworkSettings;
   sources: SourcesSettings;
   lastfm: LastfmSettings;
+  listenbrainz: ListenBrainzSettings;
   musicbrainz: MusicBrainzSettings;
   spotify: SpotifySettings;
   camilla: CamillaSettings;
@@ -1183,6 +1199,9 @@ export const api = {
   lastfmTest: () => req<{ ok: boolean; name: string | null; playcount: unknown; url: string | null }>("/api/lastfm/test", post({})),
   lastfmToken: () => req<{ token: string; auth_url: string }>("/api/lastfm/token", post({})),
   lastfmSession: (token: string) => req<{ session_key: string; name: string }>("/api/lastfm/session", post({ token })),
+  listenbrainzTest: () => req<{ ok: boolean; user: string | null }>("/api/listenbrainz/test", post({})),
+  listenStats: (period: "7d" | "30d" | "365d" | "all", limit = 10) =>
+    req<ListenStats>(`/api/listens/stats?period=${period}&limit=${limit}`),
   reboot: () => req<unknown>("/api/system/reboot", post({})),
   shutdown: () => req<unknown>("/api/system/shutdown", post({})),
   ripStatus: () => req<RipStatus>("/api/ripcd/status"),

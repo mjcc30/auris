@@ -40,6 +40,7 @@ mod auth;
 mod camilla;
 mod dlna_renderer;
 mod lastfm;
+mod listenbrainz;
 mod mix;
 pub mod mpd;
 mod multiroom;
@@ -588,6 +589,8 @@ pub fn router(state: AppState) -> Router {
         .route("/api/lastfm/test", post(post_lastfm_test))
         .route("/api/lastfm/token", post(post_lastfm_token))
         .route("/api/lastfm/session", post(post_lastfm_session))
+        .route("/api/listenbrainz/test", post(post_listenbrainz_test))
+        .route("/api/listens/stats", get(get_listen_stats))
         .route("/api/alarms", get(get_alarms))
         .route("/api/shares", get(get_shares).post(post_share))
         .route("/api/shares/{token}", delete(delete_share))
@@ -2286,6 +2289,109 @@ async fn post_lastfm_test(State(s): State<AppState>) -> ApiResult<Json<serde_jso
         "playcount": user.get("playcount").cloned().unwrap_or(serde_json::Value::Null),
         "url": user.get("url").cloned().unwrap_or(serde_json::Value::Null),
     })))
+}
+
+/// `POST /api/listenbrainz/test` — valide le token ListenBrainz configuré (#108).
+async fn post_listenbrainz_test(State(s): State<AppState>) -> ApiResult<Json<serde_json::Value>> {
+    let cfg = listenbrainz::lb_cfg(&s);
+    if cfg.user_token.trim().is_empty() {
+        return Err(ApiError::from(AurisError::other(
+            "ListenBrainz non configuré : user_token requis (Réglages → ListenBrainz)",
+        )));
+    }
+    let c = listenbrainz::ListenBrainzClient::new(&cfg);
+    let user = c.validate_token().await.map_err(AurisError::other)?;
+    Ok(Json(serde_json::json!({ "ok": true, "user": user })))
+}
+
+/// `GET /api/listens/stats?period=7d|30d|365d|all&limit=10` — top écoutes
+/// (titres / artistes / albums) calculés depuis l'historique d'écoute (#108).
+async fn get_listen_stats(
+    State(s): State<AppState>,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+) -> Json<serde_json::Value> {
+    let span_secs: Option<i64> = match q.get("period").map(|p| p.as_str()).unwrap_or("30d") {
+        "7d" => Some(7 * 86_400),
+        "30d" => Some(30 * 86_400),
+        "365d" => Some(365 * 86_400),
+        _ => None, // "all"
+    };
+    let limit = q
+        .get("limit")
+        .and_then(|l| l.parse::<usize>().ok())
+        .unwrap_or(10)
+        .clamp(1, 50);
+    let cutoff = span_secs.map(|sp| chrono::Utc::now().timestamp() - sp);
+    let hist = s.library.history_tracks(1000);
+
+    let mut track_counts: std::collections::BTreeMap<String, (usize, &Track)> =
+        std::collections::BTreeMap::new();
+    let mut artist_counts: std::collections::BTreeMap<String, usize> =
+        std::collections::BTreeMap::new();
+    let mut album_counts: std::collections::BTreeMap<(String, String), usize> =
+        std::collections::BTreeMap::new();
+    for (t, at) in &hist {
+        if let Some(c) = cutoff {
+            if *at < c {
+                continue;
+            }
+        }
+        track_counts
+            .entry(t.id.clone())
+            .and_modify(|(n, _)| *n += 1)
+            .or_insert((1, t));
+        if !t.artist.is_empty() {
+            *artist_counts.entry(t.artist.clone()).or_insert(0) += 1;
+        }
+        if !t.album.is_empty() {
+            *album_counts
+                .entry((t.album.clone(), t.artist.clone()))
+                .or_insert(0) += 1;
+        }
+    }
+
+    let mut top_tracks: Vec<serde_json::Value> = {
+        let mut v: Vec<_> = track_counts.into_iter().collect();
+        v.sort_by_key(|(_, (n, _))| std::cmp::Reverse(*n));
+        v.into_iter()
+            .take(limit)
+            .map(|(id, (count, t))| {
+                let mut m = serde_json::to_value(t).unwrap_or_default();
+                if let Some(o) = m.as_object_mut() {
+                    o.insert("count".into(), count.into());
+                    o.insert("id".into(), id.into());
+                }
+                m
+            })
+            .collect()
+    };
+    let _ = &mut top_tracks;
+    let top_artists: Vec<serde_json::Value> = {
+        let mut v: Vec<_> = artist_counts.into_iter().collect();
+        v.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+        v.into_iter()
+            .take(limit)
+            .map(|(name, count)| serde_json::json!({ "name": name, "count": count }))
+            .collect()
+    };
+    let top_albums: Vec<serde_json::Value> = {
+        let mut v: Vec<_> = album_counts.into_iter().collect();
+        v.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+        v.into_iter()
+            .take(limit)
+            .map(|((title, artist), count)| {
+                serde_json::json!({ "title": title, "artist": artist, "count": count })
+            })
+            .collect()
+    };
+
+    Json(serde_json::json!({
+        "period": q.get("period").cloned().unwrap_or_else(|| "30d".into()),
+        "total": hist.len(),
+        "top_tracks": top_tracks,
+        "top_artists": top_artists,
+        "top_albums": top_albums,
+    }))
 }
 
 /// `POST /api/lastfm/token` — démarre le flux d'autorisation (auth.getToken).

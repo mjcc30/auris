@@ -252,6 +252,20 @@ pub struct LastfmSettings {
     pub api_url: Option<String>,
 }
 
+/// Réglages ListenBrainz (scrobble vers un serveur public ou auto-hébergé) — #108.
+/// Le token utilisateur se trouve sur la page du compte ListenBrainz
+/// (`https://listenbrainz.org/settings/` ou l'instance auto-hébergée).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct ListenBrainzSettings {
+    pub enabled: bool,
+    /// User token ListenBrainz (authentification `Authorization: Token …`).
+    pub user_token: String,
+    /// URL de base de l'API — défaut `https://api.listenbrainz.org`, surchargeable
+    /// pour un serveur auto-hébergé (ex. `https://lb.mondomaine.tld`).
+    pub base_url: Option<String>,
+}
+
 /// Réglages Spotify Connect (librespot en processus enfant) — #24.
 /// Auris apparaît comme enceinte dans l'app Spotify ; le flux est fourni
 /// par Spotify au client authentifié (aucun DRM contourné).
@@ -391,6 +405,7 @@ pub struct Settings {
     pub network: NetworkSettings,
     pub sources: SourcesSettings,
     pub lastfm: LastfmSettings,
+    pub listenbrainz: ListenBrainzSettings,
     pub musicbrainz: MusicBrainzSettings,
     pub spotify: SpotifySettings,
     pub camilla: CamillaSettings,
