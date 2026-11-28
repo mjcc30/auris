@@ -48,14 +48,23 @@ pub fn make_uri(source_id: &str, rel_path: &str) -> String {
 /// Decode percent-encoding (`%20` -> espace, etc.). Pure Rust, sans dependance.
 /// Un `%` non suivi de deux chiffres hexadecimaux est conserve tel quel.
 pub fn percent_decode(s: &str) -> String {
+    fn hex_val(c: u8) -> Option<u8> {
+        match c {
+            b'0'..=b'9' => Some(c - b'0'),
+            b'a'..=b'f' => Some(c - b'a' + 10),
+            b'A'..=b'F' => Some(c - b'A' + 10),
+            _ => None,
+        }
+    }
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
     while i < b.len() {
+        // travail sur les octets : un '%' suivi d'un octet de continuation
+        // UTF-8 ne doit pas paniquer (ne pas slicer le &str ici)
         if b[i] == b'%' && i + 2 < b.len() {
-            let h = u8::from_str_radix(&s[i + 1..i + 3], 16);
-            if let Ok(v) = h {
-                out.push(v);
+            if let (Some(h), Some(l)) = (hex_val(b[i + 1]), hex_val(b[i + 2])) {
+                out.push(h * 16 + l);
                 i += 3;
                 continue;
             }

@@ -49,7 +49,7 @@ AURIS_LOG=debug auris serve 2>&1 | tee auris.log
 ## Faille de sécurité
 
 Ne créez **pas** d'issue publique pour une vulnérabilité. Suivez
-[SECURITY.md](../SECURITY.md) (divulgation privée).
+[SECURITY.md](https://github.com/mjcc30/auris/blob/main/SECURITY.md) (divulgation privée).
 
 ## Côté mainteneur : trier et corriger
 
