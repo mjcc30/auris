@@ -2,6 +2,12 @@
 
 Lecteur audiophile cross-plateforme en **un seul binaire Rust** — l'esprit Volumio, en natif.
 
+> **Mots-clés** : *self-hosted music server*, *bit-perfect music player*,
+> **alternative à Volumio / moOde / Navidrome / Roon**, NAS (SMB/CIFS, DLNA/UPnP),
+> DAC USB jusqu'au DSD256 (DoP), API Subsonic + MPD, interface web/PWA, Docker,
+> Raspberry Pi, sans cloud, AGPL v3. Voir le
+> [comparatif des alternatives à Volumio](docs/alternatives.md).
+
 - Musique hébergée sur un **NAS** (SMB/CIFS, UPnP/DLNA, HTTP) ou en local
 - Sortie **bit-perfect** vers un DAC USB, du PCM jusqu'au **DSD256** (via DoP)
 - Pilotable depuis n'importe quel navigateur (téléphone, tablette, PC) avec une interface **style Spotify**

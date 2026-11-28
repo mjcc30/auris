@@ -2,6 +2,10 @@
 
 **Lecteur audiophile cross-plateforme en un seul binaire Rust.**
 
+*Self-hosted music server & bit-perfect music player — alternative open source à
+Volumio, moOde, Navidrome, Roon (NAS SMB/DLNA, DAC USB DSD256, API Subsonic + MPD,
+PWA, Docker).*
+
 Branchez un Raspberry Pi + un DAC USB, pointez-le vers votre NAS,
 ouvrez `http://<ip>:3000` depuis votre téléphone : votre musique joue,
 en bit-perfect, jusqu'au **DSD256**.
