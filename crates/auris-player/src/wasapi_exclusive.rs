@@ -199,6 +199,11 @@ impl ExclusiveStream {
     pub fn format(&self) -> (DeviceFormat, u32, u16) {
         self.inner.format()
     }
+    /// true si le flux exclusif a été invalidé définitivement (device
+    /// débranché ou repris par une autre application) et le worker arrêté.
+    pub fn is_dead(&self) -> bool {
+        self.inner.is_dead()
+    }
 }
 
 impl Drop for ExclusiveStream {
@@ -218,8 +223,9 @@ mod imp {
     use crate::eq::EqProcessor;
     use crate::output::{compute_gain, render_samples, Cons, RenderParams, Stash, WriteOut};
     use crate::wasapi_dop::{find_device_by_name, ComGuard};
-    use std::sync::atomic::Ordering;
-    use std::sync::mpsc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{mpsc, Arc};
+    use std::time::Duration;
     use windows::core::GUID;
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT};
@@ -228,7 +234,9 @@ mod imp {
         AUDCLNT_STREAMFLAGS_EVENTCALLBACK, WAVEFORMATEX,
     };
     use windows::Win32::System::Com::CLSCTX_ALL;
-    use windows::Win32::System::Threading::{CreateEventW, WaitForMultipleObjects};
+    use windows::Win32::System::Threading::{
+        CreateEventW, WaitForMultipleObjects, WaitForSingleObject,
+    };
 
     /// Tampon aligné pour caster vers *const WAVEFORMATEX (align 4).
     #[repr(C, align(4))]
@@ -258,6 +266,15 @@ mod imp {
         Stop,
     }
 
+    /// AUDCLNT_E_DEVICE_INVALIDATED : le device a été débranché, désactivé ou
+    /// repris par une autre application en cours de stream. Toute opération sur
+    /// l'ancien IAudioClient renvoie alors cette erreur en boucle.
+    const AUDCLNT_E_DEVICE_INVALIDATED: i32 = 0x8889_0004u32 as i32;
+
+    fn is_device_invalidated(e: &windows::core::Error) -> bool {
+        e.code().0 == AUDCLNT_E_DEVICE_INVALIDATED
+    }
+
     pub struct ExclusiveStream {
         cmd_tx: mpsc::Sender<Cmd>,
         stop_ev: Send<HANDLE>,
@@ -266,6 +283,8 @@ mod imp {
         fmt: DeviceFormat,
         rate: u32,
         channels: u16,
+        /// Positionné par le worker si le device est parti pour de bon.
+        dead: Arc<AtomicBool>,
     }
 
     impl ExclusiveStream {
@@ -288,6 +307,9 @@ mod imp {
         }
         pub fn format(&self) -> (DeviceFormat, u32, u16) {
             (self.fmt, self.rate, self.channels)
+        }
+        pub fn is_dead(&self) -> bool {
+            self.dead.load(Ordering::Relaxed)
         }
     }
 
@@ -321,6 +343,129 @@ mod imp {
             }
         }
         false
+    }
+
+    /// Initialise `client` en EXCLUSIF au format (fmt, rate, ch) : d'abord en
+    /// POLLING (buffer == périodicité, sans EVENTCALLBACK — seule forme
+    /// acceptée par certains DAC USB comme l'iBasso DC03-Pro), puis en
+    /// EVENTCALLBACK (buffer = 2 périodes, forme standard). Retourne
+    /// (event_mode, période retenue, taille du buffer en trames).
+    fn try_init(
+        client: &IAudioClient,
+        fmt: DeviceFormat,
+        rate: u32,
+        ch: u16,
+        periods: &[i64],
+    ) -> Option<(bool, i64, u32)> {
+        let (buf, _len) = wfx_ptr(fmt, rate, ch);
+        let wfx = unsafe { &*(buf.0.as_ptr() as *const WAVEFORMATEX) };
+        // 1) POLLING : pas de flag EVENTCALLBACK, buffer == périodicité.
+        for &p in periods {
+            if unsafe { client.Initialize(AUDCLNT_SHAREMODE_EXCLUSIVE, 0, p, p, wfx, None) }.is_ok()
+            {
+                let n = unsafe { client.GetBufferSize() }.ok()?;
+                return Some((false, p, n));
+            }
+        }
+        // 2) EVENTCALLBACK : buffer = 2 périodes, périodicité = 1 période.
+        for &p in periods {
+            if unsafe {
+                client.Initialize(
+                    AUDCLNT_SHAREMODE_EXCLUSIVE,
+                    AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
+                    2 * p,
+                    p,
+                    wfx,
+                    None,
+                )
+            }
+            .is_ok()
+            {
+                let n = unsafe { client.GetBufferSize() }.ok()?;
+                return Some((true, p, n));
+            }
+        }
+        None
+    }
+
+    /// Rouvre l'endpoint après AUDCLNT_E_DEVICE_INVALIDATED : ré-énumère le
+    /// device, réactive l'IAudioClient et réinitialise au même format.
+    /// Retourne (client, render, event, event_mode, buf_frames, période).
+    fn reopen_endpoint(
+        device_name: Option<&str>,
+        fmt: DeviceFormat,
+        rate: u32,
+        ch: u16,
+    ) -> Option<(
+        IAudioClient,
+        IAudioRenderClient,
+        Option<HANDLE>,
+        bool,
+        u32,
+        i64,
+    )> {
+        let _guard = ComGuard::new().ok()?;
+        let dev = unsafe { find_device_by_name(device_name) }.ok()?;
+        let client: IAudioClient = unsafe { dev.Activate(CLSCTX_ALL, None) }.ok()?;
+        let mut def_period: i64 = 0;
+        let mut min_period: i64 = 0;
+        let _ = unsafe { client.GetDevicePeriod(Some(&mut def_period), Some(&mut min_period)) };
+        let mut periods: Vec<i64> = Vec::new();
+        for p in [def_period, min_period, def_period / 2] {
+            if p > 0 && !periods.contains(&p) {
+                periods.push(p);
+            }
+        }
+        if periods.is_empty() {
+            periods.push(100_000); // 10 ms par défaut
+        }
+        let (event_mode, period, buf_frames) = try_init(&client, fmt, rate, ch, &periods)?;
+        let event = if event_mode {
+            let ev = unsafe { CreateEventW(None, false, false, None) }.ok()?;
+            unsafe { client.SetEventHandle(ev) }.ok()?;
+            Some(ev)
+        } else {
+            None
+        };
+        let render: IAudioRenderClient = unsafe { client.GetService() }.ok()?;
+        unsafe { client.Start() }.ok()?;
+        Some((client, render, event, event_mode, buf_frames, period))
+    }
+
+    /// Tente de rouvrir l'endpoint ~10 s (20 x 500 ms) après invalidation.
+    /// None = device parti pour de bon ou Stop demandé entre-temps.
+    fn try_recover(
+        device_name: Option<&str>,
+        fmt: DeviceFormat,
+        rate: u32,
+        ch: u16,
+        stop_ev: HANDLE,
+    ) -> Option<(
+        IAudioClient,
+        IAudioRenderClient,
+        Option<HANDLE>,
+        bool,
+        u32,
+        i64,
+    )> {
+        for attempt in 0..20u32 {
+            if unsafe { WaitForSingleObject(stop_ev, 0) } == WAIT_OBJECT_0 {
+                return None;
+            }
+            if attempt > 0 {
+                std::thread::sleep(Duration::from_millis(500));
+            }
+            if let Some(x) = reopen_endpoint(device_name, fmt, rate, ch) {
+                tracing::warn!(
+                    "wasapi exclusif: périphérique invalidé — endpoint rouvert (tentative {attempt})"
+                );
+                return Some(x);
+            }
+        }
+        tracing::error!(
+            "wasapi exclusif: périphérique invalidé et introuvable après 10 s — arrêt du flux exclusif"
+        );
+        None
     }
 
     pub fn open(
@@ -364,11 +509,10 @@ mod imp {
             periods.push(100_000); // 10 ms par défaut
         }
 
-        // Essaie chaque candidat en EXCLUSIF : IsFormatSupported puis Initialize,
-        // d'abord en mode POLLING (iBasso DC03-Pro et consorts), puis en mode
-        // EVENTCALLBACK (forme standard des autres DAC).
-        let mut opened: Option<(DeviceFormat, u32, u16, bool, i64)> = None;
-        'cand: for (fmt, rate, ch) in candidates(spec) {
+        // Essaie chaque candidat en EXCLUSIF via try_init (POLLING d'abord,
+        // puis EVENTCALLBACK — forme standard des autres DAC).
+        let mut opened: Option<(DeviceFormat, u32, u16, bool, i64, u32)> = None;
+        for (fmt, rate, ch) in candidates(spec) {
             let (buf, _len) = wfx_ptr(fmt, rate, ch);
             let wfx = unsafe { &*(buf.0.as_ptr() as *const WAVEFORMATEX) };
             // IsFormatSupported est purement consultatif : certains pilotes
@@ -381,45 +525,20 @@ mod imp {
                     "exclusif: IsFormatSupported refuse {fmt:?} {rate} Hz (continue quand meme)"
                 );
             }
-            // 1) POLLING : pas de flag EVENTCALLBACK, buffer == périodicité.
-            for &p in &periods {
-                let hr =
-                    unsafe { client.Initialize(AUDCLNT_SHAREMODE_EXCLUSIVE, 0, p, p, wfx, None) };
-                if hr.is_ok() {
-                    opened = Some((fmt, rate, ch, false, p));
-                    break 'cand;
-                }
-            }
-            // 2) EVENTCALLBACK : buffer = 2 périodes, périodicité = 1 période.
-            for &p in &periods {
-                let hr = unsafe {
-                    client.Initialize(
-                        AUDCLNT_SHAREMODE_EXCLUSIVE,
-                        AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
-                        2 * p,
-                        p,
-                        wfx,
-                        None,
-                    )
-                };
-                if hr.is_ok() {
-                    opened = Some((fmt, rate, ch, true, p));
-                    break 'cand;
-                }
+            if let Some((event_mode, period, buf_frames)) =
+                try_init(&client, fmt, rate, ch, &periods)
+            {
+                opened = Some((fmt, rate, ch, event_mode, period, buf_frames));
+                break;
             }
         }
-        let (fmt, rate, ch, event_mode, period_hns) = match opened {
+        let (fmt, rate, ch, event_mode, period_hns, buf_frames) = match opened {
             Some(x) => x,
             None => fail!(format!(
                 "aucun format accepté en mode EXCLUSIF sur '{}' pour {} Hz",
                 device_name.unwrap_or("défaut"),
                 spec.rate
             )),
-        };
-
-        let buf_frames = match unsafe { client.GetBufferSize() } {
-            Ok(n) => n,
-            Err(e) => fail!(format!("GetBufferSize: {e}")),
         };
         // Le handle d'événement n'existe qu'en mode event-driven.
         let event = if event_mode {
@@ -455,6 +574,8 @@ mod imp {
         let src_ch = spec.channels.max(1) as usize;
         let dop = spec.is_dsd_dop;
         let label = fmt.describe(rate, ch);
+        let dead = Arc::new(AtomicBool::new(false));
+        let dev_name = device_name.map(str::to_owned);
 
         // Dispatch du thread worker sur le type d'échantillon du conteneur.
         // Les handles/objets COM sont wrappés en Send (apartment MTA).
@@ -477,6 +598,8 @@ mod imp {
                 params,
                 client,
                 render,
+                dev_name.clone(),
+                dead.clone(),
             ),
             DeviceFormat::Pcm24Packed | DeviceFormat::Pcm24In32 | DeviceFormat::Pcm32 => {
                 start_worker::<i32>(
@@ -497,6 +620,8 @@ mod imp {
                     params,
                     client,
                     render,
+                    dev_name.clone(),
+                    dead.clone(),
                 )
             }
             DeviceFormat::F32 => start_worker::<f32>(
@@ -517,6 +642,8 @@ mod imp {
                 params,
                 client,
                 render,
+                dev_name.clone(),
+                dead.clone(),
             ),
         };
         Ok(ExclusiveStream {
@@ -527,17 +654,59 @@ mod imp {
             fmt,
             rate,
             channels: ch,
+            dead,
         })
     }
 
     // Thread worker, générique sur le type d'échantillon du conteneur.
     // `event_mode` = true -> attente sur handle d'événement WASAPI ;
     // false -> mode polling (le DAC ne signale rien, on cadence nous-mêmes).
+    /// Remplace l'endpoint après AUDCLNT_E_DEVICE_INVALIDATED : tente de
+    /// rouvrir le device ~10 s, puis met à jour tous les champs du worker.
+    /// false = device parti pour de bon (ou Stop demandé entre-temps).
+    #[allow(clippy::too_many_arguments)]
+    fn recover_endpoint(
+        device_name: Option<&str>,
+        fmt: DeviceFormat,
+        rate: u32,
+        ch: u16,
+        stop_ev: HANDLE,
+        client: &mut IAudioClient,
+        render: &mut IAudioRenderClient,
+        event: &mut Option<HANDLE>,
+        event_mode: &mut bool,
+        buf_frames: &mut u32,
+        period_hns: &mut i64,
+        period_frames: &mut u32,
+        nap: &mut Duration,
+    ) -> bool {
+        // Arrêt propre de l'ancien client et fermeture de l'ancien handle
+        // d'événement avant de lâcher les objets COM.
+        let _ = unsafe { client.Stop() };
+        if let Some(ev) = event.take() {
+            let _ = unsafe { CloseHandle(ev) };
+        }
+        match try_recover(device_name, fmt, rate, ch, stop_ev) {
+            Some((c, r, ev, em, bf, p)) => {
+                *client = c;
+                *render = r;
+                *event = ev;
+                *event_mode = em;
+                *buf_frames = bf;
+                *period_hns = p;
+                *period_frames = super::period_frames(p, rate);
+                *nap = Duration::from_micros(((p as u64) / 40).max(100));
+                true
+            }
+            None => false,
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn start_worker<T: WriteOut>(
         fmt: DeviceFormat,
         rate: u32,
-        _ch: u16,
+        ch: u16,
         buf_frames: u32,
         frame_bytes: usize,
         out_ch: usize,
@@ -552,6 +721,8 @@ mod imp {
         params: RenderParams,
         client: IAudioClient,
         render: IAudioRenderClient,
+        device_name: Option<String>,
+        dead: Arc<AtomicBool>,
     ) -> std::thread::JoinHandle<()> {
         let client = Send(client);
         let render = Send(render);
@@ -561,24 +732,59 @@ mod imp {
         std::thread::Builder::new()
             .name("auris-wasapi-exclusive".into())
             .spawn(move || {
-                let client = unwrap(client);
-                let render = unwrap(render);
-                let event = unwrap(event);
+                let mut client = unwrap(client);
+                let mut render = unwrap(render);
+                let mut event = unwrap(event);
                 let stop_ev = unwrap(stop_ev);
                 let mut cons = unwrap(cons);
+                let mut event_mode = event_mode;
+                let mut buf_frames = buf_frames;
+                let mut period_hns = period_hns;
                 let forward_browser = !dop;
                 let mut eq_proc = EqProcessor::new();
                 let mut stash: Option<Stash> = None;
                 let mut paused = false;
                 // En mode polling on pousse au plus ~1 période par itération ;
                 // en dessous d'un seuil on dort un quart de période.
-                let period_frames = super::period_frames(period_hns, rate);
-                let nap = std::time::Duration::from_micros(((period_hns as u64) / 40).max(100));
+                let mut period_frames = super::period_frames(period_hns, rate);
+                let mut nap = Duration::from_micros(((period_hns as u64) / 40).max(100));
                 let close_event = |ev: Option<HANDLE>| {
                     if let Some(ev) = ev {
                         let _ = unsafe { CloseHandle(ev) };
                     }
                 };
+                // AUDCLNT_E_DEVICE_INVALIDATED (device débranché/repris) :
+                // on tente de rouvrir l'endpoint, sinon on marque le flux mort
+                // et on arrête le worker au lieu de spammer l'erreur en boucle.
+                macro_rules! on_invalidated {
+                    ($where:literal) => {{
+                        tracing::warn!(
+                            "wasapi exclusif: device invalidé ({}) — tentative de réouverture",
+                            $where
+                        );
+                        if recover_endpoint(
+                            device_name.as_deref(),
+                            fmt,
+                            rate,
+                            ch,
+                            stop_ev,
+                            &mut client,
+                            &mut render,
+                            &mut event,
+                            &mut event_mode,
+                            &mut buf_frames,
+                            &mut period_hns,
+                            &mut period_frames,
+                            &mut nap,
+                        ) {
+                            continue;
+                        }
+                        dead.store(true, Ordering::Relaxed);
+                        let _ = unsafe { client.Stop() };
+                        close_event(event);
+                        return;
+                    }};
+                }
                 loop {
                     while let Ok(c) = cmd_rx.try_recv() {
                         match c {
@@ -606,7 +812,12 @@ mod imp {
                         continue;
                     }
                     if event_mode {
-                        let ev = event.expect("handle événement requis en mode event");
+                        let Some(ev) = event else {
+                            // Cohérence rompue (ne devrait pas arriver) : on
+                            // retombe sur la cadence polling.
+                            std::thread::sleep(nap);
+                            continue;
+                        };
                         let handles = [stop_ev, ev];
                         let w = unsafe { WaitForMultipleObjects(&handles, false, 50) };
                         if w == WAIT_OBJECT_0 {
@@ -627,7 +838,11 @@ mod imp {
                             return;
                         }
                     }
-                    let padding = unsafe { client.GetCurrentPadding() }.unwrap_or(0);
+                    let padding = match unsafe { client.GetCurrentPadding() } {
+                        Ok(p) => p,
+                        Err(e) if is_device_invalidated(&e) => on_invalidated!("GetCurrentPadding"),
+                        Err(_) => 0,
+                    };
                     let writable = (buf_frames.saturating_sub(padding)) as usize;
                     let n = if event_mode {
                         writable
@@ -685,9 +900,10 @@ mod imp {
                             };
                             let _ = unsafe { render.ReleaseBuffer(n as u32, flags) };
                         }
+                        Err(e) if is_device_invalidated(&e) => on_invalidated!("GetBuffer"),
                         Err(e) => {
                             tracing::error!("wasapi exclusif: GetBuffer: {e}");
-                            std::thread::sleep(std::time::Duration::from_millis(10));
+                            std::thread::sleep(Duration::from_millis(10));
                         }
                     }
                 }
@@ -719,6 +935,9 @@ mod imp {
         }
         pub fn format(&self) -> (DeviceFormat, u32, u16) {
             (DeviceFormat::F32, 0, 0)
+        }
+        pub fn is_dead(&self) -> bool {
+            false
         }
     }
 

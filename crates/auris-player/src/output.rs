@@ -498,6 +498,15 @@ impl AudioOutput {
         self.backend
     }
 
+    /// True si le flux WASAPI exclusif a été invalidé définitivement (device
+    /// débranché / repris par une autre application) et son worker arrêté.
+    pub fn exclusive_dead(&self) -> bool {
+        self.exclusive_stream
+            .as_ref()
+            .map(|s| s.is_dead())
+            .unwrap_or(false)
+    }
+
     fn stop_drain(&mut self) {
         if let Some(stop) = self.drain_stop.take() {
             stop.store(true, Ordering::Relaxed);
