@@ -532,6 +532,7 @@ h1 .pin-btn { vertical-align: middle; margin-left: 6px; background: transparent;
 
 /* ---------- Toast ---------- */
 
+.install-btn { position: fixed; right: 16px; bottom: calc(var(--player-h) + 12px); z-index: 70; box-shadow: var(--shadow-card); }
 .toast {
   position: fixed;
   right: 16px; bottom: calc(var(--player-h) + 16px);

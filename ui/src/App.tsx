@@ -6,6 +6,12 @@ import { BrowserAudio } from "./browserAudio";
 import { loadLocalePack, setLocale, t } from "./i18n";
 
 type View = "home" | "library" | "browse" | "radios" | "queue" | "playlists" | "favorites" | "sources" | "multiroom" | "plugins" | "settings" | "display";
+
+/// Événement `beforeinstallprompt` (PWA installable, #95) — absent des lib DOM TS.
+interface BeforeInstallPromptEvent extends Event {
+  prompt(): Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
+}
 type SourceKindTab = "local" | "usb" | "smb" | "radio" | "http" | "upnp" | "qobuz" | "tidal" | "linein" | "archive" | "deezer" | "jamendo" | "youtube";
 /** Onglets du panneau lecture en cours (style Volumio: Pochette / Infos / Paroles). */
 type NpTab = "cover" | "infos" | "lyrics";
@@ -313,8 +319,22 @@ export default function App() {
     catch (e) { say(e instanceof Error ? e.message : String(e)); }
   }, [refresh, say]);
 
+  // PWA installable (#95) : bouton « Installer l'app » quand le navigateur émet
+  // beforeinstallprompt (manifest + service worker déjà en place, #107).
+  const [installEvt, setInstallEvt] = useState<BeforeInstallPromptEvent | null>(null);
+  useEffect(() => {
+    const h = (e: Event) => { e.preventDefault(); setInstallEvt(e as BeforeInstallPromptEvent); };
+    const done = () => setInstallEvt(null);
+    window.addEventListener("beforeinstallprompt", h);
+    window.addEventListener("appinstalled", done);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", h);
+      window.removeEventListener("appinstalled", done);
+    };
+  }, []);
+
   // Media Session API — PWA installée / contrôles média du téléphone (#95) :
-  // métadonnées du morceau + actions play/pause/précédent/suivant.
+  // métadonnées du morceau + actions play/pause/précédent/suivant/seek.
   useEffect(() => {
     if (!("mediaSession" in navigator)) return;
     const cur = state?.current ?? null;
@@ -332,8 +352,32 @@ export default function App() {
     navigator.mediaSession.setActionHandler("pause", () => { void act(() => api.pause()); });
     navigator.mediaSession.setActionHandler("previoustrack", () => { void act(() => api.prev()); });
     navigator.mediaSession.setActionHandler("nexttrack", () => { void act(() => api.next()); });
+    // seek relatif/absolu (barre de progression de l'écran de verrouillage)
+    navigator.mediaSession.setActionHandler("seekbackward", (d) => {
+      const off = d?.seekOffset ?? 10;
+      void act(() => api.seek(Math.max(0, (state?.position_secs ?? 0) - off)));
+    });
+    navigator.mediaSession.setActionHandler("seekforward", (d) => {
+      const off = d?.seekOffset ?? 10;
+      const max = state?.duration_secs ?? Number.MAX_SAFE_INTEGER;
+      void act(() => api.seek(Math.min(max, (state?.position_secs ?? 0) + off)));
+    });
+    navigator.mediaSession.setActionHandler("seekto", (d) => {
+      const to = d?.seekTime;
+      if (to != null) void act(() => api.seek(to));
+    });
+    if (state && state.duration_secs > 0 && state.status !== "stopped") {
+      try {
+        navigator.mediaSession.setPositionState({
+          duration: state.duration_secs,
+          position: Math.min(state.position_secs, state.duration_secs),
+          playbackRate: 1,
+        });
+      } catch { /* Safari : setPositionState optionnel */ }
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state?.current?.id, state?.current?.title, state?.status, state?.is_live, state?.stream_title]);
+  }, [state?.current?.id, state?.current?.title, state?.status, state?.is_live, state?.stream_title,
+      Math.round(state?.position_secs ?? 0), state?.duration_secs]);
 
   // Radio contextuelle d'un artiste (#78) — émise par les lignes de pistes.
   useEffect(() => {
@@ -555,6 +599,15 @@ export default function App() {
       )}
       <PlayerBar state={state} devices={devices} act={act} say={say} alarms={alarms} refreshDevices={refreshDevices} npOpen={npOpen} onToggleNp={() => setNpOpen((v) => !v)} onToggleDisplay={() => setView("display")} onOpenSignalPath={() => setSpOpen(true)} />
       {spOpen && <SignalPathModal onClose={() => setSpOpen(false)} onOpenSettings={() => { setSpOpen(false); setView("settings"); }} />}
+      {installEvt && (
+        <button className="btn sm install-btn" onClick={async () => {
+          installEvt.prompt();
+          const choice = await installEvt.userChoice;
+          if (choice.outcome === "accepted") setInstallEvt(null);
+        }}>
+          <Icon name="download" size={16} /> {t("Installer l'app")}
+        </button>
+      )}
       {toast && <div className="toast">{toast}</div>}
       {!online && <div className="offline-banner">{t("Hors-ligne — affichage du dernier état connu (PWA)")}</div>}
       {trackMenu && (
