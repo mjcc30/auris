@@ -49,3 +49,23 @@ fn parsers_ne_paniquent_pas_sur_utf8_tronque() {
     let _ = parse_upnp_uri(&format!("upnp://http://{nasty}:80/desc.xml/o%2"));
     let _ = safe_rel(&nasty);
 }
+
+#[test]
+fn url_parse_rejette_host_vide_et_port_invalide() {
+    assert!(Url::parse("http://:80/").is_err());
+    assert!(Url::parse("http://").is_err());
+    assert!(Url::parse("http://host:0/x").is_err());
+    assert!(Url::parse("http://host:abc/x").is_err());
+    assert!(Url::parse("http://nas.local:5005/music/a.flac").is_ok());
+}
+
+#[test]
+fn upnp_uri_sans_id_ne_panique_pas() {
+    // regression fuzz : "upnp://loc/" faisait panoter id[1..] sur une id vide
+    assert!(parse_upnp_uri("upnp://loc/").is_none());
+    assert!(parse_upnp_uri("upnp:///x").is_none());
+    assert!(parse_upnp_uri("upnp://").is_none());
+    let (loc, id) = parse_upnp_uri("upnp://loc/0/1").unwrap();
+    assert_eq!(loc, "loc");
+    assert_eq!(id, "0/1");
+}

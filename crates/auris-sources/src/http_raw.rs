@@ -31,6 +31,9 @@ impl Url {
             ),
             None => (authority.to_string(), 80),
         };
+        if host.is_empty() || port == 0 {
+            return Err(AurisError::InvalidUri(raw.to_string()));
+        }
         Ok(Url {
             host,
             port,

@@ -418,7 +418,11 @@ pub fn parse_upnp_uri(uri: &str) -> Option<(String, String)> {
         None => rest.find('/')?,
     };
     let (loc, id) = rest.split_at(cut);
-    Some((loc.to_string(), id[1..].to_string()))
+    let id = id.strip_prefix('/')?;
+    if loc.is_empty() || id.is_empty() {
+        return None;
+    }
+    Some((loc.to_string(), id.to_string()))
 }
 
 /// Backend d'une source UPnP configurée manuellement (`kind = "upnp"`,
