@@ -566,10 +566,9 @@ impl Engine {
             Command::PlayQueueIndex(idx) => {
                 self.play_queue_index(idx);
             }
-            Command::Enqueue(t) => {
-                let mut st = self.state.write().unwrap();
-                st.queue.push(*t);
-                drop(st);
+            Command::Enqueue(_t) => {
+                // l'etat est deja maj synchroniquement par PlayerEngine::enqueue ;
+                // on ne fait que publier l'evenement WebSocket.
                 let q = self.state.read().unwrap().queue.clone();
                 let _ = self.events.send(WsEvent::queue(&q));
             }
@@ -1578,6 +1577,10 @@ impl PlayerEngine {
         self.send(Command::PlayQueue(tracks, index));
     }
     pub fn enqueue(&self, t: Track) {
+        // maj synchrone de l'etat (comme set_volume) : le POST /api/queue/append
+        // renvoie un etat a jour sans attendre que le thread moteur traite la
+        // commande (sinon la reponse peut manquer les pistes juste ajoutees).
+        self.state.write().unwrap().queue.push(t.clone());
         self.send(Command::Enqueue(Box::new(t)));
     }
     /// « Lire ensuite » : insere les pistes juste apres la piste en cours.
