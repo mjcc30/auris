@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use auris_core::Source;
+use auris_core::{OutputMode, Source};
 use auris_library::Library;
 use auris_player::PlayerEngine;
 use auris_sources::SourcesManager;
@@ -291,4 +291,110 @@ async fn mpd_socket_tcp_greeting_et_ok() {
         lines.next_line().await.unwrap().is_none(),
         "close doit terminer la connexion"
     );
+}
+
+/// #110 : commandes requises par Home Assistant / Music Assistant
+/// (`seekcur`, `toggleoutput`, `move`, `moveid`).
+#[tokio::test]
+async fn mpd_seekcur_toggleoutput_move() {
+    let (state, _root, src) = spawn_state().await;
+    scan(&state, &src).await;
+
+    let (_, ok) = cmd(&state, "add \"src://local1/t1.wav\"").await;
+    assert!(ok);
+    let (out, ok) = cmd(&state, "addid \"src://local1/t2.wav\"").await;
+    assert!(ok);
+    let id_t2 = out
+        .lines()
+        .find_map(|l| l.strip_prefix("Id: "))
+        .expect("addid renvoie un Id")
+        .to_string();
+    wait_queue(&state, 2).await;
+
+    // move 0 1 -> t2 passe en tête (asynchrone : on attend)
+    let (_, ok) = cmd(&state, "move 0 1").await;
+    assert!(ok);
+    let mut out = String::new();
+    for _ in 0..100 {
+        let (o, ok) = cmd(&state, "playlistinfo").await;
+        assert!(ok);
+        if o.find("t2.wav").unwrap_or(usize::MAX) < o.find("t1.wav").unwrap_or(usize::MAX) {
+            out = o;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(
+        out.find("t2.wav").unwrap_or(usize::MAX) < out.find("t1.wav").unwrap_or(usize::MAX),
+        "move 0 1 doit placer t2 en premier: {out}"
+    );
+
+    // moveid <id_t2> 1 -> t2 retourne en position 1
+    let (_, ok) = cmd(&state, &format!("moveid {id_t2} 1")).await;
+    assert!(ok);
+    let mut out = String::new();
+    for _ in 0..100 {
+        let (o, ok) = cmd(&state, "playlistinfo").await;
+        assert!(ok);
+        if o.find("t1.wav").unwrap_or(usize::MAX) < o.find("t2.wav").unwrap_or(usize::MAX) {
+            out = o;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(
+        out.find("t1.wav").unwrap_or(usize::MAX) < out.find("t2.wav").unwrap_or(usize::MAX),
+        "moveid doit remettre t1 en premier: {out}"
+    );
+    let (_, ok) = cmd(&state, "move 0 9").await;
+    assert!(!ok, "move hors file doit echouer");
+    let (_, ok) = cmd(&state, "moveid nope 0").await;
+    assert!(!ok, "moveid inconnu doit echouer");
+
+    // seekcur : absolu, relatif +/- (sans DAC en CI la position ne bouge pas,
+    // on valide le code retour)
+    let (_, ok) = cmd(&state, "play 0").await;
+    assert!(ok);
+    for c in ["seekcur 1.0", "seekcur +0.5", "seekcur -0.5"] {
+        let (_, ok) = cmd(&state, c).await;
+        assert!(ok, "{c} doit reussir");
+    }
+    let (_, ok) = cmd(&state, "seekcur abc").await;
+    assert!(!ok, "seekcur non numerique doit echouer");
+
+    // toggleoutput : bascule local <-> navigateur
+    assert!(matches!(
+        state.engine.state().output_mode,
+        OutputMode::Local
+    ));
+    let (_, ok) = cmd(&state, "toggleoutput 0").await;
+    assert!(ok);
+    assert!(
+        matches!(state.engine.state().output_mode, OutputMode::Browser),
+        "toggleoutput 0 doit passer en navigateur"
+    );
+    let (out, ok) = cmd(&state, "outputs").await;
+    assert!(ok);
+    let i0 = out.find("outputid: 0").unwrap();
+    let i1 = out.find("outputid: 1").unwrap();
+    assert!(out[i0..i1].contains("outputenabled: 0"), "{out}");
+    assert!(out[i1..].contains("outputenabled: 1"), "{out}");
+    let (_, ok) = cmd(&state, "toggleoutput 9").await;
+    assert!(!ok, "outputid inconnu doit echouer");
+    let (_, ok) = cmd(&state, "toggleoutput 1").await;
+    assert!(ok);
+    assert!(matches!(
+        state.engine.state().output_mode,
+        OutputMode::Local
+    ));
+
+    // les nouvelles commandes sont annoncees dans `commands`
+    let (out, ok) = cmd(&state, "commands").await;
+    assert!(ok);
+    for c in ["seekcur", "toggleoutput", "move", "moveid"] {
+        assert!(
+            out.contains(&format!("command: {c}")),
+            "{c} manquant: {out}"
+        );
+    }
 }
