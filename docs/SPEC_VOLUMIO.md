@@ -27,7 +27,7 @@ Analyse des fonctionnalités, specs et docs de **Volumio 4** (dernière version 
 | **Plugins** | Repo communautaire `volumio-plugins-sources-bookworm`, plugins GPIO buttons, etc. | **Système de plugins communautaires v0.4** (JSON-RPC stdio, registre) | #8 |
 | **API** | socket.io **v1.7.4** + REST (app mobile BLE) | REST v1 + WebSocket JSON natifs | Compat socket.io : #45 |
 | **Écran** | HDMI tactile, mode affichage « de loin » (pochette + horloge) | UI web uniquement | Backlog #42 |
-| **GPIO / IR** | Boutons GPIO (plugin), télécommande IR | Non fait | Backlog #43 |
+| **GPIO / IR** | Boutons GPIO (plugin), télécommande IR | **Fait** : boutons GPIO (gpiochip) + IR lircd — [hardware.md](hardware.md) | #43 ✅ |
 | **Installation** | Images disque RPi + PC x86/x64 prêtes à flasher | install.sh + paquets prévus v1.0 | #12, images : #46 |
 | **Mobile** | App iOS/Android (BLE + socket.io) | UI web responsive ; remote via API native | App native : au-delà v1.0 |
 
@@ -66,7 +66,7 @@ Tickets **#29–#33** (corrigés dans le commit `1221c75`, fermés) :
 - **#40** — Sauvegarde/restauration config (ZIP + WebDAV)
 - **#41** — UI façon Nova : facettes Genres/Décennies, grandes pochettes, page artiste enrichie
 - **#42** — Mode affichage HDMI « de loin » (pochette + horloge)
-- **#43** — Boutons GPIO + télécommande IR (RPi)
+- **#43** — ✅ Boutons GPIO + télécommande IR (RPi)
 - **#44** — Ethernet + Wi-Fi simultanés
 - **#45** — Compatibilité API socket.io Volumio (clients existants)
 - **#46** — Images d'installation prêtes (RPi/PC x86, .deb/.rpm)
