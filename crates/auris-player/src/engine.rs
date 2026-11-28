@@ -333,6 +333,9 @@ struct Engine {
     cur_rate: Arc<AtomicU64>,
     output: Option<AudioOutput>,
     device_name: Option<String>,
+    /// Dernière tentative de reconnexion après invalidation du flux exclusif
+    /// (garde-fou anti-spam si le device meurt en boucle).
+    exclusive_recover_at: Option<std::time::Instant>,
     /// 0 = DAC local, 1 = « Jouer ici » (navigateur).
     out_mode: Arc<AtomicU8>,
     /// Mode WASAPI exclusif demandé (Windows, bit-perfect).
@@ -451,6 +454,82 @@ impl Engine {
         st.stream_title = None;
         drop(st);
         self.publish();
+    }
+
+    /// Si le flux WASAPI exclusif a été invalidé (DAC débranché ou repris,
+    /// AUDCLNT_E_DEVICE_INVALIDATED), on rebâtit la sortie audio et on
+    /// relance la piste en cours à sa position. Garde-fou : une tentative max
+    /// toutes les 5 s pour ne pas spammer si le device meurt en boucle.
+    fn maybe_recover_exclusive(&mut self) {
+        let dead = self
+            .output
+            .as_ref()
+            .map(|o| o.exclusive_dead())
+            .unwrap_or(false);
+        if !dead {
+            return;
+        }
+        let now = std::time::Instant::now();
+        if let Some(t) = self.exclusive_recover_at {
+            if now.duration_since(t) < Duration::from_secs(5) {
+                return;
+            }
+        }
+        self.exclusive_recover_at = Some(now);
+        let (status, pos, uri) = {
+            let st = self.state.read().unwrap();
+            (
+                st.status,
+                st.position_secs,
+                st.current.as_ref().map(|t| t.uri.clone()),
+            )
+        };
+        tracing::warn!("wasapi exclusif: flux invalidé — reconnexion du périphérique audio");
+        self.output = None; // Drop -> Stop + join du worker (déjà arrêté)
+        let want_exclusive = self.exclusive.load(Ordering::SeqCst);
+        if self.out_mode.load(Ordering::SeqCst) == 1 {
+            // « Jouer ici » : le navigateur est la sortie (DAC muet).
+            self.output = Some(AudioOutput::browser_only("Navigateur (Jouer ici)"));
+            self.publish_msg(
+                "warning",
+                "périphérique audio invalidé — lecture basculée sur « Jouer ici » (navigateur)",
+            );
+        } else {
+            // On réessaie d'abord le périphérique choisi (peut-être rebranché),
+            // puis la sortie par défaut de l'OS.
+            let mut rebuilt: Option<(AudioOutput, Option<String>)> = None;
+            for name in [self.device_name.clone(), None] {
+                if let Ok(mut o) = AudioOutput::new(name.as_deref()) {
+                    o.set_exclusive(want_exclusive);
+                    rebuilt = Some((o, name));
+                    break;
+                }
+            }
+            match rebuilt {
+                Some((o, name)) => {
+                    let def = o.name().to_string();
+                    self.publish_msg(
+                        "warning",
+                        &format!("périphérique audio invalidé — reconnexion sur « {def} »"),
+                    );
+                    self.device_name = name.or(Some(def));
+                    self.output = Some(o);
+                }
+                None => {
+                    self.publish_msg(
+                        "error",
+                        "périphérique audio invalidé et aucune sortie disponible — lecture arrêtée",
+                    );
+                    self.stop_playback();
+                    return;
+                }
+            }
+        }
+        if status == PlayStatus::Playing {
+            if let Some(uri) = uri {
+                self.start_track(uri, Some(pos));
+            }
+        }
     }
 
     fn play_queue_index(&mut self, idx: usize) {
@@ -1402,6 +1481,7 @@ impl Engine {
                     self.advance_after_eot();
                 }
             }
+            self.maybe_recover_exclusive();
             self.maybe_preload();
         }
     }
@@ -1501,6 +1581,7 @@ impl PlayerEngine {
             exclusive: exclusive.clone(),
             output: None,
             device_name: device,
+            exclusive_recover_at: None,
             out_mode: out_mode.clone(),
             browser_tx: browser_tx.clone(),
             browser_spec: browser_spec.clone(),
