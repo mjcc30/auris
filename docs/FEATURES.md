@@ -5,19 +5,19 @@ kanban avec critères d'acceptation (voir [USER_STORIES.md](USER_STORIES.md)).
 
 ## Must have — v0.1.0 (MVP)
 
-- [ ] Binaire unique cross-plateforme (Linux x86_64/arm64, macOS, Windows)
+- [x] Binaire unique cross-plateforme (Linux x86_64/arm64, macOS, Windows) — build release multi-cibles en CI (#1)
 - [x] Lecture fichiers locaux sans ré-échantillonnage : FLAC, WAV, AIFF, CAF, M4A (AAC/ALAC), MP3, AAC ADTS, OGG Vorbis, WavPack (.wv), DSF/DFF (DSD64/128/256 via DoP)
 - [x] Repli ffmpeg pour les formats hors symphonia (Opus, WMA, APE, TTA, Musepack) — binaire détecté via `AURIS_FFMPEG`/PATH, installé par `install.sh`
-- [ ] Sortie DAC USB via cpal (ALSA / CoreAudio / WASAPI)
-- [ ] Interface web embarquée, style Spotify (sombre), responsive
-- [ ] API REST v1 + WebSocket état temps réel
-- [ ] File d'attente, lecture/pause/stop, suivant/précédent, seek, volume, muet,
+- [x] Sortie DAC USB via cpal (ALSA / CoreAudio / WASAPI) + WASAPI exclusif bit-perfect Windows (#6, #60)
+- [x] Interface web embarquée, style Spotify (sombre), responsive mobile-first (#3)
+- [x] API REST v1 + WebSocket état temps réel (#2)
+- [x] File d'attente, lecture/pause/stop, suivant/précédent, seek, volume, muet,
       répétition (off/all/one), aléatoire
 - [x] Sélection du périphérique de sortie (DAC) depuis l'UI — liste de **tous** les hôtes audio, re-scan à chaud (bouton actualiser), étoile sur le défaut
 - [x] **Sortie audio persistante** : le DAC choisi et le mode (`local`/`browser`) sont écrits dans `config.toml` et repris au démarrage — la sortie ne suit plus le périphérique par défaut de Windows quand on le change ; choisir un DAC repasse la lecture en local même en mode « Jouer ici » ; nom inconnu → 400 avec la liste ; DAC débranché au démarrage → repli sur la sortie par défaut avec avertissement
 - [x] **Lancement sans friction** (double-clic du .exe) : ouverture automatique du navigateur sur l'UI (`--no-open` / `AURIS_NO_OPEN` pour désactiver), **instance unique** (un second lancement ouvre juste le navigateur sur l'instance existante), `auris shortcut` installe un raccourci Bureau + un lancement au démarrage de Windows
-- [ ] CLI : `serve`, `version`, `audio-devices`, `usb-devices`, `shortcut`, `update`
-- [ ] CI : fmt, clippy, tests, couverture, commits conventionnels
+- [x] CLI : `serve`, `version`, `audio-devices`, `usb-devices`, `shortcut`, `update` (#48)
+- [x] CI : fmt, clippy, tests, couverture, commits conventionnels (#9)
 
 ## Should have — v0.2.0 (NAS & bibliothèque)
 
@@ -34,17 +34,17 @@ kanban avec critères d'acceptation (voir [USER_STORIES.md](USER_STORIES.md)).
 
 ## Must have — v0.3.0 (audio audiophile)
 
-- [ ] DSD64/128/256 : lecture DSF/DFF → DoP 24 bits vers le DAC (jusqu'au DSD256)
-- [ ] Gapless entre pistes de même format
-- [ ] Position/durée fiables, seek précis (coarse)
-- [ ] Badge qualité (PCM xx bit/xx kHz, DSDxx) dans l'UI
+- [x] DSD64/128/256 : lecture DSF/DFF → DoP 24 bits vers le DAC (jusqu'au DSD256) (#6)
+- [x] Gapless + crossfade réglable entre pistes (#37)
+- [x] Position/durée fiables, seek précis (coarse + seek instantané repli ffmpeg #54)
+- [x] Badge qualité (PCM xx bit/xx kHz, DSDxx) dans l'UI + bannière DoP (#59)
 
 ## Could have — v0.4.0 (plugins)
 
-- [ ] Système de plugins communautaires v1 (manifest + processus JSON-RPC stdio)
-- [ ] Registre de plugins (index communautaire sur GitHub)
-- [ ] UI de gestion : installer/activer/désactiver/configurer
-- [ ] Plugins de type source, sortie, métadonnées
+- [x] Système de plugins communautaires v1 (manifest + processus JSON-RPC stdio) (#8)
+- [x] Registre de plugins (index communautaire sur GitHub) (#8)
+- [x] UI de gestion : installer/activer/désactiver/configurer (#8)
+- [x] Plugins de type source, sortie, métadonnées (#8)
 
 ## Should have — v0.5.0 (Réglages façon Nova)
 
@@ -75,10 +75,10 @@ kanban avec critères d'acceptation (voir [USER_STORIES.md](USER_STORIES.md)).
 - [x] **Télécommande matérielle** : boutons GPIO (Raspberry Pi, gpiochip) et
       récepteur IR (lircd) mappés sur lecture/volume — `[settings.hardware]`,
       voir [hardware.md](hardware.md) (#43)
-- [ ] Multiroom synchronisé (style SnapCast) entre instances Auris
-- [ ] AirPlay / Roon Ready (RAAT) / Chromecast (protocoles ouverts)
-- [ ] Spotify Connect via librespot (MIT), Tidal/Qobuz via API communautaires
-- [ ] Last.fm (scrobble) + métadonnées MusicBrainz, rip CD (whipper/AccurateRip)
+- [x] Multiroom / « Regroupement » entre instances Auris, synchro sample-accurate (#23, #94)
+- [ ] AirPlay / Roon Ready (RAAT) / Chromecast (protocoles ouverts) — #28 (matériel requis)
+- [~] Spotify Connect (librespot) + Tidal/Qobuz livrés (#24, #25) — validation avec un vrai compte restant
+- [x] Last.fm + ListenBrainz (scrobble) + métadonnées MusicBrainz, rip CD whipper (#26, #27, #108)
 - [x] **Sleep timer / réveil + égaliseur paramétrique** : minuterie de sommeil one-shot
       (pause auto après N minutes), réveil quotidien « HH:MM » heure locale (relance la
       lecture), compte à rebours exposé via `GET /api/alarms` et badge dans le lecteur ;
@@ -99,12 +99,12 @@ kanban avec critères d'acceptation (voir [USER_STORIES.md](USER_STORIES.md)).
       play/pause/next/prev/seek + position dans les contrôles OS mobiles) (#95)
 - [x] **Docker / CasaOS / Yunohost** : image officielle GHCR + `docker-compose.yml`
       fourni (#109)
-- [ ] Mise à jour automatique (check 6 h + bouton + checksums SHA-256)
-- [ ] Install clé en main : `install.sh` Raspberry Pi + unité systemd,
+- [x] Mise à jour automatique (check + bouton + checksums SHA-256) (#7)
+- [x] Install clé en main : `install.sh` Raspberry Pi + unité systemd,
       paquets macOS (brew) et Windows (winget) — dépôts publics
-- [ ] Site vitrine + documentation (GitHub Pages, domaine auris.audio)
-- [ ] Authentification par token (optionnelle) sur l'API
-- [ ] i18n fr/en complet
+- [x] Site vitrine + documentation (GitHub Pages, domaine auris.audio) (#10)
+- [x] Authentification par token (optionnelle) sur l'API, style Navidrome (#97)
+- [x] i18n fr/en complet + packs de langues communautaires (#96, #112)
 
 ## Won't have (v1)
 
