@@ -1,0 +1,20 @@
+#!/bin/bash
+# Mise à jour du package Yunohost Auris (#109).
+set -euo pipefail
+source "$(dirname "$0")/_common.sh"
+
+ynh_upgrade_sources
+
+systemctl stop "$service_name" || true
+tar -xzf "$YK_PACKAGING_DIR/sources/$bin_asset" -C "$final_path"
+[ -x "$final_path/auris" ] || mv "$final_path"/auris-* "$final_path/auris" 2>/dev/null || true
+chmod +x "$final_path/auris"
+
+# Le port peut avoir changé entre versions : régénère l'unité.
+ynh_replace_in_file "/etc/systemd/system/$service_name" "AURIS_PORT=[0-9]+" "AURIS_PORT=$port"
+
+ynh_add_nginx_config
+systemctl daemon-reload
+systemctl restart "$service_name"
+
+ynh_finalize

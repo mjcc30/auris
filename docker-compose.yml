@@ -1,0 +1,30 @@
+# Auris en conteneur — exemple (#109).
+#
+#   mkdir -p data music
+#   docker compose up -d
+#   puis ouvrir http://<hote>:3000
+#
+# - `data`  : persistance (bibliothèque indexée, config, playlists, partages).
+# - `music` : votre bibliothèque musicale, montée en lecture seule ; à déclarer
+#             comme source « local » dans l'UI (chemin /music).
+# - /dev/snd : accès au DAC de l'hôte pour la lecture bit-perfect (ALSA).
+#              Sans ce device, retirez la ligne et Auris pilotera d'autres
+#              sorties (DLNA, navigateur, multiroom).
+
+services:
+  auris:
+    image: ghcr.io/mjcc30/auris:latest
+    container_name: auris
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./data:/data
+      - ./music:/music:ro
+    devices:
+      - /dev/snd:/dev/snd
+    environment:
+      AURIS_DATA_DIR: /data
+      AURIS_PORT: "3000"
+      AURIS_AUTO_UPDATE: "false"
+      # AURIS_DEVICE: "hw:0,0"   # DAC à utiliser (voir `docker exec auris auris audio-devices`)

@@ -9,7 +9,10 @@ Vérifie, sans les construire :
   - packaging/rpm/auris.spec           : tags Name/Version/Release/%files/%post
   - .github/workflows/release.yml     : jobs deb + rpm présents, le job build
                                          publie des checksums à nom unique
-  - docs/install.md mentionne chaque méthode (script, .deb, .rpm, brew, winget, image)
+  - Dockerfile / docker-compose.yml / docker.yml / casaos / yunohost : YAML valide,
+    Dockerfile multi-stage, manifest.toml schéma v2, scripts Yunohost en bash -n
+  - docs/install.md mentionne chaque méthode (script, .deb, .rpm, brew, winget,
+    image, docker, casaos, yunohost)
 
 Usage : python3 packaging/lint.py   (exit 1 si au moins une erreur)
 """
@@ -201,13 +204,59 @@ def check_nix() -> None:
     ok("flake.nix: cohérent") if not errors else None
 
 
+def check_docker() -> None:
+    """Docker / CasaOS / Yunohost (#109) : YAML valide, Dockerfile multi-stage,
+    scripts Yunohost en bash -n (fait dans main), manifest v2 parsable."""
+    import yaml
+
+    for f in ("docker-compose.yml", "packaging/casaos/docker-compose.yml", ".github/workflows/docker.yml"):
+        p = ROOT / f
+        if not p.exists():
+            err(f"{f} manquant")
+            continue
+        try:
+            yaml.safe_load(p.read_text(encoding="utf-8"))
+            ok(f"{f}: YAML valide")
+        except yaml.YAMLError as e:
+            err(f"{f}: YAML invalide: {e}")
+
+    df = ROOT / "Dockerfile"
+    if not df.exists():
+        err("Dockerfile manquant")
+    else:
+        src = df.read_text(encoding="utf-8")
+        missing = [t for t in ("FROM rust:", "FROM debian:", "cargo build --release", "ENTRYPOINT") if t not in src]
+        if missing:
+            err(f"Dockerfile: manquant: {', '.join(missing)}")
+        else:
+            ok("Dockerfile: multi-stage cohérent")
+
+    m = ROOT / "packaging/yunohost/manifest.toml"
+    if not m.exists():
+        err("packaging/yunohost/manifest.toml manquant")
+    else:
+        try:
+            import tomllib
+
+            data = tomllib.loads(m.read_text(encoding="utf-8"))
+            if data.get("packaging_format") != 2:
+                err("manifest.toml: packaging_format != 2")
+            if data.get("id") != "auris":
+                err("manifest.toml: id != auris")
+            if "main" not in data.get("resources", {}).get("sources", {}):
+                err("manifest.toml: [resources.sources.main] manquant")
+            ok("manifest.toml: schéma v2 cohérent")
+        except ImportError:
+            ok("manifest.toml: tomllib indisponible (python < 3.11), non parsé")
+
+
 def check_docs() -> None:
     p = ROOT / "docs/install.md"
     if not p.exists():
         err("docs/install.md manquant")
         return
     src = p.read_text(encoding="utf-8").lower()
-    for token in ("install.sh", ".deb", ".rpm", "brew", "winget", "img", ".exe", "flatpak", "nix"):
+    for token in ("install.sh", ".deb", ".rpm", "brew", "winget", "img", ".exe", "flatpak", "nix", "docker", "casaos", "yunohost"):
         if token not in src:
             err(f"docs/install.md: méthode d'installation non documentée: {token}")
     if not errors:
@@ -215,7 +264,11 @@ def check_docs() -> None:
 
 
 def main() -> int:
-    for f in ("install.sh", "uninstall.sh", "packaging/image/build-image.sh"):
+    bash_files = ["install.sh", "uninstall.sh", "packaging/image/build-image.sh"]
+    ynh_scripts = ROOT / "packaging/yunohost/scripts"
+    if ynh_scripts.is_dir():
+        bash_files += [str(p.relative_to(ROOT)) for p in sorted(ynh_scripts.iterdir()) if p.is_file()]
+    for f in bash_files:
         p = ROOT / f
         if p.exists():
             check_bash(p)
@@ -228,6 +281,7 @@ def main() -> int:
     check_flatpak()
     check_nix()
     check_workflows()
+    check_docker()
     check_docs()
     if errors:
         print(f"\n{len(errors)} erreur(s)")

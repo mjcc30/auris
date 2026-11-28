@@ -1,0 +1,59 @@
+#!/bin/bash
+# Installation du package Yunohost Auris (#109).
+set -euo pipefail
+source "$(dirname "$0")/_common.sh"
+
+# --- questions standard ---
+ynh_install_sources   # télécharge + vérifie [resources.sources.main]
+ynh_setup_system_user # crée l'utilisateur système $app
+
+# --- binaire ---
+mkdir -p "$final_path"
+tar -xzf "$YK_PACKAGING_DIR/sources/$bin_asset" -C "$final_path"
+# l'asset contient ./auris (binaire) — on s'assure du nom
+[ -x "$final_path/auris" ] || mv "$final_path"/auris-* "$final_path/auris" 2>/dev/null || true
+chmod +x "$final_path/auris"
+
+mkdir -p "$data_dir"
+chown -R "$app:$app" "$data_dir"
+
+# --- service systemd ---
+cat > "/etc/systemd/system/$service_name" <<EOF
+[Unit]
+Description=Auris — lecteur de musique auto-hébergé
+After=network.target sound.target
+
+[Service]
+Type=simple
+User=$app
+Group=$app
+WorkingDirectory=$data_dir
+Environment=AURIS_DATA_DIR=$data_dir
+Environment=AURIS_HOST=127.0.0.1
+Environment=AURIS_PORT=$port
+Environment=AURIS_AUTO_UPDATE=false
+ExecStart=$final_path/auris serve --no-open --no-auto-update
+Restart=on-failure
+RestartSec=3
+
+# Lecture locale (DAC hôte) : le service tourne en user $app ; l'ajouter au
+# groupe `audio` donne l'accès à /dev/snd (déjà le cas sur la plupart des
+# images Yunohost ; sinon : usermod -aG audio $app).
+SupplementaryGroups=audio
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+systemctl daemon-reload
+systemctl enable --now "$service_name"
+
+# --- nginx (reverse proxy, WebSocket inclus) ---
+ynh_add_nginx_config
+
+# --- firewall : le port interne reste privé (127.0.0.1), rien à ouvrir ---
+
+# --- permissions ---
+ynh_set_permission "$path" "$app" read=false  # l'UI est derrière le portail SSO
+
+ynh_finalize

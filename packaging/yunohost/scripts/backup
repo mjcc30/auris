@@ -1,0 +1,8 @@
+#!/bin/bash
+# Sauvegarde Yunohost — Auris (#109) : données + config nginx/service.
+set -euo pipefail
+source "$(dirname "$0")/_common.sh"
+
+ynh_backup --src="$data_dir"
+ynh_backup --src="/etc/systemd/system/$service_name"
+ynh_backup --src="/etc/nginx/conf.d/$domain.d/$app.conf"

@@ -1,0 +1,14 @@
+#!/bin/bash
+# Suppression du package Yunohost Auris (#109).
+set -euo pipefail
+source "$(dirname "$0")/_common.sh"
+
+ynh_remove_systemd_config
+ynh_remove_nginx_config
+ynh_remove_system_user
+
+# Les données (/var/lib/auris) sont conservées : purge manuelle avec
+# `ynh_purge_data` si souhaité (décommenter) :
+# ynh_purge_data
+
+rm -rf "$final_path"

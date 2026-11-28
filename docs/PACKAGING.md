@@ -13,12 +13,16 @@ binaires de release (assets `auris-<target>`) :
 | Manifeste winget (Windows x64) | `packaging/winget/mjcc30.Auris.yaml` | PR vers `microsoft/winget-pkgs` |
 | Bundle Flatpak (x86_64) | `packaging/flatpak/audio.auris.Auris.yml` + job `flatpak` | CI (`flatpak-builder`) ; Flathub via PR dédié |
 | Paquet Nix (linux x86_64/aarch64, darwin arm64) | `packaging/nix/flake.nix` | validé en CI (job `nix`), build côté client |
+| Image Docker (amd64, arm64) → GHCR | `Dockerfile` + `docker-compose.yml` + workflow `.github/workflows/docker.yml` | CI (`docker.yml`, sur release / tag `v*.*.*`) |
+| App CasaOS (custom) | `packaging/casaos/docker-compose.yml` | — (déploie l'image GHCR) |
+| Package Yunohost (schéma v2) | `packaging/yunohost/` (manifest + scripts + conf nginx) | manuel (binaire de release) |
 | Images disque (PC x86_64, RPi arm64) | `packaging/image/build-image.sh` | workflow `.github/workflows/image.yml` |
 
 ## Cycle de release
 
 1. Pousser un tag `vX.Y.Z` → `release.yml` build les binaires (Linux gnu x86_64/aarch64,
-   macOS arm64, Windows x64), les paquets `.deb`/`.rpm`, et `checksums.txt`.
+   macOS arm64, Windows x64), les paquets `.deb`/`.rpm`, et `checksums.txt` ;
+   `docker.yml` publie en parallèle l'image `ghcr.io/mjcc30/auris` (amd64 + arm64).
 2. `image.yml` (manuel ou hebdo) construit les images disque et les attache à la release.
 3. Mettre à jour les gestionnaires de paquets externes :
 
@@ -50,6 +54,22 @@ python3 packaging/lint.py   # vérifie scripts bash, formule, manifeste, spec, w
 ```
 
 Le job `packaging-lint` de la CI exécute ce script à chaque push/PR.
+
+## Docker, CasaOS & Yunohost
+
+- **Image Docker** : `docker.yml` build et pousse `ghcr.io/mjcc30/auris` à chaque
+  release publiée ou tag `v*.*.*` (déclenchement manuel possible). Le `Dockerfile`
+  est multi-stage (`rust:1-bookworm` → `debian:bookworm-slim`, `libasound2` +
+  `ffmpeg` en runtime) ; l'UI `ui/dist` étant commitée, aucun Node n'est requis
+  dans le build. `docker-compose.yml` (racine) est l'exemple type (volume
+  `./data:/data`, musique en `:ro`, `devices: [/dev/snd]`, port 3000).
+- **CasaOS** : `packaging/casaos/docker-compose.yml` est une app custom CasaOS
+  (labels `x-casaos` : titre/description/icône/port_map) qui déploie l'image GHCR.
+- **Yunohost** : `packaging/yunohost/` est un package schéma v2 qui déploie le
+  binaire de la release GitHub (`/opt/auris`), avec service systemd en
+  `127.0.0.1` et reverse proxy nginx Yunohost (WebSocket). ⚠️ à chaque release :
+  bump `version` et les `sha256` amd64/arm64 de `[resources.sources.main]` dans
+  `manifest.toml` (`curl -sL <url-asset> | sha256sum`).
 
 ## Images disque (build manuel)
 
