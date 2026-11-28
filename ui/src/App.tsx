@@ -98,6 +98,11 @@ function applyAppearance(a: AppearanceSettings) {
   }
   root.style.setProperty("--accent", a.accent);
   root.style.setProperty("--accent-dark", shade(a.accent, -20));
+  // Contraste WCAG : en thème clair, la couleur d'accent sert aussi de texte
+  // (morceau en cours, badges…) — on la fonce pour passer 4.5:1 sur fond clair.
+  root.style.setProperty("--accent-ink", theme === "light" ? shade(a.accent, -110) : a.accent);
+  const metaTc = document.querySelector('meta[name="theme-color"]');
+  if (metaTc) metaTc.setAttribute("content", theme === "light" ? "#f5f5f5" : "#121212");
   if (a.background) {
     document.body.style.backgroundImage = `linear-gradient(rgba(0,0,0,0.55), rgba(0,0,0,0.8)), url("${a.background}")`;
     document.body.style.backgroundSize = "cover";

@@ -89,6 +89,7 @@ jobs:
           python-version: "3.12"
       - run: pip install pyyaml
       - run: python3 packaging/lint.py
+      - run: python3 tools/i18n-audit.py
 
   nix:
     name: nix (build du paquet)
