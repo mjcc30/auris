@@ -123,6 +123,7 @@ static POD_CACHE: LazyLock<Mutex<HashMap<String, (i64, String)>>> =
 
 /// GET bloquant avec timeouts (à appeler via `crate::offload_io`).
 fn http_get(url: &str, ua: &str) -> auris_core::Result<String> {
+    auris_core::check_fetch_url(url)?;
     let client = reqwest::blocking::Client::builder()
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(30))

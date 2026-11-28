@@ -2175,6 +2175,7 @@ fn webdav_put(
     user: &Option<String>,
     password: &Option<String>,
 ) -> Result<(), String> {
+    auris_core::check_fetch_url(url).map_err(|e| e.to_string())?;
     let mut req = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(60))
         .build()
@@ -2197,6 +2198,7 @@ fn webdav_get(
     user: &Option<String>,
     password: &Option<String>,
 ) -> Result<Vec<u8>, String> {
+    auris_core::check_fetch_url(url).map_err(|e| e.to_string())?;
     let mut req = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(60))
         .build()
