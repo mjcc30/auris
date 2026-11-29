@@ -410,3 +410,45 @@ pub async fn delete_locale(
         Err(auris_core::AurisError::other(format!("pack de langue introuvable : {lang}")).into())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn safe_stem_accepte_les_ids_de_packs() {
+        assert_eq!(
+            safe_stem("classipod.css", ".css", false),
+            Some("classipod".into())
+        );
+        assert_eq!(
+            safe_stem("mon-theme2.css", ".css", false),
+            Some("mon-theme2".into())
+        );
+        assert_eq!(
+            safe_stem("aurora.css", ".css", false),
+            Some("aurora".into())
+        );
+        assert_eq!(safe_stem("pt-BR.json", ".json", true), Some("pt-BR".into()));
+    }
+
+    #[test]
+    fn safe_stem_rejette_les_chemins_et_extensions_invalides() {
+        assert_eq!(safe_stem("../evil.css", ".css", false), None);
+        assert_eq!(safe_stem("a/b.css", ".css", false), None);
+        assert_eq!(safe_stem("Classipod.css", ".css", false), None);
+        assert_eq!(safe_stem(".css", ".css", false), None);
+        assert_eq!(safe_stem("x.txt", ".css", false), None);
+    }
+
+    #[test]
+    fn valid_custom_id_rejette_reserves_et_builtin() {
+        let reserved: Vec<&str> = RESERVED_THEMES.iter().map(|(id, _)| *id).collect();
+        let builtin = vec!["aurora".to_string(), "classipod".to_string()];
+        // un pack communautaire ne peut pas usurper un thème embarqué (#118)
+        assert!(!valid_custom_id("classipod", false, &reserved, &builtin));
+        assert!(!valid_custom_id("dark", false, &reserved, &builtin));
+        assert!(!valid_custom_id("../x", false, &reserved, &builtin));
+        assert!(valid_custom_id("mon-theme", false, &reserved, &builtin));
+    }
+}

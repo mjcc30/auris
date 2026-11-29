@@ -30,6 +30,19 @@ const tracks = TITLES.map((n, i) => ({
   has_cover: false,
 }));
 
+const albums = ["Alpha", "Beta", "Gamma"].map((name, i) => ({
+  id: `al${i + 1}`,
+  title: `Album ${name}`,
+  artist: "Artiste Test",
+  year: 2020 + i,
+  cover_track_id: `t${i + 1}`,
+  track_count: 10 + i,
+  duration_secs: 2400 + i * 100,
+  album_artist: "Artiste Test",
+  genre: null,
+  added_at: 1,
+}));
+
 const radioTrack = {
   id: "radio-live",
   title: "Radio Test",
@@ -129,12 +142,24 @@ const GET_ROUTES = {
     uptime_secs: 42, track_count: tracks.length, source_count: 0, audio_device: "default",
   },
   "/api/settings": settings,
-  "/api/packs": { themes: [], locales: [] },
+  "/api/packs": {
+    themes: [
+      { id: "dark", name: "Sombre", builtin: true },
+      { id: "light", name: "Clair", builtin: true },
+      { id: "system", name: "Système", builtin: true },
+      { id: "aurora", name: "aurora", builtin: true },
+      { id: "classipod", name: "Classipod", builtin: true },
+    ],
+    locales: [
+      { id: "fr", name: "Français", builtin: true },
+      { id: "en", name: "English", builtin: true },
+    ],
+  },
   "/api/favorites": { tracks: [], albums: [], artists: [] },
   "/api/library/stats": { tracks: tracks.length, albums: 1, artists: 1, playtime_secs: 600 },
   "/api/pins": { albums: [], playlists: [], radios: [] },
   "/api/upnp/discover": [],
-  "/api/library/albums": [],
+  "/api/library/albums": albums,
   "/api/library/artists": [],
   "/api/library/tracks": tracks,
   "/api/library/history": [],
