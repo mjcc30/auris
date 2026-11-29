@@ -1,0 +1,222 @@
+// Serveur mock pour les tests e2e Playwright : sert ui/dist en statique, une API
+// /api/* minimale en mémoire, et un WebSocket /ws qui pousse l'état du lecteur.
+// Lancé automatiquement par playwright.config.ts (webServer).
+
+import { createServer } from "node:http";
+import { readFile } from "node:fs/promises";
+import { extname, join, normalize } from "node:path";
+import { fileURLToPath } from "node:url";
+import { WebSocketServer } from "ws";
+
+const DIST = fileURLToPath(new URL("../dist", import.meta.url));
+const PORT = Number(process.env.PORT || 4173);
+
+const TITLES = ["Un", "Deux", "Trois"];
+const tracks = TITLES.map((n, i) => ({
+  id: `t${i + 1}`,
+  title: `Morceau ${n}`,
+  artist: "Artiste Test",
+  album: "Album Test",
+  album_artist: "Artiste Test",
+  duration_secs: 200 + i + 1,
+  track_number: i + 1,
+  disc_number: 1,
+  year: 2026,
+  genre: null,
+  uri: `auris://local/t${i + 1}`,
+  source_id: "local",
+  format: { kind: "flac", sample_rate: 44100, bits: 16, channels: 2 },
+  size_bytes: null,
+  has_cover: false,
+}));
+
+const state = {
+  status: "playing",
+  current: tracks[0],
+  position_secs: 12,
+  duration_secs: tracks[0].duration_secs,
+  volume: 80,
+  muted: false,
+  repeat: "off",
+  shuffle: false,
+  queue: tracks,
+  queue_index: 0,
+  audio_device: "default",
+  current_format: tracks[0].format,
+  max_volume: 100,
+  volume_mode: "percent",
+  output_mode: "local",
+  output_backend: "mock",
+  is_live: false,
+  stream_title: null,
+};
+
+const settings = {
+  playback: {},
+  appearance: { theme: "dark", accent: "#22c55e", language: "fr" },
+  system: { device_name: "Auris Mock" },
+  network: {},
+  sources: {},
+  lastfm: {},
+  listenbrainz: {},
+  musicbrainz: {},
+  spotify: {},
+  camilla: {},
+};
+
+function setCurrent(index) {
+  const i = Math.max(0, Math.min(index, state.queue.length - 1));
+  state.queue_index = state.queue.length ? i : null;
+  state.current = state.queue[i] ?? null;
+  state.position_secs = 0;
+  state.duration_secs = state.current?.duration_secs ?? 0;
+  state.current_format = state.current?.format ?? null;
+  state.status = state.current ? "playing" : "stopped";
+  broadcast();
+  return state;
+}
+
+const GET_ROUTES = {
+  "/api/auth/status": { required: false, authenticated: true },
+  "/api/state": () => state,
+  "/api/sources": [],
+  "/api/audio/devices": [],
+  "/api/system/info": {
+    name: "auris-mock", version: "0.8.0", os: "linux", arch: "x86_64",
+    uptime_secs: 42, track_count: tracks.length, source_count: 0, audio_device: "default",
+  },
+  "/api/settings": settings,
+  "/api/packs": { themes: [], locales: [] },
+  "/api/favorites": { tracks: [], albums: [], artists: [] },
+  "/api/library/stats": { tracks: tracks.length, albums: 1, artists: 1, playtime_secs: 600 },
+  "/api/pins": { albums: [], playlists: [], radios: [] },
+  "/api/upnp/discover": [],
+  "/api/library/albums": [],
+  "/api/library/artists": [],
+  "/api/library/tracks": tracks,
+  "/api/library/history": [],
+  "/api/playlists": [],
+  "/api/radios": [],
+  "/api/alarms": { sleep_timer: null, sleep_remaining_secs: null, wake_time: null },
+};
+
+async function handleApi(req, res, url) {
+  const path = url.pathname;
+  const send = (code, body) => {
+    res.writeHead(code, { "content-type": "application/json" });
+    res.end(JSON.stringify(body));
+  };
+  if (req.method === "GET" && GET_ROUTES[path] !== undefined) {
+    const v = GET_ROUTES[path];
+    return send(200, typeof v === "function" ? v() : v);
+  }
+  if (req.method === "GET" && path.startsWith("/api/library/search")) return send(200, { tracks: [], albums: [], artists: [] });
+  if (req.method === "GET" && path.startsWith("/api/library/facets")) return send(200, { genres: [], decades: [] });
+  if (req.method === "GET" && path.startsWith("/api/library/tracks/page")) return send(200, { total: tracks.length, items: tracks });
+  if (req.method === "GET" && path.startsWith("/api/listens/stats")) {
+    return send(200, { period: "30d", total: 0, top_tracks: [], top_artists: [], top_albums: [] });
+  }
+
+  let body = "";
+  for await (const chunk of req) body += chunk;
+  let data = {};
+  try { data = body ? JSON.parse(body) : {}; } catch { /* body non JSON */ }
+
+  if (req.method === "POST" && path === "/api/player/next") return send(200, setCurrent((state.queue_index ?? -1) + 1));
+  if (req.method === "POST" && path === "/api/player/prev") return send(200, setCurrent((state.queue_index ?? 1) - 1));
+  if (req.method === "POST" && path === "/api/player/pause") { state.status = "paused"; broadcast(); return send(200, state); }
+  if (req.method === "POST" && path === "/api/player/resume") { if (state.current) state.status = "playing"; broadcast(); return send(200, state); }
+  if (req.method === "POST" && path === "/api/player/stop") { state.status = "stopped"; state.current = null; broadcast(); return send(200, state); }
+  if (req.method === "POST" && path === "/api/player/play") {
+    if (Array.isArray(data.queue)) {
+      state.queue = data.queue;
+      return send(200, setCurrent(data.index ?? 0));
+    }
+    const t = state.queue.find((x) => x.uri === data.uri || x.id === data.track_id);
+    if (t) return send(200, setCurrent(state.queue.indexOf(t)));
+    return send(404, { error: "mock: piste inconnue" });
+  }
+  if (req.method === "POST" && path === "/api/player/repeat") { state.repeat = data.mode; broadcast(); return send(200, state); }
+  if (req.method === "POST" && path === "/api/player/shuffle") { state.shuffle = !!data.enabled; broadcast(); return send(200, state); }
+  if (req.method === "POST" && path === "/api/player/volume") { state.volume = data.volume; return send(200, state); }
+  if (req.method === "POST" && path === "/api/player/mute") { state.muted = !!data.muted; return send(200, state); }
+  if (req.method === "POST" && path === "/api/player/seek") { state.position_secs = data.secs; return send(200, state); }
+  if (req.method === "POST" && path === "/api/queue/append") {
+    const uris = Array.isArray(data.uris) ? data.uris : [];
+    const added = uris.map((u, i) => {
+      const t = { ...tracks[0], id: `q${state.queue.length + i}`, title: `Ajout ${state.queue.length + i + 1}`, uri: u };
+      state.queue.push(t);
+      return t;
+    });
+    broadcast();
+    return send(200, { added: added.length, state });
+  }
+  if (req.method === "POST" && path === "/api/queue/clear") { state.queue = []; state.queue_index = null; state.current = null; broadcast(); return send(200, state); }
+  if (req.method === "DELETE" && path.startsWith("/api/queue/")) {
+    const i = Number(path.split("/").pop());
+    if (Number.isInteger(i) && i >= 0 && i < state.queue.length) state.queue.splice(i, 1);
+    return send(200, setCurrent(state.queue_index ?? 0));
+  }
+  if (req.method === "POST" && path === "/api/mix") {
+    return send(200, { tracks: tracks.filter((t) => t.id !== data.id).map((t) => ({ ...t, id: `mix-${t.id}` })) });
+  }
+  return send(404, { error: `mock: ${req.method} ${path} inconnu` });
+}
+
+const MIME = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".ico": "image/x-icon",
+  ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
+  ".woff2": "font/woff2",
+};
+
+async function serveStatic(res, url) {
+  let p = normalize(decodeURIComponent(url.pathname)).replace(/^([/\\])+/, "");
+  if (p === "" || p.endsWith("/")) p += "index.html";
+  const file = join(DIST, p);
+  if (!file.startsWith(DIST)) { res.writeHead(403); return res.end(); }
+  try {
+    const content = await readFile(file);
+    res.writeHead(200, { "content-type": MIME[extname(file)] ?? "application/octet-stream" });
+    res.end(content);
+  } catch {
+    // SPA : repli sur index.html
+    try {
+      const content = await readFile(join(DIST, "index.html"));
+      res.writeHead(200, { "content-type": MIME[".html"] });
+      res.end(content);
+    } catch {
+      res.writeHead(404);
+      res.end("dist/ introuvable — lancer `npm run build` d'abord");
+    }
+  }
+}
+
+const server = createServer(async (req, res) => {
+  const url = new URL(req.url, `http://${req.headers.host ?? "localhost"}`);
+  try {
+    if (url.pathname.startsWith("/api/")) return await handleApi(req, res, url);
+    return await serveStatic(res, url);
+  } catch (e) {
+    res.writeHead(500, { "content-type": "application/json" });
+    res.end(JSON.stringify({ error: String(e) }));
+  }
+});
+
+const wss = new WebSocketServer({ server, path: "/ws" });
+function broadcast() {
+  const msg = JSON.stringify({ type: "state", payload: state });
+  for (const client of wss.clients) if (client.readyState === 1) client.send(msg);
+}
+wss.on("connection", (ws) => {
+  ws.send(JSON.stringify({ type: "state", payload: state }));
+});
+
+server.listen(PORT, "127.0.0.1", () => {
+  console.log(`mock auris sur http://127.0.0.1:${PORT} (dist: ${DIST})`);
+});

@@ -118,6 +118,25 @@ jobs:
       - run: npm run build --prefix ui
       - run: npm test --prefix ui -- --run --passWithNoTests
 
+  e2e:
+    name: e2e UI (Playwright + backend mock)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm ci --prefix ui
+      - run: npm run build --prefix ui
+      - name: navigateur chromium
+        run: npx playwright install --with-deps chromium
+        working-directory: ui
+      - name: tests e2e (backend mock)
+        run: npm run test:e2e
+        working-directory: ui
+
   fuzz:
     name: fuzz (smoke 60s/cible)
     runs-on: ubuntu-latest

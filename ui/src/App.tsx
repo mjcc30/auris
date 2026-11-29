@@ -4,6 +4,8 @@ import { api, dopCarrier, fmtBytes, fmtMix, fmtTime, makeSource, type AlarmsInfo
 import { Icon } from "./Icon";
 import { BrowserAudio } from "./browserAudio";
 import { loadLocalePack, setLocale, t } from "./i18n";
+import { fmtFormat, fmtPlaytime, liveOverride, nextRepeatMode } from "./player";
+import { autoMixUris, playFromIndex, queueRemaining, shouldAutoMix } from "./queue";
 
 type View = "home" | "library" | "browse" | "radios" | "queue" | "playlists" | "favorites" | "sources" | "multiroom" | "plugins" | "settings" | "display";
 
@@ -354,7 +356,7 @@ export default function App() {
       !state || state.status === "stopped" ? "none" : state.status === "playing" ? "playing" : "paused";
     navigator.mediaSession.metadata = cur
       ? new MediaMetadata({
-          title: state?.is_live && state.stream_title ? state.stream_title : cur.title,
+          title: liveOverride(state?.is_live, state?.stream_title, cur.title),
           artist: state?.is_live ? t("Radio web") : cur.artist,
           album: state?.is_live ? cur.uri : cur.album,
           artwork: cur.has_cover ? [{ src: api.coverUrl(cur.id), sizes: "512x512", type: "image/png" }] : [],
@@ -458,16 +460,15 @@ export default function App() {
   });
   useEffect(() => {
     const cur = state?.current;
-    if (!autoMix || !cur || state?.is_live) return;
     const q = state?.queue ?? [];
     const idx = state?.queue_index ?? 0;
-    if (q.length - (idx + 1) > 1) { lastAutoMix.current = null; return; }
-    if (lastAutoMix.current === cur.id) return;
+    if (queueRemaining(q, idx) > 1) lastAutoMix.current = null;
+    if (!cur || !shouldAutoMix({ autoMix, current: cur, isLive: state?.is_live, queue: q, queueIndex: idx, lastMixId: lastAutoMix.current })) return;
     lastAutoMix.current = cur.id;
     void (async () => {
       try {
         const r = await api.mix("track", cur.id, 25);
-        const uris = r.tracks.map((x) => x.uri).filter((u) => u && u !== cur.uri);
+        const uris = autoMixUris(r.tracks, cur.uri);
         if (uris.length) await api.queueAppend(uris);
       } catch { /* mix auto silencieux */ }
     })();
@@ -698,15 +699,6 @@ function Sidebar({ view, setView, open, onClose, sources, browseSrc, openSource,
       )}
     </nav>
   );
-}
-
-/// Durée longue façon Volumio collectionstats : « 1220:17:22 » (h:mm:ss).
-function fmtPlaytime(secs: number): string {
-  if (!isFinite(secs) || secs < 0) secs = 0;
-  const h = Math.floor(secs / 3600);
-  const m = Math.floor((secs % 3600) / 60);
-  const s = Math.floor(secs % 60);
-  return `${h}:${m.toString().padStart(2, "0")}:${s.toString().padStart(2, "0")}`;
 }
 
 /// Une rangée horizontale de grandes cartes (façon Nova/Spotify).
@@ -1539,17 +1531,6 @@ function FavoritesView({ playTrack, playAll, favs, onToggleFav, pins, onTogglePi
       )}
     </div>
   );
-}
-
-function fmtFormat(f: NonNullable<Track["format"]>): string {
-  if (f.kind === "dsd") {
-    const mult = f.sample_rate && f.sample_rate % 44100 === 0 ? f.sample_rate / 44100 : 0;
-    return `DSD${64 * mult} · ${f.channels ?? 2} ch`;
-  }
-  const sr = f.sample_rate ? `${(f.sample_rate / 1000).toFixed(1)}k` : "";
-  const bits = f.bits ? `${f.bits}b` : "";
-  const ch = f.channels ? `${f.channels}ch` : "";
-  return [f.kind, sr, bits, ch].filter(Boolean).join(" · ");
 }
 
 function TrackTable({ tracks, current, playTrack, playAll, albumCover, favs, onToggleFav, loading, onMove }: { tracks: Track[]; current?: string | null; playTrack: (t: Track) => void; playAll: (t: Track[]) => void; albumCover?: string | null; favs?: Favorites; onToggleFav?: (kind: FavKind, id: string) => void; loading?: boolean; onMove?: (from: number, to: number) => void }) {
@@ -2593,7 +2574,7 @@ function Queue({ state, act, say, playAll, autoMix, onToggleAutoMix }: { state: 
           <thead><tr><th>#</th><th>Titre</th><th>Artiste</th><th>Album</th><th>Durée</th><th></th></tr></thead>
           <tbody>
             {queue.map((row, i) => (
-              <tr key={`${row.id}-${i}`} className={idx === i ? "playing" : ""} onClick={() => playAll(queue.slice(i))}
+              <tr key={`${row.id}-${i}`} className={idx === i ? "playing" : ""} onClick={() => playAll(playFromIndex(queue, i))}
                 title={idx === i && state?.is_live ? t("Flux live : la radio remplace la file d'attente (1 entrée) — « Ajouter à la file » existe dans le menu ⋮ de la radio") : undefined}>
                 <td className="num">{idx === i ? <Icon name="play" size={12} filled /> : i + 1}</td>
                 <td>{row.title}{idx === i && state?.is_live && <span className="pill live" style={{ marginLeft: 8 }}>{t("EN DIRECT")}</span>}</td><td>{row.artist}</td><td>{row.album}</td>
@@ -4264,7 +4245,7 @@ function DisplayView({ state, act, onExit }: { state: PlayerState | null; act: (
         <div className="display-clock">{now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</div>
         <div className="display-date">{now.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" })}</div>
         <div className="display-title">{cur ? cur.title : t("Aucune lecture")}</div>
-        {cur && <div className="display-artist">{live && state?.stream_title ? state.stream_title : cur.artist}</div>}
+        {cur && <div className="display-artist">{liveOverride(live, state?.stream_title, cur.artist)}</div>}
         {cur?.album && <div className="display-album">{cur.album}</div>}
         {live ? (
           <div className="display-live"><span className="badge live">{t("EN DIRECT")}</span><span className="num-time">{fmtTime(pos)}</span></div>
@@ -4382,7 +4363,7 @@ function PlayerBar({ state, devices, act, say, alarms, refreshDevices, npOpen, o
     <footer className="player">
       <div className="now">
         {cur ? (<><div className={`cover ${npOpen ? "active" : ""}`} title={npOpen ? "Fermer le panneau lecture en cours" : "Pochette / Infos / Paroles de la lecture en cours"} onClick={onToggleNp}>{cur.has_cover ? <img src={api.coverUrl(cur.id)} alt="" /> : <Icon name={live ? "radio" : "note"} size={22} />}</div>
-          <div className="meta"><div className="title">{cur.title}</div><div className="artist">{live && state?.stream_title ? state.stream_title : cur.artist}</div></div></>) : <div className="meta"><div className="title">Aucune lecture</div></div>}
+          <div className="meta"><div className="title">{cur.title}</div><div className="artist">{liveOverride(live, state?.stream_title, cur.artist)}</div></div></>) : <div className="meta"><div className="title">Aucune lecture</div></div>}
       </div>
       <div className="center">
         <div className="controls">
@@ -4391,7 +4372,7 @@ function PlayerBar({ state, devices, act, say, alarms, refreshDevices, npOpen, o
           <button className="play" title={playing ? "Pause" : "Lecture"} onClick={() => act(() => (playing ? api.pause() : api.resume()))}>{playing ? <Icon name="pause" size={18} /> : <Icon name="play" size={18} />}</button>
           <button title="Stop" onClick={() => act(() => api.stop())}><Icon name="stop" size={18} /></button>
           <button title="Suivant" onClick={() => act(() => api.next())}><Icon name="next" size={22} /></button>
-          <button className={state?.repeat !== "off" ? "active" : ""} title="Répéter" onClick={() => act(() => api.repeat(state?.repeat === "off" ? "all" : state?.repeat === "all" ? "one" : "off"))}><Icon name="repeat" size={20} /></button>
+          <button className={state?.repeat !== "off" ? "active" : ""} title="Répéter" onClick={() => act(() => api.repeat(nextRepeatMode(state?.repeat ?? "off")))}><Icon name="repeat" size={20} /></button>
         </div>
         <div className="seek">
           {live ? (
