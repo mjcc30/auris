@@ -21,6 +21,7 @@ import { Sources } from "./views/Sources";
 import { type NpTab, type View } from "./views/types";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DisplayView, SignalPathModal } from "./views/Display";
+import { Downloads } from "./views/Downloads";
 import { DopBanner, SettingsView } from "./views/Settings";
 
 
@@ -498,7 +499,7 @@ export default function App() {
         <main className="content">
           <div className="topbar">
             <button className="icon-btn nav-toggle" aria-label={t("Menu")} onClick={() => setNavOpen(true)}><Icon name="menu" size={20} /></button>
-            <div className="topbar-title">{view === "home" ? t("Accueil") : view === "library" ? t("Bibliothèque") : view === "browse" ? t("Parcourir") : view === "radios" ? t("Radios") : view === "queue" ? t("File d'attente") : view === "playlists" ? t("Listes de lecture") : view === "favorites" ? t("Favoris") : view === "sources" ? t("Sources") : view === "multiroom" ? t("Multiroom") : view === "plugins" ? t("Plugins") : t("Réglages")}</div>
+            <div className="topbar-title">{view === "home" ? t("Accueil") : view === "library" ? t("Bibliothèque") : view === "browse" ? t("Parcourir") : view === "radios" ? t("Radios") : view === "queue" ? t("File d'attente") : view === "playlists" ? t("Listes de lecture") : view === "favorites" ? t("Favoris") : view === "sources" ? t("Sources") : view === "multiroom" ? t("Multiroom") : view === "plugins" ? t("Plugins") : view === "downloads" ? t("Téléchargements") : t("Réglages")}</div>
             <div className="topbar-search">
               <Icon name="search" size={18} />
               <input type="text" placeholder={view === "settings" ? t("Rechercher dans les réglages…") : view === "library" ? t("Rechercher un titre, un album, un artiste…") : t("Rechercher un titre, un artiste…")} value={searchQ}
@@ -529,6 +530,7 @@ export default function App() {
           {view === "sources" && <Sources sources={sources} refresh={refresh} say={say} />}
           {view === "multiroom" && <MultiroomView state={state} act={act} say={say} />}
           {view === "plugins" && <PluginsView act={act} say={say} />}
+          {view === "downloads" && <Downloads act={act} />}
           {view === "settings" && <SettingsView settings={settings} updateSettings={updateSettings} say={say} refresh={refresh} packs={packs} searchQ={searchQ} system={system} />}
         </main>
         {npOpen && state?.current && (
@@ -562,7 +564,11 @@ export default function App() {
       {!online && <div className="offline-banner">{t("Hors-ligne — affichage du dernier état connu (PWA)")}</div>}
       {trackMenu && (
         <TrackMenu menu={trackMenu} sub={trackMenuSub} pls={trackMenuPls}
-          onClose={() => setTrackMenu(null)} onSub={setTrackMenuSub} act={act} say={say} />
+          onClose={() => setTrackMenu(null)} onSub={setTrackMenuSub} act={act} say={say}
+          canDownload={(tr) => {
+            const k = sources.find((sc) => sc.id === tr.source_id)?.kind ?? "";
+            return !["local", "usb", "radio", "linein"].includes(k);
+          }} />
       )}
     </div>
   );

@@ -236,6 +236,28 @@ export interface Source {
   [k: string]: unknown;
 }
 
+/** Statut d'un job de téléchargement hors-ligne (#116). */
+export type DownloadJobStatus = "queued" | "active" | "paused" | "done" | "error" | "cancelled";
+
+/** Job de téléchargement vers la source locale (#116). */
+export interface DownloadJob {
+  id: string;
+  uri: string;
+  source_id: string;
+  title: string;
+  artist: string;
+  album: string;
+  file_name: string;
+  status: DownloadJobStatus;
+  total_bytes: number | null;
+  done_bytes: number;
+  /** Pourcentage 0-100, null si la taille totale est inconnue. */
+  progress: number | null;
+  error: string | null;
+  created_at: number;
+  finished_at: number | null;
+}
+
 /** Chaîne du signal en cours, façon « Signal Path » Roon (#77). */
 export interface SignalPath {
   service: string;
@@ -1228,6 +1250,12 @@ export const api = {
   lyrics: (trackId: string) => req<LyricsResponse>(`/api/lyrics/${encodeURIComponent(trackId)}`),
   trackLyrics: (trackId: string) => req<LyricsResponse>(`/api/track_lyrics/${encodeURIComponent(trackId)}`),
   infos: (trackId: string) => req<InfosResponse>(`/api/infos/${encodeURIComponent(trackId)}`),
+  /** Téléchargements hors-ligne (#116) : liste des jobs avec progression. */
+  downloads: () => req<{ jobs: DownloadJob[] }>("/api/downloads"),
+  downloadEnqueue: (uri: string) => req<DownloadJob>("/api/downloads", post({ uri })),
+  downloadAction: (id: string, action: "pause" | "resume" | "retry" | "cancel") =>
+    req<{ ok: boolean; job: DownloadJob | null }>(`/api/downloads/${encodeURIComponent(id)}/action`, post({ action })),
+  downloadDelete: (id: string) => req<{ ok: boolean }>(`/api/downloads/${encodeURIComponent(id)}`, del()),
 };
 
 function post(body: unknown): RequestInit {
