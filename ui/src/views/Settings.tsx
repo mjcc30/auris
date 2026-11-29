@@ -163,6 +163,8 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, se
     updateSettings((s) => ({ ...s, lastfm: { ...s.lastfm, [k]: v } }));
   const setLb = <K extends keyof Settings["listenbrainz"]>(k: K, v: Settings["listenbrainz"][K]) =>
     updateSettings((s) => ({ ...s, listenbrainz: { ...s.listenbrainz, [k]: v } }));
+  const setDiscord = <K extends keyof Settings["discord"]>(k: K, v: Settings["discord"][K]) =>
+    updateSettings((s) => ({ ...s, discord: { ...s.discord, [k]: v } }));
   const setMb = <K extends keyof Settings["musicbrainz"]>(k: K, v: Settings["musicbrainz"][K]) =>
     updateSettings((s) => ({ ...s, musicbrainz: { ...s.musicbrainz, [k]: v } }));
 
@@ -230,7 +232,7 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, se
   };
 
   const p = settings.playback, ap = settings.appearance, sy = settings.system, nw = settings.network, so = settings.sources;
-  const lf = settings.lastfm, lb = settings.listenbrainz, mb = settings.musicbrainz;
+  const lf = settings.lastfm, lb = settings.listenbrainz, dc = settings.discord, mb = settings.musicbrainz;
 
   const sections: { icon: string; title: string; rows: React.ReactNode[] }[] = [
     {
@@ -670,6 +672,31 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, se
           <SetRow key="lb-url" label="URL ListenBrainz" desc="Laisser vide pour le serveur public ; ex. https://lb.mondomaine.tld pour une instance perso">
             <input type="text" value={lb.base_url ?? ""} placeholder="https://api.listenbrainz.org" style={{ width: 260 }}
               onChange={(e) => setLb("base_url", e.target.value.trim() || null)} />
+          </SetRow>
+        ),
+      ].filter(Boolean) as React.ReactNode[],
+    },
+    {
+      icon: "share",
+      title: t("Discord"),
+      rows: [
+        show("Discord Rich Presence", "Affiche la lecture en cours sur votre profil Discord") && (
+          <SetRow key="dc-on" label="Rich Presence" desc="La piste en cours apparaît sur votre profil Discord (« écoute Auris ») — via l'IPC local, aucune donnée ne transite par nos serveurs (#115)">
+            <Switch checked={dc.enabled} label="Rich Presence" onChange={(v) => setDiscord("enabled", v)} />
+          </SetRow>
+        ),
+        show("Application Discord", "Client ID de l'application Discord (discord.com/developers/applications)") && (
+          <SetRow key="dc-id" label="Application Discord" desc="Créez une app sur discord.com/developers/applications et collez son Application ID (18-20 chiffres)">
+            <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+              <input type="text" value={dc.client_id} placeholder="client_id (18-20 chiffres)" style={{ width: 260 }}
+                onChange={(e) => setDiscord("client_id", e.target.value.trim())} />
+              <button className="btn ghost sm" disabled={!dc.client_id} onClick={async () => {
+                try {
+                  const r = await api.discordTest();
+                  say(r.detail ?? "Discord détecté");
+                } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+              }}>Tester</button>
+            </div>
           </SetRow>
         ),
       ].filter(Boolean) as React.ReactNode[],
