@@ -25,3 +25,4 @@ Thumbs.db
 fuzz/target/
 fuzz/artifacts/
 fuzz/corpus/
+ui/coverage/
