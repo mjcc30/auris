@@ -82,7 +82,7 @@ export function ListenStats({ playTrack }: { playTrack: (t: Track) => void }) {
 
 
 
-export function Home({ state, sources, favs, onToggleFav, pins, onTogglePin, playTrack, playAll, openSource, openArtist, openAlbum, coverFlow = false }: { state: PlayerState | null; sources: Source[]; playTrack: (t: Track) => void; playAll: (t: Track[]) => void; openSource: (id: string) => void; openArtist: (a: { id: string; name: string }) => void; openAlbum: (a: { id: string; title: string; artist: string }) => void; /** Cover Flow façon iPod sur l'accueil (thème « classipod », #118). */ coverFlow?: boolean } & LibProps) {
+export function Home({ state, sources, favs, onToggleFav, pins, onTogglePin, playTrack, playAll, openSource, openArtist, openAlbum, coverFlow = false, flowActive = false }: { state: PlayerState | null; sources: Source[]; playTrack: (t: Track) => void; playAll: (t: Track[]) => void; openSource: (id: string) => void; openArtist: (a: { id: string; name: string }) => void; openAlbum: (a: { id: string; title: string; artist: string }) => void; /** Cover Flow façon iPod sur l'accueil (thème « classipod », #118). */ coverFlow?: boolean; /** Flow actif (#120) : badge sur le bouton. */ flowActive?: boolean } & LibProps) {
   const [albums, setAlbums] = useState<Album[]>([]);
   const [tracks, setTracks] = useState<Track[] | null>(null);
   const [artists, setArtists] = useState<Artist[]>([]);
@@ -136,6 +136,11 @@ export function Home({ state, sources, favs, onToggleFav, pins, onTogglePin, pla
 
   return (
     <div>
+      <div className="toolbar">
+        <button className={`btn sm${flowActive ? " active" : ""}`} title={t("Flow : file infinie depuis vos favoris et votre historique, qui pénalise les skips — jamais démarrée automatiquement")} onClick={() => window.dispatchEvent(new CustomEvent("auris:flow"))}>
+          <Icon name="wave" size={16} /> {t("Flow")}{flowActive && <span className="pill live" style={{ marginLeft: 8 }}>ON</span>}
+        </button>
+      </div>
       {coverFlow && flowItems.length > 0 && (
         <section className="cf-section">
           <h2>{t("Cover Flow")}</h2>

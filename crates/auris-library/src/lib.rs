@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use auris_core::{
     Album, Artist, AurisError, DecadeFacet, FavKind, Favorites, GenreFacet, HistoryEntry,
     LibraryStats, PinKind, Pins, Playlist, Result, SearchGroup, SearchResults, ShareKind,
-    ShareLink, SmartField, SmartOp, SmartRule, SmartRules, SmartSort, Source, Track,
+    ShareLink, SkipEntry, SmartField, SmartOp, SmartRule, SmartRules, SmartSort, Source, Track,
 };
 use auris_player::probe_meta_with_path;
 use auris_sources::{make_uri, SourcesManager};
@@ -41,6 +41,10 @@ const TREE_FAVS: &str = "favs";
 const FAVS_KEY: &str = "all";
 const TREE_HISTORY: &str = "history";
 const HISTORY_KEY: &str = "all";
+const TREE_SKIPS: &str = "skips";
+const SKIPS_KEY: &str = "all";
+/// Skips enregistrés : nombre max d'entrées conservées (#120).
+const SKIPS_CAP: usize = 500;
 /// Historique d'écoute : nombre max d'entrées conservées (#69).
 const HISTORY_CAP: usize = 500;
 const TREE_PINS: &str = "pins";
@@ -101,6 +105,7 @@ impl Library {
             TREE_BIOS,
             TREE_FAVS,
             TREE_HISTORY,
+            TREE_SKIPS,
             TREE_PINS,
         ] {
             db.open_tree(t)
@@ -992,6 +997,50 @@ impl Library {
             .into_iter()
             .filter_map(|e| self.track(&e.track_id).map(|t| (t, e.played_at)))
             .collect()
+    }
+
+    // ---------- skips (#120 — Flow) ----------
+
+    fn skip_entries(&self) -> Vec<SkipEntry> {
+        self.tree(TREE_SKIPS)
+            .get(SKIPS_KEY)
+            .ok()
+            .flatten()
+            .and_then(|b| dec::<Vec<SkipEntry>>(&b).ok())
+            .unwrap_or_default()
+    }
+
+    /// Enregistre un skip manuel sur une piste (Flow #120), cap à SKIPS_CAP.
+    pub fn record_skip(&self, track_id: &str) -> Result<()> {
+        let mut sk = self.skip_entries();
+        sk.push(SkipEntry {
+            track_id: track_id.to_string(),
+            skipped_at: chrono::Utc::now().timestamp(),
+        });
+        if sk.len() > SKIPS_CAP {
+            sk.drain(..sk.len() - SKIPS_CAP);
+        }
+        self.tree(TREE_SKIPS)
+            .insert(SKIPS_KEY, enc(&sk)?)
+            .map_err(se)?;
+        Ok(())
+    }
+
+    /// Skips récents (plus récent d'abord), limités à `limit`.
+    pub fn skips(&self, limit: usize) -> Vec<SkipEntry> {
+        let mut sk = self.skip_entries();
+        sk.reverse();
+        sk.truncate(limit.max(1));
+        sk
+    }
+
+    /// Compteurs de skips par piste (track_id -> nombre de skips).
+    pub fn skip_counts(&self) -> std::collections::BTreeMap<String, u32> {
+        let mut m = std::collections::BTreeMap::new();
+        for e in self.skip_entries() {
+            *m.entry(e.track_id).or_insert(0) += 1;
+        }
+        m
     }
 
     // ---------- épingles (#70) ----------
