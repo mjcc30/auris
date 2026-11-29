@@ -737,6 +737,9 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, se
             <Switch checked={so.metadata_discovery} label="métadonnées" onChange={(v) => setSources("metadata_discovery", v)} />
           </SetRow>
         ),
+        <SetRow key="health" label={t("Vérification périodique des sources")} desc={t("Sonde de santé toutes les 30 min (latence + lecture d'un extrait), pastille dans la page Sources")}>
+          <Switch checked={so.health_check} label={t("Vérification périodique des sources")} onChange={(v) => setSources("health_check", v)} />
+        </SetRow>,
       ].filter(Boolean) as React.ReactNode[],
     },
     {
