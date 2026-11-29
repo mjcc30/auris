@@ -394,5 +394,22 @@
   "valeur…": "value…",
   "{count} artiste": "{count} artist",
   "{count} artistes": "{count} artists",
-  "Installer l'app": "Install app"
+  "Installer l'app": "Install app",
+  "Téléchargements": "Downloads",
+  "Télécharger hors-ligne": "Download for offline",
+  "Téléchargement lancé : « {title} »": "Download started: \"{title}\"",
+  "En attente": "Queued",
+  "Téléchargement…": "Downloading…",
+  "En pause": "Paused",
+  "Terminé": "Done",
+  "Erreur": "Error",
+  "Annulé": "Cancelled",
+  "Reprendre": "Resume",
+  "Mettre en pause": "Pause",
+  "Réessayer": "Retry",
+  "Progression": "Progress",
+  "Fichier": "File",
+  "Statut": "Status",
+  "Taille inconnue": "Unknown size",
+  "Aucun téléchargement. Depuis le menu ⋮ d'un morceau en ligne, choisissez « Télécharger hors-ligne ».": "No downloads yet. From the ⋮ menu of an online track, choose \"Download for offline\"."
 }

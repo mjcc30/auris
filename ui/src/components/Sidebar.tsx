@@ -18,6 +18,7 @@ export function Sidebar({ view, setView, open, onClose, sources, browseSrc, open
     ["browse", t("Parcourir"), "folder"],
     ["radios", t("Radios"), "radio"],
     ["queue", t("File d'attente"), "queue"],
+    ["downloads", t("Téléchargements"), "download"],
     ["playlists", t("Listes de lecture"), "playlist"],
     ["favorites", t("Favoris"), "heart"],
     ["sources", t("Sources"), "server"],

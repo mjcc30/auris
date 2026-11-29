@@ -40,6 +40,7 @@ mod auth;
 mod camilla;
 mod discord;
 mod dlna_renderer;
+pub mod downloads;
 mod lastfm;
 mod listenbrainz;
 mod mix;
@@ -131,6 +132,7 @@ pub struct AppState {
     pub ripcd: Arc<ripcd::RipCdHub>,
     /// Enregistrement des webradios « comme à l'ancienne » (#101).
     pub recorder: Arc<recorder::RecorderHub>,
+    pub downloads: Arc<downloads::DownloadsHub>,
     /// Spotify Connect via librespot (#24).
     pub spotify: Arc<spotify::SpotHub>,
     /// Sessions de login (id -> expiration) pour le token d'accès optionnel (#97).
@@ -174,6 +176,7 @@ impl AppState {
             socketio: socketio::SocketIoHub::new(),
             ripcd: ripcd::RipCdHub::new(),
             recorder: recorder::RecorderHub::new(),
+            downloads: Arc::new(downloads::DownloadsHub::new(&data_dir)),
             spotify: spotify::SpotHub::new(),
             sessions: Arc::new(RwLock::new(HashMap::new())),
             data_dir,
@@ -534,6 +537,12 @@ pub fn router(state: AppState) -> Router {
         .route("/api/radios/{id}", delete(radios::delete_radio))
         .route("/api/radios/{id}/play", post(radios::post_radio_play))
         // enregistrement radio « comme à l'ancienne » (#101)
+        .route(
+            "/api/downloads",
+            get(downloads::get_list).post(downloads::post_enqueue),
+        )
+        .route("/api/downloads/{id}", delete(downloads::delete_job))
+        .route("/api/downloads/{id}/action", post(downloads::post_action))
         .route("/api/radio/record/status", get(recorder::get_status))
         .route("/api/radio/record/start", post(recorder::post_start))
         .route("/api/radio/record/stop", post(recorder::post_stop))
@@ -722,6 +731,8 @@ pub async fn serve(state: AppState, addr: SocketAddr) -> anyhow::Result<()> {
     }
     // tâche de fond : scrobble Last.fm + now-playing (#26)
     lastfm::spawn_scrobbler(state.clone());
+    // tâche de fond : téléchargements offline (#116)
+    downloads::spawn_worker(state.clone(), state.downloads.clone());
     // tâche de fond : Discord Rich Presence (#115)
     discord::spawn_rp(state.clone());
     // tâche de fond : minuterie de sommeil + réveil (vérification 1x/s)
