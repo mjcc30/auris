@@ -614,11 +614,25 @@ impl Engine {
     }
 
     fn next_index(&mut self) -> Option<usize> {
-        let (n, index, shuffle, repeat) = {
+        let (flags, n, index, shuffle, repeat, skip_ai) = {
             let st = self.state.read().unwrap();
-            (st.queue.len(), st.queue_index, st.shuffle, st.repeat)
+            (
+                st.queue
+                    .iter()
+                    .map(|t| t.ai_flag.unwrap_or(false))
+                    .collect::<Vec<_>>(),
+                st.queue.len(),
+                st.queue_index,
+                st.shuffle,
+                st.repeat,
+                self.playback.skip_ai,
+            )
         };
-        queue::next_index(n, index, shuffle, repeat, self.rng.next())
+        if skip_ai {
+            queue::next_index_skip_ai(&flags, index, shuffle, repeat, self.rng.next())
+        } else {
+            queue::next_index(n, index, shuffle, repeat, self.rng.next())
+        }
     }
 
     fn prev_index(&mut self) -> Option<usize> {
