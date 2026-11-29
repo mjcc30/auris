@@ -186,14 +186,12 @@ pub fn build_activity(t: &Track, start_ts: i64) -> Value {
 
 /// Nonce unique par commande (identifiant de requête IPC, sans valeur crypto).
 fn new_nonce() -> String {
-    format!(
-        "auris-{}-{}", // codeql[hard-coded-cryptographic-value] — préfixe lisible, pas une clé
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0)
-    )
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    // codeql[hard-coded-cryptographic-value] — identifiant de requête, pas une clé
+    format!("{}-{}", std::process::id(), nanos)
 }
 
 /// Envoie `SET_ACTIVITY` (ou efface la présence si `activity` est None).
