@@ -142,6 +142,7 @@ export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = fal
               {(() => {
                 const rows: [string, string | null][] = [
                   [t("Débit effectif"), fmtPcmKbps(track.format)],
+                  [t("BPM"), infos.bpm != null ? `${Math.round(infos.bpm)} BPM` : null],
                   [t("Compositeur"), infos.composer],
                   [t("Producteur"), infos.producer],
                   [t("Label"), infos.label ?? infos.album_info?.label ?? null],

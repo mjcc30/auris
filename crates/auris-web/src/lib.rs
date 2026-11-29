@@ -1700,6 +1700,8 @@ async fn get_infos(
         "genre": t.genre,
         "duration_secs": t.duration_secs,
         "format": t.format,
+        // BPM estimé à la lecture (analyse embarquée, automix #121) si connu
+        "bpm": s.engine.bpm_of(&t.uri),
         "comment": meta.comment,
         // crédits étendus (#73), lus au scan et stockés sur la piste
         "composer": t.composer,

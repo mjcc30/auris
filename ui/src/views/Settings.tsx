@@ -311,6 +311,16 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, se
             </div>
           )}
         </SetRow>,
+        <SetRow key="automix" label={t("Automix")} desc={t("Fondu enchaîné aligné sur le beat (BPM des deux pistes) avec tempo-stretch léger — désactivé = lecture inchangée")}>
+          <Switch checked={p.automix} label="Automix" onChange={(v) => setPlayback("automix", v)} />
+          {p.automix && (
+            <div className="range-ctrl">
+              <input type="range" min={0} max={12} value={p.automix_max_secs} aria-label={t("Durée max du fondu Automix")}
+                onChange={(e) => setPlayback("automix_max_secs", Number(e.target.value))} />
+              <span className="vol">{p.automix_max_secs} s</span>
+            </div>
+          )}
+        </SetRow>,
         show("Rééchantillonnage", "Autoriser la conversion de fréquence d'échantillonnage") && (
           <SetRow key="resampling" label="Rééchantillonnage" desc="Désactivé = bit-perfect, aucun resample (recommandé)">
             <Switch checked={p.resampling} label="rééchantillonnage" onChange={(v) => setPlayback("resampling", v)} />
