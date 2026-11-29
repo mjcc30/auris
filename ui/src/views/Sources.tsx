@@ -1,0 +1,249 @@
+import { Icon } from "../Icon";
+import { api, makeSource, type InputDevice, type MountInfo, type Source } from "../api";
+import { Switch } from "../components/Switch";
+import { t } from "../i18n";
+import { kindIconName, kindLabel, type SourceKindTab } from "../sources";
+import { slugify } from "../text";
+import { useEffect, useState } from "react";
+
+export function Sources({ sources, refresh, say }: { sources: Source[]; refresh: () => Promise<void>; say: (m: string) => void }) {
+  const [modal, setModal] = useState<null | { mode: "add" } | { mode: "edit"; source: Source }>(null);
+
+  const srcSummary = (s: Source): string => {
+    const r = s as Record<string, unknown>;
+    switch (s.kind) {
+      case "local": case "usb": return String(r.path ?? "");
+      case "smb": return `smb://${r.host}/${r.share}${r.base_path ? `/${r.base_path}` : ""}`;
+      case "radio": case "http": return String(r.url ?? r.base_url ?? "");
+      case "upnp": return String(r.url ?? "");
+      case "qobuz": return `${String(r.user ?? "")} · ${String(r.quality ?? "hires")}`;
+      case "tidal": return `session · ${String(r.quality ?? "lossless")}`;
+      case "linein": return r.device ? String(r.device) : "entrée par défaut";
+      default: return "";
+    }
+  };
+
+  return (
+    <div>
+      <div className="toolbar">
+        <div className="spacer" />
+        <button className="btn" onClick={() => setModal({ mode: "add" })}><Icon name="plus" size={16} /> Ajouter une source</button>
+      </div>
+
+      <h2>{t("Vos sources")}</h2>
+      {sources.length === 0 && <div className="empty">{t("Aucune source configurée.")}</div>}
+      {sources.map((s) => (
+        <div key={s.id} className="src-card">
+          <span className="src-ico"><Icon name={kindIconName(s.kind)} size={24} /></span>
+          <span className="src-main">
+            <span className="src-name">{s.name} <span className="badge">{kindLabel(s.kind)}</span></span>
+            <span className="src-sum">{srcSummary(s)}</span>
+          </span>
+          <span className={`pill ${s.enabled ? "ok" : ""}`}>{s.enabled ? "Active" : "Désactivée"}</span>
+          <Switch checked={s.enabled} label={`activer ${s.name}`}
+            onChange={async (v) => { try { await api.toggleSource(s.id, v); await refresh(); } catch (e) { say(String(e)); } }} />
+          <button className="icon-btn" title="Modifier" onClick={() => setModal({ mode: "edit", source: s })}><Icon name="edit" size={18} /></button>
+          <button className="icon-btn danger" title="Supprimer" onClick={async () => { try { await api.deleteSource(s.id); say(`Source « ${s.name} » supprimée`); await refresh(); } catch (e) { say(String(e)); } }}><Icon name="trash" size={18} /></button>
+        </div>
+      ))}
+
+      {modal && <SourceModal source={modal.mode === "edit" ? modal.source : null} sources={sources} onClose={() => setModal(null)} refresh={refresh} say={say} />}
+    </div>
+  );
+}
+
+export function SourceModal({ source, sources, onClose, refresh, say }: { source: Source | null; sources: Source[]; onClose: () => void; refresh: () => Promise<void>; say: (m: string) => void }) {
+  const editing = source;
+  const [tab, setTab] = useState<SourceKindTab>(editing ? (editing.kind as SourceKindTab) : "local");
+  const [name, setName] = useState(editing?.name ?? "");
+  const [path, setPath] = useState(String((editing as Record<string, unknown> | null)?.path ?? ""));
+  const [host, setHost] = useState(String((editing as Record<string, unknown> | null)?.host ?? ""));
+  const [share, setShare] = useState(String((editing as Record<string, unknown> | null)?.share ?? ""));
+  const [user, setUser] = useState(String((editing as Record<string, unknown> | null)?.user ?? ""));
+  const [password, setPassword] = useState("");
+  const [basePath, setBasePath] = useState(String((editing as Record<string, unknown> | null)?.base_path ?? ""));
+  const [url, setUrl] = useState(String((editing as Record<string, unknown> | null)?.url ?? (editing as Record<string, unknown> | null)?.base_url ?? ""));
+  const [quality, setQuality] = useState(String((editing as Record<string, unknown> | null)?.quality ?? "hires"));
+  const [token, setToken] = useState("");
+  const [clientId, setClientId] = useState(String((editing as Record<string, unknown> | null)?.client_id ?? ""));
+  const [sessionId, setSessionId] = useState(String((editing as Record<string, unknown> | null)?.session_id ?? ""));
+  const [mounts, setMounts] = useState<MountInfo[]>([]);
+  const [detecting, setDetecting] = useState(false);
+  const [inDevice, setInDevice] = useState(String((editing as Record<string, unknown> | null)?.device ?? ""));
+  const [inDevices, setInDevices] = useState<InputDevice[]>([]);
+  const [busy, setBusy] = useState(false);
+
+  const uniqueId = (base: string) => {
+    let id = base;
+    let n = 2;
+    while (sources.some((s) => s.id === id && s.id !== editing?.id)) { id = `${base}-${n}`; n += 1; }
+    return id;
+  };
+
+  const build = (): Source | null => {
+    if (!name.trim()) return null;
+    const id = editing?.id ?? uniqueId(tab === "usb" ? `usb-${slugify(name)}` : slugify(name));
+    switch (tab) {
+      case "local": return path.trim() ? makeSource(id, name.trim(), "local", { path: path.trim() }) : null;
+      case "usb": return path.trim() ? makeSource(id, name.trim(), "usb", { path: path.trim() }) : null;
+      case "smb": return host.trim() && share.trim() ? makeSource(id, name.trim(), "smb", { host: host.trim(), share: share.trim(), user: user.trim(), password, base_path: basePath.trim() }) : null;
+      case "radio": return url.trim() ? makeSource(id, name.trim(), "radio", { url: url.trim() }) : null;
+      case "http": return makeSource(id, name.trim(), "http", { base_url: url.trim() || null });
+      case "upnp": return url.trim() ? makeSource(id, name.trim(), "upnp", { url: url.trim() }) : null;
+      case "qobuz": return user.trim() && password ? makeSource(id, name.trim(), "qobuz", { user: user.trim(), password, quality }) : null;
+      case "tidal": return token.trim() ? makeSource(id, name.trim(), "tidal", { token: token.trim(), session_id: sessionId.trim() || null, quality: quality === "hires" ? "hires" : "lossless" }) : null;
+      case "linein": return makeSource(id, name.trim(), "linein", { device: inDevice || null });
+      case "archive": return makeSource(id, name.trim(), "archive", {});
+      case "deezer": return makeSource(id, name.trim(), "deezer", {});
+      case "jamendo": return makeSource(id, name.trim(), "jamendo", { client_id: clientId.trim() || null });
+      case "youtube": return makeSource(id, name.trim(), "youtube", {});
+    }
+  };
+
+  const submit = async () => {
+    const src = build();
+    if (!src) { say("Champs obligatoires manquants"); return; }
+    setBusy(true);
+    try {
+      if (editing) await api.updateSource(editing.id, src);
+      else await api.addSource(src);
+      say(editing ? `Source « ${src.name} » modifiée` : `Source « ${src.name} » ajoutée`);
+      onClose();
+      await refresh();
+    } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(false); }
+  };
+
+  const detect = async () => {
+    setDetecting(true);
+    try { setMounts(await api.usbDevices()); }
+    catch (e) { say(e instanceof Error ? e.message : String(e)); }
+    finally { setDetecting(false); }
+  };
+
+  const kinds: [SourceKindTab, string][] = [["local", "Dossier local"], ["usb", "USB"], ["smb", "NAS (SMB/CIFS)"], ["radio", "Radio"], ["http", "URL HTTP"], ["upnp", "UPnP/DLNA"], ["qobuz", "Qobuz"], ["tidal", "Tidal"], ["linein", "Line-in"], ["archive", "Internet Archive"], ["deezer", "Deezer (30 s)"], ["jamendo", "Jamendo (CC)"], ["youtube", "YouTube (yt-dlp)"]];
+
+  useEffect(() => {
+    if (tab === "linein") api.inputDevices().then(setInDevices).catch(() => {});
+  }, [tab]);
+
+  return (
+    <div className="modal-bg" onClick={onClose}>
+      <div className="modal wide" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-head">
+          <h2>{editing ? `Modifier « ${editing.name} »` : "Ajouter une source"}</h2>
+          <button className="icon-btn" onClick={onClose}><Icon name="close" size={20} /></button>
+        </div>
+
+        <div className="seg">
+          {kinds.map(([k, label]) => (
+            <button key={k} className={`seg-btn ${tab === k ? "active" : ""}`} disabled={!!editing && editing.kind !== k} onClick={() => setTab(k)}>{label}</button>
+          ))}
+        </div>
+
+        <div className="form-grid">
+          <label>Nom / alias<input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder={tab === "smb" ? "musique" : "Ma musique"} /></label>
+          {(tab === "local" || tab === "usb") && (
+            <label className="span2">Chemin du dossier<input type="text" value={path} onChange={(e) => setPath(e.target.value)} placeholder="C:\Musique · /mnt/nas/musique · E:\" /></label>
+          )}
+          {tab === "usb" && (
+            <div className="span2">
+              <button className="btn ghost sm" disabled={detecting} onClick={detect}><Icon name="usb" size={16} /> {detecting ? "Détection…" : "Détecter les disques USB"}</button>
+              {mounts.length > 0 && (
+                <div className="mounts">
+                  {mounts.map((m) => (
+                    <button key={m.path} className="mount-row" onClick={() => { setPath(m.path); setName((n) => n || m.label); }}>
+                      <Icon name="usb" size={18} /> {m.label} <span className="meta">{m.path}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+          {tab === "smb" && (
+            <>
+              <label>Adresse IP du NAS<input type="text" value={host} onChange={(e) => setHost(e.target.value)} placeholder="192.168.1.10" /></label>
+              <label>Type de partage
+                <select value="CIFS" disabled><option>CIFS (SMB)</option></select>
+              </label>
+              <label>Chemin (partage)<input type="text" value={share} onChange={(e) => setShare(e.target.value)} placeholder="music" /></label>
+              <label>Nom d'utilisateur (facultatif)<input type="text" value={user} onChange={(e) => setUser(e.target.value)} placeholder="laisser vide = accès invité (guest)" /></label>
+              <label>Mot de passe (facultatif)<input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••" /></label>
+              <details className="span2 adv">
+                <summary><Icon name="chevron" size={16} /> Options avancées</summary>
+                <label>Sous-dossier racine (facultatif)<input type="text" value={basePath} onChange={(e) => setBasePath(e.target.value)} placeholder="flac" /></label>
+              </details>
+            </>
+          )}
+          {(tab === "radio" || tab === "http") && (
+            <label className="span2">URL{tab === "http" ? " (m3u/m3u8 ou fichier direct, facultatif)" : " du flux"}<input type="text" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…" /></label>
+          )}
+          {tab === "archive" && (
+            <div className="span2 meta">Catalogue audio gratuit d'archive.org (Internet Archive) — recherche, albums et lecture complète, sans compte ni clé.</div>
+          )}
+          {tab === "deezer" && (
+            <div className="span2 meta">Extraits 30 s via l'API publique Deezer — recherche et top du chart jouables directement, sans compte ni clé.</div>
+          )}
+          {tab === "jamendo" && (
+            <>
+              <div className="span2 meta">Musique Creative Commons (Jamendo) — lecture complète, sans compte. Inscrivez-vous gratuitement sur developer.jamendo.com pour obtenir un client_id.</div>
+              <label className="span2">client_id Jamendo<input type="text" value={clientId} onChange={(e) => setClientId(e.target.value)} placeholder="votre client_id (developer.jamendo.com)" /></label>
+            </>
+          )}
+          {tab === "youtube" && (
+            <div className="span2 meta">Recherche YouTube et lecture audio (bestaudio) via le binaire <code>yt-dlp</code> (env <code>AURIS_YTDLP</code> ou PATH) — contenu public sans compte Google.</div>
+          )}
+          {tab === "upnp" && (
+            <label className="span2">URL de description du serveur UPnP/DLNA (ex. http://192.168.1.10:8200/desc.xml) — utile si la découverte SSDP est bloquée<input type="text" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="http://…/desc.xml" /></label>
+          )}
+          {tab === "linein" && (
+            <>
+              <label className="span2">Périphérique d'entrée (line-in, optique, HDMI eARC, boucle « ce que tu entends »…)
+                <select value={inDevice} onChange={(e) => setInDevice(e.target.value)}>
+                  <option value="">Entrée par défaut{` ★`}</option>
+                  {inDevices.map((d) => <option key={d.name} value={d.name}>{d.name}{d.is_default ? " ★" : ""}</option>)}
+                </select>
+              </label>
+              <div className="span2 meta">La source joue l'entrée en direct (badge « EN DIRECT »), en passthrough vers la sortie choisie. Sous Windows, utilisez une boucle (ex. « Stereo Mix » / VB-Cable) pour capturer la sortie du PC.</div>
+            </>
+          )}
+          {tab === "qobuz" && (
+            <>
+              <label>Identifiant Qobuz (e-mail)<input type="text" value={user} onChange={(e) => setUser(e.target.value)} placeholder="prenom@exemple.com" /></label>
+              <label>Mot de passe<input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••" autoComplete="new-password" /></label>
+              <label>Qualité de lecture
+                <select value={quality} onChange={(e) => setQuality(e.target.value)}>
+                  <option value="hires">Hi-Res (jusqu'à 24 bits / 192 kHz)</option>
+                  <option value="flac">FLAC 16 bits / 44,1 kHz</option>
+                  <option value="mp3">MP3 320 kbps</option>
+                </select>
+              </label>
+              <div className="span2 meta">La lecture passe par l'API Qobuz avec votre compte ; les pistes sont résolues en URL signée à la lecture. La navigation (favoris, playlists, recherche) est disponible dans « Parcourir ».</div>
+            </>
+          )}
+          {tab === "tidal" && (
+            <>
+              <label className="span2">Token bearer de session (JWT — inspecteur réseau du lecteur web Tidal, requête `api.tidal.com`, en-tête `Authorization: Bearer …`)<input type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder="eyJ…" autoComplete="new-password" /></label>
+              <label>Session id (cookie `sid` du navigateur, facultatif si absent du token)<input type="text" value={sessionId} onChange={(e) => setSessionId(e.target.value)} placeholder="xxxxxxxx-xxxx-…" /></label>
+              <label>Qualité de lecture
+                <select value={quality} onChange={(e) => setQuality(e.target.value)}>
+                  <option value="lossless">Lossless (16 bits / 44,1 kHz)</option>
+                  <option value="hires">Hi-Res lossless (FLAC 24 bits, MQA)</option>
+                </select>
+              </label>
+              <div className="span2 meta">La lecture passe par l'API v1 Tidal (`playbackinfopostpaywall`, manifest non chiffré) ; les pistes sont résolues en URL de flux à la lecture. Favoris, playlists et recherche dans « Parcourir ».</div>
+            </>
+          )}
+        </div>
+
+        <div className="modal-foot">
+          <button className="btn ghost" onClick={onClose}>Annuler</button>
+          <button className="btn" disabled={busy || !build()} onClick={submit}>{busy ? "…" : editing ? "Enregistrer les modifications" : "Ajouter la source"}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------- Réglages (menu façon Volumio Nova) ----------
+
