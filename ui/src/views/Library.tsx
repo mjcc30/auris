@@ -306,6 +306,10 @@ export function ArtistView({ id, name, playAll, playTrack, favs, onToggleFav, pi
           onClick={() => window.dispatchEvent(new CustomEvent("auris:mix", { detail: { kind: "artist", id } }))}>
           <Icon name="shuffle" size={14} /> {t("Mix")}
         </button>
+        <button className="btn ghost sm" title={t("Flow depuis cet artiste")}
+          onClick={() => window.dispatchEvent(new CustomEvent("auris:flow", { detail: { kind: "artist", id } }))}>
+          <Icon name="wave" size={14} /> {t("Flow")}
+        </button>
       </div>
       <div className="artist-head">
         <div className="cover big"><SmartImg local={detail?.cover_url ?? null} fallback={api.artistImageUrl(id)} icon="user" size={44} />
@@ -418,6 +422,10 @@ export function AlbumView({ id, title, artist, playAll, playTrack, say, favs, on
         <button className="btn ghost sm" title={t("Instant Mix depuis cet album")}
           onClick={() => window.dispatchEvent(new CustomEvent("auris:mix", { detail: { kind: "album", id } }))}>
           <Icon name="shuffle" size={14} /> {t("Mix")}
+        </button>
+        <button className="btn ghost sm" title={t("Flow depuis cet album")}
+          onClick={() => window.dispatchEvent(new CustomEvent("auris:flow", { detail: { kind: "album", id } }))}>
+          <Icon name="wave" size={14} /> {t("Flow")}
         </button>
         <button className="btn ghost sm" onClick={() => { window.location.href = api.albumExportUrl(id); }}><Icon name="download" size={16} /> Export ZIP</button>
         <button className="btn ghost sm" onClick={async () => {

@@ -44,6 +44,8 @@ pub enum Command {
     SetRepeat(RepeatMode),
     SetShuffle(bool),
     ClearQueue,
+    /// Remplace la file APRÈS la piste en cours, en la conservant (Flow #120).
+    ReplaceUpcoming(Vec<Track>),
     RemoveQueueItem(usize),
     /// Déplace la piste `from` vers la position `to` dans la file (MPD `move`).
     MoveQueueItem {
@@ -841,6 +843,22 @@ impl Engine {
                 self.stop_playback();
                 self.state.write().unwrap().queue.clear();
                 let q = self.state.read().unwrap().queue.clone();
+                let _ = self.events.send(WsEvent::queue(&q));
+            }
+            Command::ReplaceUpcoming(tracks) => {
+                let mut st = self.state.write().unwrap();
+                match st.queue_index {
+                    Some(idx) if idx < st.queue.len() => {
+                        let head: Vec<Track> = st.queue[..=idx].to_vec();
+                        st.queue = head.into_iter().chain(tracks).collect();
+                    }
+                    _ => {
+                        st.queue = tracks;
+                        st.queue_index = Some(0);
+                    }
+                }
+                let q = st.queue.clone();
+                drop(st);
                 let _ = self.events.send(WsEvent::queue(&q));
             }
             Command::RemoveQueueItem(i) => {
@@ -1772,6 +1790,10 @@ impl PlayerEngine {
     }
     pub fn clear_queue(&self) {
         self.send(Command::ClearQueue);
+    }
+    /// Remplace la file après la piste en cours (Flow #120).
+    pub fn replace_upcoming(&self, tracks: Vec<Track>) {
+        self.send(Command::ReplaceUpcoming(tracks));
     }
     pub fn remove_queue_item(&self, i: usize) {
         self.send(Command::RemoveQueueItem(i));

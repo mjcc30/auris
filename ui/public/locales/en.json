@@ -426,5 +426,13 @@
   "Karaoké « Sing »": "Karaoke « Sing »",
   "Intensité karaoké": "Karaoke intensity",
   "Atténue la voix lead (canal central) en DSP local — désactivé = bit-perfect, aucun resampling": "Attenuates the lead vocal (center channel) with local DSP — off = bit-perfect, no resampling",
-  "Voix lead atténuée en DSP local — OFF = bit-perfect, aucun resampling": "Lead vocal attenuated with local DSP — OFF = bit-perfect, no resampling"
+  "Voix lead atténuée en DSP local — OFF = bit-perfect, aucun resampling": "Lead vocal attenuated with local DSP — OFF = bit-perfect, no resampling",
+  "Flow": "Flow",
+  "Flow : file infinie depuis vos favoris et votre historique, qui pénalise les skips — jamais démarrée automatiquement": "Flow: endless queue from your favorites and history, penalizing skips — never auto-started",
+  "Flow lancé — {count} titres depuis vos favoris et votre historique": "Flow started — {count} tracks from your favorites and history",
+  "Flow arrêté": "Flow stopped",
+  "Flow depuis cet artiste": "Flow from this artist",
+  "Flow depuis cet album": "Flow from this album",
+  "Flow actif : file infinie regénérée toutes les heures depuis vos favoris + historique, skips pénalisés": "Flow active: endless queue regenerated hourly from your favorites + history, skips penalized",
+  "Arrêter le Flow": "Stop Flow"
 }

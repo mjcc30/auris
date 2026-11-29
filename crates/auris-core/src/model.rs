@@ -606,6 +606,13 @@ pub struct HistoryEntry {
     pub played_at: i64,
 }
 
+/// Un skip enregistré (#120 — Flow) : piste + timestamp Unix.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SkipEntry {
+    pub track_id: String,
+    pub skipped_at: i64,
+}
+
 /// Catégorie épinglable (#70 — « Pin anything » façon Nova).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

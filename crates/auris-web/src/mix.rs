@@ -132,7 +132,7 @@ pub fn score_track(t: &Track, seed: &MixSeed) -> i64 {
     score
 }
 
-fn split_genres(g: Option<&str>) -> Vec<String> {
+pub(crate) fn split_genres(g: Option<&str>) -> Vec<String> {
     g.unwrap_or("")
         .split(';')
         .map(|s| s.trim().to_lowercase())
@@ -141,7 +141,7 @@ fn split_genres(g: Option<&str>) -> Vec<String> {
 }
 
 /// Hash déterministe (FNV) pour départager à score égal.
-fn hash(id: &str, seed: &str) -> u64 {
+pub(crate) fn hash(id: &str, seed: &str) -> u64 {
     let mut h = 0xcbf29ce484222325u64;
     for b in id.bytes().chain(seed.bytes()) {
         h ^= b as u64;

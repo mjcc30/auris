@@ -86,6 +86,32 @@ function initialState() {
 
 let state = initialState();
 let rec = { recording: false, url: null, started_at: null, elapsed_secs: 0, current_title: null, bytes_written: 0, files: [], output_dir: null, error: null };
+// Flow (#120) : état du mix infini + skips enregistrés sur « next » manuel.
+let flow = { active: false, started_at: null, generated_at: null, count: 0, seed: null };
+let skips = {};
+function flowStatus() {
+  const entries = Object.entries(skips).sort((a, b) => b[1] - a[1]);
+  return {
+    active: flow.active,
+    started_at: flow.started_at ?? undefined,
+    generated_at: flow.generated_at ?? undefined,
+    count: flow.count || undefined,
+    seed: flow.seed,
+    total_skips: entries.reduce((n, [, c]) => n + c, 0),
+    top_skips: entries.slice(0, 5).map(([track_id, count]) => {
+      const t = state.queue.find((x) => x.id === track_id) || tracks.find((x) => x.id === track_id);
+      return { track_id, count, title: t?.title ?? track_id, artist: t?.artist ?? "" };
+    }),
+  };
+}
+function genFlow(n) {
+  return Array.from({ length: n }, (_, i) => ({
+    ...tracks[i % tracks.length],
+    id: `flow-${i + 1}`,
+    title: `Flow ${i + 1} — ${tracks[i % tracks.length].title}`,
+    uri: `auris://local/flow-${i + 1}`,
+  }));
+}
 
 let downloadsJobs = [];
 
@@ -142,6 +168,7 @@ const GET_ROUTES = {
   "/api/state": () => state,
   "/api/sources": [],
   "/api/sources/health": [],
+  "/api/flow": () => flowStatus(),
   "/api/audio/devices": [],
   "/api/system/info": {
     name: "auris-mock", version: "0.8.0", os: "linux", arch: "x86_64",
@@ -203,7 +230,36 @@ async function handleApi(req, res, url) {
   let data = {};
   try { data = body ? JSON.parse(body) : {}; } catch { /* body non JSON */ }
 
-  if (req.method === "POST" && path === "/api/player/next") return send(200, setCurrent((state.queue_index ?? -1) + 1));
+  if (req.method === "POST" && path === "/api/player/next") {
+    // Flow #120 : next manuel avant 90 % de la piste = skip pénalisé.
+    const cur = state.current;
+    const dur = state.duration_secs > 0 ? state.duration_secs : cur?.duration_secs ?? 0;
+    if (state.status === "playing" && cur && dur > 0 && state.position_secs < dur * 0.9) {
+      skips[cur.id] = (skips[cur.id] ?? 0) + 1;
+    }
+    return send(200, setCurrent((state.queue_index ?? -1) + 1));
+  }
+  if (req.method === "POST" && path === "/api/flow") {
+    const n = Math.max(20, Math.min(500, data.limit ?? 50));
+    const gen = genFlow(n);
+    state.queue = gen;
+    flow = { active: true, started_at: Date.now() / 1000 | 0, generated_at: Date.now() / 1000 | 0, count: gen.length, seed: data.seed ?? null };
+    broadcast();
+    return send(200, Object.assign(flowStatus(), { state: setCurrent(0) }));
+  }
+  if (req.method === "POST" && path === "/api/flow/stop") { flow = { ...flow, active: false }; return send(200, flowStatus()); }
+  if (req.method === "POST" && path === "/api/flow/refresh") {
+    if (flow.active && state.status === "playing") {
+      const cur = state.current;
+      const gen = genFlow(Math.max(20, flow.count || 50)).filter((t) => t.id !== cur?.id);
+      state.queue = cur ? [cur, ...gen] : gen;
+      state.queue_index = cur ? 0 : null;
+      flow.generated_at = Date.now() / 1000 | 0;
+      flow.count = gen.length;
+      broadcast();
+    }
+    return send(200, flowStatus());
+  }
   if (req.method === "POST" && path === "/api/player/prev") return send(200, setCurrent((state.queue_index ?? 1) - 1));
   if (req.method === "POST" && path === "/api/player/pause") { state.status = "paused"; broadcast(); return send(200, state); }
   if (req.method === "POST" && path === "/api/player/resume") { if (state.current) state.status = "playing"; broadcast(); return send(200, state); }
@@ -298,7 +354,7 @@ async function handleApi(req, res, url) {
     return send(200, { id: path.split("/")[3], order: [] });
   }
   // hooks réservés aux tests e2e
-  if (req.method === "POST" && path === "/api/__test/reset") { state = initialState(); rec = { recording: false, url: null, started_at: null, elapsed_secs: 0, current_title: null, bytes_written: 0, files: [], output_dir: null, error: null }; broadcast(); return send(200, state); }
+  if (req.method === "POST" && path === "/api/__test/reset") { state = initialState(); rec = { recording: false, url: null, started_at: null, elapsed_secs: 0, current_title: null, bytes_written: 0, files: [], output_dir: null, error: null }; flow = { active: false, started_at: null, generated_at: null, count: 0, seed: null }; skips = {}; broadcast(); return send(200, state); }
   if (req.method === "POST" && path === "/api/__test/live") return send(200, goLive());
   return send(404, { error: `mock: ${req.method} ${path} inconnu` });
 }

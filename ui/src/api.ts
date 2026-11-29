@@ -692,6 +692,17 @@ export interface MixResult {
   tracks: Track[];
 }
 
+/** GET /api/flow — statut du Flow (#120) : mix infini perso (favoris + historique + skips). */
+export interface FlowStatus {
+  active: boolean;
+  started_at?: number;
+  generated_at?: number;
+  count?: number;
+  seed?: [string, string] | null;
+  total_skips: number;
+  top_skips: { track_id: string; count: number; title: string; artist: string }[];
+}
+
 export interface PlaybackSettings {
   volume_curve: "logarithmic" | "linear";
   max_volume: number;
@@ -1025,6 +1036,13 @@ export const api = {
   /** Instant Mix (#105) : file de titres similaires depuis un morceau/album/artiste. */
   mix: (kind: "track" | "album" | "artist", id: string, limit?: number) =>
     req<MixResult>("/api/mix", post({ kind, id, limit: limit ?? null })),
+  /** Flow (#120) : démarre le mix infini perso (ne démarre jamais tout seul). */
+  flowStatus: () => req<FlowStatus>("/api/flow"),
+  flowStart: (seed?: { kind: "track" | "album" | "artist"; id: string }) =>
+    req<FlowStatus>("/api/flow", post({ limit: 50, seed: seed ?? null })),
+  flowStop: () => req<FlowStatus>("/api/flow/stop", post({})),
+  /** Re-génère la suite de la file Flow si actif et en lecture (refresh horaire). */
+  flowRefresh: () => req<FlowStatus>("/api/flow/refresh", post({})),
   pause: () => req<PlayerState>("/api/player/pause", post({})),
   resume: () => req<PlayerState>("/api/player/resume", post({})),
   stop: () => req<PlayerState>("/api/player/stop", post({})),

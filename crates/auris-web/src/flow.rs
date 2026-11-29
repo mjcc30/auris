@@ -1,0 +1,453 @@
+//! Flow (#120) : mix infini personnalisé (« radio perso ») qui apprend des skips.
+//!
+//! - **Profil de goût local** : favoris + historique + skips, issus uniquement de
+//!   la bibliothèque locale (aucun cloud, aucun compte) ;
+//! - **Scoring** : favoris et historique en positif, skips en négatif (pénalité
+//!   forte sur la piste ET sur l'artiste) ;
+//! - **File infinie** : génère `limit` titres (au moins 20), re-générable toutes
+//!   les heures via `POST /api/flow/refresh` quand la lecture est active ;
+//! - **Ne démarre jamais tout seul** : uniquement via `POST /api/flow` (bouton Flow).
+//!
+//! Un skip est enregistré quand « next » est demandé manuellement avant 90 % de
+//! la piste (voir le handler `/api/player/next` dans `lib.rs`).
+
+use std::collections::{BTreeMap, HashSet};
+use std::sync::Mutex;
+
+use axum::{extract::State, Json};
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+use auris_core::{AurisError, PlayStatus, Track};
+use auris_library::Library;
+
+use crate::mix::{hash, score_track, split_genres, MixSeed};
+use crate::{ApiResult, AppState};
+
+/// Un « next » manuel avant ce fraction de la piste compte comme skip.
+pub const SKIP_FRACTION: f64 = 0.9;
+pub const DEFAULT_LIMIT: usize = 50;
+pub const MIN_LIMIT: usize = 20;
+pub const MAX_LIMIT: usize = 500;
+
+/// Profil de goût local construit depuis la bibliothèque (#120).
+#[derive(Debug, Clone, Default)]
+pub struct TasteProfile {
+    pub fav_tracks: HashSet<String>,
+    /// clés artistes (minuscules) favoris
+    pub fav_artists: HashSet<String>,
+    pub fav_albums: HashSet<String>,
+    /// track_id -> nombre de lectures (historique)
+    pub history: BTreeMap<String, u32>,
+    /// track_id -> nombre de skips
+    pub skips: BTreeMap<String, u32>,
+    /// artist_key -> nombre de skips cumulés sur ses pistes
+    pub artist_skips: BTreeMap<String, u32>,
+    /// genre (minuscule) -> poids (lectures + favoris)
+    pub genres: BTreeMap<String, u32>,
+}
+
+/// Construit le profil de goût depuis favoris + historique + skips.
+pub fn build_profile(lib: &Library) -> TasteProfile {
+    let favs = lib.favorites();
+    let mut p = TasteProfile {
+        fav_tracks: favs.tracks.iter().cloned().collect(),
+        fav_albums: favs.albums.iter().cloned().collect(),
+        ..Default::default()
+    };
+    for a in lib.favorite_artists() {
+        p.fav_artists.insert(a.name.trim().to_lowercase());
+    }
+    for (t, _) in lib.history_tracks(500) {
+        *p.history.entry(t.id.clone()).or_insert(0) += 1;
+        for g in split_genres(t.genre.as_deref()) {
+            *p.genres.entry(g).or_insert(0) += 1;
+        }
+    }
+    for t in lib.favorite_tracks() {
+        for g in split_genres(t.genre.as_deref()) {
+            *p.genres.entry(g).or_insert(0) += 2;
+        }
+    }
+    p.skips = lib.skip_counts();
+    for (tid, c) in &p.skips {
+        if let Some(t) = lib.track(tid) {
+            *p.artist_skips.entry(t.artist_key).or_insert(0) += *c;
+        }
+    }
+    p
+}
+
+/// Score Flow d'une piste : favoris/historique en positif, skips en négatif.
+/// Une graine optionnelle (fiche artiste/album/titre) ajoute un bonus de similarité.
+pub fn score_flow(t: &Track, p: &TasteProfile, seed: Option<&MixSeed>) -> i64 {
+    let mut score = 0i64;
+    if p.fav_tracks.contains(&t.id) {
+        score += 100;
+    }
+    if p.fav_artists.contains(&t.artist_key) {
+        score += 40;
+    }
+    if p.fav_albums.contains(&t.album_key) {
+        score += 25;
+    }
+    if let Some(h) = p.history.get(&t.id) {
+        score += (*h as i64 * 5).min(30);
+    }
+    if let Some(s) = p.skips.get(&t.id) {
+        score -= (*s as i64 * 40).min(160);
+    }
+    if let Some(s) = p.artist_skips.get(&t.artist_key) {
+        score -= (*s as i64 * 20).min(80);
+    }
+    let t_genres = split_genres(t.genre.as_deref());
+    let gw: i64 = t_genres
+        .iter()
+        .filter_map(|g| p.genres.get(g))
+        .map(|w| *w as i64)
+        .sum();
+    score += gw.min(30);
+    if let Some(seed) = seed {
+        score += score_track(t, seed);
+    }
+    score
+}
+
+/// Génère la file Flow : `limit` titres (min 20) scorés, sans doublon d'id,
+/// tri déterministe (score desc, hash asc). Repli : compléter par hash si la
+/// bibliothèque scorée ne suffit pas.
+pub fn generate_flow(
+    all: Vec<Track>,
+    p: &TasteProfile,
+    limit: usize,
+    seed: Option<&MixSeed>,
+) -> Vec<Track> {
+    let limit = limit.clamp(MIN_LIMIT, MAX_LIMIT);
+    let seed_name = seed.map(|s| s.name.as_str()).unwrap_or("flow");
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut scored: Vec<(i64, u64, Track)> = Vec::new();
+    for t in all {
+        if !seen.insert(t.id.clone()) {
+            continue; // pas de doublons
+        }
+        let sc = score_flow(&t, p, seed);
+        scored.push((sc, hash(&t.id, seed_name), t));
+    }
+    scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    let mut out: Vec<Track> = scored
+        .iter()
+        .take(limit)
+        .map(|(_, _, t)| t.clone())
+        .collect();
+    if out.len() < limit {
+        // repli : compléter avec le reste de la bibliothèque, trié par hash
+        let chosen: HashSet<String> = out.iter().map(|t| t.id.clone()).collect();
+        let mut rest: Vec<(u64, Track)> = scored
+            .into_iter()
+            .filter(|(_, _, t)| !chosen.contains(&t.id))
+            .map(|(_, h, t)| (h, t))
+            .collect();
+        rest.sort_by_key(|(h, _)| *h);
+        out.extend(rest.into_iter().take(limit - out.len()).map(|(_, t)| t));
+    }
+    out
+}
+
+/// État Flow actif (file infinie en cours de lecture).
+#[derive(Debug, Clone)]
+pub struct FlowActive {
+    pub started_at: i64,
+    pub generated_at: i64,
+    pub count: usize,
+    /// graine éventuelle (bouton Flow d'une fiche artiste/album/titre)
+    pub seed: Option<(String, String)>, // (kind, id)
+}
+
+/// Construit la graine MixSeed depuis (kind, id), sans appel réseau (similar_artists vide).
+pub fn seed_from_ctx(lib: &Library, kind: &str, id: &str) -> Option<MixSeed> {
+    match kind {
+        "track" => lib.track(id).map(|t| MixSeed {
+            name: format!("{} — {}", t.artist, t.title),
+            artist_key: t.artist_key.clone(),
+            album_key: Some(t.album_key.clone()),
+            genres: split_genres(t.genre.as_deref()),
+            exclude_track_id: Some(t.id.clone()),
+            similar_artists: Vec::new(),
+        }),
+        "album" => lib.album(id).map(|(a, ts)| {
+            let mut genres: Vec<String> = ts
+                .iter()
+                .flat_map(|t| split_genres(t.genre.as_deref()))
+                .collect();
+            genres.sort();
+            genres.dedup();
+            MixSeed {
+                name: format!("{} — {}", a.artist, a.title),
+                artist_key: a.artist.to_lowercase(),
+                album_key: Some(a.id.clone()),
+                genres,
+                exclude_track_id: None,
+                similar_artists: Vec::new(),
+            }
+        }),
+        "artist" => lib.artist(id).map(|(a, _)| MixSeed {
+            name: a.name.clone(),
+            artist_key: a.name.to_lowercase(),
+            album_key: None,
+            genres: Vec::new(),
+            exclude_track_id: None,
+            similar_artists: Vec::new(),
+        }),
+        _ => None,
+    }
+}
+
+/// Statut JSON de Flow (GET /api/flow, réponses de start/stop/refresh).
+pub fn flow_status(s: &AppState) -> Value {
+    let active = s.flow.lock().unwrap().clone();
+    let skips = s.library.skip_counts();
+    let total_skips: u32 = skips.values().sum();
+    let mut top: Vec<(String, u32)> = skips.into_iter().collect();
+    top.sort_by_key(|(_, c)| std::cmp::Reverse(*c));
+    let top_skips: Vec<Value> = top
+        .into_iter()
+        .take(5)
+        .map(|(tid, c)| {
+            let (title, artist) = s
+                .library
+                .track(&tid)
+                .map(|t| (t.title, t.artist))
+                .unwrap_or_else(|| (tid.clone(), String::new()));
+            json!({ "track_id": tid, "count": c, "title": title, "artist": artist })
+        })
+        .collect();
+    match active {
+        Some(f) => json!({
+            "active": true,
+            "started_at": f.started_at,
+            "generated_at": f.generated_at,
+            "count": f.count,
+            "seed": f.seed,
+            "total_skips": total_skips,
+            "top_skips": top_skips,
+        }),
+        None => json!({
+            "active": false,
+            "total_skips": total_skips,
+            "top_skips": top_skips,
+        }),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct FlowBody {
+    pub limit: Option<usize>,
+    pub seed: Option<FlowSeedBody>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct FlowSeedBody {
+    pub kind: String,
+    pub id: String,
+}
+
+/// POST /api/flow — démarre le Flow : génère la file et lance la lecture.
+pub async fn post_flow(
+    State(s): State<AppState>,
+    Json(body): Json<FlowBody>,
+) -> ApiResult<Json<Value>> {
+    let limit = body
+        .limit
+        .unwrap_or(DEFAULT_LIMIT)
+        .clamp(MIN_LIMIT, MAX_LIMIT);
+    let seed = body
+        .seed
+        .as_ref()
+        .and_then(|sd| seed_from_ctx(&s.library, &sd.kind, &sd.id));
+    let profile = build_profile(&s.library);
+    let tracks = generate_flow(s.library.tracks(), &profile, limit, seed.as_ref());
+    if tracks.is_empty() {
+        return Err(AurisError::other("bibliothèque vide, Flow impossible").into());
+    }
+    let count = tracks.len();
+    s.engine.play_queue(tracks, 0);
+    let now = chrono::Utc::now().timestamp();
+    *s.flow.lock().unwrap() = Some(FlowActive {
+        started_at: now,
+        generated_at: now,
+        count,
+        seed: body.seed.map(|sd| (sd.kind, sd.id)),
+    });
+    Ok(Json(flow_status(&s)))
+}
+
+/// POST /api/flow/stop — arrête le Flow (lecture manuelle ensuite).
+pub async fn post_flow_stop(State(s): State<AppState>) -> ApiResult<Json<Value>> {
+    *s.flow.lock().unwrap() = None;
+    Ok(Json(flow_status(&s)))
+}
+
+/// POST /api/flow/refresh — re-génère la suite de la file si Flow actif ET lecture
+/// en cours (appelé toutes les heures par l'UI). Ne démarre jamais rien tout seul.
+pub async fn post_flow_refresh(State(s): State<AppState>) -> ApiResult<Json<Value>> {
+    let active = s.flow.lock().unwrap().clone();
+    let Some(f) = active else {
+        return Ok(Json(flow_status(&s)));
+    };
+    let st = s.engine.state();
+    if st.status != PlayStatus::Playing {
+        return Ok(Json(flow_status(&s)));
+    }
+    let seed = f
+        .seed
+        .as_ref()
+        .and_then(|(k, id)| seed_from_ctx(&s.library, k, id));
+    let profile = build_profile(&s.library);
+    let mut tracks = generate_flow(s.library.tracks(), &profile, DEFAULT_LIMIT, seed.as_ref());
+    // la piste en cours reste en tête : on ne la re-génère pas dans la suite
+    if let Some(cur) = &st.current {
+        tracks.retain(|t| t.id != cur.id);
+    }
+    let count = tracks.len();
+    s.engine.replace_upcoming(tracks);
+    let now = chrono::Utc::now().timestamp();
+    *s.flow.lock().unwrap() = Some(FlowActive {
+        generated_at: now,
+        count,
+        ..f
+    });
+    Ok(Json(flow_status(&s)))
+}
+
+/// GET /api/flow — statut courant (actif, dernière génération, skips).
+pub async fn get_flow(State(s): State<AppState>) -> ApiResult<Json<Value>> {
+    Ok(Json(flow_status(&s)))
+}
+
+/// Enregistre un skip manuel (Flow #120) si la lecture est en cours et que le
+/// « next » intervient avant SKIP_FRACTION de la piste.
+pub fn record_manual_skip(s: &AppState) {
+    let st = s.engine.state();
+    if st.status != PlayStatus::Playing {
+        return;
+    }
+    let Some(cur) = &st.current else {
+        return;
+    };
+    let dur = if st.duration_secs > 0.0 {
+        st.duration_secs
+    } else {
+        cur.duration_secs.unwrap_or(0.0)
+    };
+    if dur > 0.0 && st.position_secs < dur * SKIP_FRACTION {
+        let _ = s.library.record_skip(&cur.id);
+    }
+}
+
+/// Hub Flow (état actif) — stocké dans `AppState`.
+pub type FlowHub = Mutex<Option<FlowActive>>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tr(id: &str, artist: &str, album: &str, genre: Option<&str>) -> Track {
+        Track {
+            id: id.into(),
+            title: format!("titre {id}"),
+            artist: artist.into(),
+            artist_key: artist.to_lowercase(),
+            album: album.into(),
+            album_artist: artist.into(),
+            duration_secs: Some(200.0),
+            track_number: Some(1),
+            disc_number: Some(1),
+            year: Some(2020),
+            genre: genre.map(|g| g.into()),
+            uri: format!("auris://local/{id}"),
+            source_id: "local".into(),
+            format: None,
+            size_bytes: Some(1000),
+            album_key: format!("{}|{}", album.to_lowercase(), artist.to_lowercase()),
+            has_cover: false,
+            composer: None,
+            producer: None,
+            label: None,
+            publisher: None,
+            isrc: None,
+            copyright: None,
+            lyrics: None,
+            mb_track_id: None,
+            ai_flag: None,
+            added_at: 0,
+        }
+    }
+
+    fn profile() -> TasteProfile {
+        let mut p = TasteProfile::default();
+        p.fav_tracks.insert("t1".into());
+        p.fav_artists.insert("artiste a".into());
+        p.history.insert("t2".into(), 3);
+        p.skips.insert("t3".into(), 2);
+        p.artist_skips.insert("artiste b".into(), 2);
+        p.genres.insert("rock".into(), 4);
+        p
+    }
+
+    #[test]
+    fn score_favori_positif_skip_negatif() {
+        let p = profile();
+        let fav = tr("t1", "x", "y", None);
+        let hist = tr("t2", "x", "y", None);
+        let skipped = tr("t3", "artiste b", "y", None);
+        let neutral = tr("t9", "x", "y", None);
+        assert!(score_flow(&fav, &p, None) > score_flow(&neutral, &p, None));
+        assert!(score_flow(&hist, &p, None) > score_flow(&neutral, &p, None));
+        assert!(score_flow(&skipped, &p, None) < score_flow(&neutral, &p, None));
+        // un skip pénalise plus qu'un favori ne bonifie ? non : favori > skip
+        assert!(score_flow(&fav, &p, None) > score_flow(&skipped, &p, None));
+    }
+
+    #[test]
+    fn generate_taille_et_sans_doublons() {
+        let p = profile();
+        let all: Vec<Track> = (0..40)
+            .map(|i| {
+                tr(
+                    &format!("t{i}"),
+                    if i % 2 == 0 { "Artiste A" } else { "b" },
+                    "alb",
+                    Some("rock"),
+                )
+            })
+            .collect();
+        let out = generate_flow(all.clone(), &p, 25, None);
+        assert_eq!(out.len(), 25);
+        let ids: HashSet<&str> = out.iter().map(|t| t.id.as_str()).collect();
+        assert_eq!(ids.len(), out.len(), "pas de doublons");
+        // le favori t1 est en tête
+        assert_eq!(out[0].id, "t1");
+        // min 20 même avec limit demandé plus petit
+        let out20 = generate_flow(all.clone(), &p, 5, None);
+        assert!(out20.len() >= MIN_LIMIT);
+        // bibliothèque plus petite que la limite -> toute la bibliothèque, sans doublon
+        let small: Vec<Track> = (0..8)
+            .map(|i| tr(&format!("s{i}"), "a", "b", None))
+            .collect();
+        let out8 = generate_flow(small, &p, 50, None);
+        assert_eq!(out8.len(), 8);
+    }
+
+    #[test]
+    fn generate_deterministe() {
+        let p = profile();
+        let all: Vec<Track> = (0..30)
+            .map(|i| tr(&format!("d{i}"), "a", "b", Some("rock")))
+            .collect();
+        let a = generate_flow(all.clone(), &p, 20, None);
+        let b = generate_flow(all, &p, 20, None);
+        let ia: Vec<&str> = a.iter().map(|t| t.id.as_str()).collect();
+        let ib: Vec<&str> = b.iter().map(|t| t.id.as_str()).collect();
+        assert_eq!(ia, ib);
+    }
+}
