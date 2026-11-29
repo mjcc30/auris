@@ -37,7 +37,7 @@ export function Queue({ state, act, say, playAll, autoMix, onToggleAutoMix }: { 
               <tr key={`${row.id}-${i}`} className={idx === i ? "playing" : ""} onClick={() => playAll(playFromIndex(queue, i))}
                 title={idx === i && state?.is_live ? t("Flux live : la radio remplace la file d'attente (1 entrée) — « Ajouter à la file » existe dans le menu ⋮ de la radio") : undefined}>
                 <td className="num">{idx === i ? <Icon name="play" size={12} filled /> : i + 1}</td>
-                <td>{row.title}{idx === i && state?.is_live && <span className="pill live" style={{ marginLeft: 8 }}>{t("EN DIRECT")}</span>}</td><td>{row.artist}</td><td>{row.album}</td>
+                <td>{row.title}{row.ai_flag === true && <span className="badge ai" style={{ marginLeft: 6 }} title={t("Piste générée par IA (détection heuristique sur le titre)")}>IA</span>}{idx === i && state?.is_live && <span className="pill live" style={{ marginLeft: 8 }}>{t("EN DIRECT")}</span>}</td><td>{row.artist}</td><td>{row.album}</td>
                 <td className="num-time">{row.duration_secs != null ? fmtTime(row.duration_secs) : "—"}</td>
                 <td><button className="icon-btn" title="Retirer" onClick={(e) => { e.stopPropagation(); act(() => api.removeQueueItem(i)); }}><Icon name="close" size={16} /></button></td>
               </tr>

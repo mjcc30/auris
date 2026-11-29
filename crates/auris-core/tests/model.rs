@@ -140,3 +140,32 @@ fn track_keys_finalise() {
     assert_eq!(t.album_key, "édith piaf|la vie en rose");
     assert_eq!(t.title, "b.flac");
 }
+
+#[test]
+fn detect_ai_title_marqueurs() {
+    use auris_core::detect_ai_title;
+    assert!(detect_ai_title("Morceau (AI)"));
+    assert!(detect_ai_title("Song [AI]"));
+    assert!(detect_ai_title("Tune - AI Generated"));
+    assert!(detect_ai_title("généré par IA"));
+    assert!(detect_ai_title("AI Cover de …"));
+}
+
+#[test]
+fn detect_ai_title_pas_de_faux_positif() {
+    use auris_core::detect_ai_title;
+    assert!(!detect_ai_title("Main Theme"));
+    assert!(!detect_ai_title("La Vie en rose"));
+    assert!(!detect_ai_title("Ubuntu"));
+    assert!(!detect_ai_title(""));
+}
+
+#[test]
+fn track_ai_flag_serde_optionnel() {
+    // le champ est absent du JSON quand None (allège les listes)
+    let t = Track::new("src://s/a.flac".into(), "s".into());
+    let j = serde_json::to_value(&t).unwrap();
+    assert!(j.get("ai_flag").is_none());
+    let back: Track = serde_json::from_str(&serde_json::to_string(&t).unwrap()).unwrap();
+    assert_eq!(back.ai_flag, None);
+}

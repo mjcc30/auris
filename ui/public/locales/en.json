@@ -412,5 +412,9 @@
   "Statut": "Status",
   "Taille inconnue": "Unknown size",
   "Aucun téléchargement. Depuis le menu ⋮ d'un morceau en ligne, choisissez « Télécharger hors-ligne ».": "No downloads yet. From the ⋮ menu of an online track, choose \"Download for offline\".",
-  "Débit effectif": "Effective bitrate"
+  "Débit effectif": "Effective bitrate",
+  "Skip auto des pistes IA": "Auto-skip AI tracks",
+  "Saute automatiquement les pistes avec le badge IA": "Automatically skips tracks with the AI badge",
+  "Saute automatiquement les pistes détectées comme générées par IA (badge IA, heuristique sur le titre)": "Automatically skips tracks detected as AI-generated (AI badge, title heuristic)",
+  "Piste générée par IA (détection heuristique sur le titre)": "AI-generated track (title heuristic)"
 }

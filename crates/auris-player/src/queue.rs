@@ -34,6 +34,41 @@ pub fn next_index(
     }
 }
 
+/// Prochaine piste en sautant les pistes IA flaguées (#122, réglage
+/// « skip auto ») : on itère `next_index` au plus `queue_len` fois ; si toutes
+/// les pistes restantes sont IA, on finit par jouer la candidate (pas de
+/// boucle infinie).
+pub fn next_index_skip_ai(
+    queue_ai: &[bool],
+    index: Option<usize>,
+    shuffle: bool,
+    repeat: RepeatMode,
+    rand: u64,
+) -> Option<usize> {
+    let n = queue_ai.len();
+    let mut idx = index?;
+    if n == 0 {
+        return None;
+    }
+    let mut rand = rand;
+    let mut last = None;
+    for _ in 0..n {
+        let cand = next_index(n, Some(idx), shuffle, repeat, rand);
+        rand = rand.wrapping_mul(6364136223846793005).wrapping_add(1);
+        match cand {
+            None => return last.or(None),
+            Some(j) => {
+                if !queue_ai.get(j).copied().unwrap_or(false) {
+                    return Some(j);
+                }
+                last = Some(j);
+                idx = j;
+            }
+        }
+    }
+    last
+}
+
 /// Piste précédente : si la lecture a dépassé 3 s, on recommence la piste
 /// courante ; sinon piste précédente (boucle si `repeat == All`, sinon 0).
 pub fn prev_index(
@@ -112,6 +147,41 @@ mod tests {
         assert_eq!(next_index(3, Some(1), true, RepeatMode::Off, 0), Some(0));
         // rand % 3 == 2
         assert_eq!(next_index(3, Some(1), true, RepeatMode::Off, 2), Some(2));
+    }
+
+    #[test]
+    fn skip_ai_saute_la_piste_flaguee() {
+        // file [ok, IA, ok] : depuis 0, on saute 1 -> 2
+        assert_eq!(
+            next_index_skip_ai(&[false, true, false], Some(0), false, RepeatMode::Off, 0),
+            Some(2)
+        );
+    }
+
+    #[test]
+    fn skip_ai_toutes_flaguees_joue_quand_meme() {
+        // boucle bornée : toutes IA -> on retourne la dernière candidate
+        // (0 -> 1 -> 2, puis fin de file sans repeat -> None, donc last = 2)
+        assert_eq!(
+            next_index_skip_ai(&[true, true, true], Some(0), false, RepeatMode::Off, 0),
+            Some(2)
+        );
+    }
+
+    #[test]
+    fn skip_ai_fin_de_file_sans_repeat_renvoie_none() {
+        assert_eq!(
+            next_index_skip_ai(&[false, true], Some(1), false, RepeatMode::Off, 0),
+            None
+        );
+    }
+
+    #[test]
+    fn skip_ai_aucune_piste_en_cours_renvoie_none() {
+        assert_eq!(
+            next_index_skip_ai(&[false, true], None, false, RepeatMode::Off, 0),
+            None
+        );
     }
 
     #[test]

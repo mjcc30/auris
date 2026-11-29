@@ -296,6 +296,11 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, se
             </div>
           </SetRow>
         ),
+        show("Skip auto des pistes IA", "Saute automatiquement les pistes avec le badge IA") && (
+          <SetRow key="skip_ai" label="Skip auto des pistes IA" desc="Saute automatiquement les pistes détectées comme générées par IA (badge IA, heuristique sur le titre)">
+            <Switch checked={p.skip_ai} label="skip_ai" onChange={(v) => setPlayback("skip_ai", v)} />
+          </SetRow>
+        ),
         show("Rééchantillonnage", "Autoriser la conversion de fréquence d'échantillonnage") && (
           <SetRow key="resampling" label="Rééchantillonnage" desc="Désactivé = bit-perfect, aucun resample (recommandé)">
             <Switch checked={p.resampling} label="rééchantillonnage" onChange={(v) => setPlayback("resampling", v)} />

@@ -315,6 +315,7 @@ mod tests {
             copyright: None,
             lyrics: None,
             mb_track_id: None,
+            ai_flag: None,
             added_at: 0,
         }
     }
