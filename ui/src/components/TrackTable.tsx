@@ -59,7 +59,7 @@ export function TrackTable({ tracks, current, playTrack, playAll, albumCover, fa
 
 // ---------- Menu contextuel d'un morceau (#106) ----------
 
-export function TrackMenu({ menu, sub, pls, onClose, onSub, act, say }: { menu: { track: Track; x: number; y: number }; sub: null | "playlists"; pls: Playlist[]; onClose: () => void; onSub: (s: null | "playlists") => void; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void }) {
+export function TrackMenu({ menu, sub, pls, onClose, onSub, act, say, canDownload }: { menu: { track: Track; x: number; y: number }; sub: null | "playlists"; pls: Playlist[]; onClose: () => void; onSub: (s: null | "playlists") => void; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void; canDownload?: (tr: Track) => boolean }) {
   const tr = menu.track;
   return (
     <>
@@ -99,6 +99,14 @@ export function TrackMenu({ menu, sub, pls, onClose, onSub, act, say }: { menu: 
             <div className="ctx-item" onClick={() => { act(() => api.queueAdd(tr.uri), t("« {title} » ajouté à la file d'attente", { title: tr.title })); onClose(); }}><Icon name="plus" size={16} /> {t("Ajouter à la file d'attente")}</div>
             <div className="ctx-item" onClick={() => { window.dispatchEvent(new CustomEvent("auris:mix", { detail: { kind: "track", id: tr.id } })); onClose(); }}><Icon name="shuffle" size={16} /> {t("Instant Mix depuis ce morceau")}</div>
             <div className="ctx-item" onClick={() => onSub("playlists")}><Icon name="playlist" size={16} /> {t("Ajouter à une playlist…")}</div>
+            {canDownload?.(tr) && (
+              <div className="ctx-item" onClick={() => {
+                act(() => api.downloadEnqueue(tr.uri), t("Téléchargement lancé : « {title} »", { title: tr.title }));
+                onClose();
+              }}>
+                <Icon name="download" size={16} /> {t("Télécharger hors-ligne")}
+              </div>
+            )}
           </>
         )}
       </div>

@@ -74,6 +74,8 @@ function initialState() {
 let state = initialState();
 let rec = { recording: false, url: null, started_at: null, elapsed_secs: 0, current_title: null, bytes_written: 0, files: [], output_dir: null, error: null };
 
+let downloadsJobs = [];
+
 function goLive() {
   Object.assign(state, {
     status: "playing",
@@ -144,6 +146,7 @@ const GET_ROUTES = {
     sources: [],
   },
   "/api/radio/record/status": () => rec,
+  "/api/downloads": () => ({ jobs: downloadsJobs }),
 };
 
 async function handleApi(req, res, url) {
@@ -215,6 +218,41 @@ async function handleApi(req, res, url) {
   if (req.method === "POST" && path === "/api/radio/record/stop") {
     rec = { ...rec, recording: false, files: ["/data/records/radio-live-1.mp3"] };
     return send(200, rec);
+  }
+  if (req.method === "POST" && path === "/api/downloads") {
+    const job = {
+      id: `dl${downloadsJobs.length + 1}`,
+      uri: String(data.uri ?? ""),
+      source_id: "archive",
+      title: "Morceau DL",
+      artist: "Artiste Test",
+      album: "",
+      file_name: "morceau-dl.mp3",
+      status: "queued",
+      total_bytes: 1000000,
+      done_bytes: 0,
+      progress: 0,
+      error: null,
+      created_at: Date.now(),
+      finished_at: null,
+    };
+    downloadsJobs.push(job);
+    return send(200, job);
+  }
+  if (req.method === "POST" && path.startsWith("/api/downloads/") && path.endsWith("/action")) {
+    const id = path.split("/")[3];
+    const j = downloadsJobs.find((x) => x.id === id) ?? null;
+    if (j) {
+      if (data.action === "pause") j.status = "paused";
+      else if (data.action === "resume" || data.action === "retry") { j.status = "queued"; j.error = null; }
+      else if (data.action === "cancel") j.status = "cancelled";
+    }
+    return send(200, { ok: true, job: j });
+  }
+  if (req.method === "DELETE" && path.startsWith("/api/downloads/")) {
+    const id = path.split("/")[3];
+    downloadsJobs = downloadsJobs.filter((x) => x.id !== id);
+    return send(200, { ok: true });
   }
   // hooks réservés aux tests e2e
   if (req.method === "POST" && path === "/api/__test/reset") { state = initialState(); rec = { recording: false, url: null, started_at: null, elapsed_secs: 0, current_title: null, bytes_written: 0, files: [], output_dir: null, error: null }; broadcast(); return send(200, state); }
