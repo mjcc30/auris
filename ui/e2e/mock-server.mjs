@@ -30,26 +30,65 @@ const tracks = TITLES.map((n, i) => ({
   has_cover: false,
 }));
 
-const state = {
-  status: "playing",
-  current: tracks[0],
-  position_secs: 12,
-  duration_secs: tracks[0].duration_secs,
-  volume: 80,
-  muted: false,
-  repeat: "off",
-  shuffle: false,
-  queue: tracks,
-  queue_index: 0,
-  audio_device: "default",
-  current_format: tracks[0].format,
-  max_volume: 100,
-  volume_mode: "percent",
-  output_mode: "local",
-  output_backend: "mock",
-  is_live: false,
-  stream_title: null,
+const radioTrack = {
+  id: "radio-live",
+  title: "Radio Test",
+  artist: "Radio Test",
+  album: "",
+  album_artist: "Radio Test",
+  duration_secs: null,
+  track_number: null,
+  disc_number: null,
+  year: null,
+  genre: null,
+  uri: "http://stream.radio.test/live",
+  source_id: "radio",
+  format: null,
+  size_bytes: null,
+  has_cover: false,
 };
+
+function initialState() {
+  return {
+    status: "playing",
+    current: tracks[0],
+    position_secs: 12,
+    duration_secs: tracks[0].duration_secs,
+    volume: 80,
+    muted: false,
+    repeat: "off",
+    shuffle: false,
+    queue: [...tracks],
+    queue_index: 0,
+    audio_device: "default",
+    current_format: tracks[0].format,
+    max_volume: 100,
+    volume_mode: "percent",
+    output_mode: "local",
+    output_backend: "mock",
+    is_live: false,
+    stream_title: null,
+  };
+}
+
+let state = initialState();
+let rec = { recording: false, url: null, started_at: null, elapsed_secs: 0, current_title: null, bytes_written: 0, files: [], output_dir: null, error: null };
+
+function goLive() {
+  Object.assign(state, {
+    status: "playing",
+    current: radioTrack,
+    position_secs: 0,
+    duration_secs: 0,
+    queue: [radioTrack],
+    queue_index: 0,
+    current_format: null,
+    is_live: true,
+    stream_title: "Artiste Live — Morceau Live",
+  });
+  broadcast();
+  return state;
+}
 
 const settings = {
   playback: {},
@@ -98,6 +137,12 @@ const GET_ROUTES = {
   "/api/playlists": [],
   "/api/radios": [],
   "/api/alarms": { sleep_timer: null, sleep_remaining_secs: null, wake_time: null },
+  "/api/radios": {
+    favorites: [],
+    builtin: [{ id: "radio-live", name: "Radio Test", url: radioTrack.uri, origin: "builtin" }],
+    sources: [],
+  },
+  "/api/radio/record/status": () => rec,
 };
 
 async function handleApi(req, res, url) {
@@ -160,6 +205,19 @@ async function handleApi(req, res, url) {
   if (req.method === "POST" && path === "/api/mix") {
     return send(200, { tracks: tracks.filter((t) => t.id !== data.id).map((t) => ({ ...t, id: `mix-${t.id}` })) });
   }
+  if (req.method === "POST" && path === "/api/radios/radio-live/play") return send(200, goLive());
+  if (req.method === "POST" && path === "/api/radios/play-url") return send(200, goLive());
+  if (req.method === "POST" && path === "/api/radio/record/start") {
+    rec = { recording: true, url: data.url ?? radioTrack.uri, started_at: 1, elapsed_secs: 0, current_title: null, bytes_written: 0, files: [], output_dir: "/data/records", error: null };
+    return send(200, rec);
+  }
+  if (req.method === "POST" && path === "/api/radio/record/stop") {
+    rec = { ...rec, recording: false, files: ["/data/records/radio-live-1.mp3"] };
+    return send(200, rec);
+  }
+  // hooks réservés aux tests e2e
+  if (req.method === "POST" && path === "/api/__test/reset") { state = initialState(); rec = { recording: false, url: null, started_at: null, elapsed_secs: 0, current_title: null, bytes_written: 0, files: [], output_dir: null, error: null }; broadcast(); return send(200, state); }
+  if (req.method === "POST" && path === "/api/__test/live") return send(200, goLive());
   return send(404, { error: `mock: ${req.method} ${path} inconnu` });
 }
 
