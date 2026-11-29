@@ -535,6 +535,8 @@ export interface InfosResponse {
   genre: string | null;
   duration_secs: number | null;
   format: AudioFormat | null;
+  /** BPM estimé à la lecture (analyse embarquée, automix #121) si connu. */
+  bpm: number | null;
   /** Commentaire embarqué (tag COMM/COMMENT). */
   comment: string | null;
   /** Crédits étendus de la piste (#73). */
@@ -728,6 +730,10 @@ export interface PlaybackSettings {
   karaoke: boolean;
   /** Intensité de la réduction vocale 0–100 % (#119). */
   karaoke_intensity: number;
+  /** Automix beat-matched : fondu aligné sur le beat + tempo-stretch (#121). */
+  automix: boolean;
+  /** Durée max du fondu Automix en secondes (0–12) (#121). */
+  automix_max_secs: number;
 }
 
 export interface AlarmsInfo {

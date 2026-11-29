@@ -1,8 +1,9 @@
 //! Moteur de lecture: file d'attente, commandes, worker de decode par piste,
 //! pont vers la sortie cpal via un anneau, et horloge de position.
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
-use std::sync::{mpsc, Arc, RwLock};
+use std::sync::{mpsc, Arc, Mutex, RwLock};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -68,6 +69,11 @@ enum WorkerCmd {
     Seek(f64),
     /// Gain de normalisation loudness appliqué aux échantillons PCM (1.0 = neutre).
     SetGain(f32),
+    /// Automix (#121) : retiens les chunks décodés jusqu'au BPM puis au
+    /// tempo_ratio envoyé par le moteur (rien n'est poussé dans l'anneau avant).
+    SetAutomix,
+    /// Automix (#121) : tempo-stretch appliqué à tout le flux B (1.0 = aucun).
+    SetTempoRatio(f64),
     Stop,
 }
 
@@ -80,6 +86,9 @@ pub enum WorkerMsg {
         cons: Cons,
     },
     Seeked(f64),
+    /// BPM estimé du début de piste (analyse embarquée, automix #121) ;
+    /// envoyé une fois, ~ANALYSIS_SECS après le début du décodage.
+    Bpm(Option<f64>),
     EndOfTrack,
     Error(String),
 }
@@ -95,6 +104,16 @@ struct PendingNext {
     worker: WorkerHandle,
     index: usize,
     uri: String,
+    /// Automix (#121) : payload du `Ready` mis de côté en attendant le BPM de B.
+    ready: Option<Box<PendingReady>>,
+}
+
+/// Payload `WorkerMsg::Ready` d'une piste préchargée, en attente de promotion.
+struct PendingReady {
+    spec: OutputSpec,
+    meta: Box<TrackMeta>,
+    duration: Option<f64>,
+    cons: Cons,
 }
 
 impl WorkerHandle {
@@ -177,6 +196,77 @@ fn spec_format(spec: crate::decoder::OutputSpec) -> auris_core::AudioFormat {
 /// Lance le worker de decode d'une piste. Les chunks poussés par le worker
 /// sont tagués avec la génération *courante* (lue à chaque push) : un seek
 /// qui bump la génération purge ainsi les vieux chunks encore dans l'anneau.
+/// Pousse un chunk dans l'anneau en bloquant jusqu'à réussite ; retourne false
+/// si un Stop (ou la déconnexion) arrive pendant l'attente.
+fn push_blocking(prod: &mut Prod, mut chunk: Chunk, cmd_rx: &mpsc::Receiver<WorkerCmd>) -> bool {
+    loop {
+        match prod.try_push(chunk) {
+            Ok(()) => return true,
+            Err(c) => {
+                chunk = c;
+                if matches!(
+                    cmd_rx.try_recv(),
+                    Ok(WorkerCmd::Stop) | Err(mpsc::TryRecvError::Disconnected)
+                ) {
+                    return false;
+                }
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        }
+    }
+}
+
+/// Attend le tempo_ratio du moteur après l'envoi du BPM (automix, #121).
+/// Ok(Some(r)) = ratio reçu, Ok(None) = timeout, Err = Stop/déconnexion.
+fn wait_tempo_ratio(cmd_rx: &mpsc::Receiver<WorkerCmd>, wait: Duration) -> Result<Option<f64>, ()> {
+    let deadline = std::time::Instant::now() + wait;
+    loop {
+        let now = std::time::Instant::now();
+        if now >= deadline {
+            return Ok(None);
+        }
+        match cmd_rx.recv_timeout(deadline - now) {
+            Ok(WorkerCmd::SetTempoRatio(r)) => return Ok(Some(r)),
+            Ok(WorkerCmd::Stop) => return Err(()),
+            Ok(_) => {}
+            Err(mpsc::RecvTimeoutError::Timeout) => return Ok(None),
+            Err(mpsc::RecvTimeoutError::Disconnected) => return Err(()),
+        }
+    }
+}
+
+/// Vide les chunks retenus (hold) dans l'anneau, à travers le stretcher si actif.
+fn flush_hold(
+    hold: &mut Vec<Chunk>,
+    stretch: &mut Option<crate::automix::WsolaStream>,
+    prod: &mut Prod,
+    cmd_rx: &mpsc::Receiver<WorkerCmd>,
+    gen: &Arc<AtomicU64>,
+) {
+    for chunk in hold.drain(..) {
+        let chunk = match (stretch.as_mut(), chunk.data) {
+            (Some(st), crate::decoder::ChunkData::F32(v)) => {
+                st.push(&v);
+                let out = st.pull(v.len());
+                if out.is_empty() {
+                    continue;
+                }
+                Chunk {
+                    gen: gen.load(Ordering::SeqCst),
+                    data: crate::decoder::ChunkData::F32(out),
+                }
+            }
+            (_, data) => Chunk {
+                gen: gen.load(Ordering::SeqCst),
+                data,
+            },
+        };
+        if !push_blocking(prod, chunk, cmd_rx) {
+            return;
+        }
+    }
+}
+
 fn spawn_worker(
     sources: Arc<SourcesManager>,
     uri: String,
@@ -242,6 +332,13 @@ fn spawn_worker(
         }
         let mut pushed_frames = 0usize;
         let mut gain: f32 = 1.0;
+        // Automix (#121) : détection BPM embarquée + tempo-stretch du flux.
+        let mut automix = false;
+        let mut bpm_buf: Vec<f32> = Vec::new();
+        let bpm_target = (spec.rate as f64 * crate::automix::ANALYSIS_SECS) as usize;
+        let mut bpm_sent = false;
+        let mut hold: Vec<Chunk> = Vec::new();
+        let mut stretch: Option<crate::automix::WsolaStream> = None;
         loop {
             match cmd_rx.try_recv() {
                 Ok(WorkerCmd::Seek(s)) => {
@@ -251,11 +348,41 @@ fn spawn_worker(
                     let _ = msg_tx.send(WorkerMsg::Seeked(s));
                 }
                 Ok(WorkerCmd::SetGain(g)) => gain = g,
+                Ok(WorkerCmd::SetAutomix) => automix = true,
+                Ok(WorkerCmd::SetTempoRatio(_)) => {} // consommé dans wait_tempo_ratio
                 Ok(WorkerCmd::Stop) | Err(mpsc::TryRecvError::Disconnected) => break,
                 Err(mpsc::TryRecvError::Empty) => {}
             }
             match decoder.next_chunk(CHUNK_FRAMES) {
                 Ok(Some(mut data)) => {
+                    // accumulation mono pour l'estimation BPM (envoi unique)
+                    if !bpm_sent {
+                        if let crate::decoder::ChunkData::F32(v) = &data {
+                            let ch = spec.channels.max(1) as usize;
+                            for f in v.chunks(ch) {
+                                bpm_buf.push(f.iter().sum::<f32>() / ch as f32);
+                            }
+                        }
+                        if bpm_buf.len() >= bpm_target {
+                            let bpm = crate::automix::estimate_bpm(&bpm_buf, spec.rate);
+                            let _ = msg_tx.send(WorkerMsg::Bpm(bpm));
+                            bpm_sent = true;
+                            if automix {
+                                // On bloque l'anneau tant que le moteur n'a pas
+                                // renvoyé le tempo_ratio : tout B sera stretché.
+                                match wait_tempo_ratio(&cmd_rx, Duration::from_secs(5)) {
+                                    Ok(Some(r)) => {
+                                        if (r - 1.0).abs() > 1e-9 {
+                                            stretch = Some(crate::automix::WsolaStream::new(r));
+                                        }
+                                    }
+                                    Ok(None) => {}
+                                    Err(()) => return,
+                                }
+                                flush_hold(&mut hold, &mut stretch, &mut prod, &cmd_rx, &gen);
+                            }
+                        }
+                    }
                     pushed_frames += data.frames(spec.channels as usize);
                     if gain != 1.0 {
                         if let crate::decoder::ChunkData::F32(v) = &mut data {
@@ -264,34 +391,82 @@ fn spawn_worker(
                             }
                         }
                     }
-                    let mut chunk = Chunk {
-                        gen: gen.load(Ordering::SeqCst),
-                        data,
-                    };
-                    loop {
-                        match prod.try_push(chunk) {
-                            Ok(()) => break,
-                            Err(c) => {
-                                chunk = c;
-                                if matches!(
-                                    cmd_rx.try_recv(),
-                                    Ok(WorkerCmd::Stop) | Err(mpsc::TryRecvError::Disconnected)
-                                ) {
-                                    return;
-                                }
-                                std::thread::sleep(Duration::from_millis(2));
+                    if automix && !bpm_sent {
+                        // hold : rien n'est poussé avant le BPM + tempo_ratio
+                        hold.push(Chunk {
+                            gen: gen.load(Ordering::SeqCst),
+                            data,
+                        });
+                        continue;
+                    }
+                    let chunk = match (stretch.as_mut(), data) {
+                        (Some(st), crate::decoder::ChunkData::F32(v)) => {
+                            st.push(&v);
+                            let out = st.pull(v.len());
+                            if out.is_empty() {
+                                continue;
+                            }
+                            Chunk {
+                                gen: gen.load(Ordering::SeqCst),
+                                data: crate::decoder::ChunkData::F32(out),
                             }
                         }
+                        (_, data) => Chunk {
+                            gen: gen.load(Ordering::SeqCst),
+                            data,
+                        },
+                    };
+                    if !push_blocking(&mut prod, chunk, &cmd_rx) {
+                        return;
                     }
                 }
                 Ok(None) => {
+                    // piste plus courte que la fenêtre d'analyse : on envoie
+                    // quand même le BPM (None si insuffisant) pour débloquer
+                    // le moteur en attente (automix #121)
+                    if !bpm_sent {
+                        let bpm = crate::automix::estimate_bpm(&bpm_buf, spec.rate);
+                        let _ = msg_tx.send(WorkerMsg::Bpm(bpm));
+                        if automix {
+                            match wait_tempo_ratio(&cmd_rx, Duration::from_secs(2)) {
+                                Ok(Some(r)) => {
+                                    if (r - 1.0).abs() > 1e-9 {
+                                        stretch = Some(crate::automix::WsolaStream::new(r));
+                                    }
+                                }
+                                Ok(None) => {}
+                                Err(()) => return,
+                            }
+                            flush_hold(&mut hold, &mut stretch, &mut prod, &cmd_rx, &gen);
+                        }
+                    }
+                    // draine le stretcher (pad de silence) pour vider la file OLA
+                    if let Some(st) = stretch.as_mut() {
+                        st.push(&vec![0.0f32; 4096]);
+                        loop {
+                            let out = st.pull(CHUNK_FRAMES * 4);
+                            if out.is_empty() {
+                                break;
+                            }
+                            if !push_blocking(
+                                &mut prod,
+                                Chunk {
+                                    gen: gen.load(Ordering::SeqCst),
+                                    data: crate::decoder::ChunkData::F32(out),
+                                },
+                                &cmd_rx,
+                            ) {
+                                return;
+                            }
+                        }
+                    }
                     // Fin du decode: on attend que le callback audio ait vide
                     // l'anneau avant de signaler EndOfTrack, sinon le moteur
                     // stopperait la lecture alors que du son reste buffered.
                     loop {
                         match cmd_rx.try_recv() {
                             Ok(WorkerCmd::Stop) | Err(mpsc::TryRecvError::Disconnected) => return,
-                            Ok(WorkerCmd::Seek(_)) | Ok(WorkerCmd::SetGain(_)) => {}
+                            Ok(_) => {}
                             Err(mpsc::TryRecvError::Empty) => {}
                         }
                         if prod.is_empty() {
@@ -366,6 +541,12 @@ struct Engine {
     seek_after_ready: Option<f64>,
     /// Durée du fondu enchaîné en ms (0 = enchaînement direct).
     crossfade_ms: Arc<AtomicU64>,
+    /// Automix beat-matched (#121) : fondu aligné sur le beat + tempo-stretch.
+    automix_on: Arc<AtomicBool>,
+    /// Durée maximale du fondu Automix en ms (0–12 s).
+    automix_max_ms: Arc<AtomicU64>,
+    /// BPM estimé par uri (workers, après ~ANALYSIS_SECS de décodage, #121).
+    bpm: Arc<Mutex<HashMap<String, f64>>>,
     /// Préchargement de la piste suivante (gapless).
     gapless: Arc<AtomicBool>,
     /// Lookup de gain loudness par uri (normalisation R128, #37).
@@ -798,6 +979,9 @@ impl Engine {
                     (p.crossfade_secs.clamp(0.0, 12.0) * 1000.0) as u64,
                     Ordering::SeqCst,
                 );
+                self.automix_on.store(p.automix, Ordering::SeqCst);
+                self.automix_max_ms
+                    .store((p.automix_max_secs.min(12) as u64) * 1000, Ordering::SeqCst);
                 self.gapless.store(p.gapless, Ordering::SeqCst);
                 // EQ paramétrique : maj à chaud (bump de version -> chaîne reconstruite).
                 // Court-circuité si le DSP est délégué à CamillaDSP (#82).
@@ -1308,6 +1492,13 @@ impl Engine {
                 self.state.write().unwrap().position_secs = secs;
                 self.publish();
             }
+            WorkerMsg::Bpm(bpm) => {
+                if let Some(b) = bpm {
+                    let uri = self.pending_uri.clone().unwrap_or_default();
+                    tracing::debug!("engine: BPM {b:.1} pour {uri}");
+                    self.bpm.lock().unwrap().insert(uri, b);
+                }
+            }
             WorkerMsg::EndOfTrack => {
                 tracing::debug!(
                     "engine: EndOfTrack recu, frames_out={} pos={:.2} — attente drain anneau de sortie",
@@ -1338,8 +1529,14 @@ impl Engine {
         if self.pending_next.is_some() {
             return;
         }
+        // Automix (#121) : seuil de préchargement basé sur le fondu max automix.
+        let am = self.automix_on.load(Ordering::SeqCst);
         let gapless = self.gapless.load(Ordering::SeqCst);
-        let xf_ms = self.crossfade_ms.load(Ordering::SeqCst);
+        let xf_ms = if am {
+            self.automix_max_ms.load(Ordering::SeqCst)
+        } else {
+            self.crossfade_ms.load(Ordering::SeqCst)
+        };
         if !gapless && xf_ms == 0 {
             return;
         }
@@ -1391,6 +1588,10 @@ impl Engine {
             gain
         };
         let _ = cmd_tx.send(WorkerCmd::SetGain(gain));
+        if am {
+            // le worker retiendra ses chunks jusqu'au BPM puis au tempo_ratio
+            let _ = cmd_tx.send(WorkerCmd::SetAutomix);
+        }
         self.pending_next = Some(PendingNext {
             worker: WorkerHandle {
                 msg_rx,
@@ -1399,7 +1600,80 @@ impl Engine {
             },
             index: idx,
             uri,
+            ready: None,
         });
+    }
+
+    /// Garde-fou automix (#121) : si le point de départ du fondu est atteint
+    /// alors que le BPM de B n'est pas encore arrivé, on finalise avec ce
+    /// qu'on sait (bpm_a seul → ratio 1.0).
+    fn maybe_finalize_pending(&mut self) {
+        if !self.automix_on.load(Ordering::SeqCst) {
+            return;
+        }
+        if !self
+            .pending_next
+            .as_ref()
+            .map(|p| p.ready.is_some())
+            .unwrap_or(false)
+        {
+            return;
+        }
+        let Some(mixer) = &self.mixer else { return };
+        let rate = self.cur_rate.load(Ordering::SeqCst).max(1);
+        let dur = self.state.read().unwrap().duration_secs;
+        if dur <= 0.0 {
+            return;
+        }
+        let xf_ms = self.automix_max_ms.load(Ordering::SeqCst);
+        let xf_frames = (xf_ms as f64 / 1000.0) * rate as f64;
+        let start = (dur * rate as f64 - xf_frames).max(0.0) as u64;
+        if mixer.frames_pushed.load(Ordering::SeqCst) >= start {
+            self.finalize_pending();
+        }
+    }
+
+    /// Automix (#121) : calcule le plan beat-matched (BPM de A et de B),
+    /// envoie le tempo_ratio au worker de B puis promeut B.
+    fn finalize_pending(&mut self) {
+        if !self
+            .pending_next
+            .as_ref()
+            .map(|p| p.ready.is_some())
+            .unwrap_or(false)
+        {
+            return;
+        }
+        let Some(mut p) = self.pending_next.take() else {
+            return;
+        };
+        let ready = p.ready.take().unwrap();
+        let am = self.automix_on.load(Ordering::SeqCst);
+        let mut xf_ms = if am {
+            self.automix_max_ms.load(Ordering::SeqCst)
+        } else {
+            self.crossfade_ms.load(Ordering::SeqCst)
+        };
+        let mut tempo_ratio = 1.0f64;
+        if am && xf_ms > 0 {
+            let uri_a = self.pending_uri.clone().unwrap_or_default();
+            let (ba, bb) = {
+                let m = self.bpm.lock().unwrap();
+                (m.get(&uri_a).copied(), m.get(&p.uri).copied())
+            };
+            if let Some(a) = ba {
+                let plan = crate::automix::plan_crossfade(a, bb.unwrap_or(a), xf_ms);
+                tracing::debug!(
+                    "engine: plan automix bpm_a={a:.1} bpm_b={:?} -> xf={} ms ratio={tempo_ratio:.4}",
+                    bb,
+                    plan.xf_ms,
+                );
+                xf_ms = plan.xf_ms;
+                tempo_ratio = plan.tempo_ratio;
+            }
+        }
+        let _ = p.worker.cmd_tx.send(WorkerCmd::SetTempoRatio(tempo_ratio));
+        self.promote_pending(p, ready.spec, ready.meta, ready.duration, ready.cons, xf_ms);
     }
 
     /// Messages du worker de la piste préchargée (B).
@@ -1411,11 +1685,16 @@ impl Engine {
                 duration,
                 cons,
             } => {
-                let Some(p) = self.pending_next.take() else {
+                let Some(mut p) = self.pending_next.take() else {
                     return;
                 };
                 let cur = self.cur_spec;
-                let xf_ms = self.crossfade_ms.load(Ordering::SeqCst);
+                let am = self.automix_on.load(Ordering::SeqCst);
+                let xf_ms = if am {
+                    self.automix_max_ms.load(Ordering::SeqCst)
+                } else {
+                    self.crossfade_ms.load(Ordering::SeqCst)
+                };
                 let compat = cur
                     .map(|c| {
                         c.rate == spec.rate
@@ -1431,73 +1710,127 @@ impl Engine {
                     p.worker.stop();
                     return;
                 }
-                // démarre le fondu. PAS de bump de génération ici : le contenu
-                // déjà bufferisé dans l'anneau de sortie (fin de A) reste valide.
-                // Le mixer distingue A et B via gen_a/gen_b ; c'est le bump au
-                // seek (ou au prochain start_track) qui purgera les vieux chunks.
-                let gen_cur = self.gen.load(Ordering::SeqCst);
-                let gen_a = gen_cur;
-                let gen_b = gen_cur;
-                let rate = spec.rate.max(1);
-                let xf_frames = ((xf_ms as f64 / 1000.0) * rate as f64) as usize;
-                let dur_a = self.state.read().unwrap().duration_secs;
-                let start_at = ((dur_a * rate as f64).max(0.0) - xf_frames as f64).max(0.0) as u64;
-                tracing::debug!(
-                    "engine: crossfade {xf_ms} ms vers #{} (start_at={start_at}, xf_frames={xf_frames})",
-                    p.index
-                );
-                if let Some(m) = &self.mixer {
-                    let _ = m.cmd_tx.send(MixerCmd::StartCrossfade {
-                        cons_b: cons,
-                        xf_frames,
-                        channels: spec.channels as usize,
-                        gen_a,
-                        gen_b,
-                        start_at,
-                    });
+                if am && xf_ms > 0 {
+                    // Automix (#121) : le Ready est mis de côté en attendant le
+                    // BPM de B ; finalize_pending() fera la promotion
+                    // (maybe_finalize_pending() en garde-fou temporel).
+                    p.ready = Some(Box::new(PendingReady {
+                        spec,
+                        meta,
+                        duration,
+                        cons,
+                    }));
+                    self.pending_next = Some(p);
+                    return;
                 }
-                // promotion : B devient la piste courante du worker principal,
-                // A est stoppé (le mixer draine ce qui reste de A pour le fondu)
-                if let Some(w) = self.worker.take() {
-                    w.stop();
+                self.promote_pending(p, spec, meta, duration, cons, xf_ms);
+            }
+            WorkerMsg::Bpm(bpm) => {
+                if let Some(p) = &self.pending_next {
+                    if let Some(b) = bpm {
+                        self.bpm.lock().unwrap().insert(p.uri.clone(), b);
+                    }
                 }
-                self.worker = Some(p.worker);
-                let uri = p.uri.clone();
-                let idx = p.index;
-                let queued = self.state.read().unwrap().queue.get(idx).cloned();
-                let mut track = queued.unwrap_or_else(|| track_from_uri(&uri, &meta, duration));
-                if track.duration_secs.is_none() {
-                    track.duration_secs = duration.or(meta.duration_secs);
-                }
-                if meta.format.is_some() {
-                    track.format = meta.format;
-                }
-                self.cur_spec = Some(spec);
-                self.cur_rate.store(spec.rate as u64, Ordering::SeqCst);
-                // l'UI repart à 0 sur la nouvelle piste (comme Spotify au
-                // démarrage du fondu) ; l'audio, lui, reste continu
-                self.frames_out.store(0, Ordering::SeqCst);
+                if self
+                    .pending_next
+                    .as_ref()
+                    .map(|p| p.ready.is_some())
+                    .unwrap_or(false)
                 {
-                    let mut st = self.state.write().unwrap();
-                    st.queue_index = Some(idx);
-                    st.current = Some(track);
-                    st.duration_secs = duration.unwrap_or(0.0);
-                    st.is_live = duration.is_none() && meta.duration_secs.is_none();
-                    st.stream_title = None;
-                    st.position_secs = 0.0;
-                    st.status = PlayStatus::Playing;
-                    // flux sans tags (line-in #75, flux brut) : la spec du
-                    // décodeur fait foi pour le format réellement joué
-                    st.current_format = meta.format.or_else(|| Some(spec_format(spec)));
+                    self.finalize_pending();
                 }
-                self.publish();
             }
             WorkerMsg::Seeked(_) => {}
             WorkerMsg::EndOfTrack | WorkerMsg::Error(_) => {
-                if let Some(p) = self.pending_next.take() {
+                if self
+                    .pending_next
+                    .as_ref()
+                    .map(|p| p.ready.is_some())
+                    .unwrap_or(false)
+                {
+                    // B prêt mais BPM non reçu : fondu avec ce qu'on sait
+                    self.finalize_pending();
+                } else if let Some(p) = self.pending_next.take() {
                     p.worker.stop();
                 }
             }
+        }
+    }
+
+    /// Promeut la piste préchargée B : démarre le fondu (`xf_ms`) vers elle et
+    /// met à jour l'état. Appelé directement (hors automix) ou via
+    /// finalize_pending (automix #121, plan beat-matched connu).
+    fn promote_pending(
+        &mut self,
+        p: PendingNext,
+        spec: OutputSpec,
+        meta: Box<TrackMeta>,
+        duration: Option<f64>,
+        cons: Cons,
+        xf_ms: u64,
+    ) {
+        {
+            // démarre le fondu. PAS de bump de génération ici : le contenu
+            // déjà bufferisé dans l'anneau de sortie (fin de A) reste valide.
+            // Le mixer distingue A et B via gen_a/gen_b ; c'est le bump au
+            // seek (ou au prochain start_track) qui purgera les vieux chunks.
+            let gen_cur = self.gen.load(Ordering::SeqCst);
+            let gen_a = gen_cur;
+            let gen_b = gen_cur;
+            let rate = spec.rate.max(1);
+            let xf_frames = ((xf_ms as f64 / 1000.0) * rate as f64) as usize;
+            let dur_a = self.state.read().unwrap().duration_secs;
+            let start_at = ((dur_a * rate as f64).max(0.0) - xf_frames as f64).max(0.0) as u64;
+            tracing::debug!(
+                    "engine: crossfade {xf_ms} ms vers #{} (start_at={start_at}, xf_frames={xf_frames})",
+                    p.index
+                );
+            if let Some(m) = &self.mixer {
+                let _ = m.cmd_tx.send(MixerCmd::StartCrossfade {
+                    cons_b: cons,
+                    xf_frames,
+                    channels: spec.channels as usize,
+                    gen_a,
+                    gen_b,
+                    start_at,
+                });
+            }
+            // promotion : B devient la piste courante du worker principal,
+            // A est stoppé (le mixer draine ce qui reste de A pour le fondu)
+            if let Some(w) = self.worker.take() {
+                w.stop();
+            }
+            self.worker = Some(p.worker);
+            let uri = p.uri.clone();
+            self.pending_uri = Some(uri.clone());
+            let idx = p.index;
+            let queued = self.state.read().unwrap().queue.get(idx).cloned();
+            let mut track = queued.unwrap_or_else(|| track_from_uri(&uri, &meta, duration));
+            if track.duration_secs.is_none() {
+                track.duration_secs = duration.or(meta.duration_secs);
+            }
+            if meta.format.is_some() {
+                track.format = meta.format;
+            }
+            self.cur_spec = Some(spec);
+            self.cur_rate.store(spec.rate as u64, Ordering::SeqCst);
+            // l'UI repart à 0 sur la nouvelle piste (comme Spotify au
+            // démarrage du fondu) ; l'audio, lui, reste continu
+            self.frames_out.store(0, Ordering::SeqCst);
+            {
+                let mut st = self.state.write().unwrap();
+                st.queue_index = Some(idx);
+                st.current = Some(track);
+                st.duration_secs = duration.unwrap_or(0.0);
+                st.is_live = duration.is_none() && meta.duration_secs.is_none();
+                st.stream_title = None;
+                st.position_secs = 0.0;
+                st.status = PlayStatus::Playing;
+                // flux sans tags (line-in #75, flux brut) : la spec du
+                // décodeur fait foi pour le format réellement joué
+                st.current_format = meta.format.or_else(|| Some(spec_format(spec)));
+            }
+            self.publish();
         }
     }
 
@@ -1526,6 +1859,7 @@ impl Engine {
                     self.handle_worker_msg(m);
                 }
             }
+            self.maybe_finalize_pending();
             // EndOfTrack en attente : on enchaîne seulement quand l'anneau de
             // sortie est réellement drainé (fin de piste jouée jusqu'au bout).
             if self.pending_eot {
@@ -1554,6 +1888,8 @@ pub struct PlayerEngine {
     cmd_tx: mpsc::Sender<Command>,
     state: Arc<RwLock<PlayerState>>,
     loudness_lookup: Arc<RwLock<Option<LoudnessLookup>>>,
+    /// BPM estimé par uri (automix #121), renseigné par les workers.
+    bpm: Arc<Mutex<HashMap<String, f64>>>,
     /// Canal d'evenements temps reel (WebSocket).
     pub events: broadcast::Sender<WsEvent>,
     /// Canal du flux « Jouer ici » (PCM f32 vers /ws/audio).
@@ -1596,6 +1932,7 @@ impl PlayerEngine {
         let crossfade_ms = Arc::new(AtomicU64::new(0));
         let gapless = Arc::new(AtomicBool::new(true));
         let loudness_lookup: Arc<RwLock<Option<LoudnessLookup>>> = Arc::new(RwLock::new(None));
+        let bpm: Arc<Mutex<HashMap<String, f64>>> = Arc::new(Mutex::new(HashMap::new()));
         let camilla_status: Arc<RwLock<CamillaStatus>> =
             Arc::new(RwLock::new(CamillaStatus::default()));
         let dsp_external = Arc::new(AtomicBool::new(false));
@@ -1658,6 +1995,9 @@ impl PlayerEngine {
             pending_uri: None,
             seek_after_ready: None,
             crossfade_ms,
+            automix_on: Arc::new(AtomicBool::new(false)),
+            automix_max_ms: Arc::new(AtomicU64::new(8_000)),
+            bpm: bpm.clone(),
             gapless,
             loudness_lookup: loudness_lookup.clone(),
             camilla: CamillaSettings::default(),
@@ -1683,6 +2023,7 @@ impl PlayerEngine {
             browser_spec,
             exclusive,
             loudness_lookup,
+            bpm,
             camilla_status,
             dsp_external,
         })
@@ -1698,6 +2039,11 @@ impl PlayerEngine {
     pub fn loudness_gain(&self, uri: &str) -> Option<f32> {
         let lk = self.loudness_lookup.read().unwrap();
         lk.as_ref().and_then(|f| f(uri))
+    }
+
+    /// BPM estimé de la piste (analyse embarquée du worker, automix #121).
+    pub fn bpm_of(&self, uri: &str) -> Option<f64> {
+        self.bpm.lock().unwrap().get(uri).copied()
     }
 
     fn send(&self, cmd: Command) {
