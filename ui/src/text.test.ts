@@ -1,0 +1,56 @@
+import { describe, expect, it } from "vitest";
+
+import { bugReportUrl, cl, shade, slugify } from "./text";
+
+describe("slugify", () => {
+  it("normalise un nom de source en identifiant", () => {
+    expect(slugify("Ma Musique NAS!")).toBe("ma-musique-nas");
+    expect(slugify("Déjà là")).toBe("deja-la");
+  });
+
+  it("retombe sur « source » si tout est filtré", () => {
+    expect(slugify("!!!")).toBe("source");
+    expect(slugify("")).toBe("source");
+  });
+});
+
+describe("cl (pluriel)", () => {
+  it("choisit singulier ou pluriel", () => {
+    expect(cl(1, "titre", "titres")).toBe("1 titre");
+    expect(cl(0, "titre", "titres")).toBe("0 titres");
+    expect(cl(42, "album", "albums")).toBe("42 albums");
+  });
+});
+
+describe("shade", () => {
+  it("éclaircit / assombrit une couleur hex", () => {
+    expect(shade("#000000", 255)).toBe("#ffffff");
+    expect(shade("#ffffff", -255)).toBe("#000000");
+    expect(shade("#1ed760", 0)).toBe("#1ed760");
+  });
+
+  it("clamp à 255 et accepte sans #", () => {
+    expect(shade("#ffffff", 10)).toBe("#ffffff");
+    expect(shade("ff0000", 0)).toBe("#ff0000");
+  });
+
+  it("retourne l'entrée telle quelle si invalide", () => {
+    expect(shade("pas-une-couleur", 10)).toBe("pas-une-couleur");
+  });
+});
+
+describe("bugReportUrl", () => {
+  it("pré-remplit le template bug_report avec version, OS et DAC", () => {
+    const url = bugReportUrl({ name: "a", version: "0.8.0", os: "Linux 6.1", arch: "x86_64", uptime_secs: 1, track_count: 0, source_count: 0, audio_device: "USB DAC" });
+    expect(url).toContain("template=bug_report.yml");
+    expect(url).toContain("version=0.8.0");
+    expect(url).toContain("Raspberry+Pi+OS+%2F+Debian+%2F+Ubuntu+%28Linux%29"); // URLSearchParams encode les espaces en +
+    expect(url).toContain("dac=USB+DAC");
+  });
+
+  it("gère l'absence de system info", () => {
+    const url = bugReportUrl(null);
+    expect(url).toContain("version=inconnue");
+    expect(url).not.toContain("dac=");
+  });
+});
