@@ -184,6 +184,18 @@ pub fn build_activity(t: &Track, start_ts: i64) -> Value {
     })
 }
 
+/// Nonce unique par commande (identifiant de requête IPC, sans valeur crypto).
+fn new_nonce() -> String {
+    format!(
+        "auris-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    )
+}
+
 /// Envoie `SET_ACTIVITY` (ou efface la présence si `activity` est None).
 fn send_activity(
     f: &mut std::fs::File,
@@ -243,7 +255,7 @@ pub fn spawn_rp(state: AppState) {
                     let _ = tokio::task::spawn_blocking(move || {
                         let mut g = conn2.lock().unwrap();
                         if let Some(f) = g.as_mut() {
-                            let _ = send_activity(f, None, "clear".into());
+                            let _ = send_activity(f, None, new_nonce());
                         }
                         *g = None;
                     })
@@ -284,8 +296,7 @@ pub fn spawn_rp(state: AppState) {
                     *guard = Some(handshake(&cid)?);
                 }
                 let f = guard.as_mut().unwrap();
-                let nonce = format!("{}", chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0));
-                send_activity(f, act, nonce)
+                send_activity(f, act, new_nonce())
             })
             .await;
             match res {
@@ -369,11 +380,19 @@ mod tests {
     }
 
     #[test]
-    fn pipe_paths_cover_ten_sockets() {
+    fn pipe_paths_cover_ten_sockets_per_dir() {
         let paths = ipc_pipe_paths();
-        assert_eq!(paths.len(), 10);
+        // 10 sockets par répertoire candidat (XDG_RUNTIME_DIR, TMPDIR, /tmp…)
+        assert!(!paths.is_empty());
+        assert_eq!(paths.len() % 10, 0);
         assert!(paths
             .iter()
             .all(|p| p.to_string_lossy().contains("discord-ipc-")));
+        assert!(paths
+            .iter()
+            .any(|p| p.to_string_lossy().contains("discord-ipc-0")));
+        assert!(paths
+            .iter()
+            .any(|p| p.to_string_lossy().contains("discord-ipc-9")));
     }
 }
