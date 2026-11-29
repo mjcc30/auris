@@ -284,6 +284,7 @@ h1 .pin-btn { vertical-align: middle; margin-left: 6px; background: transparent;
 .pill.live::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #ff5252; margin-right: 6px; animation: live-pulse 1.4s ease-in-out infinite; }
 .badge.ok { background: rgba(30, 215, 96, 0.16); color: var(--accent-ink); }
 .badge.live { background: rgba(255, 90, 90, 0.16); color: #ff6b6b; }
+.badge.ai { background: rgba(139, 92, 246, 0.18); color: #a78bfa; }
 .badge.live::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #ff5252; margin-right: 6px; animation: live-pulse 1.4s ease-in-out infinite; }
 @keyframes live-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
 .browse-row.playing .name { color: var(--accent-ink); }
@@ -838,80 +839,154 @@ tr.link:hover { background: var(--hover, rgba(255,255,255,0.06)); }
 .display-controls button.big { width: 92px; height: 92px; background: var(--accent); color: #000; border: none; }
 .display-controls button.big:hover { background: var(--accent); filter: brightness(1.1); }
 .display-vol { font-size: 24px; min-width: 60px; text-align: center; font-variant-numeric: tabular-nums; }
-
-/* ---------- Polish façon Volumio ---------- */
-.card { border-radius: 10px; }
-.cover { border-radius: 8px; }
-.controls .play { background: var(--accent); color: #000000; }
-.controls .play:hover { background: var(--accent-dark); color: #000000; }
-.grid { gap: 18px; }
-
-/* ---------- Responsive mobile-first ---------- */
-.nav-toggle { display: none; }
-.nav-backdrop { display: none; }
-
-@media (max-width: 1024px) {
-  .sidebar {
-    position: fixed; left: 0; top: 0; bottom: 0; z-index: 60;
-    width: min(300px, 84vw);
-    transform: translateX(-105%);
-    transition: transform 220ms var(--ease);
-    box-shadow: var(--shadow-modal);
-  }
-  .sidebar.open { transform: none; }
-  .nav-backdrop {
-    display: block; position: fixed; inset: 0; z-index: 55;
-    background: rgba(0, 0, 0, 0.6);
-  }
-  .nav-toggle { display: inline-flex; }
-  .content { padding: 0 16px 32px; }
-  .topbar { gap: 10px; padding: 12px 0 10px; }
-  .topbar-title { font-size: 19px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .topbar-search { width: auto; flex: 1; min-width: 0; }
-  h1 { font-size: 22px; }
-}
-
-@media (max-width: 640px) {
-  :root { --player-h: 76px; --sidebar-w: 260px; }
-  .content { padding: 0 12px 28px; }
-  .grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
-  .artist-grid { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 16px 10px; }
-  .rail .card { flex-basis: 140px; width: 140px; }
-  h1 { font-size: 20px; margin: 12px 0 8px; }
-  h2 { font-size: 16px; margin: 20px 0 10px; }
-  .toolbar { flex-wrap: wrap; gap: 8px; }
-  .form-grid { grid-template-columns: 1fr; }
-  .out-grid { grid-template-columns: 1fr 1fr; }
-  .modal-bg { padding: 10px; }
-  .modal { padding: 18px; max-height: calc(100vh - 40px); }
-  /* tableaux : colonnes secondaires masquées */
-  .hide-sm { display: none; }
-  .tracks { font-size: 13px; }
-  .tracks td, .tracks th { padding: 8px 6px; }
-  /* barre de lecture compacte */
-  .player { gap: 8px; padding: 0 10px; }
-  .now { width: auto; flex: 1; }
-  .now .cover { width: 44px; height: 44px; }
-  .now .artist { display: none; }
-  .right { width: auto; flex: 0 0 auto; gap: 4px; }
-  .right select, .right input[type="range"], .right .vol { display: none; }
-  .controls { gap: 6px; }
-  .controls .play { width: 36px; height: 36px; }
-  .seek span { min-width: 30px; font-size: 10px; }
-}
-
-/* enregistrement radio facon K7 (#101) */
-.rec-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #ff3b30; margin-right: 6px; animation: rec-blink 1.2s infinite; }
-.rec-active { color: #ff6b64; border-color: rgba(255, 59, 48, .5); }
-@keyframes rec-blink { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
-
-/* page artiste enrichie (#102) */
-.bio-row { display: flex; gap: 14px; align-items: flex-start; }
-.bio-img { width: 96px; height: 96px; object-fit: cover; border-radius: 10px; flex: 0 0 auto; }
-.gallery { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 6px; }
-.gallery img { height: 128px; width: auto; border-radius: 10px; flex: 0 0 auto; }
-.chip-btn { cursor: pointer; font: inherit; }
-.chip-btn:hover { border-color: var(--accent, #6ea8fe); color: var(--accent, #6ea8fe); }
+
+
+/* ---------- Polish façon Volumio ---------- */
+
+.card { border-radius: 10px; }
+
+.cover { border-radius: 8px; }
+
+.controls .play { background: var(--accent); color: #000000; }
+
+.controls .play:hover { background: var(--accent-dark); color: #000000; }
+
+.grid { gap: 18px; }
+
+
+
+/* ---------- Responsive mobile-first ---------- */
+
+.nav-toggle { display: none; }
+
+.nav-backdrop { display: none; }
+
+
+
+@media (max-width: 1024px) {
+
+  .sidebar {
+
+    position: fixed; left: 0; top: 0; bottom: 0; z-index: 60;
+
+    width: min(300px, 84vw);
+
+    transform: translateX(-105%);
+
+    transition: transform 220ms var(--ease);
+
+    box-shadow: var(--shadow-modal);
+
+  }
+
+  .sidebar.open { transform: none; }
+
+  .nav-backdrop {
+
+    display: block; position: fixed; inset: 0; z-index: 55;
+
+    background: rgba(0, 0, 0, 0.6);
+
+  }
+
+  .nav-toggle { display: inline-flex; }
+
+  .content { padding: 0 16px 32px; }
+
+  .topbar { gap: 10px; padding: 12px 0 10px; }
+
+  .topbar-title { font-size: 19px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .topbar-search { width: auto; flex: 1; min-width: 0; }
+
+  h1 { font-size: 22px; }
+
+}
+
+
+
+@media (max-width: 640px) {
+
+  :root { --player-h: 76px; --sidebar-w: 260px; }
+
+  .content { padding: 0 12px 28px; }
+
+  .grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+
+  .artist-grid { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 16px 10px; }
+
+  .rail .card { flex-basis: 140px; width: 140px; }
+
+  h1 { font-size: 20px; margin: 12px 0 8px; }
+
+  h2 { font-size: 16px; margin: 20px 0 10px; }
+
+  .toolbar { flex-wrap: wrap; gap: 8px; }
+
+  .form-grid { grid-template-columns: 1fr; }
+
+  .out-grid { grid-template-columns: 1fr 1fr; }
+
+  .modal-bg { padding: 10px; }
+
+  .modal { padding: 18px; max-height: calc(100vh - 40px); }
+
+  /* tableaux : colonnes secondaires masquées */
+
+  .hide-sm { display: none; }
+
+  .tracks { font-size: 13px; }
+
+  .tracks td, .tracks th { padding: 8px 6px; }
+
+  /* barre de lecture compacte */
+
+  .player { gap: 8px; padding: 0 10px; }
+
+  .now { width: auto; flex: 1; }
+
+  .now .cover { width: 44px; height: 44px; }
+
+  .now .artist { display: none; }
+
+  .right { width: auto; flex: 0 0 auto; gap: 4px; }
+
+  .right select, .right input[type="range"], .right .vol { display: none; }
+
+  .controls { gap: 6px; }
+
+  .controls .play { width: 36px; height: 36px; }
+
+  .seek span { min-width: 30px; font-size: 10px; }
+
+}
+
+
+
+/* enregistrement radio facon K7 (#101) */
+
+.rec-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #ff3b30; margin-right: 6px; animation: rec-blink 1.2s infinite; }
+
+.rec-active { color: #ff6b64; border-color: rgba(255, 59, 48, .5); }
+
+@keyframes rec-blink { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
+
+
+
+/* page artiste enrichie (#102) */
+
+.bio-row { display: flex; gap: 14px; align-items: flex-start; }
+
+.bio-img { width: 96px; height: 96px; object-fit: cover; border-radius: 10px; flex: 0 0 auto; }
+
+.gallery { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 6px; }
+
+.gallery img { height: 128px; width: auto; border-radius: 10px; flex: 0 0 auto; }
+
+.chip-btn { cursor: pointer; font: inherit; }
+
+.chip-btn:hover { border-color: var(--accent, #6ea8fe); color: var(--accent, #6ea8fe); }
+
 .btn.active { border-color: var(--accent); color: var(--accent-ink); }
 .offline-banner { position: fixed; left: 50%; transform: translateX(-50%); bottom: 84px; z-index: 60; background: var(--surface-high); color: var(--text); border: 1px solid var(--accent); border-radius: 999px; padding: 6px 14px; font-size: 12px; }
 .stats-cols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }

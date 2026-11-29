@@ -14,7 +14,7 @@ export function TrackTable({ tracks, current, playTrack, playAll, albumCover, fa
         {tracks.map((tr, i) => (
           <tr key={tr.id} className={current === tr.id ? "playing" : ""} onDoubleClick={() => playTrack(tr)} onClick={() => playAll(tracks.slice(i))}>
             <td className="num">{albumCover && i === 0 ? <img src={albumCover} alt="" style={{ width: 28, height: 28, borderRadius: 4, verticalAlign: "middle" }} /> : i + 1}</td>
-            <td>{tr.title}</td><td className="hide-sm">{tr.artist}</td><td className="hide-sm">{tr.album}</td>
+            <td>{tr.title}{tr.ai_flag === true && <span className="badge ai" style={{ marginLeft: 6 }} title={t("Piste générée par IA (détection heuristique sur le titre)")}>IA</span>}</td><td className="hide-sm">{tr.artist}</td><td className="hide-sm">{tr.album}</td>
             <td className="hide-sm"><span className="badge">{tr.format ? fmtFormat(tr.format) : ""}</span></td>
             <td className="num-time">{tr.duration_secs != null ? fmtTime(tr.duration_secs) : "—"}</td>
             <td className="num">

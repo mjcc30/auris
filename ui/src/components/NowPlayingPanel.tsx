@@ -72,6 +72,7 @@ export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = fal
               {isLive && <span className="pill live">{t("EN DIRECT")}</span>}
               {isLive && streamTitle && <span className="badge">{streamTitle}</span>}
               {track.format && <span className="badge">{fmtFormat(track.format)}</span>}
+              {track.ai_flag === true && <span className="badge ai" title={t("Piste générée par IA (détection heuristique sur le titre)")}>IA</span>}
               {!isLive && track.year != null && <span className="badge">{track.year}</span>}
               {!isLive && track.genre && <span className="badge">{track.genre}</span>}
             </div>
@@ -90,6 +91,7 @@ export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = fal
                 <div className="np-badges" style={{ justifyContent: "flex-start", marginTop: 10 }}>
                   <span className="pill live">{t("EN DIRECT")}</span>
                   {track.format && <span className="badge">{fmtFormat(track.format)}</span>}
+                  {track.ai_flag === true && <span className="badge ai" title={t("Piste générée par IA (détection heuristique sur le titre)")}>IA</span>}
                 </div>
               </>
             )}

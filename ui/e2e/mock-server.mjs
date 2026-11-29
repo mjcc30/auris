@@ -93,7 +93,7 @@ function goLive() {
 }
 
 const settings = {
-  playback: {},
+  playback: { skip_ai: false },
   appearance: { theme: "dark", accent: "#22c55e", language: "fr" },
   system: { device_name: "Auris Mock" },
   network: {},

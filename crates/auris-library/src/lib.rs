@@ -1435,6 +1435,12 @@ async fn probe_and_store(db: &sled::Db, sources: &Arc<SourcesManager>, uri: &str
     t.copyright = meta.copyright.clone();
     t.lyrics = meta.lyrics.clone();
     t.mb_track_id = meta.mb_track_id.clone();
+    // badge IA (#122) : heuristique conservatrice sur le titre
+    t.ai_flag = if auris_core::detect_ai_title(&t.title) {
+        Some(true)
+    } else {
+        None
+    };
     t.finalize_keys();
 
     let tracks = db

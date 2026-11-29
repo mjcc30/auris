@@ -27,6 +27,8 @@ export interface Track {
   copyright?: string | null;
   /** Paroles embarquées — uniquement sur la route individuelle, absentes de la liste. */
   lyrics?: string | null;
+  /** Piste détectée comme générée par IA (#122) — absent si non détectée. */
+  ai_flag?: boolean | null;
 }
 
 export interface Album {
@@ -709,6 +711,8 @@ export interface PlaybackSettings {
   loudness: boolean;
   /** Cible de loudness en LUFS (-14 streaming, -23 broadcast). */
   loudness_target_lufs: number;
+  /** Saute automatiquement les pistes détectées IA (#122). */
+  skip_ai: boolean;
 }
 
 export interface AlarmsInfo {

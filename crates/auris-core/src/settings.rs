@@ -128,6 +128,9 @@ pub struct PlaybackSettings {
     pub loudness: bool,
     /// Cible de loudness en LUFS (streaming -14, broadcast EBU R128 -23).
     pub loudness_target_lufs: f64,
+    /// Saute automatiquement les pistes détectées IA (badge IA, #122).
+    #[serde(default)]
+    pub skip_ai: bool,
 }
 
 impl Default for PlaybackSettings {
@@ -145,6 +148,7 @@ impl Default for PlaybackSettings {
             eq: EqSettings::default(),
             loudness: false,
             loudness_target_lufs: -14.0,
+            skip_ai: false,
         }
     }
 }
