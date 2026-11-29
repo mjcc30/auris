@@ -543,6 +543,10 @@ export default function App() {
             onClose={() => setNpOpen(false)}
             isLive={state.is_live}
             streamTitle={state.stream_title}
+            karaoke={settings?.playback.karaoke ?? false}
+            karaokeIntensity={settings?.playback.karaoke_intensity ?? 70}
+            onKaraoke={(v) => updateSettings((s) => ({ ...s, playback: { ...s.playback, karaoke: v } }))}
+            onKaraokeIntensity={(v) => updateSettings((s) => ({ ...s, playback: { ...s.playback, karaoke_intensity: v } }))}
           />
         )}
       </div>

@@ -106,7 +106,13 @@ function goLive() {
 }
 
 const settings = {
-  playback: { skip_ai: false },
+  playback: {
+    volume_curve: "logarithmic", max_volume: 100, volume_mode: "software",
+    gapless: true, crossfade_secs: 0, resampling: false, dsd_mode: "dop",
+    sleep_timer: null, wake_time: null,
+    eq: { enabled: false, bands: [31, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000].map((f) => ({ freq_hz: f, gain_db: 0 })) },
+    loudness: false, loudness_target_lufs: -14, skip_ai: false, karaoke: false, karaoke_intensity: 70,
+  },
   appearance: { theme: "dark", accent: "#22c55e", language: "fr" },
   system: { device_name: "Auris Mock" },
   network: {},

@@ -17,6 +17,7 @@ use tokio::sync::broadcast;
 use crate::camilla::{self, OutputChoice};
 use crate::decoder::{open_decoder_with_path, Chunk, Decoder, OutputSpec, TrackMeta};
 use crate::eq::{EqBandParams, EqConfig};
+use crate::karaoke::KaraokeCfg;
 use crate::mixer::{spawn_mixer, MixerCmd, MixerHandle};
 use crate::output::{make_ring, AudioOutput, Cons, Prod};
 use crate::queue;
@@ -349,6 +350,8 @@ struct Engine {
     browser_spec: Arc<RwLock<Option<(u32, u16)>>>,
     /// Config de l'égaliseur paramétrique, poussée à chaud (versionnée).
     eq: Arc<RwLock<EqConfig>>,
+    /// Karaoké « Sing » (#119), poussé à chaud depuis les réglages playback.
+    karaoke: Arc<RwLock<KaraokeCfg>>,
     worker: Option<WorkerHandle>,
     /// Mixer de la piste courante (crossfade / gapless vers la suivante).
     mixer: Option<MixerHandle>,
@@ -798,6 +801,11 @@ impl Engine {
                 // Court-circuité si le DSP est délégué à CamillaDSP (#82).
                 let dsp_ext = self.dsp_external.load(Ordering::SeqCst);
                 {
+                    let mut k = self.karaoke.write().unwrap();
+                    k.enabled = p.karaoke && !dsp_ext;
+                    k.intensity = p.karaoke_intensity;
+                }
+                {
                     let mut eq = self.eq.write().unwrap();
                     eq.enabled = p.eq.enabled && !dsp_ext;
                     eq.bands =
@@ -1044,6 +1052,8 @@ impl Engine {
         }
         // réapplique l'EQ interne si on quitte la délégation
         if was_delegated && !delegated {
+            let dsp_ext = self.dsp_external.load(Ordering::SeqCst);
+            self.karaoke.write().unwrap().enabled = self.playback.karaoke && !dsp_ext;
             let mut eq = self.eq.write().unwrap();
             eq.enabled = self.playback.eq.enabled;
             eq.bands = self
@@ -1066,6 +1076,7 @@ impl Engine {
     /// Repli sur le DSP interne : DSP local réactivé, sortie « chez soi ».
     fn fallback_internal(&mut self, status: &mut CamillaStatus) {
         self.dsp_external.store(false, Ordering::SeqCst);
+        self.karaoke.write().unwrap().enabled = self.playback.karaoke;
         if let Ok(o) = AudioOutput::new(self.home_device.as_deref()) {
             self.adopt_output(o, self.home_device.clone());
         }
@@ -1175,6 +1186,7 @@ impl Engine {
                         self.out_mode.clone(),
                         self.browser_tx.clone(),
                         self.eq.clone(),
+                        self.karaoke.clone(),
                     )
                 };
                 if let Err(e) = build_res {
@@ -1562,6 +1574,7 @@ impl PlayerEngine {
         let exclusive = Arc::new(AtomicBool::new(exclusive));
         let browser_spec = Arc::new(RwLock::new(None::<(u32, u16)>));
         let eq = Arc::new(RwLock::new(EqConfig::default()));
+        let karaoke = Arc::new(RwLock::new(KaraokeCfg::default()));
         let crossfade_ms = Arc::new(AtomicU64::new(0));
         let gapless = Arc::new(AtomicBool::new(true));
         let loudness_lookup: Arc<RwLock<Option<LoudnessLookup>>> = Arc::new(RwLock::new(None));
@@ -1618,6 +1631,7 @@ impl PlayerEngine {
             browser_tx: browser_tx.clone(),
             browser_spec: browser_spec.clone(),
             eq,
+            karaoke,
             worker: None,
             mixer: None,
             pending_next: None,

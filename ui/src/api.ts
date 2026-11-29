@@ -713,6 +713,10 @@ export interface PlaybackSettings {
   loudness_target_lufs: number;
   /** Saute automatiquement les pistes détectées IA (#122). */
   skip_ai: boolean;
+  /** Mode karaoké « Sing » : atténue la voix lead, DSP local (#119). */
+  karaoke: boolean;
+  /** Intensité de la réduction vocale 0–100 % (#119). */
+  karaoke_intensity: number;
 }
 
 export interface AlarmsInfo {

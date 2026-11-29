@@ -131,6 +131,17 @@ pub struct PlaybackSettings {
     /// Saute automatiquement les pistes détectées IA (badge IA, #122).
     #[serde(default)]
     pub skip_ai: bool,
+    /// Mode karaoké « Sing » (#119) : atténue le canal central (voix lead) par
+    /// DSP local mid/side. false = bypass bit-exact, aucun traitement.
+    #[serde(default)]
+    pub karaoke: bool,
+    /// Intensité de la réduction vocale, 0–100 % (défaut 70).
+    #[serde(default = "default_karaoke_intensity")]
+    pub karaoke_intensity: u8,
+}
+
+fn default_karaoke_intensity() -> u8 {
+    70
 }
 
 impl Default for PlaybackSettings {
@@ -149,6 +160,8 @@ impl Default for PlaybackSettings {
             loudness: false,
             loudness_target_lufs: -14.0,
             skip_ai: false,
+            karaoke: false,
+            karaoke_intensity: default_karaoke_intensity(),
         }
     }
 }
@@ -717,6 +730,8 @@ mod tests {
         assert!(!s.playback.eq.enabled);
         assert_eq!(s.playback.eq.bands.len(), EQ_BAND_FREQS.len());
         assert!(s.playback.eq.bands.iter().all(|b| b.gain_db == 0.0));
+        assert!(!s.playback.karaoke);
+        assert_eq!(s.playback.karaoke_intensity, 70);
         assert_eq!(s.appearance.theme, "dark");
         assert_eq!(s.appearance.accent, "#1ED760");
         assert_eq!(s.system.device_name, "auris");

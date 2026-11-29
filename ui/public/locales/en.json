@@ -422,5 +422,9 @@
   "Vérification périodique des sources": "Periodic source health check",
   "Sonde de santé toutes les 30 min (latence + lecture d'un extrait), pastille dans la page Sources": "Health probe every 30 min (latency + excerpt read), badge on the Sources page",
   "classipod": "Classipod",
-  "Cover Flow": "Cover Flow"
+  "Cover Flow": "Cover Flow",
+  "Karaoké « Sing »": "Karaoke « Sing »",
+  "Intensité karaoké": "Karaoke intensity",
+  "Atténue la voix lead (canal central) en DSP local — désactivé = bit-perfect, aucun resampling": "Attenuates the lead vocal (center channel) with local DSP — off = bit-perfect, no resampling",
+  "Voix lead atténuée en DSP local — OFF = bit-perfect, aucun resampling": "Lead vocal attenuated with local DSP — OFF = bit-perfect, no resampling"
 }

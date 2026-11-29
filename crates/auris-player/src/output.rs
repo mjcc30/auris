@@ -21,6 +21,7 @@ use tokio::sync::broadcast;
 
 use crate::decoder::{Chunk, ChunkData, OutputSpec};
 use crate::eq::{EqConfig, EqProcessor};
+use crate::karaoke::{reduce_vocals, KaraokeCfg};
 
 pub type SharedRb = Arc<HeapRb<Chunk>>;
 pub type Prod = HeapProd<Chunk>;
@@ -43,6 +44,8 @@ pub struct RenderParams {
     pub out_mode: Arc<AtomicU8>,
     pub browser_tx: broadcast::Sender<BrowserFrame>,
     pub eq: Arc<std::sync::RwLock<EqConfig>>,
+    /// Karaoké « Sing » (#119) : réduction du mid stéréo, bypass si désactivé.
+    pub karaoke: Arc<std::sync::RwLock<KaraokeCfg>>,
 }
 
 /// Remplit `data` (taille = trames * canaux de sortie) à partir de l'anneau de
@@ -61,6 +64,7 @@ pub(crate) fn render_samples<T: WriteOut>(
     eq: &std::sync::RwLock<EqConfig>,
     eq_proc: &mut EqProcessor,
     eq_rate: u32,
+    karaoke: &std::sync::RwLock<KaraokeCfg>,
     gain: f32,
     forward_browser: bool,
     out_mode: &AtomicU8,
@@ -68,6 +72,7 @@ pub(crate) fn render_samples<T: WriteOut>(
     frames_out: &AtomicU64,
 ) -> u64 {
     let eq_cfg = eq.read().unwrap();
+    let karaoke_cfg = karaoke.read().unwrap();
     let cur_gen = gen.load(Ordering::Relaxed);
     let mut i = 0usize;
     let mut frames_written = 0u64;
@@ -101,14 +106,27 @@ pub(crate) fn render_samples<T: WriteOut>(
                             break;
                         }
                         let ic = oc.min(src_channels - 1);
+                        // Karaoké (#119) : atténue le mid stéréo (voix centrée)
+                        // avant l'EQ ; bypass bit-exact si désactivé.
+                        let raw = v[f * src_channels + ic];
+                        let s_in = if karaoke_cfg.enabled && src_channels >= 2 {
+                            let (kl, kr) = reduce_vocals(
+                                v[f * src_channels],
+                                v[f * src_channels + 1],
+                                karaoke_cfg.intensity,
+                            );
+                            if ic == 0 {
+                                kl
+                            } else if ic == 1 {
+                                kr
+                            } else {
+                                raw
+                            }
+                        } else {
+                            raw
+                        };
                         // EQ paramétrique avant le gain de volume
-                        let s = eq_proc.process(
-                            &eq_cfg,
-                            eq_rate,
-                            src_channels,
-                            ic,
-                            v[f * src_channels + ic],
-                        );
+                        let s = eq_proc.process(&eq_cfg, eq_rate, src_channels, ic, s_in);
                         data[i] = T::from_f32(s, gain);
                         i += 1;
                     }
@@ -535,6 +553,7 @@ impl AudioOutput {
         browser_tx: broadcast::Sender<BrowserFrame>,
         // égaliseur paramétrique (config poussée à chaud, reconstruit si version change)
         eq: Arc<std::sync::RwLock<EqConfig>>,
+        karaoke: Arc<std::sync::RwLock<KaraokeCfg>>,
     ) -> Result<()> {
         self.stream = None; // stoppe l'ancien flux
                             // Libère aussi l'ancien flux WASAPI exclusif : tant qu'il tourne, il
@@ -545,14 +564,15 @@ impl AudioOutput {
         if let Some(pipe) = self.pipe.clone() {
             // Délégation CamillaDSP en mode pipe (#82) : PCM f32le brut -> FIFO.
             return self.build_pipe_stream(
-                spec, cons, volume, muted, frames_out, gen, max_volume, curve, vol_mode, eq, &pipe,
+                spec, cons, volume, muted, frames_out, gen, max_volume, curve, vol_mode, eq,
+                karaoke, &pipe,
             );
         }
         if self.device.is_none() {
             // Pas de peripherique cpal: flux « Jouer ici » vers le navigateur.
             return self.build_browser_stream(
                 spec, cons, volume, muted, frames_out, gen, max_volume, curve, vol_mode, out_mode,
-                browser_tx, eq,
+                browser_tx, eq, karaoke,
             );
         }
         let device = self.device.as_ref().unwrap();
@@ -574,6 +594,7 @@ impl AudioOutput {
                 out_mode: out_mode.clone(),
                 browser_tx: browser_tx.clone(),
                 eq: eq.clone(),
+                karaoke: karaoke.clone(),
             };
             match crate::wasapi_exclusive::open(Some(&self.device_name), spec, cons, params) {
                 Ok(stream) => {
@@ -695,6 +716,7 @@ impl AudioOutput {
                 let out_mode = out_mode.clone();
                 let browser_tx = browser_tx.clone();
                 let eq = eq.clone();
+                let karaoke = karaoke.clone();
                 let mut cons = cons;
                 // stash persistant entre les appels du callback: un chunk plus gros
                 // que le buffer cpal est consomme sur plusieurs appels.
@@ -722,6 +744,7 @@ impl AudioOutput {
                                 &eq,
                                 &mut eq_proc,
                                 eq_rate,
+                                &karaoke,
                                 gain,
                                 forward_browser,
                                 &out_mode,
@@ -776,6 +799,7 @@ impl AudioOutput {
         _out_mode: Arc<AtomicU8>,
         browser_tx: broadcast::Sender<BrowserFrame>,
         eq: Arc<std::sync::RwLock<EqConfig>>,
+        karaoke: Arc<std::sync::RwLock<KaraokeCfg>>,
     ) -> Result<()> {
         let src_channels = spec.channels as usize;
         let rate = spec.rate.max(1);
@@ -808,6 +832,7 @@ impl AudioOutput {
                             if forward_pcm {
                                 if let ChunkData::F32(v) = chunk.data {
                                     let eq_cfg = eq.read().unwrap();
+                                    let k_cfg = karaoke.read().unwrap();
                                     let gain = compute_gain(
                                         volume.load(Ordering::Relaxed),
                                         max_volume.load(Ordering::Relaxed),
@@ -817,13 +842,34 @@ impl AudioOutput {
                                     );
                                     let mut pcm = Vec::with_capacity(v.len());
                                     for f in 0..frames as usize {
+                                        let (kl, kr) = if k_cfg.enabled && src_channels >= 2 {
+                                            reduce_vocals(
+                                                v[f * src_channels],
+                                                v[f * src_channels + 1],
+                                                k_cfg.intensity,
+                                            )
+                                        } else {
+                                            (v[f * src_channels], v[f * src_channels + 1])
+                                        };
                                         for c in 0..src_channels {
+                                            let raw = v[f * src_channels + c];
+                                            let s_in = if k_cfg.enabled && src_channels >= 2 {
+                                                if c == 0 {
+                                                    kl
+                                                } else if c == 1 {
+                                                    kr
+                                                } else {
+                                                    raw
+                                                }
+                                            } else {
+                                                raw
+                                            };
                                             let s = eq_proc.process(
                                                 &eq_cfg,
                                                 rate,
                                                 src_channels,
                                                 c,
-                                                v[f * src_channels + c],
+                                                s_in,
                                             );
                                             pcm.push(s * gain);
                                         }
@@ -870,6 +916,7 @@ impl AudioOutput {
         curve: Arc<AtomicU8>,
         vol_mode: Arc<AtomicU8>,
         eq: Arc<std::sync::RwLock<EqConfig>>,
+        karaoke: Arc<std::sync::RwLock<KaraokeCfg>>,
         pipe: &std::path::Path,
     ) -> Result<()> {
         use std::io::Write;
@@ -917,6 +964,7 @@ impl AudioOutput {
                             match chunk.data {
                                 ChunkData::F32(v) => {
                                     let eq_cfg = eq.read().unwrap();
+                                    let k_cfg = karaoke.read().unwrap();
                                     let gain = compute_gain(
                                         volume.load(Ordering::Relaxed),
                                         max_volume.load(Ordering::Relaxed),
@@ -927,14 +975,19 @@ impl AudioOutput {
                                     pcm.clear();
                                     pcm.reserve(v.len());
                                     for f in 0..v.len() / src_channels.max(1) {
+                                        let (kl, kr) = if k_cfg.enabled && src_channels >= 2 {
+                                            reduce_vocals(v[f * src_channels], v[f * src_channels + 1], k_cfg.intensity)
+                                        } else {
+                                            (v[f * src_channels], v[f * src_channels + 1])
+                                        };
                                         for c in 0..src_channels {
-                                            let s = eq_proc.process(
-                                                &eq_cfg,
-                                                rate,
-                                                src_channels,
-                                                c,
-                                                v[f * src_channels + c],
-                                            );
+                                            let raw = v[f * src_channels + c];
+                                            let s_in = if k_cfg.enabled && src_channels >= 2 {
+                                                if c == 0 { kl } else if c == 1 { kr } else { raw }
+                                            } else {
+                                                raw
+                                            };
+                                            let s = eq_proc.process(&eq_cfg, rate, src_channels, c, s_in);
                                             pcm.push(s * gain);
                                         }
                                     }
@@ -1152,6 +1205,7 @@ mod tests {
             Arc::new(AtomicU8::new(1)),
             browser_tx,
             eq,
+            Arc::new(std::sync::RwLock::new(crate::karaoke::KaraokeCfg::default())),
         )
         .unwrap();
         // 4 frames stereo, gen courante
@@ -1219,6 +1273,7 @@ mod tests {
                 bands: Vec::new(),
                 version: 0,
             })),
+            Arc::new(std::sync::RwLock::new(crate::karaoke::KaraokeCfg::default())),
         )
         .unwrap();
         prod.try_push(Chunk {
