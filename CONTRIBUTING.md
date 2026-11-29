@@ -26,8 +26,10 @@ cargo install cocogitto cargo-llvm-cov   # outils de CI en local (optionnel)
 
 1. Choisissez un ticket sur le [kanban](docs/BOARD.md) (labels `good first issue` / `help wanted` pour démarrer).
 2. Créez une branche nommée `type/court-desc` : `feat/lecture-smb`, `fix/seek-dsd`, `docs/api`...
+   - **Refacto = branche dédiée** `refactor/<scope>` (ex. `refactor/ui-vues`), jamais directement sur `main`.
 3. **TDD** : écrivez le test qui échoue, puis le code qui le fait passer (red → green → refactor).
    - Tout nouveau code logique dans `auris-core`, `auris-sources`, `auris-player`, `auris-library`, `auris-web`, `auris-updater` doit arriver **avec** ses tests (`#[cfg(test)]` ou `tests/`).
+   - **Refacto sans régression** : extraire la logique pure dans un module testable, le couvrir par des tests unitaires, puis déplacer le code ; les tests de non-régression (unitaires + e2e UI) doivent passer **avant et après** chaque commit. Exemples de référence : `crates/auris-player/src/queue.rs`, `crates/auris-web/src/util.rs`, `ui/src/player.ts`, `ui/src/queue.ts`.
    - `cargo test` doit être vert sur votre branche, sans exception.
 4. Ouvrez une PR vers `main` (voir `.github/PULL_REQUEST_TEMPLATE.md`).
 
@@ -60,8 +62,13 @@ les versions.
 - `cargo fmt --check` et `cargo clippy --all-targets -- -D warnings` doivent passer (CI).
 - **Couverture** : `cargo llvm-cov --lcov --output-path lcov.info` ; minimum **60 %**
   sur les crates non-UI, objectif 80 % sur `auris-core`. La CI publie le rapport en
-  artifact et commente la PR.
+  artifact, commente la PR, et **fait échouer le job sous le seuil** (`--fail-under-lines`).
 - UI (`ui/`) : tests Vitest pour la logique d'état (lecteur, WebSocket) ; `npm test`.
+  Couverture UI avec seuil en CI : `npm run test:coverage` (vitest, provider v8).
+- **Tests e2e (BDD)** : `ui/e2e/*.spec.ts` écrits en `test.step("Given … / When … / Then …")`
+  Playwright, en français — lisibles sans outillage `.feature`. On adopte Cucumber /
+  playwright-bdd **uniquement** si des profils non-devs doivent éditer des scénarios
+  `.feature` (décision actuelle : non). Lancer : `npm run test:e2e` (backend mock embarqué).
 
 ## 5. Revue
 
