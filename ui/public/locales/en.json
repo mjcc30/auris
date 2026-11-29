@@ -411,5 +411,6 @@
   "Fichier": "File",
   "Statut": "Status",
   "Taille inconnue": "Unknown size",
-  "Aucun téléchargement. Depuis le menu ⋮ d'un morceau en ligne, choisissez « Télécharger hors-ligne ».": "No downloads yet. From the ⋮ menu of an online track, choose \"Download for offline\"."
+  "Aucun téléchargement. Depuis le menu ⋮ d'un morceau en ligne, choisissez « Télécharger hors-ligne ».": "No downloads yet. From the ⋮ menu of an online track, choose \"Download for offline\".",
+  "Débit effectif": "Effective bitrate"
 }

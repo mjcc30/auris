@@ -24,6 +24,24 @@ export function fmtFormat(f: AudioFormat): string {
   return [f.kind, sr, bits, ch].filter(Boolean).join(" · ");
 }
 
+/// Débit PCM réel décodé, « honest lossless » (#123) :
+/// « 4608 kbps (FLAC 96 kHz/24 bits) », « 1411 kbps (FLAC 44.1 kHz/16 bits) » ;
+/// pour le DSD, l'équivalent kbps : « 5645 kbps (DSD64) ».
+export function fmtPcmKbps(f: AudioFormat | null | undefined): string | null {
+  if (!f || !f.sample_rate) return null;
+  const ch = f.channels ?? 2;
+  if (f.kind === "dsd") {
+    // sample_rate DSD en Hz (44100*64*n) : DSD64 -> 2822400 Hz
+    const mult = Math.round(f.sample_rate / 44100);
+    const kbps = Math.round((f.sample_rate * ch) / 1000);
+    return mult > 0 ? `${kbps} kbps (DSD${mult})` : `${kbps} kbps (DSD)`;
+  }
+  if (!f.bits) return null;
+  const kbps = Math.round((f.sample_rate * f.bits * ch) / 1000);
+  const khz = (f.sample_rate / 1000).toFixed(1).replace(/\.0$/, "");
+  return `${kbps} kbps (${f.kind.toUpperCase()} ${khz} kHz/${f.bits} bits)`;
+}
+
 /// Cycle du bouton répéter : off → all → one → off.
 export function nextRepeatMode(mode: PlayerState["repeat"]): PlayerState["repeat"] {
   return mode === "off" ? "all" : mode === "all" ? "one" : "off";
