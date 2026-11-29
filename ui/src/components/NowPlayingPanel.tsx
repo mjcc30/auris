@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, fmtTime, type InfosResponse, type LyricsResponse, type Track } from "../api";
 import { Icon } from "../Icon";
 import { t } from "../i18n";
-import { fmtFormat } from "../player";
+import { fmtFormat, fmtPcmKbps } from "../player";
 import type { NpTab } from "../views/types";
 
 export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = false, streamTitle = null }: {
@@ -117,6 +117,7 @@ export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = fal
               </p>
               {(() => {
                 const rows: [string, string | null][] = [
+                  [t("Débit effectif"), fmtPcmKbps(track.format)],
                   [t("Compositeur"), infos.composer],
                   [t("Producteur"), infos.producer],
                   [t("Label"), infos.label ?? infos.album_info?.label ?? null],

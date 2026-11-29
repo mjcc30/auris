@@ -1,7 +1,7 @@
 import { Icon } from "../Icon";
 import { api, fmtTime, type PlayerState, type SignalPath } from "../api";
 import { t } from "../i18n";
-import { fmtFormat, liveOverride } from "../player";
+import { fmtFormat, fmtPcmKbps, liveOverride } from "../player";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 /// Mode affichage plein écran « de loin » pour écran HDMI (#42) :
@@ -87,7 +87,7 @@ export function SignalPathModal({ onClose, onOpenSettings }: { onClose: () => vo
     : null;
   const stages: { label: string; detail: string; on: boolean }[] = !sp ? [] : [
     { label: t("Source"), detail: sp.live ? `Radio web — ${sp.uri}` : sp.uri, on: true },
-    { label: t("Format natif"), detail: fmt ? fmtFormat(fmt) : "—", on: fmt != null },
+    { label: t("Format natif"), detail: fmt ? [fmtFormat(fmt), fmtPcmKbps(fmt)].filter(Boolean).join(" · ") : "—", on: fmt != null },
     { label: t("Bit-perfect"), detail: sp.resampling ? t("Rééchantillonnage autorisé vers la cadence de la sortie") : t("Aucun rééchantillonnage — flux bit-perfect"), on: !sp.resampling },
     ...(sp.format_kind === "dsd" ? [{ label: "DSD", detail: sp.dsd_mode === "dop" ? "DSD over PCM (DoP) vers le DAC" : "DSD converti en PCM haute fréquence", on: true }] : []),
     ...(sp.output_mode === "local" ? [{ label: t("WASAPI exclusif"), detail: sp.exclusive ? t("Actif — le flux prend le DAC en exclusif") : t("Inactif — mode partagé"), on: sp.exclusive }] : []),

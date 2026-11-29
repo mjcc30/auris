@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { fmtFormat, fmtPlaytime, liveOverride, nextRepeatMode, progressPct } from "./player";
+import { fmtFormat, fmtPcmKbps, fmtPlaytime, liveOverride, nextRepeatMode, progressPct } from "./player";
 
 describe("fmtPlaytime", () => {
   it("formate en h:mm:ss avec zéros devant", () => {
@@ -73,5 +73,30 @@ describe("progressPct", () => {
     expect(progressPct(10, -1)).toBe(0);
     expect(progressPct(10, NaN)).toBe(0);
     expect(progressPct(10, 100, true)).toBe(0);
+  });
+});
+
+describe("fmtPcmKbps (#123 honest lossless)", () => {
+  it("calcule le débit PCM stéréo réel", () => {
+    expect(fmtPcmKbps({ kind: "flac", sample_rate: 44100, bits: 16, channels: 2 })).toBe("1411 kbps (FLAC 44.1 kHz/16 bits)");
+    expect(fmtPcmKbps({ kind: "flac", sample_rate: 96000, bits: 24, channels: 2 })).toBe("4608 kbps (FLAC 96 kHz/24 bits)");
+    expect(fmtPcmKbps({ kind: "wav", sample_rate: 192000, bits: 24, channels: 2 })).toBe("9216 kbps (WAV 192 kHz/24 bits)");
+  });
+
+  it("prend en compte les canaux au-delà du stéréo", () => {
+    expect(fmtPcmKbps({ kind: "flac", sample_rate: 48000, bits: 24, channels: 6 })).toBe("6912 kbps (FLAC 48 kHz/24 bits)");
+  });
+
+  it("donne l'équivalent kbps pour le DSD", () => {
+    expect(fmtPcmKbps({ kind: "dsd", sample_rate: 2822400, bits: 1, channels: 2 })).toBe("5645 kbps (DSD64)");
+    expect(fmtPcmKbps({ kind: "dsd", sample_rate: 5644800, channels: 2 })).toBe("11290 kbps (DSD128)");
+    expect(fmtPcmKbps({ kind: "dsd", sample_rate: 11289600, channels: 2 })).toBe("22579 kbps (DSD256)");
+  });
+
+  it("retourne null sans fréquence ou sans profondeur", () => {
+    expect(fmtPcmKbps(null)).toBeNull();
+    expect(fmtPcmKbps(undefined)).toBeNull();
+    expect(fmtPcmKbps({ kind: "mp3" })).toBeNull();
+    expect(fmtPcmKbps({ kind: "aac", sample_rate: 44100, channels: 2 })).toBeNull();
   });
 });
