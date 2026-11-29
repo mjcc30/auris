@@ -1,14 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import { api, fmtTime, type InfosResponse, type LyricsResponse, type Track } from "../api";
 import { Icon } from "../Icon";
+import { Switch } from "./Switch";
 import { t } from "../i18n";
 import { fmtFormat, fmtPcmKbps } from "../player";
 import type { NpTab } from "../views/types";
 
-export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = false, streamTitle = null }: {
+export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = false, streamTitle = null, karaoke = false, karaokeIntensity = 70, onKaraoke, onKaraokeIntensity }: {
   track: Track; pos: number; tab: NpTab; setTab: (t: NpTab) => void; onClose: () => void;
   /** Flux live (webradio/podcast) : pas de paroles ni de fiche piste (#90). */
   isLive?: boolean; streamTitle?: string | null;
+  /** Mode karaoké « Sing » (#119) : atténue la voix lead en DSP local. */
+  karaoke?: boolean; karaokeIntensity?: number;
+  onKaraoke?: (v: boolean) => void; onKaraokeIntensity?: (v: number) => void;
 }) {
   const [lyrics, setLyrics] = useState<LyricsResponse | null>(null);
   const [infos, setInfos] = useState<InfosResponse | null>(null);
@@ -80,6 +84,24 @@ export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = fal
         )}
         {tab === "infos" && (
           <div className="np-infos">
+            {onKaraoke && (
+              <>
+                <div className="np-h" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                  <span>{t("Karaoké « Sing »")}</span>
+                  <Switch checked={karaoke} label="karaoké" onChange={onKaraoke} />
+                </div>
+                {karaoke && onKaraokeIntensity && (
+                  <div className="range-ctrl" style={{ margin: "6px 0 10px" }}>
+                    <input type="range" min={0} max={100} value={karaokeIntensity} aria-label={t("Intensité karaoké")}
+                      onChange={(e) => onKaraokeIntensity(Number(e.target.value))} />
+                    <span className="vol">{karaokeIntensity}%</span>
+                  </div>
+                )}
+                <p className="np-muted" style={{ marginTop: karaoke ? 0 : 6 }}>
+                  {t("Voix lead atténuée en DSP local — OFF = bit-perfect, aucun resampling")}
+                </p>
+              </>
+            )}
             {isLive && (
               <>
                 <div className="np-h">{t("Radio web")}</div>

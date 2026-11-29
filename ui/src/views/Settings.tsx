@@ -301,6 +301,16 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, se
             <Switch checked={p.skip_ai} label="skip_ai" onChange={(v) => setPlayback("skip_ai", v)} />
           </SetRow>
         ),
+        <SetRow key="karaoke" label={t("Karaoké « Sing »")} desc={t("Atténue la voix lead (canal central) en DSP local — désactivé = bit-perfect, aucun resampling")}>
+          <Switch checked={p.karaoke} label="karaoké" onChange={(v) => setPlayback("karaoke", v)} />
+          {p.karaoke && (
+            <div className="range-ctrl">
+              <input type="range" min={0} max={100} value={p.karaoke_intensity} aria-label={t("Intensité karaoké")}
+                onChange={(e) => setPlayback("karaoke_intensity", Number(e.target.value))} />
+              <span className="vol">{p.karaoke_intensity}%</span>
+            </div>
+          )}
+        </SetRow>,
         show("Rééchantillonnage", "Autoriser la conversion de fréquence d'échantillonnage") && (
           <SetRow key="resampling" label="Rééchantillonnage" desc="Désactivé = bit-perfect, aucun resample (recommandé)">
             <Switch checked={p.resampling} label="rééchantillonnage" onChange={(v) => setPlayback("resampling", v)} />
