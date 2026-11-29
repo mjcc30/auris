@@ -416,5 +416,9 @@
   "Skip auto des pistes IA": "Auto-skip AI tracks",
   "Saute automatiquement les pistes avec le badge IA": "Automatically skips tracks with the AI badge",
   "Saute automatiquement les pistes détectées comme générées par IA (badge IA, heuristique sur le titre)": "Automatically skips tracks detected as AI-generated (AI badge, title heuristic)",
-  "Piste générée par IA (détection heuristique sur le titre)": "AI-generated track (title heuristic)"
+  "Piste générée par IA (détection heuristique sur le titre)": "AI-generated track (title heuristic)",
+  "Jamais testée": "Never probed",
+  "Tester la source": "Test source",
+  "Vérification périodique des sources": "Periodic source health check",
+  "Sonde de santé toutes les 30 min (latence + lecture d'un extrait), pastille dans la page Sources": "Health probe every 30 min (latency + excerpt read), badge on the Sources page"
 }

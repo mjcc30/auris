@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 
-use auris_core::{AurisError, BrowseEntry, Result, Source, SourceKind};
+use auris_core::{AurisError, BrowseEntry, Result, Source, SourceHealth, SourceKind};
 
 use crate::http::HttpSource;
 use crate::local::{LocalSource, UsbSource};
@@ -17,6 +17,11 @@ use crate::{resolve_uri, SeekRead, SourceBackend, UriRef};
 /// Durée de validité du cache de découverte SSDP (évite un M-SEARCH à chaque
 /// navigation dans un dossier UPnP).
 const UPNP_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Délai maximal d'une sonde de santé d'une source (#117).
+const PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+/// Octets lus sur l'extrait de lecture pendant une sonde (#117).
+const PROBE_READ_BYTES: usize = 256 * 1024;
 
 pub struct SourcesManager {
     sources: RwLock<Vec<Source>>,
@@ -141,6 +146,110 @@ impl SourcesManager {
             .ok_or_else(|| AurisError::SourceNotFound(id.to_string()))?;
         src.enabled = enabled;
         Ok(())
+    }
+
+    /// Déplace une source dans l'ordre des sources (dir = -1 monte, +1 descend).
+    /// L'ordre sert de priorité d'essai quand plusieurs sources sont candidates (#117).
+    /// No-op si la source est déjà en haut/bas.
+    pub fn move_source(&self, id: &str, dir: i32) -> Result<()> {
+        let mut s = self.sources.write().unwrap();
+        let pos = s
+            .iter()
+            .position(|x| x.id == id)
+            .ok_or_else(|| AurisError::SourceNotFound(id.to_string()))?;
+        let new_pos = pos as i64 + dir as i64;
+        if new_pos < 0 || new_pos as usize >= s.len() {
+            return Ok(());
+        }
+        let src = s.remove(pos);
+        s.insert(new_pos as usize, src);
+        Ok(())
+    }
+
+    /// Sonde de santé d'une source (#117) : liste la racine (`src://id/`), puis
+    /// ouvre le premier fichier audio trouvé et lit jusqu'à 256 KiB. Toute
+    /// erreur (délai dépassé, IO) devient un `SourceHealth { ok: false }`.
+    pub async fn probe(&self, id: &str) -> SourceHealth {
+        use std::io::Read as _;
+        let checked_at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let fail = |detail: String, latency_ms: Option<u64>| SourceHealth {
+            source_id: id.to_string(),
+            ok: false,
+            latency_ms,
+            bytes_read: None,
+            detail,
+            checked_at,
+        };
+        let src = match self.get(id) {
+            Some(s) => s,
+            None => return fail("source inconnue".into(), None),
+        };
+        if !src.enabled {
+            return fail("source désactivée".into(), None);
+        }
+        let start = std::time::Instant::now();
+        let root_uri = format!("src://{id}/");
+        let entries = match tokio::time::timeout(PROBE_TIMEOUT, self.browse(&root_uri)).await {
+            Err(_) => {
+                return fail(
+                    format!(
+                        "listing racine: délai de {} s dépassé",
+                        PROBE_TIMEOUT.as_secs()
+                    ),
+                    None,
+                )
+            }
+            Ok(Err(e)) => return fail(format!("listing racine: {e}"), None),
+            Ok(Ok(e)) => e,
+        };
+        let latency_ms = Some(start.elapsed().as_millis() as u64);
+        let Some(audio) = entries.iter().find(|e| e.is_audio && !e.is_dir) else {
+            return SourceHealth {
+                source_id: id.to_string(),
+                ok: true,
+                latency_ms,
+                bytes_read: None,
+                detail: "listing OK, aucun fichier audio à la racine".into(),
+                checked_at,
+            };
+        };
+        let read = async {
+            let mut reader = self.open_uri(&audio.uri).await?;
+            let mut buf = vec![0u8; 64 * 1024];
+            let mut total = 0u64;
+            loop {
+                let n = reader.read(&mut buf)?;
+                if n == 0 {
+                    break;
+                }
+                total += n as u64;
+                if total >= PROBE_READ_BYTES as u64 {
+                    break;
+                }
+            }
+            Ok::<u64, AurisError>(total)
+        };
+        match tokio::time::timeout(PROBE_TIMEOUT, read).await {
+            Err(_) => fail(
+                format!(
+                    "lecture extrait: délai de {} s dépassé",
+                    PROBE_TIMEOUT.as_secs()
+                ),
+                latency_ms,
+            ),
+            Ok(Err(e)) => fail(format!("lecture extrait: {e}"), latency_ms),
+            Ok(Ok(total)) => SourceHealth {
+                source_id: id.to_string(),
+                ok: true,
+                latency_ms,
+                bytes_read: Some(total),
+                detail: format!("OK, {total} octets lus sur « {} »", audio.name),
+                checked_at,
+            },
+        }
     }
 
     pub fn backend(&self, id: &str) -> Option<Arc<dyn SourceBackend>> {
@@ -377,5 +486,53 @@ impl SourcesManager {
     /// Chemin relatif d'un URI src:// par rapport a une racine de dossier.
     pub fn rel_join(dir: &str, name: &str) -> String {
         join_rel(dir, name)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mgr_with(names: &[&str]) -> SourcesManager {
+        let sources: Vec<Source> = names
+            .iter()
+            .map(|n| {
+                let mut s = Source::new_local(n, "/tmp");
+                s.id = n.to_string();
+                s
+            })
+            .collect();
+        SourcesManager::new(sources).unwrap()
+    }
+
+    #[test]
+    fn move_source_reordonne() {
+        let m = mgr_with(&["a", "b", "c"]);
+        m.move_source("c", -1).unwrap();
+        let ids: Vec<String> = m.list().iter().map(|s| s.id.clone()).collect();
+        assert_eq!(ids, vec!["a", "c", "b"]);
+        m.move_source("a", -1).unwrap(); // déjà en haut : no-op
+        let ids: Vec<String> = m.list().iter().map(|s| s.id.clone()).collect();
+        assert_eq!(ids, vec!["a", "c", "b"]);
+        m.move_source("a", 1).unwrap();
+        let ids: Vec<String> = m.list().iter().map(|s| s.id.clone()).collect();
+        assert_eq!(ids, vec!["c", "a", "b"]);
+        m.move_source("b", 1).unwrap(); // déjà en bas : no-op
+        let ids: Vec<String> = m.list().iter().map(|s| s.id.clone()).collect();
+        assert_eq!(ids, vec!["c", "a", "b"]);
+        assert!(m.move_source("zzz", 1).is_err());
+    }
+
+    #[tokio::test]
+    async fn probe_source_inconnue_ou_desactivee() {
+        let m = mgr_with(&["a"]);
+        let h = m.probe("inconnue").await;
+        assert!(!h.ok);
+        assert_eq!(h.detail, "source inconnue");
+        m.set_enabled("a", false).unwrap();
+        let h = m.probe("a").await;
+        assert!(!h.ok);
+        assert_eq!(h.detail, "source désactivée");
+        assert!(h.latency_ms.is_none());
     }
 }

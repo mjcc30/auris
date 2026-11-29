@@ -25,7 +25,7 @@ use auris_core::{
     lyrics, read_zip, search_semantic, Alarm, AlarmState, AurisError, BrowseEntry, FavKind,
     Favorites, HistoryEntry, LibraryStats, OutputMode, PinKind, Pins, PlayStatus, Playlist,
     RadioEntry, RepeatMode, SearchGroup, SearchResults, Settings, ShareKind, ShareLink, SmartRules,
-    Source, Track, WsEvent, ZipWriter,
+    Source, SourceHealth, Track, WsEvent, ZipWriter,
 };
 use auris_library::Library;
 use auris_player::{
@@ -55,6 +55,7 @@ pub mod recorder;
 pub mod ripcd;
 pub mod signal_path;
 pub mod socketio;
+pub mod source_health;
 pub mod spotify;
 pub mod subsonic;
 mod util;
@@ -133,6 +134,8 @@ pub struct AppState {
     /// Enregistrement des webradios « comme à l'ancienne » (#101).
     pub recorder: Arc<recorder::RecorderHub>,
     pub downloads: Arc<downloads::DownloadsHub>,
+    /// Dernières sondes de santé des sources (#117).
+    pub health: Arc<source_health::HealthHub>,
     /// Spotify Connect via librespot (#24).
     pub spotify: Arc<spotify::SpotHub>,
     /// Sessions de login (id -> expiration) pour le token d'accès optionnel (#97).
@@ -177,6 +180,7 @@ impl AppState {
             ripcd: ripcd::RipCdHub::new(),
             recorder: recorder::RecorderHub::new(),
             downloads: Arc::new(downloads::DownloadsHub::new(&data_dir)),
+            health: Arc::new(source_health::HealthHub::new(&data_dir)),
             spotify: spotify::SpotHub::new(),
             sessions: Arc::new(RwLock::new(HashMap::new())),
             data_dir,
@@ -493,6 +497,9 @@ pub fn router(state: AppState) -> Router {
             "/api/sources/{id}",
             delete(delete_source).patch(patch_source).put(put_source),
         )
+        .route("/api/sources/health", get(get_source_health))
+        .route("/api/sources/{id}/probe", post(probe_source))
+        .route("/api/sources/{id}/move", post(move_source))
         .route("/api/browse", get(get_browse))
         .route("/api/browse/tree", get(get_browse_tree))
         .route("/api/browse/cover", get(get_browse_cover))
@@ -1746,8 +1753,45 @@ async fn delete_source(
     Path(id): Path<String>,
 ) -> ApiResult<Json<serde_json::Value>> {
     s.sources.remove(&id)?;
+    s.health.forget(&id);
     s.persist_sources();
     Ok(Json(serde_json::json!({ "removed": id })))
+}
+
+/// `GET /api/sources/health` — dernières sondes de santé connues (#117).
+async fn get_source_health(State(s): State<AppState>) -> Json<Vec<SourceHealth>> {
+    Json(s.health.list())
+}
+
+/// `POST /api/sources/{id}/probe` — sonde immédiate d'une source (#117) :
+/// listing de la racine + lecture d'un extrait, résultat persisté.
+async fn probe_source(
+    State(s): State<AppState>,
+    Path(id): Path<String>,
+) -> ApiResult<Json<SourceHealth>> {
+    let sources = s.sources.clone();
+    let handle = tokio::runtime::Handle::current();
+    let h = offload_io(move || Ok(handle.block_on(sources.probe(&id)))).await?;
+    s.health.record(h.clone());
+    Ok(Json(h))
+}
+
+#[derive(Deserialize)]
+struct MoveBody {
+    /// -1 = monte, +1 = descend dans l'ordre des sources (#117).
+    dir: i32,
+}
+
+/// `POST /api/sources/{id}/move` — réordonne les sources (priorité d'essai, #117).
+async fn move_source(
+    State(s): State<AppState>,
+    Path(id): Path<String>,
+    Json(b): Json<MoveBody>,
+) -> ApiResult<Json<serde_json::Value>> {
+    s.sources.move_source(&id, b.dir)?;
+    s.persist_sources();
+    let order: Vec<String> = s.sources.list().iter().map(|x| x.id.clone()).collect();
+    Ok(Json(serde_json::json!({ "id": id, "order": order })))
 }
 async fn put_source(
     State(s): State<AppState>,

@@ -248,6 +248,7 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
         ripcd,
         recorder: auris_web::recorder::RecorderHub::new(),
         downloads: Arc::new(auris_web::downloads::DownloadsHub::new(&data_dir)),
+        health: Arc::new(auris_web::source_health::HealthHub::new(&data_dir)),
         spotify: auris_web::spotify::SpotHub::new(),
         sessions: Arc::new(RwLock::new(std::collections::HashMap::new())),
     };
@@ -263,6 +264,48 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
         tokio::spawn(async move {
             if let Err(e) = st.spotify.start(&st).await {
                 tracing::warn!("Spotify Connect: démarrage auto impossible: {e}");
+            }
+        });
+    }
+
+    // Sonde périodique de santé des sources (#117) : toutes les 30 min, uniquement
+    // si activé dans Réglages > Sources (relu à chaque cycle, modifiable à chaud).
+    {
+        let st = state.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+                if !st.settings.read().unwrap().sources.health_check {
+                    continue;
+                }
+                let sources = st.sources.clone();
+                for src in sources.list().into_iter().filter(|s| s.enabled) {
+                    let id = src.id.clone();
+                    let name = src.name.clone();
+                    let probe = sources.clone();
+                    let handle = tokio::runtime::Handle::current();
+                    let h = match tokio::task::spawn_blocking(move || {
+                        handle.block_on(probe.probe(&id))
+                    })
+                    .await
+                    {
+                        Ok(h) => h,
+                        Err(e) => {
+                            tracing::warn!("sonde source « {name} » interrompue: {e}");
+                            continue;
+                        }
+                    };
+                    if h.ok {
+                        tracing::debug!(
+                            "sonde source « {name} » OK ({} ms)",
+                            h.latency_ms.unwrap_or(0)
+                        );
+                    } else {
+                        tracing::warn!("sonde source « {name} » HS: {}", h.detail);
+                    }
+                    st.health.record(h);
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(30 * 60)).await;
             }
         });
     }
