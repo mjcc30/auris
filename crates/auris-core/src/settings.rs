@@ -266,6 +266,18 @@ pub struct ListenBrainzSettings {
     pub base_url: Option<String>,
 }
 
+/// Réglages Discord Rich Presence — #115.
+/// Affiche la lecture en cours dans le profil Discord via l'IPC local
+/// (aucun compte Discord requis côté serveur ; l'app est enregistrée sur
+/// <https://discord.com/developers/applications> pour obtenir le client_id).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct DiscordSettings {
+    pub enabled: bool,
+    /// Client ID de l'application Discord (18-20 chiffres).
+    pub client_id: String,
+}
+
 /// Réglages Spotify Connect (librespot en processus enfant) — #24.
 /// Auris apparaît comme enceinte dans l'app Spotify ; le flux est fourni
 /// par Spotify au client authentifié (aucun DRM contourné).
@@ -406,6 +418,7 @@ pub struct Settings {
     pub sources: SourcesSettings,
     pub lastfm: LastfmSettings,
     pub listenbrainz: ListenBrainzSettings,
+    pub discord: DiscordSettings,
     pub musicbrainz: MusicBrainzSettings,
     pub spotify: SpotifySettings,
     pub camilla: CamillaSettings,

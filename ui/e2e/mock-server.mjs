@@ -98,6 +98,7 @@ const settings = {
   sources: {},
   lastfm: {},
   listenbrainz: {},
+  discord: {},
   musicbrainz: {},
   spotify: {},
   camilla: {},

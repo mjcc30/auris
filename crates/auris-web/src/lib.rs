@@ -38,6 +38,7 @@ mod artistinfo;
 mod artwork;
 mod auth;
 mod camilla;
+mod discord;
 mod dlna_renderer;
 mod lastfm;
 mod listenbrainz;
@@ -594,6 +595,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/lastfm/token", post(post_lastfm_token))
         .route("/api/lastfm/session", post(post_lastfm_session))
         .route("/api/listenbrainz/test", post(post_listenbrainz_test))
+        .route("/api/discord/test", post(post_discord_test))
         .route("/api/listens/stats", get(get_listen_stats))
         .route("/api/alarms", get(get_alarms))
         .route("/api/shares", get(get_shares).post(post_share))
@@ -720,6 +722,8 @@ pub async fn serve(state: AppState, addr: SocketAddr) -> anyhow::Result<()> {
     }
     // tâche de fond : scrobble Last.fm + now-playing (#26)
     lastfm::spawn_scrobbler(state.clone());
+    // tâche de fond : Discord Rich Presence (#115)
+    discord::spawn_rp(state.clone());
     // tâche de fond : minuterie de sommeil + réveil (vérification 1x/s)
     tokio::spawn(async move {
         loop {
@@ -2249,6 +2253,13 @@ async fn post_listenbrainz_test(State(s): State<AppState>) -> ApiResult<Json<ser
     let c = listenbrainz::ListenBrainzClient::new(&cfg);
     let user = c.validate_token().await.map_err(AurisError::other)?;
     Ok(Json(serde_json::json!({ "ok": true, "user": user })))
+}
+
+/// POST /api/discord/test — handshake IPC Discord avec le client_id réglé (#115).
+async fn post_discord_test(State(s): State<AppState>) -> ApiResult<Json<serde_json::Value>> {
+    let cfg = discord::discord_cfg(&s);
+    let r = discord::test(&cfg).await.map_err(AurisError::other)?;
+    Ok(Json(r))
 }
 
 /// `GET /api/listens/stats?period=7d|30d|365d|all&limit=10` — top écoutes
