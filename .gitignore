@@ -5,6 +5,9 @@
 # UI
 ui/node_modules/
 ui/dist/assets/  # rebuild par la CI ; seul l'index placeholder est commité
+ui/playwright-report/
+ui/test-results/
+ui/blob-report/
 
 # secrets / local
 token.txt
