@@ -814,6 +814,12 @@ export interface ListenBrainzSettings {
   base_url: string | null;
 }
 
+/** Réglages Discord Rich Presence (#115) : lecture en cours affichée sur le profil Discord. */
+export interface DiscordSettings {
+  enabled: boolean;
+  client_id: string;
+}
+
 /** Stats d'écoute (#108) : top titres/artistes/albums sur une période. */
 export interface ListenStats {
   period: string;
@@ -872,6 +878,7 @@ export interface Settings {
   sources: SourcesSettings;
   lastfm: LastfmSettings;
   listenbrainz: ListenBrainzSettings;
+  discord: DiscordSettings;
   musicbrainz: MusicBrainzSettings;
   spotify: SpotifySettings;
   camilla: CamillaSettings;
@@ -1200,6 +1207,7 @@ export const api = {
   lastfmToken: () => req<{ token: string; auth_url: string }>("/api/lastfm/token", post({})),
   lastfmSession: (token: string) => req<{ session_key: string; name: string }>("/api/lastfm/session", post({ token })),
   listenbrainzTest: () => req<{ ok: boolean; user: string | null }>("/api/listenbrainz/test", post({})),
+  discordTest: () => req<{ ok: boolean; detail: string | null }>("/api/discord/test", post({})),
   listenStats: (period: "7d" | "30d" | "365d" | "all", limit = 10) =>
     req<ListenStats>(`/api/listens/stats?period=${period}&limit=${limit}`),
   reboot: () => req<unknown>("/api/system/reboot", post({})),

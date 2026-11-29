@@ -344,6 +344,7 @@
   "{count} écoute": "{count} listen",
   "{count} écoutes": "{count} listens",
   "ListenBrainz": "ListenBrainz",
+  "Discord": "Discord",
   "Scrobble automatique vers ListenBrainz (serveur public ou auto-hébergé)": "Automatic scrobbling to ListenBrainz (public server or self-hosted)",
   "Chaque morceau écouté au-delà du seuil (50 % ou 4 min) est envoyé à ListenBrainz (#108)": "Every track played past the threshold (50% or 4 min) is sent to ListenBrainz (#108)",
   "Token ListenBrainz": "ListenBrainz token",
