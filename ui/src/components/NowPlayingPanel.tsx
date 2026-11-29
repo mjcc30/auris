@@ -1,0 +1,189 @@
+import { useEffect, useRef, useState } from "react";
+import { api, fmtTime, type InfosResponse, type LyricsResponse, type Track } from "../api";
+import { Icon } from "../Icon";
+import { t } from "../i18n";
+import { fmtFormat } from "../player";
+import type { NpTab } from "../views/types";
+
+export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = false, streamTitle = null }: {
+  track: Track; pos: number; tab: NpTab; setTab: (t: NpTab) => void; onClose: () => void;
+  /** Flux live (webradio/podcast) : pas de paroles ni de fiche piste (#90). */
+  isLive?: boolean; streamTitle?: string | null;
+}) {
+  const [lyrics, setLyrics] = useState<LyricsResponse | null>(null);
+  const [infos, setInfos] = useState<InfosResponse | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const activeRef = useRef<HTMLDivElement | null>(null);
+  // Recharge les paroles + infos à chaque changement de piste (pas pour un flux live).
+  useEffect(() => {
+    setLyrics(null);
+    setInfos(null);
+    setErr(null);
+    if (isLive) return;
+    let dead = false;
+    api.lyrics(track.id)
+      .then((l) => { if (!dead) setLyrics(l); })
+      .catch((e) => { if (!dead) setErr(e instanceof Error ? e.message : String(e)); });
+    api.infos(track.id)
+      .then((i) => { if (!dead) setInfos(i); })
+      .catch(() => { /* les infos sont best-effort */ });
+    return () => { dead = true; };
+  }, [track.id, isLive]);
+
+  // Un flux live n'a pas d'onglet Paroles : on retombe sur l'onglet radio.
+  useEffect(() => {
+    if (isLive && tab === "lyrics") setTab("cover");
+  }, [isLive, tab, setTab]);
+
+  const synced = lyrics?.synced ?? [];
+  // Dernière ligne dont le timestamp est <= la position courante.
+  let activeIdx = -1;
+  for (let i = 0; i < synced.length; i++) {
+    if (synced[i][0] <= pos + 0.05) activeIdx = i;
+    else break;
+  }
+  useEffect(() => {
+    activeRef.current?.scrollIntoView({ block: "center" });
+  }, [activeIdx]);
+
+  const tabs: [NpTab, string][] = isLive
+    ? [["cover", t("Radio")], ["infos", t("Infos")]]
+    : [["cover", "Pochette"], ["infos", "Infos"], ["lyrics", "Paroles"]];
+  return (
+    <aside className="np-panel">
+      <div className="np-tabs">
+        {tabs.map(([t, label]) => (
+          <button key={t} className={`np-tab ${tab === t ? "active" : ""}`} onClick={() => setTab(t)}>{label}</button>
+        ))}
+        <button className="np-close" title="Fermer" onClick={onClose}><Icon name="close" size={18} /></button>
+      </div>
+      <div className="np-body">
+        {tab === "cover" && (
+          <div className="np-cover-wrap">
+            <div className={`np-cover ${isLive ? "radio" : ""}`}>
+              {isLive
+                ? <Icon name="radio" size={72} />
+                : track.has_cover ? <img src={api.coverUrl(track.id)} alt="" /> : <Icon name="note" size={64} />}
+            </div>
+            <div className="np-title">{track.title}</div>
+            <div className="np-artist">{isLive ? t("Radio web") : track.artist}</div>
+            <div className="np-album">{isLive ? track.uri : track.album}</div>
+            <div className="np-badges">
+              {isLive && <span className="pill live">{t("EN DIRECT")}</span>}
+              {isLive && streamTitle && <span className="badge">{streamTitle}</span>}
+              {track.format && <span className="badge">{fmtFormat(track.format)}</span>}
+              {!isLive && track.year != null && <span className="badge">{track.year}</span>}
+              {!isLive && track.genre && <span className="badge">{track.genre}</span>}
+            </div>
+          </div>
+        )}
+        {tab === "infos" && (
+          <div className="np-infos">
+            {isLive && (
+              <>
+                <div className="np-h">{t("Radio web")}</div>
+                <p className="np-text">{track.title}</p>
+                <div className="np-h">{t("Flux")}</div>
+                <p className="np-text" style={{ wordBreak: "break-all" }}>{track.uri}</p>
+                <div className="np-h">{t("En cours de lecture")}</div>
+                <p className="np-text">{streamTitle ?? t("—")}</p>
+                <div className="np-badges" style={{ justifyContent: "flex-start", marginTop: 10 }}>
+                  <span className="pill live">{t("EN DIRECT")}</span>
+                  {track.format && <span className="badge">{fmtFormat(track.format)}</span>}
+                </div>
+              </>
+            )}
+            {!isLive && !infos && !err && <div className="np-muted">Chargement…</div>}
+            {!isLive && err && <div className="np-muted">{err}</div>}
+            {infos && !isLive && (<>
+              {infos.bio && (<>
+                <div className="np-h">{infos.album_artist}</div>
+                <p className="np-text">{infos.bio}</p>
+              </>)}
+              {infos.album_info && (<>
+                <div className="np-h">L'album</div>
+                <p className="np-text">
+                  {infos.album_info.title} — {infos.album_info.artist}
+                  {infos.album_info.year != null ? `, ${infos.album_info.year}` : ""}
+                  {` · ${infos.album_info.track_count} pistes · ${fmtTime(infos.album_info.duration_secs)}`}
+                </p>
+              </>)}
+              <div className="np-h">Cette piste</div>
+              <p className="np-text">
+                {track.title}
+                {track.track_number != null ? ` · piste ${track.track_number}${track.disc_number != null ? ` (disque ${track.disc_number})` : ""}` : ""}
+                {track.duration_secs != null ? ` · ${fmtTime(track.duration_secs)}` : ""}
+                {track.format ? ` · ${fmtFormat(track.format)}` : ""}
+              </p>
+              {(() => {
+                const rows: [string, string | null][] = [
+                  [t("Compositeur"), infos.composer],
+                  [t("Producteur"), infos.producer],
+                  [t("Label"), infos.label ?? infos.album_info?.label ?? null],
+                  [t("Éditeur"), infos.publisher ?? infos.album_info?.publisher ?? null],
+                  ["ISRC", infos.isrc],
+                  ["Copyright", infos.copyright ?? infos.album_info?.copyright ?? null],
+                ].filter((r): r is [string, string | null] => !!r[1]);
+                if (!rows.length) return null;
+                return (<>
+                  <div className="np-h">{t("Crédits")}</div>
+                  <table className="np-credits"><tbody>
+                    {rows.map(([k, v]) => <tr key={k}><td>{k}</td><td>{v}</td></tr>)}
+                  </tbody></table>
+                </>);
+              })()}
+              {infos.comment && (<>
+                <div className="np-h">Commentaire</div>
+                <p className="np-text">{infos.comment}</p>
+              </>)}
+              {(() => {
+                const mb = infos.musicbrainz;
+                const utile = mb && (mb.mbid || mb.release || mb.label || mb.rating != null || (mb.tags?.length ?? 0) > 0 || (mb.isrcs?.length ?? 0) > 0);
+                if (!utile) return null;
+                return (<>
+                <div className="np-h">MusicBrainz</div>
+                <table className="np-credits"><tbody>
+                  {mb.release && <tr><td>Sortie</td><td>
+                    {mb.url
+                      ? <a href={mb.url} target="_blank" rel="noreferrer">{mb.release}</a>
+                      : mb.release}
+                    {mb.release_date ? ` (${mb.release_date})` : ""}
+                  </td></tr>}
+                  {mb.label && <tr><td>Label</td><td>{mb.label}</td></tr>}
+                  {mb.isrcs?.length > 0 && <tr><td>ISRC</td><td>{mb.isrcs.join(", ")}</td></tr>}
+                  {mb.rating != null && <tr><td>Note</td><td>{mb.rating.toFixed(1)} / 5{mb.rating_count != null ? ` (${mb.rating_count} votes)` : ""}</td></tr>}
+                </tbody></table>
+                {mb.tags?.length > 0 && (
+                  <div className="np-badges" style={{ marginTop: 6 }}>
+                    {mb.tags.slice(0, 8).map((tg) => <span key={tg} className="badge">{tg}</span>)}
+                  </div>
+                )}
+              </>);
+              })()}
+            </>)}
+          </div>
+        )}
+        {tab === "lyrics" && !isLive && (
+          <div className="np-lyrics">
+            {!lyrics && !err && <div className="np-muted">Chargement…</div>}
+            {err && <div className="np-muted">{err}</div>}
+            {lyrics && synced.length > 0 && synced.map(([ts, line], i) => (
+              <div
+                key={`${ts}-${i}`}
+                ref={i === activeIdx ? activeRef : undefined}
+                className={`line ${i === activeIdx ? "active" : ""}`}
+              >{line}</div>
+            ))}
+            {lyrics && synced.length === 0 && lyrics.plain && (
+              <p className="np-text">{lyrics.plain}</p>
+            )}
+            {lyrics && synced.length === 0 && !lyrics.plain && (
+              <div className="np-muted">Aucune parole trouvée pour cette piste.</div>
+            )}
+            {lyrics && <div className="np-muted np-src">source : {lyrics.source === "tag" ? "tag embarqué" : lyrics.source === "lrclib" ? "lrclib.net" : "aucune"}</div>}
+          </div>
+        )}
+      </div>
+    </aside>
+  );
+}

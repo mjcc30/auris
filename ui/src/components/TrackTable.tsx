@@ -1,0 +1,110 @@
+import { api, fmtTime, type FavKind, type Favorites, type Playlist, type Track } from "../api";
+import { Icon } from "../Icon";
+import { t } from "../i18n";
+import { fmtFormat } from "../player";
+import { FavHeart } from "./FavHeart";
+
+export function TrackTable({ tracks, current, playTrack, playAll, albumCover, favs, onToggleFav, loading, onMove }: { tracks: Track[]; current?: string | null; playTrack: (t: Track) => void; playAll: (t: Track[]) => void; albumCover?: string | null; favs?: Favorites; onToggleFav?: (kind: FavKind, id: string) => void; loading?: boolean; onMove?: (from: number, to: number) => void }) {
+  if (loading) return <div className="empty">{t("Chargement…")}</div>;
+  if (tracks.length === 0) return <div className="empty">Aucun titre.</div>;
+  return (
+    <table className="tracks">
+      <thead><tr><th>#</th><th>Titre</th><th className="hide-sm">Artiste</th><th className="hide-sm">Album</th><th className="hide-sm">Format</th><th>Durée</th><th></th></tr></thead>
+      <tbody>
+        {tracks.map((tr, i) => (
+          <tr key={tr.id} className={current === tr.id ? "playing" : ""} onDoubleClick={() => playTrack(tr)} onClick={() => playAll(tracks.slice(i))}>
+            <td className="num">{albumCover && i === 0 ? <img src={albumCover} alt="" style={{ width: 28, height: 28, borderRadius: 4, verticalAlign: "middle" }} /> : i + 1}</td>
+            <td>{tr.title}</td><td className="hide-sm">{tr.artist}</td><td className="hide-sm">{tr.album}</td>
+            <td className="hide-sm"><span className="badge">{tr.format ? fmtFormat(tr.format) : ""}</span></td>
+            <td className="num-time">{tr.duration_secs != null ? fmtTime(tr.duration_secs) : "—"}</td>
+            <td className="num">
+              {onMove && (
+                <>
+                  <button className="icon-btn" title={t("Monter")} disabled={i === 0}
+                    onClick={(e) => { e.stopPropagation(); onMove(i, i - 1); }}>
+                    <span style={{ display: "inline-block", transform: "scaleY(-1)" }}><Icon name="chevron" size={16} /></span>
+                  </button>
+                  <button className="icon-btn" title={t("Descendre")} disabled={i === tracks.length - 1}
+                    onClick={(e) => { e.stopPropagation(); onMove(i, i + 1); }}>
+                    <Icon name="chevron" size={16} />
+                  </button>
+                </>
+              )}
+              <button className="icon-btn" title={t("Instant Mix depuis ce morceau")}
+                onClick={(e) => { e.stopPropagation(); window.dispatchEvent(new CustomEvent("auris:mix", { detail: { kind: "track", id: tr.id } })); }}>
+                <Icon name="shuffle" size={16} />
+              </button>
+              {tr.artist && (
+                <button className="icon-btn" title={t("Lancer une radio basée sur {artist}", { artist: tr.artist })}
+                  onClick={(e) => { e.stopPropagation(); window.dispatchEvent(new CustomEvent("auris:artist-radio", { detail: tr.artist })); }}>
+                  <Icon name="radio" size={16} />
+                </button>
+              )}
+              {favs && onToggleFav && <FavHeart on={favs.tracks.includes(tr.id)} onToggle={() => onToggleFav("track", tr.id)} />}
+              <button className="icon-btn" title={t("Options du morceau")}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                  window.dispatchEvent(new CustomEvent("auris:track-menu", { detail: { track: tr, x: r.left, y: r.bottom } }));
+                }}>
+                <Icon name="dots" size={16} />
+              </button>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+// ---------- Menu contextuel d'un morceau (#106) ----------
+
+export function TrackMenu({ menu, sub, pls, onClose, onSub, act, say }: { menu: { track: Track; x: number; y: number }; sub: null | "playlists"; pls: Playlist[]; onClose: () => void; onSub: (s: null | "playlists") => void; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void }) {
+  const tr = menu.track;
+  return (
+    <>
+      <div className="menu-overlay" onClick={onClose} onContextMenu={(e) => { e.preventDefault(); onClose(); }} />
+      <div className="ctx-menu" style={{ left: menu.x, top: menu.y }}>
+        <div className="ctx-title">{tr.title}</div>
+        {sub === "playlists" ? (
+          <>
+            <div className="ctx-item" onClick={() => onSub(null)}><Icon name="back" size={16} /> {t("Retour")}</div>
+            {pls.map((p) => (
+              <div key={p.id} className="ctx-item" onClick={() => {
+                act(async () => {
+                  const r = await api.playlistAdd(p.id, tr.uri);
+                  say(t("« {title} » ajouté à « {name} » ({count} piste)", { title: tr.title, name: p.name, count: r.added }));
+                });
+                onClose();
+              }}>
+                <Icon name="playlist" size={16} /> {p.name}
+              </div>
+            ))}
+            <div className="ctx-item" onClick={() => {
+              const name = window.prompt(t("Nom de la nouvelle liste :"), tr.title);
+              if (!name || !name.trim()) return;
+              act(async () => {
+                await api.addPlaylist(name.trim(), undefined, tr.uri);
+                say(t("Liste « {name} » créée avec ce morceau", { name: name.trim() }));
+              });
+              onClose();
+            }}>
+              <Icon name="plus" size={16} /> {t("Nouvelle liste avec ce morceau…")}
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="ctx-item" onClick={() => { act(() => api.playTrack(tr.id)); onClose(); }}><Icon name="play" size={16} filled /> {t("Lire maintenant")}</div>
+            <div className="ctx-item" onClick={() => { act(() => api.queueAddNext(tr.uri), t("« {title} » lira juste après la piste en cours", { title: tr.title })); onClose(); }}><Icon name="next" size={16} /> {t("Lire ensuite")}</div>
+            <div className="ctx-item" onClick={() => { act(() => api.queueAdd(tr.uri), t("« {title} » ajouté à la file d'attente", { title: tr.title })); onClose(); }}><Icon name="plus" size={16} /> {t("Ajouter à la file d'attente")}</div>
+            <div className="ctx-item" onClick={() => { window.dispatchEvent(new CustomEvent("auris:mix", { detail: { kind: "track", id: tr.id } })); onClose(); }}><Icon name="shuffle" size={16} /> {t("Instant Mix depuis ce morceau")}</div>
+            <div className="ctx-item" onClick={() => onSub("playlists")}><Icon name="playlist" size={16} /> {t("Ajouter à une playlist…")}</div>
+          </>
+        )}
+      </div>
+    </>
+  );
+}
+
+// ---------- Parcourir ----------
+

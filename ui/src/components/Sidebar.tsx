@@ -1,0 +1,77 @@
+import type { LibraryStats, Source, SystemInfo, UpnpDevice } from "../api";
+import { Icon } from "../Icon";
+import { t } from "../i18n";
+import { fmtPlaytime } from "../player";
+import { kindIconName } from "../sources";
+import { cl } from "../text";
+import type { View } from "../views/types";
+
+export function Sidebar({ view, setView, open, onClose, sources, browseSrc, openSource, system, stats, upnpDevs, upnpScanning, onScanUpnp, onOpenUpnp }: {
+  view: View; setView: (v: View) => void; open: boolean; onClose: () => void; sources: Source[];
+  browseSrc: string | null; openSource: (id: string) => void; system: SystemInfo | null;
+  stats: LibraryStats | null; upnpDevs: UpnpDevice[]; upnpScanning: boolean;
+  onScanUpnp: () => void; onOpenUpnp: (location: string) => void;
+}) {
+  const nav: [View, string, string][] = [
+    ["home", t("Accueil"), "home"],
+    ["library", t("Bibliothèque"), "note"],
+    ["browse", t("Parcourir"), "folder"],
+    ["radios", t("Radios"), "radio"],
+    ["queue", t("File d'attente"), "queue"],
+    ["playlists", t("Listes de lecture"), "playlist"],
+    ["favorites", t("Favoris"), "heart"],
+    ["sources", t("Sources"), "server"],
+    ["multiroom", t("Multiroom"), "group"],
+    ["plugins", t("Plugins"), "puzzle"],
+    ["settings", t("Réglages"), "gear"],
+  ];
+  return (
+    <nav className={`sidebar${open ? " open" : ""}`}>
+      <div className="logo"><img src="/favicon.svg" alt="" /> auris<button className="icon-btn nav-toggle" style={{ marginLeft: "auto" }} aria-label={t("Fermer le menu")} onClick={onClose}><Icon name="close" size={18} /></button></div>
+      {nav.map(([v, label, icon]) => (
+        <div key={v} className={`nav-item ${view === v ? "active" : ""}`} onClick={() => setView(v)}>
+          <Icon name={icon} size={22} /><span>{label}</span>
+        </div>
+      ))}
+      <div className="sep" />
+      <div className="sources-label">{t("Vos sources")}</div>
+      <div className="sources-list">
+        {sources.map((s) => (
+          <div key={s.id} className={`src-item ${view === "browse" && browseSrc === s.id ? "active" : ""}`} onClick={() => openSource(s.id)}>
+            <span className="src-name"><Icon name={kindIconName(s.kind)} size={18} /> {s.name}</span>
+            <span className={`dot ${s.enabled ? "on" : ""}`} />
+          </div>
+        ))}
+      </div>
+      <div className="sep" />
+      <div className="sources-label">
+        {t("Serveurs UPnP")}
+        <button className="icon-btn" title={t("Actualiser la découverte UPnP (SSDP)")} disabled={upnpScanning} onClick={onScanUpnp}>
+          <Icon name="refresh" size={14} />
+        </button>
+      </div>
+      <div className="sources-list">
+        {upnpDevs.map((d) => (
+          <div key={d.location} className={`src-item ${view === "browse" && browseSrc?.startsWith(`upnp://${d.location}`) ? "active" : ""}`}
+            title={d.location} onClick={() => onOpenUpnp(d.location)}>
+            <span className="src-name"><Icon name="server" size={18} /> {d.friendly_name}</span>
+          </div>
+        ))}
+        {!upnpScanning && upnpDevs.length === 0 && (
+          <div className="src-empty">{t("Aucun serveur UPnP détecté — bouton actualiser, ou ajoutez une URL UPnP dans Sources.")}</div>
+        )}
+        {upnpScanning && <div className="src-empty">{t("Découverte UPnP en cours…")}</div>}
+      </div>
+      {system && (
+        <div className="sysinfo">
+          v{system.version}
+          {stats && stats.tracks > 0 && (
+            <>
+              <br />{cl(stats.artists, "artiste", "artistes")} · {cl(stats.albums, "album", "albums")} · {cl(stats.tracks, "titre", "titres")} · {fmtPlaytime(stats.playtime_secs)}
+            </>
+          )}
+        </div>
+      )}
+    </nav>
+  );
+}
