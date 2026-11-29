@@ -1,8 +1,12 @@
-import { defineConfig } from "vite";
+import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 
 export default defineConfig({
   plugins: [react()],
+  test: {
+    // tests unitaires vitest = src/ uniquement ; e2e/ est réservé à Playwright
+    include: ["src/**/*.test.{ts,tsx}"],
+  },
   build: {
     outDir: "dist",
     emptyOutDir: true,
