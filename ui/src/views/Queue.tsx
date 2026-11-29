@@ -1,0 +1,52 @@
+import { useState } from "react";
+import { api, fmtTime, type PlayerState, type Track } from "../api";
+import { Icon } from "../Icon";
+import { t } from "../i18n";
+import { playFromIndex } from "../queue";
+
+export function Queue({ state, act, say, playAll, autoMix, onToggleAutoMix }: { state: PlayerState | null; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void; playAll: (t: Track[]) => void; autoMix: boolean; onToggleAutoMix: () => void }) {
+  const queue = state?.queue ?? [];
+  const idx = state?.queue_index ?? null;
+  const [saving, setSaving] = useState(false);
+  const save = async () => {
+    const name = window.prompt("Nom de la liste de lecture :", "Ma liste");
+    if (!name || !name.trim()) return;
+    setSaving(true);
+    try {
+      await api.addPlaylist(name.trim());
+      say(`Liste « ${name.trim()} » enregistrée (${queue.length} titres)`);
+    } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+    finally { setSaving(false); }
+  };
+  return (
+    <div>
+      <div className="toolbar">
+        <div className="spacer" />
+        <button className={`btn ghost sm${autoMix ? " active" : ""}`} title={t("Mix auto : quand la file se termine, un Instant Mix de la piste en cours la complète automatiquement")} onClick={onToggleAutoMix}>
+          <Icon name="shuffle" size={16} /> {t("Mix auto")}
+        </button>
+        <button className="btn ghost sm" disabled={saving || queue.length === 0} onClick={save}><Icon name="download" size={16} /> Enregistrer</button>
+        <button className="btn ghost sm" disabled={queue.length === 0} onClick={() => act(() => api.clearQueue(), "File vidée")}><Icon name="trash" size={16} /> Vider</button>
+      </div>
+      {queue.length === 0 && <div className="empty">La file d'attente est vide.</div>}
+      {queue.length > 0 && (
+        <table className="tracks">
+          <thead><tr><th>#</th><th>Titre</th><th>Artiste</th><th>Album</th><th>Durée</th><th></th></tr></thead>
+          <tbody>
+            {queue.map((row, i) => (
+              <tr key={`${row.id}-${i}`} className={idx === i ? "playing" : ""} onClick={() => playAll(playFromIndex(queue, i))}
+                title={idx === i && state?.is_live ? t("Flux live : la radio remplace la file d'attente (1 entrée) — « Ajouter à la file » existe dans le menu ⋮ de la radio") : undefined}>
+                <td className="num">{idx === i ? <Icon name="play" size={12} filled /> : i + 1}</td>
+                <td>{row.title}{idx === i && state?.is_live && <span className="pill live" style={{ marginLeft: 8 }}>{t("EN DIRECT")}</span>}</td><td>{row.artist}</td><td>{row.album}</td>
+                <td className="num-time">{row.duration_secs != null ? fmtTime(row.duration_secs) : "—"}</td>
+                <td><button className="icon-btn" title="Retirer" onClick={(e) => { e.stopPropagation(); act(() => api.removeQueueItem(i)); }}><Icon name="close" size={16} /></button></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
+

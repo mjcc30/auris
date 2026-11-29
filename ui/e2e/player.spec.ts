@@ -5,6 +5,10 @@ import { expect, test } from "@playwright/test";
 // qu'on pourra ajouter plus tard si des non-devs doivent éditer les scénarios.
 
 test.describe("lecteur (contre backend mock)", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.request.post("/api/__test/reset");
+  });
+
   test("next / prev parcourent la file d'attente", async ({ page }) => {
     await test.step("Given une file de 3 titres en lecture, le titre 1 est affiché", async () => {
       await page.goto("/");
