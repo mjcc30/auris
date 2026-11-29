@@ -328,6 +328,22 @@ pub fn sanitize_file_name(artist: &str, title: &str, uri: &str) -> String {
     }
 }
 
+/// Joint un nom de fichier sous `root` en refusant toute traversée de
+/// répertoires (séparateurs, `..`) — le nom peut venir de l'URL ou du JSON
+/// persisté (downloads.json).
+fn safe_join(root: &Path, name: &str) -> Option<PathBuf> {
+    // rejet explicite cross-platform : Windows traite '' comme séparateur
+    if name.contains(char::from(92)) {
+        return None;
+    }
+    let p = Path::new(name);
+    let mut it = p.components();
+    match (it.next(), it.next()) {
+        (Some(std::path::Component::Normal(_)), None) => Some(root.join(name)),
+        _ => None,
+    }
+}
+
 /// Tâche de fond : traite la file (un job à la fois), reprise au redémarrage.
 pub fn spawn_worker(state: AppState, hub: Arc<DownloadsHub>) {
     tokio::spawn(async move {
@@ -390,7 +406,7 @@ async fn run_job(state: &AppState, hub: &DownloadsHub, job: &DownloadJob, root: 
     let res = tokio::task::spawn_blocking(move || -> Result<PathBuf, String> {
         let id = id_c;
         std::fs::create_dir_all(&root).map_err(|e| format!("mkdir: {e}"))?;
-        let part = root.join(format!(".{id}.part"));
+        let part = safe_join(&root, &format!(".{id}.part")).ok_or("id de job invalide")?;
         let total = total;
         {
             let mut s = hub2.lock().unwrap();
@@ -457,7 +473,7 @@ async fn run_job(state: &AppState, hub: &DownloadsHub, job: &DownloadJob, root: 
         out.flush().map_err(|e| format!("flush: {e}"))?;
         drop(out);
         // nom final sans collision
-        let mut final_path = root.join(&file_name);
+        let mut final_path = safe_join(&root, &file_name).ok_or("nom de fichier invalide")?;
         let mut n = 1;
         while final_path.exists() {
             let stem = file_name
@@ -465,11 +481,12 @@ async fn run_job(state: &AppState, hub: &DownloadsHub, job: &DownloadJob, root: 
                 .map(|(s, _)| s)
                 .unwrap_or(&file_name);
             let ext = file_name.rsplit('.').next().unwrap_or("");
-            final_path = if ext.is_empty() || ext == file_name {
-                root.join(format!("{file_name} ({n})"))
+            let candidate = if ext.is_empty() || ext == file_name {
+                format!("{file_name} ({n})")
             } else {
-                root.join(format!("{stem} ({n}).{ext}"))
+                format!("{stem} ({n}).{ext}")
             };
+            final_path = safe_join(&root, &candidate).ok_or("nom de fichier invalide")?;
             n += 1;
         }
         std::fs::rename(&part, &final_path).map_err(|e| format!("rename: {e}"))?;
@@ -620,9 +637,13 @@ pub async fn delete_job(
 ) -> ApiResult<Json<Value>> {
     if let Some(j) = s.downloads.list().into_iter().find(|j| j.id == id) {
         if let Some(root) = local_downloads_root(&s) {
-            let _ = std::fs::remove_file(root.join(format!(".{id}.part")));
+            if let Some(part) = safe_join(&root, &format!(".{id}.part")) {
+                let _ = std::fs::remove_file(part);
+            }
             if j.status == JobStatus::Done {
-                let _ = std::fs::remove_file(root.join(&j.file_name));
+                if let Some(f) = safe_join(&root, &j.file_name) {
+                    let _ = std::fs::remove_file(f);
+                }
             }
         }
     }
@@ -657,6 +678,18 @@ mod tests {
     fn sanitize_strips_forbidden_chars() {
         let n = sanitize_file_name("AC/DC", "Back: in? Black!", "http://x/y.mp3?token=abc");
         assert_eq!(n, "AC_DC - Back_ in_ Black_.mp3");
+    }
+
+    #[test]
+    fn safe_join_rejects_traversal() {
+        let root = Path::new("/data/Téléchargements");
+        assert!(safe_join(root, "a.mp3").is_some());
+        assert!(safe_join(root, ".abc.part").is_some());
+        assert!(safe_join(root, "../evil").is_none());
+        assert!(safe_join(root, "..").is_none());
+        assert!(safe_join(root, "sub/dir.mp3").is_none());
+        assert!(safe_join(root, &format!("sub{}dir.mp3", char::from(92))).is_none());
+        assert!(safe_join(root, "").is_none());
     }
 
     #[test]
