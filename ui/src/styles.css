@@ -1009,3 +1009,21 @@ tr.link:hover { background: var(--hover, rgba(255,255,255,0.06)); }
   .ctx-item { min-height: 44px; }
   .src-item { min-height: 44px; }
 }
+
+/* Cover Flow horizontal (#118) */
+.coverflow { position: relative; outline: none; padding: 8px 0 0; user-select: none; }
+.cf-track {
+  position: relative; display: flex; align-items: center; justify-content: center;
+  height: 220px; perspective: 900px; overflow: hidden;
+}
+.cf-item {
+  position: absolute; width: 150px; height: 150px; padding: 0; border: 0; background: var(--surface-high);
+  border-radius: 8px; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 6px; transition: transform 0.25s var(--ease), opacity 0.25s var(--ease);
+  transform-style: preserve-3d; box-shadow: var(--shadow-card); color: var(--text-dim);
+}
+.cf-item img { width: 120px; height: 120px; object-fit: cover; border-radius: 6px; pointer-events: none; }
+.cf-item.center { box-shadow: var(--shadow-modal); color: var(--text); }
+.cf-item.center img { width: 140px; height: 140px; }
+.cf-title { font-size: 11px; font-weight: 600; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
+.cf-sub { text-align: center; font-size: 13px; color: var(--text-dim); min-height: 18px; }

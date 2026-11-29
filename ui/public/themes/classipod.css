@@ -1,0 +1,66 @@
+/* Thème « Classipod » — pack de thème Auris embarqué (ui/public/themes/classipod.css).
+ *
+ * Look iPod Classic : fond métal brossé clair, surfaces blanches, texte sombre,
+ * accent bleu iPod. Le Cover Flow de l'accueil (#118) est mis en valeur en bas.
+ * Comme tout pack de thème, ce fichier ne redéfinit que des variables CSS et
+ * quelques composants ; il est servi via /api/packs/theme/classipod.css.
+ */
+
+:root {
+  color-scheme: light;
+  --bg: #cfd3d9;
+  --surface: #eceef1;
+  --surface-high: #ffffff;
+  --border: #b6bbc3;
+  --border-strong: #9aa0a9;
+  --row-hover: #e2e6eb;
+  --hover: rgba(0, 0, 0, 0.08);
+  --text: #1c1e22;
+  --text-dim: #5a6068;
+  --accent: #2f6fd0;
+  --accent-dark: #2559a8;
+  --accent-ink: #1d4f9c;
+  --dsd: #c0392b;
+  --hires: #a67c00;
+  --error: #c0392b;
+  --radius: 10px;
+  --shadow-card: 0 2px 6px rgba(0, 0, 0, 0.18);
+  --shadow-modal: 0 12px 32px rgba(0, 0, 0, 0.3);
+}
+
+body {
+  background: linear-gradient(180deg, #e9ebef 0%, #c9cdd4 100%);
+  color: var(--text);
+}
+
+/* Barre latérale façon iPod : blanc cassé, texte sombre. */
+.sidebar {
+  background: var(--surface-high);
+  border-right: 1px solid var(--border);
+}
+
+/* Cartes et carrousel Cover Flow : reflets et coins plus doux. */
+.card, .cf-item {
+  border-radius: 12px;
+}
+.cf-item {
+  background: linear-gradient(180deg, #ffffff 0%, #e8eaee 100%);
+  border: 1px solid var(--border);
+}
+.cf-item img {
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
+}
+.cf-item.center {
+  border-color: var(--accent);
+  box-shadow: 0 6px 18px rgba(47, 111, 208, 0.35);
+}
+.cf-sub {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* Boutons : pastilles bleues façon iPod. */
+.btn.primary, .icon-btn:not(.danger) {
+  border-radius: 500px;
+}

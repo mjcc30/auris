@@ -510,7 +510,8 @@ export default function App() {
           {view === "home" && (
             <Home state={state} sources={sources} favs={favs} onToggleFav={toggleFav} pins={pins} onTogglePin={togglePin} playTrack={playTrack} playAll={playAll} openSource={openSource}
               openArtist={(a) => { setPendingArtist(a); setPendingAlbum(null); setView("library"); }}
-              openAlbum={(a) => { setPendingAlbum(a); setPendingArtist(null); setView("library"); }} />
+              openAlbum={(a) => { setPendingAlbum(a); setPendingArtist(null); setView("library"); }}
+              coverFlow={appearance?.theme === "classipod"} />
           )}
           {view === "library" && (
             <Library playTrack={playTrack} playAll={playAll} playUri={playUri} openSource={openSource} say={say} refresh={refresh} searchNonce={searchNonce} searchQ={searchQ} onClearSearch={() => setSearchQ("")}
