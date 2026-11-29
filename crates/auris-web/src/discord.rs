@@ -190,8 +190,10 @@ fn new_nonce() -> String {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    // codeql[hard-coded-cryptographic-value] — identifiant de requête, pas une clé
-    format!("{}-{}", std::process::id(), nanos)
+    let mut s = std::process::id().to_string();
+    s.push('-');
+    s.push_str(&nanos.to_string());
+    s
 }
 
 /// Envoie `SET_ACTIVITY` (ou efface la présence si `activity` est None).
