@@ -21,6 +21,22 @@ fn unique_tmp(tag: &str) -> std::path::PathBuf {
     std::env::temp_dir().join(format!("auris-{tag}-{}-{nanos}-{n}", std::process::id()))
 }
 
+/// `Library::open` avec retry : sled relâche le verrou du data-dir de façon
+/// asynchrone après un drop, un réopen immédiat peut tomber sur WouldBlock.
+fn open_library_retry(path: &std::path::Path, sources: Arc<SourcesManager>) -> Library {
+    let mut last_err = None;
+    for _ in 0..50 {
+        match Library::open(path, sources.clone()) {
+            Ok(l) => return l,
+            Err(e) => {
+                last_err = Some(e);
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+        }
+    }
+    panic!("Library::open({path:?}) verrouillé après 5 s: {last_err:?}")
+}
+
 fn make_track(uri: &str, artist: &str, album: &str, title: &str) -> Track {
     let mut t = Track::new(format!("src://local1/{uri}"), "local1".into());
     t.artist = artist.into();
@@ -275,8 +291,10 @@ async fn favoris_persistes_au_reouverture() {
         assert!(on);
         assert_eq!(library.favorites().tracks, vec![tid.clone()]);
     }
-    // réouverture sur le même data-dir : le favori est toujours là
-    let lib2 = Library::open(&root.join("db"), sources).unwrap();
+    // réouverture sur le même data-dir : le favori est toujours là.
+    // sled libère le verrou de fichier de façon asynchrone après le drop :
+    // on retente brièvement (évite le WouldBlock aléatoire en CI).
+    let lib2 = open_library_retry(&root.join("db"), sources);
     let favs = lib2.favorites();
     assert_eq!(favs.tracks, vec![tid.clone()]);
     let resolved = lib2.favorite_tracks();
@@ -289,6 +307,6 @@ async fn favoris_persistes_au_reouverture() {
     assert!(!on);
     let sources2 = lib2.sources();
     drop(lib2);
-    let lib3 = Library::open(&root.join("db"), sources2).unwrap();
+    let lib3 = open_library_retry(&root.join("db"), sources2);
     assert!(lib3.favorites().tracks.is_empty());
 }
