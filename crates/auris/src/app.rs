@@ -249,6 +249,7 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
         recorder: auris_web::recorder::RecorderHub::new(),
         downloads: Arc::new(auris_web::downloads::DownloadsHub::new(&data_dir)),
         health: Arc::new(auris_web::source_health::HealthHub::new(&data_dir)),
+        flow: Arc::new(std::sync::Mutex::new(None)),
         spotify: auris_web::spotify::SpotHub::new(),
         sessions: Arc::new(RwLock::new(std::collections::HashMap::new())),
     };

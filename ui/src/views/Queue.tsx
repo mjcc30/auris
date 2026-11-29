@@ -4,7 +4,7 @@ import { Icon } from "../Icon";
 import { t } from "../i18n";
 import { playFromIndex } from "../queue";
 
-export function Queue({ state, act, say, playAll, autoMix, onToggleAutoMix }: { state: PlayerState | null; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void; playAll: (t: Track[]) => void; autoMix: boolean; onToggleAutoMix: () => void }) {
+export function Queue({ state, act, say, playAll, autoMix, onToggleAutoMix, flowActive = false, onStopFlow }: { state: PlayerState | null; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void; playAll: (t: Track[]) => void; autoMix: boolean; onToggleAutoMix: () => void; /** Flow actif (#120) : badge « FLOW » + arrêt manuel. */ flowActive?: boolean; onStopFlow?: () => void }) {
   const queue = state?.queue ?? [];
   const idx = state?.queue_index ?? null;
   const [saving, setSaving] = useState(false);
@@ -21,6 +21,12 @@ export function Queue({ state, act, say, playAll, autoMix, onToggleAutoMix }: { 
   return (
     <div>
       <div className="toolbar">
+        {flowActive && (
+          <span className="pill live" title={t("Flow actif : file infinie regénérée toutes les heures depuis vos favoris + historique, skips pénalisés")}>
+            FLOW
+            {onStopFlow && <button className="icon-btn" style={{ marginLeft: 4 }} title={t("Arrêter le Flow")} onClick={onStopFlow}><Icon name="close" size={12} /></button>}
+          </span>
+        )}
         <div className="spacer" />
         <button className={`btn ghost sm${autoMix ? " active" : ""}`} title={t("Mix auto : quand la file se termine, un Instant Mix de la piste en cours la complète automatiquement")} onClick={onToggleAutoMix}>
           <Icon name="shuffle" size={16} /> {t("Mix auto")}

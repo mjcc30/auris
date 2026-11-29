@@ -41,6 +41,7 @@ mod camilla;
 mod discord;
 mod dlna_renderer;
 pub mod downloads;
+mod flow;
 mod lastfm;
 mod listenbrainz;
 mod mix;
@@ -136,6 +137,8 @@ pub struct AppState {
     pub downloads: Arc<downloads::DownloadsHub>,
     /// Dernières sondes de santé des sources (#117).
     pub health: Arc<source_health::HealthHub>,
+    /// État du Flow actif (#120) : file infinie + profil de goût local.
+    pub flow: Arc<flow::FlowHub>,
     /// Spotify Connect via librespot (#24).
     pub spotify: Arc<spotify::SpotHub>,
     /// Sessions de login (id -> expiration) pour le token d'accès optionnel (#97).
@@ -181,6 +184,7 @@ impl AppState {
             recorder: recorder::RecorderHub::new(),
             downloads: Arc::new(downloads::DownloadsHub::new(&data_dir)),
             health: Arc::new(source_health::HealthHub::new(&data_dir)),
+            flow: Arc::new(Mutex::new(None)),
             spotify: spotify::SpotHub::new(),
             sessions: Arc::new(RwLock::new(HashMap::new())),
             data_dir,
@@ -419,6 +423,8 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/player/next",
             post(|State(s): State<AppState>| async move {
+                // Flow #120 : un « next » manuel avant 90 % de la piste = skip pénalisé.
+                flow::record_manual_skip(&s);
                 s.engine.next();
                 Json(s.engine.state())
             }),
@@ -516,6 +522,10 @@ pub fn router(state: AppState) -> Router {
         .route("/api/radios/artist-radio", post(radios::post_artist_radio))
         // Instant Mix (#105)
         .route("/api/mix", post(mix::post_mix))
+        // Flow (#120) : mix infini perso qui apprend des skips
+        .route("/api/flow", get(flow::get_flow).post(flow::post_flow))
+        .route("/api/flow/stop", post(flow::post_flow_stop))
+        .route("/api/flow/refresh", post(flow::post_flow_refresh))
         .route("/api/radios/play-url", post(radios::post_play_url))
         // podcasts (#81)
         .route("/api/podcasts", get(podcasts::get_podcasts))

@@ -1,5 +1,5 @@
 import { Icon } from "./Icon";
-import { api, dopCarrier, type AlarmsInfo, type AppearanceSettings, type AudioDevice, type AuthStatus, type DopStatus, type FavKind, type Favorites, type LibraryStats, type Packs, type PinKind, type Pins, type PlayerState, type Playlist, type Settings, type Source, type SystemInfo, type Track, type UpnpDevice } from "./api";
+import { api, dopCarrier, type AlarmsInfo, type AppearanceSettings, type AudioDevice, type AuthStatus, type DopStatus, type FavKind, type Favorites, type FlowStatus, type LibraryStats, type Packs, type PinKind, type Pins, type PlayerState, type Playlist, type Settings, type Source, type SystemInfo, type Track, type UpnpDevice } from "./api";
 import { BrowserAudio } from "./browserAudio";
 import { NowPlayingPanel } from "./components/NowPlayingPanel";
 import { PlayerBar } from "./components/PlayerBar";
@@ -8,6 +8,7 @@ import { TrackMenu } from "./components/TrackTable";
 import { loadLocalePack, setLocale, t } from "./i18n";
 import { liveOverride } from "./player";
 import { autoMixUris, queueRemaining, shouldAutoMix } from "./queue";
+import { FLOW_TICK_MS, shouldRefreshFlow } from "./flow";
 import { shade } from "./text";
 import { Browse } from "./views/Browse";
 import { Home } from "./views/Home";
@@ -117,6 +118,8 @@ export default function App() {
   const [devices, setDevices] = useState<AudioDevice[]>([]);
   const [system, setSystem] = useState<SystemInfo | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
+  /** Statut du Flow (#120) : mix infini perso, jamais démarré automatiquement. */
+  const [flow, setFlow] = useState<FlowStatus | null>(null);
   const [packs, setPacks] = useState<Packs | null>(null);
   const [favs, setFavs] = useState<Favorites>({ tracks: [], albums: [], artists: [] });
   const [pins, setPins] = useState<Pins>({ albums: [], playlists: [], radios: [] });
@@ -156,17 +159,19 @@ export default function App() {
 
   const refresh = useCallback(async () => {
     try {
-      const [s, srcs, devs, sys, st, pk, fv, libStats, pn] = await Promise.all([
+      const [s, srcs, devs, sys, st, pk, fv, libStats, pn, fl] = await Promise.all([
         api.state(), api.sources(), api.devices(), api.system(), api.settings(),
         api.packs().catch(() => null),
         api.favorites().catch(() => null),
         api.libraryStats().catch(() => null),
         api.pins().catch(() => null),
+        api.flowStatus().catch(() => null),
       ]);
       setState(s); setSources(srcs); setDevices(devs); setSystem(sys); setSettings(st); setPacks(pk);
       if (fv) setFavs(fv);
       if (libStats) setStats(libStats);
       if (pn) setPins(pn);
+      if (fl) setFlow(fl);
     } catch { /* backend indisponible pour l'instant */ }
   }, []);
 
@@ -364,6 +369,36 @@ export default function App() {
     return () => window.removeEventListener("auris:mix", h);
   }, [act, say]);
 
+  // Flow (#120) — émis par les boutons « Flow » (accueil + fiches artiste/album).
+  useEffect(() => {
+    const h = (e: Event) => {
+      const m = (e as CustomEvent<{ kind?: "track" | "album" | "artist"; id?: string }>).detail;
+      act(async () => {
+        const r = await api.flowStart(m?.id ? { kind: m.kind ?? "track", id: m.id } : undefined);
+        setFlow(r);
+        say(t("Flow lancé — {count} titres depuis vos favoris et votre historique", { count: r.count ?? 0 }));
+      });
+    };
+    window.addEventListener("auris:flow", h);
+    return () => window.removeEventListener("auris:flow", h);
+  }, [act, say]);
+
+  const stopFlow = () => act(async () => {
+    const r = await api.flowStop();
+    setFlow(r);
+    say(t("Flow arrêté"));
+  });
+
+  // Flow (#120) : refresh horaire de la file infinie, uniquement si actif ET en lecture.
+  useEffect(() => {
+    const iv = setInterval(() => {
+      if (shouldRefreshFlow({ active: flow?.active ?? false, playing: state?.status === "playing", generatedAt: flow?.generated_at ?? null, now: Date.now() })) {
+        api.flowRefresh().then(setFlow).catch(() => { /* refresh silencieux */ });
+      }
+    }, FLOW_TICK_MS);
+    return () => clearInterval(iv);
+  }, [flow?.active, flow?.generated_at, state?.status]);
+
   // Menu contextuel d'un morceau (#106) — émis par les lignes de TrackTable.
   const [trackMenu, setTrackMenu] = useState<{ track: Track; x: number; y: number } | null>(null);
   const [trackMenuSub, setTrackMenuSub] = useState<null | "playlists">(null);
@@ -511,7 +546,7 @@ export default function App() {
             <Home state={state} sources={sources} favs={favs} onToggleFav={toggleFav} pins={pins} onTogglePin={togglePin} playTrack={playTrack} playAll={playAll} openSource={openSource}
               openArtist={(a) => { setPendingArtist(a); setPendingAlbum(null); setView("library"); }}
               openAlbum={(a) => { setPendingAlbum(a); setPendingArtist(null); setView("library"); }}
-              coverFlow={appearance?.theme === "classipod"} />
+              coverFlow={appearance?.theme === "classipod"} flowActive={flow?.active ?? false} />
           )}
           {view === "library" && (
             <Library playTrack={playTrack} playAll={playAll} playUri={playUri} openSource={openSource} say={say} refresh={refresh} searchNonce={searchNonce} searchQ={searchQ} onClearSearch={() => setSearchQ("")}
@@ -526,7 +561,7 @@ export default function App() {
           )}
           {view === "browse" && <Browse sources={sources} src={browseSrc} upnpDevs={upnpDevs} playUri={playUri} act={act} say={say} />}
           {view === "radios" && <Radios state={state} act={act} say={say} pins={pins} onTogglePin={togglePin} />}
-          {view === "queue" && <Queue state={state} act={act} say={say} playAll={playAll} autoMix={autoMix} onToggleAutoMix={toggleAutoMix} />}
+          {view === "queue" && <Queue state={state} act={act} say={say} playAll={playAll} autoMix={autoMix} onToggleAutoMix={toggleAutoMix} flowActive={flow?.active ?? false} onStopFlow={stopFlow} />}
           {view === "playlists" && <Playlists act={act} say={say} playAll={playAll} playTrack={playTrack} pins={pins} onTogglePin={togglePin} />}
           {view === "sources" && <Sources sources={sources} refresh={refresh} say={say} />}
           {view === "multiroom" && <MultiroomView state={state} act={act} say={say} />}
