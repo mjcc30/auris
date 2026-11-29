@@ -873,6 +873,7 @@ mod imp {
                         &params.eq,
                         &mut eq_proc,
                         rate,
+                        &params.karaoke,
                         gain,
                         forward_browser,
                         &params.out_mode,
