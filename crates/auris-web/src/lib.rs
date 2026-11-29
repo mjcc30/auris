@@ -55,7 +55,11 @@ pub mod signal_path;
 pub mod socketio;
 pub mod spotify;
 pub mod subsonic;
+mod util;
 mod volumio_v1;
+
+pub(crate) use util::audio_content_type;
+use util::{content_type_for_image, html_escape, strip_ansi, urlencode, zip_download_name};
 
 pub use multiroom::{peer_id, MultiroomHub};
 
@@ -1445,20 +1449,6 @@ async fn get_cover(State(s): State<AppState>, Path(track_id): Path<String>) -> R
     }
 }
 
-/// Encodage percent-encoding minimal pour les paramètres de requête.
-fn urlencode(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for b in s.bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(b as char);
-            }
-            _ => out.push_str(&format!("%{b:02X}")),
-        }
-    }
-    out
-}
-
 /// GET HTTP bloquant (6 s max) via le fetcher injecté, ou reqwest par défaut.
 /// Retourne le corps si la réponse est 2xx, sinon None.
 fn http_get(s: &AppState, url: &str) -> Option<String> {
@@ -1813,30 +1803,6 @@ const COVER_EXTS: [&str; 4] = ["jpg", "jpeg", "png", "webp"];
 /// Noms de fichiers pochette prioritaires (cover.jpg, folder.jpg...).
 const COVER_NAMES: [&str; 6] = ["cover", "folder", "front", "albumart", "art", "thumb"];
 
-/// Content-Type d'une image, deviné depuis les octets magiques puis l'extension.
-fn content_type_for_image(name: &str, bytes: &[u8]) -> &'static str {
-    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
-        return "image/jpeg";
-    }
-    if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
-        return "image/png";
-    }
-    if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
-        return "image/webp";
-    }
-    match name
-        .rsplit('.')
-        .next()
-        .unwrap_or("")
-        .to_lowercase()
-        .as_str()
-    {
-        "png" => "image/png",
-        "webp" => "image/webp",
-        _ => "image/jpeg",
-    }
-}
-
 /// Pochette d'un dossier (vue Parcourir): fichier image du dossier
 /// (cover.jpg, folder.jpg...), sinon pochette embarquee du premier fichier
 /// audio. `None` si aucune.
@@ -1972,27 +1938,6 @@ async fn build_zip_from_uri(sources: &SourcesManager, uri: &str) -> ApiResult<Ve
             .map_err(AurisError::Io)?;
     }
     Ok(z.finish())
-}
-
-/// Nom de fichier ZIP "propre" pour l'en-tete Content-Disposition.
-fn zip_download_name(raw: &str) -> String {
-    let ascii: String = raw
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || " -_.".contains(c) {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    let ascii = ascii.trim_matches('_').to_string();
-    let name = if ascii.is_empty() {
-        "export".to_string()
-    } else {
-        ascii
-    };
-    format!("{name}.zip")
 }
 
 fn zip_response(bytes: Vec<u8>, name: &str) -> Response {
@@ -2704,33 +2649,6 @@ async fn public_share(State(s): State<AppState>, Path(token): Path<String>) -> R
     }
 }
 
-fn html_escape(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-}
-
-pub(crate) fn audio_content_type(uri: &str) -> &'static str {
-    let after_dot = uri.rsplit('.').next().unwrap_or("");
-    let ext = after_dot
-        .split(['?', '#'])
-        .next()
-        .unwrap_or("")
-        .to_ascii_lowercase();
-    match ext.as_str() {
-        "wav" => "audio/wav",
-        "flac" => "audio/flac",
-        "mp3" => "audio/mpeg",
-        "m4a" | "mp4" => "audio/mp4",
-        "ogg" => "audio/ogg",
-        "opus" => "audio/ogg",
-        "aif" | "aiff" => "audio/aiff",
-        "dsf" | "dff" => "audio/dsd",
-        _ => "application/octet-stream",
-    }
-}
-
 /// Lit le fichier audio d'une piste en memoire (morceaux de taille raisonnable).
 pub(crate) async fn stream_track_bytes(s: &AppState, t: &Track) -> Result<Vec<u8>, AurisError> {
     let mut reader = s.sources.open_uri(&t.uri).await?;
@@ -3195,25 +3113,6 @@ async fn get_storage(State(s): State<AppState>) -> Json<StorageInfo> {
         total_bytes: fs2::total_space(&s.data_dir).unwrap_or(0),
         free_bytes: fs2::available_space(&s.data_dir).unwrap_or(0),
     })
-}
-
-/// Retire les séquences d'échappement ANSI (`ESC [ ... m`) d'un texte de log.
-fn strip_ansi(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut chars = s.chars();
-    while let Some(c) = chars.next() {
-        if c == '\x1b' {
-            // saute jusqu'à la lettre finale de la séquence CSI
-            for c2 in chars.by_ref() {
-                if c2.is_ascii_alphabetic() {
-                    break;
-                }
-            }
-        } else {
-            out.push(c);
-        }
-    }
-    out
 }
 
 async fn get_logs(State(s): State<AppState>) -> Response {

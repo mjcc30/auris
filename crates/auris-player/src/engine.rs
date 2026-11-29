@@ -19,6 +19,7 @@ use crate::decoder::{open_decoder_with_path, Chunk, Decoder, OutputSpec, TrackMe
 use crate::eq::{EqBandParams, EqConfig};
 use crate::mixer::{spawn_mixer, MixerCmd, MixerHandle};
 use crate::output::{make_ring, AudioOutput, Cons, Prod};
+use crate::queue;
 
 const RING_CHUNKS: usize = 96;
 const CHUNK_FRAMES: usize = 8192;
@@ -613,52 +614,25 @@ impl Engine {
     }
 
     fn next_index(&mut self) -> Option<usize> {
-        let st = self.state.read().unwrap();
-        let i = st.queue_index?;
-        let n = st.queue.len();
-        if n == 0 {
-            return None;
-        }
-        if st.shuffle && n > 1 {
-            let mut j = (self.rng.next() as usize) % n;
-            if j == i {
-                j = (j + 1) % n;
-            }
-            return Some(j);
-        }
-        if i + 1 < n {
-            Some(i + 1)
-        } else if st.repeat == RepeatMode::All {
-            Some(0)
-        } else {
-            None
-        }
+        let (n, index, shuffle, repeat) = {
+            let st = self.state.read().unwrap();
+            (st.queue.len(), st.queue_index, st.shuffle, st.repeat)
+        };
+        queue::next_index(n, index, shuffle, repeat, self.rng.next())
     }
 
     fn prev_index(&mut self) -> Option<usize> {
-        let st = self.state.read().unwrap();
-        let i = st.queue_index?;
-        let n = st.queue.len();
-        if st.position_secs > 3.0 {
-            return Some(i); // on recommence la piste courante
-        }
-        if n == 0 {
-            return None;
-        }
-        if st.shuffle && n > 1 {
-            let mut j = (self.rng.next() as usize) % n;
-            if j == i {
-                j = (j + 1) % n;
-            }
-            return Some(j);
-        }
-        if i > 0 {
-            Some(i - 1)
-        } else if st.repeat == RepeatMode::All {
-            Some(n - 1)
-        } else {
-            Some(0)
-        }
+        let (n, index, position_secs, shuffle, repeat) = {
+            let st = self.state.read().unwrap();
+            (
+                st.queue.len(),
+                st.queue_index,
+                st.position_secs,
+                st.shuffle,
+                st.repeat,
+            )
+        };
+        queue::prev_index(n, index, position_secs, shuffle, repeat, self.rng.next())
     }
 
     fn handle_command(&mut self, cmd: Command) {

@@ -10,6 +10,7 @@ pub mod ffmpeg;
 pub mod loudness;
 pub mod mixer;
 pub mod output;
+pub mod queue;
 pub mod wasapi_dop;
 pub mod wasapi_exclusive;
 
