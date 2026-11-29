@@ -434,5 +434,9 @@
   "Flow depuis cet artiste": "Flow from this artist",
   "Flow depuis cet album": "Flow from this album",
   "Flow actif : file infinie regénérée toutes les heures depuis vos favoris + historique, skips pénalisés": "Flow active: endless queue regenerated hourly from your favorites + history, skips penalized",
-  "Arrêter le Flow": "Stop Flow"
+  "Arrêter le Flow": "Stop Flow",
+  "Automix": "Automix",
+  "Fondu enchaîné aligné sur le beat (BPM des deux pistes) avec tempo-stretch léger — désactivé = lecture inchangée": "Beat-matched crossfade (BPM of both tracks) with slight tempo-stretch — off = playback unchanged",
+  "Durée max du fondu Automix": "Automix max crossfade duration",
+  "BPM": "BPM"
 }

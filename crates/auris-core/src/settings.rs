@@ -138,10 +138,22 @@ pub struct PlaybackSettings {
     /// Intensité de la réduction vocale, 0–100 % (défaut 70).
     #[serde(default = "default_karaoke_intensity")]
     pub karaoke_intensity: u8,
+    /// Automix beat-matched (#121) : fondu enchaîné aligné sur le beat (BPM
+    /// des deux pistes) + tempo-stretch léger (< 5 %) de la piste suivante.
+    /// false = aucun traitement, bit-perfect.
+    #[serde(default)]
+    pub automix: bool,
+    /// Durée maximale du fondu Automix en secondes (0–12, défaut 8).
+    #[serde(default = "default_automix_max_secs")]
+    pub automix_max_secs: u8,
 }
 
 fn default_karaoke_intensity() -> u8 {
     70
+}
+
+fn default_automix_max_secs() -> u8 {
+    8
 }
 
 impl Default for PlaybackSettings {
@@ -162,6 +174,8 @@ impl Default for PlaybackSettings {
             skip_ai: false,
             karaoke: false,
             karaoke_intensity: default_karaoke_intensity(),
+            automix: false,
+            automix_max_secs: default_automix_max_secs(),
         }
     }
 }
@@ -455,6 +469,9 @@ impl Settings {
         if !xf.is_finite() || xf < 0.0 || xf > 12.0 {
             return Err("crossfade_secs doit être entre 0 et 12".into());
         }
+        if self.playback.automix_max_secs > 12 {
+            return Err("automix_max_secs doit être entre 0 et 12".into());
+        }
         let a = self.appearance.accent.trim();
         let hex_ok =
             a.len() == 7 && a.starts_with('#') && a[1..].chars().all(|c| c.is_ascii_hexdigit());
@@ -732,6 +749,8 @@ mod tests {
         assert!(s.playback.eq.bands.iter().all(|b| b.gain_db == 0.0));
         assert!(!s.playback.karaoke);
         assert_eq!(s.playback.karaoke_intensity, 70);
+        assert!(!s.playback.automix);
+        assert_eq!(s.playback.automix_max_secs, 8);
         assert_eq!(s.appearance.theme, "dark");
         assert_eq!(s.appearance.accent, "#1ED760");
         assert_eq!(s.system.device_name, "auris");
@@ -802,6 +821,18 @@ mod tests {
         // credentials_path seul suffit
         s.spotify.username.clear();
         s.spotify.credentials_path = "/tmp/credentials.json".into();
+        s.validate().unwrap();
+    }
+
+    #[test]
+    fn validation_automix() {
+        let mut s = Settings::default();
+        s.playback.automix = true;
+        s.playback.automix_max_secs = 12;
+        s.validate().unwrap();
+        s.playback.automix_max_secs = 13;
+        assert!(s.validate().is_err());
+        s.playback.automix_max_secs = 0;
         s.validate().unwrap();
     }
 

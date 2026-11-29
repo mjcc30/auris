@@ -138,6 +138,7 @@ const settings = {
     sleep_timer: null, wake_time: null,
     eq: { enabled: false, bands: [31, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000].map((f) => ({ freq_hz: f, gain_db: 0 })) },
     loudness: false, loudness_target_lufs: -14, skip_ai: false, karaoke: false, karaoke_intensity: 70,
+    automix: false, automix_max_secs: 8,
   },
   appearance: { theme: "dark", accent: "#22c55e", language: "fr" },
   system: { device_name: "Auris Mock" },
