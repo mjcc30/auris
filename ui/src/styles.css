@@ -519,7 +519,7 @@ h1 .pin-btn { vertical-align: middle; margin-left: 6px; background: transparent;
 .seek span { color: var(--text-dim); font-size: 11px; min-width: 38px; text-align: center; font-variant-numeric: tabular-nums; }
 .seek input[type="range"] { flex: 1; height: 4px; }
 
-.right { display: flex; align-items: center; gap: 12px; width: 280px; flex-shrink: 0; justify-content: flex-end; }
+.right { display: flex; align-items: center; align-content: center; flex-wrap: wrap; gap: 4px 12px; flex: 0 1 auto; min-width: 280px; max-width: 400px; justify-content: flex-end; }
 .right select {
   width: auto; max-width: 200px;
   background: transparent; border: 1px solid transparent;
