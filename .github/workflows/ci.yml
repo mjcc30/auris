@@ -77,7 +77,7 @@ jobs:
         with:
           tool: cocogitto
       - name: cog check
-        run: cog check --from origin/${{ github.base_ref }}
+        run: cog check origin/${{ github.base_ref }}..HEAD
 
   packaging-lint:
     name: packaging (lint)
