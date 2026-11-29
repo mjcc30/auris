@@ -1,5 +1,7 @@
 import { Icon } from "../Icon";
 import { api, type Album, type Artist, type Facets, type HistoryTrack, type ListenStats, type PlayerState, type Source, type Track } from "../api";
+import { CoverFlow, type CoverFlowItem } from "../components/CoverFlow";
+import { uniqueAlbums } from "../coverflow";
 import { FacetCard } from "../components/FacetCard";
 import { FavHeart, PinButton } from "../components/FavHeart";
 import { SmartImg } from "../components/SmartImg";
@@ -8,7 +10,7 @@ import { t } from "../i18n";
 import { kindIconName, kindLabel } from "../sources";
 import { cl } from "../text";
 import { type Facet, type LibProps } from "./types";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 /// Une rangée horizontale de grandes cartes (façon Nova/Spotify).
 export function Rail({ title, children }: { title: string; children: React.ReactNode }) {
@@ -80,7 +82,7 @@ export function ListenStats({ playTrack }: { playTrack: (t: Track) => void }) {
 
 
 
-export function Home({ state, sources, favs, onToggleFav, pins, onTogglePin, playTrack, playAll, openSource, openArtist, openAlbum }: { state: PlayerState | null; sources: Source[]; playTrack: (t: Track) => void; playAll: (t: Track[]) => void; openSource: (id: string) => void; openArtist: (a: { id: string; name: string }) => void; openAlbum: (a: { id: string; title: string; artist: string }) => void } & LibProps) {
+export function Home({ state, sources, favs, onToggleFav, pins, onTogglePin, playTrack, playAll, openSource, openArtist, openAlbum, coverFlow = false }: { state: PlayerState | null; sources: Source[]; playTrack: (t: Track) => void; playAll: (t: Track[]) => void; openSource: (id: string) => void; openArtist: (a: { id: string; name: string }) => void; openAlbum: (a: { id: string; title: string; artist: string }) => void; /** Cover Flow façon iPod sur l'accueil (thème « classipod », #118). */ coverFlow?: boolean } & LibProps) {
   const [albums, setAlbums] = useState<Album[]>([]);
   const [tracks, setTracks] = useState<Track[] | null>(null);
   const [artists, setArtists] = useState<Artist[]>([]);
@@ -115,8 +117,38 @@ export function Home({ state, sources, favs, onToggleFav, pins, onTogglePin, pla
   const favArtists = artists.filter((a) => favs.artists.includes(a.id));
   const pinnedAlbums = pins.albums.map((id) => albums.find((a) => a.id === id)).filter((a): a is Album => !!a);
 
+  // Albums du Cover Flow (#118) : albums écoutés récemment, sinon albums récents.
+  const flowItems: CoverFlowItem[] = useMemo(() => {
+    const fromHistory = uniqueAlbums(history).map((a) => ({
+      id: a.key,
+      title: a.title,
+      sub: a.artist,
+      img: a.trackId && history.find((x) => x.id === a.trackId)?.has_cover ? api.coverUrl(a.trackId) : null,
+    }));
+    const base = fromHistory.length > 0 ? fromHistory : albums.slice(0, 14).map((a) => ({
+      id: a.id,
+      title: a.title,
+      sub: `${a.artist}${a.year ? ` · ${a.year}` : ""}`,
+      img: a.cover_track_id ? api.coverUrl(a.cover_track_id) : api.albumImageUrl(a.id),
+    }));
+    return base.slice(0, 20);
+  }, [history, albums]);
+
   return (
     <div>
+      {coverFlow && flowItems.length > 0 && (
+        <section className="cf-section">
+          <h2>{t("Cover Flow")}</h2>
+          <CoverFlow items={flowItems} onOpen={(it) => {
+            const a = albums.find((x) => x.id === it.id);
+            if (a) openAlbum({ id: a.id, title: a.title, artist: a.artist });
+            else {
+              const tr = history.find((x) => (x.album || x.title) === it.id);
+              if (tr) playTrack(tr);
+            }
+          }} />
+        </section>
+      )}
       {pinnedAlbums.length > 0 && (
         <Rail title={t("Épinglés")}>
           {pinnedAlbums.slice(0, 14).map((a) => (
