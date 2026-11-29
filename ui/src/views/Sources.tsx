@@ -1,13 +1,47 @@
 import { Icon } from "../Icon";
-import { api, makeSource, type InputDevice, type MountInfo, type Source } from "../api";
+import { api, makeSource, type InputDevice, type MountInfo, type Source, type SourceHealth } from "../api";
 import { Switch } from "../components/Switch";
 import { t } from "../i18n";
 import { kindIconName, kindLabel, type SourceKindTab } from "../sources";
+import { labelOf, statusOf } from "../sourcehealth";
 import { slugify } from "../text";
 import { useEffect, useState } from "react";
 
 export function Sources({ sources, refresh, say }: { sources: Source[]; refresh: () => Promise<void>; say: (m: string) => void }) {
   const [modal, setModal] = useState<null | { mode: "add" } | { mode: "edit"; source: Source }>(null);
+  const [health, setHealth] = useState<Record<string, SourceHealth>>({});
+  const [probing, setProbing] = useState<string | null>(null);
+
+  useEffect(() => {
+    api.sourcesHealth()
+      .then((list) => {
+        const m: Record<string, SourceHealth> = {};
+        for (const h of list) m[h.source_id] = h;
+        setHealth(m);
+      })
+      .catch(() => {});
+  }, []);
+
+  const probe = async (id: string) => {
+    setProbing(id);
+    try {
+      const h = await api.probeSource(id);
+      setHealth((prev) => ({ ...prev, [id]: h }));
+    } catch (e) {
+      say(String(e));
+    } finally {
+      setProbing(null);
+    }
+  };
+
+  const move = async (id: string, dir: number) => {
+    try {
+      await api.moveSource(id, dir);
+      await refresh();
+    } catch (e) {
+      say(String(e));
+    }
+  };
 
   const srcSummary = (s: Source): string => {
     const r = s as Record<string, unknown>;
@@ -32,7 +66,10 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
 
       <h2>{t("Vos sources")}</h2>
       {sources.length === 0 && <div className="empty">{t("Aucune source configurée.")}</div>}
-      {sources.map((s) => (
+      {sources.map((s, idx) => {
+        const st = statusOf(health[s.id]);
+        const pillCls = st === "slow" ? "warn" : st;
+        return (
         <div key={s.id} className="src-card">
           <span className="src-ico"><Icon name={kindIconName(s.kind)} size={24} /></span>
           <span className="src-main">
@@ -40,12 +77,24 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
             <span className="src-sum">{srcSummary(s)}</span>
           </span>
           <span className={`pill ${s.enabled ? "ok" : ""}`}>{s.enabled ? "Active" : "Désactivée"}</span>
+          <span className={`pill ${pillCls}`} title={health[s.id]?.detail ?? t("Jamais testée")}>{labelOf(health[s.id])}</span>
           <Switch checked={s.enabled} label={`activer ${s.name}`}
             onChange={async (v) => { try { await api.toggleSource(s.id, v); await refresh(); } catch (e) { say(String(e)); } }} />
+          <button className="icon-btn" title={t("Tester la source")} disabled={probing === s.id}
+            onClick={() => probe(s.id)}>
+            {probing === s.id ? <Icon name="refresh" size={18} className="spin" /> : <Icon name="heart" size={18} />}
+          </button>
+          <button className="icon-btn" title={t("Monter")} disabled={idx === 0} onClick={() => move(s.id, -1)}>
+            <span style={{ display: "inline-block", transform: "scaleY(-1)" }}><Icon name="chevron" size={16} /></span>
+          </button>
+          <button className="icon-btn" title={t("Descendre")} disabled={idx === sources.length - 1} onClick={() => move(s.id, 1)}>
+            <Icon name="chevron" size={16} />
+          </button>
           <button className="icon-btn" title="Modifier" onClick={() => setModal({ mode: "edit", source: s })}><Icon name="edit" size={18} /></button>
           <button className="icon-btn danger" title="Supprimer" onClick={async () => { try { await api.deleteSource(s.id); say(`Source « ${s.name} » supprimée`); await refresh(); } catch (e) { say(String(e)); } }}><Icon name="trash" size={18} /></button>
         </div>
-      ))}
+        );
+      })}
 
       {modal && <SourceModal source={modal.mode === "edit" ? modal.source : null} sources={sources} onClose={() => setModal(null)} refresh={refresh} say={say} />}
     </div>

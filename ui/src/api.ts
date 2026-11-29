@@ -824,6 +824,18 @@ export interface GroupActionReport {
 
 export interface SourcesSettings {
   metadata_discovery: boolean;
+  /** Sonde périodique de santé des sources actives (#117). */
+  health_check: boolean;
+}
+
+/** Résultat d'une sonde de santé d'une source (#117). */
+export interface SourceHealth {
+  source_id: string;
+  ok: boolean;
+  latency_ms: number | null;
+  bytes_read: number | null;
+  detail: string;
+  checked_at: number;
 }
 
 export interface LastfmSettings {
@@ -1084,6 +1096,11 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ...s, id }),
     }).then((r) => { bustCache("sources"); return r; }),
+  sourcesHealth: () => req<SourceHealth[]>("/api/sources/health"),
+  probeSource: (id: string) =>
+    req<SourceHealth>(`/api/sources/${encodeURIComponent(id)}/probe`, post({})),
+  moveSource: (id: string, dir: number) =>
+    req<{ id: string; order: string[] }>(`/api/sources/${encodeURIComponent(id)}/move`, post({ dir })),
   browse: (uri: string) => req<BrowseEntry[]>(`/api/browse?uri=${encodeURIComponent(uri)}`),
   radios: () => cached<RadioList>("radios", 15000, () => req<RadioList>("/api/radios")),
   multiroomState: () => req<MultiroomState>("/api/multiroom/state"),

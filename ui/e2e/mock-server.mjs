@@ -97,7 +97,7 @@ const settings = {
   appearance: { theme: "dark", accent: "#22c55e", language: "fr" },
   system: { device_name: "Auris Mock" },
   network: {},
-  sources: {},
+  sources: { metadata_discovery: true, health_check: false },
   lastfm: {},
   listenbrainz: {},
   discord: {},
@@ -122,6 +122,7 @@ const GET_ROUTES = {
   "/api/auth/status": { required: false, authenticated: true },
   "/api/state": () => state,
   "/api/sources": [],
+  "/api/sources/health": [],
   "/api/audio/devices": [],
   "/api/system/info": {
     name: "auris-mock", version: "0.8.0", os: "linux", arch: "x86_64",
@@ -253,6 +254,17 @@ async function handleApi(req, res, url) {
     const id = path.split("/")[3];
     downloadsJobs = downloadsJobs.filter((x) => x.id !== id);
     return send(200, { ok: true });
+  }
+  if (req.method === "PUT" && path === "/api/settings") {
+    for (const k of Object.keys(data)) settings[k] = data[k];
+    return send(200, settings);
+  }
+  if (req.method === "POST" && path.startsWith("/api/sources/") && path.endsWith("/probe")) {
+    const id = path.split("/")[3];
+    return send(200, { source_id: id, ok: true, latency_ms: 87, bytes_read: 262144, detail: "OK, 262144 octets lus", checked_at: Date.now() / 1000 | 0 });
+  }
+  if (req.method === "POST" && path.startsWith("/api/sources/") && path.endsWith("/move")) {
+    return send(200, { id: path.split("/")[3], order: [] });
   }
   // hooks réservés aux tests e2e
   if (req.method === "POST" && path === "/api/__test/reset") { state = initialState(); rec = { recording: false, url: null, started_at: null, elapsed_secs: 0, current_title: null, bytes_written: 0, files: [], output_dir: null, error: null }; broadcast(); return send(200, state); }

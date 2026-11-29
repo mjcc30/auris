@@ -410,6 +410,26 @@ impl Source {
     }
 }
 
+/// Résultat d'une sonde de santé d'une source (#117) : listing de la racine
+/// puis lecture d'un court extrait du premier fichier audio trouvé.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SourceHealth {
+    pub source_id: String,
+    /// `true` si le listing racine a répondu dans le délai.
+    pub ok: bool,
+    /// Latence du listing racine en millisecondes (`None` si échec avant mesure).
+    pub latency_ms: Option<u64>,
+    /// Octets lus sur l'extrait de lecture (`None` si aucun fichier audio à la racine).
+    pub bytes_read: Option<u64>,
+    /// Détail lisible (erreur ou note, ex. « aucun fichier audio à la racine »).
+    pub detail: String,
+    /// Horodatage unix (secondes) de la sonde.
+    pub checked_at: i64,
+}
+
+/// Seuil de latence au-delà duquel une source est considérée comme lente (#117).
+pub const SOURCE_SLOW_LATENCY_MS: u64 = 2000;
+
 /// Une liste de lecture (file d'attente enregistree).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Playlist {

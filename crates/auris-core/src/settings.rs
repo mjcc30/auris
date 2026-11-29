@@ -228,12 +228,15 @@ impl Default for NetworkSettings {
 pub struct SourcesSettings {
     /// Scan des métadonnées à l'indexation (tags + pochettes).
     pub metadata_discovery: bool,
+    /// Sonde périodique de santé des sources actives (#117), toutes les 30 min.
+    pub health_check: bool,
 }
 
 impl Default for SourcesSettings {
     fn default() -> Self {
         SourcesSettings {
             metadata_discovery: true,
+            health_check: false,
         }
     }
 }
@@ -718,6 +721,7 @@ mod tests {
         assert_eq!(s.appearance.accent, "#1ED760");
         assert_eq!(s.system.device_name, "auris");
         assert!(s.sources.metadata_discovery);
+        assert!(!s.sources.health_check);
         assert!(!s.spotify.enabled);
         assert_eq!(s.spotify.bitrate, 320);
         assert!(!s.camilla.enabled);
