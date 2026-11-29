@@ -56,8 +56,8 @@ jobs:
           components: llvm-tools-preview
       - run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
       - run: cargo install cargo-llvm-cov --locked || true
-      - name: rapport de couverture
-        run: cargo llvm-cov --workspace --lcov --output-path lcov.info
+      - name: rapport de couverture (seuil 60 % de lignes, cf. CONTRIBUTING)
+        run: cargo llvm-cov --workspace --lcov --output-path lcov.info --fail-under-lines 60
       - name: résumé
         run: cargo llvm-cov --workspace --summary-only
       - uses: actions/upload-artifact@v4
@@ -117,6 +117,7 @@ jobs:
       - run: npm ci --prefix ui
       - run: npm run build --prefix ui
       - run: npm test --prefix ui -- --run --passWithNoTests
+      - run: npm run test:coverage --prefix ui
 
   e2e:
     name: e2e UI (Playwright + backend mock)
