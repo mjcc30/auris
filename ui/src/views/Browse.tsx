@@ -4,7 +4,7 @@ import { FacetCard } from "../components/FacetCard";
 import { t } from "../i18n";
 import { fmtFormat } from "../player";
 import { dotClassOf } from "../sourcehealth";
-import { allSourcesEntries, kindIconName, kindLabel, sourceIdFromUri } from "../sources";
+import { allSourcesEntries, isRecordingUri, kindIconName, kindLabel, sourceIdFromUri } from "../sources";
 import { useEffect, useState } from "react";
 
 type MenuState = { x: number; y: number; entry: BrowseEntry } | null;
@@ -30,6 +30,8 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
   const [menuSub, setMenuSub] = useState<null | "playlists">(null);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [copyTarget, setCopyTarget] = useState<BrowseEntry | null>(null);
+  // #184 : bump pour recharger la liste après suppression d'un enregistrement.
+  const [refresh, setRefresh] = useState(0);
   // #174 : épingles résolues affichées en haut de la racine « Toutes les sources ».
   const [pinsResolved, setPinsResolved] = useState<PinsResolved | null>(null);
   // #160 : aucune source sélectionnée -> racine « Toutes les sources »
@@ -53,7 +55,7 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
     if (!rootUri) return;
     setLoading(true);
     api.browse(curUri).then(setEntries).catch((e) => say(e instanceof Error ? e.message : String(e))).finally(() => setLoading(false));
-  }, [id, curUri, allRoot, sources, upnpDevs, say]);
+  }, [id, curUri, allRoot, sources, upnpDevs, say, refresh]);
 
   // #174 : recharge les épingles résolues en racine (et après chaque bascule).
   useEffect(() => {
@@ -114,6 +116,16 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
       say(`Liste « ${name.trim()} » créée`);
       setPlaylists(await api.playlists());
     } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+  };
+
+  // #184 : supprime un enregistrement radio (fichier sous « Enregistrements radio/ »).
+  const deleteRecording = (entry: BrowseEntry) => {
+    closeMenu();
+    if (!window.confirm(t("Supprimer « {name} » de vos enregistrements radio ?", { name: entry.name }))) return;
+    act(async () => {
+      await api.deleteRecording(entry.uri);
+      setRefresh((n) => n + 1);
+    }, t("Enregistrement supprimé"));
   };
 
   return (
@@ -236,6 +248,9 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
                     <div className="ctx-item" onClick={() => { window.location.href = api.exportUrl(menu.entry.uri, menu.entry.name.replace(/\.[^.]+$/, "")); closeMenu(); }}><Icon name="download" size={16} /> Télécharger (ZIP)</div>
                     <div className="ctx-item" onClick={() => { setCopyTarget(menu.entry); closeMenu(); }}><Icon name="copy" size={16} /> Copier vers une autre source…</div>
                   </>
+                )}
+                {!allRoot && !isUpnp && !menu.entry.is_dir && isRecordingUri(menu.entry.uri) && (
+                  <div className="ctx-item" style={{ color: "var(--error)" }} onClick={() => deleteRecording(menu.entry)}><Icon name="trash" size={16} /> {t("Supprimer l'enregistrement")}</div>
                 )}
               </>
             )}

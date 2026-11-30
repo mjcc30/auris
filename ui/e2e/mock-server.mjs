@@ -101,6 +101,13 @@ function resolvedPins() {
   };
 }
 let rec = { recording: false, url: null, started_at: null, elapsed_secs: 0, current_title: null, bytes_written: 0, files: [], output_dir: null, error: null };
+// #184 : enregistrements radio fictifs sous src://mock-local/Enregistrements radio/
+const REC_DIR = "src://mock-local/Enregistrements radio/";
+const recFilesInit = () => [
+  { name: "Artiste - Titre 1.mp3", uri: `${REC_DIR}Radio Test/Artiste - Titre 1.mp3`, is_dir: false, size: 3200000, format: { kind: "mp3", sample_rate: 44100, channels: 2 }, is_audio: true },
+  { name: "Artiste - Titre 2.mp3", uri: `${REC_DIR}Radio Test/Artiste - Titre 2.mp3`, is_dir: false, size: 2800000, format: { kind: "mp3", sample_rate: 44100, channels: 2 }, is_audio: true },
+];
+let recFiles = recFilesInit();
 // Flow (#120) : état du mix infini + skips enregistrés sur « next » manuel.
 let flow = { active: false, started_at: null, generated_at: null, count: 0, seed: null };
 let skips = {};
@@ -250,7 +257,12 @@ async function handleApi(req, res, url) {
   }
   if (req.method === "GET" && path.startsWith("/api/browse")) {
     const uri = url.searchParams.get("uri") ?? "";
-    return send(200, BROWSE_MOCK[uri] ?? []);
+    let list = BROWSE_MOCK[uri] ? [...BROWSE_MOCK[uri]] : [];
+    // #184 : arborescence « Enregistrements radio » de la source locale mock
+    if (uri === "src://mock-local/") list.push({ name: "Enregistrements radio", uri: REC_DIR, is_dir: true, size: null, format: null, is_audio: false });
+    else if (uri === REC_DIR) list.push({ name: "Radio Test", uri: `${REC_DIR}Radio Test/`, is_dir: true, size: null, format: null, is_audio: false });
+    else if (uri === `${REC_DIR}Radio Test/`) list = list.concat(recFiles);
+    return send(200, list);
   }
   if (req.method === "GET" && path.startsWith("/api/library/search")) return send(200, { tracks: [], albums: [], artists: [] });
   if (req.method === "GET" && path.startsWith("/api/library/facets")) return send(200, { genres: [], decades: [] });
@@ -341,6 +353,13 @@ async function handleApi(req, res, url) {
     rec = { ...rec, recording: false, files: ["/data/records/radio-live-1.mp3"] };
     return send(200, rec);
   }
+  if (req.method === "DELETE" && path === "/api/radio/record/file") {
+    const uri = url.searchParams.get("uri") ?? "";
+    const before = recFiles.length;
+    recFiles = recFiles.filter((f) => f.uri !== uri);
+    if (recFiles.length === before) return send(404, { error: "fichier introuvable" });
+    return send(200, { removed: uri });
+  }
   if (req.method === "POST" && path === "/api/downloads") {
     const job = {
       id: `dl${downloadsJobs.length + 1}`,
@@ -388,7 +407,7 @@ async function handleApi(req, res, url) {
     return send(200, { id: path.split("/")[3], order: [] });
   }
   // hooks réservés aux tests e2e
-  if (req.method === "POST" && path === "/api/__test/reset") { state = initialState(); rec = { recording: false, url: null, started_at: null, elapsed_secs: 0, current_title: null, bytes_written: 0, files: [], output_dir: null, error: null }; flow = { active: false, started_at: null, generated_at: null, count: 0, seed: null }; skips = {}; mockSources = []; mockHealth = []; mockPins = { albums: [], playlists: [], radios: [] }; mockPlaylists = []; broadcast(); return send(200, state); }
+  if (req.method === "POST" && path === "/api/__test/reset") { state = initialState(); rec = { recording: false, url: null, started_at: null, elapsed_secs: 0, current_title: null, bytes_written: 0, files: [], output_dir: null, error: null }; recFiles = recFilesInit(); flow = { active: false, started_at: null, generated_at: null, count: 0, seed: null }; skips = {}; mockSources = []; mockHealth = []; mockPins = { albums: [], playlists: [], radios: [] }; mockPlaylists = []; broadcast(); return send(200, state); }
   if (req.method === "POST" && path === "/api/__test/set-pins") { mockPins = data.pins ?? { albums: [], playlists: [], radios: [] }; mockPlaylists = data.playlists ?? []; broadcast(); return send(200, mockPins); }
   if (req.method === "POST" && path === "/api/pins/toggle") {
     // l'API envoie le kind au singulier ("playlist"), le mock stocke au pluriel

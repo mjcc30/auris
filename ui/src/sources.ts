@@ -59,3 +59,28 @@ export function sourceIdFromUri(uri: string): string | null {
   if (uri.startsWith("upnp://")) return uri;
   return null;
 }
+
+/// Sous-dossier des enregistrements radio dans une source locale (miroir de
+/// `RECORD_SUBDIR` dans crates/auris-web/src/recorder.rs).
+export const RECORD_SUBDIR = "Enregistrements radio";
+
+/// Chemin relatif décodé d'un URI `src://<id>/<rel>` (percent-decoding, comme
+/// `parse_src_uri` côté Rust), ou null si l'URI n'est pas une source fichier.
+export function relPathFromUri(uri: string): string | null {
+  if (!uri.startsWith("src://")) return null;
+  const rest = uri.slice("src://".length);
+  const slash = rest.indexOf("/");
+  if (slash < 0) return "";
+  try {
+    return decodeURIComponent(rest.slice(slash + 1));
+  } catch {
+    return rest.slice(slash + 1);
+  }
+}
+
+/// Vrai si l'URI désigne un fichier strictement sous `<source>/Enregistrements radio/`
+/// (suppression #184 scopée à ce dossier côté backend).
+export function isRecordingUri(uri: string): boolean {
+  const rel = relPathFromUri(uri);
+  return rel !== null && rel.startsWith(`${RECORD_SUBDIR}/`) && rel.length > RECORD_SUBDIR.length + 1 && !rel.endsWith("/");
+}
