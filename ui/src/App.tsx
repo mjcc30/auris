@@ -7,6 +7,7 @@ import { Sidebar } from "./components/Sidebar";
 import { TrackMenu } from "./components/TrackTable";
 import { loadLocalePack, setLocale, t } from "./i18n";
 import { liveOverride } from "./player";
+import { loadQuickActions, QA_EVENT, type QuickActionId } from "./quickactions";
 import { clampedSeek, clampedVolume, isEditableTarget, playerShortcut } from "./shortcuts";
 import { autoMixUris, queueRemaining, shouldAutoMix } from "./queue";
 import { FLOW_TICK_MS, shouldRefreshFlow } from "./flow";
@@ -437,6 +438,39 @@ export default function App() {
     try { return localStorage.getItem("auris:automix") === "1"; } catch { return false; }
   });
   const lastAutoMix = useRef<string | null>(null);
+  // Actions rapides du panneau « Lecture en cours » (#175) — localStorage, resynchro live.
+  const [qa, setQa] = useState<QuickActionId[]>(() => loadQuickActions());
+  useEffect(() => {
+    const onQa = () => setQa(loadQuickActions());
+    window.addEventListener(QA_EVENT, onQa);
+    return () => window.removeEventListener(QA_EVENT, onQa);
+  }, []);
+
+  const quickAction = async (id: QuickActionId) => {
+    const cur = state?.current;
+    try {
+      if (id === "share" && cur) {
+        const sh = await api.createShare("track", cur.id);
+        const url = api.shareUrl(sh.token);
+        await navigator.clipboard?.writeText(url).catch(() => {});
+        say(t("Lien de partage copié : {url}", { url }));
+      } else if (id === "add-playlist" && cur) {
+        window.dispatchEvent(new CustomEvent("auris:track-menu", { detail: { track: cur, x: Math.max(8, window.innerWidth / 2 - 160), y: 140 } }));
+        setTrackMenuSub("playlists");
+      } else if (id === "play-here") {
+        const next = state?.output_mode === "browser" ? "local" : "browser";
+        await act(() => api.setOutput(next), next === "browser" ? t("Lecture dans ce navigateur") : t("Sortie : DAC local"));
+      } else if (id === "record" && cur && state?.is_live) {
+        const st = await api.recordStatus();
+        if (st.recording) { await api.recordStop(); say(t("Enregistrement arrêté")); }
+        else { await api.recordStart(cur.uri); say(t("Enregistrement démarré")); }
+        await refresh();
+      } else if (id === "karaoke") {
+        updateSettings((s) => ({ ...s, playback: { ...s.playback, karaoke: !s.playback.karaoke } }));
+      }
+    } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+  };
+
   const toggleAutoMix = () => setAutoMix((v) => {
     const nv = !v;
     try { localStorage.setItem("auris:automix", nv ? "1" : "0"); } catch { /* stockage indisponible */ }
@@ -637,6 +671,9 @@ export default function App() {
             karaokeIntensity={settings?.playback.karaoke_intensity ?? 70}
             onKaraoke={(v) => updateSettings((s) => ({ ...s, playback: { ...s.playback, karaoke: v } }))}
             onKaraokeIntensity={(v) => updateSettings((s) => ({ ...s, playback: { ...s.playback, karaoke_intensity: v } }))}
+            quickActions={qa}
+            onQuickAction={(id) => { void quickAction(id); }}
+            playHere={state?.output_mode === "browser"}
           />
         )}
       </div>
