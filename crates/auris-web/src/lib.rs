@@ -1438,6 +1438,26 @@ async fn get_artist(
             .map(|c| format!("/api/library/cover/{c}")),
     })))
 }
+/// Filtre le groupe « sources externes » par source (#186) : ne garde que les
+/// entrées dont l'URI est `src://<source_id>/...` (les URI non `src://` — ex.
+/// `upnp://` — sont exclues quand un filtre est demandé).
+fn sources_group_filtered(
+    items: Vec<auris_core::BrowseEntry>,
+    source: Option<&str>,
+) -> Vec<auris_core::BrowseEntry> {
+    match source.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(sid) => items
+            .into_iter()
+            .filter(|e| {
+                auris_sources::parse_src_uri(&e.uri)
+                    .map(|(id, _)| id == sid)
+                    .unwrap_or(false)
+            })
+            .collect(),
+        None => items,
+    }
+}
+
 async fn get_search(
     State(s): State<AppState>,
     Query(q): Query<std::collections::HashMap<String, String>>,
@@ -1474,8 +1494,9 @@ async fn get_search(
             .collect(),
     };
     // Groupe sources externes (Qobuz #25) : recherche déléguée aux backends
-    // qui la supportent (les autres renvoient une liste vide).
-    let src_items = s.sources.search_sources(&query).await;
+    // qui la supportent (les autres renvoient une liste vide). #186 : filtré
+    // par source si `source=` est présent.
+    let src_items = sources_group_filtered(s.sources.search_sources(&query).await, source);
     let total = src_items.len();
     res.sources = SearchGroup {
         total,
@@ -3487,4 +3508,44 @@ fn html_response(bytes: Vec<u8>) -> Response {
         bytes,
     )
         .into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(uri: &str) -> auris_core::BrowseEntry {
+        auris_core::BrowseEntry {
+            name: "x".into(),
+            uri: uri.into(),
+            is_dir: true,
+            size: None,
+            format: None,
+            is_audio: false,
+        }
+    }
+
+    #[test]
+    fn sources_group_filtre_par_source_186() {
+        let items = vec![
+            entry("src://archive/Metallica/Ride"),
+            entry("src://qobuz/track/123"),
+            entry("upnp://192.168.1.5:8200/0/1"),
+        ];
+        // sans filtre : tout passe
+        assert_eq!(sources_group_filtered(items.clone(), None).len(), 3);
+        assert_eq!(sources_group_filtered(items.clone(), Some("")).len(), 3);
+        // avec filtre : seule la source visée (les URI non src:// exclus)
+        let out = sources_group_filtered(items.clone(), Some("archive"));
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].uri, "src://archive/Metallica/Ride");
+        // percent-encoding décodé côté parse : même source
+        let out = sources_group_filtered(
+            vec![entry("src://archive/Metallica%20Ride")],
+            Some("archive"),
+        );
+        assert_eq!(out.len(), 1);
+        // source inconnue : rien
+        assert!(sources_group_filtered(items, Some("nas")).is_empty());
+    }
 }
