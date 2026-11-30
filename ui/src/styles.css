@@ -162,7 +162,8 @@ label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-w
 }
 .seg-btn.icon { padding: 6px 8px; }
 .seg-btn:hover:not(:disabled) { color: var(--text); }
-.seg-btn.active { background: var(--text); color: var(--bg); }
+/* #167 : état actif en accent (cohérence tokens, principe 10) plutôt qu'en blanc. */
+.seg-btn.active { background: var(--accent); color: var(--bg); }
 .seg-btn:disabled { opacity: 0.35; cursor: not-allowed; }
 
 .icon-btn {
