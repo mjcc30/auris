@@ -1,0 +1,65 @@
+import { expect, test } from "@playwright/test";
+
+// #186 — recherche topbar : navigation dans un dossier externe + filtre par la source active.
+
+const SOURCES = [
+  { id: "mock-local", name: "Ma musique (PC)", enabled: true, kind: "local" },
+  { id: "mock-archive", name: "archive.org", enabled: true, kind: "http" },
+  { id: "mock-qobuz", name: "Qobuz", enabled: true, kind: "qobuz" },
+];
+const HEALTH = {
+  "mock-local": { source_id: "mock-local", ok: true, latency_ms: 4, bytes_read: 0, detail: "", checked_at: 0 },
+  "mock-archive": { source_id: "mock-archive", ok: true, latency_ms: 30, bytes_read: 0, detail: "", checked_at: 0 },
+  "mock-qobuz": { source_id: "mock-qobuz", ok: true, latency_ms: 12, bytes_read: 0, detail: "", checked_at: 0 },
+};
+
+test.describe("Recherche — sources externes (#186)", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.request.post("/api/__test/reset");
+    await page.request.post("/api/__test/mock-sources", { data: { sources: SOURCES, health: HEALTH } });
+    await page.goto("/");
+  });
+
+  test("cliquer un dossier de « Sources externes » ouvre ce dossier dans Parcourir (pas la racine)", async ({ page }) => {
+    await page.locator(".nav-item", { hasText: "Bibliothèque" }).click();
+    await page.locator(".topbar-search input").fill("metallica");
+    await page.locator(".topbar-search input").press("Enter");
+
+    await test.step("Given les résultats de recherche avec 2 sources externes", async () => {
+      await expect(page.locator(".content h2", { hasText: "Sources externes (2)" })).toBeVisible();
+      await expect(page.locator("tr.link", { hasText: "Ride The Lightning (Album)" })).toHaveCount(1);
+      await expect(page.locator("tr.link", { hasText: "Qobuz" })).toHaveCount(1);
+    });
+
+    await test.step("When je clique le dossier archive.org", async () => {
+      await page.locator("tr.link", { hasText: "Ride The Lightning (Album)" }).click();
+    });
+
+    await test.step("Then Parcourir s'ouvre DANS le dossier : fil d'Ariane + contenu de l'album", async () => {
+      await expect(page.locator(".topbar-title")).toHaveText("Parcourir");
+      await expect(page.locator(".content h1")).toContainText("archive.org");
+      await expect(page.locator(".content h1")).toContainText("Ride The Lightning (Album) (1984) [FLAC]");
+      await expect(page.locator(".crumb .crumb-btn", { hasText: "Ride The Lightning" })).toHaveCount(1);
+      await expect(page.locator(".content .grid .card", { hasText: "01 - Fight Fire With Fire.flac" })).toHaveCount(1);
+    });
+  });
+
+  test("une recherche lancée depuis Parcourir avec une source sélectionnée est filtrée sur cette source", async ({ page }) => {
+    await page.locator(".nav-item", { hasText: "Parcourir" }).click();
+    await page.locator(".content .grid .card", { hasText: "archive.org" }).click();
+    await expect(page.locator(".content h1")).toContainText("archive.org");
+
+    await test.step("When je cherche « metallica » depuis Parcourir (source archive sélectionnée)", async () => {
+      await page.locator(".topbar-search input").fill("metallica");
+      await page.locator(".topbar-search input").press("Enter");
+      await expect(page.locator(".topbar-title")).toHaveText("Bibliothèque");
+    });
+
+    await test.step("Then seuls les résultats de la source archive.org apparaissent", async () => {
+      await expect(page.locator(".content h2", { hasText: "Sources externes (1)" })).toBeVisible();
+      await expect(page.locator("tr.link", { hasText: "Ride The Lightning (Album)" })).toHaveCount(1);
+      await expect(page.locator("tr.link", { hasText: "Qobuz" })).toHaveCount(0);
+      await expect(page.locator(".chip-btn", { hasText: "archive.org" })).toHaveClass(/active/);
+    });
+  });
+});
