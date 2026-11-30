@@ -7,6 +7,7 @@ import { Sidebar } from "./components/Sidebar";
 import { TrackMenu } from "./components/TrackTable";
 import { loadLocalePack, setLocale, t } from "./i18n";
 import { liveOverride } from "./player";
+import { clampedSeek, clampedVolume, isEditableTarget, playerShortcut } from "./shortcuts";
 import { autoMixUris, queueRemaining, shouldAutoMix } from "./queue";
 import { FLOW_TICK_MS, shouldRefreshFlow } from "./flow";
 import { shade } from "./text";
@@ -114,6 +115,10 @@ function LoginScreen({ onOk }: { onOk: () => void }) {
 export default function App() {
   const [view, setView] = useState<View>("home");
   const [state, setState] = useState<PlayerState | null>(null);
+  // Ref toujours à jour pour les raccourcis clavier (#176) : deux appuis rapides
+  // ne doivent pas repartir d'un état périmé.
+  const stateRef = useRef<PlayerState | null>(null);
+  stateRef.current = state;
   const [sources, setSources] = useState<Source[]>([]);
   /** Dernières sondes de santé des sources (#117) — pastille de la sidebar (#144). */
   const [health, setHealth] = useState<Record<string, SourceHealth>>({});
@@ -510,11 +515,40 @@ export default function App() {
     if (view === "display" && h !== "display") history.replaceState(null, "", "#display");
     else if (view !== "display" && h === "display") history.replaceState(null, "", location.pathname + location.search);
   }, [view]);
+  // Raccourcis clavier (#176, façon Nova) : Échap quitte le mode Affichage ;
+  // sinon Espace/←/→/↑/↓/M pilotent le lecteur (sauf si l'utilisateur tape dans un champ).
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && view === "display") setView("home"); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (view === "display") setView("home");
+        return;
+      }
+      if (view === "display" || isEditableTarget(e.target)) return;
+      const action = playerShortcut(e.key);
+      const st = stateRef.current;
+      if (!action || !st) return;
+      e.preventDefault();
+      if (action.type === "toggle-play") {
+        const playing = st.status === "playing";
+        setState((s) => (s ? { ...s, status: playing ? "paused" : "playing" } : s));
+        act(() => (playing ? api.pause() : api.resume()), playing ? t("Pause") : t("Lecture"));
+      } else if (action.type === "seek") {
+        if (st.is_live || st.duration_secs <= 0) return;
+        const target = clampedSeek(st.position_secs, st.duration_secs, action.delta);
+        setState((s) => (s ? { ...s, position_secs: target } : s));
+        act(() => api.seek(target), `${action.delta > 0 ? "+" : "-"}${Math.abs(action.delta)} s`);
+      } else if (action.type === "volume") {
+        const v = clampedVolume(st.volume, st.max_volume, action.delta);
+        setState((s) => (s ? { ...s, volume: v, muted: st.muted && v > 0 ? false : s.muted } : s));
+        act(() => (st.muted && v > 0 ? api.mute(false).then(() => api.volume(v)) : api.volume(v)), `${t("Volume")} ${v} %`);
+      } else if (action.type === "mute") {
+        setState((s) => (s ? { ...s, muted: !st.muted } : s));
+        act(() => api.mute(!st.muted), st.muted ? t("Son rétabli") : t("Muet"));
+      }
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [view]);
+  }, [view, act]);
 
   if (view === "display") {
     return <DisplayView state={state} act={act} onExit={() => setView("home")} />;
