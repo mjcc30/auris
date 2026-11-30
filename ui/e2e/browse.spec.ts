@@ -55,3 +55,63 @@ test.describe("Parcourir — racine « Toutes les sources » (#160)", () => {
     });
   });
 });
+
+test.describe("Parcourir — rail « Épinglés » en racine (#174)", () => {
+
+  test.beforeEach(async ({ page }) => {
+
+    await page.request.post("/api/__test/reset");
+    await page.request.post("/api/__test/mock-sources", { data: { sources: SOURCES, health: HEALTH } });
+    await page.request.post("/api/__test/set-pins", {
+      data: {
+        pins: { albums: ["al1"], playlists: ["pl1"], radios: ["http://stream.radio.test/live"] },
+        playlists: [{ id: "pl1", name: "Ma playlist démo", track_ids: ["t1"], created_at: 1 }],
+      },
+    });
+    await page.goto("/");
+    await page.locator(".nav-item", { hasText: "Parcourir" }).click();
+    await expect(page.locator(".content h1")).toContainText("Toutes les sources");
+  });
+
+  test("les épingles (album, playlist, radio) apparaissent en haut de la racine", async ({ page }) => {
+
+    await test.step("Then le rail « Épinglés » affiche 3 cartes au-dessus de la grille des sources", async () => {
+      const rail = page.locator(".pins-rail");
+      await expect(rail.locator("h2")).toHaveText("Épinglés");
+      const cards = rail.locator(".card");
+      await expect(cards).toHaveCount(3);
+      await expect(cards.nth(0)).toContainText("Album Alpha");
+      await expect(cards.nth(1)).toContainText("Ma playlist démo");
+      await expect(cards.nth(2)).toContainText("http://stream.radio.test/live");
+      // la grille des sources est toujours là en dessous
+      await expect(page.locator(".content .grid .card")).toHaveCount(2);
+    });
+
+    await test.step("When je clique l'album épinglé", async () => {
+      await page.locator(".pins-rail .card", { hasText: "Album Alpha" }).click();
+    });
+
+    await test.step("Then la page album s'ouvre dans la Bibliothèque", async () => {
+      await expect(page.locator(".topbar-title")).toContainText("Bibliothèque");
+      await expect(page.locator(".content")).toContainText("Album Alpha");
+    });
+  });
+
+  test("cliquer la punaise d'une épingle la retire du rail", async ({ page }) => {
+
+    await test.step("Given 3 épingles", async () => {
+      await expect(page.locator(".pins-rail .card")).toHaveCount(3);
+    });
+
+    await test.step("When je clique « Retirer des épingles » sur la playlist", async () => {
+      await page.locator(".pins-rail .card", { hasText: "Ma playlist démo" }).locator(".pin-btn").click();
+    });
+
+    await test.step("Then il reste 2 épingles et l'API confirme", async () => {
+      await expect(page.locator(".pins-rail .card")).toHaveCount(2);
+      const pins = await (await page.request.get("/api/pins")).json();
+      expect(pins.playlists).toEqual([]);
+      expect(pins.albums).toEqual(["al1"]);
+    });
+  });
+});
