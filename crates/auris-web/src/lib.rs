@@ -272,6 +272,8 @@ struct PlayBody {
     track_id: Option<String>,
     queue: Option<Vec<Track>>,
     index: Option<usize>,
+    /// Nom d'affichage envoyé par l'UI (#145) — sinon repli sur le segment d'URI.
+    title: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -355,9 +357,29 @@ struct ToggleBody {
     enabled: bool,
 }
 
+/// Titre d'affichage d'une piste ajoutée par URI (#145) : le `title` envoyé par
+/// l'UI (nom de l'entrée « Parcourir », ex. « Adele — Skyfall » pour une source
+/// Deezer) quand présent, sinon repli sur le dernier segment de l'URI.
+fn display_title(uri: &str, title: &Option<String>) -> String {
+    if let Some(s) = title.as_deref().map(str::trim) {
+        if !s.is_empty() {
+            return s.to_string();
+        }
+    }
+    uri.rsplit('/')
+        .next()
+        .unwrap_or(uri)
+        .split(['?', '#'])
+        .next()
+        .unwrap_or(uri)
+        .to_string()
+}
+
 #[derive(Deserialize)]
 struct QueueAddBody {
     uri: String,
+    /// Nom d'affichage envoyé par l'UI (#145).
+    title: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -878,14 +900,7 @@ async fn post_play(
             // URL http(s) directe (webradio / fichier distant) : lecture par
             // uri sans upsert bibliothèque (pas un fichier scanné)
             let mut t = Track::new(uri.clone(), "http".into());
-            t.title = uri
-                .rsplit('/')
-                .next()
-                .unwrap_or(&uri)
-                .split(['?', '#'])
-                .next()
-                .unwrap_or(&uri)
-                .to_string();
+            t.title = display_title(&uri, &body.title);
             t.finalize_keys();
             s.engine.play_queue(vec![t], 0);
         } else {
@@ -895,6 +910,7 @@ async fn post_play(
                 .map(|(id, _)| id)
                 .unwrap_or_default();
             let mut t = Track::new(uri.clone(), source_id);
+            t.title = display_title(&uri, &body.title);
             t.finalize_keys();
             let _ = s.library.upsert_track(&t);
             s.engine.play_queue(vec![t], 0);
@@ -1004,7 +1020,7 @@ async fn post_queue_add(
         .map(|(id, _)| id)
         .unwrap_or_default();
     let mut t = Track::new(b.uri.clone(), source_id);
-    t.title = b.uri.rsplit('/').next().unwrap_or(&b.uri).to_string();
+    t.title = display_title(&b.uri, &b.title);
     t.finalize_keys();
     s.engine.enqueue(t);
     Ok(Json(s.engine.state()))
@@ -1041,7 +1057,7 @@ async fn post_queue_add_next(
         .map(|(id, _)| id)
         .unwrap_or_default();
     let mut t = Track::new(b.uri.clone(), source_id);
-    t.title = b.uri.rsplit('/').next().unwrap_or(&b.uri).to_string();
+    t.title = display_title(&b.uri, &b.title);
     t.finalize_keys();
     if !auris_sources::is_http_uri(&t.uri) {
         let _ = s.library.upsert_track(&t);
@@ -1053,6 +1069,9 @@ async fn post_queue_add_next(
 #[derive(Deserialize)]
 struct QueueAppendBody {
     uris: Vec<String>,
+    /// Titres d'affichage alignés sur `uris` (#145) ; absent = repli sur l'URI.
+    #[serde(default)]
+    titles: Vec<Option<String>>,
 }
 
 /// Ajoute plusieurs URIs en fin de file en un appel (#106 « à suivre » auto :
@@ -1064,11 +1083,12 @@ async fn post_queue_append(
     Json(b): Json<QueueAppendBody>,
 ) -> ApiResult<Json<serde_json::Value>> {
     let mut added = 0usize;
-    for uri in &b.uris {
+    for (i, uri) in b.uris.iter().enumerate() {
         if uri.trim().is_empty() {
             continue;
         }
-        for t in resolve_uri_tracks(&s, uri).await? {
+        let title = b.titles.get(i).cloned().flatten();
+        for t in resolve_uri_tracks(&s, uri, &title).await? {
             s.engine.enqueue(t);
             added += 1;
         }
@@ -2503,7 +2523,7 @@ async fn post_playlist(
     }
     let ids = if let Some(uri) = b.uri {
         // création depuis Parcourir: fichier ou dossier (récursif)
-        resolve_uri_tracks(&s, &uri)
+        resolve_uri_tracks(&s, &uri, &None)
             .await?
             .iter()
             .map(|t| t.id.clone())
@@ -2525,7 +2545,11 @@ async fn post_playlist(
 /// Resout un URI (fichier ou dossier) en pistes enregistrables: dossier ->
 /// tous ses fichiers audio (recursif), fichier -> piste bibliothèque ou
 /// piste creee a la volee. Les pistes sont upsertées dans la bibliothèque.
-async fn resolve_uri_tracks(s: &AppState, uri: &str) -> ApiResult<Vec<Track>> {
+async fn resolve_uri_tracks(
+    s: &AppState,
+    uri: &str,
+    title: &Option<String>,
+) -> ApiResult<Vec<Track>> {
     let mut tracks: Vec<Track> = Vec::new();
     let sources = s.sources.clone();
     let uri_stat = uri.to_string();
@@ -2544,6 +2568,7 @@ async fn resolve_uri_tracks(s: &AppState, uri: &str) -> ApiResult<Vec<Track>> {
                 .map(|(id, _)| id)
                 .unwrap_or_default();
             let mut t = Track::new(uri.to_string(), source_id);
+            t.title = display_title(uri, title);
             t.finalize_keys();
             tracks = vec![t];
         }
@@ -2888,7 +2913,7 @@ async fn post_playlist_add(
 ) -> ApiResult<Json<serde_json::Value>> {
     // Resout l'uri en pistes: dossier -> tous ses fichiers audio (recursif),
     // fichier -> la piste (cree/enregistree si hors scan).
-    let tracks = resolve_uri_tracks(&s, &b.uri).await?;
+    let tracks = resolve_uri_tracks(&s, &b.uri, &b.title).await?;
     let ids = tracks.iter().map(|t| t.id.clone()).collect::<Vec<_>>();
     let p = s
         .library

@@ -131,8 +131,8 @@ export function PlayerBar({ state, devices, act, say, alarms, refreshDevices, np
             </div>
           </>
         )}
-        {cur && <button className="badge badge-btn" title="Signal path — chaîne de traitement appliquée au flux en cours (#77)" onClick={onOpenSignalPath}>
-          <Icon name="sliders" size={12} /> Signal path
+        {cur && <button className="badge badge-btn" title={t("Signal path — chaîne de traitement appliquée au flux en cours (#77)")} onClick={onOpenSignalPath}>
+          <Icon name="sliders" size={12} /> {t("Signal path")}
         </button>}
         {state?.current_format && <span className="badge hide-sm">{fmtFormat(state.current_format)}</span>}
         {state?.output_backend && <span className="badge hide-sm" title="Backend de sortie audio actuellement utilisé">{state.output_backend}</span>}

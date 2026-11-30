@@ -438,5 +438,8 @@
   "Automix": "Automix",
   "Fondu enchaîné aligné sur le beat (BPM des deux pistes) avec tempo-stretch léger — désactivé = lecture inchangée": "Beat-matched crossfade (BPM of both tracks) with slight tempo-stretch — off = playback unchanged",
   "Durée max du fondu Automix": "Automix max crossfade duration",
-  "BPM": "BPM"
+  "BPM": "BPM",
+  "Signal path": "Signal path",
+  "Signal path — chaîne de traitement appliquée au flux en cours (#77)": "Signal path — processing chain applied to the current stream (#77)",
+  "Ajout en cours…": "Adding…"
 }
