@@ -17,6 +17,45 @@ workflow:
     - if: '$CI_COMMIT_BRANCH == "main"'
     - if: '$CI_PIPELINE_SOURCE == "schedule" && $SYNC == "1"'
 
+.rules-code: &rules-code
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes: &code-paths
+        - crates/**
+        - Cargo.toml
+        - Cargo.lock
+        - rust-toolchain*
+        - packaging/**
+        - tools/**
+    - if: '$CI_COMMIT_BRANCH == "main" && $SYNC != "1"'
+      changes: *code-paths
+
+.rules-ui: &rules-ui
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes:
+        - ui/**
+    - if: '$CI_COMMIT_BRANCH == "main" && $SYNC != "1"'
+      changes:
+        - ui/**
+
+.rules-docs: &rules-docs
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes:
+        - docs/**
+        - mkdocs.yml
+        - tools/i18n-audit.py
+        - packaging/lint.py
+        - "*.md"
+    - if: '$CI_COMMIT_BRANCH == "main" && $SYNC != "1"'
+      changes:
+        - docs/**
+        - mkdocs.yml
+        - tools/i18n-audit.py
+        - packaging/lint.py
+        - "*.md"
+
 .rules-ci: &rules-ci
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
@@ -32,14 +71,14 @@ variables:
 rustfmt:
   stage: lint
   image: rust:1
-  <<: *rules-ci
+  <<: *rules-code
   script:
     - cargo fmt --all -- --check
 
 clippy:
   stage: lint
   image: rust:1
-  <<: *rules-ci
+  <<: *rules-code
   before_script:
     - apt-get update -qq && apt-get install -y -qq libasound2-dev pkg-config
   script:
@@ -48,7 +87,7 @@ clippy:
 rust-tests:
   stage: test
   image: rust:1
-  <<: *rules-ci
+  <<: *rules-code
   before_script:
     - apt-get update -qq && apt-get install -y -qq libasound2-dev pkg-config
   script:
@@ -59,7 +98,7 @@ rust-tests:
 ui:
   stage: ui
   image: node:22
-  <<: *rules-ci
+  <<: *rules-ui
   script:
     - npm ci --prefix ui
     - npm run build --prefix ui
@@ -71,7 +110,7 @@ ui:
 docs:
   stage: docs
   image: python:3.13-slim
-  <<: *rules-ci
+  <<: *rules-docs
   script:
     - pip install --quiet mkdocs-material mkdocs-i18n pyyaml
     - mkdocs build --strict
