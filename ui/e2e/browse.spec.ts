@@ -115,3 +115,62 @@ test.describe("Parcourir — rail « Épinglés » en racine (#174)", () => {
     });
   });
 });
+
+test.describe("Parcourir — fil d'Ariane lisible et sélecteur de vue (#167)", () => {
+
+  test.beforeEach(async ({ page }) => {
+    await page.request.post("/api/__test/reset");
+    await page.request.post("/api/__test/mock-sources", { data: { sources: SOURCES, health: HEALTH } });
+    await page.goto("/");
+    await page.locator(".nav-item", { hasText: "Parcourir" }).click();
+    await expect(page.locator(".content h1")).toContainText("Toutes les sources");
+  });
+
+  test("à la racine : un seul bouton « Toutes les sources », pas de flèche ←/🏠 parasite", async ({ page }) => {
+
+    await test.step("Then le fil ne contient que le bouton racine", async () => {
+      await expect(page.locator(".crumb .crumb-btn")).toHaveCount(1);
+      await expect(page.locator(".crumb .crumb-btn").first()).toContainText("Toutes les sources");
+    });
+  });
+
+  test("dans une source : séparateurs › et bouton retour « Dossier précédent » actif", async ({ page }) => {
+
+    await test.step("When j'entre dans une source", async () => {
+      await page.locator(".content .grid .card", { hasText: "NAS — FLAC" }).click();
+      await expect(page.locator(".content h1")).toContainText("NAS — FLAC");
+    });
+
+    await test.step("Then le fil affiche « › » et le bouton racine est cliquable (retour désactivé à la racine de la source)", async () => {
+      await expect(page.locator(".crumb .crumb-sep").first()).toHaveText("›");
+      await expect(page.locator('.crumb .crumb-btn[title="Dossier précédent"]')).toBeDisabled();
+      await expect(page.locator(".crumb .crumb-btn", { hasText: "Toutes les sources" })).toBeEnabled();
+    });
+
+    await test.step("When j'entre dans le dossier « flac » puis reviens en arrière", async () => {
+      await page.locator(".content .grid .card", { hasText: "flac" }).click();
+      await expect(page.locator(".content h1")).toContainText("flac");
+      await expect(page.locator('.crumb .crumb-btn[title="Dossier précédent"]')).toBeEnabled();
+      await page.locator('.crumb .crumb-btn[title="Dossier précédent"]').click();
+      await expect(page.locator(".content h1")).toContainText("NAS — FLAC");
+      await expect(page.locator(".crumb .crumb-btn", { hasText: "flac" })).toHaveCount(0);
+    });
+  });
+
+  test("le sélecteur grille/liste a son état actif sur le bouton cliqué", async ({ page }) => {
+
+    await test.step("Given la grille active par défaut", async () => {
+      await expect(page.locator('.seg-btn[title="Grille"]')).toHaveClass(/active/);
+      await expect(page.locator('.seg-btn[title="Liste"]')).not.toHaveClass(/active/);
+    });
+
+    await test.step("When je clique « Liste »", async () => {
+      await page.locator('.seg-btn[title="Liste"]').click();
+    });
+
+    await test.step("Then « Liste » devient actif et « Grille » non", async () => {
+      await expect(page.locator('.seg-btn[title="Liste"]')).toHaveClass(/active/);
+      await expect(page.locator('.seg-btn[title="Grille"]')).not.toHaveClass(/active/);
+    });
+  });
+});

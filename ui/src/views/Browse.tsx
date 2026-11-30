@@ -120,12 +120,21 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
     <div>
       <div className="toolbar">
         <div className="crumb">
-          {!allRoot && <button className="crumb-btn" onClick={() => onPickSource(null)} title={t("Toutes les sources")}>{t("Toutes les sources")}</button>}
-          <button className="crumb-btn" onClick={() => setPath(path.slice(0, -1))} disabled={path.length === 0} title="Dossier précédent"><Icon name="back" size={16} /></button>
-          <button className="crumb-btn" onClick={() => setPath([])} title="Racine de la source" disabled={allRoot}><Icon name="home" size={16} /></button>
+          {/* #167 : racine « Toutes les sources » toujours cliquable et explicite,
+              boutons ←/🏠 masqués à la racine pour éviter la flèche ambiguë. */}
+          <button className="crumb-btn" onClick={() => { onPickSource(null); }} title={t("Toutes les sources")} disabled={allRoot}>
+            <Icon name="home" size={14} /> {t("Toutes les sources")}
+          </button>
+          {!allRoot && (
+            <>
+              <span className="crumb-sep">›</span>
+              <button className="crumb-btn" onClick={() => setPath(path.slice(0, -1))} disabled={path.length === 0} title="Dossier précédent"><Icon name="back" size={16} /></button>
+              <button className="crumb-btn" onClick={() => setPath([])} title="Racine de la source"><Icon name="home" size={16} /></button>
+            </>
+          )}
           {path.map((p, i) => (
             <span key={i}>
-              <span className="crumb-sep">/</span>
+              <span className="crumb-sep">›</span>
               <button className="crumb-btn" onClick={() => setPath(path.slice(0, i + 1))}>{p.name}</button>
             </span>
           ))}
