@@ -597,7 +597,8 @@ export default function App() {
               openAlbum={(a) => { setPendingAlbum(a); setPendingArtist(null); setView("library"); }}
               openArtist={(a) => { setPendingArtist(a); setPendingAlbum(null); setView("library"); }} />
           )}
-          {view === "browse" && <Browse sources={sources} src={browseSrc} upnpDevs={upnpDevs} health={health} onPickSource={(sid) => setBrowseSrc(sid)} playUri={playUri} act={act} say={say} />}
+          {view === "browse" && <Browse sources={sources} src={browseSrc} upnpDevs={upnpDevs} health={health} onPickSource={(sid) => setBrowseSrc(sid)} playUri={playUri} act={act} say={say} pins={pins} onTogglePin={togglePin}
+            onOpenAlbum={(a) => { setPendingAlbum(a); setPendingArtist(null); setView("library"); }} />}
           {view === "radios" && <Radios state={state} act={act} say={say} pins={pins} onTogglePin={togglePin} />}
           {view === "queue" && <Queue state={state} act={act} say={say} playAll={playAll} autoMix={autoMix} onToggleAutoMix={toggleAutoMix} flowActive={flow?.active ?? false} onStopFlow={stopFlow} />}
           {view === "playlists" && <Playlists act={act} say={say} playAll={playAll} playTrack={playTrack} pins={pins} onTogglePin={togglePin} />}

@@ -87,6 +87,19 @@ function initialState() {
 let state = initialState();
 let mockSources = [];
 let mockHealth = [];
+// Épingles (#70/#174) + playlists de démo pour /api/pins/resolved.
+let mockPins = { albums: [], playlists: [], radios: [] };
+let mockPlaylists = [];
+function resolvedPins() {
+  return {
+    albums: mockPins.albums
+      .map((id) => albums.find((a) => a.id === id))
+      .filter(Boolean)
+      .map((a) => ({ ...a, cover_url: a.cover_track_id ? `/api/library/cover/${a.cover_track_id}` : null })),
+    playlists: mockPins.playlists.map((id) => mockPlaylists.find((p) => p.id === id)).filter(Boolean),
+    radios: mockPins.radios,
+  };
+}
 let rec = { recording: false, url: null, started_at: null, elapsed_secs: 0, current_title: null, bytes_written: 0, files: [], output_dir: null, error: null };
 // Flow (#120) : état du mix infini + skips enregistrés sur « next » manuel.
 let flow = { active: false, started_at: null, generated_at: null, count: 0, seed: null };
@@ -206,13 +219,14 @@ const GET_ROUTES = {
   },
   "/api/favorites": { tracks: [], albums: [], artists: [] },
   "/api/library/stats": { tracks: tracks.length, albums: 1, artists: 1, playtime_secs: 600 },
-  "/api/pins": { albums: [], playlists: [], radios: [] },
+  "/api/pins": () => mockPins,
+  "/api/pins/resolved": () => resolvedPins(),
   "/api/upnp/discover": [],
   "/api/library/albums": albums,
   "/api/library/artists": [],
   "/api/library/tracks": tracks,
   "/api/library/history": [],
-  "/api/playlists": [],
+  "/api/playlists": () => mockPlaylists,
   "/api/radios": [],
   "/api/alarms": { sleep_timer: null, sleep_remaining_secs: null, wake_time: null },
   "/api/radios": {
@@ -374,7 +388,24 @@ async function handleApi(req, res, url) {
     return send(200, { id: path.split("/")[3], order: [] });
   }
   // hooks réservés aux tests e2e
-  if (req.method === "POST" && path === "/api/__test/reset") { state = initialState(); rec = { recording: false, url: null, started_at: null, elapsed_secs: 0, current_title: null, bytes_written: 0, files: [], output_dir: null, error: null }; flow = { active: false, started_at: null, generated_at: null, count: 0, seed: null }; skips = {}; mockSources = []; mockHealth = []; broadcast(); return send(200, state); }
+  if (req.method === "POST" && path === "/api/__test/reset") { state = initialState(); rec = { recording: false, url: null, started_at: null, elapsed_secs: 0, current_title: null, bytes_written: 0, files: [], output_dir: null, error: null }; flow = { active: false, started_at: null, generated_at: null, count: 0, seed: null }; skips = {}; mockSources = []; mockHealth = []; mockPins = { albums: [], playlists: [], radios: [] }; mockPlaylists = []; broadcast(); return send(200, state); }
+  if (req.method === "POST" && path === "/api/__test/set-pins") { mockPins = data.pins ?? { albums: [], playlists: [], radios: [] }; mockPlaylists = data.playlists ?? []; broadcast(); return send(200, mockPins); }
+  if (req.method === "POST" && path === "/api/pins/toggle") {
+    // l'API envoie le kind au singulier ("playlist"), le mock stocke au pluriel
+    const key = { album: "albums", playlist: "playlists", radio: "radios" }[data.kind] ?? data.kind;
+    const arr = mockPins[key] ?? [];
+    const i = arr.indexOf(data.id);
+    if (i >= 0) arr.splice(i, 1); else arr.push(data.id);
+    broadcast();
+    return send(200, { kind: data.kind, id: data.id, pinned: i < 0 });
+  }
+  if (req.method === "POST" && path.startsWith("/api/playlists/") && path.endsWith("/play")) {
+    const pid = decodeURIComponent(path.slice("/api/playlists/".length, -"/play".length));
+    const pl = mockPlaylists.find((p) => p.id === pid);
+    const firstId = pl?.track_ids?.[0];
+    const idx = firstId ? state.queue.findIndex((x) => x.id === firstId) : 0;
+    return send(200, setCurrent(idx >= 0 ? idx : 0));
+  }
   if (req.method === "POST" && path === "/api/__test/live") return send(200, goLive());
   if (req.method === "POST" && path === "/api/__test/mock-sources") {
     const b = JSON.parse(body || "{}");

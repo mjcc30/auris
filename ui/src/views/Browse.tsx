@@ -1,5 +1,6 @@
 import { Icon } from "../Icon";
-import { api, fmtBytes, type BrowseEntry, type CopyReport, type Playlist, type Source, type SourceHealth, type UpnpDevice } from "../api";
+import { api, fmtBytes, type BrowseEntry, type CopyReport, type PinKind, type Pins, type PinsResolved, type Playlist, type Source, type SourceHealth, type UpnpDevice } from "../api";
+import { FacetCard } from "../components/FacetCard";
 import { t } from "../i18n";
 import { fmtFormat } from "../player";
 import { dotClassOf } from "../sourcehealth";
@@ -20,7 +21,7 @@ export function CoverImg({ uri, icon, size = 44 }: { uri: string; icon: string; 
 /// contiennent des '/', on ne peut pas reconstruire l'URI depuis les noms).
 type BrowseSeg = { name: string; uri: string };
 
-export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, act, say }: { sources: Source[]; src: string | null; upnpDevs: UpnpDevice[]; health: Record<string, SourceHealth>; onPickSource: (id: string | null) => void; playUri: (u: string, title?: string) => void; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void }) {
+export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, act, say, pins, onTogglePin, onOpenAlbum }: { sources: Source[]; src: string | null; upnpDevs: UpnpDevice[]; health: Record<string, SourceHealth>; onPickSource: (id: string | null) => void; playUri: (u: string, title?: string) => void; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void; pins: Pins; onTogglePin: (kind: PinKind, id: string) => void; onOpenAlbum: (a: { id: string; title: string; artist: string }) => void }) {
   const [path, setPath] = useState<BrowseSeg[]>([]);
   const [entries, setEntries] = useState<BrowseEntry[]>([]);
   const [loading, setLoading] = useState(false);
@@ -29,6 +30,8 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
   const [menuSub, setMenuSub] = useState<null | "playlists">(null);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [copyTarget, setCopyTarget] = useState<BrowseEntry | null>(null);
+  // #174 : épingles résolues affichées en haut de la racine « Toutes les sources ».
+  const [pinsResolved, setPinsResolved] = useState<PinsResolved | null>(null);
   // #160 : aucune source sélectionnée -> racine « Toutes les sources »
   const allRoot = src === null;
   const id = src;
@@ -51,6 +54,14 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
     setLoading(true);
     api.browse(curUri).then(setEntries).catch((e) => say(e instanceof Error ? e.message : String(e))).finally(() => setLoading(false));
   }, [id, curUri, allRoot, sources, upnpDevs, say]);
+
+  // #174 : recharge les épingles résolues en racine (et après chaque bascule).
+  useEffect(() => {
+    if (!allRoot) { setPinsResolved(null); return; }
+    let dead = false;
+    api.pinsResolved().then((p) => { if (!dead) setPinsResolved(p); }).catch(() => {});
+    return () => { dead = true; };
+  }, [allRoot, pins]);
 
   if (!allRoot && !rootUri) return <div className="empty">Aucune source configurée — ajoutez-en une dans « Sources &amp; réglages ».</div>;
   const source = sources.find((s) => s.id === id);
@@ -132,6 +143,29 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
         </div>
       </div>
       <h1><Icon name={allRoot ? "server" : source ? kindIconName(source.kind) : "server"} size={28} /> {rootName}{!allRoot && path.length > 0 && <span className="crumb-sep"> — {path.map((p) => p.name).join(" / ")}</span>}</h1>
+      {allRoot && pinsResolved && (pinsResolved.albums.length + pinsResolved.playlists.length + pinsResolved.radios.length) > 0 && (
+        <section className="rail-sec pins-rail">
+          <h2>{t("Épinglés")}</h2>
+          <div className="rail">
+            {pinsResolved.albums.map((a) => (
+              <FacetCard key={`album:${a.id}`} coverUrl={a.cover_url ?? (a.cover_track_id ? api.coverUrl(a.cover_track_id) : null)} fallback={api.albumImageUrl(a.id)} icon="note" title={a.title}
+                sub={`${a.artist}${a.year ? ` · ${a.year}` : ""}`}
+                pinned onTogglePin={() => onTogglePin("album", a.id)}
+                onClick={() => onOpenAlbum({ id: a.id, title: a.title, artist: a.artist })} />
+            ))}
+            {pinsResolved.playlists.map((p) => (
+              <FacetCard key={`playlist:${p.id}`} coverUrl={null} icon="playlist" title={p.name} sub={t("Liste de lecture")}
+                pinned onTogglePin={() => onTogglePin("playlist", p.id)}
+                onClick={() => act(() => api.playPlaylist(p.id), `« ${p.name} »`)} />
+            ))}
+            {pinsResolved.radios.map((r) => (
+              <FacetCard key={`radio:${r}`} coverUrl={null} icon="radio" title={r} sub={t("Radio")}
+                pinned onTogglePin={() => onTogglePin("radio", r)}
+                onClick={() => playUri(r, r)} />
+            ))}
+          </div>
+        </section>
+      )}
       {loading && <div className="empty">Chargement…</div>}
       {!loading && grid && (
         <div className="grid">
