@@ -1160,6 +1160,8 @@ export const api = {
   recordStatus: () => req<RecordStatus>("/api/radio/record/status"),
   recordStart: (url: string) => req<RecordStatus>("/api/radio/record/start", post({ url })),
   recordStop: () => req<RecordStatus>("/api/radio/record/stop", post({})),
+  /** Supprime un fichier d'enregistrement radio (#184). */
+  deleteRecording: (uri: string) => req<{ removed: string }>(`/api/radio/record/file?uri=${encodeURIComponent(uri)}`, del()),
   /** Podcasts (#81) : q vide = abonnements, sinon recherche iTunes. */
   podcasts: (q = "", limit = 30) => req<PodcastShow[]>(`/api/podcasts?q=${encodeURIComponent(q)}&limit=${limit}`),
   podcastFeed: (url: string) => req<PodcastFeed>(`/api/podcasts/feed?url=${encodeURIComponent(url)}`),

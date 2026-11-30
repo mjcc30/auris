@@ -585,6 +585,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/radio/record/status", get(recorder::get_status))
         .route("/api/radio/record/start", post(recorder::post_start))
         .route("/api/radio/record/stop", post(recorder::post_stop))
+        .route("/api/radio/record/file", delete(recorder::delete_file))
         // packs d'interface (thèmes CSS + langues) embarqués ou communautaires
         .route("/api/packs", get(packs::get_packs))
         .route(
