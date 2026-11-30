@@ -219,6 +219,32 @@ password = "..."   # fichier en permissions 600, ne jamais commiter
 Variables d'environnement : `AURIS_PORT`, `AURIS_HOST`, `AURIS_DATA_DIR`,
 `AURIS_DEVICE`, `AURIS_VOLUME`, `AURIS_AUTO_UPDATE`.
 
+### CamillaDSP (DSP externe — convolution, FIR, correction de pièce)
+
+Auris peut piloter une instance CamillaDSP locale (#82) : il lui envoie le flux
+via une boucle virtuelle, CamillaDSP applique votre configuration (FIR,
+égaliseur, convolution) puis joue sur le DAC. Si l'instance est injoignable,
+Auris repasse automatiquement sur le DSP interne.
+
+1. **Installer CamillaDSP** depuis <https://github.com/HEnquist/camilladsp/releases> :
+   - **Windows** : prenez **`camilladsp-windows-amd64.zip`** (pilote **WASAPI**,
+     le cas standard). La variante `camilladsp-windows-asio-amd64.zip` ne sert
+     que si vous avez un driver **ASIO** installé et voulez l'utiliser — sinon
+     aucun périphérique ne sera trouvé.
+   - **Linux** : paquet `.deb` ou AppImage de la release. **macOS** : `.dmg`.
+2. Dézippez, puis lancez `camilladsp <votre-config>.yml` (le serveur websocket
+   RPC écoute par défaut sur `ws://127.0.0.1:1234` ; les configs d'exemple
+   l'activent).
+3. Dans Auris : **Réglages → Lecture → DSP → CamillaDSP** (ou section
+   `[camilla]` de `config.toml` si l'URL diffère) :
+
+```toml
+[camilla]
+enabled = true
+ws_url = "ws://127.0.0.1:1234"   # websocket RPC de CamillaDSP
+capture_device = "camilladsp"    # boucle virtuelle créée par CamillaDSP
+```
+
 ## Commandes CLI
 
 ```bash

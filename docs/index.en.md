@@ -1,0 +1,43 @@
+# Auris — the ear first
+
+**Cross-platform audiophile player in a single Rust binary.**
+
+*Self-hosted music server & bit-perfect music player — open-source alternative to
+Volumio, moOde, Navidrome, Roon (NAS SMB/DLNA, DSD256 USB DAC, Subsonic API + MPD,
+PWA, Docker).*
+
+Plug a Raspberry Pi + a USB DAC, point it at your NAS, open
+`http://<ip>:3000` from your phone: your music plays, bit-perfect, up to **DSD256**.
+
+![palette](assets/logo.svg)
+
+![Auris web interface — home](assets/screenshot-home.png)
+
+On mobile, the same responsive interface: ![mobile](assets/screenshot-mobile.png)
+
+> Want to leave Volumio, moOde, Navidrome or Roon? See the
+> ["alternatives to Volumio" comparison](alternatives.md).
+
+## Why Auris?
+
+- **One single binary**, turnkey: Raspberry Pi, Linux, macOS, Windows.
+- **Your NAS** (SMB/CIFS, UPnP/DLNA) or your local files, no cloud.
+- **Bit-perfect**: no resampling, DSD64–256 via DoP straight to the DAC.
+- **Spotify-style web UI**, embedded in the binary, controllable from any
+  screen on the network.
+- **Automatic updates** from GitHub releases.
+- **AGPL v3**: the code stays free, community plugins included.
+
+## One-line install
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | sudo bash
+```
+
+Then open **http://<machine-ip>:3000**.
+
+## Links
+
+- [Source code](https://github.com/mjcc30/auris) · [Releases](https://github.com/mjcc30/auris/releases)
+- [Kanban](https://github.com/users/mjcc30/projects/2) · [Roadmap](ROADMAP.md)
+- [Manifesto](https://github.com/mjcc30/auris/blob/main/MANIFESTO.md) · [Contributing](https://github.com/mjcc30/auris/blob/main/CONTRIBUTING.md)

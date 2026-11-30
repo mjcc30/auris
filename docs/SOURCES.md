@@ -35,6 +35,96 @@ depuis l'onglet **Parcourir** de l'UI.
   (`Test-NetConnection 192.168.50.129 -Port 445` sous Windows). Le partage doit
   aussi accorder les droits à l'utilisateur dans ses permissions.
 
+## Santé des sources (pastilles)
+
+Chaque source a une pastille dans la barre latérale et dans la vue **Sources** :
+
+- **verte** = OK (sonde réussie ; la latence s'affiche au survol, ex. « OK 87 ms »)
+- **ambre** = lente (sonde réussie mais > 2 s)
+- **rouge** = HS / indisponible (survol = détail de l'erreur, ex. « connexion refusée »)
+- **grise** = jamais testée ; atténuée si la source est désactivée
+
+La sonde est lancée automatiquement à l'ajout d'une source et au clic sur le
+cœur « Tester la source » dans la vue Sources. L'état est persisté dans
+`<data_dir>/source_health.json` et exposé via `GET /api/sources/health`.
+
+## Guide pas à pas : ajouter et utiliser une source
+
+Toutes les sources s'ajoutent depuis **Sources → « Ajouter une source »**
+(onglets en haut de la modale ; le bouton affiche « Ajout en cours… » pendant
+la validation, et l'erreur éventuelle s'affiche dans la modale).
+
+### Dossier local / clé USB
+Onglet **Dossier local** (ou **USB** + « Détecter les disques USB ») → chemin
+du dossier → nom → « Ajouter la source ».
+
+### NAS (SMB/CIFS)
+Onglet **NAS (SMB/CIFS)** : adresse IP du NAS, nom du partage, puis
+utilisateur / mot de passe (laisser vide = accès invité, souvent lecture seule).
+Voir les conseils réseau ci-dessous (port 445, `map to guest = bad user`…).
+
+### Radio, URL HTTP, UPnP/DLNA, Line-in
+- **Radio** : URL du flux (fichier m3u direct ou page dont on extrait le flux).
+- **URL HTTP** : URL de base facultative (m3u/m3u8 ou fichier direct).
+- **UPnP/DLNA** : découverte SSDP automatique (bouton actualiser dans la barre
+  latérale, section « Serveurs UPnP ») ou URL de description manuelle
+  (`http://<ip>:<port>/desc.xml`).
+- **Line-in** : entrée audio live (Line-in, optique, HDMI eARC, boucle
+  « Stereo Mix »/VB-Cable sous Windows) jouée en direct, badge « EN DIRECT ».
+
+### Internet Archive (archive.org) — musique gratuite, sans compte
+Onglet **Internet Archive** : aucun champ à remplir. Dans **Parcourir**, la
+racine propose **Populaires / Ajouts récents / Recherche** ; chaque item est un
+dossier listant ses fichiers audio, jouables un par un (HTTP seekable).
+Recherche : barre de recherche globale en haut de la fenêtre → résultats
+« Sources externes », ou chemin `search/<requête>` dans Parcourir.
+Téléchargement : menu contextuel (clic droit) sur une piste → **Télécharger**
+(copie vers le dossier « Téléchargements » d'une source locale, puis rescan) ou
+**Télécharger (ZIP)**.
+
+### Deezer — extraits 30 s, sans compte ni clé
+Onglet **Deezer (30 s)** : aucun champ. La racine = top du chart mondial ;
+la recherche se fait via la barre de recherche globale (résultats « Sources
+externes »). La lecture joue l'extrait MP3 de 30 s (`preview`) servi par
+l'API publique `api.deezer.com`. L'ajout peut sembler « long » : une sonde
+réseau est lancée immédiatement (pastille de santé), et la première lecture
+attend la réponse de l'API. Le titre affiché (« Artiste — Titre ») vient des
+métadonnées Deezer.
+
+### Jamendo (Creative Commons)
+Musique CC complète, sans compte. Onglet **Jamendo (CC)** + `client_id` gratuit
+obtenu sur https://developer.jamendo.com.
+
+### YouTube (via le binaire `yt-dlp`)
+1. **Installer `yt-dlp`** : `winget install yt-dlp` (Windows), `brew install yt-dlp`
+   (macOS), `pipx install yt-dlp` (Linux), ou téléchargez le binaire
+   `yt-dlp.exe` / `yt-dlp` sur https://github.com/yt-dlp/yt-dlp/releases.
+2. **Si le binaire n'est pas sur le PATH** : définissez la variable
+   d'environnement `AURIS_YTDLP` (ex. `AURIS_YTDLP=C:\Tools\yt-dlp.exe` sous
+   Windows, `export AURIS_YTDLP=/usr/local/bin/yt-dlp` sous Linux/macOS) puis
+   redémarrez Auris.
+3. **Ajouter la source** : Sources → onglet **YouTube (yt-dlp)** → nom →
+   « Ajouter la source ». Si le binaire est introuvable, l'erreur s'affiche dans
+   la modale (« binaire yt-dlp introuvable — installez-le ou renseignez
+   AURIS_YTDLP=… »).
+4. **Rechercher** : barre de recherche globale en haut → résultats
+   « Sources externes » (recherche `ytsearch:`), ou chemin `search/<requête>`
+   dans Parcourir. La racine de la source = tendances YouTube.
+5. **Lire** : clic sur un résultat → lecture du flux `bestaudio`.
+6. **Télécharger** : menu contextuel sur la piste → **Télécharger** (copie le
+   flux audio vers « Téléchargements » d'une source locale, rejouable
+   hors-ligne).
+
+### Qobuz / Tidal (comptes personnels)
+Onglets **Qobuz** (e-mail + mot de passe + qualité) et **Tidal** (token bearer
+JWT + session id + qualité) — voir #25.
+
+## Captures d'écran
+
+![Parcourir une source](assets/screenshot-browse.png)
+
+![Vos sources et leur santé](assets/screenshot-sources.png)
+
 ## Navigation dans l'arborescence
 
 - `GET /api/browse?uri=src://<id>/<dossier>` : contenu d'un dossier
