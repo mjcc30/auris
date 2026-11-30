@@ -492,6 +492,11 @@ h1 .pin-btn { vertical-align: middle; margin-left: 6px; background: transparent;
 }
 .switch.on { background: var(--accent); border-color: var(--accent); }
 .switch.on .knob { transform: translateX(20px); background: #ffffff; }
+/* #170 : source activée mais en panne — bordure d'erreur (la pastille HS est ailleurs). */
+.switch.down { border-color: var(--error); }
+.switch.down.on { background: var(--accent); }
+.switch.down .knob { background: var(--error); }
+.switch.down.on .knob { background: #ffffff; }
 
 /* ---------- Barre de lecture ---------- */
 

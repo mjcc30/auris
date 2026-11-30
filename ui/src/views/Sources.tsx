@@ -79,6 +79,8 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
           <span className={`pill ${s.enabled ? "ok" : ""}`}>{s.enabled ? "Active" : "Désactivée"}</span>
           <span className={`pill ${pillCls}`} title={health[s.id]?.detail ?? t("Jamais testée")}>{labelOf(health[s.id])}</span>
           <Switch checked={s.enabled} label={`activer ${s.name}`}
+            className={s.enabled && st === "down" ? "down" : undefined}
+            title={s.enabled && st === "down" ? `${t("Source en panne")} — ${health[s.id]?.detail ?? ""}` : undefined}
             onChange={async (v) => { try { await api.toggleSource(s.id, v); await refresh(); } catch (e) { say(String(e)); } }} />
           <button className="icon-btn" title={t("Tester la source")} disabled={probing === s.id}
             onClick={() => probe(s.id)}>
