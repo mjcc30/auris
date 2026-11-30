@@ -1,0 +1,124 @@
+name: Nightly
+
+# #201 — release roulante « nightly » (prerelease) avant la v1.0.0, sur le même
+# modèle que android-bridge-domyos500B : un seul tag `nightly`, remis à jour en
+# place à chaque build (softprops/action-gh-release écrase les assets de même nom).
+#
+# Déclenchement : cron 1×/nuit + manuel (workflow_dispatch) — PAS à chaque push
+# sur main, pour ne pas cramer la CI (#197). Le tag `nightly` ne matche pas le
+# filtre `tags: ["v*"]` de release.yml : aucun build en cascade.
+#
+# Le canal stable reste les tags `v*` (`/releases/latest` ignore les prereleases).
+
+on:
+  schedule:
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nightly
+  cancel-in-progress: true
+
+jobs:
+  ui:
+    name: Build UI
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm ci --prefix ui && npm run build --prefix ui
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ui-dist
+          path: ui/dist
+
+  build:
+    name: Build ${{ matrix.target }}
+    needs: ui
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-latest
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-latest
+            cross: true
+          - target: aarch64-apple-darwin
+            os: macos-latest
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ui-dist
+          path: ui/dist
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: dépendances système (Linux)
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get update
+          if [ "${{ matrix.cross }}" = "true" ]; then
+            sudo dpkg --add-architecture arm64
+            sudo apt-get update
+            sudo apt-get install -y libasound2-dev:arm64 libssl-dev:arm64 gcc-aarch64-linux-gnu pkg-config
+            echo "PKG_CONFIG_PATH=/usr/lib/aarch64-linux-gnu/pkgconfig" >> "$GITHUB_ENV"
+            echo "PKG_CONFIG_ALLOW_CROSS=1" >> "$GITHUB_ENV"
+            echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc" >> "$GITHUB_ENV"
+          else
+            sudo apt-get install -y libasound2-dev pkg-config libssl-dev
+          fi
+      - name: build release
+        run: cargo build --release --target ${{ matrix.target }} -p auris
+      - name: package (.tar.gz uniforme, binaire à la racine)
+        shell: bash
+        run: |
+          asset="auris-${{ matrix.target }}.tar.gz"
+          if [[ "${{ matrix.target }}" == *windows* ]]; then
+            tar -czf "$asset" -C "target/${{ matrix.target }}/release" auris.exe
+          else
+            tar -czf "$asset" -C "target/${{ matrix.target }}/release" auris
+          fi
+          sha256sum "$asset" > "checksums-${{ matrix.target }}.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nightly-${{ matrix.target }}
+          path: |
+            auris-${{ matrix.target }}.tar.gz
+            checksums-${{ matrix.target }}.txt
+
+  release:
+    name: Publie la release nightly
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          pattern: nightly-*
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: nightly
+          name: Auris nightly ${{ github.sha }}
+          prerelease: true
+          fail_on_unmatched_files: false
+          # le body sert à l'updater (#201) : « commit: <sha> » pour le label nightly-<sha8>
+          body: |
+            commit: ${{ github.sha }}
+
+            Build nightly automatique de `main` (binaires seuls, sans paquets .deb/.rpm/.flatpak).
+            Canal « nightly » d'Auris avant la v1.0.0 — activer avec `update_channel = "nightly"` dans config.toml.
+          files: artifacts/*

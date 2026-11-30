@@ -827,6 +827,13 @@ pub struct UpdateInfo {
     pub update_available: bool,
     pub release_url: Option<String>,
     pub checked_at: i64,
+    /// Canal de mise a jour actif : « stable » (tags v*) ou « nightly » (#201).
+    #[serde(default = "default_channel")]
+    pub channel: String,
+}
+
+fn default_channel() -> String {
+    "stable".to_string()
 }
 
 /// Description d'un peripherique de sortie audio (DAC).

@@ -111,6 +111,9 @@ let recFiles = recFilesInit();
 // Flow (#120) : état du mix infini + skips enregistrés sur « next » manuel.
 let flow = { active: false, started_at: null, generated_at: null, count: 0, seed: null };
 let skips = {};
+// #200 : statut yt-dlp mock, basculé à « installé » par POST /api/ytdlp/install
+const ytdlpInit = () => ({ installed: false, version: null, path: "yt-dlp", source: "path", managed_path: "/data/auris/bin/yt-dlp" });
+let ytdlp = ytdlpInit();
 function flowStatus() {
   const entries = Object.entries(skips).sort((a, b) => b[1] - a[1]);
   return {
@@ -223,6 +226,8 @@ const GET_ROUTES = {
     name: "auris-mock", version: "0.9.0", git: "v0.8.0-12-g970d363", build_time: "2026-11-30 21:00 UTC", os: "linux", arch: "x86_64",
     uptime_secs: 42, track_count: tracks.length, source_count: 0, audio_device: "default",
   },
+  "/api/system/update": { current_version: "0.9.0", latest_version: "0.9.0", update_available: false, release_url: "https://github.com/mjcc30/auris/releases/latest", checked_at: 0, channel: "stable" },
+  "/api/ytdlp/status": () => ytdlp,
   "/api/settings": settings,
   "/api/packs": {
     themes: [
@@ -427,7 +432,16 @@ async function handleApi(req, res, url) {
     return send(200, { id: path.split("/")[3], order: [] });
   }
   // hooks réservés aux tests e2e
-  if (req.method === "POST" && path === "/api/__test/reset") { state = initialState(); rec = { recording: false, url: null, started_at: null, elapsed_secs: 0, current_title: null, bytes_written: 0, files: [], output_dir: null, error: null }; recFiles = recFilesInit(); flow = { active: false, started_at: null, generated_at: null, count: 0, seed: null }; skips = {}; mockSources = []; mockHealth = []; mockPins = { albums: [], playlists: [], radios: [] }; mockPlaylists = []; broadcast(); return send(200, state); }
+  if (req.method === "POST" && path === "/api/system/update") {
+    // #199 : le mock n'a jamais de mise à jour disponible
+    return send(200, { updated: false, error: "mock: aucune mise à jour", restart_required: false });
+  }
+  if (req.method === "POST" && path === "/api/ytdlp/install") {
+    // #200 : simule le téléchargement dans <data_dir>/bin
+    ytdlp = { installed: true, version: "2026.01.01", path: "/data/auris/bin/yt-dlp", source: "data", managed_path: "/data/auris/bin/yt-dlp" };
+    return send(200, { installed: true, version: "2026.01.01", path: "/data/auris/bin/yt-dlp", asset: "yt-dlp", release: "2026.01.01" });
+  }
+  if (req.method === "POST" && path === "/api/__test/reset") { state = initialState(); rec = { recording: false, url: null, started_at: null, elapsed_secs: 0, current_title: null, bytes_written: 0, files: [], output_dir: null, error: null }; recFiles = recFilesInit(); flow = { active: false, started_at: null, generated_at: null, count: 0, seed: null }; skips = {}; ytdlp = ytdlpInit(); mockSources = []; mockHealth = []; mockPins = { albums: [], playlists: [], radios: [] }; mockPlaylists = []; broadcast(); return send(200, state); }
   if (req.method === "POST" && path === "/api/__test/set-pins") { mockPins = data.pins ?? { albums: [], playlists: [], radios: [] }; mockPlaylists = data.playlists ?? []; broadcast(); return send(200, mockPins); }
   if (req.method === "POST" && path === "/api/pins/toggle") {
     // l'API envoie le kind au singulier ("playlist"), le mock stocke au pluriel

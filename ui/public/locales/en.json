@@ -450,5 +450,12 @@
   "Source en panne": "Source down",
   "Supprimer l'enregistrement": "Delete recording",
   "Enregistrement supprimé": "Recording deleted",
-  "Supprimer « {name} » de vos enregistrements radio ?": "Delete « {name} » from your radio recordings?"
+  "Supprimer « {name} » de vos enregistrements radio ?": "Delete « {name} » from your radio recordings?",
+  "Vérifier": "Check",
+  "Installer {v}": "Install {v}",
+  "Télécharger": "Download",
+  "Mise à jour {v} installée — redémarrez Auris pour l'appliquer": "Update {v} installed — restart Auris to apply it",
+  "Mise à jour indisponible": "No update available",
+  "yt-dlp {v} installé dans {p}": "yt-dlp {v} installed in {p}",
+  "Installation de yt-dlp échouée": "yt-dlp installation failed"
 }

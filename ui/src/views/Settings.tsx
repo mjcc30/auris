@@ -1,5 +1,5 @@
 import { Icon } from "../Icon";
-import { api, fmtBytes, fmtMix, fmtTime, type CamillaSettings, type CamillaStatusResponse, type DopStatus, type NetInterface, type Packs, type RipStatus, type Settings, type ShareLink, type SpotStatus, type SpotifySettings, type StorageInfo, type SystemInfo } from "../api";
+import { api, fmtBytes, fmtMix, fmtTime, type CamillaSettings, type CamillaStatusResponse, type DopStatus, type NetInterface, type Packs, type RipStatus, type Settings, type ShareLink, type SpotStatus, type SpotifySettings, type StorageInfo, type SystemInfo, type UpdateInfo, type YtdlpStatus } from "../api";
 import { Switch } from "../components/Switch";
 import { t } from "../i18n";
 import { ACCENT_PRESETS, bugReportUrl } from "../text";
@@ -143,6 +143,13 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, se
     api.systemStorage().then(setStorage).catch(() => {});
   }, []);
 
+  // Mise à jour Auris (#199) + binaire yt-dlp (#200).
+  const [update, setUpdate] = useState<UpdateInfo | null>(null);
+  const [ytdlp, setYtdlp] = useState<YtdlpStatus | null>(null);
+  const loadUpdate = useCallback(() => { api.updateCheck().then(setUpdate).catch(() => {}); }, []);
+  const loadYtdlp = useCallback(() => { api.ytdlpStatus().then(setYtdlp).catch(() => {}); }, []);
+  useEffect(() => { loadUpdate(); loadYtdlp(); }, [loadUpdate, loadYtdlp]);
+
   if (!settings) return <div className="empty">{t("Chargement des réglages…")}</div>;
 
   const qn = q.trim().toLowerCase();
@@ -182,6 +189,36 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, se
       await api.systemReset();
       say("Reset effectué — redémarrage recommandé");
       await refresh();
+    } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(""); }
+  };
+
+  // Mise à jour du binaire Auris (#199).
+  const checkUpdate = async () => {
+    setBusy("update-check");
+    try { setUpdate(await api.updateCheck()); }
+    catch (e) { say(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(""); }
+  };
+  const installUpdate = async () => {
+    setBusy("update-install");
+    try {
+      const r = await api.updateInstall();
+      if (r.updated) say(t("Mise à jour {v} installée — redémarrez Auris pour l'appliquer", { v: r.info?.latest_version ?? "" }));
+      else say(r.error ?? t("Mise à jour indisponible"));
+      loadUpdate();
+    } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(""); }
+  };
+
+  // Installation du binaire yt-dlp (#200).
+  const installYtdlp = async () => {
+    setBusy("ytdlp");
+    try {
+      const r = await api.ytdlpInstall();
+      if (r.installed) say(t("yt-dlp {v} installé dans {p}", { v: r.version ?? r.release ?? "?", p: r.path ?? "" }));
+      else say(r.error ?? t("Installation de yt-dlp échouée"));
+      loadYtdlp();
     } catch (e) { say(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(""); }
   };
@@ -514,6 +551,41 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, se
       icon: "gear",
       title: t("Système"),
       rows: [
+        show("Version", "Version installée, tampon git et date de build") && (
+          <SetRow key="version" label="Version"
+            desc={system ? `v${system.version} · ${system.git} · compilé le ${system.build_time}` : "chargement…"}>
+            <button className="btn ghost sm" onClick={() => refresh().catch(() => {})}><Icon name="refresh" size={16} /> Actualiser</button>
+          </SetRow>
+        ),
+        show("Mise à jour", "Vérifier et installer la dernière version d'Auris") && (
+          <SetRow key="update" label="Mise à jour"
+            desc={update
+              ? `${update.update_available
+                ? `v${update.latest_version} disponible (installée : v${update.current_version})`
+                : `À jour — v${update.current_version} (dernière : v${update.latest_version})`} · canal ${update.channel ?? "stable"}`
+              : "vérification…"}>
+            <button className="btn ghost sm" disabled={busy === "update-check"} onClick={checkUpdate}>
+              <Icon name="refresh" size={16} /> {busy === "update-check" ? "…" : t("Vérifier")}
+            </button>
+            {update?.update_available && (
+              <button className="btn sm" disabled={busy === "update-install"} onClick={installUpdate}>
+                <Icon name="download" size={16} /> {busy === "update-install" ? "…" : t("Installer {v}", { v: update.latest_version })}
+              </button>
+            )}
+          </SetRow>
+        ),
+        show("yt-dlp", "Binaire externe pour la source YouTube — statut et téléchargement") && (
+          <SetRow key="ytdlp" label="yt-dlp (YouTube)"
+            desc={ytdlp
+              ? ytdlp.installed
+                ? `installé — v${ytdlp.version} (${ytdlp.source === "data" ? "géré par Auris" : ytdlp.source === "env" ? "AURIS_YTDLP" : "PATH"}) : ${ytdlp.path}`
+                : `non trouvé (cherché : ${ytdlp.path}) — « Télécharger » l'installe dans ${ytdlp.managed_path}`
+              : "vérification…"}>
+            <button className="btn ghost sm" disabled={busy === "ytdlp"} onClick={installYtdlp}>
+              <Icon name="download" size={16} /> {busy === "ytdlp" ? "…" : t("Télécharger")}
+            </button>
+          </SetRow>
+        ),
         show("Nom de l'appareil", "Nom affiché sur le réseau et dans l'interface") && (
           <SetRow key="devname" label="Nom de l'appareil" desc="Nom affiché sur le réseau (découverte LAN)">
             <input type="text" value={sy.device_name} style={{ width: 220 }}

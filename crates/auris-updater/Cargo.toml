@@ -22,3 +22,6 @@ serde_json.workspace = true
 tokio.workspace = true
 chrono.workspace = true
 semver = "1"
+reqwest = { workspace = true, features = ["blocking", "json"] }
+flate2 = "1"
+tar = "0.4"
