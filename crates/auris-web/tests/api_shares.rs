@@ -80,6 +80,7 @@ async fn spawn() -> Fixture {
         bin_name: "auris".into(),
         current_version: "0.1.0".into(),
         auto_check: false,
+        ..Default::default()
     }));
     let state = AppState::new(engine, library, sources, updater, root.clone());
 

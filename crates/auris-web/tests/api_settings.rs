@@ -53,6 +53,7 @@ async fn spawn(power_control: bool) -> Fixture {
         bin_name: "auris".into(),
         current_version: "0.1.0".into(),
         auto_check: false,
+        ..Default::default()
     }));
 
     let sink_calls: Arc<Mutex<Vec<Settings>>> = Arc::new(Mutex::new(Vec::new()));

@@ -26,6 +26,8 @@ pub struct AppConfig {
     pub auto_update: bool,
     pub repo_owner: String,
     pub repo_name: String,
+    /// Canal de mise a jour (#201) : « stable » (tags v*) ou « nightly » (prerelease roulante).
+    pub update_channel: String,
     /// Sources musicales configurees (local, SMB, ...).
     pub sources: Vec<Source>,
     /// Réglages de l'application (menu Réglages, façon Volumio Nova).
@@ -49,6 +51,7 @@ impl Default for AppConfig {
             auto_update: true,
             repo_owner: "mjcc30".into(),
             repo_name: "auris".into(),
+            update_channel: "stable".into(),
             sources: Vec::new(),
             settings: Settings::default(),
             power_control: false,
@@ -135,6 +138,9 @@ impl AppConfig {
         if let Ok(v) = std::env::var("AURIS_AUTO_UPDATE") {
             cfg.auto_update = matches!(v.as_str(), "1" | "true" | "yes" | "on");
         }
+        if let Ok(v) = std::env::var("AURIS_UPDATE_CHANNEL") {
+            cfg.update_channel = v;
+        }
         cfg
     }
 
@@ -169,6 +175,7 @@ mod tests {
         assert!(c.auto_update);
         assert_eq!(c.repo_owner, "mjcc30");
         assert_eq!(c.repo_name, "auris");
+        assert_eq!(c.update_channel, "stable");
         assert!(c.sources.is_empty());
     }
 

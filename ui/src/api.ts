@@ -676,6 +676,38 @@ export interface UpdateInfo {
   update_available: boolean;
   release_url: string | null;
   checked_at: number;
+  /** Canal de mise à jour actif : « stable » (tags v*) ou « nightly » (#201). */
+  channel?: string;
+}
+
+/** Réponse de POST /api/system/update (#199). */
+export interface UpdateInstallResult {
+  updated: boolean;
+  info?: UpdateInfo;
+  restart_required?: boolean;
+  error?: string;
+}
+
+/** Statut du binaire yt-dlp (#200) — GET /api/ytdlp/status. */
+export interface YtdlpStatus {
+  installed: boolean;
+  version: string | null;
+  /** Chemin effectivement utilisé. */
+  path: string;
+  /** Origine : "env" (AURIS_YTDLP), "data" (<data_dir>/bin) ou "path" (PATH). */
+  source: "env" | "data" | "path";
+  /** Chemin géré par Auris, là où le téléchargement écrira le binaire. */
+  managed_path: string;
+}
+
+/** Réponse de POST /api/ytdlp/install (#200). */
+export interface YtdlpInstallResult {
+  installed: boolean;
+  version?: string | null;
+  path?: string;
+  asset?: string;
+  release?: string;
+  error?: string;
 }
 
 // ---------- Réglages (équivalent menu « Réglages » de Volumio Nova) ----------
@@ -1209,6 +1241,9 @@ export const api = {
   setExclusive: (enabled: boolean) => req<{ ok: boolean; enabled: boolean }>("/api/audio/exclusive", post({ enabled })),
   system: () => req<SystemInfo>("/api/system/info"),
   updateCheck: () => req<UpdateInfo>("/api/system/update"),
+  updateInstall: () => req<UpdateInstallResult>("/api/system/update", post({})),
+  ytdlpStatus: () => req<YtdlpStatus>("/api/ytdlp/status"),
+  ytdlpInstall: () => req<YtdlpInstallResult>("/api/ytdlp/install", post({})),
   settings: () => req<Settings>("/api/settings"),
   signalPath: () => req<SignalPath>("/api/signal-path"),
   netInterfaces: () => req<NetInterface[]>("/api/network/interfaces"),

@@ -50,6 +50,10 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
 
     let data_dir = config.resolve_data_dir();
     std::fs::create_dir_all(&data_dir).context("création du data-dir")?;
+    // Exporte le data-dir résolu (--data-dir ou défaut) pour les sous-crates qui
+    // le lisent via l'env, ex. la source YouTube #87 trouve `<data_dir>/bin/yt-dlp`
+    // installé depuis les réglages (#200) sans configurer AURIS_YTDLP.
+    unsafe { std::env::set_var("AURIS_DATA_DIR", &data_dir) };
     if !config.config_path().exists() {
         // Sources gratuites intégrées par défaut à la première exécution (#84, #85, #87) :
         // Internet Archive (audio libre) + Deezer (extraits 30 s) + YouTube (via yt-dlp),
@@ -157,6 +161,9 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
         bin_name: "auris".into(),
         current_version: env!("CARGO_PKG_VERSION").into(),
         auto_check: config.auto_update,
+        // Canal de mise a jour (#201) + build courant pour la comparaison nightly.
+        channel: auris_updater::UpdateChannel::parse(&config.update_channel),
+        build_unix: env!("AURIS_BUILD_UNIX").parse().unwrap_or(0),
     }));
     updater.spawn_background_check();
 

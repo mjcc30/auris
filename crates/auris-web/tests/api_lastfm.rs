@@ -215,6 +215,7 @@ async fn spawn_server(
         bin_name: "auris".into(),
         current_version: "0.1.0".into(),
         auto_check: false,
+        ..Default::default()
     }));
     let mut state = AppState::new(engine, library.clone(), sources, updater, root.clone());
     // pas de bio Wikipedia dans les tests
