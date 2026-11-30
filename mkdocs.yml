@@ -19,6 +19,16 @@ theme:
   logo: assets/logo.svg
   favicon: assets/logo.svg
 
+plugins:
+  - i18n:
+      default_language: fr
+      languages:
+        fr:
+          name: Français
+          default: true
+        en:
+          name: English
+
 nav:
   - Accueil: index.md
   - Installer: install.md
