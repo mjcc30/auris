@@ -630,7 +630,7 @@ export default function App() {
             </div>
           </div>
           {view === "home" && (
-            <Home state={state} sources={sources} favs={favs} onToggleFav={toggleFav} pins={pins} onTogglePin={togglePin} playTrack={playTrack} playAll={playAll} openSource={openSource}
+            <Home state={state} sources={sources} health={health} favs={favs} onToggleFav={toggleFav} pins={pins} onTogglePin={togglePin} playTrack={playTrack} playAll={playAll} openSource={openSource}
               openArtist={(a) => { setPendingArtist(a); setPendingAlbum(null); setView("library"); }}
               openAlbum={(a) => { setPendingAlbum(a); setPendingArtist(null); setView("library"); }}
               coverFlow={appearance?.theme === "classipod"} flowActive={flow?.active ?? false} />
