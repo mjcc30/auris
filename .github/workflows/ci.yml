@@ -138,6 +138,28 @@ jobs:
         run: npm run test:e2e
         working-directory: ui
 
+  storybook:
+    name: Storybook (build + tests d'interaction)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm ci --prefix ui
+      - run: npm run build-storybook --prefix ui
+      - name: navigateur chromium
+        run: npx playwright install --with-deps chromium
+        working-directory: ui
+      - name: tests d'interaction (play functions) sur le build statique
+        working-directory: ui
+        run: |
+          python3 -m http.server 6006 --bind 127.0.0.1 --directory storybook-static &
+          sleep 2
+          npx test-storybook --url http://127.0.0.1:6006
+
   fuzz:
     name: fuzz (smoke 60s/cible)
     runs-on: ubuntu-latest

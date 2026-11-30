@@ -1,0 +1,51 @@
+import { Meta } from "@storybook/addon-docs/blocks";
+
+<Meta title="0. Tokens" />
+
+# Tokens — page Figma « 0. Tokens & styles »
+
+Source de vérité : fichier Figma `07T4lSIkI4zMUgBTRlPVEP`, page **« 0. Tokens & styles »**.
+Côté code, ce sont les custom properties CSS de `:root` dans `src/styles.css`.
+
+## Couleurs
+
+<div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
+  {[
+    ["--bg", "#121212", "fond app"],
+    ["--surface", "#181818", "cartes, modales"],
+    ["--surface-high", "#282828", "surfaces surélevées, champs"],
+    ["--border", "#2a2a2a", "bordures"],
+    ["--border-strong", "#3a3a3a", "bordures fortes (modale)"],
+    ["--text", "#ffffff", "texte principal"],
+    ["--text-dim", "#b3b3b3", "texte secondaire"],
+    ["--accent", "#1ed760", "action principale (Spotify green)"],
+    ["--dsd", "#e91429", "badge DSD"],
+    ["--hires", "#d4af37", "badge Hi-Res"],
+    ["--error", "#e22134", "erreurs, danger"],
+  ].map(([v, hex, label]) => (
+    <div key={v} style={{ width: 130 }}>
+      <div style={{ height: 56, borderRadius: 8, background: `var(${v})`, border: "1px solid var(--border)" }} />
+      <div style={{ fontSize: 12, fontWeight: 700, marginTop: 4 }}>{v}</div>
+      <div style={{ fontSize: 11, color: "var(--text-dim)" }}>{hex} — {label}</div>
+    </div>
+  ))}
+</div>
+
+## Typographie
+
+- Famille : **Inter** (`--font`), repli système `-apple-system, Segoe UI, Roboto…`
+- Tailles : 22px titres de page (`h1`/`.topbar-title`), 15px nav, 14px corps/boutons, 13px labels, 12px sous-titres de carte, 10–11px badges (uppercase, letter-spacing)
+- Poids : 800 titres, 700 boutons/badges, 600 nav/labels, 400 corps
+
+## Rayons, ombres, mouvement
+
+- `--radius: 8px` (cartes), boutons/pills fully rounded `500px`, modale `12px`
+- `--shadow-card`, `--shadow-modal` (noires, fortes — thème sombre)
+- `--ease: cubic-bezier(0.4, 0, 0.2, 1)`, transitions 150–200 ms
+- `prefers-reduced-motion` respecté (animations coupées)
+
+## Grille & structure
+
+- Sidebar `--sidebar-w: 280px`, playerbar `--player-h: 90px`
+- Grille de cartes `.grid` : `repeat(auto-fill, minmax(180px, 1fr))`, gap 16px
+- Maquettes de référence 1440×900 (voir page Figma « 1. Maquettes UI »)

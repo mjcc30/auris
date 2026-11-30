@@ -1,0 +1,35 @@
+import { Meta } from "@storybook/addon-docs/blocks";
+
+<Meta title="0. Principes de design" />
+
+# Principes de design Auris (#159)
+
+Références : [principles.design](https://principles.design/examples/) et le cas
+[Airbnb (design-bootcamp)](https://medium.com/design-bootcamp/ux-case-study-the-success-of-airbnbs-user-centered-approach-7557f3d769b9).
+Le document complet sera livré dans `DESIGN_PRINCIPLES.md` (issue #159) et servi ici en MDX.
+
+Maquettes : fichier Figma `07T4lSIkI4zMUgBTRlPVEP` — page « 1. Maquettes UI » (8 écrans 1440×900)
++ page « 0. Tokens & styles ».
+
+## Principes retenus
+
+1. **Un seul endroit pour chaque action** — la topbar ne sert qu'à chercher ; les actions
+   de page vivent dans la page (pas de redondance, façon Nova).
+2. **Feedback immédiat et explicite** — toast à chaque action, pastille de santé sur chaque
+   source, états `loading`/`erreur`/vide toujours visibles (jamais d'écran blanc).
+3. **Le contenu d'abord** — pochettes grandes, métadonnées lisibles, chrome discret
+   (sidebar repliable, thème sombre par défaut).
+4. **Zéro surprise audiophile** — format en cours (FLAC 24/96, DSD), DoP, backend de sortie
+   toujours visibles dans le lecteur ; bit-perfect prioritaire.
+5. **Accessibilité WCAG AA** — focus visible (`outline: 2px solid var(--accent)`), rôles ARIA
+   (`role="switch"`, `aria-checked`, `aria-label`), contraste testé via l'addon a11y de cette
+   instance Storybook, `prefers-reduced-motion` respecté.
+6. **Progression divulgatrice** — les fonctions avancées (plugins, multiroom, DSP) sont
+   rangées dans Réglages façon « Obsidian » : repliées par défaut, trouvables au besoin.
+7. **Chaque composant a une story ici** — un composant sans story n'existe pas ; les états
+   `default / hover / active / disabled / loading / error / empty` sont documentés.
+
+## Boucle de vérification design
+
+Figma (maquette) → story Storybook (composant isolé, test d'interaction) → PR avec captures
+e2e Playwright → revue. Toute divergence Figma ↔ code bloque la PR.
