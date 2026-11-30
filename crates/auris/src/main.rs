@@ -112,7 +112,17 @@ async fn main() -> anyhow::Result<()> {
         }
         Some(Command::Shortcut) => app::install_shortcut(),
         Some(Command::Version) => {
-            println!("auris {}", env!("CARGO_PKG_VERSION"));
+            // Tampon de build (#192) : commit git + date de compilation.
+            let secs: i64 = env!("AURIS_BUILD_UNIX").parse().unwrap_or(0);
+            let build = chrono::DateTime::from_timestamp(secs, 0)
+                .map(|d| d.format("%Y-%m-%d %H:%M UTC").to_string())
+                .unwrap_or_else(|| "inconnue".into());
+            println!(
+                "auris {} ({}, build {})",
+                env!("CARGO_PKG_VERSION"),
+                env!("AURIS_GIT_DESCRIBE"),
+                build
+            );
             Ok(())
         }
         None => {

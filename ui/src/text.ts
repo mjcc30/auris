@@ -40,7 +40,9 @@ export function bugReportUrl(sys: SystemInfo | null): string {
     : os.includes("macos") || os.includes("darwin") ? "macOS"
     : os.includes("linux") ? "Raspberry Pi OS / Debian / Ubuntu (Linux)"
     : "Autre";
-  const p = new URLSearchParams({ template: "bug_report.yml", version: sys?.version ?? "inconnue", os: osOpt });
+  // #192 : le commit de build embarque la version exacte du binaire signalé.
+  const version = sys ? `${sys.version} (${sys.git}, build ${sys.build_time})` : "inconnue";
+  const p = new URLSearchParams({ template: "bug_report.yml", version, os: osOpt });
   if (sys?.audio_device) p.set("dac", sys.audio_device);
   return `https://github.com/mjcc30/auris/issues/new?${p.toString()}`;
 }

@@ -220,7 +220,7 @@ const GET_ROUTES = {
   "/api/flow": () => flowStatus(),
   "/api/audio/devices": [],
   "/api/system/info": {
-    name: "auris-mock", version: "0.8.0", os: "linux", arch: "x86_64",
+    name: "auris-mock", version: "0.9.0", git: "v0.8.0-12-g970d363", build_time: "2026-11-30 21:00 UTC", os: "linux", arch: "x86_64",
     uptime_secs: 42, track_count: tracks.length, source_count: 0, audio_device: "default",
   },
   "/api/settings": settings,

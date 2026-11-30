@@ -41,9 +41,9 @@ describe("shade", () => {
 
 describe("bugReportUrl", () => {
   it("pré-remplit le template bug_report avec version, OS et DAC", () => {
-    const url = bugReportUrl({ name: "a", version: "0.8.0", os: "Linux 6.1", arch: "x86_64", uptime_secs: 1, track_count: 0, source_count: 0, audio_device: "USB DAC" });
+    const url = bugReportUrl({ name: "a", version: "0.8.0", git: "v0.8.0-3-gabc1234", build_time: "2026-11-30 21:00 UTC", os: "Linux 6.1", arch: "x86_64", uptime_secs: 1, track_count: 0, source_count: 0, audio_device: "USB DAC" });
     expect(url).toContain("template=bug_report.yml");
-    expect(url).toContain("version=0.8.0");
+    expect(url).toContain("version=0.8.0+%28v0.8.0-3-gabc1234%2C"); // version + commit (#192)
     expect(url).toContain("Raspberry+Pi+OS+%2F+Debian+%2F+Ubuntu+%28Linux%29"); // URLSearchParams encode les espaces en +
     expect(url).toContain("dac=USB+DAC");
   });
