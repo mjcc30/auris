@@ -149,6 +149,8 @@ jobs:
       - run: npm run test:coverage --prefix ui
 
   e2e:
+    needs: [detect]
+    if: needs.detect.outputs.ui == 'true'
     name: e2e UI (Playwright + backend mock)
     runs-on: ubuntu-latest
     steps:
