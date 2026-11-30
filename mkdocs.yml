@@ -48,6 +48,7 @@ nav:
       - Packaging & distribution: PACKAGING.md
       - Charte graphique: CHARTE_GRAPHIQUE.md
       - Principes de design: DESIGN_PRINCIPLES.md
+      - Maquettes Figma: MAQUETTES.md
       - Plugins communautaires: PLUGIN_SYSTEM.md
       - Kanban: BOARD.md
       - ADR:
