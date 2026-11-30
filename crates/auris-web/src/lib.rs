@@ -386,6 +386,11 @@ struct QueueAddBody {
 struct SystemInfo {
     name: &'static str,
     version: &'static str,
+    /// Tampon de build (#192) : `git describe --tags --always --dirty` au moment
+    /// de la compilation (ex. « v0.8.0-12-g970d363 » ou « 970d363-dirty »).
+    git: &'static str,
+    /// Date de compilation du binaire, format « 2026-11-30 21:05 UTC ».
+    build_time: String,
     os: &'static str,
     arch: &'static str,
     target: String,
@@ -393,6 +398,14 @@ struct SystemInfo {
     track_count: usize,
     source_count: usize,
     audio_device: Option<String>,
+}
+
+/// Date de build formatée depuis le timestamp embarqué par build.rs (#192).
+fn build_time_string() -> String {
+    let secs: i64 = env!("AURIS_BUILD_UNIX").parse().unwrap_or(0);
+    chrono::DateTime::from_timestamp(secs, 0)
+        .map(|d| d.format("%Y-%m-%d %H:%M UTC").to_string())
+        .unwrap_or_else(|| "inconnue".into())
 }
 
 // ---------- routes ----------
@@ -3109,6 +3122,8 @@ async fn get_system_info(State(s): State<AppState>) -> Json<SystemInfo> {
     Json(SystemInfo {
         name: "Auris",
         version: env!("CARGO_PKG_VERSION"),
+        git: env!("AURIS_GIT_DESCRIBE"),
+        build_time: build_time_string(),
         os: std::env::consts::OS,
         arch: std::env::consts::ARCH,
         target: format!("{}-{}", std::env::consts::ARCH, std::env::consts::OS),
