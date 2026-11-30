@@ -72,6 +72,8 @@ rustfmt:
   stage: lint
   image: rust:1
   <<: *rules-code
+  before_script:
+    - rustup component add rustfmt
   script:
     - cargo fmt --all -- --check
 
@@ -80,6 +82,7 @@ clippy:
   image: rust:1
   <<: *rules-code
   before_script:
+    - rustup component add clippy
     - apt-get update -qq && apt-get install -y -qq libasound2-dev pkg-config
   script:
     - cargo clippy --workspace --all-targets -- -D warnings
