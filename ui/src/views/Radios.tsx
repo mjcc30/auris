@@ -1,4 +1,5 @@
 import { Icon } from "../Icon";
+import { ContextMenu } from "../components/ContextMenu";
 import { api, fmtTime, type DirCountry, type DirSection, type DirStation, type DirTag, type PinKind, type Pins, type PlayerState, type PodcastEpisode, type PodcastFeed, type PodcastShow, type RadioEntry, type RadioList } from "../api";
 import { t } from "../i18n";
 import { useCallback, useEffect, useState } from "react";
@@ -458,11 +459,8 @@ export function Radios({ state, act, say, pins, onTogglePin }: { state: PlayerSt
       {menu && (() => {
         const tgt = menu.target;
         return (
-          <>
-            <div className="menu-overlay" onClick={closeMenu} onContextMenu={(e) => { e.preventDefault(); closeMenu(); }} />
-            <div className="ctx-menu" style={{ left: menu.x, top: menu.y }}>
-              <div className="ctx-title">{targetName(tgt)}</div>
-              <div className="ctx-item" onClick={() => { playTarget(tgt); closeMenu(); }}><Icon name="play" size={16} filled /> {t("Lire maintenant")}</div>
+          <ContextMenu x={menu.x} y={menu.y} title={targetName(tgt)} onClose={closeMenu}>
+            <div className="ctx-item" onClick={() => { playTarget(tgt); closeMenu(); }}><Icon name="play" size={16} filled /> {t("Lire maintenant")}</div>
               <div className="ctx-item" onClick={() => { act(() => api.queueAddNext(targetUrl(tgt), targetName(tgt)), " lira juste après la piste en cours"); closeMenu(); }}><Icon name="next" size={16} /> {t("Lire ensuite")}</div>
               <div className="ctx-item" onClick={() => { act(() => api.queueAdd(targetUrl(tgt), targetName(tgt)), "Ajouté à la file d'attente"); closeMenu(); }}><Icon name="plus" size={16} /> {t("Ajouter à la file d'attente")}</div>
               {!isFavUrl(targetUrl(tgt)) && (
@@ -472,8 +470,7 @@ export function Radios({ state, act, say, pins, onTogglePin }: { state: PlayerSt
                 <div className="ctx-item" onClick={() => { delFav(tgt.entry); closeMenu(); }}><Icon name="trash" size={16} /> {t("Supprimer des favoris")}</div>
               )}
               <div className="ctx-item" onClick={() => { onTogglePin("radio", targetPinId(tgt)); closeMenu(); }}><Icon name="pin" size={16} filled={isPinned(tgt)} /> {isPinned(tgt) ? t("Retirer des épingles") : t("Épingler")}</div>
-            </div>
-          </>
+          </ContextMenu>
         );
       })()}
     </div>

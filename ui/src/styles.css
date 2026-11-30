@@ -367,7 +367,10 @@ h1 .pin-btn { vertical-align: middle; margin-left: 6px; background: transparent;
 .menu-overlay { position: fixed; inset: 0; z-index: 55; }
 .ctx-menu {
   position: fixed; z-index: 60;
-  min-width: 230px;
+  min-width: 230px; max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  max-height: calc(100dvh - 16px);
+  overflow-y: auto;
   background: var(--surface-high);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius);
@@ -965,9 +968,13 @@ tr.link:hover { background: var(--hover, rgba(255,255,255,0.06)); }
 
   .now .artist { display: none; }
 
-  .right { width: auto; flex: 0 0 auto; gap: 4px; }
+  .right { width: auto; flex: 0 0 auto; gap: 4px; min-width: 0; }
 
   .right select, .right input[type="range"], .right .vol { display: none; }
+
+  /* badge « Signal path » : icône seule sur très petit écran (#190) */
+  .right .badge-btn { font-size: 0; gap: 0; }
+  .right .badge-btn svg { margin: 0; }
 
   .controls { gap: 6px; }
 

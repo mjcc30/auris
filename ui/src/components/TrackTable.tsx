@@ -2,6 +2,7 @@ import { api, fmtTime, type FavKind, type Favorites, type Playlist, type Track }
 import { Icon } from "../Icon";
 import { t } from "../i18n";
 import { fmtFormat } from "../player";
+import { ContextMenu } from "./ContextMenu";
 import { FavHeart } from "./FavHeart";
 
 export function TrackTable({ tracks, current, playTrack, playAll, albumCover, favs, onToggleFav, loading, onMove }: { tracks: Track[]; current?: string | null; playTrack: (t: Track) => void; playAll: (t: Track[]) => void; albumCover?: string | null; favs?: Favorites; onToggleFav?: (kind: FavKind, id: string) => void; loading?: boolean; onMove?: (from: number, to: number) => void }) {
@@ -62,11 +63,8 @@ export function TrackTable({ tracks, current, playTrack, playAll, albumCover, fa
 export function TrackMenu({ menu, sub, pls, onClose, onSub, act, say, canDownload }: { menu: { track: Track; x: number; y: number }; sub: null | "playlists"; pls: Playlist[]; onClose: () => void; onSub: (s: null | "playlists") => void; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void; canDownload?: (tr: Track) => boolean }) {
   const tr = menu.track;
   return (
-    <>
-      <div className="menu-overlay" onClick={onClose} onContextMenu={(e) => { e.preventDefault(); onClose(); }} />
-      <div className="ctx-menu" style={{ left: menu.x, top: menu.y }}>
-        <div className="ctx-title">{tr.title}</div>
-        {sub === "playlists" ? (
+    <ContextMenu x={menu.x} y={menu.y} title={tr.title} onClose={onClose}>
+      {sub === "playlists" ? (
           <>
             <div className="ctx-item" onClick={() => onSub(null)}><Icon name="back" size={16} /> {t("Retour")}</div>
             {pls.map((p) => (
@@ -109,8 +107,7 @@ export function TrackMenu({ menu, sub, pls, onClose, onSub, act, say, canDownloa
             )}
           </>
         )}
-      </div>
-    </>
+    </ContextMenu>
   );
 }
 

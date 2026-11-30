@@ -1,5 +1,6 @@
 import { Icon } from "../Icon";
 import { api, fmtBytes, type BrowseEntry, type CopyReport, type PinKind, type Pins, type PinsResolved, type Playlist, type Source, type SourceHealth, type UpnpDevice } from "../api";
+import { ContextMenu } from "../components/ContextMenu";
 import { FacetCard } from "../components/FacetCard";
 import { t } from "../i18n";
 import { fmtFormat } from "../player";
@@ -241,11 +242,8 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
       {!loading && entries.length === 0 && <div className="empty">{allRoot ? "Aucune source configurée — ajoutez-en une dans « Sources & réglages »." : t("Dossier vide.")}</div>}
 
       {menu && (
-        <>
-          <div className="menu-overlay" onClick={closeMenu} onContextMenu={(e) => { e.preventDefault(); closeMenu(); }} />
-          <div className="ctx-menu" style={{ left: menu.x, top: menu.y }}>
-            <div className="ctx-title">{menu.entry.name}</div>
-            {menuSub === "playlists" ? (
+        <ContextMenu x={menu.x} y={menu.y} title={menu.entry.name} onClose={closeMenu}>
+          {menuSub === "playlists" ? (
               <>
                 <div className="ctx-item" onClick={() => setMenuSub(null)}><Icon name="back" size={16} /> Retour</div>
                 {playlists.length === 0 && <div className="ctx-item" style={{ color: "var(--text-dim)" }}>Aucune liste de lecture</div>}
@@ -275,8 +273,7 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
                 )}
               </>
             )}
-          </div>
-        </>
+        </ContextMenu>
       )}
 
       {copyTarget && (
