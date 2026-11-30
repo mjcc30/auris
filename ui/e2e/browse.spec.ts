@@ -157,6 +157,31 @@ test.describe("Parcourir — fil d'Ariane lisible et sélecteur de vue (#167)", 
     });
   });
 
+  test("badge format/qualité sur les tuiles audio, en grille et en liste (#168)", async ({ page }) => {
+    await page.locator(".content .grid .card", { hasText: "Ma musique (PC)" }).click();
+    await expect(page.locator(".content h1")).toContainText("Ma musique (PC)");
+
+    await test.step("Then en grille, la tuile audio porte le badge format sur la pochette", async () => {
+      const card = page.locator(".content .grid .card", { hasText: "Morceau Un.flac" });
+      await expect(card.locator(".cover .fmt-badge")).toHaveText("flac · 44.1k · 16b · 2ch");
+      // un dossier n'a pas de badge format
+      await expect(page.locator(".content .grid .card", { hasText: "musique" }).locator(".fmt-badge")).toHaveCount(0);
+    });
+
+    await test.step("And en liste, le badge format est dans la colonne meta", async () => {
+      await page.locator('.seg-btn[title="Liste"]').click();
+      const row = page.locator(".browse-row", { hasText: "Morceau Un.flac" });
+      await expect(row.locator(".fmt-badge")).toHaveText("flac · 44.1k · 16b · 2ch");
+      // un dossier n'a pas de badge
+      await expect(page.locator(".browse-row", { hasText: "musique" }).locator(".fmt-badge")).toHaveCount(0);
+    });
+
+    await test.step("And un fichier haute résolution affiche sa qualité", async () => {
+      await page.locator(".content .grid .card, .browse-row", { hasText: "musique" }).first().click();
+      await expect(page.locator(".browse-row", { hasText: "Morceau Deux.flac" }).locator(".fmt-badge")).toHaveText("flac · 96.0k · 24b · 2ch");
+    });
+  });
+
   test("le sélecteur grille/liste a son état actif sur le bouton cliqué", async ({ page }) => {
 
     await test.step("Given la grille active par défaut", async () => {
