@@ -1,5 +1,5 @@
 import { Icon } from "../Icon";
-import { api, type Album, type Artist, type Facets, type HistoryTrack, type ListenStats, type PlayerState, type Source, type Track } from "../api";
+import { api, type Album, type Artist, type Facets, type HistoryTrack, type ListenStats, type PlayerState, type Source, type SourceHealth, type Track } from "../api";
 import { CoverFlow, type CoverFlowItem } from "../components/CoverFlow";
 import { uniqueAlbums } from "../coverflow";
 import { FacetCard } from "../components/FacetCard";
@@ -8,6 +8,8 @@ import { SmartImg } from "../components/SmartImg";
 import { TrackTable } from "../components/TrackTable";
 import { t } from "../i18n";
 import { kindIconName, kindLabel } from "../sources";
+
+import { dotClassOf, dotTitleOf } from "../sourcehealth";
 import { cl } from "../text";
 import { type Facet, type LibProps } from "./types";
 import { useEffect, useMemo, useState } from "react";
@@ -82,7 +84,7 @@ export function ListenStats({ playTrack }: { playTrack: (t: Track) => void }) {
 
 
 
-export function Home({ state, sources, favs, onToggleFav, pins, onTogglePin, playTrack, playAll, openSource, openArtist, openAlbum, coverFlow = false, flowActive = false }: { state: PlayerState | null; sources: Source[]; playTrack: (t: Track) => void; playAll: (t: Track[]) => void; openSource: (id: string) => void; openArtist: (a: { id: string; name: string }) => void; openAlbum: (a: { id: string; title: string; artist: string }) => void; /** Cover Flow façon iPod sur l'accueil (thème « classipod », #118). */ coverFlow?: boolean; /** Flow actif (#120) : badge sur le bouton. */ flowActive?: boolean } & LibProps) {
+export function Home({ state, sources, health, favs, onToggleFav, pins, onTogglePin, playTrack, playAll, openSource, openArtist, openAlbum, coverFlow = false, flowActive = false }: { state: PlayerState | null; sources: Source[]; /** Santé par source (pastille sur les cartes « Vos sources », #172). */ health: Record<string, SourceHealth>; playTrack: (t: Track) => void; playAll: (t: Track[]) => void; openSource: (id: string) => void; openArtist: (a: { id: string; name: string }) => void; openAlbum: (a: { id: string; title: string; artist: string }) => void; /** Cover Flow façon iPod sur l'accueil (thème « classipod », #118). */ coverFlow?: boolean; /** Flow actif (#120) : badge sur le bouton. */ flowActive?: boolean } & LibProps) {
   const [albums, setAlbums] = useState<Album[]>([]);
   const [tracks, setTracks] = useState<Track[] | null>(null);
   const [artists, setArtists] = useState<Artist[]>([]);
@@ -176,6 +178,15 @@ export function Home({ state, sources, favs, onToggleFav, pins, onTogglePin, pla
           </div>
         </Rail>
       )}
+      <Rail title={t("Vos sources")}>
+        {sources.map((s) => (
+          <FacetCard key={s.id} coverUrl={null} icon={kindIconName(s.kind)} title={s.name}
+            sub={`${kindLabel(s.kind)}${s.enabled ? "" : ` · ${t("désactivée")}`}`}
+            dot={<span className={`dot ${dotClassOf(s.enabled, health[s.id])}`} title={dotTitleOf(s.enabled, health[s.id])} />}
+            onClick={() => openSource(s.id)} />
+        ))}
+        {sources.length === 0 && <div className="empty">{t("Aucune source — ajoutez-en une dans « Sources & réglages ».")}</div>}
+      </Rail>
       {history.length > 0 && (
         <Rail title={t("Écoutés récemment")}>
           {history.map((tr) => (
@@ -250,14 +261,6 @@ export function Home({ state, sources, favs, onToggleFav, pins, onTogglePin, pla
           ))}
         </Rail>
       )}
-      <Rail title={t("Vos sources")}>
-        {sources.map((s) => (
-          <FacetCard key={s.id} coverUrl={null} icon={kindIconName(s.kind)} title={s.name}
-            sub={`${kindLabel(s.kind)}${s.enabled ? "" : ` · ${t("désactivée")}`}`}
-            onClick={() => openSource(s.id)} />
-        ))}
-        {sources.length === 0 && <div className="empty">{t("Aucune source — ajoutez-en une dans « Sources & réglages ».")}</div>}
-      </Rail>
       <h2>{t("Titres récents")}</h2>
       <TrackTable tracks={tracks ?? []} loading={tracks === null} current={state?.current?.id} favs={favs} onToggleFav={onToggleFav} playTrack={playTrack} playAll={playAll} />
     </div>
