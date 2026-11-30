@@ -443,5 +443,7 @@
   "Signal path — chaîne de traitement appliquée au flux en cours (#77)": "Signal path — processing chain applied to the current stream (#77)",
   "Ajout en cours…": "Adding…",
   "dossier": "folder",
-  "Dossier vide.": "Folder is empty."
+  "Dossier vide.": "Folder is empty.",
+  "Muet": "Mute",
+  "Son rétabli": "Sound on"
 }
