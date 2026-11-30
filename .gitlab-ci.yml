@@ -1,0 +1,91 @@
+# CI de secours GitLab — miroir de .github/workflows/ci.yml (#163).
+#
+# GitHub reste la source de vérité ; ce projet GitLab est le miroir
+# anti-censure (gitlab.com/maxime.cordeiro1/auris) avec sa propre CI.
+# La synchro du dépôt est faite par le job `sync-from-github`, déclenché
+# uniquement par le pipeline planifié (variable SYNC=1, toutes les 30 min
+# sur main) : il tire main depuis GitHub et pousse ici via le CI_JOB_TOKEN
+# (nécessite « Allow CI job tokens to push to this repository »).
+#
+# Jobs volontairement non dupliqués ici (couverture llvm-cov, nix,
+# Storybook, CodeQL/semgrep) : ils restent sur GitHub pour économiser les
+# minutes de runners partagés GitLab (400 min/mois en gratuit).
+
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_PIPELINE_SOURCE == "schedule" && $SYNC == "1"'
+
+.rules-ci: &rules-ci
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == "main" && $SYNC != "1"'
+
+stages: [lint, test, ui, docs, sync]
+
+variables:
+  CARGO_TERM_COLOR: always
+
+# ---------- Rust ----------
+
+rustfmt:
+  stage: lint
+  image: rust:1
+  <<: *rules-ci
+  script:
+    - cargo fmt --all -- --check
+
+clippy:
+  stage: lint
+  image: rust:1
+  <<: *rules-ci
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq libasound2-dev pkg-config
+  script:
+    - cargo clippy --workspace --all-targets -- -D warnings
+
+rust-tests:
+  stage: test
+  image: rust:1
+  <<: *rules-ci
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq libasound2-dev pkg-config
+  script:
+    - cargo test --workspace
+
+# ---------- UI (build + vitest + e2e Playwright, backend mock) ----------
+
+ui:
+  stage: ui
+  image: node:22
+  <<: *rules-ci
+  script:
+    - npm ci --prefix ui
+    - npm run build --prefix ui
+    - npm test --prefix ui -- --run
+    - cd ui && npx playwright install --with-deps chromium && npm run test:e2e
+
+# ---------- Docs + packaging ----------
+
+docs:
+  stage: docs
+  image: python:3.13-slim
+  <<: *rules-ci
+  script:
+    - pip install --quiet mkdocs-material mkdocs-i18n pyyaml
+    - mkdocs build --strict
+    - python3 tools/i18n-audit.py
+    - python3 packaging/lint.py
+
+# ---------- Synchro du miroir (pipeline planifié uniquement, SYNC=1) ----------
+
+sync-from-github:
+  stage: sync
+  image: alpine/git:latest
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule" && $SYNC == "1" && $CI_COMMIT_BRANCH == "main"'
+  script:
+    - git remote add gh https://github.com/mjcc30/auris.git || git remote set-url gh https://github.com/mjcc30/auris.git
+    - git fetch gh
+    - git push origin gh/main:main
