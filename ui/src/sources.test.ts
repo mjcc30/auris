@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { kindIconName, kindLabel } from "./sources";
+import { allSourcesEntries, kindIconName, kindLabel, sourceIdFromUri } from "./sources";
 
 describe("kindIconName", () => {
   it("mappe les kinds connus vers une icône", () => {
@@ -27,5 +27,29 @@ describe("kindLabel", () => {
   it("retombe sur « Dossier local » sinon", () => {
     expect(kindLabel("local")).toBe("Dossier local");
     expect(kindLabel("kind_inconnu")).toBe("Dossier local");
+  });
+});
+
+describe("allSourcesEntries (#160 racine « Toutes les sources »)", () => {
+  const mk = (id: string, name: string, enabled: boolean, kind = "smb") => ({ id, name, enabled, kind });
+
+  it("liste chaque source active comme un dossier src://<id>/", () => {
+    const entries = allSourcesEntries([mk("local", "Ma musique", true, "local"), mk("nas", "NAS", true), mk("jam", "Jamendo", false, "jamendo")], []);
+    expect(entries.map((e) => e.uri)).toEqual(["src://local/", "src://nas/"]);
+    expect(entries.every((e) => e.is_dir && !e.is_audio)).toBe(true);
+    expect(entries[0].name).toBe("Ma musique");
+  });
+
+  it("ajoute les serveurs UPnP découverts", () => {
+    const entries = allSourcesEntries([], [{ friendly_name: "DS918+", location: "192.168.1.10:8200", base_url: "", content_directory_control: "" }]);
+    expect(entries).toHaveLength(1);
+    expect(entries[0].uri).toBe("upnp://192.168.1.10:8200");
+  });
+
+  it("sourceIdFromUri inverse allSourcesEntries", () => {
+    expect(sourceIdFromUri("src://nas/")).toBe("nas");
+    expect(sourceIdFromUri("src://local/")).toBe("local");
+    expect(sourceIdFromUri("upnp://192.168.1.10:8200")).toBe("upnp://192.168.1.10:8200");
+    expect(sourceIdFromUri("http://x/y")).toBeNull();
   });
 });
