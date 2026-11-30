@@ -1,0 +1,122 @@
+import { expect, test } from "@playwright/test";
+
+// Raccourcis clavier lecteur façon Nova (#176) : Espace, ←/→ ±10 s, ↑/↓ volume, M muet.
+// On lit l'état réel dans le mock via /api/state (plus fiable que le DOM pour les valeurs).
+
+test.describe("raccourcis clavier lecteur (#176)", () => {
+
+  test.beforeEach(async ({ page }) => {
+    await page.request.post("/api/__test/reset");
+  });
+
+  const state = async (page: import("@playwright/test").Page) => (await page.request.get("/api/state")).json();
+
+  test("Espace met en pause puis relance la lecture", async ({ page }) => {
+
+    await test.step("Given un morceau en lecture", async () => {
+      await page.goto("/");
+      await expect(page.locator("footer.player .meta .title")).toContainText("Morceau Un");
+      await expect(page.locator("footer.player button.play")).toHaveAttribute("title", "Pause");
+    });
+
+    await test.step("When j'appuie sur Espace", async () => {
+      await page.keyboard.press(" ");
+    });
+
+    await test.step("Then la lecture est en pause", async () => {
+      await expect.poll(() => state(page)).toMatchObject({ status: "paused" });
+      await expect(page.locator("footer.player button.play")).toHaveAttribute("title", "Lecture");
+    });
+
+    await test.step("When je réappuie sur Espace", async () => {
+      await page.keyboard.press(" ");
+    });
+
+    await test.step("Then la lecture reprend", async () => {
+      await expect.poll(() => state(page)).toMatchObject({ status: "playing" });
+    });
+  });
+
+  test("←/→ avancent/reculent de 10 s (borné)", async ({ page }) => {
+
+    await test.step("Given la lecture en pause (pour figer la position)", async () => {
+      await page.goto("/");
+      await expect(page.locator("footer.player .meta .title")).toContainText("Morceau Un");
+      await page.keyboard.press(" ");
+      await expect.poll(() => state(page)).toMatchObject({ status: "paused" });
+    });
+
+    await test.step("When j'appuie sur → puis ←", async () => {
+      const s0 = await state(page);
+      const before = s0.position_secs;
+      const dur = s0.duration_secs;
+      const afterRight = Math.min(before + 10, dur);
+      await page.keyboard.press("ArrowRight");
+      // attendre que l'UI ait reçu le nouvel état avant la touche suivante
+      await expect(page.locator('footer.player .seek input[type="range"]')).toHaveValue(String(afterRight));
+      await expect.poll(() => state(page)).toMatchObject({ position_secs: afterRight });
+      await page.keyboard.press("ArrowLeft");
+      await expect(page.locator('footer.player .seek input[type="range"]')).toHaveValue(String(before));
+      await expect.poll(() => state(page)).toMatchObject({ position_secs: before });
+    });
+
+    await test.step("Then un seek avant le début reste à 0", async () => {
+      // position = 12 : ← → 2, ← → 0 (borné)
+      await page.keyboard.press("ArrowLeft");
+      await expect.poll(() => state(page)).toMatchObject({ position_secs: 2 });
+      await page.keyboard.press("ArrowLeft");
+      await expect.poll(() => state(page)).toMatchObject({ position_secs: 0 });
+    });
+  });
+
+  test("↑/↓ règlent le volume, M coupe/rétablit le son", async ({ page }) => {
+
+    await test.step("Given volume à 80 (mock)", async () => {
+      await page.goto("/");
+      await expect(page.locator("footer.player .vol")).toHaveText("80");
+    });
+
+    await test.step("When j'appuie sur ↑ puis ↓", async () => {
+      await page.keyboard.press("ArrowUp");
+      await expect.poll(() => state(page)).toMatchObject({ volume: 85 });
+      await page.keyboard.press("ArrowDown");
+      await expect.poll(() => state(page)).toMatchObject({ volume: 80 });
+    });
+
+    await test.step("When j'appuie sur M", async () => {
+      await page.keyboard.press("m");
+      await expect.poll(() => state(page)).toMatchObject({ muted: true });
+      await expect(page.locator("footer.player .vol")).toHaveText("0");
+    });
+
+    await test.step("Then ↑ pendant muet rétablit le son et monte le volume (80 → 85)", async () => {
+      await page.keyboard.press("ArrowUp");
+      await expect.poll(() => state(page)).toMatchObject({ muted: false, volume: 85 });
+    });
+
+    await test.step("When je réappuie sur M", async () => {
+      await page.keyboard.press("M");
+      await expect.poll(() => state(page)).toMatchObject({ muted: true });
+    });
+  });
+
+  test("aucun raccourci quand le focus est dans un champ de saisie", async ({ page }) => {
+
+    await test.step("Given le champ de recherche focalisé", async () => {
+      await page.goto("/");
+      await page.locator(".topbar-search input").click();
+    });
+
+    await test.step("When je tape « m » et Espace", async () => {
+      await page.keyboard.press("m");
+      await page.keyboard.press(" ");
+    });
+
+    await test.step("Then rien ne se passe côté lecteur (tape dans le champ)", async () => {
+      const s = await state(page);
+      expect(s.muted).toBe(false);
+      expect(s.status).toBe("playing");
+      await expect(page.locator(".topbar-search input")).toHaveValue("m ");
+    });
+  });
+});
