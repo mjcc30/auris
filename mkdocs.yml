@@ -47,6 +47,7 @@ nav:
       - API REST + WebSocket: API.md
       - Packaging & distribution: PACKAGING.md
       - Charte graphique: CHARTE_GRAPHIQUE.md
+      - Principes de design: DESIGN_PRINCIPLES.md
       - Plugins communautaires: PLUGIN_SYSTEM.md
       - Kanban: BOARD.md
       - ADR:
