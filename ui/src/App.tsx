@@ -134,6 +134,10 @@ export default function App() {
   const [, setLocaleTick] = useState(0);
   const [alarms, setAlarms] = useState<AlarmsInfo | null>(null);
   const [browseSrc, setBrowseSrc] = useState<string | null>(null);
+  // #186 : cible de navigation précise dans Parcourir (ex. dossier d'un résultat de recherche)
+  const [browseTarget, setBrowseTarget] = useState<string | null>(null);
+  // #186 : source de recherche déduite de la source sélectionnée dans Parcourir
+  const [searchSource, setSearchSource] = useState("");
   // Serveurs UPnP/DLNA découverts sur le LAN (#11) — chargés en arrière-plan.
   const [upnpDevs, setUpnpDevs] = useState<UpnpDevice[]>([]);
   const [upnpScanning, setUpnpScanning] = useState(false);
@@ -485,13 +489,24 @@ export default function App() {
       setPins(await api.pins());
     });
   }, [act]);
-  const openSource = (id: string) => { setBrowseSrc(id); setView("browse"); };
+  // #186 : accepte un id de source (« nas ») ou un URI complet (« src://nas/dossier/… »)
+  const openSource = (target: string) => {
+    if (target.startsWith("src://")) {
+      const rest = target.slice("src://".length);
+      const slash = rest.indexOf("/");
+      setBrowseSrc(slash < 0 ? rest : rest.slice(0, slash));
+      setBrowseTarget(target);
+    } else setBrowseSrc(target);
+    setView("browse");
+  };
   // Ouvre un serveur UPnP découvert à la racine de son ContentDirectory — #11.
   const openUpnp = (location: string) => { setBrowseSrc(`upnp://${location}/0`); setView("browse"); };
   // Recherche unique dans la topbar, contextuelle (#99) : live sur Bibliothèque et
   // Réglages, sinon (Entrée) bascule sur Bibliothèque avec la requête.
+  // #186 : lancée depuis Parcourir avec une source sélectionnée -> recherche scopée à cette source.
   const globalSearch = () => {
     if (!searchQ.trim()) return;
+    if (view === "browse" && browseSrc && !browseSrc.startsWith("upnp://")) setSearchSource(browseSrc);
     setSearchNonce((n) => n + 1);
     if (view !== "library" && view !== "settings") setView("library");
   };
@@ -587,7 +602,7 @@ export default function App() {
               coverFlow={appearance?.theme === "classipod"} flowActive={flow?.active ?? false} />
           )}
           {view === "library" && (
-            <Library playTrack={playTrack} playAll={playAll} playUri={playUri} openSource={openSource} say={say} refresh={refresh} searchNonce={searchNonce} searchQ={searchQ} onClearSearch={() => setSearchQ("")}
+            <Library playTrack={playTrack} playAll={playAll} playUri={playUri} openSource={openSource} say={say} refresh={refresh} searchNonce={searchNonce} searchQ={searchQ} onClearSearch={() => setSearchQ("")} searchSource={searchSource}
               favs={favs} onToggleFav={toggleFav} pins={pins} onTogglePin={togglePin}
               pendingArtist={pendingArtist} onPendingArtistDone={() => setPendingArtist(null)}
               pendingAlbum={pendingAlbum} onPendingAlbumDone={() => setPendingAlbum(null)} />
@@ -598,6 +613,7 @@ export default function App() {
               openArtist={(a) => { setPendingArtist(a); setPendingAlbum(null); setView("library"); }} />
           )}
           {view === "browse" && <Browse sources={sources} src={browseSrc} upnpDevs={upnpDevs} health={health} onPickSource={(sid) => setBrowseSrc(sid)} playUri={playUri} act={act} say={say} pins={pins} onTogglePin={togglePin}
+            browseTarget={browseTarget} onBrowseTargetDone={() => setBrowseTarget(null)}
             onOpenAlbum={(a) => { setPendingAlbum(a); setPendingArtist(null); setView("library"); }} />}
           {view === "radios" && <Radios state={state} act={act} say={say} pins={pins} onTogglePin={togglePin} />}
           {view === "queue" && <Queue state={state} act={act} say={say} playAll={playAll} autoMix={autoMix} onToggleAutoMix={toggleAutoMix} flowActive={flow?.active ?? false} onStopFlow={stopFlow} />}

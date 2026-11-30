@@ -21,7 +21,7 @@ export function CoverImg({ uri, icon, size = 44 }: { uri: string; icon: string; 
 /// contiennent des '/', on ne peut pas reconstruire l'URI depuis les noms).
 type BrowseSeg = { name: string; uri: string };
 
-export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, act, say, pins, onTogglePin, onOpenAlbum }: { sources: Source[]; src: string | null; upnpDevs: UpnpDevice[]; health: Record<string, SourceHealth>; onPickSource: (id: string | null) => void; playUri: (u: string, title?: string) => void; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void; pins: Pins; onTogglePin: (kind: PinKind, id: string) => void; onOpenAlbum: (a: { id: string; title: string; artist: string }) => void }) {
+export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, act, say, pins, onTogglePin, onOpenAlbum, browseTarget, onBrowseTargetDone }: { sources: Source[]; src: string | null; upnpDevs: UpnpDevice[]; health: Record<string, SourceHealth>; onPickSource: (id: string | null) => void; playUri: (u: string, title?: string) => void; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void; pins: Pins; onTogglePin: (kind: PinKind, id: string) => void; onOpenAlbum: (a: { id: string; title: string; artist: string }) => void; browseTarget?: string | null; onBrowseTargetDone?: () => void }) {
   const [path, setPath] = useState<BrowseSeg[]>([]);
   const [entries, setEntries] = useState<BrowseEntry[]>([]);
   const [loading, setLoading] = useState(false);
@@ -43,6 +43,27 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
   const curUri = path.length > 0 ? path[path.length - 1].uri : rootUri ?? "";
 
   useEffect(() => { setPath([]); }, [id]);
+  // #186 : navigation demandée vers un URI précis (ex. dossier d'un résultat de
+  // recherche « Sources externes ») : on reconstruit le fil d'Ariane jusqu'au
+  // dossier, le dernier segment garde l'URI exact de la cible.
+  useEffect(() => {
+    if (!browseTarget || !browseTarget.startsWith("src://") || !onBrowseTargetDone) return;
+    const rest = browseTarget.slice("src://".length);
+    const slash = rest.indexOf("/");
+    const tid = slash < 0 ? rest : rest.slice(0, slash);
+    if (tid !== id) { onBrowseTargetDone(); return; }
+    const rel = slash < 0 ? "" : rest.slice(slash + 1);
+    const names = rel.split("/").filter(Boolean);
+    let cur = `src://${tid}`;
+    setPath(names.map((n, i) => {
+      cur += `/${n}`;
+      let name = n;
+      try { name = decodeURIComponent(n); } catch { /* gardé tel quel */ }
+      return { name, uri: i === names.length - 1 ? browseTarget : `${cur}/` };
+    }));
+    onBrowseTargetDone();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [browseTarget]);
   useEffect(() => {
     setMenu(null);
     setMenuSub(null);

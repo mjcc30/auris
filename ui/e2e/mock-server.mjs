@@ -197,7 +197,20 @@ const BROWSE_MOCK = {
   "src://mock-nas/": [
     { name: "flac", uri: "src://mock-nas/flac/", is_dir: true, size: null, format: null, is_audio: false },
   ],
+  // #186 : source externe « archive » avec un dossier album navigable
+  "src://mock-archive/": [
+    { name: "Metallica - Ride The Lightning (Album) (1984) [FLAC]", uri: "src://mock-archive/Metallica - Ride The Lightning (Album) (1984) [FLAC]", is_dir: true, size: null, format: null, is_audio: false },
+  ],
+  "src://mock-archive/Metallica - Ride The Lightning (Album) (1984) [FLAC]": [
+    { name: "01 - Fight Fire With Fire.flac", uri: "src://mock-archive/Metallica - Ride The Lightning (Album) (1984) [FLAC]/01 - Fight Fire With Fire.flac", is_dir: false, size: 9800000, format: { kind: "flac", sample_rate: 96000, bits: 24, channels: 2 }, is_audio: true },
+  ],
 };
+
+// #186 : résultats de recherche « Sources externes » (filtrés par q et source comme le backend)
+const SEARCH_SOURCES_MOCK = [
+  { name: "Metallica - Ride The Lightning (Album) (1984) [FLAC] — Metallica", uri: "src://mock-archive/Metallica - Ride The Lightning (Album) (1984) [FLAC]", is_dir: true, size: null, format: null, is_audio: false },
+  { name: "Ride The Lightning — Metallica (Qobuz)", uri: "src://mock-qobuz/albums/abc123", is_dir: true, size: null, format: null, is_audio: false },
+];
 
 const GET_ROUTES = {
   "/api/auth/status": { required: false, authenticated: true },
@@ -264,7 +277,14 @@ async function handleApi(req, res, url) {
     else if (uri === `${REC_DIR}Radio Test/`) list = list.concat(recFiles);
     return send(200, list);
   }
-  if (req.method === "GET" && path.startsWith("/api/library/search")) return send(200, { tracks: [], albums: [], artists: [] });
+  if (req.method === "GET" && path.startsWith("/api/library/search")) {
+    const q = (url.searchParams.get("q") ?? "").toLowerCase();
+    const src = url.searchParams.get("source") ?? "";
+    let items = SEARCH_SOURCES_MOCK.filter((e) => !q || e.name.toLowerCase().includes(q));
+    if (src) items = items.filter((e) => e.uri.startsWith(`src://${src}/`));
+    const empty = { total: 0, items: [] };
+    return send(200, { tracks: empty, albums: empty, artists: empty, playlists: empty, radios: empty, sources: { total: items.length, items } });
+  }
   if (req.method === "GET" && path.startsWith("/api/library/facets")) return send(200, { genres: [], decades: [] });
   if (req.method === "GET" && path.startsWith("/api/library/tracks/page")) return send(200, { total: tracks.length, items: tracks });
   if (req.method === "GET" && path.startsWith("/api/listens/stats")) {
