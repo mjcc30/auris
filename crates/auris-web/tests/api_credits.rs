@@ -63,6 +63,7 @@ async fn spawn_server() -> (String, Arc<Library>, Source) {
         bin_name: "auris".into(),
         current_version: "0.1.0".into(),
         auto_check: false,
+        ..Default::default()
     }));
     let state = AppState::new(engine, library.clone(), sources, updater, root.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

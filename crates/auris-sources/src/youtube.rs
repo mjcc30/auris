@@ -1,5 +1,6 @@
 //! Source YouTube — #87 : recherche et lecture audio via `yt-dlp` (binaire
-//! externe : env `AURIS_YTDLP`, sinon `yt-dlp` sur le PATH). Fonctionne sans
+//! externe : env `AURIS_YTDLP`, sinon `<AURIS_DATA_DIR>/bin/yt-dlp` installé
+//! depuis les réglages #200, sinon `yt-dlp` sur le PATH). Fonctionne sans
 //! compte Google pour le contenu public (search `ytsearch:`, stream `bestaudio`).
 //!
 //! - Recherche : `search/<q>` -> `yt-dlp --flat-playlist --print … "ytsearch25:<q>"`
@@ -24,7 +25,25 @@ fn ytdlp_path() -> Result<String> {
             return Ok(p.trim().to_string());
         }
     }
-    Ok("yt-dlp".to_string())
+    // Binaire géré par Auris, installé depuis les réglages (#200) dans
+    // `<data_dir>/bin/yt-dlp[.exe]` (AURIS_DATA_DIR exporté au démarrage).
+    if let Ok(dir) = std::env::var("AURIS_DATA_DIR") {
+        let bin = if cfg!(windows) {
+            "yt-dlp.exe"
+        } else {
+            "yt-dlp"
+        };
+        let managed = std::path::Path::new(&dir).join("bin").join(bin);
+        if managed.is_file() {
+            return Ok(managed.display().to_string());
+        }
+    }
+    Ok(if cfg!(windows) {
+        "yt-dlp.exe"
+    } else {
+        "yt-dlp"
+    }
+    .to_string())
 }
 
 fn missing_ytdlp(cmd: &str, err: &std::io::Error) -> AurisError {

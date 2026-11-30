@@ -61,6 +61,7 @@ pub mod spotify;
 pub mod subsonic;
 mod util;
 mod volumio_v1;
+mod ytdlp;
 
 pub(crate) use util::audio_content_type;
 use util::{content_type_for_image, html_escape, strip_ansi, urlencode, zip_download_name};
@@ -641,6 +642,9 @@ pub fn router(state: AppState) -> Router {
         // systeme
         .route("/api/system/info", get(get_system_info))
         .route("/api/system/update", get(get_update).post(post_update))
+        // yt-dlp (source YouTube #87) : statut + installation depuis les réglages (#200)
+        .route("/api/ytdlp/status", get(ytdlp::get_status))
+        .route("/api/ytdlp/install", post(ytdlp::post_install))
         .route("/api/system/logs", get(get_logs))
         .route("/api/system/storage", get(get_storage))
         .route("/api/system/reset", post(post_reset))

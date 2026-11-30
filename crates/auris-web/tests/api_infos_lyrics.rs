@@ -88,6 +88,7 @@ async fn spawn_server() -> (String, String, Arc<AtomicUsize>) {
         bin_name: "auris".into(),
         current_version: "0.1.0".into(),
         auto_check: false,
+        ..Default::default()
     }));
     let wiki_calls = Arc::new(AtomicUsize::new(0));
     let mut state = AppState::new(engine, library, sources, updater, root.clone());
