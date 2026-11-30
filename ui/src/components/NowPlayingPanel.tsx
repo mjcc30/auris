@@ -85,10 +85,10 @@ export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = fal
       <div className="np-body">
         {tab === "cover" && (
           <div className="np-cover-wrap">
-            <div className={`np-cover ${isLive ? "radio" : ""}`}>
+            <div className={`np-cover ${isLive ? "radio" : ""}${!isLive && !track.has_cover ? " nocover" : ""}`}>
               {isLive
                 ? <Icon name="radio" size={72} />
-                : track.has_cover ? <img src={api.coverUrl(track.id)} alt="" /> : <Icon name="note" size={64} />}
+                : track.has_cover ? <img src={api.coverUrl(track.id)} alt="" /> : <Icon name="note" size={72} />}
             </div>
             <div className="np-title">{track.title}</div>
             <div className="np-artist">{isLive ? t("Radio web") : track.artist}</div>
