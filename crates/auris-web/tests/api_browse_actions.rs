@@ -245,3 +245,65 @@ async fn playlist_add_uri_et_creation_depuis_uri() {
 
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// #145 — « queue/add » avec `title` : le nom affiché vient de l'UI (nom de
+/// l'entrée « Parcourir »), pas du dernier segment de l'URI (ex. « 82715364 »
+/// pour une piste Deezer). Sans `title`, repli sur le segment d'URI.
+#[tokio::test]
+async fn queue_add_title_fourni_garde_le_nom_145() {
+    let (base, root, src) = spawn_server().await;
+    let http = reqwest::Client::new();
+
+    http.post(format!("{base}/api/queue/add"))
+        .json(&serde_json::json!({ "uri": format!("src://{}/c.wav", src.id), "title": "Adele — Skyfall" }))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+    http.post(format!("{base}/api/queue/add-next"))
+        .json(&serde_json::json!({ "uri": format!("src://{}/a.wav", src.id) }))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+    http.post(format!("{base}/api/queue/append"))
+        .json(&serde_json::json!({ "uris": [format!("src://{}/sub/b.wav", src.id)], "titles": ["B — extrait Deezer"] }))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+
+    let st: serde_json::Value = http
+        .get(format!("{base}/api/state"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let q = st["queue"].as_array().cloned().unwrap_or_default();
+    let with_title = q
+        .iter()
+        .find(|t| t["uri"].as_str().unwrap().ends_with("c.wav"))
+        .expect("c.wav en file");
+    assert_eq!(with_title["title"].as_str().unwrap(), "Adele — Skyfall");
+    let no_title = q
+        .iter()
+        .find(|t| t["uri"].as_str().unwrap().ends_with("a.wav"))
+        .expect("a.wav en file");
+    assert_eq!(
+        no_title["title"].as_str().unwrap(),
+        "a.wav",
+        "repli sur le segment d'URI"
+    );
+    let appended = q
+        .iter()
+        .find(|t| t["uri"].as_str().unwrap().ends_with("b.wav"))
+        .expect("b.wav en file");
+    assert_eq!(appended["title"].as_str().unwrap(), "B — extrait Deezer");
+
+    let _ = std::fs::remove_dir_all(&root);
+}

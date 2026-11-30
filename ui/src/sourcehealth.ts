@@ -20,3 +20,23 @@ export function labelOf(h: SourceHealth | undefined | null): string {
   if (h.latency_ms == null) return "OK";
   return `OK ${h.latency_ms} ms`;
 }
+
+/** Classe CSS de la pastille de la sidebar (#144) : rouge si HS, ambre si
+ * lente, verte si OK, grise si jamais testée, atténuée si source désactivée. */
+export function dotClassOf(enabled: boolean, h: SourceHealth | undefined | null): string {
+  if (!enabled) return "off";
+  switch (statusOf(h)) {
+    case "down": return "down";
+    case "slow": return "slow";
+    case "ok": return "on";
+    default: return "";
+  }
+}
+
+/** Infobulle de la pastille : libellé + détail de la dernière sonde. */
+export function dotTitleOf(enabled: boolean, h: SourceHealth | undefined | null): string {
+  if (!enabled) return "désactivée";
+  const base = labelOf(h);
+  const detail = h?.detail?.trim();
+  return detail ? `${base} — ${detail}` : base;
+}

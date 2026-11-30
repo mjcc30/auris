@@ -102,7 +102,7 @@ export function SignalPathModal({ onClose, onOpenSettings }: { onClose: () => vo
     <div className="modal-bg" onClick={onClose}>
       <div className="modal wide" onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
-          <h2><Icon name="sliders" size={20} /> Signal path</h2>
+          <h2><Icon name="sliders" size={20} /> {t("Signal path")}</h2>
           <button className="icon-btn" title={t("Fermer")} onClick={onClose}><Icon name="close" size={18} /></button>
         </div>
         {sp ? (

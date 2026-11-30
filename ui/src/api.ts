@@ -1035,7 +1035,7 @@ export const api = {
   authLogin: (token: string) => req<{ ok: boolean; required: boolean }>("/api/auth/login", post({ token })),
   authLogout: () => req<{ ok: boolean }>("/api/auth/logout", post({})),
   state: () => req<PlayerState>("/api/state"),
-  play: (uri: string) => req<PlayerState>("/api/player/play", post({ uri })),
+  play: (uri: string, title?: string) => req<PlayerState>("/api/player/play", post({ uri, ...(title ? { title } : {}) })),
   playTrack: (trackId: string) => req<PlayerState>("/api/player/play", post({ track_id: trackId })),
   playQueue: (tracks: Track[], index = 0) =>
     req<PlayerState>("/api/player/play", post({ queue: tracks, index })),
@@ -1062,9 +1062,9 @@ export const api = {
   shuffle: (enabled: boolean) => req<PlayerState>("/api/player/shuffle", post({ enabled })),
   queue: () => req<Track[]>("/api/queue"),
   clearQueue: () => req<unknown>("/api/queue/clear", post({})),
-  queueAdd: (uri: string) => req<PlayerState>("/api/queue/add", post({ uri })),
-  queueAddNext: (uri: string) => req<PlayerState>("/api/queue/add-next", post({ uri })),
-  queueAppend: (uris: string[]) => req<{ added: number; state: PlayerState }>("/api/queue/append", post({ uris })),
+  queueAdd: (uri: string, title?: string) => req<PlayerState>("/api/queue/add", post({ uri, ...(title ? { title } : {}) })),
+  queueAddNext: (uri: string, title?: string) => req<PlayerState>("/api/queue/add-next", post({ uri, ...(title ? { title } : {}) })),
+  queueAppend: (uris: string[], titles?: (string | null)[]) => req<{ added: number; state: PlayerState }>("/api/queue/append", post({ uris, ...(titles ? { titles } : {}) })),
   removeQueueItem: (index: number) => req<PlayerState>(`/api/queue/${index}`, del()),
   tracks: (genre?: string, decade?: number) => {
     const p = new URLSearchParams();

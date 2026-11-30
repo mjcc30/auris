@@ -1,13 +1,14 @@
-import type { LibraryStats, Source, SystemInfo, UpnpDevice } from "../api";
+import type { LibraryStats, Source, SourceHealth, SystemInfo, UpnpDevice } from "../api";
 import { Icon } from "../Icon";
 import { t } from "../i18n";
 import { fmtPlaytime } from "../player";
+import { dotClassOf, dotTitleOf } from "../sourcehealth";
 import { kindIconName } from "../sources";
 import { cl } from "../text";
 import type { View } from "../views/types";
 
-export function Sidebar({ view, setView, open, onClose, sources, browseSrc, openSource, system, stats, upnpDevs, upnpScanning, onScanUpnp, onOpenUpnp }: {
-  view: View; setView: (v: View) => void; open: boolean; onClose: () => void; sources: Source[];
+export function Sidebar({ view, setView, open, onClose, sources, health, browseSrc, openSource, system, stats, upnpDevs, upnpScanning, onScanUpnp, onOpenUpnp }: {
+  view: View; setView: (v: View) => void; open: boolean; onClose: () => void; sources: Source[]; health: Record<string, SourceHealth>;
   browseSrc: string | null; openSource: (id: string) => void; system: SystemInfo | null;
   stats: LibraryStats | null; upnpDevs: UpnpDevice[]; upnpScanning: boolean;
   onScanUpnp: () => void; onOpenUpnp: (location: string) => void;
@@ -40,7 +41,7 @@ export function Sidebar({ view, setView, open, onClose, sources, browseSrc, open
         {sources.map((s) => (
           <div key={s.id} className={`src-item ${view === "browse" && browseSrc === s.id ? "active" : ""}`} onClick={() => openSource(s.id)}>
             <span className="src-name"><Icon name={kindIconName(s.kind)} size={18} /> {s.name}</span>
-            <span className={`dot ${s.enabled ? "on" : ""}`} />
+            <span className={`dot ${dotClassOf(s.enabled, health[s.id])}`} title={dotTitleOf(s.enabled, health[s.id])} />
           </div>
         ))}
       </div>

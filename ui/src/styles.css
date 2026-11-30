@@ -106,6 +106,10 @@ label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-w
 .src-name { display: flex; align-items: center; gap: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: #555555; flex-shrink: 0; }
 .dot.on { background: var(--accent); }
+.dot.down { background: #e5484d; }
+.dot.slow { background: #f5a524; }
+.dot.off { opacity: 0.45; }
+.form-error { color: #ff8a8a; background: rgba(229, 72, 77, 0.12); border: 1px solid rgba(229, 72, 77, 0.45); padding: 8px 12px; border-radius: 8px; font-size: 13px; margin: 4px 0 12px; }
 .sysinfo { margin-top: auto; padding: 14px 12px 6px; color: var(--text-dim); font-size: 11px; }
 
 /* ---------- Barre supérieure ---------- */
@@ -149,6 +153,7 @@ label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-w
 .btn.sm { height: 32px; padding: 0 14px; font-size: 13px; }
 
 .seg { display: inline-flex; gap: 2px; background: var(--surface-high); border-radius: 500px; padding: 4px; }
+.modal .seg { display: flex; max-width: 100%; overflow-x: auto; scrollbar-width: thin; flex-wrap: nowrap; }
 .seg-btn {
   border: none; background: none; color: var(--text-dim);
   border-radius: 500px; padding: 6px 14px; font-size: 13px; font-weight: 600;

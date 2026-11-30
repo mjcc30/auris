@@ -1,5 +1,5 @@
 import { Icon } from "./Icon";
-import { api, dopCarrier, type AlarmsInfo, type AppearanceSettings, type AudioDevice, type AuthStatus, type DopStatus, type FavKind, type Favorites, type FlowStatus, type LibraryStats, type Packs, type PinKind, type Pins, type PlayerState, type Playlist, type Settings, type Source, type SystemInfo, type Track, type UpnpDevice } from "./api";
+import { api, dopCarrier, type AlarmsInfo, type AppearanceSettings, type AudioDevice, type AuthStatus, type DopStatus, type FavKind, type Favorites, type FlowStatus, type LibraryStats, type Packs, type PinKind, type Pins, type PlayerState, type Playlist, type Settings, type Source, type SourceHealth, type SystemInfo, type Track, type UpnpDevice } from "./api";
 import { BrowserAudio } from "./browserAudio";
 import { NowPlayingPanel } from "./components/NowPlayingPanel";
 import { PlayerBar } from "./components/PlayerBar";
@@ -115,6 +115,8 @@ export default function App() {
   const [view, setView] = useState<View>("home");
   const [state, setState] = useState<PlayerState | null>(null);
   const [sources, setSources] = useState<Source[]>([]);
+  /** Dernières sondes de santé des sources (#117) — pastille de la sidebar (#144). */
+  const [health, setHealth] = useState<Record<string, SourceHealth>>({});
   const [devices, setDevices] = useState<AudioDevice[]>([]);
   const [system, setSystem] = useState<SystemInfo | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -159,15 +161,17 @@ export default function App() {
 
   const refresh = useCallback(async () => {
     try {
-      const [s, srcs, devs, sys, st, pk, fv, libStats, pn, fl] = await Promise.all([
+      const [s, srcs, devs, sys, st, pk, fv, libStats, pn, fl, hl] = await Promise.all([
         api.state(), api.sources(), api.devices(), api.system(), api.settings(),
         api.packs().catch(() => null),
         api.favorites().catch(() => null),
         api.libraryStats().catch(() => null),
         api.pins().catch(() => null),
         api.flowStatus().catch(() => null),
+        api.sourcesHealth().catch(() => null),
       ]);
       setState(s); setSources(srcs); setDevices(devs); setSystem(sys); setSettings(st); setPacks(pk);
+      if (hl) { const m: Record<string, SourceHealth> = {}; for (const h of hl) m[h.source_id] = h; setHealth(m); }
       if (fv) setFavs(fv);
       if (libStats) setStats(libStats);
       if (pn) setPins(pn);
@@ -460,7 +464,7 @@ export default function App() {
 
   const playTrack = (t: Track) => act(() => api.playTrack(t.id));
   const playAll = (tracks: Track[]) => act(() => api.playQueue(tracks, 0));
-  const playUri = (u: string) => act(() => api.play(u));
+  const playUri = (u: string, title?: string) => act(() => api.play(u, title));
 
   /// Bascule un favori (piste/album/artiste) et resynchronise l'état local.
   const toggleFav = useCallback((kind: FavKind, id: string) => {
@@ -526,7 +530,7 @@ export default function App() {
       <div className="main">
         <Sidebar view={view} open={navOpen} onClose={() => setNavOpen(false)}
           setView={(v) => { setView(v); setNavOpen(false); }}
-          sources={sources} browseSrc={browseSrc}
+          sources={sources} health={health} browseSrc={browseSrc}
           openSource={(id) => { openSource(id); setNavOpen(false); }}
           system={system} stats={stats} upnpDevs={upnpDevs} upnpScanning={upnpScanning}
           onScanUpnp={() => scanUpnp(true)} onOpenUpnp={(loc) => { openUpnp(loc); setNavOpen(false); }} />
