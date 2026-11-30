@@ -457,5 +457,13 @@
   "Mise à jour {v} installée — redémarrez Auris pour l'appliquer": "Update {v} installed — restart Auris to apply it",
   "Mise à jour indisponible": "No update available",
   "yt-dlp {v} installé dans {p}": "yt-dlp {v} installed in {p}",
-  "Installation de yt-dlp échouée": "yt-dlp installation failed"
+  "Installation de yt-dlp échouée": "yt-dlp installation failed",
+  "Actions rapides du lecteur": "Quick player actions",
+  "Boutons rapides en haut du panneau « Lecture en cours »": "Quick buttons at the top of the Now Playing panel",
+  "{n} actions max affichées en haut du panneau « Lecture en cours » — l'ordre suit la liste (haut = premier)": "Up to {n} actions shown at the top of the Now Playing panel — order follows the list (top = first)",
+  "{n} actions maximum": "{n} actions max",
+  "Au moins {n} action": "At least {n} action",
+  "Lecture dans ce navigateur": "Play in this browser",
+  "Sortie : DAC local": "Output: local DAC",
+  "Lien de partage copié : {url}": "Share link copied: {url}"
 }

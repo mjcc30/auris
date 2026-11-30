@@ -766,6 +766,31 @@ tr.link:hover { background: var(--hover, rgba(255,255,255,0.06)); }
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
 }
+/* Actions rapides du panneau « Lecture en cours » (#175) */
+.np-quick {
+  display: flex; gap: 6px; padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.np-qbtn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 36px; height: 36px; border-radius: 10px;
+  border: 1px solid var(--border); background: var(--surface);
+  color: var(--text-dim); cursor: pointer;
+  transition: color 150ms var(--ease), background 150ms var(--ease), border-color 150ms var(--ease);
+}
+.np-qbtn:hover:not(:disabled) { color: var(--text); background: var(--surface-high); }
+.np-qbtn.active { color: var(--accent); border-color: var(--accent); background: var(--surface-high); }
+.np-qbtn:disabled { opacity: 0.4; cursor: default; }
+/* Éditeur d'actions rapides dans Réglages (#175) */
+.qa-editor { display: flex; flex-direction: column; gap: 4px; min-width: 260px; }
+.qa-item { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 8px; }
+.qa-item.on { background: var(--surface-high); }
+.qa-item .qa-label { flex: 1; font-size: 13px; color: var(--text); }
+.qa-item:not(.on) .qa-label { color: var(--text-dim); }
+.qa-order { display: inline-flex; gap: 2px; }
+.qa-up { transform: rotate(180deg); }
+
 .np-tab {
   border: none; background: none; color: var(--text-dim);
   font-size: 13px; font-weight: 600;
