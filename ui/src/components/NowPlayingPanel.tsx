@@ -4,15 +4,20 @@ import { Icon } from "../Icon";
 import { Switch } from "./Switch";
 import { t } from "../i18n";
 import { fmtFormat, fmtPcmKbps } from "../player";
+import { QUICK_ACTIONS, type QuickActionId } from "../quickactions";
 import type { NpTab } from "../views/types";
 
-export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = false, streamTitle = null, karaoke = false, karaokeIntensity = 70, onKaraoke, onKaraokeIntensity }: {
+export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = false, streamTitle = null, karaoke = false, karaokeIntensity = 70, onKaraoke, onKaraokeIntensity, quickActions, onQuickAction, playHere = false, recording = false }: {
   track: Track; pos: number; tab: NpTab; setTab: (t: NpTab) => void; onClose: () => void;
   /** Flux live (webradio/podcast) : pas de paroles ni de fiche piste (#90). */
   isLive?: boolean; streamTitle?: string | null;
   /** Mode karaoké « Sing » (#119) : atténue la voix lead en DSP local. */
   karaoke?: boolean; karaokeIntensity?: number;
   onKaraoke?: (v: boolean) => void; onKaraokeIntensity?: (v: number) => void;
+  /** Actions rapides affichées en haut du panneau (#175), dans l'ordre choisi. */
+  quickActions?: QuickActionId[];
+  onQuickAction?: (id: QuickActionId) => void;
+  playHere?: boolean; recording?: boolean;
 }) {
   const [lyrics, setLyrics] = useState<LyricsResponse | null>(null);
   const [infos, setInfos] = useState<InfosResponse | null>(null);
@@ -61,6 +66,22 @@ export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = fal
         ))}
         <button className="np-close" title="Fermer" onClick={onClose}><Icon name="close" size={18} /></button>
       </div>
+      {quickActions && quickActions.length > 0 && onQuickAction && (
+        <div className="np-quick">
+          {quickActions.map((id) => {
+            const a = QUICK_ACTIONS.find((x) => x.id === id);
+            if (!a) return null;
+            const active = id === "karaoke" ? karaoke : id === "play-here" ? playHere : id === "record" ? recording : false;
+            const disabled = id === "record" && !isLive;
+            return (
+              <button key={id} className={`np-qbtn ${active ? "active" : ""}`} title={t(a.label)} aria-label={t(a.label)}
+                disabled={disabled} onClick={() => onQuickAction(id)}>
+                <Icon name={a.icon} size={18} filled={id === "record" && recording} />
+              </button>
+            );
+          })}
+        </div>
+      )}
       <div className="np-body">
         {tab === "cover" && (
           <div className="np-cover-wrap">
