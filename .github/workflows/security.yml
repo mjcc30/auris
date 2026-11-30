@@ -17,7 +17,24 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  detect:
+    name: detect-changes (#197)
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.f.outputs.code }}
+      ui: ${{ steps.f.outputs.ui }}
+      docs: ${{ steps.f.outputs.docs }}
+      ci: ${{ steps.f.outputs.ci }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: f
+        run: bash tools/ci-changed.sh
+
   audit:
+    needs: [detect]
+    if: github.event_name == 'schedule' || needs.detect.outputs.code == 'true'
     name: cargo audit (RUSTSEC)
     runs-on: ubuntu-latest
     steps:
@@ -27,6 +44,8 @@ jobs:
       - run: cargo audit
 
   deny:
+    needs: [detect]
+    if: github.event_name == 'schedule' || needs.detect.outputs.code == 'true'
     name: cargo deny (advisories + licences + bans)
     runs-on: ubuntu-latest
     steps:
@@ -36,8 +55,9 @@ jobs:
       - run: cargo deny check
 
   dependency-review:
+    needs: [detect]
     name: dependency-review (PR)
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && (needs.detect.outputs.code == 'true' || needs.detect.outputs.ci == 'true')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -50,6 +70,8 @@ jobs:
           comment-summary-in-pr: true
 
   semgrep:
+    needs: [detect]
+    if: github.event_name == 'schedule' || needs.detect.outputs.code == 'true'
     name: semgrep (secrets + rust)
     runs-on: ubuntu-latest
     steps:
@@ -70,6 +92,8 @@ jobs:
           if-no-files-found: ignore
 
   codeql:
+    needs: [detect]
+    if: github.event_name == 'schedule' || needs.detect.outputs.code == 'true'
     name: CodeQL (rust)
     runs-on: ubuntu-latest
     permissions:

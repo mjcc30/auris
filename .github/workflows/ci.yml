@@ -14,7 +14,24 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  detect:
+    name: detect-changes (#197)
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.f.outputs.code }}
+      ui: ${{ steps.f.outputs.ui }}
+      docs: ${{ steps.f.outputs.docs }}
+      ci: ${{ steps.f.outputs.ci }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: f
+        run: bash tools/ci-changed.sh
+
   fmt:
+    needs: [detect]
+    if: needs.detect.outputs.code == 'true'
     name: rustfmt
     runs-on: ubuntu-latest
     steps:
@@ -25,6 +42,8 @@ jobs:
       - run: cargo fmt --all -- --check
 
   clippy:
+    needs: [detect]
+    if: needs.detect.outputs.code == 'true'
     name: clippy
     runs-on: ubuntu-latest
     steps:
@@ -37,6 +56,8 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
 
   test:
+    needs: [detect]
+    if: needs.detect.outputs.code == 'true'
     name: tests
     runs-on: ubuntu-latest
     steps:
@@ -47,6 +68,8 @@ jobs:
       - run: cargo test --workspace
 
   coverage:
+    needs: [detect]
+    if: needs.detect.outputs.code == 'true'
     name: couverture (llvm-cov)
     runs-on: ubuntu-latest
     steps:
@@ -80,6 +103,8 @@ jobs:
         run: cog check origin/${{ github.base_ref }}..HEAD
 
   packaging-lint:
+    needs: [detect]
+    if: needs.detect.outputs.code == 'true' || needs.detect.outputs.ui == 'true'
     name: packaging (lint)
     runs-on: ubuntu-latest
     steps:
@@ -92,6 +117,8 @@ jobs:
       - run: python3 tools/i18n-audit.py
 
   nix:
+    needs: [detect]
+    if: needs.detect.outputs.code == 'true'
     name: nix (build du paquet)
     runs-on: ubuntu-latest
     steps:
@@ -105,6 +132,8 @@ jobs:
         run: nix flake check ./packaging/nix --no-build
 
   ui:
+    needs: [detect]
+    if: needs.detect.outputs.ui == 'true'
     name: UI (build + tests)
     runs-on: ubuntu-latest
     steps:
@@ -120,6 +149,8 @@ jobs:
       - run: npm run test:coverage --prefix ui
 
   e2e:
+    needs: [detect]
+    if: needs.detect.outputs.ui == 'true'
     name: e2e UI (Playwright + backend mock)
     runs-on: ubuntu-latest
     steps:
@@ -139,6 +170,8 @@ jobs:
         working-directory: ui
 
   storybook:
+    needs: [detect]
+    if: needs.detect.outputs.ui == 'true'
     name: Storybook (build + tests d'interaction)
     runs-on: ubuntu-latest
     steps:
@@ -161,6 +194,8 @@ jobs:
           npx test-storybook --url http://127.0.0.1:6006
 
   fuzz:
+    needs: [detect]
+    if: needs.detect.outputs.code == 'true'
     name: fuzz (smoke 60s/cible)
     runs-on: ubuntu-latest
     steps:
