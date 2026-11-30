@@ -73,11 +73,70 @@ Tickets **#29–#33** (corrigés dans le commit `1221c75`, fermés) :
 
 Tous ajoutés au [kanban](https://github.com/users/mjcc30/projects/2) en Backlog (milestone v0.6.0 #7 ou v1.0.0 #5).
 
+## Parité Nova (interface) — matrice fait/manquant (#158)
+
+Sources analysées le 30/11/2026 : https://volumio.com/fr/nova/ et
+https://volumio.com/fr/get-started/#premium (Volumio OS 4.258, 20/11/2026).
+
+### Fonctions Nova (gratuites, incluses avec l'appareil)
+
+| Fonction Nova | Auris | Statut / ticket |
+|---|---|---|
+| Grandes pochettes, look Nova | Pochettes bibliothèque + Parcourir + Cover Flow (thème Classipod) | Fait (#41, #118) |
+| Paroles synchronisées (ligne par ligne) | LRCLIB, onglet Paroles du panneau Lecture en cours | Fait (#39) |
+| Recherche unique regroupée par type | Recherche globale multi-sources, résultats Artistes/Albums/Titres | Fait (#71) |
+| Recherche dans les Réglages | Recherche des réglages | Fait (#92) |
+| Thème clair / sombre / système | 3 thèmes + accent personnalisable | Fait (#72) |
+| **Épingles en haut de Parcourir** (albums, playlists, stations, sources) | Épingles sur l'Accueil uniquement (`Épinglés` rail) | **Manquant → #174** |
+| Perf : 1er écran ~209 Ko, traductions + streaming chargés à la demande, prefetch des écrans suivants | Bundle unique, i18n embarqué, pas de prefetch | **Manquant → #177** |
+| **Lecteur personnalisable : jusqu'à 3 actions au choix** (Partager, Ajouter à une playlist, Lire dans ce navigateur) | Actions fixes dans la barre de lecture | **Manquant → #175** |
+| **Raccourcis clavier lecteur** : Espace play/pause, ←/→ ±10 s, ↑/↓ volume, M muet | Uniquement Échap en mode Affichage (vérifié dans `App.tsx` `onKey`) | **Manquant → #176** |
+| Badge qualité sous le titre (bits, fréquence, format) | Badge format dans la barre de lecture + panneau | Fait |
+| Paroles + vue « À propos » (histoire de l'album, crédits) | Onglet Infos du panneau (métadonnées) ; crédits/histoire non faits | Partiel (#26) |
+| Recherche mobile « une main » | UI responsive + PWA | Fait (#95) |
+| Super recherche « décrire ce qu'on veut écouter » | Recherche sémantique embarquée gratuite | Fait (#38) |
+| Réglages réorganisés par groupes | Réglages façon Nova | Fait (v0.5, #155) |
+| **Accessibilité** : texte Petit→Plus grand, explications des boutons (hover/focus/long-press), annonce vocale des changements de morceau, contour de focus, cibles ≥ 56 px | Contrastes AAA + aria-label faits ; taille de texte et cibles 56 px non faits | **Partiel → #178** |
+| Écrans adaptatifs (bandeau 1920×515, HDMI, tablette, téléphone) | Responsive + mode Affichage HDMI « de loin » | Fait (#42) |
+| Mode Affichage HDMI (pochette, heure, suite) | Fait | Fait (#42) |
+
+### Fonctions Volumio Premium → équivalents ouverts Auris
+
+| Volumio Premium (4.258) | Équivalent Auris | Statut / ticket |
+|---|---|---|
+| TIDAL / Qobuz natifs + Connect | API communautaires, compte perso | #25 |
+| Super recherche IA + playlists IA | Sémantique 100 % locale, gratuite | Fait (#38) |
+| Infinity playback « DJ IA » | Flow / Automix (apprentissage des skips, beat-matched) | Fait (#120, #121) |
+| Artistes/albums similaires + crédits | Métadonnées enrichies | #26 |
+| Multiroom synchronisée (6 pièces) | Multiroom ouvert (style SnapCast) | Fait (#23, #94) |
+| Lecture + extraction CD | whipper / AccurateRip | Fait (#27) |
+| Lecture Bluetooth, entrées numériques/analogiques | line-in fait (#75) ; sortie BT : #34 ; entrées opt/HDMI eARC : backlog |
+| Highresaudio.com | Source streaming compte perso | #25 |
+| « Écouter ici » (navigateur) | « Jouer ici » gratuit | Fait (#19) |
+| Jusqu'à 6 appareils + accès à distance | Multiroom + UI web/PWA | Fait (#23, #95) |
+| Playlists/favoris synchronisés (MyVolumio) | Sync cloud façon compte Auris | #157 |
+
+### Écarts restants priorisés (tickets créés le 30/11/2026)
+
+1. **#176** — Raccourcis clavier lecteur (Espace, ←/→ ±10 s, ↑/↓ volume, M muet) — victoire rapide, forte valeur UX.
+2. **#174** — Épingles en haut de Parcourir (compléter #70 : albums, playlists, radios, sources entières).
+3. **#175** — Lecteur personnalisable : choisir jusqu'à 3 actions rapides (Partager / Ajouter à une playlist / Jouer dans ce navigateur).
+4. **#178** — Accessibilité : taille de texte réglable, cibles tactiles ≥ 56 px, annonce vocale au changement de morceau.
+5. **#177** — Perf : budget de poids du 1er écran (~209 Ko), chargement différé des traductions et du streaming, prefetch des écrans suivants.
+
+Reste en backlog (non ticketé ici) : NAS auto-détectés (scan des partages),
+presets DSP en un geste (FusionDSP), « Enregistrer la file comme playlist »,
+notes de version avant mise à jour + notification post-auto-update, favicon
+dynamique pendant la lecture, entrées opt/HDMI eARC/Bluetooth, catalogue
+plugins + mise à jour auto (#154).
+
 ## Sources
 
 - https://volumio.com/experience/ — « Volumio OS 4 : the engine » (Debian Bookworm, MPD récent, RPi + PC x86/x64, v4.245 du 06/11/2026)
 - https://help.volumio.com/en/articles/74-everything-you-need-to-know-about-updating-to-volumio-4 — annonce officielle Volumio 4
 - https://volumio.com/direct-dsd-support-volumio-dsd512/ — Direct DSD jusqu'à DSD512
+- https://volumio.com/fr/nova/ — page Nova (fonctions + perf 209 Ko + raccourcis + accessibilité), récupérée le 30/11/2026
+- https://volumio.com/fr/get-started/ — Volumio OS 4.258 (20/11/2026) + liste Premium, récupérée le 30/11/2026
 - https://community.volumio.com/t/fusiondsp-the-complete-dsp-center-for-volumio3-and-volumio4/50474 — DSP communautaire
 - https://community.volumio.com — multiroom (jusqu'à 6 appareils), changelog
 - https://github.com/volumio/docs et https://github.com/volumio/volumio-plugins-sources-bookworm — doc développeur + dépôt plugins
