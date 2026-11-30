@@ -447,5 +447,8 @@
   "Muet": "Mute",
   "Son rétabli": "Sound on",
   "Liste de lecture": "Playlist",
-  "Source en panne": "Source down"
+  "Source en panne": "Source down",
+  "Supprimer l'enregistrement": "Delete recording",
+  "Enregistrement supprimé": "Recording deleted",
+  "Supprimer « {name} » de vos enregistrements radio ?": "Delete « {name} » from your radio recordings?"
 }

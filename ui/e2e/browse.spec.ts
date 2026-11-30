@@ -174,3 +174,46 @@ test.describe("Parcourir — fil d'Ariane lisible et sélecteur de vue (#167)", 
     });
   });
 });
+
+test.describe("Parcourir — supprimer un enregistrement radio (#184)", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.request.post("/api/__test/reset");
+    await page.request.post("/api/__test/mock-sources", { data: { sources: SOURCES, health: HEALTH } });
+    await page.goto("/");
+    await page.locator(".nav-item", { hasText: "Parcourir" }).click();
+    await page.locator(".content .grid .card", { hasText: "Ma musique (PC)" }).click();
+    await expect(page.locator(".content h1")).toContainText("Ma musique (PC)");
+  });
+
+  test("le menu d'un fichier sous « Enregistrements radio » propose « Supprimer l'enregistrement »", async ({ page }) => {
+    await page.locator(".content .grid .card", { hasText: "Enregistrements radio" }).click();
+    await page.locator(".content .grid .card", { hasText: "Radio Test" }).click();
+    await expect(page.locator(".content .grid .card")).toHaveCount(2);
+
+    await test.step("When j'ouvre le menu contextuel du premier enregistrement", async () => {
+      await page.locator(".content .grid .card", { hasText: "Artiste - Titre 1.mp3" }).locator(".card-menu").click();
+      await expect(page.locator(".ctx-menu")).toBeVisible();
+    });
+
+    await test.step("Then l'entrée « Supprimer l'enregistrement » est présente", async () => {
+      await expect(page.locator(".ctx-item", { hasText: "Supprimer l'enregistrement" })).toHaveCount(1);
+    });
+
+    await test.step("When je la clique et que je confirme la boîte de dialogue", async () => {
+      page.on("dialog", (d) => d.accept());
+      await page.locator(".ctx-item", { hasText: "Supprimer l'enregistrement" }).click();
+    });
+
+    await test.step("Then un toast confirme et la tuile disparaît de la liste", async () => {
+      await expect(page.locator(".toast")).toContainText("Enregistrement supprimé");
+      await expect(page.locator(".content .grid .card", { hasText: "Artiste - Titre 1.mp3" })).toHaveCount(0);
+      await expect(page.locator(".content .grid .card", { hasText: "Artiste - Titre 2.mp3" })).toHaveCount(1);
+    });
+  });
+
+  test("un fichier hors du dossier « Enregistrements radio » n'a pas l'entrée supprimer", async ({ page }) => {
+    await page.locator(".content .grid .card", { hasText: "Morceau Un.flac" }).locator(".card-menu").click();
+    await expect(page.locator(".ctx-menu")).toBeVisible();
+    await expect(page.locator(".ctx-item", { hasText: "Supprimer l'enregistrement" })).toHaveCount(0);
+  });
+});

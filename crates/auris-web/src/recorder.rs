@@ -19,10 +19,13 @@ use std::time::Duration;
 
 use auris_core::AurisError;
 use auris_sources::live::IcyParser;
-use axum::{extract::State, Json};
+use axum::{
+    extract::{Query, State},
+    Json,
+};
 use serde::{Deserialize, Serialize};
 
-use crate::{ApiResult, AppState};
+use crate::{ApiError, ApiResult, AppState};
 
 /// Sous-dossier (dans la source locale) où tombent les enregistrements.
 pub const RECORD_SUBDIR: &str = "Enregistrements radio";
@@ -479,11 +482,167 @@ pub async fn get_status(State(s): State<AppState>) -> Json<RecordStatus> {
     Json(s.recorder.status())
 }
 
+#[derive(Debug, Deserialize)]
+pub struct DeleteFileQuery {
+    pub uri: String,
+}
+
+/// Chemin (non encore canonisé) du fichier d'enregistrement désigné par `uri`,
+/// à partir de la racine `root` de la source locale/USB. Refuse tout ce qui
+/// n'est pas strictement sous `<root>/Enregistrements radio/` : `..`, chemins
+/// absolus, dossiers (le chemin doit désigner un fichier).
+fn recording_path_for(root: &Path, uri: &str) -> Result<PathBuf, AurisError> {
+    let (_sid, rel) =
+        auris_sources::parse_src_uri(uri).ok_or_else(|| AurisError::InvalidUri(uri.to_string()))?;
+    let rel = rel.trim_start_matches('/');
+    let under = rel
+        .strip_prefix(RECORD_SUBDIR)
+        .and_then(|r| r.strip_prefix('/'))
+        .filter(|r| !r.is_empty() && !r.ends_with('/'))
+        .ok_or_else(|| {
+            AurisError::InvalidUri(format!("hors du dossier « {RECORD_SUBDIR} » : {uri}"))
+        })?;
+    let mut p = root.join(RECORD_SUBDIR);
+    for c in Path::new(under).components() {
+        match c {
+            std::path::Component::Normal(_) | std::path::Component::CurDir => p.push(c.as_os_str()),
+            _ => return Err(AurisError::InvalidUri(uri.to_string())),
+        }
+    }
+    Ok(p)
+}
+
+/// `DELETE /api/radio/record/file?uri=...` — supprime un enregistrement radio
+/// (#184). Scoping strict : uniquement un fichier sous `Enregistrements radio/`
+/// d'une source locale/USB active (double vérification par canonicalisation,
+/// les symlinks qui sortent sont refusés), et refus si l'enregistrement en
+/// cours écrit encore dans ce dossier. Rescan bibliothèque après suppression.
+pub async fn delete_file(
+    State(s): State<AppState>,
+    Query(q): Query<DeleteFileQuery>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let (sid, _rel) = auris_sources::parse_src_uri(&q.uri)
+        .ok_or_else(|| AurisError::InvalidUri(q.uri.clone()))?;
+    let src = s
+        .sources
+        .get(&sid)
+        .ok_or_else(|| AurisError::SourceNotFound(sid.clone()))?;
+    if !src.enabled {
+        return Err(ApiError::from(AurisError::Other(format!(
+            "source « {} » désactivée",
+            src.name
+        ))));
+    }
+    let root = match &src.kind {
+        auris_core::SourceKind::Local { path } | auris_core::SourceKind::Usb { path } => {
+            PathBuf::from(path)
+        }
+        _ => {
+            return Err(ApiError::from(AurisError::Other(
+                "les enregistrements radio ne vivent que sur une source locale/USB".into(),
+            )))
+        }
+    };
+    let path = recording_path_for(&root, &q.uri)?;
+    // Double vérification : le chemin canonique doit rester sous
+    // <racine>/<RECORD_SUBDIR> canonisé (bloque les symlinks et toute escape).
+    let rec_dir = root.join(RECORD_SUBDIR).canonicalize().map_err(|e| {
+        AurisError::Storage(format!("dossier « {RECORD_SUBDIR} » introuvable: {e}"))
+    })?;
+    let canon = path
+        .canonicalize()
+        .map_err(|e| AurisError::Storage(format!("fichier introuvable: {e}")))?;
+    if !canon.starts_with(&rec_dir) || !canon.is_file() {
+        return Err(ApiError::from(AurisError::InvalidUri(q.uri.clone())));
+    }
+    // Refus si la session d'enregistrement en cours écrit dans ce dossier.
+    let st = s.recorder.status();
+    if st.recording
+        && st
+            .output_dir
+            .as_deref()
+            .map(|d| canon.starts_with(Path::new(d)))
+            .unwrap_or(false)
+    {
+        return Err(ApiError::from(AurisError::Other(
+            "enregistrement en cours dans ce dossier : arrêtez-le d'abord".into(),
+        )));
+    }
+    let name = canon
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    tokio::task::spawn_blocking(move || std::fs::remove_file(&canon))
+        .await
+        .map_err(|e| AurisError::other(format!("join remove_file: {e}")))?
+        .map_err(|e| AurisError::Storage(format!("suppression de {name}: {e}")))?;
+    let _ = s.library.scan_all();
+    Ok(Json(serde_json::json!({ "removed": q.uri })))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::io::BufReader;
     use std::net::TcpListener;
+
+    #[test]
+    fn recording_path_scoping() {
+        let root = Path::new("/data/musique");
+        // fichier valide sous Enregistrements radio/
+        let p = recording_path_for(
+            root,
+            "src://abc/Enregistrements radio/FIP/Artiste - Titre.mp3",
+        )
+        .unwrap();
+        assert_eq!(
+            p,
+            root.join(RECORD_SUBDIR)
+                .join("FIP")
+                .join("Artiste - Titre.mp3")
+        );
+        // percent-encoding décodé par parse_src_uri
+        let p = recording_path_for(root, "src://abc/Enregistrements%20radio/FIP/a.mp3").unwrap();
+        assert_eq!(p, root.join(RECORD_SUBDIR).join("FIP").join("a.mp3"));
+        // refus : hors du sous-dossier enregistrements
+        assert!(recording_path_for(root, "src://abc/musique/a.mp3").is_err());
+        assert!(recording_path_for(root, "src://abc/Enregistrements radioX/a.mp3").is_err());
+        // refus : le sous-dossier lui-même (dossier, pas un fichier)
+        assert!(recording_path_for(root, "src://abc/Enregistrements radio/").is_err());
+        assert!(recording_path_for(root, "src://abc/Enregistrements radio").is_err());
+        // refus : escape par ..
+        assert!(recording_path_for(root, "src://abc/Enregistrements radio/../secret.txt").is_err());
+        assert!(
+            recording_path_for(root, "src://abc/Enregistrements radio/../../etc/passwd").is_err()
+        );
+        // refus : URI invalide
+        assert!(recording_path_for(root, "http://example.com/x.mp3").is_err());
+    }
+
+    #[test]
+    fn recording_path_canonique_dans_tempdir() {
+        let tmp = std::env::temp_dir().join(format!("auris-rec-del-{}", std::process::id()));
+        let rec = tmp.join(RECORD_SUBDIR).join("Radio Test");
+        fs::create_dir_all(&rec).unwrap();
+        let f = rec.join("titre.mp3");
+        fs::write(&f, b"RIFF").unwrap();
+        // OK : fichier existant sous le dossier canonisé
+        let root = tmp.clone();
+        let p = recording_path_for(&root, "src://s/Enregistrements radio/Radio Test/titre.mp3")
+            .unwrap();
+        let rec_dir = root.join(RECORD_SUBDIR).canonicalize().unwrap();
+        let canon = p.canonicalize().unwrap();
+        assert!(canon.starts_with(&rec_dir));
+        assert!(canon.is_file());
+        // un chemin qui n'existe pas ne canonise pas -> refusé au niveau handler
+        let p2 = recording_path_for(
+            &root,
+            "src://s/Enregistrements radio/Radio Test/inexistant.mp3",
+        )
+        .unwrap();
+        assert!(p2.canonicalize().is_err());
+        let _ = fs::remove_dir_all(&tmp);
+    }
 
     #[test]
     fn sanitize_ok() {
