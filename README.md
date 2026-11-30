@@ -50,6 +50,37 @@ cargo run -- serve --port 3000
 
 Windows : téléchargez `auris-x86_64-pc-windows-msvc.zip` dans les [releases](https://github.com/mjcc30/auris/releases), dézippez, lancez `auris.exe serve`.
 
+### Quelle version tourne ? Comment mettre à jour ?
+
+Chaque build embarque un **tampon** (commit git + date de compilation), affiché en bas
+de la sidebar de l'UI (`v0.9.0 · v0.8.0-12-g970d363`) — il apparaît donc sur vos captures
+d'écran, et au survol (titre) avec la date exacte. Trois façons de le lire :
+
+```bash
+auris version                          # ex. : auris 0.9.0 (v0.8.0-12-g970d363, build 2026-11-30 21:05 UTC)
+curl -s http://127.0.0.1:3000/api/system/info   # JSON : version, git, build_time, os, arch…
+# ou simplement : survolez le bas de la sidebar dans l'UI
+```
+
+Mise à jour :
+
+```bash
+auris update        # télécharge et remplace le binaire depuis les releases GitHub (puis relancez)
+```
+
+Depuis les sources : `git pull`, rebuild de l'UI (`cd ui && npm run build`) puis
+`cargo build --release -p auris`, et **tuez l'ancienne instance** avant de relancer
+(sinon c'est elle qui répond encore sur le port 3000) :
+
+```bash
+# Windows
+netstat -ano | findstr :3000     # repérez le PID
+taskkill /F /PID <pid>
+# Linux/macOS
+lsof -ti :3000 | xargs -r kill
+./target/release/auris serve --port 3000
+```
+
 ## Auris vs Volumio, moOde, Navidrome, Roon
 
 | Critère | **Auris** | Volumio | moOde | Navidrome | Roon |

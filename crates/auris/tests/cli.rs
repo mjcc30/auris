@@ -11,7 +11,9 @@ fn version_affiche_nom_et_version() {
     assert!(out.status.success());
     let s = String::from_utf8_lossy(&out.stdout);
     assert!(s.contains("auris"), "sortie: {s}");
-    assert!(s.contains("0.1.0"), "sortie: {s}");
+    assert!(s.contains("0.9.0"), "sortie: {s}");
+    // tampon de build (#192) : le commit embarqué doit être affiché
+    assert!(s.contains(env!("AURIS_GIT_DESCRIBE")), "sortie: {s}");
 }
 
 #[test]

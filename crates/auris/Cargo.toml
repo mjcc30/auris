@@ -1,6 +1,6 @@
 [package]
 name = "auris"
-version = "0.1.0"
+version = "0.9.0"
 edition.workspace = true
 license.workspace = true
 description = "Auris: lecteur audiophile cross-plateforme en Rust (style Volumio), pilotable via interface web"

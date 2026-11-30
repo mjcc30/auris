@@ -658,6 +658,10 @@ export function dopCarrier(fmt: AudioFormat | null | undefined): number | null {
 export interface SystemInfo {
   name: string;
   version: string;
+  /** Tampon de build (#192) : `git describe --tags --always --dirty` à la compilation. */
+  git: string;
+  /** Date de compilation du binaire, ex. « 2026-11-30 21:05 UTC ». */
+  build_time: string;
   os: string;
   arch: string;
   uptime_secs: number;

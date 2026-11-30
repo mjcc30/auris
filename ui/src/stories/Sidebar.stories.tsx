@@ -26,7 +26,7 @@ export const Navigation: Story = {
   args: {
     view: "browse", setView: fn(), open: true, onClose: fn(),
     sources, health, browseSrc: "nas", openSource: fn(),
-    system: { name: "auris", version: "0.9.0-beta", os: "windows", arch: "x86_64", uptime_secs: 3600, track_count: 1234, source_count: 3, audio_device: "DAC USB" },
+    system: { name: "auris", version: "0.9.0-beta", git: "v0.9.0-4-g970d363-dirty", build_time: "2026-11-30 21:00 UTC", os: "windows", arch: "x86_64", uptime_secs: 3600, track_count: 1234, source_count: 3, audio_device: "DAC USB" },
     stats: { artists: 42, albums: 87, tracks: 1234, playtime_secs: 144000 },
     upnpDevs: [{ friendly_name: "Synology DS918+", location: "192.168.50.130:8200", base_url: "", content_directory_control: "" }],
     upnpScanning: false, onScanUpnp: fn(), onOpenUpnp: fn(),
