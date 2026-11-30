@@ -84,6 +84,13 @@ try {
   await page.waitForTimeout(1000);
   await page.screenshot({ path: `${OUT}/screenshot-home.png` });
 
+  // Panneau « Lecture en cours » (pochette / infos / paroles)
+  await page.locator(".player .now .cover").first().click();
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: `${OUT}/screenshot-player.png` });
+  await page.locator(".np-panel .np-close").first().click();
+  await page.waitForTimeout(300);
+
   // Parcourir → source « musique » (grille d'albums + pistes)
   await page.locator(".sidebar .nav-item", { hasText: "Parcourir" }).first().click();
   await page.waitForTimeout(400);
