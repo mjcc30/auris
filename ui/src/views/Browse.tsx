@@ -1,8 +1,9 @@
 import { Icon } from "../Icon";
-import { api, fmtBytes, type BrowseEntry, type CopyReport, type Playlist, type Source, type UpnpDevice } from "../api";
+import { api, fmtBytes, type BrowseEntry, type CopyReport, type Playlist, type Source, type SourceHealth, type UpnpDevice } from "../api";
 import { t } from "../i18n";
 import { fmtFormat } from "../player";
-import { kindIconName, kindLabel } from "../sources";
+import { dotClassOf } from "../sourcehealth";
+import { allSourcesEntries, kindIconName, kindLabel, sourceIdFromUri } from "../sources";
 import { useEffect, useState } from "react";
 
 type MenuState = { x: number; y: number; entry: BrowseEntry } | null;
@@ -19,7 +20,7 @@ export function CoverImg({ uri, icon, size = 44 }: { uri: string; icon: string; 
 /// contiennent des '/', on ne peut pas reconstruire l'URI depuis les noms).
 type BrowseSeg = { name: string; uri: string };
 
-export function Browse({ sources, src, upnpDevs, playUri, act, say }: { sources: Source[]; src: string | null; upnpDevs: UpnpDevice[]; playUri: (u: string, title?: string) => void; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void }) {
+export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, act, say }: { sources: Source[]; src: string | null; upnpDevs: UpnpDevice[]; health: Record<string, SourceHealth>; onPickSource: (id: string | null) => void; playUri: (u: string, title?: string) => void; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void }) {
   const [path, setPath] = useState<BrowseSeg[]>([]);
   const [entries, setEntries] = useState<BrowseEntry[]>([]);
   const [loading, setLoading] = useState(false);
@@ -28,28 +29,42 @@ export function Browse({ sources, src, upnpDevs, playUri, act, say }: { sources:
   const [menuSub, setMenuSub] = useState<null | "playlists">(null);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [copyTarget, setCopyTarget] = useState<BrowseEntry | null>(null);
-  const id = src ?? sources[0]?.id ?? null;
-  // Racine « upnp://<location>/0 » (serveur découvert, #11) ou source configurée.
+  // #160 : aucune source sélectionnée -> racine « Toutes les sources »
+  const allRoot = src === null;
+  const id = src;
+  // Racine « upnp://<location> » (serveur découvert, #11) ou source configurée.
   const isUpnp = !!id && id.startsWith("upnp://");
-  const rootUri = id ? (isUpnp ? id : `src://${id}/`) : null;
+  const rootUri = !allRoot && id ? (isUpnp ? id : `src://${id}/`) : null;
   const curUri = path.length > 0 ? path[path.length - 1].uri : rootUri ?? "";
 
   useEffect(() => { setPath([]); }, [id]);
   useEffect(() => {
+    setMenu(null);
+    setMenuSub(null);
+    if (allRoot) {
+      // racine « Toutes les sources » : liste client, pas d'appel API
+      setEntries(allSourcesEntries(sources, upnpDevs));
+      setLoading(false);
+      return;
+    }
     if (!rootUri) return;
     setLoading(true);
     api.browse(curUri).then(setEntries).catch((e) => say(e instanceof Error ? e.message : String(e))).finally(() => setLoading(false));
-    setMenu(null);
-    setMenuSub(null);
-  }, [id, curUri, say]);
+  }, [id, curUri, allRoot, sources, upnpDevs, say]);
 
-  if (!id || !rootUri) return <div className="empty">Aucune source configurée — ajoutez-en une dans « Sources &amp; réglages ».</div>;
+  if (!allRoot && !rootUri) return <div className="empty">Aucune source configurée — ajoutez-en une dans « Sources &amp; réglages ».</div>;
   const source = sources.find((s) => s.id === id);
-  const upnpDev = upnpDevs.find((d) => id.startsWith(`upnp://${d.location}`));
-  const rootName = source?.name ?? upnpDev?.friendly_name ?? t("UPnP/DLNA");
+  const upnpDev = upnpDevs.find((d) => id?.startsWith(`upnp://${d.location}`));
+  const rootName = allRoot ? t("Toutes les sources") : source?.name ?? upnpDev?.friendly_name ?? t("UPnP/DLNA");
+  const srcById = new Map(sources.map((s) => [s.id, s]));
+  // Icône / pastille / libellé d'une carte « source » en racine toutes-sources.
+  const iconFor = (e: BrowseEntry) => { const sid = sourceIdFromUri(e.uri); const s = sid ? srcById.get(sid) : undefined; return s ? kindIconName(s.kind) : "server"; };
+  const dotFor = (e: BrowseEntry) => { const sid = sourceIdFromUri(e.uri); if (!sid || sid.startsWith("upnp://")) return ""; const s = srcById.get(sid); return s ? dotClassOf(s.enabled, health[s.id]) : ""; };
+  const labelFor = (e: BrowseEntry) => { const sid = sourceIdFromUri(e.uri); const s = sid ? srcById.get(sid) : undefined; return s ? kindLabel(s.kind) : t("UPnP/DLNA"); };
 
   // Un clic simple ouvre un dossier ou lance un fichier audio (plus de double clic).
   const openEntry = (e: BrowseEntry) => {
+    if (allRoot) { const sid = sourceIdFromUri(e.uri); if (sid) onPickSource(sid); return; }
     if (e.is_dir) setPath([...path, { name: e.name, uri: e.uri }]);
     else if (e.is_audio) playUri(e.uri, e.name);
   };
@@ -94,8 +109,9 @@ export function Browse({ sources, src, upnpDevs, playUri, act, say }: { sources:
     <div>
       <div className="toolbar">
         <div className="crumb">
+          {!allRoot && <button className="crumb-btn" onClick={() => onPickSource(null)} title={t("Toutes les sources")}>{t("Toutes les sources")}</button>}
           <button className="crumb-btn" onClick={() => setPath(path.slice(0, -1))} disabled={path.length === 0} title="Dossier précédent"><Icon name="back" size={16} /></button>
-          <button className="crumb-btn" onClick={() => setPath([])} title="Racine de la source"><Icon name="home" size={16} /></button>
+          <button className="crumb-btn" onClick={() => setPath([])} title="Racine de la source" disabled={allRoot}><Icon name="home" size={16} /></button>
           {path.map((p, i) => (
             <span key={i}>
               <span className="crumb-sep">/</span>
@@ -104,23 +120,34 @@ export function Browse({ sources, src, upnpDevs, playUri, act, say }: { sources:
           ))}
         </div>
         <div className="spacer" />
-        <button className="btn ghost sm" onClick={() => act(() => api.play(curUri), "Lecture du dossier…")} title="Lire tout le dossier"><Icon name="play" size={14} filled /> Tout lire</button>
-        <button className="btn ghost sm" onClick={() => act(() => api.queueAdd(curUri), "Ajouté à la file d'attente")} title="Ajouter tout le dossier à la file"><Icon name="plus" size={14} /> File</button>
+        {!allRoot && (
+          <>
+            <button className="btn ghost sm" onClick={() => act(() => api.play(curUri), "Lecture du dossier…")} title="Lire tout le dossier"><Icon name="play" size={14} filled /> Tout lire</button>
+            <button className="btn ghost sm" onClick={() => act(() => api.queueAdd(curUri), "Ajouté à la file d'attente")} title="Ajouter tout le dossier à la file"><Icon name="plus" size={14} /> File</button>
+          </>
+        )}
         <div className="seg">
           <button className={`seg-btn icon ${grid ? "active" : ""}`} onClick={() => setGrid(true)} title="Grille"><Icon name="grid" size={16} /></button>
           <button className={`seg-btn icon ${!grid ? "active" : ""}`} onClick={() => setGrid(false)} title="Liste"><Icon name="list" size={16} /></button>
         </div>
       </div>
-      <h1><Icon name={source ? kindIconName(source.kind) : "server"} size={28} /> {rootName}{path.length > 0 && <span className="crumb-sep"> — {path.map((p) => p.name).join(" / ")}</span>}</h1>
+      <h1><Icon name={allRoot ? "server" : source ? kindIconName(source.kind) : "server"} size={28} /> {rootName}{!allRoot && path.length > 0 && <span className="crumb-sep"> — {path.map((p) => p.name).join(" / ")}</span>}</h1>
       {loading && <div className="empty">Chargement…</div>}
       {!loading && grid && (
         <div className="grid">
           {entries.map((e) => (
             <div key={e.uri} className="card" onClick={() => openEntry(e)}
               onContextMenu={(ev) => openMenu(ev, e)} title={e.name}>
-              <div className="cover">{e.is_dir ? <CoverImg uri={e.uri} icon="folder" /> : <Icon name="note" size={44} />}</div>
+              <div className="cover">
+                {allRoot ? (
+                  <>
+                    <Icon name={iconFor(e)} size={44} />
+                    {dotFor(e) && <span className={`dot ${dotFor(e)}`} />}
+                  </>
+                ) : e.is_dir ? <CoverImg uri={e.uri} icon="folder" /> : <Icon name="note" size={44} />}
+              </div>
               <div className="t">{e.name}</div>
-              <div className="s">{e.is_dir ? "dossier" : `audio${e.size ? ` · ${fmtBytes(e.size)}` : ""}`}</div>
+              <div className="s">{allRoot ? labelFor(e) : e.is_dir ? t("dossier") : `audio${e.size ? ` · ${fmtBytes(e.size)}` : ""}`}</div>
               <button className="icon-btn card-menu" title="Options" onClick={(ev) => openMenu(ev, e)}><Icon name="dots" size={18} /></button>
             </div>
           ))}
@@ -128,13 +155,14 @@ export function Browse({ sources, src, upnpDevs, playUri, act, say }: { sources:
       )}
       {!loading && !grid && entries.map((e) => (
         <div key={e.uri} className="browse-row" onClick={() => openEntry(e)} onContextMenu={(ev) => openMenu(ev, e)}>
-          <span className="row-ico">{e.is_dir ? <CoverImg uri={e.uri} icon="folder" size={20} /> : <Icon name="note" size={20} />}</span>
+          <span className="row-ico">{allRoot ? <Icon name={iconFor(e)} size={20} /> : e.is_dir ? <CoverImg uri={e.uri} icon="folder" size={20} /> : <Icon name="note" size={20} />}</span>
           <span className="name">{e.name}</span>
-          <span className="meta">{e.is_audio && e.format ? fmtFormat(e.format) : ""}{e.size ? ` · ${fmtBytes(e.size)}` : ""}</span>
+          <span className="meta">{allRoot ? labelFor(e) : (e.is_audio && e.format ? fmtFormat(e.format) : "")}{e.size ? ` · ${fmtBytes(e.size)}` : ""}</span>
+          {dotFor(e) && <span className={`dot ${dotFor(e)}`} />}
           <button className="icon-btn" onClick={(ev) => openMenu(ev, e)}><Icon name="dots" size={18} /></button>
         </div>
       ))}
-      {!loading && entries.length === 0 && <div className="empty">Dossier vide.</div>}
+      {!loading && entries.length === 0 && <div className="empty">{allRoot ? "Aucune source configurée — ajoutez-en une dans « Sources & réglages »." : t("Dossier vide.")}</div>}
 
       {menu && (
         <>
@@ -159,9 +187,9 @@ export function Browse({ sources, src, upnpDevs, playUri, act, say }: { sources:
                 <div className="ctx-item" onClick={() => { act(() => api.queueAdd(menu.entry.uri, menu.entry.name), "Ajouté à la file d'attente"); closeMenu(); }}><Icon name="plus" size={16} /> Ajouter à la file d'attente</div>
                 <div className="ctx-item" onClick={() => { act(async () => { await api.clearQueue(); await api.play(menu.entry.uri, menu.entry.name); }, "File vidée, lecture lancée"); closeMenu(); }}><Icon name="queue" size={16} /> Vider la file et lire</div>
                 <div className="ctx-item" onClick={() => openPlaylistsSub(menu.entry)}><Icon name="playlist" size={16} /> Ajouter à une playlist…</div>
-                {!isUpnp && (
+                {!allRoot && !isUpnp && (
                   <>
-                    <div className="ctx-item" onClick={() => { act(async () => { await api.scan(id); }, "Mise à jour du dossier lancée"); closeMenu(); }}><Icon name="refresh" size={16} /> Mettre à jour le dossier</div>
+                    <div className="ctx-item" onClick={() => { if (id) act(async () => { await api.scan(id); }, "Mise à jour du dossier lancée"); closeMenu(); }}><Icon name="refresh" size={16} /> Mettre à jour le dossier</div>
                     <div className="ctx-item" onClick={() => { window.location.href = api.exportUrl(menu.entry.uri, menu.entry.name.replace(/\.[^.]+$/, "")); closeMenu(); }}><Icon name="download" size={16} /> Télécharger (ZIP)</div>
                     <div className="ctx-item" onClick={() => { setCopyTarget(menu.entry); closeMenu(); }}><Icon name="copy" size={16} /> Copier vers une autre source…</div>
                   </>
@@ -173,7 +201,7 @@ export function Browse({ sources, src, upnpDevs, playUri, act, say }: { sources:
       )}
 
       {copyTarget && (
-        <CopyModal entry={copyTarget} sources={sources} currentSrcId={id} onClose={() => setCopyTarget(null)} say={say} />
+        <CopyModal entry={copyTarget} sources={sources} currentSrcId={id ?? ""} onClose={() => setCopyTarget(null)} say={say} />
       )}
     </div>
   );

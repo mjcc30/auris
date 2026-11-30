@@ -205,6 +205,7 @@ label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-w
   position: relative;
 }
 .cover img { width: 100%; height: 100%; object-fit: cover; }
+.cover .dot { position: absolute; top: 6px; right: 6px; }
 
 /* Cœur de favori (#68) — en surimpression de la pochette ou en ligne (tableaux/h1). */
 .fav-heart {
