@@ -463,8 +463,8 @@ export function Radios({ state, act, say, pins, onTogglePin }: { state: PlayerSt
             <div className="ctx-menu" style={{ left: menu.x, top: menu.y }}>
               <div className="ctx-title">{targetName(tgt)}</div>
               <div className="ctx-item" onClick={() => { playTarget(tgt); closeMenu(); }}><Icon name="play" size={16} filled /> {t("Lire maintenant")}</div>
-              <div className="ctx-item" onClick={() => { act(() => api.queueAddNext(targetUrl(tgt)), " lira juste après la piste en cours"); closeMenu(); }}><Icon name="next" size={16} /> {t("Lire ensuite")}</div>
-              <div className="ctx-item" onClick={() => { act(() => api.queueAdd(targetUrl(tgt)), "Ajouté à la file d'attente"); closeMenu(); }}><Icon name="plus" size={16} /> {t("Ajouter à la file d'attente")}</div>
+              <div className="ctx-item" onClick={() => { act(() => api.queueAddNext(targetUrl(tgt), targetName(tgt)), " lira juste après la piste en cours"); closeMenu(); }}><Icon name="next" size={16} /> {t("Lire ensuite")}</div>
+              <div className="ctx-item" onClick={() => { act(() => api.queueAdd(targetUrl(tgt), targetName(tgt)), "Ajouté à la file d'attente"); closeMenu(); }}><Icon name="plus" size={16} /> {t("Ajouter à la file d'attente")}</div>
               {!isFavUrl(targetUrl(tgt)) && (
                 <div className="ctx-item" onClick={() => { addFav(tgt); closeMenu(); }}><Icon name="heart" size={16} /> {t("Ajouter aux favoris")}</div>
               )}

@@ -8,7 +8,7 @@ import { cl } from "../text";
 import { type LibProps } from "./types";
 import { useEffect, useState } from "react";
 
-export function Library({ playTrack, playAll, playUri, openSource, say, refresh, searchNonce, searchQ, onClearSearch, pendingArtist, onPendingArtistDone, pendingAlbum, onPendingAlbumDone, favs, onToggleFav, pins, onTogglePin }: { playTrack: (t: Track) => void; playAll: (t: Track[]) => void; playUri: (u: string) => void; openSource: (id: string) => void; say: (m: string) => void; refresh: () => Promise<void>; searchNonce: number; searchQ: string; onClearSearch: () => void; pendingArtist: { id: string; name: string } | null; onPendingArtistDone: () => void; pendingAlbum: { id: string; title: string; artist: string } | null; onPendingAlbumDone: () => void } & LibProps) {
+export function Library({ playTrack, playAll, playUri, openSource, say, refresh, searchNonce, searchQ, onClearSearch, pendingArtist, onPendingArtistDone, pendingAlbum, onPendingAlbumDone, favs, onToggleFav, pins, onTogglePin }: { playTrack: (t: Track) => void; playAll: (t: Track[]) => void; playUri: (u: string, title?: string) => void; openSource: (id: string) => void; say: (m: string) => void; refresh: () => Promise<void>; searchNonce: number; searchQ: string; onClearSearch: () => void; pendingArtist: { id: string; name: string } | null; onPendingArtistDone: () => void; pendingAlbum: { id: string; title: string; artist: string } | null; onPendingAlbumDone: () => void } & LibProps) {
   const [tab, setTab] = useState<"tracks" | "albums" | "artists">("tracks");
   // Onglet Titres paginé (#89) : on ne charge jamais les 16 k pistes d'un coup.
   const [tracks, setTracks] = useState<Track[] | null>(null);
@@ -198,7 +198,7 @@ export function Library({ playTrack, playAll, playUri, openSource, say, refresh,
               <h2>{t("Sources externes")} ({results.sources.total})</h2>
               <table className="tracks"><tbody>
                 {results.sources.items.map((e) => (
-                  <tr key={e.uri} className="link" onClick={() => e.is_audio ? playUri(e.uri) : openSource(e.uri.replace(/^src:\/\/([^/]+)\/.*$/, "$1"))}>
+                  <tr key={e.uri} className="link" onClick={() => e.is_audio ? playUri(e.uri, e.name) : openSource(e.uri.replace(/^src:\/\/([^/]+)\/.*$/, "$1"))}>
                     <td><Icon name={e.is_dir ? "folder" : "note"} size={16} /> {e.name}</td>
                     <td className="meta">{e.is_dir ? t("Dossier — ouvrir dans Parcourir") : e.format?.kind === "pcm" ? `${e.format.bits} bits / ${Math.round((e.format.sample_rate ?? 0) / 1000)} kHz` : t("Piste")}</td>
                   </tr>

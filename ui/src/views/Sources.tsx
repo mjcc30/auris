@@ -5,7 +5,7 @@ import { t } from "../i18n";
 import { kindIconName, kindLabel, type SourceKindTab } from "../sources";
 import { labelOf, statusOf } from "../sourcehealth";
 import { slugify } from "../text";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 export function Sources({ sources, refresh, say }: { sources: Source[]; refresh: () => Promise<void>; say: (m: string) => void }) {
   const [modal, setModal] = useState<null | { mode: "add" } | { mode: "edit"; source: Source }>(null);
@@ -121,6 +121,8 @@ export function SourceModal({ source, sources, onClose, refresh, say }: { source
   const [inDevice, setInDevice] = useState(String((editing as Record<string, unknown> | null)?.device ?? ""));
   const [inDevices, setInDevices] = useState<InputDevice[]>([]);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const segRef = useRef<HTMLDivElement>(null);
 
   const uniqueId = (base: string) => {
     let id = base;
@@ -151,15 +153,21 @@ export function SourceModal({ source, sources, onClose, refresh, say }: { source
 
   const submit = async () => {
     const src = build();
-    if (!src) { say("Champs obligatoires manquants"); return; }
+    if (!src) { setError("Champs obligatoires manquants"); say("Champs obligatoires manquants"); return; }
     setBusy(true);
+    setError(null);
     try {
       if (editing) await api.updateSource(editing.id, src);
       else await api.addSource(src);
       say(editing ? `Source « ${src.name} » modifiée` : `Source « ${src.name} » ajoutée`);
+      if (!editing) api.probeSource(src.id).catch(() => {}); // sonde immédiate de la nouvelle source (#144/#146)
       onClose();
       await refresh();
-    } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      setError(msg); // visible dans la modale, pas seulement en toast (#146)
+      say(msg);
+    }
     finally { setBusy(false); }
   };
 
@@ -176,6 +184,11 @@ export function SourceModal({ source, sources, onClose, refresh, say }: { source
     if (tab === "linein") api.inputDevices().then(setInDevices).catch(() => {});
   }, [tab]);
 
+  // Onglet actif toujours visible dans la rangée scrollable (#146).
+  useEffect(() => {
+    segRef.current?.querySelector(".seg-btn.active")?.scrollIntoView({ block: "nearest", inline: "center" });
+  }, [tab]);
+
   return (
     <div className="modal-bg" onClick={onClose}>
       <div className="modal wide" onClick={(e) => e.stopPropagation()}>
@@ -184,7 +197,7 @@ export function SourceModal({ source, sources, onClose, refresh, say }: { source
           <button className="icon-btn" onClick={onClose}><Icon name="close" size={20} /></button>
         </div>
 
-        <div className="seg">
+        <div className="seg" ref={segRef}>
           {kinds.map(([k, label]) => (
             <button key={k} className={`seg-btn ${tab === k ? "active" : ""}`} disabled={!!editing && editing.kind !== k} onClick={() => setTab(k)}>{label}</button>
           ))}
@@ -285,9 +298,14 @@ export function SourceModal({ source, sources, onClose, refresh, say }: { source
           )}
         </div>
 
+        {error && <div className="form-error" role="alert">{error}</div>}
         <div className="modal-foot">
-          <button className="btn ghost" onClick={onClose}>Annuler</button>
-          <button className="btn" disabled={busy || !build()} onClick={submit}>{busy ? "…" : editing ? "Enregistrer les modifications" : "Ajouter la source"}</button>
+          <button className="btn ghost" onClick={onClose} disabled={busy}>Annuler</button>
+          <button className="btn" disabled={busy || !build()} onClick={submit}>
+            {busy
+              ? <><Icon name="refresh" size={14} className="spin" /> {editing ? t("Enregistrement…") : t("Ajout en cours…")}</>
+              : editing ? "Enregistrer les modifications" : "Ajouter la source"}
+          </button>
         </div>
       </div>
     </div>

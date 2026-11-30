@@ -95,8 +95,8 @@ export function TrackMenu({ menu, sub, pls, onClose, onSub, act, say, canDownloa
         ) : (
           <>
             <div className="ctx-item" onClick={() => { act(() => api.playTrack(tr.id)); onClose(); }}><Icon name="play" size={16} filled /> {t("Lire maintenant")}</div>
-            <div className="ctx-item" onClick={() => { act(() => api.queueAddNext(tr.uri), t("« {title} » lira juste après la piste en cours", { title: tr.title })); onClose(); }}><Icon name="next" size={16} /> {t("Lire ensuite")}</div>
-            <div className="ctx-item" onClick={() => { act(() => api.queueAdd(tr.uri), t("« {title} » ajouté à la file d'attente", { title: tr.title })); onClose(); }}><Icon name="plus" size={16} /> {t("Ajouter à la file d'attente")}</div>
+            <div className="ctx-item" onClick={() => { act(() => api.queueAddNext(tr.uri, tr.title), t("« {title} » lira juste après la piste en cours", { title: tr.title })); onClose(); }}><Icon name="next" size={16} /> {t("Lire ensuite")}</div>
+            <div className="ctx-item" onClick={() => { act(() => api.queueAdd(tr.uri, tr.title), t("« {title} » ajouté à la file d'attente", { title: tr.title })); onClose(); }}><Icon name="plus" size={16} /> {t("Ajouter à la file d'attente")}</div>
             <div className="ctx-item" onClick={() => { window.dispatchEvent(new CustomEvent("auris:mix", { detail: { kind: "track", id: tr.id } })); onClose(); }}><Icon name="shuffle" size={16} /> {t("Instant Mix depuis ce morceau")}</div>
             <div className="ctx-item" onClick={() => onSub("playlists")}><Icon name="playlist" size={16} /> {t("Ajouter à une playlist…")}</div>
             {canDownload?.(tr) && (

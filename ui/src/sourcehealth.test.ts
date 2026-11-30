@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { labelOf, SLOW_LATENCY_MS, statusOf } from "./sourcehealth";
+import { dotClassOf, dotTitleOf, labelOf, SLOW_LATENCY_MS, statusOf } from "./sourcehealth";
 import type { SourceHealth } from "./api";
 
 const h = (over: Partial<SourceHealth> = {}): SourceHealth => ({
@@ -30,5 +30,19 @@ describe("sourcehealth", () => {
   it("labelOf : OK avec latence", () => {
     expect(labelOf(h({ latency_ms: 87 }))).toBe("OK 87 ms");
     expect(labelOf(h({ latency_ms: null }))).toBe("OK");
+  });
+  it("dotClassOf : rouge HS, ambre lente, verte OK, grise non testée, atténuée désactivée (#144)", () => {
+    expect(dotClassOf(true, h({ ok: false }))).toBe("down");
+    expect(dotClassOf(true, h({ latency_ms: 5000 }))).toBe("slow");
+    expect(dotClassOf(true, h())).toBe("on");
+    expect(dotClassOf(true, undefined)).toBe("");
+    expect(dotClassOf(false, h())).toBe("off");
+    expect(dotClassOf(false, h({ ok: false }))).toBe("off");
+  });
+  it("dotTitleOf : libellé + détail de la sonde", () => {
+    expect(dotTitleOf(true, h({ detail: "sonde OK" }))).toBe("OK 120 ms — sonde OK");
+    expect(dotTitleOf(true, h({ ok: false, detail: "connexion refusée" }))).toBe("HS — connexion refusée");
+    expect(dotTitleOf(true, undefined)).toBe("non testée");
+    expect(dotTitleOf(false, undefined)).toBe("désactivée");
   });
 });

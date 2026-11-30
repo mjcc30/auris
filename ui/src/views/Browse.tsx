@@ -19,7 +19,7 @@ export function CoverImg({ uri, icon, size = 44 }: { uri: string; icon: string; 
 /// contiennent des '/', on ne peut pas reconstruire l'URI depuis les noms).
 type BrowseSeg = { name: string; uri: string };
 
-export function Browse({ sources, src, upnpDevs, playUri, act, say }: { sources: Source[]; src: string | null; upnpDevs: UpnpDevice[]; playUri: (u: string) => void; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void }) {
+export function Browse({ sources, src, upnpDevs, playUri, act, say }: { sources: Source[]; src: string | null; upnpDevs: UpnpDevice[]; playUri: (u: string, title?: string) => void; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void }) {
   const [path, setPath] = useState<BrowseSeg[]>([]);
   const [entries, setEntries] = useState<BrowseEntry[]>([]);
   const [loading, setLoading] = useState(false);
@@ -51,7 +51,7 @@ export function Browse({ sources, src, upnpDevs, playUri, act, say }: { sources:
   // Un clic simple ouvre un dossier ou lance un fichier audio (plus de double clic).
   const openEntry = (e: BrowseEntry) => {
     if (e.is_dir) setPath([...path, { name: e.name, uri: e.uri }]);
-    else if (e.is_audio) playUri(e.uri);
+    else if (e.is_audio) playUri(e.uri, e.name);
   };
 
   const openMenu = (e: React.MouseEvent, entry: BrowseEntry) => {
@@ -154,10 +154,10 @@ export function Browse({ sources, src, upnpDevs, playUri, act, say }: { sources:
               </>
             ) : (
               <>
-                <div className="ctx-item" onClick={() => { playUri(menu.entry.uri); closeMenu(); }}><Icon name="play" size={16} filled /> Lire maintenant</div>
-                <div className="ctx-item" onClick={() => { act(() => api.queueAddNext(menu.entry.uri), " lira juste après la piste en cours"); closeMenu(); }}><Icon name="next" size={16} /> Lire ensuite</div>
-                <div className="ctx-item" onClick={() => { act(() => api.queueAdd(menu.entry.uri), "Ajouté à la file d'attente"); closeMenu(); }}><Icon name="plus" size={16} /> Ajouter à la file d'attente</div>
-                <div className="ctx-item" onClick={() => { act(async () => { await api.clearQueue(); await api.play(menu.entry.uri); }, "File vidée, lecture lancée"); closeMenu(); }}><Icon name="queue" size={16} /> Vider la file et lire</div>
+                <div className="ctx-item" onClick={() => { playUri(menu.entry.uri, menu.entry.name); closeMenu(); }}><Icon name="play" size={16} filled /> Lire maintenant</div>
+                <div className="ctx-item" onClick={() => { act(() => api.queueAddNext(menu.entry.uri, menu.entry.name), " lira juste après la piste en cours"); closeMenu(); }}><Icon name="next" size={16} /> Lire ensuite</div>
+                <div className="ctx-item" onClick={() => { act(() => api.queueAdd(menu.entry.uri, menu.entry.name), "Ajouté à la file d'attente"); closeMenu(); }}><Icon name="plus" size={16} /> Ajouter à la file d'attente</div>
+                <div className="ctx-item" onClick={() => { act(async () => { await api.clearQueue(); await api.play(menu.entry.uri, menu.entry.name); }, "File vidée, lecture lancée"); closeMenu(); }}><Icon name="queue" size={16} /> Vider la file et lire</div>
                 <div className="ctx-item" onClick={() => openPlaylistsSub(menu.entry)}><Icon name="playlist" size={16} /> Ajouter à une playlist…</div>
                 {!isUpnp && (
                   <>
