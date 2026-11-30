@@ -221,7 +221,12 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
                     <Icon name={iconFor(e)} size={44} />
                     {dotFor(e) && <span className={`dot ${dotFor(e)}`} />}
                   </>
-                ) : e.is_dir ? <CoverImg uri={e.uri} icon="folder" /> : <Icon name="note" size={44} />}
+                ) : e.is_dir ? <CoverImg uri={e.uri} icon="folder" /> : (
+                  <>
+                    <Icon name="note" size={44} />
+                    {e.is_audio && e.format && <span className="badge fmt-badge">{fmtFormat(e.format)}</span>}
+                  </>
+                )}
               </div>
               <div className="t">{e.name}</div>
               <div className="s">{allRoot ? labelFor(e) : e.is_dir ? t("dossier") : `audio${e.size ? ` · ${fmtBytes(e.size)}` : ""}`}</div>
@@ -234,7 +239,12 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
         <div key={e.uri} className="browse-row" onClick={() => openEntry(e)} onContextMenu={(ev) => openMenu(ev, e)}>
           <span className="row-ico">{allRoot ? <Icon name={iconFor(e)} size={20} /> : e.is_dir ? <CoverImg uri={e.uri} icon="folder" size={20} /> : <Icon name="note" size={20} />}</span>
           <span className="name">{e.name}</span>
-          <span className="meta">{allRoot ? labelFor(e) : (e.is_audio && e.format ? fmtFormat(e.format) : "")}{e.size ? ` · ${fmtBytes(e.size)}` : ""}</span>
+          <span className="meta">{allRoot ? labelFor(e) : (
+            <>
+              {e.is_audio && e.format && <span className="badge fmt-badge">{fmtFormat(e.format)}</span>}
+              {e.size ? fmtBytes(e.size) : ""}
+            </>
+          )}</span>
           {dotFor(e) && <span className={`dot ${dotFor(e)}`} />}
           <button className="icon-btn" onClick={(ev) => openMenu(ev, e)}><Icon name="dots" size={18} /></button>
         </div>
