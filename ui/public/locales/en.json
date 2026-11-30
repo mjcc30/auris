@@ -441,5 +441,7 @@
   "BPM": "BPM",
   "Signal path": "Signal path",
   "Signal path — chaîne de traitement appliquée au flux en cours (#77)": "Signal path — processing chain applied to the current stream (#77)",
-  "Ajout en cours…": "Adding…"
+  "Ajout en cours…": "Adding…",
+  "dossier": "folder",
+  "Dossier vide.": "Folder is empty."
 }

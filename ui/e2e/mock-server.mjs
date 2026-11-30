@@ -85,6 +85,8 @@ function initialState() {
 }
 
 let state = initialState();
+let mockSources = [];
+let mockHealth = [];
 let rec = { recording: false, url: null, started_at: null, elapsed_secs: 0, current_title: null, bytes_written: 0, files: [], output_dir: null, error: null };
 // Flow (#120) : état du mix infini + skips enregistrés sur « next » manuel.
 let flow = { active: false, started_at: null, generated_at: null, count: 0, seed: null };
@@ -164,11 +166,24 @@ function setCurrent(index) {
   return state;
 }
 
+const BROWSE_MOCK = {
+  "src://mock-local/": [
+    { name: "musique", uri: "src://mock-local/musique/", is_dir: true, size: null, format: null, is_audio: false },
+    { name: "Morceau Un.flac", uri: "src://mock-local/morceau-un.flac", is_dir: false, size: 4200000, format: { kind: "flac", sample_rate: 44100, bits: 16, channels: 2 }, is_audio: true },
+  ],
+  "src://mock-local/musique/": [
+    { name: "Morceau Deux.flac", uri: "src://mock-local/musique/morceau-deux.flac", is_dir: false, size: 5100000, format: { kind: "flac", sample_rate: 96000, bits: 24, channels: 2 }, is_audio: true },
+  ],
+  "src://mock-nas/": [
+    { name: "flac", uri: "src://mock-nas/flac/", is_dir: true, size: null, format: null, is_audio: false },
+  ],
+};
+
 const GET_ROUTES = {
   "/api/auth/status": { required: false, authenticated: true },
   "/api/state": () => state,
-  "/api/sources": [],
-  "/api/sources/health": [],
+  "/api/sources": () => mockSources,
+  "/api/sources/health": () => mockHealth,
   "/api/flow": () => flowStatus(),
   "/api/audio/devices": [],
   "/api/system/info": {
@@ -218,6 +233,10 @@ async function handleApi(req, res, url) {
   if (req.method === "GET" && GET_ROUTES[path] !== undefined) {
     const v = GET_ROUTES[path];
     return send(200, typeof v === "function" ? v() : v);
+  }
+  if (req.method === "GET" && path.startsWith("/api/browse")) {
+    const uri = url.searchParams.get("uri") ?? "";
+    return send(200, BROWSE_MOCK[uri] ?? []);
   }
   if (req.method === "GET" && path.startsWith("/api/library/search")) return send(200, { tracks: [], albums: [], artists: [] });
   if (req.method === "GET" && path.startsWith("/api/library/facets")) return send(200, { genres: [], decades: [] });
@@ -355,8 +374,14 @@ async function handleApi(req, res, url) {
     return send(200, { id: path.split("/")[3], order: [] });
   }
   // hooks réservés aux tests e2e
-  if (req.method === "POST" && path === "/api/__test/reset") { state = initialState(); rec = { recording: false, url: null, started_at: null, elapsed_secs: 0, current_title: null, bytes_written: 0, files: [], output_dir: null, error: null }; flow = { active: false, started_at: null, generated_at: null, count: 0, seed: null }; skips = {}; broadcast(); return send(200, state); }
+  if (req.method === "POST" && path === "/api/__test/reset") { state = initialState(); rec = { recording: false, url: null, started_at: null, elapsed_secs: 0, current_title: null, bytes_written: 0, files: [], output_dir: null, error: null }; flow = { active: false, started_at: null, generated_at: null, count: 0, seed: null }; skips = {}; mockSources = []; mockHealth = []; broadcast(); return send(200, state); }
   if (req.method === "POST" && path === "/api/__test/live") return send(200, goLive());
+  if (req.method === "POST" && path === "/api/__test/mock-sources") {
+    const b = JSON.parse(body || "{}");
+    mockSources = Array.isArray(b.sources) ? b.sources : [];
+    mockHealth = Array.isArray(b.health) ? b.health : Object.values(b.health ?? {});
+    return send(200, { count: mockSources.length });
+  }
   return send(404, { error: `mock: ${req.method} ${path} inconnu` });
 }
 
