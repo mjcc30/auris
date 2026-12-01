@@ -140,14 +140,19 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
     } catch (e) { say(e instanceof Error ? e.message : String(e)); }
   };
 
-  // #184 : supprime un enregistrement radio (fichier sous « Enregistrements radio/ »).
-  const deleteRecording = (entry: BrowseEntry) => {
+  // #184/#208 : supprime un fichier d'une source locale/USB (les enregistrements
+  // radio vivent sous « Enregistrements radio/ », mais tout fichier local est supprimable).
+  const deleteFileEntry = (entry: BrowseEntry) => {
     closeMenu();
-    if (!window.confirm(t("Supprimer « {name} » de vos enregistrements radio ?", { name: entry.name }))) return;
+    const recording = isRecordingUri(entry.uri);
+    const msg = recording
+      ? t("Supprimer « {name} » de vos enregistrements radio ?", { name: entry.name })
+      : t("Supprimer définitivement « {name} » ?", { name: entry.name });
+    if (!window.confirm(msg)) return;
     act(async () => {
-      await api.deleteRecording(entry.uri);
+      await api.deleteFile(entry.uri);
       setRefresh((n) => n + 1);
-    }, t("Enregistrement supprimé"));
+    }, recording ? t("Enregistrement supprimé") : t("Fichier supprimé"));
   };
 
   return (
@@ -278,8 +283,8 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
                     <div className="ctx-item" onClick={() => { setCopyTarget(menu.entry); closeMenu(); }}><Icon name="copy" size={16} /> Copier vers une autre source…</div>
                   </>
                 )}
-                {!allRoot && !isUpnp && !menu.entry.is_dir && isRecordingUri(menu.entry.uri) && (
-                  <div className="ctx-item" style={{ color: "var(--error)" }} onClick={() => deleteRecording(menu.entry)}><Icon name="trash" size={16} /> {t("Supprimer l'enregistrement")}</div>
+                {!allRoot && !isUpnp && !menu.entry.is_dir && source && (source.kind === "local" || source.kind === "usb") && (
+                  <div className="ctx-item" style={{ color: "var(--error)" }} onClick={() => deleteFileEntry(menu.entry)}><Icon name="trash" size={16} /> {isRecordingUri(menu.entry.uri) ? t("Supprimer l'enregistrement") : t("Supprimer le fichier")}</div>
                 )}
               </>
             )}
