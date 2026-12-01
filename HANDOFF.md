@@ -6,9 +6,9 @@ session). Ainsi, même si la session est perdue (compaction, crash, nouvelle
 session ouverte ailleurs), l'état du projet se récupère avec `git pull` + ce
 fichier — sans dépendre de la mémoire de l'agent.
 
-## État au 2026-12-01 — main = `7640521`
+## État au 2026-12-01 — main = `f3469bc`
 
-- Dernier merge : PR #224 (cohérence motion, ferme #217). Merges précédents de la
+- Derniers merges : PR #228 (HANDOFF + hooks anti-fuite + mémoire .vibe/, ferme #227), PR #224 (cohérence motion, ferme #217). Merges précédents de la
   session : #222 (#221 flake e2e shortcuts), #211 (#207 scrollbar thémée),
   #212 (#208 suppression fichier local/USB), #223 (#213 design principles v1).
 - **PRs ouvertes : aucune.**
