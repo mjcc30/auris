@@ -63,3 +63,16 @@ DSD→DoP, moteur + mixer crossfade, DSP eq/karaoké/automix), `auris-web` (API 
 WebSocket, UI embarquée), `auris-updater` (self-update). UI React/TS dans `ui/src`
 (vues dans `ui/src/views/`, composants dans `ui/src/components/`), e2e mock dans
 `ui/e2e/mock-server.mjs`. Voir `docs/SPECIFICATIONS.md` et `docs/API.md`.
+## Perte de session / reprise (anti-amnésie)
+
+Lire **HANDOFF.md** (racine du dépôt) en premier à chaque nouvelle session
+sur ce dépôt, et le mettre à jour avant de terminer la session. Ne jamais
+supposer qu'un agent se souvient d'une session précédente : en cas de doute,
+relire HANDOFF.md, `git log --oneline -15` et la liste des PRs/issues ouvertes.
+- **Hooks git locaux** : `git config core.hooksPath .githooks` (une fois
+  par clone). `pre-commit` bloque secrets/fichiers sensibles/`ui/dist/assets`,
+  `commit-msg` impose le format conventionnel, `pre-push` rescane l'historique.
+  **Règle absolue : aucun secret dans git, même chiffré** (l'historique est
+  éternel). Secrets = gestionnaire externe (GitHub Secrets, SOPS/KMS hors dépôt).
+  La mémoire de session `.vibe/memory/` est gitignorée : locale + backup hors dépôt,
+  jamais pushée.

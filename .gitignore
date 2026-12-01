@@ -27,3 +27,6 @@ fuzz/artifacts/
 fuzz/corpus/
 ui/coverage/
 ui/storybook-static/
+
+# mémoire de session : LOCAL UNIQUEMENT (pas de push), backup hors dépôt
+.vibe/memory/

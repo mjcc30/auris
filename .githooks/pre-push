@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# pre-push — dernier rempart avant l'envoi : aucun secret dans l'historique poussé.
+# Installation (une fois par clone) :  git config core.hooksPath .githooks
+set -u
+
+PATTERNS='glpat-[A-Za-z0-9_\-]{20,}|ghp_[A-Za-z0-9]{30,}|gho_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----'
+
+# 1. Aucun fichier sensible déjà tracké
+if git ls-files | grep -nE '(^|/)(token\.txt|\.env|id_rsa.*|.*\.pem|.*\.key)$'; then
+  echo "ERREUR pre-push : fichier sensible tracké (voir liste ci-dessus)." >&2
+  echo "Le retirer : git rm --cached <fichier> + ajout dans .gitignore." >&2
+  exit 1
+fi
+
+# 2. Scan des nouveaux commits poussés (diff merge-base..HEAD si branche feature)
+RANGE=""
+if git rev-parse --verify -q origin/main > /dev/null 2>&1; then
+  BASE=$(git merge-base origin/main HEAD 2>/dev/null || echo origin/main)
+  RANGE="$BASE..HEAD"
+fi
+if [ -n "$RANGE" ]; then
+  if git log -p --no-color "$RANGE" | grep -nE "$PATTERNS" > /tmp/prepush-secrets.$$ 2>/dev/null; then
+    echo "ERREUR pre-push : secret potentiel dans l'historique $RANGE :" >&2
+    head -5 /tmp/prepush-secrets.$$
+    rm -f /tmp/prepush-secrets.$$
+    exit 1
+  fi
+  rm -f /tmp/prepush-secrets.$$ 2>/dev/null
+fi
+
+exit 0
