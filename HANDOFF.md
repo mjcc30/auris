@@ -6,14 +6,14 @@ session). Ainsi, même si la session est perdue (compaction, crash, nouvelle
 session ouverte ailleurs), l'état du projet se récupère avec `git pull` + ce
 fichier — sans dépendre de la mémoire de l'agent.
 
-## État au 2026-12-01 — main = `7fc62ed`
+## État au 2026-12-01 — main = `00b13b4`
 
 - Derniers merges : PR #228 (HANDOFF + hooks anti-fuite + mémoire .vibe/, ferme #227), PR #224 (cohérence motion, ferme #217). Merges précédents de la
   session : #222 (#221 flake e2e shortcuts), #211 (#207 scrollbar thémée),
   #212 (#208 suppression fichier local/USB), #223 (#213 design principles v1).
 - **PRs ouvertes : aucune.**
-- **Branche locale non pushée : `feat/ui/a11y-playerbar-labels` (commit `558e94b`)** — slice #216 (aria-label + i18n de la PlayerBar) produite par une
-  session agent fraîche sans aucun contexte hérité ; à pousser en PR.
+- **Dernier merge : PR #229 (commit `00b13b4`)** — slice #216 (aria-label + i18n de la PlayerBar) produite par une session agent fraîche sans contexte
+  (branche `feat/ui/a11y-playerbar-labels`, commit `558e94b`) ; #216 commentée, laissée ouverte (reste : autres vues, contraste AA, focus, e2e clavier).
 - **Test A/B session fraîche vs session courante (2026-12-01) : RÉUSSI.** Une session sans contexte, guidée uniquement par AGENTS.md/HANDOFF.md, a produit
   sur #216 un résultat strictement plus large et mieux testé que la session de référence (rendu réel `react-dom/server` + TDD rouge→vert, 29 clés i18n,
   pochette cliquable rendue focusable au clavier) : la connaissance déposée dans le dépôt suffit à égaler, voire dépasser, la session d'origine.
