@@ -1,0 +1,139 @@
+// Accessibilité de la barre de lecture (#216) : tout bouton doit avoir un nom
+// accessible (WCAG 2.1 AA — 4.1.2). Un attribut title seul ne suffit pas : les
+// boutons icon-only exigent un aria-label explicite.
+// Rendu via react-dom/server (markup statique) : pas besoin de DOM.
+
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+
+import type { PlayerState, Track } from "../api";
+
+import { PlayerBar } from "./PlayerBar";
+
+const track: Track = {
+  id: "t1", title: "Titre", artist: "Artiste", album: "Album",
+  album_artist: "Artiste", duration_secs: 3723, track_number: 1, disc_number: 1, year: 2024,
+  genre: null, uri: "local://music/t1.flac", source_id: "local",
+  format: { kind: "flac", sample_rate: 96000, bits: 24, channels: 2 },
+  size_bytes: 214000000, has_cover: false,
+};
+
+const base: PlayerState = {
+  status: "playing", current: track, position_secs: 61, duration_secs: 3723,
+  volume: 80, muted: false, repeat: "off", shuffle: false, queue: [track], queue_index: 0,
+  audio_device: "DAC USB", current_format: { kind: "flac", sample_rate: 96000, bits: 24, channels: 2 },
+  max_volume: 100, volume_mode: "normal", output_mode: "local",
+  output_backend: "cpal", is_live: false, stream_title: null,
+};
+
+const liveTrack: Track = { ...track, id: "r1", title: "FIP", uri: "http://stream.radio.fr/fip.mp3", format: null, duration_secs: null };
+
+function renderBar(state: PlayerState | null): string {
+  return renderToStaticMarkup(
+    <PlayerBar
+      state={state}
+      devices={[{ name: "DAC USB", is_default: true, sample_rates: [44100, 96000], supports_i24: true, supports_f32: true, max_channels: 2 }]}
+      act={async (fn) => { await fn().catch(() => {}); }}
+      say={() => {}}
+      alarms={{ sleep_timer: 900, sleep_remaining_secs: 540, wake_time: "07:30" }}
+      refreshDevices={async () => {}}
+      npOpen={false}
+      onToggleNp={() => {}}
+      onToggleDisplay={() => {}}
+      onOpenSignalPath={() => {}}
+    />
+  );
+}
+
+const ENTITIES: Record<string, string> = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'", "&nbsp;": " " };
+
+function decode(s: string): string {
+  return s.replace(/&(?:amp|lt|gt|quot|nbsp);|&#39;/g, (m) => ENTITIES[m] ?? m);
+}
+
+/** Contenu textuel d'un fragment de markup (balises retirées). */
+function textContent(inner: string): string {
+  return decode(inner.replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim();
+}
+
+interface Control { tag: string; attrs: string; inner: string; }
+
+/** Extrait les contrôles du markup : <button>, [role="button"], <input>, <select>. */
+function extractControls(html: string): Control[] {
+  const out: Control[] = [];
+  const openRe = /<(button|div|input|select)\b([^>]*?)>/g;
+  let m: RegExpExecArray | null;
+  while ((m = openRe.exec(html)) !== null) {
+    const tag = m[1];
+    const attrs = m[2];
+    const isButton = tag === "button" || /role="button"/.test(attrs);
+    if (tag === "input") { out.push({ tag, attrs, inner: "" }); continue; }
+    if (!isButton && tag !== "select") continue;
+    const closeTag = `</${tag}>`;
+    const sameOpen = new RegExp(`<${tag}\\b`, "g");
+    let depth = 1;
+    let i = openRe.lastIndex;
+    let inner = "";
+    while (depth > 0 && i < html.length) {
+      sameOpen.lastIndex = i;
+      const no = sameOpen.exec(html);
+      const nc = html.indexOf(closeTag, i);
+      if (nc === -1) { i = html.length; break; }
+      if (no && no.index < nc) { depth += 1; i = sameOpen.lastIndex; }
+      else { depth -= 1; inner = html.slice(openRe.lastIndex, nc); i = nc + closeTag.length; }
+    }
+    out.push({ tag, attrs, inner });
+    openRe.lastIndex = i;
+  }
+  return out;
+}
+
+/** Nom accessible : aria-label explicite, sinon contenu textuel (WCAG 4.1.2). */
+function accessibleName(c: Control): string {
+  const m = c.attrs.match(/aria-label="([^"]*)"/);
+  if (m) return decode(m[1]).trim();
+  return textContent(c.inner);
+}
+
+function isButtonControl(c: Control): boolean {
+  return c.tag === "button" || /role="button"/.test(c.attrs);
+}
+
+function snippet(c: Control): string {
+  return `<${c.tag}${c.attrs}>`.slice(0, 140);
+}
+
+const variants: [string, PlayerState | null][] = [
+  ["lecture en cours", base],
+  ["en pause", { ...base, status: "paused" }],
+  ["flux live (webradio)", { ...base, current: liveTrack, is_live: true, stream_title: "Artiste — Titre en cours", position_secs: 1234, duration_secs: 0 }],
+  ["aucune lecture (state null)", null],
+];
+
+describe("PlayerBar — accessibilité WCAG 2.1 AA (#216)", () => {
+  it("chaque bouton a un nom accessible (aria-label ou contenu textuel non vide)", () => {
+    for (const [label, state] of variants) {
+      const boutons = extractControls(renderBar(state)).filter(isButtonControl);
+      expect(boutons.length, `variante « ${label} » : aucun bouton rendu ?`).toBeGreaterThan(0);
+      const sansNom = boutons.filter((c) => !accessibleName(c)).map(snippet);
+      expect(sansNom, `boutons sans nom accessible (variante « ${label} »)`).toEqual([]);
+    }
+  });
+
+  it("les boutons icon-only ont un aria-label explicite (un title seul ne suffit pas)", () => {
+    for (const [label, state] of variants) {
+      const iconOnly = extractControls(renderBar(state)).filter((c) => isButtonControl(c) && !textContent(c.inner));
+      expect(iconOnly.length, `variante « ${label} » : aucun bouton icon-only rendu ?`).toBeGreaterThan(0);
+      const sansAriaLabel = iconOnly.filter((c) => !/aria-label="[^"]+"/.test(c.attrs)).map(snippet);
+      expect(sansAriaLabel, `boutons icon-only sans aria-label (variante « ${label} »)`).toEqual([]);
+    }
+  });
+
+  it("les champs range et select de la barre ont aussi un nom accessible", () => {
+    for (const [label, state] of variants) {
+      const champs = extractControls(renderBar(state)).filter((c) => c.tag === "input" || c.tag === "select");
+      const sansNom = champs.filter((c) => !accessibleName(c)).map(snippet);
+      expect(sansNom, `champs sans nom accessible (variante « ${label} »)`).toEqual([]);
+    }
+  });
+});
