@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# commit-msg — impose le format conventionnel (cocogitto) : type(scope): sujet
+# Installation (une fois par clone) :  git config core.hooksPath .githooks
+set -u
+MSG=$(cat "$1")
+# commits de merge/squash GitHub passent outre
+if echo "$MSG" | grep -qE '^(Merge |[0-9a-f]{7,})'; then exit 0; fi
+if ! echo "$MSG" | head -1 | grep -qE '^(feat|fix|docs|chore|refactor|test|perf|ci|build|style|revert)(\([a-z0-9/_-]+\))?: .{1,100}$'; then
+  echo "ERREUR commit-msg : format conventionnel requis, ex. 'feat(ui): barre de scroll thémée (#207)'" >&2
+  echo "Message reçu : $(echo "$MSG" | head -1)" >&2
+  exit 1
+fi
+exit 0

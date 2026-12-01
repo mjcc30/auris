@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# pre-commit — bloque les fuites de secrets et les commits dangereux AVANT le commit.
+# Installation (une fois par clone) :  git config core.hooksPath .githooks
+set -u
+
+# --- 1. Secrets dans le diff stagé ---
+PATTERNS='glpat-[A-Za-z0-9_\-]{20,}|ghp_[A-Za-z0-9]{30,}|gho_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|(?i)(api[_-]?key|secret|passwd|password|token)["'"'"']?\s*[:=]\s*["'"'"']?[A-Za-z0-9_/+\-]{16,}'
+if git diff --cached --diff-filter=ACMR | grep -nE "$PATTERNS" > /tmp/precommit-secrets.$$ 2>/dev/null; then
+  echo "ERREUR pre-commit : secret potentiel détecté dans le diff stagé :" >&2
+  head -5 /tmp/precommit-secrets.$$
+  rm -f /tmp/precommit-secrets.$$
+  echo "Si c'est un faux positif, corrige le fichier (ne committe jamais de credential)." >&2
+  exit 1
+fi
+rm -f /tmp/precommit-secrets.$$ 2>/dev/null
+
+# --- 2. Fichiers interdits ---
+BAD_NAMES='(^|/)(token\.txt|\.env(\..+)?|id_rsa.*|.*\.pem|.*\.key|credentials?\.(json|yml|yaml|txt))$'
+STAGED=$(git diff --cached --name-only --diff-filter=ACMR)
+if echo "$STAGED" | grep -nE "$BAD_NAMES"; then
+  echo "ERREUR pre-commit : fichier sensible interdit au commit (voir .gitignore)." >&2
+  exit 1
+fi
+
+# --- 3. ui/dist/assets ne doit pas être commité (rebUILd par la CI) ---
+if echo "$STAGED" | grep -q '^ui/dist/assets/'; then
+  echo "ERREUR pre-commit : ui/dist/assets/ est stagé. Lancer :" >&2
+  echo "  npm run build (pour les e2e) puis  git restore ui/dist/ && git clean -f ui/dist/" >&2
+  exit 1
+fi
+
+# --- 4. Gros fichiers (> 5 Mo) ---
+git diff --cached --numstat | awk -v lim=5242880 '$1 != "-" && $1+0 > lim {print $3; bad=1} END {exit bad}' \
+  && true || { echo "ERREUR pre-commit : fichier > 5 Mo stagé (voir ci-dessus)." >&2; exit 1; }
+
+# --- 5. i18n si l'UI est touchée ---
+if echo "$STAGED" | grep -q '^ui/'; then
+  if [ -f tools/i18n-audit.py ]; then
+    python3 tools/i18n-audit.py > /tmp/precommit-i18n.$$ 2>&1 || {
+      echo "ERREUR pre-commit : i18n-audit a échoué :" >&2; tail -5 /tmp/precommit-i18n.$$ >&2; rm -f /tmp/precommit-i18n.$$; exit 1; }
+    rm -f /tmp/precommit-i18n.$$
+  fi
+fi
+
+exit 0
