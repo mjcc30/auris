@@ -236,9 +236,34 @@ test.describe("Parcourir — supprimer un enregistrement radio (#184)", () => {
     });
   });
 
-  test("un fichier hors du dossier « Enregistrements radio » n'a pas l'entrée supprimer", async ({ page }) => {
+  test("un fichier local hors de « Enregistrements radio » propose « Supprimer le fichier » (#208)", async ({ page }) => {
     await page.locator(".content .grid .card", { hasText: "Morceau Un.flac" }).locator(".card-menu").click();
     await expect(page.locator(".ctx-menu")).toBeVisible();
-    await expect(page.locator(".ctx-item", { hasText: "Supprimer l'enregistrement" })).toHaveCount(0);
+
+    await test.step("Then l'entrée « Supprimer le fichier » est présente (et pas « Supprimer l'enregistrement »)", async () => {
+      await expect(page.locator(".ctx-item", { hasText: "Supprimer le fichier" })).toHaveCount(1);
+      await expect(page.locator(".ctx-item", { hasText: "Supprimer l'enregistrement" })).toHaveCount(0);
+    });
+
+    await test.step("When je la clique et que je confirme", async () => {
+      page.on("dialog", (d) => d.accept());
+      await page.locator(".ctx-item", { hasText: "Supprimer le fichier" }).click();
+    });
+
+    await test.step("Then le fichier est supprimé (API + disparition de la liste)", async () => {
+      await expect(page.locator(".toast")).toContainText("Fichier supprimé");
+      await expect(page.locator(".content .grid .card", { hasText: "Morceau Un.flac" })).toHaveCount(0);
+    });
+  });
+
+  test("un fichier d'une source non locale (archive) n'a pas l'entrée supprimer (#208)", async ({ page }) => {
+    await page.request.post("/api/__test/mock-sources", { data: { sources: [...SOURCES, { id: "mock-archive", name: "archive.org", enabled: true, kind: "http" }], health: HEALTH } });
+    await page.reload();
+    await page.locator(".nav-item", { hasText: "Parcourir" }).click();
+    await page.locator(".content .grid .card", { hasText: "archive.org" }).click();
+    await page.locator(".content .grid .card", { hasText: "Ride The Lightning" }).click();
+    await page.locator(".content .grid .card", { hasText: "01 - Fight Fire With Fire.flac" }).locator(".card-menu").click();
+    await expect(page.locator(".ctx-menu")).toBeVisible();
+    await expect(page.locator(".ctx-item", { hasText: "Supprimer" })).toHaveCount(0);
   });
 });

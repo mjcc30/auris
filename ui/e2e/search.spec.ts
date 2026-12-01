@@ -44,6 +44,25 @@ test.describe("Recherche — sources externes (#186)", () => {
     });
   });
 
+  test("depuis le dossier archive ouvert, cliquer le FLAC lance sa lecture (#209)", async ({ page }) => {
+    await page.locator(".nav-item", { hasText: "Bibliothèque" }).click();
+    await page.locator(".topbar-search input").fill("metallica");
+    await page.locator(".topbar-search input").press("Enter");
+    await page.locator("tr.link", { hasText: "Ride The Lightning (Album)" }).click();
+    await expect(page.locator(".content .grid .card", { hasText: "01 - Fight Fire With Fire.flac" })).toHaveCount(1);
+
+    await test.step("When je clique le fichier FLAC dans le dossier ouvert", async () => {
+      await page.locator(".content .grid .card", { hasText: "01 - Fight Fire With Fire.flac" }).click();
+    });
+
+    await test.step("Then la lecture démarre sur l'URI exact du fichier", async () => {
+      await expect.poll(async () => (await (await page.request.get("/api/state")).json()).status).toBe("playing");
+      const st = await (await page.request.get("/api/state")).json();
+      expect(st.current.uri).toContain("src://mock-archive/");
+      expect(st.current.uri).toContain("01 - Fight Fire With Fire.flac");
+    });
+  });
+
   test("une recherche lancée depuis Parcourir avec une source sélectionnée est filtrée sur cette source", async ({ page }) => {
     await page.locator(".nav-item", { hasText: "Parcourir" }).click();
     await page.locator(".content .grid .card", { hasText: "archive.org" }).click();

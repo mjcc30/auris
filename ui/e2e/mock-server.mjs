@@ -209,6 +209,13 @@ const BROWSE_MOCK = {
   ],
 };
 
+// #208 : restauration du listing après une suppression (reset)
+const BROWSE_MOCK_INIT = JSON.parse(JSON.stringify(BROWSE_MOCK));
+function resetBrowseMock() {
+  for (const k of Object.keys(BROWSE_MOCK)) delete BROWSE_MOCK[k];
+  Object.assign(BROWSE_MOCK, JSON.parse(JSON.stringify(BROWSE_MOCK_INIT)));
+}
+
 // #186 : résultats de recherche « Sources externes » (filtrés par q et source comme le backend)
 const SEARCH_SOURCES_MOCK = [
   { name: "Metallica - Ride The Lightning (Album) (1984) [FLAC] — Metallica", uri: "src://mock-archive/Metallica - Ride The Lightning (Album) (1984) [FLAC]", is_dir: true, size: null, format: null, is_audio: false },
@@ -340,7 +347,13 @@ async function handleApi(req, res, url) {
       state.queue = data.queue;
       return send(200, setCurrent(data.index ?? 0));
     }
-    const t = state.queue.find((x) => x.uri === data.uri || x.id === data.track_id);
+    let t = state.queue.find((x) => x.uri === data.uri || x.id === data.track_id);
+    if (!t && typeof data.uri === "string") {
+      // lecture par URI brut (fichier de Parcourir / source externe, #209) :
+      // comme le vrai serveur, on matérialise une piste et on la joue
+      t = { ...tracks[0], id: `uri-${state.queue.length}`, title: data.title || data.uri, uri: data.uri };
+      state.queue.push(t);
+    }
     if (t) return send(200, setCurrent(state.queue.indexOf(t)));
     return send(404, { error: "mock: piste inconnue" });
   }
@@ -383,6 +396,21 @@ async function handleApi(req, res, url) {
     const before = recFiles.length;
     recFiles = recFiles.filter((f) => f.uri !== uri);
     if (recFiles.length === before) return send(404, { error: "fichier introuvable" });
+    return send(200, { removed: uri });
+  }
+  // #208 : supprime un fichier quelconque d'une source locale mock
+  if (req.method === "DELETE" && path === "/api/browse/file") {
+    const uri = url.searchParams.get("uri") ?? "";
+    let removed = false;
+    for (const k of Object.keys(BROWSE_MOCK)) {
+      const before = BROWSE_MOCK[k].length;
+      BROWSE_MOCK[k] = BROWSE_MOCK[k].filter((e) => e.uri !== uri);
+      if (BROWSE_MOCK[k].length !== before) removed = true;
+    }
+    const rb = recFiles.length;
+    recFiles = recFiles.filter((f) => f.uri !== uri);
+    if (recFiles.length !== rb) removed = true;
+    if (!removed) return send(404, { error: "fichier introuvable" });
     return send(200, { removed: uri });
   }
   if (req.method === "POST" && path === "/api/downloads") {
@@ -441,7 +469,7 @@ async function handleApi(req, res, url) {
     ytdlp = { installed: true, version: "2026.01.01", path: "/data/auris/bin/yt-dlp", source: "data", managed_path: "/data/auris/bin/yt-dlp" };
     return send(200, { installed: true, version: "2026.01.01", path: "/data/auris/bin/yt-dlp", asset: "yt-dlp", release: "2026.01.01" });
   }
-  if (req.method === "POST" && path === "/api/__test/reset") { state = initialState(); rec = { recording: false, url: null, started_at: null, elapsed_secs: 0, current_title: null, bytes_written: 0, files: [], output_dir: null, error: null }; recFiles = recFilesInit(); flow = { active: false, started_at: null, generated_at: null, count: 0, seed: null }; skips = {}; ytdlp = ytdlpInit(); mockSources = []; mockHealth = []; mockPins = { albums: [], playlists: [], radios: [] }; mockPlaylists = []; broadcast(); return send(200, state); }
+  if (req.method === "POST" && path === "/api/__test/reset") { state = initialState(); rec = { recording: false, url: null, started_at: null, elapsed_secs: 0, current_title: null, bytes_written: 0, files: [], output_dir: null, error: null }; recFiles = recFilesInit(); resetBrowseMock(); flow = { active: false, started_at: null, generated_at: null, count: 0, seed: null }; skips = {}; ytdlp = ytdlpInit(); mockSources = []; mockHealth = []; mockPins = { albums: [], playlists: [], radios: [] }; mockPlaylists = []; broadcast(); return send(200, state); }
   if (req.method === "POST" && path === "/api/__test/set-pins") { mockPins = data.pins ?? { albums: [], playlists: [], radios: [] }; mockPlaylists = data.playlists ?? []; broadcast(); return send(200, mockPins); }
   if (req.method === "POST" && path === "/api/pins/toggle") {
     // l'API envoie le kind au singulier ("playlist"), le mock stocke au pluriel

@@ -545,6 +545,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/browse", get(get_browse))
         .route("/api/browse/tree", get(get_browse_tree))
         .route("/api/browse/cover", get(get_browse_cover))
+        .route("/api/browse/file", delete(recorder::delete_local_file))
         // radios web
         .route(
             "/api/radios",
