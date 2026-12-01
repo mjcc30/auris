@@ -63,6 +63,8 @@ test.describe("raccourcis clavier lecteur (#176)", () => {
     await test.step("Then un seek avant le début reste à 0", async () => {
       const s0 = await state(page);
       const before = s0.position_secs;
+      // attend que l'UI ait rendu la position serveur (le handler lit stateRef au keydown)
+      await expect(page.locator('footer.player .seek input[type="range"]')).toHaveValue(String(before));
       await page.keyboard.press("ArrowLeft");
       await expect.poll(() => state(page)).toMatchObject({ position_secs: Math.max(before - 10, 0) });
       await page.keyboard.press("ArrowLeft");
