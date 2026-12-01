@@ -1,0 +1,35 @@
+# Mémoire du projet (.vibe/) — smoke test : l'index se reconstruit (mémoire gitignorée, local-only).
+name: Mémoire (.vibe)
+
+on:
+  push:
+    branches: [main]
+    paths: ['.vibe/**', 'HANDOFF.md', 'AGENTS.md', 'docs/**']
+  pull_request:
+    branches: [main]
+    paths: ['.vibe/**', 'HANDOFF.md', 'AGENTS.md', 'docs/**']
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+
+concurrency:
+  group: memory-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: mémoire — rebuild OK (local-only)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - name: Rebuild + validation de l'index mémoire
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 .vibe/tools/memory_index.py --ci
+      - name: HANDOFF.md présent
+        run: test -s HANDOFF.md && grep -q "main = " HANDOFF.md
