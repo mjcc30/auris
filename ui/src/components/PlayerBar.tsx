@@ -31,28 +31,29 @@ export function PlayerBar({ state, devices, act, say, alarms, refreshDevices, np
   return (
     <footer className="player">
       <div className="now">
-        {cur ? (<><div className={`cover ${npOpen ? "active" : ""}`} title={npOpen ? "Fermer le panneau lecture en cours" : "Pochette / Infos / Paroles de la lecture en cours"} onClick={onToggleNp}>{cur.has_cover ? <img src={api.coverUrl(cur.id)} alt="" /> : <Icon name={live ? "radio" : "note"} size={22} />}</div>
-          <div className="meta"><div className="title">{cur.title}</div><div className="artist">{liveOverride(live, state?.stream_title, cur.artist)}</div></div></>) : <div className="meta"><div className="title">Aucune lecture</div></div>}
+        {cur ? (<><div className={`cover ${npOpen ? "active" : ""}`} role="button" tabIndex={0} aria-label={npOpen ? t("Fermer le panneau lecture en cours") : t("Pochette / Infos / Paroles de la lecture en cours")} title={npOpen ? t("Fermer le panneau lecture en cours") : t("Pochette / Infos / Paroles de la lecture en cours")} onClick={onToggleNp} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onToggleNp(); } }}>
+{cur.has_cover ? <img src={api.coverUrl(cur.id)} alt="" /> : <Icon name={live ? "radio" : "note"} size={22} />}</div>
+          <div className="meta"><div className="title">{cur.title}</div><div className="artist">{liveOverride(live, state?.stream_title, cur.artist)}</div></div></>) : <div className="meta"><div className="title">{t("Aucune lecture")}</div></div>}
       </div>
       <div className="center">
         <div className="controls">
-          <button className={state?.shuffle ? "active" : ""} title="Aléatoire" onClick={() => act(() => api.shuffle(!state?.shuffle))}><Icon name="shuffle" size={20} /></button>
-          <button title="Précédent" onClick={() => act(() => api.prev())}><Icon name="prev" size={22} /></button>
-          <button className="play" title={playing ? "Pause" : "Lecture"} onClick={() => act(() => (playing ? api.pause() : api.resume()))}>{playing ? <Icon name="pause" size={18} /> : <Icon name="play" size={18} />}</button>
-          <button title="Stop" onClick={() => act(() => api.stop())}><Icon name="stop" size={18} /></button>
-          <button title="Suivant" onClick={() => act(() => api.next())}><Icon name="next" size={22} /></button>
-          <button className={state?.repeat !== "off" ? "active" : ""} title="Répéter" onClick={() => act(() => api.repeat(nextRepeatMode(state?.repeat ?? "off")))}><Icon name="repeat" size={20} /></button>
+          <button className={state?.shuffle ? "active" : ""} aria-label={t("Aléatoire")} title={t("Aléatoire")} onClick={() => act(() => api.shuffle(!state?.shuffle))}><Icon name="shuffle" size={20} /></button>
+          <button aria-label={t("Précédent")} title={t("Précédent")} onClick={() => act(() => api.prev())}><Icon name="prev" size={22} /></button>
+          <button className="play" aria-label={playing ? t("Pause") : t("Lecture")} title={playing ? t("Pause") : t("Lecture")} onClick={() => act(() => (playing ? api.pause() : api.resume()))}>{playing ? <Icon name="pause" size={18} /> : <Icon name="play" size={18} />}</button>
+          <button aria-label={t("Stop")} title={t("Stop")} onClick={() => act(() => api.stop())}><Icon name="stop" size={18} /></button>
+          <button aria-label={t("Suivant")} title={t("Suivant")} onClick={() => act(() => api.next())}><Icon name="next" size={22} /></button>
+          <button className={state?.repeat !== "off" ? "active" : ""} aria-label={t("Répéter")} title={t("Répéter")} onClick={() => act(() => api.repeat(nextRepeatMode(state?.repeat ?? "off")))}><Icon name="repeat" size={20} /></button>
         </div>
         <div className="seek">
           {live ? (
             <>
               <span className="badge live">{t("EN DIRECT")}</span>
-              <span className="num-time" title="Temps écoulé depuis le début du flux">{fmtTime(pos)}</span>
+              <span className="num-time" title={t("Temps écoulé depuis le début du flux")}>{fmtTime(pos)}</span>
             </>
           ) : (
             <>
               <span>{fmtTime(pos)}</span>
-              <input type="range" min={0} max={dur || 0} step={0.1} value={Math.min(pos, dur || 0)} aria-label="Progression"
+              <input type="range" min={0} max={dur || 0} step={0.1} value={Math.min(pos, dur || 0)} aria-label={t("Progression")}
                 onChange={(e) => act(() => api.seek(Number(e.target.value)))} />
               <span>{fmtTime(dur)}</span>
             </>
@@ -60,15 +61,15 @@ export function PlayerBar({ state, devices, act, say, alarms, refreshDevices, np
         </div>
       </div>
       <div className="right">
-        {state?.output_mode === "browser" && <span className="badge" title="Le son sort dans ce navigateur"><Icon name="speaker" size={12} /> Navigateur</span>}
-        {sleepLeft != null && <span className="badge" title={`Minuterie de sommeil : pause automatique dans ${fmtTime(sleepLeft)}`}>
+        {state?.output_mode === "browser" && <span className="badge" title={t("Le son sort dans ce navigateur")}><Icon name="speaker" size={12} /> {t("Navigateur")}</span>}
+        {sleepLeft != null && <span className="badge" title={t("Minuterie de sommeil : pause automatique dans {duree}", { duree: fmtTime(sleepLeft) })}>
           <Icon name="moon" size={12} /> {fmtTime(sleepLeft)}
         </span>}
-        {alarms?.wake_time && <span className="badge" title={`Réveil programmé à ${alarms.wake_time} (heure locale)`}>
+        {alarms?.wake_time && <span className="badge" title={t("Réveil programmé à {heure} (heure locale)", { heure: alarms.wake_time })}>
           <Icon name="alarm" size={12} /> {alarms.wake_time}
         </span>}
         {recUrl && (recording ? (
-          <button className="badge badge-btn rec-active" title={t("Arrêter l'enregistrement")} onClick={async () => {
+          <button className="badge badge-btn rec-active" aria-label={t("Arrêter l'enregistrement")} title={t("Arrêter l'enregistrement")} onClick={async () => {
             try {
               const st = await api.recordStop();
               setRec(st);
@@ -80,7 +81,7 @@ export function PlayerBar({ state, devices, act, say, alarms, refreshDevices, np
             <span className="rec-dot" /> {fmtTime(rec?.elapsed_secs ?? 0)}
           </button>
         ) : (
-          <button className="icon-btn-out" title={t("Enregistrer la radio en cours (découpe auto par morceau)")} onClick={async () => {
+          <button className="icon-btn-out" aria-label={t("Enregistrer la radio en cours (découpe auto par morceau)")} title={t("Enregistrer la radio en cours (découpe auto par morceau)")} onClick={async () => {
             try {
               const st = await api.recordStart(recUrl);
               setRec(st);
@@ -90,42 +91,42 @@ export function PlayerBar({ state, devices, act, say, alarms, refreshDevices, np
             <Icon name="record" size={18} />
           </button>
         ))}
-        {cur && <button className="icon-btn-out" title="Partager un lien public de la piste en cours" onClick={async () => {
+        {cur && <button className="icon-btn-out" aria-label={t("Partager un lien public de la piste en cours")} title={t("Partager un lien public de la piste en cours")} onClick={async () => {
           try {
             const sh = await api.createShare("track", cur.id);
             const url = api.shareUrl(sh.token);
             await navigator.clipboard?.writeText(url).catch(() => {});
-            say(`Lien de partage copié : ${url}`);
+            say(t("Lien de partage copié : {url}", { url }));
           } catch (e) { say(e instanceof Error ? e.message : String(e)); }
         }}><Icon name="share" size={20} /></button>}
-        <button className="icon-btn-out" title="Mode affichage plein écran « de loin » (écran HDMI — #display)" onClick={onToggleDisplay}>
+        <button className="icon-btn-out" aria-label={t("Mode affichage plein écran « de loin » (écran HDMI — #display)")} title={t("Mode affichage plein écran « de loin » (écran HDMI — #display)")} onClick={onToggleDisplay}>
           <Icon name="display" size={20} />
         </button>
-        <button className={`icon-btn-out ${state?.output_mode === "browser" ? "active" : ""}`} title="Choisir la sortie (Jouer ici, Caster…)" onClick={() => { setMenuOpen((v) => !v); refreshDevices(); }}>
+        <button className={`icon-btn-out ${state?.output_mode === "browser" ? "active" : ""}`} aria-label={t("Choisir la sortie (Jouer ici, Caster…)")} title={t("Choisir la sortie (Jouer ici, Caster…)")} onClick={() => { setMenuOpen((v) => !v); refreshDevices(); }}>
           <Icon name="cast" size={20} />
         </button>
         {menuOpen && (
           <>
             <div className="menu-overlay" onClick={() => setMenuOpen(false)} />
             <div className="output-menu">
-              <div className="out-title">Lire sur…</div>
+              <div className="out-title">{t("Lire sur…")}</div>
               <div className="out-grid">
                 <button className={`out-tile ${state?.output_mode === "browser" ? "active" : ""}`}
-                  onClick={() => { act(() => api.setOutput(state?.output_mode === "browser" ? "local" : "browser"), state?.output_mode === "browser" ? "Sortie : DAC local" : "Lecture dans ce navigateur"); setMenuOpen(false); }}>
+                  onClick={() => { act(() => api.setOutput(state?.output_mode === "browser" ? "local" : "browser"), state?.output_mode === "browser" ? t("Sortie : DAC local") : t("Lecture dans ce navigateur")); setMenuOpen(false); }}>
                   <Icon name="speaker" size={30} />
-                  <span>{state?.output_mode === "browser" ? "Ce navigateur ✓" : "Jouer ici"}</span>
+                  <span>{state?.output_mode === "browser" ? t("Ce navigateur ✓") : t("Jouer ici")}</span>
                 </button>
-                <button className="out-tile" onClick={() => { say("Regroupement multiroom — prévu en v0.6"); setMenuOpen(false); }}>
+                <button className="out-tile" onClick={() => { say(t("Regroupement multiroom — prévu en v0.6")); setMenuOpen(false); }}>
                   <Icon name="group" size={30} />
-                  <span>Regroupement</span>
+                  <span>{t("Regroupement")}</span>
                 </button>
-                <button className="out-tile" onClick={() => { say("Caster (AirPlay/Chromecast) — prévu en v0.6"); setMenuOpen(false); }}>
+                <button className="out-tile" onClick={() => { say(t("Caster (AirPlay/Chromecast) — prévu en v0.6")); setMenuOpen(false); }}>
                   <Icon name="cast" size={30} />
-                  <span>Caster</span>
+                  <span>{t("Caster")}</span>
                 </button>
-                <button className="out-tile" onClick={() => { say("Contrôler d'autres dispositifs — prévu en v0.6"); setMenuOpen(false); }}>
+                <button className="out-tile" onClick={() => { say(t("Contrôler d'autres dispositifs — prévu en v0.6")); setMenuOpen(false); }}>
                   <Icon name="devices" size={30} />
-                  <span>Autres dispositifs</span>
+                  <span>{t("Autres dispositifs")}</span>
                 </button>
               </div>
             </div>
@@ -135,18 +136,18 @@ export function PlayerBar({ state, devices, act, say, alarms, refreshDevices, np
           <Icon name="sliders" size={12} /> {t("Signal path")}
         </button>}
         {state?.current_format && <span className="badge hide-sm">{fmtFormat(state.current_format)}</span>}
-        {state?.output_backend && <span className="badge hide-sm" title="Backend de sortie audio actuellement utilisé">{state.output_backend}</span>}
-        <select value={state?.audio_device ?? ""} onChange={(e) => act(() => api.selectDevice(e.target.value || null))} aria-label="Périphérique audio"
-          title={devices.length === 0 ? "Aucun périphérique de sortie détecté — si vous lancez le binaire Linux/WSL, les DAC USB Windows n'y sont pas visibles : lancez auris.exe sous Windows" : "Périphérique audio"}>
-          <option value="">DAC par défaut</option>
-          {devices.length === 0 && <option value="" disabled>Aucun périphérique détecté</option>}
+        {state?.output_backend && <span className="badge hide-sm" title={t("Backend de sortie audio actuellement utilisé")}>{state.output_backend}</span>}
+        <select value={state?.audio_device ?? ""} onChange={(e) => act(() => api.selectDevice(e.target.value || null))} aria-label={t("Périphérique audio")}
+          title={devices.length === 0 ? t("Aucun périphérique de sortie détecté — si vous lancez le binaire Linux/WSL, les DAC USB Windows n'y sont pas visibles : lancez auris.exe sous Windows") : t("Périphérique audio")}>
+          <option value="">{t("DAC par défaut")}</option>
+          {devices.length === 0 && <option value="" disabled>{t("Aucun périphérique détecté")}</option>}
           {devices.map((d) => <option key={d.name} value={d.name}>{d.name}{d.is_default ? " ★" : ""}{d.supports_i24 ? " (DoP)" : ""}</option>)}
         </select>
-        <button className="icon-btn" title="Rechercher à nouveau les périphériques audio (DAC branché à chaud)" onClick={() => refreshDevices()}><Icon name="refresh" size={16} /></button>
+        <button className="icon-btn" aria-label={t("Rechercher à nouveau les périphériques audio (DAC branché à chaud)")} title={t("Rechercher à nouveau les périphériques audio (DAC branché à chaud)")} onClick={() => refreshDevices()}><Icon name="refresh" size={16} /></button>
         {state?.volume_mode === "disabled"
-          ? <span className="badge hide-sm" title="Volume géré par le DAC/ampli (bit-perfect)">bit-perfect · vol. sur l'ampli</span>
+          ? <span className="badge hide-sm" title={t("Volume géré par le DAC/ampli (bit-perfect)")}>{t("bit-perfect · vol. sur l'ampli")}</span>
           : (<>
-            <input type="range" min={0} max={state?.max_volume ?? 100} value={state?.muted ? 0 : state?.volume ?? 100} aria-label="Volume"
+            <input type="range" min={0} max={state?.max_volume ?? 100} value={state?.muted ? 0 : state?.volume ?? 100} aria-label={t("Volume")}
               onChange={(e) => act(() => api.volume(Number(e.target.value)))} />
             <span className="vol">{state?.muted ? 0 : state?.volume ?? 100}</span>
           </>)}
