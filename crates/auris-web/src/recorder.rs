@@ -512,6 +512,94 @@ fn recording_path_for(root: &Path, uri: &str) -> Result<PathBuf, AurisError> {
     Ok(p)
 }
 
+/// Chemin (non encore canonisé) du fichier désigné par `uri` dans une source
+/// locale/USB de racine `root` (#208) : tout fichier sous `<root>/` est
+/// supprimable. Refuse `..`, chemins absolus et dossiers.
+fn local_path_for(root: &Path, uri: &str) -> Result<PathBuf, AurisError> {
+    let (_sid, rel) =
+        auris_sources::parse_src_uri(uri).ok_or_else(|| AurisError::InvalidUri(uri.to_string()))?;
+    let rel = rel.trim_start_matches('/');
+    if rel.is_empty() || rel.ends_with('/') {
+        return Err(AurisError::InvalidUri(format!(
+            "l'URI doit désigner un fichier : {uri}"
+        )));
+    }
+    let mut p = root.to_path_buf();
+    for c in Path::new(rel).components() {
+        match c {
+            std::path::Component::Normal(_) | std::path::Component::CurDir => p.push(c.as_os_str()),
+            _ => return Err(AurisError::InvalidUri(uri.to_string())),
+        }
+    }
+    Ok(p)
+}
+
+/// `DELETE /api/browse/file?uri=...` — supprime un fichier d'une source
+/// locale/USB (#208). Scoping strict : le chemin canonique doit rester sous la
+/// racine canonisée de la source (bloque `..`, absolus et symlinks qui sortent),
+/// et refus si l'enregistrement en cours écrit encore dans ce dossier.
+/// Rescan bibliothèque après suppression.
+pub async fn delete_local_file(
+    State(s): State<AppState>,
+    Query(q): Query<DeleteFileQuery>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let (sid, _rel) = auris_sources::parse_src_uri(&q.uri)
+        .ok_or_else(|| AurisError::InvalidUri(q.uri.clone()))?;
+    let src = s
+        .sources
+        .get(&sid)
+        .ok_or_else(|| AurisError::SourceNotFound(sid.clone()))?;
+    if !src.enabled {
+        return Err(ApiError::from(AurisError::Other(format!(
+            "source « {} » désactivée",
+            src.name
+        ))));
+    }
+    let root = match &src.kind {
+        auris_core::SourceKind::Local { path } | auris_core::SourceKind::Usb { path } => {
+            PathBuf::from(path)
+        }
+        _ => {
+            return Err(ApiError::from(AurisError::Other(
+                "seules les sources locales/USB sont supprimables".into(),
+            )))
+        }
+    };
+    let path = local_path_for(&root, &q.uri)?;
+    let root_canon = root
+        .canonicalize()
+        .map_err(|e| AurisError::Storage(format!("racine de la source introuvable: {e}")))?;
+    let canon = path
+        .canonicalize()
+        .map_err(|e| AurisError::Storage(format!("fichier introuvable: {e}")))?;
+    if !canon.starts_with(&root_canon) || !canon.is_file() {
+        return Err(ApiError::from(AurisError::InvalidUri(q.uri.clone())));
+    }
+    // Refus si la session d'enregistrement en cours écrit dans ce dossier.
+    let st = s.recorder.status();
+    if st.recording
+        && st
+            .output_dir
+            .as_deref()
+            .map(|d| canon.starts_with(Path::new(d)))
+            .unwrap_or(false)
+    {
+        return Err(ApiError::from(AurisError::Other(
+            "enregistrement en cours dans ce dossier : arrêtez-le d'abord".into(),
+        )));
+    }
+    let name = canon
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    tokio::task::spawn_blocking(move || std::fs::remove_file(&canon))
+        .await
+        .map_err(|e| AurisError::other(format!("join remove_file: {e}")))?
+        .map_err(|e| AurisError::Storage(format!("suppression de {name}: {e}")))?;
+    let _ = s.library.scan_all();
+    Ok(Json(serde_json::json!({ "removed": q.uri })))
+}
+
 /// `DELETE /api/radio/record/file?uri=...` — supprime un enregistrement radio
 /// (#184). Scoping strict : uniquement un fichier sous `Enregistrements radio/`
 /// d'une source locale/USB active (double vérification par canonicalisation,
@@ -585,6 +673,24 @@ mod tests {
     use super::*;
     use std::io::BufReader;
     use std::net::TcpListener;
+
+    #[test]
+    fn local_path_scoping() {
+        let root = Path::new("/data/musique");
+        // tout fichier sous la racine est OK (#208)
+        let p = local_path_for(root, "src://abc/musique/a.mp3").unwrap();
+        assert_eq!(p, root.join("musique").join("a.mp3"));
+        let p = local_path_for(root, "src://abc/Enregistrements radio/FIP/a.mp3").unwrap();
+        assert_eq!(p, root.join(RECORD_SUBDIR).join("FIP").join("a.mp3"));
+        // percent-encoding décodé par parse_src_uri
+        let p = local_path_for(root, "src://abc/musique/Morceau%20Un.flac").unwrap();
+        assert_eq!(p, root.join("musique").join("Morceau Un.flac"));
+        // refus : racine (dossier), .., chemin absolu
+        assert!(local_path_for(root, "src://abc/").is_err());
+        assert!(local_path_for(root, "src://abc").is_err());
+        assert!(local_path_for(root, "src://abc/../secret.txt").is_err());
+        assert!(local_path_for(root, "src://abc/musique/").is_err());
+    }
 
     #[test]
     fn recording_path_scoping() {
