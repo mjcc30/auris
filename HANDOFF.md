@@ -6,19 +6,25 @@ session). Ainsi, même si la session est perdue (compaction, crash, nouvelle
 session ouverte ailleurs), l'état du projet se récupère avec `git pull` + ce
 fichier — sans dépendre de la mémoire de l'agent.
 
-## État au 2026-12-01 — main = `f3469bc`
+## État au 2026-12-01 — main = `7fc62ed`
 
 - Derniers merges : PR #228 (HANDOFF + hooks anti-fuite + mémoire .vibe/, ferme #227), PR #224 (cohérence motion, ferme #217). Merges précédents de la
   session : #222 (#221 flake e2e shortcuts), #211 (#207 scrollbar thémée),
   #212 (#208 suppression fichier local/USB), #223 (#213 design principles v1).
 - **PRs ouvertes : aucune.**
+- **Branche locale non pushée : `feat/ui/a11y-playerbar-labels` (commit `558e94b`)** — slice #216 (aria-label + i18n de la PlayerBar) produite par une
+  session agent fraîche sans aucun contexte hérité ; à pousser en PR.
+- **Test A/B session fraîche vs session courante (2026-12-01) : RÉUSSI.** Une session sans contexte, guidée uniquement par AGENTS.md/HANDOFF.md, a produit
+  sur #216 un résultat strictement plus large et mieux testé que la session de référence (rendu réel `react-dom/server` + TDD rouge→vert, 29 clés i18n,
+  pochette cliquable rendue focusable au clavier) : la connaissance déposée dans le dépôt suffit à égaler, voire dépasser, la session d'origine.
+  2 tests de récupération indépendants (recovery-test-2/-3) ont retrouvé à l'identique projet, état, décisions et prochaine tâche.
 - **Tickets en pause (`status/blocked`, validation de mjcc30 requise)** :
   #219 gouvernance + financement, #220 licence AGPL + services payants.
   Les PR #225/#226 de la session parallèle ont été fermées sans merge le
   2026-12-01 à la demande de mjcc30 (rendu non satisfaisant) — ne pas les
   ressusciter telles quelles.
 - Backlog pre-v1 : #214 mode « Calme », #215 divulgation progressive,
-  #216 audit a11y, #218 guides langage clair ; backlog plus ancien :
+  #216 audit a11y (**en cours** : branche ci-dessus = tranche PlayerBar ; reste : autres vues, contraste AA, focus, e2e clavier), #218 guides langage clair ; backlog plus ancien :
   #24 #25 #28 #34 #83 #150–#155 #157 #163 #171 #177 #178.
 - Binaire local : `target/debug/auris.exe` rebuildé sur `7640521`. Avant tout
   `cargo build`, tuer les `auris.exe` en cours (`tskill <pid>`, voir
