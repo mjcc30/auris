@@ -159,3 +159,22 @@ Voir l'historique chronologique en haut de cette page pour ce qui est déjà liv
 - v1.1 : DSD natif (ASIO Windows, ALSA DSD), redémarrage auto après update,
   plugins UI (iframe bac à sable), égaliseur via plugin, application mobile native.
 - v1.2 : multiroom synchronisé, chromecast/airplay via plugins output.
+
+
+## v1.0 et au-delà — paliers de financement (validés, #219)
+
+Quatre paliers publics. Prix indicatifs **TTC affichés partout** (cf. #220).
+
+| Palier | Prix indicatif | Contenu |
+|---|---|---|
+| **Local gratuit** | 0 € | Tout le logiciel Auris en auto-hébergé, licence AGPL v3 |
+| **Supporter** | 5 €/mois (50 €/an) | Soutien au projet : badge supporter + annonces en avant-première |
+| **Insider** | à préciser au lancement | Canal insider « Catalyst » : builds nightly + services hébergés sync/publish à URLs signées (cf. #157, #201) |
+| **Pro** | à préciser au lancement | Offre pro : support prioritaire + aide au déploiement en flotte |
+
+Dans tous les paliers, le logiciel reste AGPL v3 et auto-hébergeable : les
+paliers payants financent les **services hébergés** et le développement, pas
+des fonctionnalités verrouillées du logiciel local (voir `docs/LICENSING.md`,
+livré par #220). Engagement MANIFESTO n°9 : pas de pub, pas de tracking, pas de
+dark patterns — même en payant. Canaux de financement : Ko-fi + Patreon
+(`.github/FUNDING.yml`).

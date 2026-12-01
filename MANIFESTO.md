@@ -32,4 +32,9 @@ Auris est un lecteur de musique pour les gens qui écoutent vraiment.
 8. **Pas de dark patterns.** Pas de bouton "accepter tout", pas d'upsell, pas de
    compte obligatoire. La musique, c'est tout.
 
+9. **Pas de pub, pas de tracking — même en payant.** Aucune publicité, aucun
+   pisteur, aucun dark pattern, y compris dans les offres supporter et insider.
+   Payer finance le projet ; ça ne change jamais ce que le logiciel fait sur
+   votre appareil.
+
 *« L'oreille avant tout. »*
