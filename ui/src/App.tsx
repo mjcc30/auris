@@ -577,20 +577,26 @@ export default function App() {
       const st = stateRef.current;
       if (!action || !st) return;
       e.preventDefault();
+      // Mise à jour optimiste + synchrone de stateRef : deux raccourcis rapprochés
+      // s'enchaînent depuis la dernière valeur connue même si le re-render n'a pas eu lieu.
       if (action.type === "toggle-play") {
         const playing = st.status === "playing";
+        stateRef.current = { ...st, status: playing ? "paused" : "playing" };
         setState((s) => (s ? { ...s, status: playing ? "paused" : "playing" } : s));
         act(() => (playing ? api.pause() : api.resume()), playing ? t("Pause") : t("Lecture"));
       } else if (action.type === "seek") {
         if (st.is_live || st.duration_secs <= 0) return;
         const target = clampedSeek(st.position_secs, st.duration_secs, action.delta);
+        stateRef.current = { ...st, position_secs: target };
         setState((s) => (s ? { ...s, position_secs: target } : s));
         act(() => api.seek(target), `${action.delta > 0 ? "+" : "-"}${Math.abs(action.delta)} s`);
       } else if (action.type === "volume") {
         const v = clampedVolume(st.volume, st.max_volume, action.delta);
+        stateRef.current = { ...st, volume: v, muted: st.muted && v > 0 ? false : st.muted };
         setState((s) => (s ? { ...s, volume: v, muted: st.muted && v > 0 ? false : s.muted } : s));
         act(() => (st.muted && v > 0 ? api.mute(false).then(() => api.volume(v)) : api.volume(v)), `${t("Volume")} ${v} %`);
       } else if (action.type === "mute") {
+        stateRef.current = { ...st, muted: !st.muted };
         setState((s) => (s ? { ...s, muted: !st.muted } : s));
         act(() => api.mute(!st.muted), st.muted ? t("Son rétabli") : t("Muet"));
       }
