@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "connectors": [
+    {
+      "id": "github",
+      "tools": [
+        "list_issues",
+        "create_issue",
+        "list_pull_requests",
+        "create_pull_request",
+        "get_file_contents",
+        "search_code",
+        "create_comment"
+      ]
+    }
+  ]
+}

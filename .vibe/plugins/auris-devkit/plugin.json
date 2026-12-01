@@ -1,0 +1,21 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "auris-devkit",
+  "version": "1.0.0",
+  "description": "Toolkit dev réutilisable pour tout projet Vibe : mémoire projet anti-amnésie (HANDOFF.md + .vibe/memory), skills (session-recovery, project-memory, safe-pr-workflow, security-baseline), subagents (reviewer, recovery-test, archivist), hook session_start injectant l'état du projet, et knowledge (méthode mémoire, baseline sécurité).",
+  "author": {
+    "name": "mjcc30",
+    "url": "https://github.com/mjcc30"
+  },
+  "homepage": "https://github.com/mjcc30/auris",
+  "repository": "https://github.com/mjcc30/auris",
+  "license": "AGPL-3.0-only",
+  "keywords": ["memory", "anti-amnesia", "security", "workflow", "skills", "agents", "hooks", "vibe"],
+  "extensions": {
+    "ai.mistral.vibe": {
+      "schemaVersion": 1,
+      "displayName": "Auris Devkit",
+      "toolNamespace": "aurisDevkit"
+    }
+  }
+}
