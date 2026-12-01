@@ -575,11 +575,23 @@ h1 .pin-btn { vertical-align: middle; margin-left: 6px; background: transparent;
   to { opacity: 1; transform: none; }
 }
 
-/* ---------- Scrollbars ---------- */
+/* ---------- Scrollbars (#207) — fines et aux couleurs du thème ---------- */
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--accent) 55%, transparent) transparent;
+}
 
 ::-webkit-scrollbar { width: 10px; height: 10px; }
-::-webkit-scrollbar-thumb { background: #3a3a3a; border-radius: 5px; border: 2px solid var(--bg); }
 ::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--accent) 55%, transparent);
+  border-radius: 8px;
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover { background: var(--accent); background-clip: content-box; }
 
 /* ---------- Accessibilité : mouvement réduit ---------- */
 
