@@ -69,3 +69,10 @@ Lire **HANDOFF.md** (racine du dépôt) en premier à chaque nouvelle session
 sur ce dépôt, et le mettre à jour avant de terminer la session. Ne jamais
 supposer qu'un agent se souvient d'une session précédente : en cas de doute,
 relire HANDOFF.md, `git log --oneline -15` et la liste des PRs/issues ouvertes.
+- **Hooks git locaux** : `git config core.hooksPath .githooks` (une fois
+  par clone). `pre-commit` bloque secrets/fichiers sensibles/`ui/dist/assets`,
+  `commit-msg` impose le format conventionnel, `pre-push` rescane l'historique.
+  **Règle absolue : aucun secret dans git, même chiffré** (l'historique est
+  éternel). Secrets = gestionnaire externe (GitHub Secrets, SOPS/KMS hors dépôt).
+  La mémoire de session `.vibe/memory/` est gitignorée : locale + backup hors dépôt,
+  jamais pushée.

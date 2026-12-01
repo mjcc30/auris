@@ -62,3 +62,13 @@ ne pas la compter comme échec) → merge squash → fermer l'issue → label
 
 Une copie de ce fichier est aussi déposée dans le scratchpad de session
 (`handoff.md`) — le consulter si celui-ci semble périmé.
+## Mémoire longue durée (.vibe/)
+
+Outils publics dans le dépôt (`.vibe/tools/`, `.vibe/README.md`) ; données
+mémoire (`.vibe/memory/` : index, graphe, log) **gitignorées, local-only, jamais
+pushées**, backup hors dépôt : `python3 .vibe/tools/memory_backup.py`. Recherche :
+`python3 .vibe/tools/memory_search.py "..."`, graphe : `memgraph.py`. Rebuild :
+`python3 .vibe/tools/memory_index.py` (smoke test en CI, workflow `memory.yml`).
+Règle absolue : aucun secret dans git, même chiffré — secrets = gestionnaire externe.
+Hooks locaux : `git config core.hooksPath .githooks` (pre-commit secrets, commit-msg
+conventionnel, pre-push rescan).
