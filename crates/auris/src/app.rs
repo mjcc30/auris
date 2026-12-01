@@ -416,13 +416,30 @@ pub fn setup_dop_format(rate: u32, device: Option<String>) -> Result<()> {
     Ok(())
 }
 
+/// `true` si le binaire courant est un build de développement (`…/target/debug/…`),
+/// qu'une release GitHub ne doit jamais auto-remplacer (#206).
+fn exe_is_dev_build(path: &std::path::Path) -> bool {
+    path.components().any(|c| c.as_os_str() == "target")
+}
+
 /// Vérifie et applique une mise à jour.
 pub fn run_update(auto: bool) -> Result<()> {
-    let updater = Updater::new(UpdaterConfig::default());
+    // Canal + build courant lus depuis config.toml / env, comme le serveur (#201).
+    let config = AppConfig::load(None);
+    let updater = Updater::new(UpdaterConfig {
+        repo_owner: config.repo_owner.clone(),
+        repo_name: config.repo_name.clone(),
+        bin_name: "auris".into(),
+        current_version: env!("CARGO_PKG_VERSION").into(),
+        auto_check: false,
+        channel: auris_updater::UpdateChannel::parse(&config.update_channel),
+        build_unix: env!("AURIS_BUILD_UNIX").parse().unwrap_or(0),
+    });
     let info = updater.check().context("vérification des mises à jour")?;
     println!(
-        "version courante: {} — dernière release: {} ({})",
+        "version courante: {} — dernière release ({}): {} ({})",
         info.current_version,
+        info.channel,
         info.latest_version,
         if info.update_available {
             "mise à jour disponible"
@@ -430,6 +447,19 @@ pub fn run_update(auto: bool) -> Result<()> {
             "à jour"
         }
     );
+    if let Some(url) = &info.release_url {
+        println!("release: {url}");
+    }
+    // Un build lancé depuis les sources ne s'auto-remplace pas : la mise à jour
+    // d'un build de dev passe par `git pull` + `cargo build` (#206).
+    let exe = std::env::current_exe().context("binaire courant introuvable")?;
+    if exe_is_dev_build(&exe) {
+        println!(
+            "build de développement détecté ({}) — mettez à jour depuis les sources : `git pull` puis `cargo build` (les releases GitHub ne remplacent que les binaires installés).",
+            exe.display()
+        );
+        return Ok(());
+    }
     if info.update_available && !auto {
         println!("Lancement avec --auto pour appliquer la mise à jour.");
         return Ok(());
@@ -599,6 +629,21 @@ mod tests {
         let (prog, args) = browser_cmd("http://127.0.0.1:3000/");
         assert!(!prog.is_empty());
         assert!(args.contains(&"http://127.0.0.1:3000/".to_string()));
+    }
+
+    #[test]
+    fn exe_is_dev_build_detecte_le_dossier_target() {
+        // séparateurs « / » valides sous Windows et Unix (les « \ » ne le sont pas sous Unix)
+        assert!(exe_is_dev_build(std::path::Path::new(
+            "C:/Users/x/repo/target/debug/auris.exe"
+        )));
+        assert!(exe_is_dev_build(std::path::Path::new(
+            "/home/x/repo/target/release/auris"
+        )));
+        assert!(!exe_is_dev_build(std::path::Path::new(
+            "C:/Program Files/Auris/auris.exe"
+        )));
+        assert!(!exe_is_dev_build(std::path::Path::new("/usr/bin/auris")));
     }
 
     #[test]

@@ -10,6 +10,7 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+use anyhow::Context as _;
 use clap::Parser;
 
 use cli::{Cli, Command, ServeArgs};
@@ -100,7 +101,12 @@ async fn main() -> anyhow::Result<()> {
 
     match cli.command {
         Some(Command::Serve(args)) => app::run_serve(args).await,
-        Some(Command::Update) => app::run_update(true),
+        // Hors contexte async : run_update utilise reqwest::blocking (runtime
+        // interne) — spawn_blocking evite le panic « Cannot drop a runtime in a
+        // context where blocking is not allowed » (#206).
+        Some(Command::Update) => tokio::task::spawn_blocking(|| app::run_update(true))
+            .await
+            .context("tâche de mise à jour interrompue")?,
         Some(Command::AudioDevices) => {
             app::list_audio_devices();
             Ok(())
