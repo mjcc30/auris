@@ -1,4 +1,4 @@
-//! Types partages entre tous les composants d'Auris.
+//! Types shared between all Auris components.
 
 pub mod error;
 pub mod lyrics;
@@ -14,10 +14,10 @@ pub use schedule::*;
 pub use settings::*;
 pub use zip::{read_zip, ZipWriter};
 
-/// Garde-fou SSRF minimal pour les URL fournies par l'utilisateur (flux, radios,
-/// podcasts, sauvegarde WebDAV) : scheme http(s) uniquement, et blocage des
-/// endpoints de métadonnées cloud. Le LAN (NAS, DLNA, 192.168.x…) reste
-/// autorisé : atteindre des serveurs du réseau local est le cœur du produit.
+/// Minimal SSRF guard for user-supplied URLs (streams, radios,
+/// podcasts, WebDAV backup): http(s) scheme only, and cloud metadata
+/// endpoints blocked. The LAN (NAS, DLNA, 192.168.x…) stays
+/// allowed: reaching servers on the local network is the core of the product.
 pub fn check_fetch_url(url: &str) -> Result<()> {
     let lower = url.to_ascii_lowercase();
     let Some(scheme_end) = lower.find("://") else {
@@ -27,7 +27,7 @@ pub fn check_fetch_url(url: &str) -> Result<()> {
         return Err(AurisError::InvalidUri(url.to_string()));
     }
     let authority = lower[scheme_end + 3..].split('/').next().unwrap_or("");
-    // host = après l'éventuel userinfo, avant l'éventuel port
+    // host = after any userinfo, before any port
     let host = authority
         .rsplit('@')
         .next()
@@ -67,7 +67,7 @@ mod tests {
         assert!(check_fetch_url("http://169.254.169.254/latest/meta-data").is_err());
         assert!(check_fetch_url("http://metadata.google.internal/").is_err());
         assert!(check_fetch_url("http://user:pass@169.254.169.254:80/x").is_err());
-        // le LAN reste autorisé
+        // the LAN stays allowed
         assert!(check_fetch_url("http://192.168.1.10:5005/x.flac").is_ok());
         assert!(check_fetch_url("http://localhost:3000/api").is_ok());
     }

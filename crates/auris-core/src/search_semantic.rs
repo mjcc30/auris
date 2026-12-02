@@ -1,10 +1,10 @@
-//! Recherche sémantique embarquée 100 % locale (#38) — v1 sans modèle ONNX :
-//! tokenisation, expansion par synonymes/humeurs (FR/EN), similarité par
-//! trigrammes et score BM25-lite pondéré par champ (titre > artiste/album > genre).
+//! Fully local embedded semantic search (#38) — v1 without an ONNX model:
+//! tokenization, synonym/mood expansion (FR/EN), trigram similarity and
+//! field-weighted BM25-lite scoring (title > artist/album > genre).
 
 use std::collections::BTreeSet;
 
-/// Mots vides FR/EN retirés de la requête avant scoring.
+/// FR/EN stop words removed from the query before scoring.
 const STOPWORDS: &[&str] = &[
     // FR
     "le", "la", "les", "un", "une", "des", "du", "de", "d", "l", "et", "ou", "the", "a", "an",
@@ -14,9 +14,9 @@ const STOPWORDS: &[&str] = &[
     "is", "it", "de la", "ce", "cette",
 ];
 
-/// Expansion humeur/mot-clé → termes de genre/style associés (FR + EN).
-/// Une requête contenant la clé booste les pistes dont le genre/titre
-/// contient un des termes d'expansion.
+/// Mood/keyword expansion → associated genre/style terms (FR + EN).
+/// A query containing the key boosts tracks whose genre/title
+/// contains one of the expansion terms.
 const MOOD_SYNONYMS: &[(&str, &[&str])] = &[
     (
         "calme",
@@ -361,8 +361,8 @@ const MOOD_SYNONYMS: &[(&str, &[&str])] = &[
     ("christmas", &["christmas", "noel", "holiday", "carol"]),
 ];
 
-/// Tokenize : minuscules, découpage sur tout caractère non alphanumérique,
-/// suppression des stopwords et des tokens de moins de 2 caractères.
+/// Tokenize: lowercase, split on any non-alphanumeric character,
+/// drop stopwords and tokens shorter than 2 characters.
 pub fn tokenize(s: &str) -> Vec<String> {
     s.split(|c: char| !c.is_alphanumeric())
         .filter(|t| !t.is_empty())
@@ -371,8 +371,8 @@ pub fn tokenize(s: &str) -> Vec<String> {
         .collect()
 }
 
-/// Termes de la requête avec poids : tokens originaux (1.0) + expansions
-/// synonymes (0.7). Dédupliqués.
+/// Query terms with weights: original tokens (1.0) + synonym
+/// expansions (0.7). Deduplicated.
 pub fn query_terms(q: &str) -> Vec<(String, f64)> {
     let tokens = tokenize(q);
     let mut out: Vec<(String, f64)> = tokens.iter().map(|t| (t.clone(), 1.0)).collect();
@@ -388,7 +388,7 @@ pub fn query_terms(q: &str) -> Vec<(String, f64)> {
             }
         }
     }
-    // dédup en gardant le meilleur poids
+    // dedup keeping the best weight
     let mut best: std::collections::HashMap<String, f64> = std::collections::HashMap::new();
     for (t, w) in out {
         let e = best.entry(t).or_insert(0.0);
@@ -405,7 +405,7 @@ pub fn query_terms(q: &str) -> Vec<(String, f64)> {
     v
 }
 
-/// Ensemble de trigrammes d'une chaîne (bordures d'espace ajoutées).
+/// Set of trigrams of a string (space padding added).
 pub fn trigrams(s: &str) -> BTreeSet<String> {
     let t = format!(" {s} ");
     let chars: Vec<char> = t.chars().collect();
@@ -417,7 +417,7 @@ pub fn trigrams(s: &str) -> BTreeSet<String> {
         .collect()
 }
 
-/// Distance de Damerau-Levenshtein (transpositions incluses) entre deux chaînes.
+/// Damerau-Levenshtein distance (transpositions included) between two strings.
 fn damerau_distance(a: &str, b: &str) -> usize {
     let a: Vec<char> = a.chars().collect();
     let b: Vec<char> = b.chars().collect();
@@ -450,8 +450,8 @@ fn damerau_distance(a: &str, b: &str) -> usize {
     d[n][m]
 }
 
-/// Similarité entre deux tokens dans [0, 1] : 1 - distance normalisée de
-/// Damerau-Levenshtein (tolère fautes de frappe et suppressions de lettres).
+/// Similarity between two tokens in [0, 1]: 1 - normalized
+/// Damerau-Levenshtein distance (tolerates typos and letter deletions).
 pub fn token_sim(a: &str, b: &str) -> f64 {
     if a == b {
         return 1.0;
@@ -462,9 +462,9 @@ pub fn token_sim(a: &str, b: &str) -> f64 {
     1.0 - damerau_distance(&a, &b) as f64 / max as f64
 }
 
-/// Correspondance floue entre un token de requête et un token de champ :
-/// égalité, inclusion (longueur >= 4 pour éviter les faux positifs), ou
-/// similarité trigramme >= 0.6 (tolère les fautes d'orthographe).
+/// Fuzzy match between a query token and a field token:
+/// equality, inclusion (length >= 4 to avoid false positives), or
+/// trigram similarity >= 0.6 (tolerates spelling mistakes).
 pub fn token_matches(query_tok: &str, field_tok: &str) -> bool {
     if query_tok == field_tok {
         return true;
@@ -475,17 +475,17 @@ pub fn token_matches(query_tok: &str, field_tok: &str) -> bool {
     if field_tok.len() >= 4 && query_tok.contains(field_tok) {
         return true;
     }
-    // Flou uniquement sur les tokens d'au moins 5 lettres : en dessous, la
-    // distance normalisée génère des faux positifs (ex. "lounge" ~ "long").
+    // Fuzzy only on tokens of at least 5 letters: below that, the
+    // normalized distance produces false positives (e.g. "lounge" ~ "long").
     if query_tok.len() >= 5 && field_tok.len() >= 5 {
         return token_sim(query_tok, field_tok) >= 0.55;
     }
     false
 }
 
-/// Score d'un champ texte pour une requête : somme des poids des tokens de
-/// requête qui trouvent un match dans le champ, avec bonus préfixe (x1.25)
-/// et bonus sous-chaîne exacte de la requête entière (x2).
+/// Score of a text field for a query: sum of the weights of the query
+/// tokens that match in the field, with a prefix bonus (x1.25)
+/// and an exact substring bonus for the whole query (x2).
 pub fn score_field(terms: &[(String, f64)], field: &str, weight: f64) -> f64 {
     if terms.is_empty() || field.trim().is_empty() {
         return 0.0;
@@ -506,7 +506,7 @@ pub fn score_field(terms: &[(String, f64)], field: &str, weight: f64) -> f64 {
                 }
             }
         }
-        // le champ contient la requête complète telle quelle
+        // the field contains the full query as-is
         let full = terms
             .iter()
             .filter(|(_, w)| *w >= 1.0)
@@ -521,7 +521,7 @@ pub fn score_field(terms: &[(String, f64)], field: &str, weight: f64) -> f64 {
     s * weight
 }
 
-/// Score global d'un item multi-champs : `fields` = (texte, poids du champ).
+/// Overall score of a multi-field item: `fields` = (text, field weight).
 pub fn score_fields(terms: &[(String, f64)], fields: &[(&str, f64)]) -> f64 {
     fields
         .iter()
@@ -529,7 +529,7 @@ pub fn score_fields(terms: &[(String, f64)], fields: &[(&str, f64)]) -> f64 {
         .sum()
 }
 
-/// Poids des champs d'une piste pour le ranking (#38).
+/// Field weights of a track for ranking (#38).
 pub fn track_fields<'a>(
     title: &'a str,
     artist: &'a str,
@@ -570,7 +570,7 @@ mod tests {
         assert!(keys.contains(&"calme"));
         assert!(keys.contains(&"ambient"));
         assert!(keys.contains(&"acoustic"));
-        // poids original > poids expansion
+        // original weight > expansion weight
         let w_calme = terms.iter().find(|(t, _)| t == "calme").unwrap().1;
         let w_ambient = terms.iter().find(|(t, _)| t == "ambient").unwrap().1;
         assert!(w_calme > w_ambient);
@@ -588,10 +588,10 @@ mod tests {
     fn token_matches_fuzzy() {
         assert!(token_matches("beatles", "beatles"));
         assert!(token_matches("beat", "beatles"));
-        assert!(token_matches("beetles", "beatles")); // faute de frappe
-        assert!(token_matches("musique", "musik")); // lettres supprimées
+        assert!(token_matches("beetles", "beatles")); // typo
+        assert!(token_matches("musique", "musik")); // letters deleted
         assert!(!token_matches("xylo", "piano"));
-        assert!(!token_matches("lounge", "long")); // faux positif court
+        assert!(!token_matches("lounge", "long")); // short false positive
         assert!(!token_matches("calme", "long"));
     }
 
@@ -614,7 +614,7 @@ mod tests {
 
     #[test]
     fn mood_query_matches_genre_via_expansion() {
-        // "calme" doit matcher une piste de genre "ambient" même sans le mot "calme"
+        // "calme" must match a track of genre "ambient" even without the word "calme"
         let terms = query_terms("calme");
         let ambient = score_fields(&terms, &[("Nuit Blanche", 3.0), ("Ambient", 1.5)]);
         let rock = score_fields(&terms, &[("Nuit Blanche", 3.0), ("Hard Rock", 1.5)]);
