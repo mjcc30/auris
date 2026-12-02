@@ -74,8 +74,16 @@ docker run -d --name auris -p 3000:3000 \
 mkdir -p data music && docker compose up -d
 ```
 
-L'image officielle est publiée sur **GHCR** à chaque release
-(`ghcr.io/mjcc30/auris:latest`, amd64 + arm64) par `.github/workflows/docker.yml`.
+L'image officielle est publiée sur **GHCR** par `.github/workflows/docker.yml` (amd64 + arm64) :
+
+| Tag | Quand ? | Usage |
+| --- | --- | --- |
+| `latest` (et `vX.Y.Z`, `vX.Y`) | chaque release / tag `v*.*.*` | production, stable |
+| `edge` (+ tag `sha`) | chaque push sur `main` | tester les derniers correctifs avant release |
+| `auris:local` | `docker build .` manuel | build reproductible depuis les sources |
+
+Pour vérifier le commit embarqué dans une image :
+`docker inspect <image> --format '{{index .Config.Labels "org.opencontainers.image.revision"}}'`.
 Notes : `ui/dist` est commité donc le build Docker n'a pas besoin de Node ;
 `/dev/snd` sert au DAC hôte (lecture bit-perfect ALSA), facultatif ;
 `AURIS_AUTO_UPDATE=false` dans le conteneur (les mises à jour se font en

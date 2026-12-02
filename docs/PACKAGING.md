@@ -13,7 +13,7 @@ binaires de release (assets `auris-<target>`) :
 | Manifeste winget (Windows x64) | `packaging/winget/mjcc30.Auris.yaml` | PR vers `microsoft/winget-pkgs` |
 | Bundle Flatpak (x86_64) | `packaging/flatpak/audio.auris.Auris.yml` + job `flatpak` | CI (`flatpak-builder`) ; Flathub via PR dédié |
 | Paquet Nix (linux x86_64/aarch64, darwin arm64) | `packaging/nix/flake.nix` | validé en CI (job `nix`), build côté client |
-| Image Docker (amd64, arm64) → GHCR | `Dockerfile` + `docker-compose.yml` + workflow `.github/workflows/docker.yml` | CI (`docker.yml`, sur release / tag `v*.*.*`) |
+| Image Docker (amd64, arm64) → GHCR | `Dockerfile` + `docker-compose.yml` + workflow `.github/workflows/docker.yml` | CI (`docker.yml`) : tag `v*`/release → `latest` ; push `main` → `edge` |
 | App CasaOS (custom) | `packaging/casaos/docker-compose.yml` | — (déploie l'image GHCR) |
 | Package Yunohost (schéma v2) | `packaging/yunohost/` (manifest + scripts + conf nginx) | manuel (binaire de release) |
 | Images disque (PC x86_64, RPi arm64) | `packaging/image/build-image.sh` | workflow `.github/workflows/image.yml` |
@@ -57,8 +57,13 @@ Le job `packaging-lint` de la CI exécute ce script à chaque push/PR.
 
 ## Docker, CasaOS & Yunohost
 
-- **Image Docker** : `docker.yml` build et pousse `ghcr.io/mjcc30/auris` à chaque
-  release publiée ou tag `v*.*.*` (déclenchement manuel possible). Le `Dockerfile`
+- **Image Docker** : `docker.yml` build et pousse `ghcr.io/mjcc30/auris` :
+  - tag `v*.*.*` / release publiée → tags semver + **`latest`** (stable) ;
+  - push sur `main` → **`edge`** (dernier main) + tag `sha`.
+  Pour savoir quel commit tourne dans un conteneur :
+  `docker inspect ghcr.io/mjcc30/auris:edge --format '{{index .Config.Labels "org.opencontainers.image.revision"}}'`
+  (la sidebar affiche aussi `v<version> · <commit>`, #192).
+  Le `Dockerfile`
   est multi-stage (`rust:1-bookworm` → `debian:bookworm-slim`, `libasound2` +
   `ffmpeg` en runtime) ; l'UI `ui/dist` étant commitée, aucun Node n'est requis
   dans le build. `docker-compose.yml` (racine) est l'exemple type (volume
