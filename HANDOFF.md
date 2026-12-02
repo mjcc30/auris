@@ -6,6 +6,16 @@ session). Ainsi, même si la session est perdue (compaction, crash, nouvelle
 session ouverte ailleurs), l'état du projet se récupère avec `git pull` + ce
 fichier — sans dépendre de la mémoire de l'agent.
 
+## État au 2026-12-02 (soir) — main = `223759d`
+
+- Merges : PR #243 (`18aaa7b`, Dockerfile label OCI `org.opencontainers.image.revision` via `GIT_REV` + caches BuildKit cargo, docker.yml passe le sha en CI, doc BUILD en/fr ; boucle locale testable : `docker build --build-arg GIT_REV=$(git rev-parse HEAD) -t auris:local .` puis `docker inspect` pour lire le commit) et PR #253 (`223759d`, **#234 fermée** : docs en dossiers `docs/en/` (primaire, servi à la racine) + `docs/fr/` (servi sous `/fr/`) via mkdocs-static-i18n 1.3.1 `docs_structure: folder` pinné dans pages.yml ; racine = 1 fichier EN par doc, miroirs FR dans `docs/fr/` exclus du site Pages ; `mkdocs build --strict` vert en local ; `site/` gitignoré).
+- Docker local vérifié : `auris:local` rebuildé depuis main, conteneur `auris` up sur `4321->3000` (HTTP 200) ; le code embarqué = main (dernier commit `crates/` = `c63faf5`, antérieur au build image). `docker run` depuis Git Bash échoue (conversion MSYS de `/dev/snd`) → utiliser PowerShell ou `//dev/snd`.
+- GHCR : run docker pour `1e71d3b` = **success** → tags `edge` + `sha-1e71d3b` publiés (package privé : `docker pull` = denied sans login). Runs edge pour `18aaa7b`/`223759d` en cours au dernier check. `latest` = toujours v0.8.0.
+- CI : runs `release.yml` en `failure` (0 job) à chaque push de branche = bruit préexistant → ticket #254.
+- Bugs remontés par mjcc30 (screenshots à attacher dans les issues) : #244 version tronquée UI, #245 radio HLS (ffprobe échoue sur m3u8 quortex), #246 archive.org « Chargement... » infini + lecture saccadée, #247 YouTube yt-dlp échoue sur feed/trending, #248 perf UI très lente, #249 Jamendo non structuré, #250 smoke tests sources live hors mock, #251 cargo introuvable PowerShell (PATH rustup). #252 (Telegram) fermée **wontfix** — hors scope Auris (décision owner).
+- #219/#220 toujours en `status/blocked` (validation mjcc30) — ne pas débloquer sans lui.
+- Prochaine session : trier #248 (perf) et #245 (radio HLS) en priorité, puis #246/#247 ; PRs ouvertes : aucune.
+
 ## État au 2026-12-01 (soir) — main = `e0fc85d`
 
 - Merges de la session du soir : PR #231 (`f854173`, devkit plugin auris-devkit, ferme #230), PR #235 (`3b921f1`, doc build reproductible BUILD.md, ferme #232), PR #236 (`bb46629`, #216 tranche 2 — contraste WCAG AA testé sur dark/light), PR #237 (`71caff0`, 26 traductions .en.md, ferme #233), PR #238 (`e0fc85d`, #216 tranche 3 — audit axe-core e2e 0 violation serious/critical + contraste des packs aurora/classipod + correctifs ARIA).
