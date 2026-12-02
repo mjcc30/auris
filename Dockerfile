@@ -21,7 +21,9 @@ COPY Cargo.toml Cargo.lock ./
 COPY crates crates
 COPY ui/dist ui/dist
 # caches BuildKit : rebuilds locaux rapides (deps cargo conservees entre builds)
-RUN --mount=type=cache,target=/usr/local/cargo \
+# /usr/local/cargo lui-meme contient le toolchain : on ne monte que registry + git
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/usr/local/cargo/git \
     --mount=type=cache,target=/build/target \
     cargo build --release -p auris
 
