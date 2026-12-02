@@ -1,0 +1,36 @@
+# cargo-mutants configuration — mutation-testing safety net for the
+# crate-by-crate refactor (#258). Validated with cargo-mutants 27.1.0.
+# Docs: https://mutants.rs/book/
+
+# Per-scenario timeout: 3x the unmutated test time, at least 20 s.
+timeout_multiplier = 3.0
+minimum_test_timeout = 20.0
+
+# Cap lints on mutant builds so a denied warning cannot turn a live mutant
+# into an "unviable" one (CI runs tests with RUSTFLAGS=-D warnings).
+cap_lints = true
+
+# Logging/printing calls are noise: mutating them never fails a test.
+skip_calls = [
+    "tracing::info",
+    "tracing::warn",
+    "tracing::error",
+    "tracing::debug",
+    "tracing::trace",
+    "println",
+    "eprintln",
+    "print",
+    "eprint",
+    "Vec::with_capacity",
+]
+
+# Never mutate integration tests or the binary entrypoint.
+exclude_globs = [
+    "crates/*/tests/**",
+    "crates/auris/src/main.rs",
+]
+
+# Only the library code of the workspace crates.
+examine_globs = [
+    "crates/*/src/**/*.rs",
+]

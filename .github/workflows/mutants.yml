@@ -1,0 +1,184 @@
+name: Mutation testing
+
+# #258 — cargo-mutants safety net for the crate-by-crate refactor.
+#
+# - push/PR touching crates/**: mutate only the changed crates (`-p ...`),
+#   then check the score ratchet (tools/mutants-ratchet.py vs
+#   tools/mutants-baseline.json). Report uploaded as artifact.
+# - weekly (cron) + manual "full": one matrix leg per crate, sharded so each
+#   leg stays within the job timeout. Same ratchet check per package.
+#
+# Config: .cargo/mutants.toml (examine/exclude globs, skip_calls, timeouts).
+# cargo-mutants exits 0 even when mutants survive, so the ratchet script is
+# what actually fails the job on a score regression.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'crates/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.cargo/mutants.toml'
+      - '.github/workflows/mutants.yml'
+      - 'tools/mutants-ratchet.py'
+      - 'tools/mutants-baseline.json'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'crates/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.cargo/mutants.toml'
+      - '.github/workflows/mutants.yml'
+      - 'tools/mutants-ratchet.py'
+      - 'tools/mutants-baseline.json'
+  schedule:
+    - cron: "0 5 * * 0" # dimanche 05:00 UTC : run complet shardé
+  workflow_dispatch:
+    inputs:
+      full:
+        description: "Run the whole workspace (sharded matrix) instead of changed crates only"
+        required: false
+        default: "false"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mutants-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  scoped:
+    name: cargo-mutants (crates modifiés)
+    if: github.event_name != 'schedule' && !(github.event_name == 'workflow_dispatch' && inputs.full == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-mutants@27.1.0
+      - name: dépendances système (ALSA + TLS)
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config libssl-dev
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: portée (crates modifiés par la PR / le push)
+        id: scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            RANGE="origin/${{ github.base_ref }}...HEAD"
+          else
+            B="${{ github.event.before }}"
+            if git rev-parse --verify --quiet "$B^{commit}" >/dev/null 2>&1; then
+              RANGE="$B...HEAD"
+            else
+              RANGE="HEAD~1...HEAD"
+            fi
+          fi
+          CRATES=$(git diff --name-only "$RANGE" | grep -oP '^crates/\K[^/]+' | sort -u || true)
+          ARGS=""
+          if git diff --name-only "$RANGE" | grep -qE '^(Cargo\.toml|Cargo\.lock)$'; then
+            ARGS="--workspace" # dependency change: full workspace
+          else
+            for c in $CRATES; do ARGS="$ARGS -p $c"; done
+          fi
+          if [ -z "$ARGS" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "aucun crate modifié — mutants ignoré"
+          else
+            echo "margs=$ARGS" >> "$GITHUB_OUTPUT"
+            echo "portée: ${CRATES:-<workspace>}"
+          fi
+      - name: cargo mutants
+        if: steps.scope.outputs.skip != 'true'
+        run: |
+          set +e
+          cargo mutants --no-times -j 4 ${{ steps.scope.outputs.margs }}
+          ec=$?
+          set -e
+          # exit 2 = des mutants ont survécu : attendu, c'est le ratchet qui tranche
+          if [ $ec -ne 0 ] && [ $ec -ne 2 ]; then exit $ec; fi
+      - name: ratchet score de mutation (#258)
+        if: steps.scope.outputs.skip != 'true'
+        run: python3 tools/mutants-ratchet.py --out mutants.out
+      - name: upload rapport mutants
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mutants-report-scoped
+          path: mutants.out
+          retention-days: 14
+
+  full:
+    name: cargo-mutants (${{ matrix.crate }} ${{ matrix.shard }}/${{ matrix.shards }})
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.full == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { crate: auris, shards: 1, shard: 1 }
+          - { crate: auris-updater, shards: 1, shard: 1 }
+          - { crate: auris-plugins, shards: 1, shard: 1 }
+          - { crate: auris-library, shards: 1, shard: 1 }
+          - { crate: auris-core, shards: 2, shard: 1 }
+          - { crate: auris-core, shards: 2, shard: 2 }
+          - { crate: auris-sources, shards: 3, shard: 1 }
+          - { crate: auris-sources, shards: 3, shard: 2 }
+          - { crate: auris-sources, shards: 3, shard: 3 }
+          - { crate: auris-player, shards: 6, shard: 1 }
+          - { crate: auris-player, shards: 6, shard: 2 }
+          - { crate: auris-player, shards: 6, shard: 3 }
+          - { crate: auris-player, shards: 6, shard: 4 }
+          - { crate: auris-player, shards: 6, shard: 5 }
+          - { crate: auris-player, shards: 6, shard: 6 }
+          - { crate: auris-web, shards: 8, shard: 1 }
+          - { crate: auris-web, shards: 8, shard: 2 }
+          - { crate: auris-web, shards: 8, shard: 3 }
+          - { crate: auris-web, shards: 8, shard: 4 }
+          - { crate: auris-web, shards: 8, shard: 5 }
+          - { crate: auris-web, shards: 8, shard: 6 }
+          - { crate: auris-web, shards: 8, shard: 7 }
+          - { crate: auris-web, shards: 8, shard: 8 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-mutants@27.1.0
+      - name: dépendances système (ALSA + TLS)
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config libssl-dev
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: cargo mutants
+        run: |
+          set +e
+          cargo mutants -p ${{ matrix.crate }} --no-times -j 4 --shard ${{ matrix.shard }}/${{ matrix.shards }}
+          ec=$?
+          set -e
+          # exit 2 = des mutants ont survécu : attendu, c'est le ratchet qui tranche
+          if [ $ec -ne 0 ] && [ $ec -ne 2 ]; then exit $ec; fi
+      - name: ratchet score de mutation (#258)
+        run: python3 tools/mutants-ratchet.py --out mutants.out
+      - name: upload rapport mutants
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mutants-report-${{ matrix.crate }}-${{ matrix.shard }}
+          path: mutants.out
+          retention-days: 14

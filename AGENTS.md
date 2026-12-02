@@ -9,6 +9,7 @@ on this repository. Read it before making any change; extend it rather than work
 # Rust (adjust PATH if cargo is not found: ~/.cargo/bin)
 cargo fmt && cargo clippy --workspace --all-targets   # 0 warnings required
 cargo test --workspace                                  # must be green, no exceptions
+cargo mutants -p auris-core --no-times                  # mutation testing (refactor net #258, mutants.yml)
 
 # UI
 cd ui && ./node_modules/.bin/tsc --noEmit
@@ -18,8 +19,11 @@ python3 tools/i18n-audit.py                             # every t("...") key mus
 ```
 
 - Doc site: `mkdocs build --strict` (nav in `mkdocs.yml`, pages in `docs/`).
-- CI: 17 check-runs per PR. On a `main` push, `cocogitto` and `dependency-review`
-  are `skipped` — that is normal, do not count them as failures.
+- CI: 17 check-runs per PR, plus `Mutation testing` on PRs touching `crates/**`
+  (workflow `mutants.yml`: cargo-mutants on the changed crates + score ratchet
+  `tools/mutants-ratchet.py` vs `tools/mutants-baseline.json`). On a `main` push,
+  `cocogitto` and `dependency-review` are `skipped` — that is normal, do not
+  count them as failures.
 
 ## Workflow (mandatory)
 
