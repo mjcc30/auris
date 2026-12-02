@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { bugReportUrl, cl, shade, slugify } from "./text";
+import { bugReportUrl, cl, contrastRatio, luminance, onAccentFor, shade, slugify } from "./text";
 
 describe("slugify", () => {
   it("normalise un nom de source en identifiant", () => {
@@ -36,6 +36,26 @@ describe("shade", () => {
 
   it("retourne l'entrée telle quelle si invalide", () => {
     expect(shade("pas-une-couleur", 10)).toBe("pas-une-couleur");
+  });
+});
+
+describe("contraste WCAG (#216)", () => {
+  it("luminance : noir = 0, blanc = 1", () => {
+    expect(luminance("#000000")).toBeCloseTo(0, 5);
+    expect(luminance("#ffffff")).toBeCloseTo(1, 5);
+  });
+
+  it("contrastRatio : identique = 1, noir/blanc = 21", () => {
+    expect(contrastRatio("#123456", "#123456")).toBeCloseTo(1, 5);
+    expect(contrastRatio("#000000", "#ffffff")).toBeCloseTo(21, 1);
+  });
+
+  it("onAccentFor choisit l'ink >= 4.5:1 (vert Spotify -> noir, bleu iPod -> blanc)", () => {
+    expect(onAccentFor("#1ed760")).toBe("#000000");
+    expect(onAccentFor("#2f6fd0")).toBe("#ffffff");
+    expect(contrastRatio("#2f6fd0", onAccentFor("#2f6fd0"))).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio("#1ed760", onAccentFor("#1ed760"))).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio("#ffd600", onAccentFor("#ffd600"))).toBeGreaterThanOrEqual(4.5);
   });
 });
 

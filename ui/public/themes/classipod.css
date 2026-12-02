@@ -16,13 +16,15 @@
   --row-hover: #e2e6eb;
   --hover: rgba(0, 0, 0, 0.08);
   --text: #1c1e22;
-  --text-dim: #5a6068;
+  --text-dim: #4a4f57;
   --accent: #2f6fd0;
   --accent-dark: #2559a8;
   --accent-ink: #1d4f9c;
+  --on-accent: #ffffff;
   --dsd: #c0392b;
-  --hires: #a67c00;
-  --error: #c0392b;
+  --hires: #7a5c00;
+  --error: #9b2c20;
+  --player-bg: #ffffff;
   --radius: 10px;
   --shadow-card: 0 2px 6px rgba(0, 0, 0, 0.18);
   --shadow-modal: 0 12px 32px rgba(0, 0, 0, 0.3);
