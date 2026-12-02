@@ -45,6 +45,7 @@ nav:
       - Non-features volontaires: NON-FEATURES.md
   - Développeurs:
       - API REST + WebSocket: API.md
+      - Build depuis les sources (cargo, nix, docker): BUILD.md
       - Packaging & distribution: PACKAGING.md
       - Charte graphique: CHARTE_GRAPHIQUE.md
       - Principes de design: DESIGN_PRINCIPLES.md
