@@ -65,6 +65,13 @@ CI checks every commit in the PR with **cocogitto** (`cog check`). A non-complia
 - **Coverage**: `cargo llvm-cov --lcov --output-path lcov.info`; minimum **60 %**
   on non-UI crates, target 80 % on `auris-core`. CI publishes the report as an
   artifact, comments on the PR, and **fails the job below the threshold** (`--fail-under-lines`).
+- **Mutation testing** (refactor safety net, #258): `cargo mutants` runs in CI
+  (workflow `mutants.yml`) on the crates changed by the PR, plus a full sharded
+  run every week. The score ratchet `tools/mutants-ratchet.py` fails the job when
+  a package's mutation score drops below the committed baseline
+  `tools/mutants-baseline.json`. Locally: `cargo mutants -p auris-core --no-times`;
+  after an accepted run, refresh the baseline with
+  `python3 tools/mutants-ratchet.py --out mutants.out --write`. Config: `.cargo/mutants.toml`.
 - UI (`ui/`): Vitest tests for state logic (player, WebSocket); `npm test`.
   UI coverage with threshold in CI: `npm run test:coverage` (vitest, v8 provider).
 - **E2e tests (BDD)**: `ui/e2e/*.spec.ts` written as `test.step("Given … / When … / Then …")`
