@@ -1,35 +1,35 @@
-# Manifeste Auris
+# Auris Manifesto
 
-Auris est un lecteur de musique pour les gens qui écoutent vraiment.
+Auris is a music player for people who really listen.
 
-## Nos principes
+## Our principles
 
-1. **L'audio d'abord, bit-perfect.** Aucun ré-échantillonnage, aucun traitement
-   caché. PCM jusqu'à 32 bit / 768 kHz, DSD jusqu'au DSD256, délivré tel quel au DAC.
-   Le volume logiciel est optionnel et contournable (bit-perfect).
+1. **Audio first, bit-perfect.** No resampling, no hidden processing.
+   PCM up to 32 bit / 768 kHz, DSD up to DSD256, delivered as-is to the DAC.
+   Software volume is optional and bypassable (bit-perfect).
 
-2. **Un seul binaire, clé en main.** Pas de runtime à installer, pas de dépendance
-   exotique. Sur un Raspberry Pi, une commande installe, une commande lance.
-   Le binaire embarque même son interface web.
+2. **A single binary, turnkey.** No runtime to install, no exotic dependency.
+   On a Raspberry Pi, one command installs, one command runs.
+   The binary even embeds its web interface.
 
-3. **Vos données restent chez vous.** Zéro télémétrie, zéro compte, zéro cloud
-   obligatoire. Auris parle à votre NAS sur votre réseau local, point.
+3. **Your data stays with you.** Zero telemetry, zero accounts, zero mandatory cloud.
+   Auris talks to your NAS on your local network, period.
 
-4. **Copyleft : AGPL v3.** Le code est libre et le reste. Toute version modifiée
-   et distribuée remet son code source à disposition — c'est ce qui protège le
-   projet d'une capture commerciale.
+4. **Copyleft: AGPL v3.** The code is free and stays free. Any modified and
+   distributed version must make its source code available — that is what
+   protects the project from commercial capture.
 
-5. **La communauté branche des extensions.** Comme les plugins Volumio, mais ouverts :
-   n'importe quel langage, un manifeste déclaratif, un protocole simple.
-   Voir [docs/PLUGIN_SYSTEM.md](docs/PLUGIN_SYSTEM.md).
+5. **The community branches out with extensions.** Like Volumio plugins, but open:
+   any language, a declarative manifest, a simple protocol.
+   See [docs/en/PLUGIN_SYSTEM.md](docs/en/PLUGIN_SYSTEM.md).
 
-6. **Pensé pour durer.** Matériel réparable, logiciel maintenable, formats ouverts,
-   pas de DRM. Un lecteur acheté en 2026 doit tourner en 2036.
+6. **Built to last.** Repairable hardware, maintainable software, open formats,
+   no DRM. A player bought in 2026 must still run in 2036.
 
-7. **Accessibilité et sobriété.** Interface lisible (WCAG 2.1 AA), consommation
-   mémoire < 150 Mo, utilisable au clavier, traduite (fr/en à terme).
+7. **Accessibility and restraint.** Readable interface (WCAG 2.1 AA), memory
+   usage < 150 MB, keyboard-usable, translated (fr/en eventually).
 
-8. **Pas de dark patterns.** Pas de bouton "accepter tout", pas d'upsell, pas de
-   compte obligatoire. La musique, c'est tout.
+8. **No dark patterns.** No "accept all" button, no upsell, no mandatory
+   account. It's just music.
 
-*« L'oreille avant tout. »*
+*"The ear before all."*

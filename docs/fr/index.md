@@ -10,11 +10,11 @@ Branchez un Raspberry Pi + un DAC USB, pointez-le vers votre NAS,
 ouvrez `http://<ip>:3000` depuis votre téléphone : votre musique joue,
 en bit-perfect, jusqu'au **DSD256**.
 
-![palette](assets/logo.svg)
+![palette](../assets/logo.svg)
 
-![Interface web Auris — accueil](assets/screenshot-home.png)
+![Interface web Auris — accueil](../assets/screenshot-home.png)
 
-Sur mobile, la même interface, responsive : ![mobile](assets/screenshot-mobile.png)
+Sur mobile, la même interface, responsive : ![mobile](../assets/screenshot-mobile.png)
 
 > Envie de quitter Volumio, moOde, Navidrome ou Roon ? Voir le
 > [comparatif « alternatives à Volumio »](alternatives.md).

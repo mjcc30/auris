@@ -9,11 +9,11 @@ PWA, Docker).*
 Plug a Raspberry Pi + a USB DAC, point it at your NAS, open
 `http://<ip>:3000` from your phone: your music plays, bit-perfect, up to **DSD256**.
 
-![palette](assets/logo.svg)
+![palette](../assets/logo.svg)
 
-![Auris web interface — home](assets/screenshot-home.png)
+![Auris web interface — home](../assets/screenshot-home.png)
 
-On mobile, the same responsive interface: ![mobile](assets/screenshot-mobile.png)
+On mobile, the same responsive interface: ![mobile](../assets/screenshot-mobile.png)
 
 > Want to leave Volumio, moOde, Navidrome or Roon? See the
 > ["alternatives to Volumio" comparison](alternatives.md).
