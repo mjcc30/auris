@@ -35,8 +35,12 @@ curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | sudo
 http://<machine-ip>:3000
 ```
 
-# or with Docker (image published on GHCR):
-docker run -d --name auris -p 3000:3000   -v auris-data:/data -v /path/to/music:/music:ro   ghcr.io/mjcc30/auris:latest
+Or with Docker (image published on GHCR):
+
+```bash
+docker run -d --name auris -p 3000:3000 \
+  -v auris-data:/data -v /path/to/music:/music:ro \
+  ghcr.io/mjcc30/auris:latest
 ```
 
 Other methods: `.deb` / `.rpm` package, Windows installer `auris-setup-x64.exe`,
