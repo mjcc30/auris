@@ -6,6 +6,11 @@ session). Ainsi, même si la session est perdue (compaction, crash, nouvelle
 session ouverte ailleurs), l'état du projet se récupère avec `git pull` + ce
 fichier — sans dépendre de la mémoire de l'agent.
 
+## État au 2026-12-03 — main = `b826c68`
+
+- PR #259 mergée (`b826c68`) : filets de sécurité pré-refactor pour #258 — CI `cargo test`/`clippy`/`cargo doc --workspace --no-deps` en `--locked`, `RUSTFLAGS=-D warnings` sur les tests, `RUSTDOCFLAGS=-D warnings` sur la doc ; nouveau job `comments-en` = `tools/lint-comments-en.py` en mode ratchet vs `tools/comment-lang-baseline.json` (2025 lignes accentuées / 128 fichiers). Règle : aucun fichier ne dépasse sa baseline, nouveaux fichiers 100 % anglais ; après chaque crate refactorisé+traduit, régénérer la baseline (`--write`). Convention de langue écrite dans AGENTS.md / CONTRIBUTING.md (EN+FR) : code+commentaires EN, commits FR, UI i18n. main poussé sur GitLab. #258 commentée, reste ouverte comme tracker.
+- Prochaine session : commencer le refactor crate par crate (#258, couverture >= 60 %), et/ou bugs prioritaires #248 (perf UI), #245 (radio HLS ffprobe), #246 (archive.org), #247 (YouTube feed/trending). #249 Jamendo : parcours explore à structurer (albums/artistes/genres/playlists avec pochettes). Bugs ouverts : #244-#251. #252 Telegram = wontfix. #254 = bruit release.yml. #219/#220 restent `status/blocked`.
+
 ## État au 2026-12-02 (nuit) — main = `b4aaf96`
 
 - Depuis 223759d : PR #255 (`e1cc540`, capture mobile supprimée du README + quick start Docker), PR #256 (`389962f`, fix docker : plus de mount cache sur /build/target — les runs CI 18aaa7b/223759d/7521251/e1cc540 échouaient avec `COPY --from=builder /build/target/release/auris: not found` à cause du cache-hit ; seuls registry+git restent montés), PR #257 (`b4aaf96`, fix rendu du bloc Docker dans le README : fence + continuations).
