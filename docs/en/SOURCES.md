@@ -116,9 +116,9 @@ session id + quality) tabs — see #25.
 
 ## Screenshots
 
-![Browsing a source](assets/screenshot-browse.png)
+![Browsing a source](../assets/screenshot-browse.png)
 
-![Your sources and their health](assets/screenshot-sources.png)
+![Your sources and their health](../assets/screenshot-sources.png)
 
 ## Browsing the tree
 

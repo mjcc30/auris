@@ -88,7 +88,7 @@ dans `.vibe/memory/session-log.md`.
 
 ## Règles
 
-- Toute décision structurante va dans `docs/adr/` (ADR) et est référencée
+- Toute décision structurante va dans `docs/en/adr/` (ADR) et est référencée
   dans une issue.
 - Toute session termine par : `log_session.py` + mise à jour de `HANDOFF.md`.
 - La CI vérifie la présence de `HANDOFF.md` et le smoke test

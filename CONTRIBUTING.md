@@ -1,89 +1,86 @@
-# Contribuer à Auris
+# Contributing to Auris
 
-Merci de votre intérêt. Ce projet suit une discipline stricte mais simple —
-elle tient en quatre règles : **commits conventionnels, TDD, couverture, revue**.
+Thank you for your interest. This project follows a strict but simple discipline —
+it comes down to four rules: **conventional commits, TDD, coverage, review**.
 
-## Signaler un bug (pour les utilisateurs comme pour les contributeurs)
+## Reporting a bug (for users and contributors alike)
 
-Ouvrez une [issue « Bug report » guidée](https://github.com/mjcc30/auris/issues/new?template=bug_report.yml)
-— ou le bouton **« Signaler un bug »** dans l'app (Réglages), qui pré-remplit
-version, OS et sortie audio. Voir [docs/BUG_REPORTING.md](docs/BUG_REPORTING.md)
-pour ce qui rend un rapport actionnable : étapes courtes de reproduction, logs
-(`AURIS_LOG=debug auris serve 2>&1 | tee auris.log`, ou Réglages → Journaux dans
-l'UI), version, OS, DAC, source et format du fichier. **Censurez toujours les
-identifiants** (mots de passe NAS, tokens) dans les logs joints.
-Faille de sécurité : [SECURITY.md](SECURITY.md), jamais d'issue publique.
+Open a [guided "Bug report" issue](https://github.com/mjcc30/auris/issues/new?template=bug_report.yml)
+— or the **"Report a bug"** button in the app (Settings), which pre-fills
+version, OS and audio output. See [docs/en/BUG_REPORTING.md](docs/en/BUG_REPORTING.md)
+for what makes a report actionable: short reproduction steps, logs
+(`AURIS_LOG=debug auris serve 2>&1 | tee auris.log`, or Settings → Logs in
+the UI), version, OS, DAC, source and file format. **Always censor
+credentials** (NAS passwords, tokens) in attached logs.
+Security vulnerability: [SECURITY.md](SECURITY.md), never a public issue.
 
-## 1. Mise en place
+## 1. Setup
 
 ```bash
-git clone https://github.com/<vous>/auris.git && cd auris
-cargo test            # tout doit passer avant de commencer
-cargo install cocogitto cargo-llvm-cov   # outils de CI en local (optionnel)
+git clone https://github.com/<you>/auris.git && cd auris
+cargo test            # everything must pass before you start
+cargo install cocogitto cargo-llvm-cov   # local CI tools (optional)
 ```
 
 ## 2. Workflow
 
-1. Choisissez un ticket sur le [kanban](docs/BOARD.md) (labels `good first issue` / `help wanted` pour démarrer).
-2. Créez une branche nommée `type/court-desc` : `feat/lecture-smb`, `fix/seek-dsd`, `docs/api`...
-   - **Refacto = branche dédiée** `refactor/<scope>` (ex. `refactor/ui-vues`), jamais directement sur `main`.
-3. **TDD** : écrivez le test qui échoue, puis le code qui le fait passer (red → green → refactor).
-   - Tout nouveau code logique dans `auris-core`, `auris-sources`, `auris-player`, `auris-library`, `auris-web`, `auris-updater` doit arriver **avec** ses tests (`#[cfg(test)]` ou `tests/`).
-   - **Refacto sans régression** : extraire la logique pure dans un module testable, le couvrir par des tests unitaires, puis déplacer le code ; les tests de non-régression (unitaires + e2e UI) doivent passer **avant et après** chaque commit. Exemples de référence : `crates/auris-player/src/queue.rs`, `crates/auris-web/src/util.rs`, `ui/src/player.ts`, `ui/src/queue.ts`.
-   - `cargo test` doit être vert sur votre branche, sans exception.
-4. Ouvrez une PR vers `main` (voir `.github/PULL_REQUEST_TEMPLATE.md`).
+1. Pick a ticket on the [kanban](docs/en/BOARD.md) (labels `good first issue` / `help wanted` to get started).
+2. Create a branch named `type/short-desc`: `feat/smb-playback`, `fix/dsd-seek`, `docs/api`...
+   - **Refactoring = dedicated branch** `refactor/<scope>` (e.g. `refactor/ui-views`), never directly on `main`.
+3. **TDD**: write the failing test first, then the code that makes it pass (red → green → refactor).
+   - Any new logic in `auris-core`, `auris-sources`, `auris-player`, `auris-library`, `auris-web`, `auris-updater` must land **with** its tests (`#[cfg(test)]` or `tests/`).
+   - **Refactoring without regression**: extract the pure logic into a testable module, cover it with unit tests, then move the code; non-regression tests (unit + UI e2e) must pass **before and after** each commit. Reference examples: `crates/auris-player/src/queue.rs`, `crates/auris-web/src/util.rs`, `ui/src/player.ts`, `ui/src/queue.ts`.
+   - `cargo test` must be green on your branch, no exceptions.
+4. Open a PR to `main` (see `.github/PULL_REQUEST_TEMPLATE.md`).
 
-## 3. Commits conventionnels (obligatoire)
+## 3. Conventional commits (mandatory)
 
-Format : `type(scope): sujet` — sujet en français ou anglais, impératif, < 72 caractères.
+Format: `type(scope): subject` — subject in French or English, imperative, < 72 characters.
 
 | Type | Usage |
 |---|---|
-| `feat` | nouvelle fonctionnalité |
-| `fix` | correction de bug |
-| `docs` | documentation seule |
-| `style` | formatage (rustfmt) sans changement de logique |
-| `refactor` | refactoring sans changement de comportement |
-| `perf` | amélioration de performance |
-| `test` | ajout/modification de tests seuls |
-| `build` | dépendances, build, CI |
-| `ci` | workflows GitHub |
-| `chore` | tâche diverses |
-| `revert` | annulation d'un commit |
+| `feat` | new feature |
+| `fix` | bug fix |
+| `docs` | documentation only |
+| `style` | formatting (rustfmt) with no logic change |
+| `refactor` | refactoring with no behavior change |
+| `perf` | performance improvement |
+| `test` | test-only additions/changes |
+| `build` | dependencies, build, CI |
+| `ci` | GitHub workflows |
+| `chore` | miscellaneous |
+| `revert` | revert a commit |
 
-Exemples : `feat(player): décodage DFF -> DoP`, `fix(web): 404 sur /api/cover/{id}`.
+Examples: `feat(player): décodage DFF -> DoP`, `fix(web): 404 sur /api/cover/{id}`.
 
-La CI vérifie chaque commit de la PR avec **cocogitto** (`cog check`). Un commit
-non conforme bloque la fusion. En local : `cog check`, `cog bump --auto` pour
-les versions.
+CI checks every commit in the PR with **cocogitto** (`cog check`). A non-compliant commit blocks the merge. Locally: `cog check`, `cog bump --auto` for versions.
 
-## 4. Qualité & couverture
+## 4. Quality & coverage
 
-- `cargo fmt --check` et `cargo clippy --all-targets -- -D warnings` doivent passer (CI).
-- **Couverture** : `cargo llvm-cov --lcov --output-path lcov.info` ; minimum **60 %**
-  sur les crates non-UI, objectif 80 % sur `auris-core`. La CI publie le rapport en
-  artifact, commente la PR, et **fait échouer le job sous le seuil** (`--fail-under-lines`).
-- UI (`ui/`) : tests Vitest pour la logique d'état (lecteur, WebSocket) ; `npm test`.
-  Couverture UI avec seuil en CI : `npm run test:coverage` (vitest, provider v8).
-- **Tests e2e (BDD)** : `ui/e2e/*.spec.ts` écrits en `test.step("Given … / When … / Then …")`
-  Playwright, en français — lisibles sans outillage `.feature`. On adopte Cucumber /
-  playwright-bdd **uniquement** si des profils non-devs doivent éditer des scénarios
-  `.feature` (décision actuelle : non). Lancer : `npm run test:e2e` (backend mock embarqué).
+- `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` must pass (CI).
+- **Coverage**: `cargo llvm-cov --lcov --output-path lcov.info`; minimum **60 %**
+  on non-UI crates, target 80 % on `auris-core`. CI publishes the report as an
+  artifact, comments on the PR, and **fails the job below the threshold** (`--fail-under-lines`).
+- UI (`ui/`): Vitest tests for state logic (player, WebSocket); `npm test`.
+  UI coverage with threshold in CI: `npm run test:coverage` (vitest, v8 provider).
+- **E2e tests (BDD)**: `ui/e2e/*.spec.ts` written as `test.step("Given … / When … / Then …")`
+  Playwright, in French — readable without a `.feature` toolchain. Cucumber /
+  playwright-bdd is adopted **only** if non-dev profiles need to edit
+  `.feature` scenarios (current decision: no). Run: `npm run test:e2e` (embedded mock backend).
 
-## 5. Revue
+## 5. Review
 
-- Une PR = un sujet. Pas de "tant qu'à faire".
-- 1 approbation requise ; les mainteneurs mergent en **squash** (le message final
-  reste un commit conventionnel grâce au titre de la PR — nommez-le en conséquence).
-- Le ticket lié passe en `status/review` à l'ouverture, `status/done` à la fusion.
+- One PR = one topic. No "while we're at it".
+- 1 approval required; maintainers merge in **squash** (the final message
+  stays a conventional commit thanks to the PR title — name it accordingly).
+- The linked ticket moves to `status/review` when opened, `status/done` when merged.
 
-## 6. Plugins communautaires
+## 6. Community plugins
 
-Toute contribution de plugin doit être sous **licence compatible AGPL v3** et suivre
-le manifeste de [docs/PLUGIN_SYSTEM.md](docs/PLUGIN_SYSTEM.md). Les plugins sont
-déposés dans leur propre repo et référencés dans le registre communautaire.
+Any plugin contribution must be under an **AGPL v3-compatible license** and follow
+the manifest of [docs/en/PLUGIN_SYSTEM.md](docs/en/PLUGIN_SYSTEM.md). Plugins live in their own
+repo and are referenced in the community registry.
 
-## 7. Signaler un bug / une idée
+## 7. Reporting a bug / an idea
 
-Ouvrez une issue avec le template adapté (bug / feature / plugin). Pas de bug
-de sécurité en public : voir [SECURITY.md](SECURITY.md).
+Open an issue with the matching template (bug / feature / plugin). No security bugs in public: see [SECURITY.md](SECURITY.md).

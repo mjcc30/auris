@@ -1,13 +1,27 @@
 site_name: Auris
-site_description: Lecteur audiophile cross-plateforme en un seul binaire Rust — NAS, DAC jusqu'au DSD256, interface web style Spotify, mise à jour automatique.
-site_author: contributeurs Auris
+site_description: Audiophile cross-platform player in a single Rust binary — NAS, DAC up to DSD256, Spotify-style web UI, automatic updates.
+site_author: Auris contributors
 repo_url: https://github.com/mjcc30/auris
 repo_name: mjcc30/auris
-copyright: AGPL v3 — © 2026 contributeurs Auris
+copyright: AGPL v3 — © 2026 Auris contributors
+
+# Docs are organized per language in folders: docs/en/** (primary) and docs/fr/**.
+# The mkdocs-static-i18n plugin (docs_structure: folder) serves the default
+# language (en) at the site root and the other languages under /<lang>/.
+#
+# French mirrors of the repo-root files (README, MANIFESTO, ...) stay published on
+# GitHub at docs/fr/ but are not duplicated on the Pages site.
+exclude_docs: |
+  fr/README.md
+  fr/MANIFESTO.md
+  fr/CONTRIBUTING.md
+  fr/CODE_OF_CONDUCT.md
+  fr/SECURITY.md
+  fr/AGENTS.md
 
 theme:
   name: material
-  language: fr
+  language: en
   palette:
     - scheme: slate
       primary: green
@@ -21,47 +35,79 @@ theme:
 
 plugins:
   - i18n:
-      default_language: fr
+      docs_structure: folder
+      fallback_to_default: true
       languages:
-        fr:
-          name: Français
-          default: true
-        en:
+        - locale: en
           name: English
-
+          default: true
+          site_description: Audiophile cross-platform player in a single Rust binary — NAS, DAC up to DSD256, Spotify-style web UI, automatic updates.
+        - locale: fr
+          name: Français
+          site_description: Lecteur audiophile cross-plateforme en un seul binaire Rust — NAS, DAC jusqu'au DSD256, interface web style Spotify, mise à jour automatique.
+          nav_translations:
+            Home: Accueil
+            Install: Installer
+            Guide: Guide
+            Specifications: Spécifications
+            Volumio 4 parity: Parité Volumio 4
+            Features: Fonctionnalités
+            Alternatives to Volumio, moOde, Navidrome, Roon: Alternatives à Volumio, moOde, Navidrome, Roon
+            Home Assistant & Music Assistant: Home Assistant & Music Assistant
+            GPIO buttons & IR remote: Boutons GPIO & télécommande IR
+            Sources & import/export: Sources & import/export
+            User stories: User stories
+            Roadmap: Roadmap
+            Voluntary non-features: Non-features volontaires
+            Developers: Développeurs
+            REST API + WebSocket: API REST + WebSocket
+            Build from source (cargo, nix, docker): Build depuis les sources (cargo, nix, docker)
+            Packaging & distribution: Packaging & distribution
+            Brand & graphic charter: Charte graphique
+            Design principles: Principes de design
+            Figma mockups: Maquettes Figma
+            Community plugins: Plugins communautaires
+            Kanban: Kanban
+            ADR: ADR
+            Project: Projet
+            Manifesto: Manifeste
+            Contributing: Contribuer
+            Code of conduct: Code de conduite
+            Report a bug: Signaler un bug
+            Security: Sécurité
 nav:
-  - Accueil: index.md
-  - Installer: install.md
+  - Home: index.md
+  - Install: install.md
   - Guide:
-      - Spécifications: SPECIFICATIONS.md
-      - Parité Volumio 4: SPEC_VOLUMIO.md
-      - Fonctionnalités: FEATURES.md
-      - Alternatives à Volumio, moOde, Navidrome, Roon: alternatives.md
+      - Specifications: SPECIFICATIONS.md
+      - Volumio 4 parity: SPEC_VOLUMIO.md
+      - Features: FEATURES.md
+      - Alternatives to Volumio, moOde, Navidrome, Roon: alternatives.md
       - Home Assistant & Music Assistant: home-assistant.md
-      - Boutons GPIO & télécommande IR: hardware.md
+      - GPIO buttons & IR remote: hardware.md
       - Sources & import/export: SOURCES.md
       - User stories: USER_STORIES.md
       - Roadmap: ROADMAP.md
-      - Non-features volontaires: NON-FEATURES.md
-  - Développeurs:
-      - API REST + WebSocket: API.md
-      - Build depuis les sources (cargo, nix, docker): BUILD.md
+      - Voluntary non-features: NON-FEATURES.md
+  - Developers:
+      - REST API + WebSocket: API.md
+      - Build from source (cargo, nix, docker): BUILD.md
       - Packaging & distribution: PACKAGING.md
-      - Charte graphique: CHARTE_GRAPHIQUE.md
-      - Principes de design: DESIGN_PRINCIPLES.md
-      - Maquettes Figma: MAQUETTES.md
-      - Plugins communautaires: PLUGIN_SYSTEM.md
+      - Brand & graphic charter: CHARTE_GRAPHIQUE.md
+      - Design principles: DESIGN_PRINCIPLES.md
+      - Figma mockups: MAQUETTES.md
+      - Community plugins: PLUGIN_SYSTEM.md
       - Kanban: BOARD.md
       - ADR:
           - 0001 — Monorepo workspace: adr/0001-monorepo-workspace.md
-          - 0002 — Pure Rust, aucune dépendance C: adr/0002-pure-rust-no-c-deps.md
+          - 0002 — Pure Rust, no C dependency: adr/0002-pure-rust-no-c-deps.md
           - 0003 — DSD via DoP: adr/0003-dsd-via-dop.md
-  - Projet:
-      - Manifeste: https://github.com/mjcc30/auris/blob/main/MANIFESTO.md
-      - Contribuer: https://github.com/mjcc30/auris/blob/main/CONTRIBUTING.md
-      - Code de conduite: https://github.com/mjcc30/auris/blob/main/CODE_OF_CONDUCT.md
-      - Signaler un bug: BUG_REPORTING.md
-      - Sécurité: https://github.com/mjcc30/auris/blob/main/SECURITY.md
+  - Project:
+      - Manifesto: https://github.com/mjcc30/auris/blob/main/MANIFESTO.md
+      - Contributing: https://github.com/mjcc30/auris/blob/main/CONTRIBUTING.md
+      - Code of conduct: https://github.com/mjcc30/auris/blob/main/CODE_OF_CONDUCT.md
+      - Report a bug: BUG_REPORTING.md
+      - Security: https://github.com/mjcc30/auris/blob/main/SECURITY.md
 
 markdown_extensions:
   - admonition

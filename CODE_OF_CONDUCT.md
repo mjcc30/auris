@@ -1,43 +1,42 @@
-# Code de conduite — Contributor Covenant 2.1
+# Code of Conduct — Contributor Covenant 2.1
 
-## Notre engagement
+## Our pledge
 
-Nous, membres, contributeurs et responsables de ce projet, nous engageons à faire
-de la participation une expérience sans harcèlement pour tout le monde, quels que
-soient l'âge, la taille, le handicap visible ou invisible, l'origine, le sexe,
-l'identité de genre, le niveau d'expérience, la formation, le statut socio-économique,
-la nationalité, l'apparence, la couleur de peau, la religion ou l'orientation sexuelle.
+We, as members, contributors and leaders of this project, pledge to make
+participation a harassment-free experience for everyone, regardless of age,
+body size, visible or invisible disability, ethnicity, sex, gender identity,
+level of experience, education, socio-economic status, nationality, personal
+appearance, race, religion, or sexual orientation.
 
-## Nos standards
+## Our standards
 
-Exemples de comportement qui contribuent à créer un environnement positif :
-- faire preuve d'empathie et de bienveillance envers les autres ;
-- respecter les opinions, points de vue et expériences différents ;
-- donner et accepter gracieusement les critiques constructives ;
-- assumer ses erreurs et s'excuser auprès des personnes affectées ;
-- se concentrer sur ce qui est meilleur pour la communauté.
+Examples of behavior that contribute to a positive environment:
+- showing empathy and kindness toward other people;
+- respecting different opinions, viewpoints and experiences;
+- giving and gracefully accepting constructive criticism;
+- accepting responsibility for our mistakes and apologizing to those affected;
+- focusing on what is best for the community.
 
-Exemples de comportements inacceptables :
-- langage ou imagerie sexualisés, avances ou attouchements non sollicités ;
-- trolling, commentaires insultants ou désobligeants, attaques personnelles ou politiques ;
-- harcèlement public ou privé ;
-- publication d'informations privées d'autrui sans autorisation explicite ;
-- toute conduite qui serait raisonnablement considérée comme inappropriée dans un cadre professionnel.
+Examples of unacceptable behavior:
+- sexualized language or imagery, unwelcome advances or touching;
+- trolling, insulting or derogatory comments, personal or political attacks;
+- public or private harassment;
+- publishing others' private information without explicit permission;
+- any conduct that could reasonably be considered inappropriate in a professional setting.
 
-## Application
+## Enforcement
 
-Les responsables du projet clarifient et appliquent ces standards. Ils peuvent
-supprimer, modifier ou rejeter commentaires, commits, code, issues et PR qui
-violent ce code de conduite.
+Project leaders clarify and enforce these standards. They may remove, edit or
+reject comments, commits, code, issues and PRs that violate this code of conduct.
 
-## Signalement
+## Reporting
 
-Tout comportement abusif peut être signalé en privé aux responsables du projet via
-[GitHub — signaler un abus](https://github.com/mjcc30/auris/issues/new?template=code_of_conduct.md)
-ou par [security advisory privé](SECURITY.md). Tous les signalements sont traités
-de façon confidentielle.
+Any abusive behavior can be reported privately to the project leaders via
+[GitHub — report abuse](https://github.com/mjcc30/auris/issues/new?template=code_of_conduct.md)
+or through a [private security advisory](SECURITY.md). All reports are handled
+confidentially.
 
 ---
 
-Ce code de conduite est adapté du [Contributor Covenant](https://www.contributor-covenant.org),
-version 2.1, traduit en français.
+This code of conduct is adapted from the [Contributor Covenant](https://www.contributor-covenant.org),
+version 2.1.
