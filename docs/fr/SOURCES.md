@@ -121,9 +121,9 @@ JWT + session id + qualité) — voir #25.
 
 ## Captures d'écran
 
-![Parcourir une source](assets/screenshot-browse.png)
+![Parcourir une source](../assets/screenshot-browse.png)
 
-![Vos sources et leur santé](assets/screenshot-sources.png)
+![Vos sources et leur santé](../assets/screenshot-sources.png)
 
 ## Navigation dans l'arborescence
 

@@ -10,7 +10,7 @@ API snippets (kanban, check-runs, merge) are in `references.md` next to this fil
 
 ## 1. Pick the ticket
 
-- Read the board (docs/BOARD.md) and move the issue to **In progress**
+- Read the board (docs/en/BOARD.md) and move the issue to **In progress**
   (`references.md` → `kanban set in_progress <n>`).
 - Branch from fresh `main`: `git checkout main && git fetch origin && git merge --ff-only origin/main`
   then `git checkout -b <type>/<scope>` — `feat/`, `fix/`, `docs/`, `test/`,
