@@ -13,7 +13,7 @@ release binaries (assets `auris-<target>`):
 | winget manifest (Windows x64) | `packaging/winget/mjcc30.Auris.yaml` | PR to `microsoft/winget-pkgs` |
 | Flatpak bundle (x86_64) | `packaging/flatpak/audio.auris.Auris.yml` + `flatpak` job | CI (`flatpak-builder`); Flathub via a dedicated PR |
 | Nix package (linux x86_64/aarch64, darwin arm64) | `packaging/nix/flake.nix` | validated in CI (`nix` job), client-side build |
-| Docker image (amd64, arm64) → GHCR | `Dockerfile` + `docker-compose.yml` + workflow `.github/workflows/docker.yml` | CI (`docker.yml`, on release / tag `v*.*.*`) |
+| Docker image (amd64, arm64) → GHCR | `Dockerfile` + `docker-compose.yml` + workflow `.github/workflows/docker.yml` | CI (`docker.yml`): `v*` tag/release → `latest` ; `main` push → `edge` |
 | CasaOS app (custom) | `packaging/casaos/docker-compose.yml` | — (deploys the GHCR image) |
 | Yunohost package (schema v2) | `packaging/yunohost/` (manifest + scripts + nginx conf) | manual (release binary) |
 | Disk images (PC x86_64, RPi arm64) | `packaging/image/build-image.sh` | workflow `.github/workflows/image.yml` |
@@ -57,8 +57,13 @@ The CI `packaging-lint` job runs this script on every push/PR.
 
 ## Docker, CasaOS & Yunohost
 
-- **Docker image**: `docker.yml` builds and pushes `ghcr.io/mjcc30/auris` on every
-  published release or `v*.*.*` tag (manual trigger possible). The `Dockerfile`
+- **Docker image**: `docker.yml` builds and pushes `ghcr.io/mjcc30/auris`:
+  - `v*.*.*` tag / published release → semver tags + **`latest`** (stable) ;
+  - push to `main` → **`edge`** (latest main) + `sha` tag.
+  To know which commit a container is running:
+  `docker inspect ghcr.io/mjcc30/auris:edge --format '{{index .Config.Labels "org.opencontainers.image.revision"}}'`
+  (the sidebar also shows `v<version> · <commit>`, #192).
+  The `Dockerfile`
   is multi-stage (`rust:1-bookworm` → `debian:bookworm-slim`, `libasound2` +
   `ffmpeg` at runtime); since the `ui/dist` UI is committed, no Node is required
   in the build. `docker-compose.yml` (root) is the typical example (volume
