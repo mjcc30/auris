@@ -27,7 +27,9 @@ python3 tools/i18n-audit.py                             # every t("...") key mus
    and **any refactoring on a dedicated branch** `refactor/<scope>` — never on `main`.
 2. **TDD**: failing test first, then the code. Any new pure logic
    comes with its tests (`#[cfg(test)]` Rust, `*.test.ts` UI).
-3. **Conventional commits in French**, imperative, < 72 characters:
+3. **Conventional commits in French**, imperative, < 72 characters.
+   Code, identifiers and comments are in **English** (enforced by the
+   `comments-en` CI ratchet, see #258); commit messages stay French:
    `feat(player): décodage DFF -> DoP`. The commit must end with:
 
    ```
