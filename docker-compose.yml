@@ -13,6 +13,8 @@
 
 services:
   auris:
+    # latest = dernière release v*.*.* (stable) ; edge = dernier commit de main (build CI à chaque push)
+    # image: ghcr.io/mjcc30/auris:edge
     image: ghcr.io/mjcc30/auris:latest
     container_name: auris
     restart: unless-stopped
