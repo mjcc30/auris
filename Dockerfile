@@ -20,11 +20,12 @@ WORKDIR /build
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
 COPY ui/dist ui/dist
-# caches BuildKit : rebuilds locaux rapides (deps cargo conservees entre builds)
-# /usr/local/cargo lui-meme contient le toolchain : on ne monte que registry + git
+# cache BuildKit : rebuilds locaux rapides (deps cargo conservees entre builds).
+# /usr/local/cargo lui-meme contient le toolchain : on ne monte que registry + git.
+# /build/target reste dans la layer (sinon un cache-hit du RUN ne restaure pas le
+# mount et le COPY --from=builder /build/target/release/auris echoue).
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
-    --mount=type=cache,target=/build/target \
     cargo build --release -p auris
 
 # ---------- runtime ----------
