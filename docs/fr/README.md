@@ -16,10 +16,6 @@ Lecteur audiophile cross-plateforme en **un seul binaire Rust** — l'esprit Vol
 
 ![Interface web Auris — accueil](../assets/screenshot-home.png)
 
-Sur mobile, la même interface, responsive :
-
-![Interface web Auris — mobile](../assets/screenshot-mobile.png)
-
 [![CI](https://github.com/mjcc30/auris/actions/workflows/ci.yml/badge.svg)](https://github.com/mjcc30/auris/actions/workflows/ci.yml)
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](https://www.gnu.org/licenses/agpl-3.0.html)
 [![Release](https://img.shields.io/github/v/release/mjcc30/auris)](https://github.com/mjcc30/auris/releases)
