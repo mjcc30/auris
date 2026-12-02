@@ -67,6 +67,13 @@ les versions.
 - **Couverture** : `cargo llvm-cov --lcov --output-path lcov.info` ; minimum **60 %**
   sur les crates non-UI, objectif 80 % sur `auris-core`. La CI publie le rapport en
   artifact, commente la PR, et **fait échouer le job sous le seuil** (`--fail-under-lines`).
+- **Mutation testing** (filet de sécurité du refactor, #258) : `cargo mutants` tourne
+  en CI (workflow `mutants.yml`) sur les crates modifiés par la PR, plus un run complet
+  shardé chaque semaine. Le ratchet de score `tools/mutants-ratchet.py` fait échouer le
+  job si le score de mutation d'un paquet passe sous la baseline commitée
+  `tools/mutants-baseline.json`. En local : `cargo mutants -p auris-core --no-times` ;
+  après un run accepté, régénérer la baseline avec
+  `python3 tools/mutants-ratchet.py --out mutants.out --write`. Config : `.cargo/mutants.toml`.
 - UI (`ui/`) : tests Vitest pour la logique d'état (lecteur, WebSocket) ; `npm test`.
   Couverture UI avec seuil en CI : `npm run test:coverage` (vitest, provider v8).
 - **Tests e2e (BDD)** : `ui/e2e/*.spec.ts` écrits en `test.step("Given … / When … / Then …")`
