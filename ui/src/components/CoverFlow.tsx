@@ -37,7 +37,7 @@ export function CoverFlow({ items, onOpen }: { items: CoverFlowItem[]; onOpen: (
     <div
       ref={ref}
       className="coverflow"
-      role="listbox"
+      role="group"
       aria-label={t("Cover Flow")}
       tabIndex={0}
       onPointerDown={(e) => { dragX.current = e.clientX; }}
@@ -64,7 +64,7 @@ export function CoverFlow({ items, onOpen }: { items: CoverFlowItem[]; onOpen: (
               style={{ transform: st.transform, opacity: st.opacity, zIndex: st.zIndex }}
               onClick={() => (center ? onOpen(it) : setCur(i))}
               aria-label={it.title}
-              aria-selected={center}
+              aria-current={center ? "true" : undefined}
             >
               {it.img ? <img src={it.img} alt="" draggable={false} /> : <Icon name="note" size={48} />}
               <span className="cf-title">{it.title}</span>

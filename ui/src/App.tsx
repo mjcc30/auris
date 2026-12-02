@@ -11,7 +11,7 @@ import { loadQuickActions, QA_EVENT, type QuickActionId } from "./quickactions";
 import { clampedSeek, clampedVolume, isEditableTarget, playerShortcut } from "./shortcuts";
 import { autoMixUris, queueRemaining, shouldAutoMix } from "./queue";
 import { FLOW_TICK_MS, shouldRefreshFlow } from "./flow";
-import { shade } from "./text";
+import { onAccentFor, shade } from "./text";
 import { Browse } from "./views/Browse";
 import { Home } from "./views/Home";
 import { FavoritesView, Library } from "./views/Library";
@@ -42,26 +42,34 @@ function applyAppearance(a: AppearanceSettings) {
   const theme = a.theme === "system"
     ? (window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark")
     : a.theme;
+  let packLink: HTMLLinkElement | null = null;
   if (theme === "dark" || theme === "light") {
     root.dataset.theme = theme;
     document.getElementById("auris-theme-pack")?.remove();
   } else {
     // pack de thème : base sombre, le CSS du pack écrase les variables
     root.dataset.theme = "dark";
-    let link = document.getElementById("auris-theme-pack") as HTMLLinkElement | null;
-    if (!link) {
-      link = document.createElement("link");
-      link.id = "auris-theme-pack";
-      link.rel = "stylesheet";
-      document.head.appendChild(link);
+    packLink = document.getElementById("auris-theme-pack") as HTMLLinkElement | null;
+    if (!packLink) {
+      packLink = document.createElement("link");
+      packLink.id = "auris-theme-pack";
+      packLink.rel = "stylesheet";
+      document.head.appendChild(packLink);
     }
-    link.href = `/api/packs/theme/${encodeURIComponent(a.theme)}.css`;
+    packLink.href = `/api/packs/theme/${encodeURIComponent(a.theme)}.css`;
   }
   root.style.setProperty("--accent", a.accent);
   root.style.setProperty("--accent-dark", shade(a.accent, -20));
-  // Contraste WCAG : en thème clair, la couleur d'accent sert aussi de texte
-  // (morceau en cours, badges…) — on la fonce pour passer 4.5:1 sur fond clair.
-  root.style.setProperty("--accent-ink", theme === "light" ? shade(a.accent, -110) : a.accent);
+  // WCAG AA (#216) : ink des boutons = noir ou blanc selon l'accent (>= 4.5:1)
+  root.style.setProperty("--on-accent", onAccentFor(a.accent));
+  // Contraste WCAG : en thème clair (pack « color-scheme: light » compris), la couleur
+  // d'accent sert aussi de texte (morceau en cours, badges…) — on la fonce pour passer 4.5:1.
+  const applyAccentInk = () => {
+    const light = theme === "light" || getComputedStyle(root).colorScheme.includes("light");
+    root.style.setProperty("--accent-ink", light ? shade(a.accent, -110) : a.accent);
+  };
+  if (packLink) packLink.onload = applyAccentInk; // re-jugé quand le pack est chargé
+  applyAccentInk();
   const metaTc = document.querySelector('meta[name="theme-color"]');
   if (metaTc) metaTc.setAttribute("content", theme === "light" ? "#f5f5f5" : "#121212");
   if (a.background) {

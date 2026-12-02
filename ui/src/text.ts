@@ -30,6 +30,30 @@ export function shade(hex: string, amt: number): string {
   return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, "0")}`;
 }
 
+/// Luminance relative WCAG 2.1 d'une couleur `#RRGGBB` (0 = noir, 1 = blanc).
+export function luminance(hex: string): number {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return 0;
+  const n = parseInt(m[1], 16);
+  const lin = (c: number) => {
+    const s = c / 255;
+    return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255);
+}
+
+/// Ratio de contraste WCAG entre deux couleurs `#RRGGBB` (1..21).
+export function contrastRatio(a: string, b: string): number {
+  const la = luminance(a), lb = luminance(b);
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
+/// Ink à poser sur une couleur d'accent pour passer WCAG AA (>= 4.5:1) : noir ou blanc,
+/// celui qui contraste le plus avec l'accent (#216).
+export function onAccentFor(accent: string): "#000000" | "#ffffff" {
+  return contrastRatio(accent, "#000000") >= contrastRatio(accent, "#ffffff") ? "#000000" : "#ffffff";
+}
+
 /// Applique thème / accent / fond au document (persisté côté backend).
 /// Un thème hors dark/light/system est un pack CSS servi par `/api/packs/theme/{id}.css`
 /// (embarqué ou déposé dans `<data-dir>/themes/`).
