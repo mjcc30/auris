@@ -8,7 +8,11 @@
 # L'UI (ui/dist) est commitée dans le dépôt : pas besoin de Node dans le build.
 
 # ---------- build ----------
+# GIT_REV identifie le commit embarque dans une image build localement :
+#   docker build --build-arg GIT_REV=$(git rev-parse HEAD) -t auris:local .
+ARG GIT_REV=unknown
 FROM rust:1-bookworm AS builder
+ARG GIT_REV=unknown
 RUN apt-get update && apt-get install -y --no-install-recommends \
       libasound2-dev libssl-dev pkg-config \
     && rm -rf /var/lib/apt/lists/*
@@ -16,7 +20,10 @@ WORKDIR /build
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
 COPY ui/dist ui/dist
-RUN cargo build --release -p auris
+# caches BuildKit : rebuilds locaux rapides (deps cargo conservees entre builds)
+RUN --mount=type=cache,target=/usr/local/cargo \
+    --mount=type=cache,target=/build/target \
+    cargo build --release -p auris
 
 # ---------- runtime ----------
 FROM debian:bookworm-slim
@@ -25,6 +32,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --home /data --shell /usr/sbin/nologin auris
 COPY --from=builder /build/target/release/auris /usr/local/bin/auris
+ARG GIT_REV=unknown
+LABEL org.opencontainers.image.revision="${GIT_REV}" \
+      org.opencontainers.image.source="https://github.com/mjcc30/auris"
 
 ENV AURIS_DATA_DIR=/data \
     AURIS_HOST=0.0.0.0 \
