@@ -494,6 +494,17 @@ async function handleApi(req, res, url) {
     mockHealth = Array.isArray(b.health) ? b.health : Object.values(b.health ?? {});
     return send(200, { count: mockSources.length });
   }
+  if (req.method === "GET" && path.startsWith("/api/packs/theme/")) {
+    const id = path.slice("/api/packs/theme/".length).replace(/\.css$/i, "");
+    if (!/^[a-z0-9-]+$/.test(id)) return send(404, { error: "pack de thème invalide" });
+    try {
+      const content = await readFile(join(DIST, "themes", `${id}.css`));
+      res.writeHead(200, { "content-type": "text/css; charset=utf-8" });
+      return res.end(content);
+    } catch {
+      return send(404, { error: `pack de thème inconnu: ${id}` });
+    }
+  }
   return send(404, { error: `mock: ${req.method} ${path} inconnu` });
 }
 

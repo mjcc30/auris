@@ -4,16 +4,25 @@ import { Switch } from "../components/Switch";
 import { t } from "../i18n";
 import { QA_MAX, QA_MIN, QUICK_ACTIONS, loadQuickActions, saveQuickActions, type QuickActionId } from "../quickactions";
 import { ACCENT_PRESETS, bugReportUrl } from "../text";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 export function SetRow({ label, desc, children }: { label: string; desc?: string; children: React.ReactNode }) {
+  const labelId = useId();
+  const ctrlRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // a11y #216 : associe le libellé au premier contrôle du champ (select, input…)
+    const el = ctrlRef.current?.querySelector("select, input, textarea");
+    if (el && !el.getAttribute("aria-label") && !el.getAttribute("aria-labelledby")) {
+      el.setAttribute("aria-labelledby", labelId);
+    }
+  });
   return (
     <div className="set-row">
       <div className="set-main">
-        <div className="set-label">{label}</div>
+        <div className="set-label" id={labelId}>{label}</div>
         {desc && <div className="set-desc">{desc}</div>}
       </div>
-      <div className="set-ctrl">{children}</div>
+      <div className="set-ctrl" ref={ctrlRef}>{children}</div>
     </div>
   );
 }
