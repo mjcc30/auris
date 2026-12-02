@@ -63,12 +63,17 @@ CI job validates the build on every PR.
 
 ```bash
 # local image (multi-stage: rust:1-bookworm -> debian:bookworm-slim)
-docker build -t auris:local .
+# GIT_REV is embedded as an OCI label: you always know which commit you are testing
+docker build --build-arg GIT_REV=$(git rev-parse HEAD) -t auris:local .
 
 # run: UI on :3000, persistent data, music read-only
+docker rm -f auris
 docker run -d --name auris -p 3000:3000 \
   -v auris-data:/data -v /path/to/music:/music:ro \
   --device /dev/snd auris:local
+
+# check the commit embedded in the image (or in the running container)
+docker inspect auris:local --format '{{index .Config.Labels "org.opencontainers.image.revision"}}'
 
 # or via compose (docker-compose.yml at the repo root)
 mkdir -p data music && docker compose up -d
@@ -82,8 +87,11 @@ The official image is published to **GHCR** by `.github/workflows/docker.yml` (a
 | `edge` (+ `sha` tag) | every push to `main` | try the latest fixes before a release |
 | `auris:local` | manual `docker build .` | reproducible build from source |
 
-To check the commit embedded in an image:
-`docker inspect <image> --format '{{index .Config.Labels "org.opencontainers.image.revision"}}'`.
+To check the commit embedded in an image (local build with `GIT_REV`, or CI image
+which receives `${{ github.sha }}`):
+`docker inspect <image> --format '{{index .Config.Labels "org.opencontainers.image.revision"}}'`
+— compare with `git rev-parse HEAD`. Local rebuilds are sped up by BuildKit caches
+(`/usr/local/cargo`, `/build/target`).
 Notes: `ui/dist` is committed so the Docker build needs no Node; `/dev/snd` gives
 access to the host DAC (bit-perfect ALSA) and is optional; `AURIS_AUTO_UPDATE=false`
 in the container (updates happen by recreating the container from the new image).
