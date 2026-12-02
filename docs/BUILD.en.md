@@ -1,0 +1,94 @@
+# Building from source
+
+This guide explains how to **build Auris reproducibly** from source — whether you
+want to contribute, package it, or containerize it. All paths produce the same
+`auris` binary from the same pinned `Cargo.lock`.
+
+## Prerequisites
+
+| Tool | Why | Version |
+|---|---|---|
+| Rust (via rustup) | builds the Cargo workspace | latest stable (see CI) |
+| Node.js + npm | builds the UI (`ui/`) | recent LTS |
+| Python 3 | repo tooling (`tools/*.py`, i18n audit) | ≥ 3.10 |
+| ALSA dev (`libasound2-dev`), OpenSSL dev, pkg-config | native deps on Linux | — |
+| (optional) Docker | reproducible container build | ≥ 24 |
+| (optional) Nix | reproducible build via flake | with flakes enabled |
+
+On Windows: Git Bash + rustup (target `x86_64-pc-windows-msvc`, MSVC required).
+On macOS: `xcode-select --install` + rustup.
+
+## 1. Local build (development)
+
+```bash
+git clone https://github.com/mjcc30/auris.git && cd auris
+
+# Embedded UI (ui/dist is committed, but rebuild it after changing ui/src)
+cd ui && npm ci && npm run build && cd ..
+
+# Debug binary (fast, verbose logs)
+cargo build -p auris
+./target/debug/auris serve --port 3000 --data-dir /tmp/auris
+
+# Release binary (what install.sh serves)
+cargo build --release -p auris
+./target/release/auris serve --port 3000
+```
+
+Checks before committing (see AGENTS.md): `cargo fmt`, `cargo clippy --workspace
+--all-targets -D warnings`, `cargo test --workspace`, `cd ui && npx tsc --noEmit &&
+npm test`, `python3 tools/i18n-audit.py`, Playwright e2e if the UI changed.
+
+## 2. Multi-target release build (as CI does)
+
+Official targets (`.github/workflows/release.yml`):
+
+```bash
+rustup target add x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu \
+                  aarch64-apple-darwin x86_64-pc-windows-msvc
+cargo build --release --target x86_64-unknown-linux-gnu -p auris
+# etc. — CI cross-compiles with the installed targets + 7z for Windows
+```
+
+## 3. Reproducible build via Nix
+
+```bash
+nix build ./packaging/nix#auris        # Linux x86_64/aarch64, macOS arm64 binary
+```
+
+The flake (`packaging/nix/flake.nix`) pins nixpkgs and asset hashes; the `nix`
+CI job validates the build on every PR.
+
+## 4. Reproducible build via Docker
+
+```bash
+# local image (multi-stage: rust:1-bookworm -> debian:bookworm-slim)
+docker build -t auris:local .
+
+# run: UI on :3000, persistent data, music read-only
+docker run -d --name auris -p 3000:3000 \
+  -v auris-data:/data -v /path/to/music:/music:ro \
+  --device /dev/snd auris:local
+
+# or via compose (docker-compose.yml at the repo root)
+mkdir -p data music && docker compose up -d
+```
+
+The official image is published to **GHCR** on every release
+(`ghcr.io/mjcc30/auris:latest`, amd64 + arm64) by `.github/workflows/docker.yml`.
+Notes: `ui/dist` is committed so the Docker build needs no Node; `/dev/snd` gives
+access to the host DAC (bit-perfect ALSA) and is optional; `AURIS_AUTO_UPDATE=false`
+in the container (updates happen by recreating the container from the new image).
+
+## 5. Reproducibility: what is pinned
+
+- `Cargo.lock` committed → same Rust dependency versions;
+- `ui/package-lock.json` committed → same npm versions (`npm ci`);
+- the binary embeds a `git commit + build date` stamp (`auris version`);
+- Docker/Nix start from the same sources + locks → same artifacts.
+
+## See also
+
+- [Packaging & distribution](PACKAGING.md) (deb/rpm/winget/brew/flatpak/yunohost/CasaOS/disk images)
+- [Install](install.md)
+- [API](API.md)
