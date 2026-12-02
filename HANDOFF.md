@@ -6,6 +6,12 @@ session). Ainsi, même si la session est perdue (compaction, crash, nouvelle
 session ouverte ailleurs), l'état du projet se récupère avec `git pull` + ce
 fichier — sans dépendre de la mémoire de l'agent.
 
+## État au 2026-12-03 (après-midi) — main = `03a9947` + baseline mutants
+
+- PR #260 mergée (`8242c38b`) : cargo-mutants en CI pour #258, inspiré de sensei-core — `.cargo/mutants.toml` (v27.1.0), workflow `mutants.yml` (job `scoped` sur PR/push crates/** = mutants des crates modifiés ; job `full` hebdo cron dimanche en matrice shardée 23 legs), ratchet de score `tools/mutants-ratchet.py` vs `tools/mutants-baseline.json` (tolérance 0.5 pt ; exit 2 de cargo-mutants toléré, c'est le ratchet qui échoue). Baseline mutants committée : auris-plugins 78.6 % (33/9), auris 33.3 % (28/56), auris-library 26.3 % (67/188), auris-core 54.6 % (296/246) — mesurés en local (cargo-mutants 27.1.0). Run complet toujours en arrière-plan (`/c/tmp/mutrun/log.txt`) : reste auris-updater (à remesurer proprement, run contaminé par un kill), auris-sources, auris-player, auris-web ; compléter la baseline avec `python3 tools/mutants-ratchet.py --out /c/tmp/mutrun/<crate>/mutants.out ... --write` puis commit. #258 : case cochée + commentaires.
+- Gotcha cargo-mutants : `--in-place` incompatible avec `--jobs` ; sans config il scanne lentement — toujours lancer depuis la racine avec `.cargo/mutants.toml` présent. Un run tué en plein `--in-place` laisse le fichier muté (vérifier `git status`, restaurer).
+- main poussé sur GitHub + GitLab. Prochain : finir la baseline mutants (library/core/sources/player/web), puis refactor crate par crate (#258) ou bugs #248/#245/#246/#247/#249.
+
 ## État au 2026-12-03 — main = `b826c68`
 
 - PR #259 mergée (`b826c68`) : filets de sécurité pré-refactor pour #258 — CI `cargo test`/`clippy`/`cargo doc --workspace --no-deps` en `--locked`, `RUSTFLAGS=-D warnings` sur les tests, `RUSTDOCFLAGS=-D warnings` sur la doc ; nouveau job `comments-en` = `tools/lint-comments-en.py` en mode ratchet vs `tools/comment-lang-baseline.json` (2025 lignes accentuées / 128 fichiers). Règle : aucun fichier ne dépasse sa baseline, nouveaux fichiers 100 % anglais ; après chaque crate refactorisé+traduit, régénérer la baseline (`--write`). Convention de langue écrite dans AGENTS.md / CONTRIBUTING.md (EN+FR) : code+commentaires EN, commits FR, UI i18n. main poussé sur GitLab. #258 commentée, reste ouverte comme tracker.
