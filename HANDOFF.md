@@ -6,7 +6,13 @@ session). Ainsi, même si la session est perdue (compaction, crash, nouvelle
 session ouverte ailleurs), l'état du projet se récupère avec `git pull` + ce
 fichier — sans dépendre de la mémoire de l'agent.
 
-## État au 2026-12-01 — main = `00b13b4`
+## État au 2026-12-01 (soir) — main = `e0fc85d`
+
+- Merges de la session du soir : PR #231 (`f854173`, devkit plugin auris-devkit, ferme #230), PR #235 (`3b921f1`, doc build reproductible BUILD.md, ferme #232), PR #236 (`bb46629`, #216 tranche 2 — contraste WCAG AA testé sur dark/light), PR #237 (`71caff0`, 26 traductions .en.md, ferme #233), PR #238 (`e0fc85d`, #216 tranche 3 — audit axe-core e2e 0 violation serious/critical + contraste des packs aurora/classipod + correctifs ARIA).
+- **PRs ouvertes : aucune.** Issues ouvertes : #216 (reste annonces lecteur d'écran #178 + parcours clavier documenté), #214, #215, #218, #178, #177, #171 + backlog ; #234/#219/#220 en `status/blocked` (validation mjcc30 — ne pas débloquer sans lui).
+- Enfant `docs-en-translator` (issue #233) terminé et revu : 26 fichiers `.en.md` commités sur `docs/en-translations`, PR #237.
+- Outillage : `axe-core` ajouté en devDep UI ; mock e2e sert `/api/packs/theme/{id}.css` ; 91 tests unitaires + 53 e2e Playwright + tsc OK sur main.
+- Ancien état (2026-12-01 matin, main = `00b13b4`) :
 
 - Derniers merges : PR #228 (HANDOFF + hooks anti-fuite + mémoire .vibe/, ferme #227), PR #224 (cohérence motion, ferme #217). Merges précédents de la
   session : #222 (#221 flake e2e shortcuts), #211 (#207 scrollbar thémée),
