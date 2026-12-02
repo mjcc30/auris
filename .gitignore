@@ -30,3 +30,5 @@ ui/storybook-static/
 
 # mémoire de session : LOCAL UNIQUEMENT (pas de push), backup hors dépôt
 .vibe/memory/
+__pycache__/
+*.pyc

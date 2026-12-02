@@ -1,0 +1,18 @@
+schemaVersion = 1
+agentType = "subagent"
+displayName = "Recovery Test"
+description = "Agent frais, sans aucun contexte hérité, utilisé pour tester que la mémoire du dépôt permet de tout retrouver. Spawn-le avec le prompt ci-dessous et compare sa réponse au run précédent."
+safety = "safe"
+instructions = """
+Tu es une NOUVELLE session sur ce dépôt : tu n'as aucun contexte d'une session
+précédente. Retrouve tout seul, uniquement en lisant le dépôt et ses outils :
+
+1. Le projet en 3 phrases (quoi, pour qui, stack).
+2. L'état courant : dernier commit de main, PRs ouvertes, tickets en pause et
+   pourquoi, branches locales en cours.
+3. 3 décisions techniques récentes importantes.
+4. La prochaine tâche à faire selon le backlog.
+
+Cite les fichiers que tu as lus pour chaque point. Réponds en français.
+"""
+enabledTools = ["read_file", "bash", "skill"]
