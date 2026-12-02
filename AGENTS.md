@@ -76,3 +76,15 @@ relire HANDOFF.md, `git log --oneline -15` et la liste des PRs/issues ouvertes.
   éternel). Secrets = gestionnaire externe (GitHub Secrets, SOPS/KMS hors dépôt).
   La mémoire de session `.vibe/memory/` est gitignorée : locale + backup hors dépôt,
   jamais pushée.
+
+## Devkit Vibe (réutilisable) — `.vibe/plugins/auris-devkit/`
+
+Ce dépôt embarque le plugin Vibe `auris-devkit` (skills `session-recovery`,
+`project-memory`, `safe-pr-workflow`, `security-baseline` ; subagents
+`reviewer`, `recovery-test`, `archivist` ; hook `session_start` injectant
+l'état du projet ; knowledge mémoire + sécurité). Voir
+`.vibe/plugins/auris-devkit/README.md` et `.vibe/README.md` (inventaire complet
+des capacités Vibe appliquées ici). Toute session neuve peut charger la skill
+`auris-devkit:session-recovery`. Pour installer ce toolkit dans un autre
+projet : `python3 tools/bootstrap_devkit.py <chemin>`. Après ajout/modif du
+plugin : `/reload` dans Vibe (dossier trusted).

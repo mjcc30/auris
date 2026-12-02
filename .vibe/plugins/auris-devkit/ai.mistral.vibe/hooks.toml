@@ -1,0 +1,11 @@
+# Hook session_start du plugin auris-devkit : injecte l'état du projet
+# (section « ## État » de HANDOFF.md + fin du session-log) dans le contexte
+# de chaque nouvelle session (startup, resume, clear, fork).
+# Le script est fail-open : en cas d'erreur, aucun contexte n'est injecté.
+
+[[hooks]]
+name = "inject-project-context"
+type = "session_start"
+command = "python3 \"${PLUGIN_ROOT}/scripts/session_context.py\""
+timeout = 10.0
+description = "Injecte HANDOFF.md (état) + session-log dans le contexte de chaque nouvelle session"
