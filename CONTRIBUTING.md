@@ -35,6 +35,10 @@ cargo install cocogitto cargo-llvm-cov   # local CI tools (optional)
 
 ## 3. Conventional commits (mandatory)
 
+Language convention: **code, identifiers and comments in English** (CI job
+`comments-en` is a ratchet — new files must be English-only, see #258),
+**commit messages in French**, UI strings through i18n (fr/en).
+
 Format: `type(scope): subject` — subject in French or English, imperative, < 72 characters.
 
 | Type | Usage |

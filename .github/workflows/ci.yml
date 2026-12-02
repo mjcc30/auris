@@ -53,7 +53,12 @@ jobs:
           components: clippy
       - name: dépendances système (ALSA)
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
-      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # broken intra-doc links / rustdoc warnings must fail (refactor safety, #258)
+      - name: cargo doc (liens doc cassés = fail)
+        run: cargo doc --workspace --no-deps --locked
+        env:
+          RUSTDOCFLAGS: "-D warnings"
 
   test:
     needs: [detect]
@@ -65,7 +70,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: dépendances système (ALSA)
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
-      - run: cargo test --workspace
+      - run: cargo test --workspace --locked
+        env:
+          RUSTFLAGS: "-D warnings"
 
   coverage:
     needs: [detect]
@@ -87,6 +94,18 @@ jobs:
         with:
           name: coverage-lcov
           path: lcov.info
+
+  comments-en:
+    needs: [detect]
+    if: needs.detect.outputs.code == 'true'
+    name: commentaires EN (ratchet, #258)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python3 tools/lint-comments-en.py
 
   conventional-commits:
     name: commits conventionnels (cocogitto)
