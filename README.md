@@ -131,6 +131,7 @@ Un seul binaire = zéro dépendance externe à installer (hors bibliothèque sys
 - [Fonctionnalités (MoSCoW)](docs/FEATURES.md) et [user stories](docs/USER_STORIES.md)
 - [Charte graphique](docs/CHARTE_GRAPHIQUE.md)
 - [API REST v1 + WebSocket](docs/API.md)
+- [Build depuis les sources — cargo, nix, docker](docs/BUILD.md)
 - [Système de plugins communautaires](docs/PLUGIN_SYSTEM.md)
 - [Roadmap & jalons](docs/ROADMAP.md)
 - [Kanban (board projet)](docs/BOARD.md)
