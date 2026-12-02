@@ -269,7 +269,7 @@ impl Default for SourcesSettings {
 }
 
 /// Réglages Last.fm (scrobble + « en cours de lecture ») — #26.
-/// La clé API + le secret partagé viennent de https://www.last.fm/api/account/create ;
+/// The API key + shared secret come from `https://www.last.fm/api/account/create` ;
 /// la session (`sk`) s'obtient par le flux auth.getToken → autorisation web → auth.getSession.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(default)]

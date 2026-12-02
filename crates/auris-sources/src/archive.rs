@@ -33,7 +33,7 @@ fn pct(s: &str) -> String {
     pct_impl(s, false)
 }
 
-/// Percent-encoding qui conserve les '/' (chemin de fichier download/<id>/<sous-dossier>/<fichier>).
+/// Percent-encoding that keeps '/' (file path `download/<id>/<sub-folder>/<file>`).
 fn pct_path(s: &str) -> String {
     pct_impl(s, true)
 }

@@ -87,7 +87,7 @@ pub struct YtdlpStatus {
     pub version: Option<String>,
     /// Chemin effectivement utilisé.
     pub path: String,
-    /// Origine : "env" (AURIS_YTDLP), "data" (<data_dir>/bin) ou "path" (PATH).
+    /// Origin: "env" (AURIS_YTDLP), "data" (`<data_dir>/bin`) or "path" (PATH).
     pub source: &'static str,
     /// Chemin géré par Auris, là où `install` écrira le binaire.
     pub managed_path: String,

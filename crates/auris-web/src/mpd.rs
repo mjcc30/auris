@@ -6,7 +6,7 @@
 //! - Connexion : salutation `OK MPD 0.24.0`, puis une commande par ligne ;
 //!   réponse = paires `clé: valeur` terminées par `OK`, ou `ACK [code@0] {cmd} msg`.
 //! - Commandes : ping, close, commands, notcommands, tagtypes, urlhandlers, status,
-//!   currentsong, stats, play [pos], playid, pause [0|1], stop, next, previous,
+//!   currentsong, stats, play `[pos]`, playid, pause `[0|1]`, stop, next, previous,
 //!   seek, seekid, setvol, volume, repeat, random, single, consume, clear, add, addid,
 //!   delete, deleteid, playlistinfo, plchanges, listplaylists, listplaylistinfo, load,
 //!   lsinfo, list, find, search, outputs, enableoutput, disableoutput, idle, noidle.

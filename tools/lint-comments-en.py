@@ -78,7 +78,7 @@ def main() -> int:
         p for p in (ROOT / "crates").rglob("*.rs")
         if not any(part in SKIP_DIRS for part in p.parts)
     )
-    counts = {str(p.relative_to(ROOT)): scan_file(p) for p in files}
+    counts = {p.relative_to(ROOT).as_posix(): scan_file(p) for p in files}
 
     if write:
         BASELINE.write_text(
@@ -88,7 +88,8 @@ def main() -> int:
         print(f"baseline written: {len(counts)} files, {total} flagged comment lines")
         return 0
 
-    baseline = json.loads(BASELINE.read_text(encoding="utf-8"))
+    # normalize legacy Windows-style keys so the baseline is portable
+    baseline = {k.replace("\\", "/"): v for k, v in json.loads(BASELINE.read_text(encoding="utf-8")).items()}
     failures = []
     for path, count in sorted(counts.items()):
         allowed = baseline.get(path, 0)

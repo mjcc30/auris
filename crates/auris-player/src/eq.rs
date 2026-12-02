@@ -85,7 +85,7 @@ pub struct EqConfig {
 #[derive(Debug, Clone)]
 pub struct EqChain {
     channels: usize,
-    /// bands[bande][canal]
+    /// `bands[bande][canal]`
     bands: Vec<Vec<Biquad>>,
 }
 
