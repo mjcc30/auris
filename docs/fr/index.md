@@ -14,8 +14,6 @@ en bit-perfect, jusqu'au **DSD256**.
 
 ![Interface web Auris — accueil](../assets/screenshot-home.png)
 
-Sur mobile, la même interface, responsive : ![mobile](../assets/screenshot-mobile.png)
-
 > Envie de quitter Volumio, moOde, Navidrome ou Roon ? Voir le
 > [comparatif « alternatives à Volumio »](alternatives.md).
 

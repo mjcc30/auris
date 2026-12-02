@@ -18,10 +18,6 @@ A cross-platform audiophile music player in a **single Rust binary** — the Vol
 
 ![Auris web interface — home](docs/assets/screenshot-home.png)
 
-On mobile, the same interface, responsive:
-
-![Auris web interface — mobile](docs/assets/screenshot-mobile.png)
-
 [![CI](https://github.com/mjcc30/auris/actions/workflows/ci.yml/badge.svg)](https://github.com/mjcc30/auris/actions/workflows/ci.yml)
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](https://www.gnu.org/licenses/agpl-3.0.html)
 [![Release](https://img.shields.io/github/v/release/mjcc30/auris)](https://github.com/mjcc30/auris/releases)
@@ -37,6 +33,10 @@ curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | sudo
 
 # then open from any device on the network:
 http://<machine-ip>:3000
+```
+
+# or with Docker (image published on GHCR):
+docker run -d --name auris -p 3000:3000   -v auris-data:/data -v /path/to/music:/music:ro   ghcr.io/mjcc30/auris:latest
 ```
 
 Other methods: `.deb` / `.rpm` package, Windows installer `auris-setup-x64.exe`,
