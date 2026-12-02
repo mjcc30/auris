@@ -18,11 +18,11 @@ réinventer le projet.
 |---|---|---|
 | Court terme | État courant + recette de reprise | `HANDOFF.md` (racine), `AGENTS.md` — lus en premier, HANDOFF mis à jour en dernier à chaque session |
 | Moyen terme | Index de recherche (docs + issues + PRs + commits), graphe de connaissances, log de session | `.vibe/memory/` (gitignoré, local-only, jamais pushé) + outils `.vibe/tools/` (versionnés) + backup hors dépôt |
-| Long terme | Plusieurs modèles/agents qui partagent la connaissance via le dépôt versionné | skills/agents/hooks du plugin devkit, ADR dans `docs/adr/`, tests de récupération |
+| Long terme | Plusieurs modèles/agents qui partagent la connaissance via le dépôt versionné | skills/agents/hooks du plugin devkit, ADR dans `docs/en/adr/`, tests de récupération |
 
 ## Règles
 
-- Décision structurante → ADR (`docs/adr/`) + référence dans une issue.
+- Décision structurante → ADR (`docs/en/adr/`) + référence dans une issue.
 - Fin de session → `log_session.py` + mise à jour de `HANDOFF.md` + backup mémoire.
 - Aucun secret dans git ni dans la mémoire, même chiffré (historique éternel).
 - Le hook `session_start` du plugin injecte automatiquement l'état (HANDOFF.md)

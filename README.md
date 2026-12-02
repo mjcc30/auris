@@ -1,80 +1,82 @@
 # Auris
 
-Lecteur audiophile cross-plateforme en **un seul binaire Rust** — l'esprit Volumio, en natif.
+A cross-platform audiophile music player in a **single Rust binary** — the Volumio spirit, natively.
 
-> **Mots-clés** : *self-hosted music server*, *bit-perfect music player*,
-> **alternative à Volumio / moOde / Navidrome / Roon**, NAS (SMB/CIFS, DLNA/UPnP),
-> DAC USB jusqu'au DSD256 (DoP), API Subsonic + MPD, interface web/PWA, Docker,
-> Raspberry Pi, sans cloud, AGPL v3. Voir le
-> [comparatif des alternatives à Volumio](docs/alternatives.md).
+> Français : voir [docs/fr/README.md](docs/fr/README.md). English is the primary language of this repo; French docs live under `docs/fr/`.
 
-- Musique hébergée sur un **NAS** (SMB/CIFS, UPnP/DLNA, HTTP) ou en local
-- Sortie **bit-perfect** vers un DAC USB, du PCM jusqu'au **DSD256** (via DoP)
-- Pilotable depuis n'importe quel navigateur (téléphone, tablette, PC) avec une interface **style Spotify**
-- **Mise à jour automatique** depuis les releases GitHub
-- Clé en main : **Raspberry Pi**, Linux, macOS, Windows — un seul fichier à lancer
+> **Keywords**: *self-hosted music server*, *bit-perfect music player*,
+> **alternative to Volumio / moOde / Navidrome / Roon**, NAS (SMB/CIFS, DLNA/UPnP),
+> USB DAC up to DSD256 (DoP), Subsonic + MPD API, web/PWA interface, Docker,
+> Raspberry Pi, no cloud, AGPL v3. See the
+> [comparison of Volumio alternatives](docs/en/alternatives.md).
 
-![Interface web Auris — accueil](docs/assets/screenshot-home.png)
+- Music hosted on a **NAS** (SMB/CIFS, UPnP/DLNA, HTTP) or locally
+- **Bit-perfect** output to a USB DAC, from PCM up to **DSD256** (via DoP)
+- Controllable from any browser (phone, tablet, PC) with a **Spotify-like** interface
+- **Automatic updates** from GitHub releases
+- Turnkey: **Raspberry Pi**, Linux, macOS, Windows — a single file to run
 
-Sur mobile, la même interface, responsive :
+![Auris web interface — home](docs/assets/screenshot-home.png)
 
-![Interface web Auris — mobile](docs/assets/screenshot-mobile.png)
+On mobile, the same interface, responsive:
+
+![Auris web interface — mobile](docs/assets/screenshot-mobile.png)
 
 [![CI](https://github.com/mjcc30/auris/actions/workflows/ci.yml/badge.svg)](https://github.com/mjcc30/auris/actions/workflows/ci.yml)
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](https://www.gnu.org/licenses/agpl-3.0.html)
 [![Release](https://img.shields.io/github/v/release/mjcc30/auris)](https://github.com/mjcc30/auris/releases)
 
-> Licence **AGPL v3** : le code est libre, et toute version modifiée distribuée doit
-> remettre son code source à disposition. Voir [MANIFESTO.md](MANIFESTO.md).
+> **AGPL v3** license: the code is free, and any modified version that is distributed must
+> make its source code available. See [MANIFESTO.md](MANIFESTO.md).
 
-## Démarrage rapide
+## Quick start
 
 ```bash
-# Raspberry Pi / Linux / macOS — installation en une ligne :
+# Raspberry Pi / Linux / macOS — one-line install:
 curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | sudo bash
 
-# puis ouvrir depuis n'importe quel appareil du réseau :
-http://<ip-de-la-machine>:3000
+# then open from any device on the network:
+http://<machine-ip>:3000
 ```
 
-Autres méthodes : paquet `.deb` / `.rpm`, installeur Windows `auris-setup-x64.exe`,
+Other methods: `.deb` / `.rpm` package, Windows installer `auris-setup-x64.exe`,
 `brew install mjcc30/auris`, `winget install mjcc30.Auris`, flatpak, `nix run …#auris`,
-ou image disque prête à flasher (PC x86_64 / Raspberry Pi) — voir [docs/install.md](docs/install.md).
+or a ready-to-flash disk image (PC x86_64 / Raspberry Pi) — see [docs/en/install.md](docs/en/install.md).
 
-Depuis les sources :
+From source:
 
 ```bash
 git clone https://github.com/mjcc30/auris.git && cd auris
 cargo run -- serve --port 3000
 ```
 
-Windows : téléchargez `auris-x86_64-pc-windows-msvc.zip` dans les [releases](https://github.com/mjcc30/auris/releases), dézippez, lancez `auris.exe serve`.
+Windows: download `auris-x86_64-pc-windows-msvc.zip` from the [releases](https://github.com/mjcc30/auris/releases), unzip, run `auris.exe serve`.
 
-### Quelle version tourne ? Comment mettre à jour ?
+### Which version is running? How do I update?
 
-Chaque build embarque un **tampon** (commit git + date de compilation), affiché en bas
-de la sidebar de l'UI (`v0.9.0 · v0.8.0-12-g970d363`) — il apparaît donc sur vos captures
-d'écran, et au survol (titre) avec la date exacte. Trois façons de le lire :
-
-```bash
-auris version                          # ex. : auris 0.9.0 (v0.8.0-12-g970d363, build 2026-11-30 21:05 UTC)
-curl -s http://127.0.0.1:3000/api/system/info   # JSON : version, git, build_time, os, arch…
-# ou simplement : survolez le bas de la sidebar dans l'UI
-```
-
-Mise à jour :
+Every build embeds a **stamp** (git commit + build date), shown at the bottom
+of the UI sidebar (`v0.9.0 · v0.8.0-12-g970d363`) — so it shows up in your
+screenshots, and on hover (title) with the exact date. Three ways to read it:
 
 ```bash
-auris update        # télécharge et remplace le binaire depuis les releases GitHub (puis relancez)
+auris version                          # e.g.: auris 0.9.0 (v0.8.0-12-g970d363, build 2026-11-30 21:05 UTC)
+curl -s http://127.0.0.1:3000/api/system/info   # JSON: version, git, build_time, os, arch…
+# or simply: hover over the bottom of the sidebar in the UI
 ```
 
-Depuis les sources : `git pull`, rebuild de l'UI (`cd ui && npm run build`) puis
-`cargo build --release -p auris`, et **tuez l'ancienne instance** avant de relancer
-(sinon c'est elle qui répond encore sur le port 3000) :
+Update:
+
+```bash
+auris update        # downloads and replaces the binary from GitHub releases (then restart)
+```
+
+From source: `git pull`, rebuild the UI (`cd ui && npm run build`) then
+`cargo build --release -p auris`, and **kill the old instance** before relaunching
+(otherwise it is the old one still answering on port 3000):
 
 ```bash
 # Windows
-netstat -ano | findstr :3000     # repérez le PID
+netstat -ano | findstr :3000     # find the PID
 taskkill /F /PID <pid>
 # Linux/macOS
 lsof -ti :3000 | xargs -r kill
@@ -83,25 +85,25 @@ lsof -ti :3000 | xargs -r kill
 
 ## Auris vs Volumio, moOde, Navidrome, Roon
 
-| Critère | **Auris** | Volumio | moOde | Navidrome | Roon |
+| Criterion | **Auris** | Volumio | moOde | Navidrome | Roon |
 |---|---|---|---|---|---|
-| Licence / prix | **AGPL v3, gratuit** | MIT, freemium | GPL v3, gratuit | GPL v3, gratuit | ~15 €/mois |
-| Forme | **Un seul binaire Rust** (~15 Mo) | Image OS ~1 Go | Image OS ~1 Go | Binaire/Docker | Serveur + abonnement |
+| License / price | **AGPL v3, free** | MIT, freemium | GPL v3, free | GPL v3, free | ~€15/month |
+| Form | **Single Rust binary** (~15 MB) | ~1 GB OS image | ~1 GB OS image | Binary/Docker | Server + subscription |
 | NAS (SMB, UPnP, HTTP) | ✅ | ✅ | ✅ | ✅ | ⚠️ |
-| DAC bit-perfect | ✅ PCM DXD, **DSD256 (DoP)** | ✅ | ✅ | ⚠️ | ✅ |
-| Interface web mobile | ✅ style Spotify | ✅ | ✅ | ✅ | ✅ |
-| Apps mobiles natives | ✅ via **API OpenSubsonic** | ⚠️ payant | ⚠️ | ✅ | ✅ |
-| Mise à jour auto | ✅ | ⚠️ | ⚠️ | ✅ | ✅ |
-| Enregistrement radios web | ✅ (découpe auto) | ❌ | ❌ | ❌ | ❌ |
+| Bit-perfect DAC | ✅ PCM DXD, **DSD256 (DoP)** | ✅ | ✅ | ⚠️ | ✅ |
+| Mobile web interface | ✅ Spotify-like | ✅ | ✅ | ✅ | ✅ |
+| Native mobile apps | ✅ via **OpenSubsonic API** | ⚠️ paid | ⚠️ | ✅ | ✅ |
+| Automatic update | ✅ | ⚠️ | ⚠️ | ✅ | ✅ |
+| Web radio recording | ✅ (auto split) | ❌ | ❌ | ❌ | ❌ |
 
-Comparatif détaillé et FAQ (« alternative à Volumio », « serveur musique auto-hébergé ») :
-[**docs/alternatives.md**](docs/alternatives.md) (publié aussi sur le site GitHub Pages).
+Detailed comparison and FAQ ("alternative to Volumio", "self-hosted music server"):
+[**docs/en/alternatives.md**](docs/en/alternatives.md) (also published on the GitHub Pages site).
 
-## Plateformes
+## Platforms
 
-| Plateforme | Cible | Statut |
+| Platform | Target | Status |
 |---|---|---|
-| Raspberry Pi 4/5 (64 bits) | `aarch64-unknown-linux-gnu` | ✅ CI |
+| Raspberry Pi 4/5 (64-bit) | `aarch64-unknown-linux-gnu` | ✅ CI |
 | Linux x86_64 | `x86_64-unknown-linux-gnu` | ✅ CI |
 | macOS Intel / Apple Silicon | `x86_64-apple-darwin`, `aarch64-apple-darwin` | ✅ CI |
 | Windows x86_64 | `x86_64-pc-windows-msvc` | ✅ CI |
@@ -110,43 +112,43 @@ Comparatif détaillé et FAQ (« alternative à Volumio », « serveur musique a
 
 ```
 crates/
-├── auris/          binaire final (CLI : serve, update, audio-devices, version)
-├── auris-core/     modèles + erreurs
+├── auris/          final binary (CLI: serve, update, audio-devices, version)
+├── auris-core/     models + errors
 ├── auris-sources/  local, SMB (NAS), HTTP, UPnP/DLNA
-├── auris-player/   décodage PCM (symphonia) + DSD (DSF/DFF → DoP), sortie cpal
-├── auris-library/  index sled, scan, recherche, pochettes
-├── auris-web/      API REST + WebSocket + UI embarquée (rust-embed)
-└── auris-updater/  self-update depuis les releases GitHub
-ui/                 interface web (Vite + TypeScript), compilée puis embarquée dans le binaire
-docs/               spécifications, charte graphique, API, système de plugins, site vitrine
+├── auris-player/   PCM decoding (symphonia) + DSD (DSF/DFF → DoP), cpal output
+├── auris-library/  sled index, scan, search, covers
+├── auris-web/      REST API + WebSocket + embedded UI (rust-embed)
+└── auris-updater/  self-update from GitHub releases
+ui/                 web interface (Vite + TypeScript), built then embedded into the binary
+docs/               specifications, brand guidelines, API, plugin system, showcase site
 ```
 
-Un seul binaire = zéro dépendance externe à installer (hors bibliothèque système audio :
-`libasound2` sur Linux, présente par défaut sur Raspberry Pi OS).
+A single binary = zero external dependencies to install (apart from the system audio library:
+`libasound2` on Linux, present by default on Raspberry Pi OS).
 
 ## Documentation
 
-- [Spécifications techniques](docs/SPECIFICATIONS.md)
-- [Alternatives à Volumio, moOde, Navidrome, Roon — comparatif FR](docs/alternatives.md)
-- [Fonctionnalités (MoSCoW)](docs/FEATURES.md) et [user stories](docs/USER_STORIES.md)
-- [Charte graphique](docs/CHARTE_GRAPHIQUE.md)
-- [API REST v1 + WebSocket](docs/API.md)
-- [Build depuis les sources — cargo, nix, docker](docs/BUILD.md)
-- [Système de plugins communautaires](docs/PLUGIN_SYSTEM.md)
-- [Roadmap & jalons](docs/ROADMAP.md)
-- [Kanban (board projet)](docs/BOARD.md)
-- [Manifeste](MANIFESTO.md)
+- [Technical specifications](docs/en/SPECIFICATIONS.md)
+- [Alternatives to Volumio, moOde, Navidrome, Roon — comparison](docs/en/alternatives.md)
+- [Features (MoSCoW)](docs/en/FEATURES.md) and [user stories](docs/en/USER_STORIES.md)
+- [Brand guidelines](docs/en/CHARTE_GRAPHIQUE.md)
+- [REST API v1 + WebSocket](docs/en/API.md)
+- [Build from source — cargo, nix, docker](docs/en/BUILD.md)
+- [Community plugin system](docs/en/PLUGIN_SYSTEM.md)
+- [Roadmap & milestones](docs/en/ROADMAP.md)
+- [Kanban (project board)](docs/en/BOARD.md)
+- [Manifesto](MANIFESTO.md)
 
-## Contribuer
+## Contributing
 
-Voir [CONTRIBUTING.md](CONTRIBUTING.md) : commits conventionnels (vérifiés en CI par
-cocogitto), TDD (tests exigés avec le code), couverture minimale, revues de PR.
-Le board kanban et les labels sont décrits dans [docs/BOARD.md](docs/BOARD.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md): conventional commits (checked in CI by
+cocogitto), TDD (tests required with the code), minimum coverage, PR reviews.
+The kanban board and labels are described in [docs/en/BOARD.md](docs/en/BOARD.md).
 
-Code of conduct : [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
-Signaler un bug : [issue guidée](https://github.com/mjcc30/auris/issues/new?template=bug_report.yml) (ou bouton « Signaler un bug » dans Réglages) — voir [docs/BUG_REPORTING.md](docs/BUG_REPORTING.md).
-Signaler une faille : [SECURITY.md](SECURITY.md) (divulgation privée, pas d'issue publique).
+Code of conduct: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+Report a bug: [guided issue](https://github.com/mjcc30/auris/issues/new?template=bug_report.yml) (or the "Report a bug" button in Settings) — see [docs/en/BUG_REPORTING.md](docs/en/BUG_REPORTING.md).
+Report a vulnerability: [SECURITY.md](SECURITY.md) (private disclosure, no public issue).
 
-## Licence
+## License
 
-[AGPL v3](LICENSE) — © 2026 contributeurs Auris.
+[AGPL v3](LICENSE) — © 2026 Auris contributors.

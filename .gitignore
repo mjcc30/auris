@@ -32,3 +32,5 @@ ui/storybook-static/
 .vibe/memory/
 __pycache__/
 *.pyc
+# sortie mkdocs locale
+site/

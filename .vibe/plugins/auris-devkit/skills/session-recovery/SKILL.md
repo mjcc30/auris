@@ -24,7 +24,7 @@ git log --oneline -15
 2. `HANDOFF.md` (racine) — état courant : dernier commit de main, PRs
    ouvertes, tickets en pause + pourquoi, backlog, prochaine tâche, branches
    locales non pushées. **C'est le fichier le plus important.**
-3. `docs/adr/` — décisions structurantes.
+3. `docs/en/adr/` — décisions structurantes.
 4. Si `.vibe/tools/` existe : `python3 .vibe/tools/memory_search.py "<sujet>"`
    (index docs + issues + PRs + commits), `python3 .vibe/tools/memgraph.py --file <path>`.
 
