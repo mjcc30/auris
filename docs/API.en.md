@@ -1,0 +1,227 @@
+# REST API v1 + WebSocket — Auris
+
+Base: `http://<host>:3000`. All responses are JSON. Errors:
+`{"error": "<message>"}` with a 4xx/5xx HTTP code.
+
+## Player
+
+| Method | Route | Body | Description |
+|---|---|---|---|
+| GET | `/api/state` | — | full player state (`PlayerState`) |
+| POST | `/api/player/play` | `{uri}` or `{track_id}` or `{queue:[Track], index}` | play |
+| POST | `/api/player/pause` · `/resume` · `/stop` · `/next` · `/prev` | — | controls |
+| POST | `/api/player/seek` | `{secs: number}` | position |
+| POST | `/api/player/volume` | `{volume: 0-100}` | volume |
+| POST | `/api/player/mute` | `{muted: bool}` | mute |
+| POST | `/api/player/repeat` | `{mode: "off"|"all"|"one"}` | repeat |
+| POST | `/api/player/shuffle` | `{enabled: bool}` | shuffle |
+
+`PlayerState`:
+
+```json
+{
+  "status": "playing|paused|stopped",
+  "current": { "id": "...", "title": "...", "artist": "...", "album": "...",
+               "duration_secs": 245.3, "uri": "src://...", "format": {"kind":"pcm","sample_rate":96000,"bits":24,"channels":2}, ... },
+  "position_secs": 12.4, "duration_secs": 245.3,
+  "volume": 80, "muted": false, "repeat": "off", "shuffle": false,
+  "queue": [ /* Track[] */ ], "queue_index": 0,
+  "audio_device": "DAC USB", "current_format": {"kind":"dsd","sample_rate":5644800,"channels":2}
+}
+```
+
+## Queue
+
+| Method | Route | Description |
+|---|---|---|
+| GET | `/api/queue` | the queue |
+| POST | `/api/queue` | adds a `Track` |
+| POST | `/api/queue/add` | `{uri}` adds a file **or a whole folder** (`src://id/...`) |
+| DELETE | `/api/queue/{index}` | removes |
+| POST | `/api/queue/clear` | clears (and stops) |
+
+## Library
+
+| Method | Route | Description |
+|---|---|---|
+| GET | `/api/library/tracks` | all tracks |
+| GET | `/api/library/albums` | albums (+ `cover_url`) |
+| GET | `/api/library/albums/{id}` | `{album, tracks, cover_url}` |
+| GET | `/api/library/artists` | artists |
+| GET | `/api/library/artists/{id}` | `{artist, albums, tracks, cover_url}` — full artist page |
+| GET | `/api/library/search?q=...` | full-text search (title/artist/album/genre) over tracks |
+| GET | `/api/library/cover/{track_id}` | image (JPEG/PNG) |
+| GET | `/api/lyrics/{track_id}` | lyrics: `{source: "tag"|"lrclib"|"none", plain, synced: [[secs, line], ...]}` — embedded USLT/LYRICS (LRC) tag first, fallback [lrclib.net](https://lrclib.net); unknown track → 400 |
+| GET | `/api/infos/{track_id}` | now-playing info: metadata, `album_info`, `comment` (COMM tag) and the artist's Wikipedia `bio` (`bio_source`: `cache` sled / `wikipedia` / `none`); unknown track → 400 |
+| GET | `/api/library/albums/{id}/export` | exports the album as ZIP (tracks + covers) |
+| POST | `/api/library/scan` | `{source_id?}` starts a scan (all sources if omitted) |
+| GET | `/api/library/scan/status` | scan progress |
+
+## Sources & browsing
+
+| Method | Route | Description |
+|---|---|---|
+| GET | `/api/sources` | configured sources |
+| POST | `/api/sources` | adds a source (unique id required, else 400) |
+| DELETE | `/api/sources/{id}` | deletes |
+| PATCH | `/api/sources/{id}` | `{enabled}` enables/disables (persisted) |
+| PUT | `/api/sources/{id}` | replaces the source (body = full source, identical `id` required, else 400; persisted) |
+| GET | `/api/browse?uri=...` | folder contents (`src://id/...`, `upnp://...`, m3u URL) |
+| GET | `/api/browse/tree?uri=...` | **recursive** walk (audio files; a file = itself) |
+| GET | `/api/browse/cover?uri=...` | folder cover: the folder's `cover.jpg`/`folder.jpg`/…, else the embedded cover of the 1st audio file (404 if none) |
+| GET | `/api/usb/devices` | removable disks detected by the OS (`[{label, path}]`) |
+| GET | `/api/upnp/discover` | UPnP servers on the LAN |
+
+## Import / export & playlists
+
+| Method | Route | Description |
+|---|---|---|
+| POST | `/api/transfer/copy` | `{from, to}` copies a file/folder between sources (`src://a/x` → `src://b/y`) → `{files, bytes, dirs, errors}`; read-only destination or `..` path → 400 |
+| GET | `/api/export?uri=...&name=...` | exports a file/folder as **ZIP** (attachment) |
+| GET | `/api/playlists` | playlist list |
+| POST | `/api/playlists` | `{name, track_ids?}`; without `track_ids` = saves the current queue |
+| GET | `/api/playlists/{id}` | `{playlist, tracks}` (resolved tracks) |
+| DELETE | `/api/playlists/{id}` | deletes |
+| POST | `/api/playlists/{id}/play` | plays the playlist |
+
+Creating an SMB source:
+
+```json
+{ "name": "NAS", "kind": "smb", "host": "192.168.1.10", "share": "music",
+  "user": "...", "password": "...", "base_path": "" }
+```
+
+(`kind`: `local` `{path}` (folder, e.g. a mounted NTFS drive), `usb` `{path}` (removable stick/disk, writable), `smb` `{host,share,user,password,base_path?}` (NAS, writable), `radio` `{url}` (stream), `http` `{base_url?}`, `upnp` `{url}`.
+The `local`, `usb` and `smb` sources are **writable**: you can copy to them
+from any other source. `src://` URIs accept percent-encoding
+(`%20`) or raw spaces in the path.)
+
+## Audio & system
+
+| Method | Route | Description |
+|---|---|---|
+| GET | `/api/audio/devices` | DACs detected on **all** audio hosts (WASAPI/ALSA/CoreAudio…), deduplicated: a DAC hot-plugged appears without restarting (capabilities, rates, `is_default`) |
+| POST | `/api/audio/device` | `{name?}` selects the DAC — name validated against the real list (400 + list of names if unknown), switches playback to `local` mode and **persists** `audio_device` + `output_mode` in `config.toml` (`null` = OS default output) |
+| GET | `/api/system/info` | version, OS, uptime, counts |
+| GET | `/api/system/update` | last update check |
+| POST | `/api/system/update` | applies the update (restart required) |
+| GET | `/api/system/storage` | data-dir disk usage (`used/total/free_bytes`) |
+| GET | `/api/system/logs` | last 400 log lines (raw text, ANSI stripped) |
+| POST | `/api/system/reset` | factory reset: body `{"confirm":"RESET"}` (else 400) |
+| POST | `/api/system/reboot` | reboots the machine (403 if `power_control = false`) |
+| POST | `/api/system/shutdown` | shuts the machine down (403 if `power_control = false`) |
+
+## Settings (menu "Settings" à la Volumio Nova)
+
+| Method | Route | Description |
+|---|---|---|
+| GET | `/api/settings` | current settings (persisted in `config.toml`, `[settings]` section) |
+| PUT | `/api/settings` | replaces the settings (validated, 400 if invalid), hot-applied to the engine |
+
+Sections: `playback` (volume curve, `max_volume`, `volume_mode` software/disabled,
+gapless, resampling, `dsd_mode`, `sleep_timer` in minutes (one-shot, null = off),
+`wake_time` "HH:MM" local time (null = off), `eq`: parametric equalizer
+`{enabled, bands: [{freq_hz, gain_db}]}` 10 ISO bands 31 Hz – 16 kHz, ±20 dB),
+`appearance` (dark/light/system theme, `accent` `#RRGGBB`, `background`),
+`system` (`device_name`, `timezone`), `network` (`hostname`),
+`sources` (`metadata_discovery`). `PlayerState` also exposes `max_volume` and
+`volume_mode` so the UI hides the volume in bit-perfect mode.
+
+| Method | Route | Description |
+|---|---|---|
+| GET | `/api/alarms` | alarm state: `{sleep_timer, sleep_remaining_secs, wake_time}` |
+
+A background task (1 tick/s) applies the alarms: when the sleep timer expires,
+playback pauses (one-shot); at wake time, playback resumes
+(paused → resume, stopped → replay the queue). Both send an `alarm` WS event.
+The equalizer is applied in the audio callback (RBJ biquads, before the volume gain),
+on the local DAC as in "Play here", and hot-updates without a glitch.
+
+## "Play here" (browser output)
+
+| Method | Route | Description |
+|---|---|---|
+| POST | `/api/player/output` | `{ "mode": "local" \| "browser" }` — "Play here": the current browser becomes the audio output; the mode is **persistent** (`output_mode` in `config.toml`) |
+| WS | `/ws/audio` | binary stream: `audio_spec` text frame (JSON) then interleaved f32 LE PCM, post-gain (UI volume active) |
+
+`PlayerState.output_mode` = `"local"` or `"browser"`.
+
+## Share links (v0.6)
+
+| Method | Route | Description |
+|---|---|---|
+| GET | `/api/shares` | active links, each with its `url` (`/share/<token>`) |
+| POST | `/api/shares` | `{kind: "track"\|"album"\|"playlist", id, expires_in_secs?}` → 201 + link; unknown resource → 400 |
+| DELETE | `/api/shares/{token}` | revokes the link (404 if unknown) |
+| GET | `/api/public/shares/{token}` | public JSON: metadata + tracks with `stream_url` |
+| GET | `/share/{token}` | public mini HTML page à la Nova (built-in audio player, track list) |
+| GET | `/share/{token}/stream` | audio stream of a "track" link (Content-Type per extension) |
+| GET | `/share/{token}/stream/{track_id}` | stream of a track from an "album"/"playlist" link (404 if out of share) |
+
+Expired links are purged on read; the factory reset deletes them (stored in
+the library, sled tree `shares`). "Share" buttons: player bar (current
+track), album page, playlist detail; management in Settings > Sharing.
+
+## Subsonic API (server, v1 read-only — #79)
+
+`GET|POST /rest/{method}[.view]` — JSON responses `{"subsonic-response": {"status":"ok","version":"1.16.1", …}}`
+(`f=json` parameter; application errors in HTTP 200 + `status:"failed"`). Authentication
+accepted but ignored in v1 (`u`/`p`/`t`+`s`). Methods: `ping`, `getLicense`,
+`getMusicFolders`, `getScanStatus`, `getGenres`, `getArtists`, `getArtist`, `getAlbumList`,
+`getAlbumList2` (types `alphabeticalByName`, `alphabeticalByArtist`, `byGenre`, `recent`,
+`random`), `getAlbum`, `getSong`, `search3`, `getSongsByGenre`, `getPlaylists`, `getPlaylist`,
+`getNowPlaying`, `getCoverArt?id=<track_id>` (JPEG), `stream?id=<track_id>` (binary, `Range`
+supported → 206). Writing (scrobble, star, playlists) is refused in v1.
+
+```bash
+curl 'localhost:3000/rest/ping.view?f=json&u=me&p=secret'
+
+curl 'localhost:3000/rest/search3.view?f=json&query=daft&songCount=10'
+
+curl -o track.flac 'localhost:3000/rest/stream.view?f=json&id=<track_id>'
+```
+
+## MPD server (line protocol, dedicated port — #80)
+
+`TCP 0.0.0.0:6600` (config `mpd_port`, `0` = disabled) — subset of the
+MPD 0.24 protocol for third-party clients (Cantata, Mpdroid, MALP, mconnectHD…): greeting
+`OK MPD 0.24.0`, one command per line, `key: value` pairs terminated
+by `OK` (or `ACK [code@0] {cmd} msg`). Commands: `ping`, `close`, `commands`,
+`notcommands`, `tagtypes`, `urlhandlers`, `status`, `currentsong`, `stats`,
+`play [pos]`, `playid`, `pause [0|1]`, `stop`, `next`, `previous`, `seek`, `seekid`,
+`seekcur` (`+5`/`-5` relative — Home Assistant / Music Assistant, #110), `setvol`,
+`volume`, `repeat`, `random`, `single`, `consume`, `clear`, `add`, `addid`,
+`delete`, `deleteid`, `move`, `moveid`, `playlistinfo`, `plchanges`, `listplaylists`,
+`listplaylist`, `listplaylistinfo`, `load`, `lsinfo`, `list`, `find`, `search`,
+`outputs`, `enableoutput`, `disableoutput`, `toggleoutput`, `idle`, `noidle`
+(`idle` replies `OK` without push in v1). See [Home Assistant & Music Assistant](home-assistant.md).
+
+```bash
+printf 'status\nplaylistinfo\nplay 0\n' | nc <ip> 6600
+```
+
+## WebSocket `/ws`
+
+Upgrade connection → the UI immediately receives `{"type":"state","payload":{...}}`,
+then on every change:
+
+```json
+{"type": "state",  "payload": { /* PlayerState */ }}
+{"type": "queue",  "payload": [ /* Track[] */ ]}
+{"type": "error",  "payload": {"message": "..."}}
+{"type": "scan",   "payload": { /* ScanStatus */ }}
+```
+
+## Examples
+
+```bash
+# play a file from the NAS
+curl -X POST localhost:3000/api/player/play -d '{"uri":"src://<source_id>/Flac/album/track01.flac"}' -H 'Content-Type: application/json'
+
+# set the volume
+curl -X POST localhost:3000/api/player/volume -d '{"volume": 65}' -H 'Content-Type: application/json'
+
+# add a NAS
+curl -X POST localhost:3000/api/sources -H 'Content-Type: application/json' -d \
+  '{"name":"NAS","kind":"smb","host":"192.168.1.10","share":"music","user":"u","password":"p","base_path":""}'
+```
