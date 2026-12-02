@@ -6,6 +6,13 @@ session). Ainsi, même si la session est perdue (compaction, crash, nouvelle
 session ouverte ailleurs), l'état du projet se récupère avec `git pull` + ce
 fichier — sans dépendre de la mémoire de l'agent.
 
+## État au 2026-12-02 (nuit) — main = `b4aaf96`
+
+- Depuis 223759d : PR #255 (`e1cc540`, capture mobile supprimée du README + quick start Docker), PR #256 (`389962f`, fix docker : plus de mount cache sur /build/target — les runs CI 18aaa7b/223759d/7521251/e1cc540 échouaient avec `COPY --from=builder /build/target/release/auris: not found` à cause du cache-hit ; seuls registry+git restent montés), PR #257 (`b4aaf96`, fix rendu du bloc Docker dans le README : fence + continuations).
+- Docker local : `docker builder prune` fait (cache empoisonné par un build racé), rebuild propre en cours au moment du log. CI docker pour 389962f/b4aaf96 in_progress — à vérifier : ce sont eux qui valident le fix avec le cache GHA.
+- #252 Telegram fermée wontfix (hors scope, décision owner). #254 = bruit release.yml (runs failure 0 job à chaque push). Bugs ouverts : #244-#251.
+- main poussé sur GitHub + GitLab à chaque merge. Prochaine session : vérifier runs docker 389962f/b4aaf96, puis #248 (perf UI) et #245 (radio HLS) en priorité.
+
 ## État au 2026-12-02 (soir) — main = `223759d`
 
 - Merges : PR #243 (`18aaa7b`, Dockerfile label OCI `org.opencontainers.image.revision` via `GIT_REV` + caches BuildKit cargo, docker.yml passe le sha en CI, doc BUILD en/fr ; boucle locale testable : `docker build --build-arg GIT_REV=$(git rev-parse HEAD) -t auris:local .` puis `docker inspect` pour lire le commit) et PR #253 (`223759d`, **#234 fermée** : docs en dossiers `docs/en/` (primaire, servi à la racine) + `docs/fr/` (servi sous `/fr/`) via mkdocs-static-i18n 1.3.1 `docs_structure: folder` pinné dans pages.yml ; racine = 1 fichier EN par doc, miroirs FR dans `docs/fr/` exclus du site Pages ; `mkdocs build --strict` vert en local ; `site/` gitignoré).
