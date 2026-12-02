@@ -91,7 +91,7 @@ Pour vérifier le commit embarqué dans une image (build local avec `GIT_REV`, o
 CI qui reçoit `${{ github.sha }}`) :
 `docker inspect <image> --format '{{index .Config.Labels "org.opencontainers.image.revision"}}'`
 — à comparer avec `git rev-parse HEAD`. Les rebuilds locaux sont accélérés par les
-caches BuildKit (`/usr/local/cargo`, `/build/target`).
+caches BuildKit (`/usr/local/cargo/registry`, `/build/target`).
 Notes : `ui/dist` est commité donc le build Docker n'a pas besoin de Node ;
 `/dev/snd` sert au DAC hôte (lecture bit-perfect ALSA), facultatif ;
 `AURIS_AUTO_UPDATE=false` dans le conteneur (les mises à jour se font en
