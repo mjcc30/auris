@@ -275,16 +275,16 @@ def check_docker() -> None:
 
 
 def check_docs() -> None:
-    p = ROOT / "docs/install.md"
+    p = ROOT / "docs/en/install.md"  # docs restructured in #253: EN primary at docs/en/
     if not p.exists():
-        err("docs/install.md manquant")
+        err("docs/en/install.md manquant")
         return
     src = p.read_text(encoding="utf-8").lower()
     for token in ("install.sh", ".deb", ".rpm", "brew", "winget", "img", ".exe", "flatpak", "nix", "docker", "casaos", "yunohost", "umbrel"):
         if token not in src:
-            err(f"docs/install.md: méthode d'installation non documentée: {token}")
+            err(f"docs/en/install.md: undocumented install method: {token}")
     if not errors:
-        ok("docs/install.md: toutes les méthodes documentées")
+        ok("docs/en/install.md: all install methods documented")
 
 
 def main() -> int:

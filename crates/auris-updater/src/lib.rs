@@ -147,7 +147,7 @@ impl Updater {
         Ok(rel)
     }
 
-    /// Label « nightly-<sha8> » a partir du corps de release (`commit: <sha>`).
+    /// Label `nightly-<sha8>` from the release body (`commit: <sha>`).
     fn nightly_label(rel: &serde_json::Value) -> String {
         let sha = rel["body"]
             .as_str()

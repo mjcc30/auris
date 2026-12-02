@@ -43,7 +43,7 @@ pub struct SignalPath {
     pub eq_enabled: bool,
     /// Bandes non plates uniquement.
     pub eq_bands: Vec<EqBand>,
-    /// Étape DSP : « CamillaDSP (<profil>) » si le traitement est délégué (#82),
+    /// DSP step: CamillaDSP with the given profile if processing is delegated (#82),
     /// sinon « interne » (EQ + loudness maison).
     pub dsp: String,
     pub crossfade_secs: f64,
