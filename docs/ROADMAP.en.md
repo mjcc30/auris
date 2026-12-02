@@ -1,0 +1,161 @@
+# Roadmap — Auris
+
+GitHub milestones + kanban board: https://github.com/users/mjcc30/projects/2
+
+## Deliveries — chronological order (oldest to newest)
+
+Actual history of what has shipped (commit + ticket), for reference.
+
+- **11/24** — `7223ad3` foundations + Auris engine (Rust workspace, PCM/DSD playback, web API, embedded UI, auto-update) · `cbe1ba0` multiple sources (USB/SMB/local/radio), tree view, ZIP import/export, playlists (#4, #5) · `4f076af` Nova-style UI compliant with the brand guidelines + source editing
+- **11/25** — `26c8e96` Settings menu à la Volumio Nova (v0.5, #18) · `92c069b` "Play here": the browser becomes the audio output (#19) · `8fa6717` public share links `/share/<token>` · `8d738ca` sleep timer + wake-up + 10-band EQ · `1221c75` hot-plug DAC, "Play here" without a DAC, Browse covers, global search, artist page · `2183516` Volumio 4.245 parity spec → tickets #34–#46 · `e365358` "now playing" panel (Cover / Info / Lyrics) · `30c0346` ffmpeg fallback (Opus, WMA, APE, TTA…) + WavPack/CAF
+- **11/26** — `5938a4b` + `c76a7fb` transparent DoP + WASAPI exclusive bit-perfect (Windows) · `40750fe` Browse à la Volumio (single click, ⋮ menu, recursive play) · `98cff98` web radios: endless playback, favorites, ICY metadata (#36) · `b3f6092` Radios tab à la Volumio, tiles + radio-browser.info (#67)
+- **11/27** — `a72ccec` Nova-style home (rails, facets, enriched artist page #41) · `8e9cb54` i18n + community theme/language packs · `e07af3b` favorites (#68) · `c6d3aff` listening history (#69) · `a9d3359` "Pin anything" pinning (#70) · `8287980` Nova-style grouped search (#71) · `884e4a9` accent presets + light theme (#72) · `c1cee1d` extended album credits (#73) · `0d17ecd` library stats (#74) · `4ac73e9` Signal path à la Roon (#77) · `31fcd2b` Volumio-style REST API v1 `/api/v1` (#76) · `d9c415c` line-in source (#75) · `100a3f5` editorial radios + artist radio (#78) · `22536cf` community packs in the UI · `21c15d4` RSS/iTunes podcasts (#81) · `e131a3d` multi-source semantic super search (#38) · `824af19` HDMI "from afar" display (#42) · `e12c47c` Settings→Network page (#44) · `465e057` LAN multiroom / grouping (#23) · `eccecf7` Auris advertised as a DLNA speaker (#35) · `024f9f0` full UPnP/DLNA source (#11) · `7804f49` Last.fm + MusicBrainz page (#26) · `436e903` crossfade + gapless preload (#37) · `6bf9aab` R128 loudness normalization (#37) · `c267574` config backup/restore ZIP + WebDAV (#40) · `5fbaf49` community plugins v1 (#8) · `5de16bb` CD rip via whipper (#27) · `6cba834` Spotify Connect via librespot (#24) · `31a0c0e` + `50c388a` Qobuz + Tidal sources (#25) · `032458b` Volumio socket.io compatibility (#45) · `68ed582` turnkey packaging (.deb/.rpm/brew/winget/Inno/flatpak/nix) + disk images (#12, #46) · `dafcb22` CamillaDSP bridge (#82) · `65668bb` Internet Archive + Deezer previews sources (#84, #85) · `be51a95` Subsonic API `/rest` (#79) · `73bacab` MPD server port 6600 (#80) · `87dfcf8` Jamendo CC source (#86) · `895ef5c` YouTube source via yt-dlp (#87)
+- **11/28** — `09e18b2` K7-style radio recording, auto split per ICY title (#101) · `888ce1a` Roon-style artist page: MusicBrainz + Wikipedia + gallery (#102) · `bbbb689` extended OpenSubsonic: scrobble, star, getStarred2, getRandomSongs (#103) · `ee339f3` FR comparison "alternatives to Volumio/moOde/Navidrome/Roon" + SEO README (#104) · `e0e2d3b` Instant Mix from a track/album/artist (#105) · `067b282` "track first" workflow: ⋮ menu per track, auto queue, reorderable playlists (#106) · `629e39d` offline PWA: SWR covers, cached state, offline banner (#107) · `3d69e94` self-hosted ListenBrainz scrobbling + listening stats by period (#108) · `98a6e5f` official GHCR Docker image + CasaOS + Yunohost (#109) · `9b46a46` MPD server for Home Assistant / Music Assistant + doc (#110) · `cf93957` SEO: positioning of the name "auris" (#111) · `52cf6de` WCAG accessibility + i18n audit (#112) · `68d97e3` installable PWA + full Media Session (#95) · `7edf262` GPIO buttons + lircd IR remote (#43)
+
+## v0.1.0 — MVP (2026-12-31)
+
+Single binary, local PCM playback, embedded Spotify-like web UI,
+REST API v1 + WS, CLI, full CI (fmt/clippy/tests/coverage/commits).
+*Exit: `cargo build --release` produces a working binary on 5 targets.*
+
+## v0.2.0 — NAS & library (2027-01-31)
+
+SMB/UPnP/HTTP sources, scan + index + search + covers,
+source management in the UI.
+*Exit: playback from a Synology/QNAP NAS without advanced manual configuration.*
+
+## v0.3.0 — Audiophile audio (2027-02-28)
+
+DSD64–256 via DoP, gapless, DAC selection, quality badges.
+*Exit: DSD256 played bit-perfect on a DoP-compatible DAC.*
+
+## v0.4.0 — Community plugins v1 (2027-03-31)
+
+Manifest + JSON-RPC stdio protocol, `auris-plugins` registry, management
+UI, Rust SDK + Python/Go examples.
+*Exit: a third-party plugin installed and working in < 5 min.*
+
+## v1.0.0 — Stable (2027-04-30)
+
+Auto-update, turnkey install (install.sh RPi/systemd, brew, winget),
+showcase site + doc on GitHub Pages (auris.audio domain), optional access
+token, fr/en i18n, audited AA accessibility.
+*Exit: public 1.0, announcements, official packages.*
+
+## v0.5.0 — Settings à la Nova (2027-06-30)
+
+Parity with the **Settings** menu of Volumio Nova, implemented in-house:
+
+- **Playback**: volume curve (logarithmic/natural), max volume, volume
+  mode (software / hardware / bit-perfect disabled), resampling (off by default,
+  soxr option), DSD mode (DoP / PCM), gapless on/off, ALSA mixer control.
+- **Appearance**: dark / light / system theme, accent color, wallpaper,
+  fr/en language, HDMI "display mode" (cover + time readable from afar).
+- **Network**: hostname, static IP (Linux), WiFi hotspot mode (Linux), proxy.
+- **System**: device name, update (already done), reboot / shutdown,
+  downloadable logs, factory reset, storage usage, timezone.
+- **Sources**: the toggles of Nova's Sources page (metadata, CD rip,
+  digital inputs, Connect) — the sources themselves are already there.
+- Settings page with **settings search** (like Nova: type "volume" →
+  the direct setting).
+
+*Exit: complete, persisted, searchable Settings menu.*
+
+## v0.6.0 — Open equivalents of Premium features (2027-08-31)
+
+AGPL constraint: no DRM or licensed API — only open protocols or community
+integrations with a user account:
+
+- **"Play here" (done)**: pseudo "Browser" output — decoded PCM f32 streamed as
+  binary over `/ws/audio`, played in WebAudio on the UI side; popup à la Manifest
+  (Play here / Group / Cast / Other devices).
+- **Share links (done)**: `POST /api/shares` creates a public
+  `/share/<token>` link (track / album / playlist) with mini HTML page + audio
+  stream (`/share/<token>/stream[/<track_id>]`), revocation and expiration; "Share"
+  buttons (player bar, album, playlist) + management in Settings > Sharing.
+- "1st party" plugins: Last.fm (scrobble + "like"), Spotify Connect
+  (librespot, MIT), AirPlay, Roon Ready (RAAT), Chromecast, Tidal/Qobuz via their
+  public community APIs (user subscription required).
+- Synchronized multiroom (SnapCast-style) between several Auris instances.
+- "Super search": simultaneous search across all sources + services.
+- Endless radio playback, config backup/restore (local ZIP or WebDAV).
+- CD ripping (via `whipper`/AccurateRip on Linux), credits/metadata (MusicBrainz).
+- **Sleep timer / wake-up + equalizer (done)**: one-shot timer (auto-pause),
+  "HH:MM" wake-up in local time, `GET /api/alarms`; 10-band RBJ biquad EQ hot-applied
+  (DAC + browser), settings in `playback.sleep_timer` / `playback.wake_time`
+  / `playback.eq`.
+
+*Exit: a working plugin ecosystem + basic multiroom.*
+
+## v0.7.0 — Podcasts & editorial (tagged)
+
+- Podcast subscriptions (RSS), episodes, playback in the queue, dedicated page.
+- Web radios: endless playback, search, favorites.
+- Volumio-style REST API v1 (`/api/v1/*`, #76) for third-party apps.
+
+## v0.8.0 — Free account-less sources (tagged)
+
+- **Internet Archive** (#84): popular, recent additions, search, direct playback.
+- **Deezer 30 s previews** (#85): chart + search via keyless API.
+- Auto-add of both sources on new installs.
+
+## v0.9.0 — Beta: all remaining backlog (in progress)
+
+**Versioning policy**: no `v0.9.x` tag is cut — **v0.9.0 is the beta
+release** (GitHub milestone "v0.9.0 - Beta") that ships everything left in the backlog;
+**v1.0.0 is reserved for final verification after beta testing** (tag cut
+only when everything is validated).
+
+Shipped in this beta:
+
+- **Subsonic server API v1 read-only** (#79) on `/rest/*`: ping, artists,
+  albums, search3, playlists, coverArt, stream (Range/206) — DSub, Ultrasonic,
+  Strawberry… connect to Auris like to a personal server.
+- **MPD server v1** (#80) on a dedicated TCP port (`mpd_port`, default 6600): ~40 commands
+  (play/pause/stop/seek/setvol/playlistinfo/add/lsinfo/search/outputs…) — Cantata,
+  Mpdroid, MALP, mconnectHD… drive Auris.
+- **Jamendo source** (#86) `kind = "jamendo"`: full Creative Commons music via the
+  v3.0 API (`client_id` free, developer.jamendo.com) —
+  search + tracks of the month; without `client_id` the source stays disabled
+  with a clear message. Added disabled by default, "Jamendo (CC)" tab
+  in the source form.
+- **YouTube source via yt-dlp** (#87) `kind = "youtube"`: trends + `ytsearch:`
+  search + `bestaudio` playback, without a Google account (public content).
+  `yt-dlp` binary resolved via `AURIS_YTDLP` then PATH; clear message if
+  missing. Auto-added enabled; installed by `install.sh` on Linux.
+- **Volumio socket.io API v1.7.4** (#45): Engine.IO v3 EIO=3 compatibility (polling +
+  websocket) — getState/getQueue/play/seek/setVolume/repeat/shuffle/queue… and push
+  `pushState`/`pushQueue`; verified live.
+- **CamillaDSP bridge** (#82): probes and drives a CamillaDSP instance over its
+  websocket (`GetVersion`/`GetStatus`/`GetConfigNames`/`SetConfigName`); delegates
+  processing (FIR/convolution) by routing the stream to the capture device
+  (loopback mode) or a FIFO (pipe mode, PCM f32le), with fallback to the
+  internal DSP if the instance is unreachable. UI: "CamillaDSP" card in
+  Settings (mode, ws URL, capture, profile selector, status) + DSP stage in
+  the Signal Path. API: `/api/camilla/status|profile|refresh`.
+- **Complete turnkey packaging** (#12): `install.sh`/`uninstall.sh` (RPi + systemd),
+  `.deb` (amd64/arm64) and `.rpm` (x86_64/aarch64) packages published on every release with
+  `checksums.txt` and `.sha256`, optional GPG signature (secrets), Homebrew formula
+  (`packaging/brew/auris.rb` + tap `mjcc30/homebrew-auris`), winget manifest
+  (`packaging/winget/mjcc30.Auris.yaml` → PR `microsoft/winget-pkgs`), Windows `.exe`
+  installer (Inno Setup), Flatpak bundle, Nix flake, auto-update scripts
+  (`update-formula.py`, `update-manifest.py`, `update-spec.py`, `update-iss.py`,
+  `update-flatpak.py`, `update-nix.py`), lint `packaging/lint.py` in CI.
+- **Ready-to-flash disk images** (#46): `packaging/image/build-image.sh` + workflow
+  `image.yml` — validated in CI (run of 2026-11-27): `auris-pc-v0.8.0.img.xz` (bootable Debian x86_64)
+  and `auris-rpi-v0.8.0.img.xz` (Raspberry Pi OS Lite arm64, ssh on first boot),
+  published with `.sha256` on the release.
+- Side note: **YouTube Music plugin (Google account + cookies)** in a separate
+  plugin repo (category `source`, manifest `auris-plugin.toml`) — see dedicated issue.
+
+Remaining open backlog (milestone v0.9.0): **#24 Spotify Connect** and
+**#25 Tidal & Qobuz** (code delivered, validation with a real account required),
+**#28 Cast** (Chromecast/AirPlay), **#34 Bluetooth output** (hardware required),
+**#83 Qobuz editorial** (blocked on #25), **#88 YT Music plugin**.
+See the chronological history at the top of this page for what has already shipped.
+
+## Beyond (ideas, not planned)
+
+- v1.1: native DSD (Windows ASIO, ALSA DSD), auto-restart after update,
+  UI plugins (sandboxed iframe), equalizer via plugin, native mobile app.
+- v1.2: synchronized multiroom, chromecast/airplay via output plugins.
