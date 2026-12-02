@@ -14,9 +14,10 @@
   --accent: #1ed760;
   --accent-dark: #1db954;
   --accent-ink: var(--accent);
-  --dsd: #e91429;
+  --on-accent: #000000;
+  --dsd: #ff4757;
   --hires: #d4af37;
-  --error: #e22134;
+  --error: #ff6b6b;
   --sidebar-w: 280px;
   --player-h: 90px;
   --radius: 8px;
@@ -143,7 +144,7 @@ label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-w
   display: inline-flex; align-items: center; gap: 8px;
   height: 40px; padding: 0 20px;
   border-radius: 500px; border: none;
-  background: var(--accent); color: #000000;
+  background: var(--accent); color: var(--on-accent);
   font-weight: 700; font-size: 14px;
   transition: transform var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease);
 }
@@ -249,7 +250,7 @@ h1 .pin-btn { vertical-align: middle; margin-left: 6px; background: transparent;
 }
 .chip-btn { cursor: pointer; font-family: inherit; }
 .chip-btn:hover { border-color: var(--accent); color: var(--text); }
-.chip-btn.active { background: var(--accent); border-color: var(--accent); color: #000; }
+.chip-btn.active { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .bio { color: var(--text-dim); font-size: 14px; line-height: 1.6; max-width: 720px; white-space: pre-wrap; }
 
 .swatches { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
@@ -676,6 +677,12 @@ h1 .pin-btn { vertical-align: middle; margin-left: 6px; background: transparent;
   --border-strong: #c8c8c8;
   --row-hover: #e8e8e8;
   --hover: rgba(0, 0, 0, 0.08);
+  --accent: #166534;
+  --accent-dark: #14532d;
+  --accent-ink: var(--accent);
+  --on-accent: #ffffff;
+  --hires: #8a6d1f;
+  --error: #c81e2b;
   --text: #121212;
   --text-dim: #5a5a5a;
   --shadow-card: 0 8px 24px rgba(0, 0, 0, 0.12);
