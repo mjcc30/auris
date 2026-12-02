@@ -1,0 +1,82 @@
+# Packaging & distribution
+
+Auris is distributed in several forms, all built from the same
+release binaries (assets `auris-<target>`):
+
+| Method | File / location | Built by |
+|---|---|---|
+| One-liner script (RPi/Linux/macOS) | `install.sh` / `uninstall.sh` (repo root) | — (downloads the release) |
+| `.deb` package (amd64, arm64) | `deb` job of `.github/workflows/release.yml` | CI |
+| `.rpm` package (x86_64, aarch64) | `packaging/rpm/auris.spec` + `rpm` job | CI (`rpmbuild`) |
+| Windows `.exe` installer (x64) | `packaging/windows/auris.iss` + `installer-win` job | CI (Inno Setup) |
+| Homebrew formula (macOS arm64) | `packaging/brew/auris.rb` | manual / tap `mjcc30/homebrew-auris` |
+| winget manifest (Windows x64) | `packaging/winget/mjcc30.Auris.yaml` | PR to `microsoft/winget-pkgs` |
+| Flatpak bundle (x86_64) | `packaging/flatpak/audio.auris.Auris.yml` + `flatpak` job | CI (`flatpak-builder`); Flathub via a dedicated PR |
+| Nix package (linux x86_64/aarch64, darwin arm64) | `packaging/nix/flake.nix` | validated in CI (`nix` job), client-side build |
+| Docker image (amd64, arm64) → GHCR | `Dockerfile` + `docker-compose.yml` + workflow `.github/workflows/docker.yml` | CI (`docker.yml`, on release / tag `v*.*.*`) |
+| CasaOS app (custom) | `packaging/casaos/docker-compose.yml` | — (deploys the GHCR image) |
+| Yunohost package (schema v2) | `packaging/yunohost/` (manifest + scripts + nginx conf) | manual (release binary) |
+| Disk images (PC x86_64, RPi arm64) | `packaging/image/build-image.sh` | workflow `.github/workflows/image.yml` |
+
+## Release cycle
+
+1. Push a `vX.Y.Z` tag → `release.yml` builds the binaries (Linux gnu x86_64/aarch64,
+   macOS arm64, Windows x64), the `.deb`/`.rpm` packages, and `checksums.txt` ;
+   `docker.yml` publishes the `ghcr.io/mjcc30/auris` image (amd64 + arm64) in parallel.
+2. `image.yml` (manual or weekly) builds the disk images and attaches them to the release.
+3. Update the external package managers:
+
+```bash
+python3 packaging/brew/update-formula.py vX.Y.Z     # updates version/url/sha256 of the formula
+python3 packaging/winget/update-manifest.py vX.Y.Z  # same for the winget manifest
+python3 packaging/rpm/update-spec.py vX.Y.Z         # same for the RPM spec (also used in CI)
+python3 packaging/windows/update-iss.py vX.Y.Z      # same for the Inno Setup installer
+python3 packaging/flatpak/update-flatpak.py vX.Y.Z  # same for the flatpak-builder manifest
+python3 packaging/nix/update-nix.py vX.Y.Z          # same for the Nix flake (3 assets)
+```
+
+4. Open the external PRs:
+   - Homebrew: `gh repo create mjcc30/homebrew-auris --public` (once), then copy
+     `packaging/brew/auris.rb` into `Formula/auris.rb` of the tap.
+   - winget: PR on `microsoft/winget-pkgs`, branch `mjcc30.Auris-<version>`, file in
+     `manifests/m/mjcc30/Auris/<version>/mjcc30.Auris.yaml`, validated with `winget validate`.
+
+## GPG signing (optional)
+
+If the `GPG_PRIVATE_KEY` and `GPG_PASSPHRASE` secrets are set on the repository, the
+`release` job signs each `.deb`/`.rpm` (`.asc`) at publication. Without the secret, the
+packages are published unsigned; integrity is still ensured by `checksums.txt` / the `.sha256` files.
+
+## Local lint
+
+```bash
+python3 packaging/lint.py   # checks bash scripts, formula, manifest, spec, workflows, docs
+```
+
+The CI `packaging-lint` job runs this script on every push/PR.
+
+## Docker, CasaOS & Yunohost
+
+- **Docker image**: `docker.yml` builds and pushes `ghcr.io/mjcc30/auris` on every
+  published release or `v*.*.*` tag (manual trigger possible). The `Dockerfile`
+  is multi-stage (`rust:1-bookworm` → `debian:bookworm-slim`, `libasound2` +
+  `ffmpeg` at runtime); since the `ui/dist` UI is committed, no Node is required
+  in the build. `docker-compose.yml` (root) is the typical example (volume
+  `./data:/data`, music in `:ro`, `devices: [/dev/snd]`, port 3000).
+- **CasaOS**: `packaging/casaos/docker-compose.yml` is a custom CasaOS app
+  (labels `x-casaos`: title/description/icon/port_map) that deploys the GHCR image.
+- **Yunohost**: `packaging/yunohost/` is a schema v2 package that deploys the GitHub
+  release binary (`/opt/auris`), with a systemd service on `127.0.0.1` and the
+  Yunohost nginx reverse proxy (WebSocket). ⚠️ on every release:
+  bump `version` and the amd64/arm64 `sha256` of `[resources.sources.main]` in
+  `manifest.toml` (`curl -sL <asset-url> | sha256sum`).
+
+## Disk images (manual build)
+
+On a root Linux x86_64 host:
+
+```bash
+sudo apt install debootstrap parted kpartx qemu-user-static xz-utils
+sudo ./packaging/image/build-image.sh pc  v0.8.0    # -> auris-pc-v0.8.0.img (+ .sha256)
+sudo ./packaging/image/build-image.sh rpi v0.8.0    # -> auris-rpi-v0.8.0.img (+ .sha256)
+```
