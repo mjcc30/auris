@@ -2,11 +2,16 @@
   "version": 1,
   "note": "cargo-mutants score baseline (#258). Regenerate locally with: python3 tools/mutants-ratchet.py --out <mutants.out>... --write",
   "overall": {
-    "caught": 33,
-    "missed": 9,
+    "caught": 61,
+    "missed": 65,
     "other": 5
   },
   "packages": {
+    "auris": {
+      "caught": 28,
+      "missed": 56,
+      "other": 0
+    },
     "auris-plugins": {
       "caught": 33,
       "missed": 9,
