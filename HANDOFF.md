@@ -6,6 +6,15 @@ session). Thus, even if the session is lost (compaction, crash, new
 session opened elsewhere), the project state is recovered with `git pull` + this
 file — without relying on the agent's memory.
 
+## State as of 2026-12-03 (night) — main = `5318c4d`
+
+- Merged since last entry: PR #267 (`bd025a0`, #244 closed), PR #261 (`903c072`, auris-core comments EN), PR #271 (`63d96f4`, mutants.yml tolerates cargo-mutants exit 3 = timeouts in scoped+full jobs — timeouts count as "other" in the ratchet, which stays the guard; #268/#269 had failed on exit 3 before the ratchet even ran), PR #272 (`5318c4d`, #250 closed — tools/smoke_sources.py + smoke.yml weekly/dispatch network smoke, continue-on-error + report artifact).
+- Open PRs: #268 (fix/youtube-root-browse-247, #247 — root browse via AURIS_YT_ROOT/ytsearch + url/ path), #269 (fix/hls-radio-ffprobe-245, #245 — SharedReader.source_url/is_live, ffprobe/ffmpeg read the URL directly with -allowed_extensions ALL + browser UA; tests job failed once flaky `queue_add_title_fourni_garde_le_nom_145`, retried via API, passes 3/3 locally), #270 (fix/archive-cover-cache-246, #246 — SourceBackend::cover_url hook + archive services/img + metadata disk cache; also fixes the /api/browse/cover per-item metadata storm), #273 (feat/jamendo-explore-249, #249 — explore tree albums/artists/genres/playlists/latest + cover_url via API image, cache.rs; based on #270's branch, REBASE onto main after #270 merges). All rebased onto 63d96f4; mutants jobs running (long, up to 150 min).
+- Merge gate: poll ALL_GREEN → squash PUT (scripts in ~/GitHub/tmp/mergeNNN.py) → reset main → push gitlab. #244/#250 closed+status/done by merge scripts.
+- Local mutrun for mutants baseline (sources/player/web/updater) still pending — NEVER while editing/rebasing crate files. Script /c/tmp/mutrun.sh, cargo-mutants in /c/tmp/cm.
+- #254 (release.yml phantom) left open, documented. #248 (UI perf) not started — needs React Profiler/network measurement first.
+- Next: merge #268/#269/#270 when green, rebase+merge #273, then #248, then mutrun baselines, then refactor #258 crate-by-crate (auris-sources next: comments EN + structure, baseline ratchet regen).
+
 ## State as of 2026-12-03 (late night) — main = `903c072`
 
 - Merged this session: PR #262 (`41a0f5a`, fix/ci-green-jobs — posix keys in comment-lang-baseline.json + lint-comments-en.py, packaging/lint.py → docs/en/install.md, rustdoc -D warnings doc-comment fixes, mutants scoped job skips comment-only crate diffs), PR #267 (`bd025a0`, #244 closed — sidebar version badge ellipsis + tooltip + Playwright test at 200px), PR #261 (`903c072`, #258 — all auris-core comments translated to English, baseline regenerated 2020→1779 flagged lines, ratchet holds; conflicts on settings.rs + baseline resolved during rebase: kept the EN translation + backticked last.fm URL).
