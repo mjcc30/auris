@@ -113,7 +113,8 @@ label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-w
 .dot.slow { background: #f5a524; }
 .dot.off { opacity: 0.45; }
 .form-error { color: #ff8a8a; background: rgba(229, 72, 77, 0.12); border: 1px solid rgba(229, 72, 77, 0.45); padding: 8px 12px; border-radius: 8px; font-size: 13px; margin: 4px 0 12px; }
-.sysinfo { margin-top: auto; padding: 14px 12px 6px; color: var(--text-dim); font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
+.sysinfo { margin-top: auto; padding: 14px 12px 6px; color: var(--text-dim); font-size: 11px; overflow: hidden; }
+.sysinfo .ver { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ---------- Barre supérieure ---------- */
 
