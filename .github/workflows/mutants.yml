@@ -93,6 +93,15 @@ jobs:
             ARGS="--workspace" # dependency change: full workspace
           else
             for c in $CRATES; do ARGS="$ARGS -p $c"; done
+            # crate diffs that are comment-only (///, //!, //, /* */) cannot change the
+            # mutation score -> skip the job (a full crate run can exceed the 150 min timeout)
+            if [ -n "$CRATES" ]; then
+              CODELINES=$(git diff --unified=0 "$RANGE" -- crates/ | grep -E "^[+-]" | grep -vE "^(\+\+\+|---)" | grep -vE "^[+-]\s*(//|/\*|\*)" || true)
+              if [ -z "$CODELINES" ]; then
+                ARGS=""
+                echo "crates modifiés en commentaires uniquement — mutants ignoré"
+              fi
+            fi
           fi
           if [ -z "$ARGS" ]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"

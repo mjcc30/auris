@@ -1,4 +1,4 @@
-//! Mini client HTTP/1.1 synchrone sur TcpStream (LAN uniquement, http://).
+//! Minimal synchronous HTTP/1.1 client over TcpStream (LAN only, `http://`).
 //! Supporte Content-Length, chunked, et l'en-tete Range (lectures par plages).
 
 use std::io::{Read, Write};

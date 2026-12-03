@@ -2111,7 +2111,7 @@ async fn get_export(
 struct WebdavBody {
     /// URL de base WebDAV (backup) ou URL complete du fichier (restore).
     url: String,
-    /// Nom du fichier pour l'envoi WebDAV (defaut: auris-backup-<ts>.zip).
+    /// File name for the WebDAV upload (default: `auris-backup-<ts>.zip`).
     #[serde(default)]
     name: Option<String>,
     #[serde(default)]
