@@ -12,7 +12,8 @@
 //! - `GET /v3.0/tracks/?id=<id>` renvoie **0 résultat** → le bon paramètre est
 //!   `trackid=<id>` (champ `audio` du 1er résultat).
 //!
-//! - Racine : derniers titres `GET /v3.0/tracks/?format=json&limit=50`
+//! - Racine : dossiers `albums/` `artists/` `genres/` `playlists/` `latest/`
+//!   (browse tree like jamendo.com/explore, #249)
 //! - Recherche : `search/<q>` → artists/albums `namesearch` puis leurs pistes
 //! - Lecture : `track/<id>` -> `GET /v3.0/tracks/?trackid=<id>&limit=1` -> `audio`
 //!   (flux MP3 complet, lisible via le lecteur HTTP seekable).
@@ -171,6 +172,49 @@ fn album_tracks_url(album_id: &str) -> String {
     )
 }
 
+// --- Explore browsing (#249): albums / artists / genres / playlists ---
+
+/// Album listing (dirs `album/<id>`).
+fn albums_url() -> String {
+    format!("{API}/albums/?format=json&limit=50")
+}
+
+/// Artist listing (dirs `artist/<id>`).
+fn artists_url() -> String {
+    format!("{API}/artists/?format=json&limit=50")
+}
+
+/// Tag/genre listing (dirs `genre/<tag>`).
+fn genres_url() -> String {
+    format!("{API}/tags/?format=json&limit=50")
+}
+
+/// Playlist listing (dirs `playlist/<id>`).
+fn playlists_url() -> String {
+    format!("{API}/playlists/?format=json&limit=50")
+}
+
+/// Tracks of a genre: `tags=<tag>` on /tracks/.
+fn genre_tracks_url(tag: &str) -> String {
+    format!("{API}/tracks/?format=json&limit=50&tags={}", pct(tag))
+}
+
+/// Tracks of a playlist (result = the playlist, with embedded `tracks`).
+fn playlist_tracks_url(playlist_id: &str) -> String {
+    format!(
+        "{API}/playlists/tracks/?format=json&id={}&limit=50",
+        pct(playlist_id)
+    )
+}
+
+/// Metadata of an album/artist/playlist for its cover (`image`), #249.
+fn cover_meta_url(endpoint: &str, id: &str) -> String {
+    format!(
+        "{API}/{endpoint}/?format=json&limit=1&id={}&imagesize=200",
+        pct(id)
+    )
+}
+
 fn search_sync(src_id: &str, client_id: &str, query: &str) -> Result<Vec<BrowseEntry>> {
     let q = query.trim();
     if q.is_empty() {
@@ -228,18 +272,140 @@ fn search_sync(src_id: &str, client_id: &str, query: &str) -> Result<Vec<BrowseE
     Ok(out)
 }
 
+/// Navigation directory.
+fn dir_entry(src_id: &str, rel: &str, name: &str) -> BrowseEntry {
+    BrowseEntry {
+        name: name.to_string(),
+        uri: make_uri(src_id, rel),
+        is_dir: true,
+        size: None,
+        format: None,
+        is_audio: false,
+    }
+}
+
+/// Album dir: `album/<id>`, label "artist — album".
+fn album_dir(src_id: &str, a: &Value) -> Option<BrowseEntry> {
+    let id = get_str(a, "id")?;
+    let name = get_str(a, "name").unwrap_or("Album");
+    let artist = get_str(a, "artist_name").unwrap_or("");
+    let label = if artist.is_empty() {
+        name.to_string()
+    } else {
+        format!("{artist} — {name}")
+    };
+    Some(dir_entry(src_id, &format!("album/{id}"), &label))
+}
+
+/// Artist dir: `artist/<id>`.
+fn artist_dir(src_id: &str, a: &Value) -> Option<BrowseEntry> {
+    let id = get_str(a, "id")?;
+    let name = get_str(a, "name").unwrap_or("Artiste");
+    Some(dir_entry(src_id, &format!("artist/{id}"), name))
+}
+
+/// Genre dir: `genre/<tag>` (`name` field of /tags/).
+fn genre_dir(src_id: &str, g: &Value) -> Option<BrowseEntry> {
+    let tag = get_str(g, "name").filter(|s| !s.is_empty())?;
+    Some(dir_entry(src_id, &format!("genre/{}", pct(tag)), tag))
+}
+
+/// Playlist dir: `playlist/<id>`, label "user — title" when possible.
+fn playlist_dir(src_id: &str, p: &Value) -> Option<BrowseEntry> {
+    let id = get_str(p, "id")?;
+    let name = get_str(p, "name").unwrap_or("Playlist");
+    let user = get_str(p, "user_name").unwrap_or("");
+    let label = if user.is_empty() {
+        name.to_string()
+    } else {
+        format!("{user} — {name}")
+    };
+    Some(dir_entry(src_id, &format!("playlist/{id}"), &label))
+}
+
+/// Embedded tracks of an album/artist/playlist result, with artist fallback.
+fn embedded_tracks_named(
+    src_id: &str,
+    body: &Value,
+    artist_fallback: Option<&str>,
+) -> Vec<BrowseEntry> {
+    embedded_tracks(body)
+        .iter()
+        .filter_map(|t| track_entry_artist(src_id, t, artist_fallback))
+        .collect()
+}
+
 fn list_sync(src_id: &str, client_id: &str, rel_path: &str) -> Result<Vec<BrowseEntry>> {
     let rel = rel_path.trim_matches('/');
     match rel {
-        // racine = derniers titres publiés (pas de `order=` : renvoie 0 résultat, #156)
-        "" => {
+        // root = explore tree (#249)
+        "" => Ok(vec![
+            dir_entry(src_id, "albums", "Albums"),
+            dir_entry(src_id, "artists", "Artistes"),
+            dir_entry(src_id, "genres", "Genres"),
+            dir_entry(src_id, "playlists", "Playlists"),
+            dir_entry(src_id, "latest", "Derniers titres"),
+        ]),
+        // derniers titres publiés (pas de `order=` : renvoie 0 résultat, #156)
+        "latest" => {
             let body = get_json(client_id, &root_url())?;
             Ok(results_of(&body)
                 .iter()
                 .filter_map(|t| track_entry(src_id, t))
                 .collect())
         }
+        "albums" => {
+            let body = get_json(client_id, &albums_url())?;
+            Ok(results_of(&body)
+                .iter()
+                .filter_map(|a| album_dir(src_id, a))
+                .collect())
+        }
+        "artists" => {
+            let body = get_json(client_id, &artists_url())?;
+            Ok(results_of(&body)
+                .iter()
+                .filter_map(|a| artist_dir(src_id, a))
+                .collect())
+        }
+        "genres" => {
+            let body = get_json(client_id, &genres_url())?;
+            Ok(results_of(&body)
+                .iter()
+                .filter_map(|g| genre_dir(src_id, g))
+                .collect())
+        }
+        "playlists" => {
+            let body = get_json(client_id, &playlists_url())?;
+            Ok(results_of(&body)
+                .iter()
+                .filter_map(|p| playlist_dir(src_id, p))
+                .collect())
+        }
         other => {
+            if let Some(id) = other.strip_prefix("album/") {
+                let body = get_json(client_id, &album_tracks_url(id))?;
+                let rs = results_of(&body);
+                let artist = rs.first().and_then(|a| get_str(a, "artist_name"));
+                return Ok(embedded_tracks_named(src_id, &body, artist));
+            }
+            if let Some(id) = other.strip_prefix("artist/") {
+                let body = get_json(client_id, &artist_tracks_url(id))?;
+                let rs = results_of(&body);
+                let artist = rs.first().and_then(|a| get_str(a, "name"));
+                return Ok(embedded_tracks_named(src_id, &body, artist));
+            }
+            if let Some(tag) = other.strip_prefix("genre/") {
+                let body = get_json(client_id, &genre_tracks_url(&crate::percent_decode(tag)))?;
+                return Ok(results_of(&body)
+                    .iter()
+                    .filter_map(|t| track_entry(src_id, t))
+                    .collect());
+            }
+            if let Some(id) = other.strip_prefix("playlist/") {
+                let body = get_json(client_id, &playlist_tracks_url(id))?;
+                return Ok(embedded_tracks_named(src_id, &body, None));
+            }
             if let Some(q) = other.strip_prefix("search/") {
                 return search_sync(src_id, client_id, &crate::percent_decode(q));
             }
@@ -325,6 +491,36 @@ impl SourceBackend for JamendoSource {
         tokio::task::spawn_blocking(move || search_sync(&src_id, &client_id, &q))
             .await
             .map_err(|e| AurisError::other(format!("jamendo search (join): {e}")))?
+    }
+
+    /// Cover of an album/artist/playlist dir via the API `image` field
+    /// (per-item metadata, disk-cached 24 h — #249/#246).
+    fn cover_url(&self, rel_path: &str) -> Option<String> {
+        let rel = rel_path.trim_matches('/');
+        let (kind, id) = rel.split_once('/')?;
+        let endpoint = match kind {
+            "album" => "albums",
+            "artist" => "artists",
+            "playlist" => "playlists",
+            _ => return None,
+        };
+        let client_id = self.client_id().ok()?;
+        let url = cover_meta_url(endpoint, id);
+        let cache_key = format!("cover-{kind}-{id}");
+        let ttl = std::time::Duration::from_secs(24 * 3600);
+        let body_txt = crate::cache::get("jamendo", &cache_key, ttl).or_else(|| {
+            let v = get_json(client_id, &url).ok()?;
+            let txt = serde_json::to_string(&v).ok()?;
+            crate::cache::put("jamendo", &cache_key, &txt);
+            Some(txt)
+        })?;
+        let body: Value = serde_json::from_str(&body_txt).ok()?;
+        let rs = results_of(&body);
+        let img = rs
+            .first()
+            .and_then(|r| get_str(r, "image"))
+            .filter(|s| !s.is_empty())?;
+        Some(img.to_string())
     }
 }
 
@@ -453,6 +649,76 @@ mod tests {
         // réponse sans champ tracks -> rien
         assert!(embedded_tracks(&json!({"results": [{"id": "1"}]})).is_empty());
         assert!(embedded_tracks(&json!({})).is_empty());
+    }
+
+    // --- explore browsing (#249) ---
+
+    #[test]
+    fn racine_explore_dossiers() {
+        // the root lists explore dirs, not tracks; list_sync("") would hit
+        // the network, so check the dir builders directly
+        let rel = "";
+        let d = dir_entry("jm", "albums", "Albums");
+        assert!(d.is_dir);
+        assert_eq!(d.uri, "src://jm/albums");
+        let a = album_dir("jm", &json!({"id": "96", "name": "A", "artist_name": "B"})).unwrap();
+        assert_eq!(a.uri, "src://jm/album/96");
+        assert_eq!(a.name, "B — A");
+        assert!(a.is_dir);
+        assert_eq!(
+            artist_dir("jm", &json!({"id": "152", "name": "X"}))
+                .unwrap()
+                .uri,
+            "src://jm/artist/152"
+        );
+        assert_eq!(
+            genre_dir("jm", &json!({"name": "rock"})).unwrap().uri,
+            "src://jm/genre/rock"
+        );
+        assert_eq!(
+            playlist_dir("jm", &json!({"id": "7", "name": "P", "user_name": "u"}))
+                .unwrap()
+                .name,
+            "u — P"
+        );
+        let _ = rel;
+    }
+
+    #[test]
+    fn urls_explore() {
+        assert!(albums_url().contains("/albums/?") && albums_url().contains("limit=50"));
+        assert!(artists_url().contains("/artists/?"));
+        assert!(genres_url().contains("/tags/?"));
+        assert!(playlists_url().contains("/playlists/?"));
+        assert!(
+            genre_tracks_url("hip hop").contains("tags=hip%20hop"),
+            "{}",
+            genre_tracks_url("hip hop")
+        );
+        assert!(
+            playlist_tracks_url("7").contains("/playlists/tracks/")
+                && playlist_tracks_url("7").contains("id=7")
+        );
+        assert!(
+            cover_meta_url("albums", "96").contains("/albums/?")
+                && cover_meta_url("albums", "96").contains("imagesize=200")
+        );
+    }
+
+    #[test]
+    fn cover_url_chemin_inconnu() {
+        let src = Source {
+            id: "jm".into(),
+            name: "Jamendo".into(),
+            kind: SourceKind::Jamendo {
+                client_id: Some("abc".into()),
+            },
+            enabled: true,
+        };
+        let s = JamendoSource::new(src).unwrap();
+        assert_eq!(s.cover_url(""), None);
+        assert_eq!(s.cover_url("genre/rock"), None);
+        assert_eq!(s.cover_url("track/123"), None);
     }
 
     #[test]
