@@ -91,6 +91,49 @@ fn item_dir(src_id: &str, doc: &Value) -> Option<BrowseEntry> {
     Some(dir(src_id, &format!("item/{id}"), &name))
 }
 
+/// Disk cache of archive.org metadata responses: `<AURIS_DATA_DIR>/cache/
+/// archive/<key>.json`, valid [`META_TTL`] (#246 — browsing a list used to
+/// fire one metadata call per item, through the cover endpoint).
+const META_TTL: std::time::Duration = std::time::Duration::from_secs(6 * 3600);
+
+fn cache_path(key: &str) -> Option<std::path::PathBuf> {
+    let dir = std::env::var_os("AURIS_DATA_DIR")?;
+    Some(
+        std::path::PathBuf::from(dir)
+            .join("cache")
+            .join("archive")
+            .join(format!("{}.json", pct(key))),
+    )
+}
+
+/// GET JSON with a disk cache (best-effort: any cache error falls back to a
+/// plain HTTP call).
+fn get_json_cached(url: &str, key: &str) -> Result<Value> {
+    if let Some(p) = cache_path(key) {
+        if let Ok(meta) = std::fs::metadata(&p) {
+            if let Ok(modified) = meta.modified() {
+                if modified.elapsed().unwrap_or(std::time::Duration::MAX) < META_TTL {
+                    if let Ok(txt) = std::fs::read_to_string(&p) {
+                        if let Ok(v) = serde_json::from_str(&txt) {
+                            return Ok(v);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let v = get_json(url)?;
+    if let Some(p) = cache_path(key) {
+        if let Some(parent) = p.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if let Ok(txt) = serde_json::to_string(&v) {
+            let _ = std::fs::write(&p, txt);
+        }
+    }
+    Ok(v)
+}
+
 fn get_json(url: &str) -> Result<Value> {
     let resp = http()
         .get(url)
@@ -137,7 +180,7 @@ fn search_sync(src_id: &str, query: &str) -> Result<Vec<BrowseEntry>> {
 
 /// Fichiers audio d'un item (métadonnées `metadata/<id>`).
 fn item_files(src_id: &str, id: &str) -> Result<Vec<BrowseEntry>> {
-    let body = get_json(&format!("{API}/metadata/{}", pct(id)))?;
+    let body = get_json_cached(&format!("{API}/metadata/{}", pct(id)), id)?;
     let files = body
         .get("files")
         .and_then(|f| f.as_array())
@@ -243,6 +286,13 @@ impl SourceBackend for ArchiveSource {
             .await
             .map_err(|e| AurisError::other(format!("archive search (join): {e}")))?
     }
+
+    /// Item thumbnail via archive.org's image service — one cheap CDN GET,
+    /// no `metadata/<id>` call per rendered entry (#246).
+    fn cover_url(&self, rel_path: &str) -> Option<String> {
+        let id = rel_path.trim_matches('/').strip_prefix("item/")?;
+        Some(format!("{API}/services/img/{}", pct(id)))
+    }
 }
 
 #[cfg(test)]
@@ -295,6 +345,20 @@ mod tests {
         assert!(matches!(src.kind, SourceKind::Archive));
         let s = serde_json::to_string(&src).unwrap();
         assert!(s.contains(r#""kind":"archive""#), "{s}");
+    }
+
+    #[test]
+    fn cover_url_item() {
+        let src: Source =
+            serde_json::from_str(r#"{"id":"ar","name":"Archive","enabled":true,"kind":"archive"}"#)
+                .unwrap();
+        let s = ArchiveSource::new(src).unwrap();
+        assert_eq!(
+            s.cover_url("item/My-Item_2020"),
+            Some(format!("{API}/services/img/My-Item_2020"))
+        );
+        assert_eq!(s.cover_url(""), None);
+        assert_eq!(s.cover_url("popular"), None);
     }
 
     #[test]

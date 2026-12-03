@@ -31,7 +31,7 @@ use auris_library::Library;
 use auris_player::{
     probe_meta_with_path, wasapi_dop, wasapi_exclusive, AudioOutput, PlayerEngine, TrackMeta,
 };
-use auris_sources::{discover_removable, SourcesManager};
+use auris_sources::{discover_removable, resolve_uri, SourcesManager, UriRef};
 use auris_updater::Updater;
 
 mod artistinfo;
@@ -1942,6 +1942,46 @@ async fn browse_cover(
     uri: &str,
 ) -> auris_core::Result<Option<(Vec<u8>, &'static str)>> {
     use std::io::Read as _;
+    // Source-provided cover URL (e.g. archive.org item thumbnail #246): one
+    // cheap GET, instead of one metadata probe + audio probe per list entry.
+    if let Ok(UriRef::Src { source_id, path }) = resolve_uri(uri) {
+        if let Some(b) = sources.backend(&source_id) {
+            if let Some(url) = b.cover_url(&path) {
+                let client = reqwest::blocking::Client::builder()
+                    .connect_timeout(std::time::Duration::from_secs(5))
+                    .timeout(std::time::Duration::from_secs(10))
+                    .build()
+                    .unwrap_or_else(|_| reqwest::blocking::Client::new());
+                let resp = client.get(&url).send().map_err(|e| {
+                    auris_core::AurisError::Network(format!("cover GET {url}: {e}"))
+                })?;
+                if !resp.status().is_success() {
+                    return Ok(None);
+                }
+                let ct_hdr = resp
+                    .headers()
+                    .get(reqwest::header::CONTENT_TYPE)
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("")
+                    .to_string();
+                let buf = resp.bytes().map_err(|e| {
+                    auris_core::AurisError::Network(format!("cover GET {url}: {e}"))
+                })?;
+                let ct = if ct_hdr.starts_with("image/") {
+                    // keep only the static mime part
+                    match ct_hdr.split(';').next().unwrap_or("").trim() {
+                        "image/png" => "image/png",
+                        "image/webp" => "image/webp",
+                        "image/gif" => "image/gif",
+                        _ => "image/jpeg",
+                    }
+                } else {
+                    content_type_for_image(&url, &buf)
+                };
+                return Ok(Some((buf.to_vec(), ct)));
+            }
+        }
+    }
     let entries = sources.browse(uri).await?;
     let files: Vec<&BrowseEntry> = entries.iter().filter(|e| !e.is_dir).collect();
     let ext_of =

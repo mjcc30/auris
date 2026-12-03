@@ -148,6 +148,13 @@ pub trait SourceBackend: Send + Sync {
         Ok(vec![])
     }
 
+    /// Direct cover-image URL for a relative path (e.g. an archive.org item
+    /// thumbnail), so the UI does not trigger one metadata probe per entry
+    /// when rendering a list (#246). Default: none.
+    fn cover_url(&self, _rel_path: &str) -> Option<String> {
+        None
+    }
+
     // ---------- ecriture (import / copie vers la source) ----------
 
     /// La source accepte-t-elle l'ecriture (copie vers cette source) ?
