@@ -7,6 +7,7 @@ on this repository. Read it before making any change; extend it rather than work
 
 ```bash
 # Rust (adjust PATH if cargo is not found: ~/.cargo/bin)
+# Windows fresh PowerShell: $env:Path += ";$env:USERPROFILE\.cargoin"  (see docs/en/BUILD.md)
 cargo fmt && cargo clippy --workspace --all-targets   # 0 warnings required
 cargo test --workspace                                  # must be green, no exceptions
 cargo mutants -p auris-core --no-times                  # mutation testing (refactor net #258, mutants.yml)
