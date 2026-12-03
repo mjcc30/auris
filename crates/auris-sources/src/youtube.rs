@@ -1,12 +1,16 @@
-//! Source YouTube — #87 : recherche et lecture audio via `yt-dlp` (binaire
-//! externe : env `AURIS_YTDLP`, sinon `<AURIS_DATA_DIR>/bin/yt-dlp` installé
-//! depuis les réglages #200, sinon `yt-dlp` sur le PATH). Fonctionne sans
-//! compte Google pour le contenu public (search `ytsearch:`, stream `bestaudio`).
+//! YouTube source — #87: audio search + playback via `yt-dlp` (external binary:
+//! env `AURIS_YTDLP`, else `<AURIS_DATA_DIR>/bin/yt-dlp` installed from settings
+//! #200, else `yt-dlp` on the PATH). Works without a Google account for public
+//! content (search `ytsearch:`, stream `bestaudio`).
 //!
-//! - Recherche : `search/<q>` -> `yt-dlp --flat-playlist --print … "ytsearch25:<q>"`
-//! - Racine : `yt-dlp --flat-playlist … "https://www.youtube.com/feed/trending"`
-//! - Lecture : `video/<id>` -> `yt-dlp -f bestaudio -g <watch_url>` -> URL googlevideo
-//!   ouverte via le lecteur HTTP seekable.
+//! - Search: `search/<q>` -> `yt-dlp --flat-playlist --print … "ytsearch25:<q>"`
+//! - Root: `yt-dlp --flat-playlist … <root target>` — `AURIS_YT_ROOT` env var
+//!   (any yt-dlp URL or `ytsearchN:<q>`), default `ytsearch25:…` (#247:
+//!   `https://www.youtube.com/feed/trending` is dead for yt-dlp, it redirects
+//!   to the home page)
+//! - Direct URL: `url/<percent-encoded yt-dlp target>` (channel, playlist…)
+//! - Playback: `video/<id>` -> `yt-dlp -f bestaudio -g <watch_url>` -> googlevideo
+//!   URL opened through the seekable HTTP reader.
 
 use async_trait::async_trait;
 use auris_core::{AurisError, BrowseEntry, Result, Source, SourceKind};
@@ -14,7 +18,19 @@ use auris_core::{AurisError, BrowseEntry, Result, Source, SourceKind};
 use crate::{http::HttpSource, make_uri, SeekRead, SourceBackend};
 
 const WATCH: &str = "https://www.youtube.com/watch?v=";
-const TRENDING: &str = "https://www.youtube.com/feed/trending";
+/// Default root-browse target: a `ytsearch:` query, because YouTube's
+/// `/feed/trending` page is dead for yt-dlp (redirects to the home page) — #247.
+const ROOT_QUERY: &str = "ytsearch25:trending music videos";
+
+/// Root-browse target: env `AURIS_YT_ROOT` if set (any yt-dlp URL or
+/// `ytsearchN:<q>`), otherwise [`ROOT_QUERY`].
+fn root_target() -> String {
+    std::env::var("AURIS_YT_ROOT")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| ROOT_QUERY.to_string())
+}
 /// Format d'impression yt-dlp : champs séparés par `|` (les titres peuvent
 /// contenir des `|` rares — on ne garde que le premier champ comme id).
 const PRINT_FMT: &str = "%(id)s|%(title)s|%(uploader)s|%(duration)s";
@@ -113,42 +129,54 @@ fn search_sync(src_id: &str, query: &str) -> Result<Vec<BrowseEntry>> {
     if q.is_empty() {
         return Ok(vec![]);
     }
+    list_target(src_id, &format!("ytsearch25:{q}"))
+}
+
+/// Flat-playlist listing of any yt-dlp target (URL, `ytsearchN:<q>`…).
+fn list_target(src_id: &str, target: &str) -> Result<Vec<BrowseEntry>> {
     let out = run_ytdlp(&[
         "--no-warnings",
         "--flat-playlist",
         "--print",
         PRINT_FMT,
-        &format!("ytsearch25:{q}"),
+        target,
     ])?;
     Ok(entries_from_ytdlp(src_id, &out))
 }
 
-fn list_sync(src_id: &str, rel_path: &str) -> Result<Vec<BrowseEntry>> {
-    let rel = rel_path.trim_matches('/');
-    match rel {
-        // racine = tendances YouTube du moment
-        "" => {
-            let out = run_ytdlp(&[
-                "--no-warnings",
-                "--flat-playlist",
-                "--print",
-                PRINT_FMT,
-                TRENDING,
-            ])?;
-            Ok(entries_from_ytdlp(src_id, &out))
-        }
-        other => {
-            if let Some(q) = other.strip_prefix("search/") {
-                return search_sync(src_id, &crate::percent_decode(q));
-            }
-            Err(AurisError::other(format!(
-                "chemin youtube inconnu: {rel_path}"
-            )))
-        }
+/// Maps a browse path to its yt-dlp listing target: `search/<q>` becomes
+/// `ytsearch25:<q>`, `url/<target>` is percent-decoded as-is (channel /
+/// playlist URL) — #247. Returns None for other paths (`video/...`).
+fn listing_target(rel: &str) -> Option<String> {
+    if let Some(q) = rel.strip_prefix("search/") {
+        Some(format!("ytsearch25:{}", crate::percent_decode(q)))
+    } else {
+        rel.strip_prefix("url/").map(crate::percent_decode)
     }
 }
 
-/// Source YouTube : tendances + recherche ytsearch + lecture bestaudio via yt-dlp.
+fn list_sync(src_id: &str, rel_path: &str) -> Result<Vec<BrowseEntry>> {
+    let rel = rel_path.trim_matches('/');
+    // Root = configurable target (AURIS_YT_ROOT), ytsearch fallback — #247
+    if rel.is_empty() {
+        let target = root_target();
+        return list_target(src_id, &target).map_err(|e| {
+            AurisError::other(format!(
+                "youtube racine: yt-dlp a échoué sur {target:?} ({e}) — \
+                 définissez AURIS_YT_ROOT (URL chaîne/playlist ou ytsearch:N:<q>)"
+            ))
+        });
+    }
+    if let Some(target) = listing_target(rel) {
+        return list_target(src_id, &target);
+    }
+    Err(AurisError::other(format!(
+        "chemin youtube inconnu: {rel_path}"
+    )))
+}
+
+/// YouTube source: configurable root listing + ytsearch search + bestaudio
+/// playback via yt-dlp.
 pub struct YoutubeSource {
     source: Source,
     http: HttpSource,
@@ -265,6 +293,46 @@ mod tests {
     #[test]
     fn chemin_inconnu() {
         assert!(list_sync("yt", "nimportequoi").is_err());
+    }
+
+    #[test]
+    fn root_target_defaut_et_env() {
+        // default: ytsearch fallback (#247), not the dead /feed/trending URL
+        std::env::remove_var("AURIS_YT_ROOT");
+        let t = root_target();
+        assert!(t.starts_with("ytsearch"), "{t}");
+        assert!(!t.contains("feed/trending"), "{t}");
+        // override via env
+        std::env::set_var("AURIS_YT_ROOT", "https://www.youtube.com/@LofiGirl");
+        assert_eq!(root_target(), "https://www.youtube.com/@LofiGirl");
+        std::env::set_var("AURIS_YT_ROOT", "   ");
+        assert!(root_target().starts_with("ytsearch"));
+        std::env::remove_var("AURIS_YT_ROOT");
+    }
+
+    #[test]
+    fn racine_erreur_mentionne_la_cible() {
+        // force a missing binary so the root browse fails fast
+        std::env::set_var("AURIS_YTDLP", "/chemin/inexistant/yt-dlp-xyz");
+        let err = list_sync("yt", "").unwrap_err().to_string();
+        std::env::remove_var("AURIS_YTDLP");
+        assert!(err.contains("ytsearch"), "{err}");
+        assert!(err.contains("AURIS_YT_ROOT"), "{err}");
+    }
+
+    #[test]
+    fn listing_target_search_et_url() {
+        assert_eq!(
+            listing_target("search/lofi%20hip%20hop"),
+            Some("ytsearch25:lofi hip hop".to_string())
+        );
+        // direct channel/playlist URL, percent-decoded — #247
+        assert_eq!(
+            listing_target("url/https%3A%2F%2Fwww.youtube.com%2F%40LofiGirl"),
+            Some("https://www.youtube.com/@LofiGirl".to_string())
+        );
+        assert_eq!(listing_target("video/abc123"), None);
+        assert_eq!(listing_target("nimportequoi"), None);
     }
 
     #[test]
