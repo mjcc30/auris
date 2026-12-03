@@ -1,0 +1,74 @@
+name: smoke (sources externes)
+
+# #250 — smoke tests RESEAU opt-in : build reel + vraies sources externes
+# (radio HLS, archive.org, YouTube/yt-dlp), la ou les e2e Playwright mockent
+# le backend. Jamais bloquant pour les PR : workflow_dispatch + cron hebdo.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 6 * * 0" # dimanche 06:00 UTC
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: smoke sources externes (#250)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@stable
+      - name: dépendances système (ALSA + TLS + ffmpeg + pip)
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config libssl-dev ffmpeg python3-pip
+      - name: yt-dlp (source YouTube)
+        run: sudo pip install --break-system-packages yt-dlp
+      - name: build
+        run: cargo build --locked
+      - name: config smoke (radio HLS + archive.org + YouTube)
+        run: |
+          mkdir -p /tmp/auris-smoke
+          cat > /tmp/auris-smoke/config.toml <<'TOML'
+          port = 3210
+          host = "127.0.0.1"
+          [[sources]]
+          id = "hls-test"
+          name = "HLS test (mux.dev)"
+          enabled = true
+          kind = "radio"
+          url = "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8"
+          [[sources]]
+          id = "archive"
+          name = "Internet Archive"
+          enabled = true
+          kind = "archive"
+          [[sources]]
+          id = "yt"
+          name = "YouTube"
+          enabled = true
+          kind = "youtube"
+          TOML
+      - name: start auris
+        run: |
+          AURIS_DATA_DIR=/tmp/auris-smoke nohup ./target/debug/auris serve --port 3210 --data-dir /tmp/auris-smoke > /tmp/auris-smoke/server.log 2>&1 &
+          for i in $(seq 1 30); do
+            curl -sf http://127.0.0.1:3210/api/state > /dev/null && break
+            sleep 1
+          done
+          curl -sf http://127.0.0.1:3210/api/state > /dev/null
+      - name: smoke (rapport, non bloquant)
+        continue-on-error: true
+        run: python3 tools/smoke_sources.py --base http://127.0.0.1:3210 --seconds 5 --out smoke-report.md
+      - name: stop auris
+        if: always()
+        run: pkill -f 'auris serve' || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-report
+          path: |
+            smoke-report.md
+            /tmp/auris-smoke/server.log
+          retention-days: 14
