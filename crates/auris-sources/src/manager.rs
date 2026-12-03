@@ -323,7 +323,7 @@ impl SourcesManager {
     }
 
     /// Decouverte UPnP des serveurs multimedia du LAN, mise en cache
-    /// ([`UPNP_CACHE_TTL`]) pour ne pas relancer un M-SEARCH à chaque browse.
+    /// (`UPNP_CACHE_TTL`) to avoid re-sending M-SEARCH on every browse.
     pub fn discover_upnp(&self) -> Vec<UpnpDevice> {
         {
             let cache = self.upnp_cache.lock().unwrap();
@@ -375,7 +375,7 @@ impl SourcesManager {
         Ok((dev, object_id))
     }
 
-    /// Browse UPnP: uri = upnp://<location>/<object_id> ("0" = racine).
+    /// Browse UPnP: uri = `upnp://<location>/<object_id>` ("0" = root).
     pub fn browse_upnp(&self, uri: &str) -> Result<Vec<BrowseEntry>> {
         let (dev, object_id) = self.resolve_upnp_uri(uri)?;
         upnp::browse(&dev, &object_id)

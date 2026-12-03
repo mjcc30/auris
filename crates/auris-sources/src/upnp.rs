@@ -1,6 +1,6 @@
 //! UPnP/DLNA: decouverte SSDP des serveurs multimedia sur le LAN, puis
 //! navigation dans le ContentDirectory (Browse SOAP). Les pistes jouees
-//! passent ensuite par la source HTTP (l'URI du <res>).
+//! then go through the HTTP source (the `<res>` URI).
 
 use std::net::UdpSocket;
 use std::sync::Mutex;
@@ -250,7 +250,7 @@ pub fn soap_browse(dev: &UpnpDevice, object_id: &str, browse_flag: &str) -> Resu
 
 /// Browse le ContentDirectory. `object_id` = "0" (racine), "0/3", ...
 /// Les containers recoivent un URI `upnp://<location>/<object_id>` ; les items
-/// l'URL HTTP de leur <res>.
+/// the HTTP URL of their `<res>`.
 pub fn browse(dev: &UpnpDevice, object_id: &str) -> Result<Vec<BrowseEntry>> {
     let didl = soap_browse(dev, object_id, "BrowseDirectChildren")?;
     parse_didl(&format!("upnp://{}", dev.location), &dev.base_url, &didl)
@@ -258,7 +258,7 @@ pub fn browse(dev: &UpnpDevice, object_id: &str) -> Result<Vec<BrowseEntry>> {
 
 /// `stat` d'un objet UPnP via BrowseMetadata (l'objet lui-meme, pas ses enfants).
 /// Les containers recoivent un URI `upnp://<location>/<object_id>` ; les items
-/// l'URL HTTP de leur <res>.
+/// the HTTP URL of their `<res>`.
 pub fn stat(dev: &UpnpDevice, object_id: &str) -> Result<BrowseEntry> {
     stat_with_prefix(&format!("upnp://{}", dev.location), dev, object_id)
 }
@@ -325,7 +325,7 @@ fn escape_xml(s: &str) -> String {
 
 /// Parse un DIDL en entrees de parcours. `uri_prefix` sert a construire l'URI
 /// des containers (`upnp://<location>` ou `src://<source_id>`) ; les items
-/// prennent l'URL absolue de leur <res> (via `base_url`).
+/// take the absolute URL of their `<res>` (via `base_url`).
 fn parse_didl(uri_prefix: &str, base_url: &str, didl: &str) -> Result<Vec<BrowseEntry>> {
     let mut out = Vec::new();
     let prefix = uri_prefix.trim_end_matches('/');
@@ -431,7 +431,7 @@ pub fn parse_upnp_uri(uri: &str) -> Option<(String, String)> {
 ///
 /// Le listage navigue dans le ContentDirectory avec l'object_id comme chemin
 /// relatif (`src://<id>/0/3/...`) ; la lecture des items passe par l'URL HTTP
-/// de leur <res> (seekable, via HttpSource).
+/// of their `<res>` (seekable, via HttpSource).
 pub struct UpnpSource {
     source: Source,
     url: String,

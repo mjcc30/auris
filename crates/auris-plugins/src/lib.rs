@@ -170,7 +170,7 @@ impl PluginHost {
             .ok_or_else(|| AurisError::other(format!("plugin inconnu: {id}")))
     }
 
-    /// Installe un plugin depuis un répertoire local (copie dans plugins/<id>).
+    /// Installs a plugin from a local directory (copied into `plugins/<id>`).
     pub fn install_from_dir(&self, src: &Path) -> Result<PluginInfo> {
         let m = Self::read_manifest(src)?;
         let id = m.plugin.id.clone();

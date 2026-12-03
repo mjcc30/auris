@@ -1,5 +1,5 @@
 //! Test d'intégration UPnP/DLNA contre un mock de MediaServer (HTTP local) :
-//! document de description, Browse SOAP (DirectChildren + Metadata), <res>.
+//! description document, Browse SOAP (DirectChildren + Metadata), `<res>`.
 
 use auris_core::{Source, SourceKind};
 use auris_sources::upnp::{self, UpnpDevice};
