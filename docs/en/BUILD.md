@@ -16,6 +16,12 @@ want to contribute, package it, or containerize it. All paths produce the same
 | (optional) Nix | reproducible build via flake | with flakes enabled |
 
 On Windows: Git Bash + rustup (target `x86_64-pc-windows-msvc`, MSVC required).
+  In a fresh PowerShell, `cargo` may be missing (`CommandNotFoundException`):
+  rustup installs to `%USERPROFILE%\.cargoin` but a new session does not
+  always pick it up. Fix for the current session:
+  `$env:Path += ";$env:USERPROFILE\.cargoin"`
+  Permanent (new shells): `[Environment]::SetEnvironmentVariable("Path", $env:Path + ";$env:USERPROFILE\.cargoin", "User")`
+  Or skip the host toolchain entirely and use Docker (section below).
 On macOS: `xcode-select --install` + rustup.
 
 ## 1. Local build (development)
