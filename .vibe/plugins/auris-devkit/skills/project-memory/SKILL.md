@@ -3,44 +3,44 @@ name: project-memory
 description: Load this skill to use or maintain the project's long-term memory system (.vibe/memory + .vibe/tools): build/search the TF-IDF index over docs+issues+PRs+commits, the knowledge graph, session logging, and out-of-repo backups. Data is gitignored and never pushed; no secrets ever enter the memory.
 ---
 
-# Mémoire projet — `.vibe/memory/` + `.vibe/tools/`
+# Project memory — `.vibe/memory/` + `.vibe/tools/`
 
-## Principes
+## Principles
 
-- `.vibe/memory/` (index.json, graph.json, session-log.md) est **gitignoré :
-  local-only, jamais pushé**. Backup hors dépôt via `memory_backup.py`.
-- `.vibe/tools/` (les scripts) est versionné — c'est la partie publique.
-- **Aucun secret dans la mémoire** (même chiffré), les backups inclus.
+- `.vibe/memory/` (index.json, graph.json, session-log.md) is **gitignored:
+  local-only, never pushed**. Off-repo backup via `memory_backup.py`.
+- `.vibe/tools/` (the scripts) is versioned — that's the public part.
+- **No secrets in the memory** (even encrypted), backups included.
 
-## Commandes
+## Commands
 
 ```bash
-# Recherche sémantique dans docs + issues + PRs + commits
-python3 .vibe/tools/memory_search.py "<requête en français ou anglais>"
-python3 .vibe/tools/memory_search.py "<requête>" --kind issue     # issues/PRs seuls
-python3 .vibe/tools/memory_search.py "<requête>" --json
+# Semantic search across docs + issues + PRs + commits
+python3 .vibe/tools/memory_search.py "<query in French or English>"
+python3 .vibe/tools/memory_search.py "<query>" --kind issue     # issues/PRs only
+python3 .vibe/tools/memory_search.py "<query>" --json
 
-# Graphe de connaissances
-python3 .vibe/tools/memgraph.py --file <chemin/fichier>
-python3 .vibe/tools/memgraph.py --related <numéro issue/PR>
+# Knowledge graph
+python3 .vibe/tools/memgraph.py --file <file/path>
+python3 .vibe/tools/memgraph.py --related <issue/PR number>
 python3 .vibe/tools/memgraph.py --node <id>
 
-# Rebuild de l'index (après changements de docs/issues, ou périodiquement)
+# Rebuild the index (after doc/issue changes, or periodically)
 python3 .vibe/tools/memory_index.py            # build
 python3 .vibe/tools/memory_index.py --ci       # validation (CI smoke test)
 
-# Log de session (à chaque fin de session)
-python3 .vibe/tools/log_session.py "<résumé>" "<puce>" "<puce>"
+# Session log (at every session end)
+python3 .vibe/tools/log_session.py "<summary>" "<bullet>" "<bullet>"
 
-# Backup hors dépôt / restore
-python3 .vibe/tools/memory_backup.py                 # -> dossier daté hors repo
+# Off-repo backup / restore
+python3 .vibe/tools/memory_backup.py                 # -> dated folder off-repo
 python3 .vibe/tools/memory_backup.py --list
 python3 .vibe/tools/memory_backup.py --restore <dir>
 ```
 
-## Quand quoi
+## What to do when
 
-- Début de session : lire HANDOFF.md, puis `memory_search.py` sur le sujet du jour.
-- Fin de session : `log_session.py`, mise à jour de HANDOFF.md, `memory_index.py`,
+- Session start: read HANDOFF.md, then `memory_search.py` on the topic of the day.
+- Session end: `log_session.py`, HANDOFF.md update, `memory_index.py`,
   `memory_backup.py`.
-- Test de récupération périodique : voir la skill `auris-devkit:session-recovery`.
+- Periodic recovery test: see the `auris-devkit:session-recovery` skill.

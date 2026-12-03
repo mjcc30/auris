@@ -1,98 +1,98 @@
-# Mémoire du projet Auris — `.vibe/`
+# Auris project memory — `.vibe/`
 
-Objectif : **n'importe quelle session Mistral Vibe, même complètement
-nouvelle, doit pouvoir comprendre Auris, retrouver les intentions de son
-propriétaire, connaître les décisions techniques et reprendre le travail sans
-réinventer le projet.** La mémoire **outils** vit dans le dépôt (`.vibe/tools/`, `README.md` — public).
-Les données mémoire (`.vibe/memory/` : index, graphe, log de session) sont
-**gitignorées : local uniquement, jamais pushées**, avec backup hors dépôt
-via `python3 .vibe/tools/memory_backup.py` (vers `~/Documents/GitHub/auris-memory-backup/`).
-Règle : rien de sensible dans git, même chiffré (l'historique est éternel).
+Goal: **any Mistral Vibe session, even a completely fresh one, must be able
+to understand Auris, recover its owner's intentions, know the technical
+decisions and resume work without reinventing the project.** The **tools**
+memory lives in the repo (`.vibe/tools/`, `README.md` — public).
+The memory data (`.vibe/memory/`: index, graph, session log) is
+**gitignored: local only, never pushed**, with off-repo backup
+via `python3 .vibe/tools/memory_backup.py` (to `~/Documents/GitHub/auris-memory-backup/`).
+Rule: nothing sensitive in git, even encrypted (history is eternal).
 
-## Devkit Vibe — tout ce que Mistral Vibe permet, appliqué ici
+## Vibe devkit — everything Mistral Vibe can do, applied here
 
-Inventaire des capacités Vibe (v3.2.0) et où chacune est configurée dans ce dépôt :
+Inventory of Vibe capabilities (v3.2.0) and where each is configured in this repo:
 
-| Capacité Vibe | Où ici | Notes |
+| Vibe capability | Where here | Notes |
 |---|---|---|
-| Skills projet | `.vibe/skills/auris-pr-workflow/` | + skills du plugin `auris-devkit:*` (session-recovery, project-memory, safe-pr-workflow, security-baseline) |
-| Skills user | `~/.vibe/skills/` | ex: `reverse-engineer-anything` |
-| Plugin (Agent Plugins 1.0) | `.vibe/plugins/auris-devkit/` | skills + agents + hook session_start + knowledge + connectors.json ; réutilisable dans tout projet via `tools/bootstrap_devkit.py` |
-| Plugin user (sécurité) | `vibe-security` (enabled dans `~/.vibe/config.toml`) | knowledge méthode de review sécurité (sources/sinks/authz) |
-| Agents de session | `~/.vibe/agents/*.toml`, `--agent`, `default_agent` | profils sélectionnables (aucun custom pour l'instant) |
-| Subagents | `ai.mistral.vibe/agents/` du plugin : `auris-devkit:reviewer`, `auris-devkit:recovery-test`, `auris-devkit:archivist` + built-in `explore` | spawnables par le modèle, outils built-in uniquement |
-| Hooks | `.vibe/plugins/auris-devkit/ai.mistral.vibe/hooks.toml` (session_start → injection du contexte) ; hooks git maison dans `.githooks/` | `~/.vibe/hooks.toml` possible aussi |
-| MCP servers | `~/.vibe/config.toml` `[[mcp_servers]]` : context7, playwright, docker, rea | ajout : `vibe mcp add …` |
-| Connecteurs Mistral | auto-découverts (`enable_connectors`), ex: github, gmail, gdrive, calendar, figma | déclaration dans le plugin via `connectors.json` |
-| Mémoire projet (custom) | `.vibe/memory/` + `.vibe/tools/` + `HANDOFF.md` | voir ci-dessous |
-| Modèles multiples | `~/.vibe/config.toml` `[[models]]` : mistral-large-4 (défaut), mistral-medium-3.5, devstral-small, local | un agent/subagent peut fixer son `active_model` (ex: modèle cheap pour les tests de récupération) |
-| Goals | `/goal` Vibe | objectif de session traqué entre les tours |
-| Worktrees | skill `vibe:worktree` (`$VIBE_HOME/worktrees`) | branches isolées pour agents parallèles |
-| Session logging | `~/.vibe/logs/session/` (config `session_logging`) | titres auto, resume par `--resume <id>` |
-| Config projet | `.vibe/config.toml` (dossier trusted) | surcharge de la config user pour ce dépôt |
+| Project skills | `.vibe/skills/auris-pr-workflow/` | + skills of the `auris-devkit:*` plugin (session-recovery, project-memory, safe-pr-workflow, security-baseline) |
+| User skills | `~/.vibe/skills/` | e.g. `reverse-engineer-anything` |
+| Plugin (Agent Plugins 1.0) | `.vibe/plugins/auris-devkit/` | skills + agents + session_start hook + knowledge + connectors.json; reusable in any project via `tools/bootstrap_devkit.py` |
+| User plugin (security) | `vibe-security` (enabled in `~/.vibe/config.toml`) | security review method knowledge (sources/sinks/authz) |
+| Session agents | `~/.vibe/agents/*.toml`, `--agent`, `default_agent` | selectable profiles (no custom ones for now) |
+| Subagents | plugin's `ai.mistral.vibe/agents/`: `auris-devkit:reviewer`, `auris-devkit:recovery-test`, `auris-devkit:archivist` + built-in `explore` | spawnable by the model, built-in tools only |
+| Hooks | `.vibe/plugins/auris-devkit/ai.mistral.vibe/hooks.toml` (session_start → context injection); home-made git hooks in `.githooks/` | `~/.vibe/hooks.toml` also possible |
+| MCP servers | `~/.vibe/config.toml` `[[mcp_servers]]`: context7, playwright, docker, rea | add: `vibe mcp add …` |
+| Mistral connectors | auto-discovered (`enable_connectors`), e.g. github, gmail, gdrive, calendar, figma | declared in the plugin via `connectors.json` |
+| Project memory (custom) | `.vibe/memory/` + `.vibe/tools/` + `HANDOFF.md` | see below |
+| Multiple models | `~/.vibe/config.toml` `[[models]]`: mistral-large-4 (default), mistral-medium-3.5, devstral-small, local | an agent/subagent can set its `active_model` (e.g. cheap model for recovery tests) |
+| Goals | Vibe `/goal` | session objective tracked across turns |
+| Worktrees | skill `vibe:worktree` (`$VIBE_HOME/worktrees`) | isolated branches for parallel agents |
+| Session logging | `~/.vibe/logs/session/` (config `session_logging`) | auto titles, resume with `--resume <id>` |
+| Project config | `.vibe/config.toml` (trusted folder) | overrides the user config for this repo |
 
-## Bootstrap dans un nouveau projet
+## Bootstrap in a new project
 
 ```bash
-# depuis un checkout de ce dépôt :
-python3 tools/bootstrap_devkit.py /chemin/du/nouveau-projet
-# puis dans Vibe : trust du dossier + /reload, et
-python3 .vibe/tools/memory_index.py   # index initial
+# from a checkout of this repo:
+python3 tools/bootstrap_devkit.py /path/to/new-project
+# then in Vibe: trust the folder + /reload, and
+python3 .vibe/tools/memory_index.py   # initial index
 ```
 
-Le script copie le plugin `.vibe/plugins/auris-devkit/`, les outils
-`.vibe/tools/`, les hooks git `.githooks/` (+ `core.hooksPath`), ajoute la
-section devkit à `AGENTS.md`, crée un `HANDOFF.md` minimal et gitignore
-`.vibe/memory/`.
+The script copies the `.vibe/plugins/auris-devkit/` plugin, the
+`.vibe/tools/` tools, the git hooks `.githooks/` (+ `core.hooksPath`), adds
+the devkit section to `AGENTS.md`, creates a minimal `HANDOFF.md` and
+gitignores `.vibe/memory/`.
 
-## Les 3 axes
+## The 3 axes
 
-| Axe | Quoi | Où |
+| Axis | What | Where |
 |---|---|---|
-| Court terme — récupérer le contexte exact | État courant + recette de reprise | `HANDOFF.md` (racine), `AGENTS.md` |
-| Moyen terme — mémoire permanente et autonome | Index de recherche (docs + issues + PRs + commits), graphe de connaissances, log de session | `.vibe/memory/` + `.vibe/tools/` |
-| Long terme — plusieurs modèles/agents ensemble | Les agents spécialisés partagent leurs connaissances via ce dépôt (mémoire commune versionnée) ; test de récupération par agent frais | ce README + `session-log.md` + plugin devkit |
+| Short term — recover the exact context | Current state + recovery procedure | `HANDOFF.md` (root), `AGENTS.md` |
+| Medium term — permanent, autonomous memory | Search index (docs + issues + PRs + commits), knowledge graph, session log | `.vibe/memory/` + `.vibe/tools/` |
+| Long term — several models/agents together | Specialized agents share their knowledge via this repo (versioned shared memory); recovery test by a fresh agent | this README + `session-log.md` + devkit plugin |
 
-## Utilisation
+## Usage
 
 ```bash
-# 1. En début de session : lire l'état courant
-cat HANDOFF.md            # état, workflow, recette de reprise
-# 2. Rechercher dans toute la mémoire (docs, issues, PRs, commits)
-python3 .vibe/tools/memory_search.py "barre de scroll theme"
-python3 .vibe/tools/memory_search.py "licence contournement" --kind issue
-# 3. Graphe de connaissances (qui touche quoi, quels tickets liés)
+# 1. At session start: read the current state
+cat HANDOFF.md            # state, workflow, recovery procedure
+# 2. Search the whole memory (docs, issues, PRs, commits)
+python3 .vibe/tools/memory_search.py "scrollbar theme"
+python3 .vibe/tools/memory_search.py "license bypass" --kind issue
+# 3. Knowledge graph (who touches what, which related tickets)
 python3 .vibe/tools/memgraph.py --file ui/src/App.tsx
 python3 .vibe/tools/memgraph.py --related 219
-# 4. En fin de session : logger ce qui a été fait + mettre à jour HANDOFF.md
-python3 .vibe/tools/log_session.py "résumé" "PR #228 mergée" "#219 en pause"
-# 5. Rebuild de l'index (après des changements d'issues/docs ou periodically)
+# 4. At session end: log what was done + update HANDOFF.md
+python3 .vibe/tools/log_session.py "summary" "PR #228 merged" "#219 paused"
+# 5. Rebuild the index (after issue/doc changes or periodically)
 python3 .vibe/tools/memory_index.py
-# backup local hors dépôt (jamais pushé) :
+# local off-repo backup (never pushed):
 python3 .vibe/tools/memory_backup.py
 ```
 
-## Test de récupération (à rejouer souvent)
+## Recovery test (replay often)
 
-Spawner l'agent **`auris-devkit:recovery-test`** (aucun contexte hérité) — son
-prompt intégré demande de retrouver : (1) le projet en 3 phrases, (2) l'état
-courant (dernier commit de main, PRs ouvertes, tickets en pause + pourquoi),
-(3) 3 décisions techniques récentes, (4) la prochaine tâche, en citant les
-fichiers lus.
+Spawn the agent **`auris-devkit:recovery-test`** (no inherited context) — its
+built-in prompt asks to recover: (1) the project in 3 sentences, (2) the current
+state (last commit of main, open PRs, paused tickets + why),
+(3) 3 recent technical decisions, (4) the next task, citing the
+files read.
 
-Critères de réussite : les 4 points retrouvés, sources citées (HANDOFF.md /
-AGENTS.md / API). Comparer au run précédent : identique = reproductible.
-Résultats Auris à ce jour : 2/2 runs identiques (recovery-test-2/-3) + 1 test
-A/B gagné par la session fraîche (voir session-log). Consigner chaque test
-dans `.vibe/memory/session-log.md`.
+Success criteria: the 4 points recovered, sources cited (HANDOFF.md /
+AGENTS.md / API). Compare with the previous run: identical = reproducible.
+Auris results to date: 2/2 identical runs (recovery-test-2/-3) + 1
+A/B test won by the fresh session (see session-log). Record each test
+in `.vibe/memory/session-log.md`.
 
-## Règles
+## Rules
 
-- Toute décision structurante va dans `docs/en/adr/` (ADR) et est référencée
-  dans une issue.
-- Toute session termine par : `log_session.py` + mise à jour de `HANDOFF.md`.
-- La CI vérifie la présence de `HANDOFF.md` et le smoke test
-  `memory_index.py --ci` (`.github/workflows/memory.yml`) ; les données
-  `.vibe/memory/` restent locales.
-- Pas de secrets dans `.vibe/` (le PAT reste hors dépôt : `/tmp/tok.txt` ou
+- Any structural decision goes into `docs/en/adr/` (ADR) and is referenced
+  in an issue.
+- Every session ends with: `log_session.py` + `HANDOFF.md` update.
+- CI checks the presence of `HANDOFF.md` and the
+  `memory_index.py --ci` smoke test (`.github/workflows/memory.yml`); the
+  `.vibe/memory/` data stays local.
+- No secrets in `.vibe/` (the PAT stays out of the repo: `/tmp/tok.txt` or
   `GITHUB_TOKEN`).

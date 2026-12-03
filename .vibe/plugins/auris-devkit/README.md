@@ -1,61 +1,61 @@
-# Auris Devkit — plugin Vibe réutilisable
+# Auris Devkit — reusable Vibe plugin
 
-Ce plugin empaquette tout le toolkit « anti-amnésie + sécurité + workflow » développé
-sur le projet Auris, au format natif **Agent Plugins 1.0**, pour pouvoir l'installer
-en l'état dans n'importe quel autre projet Vibe.
+This plugin packages the whole "anti-amnesia + security + workflow" toolkit developed
+on the Auris project, in the native **Agent Plugins 1.0** format, so it can be installed
+as-is in any other Vibe project.
 
-## Contenu
+## Contents
 
-| Composant | Chemin | Rôle |
+| Component | Path | Role |
 |---|---|---|
 | Skills | `skills/*/SKILL.md` | `auris-devkit:session-recovery`, `auris-devkit:project-memory`, `auris-devkit:safe-pr-workflow`, `auris-devkit:security-baseline` |
-| Subagents | `ai.mistral.vibe/agents/*.toml` | `auris-devkit:reviewer`, `auris-devkit:recovery-test`, `auris-devkit:archivist` (spawnables par le modèle) |
-| Hook | `ai.mistral.vibe/hooks.toml` | `session_start` : injecte l'état du projet (HANDOFF.md + tail du session-log) dans le contexte de chaque nouvelle session |
-| Knowledge | `ai.mistral.vibe/knowledge/*/KNOWLEDGE.md` | méthode mémoire projet, baseline sécurité |
-| Connecteurs | `connectors.json` | déclaration du connecteur github (outils utiles) |
-| Script hook | `scripts/session_context.py` | helper du hook session_start (léger, fail-open) |
+| Subagents | `ai.mistral.vibe/agents/*.toml` | `auris-devkit:reviewer`, `auris-devkit:recovery-test`, `auris-devkit:archivist` (spawnable by the model) |
+| Hook | `ai.mistral.vibe/hooks.toml` | `session_start`: injects the project state (HANDOFF.md + session-log tail) into the context of each new session |
+| Knowledge | `ai.mistral.vibe/knowledge/*/KNOWLEDGE.md` | project memory method, security baseline |
+| Connectors | `connectors.json` | declaration of the github connector (useful tools) |
+| Hook script | `scripts/session_context.py` | helper for the session_start hook (lightweight, fail-open) |
 
-## Installer dans un nouveau projet
+## Install in a new project
 
-Depuis un checkout du dépôt Auris :
-
-```bash
-python3 tools/bootstrap_devkit.py /chemin/du/nouveau-projet
-```
-
-Le script copie le plugin vers `<projet>/.vibe/plugins/auris-devkit/`, les outils
-mémoire vers `<projet>/.vibe/tools/`, les hooks git vers `<projet>/.githooks/`
-(+ `git config core.hooksPath .githooks`), ajoute la section devkit à `AGENTS.md`,
-crée un `HANDOFF.md` minimal si absent, et ajoute `.vibe/memory/` au `.gitignore`.
-
-Ou à la main :
+From a checkout of the Auris repo:
 
 ```bash
-mkdir -p <projet>/.vibe/plugins
-cp -r .vibe/plugins/auris-devkit <projet>/.vibe/plugins/
-cp -r .vibe/tools <projet>/.vibe/tools/
-cp -r .githooks <projet>/.githooks/
-git -C <projet> config core.hooksPath .githooks
-echo ".vibe/memory/" >> <projet>/.gitignore
+python3 tools/bootstrap_devkit.py /path/to/new-project
 ```
 
-Puis, dans Vibe : **trust** le dossier du projet, puis `/reload` (ou nouvelle session).
-Le hook `session_start` injecte alors automatiquement l'état lu dans `HANDOFF.md`
-(s'il existe) à l'ouverture de chaque session.
+The script copies the plugin to `<project>/.vibe/plugins/auris-devkit/`, the memory
+tools to `<project>/.vibe/tools/`, the git hooks to `<project>/.githooks/`
+(+ `git config core.hooksPath .githooks`), adds the devkit section to `AGENTS.md`,
+creates a minimal `HANDOFF.md` if absent, and adds `.vibe/memory/` to `.gitignore`.
 
-## Conventions attendues dans le projet cible
+Or manually:
 
-- `HANDOFF.md` à la racine : état courant, workflow, recette de reprise (lu en
-  premier / mis à jour en dernier à chaque session).
-- `AGENTS.md` à la racine : conventions du projet (découverte automatique par Vibe).
-- `.vibe/tools/` : scripts mémoire (`memory_index.py`, `memory_search.py`,
+```bash
+mkdir -p <project>/.vibe/plugins
+cp -r .vibe/plugins/auris-devkit <project>/.vibe/plugins/
+cp -r .vibe/tools <project>/.vibe/tools/
+cp -r .githooks <project>/.githooks/
+git -C <project> config core.hooksPath .githooks
+echo ".vibe/memory/" >> <project>/.gitignore
+```
+
+Then, in Vibe: **trust** the project folder, then `/reload` (or new session).
+The `session_start` hook then automatically injects the state read from `HANDOFF.md`
+(if it exists) when each session opens.
+
+## Conventions expected in the target project
+
+- `HANDOFF.md` at the root: current state, workflow, recovery procedure (read
+  first / updated last in every session).
+- `AGENTS.md` at the root: project conventions (auto-discovered by Vibe).
+- `.vibe/tools/`: memory scripts (`memory_index.py`, `memory_search.py`,
   `memgraph.py`, `log_session.py`, `memory_backup.py`).
-- `.vibe/memory/` : données mémoire, **gitignorées, jamais pushées**, backup hors dépôt.
-- `.githooks/` : pre-commit/pre-push anti-fuite de secrets + commit-msg conventionnel.
+- `.vibe/memory/`: memory data, **gitignored, never pushed**, off-repo backup.
+- `.githooks/`: pre-commit/pre-push secret-leak prevention + conventional commit-msg.
 
-## Règles de sécurité absolues
+## Absolute security rules
 
-Aucun secret dans git, même chiffré (l'historique est éternel). Les secrets vivent
-hors du dépôt : variables d'environnement, `~/.vibe/.env` (jamais lu par l'agent),
-GitHub Secrets, gestionnaire externe (SOPS + KMS…). Voir la skill
-`auris-devkit:security-baseline` et la knowledge `auris-devkit:security-baseline`.
+No secret in git, even encrypted (history is eternal). Secrets live
+outside the repo: environment variables, `~/.vibe/.env` (never read by the agent),
+GitHub Secrets, external manager (SOPS + KMS…). See the
+`auris-devkit:security-baseline` skill and knowledge.

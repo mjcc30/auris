@@ -3,53 +3,53 @@ name: session-recovery
 description: Load this skill when arriving in a project as a brand-new session (fresh context, compaction, crash, another machine) to recover full working context: read AGENTS.md + HANDOFF.md, check git state, open PRs and paused tickets, local branches, then resume the backlog. Also explains how to run the reproducible recovery test with the auris-devkit:recovery-test agent.
 ---
 
-# Session recovery — reprendre un projet sans contexte
+# Session recovery — resuming a project without context
 
-Tu es une session neuve sur ce dépôt. Objectif : être opérationnel sans
-réexpliquer le projet. Suis cette recette dans l'ordre.
+You are a brand-new session on this repo. Goal: be operational without
+re-explaining the project. Follow this procedure in order.
 
-## 1. État git
+## 1. Git state
 
 ```bash
 git fetch origin
-git checkout main && git reset --hard origin/main   # si aucun travail local à perdre
-git status                                           # doit être clean
-git branch                                           # branches locales en cours (notées dans HANDOFF.md)
+git checkout main && git reset --hard origin/main   # if no local work to lose
+git status                                           # must be clean
+git branch                                           # local branches in progress (listed in HANDOFF.md)
 git log --oneline -15
 ```
 
-## 2. Contexte projet (dans cet ordre)
+## 2. Project context (in this order)
 
-1. `AGENTS.md` (racine) — conventions, commandes, gotchas.
-2. `HANDOFF.md` (racine) — état courant : dernier commit de main, PRs
-   ouvertes, tickets en pause + pourquoi, backlog, prochaine tâche, branches
-   locales non pushées. **C'est le fichier le plus important.**
-3. `docs/en/adr/` — décisions structurantes.
-4. Si `.vibe/tools/` existe : `python3 .vibe/tools/memory_search.py "<sujet>"`
-   (index docs + issues + PRs + commits), `python3 .vibe/tools/memgraph.py --file <path>`.
+1. `AGENTS.md` (root) — conventions, commands, gotchas.
+2. `HANDOFF.md` (root) — current state: last commit of main, open PRs,
+   paused tickets + why, backlog, next task, unpushed local branches.
+   **This is the most important file.**
+3. `docs/en/adr/` — structural decisions.
+4. If `.vibe/tools/` exists: `python3 .vibe/tools/memory_search.py "<topic>"`
+   (docs + issues + PRs + commits index), `python3 .vibe/tools/memgraph.py --file <path>`.
 
-## 3. État distant (si un remote GitHub existe et un token est dispo)
+## 3. Remote state (if a GitHub remote exists and a token is available)
 
-Lister les PRs ouvertes et les issues en pause/bloquées (API, labels
-`status/blocked`…). Ne jamais utiliser de token trouvé dans le dépôt —
-seulement une variable d'environnement ou un fichier hors dépôt.
+List open PRs and paused/blocked issues (API, labels
+`status/blocked`…). Never use a token found in the repo —
+only an environment variable or a file outside the repo.
 
-## 4. Reprendre le travail
+## 4. Resume work
 
-Suivre la prochaine tâche indiquée dans HANDOFF.md / le backlog. Ne jamais
-repartir de zéro si HANDOFF.md existe.
+Follow the next task indicated in HANDOFF.md / the backlog. Never start
+from scratch if HANDOFF.md exists.
 
-## 5. Tester la récupération (reproductibilité)
+## 5. Test the recovery (reproducibility)
 
-Spawner l'agent `auris-devkit:recovery-test` (aucun contexte hérité) : il doit
-retrouver seul (1) le projet en 3 phrases, (2) l'état courant, (3) 3 décisions
-techniques, (4) la prochaine tâche, en citant ses sources. Comparer sa réponse
-au run précédent (consigné dans `.vibe/memory/session-log.md`) : identique =
-la mémoire du dépôt suffit.
+Spawn the `auris-devkit:recovery-test` agent (no inherited context): it must
+recover by itself (1) the project in 3 sentences, (2) the current state, (3) 3
+technical decisions, (4) the next task, citing its sources. Compare its answer
+to the previous run (recorded in `.vibe/memory/session-log.md`): identical =
+the repo's memory is enough.
 
-## Règle de fin de session
+## End-of-session rule
 
-Avant de terminer : `python3 .vibe/tools/log_session.py "<résumé>" "<puces>"`,
-mettre à jour la section « ## État » de HANDOFF.md, rebuild de l'index
-(`memory_index.py`), backup (`memory_backup.py`). Ou spawner
+Before ending: `python3 .vibe/tools/log_session.py "<summary>" "<bullets>"`,
+update the "## State" section of HANDOFF.md, rebuild the index
+(`memory_index.py`), backup (`memory_backup.py`). Or spawn
 `auris-devkit:archivist`.

@@ -3,42 +3,41 @@ name: security-baseline
 description: Load this skill before touching auth, secrets, user data, or git history in any repo: absolute rule of no secrets in git (even encrypted), where secrets live instead, the pre-commit/pre-push hooks and CI jobs that enforce it, and the incident runbook if a secret leaks (revoke first, then purge history).
 ---
 
-# Baseline sécurité
+# Security baseline
 
-## Règle absolue
+## Absolute rule
 
-**Aucun secret dans git, même chiffré.** L'historique est éternel : un clone
-retrouverait la donnée si le chiffrement casse. Jamais de token, clé privée,
-certificat, `.env`, dump de données personnelles dans un commit — même « pour
-corriger après ».
+**No secret in git, even encrypted.** History is eternal: a clone would
+recover the data if the encryption breaks. Never a token, private key,
+certificate, `.env`, personal-data dump in a commit — even "to fix later".
 
-## Où vivent les secrets
+## Where secrets live
 
-- Variables d'environnement ; `~/.vibe/.env` (jamais lu/affiché par l'agent).
-- Secrets CI/CD (GitHub Secrets…).
-- Gestionnaire externe (SOPS + KMS, Vault…) — hors dépôt.
-- Tokens de dev locaux : fichier hors dépôt ou `/tmp`, jamais commité.
+- Environment variables; `~/.vibe/.env` (never read/displayed by the agent).
+- CI/CD secrets (GitHub Secrets…).
+- External manager (SOPS + KMS, Vault…) — outside the repo.
+- Local dev tokens: file outside the repo or `/tmp`, never committed.
 
-## Défenses en place (à ne pas désactiver)
+## Defenses in place (do not disable)
 
-- Hooks git `.githooks/` (`git config core.hooksPath .githooks`) : pre-commit
-  bloque patterns de secrets (préfixes de tokens, clés privées, AKIA…,
-  `token = …`), noms de fichiers sensibles, artefacts de build, fichiers > 5 Mo ;
-  commit-msg conventionnel ; pre-push rescane.
-- CI bloquante : semgrep secrets, CodeQL, audit dépendances, lint commits.
-- `.vibe/memory/` gitignoré + backup hors dépôt : aucun secret n'y entre.
-- Plugin `vibe-security` : knowledge de méthode de review (sources, sinks,
-  authz, inventory) — consulter avant toute PR sensible.
+- Git hooks `.githooks/` (`git config core.hooksPath .githooks`): pre-commit
+  blocks secret patterns (token prefixes, private keys, AKIA…,
+  `token = …`), sensitive file names, build artifacts, files > 5 MB;
+  conventional commit-msg; pre-push rescan.
+- Blocking CI: semgrep secrets, CodeQL, dependency audit, commit lint.
+- `.vibe/memory/` gitignored + off-repo backup: no secret ever goes in there.
+- `vibe-security` plugin: review method knowledge (sources, sinks,
+  authz, inventory) — consult before any sensitive PR.
 
-## Runbook fuite de secret
+## Secret-leak runbook
 
-1. **Révoquer/rotater immédiatement** chez l'émetteur.
-2. Purger l'historique (BFG / git filter-repo), force-push, invalider les clones.
-3. Notifier qui a cloné.
-4. Ajouter la règle qui manquait (hook/CI) + issue post-mortem.
+1. **Revoke/rotate immediately** at the issuer.
+2. Purge the history (BFG / git filter-repo), force-push, invalidate clones.
+3. Notify who cloned.
+4. Add the missing rule (hook/CI) + post-mortem issue.
 
-## Interdictions
+## Prohibitions
 
-- Ne jamais lire, afficher, éditer ou `cat` un `.env` / `~/.vibe/.env`.
-- Ne jamais logger de secret (les hooks de log masquent, ne pas tenter de contourner).
-- Lecture de fichiers sensibles hors workdir = approbation requise.
+- Never read, display, edit or `cat` a `.env` / `~/.vibe/.env`.
+- Never log a secret (log hooks mask them, do not try to bypass).
+- Reading sensitive files outside the workdir = approval required.
