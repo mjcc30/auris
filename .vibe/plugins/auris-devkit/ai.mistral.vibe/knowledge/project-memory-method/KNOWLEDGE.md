@@ -1,54 +1,53 @@
 ---
 name: project-memory-method
-description: Méthode de mémoire projet anti-amnésie (3 axes), test de récupération reproductible et test A/B de qualité session fraîche vs session courante. Éprouvée sur le projet Auris (2/2 tests de récupération identiques, A/B gagné par la session fraîche).
-display_name: Méthode mémoire projet
+description: Anti-amnesia project memory method (3 axes), reproducible recovery test and quality A/B test fresh session vs current session. Proven on the Auris project (2/2 identical recovery tests, A/B won by the fresh session).
+display_name: Project memory method
 icon: brain
 ---
 
-# Méthode mémoire projet (anti-amnésie)
+# Project memory method (anti-amnesia)
 
-Objectif : n'importe quelle session (agent, LLM, humain), même complètement
-nouvelle, doit pouvoir comprendre le projet, retrouver les intentions de son
-propriétaire, connaître les décisions techniques et reprendre le travail sans
-réinventer le projet.
+Goal: any session (agent, LLM, human), even a completely fresh one, must be
+able to understand the project, recover its owner's intentions, know the
+technical decisions and resume work without reinventing the project.
 
-## Les 3 axes
+## The 3 axes
 
-| Axe | Quoi | Où |
+| Axis | What | Where |
 |---|---|---|
-| Court terme | État courant + recette de reprise | `HANDOFF.md` (racine), `AGENTS.md` — lus en premier, HANDOFF mis à jour en dernier à chaque session |
-| Moyen terme | Index de recherche (docs + issues + PRs + commits), graphe de connaissances, log de session | `.vibe/memory/` (gitignoré, local-only, jamais pushé) + outils `.vibe/tools/` (versionnés) + backup hors dépôt |
-| Long terme | Plusieurs modèles/agents qui partagent la connaissance via le dépôt versionné | skills/agents/hooks du plugin devkit, ADR dans `docs/en/adr/`, tests de récupération |
+| Short term | Current state + recovery procedure | `HANDOFF.md` (root), `AGENTS.md` — read first, HANDOFF updated last in every session |
+| Medium term | Search index (docs + issues + PRs + commits), knowledge graph, session log | `.vibe/memory/` (gitignored, local-only, never pushed) + `.vibe/tools/` (versioned) + off-repo backup |
+| Long term | Several models/agents sharing knowledge via the versioned repo | devkit plugin skills/agents/hooks, ADRs in `docs/en/adr/`, recovery tests |
 
-## Règles
+## Rules
 
-- Décision structurante → ADR (`docs/en/adr/`) + référence dans une issue.
-- Fin de session → `log_session.py` + mise à jour de `HANDOFF.md` + backup mémoire.
-- Aucun secret dans git ni dans la mémoire, même chiffré (historique éternel).
-- Le hook `session_start` du plugin injecte automatiquement l'état (HANDOFF.md)
-  dans chaque nouvelle session.
+- Structural decision → ADR (`docs/en/adr/`) + reference in an issue.
+- Session end → `log_session.py` + `HANDOFF.md` update + memory backup.
+- No secrets in git or in the memory, even encrypted (eternal history).
+- The plugin's `session_start` hook automatically injects the state (HANDOFF.md)
+  into each new session.
 
-## Test de récupération (à rejouer souvent)
+## Recovery test (replay often)
 
-Spawner l'agent `auris-devkit:recovery-test` (aucun contexte hérité) avec son
-prompt intégré, ou ouvrir une nouvelle conversation et demander sans aide :
-retrouver (1) le projet en 3 phrases, (2) l'état courant, (3) 3 décisions
-techniques, (4) la prochaine tâche — en citant les fichiers lus.
+Spawn the `auris-devkit:recovery-test` agent (no inherited context) with its
+built-in prompt, or open a new conversation and ask without help:
+recover (1) the project in 3 sentences, (2) the current state, (3) 3 technical
+decisions, (4) the next task — citing the files read.
 
-Succès = les 4 points retrouvés, sources citées. Comparer au run précédent :
-2 runs identiques = reproductible. Consigner le résultat dans
+Success = the 4 points recovered, sources cited. Compare with the previous run:
+2 identical runs = reproducible. Record the result in
 `.vibe/memory/session-log.md`.
 
-## Test A/B de qualité (session fraîche vs session courante)
+## Quality A/B test (fresh session vs current session)
 
-Donner la même tâche réelle du backlog à (a) un agent frais sans contexte et
-(b) la session courante : comparer périmètre, tests écrits, vérifications
-exécutées. Sur Auris (#216, tranche a11y PlayerBar), la session fraîche a
-produit un résultat strictement plus large et mieux testé — la connaissance
-encodée dans le dépôt suffit à égaler/dépasser la session d'origine.
+Give the same real backlog task to (a) a fresh agent with no context and
+(b) the current session: compare scope, tests written, checks run.
+On Auris (#216, PlayerBar a11y slice), the fresh session produced a strictly
+larger and better-tested result — the knowledge encoded in the repo is enough
+to match/beat the original session.
 
-## Limites honnêtes
+## Honest limits
 
-Les raisonnements jamais écrits ne sont pas rejouables. Ce qui est rejouable :
-état, décisions, conventions, procédures, backlog — tout ce qui fait la qualité
-du code.
+Reasoning that was never written down is not replayable. What is replayable:
+state, decisions, conventions, procedures, backlog — everything that makes
+code quality.

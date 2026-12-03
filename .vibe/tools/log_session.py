@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Ajoute une entrée au log de session (.vibe/memory/session-log.md).
+"""Adds an entry to the session log (.vibe/memory/session-log.md).
 
-Usage :
-  python3 .vibe/tools/log_session.py "résumé de la session" ["PR #228 mergée", "ticket #219 en pause"]
+Usage:
+  python3 .vibe/tools/log_session.py "session summary" ["PR #228 merged", "ticket #219 paused"]
 """
 import os
 import sys

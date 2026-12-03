@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "auris-devkit",
   "version": "1.0.0",
-  "description": "Toolkit dev réutilisable pour tout projet Vibe : mémoire projet anti-amnésie (HANDOFF.md + .vibe/memory), skills (session-recovery, project-memory, safe-pr-workflow, security-baseline), subagents (reviewer, recovery-test, archivist), hook session_start injectant l'état du projet, et knowledge (méthode mémoire, baseline sécurité).",
+  "description": "Reusable dev toolkit for any Vibe project: anti-amnesia project memory (HANDOFF.md + .vibe/memory), skills (session-recovery, project-memory, safe-pr-workflow, security-baseline), subagents (reviewer, recovery-test, archivist), session_start hook injecting the project state, and knowledge (memory method, security baseline).",
   "author": {
     "name": "mjcc30",
     "url": "https://github.com/mjcc30"

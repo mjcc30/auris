@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""Hook session_start du plugin auris-devkit.
+"""session_start hook of the auris-devkit plugin.
 
-Lit le payload JSON du hook sur stdin, construit un bloc de contexte à partir
-du dossier du projet (payload["cwd"]) et l'imprime sur stdout au format
-structured-response de Vibe :
+Reads the hook's JSON payload on stdin, builds a context block from the
+project folder (payload["cwd"]) and prints it on stdout in Vibe's
+structured-response format:
 
     {"hook_specific_output": {"additional_context": "..."}}
 
-- Si un HANDOFF.md existe à la racine du projet, sa section « ## État » est
-  injectée (limitée à ~1600 caractères).
-- Si un .vibe/memory/session-log.md existe, ses dernières lignes sont injectées.
-- Des pointeurs permanents (AGENTS.md/HANDOFF.md, outils mémoire) sont toujours
-  ajoutés.
+- If a HANDOFF.md exists at the project root, its "## State" section is
+  injected (capped at ~1600 characters).
+- If a .vibe/memory/session-log.md exists, its last lines are injected.
+- Permanent pointers (AGENTS.md/HANDOFF.md, memory tools) are always
+  added.
 
-Fail-open : toute erreur -> stdout vide, exit 0 (Vibe ignore alors le hook).
+Fail-open: any error -> empty stdout, exit 0 (Vibe then ignores the hook).
 """
 
 import json
