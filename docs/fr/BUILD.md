@@ -16,6 +16,12 @@ produisent le même binaire `auris` à partir du même `Cargo.lock` épinglé.
 | (optionnel) Nix | build reproductible via flake | avec flakes activés |
 
 Sous Windows : Git Bash + rustup (cible `x86_64-pc-windows-msvc`, MSVC requis).
+  Dans un PowerShell frais, `cargo` peut manquer (`CommandNotFoundException`) :
+  rustup s'installe dans `%USERPROFILE%\.cargoin` mais une nouvelle session
+  ne l'a pas toujours dans le PATH. Correctif pour la session courante :
+  `$env:Path += ";$env:USERPROFILE\.cargoin"`
+  Permanent (nouveaux shells) : `[Environment]::SetEnvironmentVariable("Path", $env:Path + ";$env:USERPROFILE\.cargoin", "User")`
+  Ou sauter la toolchain host et utiliser Docker (section ci-dessous).
 Sous macOS : `xcode-select --install` + rustup.
 
 ## 1. Build local (développement)
