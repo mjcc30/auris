@@ -499,6 +499,38 @@ pub fn open_decoder(
     open_decoder_with_path(reader, ext, meta, None)
 }
 
+/// Origin HTTP(S) URL of the reader, when it is a direct stream (live radio /
+/// HTTP file): the ffmpeg fallback then probes/decodes the URL directly
+/// instead of the pipe (an m3u8 from `pipe:0` cannot resolve its relative
+/// segment URLs — HLS radio #245).
+fn source_url_of(reader: &dyn auris_sources::SeekRead) -> Option<String> {
+    reader
+        .as_any()
+        .downcast_ref::<auris_sources::live::LiveStream>()
+        .map(|s| s.url().to_string())
+        .or_else(|| {
+            reader
+                .as_any()
+                .downcast_ref::<auris_sources::http::HttpFile>()
+                .map(|f| f.url().to_string())
+        })
+}
+
+fn shared_reader(
+    reader: Box<dyn SeekRead>,
+    local_path: Option<std::path::PathBuf>,
+) -> crate::ffmpeg::SharedReader {
+    let url = source_url_of(&*reader);
+    let shared = match local_path {
+        Some(p) => crate::ffmpeg::SharedReader::with_local_path(reader, p),
+        None => crate::ffmpeg::SharedReader::new(reader),
+    };
+    match url {
+        Some(u) => shared.with_url(u),
+        None => shared,
+    }
+}
+
 /// Variante de [`open_decoder`] avec le chemin local du fichier (#54) :
 /// le repli ffmpeg lit alors le fichier directement (`-i <path>`), ce qui rend
 /// le seek natif et instantané au lieu d'un re-decodage depuis le debut.
@@ -522,10 +554,7 @@ pub fn open_decoder_with_path(
             .unwrap_or((44100, 2));
         return Ok(Box::new(RawF32Decoder::new(reader, spec.0, spec.1, meta)));
     }
-    let shared = match local_path {
-        Some(p) => crate::ffmpeg::SharedReader::with_local_path(reader, p),
-        None => crate::ffmpeg::SharedReader::new(reader),
-    };
+    let shared = shared_reader(reader, local_path);
     match PcmDecoder::new(Box::new(shared.clone()), &ext) {
         Ok(d) => Ok(Box::new(d)),
         Err(e) => match crate::ffmpeg::FfmpegDecoder::new(shared) {
@@ -575,10 +604,7 @@ pub fn probe_meta_with_path(
         });
         return Ok((meta, spec, dur));
     }
-    let shared = match local_path {
-        Some(p) => crate::ffmpeg::SharedReader::with_local_path(reader, p),
-        None => crate::ffmpeg::SharedReader::new(reader),
-    };
+    let shared = shared_reader(reader, local_path);
     match PcmDecoder::new(Box::new(shared.clone()), &ext_l) {
         Ok(pcm) => {
             let meta = pcm.meta().clone();
