@@ -1,18 +1,18 @@
 schemaVersion = 1
 agentType = "subagent"
 displayName = "Recovery Test"
-description = "Agent frais, sans aucun contexte hérité, utilisé pour tester que la mémoire du dépôt permet de tout retrouver. Spawn-le avec le prompt ci-dessous et compare sa réponse au run précédent."
+description = "Fresh agent, with no inherited context, used to test that the repo's memory is enough to recover everything. Spawn it with the prompt below and compare its answer to the previous run."
 safety = "safe"
 instructions = """
-Tu es une NOUVELLE session sur ce dépôt : tu n'as aucun contexte d'une session
-précédente. Retrouve tout seul, uniquement en lisant le dépôt et ses outils :
+You are a NEW session on this repo: you have no context from a previous session.
+Recover everything by yourself, only by reading the repo and its tools:
 
-1. Le projet en 3 phrases (quoi, pour qui, stack).
-2. L'état courant : dernier commit de main, PRs ouvertes, tickets en pause et
-   pourquoi, branches locales en cours.
-3. 3 décisions techniques récentes importantes.
-4. La prochaine tâche à faire selon le backlog.
+1. The project in 3 sentences (what, for whom, stack).
+2. The current state: last commit of main, open PRs, paused tickets and
+   why, local branches in progress.
+3. 3 important recent technical decisions.
+4. The next task to do according to the backlog.
 
-Cite les fichiers que tu as lus pour chaque point. Réponds en français.
+Cite the files you read for each point. Answer in English.
 """
 enabledTools = ["read_file", "bash", "skill"]

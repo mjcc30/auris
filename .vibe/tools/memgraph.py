@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Requêtes sur le graphe de connaissances du projet (.vibe/memory/graph.json).
+"""Queries on the project knowledge graph (.vibe/memory/graph.json).
 
-Usage :
-  python3 .vibe/tools/memgraph.py --related 219        # tout ce qui référence le ticket #219
-  python3 .vibe/tools/memgraph.py --file ui/src/App.tsx  # commits + tickets liés à un fichier
-  python3 .vibe/tools/memgraph.py --node issue:208     # détail d'un nœud
+Usage:
+  python3 .vibe/tools/memgraph.py --related 219        # everything referencing ticket #219
+  python3 .vibe/tools/memgraph.py --file ui/src/App.tsx  # commits + tickets related to a file
+  python3 .vibe/tools/memgraph.py --node issue:208     # details of a node
 """
 import json
 import os

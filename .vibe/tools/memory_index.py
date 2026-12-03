@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""Reconstruit l'index mémoire du projet Auris : .vibe/memory/index.json + graph.json.
+"""Rebuilds the Auris project memory index: .vibe/memory/index.json + graph.json.
 
-Sources indexées (mémoire « as code », versionnée dans le dépôt) :
-  - fichiers markdown du dépôt (découpés par section/titre),
-  - issues + PRs GitHub (titre, corps, état, labels) via PAT,
-  - 200 derniers commits (sujet + fichiers touchés).
+Indexed sources ("memory as code", versioned in the repo):
+  - repo markdown files (split by section/heading),
+  - GitHub issues + PRs (title, body, state, labels) via PAT,
+  - last 200 commits (subject + touched files).
 
-Usage :
-  python3 .vibe/tools/memory_index.py           # rebuild complet
-  python3 .vibe/tools/memory_index.py --check   # vérifie que l'index commité est frais (CI)
+Usage:
+  python3 .vibe/tools/memory_index.py           # full rebuild
+  python3 .vibe/tools/memory_index.py --check   # checks that the committed index is fresh (CI)
 
-Le PAT GitHub est lu depuis GITHUB_TOKEN, ou /tmp/tok.txt en local.
+The GitHub PAT is read from GITHUB_TOKEN, or /tmp/tok.txt locally.
 """
 import json
 import math
@@ -87,7 +87,7 @@ def md_chunks():
                 text = open(path, encoding="utf-8", errors="replace").read()
             except OSError:
                 continue
-            # découpe par titres markdown
+            # split by markdown headings
             parts = re.split(r"(?m)^(#{1,4}\s.*)$", text)
             chunks, cur = [], ""
             for p in parts:
@@ -123,7 +123,7 @@ def gh_docs(token):
     docs = []
     if not token:
         return docs, []
-    items = gh("issues", token)  # inclut les PRs
+    items = gh("issues", token)  # includes PRs
     for it in items:
         is_pr = "pull_request" in it
         body = (it.get("body") or "")[:MAX_BODY]
@@ -187,7 +187,7 @@ def build():
     with open(INDEX, "w", encoding="utf-8") as f:
         json.dump(index, f, ensure_ascii=False, separators=(",", ":"))
 
-    # ---- graphe de connaissances ----
+    # ---- knowledge graph ----
     nodes, edges = {}, []
     def node(nid, kind, label):
         nodes.setdefault(nid, {"id": nid, "kind": kind, "label": label})
@@ -209,7 +209,7 @@ def build():
         for fp in files:
             node(f"file:{fp}", "file", fp)
             edge(f"commit:{sha[:10]}", f"file:{fp}", "touches")
-    # PR -> branche
+    # PR -> branch
     for it in ghitems:
         if "pull_request" in it:
             node(f"pr:{it['number']}", "pr", it.get("title", "")[:120])
@@ -228,7 +228,7 @@ def check():
     build()
     new = json.load(open(INDEX, encoding="utf-8"))
     ok = old.get("doc_count") == new.get("doc_count")
-    # les 5 derniers numéros d'issues doivent être présents dans les deux index
+    # the last 5 issue numbers must be present in both indexes
     def max_issue(ix):
         return max((int(d["id"].split(":")[1]) for d in ix["docs"]
                     if d["kind"] in ("issue", "pr") and d["id"].split(":")[1].isdigit()), default=0)
@@ -238,7 +238,7 @@ def check():
 
 
 def ci():
-    """Mode CI : rebuild et valide l'index (la mémoire est gitignorée, pas de --check)."""
+    """CI mode: rebuilds and validates the index (the memory is gitignored, no --check)."""
     build()
     ix = json.load(open(INDEX, encoding="utf-8"))
     issues = [d for d in ix["docs"] if d["kind"] in ("issue", "pr")]
