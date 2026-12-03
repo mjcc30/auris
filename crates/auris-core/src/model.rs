@@ -1,9 +1,9 @@
-//! Modeles de donnees: pistes, albums, sources, etat du lecteur.
+//! Data models: tracks, albums, sources, player state.
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-/// Extensions de fichiers audio reconnus (PCM + DSD).
+/// Recognized audio file extensions (PCM + DSD).
 pub const AUDIO_EXTENSIONS: &[&str] = &[
     "flac", "wav", "aif", "aiff", "alac", "m4a", "mp4", "mp3", "aac", "ogg", "opus", "oga",
     "vorbis", "wma", "wv", "caf", "dsf", "dff", "iso", "ape", "mpc", "tta", "tak",
@@ -19,17 +19,17 @@ pub fn is_audio_file(path: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// Format audio d'une piste.
+/// Audio format of a track.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum AudioFormat {
-    /// PCM (FLAC, WAV, ALAC, MP3...) : sample_rate en Hz, profondeur en bits.
+    /// PCM (FLAC, WAV, ALAC, MP3...): sample_rate in Hz, bit depth in bits.
     Pcm {
         sample_rate: u32,
         bits: u8,
         channels: u8,
     },
-    /// DSD (DSF/DFF) : dsd64/128/256 -> sample_rate DSD en Hz (44100*64*n).
+    /// DSD (DSF/DFF): dsd64/128/256 -> DSD sample_rate in Hz (44100*64*n).
     Dsd { sample_rate: u32, channels: u8 },
 }
 
@@ -73,7 +73,7 @@ impl AudioFormat {
     }
 }
 
-/// Une piste de la bibliotheque.
+/// A track in the library.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Track {
     pub id: String,
@@ -86,16 +86,16 @@ pub struct Track {
     pub disc_number: Option<u32>,
     pub year: Option<u32>,
     pub genre: Option<String>,
-    /// URI de lecture: `src://<source_id>/<chemin>` ou URL http(s) directe.
+    /// Playback URI: `src://<source_id>/<path>` or a direct http(s) URL.
     pub uri: String,
     pub source_id: String,
     pub format: Option<AudioFormat>,
     pub size_bytes: Option<u64>,
-    /// Cle de l'album (titre + artiste album), pour le regroupement.
+    /// Album key (title + album artist), for grouping.
     pub album_key: String,
     pub artist_key: String,
     pub has_cover: bool,
-    /// Crédits étendus lus au scan (#73) — absents des anciens index, d'où `default`.
+    /// Extended credits read at scan time (#73) — absent from older indexes, hence `default`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub composer: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -108,24 +108,24 @@ pub struct Track {
     pub isrc: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub copyright: Option<String>,
-    /// Paroles embarquées (USLT/LYRICS) — retirées de la liste `/api/library/tracks`
-    /// pour alléger la réponse, présentes sur `/api/library/tracks/{id}` et `/api/infos/{id}`.
+    /// Embedded lyrics (USLT/LYRICS) — stripped from the `/api/library/tracks` list
+    /// to lighten the response, present on `/api/library/tracks/{id}` and `/api/infos/{id}`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lyrics: Option<String>,
-    /// MusicBrainz Recording ID (tag MUSICBRAINZ_TRACKID / TXXX) — pour le
-    /// scrobble Last.fm (mbid) et la fiche MusicBrainz (#26).
+    /// MusicBrainz Recording ID (tag MUSICBRAINZ_TRACKID / TXXX) — for
+    /// Last.fm scrobbling (mbid) and the MusicBrainz page (#26).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mb_track_id: Option<String>,
-    /// Piste détectée comme générée par IA (#122) : heuristique sur le titre
-    /// au scan (les sources cloud peuvent aussi exposer un flag explicite).
+    /// Track detected as AI-generated (#122): heuristic on the title
+    /// at scan time (cloud sources may also expose an explicit flag).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ai_flag: Option<bool>,
     pub added_at: i64,
 }
 
-/// Heuristique « upload IA » sur le titre (#122) : marqueurs explicites
-/// (« (AI) », « AI generated », « généré par IA »…), volontairement
-/// conservatrice pour limiter les faux positifs.
+/// "AI upload" heuristic on the title (#122): explicit markers
+/// ("(AI)", "AI generated", "généré par IA"…), deliberately
+/// conservative to limit false positives.
 pub fn detect_ai_title(title: &str) -> bool {
     let t = title.to_lowercase();
     const MARKS: &[&str] = &[
@@ -203,8 +203,8 @@ pub struct Album {
     pub cover_track_id: Option<String>,
     pub track_count: usize,
     pub duration_secs: f64,
-    /// Crédits de l'album agrégés depuis les pistes (#73) — `default` pour les
-    /// anciens index sled.
+    /// Album credits aggregated from tracks (#73) — `default` for the
+    /// older sled indexes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -218,23 +218,23 @@ pub struct Artist {
     pub id: String,
     pub name: String,
     pub album_count: usize,
-    /// Piste avec pochette servant d'illustration (vue artistes en ronds, #100) —
-    /// `default` pour les anciens index sled.
+    /// Track with a cover used as illustration (artists view in circles, #100) —
+    /// `default` for the older sled indexes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cover_track_id: Option<String>,
 }
 
-/// Facette « genre » pour l'accueil façon Nova (agrégée depuis les tags des pistes).
+/// "Genre" facet for the Nova-style home screen (aggregated from track tags).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GenreFacet {
     pub name: String,
     pub track_count: usize,
     pub album_count: usize,
-    /// Piste avec pochette servant d'illustration, si trouvée.
+    /// Track with a cover used as illustration, if found.
     pub cover_track_id: Option<String>,
 }
 
-/// Facette « décennie » (ex. 1990 pour les années 1990-1999).
+/// "Decade" facet (e.g. 1990 for the 1990-1999 years).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DecadeFacet {
     pub decade: u32,
@@ -243,16 +243,16 @@ pub struct DecadeFacet {
     pub cover_track_id: Option<String>,
 }
 
-/// Kinds de sources musicales.
+/// Kinds of music sources.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum SourceKind {
-    /// Repertoire local (dossier monte, disque NTFS...).
+    /// Local directory (mounted folder, NTFS drive...).
     Local { path: String },
-    /// Disque amovible monte (cle USB, disque externe): Windows `E:\`,
+    /// Mounted removable drive (USB stick, external disk): Windows `E:\`,
     /// Linux `/media/<user>/CLE`, macOS `/Volumes/CLE`.
     Usb { path: String },
-    /// Partage SMB/CIFS direct vers un NAS (Synology, QNAP...).
+    /// Direct SMB/CIFS share to a NAS (Synology, QNAP...).
     Smb {
         host: String,
         share: String,
@@ -260,64 +260,64 @@ pub enum SourceKind {
         password: String,
         base_path: String,
     },
-    /// URL HTTP(S) directe (webradio, serveur DLNA...).
+    /// Direct HTTP(S) URL (webradio, DLNA server...).
     Http { base_url: Option<String> },
-    /// Serveur UPnP/DLNA (decouverte SSDP + navigation ContentDirectory).
+    /// UPnP/DLNA server (SSDP discovery + ContentDirectory browsing).
     Upnp { url: String },
-    /// Webradio: flux HTTP(S) joue directement.
+    /// Webradio: HTTP(S) stream played directly.
     Radio { url: String },
-    /// Entrée audio externe du boîtier (line-in, optique SPDIF, HDMI eARC, ou
-    /// boucle « ce que tu entends » sous Windows) lue en passthrough live — #75.
+    /// External audio input of the box (line-in, optical SPDIF, HDMI eARC, or
+    /// "what you hear" loopback on Windows) read in live passthrough — #75.
     LineIn {
-        /// Nom du périphérique d'entrée (None = entrée par défaut de l'hôte).
+        /// Input device name (None = host default input).
         #[serde(default)]
         device: Option<String>,
     },
-    /// Qobuz (API communautaire + compte perso) — #25.
+    /// Qobuz (community API + personal account) — #25.
     Qobuz {
         user: String,
         password: String,
-        /// Qualité demandée : « mp3 » (320), « flac » (16 bits) ou « hires » (24 bits).
+        /// Requested quality: "mp3" (320), "flac" (16-bit) or "hires" (24-bit).
         #[serde(default = "default_qobuz_quality")]
         quality: String,
-        /// app_id/app_secret du lecteur web (surcharge facultative ; sinon
-        /// extraction automatique depuis play.qobuz.com).
+        /// Web player app_id/app_secret (optional override; otherwise
+        /// auto-extracted from play.qobuz.com).
         #[serde(default)]
         app_id: Option<String>,
         #[serde(default)]
         app_secret: Option<String>,
-        /// Base API (surcharge facultative, ex. miroir de test).
+        /// API base (optional override, e.g. test mirror).
         #[serde(default)]
         api_base: Option<String>,
     },
-    /// Tidal (API v1 + token bearer de session perso) — #25.
+    /// Tidal (v1 API + personal session bearer token) — #25.
     Tidal {
-        /// Token bearer de la session Tidal (JWT du lecteur web / app).
+        /// Tidal session bearer token (JWT from the web player / app).
         token: String,
-        /// Session id (cookie `sid`) — requis par `playbackinfopostpaywall`.
+        /// Session id (cookie `sid`) — required by `playbackinfopostpaywall`.
         #[serde(default)]
         session_id: Option<String>,
-        /// Qualité demandée : « lossless » (16 bits / 44,1 kHz) ou
-        /// « hires » (HI_RES_LOSSLESS : FLAC 24 bits, MQA…).
+        /// Requested quality: "lossless" (16-bit / 44.1 kHz) or
+        /// "hires" (HI_RES_LOSSLESS: 24-bit FLAC, MQA…).
         #[serde(default = "default_tidal_quality")]
         quality: String,
-        /// Base API (surcharge facultative, ex. miroir de test).
+        /// API base (optional override, e.g. test mirror).
         #[serde(default)]
         api_base: Option<String>,
     },
-    /// Internet Archive (archive.org) — catalogue audio gratuit, sans compte — #84.
+    /// Internet Archive (archive.org) — free audio catalogue, no account needed — #84.
     Archive,
-    /// Deezer — extraits 30 s via l'API publique (sans clé ni compte) — #85.
+    /// Deezer — 30 s previews via the public API (no key or account) — #85.
     Deezer,
-    /// Jamendo — musique Creative Commons, API v3.0 avec `client_id` perso
-    /// (inscription gratuite sur developer.jamendo.com). Sans `client_id`,
-    /// la source reste désactivée avec un message clair — #86.
+    /// Jamendo — Creative Commons music, v3.0 API with a personal `client_id`
+    /// (free registration on developer.jamendo.com). Without a `client_id`,
+    /// the source stays disabled with a clear message — #86.
     Jamendo {
         #[serde(default)]
         client_id: Option<String>,
     },
-    /// YouTube — recherche et lecture audio via `yt-dlp` (binaire externe,
-    /// `AURIS_YTDLP` ou PATH). Sans compte Google pour le contenu public — #87.
+    /// YouTube — audio search and playback via `yt-dlp` (external binary,
+    /// `AURIS_YTDLP` or PATH). No Google account for public content — #87.
     Youtube,
 }
 
@@ -330,7 +330,7 @@ fn default_tidal_quality() -> String {
 }
 
 impl SourceKind {
-    /// Kind ecritable (import/copie vers cette source possible).
+    /// Writable kind (import/copy to this source possible).
     pub fn is_writable(&self) -> bool {
         matches!(
             self,
@@ -398,8 +398,8 @@ impl Source {
         }
     }
 
-    /// Serveur UPnP/DLNA branché manuellement par l'URL de sa description
-    /// (utile quand la découverte SSDP/multicast est bloquée).
+    /// UPnP/DLNA server plugged in manually via its description URL
+    /// (useful when SSDP/multicast discovery is blocked).
     pub fn new_upnp(name: &str, url: &str) -> Self {
         Source {
             id: Uuid::new_v4().to_string(),
@@ -410,41 +410,41 @@ impl Source {
     }
 }
 
-/// Résultat d'une sonde de santé d'une source (#117) : listing de la racine
-/// puis lecture d'un court extrait du premier fichier audio trouvé.
+/// Result of a source health probe (#117): root listing
+/// then reading a short excerpt of the first audio file found.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SourceHealth {
     pub source_id: String,
-    /// `true` si le listing racine a répondu dans le délai.
+    /// `true` if the root listing responded within the timeout.
     pub ok: bool,
-    /// Latence du listing racine en millisecondes (`None` si échec avant mesure).
+    /// Root-listing latency in milliseconds (`None` if it failed before measuring).
     pub latency_ms: Option<u64>,
-    /// Octets lus sur l'extrait de lecture (`None` si aucun fichier audio à la racine).
+    /// Bytes read from the playback excerpt (`None` if no audio file at the root).
     pub bytes_read: Option<u64>,
-    /// Détail lisible (erreur ou note, ex. « aucun fichier audio à la racine »).
+    /// Human-readable detail (error or note, e.g. "no audio file at the root").
     pub detail: String,
-    /// Horodatage unix (secondes) de la sonde.
+    /// Unix timestamp (seconds) of the probe.
     pub checked_at: i64,
 }
 
-/// Seuil de latence au-delà duquel une source est considérée comme lente (#117).
+/// Latency threshold above which a source is considered slow (#117).
 pub const SOURCE_SLOW_LATENCY_MS: u64 = 2000;
 
-/// Une liste de lecture (file d'attente enregistree).
+/// A playlist (saved queue).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Playlist {
     pub id: String,
     pub name: String,
     pub track_ids: Vec<String>,
     pub created_at: i64,
-    /// Règles de smart playlist (#98) : si présentes, `track_ids` est ignoré à la
-    /// lecture et la liste est évaluée dynamiquement contre la bibliothèque.
-    /// `default` pour les anciennes playlists sled.
+    /// Smart playlist rules (#98): when present, `track_ids` is ignored at
+    /// playback and the list is evaluated dynamically against the library.
+    /// `default` for older sled playlists.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rules: Option<SmartRules>,
 }
 
-/// Champ d'une règle de smart playlist (#98).
+/// Field of a smart playlist rule (#98).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SmartField {
@@ -456,7 +456,7 @@ pub enum SmartField {
     Year,
     DurationSecs,
     TrackNumber,
-    /// Kind du format (`pcm`, `dsd`) en chaîne.
+    /// Format kind (`pcm`, `dsd`) as a string.
     Format,
     BitDepth,
     SampleRate,
@@ -464,7 +464,7 @@ pub enum SmartField {
     HasCover,
 }
 
-/// Opérateur d'une règle de smart playlist (#98).
+/// Operator of a smart playlist rule (#98).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SmartOp {
@@ -481,8 +481,8 @@ pub enum SmartOp {
 pub struct SmartRule {
     pub field: SmartField,
     pub op: SmartOp,
-    /// Valeur de comparaison : chaîne (eq/ne/contains, insensible à la casse),
-    /// nombre (gt/lt/gte/lte/eq/ne), ou booléen (has_cover).
+    /// Comparison value: string (eq/ne/contains, case-insensitive),
+    /// number (gt/lt/gte/lte/eq/ne), or boolean (has_cover).
     pub value: serde_json::Value,
 }
 
@@ -492,10 +492,10 @@ pub struct SmartSort {
     pub desc: bool,
 }
 
-/// Règles d'une smart playlist style JRiver (#98) : ex. genre=Jazz ET année>1980.
+/// Rules of a JRiver-style smart playlist (#98): e.g. genre=Jazz AND year>1980.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SmartRules {
-    /// true = toutes les règles doivent matcher (ET), false = au moins une (OU).
+    /// true = all rules must match (AND), false = at least one (OR).
     #[serde(default = "smart_default_match_all")]
     pub match_all: bool,
     pub rules: Vec<SmartRule>,
@@ -509,26 +509,26 @@ fn smart_default_match_all() -> bool {
     true
 }
 
-/// Groupe de résultats de recherche : `total` (avant plafonnement) + `items` (plafonnés).
+/// Search result group: `total` (before capping) + `items` (capped).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SearchGroup<T> {
     pub total: usize,
     pub items: Vec<T>,
 }
 
-/// Résultats de recherche groupés par type, façon Nova (#71).
+/// Search results grouped by type, Nova-style (#71).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SearchResults {
     pub tracks: SearchGroup<Track>,
     pub albums: SearchGroup<Album>,
     pub artists: SearchGroup<Artist>,
     pub playlists: SearchGroup<Playlist>,
-    /// Radios web correspondant à la requête (#38) — default pour rester
-    /// compatible avec les anciennes réponses.
+    /// Web radios matching the query (#38) — default to stay
+    /// compatible with older responses.
     #[serde(default = "empty_search_group")]
     pub radios: SearchGroup<RadioEntry>,
-    /// Résultats des sources externes (Qobuz #25) — default pour rester
-    /// compatible avec les anciennes réponses.
+    /// External source results (Qobuz #25) — default to stay
+    /// compatible with older responses.
     #[serde(default = "empty_search_group")]
     pub sources: SearchGroup<BrowseEntry>,
 }
@@ -540,7 +540,7 @@ fn empty_search_group<T>() -> SearchGroup<T> {
     }
 }
 
-/// Sorte de ressource partagee par un lien public.
+/// Kind of resource shared via a public link.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ShareKind {
@@ -549,18 +549,18 @@ pub enum ShareKind {
     Playlist,
 }
 
-/// Lien de partage public (piste, album ou playlist) : `/share/<token>`.
+/// Public share link (track, album or playlist): `/share/<token>`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ShareLink {
-    /// Jeton aleatoire (32 caracteres hex).
+    /// Random token (32 hex characters).
     pub token: String,
     pub kind: ShareKind,
-    /// ID de la ressource (piste / album / playlist).
+    /// Resource ID (track / album / playlist).
     pub id: String,
-    /// Titre fige au moment du partage (affiche meme si la ressource disparait).
+    /// Title frozen at share time (shown even if the resource disappears).
     pub title: String,
     pub created_at: i64,
-    /// Expiration (timestamp unix) ; `None` = permanent.
+    /// Expiration (unix timestamp); `None` = permanent.
     pub expires_at: Option<i64>,
 }
 
@@ -570,7 +570,7 @@ impl ShareLink {
     }
 }
 
-/// Sorte de ressource mise en favori.
+/// Kind of resource marked as favorite.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum FavKind {
@@ -579,7 +579,7 @@ pub enum FavKind {
     Artist,
 }
 
-/// Favoris locaux de la bibliothèque (persistés côté serveur).
+/// Local library favorites (persisted server-side).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Favorites {
     #[serde(default)]
@@ -590,7 +590,7 @@ pub struct Favorites {
     pub artists: Vec<String>,
 }
 
-/// Statistiques globales de la bibliothèque (équivalent Volumio `/api/v1/collectionstats`, #74).
+/// Global library stats (Volumio `/api/v1/collectionstats` equivalent, #74).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct LibraryStats {
     pub artists: usize,
@@ -599,21 +599,21 @@ pub struct LibraryStats {
     pub playtime_secs: f64,
 }
 
-/// Une lecture enregistrée dans l'historique (#69) : piste + timestamp Unix.
+/// A play recorded in the history (#69): track + Unix timestamp.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HistoryEntry {
     pub track_id: String,
     pub played_at: i64,
 }
 
-/// Un skip enregistré (#120 — Flow) : piste + timestamp Unix.
+/// A recorded skip (#120 — Flow): track + Unix timestamp.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SkipEntry {
     pub track_id: String,
     pub skipped_at: i64,
 }
 
-/// Catégorie épinglable (#70 — « Pin anything » façon Nova).
+/// Pinnable category (#70 — "Pin anything" Nova-style).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PinKind {
@@ -622,7 +622,7 @@ pub enum PinKind {
     Radio,
 }
 
-/// Ressources épinglées en haut de l'accueil / des vues (#70), persistées côté serveur.
+/// Resources pinned at the top of the home screen / views (#70), persisted server-side.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Pins {
     #[serde(default)]
@@ -633,7 +633,7 @@ pub struct Pins {
     pub radios: Vec<String>,
 }
 
-/// Entree de navigation dans une source (dossier ou fichier).
+/// Navigation entry in a source (folder or file).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BrowseEntry {
     pub name: String,
@@ -660,13 +660,13 @@ pub enum RepeatMode {
     One,
 }
 
-/// Sortie audio active : DAC local ou navigateur (« Jouer ici »).
+/// Active audio output: local DAC or browser ("Play here").
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum OutputMode {
     #[default]
     Local,
-    /// « Jouer ici » : le PCM décodé est streamé au navigateur via /ws/audio.
+    /// "Play here": decoded PCM is streamed to the browser via /ws/audio.
     Browser,
 }
 
@@ -687,16 +687,16 @@ impl OutputMode {
     }
 }
 
-/// Trame envoyée aux clients du flux navigateur (`/ws/audio`).
+/// Frame sent to clients of the browser stream (`/ws/audio`).
 #[derive(Debug, Clone)]
 pub enum BrowserFrame {
-    /// Spécifie le format du flux (envoyé à chaque changement de piste).
+    /// Specifies the stream format (sent on every track change).
     Spec { rate: u32, channels: u16 },
-    /// Échantillons f32 entrelacés, post-gain (le volume UI s'applique côté serveur).
+    /// Interleaved f32 samples, post-gain (the UI volume is applied server-side).
     Pcm(std::sync::Arc<[f32]>),
 }
 
-/// Etat complet du lecteur, envoye tel quel a l'UI (REST + WebSocket).
+/// Full player state, sent as-is to the UI (REST + WebSocket).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PlayerState {
     pub status: PlayStatus,
@@ -711,40 +711,40 @@ pub struct PlayerState {
     pub queue_index: Option<usize>,
     pub audio_device: Option<String>,
     pub current_format: Option<AudioFormat>,
-    /// Volume max autorisé (réglage playback.max_volume).
+    /// Maximum allowed volume (playback.max_volume setting).
     #[serde(default = "default_max_volume")]
     pub max_volume: u8,
-    /// Mode de volume : "software" ou "disabled" (bit-perfect).
+    /// Volume mode: "software" or "disabled" (bit-perfect).
     #[serde(default = "default_volume_mode")]
     pub volume_mode: String,
-    /// Sortie active : "local" (DAC) ou "browser" (« Jouer ici »).
+    /// Active output: "local" (DAC) or "browser" ("Play here").
     #[serde(default)]
     pub output_mode: OutputMode,
-    /// Backend audio réellement utilisé : "cpal" (partagé), "exclusif"
-    /// (WASAPI exclusif, bit-perfect) ou "navigateur".
+    /// Audio backend actually used: "cpal" (shared), "exclusive"
+    /// (exclusive WASAPI, bit-perfect) or "browser".
     #[serde(default = "default_output_backend")]
     pub output_backend: String,
-    /// Flux live (webradio) : durée inconnue, lecture infinie, seek ignoré.
+    /// Live stream (webradio): unknown duration, endless playback, seek ignored.
     #[serde(default)]
     pub is_live: bool,
-    /// Morceau en cours sur un flux live (métadonnées ICY `StreamTitle`).
+    /// Current track on a live stream (ICY `StreamTitle` metadata).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stream_title: Option<String>,
 }
 
-/// Origine d'une radio listée par l'API.
+/// Origin of a radio listed by the API.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum RadioOrigin {
-    /// Radio fournie avec Auris.
+    /// Radio shipped with Auris.
     Builtin,
-    /// Favori ajouté par l'utilisateur (persisté dans `<data-dir>/radios.json`).
+    /// Favorite added by the user (persisted in `<data-dir>/radios.json`).
     Favorite,
-    /// Source `kind = "radio"` de la configuration.
+    /// `kind = "radio"` source from the configuration.
     Source,
 }
 
-/// Une radio web (webradio) : nom + URL de flux HTTP(S).
+/// A web radio (webradio): name + HTTP(S) stream URL.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RadioEntry {
     pub id: String,
@@ -790,7 +790,7 @@ impl Default for PlayerState {
     }
 }
 
-/// Evenements temps reel pousses sur le WebSocket.
+/// Real-time events pushed over the WebSocket.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WsEvent {
     #[serde(rename = "type")]
@@ -819,7 +819,7 @@ impl WsEvent {
     }
 }
 
-/// Info sur une mise a jour disponible.
+/// Info about an available update.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UpdateInfo {
     pub current_version: String,
@@ -827,7 +827,7 @@ pub struct UpdateInfo {
     pub update_available: bool,
     pub release_url: Option<String>,
     pub checked_at: i64,
-    /// Canal de mise a jour actif : « stable » (tags v*) ou « nightly » (#201).
+    /// Active update channel: "stable" (v* tags) or "nightly" (#201).
     #[serde(default = "default_channel")]
     pub channel: String,
 }
@@ -836,7 +836,7 @@ fn default_channel() -> String {
     "stable".to_string()
 }
 
-/// Description d'un peripherique de sortie audio (DAC).
+/// Description of an audio output device (DAC).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AudioDeviceInfo {
     pub name: String,

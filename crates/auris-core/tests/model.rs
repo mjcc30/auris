@@ -1,4 +1,4 @@
-//! Tests du modele de donnees (auris-core).
+//! Tests for the data model (auris-core).
 
 use auris_core::{is_audio_file, AudioFormat, Playlist, Source, SourceKind, Track};
 
@@ -100,7 +100,7 @@ fn source_usb_et_radio_json_roundtrip() {
     assert!(matches!(&back.kind, SourceKind::Radio { url } if url.contains("fip")));
     assert!(!back.kind.is_writable());
 
-    // les autres kinds
+    // the other kinds
     assert!(SourceKind::Local { path: "/x".into() }.is_writable());
     assert!(SourceKind::Smb {
         host: "h".into(),
@@ -162,7 +162,7 @@ fn detect_ai_title_pas_de_faux_positif() {
 
 #[test]
 fn track_ai_flag_serde_optionnel() {
-    // le champ est absent du JSON quand None (allège les listes)
+    // the field is absent from the JSON when None (keeps lists light)
     let t = Track::new("src://s/a.flac".into(), "s".into());
     let j = serde_json::to_value(&t).unwrap();
     assert!(j.get("ai_flag").is_none());
