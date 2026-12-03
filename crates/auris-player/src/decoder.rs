@@ -503,17 +503,17 @@ pub fn open_decoder(
 /// HTTP file): the ffmpeg fallback then probes/decodes the URL directly
 /// instead of the pipe (an m3u8 from `pipe:0` cannot resolve its relative
 /// segment URLs — HLS radio #245).
-fn source_url_of(reader: &dyn auris_sources::SeekRead) -> Option<String> {
-    reader
+fn source_url_of(reader: &dyn auris_sources::SeekRead) -> Option<(String, bool)> {
+    if let Some(s) = reader
         .as_any()
         .downcast_ref::<auris_sources::live::LiveStream>()
-        .map(|s| s.url().to_string())
-        .or_else(|| {
-            reader
-                .as_any()
-                .downcast_ref::<auris_sources::http::HttpFile>()
-                .map(|f| f.url().to_string())
-        })
+    {
+        return Some((s.url().to_string(), true));
+    }
+    reader
+        .as_any()
+        .downcast_ref::<auris_sources::http::HttpFile>()
+        .map(|f| (f.url().to_string(), false))
 }
 
 fn shared_reader(
@@ -526,7 +526,14 @@ fn shared_reader(
         None => crate::ffmpeg::SharedReader::new(reader),
     };
     match url {
-        Some(u) => shared.with_url(u),
+        Some((u, live)) => {
+            let shared = shared.with_url(u);
+            if live {
+                shared.mark_live()
+            } else {
+                shared
+            }
+        }
         None => shared,
     }
 }

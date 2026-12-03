@@ -27,6 +27,7 @@ pub struct SharedReader {
     inner: Arc<Mutex<Box<dyn SeekRead>>>,
     local_path: Option<PathBuf>,
     source_url: Option<String>,
+    is_live: bool,
 }
 
 impl SharedReader {
@@ -35,6 +36,7 @@ impl SharedReader {
             inner: Arc::new(Mutex::new(r)),
             local_path: None,
             source_url: None,
+            is_live: false,
         }
     }
     /// Attache le chemin local du fichier (source local/USB) : le repli ffmpeg
@@ -45,12 +47,19 @@ impl SharedReader {
             inner: Arc::new(Mutex::new(r)),
             local_path: Some(path),
             source_url: None,
+            is_live: false,
         }
     }
     /// Attaches the origin HTTP(S) URL of the stream (HLS radio #245): the
     /// ffmpeg fallback then probes/decodes the URL directly, not the pipe.
     pub fn with_url(mut self, url: String) -> Self {
         self.source_url = Some(url);
+        self
+    }
+    /// Marks the stream as live (never-ending, e.g. radio): the duration is
+    /// then left unknown instead of being measured by a full decode (#245).
+    pub fn mark_live(mut self) -> Self {
+        self.is_live = true;
         self
     }
     /// Chemin local du fichier sous-jacent, si connu.
@@ -60,6 +69,10 @@ impl SharedReader {
     /// Origin HTTP(S) URL of the stream, when known (radio/HLS #245).
     pub fn source_url(&self) -> Option<&str> {
         self.source_url.as_deref()
+    }
+    /// True for a never-ending stream (live radio #245).
+    pub fn is_live(&self) -> bool {
+        self.is_live
     }
     fn lock(&self) -> std::sync::MutexGuard<'_, Box<dyn SeekRead>> {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
@@ -463,7 +476,7 @@ pub fn ffmpeg_probe(src: SharedReader) -> Result<(TrackMeta, OutputSpec, Option<
     let duration = match info.duration {
         Some(d) => Some(d),
         // Live URL (#245): decoding to measure the duration would never end.
-        None if src.source_url().is_some() => None,
+        None if src.is_live() => None,
         None => {
             let frames = count_decoded_frames(src, info.channels)?;
             Some(frames as f64 / info.rate.max(1) as f64)
@@ -504,7 +517,7 @@ impl FfmpegDecoder {
         // Pas sur une URL live (#245) : le decodage ne se terminerait jamais.
         let duration = match info.duration {
             Some(d) => Some(d),
-            None if src.source_url().is_some() => None,
+            None if src.is_live() => None,
             None => count_decoded_frames(src.clone(), info.channels)
                 .ok()
                 .map(|f| f as f64 / info.rate.max(1) as f64),
