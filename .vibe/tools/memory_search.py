@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Recherche dans la mémoire du projet Auris (index TF-IDF sur docs + issues + PRs + commits).
+"""Searches the Auris project memory (TF-IDF index over docs + issues + PRs + commits).
 
-Usage :
-  python3 .vibe/tools/memory_search.py "barre de scroll theme"
-  python3 .vibe/tools/memory_search.py "licence contournement" --kind issue
-  python3 .vibe/tools/memory_search.py "perte de session handoff" --json
+Usage:
+  python3 .vibe/tools/memory_search.py "scrollbar theme"
+  python3 .vibe/tools/memory_search.py "license bypass" --kind issue
+  python3 .vibe/tools/memory_search.py "session loss handoff" --json
 """
 import json
 import math
@@ -15,7 +15,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 INDEX = os.path.join(HERE, "..", "memory", "index.json")
 
-# synonymes FR -> EN / variantes usuelles du projet
+# FR -> EN synonyms / common project variants
 SYNONYMS = {
     "scrollbar": ["barre", "scroll", "defilement"],
     "barre de scroll": ["scrollbar", "scroll"],

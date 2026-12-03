@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Backup LOCAL de la mémoire (.vibe/memory/) hors du dépôt — jamais pushé.
+"""LOCAL backup of the memory (.vibe/memory/) outside the repo — never pushed.
 
-Copie .vibe/memory/ vers ~/Documents/GitHub/auris-memory-backup/<timestamp>/
-(une restauration possible même si le clone est perdu).
+Copies .vibe/memory/ to ~/Documents/GitHub/auris-memory-backup/<timestamp>/
+(restore possible even if the clone is lost).
 
-Usage :
-  python3 .vibe/tools/memory_backup.py            # backup horodaté
-  python3 .vibe/tools/memory_backup.py --list     # liste les backups
-  python3 .vibe/tools/memory_backup.py --restore <dir>   # restaure un backup
+Usage:
+  python3 .vibe/tools/memory_backup.py            # timestamped backup
+  python3 .vibe/tools/memory_backup.py --list     # list backups
+  python3 .vibe/tools/memory_backup.py --restore <dir>   # restore a backup
 """
 import os
 import shutil
