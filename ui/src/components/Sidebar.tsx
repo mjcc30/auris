@@ -69,7 +69,7 @@ export function Sidebar({ view, setView, open, onClose, sources, health, browseS
           className="sysinfo"
           title={`${system.name} v${system.version} — build ${system.git} · compilé le ${system.build_time} · ${system.os}/${system.arch}`}
         >
-          v{system.version} · {system.git}
+          <span className="ver">v{system.version} · {system.git}</span>
           {stats && stats.tracks > 0 && (
             <>
               <br />{cl(stats.artists, "artiste", "artistes")} · {cl(stats.albums, "album", "albums")} · {cl(stats.tracks, "titre", "titres")} · {fmtPlaytime(stats.playtime_secs)}
