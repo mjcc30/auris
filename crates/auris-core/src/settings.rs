@@ -1,68 +1,68 @@
-//! Réglages de l'application (équivalent du menu « Réglages » de Volumio Nova).
+//! Application settings (equivalent of Volumio Nova's "Settings" menu).
 //!
-//! Persistés dans `<data-dir>/config.toml` (section `[settings]`), exposés via
-//! `GET/PUT /api/settings`, appliqués au moteur de lecture à chaud.
+//! Persisted in `<data-dir>/config.toml` (section `[settings]`), exposed via
+//! `GET/PUT /api/settings`, applied to the playback engine on the fly.
 
 use serde::{Deserialize, Serialize};
 
-/// Thèmes intégrés de l'interface (ids réservés ; tout autre id = pack de thème
-/// CSS servi par `/api/packs/theme/{id}.css`, embarqué ou déposé dans
+/// Built-in UI themes (reserved ids; any other id = a CSS theme pack
+/// served by `/api/packs/theme/{id}.css`, embedded or dropped into
 /// `<data-dir>/themes/`).
 pub const BUILTIN_THEMES: &[&str] = &["dark", "light", "system"];
 
-/// Langues intégrées (packs embarqués dans l'UI) ; toute autre langue ISO
-/// (`xx` / `xx-YY`) peut être fournie par un pack communautaire
+/// Built-in languages (packs embedded in the UI); any other ISO
+/// language (`xx` / `xx-YY`) can be provided by a community pack
 /// `<data-dir>/locales/{lang}.json`.
 pub const BUILTIN_LOCALES: &[&str] = &["fr", "en"];
 
-/// Courbe de volume (comme Volumio : « Natural (Logarithmic) » vs linéaire).
+/// Volume curve (like Volumio: "Natural (Logarithmic)" vs linear).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum VolumeCurve {
-    /// Logarithmique : gain = (v/100)^2 — perception naturelle.
+    /// Logarithmic: gain = (v/100)^2 — natural perception.
     #[default]
     Logarithmic,
-    /// Linéaire : gain = v/100.
+    /// Linear: gain = v/100.
     Linear,
 }
 
-/// Mode de volume.
+/// Volume mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum VolumeMode {
-    /// Volume logiciel (f32) appliqué dans le callback — défaut actuel.
+    /// Software volume (f32) applied in the callback — current default.
     #[default]
     Software,
-    /// Bit-perfect : aucun traitement, gain = 1.0, le volume passe par le DAC/ampli.
+    /// Bit-perfect: no processing, gain = 1.0, volume goes through the DAC/amp.
     Disabled,
 }
 
-/// Mode de lecture des fichiers DSD (DSF/DFF).
+/// Playback mode for DSD files (DSF/DFF).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum DsdMode {
-    /// DSD over PCM 24 bits vers un DAC compatible DoP.
+    /// DSD over PCM 24-bit to a DoP-compatible DAC.
     #[default]
     Dop,
-    /// DSD converti en PCM (haute fréquence) — utile sans DAC DoP.
+    /// DSD converted to PCM (high frequency) — useful without a DoP DAC.
     Pcm,
 }
 
-/// Fréquences des bandes de l'égaliseur paramétrique (octaves ISO, 10 bandes).
+/// Frequencies of the parametric equalizer bands (ISO octaves, 10 bands).
 pub const EQ_BAND_FREQS: [u32; 10] = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
 
-/// Borne du gain d'une bande d'EQ (±20 dB).
+/// Gain bound of an EQ band (±20 dB).
 pub const EQ_MAX_GAIN_DB: f32 = 20.0;
 
-/// Une bande de l'égaliseur paramétrique.
+/// One band of the parametric equalizer.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct EqBand {
     pub freq_hz: u32,
-    /// Gain en dB, entre -20 et +20.
+    /// Gain in dB, between -20 and +20.
     pub gain_db: f32,
 }
 
-/// Réglages de l'égaliseur paramétrique (10 bandes par défaut, gain 0 = plat).
+/// Parametric equalizer settings (10 bands by default, gain 0 = flat).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct EqSettings {
@@ -85,7 +85,7 @@ impl Default for EqSettings {
     }
 }
 
-/// Analyse une heure « HH:MM » (24 h). Retourne (heure, minute) ou None si invalide.
+/// Parses a "HH:MM" time (24 h). Returns (hour, minute) or None if invalid.
 pub fn parse_hhmm(s: &str) -> Option<(u8, u8)> {
     let (hs, ms) = s.trim().split_once(':')?;
     if hs.is_empty() || hs.len() > 2 || ms.is_empty() || ms.len() > 2 {
@@ -100,50 +100,50 @@ pub fn parse_hhmm(s: &str) -> Option<(u8, u8)> {
     }
 }
 
-/// Réglages de lecture.
+/// Playback settings.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PlaybackSettings {
     pub volume_curve: VolumeCurve,
-    /// Volume maximal autorisé (0-100). Le volume courant est borné par cette valeur.
+    /// Maximum allowed volume (0-100). The current volume is capped by this value.
     pub max_volume: u8,
     pub volume_mode: VolumeMode,
-    /// Lecture sans trou entre pistes de même format (gapless).
+    /// Gapless playback between tracks of the same format.
     pub gapless: bool,
-    /// Fondu enchaîné (crossfade) entre deux pistes, en secondes (0 = direct,
-    /// max 12). Uniquement entre pistes de même format (cadence/canaux).
+    /// Crossfade between two tracks, in seconds (0 = direct,
+    /// max 12). Only between tracks of the same format (sample rate/channels).
     pub crossfade_secs: f64,
-    /// Rééchantillonnage autorisé (false = bit-perfect, aucun resample).
+    /// Resampling allowed (false = bit-perfect, no resampling).
     pub resampling: bool,
     pub dsd_mode: DsdMode,
-    /// Minuterie de sommeil : après N minutes de lecture, pause automatique.
-    /// `None` = désactivée (one-shot : à refaire à chaque utilisation).
+    /// Sleep timer: after N minutes of playback, automatic pause.
+    /// `None` = disabled (one-shot: must be set again each time).
     pub sleep_timer: Option<u32>,
-    /// Heure de réveil « HH:MM » (heure locale) : relance la lecture. `None` = désactivé.
+    /// Wake-up time "HH:MM" (local time): resumes playback. `None` = disabled.
     pub wake_time: Option<String>,
-    /// Égaliseur paramétrique appliqué au flux PCM (DAC local et « Jouer ici »).
+    /// Parametric equalizer applied to the PCM stream (local DAC and "Play here").
     pub eq: EqSettings,
-    /// Normalisation du volume par loudness intégrée R128 (gain statique par
-    /// piste, mesuré à l'analyse de la bibliothèque). false = aucun gain (#37).
+    /// Volume normalization via integrated R128 loudness (static gain per
+    /// track, measured during library analysis). false = no gain (#37).
     pub loudness: bool,
-    /// Cible de loudness en LUFS (streaming -14, broadcast EBU R128 -23).
+    /// Loudness target in LUFS (streaming -14, EBU R128 broadcast -23).
     pub loudness_target_lufs: f64,
-    /// Saute automatiquement les pistes détectées IA (badge IA, #122).
+    /// Automatically skips AI-detected tracks (AI badge, #122).
     #[serde(default)]
     pub skip_ai: bool,
-    /// Mode karaoké « Sing » (#119) : atténue le canal central (voix lead) par
-    /// DSP local mid/side. false = bypass bit-exact, aucun traitement.
+    /// "Sing" karaoke mode (#119): attenuates the center channel (lead vocals)
+    /// via local mid/side DSP. false = bit-exact bypass, no processing.
     #[serde(default)]
     pub karaoke: bool,
-    /// Intensité de la réduction vocale, 0–100 % (défaut 70).
+    /// Vocal reduction intensity, 0–100 % (default 70).
     #[serde(default = "default_karaoke_intensity")]
     pub karaoke_intensity: u8,
-    /// Automix beat-matched (#121) : fondu enchaîné aligné sur le beat (BPM
-    /// des deux pistes) + tempo-stretch léger (< 5 %) de la piste suivante.
-    /// false = aucun traitement, bit-perfect.
+    /// Beat-matched automix (#121): crossfade aligned on the beat (BPM
+    /// of both tracks) + slight tempo stretch (< 5 %) of the next track.
+    /// false = no processing, bit-perfect.
     #[serde(default)]
     pub automix: bool,
-    /// Durée maximale du fondu Automix en secondes (0–12, défaut 8).
+    /// Maximum Automix fade duration in seconds (0–12, default 8).
     #[serde(default = "default_automix_max_secs")]
     pub automix_max_secs: u8,
 }
@@ -180,18 +180,18 @@ impl Default for PlaybackSettings {
     }
 }
 
-/// Réglages d'apparence de l'UI.
+/// UI appearance settings.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppearanceSettings {
-    /// Id du thème : `dark` / `light` / `system` (intégrés) ou id d'un pack de
-    /// thème CSS communautaire (ex. `aurora`).
+    /// Theme id: `dark` / `light` / `system` (built-in) or id of a community
+    /// CSS theme pack (e.g. `aurora`).
     pub theme: String,
-    /// Langue de l'interface (code ISO `xx` ou `xx-YY`, ex. `fr`, `en`).
+    /// UI language (ISO code `xx` or `xx-YY`, e.g. `fr`, `en`).
     pub language: String,
-    /// Couleur d'accent au format `#RRGGBB` (défaut `#1ED760`, vert charter).
+    /// Accent color in `#RRGGBB` format (default `#1ED760`, charter green).
     pub accent: String,
-    /// Image de fond optionnelle (URL ou chemin servi par l'UI).
+    /// Optional background image (URL or path served by the UI).
     pub background: Option<String>,
 }
 
@@ -206,16 +206,16 @@ impl Default for AppearanceSettings {
     }
 }
 
-/// Réglages système.
+/// System settings.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SystemSettings {
-    /// Nom affiché de l'appareil (découverte LAN, UI).
+    /// Displayed device name (LAN discovery, UI).
     pub device_name: String,
-    /// Fuseau horaire IANA (ex. `Europe/Paris`) — cosmétique pour l'UI.
+    /// IANA timezone (e.g. `Europe/Paris`) — cosmetic for the UI.
     pub timezone: Option<String>,
-    /// Token d'accès optionnel (#97) : s'il est renseigné, l'API/UI exigent
-    /// une authentification (cookie de session ou `Bearer <token>`).
+    /// Optional access token (#97): when set, the API/UI require
+    /// authentication (session cookie or `Bearer <token>`).
     pub access_token: Option<String>,
 }
 
@@ -229,14 +229,14 @@ impl Default for SystemSettings {
     }
 }
 
-/// Réglages réseau (informations + nom d'hôte + enceinte DLNA).
+/// Network settings (info + hostname + DLNA speaker).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct NetworkSettings {
-    /// Nom d'hôte souhaité (appliqué au mieux selon l'OS, Linux uniquement).
+    /// Desired hostname (applied on a best-effort basis per OS, Linux only).
     pub hostname: Option<String>,
-    /// Enceinte DLNA (MediaRenderer UPnP) : Auris annonce un AVTransport +
-    /// RenderingControl en SSDP pour recevoir du contenu poussé (#35).
+    /// DLNA speaker (UPnP MediaRenderer): Auris advertises an AVTransport +
+    /// RenderingControl over SSDP to receive pushed content (#35).
     pub dlna_renderer: bool,
 }
 
@@ -249,13 +249,13 @@ impl Default for NetworkSettings {
     }
 }
 
-/// Réglages des sources (toggles de la page Sources de Nova).
+/// Source settings (toggles of Nova's Sources page).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SourcesSettings {
-    /// Scan des métadonnées à l'indexation (tags + pochettes).
+    /// Metadata scan at indexing time (tags + covers).
     pub metadata_discovery: bool,
-    /// Sonde périodique de santé des sources actives (#117), toutes les 30 min.
+    /// Periodic health probe of active sources (#117), every 30 min.
     pub health_check: bool,
 }
 
@@ -268,72 +268,72 @@ impl Default for SourcesSettings {
     }
 }
 
-/// Réglages Last.fm (scrobble + « en cours de lecture ») — #26.
+/// Last.fm settings (scrobble + "now playing") — #26.
 /// The API key + shared secret come from `https://www.last.fm/api/account/create` ;
-/// la session (`sk`) s'obtient par le flux auth.getToken → autorisation web → auth.getSession.
+/// the session (`sk`) is obtained via the auth.getToken flow → web authorization → auth.getSession.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct LastfmSettings {
     pub enabled: bool,
-    /// API key (32 caractères hex) du compte Last.fm.
+    /// API key (32 hex characters) of the Last.fm account.
     pub api_key: String,
-    /// Shared secret du compte API (affiché sur la page du compte).
+    /// Shared secret of the API account (shown on the account page).
     pub shared_secret: String,
-    /// Session key (`sk`) obtenue après autorisation — requise pour scrobbler.
+    /// Session key (`sk`) obtained after authorization — required to scrobble.
     pub session_key: String,
-    /// Endpoint API (défaut `https://ws.audioscrobbler.com/2.0/`) — surchargeable
-    /// pour les tests.
+    /// API endpoint (default `https://ws.audioscrobbler.com/2.0/`) — overridable
+    /// for tests.
     pub api_url: Option<String>,
 }
 
-/// Réglages ListenBrainz (scrobble vers un serveur public ou auto-hébergé) — #108.
-/// Le token utilisateur se trouve sur la page du compte ListenBrainz
-/// (`https://listenbrainz.org/settings/` ou l'instance auto-hébergée).
+/// ListenBrainz settings (scrobble to a public or self-hosted server) — #108.
+/// The user token is found on the ListenBrainz account page
+/// (`https://listenbrainz.org/settings/` or the self-hosted instance).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct ListenBrainzSettings {
     pub enabled: bool,
-    /// User token ListenBrainz (authentification `Authorization: Token …`).
+    /// ListenBrainz user token (authentication `Authorization: Token …`).
     pub user_token: String,
-    /// URL de base de l'API — défaut `https://api.listenbrainz.org`, surchargeable
-    /// pour un serveur auto-hébergé (ex. `https://lb.mondomaine.tld`).
+    /// API base URL — default `https://api.listenbrainz.org`, overridable
+    /// for a self-hosted server (e.g. `https://lb.mondomaine.tld`).
     pub base_url: Option<String>,
 }
 
-/// Réglages Discord Rich Presence — #115.
-/// Affiche la lecture en cours dans le profil Discord via l'IPC local
-/// (aucun compte Discord requis côté serveur ; l'app est enregistrée sur
-/// <https://discord.com/developers/applications> pour obtenir le client_id).
+/// Discord Rich Presence settings — #115.
+/// Shows the current playback in the Discord profile via local IPC
+/// (no Discord account required server-side; the app is registered on
+/// <https://discord.com/developers/applications> to get the client_id).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct DiscordSettings {
     pub enabled: bool,
-    /// Client ID de l'application Discord (18-20 chiffres).
+    /// Discord application client ID (18-20 digits).
     pub client_id: String,
 }
 
-/// Réglages Spotify Connect (librespot en processus enfant) — #24.
-/// Auris apparaît comme enceinte dans l'app Spotify ; le flux est fourni
-/// par Spotify au client authentifié (aucun DRM contourné).
+/// Spotify Connect settings (librespot as a child process) — #24.
+/// Auris appears as a speaker in the Spotify app; the stream is provided
+/// by Spotify to the authenticated client (no DRM circumvented).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SpotifySettings {
     pub enabled: bool,
-    /// Nom de l'enceinte affiché dans l'app Spotify (vide = nom du périphérique).
+    /// Speaker name shown in the Spotify app (empty = device name).
     pub device_name: String,
-    /// Nom d'utilisateur Spotify (auth legacy, avec `password`).
+    /// Spotify username (legacy auth, with `password`).
     pub username: String,
-    /// Mot de passe Spotify — laisser vide si `credentials_path` est renseigné.
+    /// Spotify password — leave empty if `credentials_path` is set.
     pub password: String,
-    /// Chemin vers un `credentials.json` librespot (auth recommandée, OAuth).
+    /// Path to a librespot `credentials.json` (recommended auth, OAuth).
     pub credentials_path: String,
-    /// Débit du flux : 96, 160 ou 320 kbps.
+    /// Stream bitrate: 96, 160 or 320 kbps.
     pub bitrate: u16,
-    /// Backend librespot (vide = auto : `rodio` sur Windows, `alsa` sinon).
+    /// Librespot backend (empty = auto: `rodio` on Windows, `alsa` otherwise).
     pub backend: String,
-    /// Périphérique ALSA (backend `alsa` ; « default » = sortie système).
+    /// ALSA device (backend `alsa`; "default" = system output).
     pub alsa_device: String,
-    /// Dossier de cache librespot (vide = `<data-dir>/spotify-cache`).
+    /// Librespot cache directory (empty = `<data-dir>/spotify-cache`).
     pub cache_dir: String,
 }
 
@@ -353,13 +353,13 @@ impl Default for SpotifySettings {
     }
 }
 
-/// Réglages MusicBrainz (fiche recording : sortie, label, tags, ISRC, note) — #26.
-/// L'API WS2 est publique, sans clé ; 1 requête/s max (rate-limit côté client).
+/// MusicBrainz settings (recording page: release, label, tags, ISRC, rating) — #26.
+/// The WS2 API is public, no key needed; max 1 request/s (client-side rate limit).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MusicBrainzSettings {
     pub enabled: bool,
-    /// Base WS2 (défaut `https://musicbrainz.org/ws/2`) — surchargeable pour les tests.
+    /// WS2 base (default `https://musicbrainz.org/ws/2`) — overridable for tests.
     pub api_url: Option<String>,
 }
 
@@ -372,43 +372,43 @@ impl Default for MusicBrainzSettings {
     }
 }
 
-/// Mode de pont vers CamillaDSP (convolution / correction de pièce) — #82.
+/// Bridge mode to CamillaDSP (convolution / room correction) — #82.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum CamillaMode {
-    /// Boucle (loopback ALSA ou équivalent) : le flux PCM est routé vers le
-    /// périphérique de capture de CamillaDSP (`capture_device`, ex.
-    /// `camilladsp`), qui le traite (FIR, convolution) puis le joue sur le DAC.
+    /// Loopback (ALSA loopback or equivalent): the PCM stream is routed to the
+    /// CamillaDSP capture device (`capture_device`, e.g.
+    /// `camilladsp`), which processes it (FIR, convolution) then plays it on the DAC.
     #[default]
     Loopback,
-    /// Pipe nommé (FIFO) : le flux PCM f32le brut est écrit dans le FIFO
-    /// `capture_device` (capture `File`/`RawFile` côté CamillaDSP).
+    /// Named pipe (FIFO): the raw f32le PCM stream is written to the FIFO
+    /// `capture_device` (`File`/`RawFile` capture on the CamillaDSP side).
     Pipe,
-    /// Websocket seul : aucun reroutage audio, on pilote une instance
-    /// CamillaDSP (sélection de profil) qui gère la sortie autrement.
+    /// Websocket only: no audio rerouting, we drive a
+    /// CamillaDSP instance (profile selection) that handles the output otherwise.
     Websocket,
 }
 
-/// Réglages du pont CamillaDSP — #82. Quand `enabled`, Auris délègue le
-/// traitement (EQ/convolution) à une instance CamillaDSP joignable, avec
-/// repli sur le DSP interne si elle est indisponible (`fallback_internal`).
+/// CamillaDSP bridge settings — #82. When `enabled`, Auris delegates the
+/// processing (EQ/convolution) to a reachable CamillaDSP instance, with
+/// fallback to the internal DSP if it is unavailable (`fallback_internal`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CamillaSettings {
-    /// Délégation du traitement vers CamillaDSP (false = DSP interne #37).
+    /// Delegate processing to CamillaDSP (false = internal DSP #37).
     pub enabled: bool,
     pub mode: CamillaMode,
-    /// URL du websocket CamillaDSP (défaut `ws://127.0.0.1:1234`).
+    /// CamillaDSP websocket URL (default `ws://127.0.0.1:1234`).
     pub ws_url: String,
-    /// Mode loopback : nom du périphérique de capture (ex. `camilladsp`) ;
-    /// mode pipe : chemin du FIFO. Ignoré en mode websocket.
+    /// Loopback mode: capture device name (e.g. `camilladsp`);
+    /// pipe mode: path of the FIFO. Ignored in websocket mode.
     pub capture_device: String,
-    /// Profil (fichier de config) à activer à la connexion via
-    /// `SetConfigName`. `None` = laisser le profil courant de CamillaDSP.
+    /// Profile (config file) to activate on connect via
+    /// `SetConfigName`. `None` = leave CamillaDSP's current profile.
     pub profile: Option<String>,
-    /// Si CamillaDSP est injoignable ou le périphérique de capture indisponible :
-    /// repli sur le DSP interne + sortie normale (true, défaut) plutôt que de
-    /// rester muet.
+    /// If CamillaDSP is unreachable or the capture device is unavailable:
+    /// fall back to the internal DSP + normal output (true, default) rather than
+    /// staying silent.
     pub fallback_internal: bool,
 }
 
@@ -425,23 +425,23 @@ impl Default for CamillaSettings {
     }
 }
 
-/// Statut d'une instance CamillaDSP sondée (GET /api/camilla/status) — #82.
+/// Status of a probed CamillaDSP instance (GET /api/camilla/status) — #82.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct CamillaStatus {
     pub reachable: bool,
-    /// Version de CamillaDSP (réponse `GetVersion`).
+    /// CamillaDSP version (`GetVersion` response).
     pub version: Option<String>,
-    /// État interne (« Running », « Paused », … — réponse `GetStatus`).
+    /// Internal state ("Running", "Paused", … — `GetStatus` response).
     pub state: Option<String>,
-    /// Profil actif côté CamillaDSP (`GetConfigName`).
+    /// Active profile on the CamillaDSP side (`GetConfigName`).
     pub active_profile: Option<String>,
-    /// Profils (configs) disponibles (`GetConfigNames`).
+    /// Available profiles (configs) (`GetConfigNames`).
     pub profiles: Vec<String>,
-    /// Message d'erreur de la sonde, si injoignable.
+    /// Probe error message, if unreachable.
     pub error: Option<String>,
 }
 
-/// Tous les réglages, racine de la section `[settings]` de config.toml.
+/// All settings, root of the `[settings]` section of config.toml.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct Settings {
@@ -460,7 +460,7 @@ pub struct Settings {
 }
 
 impl Settings {
-    /// Validation avant persistance. Retourne un message d'erreur clair (HTTP 400).
+    /// Validation before persisting. Returns a clear error message (HTTP 400).
     pub fn validate(&self) -> Result<(), String> {
         if self.playback.max_volume == 0 || self.playback.max_volume > 100 {
             return Err("max_volume doit être entre 1 et 100".into());
@@ -480,7 +480,7 @@ impl Settings {
                 "accent doit être une couleur hex `#RRGGBB` (reçu: `{a}`)"
             ));
         }
-        // thème : id intégré ou id de pack (alphanum + tiret, ex. `aurora`)
+        // theme: built-in id or pack id (alphanumeric + dash, e.g. `aurora`)
         let th = self.appearance.theme.trim();
         let theme_ok = BUILTIN_THEMES.contains(&th)
             || (!th.is_empty()
@@ -493,7 +493,7 @@ impl Settings {
                 "theme doit être dark/light/system ou un id de pack [a-z0-9-] (reçu: `{th}`)"
             ));
         }
-        // langue : code ISO simplifié `xx` ou `xx-YY` (pack de langue embarqué ou communautaire)
+        // language: simplified ISO code `xx` or `xx-YY` (built-in or community language pack)
         let lang = self.appearance.language.trim();
         let lang_ok = (lang.len() == 2 && lang.chars().all(|c| c.is_ascii_lowercase()))
             || (lang.len() == 5
@@ -551,8 +551,8 @@ impl Settings {
                 ));
             }
         }
-        // Last.fm (#26) : si activé, les 3 identifiants sont requis et la clé
-        // API doit être hexadécimale (32 caractères côté Last.fm).
+        // Last.fm (#26): if enabled, all 3 credentials are required and the
+        // API key must be hexadecimal (32 characters on the Last.fm side).
         let lf = &self.lastfm;
         if lf.enabled {
             if lf.api_key.trim().is_empty()
@@ -570,8 +570,8 @@ impl Settings {
                 ));
             }
         }
-        // Spotify Connect (#24) : débit autorisé, nom d'enceinte borné, et
-        // si activé il faut un compte (identifiants ou credentials.json).
+        // Spotify Connect (#24): allowed bitrate, bounded speaker name, and
+        // if enabled an account is required (credentials or credentials.json).
         let sp = &self.spotify;
         if ![96, 160, 320].contains(&sp.bitrate) {
             return Err(format!(
@@ -588,8 +588,8 @@ impl Settings {
                 "Spotify Connect activé : renseignez username+password ou credentials_path".into(),
             );
         }
-        // CamillaDSP (#82) : URL websocket ws:// ou wss:// avec un hôte, et
-        // périphérique de capture renseigné sauf en mode « websocket ».
+        // CamillaDSP (#82): ws:// or wss:// websocket URL with a host, and
+        // capture device set except in "websocket" mode.
         let ca = &self.camilla;
         let url = ca.ws_url.trim();
         let scheme_ok = url.starts_with("ws://") || url.starts_with("wss://");
@@ -625,7 +625,7 @@ impl Settings {
     }
 }
 
-/// Action déclenchée par un bouton GPIO ou une touche de télécommande IR (#43).
+/// Action triggered by a GPIO button or an IR remote key (#43).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RemoteAction {
@@ -656,8 +656,8 @@ impl RemoteAction {
     }
 }
 
-/// Résistance de pull d'une entrée GPIO (#43) : bouton entre la broche et GND
-/// (`up`, défaut), entre la broche et 3.3V (`down`), ou flottante (`none`).
+/// Pull resistance of a GPIO input (#43): button between the pin and GND
+/// (`up`, default), between the pin and 3.3V (`down`), or floating (`none`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum GpioPull {
@@ -667,7 +667,7 @@ pub enum GpioPull {
     None,
 }
 
-/// Bouton physique GPIO (Raspberry Pi, #43) : broche BCM -> action de lecture.
+/// Physical GPIO button (Raspberry Pi, #43): BCM pin -> playback action.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct GpioButton {
@@ -686,7 +686,7 @@ impl Default for GpioButton {
     }
 }
 
-/// Touche de télécommande IR (lircd) -> action de lecture (#43).
+/// IR remote key (lircd) -> playback action (#43).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct IrKey {
@@ -703,18 +703,18 @@ impl Default for IrKey {
     }
 }
 
-/// Section matérielle : boutons GPIO (Linux gpiochip) + récepteur IR (lirc) — #43.
-/// Vide par défaut : aucune télécommande matérielle active.
+/// Hardware section: GPIO buttons (Linux gpiochip) + IR receiver (lirc) — #43.
+/// Empty by default: no hardware remote active.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct HardwareSettings {
-    /// Puce GPIO (chardev Linux) : "gpiochip0" par défaut.
+    /// GPIO chip (Linux chardev): "gpiochip0" by default.
     pub gpio_chip: String,
-    /// Broches BCM configurées (vide = GPIO inactif).
+    /// Configured BCM pins (empty = GPIO inactive).
     pub gpio_buttons: Vec<GpioButton>,
-    /// Socket lircd : "/run/lirc/lircd" par défaut.
+    /// lircd socket: "/run/lirc/lircd" by default.
     pub lirc_socket: String,
-    /// Touches IR mappées (vide = IR inactif).
+    /// Mapped IR keys (empty = IR inactive).
     pub ir_keys: Vec<IrKey>,
 }
 
@@ -768,9 +768,9 @@ mod tests {
     #[test]
     fn validation_camilla() {
         let mut s = Settings::default();
-        // défauts valides
+        // valid defaults
         s.validate().unwrap();
-        // URL websocket invalide
+        // invalid websocket URL
         for bad in [
             "",
             "http://127.0.0.1:1234",
@@ -785,21 +785,21 @@ mod tests {
         s.camilla.ws_url = "wss://dsp.local:1234".into();
         s.validate().unwrap();
         s.camilla.ws_url = "ws://127.0.0.1:1234".into();
-        // capture_device requis hors mode websocket
+        // capture_device required outside websocket mode
         s.camilla.capture_device = "  ".into();
         assert!(s.validate().is_err());
         s.camilla.mode = CamillaMode::Websocket;
-        s.validate().unwrap(); // vide toléré en mode websocket
+        s.validate().unwrap(); // empty tolerated in websocket mode
         s.camilla.mode = CamillaMode::Pipe;
         assert!(s.validate().is_err());
         s.camilla.capture_device = "/tmp/camilla.fifo".into();
         s.validate().unwrap();
-        // profil borné
+        // bounded profile
         s.camilla.profile = Some("x".repeat(129));
         assert!(s.validate().is_err());
         s.camilla.profile = Some("correction-salon.yml".into());
         s.validate().unwrap();
-        // sérialisation : la section camilla absente d'un vieux TOML -> défaut
+        // serialization: camilla section missing from an old TOML -> default
         let old: Settings = toml::from_str("[playback]\nmax_volume = 80\n").unwrap();
         assert!(!old.camilla.enabled);
         assert_eq!(old.camilla.ws_url, "ws://127.0.0.1:1234");
@@ -809,16 +809,16 @@ mod tests {
     fn spotify_validation() {
         let mut s = Settings::default();
         s.spotify.enabled = true;
-        // activé mais aucun compte renseigné
+        // enabled but no account provided
         assert!(s.validate().is_err());
         s.spotify.username = "user".into();
         s.spotify.password = "secret".into();
         s.validate().unwrap();
-        // débit non autorisé
+        // bitrate not allowed
         s.spotify.bitrate = 128;
         assert!(s.validate().is_err());
         s.spotify.bitrate = 96;
-        // credentials_path seul suffit
+        // credentials_path alone is enough
         s.spotify.username.clear();
         s.spotify.credentials_path = "/tmp/credentials.json".into();
         s.validate().unwrap();
@@ -957,7 +957,7 @@ mod tests {
         let txt = toml::to_string_pretty(&s).unwrap();
         let back: Settings = toml::from_str(&txt).unwrap();
         assert_eq!(s, back);
-        // un TOML partiel (ex. juste max_volume) complète avec les défauts
+        // a partial TOML (e.g. just max_volume) is completed with defaults
         let partial: Settings = toml::from_str("[playback]\nmax_volume = 80\n").unwrap();
         assert_eq!(partial.playback.max_volume, 80);
         assert_eq!(partial.appearance.theme, "dark");
@@ -972,7 +972,7 @@ mod tests {
         assert_eq!(s.hardware.lirc_socket, "/run/lirc/lircd");
         assert!(s.hardware.ir_keys.is_empty());
         s.validate().unwrap();
-        // un settings.json existant sans section hardware charge quand même
+        // an existing settings.json without a hardware section still loads
         let old: Settings = serde_json::from_str("{}").unwrap();
         assert!(old.hardware.gpio_buttons.is_empty());
     }
@@ -1003,11 +1003,11 @@ mod tests {
         assert_eq!(s.hardware.gpio_buttons[0].pin, 17);
         assert_eq!(s.hardware.gpio_buttons[0].action, RemoteAction::PlayPause);
         assert_eq!(s.hardware.gpio_buttons[0].pull, GpioPull::Up);
-        assert_eq!(s.hardware.gpio_buttons[1].pull, GpioPull::Up); // défaut
+        assert_eq!(s.hardware.gpio_buttons[1].pull, GpioPull::Up); // default
         assert_eq!(s.hardware.ir_keys[1].action.as_str(), "volume_up");
         let back: Settings = toml::from_str(&toml::to_string_pretty(&s).unwrap()).unwrap();
         assert_eq!(s.hardware, back.hardware);
-        // JSON aussi (settings.json)
+        // JSON too (settings.json)
         let j = serde_json::to_string(&s.hardware).unwrap();
         let back: HardwareSettings = serde_json::from_str(&j).unwrap();
         assert_eq!(s.hardware, back);
