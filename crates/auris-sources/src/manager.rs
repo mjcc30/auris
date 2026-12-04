@@ -1,4 +1,4 @@
-//! Gestionnaire des sources: registre id -> backend, resolution d'URI.
+//! Sources manager: id -> backend registry, URI resolution.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -14,13 +14,13 @@ use crate::transfer::{copy_uri, join_rel, CopyReport};
 use crate::upnp::{self, UpnpDevice};
 use crate::{resolve_uri, SeekRead, SourceBackend, UriRef};
 
-/// Durée de validité du cache de découverte SSDP (évite un M-SEARCH à chaque
-/// navigation dans un dossier UPnP).
+/// SSDP discovery cache validity duration (avoids an M-SEARCH on every
+/// navigation into a UPnP folder).
 const UPNP_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(30);
 
-/// Délai maximal d'une sonde de santé d'une source (#117).
+/// Max duration of a source health probe (#117).
 const PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
-/// Octets lus sur l'extrait de lecture pendant une sonde (#117).
+/// Bytes read from the playback excerpt during a probe (#117).
 const PROBE_READ_BYTES: usize = 256 * 1024;
 
 /// TTL of the in-memory browse cache for remote catalog sources (#248):
@@ -52,7 +52,7 @@ impl SourcesManager {
             upnp_cache: std::sync::Mutex::new(None),
             browse_cache: std::sync::Mutex::new(HashMap::new()),
         };
-        // Un config historique peut contenir des doublons d'id: la dernière occurrence gagne.
+        // A legacy config may contain duplicate ids: the last occurrence wins.
         let mut dedup: Vec<Source> = Vec::new();
         for s in sources {
             if let Some(pos) = dedup.iter().position(|x| x.id == s.id) {
@@ -73,11 +73,11 @@ impl SourcesManager {
             SourceKind::Usb { .. } => Ok(Arc::new(UsbSource::new(src.clone())?)),
             SourceKind::Smb { .. } => Ok(Arc::new(SmbSource::new(src.clone())?)),
             SourceKind::Http { .. } => Ok(Arc::new(HttpSource::new(src.clone())?)),
-            SourceKind::Upnp { .. } => Ok(Arc::new(crate::upnp::UpnpSource::new(src.clone())?)), // ContentDirectory + lecture http des <res>
+            SourceKind::Upnp { .. } => Ok(Arc::new(crate::upnp::UpnpSource::new(src.clone())?)), // ContentDirectory + http playback of the <res> elements
             SourceKind::Radio { .. } => Ok(Arc::new(RadioSource::new(src.clone())?)),
             SourceKind::LineIn { .. } => {
                 Ok(Arc::new(crate::linein::LineInSource::new(src.clone())?))
-            } // capture entrée audio live (#75)
+            } // live audio input capture (#75)
             SourceKind::Qobuz { .. } => Ok(Arc::new(crate::qobuz::QobuzSource::new(src.clone())?)),
             SourceKind::Tidal { .. } => Ok(Arc::new(crate::tidal::TidalSource::new(src.clone())?)),
             SourceKind::Archive => Ok(Arc::new(crate::archive::ArchiveSource::new(src.clone())?)), // #84
@@ -124,7 +124,7 @@ impl SourcesManager {
         Ok(())
     }
 
-    /// Remplace une source existante (meme id) par sa nouvelle definition.
+    /// Replaces an existing source (same id) with its new definition.
     pub fn update(&self, source: Source) -> Result<()> {
         if self.get(&source.id).is_none() {
             return Err(AurisError::SourceNotFound(source.id.clone()));
@@ -150,7 +150,7 @@ impl SourcesManager {
         Ok(())
     }
 
-    /// Active/desactive une source (le backend reste instancie).
+    /// Enables/disables a source (the backend stays instantiated).
     pub fn set_enabled(&self, id: &str, enabled: bool) -> Result<()> {
         let mut s = self.sources.write().unwrap();
         let src = s
@@ -161,9 +161,9 @@ impl SourcesManager {
         Ok(())
     }
 
-    /// Déplace une source dans l'ordre des sources (dir = -1 monte, +1 descend).
-    /// L'ordre sert de priorité d'essai quand plusieurs sources sont candidates (#117).
-    /// No-op si la source est déjà en haut/bas.
+    /// Moves a source within the source order (dir = -1 up, +1 down).
+    /// The order serves as try priority when several sources are candidates (#117).
+    /// No-op if the source is already at the top/bottom.
     pub fn move_source(&self, id: &str, dir: i32) -> Result<()> {
         let mut s = self.sources.write().unwrap();
         let pos = s
@@ -179,9 +179,9 @@ impl SourcesManager {
         Ok(())
     }
 
-    /// Sonde de santé d'une source (#117) : liste la racine (`src://id/`), puis
-    /// ouvre le premier fichier audio trouvé et lit jusqu'à 256 KiB. Toute
-    /// erreur (délai dépassé, IO) devient un `SourceHealth { ok: false }`.
+    /// Health probe of a source (#117): lists the root (`src://id/`), then
+    /// opens the first audio file found and reads up to 256 KiB. Any
+    /// error (timeout, IO) becomes a `SourceHealth { ok: false }`.
     pub async fn probe(&self, id: &str) -> SourceHealth {
         use std::io::Read as _;
         let checked_at = std::time::SystemTime::now()
@@ -269,9 +269,9 @@ impl SourcesManager {
         self.backends.read().unwrap().get(id).cloned()
     }
 
-    /// Recherche dans toutes les sources actives qui la supportent (Qobuz #25 ;
-    /// les autres backends renvoient une liste vide via le défaut du trait).
-    /// Une source en panne est ignorée (pas d'erreur globale).
+    /// Searches all enabled sources that support it (Qobuz #25;
+    /// other backends return an empty list via the trait default).
+    /// A failing source is skipped (no global error).
     pub async fn search_sources(&self, query: &str) -> Vec<BrowseEntry> {
         let mut out = Vec::new();
         for s in self.list().into_iter().filter(|s| s.enabled) {
@@ -284,7 +284,7 @@ impl SourcesManager {
         out
     }
 
-    /// Liste le contenu d'un URI (`src://id/dossier`, `upnp://...`, ou URL playlist).
+    /// Lists the content of a URI (`src://id/folder`, `upnp://...`, or playlist URL).
     pub async fn browse(&self, uri: &str) -> Result<Vec<BrowseEntry>> {
         if uri.starts_with("upnp://") {
             return self.browse_upnp(uri);
@@ -327,7 +327,7 @@ impl SourcesManager {
         }
     }
 
-    /// Ouvre un URI en lecture seekable.
+    /// Opens a URI for seekable playback.
     pub async fn open_uri(&self, uri: &str) -> Result<Box<dyn SeekRead>> {
         match resolve_uri(uri)? {
             UriRef::Src { source_id, path } => {
@@ -339,10 +339,10 @@ impl SourcesManager {
             UriRef::Http(url) => {
                 let f = self.http.open_url(&url)?;
                 if f.size() == 0 {
-                    // pas de Content-Length : flux live (webradio), pas un
-                    // fichier — on bascule sur le lecteur de flux infini
-                    // (dans un thread dédié : le client bloquant reqwest ne
-                    // supporte pas d'être créé/détruit dans ce contexte async)
+                    // no Content-Length: live stream (webradio), not a
+                    // file — switch to the endless stream reader
+                    // (in a dedicated thread: the blocking reqwest client does
+                    // not support being created/destroyed in this async context)
                     drop(f);
                     Ok(Box::new(crate::live::open_live_offthread(&url)?))
                 } else {
@@ -352,9 +352,9 @@ impl SourcesManager {
         }
     }
 
-    /// Chemin local absolu derrière un URI `src://`, si la source est un
-    /// montage local/USB. `None` pour SMB/HTTP/UPnP/radio et les URI invalides.
-    /// Utilisé par le repli ffmpeg pour un seek natif instantané (#54).
+    /// Absolute local path behind a `src://` URI, if the source is a
+    /// local/USB mount. `None` for SMB/HTTP/UPnP/radio and invalid URIs.
+    /// Used by the ffmpeg fallback for instant native seek (#54).
     pub fn local_path_for_uri(&self, uri: &str) -> Option<PathBuf> {
         match resolve_uri(uri).ok()? {
             UriRef::Src { source_id, path } => self.backend(&source_id)?.local_path(&path),
@@ -362,7 +362,7 @@ impl SourcesManager {
         }
     }
 
-    /// Decouverte UPnP des serveurs multimedia du LAN, mise en cache
+    /// UPnP discovery of LAN media servers, cached
     /// (`UPNP_CACHE_TTL`) to avoid re-sending M-SEARCH on every browse.
     pub fn discover_upnp(&self) -> Vec<UpnpDevice> {
         {
@@ -376,18 +376,18 @@ impl SourcesManager {
         self.refresh_upnp()
     }
 
-    /// Force une nouvelle découverte SSDP et met le cache à jour.
+    /// Forces a fresh SSDP discovery and updates the cache.
     pub fn refresh_upnp(&self) -> Vec<UpnpDevice> {
         let devs = upnp::discover(std::time::Duration::from_secs(2));
         *self.upnp_cache.lock().unwrap() = Some((std::time::Instant::now(), devs.clone()));
         devs
     }
 
-    /// Retrouve le device et l'object_id d'un URI `upnp://<location>[/<object_id>]`.
-    /// Les object_id UPnP contiennent des '/': on apparie par prefixe sur la
-    /// location des devices découverts (source de vérité), puis repli sur
-    /// parse_upnp_uri. Si aucun device n'est en cache, une découverte forcée
-    /// est tentée une fois.
+    /// Finds the device and object_id of a `upnp://<location>[/<object_id>]` URI.
+    /// UPnP object_ids contain '/': we match by prefix on the location of
+    /// discovered devices (source of truth), then fall back to
+    /// parse_upnp_uri. If no device is cached, a forced discovery is
+    /// attempted once.
     fn resolve_upnp_uri(&self, uri: &str) -> Result<(UpnpDevice, String)> {
         let mut devs = self.discover_upnp();
         for attempt in 0..2 {
@@ -421,7 +421,7 @@ impl SourcesManager {
         upnp::browse(&dev, &object_id)
     }
 
-    /// `stat` d'un URI UPnP (BrowseMetadata sur l'objet lui-même).
+    /// `stat` of a UPnP URI (BrowseMetadata on the object itself).
     pub fn stat_upnp(&self, uri: &str) -> Result<BrowseEntry> {
         let (dev, object_id) = self.resolve_upnp_uri(uri)?;
         upnp::stat(&dev, &object_id)
@@ -431,10 +431,10 @@ impl SourcesManager {
         self.http.clone()
     }
 
-    /// `stat` d'un URI (`src://id/chemin` ou `upnp://<location>/<object_id>`).
-    /// Pour `src://`, retrouve l'entree en listant le parent ; la racine ("")
-    /// est un dossier virtuel nomme d'apres la source. Pour `upnp://`,
-    /// BrowseMetadata sur l'objet lui-même.
+    /// `stat` of a URI (`src://id/path` or `upnp://<location>/<object_id>`).
+    /// For `src://`, finds the entry by listing the parent; the root ("")
+    /// is a virtual folder named after the source. For `upnp://`,
+    /// BrowseMetadata on the object itself.
     pub async fn stat(&self, uri: &str) -> Result<BrowseEntry> {
         if uri.starts_with("upnp://") {
             return self.stat_upnp(uri);
@@ -455,8 +455,8 @@ impl SourcesManager {
                 is_audio: false,
             });
         }
-        // Le backend peut statuer directement (ex. object_id UPnP) ; sinon
-        // repli sur le listage du parent + match par nom.
+        // The backend may stat directly (e.g. UPnP object_id); otherwise
+        // fall back to listing the parent + match by name.
         let backend = self.backend(&source_id);
         if let Some(b) = &backend {
             if let Some(entry) = b.stat(rel).await? {
@@ -474,15 +474,15 @@ impl SourcesManager {
             .ok_or_else(|| AurisError::InvalidUri(format!("entree introuvable: {uri}")))
     }
 
-    /// Parcours recursif d'un dossier de source: tous les fichiers audio
-    /// (utile pour "tout lire" un dossier depuis l'explorateur).
+    /// Recursive walk of a source folder: all audio files
+    /// (useful for "play all" of a folder from the browser).
     pub async fn walk_audio(&self, uri: &str) -> Result<Vec<BrowseEntry>> {
         let all = self.walk_all(uri).await?;
         Ok(all.into_iter().filter(|e| e.is_audio).collect())
     }
 
-    /// Parcours recursif d'un dossier de source: tous les fichiers (audio ou non,
-    /// utile pour l'export ZIP d'un dossier complet avec pochettes).
+    /// Recursive walk of a source folder: all files (audio or not,
+    /// useful for ZIP export of a full folder with covers).
     pub async fn walk_all(&self, uri: &str) -> Result<Vec<BrowseEntry>> {
         let mut out = Vec::new();
         let mut stack = vec![(uri.to_string(), 0usize)];
@@ -509,13 +509,13 @@ impl SourcesManager {
         Ok(out)
     }
 
-    /// Copie un fichier ou un dossier d'une source vers un dossier d'une
-    /// autre source (import). `to` = dossier destination `src://dst/...`.
+    /// Copies a file or folder from one source to a folder of another
+    /// source (import). `to` = destination folder `src://dst/...`.
     pub async fn copy(&self, from: &str, to: &str) -> Result<CopyReport> {
         copy_uri(self, from, to).await
     }
 
-    /// Liste les sources vers lesquelles on peut copier (ecritables).
+    /// Lists the sources we can copy to (writable).
     pub fn writable_sources(&self) -> Vec<Source> {
         self.list()
             .into_iter()
@@ -523,7 +523,7 @@ impl SourcesManager {
             .collect()
     }
 
-    /// Chemin relatif d'un URI src:// par rapport a une racine de dossier.
+    /// Relative path of a src:// URI with respect to a folder root.
     pub fn rel_join(dir: &str, name: &str) -> String {
         join_rel(dir, name)
     }
@@ -551,13 +551,13 @@ mod tests {
         m.move_source("c", -1).unwrap();
         let ids: Vec<String> = m.list().iter().map(|s| s.id.clone()).collect();
         assert_eq!(ids, vec!["a", "c", "b"]);
-        m.move_source("a", -1).unwrap(); // déjà en haut : no-op
+        m.move_source("a", -1).unwrap(); // already at the top: no-op
         let ids: Vec<String> = m.list().iter().map(|s| s.id.clone()).collect();
         assert_eq!(ids, vec!["a", "c", "b"]);
         m.move_source("a", 1).unwrap();
         let ids: Vec<String> = m.list().iter().map(|s| s.id.clone()).collect();
         assert_eq!(ids, vec!["c", "a", "b"]);
-        m.move_source("b", 1).unwrap(); // déjà en bas : no-op
+        m.move_source("b", 1).unwrap(); // already at the bottom: no-op
         let ids: Vec<String> = m.list().iter().map(|s| s.id.clone()).collect();
         assert_eq!(ids, vec!["c", "a", "b"]);
         assert!(m.move_source("zzz", 1).is_err());

@@ -1,4 +1,4 @@
-//! Test du mini client HTTP synchrone (http_raw) contre un serveur local.
+//! Test of the minimal synchronous HTTP client (http_raw) against a local server.
 
 use std::time::Duration;
 
@@ -31,14 +31,14 @@ async fn http_get_contre_serveur_local() {
         .unwrap()
         .unwrap();
     assert_eq!(r.status, 200);
-    assert_eq!(r.header("content-type"), Some("text/plain")); // insensible a la casse
+    assert_eq!(r.header("content-type"), Some("text/plain")); // case-insensitive
     assert_eq!(r.header("CONTENT-LENGTH"), Some("7"));
     assert_eq!(&r.body, b"bonjour");
 }
 
 #[test]
 fn http_get_connexion_refusee() {
-    // port 1: rien n'ecoute -> erreur propre, pas de panic
+    // port 1: nothing listens -> clean error, no panic
     let r = http_get("http://127.0.0.1:1/x", &[], None, Duration::from_secs(2));
     assert!(r.is_err());
 }

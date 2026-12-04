@@ -1,5 +1,5 @@
-//! Transfert (import) entre sources: copie de fichiers/dossiers d'une source
-//! vers une autre (ex: NAS -> cle USB, dossier local -> NAS SMB...).
+//! Transfer (import) between sources: copies files/folders from one source
+//! to another (e.g. NAS -> USB drive, local folder -> SMB NAS...).
 
 use serde::Serialize;
 
@@ -7,20 +7,20 @@ use auris_core::{AurisError, Result};
 
 use crate::manager::SourcesManager;
 
-/// Bilan d'une copie.
+/// Summary of a copy.
 #[derive(Debug, Clone, Serialize)]
 pub struct CopyReport {
-    /// Nombre de fichiers copies.
+    /// Number of files copied.
     pub files: usize,
-    /// Octets copies.
+    /// Bytes copied.
     pub bytes: u64,
-    /// Dossiers crees.
+    /// Directories created.
     pub dirs: usize,
-    /// Erreurs rencontrees (la copie continue malgre tout).
+    /// Errors encountered (the copy continues despite them).
     pub errors: Vec<String>,
 }
 
-/// Rejoint un chemin de dossier et un nom, en separateurs `/`.
+/// Joins a directory path and a name, using `/` separators.
 pub fn join_rel(dir: &str, name: &str) -> String {
     let d = dir.trim_matches('/');
     if d.is_empty() {
@@ -30,8 +30,8 @@ pub fn join_rel(dir: &str, name: &str) -> String {
     }
 }
 
-/// Copie `from` (fichier ou dossier, URI `src://...`) dans le dossier
-/// `to_dir` (URI `src://dst/...` d'un dossier existant ou a creer).
+/// Copies `from` (file or directory, URI `src://...`) into the directory
+/// `to_dir` (URI `src://dst/...` of an existing or to-be-created directory).
 pub async fn copy_uri(sources: &SourcesManager, from: &str, to_dir: &str) -> Result<CopyReport> {
     let (src_id, src_rel) =
         crate::parse_src_uri(from).ok_or_else(|| AurisError::InvalidUri(from.into()))?;
@@ -118,7 +118,7 @@ async fn copy_dir(
         return;
     }
     report.dirs += 1;
-    // pile explicite pour eviter la recursion async
+    // explicit stack to avoid async recursion
     let mut stack: Vec<(String, String)> = vec![(src_rel.to_string(), dst_rel.to_string())];
     while let Some((s_rel, d_rel)) = stack.pop() {
         let uri = crate::make_uri(src_id, &s_rel);

@@ -1,4 +1,4 @@
-//! Tests de la source locale (listage, walk, ouverture) — auris-sources.
+//! Tests of the local source (listing, walk, open) — auris-sources.
 
 use std::io::Read;
 
@@ -28,7 +28,7 @@ async fn local_list_walk_open() {
     let src = Source::new_local("t", root.to_str().unwrap());
     let backend = LocalSource::new(src).unwrap();
 
-    // racine: dossier "a" + fichier audio "d.wav"
+    // root: folder "a" + audio file "d.wav"
     let root_entries = backend.list("").await.unwrap();
     let names: Vec<&str> = root_entries.iter().map(|e| e.name.as_str()).collect();
     assert!(names.contains(&"a"));
@@ -37,14 +37,14 @@ async fn local_list_walk_open() {
     assert!(d.is_audio && !d.is_dir);
     assert_eq!(d.size, Some(8));
 
-    // sous-dossier: b.flac audio, c.txt non audio
+    // sub-folder: b.flac audio, c.txt not audio
     let a_entries = backend.list("a").await.unwrap();
     let b = a_entries.iter().find(|e| e.name == "b.flac").unwrap();
     assert!(b.is_audio);
     let c = a_entries.iter().find(|e| e.name == "c.txt").unwrap();
     assert!(!c.is_audio);
 
-    // walk recursif ne garde que les fichiers audio
+    // recursive walk keeps only audio files
     let files = walk_audio_files(&root);
     assert_eq!(files.len(), 2);
 
@@ -54,7 +54,7 @@ async fn local_list_walk_open() {
     r.read_to_end(&mut buf).unwrap();
     assert_eq!(buf, b"wav-data");
 
-    // source invalide (kind smb passé à new local) -> erreur
+    // invalid source (smb kind passed to new local) -> error
     let bad = Source {
         id: "x".into(),
         name: "x".into(),
@@ -78,9 +78,9 @@ fn local_path_renseigne_pour_source_locale() {
     std::fs::create_dir_all(&root).unwrap();
     let src = Source::new_local("t", root.to_str().unwrap());
     let backend = LocalSource::new(src).unwrap();
-    // chemin relatif résolu sous la racine
+    // relative path resolved under the root
     assert_eq!(backend.local_path("a/b.flac"), Some(root.join("a/b.flac")));
-    // sortie de racine refusée -> None
+    // escaping the root is refused -> None
     assert_eq!(backend.local_path("../escape"), None);
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -92,10 +92,10 @@ fn local_path_for_uri_manager() {
     let src = Source::new_local("t", root.to_str().unwrap());
     let id = src.id.clone();
     let mgr = auris_sources::SourcesManager::new(vec![src]).unwrap();
-    // src:// local -> Some(chemin absolu)
+    // src:// local -> Some(absolute path)
     let uri = auris_sources::make_uri(&id, "x.opus");
     assert_eq!(mgr.local_path_for_uri(&uri), Some(root.join("x.opus")));
-    // http / source inconnue / uri invalide -> None (retombe sur le pipe, #54)
+    // http / unknown source / invalid uri -> None (falls back to the pipe, #54)
     assert_eq!(mgr.local_path_for_uri("http://example.com/x.opus"), None);
     assert_eq!(mgr.local_path_for_uri("src://inconnue/x.opus"), None);
     assert_eq!(mgr.local_path_for_uri("pas-un-uri"), None);

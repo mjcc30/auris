@@ -1,5 +1,5 @@
 //! Minimal synchronous HTTP/1.1 client over TcpStream (LAN only, `http://`).
-//! Supporte Content-Length, chunked, et l'en-tete Range (lectures par plages).
+//! Supports Content-Length, chunked, and the Range header (range reads).
 
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
@@ -61,7 +61,7 @@ impl HttpResponse {
 fn read_response(stream: &mut TcpStream, method: &str) -> Result<HttpResponse> {
     let mut buf = Vec::with_capacity(64 * 1024);
     let mut chunk = [0u8; 16 * 1024];
-    // Lire l'en-tete
+    // Read the header
     let header_end = loop {
         if let Some(pos) = find_subsequence(&buf, b"\r\n\r\n") {
             break pos + 4;
@@ -114,7 +114,7 @@ fn read_response(stream: &mut TcpStream, method: &str) -> Result<HttpResponse> {
         });
     }
     if chunked {
-        // Decodage chunked: on accumule tout puis on decode.
+        // Chunked decoding: accumulate everything, then decode.
         loop {
             let n = stream.read(&mut chunk)?;
             if n == 0 {
@@ -142,7 +142,7 @@ fn read_response(stream: &mut TcpStream, method: &str) -> Result<HttpResponse> {
         }
         body.truncate(cl);
     } else {
-        // Lire jusqu'a la fermeture.
+        // Read until the connection closes.
         loop {
             let n = stream.read(&mut chunk)?;
             if n == 0 {
@@ -163,7 +163,7 @@ fn find_subsequence(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 }
 
 fn looks_complete_chunked(body: &[u8]) -> bool {
-    // Termine par un chunk de taille 0: "0\r\n\r\n" (eventuellement suivi de trailers).
+    // Ends with a zero-size chunk: "0\r\n\r\n" (possibly followed by trailers).
     let tail = &body[body.len().saturating_sub(16)..];
     find_subsequence(tail, b"0\r\n\r\n").is_some()
 }
@@ -171,7 +171,7 @@ fn looks_complete_chunked(body: &[u8]) -> bool {
 fn decode_chunked(mut body: &[u8]) -> Result<Vec<u8>> {
     let mut out = Vec::new();
     loop {
-        // Lire la ligne de taille
+        // Read the size line
         let eol = find_subsequence(body, b"\r\n")
             .ok_or_else(|| AurisError::Network("chunk invalide".into()))?;
         let size_str = std::str::from_utf8(&body[..eol])
@@ -225,7 +225,7 @@ fn send_request(
     read_response(&mut stream, method)
 }
 
-/// GET simple. `range` = Some((start, end_inclusive)) pour une lecture par plage.
+/// Simple GET. `range` = Some((start, end_inclusive)) for a range read.
 pub fn http_get(
     url: &str,
     extra_headers: &[(&str, &str)],

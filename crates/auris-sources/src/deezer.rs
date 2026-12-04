@@ -1,10 +1,10 @@
-//! Source Deezer — #85 : extraits 30 s via l'API publique `api.deezer.com`,
-//! sans clé ni compte (CORS ouverte). La lecture joue le champ `preview`
-//! (MP3 30 s) via le lecteur HTTP seekable.
+//! Deezer source — #85: 30 s excerpts via the public API `api.deezer.com`,
+//! no key, no account (open CORS). Playback plays the `preview` field
+//! (MP3 30 s) via the seekable HTTP reader.
 //!
-//! - Recherche : `GET api.deezer.com/search?q=<q>`
-//! - Racine : top du chart `GET api.deezer.com/chart/0/tracks`
-//! - Lecture : `GET api.deezer.com/track/<id>` -> champ `preview`.
+//! - Search: `GET api.deezer.com/search?q=<q>`
+//! - Root: top of the chart `GET api.deezer.com/chart/0/tracks`
+//! - Playback: `GET api.deezer.com/track/<id>` -> `preview` field.
 
 use async_trait::async_trait;
 use auris_core::{AurisError, BrowseEntry, Result, Source, SourceKind};
@@ -43,7 +43,7 @@ fn get_u64(v: &Value, key: &str) -> Option<u64> {
     v.get(key).and_then(|x| x.as_u64())
 }
 
-/// Une piste Deezer = une entrée jouable (`track/<id>`), extrait 30 s à l'ouverture.
+/// A Deezer track = one playable entry (`track/<id>`), 30 s excerpt on open.
 fn track_entry(src_id: &str, t: &Value) -> Option<BrowseEntry> {
     let id = get_u64(t, "id")?.to_string();
     let title = get_str(t, "title").unwrap_or("Piste");
@@ -88,7 +88,7 @@ fn get_json(url: &str) -> Result<Value> {
 }
 
 fn tracks_of(body: &Value) -> Vec<Value> {
-    // /search -> {"data": [...]} ; /chart/0/tracks -> {"data": [...]} ; /track/<id> n'a pas de data
+    // /search -> {"data": [...]} ; /chart/0/tracks -> {"data": [...]} ; /track/<id> has no data
     body.get("data")
         .and_then(|d| d.as_array())
         .cloned()
@@ -110,7 +110,7 @@ fn search_sync(src_id: &str, query: &str) -> Result<Vec<BrowseEntry>> {
 fn list_sync(src_id: &str, rel_path: &str) -> Result<Vec<BrowseEntry>> {
     let rel = rel_path.trim_matches('/');
     match rel {
-        // racine = top du chart mondial
+        // root = top of the worldwide chart
         "" => {
             let body = get_json(&format!("{API}/chart/0/tracks?limit=50"))?;
             Ok(tracks_of(&body)
@@ -129,7 +129,7 @@ fn list_sync(src_id: &str, rel_path: &str) -> Result<Vec<BrowseEntry>> {
     }
 }
 
-/// Source Deezer : chart + recherche + lecture des extraits 30 s.
+/// Deezer source: chart + search + playback of 30 s excerpts.
 pub struct DeezerSource {
     source: Source,
     http: HttpSource,
@@ -228,7 +228,7 @@ mod tests {
 
     #[test]
     fn racine_ou_chemin_inconnu() {
-        // "" passera par le réseau dans list_sync ; on teste juste le routage d'erreur
+        // "" would go through the network in list_sync; we only test error routing
         assert!(list_sync("dz", "nimportequoi").is_err());
     }
 }

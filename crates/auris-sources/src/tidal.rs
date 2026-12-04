@@ -1,13 +1,13 @@
-//! Source Tidal (#25) — API v1 (`api.tidal.com/v1`) + token bearer de session.
+//! Tidal source (#25) — v1 API (`api.tidal.com/v1`) + session bearer token.
 //!
-//! Authentification : `Authorization: Bearer <token>` (JWT de session Tidal,
-//! récupérable depuis le lecteur web / l'app). La lecture passe par
+//! Authentication: `Authorization: Bearer <token>` (Tidal session JWT,
+//! retrievable from the web player / app). Playback goes through
 //! `GET /tracks/{id}/playbackinfopostpaywall` (param `sessionId` = cookie `sid`)
-//! qui renvoie un **manifest base64** ; quand `encryptionKey` est vide (flux
-//! non chiffré, ex. LOSSLESS/HI_RES_LOSSLESS servis en clair), `urls[0]` est
-//! lisible directement en HTTP avec Range — on la confie au lecteur HTTP
-//! seekable habituel. Les pistes sont adressées `src://<id>/track/<track_id>`
-//! et résolues à la lecture.
+//! which returns a **base64 manifest**; when `encryptionKey` is empty (stream
+//! not encrypted, e.g. LOSSLESS/HI_RES_LOSSLESS served in clear), `urls[0]` is
+//! directly readable over HTTP with Range — we hand it to the usual HTTP
+//! seekable reader. Tracks are addressed as `src://<id>/track/<track_id>`
+//! and resolved at playback time.
 
 use async_trait::async_trait;
 use auris_core::{AudioFormat, AurisError, BrowseEntry, Result, Source, SourceKind};
@@ -17,7 +17,7 @@ use crate::{http::HttpSource, make_uri, SeekRead, SourceBackend};
 
 pub const DEFAULT_API_BASE: &str = "https://api.tidal.com/v1";
 
-/// Qualité Tidal demandée selon le réglage.
+/// Tidal quality requested according to the setting.
 fn playback_quality(quality: &str) -> &'static str {
     match quality.to_lowercase().as_str() {
         "hires" => "HI_RES_LOSSLESS",
@@ -25,7 +25,7 @@ fn playback_quality(quality: &str) -> &'static str {
     }
 }
 
-/// Format audio approximatif selon la qualité Tidal.
+/// Approximate audio format according to the Tidal quality.
 fn format_for_quality(sound_quality: &str) -> AudioFormat {
     match sound_quality {
         "LOSSLESS" => AudioFormat::Pcm {
@@ -33,7 +33,7 @@ fn format_for_quality(sound_quality: &str) -> AudioFormat {
             bits: 16,
             channels: 2,
         },
-        // HI_RES / HI_RES_LOSSLESS : FLAC 24 bits jusqu'à 192 kHz (MQA inclus).
+        // HI_RES / HI_RES_LOSSLESS: FLAC 24-bit up to 192 kHz (MQA included).
         _ => AudioFormat::Pcm {
             sample_rate: 192000,
             bits: 24,
@@ -42,7 +42,7 @@ fn format_for_quality(sound_quality: &str) -> AudioFormat {
     }
 }
 
-/// Décodeur base64 minimal (alphabet standard + URL-safe, padding optionnel).
+/// Minimal base64 decoder (standard + URL-safe alphabet, optional padding).
 fn b64_decode(s: &str) -> Option<Vec<u8>> {
     let mut table = [255u8; 256];
     for (i, b) in b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
@@ -72,8 +72,8 @@ fn b64_decode(s: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// Extrait l'id utilisateur d'un JWT de session Tidal (payload, claim `userId`
-/// ou `user.id`) — repli si `/users/me` ne répond pas.
+/// Extracts the user id from a Tidal session JWT (payload, claim `userId`
+/// or `user.id`) — fallback if `/users/me` does not answer.
 fn user_id_from_jwt(token: &str) -> Option<String> {
     let payload = token.split('.').nth(1)?;
     let bytes = b64_decode(payload)?;
@@ -103,7 +103,7 @@ fn get_f64(v: &Value, key: &str) -> Option<f64> {
     v.get(key).and_then(|x| x.as_f64())
 }
 
-/// Piste Tidal (éventuellement enveloppée dans `item`, ex. playlists/albums).
+/// Tidal track (possibly wrapped in `item`, e.g. playlists/albums).
 fn unwrap_item(t: &Value) -> &Value {
     t.get("item").filter(|i| i.is_object()).unwrap_or(t)
 }
@@ -136,7 +136,7 @@ impl TidalClient {
             .unwrap_or_else(|_| reqwest::blocking::Client::new())
     }
 
-    /// GET authentifié ; 401 = token expiré (pas de re-login possible ici).
+    /// Authenticated GET; 401 = expired token (no re-login possible here).
     fn get(&self, path: &str, params: &[(&str, String)]) -> Result<Value> {
         let url = format!("{}{}", self.api_base, path);
         let resp = self
@@ -167,7 +167,7 @@ impl TidalClient {
         Ok(body)
     }
 
-    /// Id utilisateur du compte (API `/users/me`, repli claim `userId` du JWT).
+    /// User id of the account (API `/users/me`, fallback claim `userId` of the JWT).
     fn user_id(&self) -> Result<String> {
         if let Some(id) = self.user_id.lock().unwrap().clone() {
             return Ok(id);
@@ -183,14 +183,14 @@ impl TidalClient {
             *self.user_id.lock().unwrap() = Some(id.clone());
             return Ok(id);
         }
-        // Erreur de l'API prioritaire (ex. 401 token refusé), sinon JWT illisible.
+        // API error takes precedence (e.g. 401 token rejected), otherwise unreadable JWT.
         Err(api_res.err().unwrap_or_else(|| {
             AurisError::other("tidal: id utilisateur introuvable (users/me + JWT)")
         }))
     }
 
-    /// URL de flux d'une piste : manifest base64 de playbackinfopostpaywall,
-    /// jouable directement quand `encryptionKey` est vide.
+    /// Stream URL of a track: base64 manifest of playbackinfopostpaywall,
+    /// directly playable when `encryptionKey` is empty.
     fn track_url(&self, track_id: &str) -> Result<(String, Option<AudioFormat>)> {
         let body = self.get(
             &format!("/tracks/{track_id}/playbackinfopostpaywall"),
@@ -229,7 +229,7 @@ impl TidalClient {
     }
 }
 
-// ---------- helpers de navigation (purs, testables) ----------
+// ---------- navigation helpers (pure, testable) ----------
 
 fn dir(src_id: &str, rel: &str, name: &str) -> BrowseEntry {
     BrowseEntry {
@@ -313,8 +313,8 @@ fn artist_dir(src_id: &str, artist: &Value) -> BrowseEntry {
     }
 }
 
-/// Collection d'items : `{"albums": {"items": [...]}}` (search/favoris) ou
-/// `{"items": [...]}` direct (albums/{id}/items, playlists/{uuid}/items).
+/// Item collection: `{"albums": {"items": [...]}}` (search/favorites) or
+/// `{"items": [...]}` directly (albums/{id}/items, playlists/{uuid}/items).
 fn items_of<'a>(body: &'a Value, collection: &str) -> &'a [Value] {
     match body.get(collection) {
         Some(Value::Array(a)) => a.as_slice(),
@@ -327,7 +327,7 @@ fn items_of<'a>(body: &'a Value, collection: &str) -> &'a [Value] {
     }
 }
 
-/// Navigation Tidal (synchrone, déportée en spawn_blocking par le backend).
+/// Tidal navigation (synchronous, offloaded to spawn_blocking by the backend).
 fn list_sync(client: &TidalClient, src_id: &str, rel_path: &str) -> Result<Vec<BrowseEntry>> {
     let rel = rel_path.trim_matches('/');
     match rel {
@@ -346,7 +346,7 @@ fn list_sync(client: &TidalClient, src_id: &str, rel_path: &str) -> Result<Vec<B
                 &format!("/users/{uid}/favorites/albums"),
                 &[("limit", "100".into()), ("offset", "0".into())],
             )?;
-            // /users/{uid}/favorites/* renvoie {"items": [...]} directement.
+            // /users/{uid}/favorites/* returns {"items": [...]} directly.
             Ok(items_of(&body, "items")
                 .iter()
                 .map(|a| album_dir(src_id, a))
@@ -380,7 +380,7 @@ fn list_sync(client: &TidalClient, src_id: &str, rel_path: &str) -> Result<Vec<B
                 &format!("/users/{uid}/playlists"),
                 &[("limit", "100".into()), ("offset", "0".into())],
             )?;
-            // /users/{uid}/playlists renvoie {"items": [...]} directement.
+            // /users/{uid}/playlists returns {"items": [...]} directly.
             Ok(items_of(&body, "items")
                 .iter()
                 .filter_map(|p| {
@@ -431,7 +431,7 @@ fn list_sync(client: &TidalClient, src_id: &str, rel_path: &str) -> Result<Vec<B
     }
 }
 
-/// Recherche Tidal (albums + artistes + pistes).
+/// Tidal search (albums + artists + tracks).
 fn search_sync(client: &TidalClient, src_id: &str, query: &str) -> Result<Vec<BrowseEntry>> {
     let q = query.trim();
     if q.is_empty() {
@@ -464,11 +464,11 @@ fn search_sync(client: &TidalClient, src_id: &str, query: &str) -> Result<Vec<Br
     Ok(out)
 }
 
-/// Source Tidal : navigation + lecture des pistes résolues à la volée.
+/// Tidal source: navigation + playback of tracks resolved on the fly.
 pub struct TidalSource {
     source: Source,
     client: TidalClient,
-    /// Lecteur HTTP seekable pour les flux Tidal (URL du manifest).
+    /// Seekable HTTP reader for Tidal streams (manifest URL).
     http: HttpSource,
 }
 
@@ -562,7 +562,7 @@ mod tests {
 
     #[test]
     fn b64_roundtrip() {
-        // "hello" en base64 standard et url-safe
+        // "hello" in standard and url-safe base64
         assert_eq!(b64_decode("aGVsbG8=").unwrap(), b"hello");
         assert_eq!(b64_decode("aGVsbG8").unwrap(), b"hello");
         assert_eq!(
@@ -574,7 +574,7 @@ mod tests {
 
     #[test]
     fn jwt_user_id() {
-        // payload {"userId": 4242} en base64url sans padding
+        // payload {"userId": 4242} in unpadded base64url
         let tok = format!("aaa.{}.ccc", base64url(br#"{"userId": 4242}"#));
         assert_eq!(user_id_from_jwt(&tok).as_deref(), Some("4242"));
         assert!(user_id_from_jwt("pas.un.jwt").is_none());
@@ -619,7 +619,7 @@ mod tests {
 
     #[test]
     fn parse_album_items_wrapper() {
-        // /albums/{id}/items enveloppe chaque piste dans {"item": {...}}
+        // /albums/{id}/items wraps each track in {"item": {...}}
         let body = json!({"items": [
             {"type": "track", "item": {"id": 101, "title": "So What", "trackNumber": 1,
                 "duration": 545.0, "artist": {"name": "Miles Davis"}, "audioQuality": "LOSSLESS"}},

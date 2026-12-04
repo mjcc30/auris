@@ -1,4 +1,4 @@
-//! Source locale: repertoire monte (NAS en NFS/SMB monte par l'OS, disque USB...).
+//! Local source: directory mounted by the OS (NAS over NFS/SMB, USB drive...).
 
 use std::fs::{self, File};
 use std::io::{BufReader, Read};
@@ -23,8 +23,8 @@ impl LocalSource {
         Self::with_root(source, path)
     }
 
-    /// Construit une source locale racinee sur `root` quel que soit le kind
-    /// d'origine (utilise pour les sources USB: meme acces, racine = montage).
+    /// Builds a local source rooted at `root` whatever the original kind
+    /// (used for USB sources: same access, root = mount point).
     pub fn with_root(source: Source, root: PathBuf) -> Result<Self> {
         if !root.is_dir() {
             return Err(AurisError::other(format!(
@@ -35,8 +35,8 @@ impl LocalSource {
         Ok(LocalSource { source, root })
     }
 
-    /// Chemin absolu d'un chemin relatif, en refusant toute sortie de la racine
-    /// (`..`, chemins absolus, prefixes Windows).
+    /// Absolute path of a relative path, rejecting any escape from the root
+    /// (`..`, absolute paths, Windows prefixes).
     fn abs(&self, rel: &str) -> Result<PathBuf> {
         let rel = rel.trim_start_matches('/');
         let p = Path::new(rel);
@@ -140,8 +140,8 @@ impl SourceBackend for LocalSource {
     }
 }
 
-/// Source USB: un disque amovible monte, avec les memes capacites qu'une
-/// source locale (listage + lecture + ecriture pour l'import).
+/// USB source: a removable drive mounted by the OS, with the same capabilities as a
+/// local source (listing + reading + writing for import).
 pub struct UsbSource {
     source: Source,
     inner: LocalSource,

@@ -1,11 +1,11 @@
-//! Source Internet Archive (archive.org) — #84 : catalogue audio gratuit, sans compte.
+//! Internet Archive source (archive.org) — #84: free audio catalog, no account.
 //!
-//! - Recherche : `GET archive.org/advancedsearch.php?q=<q> AND mediatype:audio`
-//! - Métadonnées d'un item : `GET archive.org/metadata/<identifier>`
-//! - Lecture : `GET archive.org/download/<identifier>/<fichier>` (HTTP seekable).
+//! - Search: `GET archive.org/advancedsearch.php?q=<q> AND mediatype:audio`
+//! - Item metadata: `GET archive.org/metadata/<identifier>`
+//! - Playback: `GET archive.org/download/<identifier>/<file>` (seekable HTTP).
 //!
-//! Arborescence : racine = Populaires / Ajouts récents / Recherche ; chaque item
-//! est un dossier listant ses fichiers audio jouables un par un.
+//! Tree: root = Popular / Recent / Search; each item
+//! is a folder listing its playable audio files one by one.
 
 use async_trait::async_trait;
 use auris_core::{AurisError, BrowseEntry, Result, Source, SourceKind};
@@ -28,7 +28,7 @@ fn http() -> reqwest::blocking::Client {
         .unwrap_or_else(|_| reqwest::blocking::Client::new())
 }
 
-/// Percent-encoding minimal pour les query strings et les noms de fichiers.
+/// Minimal percent-encoding for query strings and file names.
 fn pct(s: &str) -> String {
     pct_impl(s, false)
 }
@@ -57,7 +57,7 @@ fn get_str<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
     v.get(key).and_then(|x| x.as_str())
 }
 
-/// Extensions audio jouables (le reste est ignoré dans le listage d'un item).
+/// Playable audio extensions (the rest is ignored when listing an item).
 fn is_audio_file(name: &str) -> bool {
     let lower = name.to_lowercase();
     [
@@ -78,7 +78,7 @@ fn dir(src_id: &str, rel: &str, name: &str) -> BrowseEntry {
     }
 }
 
-/// Un item archive.org = un dossier (`item/<identifier>`).
+/// An archive.org item = a folder (`item/<identifier>`).
 fn item_dir(src_id: &str, doc: &Value) -> Option<BrowseEntry> {
     let id = get_str(doc, "identifier")?;
     let title = get_str(doc, "title").unwrap_or("Item sans titre");
@@ -178,7 +178,7 @@ fn search_sync(src_id: &str, query: &str) -> Result<Vec<BrowseEntry>> {
     search_api(src_id, &format!("{q} AND mediatype:audio"), "", 30)
 }
 
-/// Fichiers audio d'un item (métadonnées `metadata/<id>`).
+/// Audio files of an item (metadata `metadata/<id>`).
 fn item_files(src_id: &str, id: &str) -> Result<Vec<BrowseEntry>> {
     let body = get_json_cached(&format!("{API}/metadata/{}", pct(id)), id)?;
     let files = body
@@ -232,7 +232,7 @@ fn list_sync(src_id: &str, rel_path: &str) -> Result<Vec<BrowseEntry>> {
     }
 }
 
-/// Source Internet Archive : navigation + lecture HTTP seekable des fichiers.
+/// Internet Archive source: navigation + seekable HTTP playback of files.
 pub struct ArchiveSource {
     source: Source,
     http: HttpSource,
@@ -332,7 +332,7 @@ mod tests {
         assert_eq!(pct("My Song.mp3"), "My%20Song.mp3");
         assert_eq!(pct("a+b&c"), "a%2Bb%26c");
         assert_eq!(pct("déjà.flac"), "d%C3%A9j%C3%A0.flac");
-        // les sous-dossiers d'un fichier archive.org gardent leur '/'
+        // an archive.org file's sub-folders keep their '/'
         assert_eq!(pct_path("Mishary/01.mp3"), "Mishary/01.mp3");
         assert_eq!(pct_path("A B/C d.flac"), "A%20B/C%20d.flac");
     }

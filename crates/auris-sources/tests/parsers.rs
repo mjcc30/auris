@@ -1,5 +1,5 @@
-//! Tests des parsers purs fuzzés dans `fuzz/` (mêmes invariants, exécutables
-//! sur stable via `cargo test`).
+//! Tests of the pure parsers fuzzed in `fuzz/` (same invariants, runnable
+//! on stable via `cargo test`).
 
 use auris_sources::{
     http::parse_m3u, http_raw::Url, live::parse_stream_title, make_uri, parse_src_uri,
@@ -28,12 +28,12 @@ fn safe_rel_anti_path_traversal() {
     assert_eq!(safe_rel("/a/b/").unwrap(), "a/b");
 }
 
-/// Entrées « hostiles » découvertes par le fuzzer (libFuzzer) : aucun parser
-/// ne doit paniquer, même sur de l'UTF-8 tronqué / des octets de continuation.
+/// "Hostile" inputs found by the fuzzer (libFuzzer): no parser
+/// must panic, even on truncated UTF-8 / continuation bytes.
 #[test]
 fn parsers_ne_paniquent_pas_sur_utf8_tronque() {
     let nasty = String::from_utf8_lossy(&[b'%', 0x01, 0xE7, b' ', 0x80, 0xBF, b'%', b'A']);
-    // regression fuzz percent_decode : '%' + octet de continuation (char boundary)
+    // fuzz regression percent_decode: '%' + continuation byte (char boundary)
     let _ = percent_decode(&nasty);
     let _ = percent_decode("%\u{FFFD}");
     assert_eq!(percent_decode("%41"), "A");
@@ -61,7 +61,7 @@ fn url_parse_rejette_host_vide_et_port_invalide() {
 
 #[test]
 fn upnp_uri_sans_id_ne_panique_pas() {
-    // regression fuzz : "upnp://loc/" faisait panoter id[1..] sur une id vide
+    // fuzz regression: "upnp://loc/" panicked on id[1..] with an empty id
     assert!(parse_upnp_uri("upnp://loc/").is_none());
     assert!(parse_upnp_uri("upnp:///x").is_none());
     assert!(parse_upnp_uri("upnp://").is_none());

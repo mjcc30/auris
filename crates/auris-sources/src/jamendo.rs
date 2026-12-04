@@ -1,22 +1,22 @@
-//! Source Jamendo — #86 : musique Creative Commons via l'API v3.0
-//! `api.jamendo.com/v3.0` (nécessite un `client_id`, inscription gratuite sur
-//! developer.jamendo.com). Sans `client_id` configuré, la source refuse de
-//! lister/chercher avec un message clair.
+//! Jamendo source — #86: Creative Commons music via the v3.0 API
+//! `api.jamendo.com/v3.0` (requires a `client_id`, free registration on
+//! developer.jamendo.com). Without a configured `client_id`, the source refuses to
+//! list/search, with a clear message.
 //!
-//! Pièges de l'API v3.0 constatés par curl (#156) :
-//! - `GET /v3.0/tracks/?order=...` renvoie **0 résultat** avec notre client_id
-//!   (popularity_month, downloads_total, …) → la racine liste sans `order=`.
-//! - `search=` et `namesearch=` sur `/v3.0/tracks/` renvoient **0 résultat** →
-//!   la recherche passe par `/artists/?namesearch=` + `/albums/?namesearch=`
-//!   puis pistes embarquées via `/artists/tracks/?id=` et `/albums/tracks/?id=`.
-//! - `GET /v3.0/tracks/?id=<id>` renvoie **0 résultat** → le bon paramètre est
-//!   `trackid=<id>` (champ `audio` du 1er résultat).
+//! API v3.0 pitfalls observed with curl (#156):
+//! - `GET /v3.0/tracks/?order=...` returns **0 results** with our client_id
+//!   (popularity_month, downloads_total, …) → the root lists without `order=`.
+//! - `search=` and `namesearch=` on `/v3.0/tracks/` return **0 results** →
+//!   search goes through `/artists/?namesearch=` + `/albums/?namesearch=`
+//!   then embedded tracks via `/artists/tracks/?id=` and `/albums/tracks/?id=`.
+//! - `GET /v3.0/tracks/?id=<id>` returns **0 results** → the correct parameter is
+//!   `trackid=<id>` (`audio` field of the 1st result).
 //!
-//! - Racine : dossiers `albums/` `artists/` `genres/` `playlists/` `latest/`
+//! - Root: dirs `albums/` `artists/` `genres/` `playlists/` `latest/`
 //!   (browse tree like jamendo.com/explore, #249)
-//! - Recherche : `search/<q>` → artists/albums `namesearch` puis leurs pistes
-//! - Lecture : `track/<id>` -> `GET /v3.0/tracks/?trackid=<id>&limit=1` -> `audio`
-//!   (flux MP3 complet, lisible via le lecteur HTTP seekable).
+//! - Search: `search/<q>` → artists/albums `namesearch` then their tracks
+//! - Playback: `track/<id>` -> `GET /v3.0/tracks/?trackid=<id>&limit=1` -> `audio`
+//!   (full MP3 stream, playable via the seekable HTTP reader).
 
 use async_trait::async_trait;
 use auris_core::{AurisError, BrowseEntry, Result, Source, SourceKind};
@@ -58,12 +58,12 @@ fn missing_client_id() -> AurisError {
     )
 }
 
-/// Une piste Jamendo = une entrée jouable (`track/<id>`), flux MP3 complet à l'ouverture.
+/// A Jamendo track = one playable entry (`track/<id>`), full MP3 stream on open.
 fn track_entry(src_id: &str, t: &Value) -> Option<BrowseEntry> {
     track_entry_artist(src_id, t, None)
 }
 
-/// Idem avec un nom d'artiste de repli (pistes embarquées dans artists/tracks, albums/tracks).
+/// Same with an artist-name fallback (tracks embedded in artists/tracks, albums/tracks).
 fn track_entry_artist(
     src_id: &str,
     t: &Value,
@@ -122,7 +122,7 @@ fn results_of(body: &Value) -> Vec<Value> {
         .unwrap_or_default()
 }
 
-/// Pistes embarquées dans artists/tracks ou albums/tracks : results[*]["tracks"][…].
+/// Tracks embedded in artists/tracks or albums/tracks: results[*]["tracks"][…].
 fn embedded_tracks(body: &Value) -> Vec<Value> {
     results_of(body)
         .iter()
@@ -132,15 +132,15 @@ fn embedded_tracks(body: &Value) -> Vec<Value> {
         .collect()
 }
 
-// --- URL canoniques (testables hors réseau) — pièges #156 : pas de `order=`,
-// pas de `search=` sur /tracks/, et `trackid=` (pas `id=`) pour une piste. ---
+// --- Canonical URLs (testable offline) — pitfalls #156: no `order=`,
+// no `search=` on /tracks/, and `trackid=` (not `id=`) for a track. ---
 
-/// Racine : derniers titres publiés, sans `order=` (tout `order=` renvoie 0 résultat).
+/// Root: latest published tracks, without `order=` (any `order=` returns 0 results).
 fn root_url() -> String {
     format!("{API}/tracks/?format=json&limit=50")
 }
 
-/// Lecture d'une piste : `trackid=<id>` renvoie la piste en 1er résultat, avec `audio`.
+/// Track playback: `trackid=<id>` returns the track as 1st result, with `audio`.
 fn open_url(track_id: &str) -> String {
     format!(
         "{API}/tracks/?format=json&limit=1&trackid={}",
@@ -148,7 +148,7 @@ fn open_url(track_id: &str) -> String {
     )
 }
 
-/// Recherche : namesearch sur artists et albums (search/namesearch sur /tracks/ = 0 résultat).
+/// Search: namesearch on artists and albums (search/namesearch on /tracks/ = 0 results).
 fn search_index_urls(q: &str) -> Vec<String> {
     vec![
         format!("{API}/artists/?format=json&limit=8&namesearch={}", pct(q)),
@@ -156,7 +156,7 @@ fn search_index_urls(q: &str) -> Vec<String> {
     ]
 }
 
-/// Pistes d'un artiste (résultat = l'artiste, avec champ `tracks` embarqué).
+/// Tracks of an artist (result = the artist, with embedded `tracks` field).
 fn artist_tracks_url(artist_id: &str) -> String {
     format!(
         "{API}/artists/tracks/?format=json&id={}&limit=10",
@@ -164,7 +164,7 @@ fn artist_tracks_url(artist_id: &str) -> String {
     )
 }
 
-/// Pistes d'un album (résultat = l'album, avec champ `tracks` embarqué).
+/// Tracks of an album (result = the album, with embedded `tracks` field).
 fn album_tracks_url(album_id: &str) -> String {
     format!(
         "{API}/albums/tracks/?format=json&id={}&limit=10",
@@ -223,7 +223,7 @@ fn search_sync(src_id: &str, client_id: &str, query: &str) -> Result<Vec<BrowseE
     let mut out: Vec<BrowseEntry> = Vec::new();
     let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
     let urls = search_index_urls(q);
-    // 1) artistes correspondants -> leurs pistes embarquées
+    // 1) matching artists -> their embedded tracks
     if let Ok(body) = get_json(client_id, &urls[0]) {
         for a in results_of(&body).iter().take(5) {
             let Some(aid) = get_str(a, "id") else {
@@ -246,7 +246,7 @@ fn search_sync(src_id: &str, client_id: &str, query: &str) -> Result<Vec<BrowseE
             }
         }
     }
-    // 2) albums correspondants -> leurs pistes embarquées
+    // 2) matching albums -> their embedded tracks
     if let Ok(body) = get_json(client_id, &urls[1]) {
         for a in results_of(&body).iter().take(5) {
             let Some(alid) = get_str(a, "id") else {
@@ -346,7 +346,7 @@ fn list_sync(src_id: &str, client_id: &str, rel_path: &str) -> Result<Vec<Browse
             dir_entry(src_id, "playlists", "Playlists"),
             dir_entry(src_id, "latest", "Derniers titres"),
         ]),
-        // derniers titres publiés (pas de `order=` : renvoie 0 résultat, #156)
+        // latest published tracks (no `order=`: returns 0 results, #156)
         "latest" => {
             let body = get_json(client_id, &root_url())?;
             Ok(results_of(&body)
@@ -416,7 +416,7 @@ fn list_sync(src_id: &str, client_id: &str, rel_path: &str) -> Result<Vec<Browse
     }
 }
 
-/// Source Jamendo : populaires du mois + recherche + lecture complète (MP3, CC).
+/// Jamendo source: monthly popular + search + full playback (MP3, CC).
 pub struct JamendoSource {
     source: Source,
     http: HttpSource,
@@ -472,7 +472,7 @@ impl SourceBackend for JamendoSource {
         let body = tokio::task::spawn_blocking(move || get_json(&client_id, &open_url(&want)))
             .await
             .map_err(|e| AurisError::other(format!("jamendo open (join): {e}")))??;
-        // `trackid=` renvoie la piste demandée en 1er résultat (avec champ `audio`)
+        // `trackid=` returns the requested track as 1st result (with `audio` field)
         let results = results_of(&body);
         let first = results
             .iter()
@@ -576,7 +576,7 @@ mod tests {
                 client_id: Some(ref id)
             } if id == "abc123"
         ));
-        // sans client_id -> None (rétrocompatible)
+        // without client_id -> None (backward compatible)
         let src2: Source =
             serde_json::from_str(r#"{"id":"j","name":"Jamendo","enabled":true,"kind":"jamendo"}"#)
                 .unwrap();
@@ -590,11 +590,11 @@ mod tests {
         assert!(list_sync("jm", "cid", "nimportequoi").is_err());
     }
 
-    // --- #156 : pièges de l'API v3.0 constatés par curl ---
+    // --- #156: API v3.0 pitfalls observed with curl ---
 
     #[test]
     fn racine_sans_order() {
-        // tout `order=` renvoie 0 résultat avec notre client_id
+        // any `order=` returns 0 results with our client_id
         let u = root_url();
         assert!(u.contains("/tracks/"), "{u}");
         assert!(!u.contains("order="), "{u}");
@@ -603,7 +603,7 @@ mod tests {
 
     #[test]
     fn ouverture_avec_trackid_pas_id() {
-        // `id=` renvoie 0 résultat ; `trackid=` renvoie la piste avec son champ `audio`
+        // `id=` returns 0 results; `trackid=` returns the track with its `audio` field
         let u = open_url("168");
         assert!(u.contains("trackid=168"), "{u}");
         assert!(!u.contains("&id=") && !u.contains("?id="), "{u}");
@@ -611,7 +611,7 @@ mod tests {
 
     #[test]
     fn recherche_via_artists_albums_namesearch() {
-        // `search=`/`namesearch=` sur /tracks/ renvoient 0 résultat
+        // `search=`/`namesearch=` on /tracks/ return 0 results
         let urls = search_index_urls("rock");
         assert_eq!(urls.len(), 2);
         assert!(
@@ -646,7 +646,7 @@ mod tests {
         let t = embedded_tracks(&body);
         assert_eq!(t.len(), 2);
         assert_eq!(get_str(&t[0], "id"), Some("44639"));
-        // réponse sans champ tracks -> rien
+        // response without tracks field -> nothing
         assert!(embedded_tracks(&json!({"results": [{"id": "1"}]})).is_empty());
         assert!(embedded_tracks(&json!({})).is_empty());
     }
@@ -723,12 +723,12 @@ mod tests {
 
     #[test]
     fn track_entry_artiste_de_repli() {
-        // piste embarquée sans artist_name -> repli sur le nom de l'artiste parent
+        // embedded track without artist_name -> fallback to the parent artist's name
         let t = json!({"id": "44639", "name": "Ta Liberté", "audio": "https://…"});
         let e = track_entry_artist("jm", &t, Some("Fish Bone Rocket")).unwrap();
         assert_eq!(e.name, "Fish Bone Rocket — Ta Liberté");
         assert_eq!(e.uri, "src://jm/track/44639");
-        // artist_name prioritaire sur le repli
+        // artist_name takes precedence over the fallback
         let t2 = json!({"id": "1", "name": "X", "artist_name": "A"});
         assert_eq!(
             track_entry_artist("jm", &t2, Some("B")).unwrap().name,

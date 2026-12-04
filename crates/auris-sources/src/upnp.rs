@@ -1,5 +1,5 @@
-//! UPnP/DLNA: decouverte SSDP des serveurs multimedia sur le LAN, puis
-//! navigation dans le ContentDirectory (Browse SOAP). Les pistes jouees
+//! UPnP/DLNA: SSDP discovery of media servers on the LAN, then
+//! navigation in the ContentDirectory (Browse SOAP). Played tracks
 //! then go through the HTTP source (the `<res>` URI).
 
 use std::net::UdpSocket;
@@ -21,7 +21,7 @@ pub struct UpnpDevice {
     pub content_directory_control: String,
 }
 
-/// Decouverte SSDP des MediaServer (type 1 et 2).
+/// SSDP discovery of MediaServers (type 1 and 2).
 pub fn discover(timeout: Duration) -> Vec<UpnpDevice> {
     let mut found: Vec<UpnpDevice> = Vec::new();
     let mut locations: Vec<String> = Vec::new();
@@ -51,7 +51,7 @@ pub fn discover(timeout: Duration) -> Vec<UpnpDevice> {
             }
         }
         if st.starts_with("urn:") {
-            break; // la recherche MediaServer suffit
+            break; // the MediaServer search is enough
         }
     }
     for loc in locations {
@@ -91,7 +91,7 @@ fn fetch_device(location: &str) -> Result<UpnpDevice> {
         u
     });
     let friendly = tag_content(&xml, "friendlyName").unwrap_or_else(|| "Serveur UPnP".into());
-    // Trouver le service ContentDirectory
+    // Find the ContentDirectory service
     let mut control = None;
     let mut rest = xml.as_str();
     while let Some(pos) = rest.find("<service>") {
@@ -129,16 +129,16 @@ fn absolutize(base: &str, url: &str) -> String {
         } else {
             format!("/{}", url)
         };
-        // si base contient un chemin, on garde seulement le scheme://host:port
+        // if base contains a path, keep only the scheme://host:port
         format!("http://{}:{}{}", b.host, b.port, path)
     } else {
         url.to_string()
     }
 }
 
-/// Extrait le contenu du premier `<tag>...</tag>` (namespaces toleres).
+/// Extracts the content of the first `<tag>...</tag>` (namespaces tolerated).
 pub fn tag_content(xml: &str, tag: &str) -> Option<String> {
-    // match <prefix:tag ...> ou <tag ...>
+    // match <prefix:tag ...> or <tag ...>
     let needle_open = format!(":{}", tag);
     let mut search_from = 0;
     while let Some(rel) = xml[search_from..].find('<') {
@@ -160,7 +160,7 @@ pub fn tag_content(xml: &str, tag: &str) -> Option<String> {
     None
 }
 
-/// Extrait tous les blocs `<tag ...>...</tag>` avec leurs attributs.
+/// Extracts all `<tag ...>...</tag>` blocks with their attributes.
 fn tag_blocks<'a>(xml: &'a str, tag: &str) -> Vec<(String, &'a str)> {
     let mut out = Vec::new();
     let needle_open = format!(":{}", tag);
@@ -217,8 +217,8 @@ fn xml_unescape(s: &str) -> String {
         .replace("&amp;", "&")
 }
 
-/// Appel SOAP `Browse` du ContentDirectory. Retourne le DIDL (XML desentry),
-/// déjà unescapé. `browse_flag` = "BrowseDirectChildren" ou "BrowseMetadata".
+/// SOAP `Browse` call of the ContentDirectory. Returns the DIDL (entry XML),
+/// already unescaped. `browse_flag` = "BrowseDirectChildren" or "BrowseMetadata".
 pub fn soap_browse(dev: &UpnpDevice, object_id: &str, browse_flag: &str) -> Result<String> {
     let body = format!(
         r#"<?xml version="1.0" encoding="utf-8"?>
@@ -248,23 +248,23 @@ pub fn soap_browse(dev: &UpnpDevice, object_id: &str, browse_flag: &str) -> Resu
     Ok(xml_unescape(&result))
 }
 
-/// Browse le ContentDirectory. `object_id` = "0" (racine), "0/3", ...
-/// Les containers recoivent un URI `upnp://<location>/<object_id>` ; les items
+/// Browses the ContentDirectory. `object_id` = "0" (root), "0/3", ...
+/// Containers get a `upnp://<location>/<object_id>` URI; items
 /// the HTTP URL of their `<res>`.
 pub fn browse(dev: &UpnpDevice, object_id: &str) -> Result<Vec<BrowseEntry>> {
     let didl = soap_browse(dev, object_id, "BrowseDirectChildren")?;
     parse_didl(&format!("upnp://{}", dev.location), &dev.base_url, &didl)
 }
 
-/// `stat` d'un objet UPnP via BrowseMetadata (l'objet lui-meme, pas ses enfants).
-/// Les containers recoivent un URI `upnp://<location>/<object_id>` ; les items
+/// `stat` of a UPnP object via BrowseMetadata (the object itself, not its children).
+/// Containers get a `upnp://<location>/<object_id>` URI; items
 /// the HTTP URL of their `<res>`.
 pub fn stat(dev: &UpnpDevice, object_id: &str) -> Result<BrowseEntry> {
     stat_with_prefix(&format!("upnp://{}", dev.location), dev, object_id)
 }
 
-/// Variante de [`stat`] avec un prefixe d'URI personnalise (ex. `src://<id>`
-/// pour une source UPnP configurée manuellement).
+/// Variant of [`stat`] with a custom URI prefix (e.g. `src://<id>`
+/// for a manually configured UPnP source).
 pub fn stat_with_prefix(
     uri_prefix: &str,
     dev: &UpnpDevice,
@@ -323,16 +323,16 @@ fn escape_xml(s: &str) -> String {
         .replace('>', "&gt;")
 }
 
-/// Parse un DIDL en entrees de parcours. `uri_prefix` sert a construire l'URI
-/// des containers (`upnp://<location>` ou `src://<source_id>`) ; les items
+/// Parses a DIDL into browse entries. `uri_prefix` is used to build the URI
+/// of containers (`upnp://<location>` or `src://<source_id>`); items
 /// take the absolute URL of their `<res>` (via `base_url`).
 fn parse_didl(uri_prefix: &str, base_url: &str, didl: &str) -> Result<Vec<BrowseEntry>> {
     let mut out = Vec::new();
     let prefix = uri_prefix.trim_end_matches('/');
-    // containers = dossiers
+    // containers = folders
     for (attrs, _content) in tag_blocks(didl, "container") {
         let id = attr(&attrs, "id").unwrap_or("0").to_string();
-        // on parse le titre proprement dans le bloc:
+        // parse the title properly inside the block:
         let block = find_block(didl, "container", &attrs);
         let title = block
             .and_then(|b| tag_content(b, "dc:title"))
@@ -379,9 +379,9 @@ fn parse_didl(uri_prefix: &str, base_url: &str, didl: &str) -> Result<Vec<Browse
     Ok(out)
 }
 
-/// Retrouve le bloc complet d'un tag dont on connait la partie attributs.
+/// Finds the full block of a tag whose attribute part is known.
 fn find_block<'a>(xml: &'a str, tag: &str, attrs: &str) -> Option<&'a str> {
-    // Recherche simple: on localise "<tag" ou "<prefix:tag" suivi des memes attributs
+    // Simple search: we locate "<tag" or "<prefix:tag" followed by the same attributes
     let mut search_from = 0;
     let needle_open = format!(":{}", tag);
     while let Some(rel) = xml[search_from..].find('<') {
@@ -405,9 +405,9 @@ fn find_block<'a>(xml: &'a str, tag: &str, attrs: &str) -> Option<&'a str> {
     None
 }
 
-/// Parse un URI `upnp://<location>/<object_id>` en (location, object_id).
-/// La location peut contenir un scheme (`http://host:port/desc.xml`) : on coupe
-/// au premier '/' *après* le scheme, pas au premier '/' absolu.
+/// Parses a `upnp://<location>/<object_id>` URI into (location, object_id).
+/// The location may contain a scheme (`http://host:port/desc.xml`): we cut
+/// at the first '/' *after* the scheme, not at the first absolute '/'.
 pub fn parse_upnp_uri(uri: &str) -> Option<(String, String)> {
     let rest = uri.strip_prefix("upnp://")?;
     let cut = match rest.find("://") {
@@ -425,12 +425,12 @@ pub fn parse_upnp_uri(uri: &str) -> Option<(String, String)> {
     Some((loc.to_string(), id.to_string()))
 }
 
-/// Backend d'une source UPnP configurée manuellement (`kind = "upnp"`,
-/// `url` = URL du document de description du serveur). Utile quand la
-/// découverte SSDP est bloquée (multicast filtré) : on branche l'URL à la main.
+/// Backend of a manually configured UPnP source (`kind = "upnp"`,
+/// `url` = URL of the server's description document). Useful when
+/// SSDP discovery is blocked (filtered multicast): we plug the URL by hand.
 ///
-/// Le listage navigue dans le ContentDirectory avec l'object_id comme chemin
-/// relatif (`src://<id>/0/3/...`) ; la lecture des items passe par l'URL HTTP
+/// Listing navigates the ContentDirectory with the object_id as relative
+/// path (`src://<id>/0/3/...`); item playback goes through the HTTP URL
 /// of their `<res>` (seekable, via HttpSource).
 pub struct UpnpSource {
     source: Source,
@@ -468,7 +468,7 @@ impl UpnpSource {
         })
     }
 
-    /// Device UPnP (mis en cache ; re-téléchargé si le cache est vide).
+    /// UPnP device (cached; re-downloaded if the cache is empty).
     fn device(&self) -> Result<UpnpDevice> {
         if let Some(d) = &*self.dev.lock().unwrap() {
             return Ok(d.clone());
@@ -476,7 +476,7 @@ impl UpnpSource {
         self.refresh()
     }
 
-    /// Re-télécharge le document de description et remet le cache à jour.
+    /// Re-downloads the description document and refreshes the cache.
     pub fn refresh(&self) -> Result<UpnpDevice> {
         let d = fetch_device(self.url.trim())?;
         *self.dev.lock().unwrap() = Some(d.clone());

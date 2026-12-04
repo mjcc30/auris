@@ -1,4 +1,4 @@
-//! Test de la source HTTP (reqwest) contre un mini serveur local.
+//! Test of the HTTP source (reqwest) against a mini local server.
 
 use std::io::Read;
 
@@ -29,7 +29,7 @@ async fn spawn_file_server(
     addr
 }
 
-#[tokio::test(flavor = "multi_thread")] // open_url est bloquant (worker dedie)
+#[tokio::test(flavor = "multi_thread")] // open_url is blocking (dedicated worker)
 async fn http_source_open_et_playlist() {
     let wav: &'static [u8] = b"RIFF....WAVEfmt fake-wav-bytes";
     let addr = spawn_file_server(wav, "audio/wav").await;
@@ -45,19 +45,19 @@ async fn http_source_open_et_playlist() {
     };
     let http = HttpSource::new(src).unwrap();
 
-    // open_url: lecture complete du fichier servi
+    // open_url: full read of the served file
     let mut f = http.open_url(&format!("{base}/t1.wav")).unwrap();
     let mut buf = Vec::new();
     f.read_to_end(&mut buf).unwrap();
     assert_eq!(&buf[..], wav);
 
-    // list_url sur un fichier direct -> une entrée audio
+    // list_url on a direct file -> one audio entry
     let entries = http.list_url(&format!("{base}/t1.wav")).await.unwrap();
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].name, "t1.wav");
     assert!(entries[0].is_audio);
 
-    // list_url sur une playlist m3u
+    // list_url on an m3u playlist
     let m3u: &'static [u8] =
         b"#EXTM3U\n#EXTINF:1,Piste 1\nhttp://example.com/a.flac\nhttp://example.com/b.flac\n";
     let addr2 = spawn_file_server(m3u, "audio/mpegurl").await;
