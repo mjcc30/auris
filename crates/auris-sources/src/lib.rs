@@ -1,6 +1,7 @@
 //! Sources musicales: local, USB, SMB (NAS), HTTP, UPnP/DLNA, webradios.
 
 pub mod archive;
+pub(crate) mod cache;
 pub mod deezer;
 pub mod http;
 pub mod http_raw;
