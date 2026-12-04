@@ -6,6 +6,15 @@ session). Thus, even if the session is lost (compaction, crash, new
 session opened elsewhere), the project state is recovered with `git pull` + this
 file — without relying on the agent's memory.
 
+## State as of 2026-12-04 (evening) — main = `fcad781`
+
+- All pending PRs merged: #270 (`a1205e9`, #246 done), #274 (`82e5075`, #248 radios selection parallel 4.3 s -> ~1.7 s cold), #269 (`f950629`, #245 done), #273 (`89af905`, #249 done), #277 (`fcad781`, #248 remote browse listings cached 60 s in-memory for Archive/Deezer/Jamendo/Qobuz/Tidal/Youtube; local/USB/SMB/HTTP uncached; invalidated on source remove). Verified live: deezer root 0.68 s cold -> 4 ms warm, archive/popular 3.7 s -> 6 ms warm.
+- Workflow fixes merged: #275 + #276 — mutants scoped job now sharded (fixed 23-leg matrix + per-leg `contains(crates_csv, format(',{0},', matrix.crate))` filter, 300 min/leg). Root cause of old red PRs: single 150-min job hitting the job timeout on player-scale scopes -> cancelled.
+- #248 measurements posted as a comment on the issue. Covers N+1 fixed by #270/#273, radios selection by #274, remote listings by #277.
+- Git gotcha observed: squash-merges via API land as merge commits here, and a HANDOFF push from the busy main checkout was lost when a later merge landed — always push HANDOFF from wt-main and verify `git ls-remote origin main`.
+- mutrun4 (local baselines) still running on auris-player since 13:57 (`/c/tmp/mutrun/log4.txt`); updater exit 2 + sources exit 3 done. When player+web finish: `python3 tools/mutants-ratchet.py --out /c/tmp/mutrun/<crate>/mutants.out --write` per crate + commit `tools/mutants-baseline.json`. All git ops in the worktree `/c/Users/mjcc/Documents/GitHub/tmp/wt-main` (main checkout busy with mutrun --in-place).
+- Next: #258 refactor crate-by-crate (auris-sources next), then mutrun baselines commit.
+
 ## State as of 2026-12-03 (night) — main = `5318c4d`
 
 - Merged since last entry: PR #267 (`bd025a0`, #244 closed), PR #261 (`903c072`, auris-core comments EN), PR #271 (`63d96f4`, mutants.yml tolerates cargo-mutants exit 3 = timeouts in scoped+full jobs — timeouts count as "other" in the ratchet, which stays the guard; #268/#269 had failed on exit 3 before the ratchet even ran), PR #272 (`5318c4d`, #250 closed — tools/smoke_sources.py + smoke.yml weekly/dispatch network smoke, continue-on-error + report artifact).
