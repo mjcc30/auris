@@ -6,6 +6,16 @@ session). Thus, even if the session is lost (compaction, crash, new
 session opened elsewhere), the project state is recovered with `git pull` + this
 file — without relying on the agent's memory.
 
+## State as of 2026-12-04 (afternoon) — main = `f950629`
+
+- Merged this session: #275 (`f2ad21c`) then #276 (`52c8d50`) — **mutants scoped job is now sharded**: v1 (fromJSON matrix + unset `skip` output) silently skipped the whole matrix and failed the run (observed on #274 run 47340916781); v2 uses a fixed 23-leg matrix (same as `full`) + per-leg `if: skip != 'true' && contains(crates_csv, format(',{0},', matrix.crate))` with `crates_csv`/`skip` always set. Root cause of the old red PRs: the single 150-min scoped job hit the job timeout on auris-player-scale scopes -> `cancelled` (~151 min, observed 3x). Now each leg has 300 min, parallel.
+- Merged: #270 (`a1205e9`, #246 closed+done — archive cover_url fast-path + metadata disk cache), #274 (`82e5075`, refs #248 — radios selection parallel: 4.3 s cold -> ~1.7 s, 5 ms warm), #269 (`f950629`, #245 closed+done — HLS ffprobe/ffmpeg read URL directly; flaky `queue_add_title_fourni_garde_le_nom_145` retried once via job rerun).
+- #248 measured (comment on issue): radios/selection 4.3 s (fixed), /api/browse/cover N+1 ~1.1 s each for archive (fixed by #270), deezer browse ~1.3 s uncached (next), global refresh 11 calls all <50 ms local, upnp/discover 0.8 s background w/ 30 s cache. PR #274 posted with the table.
+- Open PR: #273 (feat/jamendo-explore-249, #249 — rebased onto post-#270 main as `5bce786`, CI running). Merge when ALL_GREEN, then close #249.
+- Push-event phantom runs (`.github/workflows/*.yml` event=push, 0 jobs, conclusion failure) do NOT create check-runs and do not block merges — pollers filter pull_request runs; see #254.
+- Local mutrun (baselines for auris-updater done exit 2, auris-sources done exit 3, auris-player + auris-web still running since 13:57) — `/c/tmp/mutrun/log4.txt`, outputs in `/c/tmp/mutrun/<crate>/mutants.out`. NEVER while editing/rebasing crate files (--in-place). Worktree used for rebases: `/c/Users/mjcc/Documents/GitHub/tmp/wt-main`.
+- Next: merge #273; regen baselines with `tools/mutants-ratchet.py --out /c/tmp/mutrun/<crate>/mutants.out --write` for sources/player/web/updater and commit `tools/mutants-baseline.json`; deezer browse TTL cache (#248 follow-up); then #258 crate-by-crate refactor.
+
 ## State as of 2026-12-03 (night) — main = `5318c4d`
 
 - Merged since last entry: PR #267 (`bd025a0`, #244 closed), PR #261 (`903c072`, auris-core comments EN), PR #271 (`63d96f4`, mutants.yml tolerates cargo-mutants exit 3 = timeouts in scoped+full jobs — timeouts count as "other" in the ratchet, which stays the guard; #268/#269 had failed on exit 3 before the ratchet even ran), PR #272 (`5318c4d`, #250 closed — tools/smoke_sources.py + smoke.yml weekly/dispatch network smoke, continue-on-error + report artifact).
