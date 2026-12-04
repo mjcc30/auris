@@ -1,26 +1,26 @@
-//! DoP sous Windows (WASAPI).
+//! DoP on Windows (WASAPI).
 //!
-//! cpal ouvre toujours ses flux en mode partagé (`AUDCLNT_SHAREMODE_SHARED`
-//! avec `AUTOCONVERTPCM`) — le moteur audio Windows ne délivre au DAC que le
-//! « mix format » du périphérique et rééchantillonne tout le reste. Un flux
-//! DoP à 176,4 kHz (DSD64) part donc en 48 kHz float32 sur l'iBasso et les
-//! marqueurs DoP sont détruits avant le DAC. WASAPI laisse passer le flux
-//! tel quel quand il est au mix format : `ensure_dop_carrier` écrit donc le
-//! « Default Format » du device en PCM 24 bits à la porteuse DoP.
-//! Le changement est persistant (registre MMDevices) mais le moteur audio
-//! en cours ne l'adopte qu'à son prochain démarrage (service Audio / reboot).
+//! cpal always opens its streams in shared mode (`AUDCLNT_SHAREMODE_SHARED`
+//! with `AUTOCONVERTPCM`) — the Windows audio engine only delivers to the DAC the
+//! device's "mix format" and resamples everything else. A
+//! DoP stream at 176.4 kHz (DSD64) therefore goes out as 48 kHz float32 on the iBasso and the
+//! DoP markers are destroyed before the DAC. WASAPI passes the stream
+//! through as-is when it is at the mix format: `ensure_dop_carrier` therefore writes the
+//! device's "Default Format" as 24-bit PCM at the DoP carrier.
+//! The change is persistent (MMDevices registry) but the audio engine
+//! only adopts it at its next start (Audio service / reboot).
 
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-/// Mix format courant d'un endpoint de rendu WASAPI.
+/// Current mix format of a WASAPI render endpoint.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MixFormat {
     pub rate: u32,
     pub channels: u16,
     pub bits_per_sample: u16,
-    /// true si virgule flottante (tag IEEE_FLOAT ou extensible float).
+    /// true if floating point (IEEE_FLOAT tag or extensible float).
     pub is_float: bool,
 }
 
@@ -37,8 +37,8 @@ impl fmt::Display for MixFormat {
     }
 }
 
-/// Construit le WAVEFORMATEX (18 octets, tag PCM) du « Default Format »
-/// WASAPI : PCM 24 bits à la porteuse DoP, `channels` canaux.
+/// Builds the WAVEFORMATEX (18 bytes, PCM tag) of the WASAPI "Default Format":
+/// 24-bit PCM at the DoP carrier, `channels` channels.
 pub fn dop_default_format_bytes(rate: u32, channels: u16) -> Vec<u8> {
     let block_align = channels.saturating_mul(3);
     let byte_rate = rate.saturating_mul(block_align as u32);
@@ -53,7 +53,7 @@ pub fn dop_default_format_bytes(rate: u32, channels: u16) -> Vec<u8> {
     b
 }
 
-/// Comparaison insensible à la casse et aux ponctuations.
+/// Comparison insensitive to case and punctuation.
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 pub(crate) fn normalize(s: &str) -> String {
     s.chars()
@@ -62,8 +62,8 @@ pub(crate) fn normalize(s: &str) -> String {
         .collect()
 }
 
-/// cpal préfixe parfois le nom WASAPI par l'index de carte :
-/// « Casque (2- iBasso-DC03-Pro) » côté cpal vs « Casque (iBasso-DC03-Pro) »
+/// cpal sometimes prefixes the WASAPI name with the card index:
+/// "Headphones (2- iBasso-DC03-Pro)" on the cpal side vs "Headphones (iBasso-DC03-Pro)"
 /// On the WASAPI side the "(NNN- " numeric prefix is stripped before comparing.
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 pub(crate) fn strip_card_prefix(s: &str) -> String {
@@ -84,49 +84,49 @@ pub(crate) fn strip_card_prefix(s: &str) -> String {
     s.to_string()
 }
 
-/// Mix format du périphérique de rendu choisi (endpoint par défaut si
-/// `None`). `None` hors Windows ou si le device est introuvable.
+/// Mix format of the chosen render device (default endpoint if
+/// `None`). `None` off Windows or if the device is not found.
 pub fn device_mix_format(device_name: Option<&str>) -> Option<MixFormat> {
     imp::device_mix_format(device_name)
 }
 
-/// Mix format de chaque endpoint de rendu actif : `(friendly name, mix)`.
-/// Vide hors Windows.
+/// Mix format of each active render endpoint: `(friendly name, mix)`.
+/// Empty off Windows.
 pub fn all_mix_formats() -> Vec<(String, MixFormat)> {
     imp::all_mix_formats()
 }
 
-/// S'assure que le « Default Format » WASAPI du device est un PCM 24 bits à
-/// `dop_rate` (porteuse DoP : 176 400 Hz pour DSD64, 352 800 pour DSD128…).
+/// Makes sure the device's WASAPI "Default Format" is 24-bit PCM at
+/// `dop_rate` (DoP carrier: 176 400 Hz for DSD64, 352 800 for DSD128…).
 ///
-/// Retourne `Ok(true)` si le format a été écrit (un redémarrage du service
-/// audio Windows peut être nécessaire pour que le moteur l'adopte),
-/// `Ok(false)` si le mix format était déjà correct ou hors Windows.
+/// Returns `Ok(true)` if the format was written (a restart of the
+/// Windows audio service may be needed for the engine to adopt it),
+/// `Ok(false)` if the mix format was already correct or off Windows.
 pub fn ensure_dop_carrier(device_name: Option<&str>, dop_rate: u32) -> Result<bool, String> {
     imp::ensure_dop_carrier(device_name, dop_rate)
 }
 
-/// « Default Format » persisté du device (registre MMDevices — lisible sans
-/// admin). C'est le format que le moteur adoptera au prochain rebranchement du
-/// DAC / redémarrage du service audio. `None` hors Windows ou si illisible.
+/// Persisted "Default Format" of the device (MMDevices registry — readable without
+/// admin). This is the format the engine will adopt at the next DAC replug /
+/// audio service restart. `None` off Windows or if unreadable.
 pub fn device_default_format(device_name: Option<&str>) -> Option<MixFormat> {
     imp::device_default_format(device_name)
 }
 
-/// Redémarre le service Audio Windows en élévation (invite UAC) : c'est ce
-/// qui force le moteur à réadopter le Default Format écrit au repos, sans
-/// avoir à rebrancher le DAC.
+/// Restarts the Windows Audio service elevated (UAC prompt): this is what
+/// forces the engine to re-adopt the Default Format written while at rest, without
+/// having to replug the DAC.
 pub fn restart_audio_service() -> std::result::Result<String, String> {
     imp::restart_audio_service()
 }
 
-/// GUID SubFormat IEEE float en little-endian (KSDATAFORMAT_SUBTYPE_IEEE_FLOAT).
+/// IEEE float SubFormat GUID in little-endian (KSDATAFORMAT_SUBTYPE_IEEE_FLOAT).
 const SUBFORMAT_IEEE_FLOAT_LE: [u8; 16] = [
     0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71,
 ];
 
-/// Parse un blob contenant un WAVEFORMATEX (éventuellement précédé de
-/// l'en-tête PROPVARIANT de 8 octets) en `MixFormat`.
+/// Parses a blob containing a WAVEFORMATEX (possibly preceded by the
+/// 8-byte PROPVARIANT header) into `MixFormat`.
 pub fn parse_waveformatex(b: &[u8]) -> Option<MixFormat> {
     for off in [0usize, 8] {
         let w = b.get(off..off + 18)?;
@@ -154,13 +154,13 @@ pub fn parse_waveformatex(b: &[u8]) -> Option<MixFormat> {
     None
 }
 
-/// Indique si le mix format WASAPI courant est compatible avec un flux DoP à
-/// `carrier` Hz : il faut un PCM entier (pas float) à exactement la porteuse,
-/// sinon le moteur rééchantillonne et détruit les marqueurs DoP (ou le pilote
-/// refuse carrément le flux en mode partagé, ex: Default Format 32 bits/384 kHz
-/// sur certains DAC USB).
+/// Tells whether the current WASAPI mix format is compatible with a DoP stream at
+/// `carrier` Hz: it must be integer PCM (not float) at exactly the carrier,
+/// otherwise the engine resamples and destroys the DoP markers (or the driver
+/// flat-out refuses the stream in shared mode, e.g. Default Format 32-bit/384 kHz
+/// on some USB DACs).
 ///
-/// Retourne un message d'aide actionnable si incompatible, `None` sinon.
+/// Returns an actionable help message if incompatible, `None` otherwise.
 pub fn dop_mismatch_hint(mix: Option<MixFormat>, carrier: u32) -> Option<String> {
     let m = mix?;
     if m.is_float || m.rate != carrier {
@@ -223,7 +223,7 @@ mod imp {
 
     const SUBTYPE_IEEE_FLOAT: GUID = GUID::from_u128(0x0000_0003_0000_0010_8000_00aa_0038_9b71);
 
-    /// Initialise COM pour le thread courant (no-op si déjà initialisé).
+    /// Initializes COM for the current thread (no-op if already initialized).
     pub(crate) struct ComGuard(bool);
 
     impl ComGuard {
@@ -281,7 +281,7 @@ mod imp {
         }
     }
 
-    /// Device correspondant au nom cpal, sinon l'endpoint de rendu par défaut.
+    /// Device corresponding to the cpal name, otherwise the default render endpoint.
     unsafe fn find_device(name: Option<&str>) -> std::result::Result<IMMDevice, String> {
         if let Some(n) = name
             .map(str::trim)
@@ -291,8 +291,8 @@ mod imp {
             let mut names = Vec::new();
             for dev in unsafe { endpoints() }.map_err(|e| e.to_string())? {
                 let got_name = unsafe { friendly_name(&dev) };
-                // le nom WASAPI énuméré contient lui aussi le préfixe carte
-                // « (2- » : on le strip des deux côtés avant de comparer
+                // the enumerated WASAPI name also contains the card prefix
+                // "(2- ": we strip it from both sides before comparing
                 let got = normalize(&strip_card_prefix(&got_name));
                 if !got_name.is_empty() {
                     names.push(got_name);
@@ -301,8 +301,8 @@ mod imp {
                     return Ok(dev);
                 }
             }
-            // Nom explicite inconnu : PAS de repli silencieux sur l'endpoint
-            // par défaut (sinon on reconfigurerait le mauvais DAC).
+            // Unknown explicit name: NO silent fallback to the default endpoint
+            // (otherwise we would reconfigure the wrong DAC).
             return Err(format!(
                 "périphérique '{n}' introuvable — disponibles : {}",
                 names.join(", ")
@@ -356,8 +356,8 @@ mod imp {
         out
     }
 
-    /// Écriture directe du registre MMDevices (persiste même si le moteur
-    /// audio tourne, mais exige les droits admin sur HKLM). Best-effort.
+    /// Direct write to the MMDevices registry (persists even while the audio
+    /// engine is running, but requires admin rights on HKLM). Best-effort.
     unsafe fn write_default_format_registry(dev: &IMMDevice, blob: &[u8]) -> bool {
         use windows::Win32::System::Registry::{
             RegCloseKey, RegCreateKeyExW, RegQueryValueExW, RegSetValueExW, HKEY_LOCAL_MACHINE,
@@ -369,9 +369,9 @@ mod imp {
                 Ok(p) => p.to_string().unwrap_or_default(),
                 Err(_) => return false,
             };
-            // GetId() -> "{0.0.0.00000000}.{357f0e79-...}" ; la clé registre
-            // ne contient que le second GUID (rsplit : le premier segment
-            // contient lui-même des points).
+            // GetId() -> "{0.0.0.00000000}.{357f0e79-...}"; the registry key
+            // only contains the second GUID (rsplit: the first segment
+            // itself contains dots).
             let guid = id.rsplit_once('.').map(|(_, g)| g).unwrap_or(&id);
             let path = windows::core::HSTRING::from(format!(
                 "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\MMDevices\\Audio\\Render\\{guid}\\Properties"
@@ -390,9 +390,9 @@ mod imp {
             )
             .0 != 0
             {
-                return false; // pas admin: le property store suffit (endpoint au repos)
+                return false; // not admin: the property store is enough (endpoint at rest)
             }
-            // réutilise l'en-tête PROPVARIANT (8 octets) de la valeur existante
+            // reuse the PROPVARIANT header (8 bytes) of the existing value
             let name = windows::core::HSTRING::from(VALUE_NAME);
             let mut prefix = [0x41u8, 0, 0, 0, 0, 0, 0, 0];
             let mut buf = [0u8; 64];
@@ -444,8 +444,8 @@ mod imp {
             store
                 .SetValue(&PKEY_AudioEngine_DeviceFormat, &pv)
                 .map_err(|e| format!("SetValue(Default Format {dop_rate} Hz / 24 bits): {e}"))?;
-            // best-effort: le moteur audio révoque la propriété tant qu'un flux
-            // tourne sur l'endpoint; le registre, lui, persiste (si admin).
+            // best-effort: the audio engine revokes the property while a stream
+            // is running on the endpoint; the registry, for its part, persists (if admin).
             let _ = write_default_format_registry(&dev, &blob);
             Ok(true)
         }
@@ -453,8 +453,8 @@ mod imp {
 
     const REG_VALUE_NAME: &str = "{f19f064d-082c-4e27-bc73-6882a1bb8e4c},0";
 
-    /// Lit le « Default Format » persisté dans le registre MMDevices
-    /// (lecture HKLM autorisée sans admin).
+    /// Reads the persisted "Default Format" from the MMDevices registry
+    /// (HKLM read allowed without admin).
     pub fn device_default_format(device_name: Option<&str>) -> Option<MixFormat> {
         use windows::Win32::System::Registry::{
             RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY_LOCAL_MACHINE, KEY_READ,
@@ -462,9 +462,9 @@ mod imp {
         let _guard = ComGuard::new().ok()?;
         let dev = unsafe { find_device(device_name) }.ok()?;
         let id = unsafe { dev.GetId().ok()?.to_string().ok()? };
-        // GetId() -> "{0.0.0.00000000}.{357f0e79-...}" ; la clé registre ne
-        // contient que le second GUID (rsplit : le premier segment contient
-        // lui-même des points).
+        // GetId() -> "{0.0.0.00000000}.{357f0e79-...}"; the registry key
+        // only contains the second GUID (rsplit: the first segment
+        // itself contains dots).
         let guid = id.rsplit_once('.').map(|(_, g)| g).unwrap_or(&id);
         let path = windows::core::HSTRING::from(format!(
             "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\MMDevices\\Audio\\Render\\{guid}\\Properties"
@@ -502,8 +502,8 @@ mod imp {
     }
 
     pub fn restart_audio_service() -> std::result::Result<String, String> {
-        // Redémarrage en élévation (UAC) : le moteur audio réadopte alors le
-        // Default Format persisté, sans rebrancher le DAC.
+        // Elevated restart (UAC): the audio engine then re-adopts the
+        // persisted Default Format, without replugging the DAC.
         std::process::Command::new("powershell.exe")
             .args([
                 "-NoProfile",
@@ -527,7 +527,7 @@ mod tests {
         let b = dop_default_format_bytes(176_400, 2);
         assert_eq!(b.len(), 18);
         assert_eq!(u16::from_le_bytes([b[0], b[1]]), 1); // WAVE_FORMAT_PCM
-        assert_eq!(u16::from_le_bytes([b[2], b[3]]), 2); // canaux
+        assert_eq!(u16::from_le_bytes([b[2], b[3]]), 2); // channels
         assert_eq!(u32::from_le_bytes([b[4], b[5], b[6], b[7]]), 176_400);
         assert_eq!(u32::from_le_bytes([b[8], b[9], b[10], b[11]]), 176_400 * 6); // nAvgBytesPerSec
         assert_eq!(u16::from_le_bytes([b[12], b[13]]), 6); // nBlockAlign
@@ -537,7 +537,7 @@ mod tests {
 
     #[test]
     fn format_bytes_porteuses_dsd() {
-        // DSD64 -> 176400, DSD128 -> 352800, DSD256 -> 705600 (4 canaux max)
+        // DSD64 -> 176400, DSD128 -> 352800, DSD256 -> 705600 (4 channels max)
         for (rate, ch) in [(176_400u32, 2u16), (352_800, 2), (705_600, 4), (44_100, 1)] {
             let b = dop_default_format_bytes(rate, ch);
             assert_eq!(u32::from_le_bytes([b[4], b[5], b[6], b[7]]), rate);
@@ -552,14 +552,14 @@ mod tests {
 
     #[test]
     fn parse_waveformatex_pcm24_176400() {
-        // blob registre observé pour le iBasso (Default Format 24 bits / 176400 Hz)
+        // registry blob observed for the iBasso (Default Format 24 bits / 176400 Hz)
         let b = dop_default_format_bytes(176_400, 2);
         let m = parse_waveformatex(&b).expect("parse");
         assert_eq!(m.rate, 176_400);
         assert_eq!(m.channels, 2);
         assert_eq!(m.bits_per_sample, 24);
         assert!(!m.is_float);
-        // avec l'en-tête PROPVARIANT de 8 octets devant
+        // with the 8-byte PROPVARIANT header in front
         let mut prefixed = vec![0x41u8, 0, 0, 0, 0, 0, 0, 0];
         prefixed.extend_from_slice(&b);
         let m = parse_waveformatex(&prefixed).expect("parse avec prefixe");
@@ -569,10 +569,10 @@ mod tests {
 
     #[test]
     fn parse_waveformatex_extensible_float() {
-        // WAVEFORMATEXTENSIBLE 32 bits float 48000 Hz (mix format typique)
+        // WAVEFORMATEXTENSIBLE 32 bits float 48000 Hz (typical mix format)
         let mut b = Vec::new();
         b.extend_from_slice(&0xFFFEu16.to_le_bytes()); // tag extensible
-        b.extend_from_slice(&2u16.to_le_bytes()); // canaux
+        b.extend_from_slice(&2u16.to_le_bytes()); // channels
         b.extend_from_slice(&48_000u32.to_le_bytes()); // rate
         b.extend_from_slice(&(48_000u32 * 8).to_le_bytes()); // byte rate
         b.extend_from_slice(&8u16.to_le_bytes()); // block align
@@ -603,7 +603,7 @@ mod tests {
         assert!(h.contains("48000 Hz, 32 bits float"));
         assert!(h.contains("176400"));
         assert!(h.contains("audio-dop-setup"));
-        // mix PCM mais mauvaise cadence (ex: Default Format 24/384000) -> hint
+        // PCM mix but wrong rate (e.g. Default Format 24/384000) -> hint
         let m = MixFormat {
             rate: 384_000,
             channels: 2,
@@ -611,7 +611,7 @@ mod tests {
             is_float: false,
         };
         assert!(dop_mismatch_hint(Some(m), 176_400).is_some());
-        // mix = porteuse en PCM 24 bits -> pas de hint
+        // mix = carrier in 24-bit PCM -> no hint
         let m = MixFormat {
             rate: 176_400,
             channels: 2,
@@ -627,7 +627,7 @@ mod tests {
             is_float: false,
         };
         assert!(dop_mismatch_hint(Some(m), 352_800).is_none());
-        // mix inconnu (hors Windows) -> pas de hint
+        // unknown mix (off Windows) -> no hint
         assert!(dop_mismatch_hint(None, 176_400).is_none());
     }
 
@@ -651,20 +651,20 @@ mod tests {
 
     #[test]
     fn matching_nom_cpal_vs_wasapi() {
-        // côté WASAPI, le friendly name énuméré contient AUSSI le préfixe
-        // carte : « Casque (2- iBasso-DC03-Pro) »
+        // on the WASAPI side, the enumerated friendly name ALSO contains the
+        // card prefix: "Headphones (2- iBasso-DC03-Pro)"
         let cpal = "Casque (2- iBasso-DC03-Pro)";
         let wasapi = "Casque (2- iBasso-DC03-Pro)";
         let want = normalize(&strip_card_prefix(cpal));
         let got = normalize(&strip_card_prefix(wasapi));
         assert_eq!(want, got);
         assert!(got.contains(&want) || want.contains(&got));
-        // sans strip côté énuméré, le préfixe « 2- » empêcherait la
-        // correspondance (régression : find_device retournait « introuvable »
-        // pour un nom pourtant présent dans la liste)
+        // without stripping on the enumerated side, the prefix "2- " would prevent
+        // the match (regression: find_device returned "not found"
+        // for a name yet present in the list)
         let got_sans_strip = normalize(wasapi);
         assert!(!got_sans_strip.contains(&want) && !want.contains(&got_sans_strip));
-        // les autres devices ne doivent pas matcher
+        // other devices must not match
         assert!(!normalize(&strip_card_prefix(
             "Voicemeeter In 3 (VB-Audio Voicemeeter VAIO)"
         ))

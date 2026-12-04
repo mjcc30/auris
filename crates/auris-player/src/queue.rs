@@ -1,11 +1,11 @@
-//! Navigation pure dans la file d'attente : fonctions sans état, testables
-//! unitairement (le tirage aléatoire du shuffle est injecté via `rand`).
+//! Pure navigation in the queue: stateless functions, unit-testable
+//! (the random shuffle draw is injected via `rand`).
 
 use auris_core::RepeatMode;
 
-/// Prochaine piste : si aucune piste n'est en cours (`index == None`), `None`.
-/// Shuffle tire une piste au hasard (jamais la piste courante), sinon on
-/// avance séquentiellement et on boucle en fin de file si `repeat == All`.
+/// Next track: if no track is current (`index == None`), `None`.
+/// Shuffle draws a track at random (never the current track), otherwise we
+/// advance sequentially and loop at end of queue if `repeat == All`.
 pub fn next_index(
     queue_len: usize,
     index: Option<usize>,
@@ -34,10 +34,10 @@ pub fn next_index(
     }
 }
 
-/// Prochaine piste en sautant les pistes IA flaguées (#122, réglage
-/// « skip auto ») : on itère `next_index` au plus `queue_len` fois ; si toutes
-/// les pistes restantes sont IA, on finit par jouer la candidate (pas de
-/// boucle infinie).
+/// Next track skipping flagged AI tracks (#122, "auto skip" setting):
+/// we iterate `next_index` at most `queue_len` times; if all
+/// the remaining tracks are AI, we end up playing the candidate (no
+/// infinite loop).
 pub fn next_index_skip_ai(
     queue_ai: &[bool],
     index: Option<usize>,
@@ -69,8 +69,8 @@ pub fn next_index_skip_ai(
     last
 }
 
-/// Piste précédente : si la lecture a dépassé 3 s, on recommence la piste
-/// courante ; sinon piste précédente (boucle si `repeat == All`, sinon 0).
+/// Previous track: if playback has passed 3 s, we restart the
+/// current track; otherwise previous track (loop if `repeat == All`, else 0).
 pub fn prev_index(
     queue_len: usize,
     index: Option<usize>,
@@ -82,7 +82,7 @@ pub fn prev_index(
     let i = index?;
     let n = queue_len;
     if position_secs > 3.0 {
-        return Some(i); // on recommence la piste courante
+        return Some(i); // we restart the current track
     }
     if n == 0 {
         return None;
@@ -135,13 +135,13 @@ mod tests {
 
     #[test]
     fn next_repeat_one_avance_comme_off() {
-        // RepeatMode::One ne change pas next_index (géré au niveau moteur)
+        // RepeatMode::One does not change next_index (handled at engine level)
         assert_eq!(next_index(3, Some(2), false, RepeatMode::One, 0), None);
     }
 
     #[test]
     fn next_shuffle_ne_reprend_pas_la_courante() {
-        // rand % 3 == 1 == i -> on décale à 2
+        // rand % 3 == 1 == i -> we shift to 2
         assert_eq!(next_index(3, Some(1), true, RepeatMode::Off, 1), Some(2));
         // rand % 3 == 0
         assert_eq!(next_index(3, Some(1), true, RepeatMode::Off, 0), Some(0));
@@ -151,7 +151,7 @@ mod tests {
 
     #[test]
     fn skip_ai_saute_la_piste_flaguee() {
-        // file [ok, IA, ok] : depuis 0, on saute 1 -> 2
+        // queue [ok, AI, ok]: from 0, we skip 1 -> 2
         assert_eq!(
             next_index_skip_ai(&[false, true, false], Some(0), false, RepeatMode::Off, 0),
             Some(2)
@@ -160,8 +160,8 @@ mod tests {
 
     #[test]
     fn skip_ai_toutes_flaguees_joue_quand_meme() {
-        // boucle bornée : toutes IA -> on retourne la dernière candidate
-        // (0 -> 1 -> 2, puis fin de file sans repeat -> None, donc last = 2)
+        // bounded loop: all AI -> we return the last candidate
+        // (0 -> 1 -> 2, then end of queue without repeat -> None, so last = 2)
         assert_eq!(
             next_index_skip_ai(&[true, true, true], Some(0), false, RepeatMode::Off, 0),
             Some(2)
@@ -186,7 +186,7 @@ mod tests {
 
     #[test]
     fn next_file_d_une_piste_ne_shuffle_pas() {
-        // shuffle ignoré si n <= 1 : fin de file, repeat Off -> None
+        // shuffle ignored if n <= 1: end of queue, repeat Off -> None
         assert_eq!(next_index(1, Some(0), true, RepeatMode::Off, 42), None);
         assert_eq!(next_index(1, Some(0), true, RepeatMode::All, 42), Some(0));
     }
@@ -201,7 +201,7 @@ mod tests {
 
     #[test]
     fn prev_a_exactement_3s_recule() {
-        // la condition est strictement > 3.0
+        // the condition is strictly > 3.0
         assert_eq!(
             prev_index(3, Some(1), 3.0, false, RepeatMode::Off, 0),
             Some(0)

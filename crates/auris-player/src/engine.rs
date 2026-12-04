@@ -1,5 +1,5 @@
-//! Moteur de lecture: file d'attente, commandes, worker de decode par piste,
-//! pont vers la sortie cpal via un anneau, et horloge de position.
+//! Playback engine: queue, commands, per-track decode worker,
+//! bridge to the cpal output via a ring buffer, and position clock.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
@@ -26,13 +26,13 @@ use crate::queue;
 const RING_CHUNKS: usize = 96;
 const CHUNK_FRAMES: usize = 8192;
 
-/// Commandes envoyees au moteur (thread dedie).
+/// Commands sent to the engine (dedicated thread).
 #[derive(Debug)]
 pub enum Command {
     PlayUri(String),
     PlayQueue(Vec<Track>, usize),
     Enqueue(Box<Track>),
-    /// Insere des pistes juste apres la piste en cours (« Lire ensuite »).
+    /// Inserts tracks right after the current track ("Play next").
     EnqueueNext(Vec<Track>),
     Pause,
     Resume,
@@ -45,21 +45,21 @@ pub enum Command {
     SetRepeat(RepeatMode),
     SetShuffle(bool),
     ClearQueue,
-    /// Remplace la file APRÈS la piste en cours, en la conservant (Flow #120).
+    /// Replaces the queue AFTER the current track, keeping it (Flow #120).
     ReplaceUpcoming(Vec<Track>),
     RemoveQueueItem(usize),
-    /// Déplace la piste `from` vers la position `to` dans la file (MPD `move`).
+    /// Moves the track `from` to position `to` in the queue (MPD `move`).
     MoveQueueItem {
         from: usize,
         to: usize,
     },
-    /// Joue la piste à l'index donné de la file (exposé pour socket.io #45).
+    /// Plays the track at the given index of the queue (exposed for socket.io #45).
     PlayQueueIndex(usize),
     SelectDevice(Option<String>),
     ApplyPlayback(Box<PlaybackSettings>),
-    /// Applique les réglages du pont CamillaDSP (#82) : sonde l'instance,
-    /// sélectionne le profil, reroute la sortie (loopback/pipe) ou retombe
-    /// sur le DSP interne.
+    /// Applies the CamillaDSP bridge settings (#82): probes the instance,
+    /// selects the profile, reroutes the output (loopback/pipe) or falls back
+    /// to the internal DSP.
     ApplyCamilla(Box<CamillaSettings>),
     SetOutputMode(OutputMode),
     SetExclusive(bool),
@@ -67,17 +67,17 @@ pub enum Command {
 
 enum WorkerCmd {
     Seek(f64),
-    /// Gain de normalisation loudness appliqué aux échantillons PCM (1.0 = neutre).
+    /// Loudness normalization gain applied to PCM samples (1.0 = neutral).
     SetGain(f32),
-    /// Automix (#121) : retiens les chunks décodés jusqu'au BPM puis au
-    /// tempo_ratio envoyé par le moteur (rien n'est poussé dans l'anneau avant).
+    /// Automix (#121): holds the decoded chunks until the BPM then the
+    /// tempo_ratio sent by the engine (nothing is pushed to the ring before that).
     SetAutomix,
-    /// Automix (#121) : tempo-stretch appliqué à tout le flux B (1.0 = aucun).
+    /// Automix (#121): tempo-stretch applied to the whole stream B (1.0 = none).
     SetTempoRatio(f64),
     Stop,
 }
 
-/// Messages du worker de decode vers le moteur.
+/// Messages from the decode worker to the engine.
 pub enum WorkerMsg {
     Ready {
         spec: OutputSpec,
@@ -86,8 +86,8 @@ pub enum WorkerMsg {
         cons: Cons,
     },
     Seeked(f64),
-    /// BPM estimé du début de piste (analyse embarquée, automix #121) ;
-    /// envoyé une fois, ~ANALYSIS_SECS après le début du décodage.
+    /// Estimated BPM of the track start (on-board analysis, automix #121);
+    /// sent once, ~ANALYSIS_SECS after decoding started.
     Bpm(Option<f64>),
     EndOfTrack,
     Error(String),
@@ -99,16 +99,16 @@ struct WorkerHandle {
     join: Option<JoinHandle<()>>,
 }
 
-/// Piste suivante préchargée (crossfade / gapless) en attente de promotion.
+/// Next track preloaded (crossfade / gapless), waiting for promotion.
 struct PendingNext {
     worker: WorkerHandle,
     index: usize,
     uri: String,
-    /// Automix (#121) : payload du `Ready` mis de côté en attendant le BPM de B.
+    /// Automix (#121): `Ready` payload set aside while waiting for B's BPM.
     ready: Option<Box<PendingReady>>,
 }
 
-/// Payload `WorkerMsg::Ready` d'une piste préchargée, en attente de promotion.
+/// `WorkerMsg::Ready` payload of a preloaded track, waiting for promotion.
 struct PendingReady {
     spec: OutputSpec,
     meta: Box<TrackMeta>,
@@ -125,7 +125,7 @@ impl WorkerHandle {
     }
 }
 
-/// Generateur pseudo-aleatoire leger (xorshift64), evite une dependance rand.
+/// Light pseudo-random generator (xorshift64), avoids a rand dependency.
 struct XorShift(u64);
 impl XorShift {
     fn next(&mut self) -> u64 {
@@ -176,8 +176,8 @@ fn track_from_uri(uri: &str, meta: &TrackMeta, duration: Option<f64>) -> Track {
     t
 }
 
-/// Convertit une spec de sortie en [`auris_core::AudioFormat`] (pour les flux
-/// sans métadonnées, ex. capture line-in #75).
+/// Converts an output spec into [`auris_core::AudioFormat`] (for streams
+/// without metadata, e.g. line-in capture #75).
 fn spec_format(spec: crate::decoder::OutputSpec) -> auris_core::AudioFormat {
     if spec.is_dsd_dop {
         auris_core::AudioFormat::Dsd {
@@ -193,11 +193,11 @@ fn spec_format(spec: crate::decoder::OutputSpec) -> auris_core::AudioFormat {
     }
 }
 
-/// Lance le worker de decode d'une piste. Les chunks poussés par le worker
-/// sont tagués avec la génération *courante* (lue à chaque push) : un seek
-/// qui bump la génération purge ainsi les vieux chunks encore dans l'anneau.
-/// Pousse un chunk dans l'anneau en bloquant jusqu'à réussite ; retourne false
-/// si un Stop (ou la déconnexion) arrive pendant l'attente.
+/// Starts the decode worker for a track. The chunks pushed by the worker
+/// are tagged with the *current* generation (read at each push): a seek
+/// that bumps the generation thus purges the old chunks still in the ring.
+/// Pushes a chunk into the ring, blocking until success; returns false
+/// if a Stop (or the disconnection) arrives while waiting.
 fn push_blocking(prod: &mut Prod, mut chunk: Chunk, cmd_rx: &mpsc::Receiver<WorkerCmd>) -> bool {
     loop {
         match prod.try_push(chunk) {
@@ -216,8 +216,8 @@ fn push_blocking(prod: &mut Prod, mut chunk: Chunk, cmd_rx: &mpsc::Receiver<Work
     }
 }
 
-/// Attend le tempo_ratio du moteur après l'envoi du BPM (automix, #121).
-/// Ok(Some(r)) = ratio reçu, Ok(None) = timeout, Err = Stop/déconnexion.
+/// Waits for the engine's tempo_ratio after sending the BPM (automix, #121).
+/// Ok(Some(r)) = ratio received, Ok(None) = timeout, Err = Stop/disconnect.
 fn wait_tempo_ratio(cmd_rx: &mpsc::Receiver<WorkerCmd>, wait: Duration) -> Result<Option<f64>, ()> {
     let deadline = std::time::Instant::now() + wait;
     loop {
@@ -235,7 +235,7 @@ fn wait_tempo_ratio(cmd_rx: &mpsc::Receiver<WorkerCmd>, wait: Duration) -> Resul
     }
 }
 
-/// Vide les chunks retenus (hold) dans l'anneau, à travers le stretcher si actif.
+/// Flushes the held chunks into the ring, through the stretcher if active.
 fn flush_hold(
     hold: &mut Vec<Chunk>,
     stretch: &mut Option<crate::automix::WsolaStream>,
@@ -304,8 +304,8 @@ fn spawn_worker(
             .next()
             .unwrap_or("")
             .to_string();
-        // Chemin local si la source est un montage local/USB : le repli ffmpeg
-        // seek alors nativement dans le conteneur au lieu de re-decoder (#54).
+        // Local path if the source is a local/USB mount: the ffmpeg fallback
+        // then seeks natively in the container instead of re-decoding (#54).
         let local_path = sources.local_path_for_uri(&uri);
         let mut decoder: Box<dyn Decoder> =
             match open_decoder_with_path(reader, &ext, TrackMeta::default(), local_path) {
@@ -332,7 +332,7 @@ fn spawn_worker(
         }
         let mut pushed_frames = 0usize;
         let mut gain: f32 = 1.0;
-        // Automix (#121) : détection BPM embarquée + tempo-stretch du flux.
+        // Automix (#121): on-board BPM detection + tempo-stretch of the stream.
         let mut automix = false;
         let mut bpm_buf: Vec<f32> = Vec::new();
         let bpm_target = (spec.rate as f64 * crate::automix::ANALYSIS_SECS) as usize;
@@ -349,13 +349,13 @@ fn spawn_worker(
                 }
                 Ok(WorkerCmd::SetGain(g)) => gain = g,
                 Ok(WorkerCmd::SetAutomix) => automix = true,
-                Ok(WorkerCmd::SetTempoRatio(_)) => {} // consommé dans wait_tempo_ratio
+                Ok(WorkerCmd::SetTempoRatio(_)) => {} // consumed in wait_tempo_ratio
                 Ok(WorkerCmd::Stop) | Err(mpsc::TryRecvError::Disconnected) => break,
                 Err(mpsc::TryRecvError::Empty) => {}
             }
             match decoder.next_chunk(CHUNK_FRAMES) {
                 Ok(Some(mut data)) => {
-                    // accumulation mono pour l'estimation BPM (envoi unique)
+                    // mono accumulation for BPM estimation (single send)
                     if !bpm_sent {
                         if let crate::decoder::ChunkData::F32(v) = &data {
                             let ch = spec.channels.max(1) as usize;
@@ -368,8 +368,8 @@ fn spawn_worker(
                             let _ = msg_tx.send(WorkerMsg::Bpm(bpm));
                             bpm_sent = true;
                             if automix {
-                                // On bloque l'anneau tant que le moteur n'a pas
-                                // renvoyé le tempo_ratio : tout B sera stretché.
+                                // We block the ring until the engine has
+                                // sent back the tempo_ratio: all of B will be stretched.
                                 match wait_tempo_ratio(&cmd_rx, Duration::from_secs(5)) {
                                     Ok(Some(r)) => {
                                         if (r - 1.0).abs() > 1e-9 {
@@ -392,7 +392,7 @@ fn spawn_worker(
                         }
                     }
                     if automix && !bpm_sent {
-                        // hold : rien n'est poussé avant le BPM + tempo_ratio
+                        // hold: nothing is pushed before the BPM + tempo_ratio
                         hold.push(Chunk {
                             gen: gen.load(Ordering::SeqCst),
                             data,
@@ -421,9 +421,9 @@ fn spawn_worker(
                     }
                 }
                 Ok(None) => {
-                    // piste plus courte que la fenêtre d'analyse : on envoie
-                    // quand même le BPM (None si insuffisant) pour débloquer
-                    // le moteur en attente (automix #121)
+                    // track shorter than the analysis window: we still send
+                    // the BPM (None if insufficient) to unblock
+                    // the waiting engine (automix #121)
                     if !bpm_sent {
                         let bpm = crate::automix::estimate_bpm(&bpm_buf, spec.rate);
                         let _ = msg_tx.send(WorkerMsg::Bpm(bpm));
@@ -440,7 +440,7 @@ fn spawn_worker(
                             flush_hold(&mut hold, &mut stretch, &mut prod, &cmd_rx, &gen);
                         }
                     }
-                    // draine le stretcher (pad de silence) pour vider la file OLA
+                    // drains the stretcher (silence pad) to flush the OLA queue
                     if let Some(st) = stretch.as_mut() {
                         st.push(&vec![0.0f32; 4096]);
                         loop {
@@ -460,9 +460,9 @@ fn spawn_worker(
                             }
                         }
                     }
-                    // Fin du decode: on attend que le callback audio ait vide
-                    // l'anneau avant de signaler EndOfTrack, sinon le moteur
-                    // stopperait la lecture alors que du son reste buffered.
+                    // End of decode: we wait for the audio callback to have emptied
+                    // the ring before signaling EndOfTrack, otherwise the engine
+                    // would stop playback while sound is still buffered.
                     loop {
                         match cmd_rx.try_recv() {
                             Ok(WorkerCmd::Stop) | Err(mpsc::TryRecvError::Disconnected) => return,
@@ -492,7 +492,7 @@ fn spawn_worker(
     (msg_rx, cmd_tx, handle)
 }
 
-/// Callback uri -> gain de normalisation loudness (None = pas de gain).
+/// Callback uri -> loudness normalization gain (None = no gain).
 pub type LoudnessLookup = Arc<dyn Fn(&str) -> Option<f32> + Send + Sync>;
 
 struct Engine {
@@ -502,9 +502,9 @@ struct Engine {
     events: broadcast::Sender<WsEvent>,
     volume: Arc<AtomicU8>,
     max_volume: Arc<AtomicU8>,
-    /// 0 = logarithmique, 1 = linéaire.
+    /// 0 = logarithmic, 1 = linear.
     curve: Arc<AtomicU8>,
-    /// 0 = logiciel, 1 = bit-perfect (désactivé).
+    /// 0 = software, 1 = bit-perfect (disabled).
     vol_mode: Arc<AtomicU8>,
     muted: Arc<AtomicBool>,
     frames_out: Arc<AtomicU64>,
@@ -512,55 +512,55 @@ struct Engine {
     cur_rate: Arc<AtomicU64>,
     output: Option<AudioOutput>,
     device_name: Option<String>,
-    /// Dernière tentative de reconnexion après invalidation du flux exclusif
-    /// (garde-fou anti-spam si le device meurt en boucle).
+    /// Last reconnection attempt after the exclusive stream was invalidated
+    /// (anti-spam guard if the device dies in a loop).
     exclusive_recover_at: Option<std::time::Instant>,
-    /// Watchdog anti-blocage : dernier échantillon sorti et son horodatage.
+    /// Anti-stall watchdog: last output sample and its timestamp.
     last_frames: u64,
     last_frames_at: std::time::Instant,
     stall_warned: bool,
-    /// 0 = DAC local, 1 = « Jouer ici » (navigateur).
+    /// 0 = local DAC, 1 = "Play here" (browser).
     out_mode: Arc<AtomicU8>,
-    /// Mode WASAPI exclusif demandé (Windows, bit-perfect).
+    /// Exclusive WASAPI mode requested (Windows, bit-perfect).
     exclusive: Arc<AtomicBool>,
     browser_tx: broadcast::Sender<BrowserFrame>,
     browser_spec: Arc<RwLock<Option<(u32, u16)>>>,
-    /// Config de l'égaliseur paramétrique, poussée à chaud (versionnée).
+    /// Parametric EQ config, pushed hot (versioned).
     eq: Arc<RwLock<EqConfig>>,
-    /// Karaoké « Sing » (#119), poussé à chaud depuis les réglages playback.
+    /// Karaoke "Sing" (#119), pushed hot from the playback settings.
     karaoke: Arc<RwLock<KaraokeCfg>>,
     worker: Option<WorkerHandle>,
-    /// Mixer de la piste courante (crossfade / gapless vers la suivante).
+    /// Mixer of the current track (crossfade / gapless to the next one).
     mixer: Option<MixerHandle>,
-    /// EndOfTrack reçu mais en attente que l'anneau de sortie soit drainé.
+    /// EndOfTrack received but waiting for the output ring to be drained.
     pending_eot: bool,
-    /// Piste suivante préchargée, en attente de promotion.
+    /// Next track preloaded, waiting for promotion.
     pending_next: Option<PendingNext>,
     cur_spec: Option<OutputSpec>,
     pending_uri: Option<String>,
     seek_after_ready: Option<f64>,
-    /// Durée du fondu enchaîné en ms (0 = enchaînement direct).
+    /// Chained crossfade duration in ms (0 = direct transition).
     crossfade_ms: Arc<AtomicU64>,
-    /// Automix beat-matched (#121) : fondu aligné sur le beat + tempo-stretch.
+    /// Automix beat-matched (#121): beat-aligned crossfade + tempo-stretch.
     automix_on: Arc<AtomicBool>,
-    /// Durée maximale du fondu Automix en ms (0–12 s).
+    /// Max Automix crossfade duration in ms (0–12 s).
     automix_max_ms: Arc<AtomicU64>,
-    /// BPM estimé par uri (workers, après ~ANALYSIS_SECS de décodage, #121).
+    /// Estimated BPM per uri (workers, after ~ANALYSIS_SECS of decoding, #121).
     bpm: Arc<Mutex<HashMap<String, f64>>>,
-    /// Préchargement de la piste suivante (gapless).
+    /// Preloading of the next track (gapless).
     gapless: Arc<AtomicBool>,
-    /// Lookup de gain loudness par uri (normalisation R128, #37).
+    /// Loudness gain lookup per uri (R128 normalization, #37).
     loudness_lookup: Arc<RwLock<Option<LoudnessLookup>>>,
-    /// Réglages du pont CamillaDSP (#82), appliqués à la dernière commande.
+    /// CamillaDSP bridge settings (#82), applied to the last command.
     camilla: CamillaSettings,
-    /// Dernier statut sondé de CamillaDSP (partagé avec la couche web).
+    /// Last probed CamillaDSP status (shared with the web layer).
     camilla_status: Arc<RwLock<CamillaStatus>>,
-    /// true = traitement délégué à CamillaDSP : EQ interne et gain loudness
-    /// court-circuités (CamillaDSP fait le DSP), partagé avec la couche web.
+    /// true = processing delegated to CamillaDSP: internal EQ and loudness gain
+    /// short-circuited (CamillaDSP does the DSP), shared with the web layer.
     dsp_external: Arc<AtomicBool>,
-    /// Périphérique actif avant la délégation CamillaDSP (repli).
+    /// Device active before the CamillaDSP delegation (fallback).
     home_device: Option<String>,
-    /// Derniers réglages de lecture reçus (pour réappliquer l'EQ au repli).
+    /// Last playback settings received (to reapply the EQ on fallback).
     playback: PlaybackSettings,
     rng: XorShift,
 }
@@ -607,7 +607,7 @@ impl Engine {
             .and_then(|f| f(&uri))
             .unwrap_or(1.0);
         let (msg_rx, cmd_tx, join) = spawn_worker(self.sources.clone(), uri, self.gen.clone());
-        // DSP délégué à CamillaDSP (#82) : aucun gain loudness interne (CamillaDSP gère le niveau)
+        // DSP delegated to CamillaDSP (#82): no internal loudness gain (CamillaDSP handles the level)
         let gain = if self.dsp_external.load(Ordering::SeqCst) {
             1.0
         } else {
@@ -647,10 +647,10 @@ impl Engine {
         self.publish();
     }
 
-    /// Si le flux WASAPI exclusif a été invalidé (DAC débranché ou repris,
-    /// AUDCLNT_E_DEVICE_INVALIDATED), on rebâtit la sortie audio et on
-    /// relance la piste en cours à sa position. Garde-fou : une tentative max
-    /// toutes les 5 s pour ne pas spammer si le device meurt en boucle.
+    /// If the exclusive WASAPI stream was invalidated (DAC unplugged or taken over,
+    /// AUDCLNT_E_DEVICE_INVALIDATED), we rebuild the audio output and
+    /// restart the current track at its position. Guard: one attempt max
+    /// every 5 s so as not to spam if the device dies in a loop.
     fn maybe_recover_exclusive(&mut self) {
         let dead = self
             .output
@@ -676,18 +676,18 @@ impl Engine {
             )
         };
         tracing::warn!("wasapi exclusif: flux invalidé — reconnexion du périphérique audio");
-        self.output = None; // Drop -> Stop + join du worker (déjà arrêté)
+        self.output = None; // Drop -> Stop + join of the worker (already stopped)
         let want_exclusive = self.exclusive.load(Ordering::SeqCst);
         if self.out_mode.load(Ordering::SeqCst) == 1 {
-            // « Jouer ici » : le navigateur est la sortie (DAC muet).
+            // "Play here": the browser is the output (DAC muted).
             self.output = Some(AudioOutput::browser_only("Navigateur (Jouer ici)"));
             self.publish_msg(
                 "warning",
                 "périphérique audio invalidé — lecture basculée sur « Jouer ici » (navigateur)",
             );
         } else {
-            // On réessaie d'abord le périphérique choisi (peut-être rebranché),
-            // puis la sortie par défaut de l'OS.
+            // We first retry the chosen device (maybe plugged back in),
+            // then the OS default output.
             let mut rebuilt: Option<(AudioOutput, Option<String>)> = None;
             for name in [self.device_name.clone(), None] {
                 if let Ok(mut o) = AudioOutput::new(name.as_deref()) {
@@ -723,11 +723,11 @@ impl Engine {
         }
     }
 
-    /// Watchdog anti-blocage : en lecture (hors flux live), si aucun échantillon
-    /// n'est sorti depuis 15 s, la source ou le décodeur est bloqué (NAS éteint,
-    /// câble tiré, read réseau qui pend...) — on avertit l'utilisateur au lieu
-    /// de laisser l'UI figée sur « lecture » à 0:00. Les sources réseau ont
-    /// désormais un timeout (voir auris-sources) : l'erreur remonte ensuite.
+    /// Anti-stall watchdog: while playing (outside live streams), if no sample
+    /// has come out for 15 s, the source or the decoder is stuck (NAS off,
+    /// cable pulled, hanging network read...) — we warn the user instead
+    /// of leaving the UI frozen on "playing" at 0:00. Network sources now
+    /// have a timeout (see auris-sources): the error then propagates.
     fn check_playback_stall(&mut self) {
         let (status, is_live) = {
             let st = self.state.read().unwrap();
@@ -772,11 +772,11 @@ impl Engine {
         }
     }
 
-    /// Enchaînement après EndOfTrack réellement consommé (anneau de sortie
-    /// drainé) : repeat one, piste suivante, ou stop.
+    /// Transition after EndOfTrack actually consumed (output ring
+    /// drained): repeat one, next track, or stop.
     fn advance_after_eot(&mut self) {
-        // la piste s'est terminée avant que le préchargement de B soit prêt :
-        // on abandonne le fondu, enchaînement normal
+        // the track ended before B's preload was ready:
+        // we drop the crossfade, normal transition
         if let Some(p) = self.pending_next.take() {
             p.worker.stop();
         }
@@ -860,14 +860,14 @@ impl Engine {
                 self.play_queue_index(idx);
             }
             Command::Enqueue(_t) => {
-                // l'etat est deja maj synchroniquement par PlayerEngine::enqueue ;
-                // on ne fait que publier l'evenement WebSocket.
+                // the state is already updated synchronously by PlayerEngine::enqueue;
+                // we only publish the WebSocket event.
                 let q = self.state.read().unwrap().queue.clone();
                 let _ = self.events.send(WsEvent::queue(&q));
             }
             Command::EnqueueNext(tracks) => {
                 let mut st = self.state.write().unwrap();
-                // insertion juste apres la piste en cours (debut si rien ne joue)
+                // insertion right after the current track (start if nothing is playing)
                 let pos = st
                     .queue_index
                     .map(|i| (i + 1).min(st.queue.len()))
@@ -909,13 +909,13 @@ impl Engine {
                 }
             }
             Command::Seek(secs) => {
-                // un flux live n'a pas de position fixe : seek ignoré
+                // a live stream has no fixed position: seek ignored
                 if self.state.read().unwrap().is_live {
                     return;
                 }
                 let dur = self.state.read().unwrap().duration_secs;
                 let secs = secs.max(0.0).min(if dur > 0.0 { dur } else { f64::MAX });
-                // préchargement en cours : on l'annule (le seek casse le fondu)
+                // preload in progress: we cancel it (the seek breaks the crossfade)
                 if let Some(p) = self.pending_next.take() {
                     p.worker.stop();
                 }
@@ -927,8 +927,8 @@ impl Engine {
                         .cmd_tx
                         .send(MixerCmd::SetCount((secs * rate as f64) as u64));
                 }
-                // bump de génération : les chunks encore bufferisés (vieux gen)
-                // sont purgés par le mixer et le callback
+                // generation bump: the chunks still buffered (old gen)
+                // are purged by the mixer and the callback
                 self.gen.fetch_add(1, Ordering::SeqCst);
                 if let Some(w) = &self.worker {
                     let _ = w.cmd_tx.send(WorkerCmd::Seek(secs));
@@ -970,7 +970,7 @@ impl Engine {
                     VolumeMode::Disabled => "disabled".into(),
                     VolumeMode::Software => "software".into(),
                 };
-                // re-borne le volume courant par le nouveau max
+                // re-clamps the current volume to the new max
                 let v = st.volume.min(p.max_volume.max(1));
                 st.volume = v;
                 drop(st);
@@ -983,8 +983,8 @@ impl Engine {
                 self.automix_max_ms
                     .store((p.automix_max_secs.min(12) as u64) * 1000, Ordering::SeqCst);
                 self.gapless.store(p.gapless, Ordering::SeqCst);
-                // EQ paramétrique : maj à chaud (bump de version -> chaîne reconstruite).
-                // Court-circuité si le DSP est délégué à CamillaDSP (#82).
+                // Parametric EQ: hot update (version bump -> chain rebuilt).
+                // Short-circuited if the DSP is delegated to CamillaDSP (#82).
                 let dsp_ext = self.dsp_external.load(Ordering::SeqCst);
                 {
                     let mut k = self.karaoke.write().unwrap();
@@ -1087,8 +1087,8 @@ impl Engine {
             Command::SelectDevice(name) => {
                 match AudioOutput::new(name.as_deref()) {
                     Ok(out) => {
-                        // choix manuel d'un DAC : on sort de la délégation
-                        // CamillaDSP (#82) et on mémorise ce DAC comme « chez soi »
+                        // manual choice of a DAC: we leave the
+                        // CamillaDSP delegation (#82) and we remember this DAC as "home"
                         self.dsp_external.store(false, Ordering::SeqCst);
                         self.home_device = name.clone();
                         self.adopt_output(out, name);
@@ -1119,9 +1119,9 @@ impl Engine {
         }
     }
 
-    /// Adopte une nouvelle sortie audio : mémorise le périphérique, bascule en
-    /// mode local, et rejoue la piste en cours à sa position (changement de DAC
-    /// à chaud, comme SelectDevice).
+    /// Adopts a new audio output: remembers the device, switches to
+    /// local mode, and replays the current track at its position (hot DAC
+    /// change, like SelectDevice).
     fn adopt_output(&mut self, mut out: AudioOutput, requested: Option<String>) {
         out.set_exclusive(self.exclusive.load(Ordering::SeqCst));
         let pos = self.state.read().unwrap().position_secs;
@@ -1136,8 +1136,8 @@ impl Engine {
         {
             let mut st = self.state.write().unwrap();
             st.audio_device = self.device_name.clone();
-            // Choisir un DAC = jouer dessus en local, meme si
-            // le mode « Jouer ici » etait actif.
+            // Choosing a DAC = play on it locally, even if
+            // the "Play here" mode was active.
             st.output_mode = OutputMode::Local;
         }
         self.out_mode.store(0, Ordering::SeqCst);
@@ -1153,20 +1153,20 @@ impl Engine {
         }
     }
 
-    /// Applique les réglages du pont CamillaDSP (#82) : sonde l'instance en
-    /// websocket, active le profil demandé, puis délègue la sortie (loopback /
-    /// pipe) ou retombe sur le DSP interne avec un avertissement.
+    /// Applies the CamillaDSP bridge settings (#82): probes the instance over
+    /// websocket, activates the requested profile, then delegates the output (loopback /
+    /// pipe) or falls back to the internal DSP with a warning.
     fn apply_camilla(&mut self, c: CamillaSettings) {
         let was_delegated = self.dsp_external.load(Ordering::SeqCst);
         let mut status = if c.enabled && c.mode != auris_core::CamillaMode::Websocket {
             camilla::probe_blocking(c.ws_url.trim())
         } else if c.enabled {
-            // mode websocket : sonde quand même pour le statut / le profil
+            // websocket mode: still probe for the status / profile
             camilla::probe_blocking(c.ws_url.trim())
         } else {
             CamillaStatus::default()
         };
-        // Sélection du profil demandé quand l'instance est joignable.
+        // Select the requested profile when the instance is reachable.
         if c.enabled && status.reachable {
             if let Some(p) = c
                 .profile
@@ -1232,7 +1232,7 @@ impl Engine {
                     }
                 }
                 if was_delegated {
-                    // retour au DSP interne : on revient sur le périphérique « chez soi »
+                    // back to the internal DSP: we return to the "home" device
                     self.dsp_external.store(false, Ordering::SeqCst);
                     match AudioOutput::new(self.home_device.as_deref()) {
                         Ok(o) => self.adopt_output(o, self.home_device.clone()),
@@ -1252,7 +1252,7 @@ impl Engine {
             };
             self.publish_msg(kind, n);
         }
-        // réapplique l'EQ interne si on quitte la délégation
+        // reapply the internal EQ if we leave the delegation
         if was_delegated && !delegated {
             let dsp_ext = self.dsp_external.load(Ordering::SeqCst);
             self.karaoke.write().unwrap().enabled = self.playback.karaoke && !dsp_ext;
@@ -1275,7 +1275,7 @@ impl Engine {
         *self.camilla_status.write().unwrap() = status;
     }
 
-    /// Repli sur le DSP interne : DSP local réactivé, sortie « chez soi ».
+    /// Fallback to the internal DSP: local DSP reactivated, "home" output.
     fn fallback_internal(&mut self, status: &mut CamillaStatus) {
         self.dsp_external.store(false, Ordering::SeqCst);
         self.karaoke.write().unwrap().enabled = self.playback.karaoke;
@@ -1300,10 +1300,10 @@ impl Engine {
                 cons,
             } => {
                 let uri = self.pending_uri.clone().unwrap_or_default();
-                // Si la piste vient de la file (play_queue / playTrack), on
-                // conserve son vrai Track (id de la bibliothèque) au lieu d'en
-                // resynthétiser un à id aléatoire — sinon « Partager » sur la
-                // piste en cours renvoie « piste introuvable ».
+                // If the track comes from the queue (play_queue / playTrack), we
+                // keep its real Track (library id) instead of
+                // resynthesizing one with a random id — otherwise "Share" on the
+                // current track returns "track not found".
                 let queued = {
                     let st = self.state.read().unwrap();
                     st.queue_index
@@ -1320,10 +1320,10 @@ impl Engine {
                 }
                 if self.output.is_none() {
                     if self.out_mode.load(Ordering::SeqCst) == 1 {
-                        // « Jouer ici » : le navigateur EST la sortie (DAC muet).
-                        // On n'ouvre pas de peripherique local — sinon un device
-                        // enuméré mais inutilisable (CI headless, WSL sans carte
-                        // son) ferait échouer le stream et la lecture.
+                        // "Play here": the browser IS the output (DAC muted).
+                        // We don't open a local device — otherwise an
+                        // enumerated but unusable device (headless CI, WSL without a
+                        // sound card) would make the stream and playback fail.
                         self.output = Some(AudioOutput::browser_only("Navigateur (Jouer ici)"));
                     } else {
                         match AudioOutput::new(self.device_name.as_deref()) {
@@ -1334,9 +1334,9 @@ impl Engine {
                             }
                             Err(e) => {
                                 {
-                                    // DAC choisi indisponible au demarrage (debranche) :
-                                    // on retombe sur la sortie par defaut de l'OS avec un
-                                    // avertissement publie, plutot que de rester muet.
+                                    // chosen DAC unavailable at startup (unplugged):
+                                    // we fall back to the OS default output with a
+                                    // published warning, rather than staying silent.
                                     match AudioOutput::new(None) {
                                         Ok(mut o) => {
                                             o.set_exclusive(self.exclusive.load(Ordering::SeqCst));
@@ -1363,8 +1363,8 @@ impl Engine {
                         }
                     }
                 }
-                // Pont worker -> mixer -> callback : le mixer gère le crossfade
-                // vers la piste suivante dans le même anneau de sortie.
+                // Bridge worker -> mixer -> callback: the mixer handles the crossfade
+                // to the next track in the same output ring.
                 let (mixer, cons_out) =
                     spawn_mixer(self.gen.clone(), RING_CHUNKS, self.frames_out.clone());
                 let _ = mixer.cmd_tx.send(MixerCmd::SetSource {
@@ -1392,10 +1392,10 @@ impl Engine {
                     )
                 };
                 if let Err(e) = build_res {
-                    // Un flux qui ne s'ouvre pas ne doit pas laisser l'UI sur un
-                    // « playing » fantôme à position 0 : on repasse en Stopped et
-                    // on publie l'erreur. Pour un .dsf, on ajoute l'indice DoP si
-                    // le mix format WASAPI est incompatible avec la porteuse.
+                    // A stream that won't open must not leave the UI on a
+                    // phantom "playing" at position 0: we go back to Stopped and
+                    // we publish the error. For a .dsf, we add the DoP hint if
+                    // the WASAPI mix format is incompatible with the carrier.
                     let mut msg = format!("flux audio: {e}");
                     if spec.is_dsd_dop {
                         let mix = crate::wasapi_dop::device_mix_format(self.device_name.as_deref());
@@ -1403,10 +1403,10 @@ impl Engine {
                             msg.push_str(&format!(" — {hint}"));
                         }
                     }
-                    // Si un périphérique précis était sélectionné et refuse le flux
-                    // (ex: « Ne pas autoriser » dans les réglages son Windows, ou DAC
-                    // débranché), on relance la piste sur la sortie par défaut de
-                    // l'OS avec un avertissement, plutôt que de rester muet.
+                    // If a specific device was selected and refuses the stream
+                    // (e.g. "Not allowed" in Windows sound settings, or DAC
+                    // unplugged), we relaunch the track on the OS default output
+                    // with a warning, rather than staying silent.
                     let cur_name = self
                         .output
                         .as_ref()
@@ -1458,16 +1458,16 @@ impl Engine {
                     let mut st = self.state.write().unwrap();
                     st.current = Some(track);
                     st.duration_secs = duration.unwrap_or(0.0);
-                    // durée inconnue = flux live (webradio) : lecture infinie
+                    // unknown duration = live stream (webradio): infinite playback
                     st.is_live = duration.is_none() && meta.duration_secs.is_none();
                     st.stream_title = None;
                     st.position_secs = 0.0;
                     st.status = PlayStatus::Playing;
-                    // flux sans tags (line-in #75, flux brut) : la spec du
-                    // décodeur fait foi pour le format réellement joué
+                    // stream without tags (line-in #75, raw stream): the
+                    // decoder spec is authoritative for the format actually played
                     st.current_format = meta.format.or_else(|| Some(spec_format(spec)));
-                    // Sans peripherique local (« Jouer ici » seul), on garde le
-                    // nom de device choisi plutot que « Navigateur ».
+                    // Without a local device ("Play here" only), we keep the
+                    // chosen device name rather than "Browser".
                     st.audio_device = if out.has_device() {
                         Some(out.name().to_string())
                     } else {
@@ -1505,10 +1505,10 @@ impl Engine {
                     self.frames_out.load(Ordering::SeqCst),
                     self.state.read().unwrap().position_secs
                 );
-                // Le worker signale EOF quand SON anneau est vide, mais le
-                // mixer a pu bufferiser la suite dans l'anneau de sortie :
-                // on attend que celui-ci soit réellement consommé (drained)
-                // avant d'enchaîner, sinon on couperait la fin de la piste.
+                // The worker signals EOF when ITS ring is empty, but the
+                // mixer may have buffered the rest in the output ring:
+                // we wait for it to be actually consumed (drained)
+                // before transitioning, otherwise we would cut the end of the track.
                 self.pending_eot = true;
             }
             WorkerMsg::Error(e) => {
@@ -1523,13 +1523,13 @@ impl Engine {
         }
     }
 
-    /// Précharge la piste suivante quand la position source atteint
-    /// `durée - crossfade - marge` (crossfade) ou `durée - 1 s` (gapless seul).
+    /// Preloads the next track when the source position reaches
+    /// `duration - crossfade - margin` (crossfade) or `duration - 1 s` (gapless only).
     fn maybe_preload(&mut self) {
         if self.pending_next.is_some() {
             return;
         }
-        // Automix (#121) : seuil de préchargement basé sur le fondu max automix.
+        // Automix (#121): preload threshold based on the max automix crossfade.
         let am = self.automix_on.load(Ordering::SeqCst);
         let gapless = self.gapless.load(Ordering::SeqCst);
         let xf_ms = if am {
@@ -1547,11 +1547,11 @@ impl Engine {
         let rate = self.cur_rate.load(Ordering::SeqCst).max(1);
         let dur = self.state.read().unwrap().duration_secs;
         if dur <= 0.0 {
-            return; // flux live : pas de préchargement
+            return; // live stream: no preload
         }
         let total = dur * rate as f64;
         let xf_frames = (xf_ms as f64 / 1000.0) * rate as f64;
-        // marge d'ouverture/décodage de la piste suivante
+        // open/decode margin for the next track
         let threshold = total - xf_frames - rate as f64;
         if (mixer.frames_pushed.load(Ordering::SeqCst) as f64) < threshold {
             return;
@@ -1565,7 +1565,7 @@ impl Engine {
             .get(idx)
             .map(|t| t.uri.clone());
         let Some(uri) = uri else { return };
-        // même format uniquement : le crossfade ne resample pas
+        // same format only: the crossfade does not resample
         if let Some(cur) = self.cur_spec {
             if cur.is_dsd_dop {
                 return;
@@ -1581,7 +1581,7 @@ impl Engine {
             .as_ref()
             .and_then(|f| f(&uri))
             .unwrap_or(1.0);
-        // DSP délégué à CamillaDSP (#82) : aucun gain loudness interne (CamillaDSP gère le niveau)
+        // DSP delegated to CamillaDSP (#82): no internal loudness gain (CamillaDSP handles the level)
         let gain = if self.dsp_external.load(Ordering::SeqCst) {
             1.0
         } else {
@@ -1589,7 +1589,7 @@ impl Engine {
         };
         let _ = cmd_tx.send(WorkerCmd::SetGain(gain));
         if am {
-            // le worker retiendra ses chunks jusqu'au BPM puis au tempo_ratio
+            // the worker will hold its chunks until the BPM then the tempo_ratio
             let _ = cmd_tx.send(WorkerCmd::SetAutomix);
         }
         self.pending_next = Some(PendingNext {
@@ -1604,9 +1604,9 @@ impl Engine {
         });
     }
 
-    /// Garde-fou automix (#121) : si le point de départ du fondu est atteint
-    /// alors que le BPM de B n'est pas encore arrivé, on finalise avec ce
-    /// qu'on sait (bpm_a seul → ratio 1.0).
+    /// Automix guard (#121): if the crossfade start point is reached
+    /// while B's BPM has not arrived yet, we finalize with what
+    /// we know (bpm_a alone → ratio 1.0).
     fn maybe_finalize_pending(&mut self) {
         if !self.automix_on.load(Ordering::SeqCst) {
             return;
@@ -1633,8 +1633,8 @@ impl Engine {
         }
     }
 
-    /// Automix (#121) : calcule le plan beat-matched (BPM de A et de B),
-    /// envoie le tempo_ratio au worker de B puis promeut B.
+    /// Automix (#121): computes the beat-matched plan (BPM of A and of B),
+    /// sends the tempo_ratio to B's worker then promotes B.
     fn finalize_pending(&mut self) {
         if !self
             .pending_next
@@ -1676,7 +1676,7 @@ impl Engine {
         self.promote_pending(p, ready.spec, ready.meta, ready.duration, ready.cons, xf_ms);
     }
 
-    /// Messages du worker de la piste préchargée (B).
+    /// Messages from the preloaded track's worker (B).
     fn handle_pending_msg(&mut self, msg: WorkerMsg) {
         match msg {
             WorkerMsg::Ready {
@@ -1705,15 +1705,15 @@ impl Engine {
                     .unwrap_or(false)
                     && self.state.read().unwrap().status == PlayStatus::Playing;
                 if !compat || (xf_ms == 0 && !self.gapless.load(Ordering::SeqCst)) {
-                    // pas de fondu possible : B est abandonné, l'enchaînement
-                    // se fera à EndOfTrack de A comme avant
+                    // no crossfade possible: B is dropped, the transition
+                    // will happen at A's EndOfTrack as before
                     p.worker.stop();
                     return;
                 }
                 if am && xf_ms > 0 {
-                    // Automix (#121) : le Ready est mis de côté en attendant le
-                    // BPM de B ; finalize_pending() fera la promotion
-                    // (maybe_finalize_pending() en garde-fou temporel).
+                    // Automix (#121): the Ready is set aside while waiting for
+                    // B's BPM; finalize_pending() will do the promotion
+                    // (maybe_finalize_pending() as a timing guard).
                     p.ready = Some(Box::new(PendingReady {
                         spec,
                         meta,
@@ -1748,7 +1748,7 @@ impl Engine {
                     .map(|p| p.ready.is_some())
                     .unwrap_or(false)
                 {
-                    // B prêt mais BPM non reçu : fondu avec ce qu'on sait
+                    // B ready but BPM not received: crossfade with what we know
                     self.finalize_pending();
                 } else if let Some(p) = self.pending_next.take() {
                     p.worker.stop();
@@ -1757,9 +1757,9 @@ impl Engine {
         }
     }
 
-    /// Promeut la piste préchargée B : démarre le fondu (`xf_ms`) vers elle et
-    /// met à jour l'état. Appelé directement (hors automix) ou via
-    /// finalize_pending (automix #121, plan beat-matched connu).
+    /// Promotes the preloaded track B: starts the crossfade (`xf_ms`) towards it and
+    /// updates the state. Called directly (outside automix) or via
+    /// finalize_pending (automix #121, beat-matched plan known).
     fn promote_pending(
         &mut self,
         p: PendingNext,
@@ -1770,10 +1770,10 @@ impl Engine {
         xf_ms: u64,
     ) {
         {
-            // démarre le fondu. PAS de bump de génération ici : le contenu
-            // déjà bufferisé dans l'anneau de sortie (fin de A) reste valide.
-            // Le mixer distingue A et B via gen_a/gen_b ; c'est le bump au
-            // seek (ou au prochain start_track) qui purgera les vieux chunks.
+            // starts the crossfade. NO generation bump here: the content
+            // already buffered in the output ring (end of A) stays valid.
+            // The mixer distinguishes A and B via gen_a/gen_b; it is the bump at
+            // seek (or at the next start_track) that will purge the old chunks.
             let gen_cur = self.gen.load(Ordering::SeqCst);
             let gen_a = gen_cur;
             let gen_b = gen_cur;
@@ -1795,8 +1795,8 @@ impl Engine {
                     start_at,
                 });
             }
-            // promotion : B devient la piste courante du worker principal,
-            // A est stoppé (le mixer draine ce qui reste de A pour le fondu)
+            // promotion: B becomes the current track of the main worker,
+            // A is stopped (the mixer drains what remains of A for the crossfade)
             if let Some(w) = self.worker.take() {
                 w.stop();
             }
@@ -1814,8 +1814,8 @@ impl Engine {
             }
             self.cur_spec = Some(spec);
             self.cur_rate.store(spec.rate as u64, Ordering::SeqCst);
-            // l'UI repart à 0 sur la nouvelle piste (comme Spotify au
-            // démarrage du fondu) ; l'audio, lui, reste continu
+            // the UI restarts at 0 on the new track (like Spotify at
+            // crossfade start); the audio, for its part, stays continuous
             self.frames_out.store(0, Ordering::SeqCst);
             {
                 let mut st = self.state.write().unwrap();
@@ -1826,8 +1826,8 @@ impl Engine {
                 st.stream_title = None;
                 st.position_secs = 0.0;
                 st.status = PlayStatus::Playing;
-                // flux sans tags (line-in #75, flux brut) : la spec du
-                // décodeur fait foi pour le format réellement joué
+                // stream without tags (line-in #75, raw stream): the
+                // decoder spec is authoritative for the format actually played
                 st.current_format = meta.format.or_else(|| Some(spec_format(spec)));
             }
             self.publish();
@@ -1860,8 +1860,8 @@ impl Engine {
                 }
             }
             self.maybe_finalize_pending();
-            // EndOfTrack en attente : on enchaîne seulement quand l'anneau de
-            // sortie est réellement drainé (fin de piste jouée jusqu'au bout).
+            // EndOfTrack pending: we transition only when the
+            // output ring is actually drained (track played to the very end).
             if self.pending_eot {
                 let drained = self
                     .mixer
@@ -1880,30 +1880,30 @@ impl Engine {
     }
 }
 
-/// Handle public vers le moteur de lecture.
-/// Cloneable : chaque clone partage le même moteur (commandes + état) —
-/// utilisé par les workers matériels (GPIO/IR, #43).
+/// Public handle to the playback engine.
+/// Cloneable: each clone shares the same engine (commands + state) —
+/// used by the hardware workers (GPIO/IR, #43).
 #[derive(Clone)]
 pub struct PlayerEngine {
     cmd_tx: mpsc::Sender<Command>,
     state: Arc<RwLock<PlayerState>>,
     loudness_lookup: Arc<RwLock<Option<LoudnessLookup>>>,
-    /// BPM estimé par uri (automix #121), renseigné par les workers.
+    /// Estimated BPM per uri (automix #121), filled in by the workers.
     bpm: Arc<Mutex<HashMap<String, f64>>>,
-    /// Canal d'evenements temps reel (WebSocket).
+    /// Real-time event channel (WebSocket).
     pub events: broadcast::Sender<WsEvent>,
-    /// Canal du flux « Jouer ici » (PCM f32 vers /ws/audio).
+    /// Channel of the "Play here" stream (PCM f32 to /ws/audio).
     pub browser_tx: broadcast::Sender<BrowserFrame>,
     browser_spec: Arc<RwLock<Option<(u32, u16)>>>,
     exclusive: Arc<AtomicBool>,
-    /// Dernier statut CamillaDSP sondé (#82) — exposé à la couche web.
+    /// Last probed CamillaDSP status (#82) — exposed to the web layer.
     camilla_status: Arc<RwLock<CamillaStatus>>,
-    /// true = DSP délégué à CamillaDSP (EQ/loudness internes court-circuités).
+    /// true = DSP delegated to CamillaDSP (internal EQ/loudness short-circuited).
     dsp_external: Arc<AtomicBool>,
 }
 
 impl PlayerEngine {
-    /// Demarre le moteur (thread dedie + horloge de position).
+    /// Starts the engine (dedicated thread + position clock).
     pub fn start(
         sources: Arc<SourcesManager>,
         device: Option<String>,
@@ -1917,8 +1917,8 @@ impl PlayerEngine {
         state.write().unwrap().audio_device = device.clone();
         let volume = Arc::new(AtomicU8::new(initial_volume.min(100)));
         let max_volume = Arc::new(AtomicU8::new(100));
-        let curve = Arc::new(AtomicU8::new(0)); // logarithmique par défaut
-        let vol_mode = Arc::new(AtomicU8::new(0)); // logiciel par défaut
+        let curve = Arc::new(AtomicU8::new(0)); // logarithmic by default
+        let vol_mode = Arc::new(AtomicU8::new(0)); // software by default
         let muted = Arc::new(AtomicBool::new(false));
         let frames_out = Arc::new(AtomicU64::new(0));
         let gen = Arc::new(AtomicU64::new(0));
@@ -1937,7 +1937,7 @@ impl PlayerEngine {
             Arc::new(RwLock::new(CamillaStatus::default()));
         let dsp_external = Arc::new(AtomicBool::new(false));
 
-        // horloge de position: 2x / seconde
+        // position clock: 2x / second
         {
             let state = state.clone();
             let frames_out = frames_out.clone();
@@ -2029,19 +2029,19 @@ impl PlayerEngine {
         })
     }
 
-    /// Installe le lookup de gain loudness (uri -> gain linéaire) ; appelé par
-    /// la couche web qui connaît la bibliothèque et les réglages (#37).
+    /// Installs the loudness gain lookup (uri -> linear gain); called by
+    /// the web layer which knows the library and the settings (#37).
     pub fn set_loudness_lookup(&self, f: Option<LoudnessLookup>) {
         *self.loudness_lookup.write().unwrap() = f;
     }
 
-    /// Gain loudness (linéaire) du flux d'URI donné, si mesuré et activé (#77).
+    /// Loudness gain (linear) of the given URI's stream, if measured and enabled (#77).
     pub fn loudness_gain(&self, uri: &str) -> Option<f32> {
         let lk = self.loudness_lookup.read().unwrap();
         lk.as_ref().and_then(|f| f(uri))
     }
 
-    /// BPM estimé de la piste (analyse embarquée du worker, automix #121).
+    /// Estimated BPM of the track (worker's on-board analysis, automix #121).
     pub fn bpm_of(&self, uri: &str) -> Option<f64> {
         self.bpm.lock().unwrap().get(uri).copied()
     }
@@ -2052,8 +2052,8 @@ impl PlayerEngine {
 
     pub fn state(&self) -> PlayerState {
         let mut st = self.state.read().unwrap().clone();
-        // Sur un flux live, on injecte le titre ICY courant (StreamTitle) lu
-        // dans le registre des radios, mis à jour en arrière-plan par le flux.
+        // On a live stream, we inject the current ICY title (StreamTitle) read
+        // from the radio registry, updated in the background by the stream.
         if st.is_live {
             if let Some(c) = &st.current {
                 st.stream_title = auris_sources::radio_title(&c.uri);
@@ -2068,13 +2068,13 @@ impl PlayerEngine {
         self.send(Command::PlayQueue(tracks, index));
     }
     pub fn enqueue(&self, t: Track) {
-        // maj synchrone de l'etat (comme set_volume) : le POST /api/queue/append
-        // renvoie un etat a jour sans attendre que le thread moteur traite la
-        // commande (sinon la reponse peut manquer les pistes juste ajoutees).
+        // synchronous state update (like set_volume): the POST /api/queue/append
+        // returns an up-to-date state without waiting for the engine thread to process the
+        // command (otherwise the response may miss the just-added tracks).
         self.state.write().unwrap().queue.push(t.clone());
         self.send(Command::Enqueue(Box::new(t)));
     }
-    /// « Lire ensuite » : insere les pistes juste apres la piste en cours.
+    /// "Play next": inserts the tracks right after the current track.
     pub fn enqueue_next(&self, tracks: Vec<Track>) {
         self.send(Command::EnqueueNext(tracks));
     }
@@ -2096,29 +2096,29 @@ impl PlayerEngine {
     pub fn seek(&self, secs: f64) {
         self.send(Command::Seek(secs));
     }
-    /// Applique les réglages playback (volume max, courbe, mode bit-perfect) à chaud.
+    /// Applies the playback settings (max volume, curve, bit-perfect mode) hot.
     pub fn apply_playback(&self, p: &PlaybackSettings) {
         self.send(Command::ApplyPlayback(Box::new(p.clone())));
     }
 
-    /// Applique les réglages du pont CamillaDSP (#82) au moteur (sonde +
-    /// routage de la sortie, bloquant ~3 s max si l'instance ne répond pas).
+    /// Applies the CamillaDSP bridge settings (#82) to the engine (probe +
+    /// output routing, blocking ~3 s max if the instance does not respond).
     pub fn apply_camilla(&self, c: &CamillaSettings) {
         self.send(Command::ApplyCamilla(Box::new(c.clone())));
     }
 
-    /// Dernier statut CamillaDSP sondé par le moteur (#82).
+    /// Last CamillaDSP status probed by the engine (#82).
     pub fn camilla_status(&self) -> CamillaStatus {
         self.camilla_status.read().unwrap().clone()
     }
 
-    /// true = le traitement DSP est délégué à CamillaDSP (#82).
+    /// true = DSP processing is delegated to CamillaDSP (#82).
     pub fn dsp_external(&self) -> bool {
         self.dsp_external.load(Ordering::SeqCst)
     }
 
     pub fn set_volume(&self, v: u8) {
-        // maj synchrone de l'etat: le POST /api/player/volume renvoie l'etat a jour
+        // synchronous state update: the POST /api/player/volume returns the up-to-date state
         self.state.write().unwrap().volume = v.min(100);
         self.send(Command::SetVolume(v));
     }
@@ -2137,37 +2137,37 @@ impl PlayerEngine {
     pub fn clear_queue(&self) {
         self.send(Command::ClearQueue);
     }
-    /// Remplace la file après la piste en cours (Flow #120).
+    /// Replaces the queue after the current track (Flow #120).
     pub fn replace_upcoming(&self, tracks: Vec<Track>) {
         self.send(Command::ReplaceUpcoming(tracks));
     }
     pub fn remove_queue_item(&self, i: usize) {
         self.send(Command::RemoveQueueItem(i));
     }
-    /// Déplace la piste `from` vers la position `to` dans la file d'attente.
+    /// Moves the track `from` to position `to` in the queue.
     pub fn move_queue_item(&self, from: usize, to: usize) {
         self.send(Command::MoveQueueItem { from, to });
     }
-    /// Joue la piste à l'index `idx` de la file d'attente.
+    /// Plays the track at index `idx` of the queue.
     pub fn play_queue_index(&self, idx: usize) {
         self.send(Command::PlayQueueIndex(idx));
     }
     pub fn select_device(&self, name: Option<String>) {
         self.send(Command::SelectDevice(name));
     }
-    /// Active/désactive le mode WASAPI exclusif (Windows, bit-perfect).
+    /// Enables/disables exclusive WASAPI mode (Windows, bit-perfect).
     pub fn set_exclusive(&self, on: bool) {
         self.send(Command::SetExclusive(on));
     }
     pub fn exclusive_enabled(&self) -> bool {
         self.exclusive.load(Ordering::SeqCst)
     }
-    /// Bascule la sortie active : DAC local ou navigateur (« Jouer ici »).
+    /// Switches the active output: local DAC or browser ("Play here").
     pub fn set_output_mode(&self, m: OutputMode) {
         self.state.write().unwrap().output_mode = m;
         self.send(Command::SetOutputMode(m));
     }
-    /// Spec du flux navigateur courant (rate, channels), si une piste est lue.
+    /// Spec of the current browser stream (rate, channels), if a track is playing.
     pub fn browser_spec(&self) -> Option<(u32, u16)> {
         *self.browser_spec.read().unwrap()
     }

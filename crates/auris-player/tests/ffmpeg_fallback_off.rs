@@ -1,7 +1,7 @@
-//! Sans ffmpeg, un format inconnu de symphonia doit echouer proprement
-//! (avec la mention du repli) — et un format connu (flac) continue de
-//! passer par symphonia. Processus de test separe pour pouvoir truander
-//! les variables d'environnement.
+//! Without ffmpeg, a format unknown to symphonia must fail cleanly
+//! (with the fallback mentioned) — and a known format (flac) keeps
+//! going through symphonia. Separate test process to be able to fake
+//! the environment variables.
 use auris_player::probe_meta;
 use std::fs::File;
 use std::path::PathBuf;
@@ -32,7 +32,7 @@ fn sans_ffmpeg_le_flac_passe_toujours_par_symphonia() {
     std::env::set_var("AURIS_FFPROBE", "C:/chemin/inexistant/ffprobe.exe");
     std::env::set_var("PATH", "C:/chemin/inexistant");
     let f = File::open(fixture("tiny.wv")).unwrap();
-    // .wv passe par symphonia-codec-wavpack, pas besoin de ffmpeg
+    // .wv goes through symphonia-codec-wavpack, no ffmpeg needed
     let (_meta, spec, dur) =
         probe_meta(Box::new(f) as Box<dyn auris_sources::SeekRead>, "wv").unwrap();
     assert_eq!(spec.rate, 44100);

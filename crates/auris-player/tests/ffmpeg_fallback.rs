@@ -1,9 +1,9 @@
-//! Repli ffmpeg : les formats que symphonia 0.6 ne connait pas (Opus, WMA)
-//! passent par un processus ffmpeg externe. Tests ignores si ffmpeg/ffprobe
-//! sont absents (CI sans ffmpeg) ; l'empreinte "repli desactive" est dans
-//! `ffmpeg_fallback_off.rs` (processus separe).
+//! ffmpeg fallback: the formats symphonia 0.6 doesn't know (Opus, WMA)
+//! go through an external ffmpeg process. Tests skipped if ffmpeg/ffprobe
+//! are missing (CI without ffmpeg); the "fallback disabled" fingerprint is in
+//! `ffmpeg_fallback_off.rs` (separate process).
 //!
-//! Fixtures generees avec ffmpeg :
+//! Fixtures generated with ffmpeg:
 //! `ffmpeg -f lavfi -i sine=frequency=440:duration=0.5 -c:a libopus tiny.opus`
 //! `ffmpeg -f lavfi -i sine=frequency=440:duration=0.5 -c:a wmav2 tiny.wma`
 use auris_player::ffmpeg::{ffmpeg_path, ffprobe_path};
@@ -53,7 +53,7 @@ fn check_fallback_decode(path: &PathBuf, ext: &str, expected_rate: u32, min_nonz
         nonzero,
         path.display()
     );
-    // seek au milieu du fichier : le decode doit reprendre sans erreur
+    // seek to the middle of the file: the decode must resume without error
     dec.seek(0.2).unwrap();
     match dec.next_chunk(4096).unwrap() {
         Some(ChunkData::F32(v)) => assert!(!v.is_empty()),
@@ -67,7 +67,7 @@ fn opus_via_repli_ffmpeg() {
         eprintln!("ffmpeg/ffprobe absent : test ignore");
         return;
     }
-    // libopus encode en 48 kHz
+    // libopus encodes at 48 kHz
     check_fallback_decode(&fixture("tiny.opus"), "opus", 48000, 20000);
 }
 
@@ -80,7 +80,7 @@ fn wma_via_repli_ffmpeg() {
     check_fallback_decode(&fixture("tiny.wma"), "wma", 44100, 20000);
 }
 
-/// Genere un WMA long (600 s) avec ffmpeg lavfi dans un dossier temporaire.
+/// Generates a long WMA (600 s) with ffmpeg lavfi in a temp dir.
 fn make_long_wma() -> PathBuf {
     let dir = std::env::temp_dir().join(format!("auris-seek-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -106,8 +106,8 @@ fn make_long_wma() -> PathBuf {
     out
 }
 
-/// #54 : avec le chemin local, le seek ffmpeg est un `-ss` en entree (natif,
-/// instantané) ; sans chemin, on retombe sur le pipe avec `-ss` en sortie.
+/// #54: with the local path, the ffmpeg seek is an input `-ss` (native,
+/// instant); without a path, we fall back to the pipe with an output `-ss`.
 #[test]
 fn seek_local_path_instantane_vs_pipe() {
     if !ffmpeg_dispo() {
@@ -116,7 +116,7 @@ fn seek_local_path_instantane_vs_pipe() {
     }
     let long = make_long_wma();
 
-    // --- avec path local : seek a 80 % (480 s / 600 s) en < 1 s ---
+    // --- with local path: seek to 80 % (480 s / 600 s) in < 1 s ---
     let f = File::open(&long).unwrap();
     let mut dec = open_decoder_with_path(
         Box::new(f) as Box<dyn auris_sources::SeekRead>,
@@ -138,7 +138,7 @@ fn seek_local_path_instantane_vs_pipe() {
         "seek avec path local trop lent ({dt:?}) : le -ss devrait etre en entree"
     );
 
-    // --- sans path : retombe sur le pipe, le seek fonctionne toujours ---
+    // --- without path: falls back to the pipe, the seek still works ---
     let f = File::open(&long).unwrap();
     let shared =
         auris_player::ffmpeg::SharedReader::new(Box::new(f) as Box<dyn auris_sources::SeekRead>);

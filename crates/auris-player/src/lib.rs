@@ -1,5 +1,5 @@
-//! Moteur de lecture Auris: decodage PCM (symphonia) + DSD (DSF/DFF -> DoP),
-//! sortie cross-plateforme via cpal (ALSA / CoreAudio / WASAPI).
+//! Auris playback engine: PCM decoding (symphonia) + DSD (DSF/DFF -> DoP),
+//! cross-platform output via cpal (ALSA / CoreAudio / WASAPI).
 
 pub mod automix;
 pub mod camilla;

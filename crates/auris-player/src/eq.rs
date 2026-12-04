@@ -1,14 +1,14 @@
-//! Égaliseur paramétrique : biquads « peaking EQ » (recettes RBJ) en cascade,
-//! appliqués au PCM f32 avant le gain de volume (donc sur DAC local et « Jouer ici »).
+//! Parametric equalizer: cascaded "peaking EQ" biquads (RBJ cookbook),
+//! applied to the f32 PCM before the volume gain (so on local DAC and "Play here").
 //!
-//! La configuration est poussée à chaud via [`EqConfig`] (champ `version` incrémenté
-//! à chaque changement) ; [`EqProcessor`] reconstruit la chaîne quand la version ou
-//! la cadence change, ce qui permet de modifier l'EQ pendant la lecture sans coupure.
+//! The config is pushed hot via [`EqConfig`] (`version` field incremented
+//! at each change); [`EqProcessor`] rebuilds the chain when the version or
+//! the rate changes, which allows changing the EQ during playback without a glitch.
 
-/// Q des bandes « peaking » (≈ 1 octave de largeur).
+/// Q of the "peaking" bands (≈ 1 octave wide).
 pub const EQ_BAND_Q: f32 = 1.0;
 
-/// Un biquad (forme directe I) : y = b0*x + b1*x1 + b2*x2 - a1*y1 - a2*y2.
+/// A biquad (direct form I): y = b0*x + b1*x1 + b2*x2 - a1*y1 - a2*y2.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Biquad {
     pub b0: f32,
@@ -23,7 +23,7 @@ pub struct Biquad {
 }
 
 impl Biquad {
-    /// Filtre « peaking EQ » RBJ : gain `gain_db` à `freq_hz`, Q donné, cadence `sample_rate`.
+    /// RBJ "peaking EQ" filter: gain `gain_db` at `freq_hz`, given Q, `sample_rate` rate.
     pub fn peaking(freq_hz: f32, gain_db: f32, q: f32, sample_rate: f32) -> Self {
         let a = 10f32.powf(gain_db / 40.0);
         let w0 = 2.0 * std::f32::consts::PI * freq_hz / sample_rate;
@@ -65,33 +65,33 @@ impl Biquad {
     }
 }
 
-/// Paramètres d'une bande, poussés par les réglages.
+/// Band parameters, pushed by the settings.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct EqBandParams {
     pub freq_hz: u32,
     pub gain_db: f32,
 }
 
-/// Configuration partagée de l'EQ (mise à jour à chaud par le moteur).
+/// Shared EQ config (hot-updated by the engine).
 #[derive(Debug, Clone, Default)]
 pub struct EqConfig {
     pub enabled: bool,
     pub bands: Vec<EqBandParams>,
-    /// Incrémenté à chaque changement de `enabled`/`bands`.
+    /// Incremented at each change of `enabled`/`bands`.
     pub version: u64,
 }
 
-/// Chaîne de biquads : une instance par bande et par canal audio.
+/// Biquad chain: one instance per band and per audio channel.
 #[derive(Debug, Clone)]
 pub struct EqChain {
     channels: usize,
-    /// `bands[bande][canal]`
+    /// `bands[band][channel]`
     bands: Vec<Vec<Biquad>>,
 }
 
 impl EqChain {
-    /// Construit la chaîne pour `sample_rate` et `channels`.
-    /// Les bandes de gain nul (< 1e-6 dB) ou hors Nyquist sont ignorées.
+    /// Builds the chain for `sample_rate` and `channels`.
+    /// Bands with zero gain (< 1e-6 dB) or beyond Nyquist are ignored.
     pub fn new(bands: &[EqBandParams], sample_rate: u32, channels: usize) -> Self {
         let channels = channels.max(1);
         let nyquist = sample_rate as f32 / 2.0;
@@ -118,7 +118,7 @@ impl EqChain {
         }
     }
 
-    /// Vrai si aucune bande active (rendu = identité).
+    /// True if no band is active (rendering = identity).
     pub fn is_flat(&self) -> bool {
         self.bands.is_empty()
     }
@@ -127,7 +127,7 @@ impl EqChain {
         self.channels
     }
 
-    /// Traite un échantillon du canal `ch`.
+    /// Processes one sample of channel `ch`.
     #[inline]
     pub fn process_sample(&mut self, ch: usize, x: f32) -> f32 {
         let mut y = x;
@@ -138,7 +138,7 @@ impl EqChain {
         y
     }
 
-    /// Traite un buffer entrelacé (tous canaux).
+    /// Processes an interleaved buffer (all channels).
     pub fn process(&mut self, samples: &mut [f32]) {
         let ch = self.channels;
         for (i, s) in samples.iter_mut().enumerate() {
@@ -155,8 +155,8 @@ impl EqChain {
     }
 }
 
-/// Processeur tenu dans le callback audio : reconstruit la chaîne à chaud quand
-/// la config (version) ou la cadence du flux change.
+/// Processor held in the audio callback: rebuilds the chain hot when
+/// the config (version) or the stream rate changes.
 #[derive(Debug, Default)]
 pub struct EqProcessor {
     chain: Option<EqChain>,
@@ -169,7 +169,7 @@ impl EqProcessor {
         Self::default()
     }
 
-    /// Applique l'EQ à un échantillon du canal `ch` ; identité si EQ désactivé/plat.
+    /// Applies the EQ to one sample of channel `ch`; identity if EQ disabled/flat.
     #[inline]
     pub fn process(
         &mut self,
@@ -251,7 +251,7 @@ mod tests {
         let input = sine(1000.0, sr, sr as usize); // 1 s
         let mut out = input.clone();
         chain.process(&mut out);
-        // on ignore la transitoire (1/4 s) : rapport des RMS = 10^(6/20) ≈ 1.995
+        // we ignore the transient (1/4 s): RMS ratio = 10^(6/20) ≈ 1.995
         let ratio = rms(&out[sr as usize / 4..]) / rms(&input[sr as usize / 4..]);
         let expected = 10f32.powf(6.0 / 20.0);
         assert!(
@@ -297,7 +297,7 @@ mod tests {
         for i in 0..mono.len() {
             assert_eq!(interleaved[2 * i], interleaved[2 * i + 1]);
         }
-        // -8 dB à 500 Hz sur un sinus 500 Hz : ratio ≈ 10^(-8/20) ≈ 0.398
+        // -8 dB at 500 Hz on a 500 Hz sine: ratio ≈ 10^(-8/20) ≈ 0.398
         let ratio = rms(&interleaved[mono.len() / 2..]) / rms(&mono[mono.len() / 4..]);
         let expected = 10f32.powf(-8.0 / 20.0);
         assert!((ratio - expected).abs() / expected < 0.1);
@@ -325,15 +325,15 @@ mod tests {
             version: 1,
         };
         let mut p = EqProcessor::new();
-        // désactivé -> identité
+        // disabled -> identity
         cfg.enabled = false;
         assert_eq!(p.process(&cfg, sr, 2, 0, 0.5), 0.5);
-        // activé -> traite
+        // enabled -> process
         cfg.enabled = true;
         let y = p.process(&cfg, sr, 2, 0, 0.5);
-        // au premier échantillon la sortie vaut b0*x (état nul)
+        // on the first sample the output is b0*x (zero state)
         assert!(y != 0.5);
-        // changement de version -> chaîne reconstruite (état remis à zéro)
+        // version change -> chain rebuilt (state reset to zero)
         cfg.bands[0].gain_db = -6.0;
         cfg.version = 2;
         let y2 = p.process(&cfg, sr, 2, 0, 0.5);
@@ -342,7 +342,7 @@ mod tests {
             (y2 - b.b0 * 0.5).abs() < 1e-6,
             "rebuild attendu après bump de version"
         );
-        // changement de cadence -> rebuild aussi
+        // rate change -> rebuild too
         cfg.version = 3;
         let y3 = p.process(&cfg, 48000, 2, 0, 0.5);
         let b48 = Biquad::peaking(1000.0, -6.0, EQ_BAND_Q, 48000.0);

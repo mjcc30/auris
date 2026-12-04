@@ -1,21 +1,21 @@
-//! Decodeur DSD (DSF / DFF non compresse) avec encodage DoP (DSD over PCM).
+//! DSD decoder (uncompressed DSF / DFF) with DoP encoding (DSD over PCM).
 //!
-//! Le DoP transporte le flux DSD natif dans des trames PCM 24 bits:
-//! - 16 bits DSD par trame et par canal (2 octets bas), **le bit le plus
-//!   ancien dans le bit de poids fort (bit 15, slot t0 du champ)**
-//! - octet de marqueur 0x05 / 0xFA (alterne a chaque trame) dans l'octet haut
-//! - cadence = rate_dsd / 16 : DSD64 -> 176.4 kHz, DSD128 -> 352.8 kHz, DSD256 -> 705.6 kHz
+//! DoP carries the native DSD stream in 24-bit PCM frames:
+//! - 16 DSD bits per frame and per channel (2 low bytes), **the oldest bit
+//!   in the high bit (bit 15, slot t0 of the field)**
+//! - marker byte 0x05 / 0xFA (alternating each frame) in the high byte
+//! - rate = rate_dsd / 16: DSD64 -> 176.4 kHz, DSD128 -> 352.8 kHz, DSD256 -> 705.6 kHz
 //!
-//! Ordre des bits dans les fichiers (spec Sony DSF / Philips DSDIFF): DSF
-//! stocke les bits **LSB-first** dans chaque octet, DFF (DSDIFF) **MSB-first**.
-//! Le champ DoP de 16 bits recoit le bit le plus ancien dans son bit 15, donc:
-//! DSF -> inversion bit a bit des 16 bits lus en little-endian (`reverse_bits`),
-//! DFF -> simple echange des deux octets (`swap_bytes`). Un mauvais ordre et le
-//! DAC verrouille le DoP sur les marqueurs mais recoit un flux DSD brouille
-//! -> bruit blanc residuel (constate sur iBasso DC03-Pro avec l'ancien swap).
+//! Bit order in files (Sony DSF / Philips DSDIFF spec): DSF
+//! stores bits **LSB-first** in each byte, DFF (DSDIFF) **MSB-first**.
+//! The 16-bit DoP field receives the oldest bit in its bit 15, hence:
+//! DSF -> bit-by-bit reversal of the 16 bits read little-endian (`reverse_bits`),
+//! DFF -> simple swap of the two bytes (`swap_bytes`). A wrong order and the
+//! DAC locks DoP on the markers but receives a scrambled DSD stream
+//! -> residual white noise (observed on iBasso DC03-Pro with the old swap).
 //!
-//! C'est la methode standard pour delivrer le DSD natif en USB sur les DAC
-//! compatibles DoP, sans pilote ASIO specifique.
+//! This is the standard method to deliver native DSD over USB to DoP-
+//! compatible DACs, without a specific ASIO driver.
 
 use std::io::{Read, Seek, SeekFrom};
 
@@ -24,9 +24,9 @@ use auris_sources::SeekRead;
 
 use crate::decoder::{ChunkData, Decoder, OutputSpec, TrackMeta};
 
-/// Marqueur DoP (DoP Open Standard v1.1): 0x05 / 0xFA en alternance a chaque
-/// trame, identique sur tous les canaux d'une trame. Le DAC exige 32 octets
-/// marqueurs consecutifs par canal pour verrouiller le mode DoP.
+/// DoP marker (DoP Open Standard v1.1): 0x05 / 0xFA alternating each
+/// frame, identical on all channels of a frame. The DAC requires 32 consecutive
+/// marker bytes per channel to lock DoP mode.
 fn dop_marker(global_frame: u64) -> i32 {
     if global_frame.is_multiple_of(2) {
         0x05
@@ -37,35 +37,35 @@ fn dop_marker(global_frame: u64) -> i32 {
 
 #[derive(Debug, Clone)]
 pub struct DsdInfo {
-    pub rate: u32, // rate DSD en Hz (44100 * 64 * n)
+    pub rate: u32, // DSD rate in Hz (44100 * 64 * n)
     pub channels: u8,
     pub samples_per_channel: u64,
     pub data_offset: u64,
     pub block_bytes_per_channel: usize,
-    /// true pour un DSF (bits LSB-first dans chaque octet), false pour un DFF
-    /// (MSB-first). Sert a placer le bit le plus ancien dans le bit 15 (slot
-    /// t0) du champ DoP de 16 bits.
+    /// true for a DSF (bits LSB-first in each byte), false for a DFF
+    /// (MSB-first). Used to place the oldest bit in bit 15 (slot
+    /// t0) of the 16-bit DoP field.
     pub lsb_first: bool,
 }
 
-/// Reordonne les 16 bits DSD d'une trame DoP: le bit le plus ancien du flux
-/// (slot t0) doit tomber dans le bit 15 (poids fort) du champ de 16 bits.
-/// `raw` = les 2 octets DSD lus en little-endian, `lsb_first` = ordre des bits
-/// dans le fichier (true pour DSF, false pour DFF).
+/// Reorders the 16 DSD bits of a DoP frame: the oldest bit of the stream
+/// (slot t0) must land in bit 15 (MSB) of the 16-bit field.
+/// `raw` = the 2 DSD bytes read little-endian, `lsb_first` = bit order
+/// in the file (true for DSF, false for DFF).
 fn dop_bits(raw: u16, lsb_first: bool) -> u16 {
     if lsb_first {
-        // DSF (LSB-first): le bit 0 du 1er octet est le plus ancien -> bit 15
-        // du champ, d'ou l'inversion bit a bit des 16 bits.
+        // DSF (LSB-first): bit 0 of the 1st byte is the oldest -> bit 15
+        // of the field, hence the bit-by-bit reversal of the 16 bits.
         raw.reverse_bits()
     } else {
-        // DFF (MSB-first): le bit 7 du 1er octet est le plus ancien -> bit 15
-        // du champ apres echange des deux octets.
+        // DFF (MSB-first): bit 7 of the 1st byte is the oldest -> bit 15
+        // of the field after swapping the two bytes.
         raw.swap_bytes()
     }
 }
 
 impl DsdInfo {
-    /// Cadence DoP (Hz): DSD64 -> 176400, DSD128 -> 352800, DSD256 -> 705600.
+    /// DoP rate (Hz): DSD64 -> 176400, DSD128 -> 352800, DSD256 -> 705600.
     pub fn dop_rate(&self) -> u32 {
         self.rate / 16
     }
@@ -80,7 +80,7 @@ fn rd_u32(b: &[u8], off: usize) -> u32 {
 fn rd_u64(b: &[u8], off: usize) -> u64 {
     u64::from_le_bytes(b[off..off + 8].try_into().unwrap())
 }
-// DFF est big-endian (contrairement au DSF).
+// DFF is big-endian (unlike DSF).
 fn rd_u16be(b: &[u8], off: usize) -> u16 {
     u16::from_be_bytes([b[off], b[off + 1]])
 }
@@ -91,7 +91,7 @@ fn rd_u64be(b: &[u8], off: usize) -> u64 {
     u64::from_be_bytes(b[off..off + 8].try_into().unwrap())
 }
 
-/// Parse l'en-tete DSF ("DSD ") ou DFF ("FRM8"/"DSD ").
+/// Parses the DSF ("DSD ") or DFF ("FRM8"/"DSD ") header.
 pub fn parse_header(reader: &mut dyn SeekRead) -> Result<DsdInfo> {
     reader.seek(SeekFrom::Start(0))?;
     let mut head = [0u8; 8192];
@@ -111,23 +111,23 @@ pub fn parse_header(reader: &mut dyn SeekRead) -> Result<DsdInfo> {
     }
 }
 
-/// Parse un chunk DSF selon le vrai layout du format (little-endian):
-/// en-tete « DSD » de 28 octets, puis chunks a partir de l'offset 28.
-/// Particularite DSF: la taille d'un chunk INCLUT son en-tete de 12 octets
-/// (id 4 + taille u64), donc le chunk suivant est a `pos + size`.
-/// Chunk « fmt » (52 octets dont 12 d'en-tete, corps de 40): version u32,
-/// format id u32, type canal u32, canaux u32, frequence u32, bits/sample u32,
-/// echantillons/canal u64, taille bloc/canal u32, reserve u32.
+/// Parses a DSF chunk per the real format layout (little-endian):
+/// 28-byte "DSD " header, then chunks from offset 28.
+/// DSF specific: a chunk's size INCLUDES its 12-byte header
+/// (id 4 + size u64), so the next chunk is at `pos + size`.
+/// "fmt " chunk (52 bytes incl. 12-byte header, 40-byte body): version u32,
+/// format id u32, channel type u32, channels u32, rate u32, bits/sample u32,
+/// samples/channel u64, block size/channel u32, reserved u32.
 fn parse_dsf(head: &[u8]) -> Result<DsdInfo> {
     if head.len() < 28 {
         return Err(AurisError::UnsupportedFormat("DSF trop court".into()));
     }
     let mut pos = 28usize;
-    let mut fmt: Option<(usize, usize)> = None; // (offset du corps, taille du corps)
-    let mut data: Option<u64> = None; // offset du corps du chunk data
+    let mut fmt: Option<(usize, usize)> = None; // (body offset, body size)
+    let mut data: Option<u64> = None; // offset of the data chunk body
     while pos + 12 <= head.len() {
         let id = &head[pos..pos + 4];
-        let size = rd_u64(head, pos + 4) as usize; // inclut l'en-tete de 12 octets
+        let size = rd_u64(head, pos + 4) as usize; // includes the 12-byte header
         let body = pos + 12;
         if body > head.len() {
             break;
@@ -170,16 +170,16 @@ fn parse_dsf(head: &[u8]) -> Result<DsdInfo> {
         samples_per_channel: samples,
         data_offset,
         block_bytes_per_channel: if block_bytes > 0 { block_bytes } else { 4096 },
-        lsb_first: true, // DSF: bits LSB-first dans chaque octet (spec Sony)
+        lsb_first: true, // DSF: bits LSB-first in each byte (Sony spec)
     })
 }
 
-/// Parse un DFF (EA IFF 85, **big-endian**): « FRM8 » + taille form (u64 BE, 4..12)
-/// puis type de forme « DSD » (12..16), puis chunks `id(4) + taille(u64 BE) + corps`
-/// a partir de l'offset 16.
-/// Chunk « PROP »: « SND » + count (u32 BE) + proprietes `id(4) + taille(u64 BE) + data`
-/// (FS = frequence u32 BE, CHNL = canaux u16 BE, CMPR = type compression 4 octets).
-/// Chunk « DSD »: donnees DSD brutes, blocs de 4096 octets par canal entrelaces.
+/// Parses a DFF (EA IFF 85, **big-endian**): "FRM8" + form size (u64 BE, 4..12)
+/// then form type "DSD " (12..16), then chunks `id(4) + size(u64 BE) + body`
+/// from offset 16.
+/// "PROP" chunk: "SND " + count (u32 BE) + properties `id(4) + size(u64 BE) + data`
+/// (FS = rate u32 BE, CHNL = channels u16 BE, CMPR = compression type 4 bytes).
+/// "DSD " chunk: raw DSD data, 4096-byte blocks per channel interleaved.
 fn parse_dff(reader: &mut dyn SeekRead, head: &[u8]) -> Result<DsdInfo> {
     if head.len() < 16 || &head[12..16] != b"DSD " {
         return Err(AurisError::UnsupportedFormat("DFF sans form DSD".into()));
@@ -262,18 +262,18 @@ fn parse_dff(reader: &mut dyn SeekRead, head: &[u8]) -> Result<DsdInfo> {
         samples_per_channel: samples,
         data_offset,
         block_bytes_per_channel: 4096,
-        lsb_first: false, // DFF (DSDIFF): bits MSB-first dans chaque octet (convention Philips)
+        lsb_first: false, // DFF (DSDIFF): bits MSB-first in each byte (Philips convention)
     })
 }
 
-/// Decodeur DSD -> trames DoP 24 bits (i32 dont seuls les 24 bits bas sont significatifs).
+/// DSD decoder -> 24-bit DoP frames (i32 of which only the low 24 bits are significant).
 pub struct DsdDecoder {
     reader: Box<dyn SeekRead>,
     info: DsdInfo,
     block_buf: Vec<u8>,
     block_valid: usize,
-    block_pos: usize,      // trames DoP deja consommees dans le bloc courant
-    block_base_frame: u64, // index global de la 1re trame du bloc courant
+    block_pos: usize,      // DoP frames already consumed in the current block
+    block_base_frame: u64, // global index of the 1st frame of the current block
     dop_frames_out: u64,
     meta: TrackMeta,
 }
@@ -323,7 +323,7 @@ impl DsdDecoder {
         if self.block_valid >= bs * ch {
             bs / 2
         } else {
-            // bloc partiel: seule la derniere plane peut etre tronquee
+            // partial block: only the last plane may be truncated
             self.block_valid.saturating_sub(bs * (ch - 1)).min(bs) / 2
         }
     }
@@ -415,26 +415,26 @@ mod tests {
     use crate::decoder::{Decoder, TrackMeta};
     use std::io::Cursor;
 
-    /// Construit un DSF minimal en memoire: 2 canaux, bloc de 8 octets/canal,
-    /// 64 echantillons DSD/canal (4 trames DoP), donnees fournies.
+    /// Builds a minimal in-memory DSF: 2 channels, 8-byte block/channel,
+    /// 64 DSD samples/channel (4 DoP frames), data provided.
     fn make_dsf(ch0: &[u8; 8], ch1: &[u8; 8]) -> Cursor<Vec<u8>> {
         let mut b = Vec::new();
         b.extend_from_slice(b"DSD ");
-        b.extend_from_slice(&28u64.to_le_bytes()); // taille chunk header
-        b.extend_from_slice(&0u64.to_le_bytes()); // taille fichier (ignore)
-        b.extend_from_slice(&80u64.to_le_bytes()); // pointeur chunk data
-                                                   // chunk fmt (52 octets dont 12 d'en-tete)
+        b.extend_from_slice(&28u64.to_le_bytes()); // chunk header size
+        b.extend_from_slice(&0u64.to_le_bytes()); // file size (ignored)
+        b.extend_from_slice(&80u64.to_le_bytes()); // data chunk pointer
+                                                   // fmt chunk (52 bytes incl. 12-byte header)
         b.extend_from_slice(b"fmt ");
         b.extend_from_slice(&52u64.to_le_bytes());
         b.extend_from_slice(&1u32.to_le_bytes()); // version
-        b.extend_from_slice(&0u32.to_le_bytes()); // format id = DSD brut
-        b.extend_from_slice(&2u32.to_le_bytes()); // type canal = stereo
-        b.extend_from_slice(&2u32.to_le_bytes()); // canaux
+        b.extend_from_slice(&0u32.to_le_bytes()); // format id = raw DSD
+        b.extend_from_slice(&2u32.to_le_bytes()); // channel type = stereo
+        b.extend_from_slice(&2u32.to_le_bytes()); // channels
         b.extend_from_slice(&2_822_400u32.to_le_bytes()); // DSD64
         b.extend_from_slice(&1u32.to_le_bytes()); // bits/sample
-        b.extend_from_slice(&64u64.to_le_bytes()); // echantillons/canal
-        b.extend_from_slice(&8u32.to_le_bytes()); // bloc/canal
-        b.extend_from_slice(&0u32.to_le_bytes()); // reserve
+        b.extend_from_slice(&64u64.to_le_bytes()); // samples/channel
+        b.extend_from_slice(&8u32.to_le_bytes()); // block/channel
+        b.extend_from_slice(&0u32.to_le_bytes()); // reserved
         assert_eq!(b.len(), 80);
         // chunk data
         b.extend_from_slice(b"data");
@@ -446,19 +446,19 @@ mod tests {
 
     #[test]
     fn dop_bits_dsf_lsb_first_inverse_les_16_bits() {
-        // DSF: octets LSB-first. Le bit le plus ancien (bit 0 du 1er octet)
-        // doit tomber dans le bit 15 du champ DoP (slot t0 = MSB du champ).
+        // DSF: bytes LSB-first. The oldest bit (bit 0 of the 1st byte)
+        // must land in bit 15 of the DoP field (slot t0 = MSB of the field).
         assert_eq!(dop_bits(0x0281, true), 0x8140);
-        // octet0 = 0x01 (seul bit0 a 1) -> il devient le bit 15 du champ.
+        // byte0 = 0x01 (only bit0 set) -> it becomes bit 15 of the field.
         assert_eq!(dop_bits(0x0001, true), 0x8000);
-        // octet1 = 0x80 (seul bit15 a 1 dans raw) -> il devient le bit 0 du champ.
+        // byte1 = 0x80 (only bit15 set in raw) -> it becomes bit 0 of the field.
         assert_eq!(dop_bits(0x8000, true), 0x0001);
     }
 
     #[test]
     fn dop_bits_dff_msb_first_echange_les_octets() {
-        // DFF: octets MSB-first -> le bit 7 du 1er octet (plus ancien) passe
-        // dans le bit 15 du champ par simple echange des octets.
+        // DFF: bytes MSB-first -> bit 7 of the 1st byte (oldest) goes
+        // into bit 15 of the field by simple byte swap.
         assert_eq!(dop_bits(0x0281, false), 0x8102);
         assert_eq!(dop_bits(0xFFFF, false), 0xFFFF);
     }
@@ -476,7 +476,7 @@ mod tests {
         let crate::decoder::ChunkData::I24Dop(v) = chunk else {
             panic!("attendu I24Dop");
         };
-        assert_eq!(v.len(), 4 * 2); // 4 trames x 2 canaux
+        assert_eq!(v.len(), 4 * 2); // 4 frames x 2 channels
         for f in 0..4usize {
             let marker = if f % 2 == 0 { 0x05 } else { 0xFA };
             for (c, plane) in [(0usize, &ch0), (1usize, &ch1)] {
@@ -486,9 +486,9 @@ mod tests {
                 assert_eq!(got, want, "trame {f} canal {c}");
             }
         }
-        // trame 0 canal 0, valeur exacte: raw=0x0281 -> champ 0x8140 (reverse_bits)
+        // frame 0 channel 0, exact value: raw=0x0281 -> field 0x8140 (reverse_bits)
         assert_eq!(v[0], (0x05 << 16) | 0x8140);
-        // trame 1 canal 0: raw=0x00FF -> champ 0xFF00 (reverse_bits)
+        // frame 1 channel 0: raw=0x00FF -> field 0xFF00 (reverse_bits)
         assert_eq!(v[2], (0xFA << 16) | 0xFF00);
     }
 

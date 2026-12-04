@@ -1,33 +1,33 @@
-//! Automix beat-matched (#120 → #121) : détection BPM embarquée (pure Rust,
-//! aucune dépendance C), planification du crossfade aligné sur le beat et
-//! tempo-stretch pitch-preserving (OLA façon WSOLA) pour rapprocher les tempos.
+//! Automix beat-matched (#120 → #121): on-board BPM detection (pure Rust,
+//! no C dependency), crossfade planning aligned on the beat and
+//! pitch-preserving tempo-stretch (WSOLA-style OLA) to bring the tempos closer.
 //!
-//! - [`estimate_bpm`] : flux d'énergie (onset) + autocorrélation, plage
+//! - [`estimate_bpm`]: energy (onset) stream + autocorrelation, range
 //!   60–200 BPM ;
-//! - [`plan_crossfade`] : durée de fondu = multiple entier de la beat de la
-//!   piste A (dans la limite `max_ms`), tempo_ratio = bpm_B / bpm_A clampé à
-//!   ±5 % (1.0 si écart < 0,5 %) ;
-//! - [`WsolaStream`] / [`wsola_stretch`] : time-stretch par overlap-add de
-//!   fenêtres non rééchantillonnées → la fréquence (hauteur) est conservée.
+//! - [`plan_crossfade`]: fade duration = whole multiple of track A's beat
+//!   (within the `max_ms` limit), tempo_ratio = bpm_B / bpm_A clamped to
+//!   ±5 % (1.0 if deviation < 0.5 %);
+//! - [`WsolaStream`] / [`wsola_stretch`]: time-stretch by overlap-add of
+//!   non-resampled windows → the frequency (pitch) is preserved.
 
-/// Plage de BPM couverte par la détection.
+/// BPM range covered by the detection.
 pub const MIN_BPM: f64 = 60.0;
 pub const MAX_BPM: f64 = 200.0;
-/// Fenêtres d'analyse pour l'estimation BPM (secondes de PCM mono analysées).
+/// Analysis windows for BPM estimation (seconds of mono PCM analyzed).
 pub const ANALYSIS_SECS: f64 = 20.0;
-/// Écart de tempo en dessous duquel on ne stretch pas (< 0,5 %).
+/// Tempo deviation below which we don't stretch (< 0.5 %).
 pub const TEMPO_EPSILON: f64 = 0.005;
-/// Tempo-stretch maximal autorisé (±5 %).
+/// Max allowed tempo-stretch (±5 %).
 pub const TEMPO_MAX_RATIO: f64 = 1.05;
 
-/// Durée d'une beat en millisecondes.
+/// Duration of one beat in milliseconds.
 pub fn beat_ms(bpm: f64) -> f64 {
     60_000.0 / bpm.clamp(MIN_BPM, MAX_BPM)
 }
 
-/// Estimation du BPM par enveloppe d'énergie + autocorrélation du flux
-/// d'onset. `samples` = PCM mono (ou interleaved, on moyenne les canaux via
-/// l'enveloppe). Retourne None si pas assez d'audio.
+/// BPM estimation via energy envelope + autocorrelation of the onset
+/// stream. `samples` = mono PCM (or interleaved, we average the channels via
+/// the envelope). Returns None if not enough audio.
 pub fn estimate_bpm(samples: &[f32], rate: u32) -> Option<f64> {
     if rate == 0 || samples.len() < rate as usize {
         return None;
@@ -44,14 +44,14 @@ pub fn estimate_bpm(samples: &[f32], rate: u32) -> Option<f64> {
     if env.len() < 32 {
         return None;
     }
-    // flux d'onset : différences positives de l'enveloppe
+    // onset stream: positive differences of the envelope
     let mut flux: Vec<f32> = Vec::with_capacity(env.len());
     let mut prev = env[0];
     for &e in &env[1..] {
         flux.push((e - prev).max(0.0));
         prev = e;
     }
-    let fps = rate as f64 / hop as f64; // enveloppes par seconde
+    let fps = rate as f64 / hop as f64; // envelopes per second
     let min_lag = ((fps * 60.0 / MAX_BPM) as usize).max(2);
     let max_lag = ((fps * 60.0 / MIN_BPM) as usize).min(flux.len() / 2);
     if max_lag <= min_lag {
@@ -73,7 +73,7 @@ pub fn estimate_bpm(samples: &[f32], rate: u32) -> Option<f64> {
     if best <= 0.0 {
         return None;
     }
-    // interpolation parabolique autour du pic
+    // parabolic interpolation around the peak
     let lag = if best_lag > min_lag && best_lag < max_lag {
         let y0 = {
             let mut s = 0.0f64;
@@ -102,17 +102,17 @@ pub fn estimate_bpm(samples: &[f32], rate: u32) -> Option<f64> {
     Some(bpm.clamp(MIN_BPM, MAX_BPM))
 }
 
-/// Plan de transition Automix entre deux pistes.
+/// Automix transition plan between two tracks.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CrossfadePlan {
-    /// Durée du fondu en ms (multiple entier de la beat de A, ≤ max_ms).
+    /// Fade duration in ms (whole multiple of A's beat, ≤ max_ms).
     pub xf_ms: u64,
-    /// Facteur de stretch à appliquer à B (bpm_B / bpm_A, clampé ±5 %).
+    /// Stretch factor to apply to B (bpm_B / bpm_A, clamped ±5 %).
     pub tempo_ratio: f64,
 }
 
-/// Calcule le crossfade beat-matched : durée = plus grand multiple entier de
-/// la beat de A qui tient dans `max_ms` ; tempo_ratio = bpm_B/bpm_A clampé.
+/// Computes the beat-matched crossfade: duration = largest whole multiple of
+/// A's beat that fits in `max_ms`; tempo_ratio = bpm_B/bpm_A clamped.
 pub fn plan_crossfade(bpm_a: f64, bpm_b: f64, max_ms: u64) -> CrossfadePlan {
     let max_ms = max_ms.min(12_000);
     let ba = bpm_a.clamp(MIN_BPM, MAX_BPM);
@@ -129,14 +129,14 @@ pub fn plan_crossfade(bpm_a: f64, bpm_b: f64, max_ms: u64) -> CrossfadePlan {
     CrossfadePlan { xf_ms, tempo_ratio }
 }
 
-/// Fenêtre de Hann : avec hop = win/2 la somme des fenêtres chevauchées vaut
-/// exactement 1 (COLA), donc ratio 1.0 = signal inchangé en régime permanent.
+/// Hann window: with hop = win/2 the sum of the overlapping windows is
+/// exactly 1 (COLA), so ratio 1.0 = unchanged signal in steady state.
 fn hann(i: usize, win: usize) -> f32 {
     0.5 * (1.0 - (2.0 * std::f32::consts::PI * i as f32 / win as f32).cos())
 }
 
-/// Time-stretcher streaming pitch-preserving (OLA de fenêtres non
-/// rééchantillonnées). `ratio > 1` = sortie plus longue (tempo ralenti).
+/// Streaming pitch-preserving time-stretcher (OLA of non-resampled
+/// windows). `ratio > 1` = longer output (tempo slowed down).
 pub struct WsolaStream {
     win: usize,
     hop_in: usize,
@@ -169,7 +169,7 @@ impl WsolaStream {
         self.input.extend_from_slice(samples);
     }
 
-    /// Produit la sortie OLA tant qu'une fenêtre complète est disponible.
+    /// Produces the OLA output as long as a full window is available.
     fn produce(&mut self) {
         while self.in_pos + self.win <= self.input.len() {
             let base = self.out_write_f as usize;
@@ -182,7 +182,7 @@ impl WsolaStream {
             self.out_write_f += self.hop_out_f;
             self.in_pos += self.hop_in;
         }
-        // compaction périodique
+        // periodic compaction
         if self.out_read > (1 << 16) {
             self.out.drain(..self.out_read);
             self.out_write_f -= self.out_read as f64;
@@ -194,8 +194,8 @@ impl WsolaStream {
         }
     }
 
-    /// Retourne jusqu'à `n` échantillons de sortie (peut être moins si pas
-    /// assez d'entrée bufferisée).
+    /// Returns up to `n` output samples (may be fewer if not
+    /// enough input is buffered).
     pub fn pull(&mut self, n: usize) -> Vec<f32> {
         self.produce();
         let avail = self.out.len().saturating_sub(self.out_read);
@@ -206,14 +206,14 @@ impl WsolaStream {
     }
 }
 
-/// Time-stretch hors-ligne d'un buffer complet (test + pré-calcul).
+/// Offline time-stretch of a full buffer (test + pre-computation).
 pub fn wsola_stretch(input: &[f32], ratio: f64) -> Vec<f32> {
     if (ratio - 1.0).abs() < 1e-9 {
         return input.to_vec();
     }
     let mut s = WsolaStream::new(ratio);
     s.push(input);
-    // pad de fin pour vider les dernières fenêtres
+    // end pad to flush the last windows
     let pad = s.win * 2;
     s.push(&vec![0.0f32; pad]);
     let mut out = Vec::new();
@@ -224,7 +224,7 @@ pub fn wsola_stretch(input: &[f32], ratio: f64) -> Vec<f32> {
         }
         out.extend_from_slice(&c);
     }
-    // tronque à la durée cible (le pad de fin et la latence OLA dépassent)
+    // trims to the target duration (the end pad and the OLA latency exceed it)
     let target = (input.len() as f64 * ratio) as usize;
     if out.len() > target {
         out.truncate(target);
@@ -236,7 +236,7 @@ pub fn wsola_stretch(input: &[f32], ratio: f64) -> Vec<f32> {
 mod tests {
     use super::*;
 
-    /// Piste synthétique : impulsions toutes les `beat` secondes (click track).
+    /// Synthetic track: pulses every `beat` seconds (click track).
     fn click_track(rate: u32, bpm: f64, secs: f64) -> Vec<f32> {
         let n = (rate as f64 * secs) as usize;
         let mut v = vec![0.0f32; n];
@@ -281,12 +281,12 @@ mod tests {
         // 90 BPM -> beat 666.67 ms ; max 2000 -> 3 beats = 2000 ms
         let p = plan_crossfade(90.0, 90.0, 2000);
         assert_eq!(p.xf_ms, 2000);
-        // tempo clampé à ±5 %
+        // tempo clamped to ±5 %
         let p = plan_crossfade(120.0, 240.0, 4000);
         assert!((p.tempo_ratio - 1.05).abs() < 1e-9);
         let p = plan_crossfade(120.0, 60.0, 4000);
         assert!((p.tempo_ratio - 1.0 / 1.05).abs() < 1e-9);
-        // écart < 0.5 % -> pas de stretch
+        // deviation < 0.5 % -> no stretch
         let p = plan_crossfade(120.0, 120.4, 4000);
         assert_eq!(p.tempo_ratio, 1.0);
         // cap 12 s
@@ -301,8 +301,8 @@ mod tests {
             .collect()
     }
 
-    /// Fréquence via fronts montants d'un trigger de Schmitt (hystérésis) :
-    /// insensible au ripple d'amplitude de l'overlap-add. Médiane des périodes.
+    /// Frequency via rising edges of a Schmitt trigger (hysteresis):
+    /// insensitive to the amplitude ripple of the overlap-add. Median of the periods.
     fn schmitt_freq(v: &[f32], rate: u32) -> f64 {
         let peak = v.iter().fold(0.0f32, |m, &x| m.max(x.abs()));
         let h = peak * 0.3;
@@ -331,7 +331,7 @@ mod tests {
         let s = sine(rate, 440.0, 2.0);
         for ratio in [1.05, 0.95] {
             let out = wsola_stretch(&s, ratio);
-            // durée attendue = duree * ratio (± 2 %)
+            // expected duration = duration * ratio (± 2 %)
             let expected = s.len() as f64 * ratio;
             assert!(
                 (out.len() as f64 - expected).abs() / expected < 0.02,
@@ -339,7 +339,7 @@ mod tests {
                 out.len(),
                 expected as usize
             );
-            // fréquence mesurée au milieu (régime permanent) : ± 1 %
+            // frequency measured in the middle (steady state): ± 1 %
             let mid = &out[out.len() / 4..3 * out.len() / 4];
             let f = schmitt_freq(mid, rate);
             assert!(
