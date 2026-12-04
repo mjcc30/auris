@@ -6,6 +6,13 @@ session). Thus, even if the session is lost (compaction, crash, new
 session opened elsewhere), the project state is recovered with `git pull` + this
 file — without relying on the agent's memory.
 
+## State as of 2026-12-04 (night) — main = `50ec6c3`
+
+- Merged #278 (`50ec6c3`): all French comment lines in auris-sources translated to English; comment-lang ratchet 1779 -> 1585 (`lint-comments-en.py --write` regenerated the baseline). All checks green (fmt/clippy/tests/doc/lint).
+- mutrun5 was killed mid-run (sources done 14:33 UTC, player partial). mutrun6 relaunched for auris-player + auris-web only (`/c/tmp/mutrun/log6.txt`); main-checkout crates restored with `git checkout -- crates/`. When mutrun6 finishes: regenerate `tools/mutants-baseline.json` via `tools/mutants-ratchet.py --out ... --write` with ALL crate out dirs, then commit.
+- Next: #258 continues — auris-player comments EN in progress in wt-main (branch refactor/player-comments-en-258, child agent), then auris-web, auris, auris-library, auris-plugins, auris-updater. All git ops in wt-main; .vibe memory tools from the main checkout only.
+- Open PRs: none besides in-flight. Remotes origin + gitlab both at `50ec6c3`.
+
 ## State as of 2026-12-04 (evening) — main = `fcad781`
 
 - All pending PRs merged: #270 (`a1205e9`, #246 done), #274 (`82e5075`, #248 radios selection parallel 4.3 s -> ~1.7 s cold), #269 (`f950629`, #245 done), #273 (`89af905`, #249 done), #277 (`fcad781`, #248 remote browse listings cached 60 s in-memory for Archive/Deezer/Jamendo/Qobuz/Tidal/Youtube; local/USB/SMB/HTTP uncached; invalidated on source remove). Verified live: deezer root 0.68 s cold -> 4 ms warm, archive/popular 3.7 s -> 6 ms warm.
