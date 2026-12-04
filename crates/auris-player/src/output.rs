@@ -1,10 +1,10 @@
-//! Sortie audio cross-plateforme via cpal:
+//! Cross-platform audio output via cpal:
 //! ALSA (Raspberry Pi / Linux), CoreAudio (macOS), WASAPI (Windows).
 //!
-//! - PCM: on pousse du f32 (cpal convertit vers le format du DAC).
-//! - DSD: on pousse des trames DoP 24 bits vers un flux I24 (ou I32 decale),
-//!   ce qui delivre le DSD natif (jusqu'au DSD256) sur les DAC compatibles DoP.
-//! - Aucun re-echantillonnage: la cadence du flux = cadence requise par la piste.
+//! - PCM: we push f32 (cpal converts to the DAC's format).
+//! - DSD: we push 24-bit DoP frames to an I24 (or shifted I32) stream,
+//!   which delivers native DSD (up to DSD256) to DoP-compatible DACs.
+//! - No resampling: the stream rate = the rate required by the track.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::Arc;
@@ -27,12 +27,12 @@ pub type SharedRb = Arc<HeapRb<Chunk>>;
 pub type Prod = HeapProd<Chunk>;
 pub type Cons = HeapCons<Chunk>;
 
-/// Cree l'anneau producteur/consommateur partage entre le worker et le callback cpal.
+/// Creates the producer/consumer ring shared between the worker and the cpal callback.
 pub fn make_ring(capacity_chunks: usize) -> (Prod, Cons) {
     Arc::new(HeapRb::<Chunk>::new(capacity_chunks)).split()
 }
 
-/// Paramètres partagés entre le callback cpal et le thread WASAPI exclusif.
+/// Settings shared between the cpal callback and the exclusive WASAPI thread.
 pub struct RenderParams {
     pub volume: Arc<AtomicU8>,
     pub muted: Arc<AtomicBool>,
@@ -44,15 +44,15 @@ pub struct RenderParams {
     pub out_mode: Arc<AtomicU8>,
     pub browser_tx: broadcast::Sender<BrowserFrame>,
     pub eq: Arc<std::sync::RwLock<EqConfig>>,
-    /// Karaoké « Sing » (#119) : réduction du mid stéréo, bypass si désactivé.
+    /// Karaoke "Sing" (#119): stereo mid reduction, bypass if disabled.
     pub karaoke: Arc<std::sync::RwLock<KaraokeCfg>>,
 }
 
-/// Remplit `data` (taille = trames * canaux de sortie) à partir de l'anneau de
-/// chunks : conversion f32/DoP -> T, EQ paramétrique, gain, adaptation de
-/// canaux, forward « Jouer ici » vers le navigateur. Retourne le nombre de
-/// trames écrites (underrun -> silence, mais `data` est toujours rempli).
-/// Partagé entre le callback cpal (mode partagé) et le worker WASAPI exclusif.
+/// Fills `data` (size = frames * output channels) from the ring of
+/// chunks: f32/DoP -> T conversion, parametric EQ, gain, channel
+/// adaptation, "Play here" forward to the browser. Returns the number of
+/// frames written (underrun -> silence, but `data` is always filled).
+/// Shared between the cpal callback (shared mode) and the exclusive WASAPI worker.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_samples<T: WriteOut>(
     data: &mut [T],
@@ -106,8 +106,8 @@ pub(crate) fn render_samples<T: WriteOut>(
                             break;
                         }
                         let ic = oc.min(src_channels - 1);
-                        // Karaoké (#119) : atténue le mid stéréo (voix centrée)
-                        // avant l'EQ ; bypass bit-exact si désactivé.
+                        // Karaoke (#119): attenuates the stereo mid (centered vocals)
+                        // before the EQ; bit-exact bypass if disabled.
                         let raw = v[f * src_channels + ic];
                         let s_in = if karaoke_cfg.enabled && src_channels >= 2 {
                             let (kl, kr) = reduce_vocals(
@@ -125,7 +125,7 @@ pub(crate) fn render_samples<T: WriteOut>(
                         } else {
                             raw
                         };
-                        // EQ paramétrique avant le gain de volume
+                        // Parametric EQ before the volume gain
                         let s = eq_proc.process(&eq_cfg, eq_rate, src_channels, ic, s_in);
                         data[i] = T::from_f32(s, gain);
                         i += 1;
@@ -158,14 +158,14 @@ pub(crate) fn render_samples<T: WriteOut>(
             *stash = None;
         }
     }
-    // « Jouer ici » : on forward le PCM post-gain au navigateur, et la sortie
-    // locale reçoit du silence.
+    // "Play here": we forward the post-gain PCM to the browser, and the local
+    // output gets silence.
     if forward_browser && out_mode.load(Ordering::Relaxed) == 1 {
         let mut v: Vec<f32> = Vec::with_capacity(data.len());
         for s in data.iter() {
             v.push(s.to_f32());
         }
-        // send() est non bloquant; Err si aucun client connecté.
+        // send() is non-blocking; Err if no client is connected.
         let _ = browser_tx.send(BrowserFrame::Pcm(v.into()));
         for s in data.iter_mut() {
             *s = T::zero();
@@ -175,21 +175,21 @@ pub(crate) fn render_samples<T: WriteOut>(
     frames_written
 }
 
-/// Conversion d'un echantillon vers le type de sortie (cpal ou WASAPI exclusif).
+/// Converts a sample to the output type (cpal or exclusive WASAPI).
 pub(crate) trait WriteOut: SizedSample + Send + 'static {
     fn from_f32(v: f32, gain: f32) -> Self;
-    /// Conversion inverse (pour le flux navigateur) : échantillon normalisé [-1, 1].
+    /// Reverse conversion (for the browser stream): normalized sample [-1, 1].
     fn to_f32(self) -> f32;
-    /// v = mot 24 bits DoP (marqueur dans l'octet haut, 16 bits DSD en bas).
-    /// **Bit-perfect** : le gain ne s'applique JAMAIS a un flux DoP (spec DoP:
-    /// rien ne doit alterer les trames en transit) — le mot 24 bits est
-    /// transmis tel quel, quel que soit `gain`.
+    /// v = 24-bit DoP word (marker in the high byte, 16 DSD bits in the low ones).
+    /// **Bit-perfect**: the gain NEVER applies to a DoP stream (DoP spec:
+    /// nothing must alter the frames in transit) — the 24-bit word is
+    /// transmitted as-is, whatever `gain` is.
     fn from_dop24(v: i32, gain: f32) -> Self;
     fn zero() -> Self;
-    /// Sérialise l'échantillon en little-endian dans `out`.
-    /// `packed24` = conteneur 24 bits « packed » 3 octets (on écrit les 3 octets
-    /// hauts d'un i32 24-in-32).
-    // utilisé par le chemin WASAPI exclusif (Windows) et les tests Windows
+    /// Serializes the sample to little-endian in `out`.
+    /// `packed24` = "packed" 24-bit container, 3 bytes (we write the 3 high bytes
+    /// of a 24-in-32 i32).
+    // used by the exclusive WASAPI path (Windows) and the Windows tests
     #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
     fn push_le(self, out: &mut Vec<u8>, packed24: bool);
 }
@@ -202,7 +202,7 @@ impl WriteOut for f32 {
         self
     }
     fn from_dop24(_v: i32, _gain: f32) -> Self {
-        // un conteneur float ne peut pas porter de DoP : silence
+        // a float container cannot carry DoP: silence
         0.0
     }
     fn zero() -> Self {
@@ -220,8 +220,8 @@ impl WriteOut for i16 {
         self as f32 / i16::MAX as f32
     }
     fn from_dop24(v: i32, _gain: f32) -> Self {
-        // conteneur 16 bits : le DoP 24 bits n'y tient pas, on garde le motif
-        // (marqueur dans l'octet haut) sans toucher aux donnees.
+        // 16-bit container: the 24-bit DoP does not fit, we keep the pattern
+        // (marker in the high byte) without touching the data.
         (v >> 8) as i16
     }
     fn zero() -> Self {
@@ -239,8 +239,8 @@ impl WriteOut for i32 {
         (v * gain * i32::MAX as f32) as i32
     }
     fn from_dop24(v: i32, _gain: f32) -> Self {
-        // 24-in-32 : le mot DoP 24 bits est aligne sur les bits forts du
-        // conteneur 32 bits, tel quel (bit-perfect).
+        // 24-in-32: the 24-bit DoP word is aligned on the high bits of the
+        // 32-bit container, as-is (bit-perfect).
         v << 8
     }
     fn zero() -> Self {
@@ -249,7 +249,7 @@ impl WriteOut for i32 {
     fn push_le(self, out: &mut Vec<u8>, packed24: bool) {
         let b = self.to_le_bytes();
         if packed24 {
-            // 24 bits packed = les 3 octets hauts du mot 32 bits
+            // 24-bit packed = the 3 high bytes of the 32-bit word
             out.extend_from_slice(&b[1..4]);
         } else {
             out.extend_from_slice(&b);
@@ -264,7 +264,7 @@ impl WriteOut for I24 {
         I24::new_unchecked((v * gain * 8_388_607.0) as i32)
     }
     fn from_dop24(v: i32, _gain: f32) -> Self {
-        // le mot 24 bits DoP tel quel, dans les 24 bits bas du I24
+        // the 24-bit DoP word as-is, in the low 24 bits of the I24
         I24::new_unchecked(v)
     }
     fn zero() -> Self {
@@ -280,18 +280,18 @@ impl WriteOut for I24 {
     }
 }
 
-/// Nom d'un peripherique cpal 0.18 (via sa description).
+/// Name of a cpal 0.18 device (via its description).
 fn dev_name(d: &Device) -> Option<String> {
     d.description().ok().map(|desc| desc.name().to_string())
 }
 
-/// Valide le nom de peripherique demande contre la liste des peripheriques
-/// visibles (`AudioOutput::devices`).
+/// Validates the requested device name against the list of devices
+/// visible (`AudioOutput::devices`).
 ///
-/// - `None` ou chaîne vide -> `Ok(None)` = peripherique par defaut.
-/// - `Some(n)` present dans la liste -> `Ok(Some(n))`.
-/// - sinon -> `Err(DeviceNotFound)` avec la liste des noms disponibles, pour
-///   eviter d'ecrire un nom invalide dans la config persistee.
+/// - `None` or empty string -> `Ok(None)` = default device.
+/// - `Some(n)` present in the list -> `Ok(Some(n))`.
+/// - otherwise -> `Err(DeviceNotFound)` with the list of available names, to
+///   avoid writing an invalid name into the persisted config.
 pub fn resolve_device_name(
     available: &[AudioDeviceInfo],
     want: Option<&str>,
@@ -315,40 +315,40 @@ pub fn resolve_device_name(
     }
 }
 
-/// Reste d'un chunk non encore consomme (le buffer cpal peut etre plus petit qu'un chunk).
+/// Remainder of a chunk not yet consumed (the cpal buffer may be smaller than a chunk).
 pub(crate) enum Stash {
     F32(Vec<f32>, usize),
     Dop(Vec<i32>, usize),
 }
 
 pub struct AudioOutput {
-    /// `None` = sortie « navigateur uniquement » (aucun périphérique cpal),
-    /// ou pipe CamillaDSP (`pipe` renseigné).
+    /// `None` = "browser only" output (no cpal device),
+    /// or CamillaDSP pipe (`pipe` set).
     device: Option<Device>,
     device_name: String,
-    /// Pipe nommé (FIFO) cible quand le flux est délégué à CamillaDSP en mode
-    /// « pipe » (#82) : le PCM f32le brut y est écrit, lu par la capture
-    /// `File`/`RawFile` de CamillaDSP.
+    /// Named pipe (FIFO) target when the stream is delegated to CamillaDSP in
+    /// "pipe" mode (#82): the raw f32le PCM is written there, read by the
+    /// `File`/`RawFile` capture of CamillaDSP.
     pipe: Option<std::path::PathBuf>,
     stream: Option<Stream>,
     drain_stop: Option<Arc<AtomicBool>>,
     drain: Option<std::thread::JoinHandle<()>>,
     paused: Arc<AtomicBool>,
-    /// Porteuse DoP du dernier flux DSD joué (Some(rate) si flux DoP).
+    /// DoP carrier of the last DSD stream played (Some(rate) if DoP stream).
     dop_carrier: Option<u32>,
-    /// Mode WASAPI exclusif demandé (Windows) — bit-perfect, repli cpal sinon.
+    /// Exclusive WASAPI mode requested (Windows) — bit-perfect, cpal fallback otherwise.
     exclusive: bool,
-    /// Flux WASAPI exclusif actif (si ouvert avec succès).
+    /// Exclusive WASAPI stream active (if opened successfully).
     exclusive_stream: Option<crate::wasapi_exclusive::ExclusiveStream>,
-    /// Backend réellement utilisé pour le dernier flux : "cpal", "exclusif", "navigateur", "pipe".
+    /// Backend actually used for the last stream: "cpal", "exclusive", "browser", "pipe".
     backend: &'static str,
 }
 
 impl AudioOutput {
-    /// Liste les peripheriques de sortie (DAC) de TOUS les hosts cpal
-    /// (WASAPI + autres sous Windows, ALSA + autres sous Linux...), sans
-    /// doublons: un DAC USB branche apres le demarrage apparait ainsi dans
-    /// la liste meme s'il n'etait pas present au lancement.
+    /// Lists the output devices (DACs) of ALL cpal hosts
+    /// (WASAPI + others on Windows, ALSA + others on Linux...), without
+    /// duplicates: a USB DAC plugged in after startup thus appears in
+    /// the list even if it was not present at launch.
     pub fn devices() -> Vec<AudioDeviceInfo> {
         let mut out: Vec<AudioDeviceInfo> = Vec::new();
         let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
@@ -402,9 +402,9 @@ impl AudioOutput {
     }
 
     pub fn new(device_name: Option<&str>) -> Result<Self> {
-        // Valide le nom demande contre la liste visible (tous hosts), puis
-        // retrouve le Device cpal correspondant dans n'importe quel host :
-        // un DAC liste ne doit jamais etre "introuvable" a l'ouverture.
+        // Validate the requested name against the visible list (all hosts), then
+        // find the corresponding cpal Device in any host:
+        // a listed DAC must never be "not found" at open time.
         let wanted = resolve_device_name(&Self::devices(), device_name)?;
         let device = match &wanted {
             Some(n) => {
@@ -427,7 +427,7 @@ impl AudioOutput {
                 found.ok_or_else(|| AurisError::DeviceNotFound(n.clone()))?
             }
             None => {
-                // peripherique par defaut du premier host qui en a un
+                // default device of the first host that has one
                 let mut def = None;
                 for host_id in cpal::ALL_HOSTS {
                     let Ok(host) = cpal::host_from_id(*host_id) else {
@@ -457,10 +457,10 @@ impl AudioOutput {
         })
     }
 
-    /// Sortie « navigateur uniquement » (Jouer ici) utilisee quand aucun
-    /// peripherique audio local n'est disponible (ex: binaire WSL sans DAC
-    /// visible): le PCM post-gain est forwardé au navigateur via WebSocket,
-    /// sans passer par cpal.
+    /// "Browser only" output (Play here) used when no
+    /// local audio device is available (e.g. WSL binary without a DAC
+    /// visible): the post-gain PCM is forwarded to the browser via WebSocket,
+    /// without going through cpal.
     pub fn browser_only(name: &str) -> Self {
         AudioOutput {
             device: None,
@@ -477,9 +477,9 @@ impl AudioOutput {
         }
     }
 
-    /// Sortie « pipe » vers CamillaDSP (#82, mode pipe) : aucun périphérique
-    /// cpal, le PCM f32le brut est écrit dans le FIFO `path` (lu par la capture
-    /// `File`/`RawFile` de CamillaDSP, même cadence/canaux que le flux).
+    /// "pipe" output to CamillaDSP (#82, pipe mode): no cpal device,
+    /// the raw f32le PCM is written to the FIFO `path` (read by the
+    /// `File`/`RawFile` capture of CamillaDSP, same rate/channels as the stream).
     pub fn pipe(path: &str) -> Self {
         AudioOutput {
             device: None,
@@ -500,24 +500,24 @@ impl AudioOutput {
         &self.device_name
     }
 
-    /// True si un vrai peripherique cpal est attache (false = navigateur seul).
+    /// True if a real cpal device is attached (false = browser only).
     pub fn has_device(&self) -> bool {
         self.device.is_some()
     }
 
-    /// Active/désactive le mode WASAPI exclusif (Windows, bit-perfect).
-    /// Pris en compte au prochain `build_stream`.
+    /// Enables/disables exclusive WASAPI mode (Windows, bit-perfect).
+    /// Applied at the next `build_stream`.
     pub fn set_exclusive(&mut self, on: bool) {
         self.exclusive = on;
     }
 
-    /// Backend utilisé pour le dernier flux construit.
+    /// Backend used for the last built stream.
     pub fn backend(&self) -> &'static str {
         self.backend
     }
 
-    /// True si le flux WASAPI exclusif a été invalidé définitivement (device
-    /// débranché / repris par une autre application) et son worker arrêté.
+    /// True if the exclusive WASAPI stream was definitively invalidated (device
+    /// unplugged / taken over by another application) and its worker stopped.
     pub fn exclusive_dead(&self) -> bool {
         self.exclusive_stream
             .as_ref()
@@ -534,7 +534,7 @@ impl AudioOutput {
         }
     }
 
-    /// Construit (et remplace) le flux de sortie pour un spec donne.
+    /// Builds (and replaces) the output stream for a given spec.
     #[allow(clippy::too_many_arguments)]
     #[cfg_attr(not(target_os = "windows"), allow(unused_mut))]
     pub fn build_stream(
@@ -548,28 +548,28 @@ impl AudioOutput {
         max_volume: Arc<AtomicU8>,
         curve: Arc<AtomicU8>,
         vol_mode: Arc<AtomicU8>,
-        // 0 = DAC local, 1 = « Jouer ici » (PCM vers le navigateur, DAC muet).
+        // 0 = local DAC, 1 = "Play here" (PCM to the browser, DAC muted).
         out_mode: Arc<AtomicU8>,
         browser_tx: broadcast::Sender<BrowserFrame>,
-        // égaliseur paramétrique (config poussée à chaud, reconstruit si version change)
+        // parametric EQ (config pushed hot, rebuilt if the version changes)
         eq: Arc<std::sync::RwLock<EqConfig>>,
         karaoke: Arc<std::sync::RwLock<KaraokeCfg>>,
     ) -> Result<()> {
-        self.stream = None; // stoppe l'ancien flux
-                            // Libère aussi l'ancien flux WASAPI exclusif : tant qu'il tourne, il
-                            // tient l'endpoint en EXCLUSIF et le nouveau Initialize échouerait
-                            // (AUDCLNT_E_DEVICE_IN_USE). Drop -> Stop + join du worker.
+        self.stream = None; // stops the old stream
+                            // Also releases the old exclusive WASAPI stream: as long as it runs, it
+                            // holds the endpoint in EXCLUSIVE and the new Initialize would fail
+                            // (AUDCLNT_E_DEVICE_IN_USE). Drop -> Stop + join of the worker.
         self.exclusive_stream = None;
         self.stop_drain();
         if let Some(pipe) = self.pipe.clone() {
-            // Délégation CamillaDSP en mode pipe (#82) : PCM f32le brut -> FIFO.
+            // CamillaDSP delegation in pipe mode (#82): raw f32le PCM -> FIFO.
             return self.build_pipe_stream(
                 spec, cons, volume, muted, frames_out, gen, max_volume, curve, vol_mode, eq,
                 karaoke, &pipe,
             );
         }
         if self.device.is_none() {
-            // Pas de peripherique cpal: flux « Jouer ici » vers le navigateur.
+            // No cpal device: "Play here" stream to the browser.
             return self.build_browser_stream(
                 spec, cons, volume, muted, frames_out, gen, max_volume, curve, vol_mode, out_mode,
                 browser_tx, eq, karaoke,
@@ -577,10 +577,10 @@ impl AudioOutput {
         }
         let device = self.device.as_ref().unwrap();
 
-        // Mode WASAPI EXCLUSIF (Windows) : bit-perfect — le DAC reçoit le flux
-        // natif (PCM ou DoP à la porteuse) sans moteur audio intermédiaire.
-        // Si le device refuse tout format en exclusif, on rend le Cons et on
-        // retombe sur le chemin cpal partagé ci-dessous.
+        // EXCLUSIVE WASAPI mode (Windows): bit-perfect — the DAC receives the stream
+        // natively (PCM or DoP at the carrier) without an intermediate audio engine.
+        // If the device refuses every format in exclusive mode, we give back control and
+        // fall back to the shared cpal path below.
         #[cfg(target_os = "windows")]
         if self.exclusive {
             let params = RenderParams {
@@ -610,10 +610,10 @@ impl AudioOutput {
             }
         }
         self.dop_carrier = spec.is_dsd_dop.then_some(spec.rate);
-        // DoP sous Windows: le moteur WASAPI (mode partagé de cpal) ne laisse
-        // passer le flux au DAC que s'il est au « mix format » du device — on
-        // écrit le Default Format en PCM 24 bits à la porteuse DoP (sinon les
-        // marqueurs DoP sont rééchantillonnés et détruits avant le DAC).
+        // DoP on Windows: the WASAPI engine (cpal shared mode) only lets
+        // the stream through to the DAC if it is at the device's "mix format" — we
+        // write the Default Format as 24-bit PCM at the DoP carrier (otherwise the
+        // DoP markers are resampled and destroyed before the DAC).
         #[cfg(target_os = "windows")]
         if spec.is_dsd_dop {
             match crate::wasapi_dop::ensure_dop_carrier(Some(&self.device_name), spec.rate) {
@@ -652,7 +652,7 @@ impl AudioOutput {
         } else {
             &[SampleFormat::F32, SampleFormat::I32, SampleFormat::I16]
         };
-        // 1) config exacte: canaux + cadence + format prefere
+        // 1) exact config: channels + rate + preferred format
         let mut chosen: Option<SupportedStreamConfigRange> = None;
         'outer: for fmt in want_formats {
             for c in &configs {
@@ -666,7 +666,7 @@ impl AudioOutput {
                 }
             }
         }
-        // 2) sinon: cadence ok, canaux differents (adaptation de canaux dans le callback)
+        // 2) otherwise: rate ok, different channels (channel adaptation in the callback)
         if chosen.is_none() {
             'outer2: for fmt in want_formats {
                 for c in &configs {
@@ -699,9 +699,9 @@ impl AudioOutput {
             buffer_size: BufferSize::Default,
         };
         let src_channels = spec.channels as usize;
-        // cadence copiée pour le callback 'static (l'EQ dépend de la cadence)
+        // rate copied for the 'static callback (the EQ depends on the rate)
         let eq_rate = spec.rate;
-        // Le flux navigateur ne transporte que du PCM f32 (pas de trames DoP).
+        // The browser stream only carries f32 PCM (no DoP frames).
         let forward_browser = !spec.is_dsd_dop;
 
         macro_rules! start {
@@ -718,10 +718,10 @@ impl AudioOutput {
                 let eq = eq.clone();
                 let karaoke = karaoke.clone();
                 let mut cons = cons;
-                // stash persistant entre les appels du callback: un chunk plus gros
-                // que le buffer cpal est consomme sur plusieurs appels.
+                // persistent stash between callback invocations: a chunk bigger
+                // than the cpal buffer is consumed over several calls.
                 let mut stash: Option<Stash> = None;
-                // EQ paramétrique : la chaîne est reconstruite à chaud si la config change.
+                // Parametric EQ: the chain is rebuilt hot if the config changes.
                 let mut eq_proc = EqProcessor::new();
                 let stream = device
                     .build_output_stream::<$t, _, _>(
@@ -780,10 +780,10 @@ impl AudioOutput {
         Ok(())
     }
 
-    /// Flux « navigateur uniquement »: un thread drain l'anneau a cadence
-    /// temps reel, applique EQ + gain, et forward le PCM f32 au navigateur.
-    /// Le thread est rythme sur l'horloge reelle pour ne pas inonder le
-    /// buffer du navigateur.
+    /// "Browser only" stream: a thread drains the ring at real-time rate,
+    /// applies EQ + gain, and forwards the f32 PCM to the browser.
+    /// The thread is paced on the real clock so as not to flood the
+    /// browser's buffer.
     #[allow(clippy::too_many_arguments)]
     fn build_browser_stream(
         &mut self,
@@ -803,7 +803,7 @@ impl AudioOutput {
     ) -> Result<()> {
         let src_channels = spec.channels as usize;
         let rate = spec.rate.max(1);
-        // Le flux navigateur ne transporte que du PCM f32 (pas de trames DoP).
+        // The browser stream only carries f32 PCM (no DoP frames).
         let forward_pcm = !spec.is_dsd_dop;
         let stop = Arc::new(AtomicBool::new(false));
         let stop2 = stop.clone();
@@ -874,10 +874,10 @@ impl AudioOutput {
                                             pcm.push(s * gain);
                                         }
                                     }
-                                    // send() non bloquant; Err si aucun client.
+                                    // non-blocking send(); Err if no client.
                                     let _ = browser_tx.send(BrowserFrame::Pcm(pcm.into()));
                                 }
-                                // ChunkData::I24Dop: consomme sans forwarder.
+                                // ChunkData::I24Dop: consumed without forwarding.
                             }
                             sent += frames;
                             let target = start
@@ -898,11 +898,11 @@ impl AudioOutput {
         Ok(())
     }
 
-    /// Flux « pipe » vers CamillaDSP (#82) : un thread drain l'anneau, applique
-    /// EQ + gain, et écrit le PCM f32le brut dans le FIFO. L'écriture bloque
-    /// quand le FIFO est plein — c'est CamillaDSP (lecteur) qui donne la
-    /// cadence. Les trames DoP ne sont pas écrivables dans un pipe PCM brut :
-    /// on écrit du silence de même durée pour garder l'horloge.
+    /// "pipe" stream to CamillaDSP (#82): a thread drains the ring, applies
+    /// EQ + gain, and writes the raw f32le PCM into the FIFO. The write blocks
+    /// when the FIFO is full — it is CamillaDSP (the reader) that sets the
+    /// rate. DoP frames cannot be written to a raw PCM pipe:
+    /// we write silence of the same duration to keep the clock.
     #[allow(clippy::too_many_arguments)]
     fn build_pipe_stream(
         &mut self,
@@ -929,8 +929,8 @@ impl AudioOutput {
         let handle = std::thread::Builder::new()
             .name("auris-pipe".into())
             .spawn(move || {
-                // Ouverture en écriture : bloque jusqu'à ce que CamillaDSP ouvre
-                // le FIFO en lecture (ou échoue si le chemin n'est pas un FIFO).
+                // Open for writing: blocks until CamillaDSP opens
+                // the FIFO for reading (or fails if the path is not a FIFO).
                 let mut file = match std::fs::OpenOptions::new().write(true).open(&pipe) {
                     Ok(f) => f,
                     Err(e) => {
@@ -997,7 +997,7 @@ impl AudioOutput {
                                         bytes.extend_from_slice(&s.to_le_bytes());
                                     }
                                     if file.write_all(&bytes).is_err() {
-                                        break; // lecteur fermé
+                                        break; // reader closed
                                     }
                                 }
                                 ChunkData::I24Dop(_) => {
@@ -1015,7 +1015,7 @@ impl AudioOutput {
                                 }
                             }
                         }
-                        Some(_) => continue, // génération périmée (seek)
+                        Some(_) => continue, // stale generation (seek)
                         None => std::thread::sleep(std::time::Duration::from_millis(5)),
                     }
                 }
@@ -1047,11 +1047,11 @@ impl AudioOutput {
     }
     pub fn stop(&mut self) {
         self.stream = None;
-        self.exclusive_stream = None; // Drop -> Stop + join du worker
+        self.exclusive_stream = None; // Drop -> Stop + join of the worker
         self.stop_drain();
-        // A l'arret du flux, re-ecrit le Default Format DoP: c'est au repos
-        // que l'ecriture persiste dans le registre (le moteur audio la
-        // revoque tant qu'un flux tourne sur l'endpoint).
+        // At stream stop, rewrites the DoP Default Format: it is at rest
+        // that the write persists in the registry (the audio engine
+        // revokes it while a stream is running on the endpoint).
         if let Some(rate) = self.dop_carrier {
             match crate::wasapi_dop::ensure_dop_carrier(Some(&self.device_name), rate) {
                 Ok(true) => tracing::info!(
@@ -1071,12 +1071,12 @@ impl Drop for AudioOutput {
     }
 }
 
-/// Gain appliqué dans le callback audio, selon les réglages playback.
+/// Gain applied in the audio callback, according to the playback settings.
 ///
-/// - `vol_mode == 1` (bit-perfect / disabled) : gain fixe de 1.0, aucun traitement.
-/// - `muted` : 0.0 (uniquement en mode logiciel).
-/// - sinon `volume` est borné par `max_volume`, puis la courbe est appliquée :
-///   `curve == 1` → linéaire (v/100), sinon logarithmique ((v/100)^2).
+/// - `vol_mode == 1` (bit-perfect / disabled): fixed gain of 1.0, no processing.
+/// - `muted`: 0.0 (software mode only).
+/// - otherwise `volume` is clamped by `max_volume`, then the curve is applied:
+///   `curve == 1` → linear (v/100), otherwise logarithmic ((v/100)^2).
 pub fn compute_gain(volume: u8, max_volume: u8, curve: u8, vol_mode: u8, muted: bool) -> f32 {
     if vol_mode == 1 {
         return 1.0;
@@ -1134,12 +1134,12 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(err.contains("iBasso"));
-        assert!(err.contains("DAC USB")); // la liste des noms disponibles est fournie
+        assert!(err.contains("DAC USB")); // the list of available names is provided
     }
 
     #[test]
     fn logiciel_log_par_defaut() {
-        // courbe log (0) : 50% -> 0.25
+        // log curve (0): 50% -> 0.25
         assert!((compute_gain(50, 100, 0, 0, false) - 0.25).abs() < 1e-6);
         assert!((compute_gain(100, 100, 0, 0, false) - 1.0).abs() < 1e-6);
     }
@@ -1151,7 +1151,7 @@ mod tests {
 
     #[test]
     fn max_volume_borne_le_gain() {
-        // volume 80 mais max 50 -> gain calculé sur 50
+        // volume 80 but max 50 -> gain computed on 50
         assert!((compute_gain(80, 50, 1, 0, false) - 0.5).abs() < 1e-6);
         assert!((compute_gain(80, 50, 0, 0, false) - 0.25).abs() < 1e-6);
     }
@@ -1174,7 +1174,7 @@ mod tests {
         use crate::eq::EqConfig;
         use std::sync::atomic::AtomicU8;
 
-        // Sortie « navigateur uniquement »: aucun device cpal requis.
+        // "Browser only" output: no cpal device required.
         let mut out = AudioOutput::browser_only("Navigateur (Jouer ici)");
         assert!(!out.has_device());
         let (mut prod, cons) = make_ring(8);
@@ -1208,7 +1208,7 @@ mod tests {
             Arc::new(std::sync::RwLock::new(crate::karaoke::KaraokeCfg::default())),
         )
         .unwrap();
-        // 4 frames stereo, gen courante
+        // 4 stereo frames, current gen
         prod.try_push(Chunk {
             gen: 7,
             data: ChunkData::F32(vec![0.5, -0.5, 0.25, -0.25, 1.0, -1.0, 0.0, 0.0]),
@@ -1221,7 +1221,7 @@ mod tests {
             }
             other => panic!("frame inattendu: {other:?}"),
         }
-        // la generation perimee est ignoree
+        // the stale generation is ignored
         prod.try_push(Chunk {
             gen: 6,
             data: ChunkData::F32(vec![9.0; 4]),
@@ -1281,20 +1281,20 @@ mod tests {
             data: ChunkData::I24Dop(vec![0x1234; 8]),
         })
         .unwrap();
-        // aucun frame PCM ne doit sortir pour du DoP
+        // no PCM frame must come out for DoP
         assert!(browser_rx.try_recv().is_err());
         out.stop();
     }
 
     #[test]
     fn from_dop24_est_bit_parfait_quel_que_soit_le_gain() {
-        // spec DoP: rien ne doit alterer les trames en transit. Le mot 24 bits
-        // (marqueur + 16 bits DSD) doit sortir identique pour tout gain.
+        // DoP spec: nothing must alter the frames in transit. The 24-bit word
+        // (marker + 16 DSD bits) must come out identical for any gain.
         for v in [0x05_0000i32, 0xFA_FFFF, 0x05_ABCD, 0xFA_0001, 0x05_4081] {
             for gain in [0.0f32, 0.5, 0.64, 0.8, 1.0] {
-                // i32 (conteneur 24-in-32 / 32 bits): mot décale de 8 bits
+                // i32 (24-in-32 / 32-bit container): word shifted by 8 bits
                 assert_eq!(i32::from_dop24(v, gain), v << 8, "i32 v={v:#x} gain={gain}");
-                // I24: mot 24 bits tel quel dans les bits bas
+                // I24: 24-bit word as-is in the low bits
                 assert_eq!(
                     I24::from_dop24(v, gain).inner(),
                     v,
@@ -1302,8 +1302,8 @@ mod tests {
                 );
             }
         }
-        // sérialisation packed 24 bits (WASAPI exclusif Pcm24Packed):
-        // octets sur le fil = [bits_lo, bits_hi, marqueur]
+        // packed 24-bit serialization (exclusive WASAPI Pcm24Packed):
+        // bytes on the wire = [bits_lo, bits_hi, marker]
         let mut w = Vec::new();
         i32::from_dop24(0x05_ABCD, 0.64).push_le(&mut w, true);
         assert_eq!(w, vec![0xCD, 0xAB, 0x05]);
@@ -1328,12 +1328,12 @@ mod tests {
 
     #[test]
     fn push_le_i32_24in32_packed_ne_garde_que_les_3_octets_hauts() {
-        // mot DoP 24 bits 0xAB12CD stocké 24-in-32 -> i32 0xAB12CD00,
-        // LE = [00, CD, 12, AB] ; packed 24 bits = les 3 octets hauts = CD 12 AB
+        // 24-bit DoP word 0xAB12CD stored 24-in-32 -> i32 0xAB12CD00,
+        // LE = [00, CD, 12, AB]; packed 24 bits = the 3 high bytes = CD 12 AB
         let mut v = Vec::new();
         (0xAB12_CD00u32 as i32).push_le(&mut v, true);
         assert_eq!(v, vec![0xCD, 0x12, 0xAB]);
-        // conteneur 32 bits : les 4 octets
+        // 32-bit container: the 4 bytes
         let mut v = Vec::new();
         (0xAB12_CD00u32 as i32).push_le(&mut v, false);
         assert_eq!(v, vec![0x00, 0xCD, 0x12, 0xAB]);
@@ -1341,12 +1341,12 @@ mod tests {
 
     #[test]
     fn push_le_aller_retour_f32_vers_entier_sans_perte_pcm16_24() {
-        // bit-perfect : un échantillon entier 16/24 bits est exactement
-        // représentable en f32, donc f32 -> i16/i32 est sans perte.
+        // bit-perfect: a whole 16/24-bit sample is exactly
+        // representable in f32, so f32 -> i16/i32 is lossless.
         for x in [0i32, 1, -1, 32767, -32768, 12345, -23456] {
             let f = (x as f32 / i16::MAX as f32) * i16::MAX as f32;
             let back = f as i16;
-            // la conversion f32 -> i16 tronque ; on verifie la plage de confiance
+            // the f32 -> i16 conversion truncates; we check the confidence range
             assert!((back as i32 - x).abs() <= 1);
         }
         for x in [0i32, 8_388_607, -8_388_608, 1_234_567] {

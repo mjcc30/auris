@@ -1,12 +1,12 @@
-//! Repli ffmpeg : decode via un processus `ffmpeg` externe les formats que
-//! symphonia 0.6 ne connait pas (Opus, WMA, APE, TTA, Musepack...).
+//! ffmpeg fallback: decode via an external `ffmpeg` process the formats that
+//! symphonia 0.6 doesn't know (Opus, WMA, APE, TTA, Musepack...).
 //!
-//! Le contenu du fichier est pipe depuis le `SeekRead` (src:// local/SMB/HTTP/UPnP),
-//! donc aucune hypothese sur le protocole de la source. `ffprobe` fournit duree,
-//! spec et tags ; `ffmpeg -f f32le` fournit le PCM. Un seek relance le processus
-//! avec `-ss <secs>` (le moteur remet a zero sa position de lecture).
+//! The file content is piped from the `SeekRead` (src:// local/SMB/HTTP/UPnP),
+//! so no assumption about the source protocol. `ffprobe` provides duration,
+//! spec and tags; `ffmpeg -f f32le` provides the PCM. A seek restarts the process
+//! with `-ss <secs>` (the engine resets its playback position to zero).
 //!
-//! Detection des binaires : env `AURIS_FFMPEG` / `AURIS_FFPROBE`, sinon PATH.
+//! Binary detection: env `AURIS_FFMPEG` / `AURIS_FFPROBE`, else PATH.
 
 use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -20,8 +20,8 @@ use auris_sources::SeekRead;
 
 use crate::decoder::{ChunkData, Decoder, OutputSpec, TrackMeta};
 
-/// Lecteur partage entre la tentative symphonia et le repli ffmpeg :
-/// le meme flux seekable sert aux deux (on revient au debut avant le repli).
+/// Reader shared between the symphonia attempt and the ffmpeg fallback:
+/// the same seekable stream serves both (we rewind to the start before the fallback).
 #[derive(Clone)]
 pub struct SharedReader {
     inner: Arc<Mutex<Box<dyn SeekRead>>>,
@@ -39,9 +39,9 @@ impl SharedReader {
             is_live: false,
         }
     }
-    /// Attache le chemin local du fichier (source local/USB) : le repli ffmpeg
-    /// lira alors le fichier directement (`-i <path>`) au lieu du pipe, ce qui
-    /// rend ffprobe et le seek natifs et instantanés (#54).
+    /// Attaches the local file path (local/USB source): the ffmpeg fallback
+    /// then reads the file directly (`-i <path>`) instead of the pipe, which
+    /// makes ffprobe and the seek native and instant (#54).
     pub fn with_local_path(r: Box<dyn SeekRead>, path: PathBuf) -> Self {
         SharedReader {
             inner: Arc::new(Mutex::new(r)),
@@ -62,7 +62,7 @@ impl SharedReader {
         self.is_live = true;
         self
     }
-    /// Chemin local du fichier sous-jacent, si connu.
+    /// Local path of the underlying file, if known.
     pub fn local_path(&self) -> Option<&Path> {
         self.local_path.as_deref()
     }
@@ -96,7 +96,7 @@ impl Seek for SharedReader {
     }
 }
 
-/// Chemin de `ffmpeg` : env AURIS_FFMPEG, sinon recherche dans le PATH.
+/// Path of `ffmpeg`: env AURIS_FFMPEG, else lookup in the PATH.
 pub fn ffmpeg_path() -> Option<PathBuf> {
     ffmpeg_path_opt()
 }
@@ -110,12 +110,12 @@ fn ffmpeg_path_opt() -> Option<PathBuf> {
     find_in_path("ffmpeg")
 }
 
-/// Vrai si un binaire ffmpeg utilisable est disponible.
+/// True if a usable ffmpeg binary is available.
 pub fn ffmpeg_disponible() -> bool {
     ffmpeg_path().map(|p| p.is_file()).unwrap_or(false)
 }
 
-/// Chemin de `ffprobe` : env AURIS_FFPROBE, sinon a cote de ffmpeg, sinon PATH.
+/// Path of `ffprobe`: env AURIS_FFPROBE, else next to ffmpeg, else PATH.
 pub fn ffprobe_path() -> Option<PathBuf> {
     if let Ok(p) = std::env::var("AURIS_FFPROBE") {
         if !p.is_empty() {
@@ -215,7 +215,7 @@ fn add_input(cmd: &mut Command, src: &SharedReader, ss: Option<f64>) -> bool {
     }
 }
 
-/// Infos extraites de `ffprobe -print_format json -show_format -show_streams`.
+/// Info extracted from `ffprobe -print_format json -show_format -show_streams`.
 struct ProbeInfo {
     duration: Option<f64>,
     rate: u32,
@@ -234,13 +234,13 @@ fn bits_from_stream(st: &serde_json::Value) -> u8 {
         "u8" | "u8p" => 8,
         "s16" | "s16p" => 16,
         "s64" | "s64p" => 64,
-        _ => 32, // s32/flt et codecs compresses (opus -> f32)
+        _ => 32, // s32/flt and compressed codecs (opus -> f32)
     }
 }
 
-/// Sonde un flux via ffprobe. Si la source a un chemin local (#54), ffprobe
-/// lit le fichier directement (`-i <path>`, seekable) ; sinon le flux est
-/// pipe depuis `pipe:0` (le lecteur revient au debut ensuite).
+/// Probes a stream via ffprobe. If the source has a local path (#54), ffprobe
+/// reads the file directly (`-i <path>`, seekable); otherwise the stream is
+/// piped from `pipe:0` (the reader rewinds afterwards).
 fn run_ffprobe(src: SharedReader) -> Result<ProbeInfo> {
     let ffprobe = ffprobe_path().ok_or_else(|| {
         AurisError::UnsupportedFormat(
@@ -312,7 +312,7 @@ fn run_ffprobe(src: SharedReader) -> Result<ProbeInfo> {
             .find(|st| st.get("codec_type").and_then(|c| c.as_str()) == Some("audio"))
     });
     if duration.is_none() {
-        // certains conteneurs (OGG/Opus via pipe) n'ont pas de duree globale
+        // some containers (OGG/Opus via pipe) have no global duration
         if let Some(st) = stream0 {
             duration = st
                 .get("duration")
@@ -393,8 +393,8 @@ fn meta_from_probe(info: &ProbeInfo) -> TrackMeta {
         publisher: tag(t, &["publisher"]),
         isrc: tag(t, &["isrc"]),
         copyright: tag(t, &["copyright"]),
-        // MusicBrainz (#26) : vorbis MUSICBRAINZ_* ou ID3 TXXX (clés en minuscules
-        // après ffprobe, ex. `musicbrainz recording id`).
+        // MusicBrainz (#26): vorbis MUSICBRAINZ_* or ID3 TXXX (keys in lowercase
+        // after ffprobe, e.g. `musicbrainz recording id`).
         mb_track_id: tag(t, &["musicbrainz_trackid", "musicbrainz recording id"]),
         mb_artist_id: tag(t, &["musicbrainz_artistid", "musicbrainz artist id"]),
         mb_album_id: tag(t, &["musicbrainz_albumid", "musicbrainz album id"]),
@@ -405,8 +405,8 @@ fn meta_from_probe(info: &ProbeInfo) -> TrackMeta {
     }
 }
 
-/// Decode tout le flux en f32le et renvoie le nombre de trames (pour la duree
-/// quand ffprobe ne la connait pas, ex. OGG via pipe).
+/// Decodes the whole stream to f32le and returns the frame count (for the duration
+/// when ffprobe doesn't know it, e.g. OGG via pipe).
 fn count_decoded_frames(src: SharedReader, channels: u8) -> Result<u64> {
     let ffmpeg = ffmpeg_path().ok_or_else(|| {
         AurisError::UnsupportedFormat("ffmpeg introuvable (AURIS_FFMPEG ou PATH)".into())
@@ -463,8 +463,8 @@ fn count_decoded_frames(src: SharedReader, channels: u8) -> Result<u64> {
     Ok(total / 4 / channels.max(1) as u64)
 }
 
-/// Sonde (metadonnees + spec + duree) un flux via ffprobe, avec mesure de
-/// duree par decodage rapide si le conteneur ne la porte pas.
+/// Probes (metadata + spec + duration) a stream via ffprobe, with measurement of
+/// duration by fast decode if the container doesn't carry it.
 pub fn ffmpeg_probe(src: SharedReader) -> Result<(TrackMeta, OutputSpec, Option<f64>)> {
     let info = run_ffprobe(src.clone())?;
     let spec = OutputSpec {
@@ -485,7 +485,7 @@ pub fn ffmpeg_probe(src: SharedReader) -> Result<(TrackMeta, OutputSpec, Option<
     Ok((meta_from_probe(&info), spec, duration))
 }
 
-/// Decodeur PCM base sur un processus ffmpeg (`-f f32le` en sortie).
+/// PCM decoder based on an ffmpeg process (`-f f32le` output).
 pub struct FfmpegDecoder {
     src: SharedReader,
     spec: OutputSpec,
@@ -513,8 +513,8 @@ impl FfmpegDecoder {
             bits: info.bits,
             is_dsd_dop: false,
         };
-        // Duree manquante (ex. OGG via pipe) : mesure par decodage rapide.
-        // Pas sur une URL live (#245) : le decodage ne se terminerait jamais.
+        // Missing duration (e.g. OGG via pipe): measured by fast decode.
+        // Not on a live URL (#245): the decode would never end.
         let duration = match info.duration {
             Some(d) => Some(d),
             None if src.is_live() => None,
@@ -538,7 +538,7 @@ impl FfmpegDecoder {
         Ok(d)
     }
 
-    /// (Re)lance ffmpeg a partir de `ss` secondes.
+    /// (Re)starts ffmpeg from `ss` seconds.
     fn spawn(&mut self, ss: f64) -> Result<()> {
         self.kill_child();
         if !matches!(input_kind(&self.src), Input::Url(_)) {

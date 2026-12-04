@@ -1,19 +1,19 @@
-//! Mode karaoké « Sing » (#119) : réduction de la voix lead par DSP local.
+//! Karaoke "Sing" mode (#119): lead vocal reduction by local DSP.
 //!
-//! Principe mid/side : la voix lead est quasi centrée (présente à l'identique
-//! sur L et R), donc dans le signal *mid* = (L+R)/2, tandis que les
-//! instruments panoramiques vivent dans le *side* = (L−R)/2. Atténuer le
-//! mid avec un facteur k retire la voix sans toucher au side.
+//! Mid/side principle: the lead vocal is quasi-centered (present identically
+//! on L and R), hence in the *mid* signal = (L+R)/2, while the
+//! panned instruments live in the *side* = (L−R)/2. Attenuating the
+//! mid with a factor k removes the vocal without touching the side.
 //!
-//! - OFF / intensité 0 : bypass bit-exact (aucun calcul, identité stricte).
-//! - Traitement par trame, sans resampling ni tampon : latence ajoutée nulle.
-//! - Chemin DoP/DSD non touché (bit-perfect conservé).
+//! - OFF / intensity 0: bit-exact bypass (no computation, strict identity).
+//! - Frame-by-frame processing, no resampling nor buffering: zero added latency.
+//! - DoP/DSD path untouched (bit-perfect preserved).
 
-/// Config du karaoké poussée à chaud depuis les réglages playback.
+/// Karaoke config pushed hot from the playback settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KaraokeCfg {
     pub enabled: bool,
-    /// 0–100 % d'atténuation du mid.
+    /// 0–100 % mid attenuation.
     pub intensity: u8,
 }
 
@@ -26,7 +26,7 @@ impl Default for KaraokeCfg {
     }
 }
 
-/// Atténue le canal central (voix) d'une trame stéréo. Identité stricte si
+/// Attenuates the center channel (vocal) of a stereo frame. Strict identity if
 /// `intensity == 0`.
 #[inline]
 pub fn reduce_vocals(l: f32, r: f32, intensity: u8) -> (f32, f32) {
@@ -54,17 +54,17 @@ mod tests {
 
     #[test]
     fn voix_centree_attenuee_a_100() {
-        // signal purement centré (voix seule) : mid = x, side = 0 -> tout part
+        // purely centered signal (vocal only): mid = x, side = 0 -> everything goes
         let (l, r) = reduce_vocals(0.8, 0.8, 100);
         assert!(l.abs() < 1e-7 && r.abs() < 1e-7);
-        // intensité 50 % : le mid est divisé par 2
+        // intensity 50 %: the mid is halved
         let (l, r) = reduce_vocals(0.8, 0.8, 50);
         assert!((l - 0.4).abs() < 1e-6 && (r - 0.4).abs() < 1e-6);
     }
 
     #[test]
     fn side_conserve() {
-        // signal purement latéral (instrument panoramique) : mid = 0 -> inchangé
+        // purely lateral signal (panned instrument): mid = 0 -> unchanged
         let (l, r) = reduce_vocals(0.6, -0.6, 100);
         assert!((l - 0.6).abs() < 1e-6 && (r + 0.6).abs() < 1e-6);
     }

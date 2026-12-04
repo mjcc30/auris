@@ -1,10 +1,10 @@
-//! Pont CamillaDSP (#82) : sonde et pilote une instance CamillaDSP via son
-//! websocket (protocole JSON, port 1234 par défaut — le même que pycamilladsp) :
+//! CamillaDSP bridge (#82): probes and drives a CamillaDSP instance via its
+//! websocket (JSON protocol, port 1234 by default — the same as pycamilladsp):
 //! `GetVersion`, `GetStatus`, `GetConfigName`, `GetConfigNames`, `SetConfigName`.
 //!
-//! La délégation du traitement audio elle-même se fait côté sortie (loopback /
-//! FIFO, voir `engine.rs`) : ici on ne fait que contrôler l'instance (sonde +
-//! sélection de profil), avec des fonctions de parsing pures et testables.
+//! The audio-processing delegation itself happens on the output side (loopback /
+//! FIFO, see `engine.rs`): here we only control the instance (probe +
+//! profile selection), with pure, testable parsing functions.
 
 use std::future::Future;
 use std::time::Duration;
@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{connect_async, MaybeTlsStream, WebSocketStream};
 
-/// Délai d'attente d'une requête websocket (sonde / sélection de profil).
+/// Timeout of a websocket request (probe / profile selection).
 pub const RPC_TIMEOUT: Duration = Duration::from_secs(3);
 
 type Ws = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
@@ -28,8 +28,8 @@ async fn connect(ws_url: &str) -> Result<Ws, String> {
         .map_err(|e| format!("connexion {ws_url}: {e}"))
 }
 
-/// Envoie `{"<key>": payload}` et attend la réponse `{"<key>": …}` (les autres
-/// messages — notifications — sont ignorés). `{"Error": …}` -> Err.
+/// Sends `{"<key>": payload}` and waits for the reply `{"<key>": …}` (the other
+/// messages — notifications — are ignored). `{"Error": …}` -> Err.
 async fn rpc(ws: &mut Ws, key: &str, payload: Value) -> Result<Value, String> {
     ws.send(Message::Text(json!({ key: payload }).to_string().into()))
         .await
@@ -50,7 +50,7 @@ async fn rpc(ws: &mut Ws, key: &str, payload: Value) -> Result<Value, String> {
                 if let Some(r) = v.get(key) {
                     return Ok(r.clone());
                 }
-                // autres messages (notifications) : on continue d'attendre
+                // other messages (notifications): we keep waiting
             }
             Message::Close(_) => return Err("connexion fermée par CamillaDSP".into()),
             _ => {}
@@ -58,7 +58,7 @@ async fn rpc(ws: &mut Ws, key: &str, payload: Value) -> Result<Value, String> {
     }
 }
 
-// ---------- Parsing pur (testable sans réseau) ----------
+// ---------- Pure parsing (testable without network) ----------
 
 /// `{"GetVersion": "2.0.5"}` -> `Some("2.0.5")`.
 pub fn parse_version(v: &Value) -> Option<String> {
@@ -75,7 +75,7 @@ pub fn parse_config_name(v: &Value) -> Option<String> {
     v.as_str().map(str::to_string)
 }
 
-/// `{"GetConfigNames": ["a.yml", "b.yml"]}` -> liste des profils.
+/// `{"GetConfigNames": ["a.yml", "b.yml"]}` -> list of profiles.
 pub fn parse_config_names(v: &Value) -> Vec<String> {
     v.as_array()
         .map(|a| {
@@ -116,8 +116,8 @@ async fn probe_inner(ws_url: &str) -> Result<CamillaStatus, String> {
     })
 }
 
-/// Sonde une instance CamillaDSP. Ne renvoie jamais d'erreur : `reachable =
-/// false` + `error` si injoignable (utile pour le fallback DSP interne).
+/// Probes a CamillaDSP instance. Never returns an error: `reachable =
+/// false` + `error` if unreachable (useful for the internal DSP fallback).
 pub async fn probe(ws_url: &str) -> CamillaStatus {
     match probe_inner(ws_url).await {
         Ok(st) => st,
@@ -129,7 +129,7 @@ pub async fn probe(ws_url: &str) -> CamillaStatus {
     }
 }
 
-/// Active un profil (`SetConfigName`) puis vérifie avec `GetConfigName`.
+/// Activates a profile (`SetConfigName`) then checks with `GetConfigName`.
 pub async fn select_profile(ws_url: &str, name: &str) -> Result<(), String> {
     let mut ws = connect(ws_url).await?;
     ws.send(Message::Text(
@@ -137,7 +137,7 @@ pub async fn select_profile(ws_url: &str, name: &str) -> Result<(), String> {
     ))
     .await
     .map_err(|e| format!("envoi SetConfigName: {e}"))?;
-    // la réponse attendue est {"SetConfigNameDone": name} (ou {"Error": …})
+    // the expected reply is {"SetConfigNameDone": name} (or {"Error": …})
     loop {
         let msg = tokio::time::timeout(RPC_TIMEOUT, ws.next())
             .await
@@ -163,18 +163,18 @@ pub async fn select_profile(ws_url: &str, name: &str) -> Result<(), String> {
     }
 }
 
-/// Choix de sortie résultant de l'application des réglages CamillaDSP.
+/// Output choice resulting from applying the CamillaDSP settings.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OutputChoice {
-    /// Délégation : router le flux vers `target` (périphérique de capture en
-    /// mode loopback, FIFO en mode pipe) — le DSP interne est court-circuité.
+    /// Delegation: route the stream to `target` (capture device in
+    /// loopback mode, FIFO in pipe mode) — the internal DSP is short-circuited.
     Delegate { target: String },
-    /// DSP interne + sortie courante (désactivé, mode websocket, ou repli).
+    /// Internal DSP + current output (disabled, websocket mode, or fallback).
     Internal,
 }
 
-/// Décision pure de routage : délègue seulement si activé, mode audio
-/// (loopback/pipe) et instance joignable.
+/// Pure routing decision: delegate only if enabled, audio mode
+/// (loopback/pipe) and instance reachable.
 pub fn resolve_output(c: &CamillaSettings, reachable: bool) -> OutputChoice {
     if !c.enabled || c.mode == CamillaMode::Websocket || !reachable {
         OutputChoice::Internal
@@ -185,7 +185,7 @@ pub fn resolve_output(c: &CamillaSettings, reachable: bool) -> OutputChoice {
     }
 }
 
-// ---------- Wrappers bloquants (le moteur tourne dans un thread dédié) ----------
+// ---------- Blocking wrappers (the engine runs in a dedicated thread) ----------
 
 fn run_blocking<F: Future>(f: F) -> F::Output {
     tokio::runtime::Builder::new_current_thread()
@@ -195,12 +195,12 @@ fn run_blocking<F: Future>(f: F) -> F::Output {
         .block_on(f)
 }
 
-/// Sonde bloquante (à appeler hors runtime tokio, ex. thread moteur).
+/// Blocking probe (to call outside the tokio runtime, e.g. engine thread).
 pub fn probe_blocking(ws_url: &str) -> CamillaStatus {
     run_blocking(probe(ws_url))
 }
 
-/// Sélection de profil bloquante.
+/// Blocking profile selection.
 pub fn select_profile_blocking(ws_url: &str, name: &str) -> Result<(), String> {
     run_blocking(select_profile(ws_url, name))
 }
@@ -235,13 +235,13 @@ mod tests {
     #[test]
     fn resolve_output_decisions() {
         let mut c = CamillaSettings::default();
-        // désactivé -> interne, même joignable
+        // disabled -> internal, even if reachable
         assert_eq!(resolve_output(&c, true), OutputChoice::Internal);
         c.enabled = true;
-        // mode websocket -> jamais de reroutage audio
+        // websocket mode -> never any audio rerouting
         c.mode = CamillaMode::Websocket;
         assert_eq!(resolve_output(&c, true), OutputChoice::Internal);
-        // loopback + joignable -> délégation vers le périphérique de capture
+        // loopback + reachable -> delegation to the capture device
         c.mode = CamillaMode::Loopback;
         c.capture_device = "camilladsp".into();
         assert_eq!(
@@ -250,7 +250,7 @@ mod tests {
                 target: "camilladsp".into()
             }
         );
-        // pipe + joignable -> délégation vers le FIFO
+        // pipe + reachable -> delegation to the FIFO
         c.mode = CamillaMode::Pipe;
         c.capture_device = "/tmp/camilla.fifo".into();
         assert_eq!(
@@ -259,15 +259,15 @@ mod tests {
                 target: "/tmp/camilla.fifo".into()
             }
         );
-        // injoignable -> repli interne
+        // unreachable -> internal fallback
         assert_eq!(resolve_output(&c, false), OutputChoice::Internal);
     }
 
-    /// Petit serveur websocket mock façon CamillaDSP : répond selon la clé de
-    /// requête, comme le vrai (clé de réponse = clé de requête).
+    /// Small mock websocket server in the CamillaDSP style: replies according to the
+    /// request key, like the real one (reply key = request key).
     async fn mock_camilla(listener: tokio::net::TcpListener) {
         use tokio_tungstenite::accept_async;
-        // accepte plusieurs connexions (probe + select_profile = 2 clients)
+        // accepts several connections (probe + select_profile = 2 clients)
         while let Ok((stream, _)) = listener.accept().await {
             tokio::spawn(async move {
                 let mut ws = accept_async(stream).await.unwrap();
@@ -286,7 +286,7 @@ mod tests {
                             json!({ "SetConfigNameDone": name })
                         }
                     } else if v.get("GetConfigName").is_some() {
-                        // le mock retient le dernier profil sélectionné
+                        // the mock remembers the last selected profile
                         json!({ "GetConfigName": "salon.yml" })
                     } else {
                         json!({ "Error": "unknown" })
@@ -320,7 +320,7 @@ mod tests {
             vec!["default.yml".to_string(), "salon.yml".to_string()]
         );
 
-        // SetConfigName + vérification GetConfigName (le mock renvoie salon.yml)
+        // SetConfigName + GetConfigName check (the mock replies salon.yml)
         select_profile(&url, "salon.yml").await.unwrap();
     }
 
@@ -336,7 +336,7 @@ mod tests {
 
     #[tokio::test]
     async fn probe_injoignable() {
-        // port fermé : reachable = false, pas de panique
+        // closed port: reachable = false, no panic
         let st = probe("ws://127.0.0.1:1").await;
         assert!(!st.reachable);
         assert!(st.error.is_some());

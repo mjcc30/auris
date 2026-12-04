@@ -1,5 +1,5 @@
-//! Decodeurs: PCM via symphonia (FLAC, WAV, AIFF, ALAC, MP3, AAC, MP4, OGG...)
-//! et DSD via le module dsd (DSF/DFF -> DoP). Le moteur consomme des `Chunk`.
+//! Decoders: PCM via symphonia (FLAC, WAV, AIFF, ALAC, MP3, AAC, MP4, OGG...)
+//! and DSD via the dsd module (DSF/DFF -> DoP). The engine consumes `Chunk`s.
 
 use std::io::{Read, Seek, SeekFrom};
 
@@ -16,12 +16,12 @@ use symphonia::core::units::Time;
 
 use crate::dsd::DsdDecoder;
 
-/// Donnees d'un bloc audio decode.
+/// Data of a decoded audio block.
 #[derive(Debug)]
 pub enum ChunkData {
     /// PCM interleaved f32 (len = frames * channels).
     F32(Vec<f32>),
-    /// DoP 24 bits interleaved (i32, 24 bits bas significatifs; len = frames * channels).
+    /// DoP 24 bits interleaved (i32, low 24 bits significant; len = frames * channels).
     I24Dop(Vec<i32>),
 }
 
@@ -35,26 +35,26 @@ impl ChunkData {
     }
 }
 
-/// Un bloc pousse dans l'anneau de sortie (avec generation pour les seeks).
+/// A block pushed into the output ring (with generation for seeks).
 #[derive(Debug)]
 pub struct Chunk {
     pub gen: u64,
     pub data: ChunkData,
 }
 
-/// Spec de sortie requis pour un flux.
+/// Output spec required for a stream.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OutputSpec {
     pub rate: u32,
     pub channels: u8,
-    /// Bits par échantillon de la source PCM (16/24/32) ; 24 pour du DoP.
-    /// Sert à choisir le conteneur bit-perfect en sortie WASAPI exclusive.
+    /// Bits per sample of the source PCM (16/24/32); 24 for DoP.
+    /// Used to pick the bit-perfect container in exclusive WASAPI output.
     pub bits: u8,
-    /// true = trames DoP 24 bits (DSD), false = PCM f32.
+    /// true = 24-bit DoP frames (DSD), false = f32 PCM.
     pub is_dsd_dop: bool,
 }
 
-/// Metadonnees extraites d'un fichier.
+/// Metadata extracted from a file.
 #[derive(Debug, Clone, Default)]
 pub struct TrackMeta {
     pub title: Option<String>,
@@ -69,18 +69,18 @@ pub struct TrackMeta {
     pub format: Option<AudioFormat>,
     pub has_cover: bool,
     pub cover: Option<Vec<u8>>,
-    /// Paroles embarquees (tag USLT/LYRICS, souvent au format LRC).
+    /// Embedded lyrics (USLT/LYRICS tag, often in LRC format).
     pub lyrics: Option<String>,
-    /// Commentaire embarque (tag COMM/COMMENT).
+    /// Embedded comment (COMM/COMMENT tag).
     pub comment: Option<String>,
-    /// Credits étendus (#73) : compositeur, producteur, label, éditeur, ISRC, copyright.
+    /// Extended credits (#73): composer, producer, label, publisher, ISRC, copyright.
     pub composer: Option<String>,
     pub producer: Option<String>,
     pub label: Option<String>,
     pub publisher: Option<String>,
     pub isrc: Option<String>,
     pub copyright: Option<String>,
-    /// Identifiants MusicBrainz (#26) : recording (scrobble Last.fm + fiche MB),
+    /// MusicBrainz identifiers (#26): recording (Last.fm scrobble + MB entry),
     /// artist, album, release group.
     pub mb_track_id: Option<String>,
     pub mb_artist_id: Option<String>,
@@ -88,17 +88,17 @@ pub struct TrackMeta {
     pub mb_release_group_id: Option<String>,
 }
 
-/// Decodeur de flux.
+/// Stream decoder.
 pub trait Decoder: Send {
     fn spec(&self) -> OutputSpec;
     fn duration_secs(&self) -> Option<f64>;
     fn meta(&self) -> &TrackMeta;
-    /// Prochain bloc; None = fin de piste.
+    /// Next block; None = end of track.
     fn next_chunk(&mut self, max_frames: usize) -> Result<Option<ChunkData>>;
     fn seek(&mut self, secs: f64) -> Result<()>;
 }
 
-/// Adaptateur SeekRead -> symphonia MediaSource.
+/// Adapter SeekRead -> symphonia MediaSource.
 struct MsWrapper<R: SeekRead> {
     inner: R,
     byte_len: Option<u64>,
@@ -106,7 +106,7 @@ struct MsWrapper<R: SeekRead> {
 
 impl<R: SeekRead> MsWrapper<R> {
     fn new(mut inner: R) -> Self {
-        // Taille du flux via seek end (certains demuxers, ex. CAF, en ont besoin).
+        // Stream size via seek end (some demuxers, e.g. CAF, need it).
         let byte_len = inner
             .seek(SeekFrom::End(0))
             .ok()
@@ -134,8 +134,8 @@ impl<R: SeekRead> MediaSource for MsWrapper<R> {
     }
 }
 
-/// Decodeur PCM brut f32le interleaved, sans conteneur (capture line-in #75).
-/// Flux infini : `duration_secs` = None → le moteur passe en mode « live ».
+/// Raw f32le interleaved PCM decoder, no container (line-in capture #75).
+/// Infinite stream: `duration_secs` = None → the engine switches to "live" mode.
 pub struct RawF32Decoder {
     reader: Box<dyn SeekRead>,
     spec: OutputSpec,
@@ -163,7 +163,7 @@ impl Decoder for RawF32Decoder {
     }
 
     fn duration_secs(&self) -> Option<f64> {
-        None // flux live
+        None // live stream
     }
 
     fn meta(&self) -> &TrackMeta {
@@ -197,12 +197,12 @@ impl Decoder for RawF32Decoder {
     }
 
     fn seek(&mut self, _secs: f64) -> Result<()> {
-        // flux live : le seek est sans effet (l'UI le désactive en mode live)
+        // live stream: the seek has no effect (the UI disables it in live mode)
         Ok(())
     }
 }
 
-/// Decodeur PCM symphonia.
+/// Symphonia PCM decoder.
 pub struct PcmDecoder {
     format: Box<dyn FormatReader>,
     decoder: Box<dyn SymDecoder>,
@@ -221,8 +221,8 @@ impl PcmDecoder {
         }
         let fmt_opts: FormatOptions = Default::default();
         let meta_opts: MetadataOptions = Default::default();
-        // Registres maison : formats/codecs symphonia par defaut + WavPack (.wv),
-        // absent des features "all-*" de symphonia 0.6 (crate externe compatible 0.6).
+        // Custom registries: symphonia default formats/codecs + WavPack (.wv),
+        // missing from symphonia 0.6's "all-*" features (external crate compatible 0.6).
         let mut probe = Probe::default();
         symphonia::default::register_enabled_formats(&mut probe);
         probe.register_format::<symphonia_codec_wavpack::WavPackReader>();
@@ -307,12 +307,12 @@ impl Decoder for PcmDecoder {
                             }
                             let mut v = vec![0f32; n];
                             buf.copy_to_slice_interleaved(&mut v);
-                            // Limite la taille du chunk
+                            // Caps the chunk size
                             let max_samples = max_frames.max(1) * channels;
                             if v.len() > max_samples {
                                 v.truncate(max_samples);
                             }
-                            // met a jour la spec si le decodeur change de rate/canaux
+                            // updates the spec if the decoder changes rate/channels
                             let spec = buf.spec();
                             if spec.rate() != self.spec.rate
                                 || spec.channels().count() as u8 != self.spec.channels
@@ -363,12 +363,12 @@ impl Decoder for PcmDecoder {
     }
 }
 
-/// Transforme une erreur de paquet symphonia en résultat de chunk. Une erreur
-/// I/O du flux (NAS éteint, câble tiré, timeout SMB/HTTP...) est fatale et
-/// remonte au moteur (message d'erreur + repli) au lieu de terminer la piste
-/// en silence — sauf l'EOF inattendu, qui est une fin de conteneur normale.
-/// Les autres erreurs de démuxage (paquet corrompu...) marquent la fin de
-/// piste comme avant.
+/// Turns a symphonia packet error into a chunk result. An I/O error
+/// of the stream (NAS off, cable pulled, SMB/HTTP timeout...) is fatal and
+/// propagates to the engine (error message + fallback) instead of ending the track
+/// in silence — except the unexpected EOF, which is a normal container end.
+/// Other demux errors (corrupt packet...) mark the end of the
+/// track as before.
 fn packet_error(e: SymError) -> Result<Option<ChunkData>> {
     match e {
         SymError::IoError(io) if io.kind() != std::io::ErrorKind::UnexpectedEof => {
@@ -382,7 +382,7 @@ fn packet_error(e: SymError) -> Result<Option<ChunkData>> {
     }
 }
 
-/// Extrait les metadonnees courantes d'un format reader.
+/// Extracts the common metadata of a format reader.
 pub fn read_metadata(format: &mut dyn FormatReader) -> TrackMeta {
     let mut meta = TrackMeta::default();
     let mut md = format.metadata();
@@ -404,7 +404,7 @@ pub fn read_metadata(format: &mut dyn FormatReader) -> TrackMeta {
                 Some(StandardTag::Lyrics(v)) => meta.lyrics = Some(v.to_string()),
                 Some(StandardTag::Comment(v)) => meta.comment = Some(v.to_string()),
                 _ => {
-                    // repli sur les cles brutes
+                    // fallback to the raw keys
                     let key = tag.raw.key.to_ascii_uppercase();
                     apply_raw_tag(&mut meta, &key, &value);
                 }
@@ -418,8 +418,8 @@ pub fn read_metadata(format: &mut dyn FormatReader) -> TrackMeta {
     meta
 }
 
-/// Applique une paire cle brute/valeur sur les metadonnees (tags ID3, Vorbis,
-/// APE... normalisés en MAJUSCULES). Extrait de `read_metadata` pour être testé.
+/// Applies a raw key/value pair to the metadata (ID3, Vorbis,
+/// APE... normalized to UPPERCASE). Extracted from `read_metadata` to be tested.
 pub fn apply_raw_tag(meta: &mut TrackMeta, key: &str, value: &str) {
     match key {
         "TITLE" | "TIT2" => {
@@ -452,7 +452,7 @@ pub fn apply_raw_tag(meta: &mut TrackMeta, key: &str, value: &str) {
         "COMM" | "COMMENT" => {
             meta.comment.get_or_insert(value.to_string());
         }
-        // credits étendus (#73)
+        // extended credits (#73)
         "COMPOSER" | "TCOM" | "SONGWRITER" | "WRITER" => {
             meta.composer.get_or_insert(value.to_string());
         }
@@ -471,7 +471,7 @@ pub fn apply_raw_tag(meta: &mut TrackMeta, key: &str, value: &str) {
         "COPYRIGHT" | "TCOP" => {
             meta.copyright.get_or_insert(value.to_string());
         }
-        // MusicBrainz (#26) : vorbis MUSICBRAINZ_* et ID3 TXXX « MusicBrainz … »
+        // MusicBrainz (#26): vorbis MUSICBRAINZ_* and ID3 TXXX "MusicBrainz …"
         "MUSICBRAINZ_TRACKID" | "MUSICBRAINZ RECORDING ID" => {
             meta.mb_track_id.get_or_insert(value.to_string());
         }
@@ -488,9 +488,9 @@ pub fn apply_raw_tag(meta: &mut TrackMeta, key: &str, value: &str) {
     }
 }
 
-/// Ouvre un decodeur adapte au format (DSD si .dsf/.dff, PCM sinon).
-/// PCM : symphonia d'abord, repli sur un processus ffmpeg si symphonia
-/// ne connait pas le format (Opus, WMA, APE...) et que ffmpeg est disponible.
+/// Opens a decoder suited to the format (DSD if .dsf/.dff, PCM otherwise).
+/// PCM: symphonia first, fallback to an ffmpeg process if symphonia
+/// doesn't know the format (Opus, WMA, APE...) and ffmpeg is available.
 pub fn open_decoder(
     reader: Box<dyn SeekRead>,
     ext: &str,
@@ -538,9 +538,9 @@ fn shared_reader(
     }
 }
 
-/// Variante de [`open_decoder`] avec le chemin local du fichier (#54) :
-/// le repli ffmpeg lit alors le fichier directement (`-i <path>`), ce qui rend
-/// le seek natif et instantané au lieu d'un re-decodage depuis le debut.
+/// Variant of [`open_decoder`] with the local file path (#54):
+/// the ffmpeg fallback then reads the file directly (`-i <path>`), which makes
+/// the seek native and instant instead of a re-decode from the start.
 pub fn open_decoder_with_path(
     reader: Box<dyn SeekRead>,
     ext: &str,
@@ -552,8 +552,8 @@ pub fn open_decoder_with_path(
         return Ok(Box::new(DsdDecoder::new(reader, meta)?));
     }
     if ext == "f32le" {
-        // PCM brut f32le interleaved (capture line-in #75) : la spec vient du
-        // flux lui-même quand il la porte, sinon 44,1 kHz stéréo.
+        // raw f32le interleaved PCM (line-in capture #75): the spec comes from
+        // the stream itself when it carries it, otherwise 44.1 kHz stereo.
         let spec = reader
             .as_any()
             .downcast_ref::<auris_sources::linein::LineInStream>()
@@ -571,8 +571,8 @@ pub fn open_decoder_with_path(
     }
 }
 
-/// Erreur finale du repli : si ffmpeg est indisponible, on garde l'erreur
-/// symphonia en precisant le repli ; sinon c'est ffmpeg qui a echoue.
+/// Final fallback error: if ffmpeg is unavailable, we keep the
+/// symphonia error while mentioning the fallback; otherwise ffmpeg failed.
 fn fallback_error(sym_err: AurisError, ff_err: AurisError) -> AurisError {
     if !crate::ffmpeg::ffmpeg_disponible() {
         AurisError::UnsupportedFormat(format!(
@@ -583,7 +583,7 @@ fn fallback_error(sym_err: AurisError, ff_err: AurisError) -> AurisError {
     }
 }
 
-/// Sonde un fichier: metadonnees + spec, sans lire tout le flux.
+/// Probes a file: metadata + spec, without reading the whole stream.
 pub fn probe_meta(
     reader: Box<dyn SeekRead>,
     ext: &str,
@@ -591,8 +591,8 @@ pub fn probe_meta(
     probe_meta_with_path(reader, ext, None)
 }
 
-/// Variante de [`probe_meta`] avec le chemin local du fichier (#54) : ffprobe
-/// sonde alors le fichier directement au lieu du pipe.
+/// Variant of [`probe_meta`] with the local file path (#54): ffprobe
+/// then probes the file directly instead of the pipe.
 pub fn probe_meta_with_path(
     reader: Box<dyn SeekRead>,
     ext: &str,
@@ -635,9 +635,9 @@ mod tests {
         apply_raw_tag(&mut m, "PUBLISHER", "DG");
         apply_raw_tag(&mut m, "ISRC", "DEUM71800001");
         apply_raw_tag(&mut m, "TCOP", "© 2018");
-        apply_raw_tag(&mut m, "COMPOSER", "Max Richter"); // vorbis: premier gagne
+        apply_raw_tag(&mut m, "COMPOSER", "Max Richter"); // vorbis: first wins
         apply_raw_tag(&mut m, "LABEL", "DG");
-        // MusicBrainz (#26) : vorbis + TXXX
+        // MusicBrainz (#26): vorbis + TXXX
         apply_raw_tag(&mut m, "MUSICBRAINZ_TRACKID", "rec-mbid-1");
         apply_raw_tag(&mut m, "MusicBrainz Recording Id", "ignore-premier-gagne");
         apply_raw_tag(&mut m, "MUSICBRAINZ_ARTISTID", "art-mbid-1");
@@ -657,20 +657,20 @@ mod tests {
 
     #[test]
     fn erreur_io_reseau_est_fatale_mais_pas_l_eof() {
-        // NAS injoignable en cours de lecture -> l'erreur remonte (pas de
-        // fin de piste silencieuse qui ferait croire que le morceau est fini).
+        // NAS unreachable during playback -> the error propagates (no
+        // silent end of track that would make it look like the song is over).
         let e = SymError::IoError(std::io::Error::new(
             std::io::ErrorKind::TimedOut,
             "NAS injoignable",
         ));
         assert!(packet_error(e).is_err());
-        // EOF inattendu = fin de conteneur normale.
+        // unexpected EOF = normal container end.
         let e = SymError::IoError(std::io::Error::new(
             std::io::ErrorKind::UnexpectedEof,
             "eof",
         ));
         assert!(matches!(packet_error(e), Ok(None)));
-        // Paquet corrompu = fin de piste, comme avant.
+        // corrupt packet = end of track, as before.
         assert!(matches!(
             packet_error(SymError::DecodeError("corrompu")),
             Ok(None)

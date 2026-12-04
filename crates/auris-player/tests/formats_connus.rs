@@ -1,5 +1,5 @@
-//! Formats PCM supportes: WavPack (.wv, via symphonia-codec-wavpack) et CAF
-//! (necessite byte_len sur le MediaSource). Fixtures generees avec ffmpeg :
+//! Supported PCM formats: WavPack (.wv, via symphonia-codec-wavpack) and CAF
+//! (requires byte_len on the MediaSource). Fixtures generated with ffmpeg:
 //! `ffmpeg -f lavfi -i sine=frequency=440:duration=0.2 -c:a wavpack tiny.wv`
 //! `ffmpeg -f lavfi -i sine=frequency=440:duration=0.2 -c:a pcm_s16le tiny.caf`
 use auris_player::{open_decoder, probe_meta, ChunkData, TrackMeta};
@@ -53,6 +53,6 @@ fn wavpack_16bit_mono_probe_et_decode() {
 
 #[test]
 fn caf_probe_et_decode() {
-    // CAF exige byte_len() sur le MediaSource (sinon "unexpected end of file").
+    // CAF requires byte_len() on the MediaSource (otherwise "unexpected end of file").
     check_decode_ok(&fixture("tiny.caf"), "caf", 8000);
 }

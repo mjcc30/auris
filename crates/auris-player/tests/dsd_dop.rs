@@ -1,39 +1,39 @@
-//! Tests du decodeur DSD -> DoP (auris-player): en-tete DSF, cadence DoP,
-//! marqueurs 0x05/0xFA et packing 24 bits.
+//! Tests of the DSD -> DoP decoder (auris-player): DSF header, DoP rate,
+//! 0x05/0xFA markers and 24-bit packing.
 
 use std::io::Cursor;
 
 use auris_player::decoder::{ChunkData, Decoder, TrackMeta};
 use auris_player::dsd::{parse_header, DsdDecoder};
 
-/// Construit un fichier DSF conforme au vrai format (little-endian).
-/// Particularite DSF: la taille d'un chunk inclut son en-tete de 12 octets.
-/// En-tete « DSD » de 28 octets, chunk « fmt » de 52 octets (corps 40) a 28,
-/// chunk « data » a 80, donnees a 92.
+/// Builds a DSF file conforming to the real format (little-endian).
+/// DSF specific: a chunk's size includes its 12-byte header.
+/// 28-byte "DSD " header, "fmt " chunk of 52 bytes (body 40) at 28,
+/// "data" chunk at 80, data at 92.
 fn make_dsf(rate: u32, channels: u32, block_bytes: u32, samples: u64, data: &[u8]) -> Vec<u8> {
     let mut v = Vec::new();
     v.extend_from_slice(b"DSD "); // 0..4
-    v.extend_from_slice(&28u64.to_le_bytes()); // 4..12 taille chunk DSD (en-tete comprise)
-    v.extend_from_slice(&0u64.to_le_bytes()); // 12..20 taille totale du fichier
-    v.extend_from_slice(&0u64.to_le_bytes()); // 20..28 pointeur metadonnees
+    v.extend_from_slice(&28u64.to_le_bytes()); // 4..12 DSD chunk size (header included)
+    v.extend_from_slice(&0u64.to_le_bytes()); // 12..20 total file size
+    v.extend_from_slice(&0u64.to_le_bytes()); // 20..28 metadata pointer
     v.extend_from_slice(b"fmt "); // 28..32
-    v.extend_from_slice(&52u64.to_le_bytes()); // 32..40 taille chunk fmt = 52 (en-tete comprise)
-    v.extend_from_slice(&1u32.to_le_bytes()); // 40..44 version du format
-    v.extend_from_slice(&0u32.to_le_bytes()); // 44..48 format id = 0 (DSD brut)
-    v.extend_from_slice(&1u32.to_le_bytes()); // 48..52 type de canal (1 = stereo)
+    v.extend_from_slice(&52u64.to_le_bytes()); // 32..40 fmt chunk size = 52 (header included)
+    v.extend_from_slice(&1u32.to_le_bytes()); // 40..44 format version
+    v.extend_from_slice(&0u32.to_le_bytes()); // 44..48 format id = 0 (raw DSD)
+    v.extend_from_slice(&1u32.to_le_bytes()); // 48..52 channel type (1 = stereo)
     v.extend_from_slice(&channels.to_le_bytes()); // 52..56
-    v.extend_from_slice(&rate.to_le_bytes()); // 56..60 frequence DSD
-    v.extend_from_slice(&1u32.to_le_bytes()); // 60..64 bits par sample = 1
-    v.extend_from_slice(&samples.to_le_bytes()); // 64..72 echantillons par canal
-    v.extend_from_slice(&block_bytes.to_le_bytes()); // 72..76 taille bloc par canal
-    v.extend_from_slice(&0u32.to_le_bytes()); // 76..80 reserve (corps fmt = 40 octets)
+    v.extend_from_slice(&rate.to_le_bytes()); // 56..60 DSD rate
+    v.extend_from_slice(&1u32.to_le_bytes()); // 60..64 bits per sample = 1
+    v.extend_from_slice(&samples.to_le_bytes()); // 64..72 samples per channel
+    v.extend_from_slice(&block_bytes.to_le_bytes()); // 72..76 block size per channel
+    v.extend_from_slice(&0u32.to_le_bytes()); // 76..80 reserved (fmt body = 40 bytes)
     v.extend_from_slice(b"data"); // 80..84
-    v.extend_from_slice(&((data.len() + 12) as u64).to_le_bytes()); // 84..92 taille chunk data (en-tete comprise)
+    v.extend_from_slice(&((data.len() + 12) as u64).to_le_bytes()); // 84..92 data chunk size (header included)
     v.extend_from_slice(data); // data_offset = 92
     v
 }
 
-/// Construit un DFF minimal conforme (big-endian) : FRM8 + DSD + PROP(SND) + DSD data.
+/// Builds a minimal conforming DFF (big-endian): FRM8 + DSD + PROP(SND) + DSD data.
 fn make_dff(rate: u32, channels: u16, data: &[u8]) -> Vec<u8> {
     let be32 = |v: u32| v.to_be_bytes();
     let be64 = |v: u64| v.to_be_bytes();
@@ -52,7 +52,7 @@ fn make_dff(rate: u32, channels: u16, data: &[u8]) -> Vec<u8> {
     prop.extend_from_slice(b"DSD ");
     let mut v = Vec::new();
     v.extend_from_slice(b"FRM8");
-    v.extend_from_slice(&be64(0)); // taille form (peu importe pour le parse)
+    v.extend_from_slice(&be64(0)); // form size (irrelevant for parsing)
     v.extend_from_slice(b"DSD ");
     v.extend_from_slice(b"PROP");
     v.extend_from_slice(&be64(prop.len() as u64));
@@ -66,7 +66,7 @@ fn make_dff(rate: u32, channels: u16, data: &[u8]) -> Vec<u8> {
 #[test]
 fn parse_dsf_header() {
     let data = vec![0u8; 8192];
-    let dsf = make_dsf(2_822_400, 2, 4096, 16 * 64, &data); // DSD64, 64 trames DoP
+    let dsf = make_dsf(2_822_400, 2, 4096, 16 * 64, &data); // DSD64, 64 DoP frames
     let mut cur = Cursor::new(dsf);
     let info = parse_header(&mut cur).unwrap();
     assert_eq!(info.rate, 2_822_400);
@@ -90,10 +90,10 @@ fn parse_dff_header_big_endian() {
     assert_eq!(info.dop_rate(), 176_400);
 }
 
-/// 104 premiers octets d'un VRAI fichier DSF (DSD64 stereo, decaud.io) :
-/// en-tete « DSD » de 28 octets, « fmt » a 28 (taille 52 en-tete comprise),
-/// « data » a 80, donnees a 92. Garde-fou contre un parse aligne sur un faux
-/// layout de test (tailles de chunks DSF = en-tete de 12 octets comprise).
+/// First 104 bytes of a REAL DSF file (DSD64 stereo, decaud.io):
+/// 28-byte "DSD " header, "fmt " at 28 (size 52 including header),
+/// "data" at 80, data at 92. Guard against a parse aligned on a fake
+/// test layout (DSF chunk sizes = including the 12-byte header).
 const REAL_DSF_HEADER: [u8; 104] = [
     0x44, 0x53, 0x44, 0x20, 0x1c, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x5f, 0xad, 0xf8, 0x03,
     0x00, 0x00, 0x00, 0x00, 0x5c, 0x40, 0xf6, 0x03, 0x00, 0x00, 0x00, 0x00, 0x66, 0x6d, 0x74, 0x20,
@@ -106,7 +106,7 @@ const REAL_DSF_HEADER: [u8; 104] = [
 
 #[test]
 fn parse_dsf_header_fichier_reel() {
-    // vrai en-tete DSF + 4096 octets de "donnees" factices
+    // real DSF header + 4096 bytes of fake "data"
     let mut file = REAL_DSF_HEADER.to_vec();
     file.extend_from_slice(&vec![0u8; 4096 * 2]);
     let mut cur = Cursor::new(file);
@@ -138,7 +138,7 @@ fn parse_header_erreurs() {
     assert!(parse_header(&mut court).is_err());
     let mut magic = Cursor::new(b"RIFF....WAVE".to_vec());
     assert!(parse_header(&mut magic).is_err());
-    // DSF compresse (DST, format id != 0, a l'offset 44 dans le vrai layout) rejete
+    // compressed DSF (DST, format id != 0, at offset 44 in the real layout) rejected
     let mut dsf = make_dsf(2_822_400, 2, 4096, 16, &vec![0u8; 8192]);
     dsf[44..48].copy_from_slice(&1u32.to_le_bytes());
     let mut cur = Cursor::new(dsf);
@@ -147,9 +147,9 @@ fn parse_header_erreurs() {
 
 #[test]
 fn dop_packing_marqueurs() {
-    // 64 trames DoP, 2 canaux. DSF = octets LSB-first (spec Sony) : le bit le
-    // plus ancien (bit 0 du 1er octet) doit tomber dans le bit 15 du champ DoP
-    // (slot t0 = MSB du champ) -> reverse_bits(0x8080) = 0x0101.
+    // 64 DoP frames, 2 channels. DSF = bytes LSB-first (Sony spec): the bit the
+    // oldest (bit 0 of the 1st byte) must land in bit 15 of the DoP field
+    // (slot t0 = MSB of the field) -> reverse_bits(0x8080) = 0x0101.
     let frames = 64u64;
     let data = vec![0x80u8; 4096 * 2];
     let dsf = make_dsf(2_822_400, 2, 4096, 16 * frames, &data);
@@ -179,8 +179,8 @@ fn dop_packing_marqueurs() {
             assert_eq!(marker, attendu, "marqueur DoP trame {f}");
         }
     }
-    // condition de verrouillage du DAC: 32 trames consecutives, chacune avec
-    // un marqueur valide 0x05/0xFA sur chaque canal (jamais 0x00)
+    // DAC lock condition: 32 consecutive frames, each with
+    // a valid 0x05/0xFA marker on each channel (never 0x00)
     for f in 0..32usize {
         for c in 0..2 {
             let m = v[f * 2 + c] >> 16;
@@ -190,15 +190,15 @@ fn dop_packing_marqueurs() {
             );
         }
     }
-    // fin de piste ensuite
+    // end of track afterwards
     assert!(dec.next_chunk(64).unwrap().is_none());
 }
 
 #[test]
 fn dop_packing_dff_echange_octets() {
-    // DFF (DSDIFF) = octets MSB-first (convention Philips) : le bit 7 du 1er
-    // octet (plus ancien) passe dans le bit 15 du champ DoP par echange des
-    // deux octets. Motif 0x01,0x80 -> raw LE 0x8001 -> champ 0x0180.
+    // DFF (DSDIFF) = bytes MSB-first (Philips convention): bit 7 of the 1st
+    // byte (oldest) goes into bit 15 of the DoP field by swapping the
+    // two bytes. Pattern 0x01,0x80 -> raw LE 0x8001 -> field 0x0180.
     let mut data = Vec::with_capacity(4096 * 2);
     for _ in 0..4096 {
         data.push(0x01u8);
@@ -225,7 +225,7 @@ fn dop_seek_reprend_marqueur() {
     let data = vec![0xCDu8; 4096 * 2];
     let dsf = make_dsf(2_822_400, 2, 4096, 16 * frames, &data);
     let mut dec = DsdDecoder::new(Box::new(Cursor::new(dsf)), TrackMeta::default()).unwrap();
-    // seek a la trame 32 : samples = 32*16, trame paire -> marqueur 0x05
+    // seek to frame 32: samples = 32*16, even frame -> marker 0x05
     dec.seek(32.0 * 16.0 / 2_822_400.0).unwrap();
     let chunk = dec.next_chunk(1).unwrap().unwrap();
     let ChunkData::I24Dop(v) = chunk else {

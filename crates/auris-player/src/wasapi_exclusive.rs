@@ -1,46 +1,46 @@
-//! Sortie WASAPI **exclusive** (Windows uniquement) — comportement « PotPlayer » :
-//! bit-perfect pour tous les formats.
+//! WASAPI **exclusive** output (Windows only) — "PotPlayer" behavior:
+//! bit-perfect for all formats.
 //!
-//! cpal n'ouvre que le mode partagé WASAPI : le moteur audio Windows
-//! rééchantillonne alors tout vers le « mix format » du device (les marqueurs
-//! DoP sont détruits, aucun bit-perfect). En mode EXCLUSIF, l'application
-//! parle directement au pilote du DAC au format demandé : aucun moteur entre
-//! les deux, le flux arrive intact (PCM natif ou trames DoP à la porteuse).
+//! cpal only opens WASAPI shared mode: the Windows audio engine
+//! then resamples everything to the device's "mix format" (the DoP markers
+//! are destroyed, no bit-perfect). In EXCLUSIVE mode, the application
+//! talks directly to the DAC driver in the requested format: no engine in
+//! between, the stream arrives intact (native PCM or DoP frames at the carrier).
 //!
-//! - `candidates()` choisit le format du device le plus fidèle à la piste
-//!   (conteneur = bits de la source quand le DAC l'accepte en exclusif).
-//! - `ExclusiveStream` ouvre l'endpoint en EXCLUSIF au format retenu et
-//!   pousse les chunks décodés via un thread `IAudioRenderClient`. Deux modes
-//!   d'initialisation sont essayés : **polling** (`hnsBufferDuration =
-//!   hnsPeriodicity = période du device`, sans `EVENTCALLBACK` — seule forme
-//!   acceptée par certains DAC USB comme l'iBasso DC03-Pro) puis
-//!   **event-driven** (`EVENTCALLBACK` + `SetEventHandle`, la forme standard).
-//! - Si aucun format n'est accepté en exclusif -> `Err` : l'appelant retombe
-//!   sur le chemin cpal partagé (voir `output.rs`).
+//! - `candidates()` picks the device format most faithful to the track
+//!   (container = source bits when the DAC accepts it in exclusive mode).
+//! - `ExclusiveStream` opens the endpoint in EXCLUSIVE mode in the chosen format and
+//!   pushes the decoded chunks via an `IAudioRenderClient` thread. Two
+//!   init modes are tried: **polling** (`hnsBufferDuration =
+//!   hnsPeriodicity = device period`, without `EVENTCALLBACK` — the only form
+//!   accepted by some USB DACs such as the iBasso DC03-Pro) then
+//!   **event-driven** (`EVENTCALLBACK` + `SetEventHandle`, the standard form).
+//! - If no format is accepted in exclusive mode -> `Err`: the caller falls back
+//!   to the shared cpal path (see `output.rs`).
 //!
-//! Hors Windows : stubs (`probe_any` -> false, `open` -> Err).
+//! Off Windows: stubs (`probe_any` -> false, `open` -> Err).
 
 use crate::decoder::OutputSpec;
 use crate::output::RenderParams;
 use crate::wasapi_dop::MixFormat;
 
-/// Format de conteneur proposé au DAC en mode exclusif.
+/// Container format offered to the DAC in exclusive mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeviceFormat {
-    /// PCM 16 bits (2 octets/échantillon).
+    /// 16-bit PCM (2 bytes/sample).
     Pcm16,
-    /// PCM 24 bits « packed » 3 octets (le standard DoP).
+    /// 24-bit PCM "packed" 3 bytes (the DoP standard).
     Pcm24Packed,
-    /// PCM 24 bits dans un conteneur 32 bits (WAVEFORMATEXTENSIBLE, valid=24).
+    /// 24-bit PCM in a 32-bit container (WAVEFORMATEXTENSIBLE, valid=24).
     Pcm24In32,
-    /// PCM 32 bits entiers.
+    /// 32-bit integer PCM.
     Pcm32,
-    /// IEEE float 32 bits.
+    /// 32-bit IEEE float.
     F32,
 }
 
 impl DeviceFormat {
-    /// Octets par échantillon (par canal).
+    /// Bytes per sample (per channel).
     pub fn sample_bytes(self) -> usize {
         match self {
             DeviceFormat::Pcm16 => 2,
@@ -48,11 +48,11 @@ impl DeviceFormat {
             DeviceFormat::Pcm24In32 | DeviceFormat::Pcm32 | DeviceFormat::F32 => 4,
         }
     }
-    /// Octets par trame (tous canaux).
+    /// Bytes per frame (all channels).
     pub fn frame_bytes(self, channels: u16) -> usize {
         self.sample_bytes() * channels.max(1) as usize
     }
-    /// true si le conteneur 24 bits est « packed » 3 octets (sérialisation spéciale).
+    /// true if the 24-bit container is "packed" 3 bytes (special serialization).
     pub fn packed24(self) -> bool {
         matches!(self, DeviceFormat::Pcm24Packed)
     }
@@ -76,13 +76,13 @@ impl DeviceFormat {
     }
 }
 
-/// Candidats (format, taux, canaux) pour un spec de piste, du plus fidèle au
-/// plus compatible. Pure : testable hors Windows.
+/// Candidates (format, rate, channels) for a track spec, from most faithful to
+/// most compatible. Pure: testable off Windows.
 ///
-/// - flux DoP : porteuse en PCM 24 bits (packed d'abord, standard DoP).
-/// - PCM : conteneur = bits de la source si possible (bit-perfect : les
-///   échantillons entiers 16/24 bits sont représentables exactement en f32,
-///   donc l'aller-retour f32 -> entier est sans perte).
+/// - DoP stream: carrier in 24-bit PCM (packed first, DoP standard).
+/// - PCM: container = source bits if possible (bit-perfect: whole 16/24-bit
+///   samples are exactly representable in f32,
+///   so the f32 -> integer round trip is lossless).
 pub fn candidates(spec: &OutputSpec) -> Vec<(DeviceFormat, u32, u16)> {
     let ch = spec.channels.max(1) as u16;
     let rate = spec.rate.max(1);
@@ -115,8 +115,8 @@ pub fn candidates(spec: &OutputSpec) -> Vec<(DeviceFormat, u32, u16)> {
     v
 }
 
-/// Nombre de trames correspondant à une période en hns (100 ns) à `rate` Hz.
-/// Pure : testable hors Windows.
+/// Number of frames corresponding to a period in hns (100 ns) at `rate` Hz.
+/// Pure: testable off Windows.
 pub fn period_frames(period_hns: i64, rate: u32) -> u32 {
     if period_hns <= 0 || rate == 0 {
         return 1;
@@ -124,8 +124,8 @@ pub fn period_frames(period_hns: i64, rate: u32) -> u32 {
     ((period_hns as u128 * rate as u128) / 10_000_000).max(1) as u32
 }
 
-/// Construit les octets WAVEFORMATEX (ou WAVEFORMATEXTENSIBLE) d'un candidat.
-/// Pure : testable hors Windows. Retourne (octets, longueur utile).
+/// Builds the WAVEFORMATEX (or WAVEFORMATEXTENSIBLE) bytes of a candidate.
+/// Pure: testable off Windows. Returns (bytes, useful length).
 pub fn build_wfx(fmt: DeviceFormat, rate: u32, channels: u16) -> (Vec<u8>, usize) {
     let ch = channels.max(1);
     let (tag, container_bits, valid_bits, sub) = match fmt {
@@ -147,8 +147,8 @@ pub fn build_wfx(fmt: DeviceFormat, rate: u32, channels: u16) -> (Vec<u8>, usize
     if tag == 0xFFFE {
         b.extend_from_slice(&22u16.to_le_bytes()); // cbSize
         b.extend_from_slice(&valid_bits.to_le_bytes()); // wValidBitsPerSample
-        b.extend_from_slice(&0x3u32.to_le_bytes()); // dwChannelMask (stéréo)
-                                                    // SubFormat GUID little-endian : Data1, Data2, Data3, Data4
+        b.extend_from_slice(&0x3u32.to_le_bytes()); // dwChannelMask (stereo)
+                                                    // SubFormat GUID little-endian: Data1, Data2, Data3, Data4
         b.extend_from_slice(&sub.unwrap_or(0).to_le_bytes());
         b.extend_from_slice(&0x0000u16.to_le_bytes());
         b.extend_from_slice(&0x0010u16.to_le_bytes());
@@ -160,14 +160,14 @@ pub fn build_wfx(fmt: DeviceFormat, rate: u32, channels: u16) -> (Vec<u8>, usize
     }
 }
 
-/// Sonde sans ouvrir de flux : true si le device accepte AU MOINS un format
-/// en mode EXCLUSIF (IsFormatSupported uniquement, aucun Initialize).
+/// Probes without opening a stream: true if the device accepts AT LEAST one format
+/// in EXCLUSIVE mode (IsFormatSupported only, no Initialize).
 pub fn probe_any(device_name: Option<&str>) -> bool {
     imp::probe_any(device_name)
 }
 
-/// Ouvre le device en mode EXCLUSIF au meilleur format pour `spec`.
-/// En cas d'échec, rend le `Cons` intact pour repli sur le chemin cpal.
+/// Opens the device in EXCLUSIVE mode in the best format for `spec`.
+/// On failure, returns the `Cons` intact to fall back to the cpal path.
 pub fn open(
     device_name: Option<&str>,
     spec: &OutputSpec,
@@ -188,19 +188,19 @@ impl ExclusiveStream {
     pub fn resume(&self) {
         self.inner.resume()
     }
-    /// Libère le device (Stop + fermeture du thread).
+    /// Releases the device (Stop + thread shutdown).
     pub fn stop(&mut self) {
         self.inner.stop()
     }
-    /// Description du backend actif, ex. « exclusif 176400 Hz, 24 bits PCM, 2 ch ».
+    /// Description of the active backend, e.g. "exclusive 176400 Hz, 24-bit PCM, 2 ch".
     pub fn label(&self) -> String {
         self.inner.label()
     }
     pub fn format(&self) -> (DeviceFormat, u32, u16) {
         self.inner.format()
     }
-    /// true si le flux exclusif a été invalidé définitivement (device
-    /// débranché ou repris par une autre application) et le worker arrêté.
+    /// true if the exclusive stream was definitively invalidated (device
+    /// unplugged / taken over by another application) and its worker stopped.
     pub fn is_dead(&self) -> bool {
         self.inner.is_dead()
     }
@@ -213,7 +213,7 @@ impl Drop for ExclusiveStream {
 }
 
 // ---------------------------------------------------------------------------
-// Implémentation Windows
+// Windows implementation
 // ---------------------------------------------------------------------------
 
 #[cfg(target_os = "windows")]
@@ -238,17 +238,17 @@ mod imp {
         CreateEventW, WaitForMultipleObjects, WaitForSingleObject,
     };
 
-    /// Tampon aligné pour caster vers *const WAVEFORMATEX (align 4).
+    /// Aligned buffer to cast to *const WAVEFORMATEX (align 4).
     #[repr(C, align(4))]
     struct WfxBuf([u8; 40]);
 
-    /// Wrapper Send pour handles/pointeurs COM : l'apartment est initialisé en
-    /// COINIT_MULTITHREADED, l'usage cross-thread est donc sûr.
+    /// Send wrapper for COM handles/pointers: the apartment is initialized in
+    /// COINIT_MULTITHREADED, so cross-thread use is safe.
     struct Send<T>(T);
     unsafe impl<T> std::marker::Send for Send<T> {}
 
-    // Depile le wrapper par appel de fonction : la capture precise (edition 2021)
-    // prend alors la variable entiere (Send) et non le champ interne.
+    // Unwrap the wrapper by function call: the precise capture (edition 2021)
+    // then takes the whole variable (Send) and not the inner field.
     fn unwrap<T>(w: Send<T>) -> T {
         w.0
     }
@@ -266,9 +266,9 @@ mod imp {
         Stop,
     }
 
-    /// AUDCLNT_E_DEVICE_INVALIDATED : le device a été débranché, désactivé ou
-    /// repris par une autre application en cours de stream. Toute opération sur
-    /// l'ancien IAudioClient renvoie alors cette erreur en boucle.
+    /// AUDCLNT_E_DEVICE_INVALIDATED: the device was unplugged, disabled or
+    /// taken over by another application mid-stream. Any operation on
+    /// the old IAudioClient then returns this error in a loop.
     const AUDCLNT_E_DEVICE_INVALIDATED: i32 = 0x8889_0004u32 as i32;
 
     fn is_device_invalidated(e: &windows::core::Error) -> bool {
@@ -283,7 +283,7 @@ mod imp {
         fmt: DeviceFormat,
         rate: u32,
         channels: u16,
-        /// Positionné par le worker si le device est parti pour de bon.
+        /// Set by the worker if the device is gone for good.
         dead: Arc<AtomicBool>,
     }
 
@@ -333,8 +333,8 @@ mod imp {
                 let (buf, len) = wfx_ptr(fmt, rate, 2);
                 let wfx = unsafe { &*(buf.0.as_ptr() as *const WAVEFORMATEX) };
                 let _ = len;
-                // En mode EXCLUSIF, pClosestMatch DOIT etre NULL :
-                // S_OK = format accepte tel quel, sinon erreur.
+                // In EXCLUSIVE mode, pClosestMatch MUST be NULL:
+                // S_OK = format accepted as-is, otherwise error.
                 if unsafe { client.IsFormatSupported(AUDCLNT_SHAREMODE_EXCLUSIVE, wfx, None) }
                     .is_ok()
                 {
@@ -345,11 +345,11 @@ mod imp {
         false
     }
 
-    /// Initialise `client` en EXCLUSIF au format (fmt, rate, ch) : d'abord en
-    /// POLLING (buffer == périodicité, sans EVENTCALLBACK — seule forme
-    /// acceptée par certains DAC USB comme l'iBasso DC03-Pro), puis en
-    /// EVENTCALLBACK (buffer = 2 périodes, forme standard). Retourne
-    /// (event_mode, période retenue, taille du buffer en trames).
+    /// Initializes `client` in EXCLUSIVE mode in format (fmt, rate, ch): first in
+    /// POLLING (buffer == periodicity, without EVENTCALLBACK — the only form
+    /// accepted by some USB DACs such as the iBasso DC03-Pro), then in
+    /// EVENTCALLBACK (buffer = 2 periods, standard form). Returns
+    /// (event_mode, chosen period, buffer size in frames).
     fn try_init(
         client: &IAudioClient,
         fmt: DeviceFormat,
@@ -359,7 +359,7 @@ mod imp {
     ) -> Option<(bool, i64, u32)> {
         let (buf, _len) = wfx_ptr(fmt, rate, ch);
         let wfx = unsafe { &*(buf.0.as_ptr() as *const WAVEFORMATEX) };
-        // 1) POLLING : pas de flag EVENTCALLBACK, buffer == périodicité.
+        // 1) POLLING: no EVENTCALLBACK flag, buffer == periodicity.
         for &p in periods {
             if unsafe { client.Initialize(AUDCLNT_SHAREMODE_EXCLUSIVE, 0, p, p, wfx, None) }.is_ok()
             {
@@ -367,7 +367,7 @@ mod imp {
                 return Some((false, p, n));
             }
         }
-        // 2) EVENTCALLBACK : buffer = 2 périodes, périodicité = 1 période.
+        // 2) EVENTCALLBACK: buffer = 2 periods, periodicity = 1 period.
         for &p in periods {
             if unsafe {
                 client.Initialize(
@@ -388,9 +388,9 @@ mod imp {
         None
     }
 
-    /// Rouvre l'endpoint après AUDCLNT_E_DEVICE_INVALIDATED : ré-énumère le
-    /// device, réactive l'IAudioClient et réinitialise au même format.
-    /// Retourne (client, render, event, event_mode, buf_frames, période).
+    /// Reopens the endpoint after AUDCLNT_E_DEVICE_INVALIDATED: re-enumerates the
+    /// device, reactivates the IAudioClient and reinitializes in the same format.
+    /// Returns (client, render, event, event_mode, buf_frames, period).
     fn reopen_endpoint(
         device_name: Option<&str>,
         fmt: DeviceFormat,
@@ -417,7 +417,7 @@ mod imp {
             }
         }
         if periods.is_empty() {
-            periods.push(100_000); // 10 ms par défaut
+            periods.push(100_000); // 10 ms default
         }
         let (event_mode, period, buf_frames) = try_init(&client, fmt, rate, ch, &periods)?;
         let event = if event_mode {
@@ -432,8 +432,8 @@ mod imp {
         Some((client, render, event, event_mode, buf_frames, period))
     }
 
-    /// Tente de rouvrir l'endpoint ~10 s (20 x 500 ms) après invalidation.
-    /// None = device parti pour de bon ou Stop demandé entre-temps.
+    /// Tries to reopen the endpoint for ~10 s (20 x 500 ms) after invalidation.
+    /// None = device gone for good or Stop requested meanwhile.
     fn try_recover(
         device_name: Option<&str>,
         fmt: DeviceFormat,
@@ -492,10 +492,10 @@ mod imp {
             Err(e) => fail!(format!("Activate: {e}")),
         };
 
-        // Périodes du device (hns, 100 ns) : le mode polling exige
-        // hnsBufferDuration == hnsPeriodicity ; on essaie la période par
-        // défaut (10 ms) puis la période min, certaines cartes USB n'acceptent
-        // que l'une des deux.
+        // Device periods (hns, 100 ns): polling mode requires
+        // hnsBufferDuration == hnsPeriodicity; we try the default period
+        // (10 ms) then the min period, some USB cards only accept
+        // one of the two.
         let mut def_period: i64 = 0;
         let mut min_period: i64 = 0;
         let _ = unsafe { client.GetDevicePeriod(Some(&mut def_period), Some(&mut min_period)) };
@@ -506,19 +506,19 @@ mod imp {
             }
         }
         if periods.is_empty() {
-            periods.push(100_000); // 10 ms par défaut
+            periods.push(100_000); // 10 ms default
         }
 
-        // Essaie chaque candidat en EXCLUSIF via try_init (POLLING d'abord,
-        // puis EVENTCALLBACK — forme standard des autres DAC).
+        // Try each candidate in EXCLUSIVE via try_init (POLLING first,
+        // then EVENTCALLBACK — standard form for other DACs).
         let mut opened: Option<(DeviceFormat, u32, u16, bool, i64, u32)> = None;
         for (fmt, rate, ch) in candidates(spec) {
             let (buf, _len) = wfx_ptr(fmt, rate, ch);
             let wfx = unsafe { &*(buf.0.as_ptr() as *const WAVEFORMATEX) };
-            // IsFormatSupported est purement consultatif : certains pilotes
-            // (iBasso DC03-Pro) y repondent UNSUPPORTED_FORMAT pour du 24 bits
-            // a 176400 Hz alors que Initialize l'accepte. On tente donc
-            // Initialize quoi qu'il arrive — c'est lui qui fait foi.
+            // IsFormatSupported is purely advisory: some drivers
+            // (iBasso DC03-Pro) answer UNSUPPORTED_FORMAT for 24-bit
+            // at 176400 Hz while Initialize accepts it. So we try
+            // Initialize anyway — it is the one that rules.
             let sup = unsafe { client.IsFormatSupported(AUDCLNT_SHAREMODE_EXCLUSIVE, wfx, None) };
             if sup.is_err() {
                 tracing::debug!(
@@ -540,7 +540,7 @@ mod imp {
                 spec.rate
             )),
         };
-        // Le handle d'événement n'existe qu'en mode event-driven.
+        // The event handle only exists in event-driven mode.
         let event = if event_mode {
             match unsafe { CreateEventW(None, false, false, None) } {
                 Ok(h) => Some(h),
@@ -577,8 +577,8 @@ mod imp {
         let dead = Arc::new(AtomicBool::new(false));
         let dev_name = device_name.map(str::to_owned);
 
-        // Dispatch du thread worker sur le type d'échantillon du conteneur.
-        // Les handles/objets COM sont wrappés en Send (apartment MTA).
+        // Dispatch of the worker thread on the container's sample type.
+        // COM handles/objects are wrapped in Send (MTA apartment).
         let handle = match fmt {
             DeviceFormat::Pcm16 => start_worker::<i16>(
                 fmt,
@@ -658,12 +658,12 @@ mod imp {
         })
     }
 
-    // Thread worker, générique sur le type d'échantillon du conteneur.
-    // `event_mode` = true -> attente sur handle d'événement WASAPI ;
-    // false -> mode polling (le DAC ne signale rien, on cadence nous-mêmes).
-    /// Remplace l'endpoint après AUDCLNT_E_DEVICE_INVALIDATED : tente de
-    /// rouvrir le device ~10 s, puis met à jour tous les champs du worker.
-    /// false = device parti pour de bon (ou Stop demandé entre-temps).
+    // Worker thread, generic over the container's sample type.
+    // `event_mode` = true -> wait on the WASAPI event handle;
+    // false -> polling mode (the DAC signals nothing, we pace ourselves).
+    /// Replaces the endpoint after AUDCLNT_E_DEVICE_INVALIDATED: tries to
+    /// reopen the device for ~10 s, then updates all the worker fields.
+    /// false = device gone for good (or Stop requested meanwhile).
     #[allow(clippy::too_many_arguments)]
     fn recover_endpoint(
         device_name: Option<&str>,
@@ -680,8 +680,8 @@ mod imp {
         period_frames: &mut u32,
         nap: &mut Duration,
     ) -> bool {
-        // Arrêt propre de l'ancien client et fermeture de l'ancien handle
-        // d'événement avant de lâcher les objets COM.
+        // Clean stop of the old client and close of the old event
+        // handle before releasing the COM objects.
         let _ = unsafe { client.Stop() };
         if let Some(ev) = event.take() {
             let _ = unsafe { CloseHandle(ev) };
@@ -744,8 +744,8 @@ mod imp {
                 let mut eq_proc = EqProcessor::new();
                 let mut stash: Option<Stash> = None;
                 let mut paused = false;
-                // En mode polling on pousse au plus ~1 période par itération ;
-                // en dessous d'un seuil on dort un quart de période.
+                // In polling mode we push at most ~1 period per iteration;
+                // below a threshold we sleep a quarter of a period.
                 let mut period_frames = super::period_frames(period_hns, rate);
                 let mut nap = Duration::from_micros(((period_hns as u64) / 40).max(100));
                 let close_event = |ev: Option<HANDLE>| {
@@ -753,9 +753,9 @@ mod imp {
                         let _ = unsafe { CloseHandle(ev) };
                     }
                 };
-                // AUDCLNT_E_DEVICE_INVALIDATED (device débranché/repris) :
-                // on tente de rouvrir l'endpoint, sinon on marque le flux mort
-                // et on arrête le worker au lieu de spammer l'erreur en boucle.
+                // AUDCLNT_E_DEVICE_INVALIDATED (device unplugged/taken over):
+                // we try to reopen the endpoint, otherwise we mark the stream dead
+                // and stop the worker instead of spamming the error in a loop.
                 macro_rules! on_invalidated {
                     ($where:literal) => {{
                         tracing::warn!(
@@ -813,8 +813,8 @@ mod imp {
                     }
                     if event_mode {
                         let Some(ev) = event else {
-                            // Cohérence rompue (ne devrait pas arriver) : on
-                            // retombe sur la cadence polling.
+                            // Broken invariant (should not happen): we
+                            // fall back to the polling pace.
                             std::thread::sleep(nap);
                             continue;
                         };
@@ -829,7 +829,7 @@ mod imp {
                             continue;
                         }
                     } else {
-                        // Mode polling : stop non bloquant, puis cadence.
+                        // Polling mode: non-blocking stop, then pacing.
                         let w = unsafe {
                             windows::Win32::System::Threading::WaitForSingleObject(stop_ev, 0)
                         };
@@ -912,7 +912,7 @@ mod imp {
             .expect("spawn worker wasapi exclusif")
     }
 
-    // Ré-export pour tests internes
+    // Re-export for internal tests
     #[allow(dead_code)]
     fn _guid() -> GUID {
         GUID::zeroed()
@@ -994,7 +994,7 @@ mod tests {
     fn candidates_pcm24_prefere_le_24_bits_packed() {
         let c = candidates(&spec_pcm(96_000, 24));
         assert_eq!(c[0], (DeviceFormat::Pcm24Packed, 96_000, 2));
-        // tous les candidats au même taux (pas de rééchantillonnage)
+        // all candidates at the same rate (no resampling)
         assert!(c.iter().all(|(_, r, _)| *r == 96_000));
     }
 
@@ -1014,7 +1014,7 @@ mod tests {
         let (b, len) = build_wfx(DeviceFormat::Pcm24In32, 176_400, 2);
         assert_eq!(len, 40);
         assert_eq!(u16::from_le_bytes([b[0], b[1]]), 0xFFFE);
-        assert_eq!(u16::from_le_bytes([b[14], b[15]]), 32); // conteneur 32
+        assert_eq!(u16::from_le_bytes([b[14], b[15]]), 32); // 32-bit container
         assert_eq!(u16::from_le_bytes([b[16], b[17]]), 22); // cbSize
         assert_eq!(u16::from_le_bytes([b[18], b[19]]), 24); // valid bits
         assert_eq!(
@@ -1025,7 +1025,7 @@ mod tests {
 
     #[test]
     fn period_frames_conversion_hns() {
-        // 10 ms à 48000 Hz = 480 trames ; 3 ms à 176400 Hz = 529 trames.
+        // 10 ms at 48000 Hz = 480 frames; 3 ms at 176400 Hz = 529 frames.
         assert_eq!(period_frames(100_000, 48_000), 480);
         assert_eq!(period_frames(30_000, 176_400), 529);
         assert_eq!(period_frames(0, 48_000), 1);

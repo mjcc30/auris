@@ -1,12 +1,12 @@
-//! Mesure de loudness intégrée ITU-R BS.1770 / EBU R128 (K-weighting) et
-//! normalisation statique par gain (style ReplayGain) — DSP #37.
+//! Integrated loudness measurement ITU-R BS.1770 / EBU R128 (K-weighting) and
+//! static normalization by gain (ReplayGain-style) — DSP #37.
 //!
-//! Le filtre K est la cascade d'un high-shelf (f0 ≈ 1681,97 Hz, G ≈ 4 dB,
-//! Q ≈ 0,7072) et d'un high-pass (f0 ≈ 38,135 Hz, Q ≈ 0,5003), calculés par
-//! bilinéaire (RBJ) pour chaque fréquence d'échantillonnage — à 48 kHz on
-//! retrouve les coefficients de référence de la norme.
+//! The K filter is the cascade of a high-shelf (f0 ≈ 1681.97 Hz, G ≈ 4 dB,
+//! Q ≈ 0.7072) and a high-pass (f0 ≈ 38.135 Hz, Q ≈ 0.5003), computed by
+//! bilinear (RBJ) for each sampling rate — at 48 kHz we
+//! recover the reference coefficients of the standard.
 
-/// Filtre biquad (Direct Form II Transposed).
+/// Biquad filter (Direct Form II Transposed).
 #[derive(Debug, Clone)]
 pub struct Biquad {
     b0: f64,
@@ -31,8 +31,8 @@ impl Biquad {
         }
     }
 
-    /// High-shelf du filtre K (formulation ITU-R BS.1770 / libebur128 :
-    /// à 48 kHz on retrouve exactement les coefficients de référence de la norme).
+    /// High-shelf of the K filter (ITU-R BS.1770 / libebur128 formulation:
+    /// at 48 kHz we find exactly the standard's reference coefficients).
     fn high_shelf(f0: f64, g_db: f64, q: f64, fs: f64) -> Self {
         let k = (std::f64::consts::PI * f0 / fs).tan();
         let vh = 10f64.powf(g_db / 20.0);
@@ -46,8 +46,8 @@ impl Biquad {
         Self::new(b0, b1, b2, a1, a2)
     }
 
-    /// High-pass RLB du filtre K (formulation bilinéaire K = tan(pi f0 / fs),
-    /// normalisée b0 = 1 : à 48 kHz on retrouve b = [1, -2, 1]).
+    /// RLB high-pass of the K filter (bilinear formulation K = tan(pi f0 / fs),
+    /// normalized b0 = 1: at 48 kHz we get b = [1, -2, 1]).
     fn high_pass(f0: f64, q: f64, fs: f64) -> Self {
         let k = (std::f64::consts::PI * f0 / fs).tan();
         let a0 = 1.0 + k / q + k * k;
@@ -69,7 +69,7 @@ impl Biquad {
     }
 }
 
-/// Poids par canal BS.1770 (ordre 5.1 : L R C LFE Ls Rs) ; LFE = 0.
+/// BS.1770 channel weights (5.1 order: L R C LFE Ls Rs); LFE = 0.
 fn channel_weight(channels: usize, idx: usize) -> f64 {
     if channels >= 6 && idx == 3 {
         0.0 // LFE
@@ -80,19 +80,19 @@ fn channel_weight(channels: usize, idx: usize) -> f64 {
     }
 }
 
-/// Mesure de loudness intégrée en streaming (blocs 400 ms, recouvrement 75 %,
-/// double seuil -70 LUFS absolu puis relatif -10 LU).
+/// Integrated loudness measurement in streaming (400 ms blocks, 75 % overlap,
+/// dual threshold -70 LUFS absolute then -10 LU relative).
 pub struct LoudnessMeter {
     channels: usize,
-    /// Cascade K par canal : [high-shelf, high-pass].
+    /// K cascade per channel: [high-shelf, high-pass].
     filters: Vec<[Biquad; 2]>,
     block_len: usize,
     step: usize,
-    /// Accumulateur de somme des carrés filtrés par canal dans le bloc courant.
+    /// Accumulator of filtered sum of squares per channel in the current block.
     block_sum: Vec<f64>,
-    /// Puissances des blocs écoulés (étape de 100 ms).
+    /// Powers of the elapsed blocks (100 ms step).
     block_powers: Vec<f64>,
-    /// Tampon interleaved partiel en attente d'un bloc complet.
+    /// Partial interleaved buffer waiting for a complete block.
     pending: Vec<f32>,
 }
 
@@ -125,12 +125,12 @@ impl LoudnessMeter {
         }
     }
 
-    /// Pousse des échantillons interleavés f32 (tous canaux).
+    /// Pushes interleaved f32 samples (all channels).
     pub fn push(&mut self, samples: &[f32]) {
         self.pending.extend_from_slice(samples);
         let frame = self.channels;
         while self.pending.len() >= self.block_len * frame {
-            // extrait un bloc complet
+            // extracts a complete block
             let block: Vec<f32> = self.pending.drain(..self.block_len * frame).collect();
             for (c, f) in self.filters.iter_mut().enumerate() {
                 let mut sum = 0.0;
@@ -143,11 +143,11 @@ impl LoudnessMeter {
                 self.block_sum[c] = sum;
             }
             self.emit_block();
-            // recouvrement 75 % : on remet 3/4 du bloc (re-filtré depuis le tampon
-            // n'est pas possible ; on pousse les échantillons bruts restants et on
-            // laisse le bloc glissant se faire par pas de `step`).
-            // -> on conserve les 3 derniers quarts dans pending :
-            //    (fait ci-dessous via re-insertion)
+            // 75 % overlap: we put back 3/4 of the block (re-filtered from the buffer
+            // is not possible; we push the remaining raw samples and we
+            // let the sliding block happen in steps of `step`).
+            // -> we keep the last 3 quarters in pending:
+            //    (done below via re-insertion)
             let keep = self.block_len - self.step;
             let kept: Vec<f32> = block[keep * frame..].to_vec();
             let mut new_pending = kept;
@@ -165,7 +165,7 @@ impl LoudnessMeter {
         self.block_powers.push(power);
     }
 
-    /// Loudness intégrée (LUFS) ; `f64::NEG_INFINITY` si aucun bloc valide.
+    /// Integrated loudness (LUFS); `f64::NEG_INFINITY` if no valid block.
     pub fn integrated(&self) -> f64 {
         let gate = 10f64.powf((ABS_GATE_LUFS - OFFSET_LUFS) / 10.0);
         let above: Vec<f64> = self
@@ -188,8 +188,8 @@ impl LoudnessMeter {
     }
 }
 
-/// Gain linéaire (RepleyGain-style) pour amener `lufs` à `target_lufs`,
-/// plafonné à ±15 dB.
+/// Linear gain (ReplayGain-style) to bring `lufs` to `target_lufs`,
+/// capped at ±15 dB.
 pub fn gain_for_target(lufs: f64, target_lufs: f64) -> f32 {
     if !lufs.is_finite() {
         return 1.0;
@@ -198,8 +198,8 @@ pub fn gain_for_target(lufs: f64, target_lufs: f64) -> f32 {
     10f32.powf(db as f32 / 20.0)
 }
 
-/// Analyse la loudness intégrée d'un fichier local en le décodant entièrement
-/// (tâche de fond — prévu pour un scan de bibliothèque, pas du temps réel).
+/// Analyzes the integrated loudness of a local file by decoding it entirely
+/// (background task — meant for a library scan, not real time).
 pub fn analyze_file(path: &std::path::Path) -> auris_core::Result<f64> {
     use crate::decoder::{open_decoder_with_path, ChunkData, TrackMeta};
     let ext = path
@@ -249,7 +249,7 @@ mod tests {
 
     #[test]
     fn coefficients_48k_match_reference() {
-        // Coefficients de référence ITU-R BS.1770 à 48 kHz.
+        // ITU-R BS.1770 reference coefficients at 48 kHz.
         let shelf = Biquad::high_shelf(
             1681.974450955532,
             3.99984385397335,
@@ -282,7 +282,7 @@ mod tests {
         let mut stereo = LoudnessMeter::new(48000, 2);
         stereo.push(&sine(48000, 5.0, -23.0, 2, true));
         let mut mono = LoudnessMeter::new(48000, 2);
-        mono.push(&sine(48000, 5.0, -23.0, 2, false)); // un seul canal
+        mono.push(&sine(48000, 5.0, -23.0, 2, false)); // a single channel
         let diff = stereo.integrated() - mono.integrated();
         assert!((diff - 3.01).abs() < 0.2, "diff={diff}");
     }
@@ -298,9 +298,9 @@ mod tests {
     fn gain_clamp() {
         let g = gain_for_target(-20.0, -14.0);
         assert!((g - 10f32.powf(6.0 / 20.0)).abs() < 1e-4);
-        // plafond +15 dB
+        // cap +15 dB
         assert!((gain_for_target(-40.0, -14.0) - 10f32.powf(15.0 / 20.0)).abs() < 1e-4);
-        // pas de gain si pas de mesure
+        // no gain if no measurement
         assert_eq!(gain_for_target(f64::NEG_INFINITY, -14.0), 1.0);
     }
 
