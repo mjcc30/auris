@@ -211,6 +211,7 @@ fn run_worker(rx: Receiver<Job>) {
 pub struct HttpFile {
     worker: Arc<Worker>,
     handle: u64,
+    url: String,
     size: u64,
     pos: u64,
     buf: Vec<u8>,
@@ -221,6 +222,12 @@ impl HttpFile {
     /// Taille connue du fichier (0 = inconnu, ex. flux live).
     pub fn size(&self) -> u64 {
         self.size
+    }
+
+    /// Origin URL of the stream (used by the ffmpeg fallback to probe/decode
+    /// the URL directly instead of the pipe, e.g. HLS radio #245).
+    pub fn url(&self) -> &str {
+        &self.url
     }
 
     fn fill(&mut self) -> std::io::Result<()> {
@@ -298,6 +305,7 @@ impl HttpSource {
         Ok(HttpFile {
             worker: self.worker.clone(),
             handle,
+            url: url.to_string(),
             size,
             pos: 0,
             buf: Vec::new(),

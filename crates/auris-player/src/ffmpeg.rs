@@ -26,6 +26,8 @@ use crate::decoder::{ChunkData, Decoder, OutputSpec, TrackMeta};
 pub struct SharedReader {
     inner: Arc<Mutex<Box<dyn SeekRead>>>,
     local_path: Option<PathBuf>,
+    source_url: Option<String>,
+    is_live: bool,
 }
 
 impl SharedReader {
@@ -33,6 +35,8 @@ impl SharedReader {
         SharedReader {
             inner: Arc::new(Mutex::new(r)),
             local_path: None,
+            source_url: None,
+            is_live: false,
         }
     }
     /// Attache le chemin local du fichier (source local/USB) : le repli ffmpeg
@@ -42,11 +46,33 @@ impl SharedReader {
         SharedReader {
             inner: Arc::new(Mutex::new(r)),
             local_path: Some(path),
+            source_url: None,
+            is_live: false,
         }
+    }
+    /// Attaches the origin HTTP(S) URL of the stream (HLS radio #245): the
+    /// ffmpeg fallback then probes/decodes the URL directly, not the pipe.
+    pub fn with_url(mut self, url: String) -> Self {
+        self.source_url = Some(url);
+        self
+    }
+    /// Marks the stream as live (never-ending, e.g. radio): the duration is
+    /// then left unknown instead of being measured by a full decode (#245).
+    pub fn mark_live(mut self) -> Self {
+        self.is_live = true;
+        self
     }
     /// Chemin local du fichier sous-jacent, si connu.
     pub fn local_path(&self) -> Option<&Path> {
         self.local_path.as_deref()
+    }
+    /// Origin HTTP(S) URL of the stream, when known (radio/HLS #245).
+    pub fn source_url(&self) -> Option<&str> {
+        self.source_url.as_deref()
+    }
+    /// True for a never-ending stream (live radio #245).
+    pub fn is_live(&self) -> bool {
+        self.is_live
     }
     fn lock(&self) -> std::sync::MutexGuard<'_, Box<dyn SeekRead>> {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
@@ -121,6 +147,74 @@ fn find_in_path(name: &str) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
+/// Browser-like User-Agent sent when ffprobe/ffmpeg fetch a stream URL
+/// directly (#245: some CDNs reject the default ffmpeg UA).
+const BROWSER_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+
+/// How ffprobe/ffmpeg read the stream: local file, direct HTTP(S) URL (HLS
+/// radio #245 — an m3u8 read from `pipe:0` cannot resolve its relative
+/// segment URLs), or the piped stream.
+enum Input {
+    File(PathBuf),
+    Url(String),
+    Pipe,
+}
+
+fn input_kind(src: &SharedReader) -> Input {
+    if let Some(p) = src.local_path() {
+        return Input::File(p.to_path_buf());
+    }
+    if let Some(u) = src.source_url() {
+        if u.starts_with("http://") || u.starts_with("https://") {
+            return Input::Url(u.to_string());
+        }
+    }
+    Input::Pipe
+}
+
+/// Adds the input (`-i ...`) to `cmd`, with `-ss` when `ss` is set. Returns
+/// true when the input is a pipe (the caller must then feed its stdin).
+fn add_input(cmd: &mut Command, src: &SharedReader, ss: Option<f64>) -> bool {
+    match input_kind(src) {
+        Input::File(p) => {
+            if let Some(ss) = ss.filter(|s| *s > 0.0) {
+                cmd.arg("-ss").arg(format!("{ss:.3}"));
+            }
+            cmd.arg("-i").arg(p);
+            false
+        }
+        Input::Url(u) => {
+            // Input options: HLS playlists may use non-standard segment
+            // extensions, and some CDNs require a browser UA / the stream
+            // URL as Referer (#245).
+            cmd.args([
+                "-allowed_extensions",
+                "ALL",
+                "-user_agent",
+                BROWSER_UA,
+                "-referer",
+                &u,
+            ]);
+            if let Some(ss) = ss.filter(|s| *s > 0.0) {
+                // input seek: a URL is seekable, unlike a pipe
+                cmd.arg("-ss").arg(format!("{ss:.3}"));
+            }
+            cmd.arg("-i").arg(&u);
+            false
+        }
+        Input::Pipe => {
+            cmd.arg("-i").arg("pipe:0");
+            cmd.stdin(Stdio::piped());
+            if let Some(ss) = ss.filter(|s| *s > 0.0) {
+                // output seek: a pipe is not seekable, an input `-ss` would
+                // produce no bytes
+                cmd.arg("-ss").arg(format!("{ss:.3}"));
+            }
+            true
+        }
+    }
+}
+
 /// Infos extraites de `ffprobe -print_format json -show_format -show_streams`.
 struct ProbeInfo {
     duration: Option<f64>,
@@ -153,7 +247,10 @@ fn run_ffprobe(src: SharedReader) -> Result<ProbeInfo> {
             "ffprobe introuvable (definir AURIS_FFPROBE ou installer ffmpeg)".into(),
         )
     })?;
-    src.rewind()?;
+    // A direct URL input needs no rewind of the reader (live stream #245).
+    if !matches!(input_kind(&src), Input::Url(_)) {
+        src.rewind()?;
+    }
     let mut cmd = Command::new(ffprobe);
     cmd.args([
         "-v",
@@ -163,22 +260,13 @@ fn run_ffprobe(src: SharedReader) -> Result<ProbeInfo> {
         "-show_format",
         "-show_streams",
     ]);
-    let direct = src.local_path().map(|p| p.to_path_buf());
-    match &direct {
-        Some(p) => {
-            cmd.arg(p);
-        }
-        None => {
-            cmd.arg("pipe:0");
-            cmd.stdin(Stdio::piped());
-        }
-    }
+    let piped = add_input(&mut cmd, &src, None);
     let mut child = cmd
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .map_err(|e| AurisError::Decode(format!("spawn ffprobe: {e}")))?;
-    let feeder = if direct.is_none() {
+    let feeder = if piped {
         let mut stdin = child.stdin.take().unwrap();
         let mut src2 = src.clone();
         Some(std::thread::spawn(move || {
@@ -204,7 +292,9 @@ fn run_ffprobe(src: SharedReader) -> Result<ProbeInfo> {
     if let Some(f) = feeder {
         let _ = f.join();
     }
-    src.rewind()?;
+    if !matches!(input_kind(&src), Input::Url(_)) {
+        src.rewind()?;
+    }
     if !out.status.success() {
         return Err(AurisError::UnsupportedFormat(
             "ffprobe a echoue sur ce flux".into(),
@@ -321,26 +411,19 @@ fn count_decoded_frames(src: SharedReader, channels: u8) -> Result<u64> {
     let ffmpeg = ffmpeg_path().ok_or_else(|| {
         AurisError::UnsupportedFormat("ffmpeg introuvable (AURIS_FFMPEG ou PATH)".into())
     })?;
-    src.rewind()?;
+    if !matches!(input_kind(&src), Input::Url(_)) {
+        src.rewind()?;
+    }
     let mut cmd = Command::new(ffmpeg);
     cmd.args(["-hide_banner", "-loglevel", "error"]);
-    let direct = src.local_path().map(|p| p.to_path_buf());
-    match &direct {
-        Some(p) => {
-            cmd.arg("-i").arg(p);
-        }
-        None => {
-            cmd.arg("-i").arg("pipe:0");
-            cmd.stdin(Stdio::piped());
-        }
-    }
+    let piped = add_input(&mut cmd, &src, None);
     cmd.args(["-vn", "-f", "f32le", "-acodec", "pcm_f32le", "pipe:1"]);
     let mut child = cmd
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .map_err(|e| AurisError::Decode(format!("spawn ffmpeg: {e}")))?;
-    let feeder = if direct.is_none() {
+    let feeder = if piped {
         let mut stdin = child.stdin.take().unwrap();
         let mut src2 = src.clone();
         Some(std::thread::spawn(move || {
@@ -374,7 +457,9 @@ fn count_decoded_frames(src: SharedReader, channels: u8) -> Result<u64> {
     if let Some(f) = feeder {
         let _ = f.join();
     }
-    src.rewind()?;
+    if !matches!(input_kind(&src), Input::Url(_)) {
+        src.rewind()?;
+    }
     Ok(total / 4 / channels.max(1) as u64)
 }
 
@@ -390,6 +475,8 @@ pub fn ffmpeg_probe(src: SharedReader) -> Result<(TrackMeta, OutputSpec, Option<
     };
     let duration = match info.duration {
         Some(d) => Some(d),
+        // Live URL (#245): decoding to measure the duration would never end.
+        None if src.is_live() => None,
         None => {
             let frames = count_decoded_frames(src, info.channels)?;
             Some(frames as f64 / info.rate.max(1) as f64)
@@ -401,9 +488,6 @@ pub fn ffmpeg_probe(src: SharedReader) -> Result<(TrackMeta, OutputSpec, Option<
 /// Decodeur PCM base sur un processus ffmpeg (`-f f32le` en sortie).
 pub struct FfmpegDecoder {
     src: SharedReader,
-    /// Chemin local du fichier (#54) : si present, ffmpeg lit le fichier
-    /// directement et un seek devient un `-ss` en entree (natif, instantané).
-    local_path: Option<PathBuf>,
     spec: OutputSpec,
     duration: Option<f64>,
     meta: TrackMeta,
@@ -422,7 +506,6 @@ impl FfmpegDecoder {
                 "ffmpeg introuvable (definir AURIS_FFMPEG ou installer ffmpeg)".into(),
             ));
         }
-        let local_path = src.local_path().map(|p| p.to_path_buf());
         let info = run_ffprobe(src.clone())?;
         let spec = OutputSpec {
             rate: info.rate,
@@ -431,15 +514,16 @@ impl FfmpegDecoder {
             is_dsd_dop: false,
         };
         // Duree manquante (ex. OGG via pipe) : mesure par decodage rapide.
+        // Pas sur une URL live (#245) : le decodage ne se terminerait jamais.
         let duration = match info.duration {
             Some(d) => Some(d),
+            None if src.is_live() => None,
             None => count_decoded_frames(src.clone(), info.channels)
                 .ok()
                 .map(|f| f as f64 / info.rate.max(1) as f64),
         };
         let mut d = FfmpegDecoder {
             src,
-            local_path,
             spec,
             duration,
             meta: meta_from_probe(&info),
@@ -457,34 +541,18 @@ impl FfmpegDecoder {
     /// (Re)lance ffmpeg a partir de `ss` secondes.
     fn spawn(&mut self, ss: f64) -> Result<()> {
         self.kill_child();
-        self.src.rewind()?;
+        if !matches!(input_kind(&self.src), Input::Url(_)) {
+            self.src.rewind()?;
+        }
         self.buf.clear();
         self.pos = 0;
         self.eof = false;
         let ffmpeg = ffmpeg_path().unwrap();
         let mut cmd = Command::new(ffmpeg);
         cmd.args(["-hide_banner", "-loglevel", "error"]);
-        let direct = self.local_path.clone();
-        match &direct {
-            Some(p) => {
-                // Fichier local : `-ss` AVANT `-i` = seek natif du conteneur,
-                // quasi instantané même sur un gros fichier (#54). L'entree
-                // n'est plus un pipe : pas de feeder.
-                if ss > 0.0 {
-                    cmd.arg("-ss").arg(format!("{ss:.3}"));
-                }
-                cmd.arg("-i").arg(p);
-            }
-            None => {
-                cmd.arg("-i").arg("pipe:0");
-                cmd.stdin(Stdio::piped());
-                if ss > 0.0 {
-                    // seek en sortie (apres -i) : un pipe n'est pas seekable, un -ss
-                    // en entree ne produirait aucun octet.
-                    cmd.arg("-ss").arg(format!("{ss:.3}"));
-                }
-            }
-        }
+        // Local file: `-ss` before `-i` = native container seek, near-instant
+        // even on a big file (#54). Direct URL (#245): no feeder, no rewind.
+        let piped = add_input(&mut cmd, &self.src, Some(ss));
         cmd.args([
             "-vn",
             "-sn",
@@ -500,7 +568,7 @@ impl FfmpegDecoder {
             .stderr(Stdio::null())
             .spawn()
             .map_err(|e| AurisError::Decode(format!("spawn ffmpeg: {e}")))?;
-        let feeder = if direct.is_none() {
+        let feeder = if piped {
             let mut stdin = child.stdin.take().unwrap();
             let mut src = self.src.clone();
             Some(std::thread::spawn(move || {
@@ -603,5 +671,25 @@ impl Decoder for FfmpegDecoder {
 impl Drop for FfmpegDecoder {
     fn drop(&mut self) {
         self.kill_child();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn input_kind_url_vs_pipe() {
+        let r = SharedReader::new(Box::new(std::io::Cursor::new(Vec::<u8>::new())));
+        assert!(matches!(input_kind(&r), Input::Pipe));
+        // HLS radio URL (#245): ffprobe/ffmpeg read the URL directly
+        let r = r.with_url("https://live.example.com/radio/index.m3u8".to_string());
+        match input_kind(&r) {
+            Input::Url(u) => assert!(u.contains("index.m3u8"), "{u}"),
+            _ => panic!("expected Url input"),
+        }
+        // Non-HTTP source URL: stays on the pipe
+        let r = r.with_url("not-a-url".to_string());
+        assert!(matches!(input_kind(&r), Input::Pipe));
     }
 }
