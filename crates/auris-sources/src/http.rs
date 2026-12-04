@@ -1,5 +1,5 @@
-//! Source HTTP(S): URLs directes (webradios, serveurs DLNA) et playlists
-//! m3u/m3u8. Lecture par plages (Range) avec read-ahead, via un worker async.
+//! HTTP(S) source: direct URLs (webradios, DLNA servers) and playlists
+//! m3u/m3u8. Ranged (Range) playback with read-ahead, via an async worker.
 
 use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
@@ -13,13 +13,13 @@ use auris_core::{AurisError, BrowseEntry, Result, Source};
 
 use crate::{SeekRead, SourceBackend};
 
-const CHUNK: u64 = 1024 * 1024; // read-ahead 1 Mo
-/// Timeout côté appelant (thread lecteur) : le client reqwest a déjà un
-/// timeout de 30 s, mais si le worker est bloqué/mort le `recv` ne doit pas
-/// attendre indéfiniment (sinon l'UI reste figée en « lecture »).
+const CHUNK: u64 = 1024 * 1024; // read-ahead 1 MB
+/// Caller-side timeout (reader thread): the reqwest client already has a
+/// 30 s timeout, but if the worker is stuck/dead the `recv` must not
+/// wait forever (otherwise the UI stays stuck on "playing").
 const CALL_TIMEOUT: Duration = Duration::from_secs(45);
 
-/// Reçoit la réponse d'un job avec timeout (voir `smb::CALL_TIMEOUT`).
+/// Receives a job's reply with a timeout (see `smb::CALL_TIMEOUT`).
 fn recv_res<T>(rx: Receiver<Result<T>>) -> Result<T> {
     match rx.recv_timeout(CALL_TIMEOUT) {
         Ok(r) => r,
@@ -137,11 +137,11 @@ fn run_worker(rx: Receiver<Job>) {
                             .get(reqwest::header::CONTENT_LENGTH)
                             .and_then(|v| v.to_str().ok())
                             .and_then(|v| v.parse::<u64>().ok());
-                        // Flux live (webradio) : en-têtes ICY, ou sentinelle de
-                        // taille inconnue dans Content-Range (2^30-1, convention
-                        // icecast), ou aucune longueur connue. Dans ce cas on
-                        // rapporte size = 0 pour que `open_uri` bascule sur le
-                        // lecteur de flux live (`crate::live`).
+                        // Live stream (webradio): ICY headers, or an unknown-size sentinel
+                        // in Content-Range (2^30-1, icecast convention), or no known
+                        // length at all. In that case we report size = 0 so that
+                        // `open_uri` switches to the live stream reader
+                        // (`crate::live`).
                         let has_icy = headers.keys().any(|k| k.as_str().starts_with("icy-"));
                         let live = has_icy
                             || range_total == Some(1_073_741_823)
@@ -207,7 +207,7 @@ fn run_worker(rx: Receiver<Job>) {
     });
 }
 
-/// Fichier HTTP seekable avec read-ahead de 1 Mo.
+/// Seekable HTTP file with 1 MB read-ahead.
 pub struct HttpFile {
     worker: Arc<Worker>,
     handle: u64,
@@ -219,7 +219,7 @@ pub struct HttpFile {
 }
 
 impl HttpFile {
-    /// Taille connue du fichier (0 = inconnu, ex. flux live).
+    /// Known file size (0 = unknown, e.g. live stream).
     pub fn size(&self) -> u64 {
         self.size
     }
@@ -313,7 +313,7 @@ impl HttpSource {
         })
     }
 
-    /// Liste une URL: playlist m3u/m3u8 -> entrees; sinon une entree unique.
+    /// Lists a URL: m3u/m3u8 playlist -> entries; otherwise a single entry.
     pub async fn list_url(&self, url: &str) -> Result<Vec<BrowseEntry>> {
         if !is_playlist_url(url) {
             return Ok(vec![BrowseEntry {
@@ -338,9 +338,9 @@ impl HttpSource {
     }
 }
 
-/// Parse un corps de playlist m3u/m3u8 en entrées de navigation. Fonction pure
-/// (fuzzée dans `fuzz/`). `base_dir` = URL du dossier de la playlist, pour
-/// résoudre les chemins relatifs.
+/// Parses an m3u/m3u8 playlist body into navigation entries. Pure function
+/// (fuzzed in `fuzz/`). `base_dir` = URL of the playlist's folder, to
+/// resolve relative paths.
 pub fn parse_m3u(body: &str, base_dir: &str) -> Vec<BrowseEntry> {
     let mut out = Vec::new();
     let mut extinf: Option<String> = None;

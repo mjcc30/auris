@@ -1,15 +1,15 @@
-//! Source Qobuz (#25) — API communautaire + compte personnel.
+//! Qobuz source (#25) — community API + personal account.
 //!
 //! Authentification : `POST {base}/user/login` (app_id + user + password)
-//! renvoie un `user_auth_token` ; les appels suivants passent les en-têtes
-//! `X-App-Id`, `X-App-Secret`, `X-User-Auth-Token`. Les app_id/app_secret sont
-//! ceux du lecteur web public et peuvent être forcés dans la source.
+//! returns a `user_auth_token`; the following calls send the headers
+//! `X-App-Id`, `X-App-Secret`, `X-User-Auth-Token`. The app_id/app_secret are
+//! those of the public web player and can be overridden in the source.
 //!
-//! Lecture : `GET {base}/track/getFileUrl` signé (md5) renvoie une URL HTTP
-//! temporaire — la lecture passe ensuite par le lecteur HTTP seekable
-//! habituel (`HttpSource::open_url`). Les pistes sont adressées par l'URI
-//! `src://<id>/track/<track_id>` résolue à la lecture (token rafraîchi si
-//! nécessaire).
+//! Playback: signed (md5) `GET {base}/track/getFileUrl` returns a temporary
+//! HTTP URL — playback then goes through the usual seekable HTTP reader
+//! (`HttpSource::open_url`). Tracks are addressed by the URI
+//! `src://<id>/track/<track_id>` resolved at playback time (token refreshed if
+//! necessary).
 
 use std::sync::Mutex;
 
@@ -21,19 +21,19 @@ use serde_json::Value;
 use crate::{http::HttpSource, make_uri, SeekRead, SourceBackend};
 
 pub const DEFAULT_API_BASE: &str = "https://www.qobuz.com/api.json/0.2";
-/// app_id public du lecteur web Qobuz (surchargeable dans la source).
+/// public app_id of the Qobuz web player (overridable in the source).
 pub const DEFAULT_APP_ID: &str = "950096963";
 
-/// Format Qobuz demandé selon le réglage qualité.
+/// Qobuz format requested according to the quality setting.
 fn format_id_for(quality: &str) -> u32 {
     match quality.to_lowercase().as_str() {
         "mp3" => 5,  // MP3 320 kbps
-        "flac" => 6, // FLAC 16 bits / 44.1 kHz
-        _ => 27,     // Hi-Res 24 bits (jusqu'à 24/192 selon le titre)
+        "flac" => 6, // FLAC 16-bit / 44.1 kHz
+        _ => 27,     // Hi-Res 24-bit (up to 24/192 depending on the track)
     }
 }
 
-/// Signature md5 du `track/getFileUrl` (formule publique des clients ouverts).
+/// md5 signature of `track/getFileUrl` (public formula of open clients).
 fn file_url_sig(app_secret: &str, format_id: u32, track_id: &str, ts: u64) -> String {
     let mut h = Md5::new();
     h.update(format!(
@@ -58,7 +58,7 @@ fn get_f64(v: &Value, key: &str) -> Option<f64> {
     v.get(key).and_then(|x| x.as_f64())
 }
 
-/// Client HTTP Qobuz (blocking, comme le reste des sources réseau).
+/// Qobuz HTTP client (blocking, like the other network sources).
 #[derive(Clone)]
 struct QobuzClient {
     api_base: String,
@@ -67,7 +67,7 @@ struct QobuzClient {
     user: String,
     password: String,
     format_id: u32,
-    /// (user_auth_token, user_id) mis en cache après login.
+    /// (user_auth_token, user_id) cached after login.
     session: std::sync::Arc<Mutex<Option<(String, String)>>>,
 }
 
@@ -142,13 +142,13 @@ impl QobuzClient {
         Ok(s)
     }
 
-    /// GET authentifié sur l'API ; re-login une fois si le token est refusé.
+    /// Authenticated GET on the API; re-login once if the token is rejected.
     fn get(&self, path: &str, params: &[(&str, String)]) -> Result<Value> {
         let url = format!("{}{}", self.api_base, path);
         let mut last_err = String::new();
         for attempt in 0..2 {
             if attempt == 1 {
-                // Token refusé : on l'invalide pour forcer un re-login.
+                // Token rejected: invalidate it to force a re-login.
                 *self.session.lock().unwrap() = None;
             }
             let (token, _) = self.ensure_session()?;
@@ -182,7 +182,7 @@ impl QobuzClient {
         )))
     }
 
-    /// URL de flux signée d'une piste (temporaire, résolue à la lecture).
+    /// Signed stream URL of a track (temporary, resolved at playback time).
     fn track_url(&self, track_id: &str) -> Result<(String, Option<AudioFormat>)> {
         let ts = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -213,7 +213,7 @@ impl QobuzClient {
     }
 }
 
-// ---------- helpers de navigation (purs, testables) ----------
+// ---------- navigation helpers (pure, testable) ----------
 
 fn dir(src_id: &str, rel: &str, name: &str) -> BrowseEntry {
     BrowseEntry {
@@ -281,7 +281,7 @@ fn artist_dir(src_id: &str, artist: &Value) -> BrowseEntry {
     }
 }
 
-/// Format audio approximatif d'un album (d'après ses métadonnées).
+/// Approximate audio format of an album (from its metadata).
 fn album_format(album: &Value) -> Option<AudioFormat> {
     let sr = get_f64(album, "maximum_sampling_rate").unwrap_or(44100.0);
     let bits = get_f64(album, "maximum_bit_depth").unwrap_or(16.0);
@@ -295,7 +295,7 @@ fn album_format(album: &Value) -> Option<AudioFormat> {
     })
 }
 
-/// Pistes d'un album (réponse /album/get avec extra=tracks).
+/// Tracks of an album (/album/get response with extra=tracks).
 fn album_tracks(src_id: &str, album: &Value) -> Vec<BrowseEntry> {
     let fmt = album_format(album);
     album
@@ -338,7 +338,7 @@ fn track_name(t: &Value) -> String {
     )
 }
 
-/// Navigation Qobuz (synchrone, déportée en spawn_blocking par le backend).
+/// Qobuz navigation (synchronous, offloaded to spawn_blocking by the backend).
 fn list_sync(client: &QobuzClient, src_id: &str, rel_path: &str) -> Result<Vec<BrowseEntry>> {
     let rel = rel_path.trim_matches('/');
     match rel {
@@ -498,7 +498,7 @@ fn list_sync(client: &QobuzClient, src_id: &str, rel_path: &str) -> Result<Vec<B
                         items
                             .iter()
                             .filter_map(|t| {
-                                // pistes de playlist : à plat ou imbriquées dans "track"
+                                // playlist tracks: flat or nested inside "track"
                                 let t = t.get("track").unwrap_or(t);
                                 let id = get_u64(t, "id").map(|n| n.to_string())?;
                                 Some(track_entry(src_id, &id, &track_name(t), None))
@@ -517,7 +517,7 @@ fn list_sync(client: &QobuzClient, src_id: &str, rel_path: &str) -> Result<Vec<B
     }
 }
 
-/// Recherche Qobuz (albums + artistes + pistes).
+/// Qobuz search (albums + artists + tracks).
 fn search_sync(client: &QobuzClient, src_id: &str, query: &str) -> Result<Vec<BrowseEntry>> {
     let q = query.trim();
     if q.is_empty() {
@@ -559,11 +559,11 @@ fn search_sync(client: &QobuzClient, src_id: &str, query: &str) -> Result<Vec<Br
     Ok(out)
 }
 
-/// Source Qobuz : navigation + lecture des pistes résolues à la volée.
+/// Qobuz source: navigation + playback of tracks resolved on the fly.
 pub struct QobuzSource {
     source: Source,
     client: QobuzClient,
-    /// Lecteur HTTP seekable pour les flux Qobuz (URL signées).
+    /// Seekable HTTP reader for Qobuz streams (signed URLs).
     http: HttpSource,
 }
 

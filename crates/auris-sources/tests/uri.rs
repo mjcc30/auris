@@ -1,4 +1,4 @@
-//! Tests du routage d'URI des sources (auris-sources).
+//! Tests for source URI routing (auris-sources).
 
 use auris_sources::{
     http::is_playlist_url, http_raw::Url, is_http_uri, is_src_uri, make_uri, parse_src_uri,
@@ -17,7 +17,7 @@ fn src_uri_roundtrip() {
 #[test]
 fn src_uri_invalides() {
     assert!(parse_src_uri("src://").is_none());
-    // `src://onlyid` (sans slash) = racine de la source, chemin vide — valide.
+    // `src://onlyid` (no slash) = source root, empty path — valid.
     let (id, path) = parse_src_uri("src://onlyid").unwrap();
     assert_eq!(id, "onlyid");
     assert_eq!(path, "");
@@ -53,7 +53,7 @@ fn resolve_uri_dispatch() {
 
 #[test]
 fn url_parse_complet() {
-    // mini client HTTP synchrone: http:// + port explicite, query conservee dans le path
+    // minimal synchronous HTTP client: http:// + explicit port, query kept in the path
     let u = Url::parse("http://nas.local:5005/music/a%20b.flac?token=1").unwrap();
     assert_eq!(u.host, "nas.local");
     assert_eq!(u.port, 5005);
@@ -72,8 +72,8 @@ fn url_parse_defauts() {
 fn url_parse_invalide() {
     assert!(Url::parse("pas une url").is_err());
     assert!(Url::parse("ftp://x/y").is_err());
-    assert!(Url::parse("https://x/y").is_err()); // le mini client est http:// uniquement (https via reqwest)
-    assert!(Url::parse("http://host:abc/x").is_err()); // port non numerique
+    assert!(Url::parse("https://x/y").is_err()); // the mini client is http:// only (https via reqwest)
+    assert!(Url::parse("http://host:abc/x").is_err()); // non-numeric port
 }
 
 #[test]
@@ -81,7 +81,7 @@ fn playlists_reconnues() {
     assert!(is_playlist_url("http://radio.fr:8000/stream.m3u"));
     assert!(is_playlist_url("https://x/y.M3U8"));
     assert!(!is_playlist_url("https://x/y.flac"));
-    assert!(!is_playlist_url("https://x/y.pls")); // seul .m3u est detecte pour l'instant
+    assert!(!is_playlist_url("https://x/y.pls")); // only .m3u is detected for now
 }
 
 #[test]
@@ -96,12 +96,12 @@ fn upnp_tag_content() {
 #[test]
 fn upnp_uri_parse() {
     use auris_sources::upnp::parse_upnp_uri;
-    // location sans scheme: split au premier '/'
+    // location without scheme: split at the first '/'
     assert_eq!(
         parse_upnp_uri("upnp://192.168.1.5:9000/0/1/5"),
         Some(("192.168.1.5:9000".to_string(), "0/1/5".to_string()))
     );
-    // location avec scheme: on ne coupe pas dans "http://"
+    // location with scheme: don't split inside "http://"
     assert_eq!(
         parse_upnp_uri("upnp://http://192.168.1.5:9000/desc.xml"),
         Some((

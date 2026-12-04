@@ -31,8 +31,8 @@ fn root_target() -> String {
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| ROOT_QUERY.to_string())
 }
-/// Format d'impression yt-dlp : champs séparés par `|` (les titres peuvent
-/// contenir des `|` rares — on ne garde que le premier champ comme id).
+/// yt-dlp print format: fields separated by `|` (titles may
+/// contain rare `|` — we only keep the first field as the id).
 const PRINT_FMT: &str = "%(id)s|%(title)s|%(uploader)s|%(duration)s";
 
 fn ytdlp_path() -> Result<String> {
@@ -41,8 +41,8 @@ fn ytdlp_path() -> Result<String> {
             return Ok(p.trim().to_string());
         }
     }
-    // Binaire géré par Auris, installé depuis les réglages (#200) dans
-    // `<data_dir>/bin/yt-dlp[.exe]` (AURIS_DATA_DIR exporté au démarrage).
+    // Binary managed by Auris, installed from settings (#200) into
+    // `<data_dir>/bin/yt-dlp[.exe]` (AURIS_DATA_DIR exported at startup).
     if let Ok(dir) = std::env::var("AURIS_DATA_DIR") {
         let bin = if cfg!(windows) {
             "yt-dlp.exe"
@@ -92,7 +92,7 @@ fn run_ytdlp(args: &[&str]) -> Result<String> {
     Ok(String::from_utf8_lossy(&out.stdout).to_string())
 }
 
-/// Parse une ligne `--print '%(id)s|%(title)s|%(uploader)s|%(duration)s'`.
+/// Parses a `--print '%(id)s|%(title)s|%(uploader)s|%(duration)s'` line.
 fn parse_line(src_id: &str, line: &str) -> Option<BrowseEntry> {
     let mut parts = line.splitn(4, '|');
     let id = parts.next()?.trim();
@@ -102,7 +102,7 @@ fn parse_line(src_id: &str, line: &str) -> Option<BrowseEntry> {
     let title = parts.next().unwrap_or("").trim();
     let uploader = parts.next().unwrap_or("").trim();
     let dur = parts.next().unwrap_or("").trim();
-    let _ = dur; // BrowseEntry ne porte pas la durée ; le lecteur la lira au stream
+    let _ = dur; // BrowseEntry carries no duration; the player will read it from the stream
     let name = if uploader.is_empty() {
         title.to_string()
     } else if title.is_empty() {
@@ -337,7 +337,7 @@ mod tests {
 
     #[test]
     fn binaire_absent_message_clair() {
-        // force un chemin inexistant
+        // force a nonexistent path
         std::env::set_var("AURIS_YTDLP", "/chemin/inexistant/yt-dlp-xyz");
         let err = run_ytdlp(&["--version"]).unwrap_err().to_string();
         std::env::remove_var("AURIS_YTDLP");

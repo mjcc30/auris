@@ -1,11 +1,11 @@
-//! Source « line-in » : entrée audio externe du boîtier (jack line-in, optique
-//! SPDIF, HDMI eARC, ou boucle WASAPI « ce que tu entends » sous Windows) lue
-//! en passthrough live — #75.
+//! "line-in" source: external audio input of the box (line-in jack, optical
+//! SPDIF, HDMI eARC, or WASAPI loopback "what you hear" on Windows) read
+//! in live passthrough — #75.
 //!
-//! La source expose une seule entrée jouable, d'URI `src://<id>/live.f32le` :
-//! la capture cpal pousse du PCM brut f32le interleaved dans un anneau
-//! ([`crate::live::LiveRing`]), lu par le moteur comme un flux live infini
-//! (décodeur `f32le`, durée inconnue → badge « EN DIRECT »).
+//! The source exposes a single playable entry, with URI `src://<id>/live.f32le`:
+//! the cpal capture pushes raw interleaved f32le PCM into a ring
+//! ([`crate::live::LiveRing`]), read by the engine as an endless live stream
+//! (`f32le` decoder, unknown duration → "LIVE" badge).
 
 use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
@@ -18,18 +18,18 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use crate::live::{LiveRing, LiveStream};
 use crate::{make_uri, SeekRead, SourceBackend};
 
-/// Chemin relatif de l'unique entrée jouable de la source.
+/// Relative path of the source's single playable entry.
 pub const LIVE_PATH: &str = "live.f32le";
 
-/// Flux de capture line-in : PCM brut f32le interleaved à la spec du
-/// périphérique d'entrée. Le moteur lit la spec via `as_any`.
+/// Line-in capture stream: raw interleaved f32le PCM at the input
+/// device's spec. The engine reads the spec via `as_any`.
 pub struct LineInStream {
     stream: LiveStream,
     spec: (u32, u8),
 }
 
 impl LineInStream {
-    /// (sample_rate, canaux) du flux capturé.
+    /// (sample_rate, channels) of the captured stream.
     pub fn spec(&self) -> (u32, u8) {
         self.spec
     }
@@ -47,16 +47,16 @@ impl Seek for LineInStream {
     }
 }
 
-/// Streams de capture en cours, gardés vivants par source (id -> stream).
+/// Ongoing capture streams, kept alive per source (id -> stream).
 static STREAMS: LazyLock<Mutex<HashMap<String, cpal::Stream>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-/// Nom d'un périphérique cpal (0.18 : via `description()`).
+/// Name of a cpal device (0.18: via `description()`).
 fn dev_name(d: &cpal::Device) -> Option<String> {
     d.description().ok().map(|desc| desc.name().to_string())
 }
 
-/// Périphériques d'entrée audio disponibles : (nom, par_défaut).
+/// Available audio input devices: (name, is_default).
 pub fn input_devices() -> Vec<(String, bool)> {
     let host = cpal::default_host();
     let default = host.default_input_device().and_then(|d| dev_name(&d));
@@ -68,8 +68,8 @@ pub fn input_devices() -> Vec<(String, bool)> {
         .collect()
 }
 
-/// Choisit le périphérique d'entrée : par nom exact si demandé, sinon celui
-/// par défaut de l'hôte.
+/// Picks the input device: by exact name if requested, otherwise the
+/// host's default.
 fn pick_device(name: Option<&str>) -> Result<cpal::Device> {
     let host = cpal::default_host();
     if let Some(n) = name {
@@ -88,7 +88,7 @@ fn pick_device(name: Option<&str>) -> Result<cpal::Device> {
         .ok_or_else(|| AurisError::other("aucun périphérique d'entrée audio détecté".to_string()))
 }
 
-/// Spec (rate, canaux) de l'entrée choisie, sans lancer de capture.
+/// Spec (rate, channels) of the chosen input, without starting a capture.
 fn probe_spec(name: Option<&str>) -> (u32, u8) {
     pick_device(name)
         .and_then(|d| {
@@ -99,7 +99,7 @@ fn probe_spec(name: Option<&str>) -> (u32, u8) {
         .unwrap_or((44100, 2))
 }
 
-/// Construit le flux de capture générique (quel que soit le format d'échantillon).
+/// Builds the generic capture stream (whatever the sample format).
 fn build_capture<T>(
     dev: &cpal::Device,
     config: cpal::StreamConfig,
@@ -214,7 +214,7 @@ impl SourceBackend for LineInSource {
         stream
             .play()
             .map_err(|e| AurisError::other(format!("démarrage capture: {e}")))?;
-        // garde le flux vivant, remplace un éventuel capture précédent
+        // keep the stream alive, replacing any previous capture
         STREAMS
             .lock()
             .unwrap()

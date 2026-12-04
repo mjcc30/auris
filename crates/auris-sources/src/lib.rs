@@ -1,4 +1,4 @@
-//! Sources musicales: local, USB, SMB (NAS), HTTP, UPnP/DLNA, webradios.
+//! Music sources: local, USB, SMB (NAS), HTTP, UPnP/DLNA, webradios.
 
 pub mod archive;
 pub(crate) mod cache;
@@ -29,10 +29,10 @@ use auris_core::{AurisError, BrowseEntry, Result};
 use std::io::{Read, Seek};
 use std::path::PathBuf;
 
-/// Flux binaire seekable (implante Read + Seek + Send + Sync).
+/// Seekable binary stream (implements Read + Seek + Send + Sync).
 pub trait SeekRead: Read + Seek + Send + Sync {
-    /// Downcast pour lire une info spécifique au flux (ex. spec PCM brut
-    /// d'une capture line-in, #75).
+    /// Downcast to read stream-specific info (e.g. raw PCM spec
+    /// of a line-in capture, #75).
     fn as_any(&self) -> &dyn std::any::Any;
 }
 impl<T: Read + Seek + Send + Sync + 'static> SeekRead for T {
@@ -41,13 +41,13 @@ impl<T: Read + Seek + Send + Sync + 'static> SeekRead for T {
     }
 }
 
-/// Cree un URI de source: `src://<source_id>/<chemin relatif>`.
+/// Creates a source URI: `src://<source_id>/<relative path>`.
 pub fn make_uri(source_id: &str, rel_path: &str) -> String {
     format!("src://{}/{}", source_id, rel_path.trim_start_matches('/'))
 }
 
-/// Decode percent-encoding (`%20` -> espace, etc.). Pure Rust, sans dependance.
-/// Un `%` non suivi de deux chiffres hexadecimaux est conserve tel quel.
+/// Decodes percent-encoding (`%20` -> space, etc.). Pure Rust, no dependency.
+/// A `%` not followed by two hex digits is kept as-is.
 pub fn percent_decode(s: &str) -> String {
     fn hex_val(c: u8) -> Option<u8> {
         match c {
@@ -61,8 +61,8 @@ pub fn percent_decode(s: &str) -> String {
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
     while i < b.len() {
-        // travail sur les octets : un '%' suivi d'un octet de continuation
-        // UTF-8 ne doit pas paniquer (ne pas slicer le &str ici)
+        // work on bytes: a '%' followed by a UTF-8 continuation byte
+        // must not panic (do not slice the &str here)
         if b[i] == b'%' && i + 2 < b.len() {
             if let (Some(h), Some(l)) = (hex_val(b[i + 1]), hex_val(b[i + 2])) {
                 out.push(h * 16 + l);
@@ -73,13 +73,13 @@ pub fn percent_decode(s: &str) -> String {
         out.push(b[i]);
         i += 1;
     }
-    // reconstruit en UTF-8 lossy: un octet invalide devient U+FFFD
+    // rebuilt as lossy UTF-8: an invalid byte becomes U+FFFD
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// Parse un URI `src://<source_id>/<chemin>` (le chemin est percent-decode,
-/// donc `Black%20Sabbath` et `Black Sabbath` designent le meme dossier).
-/// `src://<id>` sans slash = racine de la source (chemin vide).
+/// Parses a `src://<source_id>/<path>` URI (the path is percent-decoded,
+/// so `Black%20Sabbath` and `Black Sabbath` designate the same folder).
+/// `src://<id>` without a slash = source root (empty path).
 pub fn parse_src_uri(uri: &str) -> Option<(String, String)> {
     let rest = uri.strip_prefix("src://")?;
     match rest.split_once('/') {
@@ -97,10 +97,10 @@ pub fn is_http_uri(uri: &str) -> bool {
     uri.starts_with("http://") || uri.starts_with("https://")
 }
 
-/// Reference resolue d'un URI de lecture.
+/// Resolved reference of a playback URI.
 #[derive(Debug, Clone)]
 pub enum UriRef {
-    /// Fichier dans une source configuree.
+    /// File in a configured source.
     Src { source_id: String, path: String },
     /// URL HTTP(S) directe.
     Http(String),
@@ -119,32 +119,32 @@ pub fn resolve_uri(uri: &str) -> Result<UriRef> {
     Err(auris_core::AurisError::InvalidUri(uri.to_string()))
 }
 
-/// Backend d'une source: listage + ouverture + (optionnel) ecriture.
+/// Backend of a source: listing + opening + (optional) writing.
 #[async_trait]
 pub trait SourceBackend: Send + Sync {
     fn source(&self) -> &auris_core::Source;
-    /// Liste un dossier relatif a la racine de la source ("" = racine).
+    /// Lists a folder relative to the source root ("" = root).
     async fn list(&self, rel_path: &str) -> Result<Vec<BrowseEntry>>;
-    /// Ouvre un fichier relatif a la racine de la source.
+    /// Opens a file relative to the source root.
     async fn open(&self, rel_path: &str) -> Result<Box<dyn SeekRead>>;
-    /// Chemin local absolu du fichier, si la source est un montage local/USB
-    /// (`None` pour SMB/HTTP/UPnP/radio). Sert au repli ffmpeg : avec un path,
-    /// `ffmpeg -ss <s> -i <path>` seek nativement dans le conteneur (#54) ;
-    /// sans path, le flux est pipe et le seek re-decode depuis le debut.
+    /// Absolute local path of the file, if the source is a local/USB mount
+    /// (`None` for SMB/HTTP/UPnP/radio). Used by the ffmpeg fallback: with a path,
+    /// `ffmpeg -ss <s> -i <path>` seeks natively in the container (#54);
+    /// without a path, the stream is piped and seek re-decodes from the start.
     fn local_path(&self, _rel_path: &str) -> Option<PathBuf> {
         None
     }
-    /// Taille d'un fichier, si connue.
+    /// File size, if known.
     async fn size(&self, _rel_path: &str) -> Result<Option<u64>> {
         Ok(None)
     }
-    /// `stat` direct d'un chemin relatif (ex. object_id UPnP, où le listage
-    /// du parent + match par nom ne suffit pas). `Ok(None)` = non supporté,
-    /// le manager retombe sur le listage du parent.
+    /// Direct `stat` of a relative path (e.g. UPnP object_id, where listing
+    /// the parent + match by name is not enough). `Ok(None)` = not supported,
+    /// the manager falls back to listing the parent.
     async fn stat(&self, _rel_path: &str) -> Result<Option<BrowseEntry>> {
         Ok(None)
     }
-    /// Recherche globale dans la source (Qobuz, etc.). Par défaut : rien.
+    /// Global search in the source (Qobuz, etc.). By default: nothing.
     async fn search(&self, _query: &str) -> Result<Vec<BrowseEntry>> {
         Ok(vec![])
     }
@@ -156,17 +156,17 @@ pub trait SourceBackend: Send + Sync {
         None
     }
 
-    // ---------- ecriture (import / copie vers la source) ----------
+    // ---------- writing (import / copy to the source) ----------
 
-    /// La source accepte-t-elle l'ecriture (copie vers cette source) ?
+    /// Does the source accept writing (copy to this source)?
     fn writable(&self) -> bool {
         false
     }
-    /// Cree un repertoire (et ses parents) relatif a la racine.
+    /// Creates a directory (and its parents) relative to the root.
     async fn mkdir_p(&self, _rel_path: &str) -> Result<()> {
         Err(AurisError::other("source en lecture seule"))
     }
-    /// Ecrit un fichier (ecrasement) depuis un flux. Les parents doivent exister.
+    /// Writes a file (overwrite) from a stream. Parents must exist.
     async fn put(
         &self,
         _rel_path: &str,
@@ -185,7 +185,7 @@ mod tests {
     fn percent_decode_basique() {
         assert_eq!(percent_decode("Black%20Sabbath"), "Black Sabbath");
         assert_eq!(percent_decode("100%25.flac"), "100%.flac");
-        assert_eq!(percent_decode("100%.flac"), "100%.flac"); // % non hexa conserve
+        assert_eq!(percent_decode("100%.flac"), "100%.flac"); // non-hex % kept as-is
         assert_eq!(percent_decode("caf%C3%A9"), "café");
         assert_eq!(percent_decode("rien"), "rien");
         assert_eq!(percent_decode("%2Fetc"), "/etc");
@@ -196,11 +196,11 @@ mod tests {
         let (id, p) = parse_src_uri("src://nas/1970/Black%20Sabbath").unwrap();
         assert_eq!(id, "nas");
         assert_eq!(p, "1970/Black Sabbath");
-        // l'espace brut fonctionne aussi
+        // a raw space works too
         let (_, p2) = parse_src_uri("src://nas/1970/Black Sabbath").unwrap();
         assert_eq!(p2, "1970/Black Sabbath");
         assert!(parse_src_uri("http://x/y").is_none());
-        // racine de la source : src://id sans slash = chemin vide
+        // source root: src://id without slash = empty path
         let (id, p3) = parse_src_uri("src://nas").unwrap();
         assert_eq!(id, "nas");
         assert_eq!(p3, "");

@@ -1,5 +1,5 @@
-//! Tests d'import/export entre sources: copie de fichiers/dossiers,
-//! stat, walk_audio, source USB, webradio, rejet des chemins dangereux.
+//! Import/export tests between sources: copying files/folders,
+//! stat, walk_audio, USB source, webradio, rejection of dangerous paths.
 
 use std::io::Read;
 
@@ -44,12 +44,12 @@ async fn stat_walk_audio_et_browse() {
     let id = src.id.clone();
     let mgr = SourcesManager::new(vec![src]).unwrap();
 
-    // stat de la racine = dossier virtuel
+    // stat of the root = virtual directory
     let st = mgr.stat(&format!("src://{id}/")).await.unwrap();
     assert!(st.is_dir);
     assert_eq!(st.name, "nas");
 
-    // stat d'un fichier
+    // stat of a file
     let st = mgr
         .stat(&format!("src://{id}/1970/Deep Purple/smoke.dsf"))
         .await
@@ -58,10 +58,10 @@ async fn stat_walk_audio_et_browse() {
     assert!(st.is_audio);
     assert_eq!(st.size, Some(8));
 
-    // stat introuvable -> erreur
+    // stat not found -> error
     assert!(mgr.stat(&format!("src://{id}/nope.flac")).await.is_err());
 
-    // walk_audio ne retourne que les fichiers audio, recursif
+    // walk_audio returns only audio files, recursively
     let audio = mgr.walk_audio(&format!("src://{id}/")).await.unwrap();
     let uris: Vec<&str> = audio.iter().map(|e| e.uri.as_str()).collect();
     assert_eq!(audio.len(), 3, "{uris:?}");
@@ -106,7 +106,7 @@ async fn copie_dossier_recursif_vers_usb() {
     std::fs::create_dir_all(&usb_root).unwrap();
     let src_a = Source::new_local("nas", a.to_str().unwrap());
     let mut src_usb = Source::new_usb("CLE", usb_root.to_str().unwrap());
-    src_usb.id = "cle-usb".into(); // id fixe pour l'URI
+    src_usb.id = "cle-usb".into(); // fixed id for the URI
     let ida = src_a.id.clone();
     let mgr = SourcesManager::new(vec![src_a, src_usb]).unwrap();
 
@@ -128,7 +128,7 @@ async fn copie_dossier_recursif_vers_usb() {
         b"paranoid-data!"
     );
 
-    // la source USB est bien ecrite via son backend
+    // the USB source is properly written through its backend
     let usb_backend = mgr.backend("cle-usb").unwrap();
     assert!(usb_backend.writable());
     let entries = usb_backend.list("import").await.unwrap();
@@ -184,7 +184,7 @@ async fn chemins_dangereux_rejetes() {
     let id = src.id.clone();
     let mgr = SourcesManager::new(vec![src]).unwrap();
 
-    // le ".." ne doit pas sortir de la racine de la source
+    // ".." must not escape the source root
     let r = mgr.browse(&format!("src://{id}/../secret")).await;
     assert!(r.is_err(), "le .. doit etre refuse: {r:?}");
     let r = mgr
@@ -192,7 +192,7 @@ async fn chemins_dangereux_rejetes() {
         .await;
     assert!(r.is_err());
 
-    // ecriture hors racine refusee aussi
+    // writing outside the root is also rejected
     let backend = mgr.backend(&id).unwrap();
     let mut data: Box<dyn Read + Send> = Box::new(&b"x"[..]);
     let r = backend
@@ -224,7 +224,7 @@ async fn source_radio_liste_un_flux() {
     assert_eq!(entries.len(), 1);
     assert!(entries[0].is_audio);
     assert_eq!(entries[0].uri, "https://icecast.example.com/fip.aac");
-    // la lecture passe par l'URL http directe
+    // playback goes through the direct http URL
     assert!(auris_sources::is_http_uri(&entries[0].uri));
 }
 
@@ -238,7 +238,7 @@ async fn source_usb_se_comporte_comme_local() {
     let names: Vec<&str> = entries.iter().map(|e| e.name.as_str()).collect();
     assert!(names.contains(&"Black Sabbath"));
     assert!(names.contains(&"Deep Purple"));
-    // writable_sources inclut la cle USB
+    // writable_sources includes the USB drive
     let w = mgr.writable_sources();
     assert_eq!(w.len(), 1);
     assert_eq!(w[0].id, "usb1");
@@ -247,7 +247,7 @@ async fn source_usb_se_comporte_comme_local() {
 
 #[test]
 fn usb_discovery_sans_panique() {
-    // endpoint de decouverte: renvoie une liste (vide si rien n'est branche)
+    // discovery endpoint: returns a list (empty if nothing is plugged in)
     let mounts = discover_removable();
     for m in &mounts {
         assert!(!m.label.is_empty());

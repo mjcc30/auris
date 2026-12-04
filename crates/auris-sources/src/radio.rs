@@ -1,4 +1,4 @@
-//! Source webradio: un flux HTTP(S) joue directement (pas de navigation).
+//! Webradio source: an HTTP(S) stream is played directly (no browsing).
 
 use async_trait::async_trait;
 use auris_core::{AurisError, BrowseEntry, Result, Source, SourceKind};
@@ -30,8 +30,8 @@ impl SourceBackend for RadioSource {
     }
 
     async fn list(&self, _rel_path: &str) -> Result<Vec<BrowseEntry>> {
-        // une webradio = une seule entree jouable (l'URI est l'URL du flux,
-        // geree par le moteur via UriRef::Http)
+        // a webradio = a single playable entry (the URI is the stream URL,
+        // handled by the engine via UriRef::Http)
         Ok(vec![BrowseEntry {
             name: self.source.name.clone(),
             uri: self.url.clone(),
@@ -43,8 +43,8 @@ impl SourceBackend for RadioSource {
     }
 
     async fn open(&self, _rel_path: &str) -> Result<Box<dyn SeekRead>> {
-        // flux live (ICY) : lecture infinie via l'URL du flux (thread dédié,
-        // le client bloquant reqwest ne supporte pas le contexte async ici)
+        // live stream (ICY): endless playback via the stream URL (dedicated thread,
+        // the blocking reqwest client does not support the async context here)
         Ok(Box::new(crate::live::open_live_offthread(&self.url)?))
     }
 }

@@ -1,21 +1,21 @@
-//! Decouverte des disques amovibles (cles USB, disques externes) montes par l'OS.
+//! Discovery of removable drives (USB sticks, external disks) mounted by the OS.
 //!
 //! - Linux: `/media/<user>/*`, `/run/media/<user>/*`, `/mnt/*`
-//! - macOS: `/Volumes/*` (hors disque systeme)
-//! - Windows: lettres de lecteur `A:`..`Z:` (hors lecteur systeme)
+//! - macOS: `/Volumes/*` (except the system disk)
+//! - Windows: drive letters `A:`..`Z:` (except the system drive)
 
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-/// Un montage amovible detecte.
+/// A detected removable mount.
 #[derive(Debug, Clone, Serialize)]
 pub struct MountInfo {
     pub label: String,
     pub path: String,
 }
 
-/// Racines de montage amovible selon l'OS.
+/// Removable mount roots depending on the OS.
 pub fn media_roots() -> Vec<PathBuf> {
     #[cfg(target_os = "linux")]
     {
@@ -40,7 +40,7 @@ pub fn media_roots() -> Vec<PathBuf> {
     }
     #[cfg(target_os = "windows")]
     {
-        Vec::new() // les lettres sont sondees directement
+        Vec::new() // drive letters are probed directly
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
     {
@@ -48,7 +48,7 @@ pub fn media_roots() -> Vec<PathBuf> {
     }
 }
 
-/// Liste les sous-dossiers d'une racine de montage (un niveau).
+/// Lists the subdirectories of a mount root (one level).
 pub fn scan_media_dir(root: &Path) -> Vec<MountInfo> {
     let mut out = Vec::new();
     if let Ok(rd) = std::fs::read_dir(root) {
@@ -56,7 +56,7 @@ pub fn scan_media_dir(root: &Path) -> Vec<MountInfo> {
             let p = e.path();
             if p.is_dir() {
                 let label = e.file_name().to_string_lossy().to_string();
-                // macOS: on ignore le disque systeme
+                // macOS: skip the system disk
                 #[cfg(target_os = "macos")]
                 if label == "Macintosh HD" {
                     continue;
@@ -72,7 +72,7 @@ pub fn scan_media_dir(root: &Path) -> Vec<MountInfo> {
     out
 }
 
-/// Sonde les lettres de lecteur Windows `A:`..`Z:` (hors lecteur systeme).
+/// Probes Windows drive letters `A:`..`Z:` (except the system drive).
 #[cfg(target_os = "windows")]
 pub fn scan_windows_drives() -> Vec<MountInfo> {
     let sys = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
@@ -92,7 +92,7 @@ pub fn scan_windows_drives() -> Vec<MountInfo> {
     out
 }
 
-/// Decouvre tous les montages amovibles connus de l'OS.
+/// Discovers all removable mounts known to the OS.
 pub fn discover_removable() -> Vec<MountInfo> {
     #[cfg(target_os = "windows")]
     {
@@ -104,7 +104,7 @@ pub fn discover_removable() -> Vec<MountInfo> {
         for root in media_roots() {
             out.extend(scan_media_dir(&root));
         }
-        // dedup (ex: /media/user et /media peuvent contenir les memes liens)
+        // dedup (e.g. /media/user and /media may hold the same links)
         out.sort_by(|a, b| a.path.cmp(&b.path));
         out.dedup_by(|a, b| a.path == b.path);
         out
@@ -145,7 +145,7 @@ mod tests {
 
     #[test]
     fn discover_ne_panique() {
-        // ne leve pas d'erreur, meme sans aucun disque branche
+        // does not error out, even with no drive plugged in
         let _ = discover_removable();
     }
 }

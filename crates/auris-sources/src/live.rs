@@ -1,10 +1,10 @@
-//! Flux live HTTP(S) (webradios) : lecture infinie avec métadonnées ICY
-//! (`StreamTitle='...'`) extraites du flux et publiées dans un registre global.
+//! Live HTTP(S) streams (webradios): endless playback with ICY metadata
+//! (`StreamTitle='...'`) extracted from the stream and published in a global registry.
 //!
-//! Contrairement à [`crate::http::HttpFile`] (fichier seekable de taille connue),
-//! un flux live n'a pas de `Content-Length` : on le lit séquentiellement dans un
-//! tampon partagé (thread de réception en arrière-plan) et on autorise les seeks
-//! uniquement dans la fenêtre retenue à l'arrière du tampon.
+//! Unlike [`crate::http::HttpFile`] (a seekable file of known size),
+//! a live stream has no `Content-Length`: it is read sequentially into a
+//! shared buffer (background receive thread), and seeks are only allowed
+//! within the window retained at the back of the buffer.
 
 use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
@@ -14,11 +14,11 @@ use std::time::Duration;
 
 use auris_core::{AurisError, Result};
 
-/// Registre global URL -> titre ICY courant (`StreamTitle`).
+/// Global registry URL -> current ICY title (`StreamTitle`).
 static RADIO_TITLES: LazyLock<Mutex<HashMap<String, String>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-/// Titre ICY courant d'une radio (None si aucune métadonnée reçue).
+/// Current ICY title of a radio (None if no metadata received).
 pub fn radio_title(url: &str) -> Option<String> {
     RADIO_TITLES.lock().unwrap().get(url).cloned()
 }
@@ -35,7 +35,7 @@ fn set_radio_title(url: &str, title: Option<String>) {
     }
 }
 
-/// Extrait `StreamTitle` d'un bloc de métadonnées ICY (`StreamTitle='...';`).
+/// Extracts `StreamTitle` from an ICY metadata block (`StreamTitle='...';`).
 pub fn parse_stream_title(meta: &[u8]) -> Option<String> {
     let s = String::from_utf8_lossy(meta);
     let start = s.find("StreamTitle='")? + "StreamTitle='".len();
@@ -49,11 +49,11 @@ pub fn parse_stream_title(meta: &[u8]) -> Option<String> {
     }
 }
 
-/// Machine à états ICY pure (testable sans réseau) : découpe un flux brut en
-/// octets audio + blocs de métadonnées selon l'intervalle `icy-metaint`.
+/// Pure ICY state machine (testable without network): splits a raw stream into
+/// audio bytes + metadata blocks according to the `icy-metaint` interval.
 pub struct IcyParser {
     metaint: Option<usize>,
-    /// octets audio restants avant le prochain bloc de métadonnées
+    /// audio bytes remaining before the next metadata block
     countdown: usize,
     meta: Option<Vec<u8>>,
     meta_need: usize,
@@ -70,8 +70,8 @@ impl IcyParser {
         }
     }
 
-    /// Consomme un bloc brut du flux ; ajoute l'audio à `out` et retourne le
-    /// dernier `StreamTitle` reçu dans ce bloc.
+    /// Consumes a raw chunk of the stream; appends audio to `out` and returns the
+    /// last `StreamTitle` received in this chunk.
     pub fn push(&mut self, data: &[u8], out: &mut Vec<u8>) -> Option<String> {
         let mut last = None;
         self.push_segments(
@@ -82,10 +82,10 @@ impl IcyParser {
         last
     }
 
-    /// Variante par événements de [`IcyParser::push`] : `on_audio` reçoit les
-    /// plages audio dans l'ordre et `on_title` chaque `StreamTitle` dès que
-    /// son bloc est complet — permet d'attribuer chaque octet audio au bon
-    /// morceau (enregistrement radio #101).
+    /// Event-driven variant of [`IcyParser::push`]: `on_audio` receives the audio
+    /// ranges in order and `on_title` each `StreamTitle` as soon as
+    /// its block is complete — allows attributing each audio byte to the right
+    /// track (radio recording #101).
     pub fn push_segments(
         &mut self,
         data: &[u8],
@@ -101,7 +101,7 @@ impl IcyParser {
                 }
                 Some(mi) => {
                     if self.meta.is_some() {
-                        // dans un bloc de métadonnées
+                        // inside a metadata block
                         let need = self.meta_need.min(data.len() - i);
                         let m = self.meta.as_mut().unwrap();
                         m.extend_from_slice(&data[i..i + need]);
@@ -115,7 +115,7 @@ impl IcyParser {
                             self.countdown = mi;
                         }
                     } else if self.countdown == 0 {
-                        // octet de longueur (multiple de 16), 0 = pas de meta
+                        // length byte (multiple of 16), 0 = no meta
                         let len = (data[i] as usize) * 16;
                         i += 1;
                         if len == 0 {
@@ -136,9 +136,9 @@ impl IcyParser {
     }
 }
 
-/// Tampon partagé entre le thread de réception et le lecteur.
+/// Buffer shared between the receive thread and the reader.
 struct Shared {
-    /// octets audio disponibles, commençant à l'offset absolu `base`
+    /// audio bytes available, starting at absolute offset `base`
     data: Vec<u8>,
     base: u64,
     eof: bool,
@@ -151,13 +151,13 @@ struct Inner {
     closed: AtomicBool,
 }
 
-/// Tampon max conservé en mémoire ; au-delà on avance `base` (fenêtre glissante).
+/// Max buffer kept in memory; beyond that we advance `base` (sliding window).
 const CAP: usize = 48 * 1024 * 1024;
 const KEEP: usize = 32 * 1024 * 1024;
 
-/// Anneau partagé producteur → consommateur, réutilisé par les flux live HTTP
-/// (webradios) et par la capture line-in (#75). Le producteur pousse des octets,
-/// le lecteur lit via [`LiveStream`].
+/// Ring shared producer → consumer, reused by live HTTP streams
+/// (webradios) and by line-in capture (#75). The producer pushes bytes,
+/// the reader reads via [`LiveStream`].
 #[derive(Clone)]
 pub struct LiveRing {
     inner: std::sync::Arc<Inner>,
@@ -179,7 +179,7 @@ impl LiveRing {
         }
     }
 
-    /// Ajoute des octets audio en fin de tampon (bloque trimmed si besoin).
+    /// Appends audio bytes at the end of the buffer (trims if needed).
     pub fn push(&self, data: &[u8]) {
         let mut sh = self.inner.shared.lock().unwrap();
         sh.data.extend_from_slice(data);
@@ -192,7 +192,7 @@ impl LiveRing {
         self.inner.cond.notify_all();
     }
 
-    /// Signale la fin du flux (avec erreur éventuelle) et réveille le lecteur.
+    /// Signals end of stream (with optional error) and wakes the reader.
     pub fn finish(&self, err: Option<String>) {
         {
             let mut sh = self.inner.shared.lock().unwrap();
@@ -202,7 +202,7 @@ impl LiveRing {
         self.inner.cond.notify_all();
     }
 
-    /// Le lecteur a été abandonné : le producteur peut s'arrêter.
+    /// The reader has been dropped: the producer may stop.
     pub fn is_closed(&self) -> bool {
         self.inner.closed.load(Ordering::SeqCst)
     }
@@ -212,7 +212,7 @@ impl LiveRing {
         self.inner.cond.notify_all();
     }
 
-    /// Lecteur (Read + Seek) sur cet anneau, tagué `tag` pour les messages d'erreur.
+    /// Reader (Read + Seek) on this ring, tagged `tag` for error messages.
     pub fn stream(&self, tag: &str) -> LiveStream {
         LiveStream {
             ring: self.clone(),
@@ -228,7 +228,7 @@ impl Default for LiveRing {
     }
 }
 
-/// Flux live seekable dans la fenêtre retenue (Read + Seek + Send + Sync).
+/// Live stream seekable within the retained window (Read + Seek + Send + Sync).
 pub struct LiveStream {
     ring: LiveRing,
     url: String,
@@ -283,8 +283,8 @@ impl Seek for LiveStream {
         let end = sh.base + sh.data.len() as u64;
         let target = match pos {
             SeekFrom::Start(p) => p as i128,
-            // un flux live n'a pas de fin connue : « End » = position courante
-            // tamponnée (le décodeur sonde alors un flux de taille indéterminée)
+            // a live stream has no known end: « End » = current
+            // buffered position (the decoder then probes a stream of unknown size)
             SeekFrom::End(o) => end as i128 + o as i128,
             SeekFrom::Current(o) => self.pos as i128 + o as i128,
         };
@@ -315,13 +315,13 @@ impl Drop for LiveStream {
     }
 }
 
-/// Ouvre un flux live HTTP(S) (webradio) avec négociation ICY.
+/// Opens a live HTTP(S) stream (webradio) with ICY negotiation.
 ///
-/// Client **bloquant** dédié : appelable depuis n'importe quel thread, y compris
-/// depuis l'intérieur d'un runtime tokio (worker du moteur) sans `block_on`
-/// imbriqué. La requête initiale est faite ici (erreurs immédiates : DNS,
-/// HTTP >= 400) ; la lecture du corps est transférée à un thread dédié
-/// (pas de timeout global de requête, un flux live ne se termine pas).
+/// Dedicated **blocking** client: callable from any thread, including
+/// from inside a tokio runtime (engine worker) without a nested `block_on`
+/// . The initial request is made here (immediate errors: DNS,
+/// HTTP >= 400); body reading is handed off to a dedicated thread
+/// (no global request timeout, a live stream never ends).
 pub fn open_live(url: &str) -> Result<LiveStream> {
     auris_core::check_fetch_url(url)?;
     let client = reqwest::blocking::Client::builder()
@@ -381,10 +381,10 @@ pub fn open_live(url: &str) -> Result<LiveStream> {
     Ok(ring.stream(url))
 }
 
-/// Variante de [`open_live`] qui s'exécute dans un thread dédié : le client
-/// bloquant reqwest embarque un runtime tokio, qu'il est interdit de créer ou
-/// détruire dans un contexte async (panic « Cannot drop a runtime... ») — or
-/// `SourcesManager::open_uri` tourne justement dans le runtime du worker.
+/// Variant of [`open_live`] that runs in a dedicated thread: the blocking
+/// reqwest client embeds a tokio runtime, which must not be created or
+/// destroyed in an async context (panic « Cannot drop a runtime... ») — and
+/// `SourcesManager::open_uri` does run inside the worker's runtime.
 pub fn open_live_offthread(url: &str) -> Result<LiveStream> {
     let url = url.to_string();
     let (tx, rx) = std::sync::mpsc::channel();
@@ -441,7 +441,7 @@ mod tests {
         let metaint = 4;
         let mut p = IcyParser::new(Some(metaint));
         let mut flux = b"abcd".to_vec();
-        flux.push(0); // bloc meta vide
+        flux.push(0); // empty meta block
         flux.extend_from_slice(b"efgh");
         let mut out = Vec::new();
         let t = p.push(&flux, &mut out);
@@ -458,7 +458,7 @@ mod tests {
         let mut out = Vec::new();
         let t1 = p.push(&flux[..flux.len()], &mut out);
         assert_eq!(out, b"aaaabbbb");
-        // le parser a traité les deux blocs dans le même push : dernier titre
+        // the parser processed both blocks in the same push: last title
         assert_eq!(t1.as_deref(), Some("Deux"));
     }
 

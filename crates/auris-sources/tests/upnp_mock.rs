@@ -1,4 +1,4 @@
-//! Test d'intégration UPnP/DLNA contre un mock de MediaServer (HTTP local) :
+//! UPnP/DLNA integration test against a MediaServer mock (local HTTP):
 //! description document, Browse SOAP (DirectChildren + Metadata), `<res>`.
 
 use auris_core::{Source, SourceKind};
@@ -16,7 +16,7 @@ const DESC_XML: &str = r#"<?xml version="1.0"?>
 </device>
 </root>"#;
 
-/// DIDL d'un container racine : 1 dossier + 1 morceau.
+/// DIDL of a root container: 1 folder + 1 track.
 fn didl_children_root() -> String {
     r#"<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/">
 <container id="0/1" parentID="0" restricted="1"><dc:title>Musique</dc:title><upnp:class>object.container.storageFolder</upnp:class></container>
@@ -59,8 +59,8 @@ fn soap_envelope(didl: &str) -> String {
     )
 }
 
-/// Lance le mock MediaServer sur 127.0.0.1 (port éphémère). Retourne l'URL de
-/// la description.
+/// Starts the MediaServer mock on 127.0.0.1 (ephemeral port). Returns the URL of
+/// the description.
 async fn spawn_mock() -> String {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -68,9 +68,9 @@ async fn spawn_mock() -> String {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         while let Ok((mut sock, _)) = listener.accept().await {
             tokio::spawn(async move {
-                // Lire la requête complète : headers + body (Content-Length).
-                // Un seul read() ne suffit pas — selon l'OS, le corps SOAP peut
-                // arriver dans un second segment TCP.
+                // Read the full request: headers + body (Content-Length).
+                // A single read() is not enough — depending on the OS, the SOAP body may
+                // arrive in a second TCP segment.
                 let mut buf = Vec::with_capacity(65536);
                 let req = loop {
                     let mut chunk = [0u8; 65536];
@@ -111,7 +111,7 @@ async fn spawn_mock() -> String {
                 } else if req.starts_with("GET /music/") {
                     let total = 12345u64;
                     let data = vec![0xAB_u8; total as usize];
-                    // Honorer Range: bytes=start-end -> 206 + Content-Range
+                    // Honor Range: bytes=start-end -> 206 + Content-Range
                     let range = req.lines().find_map(|l| {
                         let (name, val) = l.split_once(':')?;
                         if !name.trim().eq_ignore_ascii_case("range") {
@@ -196,7 +196,7 @@ async fn upnp_browse_et_stat_contre_mock() {
     let dev = mock_device(&location);
     let base = location.trim_end_matches("/desc.xml");
 
-    // Browse racine : 1 dossier (upnp://...) + 1 morceau (URL HTTP absolue).
+    // Root browse: 1 folder (upnp://...) + 1 track (absolute HTTP URL).
     let entries = tokio::task::spawn_blocking({
         let dev = dev.clone();
         move || upnp::browse(&dev, "0")
@@ -214,7 +214,7 @@ async fn upnp_browse_et_stat_contre_mock() {
     assert_eq!(item.size, Some(12345));
     assert!(item.is_audio);
 
-    // Browse d'un sous-dossier.
+    // Browse of a sub-folder.
     let sub = tokio::task::spawn_blocking({
         let dev = dev.clone();
         move || upnp::browse(&dev, "0/1")
@@ -225,7 +225,7 @@ async fn upnp_browse_et_stat_contre_mock() {
     assert_eq!(sub.len(), 1);
     assert_eq!(sub[0].uri, format!("{base}/music/a.flac"));
 
-    // stat (BrowseMetadata) : container puis item.
+    // stat (BrowseMetadata): container then item.
     let st_dir = tokio::task::spawn_blocking({
         let dev = dev.clone();
         move || upnp::stat(&dev, "0/1")
@@ -260,22 +260,22 @@ async fn upnp_source_configuree_via_manager() {
     };
     let mgr = auris_sources::SourcesManager::new(vec![src]).unwrap();
 
-    // list racine via src://mocknas/ -> containers en src://mocknas/<object_id>
+    // root list via src://mocknas/ -> containers at src://mocknas/<object_id>
     let root = mgr.browse("src://mocknas/").await.unwrap();
     assert_eq!(root.len(), 2);
     let dir = root.iter().find(|e| e.is_dir).unwrap();
     assert_eq!(dir.uri, "src://mocknas/0/1");
 
-    // list du sous-dossier + stat par le parent + walk_audio récursif
+    // list of the sub-folder + stat via the parent + recursive walk_audio
     let sub = mgr.browse("src://mocknas/0/1").await.unwrap();
     assert_eq!(sub.len(), 1);
     assert!(sub[0].is_audio);
     let st = mgr.stat("src://mocknas/0/1").await.unwrap();
     assert!(st.is_dir);
     let all = mgr.walk_audio("src://mocknas/").await.unwrap();
-    assert_eq!(all.len(), 2); // Morceau test + Piste A
+    assert_eq!(all.len(), 2); // test track + track A
 
-    // size + open d'un item (lecture HTTP du <res>)
+    // size + open of an item (HTTP playback of the <res>)
     let backend = mgr.backend("mocknas").unwrap();
     let size = backend.size("0/2").await.unwrap();
     assert_eq!(size, Some(12345));
@@ -286,7 +286,7 @@ async fn upnp_source_configuree_via_manager() {
     assert_eq!(buf.len(), 12345);
     assert!(buf.iter().all(|b| *b == 0xAB));
 
-    // stat d'un item UPnP via manager (match par nom dans le parent)
+    // stat of a UPnP item via manager (match by name in the parent)
     let st_item = mgr.stat("src://mocknas/0/2").await.unwrap();
     assert!(!st_item.is_dir);
     assert!(st_item.is_audio);

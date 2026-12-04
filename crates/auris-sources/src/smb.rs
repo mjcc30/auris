@@ -1,8 +1,8 @@
-//! Source SMB/CIFS: acces direct a un partage NAS (Synology, QNAP, TrueNAS...).
+//! SMB/CIFS source: direct access to a NAS share (Synology, QNAP, TrueNAS...).
 //!
-//! Toute l'I/O passe par un thread worker dedie qui possede le client SMB
-//! et un runtime tokio current_thread. Le `SmbFile` expose un Read+Seek
-//! synchrone au moteur de lecture via des requetes `read_at` par plages.
+//! All I/O goes through a dedicated worker thread that owns the SMB client
+//! and a current_thread tokio runtime. `SmbFile` exposes a synchronous Read+Seek
+//! to the playback engine via ranged `read_at` requests.
 
 use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
@@ -17,17 +17,17 @@ use auris_core::{is_audio_file, AurisError, BrowseEntry, Result, Source, SourceK
 use crate::{make_uri, SeekRead, SourceBackend};
 
 const MAX_READ: u32 = 512 * 1024;
-/// Timeout de connexion TCP/SMB (le NAS ne répond pas : éteint, veille...).
+/// TCP/SMB connection timeout (the NAS does not answer: off, asleep...).
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
-/// Timeout de chaque opération I/O SMB (list, open, read_at, write...).
+/// Timeout of each SMB I/O operation (list, open, read_at, write...).
 const IO_TIMEOUT: Duration = Duration::from_secs(30);
-/// Timeout côté appelant (thread lecteur) : un peu plus long que le timeout
-/// I/O interne. Sans ça, un serveur mort bloque le thread de lecture — et
-/// l'UI — indéfiniment.
+/// Caller-side timeout (reader thread): a bit longer than the internal
+/// I/O timeout. Without it, a dead server blocks the reader thread — and
+/// the UI — forever.
 const CALL_TIMEOUT: Duration = Duration::from_secs(45);
 
-/// Exécute une opération SMB avec timeout : un NAS en veille ou planté ne
-/// doit pas bloquer le worker (et donc toutes les lectures) indéfiniment.
+/// Runs an SMB operation with a timeout: a NAS asleep or crashed must not
+/// block the worker (and therefore all reads) forever.
 async fn io<T, F>(timeout: Duration, what: String, fut: F) -> Result<T>
 where
     F: std::future::Future<Output = std::result::Result<T, smb2::Error>>,
@@ -87,8 +87,8 @@ struct Worker {
     _handle: JoinHandle<()>,
 }
 
-/// Reçoit la réponse d'un job avec timeout : si le worker est bloqué ou mort,
-/// le thread appelant (lecture audio) ne doit pas attendre indéfiniment.
+/// Receives a job's reply with a timeout: if the worker is stuck or dead,
+/// the calling thread (audio playback) must not wait forever.
 fn recv_res<T>(rx: Receiver<Result<T>>) -> Result<T> {
     match rx.recv_timeout(CALL_TIMEOUT) {
         Ok(r) => r,
@@ -228,7 +228,7 @@ fn run_worker(
             Err(e) => {
                 tracing::error!("smb: {e}");
                 let msg = friendly_connect_error(&e.to_string());
-                // Repond l'erreur a tous les jobs restants.
+                // Send the error to all remaining jobs.
                 while let Ok(job) = rx.recv() {
                     respond_err(job, format!("connexion SMB echouee: {msg}"));
                 }
@@ -393,7 +393,7 @@ fn respond_err(job: Job, msg: String) {
     }
 }
 
-/// Traduit les erreurs de connexion SMB les plus courantes en message clair.
+/// Translates the most common SMB connection errors into a clear message.
 fn friendly_connect_error(raw: &str) -> String {
     let m = raw.to_lowercase();
     if m.contains("guest session") {
@@ -416,8 +416,8 @@ fn friendly_connect_error(raw: &str) -> String {
     raw.to_string()
 }
 
-/// Refuse les chemins relatifs qui sortiraient de la racine du partage
-/// (anti path-traversal `../`). Pub pour être fuzzée (voir `fuzz/`).
+/// Rejects relative paths that would escape the share root
+/// (anti path-traversal `../`). Pub so it can be fuzzed (see `fuzz/`).
 pub fn safe_rel(rel: &str) -> Result<String> {
     let rel = rel.trim_matches('/');
     for seg in rel.split('/') {
@@ -433,7 +433,7 @@ pub fn safe_rel(rel: &str) -> Result<String> {
     Ok(rel.to_string())
 }
 
-/// True si l'erreur SMB signifie "le dossier existe deja".
+/// True if the SMB error means "the folder already exists".
 fn is_already_exists(e: &AurisError) -> bool {
     let m = e.to_string().to_uppercase();
     m.contains("ALREADY_EXISTS") || m.contains("COLLISION") || m.contains("EXISTS")
@@ -450,7 +450,7 @@ fn join_path(base: &str, rel: &str) -> String {
     }
 }
 
-/// Fichier SMB seekable (Read + Seek synchrone, bridge vers le worker async).
+/// Seekable SMB file (synchronous Read + Seek, bridge to the async worker).
 pub struct SmbFile {
     worker: Arc<Worker>,
     handle: u64,
@@ -569,7 +569,7 @@ impl SourceBackend for SmbSource {
     }
 
     async fn size(&self, rel_path: &str) -> Result<Option<u64>> {
-        // via une ouverture legere: on liste le parent et on cherche le nom
+        // via a lightweight open: we list the parent and look for the name
         let (dir, name) = match rel_path.rsplit_once('/') {
             Some((d, n)) => (d.to_string(), n.to_string()),
             None => (String::new(), rel_path.to_string()),
@@ -612,7 +612,7 @@ impl SourceBackend for SmbSource {
         _size: Option<u64>,
     ) -> Result<u64> {
         let rel = safe_rel(rel_path)?;
-        // cree les parents si besoin
+        // create the parents if needed
         if let Some((dir, _)) = rel.rsplit_once('/') {
             let mut prefix = String::new();
             for seg in dir.split('/') {
