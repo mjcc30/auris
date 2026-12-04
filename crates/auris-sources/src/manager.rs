@@ -23,11 +23,17 @@ const PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
 /// Octets lus sur l'extrait de lecture pendant une sonde (#117).
 const PROBE_READ_BYTES: usize = 256 * 1024;
 
+/// TTL of the in-memory browse cache for remote catalog sources (#248):
+/// each listing of Deezer/Jamendo/Archive/... costs ~1 s of HTTP, and the UI
+/// re-navigates to the same folders constantly.
+const REMOTE_BROWSE_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(60);
+
 pub struct SourcesManager {
     sources: RwLock<Vec<Source>>,
     backends: RwLock<HashMap<String, Arc<dyn SourceBackend>>>,
     http: Arc<HttpSource>,
     upnp_cache: std::sync::Mutex<Option<(std::time::Instant, Vec<UpnpDevice>)>>,
+    browse_cache: std::sync::Mutex<HashMap<String, (std::time::Instant, Vec<BrowseEntry>)>>,
 }
 
 impl SourcesManager {
@@ -44,6 +50,7 @@ impl SourcesManager {
             backends: RwLock::new(HashMap::new()),
             http,
             upnp_cache: std::sync::Mutex::new(None),
+            browse_cache: std::sync::Mutex::new(HashMap::new()),
         };
         // Un config historique peut contenir des doublons d'id: la dernière occurrence gagne.
         let mut dedup: Vec<Source> = Vec::new();
@@ -128,6 +135,12 @@ impl SourcesManager {
 
     pub fn remove(&self, id: &str) -> Result<()> {
         self.backends.write().unwrap().remove(id);
+        // drop cached listings of this source (#248 browse cache)
+        let prefix = format!("src://{id}");
+        self.browse_cache
+            .lock()
+            .unwrap()
+            .retain(|uri, _| !uri.starts_with(&prefix));
         let mut s = self.sources.write().unwrap();
         let before = s.len();
         s.retain(|x| x.id != id);
@@ -281,6 +294,33 @@ impl SourcesManager {
                 let b = self
                     .backend(&source_id)
                     .ok_or_else(|| AurisError::SourceNotFound(source_id.clone()))?;
+                // Remote catalogs (Deezer, Jamendo, Archive, Qobuz, Tidal, YouTube)
+                // are cached briefly: local/USB/SMB/HTTP stay uncached so file
+                // changes are visible immediately (#248).
+                let cacheable = matches!(
+                    self.get(&source_id).map(|s| s.kind),
+                    Some(
+                        SourceKind::Archive
+                            | SourceKind::Deezer
+                            | SourceKind::Jamendo { .. }
+                            | SourceKind::Qobuz { .. }
+                            | SourceKind::Tidal { .. }
+                            | SourceKind::Youtube
+                    )
+                );
+                if cacheable {
+                    if let Some((t, entries)) = self.browse_cache.lock().unwrap().get(uri) {
+                        if t.elapsed() < REMOTE_BROWSE_CACHE_TTL {
+                            return Ok(entries.clone());
+                        }
+                    }
+                    let entries = b.list(&path).await?;
+                    self.browse_cache.lock().unwrap().insert(
+                        uri.to_string(),
+                        (std::time::Instant::now(), entries.clone()),
+                    );
+                    return Ok(entries);
+                }
                 b.list(&path).await
             }
             UriRef::Http(url) => self.http.list_url(&url).await,
@@ -534,5 +574,40 @@ mod tests {
         assert!(!h.ok);
         assert_eq!(h.detail, "source désactivée");
         assert!(h.latency_ms.is_none());
+    }
+
+    #[tokio::test]
+    async fn browse_cache_remote_hit_then_invalidated_on_remove() {
+        let mut s = Source::new_local("dz", "/tmp");
+        s.id = "dz".into();
+        s.kind = SourceKind::Deezer;
+        let m = SourcesManager::new(vec![s]).unwrap();
+        let uri = "src://dz";
+        let entry = BrowseEntry {
+            name: "x".into(),
+            uri: "src://dz/track/1".into(),
+            is_dir: false,
+            size: None,
+            format: None,
+            is_audio: true,
+        };
+        // seed the cache: browse must return it without any network call
+        m.browse_cache.lock().unwrap().insert(
+            uri.to_string(),
+            (std::time::Instant::now(), vec![entry.clone()]),
+        );
+        let got = m.browse(uri).await.unwrap();
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].name, "x");
+        // removing the source drops its cached listings
+        m.remove("dz").unwrap();
+        assert!(m.browse_cache.lock().unwrap().get(uri).is_none());
+    }
+
+    #[tokio::test]
+    async fn browse_cache_ignores_local_sources() {
+        let m = mgr_with(&["a"]);
+        let _ = m.browse("src://a").await.unwrap();
+        assert!(m.browse_cache.lock().unwrap().is_empty());
     }
 }
