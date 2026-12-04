@@ -53,25 +53,17 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  scoped:
-    name: cargo-mutants (crates modifiés)
+  scope:
+    name: portée mutants (crates modifiés)
     if: github.event_name != 'schedule' && !(github.event_name == 'workflow_dispatch' && inputs.full == 'true')
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    outputs:
+      matrix: ${{ steps.scope.outputs.matrix }}
+      skip: ${{ steps.scope.outputs.skip }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: swatinem/rust-cache@v2
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-mutants@27.1.0
-      - name: dépendances système (ALSA + TLS)
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config libssl-dev
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
       - name: portée (crates modifiés par la PR / le push)
         id: scope
         shell: bash
@@ -88,33 +80,76 @@ jobs:
             fi
           fi
           CRATES=$(git diff --name-only "$RANGE" | grep -oP '^crates/\K[^/]+' | sort -u || true)
-          ARGS=""
           if git diff --name-only "$RANGE" | grep -qE '^(Cargo\.toml|Cargo\.lock)$'; then
-            ARGS="--workspace" # dependency change: full workspace
-          else
-            for c in $CRATES; do ARGS="$ARGS -p $c"; done
+            # dependency change: full workspace, sharded like the `full` job below
+            CRATES="auris auris-updater auris-plugins auris-library auris-core auris-sources auris-player auris-web"
+          elif [ -n "$CRATES" ]; then
             # crate diffs that are comment-only (///, //!, //, /* */) cannot change the
-            # mutation score -> skip the job (a full crate run can exceed the 150 min timeout)
-            if [ -n "$CRATES" ]; then
-              CODELINES=$(git diff --unified=0 "$RANGE" -- crates/ | grep -E "^[+-]" | grep -vE "^(\+\+\+|---)" | grep -vE "^[+-]\s*(//|/\*|\*)" || true)
-              if [ -z "$CODELINES" ]; then
-                ARGS=""
-                echo "crates modifiés en commentaires uniquement — mutants ignoré"
-              fi
+            # mutation score -> skip the job
+            CODELINES=$(git diff --unified=0 "$RANGE" -- crates/ | grep -E "^[+-]" | grep -vE "^(\+\+\+|---)" | grep -vE "^[+-]\s*(//|/\*|\*)" || true)
+            if [ -z "$CODELINES" ]; then
+              CRATES=""
+              echo "crates modifiés en commentaires uniquement — mutants ignoré"
             fi
           fi
-          if [ -z "$ARGS" ]; then
+          # shard counts kept in sync with the `full` matrix below: one leg per
+          # (crate, shard) so no single leg can hit the job timeout
+          shards_for() {
+            case "$1" in
+              auris-core) echo 2 ;;
+              auris-sources) echo 3 ;;
+              auris-player) echo 6 ;;
+              auris-web) echo 8 ;;
+              *) echo 1 ;;
+            esac
+          }
+          if [ -z "$CRATES" ]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "matrix=[]" >> "$GITHUB_OUTPUT"
             echo "aucun crate modifié — mutants ignoré"
           else
-            echo "margs=$ARGS" >> "$GITHUB_OUTPUT"
-            echo "portée: ${CRATES:-<workspace>}"
+            MATRIX="["
+            FIRST=1
+            for c in $CRATES; do
+              N=$(shards_for "$c")
+              for s in $(seq 1 "$N"); do
+                if [ "$FIRST" -eq 0 ]; then MATRIX="$MATRIX,"; fi
+                MATRIX="$MATRIX{\"crate\":\"$c\",\"shard\":$s,\"shards\":$N}"
+                FIRST=0
+              done
+            done
+            MATRIX="$MATRIX]"
+            echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
+            echo "portée: $CRATES"
           fi
+
+  scoped:
+    name: cargo-mutants (${{ matrix.crate }} ${{ matrix.shard }}/${{ matrix.shards }})
+    needs: scope
+    if: needs.scope.outputs.skip != 'true'
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.scope.outputs.matrix) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-mutants@27.1.0
+      - name: dépendances système (ALSA + TLS)
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config libssl-dev
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - name: cargo mutants
-        if: steps.scope.outputs.skip != 'true'
         run: |
           set +e
-          cargo mutants --no-times -j 4 ${{ steps.scope.outputs.margs }}
+          cargo mutants -p ${{ matrix.crate }} --no-times -j 4 --shard ${{ matrix.shard }}/${{ matrix.shards }}
           ec=$?
           set -e
           # exit 2 = mutants survivants, exit 3 = timeouts (environnement CI,
@@ -122,13 +157,12 @@ jobs:
           # (les timeouts comptent en "other" et n'entrent pas dans le score).
           if [ $ec -ne 0 ] && [ $ec -ne 2 ] && [ $ec -ne 3 ]; then exit $ec; fi
       - name: ratchet score de mutation (#258)
-        if: steps.scope.outputs.skip != 'true'
         run: python3 tools/mutants-ratchet.py --out mutants.out
       - name: upload rapport mutants
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: mutants-report-scoped
+          name: mutants-report-scoped-${{ matrix.crate }}-${{ matrix.shard }}
           path: mutants.out
           retention-days: 14
 
