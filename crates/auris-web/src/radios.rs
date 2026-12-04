@@ -535,31 +535,36 @@ const SELECTION_TAGS: &[&str] = &[
     "electronic",
 ];
 
-/// `GET /api/radios/selection` — sélections éditoriales par genre, triées par
-/// votes radio-browser, dédoublonnées entre sections.
+/// `GET /api/radios/selection` — editorial picks per genre, sorted by
+/// radio-browser votes, deduplicated across sections. The per-tag directory
+/// calls are fetched concurrently: sequentially they stacked up to several
+/// seconds of radio-browser.info latency (#248).
 pub async fn get_selection() -> ApiResult<Json<Vec<DirSection>>> {
-    let sections = crate::offload_io(|| {
-        let mut out: Vec<DirSection> = Vec::new();
-        let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
-        for tag in SELECTION_TAGS {
+    let fetches: Vec<_> = SELECTION_TAGS
+        .iter()
+        .map(|tag| {
             let path = format!(
                 "/stations/bytagexact/{}?hidebroken=true&order=votes&reverse=true&limit=8",
                 pct(tag)
             );
-            let body = dir_get_sync(&path, 1800)?;
-            let mut stations = parse_stations(&body)?;
-            stations.retain(|st| seen.insert(st.url.clone()));
-            if !stations.is_empty() {
-                out.push(DirSection {
-                    name: (*tag).to_string(),
-                    stations,
-                });
-            }
+            async move { (*tag, dir_get(&path, 1800).await) }
+        })
+        .collect();
+    let fetched = futures_util::future::join_all(fetches).await;
+    let mut out: Vec<DirSection> = Vec::new();
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for (tag, body) in fetched {
+        let body = body?;
+        let mut stations = parse_stations(&body)?;
+        stations.retain(|st| seen.insert(st.url.clone()));
+        if !stations.is_empty() {
+            out.push(DirSection {
+                name: tag.to_string(),
+                stations,
+            });
         }
-        Ok(out)
-    })
-    .await?;
-    Ok(Json(sections))
+    }
+    Ok(Json(out))
 }
 
 /// Base de l'API MusicBrainz (tags d'artistes, sans clé).
