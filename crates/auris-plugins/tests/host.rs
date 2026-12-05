@@ -1,10 +1,10 @@
-//! Tests d'intégration de PluginHost avec le binaire mock-plugin (#8).
+//! Integration tests of PluginHost with the mock-plugin binary (#8).
 
 use std::path::{Path, PathBuf};
 
 use auris_plugins::PluginHost;
 
-/// Construit un répertoire plugin source contenant le manifeste + le binaire mock.
+/// Builds a source plugin directory containing the manifest + the mock binary.
 fn make_plugin_src(root: &Path) -> PathBuf {
     let src = root.join("mock-src");
     std::fs::create_dir_all(&src).unwrap();
@@ -49,7 +49,7 @@ fn install_list_call_test_enable_uninstall() {
     assert!(info.enabled);
     assert!(!info.running);
 
-    // install en double -> erreur
+    // duplicate install -> error
     assert!(host.install_from_dir(&src).is_err());
 
     // ping via JSON-RPC
@@ -62,15 +62,15 @@ fn install_list_call_test_enable_uninstall() {
         .unwrap();
     assert_eq!(echo, serde_json::json!({ "hello": "monde" }));
 
-    // méthode inconnue -> erreur JSON-RPC remontée
+    // unknown method -> JSON-RPC error propagated
     assert!(host.call("mock", "nope", serde_json::json!({})).is_err());
 
-    // test de santé
+    // health check
     let t = host.test("mock").unwrap();
     assert!(t.get("manifest").is_some());
     assert!(t.get("capabilities").is_some());
 
-    // running après un appel
+    // running after a call
     assert!(
         host.list()
             .iter()
@@ -79,20 +79,20 @@ fn install_list_call_test_enable_uninstall() {
             .running
     );
 
-    // désactiver -> appel refusé
+    // disable -> call refused
     let info = host.set_enabled("mock", false).unwrap();
     assert!(!info.enabled);
     assert!(host.call("mock", "ping", serde_json::json!({})).is_err());
 
-    // réactiver
+    // re-enable
     let info = host.set_enabled("mock", true).unwrap();
     assert!(info.enabled);
     assert!(host.call("mock", "ping", serde_json::json!({})).is_ok());
 
-    // plugin inconnu
+    // unknown plugin
     assert!(host.call("inconnu", "ping", serde_json::json!({})).is_err());
 
-    // désinstallation
+    // uninstall
     host.uninstall("mock").unwrap();
     assert!(host.list().is_empty());
     assert!(host.call("mock", "ping", serde_json::json!({})).is_err());
