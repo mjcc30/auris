@@ -1,4 +1,4 @@
-//! Tests des liens de partage (creation, lecture, expiration, revocation).
+//! Share link tests (creation, reading, expiration, revocation).
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -61,17 +61,17 @@ fn share_expire_est_purge() {
     std::fs::create_dir_all(&root).unwrap();
     let lib = library(&root);
 
-    // expire dans 1 seconde puis attend pour depasser l'expiration
+    // expires in 1 second then waits to pass the expiration
     let s = lib
         .create_share(ShareKind::Album, "a1", "Album", Some(1))
         .unwrap();
     assert!(s.expires_at.is_some());
     std::thread::sleep(std::time::Duration::from_millis(1100));
     assert!(lib.share(&s.token).is_none(), "lien expire = None");
-    // la purge a eu lieu lors du share()
+    // the purge happened during share()
     assert!(lib.shares().is_empty(), "le lien expire est purge");
 
-    // expiration deja passee a la creation
+    // expiration already passed at creation
     let s2 = lib
         .create_share(ShareKind::Playlist, "p1", "Playlist", Some(-5))
         .unwrap();

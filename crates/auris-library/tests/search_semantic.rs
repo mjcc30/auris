@@ -1,5 +1,5 @@
-//! Test d'integration de la recherche sémantique embarquée (#38) :
-//! correspondance floue (fautes), expansion par humeur, ranking pondéré par champ.
+//! Integration test of the embedded semantic search (#38):
+//! fuzzy matching (typos), mood expansion, field-weighted ranking.
 
 use std::sync::Arc;
 
@@ -73,7 +73,7 @@ fn search_grouped_semantique() {
     ))
     .unwrap();
 
-    // 1. Recherche exacte : le titre exact remonte en premier.
+    // 1. Exact search: the exact title comes first.
     let res = lib.search_grouped("Radio Ga Ga", None);
     assert_eq!(
         res.tracks.items.first().map(|t| t.title.as_str()),
@@ -81,7 +81,7 @@ fn search_grouped_semantique() {
     );
     assert_eq!(res.tracks.total, 1);
 
-    // 2. Faute de frappe tolérée par trigrammes : "beetles" retrouve "Beetles Medley".
+    // 2. Typo tolerated by trigrams: "beetles" finds "Beetles Medley".
     let res = lib.search_grouped("beetles", None);
     assert!(
         res.tracks.items.iter().any(|t| t.title == "Beetles Medley"),
@@ -93,8 +93,8 @@ fn search_grouped_semantique() {
             .collect::<Vec<_>>()
     );
 
-    // 3. Expansion d'humeur : "calme" retrouve la piste de genre Ambient
-    //    même si aucun champ ne contient le mot "calme".
+    // 3. Mood expansion: "calme" finds the Ambient-genre track
+    //    even though no field contains the word "calme".
     let res = lib.search_grouped("calme", None);
     assert!(
         res.tracks.items.iter().any(|t| t.title == "Nuit Blanche"),
@@ -107,16 +107,16 @@ fn search_grouped_semantique() {
     );
     assert!(!res.tracks.items.iter().any(|t| t.title == "Beetles Medley"));
 
-    // 4. Ranking pondéré : une requête "queen" retrouve la piste via le champ artiste.
+    // 4. Weighted ranking: a "queen" query finds the track via the artist field.
     let res = lib.search_grouped("queen", None);
     assert!(res.tracks.items.iter().any(|t| t.artist == "Queen"));
 
-    // 5. Requête sans aucun match.
+    // 5. Query with no match at all.
     let res = lib.search_grouped("xylophone nucléaire", None);
     assert_eq!(res.tracks.total, 0);
     assert_eq!(res.albums.total, 0);
 
-    // 6. Le groupe radios existe (rempli côté web, vide ici).
+    // 6. The radios group exists (filled on the web side, empty here).
     assert_eq!(res.radios.total, 0);
 
     let _ = std::fs::remove_dir_all(&root);
