@@ -1,4 +1,4 @@
-//! Interface en ligne de commande (clap).
+//! Command-line interface (clap).
 
 use std::path::PathBuf;
 
@@ -13,53 +13,53 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 pub enum Command {
-    /// Lance le serveur (interface web + lecteur). Commande par defaut.
+    /// Start the server (web UI + player). Default command.
     Serve(ServeArgs),
-    /// Verifie et applique une mise a jour depuis GitHub.
+    /// Check and apply an update from GitHub.
     Update,
-    /// Liste les peripheriques de sortie audio (DAC) detectes.
+    /// List detected audio output devices (DACs).
     AudioDevices,
-    /// Sur Windows, ecrit le « Default Format » WASAPI du DAC en PCM 24 bits
-    /// a la porteuse DoP pour que les .dsf passent en DoP natif. A lancer au
-    /// repos (aucune lecture en cours), puis rebrancher le DAC ou redemarrer
-    /// le service audio Windows pour que le moteur adopte le format.
+    /// On Windows, writes the DAC's WASAPI "Default Format" as 24-bit PCM
+    /// at the DoP carrier so .dsf files play in native DoP. Run while idle
+    /// (no playback), then replug the DAC or restart
+    /// the Windows audio service for the engine to adopt the format.
     AudioDopSetup {
-        /// Porteuse DoP en Hz (defaut 176400 = DSD64).
+        /// DoP carrier in Hz (default 176400 = DSD64).
         #[arg(long, default_value_t = 176_400)]
         rate: u32,
-        /// Nom du DAC (voir `auris audio-devices`) [defaut: sortie par defaut].
+        /// DAC name (see `auris audio-devices`) [default: default output].
         #[arg(long)]
         device: Option<String>,
     },
-    /// Liste les disques amovibles (cles USB, disques externes) detectes.
+    /// List detected removable disks (USB sticks, external drives).
     UsbDevices,
-    /// Installe un raccourci Bureau + un lancement au demarrage de Windows.
+    /// Install a Desktop shortcut + a Windows startup launch.
     Shortcut,
-    /// Affiche la version.
+    /// Print the version.
     Version,
 }
 
 #[derive(clap::Args, Debug, Clone)]
 pub struct ServeArgs {
-    /// Port de l'interface web [env: AURIS_PORT=] [default: 3000]
+    /// Port of the web UI [env: AURIS_PORT=] [default: 3000]
     #[arg(long, env = "AURIS_PORT")]
     pub port: Option<u16>,
-    /// Adresse d'ecoute [env: AURIS_HOST=] [default: 0.0.0.0]
+    /// Listen address [env: AURIS_HOST=] [default: 0.0.0.0]
     #[arg(long, env = "AURIS_HOST")]
     pub host: Option<String>,
-    /// Repertoire de donnees (bibliotheque, config) [env: AURIS_DATA_DIR=]
+    /// Data directory (library, config) [env: AURIS_DATA_DIR=]
     #[arg(long, env = "AURIS_DATA_DIR")]
     pub data_dir: Option<PathBuf>,
-    /// Nom du DAC a utiliser (voir `auris audio-devices`) [env: AURIS_DEVICE=]
+    /// DAC name to use (see `auris audio-devices`) [env: AURIS_DEVICE=]
     #[arg(long, env = "AURIS_DEVICE")]
     pub device: Option<String>,
-    /// Volume initial 0-100 [env: AURIS_VOLUME=] [default: 80]
+    /// Initial volume 0-100 [env: AURIS_VOLUME=] [default: 80]
     #[arg(long, env = "AURIS_VOLUME")]
     pub volume: Option<u8>,
-    /// Desactive la mise a jour automatique [env: AURIS_AUTO_UPDATE=]
+    /// Disable the automatic update [env: AURIS_AUTO_UPDATE=]
     #[arg(long, env = "AURIS_AUTO_UPDATE")]
     pub no_auto_update: bool,
-    /// N'ouvre pas le navigateur automatiquement au demarrage [env: AURIS_NO_OPEN=]
+    /// Do not open the browser automatically at startup [env: AURIS_NO_OPEN=]
     #[arg(long, env = "AURIS_NO_OPEN")]
     pub no_open: bool,
 }

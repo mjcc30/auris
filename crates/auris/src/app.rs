@@ -1,4 +1,4 @@
-//! Wiring de l'application: config -> sources -> bibliothèque -> moteur -> web.
+//! Application wiring: config -> sources -> library -> engine -> web.
 
 use std::net::SocketAddr;
 use std::sync::{Arc, RwLock};
@@ -16,11 +16,11 @@ use auris_web::{serve, AppState};
 use crate::cli::ServeArgs;
 use crate::config::AppConfig;
 
-/// Lance le serveur complet (bloquant jusqu'au Ctrl-C).
+/// Starts the full server (blocks until Ctrl-C).
 pub async fn run_serve(args: ServeArgs) -> Result<()> {
     let mut config = AppConfig::load(args.data_dir.clone());
 
-    // surcharges CLI > env > fichier
+    // overrides: CLI > env > file
     if let Some(p) = args.port {
         config.port = p;
     }
@@ -37,8 +37,8 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
         config.auto_update = false;
     }
 
-    // Instance unique : si un Auris tourne deja sur ce port, on ouvre juste
-    // le navigateur dessus au lieu de demarrer un second serveur.
+    // Single instance: if an Auris is already running on this port, we just open
+    // the browser on it instead of starting a second server.
     let url = local_url(&config.host, config.port);
     if already_running(config.port) {
         println!("Auris est déjà en cours d'exécution : {url}");
@@ -50,14 +50,14 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
 
     let data_dir = config.resolve_data_dir();
     std::fs::create_dir_all(&data_dir).context("création du data-dir")?;
-    // Exporte le data-dir résolu (--data-dir ou défaut) pour les sous-crates qui
-    // le lisent via l'env, ex. la source YouTube #87 trouve `<data_dir>/bin/yt-dlp`
-    // installé depuis les réglages (#200) sans configurer AURIS_YTDLP.
+    // Export the resolved data-dir (--data-dir or default) for the sub-crates that
+    // read it via env, e.g. the YouTube source #87 finds `<data_dir>/bin/yt-dlp`
+    // installed from the settings (#200) without setting AURIS_YTDLP.
     unsafe { std::env::set_var("AURIS_DATA_DIR", &data_dir) };
     if !config.config_path().exists() {
-        // Sources gratuites intégrées par défaut à la première exécution (#84, #85, #87) :
-        // Internet Archive (audio libre) + Deezer (extraits 30 s) + YouTube (via yt-dlp),
-        // zéro compte requis.
+        // Free sources built in by default on first run (#84, #85, #87):
+        // Internet Archive (free audio) + Deezer (30 s previews) + YouTube (via yt-dlp),
+        // no account required.
         for (id, name, kind) in [
             (
                 "archive",
@@ -84,8 +84,8 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
                 });
             }
         }
-        // Jamendo (CC) : source ajoutée désactivée — elle requiert un client_id perso
-        // (gratuit, developer.jamendo.com) à renseigner dans config.toml (#86).
+        // Jamendo (CC): source added disabled — it requires a personal client_id
+        // (free, developer.jamendo.com) to fill in config.toml (#86).
         if !config.sources.iter().any(|s| s.id == "jamendo") {
             config.sources.push(auris_core::Source {
                 id: "jamendo".into(),
@@ -97,7 +97,7 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
         config.save().context("écriture de la config par défaut")?;
         tracing::info!("config créée: {}", config.config_path().display());
     }
-    // le fichier contient potentiellement des mots de passe SMB
+    // the file may contain SMB passwords
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -122,13 +122,13 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
         config.audio_exclusive,
     );
     engine.apply_playback(&config.settings.playback);
-    // Pont CamillaDSP (#82) : sonde l'instance et délègue la sortie si activé.
+    // CamillaDSP bridge (#82): probes the instance and delegates output if enabled.
     engine.apply_camilla(&config.settings.camilla);
-    // Télécommande matérielle (#43) : boutons GPIO + récepteur IR (lircd),
-    // spawne un thread par interface configurée dans [settings.hardware].
+    // Hardware remote control (#43): GPIO buttons + IR receiver (lircd),
+    // spawns one thread per interface configured in [settings.hardware].
     crate::remote::spawn(engine.as_ref().clone(), &config.settings.hardware);
-    // Normalisation loudness R128 (#37) : gain statique par piste, lu dans le
-    // cache de la bibliothèque à chaque démarrage de piste.
+    // R128 loudness normalization (#37): static gain per track, read from the
+    // library cache at each track start.
     {
         let lib = library.clone();
         let st = settings.clone();
@@ -145,8 +145,8 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
             Some(auris_player::gain_for_target(lufs, target))
         })));
     }
-    // Mode de sortie persistant (« local » / « browser ») : repris tel quel au
-    // demarrage pour ne pas retomber sur le defaut Windows.
+    // Persistent output mode ("local" / "browser"): restored as-is at
+    // startup so it does not fall back to the Windows default.
     if let Some(mode_str) = &config.output_mode {
         if let Some(m) = auris_core::OutputMode::parse(mode_str) {
             engine.set_output_mode(m);
@@ -161,13 +161,13 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
         bin_name: "auris".into(),
         current_version: env!("CARGO_PKG_VERSION").into(),
         auto_check: config.auto_update,
-        // Canal de mise a jour (#201) + build courant pour la comparaison nightly.
+        // Update channel (#201) + current build for the nightly comparison.
         channel: auris_updater::UpdateChannel::parse(&config.update_channel),
         build_unix: env!("AURIS_BUILD_UNIX").parse().unwrap_or(0),
     }));
     updater.spawn_background_check();
 
-    // persistance des sources dans config.toml a chaque modification via l'API
+    // persist sources to config.toml on every change via the API
     let sink_data_dir = data_dir.clone();
     let sources_sink = Arc::new(move |list: Vec<auris_core::Source>| {
         let mut cfg = AppConfig::load(Some(sink_data_dir.clone()));
@@ -177,7 +177,7 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
         }
     });
 
-    // persistance des réglages dans config.toml a chaque modification via l'API
+    // persist settings to config.toml on every change via the API
     let sink_data_dir2 = data_dir.clone();
     let settings_sink = Arc::new(move |st: &auris_core::Settings| {
         let mut cfg = AppConfig::load(Some(sink_data_dir2.clone()));
@@ -187,8 +187,8 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
         }
     });
 
-    // persistance du DAC choisi + du mode de sortie dans config.toml, pour que
-    // la sortie ne suive pas le peripherique par defaut de Windows au redemarrage
+    // persist the selected DAC + output mode to config.toml, so that
+    // output does not follow the Windows default device after a restart
     let sink_data_dir3 = data_dir.clone();
     let player_sink = Arc::new(
         move |device: Option<String>, mode: auris_core::OutputMode| {
@@ -201,7 +201,7 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
         },
     );
 
-    // persistance du mode exclusif (bit-perfect) dans config.toml
+    // persist exclusive mode (bit-perfect) to config.toml
     let sink_data_dir4 = data_dir.clone();
     let exclusive_sink = Arc::new(move |on: bool| {
         let mut cfg = AppConfig::load(Some(sink_data_dir4.clone()));
@@ -211,7 +211,7 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
         }
     });
 
-    // après un rip CD réussi, rescan de la bibliothèque (#27)
+    // after a successful CD rip, rescan the library (#27)
     let rip_lib = library.clone();
     let ripcd = {
         let hub = auris_web::ripcd::RipCdHub::new();
@@ -265,7 +265,7 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
         .parse()
         .context("adresse d'écoute invalide (host:port)")?;
 
-    // Spotify Connect : démarrage automatique si activé dans les réglages (#24)
+    // Spotify Connect: auto-start if enabled in the settings (#24)
     if state.settings.read().unwrap().spotify.enabled {
         *state.bound_addr.write().unwrap() = Some(addr);
         let st = state.clone();
@@ -276,8 +276,8 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
         });
     }
 
-    // Sonde périodique de santé des sources (#117) : toutes les 30 min, uniquement
-    // si activé dans Réglages > Sources (relu à chaque cycle, modifiable à chaud).
+    // Periodic source health probe (#117): every 30 min, only
+    // if enabled in Settings > Sources (re-read each cycle, hot-reloadable).
     {
         let st = state.clone();
         tokio::spawn(async move {
@@ -318,7 +318,7 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
         });
     }
 
-    // Ouverture automatique du navigateur une fois le serveur prêt.
+    // Auto-open the browser once the server is ready.
     if !args.no_open {
         let u = url.clone();
         let port = config.port;
@@ -333,7 +333,7 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
         });
     }
 
-    // Serveur MPD (clients tiers, #80) : port TCP dédié, 0 = désactivé.
+    // MPD server (third-party clients, #80): dedicated TCP port, 0 = disabled.
     if config.mpd_port > 0 {
         let st = state.clone();
         let mpd_port = config.mpd_port;
@@ -354,7 +354,7 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
     }
 }
 
-/// Affiche les disques amovibles (USB) détectés, pour créer une source `usb`.
+/// Lists detected removable disks (USB), to create a `usb` source.
 pub fn list_usb_devices() {
     let mounts = auris_sources::discover_removable();
     if mounts.is_empty() {
@@ -367,7 +367,7 @@ pub fn list_usb_devices() {
     println!("\nAjoutez une source USB depuis l'interface web (Sources & réglages > USB).");
 }
 
-/// Affiche les périphériques de sortie détectés.
+/// Lists detected output devices.
 pub fn list_audio_devices() {
     let devices = AudioOutput::devices();
     if devices.is_empty() {
@@ -385,9 +385,9 @@ pub fn list_audio_devices() {
             d.max_channels
         );
     }
-    // Sous Windows, le mix format WASAPI de chaque endpoint est ce que le
-    // moteur audio envoie réellement au DAC en mode partagé (cpal) : un flux
-    // DoP doit être à cette cadence pour arriver intact (marqueurs DoP).
+    // On Windows, each endpoint's WASAPI mix format is what the audio
+    // engine actually sends to the DAC in shared mode (cpal): a DoP stream
+    // must be at this rate to arrive intact (DoP markers).
     let mix_formats = all_mix_formats();
     if !mix_formats.is_empty() {
         println!("Mix formats WASAPI (Default Format):");
@@ -397,10 +397,10 @@ pub fn list_audio_devices() {
     }
 }
 
-/// Écrit le « Default Format » WASAPI du DAC en PCM 24 bits à la porteuse DoP
-/// (Windows uniquement; no-op ailleurs). À lancer au repos — aucune lecture
-/// en cours — pour que l'écriture persiste dans le registre; le moteur audio
-/// l'adopte au prochain rebranchement du DAC / redémarrage du service.
+/// Writes the DAC's WASAPI "Default Format" as 24-bit PCM at the DoP carrier
+/// (Windows only; no-op elsewhere). Run while idle — no playback
+/// in progress — so the write persists in the registry; the audio engine
+/// adopts it on the next DAC replug / service restart.
 pub fn setup_dop_format(rate: u32, device: Option<String>) -> Result<()> {
     let name = device.as_deref();
     match ensure_dop_carrier(name, rate) {
@@ -416,15 +416,15 @@ pub fn setup_dop_format(rate: u32, device: Option<String>) -> Result<()> {
     Ok(())
 }
 
-/// `true` si le binaire courant est un build de développement (`…/target/debug/…`),
-/// qu'une release GitHub ne doit jamais auto-remplacer (#206).
+/// `true` if the current binary is a development build (`…/target/debug/…`),
+/// which a GitHub release must never auto-replace (#206).
 fn exe_is_dev_build(path: &std::path::Path) -> bool {
     path.components().any(|c| c.as_os_str() == "target")
 }
 
-/// Vérifie et applique une mise à jour.
+/// Checks and applies an update.
 pub fn run_update(auto: bool) -> Result<()> {
-    // Canal + build courant lus depuis config.toml / env, comme le serveur (#201).
+    // Channel + current build read from config.toml / env, like the server (#201).
     let config = AppConfig::load(None);
     let updater = Updater::new(UpdaterConfig {
         repo_owner: config.repo_owner.clone(),
@@ -450,8 +450,8 @@ pub fn run_update(auto: bool) -> Result<()> {
     if let Some(url) = &info.release_url {
         println!("release: {url}");
     }
-    // Un build lancé depuis les sources ne s'auto-remplace pas : la mise à jour
-    // d'un build de dev passe par `git pull` + `cargo build` (#206).
+    // A build run from source does not self-replace: updating a dev build
+    // goes through `git pull` + `cargo build` (#206).
     let exe = std::env::current_exe().context("binaire courant introuvable")?;
     if exe_is_dev_build(&exe) {
         println!(
@@ -474,9 +474,9 @@ pub fn run_update(auto: bool) -> Result<()> {
     Ok(())
 }
 
-// ---------- lancement facilite (double-clic, instance unique) ----------
+// ---------- easy launch (double-click, single instance) ----------
 
-/// URL locale joignable depuis la machine hôte (0.0.0.0 -> 127.0.0.1).
+/// Local URL reachable from the host machine (0.0.0.0 -> 127.0.0.1).
 pub fn local_url(host: &str, port: u16) -> String {
     let h = match host {
         "" | "0.0.0.0" | "::" | "[::]" => "127.0.0.1",
@@ -485,7 +485,7 @@ pub fn local_url(host: &str, port: u16) -> String {
     format!("http://{h}:{port}/")
 }
 
-/// `true` si un serveur Auris repond deja sur 127.0.0.1:port.
+/// `true` if an Auris server already answers on 127.0.0.1:port.
 pub fn already_running(port: u16) -> bool {
     use std::io::{Read, Write};
     let mut stream = match std::net::TcpStream::connect(("127.0.0.1", port)) {
@@ -503,7 +503,7 @@ pub fn already_running(port: u16) -> bool {
     text.contains("Auris")
 }
 
-/// (programme, arguments) pour ouvrir une URL dans le navigateur par defaut.
+/// (program, arguments) to open a URL in the default browser.
 pub fn browser_cmd(url: &str) -> (String, Vec<String>) {
     if cfg!(target_os = "windows") {
         (
@@ -517,18 +517,18 @@ pub fn browser_cmd(url: &str) -> (String, Vec<String>) {
     }
 }
 
-/// Ouvre l'interface web dans le navigateur par defaut (sans bloquer).
+/// Opens the web UI in the default browser (non-blocking).
 pub fn open_browser(url: &str) {
     let (prog, args) = browser_cmd(url);
     let _ = std::process::Command::new(prog).args(args).spawn();
 }
 
-/// Contenu du .vbs de demarrage automatique (fenetre cachee).
+/// Contents of the autostart .vbs (hidden window).
 pub fn vbs_content(exe: &str) -> String {
     format!("CreateObject(\"Wscript.Shell\").Run \"\"\"{exe}\"\" serve\", 0, False\r\n")
 }
 
-/// Script PowerShell creant le raccourci Bureau (.lnk).
+/// PowerShell script creating the Desktop shortcut (.lnk).
 pub fn ps_lnk_script(exe: &str, lnk: &str) -> String {
     format!(
         "$s = New-Object -ComObject WScript.Shell; \
@@ -544,8 +544,8 @@ pub fn ps_lnk_script(exe: &str, lnk: &str) -> String {
     )
 }
 
-/// Installe un raccourci Bureau + un lancement au demarrage (Windows).
-/// Sur les autres OS, affiche la procedure manuelle.
+/// Installs a Desktop shortcut + a Windows startup launch.
+/// On other OSes, prints the manual procedure.
 pub fn install_shortcut() -> Result<()> {
     let exe = std::env::current_exe().context("chemin du binaire courant")?;
     let exe_s = exe.to_string_lossy().into_owned();
@@ -596,9 +596,9 @@ mod tests {
 
     #[test]
     fn already_running_detecte_auris_ou_pas() {
-        // port ferme -> false
+        // closed port -> false
         assert!(!already_running(1));
-        // serveur HTTP qui repond "Auris" -> true
+        // HTTP server that answers "Auris" -> true
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         std::thread::spawn(move || {
@@ -611,7 +611,7 @@ mod tests {
             }
         });
         assert!(already_running(port));
-        // serveur HTTP qui ne repond pas "Auris" -> false
+        // HTTP server that does not answer "Auris" -> false
         let listener2 = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port2 = listener2.local_addr().unwrap().port();
         std::thread::spawn(move || {
@@ -633,7 +633,7 @@ mod tests {
 
     #[test]
     fn exe_is_dev_build_detecte_le_dossier_target() {
-        // séparateurs « / » valides sous Windows et Unix (les « \ » ne le sont pas sous Unix)
+        // "/" separators are valid on Windows and Unix ("\" is not on Unix)
         assert!(exe_is_dev_build(std::path::Path::new(
             "C:/Users/x/repo/target/debug/auris.exe"
         )));

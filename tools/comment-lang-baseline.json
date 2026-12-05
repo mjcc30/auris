@@ -121,11 +121,11 @@
   "crates/auris-web/tests/api_transfer.rs": 0,
   "crates/auris-web/tests/mpd.rs": 0,
   "crates/auris-web/tests/subsonic.rs": 0,
-  "crates/auris/build.rs": 2,
-  "crates/auris/src/app.rs": 31,
+  "crates/auris/build.rs": 0,
+  "crates/auris/src/app.rs": 0,
   "crates/auris/src/cli.rs": 0,
-  "crates/auris/src/config.rs": 5,
+  "crates/auris/src/config.rs": 0,
   "crates/auris/src/main.rs": 0,
-  "crates/auris/src/remote.rs": 38,
-  "crates/auris/tests/cli.rs": 1
+  "crates/auris/src/remote.rs": 0,
+  "crates/auris/tests/cli.rs": 0
 }

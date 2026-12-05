@@ -1,5 +1,5 @@
-//! Auris — lecteur audiophile cross-plateforme en un seul binaire Rust.
-//! Licence AGPL v3. Voir README.md et docs/.
+//! Auris — audiophile cross-platform player in a single Rust binary.
+//! AGPL v3 license. See README.md and docs/.
 
 mod app;
 mod cli;
@@ -15,7 +15,7 @@ use clap::Parser;
 
 use cli::{Cli, Command, ServeArgs};
 
-/// Journalisation vers stderr + fichier (quand un data-dir est connu).
+/// Logging to stderr + file (when a data-dir is known).
 struct DualMake {
     file: Option<Arc<Mutex<std::fs::File>>>,
 }
@@ -51,7 +51,7 @@ impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for DualMake {
     }
 }
 
-/// Initialise tracing : stderr toujours, + `<data-dir>/logs/auris.log` en mode `serve`.
+/// Initializes tracing: always stderr, + `<data-dir>/logs/auris.log` in `serve` mode.
 fn init_logging(cli: &Cli) {
     let filter = tracing_subscriber::EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| "info,auris=debug".into());
@@ -101,9 +101,9 @@ async fn main() -> anyhow::Result<()> {
 
     match cli.command {
         Some(Command::Serve(args)) => app::run_serve(args).await,
-        // Hors contexte async : run_update utilise reqwest::blocking (runtime
-        // interne) — spawn_blocking evite le panic « Cannot drop a runtime in a
-        // context where blocking is not allowed » (#206).
+        // Outside an async context: run_update uses reqwest::blocking (internal
+        // runtime) — spawn_blocking avoids the panic "Cannot drop a runtime in a
+        // context where blocking is not allowed" (#206).
         Some(Command::Update) => tokio::task::spawn_blocking(|| app::run_update(true))
             .await
             .context("tâche de mise à jour interrompue")?,
@@ -118,7 +118,7 @@ async fn main() -> anyhow::Result<()> {
         }
         Some(Command::Shortcut) => app::install_shortcut(),
         Some(Command::Version) => {
-            // Tampon de build (#192) : commit git + date de compilation.
+            // Build stamp (#192): git commit + build date.
             let secs: i64 = env!("AURIS_BUILD_UNIX").parse().unwrap_or(0);
             let build = chrono::DateTime::from_timestamp(secs, 0)
                 .map(|d| d.format("%Y-%m-%d %H:%M UTC").to_string())
