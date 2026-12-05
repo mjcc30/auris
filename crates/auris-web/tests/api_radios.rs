@@ -1,9 +1,9 @@
-//! Tests d'intégration: endpoints radios web (`/api/radios*`).
+//! Integration tests: web radio endpoints (`/api/radios*`).
 //!
-//! Aucun test ne lance de lecture réelle (pas de réseau externe) : on couvre
-//! le listing (intégrées + source radio de la config), l'ajout/suppression de
-//! favoris (persistés dans `<data-dir>/radios.json`), la validation d'URL et
-//! l'erreur propre sur un id inconnu.
+//! No test starts a real playback (no external network): we cover
+//! the listing (built-in + radio source from the config), add/remove
+//! of favorites (persisted in `<data-dir>/radios.json`), URL validation and
+//! the clean error on an unknown id.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -81,7 +81,7 @@ async fn radios_crud_favoris_persistes() {
     let (base, root) = spawn_server().await;
     let http = reqwest::Client::new();
 
-    // ajout
+    // add
     let list: serde_json::Value = http
         .post(format!("{base}/api/radios"))
         .json(&serde_json::json!({ "name": "Test Radio", "url": "https://ice.test/stream" }))
@@ -97,7 +97,7 @@ async fn radios_crud_favoris_persistes() {
     assert_eq!(favs[0]["origin"], "favorite");
     let id = favs[0]["id"].as_str().unwrap().to_string();
 
-    // persistance : le fichier radios.json existe et survit à un re-GET
+    // persistence: the radios.json file exists and survives a re-GET
     assert!(root.join("radios.json").exists());
     let list2: serde_json::Value = http
         .get(format!("{base}/api/radios"))
@@ -109,7 +109,7 @@ async fn radios_crud_favoris_persistes() {
         .unwrap();
     assert_eq!(list2["favorites"].as_array().unwrap().len(), 1);
 
-    // doublon d'URL refusé
+    // duplicate URL refused
     let dup = http
         .post(format!("{base}/api/radios"))
         .json(&serde_json::json!({ "name": "Autre", "url": "https://ice.test/stream" }))
@@ -118,7 +118,7 @@ async fn radios_crud_favoris_persistes() {
         .unwrap();
     assert!(!dup.status().is_success());
 
-    // URL non http refusée
+    // non-http URL refused
     let bad = http
         .post(format!("{base}/api/radios"))
         .json(&serde_json::json!({ "name": "X", "url": "ftp://x" }))
@@ -127,7 +127,7 @@ async fn radios_crud_favoris_persistes() {
         .unwrap();
     assert!(!bad.status().is_success());
 
-    // suppression
+    // removal
     let list3: serde_json::Value = http
         .delete(format!("{base}/api/radios/{id}"))
         .send()
@@ -138,7 +138,7 @@ async fn radios_crud_favoris_persistes() {
         .unwrap();
     assert_eq!(list3["favorites"].as_array().unwrap().len(), 0);
 
-    // re-suppression -> erreur
+    // re-removal -> error
     let again = http
         .delete(format!("{base}/api/radios/{id}"))
         .send()
@@ -146,7 +146,7 @@ async fn radios_crud_favoris_persistes() {
         .unwrap();
     assert!(!again.status().is_success());
 
-    // une radio intégrée n'est pas supprimable en favori
+    // a built-in radio cannot be removed as a favorite
     let builtin = http
         .delete(format!("{base}/api/radios/builtin-fip"))
         .send()
@@ -154,7 +154,7 @@ async fn radios_crud_favoris_persistes() {
         .unwrap();
     assert!(!builtin.status().is_success());
 
-    // lecture d'un id inconnu -> erreur propre
+    // playing an unknown id -> clean error
     let play = http
         .post(format!("{base}/api/radios/builtin-inconnu/play"))
         .send()
@@ -170,7 +170,7 @@ async fn radios_play_url_validation_et_reponse() {
     let (base, _root) = spawn_server().await;
     let http = reqwest::Client::new();
 
-    // URL non http(s) refusée
+    // non-http(s) URL refused
     let bad = http
         .post(format!("{base}/api/radios/play-url"))
         .json(&serde_json::json!({ "name": "X", "url": "ftp://x/stream" }))
@@ -179,7 +179,7 @@ async fn radios_play_url_validation_et_reponse() {
         .unwrap();
     assert!(!bad.status().is_success());
 
-    // nom vide refusé
+    // empty name refused
     let noname = http
         .post(format!("{base}/api/radios/play-url"))
         .json(&serde_json::json!({ "name": "  ", "url": "https://ice.test/stream" }))
@@ -188,7 +188,7 @@ async fn radios_play_url_validation_et_reponse() {
         .unwrap();
     assert!(!noname.status().is_success());
 
-    // URL valide : 200 + la piste radio finit dans la file (moteur async -> polling)
+    // valid URL: 200 + the radio track ends up in the queue (async engine -> polling)
     let ok = http
         .post(format!("{base}/api/radios/play-url"))
         .json(&serde_json::json!({ "name": "Radio Test", "url": "https://ice.test/stream" }))
@@ -196,8 +196,8 @@ async fn radios_play_url_validation_et_reponse() {
         .await
         .unwrap();
     assert!(ok.status().is_success());
-    // la piste est dans la file (moteur async -> polling) ; `current` n'est
-    // renseigné qu'après ouverture du flux, impossible ici sans réseau.
+    // the track is in the queue (async engine -> polling); `current` is
+    // only set after the stream opens, impossible here without network.
     let mut st: serde_json::Value = serde_json::Value::Null;
     for _ in 0..40 {
         st = http
@@ -228,7 +228,7 @@ async fn radios_dir_stations_kind_inconnu_refuse() {
     let (base, _root) = spawn_server().await;
     let http = reqwest::Client::new();
 
-    // kind inconnu -> 400 (pas d'appel réseau à l'annuaire)
+    // unknown kind -> 400 (no directory network call)
     let bad = http
         .get(format!("{base}/api/radios/dir/stations?kind=bogus"))
         .send()
@@ -236,7 +236,7 @@ async fn radios_dir_stations_kind_inconnu_refuse() {
         .unwrap();
     assert_eq!(bad.status().as_u16(), 400);
 
-    // genre/pays/recherche sans value -> 400
+    // genre/country/search without value -> 400
     for kind in ["genre", "country", "search"] {
         let r = http
             .get(format!("{base}/api/radios/dir/stations?kind={kind}"))

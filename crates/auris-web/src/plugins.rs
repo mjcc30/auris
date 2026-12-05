@@ -1,6 +1,6 @@
-//! API REST du système de plugins communautaires (#8 — spec docs/PLUGIN_SYSTEM.md).
-//! Délègue à `auris_plugins::PluginHost` : liste, installation depuis un
-//! répertoire local, activation, appel JSON-RPC générique, test de santé.
+//! REST API of the community plugin system (#8 — spec docs/PLUGIN_SYSTEM.md).
+//! Delegates to `auris_plugins::PluginHost`: list, install from a
+//! local directory, enable, generic JSON-RPC call, health check.
 
 use std::sync::Arc;
 

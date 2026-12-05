@@ -1,19 +1,19 @@
-//! API Subsonic (serveur) (#79 + #103) :
-//! `GET|POST /rest/{method}[.view]` adossé à la bibliothèque, pour que les
-//! clients Subsonic existants (DSub, Ultrasonic, Symfonium, play:Sub…) se
-//! connectent à Auris comme à un serveur perso.
+//! Subsonic API (server) (#79 + #103):
+//! `GET|POST /rest/{method}[.view]` backed by the library, so that existing
+//! Subsonic clients (DSub, Ultrasonic, Symfonium, play:Sub…) connect
+//! to Auris as to a personal server.
 //!
-//! - Réponses JSON uniquement (`f=json`, défaut) : `{"subsonic-response": {…}}`.
-//!   En cas d'erreur applicative, HTTP 200 + `status:"failed"` (convention
-//!   Subsonic). `stream` et `getCoverArt` répondent en binaire.
-//! - Authentification (#103) : si `system.access_token` est configuré (#97),
-//!   chaque appel doit présenter ce token — en paramètre `p`, `t` ou
-//!   `access_token`, ou en header `Authorization: Bearer <token>` (style
-//!   Navidrome : le token joue le rôle du mot de passe, `u`/`s` sont libres).
-//!   Sans token configuré, l'API reste ouverte comme le reste du serveur.
-//! - Écriture supportée : `scrobble` (historique d'écoute), `star`/`unstar`
-//!   (favoris piste/album/artiste), `getStarred2`, `getRandomSongs`.
-//!   Le reste de l'écriture (createPlaylist…) répond `failed` code 0.
+//! - JSON responses only (`f=json`, default): `{"subsonic-response": {…}}`.
+//!   On application error, HTTP 200 + `status:"failed"` (Subsonic
+//!   convention). `stream` and `getCoverArt` answer in binary.
+//! - Authentication (#103): if `system.access_token` is configured (#97),
+//!   each call must present this token — as parameter `p`, `t` or
+//!   `access_token`, or as `Authorization: Bearer <token>` header (Navidrome
+//!   style: the token plays the role of the password, `u`/`s` are free).
+//!   Without a configured token, the API stays open like the rest of the server.
+//! - Write support: `scrobble` (playback history), `star`/`unstar`
+//!   (track/album/artist favorites), `getStarred2`, `getRandomSongs`.
+//!   The rest of the writes (createPlaylist…) answers `failed` code 0.
 
 use std::collections::HashMap;
 
@@ -70,7 +70,7 @@ fn get_usize(params: &HashMap<String, String>, key: &str, default: usize) -> usi
         .min(10_000)
 }
 
-/// Extension du fichier d'une URI `src://…` ou http(s), en minuscules.
+/// File extension of a `src://…` or http(s) URI, lowercase.
 fn suffix(uri: &str) -> String {
     uri.rsplit(['/', '?', '#'])
         .next()
@@ -153,7 +153,7 @@ fn playlist_json(p: &auris_core::Playlist, entries: Option<Vec<Value>>) -> Value
     v
 }
 
-/// Trie les albums selon le `type` de getAlbumList/getAlbumList2.
+/// Sorts albums according to the `type` of getAlbumList/getAlbumList2.
 fn sort_albums(
     mut albums: Vec<auris_core::Album>,
     r#type: &str,
@@ -186,7 +186,7 @@ fn sort_albums(
             albums.sort_by(|a, b| b.year.cmp(&a.year).then(a.title.cmp(&b.title)))
         }
         "random" => {
-            // tirage simple déterministe par id pour rester reproductible
+            // simple deterministic draw by id to stay reproducible
             albums.sort_by(|a, b| {
                 let ha =
                     a.id.bytes()
@@ -197,7 +197,7 @@ fn sort_albums(
                 ha.cmp(&hb)
             });
         }
-        _ => albums.sort_by_key(|a| a.title.to_lowercase()), // alphabeticalByName + défaut
+        _ => albums.sort_by_key(|a| a.title.to_lowercase()), // alphabeticalByName + default
     }
     albums
 }
@@ -205,7 +205,7 @@ fn sort_albums(
 fn album_list(s: &AppState, params: &HashMap<String, String>) -> Response {
     let r#type = param(params, "type").unwrap_or("alphabeticalByName");
     if r#type == "starred" {
-        // favoris (#103) : albums étoilés via star/getStarred2
+        // favorites (#103): starred albums via star/getStarred2
         let albums: Vec<Value> = s
             .library
             .favorite_albums()
@@ -239,7 +239,7 @@ async fn handle(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    // fusion query string + corps form-urlencoded (POST)
+    // merge query string + form-urlencoded body (POST)
     let mut params = query;
     if http_method == Method::POST {
         let ct = headers
@@ -254,13 +254,13 @@ async fn handle(
             }
         }
     }
-    // `/rest/ping.view` -> méthode « ping »
+    // `/rest/ping.view` -> method "ping"
     let method = method.split('.').next().unwrap_or("").to_string();
     if param(&params, "f").map(|f| f != "json").unwrap_or(false) {
         return fail(0, "seul f=json est supporté");
     }
-    // auth (#103) : token d'accès configuré -> à présenter (p/t/access_token
-    // ou Bearer), sinon l'API est ouverte comme le reste du serveur (#97)
+    // auth (#103): configured access token -> must be presented (p/t/access_token
+    // or Bearer), otherwise the API is open like the rest of the server (#97)
     if let Some(want) = crate::auth::configured_token(&s) {
         let presented = param(&params, "p")
             .or_else(|| param(&params, "t"))
@@ -414,14 +414,14 @@ async fn handle(
             ok(json!({ "playlist": playlist_json(&p, Some(entries)) }))
         }
         "getNowPlaying" => ok(json!({ "nowPlaying": { "entry": [] } })),
-        // --- écriture #103 ---
+        // --- write #103 ---
         "scrobble" => {
             let Some(id) = param(&params, "id") else {
                 return fail(10, "paramètre id requis");
             };
             let submission = param(&params, "submission").unwrap_or("true") != "false";
             if submission {
-                // scrobble effectif : on enregistre dans l'historique d'écoute
+                // effective scrobble: recorded in the playback history
                 if lib.track(id).is_none() {
                     return fail(30, "piste introuvable");
                 }
@@ -429,7 +429,7 @@ async fn handle(
                     return fail(0, &format!("scrobble: {e}"));
                 }
             }
-            // submission=false = « en cours de lecture » : acquitté, rien à faire
+            // submission=false = "now playing": acknowledged, nothing to do
             ok(json!({}))
         }
         "star" => star(&s, &params, true),
@@ -460,7 +460,7 @@ async fn handle(
             let size = get_usize(&params, "size", 50);
             let genre = param(&params, "genre");
             let mut tracks = lib.tracks_filtered(genre, None);
-            // tirage pseudo-aléatoire (seed = heure) suffisant pour un client
+            // pseudo-random draw (seed = time) enough for a client
             let seed = chrono::Utc::now().timestamp() as u64;
             tracks.sort_by_key(|t| {
                 let mut h = seed;
@@ -543,8 +543,8 @@ async fn handle(
     }
 }
 
-/// `star`/`unstar` (#103) : pose/enlève un favori. `id` = piste, ou album via
-/// `albumId`, ou artiste via `artistId` (paramètres OpenSubsonic).
+/// `star`/`unstar` (#103): sets/removes a favorite. `id` = track, or album via
+/// `albumId`, or artist via `artistId` (OpenSubsonic parameters).
 fn star(s: &AppState, params: &HashMap<String, String>, on: bool) -> Response {
     let lib = &s.library;
     let (kind, id) = if let Some(id) = param(params, "albumId") {
@@ -552,7 +552,7 @@ fn star(s: &AppState, params: &HashMap<String, String>, on: bool) -> Response {
     } else if let Some(id) = param(params, "artistId") {
         (auris_core::FavKind::Artist, id.to_string())
     } else if let Some(id) = param(params, "id") {
-        // id seul : piste si connue, sinon album, sinon artiste
+        // id alone: track if known, otherwise album, otherwise artist
         let kind = if lib.track(id).is_some() {
             auris_core::FavKind::Track
         } else if lib.album(id).is_some() {

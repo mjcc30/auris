@@ -1,6 +1,6 @@
-//! Tests d'intégration: stats d'écoute (#108) — `GET /api/listens/stats`
-//! (top titres/artistes/albums sur une période) et garde-fou
-//! `POST /api/listenbrainz/test` sans token.
+//! Integration tests: listen stats (#108) — `GET /api/listens/stats`
+//! (top tracks/artists/albums over a period) and guard
+//! `POST /api/listenbrainz/test` without a token.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -68,7 +68,7 @@ async fn listen_stats_agrege_historique_par_periode() {
     for t in [&t1, &t2, &t3] {
         library.upsert_track(t).unwrap();
     }
-    // record_play déduplique les consécutifs : on entrelace (t1 x3 au total)
+    // record_play dedups consecutives: we interleave (t1 x3 total)
     for id in [&t1.id, &t2.id, &t1.id, &t3.id, &t1.id] {
         library.record_play(id).unwrap();
     }
@@ -90,7 +90,7 @@ async fn listen_stats_agrege_historique_par_periode() {
     assert_eq!(stats["top_albums"][0]["title"], "Album A");
     assert_eq!(stats["top_albums"][0]["count"], 4);
 
-    // période 7 jours : les écoutes du jour sont dedans
+    // 7-day period: today's listens are in it
     let s7: serde_json::Value = http
         .get(format!("{base}/api/listens/stats?period=7d"))
         .send()
@@ -101,7 +101,7 @@ async fn listen_stats_agrege_historique_par_periode() {
         .unwrap();
     assert_eq!(s7["total"], 5);
 
-    // limit clampé
+    // limit clamped
     let s1: serde_json::Value = http
         .get(format!("{base}/api/listens/stats?period=all&limit=1"))
         .send()
@@ -112,7 +112,7 @@ async fn listen_stats_agrege_historique_par_periode() {
         .unwrap();
     assert_eq!(s1["top_tracks"].as_array().unwrap().len(), 1);
 
-    // sans token configuré -> 400 clair
+    // without a configured token -> clear 400
     let r = http
         .post(format!("{base}/api/listenbrainz/test"))
         .json(&serde_json::json!({}))

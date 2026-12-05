@@ -1,10 +1,10 @@
-//! Images externes — artistes & pochettes d'albums — via l'API publique Deezer
-//! (sans clé). Repli quand les tags des fichiers n'embarquent pas d'artwork :
-//! l'UI tente d'abord `/api/library/cover/{track_id}` (pochette embarquée), puis
-//! ces endpoints (redirection 303 vers le CDN Deezer), puis une icône.
+//! External images — artists & album covers — via the public Deezer API
+//! (no key). Fallback when file tags carry no embedded artwork:
+//! the UI first tries `/api/library/cover/{track_id}` (embedded cover), then
+//! these endpoints (303 redirect to the Deezer CDN), then an icon.
 //!
-//! Résultats mis en cache en mémoire (clé = requête normalisée), y compris les
-//! négatifs, pour ne pas spammer l'API à chaque rendu de grille.
+//! Results cached in memory (key = normalized query), including
+//! negatives, so the API is not spammed on every grid render.
 
 use axum::{
     extract::{Path, State},
@@ -37,7 +37,7 @@ fn http() -> reqwest::Client {
         .unwrap_or_else(|_| reqwest::Client::new())
 }
 
-/// Normalise pour la comparaison : casse + espaces.
+/// Normalizes for comparison: case + spaces.
 fn norm(s: &str) -> String {
     s.trim()
         .to_lowercase()
@@ -59,7 +59,7 @@ pub fn urlencode(s: &str) -> String {
     out
 }
 
-/// `picture_xl` du meilleur artiste correspondant au nom demandé.
+/// `picture_xl` of the best-matching artist for the requested name.
 pub fn parse_artist_image(body: &Value, name: &str) -> Option<String> {
     let data = body.get("data")?.as_array()?;
     if data.is_empty() {
@@ -77,7 +77,7 @@ pub fn parse_artist_image(body: &Value, name: &str) -> Option<String> {
         .map(str::to_string)
 }
 
-/// `cover_xl` du meilleur album correspondant au titre + artiste demandés.
+/// `cover_xl` of the best-matching album for the requested title + artist.
 pub fn parse_album_image(body: &Value, title: &str, artist: &str) -> Option<String> {
     let data = body.get("data")?.as_array()?;
     if data.is_empty() {
@@ -124,7 +124,7 @@ async fn fetch_parse(url: &str, f: impl FnOnce(&Value) -> Option<String>) -> Opt
     f(&body)
 }
 
-/// Image d'un artiste par nom (cache mémoire, négatif inclus).
+/// Artist image by name (memory cache, negative included).
 pub async fn artist_image_url(name: &str) -> Option<String> {
     let key = format!("artist:{}", norm(name));
     if let Some(v) = cache().lock().ok().and_then(|m| m.get(&key).cloned()) {
@@ -141,15 +141,15 @@ pub async fn artist_image_url(name: &str) -> Option<String> {
     res
 }
 
-/// Pochette d'un album par titre + artiste (cache mémoire, négatif inclus).
+/// Album cover by title + artist (memory cache, negative included).
 pub async fn album_image_url(title: &str, artist: &str) -> Option<String> {
     let key = format!("album:{}|{}", norm(title), norm(artist));
     if let Some(v) = cache().lock().ok().and_then(|m| m.get(&key).cloned()) {
         return v;
     }
-    // Requête texte simple : la syntaxe avancée album:"" artist:"" renvoie une
-    // liste vide via l'API Deezer. Le filtrage fin (titre exact + artiste) est
-    // fait dans parse_album_image.
+    // Plain text query: the advanced syntax album:"" artist:"" returns a
+    // empty list from the Deezer API. Fine filtering (exact title + artist) is
+    // done in parse_album_image.
     let q = format!("{} {}", title.replace('"', " "), artist.replace('"', " "));
     let url = format!(
         "https://api.deezer.com/search/album?q={}&limit=8",
@@ -162,8 +162,8 @@ pub async fn album_image_url(title: &str, artist: &str) -> Option<String> {
     res
 }
 
-/// `GET /api/library/artist_image/{artist_id}` — redirection vers la photo de
-/// l'artiste (Deezer), 404 si rien trouvé.
+/// `GET /api/library/artist_image/{artist_id}` — redirect to the artist's photo
+/// (Deezer), 404 if nothing found.
 pub async fn get_artist_image(State(s): State<AppState>, Path(id): Path<String>) -> Response {
     let Some((a, _)) = s.library.artist(&id) else {
         return (
@@ -182,9 +182,9 @@ pub async fn get_artist_image(State(s): State<AppState>, Path(id): Path<String>)
     }
 }
 
-/// `GET /api/artist_image/name/{name}` — redirection vers la photo d'un artiste
-/// par nom (Deezer), utile pour les artistes « similaires » qui ne sont pas
-/// dans la bibliothèque (#102).
+/// `GET /api/artist_image/name/{name}` — redirect to an artist's photo
+/// by name (Deezer), useful for "similar" artists that are not
+/// in the library (#102).
 pub async fn get_artist_image_by_name(Path(name): Path<String>) -> Response {
     match artist_image_url(&name).await {
         Some(url) => Redirect::to(&url).into_response(),
@@ -196,8 +196,8 @@ pub async fn get_artist_image_by_name(Path(name): Path<String>) -> Response {
     }
 }
 
-/// `GET /api/library/album_image/{album_id}` — redirection vers la pochette de
-/// l'album (Deezer), 404 si rien trouvé.
+/// `GET /api/library/album_image/{album_id}` — redirect to the album's cover
+/// (Deezer), 404 if nothing found.
 pub async fn get_album_image(State(s): State<AppState>, Path(id): Path<String>) -> Response {
     let Some((a, _)) = s.library.album(&id) else {
         return (
@@ -230,7 +230,7 @@ mod tests {
             parse_artist_image(&body, "2pac").as_deref(),
             Some("https://x/2pac.jpg")
         );
-        // sans correspondance exacte : premier résultat + fallback picture_big
+        // no exact match: first result + picture_big fallback
         let body2 = json!({ "data": [ { "name": "50 Cent", "picture_big": "https://x/50.jpg" } ]});
         assert_eq!(
             parse_artist_image(&body2, "50 cent").as_deref(),
@@ -249,12 +249,12 @@ mod tests {
             parse_album_image(&body, "21", "Adele").as_deref(),
             Some("https://x/21.jpg")
         );
-        // artiste partiel accepté
+        // partial artist accepted
         assert_eq!(
             parse_album_image(&body, "21", "ad").as_deref(),
             Some("https://x/21.jpg")
         );
-        // titre seul si aucun artiste ne matche
+        // title only if no artist matches
         let body2 = json!({ "data": [ { "title": "Rocks", "artist": { "name": "X" }, "cover_big": "https://x/rocks.jpg" } ]});
         assert_eq!(
             parse_album_image(&body2, "rocks", "Prism").as_deref(),

@@ -1,12 +1,12 @@
-//! Rip CD audio via `whipper` (AccurateRip) — #27.
+//! Audio CD rip via `whipper` (AccurateRip) — #27.
 //!
-//! Le binaire `whipper` est invoqué en processus enfant (introuvable = la
-//! fonctionnalité est désactivée mais l'API répond). La progression est lue
-//! ligne par ligne sur stdout/stderr et exposée via `GET /api/ripcd/status`
-//! (polling UI). Après un rip réussi, la bibliothèque est rescannée.
+//! The `whipper` binary is invoked as a child process (not found = the
+//! feature is disabled but the API answers). Progress is read
+//! line by line on stdout/stderr and exposed via `GET /api/ripcd/status`
+//! (UI polling). After a successful rip, the library is rescanned.
 //!
-//! Sur Windows le binaire est lancé via `cmd /C` (permet un mock `.cmd` dans
-//! le PATH pour les tests) ; sur Unix il est exécuté directement.
+//! On Windows the binary is launched via `cmd /C` (allows a mock `.cmd` in
+//! the PATH for tests); on Unix it is executed directly.
 
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
@@ -77,12 +77,12 @@ struct Inner {
     child: Option<Arc<tokio::sync::Mutex<tokio::process::Child>>>,
 }
 
-/// Hub de rip CD (#27).
+/// CD rip hub (#27).
 pub struct RipCdHub {
     inner: Mutex<Inner>,
-    /// Nom/chemin du binaire whipper (env `AURIS_WHIPPER_BIN` ou « whipper »).
+    /// whipper binary name/path (env `AURIS_WHIPPER_BIN` or "whipper").
     bin: String,
-    /// Rappel après un rip terminé (résultat : true = succès) — rescan biblio.
+    /// Callback after a finished rip (result: true = success) — library rescan.
     on_finished: OnFinished,
 }
 
@@ -132,7 +132,7 @@ impl RipCdHub {
         )
     }
 
-    /// Construit la commande whipper (cmd /C sur Windows pour résoudre le PATH).
+    /// Builds the whipper command (cmd /C on Windows to resolve PATH).
     fn cmd(&self, args: &[&str]) -> Command {
         let c = if cfg!(windows) {
             let mut c = Command::new("cmd");
@@ -151,7 +151,7 @@ impl RipCdHub {
         c
     }
 
-    /// `whipper cd info` : lit la table des matières du CD courant.
+    /// `whipper cd info`: reads the table of contents of the current CD.
     pub async fn info(&self, device: Option<String>) -> ApiResult<RipStatus> {
         if self.busy() {
             return Err(err("un rip ou une analyse est déjà en cours"));
@@ -192,7 +192,7 @@ impl RipCdHub {
         Ok(status)
     }
 
-    /// `whipper cd rip` : rippe le CD dans la première source locale active.
+    /// `whipper cd rip`: rips the CD into the first active local source.
     pub async fn rip(
         self: &Arc<Self>,
         s: &AppState,
@@ -238,7 +238,7 @@ impl RipCdHub {
 
         let stdout = child.stdout.take();
         let stderr = child.stderr.take();
-        // handle partagé pour pouvoir tuer le process depuis stop()
+        // shared handle to be able to kill the process from stop()
         let child = Arc::new(tokio::sync::Mutex::new(child));
         {
             let mut inner = self.inner.lock().unwrap();
@@ -254,8 +254,8 @@ impl RipCdHub {
             if let Some(e) = stderr {
                 readers.push(tokio::spawn(read_lines(e, hub.clone())));
             }
-            // scrute try_wait par intervalles : stop() peut verrouiller et tuer
-            // le process entre deux polls (wait() bloquerait le mutex sinon).
+            // scrutinizes try_wait at intervals: stop() may lock and kill
+            // the process between two polls (wait() would block the mutex otherwise).
             let code = loop {
                 {
                     let mut c = child.lock().await;
@@ -296,7 +296,7 @@ impl RipCdHub {
         Ok(self.status())
     }
 
-    /// Arrête le rip en cours (kill du processus whipper).
+    /// Stops the current rip (kills the whipper process).
     pub async fn stop(&self) -> ApiResult<RipStatus> {
         let child = {
             let mut inner = self.inner.lock().unwrap();
@@ -315,11 +315,11 @@ impl RipCdHub {
         Ok(self.status())
     }
 
-    /// Éjecte le tiroir du lecteur de CD.
+    /// Ejects the CD drive tray.
     pub async fn eject(&self, device: Option<String>) -> ApiResult<serde_json::Value> {
         let dev = device.or_else(|| self.status().device).unwrap_or_default();
         let mut c = if cfg!(windows) {
-            // Shell.Application Namespace(17) = lecteurs amovibles
+            // Shell.Application Namespace(17) = removable drives
             let mut c = Command::new("powershell");
             c.arg("-NoProfile")
                 .arg("-Command")
@@ -371,7 +371,7 @@ fn err(msg: impl Into<String>) -> crate::ApiError {
     crate::ApiError(auris_core::AurisError::other(msg.into()))
 }
 
-/// Sonde `whipper --version` (une fois, mis en cache paresseusement via status).
+/// Probes `whipper --version` (once, lazily cached via status).
 fn probe_whipper(bin: &str) -> (bool, String) {
     let mut c = if cfg!(windows) {
         let mut c = std::process::Command::new("cmd");
@@ -397,7 +397,7 @@ fn probe_whipper(bin: &str) -> (bool, String) {
     }
 }
 
-/// Répertoire de sortie = première source locale active (le rip y atterrit).
+/// Output directory = first active local source (where the rip lands).
 fn local_output_dir(s: &AppState) -> Option<String> {
     s.sources
         .list()
@@ -409,7 +409,7 @@ fn local_output_dir(s: &AppState) -> Option<String> {
         })
 }
 
-/// Parse une ligne de progression whipper : « 42% », « 3/12 », « track 3 »…
+/// Parses a whipper progress line: "42%", "3/12", "track 3"…
 fn parse_progress(line: &str, s: &mut RipStatus) {
     let lower = line.to_lowercase();
     if let Some(pct) = extract_percent(line) {
@@ -433,7 +433,7 @@ fn extract_percent(line: &str) -> Option<f64> {
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'%' {
-            // remonte pour lire le nombre juste avant
+            // goes back to read the number just before
             let mut j = i;
             while j > 0 && (bytes[j - 1].is_ascii_digit() || bytes[j - 1] == b'.') {
                 j -= 1;
@@ -450,7 +450,7 @@ fn extract_percent(line: &str) -> Option<f64> {
 }
 
 fn extract_frac(line: &str) -> Option<(u32, u32)> {
-    // « 3/12 » ou « 03/12 »
+    // "3/12" or "03/12"
     let b = line.as_bytes();
     let mut i = 0;
     while i + 1 < b.len() {
@@ -494,7 +494,7 @@ fn extract_track_n(lower: &str) -> Option<u32> {
     None
 }
 
-/// Parse la sortie de `whipper cd info` : lignes «  1. 04:32  … » ou « 1: 04:32 ».
+/// Parses the output of `whipper cd info`: lines "  1. 04:32  …" or " 1: 04:32".
 fn parse_toc(text: &str) -> (Vec<RipTrack>, u32) {
     let mut toc = Vec::new();
     for line in text.lines() {
@@ -503,7 +503,7 @@ fn parse_toc(text: &str) -> (Vec<RipTrack>, u32) {
         if b.is_empty() || !b[0].is_ascii_digit() {
             continue;
         }
-        // « 1. 04:32 » / « 1: 04:32 » / « 1) 04:32:12 »
+        // "1. 04:32" / "1: 04:32" / "1) 04:32:12"
         let mut i = 0;
         while i < b.len() && b[i].is_ascii_digit() {
             i += 1;
@@ -516,9 +516,9 @@ fn parse_toc(text: &str) -> (Vec<RipTrack>, u32) {
             Err(_) => continue,
         };
         let rest = t[i + 1..].trim_start();
-        // durée mm:ss ou hh:mm:ss en début de reste
+        // duration mm:ss or hh:mm:ss at the start of the rest
         if let Some((secs, dur_end)) = parse_leading_duration(rest) {
-            // titre éventuel après la durée
+            // eventual title after the duration
             let title = rest
                 .get(dur_end..)
                 .map(|r| {
@@ -539,8 +539,8 @@ fn parse_toc(text: &str) -> (Vec<RipTrack>, u32) {
     (toc, total)
 }
 
-/// Parse une durée « mm:ss » / « hh:mm:ss » en tête de chaîne. Retourne
-/// (secondes, index de fin de la durée dans la chaîne).
+/// Parses a duration "mm:ss" / "hh:mm:ss" at the start of a string. Returns
+/// (seconds, index of the end of the duration in the string).
 fn parse_leading_duration(s: &str) -> Option<(f64, usize)> {
     let b = s.as_bytes();
     let mut i = 0;
@@ -559,7 +559,7 @@ fn parse_leading_duration(s: &str) -> Option<(f64, usize)> {
     let mins: u64 = rest[..2].parse().ok()?;
     let secs;
     let mut end = i + 1 + 2;
-    // « hh:mm:ss » : un second « :xx » après les minutes
+    // "hh:mm:ss": a second ":xx" after the minutes
     if rest.as_bytes().get(2) == Some(&b':')
         && rb.len() >= 5
         && rb[3].is_ascii_digit()

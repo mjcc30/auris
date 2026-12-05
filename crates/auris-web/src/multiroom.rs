@@ -1,13 +1,13 @@
-//! Multiroom / « Regroupement » — #23.
+//! Multiroom / "Grouping" — #23.
 //!
-//! - Découverte des instances Auris sur le LAN : balise JSON en multicast UDP
-//!   (239.255.255.251:3011) toutes les 20 s, cache des pairs (TTL 60 s).
-//! - Groupes nommés persistés dans `<data-dir>/multiroom.json`.
-//! - Lecture synchronisée façon Snapcast allégé : l'initiateur (horloge
-//!   maître) envoie à chaque pair un `start_at_ms` exprimé dans l'horloge du
-//!   pair (offset estimé via `/api/multiroom/clock`) ; chaque pair démarre à
-//!   l'heure dite puis se cale en position (seek).
-//! - Volume par zone (pair) et par groupe.
+//! - Discovery of Auris instances on the LAN: JSON beacon in UDP multicast
+//!   (239.255.255.251:3011) every 20 s, peer cache (TTL 60 s).
+//! - Named groups persisted in `<data-dir>/multiroom.json`.
+//! - Snapcast-style lightweight synchronized playback: the initiator (master
+//!   clock) sends each peer a `start_at_ms` expressed in the peer's clock
+//!   (offset estimated via `/api/multiroom/clock`); each peer starts at
+//!   that time then locks position (seek).
+//! - Volume per zone (peer) and per group.
 
 use std::collections::HashMap;
 use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
@@ -29,16 +29,16 @@ const MCAST: Ipv4Addr = Ipv4Addr::new(239, 255, 255, 251);
 const MCAST_PORT: u16 = 3011;
 const BEACON_PERIOD: Duration = Duration::from_secs(20);
 const PEER_TTL: Duration = Duration::from_secs(75);
-/// Marge de synchro ajoutée au start_at (buffer réseau + traitement).
+/// Sync margin added to start_at (network buffer + processing).
 const SYNC_DELAY_MS: u64 = 1500;
 
-// ---------- modèles ----------
+// ---------- models ----------
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PeerInfo {
     pub id: String,
     pub name: String,
-    /// URL de base de l'API du pair (`http://<ip>:<port>`).
+    /// Peer API base URL (`http://<ip>:<port>`).
     pub base: String,
     pub version: String,
     pub ts_ms: u64,
@@ -48,34 +48,34 @@ pub struct PeerInfo {
 pub struct Group {
     pub id: String,
     pub name: String,
-    /// ids de pairs membres (l'id local = « cet appareil »).
+    /// member peer ids (local id = "this device").
     pub members: Vec<String>,
 }
 
-/// Offset d'horloge d'un pair (#94) : mesuré par sondes NTP-like sur
-/// `/api/multiroom/clock`, on garde l'échantillon de RTT minimal.
+/// Clock offset of a peer (#94): measured by NTP-like probes on
+/// `/api/multiroom/clock`, we keep the sample with minimal RTT.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub struct PeerClock {
-    /// horloge du pair - horloge locale, en ms.
+    /// peer clock - local clock, in ms.
     pub offset_ms: i64,
-    /// RTT de l'échantillon retenu, en ms.
+    /// RTT of the retained sample, in ms.
     pub rtt_ms: u64,
-    /// horodatage local (ms unix) de la mesure.
+    /// local timestamp (unix ms) of the measurement.
     pub measured_ms: u64,
 }
 
 impl PeerClock {
-    /// Âge de la mesure en ms (saturé à 0).
+    /// Age of the measurement in ms (saturated at 0).
     pub fn age_ms(&self) -> u64 {
         now_ms().saturating_sub(self.measured_ms)
     }
-    /// Mesure encore fraîche (< 10 s) : réutilisable sans re-sonder.
+    /// Measurement still fresh (< 10 s): reusable without re-probing.
     pub fn fresh(&self) -> bool {
         self.age_ms() < 10_000
     }
 }
 
-/// Horloge d'un pair vue par l'UI.
+/// A peer's clock as seen by the UI.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PeerClockInfo {
     pub peer_id: String,
@@ -90,7 +90,7 @@ pub struct MultiroomState {
     pub self_name: String,
     pub peers: Vec<PeerInfo>,
     pub groups: Vec<Group>,
-    /// Offsets d'horloge mesurés par pair (#94) — vide si jamais sondés.
+    /// Measured clock offsets per peer (#94) — empty if never probed.
     #[serde(default)]
     pub clocks: Vec<PeerClockInfo>,
 }
@@ -101,7 +101,7 @@ pub struct MultiroomHub {
     pub peers: Mutex<HashMap<String, (PeerInfo, Instant)>>,
     groups_path: PathBuf,
     groups: Mutex<Vec<Group>>,
-    /// Offsets d'horloge mesurés (#94), rafraîchis par la balise.
+    /// Measured clock offsets (#94), refreshed by the beacon.
     pub clocks: Mutex<HashMap<String, PeerClock>>,
 }
 
@@ -118,7 +118,7 @@ impl MultiroomHub {
         }
     }
 
-    /// Offset d'horloge connu pour un pair (None si jamais mesuré).
+    /// Known clock offset for a peer (None if never measured).
     pub fn peer_clock(&self, id: &str) -> Option<PeerClock> {
         self.clocks.lock().unwrap().get(id).copied()
     }
@@ -127,7 +127,7 @@ impl MultiroomHub {
         self.clocks.lock().unwrap().insert(id.to_string(), c);
     }
 
-    /// Toutes les horloges mesurées, pour l'UI.
+    /// All measured clocks, for the UI.
     pub fn clock_infos(&self) -> Vec<PeerClockInfo> {
         let m = self.clocks.lock().unwrap();
         let mut v: Vec<PeerClockInfo> = m
@@ -208,7 +208,7 @@ impl MultiroomHub {
     }
 }
 
-// ---------- persistance ----------
+// ---------- persistence ----------
 
 fn load_groups(path: &PathBuf) -> Option<Vec<Group>> {
     let txt = std::fs::read_to_string(path).ok()?;
@@ -220,7 +220,7 @@ fn save_groups(path: &PathBuf, groups: &[Group]) -> std::io::Result<()> {
     std::fs::write(path, txt)
 }
 
-/// id stable : md5 du nom + timestamp, formaté en UUID-like.
+/// stable id: md5 of the name + timestamp, formatted UUID-like.
 pub fn new_id(prefix: &str, seed: &str) -> String {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -239,7 +239,7 @@ pub fn new_id(prefix: &str, seed: &str) -> String {
     )
 }
 
-/// id de pair persistant (`<data-dir>/peer_id`), créé à la première utilisation.
+/// persistent peer id (`<data-dir>/peer_id`), created on first use.
 pub fn peer_id(data_dir: &std::path::Path) -> String {
     let f = data_dir.join("peer_id");
     if let Ok(id) = std::fs::read_to_string(&f) {
@@ -263,10 +263,10 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-// ---------- balise multicast ----------
+// ---------- multicast beacon ----------
 
-/// Lance la boucle de balise (envoi toutes les 20 s + réception des balises
-/// des autres instances). Thread dédié, ne panique jamais.
+/// Starts the beacon loop (send every 20 s + receive beacons from
+/// other instances). Dedicated thread, never panics.
 pub fn spawn_beacon(state: AppState) {
     let _ = std::thread::Builder::new()
         .name("auris-multiroom".into())
@@ -316,7 +316,7 @@ fn beacon_loop(state: AppState) {
         .unwrap_or(false);
     let mut buf = [0u8; 2048];
     let mut last_beacon = Instant::now() - BEACON_PERIOD;
-    // Rafraîchit les offsets d'horloge des pairs en ligne toutes les 5 s (#94).
+    // Refreshes the clock offsets of online peers every 5 s (#94).
     let mut last_clock = Instant::now() - Duration::from_secs(5);
     loop {
         if last_clock.elapsed() >= Duration::from_secs(5) {
@@ -360,15 +360,15 @@ fn beacon_loop(state: AppState) {
     }
 }
 
-// ---------- synchro ----------
+// ---------- sync ----------
 
-/// Garde l'échantillon de RTT minimal (l'offset NTP-like est d'autant plus
-/// fiable que le RTT est faible) — fonction pure, testée unitairement (#94).
+/// Keeps the sample with minimal RTT (the NTP-like offset is all the more
+/// reliable as the RTT is low) — pure function, unit-tested (#94).
 fn best_of(samples: &[(i64, u64)]) -> Option<(i64, u64)> {
     samples.iter().min_by_key(|(_, rtt)| *rtt).copied()
 }
 
-/// Sonde une fois `/api/multiroom/clock` : renvoie (offset_ms, rtt_ms).
+/// Probes `/api/multiroom/clock` once: returns (offset_ms, rtt_ms).
 async fn clock_probe(client: &reqwest::Client, base: &str) -> Option<(i64, u64)> {
     let t0 = now_ms() as i64;
     let resp = client
@@ -384,8 +384,8 @@ async fn clock_probe(client: &reqwest::Client, base: &str) -> Option<(i64, u64)>
     Some((peer_now - (t0 + rtt as i64 / 2), rtt))
 }
 
-/// Estime l'offset d'horloge d'un pair sur plusieurs sondes (3) et retient
-/// le meilleur RTT (#94) — version async (depuis un handler).
+/// Estimates a peer's clock offset over several probes (3) and keeps
+/// the best RTT (#94) — async version (from a handler).
 async fn estimate_clock(client: &reqwest::Client, base: &str) -> Option<PeerClock> {
     let mut samples = Vec::new();
     for _ in 0..3 {
@@ -401,7 +401,7 @@ async fn estimate_clock(client: &reqwest::Client, base: &str) -> Option<PeerCloc
     })
 }
 
-/// Variante bloquante pour la boucle de balise (thread dédié, #94).
+/// Blocking variant for the beacon loop (dedicated thread, #94).
 fn estimate_clock_blocking(base: &str) -> Option<PeerClock> {
     let client = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(3))
@@ -433,7 +433,7 @@ pub struct Receive {
     pub action: String,
     #[serde(default)]
     pub uri: Option<String>,
-    /// heure de démarrage exprimée dans l'horloge du récepteur (ms unix).
+    /// start time expressed in the receiver's clock (unix ms).
     #[serde(default)]
     pub start_at_ms: Option<u64>,
     #[serde(default)]
@@ -442,18 +442,18 @@ pub struct Receive {
     pub volume: Option<u8>,
 }
 
-/// Applique une consigne reçue d'un autre membre du groupe.
+/// Applies a command received from another group member.
 fn apply_receive(state: &AppState, r: Receive) {
     match r.action.as_str() {
         "play" => {
             if let Some(uri) = r.uri.clone() {
                 match r.start_at_ms {
                     Some(at) => {
-                        // Démarrage horodaté façon Snapcast (#94) : on pré-charge
-                        // la piste immédiatement (ouverture du flux + décodage
-                        // pendant la fenêtre de synchro), on met en pause, puis
-                        // on reprend exactement à l'heure dite — la latence
-                        // résiduelle n'est plus que celle du resume (~1 buffer).
+                        // Snapcast-style dated start (#94): we preload
+                        // the track immediately (stream opening + decoding
+                        // during the sync window), pause, then
+                        // resume exactly at the said time — the residual latency
+                        // is only that of the resume (~1 buffer).
                         let engine = state.engine.clone();
                         let pos = r.position_secs.unwrap_or(0.0);
                         tokio::spawn(async move {
@@ -496,7 +496,7 @@ fn apply_receive(state: &AppState, r: Receive) {
     }
 }
 
-/// Envoie une consigne à un pair ; renvoie true si accepté (HTTP 2xx).
+/// Sends a command to a peer; returns true if accepted (HTTP 2xx).
 async fn send_to_peer(client: &reqwest::Client, base: &str, r: &Receive) -> bool {
     client
         .post(format!("{base}/api/multiroom/receive"))
@@ -516,7 +516,7 @@ pub struct GroupActionReport {
     pub failed: Vec<String>,
 }
 
-/// Diffuse une action à tous les membres du groupe (local compris).
+/// Broadcasts an action to all group members (local included).
 async fn broadcast(
     state: &AppState,
     group_id: &str,
@@ -561,8 +561,8 @@ async fn broadcast(
                 failed.push(format!("{member} (hors ligne)"));
                 continue;
             };
-            // horloge maître : start_at exprimé dans l'horloge du pair (#94) —
-            // offset mis en cache par la balise, re-sondé s'il est périmé
+            // master clock: start_at expressed in the peer's clock (#94) —
+            // offset cached by the beacon, re-probed if stale
             let clock = match state.multiroom.peer_clock(member) {
                 Some(c) if c.fresh() => Some(c),
                 _ => {
@@ -668,7 +668,7 @@ pub async fn post_play(
     State(s): State<AppState>,
     Json(b): Json<PlayBody>,
 ) -> axum::response::Response {
-    // uri par défaut = piste en cours
+    // default uri = current track
     let uri = b.uri.or_else(|| s.engine.state().current.map(|t| t.uri));
     let position = b.position.unwrap_or_else(|| s.engine.state().position_secs);
     match broadcast(&s, &b.group, "play", uri, Some(position), None, None).await {
@@ -737,7 +737,7 @@ pub async fn post_seek(
 #[derive(Deserialize)]
 pub struct VolumeBody {
     group: String,
-    /// membre ciblé (volume par zone) ; absent = tout le groupe.
+    /// targeted member (per-zone volume); absent = the whole group
     #[serde(default)]
     member: Option<String>,
     volume: u8,
@@ -803,11 +803,11 @@ mod tests {
 
     #[test]
     fn best_of_garde_le_rtt_minimal() {
-        // (offset, rtt) — on retient l'échantillon le plus rapide
+        // (offset, rtt) — we keep the fastest sample
         assert_eq!(best_of(&[(5, 40), (2, 12), (9, 25)]), Some((2, 12)));
         assert_eq!(best_of(&[]), None);
         assert_eq!(best_of(&[(7, 3)]), Some((7, 3)));
-        // à RTT égal, le premier gagne (min_by_key est stable)
+        // at equal RTT, the first wins (min_by_key is stable)
         assert_eq!(best_of(&[(1, 10), (2, 10)]), Some((1, 10)));
     }
 
@@ -859,7 +859,7 @@ mod tests {
         hub.set_member(&g.id, "peer-1", true);
         hub.set_member(&g.id, "peer-2", true);
         hub.set_member(&g.id, "peer-1", false);
-        // rechargement depuis le disque
+        // reload from disk
         let hub2 = MultiroomHub::new(d.clone(), "self".into());
         let gs = hub2.groups();
         assert_eq!(gs.len(), 1);
@@ -900,7 +900,7 @@ mod tests {
             ts_ms: 0,
         });
         assert_eq!(hub.peers().len(), 1);
-        // expire manuellement
+        // expire manually
         {
             let mut m = hub.peers.lock().unwrap();
             if let Some((_, seen)) = m.get_mut("p1") {

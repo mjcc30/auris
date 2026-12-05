@@ -1,15 +1,15 @@
-//! Enceinte DLNA (MediaRenderer UPnP) — #35.
+//! DLNA speaker (UPnP MediaRenderer) — #35.
 //!
-//! Auris annonce un device `MediaRenderer:1` en SSDP (NOTIFY alive +
-//! réponses M-SEARCH) et expose deux services SOAP :
-//! - AVTransport (`/dlna/avtransport`) : SetAVTransportURI / Play / Pause /
+//! Auris announces a `MediaRenderer:1` device via SSDP (NOTIFY alive +
+//! M-SEARCH responses) and exposes two SOAP services:
+//! - AVTransport (`/dlna/avtransport`): SetAVTransportURI / Play / Pause /
 //!   Stop / Seek / Next / Previous + GetTransportInfo / GetPositionInfo /
-//!   GetMediaInfo, adossés au moteur de lecture ;
-//! - RenderingControl (`/dlna/rendering`) : Get/SetVolume, Get/SetMute.
+//!   GetMediaInfo, backed by the playback engine;
+//! - RenderingControl (`/dlna/rendering`): Get/SetVolume, Get/SetMute.
 //!
-//! Résultat : Auris apparait comme « enceinte DLNA » dans BubbleUPnP,
-//! Hi-Fi Cast, etc. qui peuvent pousser de la musique dessus.
-//! (La direction inverse — pousser vers une enceinte tierce — reste ouverte.)
+//! Result: Auris shows up as a "DLNA speaker" in BubbleUPnP,
+//! Hi-Fi Cast, etc. which can push music to it.
+//! (The reverse direction — pushing to a third-party speaker — remains open.)
 
 use std::collections::HashMap;
 use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
@@ -32,16 +32,16 @@ const ROOT_DEVICE: &str = "upnp:rootdevice";
 const AVT_SERVICE: &str = "urn:schemas-upnp-org:service:AVTransport:1";
 const RCS_SERVICE: &str = "urn:schemas-upnp-org:service:RenderingControl:1";
 const MAX_AGE: u32 = 1800;
-/// Période d'annonce SSDP (NOTIFY alive) — bien inférieure à max-age.
+/// SSDP announcement period (NOTIFY alive) — well below max-age.
 const ALIVE_PERIOD: Duration = Duration::from_secs(60);
 
-// ---------- identité du device ----------
+// ---------- device identity ----------
 
 fn renderer_enabled(s: &AppState) -> bool {
     s.settings.read().unwrap().network.dlna_renderer
 }
 
-/// Nom « friendly » affiché dans les applis DLNA.
+/// "Friendly" name shown in DLNA apps.
 pub fn friendly_name(s: &AppState) -> String {
     let r = s.settings.read().unwrap();
     let name = r.system.device_name.trim();
@@ -56,7 +56,7 @@ pub fn friendly_name(s: &AppState) -> String {
         .unwrap_or_else(|| "Auris".to_string())
 }
 
-/// UUID stable dérivé du nom de l'appareil (FNV-1a 64 bits, formaté en UUID).
+/// Stable UUID derived from the device name (FNV-1a 64 bits, formatted as UUID).
 pub fn device_uuid(host: &str) -> String {
     fn fnv(s: &str, seed: u64) -> u64 {
         let mut h = 0xcbf2_9ce4_8422_2325u64 ^ seed;
@@ -78,8 +78,8 @@ pub fn device_uuid(host: &str) -> String {
     )
 }
 
-/// IP locale "de sortie" (sans envoyer de paquet : connexion UDP vers le
-/// groupe multicast, on lit juste l'adresse locale choisie par la pile).
+/// Outgoing local IP (without sending a packet: UDP connection to the
+/// multicast group, we just read the local address chosen by the stack).
 pub fn local_ip() -> String {
     UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))
         .and_then(|s| {
@@ -90,8 +90,8 @@ pub fn local_ip() -> String {
         .unwrap_or_else(|_| "127.0.0.1".to_string())
 }
 
-/// Base URL du serveur (`http://<ip>:<port>`), déduite du header Host de la
-/// requête quand il est présent (proxy/port externe), sinon IP locale.
+/// Server base URL (`http://<ip>:<port>`), derived from the Host header of the
+/// request when present (proxy/external port), otherwise local IP.
 fn base_url(s: &AppState, headers: &HeaderMap) -> String {
     if let Some(host) = headers.get(header::HOST).and_then(|h| h.to_str().ok()) {
         if !host.is_empty() {
@@ -123,9 +123,9 @@ fn xml_unescape(s: &str) -> String {
         .replace("&amp;", "&")
 }
 
-// ---------- conversions temps ----------
+// ---------- time conversions ----------
 
-/// "H:MM:SS" (ou "HH:MM:SS.sss") -> secondes.
+/// "H:MM:SS" (or "HH:MM:SS.sss") -> seconds.
 pub fn parse_hms(s: &str) -> Option<f64> {
     let s = s.trim();
     if s.eq_ignore_ascii_case("NOT_IMPLEMENTED") {
@@ -150,7 +150,7 @@ pub fn parse_hms(s: &str) -> Option<f64> {
     Some(h * 3600.0 + m * 60.0 + sec + frac.unwrap_or(0.0))
 }
 
-/// secondes -> "H:MM:SS" (format REL_TIME UPnP).
+/// seconds -> "H:MM:SS" (UPnP REL_TIME format).
 pub fn secs_to_hms(secs: f64) -> String {
     let secs = if secs.is_finite() && secs > 0.0 {
         secs
@@ -168,12 +168,12 @@ pub fn secs_to_hms(secs: f64) -> String {
 
 // ---------- parsing SOAP ----------
 
-/// Extrait l'appel SOAP : (nom de l'action, arguments {nom -> valeur}).
-/// Tolérant aux préfixes d'espaces de noms (`<u:SetAVTransportURI …>`) et aux
-/// sections CDATA dans les valeurs.
+/// Extracts the SOAP call: (action name, arguments {name -> value}).
+/// Tolerant of namespace prefixes (`<u:SetAVTransportURI …>`) and of
+/// CDATA sections in values.
 pub fn soap_call(xml: &str) -> Option<(String, HashMap<String, String>)> {
     let body = tag_inner(xml, "Body")?;
-    // premier tag du Body = l'action
+    // first tag of the Body = the action
     let (action, rest) = first_tag(body)?;
     let local = action.rsplit(':').next().unwrap_or(&action).to_string();
     let close = format!("</{action}>");
@@ -200,8 +200,8 @@ pub fn soap_call(xml: &str) -> Option<(String, HashMap<String, String>)> {
     Some((local, args))
 }
 
-/// Contenu intérieur du premier tag ouvrant dont le nom local est `name`
-/// (ex. `<s:Body>…</s:Body>` -> `…`), à n'importe quelle profondeur.
+/// Inner content of the first opening tag whose local name is `name`
+/// (e.g. `<s:Body>…</s:Body>` -> `…`), at any depth.
 fn tag_inner<'a>(xml: &'a str, name: &str) -> Option<&'a str> {
     let bytes = xml.as_bytes();
     let mut i = 0;
@@ -225,7 +225,7 @@ fn tag_inner<'a>(xml: &'a str, name: &str) -> Option<&'a str> {
             let gt = xml[j..].find('>')? + j;
             if local == name {
                 if xml[j..gt].trim_end().ends_with('/') {
-                    return Some(""); // tag auto-fermant
+                    return Some(""); // self-closing tag
                 }
                 let close = format!("</{tag}>");
                 let inner_start = gt + 1;
@@ -240,8 +240,8 @@ fn tag_inner<'a>(xml: &'a str, name: &str) -> Option<&'a str> {
     None
 }
 
-/// Premier tag de `s` : renvoie (nom complet du tag, contenu après `>`).
-/// Le nom peut inclure le préfixe (`u:Play`). Ignore `<?…?>` et `<!--…-->`.
+/// First tag of `s`: returns (full tag name, content after `>`).
+/// The name may include the prefix (`u:Play`). Skips `<?…?>` and `<!--…-->.
 fn first_tag(s: &str) -> Option<(String, &str)> {
     let bytes = s.as_bytes();
     let mut i = 0;
@@ -292,7 +292,7 @@ fn strip_cdata(s: &str) -> &str {
     s
 }
 
-// ---------- réponses SOAP ----------
+// ---------- SOAP responses ----------
 
 fn soap_response(service: &str, action: &str, out: &[(&str, String)]) -> String {
     let args: String = out
@@ -336,8 +336,8 @@ fn fault_response(code: u16, desc: &str) -> Response {
 
 // ---------- descriptions UPnP ----------
 
-/// Document de description du device (servi sur `/dlna/desc.xml`).
-/// Les URL de service sont relatives (résolues contre l'URL de description).
+/// Device description document (served on `/dlna/desc.xml`).
+/// Service URLs are relative (resolved against the description URL).
 pub fn device_description(_base: &str, friendly: &str, uuid: &str) -> String {
     let ver = env!("CARGO_PKG_VERSION");
     format!(
@@ -375,7 +375,7 @@ pub fn device_description(_base: &str, friendly: &str, uuid: &str) -> String {
     )
 }
 
-/// SCPD minimal mais valide d'un service (liste des actions + état).
+/// Minimal but valid SCPD of a service (action list + state).
 pub fn scpd(service: &str) -> Option<String> {
     let (actions, state_vars) = match service {
         AVT_SERVICE => (avt_actions(), avt_state()),
@@ -606,7 +606,7 @@ pub async fn get_scpd(State(s): State<AppState>, Path(name): Path<String>) -> Re
     if !renderer_enabled(&s) {
         return StatusCode::NOT_FOUND.into_response();
     }
-    // `AVTransport.xml` / `RenderingControl.xml` -> URN du service
+    // `AVTransport.xml` / `RenderingControl.xml` -> service URN
     let svc = match name.as_str() {
         "AVTransport.xml" => AVT_SERVICE,
         "RenderingControl.xml" => RCS_SERVICE,
@@ -814,10 +814,10 @@ pub async fn post_rendering(
     xml_response(resp)
 }
 
-// ---------- annonce SSDP ----------
+// ---------- SSDP announcement ----------
 
-/// Lance le thread d'annonce SSDP (NOTIFY alive + réponses M-SEARCH).
-/// Ne panique jamais : en cas d'échec réseau, on réessaie périodiquement.
+/// Starts the SSDP announcement thread (NOTIFY alive + M-SEARCH responses).
+/// Never panics: on network failure, retries periodically.
 pub fn spawn_announcer(state: AppState, base: String) {
     let _ = std::thread::Builder::new()
         .name("dlna-ssdp".into())
@@ -832,7 +832,7 @@ fn server_token() -> String {
     )
 }
 
-/// NT annoncés (rootdevice, device, uuid + les deux services).
+/// Announced NTs (rootdevice, device, uuid + both services).
 fn notify_targets(uuid: &str) -> Vec<(String, String)> {
     let u = format!("uuid:{uuid}");
     vec![
@@ -858,7 +858,7 @@ fn search_response(st: &str, usn: &str, location: &str) -> String {
     )
 }
 
-/// Header `ST:` d'un M-SEARCH (insensible à la casse).
+/// `ST:` header of an M-SEARCH (case-insensitive).
 fn msearch_st(msg: &str) -> Option<String> {
     for line in msg.lines().skip(1) {
         let (k, v) = line.split_once(':')?;
@@ -872,8 +872,8 @@ fn msearch_st(msg: &str) -> Option<String> {
 fn announce_loop(state: AppState, base: String) {
     let location = format!("{base}/dlna/desc.xml");
     let ssdp_addr = SocketAddr::new(SSDP_MULTICAST.into(), SSDP_PORT);
-    // Bind du port 1900 pour recevoir le multicast ; repli sur un port
-    // éphémère (annonce seule, sans réponse aux M-SEARCH) si déjà pris.
+    // Bind port 1900 to receive multicast; fallback to an
+    // ephemeral port (announce only, no M-SEARCH replies) if already taken.
     let sock = match UdpSocket::bind((Ipv4Addr::UNSPECIFIED, SSDP_PORT)) {
         Ok(s) => {
             let _ = s.join_multicast_v4(&SSDP_MULTICAST, &Ipv4Addr::UNSPECIFIED);
@@ -896,7 +896,7 @@ fn announce_loop(state: AppState, base: String) {
         .map(|a| a.port() == SSDP_PORT)
         .unwrap_or(false);
     let mut buf = [0u8; 2048];
-    let mut last_alive = Instant::now() - ALIVE_PERIOD; // annonce immédiate
+    let mut last_alive = Instant::now() - ALIVE_PERIOD; // immediate announcement
     let mut was_enabled = true;
     loop {
         let enabled = renderer_enabled(&state);
@@ -905,7 +905,7 @@ fn announce_loop(state: AppState, base: String) {
         let targets = notify_targets(&uuid);
         if enabled != was_enabled {
             if !enabled {
-                // byebye : on se retire proprement du réseau
+                // byebye: we leave the network cleanly
                 for (nt, usn) in &targets {
                     let _ = sock.send_to(
                         notify_msg(nt, usn, &location, "ssdp:byebye").as_bytes(),
@@ -913,7 +913,7 @@ fn announce_loop(state: AppState, base: String) {
                     );
                 }
             } else {
-                last_alive = Instant::now() - ALIVE_PERIOD; // ré-annonce immédiate
+                last_alive = Instant::now() - ALIVE_PERIOD; // immediate re-announcement
             }
             was_enabled = enabled;
         }

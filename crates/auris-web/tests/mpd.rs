@@ -1,5 +1,5 @@
-//! Test d'intégration du serveur MPD v1 (#80) : protocole ligne par ligne sur
-//! port TCP dédié, piloté ici via `dispatch_for_test` + un vrai socket TCP.
+//! Integration test of the MPD v1 server (#80): line-by-line protocol on
+//! a dedicated TCP port, driven here via `dispatch_for_test` + a real TCP socket.
 
 use std::sync::Arc;
 
@@ -88,7 +88,7 @@ async fn cmd(state: &AppState, line: &str) -> (String, bool) {
     mpd::dispatch_for_test(state, line).await
 }
 
-/// Attend que la file atteigne `n` pistes (l'enqueue est asynchrone).
+/// Waits until the queue reaches `n` tracks (enqueue is asynchronous).
 async fn wait_queue(state: &AppState, n: usize) {
     for _ in 0..100 {
         if state.engine.state().queue.len() == n {
@@ -105,7 +105,7 @@ async fn mpd_protocole_et_commandes() {
     scan(&state, &src).await;
     assert!(state.library.stats().tracks >= 2);
 
-    // status initial
+    // initial status
     let (out, ok) = cmd(&state, "status").await;
     assert!(ok, "status: {out}");
     assert!(out.contains("playlistlength: 0"), "{out}");
@@ -135,7 +135,7 @@ async fn mpd_protocole_et_commandes() {
     let (_, ok) = cmd(&state, "setvol 150").await;
     assert!(!ok, "setvol 150 doit echouer");
 
-    // lecture (sans DAC en CI la lecture echoue mais la file avance)
+    // playback (without a DAC in CI playback fails but the queue advances)
     let (_, ok) = cmd(&state, "play 0").await;
     assert!(ok);
     let mut out = String::new();
@@ -175,7 +175,7 @@ async fn mpd_protocole_et_commandes() {
     }
     assert!(out.contains("state: stop"), "{out}");
 
-    // delete + clear (avec attente, le clear est asynchrone)
+    // delete + clear (with wait, clear is asynchronous)
     let (_, ok) = cmd(&state, "delete 0").await;
     assert!(ok);
     wait_queue(&state, 1).await;
@@ -188,12 +188,12 @@ async fn mpd_protocole_et_commandes() {
     let (out, _) = cmd(&state, "status").await;
     assert!(out.contains("playlistlength: 0"), "{out}");
 
-    // outputs (2 sorties : DAC local + navigateur)
+    // outputs (2 outputs: local DAC + browser)
     let (out, ok) = cmd(&state, "outputs").await;
     assert!(ok);
     assert_eq!(out.matches("outputid:").count(), 2, "{out}");
 
-    // recherche / list depuis la bibliotheque scannee
+    // search / list from the scanned library
     let (out, ok) = cmd(&state, "search title wav").await;
     assert!(ok);
     assert!(out.contains("file: "), "{out}");
@@ -203,7 +203,7 @@ async fn mpd_protocole_et_commandes() {
     assert!(ok);
     assert!(out.contains("directory: local1"), "{out}");
 
-    // commandes diverses
+    // various commands
     for c in [
         "ping",
         "commands",
@@ -220,7 +220,7 @@ async fn mpd_protocole_et_commandes() {
     let (out, ok) = cmd(&state, "commands").await;
     assert!(ok && out.contains("command: play"), "{out}");
 
-    // commande inconnue -> ACK (ok == false)
+    // unknown command -> ACK (ok == false)
     let (_, ok) = cmd(&state, "foobar").await;
     assert!(!ok, "foobar doit echouer");
 }
@@ -230,7 +230,7 @@ async fn mpd_socket_tcp_greeting_et_ok() {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     let (state, _root, _src) = spawn_state().await;
 
-    // port ephemere libre
+    // free ephemeral port
     let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = l.local_addr().unwrap().port();
     drop(l);
@@ -245,11 +245,11 @@ async fn mpd_socket_tcp_greeting_et_ok() {
     let (rd, mut wr) = sock.into_split();
     let mut lines = BufReader::new(rd).lines();
 
-    // salutation
+    // greeting
     let greeting = lines.next_line().await.unwrap().unwrap();
     assert_eq!(greeting, "OK MPD 0.24.0");
 
-    // status -> paires + OK
+    // status -> pairs + OK
     wr.write_all(b"status\n").await.unwrap();
     let mut buf = String::new();
     loop {
@@ -263,7 +263,7 @@ async fn mpd_socket_tcp_greeting_et_ok() {
     assert!(buf.contains("state: stop"), "{buf}");
     assert!(buf.contains("playlistlength: 0"), "{buf}");
 
-    // commande inconnue -> ACK
+    // unknown command -> ACK
     wr.write_all(b"foobar\n").await.unwrap();
     let ack = loop {
         let l = lines.next_line().await.unwrap().unwrap();
@@ -273,12 +273,12 @@ async fn mpd_socket_tcp_greeting_et_ok() {
     };
     assert!(ack.contains("{foobar}"), "{ack}");
 
-    // ping -> OK ; close -> deconnexion
+    // ping -> OK ; close -> disconnect
     wr.write_all(b"ping\n").await.unwrap();
     let l = lines.next_line().await.unwrap().unwrap();
     assert_eq!(l, "OK");
     wr.write_all(b"close\n").await.unwrap();
-    // close repond OK puis coupe la connexion
+    // close answers OK then cuts the connection
     let mut saw_ok = false;
     for _ in 0..5 {
         match lines.next_line().await.unwrap() {
@@ -294,7 +294,7 @@ async fn mpd_socket_tcp_greeting_et_ok() {
     );
 }
 
-/// #110 : commandes requises par Home Assistant / Music Assistant
+/// #110: commands required by Home Assistant / Music Assistant
 /// (`seekcur`, `toggleoutput`, `move`, `moveid`).
 #[tokio::test]
 async fn mpd_seekcur_toggleoutput_move() {
@@ -312,7 +312,7 @@ async fn mpd_seekcur_toggleoutput_move() {
         .to_string();
     wait_queue(&state, 2).await;
 
-    // move 0 1 -> t2 passe en tête (asynchrone : on attend)
+    // move 0 1 -> t2 goes to the top (asynchronous: we wait)
     let (_, ok) = cmd(&state, "move 0 1").await;
     assert!(ok);
     let mut out = String::new();
@@ -330,7 +330,7 @@ async fn mpd_seekcur_toggleoutput_move() {
         "move 0 1 doit placer t2 en premier: {out}"
     );
 
-    // moveid <id_t2> 1 -> t2 retourne en position 1
+    // moveid <id_t2> 1 -> t2 goes back to position 1
     let (_, ok) = cmd(&state, &format!("moveid {id_t2} 1")).await;
     assert!(ok);
     let mut out = String::new();
@@ -352,8 +352,8 @@ async fn mpd_seekcur_toggleoutput_move() {
     let (_, ok) = cmd(&state, "moveid nope 0").await;
     assert!(!ok, "moveid inconnu doit echouer");
 
-    // seekcur : absolu, relatif +/- (sans DAC en CI la position ne bouge pas,
-    // on valide le code retour)
+    // seekcur: absolute, relative +/- (without a DAC in CI the position does not move,
+    // we validate the return code)
     let (_, ok) = cmd(&state, "play 0").await;
     assert!(ok);
     for c in ["seekcur 1.0", "seekcur +0.5", "seekcur -0.5"] {
@@ -363,7 +363,7 @@ async fn mpd_seekcur_toggleoutput_move() {
     let (_, ok) = cmd(&state, "seekcur abc").await;
     assert!(!ok, "seekcur non numerique doit echouer");
 
-    // toggleoutput : bascule local <-> navigateur
+    // toggleoutput: switches local <-> browser
     assert!(matches!(
         state.engine.state().output_mode,
         OutputMode::Local
@@ -389,7 +389,7 @@ async fn mpd_seekcur_toggleoutput_move() {
         OutputMode::Local
     ));
 
-    // les nouvelles commandes sont annoncees dans `commands`
+    // the new commands are announced in `commands`
     let (out, ok) = cmd(&state, "commands").await;
     assert!(ok);
     for c in ["seekcur", "toggleoutput", "move", "moveid"] {

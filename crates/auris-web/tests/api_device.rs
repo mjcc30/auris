@@ -1,6 +1,6 @@
-//! Tests d'intégration: sélection du DAC (/api/audio/device) avec validation
-//! du nom contre la liste réelle, persistance via `player_sink`, et mode de
-//! sortie (/api/player/output) persisté lui aussi.
+//! Integration tests: DAC selection (/api/audio/device) with validation
+//! of the name against the real list, persistence via `player_sink`, and output
+//! mode (/api/player/output) persisted as well.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};

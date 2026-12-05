@@ -1,11 +1,11 @@
-//! Gestion du binaire externe `yt-dlp` depuis les réglages (#200, source YouTube #87).
+//! Management of the external `yt-dlp` binary from settings (#200, YouTube source #87).
 //!
-//! - `status()` résout le binaire (env `AURIS_YTDLP` → `<data_dir>/bin/yt-dlp[.exe]`
-//!   → `yt-dlp` sur le PATH) et exécute `--version`.
-//! - `install()` télécharge la dernière release GitHub de yt-dlp dans
-//!   `<data_dir>/bin/` (l'env `AURIS_DATA_DIR` est exporté au démarrage, la source
-//!   YouTube trouve donc ce binaire sans rien configurer).
-//! - `asset_for_platform()` : nom d'asset release selon OS/arch (testé unitairement).
+//! - `status()` resolves the binary (env `AURIS_YTDLP` → `<data_dir>/bin/yt-dlp[.exe]`
+//!   → `yt-dlp` on the PATH) and runs `--version`.
+//! - `install()` downloads the latest yt-dlp GitHub release into
+//!   `<data_dir>/bin/` (env `AURIS_DATA_DIR` is exported at startup, so the
+//!   YouTube source finds this binary without configuring anything).
+//! - `asset_for_platform()`: release asset name by OS/arch (unit-tested).
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -16,11 +16,11 @@ use serde::Serialize;
 
 use crate::AppState;
 
-/// API GitHub : dernière release de yt-dlp.
+/// GitHub API: latest yt-dlp release.
 const RELEASE_API: &str = "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest";
 const UA: &str = concat!("auris/", env!("CARGO_PKG_VERSION"));
 
-/// Nom de l'asset binaire yt-dlp pour une plateforme (OS, arch), si précompilé.
+/// Name of the yt-dlp binary asset for a platform (OS, arch), if prebuilt.
 pub fn asset_for_platform(os: &str, arch: &str) -> Option<&'static str> {
     match (os, arch) {
         ("windows", _) => Some("yt-dlp.exe"),
@@ -32,7 +32,7 @@ pub fn asset_for_platform(os: &str, arch: &str) -> Option<&'static str> {
     }
 }
 
-/// Nom du binaire sur le disque pour cet OS.
+/// Binary name on disk for this OS.
 fn bin_name(os: &str) -> &'static str {
     if os == "windows" {
         "yt-dlp.exe"
@@ -41,14 +41,14 @@ fn bin_name(os: &str) -> &'static str {
     }
 }
 
-/// Chemin géré par Auris : `<data_dir>/bin/yt-dlp[.exe]`.
+/// Path managed by Auris: `<data_dir>/bin/yt-dlp[.exe]`.
 pub fn managed_path(data_dir: &Path) -> PathBuf {
     data_dir.join("bin").join(bin_name(std::env::consts::OS))
 }
 
-/// Résout le binaire yt-dlp à utiliser (même ordre que la source YouTube #87) :
-/// env `AURIS_YTDLP` → binaire géré `<data_dir>/bin/` → `yt-dlp` sur le PATH.
-/// Retourne (chemin, origine) avec origine ∈ {"env", "data", "path"}.
+/// Resolves the yt-dlp binary to use (same order as the YouTube source #87):
+/// env `AURIS_YTDLP` → managed binary `<data_dir>/bin/` → `yt-dlp` on the PATH.
+/// Returns (path, origin) with origin ∈ {"env", "data", "path"}.
 pub fn resolve(data_dir: &Path) -> (PathBuf, &'static str) {
     if let Ok(p) = std::env::var("AURIS_YTDLP") {
         let p = p.trim();
@@ -63,7 +63,7 @@ pub fn resolve(data_dir: &Path) -> (PathBuf, &'static str) {
     (PathBuf::from(bin_name(std::env::consts::OS)), "path")
 }
 
-/// Exécute `<binaire> --version` ; `None` si le binaire est absent ou en échec.
+/// Runs `<binary> --version`; `None` if the binary is missing or fails.
 fn probe_version(path: &Path) -> Option<String> {
     let out = std::process::Command::new(path)
         .arg("--version")
@@ -82,14 +82,14 @@ fn probe_version(path: &Path) -> Option<String> {
 
 #[derive(Serialize)]
 pub struct YtdlpStatus {
-    /// Binaire trouvé et `--version` a répondu.
+    /// Binary found and `--version` answered.
     pub installed: bool,
     pub version: Option<String>,
-    /// Chemin effectivement utilisé.
+    /// Path actually used.
     pub path: String,
     /// Origin: "env" (AURIS_YTDLP), "data" (`<data_dir>/bin`) or "path" (PATH).
     pub source: &'static str,
-    /// Chemin géré par Auris, là où `install` écrira le binaire.
+    /// Path managed by Auris, where `install` will write the binary.
     pub managed_path: String,
 }
 
@@ -110,13 +110,13 @@ pub struct YtdlpInstall {
     pub installed: bool,
     pub version: Option<String>,
     pub path: String,
-    /// Asset téléchargé (ex. « yt-dlp.exe »).
+    /// Downloaded asset (e.g. "yt-dlp.exe").
     pub asset: String,
-    /// Tag de la release (ex. « 2025.01.01 »).
+    /// Release tag (e.g. "2025.01.01").
     pub release: String,
 }
 
-/// Télécharge la dernière release de yt-dlp dans `<data_dir>/bin/`.
+/// Downloads the latest yt-dlp release into `<data_dir>/bin/`.
 pub fn install(data_dir: &Path) -> Result<YtdlpInstall> {
     let os = std::env::consts::OS;
     let arch = std::env::consts::ARCH;
@@ -130,7 +130,7 @@ pub fn install(data_dir: &Path) -> Result<YtdlpInstall> {
         .build()
         .context("création du client HTTP")?;
 
-    // Dernière release via l'API GitHub (résout le tag + l'URL de l'asset).
+    // Latest release via the GitHub API (resolves the tag + asset URL).
     let rel: serde_json::Value = client
         .get(RELEASE_API)
         .send()
@@ -156,7 +156,7 @@ pub fn install(data_dir: &Path) -> Result<YtdlpInstall> {
         .bytes()
         .context("lecture du binaire")?;
 
-    // Écriture atomique : fichier temporaire puis renommage.
+    // Atomic write: temporary file then rename.
     let bin_dir = data_dir.join("bin");
     std::fs::create_dir_all(&bin_dir).context("création de <data_dir>/bin")?;
     let name = bin_name(os);
@@ -248,8 +248,8 @@ mod tests {
 
     #[test]
     fn status_sans_binaire() {
-        // Sans AURIS_YTDLP et sans binaire géré, "yt-dlp" du PATH peut exister
-        // sur la machine de CI : on vérifie juste la cohérence du contrat.
+        // Without AURIS_YTDLP and without a managed binary, "yt-dlp" from the PATH may exist
+        // on the CI machine: we just check the contract coherence.
         let st = status(Path::new("/tmp/auris-inexistant-zzz"));
         assert_eq!(
             st.source == "data",

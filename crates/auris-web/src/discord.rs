@@ -1,14 +1,14 @@
 //! Discord Rich Presence — #115.
 //!
-//! Publie la lecture en cours dans le profil Discord de l'utilisateur via
-//! l'IPC local de Discord (pipe `discord-ipc-N`) : aucun trafic réseau,
-//! handshake puis `SET_ACTIVITY` sur le pipe. Protocole binaire : header
-//! 8 octets (u32 LE opcode, u32 LE longueur) + payload JSON UTF-8.
+//! Publishes the current playback to the user's Discord profile via
+//! Discord's local IPC (pipe `discord-ipc-N`): no network traffic,
+//! handshake then `SET_ACTIVITY` on the pipe. Binary protocol: header
+//! 8 bytes (u32 LE opcode, u32 LE length) + UTF-8 JSON payload.
 //!
-//! Le `client_id` est celui d'une application enregistrée sur
-//! <https://discord.com/developers/applications> (aucune approbation requise
-//! pour la Rich Presence). Si Discord n'est pas lancé, la présence est
-//! simplement ignorée (reconnexion au prochain tick).
+//! The `client_id` is that of an application registered on
+//! <https://discord.com/developers/applications> (no approval required
+//! for Rich Presence). If Discord is not running, the presence is
+//! simply ignored (reconnect on the next tick).
 
 use std::io::{Read, Write};
 use std::path::PathBuf;
@@ -20,23 +20,23 @@ use serde_json::{json, Value};
 
 use crate::AppState;
 
-/// Cadence de rafraîchissement de la présence (Discord recommande ~15 s ;
-/// 5 s permet de capter les changements de piste rapidement).
+/// Presence refresh rate (Discord recommends ~15 s;
+/// 5 s catches track changes quickly).
 const RP_TICK_SECS: u64 = 5;
-/// Opcodes IPC Discord.
+/// Discord IPC opcodes.
 const OP_HANDSHAKE: u32 = 0;
 const OP_FRAME: u32 = 1;
-/// Taille max d'une trame lue (1 MiB) — garde-fou.
+/// Max size of a read frame (1 MiB) — safety guard.
 const MAX_FRAME: usize = 1 << 20;
-/// Discord tronque `details`/`state` à 128 caractères.
+/// Discord truncates `details`/`state` to 128 characters.
 const MAX_FIELD: usize = 128;
 
 pub fn discord_cfg(s: &AppState) -> DiscordSettings {
     s.settings.read().unwrap().discord.clone()
 }
 
-/// Encode une trame IPC : header 8 octets (opcode, longueur, little-endian)
-/// suivi du payload JSON.
+/// Encodes an IPC frame: 8-byte header (opcode, length, little-endian)
+/// followed by the JSON payload.
 pub fn encode_frame(opcode: u32, payload: &str) -> Vec<u8> {
     let len = payload.len() as u32;
     let mut out = Vec::with_capacity(8 + payload.len());
@@ -46,7 +46,7 @@ pub fn encode_frame(opcode: u32, payload: &str) -> Vec<u8> {
     out
 }
 
-/// Décode une trame complète (8 octets d'en-tête + payload).
+/// Decodes a full frame (8-byte header + payload).
 pub fn decode_frame(buf: &[u8]) -> Option<(u32, String)> {
     if buf.len() < 8 {
         return None;
@@ -60,7 +60,7 @@ pub fn decode_frame(buf: &[u8]) -> Option<(u32, String)> {
     Some((op, payload))
 }
 
-/// Lit une trame depuis un flux (bloquant).
+/// Reads a frame from a stream (blocking).
 fn read_frame(r: &mut impl Read) -> std::io::Result<(u32, String)> {
     let mut h = [0u8; 8];
     r.read_exact(&mut h)?;
@@ -80,7 +80,7 @@ fn read_frame(r: &mut impl Read) -> std::io::Result<(u32, String)> {
         .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "trame IPC invalide"))
 }
 
-/// Chemins candidats des pipes IPC Discord (`discord-ipc-0` … `discord-ipc-9`).
+/// Candidate paths for Discord IPC pipes (`discord-ipc-0` … `discord-ipc-9`).
 pub fn ipc_pipe_paths() -> Vec<PathBuf> {
     #[cfg(windows)]
     {
@@ -112,8 +112,8 @@ pub fn ipc_pipe_paths() -> Vec<PathBuf> {
     }
 }
 
-/// Ouvre le premier pipe IPC disponible et effectue le handshake
-/// (`{"v":1,"client_id":…}`, réponse READY attendue).
+/// Opens the first available IPC pipe and performs the handshake
+/// (`{"v":1,"client_id":…}`, READY response expected).
 fn handshake(client_id: &str) -> Result<std::fs::File, String> {
     let mut last = String::from("aucun pipe trouvé");
     for p in ipc_pipe_paths() {
@@ -132,8 +132,8 @@ fn handshake(client_id: &str) -> Result<std::fs::File, String> {
         let _ = f.flush();
         match read_frame(&mut f) {
             Ok((OP_FRAME, payload)) if payload.contains("READY") => {
-                // Thread drain : Discord envoie un DISPATCH par commande + des
-                // événements ; on lit en continu pour ne pas remplir le pipe.
+                // Drain thread: Discord sends a DISPATCH per command plus
+                // events; we read continuously so the pipe does not fill up.
                 if let Ok(mut r) = f.try_clone() {
                     std::thread::spawn(move || while read_frame(&mut r).is_ok() {});
                 }
@@ -150,7 +150,7 @@ fn handshake(client_id: &str) -> Result<std::fs::File, String> {
     Err(format!("Discord introuvable via IPC ({last})"))
 }
 
-/// Tronque à 128 caractères (limite Discord) en coupant proprement.
+/// Truncates to 128 characters (Discord limit) with a clean cut.
 fn clip(s: &str) -> String {
     if s.chars().count() <= MAX_FIELD {
         s.to_string()
@@ -159,7 +159,7 @@ fn clip(s: &str) -> String {
     }
 }
 
-/// Construit l'objet `activity` pour une piste (type 2 = « écoute »).
+/// Builds the `activity` object for a track (type 2 = "listening").
 pub fn build_activity(t: &Track, start_ts: i64) -> Value {
     let details = if t.title.trim().is_empty() {
         "Écoute de musique".to_string()
@@ -184,7 +184,7 @@ pub fn build_activity(t: &Track, start_ts: i64) -> Value {
     })
 }
 
-/// Nonce unique par commande (identifiant de requête IPC, sans valeur crypto).
+/// Unique nonce per command (IPC request id, no crypto value).
 fn new_nonce() -> String {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -196,7 +196,7 @@ fn new_nonce() -> String {
     s
 }
 
-/// Envoie `SET_ACTIVITY` (ou efface la présence si `activity` est None).
+/// Sends `SET_ACTIVITY` (or clears the presence if `activity` is None).
 fn send_activity(
     f: &mut std::fs::File,
     activity: Option<Value>,
@@ -218,7 +218,7 @@ fn send_activity(
     Ok(())
 }
 
-/// Valide la configuration : handshake IPC réel. Utilisé par `POST /api/discord/test`.
+/// Validates the config: real IPC handshake. Used by `POST /api/discord/test`.
 pub async fn test(cfg: &DiscordSettings) -> Result<Value, String> {
     let cid = cfg.client_id.trim().to_string();
     if cid.is_empty() {
@@ -235,8 +235,8 @@ pub async fn test(cfg: &DiscordSettings) -> Result<Value, String> {
     .map_err(|e| format!("join: {e}"))?
 }
 
-/// Tâche de fond : présence Discord. Poll toutes les 5 s, reconnecte
-/// automatiquement si le pipe casse (Discord relancé, etc.).
+/// Background task: Discord presence. Polls every 5 s, reconnects
+/// automatically if the pipe breaks (Discord relaunched, etc.).
 pub fn spawn_rp(state: AppState) {
     tokio::spawn(async move {
         let conn: Arc<Mutex<Option<std::fs::File>>> = Arc::new(Mutex::new(None));
@@ -382,7 +382,7 @@ mod tests {
     #[test]
     fn pipe_paths_cover_ten_sockets_per_dir() {
         let paths = ipc_pipe_paths();
-        // 10 sockets par répertoire candidat (XDG_RUNTIME_DIR, TMPDIR, /tmp…)
+        // 10 sockets per candidate directory (XDG_RUNTIME_DIR, TMPDIR, /tmp…)
         assert!(!paths.is_empty());
         assert_eq!(paths.len() % 10, 0);
         assert!(paths

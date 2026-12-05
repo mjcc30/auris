@@ -1,16 +1,16 @@
-//! Serveur MPD (Music Player Daemon), sous-ensemble v1 (#80) : port TCP dédié
-//! (config `mpd_port`, défaut 6600, 0 = désactivé), protocole ligne par ligne
-//! façon MPD 0.24 — pour que les clients MPD tiers (Cantata, Mpdroid, mconnectHD,
-//! MALP…) pilotent Auris.
+//! MPD server (Music Player Daemon), v1 subset (#80): dedicated TCP port
+//! (config `mpd_port`, default 6600, 0 = disabled), line-by-line protocol
+//! MPD 0.24 style — so third-party MPD clients (Cantata, Mpdroid, mconnectHD,
+//! MALP…) drive Auris.
 //!
-//! - Connexion : salutation `OK MPD 0.24.0`, puis une commande par ligne ;
-//!   réponse = paires `clé: valeur` terminées par `OK`, ou `ACK [code@0] {cmd} msg`.
-//! - Commandes : ping, close, commands, notcommands, tagtypes, urlhandlers, status,
+//! - Connection: `OK MPD 0.24.0` greeting, then one command per line;
+//!   response = `key: value` pairs terminated by `OK`, or `ACK [code@0] {cmd} msg`.
+//! - Commands: ping, close, commands, notcommands, tagtypes, urlhandlers, status,
 //!   currentsong, stats, play `[pos]`, playid, pause `[0|1]`, stop, next, previous,
 //!   seek, seekid, setvol, volume, repeat, random, single, consume, clear, add, addid,
 //!   delete, deleteid, playlistinfo, plchanges, listplaylists, listplaylistinfo, load,
 //!   lsinfo, list, find, search, outputs, enableoutput, disableoutput, idle, noidle.
-//! - `idle` répond immédiatement `OK` en v1 (pas de push d'événements).
+//! - `idle` answers `OK` immediately in v1 (no event push).
 
 use auris_core::{OutputMode, PlayStatus, RepeatMode, Track};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -20,7 +20,7 @@ use crate::AppState;
 
 const MPD_VERSION: &str = "0.24.0";
 
-/// Démarre la boucle d'écoute MPD (bloquant jusqu'à l'arrêt du process).
+/// Starts the MPD listening loop (blocks until process shutdown).
 pub async fn serve(state: AppState, port: u16) -> anyhow::Result<()> {
     let listener = TcpListener::bind(("0.0.0.0", port)).await?;
     tracing::info!("serveur MPD: 0.0.0.0:{port}");
@@ -62,8 +62,8 @@ async fn handle_conn(sock: tokio::net::TcpStream, state: AppState) -> anyhow::Re
     Ok(())
 }
 
-/// Découpe une ligne de commande MPD en (commande, args), avec gestion des
-/// arguments entre guillemets (`play "ma piste.flac"`).
+/// Splits an MPD command line into (command, args), handling
+/// quoted arguments (`play "my track.flac"`).
 fn parse_command(line: &str) -> (String, Vec<String>) {
     let mut tokens = Vec::new();
     let mut cur = String::new();
@@ -112,7 +112,7 @@ fn arg_usize(args: &[String], i: usize) -> Result<usize, (u32, String)> {
         .map_err(|_| err(2, "argument entier attendu"))
 }
 
-/// Entrée « song » façon MPD pour une piste de la file.
+/// MPD-style "song" entry for a queue track.
 fn song_lines(t: &Track, pos: usize, out: &mut String) {
     out.push_str(&format!("file: {}\n", esc(&t.uri)));
     if !t.title.is_empty() {
@@ -140,7 +140,7 @@ fn song_lines(t: &Track, pos: usize, out: &mut String) {
     out.push_str(&format!("Pos: {pos}\nId: {}\n", t.id));
 }
 
-/// Échappement MPD minimal (les `"` et `\` sont échappés ; on reste en UTF-8).
+/// Minimal MPD escaping (`"` and `\\` are escaped; stays UTF-8).
 fn esc(s: &str) -> String {
     s.replace('\\', "\\\\").replace('"', "\\\"")
 }
@@ -150,7 +150,7 @@ fn status_lines(state: &AppState, out: &mut String) {
     let repeat = match st.repeat {
         RepeatMode::Off => 0,
         RepeatMode::All => 1,
-        RepeatMode::One => 0, // `single` porte le repeat-one
+        RepeatMode::One => 0, // `single` carries repeat-one
     };
     let single = match st.repeat {
         RepeatMode::One => 1,
@@ -300,7 +300,7 @@ async fn dispatch(state: &AppState, cmd: &str, args: &[String], out: &mut String
         "pause" => {
             let st = eng.state();
             let on = match args.first().map(String::as_str) {
-                None => st.status != PlayStatus::Paused, // bascule
+                None => st.status != PlayStatus::Paused, // toggle
                 Some("1") | Some("true") => true,
                 Some("0") | Some("false") => false,
                 _ => return Err(err(2, "0 ou 1 attendu")),
@@ -351,8 +351,8 @@ async fn dispatch(state: &AppState, cmd: &str, args: &[String], out: &mut String
             Ok(())
         }
         "seekcur" => {
-            // seekcur <secondes> ; préfixe « + »/« - » = relatif à la position
-            // courante (utilisé notamment par Music Assistant).
+            // seekcur <seconds>; "+"/"-" prefix = relative to the current
+            // position (used notably by Music Assistant).
             let raw = arg(args, 0)?;
             let parsed = |s: &str| s.parse::<f64>().map_err(|_| err(2, "secondes attendues"));
             let st = eng.state();
@@ -405,7 +405,7 @@ async fn dispatch(state: &AppState, cmd: &str, args: &[String], out: &mut String
             });
             Ok(())
         }
-        "consume" => Ok(()), // mode non géré en v1, accepté
+        "consume" => Ok(()), // mode not handled in v1, accepted
         "clear" => {
             eng.clear_queue();
             Ok(())
@@ -470,7 +470,7 @@ async fn dispatch(state: &AppState, cmd: &str, args: &[String], out: &mut String
             let range = args.first().map(String::as_str);
             for (i, t) in st.queue.iter().enumerate() {
                 if let Some(r) = range {
-                    // forme MPD « start:end » (end exclu, -1 = fin)
+                    // MPD range form "start:end" (end excluded, -1 = end)
                     if let Some((a, b)) = r.split_once(':') {
                         let a: i64 = a.parse().unwrap_or(0);
                         let b: i64 = b.parse().unwrap_or(-1);
@@ -597,7 +597,7 @@ async fn dispatch(state: &AppState, cmd: &str, args: &[String], out: &mut String
             Ok(())
         }
         "find" | "search" => {
-            // find <type> <valeur…> ; search = correspondance partielle (comme find en v1)
+            // find <type> <value…>; search = partial match (like find in v1)
             let what = arg(args, 0)?.to_lowercase();
             let query = args.get(1..).map(|a| a.join(" ")).unwrap_or_default();
             let res = state.library.search_grouped(&query, None);
@@ -668,7 +668,7 @@ async fn dispatch(state: &AppState, cmd: &str, args: &[String], out: &mut String
             eng.set_output_mode(next);
             Ok(())
         }
-        "idle" => Ok(()), // v1 : pas de notification push
+        "idle" => Ok(()), // v1: no push notification
         other => Err(err(5, format!("commande inconnue \"{other}\""))),
     }
 }
@@ -729,7 +729,7 @@ const COMMANDS: &[&str] = &[
     "noidle",
 ];
 
-/// Helper de test : exécute une commande hors connexion (sans préfixe OK/ACK).
+/// Test helper: runs a command off-connection (no OK/ACK prefix).
 pub async fn dispatch_for_test(state: &AppState, line: &str) -> (String, bool) {
     let (cmd, args) = parse_command(line);
     let mut out = String::new();

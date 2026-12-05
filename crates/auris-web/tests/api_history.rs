@@ -1,5 +1,5 @@
-//! Tests d'intégration: historique d'écoute (#69) — `GET /api/library/history`,
-//! `Library::record_play` (dédup consécutifs, cap, ordre).
+//! Integration tests: playback history (#69) — `GET /api/library/history`,
+//! `Library::record_play` (consecutive dedup, cap, order).
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -68,7 +68,7 @@ async fn history_ordre_dedup_et_limit() {
     }
 
     let http = reqwest::Client::new();
-    // vide au départ
+    // empty at first
     let h: serde_json::Value = http
         .get(format!("{base}/api/library/history"))
         .send()
@@ -80,10 +80,10 @@ async fn history_ordre_dedup_et_limit() {
     assert_eq!(h.as_array().unwrap().len(), 0);
 
     library.record_play(&t1.id).unwrap();
-    library.record_play(&t1.id).unwrap(); // doublon consécutif : ignoré
+    library.record_play(&t1.id).unwrap(); // library.record_play(&t1.id).unwrap(); // consecutive duplicate: ignored
     library.record_play(&t2.id).unwrap();
     library.record_play(&t3.id).unwrap();
-    library.record_play(&t3.id).unwrap(); // doublon consécutif : ignoré
+    library.record_play(&t3.id).unwrap(); // library.record_play(&t3.id).unwrap(); // consecutive duplicate: ignored
 
     let h: serde_json::Value = http
         .get(format!("{base}/api/library/history"))
@@ -95,7 +95,7 @@ async fn history_ordre_dedup_et_limit() {
         .unwrap();
     let arr = h.as_array().unwrap();
     assert_eq!(arr.len(), 3, "history: {h}");
-    // plus récent d'abord
+    // most recent first
     assert_eq!(arr[0]["id"], t3.id);
     assert_eq!(arr[1]["id"], t2.id);
     assert_eq!(arr[2]["id"], t1.id);
@@ -115,7 +115,7 @@ async fn history_ordre_dedup_et_limit() {
     assert_eq!(arr.len(), 2);
     assert_eq!(arr[0]["id"], t3.id);
 
-    // piste inconnue de l'historique : ignorée silencieusement
+    // unknown track in history: silently ignored
     library.record_play("id-inexistant").unwrap();
     let h: serde_json::Value = http
         .get(format!("{base}/api/library/history?limit=10"))
@@ -133,7 +133,7 @@ async fn history_cap_500() {
     let (_base, library) = spawn_server().await;
     let t = make_track("a/1.flac", "Airbag");
     library.upsert_track(&t).unwrap();
-    // 600 lectures entrelacées de 2 pistes -> cap à 500, dédup consécutifs
+    // 600 interleaved plays of 2 tracks -> cap at 500, consecutive dedup
     for i in 0..600 {
         let id = if i % 2 == 0 {
             t.id.clone()

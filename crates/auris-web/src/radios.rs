@@ -1,10 +1,10 @@
-//! Radios web : favoris persistés (`<data-dir>/radios.json`), radios intégrées
-//! à Auris et sources `kind = "radio"` de la configuration, + lecture directe.
+//! Web radios: favorites persisted (`<data-dir>/radios.json`), radios built into
+//! Auris and `kind = "radio"` sources from the config, + direct playback.
 //!
-//! La lecture d'une radio passe par l'URI HTTP du flux : `SourcesManager`
-//! bascule automatiquement sur le lecteur de flux live quand il n'y a pas de
-//! `Content-Length` (voir `auris_sources::live`), et le moteur marque la piste
-//! `is_live` (durée inconnue, lecture infinie, métadonnées ICY `StreamTitle`).
+//! Radio playback goes through the stream's HTTP URI: `SourcesManager`
+//! automatically switches to the live stream player when there is no
+//! `Content-Length` (see `auris_sources::live`), and the engine marks the track
+//! `is_live` (unknown duration, infinite playback, ICY `StreamTitle` metadata).
 
 use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
@@ -23,7 +23,7 @@ use auris_core::{AurisError, PlayerState, RadioEntry, RadioOrigin, SourceKind, T
 
 use crate::{ApiResult, AppState};
 
-/// Radios fournies avec Auris : (id, nom, URL du flux).
+/// Radios shipped with Auris: (id, name, stream URL).
 pub const BUILTIN: &[(&str, &str, &str)] = &[
     ("fip", "FIP", "https://icecast.radiofrance.fr/fip-hifi.aac"),
     (
@@ -53,7 +53,7 @@ pub const BUILTIN: &[(&str, &str, &str)] = &[
     ),
 ];
 
-/// Réponse de `GET /api/radios`.
+/// Response of `GET /api/radios`.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct RadioList {
     pub favorites: Vec<RadioEntry>,
@@ -61,7 +61,7 @@ pub struct RadioList {
     pub sources: Vec<RadioEntry>,
 }
 
-/// Fichier de persistance des favoris (`<data-dir>/radios.json`).
+/// Favorites persistence file (`<data-dir>/radios.json`).
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct FavoritesFile {
     #[serde(default)]
@@ -91,7 +91,7 @@ fn save_favorites(data_dir: &Path, radios: &[RadioEntry]) -> Result<(), AurisErr
         .map_err(|e| AurisError::other(format!("radios.json: {e}")))
 }
 
-/// Liste toutes les radios : favoris + intégrées + sources radio de la config.
+/// Lists all radios: favorites + built-in + radio sources from the config.
 pub fn list_radios(s: &AppState) -> RadioList {
     let favorites = load_favorites(&s.data_dir);
     let builtin = BUILTIN
@@ -165,7 +165,7 @@ pub async fn post_radio(
     if favs.iter().any(|r| r.url == url) {
         return Err(AurisError::other("radio déjà dans les favoris").into());
     }
-    // id déterministe dérivé de l'URL (les doublons d'URL sont refusés plus haut)
+    // deterministic id derived from the URL (duplicate URLs are rejected above)
     let mut h = DefaultHasher::new();
     url.hash(&mut h);
     favs.push(RadioEntry {
@@ -194,7 +194,7 @@ pub async fn delete_radio(
     Ok(Json(list_radios(&s)))
 }
 
-/// Construit la piste « radio » pour une URL de flux (pas d'upsert bibliothèque).
+/// Builds the "radio" track for a stream URL (no library upsert).
 fn radio_track(name: &str, url: &str) -> Track {
     let source_id = auris_sources::parse_src_uri(url)
         .map(|(id, _)| id)
@@ -208,7 +208,7 @@ fn radio_track(name: &str, url: &str) -> Track {
     t
 }
 
-/// Lance la lecture d'une radio (remplace la file par cette seule piste).
+/// Starts playing a radio (replaces the queue with this single track).
 pub async fn post_radio_play(
     State(s): State<AppState>,
     AxumPath(id): AxumPath<String>,
@@ -220,12 +220,12 @@ pub async fn post_radio_play(
     Ok(Json(s.engine.state()))
 }
 
-// ---------- annuaire radio-browser.info ----------
+// ---------- radio-browser.info directory ----------
 
-/// Serveur de l'annuaire public radio-browser.info (miroir de1).
+/// Server of the public radio-browser.info directory (mirror de1).
 const DIR_BASE: &str = "https://de1.api.radio-browser.info/json";
 
-/// Entrées de l'annuaire exposées à l'UI.
+/// Directory entries exposed to the UI.
 #[derive(Debug, Serialize)]
 pub struct DirTag {
     pub name: String,
@@ -252,7 +252,7 @@ pub struct DirStation {
     pub votes: i64,
 }
 
-// formes brutes de l'API radio-browser (champs optionnels -> default)
+// raw radio-browser API forms (optional fields -> default)
 #[derive(Debug, Deserialize)]
 struct RawTag {
     name: String,
@@ -293,7 +293,7 @@ struct RawStation {
     votes: i64,
 }
 
-/// Cache mémoire des réponses de l'annuaire : chemin -> (timestamp, corps).
+/// Memory cache of directory responses: path -> (timestamp, body).
 static DIR_CACHE: LazyLock<Mutex<HashMap<String, (i64, String)>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
@@ -304,7 +304,7 @@ fn now_secs() -> i64 {
         .unwrap_or(0)
 }
 
-/// Percent-encoding minimal pour les valeurs dans les query strings.
+/// Minimal percent-encoding for values in query strings.
 fn pct(s: &str) -> String {
     let mut out = String::with_capacity(s.len() * 3);
     for b in s.bytes() {
@@ -317,7 +317,7 @@ fn pct(s: &str) -> String {
     out
 }
 
-/// Requête GET bloquante sur l'annuaire (à appeler via `crate::offload_io`).
+/// Blocking GET on the directory (to be called via `crate::offload_io`).
 fn dir_fetch(path: &str) -> auris_core::Result<String> {
     let client = reqwest::blocking::Client::builder()
         .connect_timeout(Duration::from_secs(10))
@@ -344,9 +344,9 @@ fn dir_fetch(path: &str) -> auris_core::Result<String> {
         .map_err(|e| AurisError::other(format!("radio-browser {path}: {e}")))
 }
 
-/// GET bloquant sur l'annuaire avec cache mémoire (TTL en secondes).
-/// Appelé depuis `dir_get` (async, via `offload_io`) ou directement dans une
-/// tâche bloquante (résolution radio d'artiste #78).
+/// Blocking GET on the directory with memory cache (TTL in seconds).
+/// Called from `dir_get` (async, via `offload_io`) or directly in a
+/// blocking task (artist radio resolution #78).
 fn dir_get_sync(path: &str, ttl: i64) -> auris_core::Result<String> {
     if let Some((ts, body)) = DIR_CACHE.lock().unwrap().get(path) {
         if now_secs() - *ts < ttl {
@@ -361,13 +361,13 @@ fn dir_get_sync(path: &str, ttl: i64) -> auris_core::Result<String> {
     Ok(body)
 }
 
-/// GET sur l'annuaire avec cache mémoire (TTL en secondes).
+/// GET on the directory with memory cache (TTL in seconds).
 async fn dir_get(path: &str, ttl: i64) -> ApiResult<String> {
     let p = path.to_string();
     crate::offload_io(move || dir_get_sync(&p, ttl)).await
 }
 
-/// `GET /api/radios/dir/genres` — tags triés par nombre de stations.
+/// `GET /api/radios/dir/genres` — tags sorted by station count.
 pub async fn get_dir_genres() -> ApiResult<Json<Vec<DirTag>>> {
     let body = dir_get("/tags?order=stationcount&reverse=true&limit=150", 900).await?;
     let raw: Vec<RawTag> = serde_json::from_str(&body)
@@ -383,7 +383,7 @@ pub async fn get_dir_genres() -> ApiResult<Json<Vec<DirTag>>> {
     ))
 }
 
-/// `GET /api/radios/dir/countries` — pays triés par nombre de stations.
+/// `GET /api/radios/dir/countries` — countries sorted by station count.
 pub async fn get_dir_countries() -> ApiResult<Json<Vec<DirCountry>>> {
     let body = dir_get("/countries?order=stationcount&reverse=true&limit=250", 900).await?;
     let raw: Vec<RawCountry> = serde_json::from_str(&body)
@@ -458,7 +458,7 @@ pub async fn get_dir_stations(
     Ok(Json(parse_stations(&body)?))
 }
 
-/// Transforme le JSON brut de radio-browser en stations exploitables.
+/// Turns raw radio-browser JSON into usable stations.
 fn parse_stations(body: &str) -> auris_core::Result<Vec<DirStation>> {
     let raw: Vec<RawStation> = serde_json::from_str(body)
         .map_err(|e| AurisError::other(format!("radio-browser stations: {e}")))?;
@@ -494,7 +494,7 @@ pub struct PlayUrlBody {
     pub url: String,
 }
 
-/// `POST /api/radios/play-url` — lance directement une URL de flux (annuaire…).
+/// `POST /api/radios/play-url` — directly plays a stream URL (directory…).
 pub async fn post_play_url(
     State(s): State<AppState>,
     Json(b): Json<PlayUrlBody>,
@@ -514,16 +514,16 @@ pub async fn post_play_url(
     Ok(Json(s.engine.state()))
 }
 
-// ---------- Sélection éditoriale + radio d'artiste (#78) ----------
+// ---------- editorial selection + artist radio (#78) ----------
 
-/// Section de la sélection éditoriale : un genre et ses meilleures radios.
+/// Editorial selection section: a genre and its best radios.
 #[derive(Debug, Serialize)]
 pub struct DirSection {
     pub name: String,
     pub stations: Vec<DirStation>,
 }
 
-/// Genres mis en avant dans la « Sélection Auris » (tile éditoriale, #78).
+/// Featured genres in the "Auris Selection" (editorial tile, #78).
 const SELECTION_TAGS: &[&str] = &[
     "jazz",
     "classical",
@@ -567,10 +567,10 @@ pub async fn get_selection() -> ApiResult<Json<Vec<DirSection>>> {
     Ok(Json(out))
 }
 
-/// Base de l'API MusicBrainz (tags d'artistes, sans clé).
+/// MusicBrainz API base (artist tags, no key).
 const MB_BASE: &str = "https://musicbrainz.org/ws/2";
 
-/// Requête GET bloquante sur MusicBrainz (User-Agent obligatoire côté MB).
+/// Blocking GET on MusicBrainz (User-Agent mandatory on the MB side).
 fn mb_fetch(path: &str) -> auris_core::Result<String> {
     let client = reqwest::blocking::Client::builder()
         .connect_timeout(Duration::from_secs(10))
@@ -616,7 +616,7 @@ struct MbSearch {
     artists: Vec<MbArtist>,
 }
 
-/// Réponse de `GET /api/radios/artist?name=…` : genre retenu + radios du genre.
+/// Response of `GET /api/radios/artist?name=…`: selected genre + radios of that genre.
 #[derive(Debug, Serialize)]
 pub struct ArtistRadio {
     pub artist: String,
@@ -624,7 +624,7 @@ pub struct ArtistRadio {
     pub stations: Vec<DirStation>,
 }
 
-/// Réponse de `POST /api/radios/artist-radio` : la radio est lancée.
+/// Response of `POST /api/radios/artist-radio`: the radio is started.
 #[derive(Debug, Serialize)]
 pub struct ArtistRadioPlayed {
     pub artist: String,
@@ -633,8 +633,8 @@ pub struct ArtistRadioPlayed {
     pub state: PlayerState,
 }
 
-/// Résout un artiste en genre musical (tags MusicBrainz) puis en radios
-/// web de ce genre (radio-browser, triées par votes). Bloquant : à appeler
+/// Resolves an artist to a music genre (MusicBrainz tags) then to
+/// web radios of that genre (radio-browser, sorted by votes). Blocking: call
 /// via `crate::offload_io`.
 fn resolve_artist_radio(name: &str) -> auris_core::Result<ArtistRadio> {
     let q = format!(
@@ -644,7 +644,7 @@ fn resolve_artist_radio(name: &str) -> auris_core::Result<ArtistRadio> {
     let body = mb_fetch(&q)?;
     let parsed: MbSearch = serde_json::from_str(&body)
         .map_err(|e| AurisError::other(format!("musicbrainz artist: {e}")))?;
-    // tags de l'artiste, triés par pertinence (count MB), en minuscules
+    // artist tags, sorted by relevance (MB count), lowercase
     let mut tags: Vec<(String, i64)> = parsed
         .artists
         .iter()
@@ -656,7 +656,7 @@ fn resolve_artist_radio(name: &str) -> auris_core::Result<ArtistRadio> {
     let mut seen = std::collections::HashSet::new();
     tags.retain(|(n, _)| seen.insert(n.clone()));
     tags.truncate(8);
-    // premier tag ayant suffisamment de radios dans l'annuaire
+    // first tag with enough radios in the directory
     for (tag, _) in &tags {
         let path = format!(
             "/stations/bytagexact/{}?hidebroken=true&order=votes&reverse=true&limit=12",
@@ -679,7 +679,7 @@ fn resolve_artist_radio(name: &str) -> auris_core::Result<ArtistRadio> {
     )))
 }
 
-/// `GET /api/radios/artist?name=…` — stations du genre de l'artiste (#78).
+/// `GET /api/radios/artist?name=…` — stations of the artist's genre (#78).
 pub async fn get_artist_radio(
     Query(q): Query<HashMap<String, String>>,
 ) -> ApiResult<Json<ArtistRadio>> {
@@ -694,8 +694,8 @@ pub struct ArtistRadioBody {
     pub name: String,
 }
 
-/// `POST /api/radios/artist-radio {"name": "…"}` — lance une radio contextuelle
-/// : la file devient les meilleures radios du genre de l'artiste (#78).
+/// `POST /api/radios/artist-radio {"name": "…"}` — starts a contextual radio
+/// : the queue becomes the best radios of the artist's genre (#78).
 pub async fn post_artist_radio(
     State(s): State<AppState>,
     Json(b): Json<ArtistRadioBody>,

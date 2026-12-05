@@ -1,5 +1,5 @@
-//! Test d'intégration de l'API Subsonic v1 (lecture seule, #79) :
-//! `/rest/{method}` répond `{"subsonic-response": …}` en JSON.
+//! Integration test of the Subsonic v1 API (read-only, #79):
+//! `/rest/{method}` answers `{"subsonic-response": …}` in JSON.
 
 use std::sync::Arc;
 
@@ -87,7 +87,7 @@ async fn subsonic_v1_lecture_seule() {
     let (base, root, src) = spawn_server().await;
     let http = reqwest::Client::new();
 
-    // scan de la source locale
+    // scan the local source
     http.post(format!("{base}/api/library/scan"))
         .json(&serde_json::json!({"source_id": src.id}))
         .send()
@@ -122,7 +122,7 @@ async fn subsonic_v1_lecture_seule() {
         "Bibliothèque"
     );
 
-    // getArtists -> au moins un artiste (Artiste inconnu du scan wav)
+    // getArtists -> at least one artist ("Artiste inconnu" from the wav scan)
     let r = rest(&http, &base, "getArtists", "").await;
     let idx = &r["subsonic-response"]["artists"]["index"];
     assert!(idx.as_array().map(|a| !a.is_empty()).unwrap_or(false));
@@ -177,11 +177,11 @@ async fn subsonic_v1_lecture_seule() {
         .map(|a| !a.is_empty())
         .unwrap_or(false));
 
-    // getPlaylists (vide mais structuré)
+    // getPlaylists (empty but structured)
     let r = rest(&http, &base, "getPlaylists", "").await;
     assert_eq!(r["subsonic-response"]["status"], "ok");
 
-    // stream entier = fichier wav original
+    // whole stream = original wav file
     let expected = std::fs::read(root.join("music/t1.wav")).unwrap();
     let r = http
         .get(format!("{base}/rest/stream.view?f=json&id={track_id}"))
@@ -193,7 +193,7 @@ async fn subsonic_v1_lecture_seule() {
     let body = r.bytes().await.unwrap();
     assert_eq!(&body[..], &expected[..]);
 
-    // stream avec Range -> 206 partiel
+    // stream with Range -> partial 206
     let r = http
         .get(format!("{base}/rest/stream.view?f=json&id={track_id}"))
         .header("range", "bytes=0-99")
@@ -208,12 +208,12 @@ async fn subsonic_v1_lecture_seule() {
     let body = r.bytes().await.unwrap();
     assert_eq!(&body[..], &expected[..100]);
 
-    // méthode inconnue -> failed code 0, HTTP 200
+    // unknown method -> failed code 0, HTTP 200
     let r = rest(&http, &base, "createPlaylist", "&name=x").await;
     assert_eq!(r["subsonic-response"]["status"], "failed");
     assert_eq!(r["subsonic-response"]["error"]["code"], 0);
 
-    // f=xml -> refus propre
+    // f=xml -> clean refusal
     let r: serde_json::Value = http
         .get(format!("{base}/rest/ping.view?f=xml"))
         .send()

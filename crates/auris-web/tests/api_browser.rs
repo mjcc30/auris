@@ -1,5 +1,5 @@
-//! Tests d'intégration « Jouer ici » : bascule de sortie (POST /api/player/output)
-//! et flux binaire PCM sur /ws/audio.
+//! Integration tests "Play here": output switch (POST /api/player/output)
+//! and binary PCM stream on /ws/audio.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -75,7 +75,7 @@ async fn bascule_sortie_browser_puis_local() {
         .unwrap();
     assert_eq!(st["output_mode"], "browser");
 
-    // le moteur reflète le changement (commande async)
+    // the engine reflects the change (async command)
     let mut ok = false;
     for _ in 0..40 {
         if f.engine.state().output_mode == OutputMode::Browser {
@@ -97,14 +97,14 @@ async fn bascule_sortie_browser_puis_local() {
         .unwrap();
     assert_eq!(st["output_mode"], "local");
 
-    // mode invalide -> 400
+    // invalid mode -> 400
     let r = http
         .post(format!("{}/api/player/output", f.base))
         .json(&serde_json::json!({ "mode": "mars" }))
         .send()
         .await
         .unwrap();
-    // 400/422 selon la couche de rejet (validation JSON axum = 422)
+    // 400/422 depending on the rejection layer (axum JSON validation = 422)
     assert!(r.status() == 400 || r.status() == 422);
 }
 
@@ -115,7 +115,7 @@ async fn ws_audio_recoit_spec_puis_pcm_binaire() {
         .await
         .unwrap();
 
-    // 1ere trame: hello audio_mode
+    // 1st frame: hello audio_mode
     let msg = tokio::time::timeout(std::time::Duration::from_secs(2), ws.next())
         .await
         .unwrap()
@@ -126,7 +126,7 @@ async fn ws_audio_recoit_spec_puis_pcm_binaire() {
     assert_eq!(hello["type"], "audio_mode");
     assert_eq!(hello["mode"], "local");
 
-    // injection de trames côté moteur
+    // frame injection on the engine side
     f.engine
         .browser_tx
         .send(BrowserFrame::Spec {
@@ -140,7 +140,7 @@ async fn ws_audio_recoit_spec_puis_pcm_binaire() {
         .send(BrowserFrame::Pcm(samples.clone()))
         .unwrap();
 
-    // trame spec (texte JSON)
+    // spec frame (JSON text)
     let msg = tokio::time::timeout(std::time::Duration::from_secs(2), ws.next())
         .await
         .unwrap()
@@ -151,7 +151,7 @@ async fn ws_audio_recoit_spec_puis_pcm_binaire() {
     assert_eq!(spec["sample_rate"], 48000);
     assert_eq!(spec["channels"], 2);
 
-    // trame PCM (binaire, f32 LE)
+    // PCM frame (binary, f32 LE)
     let msg = tokio::time::timeout(std::time::Duration::from_secs(2), ws.next())
         .await
         .unwrap()

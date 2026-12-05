@@ -1,20 +1,20 @@
-//! API REST v1 façon Volumio (#76) — couche de compatibilité pour les clients
-//! tiers (apps mobiles Volumio, scripts, intégrations domotique) :
+//! Volumio-style v1 REST API (#76) — compatibility layer for third-party
+//! clients (Volumio mobile apps, scripts, home-automation integrations):
 //!
 //! - `GET  /api/v1/ping`
 //! - `GET  /api/v1/getState`
 //! - `GET  /api/v1/getQueue`
 //! - `GET|POST /api/v1/commands?cmd=play|pause|stop|next|previous|seek|volume|toggleMute[&value=…]`
-//!   (`seek` en **millisecondes**, comme Volumio ; `volume` 0–100 ou `mute`/`unmute`)
+//!   (`seek` in **milliseconds**, as in Volumio; `volume` 0–100 or `mute`/`unmute`)
 //! - `GET|POST /api/v1/replaceAndPlay?uri=…` (POST JSON `{"uri": "…", "name": "…"}`)
 //! - `GET  /api/v1/addToQueue?uri=…`
 //! - `GET  /api/v1/getBrowseSources`
 //! - `GET  /api/v1/browse?uri=…`
 //! - `GET  /api/v1/search?q=…[&type=tracks|albums|artists|playlists]`
 //!
-//! Les réponses suivent la forme Volumio (champs `status`, `title`, `artist`,
-//! `uri`, `seek` en ms, `samplerate`, `bitdepth`…) sans viser l'identique
-//! bit à bit.
+//! Responses follow the Volumio shape (fields `status`, `title`, `artist`,
+//! `uri`, `seek` in ms, `samplerate`, `bitdepth`…) without aiming for
+//! bit-for-bit identity.
 
 use std::collections::HashMap;
 
@@ -29,9 +29,9 @@ use auris_core::{BrowseEntry, PlayStatus, Track};
 
 use crate::{offload_io, ApiResult, AppState};
 
-/// Attend que l'état du moteur satisfasse `pred` (la lecture démarre en
-/// asynchrone : sans attente, un client qui lit la réponse aussitôt verrait
-/// encore l'ancien état — ex. `replaceAndPlay` renverrait `"status":"stop"`).
+/// Waits until the engine state satisfies `pred` (playback starts
+/// asynchronously: without waiting, a client reading the response right away would
+/// still see the old state — e.g. `replaceAndPlay` would return `"status":"stop"`).
 async fn settle(
     s: &AppState,
     pred: impl Fn(&auris_core::PlayerState) -> bool,
@@ -47,7 +47,7 @@ async fn settle(
     s.engine.state()
 }
 
-/// Piste au format Volumio v1.
+/// Track in Volumio v1 format.
 fn track_v1(t: &Track) -> Value {
     json!({
         "id": t.id,
@@ -87,11 +87,11 @@ fn track_v1(t: &Track) -> Value {
     })
 }
 
-/// État au format Volumio v1 (`seek` en millisecondes).
+/// State in Volumio v1 format (`seek` in milliseconds).
 fn state_v1(s: &auris_core::PlayerState) -> Value {
     let cur = s.current.as_ref();
-    // format réellement joué (spec du décodeur) — prioritaire sur les tags de
-    // la piste, absents sur un flux brut (line-in #75)
+    // actually played format (decoder spec) — takes precedence over the
+    // track tags, absent on a raw stream (line-in #75)
     let fmt = s.current_format.or_else(|| cur.and_then(|t| t.format));
     json!({
         "status": match s.status {
@@ -156,14 +156,14 @@ async fn get_queue_v1(State(s): State<AppState>) -> Json<Value> {
     }))
 }
 
-/// `GET|POST /api/v1/commands?cmd=…&value=…` — commandes Volumio.
+/// `GET|POST /api/v1/commands?cmd=…&value=…` — Volumio commands.
 async fn commands(
     State(s): State<AppState>,
     Query(q): Query<HashMap<String, String>>,
 ) -> ApiResult<Json<Value>> {
     let cmd = q.get("cmd").cloned().unwrap_or_default();
     let value = q.get("value").cloned().unwrap_or_default();
-    // `Some(status)` : attendre ce statut ; `Seek(ms)` : attendre cette position.
+    // `Some(status)`: wait for this status; `Seek(ms)`: wait for this position.
     enum Target {
         Status(PlayStatus),
         Position(f64),
@@ -190,7 +190,7 @@ async fn commands(
             None
         }
         "seek" => {
-            // Volumio envoie des millisecondes.
+            // Volumio sends milliseconds.
             let ms: f64 = value.parse().unwrap_or(0.0);
             s.engine.seek(ms / 1000.0);
             Some(Target::Position(ms))
@@ -219,7 +219,7 @@ async fn commands(
     let st = match target {
         Some(Target::Status(want)) => settle(&s, |st| st.status == want, 30).await,
         Some(Target::Position(ms)) => {
-            // position lue en secondes ; marge de 100 ms pour l'arrondi
+            // position read in seconds; 100 ms margin for rounding
             settle(&s, |st| (st.position_secs * 1000.0) >= ms - 100.0, 30).await
         }
         None => s.engine.state(),
@@ -227,7 +227,7 @@ async fn commands(
     Ok(Json(state_v1(&st)))
 }
 
-/// `GET /api/v1/replaceAndPlay?uri=…` ou POST `{"uri": "…"}`.
+/// `GET /api/v1/replaceAndPlay?uri=…` or POST `{"uri": "…"}`.
 async fn replace_and_play(
     State(s): State<AppState>,
     Query(q): Query<HashMap<String, String>>,
@@ -239,7 +239,7 @@ async fn replace_and_play(
         .unwrap_or_default();
     if !uri.is_empty() {
         s.engine.play_uri(uri.clone());
-        // attend que la piste soit effectivement en cours (démarrage async)
+        // waits until the track is actually playing (async start)
         let st = settle(
             &s,
             |st| {
@@ -254,7 +254,7 @@ async fn replace_and_play(
     Json(state_v1(&s.engine.state()))
 }
 
-/// `GET /api/v1/addToQueue?uri=…` — ajoute la piste/URI à la file sans lancer.
+/// `GET /api/v1/addToQueue?uri=…` — adds the track/URI to the queue without playing it.
 async fn add_to_queue(
     State(s): State<AppState>,
     Query(q): Query<HashMap<String, String>>,
@@ -263,7 +263,7 @@ async fn add_to_queue(
         .get("uri")
         .cloned()
         .ok_or_else(|| crate::ApiError(auris_core::AurisError::other("paramètre uri requis")))?;
-    // Résout l'URI en entrée de piste (stat direct si src://, URL http telle quelle).
+    // Resolves the URI into a track entry (direct stat if src://, http URL as-is).
     let entry = match auris_sources::resolve_uri(&uri) {
         Ok(auris_sources::UriRef::Src { source_id, path }) => {
             let sources = s.sources.clone();
@@ -278,7 +278,7 @@ async fn add_to_queue(
             })
             .await?
         }
-        Ok(auris_sources::UriRef::Http(_)) => None, // webradio: piste directe ci-dessous
+        Ok(auris_sources::UriRef::Http(_)) => None, // webradio: direct track below
         Err(e) => return Err(crate::ApiError(e)),
     };
     let mut track = Track::new(uri.clone(), String::new());
@@ -295,8 +295,8 @@ async fn add_to_queue(
             track.source_id = source_id;
         }
     }
-    // enfile sans relancer la lecture en cours (commande async : attendre
-    // que la file reflète l'ajout avant de répondre)
+    // enqueue without restarting current playback (async command: wait
+    // until the queue reflects the addition before answering)
     s.engine.enqueue(track);
     let st = settle(&s, |st| st.queue.iter().any(|t| t.uri == uri), 30).await;
     Ok(Json(json!({
@@ -305,7 +305,7 @@ async fn add_to_queue(
     })))
 }
 
-/// `GET /api/v1/getBrowseSources` — liste des sources façon Volumio.
+/// `GET /api/v1/getBrowseSources` — Volumio-style source list.
 async fn get_browse_sources(State(s): State<AppState>) -> Json<Value> {
     let sources = s.sources.list();
     Json(json!({
@@ -326,7 +326,7 @@ async fn get_browse_sources(State(s): State<AppState>) -> Json<Value> {
     }))
 }
 
-/// `GET /api/v1/browse?uri=…` — contenu d'un dossier, format Volumio.
+/// `GET /api/v1/browse?uri=…` — folder content, Volumio format.
 async fn browse(
     State(s): State<AppState>,
     Query(q): Query<HashMap<String, String>>,
@@ -373,7 +373,7 @@ fn browse_v1(uri: &str, entries: Vec<BrowseEntry>) -> Value {
     })
 }
 
-/// `GET /api/v1/search?q=…[&type=…]` — recherche bibliothèque + sources externes.
+/// `GET /api/v1/search?q=…[&type=…]` — library + external sources search.
 async fn search(
     State(s): State<AppState>,
     Query(q): Query<HashMap<String, String>>,
@@ -432,7 +432,7 @@ async fn search(
     Ok(Json(out))
 }
 
-/// Routeur `/api/v1/*` à merger dans le routeur principal.
+/// `/api/v1/*` router to merge into the main router.
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/ping", get(ping))

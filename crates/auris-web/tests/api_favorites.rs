@@ -1,5 +1,5 @@
-//! Tests d'intégration: favoris bibliothèque (#68) — `GET /api/favorites`,
-//! `POST /api/favorites/toggle`, `GET /api/favorites/resolved`, persistance sled.
+//! Integration tests: library favorites (#68) — `GET /api/favorites`,
+//! `POST /api/favorites/toggle`, `GET /api/favorites/resolved`, sled persistence.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -21,8 +21,8 @@ fn unique_tmp(tag: &str) -> std::path::PathBuf {
     std::env::temp_dir().join(format!("auris-{tag}-{}-{nanos}-{n}", std::process::id()))
 }
 
-/// `Library::open` avec retry : sled relâche le verrou du data-dir de façon
-/// asynchrone après un drop, un réopen immédiat peut tomber sur WouldBlock.
+/// `Library::open` with retry: sled releases the data-dir lock
+/// asynchronously after a drop, an immediate reopen may hit WouldBlock.
 fn open_library_retry(path: &std::path::Path, sources: Arc<SourcesManager>) -> Library {
     let mut last_err = None;
     for _ in 0..50 {
@@ -110,7 +110,7 @@ async fn toggle_favori_piste_et_etat() {
     let tid = t.id.clone();
 
     let http = reqwest::Client::new();
-    // état initial vide
+    // empty initial state
     let favs: serde_json::Value = http
         .get(format!("{base}/api/favorites"))
         .send()
@@ -145,7 +145,7 @@ async fn toggle_favori_piste_et_etat() {
     assert_eq!(favs["tracks"].as_array().unwrap().len(), 1);
     assert_eq!(favs["tracks"][0], tid);
 
-    // resolved contient la piste complète
+    // resolved contains the full track
     let res: serde_json::Value = http
         .get(format!("{base}/api/favorites/resolved"))
         .send()
@@ -184,7 +184,7 @@ async fn toggle_favori_piste_et_etat() {
 async fn favoris_album_et_artiste_resolus() {
     let (base, _root, _library, src) = spawn_server().await;
     let http = reqwest::Client::new();
-    // scan du wav de test pour indexer piste + album + artiste
+    // scan the test wav to index track + album + artist
     let scan_res = http
         .post(format!("{base}/api/library/scan"))
         .json(&serde_json::json!({ "source_id": src.id }))
@@ -254,7 +254,7 @@ async fn favoris_album_et_artiste_resolus() {
 async fn favoris_invalides_rejetes() {
     let (base, _root, _library, _src) = spawn_server().await;
     let http = reqwest::Client::new();
-    // kind inconnu -> rejeté par la désérialisation (422)
+    // unknown kind -> rejected by deserialization (422)
     let r = http
         .post(format!("{base}/api/favorites/toggle"))
         .json(&serde_json::json!({ "kind": "podcast", "id": "x" }))
@@ -262,7 +262,7 @@ async fn favoris_invalides_rejetes() {
         .await
         .unwrap();
     assert_eq!(r.status(), 422);
-    // id vide -> 400
+    // empty id -> 400
     let r = http
         .post(format!("{base}/api/favorites/toggle"))
         .json(&serde_json::json!({ "kind": "track", "id": "  " }))
@@ -274,7 +274,7 @@ async fn favoris_invalides_rejetes() {
 
 #[tokio::test]
 async fn favoris_persistes_au_reouverture() {
-    // test au niveau Library (le serveur HTTP garde le verrou sled sinon)
+    // test at Library level (the HTTP server keeps the sled lock otherwise)
     let root = unique_tmp("favs-persist");
     let music = root.join("music");
     std::fs::create_dir_all(&music).unwrap();
@@ -292,16 +292,16 @@ async fn favoris_persistes_au_reouverture() {
         assert!(on);
         assert_eq!(library.favorites().tracks, vec![tid.clone()]);
     }
-    // réouverture sur le même data-dir : le favori est toujours là.
-    // sled libère le verrou de fichier de façon asynchrone après le drop :
-    // on retente brièvement (évite le WouldBlock aléatoire en CI).
+    // reopen on the same data-dir: the favorite is still there.
+    // sled releases the file lock asynchronously after the drop:
+    // we retry briefly (avoids the random WouldBlock in CI).
     let lib2 = open_library_retry(&root.join("db"), sources);
     let favs = lib2.favorites();
     assert_eq!(favs.tracks, vec![tid.clone()]);
     let resolved = lib2.favorite_tracks();
     assert_eq!(resolved.len(), 1);
     assert_eq!(resolved[0].id, tid);
-    // re-toggle -> OFF et persisté
+    // re-toggle -> OFF and persisted
     let on = lib2
         .toggle_favorite(auris_core::FavKind::Track, &favs.tracks[0])
         .unwrap();

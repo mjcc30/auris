@@ -1,5 +1,5 @@
-//! Sonde de santé des sources (#117) : résultats persistés dans
-//! `<data_dir>/source_health.json`, exposés via `/api/sources/health`.
+//! Source health probing (#117): results persisted in
+//! `<data_dir>/source_health.json`, exposed via `/api/sources/health`.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -13,14 +13,14 @@ struct Persisted {
     results: Vec<SourceHealth>,
 }
 
-/// Registre des dernières sondes de santé par source (persisté en JSON).
+/// Registry of the latest health probes per source (persisted as JSON).
 pub struct HealthHub {
     state: Arc<Mutex<HashMap<String, SourceHealth>>>,
     persist_path: Option<PathBuf>,
 }
 
 impl HealthHub {
-    /// Charge les résultats persistés depuis `data_dir`.
+    /// Loads persisted results from `data_dir`.
     pub fn new(data_dir: &Path) -> Self {
         let persist_path = data_dir.join("source_health.json");
         let state = std::fs::read_to_string(&persist_path)
@@ -37,7 +37,7 @@ impl HealthHub {
         }
     }
 
-    /// Hub sans persistance (tests).
+    /// Hub without persistence (tests).
     pub fn ephemeral() -> Self {
         HealthHub {
             state: Arc::new(Mutex::new(HashMap::new())),
@@ -58,7 +58,7 @@ impl HealthHub {
         }
     }
 
-    /// Toutes les sondes connues (une par source), triées par id de source.
+    /// All known probes (one per source), sorted by source id.
     pub fn list(&self) -> Vec<SourceHealth> {
         let s = self.state.lock().unwrap();
         let mut out: Vec<SourceHealth> = s.values().cloned().collect();
@@ -66,18 +66,18 @@ impl HealthHub {
         out
     }
 
-    /// La dernière sonde d'une source, si elle existe.
+    /// The latest probe of a source, if any.
     pub fn get(&self, source_id: &str) -> Option<SourceHealth> {
         self.state.lock().unwrap().get(source_id).cloned()
     }
 
-    /// Enregistre (ou remplace) le résultat d'une sonde et persiste.
+    /// Records (or replaces) a probe result and persists it.
     pub fn record(&self, h: SourceHealth) {
         self.state.lock().unwrap().insert(h.source_id.clone(), h);
         self.save();
     }
 
-    /// Oublie la sonde d'une source supprimée.
+    /// Forgets the probe of a removed source.
     pub fn forget(&self, source_id: &str) {
         self.state.lock().unwrap().remove(source_id);
         self.save();
@@ -107,9 +107,9 @@ mod tests {
         hub.record(sample("a", false));
         let all = hub.list();
         assert_eq!(all.len(), 2);
-        assert_eq!(all[0].source_id, "a"); // trié par id
+        assert_eq!(all[0].source_id, "a"); // sorted by id
         assert!(!hub.get("a").unwrap().ok);
-        hub.record(sample("a", true)); // remplace
+        hub.record(sample("a", true)); // replaces
         assert!(hub.get("a").unwrap().ok);
         hub.forget("a");
         assert!(hub.get("a").is_none());

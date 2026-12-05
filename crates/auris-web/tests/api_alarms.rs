@@ -1,5 +1,5 @@
-//! Tests d'intégration : minuterie de sommeil / réveil / égaliseur via
-//! `PUT /api/settings` et `GET /api/alarms`.
+//! Integration tests: sleep timer / alarm / equalizer via
+//! `PUT /api/settings` and `GET /api/alarms`.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -112,8 +112,8 @@ async fn sleep_timer_arma_et_compte_a_rebours() {
     assert_eq!(back.playback.sleep_timer, Some(30));
     assert_eq!(back.playback.wake_time.as_deref(), Some("06:30"));
 
-    // le délai est armé côté serveur (tick de serve non lancé ici, on arme via l'état)
-    // -> on vérifie surtout que GET /api/alarms reflète les réglages
+    // the delay is armed server-side (serve tick not started here, we arm via the state)
+    // -> we mostly check that GET /api/alarms reflects the settings
     let a: serde_json::Value = http
         .get(format!("{}/api/alarms", f.base))
         .send()
@@ -124,10 +124,10 @@ async fn sleep_timer_arma_et_compte_a_rebours() {
         .unwrap();
     assert_eq!(a["sleep_timer"], 30);
     assert_eq!(a["wake_time"], "06:30");
-    // sans tick, pas de deadline armée : remaining null
+    // without tick, no armed deadline: remaining null
     assert_eq!(a["sleep_remaining_secs"], serde_json::Value::Null);
 
-    // persistance via le sink
+    // persistence via the sink
     assert_eq!(f.sink_calls.lock().unwrap().len(), 1);
 }
 
@@ -202,7 +202,7 @@ async fn eq_valide_persiste_et_invalide_refuse() {
     assert_eq!(back.playback.eq.bands[5].gain_db, 6.0);
     assert_eq!(back.playback.eq.bands[0].freq_hz, 31);
 
-    // gain hors plage -> 400
+    // gain out of range -> 400
     let mut s2: Settings = http
         .get(format!("{}/api/settings", f.base))
         .send()
@@ -224,7 +224,7 @@ async fn eq_valide_persiste_et_invalide_refuse() {
 
 #[tokio::test]
 async fn etat_alarms_avec_deadline_arme() {
-    // on arme directement l'état (sans attendre le tick de serve) et on lit /api/alarms
+    // we arm the state directly (without waiting for serve's tick) and read /api/alarms
     let f = spawn().await;
     let http = reqwest::Client::new();
     let mut s: Settings = http
@@ -242,7 +242,7 @@ async fn etat_alarms_avec_deadline_arme() {
         .await
         .unwrap();
 
-    // simule un tick : armement de la deadline
+    // simulate a tick: arm the deadline
     {
         let now = chrono::Utc::now().timestamp();
         let handle = f_state_alarms(&f);
@@ -262,7 +262,7 @@ async fn etat_alarms_avec_deadline_arme() {
     assert!((590..=600).contains(&rem), "remaining {rem}");
 }
 
-// helper : accès à l'état des alarmes du fixture (AppState non exposé, on passe par un clone)
+// helper: access to the fixture's alarm state (AppState not exposed, we go through a clone)
 fn f_state_alarms(f: &Fixture) -> Arc<Mutex<auris_core::AlarmState>> {
     f.alarms_handle.clone()
 }

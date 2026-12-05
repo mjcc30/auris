@@ -1,13 +1,13 @@
-//! Compatibilité socket.io 2.x (Engine.IO v3, EIO=3) — #45.
+//! socket.io 2.x compatibility (Engine.IO v3, EIO=3) — #45.
 //!
-//! Permet aux clients mobiles Volumio existants de piloter Auris :
+//! Allows existing Volumio mobile clients to drive Auris:
 //! handshake polling `GET /socket.io/?EIO=3&transport=polling`, long-poll,
-//! POST des paquets, upgrade websocket, puis couche socket.io (paquets `4x`)
-//! avec les événements Volumio usuels (`play`, `pause`, `setVolume`, …) et les
-//! push `pushState` / `pushQueue`.
+//! POST of packets, websocket upgrade, then the socket.io layer (packets `4x`)
+//! with the usual Volumio events (`play`, `pause`, `setVolume`, …) and the
+//! `pushState` / `pushQueue` pushes.
 //!
-//! En EIO=3 c'est le **client** qui ping ("2") et le serveur qui répond
-//! pong ("3"). Les paquets polling sont préfixés `len:` et séparés par \x1e.
+//! In EIO=3 the **client** pings ("2") and the server answers
+//! pong ("3"). Polling packets are prefixed `len:` and separated by \x1e.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -28,11 +28,11 @@ use crate::AppState;
 
 struct Session {
     tx: mpsc::Sender<String>,
-    /// Récepteur des paquets sortants, « emprunté » le temps d'un long-poll.
+    /// Receiver of outgoing packets, "borrowed" for the duration of a long-poll.
     rx: Mutex<Option<mpsc::Receiver<String>>>,
 }
 
-/// Hub de sessions Engine.IO (#45).
+/// Engine.IO session hub (#45).
 #[derive(Default)]
 pub struct SocketIoHub {
     sessions: Mutex<HashMap<String, Session>>,
@@ -43,7 +43,7 @@ impl SocketIoHub {
         Arc::new(SocketIoHub::default())
     }
 
-    /// Ouvre une session ; renvoie le sid.
+    /// Opens a session; returns the sid.
     pub fn open(&self) -> String {
         let sid = format!("{:016x}{:016x}", rand_u64(), rand_u64());
         let (tx, rx) = mpsc::channel::<String>(256);
@@ -61,14 +61,14 @@ impl SocketIoHub {
         self.sessions.lock().unwrap().remove(sid);
     }
 
-    /// Envoie un paquet EIO brut à une session (noop si session fermée).
+    /// Sends a raw EIO packet to a session (noop if the session is closed).
     pub fn send(&self, sid: &str, packet: &str) {
         if let Some(sess) = self.sessions.lock().unwrap().get(sid) {
             let _ = sess.tx.try_send(packet.to_string());
         }
     }
 
-    /// Diffuse un paquet à toutes les sessions (pushState, pushQueue…).
+    /// Broadcasts a packet to all sessions (pushState, pushQueue…).
     pub fn broadcast(&self, packet: &str) {
         for sess in self.sessions.lock().unwrap().values() {
             let _ = sess.tx.try_send(packet.to_string());
@@ -79,7 +79,7 @@ impl SocketIoHub {
         self.sessions.lock().unwrap().len()
     }
 
-    /// Emprunte le récepteur d'une session pour un long-poll, le restaure après.
+    /// Borrows a session's receiver for a long-poll, restores it afterwards.
     async fn poll(&self, sid: &str, wait: std::time::Duration) -> Vec<String> {
         let rx = self
             .sessions
@@ -120,8 +120,8 @@ fn rand_u64() -> u64 {
     x
 }
 
-/// Encode un payload de polling EIO3 : `len:packet` séparés par \x1e.
-/// EIO=3 : les paquets sont concaténés avec un préfixe `len:` (pas de séparateur).
+/// Encodes an EIO3 polling payload: `len:packet` separated by \x1e.
+/// EIO=3: packets are concatenated with a `len:` prefix (no separator).
 fn encode_payload(packets: &[String]) -> String {
     packets
         .iter()
@@ -130,7 +130,7 @@ fn encode_payload(packets: &[String]) -> String {
         .join("")
 }
 
-/// EIO=3 : payload = concaténation de `len:paquet` (tolère aussi le séparateur \x1e).
+/// EIO=3: payload = concatenation of `len:paquet` (also tolerates the \x1e separator).
 fn decode_payload(payload: &str) -> Vec<String> {
     let mut out = Vec::new();
     let chars: Vec<char> = payload.chars().collect();
@@ -145,7 +145,7 @@ fn decode_payload(payload: &str) -> Vec<String> {
             i += 1;
         }
         if i >= chars.len() || chars[i] == '\x1e' {
-            // pas de préfixe : paquet brut (ex. "2" sur websocket)
+            // no prefix: raw packet (e.g. "2" on websocket)
             if start < i {
                 out.push(chars[start..i].iter().collect());
             }
@@ -156,7 +156,7 @@ fn decode_payload(payload: &str) -> Vec<String> {
             .collect::<String>()
             .parse()
             .unwrap_or(0);
-        i += 1; // saute ':'
+        i += 1; // skip ':'
         let end = (i + len).min(chars.len());
         out.push(chars[i..end].iter().collect());
         i = end;
@@ -167,7 +167,7 @@ fn decode_payload(payload: &str) -> Vec<String> {
 const PING_INTERVAL_MS: u64 = 25000;
 const PING_TIMEOUT_MS: u64 = 60000;
 
-/// Entrée unique GET /socket.io/ : websocket si upgrade demandé, sinon polling.
+/// Single GET /socket.io/ entry point: websocket if upgrade requested, else polling.
 pub async fn socketio_get(State(s): State<AppState>, req: Request) -> Response {
     let (mut parts, _body) = req.into_parts();
     let q = match Query::<HashMap<String, String>>::from_request_parts(&mut parts, &s).await {
@@ -201,7 +201,7 @@ pub async fn socketio_get(State(s): State<AppState>, req: Request) -> Response {
                 "pingInterval": PING_INTERVAL_MS,
                 "pingTimeout": PING_TIMEOUT_MS,
             });
-            // socket.io 2.x : le serveur connecte proactivement le namespace '/'
+            // socket.io 2.x: the server proactively connects the '/' namespace
             s.socketio
                 .send(&sid, &format!("40{}", serde_json::json!({ "sid": sid })));
             push_state(&s, &sid);
@@ -227,7 +227,7 @@ fn payload_response(packets: Vec<String>) -> Response {
         .into_response()
 }
 
-/// POST polling : paquets entrants du client.
+/// POST polling: incoming packets from the client.
 pub async fn socketio_post(
     State(s): State<AppState>,
     Query(q): Query<HashMap<String, String>>,
@@ -241,7 +241,7 @@ pub async fn socketio_post(
     (StatusCode::OK, [(header::CONTENT_TYPE, "text/plain")], "ok").into_response()
 }
 
-/// Traite un paquet EIO brut entrant (polling ou ws).
+/// Handles a raw incoming EIO packet (polling or ws).
 fn handle_eio_packet(s: &AppState, sid: &str, packet: &str) {
     if packet.is_empty() {
         return;
@@ -255,7 +255,7 @@ fn handle_eio_packet(s: &AppState, sid: &str, packet: &str) {
     }
 }
 
-/// Paquet socket.io (après le "4" EIO) : 0 connect, 1 disconnect, 2 event.
+/// socket.io packet (after the EIO "4"): 0 connect, 1 disconnect, 2 event.
 fn handle_sio_packet(s: &AppState, sid: &str, packet: &str) {
     if packet.is_empty() {
         return;
@@ -299,7 +299,7 @@ fn push_queue(s: &AppState, sid: &str) {
     }
 }
 
-/// Diffuse pushState à toutes les sessions (appelé sur chaque événement moteur).
+/// Broadcasts pushState to all sessions (called on each engine event).
 pub fn broadcast_state(s: &AppState) {
     if let Ok(json) = serde_json::to_value(s.engine.state()) {
         s.socketio
@@ -307,7 +307,7 @@ pub fn broadcast_state(s: &AppState) {
     }
 }
 
-/// Commandes socket.io style Volumio (v1.7) -> moteur.
+/// Volumio-style socket.io commands (v1.7) -> engine.
 fn dispatch(s: &AppState, sid: &str, name: &str, args: &[serde_json::Value]) {
     let e = &s.engine;
     match name {
@@ -332,7 +332,7 @@ fn dispatch(s: &AppState, sid: &str, name: &str, args: &[serde_json::Value]) {
         "previous" | "previoustrack" => e.prev(),
         "seek" => {
             if let Some(v) = args.first().and_then(|a| a.as_f64()) {
-                let secs = if v > 10000.0 { v / 1000.0 } else { v }; // tolère les ms
+                let secs = if v > 10000.0 { v / 1000.0 } else { v }; // tolerates ms
                 e.seek(secs);
             }
         }
@@ -377,11 +377,11 @@ fn dispatch(s: &AppState, sid: &str, name: &str, args: &[serde_json::Value]) {
     }
 }
 
-/// Session websocket Engine.IO : paquets bruts par frame.
+/// Engine.IO websocket session: raw packets per frame.
 async fn ws_session(socket: axum::extract::ws::WebSocket, s: AppState, q: HashMap<String, String>) {
     use futures_util::{SinkExt, StreamExt};
     let (mut tx, mut rx) = socket.split();
-    // upgrade polling->ws : le client fournit son sid existant
+    // polling->ws upgrade: the client provides its existing sid
     let sid = match q.get("sid") {
         Some(existing) if !existing.is_empty() => existing.clone(),
         _ => s.socketio.open(),
@@ -401,13 +401,13 @@ async fn ws_session(socket: axum::extract::ws::WebSocket, s: AppState, q: HashMa
     {
         return;
     }
-    // socket.io connect + état courant
+    // socket.io connect + current state
     s.socketio
         .send(&sid, &format!("40{}", serde_json::json!({ "sid": sid })));
     push_state(&s, &sid);
     push_queue(&s, &sid);
 
-    // pompe les paquets sortants de la session vers le ws
+    // pumps the session's outgoing packets to the ws
     let out = {
         let mut sessions = s.socketio.sessions.lock().unwrap();
         match sessions.get_mut(&sid) {
@@ -461,7 +461,7 @@ mod tests {
         let enc = encode_payload(&packets);
         let dec = decode_payload(&enc);
         assert_eq!(dec, packets);
-        // concaténation EIO=3 sans séparateur
+        // EIO=3 concatenation without separator
         assert!(!enc.contains('\x1e'));
     }
 

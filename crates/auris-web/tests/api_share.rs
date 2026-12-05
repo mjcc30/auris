@@ -1,8 +1,8 @@
-//! Test d'intégration: partage de la piste EN COURS de lecture.
-//! Regression: jouer par URI (Parcourir) donnait à `state.current` un id
-//! aléatoire (Track::new -> Uuid v4) -> POST /api/shares renvoyait 400
-//! « piste introuvable ». Apres correctif, la lecture par URI adopte la piste
-//! de la bibliothèque (by_uri) et le partage fonctionne.
+//! Integration test: sharing the CURRENTLY PLAYING track.
+//! Regression: playing by URI (Browse) gave `state.current` a
+//! random id (Track::new -> Uuid v4) -> POST /api/shares returned 400
+//! "track not found". After the fix, playback by URI adopts the
+//! library track (by_uri) and sharing works.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -108,7 +108,7 @@ async fn partager_la_piste_en_cours_lue_par_uri() {
     let http = reqwest::Client::new();
     wait_scan_done(&http, &base, &src_id).await;
 
-    // la piste scannée a un vrai id de bibliothèque
+    // the scanned track has a real library id
     let tracks: Vec<serde_json::Value> = http
         .get(format!("{base}/api/library/tracks"))
         .send()
@@ -121,7 +121,7 @@ async fn partager_la_piste_en_cours_lue_par_uri() {
     let lib_id = tracks[0]["id"].as_str().unwrap().to_string();
     let uri = tracks[0]["uri"].as_str().unwrap().to_string();
 
-    // mode navigateur pour ne pas dependre d'un périphérique audio de test
+    // browser mode so as not to depend on a test audio device
     http.post(format!("{base}/api/player/output"))
         .json(&serde_json::json!({"mode": "browser"}))
         .send()
@@ -130,7 +130,7 @@ async fn partager_la_piste_en_cours_lue_par_uri() {
         .error_for_status()
         .unwrap();
 
-    // lecture par URI, comme depuis la page Parcourir
+    // playback by URI, like from the Browse page
     http.post(format!("{base}/api/player/play"))
         .json(&serde_json::json!({"uri": uri}))
         .send()
@@ -139,7 +139,7 @@ async fn partager_la_piste_en_cours_lue_par_uri() {
         .error_for_status()
         .unwrap();
 
-    // attendre que current soit renseigne
+    // wait until current is set
     let mut current_id = String::new();
     for _ in 0..200 {
         let st: serde_json::Value = http
@@ -162,7 +162,7 @@ async fn partager_la_piste_en_cours_lue_par_uri() {
         "la piste en cours doit garder l'id de la bibliothèque (by_uri)"
     );
 
-    // partage de la piste en cours -> 201 (avant: 400 « piste introuvable »)
+    // sharing the current track -> 201 (before: 400 "track not found")
     let resp = http
         .post(format!("{base}/api/shares"))
         .json(&serde_json::json!({"kind": "track", "id": current_id}))
@@ -174,7 +174,7 @@ async fn partager_la_piste_en_cours_lue_par_uri() {
     let token = share["token"].as_str().unwrap().to_string();
     assert_eq!(share["title"], "01 Test.wav");
 
-    // la page publique et le flux répondent
+    // the public page and the stream answer
     let page = http
         .get(format!("{base}/share/{token}"))
         .send()

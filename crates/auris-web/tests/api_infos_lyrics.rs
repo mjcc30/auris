@@ -1,9 +1,9 @@
-//! Tests d'intégration: panneau « lecture en cours » (Pochette / Infos / Paroles).
-//! - GET /api/lyrics/{track_id} : repli lrclib.net (fetcher HTTP injecté) avec
-//!   paroles synchronisées LRC parsées en [[secs, ligne], ...].
-//! - GET /api/infos/{track_id} : bio Wikipedia (fetcher injecté) mise en cache
-//!   dans sled (2e appel -> source "cache", aucun nouvel appel HTTP).
-//! - id inconnu -> 400 {"error": ...}.
+//! Integration tests: "now playing" panel (Cover / Infos / Lyrics).
+//! - GET /api/lyrics/{track_id}: lrclib.net fallback (injected HTTP fetcher) with
+//!   synced LRC lyrics parsed into [[secs, line], ...].
+//! - GET /api/infos/{track_id}: Wikipedia bio (injected fetcher) cached
+//!   in sled (2nd call -> source "cache", no new HTTP call).
+//! - unknown id -> 400 {"error": ...}.
 
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -51,8 +51,8 @@ fn write_test_wav(path: &std::path::Path, secs: u32) {
     std::fs::write(path, w).unwrap();
 }
 
-/// Faux fetcher HTTP: lrclib renvoie des paroles LRC, Wikipedia une bio.
-/// `wiki_calls` compte les appels Wikipedia (pour vérifier le cache sled).
+/// Fake HTTP fetcher: lrclib returns LRC lyrics, Wikipedia a bio.
+/// `wiki_calls` counts Wikipedia calls (to check the sled cache).
 fn fake_http(wiki_calls: Arc<AtomicUsize>) -> auris_web::ExtHttpGet {
     Arc::new(move |url: &str| {
         if url.contains("lrclib.net/api/get") {
@@ -147,7 +147,7 @@ async fn paroles_via_lrclib_avec_lrc_synchronise() {
     let track = first_track(&http, &base).await;
     let id = track["id"].as_str().unwrap().to_string();
 
-    // le WAV de test n'a pas de tag USLT -> repli lrclib.net
+    // the test WAV has no USLT tag -> lrclib.net fallback
     let l: serde_json::Value = http
         .get(format!("{base}/api/lyrics/{id}"))
         .send()
@@ -167,7 +167,7 @@ async fn paroles_via_lrclib_avec_lrc_synchronise() {
     assert_eq!(synced[1][0].as_f64().unwrap(), 5.5);
     assert_eq!(synced[1][1], "World");
 
-    // id inconnu -> 400 {"error": ...}
+    // unknown id -> 400 {"error": ...}
     let resp = http
         .get(format!(
             "{base}/api/lyrics/00000000-0000-0000-0000-000000000000"
@@ -201,12 +201,12 @@ async fn infos_avec_bio_wikipedia_cachee_dans_sled() {
     assert_eq!(i["title"], "01 Test.wav");
     assert_eq!(i["bio"], "Bio test de l'artiste.");
     assert_eq!(i["bio_source"], "wikipedia");
-    // WAV sans tags: album repli "Album inconnu" (le scan ne lit que les tags)
+    // WAV without tags: fallback album "Album inconnu" (scan only reads tags)
     assert_eq!(i["album_info"]["title"], "Album inconnu");
     let calls_after_first = wiki_calls.load(Ordering::Relaxed);
     assert!(calls_after_first >= 1, "Wikipedia a du être appelé");
 
-    // 2e appel: bio servie depuis le cache sled, pas d'appel HTTP supplémentaire
+    // 2nd call: bio served from the sled cache, no additional HTTP call
     let i2: serde_json::Value = http
         .get(format!("{base}/api/infos/{id}"))
         .send()
@@ -225,7 +225,7 @@ async fn infos_avec_bio_wikipedia_cachee_dans_sled() {
         "le cache sled doit éviter un nouvel appel Wikipedia"
     );
 
-    // id inconnu -> 400
+    // unknown id -> 400
     let resp = http
         .get(format!(
             "{base}/api/infos/00000000-0000-0000-0000-000000000000"

@@ -1,6 +1,6 @@
-//! Token d'accès optionnel (#97) : sans token tout est ouvert ; avec token,
-//! l'API exige un cookie de session, un Bearer ou ?access_token=, les liens
-//! de partage restent publics et le token n'est jamais renvoyé en clair.
+//! Optional access token (#97): without a token everything is open; with a token,
+//! the API requires a session cookie, a Bearer or ?access_token=, share links
+//! stay public and the token is never returned in clear text.
 
 use std::sync::Arc;
 
@@ -72,11 +72,11 @@ async fn avec_token_api_protegee_et_login() {
     let (base, _state) = spawn_server(Some("motdepasse-solide-1")).await;
     let http = reqwest::Client::new();
 
-    // API verrouillée sans auth
+    // API locked without auth
     let resp = http.get(format!("{base}/api/state")).send().await.unwrap();
     assert_eq!(resp.status(), 401);
 
-    // status public
+    // public status
     let st: serde_json::Value = http
         .get(format!("{base}/api/auth/status"))
         .send()
@@ -88,7 +88,7 @@ async fn avec_token_api_protegee_et_login() {
     assert_eq!(st["required"], true);
     assert_eq!(st["authenticated"], false);
 
-    // mauvais token -> 401
+    // wrong token -> 401
     let resp = http
         .post(format!("{base}/api/auth/login"))
         .json(&serde_json::json!({ "token": "faux" }))
@@ -97,7 +97,7 @@ async fn avec_token_api_protegee_et_login() {
         .unwrap();
     assert_eq!(resp.status(), 401);
 
-    // bon token -> 200 + cookie de session
+    // good token -> 200 + session cookie
     let resp = http
         .post(format!("{base}/api/auth/login"))
         .json(&serde_json::json!({ "token": "motdepasse-solide-1" }))
@@ -114,7 +114,7 @@ async fn avec_token_api_protegee_et_login() {
         .to_string();
     assert!(cookie.contains("auris_session="));
 
-    // cookie -> API ouverte
+    // cookie -> API open
     let resp = http
         .get(format!("{base}/api/state"))
         .header("cookie", &cookie)
@@ -123,7 +123,7 @@ async fn avec_token_api_protegee_et_login() {
         .unwrap();
     assert_eq!(resp.status(), 200);
 
-    // Bearer -> API ouverte
+    // Bearer -> API open
     let resp = http
         .get(format!("{base}/api/state"))
         .bearer_auth("motdepasse-solide-1")
@@ -132,7 +132,7 @@ async fn avec_token_api_protegee_et_login() {
         .unwrap();
     assert_eq!(resp.status(), 200);
 
-    // ?access_token= -> API ouverte (websocket navigateur)
+    // ?access_token= -> API open (browser websocket)
     let resp = http
         .get(format!("{base}/api/state?access_token=motdepasse-solide-1"))
         .send()
@@ -140,7 +140,7 @@ async fn avec_token_api_protegee_et_login() {
         .unwrap();
     assert_eq!(resp.status(), 200);
 
-    // lien de partage public : pas de 401
+    // public share link: no 401
     let resp = http
         .get(format!("{base}/api/public/shares/inexistant"))
         .send()
@@ -148,7 +148,7 @@ async fn avec_token_api_protegee_et_login() {
         .unwrap();
     assert_ne!(resp.status(), 401);
 
-    // le token n'est jamais renvoyé en clair par GET /api/settings
+    // the token is never returned in clear text by GET /api/settings
     let s: serde_json::Value = http
         .get(format!("{base}/api/settings"))
         .bearer_auth("motdepasse-solide-1")
@@ -160,7 +160,7 @@ async fn avec_token_api_protegee_et_login() {
         .unwrap();
     assert_eq!(s["system"]["access_token"], "********");
 
-    // PUT avec "********" = inchangé ; avec "" = suppression
+    // PUT with "********" = unchanged; with "" = removal
     let mut body = s.clone();
     body["system"]["access_token"] = serde_json::json!("********");
     let resp = http
@@ -189,7 +189,7 @@ async fn avec_token_api_protegee_et_login() {
         .await
         .unwrap();
     assert_eq!(resp.status(), 200);
-    // token supprimé -> plus de protection
+    // token removed -> no more protection
     let resp = http.get(format!("{base}/api/state")).send().await.unwrap();
     assert_eq!(resp.status(), 200);
 }

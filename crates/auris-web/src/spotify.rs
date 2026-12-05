@@ -1,15 +1,15 @@
-//! Spotify Connect via librespot (processus enfant) — #24.
+//! Spotify Connect via librespot (child process) — #24.
 //!
-//! Auris apparaît comme enceinte dans l'app Spotify : le flux est fourni par
-//! Spotify au client authentifié (aucun DRM contourné). Le binaire `librespot`
-//! est invoqué en processus enfant (introuvable = fonctionnalité indisponible
-//! mais l'API répond) ; sur Windows il est lancé via `cmd /C` (permet un mock
-//! `.cmd` dans le PATH pour les tests).
+//! Auris shows up as a speaker in the Spotify app: the stream is provided by
+//! Spotify to the authenticated client (no DRM circumvented). The `librespot`
+//! binary is invoked as a child process (not found = feature unavailable
+//! but the API answers); on Windows it is launched via `cmd /C` (allows a mock
+//! `.cmd` in the PATH for tests).
 //!
-//! Les événements de lecture (`--onevent`) sont relayés vers
-//! `POST /api/spotify/event` par un petit script écrit dans le data-dir : à
-//! « Playing », le moteur Auris est mis en pause pour laisser la place à
-//! Spotify (les deux ne peuvent pas sortir sur la même carte son).
+//! Playback events (`--onevent`) are relayed to
+//! `POST /api/spotify/event` by a small script written in the data-dir: on
+//! "Playing", the Auris engine is paused to make room for
+//! Spotify (both cannot output on the same sound card).
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -27,7 +27,7 @@ use crate::{ApiResult, AppState};
 
 const LOG_TAIL: usize = 200;
 
-/// État exposé à l'UI (polling `GET /api/spotify/status`).
+/// State exposed to the UI (polling `GET /api/spotify/status`).
 #[derive(Debug, Clone, Serialize)]
 pub struct SpotStatus {
     pub available: bool,
@@ -69,10 +69,10 @@ struct Inner {
     child: Option<Arc<tokio::sync::Mutex<tokio::process::Child>>>,
 }
 
-/// Hub Spotify Connect (#24).
+/// Spotify Connect hub (#24).
 pub struct SpotHub {
     inner: Mutex<Inner>,
-    /// Nom/chemin du binaire librespot (env `AURIS_LIBRESPOT_BIN` ou « librespot »).
+    /// librespot binary name/path (env `AURIS_LIBRESPOT_BIN` or "librespot").
     bin: String,
 }
 
@@ -108,7 +108,7 @@ impl SpotHub {
         f(inner.status.as_mut().unwrap())
     }
 
-    /// Démarre librespot avec les réglages `[settings.spotify]`.
+    /// Starts librespot with the `[settings.spotify]` settings.
     pub async fn start(self: &Arc<Self>, s: &AppState) -> ApiResult<SpotStatus> {
         {
             let inner = self.inner.lock().unwrap();
@@ -194,7 +194,7 @@ impl SpotHub {
         Ok(self.status())
     }
 
-    /// Arrête librespot (kill du processus).
+    /// Stops librespot (kills the process).
     pub async fn stop(&self) -> ApiResult<SpotStatus> {
         let child = { self.inner.lock().unwrap().child.take() };
         if let Some(c) = child {
@@ -212,9 +212,9 @@ impl SpotHub {
         Ok(self.status())
     }
 
-    /// Lit stdout/stderr, met à jour le log, détecte la fin du processus.
-    /// Le mutex du child n'est jamais maintenu pendant `wait()` (try_wait +
-    /// sleep) pour laisser `stop()` tuer le processus.
+    /// Reads stdout/stderr, updates the log, detects process exit.
+    /// The child mutex is never held during `wait()` (try_wait +
+    /// sleep) so that `stop()` can kill the process.
     async fn read_loop(self: &Arc<Self>, child: Arc<tokio::sync::Mutex<tokio::process::Child>>) {
         let streams = {
             let mut c = child.lock().await;
@@ -274,7 +274,7 @@ fn err(msg: impl Into<String>) -> crate::ApiError {
     crate::ApiError(auris_core::AurisError::other(msg.into()))
 }
 
-/// Tâche de lecture d'un flux (stdout ou stderr) vers le tail du log.
+/// Task reading a stream (stdout or stderr) into the log tail.
 fn spawn_reader<R: tokio::io::AsyncRead + Unpin + Send + 'static>(
     hub: Arc<SpotHub>,
     stream: R,
@@ -295,7 +295,7 @@ fn push_log(log: &mut Vec<String>, line: String) {
     }
 }
 
-/// Backend par défaut : rodio sur Windows, alsa ailleurs.
+/// Default backend: rodio on Windows, alsa elsewhere.
 fn default_backend(cfg: &SpotifySettings) -> String {
     let b = cfg.backend.trim();
     if b.is_empty() {
@@ -309,7 +309,7 @@ fn default_backend(cfg: &SpotifySettings) -> String {
     }
 }
 
-/// Nom de l'enceinte affiché dans l'app Spotify.
+/// Speaker name shown in the Spotify app.
 fn device_name(cfg: &SpotifySettings, fallback: &str) -> String {
     let n = cfg.device_name.trim();
     if n.is_empty() {
@@ -319,7 +319,7 @@ fn device_name(cfg: &SpotifySettings, fallback: &str) -> String {
     }
 }
 
-/// Construit la ligne de commande librespot (testable unitairement).
+/// Builds the librespot command line (unit-testable).
 fn build_args(
     cfg: &SpotifySettings,
     data_dir: &Path,
@@ -370,7 +370,7 @@ fn build_args(
     a
 }
 
-/// Écrit le script `--onevent` qui relaie les événements librespot vers l'API.
+/// Writes the `--onevent` script that relays librespot events to the API.
 fn write_event_script(data_dir: &Path, port: u16) -> ApiResult<PathBuf> {
     std::fs::create_dir_all(data_dir).map_err(|e| err(format!("data-dir: {e}")))?;
     let (name, content) = if cfg!(windows) {
@@ -398,7 +398,7 @@ fn write_event_script(data_dir: &Path, port: u16) -> ApiResult<PathBuf> {
     Ok(path)
 }
 
-/// Sonde `librespot --version`. Retourne (disponible, version).
+/// Probes `librespot --version`. Returns (available, version).
 fn probe_librespot(bin: &str) -> (bool, String) {
     let mut cmd = if cfg!(windows) {
         let mut c = std::process::Command::new("cmd");
@@ -418,7 +418,7 @@ fn probe_librespot(bin: &str) -> (bool, String) {
     (out.status.success(), parse_version(&text))
 }
 
-/// Extrait la version d'une sortie « librespot 0.6.0 (...) ».
+/// Extracts the version from a "librespot 0.6.0 (...)" output.
 fn parse_version(text: &str) -> String {
     for tok in text.split_whitespace() {
         if tok
@@ -458,7 +458,7 @@ pub async fn post_stop(State(s): State<AppState>) -> ApiResult<Json<SpotStatus>>
     Ok(Json(st))
 }
 
-/// Webhook appelé par le script `--onevent` de librespot à chaque événement.
+/// Webhook called by the librespot `--onevent` script on each event.
 pub async fn post_event(
     State(s): State<AppState>,
     body: Option<Json<SpotEvent>>,
@@ -479,8 +479,8 @@ pub async fn post_event(
         }
         push_log(&mut st.log, format!("event: {ev}"));
     });
-    // À « Playing », on met le moteur Auris en pause : librespot sort sur la
-    // même carte son, les deux ne peuvent pas jouer en même temps.
+    // On "Playing", we pause the Auris engine: librespot outputs on the
+    // same sound card, both cannot play at the same time.
     if ev.eq_ignore_ascii_case("playing") {
         s.engine.pause();
     }

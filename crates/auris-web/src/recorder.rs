@@ -1,13 +1,13 @@
-//! Enregistrement des webradios « comme à l'ancienne » — #101.
+//! Recording of web radios "old-school style" — #101.
 //!
-//! Une connexion dédiée est ouverte sur le flux de la radio (la lecture
-//! continue sur sa propre connexion, l'enregistrement ne la perturbe pas) ;
-//! les métadonnées ICY sont retirées du flux et l'audio est écrit dans des
-//! fichiers. À chaque changement de `StreamTitle`, le fichier courant est
-//! fermé — nommé d'après le titre — et le suivant est ouvert : un morceau =
-//! un fichier. Les enregistrements tombent dans
-//! `<source locale active>/Enregistrements radio/<nom de la radio>/` et la
-//! bibliothèque est rescannée à l'arrêt de l'enregistrement.
+//! A dedicated connection is opened on the radio stream (playback
+//! continues on its own connection, recording does not disturb it);
+//! the ICY metadata is stripped from the stream and the audio is written to
+//! files. On each `StreamTitle` change, the current file is
+//! closed — named after the title — and the next one is opened: one track =
+//! one file. Recordings land in
+//! `<active local source>/Enregistrements radio/<radio name>/` and the
+//! library is rescanned when recording stops.
 
 use std::fs::{self, File};
 use std::io::{Read, Write};
@@ -27,20 +27,20 @@ use serde::{Deserialize, Serialize};
 
 use crate::{ApiError, ApiResult, AppState};
 
-/// Sous-dossier (dans la source locale) où tombent les enregistrements.
+/// Subfolder (in the local source) where recordings land.
 pub const RECORD_SUBDIR: &str = "Enregistrements radio";
 
-/// État exposé à l'UI (`GET /api/radio/record/status`, réponses start/stop).
+/// State exposed to the UI (`GET /api/radio/record/status`, start/stop responses).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RecordStatus {
     pub recording: bool,
     pub url: Option<String>,
     pub started_at: Option<i64>,
     pub elapsed_secs: u64,
-    /// `StreamTitle` ICY du morceau en cours d'enregistrement.
+    /// ICY `StreamTitle` of the track being recorded.
     pub current_title: Option<String>,
     pub bytes_written: u64,
-    /// Noms des fichiers finalisés (dans `output_dir`).
+    /// Names of finalized files (in `output_dir`).
     pub files: Vec<String>,
     pub output_dir: Option<String>,
     pub error: Option<String>,
@@ -64,7 +64,7 @@ struct Session {
     shared: Arc<Mutex<Shared>>,
 }
 
-/// Hub d'enregistrement radio (#101) : une seule session à la fois.
+/// Radio recording hub (#101): a single session at a time.
 #[derive(Default)]
 pub struct RecorderHub {
     inner: Mutex<Option<Session>>,
@@ -108,8 +108,8 @@ impl RecorderHub {
         }
     }
 
-    /// Démarre l'enregistrement du flux `url` dans `output_dir` (thread dédié,
-    /// retour immédiat — la requête HTTP initiale se fait dans le thread).
+    /// Starts recording the `url` stream into `output_dir` (dedicated thread,
+    /// immediate return — the initial HTTP request happens in the thread).
     pub fn start(&self, url: &str, output_dir: &Path) -> Result<RecordStatus, AurisError> {
         if !auris_sources::is_http_uri(url) {
             return Err(AurisError::InvalidUri(url.to_string()));
@@ -146,8 +146,8 @@ impl RecorderHub {
         Ok(self.status())
     }
 
-    /// Arrête l'enregistrement en cours et finalise le dernier fichier.
-    /// Bloquant (joint le thread, ≤ read_timeout) : à appeler via
+    /// Stops the current recording and finalizes the last file.
+    /// Blocking (joins the thread, ≤ read_timeout): call via
     /// `tokio::task::spawn_blocking`.
     pub fn stop(&self) -> Result<RecordStatus, AurisError> {
         let mut session = self
@@ -158,9 +158,9 @@ impl RecorderHub {
             .ok_or_else(|| AurisError::Other("aucun enregistrement en cours".into()))?;
         session.stop.store(true, Ordering::SeqCst);
         if let Some(h) = session.handle.take() {
-            // joint avec timeout : un flux mort sans RST peut bloquer read()
-            // indéfiniment ; le thread est alors détaché, il s'arrêtera au
-            // prochain bloc (flag stop) ou au keepalive TCP
+            // join with timeout: a dead stream without RST can block read()
+            // indefinitely; the thread is then detached, it will stop at the
+            // next block (stop flag) or at the TCP keepalive
             let deadline = std::time::Instant::now() + Duration::from_secs(20);
             while !h.is_finished() && std::time::Instant::now() < deadline {
                 std::thread::sleep(Duration::from_millis(100));
@@ -184,7 +184,7 @@ impl RecorderHub {
     }
 }
 
-/// Fichier segment en cours d'écriture (nom temporaire, renommé à la fin).
+/// Segment file being written (temporary name, renamed at the end).
 struct SegmentFile {
     path: PathBuf,
     file: Option<File>,
@@ -203,7 +203,7 @@ impl SegmentFile {
     }
 }
 
-/// Boucle d'enregistrement : lit le flux, strippe l'ICY, découpe par titre.
+/// Recording loop: reads the stream, strips ICY, splits by title.
 fn record_stream(url: &str, out_dir: &Path, stop: &AtomicBool, shared: &Arc<Mutex<Shared>>) {
     if let Err(e) = try_record_stream(url, out_dir, stop, shared) {
         shared.lock().unwrap().error = Some(e.to_string());
@@ -220,9 +220,9 @@ fn try_record_stream(
     auris_core::check_fetch_url(url)?;
     let client = reqwest::blocking::Client::builder()
         .connect_timeout(Duration::from_secs(15))
-        // pas de timeout de lecture global (un flux live ne se termine pas) ;
-        // le keepalive TCP fait tomber un flux mort sans RST, et le flag
-        // `stop` estrelu entre deux blocs -> arrêt effectif au prochain bloc
+        // no global read timeout (a live stream never ends);
+        // the TCP keepalive drops a dead stream without RST, and the flag
+        // `stop` is re-read between two blocks -> effective stop at the next block
         .tcp_keepalive(Some(Duration::from_secs(30)))
         .user_agent(concat!("auris/", env!("CARGO_PKG_VERSION")))
         .build()
@@ -242,7 +242,7 @@ fn try_record_stream(
         .get("icy-metaint")
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.parse::<usize>().ok());
-    // sous-dossier par radio (en-tête icy-name) si présent
+    // subfolder per radio (icy-name header) if present
     let dir = match headers
         .get("icy-name")
         .and_then(|v| v.to_str().ok())
@@ -270,13 +270,13 @@ fn try_record_stream(
         match resp.read(&mut raw) {
             Ok(0) => break,
             Ok(n) => {
-                // événements ordonnés (audio / titre) : chaque octet audio est
-                // attribué au bon segment, même si un bloc contient les deux
+                // events ordered (audio / title): each audio byte is
+                // assigned to the right segment, even if a block contains both
                 enum Ev {
                     Audio(Vec<u8>),
                     Title(String),
                 }
-                // RefCell : les deux callbacks pushent dans le même journal
+                // RefCell: both callbacks push into the same journal
                 let evs = std::cell::RefCell::new(Vec::new());
                 parser.push_segments(
                     &raw[..n],
@@ -297,7 +297,7 @@ fn try_record_stream(
                         }
                         Ev::Title(t) => {
                             if segment_title.as_deref() != Some(t.as_str()) {
-                                // nouveau morceau : on ferme le segment courant
+                                // new track: we close the current segment
                                 finalize_segment(
                                     &mut segment,
                                     &dir,
@@ -325,8 +325,8 @@ fn try_record_stream(
     Ok(())
 }
 
-/// Ferme le segment courant : fichier vide -> supprimé ; sinon renommé d'après
-/// le `StreamTitle` du morceau (ou gardé tel quel) et ajouté à la liste.
+/// Closes the current segment: empty file -> deleted; otherwise renamed after
+/// the track's `StreamTitle` (or kept as-is) and added to the list.
 fn finalize_segment(
     segment: &mut SegmentFile,
     dir: &Path,
@@ -353,7 +353,7 @@ fn finalize_segment(
             .map(|s| s.to_string_lossy().to_string())
             .unwrap_or_else(|| "REC".into()),
     };
-    // unique, mais sans compter le fichier temporaire lui-même
+    // unique, but without counting the temporary file itself
     let mut final_path = dir.join(format!("{stem}.{ext}"));
     let mut n = 2;
     while final_path != tmp && final_path.exists() {
@@ -371,7 +371,7 @@ fn finalize_segment(
     }
 }
 
-/// Nettoie un `StreamTitle` pour en faire un nom de fichier.
+/// Cleans a `StreamTitle` to make a file name.
 fn sanitize_filename(name: &str) -> String {
     let cleaned: String = name
         .chars()
@@ -399,7 +399,7 @@ fn sanitize_filename(name: &str) -> String {
     s
 }
 
-/// Extension déduite du `Content-Type` du flux (défaut mp3, le plus courant).
+/// Extension deduced from the stream's `Content-Type` (default mp3, the most common).
 fn ext_from_content_type(ct: Option<&str>) -> &'static str {
     let ct = ct.unwrap_or("").to_ascii_lowercase();
     if ct.contains("mpeg") || ct.contains("mp3") {
@@ -423,7 +423,7 @@ fn ext_from_content_type(ct: Option<&str>) -> &'static str {
     }
 }
 
-/// Chemin `dir/<stem>.<ext>` unique (ajoute « (2) », « (3) »… si besoin).
+/// Unique `dir/<stem>.<ext>` path (adds " (2)", " (3)"… if needed).
 fn unique_path(dir: &Path, stem: &str, ext: &str) -> PathBuf {
     let mut candidate = dir.join(format!("{stem}.{ext}"));
     let mut n = 2;
@@ -434,7 +434,7 @@ fn unique_path(dir: &Path, stem: &str, ext: &str) -> PathBuf {
     candidate
 }
 
-/// Racine d'enregistrement = première source locale active (+ sous-dossier).
+/// Recording root = first active local source (+ subfolder).
 fn local_record_root(s: &AppState) -> Option<PathBuf> {
     s.sources
         .list()
@@ -451,7 +451,7 @@ pub struct StartBody {
     pub url: String,
 }
 
-/// `POST /api/radio/record/start` — démarre l'enregistrement d'un flux live.
+/// `POST /api/radio/record/start` — starts recording a live stream.
 pub async fn post_start(
     State(s): State<AppState>,
     Json(b): Json<StartBody>,
@@ -466,18 +466,18 @@ pub async fn post_start(
     Ok(Json(st))
 }
 
-/// `POST /api/radio/record/stop` — arrête et finalise, puis rescan bibliothèque.
+/// `POST /api/radio/record/stop` — stops and finalizes, then library rescan.
 pub async fn post_stop(State(s): State<AppState>) -> ApiResult<Json<RecordStatus>> {
     let hub = s.recorder.clone();
     let st = tokio::task::spawn_blocking(move || hub.stop())
         .await
         .map_err(|e| AurisError::other(format!("join stop: {e}")))??;
-    // les morceaux enregistrés doivent apparaître dans la bibliothèque
+    // recorded tracks must show up in the library
     let _ = s.library.scan_all();
     Ok(Json(st))
 }
 
-/// `GET /api/radio/record/status` — état courant (polling UI).
+/// `GET /api/radio/record/status` — current state (UI polling).
 pub async fn get_status(State(s): State<AppState>) -> Json<RecordStatus> {
     Json(s.recorder.status())
 }
@@ -487,10 +487,10 @@ pub struct DeleteFileQuery {
     pub uri: String,
 }
 
-/// Chemin (non encore canonisé) du fichier d'enregistrement désigné par `uri`,
-/// à partir de la racine `root` de la source locale/USB. Refuse tout ce qui
-/// n'est pas strictement sous `<root>/Enregistrements radio/` : `..`, chemins
-/// absolus, dossiers (le chemin doit désigner un fichier).
+/// Path (not yet canonicalized) of the recording file designated by `uri`,
+/// from the `root` of the local/USB source. Refuses anything not strictly
+/// under `<root>/Enregistrements radio/`: `..`, absolute paths, directories
+/// (the path must designate a file).
 fn recording_path_for(root: &Path, uri: &str) -> Result<PathBuf, AurisError> {
     let (_sid, rel) =
         auris_sources::parse_src_uri(uri).ok_or_else(|| AurisError::InvalidUri(uri.to_string()))?;
@@ -512,9 +512,9 @@ fn recording_path_for(root: &Path, uri: &str) -> Result<PathBuf, AurisError> {
     Ok(p)
 }
 
-/// Chemin (non encore canonisé) du fichier désigné par `uri` dans une source
-/// locale/USB de racine `root` (#208) : tout fichier sous `<root>/` est
-/// supprimable. Refuse `..`, chemins absolus et dossiers.
+/// Path (not yet canonicalized) of the file designated by `uri` in a
+/// local/USB source with root `root` (#208): any file under `<root>/` is
+/// deletable. Refuses `..`, absolute paths and directories.
 fn local_path_for(root: &Path, uri: &str) -> Result<PathBuf, AurisError> {
     let (_sid, rel) =
         auris_sources::parse_src_uri(uri).ok_or_else(|| AurisError::InvalidUri(uri.to_string()))?;
@@ -534,11 +534,11 @@ fn local_path_for(root: &Path, uri: &str) -> Result<PathBuf, AurisError> {
     Ok(p)
 }
 
-/// `DELETE /api/browse/file?uri=...` — supprime un fichier d'une source
-/// locale/USB (#208). Scoping strict : le chemin canonique doit rester sous la
-/// racine canonisée de la source (bloque `..`, absolus et symlinks qui sortent),
-/// et refus si l'enregistrement en cours écrit encore dans ce dossier.
-/// Rescan bibliothèque après suppression.
+/// `DELETE /api/browse/file?uri=...` — deletes a file from a local/USB source
+/// (#208). Strict scoping: the canonical path must stay under the
+/// canonicalized source root (blocks `..`, absolute paths and symlinks that
+/// exit), and refuse if the current recording still writes into that folder.
+/// Library rescan after deletion.
 pub async fn delete_local_file(
     State(s): State<AppState>,
     Query(q): Query<DeleteFileQuery>,
@@ -575,7 +575,7 @@ pub async fn delete_local_file(
     if !canon.starts_with(&root_canon) || !canon.is_file() {
         return Err(ApiError::from(AurisError::InvalidUri(q.uri.clone())));
     }
-    // Refus si la session d'enregistrement en cours écrit dans ce dossier.
+    // Refusal if the current recording session writes into that folder.
     let st = s.recorder.status();
     if st.recording
         && st
@@ -600,11 +600,11 @@ pub async fn delete_local_file(
     Ok(Json(serde_json::json!({ "removed": q.uri })))
 }
 
-/// `DELETE /api/radio/record/file?uri=...` — supprime un enregistrement radio
-/// (#184). Scoping strict : uniquement un fichier sous `Enregistrements radio/`
-/// d'une source locale/USB active (double vérification par canonicalisation,
-/// les symlinks qui sortent sont refusés), et refus si l'enregistrement en
-/// cours écrit encore dans ce dossier. Rescan bibliothèque après suppression.
+/// `DELETE /api/radio/record/file?uri=...` — deletes a radio recording
+/// (#184). Strict scoping: only a file under `Enregistrements radio/`
+/// of an active local/USB source (double check via canonicalization,
+/// outbound symlinks are refused), and refuse if the current recording still
+/// writes into that folder. Library rescan after deletion.
 pub async fn delete_file(
     State(s): State<AppState>,
     Query(q): Query<DeleteFileQuery>,
@@ -632,8 +632,8 @@ pub async fn delete_file(
         }
     };
     let path = recording_path_for(&root, &q.uri)?;
-    // Double vérification : le chemin canonique doit rester sous
-    // <racine>/<RECORD_SUBDIR> canonisé (bloque les symlinks et toute escape).
+    // Double check: the canonical path must stay under
+    // <root>/<RECORD_SUBDIR> canonicalized (blocks symlinks and any escape).
     let rec_dir = root.join(RECORD_SUBDIR).canonicalize().map_err(|e| {
         AurisError::Storage(format!("dossier « {RECORD_SUBDIR} » introuvable: {e}"))
     })?;
@@ -643,7 +643,7 @@ pub async fn delete_file(
     if !canon.starts_with(&rec_dir) || !canon.is_file() {
         return Err(ApiError::from(AurisError::InvalidUri(q.uri.clone())));
     }
-    // Refus si la session d'enregistrement en cours écrit dans ce dossier.
+    // Refusal if the current recording session writes into that folder.
     let st = s.recorder.status();
     if st.recording
         && st
@@ -677,15 +677,15 @@ mod tests {
     #[test]
     fn local_path_scoping() {
         let root = Path::new("/data/musique");
-        // tout fichier sous la racine est OK (#208)
+        // any file under the root is OK (#208)
         let p = local_path_for(root, "src://abc/musique/a.mp3").unwrap();
         assert_eq!(p, root.join("musique").join("a.mp3"));
         let p = local_path_for(root, "src://abc/Enregistrements radio/FIP/a.mp3").unwrap();
         assert_eq!(p, root.join(RECORD_SUBDIR).join("FIP").join("a.mp3"));
-        // percent-encoding décodé par parse_src_uri
+        // percent-encoding decoded by parse_src_uri
         let p = local_path_for(root, "src://abc/musique/Morceau%20Un.flac").unwrap();
         assert_eq!(p, root.join("musique").join("Morceau Un.flac"));
-        // refus : racine (dossier), .., chemin absolu
+        // refusal: root (directory), .., absolute path
         assert!(local_path_for(root, "src://abc/").is_err());
         assert!(local_path_for(root, "src://abc").is_err());
         assert!(local_path_for(root, "src://abc/../secret.txt").is_err());
@@ -695,7 +695,7 @@ mod tests {
     #[test]
     fn recording_path_scoping() {
         let root = Path::new("/data/musique");
-        // fichier valide sous Enregistrements radio/
+        // valid file under Enregistrements radio/
         let p = recording_path_for(
             root,
             "src://abc/Enregistrements radio/FIP/Artiste - Titre.mp3",
@@ -707,21 +707,21 @@ mod tests {
                 .join("FIP")
                 .join("Artiste - Titre.mp3")
         );
-        // percent-encoding décodé par parse_src_uri
+        // percent-encoding decoded by parse_src_uri
         let p = recording_path_for(root, "src://abc/Enregistrements%20radio/FIP/a.mp3").unwrap();
         assert_eq!(p, root.join(RECORD_SUBDIR).join("FIP").join("a.mp3"));
-        // refus : hors du sous-dossier enregistrements
+        // refusal: outside the recordings subfolder
         assert!(recording_path_for(root, "src://abc/musique/a.mp3").is_err());
         assert!(recording_path_for(root, "src://abc/Enregistrements radioX/a.mp3").is_err());
-        // refus : le sous-dossier lui-même (dossier, pas un fichier)
+        // refusal: the subfolder itself (directory, not a file)
         assert!(recording_path_for(root, "src://abc/Enregistrements radio/").is_err());
         assert!(recording_path_for(root, "src://abc/Enregistrements radio").is_err());
-        // refus : escape par ..
+        // refusal: escape via ..
         assert!(recording_path_for(root, "src://abc/Enregistrements radio/../secret.txt").is_err());
         assert!(
             recording_path_for(root, "src://abc/Enregistrements radio/../../etc/passwd").is_err()
         );
-        // refus : URI invalide
+        // refusal: invalid URI
         assert!(recording_path_for(root, "http://example.com/x.mp3").is_err());
     }
 
@@ -732,7 +732,7 @@ mod tests {
         fs::create_dir_all(&rec).unwrap();
         let f = rec.join("titre.mp3");
         fs::write(&f, b"RIFF").unwrap();
-        // OK : fichier existant sous le dossier canonisé
+        // OK: existing file under the canonicalized folder
         let root = tmp.clone();
         let p = recording_path_for(&root, "src://s/Enregistrements radio/Radio Test/titre.mp3")
             .unwrap();
@@ -740,7 +740,7 @@ mod tests {
         let canon = p.canonicalize().unwrap();
         assert!(canon.starts_with(&rec_dir));
         assert!(canon.is_file());
-        // un chemin qui n'existe pas ne canonise pas -> refusé au niveau handler
+        // a non-existent path does not canonicalize -> refused at handler level
         let p2 = recording_path_for(
             &root,
             "src://s/Enregistrements radio/Radio Test/inexistant.mp3",
@@ -785,21 +785,21 @@ mod tests {
         let hub = RecorderHub::new();
         let dir = std::env::temp_dir().join(format!("auris-rec-test-{}", uuid::Uuid::new_v4()));
         assert!(hub.start("src://nas/x.mp3", &dir).is_err());
-        // double start : on simule une session en cours via un flux bidon
-        // (start valide mais connexion impossible -> thread mort rapidement)
+        // double start: we simulate an ongoing session via a bogus stream
+        // (valid start but connection impossible -> thread dies quickly)
         let hub2 = RecorderHub::new();
         let r = hub2.start("http://127.0.0.1:1/x", &dir);
-        assert!(r.is_ok()); // le thread échoue en arrière-plan, la session existe
-        assert!(hub2.start("http://127.0.0.1:1/y", &dir).is_err()); // déjà en cours
+        assert!(r.is_ok()); // the thread fails in the background, the session exists
+        assert!(hub2.start("http://127.0.0.1:1/y", &dir).is_err()); // already in progress
         let st = hub2.stop().unwrap();
         assert!(!st.recording);
-        assert!(st.error.is_some()); // connexion refusée
+        assert!(st.error.is_some()); // connection refused
         let _ = fs::remove_dir_all(&dir);
     }
 
-    /// Serveur HTTP minimal qui envoie un flux ICY truqué (metaint = 16) :
-    /// 16 octets audio, bloc meta « StreamTitle='A - B'; », 16 octets audio,
-    /// bloc meta « StreamTitle='C - D'; », 16 octets audio, puis fin.
+    /// Minimal HTTP server that sends a fake ICY stream (metaint = 16):
+    /// 16 audio bytes, meta block "StreamTitle='A - B';", 16 audio bytes,
+    /// meta block "StreamTitle='C - D';", 16 audio bytes, then end.
     fn spawn_fake_icy() -> (String, JoinHandle<()>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
@@ -808,7 +808,7 @@ mod tests {
             let mut stream = stream;
             let mut req = BufReader::new(stream.try_clone().unwrap());
             let mut line = String::new();
-            // lit les en-têtes jusqu'à la ligne vide
+            // reads the headers until the empty line
             loop {
                 line.clear();
                 use std::io::BufRead;
@@ -838,8 +838,8 @@ mod tests {
             body.extend_from_slice(&[b'C'; 16]);
             let resp = "HTTP/1.1 200 OK\r\nContent-Type: audio/mpeg\r\nicy-metaint: 16\r\nicy-name: TestRadio\r\nConnection: close\r\n\r\n";
             stream.write_all(resp.as_bytes()).unwrap();
-            // envoi par petits morceaux avec pause, pour que chaque read() du
-            // recorder voie un seul bloc (audio OU meta) à la fois
+            // sent in small chunks with pauses, so that each read() of the
+            // recorder sees a single block (audio OR meta) at a time
             let mut i = 0;
             while i < body.len() {
                 let end = (i + 16).min(body.len());
@@ -848,9 +848,9 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(30));
                 i = end;
             }
-            // fermeture propre : FIN explicite puis on draine ce que le client
-            // enverrait encore, sinon le noyau peut envoyer un RST (données
-            // non lues) et le client perd la fin du flux
+            // clean close: explicit FIN then we drain what the client
+            // would still send, otherwise the kernel may send an RST (unread
+            // data) and the client loses the end of the stream
             let _ = stream.shutdown(std::net::Shutdown::Write);
             let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
             let mut sink = [0u8; 256];
@@ -870,7 +870,7 @@ mod tests {
         let hub = RecorderHub::new();
         let st = hub.start(&url, &dir).unwrap();
         assert!(st.recording);
-        // attend la fin du flux (le thread termine seul)
+        // waits for the end of the stream (the thread ends by itself)
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
         loop {
             let done = {
@@ -887,8 +887,8 @@ mod tests {
         }
         let st = hub.stop().unwrap();
         server.join().unwrap();
-        // 3 segments : le partiel initial sans titre (REC …), puis un fichier
-        // par StreamTitle (« A - B », « C - D »)
+        // 3 segments: the initial partial without title (REC …), then a file
+        // by StreamTitle ("A - B", "C - D")
         assert_eq!(
             st.files.len(),
             3,
@@ -911,7 +911,7 @@ mod tests {
             "{:?}",
             st.files
         );
-        // sous-dossier icy-name + contenu audio non vide
+        // icy-name subfolder + non-empty audio content
         let sub = dir.join("TestRadio");
         assert!(sub.is_dir());
         for f in &st.files {

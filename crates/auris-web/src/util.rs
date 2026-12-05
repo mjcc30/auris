@@ -1,7 +1,7 @@
-//! Helpers purs utilises par les handlers HTTP : encodage, content-types,
-//! echappement HTML et nommage de telechargements.
+//! Pure helpers used by the HTTP handlers: encoding, content-types,
+//! HTML escaping and download naming.
 
-/// Encodage percent-encoding minimal pour les paramètres de requête.
+/// Minimal percent-encoding for query parameters.
 pub fn urlencode(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
@@ -15,7 +15,7 @@ pub fn urlencode(s: &str) -> String {
     out
 }
 
-/// Content-Type d'une image, deviné depuis les octets magiques puis l'extension.
+/// Content-Type of an image, guessed from magic bytes then the extension.
 pub fn content_type_for_image(name: &str, bytes: &[u8]) -> &'static str {
     if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
         return "image/jpeg";
@@ -39,7 +39,7 @@ pub fn content_type_for_image(name: &str, bytes: &[u8]) -> &'static str {
     }
 }
 
-/// Nom de fichier ZIP "propre" pour l'en-tête Content-Disposition.
+/// "Clean" ZIP file name for the Content-Disposition header.
 pub fn zip_download_name(raw: &str) -> String {
     let ascii: String = raw
         .chars()
@@ -87,13 +87,13 @@ pub(crate) fn audio_content_type(uri: &str) -> &'static str {
     }
 }
 
-/// Retire les séquences d'échappement ANSI (`ESC [ ... m`) d'un texte de log.
+/// Strips ANSI escape sequences (`ESC [ ... m`) from a log text.
 pub fn strip_ansi(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut chars = s.chars();
     while let Some(c) = chars.next() {
         if c == '\x1b' {
-            // saute jusqu'à la lettre finale de la séquence CSI
+            // skip until the final letter of the CSI sequence
             for c2 in chars.by_ref() {
                 if c2.is_ascii_alphabetic() {
                     break;

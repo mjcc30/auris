@@ -1,15 +1,15 @@
-//! Instant Mix (#105) : génère une file d'attente « titres similaires » à
-//! partir d'un morceau, d'un album ou d'un artiste, jouable immédiatement.
+//! Instant Mix (#105): generates a "similar tracks" queue from
+//! a track, an album or an artist, immediately playable.
 //!
-//! Sources de similarité, par ordre de poids :
-//! - artistes similaires MusicBrainz (même tag dominant, via `artistinfo`),
-//!   quand MusicBrainz est activé ;
-//! - même artiste que la graine ;
-//! - même album que la graine ;
-//! - genres/tags communs (tags locaux, séparés par « ; »).
+//! Similarity sources, by weight order:
+//! - similar MusicBrainz artists (same dominant tag, via `artistinfo`),
+//!   when MusicBrainz is enabled;
+//! - same artist as the seed;
+//! - same album as the seed;
+//! - common genres/tags (local tags, separated by ";").
 //!
-//! Le tout depuis la **bibliothèque locale** ; tri déterministe (hash id+graine)
-//! pour rester reproductible entre deux appels.
+//! All from the **local library**; deterministic sort (hash id+seed)
+//! to stay reproducible between two calls.
 
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
@@ -27,20 +27,20 @@ const DEFAULT_LIMIT: usize = 50;
 
 #[derive(Debug, Deserialize)]
 pub struct MixBody {
-    /// « track » | « album » | « artist »
+    /// "track" | "album" | "artist"
     pub kind: String,
     pub id: String,
     pub limit: Option<usize>,
 }
 
-/// Contexte de la graine pour le scoring.
+/// Seed context for scoring.
 pub struct MixSeed {
     pub name: String,
     pub artist_key: String,
     pub album_key: Option<String>,
     pub genres: Vec<String>,
     pub exclude_track_id: Option<String>,
-    /// artistes similaires (clés minuscules), ex. via MusicBrainz
+    /// similar artists (lowercase keys), e.g. via MusicBrainz
     pub similar_artists: Vec<String>,
 }
 
@@ -52,9 +52,9 @@ fn similar_cache() -> &'static SimilarCache {
     SIMILAR_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-/// Noms (clés minuscules) des artistes similaires à `artist_name` via
-/// MusicBrainz (recherche artiste -> tag dominant -> artistes tagués).
-/// Cache mémoire 10 min ; vide si MusicBrainz est désactivé ou en échec.
+/// Names (lowercase keys) of artists similar to `artist_name` via
+/// MusicBrainz (artist search -> dominant tag -> tagged artists).
+/// 10 min memory cache; empty if MusicBrainz is disabled or failed.
 pub async fn similar_artist_names(s: &AppState, artist_name: &str) -> Vec<String> {
     if !lastfm::mb_enabled(s) {
         return Vec::new();
@@ -112,7 +112,7 @@ async fn fetch_similar(s: &AppState, artist_name: &str) -> Vec<String> {
     }
 }
 
-/// Score de similarité d'une piste avec la graine (plus c'est haut, mieux c'est).
+/// Similarity score of a track against the seed (higher = better).
 pub fn score_track(t: &Track, seed: &MixSeed) -> i64 {
     let mut score = 0i64;
     if seed.similar_artists.iter().any(|a| a == &t.artist_key) {
@@ -140,7 +140,7 @@ pub(crate) fn split_genres(g: Option<&str>) -> Vec<String> {
         .collect()
 }
 
-/// Hash déterministe (FNV) pour départager à score égal.
+/// Deterministic hash (FNV) to break ties at equal score.
 pub(crate) fn hash(id: &str, seed: &str) -> u64 {
     let mut h = 0xcbf29ce484222325u64;
     for b in id.bytes().chain(seed.bytes()) {
@@ -150,7 +150,7 @@ pub(crate) fn hash(id: &str, seed: &str) -> u64 {
     h
 }
 
-/// Classe les pistes de la bibliothèque par pertinence décroissante.
+/// Ranks the library tracks by decreasing relevance.
 pub fn rank_tracks(tracks: Vec<Track>, seed: &MixSeed, limit: usize) -> Vec<Track> {
     let mut scored: Vec<(i64, u64, Track)> = tracks
         .into_iter()
@@ -161,8 +161,8 @@ pub fn rank_tracks(tracks: Vec<Track>, seed: &MixSeed, limit: usize) -> Vec<Trac
         })
         .collect();
     scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
-    // peut renvoyer moins que `limit` (voire rien si tout est exclu) ;
-    // le repli « bibliothèque entière » est géré par l'appelant (build_mix)
+    // can return less than `limit` (or nothing if everything is excluded);
+    // the "whole library" fallback is handled by the caller (build_mix)
     scored
         .into_iter()
         .take(limit.max(1))
@@ -170,7 +170,7 @@ pub fn rank_tracks(tracks: Vec<Track>, seed: &MixSeed, limit: usize) -> Vec<Trac
         .collect()
 }
 
-/// Construit le mix : (pistes classées, artistes similaires, nom de la graine).
+/// Builds the mix: (ranked tracks, similar artists, seed name).
 pub async fn build_mix(
     s: &AppState,
     kind: &str,
@@ -178,7 +178,7 @@ pub async fn build_mix(
     limit: usize,
 ) -> ApiResult<(Vec<Track>, Vec<String>, String)> {
     let lib = &s.library;
-    // (nom affiché, artiste affiché, clé artiste, album graine, genres, piste à exclure)
+    // (display name, display artist, artist key, seed album, genres, track to exclude)
     let (seed_name, artist_display, artist_key, album_key, genres, exclude): (
         String,
         String,
@@ -251,7 +251,7 @@ pub async fn build_mix(
     let all = lib.tracks();
     let mut tracks = rank_tracks(all.clone(), &seed, limit);
     if tracks.is_empty() {
-        // repli : toute la bibliothèque, triée par hash (deterministe)
+        // fallback: the whole library, sorted by hash (deterministic)
         let mut rest: Vec<(u64, Track)> = all
             .into_iter()
             .filter(|t| Some(&t.id) != seed.exclude_track_id.as_ref())
@@ -334,10 +334,10 @@ mod tests {
     #[test]
     fn score_pondere_artiste_similaire_album_genre() {
         let s = seed();
-        let similar = tr("t3", "Justice", "Cross", None); // artiste similaire MB : 80
-        let same_artist = tr("t2", "Daft Punk", "Autre album", None); // même artiste : 50
-        let same_album = tr("t4", "Daft Punk", "Discovery", None); // + album graine : 50 + 40
-        let genre_only = tr("t6", "Quelqu'un", "X", Some("Electronic")); // genre commun : 10
+        let similar = tr("t3", "Justice", "Cross", None); // similar MB artist: 80
+        let same_artist = tr("t2", "Daft Punk", "Autre album", None); // same artist: 50
+        let same_album = tr("t4", "Daft Punk", "Discovery", None); // + seed album: 50 + 40
+        let genre_only = tr("t6", "Quelqu'un", "X", Some("Electronic")); // common genre: 10
         let unrelated = tr("t5", "Metallica", "Black", Some("Metal")); // 0
         assert!(score_track(&similar, &s) > score_track(&same_artist, &s));
         assert!(score_track(&same_artist, &s) > score_track(&unrelated, &s));
@@ -349,16 +349,16 @@ mod tests {
     fn rank_exclut_la_graine_et_trie() {
         let s = seed();
         let tracks = vec![
-            tr("t1", "Daft Punk", "Discovery", Some("Electronic")), // la graine : exclue
+            tr("t1", "Daft Punk", "Discovery", Some("Electronic")), // the seed: excluded
             tr("t5", "Metallica", "Black", Some("Metal")),
-            tr("t3", "Justice", "Cross", Some("Electronic")), // similaire + genre : 90
-            tr("t2", "Daft Punk", "Discovery", Some("Electronic; House")), // artiste+album+genres : 110
+            tr("t3", "Justice", "Cross", Some("Electronic")), // similar + genre: 90
+            tr("t2", "Daft Punk", "Discovery", Some("Electronic; House")), // artist+album+genres: 110
         ];
         let out = rank_tracks(tracks, &s, 10);
         assert_eq!(out.len(), 3);
         assert!(!out.iter().any(|t| t.id == "t1"));
-        assert_eq!(out[0].id, "t2"); // même artiste + album + genres en tête
-        assert_eq!(out[1].id, "t3"); // artiste similaire ensuite
+        assert_eq!(out[0].id, "t2"); // same artist + album + genres on top
+        assert_eq!(out[1].id, "t3"); // similar artist next
         assert_eq!(out[2].id, "t5");
     }
 

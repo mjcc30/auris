@@ -1,15 +1,15 @@
-//! Page artiste enrichie façon Roon (#102) :
-//! - MusicBrainz (gratuit, rate-limit 1 req/s côté `lastfm::MbClient`) : MBID,
-//!   fiche artiste (tags, note communautaire, relations dont Wikipedia),
-//!   discographie (release-groups + pochettes Cover Art Archive), artistes
-//!   similaires (artistes partageant le tag dominant) ;
-//! - bio + image Wikipedia (cache sled `bio_get`/`bio_set` partagé avec
-//!   `/api/infos`) ;
-//! - galerie : image Deezer + image Wikipedia + pochettes CAA des albums MB.
+//! Roon-style enriched artist page (#102):
+//! - MusicBrainz (free, rate-limit 1 req/s on the `lastfm::MbClient` side): MBID,
+//!   artist info (tags, community rating, relations incl. Wikipedia),
+//!   discography (release-groups + Cover Art Archive covers), artists
+//!   similar (artists sharing the dominant tag);
+//! - bio + Wikipedia image (sled cache `bio_get`/`bio_set` shared with
+//!   `/api/infos`);
+//! - gallery: Deezer image + Wikipedia image + CAA covers of MB albums.
 //!
-//! Réponses mises en cache en mémoire 10 min (négatifs inclus), clé = nom
-//! d'artiste normalisé. Si MusicBrainz est désactivé dans les réglages, on
-//! renvoie quand même bio + images.
+//! Responses cached in memory for 10 min (negatives included), key = name
+//! of normalized artist. If MusicBrainz is disabled in settings, we
+//! still return bio + images.
 
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
@@ -25,7 +25,7 @@ use auris_core::AurisError;
 use crate::{lastfm, ApiResult, AppState};
 
 const TTL_SECS: i64 = 600;
-/// Nombre de pochettes CAA proposées dans la galerie.
+/// Number of CAA covers offered in the gallery.
 const GALLERY_CAA: usize = 6;
 
 static CACHE: OnceLock<Mutex<HashMap<String, (i64, Value)>>> = OnceLock::new();
@@ -87,7 +87,7 @@ pub async fn get_artist_info(
             if let Ok(fiche) = mb.client.artist(&mbid).await {
                 if !fiche.is_null() {
                     let sum = summarize_artist(&fiche);
-                    // tag dominant -> artistes similaires
+                    // dominant tag -> similar artists
                     if let Some(tag) = sum
                         .get("tags")
                         .and_then(|t| t.get(0))
@@ -112,7 +112,7 @@ pub async fn get_artist_info(
         }
     }
 
-    // --- bio + image Wikipedia (cache sled partagé avec /api/infos) ---
+    // --- bio + Wikipedia image (sled cache shared with /api/infos) ---
     let bio_key = artist.name.to_lowercase();
     let (bio, bio_image) = match s.library.bio_get(&bio_key) {
         Some(b) => (Some(b), None),
@@ -136,7 +136,7 @@ pub async fn get_artist_info(
         info["bio_image"] = json!(img);
     }
 
-    // --- galerie : Deezer + Wikipedia + pochettes CAA des release-groups ---
+    // --- gallery: Deezer + Wikipedia + CAA covers of release-groups ---
     let mut images: Vec<String> = Vec::new();
     if let Some(u) = crate::artwork::artist_image_url(&artist.name).await {
         images.push(u);
@@ -160,7 +160,7 @@ pub async fn get_artist_info(
     Ok(Json(info))
 }
 
-/// Résumé Wikipedia (fr puis en) : (extrait, image originale si présente).
+/// Wikipedia summary (fr then en): (excerpt, original image if present).
 async fn wikipedia_summary(s: &AppState, name: &str) -> Option<(String, Option<String>)> {
     let enc = lastfm::urlencode(name);
     for lang in ["fr", "en"] {
@@ -191,8 +191,8 @@ async fn wikipedia_summary(s: &AppState, name: &str) -> Option<(String, Option<S
     None
 }
 
-/// Choisit le meilleur artiste d'une recherche MB par nom (correspondance
-/// normalisée d'abord, sinon premier résultat avec son score).
+/// Picks the best artist from an MB name search (normalized match
+/// first, otherwise first result with its score).
 pub fn pick_artist(search: &Value, name: &str) -> Option<(String, f64)> {
     let arr = search.get("artists")?.as_array()?;
     let want = norm(name);
@@ -207,7 +207,7 @@ pub fn pick_artist(search: &Value, name: &str) -> Option<(String, f64)> {
     Some((mbid, score))
 }
 
-/// Fiche artiste « propre » extraite de la réponse WS2 `/artist/{mbid}`.
+/// Clean artist record extracted from the WS2 `/artist/{mbid}` response.
 pub fn summarize_artist(v: &Value) -> Value {
     if v.is_null() {
         return Value::Null;
@@ -283,7 +283,7 @@ pub fn summarize_artist(v: &Value) -> Value {
     })
 }
 
-/// Release-groups -> liste propre, avec pochette Cover Art Archive (front-250).
+/// Release-groups -> clean list, with Cover Art Archive cover (front-250).
 pub fn summarize_release_groups(v: &Value) -> Vec<Value> {
     let Some(arr) = v.get("release-groups").and_then(|r| r.as_array()) else {
         return Vec::new();
@@ -298,7 +298,7 @@ pub fn summarize_release_groups(v: &Value) -> Vec<Value> {
                 "date": rg.get("first-release-date").cloned().unwrap_or(Value::Null),
                 "primary_type": rg.get("primary-type").cloned().unwrap_or(Value::Null),
                 "secondary_types": rg.get("secondary-types").cloned().unwrap_or(json!([])),
-                // 404 si pas de pochette : l'UI a son fallback (Deezer / icône)
+                // 404 if no cover: the UI has its fallback (Deezer / icon)
                 "cover": format!("https://coverartarchive.org/release-group/{mbid}/front-250"),
             }))
         })
@@ -309,11 +309,11 @@ pub fn summarize_release_groups(v: &Value) -> Vec<Value> {
             .unwrap_or("")
             .to_string()
     });
-    out.reverse(); // plus récent d'abord
+    out.reverse(); // most recent first
     out
 }
 
-/// Artistes d'une recherche par tag -> {name, mbid, score}, soi-même exclu.
+/// Artists from a tag search -> {name, mbid, score}, self excluded.
 pub fn summarize_similar(v: &Value, exclude: &str) -> Vec<Value> {
     let Some(arr) = v.get("artists").and_then(|a| a.as_array()) else {
         return Vec::new();
@@ -345,7 +345,7 @@ mod tests {
             { "id": "2", "name": "2Pac", "score": 90 }
         ]});
         assert_eq!(pick_artist(&body, "2pac").map(|x| x.0), Some("2".into()));
-        // sans correspondance exacte : premier résultat
+        // no exact match: first result
         assert_eq!(pick_artist(&body, "pac").map(|x| x.0), Some("1".into()));
         assert_eq!(pick_artist(&json!({}), "x"), None);
     }
@@ -382,7 +382,7 @@ mod tests {
         assert_eq!(s["tags"][0], json!({ "name": "electronic", "count": 42 }));
         assert_eq!(s["rating"], 4.5);
         assert_eq!(s["rating_count"], 12);
-        // seules les relations url sont gardées
+        // only url relations are kept
         assert_eq!(s["urls"].as_array().unwrap().len(), 2);
         assert_eq!(s["wikipedia"], "https://fr.wikipedia.org/wiki/Daft_Punk");
         assert_eq!(s["url"], "https://musicbrainz.org/artist/mbid-1");
@@ -398,7 +398,7 @@ mod tests {
         ]});
         let out = summarize_release_groups(&v);
         assert_eq!(out.len(), 2);
-        assert_eq!(out[0]["title"], "New"); // plus récent d'abord
+        assert_eq!(out[0]["title"], "New"); // most recent first
         assert_eq!(
             out[0]["cover"],
             "https://coverartarchive.org/release-group/b/front-250"

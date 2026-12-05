@@ -1,14 +1,14 @@
-//! Téléchargements offline — #116.
+//! Offline downloads — #116.
 //!
-//! Copie un morceau d'une source distante (Internet Archive, Jamendo, Deezer
-//! 30 s, YouTube/yt-dlp, SMB, HTTP…) vers le sous-dossier « Téléchargements »
-//! de la première source locale, puis rescan de la bibliothèque : le morceau
-//! devient rejouable hors-ligne. Les métadonnées embarquées sont conservées
-//! (copie d'octets) et le nom de fichier vient des métadonnées de la piste.
+//! Copies a track from a remote source (Internet Archive, Jamendo, Deezer
+//! 30 s, YouTube/yt-dlp, SMB, HTTP…) to the "Downloads" subfolder
+//! of the first local source, then library rescan: the track
+//! becomes playable offline. Embedded metadata is preserved
+//! (byte copy) and the file name comes from the track metadata.
 //!
-//! Les jobs sont persistés dans `<data-dir>/downloads.json` et repris au
-//! redémarrage (un job `active` retombe en `queued`, le fichier `.part` est
-//! repris en append). Un seul téléchargement à la fois, progression en polling
+//! Jobs are persisted in `<data-dir>/downloads.json` and resumed on
+//! restart (an `active` job falls back to `queued`, the `.part` file is
+//! resumed in append mode). One download at a time, progress via polling
 //! via `GET /api/downloads`.
 
 use std::collections::HashSet;
@@ -26,9 +26,9 @@ use tokio::sync::Notify;
 
 use crate::{ApiResult, AppState};
 
-/// Sous-dossier « Téléchargements » créé dans la première source locale.
+/// "Downloads" subfolder created in the first local source.
 pub const DOWNLOADS_SUBDIR: &str = "Téléchargements";
-/// Taille des blocs de copie.
+/// Copy block size.
 const CHUNK: usize = 256 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -74,7 +74,7 @@ struct Persisted {
     jobs: Vec<DownloadJob>,
 }
 
-/// Hub des téléchargements : état partagé + persistance + signaux pause/cancel.
+/// Download hub: shared state + persistence + pause/cancel signals.
 pub struct DownloadsHub {
     state: Arc<Mutex<Persisted>>,
     notify: Arc<Notify>,
@@ -110,7 +110,7 @@ impl DownloadsHub {
         self.state.lock().unwrap().jobs.clone()
     }
 
-    /// Passe les jobs `active` (crash/redémarrage) en `queued` pour reprise.
+    /// Moves `active` jobs (crash/restart) to `queued` for resumption.
     pub fn reset_active_to_queued(&self) {
         let mut s = self.state.lock().unwrap();
         for j in s.jobs.iter_mut() {
@@ -141,7 +141,7 @@ impl DownloadsHub {
         self.save();
     }
 
-    /// Ajoute un job. Erreur si un job actif/queued/done existe déjà pour cet uri.
+    /// Adds a job. Error if an active/queued/done job already exists for this uri.
     pub fn enqueue(&self, job: DownloadJob) -> Result<DownloadJob, AurisError> {
         let mut s = self.state.lock().unwrap();
         if s.jobs.iter().any(|j| {
@@ -260,7 +260,7 @@ impl DownloadsHub {
     }
 }
 
-/// Racine « Téléchargements » : première source locale active + sous-dossier.
+/// "Downloads" root: first active local source + subfolder.
 pub fn local_downloads_root(s: &AppState) -> Option<PathBuf> {
     s.sources.list().iter().find_map(|src| {
         if !src.enabled {
@@ -278,7 +278,7 @@ pub fn local_downloads_root(s: &AppState) -> Option<PathBuf> {
     })
 }
 
-/// Construit un nom de fichier sûr à partir des métadonnées + extension de l'uri.
+/// Builds a safe file name from metadata + uri extension.
 pub fn sanitize_file_name(artist: &str, title: &str, uri: &str) -> String {
     let ext = uri
         .split(['?', '#'])
@@ -328,11 +328,11 @@ pub fn sanitize_file_name(artist: &str, title: &str, uri: &str) -> String {
     }
 }
 
-/// Joint un nom de fichier sous `root` en refusant toute traversée de
-/// répertoires (séparateurs, `..`) — le nom peut venir de l'URL ou du JSON
-/// persisté (downloads.json).
+/// Joins a file name under `root`, refusing any directory traversal
+/// (separators, `..`) — the name may come from the URL or persisted JSON
+/// (downloads.json).
 fn safe_join(root: &Path, name: &str) -> Option<PathBuf> {
-    // rejet explicite cross-platform : Windows traite '' comme séparateur
+    // explicit cross-platform rejection: Windows treats '\\' as a separator
     if name.contains(char::from(92)) {
         return None;
     }
@@ -344,7 +344,7 @@ fn safe_join(root: &Path, name: &str) -> Option<PathBuf> {
     }
 }
 
-/// Tâche de fond : traite la file (un job à la fois), reprise au redémarrage.
+/// Background task: processes the queue (one job at a time), resumed on restart.
 pub fn spawn_worker(state: AppState, hub: Arc<DownloadsHub>) {
     tokio::spawn(async move {
         hub.reset_active_to_queued();
@@ -353,7 +353,7 @@ pub fn spawn_worker(state: AppState, hub: Arc<DownloadsHub>) {
                 hub.notify.notified().await;
                 continue;
             };
-            // re-vérifie l'annulation entre deux jobs
+            // re-check cancellation between two jobs
             if hub.cancel.lock().unwrap().contains(&job.id) {
                 hub.update(&job.id, |j| {
                     j.status = JobStatus::Cancelled;
@@ -472,7 +472,7 @@ async fn run_job(state: &AppState, hub: &DownloadsHub, job: &DownloadJob, root: 
         }
         out.flush().map_err(|e| format!("flush: {e}"))?;
         drop(out);
-        // nom final sans collision
+        // final name without collision
         let mut final_path = safe_join(&root, &file_name).ok_or("nom de fichier invalide")?;
         let mut n = 1;
         while final_path.exists() {
@@ -505,7 +505,7 @@ async fn run_job(state: &AppState, hub: &DownloadsHub, job: &DownloadJob, root: 
     match res {
         Ok(Ok(path)) => {
             tracing::info!("téléchargement terminé: {}", path.display());
-            // rescan bibliothèque pour ingérer le fichier (#116)
+            // rescan library to ingest the file (#116)
             let lib = state.library.clone();
             let _ = tokio::task::spawn_blocking(move || lib.scan_all()).await;
         }
@@ -541,7 +541,7 @@ pub struct EnqueueBody {
     pub uri: String,
 }
 
-/// `POST /api/downloads` {uri} — met un morceau en file de téléchargement (#116).
+/// `POST /api/downloads` {uri} — enqueues a track for download (#116).
 pub async fn post_enqueue(
     State(s): State<AppState>,
     Json(b): Json<EnqueueBody>,
@@ -550,7 +550,7 @@ pub async fn post_enqueue(
     if uri.is_empty() {
         return Err(AurisError::other("uri requis").into());
     }
-    // métadonnées : bibliothèque si la piste y est, sinon stat de la source
+    // metadata: library if the track is there, otherwise source stat
     let (title, artist, album, source_id) = match s.library.get_by_uri(&uri) {
         Some(t) => (t.title, t.artist, t.album, t.source_id),
         None => {
@@ -589,7 +589,7 @@ pub async fn post_enqueue(
     Ok(Json(job))
 }
 
-/// `GET /api/downloads` — liste des jobs (polling UI, avec progression).
+/// `GET /api/downloads` — job list (UI polling, with progress).
 pub async fn get_list(State(s): State<AppState>) -> Json<Value> {
     let jobs = s.downloads.list();
     let v: Vec<Value> = jobs
@@ -630,7 +630,7 @@ pub async fn post_action(
     Ok(Json(serde_json::json!({ "ok": true, "job": job })))
 }
 
-/// `DELETE /api/downloads/{id}` — supprime le job (et le fichier téléchargé si terminé).
+/// `DELETE /api/downloads/{id}` — deletes the job (and the downloaded file if finished).
 pub async fn delete_job(
     State(s): State<AppState>,
     AxumPath(id): AxumPath<String>,
@@ -651,7 +651,7 @@ pub async fn delete_job(
     Ok(Json(serde_json::json!({ "ok": true })))
 }
 
-/// Extrait les métadonnées d'une piste pour le nom de fichier (test).
+/// Extracts a track's metadata for the file name (test).
 pub fn job_from_track(t: &Track) -> DownloadJob {
     DownloadJob {
         id: uuid::Uuid::new_v4().to_string(),
@@ -746,27 +746,27 @@ mod tests {
             finished_at: None,
         };
         hub.enqueue(mk("http://x/1.mp3")).unwrap();
-        // doublon même uri → erreur
+        // duplicate same uri -> error
         assert!(hub.enqueue(mk("http://x/1.mp3")).is_err());
-        // uri différent → ok
+        // different uri -> ok
         let j2 = hub.enqueue(mk("http://x/2.mp3")).unwrap();
         assert_eq!(hub.list().len(), 2);
-        // pause d'un job queued
+        // pause a queued job
         hub.pause(&j2.id).unwrap();
         assert_eq!(hub.find(&j2.id).unwrap().status, JobStatus::Paused);
         // resume
         hub.resume(&j2.id).unwrap();
         assert_eq!(hub.find(&j2.id).unwrap().status, JobStatus::Queued);
-        // cancel d'un job queued
+        // cancel a queued job
         hub.cancel(&j2.id).unwrap();
         assert_eq!(hub.find(&j2.id).unwrap().status, JobStatus::Cancelled);
-        // retry d'un job annulé
+        // retry a cancelled job
         hub.retry(&j2.id).unwrap();
         assert_eq!(hub.find(&j2.id).unwrap().status, JobStatus::Queued);
         // remove
         hub.remove(&j2.id).unwrap();
         assert_eq!(hub.list().len(), 1);
-        // persistance : un nouveau hub relit le fichier
+        // persistence: a new hub re-reads the file
         let hub2 = DownloadsHub::new(&dir);
         assert_eq!(hub2.list().len(), 1);
         // reset active -> queued

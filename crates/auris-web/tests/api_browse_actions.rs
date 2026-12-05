@@ -1,5 +1,5 @@
-//! Tests d'intégration: Parcourir façon Volumio — filtrage des non-audio,
-//! lecture récursive d'un dossier, « Lire ensuite », ajout à une playlist.
+//! Integration tests: Browse Volumio-style — non-audio filtering,
+//! recursive folder playback, "Play next", add to a playlist.
 
 use std::sync::Arc;
 
@@ -47,7 +47,7 @@ fn unique_tmp(tag: &str) -> std::path::PathBuf {
     std::env::temp_dir().join(format!("auris-{tag}-{}-{nanos}-{n}", std::process::id()))
 }
 
-/// Dossier racine avec a.wav + notes.txt (non audio) + sous-dossier sub/ (b.wav).
+/// Root folder with a.wav + notes.txt (non-audio) + sub/ subfolder (b.wav).
 async fn spawn_server() -> (String, std::path::PathBuf, Source) {
     let root = unique_tmp("browseact");
     let music = root.join("music");
@@ -96,7 +96,7 @@ async fn browse_filtre_les_non_audio_mais_garde_dossiers() {
         .unwrap();
     let arr = entries.as_array().unwrap();
     let names: Vec<&str> = arr.iter().map(|e| e["name"].as_str().unwrap()).collect();
-    // notes.txt absent, dossier sub + fichiers audio présents
+    // notes.txt absent, sub folder + audio files present
     assert!(
         !names.contains(&"notes.txt"),
         "fichier non audio visible: {names:?}"
@@ -107,7 +107,7 @@ async fn browse_filtre_les_non_audio_mais_garde_dossiers() {
         .iter()
         .all(|e| e["is_dir"].as_bool().unwrap() || e["is_audio"].as_bool().unwrap()));
 
-    // le sous-dossier ne montre que b.wav (cover.jpg caché)
+    // the sub folder only shows b.wav (cover.jpg hidden)
     let entries: serde_json::Value = http
         .get(format!("{base}/api/browse"))
         .query(&[("uri", format!("src://{}/sub", src.id))])
@@ -129,7 +129,7 @@ async fn play_dossier_recursif_remplit_la_file() {
     let (base, root, src) = spawn_server().await;
     let http = reqwest::Client::new();
 
-    // « Tout lire » sur la racine: a.wav + c.wav + sub/b.wav (récursif)
+    // "Play all" on the root: a.wav + c.wav + sub/b.wav (recursive)
     http.post(format!("{base}/api/player/play"))
         .json(&serde_json::json!({ "uri": format!("src://{}/", src.id) }))
         .send()
@@ -137,7 +137,7 @@ async fn play_dossier_recursif_remplit_la_file() {
         .unwrap()
         .error_for_status()
         .unwrap();
-    // la commande est asynchrone: on attend que la file soit remplie
+    // the command is asynchronous: we wait until the queue is filled
     let mut q: Vec<serde_json::Value> = Vec::new();
     for _ in 0..100 {
         let st: serde_json::Value = http
@@ -159,7 +159,7 @@ async fn play_dossier_recursif_remplit_la_file() {
         .iter()
         .any(|t| t["uri"].as_str().unwrap().ends_with("sub/b.wav")));
 
-    // « Lire ensuite » insère juste après la piste en cours (index 0 -> position 1)
+    // "Play next" inserts right after the current track (index 0 -> position 1)
     http.post(format!("{base}/api/queue/add-next"))
         .json(&serde_json::json!({ "uri": format!("src://{}/c.wav", src.id) }))
         .send()
@@ -197,7 +197,7 @@ async fn playlist_add_uri_et_creation_depuis_uri() {
     let (base, root, src) = spawn_server().await;
     let http = reqwest::Client::new();
 
-    // création de playlist directement depuis un dossier (récursif)
+    // playlist creation directly from a folder (recursive)
     let p: serde_json::Value = http
         .post(format!("{base}/api/playlists"))
         .json(&serde_json::json!({ "name": "Dossier", "uri": format!("src://{}/", src.id) }))
@@ -211,7 +211,7 @@ async fn playlist_add_uri_et_creation_depuis_uri() {
     assert_eq!(p["track_ids"].as_array().unwrap().len(), 3);
     let pid = p["id"].as_str().unwrap().to_string();
 
-    // ajout d'un fichier à la playlist existante
+    // adding a file to the existing playlist
     let r: serde_json::Value = http
         .post(format!("{base}/api/playlists/{pid}/add"))
         .json(&serde_json::json!({ "uri": format!("src://{}/c.wav", src.id) }))
@@ -221,7 +221,7 @@ async fn playlist_add_uri_et_creation_depuis_uri() {
         .json()
         .await
         .unwrap();
-    // c.wav était déjà dans le dossier: pas de doublon, added compte les ids envoyés
+    // c.wav was already in the folder: no duplicate, added counts the sent ids
     assert_eq!(r["added"], 1);
     let detail: serde_json::Value = http
         .get(format!("{base}/api/playlists/{pid}"))
@@ -231,11 +231,11 @@ async fn playlist_add_uri_et_creation_depuis_uri() {
         .json()
         .await
         .unwrap();
-    // 3 pistes uniques malgré l'ajout d'un doublon
+    // 3 unique tracks despite the duplicate add
     assert_eq!(detail["playlist"]["track_ids"].as_array().unwrap().len(), 3);
     assert_eq!(detail["tracks"].as_array().unwrap().len(), 3);
 
-    // playlist inconnue -> 4xx
+    // unknown playlist -> 4xx
     let resp = http
         .post(format!("{base}/api/playlists/nope/add"))
         .json(&serde_json::json!({ "uri": format!("src://{}/a.wav", src.id) }))
@@ -247,9 +247,9 @@ async fn playlist_add_uri_et_creation_depuis_uri() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// #145 — « queue/add » avec `title` : le nom affiché vient de l'UI (nom de
-/// l'entrée « Parcourir »), pas du dernier segment de l'URI (ex. « 82715364 »
-/// pour une piste Deezer). Sans `title`, repli sur le segment d'URI.
+/// #145 — "queue/add" with `title`: the displayed name comes from the UI (name of
+/// the "Browse" entry), not from the last URI segment (e.g. "82715364"
+/// for a Deezer track). Without `title`, fallback to the URI segment.
 #[tokio::test]
 async fn queue_add_title_fourni_garde_le_nom_145() {
     let (base, root, src) = spawn_server().await;
