@@ -1,5 +1,5 @@
-//! Bibliotheque musicale: index persistant (sled), scan des sources,
-//! agregation albums/artistes, recherche plein texte simple, pochettes.
+//! Music library: persistent index (sled), source scanning,
+//! album/artist aggregation, simple full-text search, covers.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -13,7 +13,7 @@ use auris_core::{
 use auris_player::probe_meta_with_path;
 use auris_sources::{make_uri, SourcesManager};
 
-/// Etat d'un scan en cours (expose a l'UI).
+/// Status of an ongoing scan (exposed to the UI).
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, Default)]
 pub struct ScanStatus {
     pub running: bool,
@@ -43,18 +43,18 @@ const TREE_HISTORY: &str = "history";
 const HISTORY_KEY: &str = "all";
 const TREE_SKIPS: &str = "skips";
 const SKIPS_KEY: &str = "all";
-/// Skips enregistrés : nombre max d'entrées conservées (#120).
+/// Recorded skips: max number of entries kept (#120).
 const SKIPS_CAP: usize = 500;
-/// Historique d'écoute : nombre max d'entrées conservées (#69).
+/// Playback history: max number of entries kept (#69).
 const HISTORY_CAP: usize = 500;
 const TREE_PINS: &str = "pins";
 const PINS_KEY: &str = "all";
-/// Loudness intégrée (LUFS) mesurée par piste, mise en cache (#37).
+/// Integrated loudness (LUFS) measured per track, cached (#37).
 const TREE_LUFS: &str = "lufs";
 
-/// Mémoïsation des listes agrégées : évite de relire/trier/décoder tout l'index
-/// sled à chaque requête UI (16 k pistes = plusieurs dizaines de ms, ressenti comme
-/// un chargement long à chaque navigation). Invalide sur toute mutation.
+/// Memoization of aggregated lists: avoids re-reading/sorting/decoding the whole index
+/// sled on every UI request (16k tracks = several tens of ms, felt as
+/// a long load on every navigation). Invalidated on any mutation.
 #[derive(Default)]
 struct Memos {
     tracks: Option<(std::time::Instant, Arc<Vec<Track>>)>,
@@ -82,13 +82,13 @@ fn enc<T: serde::Serialize>(v: &T) -> Result<Vec<u8>> {
 fn dec<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T> {
     serde_json::from_slice(bytes).map_err(|e| AurisError::Storage(e.to_string()))
 }
-/// Conversion des erreurs sled vers AurisError.
+/// Conversion of sled errors into AurisError.
 fn se(e: sled::Error) -> AurisError {
     AurisError::Storage(e.to_string())
 }
 
 impl Library {
-    /// Ouvre (ou cree) la bibliotheque dans `data_dir/library`.
+    /// Opens (or creates) the library in `data_dir/library`.
     pub fn open(data_dir: &Path, sources: Arc<SourcesManager>) -> Result<Self> {
         let path = data_dir.join("library");
         let db = sled::open(path).map_err(|e| AurisError::Storage(e.to_string()))?;
@@ -119,7 +119,7 @@ impl Library {
         })
     }
 
-    /// Invalide tous les mémo (mutation de l'index : upsert, scan, purge…).
+    /// Invalidates all memos (index mutation: upsert, scan, purge…).
     pub fn invalidate(&self) {
         *self.memo.lock().unwrap() = Memos::default();
     }
@@ -136,7 +136,7 @@ impl Library {
         self.scan_status.lock().unwrap().clone()
     }
 
-    /// Lance un scan en arriere-plan pour une source. Retourne immediatement.
+    /// Launches a background scan for one source. Returns immediately.
     pub fn scan_source(&self, source_id: &str) -> Result<()> {
         {
             let mut st = self.scan_status.lock().unwrap();
@@ -178,7 +178,7 @@ impl Library {
         Ok(())
     }
 
-    /// Lance un scan de toutes les sources actives, enchainees une par une.
+    /// Launches a scan of all active sources, chained one by one.
     pub fn scan_all(&self) -> Result<()> {
         {
             let mut st = self.scan_status.lock().unwrap();
@@ -249,7 +249,7 @@ impl Library {
             .and_then(|v| dec::<Track>(&v).ok())
     }
 
-    // ---------- lectures ----------
+    // ---------- reads ----------
 
     pub fn track_count(&self) -> usize {
         self.tree(TREE_TRACKS).len()
@@ -286,9 +286,9 @@ impl Library {
         arc.as_ref().clone()
     }
 
-    /// Page de pistes (filtres genre/décennie + sous-chaîne q sur titre/artiste/album),
-    /// avec le total avant pagination — pour un onglet « Titres » rapide même avec
-    /// des dizaines de milliers de pistes (#89).
+    /// Track page (genre/decade filters + q substring on title/artist/album),
+    /// with the total before pagination — for a fast "Tracks" tab even with
+    /// tens of thousands of tracks (#89).
     pub fn tracks_page(
         &self,
         genre: Option<&str>,
@@ -326,8 +326,8 @@ impl Library {
             .and_then(|v| dec::<Track>(&v).ok())
     }
 
-    /// Insere ou remplace une piste dans l'index (idempotent par id et par URI).
-    /// Utilise pour les pistes jouees hors scan (dossier parcouru directement).
+    /// Inserts or replaces a track in the index (idempotent by id and by URI).
+    /// Used for tracks played outside a scan (folder browsed directly).
     pub fn upsert_track(&self, t: &Track) -> Result<()> {
         self.tree(TREE_TRACKS)
             .insert(t.id.as_bytes(), enc(t)?)
@@ -355,11 +355,11 @@ impl Library {
             .collect()
     }
 
-    /// Recherche groupée par type, façon Nova (#71) : pistes, albums, artistes, playlists.
-    /// `source_id` restreint la recherche à une source (albums/artistes/playlists filtrés
-    /// en conséquence). Chaque groupe est plafonné à `SEARCH_CAP` items, `total` garde le
-    /// vrai compte. Classement sémantique embarqué (#38) : BM25-lite pondéré par champ,
-    /// expansion par synonymes/humeurs, correspondance floue par trigrammes.
+    /// Search grouped by type, Nova-style (#71): tracks, albums, artists, playlists.
+    /// `source_id` restricts the search to one source (albums/artists/playlists filtered
+    /// accordingly). Each group is capped at `SEARCH_CAP` items, `total` keeps the
+    /// true count. Embedded semantic ranking (#38): field-weighted BM25-lite,
+    /// synonym/mood expansion, fuzzy matching by trigrams.
     pub fn search_grouped(&self, q: &str, source_id: Option<&str>) -> SearchResults {
         let src = source_id.map(str::trim).filter(|s| !s.is_empty());
         let terms = auris_core::search_semantic::query_terms(q);
@@ -380,7 +380,7 @@ impl Library {
                     t.clone(),
                 )
             })
-            .filter(|(s, _)| *s > 0.0 || terms.is_empty()) // q vide = tout, comme avant #38
+            .filter(|(s, _)| *s > 0.0 || terms.is_empty()) // empty q = everything, as before #38
             .collect();
         scored.sort_by(|a, b| {
             b.0.partial_cmp(&a.0)
@@ -389,7 +389,7 @@ impl Library {
         });
         let tracks: Vec<Track> = scored.into_iter().map(|(_, t)| t).collect();
 
-        // Clés des albums/artistes présents dans la source filtrée (toutes les pistes).
+        // Keys of the albums/artists present in the filtered source (all tracks).
         let src_album_keys: std::collections::HashSet<&str> = all
             .iter()
             .filter(|t| src.map(|s| t.source_id == s).unwrap_or(true))
@@ -411,7 +411,7 @@ impl Library {
                 );
                 (s, a)
             })
-            .filter(|(s, _)| *s > 0.0 || terms.is_empty()) // q vide = tout, comme avant #38
+            .filter(|(s, _)| *s > 0.0 || terms.is_empty()) // empty q = everything, as before #38
             .collect();
         albums.sort_by(|a, b| {
             b.0.partial_cmp(&a.0)
@@ -427,7 +427,7 @@ impl Library {
                 let s = auris_core::search_semantic::score_fields(&terms, &[(&a.name, 3.0)]);
                 (s, a)
             })
-            .filter(|(s, _)| *s > 0.0 || terms.is_empty()) // q vide = tout, comme avant #38
+            .filter(|(s, _)| *s > 0.0 || terms.is_empty()) // empty q = everything, as before #38
             .collect();
         artists.sort_by(|a, b| {
             b.0.partial_cmp(&a.0)
@@ -453,7 +453,7 @@ impl Library {
                 let s = auris_core::search_semantic::score_fields(&terms, &[(&p.name, 3.0)]);
                 (s, p)
             })
-            .filter(|(s, _)| *s > 0.0 || terms.is_empty()) // q vide = tout, comme avant #38
+            .filter(|(s, _)| *s > 0.0 || terms.is_empty()) // empty q = everything, as before #38
             .collect();
         playlists.sort_by(|a, b| {
             b.0.partial_cmp(&a.0)
@@ -536,7 +536,7 @@ impl Library {
         arc.as_ref().clone()
     }
 
-    /// Stats globales calculées depuis les pistes (clés dédupliquées) — #74.
+    /// Global stats computed from the tracks (deduplicated keys) — #74.
     pub fn stats(&self) -> LibraryStats {
         let tracks = self.tracks();
         let artists = tracks
@@ -568,7 +568,7 @@ impl Library {
         Some((artist, albums))
     }
 
-    /// Tous les titres d'un artiste, tries par album/disque/piste.
+    /// All tracks of an artist, sorted by album/disc/track.
     pub fn artist_tracks(&self, artist_id: &str) -> Option<Vec<Track>> {
         let (artist, _) = self.artist(artist_id)?;
         let mut tracks: Vec<Track> = self
@@ -593,7 +593,7 @@ impl Library {
         Some(tracks)
     }
 
-    /// Facettes « genre » agrégées depuis les tags des pistes (triées par nombre de pistes).
+    /// "Genre" facets aggregated from track tags (sorted by track count).
     pub fn genres(&self) -> Vec<GenreFacet> {
         {
             let m = self.memo.lock().unwrap();
@@ -646,7 +646,7 @@ impl Library {
         out
     }
 
-    /// Facettes « décennie » agrégées depuis l'année des pistes (triées de la plus récente à la plus ancienne).
+    /// "Decade" facets aggregated from the track year (sorted from most recent to oldest).
     pub fn decades(&self) -> Vec<DecadeFacet> {
         {
             let m = self.memo.lock().unwrap();
@@ -694,7 +694,7 @@ impl Library {
         out
     }
 
-    /// Pistes filtrées par genre (insensible à la casse) et/ou décennie (ex. 1990).
+    /// Tracks filtered by genre (case-insensitive) and/or decade (e.g. 1990).
     pub fn tracks_filtered(&self, genre: Option<&str>, decade: Option<u32>) -> Vec<Track> {
         self.tracks()
             .into_iter()
@@ -709,7 +709,7 @@ impl Library {
             .collect()
     }
 
-    /// Biographie mise en cache pour une cle d'artiste (None = non cachee).
+    /// Cached biography for an artist key (None = not cached).
     pub fn bio_get(&self, artist_key: &str) -> Option<String> {
         self.tree(TREE_BIOS)
             .get(artist_key.as_bytes())
@@ -717,7 +717,7 @@ impl Library {
             .and_then(|v| String::from_utf8(v.to_vec()).ok())
     }
 
-    /// Met en cache la biographie d'une cle d'artiste.
+    /// Caches the biography of an artist key.
     pub fn bio_set(&self, artist_key: &str, text: &str) -> Result<()> {
         self.tree(TREE_BIOS)
             .insert(artist_key.as_bytes(), text.as_bytes())
@@ -725,7 +725,7 @@ impl Library {
         Ok(())
     }
 
-    /// Loudness intégrée (LUFS) en cache pour une piste (None = non mesurée).
+    /// Cached integrated loudness (LUFS) for a track (None = not measured).
     pub fn loudness_get(&self, track_id: &str) -> Option<f64> {
         self.tree(TREE_LUFS)
             .get(track_id.as_bytes())
@@ -733,7 +733,7 @@ impl Library {
             .and_then(|v| dec::<f64>(&v).ok())
     }
 
-    /// Met en cache la loudness d'une piste.
+    /// Caches the loudness of a track.
     pub fn loudness_set(&self, track_id: &str, lufs: f64) -> Result<()> {
         self.tree(TREE_LUFS)
             .insert(
@@ -744,7 +744,7 @@ impl Library {
         Ok(())
     }
 
-    /// Nombre de pistes dont la loudness est en cache.
+    /// Number of tracks whose loudness is cached.
     pub fn loudness_count(&self) -> usize {
         self.tree(TREE_LUFS).len()
     }
@@ -756,7 +756,7 @@ impl Library {
             .map(|v| v.to_vec())
     }
 
-    // ---------- listes de lecture ----------
+    // ---------- playlists ----------
 
     pub fn playlists(&self) -> Vec<Playlist> {
         let tree = self.tree(TREE_PLAYLISTS);
@@ -769,7 +769,7 @@ impl Library {
         out
     }
 
-    /// Cree une liste de lecture. Les IDs inconnus sont filtres a la lecture.
+    /// Creates a playlist. Unknown IDs are filtered out on read.
     pub fn create_playlist(&self, name: &str, track_ids: Vec<String>) -> Result<Playlist> {
         let name = name.trim();
         if name.is_empty() {
@@ -788,8 +788,8 @@ impl Library {
         Ok(p)
     }
 
-    /// Ajoute des pistes a une playlist existante (les IDs en double sont
-    /// ignores). Retourne la playlist mise a jour, ou None si introuvable.
+    /// Adds tracks to an existing playlist (duplicate IDs are
+    /// ignored). Returns the updated playlist, or None if not found.
     pub fn add_to_playlist(&self, id: &str, track_ids: Vec<String>) -> Result<Option<Playlist>> {
         let raw = self.tree(TREE_PLAYLISTS).get(id.as_bytes()).ok().flatten();
         let mut p: Playlist = match raw.and_then(|v| dec::<Playlist>(&v).ok()) {
@@ -807,8 +807,8 @@ impl Library {
         Ok(Some(p))
     }
 
-    /// Playlist + ses pistes résolues. Pour une smart playlist (#98), les pistes
-    /// sont évaluées dynamiquement depuis les règles ; sinon IDs statiques.
+    /// Playlist + its resolved tracks. For a smart playlist (#98), the tracks
+    /// are evaluated dynamically from the rules; otherwise static IDs.
     pub fn playlist(&self, id: &str) -> Option<(Playlist, Vec<Track>)> {
         let p: Playlist = dec(&self.tree(TREE_PLAYLISTS).get(id.as_bytes()).ok()??).ok()?;
         let tracks = match &p.rules {
@@ -830,7 +830,7 @@ impl Library {
             .is_some())
     }
 
-    /// Crée une smart playlist (#98) : liste dynamique évaluée à chaque lecture.
+    /// Creates a smart playlist (#98): dynamic list evaluated on each read.
     pub fn create_smart_playlist(&self, name: &str, rules: SmartRules) -> Result<Playlist> {
         let mut p = self.create_playlist(name, Vec::new())?;
         p.rules = Some(rules);
@@ -840,15 +840,15 @@ impl Library {
         Ok(p)
     }
 
-    /// Met à jour le nom et/ou les règles d'une playlist. `rules`: `Some(Some(r))`
-    /// = smart playlist, `Some(None)` = repasse en statique, `None` = inchangé.
+    /// Updates the name and/or rules of a playlist. `rules`: `Some(Some(r))`
+    /// = smart playlist, `Some(None)` = back to static, `None` = unchanged.
     pub fn update_playlist(
         &self,
         id: &str,
         name: Option<&str>,
         rules: Option<Option<SmartRules>>,
-        // Réordonnancement (#106) : remplace `track_ids` (mêmes pistes, nouvel
-        // ordre). Ignoré pour une smart playlist (l'ordre vient des règles).
+        // Reordering (#106): replaces `track_ids` (same tracks, new
+        // order). Ignored for a smart playlist (the order comes from the rules).
         track_ids: Option<Vec<String>>,
     ) -> Result<Option<Playlist>> {
         let raw = self.tree(TREE_PLAYLISTS).get(id.as_bytes()).ok().flatten();
@@ -877,15 +877,15 @@ impl Library {
         Ok(Some(p))
     }
 
-    /// Évalue des règles de smart playlist (#98) contre la bibliothèque :
-    /// filtre (ET/OU), trie, limite.
+    /// Evaluates smart playlist rules (#98) against the library:
+    /// filter (AND/OR), sort, limit.
     pub fn eval_smart(&self, rules: &SmartRules) -> Vec<Track> {
         eval_smart_tracks(self.tracks(), rules)
     }
 
-    // ---------- favoris ----------
+    // ---------- favorites ----------
 
-    /// Favoris courants (liste d'IDs, ordre d'ajout).
+    /// Current favorites (list of IDs, insertion order).
     pub fn favorites(&self) -> Favorites {
         self.tree(TREE_FAVS)
             .get(FAVS_KEY)
@@ -900,7 +900,7 @@ impl Library {
         Ok(())
     }
 
-    /// Bascule un favori. Retourne `true` si la ressource est maintenant favorite.
+    /// Toggles a favorite. Returns `true` if the resource is now a favorite.
     pub fn toggle_favorite(&self, kind: FavKind, id: &str) -> Result<bool> {
         let id = id.trim();
         if id.is_empty() {
@@ -926,7 +926,7 @@ impl Library {
         Ok(now)
     }
 
-    /// Pistes favorites résolues (les IDs inconnus sont ignorés).
+    /// Resolved favorite tracks (unknown IDs are ignored).
     pub fn favorite_tracks(&self) -> Vec<Track> {
         self.favorites()
             .tracks
@@ -935,7 +935,7 @@ impl Library {
             .collect()
     }
 
-    /// Albums favoris résolus.
+    /// Resolved favorite albums.
     pub fn favorite_albums(&self) -> Vec<Album> {
         self.favorites()
             .albums
@@ -944,7 +944,7 @@ impl Library {
             .collect()
     }
 
-    /// Artistes favoris résolus.
+    /// Resolved favorite artists.
     pub fn favorite_artists(&self) -> Vec<Artist> {
         self.favorites()
             .artists
@@ -953,7 +953,7 @@ impl Library {
             .collect()
     }
 
-    // ---------- historique d'écoute (#69) ----------
+    // ---------- playback history (#69) ----------
 
     fn history_entries(&self) -> Vec<HistoryEntry> {
         self.tree(TREE_HISTORY)
@@ -964,11 +964,11 @@ impl Library {
             .unwrap_or_default()
     }
 
-    /// Enregistre le début d'une lecture (dédup consécutifs, cap à HISTORY_CAP).
+    /// Records the start of a play (consecutive dedup, capped at HISTORY_CAP).
     pub fn record_play(&self, track_id: &str) -> Result<()> {
         let mut h = self.history_entries();
         if h.last().map(|e| e.track_id.as_str()) == Some(track_id) {
-            return Ok(()); // même piste enchaînée (tick d'horloge) : on ne duplique pas
+            return Ok(()); // same track chained (clock tick): don't duplicate
         }
         h.push(HistoryEntry {
             track_id: track_id.to_string(),
@@ -983,7 +983,7 @@ impl Library {
         Ok(())
     }
 
-    /// Entrées récentes (plus récente d'abord), limitées à `limit`.
+    /// Recent entries (most recent first), limited to `limit`.
     pub fn history(&self, limit: usize) -> Vec<HistoryEntry> {
         let mut h = self.history_entries();
         h.reverse();
@@ -991,7 +991,7 @@ impl Library {
         h
     }
 
-    /// Historique résolu en pistes complètes (les IDs inconnus sont ignorés).
+    /// History resolved into full tracks (unknown IDs are ignored).
     pub fn history_tracks(&self, limit: usize) -> Vec<(Track, i64)> {
         self.history(limit)
             .into_iter()
@@ -1010,7 +1010,7 @@ impl Library {
             .unwrap_or_default()
     }
 
-    /// Enregistre un skip manuel sur une piste (Flow #120), cap à SKIPS_CAP.
+    /// Records a manual skip on a track (Flow #120), capped at SKIPS_CAP.
     pub fn record_skip(&self, track_id: &str) -> Result<()> {
         let mut sk = self.skip_entries();
         sk.push(SkipEntry {
@@ -1026,7 +1026,7 @@ impl Library {
         Ok(())
     }
 
-    /// Skips récents (plus récent d'abord), limités à `limit`.
+    /// Recent skips (most recent first), limited to `limit`.
     pub fn skips(&self, limit: usize) -> Vec<SkipEntry> {
         let mut sk = self.skip_entries();
         sk.reverse();
@@ -1034,7 +1034,7 @@ impl Library {
         sk
     }
 
-    /// Compteurs de skips par piste (track_id -> nombre de skips).
+    /// Skip counts per track (track_id -> number of skips).
     pub fn skip_counts(&self) -> std::collections::BTreeMap<String, u32> {
         let mut m = std::collections::BTreeMap::new();
         for e in self.skip_entries() {
@@ -1043,9 +1043,9 @@ impl Library {
         m
     }
 
-    // ---------- épingles (#70) ----------
+    // ---------- pins (#70) ----------
 
-    /// Épingles courantes (listes d'IDs, ordre d'ajout).
+    /// Current pins (lists of IDs, insertion order).
     pub fn pins(&self) -> Pins {
         self.tree(TREE_PINS)
             .get(PINS_KEY)
@@ -1060,7 +1060,7 @@ impl Library {
         Ok(())
     }
 
-    /// Bascule une épingle. Retourne `true` si la ressource est maintenant épinglée.
+    /// Toggles a pin. Returns `true` if the resource is now pinned.
     pub fn toggle_pin(&self, kind: PinKind, id: &str) -> Result<bool> {
         let id = id.trim();
         if id.is_empty() {
@@ -1086,7 +1086,7 @@ impl Library {
         Ok(on)
     }
 
-    /// Albums épinglés résolus (ordre d'épinglage, IDs inconnus ignorés).
+    /// Resolved pinned albums (pin order, unknown IDs ignored).
     pub fn pinned_albums(&self) -> Vec<Album> {
         self.pins()
             .albums
@@ -1095,7 +1095,7 @@ impl Library {
             .collect()
     }
 
-    /// Playlists épinglées résolues (ordre d'épinglage).
+    /// Resolved pinned playlists (pin order).
     pub fn pinned_playlists(&self) -> Vec<Playlist> {
         self.pins()
             .playlists
@@ -1104,9 +1104,9 @@ impl Library {
             .collect()
     }
 
-    // ---------- liens de partage ----------
+    // ---------- share links ----------
 
-    /// Cree un lien de partage. `expires_in_secs` : `None` = permanent.
+    /// Creates a share link. `expires_in_secs`: `None` = permanent.
     pub fn create_share(
         &self,
         kind: ShareKind,
@@ -1129,7 +1129,7 @@ impl Library {
         Ok(share)
     }
 
-    /// Tous les liens de partage, plus recents d'abord.
+    /// All share links, most recent first.
     pub fn shares(&self) -> Vec<ShareLink> {
         let mut out: Vec<ShareLink> = self
             .tree(TREE_SHARES)
@@ -1141,7 +1141,7 @@ impl Library {
         out
     }
 
-    /// Lien de partage valide (non expire) ; les liens expires sont purges.
+    /// Valid share link (not expired); expired links are purged.
     pub fn share(&self, token: &str) -> Option<ShareLink> {
         let tree = self.tree(TREE_SHARES);
         let raw = tree.get(token.as_bytes()).ok()??;
@@ -1153,7 +1153,7 @@ impl Library {
         Some(share)
     }
 
-    /// Revoque un lien de partage. Retourne true s'il existait.
+    /// Revokes a share link. Returns true if it existed.
     pub fn delete_share(&self, token: &str) -> Result<bool> {
         Ok(self
             .tree(TREE_SHARES)
@@ -1167,8 +1167,8 @@ fn album_key_of(a: &Album) -> String {
     format!("{}|{}", a.artist.to_lowercase(), a.title.to_lowercase())
 }
 
-/// Remplit les crédits d'album (label/éditeur/copyright) depuis une piste (#73) :
-/// la première valeur trouvée gagne.
+/// Fills album credits (label/publisher/copyright) from a track (#73):
+/// the first value found wins.
 fn merge_album_credits(a: &mut Album, t: &Track) {
     if a.label.is_none() {
         a.label = t.label.clone();
@@ -1181,8 +1181,8 @@ fn merge_album_credits(a: &mut Album, t: &Track) {
     }
 }
 
-/// Plafonnement des groupes de résultats de recherche (#71).
-/// Plafond d'items par groupe de résultats de recherche (exposé pour le web).
+/// Capping of search result groups (#71).
+/// Cap of items per search result group (exposed to the web).
 pub const SEARCH_CAP: usize = 30;
 
 fn cap_group<T>(v: Vec<T>) -> SearchGroup<T> {
@@ -1192,7 +1192,7 @@ fn cap_group<T>(v: Vec<T>) -> SearchGroup<T> {
     }
 }
 
-/// Découpe un tag de genre en facettes (séparateur `;`), nettoyées et non vides.
+/// Splits a genre tag into facets (separator `;`), trimmed and non-empty.
 fn genre_tags(t: &Track) -> Vec<String> {
     t.genre
         .as_deref()
@@ -1208,7 +1208,7 @@ fn genre_tags(t: &Track) -> Vec<String> {
 
 // ---------- Smart playlists (#98) ----------
 
-/// Champ d'une piste vu comme chaîne (comparaisons insensibles à la casse).
+/// Track field seen as a string (case-insensitive comparisons).
 fn smart_field_str(t: &Track, f: SmartField) -> Option<String> {
     match f {
         SmartField::Title => Some(t.title.clone()),
@@ -1225,7 +1225,7 @@ fn smart_field_str(t: &Track, f: SmartField) -> Option<String> {
     }
 }
 
-/// Champ d'une piste vu comme nombre (comparaisons numériques).
+/// Track field seen as a number (numeric comparisons).
 fn smart_field_num(t: &Track, f: SmartField) -> Option<f64> {
     match f {
         SmartField::Year => t.year.map(f64::from),
@@ -1246,7 +1246,7 @@ fn smart_field_num(t: &Track, f: SmartField) -> Option<f64> {
     }
 }
 
-/// Une règle matche-t-elle la piste ?
+/// Does a rule match the track?
 fn smart_rule_match(r: &SmartRule, t: &Track) -> bool {
     if r.field == SmartField::HasCover {
         let v = r.value.as_bool().unwrap_or(false);
@@ -1268,7 +1268,7 @@ fn smart_rule_match(r: &SmartRule, t: &Track) -> bool {
             (Some(v), SmartOp::Lt) => n < v,
             (Some(v), SmartOp::Gte) => n >= v,
             (Some(v), SmartOp::Lte) => n <= v,
-            // champ numérique présent mais valeur non numérique : eq échoue, ne réussit
+            // numeric field present but non-numeric value: eq fails, ne succeeds
             (None, SmartOp::Ne) => true,
             _ => false,
         };
@@ -1292,7 +1292,7 @@ fn smart_rule_match(r: &SmartRule, t: &Track) -> bool {
     }
 }
 
-/// Évalue des règles (#98) sur un ensemble de pistes : filtre (ET/OU), trie, limite.
+/// Evaluates rules (#98) over a set of tracks: filter (AND/OR), sort, limit.
 pub fn eval_smart_tracks(tracks: Vec<Track>, rules: &SmartRules) -> Vec<Track> {
     let mut out: Vec<Track> = tracks
         .into_iter()
@@ -1318,7 +1318,7 @@ fn smart_match(rules: &SmartRules, t: &Track) -> bool {
     }
 }
 
-/// Clé de tri hétérogène : bool < nombre < chaîne.
+/// Heterogeneous sort key: bool < number < string.
 #[derive(Debug, PartialEq, PartialOrd)]
 enum SmartKey {
     B(bool),
@@ -1353,7 +1353,7 @@ fn smart_sort(out: &mut [Track], s: &SmartSort) {
     });
 }
 
-/// Scan bloquant d'une source: parcours recursif + probe de chaque fichier audio.
+/// Blocking scan of a source: recursive walk + probe of each audio file.
 async fn scan_source_blocking(
     db: sled::Db,
     sources: Arc<SourcesManager>,
@@ -1367,7 +1367,7 @@ async fn scan_source_blocking(
         {
             let st = status.lock().unwrap();
             if !st.running {
-                break; // annule
+                break; // cancelled
             }
         }
         let scanned = {
@@ -1397,7 +1397,7 @@ async fn scan_source_blocking(
     );
 }
 
-/// Parcours recursif d'une source, collecte les URI des fichiers audio.
+/// Recursive walk of a source, collects the URIs of audio files.
 fn collect_audio<'a>(
     sources: &'a Arc<SourcesManager>,
     source_id: &'a str,
@@ -1435,7 +1435,7 @@ fn collect_audio<'a>(
     })
 }
 
-/// Sonde un fichier et l'enregistre dans l'index.
+/// Probes a file and records it in the index.
 async fn probe_and_store(db: &sled::Db, sources: &Arc<SourcesManager>, uri: &str) -> Result<()> {
     let reader = sources.open_uri(uri).await?;
     let ext = uri
@@ -1446,7 +1446,7 @@ async fn probe_and_store(db: &sled::Db, sources: &Arc<SourcesManager>, uri: &str
         .next()
         .unwrap_or("")
         .to_string();
-    // Chemin local si dispo : ffprobe sonde le fichier directement (#54).
+    // Local path if available: ffprobe probes the file directly (#54).
     let local_path = sources.local_path_for_uri(uri);
     let (meta, _spec, dur) = probe_meta_with_path(reader, &ext, local_path)?;
     let (source_id, rel) =
@@ -1470,12 +1470,12 @@ async fn probe_and_store(db: &sled::Db, sources: &Arc<SourcesManager>, uri: &str
     t.disc_number = meta.disc_number;
     t.year = meta.year;
     t.genre = meta.genre.clone();
-    // Pour le DSD (DSF/DFF), la durée provient du champ samples de l'en-tête,
-    // pas des métadonnées taguées.
+    // For DSD (DSF/DFF), the duration comes from the header's samples field,
+    // not from the tagged metadata.
     t.duration_secs = meta.duration_secs.or(dur);
     t.format = meta.format;
     t.has_cover = meta.has_cover;
-    // credits étendus (#73)
+    // extended credits (#73)
     t.composer = meta.composer.clone();
     t.producer = meta.producer.clone();
     t.label = meta.label.clone();
@@ -1484,7 +1484,7 @@ async fn probe_and_store(db: &sled::Db, sources: &Arc<SourcesManager>, uri: &str
     t.copyright = meta.copyright.clone();
     t.lyrics = meta.lyrics.clone();
     t.mb_track_id = meta.mb_track_id.clone();
-    // badge IA (#122) : heuristique conservatrice sur le titre
+    // AI badge (#122): conservative heuristic on the title
     t.ai_flag = if auris_core::detect_ai_title(&t.title) {
         Some(true)
     } else {
@@ -1514,7 +1514,7 @@ async fn probe_and_store(db: &sled::Db, sources: &Arc<SourcesManager>, uri: &str
         .open_tree(TREE_ARTIST_BY_KEY)
         .map_err(|e| AurisError::Storage(e.to_string()))?;
 
-    // idempotent: un URI deja indexe reutilise son id (pas de doublon au re-scan)
+    // idempotent: an already indexed URI reuses its id (no duplicate on re-scan)
     let existing: Option<String> = by_uri
         .get(uri.as_bytes())
         .map_err(se)?
@@ -1526,7 +1526,7 @@ async fn probe_and_store(db: &sled::Db, sources: &Arc<SourcesManager>, uri: &str
     }
 
     if is_new {
-        // artiste
+        // artist
         let artist_id = match artist_by_key.get(t.artist_key.as_bytes()).map_err(se)? {
             Some(v) => dec::<String>(&v)?,
             None => {
@@ -1582,7 +1582,7 @@ async fn probe_and_store(db: &sled::Db, sources: &Arc<SourcesManager>, uri: &str
             }
         };
 
-        // met a jour les agregats album/artiste
+        // updates the album/artist aggregates
         if let Some(v) = albums.get(album_id.as_bytes()).map_err(se)? {
             let mut a: Album = dec(&v)?;
             a.track_count += 1;
@@ -1595,12 +1595,12 @@ async fn probe_and_store(db: &sled::Db, sources: &Arc<SourcesManager>, uri: &str
         }
         if let Some(v) = artists.get(artist_id.as_bytes()).map_err(se)? {
             let mut a: Artist = dec(&v)?;
-            // compte d'albums distincts de l'artiste
+            // count of distinct albums of the artist
             let n = album_by_key
                 .iter()
                 .filter_map(|r| r.ok())
                 .filter(|(k, _)| {
-                    // cle d'album commencant par "<artist_key>|"
+                    // album key starting with "<artist_key>|"
                     k.starts_with(format!("{}|", t.artist_key).as_bytes())
                 })
                 .count();
@@ -1610,7 +1610,7 @@ async fn probe_and_store(db: &sled::Db, sources: &Arc<SourcesManager>, uri: &str
             }
             artists.insert(artist_id.as_bytes(), enc(&a)?).map_err(se)?;
         }
-    } // fin if is_new
+    } // end if is_new
 
     if let Some(c) = &meta.cover {
         covers.insert(t.id.as_bytes(), c.clone()).map_err(se)?;
@@ -1621,7 +1621,7 @@ async fn probe_and_store(db: &sled::Db, sources: &Arc<SourcesManager>, uri: &str
     Ok(())
 }
 
-/// Supprime toutes les pistes d'une source (rescan propre).
+/// Deletes all tracks of a source (clean rescan).
 pub fn purge_source(db: &sled::Db, source_id: &str) -> Result<usize> {
     let tracks = db
         .open_tree(TREE_TRACKS)
@@ -1653,23 +1653,23 @@ pub fn purge_source(db: &sled::Db, source_id: &str) -> Result<usize> {
     Ok(n)
 }
 
-/// HashMap utilitaire pour les reponses API.
+/// HashMap utility for API responses.
 pub type TrackMap = HashMap<String, Track>;
 
-// ---------- sauvegarde / restauration (#40) ----------
+// ---------- backup / restore (#40) ----------
 
 impl Library {
-    /// Remplace les favoris (restauration de sauvegarde).
+    /// Replaces favorites (backup restore).
     pub fn restore_favorites(&self, f: &Favorites) -> Result<()> {
         self.save_favorites(f)
     }
 
-    /// Remplace les épingles (restauration de sauvegarde).
+    /// Replaces pins (backup restore).
     pub fn restore_pins(&self, p: &Pins) -> Result<()> {
         self.save_pins(p)
     }
 
-    /// Remplace l'historique d'écoute (restauration de sauvegarde).
+    /// Replaces the playback history (backup restore).
     pub fn restore_history(&self, h: &[HistoryEntry]) -> Result<()> {
         self.tree(TREE_HISTORY)
             .insert(HISTORY_KEY, enc(&h.to_vec())?)
@@ -1677,7 +1677,7 @@ impl Library {
         Ok(())
     }
 
-    /// Ajoute/remplace des playlists (restauration de sauvegarde).
+    /// Adds/replaces playlists (backup restore).
     pub fn restore_playlists(&self, ps: &[Playlist]) -> Result<()> {
         for p in ps {
             self.tree(TREE_PLAYLISTS)
@@ -1687,7 +1687,7 @@ impl Library {
         Ok(())
     }
 
-    /// Ajoute/remplace des liens de partage (restauration de sauvegarde).
+    /// Adds/replaces share links (backup restore).
     pub fn restore_shares(&self, ss: &[ShareLink]) -> Result<()> {
         for s in ss {
             self.tree(TREE_SHARES)
@@ -1728,7 +1728,7 @@ mod tests {
         assert_eq!(a.label.as_deref(), Some("Deutsche Grammophon"));
         assert_eq!(a.publisher.as_deref(), Some("DG"));
         assert_eq!(a.copyright.as_deref(), Some("© 2018"));
-        // une seconde piste ne réécrase pas
+        // a second track does not overwrite
         let mut t2 = Track::new("src://s/b.flac".into(), "s".into());
         t2.label = Some("Autre label".into());
         merge_album_credits(&mut a, &t2);
@@ -1762,7 +1762,7 @@ mod tests {
             mk_track("B", "Y", Some("Rock"), Some(1990), 300.0),
             mk_track("C", "X", Some("Jazz"), Some(1985), 100.0),
         ];
-        // genre=Jazz ET année>1980, tri année desc, limite 10
+        // genre=Jazz AND year>1980, sort year desc, limit 10
         let rules = SmartRules {
             match_all: true,
             rules: vec![
@@ -1778,7 +1778,7 @@ mod tests {
         let out = eval_smart_tracks(tracks.clone(), &rules);
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].title, "C");
-        // OU : Jazz ou Rock -> 3, tri durée asc
+        // OR: Jazz or Rock -> 3, sort duration asc
         let rules = SmartRules {
             match_all: false,
             rules: vec![
@@ -1796,7 +1796,7 @@ mod tests {
             out.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(),
             ["C", "A", "B"]
         );
-        // limite
+        // limit
         let mut rules = rules.clone();
         rules.limit = Some(2);
         let out = eval_smart_tracks(tracks, &rules);
@@ -1809,7 +1809,7 @@ mod tests {
             mk_track("The Best Of", "X", None, None, 10.0),
             mk_track("Other", "Y", None, None, 20.0),
         ];
-        // title contient "best" (casse-insensitive)
+        // title contains "best" (case-insensitive)
         let rules = SmartRules {
             match_all: true,
             rules: vec![rule(SmartField::Title, SmartOp::Contains, "BEST".into())],
@@ -1819,7 +1819,7 @@ mod tests {
         let out = eval_smart_tracks(tracks.clone(), &rules);
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].title, "The Best Of");
-        // genre absent : eq "" matche les pistes sans genre, ne "" ne matche pas
+        // genre missing: eq "" matches tracks without genre, ne "" does not
         let rules = SmartRules {
             match_all: true,
             rules: vec![rule(SmartField::Genre, SmartOp::Ne, "jazz".into())],

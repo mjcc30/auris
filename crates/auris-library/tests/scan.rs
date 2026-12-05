@@ -1,5 +1,5 @@
-//! Test d'integration de la bibliotheque: scan d'une source locale (WAV),
-//! indexation, recherche, albums/artistes.
+//! Integration test of the library: scan of a local source (WAV),
+//! indexing, search, albums/artists.
 
 use std::sync::Arc;
 
@@ -70,7 +70,7 @@ async fn scan_index_recherche() {
     assert!(!st.running, "scan toujours en cours");
     assert_eq!(st.errors, 0, "erreurs de scan: {:?}", st.last_error);
 
-    // 2 wav indexés (le .txt est ignoré), durees ~2 s et ~3 s
+    // 2 wavs indexed (the .txt is ignored), durations ~2 s and ~3 s
     assert_eq!(lib.track_count(), 2, "tracks: {:?}", lib.tracks());
     let mut durs: Vec<u32> = lib
         .tracks()
@@ -80,13 +80,13 @@ async fn scan_index_recherche() {
     durs.sort_unstable();
     assert_eq!(durs, vec![2, 3]);
 
-    // recherche
+    // search
     let found = lib.search("t1");
     assert_eq!(found.len(), 1);
     assert!(found[0].uri.ends_with("t1.wav"));
     assert!(lib.search("zzzz").is_empty());
 
-    // album / artiste (metadonnees absentes -> "Album inconnu" / "Artiste inconnu")
+    // album / artist (metadata missing -> "Album inconnu" / "Artiste inconnu")
     let albums = lib.albums();
     assert_eq!(albums.len(), 1);
     assert_eq!(albums[0].track_count, 2);
@@ -102,7 +102,7 @@ async fn scan_index_recherche() {
         auris_core::AudioFormat::Pcm { .. }
     ));
 
-    // re-scan idempotent: pas de doublons
+    // idempotent re-scan: no duplicates
     lib.scan_source(&src.id).unwrap();
     for _ in 0..200 {
         if !lib.scan_status().running {

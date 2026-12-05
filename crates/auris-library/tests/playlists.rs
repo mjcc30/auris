@@ -1,4 +1,4 @@
-//! Tests des listes de lecture (creation, lecture avec pistes, suppression).
+//! Playlist tests (creation, reading with tracks, deletion).
 
 use std::sync::Arc;
 
@@ -65,38 +65,38 @@ async fn playlists_crud_avec_pistes_reelles() {
     assert_eq!(tracks.len(), 2);
     let ids: Vec<String> = tracks.iter().map(|t| t.id.clone()).collect();
 
-    // creation
+    // create
     let p = lib.create_playlist("Ma soirée", ids.clone()).unwrap();
     assert!(!p.id.is_empty());
     assert_eq!(p.track_ids.len(), 2);
 
-    // nom vide refuse
+    // empty name rejected
     assert!(lib.create_playlist("   ", vec![]).is_err());
 
-    // listage
+    // listing
     let pls = lib.playlists();
     assert_eq!(pls.len(), 1);
     assert_eq!(pls[0].name, "Ma soirée");
 
-    // lecture: pistes resolues dans l'ordre
+    // read: tracks resolved in order
     let (p2, t2) = lib.playlist(&p.id).unwrap();
     assert_eq!(p2.name, "Ma soirée");
     assert_eq!(t2.len(), 2);
     assert_eq!(t2[0].id, ids[0]);
 
-    // les IDs inconnus sont ignores a la lecture
+    // unknown IDs are ignored on read
     let mut with_ghost = ids.clone();
     with_ghost.push("inconnu".into());
     let p3 = lib.create_playlist("avec fantome", with_ghost).unwrap();
     let (_, t3) = lib.playlist(&p3.id).unwrap();
     assert_eq!(t3.len(), 2);
 
-    // suppression
+    // deletion
     assert!(lib.delete_playlist(&p.id).unwrap());
     assert!(!lib.delete_playlist(&p.id).unwrap());
     assert_eq!(lib.playlists().len(), 1);
 
-    // playlist inconnue -> None
+    // unknown playlist -> None
     assert!(lib.playlist("nope").is_none());
 
     let _ = std::fs::remove_dir_all(&root);
@@ -125,19 +125,19 @@ async fn add_to_playlist_ajoute_sans_doublon() {
 
     let p = lib.create_playlist("Mix", vec![ids[0].clone()]).unwrap();
 
-    // ajout de la 2e piste + doublon de la 1re (ignore)
+    // add 2nd track + duplicate of the 1st (ignored)
     let p2 = lib
         .add_to_playlist(&p.id, vec![ids[1].clone(), ids[0].clone()])
         .unwrap()
         .unwrap();
     assert_eq!(p2.track_ids, vec![ids[0].clone(), ids[1].clone()]);
 
-    // la playlist persiste avec les 2 pistes resolues
+    // the playlist persists with the 2 resolved tracks
     let (p3, t3) = lib.playlist(&p.id).unwrap();
     assert_eq!(p3.track_ids.len(), 2);
     assert_eq!(t3.len(), 2);
 
-    // playlist inconnue -> Ok(None)
+    // unknown playlist -> Ok(None)
     assert!(lib.add_to_playlist("nope", ids.clone()).unwrap().is_none());
 
     let _ = std::fs::remove_dir_all(&root);
@@ -168,7 +168,7 @@ async fn update_playlist_reordonne_les_pistes() {
 
     let p = lib.create_playlist("Ordre", ids.clone()).unwrap();
 
-    // réordonne : c, a, b
+    // reorder: c, a, b
     let rev = vec![ids[2].clone(), ids[0].clone(), ids[1].clone()];
     let p2 = lib
         .update_playlist(&p.id, None, None, Some(rev.clone()))
@@ -176,12 +176,12 @@ async fn update_playlist_reordonne_les_pistes() {
         .unwrap();
     assert_eq!(p2.track_ids, rev);
 
-    // persistance + résolution dans le nouvel ordre
+    // persistence + resolution in the new order
     let (p3, t3) = lib.playlist(&p.id).unwrap();
     assert_eq!(p3.track_ids, rev);
     assert_eq!(t3.iter().map(|t| t.id.clone()).collect::<Vec<_>>(), rev);
 
-    // renommage simultané
+    // simultaneous rename
     let p4 = lib
         .update_playlist(&p.id, Some("Nouveau nom"), None, None)
         .unwrap()
@@ -189,7 +189,7 @@ async fn update_playlist_reordonne_les_pistes() {
     assert_eq!(p4.name, "Nouveau nom");
     assert_eq!(p4.track_ids, rev);
 
-    // smart playlist : track_ids ignoré, l'ordre vient des règles
+    // smart playlist: track_ids ignored, the order comes from the rules
     let rules = auris_core::SmartRules {
         rules: vec![auris_core::SmartRule {
             field: auris_core::SmartField::Title,
