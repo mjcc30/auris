@@ -197,7 +197,7 @@ async fn recherche_groupee_par_type_et_filtre_source() {
     assert_eq!(r["albums"]["total"], 0);
     assert_eq!(r["playlists"]["total"], 0);
 
-    // 4. playlists: "sélection" matches the mixed one; filtered by A it stays (contains an A track)
+    // 4. playlists: the accented query "selection" (with accent in the test data) matches the mixed one; filtered by A it stays
     let r: serde_json::Value = http
         .get(format!("{base}/api/library/search"))
         .query(&[("q", "sélection")])

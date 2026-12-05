@@ -124,7 +124,7 @@ pub struct Track {
 }
 
 /// "AI upload" heuristic on the title (#122): explicit markers
-/// ("(AI)", "AI generated", "généré par IA"…), deliberately
+/// ("(AI)", "AI generated", the French "genere par IA" label…), deliberately
 /// conservative to limit false positives.
 pub fn detect_ai_title(title: &str) -> bool {
     let t = title.to_lowercase();
