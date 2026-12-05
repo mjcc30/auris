@@ -1,6 +1,6 @@
-//! Tests d'intégration: sauvegarde / restauration de la configuration (#40) —
+//! Integration tests: config backup / restore (#40) —
 //! `GET /api/settings/backup` (ZIP), `POST /api/settings/restore` (roundtrip),
-//! variantes WebDAV (PUT/GET) contre un mini-serveur factice.
+//! WebDAV variants (PUT/GET) against a fake mini-server.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -60,7 +60,7 @@ async fn spawn_server(tag: &str) -> (String, std::path::PathBuf, Arc<Library>) {
     (format!("http://{addr}"), root, library)
 }
 
-/// Mini-serveur WebDAV factice : PUT puis GET rendent les octets stockes.
+/// Fake WebDAV mini-server: PUT then GET return the stored bytes.
 async fn spawn_fake_webdav() -> (String, Arc<Mutex<Vec<u8>>>) {
     use axum::{body::Bytes, extract::Path, Router};
     let store: Arc<Mutex<Vec<u8>>> = Arc::new(Mutex::new(Vec::new()));
@@ -112,7 +112,7 @@ async fn backup_restore_roundtrip_zip_local() {
         .unwrap();
     let http = reqwest::Client::new();
 
-    // --- backup : ZIP telechargeable ---
+    // --- backup: downloadable ZIP ---
     let resp = http
         .get(format!("{base_a}/api/settings/backup"))
         .send()
@@ -129,7 +129,7 @@ async fn backup_restore_roundtrip_zip_local() {
     assert!(ct.contains("application/zip"), "content-type: {ct}");
     let bytes = resp.bytes().await.unwrap().to_vec();
 
-    // le ZIP contient manifest + config + toutes les donnees
+    // the ZIP contains manifest + config + all data
     let entries = read_zip(&bytes).unwrap();
     let names: Vec<&str> = entries.iter().map(|(n, _)| n.as_str()).collect();
     for attendu in [
@@ -155,9 +155,9 @@ async fn backup_restore_roundtrip_zip_local() {
         .clone();
     assert!(String::from_utf8_lossy(&cfg).contains("volume = 42"));
 
-    // --- restore sur une seconde instance (data-dir vierge, piste re-scannée) ---
+    // --- restore on a second instance (empty data-dir, track re-scanned) ---
     let (base_b, root_b, lib_b) = spawn_server("bak-b").await;
-    lib_b.upsert_track(&t).unwrap(); // la bibliothèque est re-scannée, pas dans le ZIP
+    lib_b.upsert_track(&t).unwrap(); // lib_b.upsert_track(&t).unwrap(); // the library is re-scanned, not in the ZIP
     let r: serde_json::Value = http
         .post(format!("{base_b}/api/settings/restore"))
         .header("content-type", "application/zip")
@@ -175,12 +175,12 @@ async fn backup_restore_roundtrip_zip_local() {
     assert_eq!(r["restored"]["shares"], 1);
     assert_eq!(r["config_restored"], true);
 
-    // config.toml ecrit (et ancienne sauvegarde .bak cree)
+    // config.toml written (and old .bak backup created)
     let cfg_b = std::fs::read_to_string(root_b.join("config.toml")).unwrap();
     assert!(cfg_b.contains("volume = 42"));
     assert!(root_b.join("config.toml.bak").exists());
 
-    // donnees verifiables via les API existantes
+    // data verifiable via the existing APIs
     let favs: serde_json::Value = http
         .get(format!("{base_b}/api/favorites"))
         .send()
@@ -234,7 +234,7 @@ async fn backup_restore_roundtrip_zip_local() {
     assert_eq!(shares.len(), 1);
     assert_eq!(shares[0]["token"], share.token);
 
-    // restore avec un corps invalide -> 400
+    // restore with an invalid body -> 400
     let resp = http
         .post(format!("{base_b}/api/settings/restore"))
         .header("content-type", "application/zip")
@@ -258,7 +258,7 @@ async fn backup_restore_via_webdav() {
     let (dav_base, store) = spawn_fake_webdav().await;
     let http = reqwest::Client::new();
 
-    // push WebDAV
+    // WebDAV push
     let r: serde_json::Value = http
         .post(format!("{base_a}/api/settings/backup/webdav"))
         .json(&serde_json::json!({
@@ -278,7 +278,7 @@ async fn backup_restore_via_webdav() {
     assert!(r["bytes"].as_u64().unwrap() > 100);
     assert!(!store.lock().unwrap().is_empty());
 
-    // restore depuis WebDAV sur une autre instance
+    // restore from WebDAV on another instance
     let (base_b, _root_b, _lib_b) = spawn_server("dav-b").await;
     let r: serde_json::Value = http
         .post(format!("{base_b}/api/settings/restore/webdav"))
@@ -302,7 +302,7 @@ async fn backup_restore_via_webdav() {
         .unwrap();
     assert_eq!(favs["tracks"][0], t.id);
 
-    // URL vide -> 400
+    // empty URL -> 400
     let resp = http
         .post(format!("{base_b}/api/settings/backup/webdav"))
         .json(&serde_json::json!({ "url": "  " }))

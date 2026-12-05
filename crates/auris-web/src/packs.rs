@@ -1,14 +1,14 @@
-//! Packs d'interface : thèmes CSS et packs de langue.
+//! UI packs: CSS themes and language packs.
 //!
-//! Un pack = un simple fichier déposé par l'utilisateur ou la communauté :
-//! - thèmes : `<data-dir>/themes/{id}.css` (id en `[a-z0-9-]`) ; les packs
-//!   embarqués dans l'UI (`ui/dist/themes/*.css`) servent de repli.
-//! - langues : `<data-dir>/locales/{lang}.json` (`{ "clé FR": "traduction" }`) ;
-//!   repli sur les packs embarqués (`ui/dist/locales/*.json`).
+//! A pack = a single file dropped by the user or the community:
+//! - themes: `<data-dir>/themes/{id}.css` (id in `[a-z0-9-]`); packs
+//!   embedded in the UI (`ui/dist/themes/*.css`) serve as fallback.
+//! - locales: `<data-dir>/locales/{lang}.json` (`{ "FR key": "translation" }`);
+//!   fallback to the embedded packs (`ui/dist/locales/*.json`).
 //!
-//! Listés via `GET /api/packs`, servis via `/api/packs/theme/{file}` et
-//! `/api/packs/locale/{file}` (noms de fichiers assainis : pas de `..` ni de
-//! séparateur de chemin).
+//! Listed via `GET /api/packs`, served via `/api/packs/theme/{file}` and
+//! `/api/packs/locale/{file}` (sanitized file names: no `..` and no
+//! path separator).
 
 use std::path::PathBuf;
 
@@ -22,7 +22,7 @@ use serde::Serialize;
 
 use crate::{ApiResult, AppState, UiAssets};
 
-/// Entrée de pack exposé à l'UI.
+/// Pack entry exposed to the UI.
 #[derive(Debug, Serialize)]
 pub struct PackEntry {
     pub id: String,
@@ -30,26 +30,26 @@ pub struct PackEntry {
     pub builtin: bool,
 }
 
-/// Réponse de `GET /api/packs`.
+/// Response of `GET /api/packs`.
 #[derive(Debug, Serialize)]
 pub struct Packs {
     pub themes: Vec<PackEntry>,
     pub locales: Vec<PackEntry>,
 }
 
-/// Thèmes intégrés réservés (gérés par `data-theme`, pas par un fichier CSS).
+/// Reserved built-in themes (managed by `data-theme`, not by a CSS file).
 const RESERVED_THEMES: &[(&str, &str)] = &[
     ("dark", "Sombre"),
     ("light", "Clair"),
     ("system", "Système"),
 ];
 
-/// Langues embarquées dans l'UI (les packs de langue embarqués sont servis
-/// depuis `ui/dist/locales/`).
+/// Languages embedded in the UI (embedded locale packs are served
+/// from `ui/dist/locales/`).
 const BUILTIN_LOCALES: &[(&str, &str)] = &[("fr", "Français"), ("en", "English")];
 
-/// Assainit un nom de fichier de pack : `[a-z0-9-]` (+ majuscules si `upper`,
-/// pour les codes langue type `pt-BR`) + extension, sans séparateur de chemin.
+/// Sanitizes a pack file name: `[a-z0-9-]` (+ uppercase if `upper`,
+/// for locale codes like `pt-BR`) + extension, no path separator.
 fn safe_stem(file: &str, ext: &str, upper: bool) -> Option<String> {
     let stem = file.strip_suffix(ext)?;
     if stem.is_empty()
@@ -80,7 +80,7 @@ fn list_custom(dir: PathBuf, ext: &str, upper: bool) -> Vec<(String, String)> {
     out
 }
 
-/// `GET /api/packs` — liste les thèmes et langues disponibles (intégrés + communautaires).
+/// `GET /api/packs` — lists available themes and languages (built-in + community).
 pub async fn get_packs(State(s): State<AppState>) -> Json<Packs> {
     let themes_dir = s.data_dir.join("themes");
     let locales_dir = s.data_dir.join("locales");
@@ -93,7 +93,7 @@ pub async fn get_packs(State(s): State<AppState>) -> Json<Packs> {
     .await
     .unwrap_or_default();
 
-    // packs de thèmes embarqués dans l'UI (ui/dist/themes/*.css)
+    // UI-embedded theme packs (ui/dist/themes/*.css)
     let mut builtin_theme_files: Vec<String> = Vec::new();
     for f in UiAssets::iter() {
         if let Some(rest) = f.strip_prefix("themes/") {
@@ -146,7 +146,7 @@ pub async fn get_packs(State(s): State<AppState>) -> Json<Packs> {
     Json(Packs { themes, locales })
 }
 
-/// Sert un fichier de pack : d'abord `<data-dir>/<kind>/`, puis embarqué dans l'UI.
+/// Serves a pack file: first `<data-dir>/<kind>/`, then embedded in the UI.
 fn serve_pack(
     data_dir: &std::path::Path,
     kind: &str,
@@ -158,12 +158,12 @@ fn serve_pack(
     if safe_stem(file, ext, upper).is_none() {
         return (StatusCode::BAD_REQUEST, "nom de pack invalide").into_response();
     }
-    // pack communautaire du data-dir
+    // community pack from the data-dir
     let p = data_dir.join(kind).join(file);
     if let Ok(bytes) = std::fs::read(&p) {
         return (StatusCode::OK, [(header::CONTENT_TYPE, mime)], bytes).into_response();
     }
-    // pack embarqué dans le binaire (ui/dist/<kind>/<file>)
+    // pack embedded in the binary (ui/dist/<kind>/<file>)
     let embedded = format!("{kind}/{file}");
     if let Some(f) = UiAssets::get(&embedded) {
         return (
@@ -176,7 +176,7 @@ fn serve_pack(
     (StatusCode::NOT_FOUND, "pack introuvable").into_response()
 }
 
-/// `GET /api/packs/theme/{file}.css` — thème CSS (communautaire ou embarqué).
+/// `GET /api/packs/theme/{file}.css` — CSS theme (community or embedded).
 pub async fn get_theme_css(
     State(s): State<AppState>,
     AxumPath(file): AxumPath<String>,
@@ -196,7 +196,7 @@ pub async fn get_theme_css(
     )
 }
 
-/// `GET /api/packs/locale/{file}.json` — pack de langue JSON (communautaire ou embarqué).
+/// `GET /api/packs/locale/{file}.json` — JSON locale pack (community or embedded).
 pub async fn get_locale_json(
     State(s): State<AppState>,
     AxumPath(file): AxumPath<String>,
@@ -216,13 +216,13 @@ pub async fn get_locale_json(
     )
 }
 
-// ---------- Création / suppression de packs communautaires (#41) ----------
+// ---------- community pack creation / deletion (#41) ----------
 
-/// Taille max d'un pack déposé : 256 Ko.
+/// Max size of an uploaded pack: 256 KiB.
 const MAX_PACK_BYTES: usize = 256 * 1024;
 
-/// Valide un id de pack communautaire : `[a-z0-9-]` (majuscules autorisées pour
-/// les codes langue), 1..=64 caractères, et pas un id réservé/embarqué.
+/// Validates a community pack id: `[a-z0-9-]` (uppercase allowed for
+/// locale codes), 1..=64 chars, and not a reserved/embedded id.
 fn valid_custom_id(id: &str, upper: bool, reserved: &[&str], builtin: &[String]) -> bool {
     !id.is_empty()
         && id.len() <= 64
@@ -236,7 +236,7 @@ fn valid_custom_id(id: &str, upper: bool, reserved: &[&str], builtin: &[String])
         && !builtin.iter().any(|b| b == id)
 }
 
-/// Ids des thèmes embarqués dans l'UI (ui/dist/themes/*.css).
+/// Ids of themes embedded in the UI (ui/dist/themes/*.css).
 fn builtin_theme_ids() -> Vec<String> {
     UiAssets::iter()
         .filter_map(|f| {
@@ -246,8 +246,8 @@ fn builtin_theme_ids() -> Vec<String> {
         .collect()
 }
 
-/// `POST /api/packs/theme/{id}` — enregistre un thème CSS communautaire
-/// (`<data-dir>/themes/{id}.css`). Body = CSS brut.
+/// `POST /api/packs/theme/{id}` — registers a community CSS theme
+/// (`<data-dir>/themes/{id}.css`). Body = raw CSS.
 pub async fn post_theme(
     State(s): State<AppState>,
     AxumPath(id): AxumPath<String>,
@@ -286,8 +286,8 @@ pub async fn post_theme(
     }))
 }
 
-/// `DELETE /api/packs/theme/{id}` — supprime un thème communautaire
-/// (les thèmes réservés/embarqués sont protégés).
+/// `DELETE /api/packs/theme/{id}` — deletes a community theme
+/// (reserved/embedded themes are protected).
 pub async fn delete_theme(
     State(s): State<AppState>,
     AxumPath(id): AxumPath<String>,
@@ -320,8 +320,8 @@ pub async fn delete_theme(
     }
 }
 
-/// `POST /api/packs/locale/{lang}` — enregistre un pack de langue communautaire
-/// (`<data-dir>/locales/{lang}.json`). Body = JSON `{ "clé FR": "traduction" }`.
+/// `POST /api/packs/locale/{lang}` — registers a community locale pack
+/// (`<data-dir>/locales/{lang}.json`). Body = JSON `{ "FR key": "translation" }`.
 pub async fn post_locale(
     State(s): State<AppState>,
     AxumPath(lang): AxumPath<String>,
@@ -344,7 +344,7 @@ pub async fn post_locale(
         ))
         .into());
     }
-    // validation : le body doit être un objet JSON string -> string
+    // validation: the body must be a JSON object string -> string
     let parsed: std::collections::BTreeMap<String, String> =
         serde_json::from_str(&body).map_err(|e| {
             auris_core::AurisError::InvalidUri(format!(
@@ -374,8 +374,8 @@ pub async fn post_locale(
     }))
 }
 
-/// `DELETE /api/packs/locale/{lang}` — supprime un pack de langue communautaire
-/// (les langues embarquées fr/en sont protégées).
+/// `DELETE /api/packs/locale/{lang}` — deletes a community locale pack
+/// (embedded fr/en languages are protected).
 pub async fn delete_locale(
     State(s): State<AppState>,
     AxumPath(lang): AxumPath<String>,
@@ -445,7 +445,7 @@ mod tests {
     fn valid_custom_id_rejette_reserves_et_builtin() {
         let reserved: Vec<&str> = RESERVED_THEMES.iter().map(|(id, _)| *id).collect();
         let builtin = vec!["aurora".to_string(), "classipod".to_string()];
-        // un pack communautaire ne peut pas usurper un thème embarqué (#118)
+        // a community pack cannot impersonate an embedded theme (#118)
         assert!(!valid_custom_id("classipod", false, &reserved, &builtin));
         assert!(!valid_custom_id("dark", false, &reserved, &builtin));
         assert!(!valid_custom_id("../x", false, &reserved, &builtin));

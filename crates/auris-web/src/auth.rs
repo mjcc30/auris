@@ -1,11 +1,11 @@
-//! Token d'accès optionnel (#97) — style Navidrome : si `system.access_token`
-//! est renseigné dans config.toml, toute l'API (et les websockets) exigent une
-//! authentification. Les pages publiques (liens de partage `/share/{token}`,
-//! DLNA) restent accessibles : leur token est dans l'URL.
+//! Optional access token (#97) — Navidrome style: if `system.access_token`
+//! is set in config.toml, the whole API (and websockets) require
+//! authentication. Public pages (share links `/share/{token}`,
+//! DLNA) stay accessible: their token is in the URL.
 //!
-//! Un client s'authentifie soit par cookie de session (UI web, posé par
-//! `POST /api/auth/login`), soit par `Authorization: Bearer <token>`, soit par
-//! `?access_token=<token>` (websocket navigateur / clients socket.io).
+//! A client authenticates either with a session cookie (web UI, set by
+//! `POST /api/auth/login`), or with `Authorization: Bearer <token>`, or with
+//! `?access_token=<token>` (browser websocket / socket.io clients).
 
 use axum::{
     extract::{Request, State},
@@ -19,17 +19,17 @@ use serde::{Deserialize, Serialize};
 
 use crate::AppState;
 
-/// Valeur renvoyée par GET /api/settings à la place du vrai token (#97).
+/// Value returned by GET /api/settings in place of the real token (#97).
 pub const TOKEN_MASK: &str = "********";
 
-/// Durée de vie d'une session de login (30 jours).
+/// Lifetime of a login session (30 days).
 const SESSION_TTL_SECS: i64 = 30 * 24 * 3600;
 
 #[derive(Serialize)]
 pub struct AuthStatus {
-    /// Un token d'accès est configuré : l'API est protégée.
+    /// An access token is configured: the API is protected.
     pub required: bool,
-    /// La requête courante est authentifiée.
+    /// The current request is authenticated.
     pub authenticated: bool,
 }
 
@@ -38,7 +38,7 @@ struct LoginBody {
     token: String,
 }
 
-/// Routes publiques d'authentification.
+/// Public authentication routes.
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/auth/status", get(get_status))
@@ -46,7 +46,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/auth/logout", post(post_logout))
 }
 
-/// Token configuré (None = accès libre, comportement par défaut).
+/// Configured token (None = open access, default behavior).
 pub(crate) fn configured_token(s: &AppState) -> Option<String> {
     s.settings
         .read()
@@ -57,7 +57,7 @@ pub(crate) fn configured_token(s: &AppState) -> Option<String> {
         .filter(|t| !t.trim().is_empty())
 }
 
-/// Comparaison en temps constant.
+/// Constant-time comparison.
 pub(crate) fn constant_time_eq(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
     if a.len() != b.len() {
@@ -73,7 +73,7 @@ pub(crate) fn constant_time_eq(a: &str, b: &str) -> bool {
 fn session_valid(s: &AppState, sid: &str) -> bool {
     let mut w = s.sessions.write().unwrap();
     let now = chrono::Utc::now().timestamp();
-    // purge des sessions expirées au passage
+    // purge expired sessions along the way
     w.retain(|_, exp| *exp > now);
     matches!(w.get(sid), Some(exp) if *exp > now)
 }
@@ -85,11 +85,11 @@ fn create_session(s: &AppState) -> String {
     sid
 }
 
-/// Extrait le token présenté par la requête : header Bearer, cookie de session,
-/// ou query `access_token` (websocket navigateur).
+/// Extracts the token presented by the request: Bearer header, session cookie,
+/// or `access_token` query (browser websocket).
 fn presented_token(s: &AppState, req: &Request) -> bool {
     let Some(want) = configured_token(s) else {
-        return true; // pas de token configuré : tout est ouvert
+        return true; // no token configured: everything is open
     };
     // 1. Authorization: Bearer <token>
     if let Some(v) = req
@@ -116,7 +116,7 @@ fn presented_token(s: &AppState, req: &Request) -> bool {
             }
         }
     }
-    // 3. query ?access_token=<token> (WebSocket navigateur, clients socket.io)
+    // 3. query ?access_token=<token> (browser WebSocket, socket.io clients)
     if let Some(q) = req.uri().query() {
         for kv in q.split('&') {
             if let Some(v) = kv.strip_prefix("access_token=") {
@@ -130,7 +130,7 @@ fn presented_token(s: &AppState, req: &Request) -> bool {
     false
 }
 
-/// Middleware : 401 JSON si un token est configuré et la requête n'est pas authentifiée.
+/// Middleware: 401 JSON if a token is configured and the request is not authenticated.
 pub async fn require_auth(State(s): State<AppState>, req: Request, next: Next) -> Response {
     if presented_token(&s, &req) {
         next.run(req).await
@@ -170,7 +170,7 @@ async fn post_login(State(s): State<AppState>, Json(b): Json<LoginBody>) -> Resp
                 )
                     .into_response()
             } else {
-                // ralentit les essais par force brute
+                // slows down brute-force attempts
                 tokio::time::sleep(std::time::Duration::from_millis(500)).await;
                 (
                     StatusCode::UNAUTHORIZED,
@@ -205,8 +205,8 @@ async fn post_logout(State(s): State<AppState>, req: Request) -> Response {
         .into_response()
 }
 
-/// Applique le masque/« inchangé » sur `access_token` avant persistance (#97) :
-/// `"********"` = garder l'ancien, `""`/None = supprimer, sinon nouvelle valeur.
+/// Applies the mask/"unchanged" on `access_token` before persisting (#97):
+/// `"********"` = keep the old one, `""`/None = remove, otherwise new value.
 pub fn normalize_token_in(
     mut new: auris_core::Settings,
     old: Option<String>,
@@ -220,7 +220,7 @@ pub fn normalize_token_in(
     new
 }
 
-/// Masque le token dans les réglages exposés à l'UI.
+/// Masks the token in the settings exposed to the UI.
 pub fn mask_token_out(mut s: auris_core::Settings) -> auris_core::Settings {
     if s.system
         .access_token

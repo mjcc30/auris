@@ -1,4 +1,4 @@
-//! Tests d'intégration: stats bibliothèque (#74) — `GET /api/library/stats`.
+//! Integration tests: library stats (#74) — `GET /api/library/stats`.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -60,7 +60,7 @@ async fn stats_bibliotheque_vide_puis_remplie() {
     let (base, library) = spawn_server().await;
     let http = reqwest::Client::new();
 
-    // vide au départ
+    // empty at first
     let s: serde_json::Value = http
         .get(format!("{base}/api/library/stats"))
         .send()
@@ -74,7 +74,7 @@ async fn stats_bibliotheque_vide_puis_remplie() {
     assert_eq!(s["tracks"], 0);
     assert_eq!(s["playtime_secs"].as_f64().unwrap(), 0.0);
 
-    // 2 artistes, 2 albums, 3 titres, durées 60+120+30 = 210 s
+    // 2 artists, 2 albums, 3 tracks, durations 60+120+30 = 210 s
     library
         .upsert_track(&make_track(
             "a/1.flac",

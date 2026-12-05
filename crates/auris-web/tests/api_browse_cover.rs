@@ -1,5 +1,5 @@
-//! Tests d'intégration: pochette de dossier dans Parcourir (/api/browse/cover)
-//! et endpoint artiste détaillé (/api/library/artists/{id} avec albums + titres).
+//! Integration tests: folder cover in Browse (/api/browse/cover)
+//! and detailed artist endpoint (/api/library/artists/{id} with albums + tracks).
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -47,8 +47,8 @@ fn write_test_wav(path: &std::path::Path, secs: u32) {
     std::fs::write(path, w).unwrap();
 }
 
-/// Arborescence: music/1970/Black Sabbath/{cover.jpg, 01.wav},
-/// music/1970/AC-DC/Folder.PNG, music/1970/Deep Purple/02.wav (pas d'image).
+/// Tree: music/1970/Black Sabbath/{cover.jpg, 01.wav},
+/// music/1970/AC-DC/Folder.PNG, music/1970/Deep Purple/02.wav (no image).
 async fn spawn_server() -> (String, std::path::PathBuf, Source) {
     let root = unique_tmp("webcover");
     let sab = root.join("music/1970/Black Sabbath");
@@ -57,7 +57,7 @@ async fn spawn_server() -> (String, std::path::PathBuf, Source) {
     for d in [&sab, &acdc, &dp] {
         std::fs::create_dir_all(d).unwrap();
     }
-    // fausse image JPEG (octets magiques) et PNG
+    // fake JPEG image (magic bytes) and PNG
     let mut jpg = vec![0xFF, 0xD8, 0xFF, 0xE0];
     jpg.extend_from_slice(&[0u8; 64]);
     std::fs::write(sab.join("cover.jpg"), &jpg).unwrap();
@@ -94,7 +94,7 @@ async fn browse_cover_fichier_image_prioritaire() {
     let (base, _root, src) = spawn_server().await;
     let http = reqwest::Client::new();
 
-    // cover.jpg -> image/jpeg avec les octets magiques
+    // cover.jpg -> image/jpeg with the magic bytes
     let uri = format!("src://{}/1970/Black Sabbath", src.id);
     let resp = http
         .get(format!("{base}/api/browse/cover"))
@@ -107,7 +107,7 @@ async fn browse_cover_fichier_image_prioritaire() {
     let bytes = resp.bytes().await.unwrap();
     assert!(bytes.starts_with(&[0xFF, 0xD8, 0xFF]));
 
-    // Folder.PNG (majuscules) -> image/png détecté par les octets magiques
+    // Folder.PNG (uppercase) -> image/png detected by the magic bytes
     let uri = format!("src://{}/1970/AC-DC", src.id);
     let resp = http
         .get(format!("{base}/api/browse/cover"))
@@ -123,7 +123,7 @@ async fn browse_cover_fichier_image_prioritaire() {
 async fn browse_cover_404_sans_image_ni_audio_embarque() {
     let (base, _root, src) = spawn_server().await;
     let http = reqwest::Client::new();
-    // Deep Purple: un wav sans pochette embarquee -> 404
+    // Deep Purple: a wav without embedded cover -> 404
     let uri = format!("src://{}/1970/Deep Purple", src.id);
     let resp = http
         .get(format!("{base}/api/browse/cover"))
@@ -132,7 +132,7 @@ async fn browse_cover_404_sans_image_ni_audio_embarque() {
         .await
         .unwrap();
     assert_eq!(resp.status(), 404);
-    // racine: que des sous-dossiers -> 404 aussi
+    // root: only subfolders -> 404 too
     let uri = format!("src://{}/", src.id);
     let resp = http
         .get(format!("{base}/api/browse/cover"))
@@ -148,7 +148,7 @@ async fn artist_detail_avec_albums_et_tracks() {
     let (base, _root, src) = spawn_server().await;
     let http = reqwest::Client::new();
 
-    // scan (asynchrone: on attend la fin via le statut)
+    // scan (asynchronous: we wait for completion via the status)
     http.post(format!("{base}/api/library/scan"))
         .json(&serde_json::json!({"source_id": src.id}))
         .send()
@@ -199,7 +199,7 @@ async fn artist_detail_avec_albums_et_tracks() {
     assert_eq!(detail["albums"].as_array().unwrap().len(), 1);
     assert!(detail["cover_url"].is_string() || detail["cover_url"].is_null());
 
-    // artiste inconnu -> 400 avec erreur JSON
+    // unknown artist -> 400 with JSON error
     let resp = http
         .get(format!("{base}/api/library/artists/inexistant"))
         .send()

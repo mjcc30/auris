@@ -1,6 +1,6 @@
-//! Pont CamillaDSP (#82) — API de contrôle : statut live de l'instance,
-//! sélection de profil, re-sonde. Les réglages eux-mêmes passent par
-//! `PUT /api/settings` (section `camilla`), qui déclenche `engine.apply_camilla`.
+//! CamillaDSP bridge (#82) — control API: live instance status,
+//! profile selection, re-probe. The settings themselves go through
+//! `PUT /api/settings` (section `camilla`), which triggers `engine.apply_camilla`.
 
 use axum::{
     extract::State,
@@ -14,18 +14,18 @@ use auris_player::camilla_probe;
 
 use crate::{ApiError, ApiResult, AppState};
 
-/// Réponse de `GET /api/camilla/status`.
+/// Response of `GET /api/camilla/status`.
 #[derive(Serialize)]
 pub struct CamillaStatusResponse {
-    /// Réglages courants (section `camilla` de `/api/settings`).
+    /// Current settings (`camilla` section of `/api/settings`).
     pub settings: CamillaSettings,
-    /// Sonde live de l'instance (`None` si le pont est désactivé).
+    /// Live probe of the instance (`None` if the bridge is disabled).
     pub live: Option<CamillaStatus>,
-    /// Dernier statut appliqué par le moteur (délégation effective).
+    /// Last status applied by the engine (effective delegation).
     pub engine: CamillaStatus,
-    /// true = le moteur route actuellement le flux vers CamillaDSP.
+    /// true = the engine currently routes the stream to CamillaDSP.
     pub delegated: bool,
-    /// Périphérique de sortie courant du moteur.
+    /// Current output device of the engine.
     pub device: Option<String>,
 }
 
@@ -40,7 +40,7 @@ fn current_response(s: &AppState, live: Option<CamillaStatus>) -> CamillaStatusR
     }
 }
 
-/// `GET /api/camilla/status` — sonde live + état appliqué par le moteur.
+/// `GET /api/camilla/status` — live probe + status applied by the engine.
 async fn get_status(State(s): State<AppState>) -> Json<CamillaStatusResponse> {
     let url = s.settings.read().unwrap().camilla.ws_url.clone();
     let enabled = s.settings.read().unwrap().camilla.enabled;
@@ -57,8 +57,8 @@ pub struct ProfileBody {
     pub name: String,
 }
 
-/// `POST /api/camilla/profile { "name": "salon.yml" }` — sélectionne le profil
-/// actif côté CamillaDSP, le persiste dans les réglages et réapplique le pont.
+/// `POST /api/camilla/profile { "name": "salon.yml" }` — selects the profile
+/// active on the CamillaDSP side, persists it in settings and reapplies the bridge.
 async fn post_profile(
     State(s): State<AppState>,
     Json(b): Json<ProfileBody>,
@@ -79,10 +79,10 @@ async fn post_profile(
         }
     }
     s.persist_settings();
-    // réapplique le pont (sonde + SetConfigName + routage)
+    // reapply the bridge (probe + SetConfigName + routing)
     let c = s.settings.read().unwrap().camilla.clone();
     s.engine.apply_camilla(&c);
-    // attend que le moteur ait traité la commande (sonde + SetConfigName), ~3 s max
+    // wait for the engine to have processed the command (probe + SetConfigName), ~3 s max
     let want = c.profile.clone();
     for _ in 0..30 {
         let eng = s.engine.camilla_status();
@@ -99,8 +99,8 @@ async fn post_profile(
     Ok(Json(current_response(&s, live)))
 }
 
-/// `POST /api/camilla/refresh` — re-sonde l'instance et réapplique le pont
-/// (utile après un redémarrage de CamillaDSP).
+/// `POST /api/camilla/refresh` — re-probe the instance and reapply the bridge
+/// (useful after a CamillaDSP restart).
 async fn post_refresh(State(s): State<AppState>) -> Json<CamillaStatusResponse> {
     let c = s.settings.read().unwrap().camilla.clone();
     s.engine.apply_camilla(&c);

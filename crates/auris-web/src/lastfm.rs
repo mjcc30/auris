@@ -1,12 +1,12 @@
-//! Intégrations externes — #26 : scrobble Last.fm + fiche MusicBrainz.
+//! External integrations — #26: Last.fm scrobble + MusicBrainz record.
 //!
-//! - Last.fm : API signée (md5 de `key+value` triés + secret). Flux
-//!   `auth.getToken` → autorisation web → `auth.getSession`, puis
-//!   `track.updateNowPlaying` au début de chaque piste et `track.scrobble`
-//!   quand la piste a été jouée plus de la moitié de sa durée (ou 4 min,
-//!   le plus court des deux ; durée minimale 30 s, règles Last.fm).
-//! - MusicBrainz : WS2 publique (sans clé, User-Agent obligatoire, 1 req/s).
-//!   La fiche recording enrichit `GET /api/infos/{id}` (cache 10 min).
+//! - Last.fm: signed API (md5 of sorted `key+value` + secret). Flow
+//!   `auth.getToken` → web authorization → `auth.getSession`, then
+//!   `track.updateNowPlaying` at the start of each track and `track.scrobble`
+//!   when the track has been played for more than half its duration (or 4 min,
+//!   whichever is shorter; minimum duration 30 s, Last.fm rules).
+//! - MusicBrainz: public WS2 (no key, User-Agent mandatory, 1 req/s).
+//!   The recording entry enriches `GET /api/infos/{id}` (10 min cache).
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -19,15 +19,15 @@ use crate::AppState;
 
 const LASTFM_API_DEFAULT: &str = "https://ws.audioscrobbler.com/2.0/";
 const MB_API_DEFAULT: &str = "https://musicbrainz.org/ws/2";
-/// MusicBrainz demande 1 req/s max ; on marge à 1,1 s.
+/// MusicBrainz asks for 1 req/s max; we budget 1.1 s.
 const MB_MIN_INTERVAL: Duration = Duration::from_millis(1100);
-/// TTL du cache MusicBrainz par track_id.
+/// MusicBrainz cache TTL per track_id.
 const MB_CACHE_TTL_SECS: i64 = 600;
 
 // ---------- signature Last.fm ----------
 
-/// `api_sig` Last.fm : md5 hex de la concaténation `clé+valeur` de tous les
-/// paramètres (sauf `format`/`callback`) triés par clé, suivie du secret.
+/// `api_sig` Last.fm: md5 hex of the concatenation of `key+value` of all
+/// parameters (except `format`/`callback`) sorted by key, followed by the secret.
 pub fn api_sig(secret: &str, params: &BTreeMap<String, String>) -> String {
     use md5::{Digest, Md5};
     let mut h = Md5::new();
@@ -42,8 +42,8 @@ pub fn api_sig(secret: &str, params: &BTreeMap<String, String>) -> String {
     format!("{:x}", h.finalize())
 }
 
-/// Seuil de scrobble Last.fm (secondes) : min(durée/2, 240 s), et uniquement
-/// si la piste dure plus de 30 s. `None` = ne jamais scrobbler.
+/// Last.fm scrobble threshold (seconds): min(duration/2, 240 s), and only
+/// if the track lasts more than 30 s. `None` = never scrobble.
 pub fn scrobble_threshold(duration_secs: f64) -> Option<f64> {
     if duration_secs <= 30.0 {
         return None;
@@ -76,9 +76,9 @@ impl LastfmClient {
         }
     }
 
-    /// Appelle une méthode signée. `extra` = paramètres spécifiques (sans
-    /// api_key/sk/format qui sont ajoutés ici). Retourne le JSON décodé ou
-    /// le message d'erreur Last.fm (`{"error": n, "message": "…"}`).
+    /// Calls a signed method. `extra` = method-specific parameters (without
+    /// api_key/sk/format which are added here). Returns the decoded JSON or
+    /// the Last.fm error message (`{"error": n, "message": "…"}`).
     pub async fn call(
         &self,
         method: &str,
@@ -162,7 +162,7 @@ impl LastfmClient {
         self.call("user.getInfo", &[], true).await
     }
 
-    /// `auth.getToken` — démarre le flux d'autorisation (pas besoin de session).
+    /// `auth.getToken` — starts the authorization flow (no session needed).
     pub async fn auth_get_token(&self) -> Result<String, String> {
         let v = self.call("auth.getToken", &[], false).await?;
         v.get("token")
@@ -171,7 +171,7 @@ impl LastfmClient {
             .ok_or_else(|| "lastfm: pas de token dans la réponse".to_string())
     }
 
-    /// `auth.getSession` — échange le token autorisé contre une session key.
+    /// `auth.getSession` — exchanges the authorized token for a session key.
     pub async fn auth_get_session(&self, token: &str) -> Result<(String, String), String> {
         let v = self
             .call("auth.getSession", &[("token", token.to_string())], false)
@@ -192,12 +192,12 @@ impl LastfmClient {
         Ok((key, name))
     }
 
-    /// URL d'autorisation web à ouvrir pour valider le token.
+    /// Web authorization URL to open to validate the token.
     pub fn auth_url(&self, token: &str) -> String {
         let base = if self.api_url.contains("audioscrobbler.com") {
             "https://www.last.fm/api/auth/".to_string()
         } else {
-            // endpoint personnalisé (tests) : on colle /api/auth/ à côté
+            // custom endpoint (tests): we append /api/auth/ next to it
             self.api_url
                 .trim_end_matches('/')
                 .rsplit_once('/')
@@ -230,7 +230,7 @@ pub fn urlencode(s: &str) -> String {
 pub struct MbClient {
     http: reqwest::Client,
     base: String,
-    /// rate-limit 1 req/s (marge 1,1 s) partagé entre toutes les requêtes.
+    /// rate-limit 1 req/s (1.1 s budget) shared between all requests.
     last_req: Arc<Mutex<Instant>>,
 }
 
@@ -282,7 +282,7 @@ impl MbClient {
             .map_err(|_| format!("musicbrainz réponse non JSON (HTTP {status}): {body}"))
     }
 
-    /// Fiche recording par MBID (avec artistes, release-group, tags, ISRC, note).
+    /// Recording entry by MBID (with artists, release-group, tags, ISRC, rating).
     pub async fn recording(&self, mbid: &str) -> Result<Value, String> {
         let url = format!(
             "{}/recording/{}?fmt=json&inc=artist-credits+release-groups+tags+isrcs+ratings",
@@ -292,7 +292,7 @@ impl MbClient {
         self.get(&url).await
     }
 
-    /// Recherche recording par artiste + titre (fallback quand pas de MBID tagué).
+    /// Recording search by artist + title (fallback when no tagged MBID).
     pub async fn search(&self, artist: &str, title: &str) -> Result<Value, String> {
         let q = format!(
             "artist:\"{}\" AND recording:\"{}\"",
@@ -307,7 +307,7 @@ impl MbClient {
         self.get(&url).await
     }
 
-    /// Recherche d'artiste par nom (page artiste #102) : `artists` + score.
+    /// Artist search by name (artist page #102): `artists` + score.
     pub async fn artist_search(&self, name: &str) -> Result<Value, String> {
         let q = format!("artist:\"{}\"", name.replace('"', ""));
         let url = format!(
@@ -318,7 +318,7 @@ impl MbClient {
         self.get(&url).await
     }
 
-    /// Fiche artiste par MBID : tags, note, relations, genres, aliases (#102).
+    /// Artist entry by MBID: tags, rating, relations, genres, aliases (#102).
     pub async fn artist(&self, mbid: &str) -> Result<Value, String> {
         let url = format!(
             "{}/artist/{}?fmt=json&inc=artist-rels+tags+ratings+genres+aliases",
@@ -328,7 +328,7 @@ impl MbClient {
         self.get(&url).await
     }
 
-    /// Release-groups d'un artiste (discographie #102), albums uniquement.
+    /// Release-groups of an artist (discography #102), albums only.
     pub async fn release_groups(&self, mbid: &str) -> Result<Value, String> {
         let url = format!(
             "{}/release-group/?artist={}&fmt=json&limit=50&type=album",
@@ -338,8 +338,8 @@ impl MbClient {
         self.get(&url).await
     }
 
-    /// Artistes partageant un tag (similaires #102) — le filtrage du nom
-    /// demandé se fait côté appelant.
+    /// Artists sharing a tag (similar #102) — the requested name
+    /// filtering is done by the caller.
     pub async fn artists_by_tag(&self, tag: &str) -> Result<Value, String> {
         let q = format!("tag:\"{}\" AND type:group", tag.replace('"', ""));
         let url = format!(
@@ -350,12 +350,12 @@ impl MbClient {
         self.get(&url).await
     }
 
-    /// Fiche « propre » pour l'UI, extraite de la réponse WS2 brute.
+    /// "Clean" entry for the UI, extracted from the raw WS2 response.
     pub fn summarize(v: &Value) -> Value {
         if v.is_null() {
             return Value::Null;
         }
-        // soit un recording direct, soit le premier résultat d'une recherche
+        // either a direct recording, or the first result of a search
         let rec = if v.get("recordings").is_some() {
             v.get("recordings").and_then(|r| r.get(0)).cloned()
         } else {
@@ -427,7 +427,7 @@ impl MbClient {
     }
 }
 
-/// Cache MusicBrainz (track_id → (ts, fiche)) + client partagé.
+/// MusicBrainz cache (track_id → (ts, entry)) + shared client.
 pub struct MbCache {
     pub client: MbClient,
     pub map: Mutex<std::collections::HashMap<String, (i64, Value)>>,
@@ -441,8 +441,8 @@ impl MbCache {
         }
     }
 
-    /// Fiche recording pour une piste : MBID tagué d'abord, sinon recherche
-    /// artist+title, sinon `null`. Résultat mis en cache 10 min.
+    /// Recording entry for a track: tagged MBID first, otherwise search
+    /// artist+title, otherwise `null`. Result cached 10 min.
     pub async fn ficha(&self, t: &Track) -> Value {
         let now = chrono::Utc::now().timestamp();
         if let Some((ts, v)) = self.map.lock().unwrap().get(&t.id) {
@@ -479,19 +479,19 @@ impl MbCache {
     }
 }
 
-// ---------- tâche de fond : now-playing + scrobble ----------
+// ---------- background task: now-playing + scrobble ----------
 
 struct ScrobbleState {
     track_id: String,
-    /// Seuil Last.fm atteint et scrobblé.
+    /// Last.fm threshold reached and scrobbled.
     scrobbled: bool,
-    /// Seuil ListenBrainz atteint et envoyé (#108).
+    /// ListenBrainz threshold reached and sent (#108).
     lb_done: bool,
 }
 
-/// Tâche de fond : à chaque changement de piste, `track.updateNowPlaying` (Last.fm)
-/// ; quand la position dépasse le seuil, `track.scrobble` (Last.fm) et/ou
-/// `submit-listens` (ListenBrainz #108) — une fois par piste et par service.
+/// Background task: on each track change, `track.updateNowPlaying` (Last.fm)
+/// ; when the position passes the threshold, `track.scrobble` (Last.fm) and/or
+/// `submit-listens` (ListenBrainz #108) — once per track and per service.
 pub fn spawn_scrobbler(state: AppState) {
     tokio::spawn(async move {
         let mut current: Option<ScrobbleState> = None;
@@ -530,7 +530,7 @@ pub fn spawn_scrobbler(state: AppState) {
             };
             match &current {
                 Some(c) if c.track_id == t.id => {
-                    // même piste : scrobble au seuil, une fois par service
+                    // same track: scrobble at the threshold, once per service
                     let need_lf = lf_ready && !c.scrobbled;
                     let need_lb = lb_ready && !c.lb_done;
                     if let Some(thr) = t.duration_secs.and_then(scrobble_threshold) {
@@ -573,7 +573,7 @@ pub fn spawn_scrobbler(state: AppState) {
                     }
                 }
                 _ => {
-                    // nouvelle piste : now-playing Last.fm
+                    // new track: Last.fm now-playing
                     if lf_ready {
                         let client = LastfmClient::new(lf_cfg.clone());
                         match client.now_playing(&t).await {
@@ -594,22 +594,22 @@ pub fn spawn_scrobbler(state: AppState) {
     });
 }
 
-/// Extrait les réglages Last.fm courants (pour les handlers).
+/// Extracts the current Last.fm settings (for the handlers).
 pub fn lastfm_cfg(s: &AppState) -> LastfmSettings {
     s.settings.read().unwrap().lastfm.clone()
 }
 
-/// MusicBrainz est-il activé ?
+/// Is MusicBrainz enabled?
 pub fn mb_enabled(s: &AppState) -> bool {
     s.settings.read().unwrap().musicbrainz.enabled
 }
 
-/// Config MusicBrainz courante.
+/// Current MusicBrainz config.
 pub fn mb_cfg(s: &AppState) -> MusicBrainzSettings {
     s.settings.read().unwrap().musicbrainz.clone()
 }
 
-/// Construit (ou met à jour) le cache MusicBrainz de l'état.
+/// Builds (or updates) the state's MusicBrainz cache.
 pub fn mb_cache(s: &AppState) -> Arc<MbCache> {
     let mut guard = s.mb_cache.lock().unwrap();
     if guard.is_none() {
@@ -618,7 +618,7 @@ pub fn mb_cache(s: &AppState) -> Arc<MbCache> {
     guard.clone().unwrap()
 }
 
-/// Invalide le cache MusicBrainz (ex. après changement d'URL dans les réglages).
+/// Invalidates the MusicBrainz cache (e.g. after a URL change in settings).
 pub fn mb_cache_reset(s: &AppState) {
     *s.mb_cache.lock().unwrap() = None;
 }
@@ -629,11 +629,11 @@ mod tests {
 
     #[test]
     fn api_sig_reference() {
-        // vecteur calculé à la main : md5("api_keyKmethodMsecretS")
+        // hand-computed vector: md5("api_keyKmethodMsecretS")
         let mut p = BTreeMap::new();
         p.insert("method".to_string(), "M".to_string());
         p.insert("api_key".to_string(), "K".to_string());
-        // `format` est exclu de la signature
+        // `format` is excluded from the signature
         p.insert("format".to_string(), "json".to_string());
         let sig = api_sig("S", &p);
         use md5::{Digest, Md5};
@@ -647,9 +647,9 @@ mod tests {
 
     #[test]
     fn seuil_scrobble_regles_lastfm() {
-        assert_eq!(scrobble_threshold(20.0), None); // < 30 s : jamais
+        assert_eq!(scrobble_threshold(20.0), None); // < 30 s: never
         assert_eq!(scrobble_threshold(30.0), None);
-        assert_eq!(scrobble_threshold(60.0), Some(30.0)); // moitié
+        assert_eq!(scrobble_threshold(60.0), Some(30.0)); // half
         assert_eq!(scrobble_threshold(600.0), Some(240.0)); // cap 4 min
         assert_eq!(scrobble_threshold(480.0), Some(240.0));
     }
@@ -683,7 +683,7 @@ mod tests {
         assert_eq!(s["label"], "Parlophone");
         assert_eq!(s["isrcs"][0], "GBAYE9700038");
         assert_eq!(s["tags"].as_array().unwrap().len(), 2);
-        // enveloppe de recherche : premier élément retenu
+        // search envelope: first element kept
         let search = json!({"recordings": [rec.clone()]});
         let s2 = MbClient::summarize(&search);
         assert_eq!(s2["mbid"], "mbid-1");

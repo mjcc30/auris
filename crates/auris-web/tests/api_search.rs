@@ -1,6 +1,6 @@
-//! Tests d'intégration: recherche groupée par type + filtre source (#71) —
-//! `GET /api/library/search?q=&source=` retourne `{tracks, albums, artists, playlists}`
-//! avec `total` + `items` plafonnés.
+//! Integration tests: search grouped by type + source filter (#71) —
+//! `GET /api/library/search?q=&source=` returns `{tracks, albums, artists, playlists}`
+//! with `total` + capped `items`.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -112,7 +112,7 @@ async fn recherche_groupee_par_type_et_filtre_source() {
     scan(&http, &base, &src_a.id, 2).await;
     scan(&http, &base, &src_b.id, 4).await;
 
-    // playlists: une mixte (A+B), une uniquement B
+    // playlists: one mixed (A+B), one B only
     let tracks = library.tracks();
     let id_a = tracks
         .iter()
@@ -133,7 +133,7 @@ async fn recherche_groupee_par_type_et_filtre_source() {
         .create_playlist("Seulement B", vec![id_b.clone()])
         .unwrap();
 
-    // 1. recherche globale "commun" -> 2 pistes (une par source), groupées
+    // 1. global search "commun" -> 2 tracks (one per source), grouped
     let r: serde_json::Value = http
         .get(format!("{base}/api/library/search"))
         .query(&[("q", "commun")])
@@ -145,7 +145,7 @@ async fn recherche_groupee_par_type_et_filtre_source() {
         .unwrap();
     assert_eq!(r["tracks"]["total"], 2);
     assert_eq!(r["tracks"]["items"].as_array().unwrap().len(), 2);
-    // WAV sans tags -> album "Album inconnu" (commun aux 4 pistes, une seule clé)
+    // WAV without tags -> album "Album inconnu" (common to the 4 tracks, a single key)
     assert_eq!(r["albums"]["total"], 0);
     let r: serde_json::Value = http
         .get(format!("{base}/api/library/search"))
@@ -170,7 +170,7 @@ async fn recherche_groupee_par_type_et_filtre_source() {
     assert_eq!(r["artists"]["total"], 1);
     assert_eq!(r["artists"]["items"][0]["name"], "Artiste inconnu");
 
-    // 2. filtre source A -> 1 seule piste, celle de A
+    // 2. source filter A -> 1 single track, the one from A
     let r: serde_json::Value = http
         .get(format!("{base}/api/library/search"))
         .query(&[("q", "commun"), ("source", src_a.id.as_str())])
@@ -183,7 +183,7 @@ async fn recherche_groupee_par_type_et_filtre_source() {
     assert_eq!(r["tracks"]["total"], 1);
     assert_eq!(r["tracks"]["items"][0]["source_id"], src_a.id);
 
-    // 3. recherche "alpha" -> piste + album, pas de playlist
+    // 3. search "alpha" -> track + album, no playlist
     let r: serde_json::Value = http
         .get(format!("{base}/api/library/search"))
         .query(&[("q", "alpha")])
@@ -197,7 +197,7 @@ async fn recherche_groupee_par_type_et_filtre_source() {
     assert_eq!(r["albums"]["total"], 0);
     assert_eq!(r["playlists"]["total"], 0);
 
-    // 4. playlists: "sélection" matche la mixte; filtrée par A elle reste (contient une piste A)
+    // 4. playlists: "sélection" matches the mixed one; filtered by A it stays (contains an A track)
     let r: serde_json::Value = http
         .get(format!("{base}/api/library/search"))
         .query(&[("q", "sélection")])
@@ -217,11 +217,11 @@ async fn recherche_groupee_par_type_et_filtre_source() {
         .json()
         .await
         .unwrap();
-    // q vide -> toutes les playlists visibles, mais seules celles avec une piste de A
+    // q empty -> all playlists visible, but only those with an A track
     assert_eq!(r["playlists"]["total"], 1);
     assert_eq!(r["playlists"]["items"][0]["name"], "Ma sélection");
 
-    // 5. filtre source B -> les 2 playlists
+    // 5. source filter B -> the 2 playlists
     let r: serde_json::Value = http
         .get(format!("{base}/api/library/search"))
         .query(&[("q", ""), ("source", src_b.id.as_str())])
@@ -248,11 +248,11 @@ async fn recherche_plafonnee_et_tri_pertinence() {
         library.upsert_track(&t).unwrap();
         t
     };
-    // 35 pistes "capNN" via upsert (index pistes seul suffit pour search_grouped)
+    // 35 "capNN" tracks via upsert (track index alone is enough for search_grouped)
     for i in 0..35 {
         mk(&format!("cap{i}.flac"), &format!("cap{i:02}"));
     }
-    // pertinence: préfixe de titre (rang 0) avant simple contenu (rang 3)
+    // relevance: title prefix (rank 0) before plain content (rank 3)
     mk("xalpha.flac", "xalpha");
     mk("alphabet.flac", "alphabet");
 
@@ -266,7 +266,7 @@ async fn recherche_plafonnee_et_tri_pertinence() {
         .await
         .unwrap();
     assert_eq!(r["tracks"]["total"], 35);
-    // items plafonnés à 30
+    // items capped at 30
     assert_eq!(r["tracks"]["items"].as_array().unwrap().len(), 30);
 
     let r: serde_json::Value = http

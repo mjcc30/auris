@@ -1,7 +1,7 @@
-//! Serveur web Auris: API REST + WebSocket temps reel + UI embarquee (rust-embed).
+//! Auris web server: REST API + real-time WebSocket + embedded UI (rust-embed).
 //!
-//! L'UI est un build Vite (ui/dist) embarque dans le binaire: le binaire reste
-//! autonome et clé en main, aucune installation фронт separee n'est requise.
+//! The UI is a Vite build (ui/dist) embedded in the binary: the binary stays
+//! self-contained, no separate frontend install is required.
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -72,20 +72,20 @@ pub use multiroom::{peer_id, MultiroomHub};
 #[folder = "../../ui/dist/"]
 struct UiAssets;
 
-/// Sink de persistance des réglages (config.toml).
+/// Settings persistence sink (config.toml).
 pub type SettingsSink = Arc<dyn Fn(&Settings) + Send + Sync>;
 
-/// Sink de persistance de la sortie audio (DAC + mode) dans config.toml.
+/// Audio output persistence sink (DAC + mode) in config.toml.
 pub type PlayerSink = Arc<dyn Fn(Option<String>, OutputMode) + Send + Sync>;
 
-/// Liste les périphériques audio disponibles (injectable pour les tests).
+/// Lists available audio devices (injectable for tests).
 pub type DeviceLister = Arc<dyn Fn() -> Vec<auris_core::AudioDeviceInfo> + Send + Sync>;
 
-/// GET HTTP externe (lrclib.net, Wikipedia), injectable pour les tests.
-/// Retourne le corps de la réponse, ou None si la requête échoue.
+/// External HTTP GET (lrclib.net, Wikipedia), injectable for tests.
+/// Returns the response body, or None if the request failed.
 pub type ExtHttpGet = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
-/// Etat partagé de l'application web.
+/// Shared web application state.
 #[derive(Clone)]
 pub struct AppState {
     pub engine: Arc<PlayerEngine>,
@@ -93,60 +93,60 @@ pub struct AppState {
     pub sources: Arc<SourcesManager>,
     pub updater: Arc<Updater>,
     pub started_at: i64,
-    /// Appele apres chaque modification des sources (ajout/suppression/toggle)
-    /// pour persister la config. `None` = pas de persistance (tests).
+    /// Called after each source change (add/remove/toggle)
+    /// to persist the config. `None` = no persistence (tests).
     pub sources_sink: Option<Arc<dyn Fn(Vec<Source>) + Send + Sync>>,
-    /// Réglages courants (menu Réglages, façon Volumio Nova).
+    /// Current settings (Settings menu, Volumio Nova style).
     pub settings: Arc<RwLock<Settings>>,
-    /// Persiste les réglages dans config.toml. `None` = pas de persistance (tests).
+    /// Persists settings to config.toml. `None` = no persistence (tests).
     pub settings_sink: Option<SettingsSink>,
-    /// Persiste le périphérique audio choisi + le mode de sortie (config.toml).
-    /// `None` = pas de persistance (tests).
+    /// Persists the chosen audio device + output mode (config.toml).
+    /// `None` = no persistence (tests).
     pub player_sink: Option<PlayerSink>,
-    /// Persiste le mode WASAPI exclusif bit-perfect (config.toml `audio_exclusive`).
-    /// `None` = pas de persistance (tests).
+    /// Persists the WASAPI exclusive bit-perfect mode (config.toml `audio_exclusive`).
+    /// `None` = no persistence (tests).
     pub exclusive_sink: Option<Arc<dyn Fn(bool) + Send + Sync>>,
-    /// Liste les périphériques audio (par défaut `AudioOutput::devices`).
+    /// Lists audio devices (default `AudioOutput::devices`).
     pub device_lister: Option<DeviceLister>,
-    /// GET HTTP externe (paroles lrclib, bio Wikipedia). `None` = reqwest réel.
+    /// External HTTP GET (lrclib lyrics, Wikipedia bio). `None` = real reqwest.
     pub ext_http: Option<ExtHttpGet>,
-    /// Répertoire de données (stockage, logs, reset usine).
+    /// Data directory (storage, logs, factory reset).
     pub data_dir: PathBuf,
-    /// Autorise redémarrer/éteindre depuis l'UI (config `power_control`).
+    /// Allows restart/shutdown from the UI (config `power_control`).
     pub power_control: bool,
-    /// Exécute une action d'alimentation. `None` = commande système réelle.
+    /// Executes a power action. `None` = real system command.
     pub power_ops: Option<Arc<dyn Fn(PowerAction) + Send + Sync>>,
-    /// Fichier de logs si la journalisation fichier est active.
+    /// Log file if file logging is active.
     pub log_path: Option<PathBuf>,
-    /// État de la minuterie de sommeil / du réveil (tick 1x/s dans `serve`).
+    /// Sleep timer / alarm state (tick 1x/s in `serve`).
     pub alarms: Arc<Mutex<AlarmState>>,
-    /// Cache MusicBrainz (fiche recording par piste) — #26, construit à la volée.
+    /// MusicBrainz cache (recording entry per track) — #26, built on the fly.
     pub mb_cache: Arc<Mutex<Option<Arc<lastfm::MbCache>>>>,
-    /// Adresse réellement bindée par `serve` (renseigné au démarrage) —
-    /// sert de repli pour l'URL de base annoncée en SSDP/DLNA (#35).
+    /// Address actually bound by `serve` (set at startup) —
+    /// used as fallback for the base URL announced in SSDP/DLNA (#35).
     pub bound_addr: Arc<RwLock<Option<SocketAddr>>>,
-    /// Multiroom : pairs découverts (balise multicast) + groupes persistés (#23).
+    /// Multiroom: discovered peers (multicast beacon) + persisted groups (#23).
     pub multiroom: Arc<multiroom::MultiroomHub>,
-    /// Hôte de plugins communautaires (#8 — docs/PLUGIN_SYSTEM.md).
+    /// Community plugin host (#8 — docs/PLUGIN_SYSTEM.md).
     pub plugins: Arc<auris_plugins::PluginHost>,
-    /// Hub socket.io (Engine.IO v3) pour clients mobiles Volumio (#45).
+    /// socket.io hub (Engine.IO v3) for Volumio mobile clients (#45).
     pub socketio: Arc<socketio::SocketIoHub>,
     /// Rip CD via whipper (#27).
     pub ripcd: Arc<ripcd::RipCdHub>,
-    /// Enregistrement des webradios « comme à l'ancienne » (#101).
+    /// Recording of web radios "old-school style" (#101).
     pub recorder: Arc<recorder::RecorderHub>,
     pub downloads: Arc<downloads::DownloadsHub>,
-    /// Dernières sondes de santé des sources (#117).
+    /// Latest source health probes (#117).
     pub health: Arc<source_health::HealthHub>,
-    /// État du Flow actif (#120) : file infinie + profil de goût local.
+    /// Active Flow state (#120): infinite queue + local taste profile.
     pub flow: Arc<flow::FlowHub>,
     /// Spotify Connect via librespot (#24).
     pub spotify: Arc<spotify::SpotHub>,
-    /// Sessions de login (id -> expiration) pour le token d'accès optionnel (#97).
+    /// Login sessions (id -> expiration) for the optional access token (#97).
     pub sessions: Arc<RwLock<HashMap<String, i64>>>,
 }
 
-/// Action d'alimentation (redémarrer / éteindre la machine hôte).
+/// Power action (restart / shut down the host machine).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PowerAction {
     Reboot,
@@ -154,7 +154,7 @@ pub enum PowerAction {
 }
 
 impl AppState {
-    /// Construit un état avec des réglages par défaut et aucune persistance.
+    /// Builds a state with default settings and no persistence.
     pub fn new(
         engine: Arc<PlayerEngine>,
         library: Arc<Library>,
@@ -224,7 +224,7 @@ impl AppState {
     }
 }
 
-/// Erreur API -> JSON {"error": ...}.
+/// API error -> JSON {"error": ...}.
 pub struct ApiError(pub(crate) AurisError);
 impl std::fmt::Display for ApiError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -248,10 +248,10 @@ impl From<AurisError> for ApiError {
 }
 pub(crate) type ApiResult<T> = Result<T, ApiError>;
 
-/// Exécute une opération d'IO bloquante (listing disque/réseau des sources,
-/// sonde de pochette embarquée...) sur le pool de threads bloquants de tokio
-/// au lieu d'un worker async : l'UI web reste réactive pendant le parcours
-/// des dossiers, même sur une source SMB lente.
+/// Runs a blocking IO operation (disk/network listing of sources,
+/// embedded cover probe...) on tokio's blocking thread pool
+/// instead of an async worker: the web UI stays responsive while browsing
+/// folders, even on a slow SMB source.
 pub(crate) async fn offload_io<T, F>(f: F) -> ApiResult<T>
 where
     T: Send + 'static,
@@ -273,7 +273,7 @@ struct PlayBody {
     track_id: Option<String>,
     queue: Option<Vec<Track>>,
     index: Option<usize>,
-    /// Nom d'affichage envoyé par l'UI (#145) — sinon repli sur le segment d'URI.
+    /// Display name sent by the UI (#145) — otherwise fallback to the URI segment.
     title: Option<String>,
 }
 
@@ -319,9 +319,9 @@ struct BrowseQuery {
 
 #[derive(Deserialize)]
 struct CopyBody {
-    /// URI du fichier ou dossier a copier: `src://<id>/<chemin>`.
+    /// URI of the file or folder to copy: `src://<id>/<path>`.
     from: String,
-    /// URI du dossier destination: `src://<id>/<chemin>`.
+    /// Destination folder URI: `src://<id>/<path>`.
     to: String,
 }
 
@@ -334,22 +334,22 @@ struct ExportQuery {
 #[derive(Deserialize)]
 struct PlaylistBody {
     name: String,
-    /// Si absent: la file d'attente courante est enregistree.
+    /// If absent: the current queue is saved.
     track_ids: Option<Vec<String>>,
-    /// Si renseigne: la playlist est cree a partir de cet URI (fichier ou
-    /// dossier, parcouru recursivement) — utilisé depuis Parcourir.
+    /// If set: the playlist is created from this URI (file or
+    /// folder, browsed recursively) — used from Browse.
     uri: Option<String>,
-    /// Si renseigne: smart playlist (#98) — la liste est évaluee dynamiquement
-    /// contre la bibliothèque à chaque lecture.
+    /// If set: smart playlist (#98) — the list is evaluated dynamically
+    /// against the library on each playback.
     rules: Option<SmartRules>,
 }
 
 #[derive(Deserialize)]
 struct PlaylistPatchBody {
     name: Option<String>,
-    /// `Some(Some(r))` = règles, `Some(None)` = repasse en statique, absent = inchangé.
+    /// `Some(Some(r))` = rules, `Some(None)` = back to static, absent = unchanged.
     rules: Option<Option<SmartRules>>,
-    /// Réordonnancement (#106) : nouvel ordre des pistes (liste statique seulement).
+    /// Reordering (#106): new track order (static list only).
     track_ids: Option<Vec<String>>,
 }
 
@@ -358,9 +358,9 @@ struct ToggleBody {
     enabled: bool,
 }
 
-/// Titre d'affichage d'une piste ajoutée par URI (#145) : le `title` envoyé par
-/// l'UI (nom de l'entrée « Parcourir », ex. « Adele — Skyfall » pour une source
-/// Deezer) quand présent, sinon repli sur le dernier segment de l'URI.
+/// Display title of a track added by URI (#145): the `title` sent by
+/// the UI (name of the "Browse" entry, e.g. "Adele — Skyfall" for a
+/// Deezer source) when present, otherwise fallback to the last URI segment.
 fn display_title(uri: &str, title: &Option<String>) -> String {
     if let Some(s) = title.as_deref().map(str::trim) {
         if !s.is_empty() {
@@ -379,7 +379,7 @@ fn display_title(uri: &str, title: &Option<String>) -> String {
 #[derive(Deserialize)]
 struct QueueAddBody {
     uri: String,
-    /// Nom d'affichage envoyé par l'UI (#145).
+    /// Display name sent by the UI (#145).
     title: Option<String>,
 }
 
@@ -387,10 +387,10 @@ struct QueueAddBody {
 struct SystemInfo {
     name: &'static str,
     version: &'static str,
-    /// Tampon de build (#192) : `git describe --tags --always --dirty` au moment
-    /// de la compilation (ex. « v0.8.0-12-g970d363 » ou « 970d363-dirty »).
+    /// Build stamp (#192): `git describe --tags --always --dirty` at
+    /// compile time (e.g. "v0.8.0-12-g970d363" or "970d363-dirty").
     git: &'static str,
-    /// Date de compilation du binaire, format « 2026-11-30 21:05 UTC ».
+    /// Build date of the binary, format "2026-11-30 21:05 UTC".
     build_time: String,
     os: &'static str,
     arch: &'static str,
@@ -401,7 +401,7 @@ struct SystemInfo {
     audio_device: Option<String>,
 }
 
-/// Date de build formatée depuis le timestamp embarqué par build.rs (#192).
+/// Build date formatted from the timestamp embedded by build.rs (#192).
 fn build_time_string() -> String {
     let secs: i64 = env!("AURIS_BUILD_UNIX").parse().unwrap_or(0);
     chrono::DateTime::from_timestamp(secs, 0)
@@ -412,7 +412,7 @@ fn build_time_string() -> String {
 // ---------- routes ----------
 
 pub fn router(state: AppState) -> Router {
-    // Pont événements moteur -> pushState socket.io pour tous les clients (#45).
+    // Engine events bridge -> socket.io pushState for all clients (#45).
     if let Ok(handle) = tokio::runtime::Handle::try_current() {
         let mut events = state.engine.events.subscribe();
         let st = state.clone();
@@ -427,12 +427,12 @@ pub fn router(state: AppState) -> Router {
         });
     }
     let api = Router::new()
-        // compatibilité socket.io (clients mobiles Volumio) — #45
+        // socket.io compatibility (Volumio mobile clients) — #45
         .route(
             "/socket.io/",
             get(socketio::socketio_get).post(socketio::socketio_post),
         )
-        // lecteur
+        // player
         .route("/api/state", get(get_state))
         .route("/api/player/play", post(post_play))
         .route(
@@ -459,7 +459,7 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/player/next",
             post(|State(s): State<AppState>| async move {
-                // Flow #120 : un « next » manuel avant 90 % de la piste = skip pénalisé.
+                // Flow #120: a manual "next" before 90% of the track = penalized skip.
                 flow::record_manual_skip(&s);
                 s.engine.next();
                 Json(s.engine.state())
@@ -477,7 +477,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/player/mute", post(post_mute))
         .route("/api/player/repeat", post(post_repeat))
         .route("/api/player/shuffle", post(post_shuffle))
-        // file d'attente
+        // queue
         .route("/api/queue", get(get_queue).post(post_queue))
         .route("/api/queue/add", post(post_queue_add))
         .route("/api/queue/add-next", post(post_queue_add_next))
@@ -490,7 +490,7 @@ pub fn router(state: AppState) -> Router {
             }),
         )
         .route("/api/queue/{index}", delete(delete_queue_item))
-        // bibliotheque
+        // library
         .route("/api/library/tracks", get(get_tracks))
         .route("/api/library/tracks/page", get(get_tracks_page))
         .route("/api/library/tracks/{id}", get(get_track))
@@ -524,7 +524,7 @@ pub fn router(state: AppState) -> Router {
             get(artwork::get_album_image),
         )
         .route("/api/lyrics/{track_id}", get(get_lyrics))
-        // alias nommé explicitement dans le ticket #102
+        // alias explicitly named in ticket #102
         .route("/api/track_lyrics/{track_id}", get(get_lyrics))
         .route(
             "/api/library/artist_info/{artist_id}",
@@ -546,7 +546,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/browse/tree", get(get_browse_tree))
         .route("/api/browse/cover", get(get_browse_cover))
         .route("/api/browse/file", delete(recorder::delete_local_file))
-        // radios web
+        // web radios
         .route(
             "/api/radios",
             get(radios::get_radios).post(radios::post_radio),
@@ -559,7 +559,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/radios/artist-radio", post(radios::post_artist_radio))
         // Instant Mix (#105)
         .route("/api/mix", post(mix::post_mix))
-        // Flow (#120) : mix infini perso qui apprend des skips
+        // Flow (#120): infinite personal mix that learns from skips
         .route("/api/flow", get(flow::get_flow).post(flow::post_flow))
         .route("/api/flow/stop", post(flow::post_flow_stop))
         .route("/api/flow/refresh", post(flow::post_flow_refresh))
@@ -590,7 +590,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/spotify/event", post(spotify::post_event))
         .route("/api/radios/{id}", delete(radios::delete_radio))
         .route("/api/radios/{id}/play", post(radios::post_radio_play))
-        // enregistrement radio « comme à l'ancienne » (#101)
+        // radio recording "old-school style" (#101)
         .route(
             "/api/downloads",
             get(downloads::get_list).post(downloads::post_enqueue),
@@ -601,7 +601,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/radio/record/start", post(recorder::post_start))
         .route("/api/radio/record/stop", post(recorder::post_stop))
         .route("/api/radio/record/file", delete(recorder::delete_file))
-        // packs d'interface (thèmes CSS + langues) embarqués ou communautaires
+        // UI packs (CSS themes + languages), embedded or community
         .route("/api/packs", get(packs::get_packs))
         .route(
             "/api/packs/theme/{file}",
@@ -621,7 +621,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/transfer/copy", post(post_copy))
         .route("/api/export", get(get_export))
         .route("/api/library/albums/{id}/export", get(get_album_export))
-        // listes de lecture
+        // playlists
         .route("/api/playlists", get(get_playlists).post(post_playlist))
         .route(
             "/api/playlists/{id}",
@@ -633,17 +633,17 @@ pub fn router(state: AppState) -> Router {
         .route("/api/playlists/{id}/add", post(post_playlist_add))
         // audio
         .route("/api/audio/devices", get(get_devices))
-        // entrées audio (line-in #75) : périphériques de capture disponibles
+        // audio inputs (line-in #75): available capture devices
         .route("/api/audio/input-devices", get(get_input_devices))
         .route("/api/audio/device", post(post_device))
         .route("/api/audio/dop-status", get(get_dop_status))
         .route("/api/audio/exclusive", post(post_exclusive))
         .route("/api/audio/dop-setup", post(post_dop_setup))
         .route("/api/audio/restart-audio", post(post_restart_audio))
-        // systeme
+        // system
         .route("/api/system/info", get(get_system_info))
         .route("/api/system/update", get(get_update).post(post_update))
-        // yt-dlp (source YouTube #87) : statut + installation depuis les réglages (#200)
+        // yt-dlp (YouTube source #87): status + install from settings (#200)
         .route("/api/ytdlp/status", get(ytdlp::get_status))
         .route("/api/ytdlp/install", post(ytdlp::post_install))
         .route("/api/system/logs", get(get_logs))
@@ -651,9 +651,9 @@ pub fn router(state: AppState) -> Router {
         .route("/api/system/reset", post(post_reset))
         .route("/api/system/reboot", post(post_reboot))
         .route("/api/system/shutdown", post(post_shutdown))
-        // réglages (menu Réglages façon Volumio Nova)
+        // settings (Settings menu, Volumio Nova style)
         .route("/api/settings", get(get_settings).put(put_settings))
-        // sauvegarde / restauration de la configuration (#40)
+        // config backup / restore (#40)
         .route("/api/settings/backup", get(get_backup))
         .route("/api/settings/restore", post(post_restore))
         .route("/api/settings/backup/webdav", post(post_backup_webdav))
@@ -667,13 +667,13 @@ pub fn router(state: AppState) -> Router {
         .route("/api/alarms", get(get_alarms))
         .route("/api/shares", get(get_shares).post(post_share))
         .route("/api/shares/{token}", delete(delete_share))
-        // multiroom / regroupement — #23
-        // interfaces réseau (#44)
+        // multiroom / grouping — #23
+        // network interfaces (#44)
         .route(
             "/api/network/interfaces",
             get(network::get_interfaces).post(network::post_interface),
         )
-        // plugins communautaires (#8)
+        // community plugins (#8)
         .route("/api/plugins", get(plugins::get_plugins))
         .route("/api/plugins/install", post(plugins::post_install))
         .route("/api/plugins/{id}/enable", post(plugins::post_enable))
@@ -703,9 +703,9 @@ pub fn router(state: AppState) -> Router {
         .route("/ws/audio", get(ws_audio_handler))
         .route("/api/player/output", post(post_output));
 
-    // Routes publiques même quand un token d'accès est configuré (#97) :
-    // authentification, liens de partage (token dans l'URL) et enceinte DLNA
-    // (UPnP n'a pas de mécanisme d'auth standard).
+    // Public routes even when an access token is configured (#97):
+    // authentication, share links (token in the URL) and the DLNA speaker
+    // (UPnP has no standard auth mechanism).
     let public = auth::router()
         .route("/api/public/shares/{token}", get(public_share))
         .route("/share/{token}", get(share_page))
@@ -716,14 +716,14 @@ pub fn router(state: AppState) -> Router {
         .route("/dlna/avtransport", post(dlna_renderer::post_avtransport))
         .route("/dlna/rendering", post(dlna_renderer::post_rendering));
 
-    // Tout le reste de l'API est protégé par le token d'accès s'il est configuré (#97).
+    // The rest of the API is protected by the access token if configured (#97).
     let protected = Router::new()
         .merge(api)
-        // compatibilité REST v1 façon Volumio (clients tiers) — #76
+        // Volumio-style v1 REST compatibility (third-party clients) — #76
         .merge(volumio_v1::router())
-        // chaîne du signal façon Roon « Signal Path » — #77
+        // Roon-style "Signal Path" chain — #77
         .merge(signal_path::router())
-        // pont CamillaDSP (statut + profil) — #82
+        // CamillaDSP bridge (status + profile) — #82
         .merge(camilla::router())
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
@@ -733,7 +733,7 @@ pub fn router(state: AppState) -> Router {
     Router::new()
         .merge(public)
         .merge(protected)
-        // Subsonic a sa propre auth (u/t/salt, style Navidrome)
+        // Subsonic has its own auth (u/t/salt, Navidrome style)
         .merge(subsonic::router())
         .route("/", get(index_html))
         .route("/{*path}", get(static_asset))
@@ -743,7 +743,7 @@ pub fn router(state: AppState) -> Router {
 
 pub async fn serve(state: AppState, addr: SocketAddr) -> anyhow::Result<()> {
     let app = router(state.clone());
-    // annonce SSDP de l'enceinte DLNA (#35) — thread dédié, ne bloque jamais
+    // SSDP announcement of the DLNA speaker (#35) — dedicated thread, never blocks
     {
         let ip = if addr.ip().is_unspecified() {
             dlna_renderer::local_ip()
@@ -753,10 +753,10 @@ pub async fn serve(state: AppState, addr: SocketAddr) -> anyhow::Result<()> {
         let base = format!("http://{ip}:{}", addr.port());
         dlna_renderer::spawn_announcer(state.clone(), base);
     }
-    // clone pour la balise multiroom, lancée après le bind (cf. ci-dessous)
+    // clone for the multiroom beacon, started after the bind (see below)
     let state_mr = state.clone();
-    // tâche de fond : historique d'écoute (#69) — enregistre chaque piste qui démarre
-    // (dédup consécutifs géré par Library::record_play).
+    // background task: playback history (#69) — records each track that starts
+    // (consecutive dedup handled by Library::record_play).
     {
         let mut events = state.engine.events.subscribe();
         let library = state.library.clone();
@@ -787,13 +787,13 @@ pub async fn serve(state: AppState, addr: SocketAddr) -> anyhow::Result<()> {
             }
         });
     }
-    // tâche de fond : scrobble Last.fm + now-playing (#26)
+    // background task: Last.fm scrobble + now-playing (#26)
     lastfm::spawn_scrobbler(state.clone());
-    // tâche de fond : téléchargements offline (#116)
+    // background task: offline downloads (#116)
     downloads::spawn_worker(state.clone(), state.downloads.clone());
-    // tâche de fond : Discord Rich Presence (#115)
+    // background task: Discord Rich Presence (#115)
     discord::spawn_rp(state.clone());
-    // tâche de fond : minuterie de sommeil + réveil (vérification 1x/s)
+    // background task: sleep timer + alarm (check 1x/s)
     tokio::spawn(async move {
         loop {
             tokio::time::sleep(std::time::Duration::from_secs(1)).await;
@@ -843,8 +843,8 @@ pub async fn serve(state: AppState, addr: SocketAddr) -> anyhow::Result<()> {
     let listener = tokio::net::TcpListener::bind(addr).await?;
     let bound = listener.local_addr().unwrap_or(addr);
     *state_mr.bound_addr.write().unwrap() = Some(bound);
-    // balise multicast de découverte des pairs multiroom (#23) — après le
-    // bind pour annoncer la bonne URL de base
+    // multicast beacon for multiroom peer discovery (#23) — after the
+    // bind, to announce the right base URL
     multiroom::spawn_beacon(state_mr);
     tracing::info!("interface web: http://{addr}");
     axum::serve(listener, app).await?;
@@ -863,18 +863,18 @@ async fn post_play(
 ) -> ApiResult<Json<auris_core::PlayerState>> {
     if let Some(queue) = body.queue {
         let idx = body.index.unwrap_or(0);
-        // Adopte les vrais Tracks de la bibliothèque quand l'uri est scannée :
-        // l'id de la piste en cours doit rester celui de la bibliothèque,
-        // sinon « Partager » renvoie « piste introuvable ».
+        // Adopts the real library Tracks when the uri is scanned:
+        // the id of the current track must stay the library one,
+        // otherwise "Share" returns "track not found".
         let queue = queue
             .into_iter()
             .map(|t| s.library.get_by_uri(&t.uri).unwrap_or(t))
             .collect::<Vec<_>>();
-        // Enregistre les pistes jouées dans la bibliothèque: les lookups par
-        // id (paroles / infos / partage / pochette) doivent retomber sur la
-        // piste, même si elle vient de Parcourir et n'a pas été scannée.
-        // Les URI http(s) (webradios) ne sont PAS enregistrées : ce ne sont
-        // pas des fichiers scannés.
+        // Records played tracks into the library: id lookups
+        // (lyrics / infos / share / cover) must land on the
+        // track, even if it comes from Browse and was not scanned.
+        // http(s) URIs (web radios) are NOT recorded: they are
+        // not scanned files.
         for t in &queue {
             if !auris_sources::is_http_uri(&t.uri) {
                 let _ = s.library.upsert_track(t);
@@ -888,7 +888,7 @@ async fn post_play(
             .ok_or_else(|| AurisError::TrackNotFound(track_id.clone()))?;
         s.engine.play_queue(vec![t], 0);
     } else if let Some(uri) = body.uri {
-        // un dossier est joue en "tout lire": file remplie de ses fichiers audio
+        // a folder is played as "play all": queue filled with its audio files
         let sources = s.sources.clone();
         let uri_stat = uri.clone();
         let handle = tokio::runtime::Handle::current();
@@ -912,19 +912,19 @@ async fn post_play(
             s.engine.play_queue(tracks, 0);
             return Ok(Json(s.engine.state()));
         }
-        // fichier: piste de la bibliothèque si scannée, sinon lecture par uri
+        // file: library track if scanned, otherwise playback by uri
         if let Some(t) = s.library.get_by_uri(&uri) {
             s.engine.play_queue(vec![t], 0);
         } else if auris_sources::is_http_uri(&uri) {
-            // URL http(s) directe (webradio / fichier distant) : lecture par
-            // uri sans upsert bibliothèque (pas un fichier scanné)
+            // direct http(s) URL (web radio / remote file): playback by
+            // uri without library upsert (not a scanned file)
             let mut t = Track::new(uri.clone(), "http".into());
             t.title = display_title(&uri, &body.title);
             t.finalize_keys();
             s.engine.play_queue(vec![t], 0);
         } else {
-            // piste non scannée: on la crée et on l'enregistre pour que les
-            // lookups par id (paroles / infos / partage) fonctionnent ensuite
+            // unscanned track: we create and record it so that
+            // id lookups (lyrics / infos / share) work afterwards
             let source_id = auris_sources::parse_src_uri(&uri)
                 .map(|(id, _)| id)
                 .unwrap_or_default();
@@ -940,7 +940,7 @@ async fn post_play(
     Ok(Json(s.engine.state()))
 }
 
-/// Construit une piste jouable a partir d'une entree de parcours.
+/// Builds a playable track from a browse entry.
 fn track_from_entry(e: BrowseEntry) -> Track {
     let source_id = auris_sources::parse_src_uri(&e.uri)
         .map(|(id, _)| id)
@@ -952,9 +952,9 @@ fn track_from_entry(e: BrowseEntry) -> Track {
     t
 }
 
-/// Construit des pistes jouables a partir des fichiers audio d'un dossier.
-/// Le parcours récursif (IO disque/réseau bloquantes, parfois long
-/// sur un NAS) est exécuté hors des workers async pour garder l'UI réactive.
+/// Builds playable tracks from the audio files of a folder.
+/// Recursive browsing (blocking disk/network IO, sometimes slow
+/// on a NAS) runs outside async workers to keep the UI responsive.
 async fn browse_tracks_offload(
     sources: &Arc<SourcesManager>,
     dir_uri: &str,
@@ -1013,12 +1013,12 @@ async fn post_queue(
     Ok(Json(s.engine.state()))
 }
 
-/// Ajoute un URI (fichier, dossier ou URL) a la file d'attente.
+/// Adds a URI (file, folder or URL) to the queue.
 async fn post_queue_add(
     State(s): State<AppState>,
     Json(b): Json<QueueAddBody>,
 ) -> ApiResult<Json<auris_core::PlayerState>> {
-    // une URL http(s) n'est jamais un dossier : on saute le stat réseau
+    // an http(s) URL is never a folder: skip the network stat
     let is_dir = if auris_sources::is_http_uri(&b.uri) {
         false
     } else {
@@ -1045,13 +1045,13 @@ async fn post_queue_add(
     Ok(Json(s.engine.state()))
 }
 
-/// « Lire ensuite » : insere un URI (fichier, dossier ou URL) juste apres la
-/// piste en cours dans la file d'attente.
+/// "Play next": inserts a URI (file, folder or URL) right after the
+/// current track in the queue.
 async fn post_queue_add_next(
     State(s): State<AppState>,
     Json(b): Json<QueueAddBody>,
 ) -> ApiResult<Json<auris_core::PlayerState>> {
-    // une URL http(s) n'est jamais un dossier : on saute le stat réseau
+    // an http(s) URL is never a folder: skip the network stat
     let is_dir = if auris_sources::is_http_uri(&b.uri) {
         false
     } else {
@@ -1088,15 +1088,15 @@ async fn post_queue_add_next(
 #[derive(Deserialize)]
 struct QueueAppendBody {
     uris: Vec<String>,
-    /// Titres d'affichage alignés sur `uris` (#145) ; absent = repli sur l'URI.
+    /// Display titles aligned with `uris` (#145); absent = fallback to the URI.
     #[serde(default)]
     titles: Vec<Option<String>>,
 }
 
-/// Ajoute plusieurs URIs en fin de file en un appel (#106 « à suivre » auto :
-/// le mix auto alimente la file sans N requêtes). Chaque URI est résolu comme
-/// `POST /api/queue/add` (dossier -> récursif, fichier -> piste, upsert
-/// bibliothèque si hors scan).
+/// Adds several URIs at the end of the queue in one call (#106 auto "play next":
+/// the auto mix feeds the queue without N requests). Each URI is resolved like
+/// `POST /api/queue/add` (folder -> recursive, file -> track, upsert
+/// library if out of scan).
 async fn post_queue_append(
     State(s): State<AppState>,
     Json(b): Json<QueueAppendBody>,
@@ -1132,7 +1132,7 @@ async fn get_tracks(
 ) -> Json<Vec<Track>> {
     let genre = q.get("genre").map(|s| s.as_str());
     let decade = q.get("decade").and_then(|d| d.parse::<u32>().ok());
-    // Liste allégée : les paroles embarquées restent sur la route individuelle (#73).
+    // Lightweight list: embedded lyrics stay on the individual route (#73).
     let mut tracks = s.library.tracks_filtered(genre, decade);
     for t in &mut tracks {
         t.lyrics = None;
@@ -1140,9 +1140,9 @@ async fn get_tracks(
     Json(tracks)
 }
 
-/// `GET /api/library/tracks/page?limit&offset&q&genre&decade` — page de pistes avec total
-/// (`{total, items}`), pour un onglet Titres fluide même avec des dizaines de milliers de
-/// pistes (#89). Les paroles embarquées sont ôtées de la liste.
+/// `GET /api/library/tracks/page?limit&offset&q&genre&decade` — track page with total
+/// (`{total, items}`), for a smooth Tracks tab even with tens of thousands of
+/// tracks (#89). Embedded lyrics are removed from the list.
 async fn get_tracks_page(
     State(s): State<AppState>,
     Query(q): Query<std::collections::HashMap<String, String>>,
@@ -1166,7 +1166,7 @@ async fn get_tracks_page(
     Json(serde_json::json!({ "total": total, "items": items }))
 }
 
-/// `GET /api/library/tracks/{id}` — piste complète, crédits étendus et paroles embarquées inclus (#73).
+/// `GET /api/library/tracks/{id}` — full track, extended credits and embedded lyrics included (#73).
 async fn get_track(State(s): State<AppState>, Path(id): Path<String>) -> ApiResult<Json<Track>> {
     let t = s
         .library
@@ -1175,7 +1175,7 @@ async fn get_track(State(s): State<AppState>, Path(id): Path<String>) -> ApiResu
     Ok(Json(t))
 }
 
-/// `GET /api/library/facets` — facettes genre/décennie pour l'accueil façon Nova.
+/// `GET /api/library/facets` — genre/decade facets for the Nova-style home.
 async fn get_facets(State(s): State<AppState>) -> Json<serde_json::Value> {
     let genres: Vec<serde_json::Value> = s
         .library
@@ -1206,13 +1206,13 @@ async fn get_facets(State(s): State<AppState>) -> Json<serde_json::Value> {
     Json(serde_json::json!({ "genres": genres, "decades": decades }))
 }
 
-/// `GET /api/library/stats` — compteurs globaux de l'index (équivalent Volumio `collectionstats`, #74).
+/// `GET /api/library/stats` — global index counters (Volumio `collectionstats` equivalent, #74).
 async fn get_library_stats(State(s): State<AppState>) -> Json<LibraryStats> {
     Json(s.library.stats())
 }
 
-/// `GET /api/library/loudness/{id}` — loudness intégrée (LUFS) en cache pour une
-/// piste (null si non mesurée) — #37.
+/// `GET /api/library/loudness/{id}` — integrated loudness (LUFS) in cache for a
+/// track (null if not measured) — #37.
 async fn get_loudness(
     State(s): State<AppState>,
     Path(id): Path<String>,
@@ -1224,9 +1224,9 @@ async fn get_loudness(
     }))
 }
 
-/// `POST /api/library/loudness/scan` — lance l'analyse R128 de toute la
-/// bibliothèque en arrière-plan (décodage complet des fichiers locaux) et
-/// met en cache le LUFS de chaque piste. Retourne immédiatement les compteurs.
+/// `POST /api/library/loudness/scan` — starts the R128 analysis of the whole
+/// library in the background (full decode of local files) and
+/// caches the LUFS of each track. Returns the counters immediately.
 async fn post_loudness_scan(State(s): State<AppState>) -> ApiResult<Json<serde_json::Value>> {
     let lib = s.library.clone();
     let sources = s.sources.clone();
@@ -1259,8 +1259,8 @@ async fn post_loudness_scan(State(s): State<AppState>) -> ApiResult<Json<serde_j
     })))
 }
 
-/// `GET /api/library/history?limit=50` — pistes récemment jouées (plus récente d'abord),
-/// chacune avec `last_played` (timestamp Unix) — #69.
+/// `GET /api/library/history?limit=50` — recently played tracks (most recent first),
+/// each with `last_played` (Unix timestamp) — #69.
 async fn get_history(
     State(s): State<AppState>,
     Query(q): Query<std::collections::HashMap<String, String>>,
@@ -1285,7 +1285,7 @@ async fn get_history(
     Json(out)
 }
 
-/// `GET /api/favorites` — IDs des favoris (pistes / albums / artistes).
+/// `GET /api/favorites` — favorite IDs (tracks / albums / artists).
 async fn get_favorites(State(s): State<AppState>) -> Json<Favorites> {
     Json(s.library.favorites())
 }
@@ -1296,7 +1296,7 @@ struct FavToggleBody {
     id: String,
 }
 
-/// `POST /api/favorites/toggle` — bascule un favori, renvoie le nouvel état.
+/// `POST /api/favorites/toggle` — toggles a favorite, returns the new state.
 async fn post_favorite_toggle(
     State(s): State<AppState>,
     Json(b): Json<FavToggleBody>,
@@ -1309,7 +1309,7 @@ async fn post_favorite_toggle(
     })))
 }
 
-/// `GET /api/favorites/resolved` — favoris résolus en objets complets (pour la vue Favoris).
+/// `GET /api/favorites/resolved` — favorites resolved to full objects (for the Favorites view).
 async fn get_favorites_resolved(State(s): State<AppState>) -> Json<serde_json::Value> {
     let tracks = s.library.favorite_tracks();
     let albums: Vec<serde_json::Value> = s
@@ -1333,7 +1333,7 @@ async fn get_favorites_resolved(State(s): State<AppState>) -> Json<serde_json::V
     }))
 }
 
-/// `GET /api/pins` — IDs des épingles (albums / playlists / radios), #70.
+/// `GET /api/pins` — pinned IDs (albums / playlists / radios), #70.
 async fn get_pins(State(s): State<AppState>) -> Json<Pins> {
     Json(s.library.pins())
 }
@@ -1344,7 +1344,7 @@ struct PinToggleBody {
     id: String,
 }
 
-/// `POST /api/pins/toggle` — bascule une épingle, renvoie le nouvel état.
+/// `POST /api/pins/toggle` — toggles a pin, returns the new state.
 async fn post_pin_toggle(
     State(s): State<AppState>,
     Json(body): Json<PinToggleBody>,
@@ -1360,8 +1360,8 @@ async fn post_pin_toggle(
     })))
 }
 
-/// `GET /api/pins/resolved` — épingles résolues : albums (avec cover_url) et playlists
-/// complets, radios en IDs/URLs bruts (résolus côté client dans la liste des radios).
+/// `GET /api/pins/resolved` — resolved pins: albums (with cover_url) and full
+/// playlists, radios as raw IDs/URLs (resolved client-side in the radio list).
 async fn get_pins_resolved(State(s): State<AppState>) -> Json<serde_json::Value> {
     let albums: Vec<serde_json::Value> = s
         .library
@@ -1425,7 +1425,7 @@ async fn get_artist(
         .artist(&id)
         .ok_or_else(|| AurisError::ArtistNotFound(id.clone()))?;
     let tracks = s.library.artist_tracks(&id).unwrap_or_default();
-    // Enrichissements pour la page artiste : genres, plage d'années, durée totale, bio en cache.
+    // Enrichments for the artist page: genres, year range, total duration, cached bio.
     let mut genres: Vec<String> = tracks
         .iter()
         .filter_map(|t| t.genre.clone())
@@ -1456,9 +1456,9 @@ async fn get_artist(
             .map(|c| format!("/api/library/cover/{c}")),
     })))
 }
-/// Filtre le groupe « sources externes » par source (#186) : ne garde que les
-/// entrées dont l'URI est `src://<source_id>/...` (les URI non `src://` — ex.
-/// `upnp://` — sont exclues quand un filtre est demandé).
+/// Filters the "external sources" group by source (#186): keeps only
+/// entries whose URI is `src://<source_id>/...` (non-`src://` URIs — e.g.
+/// `upnp://` — are excluded when a filter is requested).
 fn sources_group_filtered(
     items: Vec<auris_core::BrowseEntry>,
     source: Option<&str>,
@@ -1483,7 +1483,7 @@ async fn get_search(
     let query = q.get("q").cloned().unwrap_or_default();
     let source = q.get("source").map(String::as_str);
     let mut res = s.library.search_grouped(&query, source);
-    // Groupe radios (#38) : favoris + intégrées + sources radio, scorées comme le reste.
+    // Radio group (#38): favorites + built-in + radio sources, scored like the rest.
     let terms = search_semantic::query_terms(&query);
     let rl = radios::list_radios(&s);
     let mut scored: Vec<(f64, RadioEntry)> = rl
@@ -1495,7 +1495,7 @@ async fn get_search(
             let sc = search_semantic::score_fields(&terms, &[(&r.name, 3.0)]);
             (sc, r)
         })
-        .filter(|(sc, _)| *sc > 0.0 || terms.is_empty()) // q vide = tout
+        .filter(|(sc, _)| *sc > 0.0 || terms.is_empty()) // q empty = all
         .collect();
     scored.sort_by(|a, b| {
         b.0.partial_cmp(&a.0)
@@ -1511,9 +1511,9 @@ async fn get_search(
             .map(|(_, r)| r)
             .collect(),
     };
-    // Groupe sources externes (Qobuz #25) : recherche déléguée aux backends
-    // qui la supportent (les autres renvoient une liste vide). #186 : filtré
-    // par source si `source=` est présent.
+    // External sources group (Qobuz #25): search delegated to the backends
+    // that support it (the others return an empty list). #186: filtered
+    // by source if `source=` is present.
     let src_items = sources_group_filtered(s.sources.search_sources(&query).await, source);
     let total = src_items.len();
     res.sources = SearchGroup {
@@ -1541,8 +1541,8 @@ async fn get_cover(State(s): State<AppState>, Path(track_id): Path<String>) -> R
     }
 }
 
-/// GET HTTP bloquant (6 s max) via le fetcher injecté, ou reqwest par défaut.
-/// Retourne le corps si la réponse est 2xx, sinon None.
+/// Blocking HTTP GET (6 s max) via the injected fetcher, or reqwest by default.
+/// Returns the body if the response is 2xx, otherwise None.
 fn http_get(s: &AppState, url: &str) -> Option<String> {
     if let Some(f) = &s.ext_http {
         return f(url);
@@ -1565,7 +1565,7 @@ fn http_get(s: &AppState, url: &str) -> Option<String> {
     .ok()?
 }
 
-/// Version async de `http_get` (ne bloque pas l'executor tokio).
+/// Async version of `http_get` (does not block the tokio executor).
 async fn http_get_async(s: &AppState, url: &str) -> Option<String> {
     let s = s.clone();
     let url = url.to_string();
@@ -1575,7 +1575,7 @@ async fn http_get_async(s: &AppState, url: &str) -> Option<String> {
         .flatten()
 }
 
-/// Sonde les métadonnées embarquées d'une piste (probe bloquant délégué).
+/// Probes a track's embedded metadata (blocking probe, delegated).
 async fn probe_track_meta(s: &AppState, t: &Track) -> ApiResult<TrackMeta> {
     let reader = s.sources.open_uri(&t.uri).await?;
     let ext = t
@@ -1587,7 +1587,7 @@ async fn probe_track_meta(s: &AppState, t: &Track) -> ApiResult<TrackMeta> {
         .next()
         .unwrap_or("")
         .to_string();
-    // Chemin local si dispo : ffprobe lit le fichier directement (#54).
+    // Local path if available: ffprobe reads the file directly (#54).
     let local_path = s.sources.local_path_for_uri(&t.uri);
     tokio::task::spawn_blocking(move || {
         probe_meta_with_path(reader, &ext, local_path).map(|(m, _, _)| m)
@@ -1597,10 +1597,10 @@ async fn probe_track_meta(s: &AppState, t: &Track) -> ApiResult<TrackMeta> {
     .map_err(ApiError)
 }
 
-/// GET /api/lyrics/{track_id} — paroles d'une piste.
-/// Source 1: tag embarqué (USLT/LYRICS, souvent au format LRC).
-/// Source 2: lrclib.net (correspondance exacte puis recherche).
-/// Réponse: { track_id, source: "tag"|"lrclib"|"none", plain, synced: [[secs, ligne], ...] }.
+/// GET /api/lyrics/{track_id} — lyrics of a track.
+/// Source 1: embedded tag (USLT/LYRICS, often in LRC format).
+/// Source 2: lrclib.net (exact match then search).
+/// Response: { track_id, source: "tag"|"lrclib"|"none", plain, synced: [[secs, line], ...] }.
 async fn get_lyrics(
     State(s): State<AppState>,
     Path(track_id): Path<String>,
@@ -1635,7 +1635,7 @@ async fn get_lyrics(
         .or(t.duration_secs)
         .map(|d| d.round() as u64)
         .unwrap_or(0);
-    // 1) correspondance exacte lrclib
+    // 1) lrclib exact match
     let url = format!(
         "https://lrclib.net/api/get?artist_name={}&track_name={}&album_name={}&duration={}",
         urlencode(&artist),
@@ -1661,7 +1661,7 @@ async fn get_lyrics(
         .await
         .and_then(|body| serde_json::from_str::<serde_json::Value>(&body).ok())
         .and_then(|v| pick(&v));
-    // 2) recherche lrclib
+    // 2) lrclib search
     if hit.is_none() {
         let url = format!(
             "https://lrclib.net/api/search?track_name={}&artist_name={}",
@@ -1697,8 +1697,8 @@ async fn get_lyrics(
     })))
 }
 
-/// GET /api/infos/{track_id} — infos de la lecture en cours: métadonnées de la
-/// piste, album, commentaire embarqué et bio Wikipedia de l'artiste (cache sled).
+/// GET /api/infos/{track_id} — current playback info: track metadata,
+/// album, embedded comment and Wikipedia bio of the artist (sled cache).
 async fn get_infos(
     State(s): State<AppState>,
     Path(track_id): Path<String>,
@@ -1719,7 +1719,7 @@ async fn get_infos(
         .or_else(|| meta.artist.clone().filter(|v| !v.is_empty()))
         .filter(|v| v != "Artiste inconnu")
         .unwrap_or_else(|| t.album_artist.clone());
-    // bio Wikipedia: cache sled d'abord, sinon fr puis en
+    // Wikipedia bio: sled cache first, otherwise fr then en
     let (bio, bio_source) = match s.library.bio_get(&t.artist_key) {
         Some(b) => (Some(b), "cache"),
         None => {
@@ -1760,10 +1760,10 @@ async fn get_infos(
         "genre": t.genre,
         "duration_secs": t.duration_secs,
         "format": t.format,
-        // BPM estimé à la lecture (analyse embarquée, automix #121) si connu
+        // BPM estimated at playback time (embedded analysis, automix #121) if known
         "bpm": s.engine.bpm_of(&t.uri),
         "comment": meta.comment,
-        // crédits étendus (#73), lus au scan et stockés sur la piste
+        // extended credits (#73), read at scan time and stored on the track
         "composer": t.composer,
         "producer": t.producer,
         "label": t.label,
@@ -1785,7 +1785,7 @@ async fn get_infos(
         })),
         "bio": bio,
         "bio_source": bio_source,
-        // fiche MusicBrainz (#26) : MBID tagué ou recherche artist+titre (cache 10 min)
+        // MusicBrainz entry (#26): tagged MBID or artist+title search (10 min cache)
         "musicbrainz": if lastfm::mb_enabled(&s) {
             lastfm::mb_cache(&s).ficha(&t).await
         } else {
@@ -1830,13 +1830,13 @@ async fn delete_source(
     Ok(Json(serde_json::json!({ "removed": id })))
 }
 
-/// `GET /api/sources/health` — dernières sondes de santé connues (#117).
+/// `GET /api/sources/health` — latest known health probes (#117).
 async fn get_source_health(State(s): State<AppState>) -> Json<Vec<SourceHealth>> {
     Json(s.health.list())
 }
 
-/// `POST /api/sources/{id}/probe` — sonde immédiate d'une source (#117) :
-/// listing de la racine + lecture d'un extrait, résultat persisté.
+/// `POST /api/sources/{id}/probe` — immediate probe of a source (#117):
+/// root listing + read of a snippet, result persisted.
 async fn probe_source(
     State(s): State<AppState>,
     Path(id): Path<String>,
@@ -1850,11 +1850,11 @@ async fn probe_source(
 
 #[derive(Deserialize)]
 struct MoveBody {
-    /// -1 = monte, +1 = descend dans l'ordre des sources (#117).
+    /// -1 = up, +1 = down in the source order (#117).
     dir: i32,
 }
 
-/// `POST /api/sources/{id}/move` — réordonne les sources (priorité d'essai, #117).
+/// `POST /api/sources/{id}/move` — reorders sources (try priority, #117).
 async fn move_source(
     State(s): State<AppState>,
     Path(id): Path<String>,
@@ -1897,15 +1897,15 @@ async fn get_browse(
     let uri = q.uri.clone();
     let handle = tokio::runtime::Handle::current();
     let mut entries = offload_io(move || handle.block_on(sources.browse(&uri))).await?;
-    // Parcourir n'affiche que les dossiers et les fichiers audio (les autres
-    // fichiers restent accessibles via l'export ZIP / la copie, qui passent
-    // par walk_all et ne sont pas filtres ici).
+    // Browse only shows folders and audio files (the other
+    // files stay accessible via ZIP export / copy, which go
+    // through walk_all and are not filtered here).
     entries.retain(|e| e.is_dir || e.is_audio);
     Ok(Json(entries))
 }
 
-/// Parcours recursif: tous les fichiers audio sous un dossier (ou le fichier
-/// lui-meme si l'URI pointe sur un fichier audio).
+/// Recursive walk: all audio files under a folder (or the file
+/// itself if the URI points to an audio file).
 async fn get_browse_tree(
     State(s): State<AppState>,
     Query(q): Query<BrowseQuery>,
@@ -1929,14 +1929,14 @@ async fn get_browse_tree(
     Ok(Json(out))
 }
 
-/// Extensions image reconnues pour la pochette d'un dossier.
+/// Recognized image extensions for a folder cover.
 const COVER_EXTS: [&str; 4] = ["jpg", "jpeg", "png", "webp"];
-/// Noms de fichiers pochette prioritaires (cover.jpg, folder.jpg...).
+/// Priority cover file names (cover.jpg, folder.jpg...).
 const COVER_NAMES: [&str; 6] = ["cover", "folder", "front", "albumart", "art", "thumb"];
 
-/// Pochette d'un dossier (vue Parcourir): fichier image du dossier
-/// (cover.jpg, folder.jpg...), sinon pochette embarquee du premier fichier
-/// audio. `None` si aucune.
+/// Folder cover (Browse view): image file in the folder
+/// (cover.jpg, folder.jpg...), otherwise embedded cover of the first
+/// audio file. `None` if none.
 async fn browse_cover(
     sources: &SourcesManager,
     uri: &str,
@@ -2032,8 +2032,8 @@ async fn get_browse_cover(State(s): State<AppState>, Query(q): Query<BrowseQuery
     let sources = s.sources.clone();
     let uri = q.uri.clone();
     let handle = tokio::runtime::Handle::current();
-    // browse + ouverture du 1er fichier audio + sonde des metadonnees:
-    // tout est bloquant -> hors des workers async.
+    // browse + open the 1st audio file + metadata probe:
+    // all blocking -> outside async workers.
     let res = offload_io(move || handle.block_on(browse_cover(&sources, &uri))).await;
     match res {
         Ok(Some((bytes, ct))) => {
@@ -2061,8 +2061,8 @@ async fn get_upnp_discover(
     State(s): State<AppState>,
     Query(q): Query<UpnpDiscoverQuery>,
 ) -> Json<serde_json::Value> {
-    // force=1 : nouvelle découverte SSDP (bouton « actualiser » de l'UI) ;
-    // sinon le cache du manager (TTL 30 s) est utilisé.
+    // force=1: new SSDP discovery (UI "refresh" button);
+    // otherwise the manager cache (TTL 30 s) is used.
     let devs = if q.force.unwrap_or(false) {
         s.sources.refresh_upnp()
     } else {
@@ -2071,13 +2071,13 @@ async fn get_upnp_discover(
     Json(serde_json::to_value(devs).unwrap_or_default())
 }
 
-/// Disques amovibles (USB) detectes par l'OS.
+/// Removable disks (USB) detected by the OS.
 async fn get_usb_devices() -> Json<serde_json::Value> {
     Json(serde_json::to_value(discover_removable()).unwrap_or_default())
 }
 
-/// Copie (import) d'un fichier/dossier d'une source vers un dossier d'une
-/// autre source (ex: NAS -> cle USB).
+/// Copy (import) of a file/folder from one source to a folder of
+/// another source (e.g. NAS -> USB stick).
 async fn post_copy(
     State(s): State<AppState>,
     Json(b): Json<CopyBody>,
@@ -2086,12 +2086,12 @@ async fn post_copy(
     Ok(Json(serde_json::to_value(report).unwrap_or_default()))
 }
 
-/// Construit l'archive ZIP (stored) d'un URI de source: fichier ou dossier.
+/// Builds the ZIP archive (stored) of a source URI: file or folder.
 async fn build_zip_from_uri(sources: &SourcesManager, uri: &str) -> ApiResult<Vec<u8>> {
     let entry = sources.stat(uri).await?;
     let mut z = ZipWriter::new();
     if entry.is_dir {
-        // prefixe a retirer pour les noms internes: src://<id>/<dir_rel>/
+        // prefix to strip for internal names: src://<id>/<dir_rel>/
         let (src_id, dir_rel) = auris_sources::parse_src_uri(uri)
             .ok_or_else(|| AurisError::InvalidUri(uri.to_string()))?;
         let prefix = format!("src://{}/{}/", src_id, dir_rel.trim_matches('/'));
@@ -2126,7 +2126,7 @@ fn zip_response(bytes: Vec<u8>, name: &str) -> Response {
         .into_response()
 }
 
-/// Export ZIP d'un fichier ou dossier d'une source (telechargement).
+/// ZIP export of a file or folder from a source (download).
 async fn get_export(
     State(s): State<AppState>,
     Query(q): Query<ExportQuery>,
@@ -2145,11 +2145,11 @@ async fn get_export(
     Ok(zip_response(bytes, &name))
 }
 
-// ---------- sauvegarde / restauration de la configuration (#40) ----------
+// ---------- config backup / restore (#40) ----------
 
 #[derive(Deserialize)]
 struct WebdavBody {
-    /// URL de base WebDAV (backup) ou URL complete du fichier (restore).
+    /// WebDAV base URL (backup) or full file URL (restore).
     url: String,
     /// File name for the WebDAV upload (default: `auris-backup-<ts>.zip`).
     #[serde(default)]
@@ -2160,10 +2160,10 @@ struct WebdavBody {
     password: Option<String>,
 }
 
-/// Construit le ZIP de sauvegarde : manifest + config.toml + donnees
-/// utilisateur (favoris, epingles, playlists, historique, partages, reglags).
-/// L'index de la bibliotheque (sled `tracks`/`albums`...) n'est PAS inclu :
-/// il est reconstitue par un scan.
+/// Builds the backup ZIP: manifest + config.toml + user data
+/// (favorites, pins, playlists, history, shares, settings).
+/// The library index (sled `tracks`/`albums`...) is NOT included:
+/// it is rebuilt by a scan.
 fn build_backup_zip(s: &AppState) -> ApiResult<Vec<u8>> {
     let jerr = |e: serde_json::Error| AurisError::other(format!("json: {e}"));
     let mut z = ZipWriter::new();
@@ -2206,7 +2206,7 @@ fn build_backup_zip(s: &AppState) -> ApiResult<Vec<u8>> {
     Ok(z.finish())
 }
 
-/// Restaure un ZIP de sauvegarde produit par [`build_backup_zip`].
+/// Restores a backup ZIP produced by [`build_backup_zip`].
 fn restore_from_zip(s: &AppState, bytes: &[u8]) -> ApiResult<Json<serde_json::Value>> {
     let entries = read_zip(bytes).map_err(|e| AurisError::other(format!("zip illisible: {e}")))?;
     let n_files = entries.len();
@@ -2250,8 +2250,8 @@ fn restore_from_zip(s: &AppState, bytes: &[u8]) -> ApiResult<Json<serde_json::Va
                 restored.insert("shares".into(), ss.len().into());
             }
             "data/settings.json" => {
-                // les reglages sont appliques en memoire ; la persistance
-                // config.toml suivra via le prochain PUT /api/settings.
+                // settings are applied in memory; config.toml persistence
+                // will follow via the next PUT /api/settings.
                 let st: Settings = serde_json::from_slice(data).map_err(jerr)?;
                 *s.settings.write().unwrap_or_else(|e| e.into_inner()) = st;
                 restored.insert("settings".into(), true.into());
@@ -2266,14 +2266,14 @@ fn restore_from_zip(s: &AppState, bytes: &[u8]) -> ApiResult<Json<serde_json::Va
     })))
 }
 
-/// `GET /api/settings/backup` — ZIP telechargeable de la configuration + donnees.
+/// `GET /api/settings/backup` — downloadable ZIP of config + data.
 async fn get_backup(State(s): State<AppState>) -> ApiResult<Response> {
     let bytes = build_backup_zip(&s)?;
     let ts = chrono::Utc::now().format("%Y%m%d-%H%M%S");
     Ok(zip_response(bytes, &format!("auris-backup-{ts}.zip")))
 }
 
-/// `POST /api/settings/restore` — body = le ZIP de sauvegarde (application/zip).
+/// `POST /api/settings/restore` — body = the backup ZIP (application/zip).
 async fn post_restore(
     State(s): State<AppState>,
     body: Bytes,
@@ -2284,7 +2284,7 @@ async fn post_restore(
     restore_from_zip(&s, &body)
 }
 
-/// Envoie un ZIP vers un serveur WebDAV (PUT, Basic auth optionnelle).
+/// Sends a ZIP to a WebDAV server (PUT, optional Basic auth).
 fn webdav_put(
     url: &str,
     bytes: Vec<u8>,
@@ -2308,7 +2308,7 @@ fn webdav_put(
     Ok(())
 }
 
-/// Recupere un fichier depuis un serveur WebDAV (GET, Basic auth optionnelle).
+/// Fetches a file from a WebDAV server (GET, optional Basic auth).
 fn webdav_get(
     url: &str,
     user: &Option<String>,
@@ -2330,7 +2330,7 @@ fn webdav_get(
     r.bytes().map(|b| b.to_vec()).map_err(|e| e.to_string())
 }
 
-/// `POST /api/settings/backup/webdav` — pousse la sauvegarde vers un dossier WebDAV.
+/// `POST /api/settings/backup/webdav` — pushes the backup to a WebDAV folder.
 /// Body: `{url: "https://dav.example.com/auris", name?, user?, password?}`.
 async fn post_backup_webdav(
     State(s): State<AppState>,
@@ -2357,7 +2357,7 @@ async fn post_backup_webdav(
     Ok(Json(serde_json::json!({"pushed": pushed, "bytes": len})))
 }
 
-/// `POST /api/settings/restore/webdav` — telecharge un ZIP depuis WebDAV et restaure.
+/// `POST /api/settings/restore/webdav` — downloads a ZIP from WebDAV and restores it.
 /// Body: `{url: "https://dav.example.com/auris/auris-backup-xxx.zip", user?, password?}`.
 async fn post_restore_webdav(
     State(s): State<AppState>,
@@ -2396,7 +2396,7 @@ fn lastfm_client_or_err(s: &AppState, need_session: bool) -> ApiResult<lastfm::L
     Ok(lastfm::LastfmClient::new(cfg))
 }
 
-/// `POST /api/lastfm/test` — vérifie la configuration via `user.getInfo`.
+/// `POST /api/lastfm/test` — checks the config via `user.getInfo`.
 async fn post_lastfm_test(State(s): State<AppState>) -> ApiResult<Json<serde_json::Value>> {
     let c = lastfm_client_or_err(&s, true)?;
     let v = c.user_info().await.map_err(AurisError::other)?;
@@ -2409,7 +2409,7 @@ async fn post_lastfm_test(State(s): State<AppState>) -> ApiResult<Json<serde_jso
     })))
 }
 
-/// `POST /api/listenbrainz/test` — valide le token ListenBrainz configuré (#108).
+/// `POST /api/listenbrainz/test` — validates the configured ListenBrainz token (#108).
 async fn post_listenbrainz_test(State(s): State<AppState>) -> ApiResult<Json<serde_json::Value>> {
     let cfg = listenbrainz::lb_cfg(&s);
     if cfg.user_token.trim().is_empty() {
@@ -2422,15 +2422,15 @@ async fn post_listenbrainz_test(State(s): State<AppState>) -> ApiResult<Json<ser
     Ok(Json(serde_json::json!({ "ok": true, "user": user })))
 }
 
-/// POST /api/discord/test — handshake IPC Discord avec le client_id réglé (#115).
+/// POST /api/discord/test — Discord IPC handshake with the configured client_id (#115).
 async fn post_discord_test(State(s): State<AppState>) -> ApiResult<Json<serde_json::Value>> {
     let cfg = discord::discord_cfg(&s);
     let r = discord::test(&cfg).await.map_err(AurisError::other)?;
     Ok(Json(r))
 }
 
-/// `GET /api/listens/stats?period=7d|30d|365d|all&limit=10` — top écoutes
-/// (titres / artistes / albums) calculés depuis l'historique d'écoute (#108).
+/// `GET /api/listens/stats?period=7d|30d|365d|all&limit=10` — top listens
+/// (tracks / artists / albums) computed from the playback history (#108).
 async fn get_listen_stats(
     State(s): State<AppState>,
     Query(q): Query<std::collections::HashMap<String, String>>,
@@ -2519,8 +2519,8 @@ async fn get_listen_stats(
     }))
 }
 
-/// `POST /api/lastfm/token` — démarre le flux d'autorisation (auth.getToken).
-/// Réponse : `{token, auth_url}` à ouvrir dans un navigateur.
+/// `POST /api/lastfm/token` — starts the authorization flow (auth.getToken).
+/// Response: `{token, auth_url}` to open in a browser.
 async fn post_lastfm_token(State(s): State<AppState>) -> ApiResult<Json<serde_json::Value>> {
     let c = lastfm_client_or_err(&s, false)?;
     let token = c.auth_get_token().await.map_err(AurisError::other)?;
@@ -2535,8 +2535,8 @@ struct LastfmSessionBody {
     token: String,
 }
 
-/// `POST /api/lastfm/session` — échange un token autorisé contre une session
-/// (`auth.getSession`). L'UI enregistre ensuite `session_key` dans les réglages.
+/// `POST /api/lastfm/session` — exchanges an authorized token for a session
+/// (`auth.getSession`). The UI then stores `session_key` in settings.
 async fn post_lastfm_session(
     State(s): State<AppState>,
     Json(body): Json<LastfmSessionBody>,
@@ -2552,7 +2552,7 @@ async fn post_lastfm_session(
     })))
 }
 
-/// Export ZIP d'un album de la bibliotheque (toutes ses pistes).
+/// ZIP export of a library album (all its tracks).
 async fn get_album_export(
     State(s): State<AppState>,
     Path(id): Path<String>,
@@ -2573,11 +2573,11 @@ async fn get_album_export(
     Ok(zip_response(z.finish(), &name))
 }
 
-// ---------- listes de lecture ----------
+// ---------- playlists ----------
 
 async fn get_playlists(State(s): State<AppState>) -> Json<Vec<serde_json::Value>> {
-    // Enrichi avec `track_count` : pour une smart playlist (#98), le nombre est
-    // celui évalué dynamiquement (sinon `track_ids.len()`).
+    // Enriched with `track_count`: for a smart playlist (#98), the count is
+    // the dynamically evaluated one (otherwise `track_ids.len()`).
     let mut out = Vec::new();
     for p in s.library.playlists() {
         let mut v = serde_json::to_value(&p).unwrap_or_default();
@@ -2602,7 +2602,7 @@ async fn post_playlist(
         return Ok(Json(p));
     }
     let ids = if let Some(uri) = b.uri {
-        // création depuis Parcourir: fichier ou dossier (récursif)
+        // creation from Browse: file or folder (recursive)
         resolve_uri_tracks(&s, &uri, &None)
             .await?
             .iter()
@@ -2611,7 +2611,7 @@ async fn post_playlist(
     } else if let Some(ids) = b.track_ids {
         ids
     } else {
-        // sauvegarde de la file d'attente: les pistes hors scan y sont indexees
+        // saving the queue: out-of-scan tracks are indexed there
         let queue = s.engine.state().queue;
         for t in &queue {
             s.library.upsert_track(t)?;
@@ -2622,9 +2622,9 @@ async fn post_playlist(
     Ok(Json(p))
 }
 
-/// Resout un URI (fichier ou dossier) en pistes enregistrables: dossier ->
-/// tous ses fichiers audio (recursif), fichier -> piste bibliothèque ou
-/// piste creee a la volee. Les pistes sont upsertées dans la bibliothèque.
+/// Resolves a URI (file or folder) into recordable tracks: folder ->
+/// all its audio files (recursive), file -> library track or
+/// track created on the fly. Tracks are upserted into the library.
 async fn resolve_uri_tracks(
     s: &AppState,
     uri: &str,
@@ -2680,8 +2680,8 @@ async fn delete_playlist(
     Ok(Json(serde_json::json!({ "removed": id })))
 }
 
-/// `PATCH /api/playlists/{id}` — renomme et/ou remplace les règles d'une smart
-/// playlist (#98). `rules: null` repasse la liste en statique.
+/// `PATCH /api/playlists/{id}` — renames and/or replaces the rules of a smart
+/// playlist (#98). `rules: null` switches the list back to static.
 async fn patch_playlist(
     State(s): State<AppState>,
     Path(id): Path<String>,
@@ -2694,14 +2694,14 @@ async fn patch_playlist(
     Ok(Json(p))
 }
 
-// ---------- liens de partage (v0.6) ----------
+// ---------- share links (v0.6) ----------
 
 #[derive(Deserialize)]
 struct ShareBody {
     kind: ShareKind,
-    /// ID de la ressource (piste / album / playlist).
+    /// ID of the resource (track / album / playlist).
     id: String,
-    /// Secondes avant expiration ; absent = permanent.
+    /// Seconds before expiration; absent = permanent.
     expires_in_secs: Option<i64>,
 }
 
@@ -2727,7 +2727,7 @@ async fn post_share(
     State(s): State<AppState>,
     Json(b): Json<ShareBody>,
 ) -> ApiResult<(StatusCode, Json<serde_json::Value>)> {
-    // la ressource doit exister ; son titre est fige dans le lien
+    // the resource must exist; its title is frozen in the link
     let title = match b.kind {
         ShareKind::Track => {
             s.library
@@ -2768,7 +2768,7 @@ async fn delete_share(State(s): State<AppState>, Path(token): Path<String>) -> R
     }
 }
 
-/// Pistes resolues d'un lien (piste seule, album ou playlist).
+/// Resolved tracks of a link (single track, album or playlist).
 fn share_tracks(s: &AppState, share: &ShareLink) -> Result<Vec<Track>, AurisError> {
     match share.kind {
         ShareKind::Track => Ok(vec![s
@@ -2821,7 +2821,7 @@ fn share_payload(s: &AppState, share: &ShareLink) -> Result<serde_json::Value, A
     }))
 }
 
-/// JSON public d'un lien de partage (sans authentification, comme la page HTML).
+/// Public JSON of a share link (no authentication, like the HTML page).
 async fn public_share(State(s): State<AppState>, Path(token): Path<String>) -> Response {
     let Some(share) = s.library.share(&token) else {
         return share_not_found(&token);
@@ -2832,7 +2832,7 @@ async fn public_share(State(s): State<AppState>, Path(token): Path<String>) -> R
     }
 }
 
-/// Lit le fichier audio d'une piste en memoire (morceaux de taille raisonnable).
+/// Reads a track's audio file into memory (reasonably sized tracks).
 pub(crate) async fn stream_track_bytes(s: &AppState, t: &Track) -> Result<Vec<u8>, AurisError> {
     let mut reader = s.sources.open_uri(&t.uri).await?;
     let mut buf = Vec::new();
@@ -2853,7 +2853,7 @@ fn stream_response(uri: &str, bytes: Vec<u8>) -> Response {
         .into_response()
 }
 
-/// Flux audio d'un lien « piste » : `/share/<token>/stream`.
+/// Audio stream of a "track" link: `/share/<token>/stream`.
 async fn share_stream(State(s): State<AppState>, Path(token): Path<String>) -> Response {
     let Some(share) = s.library.share(&token) else {
         return share_not_found(&token);
@@ -2873,7 +2873,7 @@ async fn share_stream(State(s): State<AppState>, Path(token): Path<String>) -> R
     }
 }
 
-/// Flux audio d'une piste d'un lien « album »/« playlist » : `/share/<token>/stream/<track_id>`.
+/// Audio stream of a track of an "album"/"playlist" link: `/share/<token>/stream/<track_id>`.
 async fn share_stream_track(
     State(s): State<AppState>,
     Path((token, track_id)): Path<(String, String)>,
@@ -2881,7 +2881,7 @@ async fn share_stream_track(
     let Some(share) = s.library.share(&token) else {
         return share_not_found(&token);
     };
-    // un lien « piste » n'est servi que par /share/<token>/stream
+    // a "track" link is only served by /share/<token>/stream
     if share.kind == ShareKind::Track {
         return (
             StatusCode::NOT_FOUND,
@@ -2906,7 +2906,7 @@ async fn share_stream_track(
     }
 }
 
-/// Mini-page publique façon Nova (sombre, accent vert) pour un lien de partage.
+/// Nova-style public mini-page (dark, green accent) for a share link.
 async fn share_page(State(s): State<AppState>, Path(token): Path<String>) -> Response {
     let Some(share) = s.library.share(&token) else {
         return share_not_found(&token);
@@ -2985,14 +2985,14 @@ async fn post_playlist_play(
     Ok(Json(s.engine.state()))
 }
 
-/// Ajoute un URI (fichier ou dossier, joue recursivement) a une playlist.
+/// Adds a URI (file or folder, played recursively) to a playlist.
 async fn post_playlist_add(
     State(s): State<AppState>,
     Path(id): Path<String>,
     Json(b): Json<QueueAddBody>,
 ) -> ApiResult<Json<serde_json::Value>> {
-    // Resout l'uri en pistes: dossier -> tous ses fichiers audio (recursif),
-    // fichier -> la piste (cree/enregistree si hors scan).
+    // Resolves the uri into tracks: folder -> all its audio files (recursive),
+    // file -> the track (created/recorded if out of scan).
     let tracks = resolve_uri_tracks(&s, &b.uri, &b.title).await?;
     let ids = tracks.iter().map(|t| t.id.clone()).collect::<Vec<_>>();
     let p = s
@@ -3010,7 +3010,7 @@ async fn get_devices(State(s): State<AppState>) -> Json<Vec<auris_core::AudioDev
     Json(s.list_devices())
 }
 
-/// Entrées audio (capture) disponibles — source line-in #75.
+/// Available audio (capture) inputs — line-in source #75.
 async fn get_input_devices() -> Json<serde_json::Value> {
     Json(serde_json::json!(auris_sources::linein::input_devices()
         .into_iter()
@@ -3021,26 +3021,26 @@ async fn post_device(
     State(s): State<AppState>,
     Json(b): Json<DeviceBody>,
 ) -> ApiResult<Json<auris_core::PlayerState>> {
-    // Valide le nom contre la liste reelle des peripheriques : un nom inconnu
-    // (DAC debranche, faute de frappe) -> 400 avec la liste des noms connus.
+    // Validates the name against the real device list: an unknown name
+    // (unplugged DAC, typo) -> 400 with the list of known names.
     let resolved = auris_player::resolve_device_name(&s.list_devices(), b.name.as_deref())
         .map_err(ApiError)?;
     s.engine.select_device(resolved.clone());
-    // Choisir un DAC = lecture locale dessus ; on persiste pour le prochain
-    // demarrage (sinon la sortie suivrait le defaut Windows au redemarrage).
+    // Choosing a DAC = local playback on it; we persist it for the next
+    // startup (otherwise the output would follow the Windows default on restart).
     s.persist_player(resolved, OutputMode::Local);
     Ok(Json(s.engine.state()))
 }
 
-// ---------- DoP / WASAPI (Windows) : statut + réglage du DAC depuis l'UI ----------
+// ---------- DoP / WASAPI (Windows): DAC status + setting from the UI ----------
 
 #[derive(Serialize)]
 struct DopDeviceStatus {
     name: String,
-    /// Mix format live de l'endpoint (ce que le moteur délivre actuellement).
+    /// Live endpoint mix format (what the engine currently delivers).
     mix: Option<wasapi_dop::MixFormat>,
-    /// Default Format persisté (registre) : sera adopté au prochain
-    /// rebranchement du DAC / redémarrage du service audio.
+    /// Persisted Default Format (registry): will be adopted on next
+    /// DAC replug / audio service restart.
     default_format: Option<wasapi_dop::MixFormat>,
 }
 
@@ -3049,9 +3049,9 @@ struct DopStatus {
     windows: bool,
     current_device: Option<String>,
     devices: Vec<DopDeviceStatus>,
-    /// Le device courant accepte-t-il au moins un format en WASAPI exclusif.
+    /// Does the current device accept at least one WASAPI exclusive format?
     exclusive_supported: bool,
-    /// Mode exclusif demandé (config) — appliqué au prochain flux.
+    /// Requested exclusive mode (config) — applied to the next stream.
     exclusive_enabled: bool,
 }
 
@@ -3097,7 +3097,7 @@ struct ExclusiveBody {
     enabled: bool,
 }
 
-/// Active/désactive le mode WASAPI exclusif (bit-perfect) et le persiste.
+/// Enables/disables WASAPI exclusive mode (bit-perfect) and persists it.
 async fn post_exclusive(
     State(s): State<AppState>,
     Json(b): Json<ExclusiveBody>,
@@ -3153,8 +3153,8 @@ async fn post_dop_setup(
     }
 }
 
-/// Redémarre le service Audio Windows en élévation (UAC) pour appliquer
-/// immédiatement le Default Format persisté, sans rebrancher le DAC.
+/// Restarts the Windows Audio service elevated (UAC) to apply
+/// the persisted Default Format immediately, without replugging the DAC.
 async fn post_restart_audio() -> Json<serde_json::Value> {
     match wasapi_dop::restart_audio_service() {
         Ok(message) => Json(serde_json::json!({ "ok": true, "message": message })),
@@ -3204,21 +3204,21 @@ async fn post_update(State(s): State<AppState>) -> Json<serde_json::Value> {
     }
 }
 
-// ---------- Réglages (menu Réglages façon Nova) ----------
+// ---------- Settings (Nova-style Settings menu) ----------
 
 async fn get_settings(State(s): State<AppState>) -> Json<Settings> {
-    // le token d'accès n'est jamais exposé en clair (#97)
+    // the access token is never exposed in clear text (#97)
     Json(auth::mask_token_out(s.settings.read().unwrap().clone()))
 }
 
-/// État des alarmes (minuterie de sommeil / réveil) pour l'UI.
+/// Alarm state (sleep timer / wake-up) for the UI.
 #[derive(Serialize)]
 struct AlarmsInfo {
-    /// Réglage courant de la minuterie (minutes), si active.
+    /// Current timer setting (minutes), if active.
     sleep_timer: Option<u32>,
-    /// Secondes restantes avant la pause automatique, si armée.
+    /// Seconds remaining before auto-pause, if armed.
     sleep_remaining_secs: Option<i64>,
-    /// Heure de réveil « HH:MM », si active.
+    /// Wake-up time "HH:MM", if active.
     wake_time: Option<String>,
 }
 
@@ -3245,7 +3245,7 @@ async fn put_settings(
     State(s): State<AppState>,
     Json(new): Json<Settings>,
 ) -> ApiResult<Json<Settings>> {
-    // token d'accès (#97) : "********" = inchangé, "" = suppression
+    // access token (#97): "********" = unchanged, "" = removal
     let old_token = s.settings.read().unwrap().system.access_token.clone();
     let mut new = auth::normalize_token_in(new, old_token);
     if let Err(e) = new.validate() {
@@ -3254,8 +3254,8 @@ async fn put_settings(
         ))));
     }
     new.system.device_name = new.system.device_name.trim().to_string();
-    // le pont CamillaDSP (#82) ne change que si la section a changé (sinon on
-    // resonderait l'instance à chaque sauvegarde de réglages)
+    // the CamillaDSP bridge (#82) only changes if the section changed (otherwise we would
+    // re-probe the instance on every settings save)
     let camilla_changed = {
         let old = s.settings.read().unwrap();
         old.camilla != new.camilla
@@ -3264,18 +3264,18 @@ async fn put_settings(
         let mut w = s.settings.write().unwrap();
         *w = new.clone();
     }
-    // applique à chaud au moteur (volume max, courbe, mode bit-perfect)
+    // applied live to the engine (max volume, curve, bit-perfect mode)
     s.engine.apply_playback(&new.playback);
     if camilla_changed {
         s.engine.apply_camilla(&new.camilla);
     }
-    // le cache MusicBrainz dépend des réglages (api_url) : on l'invalide (#26)
+    // the MusicBrainz cache depends on settings (api_url): invalidate it (#26)
     lastfm::mb_cache_reset(&s);
     s.persist_settings();
     Ok(Json(new))
 }
 
-// ---------- Système avancé ----------
+// ---------- Advanced system ----------
 
 #[derive(Serialize)]
 struct StorageInfo {
@@ -3304,7 +3304,7 @@ async fn get_logs(State(s): State<AppState>) -> Response {
     match &s.log_path {
         Some(p) if p.exists() => {
             let content = std::fs::read_to_string(p).unwrap_or_default();
-            // retire les séquences ANSI (couleurs) pour un affichage propre dans l'UI
+            // strips ANSI sequences (colors) for a clean display in the UI
             let clean = strip_ansi(&content);
             let tail: Vec<&str> = clean.lines().rev().take(400).collect();
             let body = tail.into_iter().rev().collect::<Vec<_>>().join("\n");
@@ -3323,9 +3323,9 @@ struct ResetBody {
     confirm: String,
 }
 
-/// Réinitialisation usine : supprime la bibliothèque (pistes + playlists sled),
-/// remet les sources et les réglages à zéro. La config réseau (port/host) est
-/// conservée. Un redémarrage est conseillé ensuite.
+/// Factory reset: deletes the library (sled tracks + playlists),
+/// resets sources and settings to zero. The network config (port/host) is
+/// kept. A restart is recommended afterwards.
 async fn post_reset(
     State(s): State<AppState>,
     Json(b): Json<ResetBody>,
@@ -3340,7 +3340,7 @@ async fn post_reset(
         std::fs::remove_dir_all(&lib)
             .map_err(|e| ApiError(AurisError::other(format!("reset: {e}"))))?;
     }
-    // sources vidées + réglages par défaut, persistés via les sinks
+    // sources emptied + default settings, persisted via the sinks
     if let Some(sink) = &s.sources_sink {
         sink(Vec::new());
     }
@@ -3388,7 +3388,7 @@ async fn power(s: AppState, action: PowerAction) -> PowerResult {
     Ok(Json(serde_json::json!({ "ok": true, "action": name })))
 }
 
-/// Lance la commande d'alimentation réelle de l'OS (détaché).
+/// Launches the real OS power command (detached).
 fn real_power(action: PowerAction) {
     #[cfg(unix)]
     {
@@ -3408,7 +3408,7 @@ fn real_power(action: PowerAction) {
     }
 }
 
-// ---------- « Jouer ici » : sortie navigateur ----------
+// ---------- "Play here": browser output ----------
 
 #[derive(Deserialize)]
 struct OutputBody {
@@ -3429,12 +3429,12 @@ async fn ws_audio_handler(ws: WebSocketUpgrade, State(s): State<AppState>) -> Re
     ws.on_upgrade(move |socket| handle_ws_audio(socket, s))
 }
 
-/// Flux binaire « Jouer ici » : 1er trame texte = spec JSON, puis PCM f32 LE.
+/// "Play here" binary stream: 1st text frame = JSON spec, then PCM f32 LE.
 async fn handle_ws_audio(socket: axum::extract::ws::WebSocket, s: AppState) {
     use axum::extract::ws::Message;
     let (mut tx, mut rx) = socket.split();
     let mut frames = s.engine.browser_tx.subscribe();
-    // état courant au branchement
+    // current state on connect
     let st = s.engine.state();
     let hello = serde_json::json!({
         "type": "audio_mode",
@@ -3492,7 +3492,7 @@ async fn ws_handler(ws: WebSocketUpgrade, State(s): State<AppState>) -> Response
 async fn handle_ws(socket: axum::extract::ws::WebSocket, s: AppState) {
     let (mut tx, mut rx) = socket.split();
     let mut events = s.engine.events.subscribe();
-    // envoi l'etat courant immediatement
+    // send the current state immediately
     let initial = WsEvent::state(&s.engine.state());
     let _ = tx
         .send(axum::extract::ws::Message::Text(
@@ -3515,7 +3515,7 @@ async fn handle_ws(socket: axum::extract::ws::WebSocket, s: AppState) {
             }
         }
     });
-    // lectures (ping/pong + fermetures); on ignore les commandes entrantes pour l'instant
+    // reads (ping/pong + closes); incoming commands are ignored for now
     while let Some(msg) = rx.next().await {
         match msg {
             Ok(axum::extract::ws::Message::Close(_)) => break,
@@ -3526,7 +3526,7 @@ async fn handle_ws(socket: axum::extract::ws::WebSocket, s: AppState) {
     send_task.abort();
 }
 
-// ---------- UI embarquee ----------
+// ---------- embedded UI ----------
 
 async fn index_html() -> Response {
     match UiAssets::get("index.html") {
@@ -3592,20 +3592,20 @@ mod tests {
             entry("src://qobuz/track/123"),
             entry("upnp://192.168.1.5:8200/0/1"),
         ];
-        // sans filtre : tout passe
+        // no filter: everything passes
         assert_eq!(sources_group_filtered(items.clone(), None).len(), 3);
         assert_eq!(sources_group_filtered(items.clone(), Some("")).len(), 3);
-        // avec filtre : seule la source visée (les URI non src:// exclus)
+        // with filter: only the targeted source (non-src:// URIs excluded)
         let out = sources_group_filtered(items.clone(), Some("archive"));
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].uri, "src://archive/Metallica/Ride");
-        // percent-encoding décodé côté parse : même source
+        // percent-encoding decoded at parse time: same source
         let out = sources_group_filtered(
             vec![entry("src://archive/Metallica%20Ride")],
             Some("archive"),
         );
         assert_eq!(out.len(), 1);
-        // source inconnue : rien
+        // unknown source: nothing
         assert!(sources_group_filtered(items, Some("nas")).is_empty());
     }
 }

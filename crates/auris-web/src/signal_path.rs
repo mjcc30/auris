@@ -1,7 +1,7 @@
-//! `GET /api/signal-path` — chaîne de traitement du flux en cours, façon
-//! « Signal Path » de Roon (#77) : source → format natif → bit-perfect /
-//! resampling → DSD → loudness → EQ → crossfade/gapless → volume → sortie.
-//! L'UI affiche ces étages dans un badge de la barre de lecture.
+//! `GET /api/signal-path` — processing chain of the current stream, in the
+//! Roon "Signal Path" style (#77): source → native format → bit-perfect /
+//! resampling → DSD → loudness → EQ → crossfade/gapless → volume → output.
+//! The UI shows these stages in a badge of the playback bar.
 
 use axum::{extract::State, routing::get, Json, Router};
 use serde::Serialize;
@@ -12,21 +12,21 @@ use crate::AppState;
 
 #[derive(Serialize)]
 pub struct SignalPath {
-    /// « radio », id de source `src://…`, ou « local ».
+    /// "radio", `src://…` source id, or "local".
     pub service: String,
     pub uri: String,
     pub title: String,
     pub live: bool,
     pub stream_title: Option<String>,
-    /// Format natif du flux en cours.
+    /// Native format of the current stream.
     pub format_kind: String,
     pub sample_rate: Option<u32>,
     pub bits: Option<u8>,
     pub channels: Option<u8>,
-    /// true = rééchantillonnage autorisé (false = bit-perfect).
+    /// true = resampling allowed (false = bit-perfect).
     pub resampling: bool,
     pub dsd_mode: DsdMode,
-    /// WASAPI exclusif actif (Windows, bit-perfect vers le DAC).
+    /// WASAPI exclusive active (Windows, bit-perfect to the DAC).
     pub exclusive: bool,
     pub output_backend: String,
     pub output_mode: OutputMode,
@@ -38,13 +38,13 @@ pub struct SignalPath {
     pub muted: bool,
     pub loudness: bool,
     pub loudness_target_lufs: f64,
-    /// Gain appliqué au flux courant (dB), si mesuré (#37).
+    /// Gain applied to the current stream (dB), if measured (#37).
     pub loudness_gain_db: Option<f32>,
     pub eq_enabled: bool,
-    /// Bandes non plates uniquement.
+    /// Non-flat bands only.
     pub eq_bands: Vec<EqBand>,
     /// DSP step: CamillaDSP with the given profile if processing is delegated (#82),
-    /// sinon « interne » (EQ + loudness maison).
+    /// otherwise "internal" (EQ + built-in loudness).
     pub dsp: String,
     pub crossfade_secs: f64,
     pub gapless: bool,

@@ -1,5 +1,5 @@
-//! Tests d'integration des nouvelles routes: usb devices, browse tree,
-//! copie entre sources, export ZIP, playlists, toggle de source.
+//! Integration tests of the new routes: usb devices, browse tree,
+//! copy between sources, ZIP export, playlists, source toggle.
 
 use std::sync::Arc;
 
@@ -97,7 +97,7 @@ async fn browse_tree_usb_devices_toggle() {
     let f = spawn_server().await;
     let http = reqwest::Client::new();
 
-    // browse tree recursif: 2 fichiers audio (cover.jpg exclu)
+    // recursive browse tree: 2 audio files (cover.jpg excluded)
     let tree: serde_json::Value = http
         .get(format!("{}/api/browse/tree", f.base))
         .query(&[("uri", "src://nas/")])
@@ -111,7 +111,7 @@ async fn browse_tree_usb_devices_toggle() {
     assert_eq!(arr.len(), 2, "{tree}");
     assert!(arr.iter().all(|e| e["is_audio"] == true));
 
-    // un fichier audio directement -> lui-meme
+    // an audio file directly -> itself
     let tree: serde_json::Value = http
         .get(format!("{}/api/browse/tree", f.base))
         .query(&[("uri", "src://nas/1970/Album A/t1.wav")])
@@ -123,7 +123,7 @@ async fn browse_tree_usb_devices_toggle() {
         .unwrap();
     assert_eq!(tree.as_array().unwrap().len(), 1);
 
-    // usb devices: repond un tableau (vide ou non selon la machine)
+    // usb devices: answers an array (empty or not depending on the machine)
     let devs: serde_json::Value = http
         .get(format!("{}/api/usb/devices", f.base))
         .send()
@@ -134,7 +134,7 @@ async fn browse_tree_usb_devices_toggle() {
         .unwrap();
     assert!(devs.is_array());
 
-    // toggle enabled sur une source
+    // toggle enabled on a source
     let r: serde_json::Value = http
         .patch(format!("{}/api/sources/nas", f.base))
         .json(&serde_json::json!({"enabled": false}))
@@ -161,7 +161,7 @@ async fn browse_tree_usb_devices_toggle() {
         .unwrap()
         .clone();
     assert_eq!(nas["enabled"], false);
-    // toggle sur source inconnue -> 400
+    // toggle on an unknown source -> 400
     let r = http
         .patch(format!("{}/api/sources/inconnu", f.base))
         .json(&serde_json::json!({"enabled": true}))
@@ -178,7 +178,7 @@ async fn copie_fichier_et_dossier_entre_sources() {
     let f = spawn_server().await;
     let http = reqwest::Client::new();
 
-    // copie d'un fichier vers la source "backup"
+    // copy of a file to the "backup" source
     let report: serde_json::Value = http
         .post(format!("{}/api/transfer/copy", f.base))
         .json(&serde_json::json!({
@@ -197,7 +197,7 @@ async fn copie_fichier_et_dossier_entre_sources() {
     assert!(report["bytes"].as_u64().unwrap() > 1000);
     assert!(f.root.join("usb/t1.wav").exists());
 
-    // copie recursive d'un dossier vers la cle USB (kind usb, id "cle")
+    // recursive copy of a folder to the USB stick (kind usb, id "cle")
     let report: serde_json::Value = http
         .post(format!("{}/api/transfer/copy", f.base))
         .json(&serde_json::json!({
@@ -212,12 +212,12 @@ async fn copie_fichier_et_dossier_entre_sources() {
         .json()
         .await
         .unwrap();
-    assert_eq!(report["files"], 3, "{report}"); // t1.wav + t2.wav + cover.jpg
+    assert_eq!(report["files"], 3, "{report}"); // assert_eq!(report["files"], 3, "{report}"); // t1.wav + t2.wav + cover.jpg
     assert!(report["errors"].as_array().unwrap().is_empty(), "{report}");
     assert!(f.root.join("usb/import/1970/Album A/t2.wav").exists());
     assert!(f.root.join("usb/import/1970/Album A/cover.jpg").exists());
 
-    // destination en lecture seule (radio) -> 400
+    // read-only destination (radio) -> 400
     let radio = serde_json::json!({
         "id": "radio1", "name": "FIP", "enabled": true,
         "kind": "radio", "url": "https://example.com/fip.aac"
@@ -250,7 +250,7 @@ async fn export_zip_fichier_dossier_et_album() {
     let f = spawn_server().await;
     let http = reqwest::Client::new();
 
-    // export d'un fichier -> ZIP avec 1 entree
+    // export of a file -> ZIP with 1 entry
     let r = http
         .get(format!("{}/api/export", f.base))
         .query(&[("uri", "src://nas/1970/Album A/t1.wav")])
@@ -276,7 +276,7 @@ async fn export_zip_fichier_dossier_et_album() {
     );
     assert!(contains_str(&zip, "t1.wav"));
 
-    // export d'un dossier -> ZIP avec tout le contenu (audio + cover.jpg)
+    // export of a folder -> ZIP with all the content (audio + cover.jpg)
     let r = http
         .get(format!("{}/api/export", f.base))
         .query(&[("uri", "src://nas/1970")])
@@ -289,7 +289,7 @@ async fn export_zip_fichier_dossier_et_album() {
     assert!(contains_str(&zip, "1970/Album A/cover.jpg"));
     assert!(contains_str(&zip, "t2.wav"));
 
-    // scan puis export d'album via la bibliotheque
+    // scan then album export via the library
     http.post(format!("{}/api/library/scan", f.base))
         .json(&serde_json::json!({"source_id": "nas"}))
         .send()
@@ -330,7 +330,7 @@ async fn export_zip_fichier_dossier_et_album() {
     assert!(contains_str(&zip, "t1.wav"));
     assert!(contains_str(&zip, "t2.wav"));
 
-    // export d'un URI invalide -> 400 JSON
+    // export of an invalid URI -> 400 JSON
     let r = http
         .get(format!("{}/api/export", f.base))
         .query(&[("uri", "nimportequoi")])
@@ -347,7 +347,7 @@ async fn playlists_crud_et_play() {
     let f = spawn_server().await;
     let http = reqwest::Client::new();
 
-    // scan pour avoir des pistes
+    // scan to have tracks
     http.post(format!("{}/api/library/scan", f.base))
         .json(&serde_json::json!({"source_id": "nas"}))
         .send()
@@ -385,7 +385,7 @@ async fn playlists_crud_et_play() {
         .collect();
     assert_eq!(ids.len(), 2);
 
-    // creation explicite
+    // explicit creation
     let p: serde_json::Value = http
         .post(format!("{}/api/playlists", f.base))
         .json(&serde_json::json!({"name": "Mix soirée", "track_ids": ids}))
@@ -400,7 +400,7 @@ async fn playlists_crud_et_play() {
     let pid = p["id"].as_str().unwrap().to_string();
     assert_eq!(p["name"], "Mix soirée");
 
-    // nom vide -> 400
+    // empty name -> 400
     let r = http
         .post(format!("{}/api/playlists", f.base))
         .json(&serde_json::json!({"name": "  "}))
@@ -409,7 +409,7 @@ async fn playlists_crud_et_play() {
         .unwrap();
     assert!(r.status().is_client_error());
 
-    // listage + detail (pistes resolues)
+    // listing + detail (resolved tracks)
     let pls: serde_json::Value = http
         .get(format!("{}/api/playlists", f.base))
         .send()
@@ -429,7 +429,7 @@ async fn playlists_crud_et_play() {
         .unwrap();
     assert_eq!(detail["tracks"].as_array().unwrap().len(), 2);
 
-    // play de la playlist -> file d'attente remplie (poll)
+    // play the playlist -> queue filled (poll)
     http.post(format!("{}/api/playlists/{pid}/play", f.base))
         .send()
         .await
@@ -454,7 +454,7 @@ async fn playlists_crud_et_play() {
     }
     assert_eq!(qlen, 2);
 
-    // creation depuis la file courante (track_ids absent)
+    // creation from the current queue (track_ids absent)
     let p2: serde_json::Value = http
         .post(format!("{}/api/playlists", f.base))
         .json(&serde_json::json!({"name": "Copie de la file"}))
@@ -468,7 +468,7 @@ async fn playlists_crud_et_play() {
         .unwrap();
     assert_eq!(p2["track_ids"].as_array().unwrap().len(), 2);
 
-    // suppression
+    // removal
     http.delete(format!("{}/api/playlists/{pid}", f.base))
         .send()
         .await
@@ -494,7 +494,7 @@ async fn playlists_crud_et_play() {
     let _ = std::fs::remove_dir_all(&f.root);
 }
 
-/// Cherche une sequence UTF-8 dans un buffer binaire (noms dans le ZIP).
+/// Searches for a UTF-8 sequence in a binary buffer (names in the ZIP).
 fn contains_str(haystack: &[u8], needle: &str) -> bool {
     let n = needle.as_bytes();
     haystack.windows(n.len()).any(|w| w == n)
@@ -505,7 +505,7 @@ async fn playlist_sauvegardee_depuis_file_hors_scan() {
     let f = spawn_server().await;
     let http = reqwest::Client::new();
 
-    // joue un dossier SANS scan prealable: les pistes de la file sont ad-hoc
+    // plays a folder WITHOUT a prior scan: the queue tracks are ad-hoc
     http.post(format!("{}/api/player/play", f.base))
         .json(&serde_json::json!({"uri": "src://nas/1970/Album A"}))
         .send()
@@ -531,7 +531,7 @@ async fn playlist_sauvegardee_depuis_file_hors_scan() {
     }
     assert_eq!(qlen, 2);
 
-    // sauvegarde la file -> les pistes ad-hoc doivent etre resolues au detail
+    // saves the queue -> the ad-hoc tracks must be resolved at detail time
     let p: serde_json::Value = http
         .post(format!("{}/api/playlists", f.base))
         .json(&serde_json::json!({"name": "Dossier non scanne"}))
@@ -565,7 +565,7 @@ async fn put_source_modifie_une_source_existante() {
     let f = spawn_server().await;
     let http = reqwest::Client::new();
 
-    // la source "nas" existe (fixture) -> on la remplace par une version renommee
+    // the "nas" source exists (fixture) -> we replace it with a renamed version
     let mut body = serde_json::json!({"id": "nas", "name": "NAS renomme", "enabled": true,
         "kind": "local", "path": f.root.join("nas").to_str().unwrap()});
     let r = http
@@ -589,7 +589,7 @@ async fn put_source_modifie_une_source_existante() {
     let nas = arr.iter().find(|s| s["id"] == "nas").unwrap();
     assert_eq!(nas["name"], "NAS renomme");
 
-    // id incoherent corps/URL -> 400
+    // inconsistent id body/URL -> 400
     body["id"] = serde_json::json!("autre");
     let r = http
         .put(format!("{}/api/sources/nas", f.base))
@@ -599,7 +599,7 @@ async fn put_source_modifie_une_source_existante() {
         .unwrap();
     assert!(r.status().is_client_error());
 
-    // source inconnue -> 400
+    // unknown source -> 400
     let r = http
         .put(format!("{}/api/sources/inconnu", f.base))
         .json(&serde_json::json!({"id": "inconnu", "name": "x", "enabled": true, "kind": "radio", "url": "http://x"}))

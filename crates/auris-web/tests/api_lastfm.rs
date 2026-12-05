@@ -1,6 +1,6 @@
-//! Tests d'intégration: Last.fm (auth + test + signature) et MusicBrainz (#26).
-//! Un mini-serveur axum joue le rôle de ws.audioscrobbler.com et de
-//! musicbrainz.org ; les signatures api_sig sont revérifiées côté test.
+//! Integration tests: Last.fm (auth + test + signature) and MusicBrainz (#26).
+//! A mini axum server plays the role of ws.audioscrobbler.com and
+//! musicbrainz.org; api_sig signatures are re-checked on the test side.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -52,7 +52,7 @@ fn write_test_wav(path: &std::path::Path, secs: u32) {
 const API_KEY: &str = "0123456789abcdef0123456789abcdef";
 const SECRET: &str = "s3cr3t-test";
 
-/// Recalcule la signature Last.fm attendue pour une requête capturée.
+/// Recomputes the expected Last.fm signature for a captured request.
 fn expected_sig(params: &HashMap<String, String>, secret: &str) -> String {
     use md5::{Digest, Md5};
     let mut sorted: BTreeMap<&String, &String> = BTreeMap::new();
@@ -71,7 +71,7 @@ fn expected_sig(params: &HashMap<String, String>, secret: &str) -> String {
     format!("{:x}", h.finalize())
 }
 
-/// Mini-serveur Last.fm : capture les appels POST form et répond selon `method`.
+/// Last.fm mini-server: captures POST form calls and answers according to `method`.
 async fn spawn_fake_lastfm() -> (String, Arc<Mutex<Vec<HashMap<String, String>>>>) {
     use axum::{body::Bytes, Router};
     let calls: Arc<Mutex<Vec<HashMap<String, String>>>> = Arc::new(Mutex::new(Vec::new()));
@@ -90,7 +90,7 @@ async fn spawn_fake_lastfm() -> (String, Arc<Mutex<Vec<HashMap<String, String>>>
                     })
                     .collect();
                 let method = params.get("method").cloned().unwrap_or_default();
-                // vérifie la signature reçue
+                // checks the received signature
                 let sig_ok = params
                     .get("api_sig")
                     .map(|s| *s == expected_sig(&params, SECRET))
@@ -146,7 +146,7 @@ fn urldecode(s: &str) -> String {
     String::from_utf8_lossy(&out).to_string()
 }
 
-/// Mini-serveur MusicBrainz WS2.
+/// MusicBrainz WS2 mini-server.
 async fn spawn_fake_mb() -> String {
     use axum::{extract::Path, Router};
     let app = Router::new()
@@ -218,7 +218,7 @@ async fn spawn_server(
         ..Default::default()
     }));
     let mut state = AppState::new(engine, library.clone(), sources, updater, root.clone());
-    // pas de bio Wikipedia dans les tests
+    // no Wikipedia bio in tests
     state.ext_http = Some(Arc::new(|_| None));
     {
         let mut s = state.settings.write().unwrap();
@@ -270,8 +270,8 @@ async fn lastfm_auth_flow_test_et_signatures() {
     let (base, root, _lib, _st, _sid) = spawn_server("lf", Some(lf_url), None).await;
     let http = reqwest::Client::new();
 
-    // non configuré -> 400 (on écrase les réglages avec des champs vides)
-    // (ici configuré, donc on teste le flux nominal)
+    // not configured -> 400 (we overwrite the settings with empty fields)
+    // here configured, so we test the nominal flow
 
     // 1. token
     let r: serde_json::Value = http
@@ -299,7 +299,7 @@ async fn lastfm_auth_flow_test_et_signatures() {
     assert_eq!(r["session_key"], "sk-abc-789");
     assert_eq!(r["name"], "testeur");
 
-    // 3. test de connexion (user.getInfo, nécessite la session)
+    // 3. connection test (user.getInfo, requires the session)
     let r: serde_json::Value = http
         .post(format!("{base}/api/lastfm/test"))
         .send()
@@ -312,8 +312,8 @@ async fn lastfm_auth_flow_test_et_signatures() {
     assert_eq!(r["name"], "testeur");
     assert_eq!(r["playcount"], "4242");
 
-    // toutes les requêtes capturées avaient une api_sig valide (assert dans le
-    // handler) et les bons paramètres
+    // all captured requests had a valid api_sig (assert in the
+    // handler) and the right parameters
     let calls = calls.lock().unwrap();
     assert_eq!(calls.len(), 3);
     assert_eq!(calls[0]["method"], "auth.getToken");
@@ -387,7 +387,7 @@ async fn musicbrainz_enrichit_api_infos() {
     assert_eq!(mb["rating"], 4.6);
     assert!(mb["url"].as_str().unwrap().contains("mbid-rec-1"));
 
-    // deuxième appel : servi par le cache (toujours OK, même contenu)
+    // second call: served from cache (still OK, same content)
     let r2: serde_json::Value = http
         .get(format!("{base}/api/infos/{}", t.id))
         .send()
@@ -398,7 +398,7 @@ async fn musicbrainz_enrichit_api_infos() {
         .unwrap();
     assert_eq!(r2["musicbrainz"]["mbid"], "mbid-rec-1");
 
-    // piste sans MBID -> recherche artist+titre (fallback)
+    // track without MBID -> artist+title search (fallback)
     let t2 = make_track(&sid, "t1.wav", "Radiohead", "OK Computer", "Airbag", None);
     lib.upsert_track(&t2).unwrap();
     let r3: serde_json::Value = http
@@ -411,7 +411,7 @@ async fn musicbrainz_enrichit_api_infos() {
         .unwrap();
     assert_eq!(r3["musicbrainz"]["mbid"], "mbid-rec-1");
 
-    // MusicBrainz désactivé -> null
+    // MusicBrainz disabled -> null
     st.settings.write().unwrap().musicbrainz.enabled = false;
     let r4: serde_json::Value = http
         .get(format!("{base}/api/infos/{}", t.id))

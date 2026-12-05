@@ -1,5 +1,5 @@
-//! Tests d'intégration des réglages (GET/PUT /api/settings) et des endpoints
-//! système avancés : stockage, logs, reset usine, alimentation (reboot/shutdown).
+//! Integration tests of settings (GET/PUT /api/settings) and advanced system
+//! endpoints: storage, logs, factory reset, power (reboot/shutdown).
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -34,7 +34,7 @@ async fn spawn(power_control: bool) -> Fixture {
     let music = root.join("music");
     std::fs::create_dir_all(&music).unwrap();
     std::fs::write(music.join("t1.wav"), b"RIFF....").unwrap();
-    // faux fichier de logs
+    // fake log file
     let logs = root.join("logs");
     std::fs::create_dir_all(&logs).unwrap();
     std::fs::write(
@@ -130,13 +130,13 @@ async fn put_settings_valide_persiste_et_applique_au_moteur() {
         .await
         .unwrap();
     assert_eq!(back.playback.max_volume, 60);
-    // persistance via le sink
+    // persistence via the sink
     {
         let calls = f.sink_calls.lock().unwrap();
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0].playback.max_volume, 60);
     }
-    // appliqué au moteur (commande async : on attend un peu)
+    // applied to the engine (async command: we wait a bit)
     let mut ok = false;
     for _ in 0..40 {
         if f.engine.state().max_volume == 60 {
@@ -186,7 +186,7 @@ async fn put_settings_invalides_refuses_400() {
         .await
         .unwrap();
     assert_eq!(r.status(), 400);
-    // aucun sink appelé pour les requêtes refusées
+    // no sink called for rejected requests
     assert!(f.sink_calls.lock().unwrap().is_empty());
 }
 
@@ -248,7 +248,7 @@ async fn reset_exige_confirmation_puis_vide_la_bibliotheque() {
 
 #[tokio::test]
 async fn alimentation_bloquee_sans_power_control_puis_ok_avec_mock() {
-    // sans power_control -> 403
+    // without power_control -> 403
     let f = spawn(false).await;
     let http = reqwest::Client::new();
     let r = http
@@ -259,7 +259,7 @@ async fn alimentation_bloquee_sans_power_control_puis_ok_avec_mock() {
     assert_eq!(r.status(), 403);
     assert!(f.power_calls.lock().unwrap().is_empty());
 
-    // avec power_control + mock -> 200 et action enregistrée
+    // with power_control + mock -> 200 and action recorded
     let f2 = spawn(true).await;
     let r = http
         .post(format!("{}/api/system/reboot", f2.base))

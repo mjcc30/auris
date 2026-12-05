@@ -1,6 +1,6 @@
-//! Tests d'intégration: crédits étendus (#73) — tags lus au scan, exposés sur
-//! `GET /api/library/tracks/{id}` (paroles incluses), allégés sur la liste,
-//! et présents dans `GET /api/infos/{track_id}`.
+//! Integration tests: extended credits (#73) — tags read at scan, exposed on
+//! `GET /api/library/tracks/{id}` (lyrics included), lightened on the list,
+//! and present in `GET /api/infos/{track_id}`.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -79,7 +79,7 @@ async fn credits_etendus_exposes_sur_track_et_infos() {
     let (base, library, src) = spawn_server().await;
     let http = reqwest::Client::new();
 
-    // scan du wav pour indexer la piste (probe réel ensuite possible)
+    // scan the wav to index the track (real probe possible afterwards)
     let r = http
         .post(format!("{base}/api/library/scan"))
         .json(&serde_json::json!({ "source_id": src.id }))
@@ -105,7 +105,7 @@ async fn credits_etendus_exposes_sur_track_et_infos() {
     }
     assert!(!tid.is_empty(), "piste non indexée");
 
-    // injecte des crédits sur la fiche piste en base (simule un scan de tags)
+    // injects credits on the track record in the db (simulates a tag scan)
     {
         let mut t: Track = library.tracks().into_iter().find(|t| t.id == tid).unwrap();
         t.composer = Some("Max Richter".into());
@@ -118,7 +118,7 @@ async fn credits_etendus_exposes_sur_track_et_infos() {
         library.upsert_track(&t).unwrap();
     }
 
-    // 1. route individuelle: tous les crédits + paroles embarquées
+    // 1. individual route: all credits + embedded lyrics
     let one: serde_json::Value = http
         .get(format!("{base}/api/library/tracks/{tid}"))
         .send()
@@ -135,7 +135,7 @@ async fn credits_etendus_exposes_sur_track_et_infos() {
     assert_eq!(one["copyright"], "© 2018");
     assert_eq!(one["lyrics"], "[00:01.00] ligne 1");
 
-    // 2. la liste allège les paroles (champ absent), garde les crédits
+    // 2. the list lightens lyrics (field absent), keeps credits
     let list: serde_json::Value = http
         .get(format!("{base}/api/library/tracks"))
         .send()
@@ -151,7 +151,7 @@ async fn credits_etendus_exposes_sur_track_et_infos() {
     );
     assert_eq!(l0["composer"], "Max Richter");
 
-    // 3. /api/infos/{id} expose les crédits (probe réel du wav + fiche en base)
+    // 3. /api/infos/{id} exposes credits (real wav probe + record in db)
     let infos: serde_json::Value = http
         .get(format!("{base}/api/infos/{tid}"))
         .send()
@@ -165,7 +165,7 @@ async fn credits_etendus_exposes_sur_track_et_infos() {
     assert_eq!(infos["lyrics_embedded"], true);
     assert!(infos["album_info"].is_object());
 
-    // 4. track inconnu -> erreur JSON
+    // 4. unknown track -> JSON error
     let r = http
         .get(format!("{base}/api/library/tracks/does-not-exist"))
         .send()

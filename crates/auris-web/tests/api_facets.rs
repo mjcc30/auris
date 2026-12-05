@@ -1,6 +1,6 @@
-//! Tests d'intégration: facettes accueil façon Nova (`/api/library/facets`),
-//! filtres `?genre=`/`?decade=` sur `/api/library/tracks`, et page artiste
-//! enrichie (genres, années, durée, bio).
+//! Integration tests: Nova-style home facets (`/api/library/facets`),
+//! `?genre=`/`?decade=` filters on `/api/library/tracks`, and enriched artist
+//! page (genres, years, duration, bio).
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -171,8 +171,8 @@ async fn facets_genres_et_decennies() {
         .find(|g| g["name"] == "Alternative")
         .expect("genre Alternative (split ;)");
     assert_eq!(alt["track_count"], 1);
-    // tri par nombre de pistes décroissant : Rock/Jazz (2) avant Alternative (1)
-    assert_eq!(genres[0]["name"], "Jazz"); // ex-aequo 2/2, tri alpha: Jazz < Rock
+    // sorted by decreasing track count: Rock/Jazz (2) before Alternative (1)
+    assert_eq!(genres[0]["name"], "Jazz"); // tie 2/2, alpha sort: Jazz < Rock
     assert!(genres
         .iter()
         .any(|g| g["name"] == "Jazz" && g["track_count"] == 2));
@@ -193,7 +193,7 @@ async fn facets_genres_et_decennies() {
         .find(|d| d["decade"] == 1970)
         .expect("décennie 1970");
     assert_eq!(d70["track_count"], 1);
-    // triDécroissant : 1990 en premier
+    // decreasing sort: 1990 first
     assert_eq!(decades[0]["decade"], 1990);
 }
 
@@ -246,7 +246,7 @@ async fn tracks_filtres_genre_et_decennie() {
     assert_eq!(all.len(), 3);
 
     let rock: Vec<serde_json::Value> = http
-        .get(format!("{base}/api/library/tracks?genre=rock")) // insensible à la casse
+        .get(format!("{base}/api/library/tracks?genre=rock")) // case-insensitive
         .send()
         .await
         .unwrap()
@@ -287,7 +287,7 @@ async fn tracks_filtres_genre_et_decennie() {
         .unwrap();
     assert_eq!(none.len(), 0);
 
-    // decade invalide = ignoré (pas d'erreur 500)
+    // invalid decade = ignored (no 500 error)
     let res = http
         .get(format!("{base}/api/library/tracks?decade=abc"))
         .send()
@@ -300,7 +300,7 @@ async fn tracks_filtres_genre_et_decennie() {
 async fn artiste_enrichi_champs_genres_annees_bio() {
     let (base, _root, _library, src) = spawn_server().await;
     let http = reqwest::Client::new();
-    // scan du wav de test pour avoir un artiste indexé
+    // scan the test wav to get an indexed artist
     let scan_res = http
         .post(format!("{base}/api/library/scan"))
         .json(&serde_json::json!({ "source_id": src.id }))
@@ -340,7 +340,7 @@ async fn artiste_enrichi_champs_genres_annees_bio() {
         .json()
         .await
         .unwrap();
-    // nouveaux champs de la page artiste enrichie
+    // new fields of the enriched artist page
     assert!(detail.get("genres").is_some());
     assert!(detail.get("year_min").is_some());
     assert!(detail.get("year_max").is_some());

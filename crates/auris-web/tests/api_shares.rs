@@ -1,5 +1,5 @@
-//! Tests d'intégration des liens de partage (v0.6) : création, liste, révocation,
-//! JSON public, mini-page HTML `/share/<token>` et flux audio `/share/<token>/stream`.
+//! Integration tests of share links (v0.6): creation, list, revocation,
+//! public JSON, HTML mini-page `/share/<token>` and audio stream `/share/<token>/stream`.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -113,7 +113,7 @@ async fn partage_piste_cycle_complet() {
     let http = reqwest::Client::new();
     let t = tracks(&f).await.remove(0);
 
-    // creation -> 201 avec token + url
+    // creation -> 201 with token + url
     let r = http
         .post(format!("{}/api/shares", f.base))
         .json(&serde_json::json!({ "kind": "track", "id": t.id }))
@@ -126,7 +126,7 @@ async fn partage_piste_cycle_complet() {
     assert_eq!(share["url"].as_str().unwrap(), format!("/share/{token}"));
     assert_eq!(share["kind"].as_str().unwrap(), "track");
 
-    // listage
+    // listing
     let list: Vec<serde_json::Value> = http
         .get(format!("{}/api/shares", f.base))
         .send()
@@ -138,7 +138,7 @@ async fn partage_piste_cycle_complet() {
     assert_eq!(list.len(), 1);
     assert_eq!(list[0]["token"].as_str().unwrap(), token);
 
-    // JSON public
+    // public JSON
     let publ: serde_json::Value = http
         .get(format!("{}/api/public/shares/{token}", f.base))
         .send()
@@ -153,7 +153,7 @@ async fn partage_piste_cycle_complet() {
         format!("/share/{token}/stream")
     );
 
-    // mini-page HTML publique
+    // public HTML mini-page
     let page = http
         .get(format!("{}/share/{token}", f.base))
         .send()
@@ -172,7 +172,7 @@ async fn partage_piste_cycle_complet() {
     assert!(body.contains("<audio"), "lecteur audio présent");
     assert!(body.contains(&format!("/share/{token}/stream")));
 
-    // flux audio == octets du fichier
+    // audio stream == file bytes
     let stream = http
         .get(format!("{}/share/{token}/stream", f.base))
         .send()
@@ -190,7 +190,7 @@ async fn partage_piste_cycle_complet() {
     let bytes = stream.bytes().await.unwrap();
     assert_eq!(bytes.as_ref(), f.wav_bytes.as_slice());
 
-    // un lien « piste » ne sert pas /stream/<track_id>
+    // a "track" link does not serve /stream/<track_id>
     let r = http
         .get(format!("{}/share/{token}/stream/{}", f.base, t.id))
         .send()
@@ -198,7 +198,7 @@ async fn partage_piste_cycle_complet() {
         .unwrap();
     assert_eq!(r.status(), 404);
 
-    // révocation puis 404
+    // revocation then 404
     let r = http
         .delete(format!("{}/api/shares/{token}", f.base))
         .send()
@@ -228,7 +228,7 @@ async fn partage_album_et_playlist() {
     let ts = tracks(&f).await;
     assert_eq!(ts.len(), 2);
 
-    // album (les 2 wav sans tags -> un album « Album inconnu »)
+    // album (the 2 wav without tags -> one "Album inconnu" album)
     let albums: Vec<Album> = http
         .get(format!("{}/api/library/albums", f.base))
         .send()
@@ -263,7 +263,7 @@ async fn partage_album_et_playlist() {
     let pts = publ["tracks"].as_array().unwrap();
     assert_eq!(pts.len(), 2);
 
-    // chaque piste de l'album est servie, une piste inconnue -> 404
+    // each album track is served, an unknown track -> 404
     for t in &ts {
         let r = http
             .get(format!("{}/share/{token}/stream/{}", f.base, t.id))
@@ -319,7 +319,7 @@ async fn partage_album_et_playlist() {
         .await
         .unwrap();
     assert_eq!(r.status(), 200);
-    // piste hors playlist -> 404
+    // track outside the playlist -> 404
     let r = http
         .get(format!("{}/share/{token2}/stream/{}", f.base, ts[1].id))
         .send()
@@ -327,7 +327,7 @@ async fn partage_album_et_playlist() {
         .unwrap();
     assert_eq!(r.status(), 404);
 
-    // page HTML de la playlist : liste de pistes avec data-src
+    // playlist HTML page: track list with data-src
     let page = http
         .get(format!("{}/share/{token2}", f.base))
         .send()
@@ -348,7 +348,7 @@ async fn partage_invalide_ou_expire() {
     let http = reqwest::Client::new();
     let t = tracks(&f).await.remove(0);
 
-    // ressource inconnue -> 400
+    // unknown resource -> 400
     let r = http
         .post(format!("{}/api/shares", f.base))
         .json(&serde_json::json!({ "kind": "track", "id": "nope" }))
@@ -357,7 +357,7 @@ async fn partage_invalide_ou_expire() {
         .unwrap();
     assert_eq!(r.status(), 400);
 
-    // lien déjà expiré -> 201 à la création mais 404 ensuite
+    // expired link -> 201 at creation but 404 afterwards
     let r = http
         .post(format!("{}/api/shares", f.base))
         .json(&serde_json::json!({ "kind": "track", "id": t.id, "expires_in_secs": -1 }))
@@ -382,7 +382,7 @@ async fn partage_invalide_ou_expire() {
         .unwrap();
     assert_eq!(r.status(), 404);
 
-    // token inconnu
+    // unknown token
     let r = http
         .get(format!("{}/share/0000", f.base))
         .send()

@@ -1,6 +1,6 @@
-//! Test d'integration de l'API web: demarre le routeur axum sur un port
-//! ephemere et expose les endpoints REST (state, sources, browse, scan,
-//! bibliothèque, player, system, UI embarquee).
+//! Integration test of the web API: starts the axum router on an
+//! ephemeral port and exposes the REST endpoints (state, sources, browse, scan,
+//! library, player, system, embedded UI).
 
 use std::sync::Arc;
 
@@ -80,7 +80,7 @@ async fn api_rest_complet() {
     let (base, root, src) = spawn_server().await;
     let http = reqwest::Client::new();
 
-    // UI embarquee
+    // embedded UI
     let html = http
         .get(format!("{base}/"))
         .send()
@@ -91,7 +91,7 @@ async fn api_rest_complet() {
         .unwrap();
     assert!(html.contains("id=\"root\""), "index UI embarquee: {html}");
 
-    // state initial
+    // initial state
     let st: serde_json::Value = http
         .get(format!("{base}/api/state"))
         .send()
@@ -115,7 +115,7 @@ async fn api_rest_complet() {
     assert_eq!(info["name"], "Auris");
     assert_eq!(info["source_count"], 1);
 
-    // sources: liste + ajout
+    // sources: list + add
     let srcs: serde_json::Value = http
         .get(format!("{base}/api/sources"))
         .send()
@@ -141,7 +141,7 @@ async fn api_rest_complet() {
         .unwrap();
     assert_eq!(srcs.as_array().unwrap().len(), 2);
 
-    // browse de la racine de la source
+    // browse the source root
     let entries: serde_json::Value = http
         .get(format!("{base}/api/browse"))
         .query(&[("uri", format!("src://{}/", src.id))])
@@ -156,7 +156,7 @@ async fn api_rest_complet() {
     assert_eq!(arr[0]["name"], "t1.wav");
     assert_eq!(arr[0]["is_audio"], true);
 
-    // scan + bibliothèque
+    // scan + library
     http.post(format!("{base}/api/library/scan"))
         .json(&serde_json::json!({"source_id": src.id}))
         .send()
@@ -209,7 +209,7 @@ async fn api_rest_complet() {
         .unwrap();
     assert_eq!(albums.as_array().unwrap().len(), 1);
 
-    // player: volume / repeat / shuffle / mute (pas de lecture: pas de DAC en CI)
+    // player: volume / repeat / shuffle / mute (no playback: no DAC in CI)
     let st: serde_json::Value = http
         .post(format!("{base}/api/player/volume"))
         .json(&serde_json::json!({"volume": 30}))
@@ -250,7 +250,7 @@ async fn api_rest_complet() {
         .await
         .unwrap();
     assert_eq!(st["muted"], true);
-    // seek sans lecture -> 200 (no-op)
+    // seek without playback -> 200 (no-op)
     http.post(format!("{base}/api/player/seek"))
         .json(&serde_json::json!({"secs": 1.0}))
         .send()
@@ -259,7 +259,7 @@ async fn api_rest_complet() {
         .error_for_status()
         .unwrap();
 
-    // peripheriques audio (liste, peut etre vide en CI)
+    // audio devices (list, may be empty in CI)
     let devs = http
         .get(format!("{base}/api/audio/devices"))
         .send()
@@ -269,7 +269,7 @@ async fn api_rest_complet() {
     let devs: serde_json::Value = devs.json().await.unwrap();
     assert!(devs.is_array());
 
-    // file d'attente + commandes player (asynchrones -> on scrute l'etat)
+    // queue + player commands (asynchronous -> we poll the state)
     let tid = tracks[0]["id"].as_str().unwrap().to_string();
     http.post(format!("{base}/api/player/play"))
         .json(&serde_json::json!({"queue": tracks, "index": 0}))
@@ -303,7 +303,7 @@ async fn api_rest_complet() {
             .error_for_status()
             .unwrap();
     }
-    // lecture par track_id (sans DAC en CI la lecture echoue mais le POST repond 200)
+    // playback by track_id (without a DAC in CI playback fails but the POST answers 200)
     http.post(format!("{base}/api/player/play"))
         .json(&serde_json::json!({"track_id": tid}))
         .send()
@@ -311,7 +311,7 @@ async fn api_rest_complet() {
         .unwrap()
         .error_for_status()
         .unwrap();
-    // track_id inconnu -> 400 avec erreur JSON
+    // unknown track_id -> 400 with JSON error
     let r = http
         .post(format!("{base}/api/player/play"))
         .json(&serde_json::json!({"track_id": "inconnu"}))
@@ -326,7 +326,7 @@ async fn api_rest_complet() {
         .unwrap()
         .error_for_status()
         .unwrap();
-    // selection de peripherique (null = defaut)
+    // device selection (null = default)
     http.post(format!("{base}/api/audio/device"))
         .json(&serde_json::json!({"name": null}))
         .send()
@@ -334,7 +334,7 @@ async fn api_rest_complet() {
         .unwrap()
         .error_for_status()
         .unwrap();
-    // cover inconnu -> 404
+    // unknown cover -> 404
     let r = http
         .get(format!("{base}/api/library/cover/inconnu"))
         .send()
@@ -342,7 +342,7 @@ async fn api_rest_complet() {
         .unwrap();
     assert_eq!(r.status().as_u16(), 404);
 
-    // update: pas de release publiee -> erreur JSON propre (400), pas de panic
+    // update: no published release -> clean JSON error (400), no panic
     let r = http
         .get(format!("{base}/api/system/update"))
         .send()
@@ -350,7 +350,7 @@ async fn api_rest_complet() {
         .unwrap();
     assert!(r.status().is_client_error() || r.status().is_success());
 
-    // erreur propre sur URI invalide
+    // clean error on invalid URI
     let r = http
         .get(format!("{base}/api/browse"))
         .query(&[("uri", "nimportequoi")])

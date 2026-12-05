@@ -1,10 +1,10 @@
-//! Tests d'intégration: endpoints DoP/WASAPI exposés à l'UI
+//! Integration tests: DoP/WASAPI endpoints exposed to the UI
 //! (`/api/audio/dop-status`, `/api/audio/dop-setup`, `/api/audio/restart-audio`).
 //!
-//! Aucun test ne touche au matériel de façon destructive : `dop-status` est en
-//! lecture seule, `dop-setup` est appelé avec un nom de device inconnu (erreur
-//! propre, aucune écriture), et `restart-audio` n'est appelé que hors Windows
-//! (sous Windows il déclenche une invite UAC).
+//! No test touches the hardware destructively: `dop-status` is
+//! read-only, `dop-setup` is called with an unknown device name (clean
+//! error, no write), and `restart-audio` is only called off Windows
+//! (on Windows it triggers a UAC prompt).
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -90,11 +90,11 @@ async fn dop_setup_device_inconnu_erreur_propre() {
     if cfg!(target_os = "windows") {
         assert_eq!(r["ok"], false);
         assert_eq!(r["applied"], false);
-        // le nom inconnu doit produire une erreur explicite (pas de repli sur le
-        // périphérique par défaut, qui serait modifié à la place du bon DAC)
+        // the unknown name must produce an explicit error (no fallback to the
+        // default device, which would be modified instead of the right DAC)
         assert!(r["message"].as_str().unwrap().contains("introuvable"));
     } else {
-        // hors Windows, ensure_dop_carrier est un no-op : ok = true, applied = false
+        // off Windows, ensure_dop_carrier is a no-op: ok = true, applied = false
         assert_eq!(r["ok"], true);
         assert_eq!(r["applied"], false);
     }
@@ -121,7 +121,7 @@ async fn restart_audio_hors_windows_message_propre() {
 async fn exclusive_toggle_endpoints_et_etat() {
     let base = spawn_server().await;
     let http = reqwest::Client::new();
-    // l'état expose les nouveaux champs du mode exclusif
+    // the state exposes the new exclusive-mode fields
     let st: serde_json::Value = http
         .get(format!("{base}/api/audio/dop-status"))
         .send()
@@ -131,8 +131,8 @@ async fn exclusive_toggle_endpoints_et_etat() {
         .await
         .unwrap();
     assert!(st["exclusive_supported"].is_boolean());
-    assert_eq!(st["exclusive_enabled"], false); // démarrage avec false dans le test
-                                                // POST /api/audio/exclusive bascule le mode sur le moteur
+    assert_eq!(st["exclusive_enabled"], false); // started with false in the test
+                                                // POST /api/audio/exclusive toggles the mode on the engine
     let r: serde_json::Value = http
         .post(format!("{base}/api/audio/exclusive"))
         .json(&serde_json::json!({ "enabled": true }))
@@ -144,13 +144,13 @@ async fn exclusive_toggle_endpoints_et_etat() {
         .unwrap();
     assert_eq!(r["ok"], true);
     assert_eq!(r["enabled"], true);
-    // la commande SetExclusive est asynchrone (cmd_tx) : on poll l'état
+    // the SetExclusive command is asynchronous (cmd_tx): we poll the state
     let st = poll_dop_status(&http, &base).await;
     assert_eq!(st["exclusive_enabled"], true);
 }
 
-/// Poll GET /api/audio/dop-status jusqu'à ce que `exclusive_enabled` vaille
-/// `want` (ou timeout 5 s) : les commandes du moteur sont traitées en tâche de fond.
+/// Poll GET /api/audio/dop-status until `exclusive_enabled` equals
+/// `want` (or 5 s timeout): engine commands are processed in a background task.
 async fn poll_dop_status_want(http: &reqwest::Client, base: &str, want: bool) -> serde_json::Value {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     loop {

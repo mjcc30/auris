@@ -1,9 +1,9 @@
-//! Interfaces réseau : état (Linux sysfs/ip + Windows PowerShell Get-NetAdapter)
-//! et activation/désactivation par interface (#44 — Ethernet + Wi-Fi simultanés).
+//! Network interfaces: state (Linux sysfs/ip + Windows PowerShell Get-NetAdapter)
+//! and enable/disable per interface (#44 — simultaneous Ethernet + Wi-Fi).
 //!
-//! L'action up/down exige des droits élevés (root / administrateur) : sur RPi,
-//! prévoir polkit ou faire tourner le service en root. On refuse toute interface
-//! inconnue de la liste courante (anti-injection dans la commande shell).
+//! The up/down action requires elevated rights (root / administrator): on RPi,
+//! plan for polkit or run the service as root. Any interface unknown to the
+//! current list is refused (anti shell-command injection).
 
 #[cfg(unix)]
 use std::path::Path;
@@ -16,17 +16,17 @@ use auris_core::AurisError;
 
 use crate::{ApiResult, AppState};
 
-/// Une interface réseau vue par le système.
+/// A network interface as seen by the system.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NetInterface {
     pub name: String,
     pub mac: Option<String>,
-    /// Interface active (UP) ?
+    /// Active (UP)?
     pub up: bool,
     pub loopback: bool,
     pub wifi: bool,
     pub ips: Vec<String>,
-    /// Porte la route par défaut ?
+    /// Carries the default route?
     pub default_route: bool,
     pub rx_bytes: u64,
     pub tx_bytes: u64,
@@ -53,7 +53,7 @@ fn list_interfaces() -> Vec<NetInterface> {
     let Ok(rd) = std::fs::read_dir("/sys/class/net") else {
         return out;
     };
-    // route par défaut : « default via X dev Y … »
+    // default route: "default via X dev Y …"
     let default_dev = run("ip", &["route", "show", "default"]).and_then(|s| {
         s.lines().find_map(|l| {
             l.split_whitespace()
@@ -96,7 +96,7 @@ fn list_interfaces() -> Vec<NetInterface> {
 
 #[cfg(windows)]
 fn list_interfaces() -> Vec<NetInterface> {
-    // CIM : noms de propriétés en anglais, stables quelle que soit la locale.
+    // CIM: property names in English, stable whatever the locale.
     let adapters = run(
         "powershell",
         &[
@@ -200,7 +200,7 @@ pub struct InterfaceAction {
     pub action: String,
 }
 
-/// Active/désactive une interface. Le nom doit exister dans la liste courante.
+/// Enables/disables an interface. The name must exist in the current list.
 pub fn set_interface(name: &str, action: &str) -> Result<(), AurisError> {
     let known = interfaces().into_iter().any(|i| i.name == name);
     if !known {
@@ -280,7 +280,7 @@ mod tests {
 
     #[test]
     fn list_returns_something_on_dev() {
-        // au moins l'interface loopback sur unix, au moins une carte sur Windows
+        // at least the loopback interface on unix, at least one NIC on Windows
         let v = interfaces();
         assert!(!v.is_empty(), "aucune interface détectée");
         assert!(v.iter().any(|i| i.loopback || !i.loopback));
@@ -290,8 +290,8 @@ mod tests {
     fn action_rejette_nom_inconnu_et_action_invalide() {
         let r = set_interface("__definitely_not_an_iface__", "up");
         assert!(r.is_err());
-        // action invalide : on ne connaît de toute façon pas l'interface bidon,
-        // mais on vérifie le garde-fou d'action via une interface réelle si dispo
+        // invalid action: we don't know the bogus interface anyway,
+        // but we check the action guard via a real interface if available
         if let Some(i) = interfaces().into_iter().next() {
             let r = set_interface(&i.name, "destroy");
             assert!(r.is_err());

@@ -1,4 +1,4 @@
-//! Tests d'intégration: épingles (#70) — `GET /api/pins`, `POST /api/pins/toggle`,
+//! Integration tests: pins (#70) — `GET /api/pins`, `POST /api/pins/toggle`,
 //! `GET /api/pins/resolved`.
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -62,7 +62,7 @@ async fn toggle_epingle_album_playlist_radio_et_resolu() {
     let (base, library) = spawn_server().await;
     let t = make_track("a/1.flac", "Radiohead", "OK Computer", "Airbag");
     library.upsert_track(&t).unwrap();
-    // index album/playlist reconstruit via les méthodes haut niveau
+    // album/playlist index rebuilt via the high-level methods
     let album = library.albums();
     let album_id = album
         .iter()
@@ -122,7 +122,7 @@ async fn toggle_epingle_album_playlist_radio_et_resolu() {
         assert_eq!(r["pinned"], false);
     }
 
-    // playlist + radio (ordre conservé)
+    // playlist + radio (order preserved)
     for (kind, id) in [
         ("playlist", pl.id.clone()),
         ("radio", "https://flux.example/radio.mp3".to_string()),
@@ -149,7 +149,7 @@ async fn toggle_epingle_album_playlist_radio_et_resolu() {
     assert_eq!(res["playlists"][0]["name"], "Ma liste");
     assert_eq!(res["radios"][0], "https://flux.example/radio.mp3");
 
-    // erreurs
+    // errors
     let status = http
         .post(format!("{base}/api/pins/toggle"))
         .json(&serde_json::json!({ "kind": "album", "id": "  " }))

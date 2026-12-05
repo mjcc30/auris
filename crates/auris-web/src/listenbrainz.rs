@@ -1,8 +1,8 @@
-//! ListenBrainz — scrobble vers le serveur public ou une instance auto-hébergée (#108).
+//! ListenBrainz — scrobble to the public server or a self-hosted instance (#108).
 //!
-//! API : `POST {base}/1/submit-listens` avec `Authorization: Token <user_token>`,
+//! API: `POST {base}/1/submit-listens` with `Authorization: Token <user_token>`,
 //! body `{ "listen_type": "single", "payload": [{ "track_metadata": …, "listened_at": … }] }`.
-//! Validation du token : `GET {base}/1/validate-token`.
+//! Token validation: `GET {base}/1/validate-token`.
 
 use std::time::Duration;
 
@@ -39,7 +39,7 @@ impl ListenBrainzClient {
         }
     }
 
-    /// Envoie un « listen » (scrobble) pour la piste à `listened_at` (epoch s).
+    /// Sends a "listen" (scrobble) for the track at `listened_at` (epoch s).
     pub async fn submit_listen(&self, t: &Track, listened_at: i64) -> Result<Value, String> {
         let mut meta = json!({
             "artist_name": t.artist,
@@ -82,7 +82,7 @@ impl ListenBrainzClient {
             .map_err(|_| format!("listenbrainz réponse non JSON (HTTP {status}): {text}"))
     }
 
-    /// Valide le token ; renvoie le nom d'utilisateur si valide.
+    /// Validates the token; returns the username if valid.
     pub async fn validate_token(&self) -> Result<String, String> {
         let resp = self
             .http
@@ -112,7 +112,7 @@ impl ListenBrainzClient {
     }
 }
 
-/// Extrait les réglages ListenBrainz courants (pour les handlers).
+/// Extracts the current ListenBrainz settings (for the handlers).
 pub fn lb_cfg(s: &AppState) -> ListenBrainzSettings {
     s.settings.read().unwrap().listenbrainz.clone()
 }

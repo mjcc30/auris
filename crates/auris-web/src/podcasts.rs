@@ -1,13 +1,13 @@
-//! Podcasts (#81) : recherche via l'API iTunes, flux RSS (crate `rss`),
-//! abonnements persistés dans `<data-dir>/podcasts.json`, et lecture des
-//! épisodes via le moteur (URL http directe, comme les radios).
+//! Podcasts (#81): search via the iTunes API, RSS feeds (crate `rss`),
+//! subscriptions persisted in `<data-dir>/podcasts.json`, and episode
+//! playback through the engine (direct http URL, like radios).
 //!
-//! - `GET    /api/podcasts?q=&limit=`        recherche iTunes (ou abonnements si q vide)
-//! - `GET    /api/podcasts/feed?url=`         épisodes d'un flux RSS (cache 300 s)
-//! - `GET    /api/podcasts/subscriptions`     abonnements
-//! - `POST   /api/podcasts/subscribe`         abonnement {feed_url, title, artwork, author}
+//! - `GET    /api/podcasts?q=&limit=`        iTunes search (or subscriptions if q is empty)
+//! - `GET    /api/podcasts/feed?url=`         episodes of an RSS feed (300 s cache)
+//! - `GET    /api/podcasts/subscriptions`     subscriptions
+//! - `POST   /api/podcasts/subscribe`         subscribe {feed_url, title, artwork, author}
 //! - `DELETE /api/podcasts/subscriptions/{id}`
-//! - `POST   /api/podcasts/play`              lecture d'un épisode {url, title, show, duration_secs}
+//! - `POST   /api/podcasts/play`              play an episode {url, title, show, duration_secs}
 
 use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
@@ -26,7 +26,7 @@ use auris_core::{AurisError, PlayerState, Track};
 
 use crate::{ApiResult, AppState};
 
-/// Une émission de podcast (résultat de recherche iTunes ou abonnement).
+/// A podcast show (iTunes search result or subscription).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PodcastShow {
     pub id: String,
@@ -39,7 +39,7 @@ pub struct PodcastShow {
     pub subscribed: bool,
 }
 
-/// Un épisode de podcast (item RSS).
+/// A podcast episode (RSS item).
 #[derive(Debug, Clone, Serialize)]
 pub struct PodcastEpisode {
     pub id: String,
@@ -52,7 +52,7 @@ pub struct PodcastEpisode {
     pub length_bytes: Option<u64>,
 }
 
-/// Flux RSS complet d'une émission.
+/// Full RSS feed of a show.
 #[derive(Debug, Serialize)]
 pub struct PodcastFeed {
     pub title: String,
@@ -104,7 +104,7 @@ fn now_secs() -> i64 {
         .unwrap_or(0)
 }
 
-/// Percent-encoding minimal pour les query strings.
+/// Minimal percent-encoding for query strings.
 fn pct(s: &str) -> String {
     let mut out = String::with_capacity(s.len() * 3);
     for b in s.bytes() {
@@ -117,11 +117,11 @@ fn pct(s: &str) -> String {
     out
 }
 
-/// Cache mémoire des réponses HTTP (url -> (ts, body)).
+/// Memory cache of HTTP responses (url -> (ts, body)).
 static POD_CACHE: LazyLock<Mutex<HashMap<String, (i64, String)>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-/// GET bloquant avec timeouts (à appeler via `crate::offload_io`).
+/// Blocking GET with timeouts (to be called via `crate::offload_io`).
 fn http_get(url: &str, ua: &str) -> auris_core::Result<String> {
     auris_core::check_fetch_url(url)?;
     let client = reqwest::blocking::Client::builder()
@@ -144,7 +144,7 @@ fn http_get(url: &str, ua: &str) -> auris_core::Result<String> {
         .map_err(|e| AurisError::other(format!("GET {url}: {e}")))
 }
 
-/// GET avec cache mémoire (TTL en secondes).
+/// GET with memory cache (TTL in seconds).
 fn pod_get_sync(url: &str, ttl: i64) -> auris_core::Result<String> {
     if let Some((ts, body)) = POD_CACHE.lock().unwrap().get(url) {
         if now_secs() - *ts < ttl {
@@ -166,7 +166,7 @@ async fn pod_get(url: String, ttl: i64) -> ApiResult<String> {
     crate::offload_io(move || pod_get_sync(&url, ttl)).await
 }
 
-// ---------- Recherche iTunes ----------
+// ---------- iTunes search ----------
 
 #[derive(Debug, Deserialize)]
 struct ItunesResp {
@@ -197,7 +197,7 @@ pub struct PodcastsQuery {
     limit: Option<i64>,
 }
 
-/// `GET /api/podcasts?q=…&limit=…` — q vide = abonnements ; sinon recherche iTunes.
+/// `GET /api/podcasts?q=…&limit=…` — q empty = subscriptions; otherwise iTunes search.
 pub async fn get_podcasts(
     State(s): State<AppState>,
     Query(q): Query<PodcastsQuery>,
@@ -249,9 +249,9 @@ pub async fn get_podcasts(
     Ok(Json(shows))
 }
 
-// ---------- Flux RSS ----------
+// ---------- RSS feeds ----------
 
-/// Parse une durée iTunes (`HH:MM:SS`, `MM:SS` ou secondes) en secondes.
+/// Parses an iTunes duration (`HH:MM:SS`, `MM:SS` or seconds) into seconds.
 fn parse_duration(s: &str) -> Option<u64> {
     let s = s.trim();
     if s.is_empty() {
@@ -265,7 +265,7 @@ fn parse_duration(s: &str) -> Option<u64> {
     Some(secs)
 }
 
-/// `GET /api/podcasts/feed?url=…` — émissions + épisodes d'un flux RSS/Atom.
+/// `GET /api/podcasts/feed?url=…` — shows + episodes of an RSS/Atom feed.
 pub async fn get_feed(
     Query(q): Query<std::collections::HashMap<String, String>>,
 ) -> ApiResult<Json<PodcastFeed>> {
@@ -349,9 +349,9 @@ fn parse_feed(feed_url: &str, body: &str) -> ApiResult<PodcastFeed> {
     })
 }
 
-// ---------- Abonnements ----------
+// ---------- Subscriptions ----------
 
-/// `GET /api/podcasts/subscriptions` — émissions suivies.
+/// `GET /api/podcasts/subscriptions` — followed shows.
 pub async fn get_subscriptions(State(s): State<AppState>) -> Json<Vec<PodcastShow>> {
     let mut subs = load_subs(&s.data_dir);
     for x in subs.iter_mut() {
@@ -371,7 +371,7 @@ pub struct SubscribeBody {
     pub author: String,
 }
 
-/// `POST /api/podcasts/subscribe` — suit une émission (idempotent sur le feed_url).
+/// `POST /api/podcasts/subscribe` — follows a show (idempotent on feed_url).
 pub async fn post_subscribe(
     State(s): State<AppState>,
     Json(b): Json<SubscribeBody>,
@@ -402,7 +402,7 @@ pub async fn post_subscribe(
     Ok(Json(subs))
 }
 
-/// `DELETE /api/podcasts/subscriptions/{id}` — retire un abonnement.
+/// `DELETE /api/podcasts/subscriptions/{id}` — removes a subscription.
 pub async fn delete_subscription(
     State(s): State<AppState>,
     AxumPath(id): AxumPath<String>,
@@ -417,7 +417,7 @@ pub async fn delete_subscription(
     Ok(Json(subs))
 }
 
-// ---------- Lecture ----------
+// ---------- Playback ----------
 
 #[derive(Debug, Deserialize)]
 pub struct PlayEpisodeBody {
@@ -429,7 +429,7 @@ pub struct PlayEpisodeBody {
     pub duration_secs: Option<f64>,
 }
 
-/// `POST /api/podcasts/play` — lance un épisode (remplace la file par cette piste).
+/// `POST /api/podcasts/play` — plays an episode (replaces the queue with this track).
 pub async fn post_play(
     State(s): State<AppState>,
     Json(b): Json<PlayEpisodeBody>,

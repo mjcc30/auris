@@ -1,6 +1,6 @@
-//! Tests d'intégration: workflow « morceau d'abord » (#106) — ajout en masse à
-//! la file (`POST /api/queue/append`), réordonnancement des playlists
-//! (`PATCH /api/playlists/{id}` avec `track_ids`) et ajout par URI
+//! Integration tests: "track first" workflow (#106) — mass add to the
+//! queue (`POST /api/queue/append`), playlist reordering
+//! (`PATCH /api/playlists/{id}` with `track_ids`) and add by URI
 //! (`POST /api/playlists/{id}/add`).
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -69,7 +69,7 @@ async fn queue_append_playlist_reorder_et_add_par_uri() {
     library.upsert_track(&t1).unwrap();
     library.upsert_track(&t2).unwrap();
 
-    // 1. ajout en masse à la file (un URI vide est ignoré)
+    // 1. mass add to the queue (an empty URI is ignored)
     let r: serde_json::Value = http
         .post(format!("{base}/api/queue/append"))
         .json(&serde_json::json!({ "uris": ["src://local1/a/1.wav", "", "src://local1/a/2.wav"] }))
@@ -93,7 +93,7 @@ async fn queue_append_playlist_reorder_et_add_par_uri() {
     assert_eq!(q.len(), 2);
     assert_eq!(q[0]["id"], t1.id);
 
-    // 2. playlist créée par IDs, puis réordonnée par PATCH track_ids
+    // 2. playlist created by IDs, then reordered by PATCH track_ids
     let pl: serde_json::Value = http
         .post(format!("{base}/api/playlists"))
         .json(&serde_json::json!({ "name": "Ma liste", "track_ids": [t1.id, t2.id] }))
@@ -124,7 +124,7 @@ async fn queue_append_playlist_reorder_et_add_par_uri() {
         vec![t2.id.clone(), t1.id.clone()]
     );
 
-    // la lecture reflète le nouvel ordre
+    // playback reflects the new order
     let detail: serde_json::Value = http
         .get(format!("{base}/api/playlists/{pid}"))
         .send()
@@ -141,7 +141,7 @@ async fn queue_append_playlist_reorder_et_add_par_uri() {
         .collect();
     assert_eq!(order, vec![t2.id.clone(), t1.id.clone()]);
 
-    // 3. ajout par URI (piste hors scan -> créée + upsertée)
+    // 3. add by URI (out-of-scan track -> created + upserted)
     let add: serde_json::Value = http
         .post(format!("{base}/api/playlists/{pid}/add"))
         .json(&serde_json::json!({ "uri": "src://local1/b/3.wav" }))
@@ -154,7 +154,7 @@ async fn queue_append_playlist_reorder_et_add_par_uri() {
     assert_eq!(add["added"], 1);
     assert!(library.get_by_uri("src://local1/b/3.wav").is_some());
 
-    // 4. mix depuis un morceau : l'autre piste du même artiste est proposée
+    // 4. mix from a track: the other track of the same artist is offered
     let mix: serde_json::Value = http
         .post(format!("{base}/api/mix"))
         .json(&serde_json::json!({ "kind": "track", "id": t1.id, "limit": 10 }))

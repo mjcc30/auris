@@ -1,9 +1,9 @@
-//! Tests d'intégration: endpoints packs d'interface (`/api/packs*`).
+//! Integration tests: UI pack endpoints (`/api/packs*`).
 //!
-//! Couvre le listing (thèmes réservés + pack embarqué `aurora`, langues fr/en),
-//! le dépôt d'un pack communautaire dans `<data-dir>/themes|locales`, la
-//! récupération des fichiers (data-dir prioritaire sur l'embarqué), et le
-//! rejet des noms de fichiers invalides (traversée de chemin -> 400, inconnu -> 404).
+//! Covers the listing (reserved themes + embedded `aurora` pack, fr/en languages),
+//! depositing a community pack into `<data-dir>/themes|locales`, file
+//! retrieval (data-dir takes priority over embedded), and rejection
+//! of invalid file names (path traversal -> 400, unknown -> 404).
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -65,14 +65,14 @@ async fn packs_liste_builtins() {
 
     let themes = packs["themes"].as_array().unwrap();
     let theme_ids: Vec<&str> = themes.iter().map(|t| t["id"].as_str().unwrap()).collect();
-    // thèmes réservés gérés par data-theme
+    // reserved themes managed by data-theme
     for id in ["dark", "light", "system"] {
         assert!(
             theme_ids.contains(&id),
             "thème réservé {id} absent de {theme_ids:?}"
         );
     }
-    // pack embarqué dans l'UI (ui/dist/themes/aurora.css)
+    // embedded pack in the UI (ui/dist/themes/aurora.css)
     assert!(
         theme_ids.contains(&"aurora"),
         "pack embarqué aurora absent de {theme_ids:?}"
@@ -129,7 +129,7 @@ async fn packs_locale_embarquee_servie() {
 #[tokio::test]
 async fn packs_communautaires_depuis_data_dir() {
     let (base, root) = spawn_server().await;
-    // dépose un thème + une langue communautaires
+    // deposits a community theme + language
     std::fs::create_dir_all(root.join("themes")).unwrap();
     std::fs::create_dir_all(root.join("locales")).unwrap();
     std::fs::write(
@@ -141,7 +141,7 @@ async fn packs_communautaires_depuis_data_dir() {
 
     let http = reqwest::Client::new();
 
-    // listés comme non builtin
+    // listed as non-builtin
     let packs: serde_json::Value = http
         .get(format!("{base}/api/packs"))
         .send()
@@ -167,7 +167,7 @@ async fn packs_communautaires_depuis_data_dir() {
         .clone();
     assert_eq!(locale["builtin"], false);
 
-    // servis depuis le data-dir
+    // served from the data-dir
     let res = http
         .get(format!("{base}/api/packs/theme/mon-theme.css"))
         .send()
@@ -185,7 +185,7 @@ async fn packs_communautaires_depuis_data_dir() {
     let j: serde_json::Value = res.json().await.unwrap();
     assert_eq!(j["Radios"], "Radios");
 
-    // le data-dir a priorité sur l'embarqué : on écrase le pack en.json
+    // the data-dir has priority over the embedded one: we overwrite the en.json pack
     std::fs::write(root.join("locales/en.json"), r#"{ "Radios": "Sender" }"#).unwrap();
     let res = http
         .get(format!("{base}/api/packs/locale/en.json"))
@@ -204,7 +204,7 @@ async fn packs_noms_invalides_rejetes() {
     let (base, _root) = spawn_server().await;
     let http = reqwest::Client::new();
 
-    // traversée de chemin -> 400 (le nom n'est pas assaini)
+    // path traversal -> 400 (the name is not sanitized)
     let res = http
         .get(format!("{base}/api/packs/theme/..%2F..%2Fconfig.toml.css"))
         .send()
@@ -217,7 +217,7 @@ async fn packs_noms_invalides_rejetes() {
         res.status()
     );
 
-    // caractères interdits -> 400
+    // forbidden characters -> 400
     let res = http
         .get(format!("{base}/api/packs/theme/evil%20name.css"))
         .send()
@@ -225,7 +225,7 @@ async fn packs_noms_invalides_rejetes() {
         .unwrap();
     assert_eq!(res.status(), 400);
 
-    // pack inconnu -> 404
+    // unknown pack -> 404
     let res = http
         .get(format!("{base}/api/packs/theme/inexistant.css"))
         .send()
