@@ -6,6 +6,14 @@ session). Thus, even if the session is lost (compaction, crash, new
 session opened elsewhere), the project state is recovered with `git pull` + this
 file — without relying on the agent's memory.
 
+## State as of 2026-12-05 (night) — main = `9c74ff1`
+
+- #258 comments-EN leg COMPLETE: merged #278 (sources, ratchet 1779->1585), #279 (player ->1075), #280 (web ->182), #281 (root auris ->105), #282 (plugins ->32), #283 (library ->2). PR #284 open with the last 2 stragglers -> ratchet 0 repo-wide.
+- Gotcha learned: a PR whose head branch conflicts on tools/comment-lang-baseline.json can silently get NO pull_request workflow runs (only phantom push runs) — rebase onto origin/main + regen baseline with `lint-comments-en.py --write` + force-push fixes it. Never reset wt-main while a child agent has uncommitted edits there (edits get wiped) — stash first. Commit-msg hook rejects scopes with commas (`refactor(core,web)` invalid).
+- mutrun6 still running auris-player (`/c/tmp/mutrun/log6.txt`, restarted several times after app-server restarts orphaned it; crates restored each time with `git checkout -- crates/`). When player+web finish: `tools/mutants-ratchet.py --out /c/tmp/mutrun/<crate>/mutants.out ... --write` (ALL crates) + commit tools/mutants-baseline.json.
+- Worktrees: wt-main (git ops, branches), wt-main2 (child agents). .vibe memory tools only from main checkout volumio-bin.
+- Next after #284 merges: mutants baseline commit, then #258 refactor continues (logic refactor crate-by-crate, mutrun safety net in place). Open issues backlog unchanged (#218 #216 #215 #214 #178 #177 #171 #163 #157 #155 #154 #153 #152 #151 #150 #83 #34 #28 #25 #24; #219/#220 blocked; #252 wontfix; #254 phantom push runs documented).
+
 ## State as of 2026-12-04 (night) — main = `50ec6c3`
 
 - Merged #278 (`50ec6c3`): all French comment lines in auris-sources translated to English; comment-lang ratchet 1779 -> 1585 (`lint-comments-en.py --write` regenerated the baseline). All checks green (fmt/clippy/tests/doc/lint).
