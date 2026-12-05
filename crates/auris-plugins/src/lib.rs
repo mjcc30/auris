@@ -1,10 +1,10 @@
-//! Hôte de plugins communautaires v1 (#8) — spec : docs/PLUGIN_SYSTEM.md.
+//! Community plugin host v1 (#8) — spec: docs/PLUGIN_SYSTEM.md.
 //!
-//! Un plugin = un répertoire sous `<data-dir>/plugins/<id>/` contenant un
-//! manifeste `auris-plugin.toml` et un binaire. Le cœur lance le binaire et
-//! parle **JSON-RPC 2.0 sur stdio** (une ligne JSON par message), avec timeout.
-//! Le cœur ne fait jamais confiance au plugin : tailles plafonnées, processus
-//! tué s'il ne répond pas.
+//! A plugin = a directory under `<data-dir>/plugins/<id>/` containing a
+//! manifest `auris-plugin.toml` and a binary. The core launches the binary and
+//! speaks **JSON-RPC 2.0 over stdio** (one JSON line per message), with timeout.
+//! The core never trusts the plugin: capped sizes, process
+//! killed if it does not respond.
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
@@ -17,12 +17,12 @@ use std::time::Duration;
 use auris_core::{AurisError, Result};
 use serde::{Deserialize, Serialize};
 
-/// Taille max d'une ligne JSON-RPC lue depuis un plugin (1 Mo).
+/// Max size of a JSON-RPC line read from a plugin (1 MB).
 const MAX_LINE: usize = 1024 * 1024;
-/// Timeout d'un appel JSON-RPC (spec : 10 s).
+/// Timeout for a JSON-RPC call (spec: 10 s).
 const RPC_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Manifeste `auris-plugin.toml` (voir docs/PLUGIN_SYSTEM.md).
+/// Manifest `auris-plugin.toml` (see docs/PLUGIN_SYSTEM.md).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PluginManifest {
     pub plugin: ManifestPlugin,
@@ -59,7 +59,7 @@ pub struct ManifestInstall {
     pub bin: String,
 }
 
-/// Plugin installé : manifeste + état côté hôte.
+/// Installed plugin: manifest + host-side state.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PluginInfo {
     #[serde(flatten)]
@@ -72,7 +72,7 @@ pub struct PluginInfo {
     pub last_error: Option<String>,
 }
 
-/// État persistant de l'hôte (`<data-dir>/plugins.json`).
+/// Persistent host state (`<data-dir>/plugins.json`).
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct HostState {
     #[serde(default)]
@@ -88,8 +88,8 @@ struct RunningPlugin {
     next_id: u64,
 }
 
-/// Hôte de plugins : scanne `<data-dir>/plugins`, lance/arrête les processus,
-/// relaie les appels JSON-RPC.
+/// Plugin host: scans `<data-dir>/plugins`, starts/stops the processes,
+/// relays the JSON-RPC calls.
 pub struct PluginHost {
     plugins_dir: PathBuf,
     state_path: PathBuf,
@@ -132,7 +132,7 @@ impl PluginHost {
             .map_err(|e| AurisError::other(format!("manifest invalide {}: {e}", p.display())))
     }
 
-    /// Liste tous les plugins installés (avec état enabled/running/erreur).
+    /// Lists all installed plugins (with enabled/running/error state).
     pub fn list(&self) -> Vec<PluginInfo> {
         let mut out = Vec::new();
         let state = self.state.lock().unwrap();
@@ -185,7 +185,7 @@ impl PluginHost {
         std::fs::create_dir_all(&self.plugins_dir)
             .map_err(|e| AurisError::other(format!("create plugins dir: {e}")))?;
         copy_dir(src, &dst)?;
-        // le binaire doit exister et être exécutable
+        // the binary must exist and be executable
         if let Some(i) = &m.install {
             let bin = dst.join(&i.bin);
             if !bin.exists() {
@@ -207,7 +207,7 @@ impl PluginHost {
             .ok_or_else(|| AurisError::other("plugin non listé après installation"))
     }
 
-    /// Désinstalle un plugin (tue le processus, supprime le répertoire).
+    /// Uninstalls a plugin (kills the process, deletes the directory).
     pub fn uninstall(&self, id: &str) -> Result<()> {
         self.stop(id);
         let dir = self.find(id)?;
@@ -248,7 +248,7 @@ impl PluginHost {
         }
     }
 
-    /// Lance le processus du plugin si nécessaire et renvoie un appel JSON-RPC.
+    /// Starts the plugin process if needed and performs a JSON-RPC call.
     pub fn call(
         &self,
         id: &str,
@@ -277,7 +277,7 @@ impl PluginHost {
         let rp = running.get_mut(id).unwrap();
         let res = rpc_call(rp, method, params);
         if res.is_err() {
-            // processus probablement mort : on le retire pour repartir propre
+            // process probably dead: remove it to restart clean
             running.remove(id);
             let mut st = self.state.lock().unwrap();
             st.errors.insert(
@@ -293,7 +293,7 @@ impl PluginHost {
         res
     }
 
-    /// Test de santé : manifest.get + capabilities.list.
+    /// Health check: manifest.get + capabilities.list.
     pub fn test(&self, id: &str) -> Result<serde_json::Value> {
         let m = self.call(id, "manifest.get", serde_json::json!({}))?;
         let caps = self.call(id, "capabilities.list", serde_json::json!({}))?;
@@ -301,9 +301,9 @@ impl PluginHost {
     }
 }
 
-/// Composant de chemin sûr (anti path-traversal) : non vide, pas "." / "..",
-/// que des caractères [A-Za-z0-9._-]. Utilisé pour l'id du plugin, qui vient
-/// du manifest fourni par le plugin lui-même.
+/// Safe path component (anti path-traversal): non-empty, not "." / "..",
+/// only [A-Za-z0-9._-] characters. Used for the plugin id, which comes
+/// from the manifest provided by the plugin itself.
 fn safe_component(c: &str) -> Result<()> {
     if c.is_empty() || c == "." || c == ".." {
         return Err(AurisError::other(format!(
@@ -321,8 +321,8 @@ fn safe_component(c: &str) -> Result<()> {
     Ok(())
 }
 
-/// Chemin relatif sûr : chaque composant (séparateurs '/' et '') doit être
-/// un `safe_component`. Ex. "bin/plugin" OK, "../../x" rejeté.
+/// Safe relative path: each component (separators '/' and '') must be
+/// a `safe_component`. E.g. "bin/plugin" OK, "../../x" rejected.
 fn safe_rel_path(p: &str) -> Result<()> {
     if p.starts_with('/') || p.contains(':') {
         return Err(AurisError::other(format!("chemin relatif attendu: {p:?}")));
@@ -357,7 +357,7 @@ fn spawn_plugin(bin: &Path) -> Result<RunningPlugin> {
         .map_err(|e| AurisError::other(format!("spawn plugin {}: {e}", bin.display())))?;
     let mut stdin = child.stdin.take().unwrap();
     let stdout = child.stdout.take().unwrap();
-    // thread d'écriture : reçoit les lignes JSON-RPC et les pousse sur stdin
+    // writer thread: receives the JSON-RPC lines and pushes them onto stdin
     let (wtx, wrx) = mpsc::channel::<String>();
     std::thread::spawn(move || {
         while let Ok(line) = wrx.recv() {
@@ -367,7 +367,7 @@ fn spawn_plugin(bin: &Path) -> Result<RunningPlugin> {
             let _ = stdin.flush();
         }
     });
-    // thread de lecture : une ligne JSON par message, taille plafonnée
+    // reader thread: one JSON line per message, capped size
     let (tx, rx) = mpsc::channel::<String>();
     std::thread::spawn(move || {
         let mut reader = BufReader::new(stdout);

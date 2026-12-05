@@ -1,5 +1,5 @@
-//! Plugin mock pour les tests d'intégration de l'hôte (#8).
-//! Lit des requêtes JSON-RPC 2.0 ligne par ligne sur stdin et répond sur stdout.
+//! Mock plugin for host integration tests (#8).
+//! Reads JSON-RPC 2.0 requests line by line on stdin and replies on stdout.
 
 use std::io::{BufRead, Write};
 
