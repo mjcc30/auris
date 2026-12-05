@@ -1,4 +1,4 @@
-//! Configuration: fichier TOML dans le data-dir + surcharges env (AURIS_*).
+//! Configuration: TOML file in the data-dir + env overrides (AURIS_*).
 
 use std::path::PathBuf;
 
@@ -8,33 +8,33 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppConfig {
-    /// Port de l'interface web.
+    /// Port of the web UI.
     pub port: u16,
-    /// Adresse d'ecoute (0.0.0.0 = toutes les interfaces, acces depuis le LAN).
+    /// Listen address (0.0.0.0 = all interfaces, reachable from the LAN).
     pub host: String,
-    /// Repertoire de donnees (bibliotheque, config). Surcharge: --data-dir / AURIS_DATA_DIR.
+    /// Data directory (library, config). Override: --data-dir / AURIS_DATA_DIR.
     pub data_dir: Option<PathBuf>,
-    /// DAC a utiliser (nom exact depuis /api/audio/devices). None = defaut.
+    /// DAC to use (exact name from /api/audio/devices). None = default.
     pub audio_device: Option<String>,
-    /// Mode de sortie persistant : "local" (DAC) ou "browser" (« Jouer ici »).
+    /// Persistent output mode: "local" (DAC) or "browser" ("Play here").
     pub output_mode: Option<String>,
-    /// WASAPI exclusif (Windows) : bit-perfect, le DAC reçoit le flux natif.
+    /// WASAPI exclusive (Windows): bit-perfect, the DAC receives the native stream.
     pub audio_exclusive: bool,
-    /// Volume initial (0-100).
+    /// Initial volume (0-100).
     pub volume: u8,
-    /// Verification/mise a jour automatique depuis GitHub.
+    /// Automatic check/update from GitHub.
     pub auto_update: bool,
     pub repo_owner: String,
     pub repo_name: String,
-    /// Canal de mise a jour (#201) : « stable » (tags v*) ou « nightly » (prerelease roulante).
+    /// Update channel (#201): "stable" (v* tags) or "nightly" (rolling prerelease).
     pub update_channel: String,
-    /// Sources musicales configurees (local, SMB, ...).
+    /// Configured music sources (local, SMB, ...).
     pub sources: Vec<Source>,
-    /// Réglages de l'application (menu Réglages, façon Volumio Nova).
+    /// Application settings (Settings menu, Volumio Nova style).
     pub settings: Settings,
-    /// Autorise redémarrer/éteindre la machine depuis l'UI (POST /api/system/reboot|shutdown).
+    /// Allow rebooting/shutting down the machine from the UI (POST /api/system/reboot|shutdown).
     pub power_control: bool,
-    /// Port du serveur MPD (clients tiers : Cantata, Mpdroid, MALP…). 0 = désactivé.
+    /// MPD server port (third-party clients: Cantata, Mpdroid, MALP…). 0 = disabled.
     pub mpd_port: u16,
 }
 
@@ -60,7 +60,7 @@ impl Default for AppConfig {
     }
 }
 
-/// Data-dir par défaut (`~/.local/share/auris`), partagé avec main pour les logs.
+/// Default data-dir (`~/.local/share/auris`), shared with main for logs.
 pub fn default_data_dir() -> PathBuf {
     dirs::data_dir()
         .unwrap_or_else(|| PathBuf::from("."))
@@ -68,7 +68,7 @@ pub fn default_data_dir() -> PathBuf {
 }
 
 impl AppConfig {
-    /// Repertoire de donnees effectif (config > env > ~/.local/share/auris).
+    /// Effective data directory (config > env > ~/.local/share/auris).
     pub fn resolve_data_dir(&self) -> PathBuf {
         if let Some(d) = &self.data_dir {
             return d.clone();
@@ -83,8 +83,8 @@ impl AppConfig {
         self.resolve_data_dir().join("config.toml")
     }
 
-    /// Charge la config depuis `<data_dir>/config.toml` si present, puis applique
-    /// les surcharges d'environnement.
+    /// Loads the config from `<data_dir>/config.toml` if present, then applies
+    /// the environment overrides.
     pub fn load(data_dir_override: Option<PathBuf>) -> Self {
         let mut cfg = AppConfig::default();
         if let Some(d) = data_dir_override {
@@ -95,7 +95,7 @@ impl AppConfig {
             match std::fs::read_to_string(&path) {
                 Ok(content) => match toml::from_str::<AppConfig>(&content) {
                     Ok(loaded) => {
-                        // le data_dir du fichier ne sert que s'il est explicite
+                        // the data_dir from the file is only used when explicit
                         let mut merged = loaded;
                         if merged.data_dir.is_none() {
                             merged.data_dir = cfg.data_dir.clone();
@@ -112,7 +112,7 @@ impl AppConfig {
                 Err(e) => eprintln!("lecture config {}: {e}", path.display()),
             }
         }
-        // surcharges env
+        // env overrides
         if let Ok(v) = std::env::var("AURIS_PORT") {
             if let Ok(p) = v.parse() {
                 cfg.port = p;
@@ -144,7 +144,7 @@ impl AppConfig {
         cfg
     }
 
-    /// Ecrit la config courante (pour que l'utilisateur puisse l'editer).
+    /// Writes the current config (so the user can edit it).
     pub fn save(&self) -> std::io::Result<()> {
         let dir = self.resolve_data_dir();
         std::fs::create_dir_all(&dir)?;
@@ -211,7 +211,7 @@ mod tests {
 
     #[test]
     fn load_sans_fichier_et_env() {
-        // un seul test: les variables d'env sont partagees entre tests paralleles
+        // single test: env vars are shared between parallel tests
         let dir = tmp("empty");
         let c = AppConfig::load(Some(dir.clone()));
         assert_eq!(c.port, 3000);

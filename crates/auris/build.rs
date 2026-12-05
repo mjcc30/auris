@@ -1,5 +1,5 @@
-//! Tampon de build (#192) : commit git + date de compilation embarqués dans le
-//! binaire, exposés via /api/system/info et affichés dans la sidebar de l'UI.
+//! Build stamp (#192): git commit + build date embedded in the
+//! binary, exposed via /api/system/info and shown in the UI sidebar.
 
 use std::process::Command;
 
