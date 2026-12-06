@@ -291,6 +291,17 @@ async function handleApi(req, res, url) {
     else if (uri === `${REC_DIR}Radio Test/`) list = list.concat(recFiles);
     return send(200, list);
   }
+  // #151 : explorateur de dossiers hôte (racines -> / -> musique -> rock)
+  if (req.method === "GET" && path.startsWith("/api/fs/browse")) {
+    const p = url.searchParams.get("path") ?? "";
+    const FS_MOCK = {
+      "": { path: "", parent: null, dirs: [{ name: "/", path: "/" }], truncated: false },
+      "/": { path: "/", parent: null, dirs: [{ name: "musique", path: "/musique" }, { name: "nas", path: "/nas" }], truncated: false },
+      "/musique": { path: "/musique", parent: "/", dirs: [{ name: "rock", path: "/musique/rock" }], truncated: false },
+      "/nas": { path: "/nas", parent: "/", dirs: [], truncated: false },
+    };
+    return send(200, FS_MOCK[p] ?? { path: p, parent: "/", dirs: [], truncated: false });
+  }
   if (req.method === "GET" && path.startsWith("/api/library/search")) {
     const q = (url.searchParams.get("q") ?? "").toLowerCase();
     const src = url.searchParams.get("source") ?? "";

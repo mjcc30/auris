@@ -1,5 +1,6 @@
 import { Icon } from "../Icon";
 import { api, makeSource, type InputDevice, type MountInfo, type Source, type SourceHealth } from "../api";
+import { FsPicker } from "../components/FsPicker";
 import { Switch } from "../components/Switch";
 import { t } from "../i18n";
 import { kindIconName, kindLabel, type SourceKindTab } from "../sources";
@@ -173,6 +174,7 @@ export function SourceModal({ source, sources, onClose, refresh, say }: { source
   const [inDevices, setInDevices] = useState<InputDevice[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fsOpen, setFsOpen] = useState(false); // explorateur de dossiers hôte (#151)
   const segRef = useRef<HTMLDivElement>(null);
 
   const uniqueId = (base: string) => {
@@ -241,6 +243,7 @@ export function SourceModal({ source, sources, onClose, refresh, say }: { source
   }, [tab]);
 
   return (
+    <>
     <div className="modal-bg" onClick={onClose}>
       <div className="modal wide" onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
@@ -257,7 +260,10 @@ export function SourceModal({ source, sources, onClose, refresh, say }: { source
         <div className="form-grid">
           <label>Nom / alias<input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder={tab === "smb" ? "musique" : "Ma musique"} /></label>
           {(tab === "local" || tab === "usb") && (
-            <label className="span2">Chemin du dossier<input type="text" value={path} onChange={(e) => setPath(e.target.value)} placeholder="C:\Musique · /mnt/nas/musique · E:\" /></label>
+            <div className="span2 path-row">
+              <label>Chemin du dossier<input type="text" value={path} onChange={(e) => setPath(e.target.value)} placeholder="C:\Musique · /mnt/nas/musique · E:\" /></label>
+              <button type="button" className="btn ghost sm" onClick={() => setFsOpen(true)}><Icon name="folder" size={16} /> {t("Parcourir…")}</button>
+            </div>
           )}
           {tab === "usb" && (
             <div className="span2">
@@ -361,6 +367,8 @@ export function SourceModal({ source, sources, onClose, refresh, say }: { source
         </div>
       </div>
     </div>
+    {fsOpen && <FsPicker initial={path} onPick={(p) => { setPath(p); setFsOpen(false); }} onClose={() => setFsOpen(false)} say={say} />}
+    </>
   );
 }
 

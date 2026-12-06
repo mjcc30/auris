@@ -508,5 +508,14 @@
   "Connecter le compte Tidal par redirection OAuth": "Connecter le compte Tidal par redirection OAuth",
   "Se déconnecter du compte Tidal": "Se déconnecter du compte Tidal",
   "Ouvrir dans archive.org": "Ouvrir dans archive.org",
-  "Tous formats": "Tous formats"
+  "Tous formats": "Tous formats",
+  "Chemin du dossier": "Folder path",
+  "Choisir ce dossier": "Choose this folder",
+  "Dossier parent": "Parent folder",
+  "Dossier vide": "Empty folder",
+  "Haut": "Up",
+  "Liste tronquée (500 dossiers max)": "List truncated (500 folders max)",
+  "Parcourir les dossiers": "Browse folders",
+  "Parcourir…": "Browse…",
+  "Racines": "Roots"
 }
