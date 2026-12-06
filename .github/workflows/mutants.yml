@@ -112,7 +112,8 @@ jobs:
             FIRST=1
             for c in $CRATES; do
               N=$(shards_for "$c")
-              for s in $(seq 1 "$N"); do
+              # cargo-mutants 27: shard k/n is 0-based (k < n) -> shards 0..N-1
+              for s in $(seq 0 $((N - 1))); do
                 if [ "$FIRST" -eq 0 ]; then MATRIX="$MATRIX,"; fi
                 MATRIX="$MATRIX{\"crate\":\"$c\",\"shard\":$s,\"shards\":$N}"
                 FIRST=0
@@ -176,21 +177,22 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { crate: auris, shards: 1, shard: 1 }
-          - { crate: auris-updater, shards: 1, shard: 1 }
-          - { crate: auris-plugins, shards: 1, shard: 1 }
-          - { crate: auris-library, shards: 1, shard: 1 }
+          - { crate: auris, shards: 1, shard: 0 }
+          - { crate: auris-updater, shards: 1, shard: 0 }
+          - { crate: auris-plugins, shards: 1, shard: 0 }
+          - { crate: auris-library, shards: 1, shard: 0 }
+          - { crate: auris-core, shards: 2, shard: 0 }
           - { crate: auris-core, shards: 2, shard: 1 }
-          - { crate: auris-core, shards: 2, shard: 2 }
+          - { crate: auris-sources, shards: 3, shard: 0 }
           - { crate: auris-sources, shards: 3, shard: 1 }
           - { crate: auris-sources, shards: 3, shard: 2 }
-          - { crate: auris-sources, shards: 3, shard: 3 }
+          - { crate: auris-player, shards: 6, shard: 0 }
           - { crate: auris-player, shards: 6, shard: 1 }
           - { crate: auris-player, shards: 6, shard: 2 }
           - { crate: auris-player, shards: 6, shard: 3 }
           - { crate: auris-player, shards: 6, shard: 4 }
           - { crate: auris-player, shards: 6, shard: 5 }
-          - { crate: auris-player, shards: 6, shard: 6 }
+          - { crate: auris-web, shards: 8, shard: 0 }
           - { crate: auris-web, shards: 8, shard: 1 }
           - { crate: auris-web, shards: 8, shard: 2 }
           - { crate: auris-web, shards: 8, shard: 3 }
@@ -198,7 +200,6 @@ jobs:
           - { crate: auris-web, shards: 8, shard: 5 }
           - { crate: auris-web, shards: 8, shard: 6 }
           - { crate: auris-web, shards: 8, shard: 7 }
-          - { crate: auris-web, shards: 8, shard: 8 }
     steps:
       - uses: actions/checkout@v4
       - uses: swatinem/rust-cache@v2
