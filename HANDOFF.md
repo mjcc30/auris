@@ -6,6 +6,13 @@ session). Thus, even if the session is lost (compaction, crash, new
 session opened elsewhere), the project state is recovered with `git pull` + this
 file — without relying on the agent's memory.
 
+## State as of 2026-12-08 (night, latest) — main = 9f7fd34 ; #178 merged via PR #304
+
+- **Merged (squash, ALL_GREEN 20/20)** : **PR #304 -> main `9f7fd34`, closes #178** — a11y Nova : `text_scale` dans AppearanceSettings (small/default/large/xlarge, validé, tests dans `crates/auris-core/tests/settings_text_scale.rs` séparé), `--text-scale` posé sur `<html>` + `html { zoom: var(--text-scale) }` (app en px, contraste AAA intact), section Réglages → Accessibilité « Taille du texte », cibles >= 56x56 px barre de lecture/tuiles sur écrans larges (>= 641 px), `aria-live="polite"` sur le titre en cours. vitest 108/108, e2e 69/69 (+4 scénarios #178 dans a11y.spec.ts), bundle 79,7 ko gzip. 1er push rejeté par le hook commit-msg (scope double `feat(ui,a11y)` interdit) puis rustfmt CI KO (ligne non fmtée après édition) -> amend + force push, 2e run green. Worktree wt-178 + branche supprimés.
+- **Queue issues (plus anciennes d'abord)** : #24 bloquée, #25 -> #289/#290 (RPi4), #28/#34 bloquées matériel, #83 dépend de #25, #151-#158/#163/#171/#177/#178 DONE ou in-progress (#163 reste proprio), **suivantes : #214, #215, #216 (audit axe déjà en e2e a11y.spec.ts — vérifier ce qui reste), #218 (docs extensions #153)**. #219/#220 bloquées.
+- PR ouvertes : aucune. mutrun6 tourne toujours dans ce worktree — **commit ONLY HANDOFF.md ici**.
+- RPi4 192.168.50.59 inchangé. Discussion #300 ouverte (#157).
+
 ## State as of 2026-12-08 (night, even later) — main = 2a0b28c ; #177 merged via PR #303
 
 - **Merged (squash, ALL_GREEN 21/21 avant merge, dont nouveau step bundle-budget en CI)** : **PR #303 -> main `2a0b28c`, closes #177** — 1er écran ~79 ko gzip (224 ko JS/71 + 40 ko CSS/8) vs ~123 ko avant : vues en chunks React.lazy, `tools/bundle-budget.py` (budget 250 ko gzip, fail si dépassé) branché en CI GitHub+GitLab, locales déjà lazy via /api/packs/locale, prefetch des vues probables (Queue/Sources/Playlists/Radios) 3 s après début de lecture. Budget documenté BUILD.md §6 EN+FR. vitest 105/105, e2e 65/65. Worktree wt-177 + branche supprimés.
