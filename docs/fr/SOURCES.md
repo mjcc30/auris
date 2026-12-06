@@ -92,8 +92,10 @@ attend la réponse de l'API. Le titre affiché (« Artiste — Titre ») vient d
 métadonnées Deezer.
 
 ### Jamendo (Creative Commons)
-Musique CC complète, sans compte. Onglet **Jamendo (CC)** + `client_id` gratuit
-obtenu sur https://developer.jamendo.com.
+Musique CC complète. Onglet **Jamendo (CC)** + un `client_id` gratuit : sur
+https://developer.jamendo.com, créez une **application** (gratuite) qui fournit
+le `client_id`. Le `client_secret` n'est **pas** requis — l'API est publique en
+lecture seule — et un simple compte www.jamendo.com ne suffit **pas**.
 
 ### YouTube (via le binaire `yt-dlp`)
 1. **Installer `yt-dlp`** : `winget install yt-dlp` (Windows), `brew install yt-dlp`

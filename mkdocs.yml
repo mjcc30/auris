@@ -48,6 +48,8 @@ plugins:
           nav_translations:
             Home: Accueil
             Install: Installer
+            Guides: Guides
+            Beta testers: Bêta testeurs
             Guide: Guide
             Specifications: Spécifications
             Volumio 4 parity: Parité Volumio 4
@@ -78,6 +80,8 @@ plugins:
 nav:
   - Home: index.md
   - Install: install.md
+  - Guides: GUIDES.md
+  - Beta testers: BETA.md
   - Guide:
       - Specifications: SPECIFICATIONS.md
       - Volumio 4 parity: SPEC_VOLUMIO.md

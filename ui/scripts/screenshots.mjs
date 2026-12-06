@@ -58,6 +58,54 @@ async function waitMock() {
   throw new Error("mock-server non joignable");
 }
 
+// #153 : captures des guides — l'en-tête x-demo modifie certaines réponses GET
+// du mock (thème Classipod, réglages lecture actifs, Flow actif, téléchargements).
+const ALBUMS_DEMO = [
+  { id: "alb1", title: "25", artist: "Adele", year: 2015, cover_track_id: null },
+  { id: "alb2", title: "Discovery", artist: "Daft Punk", year: 2001, cover_track_id: null },
+  { id: "alb3", title: "Random Access Memories", artist: "Daft Punk", year: 2013, cover_track_id: null },
+  { id: "alb4", title: "Kind of Blue", artist: "Miles Davis", year: 1959, cover_track_id: null },
+  { id: "alb5", title: "In Rainbows", artist: "Radiohead", year: 2007, cover_track_id: null },
+  { id: "alb6", title: "Rumours", artist: "Fleetwood Mac", year: 1977, cover_track_id: null },
+  { id: "alb7", title: "The Dark Side of the Moon", artist: "Pink Floyd", year: 1973, cover_track_id: null },
+  { id: "alb8", title: "Dummy", artist: "Portishead", year: 1994, cover_track_id: null },
+];
+
+const DOWNLOADS_DEMO = {
+  jobs: [
+    { id: "dl1", uri: "src://archive/rtl/01.mp3", source_id: "archive", title: "Fight Fire With Fire", artist: "Metallica", album: "Ride The Lightning", file_name: "01 - Fight Fire With Fire.mp3", status: "done", total_bytes: 9800000, done_bytes: 9800000, progress: 100, error: null, created_at: 1_700_000_000, finished_at: 1_700_000_042 },
+    { id: "dl2", uri: "src://deezer/25/02.mp3", source_id: "deezer", title: "One and Only", artist: "Adele", album: "25", file_name: "02 - One and Only.mp3", status: "active", total_bytes: 4100000, done_bytes: 1722000, progress: 42, error: null, created_at: 1_700_000_100, finished_at: null },
+  ],
+};
+
+const DEMO_PATHS = new Set(["/api/settings", "/api/library/albums", "/api/flow", "/api/downloads"]);
+
+const fetchMockJson = (path) => new Promise((resolve, reject) => {
+  const p = httpRequest({ hostname: "127.0.0.1", port: MOCK_PORT, path, method: "GET" }, (pr) => {
+    let b = "";
+    pr.on("data", (c) => { b += c; });
+    pr.on("end", () => { try { resolve(JSON.parse(b)); } catch (e) { reject(e); } });
+  });
+  p.on("error", reject);
+  p.end();
+});
+
+const demoPatch = (demo, pathname, data) => {
+  if (demo === "playback" && pathname === "/api/settings") {
+    data.playback = { ...data.playback, karaoke: true, karaoke_intensity: 70, automix: true, automix_max_secs: 8, skip_ai: true };
+    return data;
+  }
+  if (demo === "classipod") {
+    if (pathname === "/api/settings") { data.appearance = { ...data.appearance, theme: "classipod" }; return data; }
+    if (pathname === "/api/library/albums") return ALBUMS_DEMO;
+  }
+  if (demo === "flow") {
+    if (pathname === "/api/flow") return { active: true, started_at: 1_700_000_000, generated_at: 1_700_003_600, count: 24, seed: 42, total_skips: 3 };
+    if (pathname === "/api/downloads") return DOWNLOADS_DEMO;
+  }
+  return undefined;
+};
+
 const server = createServer((req, res) => {
   const url = new URL(req.url, "http://proxy");
   if (req.method === "GET" && url.pathname === "/api/sources") return json(res, SOURCES);
@@ -67,12 +115,22 @@ const server = createServer((req, res) => {
     if (uri.startsWith("src://musique")) return json(res, BROWSE_ROOT);
     return json(res, []);
   }
-  const p = httpRequest(
-    { hostname: "127.0.0.1", port: MOCK_PORT, path: req.url, method: req.method, headers: req.headers },
-    (pr) => { res.writeHead(pr.statusCode ?? 502, pr.headers); pr.pipe(res); }
-  );
-  p.on("error", () => { res.writeHead(502); res.end("{}"); });
-  req.pipe(p);
+  const forward = () => {
+    const p = httpRequest(
+      { hostname: "127.0.0.1", port: MOCK_PORT, path: req.url, method: req.method, headers: req.headers },
+      (pr) => { res.writeHead(pr.statusCode ?? 502, pr.headers); pr.pipe(res); }
+    );
+    p.on("error", () => { res.writeHead(502); res.end("{}"); });
+    req.pipe(p);
+  };
+  const demo = String(req.headers["x-demo"] ?? "");
+  if (req.method === "GET" && demo && DEMO_PATHS.has(url.pathname)) {
+    fetchMockJson(url.pathname)
+      .then((data) => json(res, demoPatch(demo, url.pathname, data) ?? data))
+      .catch(forward);
+    return;
+  }
+  forward();
 });
 await new Promise((r) => server.listen(PROXY_PORT, "127.0.0.1", r));
 await waitMock();
@@ -102,6 +160,40 @@ try {
   await page.locator(".sidebar .nav-item", { hasText: "Sources" }).first().click();
   await page.waitForTimeout(900);
   await page.screenshot({ path: `${OUT}/screenshot-sources.png` });
+  await page.close();
+
+  // #153 — captures des guides (GUIDES.md), pilotées par l'en-tête x-demo :
+  // Réglages → Lecture avec karaoké / Automix / skip IA actifs.
+  const shot = async (demo, name, navigate) => {
+    const p = await browser.newPage({ viewport: { width: 1600, height: 900 } });
+    await p.setExtraHTTPHeaders({ "x-demo": demo });
+    await p.goto(`http://127.0.0.1:${PROXY_PORT}/`, { waitUntil: "networkidle" });
+    await p.waitForTimeout(900);
+    await navigate(p);
+    await p.screenshot({ path: `${OUT}/screenshot-${name}.png` });
+    await p.close();
+    console.log("capture", name);
+  };
+
+  await shot("playback", "settings-playback", async (p) => {
+    await p.locator(".sidebar .nav-item", { hasText: "Réglages" }).first().click();
+    await p.waitForTimeout(900);
+  });
+
+  // Accueil avec le thème Classipod (Cover Flow visible).
+  await shot("classipod", "home-classipod", async () => {});
+
+  // File d'attente avec le badge FLOW actif.
+  await shot("flow", "queue-flow", async (p) => {
+    await p.locator(".sidebar .nav-item", { hasText: "File d'attente" }).first().click();
+    await p.waitForTimeout(900);
+  });
+
+  // Téléchargements : un job terminé + un en cours (42 %).
+  await shot("flow", "downloads", async (p) => {
+    await p.locator(".sidebar .nav-item", { hasText: "Téléchargements" }).first().click();
+    await p.waitForTimeout(900);
+  });
 
   console.log("captures OK ->", OUT);
 } finally {
