@@ -6,6 +6,13 @@ session). Thus, even if the session is lost (compaction, crash, new
 session opened elsewhere), the project state is recovered with `git pull` + this
 file — without relying on the agent's memory.
 
+## State as of 2026-12-08 (night, even later) — main = 2a0b28c ; #177 merged via PR #303
+
+- **Merged (squash, ALL_GREEN 21/21 avant merge, dont nouveau step bundle-budget en CI)** : **PR #303 -> main `2a0b28c`, closes #177** — 1er écran ~79 ko gzip (224 ko JS/71 + 40 ko CSS/8) vs ~123 ko avant : vues en chunks React.lazy, `tools/bundle-budget.py` (budget 250 ko gzip, fail si dépassé) branché en CI GitHub+GitLab, locales déjà lazy via /api/packs/locale, prefetch des vues probables (Queue/Sources/Playlists/Radios) 3 s après début de lecture. Budget documenté BUILD.md §6 EN+FR. vitest 105/105, e2e 65/65. Worktree wt-177 + branche supprimés.
+- **Queue issues (plus anciennes d'abord)** : #24 bloquée, #25 -> #289/#290 (RPi4), #28/#34 bloquées matériel, #83 dépend de #25, #151-#155/#157/#171/#177 DONE, #163 in-progress (reste proprio), **suivante : #178 (a11y : réglage taille du texte --text-scale, cibles tactiles ≥ 56 px barre de lecture/tuiles, aria-live polite sur le titre en cours ; contraste AAA conservé ; tests e2e + i18n)**, puis #214–#216, #218. #219/#220 bloquées.
+- PR ouvertes : aucune. mutrun6 tourne toujours dans ce worktree — **commit ONLY HANDOFF.md ici**.
+- RPi4 192.168.50.59 inchangé. Discussion #300 ouverte (#157).
+
 ## State as of 2026-12-08 (night, later) — main = 2616283 ; #171 merged via PR #302
 
 - **Merged (squash, ALL_GREEN 19/19 avant merge)** : **PR #302 -> main `2616283`, closes #171** — barre de lecture allégée : menu « ⋯ » regroupe affichage plein écran / « Lire sur… » / Signal path / partage / sélecteur de périphérique ; la barre ne garde que badges d'état + badge format + volume. Effet de bord corrigé : `.player { overflow: hidden }` en ≤ 640 px (le cluster rétréci créait un scroll horizontal de ~11 px, détecté matrice #190). vitest 105/105 (+test #171), e2e 65/65, i18n +4 clés. Worktree wt-171 + branche supprimés.
