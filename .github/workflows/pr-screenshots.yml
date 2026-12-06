@@ -1,0 +1,117 @@
+name: PR screenshots
+
+# #322 — à chaque PR touchant l'UI, génère des captures d'écran des vues clés
+# (backend mock e2e + Chromium), les pousse sur la branche `pr-screenshots`
+# sous `pr-<n>/` et commente/met à jour la PR avec les images intégrées.
+# Relance manuelle pour une PR existante : Actions → PR screenshots → Run
+# workflow (entrée pr_number).
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "ui/**"
+      - ".github/workflows/pr-screenshots.yml"
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "Numéro de la PR pour (re)générer les screenshots"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: pr-screenshots-${{ github.event.pull_request.number || github.event.inputs.pr_number }}
+  cancel-in-progress: true
+
+env:
+  PR_NUMBER: ${{ github.event.pull_request.number || github.event.inputs.pr_number }}
+
+jobs:
+  screenshots:
+    name: captures des vues clés
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: checkout de la tête de la PR (workflow_dispatch)
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh pr checkout "$PR_NUMBER" --repo "$GITHUB_REPOSITORY"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm ci --prefix ui
+      - run: npm run build --prefix ui
+      - name: navigateur chromium
+        run: npx playwright install --with-deps chromium
+        working-directory: ui
+      - name: screenshots (backend mock)
+        run: node ui/e2e/screenshots.mjs --out /tmp/pr-shots --port 4173
+      - name: artefact téléchargeable
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr-${{ env.PR_NUMBER }}-screenshots
+          path: /tmp/pr-shots
+          retention-days: 30
+      - name: push des PNG sur la branche pr-screenshots
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          WORK=$(mktemp -d)
+          URL="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if git ls-remote --exit-code origin pr-screenshots >/dev/null 2>&1; then
+            git clone --depth 1 --branch pr-screenshots "$URL" "$WORK"
+          else
+            git clone --depth 1 "$URL" "$WORK"
+            git -C "$WORK" checkout --orphan pr-screenshots
+            git -C "$WORK" rm -rf . >/dev/null
+          fi
+          mkdir -p "$WORK/pr-${PR_NUMBER}"
+          cp /tmp/pr-shots/*.png "$WORK/pr-${PR_NUMBER}/"
+          git -C "$WORK" config user.name "github-actions[bot]"
+          git -C "$WORK" config user.email "github-actions[bot]@users.noreply.github.com"
+          git -C "$WORK" add "pr-${PR_NUMBER}"
+          git -C "$WORK" commit -m "chore(screenshots): PR #${PR_NUMBER}"
+          git -C "$WORK" push origin pr-screenshots
+          echo "poussé sur pr-screenshots/pr-${PR_NUMBER}/"
+
+  comment:
+    name: commentaire sur la PR
+    needs: [screenshots]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        env:
+          PR_NUMBER: ${{ env.PR_NUMBER }}
+        with:
+          script: |
+            // Les noms DOIVENT correspondre aux fichiers écrits par ui/e2e/screenshots.mjs.
+            const views = ["home", "browse", "browse-source", "sources", "queue", "radios", "settings"];
+            const pr = Number(process.env.PR_NUMBER);
+            const { owner, repo } = context.repo;
+            const branch = "pr-screenshots";
+            const img = (v) => `![${v}](https://raw.githubusercontent.com/${owner}/${repo}/${branch}/pr-${pr}/${v}.png)`;
+            const body = [
+              "<!-- auris-pr-screenshots -->",
+              `**Captures d'écran de cette PR** (auto, \`pr-screenshots.yml\` — backend mock + Chromium 1600×900) :`,
+              "",
+              ...views.map(img),
+              "",
+              `_Régénérées à chaque push. Branche : [\`pr-screenshots/pr-${pr}/\`](https://github.com/${owner}/${repo}/tree/${branch}/pr-${pr}) — artefact \`pr-${pr}-screenshots\` dans l'onglet Actions._`,
+            ].join("\n");
+            const comments = await github.rest.issues.listComments({ owner, repo, issue_number: pr, per_page: 100 });
+            const existing = comments.data.find((c) => c.user?.type === "Bot" && (c.body || "").includes("<!-- auris-pr-screenshots -->"));
+            if (existing) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+            } else {
+              await github.rest.issues.createComment({ owner, repo, issue_number: pr, body });
+            }
