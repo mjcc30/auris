@@ -6,6 +6,17 @@ session). Thus, even if the session is lost (compaction, crash, new
 session opened elsewhere), the project state is recovered with `git pull` + this
 file — without relying on the agent's memory.
 
+## State as of 2026-12-06 (soir tard) — main = 941f822 (#323 mergée) ; PRs #310/#324/#325/#326/#327 ouvertes ; screenshots auto en place (#322)
+
+- **Screenshots dans les PR (#322) : PR #326** `feat/ci-pr-screenshots-322` (worktree `tmp/wt-322`) — workflow `.github/workflows/pr-screenshots.yml` (déclenché sur PR touchant `ui/**`, + `workflow_dispatch` avec entrée `pr_number`) : build UI, `node ui/e2e/screenshots.mjs --out ...` (7 vues : home, browse, browse-source, sources, queue, radios, settings ; backend = mock e2e existant, Chromium 1600×900), push des PNG sur la branche **`pr-screenshots`** (`pr-<n>/`) avec le GITHUB_TOKEN, commentaire bot mis à jour sur la PR avec les images (liens raw.githubusercontent.com). Testé de bout en bout : le run sur #326 a posé le commentaire (id 7467193142) après un fix (`context.repo`, pas `github.context.repo`, dans actions/github-script v7 — commit `2b54ced`). Preview live déployé = hors scope GitHub Pages (statique seul) ; validé via captures + déploiement RPi4. Screenshots générés localement aussi pour **#310 et #325** (commentaires posés, branche `pr-screenshots/pr-310|325/`).
+- **PR #323 mergée -> main `941f822`** (règles AGENTS.md item 6 : e2e avant push UI, screenshots PR, preview si possible). **Piege : le PUT /pulls/{n}/merge exige le sha complet 40 car. — un sha court renvoie 422 et ferme PAS la PR ; ne pas supprimer la branche avant merged_at non null.**
+- **PR #327 `fix/youtube-audio-only-316`** (closes #316, worktree `tmp/wt-316`) : `SourceKind::Youtube { quality }` (défaut `auto`, rétrocompatible), sélecteur `-f` (`140/bestaudio`…), filtre des lives dans le listing (`live_status`), `open()` en `--print format_id|ext|url`, UA navigateur sur le worker HTTP (googlevideo), select qualité dans Sources.tsx, mock POST/PUT `/api/sources` + hook `__test/last-source`, tests core/sources/e2e. Local : clippy 0, cargo workspace OK, tsc OK, vitest 108, e2e sources 5/5, i18n OK.
+- **Mutants #310** run 47705864890 : 18 legs success, 9 encore en cours (~démarré 21:47 UTC, timeout 300 min/leg). #324/#325 : mutants en cours, reste green.
+- **Gotchas rajoutés** : ne JAMAIS mettre de backticks dans un `printf "..."` de message de commit (bash les exécute — utiliser un heredoc quoté) ; `git fetch origin refs/pull/<n>/head:refs/heads/<branche>` pour restaurer une branche de PR supprimée par erreur ; job logs lisibles via `curl -sL -H "Authorization: Bearer $TOKEN" .../actions/jobs/<id>/logs` (200, pas 401 finalement).
+- **Worktrees actifs** : wt-309 (#310), wt-314 (#325), wt-316 (#327), wt-322 (#326). wt-307fix/wt-deploy obsolètes (supprimables). wt-agents supprimé après merge #323.
+- Queue après merges : #318 (Jamendo lent), #321 (zen coupe le son), puis #315/#317/#319/#320, puis #289/#290.
+- commit ONLY HANDOFF.md dans ce worktree (branche `ci/mutants-scoped-shards-258`).
+
 ## State as of 2026-12-06 (nuit, parallel work) — PRs #323/#324/#325 ouvertes ; alertes sécu classées
 
 - **Travail en parallèle de la CI de #310** (branches hors fichiers de #310, zéro conflit) :
