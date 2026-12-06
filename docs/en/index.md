@@ -38,4 +38,5 @@ Then open **http://<machine-ip>:3000**.
 
 - [Source code](https://github.com/mjcc30/auris) · [Releases](https://github.com/mjcc30/auris/releases)
 - [Kanban](https://github.com/users/mjcc30/projects/2) · [Roadmap](ROADMAP.md)
+- [Feature guides](GUIDES.md) · [Beta testers](BETA.md) · [Report a bug](BUG_REPORTING.md)
 - [Manifesto](https://github.com/mjcc30/auris/blob/main/MANIFESTO.md) · [Contributing](https://github.com/mjcc30/auris/blob/main/CONTRIBUTING.md)
