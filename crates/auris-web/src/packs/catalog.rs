@@ -33,7 +33,7 @@ use auris_core::{AurisError, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use auris_plugins::catalog::{reqwest_fetch, HttpFetch, MAX_CATALOG_BYTES};
+use auris_plugins::catalog::{HttpFetch, MAX_CATALOG_BYTES, reqwest_fetch};
 
 /// Max size of a theme asset (zip or raw CSS), 8 MB.
 pub const MAX_THEME_ASSET_BYTES: u64 = 8 * 1024 * 1024;
@@ -159,12 +159,12 @@ pub fn validate_entry(e: &ThemeCatalogEntry) -> Result<()> {
             e.asset_url
         )));
     }
-    if let Some(p) = &e.preview_url {
-        if !p.starts_with("https://") {
-            return Err(AurisError::other(format!(
-                "preview_url non HTTPS refusée: {p}"
-            )));
-        }
+    if let Some(p) = &e.preview_url
+        && !p.starts_with("https://")
+    {
+        return Err(AurisError::other(format!(
+            "preview_url non HTTPS refusée: {p}"
+        )));
     }
     let sha = e.sha256.trim().to_lowercase();
     if sha.len() != 64 || !sha.chars().all(|c| c.is_ascii_hexdigit()) {
@@ -212,10 +212,8 @@ impl ThemeCatalogManager {
 
     /// Returns (catalog, served_from_cache, fetched_at).
     pub fn catalog(&self, refresh: bool) -> Result<(ThemeCatalog, bool, Option<i64>)> {
-        if !refresh {
-            if let Some(c) = self.read_cache_fresh() {
-                return Ok((c.catalog, true, Some(c.fetched_at)));
-            }
+        if !refresh && let Some(c) = self.read_cache_fresh() {
+            return Ok((c.catalog, true, Some(c.fetched_at)));
         }
         let bytes = (self.fetch)(&self.url)?;
         if bytes.len() > MAX_CATALOG_BYTES {

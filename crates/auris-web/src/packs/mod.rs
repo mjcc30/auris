@@ -17,10 +17,10 @@ mod tests;
 use std::path::PathBuf;
 
 use axum::{
-    extract::{Path as AxumPath, Query, State},
-    http::{header, StatusCode},
-    response::{IntoResponse, Response},
     Json,
+    extract::{Path as AxumPath, Query, State},
+    http::{StatusCode, header},
+    response::{IntoResponse, Response},
 };
 use serde::{Deserialize, Serialize};
 
@@ -114,10 +114,10 @@ pub async fn get_packs(State(s): State<AppState>) -> Json<Packs> {
     // UI-embedded theme packs (ui/dist/themes/*.css)
     let mut builtin_theme_files: Vec<String> = Vec::new();
     for f in UiAssets::iter() {
-        if let Some(rest) = f.strip_prefix("themes/") {
-            if let Some(stem) = safe_stem(rest, ".css", false) {
-                builtin_theme_files.push(stem);
-            }
+        if let Some(rest) = f.strip_prefix("themes/")
+            && let Some(stem) = safe_stem(rest, ".css", false)
+        {
+            builtin_theme_files.push(stem);
         }
     }
     builtin_theme_files.sort();

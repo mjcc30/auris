@@ -5,10 +5,10 @@ use std::io::{BufReader, Read};
 use std::path::{Component, Path, PathBuf};
 
 use async_trait::async_trait;
-use auris_core::{is_audio_file, AurisError, BrowseEntry, Result, Source};
+use auris_core::{AurisError, BrowseEntry, Result, Source, is_audio_file};
 
 use crate::ziparch;
-use crate::{make_uri, SeekRead, SourceBackend};
+use crate::{SeekRead, SourceBackend, make_uri};
 
 pub struct LocalSource {
     source: Source,
@@ -47,7 +47,7 @@ impl LocalSource {
                 _ => {
                     return Err(AurisError::InvalidUri(format!(
                         "chemin relatif invalide: {rel}"
-                    )))
+                    )));
                 }
             }
         }

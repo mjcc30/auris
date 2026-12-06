@@ -16,7 +16,7 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use axum::{extract::State, Json};
+use axum::{Json, extract::State};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
@@ -112,10 +112,10 @@ impl SpotHub {
     pub async fn start(self: &Arc<Self>, s: &AppState) -> ApiResult<SpotStatus> {
         {
             let inner = self.inner.lock().unwrap();
-            if let Some(st) = &inner.status {
-                if st.running {
-                    return Ok(st.clone());
-                }
+            if let Some(st) = &inner.status
+                && st.running
+            {
+                return Ok(st.clone());
             }
         }
         let cfg = s.settings.read().unwrap().spotify.clone();

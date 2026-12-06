@@ -14,13 +14,13 @@
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
-use axum::{extract::State, Json};
+use axum::{Json, extract::State};
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use auris_core::{AurisError, Track};
 
-use crate::{artistinfo, lastfm, ApiResult, AppState};
+use crate::{ApiResult, AppState, artistinfo, lastfm};
 
 const TTL_SECS: i64 = 600;
 const DEFAULT_LIMIT: usize = 50;
@@ -61,10 +61,10 @@ pub async fn similar_artist_names(s: &AppState, artist_name: &str) -> Vec<String
     }
     let key = artist_name.trim().to_lowercase();
     let now = chrono::Utc::now().timestamp();
-    if let Some((ts, v)) = similar_cache().lock().unwrap().get(&key) {
-        if now - *ts < TTL_SECS {
-            return v.clone();
-        }
+    if let Some((ts, v)) = similar_cache().lock().unwrap().get(&key)
+        && now - *ts < TTL_SECS
+    {
+        return v.clone();
     }
     let out = fetch_similar(s, artist_name).await;
     if let Ok(mut m) = similar_cache().lock() {
@@ -121,10 +121,10 @@ pub fn score_track(t: &Track, seed: &MixSeed) -> i64 {
     if !seed.similar_artists.contains(&seed.artist_key) && t.artist_key == seed.artist_key {
         score += 50;
     }
-    if let Some(ak) = &seed.album_key {
-        if &t.album_key == ak {
-            score += 40;
-        }
+    if let Some(ak) = &seed.album_key
+        && &t.album_key == ak
+    {
+        score += 40;
     }
     let t_genres = split_genres(t.genre.as_deref());
     let overlap = t_genres.iter().filter(|g| seed.genres.contains(g)).count() as i64;
@@ -236,7 +236,7 @@ pub async fn build_mix(
             return Err(AurisError::other(format!(
                 "kind invalide: {other} (attendu: track|album|artist)"
             ))
-            .into())
+            .into());
         }
     };
     let similar = similar_artist_names(s, &artist_display).await;

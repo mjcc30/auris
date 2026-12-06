@@ -17,7 +17,7 @@ use async_trait::async_trait;
 use auris_core::{AudioFormat, AurisError, BrowseEntry, Result, Source, SourceKind};
 use serde_json::Value;
 
-use crate::{http::HttpSource, make_uri, SeekRead, SourceBackend};
+use crate::{SeekRead, SourceBackend, http::HttpSource, make_uri};
 
 pub const DEFAULT_API_BASE: &str = "https://api.tidal.com/v1";
 
@@ -191,11 +191,11 @@ impl TidalClient {
             return Ok(id);
         }
         let api_res = self.get("/users/me", &[]);
-        if let Ok(body) = &api_res {
-            if let Some(id) = get_u64(body, "id").map(|n| n.to_string()) {
-                *self.user_id.lock().unwrap() = Some(id.clone());
-                return Ok(id);
-            }
+        if let Ok(body) = &api_res
+            && let Some(id) = get_u64(body, "id").map(|n| n.to_string())
+        {
+            *self.user_id.lock().unwrap() = Some(id.clone());
+            return Ok(id);
         }
         if let Some(id) = user_id_from_jwt(&self.token) {
             *self.user_id.lock().unwrap() = Some(id.clone());

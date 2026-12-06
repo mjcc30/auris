@@ -411,7 +411,7 @@ impl Decoder for DsdDecoder {
 
 #[cfg(test)]
 mod tests {
-    use super::{dop_bits, parse_header, DsdDecoder};
+    use super::{DsdDecoder, dop_bits, parse_header};
     use crate::decoder::{Decoder, TrackMeta};
     use std::io::Cursor;
 
@@ -423,7 +423,7 @@ mod tests {
         b.extend_from_slice(&28u64.to_le_bytes()); // chunk header size
         b.extend_from_slice(&0u64.to_le_bytes()); // file size (ignored)
         b.extend_from_slice(&80u64.to_le_bytes()); // data chunk pointer
-                                                   // fmt chunk (52 bytes incl. 12-byte header)
+        // fmt chunk (52 bytes incl. 12-byte header)
         b.extend_from_slice(b"fmt ");
         b.extend_from_slice(&52u64.to_le_bytes());
         b.extend_from_slice(&1u32.to_le_bytes()); // version

@@ -19,7 +19,7 @@ use auris_core::model::PlayStatus;
 use axum::{
     body::Bytes,
     extract::{Path, State},
-    http::{header, HeaderMap, StatusCode},
+    http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
 };
 
@@ -93,10 +93,10 @@ pub fn local_ip() -> String {
 /// Server base URL (`http://<ip>:<port>`), derived from the Host header of the
 /// request when present (proxy/external port), otherwise local IP.
 fn base_url(s: &AppState, headers: &HeaderMap) -> String {
-    if let Some(host) = headers.get(header::HOST).and_then(|h| h.to_str().ok()) {
-        if !host.is_empty() {
-            return format!("http://{host}");
-        }
+    if let Some(host) = headers.get(header::HOST).and_then(|h| h.to_str().ok())
+        && !host.is_empty()
+    {
+        return format!("http://{host}");
     }
     let port = s
         .bound_addr
@@ -284,10 +284,10 @@ fn first_tag(s: &str) -> Option<(String, &str)> {
 
 fn strip_cdata(s: &str) -> &str {
     let t = s.trim_start();
-    if let Some(rest) = t.strip_prefix("<![CDATA[") {
-        if let Some(end) = rest.find("]]>") {
-            return &rest[..end];
-        }
+    if let Some(rest) = t.strip_prefix("<![CDATA[")
+        && let Some(end) = rest.find("]]>")
+    {
+        return &rest[..end];
     }
     s
 }
@@ -655,10 +655,10 @@ pub async fn post_avtransport(
         "Seek" => {
             let unit = args.get("Unit").map(String::as_str).unwrap_or("");
             let target = args.get("Target").cloned().unwrap_or_default();
-            if unit == "REL_TIME" {
-                if let Some(sec) = parse_hms(&target) {
-                    s.engine.seek(sec);
-                }
+            if unit == "REL_TIME"
+                && let Some(sec) = parse_hms(&target)
+            {
+                s.engine.seek(sec);
             }
             soap_response(AVT_SERVICE, "Seek", &[])
         }
@@ -935,15 +935,14 @@ fn announce_loop(state: AppState, base: String) {
         match sock.recv_from(&mut buf) {
             Ok((n, from)) => {
                 let msg = String::from_utf8_lossy(&buf[..n]);
-                if msg.starts_with("M-SEARCH") {
-                    if let Some(st) = msearch_st(&msg) {
-                        let hit = targets.iter().find(|(nt, _)| {
-                            st == "ssdp:all" || st == *nt || st == format!("uuid:{uuid}")
-                        });
-                        if let Some((nt, usn)) = hit {
-                            let _ =
-                                sock.send_to(search_response(nt, usn, &location).as_bytes(), from);
-                        }
+                if msg.starts_with("M-SEARCH")
+                    && let Some(st) = msearch_st(&msg)
+                {
+                    let hit = targets.iter().find(|(nt, _)| {
+                        st == "ssdp:all" || st == *nt || st == format!("uuid:{uuid}")
+                    });
+                    if let Some((nt, usn)) = hit {
+                        let _ = sock.send_to(search_response(nt, usn, &location).as_bytes(), from);
                     }
                 }
             }

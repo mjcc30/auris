@@ -8,7 +8,7 @@ use auris_library::Library;
 use auris_player::PlayerEngine;
 use auris_sources::SourcesManager;
 use auris_updater::{Updater, UpdaterConfig};
-use auris_web::{router, AppState};
+use auris_web::{AppState, router};
 
 fn unique_tmp(tag: &str) -> std::path::PathBuf {
     use std::sync::atomic::{AtomicU64, Ordering};

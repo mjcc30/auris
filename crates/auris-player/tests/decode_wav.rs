@@ -4,7 +4,7 @@
 use std::io::Write;
 
 use auris_core::Source;
-use auris_player::decoder::{open_decoder, ChunkData};
+use auris_player::decoder::{ChunkData, open_decoder};
 use auris_sources::SourcesManager;
 
 fn write_test_wav(path: &std::path::Path) {

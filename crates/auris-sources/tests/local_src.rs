@@ -3,8 +3,8 @@
 use std::io::Read;
 
 use auris_core::{Source, SourceKind};
-use auris_sources::local::{walk_audio_files, LocalSource};
 use auris_sources::SourceBackend;
+use auris_sources::local::{LocalSource, walk_audio_files};
 
 fn unique_tmp(tag: &str) -> std::path::PathBuf {
     use std::sync::atomic::{AtomicU64, Ordering};

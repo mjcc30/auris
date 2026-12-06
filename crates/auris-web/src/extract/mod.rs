@@ -6,12 +6,12 @@
 use std::sync::{Arc, Mutex};
 
 use axum::{
-    extract::{Path, State},
     Json,
+    extract::{Path, State},
 };
 use serde::{Deserialize, Serialize};
 
-use crate::{offload_io, ApiResult, AppState};
+use crate::{ApiResult, AppState, offload_io};
 
 /// Progress of a running (or last) extraction. One at a time: the hub holds
 /// the latest state.

@@ -16,7 +16,7 @@ use auris_core::{AudioFormat, AurisError, BrowseEntry, Result, Source, SourceKin
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
 use crate::live::{LiveRing, LiveStream};
-use crate::{make_uri, SeekRead, SourceBackend};
+use crate::{SeekRead, SourceBackend, make_uri};
 
 /// Relative path of the source's single playable entry.
 pub const LIVE_PATH: &str = "live.f32le";
@@ -208,7 +208,7 @@ impl SourceBackend for LineInSource {
             other => {
                 return Err(AurisError::other(format!(
                     "format d'entrée non supporté: {other}"
-                )))
+                )));
             }
         };
         stream

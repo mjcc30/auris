@@ -18,16 +18,16 @@
 use std::collections::HashMap;
 
 use axum::{
+    Json, Router,
     body::Bytes,
     extract::{Path, Query, State},
-    http::{header, HeaderMap, Method, StatusCode},
+    http::{HeaderMap, Method, StatusCode, header},
     response::{IntoResponse, Response},
     routing::get,
-    Json, Router,
 };
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
-use crate::{stream_track_bytes, AppState};
+use crate::{AppState, stream_track_bytes};
 
 const SUBSONIC_VERSION: &str = "1.16.1";
 
@@ -504,26 +504,26 @@ async fn handle(
                 Ok(bytes) => {
                     let ct = crate::audio_content_type(&t.uri);
                     let len = bytes.len() as u64;
-                    if let Some(range) = headers.get(header::RANGE).and_then(|v| v.to_str().ok()) {
-                        if let Some((start, end)) = parse_range(range, len) {
-                            let end = end.min(len.saturating_sub(1));
-                            let start = start.min(end);
-                            let slice = bytes[start as usize..=(end as usize)].to_vec();
-                            return (
-                                StatusCode::PARTIAL_CONTENT,
-                                [
-                                    (header::CONTENT_TYPE, ct),
-                                    (header::CONTENT_LENGTH, slice.len().to_string().as_str()),
-                                    (
-                                        header::CONTENT_RANGE,
-                                        format!("bytes {start}-{end}/{len}").as_str(),
-                                    ),
-                                    (header::ACCEPT_RANGES, "bytes"),
-                                ],
-                                slice,
-                            )
-                                .into_response();
-                        }
+                    if let Some(range) = headers.get(header::RANGE).and_then(|v| v.to_str().ok())
+                        && let Some((start, end)) = parse_range(range, len)
+                    {
+                        let end = end.min(len.saturating_sub(1));
+                        let start = start.min(end);
+                        let slice = bytes[start as usize..=(end as usize)].to_vec();
+                        return (
+                            StatusCode::PARTIAL_CONTENT,
+                            [
+                                (header::CONTENT_TYPE, ct),
+                                (header::CONTENT_LENGTH, slice.len().to_string().as_str()),
+                                (
+                                    header::CONTENT_RANGE,
+                                    format!("bytes {start}-{end}/{len}").as_str(),
+                                ),
+                                (header::ACCEPT_RANGES, "bytes"),
+                            ],
+                            slice,
+                        )
+                            .into_response();
                     }
                     (
                         StatusCode::OK,
@@ -573,10 +573,10 @@ fn star(s: &AppState, params: &HashMap<String, String>, on: bool) -> Response {
         auris_core::FavKind::Artist => &f.artists,
     };
     let present = list.iter().any(|x| x == &id);
-    if present != on {
-        if let Err(e) = lib.toggle_favorite(kind, &id) {
-            return fail(0, &format!("favori: {e}"));
-        }
+    if present != on
+        && let Err(e) = lib.toggle_favorite(kind, &id)
+    {
+        return fail(0, &format!("favori: {e}"));
     }
     ok(json!({}))
 }

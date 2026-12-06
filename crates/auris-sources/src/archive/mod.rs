@@ -12,10 +12,10 @@
 //! via `auris_core::is_audio_file` — #150).
 
 use async_trait::async_trait;
-use auris_core::{is_audio_file, AurisError, BrowseEntry, Result, Source, SourceKind};
+use auris_core::{AurisError, BrowseEntry, Result, Source, SourceKind, is_audio_file};
 use serde_json::Value;
 
-use crate::{http::HttpSource, make_uri, SeekRead, SourceBackend};
+use crate::{SeekRead, SourceBackend, http::HttpSource, make_uri};
 
 const API: &str = "https://archive.org";
 
@@ -103,18 +103,14 @@ fn cache_path(key: &str) -> Option<std::path::PathBuf> {
 /// GET JSON with a disk cache (best-effort: any cache error falls back to a
 /// plain HTTP call).
 fn get_json_cached(url: &str, key: &str) -> Result<Value> {
-    if let Some(p) = cache_path(key) {
-        if let Ok(meta) = std::fs::metadata(&p) {
-            if let Ok(modified) = meta.modified() {
-                if modified.elapsed().unwrap_or(std::time::Duration::MAX) < META_TTL {
-                    if let Ok(txt) = std::fs::read_to_string(&p) {
-                        if let Ok(v) = serde_json::from_str(&txt) {
-                            return Ok(v);
-                        }
-                    }
-                }
-            }
-        }
+    if let Some(p) = cache_path(key)
+        && let Ok(meta) = std::fs::metadata(&p)
+        && let Ok(modified) = meta.modified()
+        && modified.elapsed().unwrap_or(std::time::Duration::MAX) < META_TTL
+        && let Ok(txt) = std::fs::read_to_string(&p)
+        && let Ok(v) = serde_json::from_str(&txt)
+    {
+        return Ok(v);
     }
     let v = get_json(url)?;
     if let Some(p) = cache_path(key) {

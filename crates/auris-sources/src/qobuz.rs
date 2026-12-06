@@ -18,7 +18,7 @@ use auris_core::{AudioFormat, AurisError, BrowseEntry, Result, Source, SourceKin
 use md5::{Digest, Md5};
 use serde_json::Value;
 
-use crate::{http::HttpSource, make_uri, SeekRead, SourceBackend};
+use crate::{SeekRead, SourceBackend, http::HttpSource, make_uri};
 
 pub const DEFAULT_API_BASE: &str = "https://www.qobuz.com/api.json/0.2";
 /// public app_id of the Qobuz web player (overridable in the source).

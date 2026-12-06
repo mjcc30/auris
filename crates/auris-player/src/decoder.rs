@@ -38,7 +38,7 @@ impl ChunkData {
 /// A block pushed into the output ring (with generation for seeks).
 #[derive(Debug)]
 pub struct Chunk {
-    pub gen: u64,
+    pub generation: u64,
     pub data: ChunkData,
 }
 
@@ -528,11 +528,7 @@ fn shared_reader(
     match url {
         Some((u, live)) => {
             let shared = shared.with_url(u);
-            if live {
-                shared.mark_live()
-            } else {
-                shared
-            }
+            if live { shared.mark_live() } else { shared }
         }
         None => shared,
     }

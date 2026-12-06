@@ -10,7 +10,7 @@ use async_trait::async_trait;
 use auris_core::{AurisError, BrowseEntry, Result, Source, SourceKind};
 
 use crate::http::HttpSource;
-use crate::http_raw::{http_get, http_post, Url};
+use crate::http_raw::{Url, http_get, http_post};
 use crate::{SeekRead, SourceBackend};
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -41,10 +41,10 @@ pub fn discover(timeout: Duration) -> Vec<UpnpDevice> {
             match sock.recv_from(&mut buf) {
                 Ok((n, _)) => {
                     let text = String::from_utf8_lossy(&buf[..n]);
-                    if let Some(loc) = header_value(&text, "LOCATION") {
-                        if !locations.contains(&loc) {
-                            locations.push(loc);
-                        }
+                    if let Some(loc) = header_value(&text, "LOCATION")
+                        && !locations.contains(&loc)
+                    {
+                        locations.push(loc);
                     }
                 }
                 Err(_) => break,
@@ -55,10 +55,10 @@ pub fn discover(timeout: Duration) -> Vec<UpnpDevice> {
         }
     }
     for loc in locations {
-        if let Ok(dev) = fetch_device(&loc) {
-            if !found.iter().any(|d| d.location == dev.location) {
-                found.push(dev);
-            }
+        if let Ok(dev) = fetch_device(&loc)
+            && !found.iter().any(|d| d.location == dev.location)
+        {
+            found.push(dev);
         }
     }
     found
@@ -66,10 +66,10 @@ pub fn discover(timeout: Duration) -> Vec<UpnpDevice> {
 
 fn header_value(text: &str, name: &str) -> Option<String> {
     for line in text.lines() {
-        if let Some((k, v)) = line.split_once(':') {
-            if k.trim().eq_ignore_ascii_case(name) {
-                return Some(v.trim().to_string());
-            }
+        if let Some((k, v)) = line.split_once(':')
+            && k.trim().eq_ignore_ascii_case(name)
+        {
+            return Some(v.trim().to_string());
         }
     }
     None
@@ -85,10 +85,9 @@ fn fetch_device(location: &str) -> Result<UpnpDevice> {
     }
     let xml = String::from_utf8_lossy(&resp.body).to_string();
     let base = tag_content(&xml, "URLBase").unwrap_or_else(|| {
-        let u = Url::parse(location)
+        Url::parse(location)
             .map(|u| format!("http://{}:{}", u.host, u.port))
-            .unwrap_or_default();
-        u
+            .unwrap_or_default()
     });
     let friendly = tag_content(&xml, "friendlyName").unwrap_or_else(|| "Serveur UPnP".into());
     // Find the ContentDirectory service
@@ -100,11 +99,11 @@ fn fetch_device(location: &str) -> Result<UpnpDevice> {
             .map(|e| pos + e + "</service>".len())
             .unwrap_or(rest.len());
         let block = &rest[pos..end.min(rest.len())];
-        if let Some(st) = tag_content(block, "serviceType") {
-            if st.contains("ContentDirectory") {
-                control = tag_content(block, "controlURL");
-                break;
-            }
+        if let Some(st) = tag_content(block, "serviceType")
+            && st.contains("ContentDirectory")
+        {
+            control = tag_content(block, "controlURL");
+            break;
         }
         rest = &rest[pos + 8..];
     }
@@ -446,7 +445,7 @@ impl UpnpSource {
             _ => {
                 return Err(AurisError::other(
                     "UpnpSource attend une source kind=upnp".to_string(),
-                ))
+                ));
             }
         };
         if url.trim().is_empty() {
@@ -485,11 +484,7 @@ impl UpnpSource {
 
     fn object_id(rel_path: &str) -> &str {
         let t = rel_path.trim_matches('/');
-        if t.is_empty() {
-            "0"
-        } else {
-            t
-        }
+        if t.is_empty() { "0" } else { t }
     }
 }
 

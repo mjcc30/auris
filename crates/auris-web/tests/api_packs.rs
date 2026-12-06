@@ -5,15 +5,15 @@
 //! retrieval (data-dir takes priority over embedded), and rejection
 //! of invalid file names (path traversal -> 400, unknown -> 404).
 
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use auris_core::Source;
 use auris_library::Library;
 use auris_player::PlayerEngine;
 use auris_sources::SourcesManager;
 use auris_updater::{Updater, UpdaterConfig};
-use auris_web::{router, AppState};
+use auris_web::{AppState, router};
 
 fn unique_tmp(tag: &str) -> std::path::PathBuf {
     static SEQ: AtomicU64 = AtomicU64::new(0);
@@ -77,9 +77,11 @@ async fn packs_liste_builtins() {
         theme_ids.contains(&"aurora"),
         "pack embarqué aurora absent de {theme_ids:?}"
     );
-    assert!(themes
-        .iter()
-        .any(|t| t["id"] == "aurora" && t["builtin"] == true));
+    assert!(
+        themes
+            .iter()
+            .any(|t| t["id"] == "aurora" && t["builtin"] == true)
+    );
 
     let locales = packs["locales"].as_array().unwrap();
     let locale_ids: Vec<&str> = locales.iter().map(|l| l["id"].as_str().unwrap()).collect();

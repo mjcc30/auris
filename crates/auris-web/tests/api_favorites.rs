@@ -1,15 +1,15 @@
 //! Integration tests: library favorites (#68) — `GET /api/favorites`,
 //! `POST /api/favorites/toggle`, `GET /api/favorites/resolved`, sled persistence.
 
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use auris_core::{Source, Track};
 use auris_library::Library;
 use auris_player::PlayerEngine;
 use auris_sources::SourcesManager;
 use auris_updater::{Updater, UpdaterConfig};
-use auris_web::{router, AppState};
+use auris_web::{AppState, router};
 
 fn unique_tmp(tag: &str) -> std::path::PathBuf {
     static SEQ: AtomicU64 = AtomicU64::new(0);
@@ -241,10 +241,12 @@ async fn favoris_album_et_artiste_resolus() {
     let fav_albums = res["albums"].as_array().unwrap();
     assert_eq!(fav_albums.len(), 1);
     assert_eq!(fav_albums[0]["id"], album_id);
-    assert!(fav_albums[0]["cover_url"]
-        .as_str()
-        .map(|c| c.contains("/api/library/cover/"))
-        .unwrap_or(true));
+    assert!(
+        fav_albums[0]["cover_url"]
+            .as_str()
+            .map(|c| c.contains("/api/library/cover/"))
+            .unwrap_or(true)
+    );
     let fav_artists = res["artists"].as_array().unwrap();
     assert_eq!(fav_artists.len(), 1);
     assert_eq!(fav_artists[0]["id"], artist_id);

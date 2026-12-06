@@ -19,15 +19,15 @@
 use std::collections::HashMap;
 
 use axum::{
+    Json, Router,
     extract::{Query, State},
     routing::get,
-    Json, Router,
 };
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use auris_core::{BrowseEntry, PlayStatus, Track};
 
-use crate::{offload_io, ApiResult, AppState};
+use crate::{ApiResult, AppState, offload_io};
 
 /// Waits until the engine state satisfies `pred` (playback starts
 /// asynchronously: without waiting, a client reading the response right away would
@@ -213,7 +213,7 @@ async fn commands(
         other => {
             return Err(crate::ApiError(auris_core::AurisError::other(format!(
                 "commande v1 inconnue: {other}"
-            ))))
+            ))));
         }
     };
     let st = match target {
@@ -392,42 +392,44 @@ async fn search(
         out["tracks"] = json!(res.tracks.items.iter().map(track_v1).collect::<Vec<_>>());
     }
     if include("albums") {
-        out["albums"] =
-            json!(res.albums.items.iter().map(|a| json!({
+        out["albums"] = json!(res.albums.items.iter().map(|a| json!({
             "type": "album", "title": a.title, "artist": a.artist, "uri": a.id,
             "albumart": a.cover_track_id.as_ref().map(|c| format!("/api/library/cover/{c}")),
         })).collect::<Vec<_>>());
     }
     if include("artists") {
-        out["artists"] = json!(res
-            .artists
-            .items
-            .iter()
-            .map(|a| json!({
-                "type": "artist", "title": a.name, "uri": a.id,
-            }))
-            .collect::<Vec<_>>());
+        out["artists"] = json!(
+            res.artists
+                .items
+                .iter()
+                .map(|a| json!({
+                    "type": "artist", "title": a.name, "uri": a.id,
+                }))
+                .collect::<Vec<_>>()
+        );
     }
     if include("playlists") {
-        out["playlists"] = json!(res
-            .playlists
-            .items
-            .iter()
-            .map(|p| json!({
-                "type": "playlist", "title": p.name, "uri": p.id,
-            }))
-            .collect::<Vec<_>>());
+        out["playlists"] = json!(
+            res.playlists
+                .items
+                .iter()
+                .map(|p| json!({
+                    "type": "playlist", "title": p.name, "uri": p.id,
+                }))
+                .collect::<Vec<_>>()
+        );
     }
     if include("sources") {
-        out["sources"] = json!(res
-            .sources
-            .items
-            .iter()
-            .map(|e| json!({
-                "type": if e.is_dir { "folder" } else { "song" },
-                "title": e.name, "uri": e.uri, "service": "auris",
-            }))
-            .collect::<Vec<_>>());
+        out["sources"] = json!(
+            res.sources
+                .items
+                .iter()
+                .map(|e| json!({
+                    "type": if e.is_dir { "folder" } else { "song" },
+                    "title": e.name, "uri": e.uri, "service": "auris",
+                }))
+                .collect::<Vec<_>>()
+        );
     }
     Ok(Json(out))
 }

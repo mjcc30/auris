@@ -11,7 +11,7 @@ use auris_core::{
     ShareLink, SkipEntry, SmartField, SmartOp, SmartRule, SmartRules, SmartSort, Source, Track,
 };
 use auris_player::probe_meta_with_path;
-use auris_sources::{make_uri, SourcesManager};
+use auris_sources::{SourcesManager, make_uri};
 
 /// Status of an ongoing scan (exposed to the UI).
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, Default)]
@@ -258,10 +258,10 @@ impl Library {
     pub fn tracks(&self) -> Vec<Track> {
         {
             let m = self.memo.lock().unwrap();
-            if let Some((at, v)) = &m.tracks {
-                if at.elapsed() < TTL_TRACKS {
-                    return v.as_ref().clone();
-                }
+            if let Some((at, v)) = &m.tracks
+                && at.elapsed() < TTL_TRACKS
+            {
+                return v.as_ref().clone();
             }
         }
         let tree = self.tree(TREE_TRACKS);
@@ -481,10 +481,10 @@ impl Library {
     pub fn albums(&self) -> Vec<Album> {
         {
             let m = self.memo.lock().unwrap();
-            if let Some((at, v)) = &m.albums {
-                if at.elapsed() < TTL_ALBUMS {
-                    return v.as_ref().clone();
-                }
+            if let Some((at, v)) = &m.albums
+                && at.elapsed() < TTL_ALBUMS
+            {
+                return v.as_ref().clone();
             }
         }
         let tree = self.tree(TREE_ALBUMS);
@@ -518,10 +518,10 @@ impl Library {
     pub fn artists(&self) -> Vec<Artist> {
         {
             let m = self.memo.lock().unwrap();
-            if let Some((at, v)) = &m.artists {
-                if at.elapsed() < TTL_ARTISTS {
-                    return v.as_ref().clone();
-                }
+            if let Some((at, v)) = &m.artists
+                && at.elapsed() < TTL_ARTISTS
+            {
+                return v.as_ref().clone();
             }
         }
         let tree = self.tree(TREE_ARTISTS);
@@ -597,10 +597,10 @@ impl Library {
     pub fn genres(&self) -> Vec<GenreFacet> {
         {
             let m = self.memo.lock().unwrap();
-            if let Some((at, v)) = &m.genres {
-                if at.elapsed() < TTL_FACETS {
-                    return v.as_ref().clone();
-                }
+            if let Some((at, v)) = &m.genres
+                && at.elapsed() < TTL_FACETS
+            {
+                return v.as_ref().clone();
             }
         }
         let out = self.genres_uncached();
@@ -650,10 +650,10 @@ impl Library {
     pub fn decades(&self) -> Vec<DecadeFacet> {
         {
             let m = self.memo.lock().unwrap();
-            if let Some((at, v)) = &m.decades {
-                if at.elapsed() < TTL_FACETS {
-                    return v.as_ref().clone();
-                }
+            if let Some((at, v)) = &m.decades
+                && at.elapsed() < TTL_FACETS
+            {
+                return v.as_ref().clone();
             }
         }
         let out = self.decades_uncached();
@@ -866,10 +866,10 @@ impl Library {
         if let Some(r) = rules {
             p.rules = r;
         }
-        if let Some(ids) = track_ids {
-            if p.rules.is_none() {
-                p.track_ids = ids;
-            }
+        if let Some(ids) = track_ids
+            && p.rules.is_none()
+        {
+            p.track_ids = ids;
         }
         self.tree(TREE_PLAYLISTS)
             .insert(p.id.as_bytes(), enc(&p)?)
@@ -1345,11 +1345,7 @@ fn smart_sort(out: &mut [Track], s: &SmartSort) {
         let ord = smart_key(a, s.field)
             .partial_cmp(&smart_key(b, s.field))
             .unwrap_or(std::cmp::Ordering::Equal);
-        if s.desc {
-            ord.reverse()
-        } else {
-            ord
-        }
+        if s.desc { ord.reverse() } else { ord }
     });
 }
 
@@ -1635,11 +1631,11 @@ pub fn purge_source(db: &sled::Db, source_id: &str) -> Result<usize> {
     let mut ids: Vec<String> = Vec::new();
     let mut uris: Vec<Vec<u8>> = Vec::new();
     for (_, v) in tracks.iter().flatten() {
-        if let Ok(t) = dec::<Track>(&v) {
-            if t.source_id == source_id {
-                ids.push(t.id.clone());
-                uris.push(t.uri.clone().into_bytes());
-            }
+        if let Ok(t) = dec::<Track>(&v)
+            && t.source_id == source_id
+        {
+            ids.push(t.id.clone());
+            uris.push(t.uri.clone().into_bytes());
         }
     }
     let n = ids.len();

@@ -18,8 +18,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use auris_core::{AurisError, Track};
-use axum::extract::{Path as AxumPath, State};
 use axum::Json;
+use axum::extract::{Path as AxumPath, State};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::Notify;
@@ -635,16 +635,16 @@ pub async fn delete_job(
     State(s): State<AppState>,
     AxumPath(id): AxumPath<String>,
 ) -> ApiResult<Json<Value>> {
-    if let Some(j) = s.downloads.list().into_iter().find(|j| j.id == id) {
-        if let Some(root) = local_downloads_root(&s) {
-            if let Some(part) = safe_join(&root, &format!(".{id}.part")) {
-                let _ = std::fs::remove_file(part);
-            }
-            if j.status == JobStatus::Done {
-                if let Some(f) = safe_join(&root, &j.file_name) {
-                    let _ = std::fs::remove_file(f);
-                }
-            }
+    if let Some(j) = s.downloads.list().into_iter().find(|j| j.id == id)
+        && let Some(root) = local_downloads_root(&s)
+    {
+        if let Some(part) = safe_join(&root, &format!(".{id}.part")) {
+            let _ = std::fs::remove_file(part);
+        }
+        if j.status == JobStatus::Done
+            && let Some(f) = safe_join(&root, &j.file_name)
+        {
+            let _ = std::fs::remove_file(f);
         }
     }
     s.downloads.remove(&id)?;

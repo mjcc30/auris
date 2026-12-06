@@ -138,7 +138,7 @@ pub fn parse_callback(target: &str) -> Result<CallbackParams> {
             "error" => {
                 return Err(AurisError::other(format!(
                     "oauth: le fournisseur a refusé l'autorisation ({v})"
-                )))
+                )));
             }
             _ => {}
         }

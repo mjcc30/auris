@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 use axum::{
     body::Bytes,
     extract::{FromRequestParts, Query, State},
-    http::{header, StatusCode},
+    http::{StatusCode, header},
     response::{IntoResponse, Response},
 };
 
@@ -270,10 +270,10 @@ fn handle_sio_packet(s: &AppState, sid: &str, packet: &str) {
         }
         "1" => s.socketio.close(sid),
         "2" => {
-            if let Ok(arr) = serde_json::from_str::<Vec<serde_json::Value>>(rest) {
-                if let Some(name) = arr.first().and_then(|v| v.as_str()) {
-                    dispatch(s, sid, name, &arr[1..]);
-                }
+            if let Ok(arr) = serde_json::from_str::<Vec<serde_json::Value>>(rest)
+                && let Some(name) = arr.first().and_then(|v| v.as_str())
+            {
+                dispatch(s, sid, name, &arr[1..]);
             }
         }
         _ => {}
@@ -367,10 +367,9 @@ fn dispatch(s: &AppState, sid: &str, name: &str, args: &[serde_json::Value]) {
             if let Some(uri) = args
                 .first()
                 .and_then(|a| a.get("uri").and_then(|u| u.as_str()))
+                && let Some(t) = s.library.get_by_uri(uri)
             {
-                if let Some(t) = s.library.get_by_uri(uri) {
-                    e.enqueue(t);
-                }
+                e.enqueue(t);
             }
         }
         _ => tracing::debug!("socket.io: événement ignoré: {name}"),

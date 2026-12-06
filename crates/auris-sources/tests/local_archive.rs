@@ -3,8 +3,8 @@
 
 use std::io::{Cursor, Read, Write};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use auris_core::Source;
 use auris_sources::local::LocalSource;
@@ -178,10 +178,11 @@ async fn manager_extract_archive_writes_files_next_to_the_zip() {
     assert_eq!(t, report.bytes);
 
     // not an archive -> error
-    assert!(mgr
-        .extract_archive("src://t/loose.wav", Arc::new(|_, _| {}))
-        .await
-        .is_err());
+    assert!(
+        mgr.extract_archive("src://t/loose.wav", Arc::new(|_, _| {}))
+            .await
+            .is_err()
+    );
 
     std::fs::remove_dir_all(&root).ok();
 }

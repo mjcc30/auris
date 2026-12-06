@@ -21,10 +21,10 @@ pub mod usb;
 pub mod youtube;
 pub mod ziparch;
 
-pub use live::{open_live, radio_title, LiveStream};
+pub use live::{LiveStream, open_live, radio_title};
 pub use manager::SourcesManager;
 pub use transfer::CopyReport;
-pub use usb::{discover_removable, MountInfo};
+pub use usb::{MountInfo, discover_removable};
 
 use async_trait::async_trait;
 use auris_core::{AurisError, BrowseEntry, Result};
@@ -65,12 +65,13 @@ pub fn percent_decode(s: &str) -> String {
     while i < b.len() {
         // work on bytes: a '%' followed by a UTF-8 continuation byte
         // must not panic (do not slice the &str here)
-        if b[i] == b'%' && i + 2 < b.len() {
-            if let (Some(h), Some(l)) = (hex_val(b[i + 1]), hex_val(b[i + 2])) {
-                out.push(h * 16 + l);
-                i += 3;
-                continue;
-            }
+        if b[i] == b'%'
+            && i + 2 < b.len()
+            && let (Some(h), Some(l)) = (hex_val(b[i + 1]), hex_val(b[i + 2]))
+        {
+            out.push(h * 16 + l);
+            i += 3;
+            continue;
         }
         out.push(b[i]);
         i += 1;

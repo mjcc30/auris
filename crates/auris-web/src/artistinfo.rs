@@ -15,14 +15,14 @@ use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
 use axum::{
-    extract::{Path, State},
     Json,
+    extract::{Path, State},
 };
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use auris_core::AurisError;
 
-use crate::{lastfm, ApiResult, AppState};
+use crate::{ApiResult, AppState, lastfm};
 
 const TTL_SECS: i64 = 600;
 /// Number of CAA covers offered in the gallery.
@@ -53,10 +53,10 @@ pub async fn get_artist_info(
         .ok_or_else(|| AurisError::ArtistNotFound(artist_id.clone()))?;
     let key = norm(&artist.name);
     let now = chrono::Utc::now().timestamp();
-    if let Some((ts, v)) = cache().lock().unwrap().get(&key) {
-        if now - *ts < TTL_SECS {
-            return Ok(Json(v.clone()));
-        }
+    if let Some((ts, v)) = cache().lock().unwrap().get(&key)
+        && now - *ts < TTL_SECS
+    {
+        return Ok(Json(v.clone()));
     }
 
     let mut info = json!({
@@ -84,26 +84,26 @@ pub async fn get_artist_info(
         };
         if let Some((mbid, _score)) = pick_artist(&search, &artist.name) {
             info["mbid"] = json!(mbid);
-            if let Ok(fiche) = mb.client.artist(&mbid).await {
-                if !fiche.is_null() {
-                    let sum = summarize_artist(&fiche);
-                    // dominant tag -> similar artists
-                    if let Some(tag) = sum
-                        .get("tags")
-                        .and_then(|t| t.get(0))
-                        .and_then(|t| t.get("name"))
-                        .and_then(|n| n.as_str())
-                        .map(str::to_string)
-                    {
-                        match mb.client.artists_by_tag(&tag).await {
-                            Ok(v) => {
-                                info["similar"] = json!(summarize_similar(&v, &artist.name));
-                            }
-                            Err(e) => tracing::warn!("musicbrainz artists_by_tag: {e}"),
+            if let Ok(fiche) = mb.client.artist(&mbid).await
+                && !fiche.is_null()
+            {
+                let sum = summarize_artist(&fiche);
+                // dominant tag -> similar artists
+                if let Some(tag) = sum
+                    .get("tags")
+                    .and_then(|t| t.get(0))
+                    .and_then(|t| t.get("name"))
+                    .and_then(|n| n.as_str())
+                    .map(str::to_string)
+                {
+                    match mb.client.artists_by_tag(&tag).await {
+                        Ok(v) => {
+                            info["similar"] = json!(summarize_similar(&v, &artist.name));
                         }
+                        Err(e) => tracing::warn!("musicbrainz artists_by_tag: {e}"),
                     }
-                    info["mb"] = sum;
                 }
+                info["mb"] = sum;
             }
             if let Ok(rgs) = mb.client.release_groups(&mbid).await {
                 info["discography"] = json!(summarize_release_groups(&rgs));
@@ -165,26 +165,26 @@ async fn wikipedia_summary(s: &AppState, name: &str) -> Option<(String, Option<S
     let enc = lastfm::urlencode(name);
     for lang in ["fr", "en"] {
         let url = format!("https://{lang}.wikipedia.org/api/rest_v1/page/summary/{enc}");
-        if let Some(body) = crate::http_get_async(s, &url).await {
-            if let Ok(v) = serde_json::from_str::<Value>(&body) {
-                let text = v
-                    .get("extract")
-                    .and_then(|x| x.as_str())
-                    .filter(|x| !x.trim().is_empty())
-                    .map(str::to_string);
-                let img = v
-                    .get("originalimage")
-                    .and_then(|o| o.get("source"))
-                    .and_then(|x| x.as_str())
-                    .or_else(|| {
-                        v.get("thumbnail")
-                            .and_then(|t| t.get("source"))
-                            .and_then(|x| x.as_str())
-                    })
-                    .map(str::to_string);
-                if let Some(t) = text {
-                    return Some((t, img));
-                }
+        if let Some(body) = crate::http_get_async(s, &url).await
+            && let Ok(v) = serde_json::from_str::<Value>(&body)
+        {
+            let text = v
+                .get("extract")
+                .and_then(|x| x.as_str())
+                .filter(|x| !x.trim().is_empty())
+                .map(str::to_string);
+            let img = v
+                .get("originalimage")
+                .and_then(|o| o.get("source"))
+                .and_then(|x| x.as_str())
+                .or_else(|| {
+                    v.get("thumbnail")
+                        .and_then(|t| t.get("source"))
+                        .and_then(|x| x.as_str())
+                })
+                .map(str::to_string);
+            if let Some(t) = text {
+                return Some((t, img));
             }
         }
     }

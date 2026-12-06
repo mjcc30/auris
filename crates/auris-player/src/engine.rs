@@ -2,8 +2,8 @@
 //! bridge to the cpal output via a ring buffer, and position clock.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
-use std::sync::{mpsc, Arc, Mutex, RwLock};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, RwLock, mpsc};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -16,11 +16,11 @@ use ringbuf::traits::{Observer, Producer};
 use tokio::sync::broadcast;
 
 use crate::camilla::{self, OutputChoice};
-use crate::decoder::{open_decoder_with_path, Chunk, Decoder, OutputSpec, TrackMeta};
+use crate::decoder::{Chunk, Decoder, OutputSpec, TrackMeta, open_decoder_with_path};
 use crate::eq::{EqBandParams, EqConfig};
 use crate::karaoke::KaraokeCfg;
-use crate::mixer::{spawn_mixer, MixerCmd, MixerHandle};
-use crate::output::{make_ring, AudioOutput, Cons, Prod};
+use crate::mixer::{MixerCmd, MixerHandle, spawn_mixer};
+use crate::output::{AudioOutput, Cons, Prod, make_ring};
 use crate::queue;
 
 const RING_CHUNKS: usize = 96;
@@ -241,7 +241,7 @@ fn flush_hold(
     stretch: &mut Option<crate::automix::WsolaStream>,
     prod: &mut Prod,
     cmd_rx: &mpsc::Receiver<WorkerCmd>,
-    gen: &Arc<AtomicU64>,
+    generation: &Arc<AtomicU64>,
 ) {
     for chunk in hold.drain(..) {
         let chunk = match (stretch.as_mut(), chunk.data) {
@@ -252,12 +252,12 @@ fn flush_hold(
                     continue;
                 }
                 Chunk {
-                    gen: gen.load(Ordering::SeqCst),
+                    generation: generation.load(Ordering::SeqCst),
                     data: crate::decoder::ChunkData::F32(out),
                 }
             }
             (_, data) => Chunk {
-                gen: gen.load(Ordering::SeqCst),
+                generation: generation.load(Ordering::SeqCst),
                 data,
             },
         };
@@ -270,7 +270,7 @@ fn flush_hold(
 fn spawn_worker(
     sources: Arc<SourcesManager>,
     uri: String,
-    gen: Arc<AtomicU64>,
+    generation: Arc<AtomicU64>,
 ) -> (
     mpsc::Receiver<WorkerMsg>,
     mpsc::Sender<WorkerCmd>,
@@ -379,22 +379,28 @@ fn spawn_worker(
                                     Ok(None) => {}
                                     Err(()) => return,
                                 }
-                                flush_hold(&mut hold, &mut stretch, &mut prod, &cmd_rx, &gen);
+                                flush_hold(
+                                    &mut hold,
+                                    &mut stretch,
+                                    &mut prod,
+                                    &cmd_rx,
+                                    &generation,
+                                );
                             }
                         }
                     }
                     pushed_frames += data.frames(spec.channels as usize);
-                    if gain != 1.0 {
-                        if let crate::decoder::ChunkData::F32(v) = &mut data {
-                            for s in v.iter_mut() {
-                                *s *= gain;
-                            }
+                    if gain != 1.0
+                        && let crate::decoder::ChunkData::F32(v) = &mut data
+                    {
+                        for s in v.iter_mut() {
+                            *s *= gain;
                         }
                     }
                     if automix && !bpm_sent {
                         // hold: nothing is pushed before the BPM + tempo_ratio
                         hold.push(Chunk {
-                            gen: gen.load(Ordering::SeqCst),
+                            generation: generation.load(Ordering::SeqCst),
                             data,
                         });
                         continue;
@@ -407,12 +413,12 @@ fn spawn_worker(
                                 continue;
                             }
                             Chunk {
-                                gen: gen.load(Ordering::SeqCst),
+                                generation: generation.load(Ordering::SeqCst),
                                 data: crate::decoder::ChunkData::F32(out),
                             }
                         }
                         (_, data) => Chunk {
-                            gen: gen.load(Ordering::SeqCst),
+                            generation: generation.load(Ordering::SeqCst),
                             data,
                         },
                     };
@@ -437,7 +443,7 @@ fn spawn_worker(
                                 Ok(None) => {}
                                 Err(()) => return,
                             }
-                            flush_hold(&mut hold, &mut stretch, &mut prod, &cmd_rx, &gen);
+                            flush_hold(&mut hold, &mut stretch, &mut prod, &cmd_rx, &generation);
                         }
                     }
                     // drains the stretcher (silence pad) to flush the OLA queue
@@ -451,7 +457,7 @@ fn spawn_worker(
                             if !push_blocking(
                                 &mut prod,
                                 Chunk {
-                                    gen: gen.load(Ordering::SeqCst),
+                                    generation: generation.load(Ordering::SeqCst),
                                     data: crate::decoder::ChunkData::F32(out),
                                 },
                                 &cmd_rx,
@@ -508,7 +514,7 @@ struct Engine {
     vol_mode: Arc<AtomicU8>,
     muted: Arc<AtomicBool>,
     frames_out: Arc<AtomicU64>,
-    gen: Arc<AtomicU64>,
+    generation: Arc<AtomicU64>,
     cur_rate: Arc<AtomicU64>,
     output: Option<AudioOutput>,
     device_name: Option<String>,
@@ -580,7 +586,7 @@ impl Engine {
     }
 
     fn start_track(&mut self, uri: String, seek_after: Option<f64>) {
-        self.gen.fetch_add(1, Ordering::SeqCst);
+        self.generation.fetch_add(1, Ordering::SeqCst);
         self.frames_out.store(0, Ordering::SeqCst);
         self.seek_after_ready = seek_after;
         self.pending_uri = Some(uri.clone());
@@ -606,7 +612,8 @@ impl Engine {
             .as_ref()
             .and_then(|f| f(&uri))
             .unwrap_or(1.0);
-        let (msg_rx, cmd_tx, join) = spawn_worker(self.sources.clone(), uri, self.gen.clone());
+        let (msg_rx, cmd_tx, join) =
+            spawn_worker(self.sources.clone(), uri, self.generation.clone());
         // DSP delegated to CamillaDSP (#82): no internal loudness gain (CamillaDSP handles the level)
         let gain = if self.dsp_external.load(Ordering::SeqCst) {
             1.0
@@ -635,7 +642,7 @@ impl Engine {
         if let Some(o) = &mut self.output {
             o.stop();
         }
-        self.gen.fetch_add(1, Ordering::SeqCst);
+        self.generation.fetch_add(1, Ordering::SeqCst);
         self.frames_out.store(0, Ordering::SeqCst);
         let mut st = self.state.write().unwrap();
         st.status = PlayStatus::Stopped;
@@ -661,10 +668,10 @@ impl Engine {
             return;
         }
         let now = std::time::Instant::now();
-        if let Some(t) = self.exclusive_recover_at {
-            if now.duration_since(t) < Duration::from_secs(5) {
-                return;
-            }
+        if let Some(t) = self.exclusive_recover_at
+            && now.duration_since(t) < Duration::from_secs(5)
+        {
+            return;
         }
         self.exclusive_recover_at = Some(now);
         let (status, pos, uri) = {
@@ -716,10 +723,10 @@ impl Engine {
                 }
             }
         }
-        if status == PlayStatus::Playing {
-            if let Some(uri) = uri {
-                self.start_track(uri, Some(pos));
-            }
+        if status == PlayStatus::Playing
+            && let Some(uri) = uri
+        {
+            self.start_track(uri, Some(pos));
         }
     }
 
@@ -927,9 +934,9 @@ impl Engine {
                         .cmd_tx
                         .send(MixerCmd::SetCount((secs * rate as f64) as u64));
                 }
-                // generation bump: the chunks still buffered (old gen)
+                // generation bump: the chunks still buffered (old generation)
                 // are purged by the mixer and the callback
-                self.gen.fetch_add(1, Ordering::SeqCst);
+                self.generation.fetch_add(1, Ordering::SeqCst);
                 if let Some(w) = &self.worker {
                     let _ = w.cmd_tx.send(WorkerCmd::Seek(secs));
                 }
@@ -1167,23 +1174,23 @@ impl Engine {
             CamillaStatus::default()
         };
         // Select the requested profile when the instance is reachable.
-        if c.enabled && status.reachable {
-            if let Some(p) = c
+        if c.enabled
+            && status.reachable
+            && let Some(p) = c
                 .profile
                 .as_deref()
                 .map(str::trim)
                 .filter(|p| !p.is_empty())
-            {
-                match camilla::select_profile_blocking(c.ws_url.trim(), p) {
-                    Ok(()) => {
-                        self.publish_msg("info", &format!("CamillaDSP: profil « {p} » activé"));
-                        status.active_profile = Some(p.to_string());
-                    }
-                    Err(e) => self.publish_msg(
-                        "warning",
-                        &format!("CamillaDSP: profil « {p} » non appliqué: {e}"),
-                    ),
+        {
+            match camilla::select_profile_blocking(c.ws_url.trim(), p) {
+                Ok(()) => {
+                    self.publish_msg("info", &format!("CamillaDSP: profil « {p} » activé"));
+                    status.active_profile = Some(p.to_string());
                 }
+                Err(e) => self.publish_msg(
+                    "warning",
+                    &format!("CamillaDSP: profil « {p} » non appliqué: {e}"),
+                ),
             }
         }
         let reachable = status.reachable;
@@ -1365,8 +1372,11 @@ impl Engine {
                 }
                 // Bridge worker -> mixer -> callback: the mixer handles the crossfade
                 // to the next track in the same output ring.
-                let (mixer, cons_out) =
-                    spawn_mixer(self.gen.clone(), RING_CHUNKS, self.frames_out.clone());
+                let (mixer, cons_out) = spawn_mixer(
+                    self.generation.clone(),
+                    RING_CHUNKS,
+                    self.frames_out.clone(),
+                );
                 let _ = mixer.cmd_tx.send(MixerCmd::SetSource {
                     cons,
                     channels: spec.channels as usize,
@@ -1381,7 +1391,7 @@ impl Engine {
                         self.volume.clone(),
                         self.muted.clone(),
                         self.frames_out.clone(),
-                        self.gen.clone(),
+                        self.generation.clone(),
                         self.max_volume.clone(),
                         self.curve.clone(),
                         self.vol_mode.clone(),
@@ -1418,23 +1428,24 @@ impl Engine {
                             .as_ref()
                             .map(|o| o.has_device())
                             .unwrap_or(false);
-                    if local_device && !cur_name.is_empty() {
-                        if let Ok(mut o) = AudioOutput::new(None) {
-                            o.set_exclusive(self.exclusive.load(Ordering::SeqCst));
-                            let def = o.name().to_string();
-                            if def != cur_name {
-                                self.publish_msg(
-                                    "warning",
-                                    &format!(
-                                        "{msg} — bascule sur « {def} » (sortie par défaut de l'OS)"
-                                    ),
-                                );
-                                self.device_name = Some(def);
-                                self.output = Some(o);
-                                let seek = self.seek_after_ready;
-                                self.start_track(uri, seek);
-                                return;
-                            }
+                    if local_device
+                        && !cur_name.is_empty()
+                        && let Ok(mut o) = AudioOutput::new(None)
+                    {
+                        o.set_exclusive(self.exclusive.load(Ordering::SeqCst));
+                        let def = o.name().to_string();
+                        if def != cur_name {
+                            self.publish_msg(
+                                "warning",
+                                &format!(
+                                    "{msg} — bascule sur « {def} » (sortie par défaut de l'OS)"
+                                ),
+                            );
+                            self.device_name = Some(def);
+                            self.output = Some(o);
+                            let seek = self.seek_after_ready;
+                            self.start_track(uri, seek);
+                            return;
                         }
                     }
                     self.publish_msg("error", &msg);
@@ -1566,14 +1577,14 @@ impl Engine {
             .map(|t| t.uri.clone());
         let Some(uri) = uri else { return };
         // same format only: the crossfade does not resample
-        if let Some(cur) = self.cur_spec {
-            if cur.is_dsd_dop {
-                return;
-            }
+        if let Some(cur) = self.cur_spec
+            && cur.is_dsd_dop
+        {
+            return;
         }
         tracing::debug!("engine: préchargement piste suivante #{idx} ({uri})");
         let (msg_rx, cmd_tx, join) =
-            spawn_worker(self.sources.clone(), uri.clone(), self.gen.clone());
+            spawn_worker(self.sources.clone(), uri.clone(), self.generation.clone());
         let gain = self
             .loudness_lookup
             .read()
@@ -1726,10 +1737,10 @@ impl Engine {
                 self.promote_pending(p, spec, meta, duration, cons, xf_ms);
             }
             WorkerMsg::Bpm(bpm) => {
-                if let Some(p) = &self.pending_next {
-                    if let Some(b) = bpm {
-                        self.bpm.lock().unwrap().insert(p.uri.clone(), b);
-                    }
+                if let Some(p) = &self.pending_next
+                    && let Some(b) = bpm
+                {
+                    self.bpm.lock().unwrap().insert(p.uri.clone(), b);
                 }
                 if self
                     .pending_next
@@ -1774,7 +1785,7 @@ impl Engine {
             // already buffered in the output ring (end of A) stays valid.
             // The mixer distinguishes A and B via gen_a/gen_b; it is the bump at
             // seek (or at the next start_track) that will purge the old chunks.
-            let gen_cur = self.gen.load(Ordering::SeqCst);
+            let gen_cur = self.generation.load(Ordering::SeqCst);
             let gen_a = gen_cur;
             let gen_b = gen_cur;
             let rate = spec.rate.max(1);
@@ -1782,9 +1793,9 @@ impl Engine {
             let dur_a = self.state.read().unwrap().duration_secs;
             let start_at = ((dur_a * rate as f64).max(0.0) - xf_frames as f64).max(0.0) as u64;
             tracing::debug!(
-                    "engine: crossfade {xf_ms} ms vers #{} (start_at={start_at}, xf_frames={xf_frames})",
-                    p.index
-                );
+                "engine: crossfade {xf_ms} ms vers #{} (start_at={start_at}, xf_frames={xf_frames})",
+                p.index
+            );
             if let Some(m) = &self.mixer {
                 let _ = m.cmd_tx.send(MixerCmd::StartCrossfade {
                     cons_b: cons,
@@ -1921,7 +1932,7 @@ impl PlayerEngine {
         let vol_mode = Arc::new(AtomicU8::new(0)); // software by default
         let muted = Arc::new(AtomicBool::new(false));
         let frames_out = Arc::new(AtomicU64::new(0));
-        let gen = Arc::new(AtomicU64::new(0));
+        let generation = Arc::new(AtomicU64::new(0));
         let cur_rate = Arc::new(AtomicU64::new(44100));
         let (browser_tx, _) = broadcast::channel::<BrowserFrame>(128);
         let out_mode = Arc::new(AtomicU8::new(0));
@@ -1943,21 +1954,23 @@ impl PlayerEngine {
             let frames_out = frames_out.clone();
             let cur_rate = cur_rate.clone();
             let events = events.clone();
-            std::thread::spawn(move || loop {
-                std::thread::sleep(Duration::from_millis(500));
-                let rate = cur_rate.load(Ordering::SeqCst).max(1) as f64;
-                let pos = frames_out.load(Ordering::SeqCst) as f64 / rate;
-                let mut publish = false;
-                {
-                    let mut st = state.write().unwrap();
-                    if st.status == PlayStatus::Playing {
-                        st.position_secs = pos;
-                        publish = true;
+            std::thread::spawn(move || {
+                loop {
+                    std::thread::sleep(Duration::from_millis(500));
+                    let rate = cur_rate.load(Ordering::SeqCst).max(1) as f64;
+                    let pos = frames_out.load(Ordering::SeqCst) as f64 / rate;
+                    let mut publish = false;
+                    {
+                        let mut st = state.write().unwrap();
+                        if st.status == PlayStatus::Playing {
+                            st.position_secs = pos;
+                            publish = true;
+                        }
                     }
-                }
-                if publish {
-                    let st = state.read().unwrap().clone();
-                    let _ = events.send(WsEvent::state(&st));
+                    if publish {
+                        let st = state.read().unwrap().clone();
+                        let _ = events.send(WsEvent::state(&st));
+                    }
                 }
             });
         }
@@ -1973,7 +1986,7 @@ impl PlayerEngine {
             vol_mode,
             muted,
             frames_out,
-            gen,
+            generation,
             cur_rate,
             exclusive: exclusive.clone(),
             output: None,
@@ -2054,10 +2067,10 @@ impl PlayerEngine {
         let mut st = self.state.read().unwrap().clone();
         // On a live stream, we inject the current ICY title (StreamTitle) read
         // from the radio registry, updated in the background by the stream.
-        if st.is_live {
-            if let Some(c) = &st.current {
-                st.stream_title = auris_sources::radio_title(&c.uri);
-            }
+        if st.is_live
+            && let Some(c) = &st.current
+        {
+            st.stream_title = auris_sources::radio_title(&c.uri);
         }
         st
     }

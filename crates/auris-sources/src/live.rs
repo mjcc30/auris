@@ -42,11 +42,7 @@ pub fn parse_stream_title(meta: &[u8]) -> Option<String> {
     let rest = &s[start..];
     let end = rest.find('\'').unwrap_or(rest.len());
     let title = rest[..end].trim_end_matches('\0').trim().to_string();
-    if title.is_empty() {
-        None
-    } else {
-        Some(title)
-    }
+    if title.is_empty() { None } else { Some(title) }
 }
 
 /// Pure ICY state machine (testable without network): splits a raw stream into

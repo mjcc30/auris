@@ -14,14 +14,14 @@
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Mutex;
 
-use axum::{extract::State, Json};
+use axum::{Json, extract::State};
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use auris_core::{AurisError, PlayStatus, Track};
 use auris_library::Library;
 
-use crate::mix::{hash, score_track, split_genres, MixSeed};
+use crate::mix::{MixSeed, hash, score_track, split_genres};
 use crate::{ApiResult, AppState};
 
 /// A manual "next" before this fraction of the track counts as a skip.

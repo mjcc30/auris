@@ -5,12 +5,12 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use auris_core::{read_zip, FavKind, PinKind, ShareKind, Source, Track};
+use auris_core::{FavKind, PinKind, ShareKind, Source, Track, read_zip};
 use auris_library::Library;
 use auris_player::PlayerEngine;
 use auris_sources::SourcesManager;
 use auris_updater::{Updater, UpdaterConfig};
-use auris_web::{router, AppState};
+use auris_web::{AppState, router};
 
 fn unique_tmp(tag: &str) -> std::path::PathBuf {
     static SEQ: AtomicU64 = AtomicU64::new(0);
@@ -62,7 +62,7 @@ async fn spawn_server(tag: &str) -> (String, std::path::PathBuf, Arc<Library>) {
 
 /// Fake WebDAV mini-server: PUT then GET return the stored bytes.
 async fn spawn_fake_webdav() -> (String, Arc<Mutex<Vec<u8>>>) {
-    use axum::{body::Bytes, extract::Path, Router};
+    use axum::{Router, body::Bytes, extract::Path};
     let store: Arc<Mutex<Vec<u8>>> = Arc::new(Mutex::new(Vec::new()));
     let st = store.clone();
     let st_get = store.clone();
@@ -271,10 +271,12 @@ async fn backup_restore_via_webdav() {
         .json()
         .await
         .unwrap();
-    assert!(r["pushed"]
-        .as_str()
-        .unwrap()
-        .ends_with("/dav/test-backup.zip"));
+    assert!(
+        r["pushed"]
+            .as_str()
+            .unwrap()
+            .ends_with("/dav/test-backup.zip")
+    );
     assert!(r["bytes"].as_u64().unwrap() > 100);
     assert!(!store.lock().unwrap().is_empty());
 

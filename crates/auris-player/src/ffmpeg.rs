@@ -102,10 +102,10 @@ pub fn ffmpeg_path() -> Option<PathBuf> {
 }
 
 fn ffmpeg_path_opt() -> Option<PathBuf> {
-    if let Ok(p) = std::env::var("AURIS_FFMPEG") {
-        if !p.is_empty() {
-            return Some(PathBuf::from(p));
-        }
+    if let Ok(p) = std::env::var("AURIS_FFMPEG")
+        && !p.is_empty()
+    {
+        return Some(PathBuf::from(p));
     }
     find_in_path("ffmpeg")
 }
@@ -117,10 +117,10 @@ pub fn ffmpeg_disponible() -> bool {
 
 /// Path of `ffprobe`: env AURIS_FFPROBE, else next to ffmpeg, else PATH.
 pub fn ffprobe_path() -> Option<PathBuf> {
-    if let Ok(p) = std::env::var("AURIS_FFPROBE") {
-        if !p.is_empty() {
-            return Some(PathBuf::from(p));
-        }
+    if let Ok(p) = std::env::var("AURIS_FFPROBE")
+        && !p.is_empty()
+    {
+        return Some(PathBuf::from(p));
     }
     if let Some(f) = ffmpeg_path() {
         let name = if cfg!(windows) {
@@ -164,10 +164,10 @@ fn input_kind(src: &SharedReader) -> Input {
     if let Some(p) = src.local_path() {
         return Input::File(p.to_path_buf());
     }
-    if let Some(u) = src.source_url() {
-        if u.starts_with("http://") || u.starts_with("https://") {
-            return Input::Url(u.to_string());
-        }
+    if let Some(u) = src.source_url()
+        && (u.starts_with("http://") || u.starts_with("https://"))
+    {
+        return Input::Url(u.to_string());
     }
     Input::Pipe
 }
@@ -225,10 +225,11 @@ struct ProbeInfo {
 }
 
 fn bits_from_stream(st: &serde_json::Value) -> u8 {
-    if let Some(b) = st.get("bits_per_raw_sample").and_then(|v| v.as_u64()) {
-        if b > 0 && b <= 64 {
-            return b as u8;
-        }
+    if let Some(b) = st.get("bits_per_raw_sample").and_then(|v| v.as_u64())
+        && b > 0
+        && b <= 64
+    {
+        return b as u8;
     }
     match st.get("sample_fmt").and_then(|v| v.as_str()).unwrap_or("") {
         "u8" | "u8p" => 8,

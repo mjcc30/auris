@@ -86,11 +86,12 @@ pub fn tick(
         st.sleep_deadline = sleep_minutes.map(|m| now + i64::from(m) * 60);
         st.sleep_fired = false;
     }
-    if let Some(deadline) = st.sleep_deadline {
-        if !st.sleep_fired && now >= deadline {
-            st.sleep_fired = true;
-            events.push(Alarm::Sleep);
-        }
+    if let Some(deadline) = st.sleep_deadline
+        && !st.sleep_fired
+        && now >= deadline
+    {
+        st.sleep_fired = true;
+        events.push(Alarm::Sleep);
     }
 
     // --- daily wake-up at HH:MM local time ---

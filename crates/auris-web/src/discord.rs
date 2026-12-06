@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use auris_core::{DiscordSettings, PlayStatus, Track};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::AppState;
 
@@ -91,15 +91,15 @@ pub fn ipc_pipe_paths() -> Vec<PathBuf> {
     #[cfg(not(windows))]
     {
         let mut dirs: Vec<PathBuf> = Vec::new();
-        if let Ok(d) = std::env::var("XDG_RUNTIME_DIR") {
-            if !d.is_empty() {
-                dirs.push(PathBuf::from(d));
-            }
+        if let Ok(d) = std::env::var("XDG_RUNTIME_DIR")
+            && !d.is_empty()
+        {
+            dirs.push(PathBuf::from(d));
         }
-        if let Ok(d) = std::env::var("TMPDIR") {
-            if !d.is_empty() {
-                dirs.push(PathBuf::from(d));
-            }
+        if let Ok(d) = std::env::var("TMPDIR")
+            && !d.is_empty()
+        {
+            dirs.push(PathBuf::from(d));
         }
         dirs.push(PathBuf::from("/tmp"));
         let mut v = Vec::with_capacity(dirs.len() * 10);
@@ -171,10 +171,11 @@ pub fn build_activity(t: &Track, start_ts: i64) -> Value {
         state = clip(&format!("{} — {}", t.artist, t.album));
     }
     let mut timestamps = json!({ "start": start_ts });
-    if let Some(d) = t.duration_secs {
-        if d.is_finite() && d > 0.0 {
-            timestamps["end"] = json!(start_ts + d as i64);
-        }
+    if let Some(d) = t.duration_secs
+        && d.is_finite()
+        && d > 0.0
+    {
+        timestamps["end"] = json!(start_ts + d as i64);
     }
     json!({
         "details": details,
@@ -385,14 +386,20 @@ mod tests {
         // 10 sockets per candidate directory (XDG_RUNTIME_DIR, TMPDIR, /tmp…)
         assert!(!paths.is_empty());
         assert_eq!(paths.len() % 10, 0);
-        assert!(paths
-            .iter()
-            .all(|p| p.to_string_lossy().contains("discord-ipc-")));
-        assert!(paths
-            .iter()
-            .any(|p| p.to_string_lossy().contains("discord-ipc-0")));
-        assert!(paths
-            .iter()
-            .any(|p| p.to_string_lossy().contains("discord-ipc-9")));
+        assert!(
+            paths
+                .iter()
+                .all(|p| p.to_string_lossy().contains("discord-ipc-"))
+        );
+        assert!(
+            paths
+                .iter()
+                .any(|p| p.to_string_lossy().contains("discord-ipc-0"))
+        );
+        assert!(
+            paths
+                .iter()
+                .any(|p| p.to_string_lossy().contains("discord-ipc-9"))
+        );
     }
 }

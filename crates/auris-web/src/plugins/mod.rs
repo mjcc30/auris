@@ -5,17 +5,17 @@
 use std::sync::Arc;
 
 use axum::{
-    extract::{Path, Query, State},
     Json,
+    extract::{Path, Query, State},
 };
 use serde::{Deserialize, Serialize};
 
 use auris_plugins::{
-    catalog::{reqwest_fetch, Catalog, CatalogManager, HttpFetch, MAX_ASSET_BYTES},
     PluginHost, PluginInfo,
+    catalog::{Catalog, CatalogManager, HttpFetch, MAX_ASSET_BYTES, reqwest_fetch},
 };
 
-use crate::{offload_io, ApiResult, AppState};
+use crate::{ApiResult, AppState, offload_io};
 
 fn host(s: &AppState) -> Arc<PluginHost> {
     s.plugins.clone()

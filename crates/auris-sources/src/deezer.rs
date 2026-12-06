@@ -10,7 +10,7 @@ use async_trait::async_trait;
 use auris_core::{AurisError, BrowseEntry, Result, Source, SourceKind};
 use serde_json::Value;
 
-use crate::{http::HttpSource, make_uri, SeekRead, SourceBackend};
+use crate::{SeekRead, SourceBackend, http::HttpSource, make_uri};
 
 const API: &str = "https://api.deezer.com";
 

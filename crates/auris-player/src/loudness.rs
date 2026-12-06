@@ -201,7 +201,7 @@ pub fn gain_for_target(lufs: f64, target_lufs: f64) -> f32 {
 /// Analyzes the integrated loudness of a local file by decoding it entirely
 /// (background task — meant for a library scan, not real time).
 pub fn analyze_file(path: &std::path::Path) -> auris_core::Result<f64> {
-    use crate::decoder::{open_decoder_with_path, ChunkData, TrackMeta};
+    use crate::decoder::{ChunkData, TrackMeta, open_decoder_with_path};
     let ext = path
         .extension()
         .map(|e| e.to_string_lossy().into_owned())

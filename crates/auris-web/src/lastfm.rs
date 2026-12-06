@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use auris_core::{LastfmSettings, MusicBrainzSettings, PlayStatus, Track};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::AppState;
 
@@ -445,10 +445,10 @@ impl MbCache {
     /// artist+title, otherwise `null`. Result cached 10 min.
     pub async fn ficha(&self, t: &Track) -> Value {
         let now = chrono::Utc::now().timestamp();
-        if let Some((ts, v)) = self.map.lock().unwrap().get(&t.id) {
-            if now - *ts < MB_CACHE_TTL_SECS {
-                return v.clone();
-            }
+        if let Some((ts, v)) = self.map.lock().unwrap().get(&t.id)
+            && now - *ts < MB_CACHE_TTL_SECS
+        {
+            return v.clone();
         }
         let raw = if let Some(mbid) = &t.mb_track_id {
             match self.client.recording(mbid).await {
@@ -533,42 +533,37 @@ pub fn spawn_scrobbler(state: AppState) {
                     // same track: scrobble at the threshold, once per service
                     let need_lf = lf_ready && !c.scrobbled;
                     let need_lb = lb_ready && !c.lb_done;
-                    if let Some(thr) = t.duration_secs.and_then(scrobble_threshold) {
-                        if st.position_secs >= thr {
-                            let ts =
-                                chrono::Utc::now().timestamp() - st.position_secs.round() as i64;
-                            if need_lf {
-                                let client = LastfmClient::new(lf_cfg.clone());
-                                match client.scrobble(&t, ts).await {
-                                    Ok(_) => {
-                                        tracing::info!(
-                                            "lastfm scrobble: {} — {}",
-                                            t.artist,
-                                            t.title
-                                        )
-                                    }
-                                    Err(e) => tracing::warn!("lastfm scrobble: {e}"),
+                    if let Some(thr) = t.duration_secs.and_then(scrobble_threshold)
+                        && st.position_secs >= thr
+                    {
+                        let ts = chrono::Utc::now().timestamp() - st.position_secs.round() as i64;
+                        if need_lf {
+                            let client = LastfmClient::new(lf_cfg.clone());
+                            match client.scrobble(&t, ts).await {
+                                Ok(_) => {
+                                    tracing::info!("lastfm scrobble: {} — {}", t.artist, t.title)
                                 }
+                                Err(e) => tracing::warn!("lastfm scrobble: {e}"),
                             }
-                            if need_lb {
-                                let client = crate::listenbrainz::ListenBrainzClient::new(&lb_cfg);
-                                match client.submit_listen(&t, ts).await {
-                                    Ok(_) => {
-                                        tracing::info!(
-                                            "listenbrainz listen: {} — {}",
-                                            t.artist,
-                                            t.title
-                                        )
-                                    }
-                                    Err(e) => tracing::warn!("listenbrainz listen: {e}"),
+                        }
+                        if need_lb {
+                            let client = crate::listenbrainz::ListenBrainzClient::new(&lb_cfg);
+                            match client.submit_listen(&t, ts).await {
+                                Ok(_) => {
+                                    tracing::info!(
+                                        "listenbrainz listen: {} — {}",
+                                        t.artist,
+                                        t.title
+                                    )
                                 }
+                                Err(e) => tracing::warn!("listenbrainz listen: {e}"),
                             }
-                            if let Some(c) = &mut current {
-                                if c.track_id == t.id {
-                                    c.scrobbled = true;
-                                    c.lb_done = true;
-                                }
-                            }
+                        }
+                        if let Some(c) = &mut current
+                            && c.track_id == t.id
+                        {
+                            c.scrobbled = true;
+                            c.lb_done = true;
                         }
                     }
                 }

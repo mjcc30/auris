@@ -97,11 +97,7 @@ pub fn parse_hhmm(s: &str) -> Option<(u8, u8)> {
     }
     let h: u8 = hs.parse().ok()?;
     let m: u8 = ms.parse().ok()?;
-    if h < 24 && m < 60 {
-        Some((h, m))
-    } else {
-        None
-    }
+    if h < 24 && m < 60 { Some((h, m)) } else { None }
 }
 
 /// Playback settings.
@@ -667,17 +663,17 @@ impl Settings {
                 return Err("access_token doit faire entre 6 et 128 caractères".into());
             }
         }
-        if let Some(m) = self.playback.sleep_timer {
-            if m == 0 || m > 480 {
-                return Err("sleep_timer doit être entre 1 et 480 minutes".into());
-            }
+        if let Some(m) = self.playback.sleep_timer
+            && (m == 0 || m > 480)
+        {
+            return Err("sleep_timer doit être entre 1 et 480 minutes".into());
         }
-        if let Some(w) = &self.playback.wake_time {
-            if parse_hhmm(w).is_none() {
-                return Err(format!(
-                    "wake_time doit être au format HH:MM 24 h (reçu: `{w}`)"
-                ));
-            }
+        if let Some(w) = &self.playback.wake_time
+            && parse_hhmm(w).is_none()
+        {
+            return Err(format!(
+                "wake_time doit être au format HH:MM 24 h (reçu: `{w}`)"
+            ));
         }
         let eq = &self.playback.eq;
         if eq.bands.len() > 32 {

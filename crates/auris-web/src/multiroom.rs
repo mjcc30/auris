@@ -16,9 +16,9 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use axum::{
+    Json,
     extract::{Path, State},
     response::IntoResponse,
-    Json,
 };
 use md5::{Digest, Md5};
 use serde::{Deserialize, Serialize};
@@ -346,10 +346,10 @@ fn beacon_loop(state: AppState) {
         }
         match sock.recv_from(&mut buf) {
             Ok((n, _)) => {
-                if let Ok(p) = serde_json::from_slice::<PeerInfo>(&buf[..n]) {
-                    if p.id != state.multiroom.self_id {
-                        state.multiroom.upsert_peer(p);
-                    }
+                if let Ok(p) = serde_json::from_slice::<PeerInfo>(&buf[..n])
+                    && p.id != state.multiroom.self_id
+                {
+                    state.multiroom.upsert_peer(p);
                 }
             }
             Err(e)
@@ -471,10 +471,10 @@ fn apply_receive(state: &AppState, r: Receive) {
                     }
                     None => {
                         state.engine.play_uri(uri);
-                        if let Some(pos) = r.position_secs {
-                            if pos > 0.0 {
-                                state.engine.seek(pos);
-                            }
+                        if let Some(pos) = r.position_secs
+                            && pos > 0.0
+                        {
+                            state.engine.seek(pos);
                         }
                     }
                 }
@@ -536,10 +536,10 @@ async fn broadcast(
     let mut ok: Vec<String> = Vec::new();
     let mut failed: Vec<String> = Vec::new();
     for member in &grp.members {
-        if let Some(only) = only_member {
-            if member != only {
-                continue;
-            }
+        if let Some(only) = only_member
+            && member != only
+        {
+            continue;
         }
         if member == &state.multiroom.self_id {
             let r = Receive {

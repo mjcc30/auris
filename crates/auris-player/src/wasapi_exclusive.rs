@@ -148,7 +148,7 @@ pub fn build_wfx(fmt: DeviceFormat, rate: u32, channels: u16) -> (Vec<u8>, usize
         b.extend_from_slice(&22u16.to_le_bytes()); // cbSize
         b.extend_from_slice(&valid_bits.to_le_bytes()); // wValidBitsPerSample
         b.extend_from_slice(&0x3u32.to_le_bytes()); // dwChannelMask (stereo)
-                                                    // SubFormat GUID little-endian: Data1, Data2, Data3, Data4
+        // SubFormat GUID little-endian: Data1, Data2, Data3, Data4
         b.extend_from_slice(&sub.unwrap_or(0).to_le_bytes());
         b.extend_from_slice(&0x0000u16.to_le_bytes());
         b.extend_from_slice(&0x0010u16.to_le_bytes());
@@ -218,25 +218,25 @@ impl Drop for ExclusiveStream {
 
 #[cfg(target_os = "windows")]
 mod imp {
-    use super::{build_wfx, candidates, DeviceFormat};
+    use super::{DeviceFormat, build_wfx, candidates};
     use crate::decoder::OutputSpec;
     use crate::eq::EqProcessor;
-    use crate::output::{compute_gain, render_samples, Cons, RenderParams, Stash, WriteOut};
-    use crate::wasapi_dop::{find_device_by_name, ComGuard};
+    use crate::output::{Cons, RenderParams, Stash, WriteOut, compute_gain, render_samples};
+    use crate::wasapi_dop::{ComGuard, find_device_by_name};
     use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::{mpsc, Arc};
+    use std::sync::{Arc, mpsc};
     use std::time::Duration;
-    use windows::core::GUID;
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT};
     use windows::Win32::Media::Audio::{
-        IAudioClient, IAudioRenderClient, AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_EXCLUSIVE,
-        AUDCLNT_STREAMFLAGS_EVENTCALLBACK, WAVEFORMATEX,
+        AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_EXCLUSIVE, AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
+        IAudioClient, IAudioRenderClient, WAVEFORMATEX,
     };
     use windows::Win32::System::Com::CLSCTX_ALL;
     use windows::Win32::System::Threading::{
         CreateEventW, WaitForMultipleObjects, WaitForSingleObject,
     };
+    use windows::core::GUID;
 
     /// Aligned buffer to cast to *const WAVEFORMATEX (align 4).
     #[repr(C, align(4))]
@@ -553,12 +553,12 @@ mod imp {
             Ok(h) => h,
             Err(e) => fail!(format!("CreateEventW(stop): {e}")),
         };
-        if let Some(ev) = event {
-            if let Err(e) = unsafe { client.SetEventHandle(ev) } {
-                let _ = unsafe { CloseHandle(ev) };
-                let _ = unsafe { CloseHandle(stop_ev) };
-                fail!(format!("SetEventHandle: {e}"));
-            }
+        if let Some(ev) = event
+            && let Err(e) = unsafe { client.SetEventHandle(ev) }
+        {
+            let _ = unsafe { CloseHandle(ev) };
+            let _ = unsafe { CloseHandle(stop_ev) };
+            fail!(format!("SetEventHandle: {e}"));
         }
         let render: IAudioRenderClient = match unsafe { client.GetService() } {
             Ok(r) => r,
@@ -867,7 +867,7 @@ mod imp {
                         &mut buf,
                         &mut stash,
                         &mut cons,
-                        &params.gen,
+                        &params.generation,
                         src_ch,
                         out_ch,
                         &params.eq,
@@ -1019,7 +1019,9 @@ mod tests {
         assert_eq!(u16::from_le_bytes([b[18], b[19]]), 24); // valid bits
         assert_eq!(
             &b[24..40],
-            &[1, 0, 0, 0, 0, 0, 0x10, 0, 0x80, 0, 0, 0xaa, 0, 0x38, 0x9b, 0x71]
+            &[
+                1, 0, 0, 0, 0, 0, 0x10, 0, 0x80, 0, 0, 0xaa, 0, 0x38, 0x9b, 0x71
+            ]
         ); // KSDATAFORMAT_SUBTYPE_PCM
     }
 

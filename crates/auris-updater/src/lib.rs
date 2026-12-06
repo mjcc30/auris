@@ -329,18 +329,20 @@ impl Updater {
             return;
         }
         let updater = self.clone();
-        std::thread::spawn(move || loop {
-            std::thread::sleep(Duration::from_secs(6 * 3600));
-            match updater.check() {
-                Ok(i) if i.update_available => {
-                    tracing::info!(
-                        "mise a jour disponible: {} -> {}",
-                        i.current_version,
-                        i.latest_version
-                    )
+        std::thread::spawn(move || {
+            loop {
+                std::thread::sleep(Duration::from_secs(6 * 3600));
+                match updater.check() {
+                    Ok(i) if i.update_available => {
+                        tracing::info!(
+                            "mise a jour disponible: {} -> {}",
+                            i.current_version,
+                            i.latest_version
+                        )
+                    }
+                    Ok(_) => {}
+                    Err(e) => tracing::warn!("check mise a jour: {e}"),
                 }
-                Ok(_) => {}
-                Err(e) => tracing::warn!("check mise a jour: {e}"),
             }
         });
     }

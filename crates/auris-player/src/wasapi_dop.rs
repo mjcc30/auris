@@ -200,26 +200,26 @@ mod imp {
 }
 
 #[cfg(target_os = "windows")]
-pub(crate) use imp::{find_device_by_name, ComGuard};
+pub(crate) use imp::{ComGuard, find_device_by_name};
 
 #[cfg(target_os = "windows")]
 mod imp {
-    use super::{dop_default_format_bytes, normalize, strip_card_prefix, MixFormat};
-    use windows::core::{Result, GUID};
+    use super::{MixFormat, dop_default_format_bytes, normalize, strip_card_prefix};
     use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
     use windows::Win32::Foundation::RPC_E_CHANGED_MODE;
     use windows::Win32::Media::Audio::{
-        eMultimedia, eRender, IAudioClient, IMMDevice, IMMDeviceCollection, IMMDeviceEnumerator,
-        MMDeviceEnumerator, PKEY_AudioEngine_DeviceFormat, DEVICE_STATE_ACTIVE, WAVEFORMATEX,
-        WAVEFORMATEXTENSIBLE,
+        DEVICE_STATE_ACTIVE, IAudioClient, IMMDevice, IMMDeviceCollection, IMMDeviceEnumerator,
+        MMDeviceEnumerator, PKEY_AudioEngine_DeviceFormat, WAVEFORMATEX, WAVEFORMATEXTENSIBLE,
+        eMultimedia, eRender,
     };
     use windows::Win32::System::Com::StructuredStorage::{InitPropVariantFromBuffer, PROPVARIANT};
     use windows::Win32::System::Com::{
-        CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL,
-        COINIT_MULTITHREADED, STGM_READ, STGM_READWRITE,
+        CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
+        CoUninitialize, STGM_READ, STGM_READWRITE,
     };
     use windows::Win32::System::Variant::VT_LPWSTR;
     use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
+    use windows::core::{GUID, Result};
 
     const SUBTYPE_IEEE_FLOAT: GUID = GUID::from_u128(0x0000_0003_0000_0010_8000_00aa_0038_9b71);
 
@@ -255,10 +255,10 @@ mod imp {
         let en = unsafe { enumerator()? };
         let coll: IMMDeviceCollection =
             unsafe { en.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)? };
-        let n = coll.GetCount()?;
+        let n = unsafe { coll.GetCount()? };
         let mut v = Vec::with_capacity(n as usize);
         for i in 0..n {
-            v.push(coll.Item(i)?);
+            v.push(unsafe { coll.Item(i)? });
         }
         Ok(v)
     }
@@ -267,17 +267,17 @@ mod imp {
         let Ok(store) = (unsafe { dev.OpenPropertyStore(STGM_READ) }) else {
             return String::new();
         };
-        let Ok(pv) = store.GetValue(&PKEY_Device_FriendlyName) else {
+        let Ok(pv) = (unsafe { store.GetValue(&PKEY_Device_FriendlyName) }) else {
             return String::new();
         };
         if pv.vt() != VT_LPWSTR {
             return String::new();
         }
-        let p = pv.Anonymous.Anonymous.Anonymous.pwszVal;
+        let p = unsafe { pv.Anonymous.Anonymous.Anonymous.pwszVal };
         if p.is_null() {
             String::new()
         } else {
-            p.to_string().unwrap_or_default()
+            unsafe { p.to_string() }.unwrap_or_default()
         }
     }
 
@@ -314,7 +314,7 @@ mod imp {
 
     unsafe fn mix_format_of(dev: &IMMDevice) -> Result<MixFormat> {
         let client: IAudioClient = unsafe { dev.Activate(CLSCTX_ALL, None)? };
-        let mix = client.GetMixFormat()?;
+        let mix = unsafe { client.GetMixFormat()? };
         let wf: &WAVEFORMATEX = unsafe { &*mix };
         let is_float = wf.wFormatTag == 3
             || (wf.wFormatTag == 0xFFFE
@@ -360,8 +360,8 @@ mod imp {
     /// engine is running, but requires admin rights on HKLM). Best-effort.
     unsafe fn write_default_format_registry(dev: &IMMDevice, blob: &[u8]) -> bool {
         use windows::Win32::System::Registry::{
-            RegCloseKey, RegCreateKeyExW, RegQueryValueExW, RegSetValueExW, HKEY_LOCAL_MACHINE,
-            KEY_WRITE, REG_BINARY, REG_OPTION_NON_VOLATILE,
+            HKEY_LOCAL_MACHINE, KEY_WRITE, REG_BINARY, REG_OPTION_NON_VOLATILE, RegCloseKey,
+            RegCreateKeyExW, RegQueryValueExW, RegSetValueExW,
         };
         const VALUE_NAME: &str = "{f19f064d-082c-4e27-bc73-6882a1bb8e4c},0";
         unsafe {
@@ -457,7 +457,7 @@ mod imp {
     /// (HKLM read allowed without admin).
     pub fn device_default_format(device_name: Option<&str>) -> Option<MixFormat> {
         use windows::Win32::System::Registry::{
-            RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY_LOCAL_MACHINE, KEY_READ,
+            HKEY_LOCAL_MACHINE, KEY_READ, RegCloseKey, RegOpenKeyExW, RegQueryValueExW,
         };
         let _guard = ComGuard::new().ok()?;
         let dev = unsafe { find_device(device_name) }.ok()?;
@@ -665,10 +665,12 @@ mod tests {
         let got_sans_strip = normalize(wasapi);
         assert!(!got_sans_strip.contains(&want) && !want.contains(&got_sans_strip));
         // other devices must not match
-        assert!(!normalize(&strip_card_prefix(
-            "Voicemeeter In 3 (VB-Audio Voicemeeter VAIO)"
-        ))
-        .contains(&want));
+        assert!(
+            !normalize(&strip_card_prefix(
+                "Voicemeeter In 3 (VB-Audio Voicemeeter VAIO)"
+            ))
+            .contains(&want)
+        );
     }
 
     #[cfg(not(target_os = "windows"))]

@@ -218,6 +218,10 @@ jobs:
     if: needs.detect.outputs.code == 'true'
     name: fuzz (smoke 60s/cible)
     runs-on: ubuntu-latest
+    env:
+      # rust-toolchain.toml pins 1.100.1 (stable) but cargo-fuzz needs nightly;
+      # RUSTUP_TOOLCHAIN takes precedence over rust-toolchain.toml.
+      RUSTUP_TOOLCHAIN: nightly
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@nightly

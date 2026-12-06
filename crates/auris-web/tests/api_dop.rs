@@ -6,15 +6,15 @@
 //! error, no write), and `restart-audio` is only called off Windows
 //! (on Windows it triggers a UAC prompt).
 
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use auris_core::Source;
 use auris_library::Library;
 use auris_player::PlayerEngine;
 use auris_sources::SourcesManager;
 use auris_updater::{Updater, UpdaterConfig};
-use auris_web::{router, AppState};
+use auris_web::{AppState, router};
 
 fn unique_tmp(tag: &str) -> std::path::PathBuf {
     static SEQ: AtomicU64 = AtomicU64::new(0);
@@ -132,7 +132,7 @@ async fn exclusive_toggle_endpoints_et_etat() {
         .unwrap();
     assert!(st["exclusive_supported"].is_boolean());
     assert_eq!(st["exclusive_enabled"], false); // started with false in the test
-                                                // POST /api/audio/exclusive toggles the mode on the engine
+    // POST /api/audio/exclusive toggles the mode on the engine
     let r: serde_json::Value = http
         .post(format!("{base}/api/audio/exclusive"))
         .json(&serde_json::json!({ "enabled": true }))

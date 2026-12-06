@@ -8,7 +8,7 @@ use auris_library::Library;
 use auris_player::PlayerEngine;
 use auris_sources::SourcesManager;
 use auris_updater::{Updater, UpdaterConfig};
-use auris_web::{router, AppState};
+use auris_web::{AppState, router};
 
 fn write_test_wav(path: &std::path::Path, secs: u32) {
     let rate = 44100u32;
@@ -172,10 +172,12 @@ async fn subsonic_v1_lecture_seule() {
     )
     .await;
     let sr = &r["subsonic-response"]["searchResult3"];
-    assert!(sr["song"]
-        .as_array()
-        .map(|a| !a.is_empty())
-        .unwrap_or(false));
+    assert!(
+        sr["song"]
+            .as_array()
+            .map(|a| !a.is_empty())
+            .unwrap_or(false)
+    );
 
     // getPlaylists (empty but structured)
     let r = rest(&http, &base, "getPlaylists", "").await;

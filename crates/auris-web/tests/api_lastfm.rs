@@ -11,7 +11,7 @@ use auris_library::Library;
 use auris_player::PlayerEngine;
 use auris_sources::SourcesManager;
 use auris_updater::{Updater, UpdaterConfig};
-use auris_web::{router, AppState};
+use auris_web::{AppState, router};
 
 fn unique_tmp(tag: &str) -> std::path::PathBuf {
     static SEQ: AtomicU64 = AtomicU64::new(0);
@@ -73,7 +73,7 @@ fn expected_sig(params: &HashMap<String, String>, secret: &str) -> String {
 
 /// Last.fm mini-server: captures POST form calls and answers according to `method`.
 async fn spawn_fake_lastfm() -> (String, Arc<Mutex<Vec<HashMap<String, String>>>>) {
-    use axum::{body::Bytes, Router};
+    use axum::{Router, body::Bytes};
     let calls: Arc<Mutex<Vec<HashMap<String, String>>>> = Arc::new(Mutex::new(Vec::new()));
     let c = calls.clone();
     let app = Router::new().route(
@@ -148,7 +148,7 @@ fn urldecode(s: &str) -> String {
 
 /// MusicBrainz WS2 mini-server.
 async fn spawn_fake_mb() -> String {
-    use axum::{extract::Path, Router};
+    use axum::{Router, extract::Path};
     let app = Router::new()
         .route(
             "/recording/{mbid}",
