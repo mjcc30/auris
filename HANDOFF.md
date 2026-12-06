@@ -6,6 +6,14 @@ session). Thus, even if the session is lost (compaction, crash, new
 session opened elsewhere), the project state is recovered with `git pull` + this
 file — without relying on the agent's memory.
 
+## State as of 2026-12-08 (night) — main = 928c414 ; #151 merged via PR #294
+
+- **Merged (squash, ALL_GREEN 20/20 avant merge)** : **PR #294 `0746a7d` -> main `928c414`, closes #151** — explorateur de dossiers hôte : `GET /api/fs/browse?path=` (racines = lecteurs Windows / `/`, read-only, plafond 500 + `truncated`), `crates/auris-web/src/fs/mod.rs` + `fs/tests.rs` (règle owner : tests à part), tests d'intégration `tests/api_fs.rs`, UI `FsPicker.tsx` + bouton « Parcourir… » (source local/USB) + mock e2e + spec Playwright + vitest + i18n (9 clés). Gates locales : cargo test --workspace OK, clippy 0, fmt OK, comments-en OK, tsc OK, vitest 93/93, e2e 57/57, i18n-audit OK. Issue #151 auto-fermée, label status/done. Worktree tmp/wt-151 (branche feat/web-fs-browser-151 mergée, nettoyable).
+- **Queue issues (plus anciennes d'abord)** : #24 bloquée (compte Spotify Premium), #25 -> #289 (Qobuz OAuth, réutilise oauth/) / #290 (code livré, validation compte réel restante sur RPi4), #28/#34 bloquées matériel, #83 dépend de #25, **#151 DONE**, **suivante : #152 (albums .zip/.7z/.rar — crate archive read-only + SeekRead sur membre décompressé, list() virtuel, lecture stream bit-perfect, « Tout lire », « Extraire ici… » ; zip d'abord, 7z/rar si crate dispo — vérifier si `zip` est déjà dans le workspace pour les plugins « Choisir un .zip… »)**. Puis #153/#218 (docs), #154/#155 (catalogues plugins/thèmes), #157, #163 (miroir GitLab, in-progress), #171, #177/#178, #214–#216 ; #219/#220 bloquées (ne pas toucher).
+- PR ouvertes : aucune. mutrun6 tourne toujours dans ce worktree — **commit ONLY HANDOFF.md ici**.
+- RPi4 192.168.50.59 inchangé (build main, systemd actif, auto_update=false).
+- Pièges : en.json non trié selon sorted() Python — patcher ligne par ligne (append avant l'accolade fermante + virgule sur l'avant-dernière ligne), PAS de réécriture globale. Côté Python Windows, les chemins internes commencent par `C:/...` (`/c/...` ne marche que dans git-bash, `/tmp/...` -> `C:	mp`).
+
 ## State as of 2026-12-07 (night, final) — main = cac67b6 ; #150 merged, tests séparés partout
 
 - **Merged ce soir (tous ALL_GREEN avant merge, squash)** : #287 `a5d1303` (#285 nightly), #288 `18361e0` (#286 sidebar sha), #291 `8f0499f` (#290 Tidal OAuth PKCE), #293 `321a455` (tests oauth séparés : oauth/mod.rs + oauth/tests.rs dans auris-sources et auris-web), **#292 `cac67b6` (closes #150 — archive.org filtres/DSD/URL, avec tests dans archive/tests.rs)**. #290 rouverte (status/in-progress) pour la validation compte Tidal réel restante.
