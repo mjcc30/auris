@@ -7,6 +7,8 @@ import { fmtFormat, liveOverride, nextRepeatMode } from "../player";
 export function PlayerBar({ state, devices, act, say, alarms, refreshDevices, npOpen, onToggleNp, onToggleDisplay, onOpenSignalPath }: { state: PlayerState | null; devices: AudioDevice[]; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void; alarms: AlarmsInfo | null; refreshDevices: () => Promise<void>; npOpen: boolean; onToggleNp: () => void; onToggleDisplay: () => void; onOpenSignalPath: () => void }) {
   const playing = state?.status === "playing";
   const [menuOpen, setMenuOpen] = useState(false);
+  // #171 : menu « ⋯ » qui regroupe affichage / sortie / signal path / partage / périphérique
+  const [moreOpen, setMoreOpen] = useState(false);
   const cur = state?.current;
   const pos = state?.position_secs ?? 0;
   const dur = state?.duration_secs ?? cur?.duration_secs ?? 0;
@@ -91,20 +93,48 @@ export function PlayerBar({ state, devices, act, say, alarms, refreshDevices, np
             <Icon name="record" size={18} />
           </button>
         ))}
-        {cur && <button className="icon-btn-out" aria-label={t("Partager un lien public de la piste en cours")} title={t("Partager un lien public de la piste en cours")} onClick={async () => {
-          try {
-            const sh = await api.createShare("track", cur.id);
-            const url = api.shareUrl(sh.token);
-            await navigator.clipboard?.writeText(url).catch(() => {});
-            say(t("Lien de partage copié : {url}", { url }));
-          } catch (e) { say(e instanceof Error ? e.message : String(e)); }
-        }}><Icon name="share" size={20} /></button>}
-        <button className="icon-btn-out" aria-label={t("Mode affichage plein écran « de loin » (écran HDMI — #display)")} title={t("Mode affichage plein écran « de loin » (écran HDMI — #display)")} onClick={onToggleDisplay}>
-          <Icon name="display" size={20} />
+        <button className="icon-btn-out" aria-label={t("Plus d'options (affichage, sortie, signal path, partage…)")} title={t("Plus d'options (affichage, sortie, signal path, partage…)")} onClick={() => setMoreOpen((v) => !v)}>
+          <Icon name="dots" size={20} />
         </button>
-        <button className={`icon-btn-out ${state?.output_mode === "browser" ? "active" : ""}`} aria-label={t("Choisir la sortie (Jouer ici, Caster…)")} title={t("Choisir la sortie (Jouer ici, Caster…)")} onClick={() => { setMenuOpen((v) => !v); refreshDevices(); }}>
-          <Icon name="cast" size={20} />
-        </button>
+        {moreOpen && (
+          <>
+            <div className="menu-overlay" onClick={() => setMoreOpen(false)} />
+            <div className="more-menu">
+              <div className="out-title">{t("Options de lecture")}</div>
+              <button className="more-item" onClick={() => { setMoreOpen(false); setMenuOpen(true); refreshDevices(); }}>
+                <Icon name="cast" size={18} /> {t("Lire sur…")}
+              </button>
+              {cur && <button className="more-item" onClick={() => { setMoreOpen(false); onOpenSignalPath(); }}>
+                <Icon name="sliders" size={18} /> {t("Signal path")}
+              </button>}
+              <button className="more-item" onClick={() => { setMoreOpen(false); onToggleDisplay(); }}>
+                <Icon name="display" size={18} /> {t("Affichage plein écran")}
+              </button>
+              {cur && <button className="more-item" onClick={async () => {
+                try {
+                  const sh = await api.createShare("track", cur.id);
+                  const url = api.shareUrl(sh.token);
+                  await navigator.clipboard?.writeText(url).catch(() => {});
+                  say(t("Lien de partage copié : {url}", { url }));
+                  setMoreOpen(false);
+                } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+              }}>
+                <Icon name="share" size={18} /> {t("Partager la piste en cours")}
+              </button>}
+              <div className="more-sep" />
+              <div className="more-label">{t("Périphérique audio")}</div>
+              <div className="more-device">
+                <select value={state?.audio_device ?? ""} onChange={(e) => act(() => api.selectDevice(e.target.value || null))} aria-label={t("Périphérique audio")}
+                  title={devices.length === 0 ? t("Aucun périphérique de sortie détecté — si vous lancez le binaire Linux/WSL, les DAC USB Windows n'y sont pas visibles : lancez auris.exe sous Windows") : t("Périphérique audio")}>
+                  <option value="">{t("DAC par défaut")}</option>
+                  {devices.length === 0 && <option value="" disabled>{t("Aucun périphérique détecté")}</option>}
+                  {devices.map((d) => <option key={d.name} value={d.name}>{d.name}{d.is_default ? " ★" : ""}{d.supports_i24 ? " (DoP)" : ""}</option>)}
+                </select>
+                <button className="icon-btn" aria-label={t("Rechercher à nouveau les périphériques audio (DAC branché à chaud)")} title={t("Rechercher à nouveau les périphériques audio (DAC branché à chaud)")} onClick={() => refreshDevices()}><Icon name="refresh" size={16} /></button>
+              </div>
+            </div>
+          </>
+        )}
         {menuOpen && (
           <>
             <div className="menu-overlay" onClick={() => setMenuOpen(false)} />
@@ -132,18 +162,8 @@ export function PlayerBar({ state, devices, act, say, alarms, refreshDevices, np
             </div>
           </>
         )}
-        {cur && <button className="badge badge-btn" title={t("Signal path — chaîne de traitement appliquée au flux en cours (#77)")} onClick={onOpenSignalPath}>
-          <Icon name="sliders" size={12} /> {t("Signal path")}
-        </button>}
         {state?.current_format && <span className="badge hide-sm">{fmtFormat(state.current_format)}</span>}
         {state?.output_backend && <span className="badge hide-sm" title={t("Backend de sortie audio actuellement utilisé")}>{state.output_backend}</span>}
-        <select value={state?.audio_device ?? ""} onChange={(e) => act(() => api.selectDevice(e.target.value || null))} aria-label={t("Périphérique audio")}
-          title={devices.length === 0 ? t("Aucun périphérique de sortie détecté — si vous lancez le binaire Linux/WSL, les DAC USB Windows n'y sont pas visibles : lancez auris.exe sous Windows") : t("Périphérique audio")}>
-          <option value="">{t("DAC par défaut")}</option>
-          {devices.length === 0 && <option value="" disabled>{t("Aucun périphérique détecté")}</option>}
-          {devices.map((d) => <option key={d.name} value={d.name}>{d.name}{d.is_default ? " ★" : ""}{d.supports_i24 ? " (DoP)" : ""}</option>)}
-        </select>
-        <button className="icon-btn" aria-label={t("Rechercher à nouveau les périphériques audio (DAC branché à chaud)")} title={t("Rechercher à nouveau les périphériques audio (DAC branché à chaud)")} onClick={() => refreshDevices()}><Icon name="refresh" size={16} /></button>
         {state?.volume_mode === "disabled"
           ? <span className="badge hide-sm" title={t("Volume géré par le DAC/ampli (bit-perfect)")}>{t("bit-perfect · vol. sur l'ampli")}</span>
           : (<>

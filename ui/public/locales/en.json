@@ -557,5 +557,9 @@
   "actif": "active",
   "Catalogue en cache local…": "Catalog from local cache…",
   "Catalogue du registre : {url}": "Registry catalog: {url}",
-  "Thème « {id} » installé et activé": "Theme \"{id}\" installed and activated"
+  "Thème « {id} » installé et activé": "Theme \"{id}\" installed and activated",
+  "Plus d'options (affichage, sortie, signal path, partage…)": "Plus d'options (affichage, sortie, signal path, partage…)",
+  "Options de lecture": "Options de lecture",
+  "Affichage plein écran": "Affichage plein écran",
+  "Partager la piste en cours": "Partager la piste en cours"
 }
