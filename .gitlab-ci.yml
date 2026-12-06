@@ -105,6 +105,7 @@ ui:
   script:
     - npm ci --prefix ui
     - npm run build --prefix ui
+    - python3 tools/bundle-budget.py --dir ui/dist   # #177 : budget 1er écran
     - npm test --prefix ui -- --run
     - cd ui && npx playwright install --with-deps chromium && npm run test:e2e
 

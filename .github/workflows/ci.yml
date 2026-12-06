@@ -164,6 +164,7 @@ jobs:
           cache-dependency-path: ui/package-lock.json
       - run: npm ci --prefix ui
       - run: npm run build --prefix ui
+      - run: python3 tools/bundle-budget.py --dir ui/dist   # #177 : budget 1er écran
       - run: npm test --prefix ui -- --run --passWithNoTests
       - run: npm run test:coverage --prefix ui
 
