@@ -12,6 +12,7 @@ import { clampedSeek, clampedVolume, isEditableTarget, playerShortcut } from "./
 import { autoMixUris, queueRemaining, shouldAutoMix } from "./queue";
 import { FLOW_TICK_MS, shouldRefreshFlow } from "./flow";
 import { onAccentFor, shade } from "./text";
+import { textScaleFactor } from "./textscale";
 import { themeSettingsVars } from "./themeCatalog";
 import { type NpTab, type View } from "./views/types";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
@@ -49,6 +50,8 @@ function applyAppearance(a: AppearanceSettings) {
   // réglages du pack de thème actif (#155) : --ts-<clé>, et accent du pack prioritaire
   const { vars: tsVars, effectiveAccent } = themeSettingsVars(a.theme_settings ?? {}, a.accent);
   for (const [k, v] of Object.entries(tsVars)) root.style.setProperty(k, v);
+  // #178 : taille du texte -> --text-scale sur <html> (consommée par `html { zoom: var(--text-scale) }`)
+  root.style.setProperty("--text-scale", String(textScaleFactor(a.text_scale)));
   const theme = a.theme === "system"
     ? (window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark")
     : a.theme;
@@ -235,12 +238,12 @@ export default function App() {
     return () => { ws.close(); clearInterval(iv); };
   }, [refresh, say, scanUpnp]);
 
-  // Applique l'apparence (thème, accent, fond) au document à chaque changement.
+  // Applique l'apparence (thème, accent, fond, taille du texte #178) au document à chaque changement.
   const appearance = settings?.appearance;
   useEffect(() => {
     if (appearance) applyAppearance(appearance);
     // Dépendances sur les champs primitifs : évite de réécrire les styles du document à chaque message WS.
-  }, [appearance?.theme, appearance?.accent, appearance?.background]);
+  }, [appearance?.theme, appearance?.accent, appearance?.background, appearance?.text_scale]);
 
   // Thème « system » : re-applique en live si l'OS change de préférence clair/sombre.
   useEffect(() => {

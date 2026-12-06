@@ -4,6 +4,7 @@ import { Switch } from "../components/Switch";
 import { t } from "../i18n";
 import { QA_MAX, QA_MIN, QUICK_ACTIONS, loadQuickActions, saveQuickActions, type QuickActionId } from "../quickactions";
 import { ACCENT_PRESETS, bugReportUrl } from "../text";
+import { TEXT_SCALE_LABELS, TEXT_SCALE_LEVELS } from "../textscale";
 import { CORE_MODULES, filterThemes, themeSettingValue } from "../themeCatalog";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 
@@ -597,6 +598,23 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, se
                 );
               })}
             </div>
+          </SetRow>
+        ),
+      ].filter(Boolean) as React.ReactNode[],
+    },
+    {
+      icon: "accessibility",
+      title: t("Accessibilité"),
+      rows: [
+        show(t("Taille du texte"), t("Taille du texte de l'interface, de Petit à Plus grand — appliquée via la variable CSS --text-scale sur <html>")) && (
+          <SetRow key="text-scale" label={t("Taille du texte")}
+            desc={t("Taille du texte de l'interface, de Petit à Plus grand — appliquée via la variable CSS --text-scale sur <html>")}>
+            <select value={ap.text_scale || "default"}
+              onChange={(e) => setAppearance("text_scale", e.target.value)}>
+              {TEXT_SCALE_LEVELS.map((lvl) => (
+                <option key={lvl} value={lvl}>{t(TEXT_SCALE_LABELS[lvl])}</option>
+              ))}
+            </select>
           </SetRow>
         ),
       ].filter(Boolean) as React.ReactNode[],

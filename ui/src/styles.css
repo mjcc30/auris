@@ -27,11 +27,16 @@
   --shadow-card: 0 8px 24px rgba(0, 0, 0, 0.5);
   --shadow-modal: 0 16px 48px rgba(0, 0, 0, 0.6);
   --font: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --text-scale: 1; /* #178 : facteur de taille du texte, posé sur <html> par applyAppearance */
 }
 
 * { box-sizing: border-box; }
 
 html, body, #root { height: 100%; }
+
+/* #178 : l'app est en px, donc la taille du texte passe par zoom (le contraste
+   n'est pas affecté, seul le rendu est mis à l'échelle) */
+html { zoom: var(--text-scale); }
 
 body {
   margin: 0;
@@ -1112,6 +1117,16 @@ tr.link:hover { background: var(--hover, rgba(255,255,255,0.06)); }
   .chip-btn { min-height: 44px; padding: 0 16px; }
   .ctx-item { min-height: 44px; }
   .src-item { min-height: 44px; }
+}
+
+/* ---------- Accessibilite #178 : cibles >= 56x56 px pour les controles frequents
+   de la barre de lecture (boutons, « ... », tuiles « Lire sur... ») — ecrans larges
+   uniquement, la barre compacte <= 640px garde des cibles reduites ---------- */
+@media (min-width: 641px) {
+  .controls button { min-width: 56px; min-height: 56px; }
+  .icon-btn-out { min-width: 56px; min-height: 56px; }
+  .out-tile { min-width: 56px; min-height: 56px; }
+  .more-item { min-height: 56px; }
 }
 
 /* Cover Flow horizontal (#118) */
