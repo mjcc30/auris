@@ -47,6 +47,11 @@ python3 tools/i18n-audit.py                             # every t("...") key mus
    Kanban ticket: `review` when the PR opens, `done` when merged.
 5. **Merge gate**: Never merge a PR while any check-run is red or pending — wait until the check-runs list is non-empty and every run is success/skipped. Only mjcc30 may merge a red PR, in extremely rare cases.
 
+6. **Visual changes are validated before merge** (#322): any UI change is
+   exercised with Playwright (e2e) **before pushing**, every PR with visual
+   changes embeds screenshots for review, and a deployable PR preview is
+   provided when feasible.
+
 ## Known gotchas (do not fall into them again)
 
 - **Mixed line endings**: several files are CRLF (`engine.rs`,
