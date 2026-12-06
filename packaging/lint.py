@@ -199,8 +199,10 @@ def check_nix() -> None:
         err("flake.nix: version semver manquante")
     if len(re.findall(r'sha256 = "[0-9a-f]{64}"', src)) < 3:
         err("flake.nix: moins de 3 sha256 d'assets (x86_64-linux, aarch64-linux, aarch64-darwin)")
-    if "releases/download/v${version}" not in src:
-        err("flake.nix: fetchurl ne pointe pas sur la release v${version}")
+    # Canal release (v${version}) ou, avant la v1.0.0, canal nightly via `tag = "nightly"`.
+    nightly = re.search(r'^\s+tag = "nightly";', src, re.M) and "releases/download/${tag}" in src
+    if "releases/download/v${version}" not in src and not nightly:
+        err("flake.nix: fetchurl ne pointe ni sur v${version} ni sur ${tag} (tag = \"nightly\")")
     ok("flake.nix: cohérent") if not errors else None
 
 

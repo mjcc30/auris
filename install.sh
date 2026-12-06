@@ -24,24 +24,29 @@ case "$arch" in
   *) die "Architecture non supportée: $arch (attendu: aarch64 ou x86_64)." ;;
 esac
 
-# --- Dernière release GitHub -------------------------------------------------
-log "Recherche de la dernière release de $REPO…"
-api="https://api.github.com/repos/$REPO/releases/latest"
-release_json="$(curl -fsSL -H "User-Agent: auris-install" "$api")" || die "Impossible de contacter l'API GitHub."
-version="$(printf '%s' "$release_json" | grep -o '"tag_name":[[:space:]]*"[^"]*"' | head -1 | cut -d'"' -f4)"
-[ -n "$version" ] || die "Version introuvable dans la release."
-asset="$BIN_NAME-$asset_arch"
-url="https://github.com/$REPO/releases/download/$version/$asset"
-log "Téléchargement de $url (version $version)…"
+# --- Release « nightly » (seul canal publié avant la v1.0.0, #285) ------------
+# La prerelease roulante `nightly` est rebuild chaque nuit depuis main ; les
+# releases stables v* (et les paquets .deb/.rpm/.flatpak/images) reviendront
+# avec la v1.0.0.
+version="nightly"
+asset="$BIN_NAME-$asset_arch.tar.gz"
+base="https://github.com/$REPO/releases/download/$version"
+log "Téléchargement de $asset (release $version)…"
 
 tmp="$(mktemp)"
-curl -fsSL -H "User-Agent: auris-install" -o "$tmp" "$url" || die "Téléchargement de $asset échoué (release $version)."
-chmod 755 "$tmp"
+curl -fsSL -H "User-Agent: auris-install" -o "$tmp" "$base/$asset" || die "Téléchargement de $asset échoué (release $version)."
+sum="$(curl -fsSL -H "User-Agent: auris-install" "$base/checksums-$asset_arch.txt" | awk '{print $1}')"
+[ -n "$sum" ] || die "Checksum introuvable pour $asset."
+printf '%s  %s
+' "$sum" "$tmp" | sha256sum -c - || die "Checksum invalide pour $asset."
+tmpbin="$(mktemp -d)"
+tar -xzf "$tmp" -C "$tmpbin" || die "Archive $asset illisible."
+chmod 755 "$tmpbin/$BIN_NAME"
 
 # --- Installation du binaire -------------------------------------------------
 log "Installation dans $INSTALL_DIR/$BIN_NAME…"
-install -m 755 "$tmp" "$INSTALL_DIR/$BIN_NAME"
-rm -f "$tmp"
+install -m 755 "$tmpbin/$BIN_NAME" "$INSTALL_DIR/$BIN_NAME"
+rm -rf "$tmp" "$tmpbin"
 "$INSTALL_DIR/$BIN_NAME" version
 
 # --- ffmpeg (repli de décodage pour Opus/WMA/APE/TTA...) -----------------------

@@ -3,7 +3,9 @@
 #   nix run github:mjcc30/auris/packaging/nix#auris -- serve --port 3000   (non, voir ci-dessous)
 #   nix build ./packaging/nix#auris
 #   nix run ./packaging/nix#auris -- serve --port 3000
-# Version/sha256 mis à jour par packaging/nix/update-nix.py à chaque release.
+# Avant la v1.0.0 le seul canal publié est la prerelease `nightly` (tag = "nightly").
+# Version/tag/sha256 mis à jour par packaging/nix/update-nix.py à chaque release,
+# et re-épingle automatiquement par nightly.yml à chaque build nightly.
 {
   description = "Auris — lecteur audiophile style Volumio (binaire de release)";
 
@@ -12,19 +14,21 @@
   outputs =
     { self, nixpkgs }:
     let
-      version = "0.8.0";
+      version = "0.9.0";
+      # Release GitHub dont le binaire est téléchargé : "nightly" avant la v1.0.0, "vX.Y.Z" ensuite.
+      tag = "nightly";
       assets = {
         x86_64-linux = {
           file = "auris-x86_64-unknown-linux-gnu.tar.gz";
-          sha256 = "cdf11327a588de4bfdf59243067499116c4b15a71b3421deab40a244537abe0e";
+          sha256 = "ee34b1846a9c25b3cb35afa147dc5ec9604300841948c2685b0281494278bb4f";
         };
         aarch64-linux = {
           file = "auris-aarch64-unknown-linux-gnu.tar.gz";
-          sha256 = "4b784f1e8391a148ca96989d21f958abc94b656cbef5b5d1def98954598748b0";
+          sha256 = "52d3f98102c57dc9b55bd37950182060e2c0318df6d2168659702efe02c7fcae";
         };
         aarch64-darwin = {
           file = "auris-aarch64-apple-darwin.tar.gz";
-          sha256 = "9bb664732bbc9b15550cf2c40c4456866fd44bd94303948d70c24f7b9855fb24";
+          sha256 = "cb18d8bd8e6dc52a62b1ab5e09562ca3ee597872c2f7640682f25d82d4f2cf8b";
         };
       };
       systems = builtins.attrNames assets;
@@ -38,7 +42,7 @@
           pname = "auris";
           inherit version;
           src = pkgs.fetchurl {
-            url = "https://github.com/mjcc30/auris/releases/download/v${version}/${asset.file}";
+            url = "https://github.com/mjcc30/auris/releases/download/${tag}/${asset.file}";
             inherit (asset) sha256;
           };
           nativeBuildInputs = pkgs.lib.optionals pkgs.stdenv.isLinux [ pkgs.autoPatchelfHook ];
