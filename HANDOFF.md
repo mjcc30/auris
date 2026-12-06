@@ -6,6 +6,14 @@ session). Thus, even if the session is lost (compaction, crash, new
 session opened elsewhere), the project state is recovered with `git pull` + this
 file — without relying on the agent's memory.
 
+## State as of 2026-12-07 (late night) — main = 8f0499f ; PR #292 (#150) open
+
+- **Merged (squash, all ALL_GREEN before merge)**: #287 `a5d1303` (closes #285 — nightly seul canal, flake nix + lint fix 46498f8), #288 `18361e0` (closes #286 — sidebar sha), **#291 `8f0499f` (Tidal OAuth PKCE #290, rebasée sur main après #287 -> CI ALL_GREEN 20/20, nix job OK)**. #290 a été auto-fermée par le merge -> **rouverte** (status/in-progress) avec commentaire : reste la validation compte Tidal réel (mjcc30 Individual) par qualité via /api/state sur RPi4 + parité Volumio (captures).
+- **PR #292** `feat/sources-archive-filters-150` @ `7142736` (closes #150) : archive.org — recherche multi-stratégies (phrase/AND/OR, downloads desc), URL details|download ou identifier:<id> -> item direct, .dsf/.dff listés via auris_core::is_audio_file, chips format FLAC/MP3/DSF-DFF + « Ouvrir dans archive.org » (menu contextuel + résultats). Local: workspace tests verts, clippy 0, fmt OK, tsc OK, vitest 92, e2e 54/54, i18n OK. CI en cours au dernier check. Worktree: tmp/wt-150.
+- **Incident disque C: plein (3 Mo restants)** -> link.exe 1140 sur cargo test --workspace dans wt-150. Libéré ~166 Go en supprimant le worktree wt-nix (branche fix/nightly-only-channel déjà poussée/mergée). Leçon: ne pas cumuler les worktrees avec target/ ; wt-pr/target fait 34 Go. mutrun6 tourne toujours dans le worktree principal — commit ONLY HANDOFF.md ici.
+- **Issue queue**: #24 bloquée (compte Spotify Premium requis), #25 -> #289 (Qobuz, réutilise oauth.rs) / #290 (fait, validation restante), #28 et #34 bloquées matériel (notes owner : pas de device Chromecast/AirPlay/BT de test), #83 dépend de #25, **#150 livrée via #292**, puis #151 (explorateur de dossiers PC), #152-#155, #157…
+- wt-nix supprimé ; worktrees actifs: main repo (mutrun6), tmp/wt-pr (branche Tidal mergée, peut être nettoyé), tmp/wt-150 (#292).
+
 ## State as of 2026-12-07 (night) — PRs #287/#288/#291, #25 split in #289/#290, branch triage done
 
 - **PR #288** `feat/ui/sidebar-build-sha` (sha on its own sidebar line, #286) @ `ba91c02`: CI **ALL_GREEN 19/19**. Not merged (merge only on request).
