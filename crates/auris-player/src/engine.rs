@@ -33,7 +33,7 @@ pub enum Command {
     PlayQueue(Vec<Track>, usize),
     Enqueue(Box<Track>),
     /// Inserts tracks right after the current track ("Play next").
-    EnqueueNext(Vec<Track>),
+    EnqueueNext,
     Pause,
     Resume,
     Stop,
@@ -872,21 +872,11 @@ impl Engine {
                 let q = self.state.read().unwrap().queue.clone();
                 let _ = self.events.send(WsEvent::queue(&q));
             }
-            Command::EnqueueNext(tracks) => {
-                let mut st = self.state.write().unwrap();
-                // insertion right after the current track (start if nothing is playing)
-                let pos = st
-                    .queue_index
-                    .map(|i| (i + 1).min(st.queue.len()))
-                    .unwrap_or(0);
-                let n = tracks.len();
-                st.queue.splice(pos..pos, tracks);
-                drop(st);
+            Command::EnqueueNext => {
+                // the state is already updated synchronously by
+                // PlayerEngine::enqueue_next; we only publish the WebSocket event.
                 let q = self.state.read().unwrap().queue.clone();
                 let _ = self.events.send(WsEvent::queue(&q));
-                if n > 0 {
-                    tracing::debug!("engine: {} piste(s) inseree(s) en position {pos}", n);
-                }
             }
             Command::Pause => {
                 if let Some(o) = &mut self.output {
@@ -2089,7 +2079,23 @@ impl PlayerEngine {
     }
     /// "Play next": inserts the tracks right after the current track.
     pub fn enqueue_next(&self, tracks: Vec<Track>) {
-        self.send(Command::EnqueueNext(tracks));
+        // synchronous state update (like enqueue): a caller reading
+        // state().queue right after (e.g. POST /api/queue/add-next) must see
+        // the tracks without waiting for the engine thread to process the
+        // command, otherwise the HTTP response races the engine thread.
+        if !tracks.is_empty() {
+            let mut st = self.state.write().unwrap();
+            // insertion right after the current track (start if nothing is playing)
+            let pos = st
+                .queue_index
+                .map(|i| (i + 1).min(st.queue.len()))
+                .unwrap_or(0);
+            let n = tracks.len();
+            st.queue.splice(pos..pos, tracks);
+            drop(st);
+            tracing::debug!("engine: {n} piste(s) inseree(s) en position {pos}");
+        }
+        self.send(Command::EnqueueNext);
     }
     pub fn pause(&self) {
         self.send(Command::Pause);
