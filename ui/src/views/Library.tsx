@@ -4,6 +4,7 @@ import { FavHeart, PinButton } from "../components/FavHeart";
 import { SmartImg } from "../components/SmartImg";
 import { TrackTable } from "../components/TrackTable";
 import { t } from "../i18n";
+import { archiveItemId } from "../sources";
 import { cl } from "../text";
 import { type LibProps } from "./types";
 import { useEffect, useState } from "react";
@@ -21,6 +22,8 @@ export function Library({ playTrack, playAll, playUri, openSource, say, refresh,
   const [results, setResults] = useState<SearchResults | null>(null);
   const [kind, setKind] = useState<"all" | "tracks" | "albums" | "artists" | "playlists" | "radios" | "sources">("all");
   const [srcFilter, setSrcFilter] = useState("");
+  // Chip de format archive.org (#150) : ajouté à la requête comme `format:xxx`.
+  const [fmt, setFmt] = useState("");
   const [sources, setSources] = useState<Source[]>([]);
   const [plDetail, setPlDetail] = useState<PlaylistDetail | null>(null);
   const [scanning, setScanning] = useState(false);
@@ -64,7 +67,9 @@ export function Library({ playTrack, playAll, playUri, openSource, say, refresh,
       return;
     }
     setSearching(true);
-    api.search(query, src || undefined).then(setResults).catch(() => {});
+    // #150 : chip format archive.org -> `format:flac` / `format:(dsf OR dff)` passé tel quel.
+    const f = fmt ? (fmt === "dsf-dff" ? " format:(dsf OR dff)" : ` format:${fmt}`) : "";
+    api.search(`${query.trim()}${f}`, src || undefined).then(setResults).catch(() => {});
   };
   // La recherche vient de la topbar unique (#99) : on débounce à 250 ms car chaque
   // frappe en Bibliothèque bump le nonce.
@@ -78,14 +83,14 @@ export function Library({ playTrack, playAll, playUri, openSource, say, refresh,
       return () => clearTimeout(h);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchNonce, srcFilter]);
+  }, [searchNonce, srcFilter, fmt]);
   // Recherche instantanée (debounce 250 ms) pendant que le mode recherche est actif.
   useEffect(() => {
     if (!searching || !q.trim()) return;
     const h = setTimeout(() => runSearch(q, srcFilter), 250);
     return () => clearTimeout(h);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, srcFilter, searching]);
+  }, [q, srcFilter, searching, fmt]);
   const clearSearch = () => {
     setSearching(false);
     setResults(null);
@@ -141,6 +146,13 @@ export function Library({ playTrack, playAll, playUri, openSource, say, refresh,
               <button className={`chip chip-btn ${srcFilter === "" ? "active" : ""}`} onClick={() => setSrcFilter("")}>{t("Toutes les sources")}</button>
               {sources.filter((s) => s.enabled).map((s) => (
                 <button key={s.id} className={`chip chip-btn ${srcFilter === s.id ? "active" : ""}`} onClick={() => setSrcFilter(s.id)}>{s.name}</button>
+              ))}
+            </div>
+          )}
+          {results.sources?.items.some((e) => archiveItemId(e.uri)) && (
+            <div className="chips" style={{ marginTop: 0, marginBottom: 8 }}>
+              {([["", t("Tous formats")], ["flac", "FLAC"], ["mp3", "MP3"], ["dsf-dff", "DSF/DFF"]] as const).map(([v, label]) => (
+                <button key={v || "all"} className={`chip chip-btn ${fmt === v ? "active" : ""}`} onClick={() => setFmt(v)}>{label}</button>
               ))}
             </div>
           )}
@@ -206,6 +218,9 @@ export function Library({ playTrack, playAll, playUri, openSource, say, refresh,
                   <tr key={e.uri} className="link" onClick={() => e.is_audio ? playUri(e.uri, e.name) : openSource(e.uri)}>
                     <td><Icon name={e.is_dir ? "folder" : "note"} size={16} /> {e.name}</td>
                     <td className="meta">{e.is_dir ? t("Dossier — ouvrir dans Parcourir") : e.format?.kind === "pcm" ? `${e.format.bits} bits / ${Math.round((e.format.sample_rate ?? 0) / 1000)} kHz` : t("Piste")}</td>
+                    <td>{archiveItemId(e.uri) && (
+                      <button className="icon-btn" title={t("Ouvrir dans archive.org")} onClick={(ev) => { ev.stopPropagation(); window.open(`https://archive.org/details/${archiveItemId(e.uri)}`, "_blank", "noopener"); }}><Icon name="globe" size={16} /></button>
+                    )}</td>
                   </tr>
                 ))}
               </tbody></table>

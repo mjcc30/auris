@@ -5,7 +5,7 @@ import { FacetCard } from "../components/FacetCard";
 import { t } from "../i18n";
 import { fmtFormat } from "../player";
 import { dotClassOf } from "../sourcehealth";
-import { allSourcesEntries, isRecordingUri, kindIconName, kindLabel, sourceIdFromUri } from "../sources";
+import { allSourcesEntries, archiveItemId, isRecordingUri, kindIconName, kindLabel, sourceIdFromUri } from "../sources";
 import { useEffect, useState } from "react";
 
 type MenuState = { x: number; y: number; entry: BrowseEntry } | null;
@@ -276,6 +276,9 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
                 <div className="ctx-item" onClick={() => { act(() => api.queueAdd(menu.entry.uri, menu.entry.name), "Ajouté à la file d'attente"); closeMenu(); }}><Icon name="plus" size={16} /> Ajouter à la file d'attente</div>
                 <div className="ctx-item" onClick={() => { act(async () => { await api.clearQueue(); await api.play(menu.entry.uri, menu.entry.name); }, "File vidée, lecture lancée"); closeMenu(); }}><Icon name="queue" size={16} /> Vider la file et lire</div>
                 <div className="ctx-item" onClick={() => openPlaylistsSub(menu.entry)}><Icon name="playlist" size={16} /> Ajouter à une playlist…</div>
+                {archiveItemId(menu.entry.uri) && (
+                  <div className="ctx-item" onClick={() => { window.open(`https://archive.org/details/${archiveItemId(menu.entry.uri)}`, "_blank", "noopener"); closeMenu(); }}><Icon name="globe" size={16} /> {t("Ouvrir dans archive.org")}</div>
+                )}
                 {!allRoot && !isUpnp && (
                   <>
                     <div className="ctx-item" onClick={() => { if (id) act(async () => { await api.scan(id); }, "Mise à jour du dossier lancée"); closeMenu(); }}><Icon name="refresh" size={16} /> Mettre à jour le dossier</div>

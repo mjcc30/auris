@@ -1,14 +1,18 @@
 //! Internet Archive source (archive.org) — #84: free audio catalog, no account.
 //!
-//! - Search: `GET archive.org/advancedsearch.php?q=<q> AND mediatype:audio`
+//! - Search: `GET archive.org/advancedsearch.php?q=<q> AND mediatype:audio`,
+//!   multi-strategy (phrase -> all terms -> any term, first non-empty wins,
+//!   `downloads desc`); a pasted `archive.org/details/<id>` URL or
+//!   `identifier:<id>` goes straight to the item (#150)
 //! - Item metadata: `GET archive.org/metadata/<identifier>`
 //! - Playback: `GET archive.org/download/<identifier>/<file>` (seekable HTTP).
 //!
 //! Tree: root = Popular / Recent / Search; each item
-//! is a folder listing its playable audio files one by one.
+//! is a folder listing its playable audio files one by one (DSD included,
+//! via `auris_core::is_audio_file` — #150).
 
 use async_trait::async_trait;
-use auris_core::{AurisError, BrowseEntry, Result, Source, SourceKind};
+use auris_core::{is_audio_file, AurisError, BrowseEntry, Result, Source, SourceKind};
 use serde_json::Value;
 
 use crate::{http::HttpSource, make_uri, SeekRead, SourceBackend};
@@ -55,16 +59,6 @@ fn pct_impl(s: &str, keep_slash: bool) -> String {
 
 fn get_str<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
     v.get(key).and_then(|x| x.as_str())
-}
-
-/// Playable audio extensions (the rest is ignored when listing an item).
-fn is_audio_file(name: &str) -> bool {
-    let lower = name.to_lowercase();
-    [
-        ".mp3", ".flac", ".ogg", ".opus", ".m4a", ".wav", ".wma", ".aac",
-    ]
-    .iter()
-    .any(|e| lower.ends_with(e))
 }
 
 fn dir(src_id: &str, rel: &str, name: &str) -> BrowseEntry {
@@ -170,24 +164,85 @@ fn search_api(src_id: &str, q: &str, sort: &str, rows: u32) -> Result<Vec<Browse
     Ok(docs.iter().filter_map(|d| item_dir(src_id, d)).collect())
 }
 
+/// Extract an archive.org identifier from a pasted URL
+/// (`archive.org/details/<id>…` or `archive.org/download/<id>…`) or from
+/// an explicit `identifier:<id>` query (#150).
+fn archive_id_from_query(q: &str) -> Option<String> {
+    let q = q.trim();
+    if let Some(rest) = q.strip_prefix("identifier:") {
+        let id = rest.trim();
+        if !id.is_empty()
+            && id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        {
+            return Some(id.to_string());
+        }
+        return None;
+    }
+    for marker in ["archive.org/details/", "archive.org/download/"] {
+        if let Some(pos) = q.find(marker) {
+            let rest = &q[pos + marker.len()..];
+            let id: String = rest
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+                .collect();
+            if !id.is_empty() {
+                return Some(id);
+            }
+        }
+    }
+    None
+}
+
+/// Search strategies for a text query (#150): advanced syntax (a `field:`
+/// token) is passed through as-is; otherwise phrase -> all terms -> any
+/// term, first non-empty result wins. `mediatype:audio` is appended unless
+/// the query already pins a mediatype.
+fn build_queries(q: &str) -> Vec<String> {
+    let q = q.trim();
+    let media = if q.contains("mediatype:") {
+        ""
+    } else {
+        " AND mediatype:audio"
+    };
+    if q.contains(':') {
+        return vec![format!("{q}{media}")];
+    }
+    let terms: Vec<&str> = q.split_whitespace().collect();
+    let mut out = vec![format!("\"{q}\"{media}")];
+    if terms.len() > 1 {
+        out.push(format!("{}{media}", terms.join(" AND ")));
+        out.push(format!("({}){media}", terms.join(" OR ")));
+    }
+    out
+}
+
 fn search_sync(src_id: &str, query: &str) -> Result<Vec<BrowseEntry>> {
     let q = query.trim();
     if q.is_empty() {
         return Ok(vec![]);
     }
-    search_api(src_id, &format!("{q} AND mediatype:audio"), "", 30)
+    // Pasted archive.org URL / identifier:<id> -> straight to the item (#150).
+    if let Some(id) = archive_id_from_query(q) {
+        return Ok(item_dir(src_id, &serde_json::json!({"identifier": id}))
+            .into_iter()
+            .collect());
+    }
+    for qq in build_queries(q) {
+        let hits = search_api(src_id, &qq, "downloads desc", 30)?;
+        if !hits.is_empty() {
+            return Ok(hits);
+        }
+    }
+    Ok(vec![])
 }
 
-/// Audio files of an item (metadata `metadata/<id>`).
-fn item_files(src_id: &str, id: &str) -> Result<Vec<BrowseEntry>> {
-    let body = get_json_cached(&format!("{API}/metadata/{}", pct(id)), id)?;
-    let files = body
-        .get("files")
-        .and_then(|f| f.as_array())
-        .cloned()
-        .unwrap_or_default();
+/// Playable entries of an item from its `files` array — every audio file
+/// known to `auris_core::is_audio_file`, DSD (.dsf/.dff) included (#150).
+fn files_to_entries(src_id: &str, id: &str, files: &[Value]) -> Vec<BrowseEntry> {
     let mut out = Vec::new();
-    for f in &files {
+    for f in files {
         let name = match get_str(f, "name") {
             Some(n) if is_audio_file(n) => n,
             _ => continue,
@@ -206,7 +261,18 @@ fn item_files(src_id: &str, id: &str) -> Result<Vec<BrowseEntry>> {
         });
     }
     out.sort_by(|a, b| a.name.cmp(&b.name));
-    Ok(out)
+    out
+}
+
+/// Audio files of an item (metadata `metadata/<id>`).
+fn item_files(src_id: &str, id: &str) -> Result<Vec<BrowseEntry>> {
+    let body = get_json_cached(&format!("{API}/metadata/{}", pct(id)), id)?;
+    let files = body
+        .get("files")
+        .and_then(|f| f.as_array())
+        .cloned()
+        .unwrap_or_default();
+    Ok(files_to_entries(src_id, id, &files))
 }
 
 fn list_sync(src_id: &str, rel_path: &str) -> Result<Vec<BrowseEntry>> {
@@ -296,75 +362,4 @@ impl SourceBackend for ArchiveSource {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn item_dir_nomme_avec_createur() {
-        let doc =
-            json!({"identifier": "KindOfBlue", "title": "Kind of Blue", "creator": "Miles Davis"});
-        let e = item_dir("arc", &doc).unwrap();
-        assert!(e.is_dir);
-        assert_eq!(e.name, "Kind of Blue — Miles Davis");
-        assert_eq!(e.uri, "src://arc/item/KindOfBlue");
-    }
-
-    #[test]
-    fn item_dir_sans_createur() {
-        let doc = json!({"identifier": "x", "title": "Solo"});
-        assert_eq!(item_dir("arc", &doc).unwrap().name, "Solo");
-        assert!(item_dir("arc", &json!({"title": "no id"})).is_none());
-    }
-
-    #[test]
-    fn audio_files_filtre_extensions() {
-        assert!(is_audio_file("01 - So What.mp3"));
-        assert!(is_audio_file("track.FLAC"));
-        assert!(is_audio_file("a.ogg"));
-        assert!(!is_audio_file("cover.jpg"));
-        assert!(!is_audio_file("notes.txt"));
-        assert!(!is_audio_file("archive.m3u"));
-    }
-
-    #[test]
-    fn pct_encode() {
-        assert_eq!(pct("My Song.mp3"), "My%20Song.mp3");
-        assert_eq!(pct("a+b&c"), "a%2Bb%26c");
-        assert_eq!(pct("déjà.flac"), "d%C3%A9j%C3%A0.flac");
-        // an archive.org file's sub-folders keep their '/'
-        assert_eq!(pct_path("Mishary/01.mp3"), "Mishary/01.mp3");
-        assert_eq!(pct_path("A B/C d.flac"), "A%20B/C%20d.flac");
-    }
-
-    #[test]
-    fn source_kind_serde() {
-        let src: Source =
-            serde_json::from_str(r#"{"id":"a","name":"Archive","enabled":true,"kind":"archive"}"#)
-                .unwrap();
-        assert!(matches!(src.kind, SourceKind::Archive));
-        let s = serde_json::to_string(&src).unwrap();
-        assert!(s.contains(r#""kind":"archive""#), "{s}");
-    }
-
-    #[test]
-    fn cover_url_item() {
-        let src: Source =
-            serde_json::from_str(r#"{"id":"ar","name":"Archive","enabled":true,"kind":"archive"}"#)
-                .unwrap();
-        let s = ArchiveSource::new(src).unwrap();
-        assert_eq!(
-            s.cover_url("item/My-Item_2020"),
-            Some(format!("{API}/services/img/My-Item_2020"))
-        );
-        assert_eq!(s.cover_url(""), None);
-        assert_eq!(s.cover_url("popular"), None);
-    }
-
-    #[test]
-    fn racine_listing() {
-        let entries = list_sync("arc", "").unwrap();
-        assert_eq!(entries.len(), 2);
-        assert!(entries.iter().all(|e| e.is_dir));
-    }
-}
+mod tests;

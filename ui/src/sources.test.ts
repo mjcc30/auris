@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { allSourcesEntries, kindIconName, kindLabel, sourceIdFromUri } from "./sources";
+import { allSourcesEntries, kindIconName, kindLabel, sourceIdFromUri, archiveItemId} from "./sources";
 
 describe("kindIconName", () => {
   it("mappe les kinds connus vers une icône", () => {
@@ -52,4 +52,13 @@ describe("allSourcesEntries (#160 racine « Toutes les sources »)", () => {
     expect(sourceIdFromUri("upnp://192.168.1.10:8200")).toBe("upnp://192.168.1.10:8200");
     expect(sourceIdFromUri("http://x/y")).toBeNull();
   });
+  it("archiveItemId extrait l'identifiant d'un item archive.org (#150)", () => {
+    expect(archiveItemId("src://arc/item/KindOfBlue")).toBe("KindOfBlue");
+    expect(archiveItemId("src://arc/item/08-metallica-the-call-of-ktulu-instrumental/")).toBe("08-metallica-the-call-of-ktulu-instrumental");
+    expect(archiveItemId("src://arc/item/My%20Item")).toBe("My Item");
+    expect(archiveItemId("src://arc/file/KindOfBlue/01.mp3")).toBeNull();
+    expect(archiveItemId("src://arc/popular")).toBeNull();
+    expect(archiveItemId("upnp://h:8200")).toBeNull();
+  });
+
 });
