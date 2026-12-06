@@ -9,8 +9,10 @@
 //!   `https://www.youtube.com/feed/trending` is dead for yt-dlp, it redirects
 //!   to the home page)
 //! - Direct URL: `url/<percent-encoded yt-dlp target>` (channel, playlist…)
-//! - Playback: `video/<id>` -> `yt-dlp -f bestaudio -g <watch_url>` -> googlevideo
-//!   URL opened through the seekable HTTP reader.
+//! - Playback: `video/<id>` -> `yt-dlp -f <quality> --print … <watch_url>` ->
+//!   googlevideo URL opened through the seekable HTTP reader (#316: quality is
+//!   configurable per source, "auto" = bestaudio, itag number falls back to
+//!   bestaudio; live entries are filtered out of listings).
 
 use async_trait::async_trait;
 use auris_core::{AurisError, BrowseEntry, Result, Source, SourceKind};
@@ -33,7 +35,27 @@ fn root_target() -> String {
 }
 /// yt-dlp print format: fields separated by `|` (titles may
 /// contain rare `|` — we only keep the first field as the id).
-const PRINT_FMT: &str = "%(id)s|%(title)s|%(uploader)s|%(duration)s";
+/// The 5th field is `live_status` (#316: live streams are not seekable and
+/// cannot be played back as audio files — filtered out in `parse_line`).
+const PRINT_FMT: &str = "%(id)s|%(title)s|%(uploader)s|%(duration)s|%(live_status)s";
+
+/// yt-dlp print format for playback (`open`): format id + extension + direct URL.
+const OPEN_PRINT_FMT: &str = "%(format_id)s|%(ext)s|%(url)s";
+
+/// Translates the configured `quality` into a yt-dlp `-f` selector (#316):
+/// "auto"/empty -> `bestaudio`, a bare itag ("140", "251"…) -> `<itag>/bestaudio`
+/// (fallback if the itag is unavailable), anything else is passed through as a
+/// raw yt-dlp format selector.
+pub fn format_selector(quality: &str) -> String {
+    let q = quality.trim();
+    if q.is_empty() || q == "auto" {
+        return "bestaudio".to_string();
+    }
+    if !q.is_empty() && q.chars().all(|c| c.is_ascii_digit()) {
+        return format!("{q}/bestaudio");
+    }
+    q.to_string()
+}
 
 fn ytdlp_path() -> Result<String> {
     if let Ok(p) = std::env::var("AURIS_YTDLP")
@@ -92,12 +114,17 @@ fn run_ytdlp(args: &[&str]) -> Result<String> {
     Ok(String::from_utf8_lossy(&out.stdout).to_string())
 }
 
-/// Parses a `--print '%(id)s|%(title)s|%(uploader)s|%(duration)s'` line.
-fn parse_line(src_id: &str, line: &str) -> Option<BrowseEntry> {
-    let mut parts = line.splitn(4, '|');
+/// Parses a `--print` line (`PRINT_FMT`). Entries flagged `is_live` /
+/// `is_upcoming` are skipped: not seekable, playback would fail (#316).
+pub fn parse_line(src_id: &str, line: &str) -> Option<BrowseEntry> {
+    let mut parts = line.splitn(5, '|');
     let id = parts.next()?.trim();
     if id.is_empty() || id == "NA" {
         return None;
+    }
+    match parts.clone().nth(3).map(str::trim) {
+        Some("is_live") | Some("is_upcoming") => return None,
+        _ => {}
     }
     let title = parts.next().unwrap_or("").trim();
     let uploader = parts.next().unwrap_or("").trim();
@@ -180,20 +207,27 @@ fn list_sync(src_id: &str, rel_path: &str) -> Result<Vec<BrowseEntry>> {
 pub struct YoutubeSource {
     source: Source,
     http: HttpSource,
+    /// yt-dlp format selector from the source config (#316).
+    quality: String,
 }
 
 impl YoutubeSource {
     pub fn new(source: Source) -> Result<Self> {
-        if !matches!(source.kind, SourceKind::Youtube) {
-            return Err(AurisError::other("source non youtube"));
-        }
+        let quality = match &source.kind {
+            SourceKind::Youtube { quality } => quality.clone(),
+            _ => return Err(AurisError::other("source non youtube")),
+        };
         let http = HttpSource::new(Source {
             id: format!("{}-http", source.id),
             name: format!("{}-http", source.name),
             kind: SourceKind::Http { base_url: None },
             enabled: true,
         })?;
-        Ok(YoutubeSource { source, http })
+        Ok(YoutubeSource {
+            source,
+            http,
+            quality,
+        })
     }
 }
 
@@ -217,20 +251,32 @@ impl SourceBackend for YoutubeSource {
             .strip_prefix("video/")
             .ok_or_else(|| AurisError::InvalidUri(rel_path.to_string()))?
             .to_string();
+        let selector = format_selector(&self.quality);
         let url = tokio::task::spawn_blocking(move || {
             let out = run_ytdlp(&[
                 "--no-warnings",
+                "--no-playlist",
                 "-f",
-                "bestaudio",
-                "-g",
+                &selector,
+                "--print",
+                OPEN_PRINT_FMT,
                 &format!("{WATCH}{video_id}"),
             ])?;
-            out.lines()
+            let line = out
+                .lines()
+                .map(str::trim)
+                .find(|l| !l.is_empty())
+                .ok_or_else(|| AurisError::other("yt-dlp: aucune URL pour ce format"))?;
+            let mut parts = line.splitn(3, '|');
+            let format_id = parts.next().unwrap_or("").trim();
+            let ext = parts.next().unwrap_or("").trim();
+            let url = parts
                 .next()
                 .map(str::trim)
-                .filter(|l| !l.is_empty())
-                .map(str::to_string)
-                .ok_or_else(|| AurisError::other("yt-dlp: aucune URL bestaudio"))
+                .filter(|u| u.starts_with("http"))
+                .ok_or_else(|| AurisError::other("yt-dlp: champ url vide"))?;
+            tracing::info!("youtube: lecture {video_id} format {format_id} ({ext}) via {selector}");
+            Ok::<String, AurisError>(url.to_string())
         })
         .await
         .map_err(|e| AurisError::other(format!("youtube open (join): {e}")))??;
@@ -292,7 +338,7 @@ mod tests {
         let src: Source =
             serde_json::from_str(r#"{"id":"y","name":"YouTube","enabled":true,"kind":"youtube"}"#)
                 .unwrap();
-        assert!(matches!(src.kind, SourceKind::Youtube));
+        assert!(matches!(src.kind, SourceKind::Youtube { .. }));
         let s = serde_json::to_string(&src).unwrap();
         assert!(s.contains(r#""kind":"youtube""#), "{s}");
     }

@@ -99,7 +99,9 @@ impl SourcesManager {
             SourceKind::Jamendo { .. } => {
                 Ok(Arc::new(crate::jamendo::JamendoSource::new(src.clone())?))
             } // #86
-            SourceKind::Youtube => Ok(Arc::new(crate::youtube::YoutubeSource::new(src.clone())?)), // #87
+            SourceKind::Youtube { .. } => {
+                Ok(Arc::new(crate::youtube::YoutubeSource::new(src.clone())?))
+            } // #87
         }
     }
 
@@ -319,7 +321,7 @@ impl SourcesManager {
                             | SourceKind::Jamendo { .. }
                             | SourceKind::Qobuz { .. }
                             | SourceKind::Tidal { .. }
-                            | SourceKind::Youtube
+                            | SourceKind::Youtube { .. }
                     )
                 );
                 if cacheable {
