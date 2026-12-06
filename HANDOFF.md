@@ -6,6 +6,13 @@ session). Thus, even if the session is lost (compaction, crash, new
 session opened elsewhere), the project state is recovered with `git pull` + this
 file — without relying on the agent's memory.
 
+## State as of 2026-12-08 (night) — main = 2d14fbb ; #163 partially shipped via PR #301 (issue stays in-progress)
+
+- **Merged (squash, ALL_GREEN 20/20 avant merge)** : **PR #301 -> main `2d14fbb`, refs #163** — partie dépôt du miroir GitLab : `.github/workflows/mirror.yml` (push --all/--tags vers gitlab.com/maxime.cordeiro1/auris à chaque push main, job sauté tant que GITLAB_MIRROR_TOKEN absent), `.gitlab-ci.yml` (resource_group mirror-sync + commentaire SYNC=1 requis sur le schedule), `docs/en+fr/RUNNERS.md` (runners auto-hébergés GitHub/GitLab) et `docs/en+fr/URGENCE.md` (procédure d'urgence + exercice perte simulée testé 2026-12-06 : clone miroir + git fsck OK, miroir en retard 8d6d5d7 vs fd1cb2f car schedule sans SYNC=1 + quota 400 min épuisé). Nav mkdocs + traductions. **#163 reste in-progress** : reste côté proprio = remettre SYNC=1 sur schedule GitLab 4592161, fournir GITLAB_MIRROR_TOKEN, enregistrer un runner self-hosted.
+- **Queue issues (plus anciennes d'abord)** : #24 bloquée, #25 -> #289/#290 (RPi4), #28/#34 bloquées matériel, #83 dépend de #25, #151-#155/#157 DONE, #163 in-progress (reste proprio), **suivante : #171 (barre de lecture : alléger le cluster droit — menu ⋯ pour affichage/cast/signal-path, garder volume + badge format)**, puis #177/#178, #214–#216, #218. #219/#220 bloquées.
+- PR ouvertes : aucune. mutrun6 tourne toujours dans ce worktree — **commit ONLY HANDOFF.md ici**.
+- RPi4 192.0.2.59 inchangé. Discussion #300 ouverte pour #157.
+
 ## State as of 2026-12-08 (night, later) — main = fd1cb2f ; #157 merged via PR #299
 
 - **Merged (squash, ALL_GREEN 20/20 avant merge)** : **PR #299 -> main `fd1cb2f`, closes #157** — étude compte Auris + services hébergés façon Obsidian, livrée en docs uniquement : `docs/en/CLOUD.md` + `docs/fr/CLOUD.md` (nav mkdocs + traduction) = spec produit/licence (core AGPL gratuit, services hébergés payants, licence commerciale intégrateurs), architecture Sync E2E zero-knowledge (clés X25519/Ed25519 client, blobs age sha256, manifest signé, historique, révocation), scoping Publish v1 (statique, no audio), comptes auteurs gratuits catalogues #154/#155, Catalyst, wireframes UI Compte Auris, coûts ~30 $/mois à 10k users (B2 1,5 To). mkdocs --strict OK. Discussion GitHub #300 ouverte (catégorie Ideas) pour débat avant implémentation, comme demandé par l'issue. Issue #157 status/done. Worktree tmp/wt-157 + branche docs/cloud-account-157 supprimés.
