@@ -58,7 +58,7 @@ jobs:
     if: github.event_name != 'schedule' && !(github.event_name == 'workflow_dispatch' && inputs.full == 'true')
     runs-on: ubuntu-latest
     outputs:
-      crates_csv: ${{ steps.scope.outputs.crates_csv }}
+      matrix: ${{ steps.scope.outputs.matrix }}
       skip: ${{ steps.scope.outputs.skip }}
     steps:
       - uses: actions/checkout@v4
@@ -92,54 +92,44 @@ jobs:
               echo "crates modifiés en commentaires uniquement — mutants ignoré"
             fi
           fi
+          # shard counts kept in sync with the `full` matrix below: one leg per
+          # (crate, shard) so no single leg can hit the job timeout
+          shards_for() {
+            case "$1" in
+              auris-core) echo 2 ;;
+              auris-sources) echo 3 ;;
+              auris-player) echo 6 ;;
+              auris-web) echo 8 ;;
+              *) echo 1 ;;
+            esac
+          }
           if [ -z "$CRATES" ]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
-            echo "crates_csv=,," >> "$GITHUB_OUTPUT"
+            echo "matrix=[]" >> "$GITHUB_OUTPUT"
             echo "aucun crate modifié — mutants ignoré"
           else
-            # comma-delimited list with leading/trailing commas so the per-leg
-            # `contains(..., format(',{0},', matrix.crate))` match is exact
-            # (avoids 'auris' matching 'auris-web')
-            CSV=","
-            for c in $CRATES; do CSV="$CSV$c,"; done
-            echo "skip=false" >> "$GITHUB_OUTPUT"
-            echo "crates_csv=$CSV" >> "$GITHUB_OUTPUT"
+            MATRIX="["
+            FIRST=1
+            for c in $CRATES; do
+              N=$(shards_for "$c")
+              for s in $(seq 1 "$N"); do
+                if [ "$FIRST" -eq 0 ]; then MATRIX="$MATRIX,"; fi
+                MATRIX="$MATRIX{\"crate\":\"$c\",\"shard\":$s,\"shards\":$N}"
+                FIRST=0
+              done
+            done
+            MATRIX="$MATRIX]"
+            echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
             echo "portée: $CRATES"
           fi
 
   scoped:
     name: cargo-mutants (${{ matrix.crate }} ${{ matrix.shard }}/${{ matrix.shards }})
     needs: scope
-    if: needs.scope.outputs.skip != 'true' && contains(needs.scope.outputs.crates_csv, format(',{0},', matrix.crate))
+    if: needs.scope.outputs.skip != 'true'
     strategy:
       fail-fast: false
-      # fixed matrix, same legs as the `full` job below: the per-leg `if` above
-      # keeps only the legs of the changed crates (others are skipped instantly)
-      matrix:
-        include:
-          - { crate: auris, shards: 1, shard: 1 }
-          - { crate: auris-updater, shards: 1, shard: 1 }
-          - { crate: auris-plugins, shards: 1, shard: 1 }
-          - { crate: auris-library, shards: 1, shard: 1 }
-          - { crate: auris-core, shards: 2, shard: 1 }
-          - { crate: auris-core, shards: 2, shard: 2 }
-          - { crate: auris-sources, shards: 3, shard: 1 }
-          - { crate: auris-sources, shards: 3, shard: 2 }
-          - { crate: auris-sources, shards: 3, shard: 3 }
-          - { crate: auris-player, shards: 6, shard: 1 }
-          - { crate: auris-player, shards: 6, shard: 2 }
-          - { crate: auris-player, shards: 6, shard: 3 }
-          - { crate: auris-player, shards: 6, shard: 4 }
-          - { crate: auris-player, shards: 6, shard: 5 }
-          - { crate: auris-player, shards: 6, shard: 6 }
-          - { crate: auris-web, shards: 8, shard: 1 }
-          - { crate: auris-web, shards: 8, shard: 2 }
-          - { crate: auris-web, shards: 8, shard: 3 }
-          - { crate: auris-web, shards: 8, shard: 4 }
-          - { crate: auris-web, shards: 8, shard: 5 }
-          - { crate: auris-web, shards: 8, shard: 6 }
-          - { crate: auris-web, shards: 8, shard: 7 }
-          - { crate: auris-web, shards: 8, shard: 8 }
+      matrix: ${{ fromJSON(needs.scope.outputs.matrix) }}
     runs-on: ubuntu-latest
     timeout-minutes: 300
     steps:
