@@ -441,6 +441,26 @@ pub struct CamillaStatus {
     pub error: Option<String>,
 }
 
+/// Default community plugin registry index.json (#154).
+pub const DEFAULT_PLUGIN_REGISTRY_URL: &str =
+    "https://raw.githubusercontent.com/mjcc30/auris-plugins/main/index.json";
+
+/// Plugin-catalog settings (#154): community registry URL.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PluginsSettings {
+    /// URL of the community registry `index.json` (catalog tab, Settings -> Plugins).
+    pub registry_url: String,
+}
+
+impl Default for PluginsSettings {
+    fn default() -> Self {
+        PluginsSettings {
+            registry_url: DEFAULT_PLUGIN_REGISTRY_URL.to_string(),
+        }
+    }
+}
+
 /// All settings, root of the `[settings]` section of config.toml.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(default)]
@@ -457,6 +477,7 @@ pub struct Settings {
     pub spotify: SpotifySettings,
     pub camilla: CamillaSettings,
     pub hardware: HardwareSettings,
+    pub plugins: PluginsSettings,
 }
 
 impl Settings {

@@ -668,7 +668,7 @@ export default function App() {
           {view === "playlists" && <Playlists act={act} say={say} playAll={playAll} playTrack={playTrack} pins={pins} onTogglePin={togglePin} />}
           {view === "sources" && <Sources sources={sources} refresh={refresh} say={say} />}
           {view === "multiroom" && <MultiroomView state={state} act={act} say={say} />}
-          {view === "plugins" && <PluginsView act={act} say={say} />}
+          {view === "plugins" && <PluginsView act={act} say={say} settings={settings} updateSettings={updateSettings} />}
           {view === "downloads" && <Downloads act={act} />}
           {view === "settings" && <SettingsView settings={settings} updateSettings={updateSettings} say={say} refresh={refresh} packs={packs} searchQ={searchQ} system={system} />}
         </main>

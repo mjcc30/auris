@@ -254,6 +254,7 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
             auris_web::peer_id(&data_dir),
         )),
         plugins: Arc::new(auris_plugins::PluginHost::new(&data_dir)),
+        plugin_fetch: None,
         socketio: auris_web::socketio::SocketIoHub::new(),
         ripcd,
         recorder: auris_web::recorder::RecorderHub::new(),

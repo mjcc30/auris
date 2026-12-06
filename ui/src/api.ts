@@ -870,6 +870,33 @@ export interface PluginInfo {
   last_error?: string | null;
 }
 
+/** Entrée du catalogue communautaire de plugins (#154 — registre index.json). */
+export interface CatalogEntry {
+  id: string;
+  name: string;
+  version: string;
+  category: string;
+  authors: string[];
+  license: string;
+  homepage: string | null;
+  description: string | null;
+  min_auris: string | null;
+  asset_url: string;
+  sha256: string;
+  bin: string;
+  manifest_url: string | null;
+}
+
+/** Réponse GET /api/plugins/catalog (#154). */
+export interface CatalogResponse {
+  registry_url: string;
+  cached: boolean;
+  fetched_at: number | null;
+  version: number;
+  updated_at?: string | null;
+  plugins: CatalogEntry[];
+}
+
 /** Pair Auris découvert sur le LAN (multiroom #23). */
 export interface PeerInfo {
   id: string;
@@ -1006,6 +1033,7 @@ export interface Settings {
   musicbrainz: MusicBrainzSettings;
   spotify: SpotifySettings;
   camilla: CamillaSettings;
+  plugins: { registry_url: string };
 }
 
 export interface StorageInfo {
@@ -1302,6 +1330,10 @@ export const api = {
   pluginCall: (id: string, method: string, params: unknown) =>
     req<unknown>(`/api/plugins/${encodeURIComponent(id)}/call`, post({ method, params: params ?? {} })),
   pluginTest: (id: string) => req<unknown>(`/api/plugins/${encodeURIComponent(id)}/test`, post({})),
+  pluginsCatalog: (refresh = false) =>
+    req<CatalogResponse>(`/api/plugins/catalog${refresh ? "?refresh=true" : ""}`),
+  pluginInstallFromCatalog: (id: string) =>
+    req<PluginInfo>(`/api/plugins/${encodeURIComponent(id)}/install-from-catalog`, post({})),
   loudnessScan: () => req<{ started: boolean; total: number; cached: number }>("/api/library/loudness/scan", post({})),
   loudnessOf: (trackId: string) =>
     req<{ track_id: string; lufs: number | null; cached_count: number }>(`/api/library/loudness/${encodeURIComponent(trackId)}`),

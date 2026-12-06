@@ -177,6 +177,7 @@ const settings = {
   musicbrainz: {},
   spotify: {},
   camilla: {},
+  plugins: { registry_url: "https://raw.githubusercontent.com/mjcc30/auris-plugins/main/index.json" },
 };
 
 function setCurrent(index) {
@@ -234,6 +235,23 @@ const SEARCH_SOURCES_MOCK = [
   { name: "Ride The Lightning — Metallica (Qobuz)", uri: "src://mock-qobuz/albums/abc123", is_dir: true, size: null, format: null, is_audio: false },
 ];
 
+// #154 : catalogue communautaire de plugins (registre index.json mock) +
+// liste des plugins « installés » (état du mock).
+const CATALOG_MOCK = {
+  registry_url: "https://raw.githubusercontent.com/mjcc30/auris-plugins/main/index.json",
+  cached: false,
+  fetched_at: 1_700_000_000,
+  version: 1,
+  updated_at: "2026-12-08T00:00:00Z",
+  plugins: [
+    { id: "qobuz", name: "Qobuz", version: "0.2.1", category: "source", authors: ["Jean Dupont"], license: "AGPL-3.0-only", homepage: "https://github.com/jean/auris-qobuz", description: "Source Qobuz (abonnement requis)", min_auris: "0.4.0", asset_url: "https://plugins.example.com/qobuz.zip", sha256: "a".repeat(64), bin: "auris-plugin-qobuz", manifest_url: null },
+    { id: "lyrics", name: "Paroles sync", version: "1.1.0", category: "metadata", authors: ["Alice"], license: "MIT", homepage: null, description: "Paroles synchronisées (lrclib)", min_auris: null, asset_url: "https://plugins.example.com/lyrics.zip", sha256: "b".repeat(64), bin: "auris-plugin-lyrics", manifest_url: null },
+    { id: "chromecast", name: "Chromecast", version: "0.9.0", category: "output", authors: ["Bob"], license: "AGPL-3.0-only", homepage: null, description: "Sortie audio Chromecast", min_auris: null, asset_url: "https://plugins.example.com/chromecast.zip", sha256: "c".repeat(64), bin: "auris-plugin-chromecast", manifest_url: null },
+  ],
+};
+
+let installedPlugins = [];
+
 const GET_ROUTES = {
   "/api/auth/status": { required: false, authenticated: true },
   "/api/state": () => state,
@@ -280,6 +298,8 @@ const GET_ROUTES = {
   },
   "/api/radio/record/status": () => rec,
   "/api/downloads": () => ({ jobs: downloadsJobs }),
+  "/api/plugins": () => installedPlugins,
+  "/api/plugins/catalog": () => CATALOG_MOCK,
 };
 
 async function handleApi(req, res, url) {
@@ -475,6 +495,48 @@ async function handleApi(req, res, url) {
     for (const k of Object.keys(data)) settings[k] = data[k];
     return send(200, settings);
   }
+  // #154 : installation depuis le catalogue communautaire
+  const ifcMatch = path.match(/^\/api\/plugins\/([^/]+)\/install-from-catalog$/);
+  if (req.method === "POST" && ifcMatch) {
+    const id = decodeURIComponent(ifcMatch[1]);
+    const entry = CATALOG_MOCK.plugins.find((p) => p.id === id);
+    if (!entry) return send(404, { error: `plugin absent du catalogue: ${id}` });
+    if (installedPlugins.some((p) => p.id === id)) return send(409, { error: `plugin déjà installé: ${id}` });
+    const info = {
+      id: entry.id, name: entry.name, version: entry.version, category: entry.category,
+      authors: entry.authors, license: entry.license, homepage: entry.homepage,
+      description: entry.description, min_auris: entry.min_auris,
+      dir: `/data/auris/plugins/${entry.id}`, bin: entry.bin, enabled: true, running: false, last_error: null,
+    };
+    installedPlugins.push(info);
+    broadcast();
+    return send(200, info);
+  }
+  if (req.method === "POST" && path === "/api/plugins/install") {
+    const p = String(data.path ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
+    const id = p.split("/").pop() || "plugin";
+    const info = {
+      id, name: id, version: "0.1.0", category: "ui", authors: [], license: "AGPL-3.0-only",
+      homepage: null, description: null, min_auris: null, dir: p, bin: id, enabled: true, running: false, last_error: null,
+    };
+    installedPlugins.push(info);
+    return send(200, info);
+  }
+  const plugAct = path.match(/^\/api\/plugins\/([^/]+)\/(enable|disable|test|call)$/);
+  if (req.method === "POST" && plugAct) {
+    const id = decodeURIComponent(plugAct[1]);
+    const p = installedPlugins.find((x) => x.id === id);
+    if (!p) return send(404, { error: `plugin inconnu: ${id}` });
+    if (plugAct[2] === "enable") p.enabled = true;
+    if (plugAct[2] === "disable") p.enabled = false;
+    if (plugAct[2] === "test") return send(200, { manifest: { id: p.id }, capabilities: [] });
+    return send(200, p);
+  }
+  if (req.method === "DELETE" && /^\/api\/plugins\/[^/]+$/.test(path)) {
+    const id = decodeURIComponent(path.split("/")[3]);
+    installedPlugins = installedPlugins.filter((x) => x.id !== id);
+    return send(200, { uninstalled: id });
+  }
   // #152 : extraction d'archive .zip (dossier « album » ajouté au listing parent)
   const extractMatch = path.match(/^\/api\/sources\/([^/]+)\/extract(\/status)?$/);
   if (req.method === "GET" && extractMatch && extractMatch[2]) {
@@ -519,7 +581,7 @@ async function handleApi(req, res, url) {
     ytdlp = { installed: true, version: "2026.01.01", path: "/data/auris/bin/yt-dlp", source: "data", managed_path: "/data/auris/bin/yt-dlp" };
     return send(200, { installed: true, version: "2026.01.01", path: "/data/auris/bin/yt-dlp", asset: "yt-dlp", release: "2026.01.01" });
   }
-  if (req.method === "POST" && path === "/api/__test/reset") { state = initialState(); rec = { recording: false, url: null, started_at: null, elapsed_secs: 0, current_title: null, bytes_written: 0, files: [], output_dir: null, error: null }; recFiles = recFilesInit(); resetBrowseMock(); flow = { active: false, started_at: null, generated_at: null, count: 0, seed: null }; skips = {}; ytdlp = ytdlpInit(); mockSources = []; mockHealth = []; mockOauth = new Set(); mockPins = { albums: [], playlists: [], radios: [] }; mockPlaylists = []; broadcast(); return send(200, state); }
+  if (req.method === "POST" && path === "/api/__test/reset") { state = initialState(); rec = { recording: false, url: null, started_at: null, elapsed_secs: 0, current_title: null, bytes_written: 0, files: [], output_dir: null, error: null }; recFiles = recFilesInit(); resetBrowseMock(); flow = { active: false, started_at: null, generated_at: null, count: 0, seed: null }; skips = {}; ytdlp = ytdlpInit(); mockSources = []; mockHealth = []; mockOauth = new Set(); mockPins = { albums: [], playlists: [], radios: [] }; mockPlaylists = []; installedPlugins = []; broadcast(); return send(200, state); }
   if (req.method === "POST" && path === "/api/__test/set-pins") { mockPins = data.pins ?? { albums: [], playlists: [], radios: [] }; mockPlaylists = data.playlists ?? []; broadcast(); return send(200, mockPins); }
   if (req.method === "POST" && path === "/api/pins/toggle") {
     // l'API envoie le kind au singulier ("playlist"), le mock stocke au pluriel

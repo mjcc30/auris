@@ -14,6 +14,8 @@ use std::sync::mpsc;
 use std::sync::Mutex;
 use std::time::Duration;
 
+pub mod catalog;
+
 use auris_core::{AurisError, Result};
 use serde::{Deserialize, Serialize};
 

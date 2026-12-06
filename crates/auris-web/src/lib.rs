@@ -132,6 +132,8 @@ pub struct AppState {
     pub multiroom: Arc<multiroom::MultiroomHub>,
     /// Community plugin host (#8 — docs/PLUGIN_SYSTEM.md).
     pub plugins: Arc<auris_plugins::PluginHost>,
+    /// Injectable HTTP fetch for the plugin catalog (#154). `None` = real reqwest.
+    pub plugin_fetch: Option<auris_plugins::catalog::HttpFetch>,
     /// socket.io hub (Engine.IO v3) for Volumio mobile clients (#45).
     pub socketio: Arc<socketio::SocketIoHub>,
     /// Rip CD via whipper (#27).
@@ -187,6 +189,7 @@ impl AppState {
                 multiroom::peer_id(&data_dir),
             )),
             plugins: Arc::new(auris_plugins::PluginHost::new(&data_dir)),
+            plugin_fetch: None,
             socketio: socketio::SocketIoHub::new(),
             ripcd: ripcd::RipCdHub::new(),
             recorder: recorder::RecorderHub::new(),
@@ -694,6 +697,11 @@ pub fn router(state: AppState) -> Router {
         // community plugins (#8)
         .route("/api/plugins", get(plugins::get_plugins))
         .route("/api/plugins/install", post(plugins::post_install))
+        .route("/api/plugins/catalog", get(plugins::get_catalog))
+        .route(
+            "/api/plugins/{id}/install-from-catalog",
+            post(plugins::post_install_from_catalog),
+        )
         .route("/api/plugins/{id}/enable", post(plugins::post_enable))
         .route("/api/plugins/{id}/disable", post(plugins::post_disable))
         .route("/api/plugins/{id}", delete(plugins::delete_plugin))
