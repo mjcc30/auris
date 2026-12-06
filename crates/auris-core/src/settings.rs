@@ -193,6 +193,10 @@ pub struct AppearanceSettings {
     pub accent: String,
     /// Optional background image (URL or path served by the UI).
     pub background: Option<String>,
+    /// Per-theme settings values (#155): key -> value, the keys are
+    /// declared by the active theme pack schema (`<data-dir>/themes/{id}.json`).
+    #[serde(default)]
+    pub theme_settings: std::collections::BTreeMap<String, String>,
 }
 
 impl Default for AppearanceSettings {
@@ -202,6 +206,7 @@ impl Default for AppearanceSettings {
             language: "fr".into(),
             accent: "#1ED760".into(),
             background: None,
+            theme_settings: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -461,6 +466,72 @@ impl Default for PluginsSettings {
     }
 }
 
+/// Core feature modules that can be toggled (#155): ids used by
+/// `ModulesSettings` and the Settings -> Modules page.
+pub const CORE_MODULES: &[&str] = &[
+    "flow",
+    "automix",
+    "sing",
+    "cover_flow",
+    "ai_badge",
+    "rich_presence",
+    "offline",
+];
+
+/// Core modules (#155): integrated features with an on/off switch,
+/// persisted in config.toml and applied live (Settings -> Modules).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ModulesSettings {
+    /// Flow (continuous queue mode).
+    pub flow: bool,
+    /// Beat-matched automix.
+    pub automix: bool,
+    /// Sing (karaoke mode).
+    pub sing: bool,
+    /// Cover Flow / Classipod.
+    pub cover_flow: bool,
+    /// AI badge on covers.
+    pub ai_badge: bool,
+    /// Rich Presence (Discord RPC).
+    pub rich_presence: bool,
+    /// Offline downloads.
+    pub offline: bool,
+}
+
+impl Default for ModulesSettings {
+    fn default() -> Self {
+        ModulesSettings {
+            flow: true,
+            automix: true,
+            sing: true,
+            cover_flow: true,
+            ai_badge: true,
+            rich_presence: true,
+            offline: true,
+        }
+    }
+}
+
+pub const DEFAULT_THEME_REGISTRY_URL: &str =
+    "https://raw.githubusercontent.com/mjcc30/auris-themes/main/index.json";
+
+/// Theme catalog settings (#155): community theme registry URL.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ThemesSettings {
+    /// URL of the community theme registry `index.json`.
+    pub registry_url: String,
+}
+
+impl Default for ThemesSettings {
+    fn default() -> Self {
+        ThemesSettings {
+            registry_url: DEFAULT_THEME_REGISTRY_URL.to_string(),
+        }
+    }
+}
+
 /// All settings, root of the `[settings]` section of config.toml.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(default)]
@@ -478,9 +549,40 @@ pub struct Settings {
     pub camilla: CamillaSettings,
     pub hardware: HardwareSettings,
     pub plugins: PluginsSettings,
+    pub themes: ThemesSettings,
+    pub modules: ModulesSettings,
 }
 
 impl Settings {
+    /// Reads a core module toggle by id (#155). Unknown id = false.
+    pub fn modules_field(&self, id: &str) -> bool {
+        match id {
+            "flow" => self.modules.flow,
+            "automix" => self.modules.automix,
+            "sing" => self.modules.sing,
+            "cover_flow" => self.modules.cover_flow,
+            "ai_badge" => self.modules.ai_badge,
+            "rich_presence" => self.modules.rich_presence,
+            "offline" => self.modules.offline,
+            _ => false,
+        }
+    }
+
+    /// Sets a core module toggle by id (#155). Unknown id = error.
+    pub fn set_module(&mut self, id: &str, on: bool) -> Result<(), String> {
+        match id {
+            "flow" => self.modules.flow = on,
+            "automix" => self.modules.automix = on,
+            "sing" => self.modules.sing = on,
+            "cover_flow" => self.modules.cover_flow = on,
+            "ai_badge" => self.modules.ai_badge = on,
+            "rich_presence" => self.modules.rich_presence = on,
+            "offline" => self.modules.offline = on,
+            other => return Err(format!("module inconnu: {other}")),
+        }
+        Ok(())
+    }
+
     /// Validation before persisting. Returns a clear error message (HTTP 400).
     pub fn validate(&self) -> Result<(), String> {
         if self.playback.max_volume == 0 || self.playback.max_volume > 100 {
@@ -531,6 +633,14 @@ impl Settings {
             return Err(format!(
                 "language doit être un code ISO `xx` ou `xx-YY` (reçu: `{lang}`)"
             ));
+        }
+        // per-theme settings (#155): bounded keys/values
+        for (k, v) in &self.appearance.theme_settings {
+            if k.is_empty() || k.len() > 64 || v.len() > 512 {
+                return Err(format!(
+                    "theme_settings: clé (1-64 car.) et valeur (<= 512 car.) bornées (reçu: `{k}`)"
+                ));
+            }
         }
         let name = self.system.device_name.trim();
         if name.is_empty() || name.len() > 64 {
@@ -783,6 +893,42 @@ mod tests {
         assert_eq!(s.camilla.mode, CamillaMode::Loopback);
         assert_eq!(s.camilla.ws_url, "ws://127.0.0.1:1234");
         assert!(s.camilla.fallback_internal);
+        assert_eq!(s.themes.registry_url, DEFAULT_THEME_REGISTRY_URL);
+        assert!(CORE_MODULES.iter().all(|m| s.modules_field(m)));
+        assert!(s.appearance.theme_settings.is_empty());
+        s.validate().unwrap();
+    }
+
+    #[test]
+    fn modules_et_theme_settings() {
+        let mut s = Settings::default();
+        // every module is on by default and toggleable
+        for m in CORE_MODULES {
+            assert!(s.modules_field(m));
+            s.set_module(m, false).unwrap();
+            assert!(!s.modules_field(m));
+            s.validate().unwrap();
+        }
+        // unknown module id rejected
+        assert!(s.set_module("nope", true).is_err());
+        // theme_settings: bounded, persisted, validated
+        s.appearance
+            .theme_settings
+            .insert("accent".into(), "#FF4081".into());
+        s.validate().unwrap();
+        s.appearance
+            .theme_settings
+            .insert("k".repeat(65), "x".into());
+        assert!(s.validate().is_err());
+        s.appearance.theme_settings.clear();
+        s.appearance
+            .theme_settings
+            .insert("k".into(), "v".repeat(513));
+        assert!(s.validate().is_err());
+        s.appearance.theme_settings.clear();
+        // registry URL is a plain string, default provided
+        assert_eq!(s.themes.registry_url, DEFAULT_THEME_REGISTRY_URL);
+        s.themes.registry_url = "https://example.com/themes.json".into();
         s.validate().unwrap();
     }
 

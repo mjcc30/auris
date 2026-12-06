@@ -12,6 +12,7 @@ import { clampedSeek, clampedVolume, isEditableTarget, playerShortcut } from "./
 import { autoMixUris, queueRemaining, shouldAutoMix } from "./queue";
 import { FLOW_TICK_MS, shouldRefreshFlow } from "./flow";
 import { onAccentFor, shade } from "./text";
+import { themeSettingsVars } from "./themeCatalog";
 import { Browse } from "./views/Browse";
 import { Home } from "./views/Home";
 import { FavoritesView, Library } from "./views/Library";
@@ -39,6 +40,9 @@ interface BeforeInstallPromptEvent extends Event {
 
 function applyAppearance(a: AppearanceSettings) {
   const root = document.documentElement;
+  // réglages du pack de thème actif (#155) : --ts-<clé>, et accent du pack prioritaire
+  const { vars: tsVars, effectiveAccent } = themeSettingsVars(a.theme_settings ?? {}, a.accent);
+  for (const [k, v] of Object.entries(tsVars)) root.style.setProperty(k, v);
   const theme = a.theme === "system"
     ? (window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark")
     : a.theme;
@@ -58,15 +62,15 @@ function applyAppearance(a: AppearanceSettings) {
     }
     packLink.href = `/api/packs/theme/${encodeURIComponent(a.theme)}.css`;
   }
-  root.style.setProperty("--accent", a.accent);
-  root.style.setProperty("--accent-dark", shade(a.accent, -20));
+  root.style.setProperty("--accent", effectiveAccent);
+  root.style.setProperty("--accent-dark", shade(effectiveAccent, -20));
   // WCAG AA (#216) : ink des boutons = noir ou blanc selon l'accent (>= 4.5:1)
-  root.style.setProperty("--on-accent", onAccentFor(a.accent));
+  root.style.setProperty("--on-accent", onAccentFor(effectiveAccent));
   // Contraste WCAG : en thème clair (pack « color-scheme: light » compris), la couleur
   // d'accent sert aussi de texte (morceau en cours, badges…) — on la fonce pour passer 4.5:1.
   const applyAccentInk = () => {
     const light = theme === "light" || getComputedStyle(root).colorScheme.includes("light");
-    root.style.setProperty("--accent-ink", light ? shade(a.accent, -110) : a.accent);
+    root.style.setProperty("--accent-ink", light ? shade(effectiveAccent, -110) : effectiveAccent);
   };
   if (packLink) packLink.onload = applyAccentInk; // re-jugé quand le pack est chargé
   applyAccentInk();

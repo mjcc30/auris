@@ -117,3 +117,58 @@ Each guide tells you **where the feature lives**, **how to test it step by step*
 3. Play music.
 
 **What to observe**: when a CamillaDSP instance is reachable, Auris routes the stream to it (FIR filters, convolution, room correction) and the internal EQ/loudness is bypassed; otherwise it falls back to the internal DSP transparently.
+
+## Community theme catalog (#155)
+
+**Where**: **Settings → Theme catalog** (registry URL configurable there, persisted in `config.toml` under `[settings.themes]`).
+
+The registry is an `index.json` served over HTTPS (default:
+`https://raw.githubusercontent.com/mjcc30/auris-themes/main/index.json`):
+
+```json
+{
+  "version": 1,
+  "updated_at": "2026-12-08T00:00:00Z",
+  "themes": [
+    {
+      "id": "classipod-dark", "name": "Classipod Dark", "version": "1.2.0",
+      "authors": ["Jean Dupont"], "license": "MIT", "description": "…",
+      "preview_url": "https://…/classipod-dark.png",
+      "asset_url": "https://…/classipod-dark.zip", "sha256": "…64 hex…"
+    }
+  ]
+}
+```
+
+An `asset_url` ending in `.zip` must contain only `{id}.css` (required),
+`{id}.json` (optional settings schema) and `{id}.png` (optional preview) —
+any other file name or path-traversal entry is rejected. Any other asset URL
+is a raw CSS file written to `<data-dir>/themes/{id}.css`.
+
+API:
+
+- `GET /api/themes/catalog?refresh=true` — proxied registry with a local disk
+  cache (`<data-dir>/theme-catalog.json`, 1 h).
+- `POST /api/themes/{id}/install-from-catalog` — downloads the asset
+  (HTTPS only, 8 MB cap), verifies the sha256, installs the pack into
+  `<data-dir>/themes/`, then **activates** it (`appearance.theme = id`,
+  persisted to `config.toml`) in one click. 404 unknown id, 409 already
+  installed.
+- `GET /api/packs/theme-asset/{id}.png` / `{id}.json` — local preview and
+  settings schema of an installed pack.
+
+A pack may declare per-theme settings (`{id}.json`, e.g. a Classipod accent
+color): the values are stored in `appearance.theme_settings` (`config.toml`)
+and exposed to the CSS as `--ts-<key>` variables; the `accent` key overrides
+the global accent while the theme is active.
+
+## Core modules (#155)
+
+**Where**: **Settings → Modules** — on/off switches for the integrated
+features (Flow, Automix, Sing, Cover Flow, AI badge, Rich Presence, offline
+downloads), persisted in `config.toml` (`[settings.modules]`) and applied
+live.
+
+API: `PUT /api/settings/modules` with the full module map
+(`{"flow": true, "automix": true, …}`) — validated, persisted, applied
+immediately; `GET /api/settings` returns the current toggles.

@@ -13,7 +13,7 @@ use axum::{
     extract::{Path, Query, State, WebSocketUpgrade},
     http::{header, StatusCode, Uri},
     response::{IntoResponse, Response},
-    routing::{delete, get, post},
+    routing::{delete, get, post, put},
     Json, Router,
 };
 use futures_util::{SinkExt, StreamExt};
@@ -23,9 +23,9 @@ use tower_http::cors::CorsLayer;
 
 use auris_core::{
     lyrics, read_zip, search_semantic, Alarm, AlarmState, AurisError, BrowseEntry, FavKind,
-    Favorites, HistoryEntry, LibraryStats, OutputMode, PinKind, Pins, PlayStatus, Playlist,
-    RadioEntry, RepeatMode, SearchGroup, SearchResults, Settings, ShareKind, ShareLink, SmartRules,
-    Source, SourceHealth, Track, WsEvent, ZipWriter,
+    Favorites, HistoryEntry, LibraryStats, ModulesSettings, OutputMode, PinKind, Pins, PlayStatus,
+    Playlist, RadioEntry, RepeatMode, SearchGroup, SearchResults, Settings, ShareKind, ShareLink,
+    SmartRules, Source, SourceHealth, Track, WsEvent, ZipWriter,
 };
 use auris_library::Library;
 use auris_player::{
@@ -134,6 +134,8 @@ pub struct AppState {
     pub plugins: Arc<auris_plugins::PluginHost>,
     /// Injectable HTTP fetch for the plugin catalog (#154). `None` = real reqwest.
     pub plugin_fetch: Option<auris_plugins::catalog::HttpFetch>,
+    /// Injectable HTTP fetch for the theme catalog (#155). `None` = real reqwest.
+    pub theme_fetch: Option<auris_plugins::catalog::HttpFetch>,
     /// socket.io hub (Engine.IO v3) for Volumio mobile clients (#45).
     pub socketio: Arc<socketio::SocketIoHub>,
     /// Rip CD via whipper (#27).
@@ -190,6 +192,7 @@ impl AppState {
             )),
             plugins: Arc::new(auris_plugins::PluginHost::new(&data_dir)),
             plugin_fetch: None,
+            theme_fetch: None,
             socketio: socketio::SocketIoHub::new(),
             ripcd: ripcd::RipCdHub::new(),
             recorder: recorder::RecorderHub::new(),
@@ -636,6 +639,13 @@ pub fn router(state: AppState) -> Router {
                 .post(packs::post_locale)
                 .delete(packs::delete_locale),
         )
+        .route("/api/packs/theme-asset/{file}", get(packs::get_theme_asset))
+        // community theme catalog (#155)
+        .route("/api/themes/catalog", get(packs::get_theme_catalog))
+        .route(
+            "/api/themes/{id}/install-from-catalog",
+            post(packs::post_install_theme_from_catalog),
+        )
         .route("/api/upnp/discover", get(get_upnp_discover))
         .route("/api/usb/devices", get(get_usb_devices))
         // import / export
@@ -674,6 +684,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/system/shutdown", post(post_shutdown))
         // settings (Settings menu, Volumio Nova style)
         .route("/api/settings", get(get_settings).put(put_settings))
+        .route("/api/settings/modules", put(put_modules))
         // config backup / restore (#40)
         .route("/api/settings/backup", get(get_backup))
         .route("/api/settings/restore", post(post_restore))
@@ -3297,6 +3308,28 @@ async fn put_settings(
     }
     // the MusicBrainz cache depends on settings (api_url): invalidate it (#26)
     lastfm::mb_cache_reset(&s);
+    s.persist_settings();
+    Ok(Json(new))
+}
+
+/// `PUT /api/settings/modules` (#155) — updates the core module toggles
+/// (Flow, Automix, Sing, Cover Flow, AI badge, Rich Presence, offline),
+/// validates the whole settings, persists config.toml and applies live.
+async fn put_modules(
+    State(s): State<AppState>,
+    Json(new): Json<ModulesSettings>,
+) -> ApiResult<Json<ModulesSettings>> {
+    {
+        let mut w = s.settings.write().unwrap();
+        w.modules = new.clone();
+        if let Err(e) = w.validate() {
+            return Err(ApiError(AurisError::other(format!(
+                "réglages invalides: {e}"
+            ))));
+        }
+    }
+    // applied live: the in-memory settings are already updated, every API
+    // consumer and the UI see the new toggles immediately
     s.persist_settings();
     Ok(Json(new))
 }
