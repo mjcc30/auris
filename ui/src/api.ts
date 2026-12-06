@@ -814,12 +814,18 @@ export interface AppearanceSettings {
   language: string;
   accent: string;
   background: string | null;
+  /** Réglages du thème actif (#155) : clé -> valeur, schéma déclaré par le pack `{id}.json`. */
+  theme_settings: Record<string, string>;
 }
 
 export interface PackEntry {
   id: string;
   name: string;
   builtin: boolean;
+  /** Aperçu local extrait du pack catalogue (`themes/{id}.png`) — #155. */
+  preview: boolean;
+  /** Schéma de réglages du pack (`themes/{id}.json`) — #155. */
+  has_settings: boolean;
 }
 
 export interface Packs {
@@ -1034,6 +1040,67 @@ export interface Settings {
   spotify: SpotifySettings;
   camilla: CamillaSettings;
   plugins: { registry_url: string };
+  themes: { registry_url: string };
+  /** Modules core activables (#155). */
+  modules: ModulesSettings;
+}
+
+/** Modules core (#155) — interrupteurs de la page Réglages → Modules. */
+export interface ModulesSettings {
+  flow: boolean;
+  automix: boolean;
+  sing: boolean;
+  cover_flow: boolean;
+  ai_badge: boolean;
+  rich_presence: boolean;
+  offline: boolean;
+}
+
+/** Entrée du catalogue communautaire de thèmes (#155 — registre index.json). */
+export interface ThemeCatalogEntry {
+  id: string;
+  name: string;
+  version: string;
+  authors: string[];
+  license: string;
+  description: string | null;
+  homepage: string | null;
+  preview_url: string | null;
+  asset_url: string;
+  sha256: string;
+}
+
+/** Réponse GET /api/themes/catalog (#155). */
+export interface ThemeCatalogResponse {
+  registry_url: string;
+  cached: boolean;
+  fetched_at: number | null;
+  version: number;
+  updated_at?: string | null;
+  themes: ThemeCatalogEntry[];
+}
+
+/** Un réglage déclaré par le schéma d'un pack de thème (#155). */
+export interface ThemeSetting {
+  key: string;
+  label: string;
+  type: "color" | "text" | "bool" | "select" | string;
+  default?: string | null;
+  options?: string[] | null;
+}
+
+/** Schéma d'un pack de thème (`/api/packs/theme-asset/{id}.json`) — #155. */
+export interface ThemePackManifest {
+  id: string;
+  name?: string | null;
+  version?: string | null;
+  settings: ThemeSetting[];
+}
+
+/** Réponse POST /api/themes/{id}/install-from-catalog (#155). */
+export interface ThemeInstallResponse {
+  pack: PackEntry;
+  activated: boolean;
 }
 
 export interface StorageInfo {
@@ -1338,6 +1405,26 @@ export const api = {
   loudnessOf: (trackId: string) =>
     req<{ track_id: string; lufs: number | null; cached_count: number }>(`/api/library/loudness/${encodeURIComponent(trackId)}`),
   packs: () => req<Packs>("/api/packs"),
+  /** PUT /api/settings/modules (#155) — toggles des modules core. */
+  settingsModules: (m: ModulesSettings) =>
+    req<ModulesSettings>("/api/settings/modules", put(m)),
+  /** GET /api/themes/catalog (#155) — registre communautaire de thèmes. */
+  themesCatalog: (refresh = false) =>
+    req<ThemeCatalogResponse>(`/api/themes/catalog${refresh ? "?refresh=true" : ""}`),
+  /** POST /api/themes/{id}/install-from-catalog (#155) — installe + active le thème. */
+  themeInstallFromCatalog: (id: string) =>
+    req<ThemeInstallResponse>(`/api/themes/${encodeURIComponent(id)}/install-from-catalog`, post({})),
+  /** URL d'un asset local de pack de thème (`{id}.png` aperçu, `{id}.json` schéma) — #155. */
+  themeAssetUrl: (id: string, ext: "png" | "json") =>
+    `/api/packs/theme-asset/${encodeURIComponent(id)}.${ext}`,
+  /** Schéma de réglages d'un pack installé — #155. */
+  themeSchema: async (id: string): Promise<ThemePackManifest | null> => {
+    try {
+      return await req<ThemePackManifest>(`/api/packs/theme-asset/${encodeURIComponent(id)}.json`);
+    } catch {
+      return null;
+    }
+  },
   /** Contenu brut d'un pack (édition) — #96. */
   packThemeCss: (id: string) =>
     fetch(`/api/packs/theme/${encodeURIComponent(id)}`).then((r) => {
@@ -1447,6 +1534,14 @@ function patchReq(body: unknown): RequestInit {
 
 function del(): RequestInit {
   return { method: "DELETE" };
+}
+
+function put(body: unknown): RequestInit {
+  return {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  };
 }
 
 export function fmtTime(secs: number): string {

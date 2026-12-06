@@ -10,17 +10,22 @@
 //! `/api/packs/locale/{file}` (sanitized file names: no `..` and no
 //! path separator).
 
+pub mod catalog;
+#[cfg(test)]
+mod tests;
+
 use std::path::PathBuf;
 
 use axum::{
-    extract::{Path as AxumPath, State},
+    extract::{Path as AxumPath, Query, State},
     http::{header, StatusCode},
     response::{IntoResponse, Response},
     Json,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-use crate::{ApiResult, AppState, UiAssets};
+use crate::{ApiError, ApiResult, AppState, UiAssets};
+use auris_core::AurisError;
 
 /// Pack entry exposed to the UI.
 #[derive(Debug, Serialize)]
@@ -28,6 +33,10 @@ pub struct PackEntry {
     pub id: String,
     pub name: String,
     pub builtin: bool,
+    /// Local preview extracted from a catalog pack (`themes/{id}.png`), #155.
+    pub preview: bool,
+    /// Settings schema shipped by the pack (`themes/{id}.json`), #155.
+    pub has_settings: bool,
 }
 
 /// Response of `GET /api/packs`.
@@ -84,10 +93,19 @@ fn list_custom(dir: PathBuf, ext: &str, upper: bool) -> Vec<(String, String)> {
 pub async fn get_packs(State(s): State<AppState>) -> Json<Packs> {
     let themes_dir = s.data_dir.join("themes");
     let locales_dir = s.data_dir.join("locales");
-    let (custom_themes, custom_locales) = crate::offload_io(move || {
+    let (custom_themes, custom_locales, theme_assets) = crate::offload_io(move || {
+        let previews = list_custom(themes_dir.clone(), ".png", false)
+            .into_iter()
+            .map(|(stem, _)| stem)
+            .collect::<std::collections::HashSet<_>>();
+        let schemas = list_custom(themes_dir.clone(), ".json", false)
+            .into_iter()
+            .map(|(stem, _)| stem)
+            .collect::<std::collections::HashSet<_>>();
         Ok::<_, auris_core::AurisError>((
             list_custom(themes_dir, ".css", false),
             list_custom(locales_dir, ".json", true),
+            (previews, schemas),
         ))
     })
     .await
@@ -110,6 +128,8 @@ pub async fn get_packs(State(s): State<AppState>) -> Json<Packs> {
             id: id.to_string(),
             name: name.to_string(),
             builtin: true,
+            preview: false,
+            has_settings: false,
         })
         .collect();
     for stem in builtin_theme_files {
@@ -117,10 +137,15 @@ pub async fn get_packs(State(s): State<AppState>) -> Json<Packs> {
             id: stem.clone(),
             name: stem,
             builtin: true,
+            preview: false,
+            has_settings: false,
         });
     }
+    let (previews, schemas) = theme_assets;
     for (stem, _file) in custom_themes {
         themes.push(PackEntry {
+            preview: previews.contains(&stem),
+            has_settings: schemas.contains(&stem),
             id: stem.clone(),
             name: stem,
             builtin: false,
@@ -133,6 +158,8 @@ pub async fn get_packs(State(s): State<AppState>) -> Json<Packs> {
             id: id.to_string(),
             name: name.to_string(),
             builtin: true,
+            preview: false,
+            has_settings: false,
         })
         .collect();
     for (stem, _file) in custom_locales {
@@ -140,6 +167,8 @@ pub async fn get_packs(State(s): State<AppState>) -> Json<Packs> {
             id: stem.clone(),
             name: stem,
             builtin: false,
+            preview: false,
+            has_settings: false,
         });
     }
 
@@ -283,6 +312,8 @@ pub async fn post_theme(
         id,
         name,
         builtin: false,
+        preview: false,
+        has_settings: false,
     }))
 }
 
@@ -371,6 +402,8 @@ pub async fn post_locale(
         id: lang,
         name,
         builtin: false,
+        preview: false,
+        has_settings: false,
     }))
 }
 
@@ -411,44 +444,128 @@ pub async fn delete_locale(
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+// ---------- theme pack assets + community theme catalog (#155) ----------
 
-    #[test]
-    fn safe_stem_accepte_les_ids_de_packs() {
-        assert_eq!(
-            safe_stem("classipod.css", ".css", false),
-            Some("classipod".into())
-        );
-        assert_eq!(
-            safe_stem("mon-theme2.css", ".css", false),
-            Some("mon-theme2".into())
-        );
-        assert_eq!(
-            safe_stem("aurora.css", ".css", false),
-            Some("aurora".into())
-        );
-        assert_eq!(safe_stem("pt-BR.json", ".json", true), Some("pt-BR".into()));
+/// `GET /api/packs/theme-asset/{file}` — serves a theme pack asset
+/// (`{id}.png` preview or `{id}.json` settings schema) from
+/// `<data-dir>/themes/` (installed from the community catalog).
+pub async fn get_theme_asset(
+    State(s): State<AppState>,
+    AxumPath(file): AxumPath<String>,
+) -> Response {
+    if file.ends_with(".png") {
+        return serve_pack(&s.data_dir, "themes", &file, ".png", false, "image/png");
     }
+    if file.ends_with(".json") {
+        return serve_pack(
+            &s.data_dir,
+            "themes",
+            &file,
+            ".json",
+            false,
+            "application/json; charset=utf-8",
+        );
+    }
+    (
+        StatusCode::BAD_REQUEST,
+        "asset de thème attendu: {id}.png ou {id}.json",
+    )
+        .into_response()
+}
 
-    #[test]
-    fn safe_stem_rejette_les_chemins_et_extensions_invalides() {
-        assert_eq!(safe_stem("../evil.css", ".css", false), None);
-        assert_eq!(safe_stem("a/b.css", ".css", false), None);
-        assert_eq!(safe_stem("Classipod.css", ".css", false), None);
-        assert_eq!(safe_stem(".css", ".css", false), None);
-        assert_eq!(safe_stem("x.txt", ".css", false), None);
-    }
+#[derive(Debug, Deserialize)]
+pub struct ThemeCatalogQuery {
+    /// Force re-fetch of the registry (otherwise local cache < 1 h is served).
+    #[serde(default)]
+    pub refresh: bool,
+}
 
-    #[test]
-    fn valid_custom_id_rejette_reserves_et_builtin() {
-        let reserved: Vec<&str> = RESERVED_THEMES.iter().map(|(id, _)| *id).collect();
-        let builtin = vec!["aurora".to_string(), "classipod".to_string()];
-        // a community pack cannot impersonate an embedded theme (#118)
-        assert!(!valid_custom_id("classipod", false, &reserved, &builtin));
-        assert!(!valid_custom_id("dark", false, &reserved, &builtin));
-        assert!(!valid_custom_id("../x", false, &reserved, &builtin));
-        assert!(valid_custom_id("mon-theme", false, &reserved, &builtin));
+/// `GET /api/themes/catalog` response: the theme registry index + cache metadata.
+#[derive(Debug, Serialize)]
+pub struct ThemeCatalogResponse {
+    pub registry_url: String,
+    pub cached: bool,
+    pub fetched_at: Option<i64>,
+    #[serde(flatten)]
+    pub catalog: catalog::ThemeCatalog,
+}
+
+fn theme_catalog_manager(s: &AppState) -> (catalog::ThemeCatalogManager, String) {
+    let url = s.settings.read().unwrap().themes.registry_url.clone();
+    let cache_path = s.data_dir.join("theme-catalog.json");
+    let mgr = match &s.theme_fetch {
+        Some(f) => catalog::ThemeCatalogManager::with_fetch(cache_path, url.clone(), f.clone()),
+        None => catalog::ThemeCatalogManager::new(cache_path, url.clone()),
+    };
+    (mgr, url)
+}
+
+/// `GET /api/themes/catalog?refresh=1` — proxied/cached community theme registry.
+pub async fn get_theme_catalog(
+    State(s): State<AppState>,
+    Query(q): Query<ThemeCatalogQuery>,
+) -> ApiResult<Json<ThemeCatalogResponse>> {
+    crate::offload_io(move || {
+        let (mgr, url) = theme_catalog_manager(&s);
+        let (catalog, cached, fetched_at) = mgr.catalog(q.refresh)?;
+        Ok(Json(ThemeCatalogResponse {
+            registry_url: url,
+            cached,
+            fetched_at,
+            catalog,
+        }))
+    })
+    .await
+}
+
+/// Response of `POST /api/themes/{id}/install-from-catalog`.
+#[derive(Debug, Serialize)]
+pub struct ThemeInstallResponse {
+    pub pack: PackEntry,
+    /// The theme was installed AND activated (appearance.theme), one click.
+    pub activated: bool,
+}
+
+/// `POST /api/themes/{id}/install-from-catalog` — download + sha256 verify +
+/// install the theme pack from the registry entry, then activate it
+/// (`appearance.theme = id`, persisted to config.toml).
+pub async fn post_install_theme_from_catalog(
+    State(s): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+) -> ApiResult<Json<ThemeInstallResponse>> {
+    let fetch: auris_plugins::catalog::HttpFetch = match &s.theme_fetch {
+        Some(f) => f.clone(),
+        None => std::sync::Arc::new(|url: &str| {
+            auris_plugins::catalog::reqwest_fetch(url, catalog::MAX_THEME_ASSET_BYTES)
+        }),
+    };
+    let (mgr, _url) = theme_catalog_manager(&s);
+    let themes_dir = s.data_dir.join("themes");
+    let install = crate::offload_io(move || {
+        let (catalog, _cached, _at) = mgr.catalog(false)?;
+        let entry = mgr.find(&catalog, &id)?.clone();
+        catalog::install_theme_entry(&themes_dir, &entry, &fetch)
+    })
+    .await?;
+    // activate the theme + persist (one-click install/activate)
+    {
+        let mut w = s.settings.write().unwrap();
+        w.appearance.theme = install.id.clone();
+        if let Err(e) = w.validate() {
+            return Err(ApiError(AurisError::other(format!(
+                "réglages invalides: {e}"
+            ))));
+        }
     }
+    s.persist_settings();
+    Ok(Json(ThemeInstallResponse {
+        pack: PackEntry {
+            name: install.id.clone(),
+            id: install.id,
+            builtin: false,
+            preview: install.preview,
+            has_settings: install.has_settings,
+        },
+        activated: true,
+    }))
 }

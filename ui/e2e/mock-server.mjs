@@ -167,7 +167,7 @@ const settings = {
     loudness: false, loudness_target_lufs: -14, skip_ai: false, karaoke: false, karaoke_intensity: 70,
     automix: false, automix_max_secs: 8,
   },
-  appearance: { theme: "dark", accent: "#22c55e", language: "fr" },
+  appearance: { theme: "dark", accent: "#22c55e", language: "fr", theme_settings: {} },
   system: { device_name: "Auris Mock" },
   network: {},
   sources: { metadata_discovery: true, health_check: false },
@@ -178,6 +178,8 @@ const settings = {
   spotify: {},
   camilla: {},
   plugins: { registry_url: "https://raw.githubusercontent.com/mjcc30/auris-plugins/main/index.json" },
+  themes: { registry_url: "https://raw.githubusercontent.com/mjcc30/auris-themes/main/index.json" },
+  modules: { flow: true, automix: true, sing: true, cover_flow: true, ai_badge: true, rich_presence: true, offline: true },
 };
 
 function setCurrent(index) {
@@ -252,6 +254,18 @@ const CATALOG_MOCK = {
 
 let installedPlugins = [];
 
+// #155 : catalogue communautaire de thèmes (registre index.json mock) +
+// thèmes « installés » depuis le catalogue (état du mock).
+const THEMES_MOCK = {
+  version: 1,
+  updated_at: "2026-12-08T00:00:00Z",
+  themes: [
+    { id: "classipod-dark", name: "Classipod Dark", version: "1.2.0", authors: ["Jean Dupont"], license: "MIT", homepage: null, description: "Thème Classipod sombre avec accent rose", preview_url: "https://themes.example.com/classipod-dark.png", asset_url: "https://themes.example.com/classipod-dark.zip", sha256: "d".repeat(64) },
+    { id: "aurora-2", name: "Aurora 2", version: "0.3.0", authors: ["Alice"], license: "CC-BY-4.0", homepage: null, description: "Dégradé aurora boréal", preview_url: null, asset_url: "https://themes.example.com/aurora-2.zip", sha256: "e".repeat(64) },
+  ],
+};
+let installedThemes = [];
+
 const GET_ROUTES = {
   "/api/auth/status": { required: false, authenticated: true },
   "/api/state": () => state,
@@ -266,19 +280,21 @@ const GET_ROUTES = {
   "/api/system/update": { current_version: "0.9.0", latest_version: "0.9.0", update_available: false, release_url: "https://github.com/mjcc30/auris/releases/latest", checked_at: 0, channel: "stable" },
   "/api/ytdlp/status": () => ytdlp,
   "/api/settings": settings,
-  "/api/packs": {
+  "/api/packs": () => ({
     themes: [
-      { id: "dark", name: "Sombre", builtin: true },
-      { id: "light", name: "Clair", builtin: true },
-      { id: "system", name: "Système", builtin: true },
-      { id: "aurora", name: "aurora", builtin: true },
-      { id: "classipod", name: "Classipod", builtin: true },
+      { id: "dark", name: "Sombre", builtin: true, preview: false, has_settings: false },
+      { id: "light", name: "Clair", builtin: true, preview: false, has_settings: false },
+      { id: "system", name: "Système", builtin: true, preview: false, has_settings: false },
+      { id: "aurora", name: "aurora", builtin: true, preview: false, has_settings: false },
+      { id: "classipod", name: "Classipod", builtin: true, preview: false, has_settings: false },
+      ...installedThemes,
     ],
     locales: [
-      { id: "fr", name: "Français", builtin: true },
-      { id: "en", name: "English", builtin: true },
+      { id: "fr", name: "Français", builtin: true, preview: false, has_settings: false },
+      { id: "en", name: "English", builtin: true, preview: false, has_settings: false },
     ],
-  },
+  }),
+  "/api/themes/catalog": () => ({ registry_url: settings.themes.registry_url, cached: false, fetched_at: 1700000000, ...THEMES_MOCK }),
   "/api/favorites": { tracks: [], albums: [], artists: [] },
   "/api/library/stats": { tracks: tracks.length, albums: 1, artists: 1, playtime_secs: 600 },
   "/api/pins": () => mockPins,
@@ -492,8 +508,47 @@ async function handleApi(req, res, url) {
     return send(200, { ok: true });
   }
   if (req.method === "PUT" && path === "/api/settings") {
+    const prevAppearance = settings.appearance;
     for (const k of Object.keys(data)) settings[k] = data[k];
+    // fusion de appearance : un PUT partiel ne doit pas vider theme_settings (#155)
+    if (data.appearance) settings.appearance = { ...prevAppearance, ...data.appearance };
     return send(200, settings);
+  }
+  // #155 : toggles des modules core (validation + persistance côté mock)
+  if (req.method === "PUT" && path === "/api/settings/modules") {
+    const mods = ["flow", "automix", "sing", "cover_flow", "ai_badge", "rich_presence", "offline"];
+    for (const m of mods) {
+      if (typeof data?.[m] !== "boolean") return send(400, { error: `module ${m} manquant ou non booléen` });
+    }
+    settings.modules = { ...settings.modules, ...Object.fromEntries(mods.map((m) => [m, data[m]])) };
+    return send(200, settings.modules);
+  }
+  // #155 : asset local d'un pack de thème installé (aperçu / schéma)
+  const assetMatch = path.match(/^\/api\/packs\/theme-asset\/([a-z0-9-]+)\.(png|json)$/);
+  if (req.method === "GET" && assetMatch) {
+    const [, id, ext] = assetMatch;
+    const pack = installedThemes.find((t) => t.id === id);
+    if (!pack) return send(404, { error: "pack introuvable" });
+    if (ext === "json" && pack.has_settings) {
+      return send(200, { id, name: pack.name, version: pack.version ?? "1.0.0", settings: [{ key: "accent", label: "Accent", type: "color", default: "#FF4081" }] });
+    }
+    if (ext === "png" && pack.preview) {
+      res.writeHead(200, { "content-type": "image/png" });
+      return res.end(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+    }
+    return send(404, { error: "asset introuvable" });
+  }
+  // #155 : installer + activer un thème depuis le catalogue
+  const themeMatch = path.match(/^\/api\/themes\/([a-z0-9-]+)\/install-from-catalog$/);
+  if (req.method === "POST" && themeMatch) {
+    const id = themeMatch[1];
+    const entry = THEMES_MOCK.themes.find((t) => t.id === id);
+    if (!entry) return send(404, { error: `thème absent du catalogue: ${id}` });
+    if (installedThemes.some((t) => t.id === id)) return send(409, { error: `thème déjà installé: ${id}` });
+    const pack = { id: entry.id, name: entry.name, builtin: false, preview: !!entry.preview_url, has_settings: true };
+    installedThemes.push(pack);
+    settings.appearance.theme = id;
+    return send(200, { pack, activated: true });
   }
   // #154 : installation depuis le catalogue communautaire
   const ifcMatch = path.match(/^\/api\/plugins\/([^/]+)\/install-from-catalog$/);
@@ -581,7 +636,7 @@ async function handleApi(req, res, url) {
     ytdlp = { installed: true, version: "2026.01.01", path: "/data/auris/bin/yt-dlp", source: "data", managed_path: "/data/auris/bin/yt-dlp" };
     return send(200, { installed: true, version: "2026.01.01", path: "/data/auris/bin/yt-dlp", asset: "yt-dlp", release: "2026.01.01" });
   }
-  if (req.method === "POST" && path === "/api/__test/reset") { state = initialState(); rec = { recording: false, url: null, started_at: null, elapsed_secs: 0, current_title: null, bytes_written: 0, files: [], output_dir: null, error: null }; recFiles = recFilesInit(); resetBrowseMock(); flow = { active: false, started_at: null, generated_at: null, count: 0, seed: null }; skips = {}; ytdlp = ytdlpInit(); mockSources = []; mockHealth = []; mockOauth = new Set(); mockPins = { albums: [], playlists: [], radios: [] }; mockPlaylists = []; installedPlugins = []; broadcast(); return send(200, state); }
+  if (req.method === "POST" && path === "/api/__test/reset") { state = initialState(); rec = { recording: false, url: null, started_at: null, elapsed_secs: 0, current_title: null, bytes_written: 0, files: [], output_dir: null, error: null }; recFiles = recFilesInit(); resetBrowseMock(); flow = { active: false, started_at: null, generated_at: null, count: 0, seed: null }; skips = {}; ytdlp = ytdlpInit(); mockSources = []; mockHealth = []; mockOauth = new Set(); mockPins = { albums: [], playlists: [], radios: [] }; mockPlaylists = []; installedPlugins = []; installedThemes = []; broadcast(); return send(200, state); }
   if (req.method === "POST" && path === "/api/__test/set-pins") { mockPins = data.pins ?? { albums: [], playlists: [], radios: [] }; mockPlaylists = data.playlists ?? []; broadcast(); return send(200, mockPins); }
   if (req.method === "POST" && path === "/api/pins/toggle") {
     // l'API envoie le kind au singulier ("playlist"), le mock stocke au pluriel

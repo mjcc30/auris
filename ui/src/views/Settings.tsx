@@ -1,9 +1,10 @@
 import { Icon } from "../Icon";
-import { api, fmtBytes, fmtMix, fmtTime, type CamillaSettings, type CamillaStatusResponse, type DopStatus, type NetInterface, type Packs, type RipStatus, type Settings, type ShareLink, type SpotStatus, type SpotifySettings, type StorageInfo, type SystemInfo, type UpdateInfo, type YtdlpStatus } from "../api";
+import { api, fmtBytes, fmtMix, fmtTime, type CamillaSettings, type CamillaStatusResponse, type DopStatus, type NetInterface, type Packs, type RipStatus, type Settings, type ShareLink, type SpotStatus, type SpotifySettings, type StorageInfo, type SystemInfo, type UpdateInfo, type YtdlpStatus, type ModulesSettings, type ThemeCatalogResponse, type ThemePackManifest } from "../api";
 import { Switch } from "../components/Switch";
 import { t } from "../i18n";
 import { QA_MAX, QA_MIN, QUICK_ACTIONS, loadQuickActions, saveQuickActions, type QuickActionId } from "../quickactions";
 import { ACCENT_PRESETS, bugReportUrl } from "../text";
+import { CORE_MODULES, filterThemes, themeSettingValue } from "../themeCatalog";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 export function SetRow({ label, desc, children }: { label: string; desc?: string; children: React.ReactNode }) {
@@ -177,6 +178,56 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, se
   const loadYtdlp = useCallback(() => { api.ytdlpStatus().then(setYtdlp).catch(() => {}); }, []);
   useEffect(() => { loadUpdate(); loadYtdlp(); }, [loadUpdate, loadYtdlp]);
 
+  // Catalogue de thèmes communautaire (#155).
+  const [tc, setTc] = useState<ThemeCatalogResponse | null>(null);
+  const [tcErr, setTcErr] = useState("");
+  const [tcQ, setTcQ] = useState("");
+  const [tcBusy, setTcBusy] = useState("");
+  const [regUrl, setRegUrl] = useState("");
+  const loadTc = useCallback((refresh = false) => {
+    setTcErr("");
+    api.themesCatalog(refresh).then(setTc).catch((e) => setTcErr(e instanceof Error ? e.message : String(e)));
+  }, []);
+  useEffect(() => { loadTc(); }, [loadTc]);
+  useEffect(() => { if (settings) setRegUrl(settings.themes.registry_url); }, [settings?.themes.registry_url]);
+  const applyRegistry = async () => {
+    const url = regUrl.trim();
+    if (!url || !settings) return;
+    await updateSettings((s) => ({ ...s, themes: { ...s.themes, registry_url: url } }), t("Registre mis à jour"));
+    loadTc(true);
+  };
+  const installTheme = async (id: string) => {
+    if (tcBusy) return;
+    setTcBusy(id);
+    try {
+      await api.themeInstallFromCatalog(id);
+      say(t("Thème « {id} » installé et activé", { id }));
+      await refresh();
+      loadTc();
+    } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+    finally { setTcBusy(""); }
+  };
+  // Schéma de réglages du pack de thème actif (#155).
+  const [schema, setSchema] = useState<ThemePackManifest | null>(null);
+  useEffect(() => {
+    setSchema(null);
+    const th = settings?.appearance.theme;
+    if (settings && th && !["dark", "light", "system"].includes(th)) {
+      api.themeSchema(th).then(setSchema).catch(() => setSchema(null));
+    }
+  }, [settings?.appearance.theme]);
+  const setThemeSetting = (key: string, v: string) =>
+    updateSettings((s) => ({ ...s, appearance: { ...s.appearance, theme_settings: { ...(s.appearance.theme_settings ?? {}), [key]: v } } }));
+  // Modules core (#155) : PUT /api/settings/modules dédié.
+  const toggleModule = async (id: keyof ModulesSettings, on: boolean) => {
+    if (!settings) return;
+    const next = { ...settings.modules, [id]: on };
+    try {
+      const back = await api.settingsModules(next);
+      await updateSettings((s) => ({ ...s, modules: back }));
+    } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+  };
+
   if (!settings) return <div className="empty">{t("Chargement des réglages…")}</div>;
 
   const qn = q.trim().toLowerCase();
@@ -296,6 +347,8 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, se
   };
 
   const p = settings.playback, ap = settings.appearance, sy = settings.system, nw = settings.network, so = settings.sources;
+  // #155 : theme_settings peut manquer d'un PUT partiel — jamais undefined ici
+  const ts = ap.theme_settings ?? {};
   const lf = settings.lastfm, lb = settings.listenbrainz, dc = settings.discord, mb = settings.musicbrainz;
 
   const sections: { icon: string; title: string; rows: React.ReactNode[] }[] = [
@@ -458,6 +511,34 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, se
             </select>
           </SetRow>
         ),
+        schema && schema.settings.length > 0 && show(t("Réglages du thème"), t("Réglages spécifiques déclarés par le pack du thème actif")) && (
+          <SetRow key="theme-settings" label={t("Réglages du thème")} desc={t("Réglages spécifiques déclarés par le pack du thème actif")}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              {schema.settings.map((st) => (
+                <label key={st.key} style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <span style={{ minWidth: 110 }}>{t(st.label)}</span>
+                  {st.type === "color" && (
+                    <input type="color" value={themeSettingValue(st, ts)}
+                      onChange={(e) => setThemeSetting(st.key, e.target.value)} />
+                  )}
+                  {st.type === "bool" && (
+                    <Switch checked={themeSettingValue(st, ts) === "true"} label={t(st.label)}
+                      onChange={(v) => setThemeSetting(st.key, String(v))} />
+                  )}
+                  {st.type === "select" && (
+                    <select value={themeSettingValue(st, ts)} onChange={(e) => setThemeSetting(st.key, e.target.value)}>
+                      {(st.options ?? []).map((o) => <option key={o} value={o}>{o}</option>)}
+                    </select>
+                  )}
+                  {st.type !== "color" && st.type !== "bool" && st.type !== "select" && (
+                    <input type="text" value={themeSettingValue(st, ts)}
+                      onChange={(e) => setThemeSetting(st.key, e.target.value)} />
+                  )}
+                </label>
+              ))}
+            </div>
+          </SetRow>
+        ),
         show(t("Langue"), t("Langue de l'interface (packs embarqués ou déposés dans <data-dir>/locales)")) && (
           <SetRow key="language" label={t("Langue")} desc={t("Langue de l'interface (packs embarqués ou déposés dans <data-dir>/locales)")}>
             <select value={ap.language} onChange={(e) => setAppearance("language", e.target.value)}>
@@ -519,6 +600,17 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, se
           </SetRow>
         ),
       ].filter(Boolean) as React.ReactNode[],
+    },
+    {
+      icon: "grid",
+      title: t("Modules"),
+      rows: CORE_MODULES.map((m) =>
+        show(t(m.label), t(m.desc)) && (
+          <SetRow key={m.id} label={t(m.label)} desc={t(m.desc)}>
+            <Switch checked={settings.modules[m.id]} label={t(m.label)} onChange={(v) => toggleModule(m.id, v)} />
+          </SetRow>
+        ),
+      ).filter(Boolean) as React.ReactNode[],
     },
     {
       icon: "puzzle",
@@ -598,6 +690,66 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, se
           ))}
         </div>,
       ] as React.ReactNode[]),
+    },
+    {
+      icon: "star",
+      title: t("Catalogue de thèmes"),
+      rows: [
+        show(t("Registre de thèmes"), t("URL du registre index.json des thèmes communautaires")) && (
+          <SetRow key="tc-reg" label={t("Registre de thèmes")} desc={t("URL du registre index.json des thèmes communautaires")}>
+            <input type="text" value={regUrl} style={{ width: 280 }} placeholder="https://…/index.json"
+              onChange={(e) => setRegUrl(e.target.value)} />
+            <button className="btn sm" onClick={applyRegistry}>{t("Appliquer")}</button>
+          </SetRow>
+        ),
+        show(t("Rechercher dans le catalogue…"), t("Filtrer les thèmes du registre")) && (
+          <SetRow key="tc-q" label={t("Rechercher dans le catalogue…")} desc={t("Filtrer les thèmes du registre")}>
+            <input type="text" value={tcQ} placeholder={t("Rechercher dans le catalogue…")}
+              onChange={(e) => setTcQ(e.target.value)} />
+          </SetRow>
+        ),
+        tcErr && (
+          <div key="tc-err" style={{ margin: "4px 4px 10px", color: "var(--danger, #e22134)" }}>
+            {t("Catalogue indisponible : {e}", { e: tcErr })}
+          </div>
+        ),
+        !tcErr && filterThemes(tc?.themes ?? [], tcQ).length === 0 && (
+          <div key="tc-empty" className="empty" style={{ padding: 12 }}>{t("Le catalogue est vide.")}</div>
+        ),
+        ...filterThemes(tc?.themes ?? [], tcQ).map((th) => {
+          const installed = (packs?.themes ?? []).find((pp) => pp.id === th.id);
+          const active = ap.theme === th.id;
+          return (
+            <div key={th.id} className="src-card">
+              {th.preview_url && (
+                <img src={th.preview_url} alt={th.name}
+                  style={{ width: 72, height: 44, objectFit: "cover", borderRadius: 6, border: "1px solid var(--border)" }} />
+              )}
+              <span className="src-main">
+                <span className="src-name">{th.name} <span className="badge">v{th.version}</span>
+                  {active && <span className="badge ok">{t("actif")}</span>}
+                  {installed && !active && <span className="badge">{t("Installé")}</span>}
+                </span>
+                <span className="src-sum">
+                  {th.description ?? th.id}{th.authors.length > 0 ? ` — ${th.authors.join(", ")}` : ""}{th.license ? ` · ${th.license}` : ""}
+                </span>
+              </span>
+              {installed
+                ? !active && <button className="btn ghost sm" onClick={() => setAppearance("theme", th.id)}>{t("Activer")}</button>
+                : (
+                  <button className="btn sm" disabled={tcBusy === th.id} onClick={() => installTheme(th.id)}>
+                    {tcBusy === th.id ? t("Installation…") : t("Installer")}
+                  </button>
+                )}
+            </div>
+          );
+        }),
+        tc && (
+          <div key="tc-meta" className="dim" style={{ margin: "2px 4px 10px", fontSize: 12 }}>
+            {tc.cached ? t("Catalogue en cache local…") : t("Catalogue du registre : {url}", { url: tc.registry_url })}
+          </div>
+        ),
+      ].filter(Boolean) as React.ReactNode[],
     },
     {
       icon: "gear",

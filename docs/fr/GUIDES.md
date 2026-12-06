@@ -117,3 +117,57 @@ Chaque guide indique **où se trouve la fonctionnalité**, **comment la tester p
 3. Jouez de la musique.
 
 **À observer** : quand une instance CamillaDSP est joignable, Auris lui route le flux (filtres FIR, convolution, correction de pièce) et l'EQ/loudness interne est court-circuité ; sinon, repli transparent sur le DSP interne.
+
+## Catalogue de thèmes communautaire (#155)
+
+**Où** : **Réglages → Catalogue de thèmes** (URL du registre configurable, persistée dans `config.toml` sous `[settings.themes]`).
+
+Le registre est un `index.json` servi en HTTPS (par défaut :
+`https://raw.githubusercontent.com/mjcc30/auris-themes/main/index.json`) :
+
+```json
+{
+  "version": 1,
+  "updated_at": "2026-12-08T00:00:00Z",
+  "themes": [
+    {
+      "id": "classipod-dark", "name": "Classipod Dark", "version": "1.2.0",
+      "authors": ["Jean Dupont"], "license": "MIT", "description": "…",
+      "preview_url": "https://…/classipod-dark.png",
+      "asset_url": "https://…/classipod-dark.zip", "sha256": "…64 hex…"
+    }
+  ]
+}
+```
+
+Un `asset_url` en `.zip` ne doit contenir que `{id}.css` (requis),
+`{id}.json` (schéma de réglages optionnel) et `{id}.png` (aperçu optionnel) —
+tout autre nom de fichier ou chemin dangereux est rejeté. Toute autre URL
+d'asset est un fichier CSS brut écrit dans `<data-dir>/themes/{id}.css`.
+
+API :
+
+- `GET /api/themes/catalog?refresh=true` — registre proxifié avec cache disque
+  local (`<data-dir>/theme-catalog.json`, 1 h).
+- `POST /api/themes/{id}/install-from-catalog` — télécharge l'asset
+  (HTTPS uniquement, plafond 8 Mo), vérifie le sha256, installe le pack dans
+  `<data-dir>/themes/`, puis l'**active** (`appearance.theme = id`, persisté
+  dans `config.toml`) en un clic. 404 id inconnu, 409 déjà installé.
+- `GET /api/packs/theme-asset/{id}.png` / `{id}.json` — aperçu local et schéma
+  de réglages d'un pack installé.
+
+Un pack peut déclarer des réglages spécifiques par thème (`{id}.json`, ex.
+couleur d'accent Classipod) : les valeurs sont stockées dans
+`appearance.theme_settings` (`config.toml`) et exposées au CSS en variables
+`--ts-<clé>` ; la clé `accent` remplace l'accent global tant que le thème est
+actif.
+
+## Modules core (#155)
+
+**Où** : **Réglages → Modules** — interrupteurs des fonctionnalités intégrées
+(Flow, Automix, Sing, Cover Flow, badge IA, Rich Presence, hors-ligne),
+persistés dans `config.toml` (`[settings.modules]`) et appliqués à chaud.
+
+API : `PUT /api/settings/modules` avec la map complète des modules
+(`{"flow": true, "automix": true, …}`) — validée, persistée, appliquée
+immédiatement ; `GET /api/settings` renvoie les toggles courants.
