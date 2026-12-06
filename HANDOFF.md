@@ -6,6 +6,14 @@ session). Thus, even if the session is lost (compaction, crash, new
 session opened elsewhere), the project state is recovered with `git pull` + this
 file — without relying on the agent's memory.
 
+## State as of 2026-12-08 (night, later) — main = 2616283 ; #171 merged via PR #302
+
+- **Merged (squash, ALL_GREEN 19/19 avant merge)** : **PR #302 -> main `2616283`, closes #171** — barre de lecture allégée : menu « ⋯ » regroupe affichage plein écran / « Lire sur… » / Signal path / partage / sélecteur de périphérique ; la barre ne garde que badges d'état + badge format + volume. Effet de bord corrigé : `.player { overflow: hidden }` en ≤ 640 px (le cluster rétréci créait un scroll horizontal de ~11 px, détecté matrice #190). vitest 105/105 (+test #171), e2e 65/65, i18n +4 clés. Worktree wt-171 + branche supprimés.
+- **Queue issues (plus anciennes d'abord)** : #24 bloquée, #25 -> #289/#290 (RPi4), #28/#34 bloquées matériel, #83 dépend de #25, #151-#155/#157/#171 DONE, #163 in-progress (reste proprio : SYNC=1 schedule GitLab, GITLAB_MIRROR_TOKEN, runner self-hosted), **suivantes : #177 (perf : budget 1er écran < 250 Ko gzip, locales lazy, prefetch vues) puis #178 (a11y : taille texte --text-scale, cibles ≥ 56 px, aria-live annonce morceau)**, puis #214–#216, #218. #219/#220 bloquées.
+- PR ouvertes : aucune. mutrun6 tourne toujours dans ce worktree — **commit ONLY HANDOFF.md ici**.
+- RPi4 192.0.2.59 inchangé. Discussion #300 ouverte (#157). Bundle actuel ~393 Ko JS (115 Ko gzip) + 40 Ko CSS (8 Ko gzip).
+- Note e2e : tuer les mocks node orphelins via `powershell -Command "Get-Process node | Stop-Process -Force"` (les PID git-bash ps sont trompeurs, kill -9 git-bash ne suffit pas).
+
 ## State as of 2026-12-08 (night) — main = 2d14fbb ; #163 partially shipped via PR #301 (issue stays in-progress)
 
 - **Merged (squash, ALL_GREEN 20/20 avant merge)** : **PR #301 -> main `2d14fbb`, refs #163** — partie dépôt du miroir GitLab : `.github/workflows/mirror.yml` (push --all/--tags vers gitlab.com/maxime.cordeiro1/auris à chaque push main, job sauté tant que GITLAB_MIRROR_TOKEN absent), `.gitlab-ci.yml` (resource_group mirror-sync + commentaire SYNC=1 requis sur le schedule), `docs/en+fr/RUNNERS.md` (runners auto-hébergés GitHub/GitLab) et `docs/en+fr/URGENCE.md` (procédure d'urgence + exercice perte simulée testé 2026-12-06 : clone miroir + git fsck OK, miroir en retard 8d6d5d7 vs fd1cb2f car schedule sans SYNC=1 + quota 400 min épuisé). Nav mkdocs + traductions. **#163 reste in-progress** : reste côté proprio = remettre SYNC=1 sur schedule GitLab 4592161, fournir GITLAB_MIRROR_TOKEN, enregistrer un runner self-hosted.
