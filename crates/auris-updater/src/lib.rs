@@ -7,7 +7,7 @@
 //!   (release roulante prerelease `nightly`, comparaison par date de publication
 //!   contre le build courant).
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
@@ -70,6 +70,8 @@ pub struct Updater {
     pub config: UpdaterConfig,
     /// Dernier resultat de verification partage avec l'API.
     pub last_check: Arc<Mutex<Option<UpdateInfo>>>,
+    /// Active channel, changeable at runtime from the UI (#309).
+    channel: RwLock<UpdateChannel>,
 }
 
 /// Parse une date ISO 8601 / RFC 3339 (ex. « 2026-12-01T04:00:00Z ») en timestamp Unix.
@@ -81,9 +83,36 @@ fn parse_iso8601(s: &str) -> Option<i64> {
 
 impl Updater {
     pub fn new(config: UpdaterConfig) -> Self {
+        let channel = RwLock::new(config.channel);
         Updater {
             config,
             last_check: Arc::new(Mutex::new(None)),
+            channel,
+        }
+    }
+
+    /// Active update channel.
+    pub fn channel(&self) -> UpdateChannel {
+        *self.channel.read().unwrap()
+    }
+
+    /// Sets the channel at runtime and clears the last check (#309).
+    pub fn set_channel(&self, ch: UpdateChannel) {
+        *self.channel.write().unwrap() = ch;
+        *self.last_check.lock().unwrap() = None;
+    }
+
+    /// Check that never fails: an error becomes a well-formed `UpdateInfo`
+    /// with the `error` field set (#309), so the API/UI never sees a bare
+    /// `{ "error": ... }` object (rendered as "vundefined" before).
+    pub fn check_lenient(&self) -> UpdateInfo {
+        match self.check() {
+            Ok(i) => i,
+            Err(e) => UpdateInfo::errored(
+                self.config.current_version.clone(),
+                self.channel().as_str(),
+                format!("{e:#}"),
+            ),
         }
     }
 
@@ -171,7 +200,7 @@ impl Updater {
 
     /// Interroge GitHub: une mise a jour est-elle disponible ?
     pub fn check(&self) -> Result<UpdateInfo> {
-        let info = match self.config.channel {
+        let info = match self.channel() {
             UpdateChannel::Stable => self.check_stable()?,
             UpdateChannel::Nightly => self.check_nightly()?,
         };
@@ -199,7 +228,8 @@ impl Updater {
             update_available: available,
             release_url: Some(self.release_page_url()),
             checked_at: chrono::Utc::now().timestamp(),
-            channel: self.config.channel.as_str().to_string(),
+            channel: self.channel().as_str().to_string(),
+            error: None,
         })
     }
 
@@ -215,7 +245,8 @@ impl Updater {
             update_available: available,
             release_url: Some(self.release_tag_url("nightly")),
             checked_at: chrono::Utc::now().timestamp(),
-            channel: self.config.channel.as_str().to_string(),
+            channel: self.channel().as_str().to_string(),
+            error: None,
         })
     }
 
@@ -226,7 +257,7 @@ impl Updater {
     /// Telecharge et applique la mise a jour (remplace le binaire courant).
     /// Necessite les droits d'ecriture sur le binaire; redemarrage requis ensuite.
     pub fn update(&self) -> Result<UpdateInfo> {
-        let info = match self.config.channel {
+        let info = match self.channel() {
             UpdateChannel::Stable => self.update_stable()?,
             UpdateChannel::Nightly => self.update_nightly()?,
         };
@@ -236,7 +267,9 @@ impl Updater {
 
     fn update_stable(&self) -> Result<UpdateInfo> {
         let upd = self.make_update()?;
-        let status = upd.update()?;
+        let status = upd.update().context(
+            "stable update failed (root-owned binary? see packaging/auris-self-install + sudoers, #309)",
+        )?;
         if status.is_updated() {
             tracing::info!("mise a jour appliquee: {}", status.version());
         } else {
@@ -248,7 +281,8 @@ impl Updater {
             update_available: false,
             release_url: Some(self.release_page_url()),
             checked_at: chrono::Utc::now().timestamp(),
-            channel: self.config.channel.as_str().to_string(),
+            channel: self.channel().as_str().to_string(),
+            error: None,
         })
     }
 
@@ -292,23 +326,8 @@ impl Updater {
         let new_exe = tmp.join(bin_name);
         anyhow::ensure!(new_exe.is_file(), "binaire {bin_name} absent de l'archive");
 
-        // Remplacement : renomme l'exe courant en `.old`, copie le nouveau.
-        let current = std::env::current_exe().context("current_exe")?;
-        let old = current.with_extension("old");
-        if old.exists() {
-            std::fs::remove_file(&old)?;
-        }
-        std::fs::rename(&current, &old).context("renommage de l'ancien binaire")?;
-        if let Err(e) = std::fs::copy(&new_exe, &current) {
-            let _ = std::fs::rename(&old, &current);
-            return Err(e).context("copie du nouveau binaire");
-        }
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&current, std::fs::Permissions::from_mode(0o755))
-                .context("chmod +x")?;
-        }
+        // Replace the current exe (privileged helper when root-owned, #309).
+        Self::install_binary(&new_exe).context("installation du nouveau binaire")?;
         let _ = std::fs::remove_dir_all(&tmp);
 
         let label = Self::nightly_label(&rel);
@@ -319,8 +338,93 @@ impl Updater {
             update_available: false,
             release_url: Some(self.release_tag_url("nightly")),
             checked_at: chrono::Utc::now().timestamp(),
-            channel: self.config.channel.as_str().to_string(),
+            channel: self.channel().as_str().to_string(),
+            error: None,
         })
+    }
+
+    /// Privileged helper used when the binary is root-owned (system install, #309).
+    pub const SELF_INSTALL_HELPER: &str = "/usr/local/sbin/auris-self-install";
+
+    /// argv of the privileged install: `sudo -n <helper> <artifact> <target>`.
+    pub fn self_install_argv(artifact: &std::path::Path, target: &std::path::Path) -> Vec<String> {
+        vec![
+            "sudo".to_string(),
+            "-n".to_string(),
+            Self::SELF_INSTALL_HELPER.to_string(),
+            artifact.to_string_lossy().into_owned(),
+            target.to_string_lossy().into_owned(),
+        ]
+    }
+
+    /// Replaces the current exe with `new_exe` (`.old` backup + copy). On
+    /// PermissionDenied (root-owned binary, system install), delegates to the
+    /// privileged helper via `sudo -n` (#309).
+    fn install_binary(new_exe: &std::path::Path) -> Result<()> {
+        let current = std::env::current_exe().context("current_exe")?;
+        let old = current.with_extension("old");
+        if old.exists() {
+            let _ = std::fs::remove_file(&old);
+        }
+        if let Err(e) = std::fs::rename(&current, &old) {
+            if e.kind() == std::io::ErrorKind::PermissionDenied {
+                return Self::self_install(new_exe, &current);
+            }
+            return Err(e).context("renommage de l'ancien binaire");
+        }
+        if let Err(e) = std::fs::copy(new_exe, &current) {
+            let _ = std::fs::rename(&old, &current);
+            if e.kind() == std::io::ErrorKind::PermissionDenied {
+                return Self::self_install(new_exe, &current);
+            }
+            return Err(e).context("copie du nouveau binaire");
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&current, std::fs::Permissions::from_mode(0o755))
+                .context("chmod +x")?;
+        }
+        Ok(())
+    }
+
+    /// Runs the privileged helper (`sudo -n`) to install `artifact` over `target`.
+    fn self_install(artifact: &std::path::Path, target: &std::path::Path) -> Result<()> {
+        let argv = Self::self_install_argv(artifact, target);
+        let out = std::process::Command::new(&argv[0])
+            .args(&argv[1..])
+            .output()
+            .context("lancement du helper privilegie")?;
+        anyhow::ensure!(
+            out.status.success(),
+            "helper privilegie en echec: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+        tracing::info!("binaire installe via {}", Self::SELF_INSTALL_HELPER);
+        Ok(())
+    }
+
+    /// Restarts the auris service after an update (#309): via the privileged
+    /// helper when installed (system install), else plain `systemctl restart`.
+    pub fn restart_service(&self) -> Result<String> {
+        let service = self.config.bin_name.clone();
+        let out = if std::path::Path::new(Self::SELF_INSTALL_HELPER).exists() {
+            std::process::Command::new("sudo")
+                .args(["-n", Self::SELF_INSTALL_HELPER, "--restart"])
+                .output()
+                .context("lancement du helper privilegie")?
+        } else {
+            std::process::Command::new("systemctl")
+                .args(["restart", &service])
+                .output()
+                .context("systemctl restart")?
+        };
+        anyhow::ensure!(
+            out.status.success(),
+            "redemarrage en echec: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+        Ok(format!("service {service} redemarre"))
     }
 
     /// Verifie en arriere-plan toutes les 6 h (si auto_check).

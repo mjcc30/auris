@@ -109,6 +109,8 @@ pub struct AppState {
     /// Persists the WASAPI exclusive bit-perfect mode (config.toml `audio_exclusive`).
     /// `None` = no persistence (tests).
     pub exclusive_sink: Option<Arc<dyn Fn(bool) + Send + Sync>>,
+    /// Persists the update channel (config.toml `update_channel`). `None` = no persistence (tests).
+    pub channel_sink: Option<Arc<dyn Fn(String) + Send + Sync>>,
     /// Lists audio devices (default `AudioOutput::devices`).
     pub device_lister: Option<DeviceLister>,
     /// External HTTP GET (lrclib lyrics, Wikipedia bio). `None` = real reqwest.
@@ -184,6 +186,7 @@ impl AppState {
             settings_sink: None,
             player_sink: None,
             exclusive_sink: None,
+            channel_sink: None,
             device_lister: None,
             ext_http: None,
             multiroom: Arc::new(multiroom::MultiroomHub::new(
@@ -674,6 +677,8 @@ pub fn router(state: AppState) -> Router {
         // system
         .route("/api/system/info", get(get_system_info))
         .route("/api/system/update", get(get_update).post(post_update))
+        .route("/api/system/update/channel", post(post_update_channel))
+        .route("/api/system/update/restart", post(post_update_restart))
         // yt-dlp (YouTube source #87): status + install from settings (#200)
         .route("/api/ytdlp/status", get(ytdlp::get_status))
         .route("/api/ytdlp/install", post(ytdlp::post_install))
@@ -3224,11 +3229,43 @@ async fn get_update(State(s): State<AppState>) -> Json<serde_json::Value> {
         return Json(serde_json::to_value(i).unwrap_or_default());
     }
     let updater = s.updater.clone();
-    let res = tokio::task::spawn_blocking(move || updater.check()).await;
+    // #309: check_lenient never fails — a check error becomes a well-formed
+    // UpdateInfo with the `error` field set (never "vundefined" in the UI).
+    let res = tokio::task::spawn_blocking(move || updater.check_lenient()).await;
+    let info = match res {
+        Ok(i) => i,
+        Err(e) => auris_core::UpdateInfo::errored(
+            s.updater.config.current_version.clone(),
+            s.updater.channel().as_str(),
+            format!("{e}"),
+        ),
+    };
+    Json(serde_json::to_value(info).unwrap_or_default())
+}
+
+/// POST /api/system/update/channel — switch the update channel at runtime
+/// and persist it to config.toml (#309).
+async fn post_update_channel(
+    State(s): State<AppState>,
+    Json(body): Json<serde_json::Value>,
+) -> Json<serde_json::Value> {
+    let ch = auris_updater::UpdateChannel::parse(body["channel"].as_str().unwrap_or(""));
+    s.updater.set_channel(ch);
+    if let Some(sink) = &s.channel_sink {
+        sink(ch.as_str().to_string());
+    }
+    Json(serde_json::json!({ "ok": true, "channel": ch.as_str() }))
+}
+
+/// POST /api/system/update/restart — restart the auris service after an
+/// install (#309): privileged helper on system installs, else systemctl.
+async fn post_update_restart(State(s): State<AppState>) -> Json<serde_json::Value> {
+    let updater = s.updater.clone();
+    let res = tokio::task::spawn_blocking(move || updater.restart_service()).await;
     match res {
-        Ok(Ok(i)) => Json(serde_json::to_value(i).unwrap_or_default()),
-        Ok(Err(e)) => Json(serde_json::json!({ "error": e.to_string() })),
-        Err(e) => Json(serde_json::json!({ "error": e.to_string() })),
+        Ok(Ok(m)) => Json(serde_json::json!({ "ok": true, "message": m })),
+        Ok(Err(e)) => Json(serde_json::json!({ "ok": false, "message": format!("{e:#}") })),
+        Err(e) => Json(serde_json::json!({ "ok": false, "message": e.to_string() })),
     }
 }
 

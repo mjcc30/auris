@@ -1,0 +1,33 @@
+#!/bin/sh
+# Auris — privileged self-install helper (#309).
+#
+# Installed as /usr/local/sbin/auris-self-install (root:root, mode 755) with a
+# sudoers rule so the Auris service user can update the root-owned binary and
+# restart the service from the Settings UI:
+#
+#   auris ALL=(root) NOPASSWD: /usr/local/sbin/auris-self-install
+#
+# Usage:
+#   auris-self-install <artifact> <target>   install the binary over <target>
+#   auris-self-install --restart             restart the auris systemd service
+set -eu
+
+SERVICE="${AURIS_SERVICE:-auris}"
+
+if [ "${1:-}" = "--restart" ]; then
+    exec systemctl restart "$SERVICE"
+fi
+
+if [ "$#" -ne 2 ]; then
+    echo "usage: $0 <artifact> <target> | --restart" >&2
+    exit 64
+fi
+
+artifact=$1
+target=$2
+if [ ! -f "$artifact" ]; then
+    echo "artifact introuvable: $artifact" >&2
+    exit 66
+fi
+install -m 755 "$artifact" "$target"
+echo "installé: $target"
