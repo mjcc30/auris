@@ -10,10 +10,10 @@ use crate::http::HttpSource;
 use crate::local::{LocalSource, UsbSource};
 use crate::radio::RadioSource;
 use crate::smb::SmbSource;
-use crate::transfer::{copy_uri, join_rel, CopyReport};
+use crate::transfer::{CopyReport, copy_uri, join_rel};
 use crate::upnp::{self, UpnpDevice};
 use crate::ziparch;
-use crate::{resolve_uri, SeekRead, SourceBackend, UriRef};
+use crate::{SeekRead, SourceBackend, UriRef, resolve_uri};
 
 /// SSDP discovery cache validity duration (avoids an M-SEARCH on every
 /// navigation into a UPnP folder).
@@ -227,7 +227,7 @@ impl SourcesManager {
                         PROBE_TIMEOUT.as_secs()
                     ),
                     None,
-                )
+                );
             }
             Ok(Err(e)) => return fail(format!("listing racine: {e}"), None),
             Ok(Ok(e)) => e,
@@ -289,10 +289,10 @@ impl SourcesManager {
     pub async fn search_sources(&self, query: &str) -> Vec<BrowseEntry> {
         let mut out = Vec::new();
         for s in self.list().into_iter().filter(|s| s.enabled) {
-            if let Some(b) = self.backend(&s.id) {
-                if let Ok(items) = b.search(query).await {
-                    out.extend(items);
-                }
+            if let Some(b) = self.backend(&s.id)
+                && let Ok(items) = b.search(query).await
+            {
+                out.extend(items);
             }
         }
         out
@@ -323,10 +323,10 @@ impl SourcesManager {
                     )
                 );
                 if cacheable {
-                    if let Some((t, entries)) = self.browse_cache.lock().unwrap().get(uri) {
-                        if t.elapsed() < REMOTE_BROWSE_CACHE_TTL {
-                            return Ok(entries.clone());
-                        }
+                    if let Some((t, entries)) = self.browse_cache.lock().unwrap().get(uri)
+                        && t.elapsed() < REMOTE_BROWSE_CACHE_TTL
+                    {
+                        return Ok(entries.clone());
                     }
                     let entries = b.list(&path).await?;
                     self.browse_cache.lock().unwrap().insert(
@@ -381,10 +381,10 @@ impl SourcesManager {
     pub fn discover_upnp(&self) -> Vec<UpnpDevice> {
         {
             let cache = self.upnp_cache.lock().unwrap();
-            if let Some((t, devs)) = &*cache {
-                if t.elapsed() < UPNP_CACHE_TTL {
-                    return devs.clone();
-                }
+            if let Some((t, devs)) = &*cache
+                && t.elapsed() < UPNP_CACHE_TTL
+            {
+                return devs.clone();
             }
         }
         self.refresh_upnp()
@@ -472,10 +472,10 @@ impl SourcesManager {
         // The backend may stat directly (e.g. UPnP object_id); otherwise
         // fall back to listing the parent + match by name.
         let backend = self.backend(&source_id);
-        if let Some(b) = &backend {
-            if let Some(entry) = b.stat(rel).await? {
-                return Ok(entry);
-            }
+        if let Some(b) = &backend
+            && let Some(entry) = b.stat(rel).await?
+        {
+            return Ok(entry);
         }
         let (dir, name) = match rel.rsplit_once('/') {
             Some((d, n)) => (d.to_string(), n.to_string()),

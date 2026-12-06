@@ -6,14 +6,14 @@
 //!   which delivers native DSD (up to DSD256) to DoP-compatible DACs.
 //! - No resampling: the stream rate = the rate required by the track.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 
 use auris_core::{AudioDeviceInfo, AurisError, BrowserFrame, Result};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{
-    BufferSize, Device, SampleFormat, SizedSample, Stream, StreamConfig,
-    SupportedStreamConfigRange, I24,
+    BufferSize, Device, I24, SampleFormat, SizedSample, Stream, StreamConfig,
+    SupportedStreamConfigRange,
 };
 use ringbuf::traits::{Consumer, Split};
 use ringbuf::{HeapCons, HeapProd, HeapRb};
@@ -21,7 +21,7 @@ use tokio::sync::broadcast;
 
 use crate::decoder::{Chunk, ChunkData, OutputSpec};
 use crate::eq::{EqConfig, EqProcessor};
-use crate::karaoke::{reduce_vocals, KaraokeCfg};
+use crate::karaoke::{KaraokeCfg, reduce_vocals};
 
 pub type SharedRb = Arc<HeapRb<Chunk>>;
 pub type Prod = HeapProd<Chunk>;
@@ -37,7 +37,7 @@ pub struct RenderParams {
     pub volume: Arc<AtomicU8>,
     pub muted: Arc<AtomicBool>,
     pub frames_out: Arc<AtomicU64>,
-    pub gen: Arc<AtomicU64>,
+    pub generation: Arc<AtomicU64>,
     pub max_volume: Arc<AtomicU8>,
     pub curve: Arc<AtomicU8>,
     pub vol_mode: Arc<AtomicU8>,
@@ -58,7 +58,7 @@ pub(crate) fn render_samples<T: WriteOut>(
     data: &mut [T],
     stash: &mut Option<Stash>,
     cons: &mut Cons,
-    gen: &AtomicU64,
+    generation: &AtomicU64,
     src_channels: usize,
     out_channels: usize,
     eq: &std::sync::RwLock<EqConfig>,
@@ -73,13 +73,13 @@ pub(crate) fn render_samples<T: WriteOut>(
 ) -> u64 {
     let eq_cfg = eq.read().unwrap();
     let karaoke_cfg = karaoke.read().unwrap();
-    let cur_gen = gen.load(Ordering::Relaxed);
+    let cur_gen = generation.load(Ordering::Relaxed);
     let mut i = 0usize;
     let mut frames_written = 0u64;
     while i < data.len() {
         if stash.is_none() {
             match cons.try_pop() {
-                Some(chunk) if chunk.gen == cur_gen => {
+                Some(chunk) if chunk.generation == cur_gen => {
                     *stash = Some(match chunk.data {
                         ChunkData::F32(v) => Stash::F32(v, 0),
                         ChunkData::I24Dop(v) => Stash::Dop(v, 0),
@@ -357,10 +357,10 @@ impl AudioOutput {
             let Ok(host) = cpal::host_from_id(*host_id) else {
                 continue;
             };
-            if let Some(d) = host.default_output_device() {
-                if let Some(n) = dev_name(&d) {
-                    defaults.insert(n);
-                }
+            if let Some(d) = host.default_output_device()
+                && let Some(n) = dev_name(&d)
+            {
+                defaults.insert(n);
             }
             let Ok(devices) = host.output_devices() else {
                 continue;
@@ -544,7 +544,7 @@ impl AudioOutput {
         volume: Arc<AtomicU8>,
         muted: Arc<AtomicBool>,
         frames_out: Arc<AtomicU64>,
-        gen: Arc<AtomicU64>,
+        generation: Arc<AtomicU64>,
         max_volume: Arc<AtomicU8>,
         curve: Arc<AtomicU8>,
         vol_mode: Arc<AtomicU8>,
@@ -556,23 +556,23 @@ impl AudioOutput {
         karaoke: Arc<std::sync::RwLock<KaraokeCfg>>,
     ) -> Result<()> {
         self.stream = None; // stops the old stream
-                            // Also releases the old exclusive WASAPI stream: as long as it runs, it
-                            // holds the endpoint in EXCLUSIVE and the new Initialize would fail
-                            // (AUDCLNT_E_DEVICE_IN_USE). Drop -> Stop + join of the worker.
+        // Also releases the old exclusive WASAPI stream: as long as it runs, it
+        // holds the endpoint in EXCLUSIVE and the new Initialize would fail
+        // (AUDCLNT_E_DEVICE_IN_USE). Drop -> Stop + join of the worker.
         self.exclusive_stream = None;
         self.stop_drain();
         if let Some(pipe) = self.pipe.clone() {
             // CamillaDSP delegation in pipe mode (#82): raw f32le PCM -> FIFO.
             return self.build_pipe_stream(
-                spec, cons, volume, muted, frames_out, gen, max_volume, curve, vol_mode, eq,
+                spec, cons, volume, muted, frames_out, generation, max_volume, curve, vol_mode, eq,
                 karaoke, &pipe,
             );
         }
         if self.device.is_none() {
             // No cpal device: "Play here" stream to the browser.
             return self.build_browser_stream(
-                spec, cons, volume, muted, frames_out, gen, max_volume, curve, vol_mode, out_mode,
-                browser_tx, eq, karaoke,
+                spec, cons, volume, muted, frames_out, generation, max_volume, curve, vol_mode,
+                out_mode, browser_tx, eq, karaoke,
             );
         }
         let device = self.device.as_ref().unwrap();
@@ -587,7 +587,7 @@ impl AudioOutput {
                 volume: volume.clone(),
                 muted: muted.clone(),
                 frames_out: frames_out.clone(),
-                gen: gen.clone(),
+                generation: generation.clone(),
                 max_volume: max_volume.clone(),
                 curve: curve.clone(),
                 vol_mode: vol_mode.clone(),
@@ -623,7 +623,8 @@ impl AudioOutput {
                     spec.rate
                 ),
                 Ok(false) => {
-                    if let Some(mix) = crate::wasapi_dop::device_mix_format(Some(&self.device_name)) {
+                    if let Some(mix) = crate::wasapi_dop::device_mix_format(Some(&self.device_name))
+                    {
                         if let Some(hint) =
                             crate::wasapi_dop::dop_mismatch_hint(Some(mix), spec.rate)
                         {
@@ -709,7 +710,7 @@ impl AudioOutput {
                 let volume = volume.clone();
                 let muted = muted.clone();
                 let frames_out = frames_out.clone();
-                let gen = gen.clone();
+                let generation = generation.clone();
                 let max_volume = max_volume.clone();
                 let curve = curve.clone();
                 let vol_mode = vol_mode.clone();
@@ -738,7 +739,7 @@ impl AudioOutput {
                                 data,
                                 &mut stash,
                                 &mut cons,
-                                &gen,
+                                &generation,
                                 src_channels,
                                 out_channels,
                                 &eq,
@@ -774,7 +775,7 @@ impl AudioOutput {
             other => {
                 return Err(AurisError::Output(format!(
                     "format de sortie non gere: {other:?}"
-                )))
+                )));
             }
         }
         Ok(())
@@ -792,7 +793,7 @@ impl AudioOutput {
         volume: Arc<AtomicU8>,
         muted: Arc<AtomicBool>,
         frames_out: Arc<AtomicU64>,
-        gen: Arc<AtomicU64>,
+        generation: Arc<AtomicU64>,
         max_volume: Arc<AtomicU8>,
         curve: Arc<AtomicU8>,
         vol_mode: Arc<AtomicU8>,
@@ -823,62 +824,55 @@ impl AudioOutput {
                         continue;
                     }
                     match cons.try_pop() {
-                        Some(chunk) if chunk.gen == gen.load(Ordering::Relaxed) => {
+                        Some(chunk) if chunk.generation == generation.load(Ordering::Relaxed) => {
                             let frames = match &chunk.data {
                                 ChunkData::F32(v) => (v.len() / src_channels.max(1)) as u64,
                                 ChunkData::I24Dop(v) => (v.len() / src_channels.max(1)) as u64,
                             };
                             frames_out.fetch_add(frames, Ordering::Relaxed);
-                            if forward_pcm {
-                                if let ChunkData::F32(v) = chunk.data {
-                                    let eq_cfg = eq.read().unwrap();
-                                    let k_cfg = karaoke.read().unwrap();
-                                    let gain = compute_gain(
-                                        volume.load(Ordering::Relaxed),
-                                        max_volume.load(Ordering::Relaxed),
-                                        curve.load(Ordering::Relaxed),
-                                        vol_mode.load(Ordering::Relaxed),
-                                        muted.load(Ordering::Relaxed),
-                                    );
-                                    let mut pcm = Vec::with_capacity(v.len());
-                                    for f in 0..frames as usize {
-                                        let (kl, kr) = if k_cfg.enabled && src_channels >= 2 {
-                                            reduce_vocals(
-                                                v[f * src_channels],
-                                                v[f * src_channels + 1],
-                                                k_cfg.intensity,
-                                            )
-                                        } else {
-                                            (v[f * src_channels], v[f * src_channels + 1])
-                                        };
-                                        for c in 0..src_channels {
-                                            let raw = v[f * src_channels + c];
-                                            let s_in = if k_cfg.enabled && src_channels >= 2 {
-                                                if c == 0 {
-                                                    kl
-                                                } else if c == 1 {
-                                                    kr
-                                                } else {
-                                                    raw
-                                                }
+                            if forward_pcm && let ChunkData::F32(v) = chunk.data {
+                                let eq_cfg = eq.read().unwrap();
+                                let k_cfg = karaoke.read().unwrap();
+                                let gain = compute_gain(
+                                    volume.load(Ordering::Relaxed),
+                                    max_volume.load(Ordering::Relaxed),
+                                    curve.load(Ordering::Relaxed),
+                                    vol_mode.load(Ordering::Relaxed),
+                                    muted.load(Ordering::Relaxed),
+                                );
+                                let mut pcm = Vec::with_capacity(v.len());
+                                for f in 0..frames as usize {
+                                    let (kl, kr) = if k_cfg.enabled && src_channels >= 2 {
+                                        reduce_vocals(
+                                            v[f * src_channels],
+                                            v[f * src_channels + 1],
+                                            k_cfg.intensity,
+                                        )
+                                    } else {
+                                        (v[f * src_channels], v[f * src_channels + 1])
+                                    };
+                                    for c in 0..src_channels {
+                                        let raw = v[f * src_channels + c];
+                                        let s_in = if k_cfg.enabled && src_channels >= 2 {
+                                            if c == 0 {
+                                                kl
+                                            } else if c == 1 {
+                                                kr
                                             } else {
                                                 raw
-                                            };
-                                            let s = eq_proc.process(
-                                                &eq_cfg,
-                                                rate,
-                                                src_channels,
-                                                c,
-                                                s_in,
-                                            );
-                                            pcm.push(s * gain);
-                                        }
+                                            }
+                                        } else {
+                                            raw
+                                        };
+                                        let s =
+                                            eq_proc.process(&eq_cfg, rate, src_channels, c, s_in);
+                                        pcm.push(s * gain);
                                     }
-                                    // non-blocking send(); Err if no client.
-                                    let _ = browser_tx.send(BrowserFrame::Pcm(pcm.into()));
                                 }
-                                // ChunkData::I24Dop: consumed without forwarding.
+                                // non-blocking send(); Err if no client.
+                                let _ = browser_tx.send(BrowserFrame::Pcm(pcm.into()));
                             }
+                            // ChunkData::I24Dop: consumed without forwarding.
                             sent += frames;
                             let target = start
                                 + std::time::Duration::from_secs_f64(sent as f64 / rate as f64);
@@ -911,7 +905,7 @@ impl AudioOutput {
         volume: Arc<AtomicU8>,
         muted: Arc<AtomicBool>,
         frames_out: Arc<AtomicU64>,
-        gen: Arc<AtomicU64>,
+        generation: Arc<AtomicU64>,
         max_volume: Arc<AtomicU8>,
         curve: Arc<AtomicU8>,
         vol_mode: Arc<AtomicU8>,
@@ -955,7 +949,7 @@ impl AudioOutput {
                         continue;
                     }
                     match cons.try_pop() {
-                        Some(chunk) if chunk.gen == gen.load(Ordering::Relaxed) => {
+                        Some(chunk) if chunk.generation == generation.load(Ordering::Relaxed) => {
                             let frames = (match &chunk.data {
                                 ChunkData::F32(v) => v.len(),
                                 ChunkData::I24Dop(v) => v.len(),
@@ -1086,16 +1080,12 @@ pub fn compute_gain(volume: u8, max_volume: u8, curve: u8, vol_mode: u8, muted: 
     }
     let max = max_volume.max(1) as f32;
     let v = (volume as f32 / 100.0).min(max / 100.0);
-    if curve == 1 {
-        v
-    } else {
-        v * v
-    }
+    if curve == 1 { v } else { v * v }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{compute_gain, resolve_device_name, AudioDeviceInfo, WriteOut};
+    use super::{AudioDeviceInfo, WriteOut, compute_gain, resolve_device_name};
     use cpal::I24;
     use ringbuf::traits::Producer;
 
@@ -1186,7 +1176,7 @@ mod tests {
             is_dsd_dop: false,
         };
         let frames_out = Arc::new(AtomicU64::new(0));
-        let gen = Arc::new(AtomicU64::new(7));
+        let generation = Arc::new(AtomicU64::new(7));
         let eq = Arc::new(std::sync::RwLock::new(EqConfig {
             enabled: false,
             bands: Vec::new(),
@@ -1198,7 +1188,7 @@ mod tests {
             Arc::new(AtomicU8::new(100)),
             Arc::new(AtomicBool::new(false)),
             frames_out.clone(),
-            gen.clone(),
+            generation.clone(),
             Arc::new(AtomicU8::new(100)),
             Arc::new(AtomicU8::new(0)),
             Arc::new(AtomicU8::new(0)),
@@ -1208,9 +1198,9 @@ mod tests {
             Arc::new(std::sync::RwLock::new(crate::karaoke::KaraokeCfg::default())),
         )
         .unwrap();
-        // 4 stereo frames, current gen
+        // 4 stereo frames, current generation
         prod.try_push(Chunk {
-            gen: 7,
+            generation: 7,
             data: ChunkData::F32(vec![0.5, -0.5, 0.25, -0.25, 1.0, -1.0, 0.0, 0.0]),
         })
         .unwrap();
@@ -1223,12 +1213,12 @@ mod tests {
         }
         // the stale generation is ignored
         prod.try_push(Chunk {
-            gen: 6,
+            generation: 6,
             data: ChunkData::F32(vec![9.0; 4]),
         })
         .unwrap();
         prod.try_push(Chunk {
-            gen: 7,
+            generation: 7,
             data: ChunkData::F32(vec![0.1; 4]),
         })
         .unwrap();
@@ -1277,7 +1267,7 @@ mod tests {
         )
         .unwrap();
         prod.try_push(Chunk {
-            gen: 1,
+            generation: 1,
             data: ChunkData::I24Dop(vec![0x1234; 8]),
         })
         .unwrap();

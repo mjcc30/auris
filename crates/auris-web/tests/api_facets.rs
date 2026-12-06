@@ -2,15 +2,15 @@
 //! `?genre=`/`?decade=` filters on `/api/library/tracks`, and enriched artist
 //! page (genres, years, duration, bio).
 
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use auris_core::{Source, Track};
 use auris_library::Library;
 use auris_player::PlayerEngine;
 use auris_sources::SourcesManager;
 use auris_updater::{Updater, UpdaterConfig};
-use auris_web::{router, AppState};
+use auris_web::{AppState, router};
 
 fn unique_tmp(tag: &str) -> std::path::PathBuf {
     static SEQ: AtomicU64 = AtomicU64::new(0);
@@ -162,10 +162,12 @@ async fn facets_genres_et_decennies() {
         .expect("genre Rock");
     assert_eq!(rock["track_count"], 2);
     assert_eq!(rock["album_count"], 1);
-    assert!(rock["cover_url"]
-        .as_str()
-        .unwrap()
-        .contains("/api/library/cover/"));
+    assert!(
+        rock["cover_url"]
+            .as_str()
+            .unwrap()
+            .contains("/api/library/cover/")
+    );
     let alt = genres
         .iter()
         .find(|g| g["name"] == "Alternative")
@@ -173,9 +175,11 @@ async fn facets_genres_et_decennies() {
     assert_eq!(alt["track_count"], 1);
     // sorted by decreasing track count: Rock/Jazz (2) before Alternative (1)
     assert_eq!(genres[0]["name"], "Jazz"); // tie 2/2, alpha sort: Jazz < Rock
-    assert!(genres
-        .iter()
-        .any(|g| g["name"] == "Jazz" && g["track_count"] == 2));
+    assert!(
+        genres
+            .iter()
+            .any(|g| g["name"] == "Jazz" && g["track_count"] == 2)
+    );
 
     let decades = facets["decades"].as_array().unwrap();
     let d90 = decades

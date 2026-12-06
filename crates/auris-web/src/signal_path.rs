@@ -3,7 +3,7 @@
 //! resampling → DSD → loudness → EQ → crossfade/gapless → volume → output.
 //! The UI shows these stages in a badge of the playback bar.
 
-use axum::{extract::State, routing::get, Json, Router};
+use axum::{Json, Router, extract::State, routing::get};
 use serde::Serialize;
 
 use auris_core::{AudioFormat, DsdMode, EqBand, OutputMode, VolumeCurve, VolumeMode};

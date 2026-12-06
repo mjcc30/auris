@@ -2,15 +2,15 @@
 //! `GET /api/library/search?q=&source=` returns `{tracks, albums, artists, playlists}`
 //! with `total` + capped `items`.
 
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use auris_core::{Source, Track};
 use auris_library::Library;
 use auris_player::PlayerEngine;
 use auris_sources::SourcesManager;
 use auris_updater::{Updater, UpdaterConfig};
-use auris_web::{router, AppState};
+use auris_web::{AppState, router};
 
 fn unique_tmp(tag: &str) -> std::path::PathBuf {
     static SEQ: AtomicU64 = AtomicU64::new(0);

@@ -7,7 +7,7 @@
 //! `ffmpeg -f lavfi -i sine=frequency=440:duration=0.5 -c:a libopus tiny.opus`
 //! `ffmpeg -f lavfi -i sine=frequency=440:duration=0.5 -c:a wmav2 tiny.wma`
 use auris_player::ffmpeg::{ffmpeg_path, ffprobe_path};
-use auris_player::{open_decoder, open_decoder_with_path, probe_meta, ChunkData, TrackMeta};
+use auris_player::{ChunkData, TrackMeta, open_decoder, open_decoder_with_path, probe_meta};
 use std::fs::File;
 use std::path::PathBuf;
 

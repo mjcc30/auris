@@ -8,12 +8,12 @@
 //! `?access_token=<token>` (browser websocket / socket.io clients).
 
 use axum::{
+    Json, Router,
     extract::{Request, State},
-    http::{header, StatusCode},
+    http::{StatusCode, header},
     middleware::Next,
     response::{IntoResponse, Response},
     routing::{get, post},
-    Json, Router,
 };
 use serde::{Deserialize, Serialize};
 
@@ -96,10 +96,9 @@ fn presented_token(s: &AppState, req: &Request) -> bool {
         .headers()
         .get(header::AUTHORIZATION)
         .and_then(|h| h.to_str().ok())
+        && let Some(t) = v.strip_prefix("Bearer ")
     {
-        if let Some(t) = v.strip_prefix("Bearer ") {
-            return constant_time_eq(t.trim(), &want);
-        }
+        return constant_time_eq(t.trim(), &want);
     }
     // 2. cookie auris_session=<sid>
     if let Some(c) = req
@@ -109,10 +108,10 @@ fn presented_token(s: &AppState, req: &Request) -> bool {
     {
         for part in c.split(';') {
             let part = part.trim();
-            if let Some(sid) = part.strip_prefix("auris_session=") {
-                if session_valid(s, sid) {
-                    return true;
-                }
+            if let Some(sid) = part.strip_prefix("auris_session=")
+                && session_valid(s, sid)
+            {
+                return true;
             }
         }
     }

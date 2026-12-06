@@ -1,6 +1,6 @@
 //! Tests for the data model (auris-core).
 
-use auris_core::{is_audio_file, AudioFormat, Playlist, Source, SourceKind, Track};
+use auris_core::{AudioFormat, Playlist, Source, SourceKind, Track, is_audio_file};
 
 #[test]
 fn audio_extensions_reconnues() {
@@ -102,14 +102,16 @@ fn source_usb_et_radio_json_roundtrip() {
 
     // the other kinds
     assert!(SourceKind::Local { path: "/x".into() }.is_writable());
-    assert!(SourceKind::Smb {
-        host: "h".into(),
-        share: "s".into(),
-        user: "u".into(),
-        password: "p".into(),
-        base_path: String::new()
-    }
-    .is_writable());
+    assert!(
+        SourceKind::Smb {
+            host: "h".into(),
+            share: "s".into(),
+            user: "u".into(),
+            password: "p".into(),
+            base_path: String::new()
+        }
+        .is_writable()
+    );
     assert!(!SourceKind::Http { base_url: None }.is_writable());
     assert!(!SourceKind::Upnp { url: "u".into() }.is_writable());
 }

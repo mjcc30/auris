@@ -9,7 +9,7 @@
 use std::path::Path;
 use std::process::Command;
 
-use axum::{extract::State, Json};
+use axum::{Json, extract::State};
 use serde::{Deserialize, Serialize};
 
 use auris_core::AurisError;
@@ -213,7 +213,7 @@ pub fn set_interface(name: &str, action: &str) -> Result<(), AurisError> {
         other => {
             return Err(AurisError::other(format!(
                 "action inconnue: {other} (attendu: up|down)"
-            )))
+            )));
         }
     }
     #[cfg(unix)]

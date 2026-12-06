@@ -11,9 +11,9 @@ use std::time::Duration;
 
 use auris_core::{CamillaMode, CamillaSettings, CamillaStatus};
 use futures_util::{SinkExt, StreamExt};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tokio_tungstenite::tungstenite::Message;
-use tokio_tungstenite::{connect_async, MaybeTlsStream, WebSocketStream};
+use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
 
 /// Timeout of a websocket request (probe / profile selection).
 pub const RPC_TIMEOUT: Duration = Duration::from_secs(3);

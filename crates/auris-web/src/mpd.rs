@@ -481,10 +481,10 @@ async fn dispatch(state: &AppState, cmd: &str, args: &[String], out: &mut String
                         if i < a || i >= b {
                             continue;
                         }
-                    } else if let Ok(a) = r.parse::<usize>() {
-                        if i != a {
-                            continue;
-                        }
+                    } else if let Ok(a) = r.parse::<usize>()
+                        && i != a
+                    {
+                        continue;
                     }
                 }
                 song_lines(t, i, out);

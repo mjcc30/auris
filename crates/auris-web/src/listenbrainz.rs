@@ -6,9 +6,9 @@
 
 use std::time::Duration;
 
-use auris_core::settings::ListenBrainzSettings;
 use auris_core::Track;
-use serde_json::{json, Value};
+use auris_core::settings::ListenBrainzSettings;
+use serde_json::{Value, json};
 
 use crate::AppState;
 

@@ -42,8 +42,8 @@ fn valid_custom_id_rejette_reserves_et_builtin() {
 // ---------- community theme catalog (#155) ----------
 
 use super::catalog::{
-    install_theme_entry, valid_theme_id, validate_entry, ThemeCatalog, ThemeCatalogEntry,
-    ThemeCatalogManager,
+    ThemeCatalog, ThemeCatalogEntry, ThemeCatalogManager, install_theme_entry, valid_theme_id,
+    validate_entry,
 };
 use auris_plugins::catalog::HttpFetch;
 use sha2::{Digest, Sha256};

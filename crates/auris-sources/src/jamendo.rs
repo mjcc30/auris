@@ -22,7 +22,7 @@ use async_trait::async_trait;
 use auris_core::{AurisError, BrowseEntry, Result, Source, SourceKind};
 use serde_json::Value;
 
-use crate::{http::HttpSource, make_uri, SeekRead, SourceBackend};
+use crate::{SeekRead, SourceBackend, http::HttpSource, make_uri};
 
 const API: &str = "https://api.jamendo.com/v3.0";
 
@@ -106,10 +106,10 @@ fn get_json(client_id: &str, url: &str) -> Result<Value> {
             body.get("error").and_then(|m| m.as_str()).unwrap_or("")
         )));
     }
-    if let Some(err) = body.get("error").and_then(|e| e.as_str()) {
-        if !err.is_empty() {
-            return Err(AurisError::other(format!("jamendo: {err}")));
-        }
+    if let Some(err) = body.get("error").and_then(|e| e.as_str())
+        && !err.is_empty()
+    {
+        return Err(AurisError::other(format!("jamendo: {err}")));
     }
     Ok(body)
 }
@@ -232,12 +232,11 @@ fn search_sync(src_id: &str, client_id: &str, query: &str) -> Result<Vec<BrowseE
             let aname = get_str(a, "name");
             if let Ok(tb) = get_json(client_id, &artist_tracks_url(aid)) {
                 for t in embedded_tracks(&tb) {
-                    if let Some(id) = get_str(&t, "id") {
-                        if seen.insert(id.to_string()) {
-                            if let Some(e) = track_entry_artist(src_id, &t, aname) {
-                                out.push(e);
-                            }
-                        }
+                    if let Some(id) = get_str(&t, "id")
+                        && seen.insert(id.to_string())
+                        && let Some(e) = track_entry_artist(src_id, &t, aname)
+                    {
+                        out.push(e);
                     }
                     if out.len() >= 30 {
                         return Ok(out);
@@ -255,12 +254,11 @@ fn search_sync(src_id: &str, client_id: &str, query: &str) -> Result<Vec<BrowseE
             let aname = get_str(a, "artist_name");
             if let Ok(tb) = get_json(client_id, &album_tracks_url(alid)) {
                 for t in embedded_tracks(&tb) {
-                    if let Some(id) = get_str(&t, "id") {
-                        if seen.insert(id.to_string()) {
-                            if let Some(e) = track_entry_artist(src_id, &t, aname) {
-                                out.push(e);
-                            }
-                        }
+                    if let Some(id) = get_str(&t, "id")
+                        && seen.insert(id.to_string())
+                        && let Some(e) = track_entry_artist(src_id, &t, aname)
+                    {
+                        out.push(e);
                     }
                     if out.len() >= 30 {
                         return Ok(out);

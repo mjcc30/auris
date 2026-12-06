@@ -12,7 +12,7 @@ pub use error::{AurisError, Result};
 pub use model::*;
 pub use schedule::*;
 pub use settings::*;
-pub use zip::{read_zip, ZipWriter};
+pub use zip::{ZipWriter, read_zip};
 
 /// Minimal SSRF guard for user-supplied URLs (streams, radios,
 /// podcasts, WebDAV backup): http(s) scheme only, and cloud metadata

@@ -3,9 +3,9 @@
 //! `PUT /api/settings` (section `camilla`), which triggers `engine.apply_camilla`.
 
 use axum::{
+    Json, Router,
     extract::State,
     routing::{get, post},
-    Json, Router,
 };
 use serde::{Deserialize, Serialize};
 

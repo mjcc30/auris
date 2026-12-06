@@ -4,8 +4,8 @@
 
 use std::collections::HashMap;
 use std::io::Write;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use auris_core::Source;
 use auris_library::Library;
@@ -13,7 +13,7 @@ use auris_player::PlayerEngine;
 use auris_plugins::catalog::HttpFetch;
 use auris_sources::SourcesManager;
 use auris_updater::{Updater, UpdaterConfig};
-use auris_web::{router, AppState};
+use auris_web::{AppState, router};
 use sha2::{Digest, Sha256};
 
 fn unique_tmp(tag: &str) -> std::path::PathBuf {

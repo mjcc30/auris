@@ -15,9 +15,10 @@ fn pkce_rfc7636_vector() {
 fn pkce_verifier_charset_and_length() {
     let v = pkce_verifier();
     assert!((43..=128).contains(&v.len()));
-    assert!(v
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || "-_".contains(c)));
+    assert!(
+        v.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_".contains(c))
+    );
     assert_ne!(pkce_verifier(), pkce_verifier());
 }
 
@@ -138,10 +139,10 @@ async fn mock_token_server(
         let body =
             r#"{"access_token":"AT","refresh_token":"RT","token_type":"Bearer","expires_in":3600}"#;
         let resp = format!(
-                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
-                body.len(),
-                body
-            );
+            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+            body.len(),
+            body
+        );
         sock.write_all(resp.as_bytes()).await.unwrap();
         req
     });

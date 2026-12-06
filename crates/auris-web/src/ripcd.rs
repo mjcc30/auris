@@ -11,7 +11,7 @@
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 
-use axum::{extract::State, Json};
+use axum::{Json, extract::State};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
@@ -134,7 +134,7 @@ impl RipCdHub {
 
     /// Builds the whipper command (cmd /C on Windows to resolve PATH).
     fn cmd(&self, args: &[&str]) -> Command {
-        let c = if cfg!(windows) {
+        if cfg!(windows) {
             let mut c = Command::new("cmd");
             c.arg("/C").arg(&self.bin);
             for a in args {
@@ -147,8 +147,7 @@ impl RipCdHub {
                 c.arg(a);
             }
             c
-        };
-        c
+        }
     }
 
     /// `whipper cd info`: reads the table of contents of the current CD.
@@ -438,10 +437,10 @@ fn extract_percent(line: &str) -> Option<f64> {
             while j > 0 && (bytes[j - 1].is_ascii_digit() || bytes[j - 1] == b'.') {
                 j -= 1;
             }
-            if let Ok(v) = line[j..i].parse::<f64>() {
-                if (0.0..=100.0).contains(&v) {
-                    return Some(v);
-                }
+            if let Ok(v) = line[j..i].parse::<f64>()
+                && (0.0..=100.0).contains(&v)
+            {
+                return Some(v);
             }
         }
         i += 1;
@@ -465,12 +464,13 @@ fn extract_frac(line: &str) -> Option<(u32, u32)> {
                 while k < b.len() && b[k].is_ascii_digit() {
                     k += 1;
                 }
-                if k > dstart {
-                    if let Ok(total) = line[dstart..k].parse::<u32>() {
-                        if cur >= 1 && total >= cur && total <= 999 {
-                            return Some((cur, total));
-                        }
-                    }
+                if k > dstart
+                    && let Ok(total) = line[dstart..k].parse::<u32>()
+                    && cur >= 1
+                    && total >= cur
+                    && total <= 999
+                {
+                    return Some((cur, total));
                 }
             }
         }
@@ -484,10 +484,10 @@ fn extract_track_n(lower: &str) -> Option<u32> {
         if let Some(pos) = lower.find(pat) {
             let rest = &lower[pos + pat.len()..];
             let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
-            if let Ok(n) = digits.parse() {
-                if n > 0 {
-                    return Some(n);
-                }
+            if let Ok(n) = digits.parse()
+                && n > 0
+            {
+                return Some(n);
             }
         }
     }

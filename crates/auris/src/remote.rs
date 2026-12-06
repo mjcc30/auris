@@ -16,11 +16,11 @@
 #[cfg(unix)]
 use std::time::Duration;
 
+#[cfg(any(unix, test))]
+use auris_core::PlayStatus;
 use auris_core::settings::HardwareSettings;
 #[cfg(any(unix, test))]
 use auris_core::settings::{GpioPull, RemoteAction};
-#[cfg(any(unix, test))]
-use auris_core::PlayStatus;
 use auris_player::PlayerEngine;
 
 /// Volume step for a volume +/- pulse (#43).
@@ -212,7 +212,7 @@ fn ir_loop(_eng: PlayerEngine, _socket: String, _keys: Vec<auris_core::settings:
 /// compiled only on Linux (#43).
 #[cfg(target_os = "linux")]
 mod gpio {
-    use super::{apply_action, pressed_level, PlayerEngine, GPIO_DEBOUNCE, GPIO_POLL};
+    use super::{GPIO_DEBOUNCE, GPIO_POLL, PlayerEngine, apply_action, pressed_level};
     use auris_core::settings::{GpioButton, GpioPull, RemoteAction};
     use std::fs::OpenOptions;
     use std::os::unix::io::AsRawFd;

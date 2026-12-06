@@ -1,0 +1,6 @@
+# Toolchain épinglée pour tout le workspace : Rust 1.100.1 (edition 2024,
+# MSRV >= 1.88 déclarée via rust-version dans Cargo.toml). rustup installe
+# cette version automatiquement si elle manque (CI GitHub/GitLab, local, RPi).
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]

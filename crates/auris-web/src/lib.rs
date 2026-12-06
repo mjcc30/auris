@@ -9,12 +9,12 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, RwLock};
 
 use axum::{
+    Json, Router,
     body::Bytes,
     extract::{Path, Query, State, WebSocketUpgrade},
-    http::{header, StatusCode, Uri},
+    http::{StatusCode, Uri, header},
     response::{IntoResponse, Response},
     routing::{delete, get, post, put},
-    Json, Router,
 };
 use futures_util::{SinkExt, StreamExt};
 use rust_embed::RustEmbed;
@@ -22,16 +22,16 @@ use serde::{Deserialize, Serialize};
 use tower_http::cors::CorsLayer;
 
 use auris_core::{
-    lyrics, read_zip, search_semantic, Alarm, AlarmState, AurisError, BrowseEntry, FavKind,
-    Favorites, HistoryEntry, LibraryStats, ModulesSettings, OutputMode, PinKind, Pins, PlayStatus,
-    Playlist, RadioEntry, RepeatMode, SearchGroup, SearchResults, Settings, ShareKind, ShareLink,
-    SmartRules, Source, SourceHealth, Track, WsEvent, ZipWriter,
+    Alarm, AlarmState, AurisError, BrowseEntry, FavKind, Favorites, HistoryEntry, LibraryStats,
+    ModulesSettings, OutputMode, PinKind, Pins, PlayStatus, Playlist, RadioEntry, RepeatMode,
+    SearchGroup, SearchResults, Settings, ShareKind, ShareLink, SmartRules, Source, SourceHealth,
+    Track, WsEvent, ZipWriter, lyrics, read_zip, search_semantic,
 };
 use auris_library::Library;
 use auris_player::{
-    probe_meta_with_path, wasapi_dop, wasapi_exclusive, AudioOutput, PlayerEngine, TrackMeta,
+    AudioOutput, PlayerEngine, TrackMeta, probe_meta_with_path, wasapi_dop, wasapi_exclusive,
 };
-use auris_sources::{discover_removable, resolve_uri, SourcesManager, UriRef};
+use auris_sources::{SourcesManager, UriRef, discover_removable, resolve_uri};
 use auris_updater::Updater;
 
 mod artistinfo;
@@ -69,7 +69,7 @@ mod ytdlp;
 pub(crate) use util::audio_content_type;
 use util::{content_type_for_image, html_escape, strip_ansi, urlencode, zip_download_name};
 
-pub use multiroom::{peer_id, MultiroomHub};
+pub use multiroom::{MultiroomHub, peer_id};
 
 #[derive(RustEmbed)]
 #[folder = "../../ui/dist/"]
@@ -377,10 +377,10 @@ struct ToggleBody {
 /// the UI (name of the "Browse" entry, e.g. "Adele — Skyfall" for a
 /// Deezer source) when present, otherwise fallback to the last URI segment.
 fn display_title(uri: &str, title: &Option<String>) -> String {
-    if let Some(s) = title.as_deref().map(str::trim) {
-        if !s.is_empty() {
-            return s.to_string();
-        }
+    if let Some(s) = title.as_deref().map(str::trim)
+        && !s.is_empty()
+    {
+        return s.to_string();
     }
     uri.rsplit('/')
         .next()
@@ -809,10 +809,10 @@ pub async fn serve(state: AppState, addr: SocketAddr) -> anyhow::Result<()> {
                             .and_then(|i| i.as_str())
                             .map(|s| s.to_string());
                         if cur != last {
-                            if let Some(id) = &cur {
-                                if let Err(e) = library.record_play(id) {
-                                    tracing::warn!("historique: {e}");
-                                }
+                            if let Some(id) = &cur
+                                && let Err(e) = library.record_play(id)
+                            {
+                                tracing::warn!("historique: {e}");
                             }
                             last = cur;
                         }
@@ -1981,43 +1981,43 @@ async fn browse_cover(
     use std::io::Read as _;
     // Source-provided cover URL (e.g. archive.org item thumbnail #246): one
     // cheap GET, instead of one metadata probe + audio probe per list entry.
-    if let Ok(UriRef::Src { source_id, path }) = resolve_uri(uri) {
-        if let Some(b) = sources.backend(&source_id) {
-            if let Some(url) = b.cover_url(&path) {
-                let client = reqwest::blocking::Client::builder()
-                    .connect_timeout(std::time::Duration::from_secs(5))
-                    .timeout(std::time::Duration::from_secs(10))
-                    .build()
-                    .unwrap_or_else(|_| reqwest::blocking::Client::new());
-                let resp = client.get(&url).send().map_err(|e| {
-                    auris_core::AurisError::Network(format!("cover GET {url}: {e}"))
-                })?;
-                if !resp.status().is_success() {
-                    return Ok(None);
-                }
-                let ct_hdr = resp
-                    .headers()
-                    .get(reqwest::header::CONTENT_TYPE)
-                    .and_then(|v| v.to_str().ok())
-                    .unwrap_or("")
-                    .to_string();
-                let buf = resp.bytes().map_err(|e| {
-                    auris_core::AurisError::Network(format!("cover GET {url}: {e}"))
-                })?;
-                let ct = if ct_hdr.starts_with("image/") {
-                    // keep only the static mime part
-                    match ct_hdr.split(';').next().unwrap_or("").trim() {
-                        "image/png" => "image/png",
-                        "image/webp" => "image/webp",
-                        "image/gif" => "image/gif",
-                        _ => "image/jpeg",
-                    }
-                } else {
-                    content_type_for_image(&url, &buf)
-                };
-                return Ok(Some((buf.to_vec(), ct)));
-            }
+    if let Ok(UriRef::Src { source_id, path }) = resolve_uri(uri)
+        && let Some(b) = sources.backend(&source_id)
+        && let Some(url) = b.cover_url(&path)
+    {
+        let client = reqwest::blocking::Client::builder()
+            .connect_timeout(std::time::Duration::from_secs(5))
+            .timeout(std::time::Duration::from_secs(10))
+            .build()
+            .unwrap_or_else(|_| reqwest::blocking::Client::new());
+        let resp = client
+            .get(&url)
+            .send()
+            .map_err(|e| auris_core::AurisError::Network(format!("cover GET {url}: {e}")))?;
+        if !resp.status().is_success() {
+            return Ok(None);
         }
+        let ct_hdr = resp
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_string();
+        let buf = resp
+            .bytes()
+            .map_err(|e| auris_core::AurisError::Network(format!("cover GET {url}: {e}")))?;
+        let ct = if ct_hdr.starts_with("image/") {
+            // keep only the static mime part
+            match ct_hdr.split(';').next().unwrap_or("").trim() {
+                "image/png" => "image/png",
+                "image/webp" => "image/webp",
+                "image/gif" => "image/gif",
+                _ => "image/jpeg",
+            }
+        } else {
+            content_type_for_image(&url, &buf)
+        };
+        return Ok(Some((buf.to_vec(), ct)));
     }
     let entries = sources.browse(uri).await?;
     let files: Vec<&BrowseEntry> = entries.iter().filter(|e| !e.is_dir).collect();
@@ -2055,11 +2055,11 @@ async fn browse_cover(
     if let Some(e) = audio {
         let ext = ext_of(e);
         let r = sources.open_uri(&e.uri).await?;
-        if let Ok((meta, _, _)) = auris_player::probe_meta(r, &ext) {
-            if let Some(c) = meta.cover {
-                let ct = content_type_for_image(&e.name, &c);
-                return Ok(Some((c, ct)));
-            }
+        if let Ok((meta, _, _)) = auris_player::probe_meta(r, &ext)
+            && let Some(c) = meta.cover
+        {
+            let ct = content_type_for_image(&e.name, &c);
+            return Ok(Some((c, ct)));
         }
     }
     Ok(None)
@@ -2493,10 +2493,10 @@ async fn get_listen_stats(
     let mut album_counts: std::collections::BTreeMap<(String, String), usize> =
         std::collections::BTreeMap::new();
     for (t, at) in &hist {
-        if let Some(c) = cutoff {
-            if *at < c {
-                continue;
-            }
+        if let Some(c) = cutoff
+            && *at < c
+        {
+            continue;
         }
         track_counts
             .entry(t.id.clone())
@@ -2808,10 +2808,11 @@ async fn delete_share(State(s): State<AppState>, Path(token): Path<String>) -> R
 /// Resolved tracks of a link (single track, album or playlist).
 fn share_tracks(s: &AppState, share: &ShareLink) -> Result<Vec<Track>, AurisError> {
     match share.kind {
-        ShareKind::Track => Ok(vec![s
-            .library
-            .track(&share.id)
-            .ok_or_else(|| AurisError::TrackNotFound(share.id.clone()))?]),
+        ShareKind::Track => {
+            Ok(vec![s.library.track(&share.id).ok_or_else(|| {
+                AurisError::TrackNotFound(share.id.clone())
+            })?])
+        }
         ShareKind::Album => Ok(s
             .library
             .album(&share.id)
@@ -3049,10 +3050,12 @@ async fn get_devices(State(s): State<AppState>) -> Json<Vec<auris_core::AudioDev
 
 /// Available audio (capture) inputs — line-in source #75.
 async fn get_input_devices() -> Json<serde_json::Value> {
-    Json(serde_json::json!(auris_sources::linein::input_devices()
-        .into_iter()
-        .map(|(name, is_default)| serde_json::json!({ "name": name, "is_default": is_default }))
-        .collect::<Vec<_>>()))
+    Json(serde_json::json!(
+        auris_sources::linein::input_devices()
+            .into_iter()
+            .map(|(name, is_default)| serde_json::json!({ "name": name, "is_default": is_default }))
+            .collect::<Vec<_>>()
+    ))
 }
 async fn post_device(
     State(s): State<AppState>,
@@ -3611,10 +3614,10 @@ async fn static_asset(Path(path): Path<String>, uri: Uri) -> Response {
             .into_response();
     }
     // fallback SPA
-    if !p.contains('.') {
-        if let Some(f) = UiAssets::get("index.html") {
-            return html_response(f.data.into_owned());
-        }
+    if !p.contains('.')
+        && let Some(f) = UiAssets::get("index.html")
+    {
+        return html_response(f.data.into_owned());
     }
     let _ = uri;
     (StatusCode::NOT_FOUND, "not found").into_response()

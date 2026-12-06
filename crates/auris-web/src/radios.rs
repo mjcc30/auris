@@ -6,16 +6,16 @@
 //! `Content-Length` (see `auris_sources::live`), and the engine marks the track
 //! `is_live` (unknown duration, infinite playback, ICY `StreamTitle` metadata).
 
-use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
+use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::Path;
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use axum::{
-    extract::{Path as AxumPath, Query, State},
     Json,
+    extract::{Path as AxumPath, Query, State},
 };
 use serde::{Deserialize, Serialize};
 
@@ -348,10 +348,10 @@ fn dir_fetch(path: &str) -> auris_core::Result<String> {
 /// Called from `dir_get` (async, via `offload_io`) or directly in a
 /// blocking task (artist radio resolution #78).
 fn dir_get_sync(path: &str, ttl: i64) -> auris_core::Result<String> {
-    if let Some((ts, body)) = DIR_CACHE.lock().unwrap().get(path) {
-        if now_secs() - *ts < ttl {
-            return Ok(body.clone());
-        }
+    if let Some((ts, body)) = DIR_CACHE.lock().unwrap().get(path)
+        && now_secs() - *ts < ttl
+    {
+        return Ok(body.clone());
     }
     let body = dir_fetch(path)?;
     DIR_CACHE
@@ -662,16 +662,15 @@ fn resolve_artist_radio(name: &str) -> auris_core::Result<ArtistRadio> {
             "/stations/bytagexact/{}?hidebroken=true&order=votes&reverse=true&limit=12",
             pct(tag)
         );
-        if let Ok(body) = dir_get_sync(&path, 300) {
-            if let Ok(stations) = parse_stations(&body) {
-                if stations.len() >= 3 {
-                    return Ok(ArtistRadio {
-                        artist: name.to_string(),
-                        tag: tag.clone(),
-                        stations,
-                    });
-                }
-            }
+        if let Ok(body) = dir_get_sync(&path, 300)
+            && let Ok(stations) = parse_stations(&body)
+            && stations.len() >= 3
+        {
+            return Ok(ArtistRadio {
+                artist: name.to_string(),
+                tag: tag.clone(),
+                stations,
+            });
         }
     }
     Err(AurisError::other(format!(

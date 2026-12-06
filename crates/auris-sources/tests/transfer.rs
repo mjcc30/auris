@@ -4,7 +4,7 @@
 use std::io::Read;
 
 use auris_core::{Source, SourceKind};
-use auris_sources::{discover_removable, SourcesManager};
+use auris_sources::{SourcesManager, discover_removable};
 
 fn unique_tmp(tag: &str) -> std::path::PathBuf {
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -120,9 +120,11 @@ async fn copie_dossier_recursif_vers_usb() {
     assert_eq!(report.files, 3, "{:?}", report.errors); // 2 flac + cover.jpg
     assert!(report.dirs >= 2);
     assert!(report.errors.is_empty(), "{:?}", report.errors);
-    assert!(usb_root
-        .join("import/Black Sabbath/Paranoid/01 War Pigs.flac")
-        .exists());
+    assert!(
+        usb_root
+            .join("import/Black Sabbath/Paranoid/01 War Pigs.flac")
+            .exists()
+    );
     assert_eq!(
         std::fs::read(usb_root.join("import/Black Sabbath/Paranoid/02 Paranoid.flac")).unwrap(),
         b"paranoid-data!"

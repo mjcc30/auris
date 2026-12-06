@@ -7,8 +7,8 @@
 use std::path::{Path, PathBuf};
 
 use axum::{
-    extract::{Query, State},
     Json,
+    extract::{Query, State},
 };
 use serde::{Deserialize, Serialize};
 

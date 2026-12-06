@@ -1,7 +1,7 @@
 //! Share link tests (creation, reading, expiration, revocation).
 
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use auris_core::{ShareKind, Source};
 use auris_library::Library;

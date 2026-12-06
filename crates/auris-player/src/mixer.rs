@@ -15,14 +15,14 @@
 
 use std::f64::consts::FRAC_PI_2;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{mpsc, Arc};
+use std::sync::{Arc, mpsc};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
 use ringbuf::traits::{Consumer, Observer, Producer};
 
 use crate::decoder::{Chunk, ChunkData};
-use crate::output::{make_ring, Cons, Prod};
+use crate::output::{Cons, Prod, make_ring};
 
 /// Commands sent to the mixer thread.
 pub enum MixerCmd {
@@ -94,7 +94,7 @@ impl MixerHandle {
 /// advance — otherwise the tail of track A would already have gone into the
 /// output ring at crossfade time and the fade would be inaudible.
 pub fn spawn_mixer(
-    gen: Arc<AtomicU64>,
+    generation: Arc<AtomicU64>,
     ring_chunks: usize,
     frames_out: Arc<AtomicU64>,
 ) -> (MixerHandle, Cons) {
@@ -102,7 +102,7 @@ pub fn spawn_mixer(
     let (prod, cons) = make_ring(ring_chunks);
     let frames_pushed = Arc::new(AtomicU64::new(0));
     let fp = frames_pushed.clone();
-    let g = gen.clone();
+    let g = generation.clone();
     let fo = frames_out;
     let stop_flag = Arc::new(AtomicBool::new(false));
     let sf = stop_flag.clone();
@@ -145,7 +145,7 @@ fn push_chunk(prod: &mut Prod, stop: &AtomicBool, mut chunk: Chunk) -> bool {
 fn run(
     cmd_rx: mpsc::Receiver<MixerCmd>,
     mut prod: Prod,
-    gen: Arc<AtomicU64>,
+    generation: Arc<AtomicU64>,
     frames: Arc<AtomicU64>,
     frames_out: Arc<AtomicU64>,
     stop: Arc<AtomicBool>,
@@ -204,9 +204,9 @@ fn run(
                         });
                         stash_b = None;
                         tracing::debug!(
-                            "mixer: StartCrossfade recu (frames={}, start_at={start_at}, xf_frames={xf_frames}, gen={})",
+                            "mixer: StartCrossfade recu (frames={}, start_at={start_at}, xf_frames={xf_frames}, generation={})",
                             frames.load(Ordering::SeqCst),
-                            gen.load(Ordering::SeqCst)
+                            generation.load(Ordering::SeqCst)
                         );
                     }
                 }
@@ -241,14 +241,15 @@ fn run(
                 if let Some(cons) = src.as_mut() {
                     match cons.try_pop() {
                         Some(chunk)
-                            if chunk.gen == x.gen_a || chunk.gen == gen.load(Ordering::SeqCst) =>
+                            if chunk.generation == x.gen_a
+                                || chunk.generation == generation.load(Ordering::SeqCst) =>
                         {
                             let fr = chunk.data.frames(x.channels) as u64;
                             frames.fetch_add(fr, Ordering::SeqCst);
                             // re-tagged with the current generation (bump at the fade)
-                            let gnow = gen.load(Ordering::SeqCst);
+                            let gnow = generation.load(Ordering::SeqCst);
                             let chunk = Chunk {
-                                gen: gnow,
+                                generation: gnow,
                                 data: chunk.data,
                             };
                             if !push_chunk(&mut prod, &stop, chunk) {
@@ -267,9 +268,9 @@ fn run(
             if stash_b.is_none() {
                 match x.cons_b.try_pop() {
                     Some(Chunk {
-                        gen: cg,
+                        generation: cg,
                         data: ChunkData::F32(v),
-                    }) if cg == x.gen_b || cg == gen.load(Ordering::SeqCst) => {
+                    }) if cg == x.gen_b || cg == generation.load(Ordering::SeqCst) => {
                         stash_b = Some((v, 0));
                     }
                     Some(Chunk {
@@ -292,16 +293,16 @@ fn run(
                 }
             }
             // A remaining (optional)
-            if stash_a.is_none() {
-                if let Some(cons) = src.as_mut() {
-                    match cons.try_pop() {
-                        Some(Chunk {
-                            gen: cg,
-                            data: ChunkData::F32(v),
-                        }) if cg == x.gen_a => stash_a = Some((v, 0)),
-                        Some(_) => {} // dropped
-                        None => {}
-                    }
+            if stash_a.is_none()
+                && let Some(cons) = src.as_mut()
+            {
+                match cons.try_pop() {
+                    Some(Chunk {
+                        generation: cg,
+                        data: ChunkData::F32(v),
+                    }) if cg == x.gen_a => stash_a = Some((v, 0)),
+                    Some(_) => {} // dropped
+                    None => {}
                 }
             }
             // mixes the whole chunk B with the equal-power curve
@@ -343,12 +344,12 @@ fn run(
             }
             let pushed_frames = (n / channels) as u64;
             frames.fetch_add(pushed_frames, Ordering::SeqCst);
-            let gnow = gen.load(Ordering::SeqCst);
+            let gnow = generation.load(Ordering::SeqCst);
             if !push_chunk(
                 &mut prod,
                 &stop,
                 Chunk {
-                    gen: gnow,
+                    generation: gnow,
                     data: ChunkData::F32(out),
                 },
             ) {
@@ -382,8 +383,8 @@ fn run(
             }
             match cons.try_pop() {
                 Some(chunk) => {
-                    let g = gen.load(Ordering::SeqCst);
-                    if chunk.gen == g {
+                    let g = generation.load(Ordering::SeqCst);
+                    if chunk.generation == g {
                         let fr = chunk.data.frames(src_channels) as u64;
                         frames.fetch_add(fr, Ordering::SeqCst);
                         if !push_chunk(&mut prod, &stop, chunk) {
@@ -406,9 +407,9 @@ mod tests {
     use crate::output::make_ring;
     use ringbuf::traits::Consumer;
 
-    fn f32_chunk(gen: u64, v: Vec<f32>) -> Chunk {
+    fn f32_chunk(generation: u64, v: Vec<f32>) -> Chunk {
         Chunk {
-            gen,
+            generation,
             data: ChunkData::F32(v),
         }
     }
@@ -416,11 +417,11 @@ mod tests {
     fn pop_f32(cons: &mut Cons) -> (u64, Vec<f32>) {
         for _ in 0..200 {
             if let Some(Chunk {
-                gen,
+                generation,
                 data: ChunkData::F32(v),
             }) = cons.try_pop()
             {
-                return (gen, v);
+                return (generation, v);
             }
             std::thread::sleep(Duration::from_millis(10));
         }
@@ -429,8 +430,9 @@ mod tests {
 
     #[test]
     fn crossfade_mix_equal_power_puis_b_seul() {
-        let gen = Arc::new(AtomicU64::new(1));
-        let (handle, mut cons_out) = spawn_mixer(gen.clone(), 16, Arc::new(AtomicU64::new(0)));
+        let generation = Arc::new(AtomicU64::new(1));
+        let (handle, mut cons_out) =
+            spawn_mixer(generation.clone(), 16, Arc::new(AtomicU64::new(0)));
         let (mut prod_a, cons_a) = make_ring(16);
         let (mut prod_b, cons_b) = make_ring(16);
 
@@ -443,7 +445,7 @@ mod tests {
             })
             .unwrap();
         // the engine bumps the generation at fade start
-        gen.store(2, Ordering::SeqCst);
+        generation.store(2, Ordering::SeqCst);
         handle
             .cmd_tx
             .send(MixerCmd::StartCrossfade {
@@ -478,8 +480,9 @@ mod tests {
 
     #[test]
     fn normal_forward_et_purge_generation_perimee() {
-        let gen = Arc::new(AtomicU64::new(1));
-        let (handle, mut cons_out) = spawn_mixer(gen.clone(), 16, Arc::new(AtomicU64::new(0)));
+        let generation = Arc::new(AtomicU64::new(1));
+        let (handle, mut cons_out) =
+            spawn_mixer(generation.clone(), 16, Arc::new(AtomicU64::new(0)));
         let (mut prod_a, cons_a) = make_ring(16);
         handle
             .cmd_tx
@@ -490,14 +493,14 @@ mod tests {
             })
             .unwrap();
 
-        prod_a.try_push(f32_chunk(1, vec![0.1; 4])).unwrap(); // 2 stereo frames, current gen
+        prod_a.try_push(f32_chunk(1, vec![0.1; 4])).unwrap(); // 2 stereo frames, current generation
         let (g, v) = pop_f32(&mut cons_out);
         assert_eq!(g, 1);
         assert_eq!(v, vec![0.1; 4]);
         assert_eq!(handle.frames_pushed.load(Ordering::SeqCst), 2);
 
         // seek: the engine bumps the generation -> the old chunks are dropped
-        gen.store(2, Ordering::SeqCst);
+        generation.store(2, Ordering::SeqCst);
         prod_a.try_push(f32_chunk(1, vec![9.0; 4])).unwrap(); // stale
         prod_a.try_push(f32_chunk(2, vec![0.2; 4])).unwrap(); // new
         let (g, v) = pop_f32(&mut cons_out);
@@ -509,8 +512,8 @@ mod tests {
 
     #[test]
     fn set_count_recale_le_compteur() {
-        let gen = Arc::new(AtomicU64::new(1));
-        let (handle, _cons_out) = spawn_mixer(gen, 8, Arc::new(AtomicU64::new(0)));
+        let generation = Arc::new(AtomicU64::new(1));
+        let (handle, _cons_out) = spawn_mixer(generation, 8, Arc::new(AtomicU64::new(0)));
         handle.cmd_tx.send(MixerCmd::SetCount(44100 * 30)).unwrap();
         std::thread::sleep(Duration::from_millis(20));
         assert_eq!(handle.frames_pushed.load(Ordering::SeqCst), 44100 * 30);
@@ -519,8 +522,9 @@ mod tests {
 
     #[test]
     fn cancel_crossfade_repasse_sur_b_sans_mixer() {
-        let gen = Arc::new(AtomicU64::new(1));
-        let (handle, mut cons_out) = spawn_mixer(gen.clone(), 16, Arc::new(AtomicU64::new(0)));
+        let generation = Arc::new(AtomicU64::new(1));
+        let (handle, mut cons_out) =
+            spawn_mixer(generation.clone(), 16, Arc::new(AtomicU64::new(0)));
         let (_prod_a, cons_a) = make_ring(16);
         let (mut prod_b, cons_b) = make_ring(16);
         handle
@@ -531,7 +535,7 @@ mod tests {
                 rate: 44100,
             })
             .unwrap();
-        gen.store(2, Ordering::SeqCst);
+        generation.store(2, Ordering::SeqCst);
         handle
             .cmd_tx
             .send(MixerCmd::StartCrossfade {
@@ -553,8 +557,9 @@ mod tests {
 
     #[test]
     fn crossfade_attend_start_at_avant_de_mixer() {
-        let gen = Arc::new(AtomicU64::new(1));
-        let (handle, mut cons_out) = spawn_mixer(gen.clone(), 16, Arc::new(AtomicU64::new(0)));
+        let generation = Arc::new(AtomicU64::new(1));
+        let (handle, mut cons_out) =
+            spawn_mixer(generation.clone(), 16, Arc::new(AtomicU64::new(0)));
         let (mut prod_a, cons_a) = make_ring(16);
         let (mut prod_b, cons_b) = make_ring(16);
         handle
@@ -565,7 +570,7 @@ mod tests {
                 rate: 44100,
             })
             .unwrap();
-        gen.store(2, Ordering::SeqCst);
+        generation.store(2, Ordering::SeqCst);
         // fade of 4 frames starting at frame 8: A first forwarded pure
         handle
             .cmd_tx
@@ -592,8 +597,9 @@ mod tests {
 
     #[test]
     fn start_crossfade_sans_source_branche_b_direct() {
-        let gen = Arc::new(AtomicU64::new(5));
-        let (handle, mut cons_out) = spawn_mixer(gen.clone(), 16, Arc::new(AtomicU64::new(0)));
+        let generation = Arc::new(AtomicU64::new(5));
+        let (handle, mut cons_out) =
+            spawn_mixer(generation.clone(), 16, Arc::new(AtomicU64::new(0)));
         let (mut prod_b, cons_b) = make_ring(16);
         handle
             .cmd_tx

@@ -113,10 +113,10 @@ impl AppConfig {
             }
         }
         // env overrides
-        if let Ok(v) = std::env::var("AURIS_PORT") {
-            if let Ok(p) = v.parse() {
-                cfg.port = p;
-            }
+        if let Ok(v) = std::env::var("AURIS_PORT")
+            && let Ok(p) = v.parse()
+        {
+            cfg.port = p;
         }
         if let Ok(v) = std::env::var("AURIS_HOST") {
             cfg.host = v;
@@ -127,10 +127,10 @@ impl AppConfig {
         if let Ok(v) = std::env::var("AURIS_DEVICE") {
             cfg.audio_device = Some(v);
         }
-        if let Ok(v) = std::env::var("AURIS_VOLUME") {
-            if let Ok(n) = v.parse() {
-                cfg.volume = n;
-            }
+        if let Ok(v) = std::env::var("AURIS_VOLUME")
+            && let Ok(n) = v.parse()
+        {
+            cfg.volume = n;
         }
         if let Ok(v) = std::env::var("AURIS_AUDIO_EXCLUSIVE") {
             cfg.audio_exclusive = matches!(v.as_str(), "1" | "true" | "yes" | "on");

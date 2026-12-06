@@ -13,8 +13,8 @@ use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
 
 use flate2::{Decompress, FlushDecompress};
-use zip::read::ZipArchive;
 use zip::CompressionMethod;
+use zip::read::ZipArchive;
 
 /// Extensions recognized as archives (virtual folders when they hold audio).
 pub fn is_archive_file(name: &str) -> bool {
@@ -116,7 +116,7 @@ pub fn open_member(path: &Path, member: &str) -> Result<ZipMemberReader, String>
         other => {
             return Err(format!(
                 "methode de compression non supportee ({other:?}): {member}"
-            ))
+            ));
         }
     };
     let size = entry.size();

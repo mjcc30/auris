@@ -2,7 +2,7 @@
 //! (requires byte_len on the MediaSource). Fixtures generated with ffmpeg:
 //! `ffmpeg -f lavfi -i sine=frequency=440:duration=0.2 -c:a wavpack tiny.wv`
 //! `ffmpeg -f lavfi -i sine=frequency=440:duration=0.2 -c:a pcm_s16le tiny.caf`
-use auris_player::{open_decoder, probe_meta, ChunkData, TrackMeta};
+use auris_player::{ChunkData, TrackMeta, open_decoder, probe_meta};
 use std::fs::File;
 use std::path::PathBuf;
 

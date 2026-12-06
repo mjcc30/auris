@@ -7,11 +7,11 @@ use anyhow::{Context, Result};
 
 use auris_library::Library;
 use auris_player::{
-    all_mix_formats, device_mix_format, ensure_dop_carrier, AudioOutput, PlayerEngine,
+    AudioOutput, PlayerEngine, all_mix_formats, device_mix_format, ensure_dop_carrier,
 };
 use auris_sources::SourcesManager;
 use auris_updater::{Updater, UpdaterConfig};
-use auris_web::{serve, AppState};
+use auris_web::{AppState, serve};
 
 use crate::cli::ServeArgs;
 use crate::config::AppConfig;
@@ -414,7 +414,9 @@ pub fn setup_dop_format(rate: u32, device: Option<String>) -> Result<()> {
         Ok(true) => println!(
             "Default Format ecrit en 24 bits / {rate} Hz pour {name:?} — rebranchez le DAC USB ou redemarrez le service audio Windows pour l'appliquer."
         ),
-        Ok(false) => println!("Default Format deja en {rate} Hz / 24 bits PCM (ou plateforme non concernee)."),
+        Ok(false) => println!(
+            "Default Format deja en {rate} Hz / 24 bits PCM (ou plateforme non concernee)."
+        ),
         Err(e) => return Err(anyhow::anyhow!(e)),
     }
     if let Some(mix) = device_mix_format(name) {

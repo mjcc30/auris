@@ -6,15 +6,15 @@
 
 use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
-use std::sync::mpsc::{channel, Receiver, Sender, SyncSender};
 use std::sync::Arc;
+use std::sync::mpsc::{Receiver, Sender, SyncSender, channel};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use auris_core::{is_audio_file, AurisError, BrowseEntry, Result, Source, SourceKind};
+use auris_core::{AurisError, BrowseEntry, Result, Source, SourceKind, is_audio_file};
 
-use crate::{make_uri, SeekRead, SourceBackend};
+use crate::{SeekRead, SourceBackend, make_uri};
 
 const MAX_READ: u32 = 512 * 1024;
 /// TCP/SMB connection timeout (the NAS does not answer: off, asleep...).
@@ -623,10 +623,10 @@ impl SourceBackend for SmbSource {
                     prefix.push('/');
                 }
                 prefix.push_str(seg);
-                if let Err(e) = self.worker.call_mkdir(prefix.clone()) {
-                    if !is_already_exists(&e) {
-                        return Err(e);
-                    }
+                if let Err(e) = self.worker.call_mkdir(prefix.clone())
+                    && !is_already_exists(&e)
+                {
+                    return Err(e);
                 }
             }
         }

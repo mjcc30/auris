@@ -4,7 +4,7 @@
 use std::io::Cursor;
 
 use auris_player::decoder::{ChunkData, Decoder, TrackMeta};
-use auris_player::dsd::{parse_header, DsdDecoder};
+use auris_player::dsd::{DsdDecoder, parse_header};
 
 /// Builds a DSF file conforming to the real format (little-endian).
 /// DSF specific: a chunk's size includes its 12-byte header.

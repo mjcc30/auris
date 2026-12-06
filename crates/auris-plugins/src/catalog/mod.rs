@@ -31,7 +31,7 @@ use auris_core::{AurisError, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::{safe_component, safe_rel_path, ManifestPlugin, PluginHost, PluginInfo};
+use crate::{ManifestPlugin, PluginHost, PluginInfo, safe_component, safe_rel_path};
 
 /// Max size of the registry `index.json` (1 MB).
 pub const MAX_CATALOG_BYTES: usize = 1024 * 1024;
@@ -169,10 +169,8 @@ impl CatalogManager {
 
     /// Returns (catalog, served_from_cache, fetched_at).
     pub fn catalog(&self, refresh: bool) -> Result<(Catalog, bool, Option<i64>)> {
-        if !refresh {
-            if let Some(c) = self.read_cache_fresh() {
-                return Ok((c.catalog, true, Some(c.fetched_at)));
-            }
+        if !refresh && let Some(c) = self.read_cache_fresh() {
+            return Ok((c.catalog, true, Some(c.fetched_at)));
         }
         let bytes = (self.fetch)(&self.url)?;
         if bytes.len() > MAX_CATALOG_BYTES {

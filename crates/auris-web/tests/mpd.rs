@@ -8,7 +8,7 @@ use auris_library::Library;
 use auris_player::PlayerEngine;
 use auris_sources::SourcesManager;
 use auris_updater::{Updater, UpdaterConfig};
-use auris_web::{mpd, AppState};
+use auris_web::{AppState, mpd};
 
 fn write_test_wav(path: &std::path::Path, secs: u32) {
     let rate = 44100u32;

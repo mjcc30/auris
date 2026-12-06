@@ -18,8 +18,8 @@ use std::time::Duration;
 use auris_core::{AurisError, Source, SourceKind};
 use auris_sources::oauth as flow;
 use axum::{
-    extract::{Path, State},
     Json,
+    extract::{Path, State},
 };
 use serde::Serialize;
 

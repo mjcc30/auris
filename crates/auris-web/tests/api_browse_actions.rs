@@ -8,7 +8,7 @@ use auris_library::Library;
 use auris_player::PlayerEngine;
 use auris_sources::SourcesManager;
 use auris_updater::{Updater, UpdaterConfig};
-use auris_web::{router, AppState};
+use auris_web::{AppState, router};
 
 fn write_test_wav(path: &std::path::Path, secs: u32) {
     let rate = 44100u32;
@@ -103,9 +103,10 @@ async fn browse_filtre_les_non_audio_mais_garde_dossiers() {
     );
     assert!(names.contains(&"sub"), "dossier absent: {names:?}");
     assert!(names.contains(&"a.wav") && names.contains(&"c.wav"));
-    assert!(arr
-        .iter()
-        .all(|e| e["is_dir"].as_bool().unwrap() || e["is_audio"].as_bool().unwrap()));
+    assert!(
+        arr.iter()
+            .all(|e| e["is_dir"].as_bool().unwrap() || e["is_audio"].as_bool().unwrap())
+    );
 
     // the sub folder only shows b.wav (cover.jpg hidden)
     let entries: serde_json::Value = http
@@ -155,9 +156,10 @@ async fn play_dossier_recursif_remplit_la_file() {
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
     assert_eq!(q.len(), 3, "file recursive: {q:?}");
-    assert!(q
-        .iter()
-        .any(|t| t["uri"].as_str().unwrap().ends_with("sub/b.wav")));
+    assert!(
+        q.iter()
+            .any(|t| t["uri"].as_str().unwrap().ends_with("sub/b.wav"))
+    );
 
     // "Play next" inserts right after the current track (index 0 -> position 1)
     http.post(format!("{base}/api/queue/add-next"))

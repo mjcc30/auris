@@ -2,6 +2,7 @@
 name = "auris-player"
 version = "0.1.0"
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 description = "Moteur de lecture: decode PCM/DSD (jusqu'au DSD256 via DoP), sortie cpal cross-plateforme"
 

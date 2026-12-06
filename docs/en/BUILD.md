@@ -8,7 +8,7 @@ want to contribute, package it, or containerize it. All paths produce the same
 
 | Tool | Why | Version |
 |---|---|---|
-| Rust (via rustup) | builds the Cargo workspace | latest stable (see CI) |
+| Rust (via rustup) | builds the Cargo workspace | 1.100.1 pinned (`rust-toolchain.toml`), MSRV >= 1.88 (`rust-version`), edition 2024 |
 | Node.js + npm | builds the UI (`ui/`) | recent LTS |
 | Python 3 | repo tooling (`tools/*.py`, i18n audit) | ≥ 3.10 |
 | ALSA dev (`libasound2-dev`), OpenSSL dev, pkg-config | native deps on Linux | — |

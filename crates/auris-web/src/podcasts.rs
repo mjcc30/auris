@@ -9,16 +9,16 @@
 //! - `DELETE /api/podcasts/subscriptions/{id}`
 //! - `POST   /api/podcasts/play`              play an episode {url, title, show, duration_secs}
 
-use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
+use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::Path;
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use axum::{
-    extract::{Path as AxumPath, Query, State},
     Json,
+    extract::{Path as AxumPath, Query, State},
 };
 use serde::{Deserialize, Serialize};
 
@@ -146,10 +146,10 @@ fn http_get(url: &str, ua: &str) -> auris_core::Result<String> {
 
 /// GET with memory cache (TTL in seconds).
 fn pod_get_sync(url: &str, ttl: i64) -> auris_core::Result<String> {
-    if let Some((ts, body)) = POD_CACHE.lock().unwrap().get(url) {
-        if now_secs() - *ts < ttl {
-            return Ok(body.clone());
-        }
+    if let Some((ts, body)) = POD_CACHE.lock().unwrap().get(url)
+        && now_secs() - *ts < ttl
+    {
+        return Ok(body.clone());
     }
     let body = http_get(
         url,

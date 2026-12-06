@@ -5,6 +5,10 @@
 use auris_player::probe_meta;
 use std::fs::File;
 use std::path::PathBuf;
+/// Edition 2024: `std::env::set_var` is unsafe.
+fn env_set(k: &str, v: &str) {
+    unsafe { std::env::set_var(k, v) }
+}
 
 fn fixture(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -14,9 +18,9 @@ fn fixture(name: &str) -> PathBuf {
 
 #[test]
 fn sans_ffmpeg_opus_echoue_avec_mention_du_repli() {
-    std::env::set_var("AURIS_FFMPEG", "C:/chemin/inexistant/ffmpeg.exe");
-    std::env::set_var("AURIS_FFPROBE", "C:/chemin/inexistant/ffprobe.exe");
-    std::env::set_var("PATH", "C:/chemin/inexistant");
+    env_set("AURIS_FFMPEG", "C:/chemin/inexistant/ffmpeg.exe");
+    env_set("AURIS_FFPROBE", "C:/chemin/inexistant/ffprobe.exe");
+    env_set("PATH", "C:/chemin/inexistant");
     let f = File::open(fixture("tiny.opus")).unwrap();
     let err = probe_meta(Box::new(f) as Box<dyn auris_sources::SeekRead>, "opus").unwrap_err();
     let msg = err.to_string();
@@ -28,9 +32,9 @@ fn sans_ffmpeg_opus_echoue_avec_mention_du_repli() {
 
 #[test]
 fn sans_ffmpeg_le_flac_passe_toujours_par_symphonia() {
-    std::env::set_var("AURIS_FFMPEG", "C:/chemin/inexistant/ffmpeg.exe");
-    std::env::set_var("AURIS_FFPROBE", "C:/chemin/inexistant/ffprobe.exe");
-    std::env::set_var("PATH", "C:/chemin/inexistant");
+    env_set("AURIS_FFMPEG", "C:/chemin/inexistant/ffmpeg.exe");
+    env_set("AURIS_FFPROBE", "C:/chemin/inexistant/ffprobe.exe");
+    env_set("PATH", "C:/chemin/inexistant");
     let f = File::open(fixture("tiny.wv")).unwrap();
     // .wv goes through symphonia-codec-wavpack, no ffmpeg needed
     let (_meta, spec, dur) =

@@ -42,11 +42,11 @@ fn item_files_liste_dsd_et_filtre_non_audio() {
 #[test]
 fn archive_id_depuis_url_ou_identifier() {
     assert_eq!(
-            archive_id_from_query(
-                "https://archive.org/details/08-metallica-the-call-of-ktulu-instrumental/some-file.flac"
-            ),
-            Some("08-metallica-the-call-of-ktulu-instrumental".to_string())
-        );
+        archive_id_from_query(
+            "https://archive.org/details/08-metallica-the-call-of-ktulu-instrumental/some-file.flac"
+        ),
+        Some("08-metallica-the-call-of-ktulu-instrumental".to_string())
+    );
     assert_eq!(
         archive_id_from_query("https://archive.org/download/KindOfBlue/01.mp3"),
         Some("KindOfBlue".to_string())

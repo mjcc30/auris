@@ -2,6 +2,7 @@
 name = "auris-sources"
 version = "0.1.0"
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 description = "Sources audio: fichiers locaux (NAS monte), SMB direct, HTTP, UPnP/DLNA"
 

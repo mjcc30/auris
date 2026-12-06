@@ -1,8 +1,8 @@
 //! Unit tests of the plugins web module (#8 + #154 catalog).
 
 use super::*;
-use auris_plugins::catalog::{Catalog, CatalogEntry};
 use auris_plugins::ManifestPlugin;
+use auris_plugins::catalog::{Catalog, CatalogEntry};
 
 fn entry(id: &str) -> CatalogEntry {
     CatalogEntry {

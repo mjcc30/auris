@@ -20,8 +20,8 @@ use std::time::Duration;
 use auris_core::AurisError;
 use auris_sources::live::IcyParser;
 use axum::{
-    extract::{Query, State},
     Json,
+    extract::{Query, State},
 };
 use serde::{Deserialize, Serialize};
 
@@ -360,14 +360,14 @@ fn finalize_segment(
         final_path = dir.join(format!("{stem} ({n}).{ext}"));
         n += 1;
     }
-    if fs::rename(&tmp, &final_path).is_ok() {
-        if let Some(name) = final_path.file_name() {
-            shared
-                .lock()
-                .unwrap()
-                .files
-                .push(name.to_string_lossy().to_string());
-        }
+    if fs::rename(&tmp, &final_path).is_ok()
+        && let Some(name) = final_path.file_name()
+    {
+        shared
+            .lock()
+            .unwrap()
+            .files
+            .push(name.to_string_lossy().to_string());
     }
 }
 
@@ -562,7 +562,7 @@ pub async fn delete_local_file(
         _ => {
             return Err(ApiError::from(AurisError::Other(
                 "seules les sources locales/USB sont supprimables".into(),
-            )))
+            )));
         }
     };
     let path = local_path_for(&root, &q.uri)?;
@@ -628,7 +628,7 @@ pub async fn delete_file(
         _ => {
             return Err(ApiError::from(AurisError::Other(
                 "les enregistrements radio ne vivent que sur une source locale/USB".into(),
-            )))
+            )));
         }
     };
     let path = recording_path_for(&root, &q.uri)?;

@@ -15,7 +15,7 @@
 use async_trait::async_trait;
 use auris_core::{AurisError, BrowseEntry, Result, Source, SourceKind};
 
-use crate::{http::HttpSource, make_uri, SeekRead, SourceBackend};
+use crate::{SeekRead, SourceBackend, http::HttpSource, make_uri};
 
 const WATCH: &str = "https://www.youtube.com/watch?v=";
 /// Default root-browse target: a `ytsearch:` query, because YouTube's
@@ -36,10 +36,10 @@ fn root_target() -> String {
 const PRINT_FMT: &str = "%(id)s|%(title)s|%(uploader)s|%(duration)s";
 
 fn ytdlp_path() -> Result<String> {
-    if let Ok(p) = std::env::var("AURIS_YTDLP") {
-        if !p.trim().is_empty() {
-            return Ok(p.trim().to_string());
-        }
+    if let Ok(p) = std::env::var("AURIS_YTDLP")
+        && !p.trim().is_empty()
+    {
+        return Ok(p.trim().to_string());
     }
     // Binary managed by Auris, installed from settings (#200) into
     // `<data_dir>/bin/yt-dlp[.exe]` (AURIS_DATA_DIR exported at startup).
@@ -249,6 +249,13 @@ impl SourceBackend for YoutubeSource {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Edition 2024: `std::env::set_var`/`remove_var` are unsafe.
+    fn env_set(k: &str, v: &str) {
+        unsafe { std::env::set_var(k, v) }
+    }
+    fn env_remove(k: &str) {
+        unsafe { std::env::remove_var(k) }
+    }
 
     #[test]
     fn parse_ligne_complete() {
@@ -298,24 +305,24 @@ mod tests {
     #[test]
     fn root_target_defaut_et_env() {
         // default: ytsearch fallback (#247), not the dead /feed/trending URL
-        std::env::remove_var("AURIS_YT_ROOT");
+        env_remove("AURIS_YT_ROOT");
         let t = root_target();
         assert!(t.starts_with("ytsearch"), "{t}");
         assert!(!t.contains("feed/trending"), "{t}");
         // override via env
-        std::env::set_var("AURIS_YT_ROOT", "https://www.youtube.com/@LofiGirl");
+        env_set("AURIS_YT_ROOT", "https://www.youtube.com/@LofiGirl");
         assert_eq!(root_target(), "https://www.youtube.com/@LofiGirl");
-        std::env::set_var("AURIS_YT_ROOT", "   ");
+        env_set("AURIS_YT_ROOT", "   ");
         assert!(root_target().starts_with("ytsearch"));
-        std::env::remove_var("AURIS_YT_ROOT");
+        env_remove("AURIS_YT_ROOT");
     }
 
     #[test]
     fn racine_erreur_mentionne_la_cible() {
         // force a missing binary so the root browse fails fast
-        std::env::set_var("AURIS_YTDLP", "/chemin/inexistant/yt-dlp-xyz");
+        env_set("AURIS_YTDLP", "/chemin/inexistant/yt-dlp-xyz");
         let err = list_sync("yt", "").unwrap_err().to_string();
-        std::env::remove_var("AURIS_YTDLP");
+        env_remove("AURIS_YTDLP");
         assert!(err.contains("ytsearch"), "{err}");
         assert!(err.contains("AURIS_YT_ROOT"), "{err}");
     }
@@ -338,9 +345,9 @@ mod tests {
     #[test]
     fn binaire_absent_message_clair() {
         // force a nonexistent path
-        std::env::set_var("AURIS_YTDLP", "/chemin/inexistant/yt-dlp-xyz");
+        env_set("AURIS_YTDLP", "/chemin/inexistant/yt-dlp-xyz");
         let err = run_ytdlp(&["--version"]).unwrap_err().to_string();
-        std::env::remove_var("AURIS_YTDLP");
+        env_remove("AURIS_YTDLP");
         assert!(err.contains("yt-dlp introuvable"), "{err}");
         assert!(err.contains("AURIS_YTDLP"), "{err}");
     }

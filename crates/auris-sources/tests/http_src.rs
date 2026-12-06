@@ -66,7 +66,9 @@ async fn http_source_open_et_playlist() {
         .await
         .unwrap();
     assert_eq!(entries.len(), 2);
-    assert!(entries
-        .iter()
-        .all(|e| e.is_audio && e.uri.ends_with(".flac")));
+    assert!(
+        entries
+            .iter()
+            .all(|e| e.is_audio && e.uri.ends_with(".flac"))
+    );
 }

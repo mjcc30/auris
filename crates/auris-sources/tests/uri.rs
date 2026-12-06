@@ -1,8 +1,8 @@
 //! Tests for source URI routing (auris-sources).
 
 use auris_sources::{
-    http::is_playlist_url, http_raw::Url, is_http_uri, is_src_uri, make_uri, parse_src_uri,
-    resolve_uri, UriRef,
+    UriRef, http::is_playlist_url, http_raw::Url, is_http_uri, is_src_uri, make_uri, parse_src_uri,
+    resolve_uri,
 };
 
 #[test]
