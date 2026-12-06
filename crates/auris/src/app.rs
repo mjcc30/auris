@@ -173,6 +173,16 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
     }));
     updater.spawn_background_check();
 
+    // persist the update channel to config.toml on every change via the API (#309)
+    let channel_sink_data_dir = data_dir.clone();
+    let channel_sink = Arc::new(move |ch: String| {
+        let mut cfg = AppConfig::load(Some(channel_sink_data_dir.clone()));
+        cfg.update_channel = ch;
+        if let Err(e) = cfg.save() {
+            tracing::warn!("persistance de update_channel: {e}");
+        }
+    });
+
     // persist sources to config.toml on every change via the API
     let sink_data_dir = data_dir.clone();
     let sources_sink = Arc::new(move |list: Vec<auris_core::Source>| {
@@ -239,6 +249,7 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
         updater,
         started_at: chrono::Utc::now().timestamp(),
         sources_sink: Some(sources_sink),
+        channel_sink: Some(channel_sink),
         settings,
         settings_sink: Some(settings_sink),
         player_sink: Some(player_sink),

@@ -41,6 +41,26 @@ python3 packaging/nix/update-nix.py vX.Y.Z          # idem pour le flake Nix (3 
    - winget : PR sur `microsoft/winget-pkgs`, branche `mjcc30.Auris-<version>`, fichier dans
      `manifests/m/mjcc30/Auris/<version>/mjcc30.Auris.yaml`, validé avec `winget validate`.
 
+## Mise à jour depuis l'interface (installations système) (#309)
+
+Réglages → Système permet de vérifier, installer et redémarrer Auris en un clic.
+Quand le binaire appartient à root (install `.deb`/`.rpm`/manuelle dans
+`/usr/local/bin`), l'utilisateur du service ne peut pas le remplacer directement :
+installer une fois l'helper privilégié :
+
+```bash
+sudo install -m 755 packaging/auris-self-install /usr/local/sbin/auris-self-install
+sudo sh -c 'echo "auris ALL=(root) NOPASSWD: /usr/local/sbin/auris-self-install" > /etc/sudoers.d/auris-self-install'
+sudo chmod 440 /etc/sudoers.d/auris-self-install
+```
+
+Avec cette règle, l'updater retombe sur
+`sudo -n /usr/local/sbin/auris-self-install <artifact> <binaire>` quand l'écriture
+directe est refusée (EACCES), et « Redémarrer Auris » exécute
+`sudo -n /usr/local/sbin/auris-self-install --restart`. Sans l'helper, les installs
+utilisateur gardent l'auto-mise à jour directe, et un check en échec s'affiche comme
+un message clair (jamais « vundefined »).
+
 ## Signature GPG (optionnel)
 
 Si les secrets `GPG_PRIVATE_KEY` et `GPG_PASSPHRASE` sont définis sur le dépôt, le job
