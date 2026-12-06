@@ -2,7 +2,6 @@
 //! (no lib target), so tests live in this `#[cfg(test)]` module file.
 
 use crate::app::persist_update_channel;
-use crate::config::AppConfig;
 
 #[test]
 fn persist_update_channel_ecrit_dans_config_toml() {
@@ -17,11 +16,11 @@ fn persist_update_channel_ecrit_dans_config_toml() {
     // persist would leave "nightly" and fail this assertion.
     persist_update_channel(&dir, "stable");
 
-    let cfg = AppConfig::load(Some(dir.clone()));
-    assert_eq!(cfg.update_channel, "stable");
+    // read the file directly: AppConfig::load also applies AURIS_* env
+    // overrides, which sibling tests mutate concurrently (process-wide env)
     let raw = std::fs::read_to_string(dir.join("config.toml")).unwrap();
     assert!(
-        raw.contains("stable"),
+        raw.contains("update_channel = \"stable\""),
         "config.toml must contain the channel: {raw}"
     );
 

@@ -372,6 +372,8 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
 /// Persists the update channel into `<data_dir>/config.toml` (#309).
 pub fn persist_update_channel(data_dir: &std::path::Path, channel: &str) {
     let mut cfg = AppConfig::load(Some(data_dir.to_path_buf()));
+    // pin the target dir: an AURIS_DATA_DIR env override must not redirect the save
+    cfg.data_dir = Some(data_dir.to_path_buf());
     cfg.update_channel = channel.to_string();
     if let Err(e) = cfg.save() {
         tracing::warn!("persist update_channel: {e}");
