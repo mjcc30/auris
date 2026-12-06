@@ -264,3 +264,38 @@ fn install_theme_asset_css_brut() {
     assert!(!inst.has_settings);
     assert_eq!(std::fs::read(dir.join("demo.css")).unwrap(), css);
 }
+
+#[test]
+fn validate_locale_pack_accepte_un_pack_raisonnable() {
+    let mut pack = std::collections::BTreeMap::new();
+    pack.insert("Play".to_string(), "Lire".to_string());
+    pack.insert("multi".to_string(), "ligne1\nligne2\ttab".to_string());
+    assert!(validate_locale_pack(&pack).is_ok());
+}
+
+#[test]
+fn validate_locale_pack_rejette_les_packs_indesirables() {
+    // empty
+    let empty = std::collections::BTreeMap::new();
+    assert!(validate_locale_pack(&empty).is_err());
+    // control char in key
+    let mut bad_key = std::collections::BTreeMap::new();
+    bad_key.insert("a\u{0}b".to_string(), "x".to_string());
+    assert!(validate_locale_pack(&bad_key).is_err());
+    // control char in value (\n and \t are allowed)
+    let mut bad_val = std::collections::BTreeMap::new();
+    bad_val.insert("k".to_string(), "a\u{7}b".to_string());
+    assert!(validate_locale_pack(&bad_val).is_err());
+    // oversized key / value
+    let mut big_key = std::collections::BTreeMap::new();
+    big_key.insert("k".repeat(MAX_LOCALE_KEY + 1), "x".to_string());
+    assert!(validate_locale_pack(&big_key).is_err());
+    let mut big_val = std::collections::BTreeMap::new();
+    big_val.insert("k".to_string(), "v".repeat(MAX_LOCALE_VALUE + 1));
+    assert!(validate_locale_pack(&big_val).is_err());
+    // too many entries
+    let many: std::collections::BTreeMap<String, String> = (0..MAX_LOCALE_ENTRIES + 1)
+        .map(|i| (format!("k{i}"), "v".to_string()))
+        .collect();
+    assert!(validate_locale_pack(&many).is_err());
+}
