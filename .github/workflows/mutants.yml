@@ -129,7 +129,8 @@ jobs:
     if: needs.scope.outputs.skip != 'true'
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.scope.outputs.matrix) }}
+      matrix:
+        include: ${{ fromJSON(needs.scope.outputs.matrix) }}
     runs-on: ubuntu-latest
     timeout-minutes: 300
     steps:
