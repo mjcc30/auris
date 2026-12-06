@@ -498,5 +498,13 @@
   "Aucun périphérique détecté": "No device detected",
   "Rechercher à nouveau les périphériques audio (DAC branché à chaud)": "Scan for audio devices again (USB DAC hot-plugged)",
   "Volume géré par le DAC/ampli (bit-perfect)": "Volume handled by the DAC/amp (bit-perfect)",
-  "bit-perfect · vol. sur l'ampli": "bit-perfect · volume on the amp"
+  "bit-perfect · vol. sur l'ampli": "bit-perfect · volume on the amp",
+  "Connecter": "Connecter",
+  "Connecté": "Connecté",
+  "Connexion…": "Connexion…",
+  "Compte Tidal connecté": "Compte Tidal connecté",
+  "Compte Tidal déconnecté": "Compte Tidal déconnecté",
+  "Connexion Tidal — validez dans l'onglet ouvert": "Connexion Tidal — validez dans l'onglet ouvert",
+  "Connecter le compte Tidal par redirection OAuth": "Connecter le compte Tidal par redirection OAuth",
+  "Se déconnecter du compte Tidal": "Se déconnecter du compte Tidal"
 }

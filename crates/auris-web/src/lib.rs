@@ -48,6 +48,7 @@ mod mix;
 pub mod mpd;
 mod multiroom;
 mod network;
+pub mod oauth;
 mod packs;
 mod plugins;
 mod podcasts;
@@ -142,6 +143,8 @@ pub struct AppState {
     pub flow: Arc<flow::FlowHub>,
     /// Spotify Connect via librespot (#24).
     pub spotify: Arc<spotify::SpotHub>,
+    /// Pending OAuth redirect flows for account-based sources (#290/#289).
+    pub oauth: Arc<oauth::OAuthHub>,
     /// Login sessions (id -> expiration) for the optional access token (#97).
     pub sessions: Arc<RwLock<HashMap<String, i64>>>,
 }
@@ -187,6 +190,7 @@ impl AppState {
             health: Arc::new(source_health::HealthHub::new(&data_dir)),
             flow: Arc::new(Mutex::new(None)),
             spotify: spotify::SpotHub::new(),
+            oauth: oauth::OAuthHub::new(),
             sessions: Arc::new(RwLock::new(HashMap::new())),
             data_dir,
             power_control: false,
@@ -542,6 +546,9 @@ pub fn router(state: AppState) -> Router {
         .route("/api/sources/health", get(get_source_health))
         .route("/api/sources/{id}/probe", post(probe_source))
         .route("/api/sources/{id}/move", post(move_source))
+        .route("/api/sources/{id}/oauth/start", post(oauth::start_oauth))
+        .route("/api/sources/{id}/oauth/status", get(oauth::oauth_status))
+        .route("/api/sources/{id}/oauth/logout", post(oauth::oauth_logout))
         .route("/api/browse", get(get_browse))
         .route("/api/browse/tree", get(get_browse_tree))
         .route("/api/browse/cover", get(get_browse_cover))

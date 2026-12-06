@@ -41,3 +41,41 @@ test.describe("Sources — état visuel du switch (#170)", () => {
     });
   });
 });
+
+// #290 — Tidal : connexion par redirection OAuth (bouton « Connecter » sur la carte).
+
+const TIDAL = [{ id: "t1", name: "Tidal", enabled: true, kind: "tidal", quality: "lossless" }];
+
+test.describe("Sources — OAuth Tidal (#290)", () => {
+
+  test.beforeEach(async ({ page }) => {
+    await page.request.post("/api/__test/reset");
+    await page.request.post("/api/__test/mock-sources", { data: { sources: TIDAL, health: {} } });
+    await page.goto("/");
+    await page.locator(".nav-item", { hasText: "Sources" }).click();
+    await expect(page.locator(".topbar-title")).toContainText("Sources");
+  });
+
+  test("« Connecter » ouvre l'URL d'autorisation Tidal puis affiche « Connecté »", async ({ page }) => {
+    const card = page.locator(".src-card", { hasText: "Tidal" });
+    const btn = card.getByRole("button", { name: "Connecter" });
+    await expect(btn).toBeVisible();
+
+    const popup = page.waitForEvent("popup");
+    await btn.click();
+    const p = await popup;
+    expect(p.url()).toContain("login.tidal.com/authorize");
+
+    // le mock passe la source en « connectée » dès /oauth/start ; l'UI interroge le statut toutes les 2 s
+    await expect(card.getByRole("button", { name: "Connecté" })).toBeVisible({ timeout: 15000 });
+  });
+
+  test("« Connecté » permet de se déconnecter", async ({ page }) => {
+    const card = page.locator(".src-card", { hasText: "Tidal" });
+    await card.getByRole("button", { name: "Connecter" }).click();
+    const connected = card.getByRole("button", { name: "Connecté" });
+    await expect(connected).toBeVisible({ timeout: 15000 });
+    await connected.click();
+    await expect(card.getByRole("button", { name: "Connecter" })).toBeVisible({ timeout: 15000 });
+  });
+});

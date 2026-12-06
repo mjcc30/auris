@@ -107,7 +107,10 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
 
     tracing::info!("data-dir: {}", data_dir.display());
 
-    let sources = Arc::new(SourcesManager::new(config.sources.clone())?);
+    let sources = Arc::new(SourcesManager::with_data_dir(
+        config.sources.clone(),
+        Some(data_dir.clone()),
+    )?);
     tracing::info!("{} source(s) configurée(s)", sources.list().len());
 
     let library = Arc::new(Library::open(&data_dir, sources.clone())?);
@@ -258,6 +261,7 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
         health: Arc::new(auris_web::source_health::HealthHub::new(&data_dir)),
         flow: Arc::new(std::sync::Mutex::new(None)),
         spotify: auris_web::spotify::SpotHub::new(),
+        oauth: auris_web::oauth::OAuthHub::new(),
         sessions: Arc::new(RwLock::new(std::collections::HashMap::new())),
     };
 

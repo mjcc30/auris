@@ -34,10 +34,19 @@ pub struct SourcesManager {
     http: Arc<HttpSource>,
     upnp_cache: std::sync::Mutex<Option<(std::time::Instant, Vec<UpnpDevice>)>>,
     browse_cache: std::sync::Mutex<HashMap<String, (std::time::Instant, Vec<BrowseEntry>)>>,
+    /// Data directory, used e.g. to load OAuth session files (#290).
+    data_dir: Option<std::path::PathBuf>,
 }
 
 impl SourcesManager {
     pub fn new(sources: Vec<Source>) -> Result<Self> {
+        Self::with_data_dir(sources, None)
+    }
+
+    pub fn with_data_dir(
+        sources: Vec<Source>,
+        data_dir: Option<std::path::PathBuf>,
+    ) -> Result<Self> {
         let http_src = Source {
             id: "__http__".into(),
             name: "HTTP direct".into(),
@@ -51,6 +60,7 @@ impl SourcesManager {
             http,
             upnp_cache: std::sync::Mutex::new(None),
             browse_cache: std::sync::Mutex::new(HashMap::new()),
+            data_dir,
         };
         // A legacy config may contain duplicate ids: the last occurrence wins.
         let mut dedup: Vec<Source> = Vec::new();
@@ -67,7 +77,7 @@ impl SourcesManager {
         Ok(mgr)
     }
 
-    fn build_backend(src: &Source) -> Result<Arc<dyn SourceBackend>> {
+    fn build_backend(&self, src: &Source) -> Result<Arc<dyn SourceBackend>> {
         match &src.kind {
             SourceKind::Local { .. } => Ok(Arc::new(LocalSource::new(src.clone())?)),
             SourceKind::Usb { .. } => Ok(Arc::new(UsbSource::new(src.clone())?)),
@@ -79,7 +89,10 @@ impl SourcesManager {
                 Ok(Arc::new(crate::linein::LineInSource::new(src.clone())?))
             } // live audio input capture (#75)
             SourceKind::Qobuz { .. } => Ok(Arc::new(crate::qobuz::QobuzSource::new(src.clone())?)),
-            SourceKind::Tidal { .. } => Ok(Arc::new(crate::tidal::TidalSource::new(src.clone())?)),
+            SourceKind::Tidal { .. } => Ok(Arc::new(crate::tidal::TidalSource::new_with_data_dir(
+                src.clone(),
+                self.data_dir.as_deref(),
+            )?)),
             SourceKind::Archive => Ok(Arc::new(crate::archive::ArchiveSource::new(src.clone())?)), // #84
             SourceKind::Deezer => Ok(Arc::new(crate::deezer::DeezerSource::new(src.clone())?)), // #85
             SourceKind::Jamendo { .. } => {
@@ -115,7 +128,7 @@ impl SourcesManager {
                 source.id
             )));
         }
-        let backend = Self::build_backend(&source)?;
+        let backend = self.build_backend(&source)?;
         self.backends
             .write()
             .unwrap()

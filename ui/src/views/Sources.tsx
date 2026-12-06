@@ -11,6 +11,8 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
   const [modal, setModal] = useState<null | { mode: "add" } | { mode: "edit"; source: Source }>(null);
   const [health, setHealth] = useState<Record<string, SourceHealth>>({});
   const [probing, setProbing] = useState<string | null>(null);
+  const [oauth, setOauth] = useState<Record<string, { connected: boolean; pending: boolean }>>({});
+  const [connecting, setConnecting] = useState<string | null>(null);
 
   useEffect(() => {
     api.sourcesHealth()
@@ -21,6 +23,47 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
       })
       .catch(() => {});
   }, []);
+
+  // État OAuth des sources Tidal (#290) : rechargé à chaque changement de liste.
+  const loadOauth = async (list: Source[]) => {
+    const m: Record<string, { connected: boolean; pending: boolean }> = {};
+    await Promise.all(list.filter((s) => s.kind === "tidal").map(async (s) => {
+      try { m[s.id] = await api.oauthStatus(s.id); } catch { /* source indisponible */ }
+    }));
+    setOauth(m);
+  };
+
+  useEffect(() => { loadOauth(sources); }, [sources]);
+
+  const connectTidal = async (id: string) => {
+    setConnecting(id);
+    try {
+      const r = await api.oauthStart(id);
+      window.open(r.authorize_url, "_blank", "noopener");
+      say(t("Connexion Tidal — validez dans l'onglet ouvert"));
+      for (let i = 0; i < 30; i++) {
+        await new Promise((res) => setTimeout(res, 2000));
+        const st = await api.oauthStatus(id).catch(() => null);
+        if (st) setOauth((prev) => ({ ...prev, [id]: st }));
+        if (st?.connected) { say(t("Compte Tidal connecté")); break; }
+      }
+    } catch (e) {
+      say(String(e));
+    } finally {
+      setConnecting(null);
+      await loadOauth(sources);
+    }
+  };
+
+  const disconnectTidal = async (id: string) => {
+    try {
+      await api.oauthLogout(id);
+      say(t("Compte Tidal déconnecté"));
+      await loadOauth(sources);
+    } catch (e) {
+      say(String(e));
+    }
+  };
 
   const probe = async (id: string) => {
     setProbing(id);
@@ -51,7 +94,7 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
       case "radio": case "http": return String(r.url ?? r.base_url ?? "");
       case "upnp": return String(r.url ?? "");
       case "qobuz": return `${String(r.user ?? "")} · ${String(r.quality ?? "hires")}`;
-      case "tidal": return `session · ${String(r.quality ?? "lossless")}`;
+      case "tidal": return String(r.quality ?? "lossless");
       case "linein": return r.device ? String(r.device) : "entrée par défaut";
       default: return "";
     }
@@ -78,6 +121,14 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
           </span>
           <span className={`pill ${s.enabled ? "ok" : ""}`}>{s.enabled ? "Active" : "Désactivée"}</span>
           <span className={`pill ${pillCls}`} title={health[s.id]?.detail ?? t("Jamais testée")}>{labelOf(health[s.id])}</span>
+          {s.kind === "tidal" && (
+            <button className="btn ghost sm" disabled={connecting === s.id}
+              title={oauth[s.id]?.connected ? t("Se déconnecter du compte Tidal") : t("Connecter le compte Tidal par redirection OAuth")}
+              onClick={() => (oauth[s.id]?.connected ? disconnectTidal(s.id) : connectTidal(s.id))}>
+              <Icon name="link" size={14} />
+              {connecting === s.id ? t("Connexion…") : oauth[s.id]?.connected ? t("Connecté") : t("Connecter")}
+            </button>
+          )}
           <Switch checked={s.enabled} label={`activer ${s.name}`}
             className={s.enabled && st === "down" ? "down" : undefined}
             title={s.enabled && st === "down" ? `${t("Source en panne")} — ${health[s.id]?.detail ?? ""}` : undefined}
@@ -115,9 +166,7 @@ export function SourceModal({ source, sources, onClose, refresh, say }: { source
   const [basePath, setBasePath] = useState(String((editing as Record<string, unknown> | null)?.base_path ?? ""));
   const [url, setUrl] = useState(String((editing as Record<string, unknown> | null)?.url ?? (editing as Record<string, unknown> | null)?.base_url ?? ""));
   const [quality, setQuality] = useState(String((editing as Record<string, unknown> | null)?.quality ?? "hires"));
-  const [token, setToken] = useState("");
   const [clientId, setClientId] = useState(String((editing as Record<string, unknown> | null)?.client_id ?? ""));
-  const [sessionId, setSessionId] = useState(String((editing as Record<string, unknown> | null)?.session_id ?? ""));
   const [mounts, setMounts] = useState<MountInfo[]>([]);
   const [detecting, setDetecting] = useState(false);
   const [inDevice, setInDevice] = useState(String((editing as Record<string, unknown> | null)?.device ?? ""));
@@ -144,7 +193,7 @@ export function SourceModal({ source, sources, onClose, refresh, say }: { source
       case "http": return makeSource(id, name.trim(), "http", { base_url: url.trim() || null });
       case "upnp": return url.trim() ? makeSource(id, name.trim(), "upnp", { url: url.trim() }) : null;
       case "qobuz": return user.trim() && password ? makeSource(id, name.trim(), "qobuz", { user: user.trim(), password, quality }) : null;
-      case "tidal": return token.trim() ? makeSource(id, name.trim(), "tidal", { token: token.trim(), session_id: sessionId.trim() || null, quality: quality === "hires" ? "hires" : "lossless" }) : null;
+      case "tidal": return makeSource(id, name.trim(), "tidal", { quality });
       case "linein": return makeSource(id, name.trim(), "linein", { device: inDevice || null });
       case "archive": return makeSource(id, name.trim(), "archive", {});
       case "deezer": return makeSource(id, name.trim(), "deezer", {});
@@ -287,15 +336,16 @@ export function SourceModal({ source, sources, onClose, refresh, say }: { source
           )}
           {tab === "tidal" && (
             <>
-              <label className="span2">Token bearer de session (JWT — inspecteur réseau du lecteur web Tidal, requête `api.tidal.com`, en-tête `Authorization: Bearer …`)<input type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder="eyJ…" autoComplete="new-password" /></label>
-              <label>Session id (cookie `sid` du navigateur, facultatif si absent du token)<input type="text" value={sessionId} onChange={(e) => setSessionId(e.target.value)} placeholder="xxxxxxxx-xxxx-…" /></label>
               <label>Qualité de lecture
                 <select value={quality} onChange={(e) => setQuality(e.target.value)}>
-                  <option value="lossless">Lossless (16 bits / 44,1 kHz)</option>
+                  <option value="low">Basse (AAC 64 kbps)</option>
+                  <option value="high">Haute (AAC 320 kbps)</option>
+                  <option value="lossless">Lossless (FLAC 16 bits / 44,1 kHz)</option>
                   <option value="hires">Hi-Res lossless (FLAC 24 bits, MQA)</option>
+                  <option value="auto">La plus haute possible</option>
                 </select>
               </label>
-              <div className="span2 meta">La lecture passe par l'API v1 Tidal (`playbackinfopostpaywall`, manifest non chiffré) ; les pistes sont résolues en URL de flux à la lecture. Favoris, playlists et recherche dans « Parcourir ».</div>
+              <div className="span2 meta">Connexion par redirection OAuth (comme Volumio) : après l'ajout, cliquez sur « Connecter » sur la carte de la source et validez dans l'onglet du navigateur ouvert — aucun identifiant ni token saisi dans Auris. La lecture passe par l'API Tidal avec votre compte ; favoris, playlists et recherche dans « Parcourir ».</div>
             </>
           )}
         </div>

@@ -10,6 +10,7 @@ pub mod linein;
 pub mod live;
 pub mod local;
 pub mod manager;
+pub mod oauth;
 pub mod qobuz;
 pub mod radio;
 pub mod smb;
