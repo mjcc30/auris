@@ -16,9 +16,9 @@ use auris_core::UpdateInfo;
 /// Canal de mise a jour (#201).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UpdateChannel {
-    /// Tags `v*` (release officielle) — comparaison semver.
+    /// Stable channel: `v*` tags (official release) — semver comparison.
     Stable,
-    /// Release roulante `nightly` (prerelease) — comparaison par date.
+    /// Nightly channel: rolling `nightly` prerelease — date comparison.
     Nightly,
 }
 
@@ -32,8 +32,8 @@ impl UpdateChannel {
 
     pub fn parse(s: &str) -> Self {
         match s.trim().to_ascii_lowercase().as_str() {
-            "nightly" => UpdateChannel::Nightly,
-            _ => UpdateChannel::Stable,
+            "stable" => UpdateChannel::Stable,
+            _ => UpdateChannel::Nightly,
         }
     }
 }
@@ -46,7 +46,7 @@ pub struct UpdaterConfig {
     pub current_version: String,
     /// Active la verification periodique en arriere-plan.
     pub auto_check: bool,
-    /// Canal de mise a jour (#201) : stable (defaut) ou nightly.
+    /// Update channel (#201): nightly (default, rolling prerelease) or stable (v* tags).
     pub channel: UpdateChannel,
     /// Build Unix (secondes) du binaire courant — comparaison du canal nightly.
     pub build_unix: i64,
@@ -60,7 +60,7 @@ impl Default for UpdaterConfig {
             bin_name: "auris".into(),
             current_version: env!("CARGO_PKG_VERSION").into(),
             auto_check: true,
-            channel: UpdateChannel::Stable,
+            channel: UpdateChannel::Nightly,
             build_unix: 0,
         }
     }
@@ -355,8 +355,8 @@ mod tests {
         assert_eq!(UpdateChannel::parse("nightly"), UpdateChannel::Nightly);
         assert_eq!(UpdateChannel::parse(" Nightly "), UpdateChannel::Nightly);
         assert_eq!(UpdateChannel::parse("stable"), UpdateChannel::Stable);
-        assert_eq!(UpdateChannel::parse(""), UpdateChannel::Stable);
-        assert_eq!(UpdateChannel::parse("zzz"), UpdateChannel::Stable);
+        assert_eq!(UpdateChannel::parse(""), UpdateChannel::Nightly);
+        assert_eq!(UpdateChannel::parse("zzz"), UpdateChannel::Nightly);
         assert_eq!(UpdateChannel::Nightly.as_str(), "nightly");
     }
 

@@ -1,5 +1,7 @@
 # Installer Auris
 
+> **Canal de release (#285) :** jusqu'à la v1.0.0, seule la prerelease roulante **`nightly`** est publiée (rebuild chaque nuit depuis `main`). Les paquets stables (.deb/.rpm/.flatpak/images disque) seront republiés avec la v1.0.0.
+
 ## Docker (recommandé pour un serveur / NAS)
 
 Image officielle multi-arch (amd64 + arm64) sur GHCR :
@@ -67,14 +69,14 @@ curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | sudo
 # puis : http://raspberrypi.local:3000
 ```
 
-Le script installe le binaire `aarch64` dans `/usr/local/bin/auris`, crée
+Le script installe le dernier build **`nightly`** (binaire `aarch64`) dans `/usr/local/bin/auris`, crée
 l'utilisateur `auris`, le data-dir `/var/lib/auris` et l'unité systemd
 `auris.service` (démarrage auto au boot). Désinstallation : `sudo bash uninstall.sh`.
 
 ## Paquet .deb (Debian / Ubuntu / Raspberry Pi OS)
 
 ```bash
-V=v0.8.0   # dernière version sur https://github.com/mjcc30/auris/releases
+V=v1.0.0   # paquets stables (.deb/.rpm/.flatpak/images) publiés depuis v1.0.0 (#285) — d'ici là : install.sh ou les binaires nightly
 curl -fsSLO "https://github.com/mjcc30/auris/releases/download/$V/auris_${V#v}-1_amd64.deb"   # ou _arm64.deb
 sudo apt install ./auris_*-1_amd64.deb
 # le service auris.service est activé et démarré automatiquement
@@ -86,7 +88,7 @@ Suppression : `sudo apt purge auris`.
 ## Paquet .rpm (Fedora / RHEL / openSUSE)
 
 ```bash
-V=v0.8.0
+V=v1.0.0
 curl -fsSLO "https://github.com/mjcc30/auris/releases/download/$V/auris-${V#v}-1.x86_64.rpm"  # ou .aarch64.rpm
 sudo dnf install ./auris-*-1.x86_64.rpm
 ```
@@ -117,7 +119,7 @@ Téléchargez `auris-setup-x64.exe` dans les [releases](https://github.com/mjcc3
 
 ```bash
 # bundle signé de la release :
-curl -fsSLO https://github.com/mjcc30/auris/releases/download/v0.8.0/auris.flatpak
+curl -fsSLO https://github.com/mjcc30/auris/releases/download/v1.0.0/auris.flatpak
 flatpak install --user auris.flatpak
 flatpak run audio.auris.Auris serve --port 3000
 # ou via Flathub quand le paquet y sera soumis : flatpak install flathub audio.auris.Auris
@@ -148,14 +150,14 @@ xz -dkc auris-rpi-vX.Y.Z.img.xz | sudo dd of=/dev/sdX bs=4M status=progress conv
 ## Binaires seuls (Linux / macOS / Windows)
 
 Téléchargez l'asset de votre plateforme dans les
-[releases](https://github.com/mjcc30/auris/releases) :
+[prerelease `nightly`](https://github.com/mjcc30/auris/releases/tag/nightly) (seule release publiée jusqu'à la v1.0.0, #285) :
 
 - `auris-x86_64-unknown-linux-gnu.tar.gz`
 - `auris-aarch64-unknown-linux-gnu.tar.gz` (Raspberry Pi 4/5 64 bits)
 - `auris-x86_64-apple-darwin.tar.gz` / `auris-aarch64-apple-darwin.tar.gz`
 - `auris-x86_64-pc-windows-msvc.zip`
 
-Vérifiez l'intégrité : `sha256sum -c checksums.txt`.
+Vérifiez l'intégrité avec le fichier de checksum par cible publié à côté de l'asset, ex. `checksums-x86_64-unknown-linux-gnu.txt` (`sha256sum -c`).
 
 ```bash
 tar -xzf auris-x86_64-unknown-linux-gnu.tar.gz

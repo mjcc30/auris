@@ -26,7 +26,7 @@ pub struct AppConfig {
     pub auto_update: bool,
     pub repo_owner: String,
     pub repo_name: String,
-    /// Update channel (#201): "stable" (v* tags) or "nightly" (rolling prerelease).
+    /// Update channel (#201): "nightly" (rolling prerelease, default) or "stable" (v* tags).
     pub update_channel: String,
     /// Configured music sources (local, SMB, ...).
     pub sources: Vec<Source>,
@@ -51,7 +51,7 @@ impl Default for AppConfig {
             auto_update: true,
             repo_owner: "mjcc30".into(),
             repo_name: "auris".into(),
-            update_channel: "stable".into(),
+            update_channel: "nightly".into(),
             sources: Vec::new(),
             settings: Settings::default(),
             power_control: false,
@@ -175,7 +175,7 @@ mod tests {
         assert!(c.auto_update);
         assert_eq!(c.repo_owner, "mjcc30");
         assert_eq!(c.repo_name, "auris");
-        assert_eq!(c.update_channel, "stable");
+        assert_eq!(c.update_channel, "nightly");
         assert!(c.sources.is_empty());
     }
 
