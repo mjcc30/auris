@@ -125,6 +125,11 @@ docs:
 sync-from-github:
   stage: sync
   image: alpine/git:latest
+  # Serialize syncs; tag with a self-hosted runner (see docs/en/RUNNERS.md)
+  # to escape the shared-runners quota (400 min/mo free -> ci_quota_exceeded).
+  # NOTE: the schedule MUST define the variable SYNC=1, otherwise this job is
+  # never created (and the other jobs run instead, burning quota for nothing).
+  resource_group: mirror-sync
   rules:
     - if: '$CI_PIPELINE_SOURCE == "schedule" && $SYNC == "1" && $CI_COMMIT_BRANCH == "main"'
   script:

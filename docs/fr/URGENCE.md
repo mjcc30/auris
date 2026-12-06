@@ -1,0 +1,58 @@
+# Procédure d'urgence — #163
+
+Que faire si GitHub (dépôt ou Actions) disparaît, si les minutes CI fondent,
+ou si GitLab tombe aussi. Le miroir est **gitlab.com/maxime.cordeiro1/auris**
+(synchronisé depuis GitHub par `.github/workflows/mirror.yml` quand le secret
+`GITLAB_MIRROR_TOKEN` existe, et par le pipeline planifié GitLab
+`sync-from-github`, voir `.gitlab-ci.yml`).
+
+## 0. Exercice trimestriel — perte simulée (dernier run : 2026-12-06)
+
+```bash
+git clone https://gitlab.com/maxime.cordeiro1/auris.git /tmp/mirror-test
+cd /tmp/mirror-test && git fsck          # intégrité
+git log --oneline -1                     # comparer le sha avec main de github.com/mjcc30/auris
+```
+
+Résultat 2026-12-06 : clone + `git fsck` OK, miroir à `8d6d5d7` (en retard — le
+schedule GitLab avait perdu sa variable `SYNC=1` et le quota de runners
+partagés était épuisé ; corrigé par le push GitHub `mirror.yml`). Rejouer cet
+exercice après chaque changement de la synchro.
+
+## 1. Dépôt GitHub supprimé ou compte bloqué
+
+1. Cloner le miroir : `git clone https://gitlab.com/maxime.cordeiro1/auris.git`
+   (si GitLab est aussi down, prendre le dernier clone local / la copie du RPi4).
+2. Recréer le dépôt sur GitHub (même nom `mjcc30/auris` si possible, pour
+   conserver les URLs), puis `git push --all --force` + `git push --tags --force`.
+3. Restaurer les secrets (`GITLAB_MIRROR_TOKEN`, jetons de release, clé de
+   déploiement Pages) depuis le gestionnaire de mots de passe — **jamais depuis
+   l'historique git**.
+4. Réactiver : Actions, Pages (workflow `pages.yml`), protection de branche sur
+   `main`, webhooks, Discussions.
+5. Annoncer dans les Discussions + mettre à jour HANDOFF.md.
+
+## 2. GitHub Actions indisponible ou minutes épuisées
+
+- Les PR continuent d'avoir de la CI sur le **miroir GitLab** : `.gitlab-ci.yml`
+  tourne sur les merge requests (fmt, clippy, rust-tests, ui, docs).
+- Pour les jobs lourds, les router vers un runner auto-hébergé — voir RUNNERS.md.
+- Le dépôt lui-même n'est pas affecté : les releases ne sont buildées par
+  `release.yml` que quand Actions revient ; le RPi4 garde sa build installée et
+  son service systemd (auto_update=false par défaut sur le rig).
+
+## 3. GitLab down aussi
+
+- La source de vérité reste tout clone local + le dépôt GitHub lui-même.
+- Le RPi4 (192.168.50.59) et les machines de dev continuent hors-ligne ; les
+  builds sont reproductibles depuis les sources (BUILD.md) — aucune dépendance
+  aux deux forges.
+
+## 4. Hygiène des secrets pendant un incident
+
+- Si un jeton a pu fuiter (dépôt rendu public, runner compromis) : révoquer
+  D'ABORD sur la forge, puis renouveler, puis auditer. Ne jamais commit de
+  jeton dans git, même chiffré — l'historique est éternel. Voir le skill
+  security-baseline.
+- `GITLAB_MIRROR_TOKEN` ne vit que dans les secrets GitHub et dans la config du
+  runner GitLab ; `mirror.yml` se saute lui-même tant que le secret est absent.

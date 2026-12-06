@@ -78,6 +78,8 @@ plugins:
             Report a bug: Signaler un bug
             Security: Sécurité
             Auris account & cloud services (study): Compte Auris & services cloud (étude)
+            Self-hosted runners: Runners auto-hébergés
+            Emergency procedure: Procédure d'urgence
 nav:
   - Home: index.md
   - Install: install.md
@@ -114,6 +116,8 @@ nav:
       - Report a bug: BUG_REPORTING.md
       - Security: https://github.com/mjcc30/auris/blob/main/SECURITY.md
       - Auris account & cloud services (study): CLOUD.md
+      - Self-hosted runners: RUNNERS.md
+      - Emergency procedure: URGENCE.md
 
 markdown_extensions:
   - admonition

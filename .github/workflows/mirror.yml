@@ -1,0 +1,42 @@
+# Push mirror to GitLab — anti-censorship backup (#163).
+#
+# GitHub stays the source of truth; every push to main (and manual dispatch)
+# is mirrored to gitlab.com/maxime.cordeiro1/auris.
+#
+# The job is SKIPPED as long as the GITLAB_MIRROR_TOKEN secret does not exist
+# (no leak risk, no failed runs): the token is a GitLab PAT with
+# write_repository, to be created by the GitLab account owner (out of scope
+# of the repo, see docs/en/URGENCE.md).
+#
+# The GitLab-side scheduled sync (sync-from-github in .gitlab-ci.yml) remains
+# as a second path, but it depends on the shared-runners quota (400 min/month
+# on the free tier) — this GitHub-side push is quota-independent.
+
+name: Mirror to GitLab
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mirror-gitlab
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    name: push mirror to gitlab.com/maxime.cordeiro1/auris
+    if: ${{ secrets.GITLAB_MIRROR_TOKEN != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: push all branches + tags to the GitLab mirror
+        run: |
+          git remote add mirror "https://oauth2:${{ secrets.GITLAB_MIRROR_TOKEN }}@gitlab.com/maxime.cordeiro1/auris.git"
+          git push mirror --all --force
+          git push mirror --tags --force
