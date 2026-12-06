@@ -97,7 +97,7 @@ jobs:
             // Les noms DOIVENT correspondre aux fichiers écrits par ui/e2e/screenshots.mjs.
             const views = ["home", "browse", "browse-source", "sources", "queue", "radios", "settings"];
             const pr = Number(process.env.PR_NUMBER);
-            const { owner, repo } = github.context.repo;
+            const { owner, repo } = context.repo;
             const branch = "pr-screenshots";
             const img = (v) => `![${v}](https://raw.githubusercontent.com/${owner}/${repo}/${branch}/pr-${pr}/${v}.png)`;
             const body = [
