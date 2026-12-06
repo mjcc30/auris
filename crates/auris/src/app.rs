@@ -173,11 +173,7 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
     // persist the update channel to config.toml on every change via the API (#309)
     let channel_sink_data_dir = data_dir.clone();
     let channel_sink = Arc::new(move |ch: String| {
-        let mut cfg = AppConfig::load(Some(channel_sink_data_dir.clone()));
-        cfg.update_channel = ch;
-        if let Err(e) = cfg.save() {
-            tracing::warn!("persistance de update_channel: {e}");
-        }
+        persist_update_channel(&channel_sink_data_dir, &ch);
     });
 
     // persist sources to config.toml on every change via the API
@@ -373,6 +369,15 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
 }
 
 /// Lists detected removable disks (USB), to create a `usb` source.
+/// Persists the update channel into `<data_dir>/config.toml` (#309).
+pub fn persist_update_channel(data_dir: &std::path::Path, channel: &str) {
+    let mut cfg = AppConfig::load(Some(data_dir.to_path_buf()));
+    cfg.update_channel = channel.to_string();
+    if let Err(e) = cfg.save() {
+        tracing::warn!("persist update_channel: {e}");
+    }
+}
+
 pub fn list_usb_devices() {
     let mounts = auris_sources::discover_removable();
     if mounts.is_empty() {

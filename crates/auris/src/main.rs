@@ -2,6 +2,8 @@
 //! AGPL v3 license. See README.md and docs/.
 
 mod app;
+#[cfg(test)]
+mod app_tests;
 mod cli;
 mod config;
 mod remote;
