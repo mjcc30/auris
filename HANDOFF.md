@@ -6,6 +6,15 @@ session). Thus, even if the session is lost (compaction, crash, new
 session opened elsewhere), the project state is recovered with `git pull` + this
 file — without relying on the agent's memory.
 
+## State as of 2026-12-07 (night, final) — main = cac67b6 ; #150 merged, tests séparés partout
+
+- **Merged ce soir (tous ALL_GREEN avant merge, squash)** : #287 `a5d1303` (#285 nightly), #288 `18361e0` (#286 sidebar sha), #291 `8f0499f` (#290 Tidal OAuth PKCE), #293 `321a455` (tests oauth séparés : oauth/mod.rs + oauth/tests.rs dans auris-sources et auris-web), **#292 `cac67b6` (closes #150 — archive.org filtres/DSD/URL, avec tests dans archive/tests.rs)**. #290 rouverte (status/in-progress) pour la validation compte Tidal réel restante.
+- **Règle owner appliquée : tests dans un fichier à part** — pattern `mod.rs` + `tests.rs` (`#[cfg(test)] mod tests;`). Fait pour archive (#292) et oauth x2 crates (#293). Le ratchet comments-en a aussi imposé des commentaires EN dans les nouveaux tests (2 lignes traduites).
+- **Pièges du soir** : force-push ne déclenchait pas de run pull_request -> rebase local sur origin/main + push (résout aussi le conflit en.json avec #291 : garder les deux blocs de clés). Disque C: plein -> supprimer les worktrees finis (wt-nix, -166 Go) avant tout build.
+- PR ouvertes : aucune. Issues : #24 bloquée (compte Spotify Premium), #25 -> #289 (Qobuz, réutilise oauth/) + #290 (code livré, validation compte réel restante), #28/#34 bloquées matériel, #83 dépend de #25, #150 DONE, puis #151 (explorateur dossiers PC), #152-#155, #157, #163, #171, #177/#178, #214-#218.
+- Worktrees actifs : main repo (mutrun6 tourne — commit ONLY HANDOFF.md), tmp/wt-pr, tmp/wt-150, tmp/wt-oauth (branches mergées, nettoyables). RPi4 192.0.2.59 inchangé (build main, auto_update=false).
+- **Réponse Pi Zero v1.1 à donner** : port micro-USB du milieu « USB » (OTG, pas « PWR »), câble data, `otg_mode=1` dans config.txt + `modules-load=dwc2,g_ether` dans cmdline.txt + fichier `ssh` vide -> gadget RNDIS + ICS sous Windows ; MAIS Zero v1.1 = ARMv6, auris ne cible que aarch64/x86_64 -> **ne peut pas faire tourner auris**.
+
 ## State as of 2026-12-07 (night, update 3) — tests séparés du code (demande owner)
 
 - Règle owner : **les tests dans un fichier à part quand c'est possible**. Appliqué : `archive.rs` -> `archive/mod.rs` + `archive/tests.rs` (amendé dans PR #292, sha `4f02a88`) et `oauth.rs` -> `oauth/mod.rs` + `oauth/tests.rs` dans **PR #293** `refactor/oauth-tests-split` @ `1d68106` (auris-sources + auris-web ; aucun changement de code, tests/clippy/fmt verts). Pattern retenu : `mod.rs` + `tests.rs` avec `#[cfg(test)] mod tests;` (garde l'accès aux items privés, API inchangée).
