@@ -575,6 +575,12 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, se
               onChange={(e) => setAppearance("background", e.target.value.trim() || null)} />
           </SetRow>
         ),
+        show(t("Mode calme du lecteur"), t("Pendant la lecture, la barre se réduit après 5 s d'inactivité (volume, lecture/pause et titre restent visibles) et réapparaît au moindre mouvement")) && (
+          <SetRow key="calm" label={t("Mode calme du lecteur")}
+            desc={t("Pendant la lecture, la barre se réduit après 5 s d'inactivité (volume, lecture/pause et titre restent visibles) et réapparaît au moindre mouvement")}>
+            <Switch checked={ap.calm_player ?? true} label={t("Mode calme du lecteur")} onChange={(v) => setAppearance("calm_player", v)} />
+          </SetRow>
+        ),
         show(t("Actions rapides du lecteur"), t("Boutons rapides en haut du panneau « Lecture en cours »")) && (
           <SetRow key="qa" label={t("Actions rapides du lecteur")}
             desc={t("{n} actions max affichées en haut du panneau « Lecture en cours » — l'ordre suit la liste (haut = premier)", { n: QA_MAX })}>
