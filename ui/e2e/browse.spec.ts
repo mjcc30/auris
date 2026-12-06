@@ -267,3 +267,59 @@ test.describe("Parcourir — supprimer un enregistrement radio (#184)", () => {
     await expect(page.locator(".ctx-item", { hasText: "Supprimer" })).toHaveCount(0);
   });
 });
+
+// #152 — Archives .zip : dossier virtuel dans Parcourir (membres listés,
+// sous-dossiers, lecture d'un membre) + « Extraire ici… » du menu contextuel.
+
+test.describe("Parcourir — archives .zip (#152)", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.request.post("/api/__test/reset");
+    await page.request.post("/api/__test/mock-sources", { data: { sources: SOURCES, health: HEALTH } });
+    await page.goto("/");
+    await page.locator(".nav-item", { hasText: "Parcourir" }).click();
+    await page.locator(".content .grid .card", { hasText: "Ma musique (PC)" }).click();
+    await page.locator(".content .grid .card", { hasText: "musique" }).click();
+  });
+
+  test("l'archive est un dossier virtuel : badge ZIP, membres listés, lecture d'un membre", async ({ page }) => {
+    const zip = page.locator(".content .grid .card", { hasText: "album.zip" });
+    await expect(zip).toBeVisible();
+    await expect(zip.locator(".s")).toContainText("ZIP");
+
+    await test.step("When j'entre dans l'archive", async () => {
+      await zip.click();
+    });
+
+    await test.step("Then les membres sont listés (dossier CD2 + fichiers audio)", async () => {
+      await expect(page.locator(".content .grid .card", { hasText: "CD2" })).toBeVisible();
+      await expect(page.locator(".content .grid .card", { hasText: "01 - Song.dsf" })).toBeVisible();
+      await expect(page.locator(".content .grid .card", { hasText: "02 - Song.flac" })).toBeVisible();
+    });
+
+    await test.step("And le sous-dossier virtuel CD2 liste son membre", async () => {
+      await page.locator(".content .grid .card", { hasText: "CD2" }).click();
+      await expect(page.locator(".content .grid .card", { hasText: "03 - Live.dsf" })).toBeVisible();
+    });
+
+    await test.step("And cliquer un membre lance sa lecture", async () => {
+      await page.locator(".content .grid .card", { hasText: "03 - Live.dsf" }).click();
+      await expect(page.locator("footer.player .meta .title")).toContainText("03 - Live.dsf");
+    });
+  });
+
+  test("« Extraire ici… » du menu contextuel extrait l'archive à côté du .zip", async ({ page }) => {
+    const zip = page.locator(".content .grid .card", { hasText: "album.zip" });
+    await zip.locator(".card-menu").click();
+    await expect(page.locator(".ctx-menu")).toBeVisible();
+
+    await test.step("When je clique « Extraire ici… »", async () => {
+      await page.locator(".ctx-item", { hasText: "Extraire ici…" }).click();
+    });
+
+    await test.step("Then un toast confirme et le dossier « album » apparaît dans le listing", async () => {
+      await expect(page.locator(".toast")).toContainText("Archive extraite");
+      await expect(page.locator('.content .grid .card[title="album"]')).toBeVisible();
+    });
+  });
+});
+

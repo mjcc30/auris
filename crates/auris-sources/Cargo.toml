@@ -22,3 +22,5 @@ uuid.workspace = true
 futures-util.workspace = true
 bytes = "1"
 url = "2"
+zip = { version = "9.9", default-features = false, features = ["deflate"] }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }

@@ -41,6 +41,7 @@ mod camilla;
 mod discord;
 mod dlna_renderer;
 pub mod downloads;
+pub mod extract;
 mod flow;
 pub mod fs;
 mod lastfm;
@@ -146,6 +147,8 @@ pub struct AppState {
     pub spotify: Arc<spotify::SpotHub>,
     /// Pending OAuth redirect flows for account-based sources (#290/#289).
     pub oauth: Arc<oauth::OAuthHub>,
+    /// ZIP archive extraction progress (#152).
+    pub extract: Arc<extract::ExtractHub>,
     /// Login sessions (id -> expiration) for the optional access token (#97).
     pub sessions: Arc<RwLock<HashMap<String, i64>>>,
 }
@@ -192,6 +195,7 @@ impl AppState {
             flow: Arc::new(Mutex::new(None)),
             spotify: spotify::SpotHub::new(),
             oauth: oauth::OAuthHub::new(),
+            extract: Arc::new(extract::ExtractHub::default()),
             sessions: Arc::new(RwLock::new(HashMap::new())),
             data_dir,
             power_control: false,
@@ -548,6 +552,11 @@ pub fn router(state: AppState) -> Router {
         .route("/api/sources/{id}/probe", post(probe_source))
         .route("/api/sources/{id}/move", post(move_source))
         .route("/api/sources/{id}/oauth/start", post(oauth::start_oauth))
+        .route("/api/sources/{id}/extract", post(extract::post_extract)) // #152 ZIP extract
+        .route(
+            "/api/sources/{id}/extract/status",
+            get(extract::get_extract_status),
+        )
         .route("/api/sources/{id}/oauth/status", get(oauth::oauth_status))
         .route("/api/sources/{id}/oauth/logout", post(oauth::oauth_logout))
         .route("/api/browse", get(get_browse))

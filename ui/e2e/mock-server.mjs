@@ -198,6 +198,16 @@ const BROWSE_MOCK = {
   ],
   "src://mock-local/musique/": [
     { name: "Morceau Deux.flac", uri: "src://mock-local/musique/morceau-deux.flac", is_dir: false, size: 5100000, format: { kind: "flac", sample_rate: 96000, bits: 24, channels: 2 }, is_audio: true },
+    // #152 : archive .zip = dossier virtuel
+    { name: "album.zip", uri: "src://mock-local/musique/album.zip", is_dir: true, size: 12345678, format: null, is_audio: false },
+  ],
+  "src://mock-local/musique/album.zip": [
+    { name: "CD2", uri: "src://mock-local/musique/album.zip/CD2", is_dir: true, size: null, format: null, is_audio: false },
+    { name: "01 - Song.dsf", uri: "src://mock-local/musique/album.zip/01 - Song.dsf", is_dir: false, size: 9800000, format: { kind: "dsf", sample_rate: 2822400, bits: 1, channels: 2 }, is_audio: true },
+    { name: "02 - Song.flac", uri: "src://mock-local/musique/album.zip/02 - Song.flac", is_dir: false, size: 42000000, format: { kind: "flac", sample_rate: 96000, bits: 24, channels: 2 }, is_audio: true },
+  ],
+  "src://mock-local/musique/album.zip/CD2": [
+    { name: "03 - Live.dsf", uri: "src://mock-local/musique/album.zip/CD2/03 - Live.dsf", is_dir: false, size: 8800000, format: { kind: "dsf", sample_rate: 2822400, bits: 1, channels: 2 }, is_audio: true },
   ],
   "src://mock-nas/": [
     { name: "flac", uri: "src://mock-nas/flac/", is_dir: true, size: null, format: null, is_audio: false },
@@ -464,6 +474,20 @@ async function handleApi(req, res, url) {
   if (req.method === "PUT" && path === "/api/settings") {
     for (const k of Object.keys(data)) settings[k] = data[k];
     return send(200, settings);
+  }
+  // #152 : extraction d'archive .zip (dossier « album » ajouté au listing parent)
+  const extractMatch = path.match(/^\/api\/sources\/([^/]+)\/extract(\/status)?$/);
+  if (req.method === "GET" && extractMatch && extractMatch[2]) {
+    return send(200, { uri: "", bytes_done: 0, bytes_total: 0, done: true, error: null });
+  }
+  if (req.method === "POST" && extractMatch && !extractMatch[2]) {
+    const uri = data?.uri ?? "";
+    if (!/\.zip$/i.test(uri)) return send(400, { error: "archive .zip introuvable" });
+    const parentUri = uri.slice(0, uri.lastIndexOf("/")) + "/";
+    if (BROWSE_MOCK[parentUri] && !BROWSE_MOCK[parentUri].some((e) => e.name === "album")) {
+      BROWSE_MOCK[parentUri].push({ name: "album", uri: `${parentUri}album/`, is_dir: true, size: null, format: null, is_audio: false });
+    }
+    return send(200, { archive: uri, dest: `${parentUri}album`, files: 3, bytes: 12345678 });
   }
   if (req.method === "POST" && path.startsWith("/api/sources/") && path.endsWith("/probe")) {
     const id = path.split("/")[3];

@@ -328,6 +328,22 @@ export interface FsBrowse {
   truncated: boolean;
 }
 
+/** Progression d'une extraction d'archive .zip (#152). */
+export interface ExtractProgress {
+  uri: string;
+  bytes_done: number;
+  bytes_total: number;
+  done: boolean;
+  error: string | null;
+}
+
+export interface ExtractReport {
+  archive: string;
+  dest: string;
+  files: number;
+  bytes: number;
+}
+
 export interface RadioEntry {
   id: string;
   name: string;
@@ -1188,6 +1204,11 @@ export const api = {
   browse: (uri: string) => req<BrowseEntry[]>(`/api/browse?uri=${encodeURIComponent(uri)}`),
   /** Liste les sous-dossiers d'un chemin hôte (path vide = racines) (#151). */
   fsBrowse: (path: string) => req<FsBrowse>(`/api/fs/browse?path=${encodeURIComponent(path)}`),
+  /** Extrait une archive .zip d'une source locale/USB à côté du .zip (#152). */
+  extractSource: (id: string, uri: string) =>
+    req<ExtractReport>(`/api/sources/${encodeURIComponent(id)}/extract`, post({ uri })),
+  extractStatus: (id: string) =>
+    req<ExtractProgress | null>(`/api/sources/${encodeURIComponent(id)}/extract/status`),
   radios: () => cached<RadioList>("radios", 15000, () => req<RadioList>("/api/radios")),
   multiroomState: () => req<MultiroomState>("/api/multiroom/state"),
   mrCreateGroup: (name: string) => req<MrGroup>("/api/multiroom/groups", post({ name })),

@@ -31,6 +31,8 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
   const [menuSub, setMenuSub] = useState<null | "playlists">(null);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [copyTarget, setCopyTarget] = useState<BrowseEntry | null>(null);
+  // #152 : extraction d'une archive .zip en cours.
+  const [extracting, setExtracting] = useState(false);
   // #184 : bump pour recharger la liste après suppression d'un enregistrement.
   const [refresh, setRefresh] = useState(0);
   // #174 : épingles résolues affichées en haut de la racine « Toutes les sources ».
@@ -142,6 +144,24 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
 
   // #184/#208 : supprime un fichier d'une source locale/USB (les enregistrements
   // radio vivent sous « Enregistrements radio/ », mais tout fichier local est supprimable).
+  // #152 : une archive .zip contenant de l'audio est un dossier virtuel.
+  const isZipEntry = (e: BrowseEntry) => e.is_dir && /\.zip$/i.test(e.name);
+
+  // #152 : « Extraire ici… » décompresse l'archive à côté du .zip.
+  const extractArchive = async (entry: BrowseEntry) => {
+    if (!id || extracting) return;
+    setExtracting(true);
+    try {
+      const rep = await api.extractSource(id, entry.uri);
+      say(t("Archive extraite : {n} fichiers vers {dest}", { n: rep.files, dest: rep.dest }));
+      setRefresh((r) => r + 1);
+    } catch (e) {
+      say(e instanceof Error ? e.message : String(e));
+    } finally {
+      setExtracting(false);
+    }
+  };
+
   const deleteFileEntry = (entry: BrowseEntry) => {
     closeMenu();
     const recording = isRecordingUri(entry.uri);
@@ -234,7 +254,7 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
                 )}
               </div>
               <div className="t">{e.name}</div>
-              <div className="s">{allRoot ? labelFor(e) : e.is_dir ? t("dossier") : `audio${e.size ? ` · ${fmtBytes(e.size)}` : ""}`}</div>
+              <div className="s">{allRoot ? labelFor(e) : e.is_dir ? (isZipEntry(e) ? "ZIP" : t("dossier")) : `audio${e.size ? ` · ${fmtBytes(e.size)}` : ""}`}</div>
               <button className="icon-btn card-menu" title="Options" onClick={(ev) => openMenu(ev, e)}><Icon name="dots" size={18} /></button>
             </div>
           ))}
@@ -246,6 +266,7 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
           <span className="name">{e.name}</span>
           <span className="meta">{allRoot ? labelFor(e) : (
             <>
+              {e.is_dir && isZipEntry(e) && <span className="badge fmt-badge">ZIP</span>}
               {e.is_audio && e.format && <span className="badge fmt-badge">{fmtFormat(e.format)}</span>}
               {e.size ? fmtBytes(e.size) : ""}
             </>
@@ -284,6 +305,11 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
                     <div className="ctx-item" onClick={() => { if (id) act(async () => { await api.scan(id); }, "Mise à jour du dossier lancée"); closeMenu(); }}><Icon name="refresh" size={16} /> Mettre à jour le dossier</div>
                     <div className="ctx-item" onClick={() => { window.location.href = api.exportUrl(menu.entry.uri, menu.entry.name.replace(/\.[^.]+$/, "")); closeMenu(); }}><Icon name="download" size={16} /> Télécharger (ZIP)</div>
                     <div className="ctx-item" onClick={() => { setCopyTarget(menu.entry); closeMenu(); }}><Icon name="copy" size={16} /> Copier vers une autre source…</div>
+                    {menu.entry.is_dir && isZipEntry(menu.entry) && source && (source.kind === "local" || source.kind === "usb") && (
+                      <div className="ctx-item" onClick={() => { void extractArchive(menu.entry); closeMenu(); }}>
+                        <Icon name="download" size={16} /> {extracting ? t("Extraction en cours…") : t("Extraire ici…")}
+                      </div>
+                    )}
                   </>
                 )}
                 {!allRoot && !isUpnp && !menu.entry.is_dir && source && (source.kind === "local" || source.kind === "usb") && (
