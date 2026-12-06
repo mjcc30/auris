@@ -1917,9 +1917,18 @@ async fn put_source(
             AurisError::other("l'id du corps doit correspondre a l'URL".to_string()).into(),
         );
     }
-    src.id = id;
+    src.id = id.clone();
     s.sources.update(src.clone())?;
+    // the address/params changed: the previous health probe is stale (#314)
+    s.health.forget(&id);
     s.persist_sources();
+    // re-probe in the background so the badge reflects the new address
+    let sources = s.sources.clone();
+    let health = s.health.clone();
+    tokio::spawn(async move {
+        let h = sources.probe(&id).await;
+        health.record(h);
+    });
     Ok(Json(src))
 }
 async fn patch_source(
