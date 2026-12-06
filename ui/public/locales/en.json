@@ -520,5 +520,20 @@
   "Racines": "Roots",
   "Extraire ici…": "Extract here…",
   "Extraction en cours…": "Extracting…",
-  "Archive extraite : {n} fichiers vers {dest}": "Archive extracted: {n} files to {dest}"
+  "Archive extraite : {n} fichiers vers {dest}": "Archive extracted: {n} files to {dest}",
+  "Plugins communautaires Auris (manifeste auris-plugin.toml + binaire, JSON-RPC sur stdio). Installez depuis le catalogue ou un répertoire local contenant le manifeste.": "Auris community plugins (auris-plugin.toml manifest + binary, JSON-RPC over stdio). Install from the catalog or a local folder containing the manifest.",
+  "Catalogue en cache local (moins d'une heure). « Actualiser » pour re-télécharger.": "Catalog from local cache (less than an hour old). \"Refresh\" to re-download.",
+  "Catalogue indisponible : {e}": "Catalog unavailable: {e}",
+  "Aucun plugin ne correspond à la recherche.": "No plugin matches the search.",
+  "Le catalogue est vide.": "The catalog is empty.",
+  "Registre mis à jour": "Registry updated",
+  "Appliquer": "Apply",
+  "URL du registre": "Registry URL",
+  "Plugin installé et activé": "Plugin installed and enabled",
+  "Installé": "Installed",
+  "Installation…": "Installing…",
+  "Rechercher dans le catalogue…": "Search the catalog…",
+  "Toutes": "All",
+  "Catalogue": "Catalog",
+  "Installés": "Installed"
 }

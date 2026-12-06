@@ -80,6 +80,49 @@ Timeout par défaut 10 s ; processus tué si non conforme (pas de JSON valide).
 - `metadata` : enrichit la bibliothèque (paroles, crédits, pochettes HD).
 - `ui` (v1.1) : composant web embarqué en iframe bac à sable (`sandbox="allow-scripts"`).
 
+## Registre communautaire + API catalogue (#154)
+
+Le registre est un `index.json` servi en HTTPS (par défaut :
+`https://raw.githubusercontent.com/mjcc30/auris-plugins/main/index.json`,
+réglable dans Réglages → Plugins → « URL du registre ») :
+
+```json
+{
+  "version": 1,
+  "updated_at": "2026-12-08T00:00:00Z",
+  "plugins": [
+    {
+      "id": "qobuz", "name": "Qobuz", "version": "0.2.1",
+      "category": "source", "authors": ["Jean Dupont"],
+      "license": "AGPL-3.0-only", "homepage": "https://…", "description": "…",
+      "asset_url": "https://…/plugin.zip",
+      "sha256": "…64 caractères hex…",
+      "bin": "auris-plugin-qobuz"
+    }
+  ]
+}
+```
+
+Une `asset_url` terminant par `.zip` est extraite comme répertoire du plugin
+(les entrées avec traversée de chemin sont rejetées) ; toute autre URL est un
+binaire brut écrit dans `<répertoire du plugin>/<bin>` et le manifeste est
+généré depuis l'entrée.
+
+API :
+
+- `GET /api/plugins/catalog?refresh=true` — registre proxifié avec cache disque
+  local (`<data-dir>/plugin-catalog.json`, 1 h), timeout 10 s, plafond 1 Mo.
+  `refresh=true` force le re-téléchargement.
+- `POST /api/plugins/{id}/install-from-catalog` — télécharge l'asset (HTTPS
+  uniquement, plafond 256 Mo), vérifie le sha256, extrait/installe dans
+  `<data-dir>/plugins/<id>`, vérifie id/bin du manifeste contre l'entrée, puis
+  active le plugin. Les erreurs (404 id inconnu, 409 déjà installé, sha256
+  invalide…) remontent en ligne dans l'UI.
+
+L'UI expose cela dans l'onglet **Catalogue** de Réglages → Plugins (recherche +
+filtres par catégorie, installation en un clic avec progression et erreurs en
+ligne) ; l'onglet **Installés** est inchangé.
+
 ## SDK
 
 Un SDK Rust (`auris-plugin-sdk`, crate à venir) fournit le squelette stdio ;

@@ -80,6 +80,48 @@ Default timeout 10 s ; the process is killed if non-compliant (no valid JSON).
 - `metadata`: enriches the library (lyrics, credits, HD covers).
 - `ui` (v1.1): embedded web component in a sandboxed iframe (`sandbox="allow-scripts"`).
 
+## Community registry + catalog API (#154)
+
+The registry is an `index.json` served over HTTPS (default:
+`https://raw.githubusercontent.com/mjcc30/auris-plugins/main/index.json`,
+configurable in Settings → Plugins → "Registry URL"):
+
+```json
+{
+  "version": 1,
+  "updated_at": "2026-12-08T00:00:00Z",
+  "plugins": [
+    {
+      "id": "qobuz", "name": "Qobuz", "version": "0.2.1",
+      "category": "source", "authors": ["Jean Dupont"],
+      "license": "AGPL-3.0-only", "homepage": "https://…", "description": "…",
+      "asset_url": "https://…/plugin.zip",
+      "sha256": "…64 hex chars…",
+      "bin": "auris-plugin-qobuz"
+    }
+  ]
+}
+```
+
+An `asset_url` ending in `.zip` is extracted as the plugin directory
+(path-traversal entries are rejected); any other URL is a raw binary written
+to `<plugin dir>/<bin>` and the manifest is generated from the entry.
+
+API:
+
+- `GET /api/plugins/catalog?refresh=true` — proxied registry with a local
+  disk cache (`<data-dir>/plugin-catalog.json`, 1 h), 10 s timeout, 1 MB cap.
+  `refresh=true` forces a re-fetch.
+- `POST /api/plugins/{id}/install-from-catalog` — downloads the asset
+  (HTTPS only, 256 MB cap), verifies the sha256, extracts/installs into
+  `<data-dir>/plugins/<id>`, checks the manifest id/bin against the entry,
+  then enables the plugin. Errors (404 unknown id, 409 already installed,
+  sha256 mismatch…) are surfaced inline in the UI.
+
+The UI exposes this as the **Catalog** tab of Settings → Plugins
+(search + category filters, one-click install with progress and inline errors);
+the **Installed** tab is unchanged.
+
 ## SDK
 
 A Rust SDK (`auris-plugin-sdk`, crate coming) provides the stdio skeleton;
