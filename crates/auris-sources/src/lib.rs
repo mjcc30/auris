@@ -19,6 +19,7 @@ pub mod transfer;
 pub mod upnp;
 pub mod usb;
 pub mod youtube;
+pub mod ziparch;
 
 pub use live::{open_live, radio_title, LiveStream};
 pub use manager::SourcesManager;

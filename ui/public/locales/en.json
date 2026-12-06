@@ -517,5 +517,8 @@
   "Liste tronquée (500 dossiers max)": "List truncated (500 folders max)",
   "Parcourir les dossiers": "Browse folders",
   "Parcourir…": "Browse…",
-  "Racines": "Roots"
+  "Racines": "Roots",
+  "Extraire ici…": "Extract here…",
+  "Extraction en cours…": "Extracting…",
+  "Archive extraite : {n} fichiers vers {dest}": "Archive extracted: {n} files to {dest}"
 }

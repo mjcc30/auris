@@ -12,6 +12,7 @@ use crate::radio::RadioSource;
 use crate::smb::SmbSource;
 use crate::transfer::{copy_uri, join_rel, CopyReport};
 use crate::upnp::{self, UpnpDevice};
+use crate::ziparch;
 use crate::{resolve_uri, SeekRead, SourceBackend, UriRef};
 
 /// SSDP discovery cache validity duration (avoids an M-SEARCH on every
@@ -526,6 +527,47 @@ impl SourcesManager {
     /// source (import). `to` = destination folder `src://dst/...`.
     pub async fn copy(&self, from: &str, to: &str) -> Result<CopyReport> {
         copy_uri(self, from, to).await
+    }
+
+    /// Extracts a ZIP archive of a local/USB source into a folder named
+    /// after the archive, next to it (#152). `on_progress(bytes_done,
+    /// bytes_total)` is called after each chunk. Blocking IO: runs in
+    /// `spawn_blocking`.
+    pub async fn extract_archive(
+        &self,
+        uri: &str,
+        on_progress: Arc<dyn Fn(u64, u64) + Send + Sync>,
+    ) -> Result<ziparch::ExtractReport> {
+        let (source_id, path) =
+            crate::parse_src_uri(uri).ok_or_else(|| AurisError::InvalidUri(uri.into()))?;
+        let backend = self
+            .backend(&source_id)
+            .ok_or_else(|| AurisError::SourceNotFound(source_id.clone()))?;
+        let rel = path.trim_matches('/');
+        let arc = backend
+            .local_path(rel)
+            .filter(|p| {
+                p.to_str()
+                    .map(ziparch::is_supported_archive)
+                    .unwrap_or(false)
+            })
+            .ok_or_else(|| AurisError::other(format!("archive .zip introuvable pour {uri}")))?;
+        let stem = arc
+            .file_stem()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_else(|| "archive".to_string());
+        let dest = arc
+            .parent()
+            .map(|p| p.join(stem))
+            .ok_or_else(|| AurisError::other("archive sans dossier parent"))?;
+        let arc2 = arc.clone();
+        let dest2 = dest.clone();
+        tokio::task::spawn_blocking(move || {
+            ziparch::extract_archive(&arc2, &dest2, |done, total| on_progress(done, total))
+                .map_err(AurisError::other)
+        })
+        .await
+        .map_err(|e| AurisError::other(format!("extract join: {e}")))?
     }
 
     /// Lists the sources we can copy to (writable).

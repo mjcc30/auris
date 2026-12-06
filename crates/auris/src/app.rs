@@ -262,6 +262,7 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
         flow: Arc::new(std::sync::Mutex::new(None)),
         spotify: auris_web::spotify::SpotHub::new(),
         oauth: auris_web::oauth::OAuthHub::new(),
+        extract: std::sync::Arc::new(auris_web::extract::ExtractHub::default()),
         sessions: Arc::new(RwLock::new(std::collections::HashMap::new())),
     };
 
