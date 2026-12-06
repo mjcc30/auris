@@ -751,6 +751,29 @@ h1 .pin-btn { vertical-align: middle; margin-left: 6px; background: transparent;
 .out-tile.active { border-color: var(--accent); color: var(--accent-ink); }
 .out-tile svg { color: var(--text); }
 .out-tile.active svg { color: var(--accent-ink); }
+/* Menu « ⋯ » de la barre de lecture — cluster droit allégé (#171) */
+.more-menu {
+  position: absolute; right: 16px; bottom: calc(var(--player-h) + 12px); z-index: 60;
+  background: rgba(24, 24, 24, 0.97);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: var(--shadow-modal);
+  padding: 12px; width: 300px;
+  backdrop-filter: blur(12px);
+  display: flex; flex-direction: column; gap: 2px;
+}
+[data-theme="light"] .more-menu { background: rgba(255, 255, 255, 0.97); }
+.more-item {
+  display: flex; align-items: center; gap: 10px;
+  padding: 9px 10px; border: none; border-radius: 10px;
+  background: none; color: var(--text); font: inherit; font-size: 14px; cursor: pointer; text-align: left;
+}
+.more-item:hover { background: var(--surface-high); }
+.more-item svg { color: var(--text-dim); }
+.more-sep { height: 1px; background: var(--border); margin: 8px 4px; }
+.more-label { font-size: 12px; font-weight: 700; color: var(--text-dim); padding: 0 10px 4px; text-transform: uppercase; letter-spacing: 0.04em; }
+.more-device { display: flex; align-items: center; gap: 6px; padding: 0 4px 4px; }
+.more-device select { flex: 1; min-width: 0; }
 
 /* Liens de partage (Réglages > Partage) */
 .share-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); }
@@ -1022,7 +1045,7 @@ tr.link:hover { background: var(--hover, rgba(255,255,255,0.06)); }
 
   /* barre de lecture compacte */
 
-  .player { gap: 8px; padding: 0 10px; }
+  .player { gap: 8px; padding: 0 10px; overflow: hidden; }
 
   .now { width: auto; flex: 1; }
 

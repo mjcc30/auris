@@ -110,6 +110,21 @@ const variants: [string, PlayerState | null][] = [
   ["aucune lecture (state null)", null],
 ];
 
+describe("PlayerBar — cluster droit allégé (#171)", () => {
+  it("affichage/sortie/signal path/partage/périphérique regroupés dans le menu « ⋯ » ; volume + badge format restent en barre", () => {
+    const html = renderBar(base);
+    // le menu ⋯ est présent avec un nom accessible
+    expect(html).toContain("options (affichage, sortie, signal path");
+    // les actions déplacées ne sont plus dans la barre repliée
+    expect(html).not.toContain("Signal path");
+    expect(html).not.toContain("DAC par défaut");
+    expect(html).not.toContain("plein écran « de loin »");
+    // volume + badge format toujours visibles en barre
+    expect(html).toContain('aria-label="Volume"');
+    expect(html).toContain("96.0k · 24b");
+  });
+});
+
 describe("PlayerBar — accessibilité WCAG 2.1 AA (#216)", () => {
   it("chaque bouton a un nom accessible (aria-label ou contenu textuel non vide)", () => {
     for (const [label, state] of variants) {
