@@ -6,6 +6,19 @@ session). Thus, even if the session is lost (compaction, crash, new
 session opened elsewhere), the project state is recovered with `git pull` + this
 file — without relying on the agent's memory.
 
+## State as of 2026-12-06 (nuit, parallel work) — PRs #323/#324/#325 ouvertes ; alertes sécu classées
+
+- **Travail en parallèle de la CI de #310** (branches hors fichiers de #310, zéro conflit) :
+  - **PR #323** `docs/agents-regles-pr-visuelles` (AGENTS.md, item 6) : règles permanentes — e2e Playwright avant push UI, screenshots dans les PR visuelles, preview PR si possible (refs #322). HANDOFF.md = état de session ; AGENTS.md = conventions permanentes ; `.vibe/memory/` = apprentissage auto local gitignored (jamais pushé).
+  - **PR #324** `fix/web-pack-locale-validation` : alerte code-scanning #18 (packs/mod.rs:380, `rust/unsafe-deserialization`) — même motif que #8 déjà classée false positive (serde_json = parseur texte sûr), + validation explicite ajoutée (max 10 000 entrées, clé <= 512 o, valeur <= 8 Kio, pas de caractères de contrôle hors 
+	) avec tests dans packs/tests.rs. **Alerte #18 dismissée via API** (false positive).
+  - **Dependabot #22 (glob@7.2.3, GHSA-c6wh-w8c3-cv3g) dismissée via API** (tolerable_risk) : transitive dev-only via nyc@15/rimraf@3 <- @storybook/test-runner (job storybook CI) ; l'exploit exige des accolades dans le cwd (jamais en CI) ; aucun glob 7.x patché, un override casserait test-storybook ; node_modules jamais shipped. 23 alertes moderate npm restantes = même chaîne storybook.
+  - **PR #325** `fix/sources-reprobe-apres-edit-314` (closes #314, badge SMB HS après édition) : `PUT /api/sources/{id}` fait `health.forget` + re-sonde en arrière-plan ; Sources.tsx sonde aussi après édition (`onProbe`). TDD : test `crates/auris-web/tests/api_source_edit_health.rs` rouge sans le fix ; e2e Playwright `sources.spec.ts` (5/5) + mock PUT /api/sources/{id}. Gates : clippy 0, auris-web 209 tests OK, vitest 108/108, tsc OK.
+- **PR #310** head `2430f10` : CI/Sécurité/Mémoire green, Mutation testing en cours (run 47705864890, 16 shards web).
+- PAT : 403 sur actions/rerun (pas de scope actions:write) — relancer une CI = push volontaire. OK sur code-scanning/dependabot alerts PATCH.
+- **RPi Zero v1.1** : cross-compile `arm-unknown-linux-gnueabihf` (gcc-arm-linux-gnueabihf + libasound2-dev:armhf + libssl-dev:armhf), PAS de build on-device (512 Mo), runtime RPi OS 32-bit armhf, ffmpeg armhf via apt, watch ring/native-tls sur ARMv6 (bascule rustls si besoin).
+- commit ONLY HANDOFF.md dans ce worktree (branche `ci/mutants-scoped-shards-258`).
+
 ## State as of 2026-12-06 (nuit, later) — main = 9d7f538 ; PR #310 head `2430f10` ; RPi4 redéployé @ `21cad6c` (branche PR) ; issues #314-#322 ouvertes
 
 - **PR #310 (closes #309) en vol**, branche `feat/update-from-settings-309`, worktree `tmp/wt-309` :
