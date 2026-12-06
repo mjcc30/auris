@@ -42,6 +42,7 @@ mod discord;
 mod dlna_renderer;
 pub mod downloads;
 mod flow;
+pub mod fs;
 mod lastfm;
 mod listenbrainz;
 mod mix;
@@ -550,6 +551,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/sources/{id}/oauth/status", get(oauth::oauth_status))
         .route("/api/sources/{id}/oauth/logout", post(oauth::oauth_logout))
         .route("/api/browse", get(get_browse))
+        .route("/api/fs/browse", get(fs::get_fs_browse)) // #151 host folder picker
         .route("/api/browse/tree", get(get_browse_tree))
         .route("/api/browse/cover", get(get_browse_cover))
         .route("/api/browse/file", delete(recorder::delete_local_file))

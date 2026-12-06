@@ -315,6 +315,19 @@ export interface MountInfo {
   path: string;
 }
 
+/** Dossier hôte listé par GET /api/fs/browse (#151). */
+export interface FsDir {
+  name: string;
+  path: string;
+}
+
+export interface FsBrowse {
+  path: string;
+  parent: string | null;
+  dirs: FsDir[];
+  truncated: boolean;
+}
+
 export interface RadioEntry {
   id: string;
   name: string;
@@ -1173,6 +1186,8 @@ export const api = {
   oauthLogout: (id: string) =>
     req<{ connected: boolean }>(`/api/sources/${encodeURIComponent(id)}/oauth/logout`, post({})),
   browse: (uri: string) => req<BrowseEntry[]>(`/api/browse?uri=${encodeURIComponent(uri)}`),
+  /** Liste les sous-dossiers d'un chemin hôte (path vide = racines) (#151). */
+  fsBrowse: (path: string) => req<FsBrowse>(`/api/fs/browse?path=${encodeURIComponent(path)}`),
   radios: () => cached<RadioList>("radios", 15000, () => req<RadioList>("/api/radios")),
   multiroomState: () => req<MultiroomState>("/api/multiroom/state"),
   mrCreateGroup: (name: string) => req<MrGroup>("/api/multiroom/groups", post({ name })),

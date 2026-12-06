@@ -79,3 +79,40 @@ test.describe("Sources — OAuth Tidal (#290)", () => {
     await expect(card.getByRole("button", { name: "Connecter" })).toBeVisible({ timeout: 15000 });
   });
 });
+
+// #151 — Source locale/USB : « Parcourir… » ouvre l'explorateur de dossiers
+// hôte et « Choisir ce dossier » remplit le champ « Chemin du dossier ».
+
+test.describe("Sources — explorateur de dossiers hôte (#151)", () => {
+
+  test.beforeEach(async ({ page }) => {
+    await page.request.post("/api/__test/reset");
+    await page.request.post("/api/__test/mock-sources", { data: { sources: [], health: {} } });
+    await page.goto("/");
+    await page.locator(".nav-item", { hasText: "Sources" }).click();
+    await expect(page.locator(".topbar-title")).toContainText("Sources");
+  });
+
+  test("navigation dans les dossiers puis « Choisir ce dossier » remplit le chemin", async ({ page }) => {
+    await page.getByRole("button", { name: "Ajouter une source" }).click();
+    await expect(page.locator(".modal-head h2", { hasText: "Ajouter une source" })).toBeVisible();
+    await page.getByRole("button", { name: "Parcourir…" }).click();
+
+    const picker = page.locator(".modal-bg").last().locator(".modal");
+    await expect(picker).toBeVisible();
+    // racines : « / », entrer dans « / » révèle musique/nas
+    await expect(picker.getByRole("button", { name: "/" })).toBeVisible();
+    await picker.getByRole("button", { name: "/" }).click();
+    await picker.getByRole("button", { name: "musique" }).click();
+    await expect(picker.getByRole("button", { name: "rock" })).toBeVisible();
+    // remonter d'un niveau puis redescendre
+    await picker.getByRole("button", { name: "Haut" }).click();
+    await expect(picker.getByRole("button", { name: "musique" })).toBeVisible();
+    await picker.getByRole("button", { name: "musique" }).click();
+    await picker.getByRole("button", { name: "Choisir ce dossier" }).click();
+
+    const pathInput = page.locator(".modal").first().locator("label", { hasText: "Chemin du dossier" }).locator("input");
+    await expect(pathInput).toHaveValue("/musique");
+  });
+});
+
