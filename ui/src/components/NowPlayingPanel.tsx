@@ -23,6 +23,21 @@ export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = fal
   const [infos, setInfos] = useState<InfosResponse | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const activeRef = useRef<HTMLDivElement | null>(null);
+  // #214 : vue plein écran « zen » de la pochette (double-clic sur la cover)
+  const [zen, setZen] = useState(false);
+  const zenRef = useRef<HTMLDivElement | null>(null);
+  const coverRef = useRef<HTMLDivElement | null>(null);
+  const wasZen = useRef(false);
+  useEffect(() => {
+    if (zen) {
+      wasZen.current = true;
+      zenRef.current?.focus();
+      const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setZen(false); };
+      window.addEventListener("keydown", onKey);
+      return () => window.removeEventListener("keydown", onKey);
+    }
+    if (wasZen.current) { wasZen.current = false; coverRef.current?.focus(); }
+  }, [zen]);
   // Recharge les paroles + infos à chaque changement de piste (pas pour un flux live).
   useEffect(() => {
     setLyrics(null);
@@ -59,6 +74,7 @@ export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = fal
     ? [["cover", t("Radio")], ["infos", t("Infos")]]
     : [["cover", "Pochette"], ["infos", "Infos"], ["lyrics", "Paroles"]];
   return (
+    <>
     <aside className="np-panel">
       <div className="np-tabs">
         {tabs.map(([t, label]) => (
@@ -85,7 +101,10 @@ export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = fal
       <div className="np-body">
         {tab === "cover" && (
           <div className="np-cover-wrap">
-            <div className={`np-cover ${isLive ? "radio" : ""}${!isLive && !track.has_cover ? " nocover" : ""}`}>
+            <div ref={coverRef} className={`np-cover ${isLive ? "radio" : ""}${!isLive && !track.has_cover ? " nocover" : ""}`}
+              role="button" tabIndex={0} title={t("Agrandir la pochette (double-clic)")} aria-label={t("Agrandir la pochette (double-clic)")}
+              onDoubleClick={() => setZen(true)}
+              onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setZen(true); } }}>
               {isLive
                 ? <Icon name="radio" size={72} />
                 : track.has_cover ? <img src={api.coverUrl(track.id)} alt="" /> : <Icon name="note" size={72} />}
@@ -232,5 +251,27 @@ export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = fal
         )}
       </div>
     </aside>
+    {zen && (
+      <div className="zen" role="dialog" aria-modal="true" ref={zenRef} tabIndex={-1}
+        aria-label={t("Vue plein écran de la pochette — Échap ou clic pour quitter")}
+        onClick={() => setZen(false)}>
+        <div className="zen-cover">
+          {isLive
+            ? <Icon name="radio" size={96} />
+            : track.has_cover ? <img src={api.coverUrl(track.id)} alt="" /> : <Icon name="note" size={96} />}
+        </div>
+        <div className="zen-meta">
+          <div className="zen-title">{track.title}</div>
+          <div className="zen-artist">{isLive ? t("Radio web") : track.artist}</div>
+          <div className="zen-album">{isLive ? track.uri : track.album}</div>
+        </div>
+        {!isLive && (
+          <div className="zen-seek">
+            <input type="range" min={0} max={track.duration_secs ?? 0} value={Math.min(pos, track.duration_secs ?? 0)} aria-label={t("Progression")} readOnly disabled />
+          </div>
+        )}
+      </div>
+    )}
+    </>
   );
 }

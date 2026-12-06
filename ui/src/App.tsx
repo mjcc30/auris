@@ -725,7 +725,7 @@ export default function App() {
             onChanged={() => api.dopStatus().then(setDop).catch(() => {})} />
         </Suspense>
       )}
-      <PlayerBar state={state} devices={devices} act={act} say={say} alarms={alarms} refreshDevices={refreshDevices} npOpen={npOpen} onToggleNp={() => setNpOpen((v) => !v)} onToggleDisplay={() => setView("display")} onOpenSignalPath={() => setSpOpen(true)} />
+      <PlayerBar state={state} devices={devices} act={act} say={say} alarms={alarms} refreshDevices={refreshDevices} npOpen={npOpen} calm={settings?.appearance.calm_player ?? true} onToggleNp={() => setNpOpen((v) => !v)} onToggleDisplay={() => setView("display")} onOpenSignalPath={() => setSpOpen(true)} />
       {spOpen && <Suspense fallback={null}><SignalPathModal onClose={() => setSpOpen(false)} onOpenSettings={() => { setSpOpen(false); setView("settings"); }} /></Suspense>}
       {installEvt && (
         <button className="btn sm install-btn" onClick={async () => {

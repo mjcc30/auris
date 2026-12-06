@@ -557,6 +557,12 @@ h1 .pin-btn { vertical-align: middle; margin-left: 6px; background: transparent;
 .seek span { color: var(--text-dim); font-size: 11px; min-width: 38px; text-align: center; font-variant-numeric: tabular-nums; }
 .seek input[type="range"] { flex: 1; height: 4px; }
 
+/* #214 : mode « Calme » — barre réduite après 5 s d'inactivité en lecture :
+   ne restent que le titre, la progression, lecture/pause et le volume */
+.player.calm .controls button { display: none; }
+.player.calm .controls button.play { display: inline-flex; }
+.player.calm .right .badge, .player.calm .right .icon-btn-out { display: none; }
+
 .right { display: flex; align-items: center; align-content: center; flex-wrap: wrap; gap: 4px 12px; flex: 0 1 auto; min-width: 280px; max-width: 400px; justify-content: flex-end; }
 .right select {
   width: auto; max-width: 200px;
@@ -878,6 +884,30 @@ tr.link:hover { background: var(--hover, rgba(255,255,255,0.06)); }
 }
 .np-cover img { width: 100%; height: 100%; object-fit: cover; }
 .np-cover.radio { color: var(--accent-ink); }
+/* #214 : la pochette du panneau « Lecture en cours » est activable (plein écran zen) */
+.np-cover[role="button"] { cursor: zoom-in; }
+.np-cover[role="button"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+/* #214 : vue plein écran de la pochette (double-clic sur la cover, Échap/clic pour quitter) */
+.zen {
+  position: fixed; inset: 0; z-index: 90;
+  background: rgba(0, 0, 0, 0.92);
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 18px; padding: 24px; cursor: zoom-out;
+}
+.zen:focus-visible { outline: none; }
+.zen .zen-cover {
+  width: min(70vh, 86vw); aspect-ratio: 1; border-radius: 16px; overflow: hidden;
+  background: var(--surface-high); display: flex; align-items: center; justify-content: center;
+  box-shadow: var(--shadow-modal); flex-shrink: 0;
+}
+.zen .zen-cover img { width: 100%; height: 100%; object-fit: cover; }
+.zen .zen-meta { text-align: center; min-width: 0; max-width: 86vw; }
+.zen .zen-title { font-size: 22px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zen .zen-artist { color: var(--text-dim); font-size: 16px; margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zen .zen-album { color: var(--text-dim); font-size: 13px; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zen .zen-seek { width: min(560px, 80vw); }
+.zen .zen-seek input[type="range"] { width: 100%; }
 /* #169 : état sans pochette = dégradé accent + icône, plus d'espace mort */
 .np-cover.nocover {
   background: linear-gradient(135deg, var(--accent) 0%, color-mix(in srgb, var(--accent) 40%, var(--surface-high)) 100%);

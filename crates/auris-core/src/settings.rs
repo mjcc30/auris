@@ -203,6 +203,9 @@ pub struct AppearanceSettings {
     pub theme_settings: std::collections::BTreeMap<String, String>,
     /// Text size level (#178): one of [`TEXT_SCALE_LEVELS`].
     pub text_scale: String,
+    /// Calm player (#214): the player bar auto-hides its chrome after a few
+    /// seconds of inactivity while playing (keeps volume + play/pause + title).
+    pub calm_player: bool,
 }
 
 impl Default for AppearanceSettings {
@@ -214,6 +217,7 @@ impl Default for AppearanceSettings {
             background: None,
             theme_settings: std::collections::BTreeMap::new(),
             text_scale: "default".into(),
+            calm_player: true,
         }
     }
 }

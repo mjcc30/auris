@@ -4,11 +4,34 @@ import { Icon } from "../Icon";
 import { t } from "../i18n";
 import { fmtFormat, liveOverride, nextRepeatMode } from "../player";
 
-export function PlayerBar({ state, devices, act, say, alarms, refreshDevices, npOpen, onToggleNp, onToggleDisplay, onOpenSignalPath }: { state: PlayerState | null; devices: AudioDevice[]; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void; alarms: AlarmsInfo | null; refreshDevices: () => Promise<void>; npOpen: boolean; onToggleNp: () => void; onToggleDisplay: () => void; onOpenSignalPath: () => void }) {
+export function PlayerBar({ state, devices, act, say, alarms, refreshDevices, npOpen, calm = true, onToggleNp, onToggleDisplay, onOpenSignalPath }: { state: PlayerState | null; devices: AudioDevice[]; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void; alarms: AlarmsInfo | null; refreshDevices: () => Promise<void>; npOpen: boolean; calm?: boolean; onToggleNp: () => void; onToggleDisplay: () => void; onOpenSignalPath: () => void }) {
   const playing = state?.status === "playing";
   const [menuOpen, setMenuOpen] = useState(false);
   // #171 : menu « ⋯ » qui regroupe affichage / sortie / signal path / partage / périphérique
   const [moreOpen, setMoreOpen] = useState(false);
+  // #214 : mode « Calme » — pendant la lecture, la barre se réduit (classe `calm`)
+  // après 5 s sans activité souris/clavier ; tout mouvement la restaure. Un keydown
+  // réveille aussi la barre, donc la navigation clavier ne reste jamais piégée.
+  const [calmHidden, setCalmHidden] = useState(false);
+  useEffect(() => {
+    if (!calm || !playing) { setCalmHidden(false); return; }
+    let timer: number | undefined;
+    const wake = () => {
+      setCalmHidden(false);
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setCalmHidden(true), 5000);
+    };
+    wake();
+    window.addEventListener("mousemove", wake);
+    window.addEventListener("pointerdown", wake);
+    window.addEventListener("keydown", wake);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("mousemove", wake);
+      window.removeEventListener("pointerdown", wake);
+      window.removeEventListener("keydown", wake);
+    };
+  }, [calm, playing]);
   const cur = state?.current;
   const pos = state?.position_secs ?? 0;
   const dur = state?.duration_secs ?? cur?.duration_secs ?? 0;
@@ -31,7 +54,7 @@ export function PlayerBar({ state, devices, act, say, alarms, refreshDevices, np
   }, [live, recording]);
   const recUrl = live && cur && /^https?:\/\//.test(cur.uri) ? cur.uri : null;
   return (
-    <footer className="player">
+    <footer className={`player${calmHidden ? " calm" : ""}`}>
       <div className="now">
         {cur ? (<><div className={`cover ${npOpen ? "active" : ""}`} role="button" tabIndex={0} aria-label={npOpen ? t("Fermer le panneau lecture en cours") : t("Pochette / Infos / Paroles de la lecture en cours")} title={npOpen ? t("Fermer le panneau lecture en cours") : t("Pochette / Infos / Paroles de la lecture en cours")} onClick={onToggleNp} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onToggleNp(); } }}>
 {cur.has_cover ? <img src={api.coverUrl(cur.id)} alt="" /> : <Icon name={live ? "radio" : "note"} size={22} />}</div>
