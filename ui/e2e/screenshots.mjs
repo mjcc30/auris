@@ -1,0 +1,126 @@
+// Screenshots des vues clés de l'UI pour les PR visuelles (#322).
+// Réutilise le backend mock des e2e (e2e/mock-server.mjs) : aucune source audio,
+// aucun binaire Rust requis. Les PNG produits sont poussés sur la branche
+// `pr-screenshots` par .github/workflows/pr-screenshots.yml, qui commente la PR
+// avec les images (liens raw.githubusercontent.com).
+//
+// Usage : node ui/e2e/screenshots.mjs --out /tmp/pr-shots [--port 4173]
+// Les noms de fichiers produits DOIVENT rester synchronisés avec la liste `views`
+// du job `comment` dans .github/workflows/pr-screenshots.yml.
+
+import { spawn } from "node:child_process";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { chromium } from "@playwright/test";
+
+const args = process.argv.slice(2);
+function argValue(flag, fallback) {
+  const i = args.indexOf(flag);
+  return i >= 0 ? args[i + 1] : fallback;
+}
+const OUT = argValue("--out", "/tmp/pr-shots");
+const PORT = Number(argValue("--port", "4173"));
+const BASE = `http://127.0.0.1:${PORT}`;
+
+// Jeu de sources représentatif : une OK locale, un NAS HS, un cloud OK non
+// connecté (OAuth), un cloud HS (binaire manquant) — comme les captures réelles.
+const SOURCES = [
+  { id: "mock-local", name: "Ma musique (PC)", enabled: true, kind: "local" },
+  { id: "mock-nas", name: "musique", enabled: true, kind: "smb", host: "192.168.50.129", path: "musique" },
+  { id: "mock-deezer", name: "Deezer extraits 30s", enabled: true, kind: "deezer" },
+  { id: "mock-tidal", name: "tidal", enabled: true, kind: "tidal", host: "192.168.50.129" },
+  { id: "mock-youtube", name: "youtube", enabled: true, kind: "youtube" },
+];
+const HEALTH = {
+  "mock-local": { source_id: "mock-local", ok: true, latency_ms: 4, bytes_read: 0, detail: "", checked_at: 0 },
+  "mock-nas": { source_id: "mock-nas", ok: false, latency_ms: null, bytes_read: null, detail: "hôte injoignable 192.168.50.129:445", checked_at: 0 },
+  "mock-deezer": { source_id: "mock-deezer", ok: true, latency_ms: 112, bytes_read: 0, detail: "", checked_at: 0 },
+  "mock-tidal": { source_id: "mock-tidal", ok: true, latency_ms: 98, bytes_read: 0, detail: "", checked_at: 0 },
+  "mock-youtube": { source_id: "mock-youtube", ok: false, latency_ms: null, bytes_read: null, detail: "binaire yt-dlp introuvable", checked_at: 0 },
+};
+
+async function post(path, body) {
+  const res = await fetch(`${BASE}${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body ?? {}),
+  });
+  if (!res.ok) throw new Error(`POST ${path} -> ${res.status}`);
+}
+
+async function waitServer(timeoutMs = 20000) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    try {
+      const res = await fetch(`${BASE}/api/state`);
+      if (res.ok) return;
+    } catch { /* serveur pas encore prêt */ }
+    if (Date.now() > deadline) throw new Error("mock-server indisponible");
+    await new Promise((r) => setTimeout(r, 250));
+  }
+}
+
+const server = spawn(process.execPath, [fileURLToPath(new URL("./mock-server.mjs", import.meta.url))], {
+  env: { ...process.env, PORT: String(PORT) },
+  stdio: ["ignore", "pipe", "inherit"],
+});
+server.stdout.on("data", () => {});
+
+let browser;
+try {
+  await waitServer();
+  await post("/api/__test/reset");
+  await post("/api/__test/mock-sources", { sources: SOURCES, health: HEALTH });
+
+  await mkdir(OUT, { recursive: true });
+  browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
+
+  const shot = async (name) => {
+    await page.waitForTimeout(500); // laisser les animations/WS se stabiliser
+    const file = join(OUT, `${name}.png`);
+    await page.screenshot({ path: file });
+    console.log(`screenshot: ${file}`);
+  };
+  const openNav = async (label, title) => {
+    await page.locator(".nav-item", { hasText: label }).first().click();
+    await page.locator(".topbar-title").first().waitFor({ state: "visible" });
+    if (title) await page.waitForTimeout(400);
+  };
+
+  // 1. Accueil (rangée « Vos sources » + titres récents)
+  await page.goto(BASE + "/", { waitUntil: "networkidle" });
+  await shot("home");
+
+  // 2. Parcourir — racine « Toutes les sources »
+  await openNav("Parcourir");
+  await shot("browse");
+
+  // 3. Parcourir — drill-down dans une source cloud
+  await page.locator(".content .grid .card", { hasText: "Deezer" }).first().click();
+  await page.waitForTimeout(800);
+  await shot("browse-source");
+
+  // 4. Sources (cartes + pastilles de santé + OAuth)
+  await openNav("Sources");
+  await shot("sources");
+
+  // 5. File d'attente
+  await openNav("File d'attente");
+  await shot("queue");
+
+  // 6. Radios
+  await openNav("Radios");
+  await shot("radios");
+
+  // 7. Réglages — section Système dépliée (version/build/mise à jour)
+  await openNav("Réglages");
+  await page.locator(".set-group", { hasText: "Système" }).locator(".set-group-head").first().click();
+  await page.waitForTimeout(400);
+  await shot("settings");
+} finally {
+  if (browser) await browser.close();
+  server.kill("SIGTERM");
+}
