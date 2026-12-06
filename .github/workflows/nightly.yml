@@ -122,3 +122,15 @@ jobs:
             Build nightly automatique de `main` (binaires seuls, sans paquets .deb/.rpm/.flatpak).
             Canal « nightly » d'Auris avant la v1.0.0 — activer avec `update_channel = "nightly"` dans config.toml.
           files: artifacts/*
+      - name: Re-épingle le paquet nix sur le canal nightly
+        run: |
+          python3 packaging/nix/update-nix.py nightly
+          if git diff --quiet -- packaging/nix/flake.nix; then
+            echo "flake.nix déjà à jour"
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add packaging/nix/flake.nix
+            git commit -m "chore(packaging): nix — sha256 du canal nightly"
+            git push origin HEAD:main
+          fi

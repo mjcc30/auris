@@ -2,8 +2,11 @@
 """Met à jour packaging/nix/flake.nix pour une release donnée.
 
 Usage : python3 packaging/nix/update-nix.py v0.8.0
-Réécrit `version = "..."` et les sha256 des trois assets (x86_64-linux,
-aarch64-linux, aarch64-darwin) en les téléchargeant.
+        python3 packaging/nix/update-nix.py nightly   (prerelease roulante, pre-v1.0.0)
+        python3 packaging/nix/update-nix.py latest
+Réécrit `version = "..."`, `tag = "..."` et les sha256 des trois assets
+(x86_64-linux, aarch64-linux, aarch64-darwin) en les téléchargeant.
+Pour `nightly`, la version du paquet est lue dans crates/auris/Cargo.toml.
 """
 import hashlib
 import re
@@ -30,6 +33,15 @@ def sha256_of(url: str) -> str:
     return h.hexdigest()
 
 
+def workspace_version() -> str:
+    """Version du paquet lue dans crates/auris/Cargo.toml ([package] version)."""
+    toml = open("crates/auris/Cargo.toml", encoding="utf-8").read()
+    m = re.search(r'^\[package\][^\[]*?^version = "([^"]+)"', toml, flags=re.M | re.S)
+    if not m:
+        raise SystemExit("version introuvable dans crates/auris/Cargo.toml")
+    return m.group(1)
+
+
 def main() -> int:
     tag = sys.argv[1] if len(sys.argv) > 1 else "latest"
     if tag == "latest":
@@ -40,10 +52,11 @@ def main() -> int:
             headers={"User-Agent": "auris-packaging"},
         )
         tag = json.load(urllib.request.urlopen(req))["tag_name"]
-    version = tag.lstrip("v")
+    version = workspace_version() if tag == "nightly" else tag.lstrip("v")
 
     src = open(FLAKE, encoding="utf-8").read()
     src = re.sub(r'^  version = "[^"]+";', f'  version = "{version}";', src, count=1, flags=re.M)
+    src = re.sub(r'^  tag = "[^"]+";', f'  tag = "{tag}";', src, count=1, flags=re.M)
     for system, fname in ASSETS.items():
         url = f"https://github.com/{REPO}/releases/download/{tag}/{fname}"
         sha = sha256_of(url)
@@ -57,7 +70,7 @@ def main() -> int:
             return 1
         print(f"{system}: {fname} sha256={sha}")
     open(FLAKE, "w", encoding="utf-8").write(src)
-    print(f"{FLAKE}: version={version}")
+    print(f"{FLAKE}: version={version} tag={tag}")
     return 0
 
 
