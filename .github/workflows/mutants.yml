@@ -155,11 +155,10 @@ jobs:
           ec=$?
           set -e
           # exit 2 = mutants survivants, exit 3 = timeouts (environnement CI,
-          # ex. tests reseau SSDP) : attendus, c'est le ratchet qui tranche
+          # ex. tests reseau SSDP) : attendus, chaque leg upload son rapport
+          # et c'est le job `ratchet` qui tranche sur les shards fusionnes
           # (les timeouts comptent en "other" et n'entrent pas dans le score).
           if [ $ec -ne 0 ] && [ $ec -ne 2 ] && [ $ec -ne 3 ]; then exit $ec; fi
-      - name: ratchet score de mutation (#258)
-        run: python3 tools/mutants-ratchet.py --out mutants.out
       - name: upload rapport mutants
         if: always()
         uses: actions/upload-artifact@v4
@@ -167,6 +166,35 @@ jobs:
           name: mutants-report-scoped-${{ matrix.crate }}-${{ matrix.shard }}
           path: mutants.out
           retention-days: 14
+
+  ratchet:
+    name: ratchet score de mutation, shards fusionnes (#258)
+    needs: [scope, scoped]
+    if: needs.scope.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: mutants-report-scoped-*
+          path: reports
+      - name: ratchet score de mutation (#258)
+        run: |
+          set -euo pipefail
+          ARGS=""
+          for d in reports/mutants-report-scoped-*/; do
+            [ -f "$d/outcomes.json" ] && ARGS="$ARGS --out $d"
+          done
+          if [ -z "$ARGS" ]; then
+            for d in reports/mutants-report-scoped-*/mutants.out/; do
+              [ -f "$d/outcomes.json" ] && ARGS="$ARGS --out $d"
+            done
+          fi
+          echo "ratchet sur:$ARGS"
+          python3 tools/mutants-ratchet.py $ARGS
 
   full:
     name: cargo-mutants (${{ matrix.crate }} ${{ matrix.shard }}/${{ matrix.shards }})
@@ -219,11 +247,10 @@ jobs:
           ec=$?
           set -e
           # exit 2 = mutants survivants, exit 3 = timeouts (environnement CI,
-          # ex. tests reseau SSDP) : attendus, c'est le ratchet qui tranche
+          # ex. tests reseau SSDP) : attendus, chaque leg upload son rapport
+          # et c'est le job `ratchet` qui tranche sur les shards fusionnes
           # (les timeouts comptent en "other" et n'entrent pas dans le score).
           if [ $ec -ne 0 ] && [ $ec -ne 2 ] && [ $ec -ne 3 ]; then exit $ec; fi
-      - name: ratchet score de mutation (#258)
-        run: python3 tools/mutants-ratchet.py --out mutants.out
       - name: upload rapport mutants
         if: always()
         uses: actions/upload-artifact@v4
@@ -231,3 +258,32 @@ jobs:
           name: mutants-report-${{ matrix.crate }}-${{ matrix.shard }}
           path: mutants.out
           retention-days: 14
+
+  ratchet-full:
+    name: ratchet score de mutation, run complet fusionne (#258)
+    needs: [full]
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.full == 'true')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: mutants-report-*
+          path: reports
+      - name: ratchet score de mutation (#258)
+        run: |
+          set -euo pipefail
+          ARGS=""
+          for d in reports/mutants-report-*/; do
+            [ -f "$d/outcomes.json" ] && ARGS="$ARGS --out $d"
+          done
+          if [ -z "$ARGS" ]; then
+            for d in reports/mutants-report-*/mutants.out/; do
+              [ -f "$d/outcomes.json" ] && ARGS="$ARGS --out $d"
+            done
+          fi
+          echo "ratchet sur:$ARGS"
+          python3 tools/mutants-ratchet.py $ARGS --full
