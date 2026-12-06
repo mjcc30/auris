@@ -561,5 +561,12 @@
   "Plus d'options (affichage, sortie, signal path, partage…)": "Plus d'options (affichage, sortie, signal path, partage…)",
   "Options de lecture": "Options de lecture",
   "Affichage plein écran": "Affichage plein écran",
-  "Partager la piste en cours": "Partager la piste en cours"
+  "Partager la piste en cours": "Partager la piste en cours",
+  "Accessibilité": "Accessibility",
+  "Taille du texte": "Text size",
+  "Taille du texte de l'interface, de Petit à Plus grand — appliquée via la variable CSS --text-scale sur <html>": "Interface text size, from Small to Extra large — applied via the --text-scale CSS variable on <html>",
+  "Petit": "Small",
+  "Par défaut": "Default",
+  "Grand": "Large",
+  "Plus grand": "Extra large"
 }

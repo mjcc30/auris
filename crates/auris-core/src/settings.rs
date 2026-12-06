@@ -10,6 +10,10 @@ use serde::{Deserialize, Serialize};
 /// `<data-dir>/themes/`).
 pub const BUILTIN_THEMES: &[&str] = &["dark", "light", "system"];
 
+/// Text size levels (#178, Nova parity): applied by the UI as the CSS
+/// variable `--text-scale` on `<html>`.
+pub const TEXT_SCALE_LEVELS: &[&str] = &["small", "default", "large", "xlarge"];
+
 /// Built-in languages (packs embedded in the UI); any other ISO
 /// language (`xx` / `xx-YY`) can be provided by a community pack
 /// `<data-dir>/locales/{lang}.json`.
@@ -197,6 +201,8 @@ pub struct AppearanceSettings {
     /// declared by the active theme pack schema (`<data-dir>/themes/{id}.json`).
     #[serde(default)]
     pub theme_settings: std::collections::BTreeMap<String, String>,
+    /// Text size level (#178): one of [`TEXT_SCALE_LEVELS`].
+    pub text_scale: String,
 }
 
 impl Default for AppearanceSettings {
@@ -207,6 +213,7 @@ impl Default for AppearanceSettings {
             accent: "#1ED760".into(),
             background: None,
             theme_settings: std::collections::BTreeMap::new(),
+            text_scale: "default".into(),
         }
     }
 }
@@ -632,6 +639,14 @@ impl Settings {
         if !lang_ok {
             return Err(format!(
                 "language doit être un code ISO `xx` ou `xx-YY` (reçu: `{lang}`)"
+            ));
+        }
+        // text_scale (#178): one of TEXT_SCALE_LEVELS
+        let ts = self.appearance.text_scale.trim();
+        if !TEXT_SCALE_LEVELS.contains(&ts) {
+            return Err(format!(
+                "text_scale doit être l'un de {} (reçu: `{ts}`)",
+                TEXT_SCALE_LEVELS.join(" / ")
             ));
         }
         // per-theme settings (#155): bounded keys/values

@@ -816,6 +816,8 @@ export interface AppearanceSettings {
   background: string | null;
   /** Réglages du thème actif (#155) : clé -> valeur, schéma déclaré par le pack `{id}.json`. */
   theme_settings: Record<string, string>;
+  /** Taille du texte (#178) : "small" | "default" | "large" | "xlarge" -> `--text-scale` sur `<html>`. */
+  text_scale: string;
 }
 
 export interface PackEntry {

@@ -84,3 +84,69 @@ test.describe("audit a11y axe-core — écrans principaux (#216)", () => {
     await expectA11yClean(page, "Accueil (classipod)");
   });
 });
+
+// #178 — taille du texte réglable (--text-scale sur <html>), cibles tactiles
+// >= 56x56 px sur la barre de lecture et les tuiles, aria-live="polite" sur le
+// titre du morceau en cours (annonce vocale au changement de morceau).
+
+test.describe("#178 — taille du texte, cibles 56 px, aria-live", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.request.post("/api/__test/reset");
+    await page.goto("/");
+    await expect(page.locator("footer.player .meta .title")).toContainText("Morceau Un");
+  });
+
+  test("annonce vocale : aria-live=polite sur le titre du morceau en cours", async ({ page }) => {
+    await expect(page.locator("footer.player .meta .title")).toHaveAttribute("aria-live", "polite");
+  });
+
+  test("cibles de la barre de lecture >= 56x56 px (viewport 1600x900)", async ({ page }) => {
+    for (const sel of ["footer.player .controls button", "footer.player .icon-btn-out"]) {
+      const btns = await page.locator(sel).all();
+      expect(btns.length).toBeGreaterThan(0);
+      for (const b of btns) {
+        const bb = await b.boundingBox();
+        expect(bb, `${sel} : boîte engageante`).not.toBeNull();
+        expect(bb!.width, `${sel} largeur`).toBeGreaterThanOrEqual(56);
+        expect(bb!.height, `${sel} hauteur`).toBeGreaterThanOrEqual(56);
+      }
+    }
+  });
+
+  test("tuiles « Lire sur… » >= 56x56 px", async ({ page }) => {
+    await page.locator('footer.player button[aria-label*="Plus d\'options"]').click();
+    await page.locator(".more-item", { hasText: "Lire sur…" }).click();
+    const tiles = await page.locator(".out-tile").all();
+    expect(tiles.length).toBeGreaterThan(0);
+    for (const tile of tiles) {
+      const bb = await tile.boundingBox();
+      expect(bb, "tuile : boîte engageante").not.toBeNull();
+      expect(bb!.width, "tuile largeur").toBeGreaterThanOrEqual(56);
+      expect(bb!.height, "tuile hauteur").toBeGreaterThanOrEqual(56);
+    }
+  });
+
+  test("réglage « Taille du texte » : select -> PUT /api/settings -> --text-scale sur <html>, persistant au rechargement", async ({ page }) => {
+    await page.locator(".nav-item", { hasText: "Réglages" }).click();
+    await expect(page.locator(".topbar-title")).toContainText("Réglages");
+    await page.locator(".set-group-head", { hasText: "Accessibilité" }).click();
+    const sel = page.getByLabel("Taille du texte");
+    await expect(sel).toBeVisible();
+    await expect(sel).toHaveValue("default");
+    await sel.selectOption("xlarge");
+    // appliqué immédiatement sur <html> (--text-scale + zoom calculé)
+    await expect.poll(() => page.evaluate(() => document.documentElement.style.getPropertyValue("--text-scale"))).toBe("1.3");
+    await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).zoom)).toBe("1.3");
+    // persisté côté serveur
+    await expect.poll(async () => (await (await page.request.get("/api/settings")).json()).appearance.text_scale).toBe("xlarge");
+    // persistant au rechargement
+    await page.reload();
+    await expect(page.locator("footer.player .meta .title")).toContainText("Morceau Un");
+    await expect.poll(() => page.evaluate(() => document.documentElement.style.getPropertyValue("--text-scale"))).toBe("1.3");
+    // retour à la taille par défaut via l'UI
+    await page.locator(".nav-item", { hasText: "Réglages" }).click();
+    await page.locator(".set-group-head", { hasText: "Accessibilité" }).click();
+    await page.getByLabel("Taille du texte").selectOption("default");
+    await expect.poll(() => page.evaluate(() => document.documentElement.style.getPropertyValue("--text-scale"))).toBe("1");
+  });
+});
