@@ -1165,6 +1165,13 @@ export const api = {
     req<SourceHealth>(`/api/sources/${encodeURIComponent(id)}/probe`, post({})),
   moveSource: (id: string, dir: number) =>
     req<{ id: string; order: string[] }>(`/api/sources/${encodeURIComponent(id)}/move`, post({ dir })),
+  /** Démarre le flux OAuth PKCE d'une source (Tidal #290) : renvoie l'URL d'autorisation à ouvrir. */
+  oauthStart: (id: string) =>
+    req<{ authorize_url: string; redirect_uri: string; port: number }>(`/api/sources/${encodeURIComponent(id)}/oauth/start`, post({})),
+  oauthStatus: (id: string) =>
+    req<{ connected: boolean; expiresAt: number | null; expired: boolean | null; pending: boolean }>(`/api/sources/${encodeURIComponent(id)}/oauth/status`),
+  oauthLogout: (id: string) =>
+    req<{ connected: boolean }>(`/api/sources/${encodeURIComponent(id)}/oauth/logout`, post({})),
   browse: (uri: string) => req<BrowseEntry[]>(`/api/browse?uri=${encodeURIComponent(uri)}`),
   radios: () => cached<RadioList>("radios", 15000, () => req<RadioList>("/api/radios")),
   multiroomState: () => req<MultiroomState>("/api/multiroom/state"),

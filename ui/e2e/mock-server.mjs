@@ -87,6 +87,8 @@ function initialState() {
 let state = initialState();
 let mockSources = [];
 let mockHealth = [];
+// Sessions OAuth simulées (#290) : une source passe « connectée » après /oauth/start.
+let mockOauth = new Set();
 // Épingles (#70/#174) + playlists de démo pour /api/pins/resolved.
 let mockPins = { albums: [], playlists: [], radios: [] };
 let mockPlaylists = [];
@@ -459,6 +461,19 @@ async function handleApi(req, res, url) {
   if (req.method === "POST" && path.startsWith("/api/sources/") && path.endsWith("/move")) {
     return send(200, { id: path.split("/")[3], order: [] });
   }
+  if (req.method === "POST" && path.startsWith("/api/sources/") && path.endsWith("/oauth/start")) {
+    const id = decodeURIComponent(path.split("/")[3]);
+    mockOauth.add(id);
+    return send(200, { authorize_url: `https://login.tidal.com/authorize?client_id=mock&redirect_uri=${encodeURIComponent("http://127.0.0.1:4242/callback")}&response_type=code`, redirect_uri: "http://127.0.0.1:4242/callback", port: 4242 });
+  }
+  if (req.method === "GET" && path.startsWith("/api/sources/") && path.endsWith("/oauth/status")) {
+    const id = decodeURIComponent(path.split("/")[3]);
+    return send(200, { connected: mockOauth.has(id), expiresAt: null, expired: false, pending: false });
+  }
+  if (req.method === "POST" && path.startsWith("/api/sources/") && path.endsWith("/oauth/logout")) {
+    mockOauth.delete(decodeURIComponent(path.split("/")[3]));
+    return send(200, { connected: false });
+  }
   // hooks réservés aux tests e2e
   if (req.method === "POST" && path === "/api/system/update") {
     // #199 : le mock n'a jamais de mise à jour disponible
@@ -469,7 +484,7 @@ async function handleApi(req, res, url) {
     ytdlp = { installed: true, version: "2026.01.01", path: "/data/auris/bin/yt-dlp", source: "data", managed_path: "/data/auris/bin/yt-dlp" };
     return send(200, { installed: true, version: "2026.01.01", path: "/data/auris/bin/yt-dlp", asset: "yt-dlp", release: "2026.01.01" });
   }
-  if (req.method === "POST" && path === "/api/__test/reset") { state = initialState(); rec = { recording: false, url: null, started_at: null, elapsed_secs: 0, current_title: null, bytes_written: 0, files: [], output_dir: null, error: null }; recFiles = recFilesInit(); resetBrowseMock(); flow = { active: false, started_at: null, generated_at: null, count: 0, seed: null }; skips = {}; ytdlp = ytdlpInit(); mockSources = []; mockHealth = []; mockPins = { albums: [], playlists: [], radios: [] }; mockPlaylists = []; broadcast(); return send(200, state); }
+  if (req.method === "POST" && path === "/api/__test/reset") { state = initialState(); rec = { recording: false, url: null, started_at: null, elapsed_secs: 0, current_title: null, bytes_written: 0, files: [], output_dir: null, error: null }; recFiles = recFilesInit(); resetBrowseMock(); flow = { active: false, started_at: null, generated_at: null, count: 0, seed: null }; skips = {}; ytdlp = ytdlpInit(); mockSources = []; mockHealth = []; mockOauth = new Set(); mockPins = { albums: [], playlists: [], radios: [] }; mockPlaylists = []; broadcast(); return send(200, state); }
   if (req.method === "POST" && path === "/api/__test/set-pins") { mockPins = data.pins ?? { albums: [], playlists: [], radios: [] }; mockPlaylists = data.playlists ?? []; broadcast(); return send(200, mockPins); }
   if (req.method === "POST" && path === "/api/pins/toggle") {
     // l'API envoie le kind au singulier ("playlist"), le mock stocke au pluriel

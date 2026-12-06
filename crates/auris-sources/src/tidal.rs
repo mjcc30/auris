@@ -1,13 +1,17 @@
-//! Tidal source (#25) — v1 API (`api.tidal.com/v1`) + session bearer token.
+//! Tidal source (#25) — v1 API (`api.tidal.com/v1`) + OAuth 2.0 redirect flow (#290).
 //!
-//! Authentication: `Authorization: Bearer <token>` (Tidal session JWT,
-//! retrievable from the web player / app). Playback goes through
-//! `GET /tracks/{id}/playbackinfopostpaywall` (param `sessionId` = cookie `sid`)
-//! which returns a **base64 manifest**; when `encryptionKey` is empty (stream
-//! not encrypted, e.g. LOSSLESS/HI_RES_LOSSLESS served in clear), `urls[0]` is
-//! directly readable over HTTP with Range — we hand it to the usual HTTP
-//! seekable reader. Tracks are addressed as `src://<id>/track/<track_id>`
-//! and resolved at playback time.
+//! Authentication: the user signs in through the provider's own page
+//! (authorize URL opened in a browser, e.g. Google sign-in like Volumio);
+//! Auris only receives a loopback redirect, exchanges the code with PKCE
+//! and stores the tokens locally (`<data-dir>/oauth/<id>.json`, 0600).
+//! A legacy manually-entered bearer token is still accepted.
+//! Playback goes through `GET /tracks/{id}/playbackinfopostpaywall` (param
+//! `sessionId` = cookie `sid`) which returns a **base64 manifest**; when
+//! `encryptionKey` is empty (stream not encrypted, e.g. LOSSLESS/
+//! HI_RES_LOSSLESS served in clear), `urls[0]` is directly readable over
+//! HTTP with Range — we hand it to the usual HTTP seekable reader. Tracks
+//! are addressed as `src://<id>/track/<track_id>` and resolved at playback
+//! time.
 
 use async_trait::async_trait;
 use auris_core::{AudioFormat, AurisError, BrowseEntry, Result, Source, SourceKind};
@@ -20,7 +24,9 @@ pub const DEFAULT_API_BASE: &str = "https://api.tidal.com/v1";
 /// Tidal quality requested according to the setting.
 fn playback_quality(quality: &str) -> &'static str {
     match quality.to_lowercase().as_str() {
-        "hires" => "HI_RES_LOSSLESS",
+        "low" => "LOW",
+        "high" => "HIGH",
+        "hires" | "auto" => "HI_RES_LOSSLESS",
         _ => "LOSSLESS",
     }
 }
@@ -28,6 +34,12 @@ fn playback_quality(quality: &str) -> &'static str {
 /// Approximate audio format according to the Tidal quality.
 fn format_for_quality(sound_quality: &str) -> AudioFormat {
     match sound_quality {
+        // LOW / HIGH are AAC (64 / 320 kbps) — decoded to 44,1 kHz PCM.
+        "LOW" | "HIGH" => AudioFormat::Pcm {
+            sample_rate: 44100,
+            bits: 16,
+            channels: 2,
+        },
         "LOSSLESS" => AudioFormat::Pcm {
             sample_rate: 44100,
             bits: 16,
@@ -137,7 +149,13 @@ impl TidalClient {
     }
 
     /// Authenticated GET; 401 = expired token (no re-login possible here).
+    /// Empty token = source not connected yet (#290 OAuth flow pending).
     fn get(&self, path: &str, params: &[(&str, String)]) -> Result<Value> {
+        if self.token.trim().is_empty() {
+            return Err(AurisError::other(
+                "tidal: source non connectée — lancez « Connecter » (flux OAuth, #290)",
+            ));
+        }
         let url = format!("{}{}", self.api_base, path);
         let resp = self
             .http()
@@ -474,12 +492,19 @@ pub struct TidalSource {
 
 impl TidalSource {
     pub fn new(source: Source) -> Result<Self> {
+        Self::new_with_data_dir(source, None)
+    }
+
+    /// `data_dir` enables the OAuth session file (`<data_dir>/oauth/<id>.json`,
+    /// #290) as a token source when the source has no manual token.
+    pub fn new_with_data_dir(source: Source, data_dir: Option<&std::path::Path>) -> Result<Self> {
         let (token, session_id, quality, api_base) = match &source.kind {
             SourceKind::Tidal {
                 token,
                 session_id,
                 quality,
                 api_base,
+                ..
             } => (
                 token.clone(),
                 session_id.clone(),
@@ -488,11 +513,20 @@ impl TidalSource {
             ),
             _ => return Err(AurisError::other("source non tidal")),
         };
-        if token.trim().is_empty() {
-            return Err(AurisError::other(
-                "source Tidal: renseignez le token bearer de session",
-            ));
-        }
+        // Token resolution order (#290): manual token in the config (legacy),
+        // then the local OAuth session file. Empty token = degraded mode:
+        // the source builds fine, API calls return a clear "not connected" error.
+        let token = match token.filter(|t| !t.trim().is_empty()) {
+            Some(t) => t,
+            None => match data_dir {
+                Some(dir) => crate::oauth::session_path(dir, &source.id)
+                    .ok()
+                    .and_then(|p| crate::oauth::load_session(&p).ok())
+                    .map(|s| s.access_token)
+                    .unwrap_or_default(),
+                None => String::new(),
+            },
+        };
         let client = TidalClient::new(
             api_base.as_deref().unwrap_or(DEFAULT_API_BASE),
             &token,
@@ -605,9 +639,20 @@ mod tests {
     #[test]
     fn quality_mapping() {
         assert_eq!(playback_quality("hires"), "HI_RES_LOSSLESS");
+        assert_eq!(playback_quality("auto"), "HI_RES_LOSSLESS");
         assert_eq!(playback_quality("lossless"), "LOSSLESS");
+        assert_eq!(playback_quality("low"), "LOW");
+        assert_eq!(playback_quality("high"), "HIGH");
         assert_eq!(playback_quality(""), "LOSSLESS");
         match format_for_quality("LOSSLESS") {
+            AudioFormat::Pcm {
+                sample_rate, bits, ..
+            } => {
+                assert_eq!((sample_rate, bits), (44100, 16));
+            }
+            _ => panic!(),
+        }
+        match format_for_quality("LOW") {
             AudioFormat::Pcm {
                 sample_rate, bits, ..
             } => {

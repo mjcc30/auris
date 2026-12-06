@@ -290,20 +290,32 @@ pub enum SourceKind {
         #[serde(default)]
         api_base: Option<String>,
     },
-    /// Tidal (v1 API + personal session bearer token) — #25.
+    /// Tidal (v1 API + OAuth redirect flow) — #25/#290.
     Tidal {
-        /// Tidal session bearer token (JWT from the web player / app).
-        token: String,
-        /// Session id (cookie `sid`) — required by `playbackinfopostpaywall`.
+        /// Bearer token — legacy manual entry; the OAuth flow (#290) stores
+        /// the session in `<data-dir>/oauth/<id>.json` instead (never in git).
+        #[serde(default)]
+        token: Option<String>,
+        /// Legacy manual login (cookie `sid`) — unused by the OAuth flow (#290).
         #[serde(default)]
         session_id: Option<String>,
-        /// Requested quality: "lossless" (16-bit / 44.1 kHz) or
-        /// "hires" (HI_RES_LOSSLESS: 24-bit FLAC, MQA…).
+        /// Requested quality: "low" (AAC 64), "high" (AAC 320), "lossless"
+        /// (16-bit / 44.1 kHz), "hires" (HI_RES_LOSSLESS: 24-bit FLAC, MQA…)
+        /// or "auto" (best available, HI_RES_LOSSLESS).
         #[serde(default = "default_tidal_quality")]
         quality: String,
+        /// Public web-player client_id for the OAuth redirect flow (#290).
+        #[serde(default)]
+        client_id: Option<String>,
         /// API base (optional override, e.g. test mirror).
         #[serde(default)]
         api_base: Option<String>,
+        /// OAuth authorization server base (optional override, e.g. test mirror).
+        #[serde(default)]
+        auth_base: Option<String>,
+        /// OAuth token endpoint (optional override, e.g. test mirror).
+        #[serde(default)]
+        token_url: Option<String>,
     },
     /// Internet Archive (archive.org) — free audio catalogue, no account needed — #84.
     Archive,
