@@ -842,10 +842,34 @@ pub struct UpdateInfo {
     /// Active update channel: "stable" (v* tags) or "nightly" (#201).
     #[serde(default = "default_channel")]
     pub channel: String,
+    /// Error message of the last check, when it failed (#309): the UI shows
+    /// it instead of rendering an empty version as "vundefined".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 fn default_channel() -> String {
     "stable".to_string()
+}
+
+impl UpdateInfo {
+    /// Well-formed info for a failed check (#309): empty latest version,
+    /// `update_available` false, `error` set — always safe to serialize.
+    pub fn errored(
+        current_version: impl Into<String>,
+        channel: impl Into<String>,
+        error: impl Into<String>,
+    ) -> Self {
+        UpdateInfo {
+            current_version: current_version.into(),
+            latest_version: String::new(),
+            update_available: false,
+            release_url: None,
+            checked_at: chrono::Utc::now().timestamp(),
+            channel: channel.into(),
+            error: Some(error.into()),
+        }
+    }
 }
 
 /// Description of an audio output device (DAC).

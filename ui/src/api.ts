@@ -707,6 +707,8 @@ export interface UpdateInfo {
   checked_at: number;
   /** Canal de mise à jour actif : « stable » (tags v*) ou « nightly » (#201). */
   channel?: string;
+  /** Message d'erreur de la dernière vérification, si elle a échoué (#309). */
+  error?: string | null;
 }
 
 /** Réponse de POST /api/system/update (#199). */
@@ -1386,6 +1388,11 @@ export const api = {
   system: () => req<SystemInfo>("/api/system/info"),
   updateCheck: () => req<UpdateInfo>("/api/system/update"),
   updateInstall: () => req<UpdateInstallResult>("/api/system/update", post({})),
+  /** #309 : change le canal de mise à jour (persisté dans config.toml). */
+  updateSetChannel: (channel: string) =>
+    req<{ ok: boolean; channel: string }>("/api/system/update/channel", post({ channel })),
+  /** #309 : redémarre le service Auris après une install. */
+  updateRestart: () => req<{ ok: boolean; message: string }>("/api/system/update/restart", post({})),
   ytdlpStatus: () => req<YtdlpStatus>("/api/ytdlp/status"),
   ytdlpInstall: () => req<YtdlpInstallResult>("/api/ytdlp/install", post({})),
   settings: () => req<Settings>("/api/settings"),

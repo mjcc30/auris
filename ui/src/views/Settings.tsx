@@ -174,6 +174,8 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, se
 
   // Mise à jour Auris (#199) + binaire yt-dlp (#200).
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
+  // #309 : une install a réussi -> proposer « Redémarrer Auris »
+  const [needsRestart, setNeedsRestart] = useState(false);
   const [ytdlp, setYtdlp] = useState<YtdlpStatus | null>(null);
   const loadUpdate = useCallback(() => { api.updateCheck().then(setUpdate).catch(() => {}); }, []);
   const loadYtdlp = useCallback(() => { api.ytdlpStatus().then(setYtdlp).catch(() => {}); }, []);
@@ -283,9 +285,31 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, se
     setBusy("update-install");
     try {
       const r = await api.updateInstall();
-      if (r.updated) say(t("Mise à jour {v} installée — redémarrez Auris pour l'appliquer", { v: r.info?.latest_version ?? "" }));
-      else say(r.error ?? t("Mise à jour indisponible"));
+      if (r.updated) {
+        say(t("Mise à jour {v} installée — redémarrez Auris pour l'appliquer", { v: r.info?.latest_version ?? "" }));
+        setNeedsRestart(true);
+      } else say(r.error ?? t("Mise à jour indisponible"));
       loadUpdate();
+    } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(""); }
+  };
+  // #309 : sélecteur de canal stable/nightly + redémarrage après install.
+  const setChannel = async (ch: string) => {
+    setBusy("update-channel");
+    try {
+      await api.updateSetChannel(ch);
+      setNeedsRestart(false);
+      setUpdate(null);
+      await loadUpdate();
+    } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(""); }
+  };
+  const restartAuris = async () => {
+    setBusy("update-restart");
+    try {
+      const r = await api.updateRestart();
+      say(r.message ?? (r.ok ? t("Auris redémarré") : t("Redémarrage impossible")));
+      if (r.ok) setNeedsRestart(false);
     } catch (e) { say(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(""); }
   };
@@ -788,16 +812,32 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, se
         show("Mise à jour", "Vérifier et installer la dernière version d'Auris") && (
           <SetRow key="update" label="Mise à jour"
             desc={update
-              ? `${update.update_available
-                ? `v${update.latest_version} disponible (installée : v${update.current_version})`
-                : `À jour — v${update.current_version} (dernière : v${update.latest_version})`} · canal ${update.channel ?? "stable"}`
-              : "vérification…"}>
+              ? update.error
+                ? t("Vérification impossible : {err}", { err: update.error })
+                : `${update.update_available
+                    ? `v${update.latest_version || "?"} disponible (installée : v${update.current_version || "?"})`
+                    : `À jour — v${update.current_version || "?"} (dernière : v${update.latest_version || "?"})`} · canal ${update.channel ?? "stable"}`
+              : t("vérification…")}>
+            <select
+              aria-label={t("Canal de mise à jour")}
+              value={update?.channel ?? "stable"}
+              disabled={busy === "update-channel"}
+              onChange={(e) => setChannel(e.target.value)}
+            >
+              <option value="stable">stable</option>
+              <option value="nightly">nightly</option>
+            </select>
             <button className="btn ghost sm" disabled={busy === "update-check"} onClick={checkUpdate}>
               <Icon name="refresh" size={16} /> {busy === "update-check" ? "…" : t("Vérifier")}
             </button>
             {update?.update_available && (
               <button className="btn sm" disabled={busy === "update-install"} onClick={installUpdate}>
-                <Icon name="download" size={16} /> {busy === "update-install" ? "…" : t("Installer {v}", { v: update.latest_version })}
+                <Icon name="download" size={16} /> {busy === "update-install" ? "…" : t("Installer {v}", { v: update.latest_version || "?" })}
+              </button>
+            )}
+            {needsRestart && (
+              <button className="btn sm" disabled={busy === "update-restart"} onClick={restartAuris}>
+                <Icon name="refresh" size={16} /> {busy === "update-restart" ? "…" : t("Redémarrer Auris")}
               </button>
             )}
           </SetRow>
