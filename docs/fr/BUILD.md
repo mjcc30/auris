@@ -110,6 +110,30 @@ recréant le conteneur depuis la nouvelle image).
 - binaire embarque un tampon `commit git + date de build` (`auris version`) ;
 - Docker/Nix partent des mêmes sources + locks → mêmes artefacts.
 
+## 6. Budget de bundle — premier écran (#177)
+
+Budget : **< 250 ko gzip au total** pour le premier écran (JS + CSS initial
+référencés par `dist/index.html`). Mesuré après `npm run build` :
+
+```bash
+python3 tools/bundle-budget.py --dir ui/dist
+```
+
+Le script échoue (exit 1) au-dessus du budget ; il tourne en CI (job `ui`
+GitHub et job `ui` du miroir GitLab). Actuellement : JS index 224 ko
+(71 ko gzip) + CSS 40 ko (8 ko gzip) ≈ **79 ko gzip**.
+
+Pourquoi ça reste petit :
+
+- les vues sont des **chunks lazy** (`React.lazy` dans `ui/src/App.tsx`) :
+  le premier écran ne charge que la coquille + la vue active (Settings
+  61 ko, Library 20 ko, Sources 17 ko… sont des chunks séparés) ;
+- les packs de langue (`/locales/*.json`) sont récupérés à l'exécution via
+  `/api/packs/locale/{lang}.json`, jamais embarqués dans le JS ;
+- pendant la lecture, les vues probables suivantes (file d'attente,
+  sources, playlists, radios) sont préfetchées 3 s après le début de la
+  lecture : la navigation paraît instantanée.
+
 ## Voir aussi
 
 - [Packaging & distribution](PACKAGING.md) (deb/rpm/winget/brew/flatpak/yunohost/CasaOS/images disque)

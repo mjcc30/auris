@@ -13,20 +13,26 @@ import { autoMixUris, queueRemaining, shouldAutoMix } from "./queue";
 import { FLOW_TICK_MS, shouldRefreshFlow } from "./flow";
 import { onAccentFor, shade } from "./text";
 import { themeSettingsVars } from "./themeCatalog";
-import { Browse } from "./views/Browse";
-import { Home } from "./views/Home";
-import { FavoritesView, Library } from "./views/Library";
-import { MultiroomView } from "./views/Multiroom";
-import { Playlists } from "./views/Playlists";
-import { PluginsView } from "./views/Plugins";
-import { Queue } from "./views/Queue";
-import { Radios } from "./views/Radios";
-import { Sources } from "./views/Sources";
 import { type NpTab, type View } from "./views/types";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { DisplayView, SignalPathModal } from "./views/Display";
-import { Downloads } from "./views/Downloads";
-import { DopBanner, SettingsView } from "./views/Settings";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+
+// #177 : vues en chunks séparés (React.lazy) — le premier écran ne charge que
+// l'app + la vue active ; les vues probables sont préfetchées pendant la lecture.
+const Browse = lazy(() => import("./views/Browse").then((m) => ({ default: m.Browse })));
+const Home = lazy(() => import("./views/Home").then((m) => ({ default: m.Home })));
+const FavoritesView = lazy(() => import("./views/Library").then((m) => ({ default: m.FavoritesView })));
+const Library = lazy(() => import("./views/Library").then((m) => ({ default: m.Library })));
+const MultiroomView = lazy(() => import("./views/Multiroom").then((m) => ({ default: m.MultiroomView })));
+const Playlists = lazy(() => import("./views/Playlists").then((m) => ({ default: m.Playlists })));
+const PluginsView = lazy(() => import("./views/Plugins").then((m) => ({ default: m.PluginsView })));
+const Queue = lazy(() => import("./views/Queue").then((m) => ({ default: m.Queue })));
+const Radios = lazy(() => import("./views/Radios").then((m) => ({ default: m.Radios })));
+const Sources = lazy(() => import("./views/Sources").then((m) => ({ default: m.Sources })));
+const DisplayView = lazy(() => import("./views/Display").then((m) => ({ default: m.DisplayView })));
+const SignalPathModal = lazy(() => import("./views/Display").then((m) => ({ default: m.SignalPathModal })));
+const Downloads = lazy(() => import("./views/Downloads").then((m) => ({ default: m.Downloads })));
+const SettingsView = lazy(() => import("./views/Settings").then((m) => ({ default: m.SettingsView })));
+const DopBanner = lazy(() => import("./views/Settings").then((m) => ({ default: m.DopBanner })));
 
 
 /// Événement `beforeinstallprompt` (PWA installable, #95) — absent des lib DOM TS.
@@ -617,8 +623,21 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [view, act]);
 
+  // #177 : pendant la lecture, préfetch des chunks des vues probables
+  // (file d'attente, sources, playlists, radios) pour une navigation instantanée.
+  useEffect(() => {
+    if (state?.status !== "playing") return;
+    const id = window.setTimeout(() => {
+      void import("./views/Queue");
+      void import("./views/Sources");
+      void import("./views/Playlists");
+      void import("./views/Radios");
+    }, 3000);
+    return () => window.clearTimeout(id);
+  }, [state?.status]);
+
   if (view === "display") {
-    return <DisplayView state={state} act={act} onExit={() => setView("home")} />;
+    return <Suspense fallback={null}><DisplayView state={state} act={act} onExit={() => setView("home")} /></Suspense>;
   }
 
   // Token d'accès configuré et pas de session (#97) : écran de connexion.
@@ -647,6 +666,7 @@ export default function App() {
               <button className="icon-btn" title={t("Rechercher")} onClick={globalSearch}><Icon name="search" size={18} /></button>
             </div>
           </div>
+          <Suspense fallback={null}>
           {view === "home" && (
             <Home state={state} sources={sources} health={health} favs={favs} onToggleFav={toggleFav} pins={pins} onTogglePin={togglePin} playTrack={playTrack} playAll={playAll} openSource={openSource}
               openArtist={(a) => { setPendingArtist(a); setPendingAlbum(null); setView("library"); }}
@@ -675,6 +695,7 @@ export default function App() {
           {view === "plugins" && <PluginsView act={act} say={say} settings={settings} updateSettings={updateSettings} />}
           {view === "downloads" && <Downloads act={act} />}
           {view === "settings" && <SettingsView settings={settings} updateSettings={updateSettings} say={say} refresh={refresh} packs={packs} searchQ={searchQ} system={system} />}
+          </Suspense>
         </main>
         {npOpen && state?.current && (
           <NowPlayingPanel
@@ -696,11 +717,13 @@ export default function App() {
         )}
       </div>
       {dsdCarrier != null && dop && (
-        <DopBanner carrier={dsdCarrier} dop={dop} deviceName={state?.audio_device ?? null} backend={state?.output_backend ?? null} say={say}
-          onChanged={() => api.dopStatus().then(setDop).catch(() => {})} />
+        <Suspense fallback={null}>
+          <DopBanner carrier={dsdCarrier} dop={dop} deviceName={state?.audio_device ?? null} backend={state?.output_backend ?? null} say={say}
+            onChanged={() => api.dopStatus().then(setDop).catch(() => {})} />
+        </Suspense>
       )}
       <PlayerBar state={state} devices={devices} act={act} say={say} alarms={alarms} refreshDevices={refreshDevices} npOpen={npOpen} onToggleNp={() => setNpOpen((v) => !v)} onToggleDisplay={() => setView("display")} onOpenSignalPath={() => setSpOpen(true)} />
-      {spOpen && <SignalPathModal onClose={() => setSpOpen(false)} onOpenSettings={() => { setSpOpen(false); setView("settings"); }} />}
+      {spOpen && <Suspense fallback={null}><SignalPathModal onClose={() => setSpOpen(false)} onOpenSettings={() => { setSpOpen(false); setView("settings"); }} /></Suspense>}
       {installEvt && (
         <button className="btn sm install-btn" onClick={async () => {
           installEvt.prompt();
