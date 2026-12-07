@@ -51,6 +51,9 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # dtolnay/rust-toolchain coupe l'incremental par defaut : on le remet,
+  # les shards self-hosted conservent alors leur cache entre les jobs (#163)
+  CARGO_INCREMENTAL: "1"
 
 jobs:
   scope:
@@ -132,12 +135,15 @@ jobs:
   scoped:
     name: cargo-mutants (${{ matrix.crate }} ${{ matrix.shard }}/${{ matrix.shards }})
     needs: scope
-    if: needs.scope.outputs.skip != 'true'
+    # #163 : legs mutants sur le pool self-hosted `auris-pc` (PC de dev, plus
+    # rapide et 0 minute GitHub). Garde-fou : jamais de PR fork sur un runner
+    # self-hosted non ephemeral (code arbitraire + environnement).
+    if: needs.scope.outputs.skip != 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork == false)
     strategy:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.scope.outputs.matrix) }}
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64, auris-pc]
     timeout-minutes: 300
     steps:
       - uses: actions/checkout@v4
@@ -148,13 +154,36 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-mutants@27.1.0
+      # 4 legs tournent en parallele sur le meme hote WSL : apt se verrouille
+      # mal (/var/lib/apt/lists/lock) si deux apt-get se croisent. On ne lance
+      # apt que si un paquet manque, et serialise avec flock.
       - name: dépendances système (ALSA + TLS)
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config libssl-dev
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: cargo mutants
         run: |
+          if ! dpkg -s libasound2-dev pkg-config libssl-dev >/dev/null 2>&1; then
+            sudo flock /var/lock/auris-apt.lock sh -c 'apt-get update -qq && apt-get install -y libasound2-dev pkg-config libssl-dev'
+          fi
+          dpkg -s libasound2-dev pkg-config libssl-dev | grep ^Package
+      # self-hosted auris-pc : python3 système (apt) — le manifest de
+      # setup-python n'a pas d'entrée pour Debian 13 (#163)
+      - name: python3 système
+        run: python3 --version
+      # /tmp de WSL est un tmpfs de 23 Go : 4 legs x ~20 Go de target debug le
+      # remplissent ("No space left on device"). TMPDIR sur le disque ext4 de la
+      # VM WSL (940 Go libres, bien plus rapide que /mnt/c en DrvFs).
+      # Le nettoyage ne touche que les repertoires de plus de 3 h : les 4 legs
+      # tournent en parallele, un rm -rf global supprimerait le target des autres.
+      - name: TMPDIR disque pour cargo-mutants
+        run: |
+          mkdir -p /home/mjcc/auris-mutants-tmp
+          find /home/mjcc/auris-mutants-tmp -maxdepth 1 -name 'cargo-mutants-*' -mmin +180 -exec rm -rf {} + 2>/dev/null || true
+          df -h /home | tail -1
+      - name: cargo mutants
+        env:
+          TMPDIR: /home/mjcc/auris-mutants-tmp
+          # rust-cache exporte CARGO_INCREMENTAL=0 : on force 1 au niveau step
+          CARGO_INCREMENTAL: "1"
+        run: |
+          ulimit -d 6291456 # 6 Go : un mutant en boucle infinie ne doit pas OOM la machine hote
           set +e
           cargo mutants -p ${{ matrix.crate }} --no-times -j 4 --shard ${{ matrix.shard }}/${{ matrix.shards }}
           ec=$?
