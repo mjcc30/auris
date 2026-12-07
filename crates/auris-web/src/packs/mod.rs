@@ -265,6 +265,46 @@ fn valid_custom_id(id: &str, upper: bool, reserved: &[&str], builtin: &[String])
         && !builtin.iter().any(|b| b == id)
 }
 
+/// Locale pack bounds: max entries, key and value sizes.
+const MAX_LOCALE_ENTRIES: usize = 10_000;
+const MAX_LOCALE_KEY: usize = 512;
+const MAX_LOCALE_VALUE: usize = 8 * 1024;
+
+/// Validates a parsed locale pack (code-scanning #18): bounded entry count,
+/// bounded key/value sizes, no control characters (values may keep \n and \t).
+fn validate_locale_pack(pack: &std::collections::BTreeMap<String, String>) -> Result<(), String> {
+    if pack.is_empty() {
+        return Err("pack de langue vide".into());
+    }
+    if pack.len() > MAX_LOCALE_ENTRIES {
+        return Err(format!(
+            "trop de cles ({} > {MAX_LOCALE_ENTRIES})",
+            pack.len()
+        ));
+    }
+    for (k, v) in pack {
+        if k.len() > MAX_LOCALE_KEY {
+            return Err(format!(
+                "cle trop longue ({} o > {MAX_LOCALE_KEY} o)",
+                k.len()
+            ));
+        }
+        if k.chars().any(|c| c.is_control()) {
+            return Err("cle avec caractere de controle".into());
+        }
+        if v.len() > MAX_LOCALE_VALUE {
+            return Err(format!(
+                "traduction trop longue ({} o > {MAX_LOCALE_VALUE} o)",
+                v.len()
+            ));
+        }
+        if v.chars().any(|c| c.is_control() && c != '\n' && c != '\t') {
+            return Err("traduction avec caractere de controle".into());
+        }
+    }
+    Ok(())
+}
+
 /// Ids of themes embedded in the UI (ui/dist/themes/*.css).
 fn builtin_theme_ids() -> Vec<String> {
     UiAssets::iter()
@@ -382,9 +422,7 @@ pub async fn post_locale(
                 "pack de langue invalide (JSON objet {{\"clé\": \"traduction\"}} attendu) : {e}"
             ))
         })?;
-    if parsed.is_empty() {
-        return Err(auris_core::AurisError::InvalidUri("pack de langue vide".into()).into());
-    }
+    validate_locale_pack(&parsed).map_err(auris_core::AurisError::InvalidUri)?;
     let dir = s.data_dir.join("locales");
     let file = format!("{lang}.json");
     let name = file.clone();
