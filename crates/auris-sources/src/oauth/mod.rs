@@ -235,7 +235,22 @@ pub fn remove_session(path: &Path) -> Result<()> {
     }
 }
 
-/// Loopback redirect listener (single use).
+/// Primary LAN IPv4 of this machine (UDP connect trick: no packet is sent).
+/// Used so the OAuth redirect lands back on Auris even when the browser
+/// runs on another device of the network (#290). None when unknown.
+pub fn lan_ipv4() -> Option<String> {
+    let sock = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    sock.connect("8.8.8.8:80").ok()?;
+    match sock.local_addr().ok()?.ip() {
+        std::net::IpAddr::V4(v4) if !v4.is_loopback() && !v4.is_unspecified() => {
+            Some(v4.to_string())
+        }
+        _ => None,
+    }
+}
+
+/// Loopback redirect listener (single use). Binds all interfaces so the
+/// callback also arrives when the browser runs on another LAN device (#290).
 pub struct Loopback {
     pub port: u16,
     pub redirect_uri: String,
@@ -243,13 +258,22 @@ pub struct Loopback {
 }
 
 impl Loopback {
-    /// Binds an ephemeral port on 127.0.0.1.
+    /// Binds an ephemeral port and advertises the machine LAN IP in the
+    /// redirect URI (fallback: 127.0.0.1). Previously the URI was always
+    /// 127.0.0.1, so authorizing from another device ended on about:blank.
     pub async fn bind() -> std::io::Result<Self> {
-        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let host = lan_ipv4().unwrap_or_else(|| "127.0.0.1".to_string());
+        Self::bind_on(&host).await
+    }
+
+    /// Binds an ephemeral port on all interfaces and advertises `host` in
+    /// the redirect URI.
+    pub async fn bind_on(host: &str) -> std::io::Result<Self> {
+        let listener = TcpListener::bind("0.0.0.0:0").await?;
         let port = listener.local_addr()?.port();
         Ok(Loopback {
             port,
-            redirect_uri: format!("http://127.0.0.1:{port}{CALLBACK_PATH}"),
+            redirect_uri: format!("http://{host}:{port}{CALLBACK_PATH}"),
             listener,
         })
     }
