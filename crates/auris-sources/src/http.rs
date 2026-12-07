@@ -93,6 +93,15 @@ impl Worker {
     }
 }
 
+/// A 200 answer to a Range request is only valid at offset 0 (the body is
+/// then the whole file); beyond that the bytes would be shifted and the
+/// decoder would read garbage ("skipping junk" — #318). 206 is always fine.
+#[doc(hidden)]
+pub fn range_status_ok(status: reqwest::StatusCode, offset: u64) -> bool {
+    status == reqwest::StatusCode::PARTIAL_CONTENT
+        || (status == reqwest::StatusCode::OK && offset == 0)
+}
+
 fn run_worker(rx: Receiver<Job>) {
     let rt = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -123,9 +132,7 @@ fn run_worker(rx: Receiver<Job>) {
                             .await
                             .map_err(|e| AurisError::Network(format!("GET {url}: {e}")))?;
                         let status = resp.status();
-                        if status != reqwest::StatusCode::PARTIAL_CONTENT
-                            && status != reqwest::StatusCode::OK
-                        {
+                        if !range_status_ok(status, 0) {
                             return Err(AurisError::Network(format!("GET {url}: HTTP {status}")));
                         }
                         let headers = resp.headers();
@@ -180,11 +187,9 @@ fn run_worker(rx: Receiver<Job>) {
                                     .await
                                     .map_err(|e| AurisError::Network(format!("GET {url}: {e}")))?;
                                 let status = resp.status();
-                                if status != reqwest::StatusCode::PARTIAL_CONTENT
-                                    && status != reqwest::StatusCode::OK
-                                {
+                                if !range_status_ok(status, offset) {
                                     return Err(AurisError::Network(format!(
-                                        "GET {url}: HTTP {status}"
+                                        "GET {url}: HTTP {status} pour offset {offset} (Range ignore)"
                                     )));
                                 }
                                 let bytes = resp

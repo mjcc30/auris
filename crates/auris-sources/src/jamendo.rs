@@ -9,14 +9,17 @@
 //! - `search=` and `namesearch=` on `/v3.0/tracks/` return **0 results** →
 //!   search goes through `/artists/?namesearch=` + `/albums/?namesearch=`
 //!   then embedded tracks via `/artists/tracks/?id=` and `/albums/tracks/?id=`.
-//! - `GET /v3.0/tracks/?id=<id>` returns **0 results** → the correct parameter is
-//!   `trackid=<id>` (`audio` field of the 1st result).
+//! - `GET /v3.0/tracks/?trackid=<id>` is **no longer recognized** (API warning,
+//!   and the result is the default 1st track, id 168) → the correct parameter
+//!   is `id=<id>` (#318, checked with curl 2026-12).
 //!
 //! - Root: dirs `albums/` `artists/` `genres/` `playlists/` `latest/`
 //!   (browse tree like jamendo.com/explore, #249)
 //! - Search: `search/<q>` → artists/albums `namesearch` then their tracks
-//! - Playback: `track/<id>` -> `GET /v3.0/tracks/?trackid=<id>&limit=1` -> `audio`
-//!   (full MP3 stream, playable via the seekable HTTP reader).
+//! - Playback: `track/<id>` -> `GET /v3.0/tracks/?id=<id>&limit=1` -> `audio`
+//!   (full MP3 stream, playable via the seekable HTTP reader). The signed
+//!   `audio` URL (`from=` token) is disk-cached at browse time and refetched
+//!   on open when stale (#318).
 
 use async_trait::async_trait;
 use auris_core::{AurisError, BrowseEntry, Result, Source, SourceKind};
@@ -80,6 +83,11 @@ fn track_entry_artist(
     } else {
         format!("{artist} — {title}")
     };
+    // List/search payloads already carry the signed `audio` URL: cache it so
+    // that open() needs no API round-trip at play time (#318).
+    if let Some(audio) = get_str(t, "audio").filter(|a| !a.trim().is_empty()) {
+        crate::cache::put("jamendo", &audio_cache_key(id), audio);
+    }
     Some(BrowseEntry {
         name,
         uri: make_uri(src_id, &format!("track/{id}")),
@@ -106,10 +114,11 @@ fn get_json(client_id: &str, url: &str) -> Result<Value> {
             body.get("error").and_then(|m| m.as_str()).unwrap_or("")
         )));
     }
-    if let Some(err) = body.get("error").and_then(|e| e.as_str())
-        && !err.is_empty()
-    {
-        return Err(AurisError::other(format!("jamendo: {err}")));
+    // API-level failures live in headers.error_message, not in a top-level
+    // `error` field: without this check a bad client_id silently returns an
+    // empty result list and open() would play the wrong track (#318).
+    if let Some(err) = api_error(&body) {
+        return Err(AurisError::other(format!("jamendo GET {url}: {err}")));
     }
     Ok(body)
 }
@@ -140,12 +149,69 @@ fn root_url() -> String {
     format!("{API}/tracks/?format=json&limit=50")
 }
 
-/// Track playback: `trackid=<id>` returns the track as 1st result, with `audio`.
+/// Track playback: `id=<id>` returns exactly that track, with its `audio` field
+/// (`trackid=` is no longer a recognized parameter — #318).
 fn open_url(track_id: &str) -> String {
-    format!(
-        "{API}/tracks/?format=json&limit=1&trackid={}",
-        pct(track_id)
-    )
+    format!("{API}/tracks/?format=json&limit=1&id={}", pct(track_id))
+}
+
+/// Disk-cache key of the signed `audio` URL of a track (TTL below).
+fn audio_cache_key(track_id: &str) -> String {
+    format!("audio-{track_id}")
+}
+
+/// Signed `audio` URLs carry a `from=` token that may expire: keep them
+/// 30 min max, and `open()` refetches a fresh one when the cached URL fails.
+const AUDIO_URL_TTL: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+
+/// API-level error of a v3.0 response, if any: `headers.status != "success"`
+/// (e.g. suspended application) or a non-empty top-level `error`.
+/// Pure — unit-tested offline.
+fn api_error(body: &Value) -> Option<String> {
+    if let Some(err) = body.get("error").and_then(|e| e.as_str())
+        && !err.is_empty()
+    {
+        return Some(err.to_string());
+    }
+    let h = body.get("headers")?;
+    if h.get("status").and_then(|s| s.as_str()) == Some("success") {
+        return None;
+    }
+    let msg = h
+        .get("error_message")
+        .and_then(|m| m.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    Some(if msg.is_empty() {
+        "jamendo: API status != success".to_string()
+    } else {
+        format!("jamendo: {msg}")
+    })
+}
+
+/// Signed `audio` URL of `track_id` in a `/tracks/?id=` response: the result
+/// whose `id` matches, else the 1st result. Pure — unit-tested offline.
+fn audio_of(body: &Value, track_id: &str) -> Option<String> {
+    let results = results_of(body);
+    let first = results
+        .iter()
+        .find(|t| get_str(t, "id") == Some(track_id))
+        .or_else(|| results.first())?;
+    get_str(first, "audio")
+        .filter(|a| !a.trim().is_empty())
+        .map(|a| a.to_string())
+}
+
+/// Fetches a fresh signed `audio` URL for `track_id` via `/tracks/?id=`.
+async fn fetch_audio_url(client_id: &str, track_id: &str, rel_path: &str) -> Result<String> {
+    let cid = client_id.to_string();
+    let want = track_id.to_string();
+    let body = tokio::task::spawn_blocking(move || get_json(&cid, &open_url(&want)))
+        .await
+        .map_err(|e| AurisError::other(format!("jamendo open (join): {e}")))??;
+    audio_of(&body, track_id)
+        .ok_or_else(|| AurisError::other(format!("jamendo: pas de flux audio pour {rel_path}")))
 }
 
 /// Search: namesearch on artists and albums (search/namesearch on /tracks/ = 0 results).
@@ -466,20 +532,46 @@ impl SourceBackend for JamendoSource {
             .strip_prefix("track/")
             .ok_or_else(|| AurisError::InvalidUri(rel_path.to_string()))?
             .to_string();
-        let want = track_id.clone();
-        let body = tokio::task::spawn_blocking(move || get_json(&client_id, &open_url(&want)))
-            .await
-            .map_err(|e| AurisError::other(format!("jamendo open (join): {e}")))??;
-        // `trackid=` returns the requested track as 1st result (with `audio` field)
-        let results = results_of(&body);
-        let first = results
-            .iter()
-            .find(|t| get_str(t, "id") == Some(track_id.as_str()))
-            .or_else(|| results.first())
-            .ok_or_else(|| AurisError::other(format!("jamendo: piste inconnue {rel_path}")))?;
-        let audio = get_str(first, "audio")
-            .ok_or_else(|| AurisError::other("jamendo: pas de flux audio pour ce titre"))?;
-        Ok(Box::new(self.http.open_url(audio)?))
+        let t0 = std::time::Instant::now();
+        // Fast path: the signed `audio` URL cached at browse time (#318) —
+        // no API round-trip at play time.
+        let cached = crate::cache::get("jamendo", &audio_cache_key(&track_id), AUDIO_URL_TTL);
+        if let Some(audio) = cached
+            && !audio.is_empty()
+        {
+            match self.http.open_url(&audio) {
+                Ok(f) if f.size() > 0 => {
+                    tracing::debug!(
+                        "jamendo open {rel_path}: cache hit, {} ms, size={}",
+                        t0.elapsed().as_millis(),
+                        f.size()
+                    );
+                    return Ok(Box::new(f));
+                }
+                _ => {
+                    // Stale `from=` token (or range-less answer): refetch below.
+                    tracing::debug!(
+                        "jamendo open {rel_path}: cached audio URL unusable, refetch ({} ms)",
+                        t0.elapsed().as_millis()
+                    );
+                }
+            }
+        }
+        // Fresh API call: `id=` returns exactly this track with a fresh token.
+        let audio = fetch_audio_url(&client_id, &track_id, rel_path).await?;
+        crate::cache::put("jamendo", &audio_cache_key(&track_id), &audio);
+        let f = self.http.open_url(&audio)?;
+        if f.size() == 0 {
+            return Err(AurisError::other(format!(
+                "jamendo: flux audio sans taille pour {rel_path} (token expire ?)"
+            )));
+        }
+        tracing::debug!(
+            "jamendo open {rel_path}: API fetch, {} ms, size={}",
+            t0.elapsed().as_millis(),
+            f.size()
+        );
+        Ok(Box::new(f))
     }
 
     async fn search(&self, query: &str) -> Result<Vec<BrowseEntry>> {
@@ -600,11 +692,63 @@ mod tests {
     }
 
     #[test]
-    fn ouverture_avec_trackid_pas_id() {
-        // `id=` returns 0 results; `trackid=` returns the track with its `audio` field
+    fn ouverture_avec_id_pas_trackid() {
+        // #318 (curl 2026-12): `trackid=` is no longer recognized on
+        // /tracks/ (API warning, result = default track 168); `id=` returns
+        // exactly the requested track with its `audio` field.
         let u = open_url("168");
-        assert!(u.contains("trackid=168"), "{u}");
-        assert!(!u.contains("&id=") && !u.contains("?id="), "{u}");
+        assert!(u.contains("id=168"), "{u}");
+        assert!(!u.contains("trackid="), "{u}");
+    }
+
+    #[test]
+    fn api_error_rien_sur_succes() {
+        let ok = json!({"headers": {"status": "success", "code": 0}, "results": []});
+        assert!(api_error(&ok).is_none());
+        // top-level `error` (legacy shape)
+        let legacy = json!({"error": "bad client_id", "results": []});
+        assert_eq!(api_error(&legacy).as_deref(), Some("bad client_id"));
+    }
+
+    #[test]
+    fn api_error_entete_failed() {
+        // suspended application: the message is in headers.error_message,
+        // NOT in a top-level `error` field — must not pass silently (#318)
+        let body = json!({
+            "headers": {"status": "failed", "code": 11,
+                        "error_message": "Suspended Application Error"},
+            "results": []
+        });
+        let e = api_error(&body).expect("must be an error");
+        assert!(e.contains("Suspended Application Error"), "{e}");
+        // no headers at all -> no error (not an API failure envelope)
+        assert!(api_error(&json!({"results": []})).is_none());
+        // failed without message
+        let body2 = json!({"headers": {"status": "failed"}, "results": []});
+        assert!(api_error(&body2).unwrap().contains("status != success"));
+    }
+
+    #[test]
+    fn audio_of_trouve_la_bonne_piste() {
+        let body = json!({"headers": {"status": "success"}, "results": [
+            {"id": "1", "audio": "https://cdn/1.mp3"},
+            {"id": "1848357", "audio": "https://cdn/1848357.mp3"}
+        ]});
+        assert_eq!(
+            audio_of(&body, "1848357").as_deref(),
+            Some("https://cdn/1848357.mp3")
+        );
+        // unknown id -> 1st result fallback
+        assert_eq!(audio_of(&body, "999").as_deref(), Some("https://cdn/1.mp3"));
+        // empty results / missing audio -> None
+        assert!(audio_of(&json!({"results": []}), "1").is_none());
+        assert!(audio_of(&json!({"results": [{"id": "1"}]}), "1").is_none());
+        assert!(audio_of(&json!({"results": [{"id": "1", "audio": "  "}]}), "1").is_none());
+    }
+
+    #[test]
+    fn audio_cache_key_stable() {
+        assert_eq!(audio_cache_key("1848357"), "audio-1848357");
     }
 
     #[test]
