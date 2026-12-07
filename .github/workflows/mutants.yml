@@ -80,10 +80,15 @@ jobs:
             fi
           fi
           CRATES=$(git diff --name-only "$RANGE" | grep -oP '^crates/\K[^/]+' | sort -u || true)
-          if git diff --name-only "$RANGE" | grep -qE '^(Cargo\.toml|Cargo\.lock)$'; then
+          if [ -z "$CRATES" ]; then
+            # #344: no crates/** file changed -> the generated mutants are identical
+            # to main's last green full run; a Cargo.lock-only bump is covered by CI
+            # + Sécurité (cargo audit/deny). Skip instead of running the full matrix.
+            echo "aucun fichier crates/** modifié — mutants ignoré (hors crates/, ex. bump Cargo.lock seul)"
+          elif git diff --name-only "$RANGE" | grep -qE '^(Cargo\.toml|Cargo\.lock)$'; then
             # dependency change: full workspace, sharded like the `full` job below
             CRATES="auris auris-updater auris-plugins auris-library auris-core auris-sources auris-player auris-web"
-          elif [ -n "$CRATES" ]; then
+          else
             # crate diffs that are comment-only (///, //!, //, /* */) cannot change the
             # mutation score -> skip the job
             CODELINES=$(git diff --unified=0 "$RANGE" -- crates/ | grep -E "^[+-]" | grep -vE "^(\+\+\+|---)" | grep -vE "^[+-]\s*(//|/\*|\*)" || true)
