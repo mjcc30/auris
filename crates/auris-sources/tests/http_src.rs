@@ -72,3 +72,15 @@ async fn http_source_open_et_playlist() {
             .all(|e| e.is_audio && e.uri.ends_with(".flac"))
     );
 }
+
+// #316 — the HTTP worker must send a browser-like User-Agent (googlevideo
+// rejects the default reqwest UA), like the ffmpeg fallback in auris-player.
+#[test]
+fn default_headers_contient_un_user_agent_navigateur() {
+    let h = auris_sources::http::default_headers();
+    let ua = h
+        .get(reqwest::header::USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    assert!(ua.starts_with("Mozilla/5.0"), "{ua}");
+}

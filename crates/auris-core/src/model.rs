@@ -330,7 +330,17 @@ pub enum SourceKind {
     },
     /// YouTube — audio search and playback via `yt-dlp` (external binary,
     /// `AURIS_YTDLP` or PATH). No Google account for public content — #87.
-    Youtube,
+    Youtube {
+        /// yt-dlp format selector: "auto" = `bestaudio`, or an itag
+        /// ("140" = m4a AAC 128k, "251" = opus 160k…), or a raw `-f` selector — #316.
+        #[serde(default = "default_youtube_quality")]
+        quality: String,
+        /// Search on YouTube Music (audio tracks) instead of web search
+        /// (mixes in "Music Video" results) — #316. Playback is audio-only
+        /// either way (`-f bestaudio` never downloads the video itag).
+        #[serde(default = "default_youtube_music_only")]
+        music_only: bool,
+    },
 }
 
 fn default_qobuz_quality() -> String {
@@ -339,6 +349,14 @@ fn default_qobuz_quality() -> String {
 
 fn default_tidal_quality() -> String {
     "lossless".to_string()
+}
+
+fn default_youtube_quality() -> String {
+    "auto".to_string()
+}
+
+fn default_youtube_music_only() -> bool {
+    true
 }
 
 impl SourceKind {

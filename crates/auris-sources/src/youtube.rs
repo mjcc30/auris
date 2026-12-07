@@ -3,14 +3,18 @@
 //! #200, else `yt-dlp` on the PATH). Works without a Google account for public
 //! content (search `ytsearch:`, stream `bestaudio`).
 //!
-//! - Search: `search/<q>` -> `yt-dlp --flat-playlist --print … "ytsearch25:<q>"`
+//! - Search: `search/<q>` -> YouTube Music search URL when `music_only`
+//!   (audio tracks only, #316), else `ytsearch25:<q>`; both listed with
+//!   `yt-dlp --flat-playlist --print …`
 //! - Root: `yt-dlp --flat-playlist … <root target>` — `AURIS_YT_ROOT` env var
 //!   (any yt-dlp URL or `ytsearchN:<q>`), default `ytsearch25:…` (#247:
 //!   `https://www.youtube.com/feed/trending` is dead for yt-dlp, it redirects
 //!   to the home page)
 //! - Direct URL: `url/<percent-encoded yt-dlp target>` (channel, playlist…)
-//! - Playback: `video/<id>` -> `yt-dlp -f bestaudio -g <watch_url>` -> googlevideo
-//!   URL opened through the seekable HTTP reader.
+//! - Playback: `video/<id>` -> `yt-dlp -f <quality> --print … <watch_url>` ->
+//!   googlevideo URL opened through the seekable HTTP reader (#316: quality is
+//!   configurable per source, "auto" = bestaudio, itag number falls back to
+//!   bestaudio; live entries are filtered out of listings).
 
 use async_trait::async_trait;
 use auris_core::{AurisError, BrowseEntry, Result, Source, SourceKind};
@@ -33,7 +37,52 @@ fn root_target() -> String {
 }
 /// yt-dlp print format: fields separated by `|` (titles may
 /// contain rare `|` — we only keep the first field as the id).
-const PRINT_FMT: &str = "%(id)s|%(title)s|%(uploader)s|%(duration)s";
+/// The 5th field is `live_status` (#316: live streams are not seekable and
+/// cannot be played back as audio files — filtered out in `parse_line`).
+const PRINT_FMT: &str = "%(id)s|%(title)s|%(uploader)s|%(duration)s|%(live_status)s";
+
+/// yt-dlp print format for playback (`open`): format id + extension + direct URL.
+const OPEN_PRINT_FMT: &str = "%(format_id)s|%(ext)s|%(url)s";
+
+/// Translates the configured `quality` into a yt-dlp `-f` selector (#316):
+/// "auto"/empty -> `bestaudio`, a bare itag ("140", "251"…) -> `<itag>/bestaudio`
+/// (fallback if the itag is unavailable), anything else is passed through as a
+/// raw yt-dlp format selector.
+pub fn format_selector(quality: &str) -> String {
+    let q = quality.trim();
+    if q.is_empty() || q == "auto" {
+        return "bestaudio".to_string();
+    }
+    if !q.is_empty() && q.chars().all(|c| c.is_ascii_digit()) {
+        return format!("{q}/bestaudio");
+    }
+    q.to_string()
+}
+
+/// Percent-encodes a search query for a URL query component (UTF-8).
+pub fn encode_query(q: &str) -> String {
+    let mut out = String::with_capacity(q.len());
+    for b in q.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char)
+            }
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+/// yt-dlp target for a search query (#316): YouTube Music returns audio tracks
+/// (songs), web `ytsearch` mixes in "Music Video" results. Playback is
+/// audio-only either way (`-f bestaudio` never fetches the video itag).
+pub fn search_target(q: &str, music_only: bool) -> String {
+    if music_only {
+        format!("https://music.youtube.com/search?q={}", encode_query(q))
+    } else {
+        format!("ytsearch25:{q}")
+    }
+}
 
 fn ytdlp_path() -> Result<String> {
     if let Ok(p) = std::env::var("AURIS_YTDLP")
@@ -92,12 +141,17 @@ fn run_ytdlp(args: &[&str]) -> Result<String> {
     Ok(String::from_utf8_lossy(&out.stdout).to_string())
 }
 
-/// Parses a `--print '%(id)s|%(title)s|%(uploader)s|%(duration)s'` line.
-fn parse_line(src_id: &str, line: &str) -> Option<BrowseEntry> {
-    let mut parts = line.splitn(4, '|');
+/// Parses a `--print` line (`PRINT_FMT`). Entries flagged `is_live` /
+/// `is_upcoming` are skipped: not seekable, playback would fail (#316).
+pub fn parse_line(src_id: &str, line: &str) -> Option<BrowseEntry> {
+    let mut parts = line.splitn(5, '|');
     let id = parts.next()?.trim();
     if id.is_empty() || id == "NA" {
         return None;
+    }
+    match parts.clone().nth(3).map(str::trim) {
+        Some("is_live") | Some("is_upcoming") => return None,
+        _ => {}
     }
     let title = parts.next().unwrap_or("").trim();
     let uploader = parts.next().unwrap_or("").trim();
@@ -124,12 +178,12 @@ fn entries_from_ytdlp(src_id: &str, out: &str) -> Vec<BrowseEntry> {
     out.lines().filter_map(|l| parse_line(src_id, l)).collect()
 }
 
-fn search_sync(src_id: &str, query: &str) -> Result<Vec<BrowseEntry>> {
+fn search_sync(src_id: &str, query: &str, music_only: bool) -> Result<Vec<BrowseEntry>> {
     let q = query.trim();
     if q.is_empty() {
         return Ok(vec![]);
     }
-    list_target(src_id, &format!("ytsearch25:{q}"))
+    list_target(src_id, &search_target(q, music_only))
 }
 
 /// Flat-playlist listing of any yt-dlp target (URL, `ytsearchN:<q>`…).
@@ -147,15 +201,15 @@ fn list_target(src_id: &str, target: &str) -> Result<Vec<BrowseEntry>> {
 /// Maps a browse path to its yt-dlp listing target: `search/<q>` becomes
 /// `ytsearch25:<q>`, `url/<target>` is percent-decoded as-is (channel /
 /// playlist URL) — #247. Returns None for other paths (`video/...`).
-fn listing_target(rel: &str) -> Option<String> {
+fn listing_target(rel: &str, music_only: bool) -> Option<String> {
     if let Some(q) = rel.strip_prefix("search/") {
-        Some(format!("ytsearch25:{}", crate::percent_decode(q)))
+        Some(search_target(&crate::percent_decode(q), music_only))
     } else {
         rel.strip_prefix("url/").map(crate::percent_decode)
     }
 }
 
-fn list_sync(src_id: &str, rel_path: &str) -> Result<Vec<BrowseEntry>> {
+fn list_sync(src_id: &str, rel_path: &str, music_only: bool) -> Result<Vec<BrowseEntry>> {
     let rel = rel_path.trim_matches('/');
     // Root = configurable target (AURIS_YT_ROOT), ytsearch fallback — #247
     if rel.is_empty() {
@@ -167,7 +221,7 @@ fn list_sync(src_id: &str, rel_path: &str) -> Result<Vec<BrowseEntry>> {
             ))
         });
     }
-    if let Some(target) = listing_target(rel) {
+    if let Some(target) = listing_target(rel, music_only) {
         return list_target(src_id, &target);
     }
     Err(AurisError::other(format!(
@@ -180,20 +234,33 @@ fn list_sync(src_id: &str, rel_path: &str) -> Result<Vec<BrowseEntry>> {
 pub struct YoutubeSource {
     source: Source,
     http: HttpSource,
+    /// yt-dlp format selector from the source config (#316).
+    quality: String,
+    /// YouTube Music search (audio tracks) vs web search (#316).
+    music_only: bool,
 }
 
 impl YoutubeSource {
     pub fn new(source: Source) -> Result<Self> {
-        if !matches!(source.kind, SourceKind::Youtube) {
-            return Err(AurisError::other("source non youtube"));
-        }
+        let (quality, music_only) = match &source.kind {
+            SourceKind::Youtube {
+                quality,
+                music_only,
+            } => (quality.clone(), *music_only),
+            _ => return Err(AurisError::other("source non youtube")),
+        };
         let http = HttpSource::new(Source {
             id: format!("{}-http", source.id),
             name: format!("{}-http", source.name),
             kind: SourceKind::Http { base_url: None },
             enabled: true,
         })?;
-        Ok(YoutubeSource { source, http })
+        Ok(YoutubeSource {
+            source,
+            http,
+            quality,
+            music_only,
+        })
     }
 }
 
@@ -206,7 +273,8 @@ impl SourceBackend for YoutubeSource {
     async fn list(&self, rel_path: &str) -> Result<Vec<BrowseEntry>> {
         let src_id = self.source.id.clone();
         let rel = rel_path.to_string();
-        tokio::task::spawn_blocking(move || list_sync(&src_id, &rel))
+        let music_only = self.music_only;
+        tokio::task::spawn_blocking(move || list_sync(&src_id, &rel, music_only))
             .await
             .map_err(|e| AurisError::other(format!("youtube list (join): {e}")))?
     }
@@ -217,20 +285,32 @@ impl SourceBackend for YoutubeSource {
             .strip_prefix("video/")
             .ok_or_else(|| AurisError::InvalidUri(rel_path.to_string()))?
             .to_string();
+        let selector = format_selector(&self.quality);
         let url = tokio::task::spawn_blocking(move || {
             let out = run_ytdlp(&[
                 "--no-warnings",
+                "--no-playlist",
                 "-f",
-                "bestaudio",
-                "-g",
+                &selector,
+                "--print",
+                OPEN_PRINT_FMT,
                 &format!("{WATCH}{video_id}"),
             ])?;
-            out.lines()
+            let line = out
+                .lines()
+                .map(str::trim)
+                .find(|l| !l.is_empty())
+                .ok_or_else(|| AurisError::other("yt-dlp: aucune URL pour ce format"))?;
+            let mut parts = line.splitn(3, '|');
+            let format_id = parts.next().unwrap_or("").trim();
+            let ext = parts.next().unwrap_or("").trim();
+            let url = parts
                 .next()
                 .map(str::trim)
-                .filter(|l| !l.is_empty())
-                .map(str::to_string)
-                .ok_or_else(|| AurisError::other("yt-dlp: aucune URL bestaudio"))
+                .filter(|u| u.starts_with("http"))
+                .ok_or_else(|| AurisError::other("yt-dlp: champ url vide"))?;
+            tracing::info!("youtube: lecture {video_id} format {format_id} ({ext}) via {selector}");
+            Ok::<String, AurisError>(url.to_string())
         })
         .await
         .map_err(|e| AurisError::other(format!("youtube open (join): {e}")))??;
@@ -240,7 +320,8 @@ impl SourceBackend for YoutubeSource {
     async fn search(&self, query: &str) -> Result<Vec<BrowseEntry>> {
         let src_id = self.source.id.clone();
         let q = query.to_string();
-        tokio::task::spawn_blocking(move || search_sync(&src_id, &q))
+        let music_only = self.music_only;
+        tokio::task::spawn_blocking(move || search_sync(&src_id, &q, music_only))
             .await
             .map_err(|e| AurisError::other(format!("youtube search (join): {e}")))?
     }
@@ -292,14 +373,14 @@ mod tests {
         let src: Source =
             serde_json::from_str(r#"{"id":"y","name":"YouTube","enabled":true,"kind":"youtube"}"#)
                 .unwrap();
-        assert!(matches!(src.kind, SourceKind::Youtube));
+        assert!(matches!(src.kind, SourceKind::Youtube { .. }));
         let s = serde_json::to_string(&src).unwrap();
         assert!(s.contains(r#""kind":"youtube""#), "{s}");
     }
 
     #[test]
     fn chemin_inconnu() {
-        assert!(list_sync("yt", "nimportequoi").is_err());
+        assert!(list_sync("yt", "nimportequoi", true).is_err());
     }
 
     #[test]
@@ -321,7 +402,7 @@ mod tests {
     fn racine_erreur_mentionne_la_cible() {
         // force a missing binary so the root browse fails fast
         env_set("AURIS_YTDLP", "/chemin/inexistant/yt-dlp-xyz");
-        let err = list_sync("yt", "").unwrap_err().to_string();
+        let err = list_sync("yt", "", true).unwrap_err().to_string();
         env_remove("AURIS_YTDLP");
         assert!(err.contains("ytsearch"), "{err}");
         assert!(err.contains("AURIS_YT_ROOT"), "{err}");
@@ -329,17 +410,23 @@ mod tests {
 
     #[test]
     fn listing_target_search_et_url() {
+        // music_only=false keeps the legacy web search
         assert_eq!(
-            listing_target("search/lofi%20hip%20hop"),
+            listing_target("search/lofi%20hip%20hop", false),
             Some("ytsearch25:lofi hip hop".to_string())
+        );
+        // music_only=true (default) searches YouTube Music — #316
+        assert_eq!(
+            listing_target("search/lofi%20hip%20hop", true),
+            Some("https://music.youtube.com/search?q=lofi%20hip%20hop".to_string())
         );
         // direct channel/playlist URL, percent-decoded — #247
         assert_eq!(
-            listing_target("url/https%3A%2F%2Fwww.youtube.com%2F%40LofiGirl"),
+            listing_target("url/https%3A%2F%2Fwww.youtube.com%2F%40LofiGirl", true),
             Some("https://www.youtube.com/@LofiGirl".to_string())
         );
-        assert_eq!(listing_target("video/abc123"), None);
-        assert_eq!(listing_target("nimportequoi"), None);
+        assert_eq!(listing_target("video/abc123", true), None);
+        assert_eq!(listing_target("nimportequoi", true), None);
     }
 
     #[test]

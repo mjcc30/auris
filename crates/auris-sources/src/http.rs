@@ -14,6 +14,20 @@ use auris_core::{AurisError, BrowseEntry, Result, Source};
 use crate::{SeekRead, SourceBackend};
 
 const CHUNK: u64 = 1024 * 1024; // read-ahead 1 MB
+/// Browser-like User-Agent: some CDNs (googlevideo/YouTube #316, cf. the ffmpeg
+/// fallback in auris-player) reject the default reqwest UA.
+pub(crate) const BROWSER_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+
+/// Default headers sent on every HTTP request (browser UA, #316).
+pub fn default_headers() -> reqwest::header::HeaderMap {
+    let mut h = reqwest::header::HeaderMap::new();
+    h.insert(
+        reqwest::header::USER_AGENT,
+        reqwest::header::HeaderValue::from_str(BROWSER_UA)
+            .unwrap_or(reqwest::header::HeaderValue::from_static("auris")),
+    );
+    h
+}
 /// Caller-side timeout (reader thread): the reqwest client already has a
 /// 30 s timeout, but if the worker is stuck/dead the `recv` must not
 /// wait forever (otherwise the UI stays stuck on "playing").
@@ -107,6 +121,7 @@ fn run_worker(rx: Receiver<Job>) {
     rt.block_on(async move {
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(30))
+            .default_headers(default_headers())
             .build()
             .unwrap_or_else(|_| reqwest::Client::new());
         let mut urls: HashMap<u64, String> = HashMap::new();

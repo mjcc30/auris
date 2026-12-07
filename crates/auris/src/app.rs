@@ -72,7 +72,10 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
             (
                 "youtube",
                 "YouTube (via yt-dlp)",
-                auris_core::SourceKind::Youtube,
+                auris_core::SourceKind::Youtube {
+                    quality: "auto".to_string(),
+                    music_only: true,
+                },
             ),
         ] {
             if !config.sources.iter().any(|s| s.id == id) {

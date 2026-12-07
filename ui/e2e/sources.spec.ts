@@ -116,3 +116,35 @@ test.describe("Sources — explorateur de dossiers hôte (#151)", () => {
   });
 });
 
+
+// #316 — YouTube : la modale d'ajout propose un sélecteur de qualité (itag)
+// et le POST /api/sources transporte `quality`.
+test.describe("Sources — YouTube : qualité réglable (#316)", () => {
+
+  test.beforeEach(async ({ page }) => {
+    await page.request.post("/api/__test/reset");
+    await page.request.post("/api/__test/mock-sources", { data: { sources: [], health: {} } });
+    await page.goto("/");
+    await page.locator(".nav-item", { hasText: "Sources" }).click();
+    await expect(page.locator(".topbar-title")).toContainText("Sources");
+    await page.getByRole("button", { name: "Ajouter une source" }).click();
+    await expect(page.locator(".modal-head h2", { hasText: "Ajouter une source" })).toBeVisible();
+    await page.locator(".seg-btn", { hasText: "YouTube (yt-dlp)" }).click();
+  });
+
+  test("sélecteur de qualité présent (défaut auto) et soumis dans le POST", async ({ page }) => {
+    const modal = page.locator(".modal").first();
+    const sel = modal.locator("label", { hasText: "Qualité audio" }).locator("select");
+    await expect(sel).toBeVisible();
+    await expect(sel).toHaveValue("auto");
+    await sel.selectOption("251");
+    const musicOnly = modal.locator('label.chk input[type="checkbox"]');
+    await expect(musicOnly).toBeChecked(); // YouTube Music (audio tracks) by default — #316
+    await modal.locator("label", { hasText: "Nom / alias" }).locator("input").fill("Ma chaîne YT");
+    await page.getByRole("button", { name: "Ajouter la source" }).click();
+    await expect.poll(async () => {
+      const r = await page.request.get("/api/__test/last-source");
+      return r.json();
+    }).toMatchObject({ kind: "youtube", quality: "251", music_only: true, name: "Ma chaîne YT" });
+  });
+});

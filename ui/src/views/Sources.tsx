@@ -167,6 +167,10 @@ export function SourceModal({ source, sources, onClose, refresh, say }: { source
   const [basePath, setBasePath] = useState(String((editing as Record<string, unknown> | null)?.base_path ?? ""));
   const [url, setUrl] = useState(String((editing as Record<string, unknown> | null)?.url ?? (editing as Record<string, unknown> | null)?.base_url ?? ""));
   const [quality, setQuality] = useState(String((editing as Record<string, unknown> | null)?.quality ?? "hires"));
+  // #316 — qualité yt-dlp de la source YouTube ("auto" = bestaudio, ou un itag)
+  const [ytQuality, setYtQuality] = useState(String((editing as Record<string, unknown> | null)?.quality ?? "auto"));
+  // #316 — search YouTube Music (audio tracks) instead of web search (mixes in Music Videos)
+  const [ytMusicOnly, setYtMusicOnly] = useState((editing as Record<string, unknown> | null)?.music_only !== false);
   const [clientId, setClientId] = useState(String((editing as Record<string, unknown> | null)?.client_id ?? ""));
   const [mounts, setMounts] = useState<MountInfo[]>([]);
   const [detecting, setDetecting] = useState(false);
@@ -200,7 +204,7 @@ export function SourceModal({ source, sources, onClose, refresh, say }: { source
       case "archive": return makeSource(id, name.trim(), "archive", {});
       case "deezer": return makeSource(id, name.trim(), "deezer", {});
       case "jamendo": return makeSource(id, name.trim(), "jamendo", { client_id: clientId.trim() || null });
-      case "youtube": return makeSource(id, name.trim(), "youtube", {});
+      case "youtube": return makeSource(id, name.trim(), "youtube", { quality: ytQuality, music_only: ytMusicOnly }); // #316
     }
   };
 
@@ -310,7 +314,19 @@ export function SourceModal({ source, sources, onClose, refresh, say }: { source
             </>
           )}
           {tab === "youtube" && (
-            <div className="span2 meta">Recherche YouTube et lecture audio (bestaudio) via le binaire <code>yt-dlp</code> (env <code>AURIS_YTDLP</code> ou PATH) — contenu public sans compte Google.</div>
+            <>
+              <div className="span2 meta">Recherche YouTube et lecture audio via le binaire <code>yt-dlp</code> (env <code>AURIS_YTDLP</code> ou PATH, ou « Télécharger » dans Réglages) — contenu public sans compte Google. Les « vidéos » listées sont lues en audio (on extrait la piste sonore).</div>
+              <label className="span2 chk"><input type="checkbox" checked={ytMusicOnly} onChange={(e) => setYtMusicOnly(e.target.checked)} /> Rechercher sur YouTube Music (pistes audio, sans les « Music Video »)</label>
+              <label className="span2">Qualité audio (format yt-dlp)
+                <select value={ytQuality} onChange={(e) => setYtQuality(e.target.value)}>
+                  <option value="auto">Automatique (meilleur audio)</option>
+                  <option value="251">Opus 160 kbps (itag 251)</option>
+                  <option value="140">AAC 128 kbps — m4a (itag 140)</option>
+                  <option value="250">Opus 70 kbps (itag 250)</option>
+                  <option value="249">Opus 50 kbps (itag 249)</option>
+                </select>
+              </label>
+            </>
           )}
           {tab === "upnp" && (
             <label className="span2">URL de description du serveur UPnP/DLNA (ex. http://192.168.1.10:8200/desc.xml) — utile si la découverte SSDP est bloquée<input type="text" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="http://…/desc.xml" /></label>
