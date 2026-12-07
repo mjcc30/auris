@@ -36,6 +36,36 @@ echo "actions-runner $RUNNER_VERSION -> $AGENTS_DIR x$COUNT"
 # Disque ext4 natif de la VM WSL, pas /mnt/c (DrvFs lent sur les petits fichiers).
 mkdir -p /home/mjcc/auris-mutants-tmp
 
+# Purge toutes les 15 min des répertoires cargo-mutants laissés par des legs
+# annulés (un leg debug du workspace fait ~40 Go, 4 legs en parallèle ~160 Go).
+# Le timer garde les répertoires encore utilisés (fuser) et de moins de 45 min.
+cat > /usr/local/bin/auris-mutants-purge.sh <<'EOS'
+#!/bin/bash
+find /home/mjcc/auris-mutants-tmp -maxdepth 1 -name 'cargo-mutants-*' -mmin +45 2>/dev/null | while read -r d; do
+  if fuser -s "$d" 2>/dev/null; then :; else rm -rf "$d"; fi
+done
+EOS
+chmod 755 /usr/local/bin/auris-mutants-purge.sh
+cat > /etc/systemd/system/auris-mutants-purge.service <<'EOS'
+[Unit]
+Description=Purge des repertoires cargo-mutants inutilises (pool auris-pc)
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/auris-mutants-purge.sh
+EOS
+cat > /etc/systemd/system/auris-mutants-purge.timer <<'EOS'
+[Unit]
+Description=Purge cargo-mutants toutes les 15 min
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=15min
+Persistent=true
+[Install]
+WantedBy=timers.target
+EOS
+systemctl daemon-reload
+systemctl enable --now auris-mutants-purge.timer
+
 BASE="$AGENTS_DIR/.base"
 if [ ! -x "$BASE/bin/Runner.Listener" ]; then
   mkdir -p "$AGENTS_DIR"

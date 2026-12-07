@@ -52,8 +52,13 @@ systemctl status auris-runner@1
 - Le /tmp de WSL est un tmpfs de 23 Go, trop juste pour 4 builds debug en
   parallèle : le job pose `TMPDIR=/home/mjcc/auris-mutants-tmp` (ext4 natif de
   la VM WSL — /mnt/c en DrvFs serait bien trop lent pour les petits fichiers
-  de rustc). Le nettoyage ne supprime que les `cargo-mutants-*` de plus de
-  3 h, les 4 legs tournant en parallèle.
+  de rustc).
+- Un shard debug fait ~40 Go, 4 legs en parallèle ~160 Go : un timer systemd
+  (`auris-mutants-purge.timer`, installé par `tools/selfhosted-runner-setup.sh`)
+  purge toutes les 15 min les `cargo-mutants-*` de plus de 45 min et inutilisés
+  (fuser), pour que les legs annulés ne remplissent jamais le disque.
+  Compacter le VHDX quand le pool est idle : `wsl --shutdown` puis `diskpart`
+  → `select vdisk file=...ext4.vhdx` → `compact`.
 - Pour retirer le pool : `systemctl disable --now auris-runner@1..4`, supprimer
   les runners dans repo → Settings → Actions → Runners, et remettre
   `runs-on: ubuntu-latest`.
