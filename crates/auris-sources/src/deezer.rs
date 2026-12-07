@@ -3,7 +3,12 @@
 //! (MP3 30 s) via the seekable HTTP reader.
 //!
 //! - Search: `GET api.deezer.com/search?q=<q>`
-//! - Root: top of the chart `GET api.deezer.com/chart/0/tracks`
+//! - Root: structured tree (#315) — Top albums / Top artistes /
+//!   Editorial picks (chart playlists) / Top tracks
+//! - Albums: `chart/albums` -> `album/<id>` (album tracks via
+//!   `GET /album/<id>`), artists: `chart/artists` -> `artist/<id>` (top
+//!   tracks via `GET /artist/<id>/top`), playlists: `chart/playlists` ->
+//!   `playlist/<id>`, flat tracks: `chart/tracks`
 //! - Playback: `GET api.deezer.com/track/<id>` -> `preview` field.
 
 use async_trait::async_trait;
@@ -95,6 +100,118 @@ fn tracks_of(body: &Value) -> Vec<Value> {
         .unwrap_or_default()
 }
 
+/// A path in the Deezer browse tree (#315).
+#[doc(hidden)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DeezerPath {
+    Root,
+    ChartTracks,
+    ChartAlbums,
+    Album(u64),
+    ChartArtists,
+    Artist(u64),
+    ChartPlaylists,
+    Playlist(u64),
+    Search(String),
+    Unknown,
+}
+
+/// Pure routing of a relative path (`chart/albums`, `album/302127`, ...).
+#[doc(hidden)]
+pub fn parse_rel(rel: &str) -> DeezerPath {
+    let rel = rel.trim_matches('/');
+    match rel {
+        "" => DeezerPath::Root,
+        "chart/tracks" => DeezerPath::ChartTracks,
+        "chart/albums" => DeezerPath::ChartAlbums,
+        "chart/artists" => DeezerPath::ChartArtists,
+        "chart/playlists" => DeezerPath::ChartPlaylists,
+        other => {
+            if let Some(rest) = other.strip_prefix("album/") {
+                rest.parse::<u64>()
+                    .ok()
+                    .map_or(DeezerPath::Unknown, DeezerPath::Album)
+            } else if let Some(rest) = other.strip_prefix("artist/") {
+                rest.parse::<u64>()
+                    .ok()
+                    .map_or(DeezerPath::Unknown, DeezerPath::Artist)
+            } else if let Some(rest) = other.strip_prefix("playlist/") {
+                rest.parse::<u64>()
+                    .ok()
+                    .map_or(DeezerPath::Unknown, DeezerPath::Playlist)
+            } else if let Some(q) = other.strip_prefix("search/") {
+                DeezerPath::Search(crate::percent_decode(q))
+            } else {
+                DeezerPath::Unknown
+            }
+        }
+    }
+}
+
+/// A folder entry in the browse tree.
+#[doc(hidden)]
+pub fn dir_entry(src_id: &str, rel: &str, name: &str) -> BrowseEntry {
+    BrowseEntry {
+        name: name.to_string(),
+        uri: make_uri(src_id, rel),
+        is_dir: true,
+        size: None,
+        format: None,
+        is_audio: false,
+    }
+}
+
+/// Browse root: albums, artists, editorial picks, tracks.
+#[doc(hidden)]
+pub fn root_dirs(src_id: &str) -> Vec<BrowseEntry> {
+    vec![
+        dir_entry(src_id, "chart/albums", "Top albums"),
+        dir_entry(src_id, "chart/artists", "Top artistes"),
+        dir_entry(src_id, "chart/playlists", "Sélections éditoriales"),
+        dir_entry(src_id, "chart/tracks", "Top titres"),
+    ]
+}
+
+/// Album folder `album/<id>`, named "Artist — Title".
+#[doc(hidden)]
+pub fn album_dir(src_id: &str, a: &Value) -> Option<BrowseEntry> {
+    let id = get_u64(a, "id")?;
+    let title = get_str(a, "title").unwrap_or("Album");
+    let artist = a
+        .get("artist")
+        .and_then(|x| get_str(x, "name"))
+        .unwrap_or("");
+    let name = if artist.is_empty() {
+        title.to_string()
+    } else {
+        format!("{artist} — {title}")
+    };
+    Some(dir_entry(src_id, &format!("album/{id}"), &name))
+}
+
+/// Artist folder `artist/<id>`.
+#[doc(hidden)]
+pub fn artist_dir(src_id: &str, a: &Value) -> Option<BrowseEntry> {
+    let id = get_u64(a, "id")?;
+    let name = get_str(a, "name").unwrap_or("Artiste");
+    Some(dir_entry(src_id, &format!("artist/{id}"), name))
+}
+
+/// Editorial playlist folder `playlist/<id>`, "Title — N tracks (author)".
+#[doc(hidden)]
+pub fn playlist_dir(src_id: &str, p: &Value) -> Option<BrowseEntry> {
+    let id = get_u64(p, "id")?;
+    let title = get_str(p, "title").unwrap_or("Playlist");
+    let nb = get_u64(p, "nb_tracks").unwrap_or(0);
+    let user = p.get("user").and_then(|u| get_str(u, "name")).unwrap_or("");
+    let name = if user.is_empty() {
+        format!("{title} — {nb} titres")
+    } else {
+        format!("{title} — {nb} titres ({user})")
+    };
+    Some(dir_entry(src_id, &format!("playlist/{id}"), &name))
+}
+
 fn search_sync(src_id: &str, query: &str) -> Result<Vec<BrowseEntry>> {
     let q = query.trim();
     if q.is_empty() {
@@ -107,29 +224,76 @@ fn search_sync(src_id: &str, query: &str) -> Result<Vec<BrowseEntry>> {
         .collect())
 }
 
+/// Tracks embedded in an album/playlist object (`tracks.data`).
+fn nested_tracks(body: &Value) -> Vec<Value> {
+    body.get("tracks")
+        .and_then(|t| t.get("data"))
+        .and_then(|d| d.as_array())
+        .cloned()
+        .unwrap_or_default()
+}
+
 fn list_sync(src_id: &str, rel_path: &str) -> Result<Vec<BrowseEntry>> {
     let rel = rel_path.trim_matches('/');
-    match rel {
-        // root = top of the worldwide chart
-        "" => {
+    let tracks_entries = |body: &Value| -> Vec<BrowseEntry> {
+        tracks_of(body)
+            .iter()
+            .filter_map(|t| track_entry(src_id, t))
+            .collect()
+    };
+    match parse_rel(rel) {
+        DeezerPath::Root => Ok(root_dirs(src_id)),
+        DeezerPath::ChartTracks => {
             let body = get_json(&format!("{API}/chart/0/tracks?limit=50"))?;
+            Ok(tracks_entries(&body))
+        }
+        DeezerPath::ChartAlbums => {
+            let body = get_json(&format!("{API}/chart/0/albums?limit=50"))?;
             Ok(tracks_of(&body)
+                .iter()
+                .filter_map(|a| album_dir(src_id, a))
+                .collect())
+        }
+        DeezerPath::Album(id) => {
+            let body = get_json(&format!("{API}/album/{id}"))?;
+            Ok(nested_tracks(&body)
                 .iter()
                 .filter_map(|t| track_entry(src_id, t))
                 .collect())
         }
-        other => {
-            if let Some(q) = other.strip_prefix("search/") {
-                return search_sync(src_id, &crate::percent_decode(q));
-            }
-            Err(AurisError::other(format!(
-                "chemin deezer inconnu: {rel_path}"
-            )))
+        DeezerPath::ChartArtists => {
+            let body = get_json(&format!("{API}/chart/0/artists?limit=50"))?;
+            Ok(tracks_of(&body)
+                .iter()
+                .filter_map(|a| artist_dir(src_id, a))
+                .collect())
         }
+        DeezerPath::Artist(id) => {
+            let body = get_json(&format!("{API}/artist/{id}/top?limit=50"))?;
+            Ok(tracks_entries(&body))
+        }
+        DeezerPath::ChartPlaylists => {
+            let body = get_json(&format!("{API}/chart/0/playlists?limit=50"))?;
+            Ok(tracks_of(&body)
+                .iter()
+                .filter_map(|p| playlist_dir(src_id, p))
+                .collect())
+        }
+        DeezerPath::Playlist(id) => {
+            let body = get_json(&format!("{API}/playlist/{id}"))?;
+            Ok(nested_tracks(&body)
+                .iter()
+                .filter_map(|t| track_entry(src_id, t))
+                .collect())
+        }
+        DeezerPath::Search(q) => search_sync(src_id, &q),
+        DeezerPath::Unknown => Err(AurisError::other(format!(
+            "chemin deezer inconnu: {rel_path}"
+        ))),
     }
 }
 
-/// Deezer source: chart + search + playback of 30 s excerpts.
+/// Deezer source: chart tree (#315) + search + 30 s excerpt playback.
 pub struct DeezerSource {
     source: Source,
     http: HttpSource,
