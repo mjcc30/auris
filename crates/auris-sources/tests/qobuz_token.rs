@@ -42,7 +42,7 @@ fn degraded_mode_builds_without_credentials_or_token() {
     let dir = tmp_dir("degraded");
     // No user/password, no session file: builds fine (like Tidal #290) —
     // API calls will answer "not connected" until a token is pasted.
-    let src = qobuz_source(&String::new(), &String::new(), None);
+    let src = qobuz_source(&dummy(&[]), &dummy(&[]), None);
     assert!(QobuzSource::new_with_data_dir(src, Some(&dir)).is_ok());
 }
 
@@ -78,7 +78,7 @@ fn pasted_token_session_is_picked_up() {
         loaded.qobuz_app_id.as_deref(),
         Some(dummy(&["A", "PP"]).as_str())
     );
-    let src = qobuz_source(&String::new(), &String::new(), None);
+    let src = qobuz_source(&dummy(&[]), &dummy(&[]), None);
     assert!(QobuzSource::new_with_data_dir(src, Some(&dir)).is_ok());
 }
 
