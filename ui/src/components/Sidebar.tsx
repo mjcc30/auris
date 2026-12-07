@@ -30,6 +30,9 @@ export function Sidebar({ view, setView, open, onClose, sources, health, browseS
   return (
     <nav className={`sidebar${open ? " open" : ""}`}>
       <div className="logo"><img src="/favicon.svg" alt="" /> auris<button className="icon-btn nav-toggle" style={{ marginLeft: "auto" }} aria-label={t("Fermer le menu")} onClick={onClose}><Icon name="close" size={18} /></button></div>
+      {/* #320 : la nav + les sources scrollent dans leur propre zone, le footer
+          .sysinfo (compteurs + build) reste épinglé en bas, toujours visible. */}
+      <div className="sidebar-scroll">
       {nav.map(([v, label, icon]) => (
         <div key={v} className={`nav-item ${view === v ? "active" : ""}`} onClick={() => setView(v)}>
           <Icon name={icon} size={22} /><span>{label}</span>
@@ -64,6 +67,7 @@ export function Sidebar({ view, setView, open, onClose, sources, health, browseS
         )}
         {upnpScanning && <div className="src-empty">{t("Découverte UPnP en cours…")}</div>}
       </div>
+      </div>
       {system && (
         <div
           className="sysinfo"
@@ -72,9 +76,7 @@ export function Sidebar({ view, setView, open, onClose, sources, health, browseS
           <span className="ver">v{system.version}</span>
           <span className="git">{system.git}</span>
           {stats && stats.tracks > 0 && (
-            <>
-              <br />{cl(stats.artists, "artiste", "artistes")} · {cl(stats.albums, "album", "albums")} · {cl(stats.tracks, "titre", "titres")} · {fmtPlaytime(stats.playtime_secs)}
-            </>
+            <span className="stats">{cl(stats.artists, "artiste", "artistes")} · {cl(stats.albums, "album", "albums")} · {cl(stats.tracks, "titre", "titres")} · {fmtPlaytime(stats.playtime_secs)}</span>
           )}
         </div>
       )}

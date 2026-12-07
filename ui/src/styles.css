@@ -90,7 +90,18 @@ label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-w
   display: flex;
   flex-direction: column;
   gap: 2px;
+  overflow: hidden;
+}
+/* #320 : zone scrollable de la nav + sources ; le footer .sysinfo reste épinglé. */
+.sidebar-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 -12px;
+  padding: 0 12px;
 }
 .logo { display: flex; align-items: center; gap: 10px; font-size: 22px; font-weight: 800; letter-spacing: -0.03em; padding: 8px 12px; margin-bottom: 10px; }
 .logo img { width: 28px; height: 28px; }
@@ -118,7 +129,8 @@ label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-w
 .dot.slow { background: #f5a524; }
 .dot.off { opacity: 0.45; }
 .form-error { color: #ff8a8a; background: rgba(229, 72, 77, 0.12); border: 1px solid rgba(229, 72, 77, 0.45); padding: 8px 12px; border-radius: 8px; font-size: 13px; margin: 4px 0 12px; }
-.sysinfo { margin-top: auto; padding: 14px 12px 6px; color: var(--text-dim); font-size: 11px; overflow: hidden; }
+.sysinfo { flex-shrink: 0; margin-top: 8px; padding: 10px 12px 6px; border-top: 1px solid var(--border); color: var(--text-dim); font-size: 11px; line-height: 1.5; overflow: hidden; }
+.sysinfo .stats { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .9; }
 .sysinfo .ver { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sysinfo .git { display: block; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .85; }
 
