@@ -2,6 +2,16 @@
 
 > **Release channel (#285):** until v1.0.0, the only published release is the rolling **`nightly`** prerelease (rebuilt every night from `main`). Stable packages (.deb/.rpm/.flatpak/disk images) will be published again with v1.0.0.
 
+## First launch — 3 steps
+
+Whatever the install method, the first launch is the same:
+
+1. **Add a source** — web UI → Settings → Sources → your NAS (SMB), a local
+   folder, or a streaming service.
+2. **Scan** — press « Scan source »; the library fills itself (empty library on
+   first launch is normal — it is what step 1 + 2 fix).
+3. **Play** — open Browse, pick a track, press play.
+
 ## Docker (recommended for a server / NAS)
 
 Official multi-arch image (amd64 + arm64) on GHCR:

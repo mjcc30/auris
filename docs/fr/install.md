@@ -2,6 +2,17 @@
 
 > **Canal de release (#285) :** jusqu'à la v1.0.0, seule la prerelease roulante **`nightly`** est publiée (rebuild chaque nuit depuis `main`). Les paquets stables (.deb/.rpm/.flatpak/images disque) seront republiés avec la v1.0.0.
 
+## Premier lancement — 3 étapes
+
+Quelle que soit la méthode d'installation, le premier lancement est le même :
+
+1. **Ajoutez une source** — interface web → Réglages → Sources → votre NAS
+   (SMB), un dossier local ou un service de streaming.
+2. **Scannez** — bouton « Scanner la source » ; la bibliothèque se remplit
+   (bibliothèque vide au premier lancement, c'est normal — ce sont les étapes
+   1 et 2 qui y remédient).
+3. **Écoutez** — ouvrez Parcourir, choisissez un morceau, appuyez sur lecture.
+
 ## Docker (recommandé pour un serveur / NAS)
 
 Image officielle multi-arch (amd64 + arm64) sur GHCR :
