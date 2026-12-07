@@ -99,7 +99,7 @@ jobs:
               auris-core) echo 2 ;;
               auris-sources) echo 3 ;;
               auris-player) echo 6 ;;
-              auris-web) echo 8 ;;
+              auris-web) echo 16 ;;
               *) echo 1 ;;
             esac
           }
@@ -220,14 +220,22 @@ jobs:
           - { crate: auris-player, shards: 6, shard: 3 }
           - { crate: auris-player, shards: 6, shard: 4 }
           - { crate: auris-player, shards: 6, shard: 5 }
-          - { crate: auris-web, shards: 8, shard: 0 }
-          - { crate: auris-web, shards: 8, shard: 1 }
-          - { crate: auris-web, shards: 8, shard: 2 }
-          - { crate: auris-web, shards: 8, shard: 3 }
-          - { crate: auris-web, shards: 8, shard: 4 }
-          - { crate: auris-web, shards: 8, shard: 5 }
-          - { crate: auris-web, shards: 8, shard: 6 }
-          - { crate: auris-web, shards: 8, shard: 7 }
+          - { crate: auris-web, shards: 16, shard: 0 }
+          - { crate: auris-web, shards: 16, shard: 1 }
+          - { crate: auris-web, shards: 16, shard: 2 }
+          - { crate: auris-web, shards: 16, shard: 3 }
+          - { crate: auris-web, shards: 16, shard: 4 }
+          - { crate: auris-web, shards: 16, shard: 5 }
+          - { crate: auris-web, shards: 16, shard: 6 }
+          - { crate: auris-web, shards: 16, shard: 7 }
+          - { crate: auris-web, shards: 16, shard: 8 }
+          - { crate: auris-web, shards: 16, shard: 9 }
+          - { crate: auris-web, shards: 16, shard: 10 }
+          - { crate: auris-web, shards: 16, shard: 11 }
+          - { crate: auris-web, shards: 16, shard: 12 }
+          - { crate: auris-web, shards: 16, shard: 13 }
+          - { crate: auris-web, shards: 16, shard: 14 }
+          - { crate: auris-web, shards: 16, shard: 15 }
     steps:
       - uses: actions/checkout@v4
       - uses: swatinem/rust-cache@v2
