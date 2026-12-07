@@ -7,7 +7,8 @@ Volumio, moOde, Navidrome, Roon (NAS SMB/DLNA, DSD256 USB DAC, Subsonic API + MP
 PWA, Docker).*
 
 Plug a Raspberry Pi + a USB DAC, point it at your NAS, open
-`http://<ip>:3000` from your phone: your music plays, bit-perfect, up to **DSD256**.
+`http://<ip>:3000` from your phone: your music plays **bit-perfect** — the file
+reaches your DAC exactly as stored, unaltered — up to **DSD256**.
 
 ![palette](../assets/logo.svg)
 
@@ -15,6 +16,13 @@ Plug a Raspberry Pi + a USB DAC, point it at your NAS, open
 
 > Want to leave Volumio, moOde, Navidrome or Roon? See the
 > ["alternatives to Volumio" comparison](alternatives.md).
+
+## Quick start — 3 steps
+
+1. **Add a source**: Settings → Sources → your NAS (SMB), a local folder,
+   or a streaming service.
+2. **Scan**: press « Scan source » — the library fills itself in the background.
+3. **Play**: open Browse, pick a track, press play — from any screen on the network.
 
 ## Why Auris?
 
