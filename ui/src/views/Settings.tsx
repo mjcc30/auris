@@ -44,6 +44,25 @@ export function SetGroup({ icon, title, open, onToggle, children }: { icon: stri
   );
 }
 
+/// Depliable « Avancé » d'une carte de réglages (#215 — divulgation progressive,
+/// principes Rozycka) : les réglages experts restent accessibles en 1 clic,
+/// derrière un badge « expert » discret. `forceOpen` (recherche active) ouvre
+/// toujours le contenu.
+export function Advanced({ forceOpen, children }: { forceOpen?: boolean; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const shown = forceOpen === true || open;
+  return (
+    <div className={`adv ${shown ? "open" : ""}`}>
+      <button type="button" className="adv-head" aria-expanded={shown} onClick={() => setOpen(!open)}>
+        <span className="badge expert">{t("expert")}</span>
+        <span className="adv-title">{t("Réglages avancés")}</span>
+        <Icon name="chevron" size={16} className="set-group-chev" />
+      </button>
+      {shown && <div className="adv-body">{children}</div>}
+    </div>
+  );
+}
+
 /// Interfaces réseau : état + activer/désactiver (#44).
 export function NetInterfaces({ say }: { say: (m: string) => void }) {
   const [ifs, setIfs] = useState<NetInterface[] | null>(null);
@@ -376,6 +395,24 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, se
   const ts = ap.theme_settings ?? {};
   const lf = settings.lastfm, lb = settings.listenbrainz, dc = settings.discord, mb = settings.musicbrainz;
 
+  // #215 — les réglages experts de la carte Lecture (rééchantillonnage, mode
+  // DSD/DoP) sont regroupés derrière le dépliable « Avancé ».
+  const advPlayback = [
+    show("Rééchantillonnage", "Autoriser la conversion de fréquence d'échantillonnage") && (
+      <SetRow key="resampling" label="Rééchantillonnage" desc="Désactivé = bit-perfect, aucun resample (recommandé)">
+        <Switch checked={p.resampling} label="rééchantillonnage" onChange={(v) => setPlayback("resampling", v)} />
+      </SetRow>
+    ),
+    show("Lecture DSD", "DoP vers un DAC compatible, ou conversion en PCM") && (
+      <SetRow key="dsd" label="Lecture DSD (DSF/DFF)" desc="DoP vers un DAC compatible, ou conversion en PCM haute fréquence">
+        <select value={p.dsd_mode} onChange={(e) => setPlayback("dsd_mode", e.target.value as Settings["playback"]["dsd_mode"])}>
+          <option value="dop">DSD over PCM (DoP)</option>
+          <option value="pcm">Converti en PCM</option>
+        </select>
+      </SetRow>
+    ),
+  ].filter(Boolean) as React.ReactNode[];
+
   const sections: { icon: string; title: string; rows: React.ReactNode[] }[] = [
     {
       icon: "play",
@@ -463,18 +500,8 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, se
             </div>
           )}
         </SetRow>,
-        show("Rééchantillonnage", "Autoriser la conversion de fréquence d'échantillonnage") && (
-          <SetRow key="resampling" label="Rééchantillonnage" desc="Désactivé = bit-perfect, aucun resample (recommandé)">
-            <Switch checked={p.resampling} label="rééchantillonnage" onChange={(v) => setPlayback("resampling", v)} />
-          </SetRow>
-        ),
-        show("Lecture DSD", "DoP vers un DAC compatible, ou conversion en PCM") && (
-          <SetRow key="dsd" label="Lecture DSD (DSF/DFF)" desc="DoP vers un DAC compatible, ou conversion en PCM haute fréquence">
-            <select value={p.dsd_mode} onChange={(e) => setPlayback("dsd_mode", e.target.value as Settings["playback"]["dsd_mode"])}>
-              <option value="dop">DSD over PCM (DoP)</option>
-              <option value="pcm">Converti en PCM</option>
-            </select>
-          </SetRow>
+        advPlayback.length > 0 && (
+          <Advanced key="adv-playback" forceOpen={qn !== ""}>{advPlayback}</Advanced>
         ),
         show("Minuterie de sommeil", "Pause automatique après N minutes de lecture (one-shot)") && (
           <SetRow key="sleep" label="Minuterie de sommeil" desc="Pause automatique après N minutes (one-shot, réarmable)">
@@ -1155,6 +1182,7 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, se
                   desc={dev ? `${dev.name} — mix actuel : ${fmtMix(mix)} ; format adopté au prochain rebranchement : ${fmtMix(def)}` : "Aucun périphérique audio détecté"}>
                   {mix && <span className={`pill ${ok ? "ok" : "warn"}`}>{ok ? `Prêt DoP ${dopRate / 1000} kHz` : "DoP non actif"}</span>}
                 </SetRow>
+                <Advanced forceOpen={qn !== ""}>
                 <SetRow label="Mode exclusif WASAPI (bit-perfect)"
                   desc={dop.exclusive_supported
                     ? "Le DAC est ouvert en mode EXCLUSIF : aucun moteur audio Windows entre auris et le pilote, le flux arrive intact (PCM natif au format de la source, ou trames DoP). Si le DAC refuse, retour automatique au mode partagé."
@@ -1189,6 +1217,7 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, se
                     finally { setDopBusy(false); }
                   }}>Redémarrer Audio Windows</button>
                 </SetRow>
+                </Advanced>
               </>
             );
           })()}

@@ -682,6 +682,13 @@ h1 .pin-btn { vertical-align: middle; margin-left: 6px; background: transparent;
 .set-group-body { padding: 4px 20px 12px; border-top: 1px solid var(--border); }
 .set-group-body .set-card { background: none; border: none; border-radius: 0; padding: 0; margin-top: 0; }
 .set-group-body .set-card h2 { display: none; }
+.adv { border-top: 1px solid var(--border); margin-top: 4px; }
+.adv-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 10px 20px; background: none; border: none; color: var(--text-dim); cursor: pointer; font: inherit; font-size: 13px; }
+.adv-head:hover { background: var(--hover); color: var(--text); }
+.adv-title { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.adv.open .set-group-chev { transform: rotate(180deg); }
+.adv-body { padding: 0 0 8px; }
+.badge.expert { font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; border: 1px solid var(--border); color: var(--text-dim); background: none; }
 .see-more { display: flex; justify-content: center; padding: 14px 0 8px; }
 .set-main { min-width: 0; }
 .set-label { font-weight: 600; font-size: 14px; }
