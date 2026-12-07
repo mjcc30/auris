@@ -46,7 +46,9 @@ test.describe("Parcourir — racine « Toutes les sources » (#160)", () => {
     await expect(page.locator(".content .grid .card")).toHaveCount(1);
 
     await page.locator(".content .grid .card", { hasText: "flac" }).click();
-    await expect(page.locator(".content h1")).toContainText("flac");
+    // #317 : le h1 garde le nom de la source, le chemin est dans le fil d'Ariane
+    await expect(page.locator(".content h1")).toContainText("NAS — FLAC");
+    await expect(page.locator(".crumb .crumb-btn:text-is('flac')")).toHaveCount(1);
 
     await test.step("When je remonte à « Toutes les sources » via le fil d'Ariane", async () => {
       await page.locator(".crumb .crumb-btn", { hasText: "Toutes les sources" }).click();
@@ -134,26 +136,29 @@ test.describe("Parcourir — fil d'Ariane lisible et sélecteur de vue (#167)", 
     });
   });
 
-  test("dans une source : séparateurs › et bouton retour « Dossier précédent » actif", async ({ page }) => {
+  test("dans une source : fil « Toutes les sources › <source> › dossier » sans bouton ← (#317)", async ({ page }) => {
 
     await test.step("When j'entre dans une source", async () => {
       await page.locator(".content .grid .card", { hasText: "NAS — FLAC" }).click();
       await expect(page.locator(".content h1")).toContainText("NAS — FLAC");
     });
 
-    await test.step("Then le fil affiche « › » et le bouton racine est cliquable (retour désactivé à la racine de la source)", async () => {
+    await test.step("Then le fil affiche « Toutes les sources › NAS — FLAC » (source active, racine cliquable)", async () => {
+      await expect(page.locator(".crumb .crumb-btn")).toHaveCount(2);
       await expect(page.locator(".crumb .crumb-sep").first()).toHaveText("›");
-      await expect(page.locator('.crumb .crumb-btn[title="Dossier précédent"]')).toBeDisabled();
       await expect(page.locator(".crumb .crumb-btn", { hasText: "Toutes les sources" })).toBeEnabled();
+      await expect(page.locator(".crumb .crumb-btn", { hasText: "NAS — FLAC" })).toBeDisabled();
+      // #317 : plus de bouton « Dossier précédent » / icône 🏠 au milieu du fil
+      await expect(page.locator('.crumb .crumb-btn[title="Dossier précédent"]')).toHaveCount(0);
     });
 
-    await test.step("When j'entre dans le dossier « flac » puis reviens en arrière", async () => {
+    await test.step("When j'entre dans « flac » puis reviens via le crumb de la source", async () => {
       await page.locator(".content .grid .card", { hasText: "flac" }).click();
-      await expect(page.locator(".content h1")).toContainText("flac");
-      await expect(page.locator('.crumb .crumb-btn[title="Dossier précédent"]')).toBeEnabled();
-      await page.locator('.crumb .crumb-btn[title="Dossier précédent"]').click();
+      await expect(page.locator(".crumb .crumb-btn")).toHaveCount(3);
+      await expect(page.locator(".crumb .crumb-btn:text-is('flac')")).toBeDisabled();
+      await page.locator(".crumb .crumb-btn", { hasText: "NAS — FLAC" }).click();
       await expect(page.locator(".content h1")).toContainText("NAS — FLAC");
-      await expect(page.locator(".crumb .crumb-btn", { hasText: "flac" })).toHaveCount(0);
+      await expect(page.locator(".crumb .crumb-btn:text-is('flac')")).toHaveCount(0);
     });
   });
 
