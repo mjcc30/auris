@@ -1,6 +1,6 @@
-//! #316 — YouTube : qualité réglable (sélecteur yt-dlp) et filtrage des lives.
-//! `format_selector` traduit la qualité configurée en sélecteur `-f` yt-dlp,
-//! et `parse_line` ignore les entrées live (non seekables, lecture impossible).
+//! #316 — YouTube: configurable quality (yt-dlp selector) and live filtering.
+//! `format_selector` maps the configured quality to a yt-dlp `-f` selector,
+//! and `parse_line` skips live entries (not seekable, playback would fail).
 
 use auris_sources::youtube::{format_selector, parse_line};
 
@@ -13,7 +13,7 @@ fn selecteur_auto_ou_vide_donne_bestaudio() {
 
 #[test]
 fn selecteur_itag_avec_repli_bestaudio() {
-    // itag 140 = m4a AAC 128k, 251 = opus 160k : on retombe sur bestaudio si l'itag manque
+    // itag 140 = m4a AAC 128k, 251 = opus 160k: fall back to bestaudio if the itag is missing
     assert_eq!(format_selector("140"), "140/bestaudio");
     assert_eq!(format_selector("251"), "251/bestaudio");
 }
@@ -28,11 +28,41 @@ fn selecteur_brut_passe_tel_quel() {
 
 #[test]
 fn parse_ligne_ignore_les_lives() {
-    // 5e champ = live_status (ajouté à PRINT_FMT) : is_live / is_upcoming = non jouable en différé
+    // 5th field = live_status (added to PRINT_FMT): is_live / is_upcoming = not playable offline
     assert!(parse_line("yt", "abc123|Titre|Uploader|300|is_live").is_none());
     assert!(parse_line("yt", "abc123|Titre|Uploader|300|is_upcoming").is_none());
-    // pas de 5e champ (vieux format) ou live_status vide : on garde l'entrée
+    // no 5th field (old format) or empty live_status: keep the entry
     assert!(parse_line("yt", "abc123|Titre|Uploader|300").is_some());
     assert!(parse_line("yt", "abc123|Titre|Uploader|300|").is_some());
     assert!(parse_line("yt", "abc123|Titre|Uploader|300|not_live").is_some());
+}
+
+// #316 — music_only: search targets YouTube Music (audio tracks) by default,
+// legacy web ytsearch when disabled. Playback stays audio-only either way.
+#[test]
+fn search_target_music_only_vs_web() {
+    assert_eq!(
+        auris_sources::youtube::search_target("lofi hip hop", true),
+        "https://music.youtube.com/search?q=lofi%20hip%20hop"
+    );
+    assert_eq!(
+        auris_sources::youtube::search_target("lofi hip hop", false),
+        "ytsearch25:lofi hip hop"
+    );
+}
+
+#[test]
+fn encode_query_utf8() {
+    assert_eq!(
+        auris_sources::youtube::encode_query("Daft Punk"),
+        "Daft%20Punk"
+    );
+    assert_eq!(
+        auris_sources::youtube::encode_query("beyoncé!"),
+        "beyonc%C3%A9%21"
+    );
+    assert_eq!(
+        auris_sources::youtube::encode_query("a-b_c.d~e"),
+        "a-b_c.d~e"
+    );
 }

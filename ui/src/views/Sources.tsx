@@ -169,6 +169,8 @@ export function SourceModal({ source, sources, onClose, refresh, say }: { source
   const [quality, setQuality] = useState(String((editing as Record<string, unknown> | null)?.quality ?? "hires"));
   // #316 — qualité yt-dlp de la source YouTube ("auto" = bestaudio, ou un itag)
   const [ytQuality, setYtQuality] = useState(String((editing as Record<string, unknown> | null)?.quality ?? "auto"));
+  // #316 — search YouTube Music (audio tracks) instead of web search (mixes in Music Videos)
+  const [ytMusicOnly, setYtMusicOnly] = useState((editing as Record<string, unknown> | null)?.music_only !== false);
   const [clientId, setClientId] = useState(String((editing as Record<string, unknown> | null)?.client_id ?? ""));
   const [mounts, setMounts] = useState<MountInfo[]>([]);
   const [detecting, setDetecting] = useState(false);
@@ -202,7 +204,7 @@ export function SourceModal({ source, sources, onClose, refresh, say }: { source
       case "archive": return makeSource(id, name.trim(), "archive", {});
       case "deezer": return makeSource(id, name.trim(), "deezer", {});
       case "jamendo": return makeSource(id, name.trim(), "jamendo", { client_id: clientId.trim() || null });
-      case "youtube": return makeSource(id, name.trim(), "youtube", { quality: ytQuality }); // #316
+      case "youtube": return makeSource(id, name.trim(), "youtube", { quality: ytQuality, music_only: ytMusicOnly }); // #316
     }
   };
 
@@ -314,6 +316,7 @@ export function SourceModal({ source, sources, onClose, refresh, say }: { source
           {tab === "youtube" && (
             <>
               <div className="span2 meta">Recherche YouTube et lecture audio via le binaire <code>yt-dlp</code> (env <code>AURIS_YTDLP</code> ou PATH, ou « Télécharger » dans Réglages) — contenu public sans compte Google. Les « vidéos » listées sont lues en audio (on extrait la piste sonore).</div>
+              <label className="span2 chk"><input type="checkbox" checked={ytMusicOnly} onChange={(e) => setYtMusicOnly(e.target.checked)} /> Rechercher sur YouTube Music (pistes audio, sans les « Music Video »)</label>
               <label className="span2">Qualité audio (format yt-dlp)
                 <select value={ytQuality} onChange={(e) => setYtQuality(e.target.value)}>
                   <option value="auto">Automatique (meilleur audio)</option>

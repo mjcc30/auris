@@ -138,11 +138,13 @@ test.describe("Sources — YouTube : qualité réglable (#316)", () => {
     await expect(sel).toBeVisible();
     await expect(sel).toHaveValue("auto");
     await sel.selectOption("251");
+    const musicOnly = modal.locator('label.chk input[type="checkbox"]');
+    await expect(musicOnly).toBeChecked(); // YouTube Music (audio tracks) by default — #316
     await modal.locator("label", { hasText: "Nom / alias" }).locator("input").fill("Ma chaîne YT");
     await page.getByRole("button", { name: "Ajouter la source" }).click();
     await expect.poll(async () => {
       const r = await page.request.get("/api/__test/last-source");
       return r.json();
-    }).toMatchObject({ kind: "youtube", quality: "251", name: "Ma chaîne YT" });
+    }).toMatchObject({ kind: "youtube", quality: "251", music_only: true, name: "Ma chaîne YT" });
   });
 });

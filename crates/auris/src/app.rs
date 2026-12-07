@@ -74,6 +74,7 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
                 "YouTube (via yt-dlp)",
                 auris_core::SourceKind::Youtube {
                     quality: "auto".to_string(),
+                    music_only: true,
                 },
             ),
         ] {
