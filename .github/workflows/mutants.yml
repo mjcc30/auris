@@ -175,7 +175,11 @@ jobs:
       - name: TMPDIR disque pour cargo-mutants
         run: |
           mkdir -p /home/mjcc/auris-mutants-tmp
-          find /home/mjcc/auris-mutants-tmp -maxdepth 1 -name 'cargo-mutants-*' -mmin +180 -exec rm -rf {} + 2>/dev/null || true
+          # purge des legs annules : > 60 min ET aucun processus dessus (fuser),
+          # un shard lent (> 3 h) ne doit jamais etre supprimé sous ses pieds
+          find /home/mjcc/auris-mutants-tmp -maxdepth 1 -name 'cargo-mutants-*' -mmin +60 2>/dev/null | while read -r d; do
+            fuser -s "$d" 2>/dev/null || rm -rf "$d"
+          done
           df -h /home | tail -1
       - name: cargo mutants
         env:
