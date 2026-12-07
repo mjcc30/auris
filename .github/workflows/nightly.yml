@@ -51,6 +51,18 @@ jobs:
           - target: aarch64-unknown-linux-gnu
             os: ubuntu-latest
             cross: true
+            cross_arch: arm64
+            triple: aarch64-linux-gnu
+            target_env: AARCH64_UNKNOWN_LINUX_GNU
+            pkgconf: /usr/lib/aarch64-linux-gnu/pkgconfig
+          # Raspberry Pi Zero v1 (ARMv6) : cible armv6-unknown-linux-gnueabihf
+          - target: armv6-unknown-linux-gnueabihf
+            os: ubuntu-latest
+            cross: true
+            cross_arch: armhf
+            triple: arm-linux-gnueabihf
+            target_env: ARMV6_UNKNOWN_LINUX_GNUEABIHF
+            pkgconf: /usr/lib/arm-linux-gnueabihf/pkgconfig
           - target: aarch64-apple-darwin
             os: macos-latest
           - target: x86_64-pc-windows-msvc
@@ -70,12 +82,12 @@ jobs:
         run: |
           sudo apt-get update
           if [ "${{ matrix.cross }}" = "true" ]; then
-            sudo dpkg --add-architecture arm64
+            sudo dpkg --add-architecture ${{ matrix.cross_arch }}
             sudo apt-get update
-            sudo apt-get install -y libasound2-dev:arm64 libssl-dev:arm64 gcc-aarch64-linux-gnu pkg-config
-            echo "PKG_CONFIG_PATH=/usr/lib/aarch64-linux-gnu/pkgconfig" >> "$GITHUB_ENV"
+            sudo apt-get install -y libasound2-dev:${{ matrix.cross_arch }} libssl-dev:${{ matrix.cross_arch }} gcc-${{ matrix.triple }} pkg-config
+            echo "PKG_CONFIG_PATH=${{ matrix.pkgconf }}" >> "$GITHUB_ENV"
             echo "PKG_CONFIG_ALLOW_CROSS=1" >> "$GITHUB_ENV"
-            echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc" >> "$GITHUB_ENV"
+            echo "CARGO_TARGET_${{ matrix.target_env }}_LINKER=${{ matrix.triple }}-gcc" >> "$GITHUB_ENV"
           else
             sudo apt-get install -y libasound2-dev pkg-config libssl-dev
           fi
