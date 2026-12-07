@@ -212,6 +212,7 @@ dependencies = [
  "auris-player",
  "auris-sources",
  "chrono",
+ "futures-util",
  "serde",
  "serde_json",
  "sled",

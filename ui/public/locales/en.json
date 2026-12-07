@@ -584,5 +584,9 @@
   "Le navigateur a bloqué l'ouverture de la page d'autorisation (about:blank). Ouvrez cette URL dans un onglet ou sur un autre appareil du réseau :": "The browser blocked the authorization page (about:blank). Open this URL in a tab or on another device on the network:",
   "Après validation, le compte revient automatiquement sur": "After approval, the account comes back automatically to",
   "Copier l'URL": "Copy URL",
-  "URL copiée dans le presse-papiers": "URL copied to clipboard"
+  "URL copiée dans le presse-papiers": "URL copied to clipboard",
+  "Scan terminé : {added} ajoutés, {errors} erreurs": "Scan finished: {added} added, {errors} errors",
+  "Découverte des fichiers… ({n})": "Discovering files… ({n})",
+  "Sonde {scanned} / {total}": "Probing {scanned} / {total}",
+  "{n} erreur(s)": "{n} error(s)"
 }

@@ -238,6 +238,21 @@ export interface Source {
   [k: string]: unknown;
 }
 
+/** Statut d'un scan de bibliothèque (#319) : progression sonde/total + phase. */
+export interface ScanStatus {
+  running: boolean;
+  source_id: string | null;
+  source_name: string | null;
+  scanned: number;
+  added: number;
+  errors: number;
+  last_error: string | null;
+  finished_at: number | null;
+  total: number;
+  phase: "idle" | "collect" | "probe" | "done";
+  current: string | null;
+}
+
 /** Statut d'un job de téléchargement hors-ligne (#116). */
 export type DownloadJobStatus = "queued" | "active" | "paused" | "done" | "error" | "cancelled";
 
@@ -1274,7 +1289,7 @@ export const api = {
   scan: (sourceId: string) =>
     req<unknown>("/api/library/scan", post({ source_id: sourceId }))
       .then((r) => { bustCache("tracks", "albums", "artists", "facets", "stats", "history"); return r; }),
-  scanStatus: () => req<unknown>("/api/library/scan/status"),
+  scanStatus: () => req<ScanStatus>("/api/library/scan/status"),
   sources: () => cached<Source[]>("sources", 15000, () => req<Source[]>("/api/sources")),
   addSource: (s: Source) => req<Source>("/api/sources", post(s)).then((r) => { bustCache("sources"); return r; }),
   deleteSource: (id: string) => req<unknown>(`/api/sources/${encodeURIComponent(id)}`, del()).then((r) => { bustCache("sources"); return r; }),
