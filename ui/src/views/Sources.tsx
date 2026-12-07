@@ -15,6 +15,7 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
   const [oauth, setOauth] = useState<Record<string, { connected: boolean; pending: boolean }>>({});
   // #290 : popup bloquée (about:blank) -> modale avec l'URL d'autorisation à copier
   const [oauthModal, setOauthModal] = useState<{ url: string; redirect: string } | null>(null);
+  const [tokenModal, setTokenModal] = useState<string | null>(null); // source id Qobuz (#289)
   const [connecting, setConnecting] = useState<string | null>(null);
 
   useEffect(() => {
@@ -27,10 +28,10 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
       .catch(() => {});
   }, []);
 
-  // État OAuth des sources Tidal (#290) : rechargé à chaque changement de liste.
+  // État de connexion des sources Tidal (#290) et Qobuz (#289) : rechargé à chaque changement de liste.
   const loadOauth = async (list: Source[]) => {
     const m: Record<string, { connected: boolean; pending: boolean }> = {};
-    await Promise.all(list.filter((s) => s.kind === "tidal").map(async (s) => {
+    await Promise.all(list.filter((s) => s.kind === "tidal" || s.kind === "qobuz").map(async (s) => {
       try { m[s.id] = await api.oauthStatus(s.id); } catch { /* source indisponible */ }
     }));
     setOauth(m);
@@ -126,6 +127,14 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
           </span>
           <span className={`pill ${s.enabled ? "ok" : ""}`}>{s.enabled ? "Active" : "Désactivée"}</span>
           <span className={`pill ${pillCls}`} title={health[s.id]?.detail ?? t("Jamais testée")}>{labelOf(health[s.id])}</span>
+          {s.kind === "qobuz" && (
+            <button className="btn ghost sm" disabled={connecting === s.id}
+              title={oauth[s.id]?.connected ? t("Se déconnecter du compte Qobuz") : t("Connecter le compte Qobuz avec un token de session")}
+              onClick={() => (oauth[s.id]?.connected ? disconnectTidal(s.id) : setTokenModal(s.id))}>
+              <Icon name="link" size={14} />
+              {connecting === s.id ? t("Connexion…") : oauth[s.id]?.connected ? t("Connecté") : t("Connecter")}
+            </button>
+          )}
           {s.kind === "tidal" && (
             <button className="btn ghost sm" disabled={connecting === s.id}
               title={oauth[s.id]?.connected ? t("Se déconnecter du compte Tidal") : t("Connecter le compte Tidal par redirection OAuth")}
@@ -169,6 +178,60 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
           </div>
         </div>
       )}
+      {tokenModal && (
+        <QobuzTokenModal sourceId={tokenModal} onClose={() => setTokenModal(null)}
+          say={say} onSaved={async () => { await refresh(); }} />
+      )}
+    </div>
+  );
+}
+
+/** Modale « Coller un token de session » pour Qobuz (#289 — pas d'OAuth public côté Qobuz). */
+export function QobuzTokenModal({ sourceId, onClose, say, onSaved }: { sourceId: string; onClose: () => void; say: (m: string) => void; onSaved: () => Promise<void> }) {
+  const [token, setToken] = useState("");
+  const [appId, setAppId] = useState("");
+  const [appSecret, setAppSecret] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api.oauthToken(sourceId, {
+        userAuthToken: token.trim(),
+        ...(appId.trim() ? { appId: appId.trim() } : {}),
+        ...(appSecret.trim() ? { appSecret: appSecret.trim() } : {}),
+      });
+      say(r.user ? `${t("Token enregistré — compte Qobuz connecté")} (${r.user})` : t("Token enregistré — compte Qobuz connecté"));
+      await onSaved();
+      onClose();
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      setError(msg);
+      say(msg);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="modal-bg" onClick={onClose}>
+      <div className="modal oauth-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-head"><h2>{t("Coller un token de session Qobuz")}</h2></div>
+        <p className="muted">{t("Qobuz ne propose pas de redirection OAuth aux applications tierces. Collez ici le user_auth_token de votre session play.qobuz.com : connectez-vous sur play.qobuz.com, ouvrez les outils développeur (F12) → onglet Réseau, rechargez la page, cliquez sur une requête api.json → en-tête de requête « X-User-Auth-Token » → copiez sa valeur.")}</p>
+        <label>{t("Token de session (X-User-Auth-Token)")}
+          <textarea rows={3} value={token} onChange={(e) => setToken(e.target.value)} placeholder="eyJ…" autoComplete="off" />
+        </label>
+        <label>{t("App ID (optionnel — celui du lecteur web par défaut)")}<input type="text" value={appId} onChange={(e) => setAppId(e.target.value)} autoComplete="off" /></label>
+        <label>{t("App secret (optionnel)")}<input type="password" value={appSecret} onChange={(e) => setAppSecret(e.target.value)} autoComplete="off" /></label>
+        <p className="muted">{t("Le token est validé auprès de Qobuz puis stocké uniquement en local (fichier 0600), jamais dans le dépôt ni dans config.toml.")}</p>
+        {error && <p className="error">{error}</p>}
+        <div className="modal-foot">
+          <button className="btn ghost" onClick={onClose}>{t("Annuler")}</button>
+          <button className="btn" disabled={busy || !token.trim()} onClick={submit}>{busy ? t("Vérification…") : t("Enregistrer le token")}</button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -216,7 +279,7 @@ export function SourceModal({ source, sources, onClose, refresh, say, onProbe }:
       case "radio": return url.trim() ? makeSource(id, name.trim(), "radio", { url: url.trim() }) : null;
       case "http": return makeSource(id, name.trim(), "http", { base_url: url.trim() || null });
       case "upnp": return url.trim() ? makeSource(id, name.trim(), "upnp", { url: url.trim() }) : null;
-      case "qobuz": return user.trim() && password ? makeSource(id, name.trim(), "qobuz", { user: user.trim(), password, quality }) : null;
+      case "qobuz": return makeSource(id, name.trim(), "qobuz", { user: user.trim(), password, quality }); // user/password vides autorisés : token collé ensuite via « Connecter » (#289)
       case "tidal": return makeSource(id, name.trim(), "tidal", { quality });
       case "linein": return makeSource(id, name.trim(), "linein", { device: inDevice || null });
       case "archive": return makeSource(id, name.trim(), "archive", {});
@@ -371,7 +434,7 @@ export function SourceModal({ source, sources, onClose, refresh, say, onProbe }:
                   <option value="mp3">MP3 320 kbps</option>
                 </select>
               </label>
-              <div className="span2 meta">La lecture passe par l'API Qobuz avec votre compte ; les pistes sont résolues en URL signée à la lecture. La navigation (favoris, playlists, recherche) est disponible dans « Parcourir ».</div>
+              <div className="span2 meta">La lecture passe par l'API Qobuz avec votre compte ; les pistes sont résolues en URL signée à la lecture. La navigation (favoris, playlists, recherche) est disponible dans « Parcourir ». Sans mot de passe (compte Google) : laissez les identifiants vides et utilisez le bouton « Connecter » de la liste avec un token de session (#289).</div>
             </>
           )}
           {tab === "tidal" && (

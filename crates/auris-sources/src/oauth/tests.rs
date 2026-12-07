@@ -92,6 +92,9 @@ fn session_save_load_roundtrip() {
         expires_in: Some(3600),
         scope: None,
         obtained_at: 1000,
+        qobuz_user_auth_token: None,
+        qobuz_app_id: None,
+        qobuz_app_secret: None,
     };
     save_session(&path, &tokens).unwrap();
     let loaded = load_session(&path).unwrap();

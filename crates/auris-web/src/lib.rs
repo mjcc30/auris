@@ -568,6 +568,7 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/sources/{id}/oauth/status", get(oauth::oauth_status))
         .route("/api/sources/{id}/oauth/logout", post(oauth::oauth_logout))
+        .route("/api/sources/{id}/oauth/token", post(oauth::save_token))
         .route("/api/browse", get(get_browse))
         .route("/api/fs/browse", get(fs::get_fs_browse)) // #151 host folder picker
         .route("/api/browse/tree", get(get_browse_tree))

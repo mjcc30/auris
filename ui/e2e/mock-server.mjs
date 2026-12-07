@@ -668,6 +668,14 @@ async function handleApi(req, res, url) {
     mockOauth.delete(decodeURIComponent(path.split("/")[3]));
     return send(200, { connected: false });
   }
+  // #289 — token collé Qobuz : « GOOD » accepté (source marquée connectée), sinon 401.
+  if (req.method === "POST" && path.startsWith("/api/sources/") && path.endsWith("/oauth/token")) {
+    const id = decodeURIComponent(path.split("/")[3]);
+    const tok = String(data.userAuthToken ?? "").trim();
+    if (!tok || tok === "BAD") return send(400, { error: "oauth/token: token refusé par Qobuz (HTTP 401) — collez un nouveau token" }); // 400, pas 401 : un 401 déclenche l'écran de login (#97)
+    mockOauth.add(id);
+    return send(200, { connected: true, user: "testeur@example.com" });
+  }
   // hooks réservés aux tests e2e
   if (req.method === "POST" && path === "/api/system/update") {
     // #199 : le mock n'a jamais de mise à jour disponible

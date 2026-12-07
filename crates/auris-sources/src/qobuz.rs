@@ -69,6 +69,10 @@ struct QobuzClient {
     format_id: u32,
     /// (user_auth_token, user_id) cached after login.
     session: std::sync::Arc<Mutex<Option<(String, String)>>>,
+    /// True when the session comes from a pasted user_auth_token (#289):
+    /// no user/password login is possible, so a rejected token is a hard
+    /// error (the user must paste a fresh token), not a re-login.
+    preset_token: bool,
 }
 
 impl QobuzClient {
@@ -88,6 +92,38 @@ impl QobuzClient {
             password: password.to_string(),
             format_id: format_id_for(quality),
             session: std::sync::Arc::new(Mutex::new(None)),
+            preset_token: false,
+        }
+    }
+
+    /// Client authenticated by a pasted `user_auth_token` (#289 — Qobuz has
+    /// no public OAuth redirect, and Google accounts have no password to
+    /// send to `user/login`). The user id is resolved lazily via
+    /// `GET /user/get` on first use.
+    fn with_token(
+        api_base: &str,
+        app_id: &str,
+        app_secret: &str,
+        user_auth_token: &str,
+        quality: &str,
+    ) -> Self {
+        QobuzClient {
+            api_base: api_base.trim_end_matches('/').to_string(),
+            app_id: app_id.to_string(),
+            app_secret: app_secret.to_string(),
+            user: String::new(),
+            password: String::new(),
+            format_id: format_id_for(quality),
+            session: std::sync::Arc::new(Mutex::new(
+                // Empty token = degraded mode (like Tidal #290): the source
+                // builds fine, API calls return a clear "not connected" error.
+                if user_auth_token.is_empty() {
+                    None
+                } else {
+                    Some((user_auth_token.to_string(), String::new()))
+                },
+            )),
+            preset_token: true,
         }
     }
 
@@ -134,12 +170,51 @@ impl QobuzClient {
         {
             let guard = self.session.lock().unwrap();
             if let Some(s) = guard.clone() {
+                // Preset token (#289): resolve the user id once via /user/get
+                // (needed by /favorite/get?user_id=...).
+                if self.preset_token && s.1.is_empty() {
+                    drop(guard);
+                    if let Ok(uid) = self.fetch_user_id(&s.0) {
+                        let mut guard = self.session.lock().unwrap();
+                        if let Some(cur) = guard.clone() {
+                            *guard = Some((cur.0, uid.clone()));
+                        }
+                        return Ok((s.0, uid));
+                    }
+                    return Ok(s);
+                }
                 return Ok(s);
             }
+        }
+        if self.preset_token {
+            // No pasted token (#289): not connected, and no credentials to
+            // log in with — fail fast with a clear message.
+            return Err(AurisError::other(
+                "qobuz: non connecté — collez un user_auth_token (bouton Connecter, #289) ou renseignez user/password",
+            ));
         }
         let s = self.login()?;
         *self.session.lock().unwrap() = Some(s.clone());
         Ok(s)
+    }
+
+    /// `GET /user/get` with a preset token — best-effort user id resolution.
+    fn fetch_user_id(&self, token: &str) -> Result<String> {
+        let url = format!("{}/user/get", self.api_base);
+        let resp = self
+            .http()
+            .get(&url)
+            .header("X-App-Id", &self.app_id)
+            .header("X-App-Secret", &self.app_secret)
+            .header("X-User-Auth-Token", token)
+            .send()
+            .map_err(|e| AurisError::other(format!("qobuz user/get: {e}")))?;
+        let body: Value = resp
+            .json()
+            .map_err(|e| AurisError::other(format!("qobuz user/get (json): {e}")))?;
+        get_str(&body, "id")
+            .or_else(|| body.get("user").and_then(|u| get_str(u, "id")))
+            .ok_or_else(|| AurisError::other("qobuz user/get: id absent"))
     }
 
     /// Authenticated GET on the API; re-login once if the token is rejected.
@@ -148,6 +223,13 @@ impl QobuzClient {
         let mut last_err = String::new();
         for attempt in 0..2 {
             if attempt == 1 {
+                if self.preset_token {
+                    // No credentials to re-login with (#289): surface the
+                    // rejection — the user must paste a fresh token.
+                    return Err(AurisError::other(
+                        "qobuz: token de session rejeté — collez un nouveau user_auth_token (#289)",
+                    ));
+                }
                 // Token rejected: invalidate it to force a re-login.
                 *self.session.lock().unwrap() = None;
             }
@@ -569,6 +651,14 @@ pub struct QobuzSource {
 
 impl QobuzSource {
     pub fn new(source: Source) -> Result<Self> {
+        Self::new_with_data_dir(source, None)
+    }
+
+    /// `data_dir` enables the pasted-token session file
+    /// (`<data-dir>/oauth/<id>.json`, #289) when the source has no
+    /// user/password — Qobuz has no public OAuth redirect, so the user pastes
+    /// the `user_auth_token` of their play.qobuz.com session.
+    pub fn new_with_data_dir(source: Source, data_dir: Option<&std::path::Path>) -> Result<Self> {
         let (user, password, quality, app_id, app_secret, api_base) = match &source.kind {
             SourceKind::Qobuz {
                 user,
@@ -587,22 +677,46 @@ impl QobuzSource {
             ),
             _ => return Err(AurisError::other("source non qobuz")),
         };
-        if user.trim().is_empty() || password.is_empty() {
-            return Err(AurisError::other(
-                "source Qobuz: renseignez user et password (compte Qobuz)",
-            ));
-        }
-        let client = QobuzClient::new(
-            api_base.as_deref().unwrap_or(DEFAULT_API_BASE),
-            app_id
-                .as_deref()
+        let api_base = api_base.as_deref().unwrap_or(DEFAULT_API_BASE);
+        let client = if !user.trim().is_empty() && !password.is_empty() {
+            QobuzClient::new(
+                api_base,
+                app_id
+                    .as_deref()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(DEFAULT_APP_ID),
+                app_secret.as_deref().unwrap_or(""),
+                &user,
+                &password,
+                &quality,
+            )
+        } else {
+            // Token mode (#289): the session file carries the pasted
+            // user_auth_token (and optional app_id/app_secret overrides).
+            let session = data_dir
+                .and_then(|dir| crate::oauth::session_path(dir, &source.id).ok())
+                .and_then(|p| crate::oauth::load_session(&p).ok());
+            let token = session
+                .as_ref()
+                .and_then(|s| s.qobuz_user_auth_token.clone())
+                .filter(|t| !t.trim().is_empty());
+            // No pasted token yet: degraded mode — the source is stored and
+            // builds, API calls answer "not connected" until a token is pasted.
+            let token = token.unwrap_or_default();
+            let app_id = session
+                .as_ref()
+                .and_then(|s| s.qobuz_app_id.clone())
                 .filter(|s| !s.is_empty())
-                .unwrap_or(DEFAULT_APP_ID),
-            app_secret.as_deref().unwrap_or(""),
-            &user,
-            &password,
-            &quality,
-        );
+                .or_else(|| app_id.clone().filter(|s| !s.is_empty()))
+                .unwrap_or_else(|| DEFAULT_APP_ID.to_string());
+            let app_secret = session
+                .as_ref()
+                .and_then(|s| s.qobuz_app_secret.clone())
+                .filter(|s| !s.is_empty())
+                .or_else(|| app_secret.clone())
+                .unwrap_or_default();
+            QobuzClient::with_token(api_base, &app_id, &app_secret, &token, &quality)
+        };
         let http = HttpSource::new(Source {
             id: format!("{}-http", source.id),
             name: format!("{}-http", source.name),

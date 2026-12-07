@@ -1317,6 +1317,9 @@ export const api = {
     req<{ connected: boolean; expiresAt: number | null; expired: boolean | null; pending: boolean }>(`/api/sources/${encodeURIComponent(id)}/oauth/status`),
   oauthLogout: (id: string) =>
     req<{ connected: boolean }>(`/api/sources/${encodeURIComponent(id)}/oauth/logout`, post({})),
+  /** Colle un user_auth_token Qobuz (pas d'OAuth public côté Qobuz, #289) : validé puis stocké en local 0600. */
+  oauthToken: (id: string, body: { userAuthToken: string; appId?: string; appSecret?: string }) =>
+    req<{ connected: boolean; user: string | null }>(`/api/sources/${encodeURIComponent(id)}/oauth/token`, post(body)),
   browse: (uri: string) => req<BrowseEntry[]>(`/api/browse?uri=${encodeURIComponent(uri)}`),
   /** Liste les sous-dossiers d'un chemin hôte (path vide = racines) (#151). */
   fsBrowse: (path: string) => req<FsBrowse>(`/api/fs/browse?path=${encodeURIComponent(path)}`),

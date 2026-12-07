@@ -89,7 +89,10 @@ impl SourcesManager {
             SourceKind::LineIn { .. } => {
                 Ok(Arc::new(crate::linein::LineInSource::new(src.clone())?))
             } // live audio input capture (#75)
-            SourceKind::Qobuz { .. } => Ok(Arc::new(crate::qobuz::QobuzSource::new(src.clone())?)),
+            SourceKind::Qobuz { .. } => Ok(Arc::new(crate::qobuz::QobuzSource::new_with_data_dir(
+                src.clone(),
+                self.data_dir.as_deref(),
+            )?)),
             SourceKind::Tidal { .. } => Ok(Arc::new(crate::tidal::TidalSource::new_with_data_dir(
                 src.clone(),
                 self.data_dir.as_deref(),
