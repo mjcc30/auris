@@ -1,6 +1,24 @@
 // « Jouer ici » : lecteur WebAudio qui consomme le flux PCM binaire de /ws/audio.
 // Trames : texte JSON {"type":"audio_spec"|"audio_mode"|"audio_lag"}, binaire = f32 LE entrelacés.
 
+// Scheduling of the next audio buffer (#321): a jank of the main thread
+// (e.g. mounting the zen overlay) delays WebSocket delivery; resyncing with a
+// 120 ms lookahead then punches a 120 ms hole in the sound. Keep the gap as
+// small as possible (minLead), and clamp a too-old nextTime after a long stall
+// (sleep, hidden tab) so playback resumes quickly instead of waiting for the
+// stale schedule. Pure — unit-tested in browserAudio.test.ts.
+export function nextStartTime(
+  next: number,
+  now: number,
+  minLead = 0.05,
+  maxLead = 0.5,
+  lookahead = 0.12,
+): number {
+  if (next < now + minLead) return now + minLead;
+  if (next > now + maxLead) return now + lookahead;
+  return next;
+}
+
 export class BrowserAudio {
   private ws: WebSocket | null = null;
   private ctx: AudioContext | null = null;
@@ -81,8 +99,8 @@ export class BrowserAudio {
     const src = ctx.createBufferSource();
     src.buffer = buf;
     src.connect(ctx.destination);
-    // lookahead de 120 ms ; si on a pris trop de retard (pause, lag), on resync
-    if (this.nextTime < ctx.currentTime + 0.05) this.nextTime = ctx.currentTime + 0.12;
+    // #321: resync doux si retard (le lookahead de 120 ms cree un trou audible)
+    this.nextTime = nextStartTime(this.nextTime, ctx.currentTime);
     src.start(this.nextTime);
     this.nextTime += buf.duration;
   }
