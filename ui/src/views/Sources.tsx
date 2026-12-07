@@ -13,6 +13,8 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
   const [health, setHealth] = useState<Record<string, SourceHealth>>({});
   const [probing, setProbing] = useState<string | null>(null);
   const [oauth, setOauth] = useState<Record<string, { connected: boolean; pending: boolean }>>({});
+  // #290 : popup bloquée (about:blank) -> modale avec l'URL d'autorisation à copier
+  const [oauthModal, setOauthModal] = useState<{ url: string; redirect: string } | null>(null);
   const [connecting, setConnecting] = useState<string | null>(null);
 
   useEffect(() => {
@@ -40,7 +42,9 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
     setConnecting(id);
     try {
       const r = await api.oauthStart(id);
-      window.open(r.authorize_url, "_blank", "noopener");
+      // no "noopener": with it window.open always returns null and we could not tell a blocked popup from a successful one (#290)
+      const popup = window.open(r.authorize_url, "_blank");
+      if (!popup) setOauthModal({ url: r.authorize_url, redirect: r.redirect_uri });
       say(t("Connexion Tidal — validez dans l'onglet ouvert"));
       for (let i = 0; i < 30; i++) {
         await new Promise((res) => setTimeout(res, 2000));
@@ -151,6 +155,20 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
       })}
 
       {modal && <SourceModal source={modal.mode === "edit" ? modal.source : null} sources={sources} onClose={() => setModal(null)} refresh={refresh} say={say} />}
+      {oauthModal && (
+        <div className="modal-bg" onClick={() => setOauthModal(null)}>
+          <div className="modal oauth-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head"><h2>{t("Connexion OAuth — onglet bloqué")}</h2></div>
+            <p>{t("Le navigateur a bloqué l'ouverture de la page d'autorisation (about:blank). Ouvrez cette URL dans un onglet ou sur un autre appareil du réseau :")}</p>
+            <input className="oauth-url" readOnly value={oauthModal.url} onFocus={(e) => e.target.select()} />
+            <p className="muted">{t("Après validation, le compte revient automatiquement sur")} <code>{oauthModal.redirect}</code></p>
+            <div className="modal-foot">
+              <button className="btn ghost" onClick={() => setOauthModal(null)}>{t("Fermer")}</button>
+              <button className="btn" onClick={() => { navigator.clipboard?.writeText(oauthModal.url); say(t("URL copiée dans le presse-papiers")); }}>{t("Copier l'URL")}</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

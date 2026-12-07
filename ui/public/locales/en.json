@@ -468,8 +468,7 @@
   "Au moins {n} action": "At least {n} action",
   "Lecture dans ce navigateur": "Play in this browser",
   "Sortie : DAC local": "Output: local DAC",
-  "Lien de partage copié : {url}": "Share link copied: {url}"
-,
+  "Lien de partage copié : {url}": "Share link copied: {url}",
   "Fermer le panneau lecture en cours": "Close the now-playing panel",
   "Pochette / Infos / Paroles de la lecture en cours": "Cover / Info / Lyrics of the current track",
   "Aléatoire": "Shuffle",
@@ -578,5 +577,10 @@
   "Redémarrer Auris": "Restart Auris",
   "Auris redémarré": "Auris restarted",
   "Redémarrage impossible": "Restart failed",
-  "vérification…": "checking…"
+  "vérification…": "checking…",
+  "Connexion OAuth — onglet bloqué": "OAuth login — tab blocked",
+  "Le navigateur a bloqué l'ouverture de la page d'autorisation (about:blank). Ouvrez cette URL dans un onglet ou sur un autre appareil du réseau :": "The browser blocked the authorization page (about:blank). Open this URL in a tab or on another device on the network:",
+  "Après validation, le compte revient automatiquement sur": "After approval, the account comes back automatically to",
+  "Copier l'URL": "Copy URL",
+  "URL copiée dans le presse-papiers": "URL copied to clipboard"
 }

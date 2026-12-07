@@ -419,6 +419,11 @@ h1 .pin-btn { vertical-align: middle; margin-left: 6px; background: transparent;
   display: flex; align-items: center; justify-content: center;
   padding: 24px;
 }
+/* Modale OAuth : URL d'autorisation copiable (#290) */
+.oauth-url { width: 100%; font-family: monospace; font-size: 12px; }
+.oauth-modal p { margin: 8px 0; font-size: 13px; color: var(--text-dim); }
+.oauth-modal .muted { opacity: 0.85; }
+
 .modal {
   width: 560px; max-width: 100%;
   max-height: calc(100vh - 80px); overflow-y: auto;
