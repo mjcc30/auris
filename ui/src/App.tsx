@@ -590,7 +590,10 @@ export default function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        // a11y #216 : Échap ferme la couche ouverte — vue zen (gérée par NowPlayingPanel),
+        // sinon mode Affichage, sinon le panneau « Lecture en cours »
         if (view === "display") setView("home");
+        else if (!document.querySelector(".zen[role='dialog']")) setNpOpen(false);
         return;
       }
       if (view === "display" || isEditableTarget(e.target)) return;

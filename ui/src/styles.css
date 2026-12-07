@@ -70,6 +70,10 @@ input[type="text"]:focus, input[type="password"]:focus, select:focus {
   border-color: var(--accent);
   outline: none;
 }
+/* a11y #216 : le outline :focus-visible global ne suffit pas contre la règle ci-dessus */
+input[type="text"]:focus-visible, input[type="password"]:focus-visible, select:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
 input[type="range"] { accent-color: var(--accent); }
 
 label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; color: var(--text-dim); }
@@ -132,7 +136,7 @@ label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-w
 .sysinfo { flex-shrink: 0; margin-top: 8px; padding: 10px 12px 6px; border-top: 1px solid var(--border); color: var(--text-dim); font-size: 11px; line-height: 1.5; overflow: hidden; }
 .sysinfo .stats { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .9; }
 .sysinfo .ver { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sysinfo .git { display: block; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .85; }
+.sysinfo .git { display: block; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ---------- Barre supérieure ---------- */
 
@@ -156,6 +160,7 @@ label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-w
 .topbar-search { width: 340px; }
 .topbar-search:focus-within, .input-wrap:focus-within { border-color: var(--accent); color: var(--text); }
 .topbar-search input, .input-wrap input { background: none; border: none; outline: none; color: var(--text); flex: 1; font-size: 14px; }
+.topbar-search input:focus-visible, .input-wrap input:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 4px; }
 
 /* ---------- Boutons & segments ---------- */
 
@@ -1185,6 +1190,7 @@ tr.link:hover { background: var(--hover, rgba(255,255,255,0.06)); }
 
 /* Cover Flow horizontal (#118) */
 .coverflow { position: relative; outline: none; padding: 8px 0 0; user-select: none; }
+.coverflow:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .cf-track {
   position: relative; display: flex; align-items: center; justify-content: center;
   height: 220px; perspective: 900px; overflow: hidden;
