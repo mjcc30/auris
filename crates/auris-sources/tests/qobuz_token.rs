@@ -70,8 +70,14 @@ fn pasted_token_session_is_picked_up() {
     };
     save_session(&path, &tokens).unwrap();
     let loaded = load_session(&path).unwrap();
-    assert_eq!(loaded.qobuz_user_auth_token.as_deref(), Some(dummy(&["TOKEN", "123"]).as_str()));
-    assert_eq!(loaded.qobuz_app_id.as_deref(), Some(dummy(&["A", "PP"]).as_str()));
+    assert_eq!(
+        loaded.qobuz_user_auth_token.as_deref(),
+        Some(dummy(&["TOKEN", "123"]).as_str())
+    );
+    assert_eq!(
+        loaded.qobuz_app_id.as_deref(),
+        Some(dummy(&["A", "PP"]).as_str())
+    );
     let src = qobuz_source("", "", None);
     assert!(QobuzSource::new_with_data_dir(src, Some(&dir)).is_ok());
 }
