@@ -88,3 +88,28 @@ lui qui maintient le miroir à jour même quand le quota est épuisé.
 - Comptes runner : pas de droits admin, pas d'accès au gestionnaire de mots de passe.
 - Les jetons vivent dans le compte de service du runner / la config gitlab-runner, jamais dans le dépôt (le secret GitHub `GITLAB_MIRROR_TOKEN` n'est lisible que par le workflow `mirror.yml`).
 - Runners éphémères autant que possible ; renouveler les jetons après une fuite.
+
+## 5. Déploiement d'une preview de PR (test en conditions réelles avant merge)
+
+`.github/workflows/pr-preview.yml` déploie la tête d'une PR sur un **créneau
+preview** de la machine de test (RPi4 par défaut, `http://<hôte>:8081`),
+isolé du service principal (`auris.service`, port 3000) : binaire séparé
+`/usr/local/bin/auris-preview`, unité systemd `packaging/auris-preview.service`,
+dossier de données `/var/lib/auris-preview`, port 8081. Le binaire auris embarque
+`ui/dist` (rust-embed) : déployer = copier un seul fichier.
+
+Déclencheurs : `workflow_dispatch` (entrée `pr_number`) ou le label `preview`
+sur une PR. Le job est sauté tant que les secrets ci-dessous sont absents
+(même pattern que `mirror.yml`).
+
+Secrets à créer (dépôt → Settings → Secrets → Actions) :
+
+| Secret | Contenu | Exemple |
+|---|---|---|
+| `RPI_PREVIEW_HOST` | nom/IP de la machine de test | `192.168.50.59` |
+| `RPI_PREVIEW_USER` | utilisateur SSH avec sudo (sans mot de passe pour les commandes de déploiement) | `auris` |
+| `RPI_PREVIEW_SSH_KEY` | clé privée (PEM) autorisée pour cet utilisateur | PEM OpenSSH, ex. `id_ed25519` |
+
+Usage : Actions → « PR preview » → Run workflow → `pr_number`, ou label
+`preview` sur la PR. Le workflow commente la PR avec l'URL de la preview et
+attend que `/api/system/info` réponde avant de conclure.
