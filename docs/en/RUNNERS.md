@@ -28,6 +28,34 @@ The dev Windows box can run a runner as a service:
   future `e2e-windows` or `fuzz` job). Default CI stays on GitHub-hosted
   runners.
 
+## 1b. Linux runner pool `auris-pc` (WSL on the dev box)
+
+The dev PC (Ryzen 8-core, 94 GB RAM) runs a pool of 4 Linux agents inside its
+Debian WSL distro, registered with labels `self-hosted, linux, x64, auris-pc`.
+Heavy cargo jobs — currently the `cargo-mutants` shard legs in
+`mutants.yml` — use `runs-on: [self-hosted, linux, x64, auris-pc]`: no GitHub
+minutes, no queue, and `rust-cache` + `CARGO_INCREMENTAL=1` persist between
+jobs on the same machine.
+
+```bash
+# one-time setup (systemd services inside WSL, survive reboots)
+GITHUB_TOKEN=ghp_... ./tools/selfhosted-runner-setup.sh   # 4 agents by default
+systemctl --user -M mjcc@ status auris-runner@1           # or: systemctl status auris-runner@1
+```
+
+- Fork PRs never land here: the mutants job has
+  `if: github.event.pull_request.head.repo.fork == false` — they keep
+  `ubuntu-latest`.
+- A mutant in an infinite loop cannot OOM the host: the step sets
+  `ulimit -d 6291456` (6 GB).
+- WSL `/tmp` is a 23 GB tmpfs, too small for 4 parallel debug builds:
+  the job sets `TMPDIR=/home/mjcc/auris-mutants-tmp` (native ext4 inside the
+  WSL VM — `/mnt/c` DrvFs would be far too slow for rustc's small files).
+  Cleanup only removes `cargo-mutants-*` dirs older than 3 h, since the
+  4 shard legs run concurrently.
+- To retire a pool: `systemctl disable --now auris-runner@1..4`, delete the
+  runners in repo Settings → Actions → Runners, and revert `runs-on`.
+
 ## 2. GitLab runner (for the mirror project)
 
 Register a runner on `gitlab.com/maxime.cordeiro1/auris` (Project → Settings
