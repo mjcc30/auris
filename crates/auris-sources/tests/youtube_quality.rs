@@ -66,3 +66,25 @@ fn encode_query_utf8() {
         "a-b_c.d~e"
     );
 }
+
+// #316 — root browse: YouTube Music search (audio tracks, no "Music Video")
+// when music_only, legacy web ytsearch otherwise; AURIS_YT_ROOT always wins.
+#[test]
+fn root_target_music_only_vs_web() {
+    unsafe { std::env::remove_var("AURIS_YT_ROOT") };
+    let t = auris_sources::youtube::root_target(true);
+    assert!(t.starts_with("https://music.youtube.com/search?q="), "{t}");
+    assert!(!t.contains("feed/trending"), "{t}");
+    let t = auris_sources::youtube::root_target(false);
+    assert!(t.starts_with("ytsearch"), "{t}");
+    unsafe { std::env::set_var("AURIS_YT_ROOT", "https://www.youtube.com/@LofiGirl") };
+    assert_eq!(
+        auris_sources::youtube::root_target(true),
+        "https://www.youtube.com/@LofiGirl"
+    );
+    assert_eq!(
+        auris_sources::youtube::root_target(false),
+        "https://www.youtube.com/@LofiGirl"
+    );
+    unsafe { std::env::remove_var("AURIS_YT_ROOT") };
+}
