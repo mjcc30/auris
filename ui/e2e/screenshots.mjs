@@ -1,12 +1,15 @@
 // Screenshots des vues clés de l'UI pour les PR visuelles (#322).
 // Réutilise le backend mock des e2e (e2e/mock-server.mjs) : aucune source audio,
 // aucun binaire Rust requis. Les PNG produits sont poussés sur la branche
-// `pr-screenshots` par .github/workflows/pr-screenshots.yml, qui commente la PR
-// avec les images (liens raw.githubusercontent.com).
+// `pr-screenshots` par .github/workflows/pr-screenshots.yml, qui les pousse en
+// `pr-<n>/before/` (build de main) et `pr-<n>/after/` (build de la PR) et commente
+// la PR avec un tableau avant/après (liens raw.githubusercontent.com).
 //
-// Usage : node ui/e2e/screenshots.mjs --out /tmp/pr-shots [--port 4173]
-// Les noms de fichiers produits DOIVENT rester synchronisés avec la liste `views`
-// du job `comment` dans .github/workflows/pr-screenshots.yml.
+// Usage : node ui/e2e/screenshots.mjs --out /tmp/pr-shots [--port 4173] [--issue 314]
+// `--issue N` ajoute, si un scénario existe pour l'issue, une capture
+// `issue-<N>.png` qui illustre le problème résolu (avant = main, après = PR).
+// Les vues standard restent : home, browse, browse-source, sources, queue,
+// radios, settings.
 
 import { spawn } from "node:child_process";
 import { mkdir } from "node:fs/promises";
@@ -22,6 +25,7 @@ function argValue(flag, fallback) {
 }
 const OUT = argValue("--out", "/tmp/pr-shots");
 const PORT = Number(argValue("--port", "4173"));
+const ISSUE = argValue("--issue", "");
 const BASE = `http://127.0.0.1:${PORT}`;
 
 // Jeu de sources représentatif : une OK locale, un NAS HS, un cloud OK non
@@ -61,6 +65,42 @@ async function waitServer(timeoutMs = 20000) {
     await new Promise((r) => setTimeout(r, 250));
   }
 }
+
+// Scénarios spécifiques à une issue : rejoués tels quels sur main (avant) et
+// sur la branche de la PR (après) — la différence entre les deux captures
+// montre que l'issue est résolue. Ajouter un entry par nouvelle issue visuelle.
+const SCENARIOS = {
+  // #314 (PR #325) — éditer une source SMB re-sonde : la pastille HS doit repasser verte.
+  314: async (page) => {
+    await post("/api/__test/reset");
+    // raw fetch helper: the body IS the payload (no playwright-style `data:` wrapper)
+    await post("/api/__test/mock-sources", {
+      sources: [{ id: "nas", name: "musique", enabled: true, kind: "smb", host: "192.168.50.999", share: "musique", user: "", password: "", base_path: "" }],
+      health: { nas: { source_id: "nas", ok: false, latency_ms: null, bytes_read: null, detail: "hôte injoignable 192.168.50.999:445", checked_at: 0 } },
+    });
+    await page.goto(BASE + "/", { waitUntil: "networkidle" });
+    await page.locator(".nav-item", { hasText: "Sources" }).click();
+    const card = page.locator(".src-card", { hasText: "musique" }).first();
+    await card.waitFor({ state: "visible", timeout: 10000 });
+    // ouvrir la modale d'édition de la carte SMB et corriger l'adresse
+    await card.locator('button[title="Modifier"]').click();
+    await page.locator(".modal").first().locator("label", { hasText: "Adresse IP du NAS" }).locator("input").fill("192.168.50.129");
+    await page.getByRole("button", { name: "Enregistrer les modifications" }).click();
+    await page.waitForTimeout(1500); // laisser la re-sonde (ou l'absence de re-sonde) se refléter
+    await page.locator(".modal-bg").last().waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
+    await page.waitForTimeout(500);
+  },
+  // #316 (PR #327) — la modale YouTube propose un sélecteur de qualité (itag).
+  316: async (page) => {
+    await post("/api/__test/reset");
+    await post("/api/__test/mock-sources", { sources: [], health: {} });
+    await page.goto(BASE + "/", { waitUntil: "networkidle" });
+    await page.locator(".nav-item", { hasText: "Sources" }).click();
+    await page.getByRole("button", { name: "Ajouter une source" }).click();
+    await page.locator(".seg-btn", { hasText: "YouTube (yt-dlp)" }).click();
+    await page.waitForTimeout(400);
+  },
+};
 
 const server = spawn(process.execPath, [fileURLToPath(new URL("./mock-server.mjs", import.meta.url))], {
   env: { ...process.env, PORT: String(PORT) },
@@ -120,6 +160,12 @@ try {
   await page.locator(".set-group", { hasText: "Système" }).locator(".set-group-head").first().click();
   await page.waitForTimeout(400);
   await shot("settings");
+
+  // 8. Scénario de l'issue (si enregistré ci-dessus) : `issue-<N>.png`
+  if (ISSUE && SCENARIOS[ISSUE]) {
+    await SCENARIOS[ISSUE](page);
+    await shot(`issue-${ISSUE}`);
+  }
 } finally {
   if (browser) await browser.close();
   server.kill("SIGTERM");
