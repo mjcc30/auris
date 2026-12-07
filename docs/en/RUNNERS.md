@@ -88,28 +88,3 @@ keeps the mirror up to date even when the quota is exhausted.
   repo (the `GITLAB_MIRROR_TOKEN` GitHub secret is only readable by the
   `mirror.yml` workflow).
 - Ephemeral runners where possible; rotate registration tokens after a leak.
-
-## 5. PR preview deployment (live test before merge)
-
-`.github/workflows/pr-preview.yml` deploys the head of a PR to a **preview
-slot** on the test machine (default RPi4, `http://<host>:8081`), isolated
-from the main service (`auris.service`, port 3000): separate binary
-`/usr/local/bin/auris-preview`, systemd unit `packaging/auris-preview.service`,
-data dir `/var/lib/auris-preview`, port 8081. The auris binary embeds
-`ui/dist` (rust-embed), so deploying is a single-file copy.
-
-Triggers: `workflow_dispatch` (input `pr_number`) or the `preview` label on
-a PR. The job is skipped while the secrets below are missing (same pattern
-as `mirror.yml`).
-
-Secrets to create (repo → Settings → Secrets → Actions):
-
-| Secret | Content | Example |
-|---|---|---|
-| `RPI_PREVIEW_HOST` | hostname/IP of the test machine | `192.168.50.59` |
-| `RPI_PREVIEW_USER` | SSH user with sudo (passwordless for the deploy commands) | `auris` |
-| `RPI_PREVIEW_SSH_KEY` | private key (PEM) authorized for that user | PEM OpenSSH, ex. `id_ed25519` |
-
-Usage: Actions → "PR preview" → Run workflow → `pr_number`, or add the
-`preview` label to a PR. The workflow comments the PR with the preview URL
-and waits for `/api/system/info` to answer before reporting success.
