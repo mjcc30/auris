@@ -21,7 +21,7 @@ use tokio::sync::broadcast;
 
 use crate::decoder::{Chunk, ChunkData, OutputSpec};
 use crate::eq::{EqConfig, EqProcessor};
-use crate::karaoke::{KaraokeCfg, reduce_vocals};
+use crate::karaoke::{KaraokeCfg, karaoke_pair, reduce_vocals};
 
 pub type SharedRb = Arc<HeapRb<Chunk>>;
 pub type Prod = HeapProd<Chunk>;
@@ -842,15 +842,8 @@ impl AudioOutput {
                                 );
                                 let mut pcm = Vec::with_capacity(v.len());
                                 for f in 0..frames as usize {
-                                    let (kl, kr) = if k_cfg.enabled && src_channels >= 2 {
-                                        reduce_vocals(
-                                            v[f * src_channels],
-                                            v[f * src_channels + 1],
-                                            k_cfg.intensity,
-                                        )
-                                    } else {
-                                        (v[f * src_channels], v[f * src_channels + 1])
-                                    };
+                                    // mono-safe (#351): mono -> (m, m), no OOB read
+                                    let (kl, kr) = karaoke_pair(&v, f, src_channels, *k_cfg);
                                     for c in 0..src_channels {
                                         let raw = v[f * src_channels + c];
                                         let s_in = if k_cfg.enabled && src_channels >= 2 {
@@ -969,11 +962,8 @@ impl AudioOutput {
                                     pcm.clear();
                                     pcm.reserve(v.len());
                                     for f in 0..v.len() / src_channels.max(1) {
-                                        let (kl, kr) = if k_cfg.enabled && src_channels >= 2 {
-                                            reduce_vocals(v[f * src_channels], v[f * src_channels + 1], k_cfg.intensity)
-                                        } else {
-                                            (v[f * src_channels], v[f * src_channels + 1])
-                                        };
+                                        // mono-safe (#351): mono -> (m, m), no OOB read
+                                        let (kl, kr) = karaoke_pair(&v, f, src_channels, *k_cfg);
                                         for c in 0..src_channels {
                                             let raw = v[f * src_channels + c];
                                             let s_in = if k_cfg.enabled && src_channels >= 2 {

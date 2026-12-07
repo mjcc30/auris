@@ -39,6 +39,25 @@ pub fn reduce_vocals(l: f32, r: f32, intensity: u8) -> (f32, f32) {
     (mid * k + side, mid * k - side)
 }
 
+/// (L, R) pair of frame `frame` for karaoke, **mono-safe**: in mono
+/// (`src_channels == 1`) the sample is duplicated on L and R and
+/// `v[base + 1]` is never read (otherwise out of bounds, #351).
+#[inline]
+pub fn karaoke_pair(v: &[f32], frame: usize, src_channels: usize, cfg: KaraokeCfg) -> (f32, f32) {
+    let base = frame * src_channels;
+    if src_channels >= 2 {
+        let (l, r) = (v[base], v[base + 1]);
+        if cfg.enabled {
+            reduce_vocals(l, r, cfg.intensity)
+        } else {
+            (l, r)
+        }
+    } else {
+        let m = v[base];
+        (m, m)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

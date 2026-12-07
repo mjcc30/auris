@@ -29,7 +29,7 @@ pub use decoder::{
 pub use engine::{Command, PlayerEngine, WorkerMsg};
 pub use eq::{Biquad, EqBandParams, EqChain, EqConfig, EqProcessor};
 pub use ffmpeg::SharedReader;
-pub use karaoke::{KaraokeCfg, reduce_vocals};
+pub use karaoke::{KaraokeCfg, karaoke_pair, reduce_vocals};
 pub use loudness::{LoudnessMeter, gain_for_target};
 pub use mixer::{MixerCmd, MixerHandle, spawn_mixer};
 pub use output::{AudioOutput, resolve_device_name};
