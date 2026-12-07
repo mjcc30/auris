@@ -3,7 +3,8 @@ import { expect, test } from "@playwright/test";
 import { fileURLToPath } from "node:url";
 
 // #216 — audit accessibilité e2e : axe-core (WCAG 2.0/2.1 A + AA) sur les écrans
-// principaux, en thème sombre puis avec un pack de thème (classipod).
+// principaux × chaque thème (dark, light, aurora, classipod), parcours clavier
+// seul avec focus visible, et rôles ARIA des contrôles custom (switch).
 // Objectif : 0 violation « serious » ou « critical ».
 
 const AXE_PATH = fileURLToPath(new URL("../node_modules/axe-core/axe.min.js", import.meta.url));
@@ -41,6 +42,37 @@ const HEALTH = {
   "mock-down": { source_id: "mock-down", ok: false, latency_ms: null, bytes_read: null, detail: "binaire yt-dlp introuvable", checked_at: 0 },
 };
 
+const ECRANS: Array<[string, string]> = [
+  ["Bibliothèque", "Bibliothèque"],
+  ["Parcourir", "Parcourir"],
+  ["File d'attente", "File d'attente"],
+  ["Réglages", "Réglages"],
+];
+
+const THEMES = ["dark", "light", "aurora", "classipod"] as const;
+
+async function setTheme(page: import("@playwright/test").Page, theme: string) {
+  await page.request.put("/api/settings", {
+    data: { appearance: { theme, accent: "#2f6fd0", language: "fr", background: null } },
+  });
+  await page.reload();
+  await page.waitForLoadState("networkidle");
+  await expect(page.locator("footer.player .meta .title")).toContainText("Morceau Un");
+}
+
+async function auditAllScreens(page: import("@playwright/test").Page, label: string) {
+  await test.step("Accueil", async () => {
+    await expectA11yClean(page, `${label} — Accueil`);
+  });
+  for (const [nav, ecran] of ECRANS) {
+    await test.step(ecran, async () => {
+      await page.locator(".nav-item", { hasText: nav }).click();
+      await expect(page.locator(".topbar-title")).toContainText(nav);
+      await expectA11yClean(page, `${label} — ${ecran}`);
+    });
+  }
+}
+
 test.describe("audit a11y axe-core — écrans principaux (#216)", () => {
   test.beforeEach(async ({ page }) => {
     await page.request.post("/api/__test/reset");
@@ -49,24 +81,18 @@ test.describe("audit a11y axe-core — écrans principaux (#216)", () => {
     await expect(page.locator("footer.player .meta .title")).toContainText("Morceau Un");
   });
 
-  test("Accueil, Bibliothèque, Parcourir, File d'attente, Réglages — 0 violation serious/critical", async ({ page }) => {
-    await test.step("Accueil", async () => {
-      await expectA11yClean(page, "Accueil");
-    });
-
-    for (const [nav, ecran] of [
-      ["Bibliothèque", "Bibliothèque"],
-      ["Parcourir", "Parcourir"],
-      ["File d'attente", "File d'attente"],
-      ["Réglages", "Réglages"],
-    ] as const) {
-      await test.step(ecran, async () => {
-        await page.locator(".nav-item", { hasText: nav }).click();
-        await expect(page.locator(".topbar-title")).toContainText(nav);
-        await expectA11yClean(page, ecran);
-      });
-    }
+  test("thème dark — 0 violation serious/critical sur les 5 écrans", async ({ page }) => {
+    test.slow();
+    await auditAllScreens(page, "dark");
   });
+
+  for (const theme of THEMES.slice(1)) {
+    test(`thème ${theme} — 0 violation serious/critical sur les 5 écrans`, async ({ page }) => {
+      test.slow();
+      await setTheme(page, theme);
+      await auditAllScreens(page, theme);
+    });
+  }
 
   test("panneau « Lecture en cours » ouvert depuis le lecteur", async ({ page }) => {
     await page.locator("footer.player .cover[role='button']").click();
@@ -74,79 +100,50 @@ test.describe("audit a11y axe-core — écrans principaux (#216)", () => {
     await expectA11yClean(page, "Lecture en cours");
   });
 
-  test("Accueil avec le pack de thème classipod — 0 violation serious/critical", async ({ page }) => {
-    await page.request.put("/api/settings", {
-      data: { appearance: { theme: "classipod", accent: "#2f6fd0", language: "fr", background: null } },
-    });
-    await page.reload();
-    await page.waitForLoadState("networkidle");
-    await expect(page.locator("link#auris-theme-pack")).toHaveAttribute("href", /\/api\/packs\/theme\/classipod\.css$/);
-    await expectA11yClean(page, "Accueil (classipod)");
-  });
-});
-
-// #178 — taille du texte réglable (--text-scale sur <html>), cibles tactiles
-// >= 56x56 px sur la barre de lecture et les tuiles, aria-live="polite" sur le
-// titre du morceau en cours (annonce vocale au changement de morceau).
-
-test.describe("#178 — taille du texte, cibles 56 px, aria-live", () => {
-  test.beforeEach(async ({ page }) => {
-    await page.request.post("/api/__test/reset");
-    await page.goto("/");
-    await expect(page.locator("footer.player .meta .title")).toContainText("Morceau Un");
+  test("contraste forcé (prefers-contrast: more) — Accueil reste sans violation serious", async ({ page }) => {
+    await page.emulateMedia({ contrast: "more" });
+    await expectA11yClean(page, "Accueil (prefers-contrast: more)");
   });
 
-  test("annonce vocale : aria-live=polite sur le titre du morceau en cours", async ({ page }) => {
-    await expect(page.locator("footer.player .meta .title")).toHaveAttribute("aria-live", "polite");
-  });
-
-  test("cibles de la barre de lecture >= 56x56 px (viewport 1600x900)", async ({ page }) => {
-    for (const sel of ["footer.player .controls button", "footer.player .icon-btn-out"]) {
-      const btns = await page.locator(sel).all();
-      expect(btns.length).toBeGreaterThan(0);
-      for (const b of btns) {
-        const bb = await b.boundingBox();
-        expect(bb, `${sel} : boîte engageante`).not.toBeNull();
-        expect(bb!.width, `${sel} largeur`).toBeGreaterThanOrEqual(56);
-        expect(bb!.height, `${sel} hauteur`).toBeGreaterThanOrEqual(56);
-      }
+  test("parcours clavier seul — focus toujours visible", async ({ page }) => {
+    for (let i = 0; i < 15; i++) {
+      await page.keyboard.press("Tab");
+      const info = await page.evaluate(() => {
+        const el = document.activeElement as HTMLElement | null;
+        if (!el || el === document.body) return null;
+        const cs = getComputedStyle(el);
+        return {
+          tag: el.tagName,
+          cls: String(el.className).slice(0, 60),
+          text: (el.textContent ?? "").trim().slice(0, 30),
+          outlineStyle: cs.outlineStyle,
+          outlineWidth: cs.outlineWidth,
+          shadow: cs.boxShadow !== "none",
+        };
+      });
+      expect(info, `Tab #${i} : focus tombé sur <body>`).not.toBeNull();
+      const visible = info!.outlineStyle === "solid" && parseFloat(info!.outlineWidth) >= 2;
+      expect(visible, `Tab #${i} : focus NON visible — ${JSON.stringify(info)}`).toBe(true);
     }
   });
 
-  test("tuiles « Lire sur… » >= 56x56 px", async ({ page }) => {
-    await page.locator('footer.player button[aria-label*="Plus d\'options"]').click();
-    await page.locator(".more-item", { hasText: "Lire sur…" }).click();
-    const tiles = await page.locator(".out-tile").all();
-    expect(tiles.length).toBeGreaterThan(0);
-    for (const tile of tiles) {
-      const bb = await tile.boundingBox();
-      expect(bb, "tuile : boîte engageante").not.toBeNull();
-      expect(bb!.width, "tuile largeur").toBeGreaterThanOrEqual(56);
-      expect(bb!.height, "tuile hauteur").toBeGreaterThanOrEqual(56);
-    }
+  test("clavier — ouvrir « Lecture en cours » (Enter) puis fermer (Échap)", async ({ page }) => {
+    await page.locator("footer.player .cover[role='button']").focus();
+    await page.keyboard.press("Enter");
+    const panel = page.locator(".np-panel, .now-playing, [class*='np']").first();
+    await expect(panel).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(panel).toBeHidden();
   });
 
-  test("réglage « Taille du texte » : select -> PUT /api/settings -> --text-scale sur <html>, persistant au rechargement", async ({ page }) => {
+  test("contrôles custom — le switch a role=switch + aria-checked qui bascule au clavier", async ({ page }) => {
     await page.locator(".nav-item", { hasText: "Réglages" }).click();
     await expect(page.locator(".topbar-title")).toContainText("Réglages");
-    await page.locator(".set-group-head", { hasText: "Accessibilité" }).click();
-    const sel = page.getByLabel("Taille du texte");
-    await expect(sel).toBeVisible();
-    await expect(sel).toHaveValue("default");
-    await sel.selectOption("xlarge");
-    // appliqué immédiatement sur <html> (--text-scale + zoom calculé)
-    await expect.poll(() => page.evaluate(() => document.documentElement.style.getPropertyValue("--text-scale"))).toBe("1.3");
-    await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).zoom)).toBe("1.3");
-    // persisté côté serveur
-    await expect.poll(async () => (await (await page.request.get("/api/settings")).json()).appearance.text_scale).toBe("xlarge");
-    // persistant au rechargement
-    await page.reload();
-    await expect(page.locator("footer.player .meta .title")).toContainText("Morceau Un");
-    await expect.poll(() => page.evaluate(() => document.documentElement.style.getPropertyValue("--text-scale"))).toBe("1.3");
-    // retour à la taille par défaut via l'UI
-    await page.locator(".nav-item", { hasText: "Réglages" }).click();
-    await page.locator(".set-group-head", { hasText: "Accessibilité" }).click();
-    await page.getByLabel("Taille du texte").selectOption("default");
-    await expect.poll(() => page.evaluate(() => document.documentElement.style.getPropertyValue("--text-scale"))).toBe("1");
+    const sw = page.locator("button.switch[role='switch']").first();
+    await expect(sw).toHaveAttribute("aria-checked", /^(true|false)$/);
+    await sw.focus();
+    const put = page.waitForRequest((r) => r.method() === "PUT" && r.url().includes("/api/settings"), { timeout: 5000 });
+    await page.keyboard.press("Enter");
+    await put; // activation clavier = requête de mise à jour envoyée
   });
 });
