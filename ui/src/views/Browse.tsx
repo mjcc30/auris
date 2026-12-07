@@ -5,6 +5,7 @@ import { FacetCard } from "../components/FacetCard";
 import { t } from "../i18n";
 import { fmtFormat } from "../player";
 import { dotClassOf } from "../sourcehealth";
+import { breadcrumbCrumbs, crumbDepth } from "../breadcrumb";
 import { allSourcesEntries, archiveItemId, isRecordingUri, kindIconName, kindLabel, sourceIdFromUri } from "../sources";
 import { useEffect, useState } from "react";
 
@@ -179,22 +180,29 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
     <div>
       <div className="toolbar">
         <div className="crumb">
-          {/* #167 : racine « Toutes les sources » toujours cliquable et explicite,
-              boutons ←/🏠 masqués à la racine pour éviter la flèche ambiguë. */}
-          <button className="crumb-btn" onClick={() => { onPickSource(null); }} title={t("Toutes les sources")} disabled={allRoot}>
-            <Icon name="home" size={14} /> {t("Toutes les sources")}
-          </button>
-          {!allRoot && (
-            <>
-              <span className="crumb-sep">›</span>
-              <button className="crumb-btn" onClick={() => setPath(path.slice(0, -1))} disabled={path.length === 0} title="Dossier précédent"><Icon name="back" size={16} /></button>
-              <button className="crumb-btn" onClick={() => setPath([])} title="Racine de la source"><Icon name="home" size={16} /></button>
-            </>
-          )}
-          {path.map((p, i) => (
-            <span key={i}>
-              <span className="crumb-sep">›</span>
-              <button className="crumb-btn" onClick={() => setPath(path.slice(0, i + 1))}>{p.name}</button>
+          {/* #317 : le fil d'Ariane reflète l'arborescence réelle de la source :
+              🏠 Toutes les sources › <source> › dossier › … (plus de ←/🏠 au milieu). */}
+          {breadcrumbCrumbs({
+            allRoot,
+            rootLabel: t("Toutes les sources"),
+            sourceLabel: allRoot ? null : rootName,
+            sourceIcon: allRoot ? null : source ? kindIconName(source.kind) : "server",
+            path,
+          }).map((c, i) => (
+            <span key={c.id}>
+              {i > 0 && <span className="crumb-sep">›</span>}
+              <button
+                className="crumb-btn"
+                disabled={c.active}
+                onClick={() => {
+                  const depth = crumbDepth(c.id, path.length);
+                  if (depth < 0) onPickSource(null);
+                  else setPath(path.slice(0, depth));
+                }}
+                title={c.id === "all" ? t("Toutes les sources") : c.id === "src" ? "Racine de la source" : c.label}
+              >
+                {c.iconName && <Icon name={c.iconName} size={14} />} {c.label}
+              </button>
             </span>
           ))}
         </div>
@@ -210,7 +218,7 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
           <button className={`seg-btn icon ${!grid ? "active" : ""}`} onClick={() => setGrid(false)} title="Liste"><Icon name="list" size={16} /></button>
         </div>
       </div>
-      <h1><Icon name={allRoot ? "server" : source ? kindIconName(source.kind) : "server"} size={28} /> {rootName}{!allRoot && path.length > 0 && <span className="crumb-sep"> — {path.map((p) => p.name).join(" / ")}</span>}</h1>
+      <h1><Icon name={allRoot ? "server" : source ? kindIconName(source.kind) : "server"} size={28} /> {rootName}</h1>
       {allRoot && pinsResolved && (pinsResolved.albums.length + pinsResolved.playlists.length + pinsResolved.radios.length) > 0 && (
         <section className="rail-sec pins-rail">
           <h2>{t("Épinglés")}</h2>

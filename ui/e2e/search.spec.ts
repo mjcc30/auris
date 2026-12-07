@@ -38,8 +38,9 @@ test.describe("Recherche — sources externes (#186)", () => {
     await test.step("Then Parcourir s'ouvre DANS le dossier : fil d'Ariane + contenu de l'album", async () => {
       await expect(page.locator(".topbar-title")).toHaveText("Parcourir");
       await expect(page.locator(".content h1")).toContainText("archive.org");
-      await expect(page.locator(".content h1")).toContainText("Ride The Lightning (Album) (1984) [FLAC]");
-      await expect(page.locator(".crumb .crumb-btn", { hasText: "Ride The Lightning" })).toHaveCount(1);
+      // #317 : le dossier cible est le dernier segment du fil d'Ariane
+      await expect(page.locator(".crumb .crumb-btn", { hasText: "Ride The Lightning (Album) (1984) [FLAC]" })).toHaveCount(1);
+      await expect(page.locator(".crumb .crumb-btn", { hasText: "archive.org" })).toHaveCount(1);
       await expect(page.locator(".content .grid .card", { hasText: "01 - Fight Fire With Fire.flac" })).toHaveCount(1);
     });
   });
