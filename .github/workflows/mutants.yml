@@ -8,6 +8,11 @@ name: Mutation testing
 # - weekly (cron) + manual "full": one matrix leg per crate, sharded so each
 #   leg stays within the job timeout. Same ratchet check per package.
 #
+# - #349: on PRs the scoped legs only mutate the lines changed by the PR
+#   (--in-diff), and debuginfo is disabled (CARGO_PROFILE_*_DEBUG=0): a leg
+#   drops from ~40 GB / hours to ~10 GB / minutes. Full sharded runs stay on
+#   main pushes and the weekly/manual full run.
+#
 # Config: .cargo/mutants.toml (examine/exclude globs, skip_calls, timeouts).
 # cargo-mutants exits 0 even when mutants survive, so the ratchet script is
 # what actually fails the job on a score regression.
@@ -185,10 +190,22 @@ jobs:
           TMPDIR: /home/mjcc/auris-mutants-tmp
           # rust-cache exporte CARGO_INCREMENTAL=0 : on force 1 au niveau step
           CARGO_INCREMENTAL: "1"
+          # #349: debuginfo off -> ~10 Go par leg au lieu de ~40 Go, builds plus
+          # rapides, moins d'I/O sur le VHDX des runners self-hosted
+          CARGO_PROFILE_DEV_DEBUG: "0"
+          CARGO_PROFILE_MUTANTS_DEBUG: "0"
         run: |
           ulimit -d 6291456 # 6 Go : un mutant en boucle infinie ne doit pas OOM la machine hote
           set +e
-          cargo mutants -p ${{ matrix.crate }} --no-times -j 4 --shard ${{ matrix.shard }}/${{ matrix.shards }}
+          # #349: on a PR, only mutate the lines the PR touches (--in-diff);
+          # full crate shards stay for main pushes (the weekly full run).
+          DIFF_ARGS=""
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            # cargo-mutants 27 wants a patch FILE, not a git range
+            git diff "origin/${{ github.base_ref }}...HEAD" > "$RUNNER_TEMP/in-diff.patch"
+            DIFF_ARGS="--in-diff $RUNNER_TEMP/in-diff.patch"
+          fi
+          cargo mutants -p ${{ matrix.crate }} --no-times -j 4 --shard ${{ matrix.shard }}/${{ matrix.shards }} $DIFF_ARGS
           ec=$?
           set -e
           # exit 2 = mutants survivants, exit 3 = timeouts (environnement CI,
@@ -231,7 +248,8 @@ jobs:
             done
           fi
           echo "ratchet sur:$ARGS"
-          python3 tools/mutants-ratchet.py $ARGS
+          echo "### Mutation score ratchet (#258)" >> "$GITHUB_STEP_SUMMARY"
+          python3 tools/mutants-ratchet.py $ARGS | tee -a "$GITHUB_STEP_SUMMARY"
 
   full:
     name: cargo-mutants (${{ matrix.crate }} ${{ matrix.shard }}/${{ matrix.shards }})
@@ -286,6 +304,10 @@ jobs:
         with:
           python-version: "3.12"
       - name: cargo mutants
+        env:
+          # #349: debuginfo off -> ~10 Go par leg au lieu de ~40 Go
+          CARGO_PROFILE_DEV_DEBUG: "0"
+          CARGO_PROFILE_MUTANTS_DEBUG: "0"
         run: |
           set +e
           cargo mutants -p ${{ matrix.crate }} --no-times -j 4 --shard ${{ matrix.shard }}/${{ matrix.shards }}
@@ -331,4 +353,5 @@ jobs:
             done
           fi
           echo "ratchet sur:$ARGS"
-          python3 tools/mutants-ratchet.py $ARGS --full
+          echo "### Mutation score ratchet, run complet (#258)" >> "$GITHUB_STEP_SUMMARY"
+          python3 tools/mutants-ratchet.py $ARGS --full | tee -a "$GITHUB_STEP_SUMMARY"
