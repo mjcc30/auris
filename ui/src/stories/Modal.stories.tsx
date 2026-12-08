@@ -16,9 +16,9 @@ function ModalDemo({ withError }: { withError?: boolean }) {
               <h2>Ajouter une source</h2>
               <button className="icon-btn" aria-label="Fermer" onClick={() => setOpen(false)}><Icon name="close" size={18} /></button>
             </div>
-            {withError && <div className="form-error">SMB : connexion impossible à 192.168.50.129:445 — vérifiez l'hôte et le partage.</div>}
+            {withError && <div className="form-error">SMB : connexion impossible à 192.0.2.129:445 — vérifiez l'hôte et le partage.</div>}
             <label>Nom de la source<input type="text" placeholder="NAS — FLAC" /></label>
-            <label>Hôte<input type="text" placeholder="192.168.50.129" /></label>
+            <label>Hôte<input type="text" placeholder="192.0.2.129" /></label>
             <div className="modal-foot">
               <button className="btn ghost" onClick={() => setOpen(false)}>Annuler</button>
               <button className="btn" onClick={() => setOpen(false)}>Ajouter</button>

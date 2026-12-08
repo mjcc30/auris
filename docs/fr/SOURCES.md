@@ -32,7 +32,7 @@ depuis l'onglet **Parcourir** de l'UI.
   utilisateur, c'est que le couple utilisateur/mot de passe est refusé
   (`map to guest = bad user` côté Samba) : vérifiez le compte sur le NAS, que le
   service SMB est actif et que le port 445 est ouvert
-  (`Test-NetConnection 192.168.50.129 -Port 445` sous Windows). Le partage doit
+  (`Test-NetConnection 192.0.2.129 -Port 445` sous Windows). Le partage doit
   aussi accorder les droits à l'utilisateur dans ses permissions.
 
 ## Santé des sources (pastilles)

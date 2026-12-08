@@ -32,14 +32,14 @@ const BASE = `http://127.0.0.1:${PORT}`;
 // connecté (OAuth), un cloud HS (binaire manquant) — comme les captures réelles.
 const SOURCES = [
   { id: "mock-local", name: "Ma musique (PC)", enabled: true, kind: "local" },
-  { id: "mock-nas", name: "musique", enabled: true, kind: "smb", host: "192.168.50.129", path: "musique" },
+  { id: "mock-nas", name: "musique", enabled: true, kind: "smb", host: "192.0.2.129", path: "musique" },
   { id: "mock-deezer", name: "Deezer extraits 30s", enabled: true, kind: "deezer" },
-  { id: "mock-tidal", name: "tidal", enabled: true, kind: "tidal", host: "192.168.50.129" },
+  { id: "mock-tidal", name: "tidal", enabled: true, kind: "tidal", host: "192.0.2.129" },
   { id: "mock-youtube", name: "youtube", enabled: true, kind: "youtube" },
 ];
 const HEALTH = {
   "mock-local": { source_id: "mock-local", ok: true, latency_ms: 4, bytes_read: 0, detail: "", checked_at: 0 },
-  "mock-nas": { source_id: "mock-nas", ok: false, latency_ms: null, bytes_read: null, detail: "hôte injoignable 192.168.50.129:445", checked_at: 0 },
+  "mock-nas": { source_id: "mock-nas", ok: false, latency_ms: null, bytes_read: null, detail: "hôte injoignable 192.0.2.129:445", checked_at: 0 },
   "mock-deezer": { source_id: "mock-deezer", ok: true, latency_ms: 112, bytes_read: 0, detail: "", checked_at: 0 },
   "mock-tidal": { source_id: "mock-tidal", ok: true, latency_ms: 98, bytes_read: 0, detail: "", checked_at: 0 },
   "mock-youtube": { source_id: "mock-youtube", ok: false, latency_ms: null, bytes_read: null, detail: "binaire yt-dlp introuvable", checked_at: 0 },
@@ -75,8 +75,8 @@ const SCENARIOS = {
     await post("/api/__test/reset");
     // raw fetch helper: the body IS the payload (no playwright-style `data:` wrapper)
     await post("/api/__test/mock-sources", {
-      sources: [{ id: "nas", name: "musique", enabled: true, kind: "smb", host: "192.168.50.999", share: "musique", user: "", password: "", base_path: "" }],
-      health: { nas: { source_id: "nas", ok: false, latency_ms: null, bytes_read: null, detail: "hôte injoignable 192.168.50.999:445", checked_at: 0 } },
+      sources: [{ id: "nas", name: "musique", enabled: true, kind: "smb", host: "192.0.2.254", share: "musique", user: "", password: "", base_path: "" }],
+      health: { nas: { source_id: "nas", ok: false, latency_ms: null, bytes_read: null, detail: "hôte injoignable 192.0.2.254:445", checked_at: 0 } },
     });
     await page.goto(BASE + "/", { waitUntil: "networkidle" });
     await page.locator(".nav-item", { hasText: "Sources" }).click();
@@ -84,7 +84,7 @@ const SCENARIOS = {
     await card.waitFor({ state: "visible", timeout: 10000 });
     // ouvrir la modale d'édition de la carte SMB et corriger l'adresse
     await card.locator('button[title="Modifier"]').click();
-    await page.locator(".modal").first().locator("label", { hasText: "Adresse IP du NAS" }).locator("input").fill("192.168.50.129");
+    await page.locator(".modal").first().locator("label", { hasText: "Adresse IP du NAS" }).locator("input").fill("192.0.2.129");
     await page.getByRole("button", { name: "Enregistrer les modifications" }).click();
     await page.waitForTimeout(1500); // laisser la re-sonde (ou l'absence de re-sonde) se refléter
     await page.locator(".modal-bg").last().waitFor({ state: "detached", timeout: 5000 }).catch(() => {});

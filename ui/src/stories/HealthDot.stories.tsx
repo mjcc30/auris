@@ -15,7 +15,7 @@ function HealthDotRow({ name, icon, enabled, health }: { name: string; icon: str
 }
 
 const ok: SourceHealth = { source_id: "nas", ok: true, latency_ms: 12, bytes_read: 1024, detail: "", checked_at: 0 };
-const down: SourceHealth = { source_id: "nas2", ok: false, latency_ms: null, bytes_read: null, detail: "hôte injoignable 192.168.50.129:445", checked_at: 0 };
+const down: SourceHealth = { source_id: "nas2", ok: false, latency_ms: null, bytes_read: null, detail: "hôte injoignable 192.0.2.129:445", checked_at: 0 };
 const slow: SourceHealth = { source_id: "inet", ok: true, latency_ms: 2400, bytes_read: 0, detail: "", checked_at: 0 };
 
 function HealthDots() {

@@ -44,7 +44,7 @@ exercice après chaque changement de la synchro.
 ## 3. GitLab down aussi
 
 - La source de vérité reste tout clone local + le dépôt GitHub lui-même.
-- Le RPi4 (192.168.50.59) et les machines de dev continuent hors-ligne ; les
+- Le RPi4 (192.0.2.59) et les machines de dev continuent hors-ligne ; les
   builds sont reproductibles depuis les sources (BUILD.md) — aucune dépendance
   aux deux forges.
 
