@@ -26,6 +26,16 @@ python3 tools/i18n-audit.py                             # every t("...") key mus
   `cocogitto` and `dependency-review` are `skipped` — that is normal, do not
   count them as failures.
 
+## Priorisation du backlog (WSJF + classes de service)
+
+- **WSJF** : score = (valeur utilisateur + risque reduit) / (effort dev + coût CI en minutes).
+  Le coût CI compte double : une PR lente à tester pénalise toutes les PRs derrière elle.
+- **Classe Expedite** : toute PR qui reduit le coût/la file CI (mutants, runners, cache, build)
+  est Expedite — elle merge dès le gate vert, avant toute feature. Exemple : #349 (--in-diff).
+- **Classe Standard** : features et bugs du backlog, ordre WSJF decroissant, issues les plus anciennes d'abord.
+- **WIP = 1** : une branche = un sujet (regle 1 du workflow). Pas de travail parallèle sur le meme fichier.
+
+
 ## Workflow (mandatory)
 
 1. **One branch per topic**: `feat/<scope>`, `fix/<scope>`, `docs/<scope>`,
