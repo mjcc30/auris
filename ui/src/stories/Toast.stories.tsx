@@ -22,5 +22,5 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Succes: Story = {};
-export const Erreur: Story = { args: { kind: "error", msg: "Échec du scan : hôte injoignable 192.168.50.129:445" } };
+export const Erreur: Story = { args: { kind: "error", msg: "Échec du scan : hôte injoignable 192.0.2.129:445" } };
 export const Info: Story = { args: { kind: "info", msg: "Mise à jour disponible : v0.9.0-beta" } };

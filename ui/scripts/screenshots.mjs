@@ -19,7 +19,7 @@ const PROXY_PORT = 4181;
 // Sources de démonstration : une NAS OK, Deezer lente, YouTube HS (yt-dlp
 // absent) pour montrer la pastille rouge, Internet Archive OK.
 const SOURCES = [
-  { id: "musique", name: "musique", kind: "smb", host: "192.168.50.129", share: "musique", user: "", base_path: "", enabled: true },
+  { id: "musique", name: "musique", kind: "smb", host: "192.0.2.129", share: "musique", user: "", base_path: "", enabled: true },
   { id: "deezer", name: "Deezer", kind: "deezer", enabled: true },
   { id: "archive", name: "Internet Archive", kind: "archive", enabled: true },
   { id: "youtube", name: "YouTube", kind: "youtube", enabled: true },

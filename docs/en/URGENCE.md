@@ -43,7 +43,7 @@ after every change to the sync setup.
 ## 3. GitLab down too
 
 - Source of truth remains any local clone + the GitHub repo itself.
-- The RPi4 (192.168.50.59) and dev machines keep working offline; builds are
+- The RPi4 (192.0.2.59) and dev machines keep working offline; builds are
   reproducible from source (BUILD.md) — no dependency on either forge.
 
 ## 4. Secrets hygiene during an incident

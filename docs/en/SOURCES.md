@@ -31,7 +31,7 @@ Auris reads (and writes) from several source types, all browsable from the
   the NAS answers "session guest" although you entered a username, the
   username/password pair was refused (`map to guest = bad user` on the Samba
   side): check the account on the NAS, that the SMB service is running and
-  that port 445 is open (`Test-NetConnection 192.168.50.129 -Port 445` on
+  that port 445 is open (`Test-NetConnection 192.0.2.129 -Port 445` on
   Windows). The share must also grant rights to that user in its permissions.
 
 ## Source health (dots)
