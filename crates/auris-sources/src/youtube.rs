@@ -7,8 +7,10 @@
 //!   (audio tracks only, #316), else `ytsearch25:<q>`; both listed with
 //!   `yt-dlp --flat-playlist --print …`
 //! - Root: `yt-dlp --flat-playlist … <root target>` — `AURIS_YT_ROOT` env var
-//!   (any yt-dlp URL or `ytsearchN:<q>`), default `ytsearch25:…` (#247:
-//!   `https://www.youtube.com/feed/trending` is dead for yt-dlp, it redirects
+//!   (any yt-dlp URL or `ytsearchN:<q>`), otherwise a YouTube Music search
+//!   when `music_only` (#316: audio tracks, no "Music Video"), else
+//!   `ytsearch25:…` (#247: `https://www.youtube.com/feed/trending` is dead for
+//!   yt-dlp, it redirects
 //!   to the home page)
 //! - Direct URL: `url/<percent-encoded yt-dlp target>` (channel, playlist…)
 //! - Playback: `video/<id>` -> `yt-dlp -f <quality> --print … <watch_url>` ->
@@ -22,18 +24,31 @@ use auris_core::{AurisError, BrowseEntry, Result, Source, SourceKind};
 use crate::{SeekRead, SourceBackend, http::HttpSource, make_uri};
 
 const WATCH: &str = "https://www.youtube.com/watch?v=";
-/// Default root-browse target: a `ytsearch:` query, because YouTube's
-/// `/feed/trending` page is dead for yt-dlp (redirects to the home page) — #247.
+/// Default root-browse target on the web: a `ytsearch:` query, because
+/// YouTube's `/feed/trending` page is dead for yt-dlp (redirects to the
+/// home page) — #247. Mixes in "Music Video" results, so it is only used
+/// when `music_only` is false.
 const ROOT_QUERY: &str = "ytsearch25:trending music videos";
 
+/// Default root-browse query on YouTube Music (#316): audio tracks only,
+/// no "Music Video" entries.
+const ROOT_MUSIC_QUERY: &str = "trending music";
+
 /// Root-browse target: env `AURIS_YT_ROOT` if set (any yt-dlp URL or
-/// `ytsearchN:<q>`), otherwise [`ROOT_QUERY`].
-fn root_target() -> String {
-    std::env::var("AURIS_YT_ROOT")
-        .ok()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| ROOT_QUERY.to_string())
+/// `ytsearchN:<q>`), otherwise a YouTube Music search when `music_only`
+/// (#316), else the web `ROOT_QUERY` constant.
+pub fn root_target(music_only: bool) -> String {
+    if let Ok(p) = std::env::var("AURIS_YT_ROOT") {
+        let p = p.trim().to_string();
+        if !p.is_empty() {
+            return p;
+        }
+    }
+    if music_only {
+        search_target(ROOT_MUSIC_QUERY, true)
+    } else {
+        ROOT_QUERY.to_string()
+    }
 }
 /// yt-dlp print format: fields separated by `|` (titles may
 /// contain rare `|` — we only keep the first field as the id).
@@ -213,7 +228,7 @@ fn list_sync(src_id: &str, rel_path: &str, music_only: bool) -> Result<Vec<Brows
     let rel = rel_path.trim_matches('/');
     // Root = configurable target (AURIS_YT_ROOT), ytsearch fallback — #247
     if rel.is_empty() {
-        let target = root_target();
+        let target = root_target(music_only);
         return list_target(src_id, &target).map_err(|e| {
             AurisError::other(format!(
                 "youtube racine: yt-dlp a échoué sur {target:?} ({e}) — \
@@ -387,14 +402,20 @@ mod tests {
     fn root_target_defaut_et_env() {
         // default: ytsearch fallback (#247), not the dead /feed/trending URL
         env_remove("AURIS_YT_ROOT");
-        let t = root_target();
+        // music_only (default, #316): YouTube Music search, audio tracks only
+        let t = root_target(true);
+        assert!(t.starts_with("https://music.youtube.com/search?q="), "{t}");
+        assert!(!t.contains("feed/trending"), "{t}");
+        // music_only=false: legacy web ytsearch fallback (#247)
+        let t = root_target(false);
         assert!(t.starts_with("ytsearch"), "{t}");
         assert!(!t.contains("feed/trending"), "{t}");
         // override via env
         env_set("AURIS_YT_ROOT", "https://www.youtube.com/@LofiGirl");
-        assert_eq!(root_target(), "https://www.youtube.com/@LofiGirl");
+        assert_eq!(root_target(true), "https://www.youtube.com/@LofiGirl");
+        assert_eq!(root_target(false), "https://www.youtube.com/@LofiGirl");
         env_set("AURIS_YT_ROOT", "   ");
-        assert!(root_target().starts_with("ytsearch"));
+        assert!(root_target(false).starts_with("ytsearch"));
         env_remove("AURIS_YT_ROOT");
     }
 
@@ -403,6 +424,9 @@ mod tests {
         // force a missing binary so the root browse fails fast
         env_set("AURIS_YTDLP", "/chemin/inexistant/yt-dlp-xyz");
         let err = list_sync("yt", "", true).unwrap_err().to_string();
+        assert!(err.contains("music.youtube.com"), "{err}");
+        assert!(err.contains("AURIS_YT_ROOT"), "{err}");
+        let err = list_sync("yt", "", false).unwrap_err().to_string();
         env_remove("AURIS_YTDLP");
         assert!(err.contains("ytsearch"), "{err}");
         assert!(err.contains("AURIS_YT_ROOT"), "{err}");
