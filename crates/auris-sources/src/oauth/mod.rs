@@ -165,6 +165,17 @@ pub struct OAuthTokens {
     /// Epoch seconds at which the tokens were obtained.
     #[serde(default)]
     pub obtained_at: u64,
+    /// Qobuz has no public OAuth redirect (partner-only API, #289): the user
+    /// pastes the `user_auth_token` of their play.qobuz.com session instead.
+    /// Stored only in the local 0600 session file, like the OAuth tokens.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub qobuz_user_auth_token: Option<String>,
+    /// Optional Qobuz app_id override carried with a pasted token (#289).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub qobuz_app_id: Option<String>,
+    /// Optional Qobuz app_secret override carried with a pasted token (#289).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub qobuz_app_secret: Option<String>,
 }
 
 impl OAuthTokens {

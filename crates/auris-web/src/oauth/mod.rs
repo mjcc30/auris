@@ -59,6 +59,10 @@ fn provider_for(src: &Source) -> Result<ProviderCfg, AurisError> {
                 scope: Some(flow::DEFAULT_TIDAL_SCOPE.to_string()),
             })
         }
+        SourceKind::Qobuz { .. } => Err(AurisError::other(format!(
+            "oauth: Qobuz ne propose pas de redirection OAuth publique (API partenaire) — collez un user_auth_token via POST /api/sources/{}/oauth/token (#289)",
+            src.id
+        ))),
         _ => Err(AurisError::other(format!(
             "oauth: la source '{}' n'a pas de flux OAuth (Tidal uniquement, #290)",
             src.id
@@ -178,6 +182,107 @@ pub async fn start_oauth(
         redirect_uri,
         port,
     }))
+}
+
+/// Body of `POST /api/sources/{id}/oauth/token` (#289 — Qobuz pasted token).
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TokenBody {
+    pub user_auth_token: String,
+    #[serde(default)]
+    pub app_id: Option<String>,
+    #[serde(default)]
+    pub app_secret: Option<String>,
+}
+
+/// `POST /api/sources/{id}/oauth/token` — Qobuz has no public OAuth redirect
+/// (partner-only API, #289), so the user pastes the `user_auth_token` of their
+/// play.qobuz.com session (devtools → Network → `X-User-Auth-Token` header of
+/// an api.json call). The token is validated against `GET {api_base}/user/get`
+/// before being persisted (0600, local only), then the source backend is
+/// rebuilt so it picks the token up. The email/password form stays available
+/// as a fallback for accounts that have a password.
+pub async fn save_token(
+    State(s): State<AppState>,
+    Path(id): Path<String>,
+    Json(body): Json<TokenBody>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let src = s
+        .sources
+        .get(&id)
+        .ok_or_else(|| AurisError::SourceNotFound(id.clone()))?;
+    let api_base = match &src.kind {
+        SourceKind::Qobuz { api_base, .. } => api_base
+            .clone()
+            .unwrap_or_else(|| auris_sources::qobuz::DEFAULT_API_BASE.to_string()),
+        _ => return Err(AurisError::other(format!(
+            "oauth/token: la source '{id}' n'accepte pas de token collé (Qobuz uniquement, #289)"
+        ))
+        .into()),
+    };
+    let token = body.user_auth_token.trim().to_string();
+    if token.is_empty() || token.len() > 512 {
+        return Err(AurisError::other("oauth/token: user_auth_token vide ou trop long").into());
+    }
+    let app_id = body
+        .app_id
+        .clone()
+        .filter(|x| !x.trim().is_empty())
+        .unwrap_or_else(|| auris_sources::qobuz::DEFAULT_APP_ID.to_string());
+    let app_secret = body.app_secret.clone().unwrap_or_default();
+
+    // Validate the token against the Qobuz API before persisting it.
+    let client = reqwest::Client::new();
+    let resp = client
+        .get(format!("{}/user/get", api_base.trim_end_matches('/')))
+        .header("X-App-Id", &app_id)
+        .header("X-App-Secret", &app_secret)
+        .header("X-User-Auth-Token", &token)
+        .send()
+        .await
+        .map_err(|e| AurisError::other(format!("oauth/token: validation Qobuz: {e}")))?;
+    let status = resp.status();
+    let body_json: serde_json::Value = resp
+        .json()
+        .await
+        .map_err(|e| AurisError::other(format!("oauth/token: réponse Qobuz illisible: {e}")))?;
+    if !status.is_success() {
+        return Err(AurisError::other(format!(
+            "oauth/token: token refusé par Qobuz (HTTP {status}) — reconnectez-vous sur play.qobuz.com et copiez un nouveau token"
+        )).into());
+    }
+    let user = body_json
+        .get("credential")
+        .and_then(|c| c.get("email"))
+        .and_then(|e| e.as_str())
+        .map(|s| s.to_string())
+        .or_else(|| {
+            body_json
+                .get("id")
+                .and_then(|i| i.as_str())
+                .map(|s| s.to_string())
+        });
+
+    let session = flow::OAuthTokens {
+        access_token: String::new(),
+        refresh_token: None,
+        token_type: String::new(),
+        expires_in: None,
+        scope: None,
+        obtained_at: flow::now_epoch(),
+        qobuz_user_auth_token: Some(token),
+        qobuz_app_id: body.app_id.clone().filter(|x| !x.trim().is_empty()),
+        qobuz_app_secret: body.app_secret.clone().filter(|x| !x.trim().is_empty()),
+    };
+    let path = flow::session_path(&s.data_dir, &id)?;
+    flow::save_session(&path, &session)?;
+    if let Some(src) = s.sources.get(&id) {
+        s.sources.update(src)?; // rebuild backend with the pasted token
+    }
+    Ok(Json(serde_json::json!({
+        "connected": true,
+        "user": user,
+    })))
 }
 
 /// `GET /api/sources/{id}/oauth/status` — is a local session available?

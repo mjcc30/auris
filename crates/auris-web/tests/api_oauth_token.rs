@@ -1,0 +1,168 @@
+//! Integration tests of `POST /api/sources/{id}/oauth/token` (#289 — Qobuz
+//! pasted token; Qobuz has no public OAuth redirect). The Qobuz API is
+//! mocked locally: `GET /user/get` accepts only the `GOOD` token.
+
+use std::sync::Arc;
+
+use auris_core::{Source, SourceKind};
+use auris_library::Library;
+use auris_player::PlayerEngine;
+use auris_sources::SourcesManager;
+use auris_updater::{Updater, UpdaterConfig};
+use auris_web::{AppState, router};
+
+fn unique_tmp(tag: &str) -> std::path::PathBuf {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    let n = SEQ.fetch_add(1, Ordering::Relaxed);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    std::env::temp_dir().join(format!(
+        "auris-qobustoken-{tag}-{}-{nanos}-{n}",
+        std::process::id()
+    ))
+}
+
+async fn spawn_mock_qobuz() -> String {
+    let app = axum::Router::new().route(
+        "/user/get",
+        axum::routing::get(|headers: axum::http::HeaderMap| async move {
+            let tok = headers
+                .get("X-User-Auth-Token")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("");
+            if tok == "GOOD" {
+                (
+                    axum::http::StatusCode::OK,
+                    axum::Json(serde_json::json!({
+                        "id": "424242",
+                        "credential": { "email": "testeur@example.com" }
+                    })),
+                )
+            } else {
+                (
+                    axum::http::StatusCode::UNAUTHORIZED,
+                    axum::Json(serde_json::json!({ "message": "bad token" })),
+                )
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    format!("http://{addr}")
+}
+
+fn qobuz_source(api_base: String) -> Source {
+    Source {
+        id: "q1".into(),
+        name: "Qobuz".into(),
+        kind: SourceKind::Qobuz {
+            user: String::new(),
+            password: String::new(),
+            quality: "hires".into(),
+            app_id: None,
+            app_secret: None,
+            api_base: Some(api_base),
+        },
+        enabled: true,
+    }
+}
+
+async fn spawn(api_base: String, with_qobuz: bool) -> (String, std::path::PathBuf) {
+    let root = unique_tmp("web");
+    let music = root.join("music");
+    std::fs::create_dir_all(&music).unwrap();
+    std::fs::write(music.join("t1.wav"), b"RIFF....").unwrap();
+
+    let mut defs = vec![Source::new_local("local1", music.to_str().unwrap())];
+    if with_qobuz {
+        defs.push(qobuz_source(api_base));
+    }
+    let sources = Arc::new(SourcesManager::with_data_dir(defs, Some(root.clone())).unwrap());
+    let library = Arc::new(Library::open(&root, sources.clone()).unwrap());
+    let engine = PlayerEngine::start(sources.clone(), None, 80, false);
+    let updater = Arc::new(Updater::new(UpdaterConfig {
+        repo_owner: "mjcc30".into(),
+        repo_name: "auris".into(),
+        bin_name: "auris".into(),
+        current_version: "0.9.0".into(),
+        auto_check: false,
+        ..Default::default()
+    }));
+    let state = AppState::new(engine, library, sources, updater, root.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, router(state)).await.unwrap();
+    });
+    (format!("http://{addr}"), root)
+}
+
+#[tokio::test]
+async fn good_token_is_validated_persisted_and_reports_user() {
+    let mock = spawn_mock_qobuz().await;
+    let (base, root) = spawn(mock, true).await;
+    let http = reqwest::Client::new();
+    let resp = http
+        .post(format!("{base}/api/sources/q1/oauth/token"))
+        .json(&serde_json::json!({ "userAuthToken": "GOOD" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let v: serde_json::Value = resp.json().await.unwrap();
+    assert_eq!(v["connected"], true);
+    assert_eq!(v["user"], "testeur@example.com");
+    // persisted in the local 0600 session file, never in config
+    let session: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(root.join("oauth/q1.json")).unwrap()).unwrap();
+    assert_eq!(session["qobuz_user_auth_token"], "GOOD");
+}
+
+#[tokio::test]
+async fn bad_token_is_rejected_and_not_persisted() {
+    let mock = spawn_mock_qobuz().await;
+    let (base, root) = spawn(mock, true).await;
+    let http = reqwest::Client::new();
+    let resp = http
+        .post(format!("{base}/api/sources/q1/oauth/token"))
+        .json(&serde_json::json!({ "userAuthToken": "WRONG" }))
+        .send()
+        .await
+        .unwrap();
+    assert!(resp.status().is_client_error() || resp.status().is_server_error());
+    assert!(!root.join("oauth/q1.json").exists());
+}
+
+#[tokio::test]
+async fn token_endpoint_rejects_non_qobuz_source() {
+    let mock = spawn_mock_qobuz().await;
+    let (base, _root) = spawn(mock, false).await;
+    let http = reqwest::Client::new();
+    let resp = http
+        .post(format!("{base}/api/sources/local1/oauth/token"))
+        .json(&serde_json::json!({ "userAuthToken": "GOOD" }))
+        .send()
+        .await
+        .unwrap();
+    assert!(resp.status().is_client_error() || resp.status().is_server_error());
+}
+
+#[tokio::test]
+async fn empty_token_is_rejected() {
+    let mock = spawn_mock_qobuz().await;
+    let (base, _root) = spawn(mock, true).await;
+    let http = reqwest::Client::new();
+    let resp = http
+        .post(format!("{base}/api/sources/q1/oauth/token"))
+        .json(&serde_json::json!({ "userAuthToken": "   " }))
+        .send()
+        .await
+        .unwrap();
+    assert!(resp.status().is_client_error() || resp.status().is_server_error());
+}
