@@ -1,13 +1,14 @@
 import { Icon } from "../Icon";
-import { api, fmtTime, type Album, type Artist, type ArtistDetail, type ArtistInfo, type FavoritesResolved, type PlaylistDetail, type SearchResults, type Source, type Track } from "../api";
+import { api, fmtTime, type Album, type Artist, type ArtistDetail, type ArtistInfo, type FavoritesResolved, type PlaylistDetail, type ScanStatus, type SearchResults, type Source, type Track } from "../api";
 import { FavHeart, PinButton } from "../components/FavHeart";
 import { SmartImg } from "../components/SmartImg";
 import { TrackTable } from "../components/TrackTable";
 import { t } from "../i18n";
 import { archiveItemId } from "../sources";
+import { scanPct, scanPhaseKind } from "../scanProgress";
 import { cl } from "../text";
 import { type LibProps } from "./types";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 export function Library({ playTrack, playAll, playUri, openSource, say, refresh, searchNonce, searchQ, onClearSearch, searchSource, pendingArtist, onPendingArtistDone, pendingAlbum, onPendingAlbumDone, favs, onToggleFav, pins, onTogglePin }: { playTrack: (t: Track) => void; playAll: (t: Track[]) => void; playUri: (u: string, title?: string) => void; openSource: (id: string) => void; say: (m: string) => void; refresh: () => Promise<void>; searchNonce: number; searchQ: string; onClearSearch: () => void; searchSource?: string; pendingArtist: { id: string; name: string } | null; onPendingArtistDone: () => void; pendingAlbum: { id: string; title: string; artist: string } | null; onPendingAlbumDone: () => void } & LibProps) {
   const [tab, setTab] = useState<"tracks" | "albums" | "artists">("tracks");
@@ -27,6 +28,9 @@ export function Library({ playTrack, playAll, playUri, openSource, say, refresh,
   const [sources, setSources] = useState<Source[]>([]);
   const [plDetail, setPlDetail] = useState<PlaylistDetail | null>(null);
   const [scanning, setScanning] = useState(false);
+  // Progression du scan (#319) : poll de /api/library/scan/status.
+  const [scanInfo, setScanInfo] = useState<ScanStatus | null>(null);
+  const scanTimer = useRef<number | null>(null);
   const [albumDetail, setAlbumDetail] = useState<{ id: string; title: string; artist: string } | null>(null);
   const [artistDetail, setArtistDetail] = useState<{ id: string; name: string } | null>(null);
   const TRACKS_PAGE = 200;
@@ -98,6 +102,31 @@ export function Library({ playTrack, playAll, playUri, openSource, say, refresh,
     onClearSearch();
     loadTracksPage(0);
   };
+  const stopScanPoll = useCallback(() => {
+    if (scanTimer.current) { window.clearInterval(scanTimer.current); scanTimer.current = null; }
+  }, []);
+  const pollScan = useCallback(async () => {
+    try {
+      const st = await api.scanStatus();
+      setScanInfo(st);
+      if (!st.running) {
+        stopScanPoll();
+        setScanning(false);
+        say(t("Scan terminé : {added} ajoutés, {errors} erreurs", { added: st.added, errors: st.errors }));
+        refresh();
+      }
+    } catch { /* réseau coupé : on retente au prochain tick */ }
+  }, [refresh, say, stopScanPoll]);
+  const startScanPoll = useCallback(() => {
+    stopScanPoll();
+    scanTimer.current = window.setInterval(pollScan, 800);
+  }, [pollScan, stopScanPoll]);
+  // Un scan peut déjà tourner (lancé depuis une autre page) : on reprend le poll.
+  useEffect(() => {
+    api.scanStatus().then((st) => { if (st.running) { setScanning(true); setScanInfo(st); startScanPoll(); } }).catch(() => {});
+    return stopScanPoll;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const scan = async () => {
     setScanning(true);
     try {
@@ -105,7 +134,7 @@ export function Library({ playTrack, playAll, playUri, openSource, say, refresh,
       if (!id) { say("Aucune source active"); setScanning(false); return; }
       await api.scan(id);
       say(`Scan de ${id} lancé`);
-      setTimeout(() => { refresh(); setScanning(false); }, 1500);
+      startScanPoll();
     } catch (e) { say(e instanceof Error ? e.message : String(e)); setScanning(false); }
   };
   if (albumDetail) {
@@ -247,6 +276,20 @@ export function Library({ playTrack, playAll, playUri, openSource, say, refresh,
         <div className="spacer" />
         <button className="btn sm" disabled={scanning} onClick={scan}>{scanning ? t("Scan…") : t("Scanner la source")}</button>
       </div>
+      {scanning && scanInfo && (
+        <div className="scan-progress">
+          <div className="scan-progress-label">
+            {scanPhaseKind(scanInfo) === "collect"
+              ? t("Découverte des fichiers… ({n})", { n: scanInfo.total })
+              : t("Sonde {scanned} / {total}", { scanned: scanInfo.scanned, total: scanInfo.total })}
+            {scanInfo.errors > 0 ? ` — ${t("{n} erreur(s)", { n: scanInfo.errors })}` : ""}
+          </div>
+          <div className="scan-progress-track">
+            <div className={`fill${scanPct(scanInfo) === null ? " indeterminate" : ""}`} style={{ width: `${scanPct(scanInfo) ?? 100}%` }} />
+          </div>
+          {scanInfo.current && <div className="scan-progress-current">{scanInfo.current}</div>}
+        </div>
+      )}
       {tab === "tracks" && (
         <>
           <TrackTable tracks={tracks ?? []} loading={tracks === null} playTrack={playTrack} playAll={playAll} favs={favs} onToggleFav={onToggleFav} />

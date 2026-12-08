@@ -12,6 +12,7 @@ auris-sources.workspace = true
 auris-player.workspace = true
 sled.workspace = true
 tokio.workspace = true
+futures-util.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true

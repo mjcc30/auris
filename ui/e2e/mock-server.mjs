@@ -88,6 +88,10 @@ let state = initialState();
 let mockSources = [];
 let lastSourceWrite = null; // #316 : dernier POST/PUT /api/sources (vu via __test/last-source)
 let mockHealth = [];
+// #319 : scan simulé avec progression (POST /api/library/scan, GET .../status)
+function scanIdle() { return { running: false, source_id: null, source_name: null, scanned: 0, added: 0, errors: 0, last_error: null, finished_at: null, total: 0, phase: "idle", current: null }; }
+let mockScan = scanIdle();
+let mockScanPolls = 0;
 // Sessions OAuth simulées (#290) : une source passe « connectée » après /oauth/start.
 let mockOauth = new Set();
 // Épingles (#70/#174) + playlists de démo pour /api/pins/resolved.
@@ -361,6 +365,16 @@ async function handleApi(req, res, url) {
   }
   if (req.method === "GET" && path.startsWith("/api/library/facets")) return send(200, { genres: [], decades: [] });
   if (req.method === "GET" && path.startsWith("/api/library/tracks/page")) return send(200, { total: tracks.length, items: tracks });
+  if (req.method === "GET" && path === "/api/library/scan/status") {
+    if (mockScan.running) {
+      mockScanPolls += 1;
+      mockScan.scanned = Math.min(mockScan.total, mockScanPolls * 2);
+      mockScan.added = mockScan.scanned;
+      mockScan.current = `Album A/t${mockScan.scanned}.wav`;
+      if (mockScanPolls >= 3) { mockScan.running = false; mockScan.phase = "done"; mockScan.finished_at = Date.now() / 1000 | 0; }
+    }
+    return send(200, mockScan);
+  }
   if (req.method === "GET" && path.startsWith("/api/listens/stats")) {
     return send(200, { period: "30d", total: 0, top_tracks: [], top_artists: [], top_albums: [] });
   }
@@ -369,6 +383,13 @@ async function handleApi(req, res, url) {
   for await (const chunk of req) body += chunk;
   let data = {};
   try { data = body ? JSON.parse(body) : {}; } catch { /* body non JSON */ }
+
+  if (req.method === "POST" && path === "/api/library/scan") {
+    // #319 : démarre un scan simulé de 5 fichiers, terminé après 3 polls de statut
+    mockScan = { ...scanIdle(), running: true, source_id: data?.source_id ?? null, source_name: "musique", total: 5, phase: "probe", current: "Album A/t0.wav" };
+    mockScanPolls = 0;
+    return send(200, mockScan);
+  }
 
   if (req.method === "POST" && path === "/api/player/next") {
     // Flow #120 : next manuel avant 90 % de la piste = skip pénalisé.
@@ -665,7 +686,7 @@ async function handleApi(req, res, url) {
     ytdlp = { installed: true, version: "2026.01.01", path: "/data/auris/bin/yt-dlp", source: "data", managed_path: "/data/auris/bin/yt-dlp" };
     return send(200, { installed: true, version: "2026.01.01", path: "/data/auris/bin/yt-dlp", asset: "yt-dlp", release: "2026.01.01" });
   }
-  if (req.method === "POST" && path === "/api/__test/reset") { state = initialState(); rec = { recording: false, url: null, started_at: null, elapsed_secs: 0, current_title: null, bytes_written: 0, files: [], output_dir: null, error: null }; recFiles = recFilesInit(); resetBrowseMock(); flow = { active: false, started_at: null, generated_at: null, count: 0, seed: null }; skips = {}; ytdlp = ytdlpInit(); mockChannel = "stable"; mockUpdate = null; mockSources = []; lastSourceWrite = null; mockHealth = []; mockOauth = new Set(); mockPins = { albums: [], playlists: [], radios: [] }; mockPlaylists = []; installedPlugins = []; installedThemes = []; broadcast(); return send(200, state); }
+  if (req.method === "POST" && path === "/api/__test/reset") { state = initialState(); rec = { recording: false, url: null, started_at: null, elapsed_secs: 0, current_title: null, bytes_written: 0, files: [], output_dir: null, error: null }; recFiles = recFilesInit(); resetBrowseMock(); flow = { active: false, started_at: null, generated_at: null, count: 0, seed: null }; skips = {}; ytdlp = ytdlpInit(); mockChannel = "stable"; mockUpdate = null; mockSources = []; lastSourceWrite = null; mockHealth = []; mockScan = scanIdle(); mockScanPolls = 0; mockOauth = new Set(); mockPins = { albums: [], playlists: [], radios: [] }; mockPlaylists = []; installedPlugins = []; installedThemes = []; broadcast(); return send(200, state); }
   if (req.method === "POST" && path === "/api/__test/set-update") {
     // #309 : force le payload de GET /api/system/update (ex. erreur de check)
     mockUpdate = data.update ?? null;
