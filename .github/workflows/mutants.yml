@@ -175,7 +175,10 @@ jobs:
       - name: TMPDIR disque pour cargo-mutants
         run: |
           mkdir -p /home/mjcc/auris-mutants-tmp
-          find /home/mjcc/auris-mutants-tmp -maxdepth 1 -name 'cargo-mutants-*' -mmin +180 -exec rm -rf {} + 2>/dev/null || true
+          # PAS de purge inline ici : un leg qui demarre supprimerait le tmp
+          # d'un autre leg actif (> 60/180 min, fuser non recursif) ->
+          # "does not exist, refusing to create it" (#353). Le nettoyage est
+          # fait par le timer systemd auris-mutants-purge, garde par pgrep.
           df -h /home | tail -1
       - name: cargo mutants
         env:
