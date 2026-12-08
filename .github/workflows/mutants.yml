@@ -175,11 +175,10 @@ jobs:
       - name: TMPDIR disque pour cargo-mutants
         run: |
           mkdir -p /home/mjcc/auris-mutants-tmp
-          # purge des legs annules : > 60 min ET aucun processus dessus (fuser),
-          # un shard lent (> 3 h) ne doit jamais etre supprimé sous ses pieds
-          find /home/mjcc/auris-mutants-tmp -maxdepth 1 -name 'cargo-mutants-*' -mmin +60 2>/dev/null | while read -r d; do
-            fuser -s "$d" 2>/dev/null || rm -rf "$d"
-          done
+          # PAS de purge inline ici : un leg qui demarre supprimerait le tmp
+          # d'un autre leg actif (> 60/180 min, fuser non recursif) ->
+          # "does not exist, refusing to create it" (#353). Le nettoyage est
+          # fait par le timer systemd auris-mutants-purge, garde par pgrep.
           df -h /home | tail -1
       - name: cargo mutants
         env:
