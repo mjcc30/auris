@@ -69,6 +69,8 @@ jobs:
     name: portée mutants (crates modifiés)
     if: github.event_name != 'schedule' && !(github.event_name == 'workflow_dispatch' && inputs.full == 'true')
     runs-on: ubuntu-latest
+    env:
+      HEAD_MSG: ${{ github.event.head_commit.message }}
     outputs:
       matrix: ${{ steps.scope.outputs.matrix }}
       skip: ${{ steps.scope.outputs.skip }}
@@ -81,6 +83,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # #366: un push sur main est un squash-merge de PR (titre en (#NNN)) :
+          # les mutants scopes ont deja tourne sur la PR -> skip le double run
+          if [ "${{ github.event_name }}" = "push" ] && printf '%s\n' "$HEAD_MSG" | head -1 | grep -qE '\(#[0-9]+\)$'; then
+            echo "push = squash-merge d'une PR deja green - mutants ignore (#366)"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "matrix=[]" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             RANGE="origin/${{ github.base_ref }}...HEAD"
           else
@@ -209,19 +219,25 @@ jobs:
             git diff "origin/${{ github.base_ref }}...HEAD" > "$RUNNER_TEMP/in-diff.patch"
             DIFF_ARGS="--in-diff $RUNNER_TEMP/in-diff.patch"
           fi
-          cargo mutants -p ${{ matrix.crate }} --no-times -j 4 --shard ${{ matrix.shard }}/${{ matrix.shards }} $DIFF_ARGS
-          ec=$?
+          ec=0
+          for attempt in 1 2; do
+            cargo mutants -p ${{ matrix.crate }} --no-times -j 4 --shard ${{ matrix.shard }}/${{ matrix.shards }} $DIFF_ARGS
+            ec=$?
+            # 0 = ok, 2 = survivants, 3 = timeouts : resultat definitif
+            if [ $ec -eq 0 ] || [ $ec -eq 2 ] || [ $ec -eq 3 ]; then break; fi
+            # autre code (4/101/127) : defaut transitoire de spawn rustc sous
+            # charge au cold start -> une retentative apres 45 s (#366)
+            if [ $attempt -eq 1 ]; then
+              echo "cargo mutants exit $ec, retentative dans 45 s (#366)"
+              sleep 45
+            fi
+          done
           set -e
           # exit 2 = mutants survivants, exit 3 = timeouts (environnement CI,
           # ex. tests reseau SSDP) : attendus, chaque leg upload son rapport
           # et c'est le job `ratchet` qui tranche sur les shards fusionnes
           # (les timeouts comptent en "other" et n'entrent pas dans le score).
           if [ $ec -ne 0 ] && [ $ec -ne 2 ] && [ $ec -ne 3 ]; then exit $ec; fi
-      - name: outcomes.json garanti (0 mutant = outcomes vide, pas d'absent)
-        if: always()
-        run: |
-          mkdir -p mutants.out
-          [ -f mutants.out/outcomes.json ] || printf '{"outcomes":[]}' > mutants.out/outcomes.json
       - name: outcomes.json garanti (0 mutant = outcomes vide, pas d'absent)
         if: always()
         run: |
