@@ -97,6 +97,7 @@ reread HANDOFF.md, `git log --oneline -15` and the list of open PRs/issues.
   `commit-msg` enforces the conventional format, `pre-push` rescans the history.
   **Absolute rule: no secrets in git, even encrypted** (history is
   forever). Secrets = external manager (GitHub Secrets, SOPS/KMS outside the repo).
+  HANDOFF.md is pushed to a **public** repo: never put LAN IPs, hostnames, SSH users or passwords in it — infrastructure identifiers live in the external secret manager, like secrets.
   The session memory `.vibe/memory/` is gitignored: local + off-repo backup,
   never pushed.
 ## Vibe devkit (reusable) — `.vibe/plugins/auris-devkit/`
