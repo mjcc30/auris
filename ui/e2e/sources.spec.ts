@@ -119,7 +119,7 @@ test.describe("Sources — explorateur de dossiers hôte (#151)", () => {
 
 // #314 — éditer une source relance la sonde : le badge HS ne doit pas survivre.
 
-const NAS = [{ id: "nas", name: "musique", enabled: true, kind: "smb", host: "192.168.50.129", share: "musique" }];
+const NAS = [{ id: "nas", name: "musique", enabled: true, kind: "smb", host: "192.0.2.129", share: "musique" }];
 const NAS_HS = { nas: { source_id: "nas", ok: false, latency_ms: null, bytes_read: null, detail: "délai dépassé", checked_at: 0 } };
 
 test.describe("Sources — re-sonde après édition (#314)", () => {
