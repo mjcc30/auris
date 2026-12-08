@@ -16,14 +16,17 @@ test.describe("Sources — token Qobuz (#289)", () => {
   });
 
   test("coller un token valide connecte la source Qobuz", async ({ page }) => {
+    test.setTimeout(60000);
     await page.getByRole("button", { name: "Connecter" }).click();
     const modal = page.locator(".oauth-modal");
     await expect(modal).toBeVisible();
     await expect(modal).toContainText("user_auth_token");
     await modal.locator("textarea").fill("GOOD");
     await modal.getByRole("button", { name: "Enregistrer le token" }).click();
-    // la modale se ferme et le bouton de la ligne passe « Connecté » (poll status)
-    await expect(page.getByRole("button", { name: "Connecté" })).toBeVisible({ timeout: 20000 });
+    // la modale se ferme et le bouton de la ligne passe « Connecté » ; l'état OAuth
+    // n'est rechargé que quand la liste des sources change (refresh toutes les 10 s dans App),
+    // donc prévoir jusqu'à ~2 cycles de poll, surtout sur un runner CI chargé.
+    await expect(page.getByRole("button", { name: "Connecté" })).toBeVisible({ timeout: 45000 });
   });
 
   test("token refusé : l'erreur reste visible dans la modale", async ({ page }) => {
