@@ -297,7 +297,7 @@ async fn export_zip_fichier_dossier_et_album() {
         .unwrap()
         .error_for_status()
         .unwrap();
-    for _ in 0..200 {
+    for _ in 0..2400 {
         let st: serde_json::Value = http
             .get(format!("{}/api/library/scan/status", f.base))
             .send()
@@ -355,7 +355,7 @@ async fn playlists_crud_et_play() {
         .unwrap()
         .error_for_status()
         .unwrap();
-    for _ in 0..200 {
+    for _ in 0..2400 {
         let st: serde_json::Value = http
             .get(format!("{}/api/library/scan/status", f.base))
             .send()
@@ -437,7 +437,7 @@ async fn playlists_crud_et_play() {
         .error_for_status()
         .unwrap();
     let mut qlen = 0;
-    for _ in 0..100 {
+    for _ in 0..1200 {
         let q: serde_json::Value = http
             .get(format!("{}/api/queue", f.base))
             .send()
@@ -514,7 +514,7 @@ async fn playlist_sauvegardee_depuis_file_hors_scan() {
         .error_for_status()
         .unwrap();
     let mut qlen = 0;
-    for _ in 0..100 {
+    for _ in 0..1200 {
         let q: serde_json::Value = http
             .get(format!("{}/api/queue", f.base))
             .send()

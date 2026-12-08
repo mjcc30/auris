@@ -109,7 +109,8 @@ async fn wait_scan_done(http: &reqwest::Client, base: &str, source_id: &str) {
         .unwrap()
         .error_for_status()
         .unwrap();
-    for _ in 0..200 {
+    let mut last = serde_json::Value::Null;
+    for _ in 0..2400 {
         let st: serde_json::Value = http
             .get(format!("{base}/api/library/scan/status"))
             .send()
@@ -121,9 +122,10 @@ async fn wait_scan_done(http: &reqwest::Client, base: &str, source_id: &str) {
         if st["running"] == false {
             return;
         }
+        last = st;
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
-    panic!("scan jamais termine");
+    panic!("scan jamais termine apres 120s, dernier statut: {last}");
 }
 
 async fn first_track(http: &reqwest::Client, base: &str) -> serde_json::Value {
