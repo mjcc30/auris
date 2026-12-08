@@ -59,6 +59,10 @@ env:
   # dtolnay/rust-toolchain coupe l'incremental par defaut : on le remet,
   # les shards self-hosted conservent alors leur cache entre les jobs (#163)
   CARGO_INCREMENTAL: "1"
+  # 4 runners self-hosted partagent la meme machine (16 cores) : plafonner
+  # les jobs de build par leg evite la surcharge (load > 200, SIGSEGV des
+  # build scripts) et accelere le debit global des legs (#163).
+  CARGO_BUILD_JOBS: "4"
 
 jobs:
   scope:
