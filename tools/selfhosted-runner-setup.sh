@@ -37,13 +37,17 @@ echo "actions-runner $RUNNER_VERSION -> $AGENTS_DIR x$COUNT"
 mkdir -p /home/mjcc/auris-mutants-tmp
 
 # Purge toutes les 15 min des répertoires cargo-mutants laissés par des legs
-# annulés (un leg debug du workspace fait ~40 Go, 4 legs en parallèle ~160 Go).
-# Le timer garde les répertoires encore utilisés (fuser) et de moins de 45 min.
+# terminés. Deux familles de répertoires dans auris-mutants-tmp :
+# - cargo-mutants-* : tmp principal d'un leg (~10 Go avec debug=0, #349)
+# - auris-*         : scratch par mutant (milliers de petits dirs, jamais purgés
+#   avant -> 4000+ dirs et I/O dégradé sur le VHDX)
+# SECURITE : ne purge jamais tant qu'un leg tourne (pgrep), et seulement > 3h.
 cat > /usr/local/bin/auris-mutants-purge.sh <<'EOS'
 #!/bin/bash
-find /home/mjcc/auris-mutants-tmp -maxdepth 1 -name 'cargo-mutants-*' -mmin +45 2>/dev/null | while read -r d; do
-  if fuser -s "$d" 2>/dev/null; then :; else rm -rf "$d"; fi
-done
+if pgrep -f "cargo-mutants mutants" > /dev/null 2>&1; then
+  exit 0
+fi
+find /home/mjcc/auris-mutants-tmp -maxdepth 1 \( -name 'cargo-mutants-*' -o -name 'auris-*' \) -mmin +180 -exec rm -rf {} +
 EOS
 chmod 755 /usr/local/bin/auris-mutants-purge.sh
 cat > /etc/systemd/system/auris-mutants-purge.service <<'EOS'
