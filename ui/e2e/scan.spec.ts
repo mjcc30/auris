@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 // #319 — feedback du scan : barre de progression pendant le scan, toast de résumé à la fin.
 
-const NAS = [{ id: "nas", name: "musique", enabled: true, kind: "smb", host: "192.168.50.129", share: "musique" }];
+const NAS = [{ id: "nas", name: "musique", enabled: true, kind: "smb", host: "192.0.2.129", share: "musique" }];
 
 test.describe("Scan de la bibliothèque (#319)", () => {
   test.beforeEach(async ({ page }) => {
