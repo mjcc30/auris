@@ -154,7 +154,7 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
         );
       })}
 
-      {modal && <SourceModal source={modal.mode === "edit" ? modal.source : null} sources={sources} onClose={() => setModal(null)} refresh={refresh} say={say} />}
+      {modal && <SourceModal source={modal.mode === "edit" ? modal.source : null} sources={sources} onClose={() => setModal(null)} refresh={refresh} say={say} onProbe={probe} />}
       {oauthModal && (
         <div className="modal-bg" onClick={() => setOauthModal(null)}>
           <div className="modal oauth-modal" onClick={(e) => e.stopPropagation()}>
@@ -173,7 +173,7 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
   );
 }
 
-export function SourceModal({ source, sources, onClose, refresh, say }: { source: Source | null; sources: Source[]; onClose: () => void; refresh: () => Promise<void>; say: (m: string) => void }) {
+export function SourceModal({ source, sources, onClose, refresh, say, onProbe }: { source: Source | null; sources: Source[]; onClose: () => void; refresh: () => Promise<void>; say: (m: string) => void; onProbe: (id: string) => void }) {
   const editing = source;
   const [tab, setTab] = useState<SourceKindTab>(editing ? (editing.kind as SourceKindTab) : "local");
   const [name, setName] = useState(editing?.name ?? "");
@@ -235,7 +235,7 @@ export function SourceModal({ source, sources, onClose, refresh, say }: { source
       if (editing) await api.updateSource(editing.id, src);
       else await api.addSource(src);
       say(editing ? `Source « ${src.name} » modifiée` : `Source « ${src.name} » ajoutée`);
-      if (!editing) api.probeSource(src.id).catch(() => {}); // sonde immédiate de la nouvelle source (#144/#146)
+      onProbe(src.id); // sonde immédiate après ajout OU édition : l'ancienne sonde (badge HS) ne doit pas survivre (#314)
       onClose();
       await refresh();
     } catch (e) {

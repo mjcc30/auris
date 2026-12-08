@@ -638,13 +638,14 @@ async function handleApi(req, res, url) {
     return send(200, s);
   }
   if (req.method === "PUT" && /^\/api\/sources\/[^/]+$/.test(path)) {
+    // #314 : édition d'une source -> le mock met à jour la source + re-sonde
     const id = decodeURIComponent(path.split("/")[3]);
     lastSourceWrite = { ...(data ?? {}), id };
     const i = mockSources.findIndex((x) => x.id === id);
-    if (i >= 0) mockSources[i] = { ...(data ?? {}), id };
+    if (i >= 0) mockSources[i] = { ...mockSources[i], ...(data ?? {}), id };
     else mockSources.push({ ...(data ?? {}), id });
     broadcast();
-    return send(200, { ...(data ?? {}), id });
+    return send(200, mockSources[i] ?? { ...(data ?? {}), id });
   }
   if (req.method === "GET" && path === "/api/__test/last-source") return send(200, lastSourceWrite);
   if (req.method === "POST" && path.startsWith("/api/sources/") && path.endsWith("/probe")) {

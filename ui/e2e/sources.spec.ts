@@ -117,6 +117,33 @@ test.describe("Sources — explorateur de dossiers hôte (#151)", () => {
 });
 
 
+// #314 — éditer une source relance la sonde : le badge HS ne doit pas survivre.
+
+const NAS = [{ id: "nas", name: "musique", enabled: true, kind: "smb", host: "192.0.2.129", share: "musique" }];
+const NAS_HS = { nas: { source_id: "nas", ok: false, latency_ms: null, bytes_read: null, detail: "délai dépassé", checked_at: 0 } };
+
+test.describe("Sources — re-sonde après édition (#314)", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.request.post("/api/__test/reset");
+    await page.request.post("/api/__test/mock-sources", { data: { sources: NAS, health: NAS_HS } });
+    await page.goto("/");
+    await page.locator(".nav-item", { hasText: "Sources" }).click();
+    await expect(page.locator(".topbar-title")).toContainText("Sources");
+  });
+
+  test("éditer la source appelle /probe et le badge passe de HS à OK", async ({ page }) => {
+    const card = page.locator(".src-card", { hasText: "musique" });
+    await expect(card.locator(".pill.down")).toHaveText("HS");
+
+    const probeReq = page.waitForRequest((r) => r.method() === "POST" && r.url().includes("/api/sources/nas/probe"));
+    await card.locator('.icon-btn[title="Modifier"]').click();
+    await expect(page.locator(".modal")).toContainText("Modifier « musique »");
+    await page.locator(".modal-foot .btn", { hasText: "Enregistrer les modifications" }).click();
+    await probeReq;
+
+    await expect(card.locator(".pill.ok[title]")).toHaveText(/OK/);
+  });
+});
 // #316 — YouTube : la modale d'ajout propose un sélecteur de qualité (itag)
 // et le POST /api/sources transporte `quality`.
 test.describe("Sources — YouTube : qualité réglable (#316)", () => {
