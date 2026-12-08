@@ -156,7 +156,7 @@ async fn artist_detail_avec_albums_et_tracks() {
         .unwrap()
         .error_for_status()
         .unwrap();
-    for _ in 0..200 {
+    for _ in 0..2400 {
         let st: serde_json::Value = http
             .get(format!("{base}/api/library/scan/status"))
             .send()

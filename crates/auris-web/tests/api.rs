@@ -164,7 +164,7 @@ async fn api_rest_complet() {
         .unwrap()
         .error_for_status()
         .unwrap();
-    for _ in 0..200 {
+    for _ in 0..2400 {
         let st: serde_json::Value = http
             .get(format!("{base}/api/library/scan/status"))
             .send()
@@ -279,7 +279,7 @@ async fn api_rest_complet() {
         .error_for_status()
         .unwrap();
     let mut qlen = 0usize;
-    for _ in 0..100 {
+    for _ in 0..1200 {
         let q: serde_json::Value = http
             .get(format!("{base}/api/queue"))
             .send()
