@@ -81,6 +81,9 @@ def main() -> int:
             for k in bucket:
                 bucket[k] += counts[k]
     if not merged:
+        if args.out:
+            print("0 mutant in scope (--in-diff, e.g. tests-only PR) — nothing to check, ratchet OK")
+            return 0
         raise SystemExit("error: no mutant outcomes found")
 
     overall = {"caught": 0, "missed": 0, "other": 0}

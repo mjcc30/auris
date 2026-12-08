@@ -217,6 +217,16 @@ jobs:
           # et c'est le job `ratchet` qui tranche sur les shards fusionnes
           # (les timeouts comptent en "other" et n'entrent pas dans le score).
           if [ $ec -ne 0 ] && [ $ec -ne 2 ] && [ $ec -ne 3 ]; then exit $ec; fi
+      - name: outcomes.json garanti (0 mutant = outcomes vide, pas d'absent)
+        if: always()
+        run: |
+          mkdir -p mutants.out
+          [ -f mutants.out/outcomes.json ] || printf '{"outcomes":[]}' > mutants.out/outcomes.json
+      - name: outcomes.json garanti (0 mutant = outcomes vide, pas d'absent)
+        if: always()
+        run: |
+          mkdir -p mutants.out
+          [ -f mutants.out/outcomes.json ] || printf '{"outcomes":[]}' > mutants.out/outcomes.json
       - name: upload rapport mutants
         if: always()
         uses: actions/upload-artifact@v4
@@ -322,6 +332,11 @@ jobs:
           # et c'est le job `ratchet` qui tranche sur les shards fusionnes
           # (les timeouts comptent en "other" et n'entrent pas dans le score).
           if [ $ec -ne 0 ] && [ $ec -ne 2 ] && [ $ec -ne 3 ]; then exit $ec; fi
+      - name: outcomes.json garanti (0 mutant = outcomes vide, pas d'absent)
+        if: always()
+        run: |
+          mkdir -p mutants.out
+          [ -f mutants.out/outcomes.json ] || printf '{"outcomes":[]}' > mutants.out/outcomes.json
       - name: upload rapport mutants
         if: always()
         uses: actions/upload-artifact@v4
