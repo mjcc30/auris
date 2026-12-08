@@ -585,12 +585,10 @@
   "Après validation, le compte revient automatiquement sur": "After approval, the account comes back automatically to",
   "Copier l'URL": "Copy URL",
   "URL copiée dans le presse-papiers": "URL copied to clipboard",
-<<<<<<< HEAD
   "Scan terminé : {added} ajoutés, {errors} erreurs": "Scan finished: {added} added, {errors} errors",
   "Découverte des fichiers… ({n})": "Discovering files… ({n})",
   "Sonde {scanned} / {total}": "Probing {scanned} / {total}",
-  "{n} erreur(s)": "{n} error(s)"
-=======
+  "{n} erreur(s)": "{n} error(s)",
   "Se déconnecter du compte Qobuz": "Disconnect the Qobuz account",
   "Connecter le compte Qobuz avec un token de session": "Connect the Qobuz account with a session token",
   "Coller un token de session Qobuz": "Paste a Qobuz session token",
@@ -602,5 +600,4 @@
   "Token enregistré — compte Qobuz connecté": "Token saved — Qobuz account connected",
   "Vérification…": "Checking…",
   "Enregistrer le token": "Save token"
->>>>>>> e25bb67 (feat(sources): Qobuz — connexion par token de session collé (#289))
 }
