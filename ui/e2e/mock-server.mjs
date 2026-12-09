@@ -712,6 +712,10 @@ async function handleApi(req, res, url) {
   if (req.method === "POST" && path === "/api/system/update") {
     // #199/#380 : le mock installe « la dernière release » quand __test/set-update
     // déclare une mise à jour disponible, sinon aucune mise à jour.
+    // #418 : mockUpdate.install_error force un échec d'install (HTTP 500).
+    if (mockUpdate && mockUpdate.install_error) {
+      return send(500, { error: mockUpdate.install_error });
+    }
     if (mockUpdate && mockUpdate.update_available) {
       // apres install, la version courante devient la derniere publiee
       const info = { ...mockUpdate, update_available: false, current_version: mockUpdate.latest_version };

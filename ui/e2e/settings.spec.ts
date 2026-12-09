@@ -1,8 +1,9 @@
 import { expect, test } from "@playwright/test";
 
-// #199 + #200 — section Système des Réglages : ligne « Version » (version + tampon
-// git + build), ligne « Mise à jour » (vérifier / installer) et ligne « yt-dlp »
-// (statut + bouton Télécharger qui installe le binaire dans <data_dir>/bin).
+// #199 + #200 — section Système des Réglages : ligne « Mise à jour » (version +
+// tampon git + build + statut de vérification, #418 : la ligne « Version » est
+// fusionnée dedans) et ligne « yt-dlp » (statut + bouton Télécharger qui installe
+// le binaire dans <data_dir>/bin).
 
 async function openSettings(p: import("@playwright/test").Page) {
   const burger = p.locator(".topbar .nav-toggle");
@@ -19,19 +20,24 @@ test.describe("Réglages Système : version, mise à jour, yt-dlp (#199/#200)", 
     await page.goto("/");
   });
 
-  test("les lignes Version et Mise à jour affichent le build courant et l'état à jour", async ({ page }) => {
+  test("la ligne Mise à jour affiche le build courant et l'état à jour (#418 : ligne unique)", async ({ page }) => {
     await openSettings(page);
-    const version = page.locator(".set-row", { hasText: "Version" });
-    await expect(version.locator(".set-desc")).toContainText("v0.9.0");
-    await expect(version.locator(".set-desc")).toContainText("v0.8.0-12-g970d363");
-    await expect(version.locator(".set-desc")).toContainText("2026-11-30 21:00 UTC");
+    // #418 : plus de ligne « Version » séparée
+    await expect(page.locator(".set-row .set-label", { hasText: "Version" })).toHaveCount(0);
     const update = page.locator(".set-row", { hasText: "Mise à jour" });
+    // version installée + tampon git + build en début de description
+    await expect(update.locator(".set-desc")).toContainText("v0.9.0");
+    await expect(update.locator(".set-desc")).toContainText("v0.8.0-12-g970d363");
+    await expect(update.locator(".set-desc")).toContainText("2026-11-30 21:00 UTC");
     await expect(update.locator(".set-desc")).toContainText("À jour — v0.9.0");
     // #201 : le canal actif est affiché (stable par défaut)
     await expect(update.locator(".set-desc")).toContainText("canal stable");
     // pas de mise à jour dispo dans le mock : pas de bouton « Installer »
     await expect(update.locator("button", { hasText: "Installer" })).toHaveCount(0);
-    await expect(update.locator("button", { hasText: "Vérifier" })).toHaveCount(1);
+    // #418 : un seul bouton d'action sur la ligne : « Mettre à jour » (principal)
+    const maj = update.getByRole("button", { name: "Mettre à jour" });
+    await expect(maj).toHaveCount(1);
+    await expect(maj).not.toHaveClass(/ghost/);
   });
 
   test("le bouton Télécharger installe yt-dlp et le statut passe à « installé »", async ({ page }) => {
