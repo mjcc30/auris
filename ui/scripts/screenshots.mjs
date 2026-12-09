@@ -13,6 +13,15 @@ import { chromium } from "@playwright/test";
 
 const UI = fileURLToPath(new URL("..", import.meta.url));
 const OUT = fileURLToPath(new URL("../../docs/assets", import.meta.url));
+// #395 — sha8 courant du tag `nightly` (release GitHub, body `commit: <sha40>`)
+// pour que les captures de mise à jour montrent la vraie version disponible ;
+// repli sur le dernier sha connu si l'API est injoignable.
+const NIGHTLY_SHA8 = await fetch("https://api.github.com/repos/mjcc30/auris/releases/tags/nightly")
+  .then((r) => (r.ok ? r.json() : null))
+  .then((j) => (j?.body ?? "").match(/commit: ([0-9a-f]{40})/)?.[1]?.slice(0, 8) ?? null)
+  .catch(() => null) ?? "b0230216";
+console.log("nightly sha8:", NIGHTLY_SHA8);
+
 const MOCK_PORT = 4180;
 const PROXY_PORT = 4181;
 
@@ -228,7 +237,7 @@ try {
     data: {
       update: {
         current_version: "0.9.0",
-        latest_version: "nightly-7fef8411",
+        latest_version: `nightly-${NIGHTLY_SHA8}`,
         update_available: true,
         release_url: "https://github.com/mjcc30/auris/releases/tag/nightly",
         checked_at: 1767000000,
