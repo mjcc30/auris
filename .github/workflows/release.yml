@@ -71,7 +71,9 @@ jobs:
         with:
           targets: ${{ matrix.target }}
       - name: dépendances système (Linux)
-        if: matrix.os == 'ubuntu-latest'
+        # #386 : les legs Linux sont épinglés sur ubuntu-24.04 depuis #385,
+        # la condition doit matcher toute image ubuntu-*.
+        if: contains(matrix.os, 'ubuntu')
         run: |
           sudo apt-get update
           if [ "${{ matrix.cross }}" = "true" ]; then
