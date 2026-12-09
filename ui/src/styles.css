@@ -569,7 +569,7 @@ h1 .pin-btn { vertical-align: middle; margin-left: 6px; background: transparent;
 .now .title { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .now .artist { color: var(--text-dim); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.center { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; }
+.center { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; position: relative; z-index: 1; }
 .controls { display: flex; align-items: center; gap: 14px; }
 .controls button {
   border: none; background: none; color: var(--text-dim);
@@ -978,6 +978,9 @@ tr.link:hover { background: var(--hover, rgba(255,255,255,0.06)); }
 
 @media (max-width: 1100px) {
   .np-panel { width: 300px; }
+  /* #368 : entre 641 et 1100px les badges du lecteur recouvraient les contrôles */
+  .player .right .badge:not(.badge-btn) { display: none; }
+  .player .right { min-width: 0; }
 }
 
 /* Multiroom (#23) */
@@ -1077,6 +1080,18 @@ tr.link:hover { background: var(--hover, rgba(255,255,255,0.06)); }
   .topbar-search { width: auto; flex: 1; min-width: 0; }
 
   h1 { font-size: 22px; }
+
+  .player .now { width: 220px; }
+
+}
+
+
+
+@media (max-width: 900px) {
+
+  .player .now { width: 140px; }
+
+  .player .controls .ctl-shuffle, .player .controls .ctl-repeat { display: none; }
 
 }
 

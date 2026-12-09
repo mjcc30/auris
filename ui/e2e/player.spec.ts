@@ -69,4 +69,67 @@ test.describe("lecteur (contre backend mock)", () => {
       await expect(btn).not.toHaveClass(/active/);
     });
   });
+
+  test("à 929px, les badges du lecteur ne recouvrent pas les contrôles (#368)", async ({ page }) => {
+
+    await test.step("Given une lecture en cours à 929px de large", async () => {
+
+      await page.setViewportSize({ width: 929, height: 900 });
+      await page.goto("/");
+      await expect(page.locator("footer.player .meta .title")).toContainText("Morceau Un");
+    });
+
+    await test.step("Then aucun badge de la barre droite ne chevauche un bouton de contrôle", async () => {
+
+      const overlap = await page.evaluate(() => {
+        const buttons = [...document.querySelectorAll("footer.player .controls button")].map((b) => b.getBoundingClientRect());
+        return [...document.querySelectorAll("footer.player .right .badge")].some((badge) => {
+          const r = badge.getBoundingClientRect();
+          return r.width > 0 && buttons.some((b) => r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top);
+        });
+      });
+      expect(overlap).toBe(false);
+    });
+
+    await test.step("When je clique sur « Pause »", async () => {
+
+      await page.locator("footer.player button.play").click();
+    });
+
+    await test.step("Then la lecture passe en pause", async () => {
+
+      await expect(page.locator("footer.player button.play")).toHaveAttribute("title", "Lecture");
+    });
+  });
+
+  test("à 800px, le bouton « Suivant » reste cliquable (#368)", async ({ page }) => {
+
+    await test.step("Given une lecture en cours à 800px de large", async () => {
+
+      await page.setViewportSize({ width: 800, height: 900 });
+      await page.goto("/");
+      await expect(page.locator("footer.player .meta .title")).toContainText("Morceau Un");
+    });
+
+    await test.step("Then le centre du bouton « Suivant » est bien le bouton lui-même", async () => {
+
+      const hit = await page.evaluate(() => {
+        const b = document.querySelector('footer.player button[title="Suivant"]');
+        if (!b) return "bouton-absent";
+        const r = b.getBoundingClientRect();
+        return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest("button")?.getAttribute("title") ?? null;
+      });
+      expect(hit).toBe("Suivant");
+    });
+
+    await test.step("When je clique sur « Suivant »", async () => {
+
+      await page.locator('footer.player button[title="Suivant"]').click();
+    });
+
+    await test.step("Then le titre 2 s'affiche dans le lecteur", async () => {
+
+      await expect(page.locator("footer.player .meta .title")).toContainText("Morceau Deux");
+    });
+  });
 });
