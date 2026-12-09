@@ -71,6 +71,19 @@ rejected (exit 64). Without the helper, user-level installs keep the direct
 self-update, and a failed check is displayed as a clear message (never
 « vundefined »).
 
+
+### User installs (default, cross-platform) — part B of #422
+
+By default, `install.sh` installs **without root** into the user's profile
+(`~/.local/bin/auris`, `~/.local/share/auris`, `systemctl --user` unit ; Windows:
+`%USERPROFILE%` + per-user scheduled task ; macOS: LaunchAgent) — see
+[install.md](install.md). In this mode, **no helper and no sudoers rule are needed**:
+the updater replaces the binary itself (re-exec, PID kept, `auris.old` backup then
+cleanup), verifies the sha256 against `checksums-<triple>.txt` before installing
+(rustls TLS, no bundled OpenSSL) and restores the backup on failure. The `--system`
+(root) mode remains available and uses the locked-down helper above.
+
+
 ## GPG signing (optional)
 
 If the `GPG_PRIVATE_KEY` and `GPG_PASSPHRASE` secrets are set on the repository, the

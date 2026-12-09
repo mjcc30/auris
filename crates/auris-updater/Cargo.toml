@@ -10,7 +10,7 @@ description = "Mise a jour automatique depuis les releases GitHub (binaire auton
 auris-core.workspace = true
 self_update = { version = "1", default-features = false, features = [
   "github",
-  "native-tls",
+  "rustls",
   "reqwest",
   "archive-tar",
   "compression-tar-gz",
