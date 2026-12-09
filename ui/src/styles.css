@@ -1131,6 +1131,20 @@ tr.link:hover { background: var(--hover, rgba(255,255,255,0.06)); }
 
   .tracks td, .tracks th { padding: 8px 6px; }
 
+  /* #378 : à <=640px les icônes d'action restent sur une seule ligne et la
+     durée ne passe pas à la ligne (sinon la dernière colonne est tronquée) */
+  .tracks td:last-child { white-space: nowrap; }
+  .tracks .num-time { white-space: nowrap; }
+
+  /* #378 : lignes de Réglages empilées (label au-dessus du contrôle pleine largeur) */
+  .set-row { flex-direction: column; align-items: stretch; gap: 8px; }
+  .set-ctrl { width: 100%; flex-shrink: 1; }
+  .set-ctrl select, .set-ctrl input[type="text"] { flex: 1 1 auto; min-width: 0; width: auto; }
+
+  /* #378 : carte source en deux rangées (nom pleine largeur, puis badges/actions) */
+  .src-card { flex-wrap: wrap; gap: 10px 12px; padding: 12px 14px; }
+  .src-card .src-main { flex: 1 1 100%; order: -1; }
+
   /* barre de lecture compacte */
 
   .player { gap: 8px; padding: 0 10px; overflow: hidden; }
@@ -1153,7 +1167,9 @@ tr.link:hover { background: var(--hover, rgba(255,255,255,0.06)); }
 
   .controls .play { width: 36px; height: 36px; }
 
-  .seek span { min-width: 30px; font-size: 10px; }
+  /* #378 : libellés de temps du seek dans le viewport (jamais tronqués à droite) */
+  .seek { max-width: none; min-width: 0; overflow: hidden; }
+  .seek span { min-width: 0; padding: 0 2px; font-size: 10px; }
 
 }
 
