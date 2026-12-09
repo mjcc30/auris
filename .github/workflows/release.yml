@@ -43,14 +43,15 @@ jobs:
             triple: aarch64-linux-gnu
             target_env: AARCH64_UNKNOWN_LINUX_GNU
             pkgconf: /usr/lib/aarch64-linux-gnu/pkgconfig
-          # Raspberry Pi Zero v1 (ARMv6) : cible armv6-unknown-linux-gnueabihf
-          - target: armv6-unknown-linux-gnueabihf
+          # Raspberry Pi Zero 2 W / RPi 2-3 (ARMv7) : cible armv7-unknown-linux-gnueabihf
+          # (armv6 retiré de rust-std stable, #388)
+          - target: armv7-unknown-linux-gnueabihf
             os: ubuntu-24.04
-            asset: auris-armv6-unknown-linux-gnueabihf.tar.gz
+            asset: auris-armv7-unknown-linux-gnueabihf.tar.gz
             cross: true
             cross_arch: armhf
             triple: arm-linux-gnueabihf
-            target_env: ARMV6_UNKNOWN_LINUX_GNUEABIHF
+            target_env: ARMV7_UNKNOWN_LINUX_GNUEABIHF
             pkgconf: /usr/lib/arm-linux-gnueabihf/pkgconfig
           # macos-14/macos-15-intel retirés des runners GitHub en 2026 :
           # seul le build arm64 (macos-latest) est produit pour macOS.
@@ -78,6 +79,31 @@ jobs:
           sudo apt-get update
           if [ "${{ matrix.cross }}" = "true" ]; then
             sudo dpkg --add-architecture ${{ matrix.cross_arch }}
+            # #388 : depuis déc. 2026, archive/security.ubuntu.com ne servent plus
+            # arm64/armhf (404) — les index cross-arch passent par ports.ubuntu.com.
+          cat <<'EOF' | sudo tee /etc/apt/sources.list.d/ubuntu-ports-cross.sources
+          Types: deb
+          URIs: http://ports.ubuntu.com/ubuntu-ports/
+          Suites: noble noble-updates noble-security
+          Components: main universe restricted multiverse
+          Architectures: ${{ matrix.cross_arch }}
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          EOF
+            # restreindre archive/security à l'arch native pour éviter les 404 cross-arch
+          cat <<EOF | sudo tee /etc/apt/sources.list.d/ubuntu.sources
+          Types: deb
+          URIs: http://archive.ubuntu.com/ubuntu/
+          Suites: noble noble-updates noble-backports
+          Components: main universe restricted multiverse
+          Architectures: $(dpkg --print-architecture)
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          Types: deb
+          URIs: http://security.ubuntu.com/ubuntu/
+          Suites: noble-security
+          Components: main universe restricted multiverse
+          Architectures: $(dpkg --print-architecture)
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          EOF
             sudo apt-get update
             sudo apt-get install -y libasound2-dev:${{ matrix.cross_arch }} libssl-dev:${{ matrix.cross_arch }} gcc-${{ matrix.triple }} pkg-config
             echo "PKG_CONFIG_PATH=${{ matrix.pkgconf }}" >> "$GITHUB_ENV"
