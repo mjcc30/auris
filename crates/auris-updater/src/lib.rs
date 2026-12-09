@@ -194,6 +194,28 @@ impl Updater {
         }
     }
 
+    /// Changelog of a release (#380): the release body without the
+    /// `commit: <sha>` line used by nightly labels; None when empty.
+    /// Pure function so it can be unit-tested without network.
+    pub fn release_notes(body: Option<&str>) -> Option<String> {
+        let cleaned = body
+            .unwrap_or("")
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("commit:"))
+            .collect::<Vec<_>>()
+            .join(
+                "
+",
+            )
+            .trim()
+            .to_string();
+        if cleaned.is_empty() {
+            None
+        } else {
+            Some(cleaned)
+        }
+    }
+
     fn nightly_published_unix(rel: &serde_json::Value) -> i64 {
         rel["published_at"]
             .as_str()
@@ -246,6 +268,7 @@ impl Updater {
             .latest()
             .map(|r| r.version().to_string())
             .unwrap_or_default();
+        let notes = latest.latest().and_then(|r| Self::release_notes(r.body()));
         let cur = self.config.current_version.clone();
         let available = semver::Version::parse(latest_version.trim_start_matches('v'))
             .ok()
@@ -260,6 +283,7 @@ impl Updater {
             checked_at: chrono::Utc::now().timestamp(),
             channel: self.channel().as_str().to_string(),
             error: None,
+            notes,
         })
     }
 
@@ -285,6 +309,7 @@ impl Updater {
             checked_at: chrono::Utc::now().timestamp(),
             channel: self.channel().as_str().to_string(),
             error: None,
+            notes: Self::release_notes(rel["body"].as_str()),
         })
     }
 
@@ -321,6 +346,7 @@ impl Updater {
             checked_at: chrono::Utc::now().timestamp(),
             channel: self.channel().as_str().to_string(),
             error: None,
+            notes: None,
         })
     }
 
@@ -378,6 +404,7 @@ impl Updater {
             checked_at: chrono::Utc::now().timestamp(),
             channel: self.channel().as_str().to_string(),
             error: None,
+            notes: None,
         })
     }
 

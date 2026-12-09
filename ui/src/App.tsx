@@ -218,10 +218,16 @@ export default function App() {
     finally { setUpnpScanning(false); }
   }, []);
 
+  // #380: overlay « Connexion perdue » quand le backend redémarre (mise à jour) —
+  // on sonde /api/state et on recharge la page dès que le serveur répond.
+  const [connLost, setConnLost] = useState(false);
+
   useEffect(() => {
     refresh();
     scanUpnp();
     const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
+    let disposed = false;
+    ws.onclose = () => { if (!disposed) setConnLost(true); };
     // Les événements « state » (horloge de position toutes les 500 ms) mettent à jour
     // l'état directement sans requêtes HTTP ; seuls les autres événements rechargent tout.
     ws.onmessage = (e) => {
@@ -235,8 +241,18 @@ export default function App() {
       } catch { refresh(); }
     };
     const iv = setInterval(refresh, 10000);
-    return () => { ws.close(); clearInterval(iv); };
+    return () => { disposed = true; ws.close(); clearInterval(iv); };
   }, [refresh, say, scanUpnp]);
+
+  // Redémarrage du backend (#380) : tant que /api/state ne répond pas, on reste
+  // sur l'overlay ; dès que le serveur est de retour, on recharge la page.
+  useEffect(() => {
+    if (!connLost) return;
+    const iv = setInterval(() => {
+      fetch("/api/state").then((r) => { if (r.ok) location.reload(); }).catch(() => {});
+    }, 2000);
+    return () => clearInterval(iv);
+  }, [connLost]);
 
   // Applique l'apparence (thème, accent, fond, taille du texte #178) au document à chaque changement.
   const appearance = settings?.appearance;
@@ -741,6 +757,16 @@ export default function App() {
       )}
       {toast && <div className="toast">{toast}</div>}
       {!online && <div className="offline-banner">{t("Hors-ligne — affichage du dernier état connu (PWA)")}</div>}
+      {connLost && (
+        <div className="conn-lost">
+          <div className="conn-lost-card">
+            <div className="conn-lost-spin" aria-hidden="true" />
+            <h2>{t("Connexion perdue")}</h2>
+            <p className="dim">{t("Tentative de reconnexion à Auris…")}</p>
+            <p className="dim">{t("Si l'appareil redémarre ou se met à jour, cela peut prendre quelques minutes.")}</p>
+          </div>
+        </div>
+      )}
       {trackMenu && (
         <TrackMenu menu={trackMenu} sub={trackMenuSub} pls={trackMenuPls}
           onClose={() => setTrackMenu(null)} onSub={setTrackMenuSub} act={act} say={say}

@@ -31,12 +31,13 @@ export function SetRow({ label, desc, children }: { label: string; desc?: string
 
 /// Ligne de section façon Nova (#92) : icône + titre + chevron, le corps se déplie au clic.
 /// En recherche (q non vide), `open` est forcé à true côté appelant.
-export function SetGroup({ icon, title, open, onToggle, children }: { icon: string; title: string; open: boolean; onToggle: () => void; children: React.ReactNode }) {
+export function SetGroup({ icon, title, badge, open, onToggle, children }: { icon: string; title: string; badge?: React.ReactNode; open: boolean; onToggle: () => void; children: React.ReactNode }) {
   return (
     <div className={`set-group ${open ? "open" : ""}`}>
       <button type="button" className="set-group-head" onClick={onToggle}>
         <span className="set-group-ico"><Icon name={icon} size={20} /></span>
         <span className="set-group-title">{title}</span>
+        {badge && <span className="upd-badge">{badge}</span>}
         <Icon name="chevron" size={18} className="set-group-chev" />
       </button>
       {open && <div className="set-group-body">{children}</div>}
@@ -441,7 +442,7 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, se
     ),
   ].filter(Boolean) as React.ReactNode[];
 
-  const sections: { icon: string; title: string; rows: React.ReactNode[] }[] = [
+  const sections: { icon: string; title: string; badge?: React.ReactNode; rows: React.ReactNode[] }[] = [
     {
       icon: "play",
       title: t("Lecture"),
@@ -857,6 +858,7 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, se
     {
       icon: "gear",
       title: t("Système"),
+      badge: update?.update_available ? t("v{latest} disponible", { latest: update.latest_version }) : undefined,
       rows: [
         show("Version", "Version installée, tampon git et date de build") && (
           <SetRow key="version" label="Version"
@@ -1181,7 +1183,7 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, se
     <div className="settings">
       {visible.length === 0 && <div className="empty">{t("Aucun réglage ne correspond à « {q} ».", { q })}</div>}
       {visible.map((sec) => (
-        <SetGroup key={sec.title} icon={sec.icon} title={sec.title}
+        <SetGroup key={sec.title} icon={sec.icon} title={sec.title} badge={sec.badge}
           open={qn ? true : openSec === sec.title}
           onToggle={() => setOpenSec(openSec === sec.title ? null : sec.title)}>
           {sec.rows}
@@ -1290,10 +1292,19 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, se
               <button className="icon-btn" aria-label={t("Fermer")} onClick={() => setUpdModal(null)}><Icon name="close" size={20} /></button>
             </div>
             {m.phase === "checking" && <p className="dim">{t("Vérification des mises à jour…")}</p>}
-            {m.phase === "installing" && <p className="dim">{t("Téléchargement et installation de v{v}…", { v: info?.latest_version || "?" })}</p>}
+            {m.phase === "installing" && (
+              <>
+                <p className="dim">{t("Téléchargement et installation de v{v}…", { v: info?.latest_version || "?" })}</p>
+                <div className="upd-progress" role="progressbar" aria-label={t("Téléchargement et installation de v{v}…", { v: info?.latest_version || "?" })}><span /></div>
+                <p className="upd-warn">{t("N'éteignez pas l'appareil pendant la mise à jour.")}</p>
+              </>
+            )}
             {m.phase === "restarting" && <p className="dim">{t("Redémarrage d’Auris…")}</p>}
             {m.phase === "installed" && (
-              <p>{t("Version {v} installée — Voulez-vous redémarrer Auris maintenant ?", { v: info?.latest_version || "?" })}</p>
+              <>
+                <p>{t("Version {v} installée — Voulez-vous redémarrer Auris maintenant ?", { v: info?.latest_version || "?" })}</p>
+                <p className="dim">{t("La page se reconnectera automatiquement après le redémarrage.")}</p>
+              </>
             )}
             {m.phase === "ready" && err && (
               <p className="form-error">{t("Vérification impossible : {err}", { err })}</p>
@@ -1302,6 +1313,12 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, se
               <>
                 <p><strong>{t("Mise à jour disponible : v{latest} (installée : v{current})", { latest: info.latest_version || "?", current: info.current_version || "?" })}</strong></p>
                 <p className="dim">{t("canal {channel} · vérifiée le {date}", { channel: info.channel ?? "stable", date: checked })}</p>
+                {info.notes && (
+                  <div className="upd-notes">
+                    <h3>{t("Notes de version")}</h3>
+                    <pre>{info.notes}</pre>
+                  </div>
+                )}
               </>
             )}
             {m.phase === "ready" && !err && !info?.update_available && (

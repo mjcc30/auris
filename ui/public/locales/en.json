@@ -615,5 +615,12 @@
   "Mettre à jour": "Update now",
   "Version {v} installée — Voulez-vous redémarrer Auris maintenant ?": "Version {v} installed — Restart Auris now?",
   "Redémarrer maintenant": "Restart now",
-  "Plus tard": "Later"
+  "Plus tard": "Later",
+  "v{latest} disponible": "v{latest} available",
+  "Notes de version": "Release notes",
+  "N'éteignez pas l'appareil pendant la mise à jour.": "Do not turn off the device during the update.",
+  "La page se reconnectera automatiquement après le redémarrage.": "The page will reconnect automatically after the restart.",
+  "Connexion perdue": "Connection lost",
+  "Tentative de reconnexion à Auris…": "Trying to reconnect to Auris…",
+  "Si l'appareil redémarre ou se met à jour, cela peut prendre quelques minutes.": "If the device restarts or updates, this may take a few minutes."
 }

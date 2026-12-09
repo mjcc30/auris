@@ -79,7 +79,7 @@ test.describe("Mise à jour depuis les réglages (#309)", () => {
   test("mise à jour disponible : modale, bouton vert, install, confirmation de redémarrage", async ({ page }) => {
     await page.request.post("/api/__test/reset");
     await page.request.post("/api/__test/set-update", {
-      data: { update: { current_version: "0.9.0", latest_version: "nightly-7fef8411", update_available: true, release_url: "https://github.com/mjcc30/auris/releases/tag/nightly", checked_at: 1767000000, channel: "nightly", error: null } },
+      data: { update: { current_version: "0.9.0", latest_version: "nightly-7fef8411", update_available: true, release_url: "https://github.com/mjcc30/auris/releases/tag/nightly", checked_at: 1767000000, channel: "nightly", error: null, notes: "- fix cover url (changelog test)" } },
     });
     await page.goto("/");
     await openSettings(page);
@@ -88,6 +88,11 @@ test.describe("Mise à jour depuis les réglages (#309)", () => {
     const modal = page.locator(".modal-bg .modal", { hasText: "Mise à jour Auris" });
     await expect(modal).toContainText("Mise à jour disponible");
     await expect(modal).toContainText("nightly-7fef8411");
+    // badge vert « v… disponible » sur la ligne Système (#380, façon Volumio)
+    await expect(page.locator(".set-group", { hasText: "Système" }).locator(".upd-badge")).toHaveText("vnightly-7fef8411 disponible");
+    // changelog de la release dans la modale
+    await expect(modal.locator(".upd-notes")).toContainText("Notes de version");
+    await expect(modal.locator(".upd-notes")).toContainText("fix cover url");
     const maj = modal.getByRole("button", { name: "Mettre à jour" });
     await expect(maj).toBeVisible();
     // bouton principal (accent/vert), pas un bouton ghost
