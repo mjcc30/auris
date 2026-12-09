@@ -40,22 +40,38 @@ fn error_field_is_omitted_when_none() {
     assert_eq!(back.error, None);
 }
 
+// #422: the privileged helper must be callable with exact args only — never
+// user-controlled artifact/target paths (that was a root privesc: the sudoers
+// rule without args allowed `sudo -n <helper> <any-file> <any-path>`).
 #[test]
-fn self_install_argv_targets_the_sudo_helper() {
-    let argv = Updater::self_install_argv(
-        std::path::Path::new("/tmp/auris-nightly-1/auris"),
-        std::path::Path::new("/usr/local/bin/auris"),
+fn self_install_argv_targets_the_sudo_helper_without_args() {
+    let argv = Updater::self_install_argv();
+    assert_eq!(
+        argv,
+        vec!["sudo", "-n", "/usr/local/sbin/auris-self-install"]
     );
+}
+
+#[test]
+fn restart_argv_is_the_only_allowed_argument() {
+    let argv = Updater::restart_argv();
     assert_eq!(
         argv,
         vec![
             "sudo",
             "-n",
             "/usr/local/sbin/auris-self-install",
-            "/tmp/auris-nightly-1/auris",
-            "/usr/local/bin/auris"
+            "--restart"
         ]
     );
+}
+
+#[test]
+fn staging_archive_has_a_fixed_path() {
+    // Fixed path on purpose: the helper re-verifies the sha256 root-side, so a
+    // writable staging file is safe; a caller-chosen path would not be (#422).
+    assert!(Updater::STAGING_ARCHIVE.starts_with("/var/lib/auris/"));
+    assert!(Updater::STAGING_ARCHIVE.ends_with(".tar.gz"));
 }
 
 #[test]

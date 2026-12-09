@@ -49,16 +49,27 @@ the service user cannot replace it directly: install the privileged helper once:
 
 ```bash
 sudo install -m 755 packaging/auris-self-install /usr/local/sbin/auris-self-install
-sudo sh -c 'echo "auris ALL=(root) NOPASSWD: /usr/local/sbin/auris-self-install" > /etc/sudoers.d/auris-self-install'
+sudo sh -c 'echo "auris ALL=(root) NOPASSWD: /usr/local/sbin/auris-self-install \"\", /usr/local/sbin/auris-self-install --restart" > /etc/sudoers.d/auris-self-install'
 sudo chmod 440 /etc/sudoers.d/auris-self-install
+sudo visudo -c   # validate the sudoers syntax
 ```
 
-With this rule, the updater falls back to
-`sudo -n /usr/local/sbin/auris-self-install <artifact> <binary>` when the direct
-write is denied (EACCES), and « Restart Auris » runs
-`sudo -n /usr/local/sbin/auris-self-install --restart`. Without the helper,
-user-level installs keep the direct self-update, and a failed check is displayed
-as a clear message (never « vundefined »).
+**Exact arguments are mandatory (#422)**: `""` = no argument, plus `--restart`.
+Without them, the rule lets the `auris` user pass any arguments to the helper —
+and the old helper copied `$1` to `$2` as root without verification (trivial root
+privesc for any process compromised under `auris`).
+
+With this locked-down rule, the updater stages the downloaded archive at a fixed
+path (`/var/lib/auris/update/auris-nightly.tar.gz`) then calls
+`sudo -n /usr/local/sbin/auris-self-install` with **no argument**: the helper
+re-downloads the official release checksums over HTTPS, verifies the staged
+archive sha256, refuses on mismatch, then installs to the fixed target
+(`/usr/local/bin/auris` by default; overridable via the root-owned
+`/etc/auris/update.conf`) keeping a `.old` backup. « Restart Auris » runs
+`sudo -n /usr/local/sbin/auris-self-install --restart`. Any other argument is
+rejected (exit 64). Without the helper, user-level installs keep the direct
+self-update, and a failed check is displayed as a clear message (never
+« vundefined »).
 
 ## GPG signing (optional)
 
