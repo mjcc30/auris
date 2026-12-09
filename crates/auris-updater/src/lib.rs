@@ -237,7 +237,6 @@ impl Updater {
         if published_unix > 0 && published_unix > build_unix {
             return true;
         }
-        // `git describe --always` may abbreviate to 7 chars: compare on the common prefix.
         let label_sha = label
             .strip_prefix("nightly-")
             .map(|s| s.get(..8).unwrap_or(s));
@@ -245,9 +244,17 @@ impl Updater {
         let cur_sha = if cur_raw.is_empty() {
             None
         } else {
-            Some(cur_raw.get(..8).unwrap_or(cur_raw))
+            Some(cur_raw)
         };
-        matches!((label_sha, cur_sha), (Some(l), Some(c)) if l != c)
+        match (label_sha, cur_sha) {
+            (Some(l), Some(c)) => {
+                // `git describe --always` may abbreviate to 7 chars while the
+                // label carries 8: compare on the common prefix (#411).
+                let n = l.len().min(c.len());
+                l[..n] != c[..n]
+            }
+            _ => false,
+        }
     }
 
     /// Interroge GitHub: une mise a jour est-elle disponible ?
@@ -547,6 +554,38 @@ mod tests {
     fn nightly_label_sans_sha_retombe_sur_le_tag() {
         let rel = serde_json::json!({"tag_name": "nightly", "body": ""});
         assert_eq!(Updater::nightly_label(&rel), "nightly");
+    }
+
+    #[test]
+    fn nightly_update_available_common_prefix_411() {
+        // Label carries sha8 (8 chars) but `git describe --always` embeds a
+        // 7-char sha in the binary: same commit must mean "no update" (#411).
+        assert!(!Updater::nightly_update_available(
+            0,
+            0,
+            "nightly-32e9e045",
+            "32e9e04"
+        ));
+        assert!(!Updater::nightly_update_available(
+            0,
+            0,
+            "nightly-32e9e045",
+            "32e9e04-dirty"
+        ));
+        // Different commit -> update available.
+        assert!(Updater::nightly_update_available(
+            0,
+            0,
+            "nightly-25c7533f",
+            "32e9e04"
+        ));
+        // Published after the current build -> update regardless of the sha.
+        assert!(Updater::nightly_update_available(
+            2_000_000_000,
+            1_000_000_000,
+            "nightly-32e9e045",
+            "32e9e04"
+        ));
     }
 
     #[test]
