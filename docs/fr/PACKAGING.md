@@ -50,16 +50,28 @@ installer une fois l'helper privilégié :
 
 ```bash
 sudo install -m 755 packaging/auris-self-install /usr/local/sbin/auris-self-install
-sudo sh -c 'echo "auris ALL=(root) NOPASSWD: /usr/local/sbin/auris-self-install" > /etc/sudoers.d/auris-self-install'
+sudo sh -c 'echo "auris ALL=(root) NOPASSWD: /usr/local/sbin/auris-self-install \"\", /usr/local/sbin/auris-self-install --restart" > /etc/sudoers.d/auris-self-install'
 sudo chmod 440 /etc/sudoers.d/auris-self-install
+sudo visudo -c   # valide la syntaxe sudoers
 ```
 
-Avec cette règle, l'updater retombe sur
-`sudo -n /usr/local/sbin/auris-self-install <artifact> <binaire>` quand l'écriture
-directe est refusée (EACCES), et « Redémarrer Auris » exécute
-`sudo -n /usr/local/sbin/auris-self-install --restart`. Sans l'helper, les installs
-utilisateur gardent l'auto-mise à jour directe, et un check en échec s'affiche comme
-un message clair (jamais « vundefined »).
+**Arguments exacts obligatoires (#422)** : `""` = aucun argument, plus `--restart`.
+Sans ces args exacts, la règle autorise le user `auris` à passer n'importe quels
+arguments au helper — et l'ancienne version du helper copiait `$1` vers `$2` en
+root sans vérification (privesc root triviale pour tout process compromis sous
+`auris`).
+
+Avec cette règle verrouillée, l'updater stage l'archive téléchargée à chemin fixe
+(`/var/lib/auris/update/auris-nightly.tar.gz`) puis appelle
+`sudo -n /usr/local/sbin/auris-self-install` **sans argument** : le helper
+re-télécharge les checksums officiels de la release en HTTPS, vérifie le sha256 de
+l'archive stagée, refuse en cas d'écart, puis installe vers la cible fixe
+(`/usr/local/bin/auris` par défaut ; surchargeable via `/etc/auris/update.conf`,
+fichier root-owned) en conservant un backup `.old`. « Redémarrer Auris » exécute
+`sudo -n /usr/local/sbin/auris-self-install --restart`. Tout autre argument est
+refusé (exit 64). Sans l'helper, les installs utilisateur gardent l'auto-mise à
+jour directe, et un check en échec s'affiche comme un message clair (jamais
+« vundefined »).
 
 ## Signature GPG (optionnel)
 

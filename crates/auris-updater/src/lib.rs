@@ -397,8 +397,8 @@ impl Updater {
         let new_exe = tmp.join(bin_name);
         anyhow::ensure!(new_exe.is_file(), "binaire {bin_name} absent de l'archive");
 
-        // Replace the current exe (privileged helper when root-owned, #309).
-        Self::install_binary(&new_exe).context("installation du nouveau binaire")?;
+        // Replace the current exe (privileged helper when root-owned, #309/#422).
+        Self::install_binary(&new_exe, &archive).context("installation du nouveau binaire")?;
         let _ = std::fs::remove_dir_all(&tmp);
 
         let label = Self::nightly_label(&rel);
@@ -418,21 +418,44 @@ impl Updater {
     /// Privileged helper used when the binary is root-owned (system install, #309).
     pub const SELF_INSTALL_HELPER: &str = "/usr/local/sbin/auris-self-install";
 
-    /// argv of the privileged install: `sudo -n <helper> <artifact> <target>`.
-    pub fn self_install_argv(artifact: &std::path::Path, target: &std::path::Path) -> Vec<String> {
+    /// Fixed staging path for the downloaded release archive handed to the
+    /// privileged helper. The helper re-verifies the archive sha256 root-side
+    /// against the official checksums before installing (#422), so a writable
+    /// staging file is safe — but the path must stay fixed: the sudoers rule
+    /// only allows the helper with exact args, never caller-chosen paths.
+    pub const STAGING_ARCHIVE: &str = "/var/lib/auris/update/auris-nightly.tar.gz";
+
+    /// Staging path, overridable via `AURIS_STAGING_ARCHIVE` (tests).
+    fn staging_archive() -> std::path::PathBuf {
+        std::env::var("AURIS_STAGING_ARCHIVE")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|_| std::path::PathBuf::from(Self::STAGING_ARCHIVE))
+    }
+
+    /// argv of the privileged install: `sudo -n <helper>` with NO extra args
+    /// (#422: the helper reads the fixed staging path and verifies it itself).
+    pub fn self_install_argv() -> Vec<String> {
         vec![
             "sudo".to_string(),
             "-n".to_string(),
             Self::SELF_INSTALL_HELPER.to_string(),
-            artifact.to_string_lossy().into_owned(),
-            target.to_string_lossy().into_owned(),
         ]
     }
 
+    /// argv of the privileged restart: `sudo -n <helper> --restart` — the only
+    /// argument the sudoers rule allows besides none (#422).
+    pub fn restart_argv() -> Vec<String> {
+        let mut v = Self::self_install_argv();
+        v.push("--restart".to_string());
+        v
+    }
+
     /// Replaces the current exe with `new_exe` (`.old` backup + copy). On
-    /// PermissionDenied (root-owned binary, system install), delegates to the
-    /// privileged helper via `sudo -n` (#309).
-    fn install_binary(new_exe: &std::path::Path) -> Result<()> {
+    /// PermissionDenied (root-owned binary, system install), stages the release
+    /// `archive` to the fixed staging path and delegates to the privileged
+    /// helper via `sudo -n` (#309, locked down #422: the helper verifies the
+    /// sha256 root-side, no caller-chosen paths).
+    fn install_binary(new_exe: &std::path::Path, archive: &std::path::Path) -> Result<()> {
         let current = std::env::current_exe().context("current_exe")?;
         let old = current.with_extension("old");
         if old.exists() {
@@ -440,14 +463,14 @@ impl Updater {
         }
         if let Err(e) = std::fs::rename(&current, &old) {
             if e.kind() == std::io::ErrorKind::PermissionDenied {
-                return Self::self_install(new_exe, &current);
+                return Self::self_install(archive);
             }
             return Err(e).context("renommage de l'ancien binaire");
         }
         if let Err(e) = std::fs::copy(new_exe, &current) {
             let _ = std::fs::rename(&old, &current);
             if e.kind() == std::io::ErrorKind::PermissionDenied {
-                return Self::self_install(new_exe, &current);
+                return Self::self_install(archive);
             }
             return Err(e).context("copie du nouveau binaire");
         }
@@ -470,7 +493,7 @@ impl Updater {
         let helper_missing = s.contains("command not found") && s.contains("auris-self-install");
         if sudo_blocked || helper_missing {
             Some(format!(
-                "install the sudoers rule \"<user> ALL=(root) NOPASSWD: {h}\" into /etc/sudoers.d/auris-self-install (see docs/PACKAGING.md), or run the auris service as root",
+                "install the sudoers rule \"<user> ALL=(root) NOPASSWD: {h} \"\", {h} --restart\" into /etc/sudoers.d/auris-self-install (exact args only, #422 — a rule without args lets the service user install any file as root; see docs/PACKAGING.md), or run the auris service as root",
                 h = Self::SELF_INSTALL_HELPER
             ))
         } else {
@@ -478,9 +501,17 @@ impl Updater {
         }
     }
 
-    /// Runs the privileged helper (`sudo -n`) to install `artifact` over `target`.
-    fn self_install(artifact: &std::path::Path, target: &std::path::Path) -> Result<()> {
-        let argv = Self::self_install_argv(artifact, target);
+    /// Stages the downloaded release `archive` to the fixed staging path, then
+    /// runs the privileged helper (`sudo -n <helper>`, no args — #422). The
+    /// helper verifies the archive sha256 against the official release
+    /// checksums and installs it over the fixed target itself.
+    fn self_install(archive: &std::path::Path) -> Result<()> {
+        let staging = Self::staging_archive();
+        if let Some(dir) = staging.parent() {
+            std::fs::create_dir_all(dir).context("creation du dossier de staging")?;
+        }
+        std::fs::copy(archive, &staging).context("staging de l'archive de mise a jour")?;
+        let argv = Self::self_install_argv();
         let out = std::process::Command::new(&argv[0])
             .args(&argv[1..])
             .output()
@@ -502,8 +533,9 @@ impl Updater {
     pub fn restart_service(&self) -> Result<String> {
         let service = self.config.bin_name.clone();
         let out = if std::path::Path::new(Self::SELF_INSTALL_HELPER).exists() {
-            std::process::Command::new("sudo")
-                .args(["-n", Self::SELF_INSTALL_HELPER, "--restart"])
+            let argv = Self::restart_argv();
+            std::process::Command::new(&argv[0])
+                .args(&argv[1..])
                 .output()
                 .context("lancement du helper privilegie")?
         } else {
@@ -559,6 +591,9 @@ mod tests {
         assert!(h.contains("NOPASSWD"), "{h}");
         assert!(h.contains(Updater::SELF_INSTALL_HELPER), "{h}");
         assert!(h.contains("/etc/sudoers.d/"), "{h}");
+        // #422: the rule must pin the exact args ("" and --restart), otherwise
+        // the helper accepts user-controlled paths = root privesc.
+        assert!(h.contains("--restart"), "{h}");
         let h =
             Updater::sudo_hint("sudo: no tty present and no askpass program specified").unwrap();
         assert!(h.contains("NOPASSWD"), "{h}");

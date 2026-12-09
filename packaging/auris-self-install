@@ -1,33 +1,70 @@
 #!/bin/sh
-# Auris — privileged self-install helper (#309).
+# Auris — privileged self-install helper (#309, locked down #422).
 #
 # Installed as /usr/local/sbin/auris-self-install (root:root, mode 755) with a
-# sudoers rule so the Auris service user can update the root-owned binary and
-# restart the service from the Settings UI:
+# sudoers rule that pins the EXACT args, so the Auris service user can only:
 #
-#   auris ALL=(root) NOPASSWD: /usr/local/sbin/auris-self-install
+#   auris ALL=(root) NOPASSWD: /usr/local/sbin/auris-self-install "", /usr/local/sbin/auris-self-install --restart
 #
-# Usage:
-#   auris-self-install <artifact> <target>   install the binary over <target>
-#   auris-self-install --restart             restart the auris systemd service
+# Usage (no other argument is accepted — exit 64):
+#   auris-self-install            verify + install the staged release archive
+#   auris-self-install --restart  restart the auris systemd service
+#
+# Security (#422): the release archive is staged by the (unprivileged) service
+# at a FIXED path. This helper re-downloads the official checksums over HTTPS
+# and verifies the sha256 itself BEFORE installing, so a compromised service
+# account cannot make root install an arbitrary file. Target and channel come
+# from the root-owned /etc/auris/update.conf (defaults below).
 set -eu
 
-SERVICE="${AURIS_SERVICE:-auris}"
+CONF=/etc/auris/update.conf
+if [ -r "$CONF" ]; then . "$CONF"; fi
 
-if [ "${1:-}" = "--restart" ]; then
-    exec systemctl restart "$SERVICE"
-fi
+REPO=${REPO:-mjcc30/auris}
+TAG=${TAG:-nightly}
+TARGET=${TARGET:-/usr/local/bin/auris}
+STAGING=${STAGING:-/var/lib/auris/update/auris-nightly.tar.gz}
+SERVICE=${SERVICE:-auris}
 
-if [ "$#" -ne 2 ]; then
-    echo "usage: $0 <artifact> <target> | --restart" >&2
-    exit 64
-fi
+case "${1:-}" in
+    --restart)
+        exec systemctl restart "$SERVICE"
+        ;;
+    "")
+        ;;
+    *)
+        echo "usage: $0 [--restart] — no other argument is accepted (#422)" >&2
+        exit 64
+        ;;
+esac
 
-artifact=$1
-target=$2
-if [ ! -f "$artifact" ]; then
-    echo "artifact introuvable: $artifact" >&2
-    exit 66
-fi
-install -m 755 "$artifact" "$target"
-echo "installé: $target"
+[ -f "$STAGING" ] || { echo "staged archive not found: $STAGING" >&2; exit 66; }
+
+# Release assets and checksums are named after the full target triple.
+ARCH=$(uname -m)
+case "$ARCH" in
+    aarch64) TRIPLE=aarch64-unknown-linux-gnu ;;
+    x86_64)  TRIPLE=x86_64-unknown-linux-gnu ;;
+    armv7*)  TRIPLE=armv7-unknown-linux-gnueabihf ;;
+    *)       TRIPLE=${TRIPLE:-${ARCH}-unknown-linux-gnu} ;;
+esac
+ASSET="auris-${TRIPLE}.tar.gz"
+SUMS_URL="https://github.com/${REPO}/releases/download/${TAG}/checksums-${TRIPLE}.txt"
+
+expected=$(curl -fsSL -A auris-self-install "$SUMS_URL" | awk -v a="$ASSET" '$2 == a {print $1}')
+[ -n "$expected" ] || { echo "no official checksum for $ASSET (tag $TAG)" >&2; exit 67; }
+
+actual=$(sha256sum "$STAGING" | awk '{print $1}')
+[ "$actual" = "$expected" ] || {
+    echo "sha256 mismatch for $STAGING (expected $expected, got $actual) — refusing to install" >&2
+    exit 68
+}
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+tar -xzf "$STAGING" -C "$tmp"
+[ -f "$tmp/auris" ] || { echo "binary missing from the verified archive" >&2; exit 69; }
+
+if [ -f "$TARGET" ]; then cp -f "$TARGET" "$TARGET.old"; fi
+install -m 755 "$tmp/auris" "$TARGET"
+echo "installed: $TARGET (sha256 verified against $TAG, asset $ASSET)"
