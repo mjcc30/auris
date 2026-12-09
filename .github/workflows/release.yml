@@ -33,10 +33,10 @@ jobs:
       matrix:
         include:
           - target: x86_64-unknown-linux-gnu
-            os: ubuntu-latest
+            os: ubuntu-24.04
             asset: auris-x86_64-unknown-linux-gnu.tar.gz
           - target: aarch64-unknown-linux-gnu
-            os: ubuntu-latest
+            os: ubuntu-24.04
             asset: auris-aarch64-unknown-linux-gnu.tar.gz
             cross: true
             cross_arch: arm64
@@ -45,7 +45,7 @@ jobs:
             pkgconf: /usr/lib/aarch64-linux-gnu/pkgconfig
           # Raspberry Pi Zero v1 (ARMv6) : cible armv6-unknown-linux-gnueabihf
           - target: armv6-unknown-linux-gnueabihf
-            os: ubuntu-latest
+            os: ubuntu-24.04
             asset: auris-armv6-unknown-linux-gnueabihf.tar.gz
             cross: true
             cross_arch: armhf
