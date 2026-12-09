@@ -8,9 +8,9 @@ accent color available from Settings (v0.5).
 
 - **Name**: Auris (lowercase wordmark, `auris`).
 - **Baseline**: "The ear before all." ("L'oreille avant tout.")
-- **Logo**: wordmark + "wave/ear" pictogram — 5 vertical bars of
-  increasing then decreasing heights (sound wave), accent color.
-  Inline SVG, 24 px grid, 2 px radius.
+- **Logo**: wordmark + Celtic harp pictogram — white frame on dark
+  rounded square, gold `#D4AF37` strings (5 strings in both the favicon
+  tile and the 24 px inline icon). SVG inline, 24 px grid.
 
 ## Palette
 
@@ -22,10 +22,10 @@ accent color available from Settings (v0.5).
 | Border | `border` | `#2a2a2a` | separators |
 | Main text | `text` | `#FFFFFF` | titles, now playing |
 | Secondary text | `text-dim` | `#B3B3B3` | metadata, labels |
-| Main accent | `accent` | `#1ED760` (default, editable in Settings) | primary buttons, now playing, slider |
-| DSD accent | `dsd` | `#E91429` | DSD badge, native indicator |
-| Hi-res badge | `hires` | `#D4AF37` | PCM 24/96+, DSD badge |
-| Error | `error` | `#E22134` | error messages |
+| Main accent | `accent` | `#D4AF37` (default, editable in Settings) | primary buttons, now playing, slider |
+| DSD accent | `dsd` | `#FF2D40` (dark) / `#E91429` (light) | DSD badge, native indicator |
+| Hi-res badge | `hires` | `#F3E5AB` | PCM 24/96+, DSD badge |
+| Error | `error` | `#F5333F` (dark) / `#C81E2B` (light) | error messages |
 
 Contrasts: `text`/`bg` = 19.4:1, `text-dim`/`bg` = 8.6:1, `accent`/`bg` = 8.9:1
 (all > 7:1, WCAG AAA compliant on the background).
@@ -34,9 +34,10 @@ Contrasts: `text`/`bg` = 19.4:1, `text-dim`/`bg` = 8.6:1, `accent`/`bg` = 8.9:1
 
 - **Dark** (default): variables `--bg #121212`, `--surface #181818`, black sidebar.
 - **Light**: `[data-theme="light"]` — `--bg #f5f5f5`, `--surface #ffffff`,
-  `--text #121212`, sidebar `#ececec`.
+  `--text #121212`, sidebar `#ececec`, `--accent #7A5E14` (darker gold so
+  text/icons keep >= 4.5:1 / 3:1 on light backgrounds, WCAG 2.1 AA).
 - **System**: follows the browser's `prefers-color-scheme`.
-- The accent is a CSS variable `--accent` (default `#1ED760`), chosen in
+- The accent is a CSS variable `--accent` (default `#D4AF37`), chosen in
   Settings in `#RRGGBB` format; `--accent-dark` is derived from it (darkened by 20).
 
 ## Typography
@@ -93,7 +94,9 @@ Contrasts: `text`/`bg` = 19.4:1, `text-dim`/`bg` = 8.6:1, `accent`/`bg` = 8.9:1
 
 ## Files
 
-- CSS tokens: `ui/src/styles/tokens.css` (variables `--bg`, `--accent`...).
-- Logo: `ui/src/assets/logo.svg` (+ `logo-dark.svg` if needed).
+- CSS tokens: `ui/src/styles.css` `:root` (variables `--bg`, `--accent`...).
+- Logo: `ui/public/favicon.svg` (favicon/PWA), `ui/public/mask-icon.svg`
+  (Safari), `docs/assets/logo.png` (site/mkdocs), inline icon `harp` in
+  `ui/src/Icon.tsx` (sidebar).
 - Showcase (site): inherits the palette, hero background `#121212` with a subtle
-  `radial-gradient` green `#1ED760` at 8 % opacity.
+  `radial-gradient` gold `#D4AF37` at 8 % opacity.

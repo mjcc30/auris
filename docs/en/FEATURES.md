@@ -28,7 +28,7 @@ kanban ticket with acceptance criteria (see [USER_STORIES.md](USER_STORIES.md)).
 - [x] Source scan, sled index, metadata + covers
 - [x] Full-text search (global bar + library): results **artists + albums + tracks** ; album pages and **artist** pages (cover, albums, all tracks, "Play all")
 - [x] Source management from the UI à la Nova (cards with a toggle, 2-column edit modal, add via local/USB/NAS/radio/HTTP tabs) — add/edit (PUT)/delete/enable, persisted in `config.toml`
-- [x] UI compliant with the brand guidelines (dark theme `#121212`, accent `#1ED760`, SVG icons, global search in the top bar)
+- [x] UI compliant with the brand guidelines (dark theme `#121212`, accent `#D4AF37`, SVG icons, global search in the top bar)
 - [x] **Tree explorer** in each source (grid or list, breadcrumb, play a whole folder) — **folder covers** (`/api/browse/cover`): the folder's `cover.jpg`/`folder.jpg`, else the embedded cover of the 1st audio file
 - [x] **Import/export**: copy files/albums/folders from one source to another (e.g. NAS → USB stick), export as ZIP (file, folder or album)
 

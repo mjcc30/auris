@@ -11,7 +11,7 @@ ouvrez `http://<ip>:3000` depuis votre téléphone : votre musique joue
 **bit-perfect** — le fichier arrive au DAC exactement tel qu'enregistré, sans
 altération — jusqu'au **DSD256**.
 
-![palette](../assets/logo.svg)
+![palette](../assets/logo.png)
 
 ![Interface web Auris — accueil](../assets/screenshot-home.png)
 

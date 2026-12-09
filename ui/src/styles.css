@@ -1,4 +1,4 @@
-/* Auris — feuille de style conforme à docs/CHARTE_GRAPHIQUE.md (inspiration Volumio Nova / Spotify) */
+/* Auris — feuille de style conforme à docs/CHARTE_GRAPHIQUE.md (identité premium Or & Noir, logo harpe) */
 
 :root {
   color-scheme: dark;
@@ -11,13 +11,13 @@
   --hover: rgba(255, 255, 255, 0.1);
   --text: #ffffff;
   --text-dim: #b3b3b3;
-  --accent: #1ed760;
-  --accent-dark: #1db954;
+  --accent: #d4af37;
+  --accent-dark: #b59224;
   --accent-ink: var(--accent);
-  --on-accent: #000000;
-  --dsd: #ff4757;
-  --hires: #d4af37;
-  --error: #ff6b6b;
+  --on-accent: #121212;
+  --dsd: #ff2d40;
+  --hires: #f3e5ab;
+  --error: #f5333f;
   --sidebar-w: 280px;
   --player-h: 90px;
   --radius: 8px;
@@ -108,7 +108,7 @@ label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-w
   padding: 0 12px;
 }
 .logo { display: flex; align-items: center; gap: 10px; font-size: 22px; font-weight: 800; letter-spacing: -0.03em; padding: 8px 12px; margin-bottom: 10px; }
-.logo img { width: 28px; height: 28px; }
+.logo img, .logo svg { width: 28px; height: 28px; flex-shrink: 0; }
 .nav-item {
   display: flex; align-items: center; gap: 14px;
   padding: 10px 12px; border-radius: var(--radius);
@@ -753,8 +753,8 @@ h1 .pin-btn { vertical-align: middle; margin-left: 6px; background: transparent;
   --border-strong: #c8c8c8;
   --row-hover: #e8e8e8;
   --hover: rgba(0, 0, 0, 0.08);
-  --accent: #166534;
-  --accent-dark: #14532d;
+  --accent: #7a5e14;
+  --accent-dark: #63490e;
   --accent-ink: var(--accent);
   --on-accent: #ffffff;
   --dsd: #e91429;
@@ -1217,7 +1217,7 @@ tr.link:hover { background: var(--hover, rgba(255,255,255,0.06)); }
 
 .chip-btn { cursor: pointer; font: inherit; }
 
-.chip-btn:hover { border-color: var(--accent, #6ea8fe); color: var(--accent, #6ea8fe); }
+.chip-btn:hover { border-color: var(--accent, #d4af37); color: var(--accent, #d4af37); }
 
 .btn.active { border-color: var(--accent); color: var(--accent-ink); }
 .offline-banner { position: fixed; left: 50%; transform: translateX(-50%); bottom: 84px; z-index: 60; background: var(--surface-high); color: var(--text); border: 1px solid var(--accent); border-radius: 999px; padding: 6px 14px; font-size: 12px; }

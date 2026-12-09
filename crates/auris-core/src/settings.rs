@@ -189,7 +189,7 @@ pub struct AppearanceSettings {
     pub theme: String,
     /// UI language (ISO code `xx` or `xx-YY`, e.g. `fr`, `en`).
     pub language: String,
-    /// Accent color in `#RRGGBB` format (default `#1ED760`, charter green).
+    /// Accent color in `#RRGGBB` format (default `#D4AF37`, charter gold).
     pub accent: String,
     /// Optional background image (URL or path served by the UI).
     pub background: Option<String>,
@@ -209,7 +209,7 @@ impl Default for AppearanceSettings {
         AppearanceSettings {
             theme: "dark".into(),
             language: "fr".into(),
-            accent: "#1ED760".into(),
+            accent: "#D4AF37".into(),
             background: None,
             theme_settings: std::collections::BTreeMap::new(),
             text_scale: "default".into(),
@@ -898,7 +898,7 @@ mod tests {
         assert!(!s.playback.automix);
         assert_eq!(s.playback.automix_max_secs, 8);
         assert_eq!(s.appearance.theme, "dark");
-        assert_eq!(s.appearance.accent, "#1ED760");
+        assert_eq!(s.appearance.accent, "#D4AF37");
         assert_eq!(s.system.device_name, "auris");
         assert!(s.sources.metadata_discovery);
         assert!(!s.sources.health_check);

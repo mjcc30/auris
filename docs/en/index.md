@@ -10,7 +10,7 @@ Plug a Raspberry Pi + a USB DAC, point it at your NAS, open
 `http://<ip>:3000` from your phone: your music plays **bit-perfect** — the file
 reaches your DAC exactly as stored, unaltered — up to **DSD256**.
 
-![palette](../assets/logo.svg)
+![palette](../assets/logo.png)
 
 ![Auris web interface — home](../assets/screenshot-home.png)
 

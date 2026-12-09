@@ -29,7 +29,7 @@ export function Sidebar({ view, setView, open, onClose, sources, health, browseS
   ];
   return (
     <nav className={`sidebar${open ? " open" : ""}`}>
-      <div className="logo"><img src="/favicon.svg" alt="" /> auris<button className="icon-btn nav-toggle" style={{ marginLeft: "auto" }} aria-label={t("Fermer le menu")} onClick={onClose}><Icon name="close" size={18} /></button></div>
+      <div className="logo"><Icon name="harp" size={28} /> auris<button className="icon-btn nav-toggle" style={{ marginLeft: "auto" }} aria-label={t("Fermer le menu")} onClick={onClose}><Icon name="close" size={18} /></button></div>
       {/* #320 : la nav + les sources scrollent dans leur propre zone, le footer
           .sysinfo (compteurs + build) reste épinglé en bas, toujours visible. */}
       <div className="sidebar-scroll">

@@ -8,9 +8,9 @@ d'accent personnalisable depuis les Réglages (v0.5).
 
 - **Nom** : Auris (wordmark en minuscules, `auris`).
 - **Baseline** : « L'oreille avant tout. »
-- **Logo** : wordmark + pictogramme "onde/oreille" — 5 barres verticales de
-  hauteurs croissantes puis décroissantes (onde sonore), couleur accent.
-  SVG inline, grille 24 px, rayon 2 px.
+- **Logo** : wordmark + pictogramme harpe celtique — cadre blanc sur carré
+  sombre arrondi, cordes or `#D4AF37` (5 cordes dans la tuile favicon et
+  dans l'icône inline 24 px). SVG inline, grille 24 px.
 
 ## Palette
 
@@ -22,10 +22,10 @@ d'accent personnalisable depuis les Réglages (v0.5).
 | Bordure | `border` | `#2a2a2a` | séparateurs |
 | Texte principal | `text` | `#FFFFFF` | titres, lecture en cours |
 | Texte secondaire | `text-dim` | `#B3B3B3` | métadonnées, labels |
-| Accent principal | `accent` | `#1ED760` (défaut, modifiable dans les Réglages) | boutons primaires, lecture en cours, slider |
-| Accent DSD | `dsd` | `#E91429` | badge DSD, indicateur natif |
-| Badge hi-res | `hires` | `#D4AF37` | badge PCM 24/96+, DSD |
-| Erreur | `error` | `#E22134` | messages d'erreur |
+| Accent principal | `accent` | `#D4AF37` (défaut, modifiable dans les Réglages) | boutons primaires, lecture en cours, slider |
+| Accent DSD | `dsd` | `#FF2D40` (sombre) / `#E91429` (clair) | badge DSD, indicateur natif |
+| Badge hi-res | `hires` | `#F3E5AB` | badge PCM 24/96+, DSD |
+| Erreur | `error` | `#F5333F` (sombre) / `#C81E2B` (clair) | messages d'erreur |
 
 Contrastes : `text`/`bg` = 19,4:1, `text-dim`/`bg` = 8,6:1, `accent`/`bg` = 8,9:1
 (tous > 7:1, conforme WCAG AAA sur le fond).
@@ -34,9 +34,10 @@ Contrastes : `text`/`bg` = 19,4:1, `text-dim`/`bg` = 8,6:1, `accent`/`bg` = 8,9:
 
 - **Sombre** (défaut) : variables `--bg #121212`, `--surface #181818`, sidebar noire.
 - **Clair** : `[data-theme="light"]` — `--bg #f5f5f5`, `--surface #ffffff`,
-  `--text #121212`, sidebar `#ececec`.
+  `--text #121212`, sidebar `#ececec`, `--accent #7A5E14` (or plus sombre pour
+  garder >= 4,5:1 / 3:1 sur fonds clairs, WCAG 2.1 AA).
 - **Système** : suit `prefers-color-scheme` du navigateur.
-- L'accent est une variable CSS `--accent` (défaut `#1ED760`), choisie dans les
+- L'accent est une variable CSS `--accent` (défaut `#D4AF37`), choisie dans les
   Réglages au format `#RRGGBB` ; `--accent-dark` en est dérivé (assombri de 20).
 
 ## Typographie
@@ -93,7 +94,9 @@ Contrastes : `text`/`bg` = 19,4:1, `text-dim`/`bg` = 8,6:1, `accent`/`bg` = 8,9:
 
 ## Fichiers
 
-- Tokens CSS : `ui/src/styles/tokens.css` (variables `--bg`, `--accent`...).
-- Logo : `ui/src/assets/logo.svg` (+ `logo-dark.svg` si besoin).
+- Tokens CSS : `:root` de `ui/src/styles.css` (variables `--bg`, `--accent`...).
+- Logo : `ui/public/favicon.svg` (favicon/PWA), `ui/public/mask-icon.svg`
+  (Safari), `docs/assets/logo.png` (site/mkdocs), icône inline `harp` dans
+  `ui/src/Icon.tsx` (barre latérale).
 - Vitrine (site) : hérite de la palette, hero fond `#121212` avec dégradé subtil
-  `radial-gradient` vert `#1ED760` à 8 % d'opacité.
+  `radial-gradient` or `#D4AF37` à 8 % d'opacité.

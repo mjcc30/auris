@@ -10,7 +10,7 @@
 //            réécoute hors-ligne des morceaux déjà streamés.
 // /ws (websocket état + audio live) n'est jamais intercepté.
 
-const SHELL = "auris-shell-v2";
+const SHELL = "auris-shell-v3";
 const API = "auris-api-v2";
 const COVERS = "auris-covers-v2";
 const AUDIO = "auris-audio-v2";

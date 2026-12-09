@@ -100,7 +100,7 @@ async fn get_settings_defauts() {
         .await
         .unwrap();
     assert_eq!(s.playback.max_volume, 100);
-    assert_eq!(s.appearance.accent, "#1ED760");
+    assert_eq!(s.appearance.accent, "#D4AF37");
     assert_eq!(s.appearance.theme, "dark");
     assert_eq!(s.system.device_name, "auris");
 }
