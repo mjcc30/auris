@@ -170,6 +170,8 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
         // Update channel (#201) + current build for the nightly comparison.
         channel: auris_updater::UpdateChannel::parse(&config.update_channel),
         build_unix: env!("AURIS_BUILD_UNIX").parse().unwrap_or(0),
+        // #380: nightly sha comparison against the rolling release label.
+        current_git: env!("AURIS_GIT_DESCRIBE").into(),
     }));
     updater.spawn_background_check();
 
@@ -464,6 +466,7 @@ pub fn run_update(auto: bool) -> Result<()> {
         auto_check: false,
         channel: auris_updater::UpdateChannel::parse(&config.update_channel),
         build_unix: env!("AURIS_BUILD_UNIX").parse().unwrap_or(0),
+        current_git: env!("AURIS_GIT_DESCRIBE").into(),
     });
     let info = updater.check().context("vérification des mises à jour")?;
     println!(

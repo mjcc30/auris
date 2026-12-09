@@ -195,6 +195,9 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, se
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
   // #309 : une install a réussi -> proposer « Redémarrer Auris »
   const [needsRestart, setNeedsRestart] = useState(false);
+  // #380 : modale de mise à jour (check / install / redémarrage).
+  type UpdModal = { phase: "checking" | "ready" | "installing" | "installed" | "restarting"; info: UpdateInfo | null; error: string };
+  const [updModal, setUpdModal] = useState<UpdModal | null>(null);
   const [ytdlp, setYtdlp] = useState<YtdlpStatus | null>(null);
   const loadUpdate = useCallback(() => { api.updateCheck().then(setUpdate).catch(() => {}); }, []);
   const loadYtdlp = useCallback(() => { api.ytdlpStatus().then(setYtdlp).catch(() => {}); }, []);
@@ -293,24 +296,49 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, se
     finally { setBusy(""); }
   };
 
-  // Mise à jour du binaire Auris (#199).
-  const checkUpdate = async () => {
-    setBusy("update-check");
-    try { setUpdate(await api.updateCheck()); }
-    catch (e) { say(e instanceof Error ? e.message : String(e)); }
-    finally { setBusy(""); }
+  // Mise à jour du binaire Auris (#199) — check + install dans une modale avec
+  // récapitulatif « à jour », bouton vert « Mettre à jour » et confirmation de
+  // redémarrage (#380).
+  const openUpdateModal = async () => {
+    setUpdModal({ phase: "checking", info: update, error: "" });
+    try {
+      const info = await api.updateCheck();
+      setUpdate(info);
+      setUpdModal({ phase: "ready", info, error: "" });
+    } catch (e) {
+      setUpdModal({ phase: "ready", info: update, error: e instanceof Error ? e.message : String(e) });
+    }
   };
-  const installUpdate = async () => {
-    setBusy("update-install");
+  const installFromModal = async () => {
+    if (!updModal) return;
+    setUpdModal({ ...updModal, phase: "installing" });
     try {
       const r = await api.updateInstall();
       if (r.updated) {
-        say(t("Mise à jour {v} installée — redémarrez Auris pour l'appliquer", { v: r.info?.latest_version ?? "" }));
         setNeedsRestart(true);
-      } else say(r.error ?? t("Mise à jour indisponible"));
+        const info = r.info ?? updModal.info;
+        setUpdate(info);
+        setUpdModal({ phase: "installed", info, error: "" });
+      } else {
+        setUpdModal({ phase: "ready", info: updModal.info, error: r.error ?? t("Mise à jour indisponible") });
+      }
       loadUpdate();
-    } catch (e) { say(e instanceof Error ? e.message : String(e)); }
-    finally { setBusy(""); }
+    } catch (e) {
+      setUpdModal({ phase: "ready", info: updModal.info, error: e instanceof Error ? e.message : String(e) });
+    }
+  };
+  const restartFromModal = async () => {
+    if (!updModal) return;
+    setUpdModal({ ...updModal, phase: "restarting" });
+    try {
+      const r = await api.updateRestart();
+      say(r.message ?? (r.ok ? t("Auris redémarré") : t("Redémarrage impossible")));
+      if (r.ok) { setNeedsRestart(false); setUpdModal(null); }
+      else setUpdModal({ ...updModal, phase: "ready" });
+    } catch (e) {
+      say(e instanceof Error ? e.message : String(e));
+      setUpdModal({ ...updModal, phase: "ready" });
+    }
   };
   // #309 : sélecteur de canal stable/nightly + redémarrage après install.
   const setChannel = async (ch: string) => {
@@ -833,7 +861,7 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, se
         show("Version", "Version installée, tampon git et date de build") && (
           <SetRow key="version" label="Version"
             desc={system ? `v${system.version} · ${system.git} · compilé le ${system.build_time}` : "chargement…"}>
-            <button className="btn ghost sm" onClick={() => refresh().catch(() => {})}><Icon name="refresh" size={16} /> Actualiser</button>
+            <button className="btn ghost sm" title={t("Recharger les infos système et vérifier les mises à jour")} onClick={() => { refresh().catch(() => {}); void openUpdateModal(); }}><Icon name="refresh" size={16} /> Actualiser</button>
           </SetRow>
         ),
         show("Mise à jour", "Vérifier et installer la dernière version d'Auris") && (
@@ -854,14 +882,9 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, se
               <option value="stable">stable</option>
               <option value="nightly">nightly</option>
             </select>
-            <button className="btn ghost sm" disabled={busy === "update-check"} onClick={checkUpdate}>
-              <Icon name="refresh" size={16} /> {busy === "update-check" ? "…" : t("Vérifier")}
+            <button className="btn ghost sm" onClick={() => void openUpdateModal()}>
+              <Icon name="refresh" size={16} /> {t("Vérifier les mises à jour")}
             </button>
-            {update?.update_available && (
-              <button className="btn sm" disabled={busy === "update-install"} onClick={installUpdate}>
-                <Icon name="download" size={16} /> {busy === "update-install" ? "…" : t("Installer {v}", { v: update.latest_version || "?" })}
-              </button>
-            )}
             {needsRestart && (
               <button className="btn sm" disabled={busy === "update-restart"} onClick={restartAuris}>
                 <Icon name="refresh" size={16} /> {busy === "update-restart" ? "…" : t("Redémarrer Auris")}
@@ -1253,6 +1276,58 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, se
           </div>
         </div>
       )}
+      {updModal && (() => {
+        const m = updModal;
+        const info = m.info;
+        const checked = info && info.checked_at > 0 ? new Date(info.checked_at * 1000).toLocaleString() : "—";
+        const err = m.phase === "ready" ? (m.error || info?.error || "") : "";
+        const busyPhase = m.phase === "checking" || m.phase === "installing" || m.phase === "restarting";
+        return (
+        <div className="modal-bg" onClick={() => { if (!busyPhase) setUpdModal(null); }}>
+          <div className="modal" style={{ width: 460 }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <h2>{t("Mise à jour Auris")}</h2>
+              <button className="icon-btn" aria-label={t("Fermer")} onClick={() => setUpdModal(null)}><Icon name="close" size={20} /></button>
+            </div>
+            {m.phase === "checking" && <p className="dim">{t("Vérification des mises à jour…")}</p>}
+            {m.phase === "installing" && <p className="dim">{t("Téléchargement et installation de v{v}…", { v: info?.latest_version || "?" })}</p>}
+            {m.phase === "restarting" && <p className="dim">{t("Redémarrage d’Auris…")}</p>}
+            {m.phase === "installed" && (
+              <p>{t("Version {v} installée — Voulez-vous redémarrer Auris maintenant ?", { v: info?.latest_version || "?" })}</p>
+            )}
+            {m.phase === "ready" && err && (
+              <p className="form-error">{t("Vérification impossible : {err}", { err })}</p>
+            )}
+            {m.phase === "ready" && !err && info?.update_available && (
+              <>
+                <p><strong>{t("Mise à jour disponible : v{latest} (installée : v{current})", { latest: info.latest_version || "?", current: info.current_version || "?" })}</strong></p>
+                <p className="dim">{t("canal {channel} · vérifiée le {date}", { channel: info.channel ?? "stable", date: checked })}</p>
+              </>
+            )}
+            {m.phase === "ready" && !err && !info?.update_available && (
+              <p>{t("Déjà à jour — v{current} (dernière : v{latest} · canal {channel} · vérifiée le {date})", { current: info?.current_version || "?", latest: info?.latest_version || "?", channel: info?.channel ?? "stable", date: checked })}</p>
+            )}
+            <div className="modal-foot">
+              {m.phase === "ready" && err && (
+                <button className="btn ghost sm" onClick={() => void openUpdateModal()}><Icon name="refresh" size={16} /> {t("Réessayer")}</button>
+              )}
+              {m.phase === "ready" && !err && info?.update_available && (
+                <button className="btn sm" onClick={() => void installFromModal()}><Icon name="download" size={16} /> {t("Mettre à jour")}</button>
+              )}
+              {m.phase === "installed" && (
+                <>
+                  <button className="btn sm" onClick={() => void restartFromModal()}><Icon name="refresh" size={16} /> {t("Redémarrer maintenant")}</button>
+                  <button className="btn ghost sm" onClick={() => setUpdModal(null)}>{t("Plus tard")}</button>
+                </>
+              )}
+              {!busyPhase && (
+                <button className="btn ghost sm" onClick={() => setUpdModal(null)}>{t("Fermer")}</button>
+              )}
+            </div>
+          </div>
+        </div>
+        );
+      })()}
       {show("Rip CD", "Ripper un CD audio avec whipper (AccurateRip)") && (
         <SetGroup icon="disc" title={`${t("Rip CD")} — whipper`} open={qn !== "" || openSec === "rip"} onToggle={() => setOpenSec(openSec === "rip" ? null : "rip")}>
           <RipCdCard say={say} />

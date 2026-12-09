@@ -68,3 +68,74 @@ fn set_channel_switches_and_clears_last_check() {
     assert_eq!(u.channel(), UpdateChannel::Stable);
     assert!(u.last_check.lock().unwrap().is_none());
 }
+
+// #380: nightly availability must also compare the commit sha — a dirty local
+// build newer than the published nightly release must still offer the update.
+#[test]
+fn nightly_available_by_date_when_published_newer() {
+    assert!(Updater::nightly_update_available(
+        1_800_000_000,
+        1_700_000_000,
+        "nightly-7fef8411",
+        "19d4e3d-dirty"
+    ));
+}
+
+#[test]
+fn nightly_not_available_when_same_sha_and_older_date() {
+    assert!(!Updater::nightly_update_available(
+        1_700_000_000,
+        1_800_000_000,
+        "nightly-7fef8411",
+        "7fef8411"
+    ));
+    // dirty suffix on the same commit is still the same build
+    assert!(!Updater::nightly_update_available(
+        1_700_000_000,
+        1_800_000_000,
+        "nightly-7fef8411",
+        "7fef8411-dirty"
+    ));
+}
+
+#[test]
+fn nightly_available_when_sha_differs_even_if_local_build_newer() {
+    assert!(Updater::nightly_update_available(
+        1_700_000_000,
+        1_800_000_000,
+        "nightly-7fef8411",
+        "19d4e3d-dirty"
+    ));
+}
+
+#[test]
+fn nightly_label_without_sha_falls_back_to_date_only() {
+    assert!(!Updater::nightly_update_available(
+        1_700_000_000,
+        1_800_000_000,
+        "nightly",
+        "19d4e3d"
+    ));
+    assert!(Updater::nightly_update_available(
+        1_900_000_000,
+        1_800_000_000,
+        "nightly",
+        "19d4e3d"
+    ));
+}
+
+#[test]
+fn nightly_available_when_build_unix_unknown() {
+    assert!(Updater::nightly_update_available(
+        1_800_000_000,
+        0,
+        "nightly-7fef8411",
+        ""
+    ));
+    assert!(!Updater::nightly_update_available(
+        0,
+        0,
+        "nightly-7fef8411",
+        ""
+    ));
+}

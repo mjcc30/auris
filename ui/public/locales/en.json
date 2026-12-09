@@ -602,5 +602,18 @@
   "Enregistrer le token": "Save token",
   "Impossible de charger l'état multiroom : {e}": "Unable to load multiroom state: {e}",
   "Impossible de charger les plugins : {e}": "Unable to load plugins: {e}",
-  "Impossible de charger l'album : {e}": "Unable to load album: {e}"
+  "Impossible de charger l'album : {e}": "Unable to load album: {e}",
+  "Recharger les infos système et vérifier les mises à jour": "Reload system info and check for updates",
+  "Mise à jour Auris": "Auris update",
+  "Vérifier les mises à jour": "Check for updates",
+  "Vérification des mises à jour…": "Checking for updates…",
+  "Téléchargement et installation de v{v}…": "Downloading and installing v{v}…",
+  "Redémarrage d’Auris…": "Restarting Auris…",
+  "Mise à jour disponible : v{latest} (installée : v{current})": "Update available: v{latest} (installed: v{current})",
+  "canal {channel} · vérifiée le {date}": "channel {channel} · checked on {date}",
+  "Déjà à jour — v{current} (dernière : v{latest} · canal {channel} · vérifiée le {date})": "Already up to date — v{current} (latest: v{latest} · channel {channel} · checked on {date})",
+  "Mettre à jour": "Update now",
+  "Version {v} installée — Voulez-vous redémarrer Auris maintenant ?": "Version {v} installed — Restart Auris now?",
+  "Redémarrer maintenant": "Restart now",
+  "Plus tard": "Later"
 }

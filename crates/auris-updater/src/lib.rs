@@ -50,6 +50,9 @@ pub struct UpdaterConfig {
     pub channel: UpdateChannel,
     /// Build Unix (secondes) du binaire courant — comparaison du canal nightly.
     pub build_unix: i64,
+    /// Git describe of the current binary (AURIS_GIT_DESCRIBE, may end in
+    /// `-dirty`) — nightly commit-sha comparison (#380).
+    pub current_git: String,
 }
 
 impl Default for UpdaterConfig {
@@ -62,6 +65,7 @@ impl Default for UpdaterConfig {
             auto_check: true,
             channel: UpdateChannel::Nightly,
             build_unix: 0,
+            current_git: String::new(),
         }
     }
 }
@@ -198,6 +202,32 @@ impl Updater {
             .unwrap_or(0)
     }
 
+    /// Nightly channel availability (#380): true when the rolling release was
+    /// published after the current build, OR when the label's commit sha8
+    /// (`nightly-<sha8>`) differs from the current binary's git sha (a `-dirty`
+    /// suffix is ignored). Pure function so it can be unit-tested without network.
+    pub fn nightly_update_available(
+        published_unix: i64,
+        build_unix: i64,
+        label: &str,
+        current_git: &str,
+    ) -> bool {
+        if published_unix > 0 && published_unix > build_unix {
+            return true;
+        }
+        // `git describe --always` may abbreviate to 7 chars: compare on the common prefix.
+        let label_sha = label
+            .strip_prefix("nightly-")
+            .map(|s| s.get(..8).unwrap_or(s));
+        let cur_raw = current_git.split('-').next().unwrap_or("");
+        let cur_sha = if cur_raw.is_empty() {
+            None
+        } else {
+            Some(cur_raw.get(..8).unwrap_or(cur_raw))
+        };
+        matches!((label_sha, cur_sha), (Some(l), Some(c)) if l != c)
+    }
+
     /// Interroge GitHub: une mise a jour est-elle disponible ?
     pub fn check(&self) -> Result<UpdateInfo> {
         let info = match self.channel() {
@@ -234,14 +264,22 @@ impl Updater {
     }
 
     /// Canal nightly (#201) : dispo si la release `nightly` a ete publiee apres le
-    /// build courant (le tag roulant n'est pas comparable en semver).
+    /// build courant, ou si son commit (sha8 du label) differe du binaire courant
+    /// (#380: a local "dirty" build newer than the published release must still
+    /// offer the update).
     fn check_nightly(&self) -> Result<UpdateInfo> {
         let rel = self.fetch_nightly_release()?;
         let published_unix = Self::nightly_published_unix(&rel);
-        let available = published_unix > 0 && published_unix > self.config.build_unix;
+        let label = Self::nightly_label(&rel);
+        let available = Self::nightly_update_available(
+            published_unix,
+            self.config.build_unix,
+            &label,
+            &self.config.current_git,
+        );
         Ok(UpdateInfo {
             current_version: self.config.current_version.clone(),
-            latest_version: Self::nightly_label(&rel),
+            latest_version: label,
             update_available: available,
             release_url: Some(self.release_tag_url("nightly")),
             checked_at: chrono::Utc::now().timestamp(),

@@ -710,7 +710,14 @@ async function handleApi(req, res, url) {
   }
   // hooks réservés aux tests e2e
   if (req.method === "POST" && path === "/api/system/update") {
-    // #199 : le mock n'a jamais de mise à jour disponible
+    // #199/#380 : le mock installe « la dernière release » quand __test/set-update
+    // déclare une mise à jour disponible, sinon aucune mise à jour.
+    if (mockUpdate && mockUpdate.update_available) {
+      // apres install, la version courante devient la derniere publiee
+      const info = { ...mockUpdate, update_available: false, current_version: mockUpdate.latest_version };
+      mockUpdate = info;
+      return send(200, { updated: true, info, restart_required: true });
+    }
     return send(200, { updated: false, error: "mock: aucune mise à jour", restart_required: false });
   }
   if (req.method === "POST" && path === "/api/system/update/channel") {
