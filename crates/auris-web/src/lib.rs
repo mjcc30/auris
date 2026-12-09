@@ -3235,8 +3235,22 @@ async fn get_system_info(State(s): State<AppState>) -> Json<SystemInfo> {
     })
 }
 
-async fn get_update(State(s): State<AppState>) -> Json<serde_json::Value> {
-    if let Some(i) = s.updater.last_check() {
+#[derive(Debug, Deserialize)]
+pub struct UpdateQuery {
+    /// Force a fresh GitHub check even when a cached `last_check` exists (#402).
+    #[serde(default)]
+    pub refresh: bool,
+}
+
+async fn get_update(
+    State(s): State<AppState>,
+    Query(q): Query<UpdateQuery>,
+) -> Json<serde_json::Value> {
+    // #402: `?refresh=true` forces a fresh check (UI "Check for updates" button);
+    // without it the cached `last_check` is served (background polling stays cheap).
+    if !q.refresh
+        && let Some(i) = s.updater.last_check()
+    {
         return Json(serde_json::to_value(i).unwrap_or_default());
     }
     let updater = s.updater.clone();
@@ -3287,8 +3301,8 @@ async fn post_update(State(s): State<AppState>) -> Json<serde_json::Value> {
         Ok(Ok(i)) => {
             Json(serde_json::json!({ "updated": true, "info": i, "restart_required": true }))
         }
-        Ok(Err(e)) => Json(serde_json::json!({ "updated": false, "error": e.to_string() })),
-        Err(e) => Json(serde_json::json!({ "updated": false, "error": e.to_string() })),
+        Ok(Err(e)) => Json(serde_json::json!({ "updated": false, "error": format!("{e:#}") })),
+        Err(e) => Json(serde_json::json!({ "updated": false, "error": format!("{e:#}") })),
     }
 }
 
@@ -3683,6 +3697,14 @@ fn html_response(bytes: Vec<u8>) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn update_query_refresh_default_false_402() {
+        let q: UpdateQuery = serde_urlencoded::from_str("").unwrap();
+        assert!(!q.refresh);
+        let q: UpdateQuery = serde_urlencoded::from_str("refresh=true").unwrap();
+        assert!(q.refresh);
+    }
 
     fn entry(uri: &str) -> auris_core::BrowseEntry {
         auris_core::BrowseEntry {

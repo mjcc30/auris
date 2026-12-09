@@ -303,7 +303,7 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, se
   const openUpdateModal = async () => {
     setUpdModal({ phase: "checking", info: update, error: "" });
     try {
-      const info = await api.updateCheck();
+      const info = await api.updateCheck(true);
       setUpdate(info);
       setUpdModal({ phase: "ready", info, error: "" });
     } catch (e) {
