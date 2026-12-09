@@ -575,6 +575,8 @@
   "Agrandir la pochette (double-clic)": "Enlarge cover (double-click)",
   "Vue plein écran de la pochette — Échap ou clic pour quitter": "Full-screen cover view — Esc or click to exit",
   "Vérification impossible : {err}": "Check failed: {err}",
+  "Installation impossible : {err}": "Update failed: {err}",
+  "Vérifier et installer la dernière version d'Auris": "Check and install the latest version of Auris",
   "Canal de mise à jour": "Update channel",
   "Redémarrer Auris": "Restart Auris",
   "Auris redémarré": "Auris restarted",

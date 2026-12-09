@@ -3,6 +3,9 @@ import { expect, test } from "@playwright/test";
 // #309 — Réglages → Mise à jour : une vérification en échec affiche un message
 // clair (jamais « vundefined »), le canal stable/nightly est sélectionnable,
 // et « Redémarrer Auris » n'apparaît qu'après une install réussie.
+// #418 — une seule ligne « Mise à jour » (version installée + statut + bouton
+// principal « Mettre à jour »), et l'erreur d'install est libellée « Installation
+// impossible » (pas « Vérification impossible »).
 
 async function openSettings(p: import("@playwright/test").Page) {
   const burger = p.locator(".topbar .nav-toggle");
@@ -35,6 +38,9 @@ test.describe("Mise à jour depuis les réglages (#309)", () => {
     const update = page.locator(".set-row", { hasText: "Mise à jour" });
     await expect(update.locator(".set-desc")).toContainText("Vérification impossible");
     await expect(update.locator(".set-desc")).toContainText("boom réseau");
+    // #418 : une seule ligne « Mise à jour » — la ligne « Version » est supprimée
+    await expect(page.locator(".set-row .set-label", { hasText: "Version" })).toHaveCount(0);
+    await expect(update.locator(".set-desc")).toContainText("v0.9.0");
     await expect(page.locator("body")).not.toContainText("vundefined");
     // pas de bouton Installer ni Redémarrer en cas d'échec
     await expect(update.locator("button", { hasText: "Installer" })).toHaveCount(0);
@@ -61,7 +67,7 @@ test.describe("Mise à jour depuis les réglages (#309)", () => {
     await page.goto("/");
     await openSettings(page);
     const row = page.locator(".set-row", { hasText: "Mise à jour" });
-    await row.getByRole("button", { name: "Vérifier les mises à jour" }).click();
+    await row.getByRole("button", { name: "Mettre à jour" }).click();
     const modal = page.locator(".modal-bg .modal", { hasText: "Mise à jour Auris" });
     await expect(modal).toBeVisible();
     await expect(modal).toContainText("Déjà à jour");
@@ -84,7 +90,7 @@ test.describe("Mise à jour depuis les réglages (#309)", () => {
     await page.goto("/");
     await openSettings(page);
     const row = page.locator(".set-row", { hasText: "Mise à jour" });
-    await row.getByRole("button", { name: "Vérifier les mises à jour" }).click();
+    await row.getByRole("button", { name: "Mettre à jour" }).click();
     const modal = page.locator(".modal-bg .modal", { hasText: "Mise à jour Auris" });
     await expect(modal).toContainText("Mise à jour disponible");
     await expect(modal).toContainText("nightly-7fef8411");
@@ -109,16 +115,20 @@ test.describe("Mise à jour depuis les réglages (#309)", () => {
     await expect(page.locator(".toast")).toContainText("redémarré");
   });
 
-  // #380 : « Actualiser » de la ligne Version relance aussi la vérification.
-  test("« Actualiser » (ligne Version) ouvre la modale de mise à jour", async ({ page }) => {
+  // #418 : une seule ligne « Mise à jour » affiche la version installée (sha git
+  // compris) et son bouton principal « Mettre à jour » ouvre la modale.
+  test("ligne unique « Mise à jour » : version installée + bouton « Mettre à jour »", async ({ page }) => {
     await page.request.post("/api/__test/reset");
     await page.request.post("/api/__test/set-update", {
       data: { update: { current_version: "0.9.0", latest_version: "0.9.0", update_available: false, release_url: null, checked_at: 1767000000, channel: "stable", error: null } },
     });
     await page.goto("/");
     await openSettings(page);
-    const versionRow = page.locator(".set-row", { hasText: "Version" }).first();
-    await versionRow.getByRole("button", { name: "Actualiser" }).click();
+    await expect(page.locator(".set-row .set-label", { hasText: "Version" })).toHaveCount(0);
+    const row = page.locator(".set-row", { hasText: "Mise à jour" });
+    await expect(row.locator(".set-desc")).toContainText("v0.9.0");
+    await expect(row.locator(".set-desc")).toContainText("g970d363");
+    await row.getByRole("button", { name: "Mettre à jour" }).click();
     const modal = page.locator(".modal-bg .modal", { hasText: "Mise à jour Auris" });
     await expect(modal).toBeVisible();
     await expect(modal).toContainText("Déjà à jour");
@@ -133,10 +143,31 @@ test.describe("Mise à jour depuis les réglages (#309)", () => {
     await page.goto("/");
     await openSettings(page);
     const row = page.locator(".set-row", { hasText: "Mise à jour" });
-    await row.getByRole("button", { name: "Vérifier les mises à jour" }).click();
+    await row.getByRole("button", { name: "Mettre à jour" }).click();
     const modal = page.locator(".modal-bg .modal", { hasText: "Mise à jour Auris" });
     await expect(modal).toContainText("Vérification impossible");
     await expect(modal).toContainText("boom réseau");
+    await expect(modal.getByRole("button", { name: "Réessayer" })).toBeVisible();
+  });
+
+  // #418 : une install qui échoue (ex. sudo -n « a password is required » sur
+  // install système) est libellée « Installation impossible » — pas « Vérification
+  // impossible » — et « Réessayer » est présent.
+  test("erreur d'installation : « Installation impossible » + Réessayer", async ({ page }) => {
+    await page.request.post("/api/__test/reset");
+    await page.request.post("/api/__test/set-update", {
+      data: { update: { current_version: "0.9.0", latest_version: "nightly-427401f7", update_available: true, release_url: "https://github.com/mjcc30/auris/releases/tag/nightly", checked_at: 1767000000, channel: "nightly", error: null, install_error: "installation du nouveau binaire: helper privilegie en echec: sudo: a password is required" } },
+    });
+    await page.goto("/");
+    await openSettings(page);
+    const row = page.locator(".set-row", { hasText: "Mise à jour" });
+    await row.getByRole("button", { name: "Mettre à jour" }).click();
+    const modal = page.locator(".modal-bg .modal", { hasText: "Mise à jour Auris" });
+    await expect(modal).toContainText("Mise à jour disponible");
+    await modal.getByRole("button", { name: "Mettre à jour" }).click();
+    await expect(modal).toContainText("Installation impossible");
+    await expect(modal).toContainText("sudo: a password is required");
+    await expect(modal).not.toContainText("Vérification impossible");
     await expect(modal.getByRole("button", { name: "Réessayer" })).toBeVisible();
   });
 
