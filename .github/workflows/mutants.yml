@@ -169,10 +169,33 @@ jobs:
         with:
           fetch-depth: 0
       - uses: swatinem/rust-cache@v2
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-mutants@27.1.0
+      # #407: les 4 agents du pool auris-pc partagent le meme HOME WSL
+      # (/home/mjcc). dtolnay/rust-toolchain relance sh.rustup.rs a chaque leg
+      # (le PATH du runner ne contient pas ~/.cargo/bin au moment du check) et
+      # rustup re-extrait la toolchain : rustc/cargo disparaissent ("No such
+      # file or directory") au milieu du build d'un autre leg. Setup idempotent
+      # serialise par flock : une fois installes, les legs suivants ne touchent
+      # plus a ~/.cargo ni ~/.rustup, et ne font que lire la toolchain.
+      - name: rustup + toolchain + cargo-mutants (flock #407)
+        run: |
+          set -e
+          export CHANNEL=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml | head -1)
+          flock /home/mjcc/auris-rustup.lock bash -c '
+            set -e
+            export CARGO_HOME=/home/mjcc/.cargo RUSTUP_HOME=/home/mjcc/.rustup
+            export PATH="$CARGO_HOME/bin:$PATH"
+            if ! command -v rustup >/dev/null 2>&1; then
+              curl --proto "=https" --tlsv1.2 --retry 10 --retry-connrefused --location --silent --show-error --fail https://sh.rustup.rs | sh -s -- --default-toolchain none -y
+            fi
+            if ! rustup toolchain list | grep -q "^${CHANNEL}"; then
+              rustup toolchain install "$CHANNEL" --profile minimal
+              rustup component add rustfmt clippy --toolchain "$CHANNEL"
+            fi
+            if ! cargo-mutants --version 2>/dev/null | grep -q "^cargo-mutants 27.1.0$"; then
+              cargo install cargo-mutants --version 27.1.0 --locked
+            fi
+          '
+          echo "/home/mjcc/.cargo/bin" >> "$GITHUB_PATH"
       # 4 legs tournent en parallele sur le meme hote WSL : apt se verrouille
       # mal (/var/lib/apt/lists/lock) si deux apt-get se croisent. On ne lance
       # apt que si un paquet manque, et serialise avec flock.
