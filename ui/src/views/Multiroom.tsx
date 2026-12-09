@@ -5,11 +5,12 @@ import { useCallback, useEffect, useState } from "react";
 
 export function MultiroomView({ state, act, say }: { state: PlayerState | null; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void }) {
   const [mr, setMr] = useState<MultiroomState | null>(null);
+  const [err, setErr] = useState<string | null>(null);
   const [newGroup, setNewGroup] = useState("");
 
   const reload = useCallback(async () => {
-    try { setMr(await api.multiroomState()); }
-    catch (e) { say(e instanceof Error ? e.message : String(e)); }
+    try { setMr(await api.multiroomState()); setErr(null); }
+    catch (e) { const m = e instanceof Error ? e.message : String(e); setErr(m); say(m); }
   }, [say]);
 
   useEffect(() => {
@@ -17,6 +18,13 @@ export function MultiroomView({ state, act, say }: { state: PlayerState | null; 
     const iv = setInterval(reload, 10000);
     return () => clearInterval(iv);
   }, [reload]);
+
+  if (err) return (
+    <div className="empty">
+      <p>{t("Impossible de charger l'état multiroom : {e}", { e: err })}</p>
+      <button className="btn" onClick={reload}><Icon name="refresh" size={16} /> {t("Réessayer")}</button>
+    </div>
+  );
 
   if (!mr) return <div className="empty">{t("Chargement…")}</div>;
 
