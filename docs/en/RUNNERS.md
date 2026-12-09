@@ -49,7 +49,7 @@ systemctl --user -M mjcc@ status auris-runner@1           # or: systemctl status
 - A mutant in an infinite loop cannot OOM the host: the step sets
   `ulimit -d 6291456` (6 GB).
 - WSL `/tmp` is a 23 GB tmpfs, too small for 4 parallel debug builds:
-  the job sets `TMPDIR=/home/mjcc/auris-mutants-tmp` (native ext4 inside the
+  the job sets `TMPDIR=$HOME/auris-mutants-tmp` (native ext4 inside the
   WSL VM — `/mnt/c` DrvFs would be far too slow for rustc's small files).
 - One debug shard is ~40 GB and 4 legs run concurrently (~160 GB): a systemd
   timer (`auris-mutants-purge.timer`, installed by `tools/selfhosted-runner-setup.sh`)
