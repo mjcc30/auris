@@ -54,6 +54,8 @@ Toutes les sources s'ajoutent depuis **Sources → « Ajouter une source »**
 (onglets en haut de la modale ; le bouton affiche « Ajout en cours… » pendant
 la validation, et l'erreur éventuelle s'affiche dans la modale).
 
+![Modale d'ajout de source](../assets/screenshot-sources-add-modal.png)
+
 ### Dossier local / clé USB
 Onglet **Dossier local** (ou **USB** + « Détecter les disques USB ») → chemin
 du dossier → nom → « Ajouter la source ».

@@ -53,6 +53,8 @@ All sources are added from **Sources → "Add a source"** (tabs at the top of
 the modal; the button shows "Adding…" while validating, and any error is
 displayed inside the modal).
 
+![Add-source modal](../assets/screenshot-sources-add-modal.png)
+
 ### Local folder / USB key
 **Local folder** tab (or **USB** + "Detect USB drives") → folder path → name →
 "Add source".

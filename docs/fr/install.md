@@ -2,16 +2,47 @@
 
 > **Canal de release (#285) :** jusqu'à la v1.0.0, seule la prerelease roulante **`nightly`** est publiée (rebuild chaque nuit depuis `main`). Les paquets stables (.deb/.rpm/.flatpak/images disque) seront republiés avec la v1.0.0.
 
-## Premier lancement — 3 étapes
+## Premier lancement — 3 étapes (tutoriel)
 
-Quelle que soit la méthode d'installation, le premier lancement est le même :
+Quelle que soit la méthode d'installation, le premier lancement est le même.
+Chaque étape montre **ce qu'il faut faire** et **ce que vous devez voir**.
 
-1. **Ajoutez une source** — interface web → Réglages → Sources → votre NAS
-   (SMB), un dossier local ou un service de streaming.
-2. **Scannez** — bouton « Scanner la source » ; la bibliothèque se remplit
-   (bibliothèque vide au premier lancement, c'est normal — ce sont les étapes
-   1 et 2 qui y remédient).
-3. **Écoutez** — ouvrez Parcourir, choisissez un morceau, appuyez sur lecture.
+### Étape 1 — ajouter une source
+
+Interface web → **Sources** → bouton **« Ajouter une source »** : une modale
+s'ouvre avec un onglet par type de source (dossier local, USB, NAS SMB/CIFS,
+radio, YouTube…).
+
+![Modale d'ajout de source](../assets/screenshot-sources-add-modal.png)
+
+Remplissez l'onglet correspondant à votre installation (IP du NAS + partage +
+identifiants, ou chemin local), puis cliquez sur **Ajouter la source**. La
+source apparaît dans la barre latérale sous **Vos sources** avec une pastille
+de santé (verte = joignable).
+
+![Vue Sources](../assets/screenshot-sources.png)
+
+### Étape 2 — scanner
+
+Dans la vue **Sources**, appuyez sur **« Scanner la source »**. La bibliothèque
+se remplit en arrière-plan — une bibliothèque vide au premier lancement est
+normale, ce sont les étapes 1 et 2 qui y remédient.
+
+### Étape 3 — écouter
+
+Ouvrez **Parcourir**, cliquez sur votre source, choisissez un album ou un
+morceau, appuyez sur lecture (ou **« Tout lire »**). La barre de lecture en bas
+affiche le morceau en cours, le vrai badge de format (ex. `FLAC · 44.1K · 16B ·
+2CH`) et le chemin du signal.
+
+![Parcourir une source](../assets/screenshot-browse.png)
+
+Première lecture, enregistrée de bout en bout (données de démo) :
+
+<video controls muted playsinline width="100%">
+  <source src="../assets/video-first-play.mp4" type="video/mp4">
+  <source src="../assets/video-first-play.webm" type="video/webm">
+</video>
 
 ## Docker (recommandé pour un serveur / NAS)
 
@@ -260,9 +291,13 @@ capture_device = "camilladsp"    # boucle virtuelle créée par CamillaDSP
 
 ## Commandes CLI
 
+La référence complète — avec des sorties réellement capturées (`--help`, log de
+démarrage, `version`, `audio-devices`) — est sur la page
+[Référence CLI](cli.md) :
+
 ```bash
-auris serve [--port 3000] [--host 0.0.0.0] [--data-dir ...] [--device "DAC"]
-auris audio-devices     # liste les DAC détectés
-auris update            # vérifie + applique une mise à jour
-auris version
+auris serve --port 3000   # UI web + lecteur (commande par défaut)
+auris version             # version + infos de build
+auris audio-devices       # liste les DAC détectés
+auris update              # vérifie + applique une mise à jour — voir [Mises à jour](howto-updates.md)
 ```
