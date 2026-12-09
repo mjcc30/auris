@@ -3246,7 +3246,7 @@ async fn get_update(
     State(s): State<AppState>,
     Query(q): Query<UpdateQuery>,
 ) -> Json<serde_json::Value> {
-    // #402: `?refresh=true` forces a fresh check (UI "Vérifier les mises à jour");
+    // #402: `?refresh=true` forces a fresh check (UI "Check for updates" button);
     // without it the cached `last_check` is served (background polling stays cheap).
     if !q.refresh
         && let Some(i) = s.updater.last_check()
