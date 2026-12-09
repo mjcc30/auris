@@ -86,6 +86,16 @@ function initialState() {
 
 let state = initialState();
 let mockSources = [];
+
+// #371 : données par défaut pour les routes ajoutées au mock (filet de sécurité
+// check-mock-routes.mjs : 100 % des routes /api/* du backend ont un handler).
+const DIR_STATION_MOCK = { id: "radio-live", name: "Radio Test", url: "http://stream.radio.test/live", favicon: "", bitrate: 128, codec: "mp3", tags: "test", country: "FR", votes: 10 };
+const RIP_IDLE = { whipper_available: false, whipper_version: "", phase: "idle", device: null, progress: 0, current_track: 0, total_tracks: 0, toc: [], output_dir: null, log: [], error: null };
+const SPOT_IDLE = { available: false, version: "", running: false, pid: null, device_name: "Auris Mock", backend: "", bitrate: 0, last_event: null, track_id: null, position_ms: null, codec: "", tags: "", country: "", votes: 0 };
+// PNG 1x1 transparent : les pistes du mock n'ont pas de pochette, on sert un placeholder
+const PNG_1PX = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+let mockShares = [];
+let mrState = { self_id: "mock-self", self_name: "Auris Mock", peers: [], groups: [], clocks: [] };
 let lastSourceWrite = null; // #316 : dernier POST/PUT /api/sources (vu via __test/last-source)
 let mockHealth = [];
 // #319 : scan simulé avec progression (POST /api/library/scan, GET .../status)
@@ -323,6 +333,28 @@ const GET_ROUTES = {
   "/api/downloads": () => ({ jobs: downloadsJobs }),
   "/api/plugins": () => installedPlugins,
   "/api/plugins/catalog": () => CATALOG_MOCK,
+  // #371 : routes GET statiques manquantes
+  "/api/queue": () => state.queue,
+  "/api/favorites/resolved": { tracks: [], albums: [], artists: [] },
+  "/api/radios/dir/genres": [{ name: "Rock", count: 2 }, { name: "Jazz", count: 3 }],
+  "/api/radios/dir/countries": [{ name: "France", code: "FR", count: 5 }],
+  "/api/radios/dir/stations": [DIR_STATION_MOCK],
+  "/api/radios/selection": [{ name: "Sélection du moment", stations: [DIR_STATION_MOCK] }],
+  "/api/radios/artist": { artist: "Artiste Test", tag: "rock", stations: [DIR_STATION_MOCK] },
+  "/api/podcasts": [],
+  "/api/podcasts/subscriptions": [],
+  "/api/podcasts/feed": { title: "", author: "", artwork: "", description: "", feed_url: "", episodes: [] },
+  "/api/ripcd/status": () => RIP_IDLE,
+  "/api/spotify/status": () => SPOT_IDLE,
+  "/api/usb/devices": [],
+  "/api/shares": () => mockShares,
+  "/api/network/interfaces": [],
+  "/api/multiroom/state": () => mrState,
+  "/api/multiroom/clock": () => mrState.clocks ?? [],
+  "/api/audio/input-devices": [],
+  "/api/audio/dop-status": { windows: false, current_device: null, devices: [], exclusive_supported: false, exclusive_enabled: false },
+  "/api/system/storage": { data_dir: "/data/auris", used_bytes: 0, total_bytes: 0, free_bytes: 0 },
+  "/api/settings/backup": { ok: true, note: "mock : pas de sauvegarde réelle" },
 };
 
 async function handleApi(req, res, url) {
@@ -695,7 +727,7 @@ async function handleApi(req, res, url) {
     ytdlp = { installed: true, version: "2026.01.01", path: "/data/auris/bin/yt-dlp", source: "data", managed_path: "/data/auris/bin/yt-dlp" };
     return send(200, { installed: true, version: "2026.01.01", path: "/data/auris/bin/yt-dlp", asset: "yt-dlp", release: "2026.01.01" });
   }
-  if (req.method === "POST" && path === "/api/__test/reset") { state = initialState(); rec = { recording: false, url: null, started_at: null, elapsed_secs: 0, current_title: null, bytes_written: 0, files: [], output_dir: null, error: null }; recFiles = recFilesInit(); resetBrowseMock(); flow = { active: false, started_at: null, generated_at: null, count: 0, seed: null }; skips = {}; ytdlp = ytdlpInit(); mockChannel = "stable"; mockUpdate = null; mockSources = []; lastSourceWrite = null; mockHealth = []; mockScan = scanIdle(); mockScanPolls = 0; mockOauth = new Set(); mockPins = { albums: [], playlists: [], radios: [] }; mockPlaylists = []; installedPlugins = []; installedThemes = []; broadcast(); return send(200, state); }
+  if (req.method === "POST" && path === "/api/__test/reset") { state = initialState(); rec = { recording: false, url: null, started_at: null, elapsed_secs: 0, current_title: null, bytes_written: 0, files: [], output_dir: null, error: null }; recFiles = recFilesInit(); resetBrowseMock(); flow = { active: false, started_at: null, generated_at: null, count: 0, seed: null }; skips = {}; ytdlp = ytdlpInit(); mockChannel = "stable"; mockUpdate = null; mockSources = []; lastSourceWrite = null; mockHealth = []; mockScan = scanIdle(); mockScanPolls = 0; mockOauth = new Set(); mockPins = { albums: [], playlists: [], radios: [] }; mockPlaylists = []; installedPlugins = []; installedThemes = []; mockShares = []; mrState = { self_id: "mock-self", self_name: "Auris Mock", peers: [], groups: [], clocks: [] }; broadcast(); return send(200, state); }
   if (req.method === "POST" && path === "/api/__test/set-update") {
     // #309 : force le payload de GET /api/system/update (ex. erreur de check)
     mockUpdate = data.update ?? null;
@@ -735,6 +767,158 @@ async function handleApi(req, res, url) {
     } catch {
       return send(404, { error: `pack de thème inconnu: ${id}` });
     }
+  }
+  // --- #371 : handlers des routes /api/* restantes (filet check-mock-routes.mjs) ---
+  if (req.method === "GET" && path === "/api/system/logs") {
+    res.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
+    return res.end("[mock] auris démarré\n[mock] aucune erreur\n");
+  }
+  if (req.method === "GET" && (path.startsWith("/api/library/cover/") || path.startsWith("/api/library/album_image/") || path.startsWith("/api/library/artist_image/") || path.startsWith("/api/artist_image/name/"))) {
+    res.writeHead(200, { "content-type": "image/png", "cache-control": "public, max-age=3600" });
+    return res.end(PNG_1PX);
+  }
+  if (req.method === "GET" && /^\/api\/library\/tracks\/[^/]+$/.test(path)) {
+    const id = decodeURIComponent(path.split("/")[4]);
+    const t = tracks.find((x) => x.id === id);
+    return t ? send(200, t) : send(404, { error: `piste inconnue: ${id}` });
+  }
+  if (req.method === "GET" && /^\/api\/library\/albums\/[^/]+\/export$/.test(path)) return send(200, { ok: true, note: "mock : export non simulé" });
+  if (req.method === "GET" && /^\/api\/library\/albums\/[^/]+$/.test(path)) {
+    const id = decodeURIComponent(path.split("/")[4]);
+    const a = albums.find((x) => x.id === id);
+    if (!a) return send(404, { error: `album inconnu: ${id}` });
+    return send(200, { album: a, tracks, cover_url: null });
+  }
+  if (req.method === "GET" && /^\/api\/library\/artists\/[^/]+$/.test(path)) {
+    const id = decodeURIComponent(path.split("/")[4]);
+    return send(200, { artist: { id, name: "Artiste Test", album_count: albums.length, cover_track_id: null }, albums, tracks, genres: [], year_min: null, year_max: null, duration_secs: 0, bio: null, cover_url: null });
+  }
+  if (req.method === "GET" && /^\/api\/library\/artist_info\/[^/]+$/.test(path)) {
+    const id = decodeURIComponent(path.split("/")[5]);
+    return send(200, { artist_id: id, name: "Artiste Test", mbid: null, mb: null, similar: [], discography: [], bio: null, bio_image: null, images: [], source: "mock" });
+  }
+  if (req.method === "GET" && (/^\/api\/lyrics\/[^/]+$/.test(path) || /^\/api\/track_lyrics\/[^/]+$/.test(path))) {
+    const id = decodeURIComponent(path.split("/").pop());
+    return send(200, { track_id: id, source: "none", plain: null, synced: [] });
+  }
+  if (req.method === "GET" && /^\/api\/infos\/[^/]+$/.test(path)) {
+    const id = decodeURIComponent(path.split("/")[3]);
+    const c = state.current?.id === id ? state.current : tracks.find((x) => x.id === id);
+    if (!c) return send(404, { error: `piste inconnue: ${id}` });
+    return send(200, { track_id: c.id, title: c.title, artist: c.artist, album: c.album, album_artist: c.album_artist, track_number: c.track_number, disc_number: c.disc_number, year: c.year, genre: c.genre, duration_secs: c.duration_secs, format: c.format, bpm: null, comment: null, mix: null, default_format: null });
+  }
+  if (req.method === "GET" && /^\/api\/library\/loudness\/[^/]+$/.test(path)) {
+    return send(200, { track_id: decodeURIComponent(path.split("/")[5]), lufs: null, cached_count: 0 });
+  }
+  if (req.method === "GET" && path === "/api/export") return send(200, { ok: true, note: "mock : export non simulé" });
+  if (req.method === "GET" && /^\/api\/playlists\/[^/]+$/.test(path)) {
+    const id = decodeURIComponent(path.split("/")[3]);
+    const p = mockPlaylists.find((x) => x.id === id);
+    return p ? send(200, p) : send(404, { error: `playlist inconnue: ${id}` });
+  }
+  if (req.method === "GET" && /^\/api\/packs\/locale\/[^/]+$/.test(path)) return send(200, {});
+  if (req.method === "GET" && /^\/api\/packs\/theme-asset\/[^/]+$/.test(path)) return send(404, { error: "asset de thème inconnu (mock)" });
+  if (req.method === "GET" && /^\/api\/public\/shares\/[^/]+$/.test(path)) return send(404, { error: "partage inconnu (mock)" });
+  if (req.method === "DELETE" && /^\/api\/sources\/[^/]+$/.test(path)) {
+    const id = decodeURIComponent(path.split("/")[3]);
+    mockSources = mockSources.filter((x) => x.id !== id);
+    mockOauth.delete(id);
+    broadcast();
+    return send(200, mockSources);
+  }
+  if (req.method === "POST" && (path === "/api/queue/add" || path === "/api/queue/add-next")) {
+    const t = { ...tracks[0], id: `q-${state.queue.length}-${Date.now()}`, title: data?.title ?? data?.uri ?? "Ajout", uri: data?.uri ?? `auris://local/q-${state.queue.length}`, duration_secs: 200 };
+    if (path === "/api/queue/add-next" && state.queue_index != null) state.queue.splice(state.queue_index + 1, 0, t);
+    else state.queue.push(t);
+    broadcast();
+    return send(200, state);
+  }
+  if (req.method === "POST" && path === "/api/library/loudness/scan") return send(200, { ok: true, started: true, total: tracks.length });
+  if (req.method === "POST" && path === "/api/favorites/toggle") return send(200, { kind: data?.kind ?? "track", id: data?.id ?? "", pinned: true });
+  if (req.method === "POST" && path === "/api/radios/artist-radio") return send(200, { artist: data?.name ?? "", tag: "rock", count: 1, state });
+  if (req.method === "POST" && /^\/api\/radios\/[^/]+\/play$/.test(path)) return send(200, goLive());
+  if (req.method === "DELETE" && /^\/api\/radios\/[^/]+$/.test(path)) return send(200, { ok: true });
+  if (req.method === "POST" && path === "/api/podcasts/subscribe") {
+    return send(200, { id: `pod-${mockShares.length}-${Date.now()}`, title: data?.title ?? "Podcast Test", author: "Auteur Test", feed_url: data?.feed_url ?? "http://podcast.test/feed.xml", artwork: "", description: "", subscribed: true });
+  }
+  if (req.method === "DELETE" && /^\/api\/podcasts\/subscriptions\/[^/]+$/.test(path)) return send(200, { ok: true });
+  if (req.method === "POST" && path === "/api/podcasts/play") return send(200, state);
+  if (req.method === "POST" && (path === "/api/ripcd/info" || path === "/api/ripcd/rip" || path === "/api/ripcd/stop")) return send(200, RIP_IDLE);
+  if (req.method === "POST" && path === "/api/ripcd/eject") return send(200, { ok: true, stderr: "" });
+  if (req.method === "POST" && (path === "/api/spotify/start" || path === "/api/spotify/stop")) return send(200, SPOT_IDLE);
+  if (req.method === "POST" && path === "/api/spotify/event") return send(200, { ok: true });
+  if (req.method === "POST" && /^\/api\/themes\/[^/]+\/install-from-catalog$/.test(path)) {
+    const id = decodeURIComponent(path.split("/")[3]);
+    const t = THEMES_MOCK.themes.find((x) => x.id === id);
+    if (!t) return send(404, { error: `thème inconnu: ${id}` });
+    return send(200, { pack: { id: t.id, name: t.name, version: t.version, kind: "theme" }, activated: true });
+  }
+  if (req.method === "POST" && path === "/api/transfer/copy") return send(200, { files: 0, bytes: 0, dirs: 0, errors: [] });
+  if (req.method === "POST" && path === "/api/audio/device") { state.audio_device = data?.device ?? null; broadcast(); return send(200, state); }
+  if (req.method === "POST" && path === "/api/audio/exclusive") return send(200, { ok: true, enabled: !!data?.enabled });
+  if (req.method === "POST" && path === "/api/audio/dop-setup") return send(200, { ok: true });
+  if (req.method === "POST" && path === "/api/audio/restart-audio") return send(200, { ok: true });
+  if (req.method === "POST" && (path === "/api/system/reset" || path === "/api/system/reboot" || path === "/api/system/shutdown")) return send(200, { ok: true, message: "mock : action simulée" });
+  if (req.method === "POST" && path === "/api/settings/restore") return send(200, settings);
+  if (req.method === "POST" && path === "/api/settings/backup/webdav") return send(200, { ok: true, files: 0, bytes: 0, detail: "mock" });
+  if (req.method === "POST" && path === "/api/settings/restore/webdav") return send(200, { ok: true, restored: [], detail: "mock" });
+  if (req.method === "POST" && path === "/api/lastfm/test") return send(200, { ok: false, name: null, playcount: null, url: null });
+  if (req.method === "POST" && path === "/api/lastfm/token") return send(200, { token: "mock-token", auth_url: "https://www.last.fm/api/auth/?api_key=mock&token=mock-token" });
+  if (req.method === "POST" && path === "/api/lastfm/session") return send(200, { session_key: "mock-session", name: "testeur" });
+  if (req.method === "POST" && path === "/api/listenbrainz/test") return send(200, { ok: false, user: null });
+  if (req.method === "POST" && path === "/api/discord/test") return send(200, { ok: false, detail: null });
+  if (req.method === "POST" && /^\/api\/plugins\/[^/]+\/install-from-catalog$/.test(path)) {
+    const id = decodeURIComponent(path.split("/")[3]);
+    const p = CATALOG_MOCK.plugins.find((x) => x.id === id);
+    if (!p) return send(404, { error: `plugin inconnu: ${id}` });
+    const info = { ...p, dir: `/data/auris/plugins/${id}`, enabled: true, offset_ms: 0, rtt_ms: 0, age_ms: 0 };
+    installedPlugins = installedPlugins.filter((x) => x.id !== id).concat([info]);
+    broadcast();
+    return send(200, info);
+  }
+  if (req.method === "POST" && /^\/api\/plugins\/[^/]+\/(enable|disable)$/.test(path)) {
+    const [, id, action] = path.match(/^\/api\/plugins\/([^/]+)\/(enable|disable)$/);
+    const p = installedPlugins.find((x) => x.id === decodeURIComponent(id));
+    if (!p) return send(404, { error: `plugin non installé: ${id}` });
+    p.enabled = action === "enable";
+    broadcast();
+    return send(200, p);
+  }
+  if (req.method === "POST" && /^\/api\/plugins\/[^/]+\/test$/.test(path)) return send(200, { ok: true, detail: "mock", rtt_ms: 1 });
+  if (req.method === "POST" && /^\/api\/plugins\/[^/]+\/call$/.test(path)) return send(200, { ok: true, result: null });
+  if (req.method === "DELETE" && /^\/api\/plugins\/[^/]+$/.test(path)) {
+    installedPlugins = installedPlugins.filter((x) => x.id !== decodeURIComponent(path.split("/")[3]));
+    broadcast();
+    return send(200, { ok: true });
+  }
+  if (req.method === "POST" && path === "/api/multiroom/groups") {
+    const g = { id: `g${mrState.groups.length + 1}`, name: data?.name ?? "Groupe", members: data?.members ?? [] };
+    mrState.groups.push(g);
+    return send(200, g);
+  }
+  if (req.method === "DELETE" && /^\/api\/multiroom\/groups\/[^/]+$/.test(path)) {
+    mrState.groups = mrState.groups.filter((g) => g.id !== decodeURIComponent(path.split("/")[4]));
+    return send(200, { ok: true });
+  }
+  if (req.method === "POST" && /^\/api\/multiroom\/groups\/[^/]+\/members$/.test(path)) return send(200, { ok: true });
+  if (req.method === "POST" && /^\/api\/multiroom\/(play|pause|stop|seek|volume|receive)$/.test(path)) {
+    const action = path.split("/").pop();
+    if (action === "pause") state.status = "paused";
+    if (action === "play") { if (state.current) state.status = "playing"; }
+    if (action === "stop") { state.status = "stopped"; }
+    if (action === "seek" && typeof data?.secs === "number") state.position_secs = data.secs;
+    if (action === "volume" && typeof data?.volume === "number") state.volume = data.volume;
+    broadcast();
+    return send(200, { group: data?.group ?? "all", action, ok: [mrState.self_id], failed: [] });
+  }
+  if (req.method === "POST" && path === "/api/player/output") {
+    state.output_mode = data?.mode === "browser" ? "browser" : "local";
+    broadcast();
+    return send(200, state);
+  }
+  if (req.method === "DELETE" && /^\/api\/shares\/[^/]+$/.test(path)) {
+    mockShares = mockShares.filter((s) => s.token !== decodeURIComponent(path.split("/")[3]));
+    return send(200, { ok: true });
   }
   return send(404, { error: `mock: ${req.method} ${path} inconnu` });
 }
