@@ -783,6 +783,23 @@ impl Library {
             .map(|v| v.to_vec())
     }
 
+    /// Whether a cover image is actually stored for this track (#372):
+    /// key-existence check on the covers tree, without loading the bytes.
+    pub fn has_cover_stored(&self, track_id: &str) -> bool {
+        self.tree(TREE_COVERS)
+            .get(track_id.as_bytes())
+            .map(|v| v.is_some())
+            .unwrap_or(false)
+    }
+
+    /// Stores (or replaces) the cover image of a track.
+    pub fn put_cover(&self, track_id: &str, bytes: &[u8]) -> Result<()> {
+        self.tree(TREE_COVERS)
+            .insert(track_id.as_bytes(), bytes)
+            .map_err(se)?;
+        Ok(())
+    }
+
     // ---------- playlists ----------
 
     pub fn playlists(&self) -> Vec<Playlist> {
@@ -1902,5 +1919,23 @@ mod tests {
             limit: None,
         };
         assert_eq!(eval_smart_tracks(tracks.clone(), &rules).len(), 2);
+    }
+
+    #[test]
+    fn pochette_stockee_test_existence() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir =
+            std::env::temp_dir().join(format!("auris-lib-cover-{}-{nanos}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let sources = Arc::new(SourcesManager::new(vec![]).unwrap());
+        let lib = Library::open(&dir, sources).unwrap();
+        assert!(!lib.has_cover_stored("t1"));
+        lib.put_cover("t1", b"png").unwrap();
+        assert!(lib.has_cover_stored("t1"));
+        assert_eq!(lib.cover("t1").as_deref(), Some(&b"png"[..]));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
