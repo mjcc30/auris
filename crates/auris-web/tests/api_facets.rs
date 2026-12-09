@@ -100,17 +100,18 @@ async fn spawn_server() -> (String, std::path::PathBuf, Arc<Library>, Source) {
 #[tokio::test]
 async fn facets_genres_et_decennies() {
     let (base, _root, library, _src) = spawn_server().await;
-    library
-        .upsert_track(&make_track(
-            "a/1.flac",
-            "Radiohead",
-            "OK Computer",
-            "Airbag",
-            Some("Rock"),
-            Some(1997),
-            true,
-        ))
-        .unwrap();
+    let t1 = make_track(
+        "a/1.flac",
+        "Radiohead",
+        "OK Computer",
+        "Airbag",
+        Some("Rock"),
+        Some(1997),
+        true,
+    );
+    library.upsert_track(&t1).unwrap();
+    // cover actually stored -> cover_url exposed (#372)
+    library.put_cover(&t1.id, b"fake-jpeg").unwrap();
     library
         .upsert_track(&make_track(
             "a/2.flac",

@@ -334,13 +334,13 @@ async fn api_rest_complet() {
         .unwrap()
         .error_for_status()
         .unwrap();
-    // unknown cover -> 404
+    // unknown cover -> 204 No Content (no console noise, #372)
     let r = http
         .get(format!("{base}/api/library/cover/inconnu"))
         .send()
         .await
         .unwrap();
-    assert_eq!(r.status().as_u16(), 404);
+    assert_eq!(r.status().as_u16(), 204);
 
     // update: no published release -> clean JSON error (400), no panic
     let r = http

@@ -1229,7 +1229,7 @@ async fn get_facets(State(s): State<AppState>) -> Json<serde_json::Value> {
                 "name": g.name,
                 "track_count": g.track_count,
                 "album_count": g.album_count,
-                "cover_url": g.cover_track_id.as_ref().map(|c| format!("/api/library/cover/{c}")),
+                "cover_url": cover_url(&s, g.cover_track_id.as_ref()),
             })
         })
         .collect();
@@ -1242,7 +1242,7 @@ async fn get_facets(State(s): State<AppState>) -> Json<serde_json::Value> {
                 "decade": d.decade,
                 "track_count": d.track_count,
                 "album_count": d.album_count,
-                "cover_url": d.cover_track_id.as_ref().map(|c| format!("/api/library/cover/{c}")),
+                "cover_url": cover_url(&s, d.cover_track_id.as_ref()),
             })
         })
         .collect();
@@ -1361,9 +1361,8 @@ async fn get_favorites_resolved(State(s): State<AppState>) -> Json<serde_json::V
         .into_iter()
         .map(|a| {
             let mut v = serde_json::to_value(&a).unwrap_or_default();
-            if let Some(cover_id) = &a.cover_track_id {
-                v["cover_url"] =
-                    serde_json::Value::String(format!("/api/library/cover/{cover_id}"));
+            if let Some(u) = cover_url(&s, a.cover_track_id.as_ref()) {
+                v["cover_url"] = serde_json::Value::String(u);
             }
             v
         })
@@ -1412,9 +1411,8 @@ async fn get_pins_resolved(State(s): State<AppState>) -> Json<serde_json::Value>
         .into_iter()
         .map(|a| {
             let mut v = serde_json::to_value(&a).unwrap_or_default();
-            if let Some(cover_id) = &a.cover_track_id {
-                v["cover_url"] =
-                    serde_json::Value::String(format!("/api/library/cover/{cover_id}"));
+            if let Some(u) = cover_url(&s, a.cover_track_id.as_ref()) {
+                v["cover_url"] = serde_json::Value::String(u);
             }
             v
         })
@@ -1433,9 +1431,8 @@ async fn get_albums(State(s): State<AppState>) -> Json<serde_json::Value> {
         .into_iter()
         .map(|a| {
             let mut v = serde_json::to_value(&a).unwrap_or_default();
-            if let Some(cover_id) = &a.cover_track_id {
-                v["cover_url"] =
-                    serde_json::Value::String(format!("/api/library/cover/{cover_id}"));
+            if let Some(u) = cover_url(&s, a.cover_track_id.as_ref()) {
+                v["cover_url"] = serde_json::Value::String(u);
             }
             v
         })
@@ -1453,7 +1450,7 @@ async fn get_album(
     Ok(Json(serde_json::json!({
         "album": album,
         "tracks": tracks,
-        "cover_url": album.cover_track_id.as_ref().map(|c| format!("/api/library/cover/{c}")),
+        "cover_url": cover_url(&s, album.cover_track_id.as_ref()),
     })))
 }
 async fn get_artists(State(s): State<AppState>) -> Json<Vec<auris_core::Artist>> {
@@ -1493,10 +1490,7 @@ async fn get_artist(
         "year_max": years.iter().max().copied(),
         "duration_secs": duration_secs,
         "bio": bio,
-        "cover_url": albums
-            .iter()
-            .find_map(|a| a.cover_track_id.as_ref())
-            .map(|c| format!("/api/library/cover/{c}")),
+        "cover_url": cover_url(&s, albums.iter().find_map(|a| a.cover_track_id.as_ref())),
     })))
 }
 /// Filters the "external sources" group by source (#186): keeps only
@@ -1568,6 +1562,16 @@ async fn get_search(
     };
     Json(res)
 }
+/// `cover_url` for a `cover_track_id`, only when the cover is actually stored
+/// (#372): clients probe `/api/library/cover/{id}` as soon as the URL is set,
+/// so an unguarded URL means one 404 per cover in the browser console.
+fn cover_url(s: &AppState, cover_track_id: Option<&String>) -> Option<String> {
+    let id = cover_track_id?;
+    s.library
+        .has_cover_stored(id)
+        .then(|| format!("/api/library/cover/{id}"))
+}
+
 async fn get_cover(State(s): State<AppState>, Path(track_id): Path<String>) -> Response {
     match s.library.cover(&track_id) {
         Some(bytes) => (
@@ -1576,11 +1580,8 @@ async fn get_cover(State(s): State<AppState>, Path(track_id): Path<String>) -> R
             bytes,
         )
             .into_response(),
-        None => (
-            StatusCode::NOT_FOUND,
-            Json(serde_json::json!({"error": "pas de pochette"})),
-        )
-            .into_response(),
+        // No stored art: 204 instead of 404, no console noise for probing clients (#372).
+        None => StatusCode::NO_CONTENT.into_response(),
     }
 }
 
@@ -1824,7 +1825,7 @@ async fn get_infos(
             "label": a.label,
             "publisher": a.publisher,
             "copyright": a.copyright,
-            "cover_url": a.cover_track_id.as_ref().map(|c| format!("/api/library/cover/{c}")),
+            "cover_url": cover_url(&s, a.cover_track_id.as_ref()),
         })),
         "bio": bio,
         "bio_source": bio_source,
@@ -2859,7 +2860,7 @@ fn share_payload(s: &AppState, share: &ShareLink) -> Result<serde_json::Value, A
                 "artist": t.artist,
                 "album": t.album,
                 "duration_secs": t.duration_secs,
-                "cover_url": if t.has_cover { Some(format!("/api/library/cover/{}", t.id)) } else { None::<String> },
+                "cover_url": cover_url(s, t.has_cover.then_some(&t.id)),
                 "stream_url": stream_url(share, &t.id),
             })
         })
@@ -2869,7 +2870,7 @@ fn share_payload(s: &AppState, share: &ShareLink) -> Result<serde_json::Value, A
         "title": share.title,
         "created_at": share.created_at,
         "expires_at": share.expires_at,
-        "cover_url": tracks.iter().find(|t| t.has_cover).map(|t| format!("/api/library/cover/{}", t.id)),
+        "cover_url": cover_url(s, tracks.iter().find(|t| t.has_cover).map(|t| &t.id)),
         "tracks": items,
     }))
 }
