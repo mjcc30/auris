@@ -601,5 +601,6 @@
   "Vérification…": "Checking…",
   "Enregistrer le token": "Save token",
   "Impossible de charger l'état multiroom : {e}": "Unable to load multiroom state: {e}",
-  "Impossible de charger les plugins : {e}": "Unable to load plugins: {e}"
+  "Impossible de charger les plugins : {e}": "Unable to load plugins: {e}",
+  "Impossible de charger l'album : {e}": "Unable to load album: {e}"
 }

@@ -470,13 +470,22 @@ export function AlbumView({ id, title, artist, playAll, playTrack, say, favs, on
   const [tracks, setTracks] = useState<Track[]>([]);
   const [cover, setCover] = useState<string | null>(null);
   const [album, setAlbum] = useState<Album | null>(null);
-  useEffect(() => {
-    fetch(`/api/library/albums/${encodeURIComponent(id)}`).then((r) => r.json()).then((j) => {
+  const [err, setErr] = useState<string | null>(null);
+  const load = useCallback(async () => {
+    try {
+      const r = await fetch(`/api/library/albums/${encodeURIComponent(id)}`);
+      if (!r.ok) {
+        const j = await r.json().catch(() => null);
+        throw new Error(j?.error ?? `HTTP ${r.status}`);
+      }
+      const j = await r.json();
       setTracks(j.tracks ?? []);
       setCover(j.cover_url ?? null);
       setAlbum(j.album ?? null);
-    }).catch(() => {});
+      setErr(null);
+    } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
   }, [id]);
+  useEffect(() => { void load(); }, [load]);
   return (
     <div>
       <div className="toolbar">
@@ -507,7 +516,12 @@ export function AlbumView({ id, title, artist, playAll, playTrack, say, favs, on
           {[album.year, album.label, album.publisher, album.copyright].filter((v) => v != null && v !== "").join(" · ")}
         </div>
       )}
-      <TrackTable tracks={tracks} playTrack={playTrack} playAll={playAll} favs={favs} onToggleFav={onToggleFav} albumCover={cover ?? api.albumImageUrl(id)} />
+      {err
+        ? (<div className="empty">
+            <p>{t("Impossible de charger l'album : {e}", { e: err })}</p>
+            <button className="btn" onClick={load}><Icon name="refresh" size={16} /> {t("Réessayer")}</button>
+          </div>)
+        : <TrackTable tracks={tracks} playTrack={playTrack} playAll={playAll} favs={favs} onToggleFav={onToggleFav} albumCover={cover ?? api.albumImageUrl(id)} />}
       {tracks.some((t) => t.composer || t.producer || t.isrc) && (
         <>
           <h2>{t("Crédits")}</h2>
