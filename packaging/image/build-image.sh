@@ -235,8 +235,8 @@ build_rpi() {
   # change à chaque release Raspberry Pi).
   local base_url="https://downloads.raspberrypi.com/raspios_lite_arm64/images"
   local dir img_xz_name src_url
-  dir="$(curl -fsSL "$base_url/" | grep -oE 'href="[^"]+/"' | sed 's/href="//;s/"$//' | sort | tail -1)"
-  img_xz_name="$(curl -fsSL "$base_url/$dir" | grep -oE 'href="[^"]+\.img\.xz"' | sed 's/href="//;s/"$//' | sort | tail -1)"
+  dir="$(curl -fsSL "$base_url/" | grep -oE 'href="[^"]+/"' | sed 's/href="//;s/"$//;s|/$||' | sort | tail -1)"
+  img_xz_name="$(curl -fsSL "$base_url/$dir/" | grep -oE 'href="[^"]+\.img\.xz"' | sed 's/href="//;s/"$//' | sort | tail -1)"
   src_url="$base_url/$dir/$img_xz_name"
   [ -n "$img_xz_name" ] || die "image RPi OS Lite arm64 introuvable dans $base_url/"
   local img_xz="$WORK/raspios.img.xz"
@@ -268,6 +268,8 @@ build_rpi() {
   grep -q '^auris:' "$WORK/mnt/etc/passwd" || echo 'auris:x:999:999:Auris:/var/lib/auris:/usr/sbin/nologin' >> "$WORK/mnt/etc/passwd"
   grep -q '^auris:' "$WORK/mnt/etc/group" || echo 'auris:x:999:' >> "$WORK/mnt/etc/group"
   grep -q '^auris:' "$WORK/mnt/etc/shadow" || echo 'auris:!:19000:0:99999:7:::' >> "$WORK/mnt/etc/shadow"
+  # shipped by the .deb, but missing in the tar.gz fallback (#398)
+  mkdir -p "$WORK/mnt/var/lib/auris"
   chown 999:999 "$WORK/mnt/var/lib/auris"
 
   # Active auris.service et ssh au boot (équivalent systemctl enable, sans chroot arm64)
