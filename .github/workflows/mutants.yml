@@ -178,10 +178,13 @@ jobs:
       # apt que si un paquet manque, et serialise avec flock.
       - name: dépendances système (ALSA + TLS)
         run: |
-          if ! dpkg -s libasound2-dev pkg-config libssl-dev >/dev/null 2>&1; then
+          # #405: qualifier :amd64 les paquets Multi-Arch: same — le runner a
+          # aussi les versions arm64 (builds cross) et dpkg -s non qualifié est
+          # alors "ambiguous package name" -> exit 1 -> shard rouge.
+          if ! dpkg -s libasound2-dev:amd64 pkg-config libssl-dev:amd64 >/dev/null 2>&1; then
             sudo flock /var/lock/auris-apt.lock sh -c 'apt-get update -qq && apt-get install -y libasound2-dev pkg-config libssl-dev'
           fi
-          dpkg -s libasound2-dev pkg-config libssl-dev | grep ^Package
+          dpkg -s libasound2-dev:amd64 pkg-config libssl-dev:amd64 | grep ^Package
       # self-hosted auris-pc : python3 système (apt) — le manifest de
       # setup-python n'a pas d'entrée pour Debian 13 (#163)
       - name: python3 système
