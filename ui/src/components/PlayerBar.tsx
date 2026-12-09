@@ -62,12 +62,12 @@ export function PlayerBar({ state, devices, act, say, alarms, refreshDevices, np
       </div>
       <div className="center">
         <div className="controls">
-          <button className={state?.shuffle ? "active" : ""} aria-label={t("Aléatoire")} title={t("Aléatoire")} onClick={() => act(() => api.shuffle(!state?.shuffle))}><Icon name="shuffle" size={20} /></button>
+          <button className={`ctl-shuffle${state?.shuffle ? " active" : ""}`} aria-label={t("Aléatoire")} title={t("Aléatoire")} onClick={() => act(() => api.shuffle(!state?.shuffle))}><Icon name="shuffle" size={20} /></button>
           <button aria-label={t("Précédent")} title={t("Précédent")} onClick={() => act(() => api.prev())}><Icon name="prev" size={22} /></button>
           <button className="play" aria-label={playing ? t("Pause") : t("Lecture")} title={playing ? t("Pause") : t("Lecture")} onClick={() => act(() => (playing ? api.pause() : api.resume()))}>{playing ? <Icon name="pause" size={18} /> : <Icon name="play" size={18} />}</button>
           <button aria-label={t("Stop")} title={t("Stop")} onClick={() => act(() => api.stop())}><Icon name="stop" size={18} /></button>
           <button aria-label={t("Suivant")} title={t("Suivant")} onClick={() => act(() => api.next())}><Icon name="next" size={22} /></button>
-          <button className={state?.repeat !== "off" ? "active" : ""} aria-label={t("Répéter")} title={t("Répéter")} onClick={() => act(() => api.repeat(nextRepeatMode(state?.repeat ?? "off")))}><Icon name="repeat" size={20} /></button>
+          <button className={`ctl-repeat${state?.repeat !== "off" ? " active" : ""}`} aria-label={t("Répéter")} title={t("Répéter")} onClick={() => act(() => api.repeat(nextRepeatMode(state?.repeat ?? "off")))}><Icon name="repeat" size={20} /></button>
         </div>
         <div className="seek">
           {live ? (
