@@ -87,6 +87,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
+      # #390 : rust-toolchain.toml épingle 1.100.1 — instance rustup séparée de
+      # `stable`, le std de la cible installé ci-dessus n'y est pas présent.
+      - name: cible du toolchain épinglé (rust-toolchain.toml)
+        run: rustup target add ${{ matrix.target }}
       - name: dépendances système (Linux)
         # #386 : les legs Linux sont épinglés sur ubuntu-24.04 depuis #385,
         # la condition doit matcher toute image ubuntu-*.
