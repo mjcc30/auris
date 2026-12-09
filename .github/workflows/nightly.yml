@@ -4,13 +4,22 @@ name: Nightly
 # modèle que android-bridge-domyos500B : un seul tag `nightly`, remis à jour en
 # place à chaque build (softprops/action-gh-release écrase les assets de même nom).
 #
-# Déclenchement : cron 1×/nuit + manuel (workflow_dispatch) — PAS à chaque push
-# sur main, pour ne pas cramer la CI (#197). Le tag `nightly` ne matche pas le
-# filtre `tags: ["v*"]` de release.yml : aucun build en cascade.
+# Déclenchement : push sur main (hors docs/nix, #382) + cron 1×/nuit + manuel
+# (workflow_dispatch). Le tag `nightly` ne matche pas le filtre `tags: ["v*"]`
+# de release.yml : aucun build en cascade.
 #
 # Le canal stable reste les tags `v*` (`/releases/latest` ignore les prereleases).
 
 on:
+  push:
+    branches: [main]
+    paths-ignore:
+      # #382 : pas de nightly pour les docs seuls, ni pour le commit poussé
+      # par le job lui-même (re-épingle nix de packaging/nix/flake.nix).
+      - "docs/**"
+      - "*.md"
+      - ".vibe/**"
+      - "packaging/nix/**"
   schedule:
     - cron: "0 4 * * *"
   workflow_dispatch:
