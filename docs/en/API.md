@@ -103,7 +103,7 @@ from any other source. `src://` URIs accept percent-encoding
 | GET | `/api/audio/devices` | DACs detected on **all** audio hosts (WASAPI/ALSA/CoreAudio…), deduplicated: a DAC hot-plugged appears without restarting (capabilities, rates, `is_default`) |
 | POST | `/api/audio/device` | `{name?}` selects the DAC — name validated against the real list (400 + list of names if unknown), switches playback to `local` mode and **persists** `audio_device` + `output_mode` in `config.toml` (`null` = OS default output) |
 | GET | `/api/system/info` | version, OS, uptime, counts |
-| GET | `/api/system/update` | last update check |
+| GET | `/api/system/update` | last update check (`?refresh=true` forces a fresh GitHub check, #402) |
 | POST | `/api/system/update` | applies the update (restart required) |
 | GET | `/api/system/storage` | data-dir disk usage (`used/total/free_bytes`) |
 | GET | `/api/system/logs` | last 400 log lines (raw text, ANSI stripped) |

@@ -105,7 +105,7 @@ percent (`%20`) ou les espaces bruts dans le chemin.)
 | GET | `/api/audio/devices` | DAC détectés sur **tous** les hôtes audio (WASAPI/ALSA/CoreAudio…), dédupliqués : un DAC branché à chaud apparaît sans redémarrer (capacités, taux, `is_default`) |
 | POST | `/api/audio/device` | `{name?}` sélectionne le DAC — nom validé contre la liste réelle (400 + liste des noms si inconnu), bascule la lecture en mode `local` et **persiste** `audio_device` + `output_mode` dans `config.toml` (`null` = sortie par défaut de l'OS) |
 | GET | `/api/system/info` | version, OS, uptime, counts |
-| GET | `/api/system/update` | dernière vérification de mise à jour |
+| GET | `/api/system/update` | dernière vérification de mise à jour (`?refresh=true` force une nouvelle vérification GitHub, #402) |
 | POST | `/api/system/update` | applique la mise à jour (redémarrage requis) |
 | GET | `/api/system/storage` | usage disque du data-dir (`used/total/free_bytes`) |
 | GET | `/api/system/logs` | 400 dernières lignes du journal (texte brut, ANSI retiré) |

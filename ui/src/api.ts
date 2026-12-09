@@ -1406,7 +1406,8 @@ export const api = {
   restartAudio: () => req<{ ok: boolean; message: string }>("/api/audio/restart-audio", post({})),
   setExclusive: (enabled: boolean) => req<{ ok: boolean; enabled: boolean }>("/api/audio/exclusive", post({ enabled })),
   system: () => req<SystemInfo>("/api/system/info"),
-  updateCheck: () => req<UpdateInfo>("/api/system/update"),
+  updateCheck: (refresh = false) =>
+    req<UpdateInfo>(`/api/system/update${refresh ? "?refresh=true" : ""}`),
   updateInstall: () => req<UpdateInstallResult>("/api/system/update", post({})),
   /** #309 : change le canal de mise à jour (persisté dans config.toml). */
   updateSetChannel: (channel: string) =>
