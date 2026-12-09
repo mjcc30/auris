@@ -220,6 +220,9 @@ jobs:
       - name: TMPDIR disque pour cargo-mutants
         run: |
           mkdir -p "$HOME/auris-mutants-tmp"
+          # #413: le contexte `env` ne contient pas HOME (variable OS) ->
+          # TMPDIR doit passer par le shell + GITHUB_ENV, pas ${{ env.HOME }}.
+          echo "TMPDIR=$HOME/auris-mutants-tmp" >> "$GITHUB_ENV"
           # PAS de purge inline ici : un leg qui demarre supprimerait le tmp
           # d'un autre leg actif (> 60/180 min, fuser non recursif) ->
           # "does not exist, refusing to create it" (#353). Le nettoyage est
@@ -227,7 +230,6 @@ jobs:
           df -h /home | tail -1
       - name: cargo mutants
         env:
-          TMPDIR: ${{ env.HOME }}/auris-mutants-tmp
           # rust-cache exporte CARGO_INCREMENTAL=0 : on force 1 au niveau step
           CARGO_INCREMENTAL: "1"
           # #349: debuginfo off -> ~10 Go par leg au lieu de ~40 Go, builds plus
