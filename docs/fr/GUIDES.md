@@ -1,6 +1,6 @@
 # Guides des fonctionnalités — testez pas à pas
 
-Chaque guide indique **où se trouve la fonctionnalité**, **comment la tester pas à pas** et **ce que vous devez observer**. Les captures sont générées par `ui/scripts/screenshots.mjs` (après `npm run build` dans `ui/`, lancer `node ui/scripts/screenshots.mjs` depuis la racine du dépôt) et stockées dans `docs/assets/`.
+Chaque guide indique **où se trouve la fonctionnalité**, **comment la tester pas à pas** et **ce que vous devez observer**. Les captures sont générées par `ui/scripts/screenshots.mjs` (après `npm run build` dans `ui/`, lancer `node ui/scripts/screenshots.mjs` depuis la racine du dépôt) et stockées dans `docs/assets/`. Le script capture aussi `video-first-play.webm` ; le `video-first-play.mp4` commité est sa conversion ffmpeg (servi en premier pour Safari) : `ffmpeg -i docs/assets/video-first-play.webm -an -c:v libx264 -crf 32 -movflags +faststart docs/assets/video-first-play.mp4`. Le flux de mise à jour et l'overlay « Connexion perdue » sont documentés dans [Mises à jour (stable / nightly)](howto-updates.md) ; la vidéo de première lecture est intégrée à [Installation & premier lancement](install.md).
 
 > Prérequis pour la plupart des guides : au moins une source avec de la musique lisible (voir [Sources & import/export](SOURCES.md)) et quelques pistes dans la file d'attente.
 
@@ -96,6 +96,8 @@ Chaque guide indique **où se trouve la fonctionnalité**, **comment la tester p
 
 **À observer** : les instances du groupe jouent **synchronisées au sample près** ; vous pouvez régler le volume de chaque instance indépendamment.
 
+Capture : [screenshot-multiroom.png](../assets/screenshot-multiroom.png).
+
 ## Source UPnP/DLNA
 
 **Où** : onglet **UPnP/DLNA** de la vue **Sources**.
@@ -171,3 +173,13 @@ persistés dans `config.toml` (`[settings.modules]`) et appliqués à chaud.
 API : `PUT /api/settings/modules` avec la map complète des modules
 (`{"flow": true, "automix": true, …}`) — validée, persistée, appliquée
 immédiatement ; `GET /api/settings` renvoie les toggles courants.
+
+## Plugins communautaires (UI) (#155)
+
+**Où** : la vue **Plugins** dans la barre latérale.
+
+**Test pas à pas** :
+1. Ouvrez **Plugins** — le catalogue des plugins communautaires se charge (URL du registre configurable dans les réglages).
+2. Installez ou activez un plugin, puis ouvrez **Réglages** pour vérifier que ses réglages apparaissent.
+
+**À observer** : les plugins installés sont actifs immédiatement et leurs réglages sont persistés dans `config.toml`. Capture : [screenshot-plugins.png](../assets/screenshot-plugins.png).

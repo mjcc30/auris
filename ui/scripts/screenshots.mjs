@@ -195,6 +195,89 @@ try {
     await p.waitForTimeout(900);
   });
 
+  // #392 — doc visuelle (quadrants Diátaxis) : modale d'ajout de source,
+  // Multiroom, Plugins, Réglages → Système, modale de mise à jour disponible.
+  await shot("", "sources-add-modal", async (p) => {
+    await p.locator(".sidebar .nav-item", { hasText: "Sources" }).first().click();
+    await p.waitForTimeout(700);
+    await p.locator("button.btn", { hasText: "Ajouter une source" }).first().click();
+    await p.waitForTimeout(600);
+  });
+
+  await shot("", "multiroom", async (p) => {
+    await p.locator(".sidebar .nav-item", { hasText: "Multiroom" }).first().click();
+    await p.waitForTimeout(900);
+  });
+
+  await shot("", "plugins", async (p) => {
+    await p.locator(".sidebar .nav-item", { hasText: "Plugins" }).first().click();
+    await p.waitForTimeout(900);
+  });
+
+  await shot("", "settings-system", async (p) => {
+    await p.locator(".sidebar .nav-item", { hasText: "Réglages" }).first().click();
+    await p.waitForTimeout(700);
+    await p.locator(".set-group", { hasText: "Système" }).locator(".set-group-head").first().click();
+    await p.waitForTimeout(700);
+  });
+
+  // #392 — mise à jour disponible (mock __test/set-update) : modale avec
+  // changelog + bouton vert, puis badge vert sur la ligne Système.
+  const pUpd = await browser.newPage({ viewport: { width: 1600, height: 900 } });
+  await pUpd.request.post(`http://127.0.0.1:${PROXY_PORT}/api/__test/set-update`, {
+    data: {
+      update: {
+        current_version: "0.9.0",
+        latest_version: "nightly-7fef8411",
+        update_available: true,
+        release_url: "https://github.com/mjcc30/auris/releases/tag/nightly",
+        checked_at: 1767000000,
+        channel: "nightly",
+        error: null,
+        notes: "- badge vert « v… disponible » sur la ligne Système\n- changelog de la release dans la modale\n- barre de progression + « N\u2019éteignez pas l\u2019appareil »\n- overlay « Connexion perdue » avec reconnexion auto"
+      },
+    },
+  });
+  await pUpd.goto(`http://127.0.0.1:${PROXY_PORT}/`, { waitUntil: "networkidle" });
+  await pUpd.waitForTimeout(800);
+  await pUpd.locator(".sidebar .nav-item", { hasText: "Réglages" }).first().click();
+  await pUpd.waitForTimeout(700);
+  await pUpd.locator(".set-group", { hasText: "Système" }).locator(".set-group-head").first().click();
+  await pUpd.waitForTimeout(600);
+  await pUpd.locator(".set-row", { hasText: "Mise à jour" }).getByRole("button", { name: "Vérifier les mises à jour" }).click();
+  await pUpd.waitForTimeout(1000);
+  await pUpd.screenshot({ path: `${OUT}/screenshot-update-modal.png` });
+  console.log("capture update-modal");
+  const closeBtn = pUpd.locator(".modal-bg .modal").locator(".btn.ghost", { hasText: "Fermer" });
+  if (await closeBtn.count()) await closeBtn.click();
+  await pUpd.waitForTimeout(400);
+  await pUpd.screenshot({ path: `${OUT}/screenshot-update-badge.png` });
+  console.log("capture update-badge");
+  await pUpd.close();
+
+  // #392 — mini-vidéo du premier lancement : Parcourir → source → « Tout lire ».
+  const vctx = await browser.newContext({
+    viewport: { width: 1280, height: 720 },
+    recordVideo: { dir: `${OUT}/video-tmp`, size: { width: 1280, height: 720 } },
+  });
+  const pv = await vctx.newPage();
+  await pv.goto(`http://127.0.0.1:${PROXY_PORT}/`, { waitUntil: "networkidle" });
+  await pv.waitForTimeout(1500);
+  await pv.locator(".sidebar .nav-item", { hasText: "Parcourir" }).first().click();
+  await pv.waitForTimeout(700);
+  await pv.locator(".sidebar .src-item", { hasText: "musique" }).first().click();
+  await pv.waitForTimeout(1000);
+  await pv.locator("button.btn.ghost.sm", { hasText: "Tout lire" }).first().click();
+  await pv.waitForTimeout(5000);
+  await pv.locator(".playerbar .pp, .player .pp, button[title*='Lecture'], button[title*='Pause']").first().click().catch(() => {});
+  await pv.waitForTimeout(1500);
+  await vctx.close();
+  const fs = await import("node:fs");
+  const tmpVid = fs.readdirSync(`${OUT}/video-tmp`).find((f) => f.endsWith(".webm"));
+  if (tmpVid) fs.renameSync(`${OUT}/video-tmp/${tmpVid}`, `${OUT}/video-first-play.webm`);
+  fs.rmSync(`${OUT}/video-tmp`, { recursive: true, force: true });
+  console.log("vidéo ->", `${OUT}/video-first-play.webm`);
+
   console.log("captures OK ->", OUT);
 } finally {
   await browser.close();

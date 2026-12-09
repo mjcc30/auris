@@ -2,15 +2,43 @@
 
 > **Release channel (#285):** until v1.0.0, the only published release is the rolling **`nightly`** prerelease (rebuilt every night from `main`). Stable packages (.deb/.rpm/.flatpak/disk images) will be published again with v1.0.0.
 
-## First launch — 3 steps
+## First launch — 3 steps (tutorial)
 
-Whatever the install method, the first launch is the same:
+Whatever the install method, the first launch is the same. Each step shows
+**what to do** and **what you should see**.
 
-1. **Add a source** — web UI → Settings → Sources → your NAS (SMB), a local
-   folder, or a streaming service.
-2. **Scan** — press « Scan source »; the library fills itself (empty library on
-   first launch is normal — it is what step 1 + 2 fix).
-3. **Play** — open Browse, pick a track, press play.
+### Step 1 — add a source
+
+Web UI → **Sources** → button **« Ajouter une source »**: a modal opens with one
+tab per source type (local folder, USB, NAS SMB/CIFS, radio, YouTube…).
+
+![Add-source modal](../assets/screenshot-sources-add-modal.png)
+
+Fill the tab matching your setup (NAS IP + share + credentials, or a local
+path), then click **Add source**. The source appears in the sidebar under
+**Vos sources** with a health dot (green = reachable).
+
+![Sources view](../assets/screenshot-sources.png)
+
+### Step 2 — scan
+
+In the **Sources** view, press **« Scanner la source »**. The library fills in
+the background — an empty library on first launch is normal; steps 1 + 2 fix it.
+
+### Step 3 — play
+
+Open **Browse**, click your source, pick an album or a track, press play (or
+**« Tout lire »**). The player bar at the bottom shows the current track, the
+real format badge (e.g. `FLAC · 44.1K · 16B · 2CH`) and the signal path.
+
+![Browsing a source](../assets/screenshot-browse.png)
+
+First play, recorded end to end (demo data):
+
+<video controls muted playsinline width="100%">
+  <source src="../assets/video-first-play.mp4" type="video/mp4">
+  <source src="../assets/video-first-play.webm" type="video/webm">
+</video>
 
 ## Docker (recommended for a server / NAS)
 
@@ -259,9 +287,12 @@ capture_device = "camilladsp"    # virtual loopback created by CamillaDSP
 
 ## CLI commands
 
+The full reference — with real captured output (`--help`, startup log,
+`version`, `audio-devices`) — is on the [CLI reference](cli.md) page:
+
 ```bash
-auris serve [--port 3000] [--host 0.0.0.0] [--data-dir ...] [--device "DAC"]
-auris audio-devices     # list detected DACs
-auris update            # check + apply an update
-auris version
+auris serve --port 3000   # web UI + player (default command)
+auris version             # version + build info
+auris audio-devices       # list detected DACs
+auris update              # check + apply an update — see [Updates](howto-updates.md)
 ```
