@@ -35,21 +35,75 @@ umount_quiet() {
 
 resolve_version() {
   if [ "$VERSION" = "latest" ]; then
+    # #285/#394 : avant la v1.0.0 seule la prerelease `nightly` est publiée et
+    # /releases/latest renvoie 404 (il ignore les prereleases) -> repli sur le tag nightly.
     VERSION="$(curl -fsSL -H 'User-Agent: auris-image' \
-      "https://api.github.com/repos/$REPO/releases/latest" \
-      | grep -o '"tag_name":[[:space:]]*"[^"]*"' | head -1 | cut -d'"' -f4)"
-    [ -n "$VERSION" ] || die "version introuvable"
+      "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null \
+      | grep -o '"tag_name":[[:space:]]*"[^"]*"' | head -1 | cut -d'"' -f4 || true)"
+    if [ -z "$VERSION" ]; then
+      VERSION="$(curl -fsSL -H 'User-Agent: auris-image' \
+        "https://api.github.com/repos/$REPO/releases/tags/nightly" \
+        | grep -o '"tag_name":[[:space:]]*"[^"]*"' | head -1 | cut -d'"' -f4)"
+    fi
+    [ -n "$VERSION" ] || die "version introuvable (ni /releases/latest ni le tag nightly)"
   fi
   log "release: $VERSION"
 }
 
-download_deb() { # $1=arch (amd64|arm64) -> chemin local
+download_deb() { # $1=arch (amd64|arm64) -> chemin local du .deb ; return 1 si la release n'en a pas (nightly)
   local arch="$1"
   local f="$WORK/auris_${VERSION#v}-1_$arch.deb"
-  curl -fsSL -H 'User-Agent: auris-image' -o "$f" \
-    "https://github.com/$REPO/releases/download/$VERSION/auris_${VERSION#v}-1_$arch.deb" \
-    || die "téléchargement du .deb $arch échoué (release $VERSION)"
-  echo "$f"
+  if curl -fsSL -H 'User-Agent: auris-image' -o "$f" \
+      "https://github.com/$REPO/releases/download/$VERSION/auris_${VERSION#v}-1_$arch.deb"; then
+    echo "$f"
+  else
+    rm -f "$f"
+    return 1
+  fi
+}
+
+download_bin() { # $1=target triple -> chemin du binaire extrait du tar.gz (release sans .deb, ex. nightly)
+  local triple="$1"
+  local tgz="$WORK/auris-$triple.tar.gz"
+  curl -fsSL -H 'User-Agent: auris-image' -o "$tgz" \
+    "https://github.com/$REPO/releases/download/$VERSION/auris-$triple.tar.gz" \
+    || die "téléchargement du tar.gz $triple échoué (release $VERSION)"
+  local sum
+  sum="$(curl -fsSL -H 'User-Agent: auris-image' \
+    "https://github.com/$REPO/releases/download/$VERSION/checksums-$triple.txt" \
+    | grep -F "auris-$triple.tar.gz" | head -1 | awk '{print $1}')"
+  [ -n "$sum" ] || die "checksum introuvable pour auris-$triple.tar.gz (release $VERSION)"
+  echo "$sum  $tgz" | sha256sum -c - >/dev/null || die "sha256 invalide: $tgz"
+  mkdir -p "$WORK/bin"
+  tar -xzf "$tgz" -C "$WORK/bin"
+  local bin
+  # le tar.gz de la release ne conserve pas le bit x -> install -m 0755 le rétablit
+  bin="$(find "$WORK/bin" -type f -name auris -print -quit)"
+  [ -n "$bin" ] || die "binaire auris introuvable dans $tgz"
+  echo "$bin"
+}
+
+write_unit() { # $1 = chemin du fichier unité systemd à écrire (contenu = packaging/rpm/auris.service)
+  cat > "$1" <<'UNIT'
+[Unit]
+Description=Auris — lecteur audiophile (style Volumio)
+Documentation=https://auris.audio
+After=network-online.target sound.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=auris
+Group=auris
+ExecStart=/usr/local/bin/auris serve --data-dir /var/lib/auris
+Restart=on-failure
+RestartSec=5
+AmbientCapabilities=CAP_SYS_NICE
+Nice=-10
+
+[Install]
+WantedBy=multi-user.target
+UNIT
 }
 
 write_default_config() { # $1=chroot prefix
@@ -100,8 +154,15 @@ build_pc() {
   mount --bind /proc "$WORK/mnt/proc"
   mount --bind /sys "$WORK/mnt/sys"
 
-  local deb; deb="$(download_deb amd64)"
-  cp "$deb" "$WORK/mnt/tmp/auris.deb"
+  if deb="$(download_deb amd64)"; then
+    cp "$deb" "$WORK/mnt/tmp/auris.deb"
+  else
+    # Release sans .deb (nightly : binaires seuls) -> binaire + unité systemd posés à la main.
+    log "pas de .deb dans la release $VERSION -> fallback tar.gz x86_64"
+    mkdir -p "$WORK/mnt/usr/local/bin" "$WORK/mnt/etc/systemd/system"
+    install -m 0755 "$(download_bin x86_64-unknown-linux-gnu)" "$WORK/mnt/usr/local/bin/auris"
+    write_unit "$WORK/mnt/etc/systemd/system/auris.service"
+  fi
   chroot "$WORK/mnt" /bin/bash -e <<'CHROOT'
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -qq
@@ -110,8 +171,7 @@ build_pc() {
       grub-pc-bin grub2-common linux-image-amd64 openssh-server \
       systemd systemd-sysv dbus udev \
       locales sudo curl
-    dpkg -i /tmp/auris.deb || apt-get -f install -y -qq
-    rm -f /tmp/auris.deb
+    if [ -f /tmp/auris.deb ]; then dpkg -i /tmp/auris.deb || apt-get -f install -y -qq; rm -f /tmp/auris.deb; fi
     useradd --system --home /var/lib/auris --shell /usr/sbin/nologin auris 2>/dev/null || true
     systemctl enable auris.service || true
     # SSH actif pour l'admin ; root login désactivé (mot de passe par défaut Pi-style non requis ici).
@@ -193,9 +253,16 @@ build_rpi() {
   mkdir -p "$WORK/mnt/boot/firmware"
   mount "${map}p1" "$WORK/mnt/boot/firmware"  # partition boot FAT
 
-  local deb; deb="$(download_deb arm64)"
-  log "extraction du .deb arm64 dans l'image (dpkg-deb -x, sans postinst)…"
-  dpkg-deb -x "$deb" "$WORK/mnt"
+  if deb="$(download_deb arm64)"; then
+    log "extraction du .deb arm64 dans l'image (dpkg-deb -x, sans postinst)…"
+    dpkg-deb -x "$deb" "$WORK/mnt"
+  else
+    # Release sans .deb (nightly : binaires seuls) -> binaire + unité systemd posés à la main.
+    log "pas de .deb dans la release $VERSION -> fallback tar.gz aarch64"
+    mkdir -p "$WORK/mnt/usr/local/bin" "$WORK/mnt/etc/systemd/system"
+    install -m 0755 "$(download_bin aarch64-unknown-linux-gnu)" "$WORK/mnt/usr/local/bin/auris"
+    write_unit "$WORK/mnt/etc/systemd/system/auris.service"
+  fi
 
   # Utilisateur système auris (uid/gid 999, comme sur Debian/RPi OS)
   grep -q '^auris:' "$WORK/mnt/etc/passwd" || echo 'auris:x:999:999:Auris:/var/lib/auris:/usr/sbin/nologin' >> "$WORK/mnt/etc/passwd"
