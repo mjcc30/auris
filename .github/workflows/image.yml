@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Tag de la release à embarquer (ex: v0.8.0, ou latest)"
+        description: "Tag de la release à embarquer (ex: v0.8.0 ; latest = release stable, repli tag nightly avant la v1.0.0 — #394)"
         required: true
         default: "latest"
   schedule:
@@ -47,9 +47,20 @@ jobs:
         run: |
           v="${INPUT_VERSION:-latest}"
           if [ "$v" = "latest" ]; then
+            # #285/#394 : avant la v1.0.0 seule la prerelease `nightly` existe et
+            # /releases/latest renvoie 404 (il ignore les prereleases) -> repli sur le tag nightly.
             v="$(curl -fsSL -H 'User-Agent: auris-image' \
-              https://api.github.com/repos/mjcc30/auris/releases/latest \
-              | grep -o '"tag_name":[[:space:]]*"[^"]*"' | head -1 | cut -d'"' -f4)"
+              https://api.github.com/repos/mjcc30/auris/releases/latest 2>/dev/null \
+              | grep -o '"tag_name":[[:space:]]*"[^"]*"' | head -1 | cut -d'"' -f4 || true)"
+            if [ -z "$v" ]; then
+              v="$(curl -fsSL -H 'User-Agent: auris-image' \
+                https://api.github.com/repos/mjcc30/auris/releases/tags/nightly \
+                | grep -o '"tag_name":[[:space:]]*"[^"]*"' | head -1 | cut -d'"' -f4)"
+            fi
+          fi
+          if [ -z "$v" ]; then
+            echo "::error::aucune release trouvée (ni /releases/latest ni le tag nightly)"
+            exit 1
           fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
       - name: construit l'image
