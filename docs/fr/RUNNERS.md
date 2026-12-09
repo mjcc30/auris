@@ -50,7 +50,7 @@ systemctl status auris-runner@1
 - Un mutant en boucle infinie ne peut pas OOM la machine hôte : le step pose
   `ulimit -d 6291456` (6 Go).
 - Le /tmp de WSL est un tmpfs de 23 Go, trop juste pour 4 builds debug en
-  parallèle : le job pose `TMPDIR=/home/mjcc/auris-mutants-tmp` (ext4 natif de
+  parallèle : le job pose `TMPDIR=$HOME/auris-mutants-tmp` (ext4 natif de
   la VM WSL — /mnt/c en DrvFs serait bien trop lent pour les petits fichiers
   de rustc).
 - Un shard debug fait ~40 Go, 4 legs en parallèle ~160 Go : un timer systemd

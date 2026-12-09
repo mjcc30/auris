@@ -34,7 +34,7 @@ echo "actions-runner $RUNNER_VERSION -> $AGENTS_DIR x$COUNT"
 # TMPDIR disque pour cargo-mutants : /tmp de WSL est un tmpfs trop petit
 # pour 4 legs de build debug en parallele (mutants.yml, job `scoped`).
 # Disque ext4 natif de la VM WSL, pas /mnt/c (DrvFs lent sur les petits fichiers).
-mkdir -p /home/mjcc/auris-mutants-tmp
+mkdir -p "$HOME/auris-mutants-tmp"
 
 # Purge toutes les 15 min des répertoires cargo-mutants laissés par des legs
 # terminés. Deux familles de répertoires dans auris-mutants-tmp :
@@ -47,7 +47,7 @@ cat > /usr/local/bin/auris-mutants-purge.sh <<'EOS'
 if pgrep -f "cargo-mutants mutants" > /dev/null 2>&1; then
   exit 0
 fi
-find /home/mjcc/auris-mutants-tmp -maxdepth 1 \( -name 'cargo-mutants-*' -o -name 'auris-*' \) -mmin +180 -exec rm -rf {} +
+find "$HOME/auris-mutants-tmp" -maxdepth 1 \( -name 'cargo-mutants-*' -o -name 'auris-*' \) -mmin +180 -exec rm -rf {} +
 EOS
 chmod 755 /usr/local/bin/auris-mutants-purge.sh
 cat > /etc/systemd/system/auris-mutants-purge.service <<'EOS'

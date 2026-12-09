@@ -34,3 +34,4 @@ __pycache__/
 *.pyc
 # sortie mkdocs locale
 site/
+tmp/

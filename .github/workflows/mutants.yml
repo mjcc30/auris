@@ -170,7 +170,7 @@ jobs:
           fetch-depth: 0
       - uses: swatinem/rust-cache@v2
       # #407: les 4 agents du pool auris-pc partagent le meme HOME WSL
-      # (/home/mjcc). dtolnay/rust-toolchain relance sh.rustup.rs a chaque leg
+      # ($HOME). dtolnay/rust-toolchain relance sh.rustup.rs a chaque leg
       # (le PATH du runner ne contient pas ~/.cargo/bin au moment du check) et
       # rustup re-extrait la toolchain : rustc/cargo disparaissent ("No such
       # file or directory") au milieu du build d'un autre leg. Setup idempotent
@@ -180,9 +180,9 @@ jobs:
         run: |
           set -e
           export CHANNEL=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml | head -1)
-          flock /home/mjcc/auris-rustup.lock bash -c '
+          flock "$HOME/auris-rustup.lock" bash -c '
             set -e
-            export CARGO_HOME=/home/mjcc/.cargo RUSTUP_HOME=/home/mjcc/.rustup
+            export CARGO_HOME="$HOME/.cargo" RUSTUP_HOME="$HOME/.rustup"
             export PATH="$CARGO_HOME/bin:$PATH"
             if ! command -v rustup >/dev/null 2>&1; then
               curl --proto "=https" --tlsv1.2 --retry 10 --retry-connrefused --location --silent --show-error --fail https://sh.rustup.rs | sh -s -- --default-toolchain none -y
@@ -191,11 +191,11 @@ jobs:
               rustup toolchain install "$CHANNEL" --profile minimal
               rustup component add rustfmt clippy --toolchain "$CHANNEL"
             fi
-            if ! cargo-mutants --version 2>/dev/null | grep -q "^cargo-mutants 27.1.0$"; then
+            if ! cargo-mutants --version 2>/dev/null | grep -q "cargo-mutants 27.1.0"; then
               cargo install cargo-mutants --version 27.1.0 --locked
             fi
           '
-          echo "/home/mjcc/.cargo/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       # 4 legs tournent en parallele sur le meme hote WSL : apt se verrouille
       # mal (/var/lib/apt/lists/lock) si deux apt-get se croisent. On ne lance
       # apt que si un paquet manque, et serialise avec flock.
@@ -219,7 +219,7 @@ jobs:
       # tournent en parallele, un rm -rf global supprimerait le target des autres.
       - name: TMPDIR disque pour cargo-mutants
         run: |
-          mkdir -p /home/mjcc/auris-mutants-tmp
+          mkdir -p "$HOME/auris-mutants-tmp"
           # PAS de purge inline ici : un leg qui demarre supprimerait le tmp
           # d'un autre leg actif (> 60/180 min, fuser non recursif) ->
           # "does not exist, refusing to create it" (#353). Le nettoyage est
@@ -227,7 +227,7 @@ jobs:
           df -h /home | tail -1
       - name: cargo mutants
         env:
-          TMPDIR: /home/mjcc/auris-mutants-tmp
+          TMPDIR: ${{ env.HOME }}/auris-mutants-tmp
           # rust-cache exporte CARGO_INCREMENTAL=0 : on force 1 au niveau step
           CARGO_INCREMENTAL: "1"
           # #349: debuginfo off -> ~10 Go par leg au lieu de ~40 Go, builds plus
