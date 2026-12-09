@@ -460,6 +460,24 @@ impl Updater {
         Ok(())
     }
 
+    /// Actionable hint when `sudo -n <helper>` fails because the NOPASSWD sudoers
+    /// rule is missing or the helper is not installed (#419). Pure: unit-tested.
+    fn sudo_hint(stderr: &str) -> Option<String> {
+        let s = stderr.to_lowercase();
+        let sudo_blocked = s.contains("password is required")
+            || s.contains("no tty present")
+            || s.contains("lecture du mot de passe");
+        let helper_missing = s.contains("command not found") && s.contains("auris-self-install");
+        if sudo_blocked || helper_missing {
+            Some(format!(
+                "install the sudoers rule \"<user> ALL=(root) NOPASSWD: {h}\" into /etc/sudoers.d/auris-self-install (see docs/PACKAGING.md), or run the auris service as root",
+                h = Self::SELF_INSTALL_HELPER
+            ))
+        } else {
+            None
+        }
+    }
+
     /// Runs the privileged helper (`sudo -n`) to install `artifact` over `target`.
     fn self_install(artifact: &std::path::Path, target: &std::path::Path) -> Result<()> {
         let argv = Self::self_install_argv(artifact, target);
@@ -469,8 +487,11 @@ impl Updater {
             .context("lancement du helper privilegie")?;
         anyhow::ensure!(
             out.status.success(),
-            "helper privilegie en echec: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
+            "helper privilegie en echec: {}{}",
+            String::from_utf8_lossy(&out.stderr).trim(),
+            Self::sudo_hint(&String::from_utf8_lossy(&out.stderr))
+                .map(|h| format!(" — {h}"))
+                .unwrap_or_default()
         );
         tracing::info!("binaire installe via {}", Self::SELF_INSTALL_HELPER);
         Ok(())
@@ -493,8 +514,11 @@ impl Updater {
         };
         anyhow::ensure!(
             out.status.success(),
-            "redemarrage en echec: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
+            "redemarrage en echec: {}{}",
+            String::from_utf8_lossy(&out.stderr).trim(),
+            Self::sudo_hint(&String::from_utf8_lossy(&out.stderr))
+                .map(|h| format!(" — {h}"))
+                .unwrap_or_default()
         );
         Ok(format!("service {service} redemarre"))
     }
@@ -527,6 +551,33 @@ impl Updater {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sudo_hint_password_required_419() {
+        // #419: sudo -n without a NOPASSWD sudoers rule -> actionable hint
+        let h = Updater::sudo_hint("sudo: a password is required").unwrap();
+        assert!(h.contains("NOPASSWD"), "{h}");
+        assert!(h.contains(Updater::SELF_INSTALL_HELPER), "{h}");
+        assert!(h.contains("/etc/sudoers.d/"), "{h}");
+        let h =
+            Updater::sudo_hint("sudo: no tty present and no askpass program specified").unwrap();
+        assert!(h.contains("NOPASSWD"), "{h}");
+    }
+
+    #[test]
+    fn sudo_hint_helper_missing_419() {
+        // helper not installed: sudo reports "command not found"
+        let h = Updater::sudo_hint("sudo: /usr/local/sbin/auris-self-install: command not found")
+            .unwrap();
+        assert!(h.contains("auris-self-install"), "{h}");
+        assert!(h.contains("PACKAGING"), "{h}");
+    }
+
+    #[test]
+    fn sudo_hint_other_errors_untouched() {
+        assert!(Updater::sudo_hint("helper privilegie en echec: permission denied").is_none());
+        assert!(Updater::sudo_hint("").is_none());
+    }
 
     #[test]
     fn channel_parse() {
