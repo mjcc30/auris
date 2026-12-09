@@ -627,6 +627,9 @@ impl Updater {
 
     /// Verifie en arriere-plan toutes les 6 h (si auto_check).
     pub fn spawn_background_check(self: &Arc<Self>) {
+        // #422: we are running, so the last self-update succeeded — drop the
+        // previous binary backup next to the executable (cross-platform).
+        Self::cleanup_old_binary();
         if !self.config.auto_check {
             return;
         }
