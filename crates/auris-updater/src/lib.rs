@@ -50,6 +50,9 @@ pub struct UpdaterConfig {
     pub channel: UpdateChannel,
     /// Build Unix (secondes) du binaire courant — comparaison du canal nightly.
     pub build_unix: i64,
+    /// Git describe of the current binary (AURIS_GIT_DESCRIBE, may end in
+    /// `-dirty`) — nightly commit-sha comparison (#380).
+    pub current_git: String,
 }
 
 impl Default for UpdaterConfig {
@@ -62,6 +65,7 @@ impl Default for UpdaterConfig {
             auto_check: true,
             channel: UpdateChannel::Nightly,
             build_unix: 0,
+            current_git: String::new(),
         }
     }
 }
@@ -190,12 +194,60 @@ impl Updater {
         }
     }
 
+    /// Changelog of a release (#380): the release body without the
+    /// `commit: <sha>` line used by nightly labels; None when empty.
+    /// Pure function so it can be unit-tested without network.
+    pub fn release_notes(body: Option<&str>) -> Option<String> {
+        let cleaned = body
+            .unwrap_or("")
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("commit:"))
+            .collect::<Vec<_>>()
+            .join(
+                "
+",
+            )
+            .trim()
+            .to_string();
+        if cleaned.is_empty() {
+            None
+        } else {
+            Some(cleaned)
+        }
+    }
+
     fn nightly_published_unix(rel: &serde_json::Value) -> i64 {
         rel["published_at"]
             .as_str()
             .or_else(|| rel["updated_at"].as_str())
             .and_then(parse_iso8601)
             .unwrap_or(0)
+    }
+
+    /// Nightly channel availability (#380): true when the rolling release was
+    /// published after the current build, OR when the label's commit sha8
+    /// (`nightly-<sha8>`) differs from the current binary's git sha (a `-dirty`
+    /// suffix is ignored). Pure function so it can be unit-tested without network.
+    pub fn nightly_update_available(
+        published_unix: i64,
+        build_unix: i64,
+        label: &str,
+        current_git: &str,
+    ) -> bool {
+        if published_unix > 0 && published_unix > build_unix {
+            return true;
+        }
+        // `git describe --always` may abbreviate to 7 chars: compare on the common prefix.
+        let label_sha = label
+            .strip_prefix("nightly-")
+            .map(|s| s.get(..8).unwrap_or(s));
+        let cur_raw = current_git.split('-').next().unwrap_or("");
+        let cur_sha = if cur_raw.is_empty() {
+            None
+        } else {
+            Some(cur_raw.get(..8).unwrap_or(cur_raw))
+        };
+        matches!((label_sha, cur_sha), (Some(l), Some(c)) if l != c)
     }
 
     /// Interroge GitHub: une mise a jour est-elle disponible ?
@@ -216,6 +268,7 @@ impl Updater {
             .latest()
             .map(|r| r.version().to_string())
             .unwrap_or_default();
+        let notes = latest.latest().and_then(|r| Self::release_notes(r.body()));
         let cur = self.config.current_version.clone();
         let available = semver::Version::parse(latest_version.trim_start_matches('v'))
             .ok()
@@ -230,23 +283,33 @@ impl Updater {
             checked_at: chrono::Utc::now().timestamp(),
             channel: self.channel().as_str().to_string(),
             error: None,
+            notes,
         })
     }
 
     /// Canal nightly (#201) : dispo si la release `nightly` a ete publiee apres le
-    /// build courant (le tag roulant n'est pas comparable en semver).
+    /// build courant, ou si son commit (sha8 du label) differe du binaire courant
+    /// (#380: a local "dirty" build newer than the published release must still
+    /// offer the update).
     fn check_nightly(&self) -> Result<UpdateInfo> {
         let rel = self.fetch_nightly_release()?;
         let published_unix = Self::nightly_published_unix(&rel);
-        let available = published_unix > 0 && published_unix > self.config.build_unix;
+        let label = Self::nightly_label(&rel);
+        let available = Self::nightly_update_available(
+            published_unix,
+            self.config.build_unix,
+            &label,
+            &self.config.current_git,
+        );
         Ok(UpdateInfo {
             current_version: self.config.current_version.clone(),
-            latest_version: Self::nightly_label(&rel),
+            latest_version: label,
             update_available: available,
             release_url: Some(self.release_tag_url("nightly")),
             checked_at: chrono::Utc::now().timestamp(),
             channel: self.channel().as_str().to_string(),
             error: None,
+            notes: Self::release_notes(rel["body"].as_str()),
         })
     }
 
@@ -283,6 +346,7 @@ impl Updater {
             checked_at: chrono::Utc::now().timestamp(),
             channel: self.channel().as_str().to_string(),
             error: None,
+            notes: None,
         })
     }
 
@@ -340,6 +404,7 @@ impl Updater {
             checked_at: chrono::Utc::now().timestamp(),
             channel: self.channel().as_str().to_string(),
             error: None,
+            notes: None,
         })
     }
 

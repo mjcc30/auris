@@ -724,6 +724,8 @@ export interface UpdateInfo {
   channel?: string;
   /** Message d'erreur de la dernière vérification, si elle a échoué (#309). */
   error?: string | null;
+  /** Notes de version (changelog) de la dernière release, si publiées (#380). */
+  notes?: string | null;
 }
 
 /** Réponse de POST /api/system/update (#199). */

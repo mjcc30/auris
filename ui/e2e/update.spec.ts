@@ -51,4 +51,93 @@ test.describe("Mise à jour depuis les réglages (#309)", () => {
     await sel.selectOption("nightly");
     await expect(update.locator(".set-desc")).toContainText("canal nightly");
   });
+
+  // #380 : la modale récapitule le résultat même quand on est déjà à jour.
+  test("modale « à jour » : versions, canal et date de vérification", async ({ page }) => {
+    await page.request.post("/api/__test/reset");
+    await page.request.post("/api/__test/set-update", {
+      data: { update: { current_version: "0.9.0", latest_version: "0.9.0", update_available: false, release_url: null, checked_at: 1767000000, channel: "stable", error: null } },
+    });
+    await page.goto("/");
+    await openSettings(page);
+    const row = page.locator(".set-row", { hasText: "Mise à jour" });
+    await row.getByRole("button", { name: "Vérifier les mises à jour" }).click();
+    const modal = page.locator(".modal-bg .modal", { hasText: "Mise à jour Auris" });
+    await expect(modal).toBeVisible();
+    await expect(modal).toContainText("Déjà à jour");
+    await expect(modal).toContainText("v0.9.0");
+    await expect(modal).toContainText("canal stable");
+    // pas de bouton « Mettre à jour » quand on est à jour
+    await expect(modal.getByRole("button", { name: "Mettre à jour" })).toHaveCount(0);
+    await modal.locator(".btn.ghost", { hasText: "Fermer" }).click();
+    await expect(modal).toHaveCount(0);
+  });
+
+  // #380 : mise à jour disponible -> modale + bouton vert « Mettre à jour » ->
+  // install -> confirmation « Voulez-vous redémarrer ? » [Plus tard] garde le
+  // bouton « Redémarrer Auris » dans la ligne.
+  test("mise à jour disponible : modale, bouton vert, install, confirmation de redémarrage", async ({ page }) => {
+    await page.request.post("/api/__test/reset");
+    await page.request.post("/api/__test/set-update", {
+      data: { update: { current_version: "0.9.0", latest_version: "nightly-7fef8411", update_available: true, release_url: "https://github.com/mjcc30/auris/releases/tag/nightly", checked_at: 1767000000, channel: "nightly", error: null, notes: "- fix cover url (changelog test)" } },
+    });
+    await page.goto("/");
+    await openSettings(page);
+    const row = page.locator(".set-row", { hasText: "Mise à jour" });
+    await row.getByRole("button", { name: "Vérifier les mises à jour" }).click();
+    const modal = page.locator(".modal-bg .modal", { hasText: "Mise à jour Auris" });
+    await expect(modal).toContainText("Mise à jour disponible");
+    await expect(modal).toContainText("nightly-7fef8411");
+    // badge vert « v… disponible » sur la ligne Système (#380, façon Volumio)
+    await expect(page.locator(".set-group", { hasText: "Système" }).locator(".upd-badge")).toHaveText("vnightly-7fef8411 disponible");
+    // changelog de la release dans la modale
+    await expect(modal.locator(".upd-notes")).toContainText("Notes de version");
+    await expect(modal.locator(".upd-notes")).toContainText("fix cover url");
+    const maj = modal.getByRole("button", { name: "Mettre à jour" });
+    await expect(maj).toBeVisible();
+    // bouton principal (accent/vert), pas un bouton ghost
+    await expect(maj).not.toHaveClass(/ghost/);
+    await maj.click();
+    // install simulée par le mock -> modale demande le redémarrage
+    await expect(modal).toContainText("Voulez-vous redémarrer Auris maintenant ?");
+    await modal.getByRole("button", { name: "Plus tard" }).click();
+    await expect(modal).toHaveCount(0);
+    // « Plus tard » garde « Redémarrer Auris » dans la ligne
+    const restart = row.getByRole("button", { name: "Redémarrer Auris" });
+    await expect(restart).toBeVisible();
+    await restart.click();
+    await expect(page.locator(".toast")).toContainText("redémarré");
+  });
+
+  // #380 : « Actualiser » de la ligne Version relance aussi la vérification.
+  test("« Actualiser » (ligne Version) ouvre la modale de mise à jour", async ({ page }) => {
+    await page.request.post("/api/__test/reset");
+    await page.request.post("/api/__test/set-update", {
+      data: { update: { current_version: "0.9.0", latest_version: "0.9.0", update_available: false, release_url: null, checked_at: 1767000000, channel: "stable", error: null } },
+    });
+    await page.goto("/");
+    await openSettings(page);
+    const versionRow = page.locator(".set-row", { hasText: "Version" }).first();
+    await versionRow.getByRole("button", { name: "Actualiser" }).click();
+    const modal = page.locator(".modal-bg .modal", { hasText: "Mise à jour Auris" });
+    await expect(modal).toBeVisible();
+    await expect(modal).toContainText("Déjà à jour");
+  });
+
+  // #380 : erreur de check -> modale avec message clair + « Réessayer ».
+  test("erreur de vérification : modale avec « Réessayer »", async ({ page }) => {
+    await page.request.post("/api/__test/reset");
+    await page.request.post("/api/__test/set-update", {
+      data: { update: { current_version: "0.9.0", latest_version: "", update_available: false, release_url: null, checked_at: 0, channel: "stable", error: "boom réseau" } },
+    });
+    await page.goto("/");
+    await openSettings(page);
+    const row = page.locator(".set-row", { hasText: "Mise à jour" });
+    await row.getByRole("button", { name: "Vérifier les mises à jour" }).click();
+    const modal = page.locator(".modal-bg .modal", { hasText: "Mise à jour Auris" });
+    await expect(modal).toContainText("Vérification impossible");
+    await expect(modal).toContainText("boom réseau");
+    await expect(modal.getByRole("button", { name: "Réessayer" })).toBeVisible();
+  });
+
 });

@@ -864,6 +864,10 @@ pub struct UpdateInfo {
     /// it instead of rendering an empty version as "vundefined".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// Release notes (changelog) of the latest release, when published (#380):
+    /// shown in the update modal so the user sees what the update brings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notes: Option<String>,
 }
 
 fn default_channel() -> String {
@@ -886,6 +890,7 @@ impl UpdateInfo {
             checked_at: chrono::Utc::now().timestamp(),
             channel: channel.into(),
             error: Some(error.into()),
+            notes: None,
         }
     }
 }
