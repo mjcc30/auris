@@ -3012,12 +3012,12 @@ body{{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:
 .card{{background:#161616;border:1px solid #262626;border-radius:16px;padding:32px;max-width:520px;width:92%;box-shadow:0 12px 40px rgba(0,0,0,.5)}}
 .cover{{width:100%;border-radius:12px;margin-bottom:16px}}
 h1{{font-size:22px;margin:0 0 4px}}
-.kind{{color:#1ED760;font-size:12px;text-transform:uppercase;letter-spacing:.12em;margin-bottom:16px}}
+.kind{{color:#D4AF37;font-size:12px;text-transform:uppercase;letter-spacing:.12em;margin-bottom:16px}}
 audio{{width:100%;margin:8px 0 16px}}
 ol.tracks{{margin:0;padding-left:0;list-style:none;max-height:300px;overflow:auto}}
 ol.tracks li{{margin:2px 0}}
 ol.tracks button{{width:100%;text-align:left;background:#1f1f1f;color:#f5f5f5;border:1px solid #2a2a2a;border-radius:8px;padding:10px 12px;cursor:pointer;font-size:14px}}
-ol.tracks button:hover{{border-color:#1ED760}}
+ol.tracks button:hover{{border-color:#D4AF37}}
 footer{{margin-top:16px;color:#888;font-size:12px;text-align:center}}
 </style></head><body><main class=\"card\">{cover}<h1>{title}</h1><div class=\"kind\">{kind_label} partagée avec Auris</div>{player}<footer>Partagé depuis Auris — lecteur audiophile open source (AGPL-3.0)</footer></main></body></html>"
     );

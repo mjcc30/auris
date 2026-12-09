@@ -5,6 +5,14 @@ export function Icon({ name, size = 24, filled = false, className = "" }: { name
   const P: Record<string, ReactNode> = {
     home: (<><path d="M3 11l9-8 9 8" /><path d="M5 9.5V21h14V9.5" /></>),
     note: (<><path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" /></>),
+    // Brand mark: Celtic harp. Frame inherits currentColor (adapts to light/dark
+    // theme), strings use the accent (gold) so they stay visible on both themes.
+    harp: (<><path d="M5.5 3.5H7.5M6.5 3.5V20.5M4.5 20.5H13.5M6.5 4.5C10.2 2.4 13.8 7.2 19 5.2C16.5 10.6 14 15.8 11.5 20.5" />
+      <line x1={8.7} y1={4.2} x2={8.7} y2={20.5} stroke="var(--accent)" strokeWidth={1.2} />
+      <line x1={10.8} y1={4.8} x2={10.8} y2={20.5} stroke="var(--accent)" strokeWidth={1.2} />
+      <line x1={12.9} y1={5.6} x2={12.9} y2={17.6} stroke="var(--accent)" strokeWidth={1.2} />
+      <line x1={15.0} y1={6.1} x2={15.0} y2={13.2} stroke="var(--accent)" strokeWidth={1.2} />
+      <line x1={17.1} y1={5.7} x2={17.1} y2={8.8} stroke="var(--accent)" strokeWidth={1.2} /></>),
     folder: <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" />,
     queue: <path d="M4 6h16M4 12h16M4 18h10" />,
     playlist: (<><path d="M3 6h12M3 10h12M3 14h7" /><circle cx="17" cy="17" r="3" /><path d="M20 17V7l-3-1" /></>),

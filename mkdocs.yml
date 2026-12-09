@@ -36,8 +36,8 @@ theme:
     - navigation.tabs
     - navigation.sections
     - content.code.copy
-  logo: assets/logo.svg
-  favicon: assets/logo.svg
+  logo: assets/logo.png
+  favicon: assets/logo.png
 
 plugins:
   - i18n:

@@ -18,11 +18,15 @@ test.describe("Scrollbar (#207)", () => {
       return { scrollbarWidth: cs.scrollbarWidth, scrollbarColor: cs.scrollbarColor, thumbBg: thumb.backgroundColor };
     });
     expect(info.scrollbarWidth).toBe("thin");
-    // --accent par défaut #1ed760 -> rgb(30, 215, 96) ; selon plateforme Chromium
-    // sérialise en rgb(...) ou color(srgb 0.117647 0.843137 0.376471 / 0.55)
-    const rgb = "30, 215, 96";
-    const srgb = "0.117647 0.843137 0.376471";
-    expect(info.scrollbarColor).toContain(srgb);
+    // --accent par défaut #D4AF37 (or premium) -> rgb(212, 175, 55) ; selon plateforme
+    // Chromium sérialise en rgb(...) ou color(srgb 0.831373 0.686275 0.215686 / 0.55)
+    const parts = [0xd4, 0xaf, 0x37];
+    const rgb = parts.join(", ");
+    const exp = parts.map((v) => v / 255);
+    const srgb = exp.map((v) => v.toFixed(6)).join(" ");
+    const m = info.scrollbarColor.match(/srgb ([\d.]+) ([\d.]+) ([\d.]+)/);
+    expect(m).toBeTruthy();
+    m!.slice(1).forEach((v, i) => expect(Math.abs(Number(v) - exp[i])).toBeLessThan(1e-6));
     expect([`rgb(${rgb})`, `color(srgb ${srgb}`].some((f) => info.thumbBg.includes(f) || info.thumbBg.includes(rgb))).toBe(true);
   });
 

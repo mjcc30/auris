@@ -28,7 +28,7 @@ kanban avec critères d'acceptation (voir [USER_STORIES.md](USER_STORIES.md)).
 - [x] Scan des sources, index sled, métadonnées + pochettes
 - [x] Recherche plein texte (barre globale + bibliothèque) : résultats **artistes + albums + titres** ; pages albums et **artistes** (pochette, albums, tous les titres, « Tout lire »)
 - [x] Gestion des sources depuis l'UI façon Nova (cartes avec interrupteur, modale d'édition 2 colonnes, ajout par onglets local/USB/NAS/radio/HTTP) — ajout/édition (PUT)/suppression/activation, persistées dans `config.toml`
-- [x] UI conforme à la charte graphique (thème sombre `#121212`, accent `#1ED760`, icônes SVG, recherche globale en barre supérieure)
+- [x] UI conforme à la charte graphique (thème sombre `#121212`, accent `#D4AF37`, icônes SVG, recherche globale en barre supérieure)
 - [x] **Explorateur d'arborescence** dans chaque source (grille ou liste, fil d'Ariane, lecture d'un dossier entier) — **pochettes des dossiers** (`/api/browse/cover`) : `cover.jpg`/`folder.jpg` du dossier, sinon pochette embarquée du 1er fichier audio
 - [x] **Import/export**: copier fichiers/albums/dossiers d'une source à une autre (ex. NAS → clé USB), exporter en ZIP (fichier, dossier ou album)
 
