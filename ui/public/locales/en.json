@@ -599,5 +599,7 @@
   "Le token est validé auprès de Qobuz puis stocké uniquement en local (fichier 0600), jamais dans le dépôt ni dans config.toml.": "The token is validated with Qobuz then stored locally only (0600 file), never in the repo nor in config.toml.",
   "Token enregistré — compte Qobuz connecté": "Token saved — Qobuz account connected",
   "Vérification…": "Checking…",
-  "Enregistrer le token": "Save token"
+  "Enregistrer le token": "Save token",
+  "Impossible de charger l'état multiroom : {e}": "Unable to load multiroom state: {e}",
+  "Impossible de charger les plugins : {e}": "Unable to load plugins: {e}"
 }

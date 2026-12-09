@@ -25,6 +25,7 @@ export function PluginsView({
 }) {
   const [tab, setTab] = useState<Tab>("installed");
   const [plugins, setPlugins] = useState<PluginInfo[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
   const [path, setPath] = useState("");
   const [testResult, setTestResult] = useState<Record<string, string>>({});
 
@@ -37,8 +38,8 @@ export function PluginsView({
   const [installErr, setInstallErr] = useState<Record<string, string>>({});
 
   const reload = useCallback(async () => {
-    try { setPlugins(await api.plugins()); }
-    catch (e) { say(e instanceof Error ? e.message : String(e)); }
+    try { setPlugins(await api.plugins()); setErr(null); }
+    catch (e) { const m = e instanceof Error ? e.message : String(e); setErr(m); say(m); }
   }, [say]);
 
   const reloadCatalog = useCallback(async (refresh = false) => {
@@ -111,7 +112,12 @@ export function PluginsView({
             </div>
           </div>
 
-          {plugins === null && <div className="empty">{t("Chargement…")}</div>}
+          {err
+            ? (<div className="empty">
+                <p>{t("Impossible de charger les plugins : {e}", { e: err })}</p>
+                <button className="btn" onClick={reload}><Icon name="refresh" size={16} /> {t("Réessayer")}</button>
+              </div>)
+            : plugins === null && <div className="empty">{t("Chargement…")}</div>}
           {plugins?.length === 0 && <div className="empty">{t("Aucun plugin installé.")}</div>}
 
           <div className="mr-peers" style={{ flexDirection: "column", alignItems: "stretch" }}>
