@@ -174,9 +174,6 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
         current_git: env!("AURIS_GIT_DESCRIBE").into(),
     }));
     updater.spawn_background_check();
-    // #422: we are running, so the last self-update succeeded — drop the
-    // previous binary backup next to the executable (cross-platform).
-    Updater::cleanup_old_binary();
 
     // persist the update channel to config.toml on every change via the API (#309)
     let channel_sink_data_dir = data_dir.clone();
