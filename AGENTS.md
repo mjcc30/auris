@@ -15,7 +15,7 @@ cargo mutants -p auris-core --no-times                  # mutation testing (refa
 # UI
 cd ui && ./node_modules/.bin/tsc --noEmit
 cd ui && npm run test:coverage                          # vitest + coverage threshold
-cd ui && npm run build && npm run test:e2e              # e2e Playwright against the embedded mock
+cd ui && npm run build && npm run test:e2e              # e2e Playwright against the embedded mock (pretest:e2e runs tools/check-mock-routes.mjs: the mock must cover 100% of /api/* routes)
 python3 tools/i18n-audit.py                             # every t("...") key must exist in ui/public/locales/en.json
 ```
 
