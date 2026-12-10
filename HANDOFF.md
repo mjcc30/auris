@@ -6,10 +6,17 @@ session). Thus, even if the session is lost (compaction, crash, new
 session opened elsewhere), the project state is recovered with `git pull` + this
 file — without relying on the agent's memory.
 
+## 2026-12-11 (nuit) — main = `5ee06b0`, PR !466 ouverte (branche `fix/ui/sources-drag-and-drop-464`, sha `f36803c`)
+
+- #464 en PR !466 : flèches Monter/Descendre supprimées des lignes Sources, **toute la ligne `.src-card` draggable** (drag & drop HTML5, `.dragging` à 45 %), clavier ↑/↓ conservé (tabIndex 0 + aria-label), plus d'icône grip. Backend : `move_source_to(id, to)` (clamped) + `POST /api/sources/{id}/move` accepte `to` (ou `dir` legacy). **Bug trouvé en e2e** : `api.sources()` est wrappée dans un cache client 15 s (`cached("sources", 15000)`) et `moveSourceTo` ne le bustait pas → la vue gardait l'ancien ordre 15 s après le drop ; fix = `bustCache("sources")` dans `moveSourceTo` + test vitest `api-cache-464.test.ts`. Local : cargo sources 98 + web 126 OK, vitest 185/185, e2e 2 shards 76+73, tsc/i18n/mock-routes OK. Captures `audit-ux-nova-vs-auris/pr464-after-*.png` (desktop, dragging, reordered, Pixel 6 Pro, iPad).
+- Leçons : créer une PR via l'API sans `reviewers: ['mjcc30']` (422 — self-review invalide) ; `auris_api.req` attend une URL absolue (`A.BASE + path`). Test e2e DnD : déplacer la 3ᵉ ligne en tête donne `[Gamma, Alpha, Beta]` (pas `[Gamma, Beta, Alpha]`).
+- #463 livré (PR !465, `88ffd95`) — voir section « nuit 3 ».
+- Session Volumio toujours connectée, thème Nova intact — ne jamais se déconnecter.
+
 ## 2026-12-10 (nuit 3) — main = `88ffd95`
 
 - #463 livré via PR !465 `88ffd95` (issue fermée, kanban done) : le scan passe dans la vue **Sources**, **par source** (bouton « Scanner cette source », nouvelle icône `scan`) et **seulement pour les sources fichiers** (local/usb/smb/upnp via `isScannableKind()` / `SourceKind::is_scannable()`) ; la barre de progression #319 est déplacée dans Sources, le bouton global supprimé de Bibliothèque, « Mettre à jour le dossier » (Parcourir) filtré, et `POST /api/library/scan` renvoie 400 pour un kind non scannable (`scan_all` les ignore). Local : vitest 184/184, cargo test core/web/library OK, e2e 2 shards 76+70, CI 44/44. Captures `audit-ux-nova-vs-auris/pr463-{before,after}-*.png`.
-- CI PR !465 : 3 échecs transitoires/traités — e2e shortcuts.spec volume (flaky, passe en local x2), cargo-mutants auris-core (retry perdu, « no such command: mutants » — relire #366), nix hash mismatch (le tag nightly a été re-publié sans re-pin : re-pin des 3 sha256 dans `packaging/nix/flake.nix`, commit `193adaa`) ; CodeQL critique « hard-coded password » sur un littéral de test SMB → test覆盖 via local/usb/upnp (commit `1dc4eaa`).
+- CI PR !465 : 3 échecs transitoires/traités — e2e shortcuts.spec volume (flaky, passe en local x2), cargo-mutants auris-core (retry perdu, « no such command: mutants » — relire #366), nix hash mismatch (le tag nightly a été re-publié sans re-pin : re-pin des 3 sha256 dans `packaging/nix/flake.nix`, commit `193adaa`) ; CodeQL critique « hard-coded password » sur un littéral de test SMB → remplacé par des kinds local/usb/upnp (commit `1dc4eaa`).
 - #464 ouvert (in_progress) : remplacer les flèches Monter/Descendre des sources par drag & drop (poignée grip façon file #432) — prévoit `move_source_to(id, to)` côté backend.
 - Session Volumio toujours connectée, thème Nova intact.
 
