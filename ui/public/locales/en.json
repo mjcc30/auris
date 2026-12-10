@@ -672,5 +672,6 @@
   "400 dernières lignes du fichier de logs": "Last 400 lines of the log file",
   "chargement…": "loading…",
   "Scanner cette source": "Scan this source",
-  "Scan de « {name} » lancé": "Scan of “{name}” started"
+  "Scan de « {name} » lancé": "Scan of “{name}” started",
+  "Déplacer la source « {name} »": "Reorder source “{name}” (arrow keys)"
 }

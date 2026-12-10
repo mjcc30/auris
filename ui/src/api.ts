@@ -1317,8 +1317,10 @@ export const api = {
   sourcesHealth: () => req<SourceHealth[]>("/api/sources/health"),
   probeSource: (id: string) =>
     req<SourceHealth>(`/api/sources/${encodeURIComponent(id)}/probe`, post({})),
-  moveSource: (id: string, dir: number) =>
-    req<{ id: string; order: string[] }>(`/api/sources/${encodeURIComponent(id)}/move`, post({ dir })),
+  /** Déplace la source à l'index `to` (drag & drop des lignes, #464). */
+  moveSourceTo: (id: string, to: number) =>
+    req<{ id: string; order: string[] }>(`/api/sources/${encodeURIComponent(id)}/move`, post({ to }))
+      .then((r) => { bustCache("sources"); return r; }),
   /** Démarre le flux OAuth PKCE d'une source (Tidal #290) : renvoie l'URL d'autorisation à ouvrir. */
   oauthStart: (id: string) =>
     req<{ authorize_url: string; redirect_uri: string; port: number }>(`/api/sources/${encodeURIComponent(id)}/oauth/start`, post({})),
