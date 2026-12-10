@@ -6,6 +6,15 @@ session). Thus, even if the session is lost (compaction, crash, new
 session opened elsewhere), the project state is recovered with `git pull` + this
 file — without relying on the agent's memory.
 
+## 2026-12-10 (soir) — backlog audit Nova #432–#441 livré — main = `8eeaa7d`
+
+- Les 10 tickets issus de l'audit UX/UI Nova vs Auris sont fermés et mergés sur main : #438 états vides façon Nova (EmptyState, PR !454 `c6aab34`), #439 quick actions épinglables sur l'Accueil (3 max, persistées dans `settings.home.quick_actions`, PR !455 `a556e91`, validation backend auris-core), #440 panneau « Lecture en cours » en bottom sheet <880px + backdrop + handle (PR !457 `f3cb2b6` ; a11y.spec : sélecteur `[class*='np']` précisé en `.np-panel` car le nouveau `.np-backdrop` matchait le wildcard), #441 section « À propos » dans Réglages (PR !458 `8eeaa7d` : version binaire+git+build, version UI lue dans package.json, liens modales updater/logs).
+- Gotcha CI appris : le canal nightly re-uploade ses assets à chaque build ; si le re-pin auto du bot 404 (run 48578585140), le check `nix (build du paquet)` part en hash-mismatch FOD sur TOUT PR touchant au code. Fix : re-pin manuel via `python3 packaging/nix/update-nix.py nightly` en PR dédié (PR !456 `b31bc13`) — un push ne touchant que `packaging/nix/**` ne redéclenche pas nightly (paths-ignore #382). Le bot a re-épinglé depuis (2f1f0d7, bc1a9c5) : canal sain.
+- e2e local : suite lancée en 2 shards (`--shard=1/2` puis `2/2`, workers=1) car un run monolithique peut rester bloqué sans navigateur (tuer le process cli.js). 144/144 OK. vitest 183/183, tsc OK, i18n-audit OK, check-mock-routes OK.
+- Helpers : `~/Documents/GitHub/tmp/{auris_api.py (merge/kanban/close_issue), open_pr.py, ci_status.py <sha>}` ; worktrees `wt-audit` (main ff + HANDOFF, push depuis ici) et `wt-audit2` (branche courante). `ui/dist` nettoyé (`git restore ui/dist/ && git clean -f ui/dist/`) après les runs e2e, avant chaque commit.
+- Reste en backlog : features #403 #290 #220 #219 #163 #83 #34 #28 #25 #24 (plus de ticket UX ouvert côté audit). Rapport d'audit local hors repo (contient des IP LAN, ne jamais pousser) : `~/Documents/audit-ux-nova-vs-auris/`.
+- Session Volumio toujours connectée, thème Nova intact.
+
 ## 2026-12-10 (matin) — audit UX/UI Nova vs Auris
 
 - Audit comparatif Volumio Nova vs auris v0.9.0 mené en Playwright (PC 1440x900, Pixel 6 Pro 412x915@2.625, iPad Air 2 768x1024@2) : ~50 captures PNG, 2 vidéos (webm+mp4), tokens CSS extraits des deux apps, console/réseau/PWA comparés. Rapport + artefacts HORS repo (contient des IP LAN, ne jamais pousser) : `~/Documents/audit-ux-nova-vs-auris/RAPPORT-AUDIT-UX-NOVA-vs-AURIS.md`.
