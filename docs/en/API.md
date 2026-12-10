@@ -37,6 +37,7 @@ Base: `http://<host>:3000`. All responses are JSON. Errors:
 | GET | `/api/queue` | the queue |
 | POST | `/api/queue` | adds a `Track` |
 | POST | `/api/queue/add` | `{uri}` adds a file **or a whole folder** (`src://id/...`) |
+| POST | `/api/queue/move` | `{from, to}` reorders (400 if out of bounds); `queue_index` follows the current track |
 | DELETE | `/api/queue/{index}` | removes |
 | POST | `/api/queue/clear` | clears (and stops) |
 

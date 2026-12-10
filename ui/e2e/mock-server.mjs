@@ -488,6 +488,22 @@ async function handleApi(req, res, url) {
     return send(200, { added: added.length, state });
   }
   if (req.method === "POST" && path === "/api/queue/clear") { state.queue = []; state.queue_index = null; state.current = null; broadcast(); return send(200, state); }
+  // #432 : réordonnancement persistant de la file
+  if (req.method === "POST" && path === "/api/queue/move") {
+    const from = Number(data.from), to = Number(data.to);
+    if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to < 0 || from >= state.queue.length || to >= state.queue.length) {
+      return send(400, { error: "queue move: index hors limites" });
+    }
+    const [mv] = state.queue.splice(from, 1);
+    state.queue.splice(to, 0, mv);
+    const qi = state.queue_index;
+    if (qi === from) state.queue_index = to;
+    else if (from < qi && to >= qi) state.queue_index = qi - 1;
+    else if (to <= qi && from > qi) state.queue_index = qi + 1;
+    state.current = state.queue[state.queue_index ?? -1] ?? null;
+    broadcast();
+    return send(200, state);
+  }
   if (req.method === "DELETE" && path.startsWith("/api/queue/")) {
     const i = Number(path.split("/").pop());
     if (Number.isInteger(i) && i >= 0 && i < state.queue.length) state.queue.splice(i, 1);

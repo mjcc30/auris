@@ -41,6 +41,10 @@ export function Icon({ name, size = 24, filled = false, className = "" }: { name
     trash: (<><path d="M4 7h16" /><path d="M9 7V4h6v3" /><path d="M6 7l1 13a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-13" /></>),
     edit: <path d="M17 3.5a2.6 2.6 0 1 1 3.7 3.7L7.5 20.4 2.5 21.5l1.1-5z" />,
     close: <path d="M6 6l12 12M18 6 6 18" />,
+    up: (<><path d="M12 19V5" /><path d="m5 12 7-7 7 7" /></>),
+    down: (<><path d="M12 5v14" /><path d="m19 12-7 7-7-7" /></>),
+    // drag handle (6 points), queue reorder #432
+    grip: (<><circle cx="9" cy="6" r="1.5" fill="currentColor" stroke="none" /><circle cx="15" cy="6" r="1.5" fill="currentColor" stroke="none" /><circle cx="9" cy="12" r="1.5" fill="currentColor" stroke="none" /><circle cx="15" cy="12" r="1.5" fill="currentColor" stroke="none" /><circle cx="9" cy="18" r="1.5" fill="currentColor" stroke="none" /><circle cx="15" cy="18" r="1.5" fill="currentColor" stroke="none" /></>),
     plus: <path d="M12 5v14M5 12h14" />,
     minus: <path d="M5 12h14" />,
     grid: (<><rect x="4" y="4" width="7" height="7" rx="1.5" /><rect x="13" y="4" width="7" height="7" rx="1.5" /><rect x="4" y="13" width="7" height="7" rx="1.5" /><rect x="13" y="13" width="7" height="7" rx="1.5" /></>),

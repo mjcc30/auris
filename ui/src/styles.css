@@ -304,7 +304,16 @@ h1 .pin-btn { vertical-align: middle; margin-left: 6px; background: transparent;
 .tracks td { padding: 9px 12px; border-bottom: 1px solid var(--row-hover); font-size: 14px; }
 .tracks tbody tr { cursor: pointer; transition: background var(--dur-fast) var(--ease); }
 .tracks tbody tr:hover { background: var(--row-hover); }
-.tracks tr.playing td { color: var(--accent-ink); }
+.tracks tr.playing td { color: var(--accent-ink); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.tracks tr.playing td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+.tracks tr.dragging { opacity: 0.45; }
+.tracks .grip-col { width: 30px; }
+.tracks .grip-cell { width: 30px; padding-right: 0; }
+.grip { display: inline-flex; padding: 3px; border-radius: 6px; cursor: grab; color: var(--text-dim); }
+.grip:hover, .grip:focus-visible { color: var(--text); background: var(--hover); outline: none; }
+.grip:active { cursor: grabbing; }
+.tracks .q-actions { white-space: nowrap; text-align: right; }
+.tracks .q-actions .icon-btn { margin-left: 2px; }
 .tracks .num { color: var(--text-dim); width: 40px; font-variant-numeric: tabular-nums; }
 .num-time { font-variant-numeric: tabular-nums; color: var(--text-dim); white-space: nowrap; }
 

@@ -363,3 +363,154 @@ async fn api_rest_complet() {
 
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[tokio::test]
+async fn api_queue_move_reordonne() {
+    let (base, root, src) = spawn_server().await;
+    let http = reqwest::Client::new();
+    // a second file so the queue can hold 2 tracks
+    write_test_wav(&root.join("music").join("t2.wav"), 2);
+    http.post(format!("{base}/api/library/scan"))
+        .json(&serde_json::json!({"source_id": src.id}))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+    for _ in 0..2400 {
+        let st: serde_json::Value = http
+            .get(format!("{base}/api/library/scan/status"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        if st["running"] == false {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let tracks: serde_json::Value = http
+        .get(format!("{base}/api/library/tracks"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let arr = tracks.as_array().unwrap();
+    assert!(arr.len() >= 2, "il faut au moins 2 titres scannés");
+    let id0 = arr[0]["id"].as_str().unwrap().to_string();
+    let id1 = arr[1]["id"].as_str().unwrap().to_string();
+    http.post(format!("{base}/api/player/play"))
+        .json(&serde_json::json!({"queue": [arr[0], arr[1]], "index": 0}))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+    // the queue fills asynchronously -> poll
+    let mut q: serde_json::Value = serde_json::json!([]);
+    for _ in 0..1200 {
+        q = http
+            .get(format!("{base}/api/queue"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        if q.as_array().map(|a| a.len()).unwrap_or(0) == 2 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(q[0]["id"], id0);
+    assert_eq!(q[1]["id"], id1);
+
+    // move 0 -> 1 : order swapped, queue_index follows the current track
+    http.post(format!("{base}/api/queue/move"))
+        .json(&serde_json::json!({"from": 0, "to": 1}))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+    let mut q2: serde_json::Value = serde_json::json!([]);
+    for _ in 0..1200 {
+        q2 = http
+            .get(format!("{base}/api/queue"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        if q2[0]["id"] == id1 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(
+        q2[0]["id"], id1,
+        "move 0->1 : le déplacé passe en seconde position"
+    );
+    assert_eq!(q2[1]["id"], id0);
+    // la commande est asynchrone : on sonde /api/state
+    let mut qi = -1;
+    for _ in 0..1200 {
+        let st: serde_json::Value = http
+            .get(format!("{base}/api/state"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        qi = st["queue_index"].as_i64().unwrap_or(-1);
+        if qi == 1 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(qi, 1, "la piste courante suit le déplacement");
+
+    // out-of-bounds -> 400 with JSON error
+    let r = http
+        .post(format!("{base}/api/queue/move"))
+        .json(&serde_json::json!({"from": 0, "to": 99}))
+        .send()
+        .await
+        .unwrap();
+    assert!(r.status().is_client_error());
+    let body: serde_json::Value = r.json().await.unwrap();
+    assert!(body["error"].is_string());
+
+    // move 1 -> 0 restores the original order
+    http.post(format!("{base}/api/queue/move"))
+        .json(&serde_json::json!({"from": 1, "to": 0}))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+    let mut q3: serde_json::Value = serde_json::json!([]);
+    for _ in 0..1200 {
+        q3 = http
+            .get(format!("{base}/api/queue"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        if q3[0]["id"] == id0 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(q3[0]["id"], id0, "move 1->0 : ordre initial restauré");
+
+    let _ = std::fs::remove_dir_all(&root);
+}
