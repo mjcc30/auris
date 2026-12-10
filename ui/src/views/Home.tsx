@@ -9,7 +9,7 @@ import { SmartImg } from "../components/SmartImg";
 import { TrackTable } from "../components/TrackTable";
 import { t } from "../i18n";
 import { QA_HOME_MAX, qaDecode, qaEncode } from "../homeqa";
-import { kindIconName, kindLabel } from "../sources";
+import { kindIconName, sourceCardSub } from "../sources";
 
 import { dotClassOf, dotTitleOf } from "../sourcehealth";
 import { cl } from "../text";
@@ -161,7 +161,7 @@ export function Home({ state, sources, health, favs, onToggleFav, pins, onToggle
           if (!d) return null;
           if (d.kind === "source") {
             const src = sources.find((x) => x.id === d.id);
-            return <FacetCard key={qa} coverUrl={null} icon={src ? kindIconName(src.kind) : "server"} title={src?.name ?? d.id} sub={src ? kindLabel(src.kind) : ""}
+            return <FacetCard key={qa} coverUrl={null} icon={src ? kindIconName(src.kind) : "server"} title={src?.name ?? d.id} sub={src ? sourceCardSub(src) : ""} tile
               pinned onTogglePin={() => onToggleQuickAction(qa)}
               onClick={() => src && openSource(src.id)} />;
           }
@@ -220,8 +220,8 @@ export function Home({ state, sources, health, favs, onToggleFav, pins, onToggle
       )}
       <Rail title={t("Vos sources")}>
         {sources.map((s) => (
-          <FacetCard key={s.id} coverUrl={null} icon={kindIconName(s.kind)} title={s.name}
-            sub={`${kindLabel(s.kind)}${s.enabled ? "" : ` · ${t("désactivée")}`}`}
+          <FacetCard key={s.id} coverUrl={null} icon={kindIconName(s.kind)} title={s.name} tile
+            sub={`${sourceCardSub(s)}${s.enabled ? "" : ` · ${t("désactivée")}`}`}
             dot={<span className={`dot ${dotClassOf(s.enabled, health[s.id])}`} title={dotTitleOf(s.enabled, health[s.id])} />}
             pinned={quickActions.includes(qaEncode("source", s.id))} onTogglePin={() => onToggleQuickAction(qaEncode("source", s.id))}
             onClick={() => openSource(s.id)} />

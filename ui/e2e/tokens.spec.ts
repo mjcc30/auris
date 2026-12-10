@@ -18,7 +18,7 @@ test.describe("design tokens #433 (computed style)", () => {
     const card = page.locator(".card").first();
     await expect(card).toBeVisible();
     expect(await card.evaluate((el) => getComputedStyle(el).borderTopLeftRadius)).toBe("16px");
-    const cover = page.locator(".card .cover").first();
+    const cover = page.locator(".card:not(.src-tile) .cover").first();
     expect(await cover.evaluate((el) => getComputedStyle(el).borderTopLeftRadius)).toBe("24px");
     const iconBtn = page.locator("table.tracks .q-actions .icon-btn").first();
     await page.locator(".nav-item", { hasText: "File d'attente" }).click();

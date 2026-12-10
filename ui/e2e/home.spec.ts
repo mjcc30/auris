@@ -51,4 +51,26 @@ test.describe("Accueil — rangée « Vos sources » (#172)", () => {
       await expect(downCard.locator(".cover .dot")).toHaveAttribute("title", /yt-dlp/);
     });
   });
+
+  test("cartes sources façon Nova (#459) : carte plate, cover sans ombre, sous-titre sans doublon", async ({ page }) => {
+    await page.request.post("/api/__test/mock-sources", { data: { sources: [...SOURCES, { id: "mock-arc", name: "Internet Archive", enabled: true, kind: "archive" }], health: HEALTH } });
+    await page.goto("/");
+    const rail = page.locator(".rail-sec", { has: page.locator("h2", { hasText: "Vos sources" }) });
+    const cards = rail.locator(".card");
+    await expect(cards).toHaveCount(3);
+    await expect(cards.first()).toHaveClass(/src-tile/);
+    const coverStyle = await cards.first().locator(".cover").evaluate((el) => {
+      const cs = getComputedStyle(el);
+      return { shadow: cs.boxShadow, radius: cs.borderTopLeftRadius };
+    });
+    expect(coverStyle.shadow).toBe("none");
+    expect(coverStyle.radius).toBe("16px");
+    const arc = rail.locator(".card", { hasText: "Internet Archive" });
+    await expect(arc.locator(".s")).toHaveText("Catalogue gratuit d'archive.org");
+    for (const c of await cards.all()) {
+      const t = (await c.locator(".t").textContent())?.trim();
+      const s = (await c.locator(".s").textContent())?.trim();
+      expect(s).not.toBe(t);
+    }
+  });
 });
