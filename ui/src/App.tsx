@@ -1,3 +1,4 @@
+import { isCoverBackground } from "./appearance";
 import { Icon } from "./Icon";
 import { api, dopCarrier, type AlarmsInfo, type AppearanceSettings, type AudioDevice, type AuthStatus, type DopStatus, type FavKind, type Favorites, type FlowStatus, type LibraryStats, type Packs, type PinKind, type Pins, type PlayerState, type Playlist, type Settings, type Source, type SourceHealth, type SystemInfo, type Track, type UpnpDevice } from "./api";
 import { BrowserAudio } from "./browserAudio";
@@ -87,11 +88,12 @@ function applyAppearance(a: AppearanceSettings) {
   applyAccentInk();
   const metaTc = document.querySelector('meta[name="theme-color"]');
   if (metaTc) metaTc.setAttribute("content", theme === "light" ? "#f5f5f5" : "#121212");
-  if (a.background) {
+  if (a.background && !isCoverBackground(a.background)) {
     document.body.style.backgroundImage = `linear-gradient(rgba(0,0,0,0.55), rgba(0,0,0,0.8)), url("${a.background}")`;
     document.body.style.backgroundSize = "cover";
     document.body.style.backgroundAttachment = "fixed";
   } else {
+    // « Pochette (glow) » (#435) : le fond est rendu par la div .bg-glow floutée
     document.body.style.backgroundImage = "";
     document.body.style.backgroundSize = "";
     document.body.style.backgroundAttachment = "";
@@ -258,6 +260,10 @@ export default function App() {
 
   // Applique l'apparence (thème, accent, fond, taille du texte #178) au document à chaque changement.
   const appearance = settings?.appearance;
+  // #435 : arrière-plan « Pochette (glow) » suit le morceau courant
+  const coverGlowUrl = appearance?.background && isCoverBackground(appearance.background) && state?.current
+    ? api.coverUrl(state.current.id)
+    : null;
   useEffect(() => {
     if (appearance) applyAppearance(appearance);
     // Dépendances sur les champs primitifs : évite de réécrire les styles du document à chaque message WS.
@@ -271,7 +277,7 @@ export default function App() {
     };
     mq.addEventListener("change", onChange);
     return () => mq.removeEventListener("change", onChange);
-  }, [appearance]);
+  }, [appearance, coverGlowUrl]);
 
   // Langue de l'interface : charge le pack de langue (embarqué ou communautaire) puis re-render.
   const language = appearance?.language ?? "fr";
@@ -675,6 +681,7 @@ export default function App() {
 
   return (
     <div className="app">
+      {coverGlowUrl && <div className="bg-glow" style={{ backgroundImage: `url("${coverGlowUrl}")` }} aria-hidden="true" />}
       <div className="main">
         <Sidebar view={view} open={navOpen} onClose={() => setNavOpen(false)}
           setView={(v) => { setView(v); setNavOpen(false); }}

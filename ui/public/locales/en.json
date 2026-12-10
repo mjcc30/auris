@@ -633,5 +633,10 @@
   "Streaming & radios": "Streaming & radios",
   "Navigation principale": "Main navigation",
   "Recherche": "Search",
-  "Recherche aléatoire": "Random search"
+  "Recherche aléatoire": "Random search",
+  "Arrière-plan": "Background",
+  "Arrière-plan de l'interface : aucun, pochette courante en glow, ou image personnalisée": "Interface background: none, current cover as glow, or custom image",
+  "Aucun": "None",
+  "Pochette (glow)": "Cover (glow)",
+  "Image personnalisée": "Custom image"
 }
