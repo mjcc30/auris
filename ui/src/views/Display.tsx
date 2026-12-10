@@ -30,6 +30,12 @@ export function DisplayView({ state, act, onExit }: { state: PlayerState | null;
 
   return (
     <div className={`display${cursorOn ? "" : " nocursor"}`} onMouseMove={poke} onTouchStart={poke}>
+      {cur?.has_cover && (
+        <>
+          <div className="display-glow" style={{ backgroundImage: `url("${api.coverUrl(cur.id)}")` }} aria-hidden="true" />
+          <div className="display-veil" aria-hidden="true" />
+        </>
+      )}
       <div className="display-cover">
         {cur?.has_cover ? <img src={api.coverUrl(cur.id)} alt="" /> : <Icon name={live ? "radio" : "note"} size={160} />}
       </div>
