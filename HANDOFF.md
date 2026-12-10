@@ -6,6 +6,13 @@ session). Thus, even if the session is lost (compaction, crash, new
 session opened elsewhere), the project state is recovered with `git pull` + this
 file — without relying on the agent's memory.
 
+## 2026-12-10 (nuit 3) — main = `88ffd95`
+
+- #463 livré via PR !465 `88ffd95` (issue fermée, kanban done) : le scan passe dans la vue **Sources**, **par source** (bouton « Scanner cette source », nouvelle icône `scan`) et **seulement pour les sources fichiers** (local/usb/smb/upnp via `isScannableKind()` / `SourceKind::is_scannable()`) ; la barre de progression #319 est déplacée dans Sources, le bouton global supprimé de Bibliothèque, « Mettre à jour le dossier » (Parcourir) filtré, et `POST /api/library/scan` renvoie 400 pour un kind non scannable (`scan_all` les ignore). Local : vitest 184/184, cargo test core/web/library OK, e2e 2 shards 76+70, CI 44/44. Captures `audit-ux-nova-vs-auris/pr463-{before,after}-*.png`.
+- CI PR !465 : 3 échecs transitoires/traités — e2e shortcuts.spec volume (flaky, passe en local x2), cargo-mutants auris-core (retry perdu, « no such command: mutants » — relire #366), nix hash mismatch (le tag nightly a été re-publié sans re-pin : re-pin des 3 sha256 dans `packaging/nix/flake.nix`, commit `193adaa`) ; CodeQL critique « hard-coded password » sur un littéral de test SMB → test覆盖 via local/usb/upnp (commit `1dc4eaa`).
+- #464 ouvert (in_progress) : remplacer les flèches Monter/Descendre des sources par drag & drop (poignée grip façon file #432) — prévoit `move_source_to(id, to)` côté backend.
+- Session Volumio toujours connectée, thème Nova intact.
+
 ## 2026-12-10 (nuit 2) — main = `3d2f8eb`
 
 - #461 livré via PR !462 `3d2f8eb` (issue fermée, kanban done) : dans Réglages, « Système » est déplacée en **première section et dépliée par défaut** (mise à jour/journaux visibles sans clic) ; la section « À propos » #441 est supprimée (redondante : Mise à jour #418 + Journaux + version sidebar #192). Effet de bord corrigé : `.btn.danger` (bouton « Reset usine » désormais visible par défaut) passe en `color-mix(in srgb, var(--error) 75%, #000)` + texte #fff — sinon violation axe color-contrast (3:1) quand une accentuation custom pose `--on-accent: #fff` inline. Tests #441 supprimés (settings-about-441.test.ts, e2e/about.spec.ts), 11 clés en.json nettoyées, specs a11y/automix/karaoke/settings-advanced/settings/update adaptées (helper d'ouverture de section déterministe via classe `open`). Nouveau test e2e #461 (premier .set-group = Système avec classe open, plus de « À propos »). Local : vitest 182/182, e2e 2 shards verts, tsc/i18n/mock-routes OK, CI 20/20. Captures `audit-ux-nova-vs-auris/pr461-{before,after}-*.png`.
