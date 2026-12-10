@@ -17,6 +17,7 @@ export function Sidebar({ view, setView, open, onClose, sources, health, browseS
     ["home", t("Accueil"), "home"],
     ["library", t("Bibliothèque"), "note"],
     ["browse", t("Parcourir"), "folder"],
+    ["search", t("Recherche"), "search"],
     ["radios", t("Radios"), "radio"],
     ["queue", t("File d'attente"), "queue"],
     ["downloads", t("Téléchargements"), "download"],

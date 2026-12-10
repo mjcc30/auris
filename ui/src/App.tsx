@@ -4,6 +4,7 @@ import { BrowserAudio } from "./browserAudio";
 import { NowPlayingPanel } from "./components/NowPlayingPanel";
 import { PlayerBar } from "./components/PlayerBar";
 import { Sidebar } from "./components/Sidebar";
+import { SearchView } from "./views/Search";
 import { TabBar } from "./components/TabBar";
 import { TrackMenu } from "./components/TrackTable";
 import { loadLocalePack, setLocale, t } from "./i18n";
@@ -584,7 +585,7 @@ export default function App() {
   };
   const onTopSearch = (v: string) => {
     setSearchQ(v);
-    if (view === "library" || view === "settings") setSearchNonce((n) => n + 1);
+    if (view === "library" || view === "settings" || view === "search") setSearchNonce((n) => n + 1);
   };
   const refreshDevices = useCallback(async () => {
     try { setDevices(await api.devices()); } catch { /* inchangé si erreur */ }
@@ -681,7 +682,7 @@ export default function App() {
         <main className="content">
           <div className="topbar">
             <button className="icon-btn nav-toggle" aria-label={t("Menu")} onClick={() => setNavOpen(true)}><Icon name="menu" size={20} /></button>
-            <div className="topbar-title">{view === "home" ? t("Accueil") : view === "library" ? t("Bibliothèque") : view === "browse" ? t("Parcourir") : view === "radios" ? t("Radios") : view === "queue" ? t("File d'attente") : view === "playlists" ? t("Listes de lecture") : view === "favorites" ? t("Favoris") : view === "sources" ? t("Sources") : view === "multiroom" ? t("Multiroom") : view === "plugins" ? t("Plugins") : view === "downloads" ? t("Téléchargements") : t("Réglages")}</div>
+            <div className="topbar-title">{view === "home" ? t("Accueil") : view === "library" ? t("Bibliothèque") : view === "browse" ? t("Parcourir") : view === "search" ? t("Recherche") : view === "radios" ? t("Radios") : view === "queue" ? t("File d'attente") : view === "playlists" ? t("Listes de lecture") : view === "favorites" ? t("Favoris") : view === "sources" ? t("Sources") : view === "multiroom" ? t("Multiroom") : view === "plugins" ? t("Plugins") : view === "downloads" ? t("Téléchargements") : t("Réglages")}</div>
             <div className="topbar-search">
               <Icon name="search" size={18} />
               <input type="text" placeholder={view === "settings" ? t("Rechercher dans les réglages…") : view === "library" ? t("Rechercher un titre, un album, un artiste…") : t("Rechercher un titre, un artiste…")} value={searchQ}
@@ -710,6 +711,10 @@ export default function App() {
           {view === "browse" && <Browse sources={sources} src={browseSrc} upnpDevs={upnpDevs} health={health} onPickSource={(sid) => setBrowseSrc(sid)} playUri={playUri} act={act} say={say} pins={pins} onTogglePin={togglePin}
             browseTarget={browseTarget} onBrowseTargetDone={() => setBrowseTarget(null)}
             onOpenAlbum={(a) => { setPendingAlbum(a); setPendingArtist(null); setView("library"); }} />}
+          {view === "search" && <SearchView sources={sources} q0={searchQ} nonce={searchNonce} playTrack={playTrack} playAll={playAll} playUri={playUri} act={act} say={say}
+            openAlbum={(a) => { setPendingAlbum(a); setPendingArtist(null); setView("library"); }}
+            openArtist={(a) => { setPendingArtist(a); setPendingAlbum(null); setView("library"); }}
+            openSource={openSource} favs={favs} onToggleFav={toggleFav} pins={pins} onTogglePin={togglePin} />}
           {view === "radios" && <Radios state={state} act={act} say={say} pins={pins} onTogglePin={togglePin} />}
           {view === "queue" && <Queue state={state} act={act} say={say} playAll={playAll} autoMix={autoMix} onToggleAutoMix={toggleAutoMix} flowActive={flow?.active ?? false} onStopFlow={stopFlow} />}
           {view === "playlists" && <Playlists act={act} say={say} playAll={playAll} playTrack={playTrack} pins={pins} onTogglePin={togglePin} />}
