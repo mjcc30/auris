@@ -7,7 +7,10 @@ all-features = true
 [licenses]
 # Licences acceptées pour les dépendances tierces. AGPL-3.0-only = nos propres
 # crates ; GPL-3.0-or-later = symphonia-codec-wavpack (compatible AGPLv3).
+# CDLA-Permissive-2.0 = webpki-roots/webpki-root-certs (données des certificats
+# racine, tirées par reqwest rustls-tls, #422).
 allow = [
+  "CDLA-Permissive-2.0",
   "MIT",
   "Apache-2.0",
   "Apache-2.0 WITH LLVM-exception",

@@ -2,6 +2,31 @@
 
 > **Canal de release (#285) :** jusqu'à la v1.0.0, seule la prerelease roulante **`nightly`** est publiée (rebuild chaque nuit depuis `main`). Les paquets stables (.deb/.rpm/.flatpak/images disque) seront republiés avec la v1.0.0.
 
+## Installation utilisateur (par défaut, sans root) — multi-plateforme
+
+Depuis la partie B de #422, `install.sh` s'installe **sans privilège administrateur**
+dans le profil de l'utilisateur courant, et la mise à jour nightly se fait **sans
+`sudo`** : le binaire se remplace lui-même (le noyau remplace le processus en cours,
+le PID est conservé) puis efface l'ancien binaire `auris.old`. Plus besoin du helper
+`auris-self-install` ni de la règle sudoers (réservés au mode `--system`).
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | bash
+# mode system historique (root, /usr/local/bin, service system) :
+curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | sudo bash -- --system
+```
+
+| Plateforme | Binaire | Données | Service auto | Mise à jour |
+|---|---|---|---|---|
+| Linux (x86_64/aarch64) | `~/.local/bin/auris` | `~/.local/share/auris` | `systemctl --user` (unité `~/.config/systemd/user/auris.service`, linger conseillé en headless) | auto, sans sudo |
+| Windows 10/11 | `%USERPROFILE%\.local\bin\auris.exe` | `%APPDATA%\Auris` | tâche planifiée utilisateur au login | auto, sans admin |
+| macOS (arm64) | `~/.local/bin/auris` (ou `~/Applications`) | `~/Library/Application Support/Auris` | LaunchAgent `~/Library/LaunchAgents/audio.auris.auris.plist` | auto, sans admin |
+
+Désinstallation : `bash uninstall.sh --user` (ou `--system` / `--purge` selon le mode
+d'installation). Les mises à jour vérifient la somme SHA-256 du binaire téléchargé contre
+le fichier `checksums-<triple>.txt` officiel avant toute installation, et restaurent
+l'ancien binaire (`auris.old`) en cas d'échec.
+
 ## Premier lancement — 3 étapes (tutoriel)
 
 Quelle que soit la méthode d'installation, le premier lancement est le même.

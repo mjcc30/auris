@@ -4,7 +4,7 @@ Auris est distribué sous plusieurs formes, toutes construites à partir des mê
 binaires de release (assets `auris-<target>`) :
 
 | Méthode | Fichier / emplacement | Construit par |
-|---|---|---|
+| --- | --- | --- |
 | Script one-liner (RPi/Linux/macOS) | `install.sh` / `uninstall.sh` (racine) | — (télécharge la release) |
 | Paquet `.deb` (amd64, arm64) | job `deb` de `.github/workflows/release.yml` | CI |
 | Paquet `.rpm` (x86_64, aarch64) | `packaging/rpm/auris.spec` + job `rpm` | CI (`rpmbuild`) |
@@ -35,7 +35,7 @@ python3 packaging/flatpak/update-flatpak.py vX.Y.Z  # idem pour le manifeste fla
 python3 packaging/nix/update-nix.py vX.Y.Z          # idem pour le flake Nix (3 assets)
 ```
 
-4. Ouvrir les PR externes :
+1. Ouvrir les PR externes :
    - Homebrew : `gh repo create mjcc30/homebrew-auris --public` (une fois), puis copier
      `packaging/brew/auris.rb` dans `Formula/auris.rb` du tap.
    - winget : PR sur `microsoft/winget-pkgs`, branche `mjcc30.Auris-<version>`, fichier dans
@@ -72,6 +72,17 @@ fichier root-owned) en conservant un backup `.old`. « Redémarrer Auris » exé
 refusé (exit 64). Sans l'helper, les installs utilisateur gardent l'auto-mise à
 jour directe, et un check en échec s'affiche comme un message clair (jamais
 « vundefined »).
+
+### Installations utilisateur (par défaut, multi-plateformes) — partie B de #422
+
+Par défaut, `install.sh` s'installe **sans root** dans le profil de l'utilisateur
+(`~/.local/bin/auris`, `~/.local/share/auris`, unité `systemctl --user` ; Windows :
+`%USERPROFILE%` + tâche planifiée utilisateur ; macOS : LaunchAgent) — voir
+[install.md](install.md). Dans ce mode, **aucun helper ni sudoers n'est requis** :
+l'updater remplace le binaire lui-même (re-exec, PID conservé, backup `auris.old`
+puis nettoyage), vérifie le sha256 contre `checksums-<triple>.txt` avant installation
+(TLS rustls, aucun OpenSSL embarqué) et restaure le backup en cas d'échec. Le mode
+`--system` (root) reste disponible et utilise le helper verrouillé ci-dessus.
 
 ## Signature GPG (optionnel)
 

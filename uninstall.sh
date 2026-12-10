@@ -1,41 +1,60 @@
 #!/usr/bin/env bash
 # Auris — désinstallation (Raspberry Pi OS / Debian / Ubuntu).
-# Usage: curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/uninstall.sh | sudo bash
-#       sudo bash uninstall.sh --purge   # supprime aussi /var/lib/auris (config, index, favoris)
+# Usage:
+#   bash uninstall.sh [--purge]            # install utilisateur (#422) : ~/.local/bin + ~/.local/share/auris
+#   sudo bash uninstall.sh --system [--purge]   # install système : /usr/local/bin + /var/lib/auris
 set -euo pipefail
 
 BIN_NAME="auris"
-INSTALL_DIR="/usr/local/bin"
-USER_NAME="auris"
-DATA_DIR="/var/lib/auris"
-SERVICE_FILE="/etc/systemd/system/auris.service"
 
 log() { printf '\033[1;32m[auris]\033[0m %s\n' "$*"; }
 die() { printf '\033[1;31m[auris] ERREUR:\033[0m %s\n' "$*" >&2; exit 1; }
 
-[ "$(id -u)" -eq 0 ] || die "Ce script doit être exécuté en root (sudo)."
-
+MODE="user"
 PURGE=0
-[ "${1:-}" = "--purge" ] && PURGE=1
+for a in "$@"; do
+  case "$a" in
+    --user)   MODE="user" ;;
+    --system) MODE="system" ;;
+    --purge)  PURGE=1 ;;
+    *) printf 'usage: uninstall.sh [--user|--system] [--purge]\n' >&2; exit 64 ;;
+  esac
+done
 
-if systemctl is-active --quiet auris.service 2>/dev/null; then
-  log "Arrêt du service auris…"
-  systemctl stop auris.service || true
+if [ "$MODE" = "system" ]; then
+  [ "$(id -u)" -eq 0 ] || die "La désinstallation --system doit être exécutée en root (sudo)."
+  INSTALL_DIR="/usr/local/bin"
+  USER_NAME="auris"
+  DATA_DIR="/var/lib/auris"
+  SERVICE_FILE="/etc/systemd/system/auris.service"
+  SYSTEMCTL="systemctl"
+else
+  INSTALL_DIR="$HOME/.local/bin"
+  USER_NAME="$(id -un)"
+  DATA_DIR="$HOME/.local/share/auris"
+  SERVICE_FILE="$HOME/.config/systemd/user/auris.service"
+  SYSTEMCTL="systemctl --user"
+  export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 fi
-if systemctl is-enabled --quiet auris.service 2>/dev/null; then
+
+if $SYSTEMCTL is-active --quiet auris.service 2>/dev/null; then
+  log "Arrêt du service auris…"
+  $SYSTEMCTL stop auris.service || true
+fi
+if $SYSTEMCTL is-enabled --quiet auris.service 2>/dev/null; then
   log "Désactivation du service…"
-  systemctl disable auris.service || true
+  $SYSTEMCTL disable auris.service || true
 fi
 if [ -f "$SERVICE_FILE" ]; then
   rm -f "$SERVICE_FILE"
-  systemctl daemon-reload
+  $SYSTEMCTL daemon-reload
   log "Service supprimé."
 fi
 if [ -f "$INSTALL_DIR/$BIN_NAME" ]; then
   rm -f "$INSTALL_DIR/$BIN_NAME"
   log "Binaire supprimé."
 fi
-if id "$USER_NAME" >/dev/null 2>&1; then
+if [ "$MODE" = "system" ] && id "$USER_NAME" >/dev/null 2>&1; then
   if [ "$PURGE" -eq 1 ]; then
     userdel "$USER_NAME" 2>/dev/null || true
     rm -rf "$DATA_DIR"
@@ -43,5 +62,10 @@ if id "$USER_NAME" >/dev/null 2>&1; then
   else
     log "Utilisateur $USER_NAME conservé ; données conservées dans $DATA_DIR (réinstallez pour les réutiliser, ou --purge pour tout supprimer)."
   fi
+elif [ "$PURGE" -eq 1 ]; then
+  rm -rf "$DATA_DIR"
+  log "Données utilisateur supprimées ($DATA_DIR, --purge)."
+else
+  log "Données conservées dans $DATA_DIR (--purge pour les supprimer)."
 fi
 log "Désinstallation terminée."

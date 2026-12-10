@@ -78,6 +78,14 @@ pub struct Updater {
     channel: RwLock<UpdateChannel>,
 }
 
+/// How to restart after an update: privileged helper (system install,
+/// #309/#422) or re-exec self (user install, cross-platform, #422).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RestartMode {
+    Helper,
+    SelfExec,
+}
+
 /// Parse une date ISO 8601 / RFC 3339 (ex. « 2026-12-01T04:00:00Z ») en timestamp Unix.
 fn parse_iso8601(s: &str) -> Option<i64> {
     chrono::DateTime::parse_from_rfc3339(s)
@@ -528,35 +536,113 @@ impl Updater {
         Ok(())
     }
 
-    /// Restarts the auris service after an update (#309): via the privileged
-    /// helper when installed (system install), else plain `systemctl restart`.
+    /// Picks the restart strategy: privileged helper (system install,
+    /// #309/#422) or re-exec self (user install, cross-platform, #422).
+    /// Pure: unit-tested.
+    fn restart_mode(helper_exists: bool) -> RestartMode {
+        if helper_exists {
+            RestartMode::Helper
+        } else {
+            RestartMode::SelfExec
+        }
+    }
+
+    /// Tests set this env var so `restart_self` refuses to run: exec-ing the
+    /// test binary would loop forever (the re-run binary hits the restart
+    /// endpoint again). Never set in production.
+    fn self_restart_disabled() -> bool {
+        std::env::var_os("AURIS_NO_SELF_RESTART").is_some()
+    }
+
+    /// Re-execs the current binary with the same arguments (Unix, keeps the
+    /// PID — systemd/user-service sees nothing) or spawns it and exits
+    /// (Windows). Cross-platform restart for user installs where no service
+    /// manager is involved (#422).
+    #[cfg(unix)]
+    pub fn restart_self() -> Result<()> {
+        if Self::self_restart_disabled() {
+            anyhow::bail!("self-restart disabled via AURIS_NO_SELF_RESTART");
+        }
+        use std::os::unix::process::CommandExt;
+        let exe = std::env::current_exe().context("current_exe")?;
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        tracing::info!("re-exec self: {} {:?}", exe.display(), args);
+        // exec() only returns on error.
+        Err(std::process::Command::new(exe).args(&args).exec()).context("re-exec self")
+    }
+
+    /// Windows variant of [`Self::restart_self`]: spawn the new binary, then exit.
+    #[cfg(windows)]
+    pub fn restart_self() -> Result<()> {
+        if Self::self_restart_disabled() {
+            anyhow::bail!("self-restart disabled via AURIS_NO_SELF_RESTART");
+        }
+        let exe = std::env::current_exe().context("current_exe")?;
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        tracing::info!("spawn self: {} {:?}", exe.display(), args);
+        std::process::Command::new(exe)
+            .args(&args)
+            .spawn()
+            .context("spawn self")?;
+        std::process::exit(0)
+    }
+
+    /// Removes the `.old` backup next to `exe`. Returns true when a file was
+    /// removed. Pure core of [`Self::cleanup_old_binary`], unit-tested.
+    pub fn cleanup_old_binary_at(exe: &std::path::Path) -> bool {
+        let old = exe.with_extension("old");
+        if old.exists() {
+            match std::fs::remove_file(&old) {
+                Ok(()) => return true,
+                Err(e) => tracing::warn!("cleanup .old {}: {e}", old.display()),
+            }
+        }
+        false
+    }
+
+    /// Drops the `.old` backup of the current binary at startup: if we are
+    /// running, the last self-update succeeded (#422).
+    pub fn cleanup_old_binary() -> bool {
+        match std::env::current_exe() {
+            Ok(exe) => Self::cleanup_old_binary_at(&exe),
+            Err(_) => false,
+        }
+    }
+
+    /// Restarts after an update (#309/#422): via the privileged helper when
+    /// installed (system install), else re-exec self — cross-platform, works
+    /// for user installs on Linux/Windows/macOS without any service manager.
     pub fn restart_service(&self) -> Result<String> {
         let service = self.config.bin_name.clone();
-        let out = if std::path::Path::new(Self::SELF_INSTALL_HELPER).exists() {
-            let argv = Self::restart_argv();
-            std::process::Command::new(&argv[0])
-                .args(&argv[1..])
-                .output()
-                .context("lancement du helper privilegie")?
-        } else {
-            std::process::Command::new("systemctl")
-                .args(["restart", &service])
-                .output()
-                .context("systemctl restart")?
-        };
-        anyhow::ensure!(
-            out.status.success(),
-            "redemarrage en echec: {}{}",
-            String::from_utf8_lossy(&out.stderr).trim(),
-            Self::sudo_hint(&String::from_utf8_lossy(&out.stderr))
-                .map(|h| format!(" — {h}"))
-                .unwrap_or_default()
-        );
-        Ok(format!("service {service} redemarre"))
+        match Self::restart_mode(std::path::Path::new(Self::SELF_INSTALL_HELPER).exists()) {
+            RestartMode::Helper => {
+                let argv = Self::restart_argv();
+                let out = std::process::Command::new(&argv[0])
+                    .args(&argv[1..])
+                    .output()
+                    .context("lancement du helper privilegie")?;
+                anyhow::ensure!(
+                    out.status.success(),
+                    "redemarrage en echec: {}{}",
+                    String::from_utf8_lossy(&out.stderr).trim(),
+                    Self::sudo_hint(&String::from_utf8_lossy(&out.stderr))
+                        .map(|h| format!(" — {h}"))
+                        .unwrap_or_default()
+                );
+                Ok(format!("service {service} redemarre"))
+            }
+            RestartMode::SelfExec => {
+                Self::restart_self().context("redemarrage (re-exec)")?;
+                Ok(format!("processus {service} redemarre (re-exec)"))
+            }
+        }
     }
 
     /// Verifie en arriere-plan toutes les 6 h (si auto_check).
     pub fn spawn_background_check(self: &Arc<Self>) {
+        // #422: we are running, so the last self-update succeeded — drop the
+        // previous binary backup next to the executable (cross-platform).
+        Self::cleanup_old_binary();
         if !self.config.auto_check {
             return;
         }
@@ -612,6 +698,38 @@ mod tests {
     fn sudo_hint_other_errors_untouched() {
         assert!(Updater::sudo_hint("helper privilegie en echec: permission denied").is_none());
         assert!(Updater::sudo_hint("").is_none());
+    }
+
+    #[test]
+    fn restart_mode_helper_vs_self_exec_422() {
+        assert_eq!(Updater::restart_mode(true), RestartMode::Helper);
+        assert_eq!(Updater::restart_mode(false), RestartMode::SelfExec);
+    }
+
+    #[test]
+    fn restart_self_refuses_when_env_guard_set_422() {
+        // Safety: test-only env var, unique to this test; no other test
+        // reads it and the process is single-purpose (test binary).
+        unsafe { std::env::set_var("AURIS_NO_SELF_RESTART", "1") };
+        assert!(Updater::restart_self().is_err());
+        unsafe { std::env::remove_var("AURIS_NO_SELF_RESTART") };
+    }
+
+    #[test]
+    fn cleanup_old_binary_removes_backup_422() {
+        let dir = std::env::temp_dir().join(format!("auris-cleanup-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("auris");
+        let old = dir.join("auris.old");
+        std::fs::write(&exe, b"new").unwrap();
+        std::fs::write(&old, b"old").unwrap();
+        assert!(Updater::cleanup_old_binary_at(&exe));
+        assert!(!old.exists());
+        assert!(exe.exists());
+        // Second call: nothing left to remove.
+        assert!(!Updater::cleanup_old_binary_at(&exe));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

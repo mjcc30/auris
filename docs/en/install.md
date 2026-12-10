@@ -2,6 +2,31 @@
 
 > **Release channel (#285):** until v1.0.0, the only published release is the rolling **`nightly`** prerelease (rebuilt every night from `main`). Stable packages (.deb/.rpm/.flatpak/disk images) will be published again with v1.0.0.
 
+## User install (default, no root) — cross-platform
+
+Since part B of #422, `install.sh` installs **without administrator privileges**
+into the current user's profile, and the nightly update runs **without `sudo`**:
+the binary replaces itself (the kernel replaces the running process, the PID is
+kept) then deletes the old `auris.old` binary. The `auris-self-install` helper and
+the sudoers rule are no longer needed (they remain for `--system` mode only).
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | bash
+# historical system mode (root, /usr/local/bin, system service):
+curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | sudo bash -- --system
+```
+
+| Platform | Binary | Data | Autostart | Update |
+|---|---|---|---|---|
+| Linux (x86_64/aarch64) | `~/.local/bin/auris` | `~/.local/share/auris` | `systemctl --user` (unit `~/.config/systemd/user/auris.service`, linger recommended on headless) | automatic, no sudo |
+| Windows 10/11 | `%USERPROFILE%\.local\bin\auris.exe` | `%APPDATA%\Auris` | per-user scheduled task at login | automatic, no admin |
+| macOS (arm64) | `~/.local/bin/auris` (or `~/Applications`) | `~/Library/Application Support/Auris` | LaunchAgent `~/Library/LaunchAgents/audio.auris.auris.plist` | automatic, no admin |
+
+Uninstall: `bash uninstall.sh --user` (or `--system` / `--purge` depending on the
+install mode). Updates verify the SHA-256 checksum of the downloaded binary against
+the official `checksums-<triple>.txt` before installing anything, and restore the old
+binary (`auris.old`) on failure.
+
 ## First launch — 3 steps (tutorial)
 
 Whatever the install method, the first launch is the same. Each step shows
