@@ -1,5 +1,6 @@
 import { Icon } from "../Icon";
 import { api, fmtBytes, fmtMix, fmtTime, type CamillaSettings, type CamillaStatusResponse, type DopStatus, type NetInterface, type Packs, type RipStatus, type Settings, type ShareLink, type SpotStatus, type SpotifySettings, type StorageInfo, type SystemInfo, type UpdateInfo, type YtdlpStatus, type ModulesSettings, type ThemeCatalogResponse, type ThemePackManifest } from "../api";
+import { BackgroundCards, ThemeCards } from "../components/AppearanceCards";
 import { Switch } from "../components/Switch";
 import { t } from "../i18n";
 import { QA_MAX, QA_MIN, QUICK_ACTIONS, loadQuickActions, saveQuickActions, type QuickActionId } from "../quickactions";
@@ -582,14 +583,7 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, se
       rows: [
         show(t("Thème"), t("Thème de l'interface (packs embarqués ou déposés dans <data-dir>/themes)")) && (
           <SetRow key="theme" label={t("Thème")} desc={t("Thème de l'interface (packs embarqués ou déposés dans <data-dir>/themes)")}>
-            <select value={ap.theme} onChange={(e) => setAppearance("theme", e.target.value)}>
-              {(packs?.themes ?? []).map((th) => (
-                <option key={th.id} value={th.id}>{t(th.name)}</option>
-              ))}
-              {!packs?.themes.some((th) => th.id === ap.theme) && (
-                <option value={ap.theme}>{ap.theme}</option>
-              )}
-            </select>
+            <ThemeCards value={ap.theme} packs={packs?.themes ?? []} onChange={(v) => setAppearance("theme", v)} />
           </SetRow>
         ),
         schema && schema.settings.length > 0 && show(t("Réglages du thème"), t("Réglages spécifiques déclarés par le pack du thème actif")) && (
@@ -649,10 +643,9 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, se
             </div>
           </SetRow>
         ),
-        show("Image de fond", "URL d'une image affichée derrière l'interface (optionnel)") && (
-          <SetRow key="bg" label="Image de fond" desc="URL d'une image en arrière-plan (vide = aucun)">
-            <input type="text" value={ap.background ?? ""} placeholder="https://…/fond.jpg"
-              onChange={(e) => setAppearance("background", e.target.value.trim() || null)} />
+        show(t("Arrière-plan"), t("Arrière-plan de l'interface : aucun, pochette courante en glow, ou image personnalisée")) && (
+          <SetRow key="bg" label={t("Arrière-plan")} desc={t("Arrière-plan de l'interface : aucun, pochette courante en glow, ou image personnalisée")}>
+            <BackgroundCards value={ap.background ?? null} onChange={(v) => setAppearance("background", v ? v.trim() || null : null)} />
           </SetRow>
         ),
         show(t("Mode calme du lecteur"), t("Pendant la lecture, la barre se réduit après 5 s d'inactivité (volume, lecture/pause et titre restent visibles) et réapparaît au moindre mouvement")) && (

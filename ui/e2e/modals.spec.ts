@@ -6,6 +6,11 @@ import { expect, test } from "@playwright/test";
 
 async function openPlaylistModal(page: import("@playwright/test").Page) {
   await page.request.post("/api/__test/reset");
+  // le mock ne reset pas settings : on repart d'un thème sombre connu
+  // (sinon un spec d'apparence ayant laissé « system »/« light » casse le scrim)
+  await page.request.put("/api/settings", {
+    data: { appearance: { theme: "dark", background: null, accent: "#D4AF37", language: "fr", theme_settings: {}, text_scale: "default", calm_player: true } },
+  });
   await page.goto("/");
   await page.locator(".nav-item", { hasText: "Listes de lecture" }).click();
   await page.locator(".btn", { hasText: "Nouvelle liste" }).first().click();

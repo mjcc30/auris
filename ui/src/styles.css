@@ -302,6 +302,32 @@ h1 .pin-btn { vertical-align: middle; margin-left: 6px; background: transparent;
 .swatch.active { border-color: var(--text); }
 .swatch:hover { transform: scale(1.12); }
 
+/* #435 : cartes à aperçu façon Nova (Apparence : mode / packs / arrière-plan) */
+.app-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; }
+/* dans une rangée de réglages, la grille occupe toute la largeur */
+.set-row .app-cards, .set-row .set-cards-wrap { flex: 1 1 100%; min-width: 0; }
+.app-card {
+  display: flex; flex-direction: column; gap: 8px; padding: 10px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
+  cursor: pointer; color: var(--text); font: inherit; font-size: 13px; text-align: left;
+}
+.app-card:hover { border-color: var(--border-strong); }
+.app-card.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.app-preview { display: flex; gap: 4px; height: 64px; border-radius: var(--radius-sm); overflow: hidden; border: 1px solid var(--border); }
+.pv-rail { width: 18%; flex: none; }
+.pv-main { flex: 1; display: flex; flex-direction: column; gap: 4px; padding: 6px; min-width: 0; }
+.pv-block { height: 10px; border-radius: 3px; flex: none; }
+.pv-block.sm { width: 60%; }
+.pv-bar { height: 8px; border-radius: 3px; margin-top: auto; flex: none; }
+.app-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* #435 : arrière-plan dynamique « Pochette (glow) » — pochette floutée fixe derrière le contenu */
+.bg-glow {
+  position: fixed; inset: -12%; z-index: -1;
+  background-size: cover; background-position: center;
+  filter: blur(110px) saturate(1.15); opacity: 0.38; pointer-events: none;
+}
+
 .empty { color: var(--text-dim); padding: 32px 0; text-align: center; }
 
 /* ---------- Tableaux de titres ---------- */
@@ -1105,6 +1131,8 @@ tr.link:hover { background: var(--hover, rgba(255,255,255,0.06)); }
 @media (max-width: 879.98px) {
   /* #433 : cibles tactiles 56px sur les contrôles primaires en mobile */
   .btn { min-height: var(--tap-min); }
+  /* #435 : cartes à aperçu — au moins 2 colonnes même sur petit écran */
+  .app-cards { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); }
   .tabbar {
     display: flex; align-items: stretch; gap: 4px;
     background: var(--surface); border-top: 1px solid var(--border);
