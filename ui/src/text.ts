@@ -19,7 +19,7 @@ export function cl(n: number, one: string, many: string): string {
 
 /// Assombrit/éclaircit une couleur `#RRGGBB` (amt en [-255, 255]).
 /// Presets de couleur d'accent proposés dans les réglages (#72).
-export const ACCENT_PRESETS = ["#d4af37", "#ff8800", "#ff4d4d", "#2979ff", "#aa00ff", "#00bfa5", "#ffd600", "#f5f5f5"];
+export const ACCENT_PRESETS = ["#d4af37", "#51b289", "#ff8800", "#ff4d4d", "#2979ff", "#aa00ff", "#00bfa5", "#ffd600", "#f5f5f5"];
 
 export function shade(hex: string, amt: number): string {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
