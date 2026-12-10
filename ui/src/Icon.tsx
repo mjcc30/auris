@@ -61,6 +61,7 @@ export function Icon({ name, size = 24, filled = false, className = "" }: { name
     devices: (<><rect x="2" y="5" width="13" height="10" rx="1.5" /><path d="M6 19h6" /><rect x="17" y="9" width="5" height="10" rx="1.2" /></>),
     moon: <path d="M20 13.5A8 8 0 1 1 10.5 4 6.5 6.5 0 0 0 20 13.5z" />,
     alarm: (<><circle cx="12" cy="13" r="7.5" /><path d="M12 9.5V13l2.5 2" /><path d="m5 3.5-2.5 2M19 3.5l2.5 2" /></>),
+    power: (<><path d="M12 3v8" /><path d="M6.6 6.6a7.5 7.5 0 1 0 10.8 0" /></>),
     sliders: (<><path d="M4 8h10M18 8h2M4 16h4M12 16h8" /><circle cx="16" cy="8" r="2" /><circle cx="10" cy="16" r="2" /></>),
     globe: (<><circle cx="12" cy="12" r="9" /><path d="M3 12h18" /><path d="M12 3a13.5 13.5 0 0 1 0 18M12 3a13.5 13.5 0 0 0 0 18" /></>),
     star: (<><path d="m12 3 2.7 5.8 6.3.7-4.7 4.3 1.3 6.2-5.6-3.2-5.6 3.2 1.3-6.2L3 9.5l6.3-.7z" /></>),

@@ -86,11 +86,11 @@ export function PlayerBar({ state, devices, act, say, alarms, refreshDevices, np
         </div>
       </div>
       <div className="right">
-        {state?.output_mode === "browser" && <span className="badge" title={t("Le son sort dans ce navigateur")}><Icon name="speaker" size={12} /> {t("Navigateur")}</span>}
-        {sleepLeft != null && <span className="badge" title={t("Minuterie de sommeil : pause automatique dans {duree}", { duree: fmtTime(sleepLeft) })}>
+        {state?.output_mode === "browser" && <span className="badge hide-sm" title={t("Le son sort dans ce navigateur")}><Icon name="speaker" size={12} /> {t("Navigateur")}</span>}
+        {sleepLeft != null && <span className="badge hide-sm" title={t("Minuterie de sommeil : pause automatique dans {duree}", { duree: fmtTime(sleepLeft) })}>
           <Icon name="moon" size={12} /> {fmtTime(sleepLeft)}
         </span>}
-        {alarms?.wake_time && <span className="badge" title={t("Réveil programmé à {heure} (heure locale)", { heure: alarms.wake_time })}>
+        {alarms?.wake_time && <span className="badge hide-sm" title={t("Réveil programmé à {heure} (heure locale)", { heure: alarms.wake_time })}>
           <Icon name="alarm" size={12} /> {alarms.wake_time}
         </span>}
         {recUrl && (recording ? (

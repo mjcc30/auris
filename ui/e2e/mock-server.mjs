@@ -323,7 +323,11 @@ const GET_ROUTES = {
   "/api/library/history": [],
   "/api/playlists": () => mockPlaylists,
   "/api/radios": [],
-  "/api/alarms": { sleep_timer: null, sleep_remaining_secs: null, wake_time: null },
+  "/api/alarms": () => ({
+    sleep_timer: settings.playback?.sleep_timer ?? null,
+    sleep_remaining_secs: settings.playback?.sleep_timer ? settings.playback.sleep_timer * 60 : null,
+    wake_time: settings.playback?.wake_time ?? null,
+  }),
   "/api/radios": {
     favorites: [],
     builtin: [{ id: "radio-live", name: "Radio Test", url: radioTrack.uri, origin: "builtin" }],

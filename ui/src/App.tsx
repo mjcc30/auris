@@ -100,6 +100,39 @@ function applyAppearance(a: AppearanceSettings) {
   }
 }
 
+/** Modale « Options d'alimentation » façon Nova (#436) : redémarrer / éteindre. */
+function PowerModal({ onClose, say }: { onClose: () => void; say: (m: string) => void }) {
+  const [busy, setBusy] = useState("");
+  const run = async (label: "Redémarrer" | "Éteindre", fn: () => Promise<unknown>) => {
+    if (busy) return;
+    setBusy(label);
+    try {
+      await fn();
+      say(label === "Redémarrer" ? t("Redémarrage demandé") : t("Extinction demandée"));
+      onClose();
+    } catch (e) {
+      say(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy("");
+    }
+  };
+  return (
+    <div className="modal-bg" onClick={onClose}>
+      <div className="modal" style={{ width: 380 }} onClick={(e) => e.stopPropagation()}>
+        <div className="modal-head">
+          <h2><Icon name="power" size={20} /> {t("Options d'alimentation")}</h2>
+        </div>
+        <p className="dim">{t("Alimentation — redémarrer ou éteindre Auris")}</p>
+        <div className="modal-foot">
+          <button className="btn ghost" onClick={onClose} disabled={busy !== ""}>{t("Annuler")}</button>
+          <button className="btn ghost" disabled={busy !== ""} onClick={() => void run("Redémarrer", () => api.reboot())}>{busy === "Redémarrer" ? "…" : t("Redémarrer")}</button>
+          <button className="btn danger" disabled={busy !== ""} onClick={() => void run("Éteindre", () => api.shutdown())}>{busy === "Éteindre" ? "…" : t("Éteindre")}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /** Écran de connexion quand un token d'accès est configuré (#97). */
 function LoginScreen({ onOk }: { onOk: () => void }) {
   const [token, setToken] = useState("");
@@ -320,6 +353,7 @@ export default function App() {
   // DSD (c'est le seul cas où le réglage du DAC importe pour l'UI).
   const [dop, setDop] = useState<DopStatus | null>(null);
   const [spOpen, setSpOpen] = useState(false);
+  const [powerOpen, setPowerOpen] = useState(false); // #436
   const dsdCarrier = dopCarrier(state?.current_format ?? state?.current?.format);
   useEffect(() => {
     if (!dsdCarrier) { setDop(null); return; }
@@ -688,7 +722,8 @@ export default function App() {
           sources={sources} health={health} browseSrc={browseSrc}
           openSource={(id) => { openSource(id); setNavOpen(false); }}
           system={system} stats={stats} upnpDevs={upnpDevs} upnpScanning={upnpScanning}
-          onScanUpnp={() => scanUpnp(true)} onOpenUpnp={(loc) => { openUpnp(loc); setNavOpen(false); }} />
+          onScanUpnp={() => scanUpnp(true)} onOpenUpnp={(loc) => { openUpnp(loc); setNavOpen(false); }}
+          alarms={alarms} onOpenPower={() => setPowerOpen(true)} />
         {navOpen && <div className="nav-backdrop show" onClick={() => setNavOpen(false)} />}
         <main className="content">
           <div className="topbar">
@@ -765,6 +800,7 @@ export default function App() {
       {/* #428 : bottom tab bar façon Nova, visible sous 880px (CSS), la playerbar reste au-dessus. */}
       <TabBar view={view} setView={setView} />
       {spOpen && <Suspense fallback={null}><SignalPathModal onClose={() => setSpOpen(false)} onOpenSettings={() => { setSpOpen(false); setView("settings"); }} /></Suspense>}
+      {powerOpen && <PowerModal onClose={() => setPowerOpen(false)} say={say} />}
       {installEvt && (
         <button className="btn sm install-btn" onClick={async () => {
           installEvt.prompt();
