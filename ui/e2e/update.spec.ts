@@ -12,7 +12,10 @@ async function openSettings(p: import("@playwright/test").Page) {
   if (await burger.isVisible()) await burger.click();
   await p.locator(".nav-item", { hasText: "Réglages" }).click();
   await expect(p.locator(".topbar-title")).toContainText("Réglages");
-  await p.locator(".set-group", { hasText: "Système" }).locator(".set-group-head").click();
+  // #461 : Système est la première section et dépliée par défaut — ne cliquer que si repliée
+  const sys = p.locator(".set-group", { hasText: "Système" });
+  await sys.waitFor();
+  if (!(await sys.evaluate((el) => el.classList.contains("open")))) await sys.locator(".set-group-head").click();
 }
 
 test.describe("Mise à jour depuis les réglages (#309)", () => {

@@ -20,8 +20,9 @@ test.describe("Divulgation progressive des réglages (#215)", () => {
 
   test("les réglages experts sont cachés, puis visibles en 1 clic sur « Avancé »", async ({ page }) => {
     await openSettings(page);
-    // la carte Lecture est la première section et dépliée par défaut
-    const lecture = page.locator(".set-group").first();
+    // #461 : Système est la première section (dépliée par défaut) ; on cible Lecture par son titre
+    const lecture = page.locator(".set-group").filter({ has: page.locator(".set-group-title", { hasText: /^Lecture$/ }) });
+    await lecture.locator(".set-group-head").click(); // #461 : déplier Lecture (Système est ouverte par défaut)
     await expect(lecture.locator(".set-group-title")).toContainText("Lecture");
     const resampling = lecture.locator(".set-row", { hasText: "Rééchantillonnage" });
     const dsd = lecture.locator(".set-row", { hasText: "Lecture DSD" });
@@ -41,7 +42,7 @@ test.describe("Divulgation progressive des réglages (#215)", () => {
 
   test("la recherche « rééchantillonnage » ouvre le dépliable sans clic", async ({ page }) => {
     await openSettings(page);
-    const lecture = page.locator(".set-group").first();
+    const lecture = page.locator(".set-group").filter({ has: page.locator(".set-group-title", { hasText: /^Lecture$/ }) });
     await expect(lecture.locator(".set-row", { hasText: "Rééchantillonnage" })).toHaveCount(0);
     await page.locator('input[placeholder="Rechercher dans les réglages…"]').fill("rééchantillonnage");
     await expect(lecture.locator(".set-row", { hasText: "Rééchantillonnage" })).toHaveCount(1);

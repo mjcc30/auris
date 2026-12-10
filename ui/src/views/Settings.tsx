@@ -5,7 +5,6 @@ import { Switch } from "../components/Switch";
 import { t } from "../i18n";
 import { QA_MAX, QA_MIN, QUICK_ACTIONS, loadQuickActions, saveQuickActions, type QuickActionId } from "../quickactions";
 import { ACCENT_PRESETS, bugReportUrl } from "../text";
-import uiPkg from "../../package.json";
 import { TEXT_SCALE_LABELS, TEXT_SCALE_LEVELS } from "../textscale";
 import { CORE_MODULES, filterThemes, themeSettingValue } from "../themeCatalog";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -122,7 +121,7 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, se
   // La recherche des réglages passe par la barre unique de la topbar (#99).
   const q = searchQ;
   // Section dépliée de la liste façon Nova (null = toutes repliées).
-  const [openSec, setOpenSec] = useState<string | null>(t("Lecture"));
+  const [openSec, setOpenSec] = useState<string | null>(t("Système")); // #461 : Système en haut, dépliée par défaut
   const [storage, setStorage] = useState<StorageInfo | null>(null);
   const [logs, setLogs] = useState<string | null>(null);
   const [busy, setBusy] = useState("");
@@ -445,6 +444,112 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, se
   ].filter(Boolean) as React.ReactNode[];
 
   const sections: { icon: string; title: string; badge?: React.ReactNode; rows: React.ReactNode[] }[] = [
+    {
+      icon: "gear",
+      title: t("Système"),
+      badge: update?.update_available ? t("v{latest} disponible", { latest: update.latest_version }) : undefined,
+      rows: [
+        // #418 : une seule ligne « Mise à jour » — version installée + statut de
+        // vérification + canal + bouton principal « Mettre à jour » (ouvre la modale).
+        show("Mise à jour", "Version installée et dernière version disponible — vérifier et installer") && (
+          <SetRow key="update" label="Mise à jour"
+            desc={`${system ? `v${system.version} · ${system.git} · compilé le ${system.build_time}` : "chargement…"} — ${
+              update
+                ? update.error
+                  ? t("Vérification impossible : {err}", { err: update.error })
+                  : `${update.update_available
+                      ? `v${update.latest_version || "?"} disponible (installée : v${update.current_version || "?"})`
+                      : `À jour — v${update.current_version || "?"} (dernière : v${update.latest_version || "?"})`} · canal ${update.channel ?? "stable"}`
+                : t("vérification…")}`}>
+            <select
+              aria-label={t("Canal de mise à jour")}
+              value={update?.channel ?? "stable"}
+              disabled={busy === "update-channel"}
+              onChange={(e) => setChannel(e.target.value)}
+            >
+              <option value="stable">stable</option>
+              <option value="nightly">nightly</option>
+            </select>
+            <button className="btn sm" title={t("Vérifier et installer la dernière version d'Auris")} onClick={() => { refresh().catch(() => {}); void openUpdateModal(); }}>
+              <Icon name="download" size={16} /> {t("Mettre à jour")}
+            </button>
+            {needsRestart && (
+              <button className="btn sm" disabled={busy === "update-restart"} onClick={restartAuris}>
+                <Icon name="refresh" size={16} /> {busy === "update-restart" ? "…" : t("Redémarrer Auris")}
+              </button>
+            )}
+          </SetRow>
+        ),
+        show("yt-dlp", "Binaire externe pour la source YouTube — statut et téléchargement") && (
+          <SetRow key="ytdlp" label="yt-dlp (YouTube)"
+            desc={ytdlp
+              ? ytdlp.installed
+                ? `installé — v${ytdlp.version} (${ytdlp.source === "data" ? "géré par Auris" : ytdlp.source === "env" ? "AURIS_YTDLP" : "PATH"}) : ${ytdlp.path}`
+                : `non trouvé (cherché : ${ytdlp.path}) — « Télécharger » l'installe dans ${ytdlp.managed_path}`
+              : "vérification…"}>
+            <button className="btn ghost sm" disabled={busy === "ytdlp"} onClick={installYtdlp}>
+              <Icon name="download" size={16} /> {busy === "ytdlp" ? "…" : t("Télécharger")}
+            </button>
+          </SetRow>
+        ),
+        show("Nom de l'appareil", "Nom affiché sur le réseau et dans l'interface") && (
+          <SetRow key="devname" label="Nom de l'appareil" desc="Nom affiché sur le réseau (découverte LAN)">
+            <input type="text" value={sy.device_name} style={{ width: 220 }}
+              onChange={(e) => setSystem("device_name", e.target.value)} />
+          </SetRow>
+        ),
+        show("Fuseau horaire", "Fuseau horaire IANA, ex. Europe/Paris") && (
+          <SetRow key="tz" label="Fuseau horaire" desc="Format IANA, ex. Europe/Paris (cosmétique)">
+            <input type="text" value={sy.timezone ?? ""} placeholder="Europe/Paris" style={{ width: 220 }}
+              onChange={(e) => setSystem("timezone", e.target.value.trim() || null)} />
+          </SetRow>
+        ),
+        show("Token d'accès", "Protéger l'UI et l'API par un token (exposition LAN/internet)") && (
+          <SetRow key="token" label="Token d'accès" desc="Si renseigné, un login est demandé à l'ouverture (session 30 jours). Laisser « ******** » = inchangé ; « Retirer » = suppression.">
+            <input type="password" value={sy.access_token ?? ""} placeholder={t("aucun token")} style={{ width: 220 }} autoComplete="new-password"
+              onChange={(e) => setSystem("access_token", e.target.value.trim() === "" ? (sy.access_token ? "********" : null) : e.target.value)} />
+            {sy.access_token && (
+              <button className="btn ghost sm" onClick={() => setSystem("access_token", "")}>{t("Retirer")}</button>
+            )}
+          </SetRow>
+        ),
+        show("Se déconnecter", "Ferme la session courante (token d'accès)") && sy.access_token && (
+          <SetRow key="logout" label="Session" desc="Ferme la session de connexion courante">
+            <button className="btn ghost sm" onClick={async () => { try { await api.authLogout(); } catch { /* ignore */ } location.reload(); }}>{t("Se déconnecter")}</button>
+          </SetRow>
+        ),
+        show("Stockage", "Espace utilisé par les données Auris") && (
+          <SetRow key="storage" label="Stockage" desc={storage ? `${fmtBytes(storage.used_bytes)} utilisés sur ${fmtBytes(storage.total_bytes)} (libre ${fmtBytes(storage.free_bytes)}) — ${storage.data_dir}` : "chargement…"}>
+            <button className="btn ghost sm" onClick={() => api.systemStorage().then(setStorage).catch((e) => say(String(e)))}><Icon name="refresh" size={16} /> Actualiser</button>
+          </SetRow>
+        ),
+        show("Journaux", "Dernières lignes du journal Auris") && (
+          <SetRow key="logs" label="Journaux" desc="400 dernières lignes du fichier de logs">
+            <button className="btn ghost sm" onClick={async () => { try { setLogs(await api.systemLogs()); } catch (e) { say(e instanceof Error ? e.message : String(e)); } }}><Icon name="list" size={16} /> Voir les logs</button>
+          </SetRow>
+        ),
+        show("Signaler un bug", "Rapport de bug guidé sur GitHub, pré-rempli (version, OS, sortie)") && (
+          <SetRow key="bug" label="Signaler un bug" desc="Formulaire GitHub pré-rempli — pensez à joindre les logs (Journaux ci-dessus, censurés)">
+            <button className="btn ghost sm" onClick={() => window.open(bugReportUrl(system), "_blank", "noopener")}><Icon name="bug" size={16} /> Ouvrir le rapport</button>
+          </SetRow>
+        ),
+        show("Reset usine", "Supprime bibliothèque, playlists, sources et réglages") && (
+          <SetRow key="reset" label="Reset usine" desc="Bibliothèque, playlists, sources et réglages remis à zéro (redémarrage recommandé)">
+            <button className="btn danger sm" disabled={busy === "reset"} onClick={reset}>{busy === "reset" ? "…" : "Reset usine"}</button>
+          </SetRow>
+        ),
+        show("Redémarrer", "Redémarre la machine hôte (nécessite power_control = true)") && (
+          <SetRow key="reboot" label="Redémarrer" desc="Nécessite `power_control = true` dans config.toml">
+            <button className="btn ghost sm" disabled={busy === "Redémarrer"} onClick={() => power(api.reboot, "Redémarrer")}>Redémarrer</button>
+          </SetRow>
+        ),
+        show("Éteindre", "Éteint la machine hôte (nécessite power_control = true)") && (
+          <SetRow key="shutdown" label="Éteindre" desc="Nécessite `power_control = true` dans config.toml">
+            <button className="btn ghost sm" disabled={busy === "Éteindre"} onClick={() => power(api.shutdown, "Éteindre")}>Éteindre</button>
+          </SetRow>
+        ),
+      ].filter(Boolean) as React.ReactNode[],
+    },
     {
       icon: "play",
       title: t("Lecture"),
@@ -846,153 +951,6 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, se
           <div key="tc-meta" className="dim" style={{ margin: "2px 4px 10px", fontSize: 12 }}>
             {tc.cached ? t("Catalogue en cache local…") : t("Catalogue du registre : {url}", { url: tc.registry_url })}
           </div>
-        ),
-      ].filter(Boolean) as React.ReactNode[],
-    },
-    {
-      icon: "gear",
-      title: t("Système"),
-      badge: update?.update_available ? t("v{latest} disponible", { latest: update.latest_version }) : undefined,
-      rows: [
-        // #418 : une seule ligne « Mise à jour » — version installée + statut de
-        // vérification + canal + bouton principal « Mettre à jour » (ouvre la modale).
-        show("Mise à jour", "Version installée et dernière version disponible — vérifier et installer") && (
-          <SetRow key="update" label="Mise à jour"
-            desc={`${system ? `v${system.version} · ${system.git} · compilé le ${system.build_time}` : "chargement…"} — ${
-              update
-                ? update.error
-                  ? t("Vérification impossible : {err}", { err: update.error })
-                  : `${update.update_available
-                      ? `v${update.latest_version || "?"} disponible (installée : v${update.current_version || "?"})`
-                      : `À jour — v${update.current_version || "?"} (dernière : v${update.latest_version || "?"})`} · canal ${update.channel ?? "stable"}`
-                : t("vérification…")}`}>
-            <select
-              aria-label={t("Canal de mise à jour")}
-              value={update?.channel ?? "stable"}
-              disabled={busy === "update-channel"}
-              onChange={(e) => setChannel(e.target.value)}
-            >
-              <option value="stable">stable</option>
-              <option value="nightly">nightly</option>
-            </select>
-            <button className="btn sm" title={t("Vérifier et installer la dernière version d'Auris")} onClick={() => { refresh().catch(() => {}); void openUpdateModal(); }}>
-              <Icon name="download" size={16} /> {t("Mettre à jour")}
-            </button>
-            {needsRestart && (
-              <button className="btn sm" disabled={busy === "update-restart"} onClick={restartAuris}>
-                <Icon name="refresh" size={16} /> {busy === "update-restart" ? "…" : t("Redémarrer Auris")}
-              </button>
-            )}
-          </SetRow>
-        ),
-        show("yt-dlp", "Binaire externe pour la source YouTube — statut et téléchargement") && (
-          <SetRow key="ytdlp" label="yt-dlp (YouTube)"
-            desc={ytdlp
-              ? ytdlp.installed
-                ? `installé — v${ytdlp.version} (${ytdlp.source === "data" ? "géré par Auris" : ytdlp.source === "env" ? "AURIS_YTDLP" : "PATH"}) : ${ytdlp.path}`
-                : `non trouvé (cherché : ${ytdlp.path}) — « Télécharger » l'installe dans ${ytdlp.managed_path}`
-              : "vérification…"}>
-            <button className="btn ghost sm" disabled={busy === "ytdlp"} onClick={installYtdlp}>
-              <Icon name="download" size={16} /> {busy === "ytdlp" ? "…" : t("Télécharger")}
-            </button>
-          </SetRow>
-        ),
-        show("Nom de l'appareil", "Nom affiché sur le réseau et dans l'interface") && (
-          <SetRow key="devname" label="Nom de l'appareil" desc="Nom affiché sur le réseau (découverte LAN)">
-            <input type="text" value={sy.device_name} style={{ width: 220 }}
-              onChange={(e) => setSystem("device_name", e.target.value)} />
-          </SetRow>
-        ),
-        show("Fuseau horaire", "Fuseau horaire IANA, ex. Europe/Paris") && (
-          <SetRow key="tz" label="Fuseau horaire" desc="Format IANA, ex. Europe/Paris (cosmétique)">
-            <input type="text" value={sy.timezone ?? ""} placeholder="Europe/Paris" style={{ width: 220 }}
-              onChange={(e) => setSystem("timezone", e.target.value.trim() || null)} />
-          </SetRow>
-        ),
-        show("Token d'accès", "Protéger l'UI et l'API par un token (exposition LAN/internet)") && (
-          <SetRow key="token" label="Token d'accès" desc="Si renseigné, un login est demandé à l'ouverture (session 30 jours). Laisser « ******** » = inchangé ; « Retirer » = suppression.">
-            <input type="password" value={sy.access_token ?? ""} placeholder={t("aucun token")} style={{ width: 220 }} autoComplete="new-password"
-              onChange={(e) => setSystem("access_token", e.target.value.trim() === "" ? (sy.access_token ? "********" : null) : e.target.value)} />
-            {sy.access_token && (
-              <button className="btn ghost sm" onClick={() => setSystem("access_token", "")}>{t("Retirer")}</button>
-            )}
-          </SetRow>
-        ),
-        show("Se déconnecter", "Ferme la session courante (token d'accès)") && sy.access_token && (
-          <SetRow key="logout" label="Session" desc="Ferme la session de connexion courante">
-            <button className="btn ghost sm" onClick={async () => { try { await api.authLogout(); } catch { /* ignore */ } location.reload(); }}>{t("Se déconnecter")}</button>
-          </SetRow>
-        ),
-        show("Stockage", "Espace utilisé par les données Auris") && (
-          <SetRow key="storage" label="Stockage" desc={storage ? `${fmtBytes(storage.used_bytes)} utilisés sur ${fmtBytes(storage.total_bytes)} (libre ${fmtBytes(storage.free_bytes)}) — ${storage.data_dir}` : "chargement…"}>
-            <button className="btn ghost sm" onClick={() => api.systemStorage().then(setStorage).catch((e) => say(String(e)))}><Icon name="refresh" size={16} /> Actualiser</button>
-          </SetRow>
-        ),
-        show("Journaux", "Dernières lignes du journal Auris") && (
-          <SetRow key="logs" label="Journaux" desc="400 dernières lignes du fichier de logs">
-            <button className="btn ghost sm" onClick={async () => { try { setLogs(await api.systemLogs()); } catch (e) { say(e instanceof Error ? e.message : String(e)); } }}><Icon name="list" size={16} /> Voir les logs</button>
-          </SetRow>
-        ),
-        show("Signaler un bug", "Rapport de bug guidé sur GitHub, pré-rempli (version, OS, sortie)") && (
-          <SetRow key="bug" label="Signaler un bug" desc="Formulaire GitHub pré-rempli — pensez à joindre les logs (Journaux ci-dessus, censurés)">
-            <button className="btn ghost sm" onClick={() => window.open(bugReportUrl(system), "_blank", "noopener")}><Icon name="bug" size={16} /> Ouvrir le rapport</button>
-          </SetRow>
-        ),
-        show("Reset usine", "Supprime bibliothèque, playlists, sources et réglages") && (
-          <SetRow key="reset" label="Reset usine" desc="Bibliothèque, playlists, sources et réglages remis à zéro (redémarrage recommandé)">
-            <button className="btn danger sm" disabled={busy === "reset"} onClick={reset}>{busy === "reset" ? "…" : "Reset usine"}</button>
-          </SetRow>
-        ),
-        show("Redémarrer", "Redémarre la machine hôte (nécessite power_control = true)") && (
-          <SetRow key="reboot" label="Redémarrer" desc="Nécessite `power_control = true` dans config.toml">
-            <button className="btn ghost sm" disabled={busy === "Redémarrer"} onClick={() => power(api.reboot, "Redémarrer")}>Redémarrer</button>
-          </SetRow>
-        ),
-        show("Éteindre", "Éteint la machine hôte (nécessite power_control = true)") && (
-          <SetRow key="shutdown" label="Éteindre" desc="Nécessite `power_control = true` dans config.toml">
-            <button className="btn ghost sm" disabled={busy === "Éteindre"} onClick={() => power(api.shutdown, "Éteindre")}>Éteindre</button>
-          </SetRow>
-        ),
-      ].filter(Boolean) as React.ReactNode[],
-    },
-    {
-      // #441 : section « À propos » façon Nova — versions, updater, journaux.
-      icon: "harp",
-      title: t("À propos"),
-      rows: [
-        show(t("Version d'Auris"), t("Version du binaire, tampon de build et date de compilation")) && (
-          <SetRow key="about-version" label={t("Version d'Auris")}
-            desc={system ? `v${system.version} · ${system.git} · compilé le ${system.build_time} · ${system.os}/${system.arch}` : t("chargement…")}>
-            {system && (
-              <button className="btn ghost sm" title={t("Copier les infos de version")} onClick={() => {
-                void navigator.clipboard?.writeText(`auris v${system.version} (${system.git}), compilé le ${system.build_time}, ${system.os}/${system.arch}`);
-                say(t("Infos de version copiées"));
-              }}><Icon name="copy" size={16} /> {t("Copier")}</button>
-            )}
-          </SetRow>
-        ),
-        show(t("Version de l'interface"), t("Interface web embarquée dans le binaire")) && (
-          <SetRow key="about-ui" label={t("Version de l'interface")}
-            desc={`v${uiPkg.version} — ${t("Interface web embarquée dans le binaire")}`}>
-            <span className="badge">v{uiPkg.version}</span>
-          </SetRow>
-        ),
-        show(t("Mise à jour"), t("Dernière version disponible et installation")) && (
-          <SetRow key="about-update" label={t("Mise à jour")}
-            desc={update
-              ? update.error
-                ? t("Vérification impossible : {err}", { err: update.error })
-                : update.update_available
-                  ? t("v{latest} disponible (installée : v{current})", { latest: update.latest_version || "?", current: update.current_version || "?" })
-                  : t("À jour — v{current}", { current: update.current_version || "?" })
-              : t("vérification…")}>
-            <button className="btn ghost sm" onClick={() => { refresh().catch(() => {}); void openUpdateModal(); }}><Icon name="download" size={16} /> {t("Mettre à jour")}</button>
-          </SetRow>
-        ),
-        show(t("Journaux"), t("400 dernières lignes du fichier de logs")) && (
-          <SetRow key="about-logs" label={t("Journaux")} desc={t("400 dernières lignes du fichier de logs")}>
-            <button className="btn ghost sm" onClick={async () => { try { setLogs(await api.systemLogs()); } catch (e) { say(e instanceof Error ? e.message : String(e)); } }}><Icon name="list" size={16} /> {t("Voir les logs")}</button>
-          </SetRow>
         ),
       ].filter(Boolean) as React.ReactNode[],
     },
