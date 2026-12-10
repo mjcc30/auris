@@ -6,6 +6,12 @@ session). Thus, even if the session is lost (compaction, crash, new
 session opened elsewhere), the project state is recovered with `git pull` + this
 file — without relying on the agent's memory.
 
+## 2026-12-10 (nuit 2) — main = `3d2f8eb`
+
+- #461 livré via PR !462 `3d2f8eb` (issue fermée, kanban done) : dans Réglages, « Système » est déplacée en **première section et dépliée par défaut** (mise à jour/journaux visibles sans clic) ; la section « À propos » #441 est supprimée (redondante : Mise à jour #418 + Journaux + version sidebar #192). Effet de bord corrigé : `.btn.danger` (bouton « Reset usine » désormais visible par défaut) passe en `color-mix(in srgb, var(--error) 75%, #000)` + texte #fff — sinon violation axe color-contrast (3:1) quand une accentuation custom pose `--on-accent: #fff` inline. Tests #441 supprimés (settings-about-441.test.ts, e2e/about.spec.ts), 11 clés en.json nettoyées, specs a11y/automix/karaoke/settings-advanced/settings/update adaptées (helper d'ouverture de section déterministe via classe `open`). Nouveau test e2e #461 (premier .set-group = Système avec classe open, plus de « À propos »). Local : vitest 182/182, e2e 2 shards verts, tsc/i18n/mock-routes OK, CI 20/20. Captures `audit-ux-nova-vs-auris/pr461-{before,after}-*.png`.
+- #459 livré juste avant via PR !460 `7c3cd4e` : cartes sources plates façon Nova + sous-titre sans doublon (voir section précédente).
+- Session Volumio toujours connectée, thème Nova intact.
+
 ## 2026-12-10 (nuit) — main = `7c3cd4e`
 
 - #459 livré via PR !460 `7c3cd4e` (issue fermée, kanban done) : cartes sources plates façon Nova + sous-titre sans doublon. `sourceCardSub`/`kindBlurb` dans `ui/src/sources.ts` (sous-titre = label du type, ou description du type quand le nom le répète — « Internet Archive / Internet Archive » corrigé), classe `.card.src-tile` (prop `tile` de FacetCard, appliquée à l'Accueil « Vos sources » + quick actions + racine « Toutes les sources » de Parcourir) : carte transparente, cover pleine largeur sans ombre radius 16px, icône 56px `--text` — plus d'effet « div dans une div » au survol. Tests : vitest 186/186, e2e 145/145 en 2 shards (tokens.spec.ts : le sélecteur pochette 24px est retreci à `.card:not(.src-tile) .cover`), tsc/i18n-audit/check-mock-routes OK. Captures avant/après : dossier local `audit-ux-nova-vs-auris/pr459-{before,after}-*.png` (desktop 1440 + hover + Pixel 6 Pro 412).
