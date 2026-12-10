@@ -3,7 +3,7 @@
 //! - `check()` interroge l'API GitHub sans rien installer.
 //! - `update()` telecharge et remplace le binaire courant.
 //! - `spawn_background_check()` verifie toutes les 6 h si active.
-//! - Deux canaux (#201) : `stable` (tags `v*`, semver via self_update) et `nightly`
+//! - Deux canaux (#201) : `stable` (tags `v*`, semver) et `nightly`
 //!   (release roulante prerelease `nightly`, comparaison par date de publication
 //!   contre le build courant).
 
@@ -153,16 +153,6 @@ impl Updater {
         )
     }
 
-    fn make_update(&self) -> Result<self_update::backends::github::Update> {
-        Ok(self_update::backends::github::Update::configure()
-            .repo_owner(&self.config.repo_owner)
-            .repo_name(&self.config.repo_name)
-            .bin_name(&self.config.bin_name)
-            .current_version(&self.config.current_version)
-            .target(Self::target())
-            .build()?)
-    }
-
     fn http_client(&self, timeout: Duration) -> Result<reqwest::blocking::Client> {
         Ok(reqwest::blocking::Client::builder()
             .user_agent(concat!("auris/", env!("CARGO_PKG_VERSION")))
@@ -170,21 +160,30 @@ impl Updater {
             .build()?)
     }
 
-    /// Release roulante `nightly` (prerelease) via l'API GitHub.
-    fn fetch_nightly_release(&self) -> Result<serde_json::Value> {
-        let url = format!(
-            "https://api.github.com/repos/{}/{}/releases/tags/nightly",
-            self.config.repo_owner, self.config.repo_name
-        );
+    /// Release GitHub via l'API : `tag` = nom de tag ("nightly") ou "latest"
+    /// (derniere release stable `v*`). Remplace self_update (#425 : sa pile
+    /// reqwest 0.13 tirait aws-lc-rs/fs_extra, Scorecard 2.9).
+    fn fetch_release(&self, tag: &str) -> Result<serde_json::Value> {
+        let url = if tag == "latest" {
+            format!(
+                "https://api.github.com/repos/{}/{}/releases/latest",
+                self.config.repo_owner, self.config.repo_name
+            )
+        } else {
+            format!(
+                "https://api.github.com/repos/{}/{}/releases/tags/{tag}",
+                self.config.repo_owner, self.config.repo_name
+            )
+        };
         let rel: serde_json::Value = self
             .http_client(Duration::from_secs(30))?
             .get(&url)
             .send()
-            .context("requete API GitHub (nightly)")?
+            .context(format!("requete API GitHub (release {tag})"))?
             .error_for_status()
-            .context("release nightly en erreur")?
+            .context(format!("release {tag} en erreur"))?
             .json()
-            .context("lecture de la release nightly")?;
+            .context(format!("lecture de la release {tag}"))?;
         Ok(rel)
     }
 
@@ -222,6 +221,27 @@ impl Updater {
         } else {
             Some(cleaned)
         }
+    }
+
+    /// sha256 attendu pour `asset_name` dans un fichier `checksums-<target>.txt`
+    /// (format sha256sum : `<hex>  <fichier>` par ligne). Pure, unit-testee (#425).
+    pub fn checksum_for(checksums_text: &str, asset_name: &str) -> Option<String> {
+        checksums_text.lines().find_map(|l| {
+            let mut it = l.split_whitespace();
+            let hex = it.next()?;
+            let name = it.next()?;
+            if name == asset_name && hex.len() == 64 && hex.chars().all(|c| c.is_ascii_hexdigit()) {
+                Some(hex.to_ascii_lowercase())
+            } else {
+                None
+            }
+        })
+    }
+
+    /// Verifie le sha256 de `bytes` contre la somme hex attendue. Pure (#425).
+    pub fn verify_sha256(bytes: &[u8], expected_hex: &str) -> bool {
+        use sha2::Digest;
+        format!("{:x}", sha2::Sha256::digest(bytes)).eq_ignore_ascii_case(expected_hex)
     }
 
     fn nightly_published_unix(rel: &serde_json::Value) -> i64 {
@@ -275,15 +295,11 @@ impl Updater {
         Ok(info)
     }
 
-    /// Canal stable : derniere release `v*` (semver) via self_update.
+    /// Canal stable : derniere release `v*` (semver) via l'API GitHub (#425).
     fn check_stable(&self) -> Result<UpdateInfo> {
-        let upd = self.make_update()?;
-        let latest = upd.get_latest_release()?;
-        let latest_version = latest
-            .latest()
-            .map(|r| r.version().to_string())
-            .unwrap_or_default();
-        let notes = latest.latest().and_then(|r| Self::release_notes(r.body()));
+        let rel = self.fetch_release("latest")?;
+        let latest_version = rel["tag_name"].as_str().unwrap_or_default().to_string();
+        let notes = Self::release_notes(rel["body"].as_str());
         let cur = self.config.current_version.clone();
         let available = semver::Version::parse(latest_version.trim_start_matches('v'))
             .ok()
@@ -307,7 +323,7 @@ impl Updater {
     /// (#380: a local "dirty" build newer than the published release must still
     /// offer the update).
     fn check_nightly(&self) -> Result<UpdateInfo> {
-        let rel = self.fetch_nightly_release()?;
+        let rel = self.fetch_release("nightly")?;
         let published_unix = Self::nightly_published_unix(&rel);
         let label = Self::nightly_label(&rel);
         let available = Self::nightly_update_available(
@@ -344,54 +360,71 @@ impl Updater {
     }
 
     fn update_stable(&self) -> Result<UpdateInfo> {
-        let upd = self.make_update()?;
-        let status = upd.update().context(
-            "stable update failed (root-owned binary? see packaging/auris-self-install + sudoers, #309)",
-        )?;
-        if status.is_updated() {
-            tracing::info!("mise a jour appliquee: {}", status.version());
-        } else {
-            tracing::info!("deja a jour: {}", status.version());
-        }
-        Ok(UpdateInfo {
-            current_version: self.config.current_version.clone(),
-            latest_version: status.version().to_string(),
-            update_available: false,
-            release_url: Some(self.release_page_url()),
-            checked_at: chrono::Utc::now().timestamp(),
-            channel: self.channel().as_str().to_string(),
-            error: None,
-            notes: None,
-        })
+        let rel = self.fetch_release("latest")?;
+        let tag = rel["tag_name"].as_str().unwrap_or("latest").to_string();
+        self.install_release(&rel, &tag, self.release_page_url())
     }
 
-    /// Canal nightly : telecharge l'asset `auris-<target>.tar.gz` de la release
-    /// `nightly`, extrait le binaire et remplace l'exe courant (l'ancien est
-    /// conserve a cote en `.old`, restaure en cas d'echec de copie).
+    /// Canal nightly : installe l'asset de la release `nightly` (#425).
     fn update_nightly(&self) -> Result<UpdateInfo> {
-        let rel = self.fetch_nightly_release()?;
-        let asset_name = format!("auris-{}.tar.gz", Self::target());
-        let url = rel["assets"]
-            .as_array()
-            .and_then(|a| {
+        let rel = self.fetch_release("nightly")?;
+        let label = Self::nightly_label(&rel);
+        self.install_release(&rel, &label, self.release_tag_url("nightly"))
+    }
+
+    /// Telecharge l'asset `auris-<target>.tar.gz` de `rel`, verifie son sha256
+    /// contre `checksums-<target>.txt` de la meme release (fail closed, #425 :
+    /// en install user il n'y a pas de helper root pour re-verifier), extrait le
+    /// binaire et remplace l'exe courant (`.old` conserve, restaure en cas
+    /// d'echec de copie).
+    fn install_release(
+        &self,
+        rel: &serde_json::Value,
+        latest_version: &str,
+        release_url: String,
+    ) -> Result<UpdateInfo> {
+        let target = Self::target();
+        let asset_name = format!("auris-{target}.tar.gz");
+        let find_asset = |name: &str| {
+            rel["assets"].as_array().and_then(|a| {
                 a.iter()
-                    .find(|x| x["name"].as_str() == Some(asset_name.as_str()))
+                    .find(|x| x["name"].as_str() == Some(name))
+                    .and_then(|x| x["browser_download_url"].as_str())
+                    .map(str::to_string)
             })
-            .and_then(|x| x["browser_download_url"].as_str())
-            .with_context(|| format!("asset {asset_name} introuvable dans la release nightly"))?
-            .to_string();
-        let bytes = self
-            .http_client(Duration::from_secs(300))?
-            .get(&url)
+        };
+        let asset_url = find_asset(&asset_name)
+            .with_context(|| format!("asset {asset_name} introuvable dans la release"))?;
+        let checksums_name = format!("checksums-{target}.txt");
+        let checksums_url = find_asset(&checksums_name)
+            .with_context(|| format!("asset {checksums_name} introuvable dans la release"))?;
+        let client = self.http_client(Duration::from_secs(300))?;
+        let bytes = client
+            .get(&asset_url)
             .send()
-            .context("telechargement nightly")?
+            .context("telechargement de l'archive")?
             .error_for_status()
-            .context("telechargement nightly en erreur")?
+            .context("telechargement de l'archive en erreur")?
             .bytes()
-            .context("lecture de l'archive nightly")?;
+            .context("lecture de l'archive")?;
+        let checksums = client
+            .get(&checksums_url)
+            .send()
+            .context("telechargement des checksums")?
+            .error_for_status()
+            .context("telechargement des checksums en erreur")?
+            .text()
+            .context("lecture des checksums")?;
+        let expected = Self::checksum_for(&checksums, &asset_name).with_context(|| {
+            format!("pas de somme sha256 pour {asset_name} dans {checksums_name}")
+        })?;
+        anyhow::ensure!(
+            Self::verify_sha256(&bytes, &expected),
+            "sha256 de {asset_name} invalide (attendu {expected})"
+        );
 
         // Extraction dans un dossier temporaire.
-        let tmp = std::env::temp_dir().join(format!("auris-nightly-{}", std::process::id()));
+        let tmp = std::env::temp_dir().join(format!("auris-update-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(&tmp).context("creation du dossier temporaire")?;
         let archive = tmp.join("asset.tar.gz");
@@ -409,13 +442,12 @@ impl Updater {
         Self::install_binary(&new_exe, &archive).context("installation du nouveau binaire")?;
         let _ = std::fs::remove_dir_all(&tmp);
 
-        let label = Self::nightly_label(&rel);
-        tracing::info!("nightly appliquee: {label}");
+        tracing::info!("mise a jour appliquee: {latest_version}");
         Ok(UpdateInfo {
             current_version: self.config.current_version.clone(),
-            latest_version: label,
+            latest_version: latest_version.to_string(),
             update_available: false,
-            release_url: Some(self.release_tag_url("nightly")),
+            release_url: Some(release_url),
             checked_at: chrono::Utc::now().timestamp(),
             channel: self.channel().as_str().to_string(),
             error: None,
@@ -713,6 +745,33 @@ mod tests {
         unsafe { std::env::set_var("AURIS_NO_SELF_RESTART", "1") };
         assert!(Updater::restart_self().is_err());
         unsafe { std::env::remove_var("AURIS_NO_SELF_RESTART") };
+    }
+
+    #[test]
+    fn checksum_for_parse_sha256sum_format_425() {
+        let hex = "ab".repeat(32);
+        let txt = format!(
+            "{hex}  auris-x86_64-unknown-linux-gnu.tar.gz\n{hex}  checksums-x86_64-unknown-linux-gnu.txt\n"
+        );
+        assert_eq!(
+            Updater::checksum_for(&txt, "auris-x86_64-unknown-linux-gnu.tar.gz"),
+            Some(hex.clone()),
+        );
+        assert_eq!(Updater::checksum_for(&txt, "absent.tar.gz"), None);
+        // ligne mal formee (hex invalide) -> None
+        assert_eq!(
+            Updater::checksum_for("zz  auris.tar.gz", "auris.tar.gz"),
+            None
+        );
+    }
+
+    #[test]
+    fn verify_sha256_ok_et_ko_425() {
+        // sha256 connu de b"hello"
+        let hello = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
+        assert!(Updater::verify_sha256(b"hello", hello));
+        assert!(Updater::verify_sha256(b"hello", &hello.to_uppercase()));
+        assert!(!Updater::verify_sha256(b"hello", &"0".repeat(64)));
     }
 
     #[test]

@@ -8,14 +8,7 @@ description = "Mise a jour automatique depuis les releases GitHub (binaire auton
 
 [dependencies]
 auris-core.workspace = true
-self_update = { version = "1", default-features = false, features = [
-  "github",
-  "rustls",
-  "reqwest",
-  "archive-tar",
-  "compression-tar-gz",
-  "checksums",
-] }
+sha2.workspace = true
 tracing.workspace = true
 anyhow.workspace = true
 serde.workspace = true
