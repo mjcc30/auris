@@ -547,12 +547,22 @@ impl Updater {
         }
     }
 
+    /// Tests set this env var so `restart_self` refuses to run: exec-ing the
+    /// test binary would loop forever (the re-run binary hits the restart
+    /// endpoint again). Never set in production.
+    fn self_restart_disabled() -> bool {
+        std::env::var_os("AURIS_NO_SELF_RESTART").is_some()
+    }
+
     /// Re-execs the current binary with the same arguments (Unix, keeps the
     /// PID — systemd/user-service sees nothing) or spawns it and exits
     /// (Windows). Cross-platform restart for user installs where no service
     /// manager is involved (#422).
     #[cfg(unix)]
     pub fn restart_self() -> Result<()> {
+        if Self::self_restart_disabled() {
+            anyhow::bail!("self-restart disabled via AURIS_NO_SELF_RESTART");
+        }
         use std::os::unix::process::CommandExt;
         let exe = std::env::current_exe().context("current_exe")?;
         let args: Vec<String> = std::env::args().skip(1).collect();
@@ -564,6 +574,9 @@ impl Updater {
     /// Windows variant of [`Self::restart_self`]: spawn the new binary, then exit.
     #[cfg(windows)]
     pub fn restart_self() -> Result<()> {
+        if Self::self_restart_disabled() {
+            anyhow::bail!("self-restart disabled via AURIS_NO_SELF_RESTART");
+        }
         let exe = std::env::current_exe().context("current_exe")?;
         let args: Vec<String> = std::env::args().skip(1).collect();
         tracing::info!("spawn self: {} {:?}", exe.display(), args);
@@ -691,6 +704,15 @@ mod tests {
     fn restart_mode_helper_vs_self_exec_422() {
         assert_eq!(Updater::restart_mode(true), RestartMode::Helper);
         assert_eq!(Updater::restart_mode(false), RestartMode::SelfExec);
+    }
+
+    #[test]
+    fn restart_self_refuses_when_env_guard_set_422() {
+        // Safety: test-only env var, unique to this test; no other test
+        // reads it and the process is single-purpose (test binary).
+        unsafe { std::env::set_var("AURIS_NO_SELF_RESTART", "1") };
+        assert!(Updater::restart_self().is_err());
+        unsafe { std::env::remove_var("AURIS_NO_SELF_RESTART") };
     }
 
     #[test]

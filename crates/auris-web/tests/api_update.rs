@@ -30,6 +30,9 @@ struct Fixture {
 }
 
 async fn spawn() -> Fixture {
+    // #422: the restart endpoint must not exec the test binary (loop);
+    // Safety: test-only env var read by Updater::restart_self only.
+    unsafe { std::env::set_var("AURIS_NO_SELF_RESTART", "1") };
     let root = unique_tmp("webupdate");
     let music = root.join("music");
     std::fs::create_dir_all(&music).unwrap();
