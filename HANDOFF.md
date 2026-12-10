@@ -6,6 +6,13 @@ session). Thus, even if the session is lost (compaction, crash, new
 session opened elsewhere), the project state is recovered with `git pull` + this
 file — without relying on the agent's memory.
 
+## 2026-12-10 (matin) — audit UX/UI Nova vs Auris
+
+- Audit comparatif Volumio Nova vs auris v0.9.0 mené en Playwright (PC 1440x900, Pixel 6 Pro 412x915@2.625, iPad Air 2 768x1024@2) : ~50 captures PNG, 2 vidéos (webm+mp4), tokens CSS extraits des deux apps, console/réseau/PWA comparés. Rapport + artefacts HORS repo (contient des IP LAN, ne jamais pousser) : `~/Documents/audit-ux-nova-vs-auris/RAPPORT-AUDIT-UX-NOVA-vs-AURIS.md`.
+- Résultat : 5 chantiers P0 pour auris — glow de pochette sur la page Écoute plein écran, bottom tab bar mobile, page Recherche dédiée (chips par source, résultats groupés), tuiles « Parcourir » illustrées, accent vert #51b289 par défaut — puis P1 (file d'attente drag+↑↓+surbrillance, échelle de rayons 2→24px, ombres card/cover, modales style Nova, Apparence en cartes à aperçu, icon-btn 32→44px+, webfont embarquée, icônes système dans la sidebar) et P2. Nova : 182 erreurs console (télémétrie Amplitude + 404 partnerlogo), bundle ~740 Ko ; auris : 0 erreur, ~275 Ko, télémétrie aucune (à garder).
+- Session Volumio NON déconnectée, thème Nova intact ; modales Alimentation/Redémarrer ouvertes puis fermées par Échap sans confirmer.
+- Branche courante inchangée : `fix/updater-drop-self-update-425` (4ada4bd), `telyn.md` non tracké préservé.
+
 ## State as of 2026-12-05 (night) — main = `9c74ff1`
 
 - #258 comments-EN leg COMPLETE: merged #278 (sources, ratchet 1779->1585), #279 (player ->1075), #280 (web ->182), #281 (root auris ->105), #282 (plugins ->32), #283 (library ->2). PR #284 open with the last 2 stragglers -> ratchet 0 repo-wide.
