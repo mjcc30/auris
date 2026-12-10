@@ -971,6 +971,10 @@ tr.link:hover { background: var(--hover, rgba(255,255,255,0.06)); }
   display: flex; flex-direction: column;
   min-height: 0;
 }
+
+/* #440 : à <880px le panneau devient une bottom sheet pleine largeur (voir le media query responsive) */
+.np-backdrop { display: none; }
+.np-handle { display: none; }
 .np-tabs {
   display: flex; align-items: center; gap: 4px;
   padding: 10px 12px;
@@ -1246,6 +1250,26 @@ tr.link:hover { background: var(--hover, rgba(255,255,255,0.06)); }
 }
 
 
+
+@media (max-width: 880px) {
+  /* #440 : bottom sheet pleine largeur (audit Nova, Pixel 6 Pro) — le tiroir
+     droit laissait voir la liste derrière sur mobile */
+  .np-backdrop { display: block; position: fixed; inset: 0; z-index: 70; background: rgba(0, 0, 0, 0.5); }
+  .np-panel {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 71;
+    width: auto; max-height: 86vh; max-height: 86dvh;
+    border-left: none; border-top: 1px solid var(--border);
+    border-radius: 18px 18px 0 0;
+    box-shadow: var(--shadow-modal);
+  }
+  .np-handle {
+    display: flex; align-items: center; justify-content: center;
+    width: 100%; height: 22px; flex-shrink: 0; padding: 0;
+    border: none; background: none; cursor: pointer;
+  }
+  .np-handle span { display: block; width: 40px; height: 4px; border-radius: 999px; background: var(--border-strong); }
+  .np-handle:hover span { background: var(--text-dim); }
+}
 
 @media (max-width: 640px) {
 
