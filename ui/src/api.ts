@@ -826,6 +826,11 @@ export interface AlarmsInfo {
   wake_time: string | null;
 }
 
+export interface HomeSettings {
+  /** Actions rapides épinglées sur l'Accueil (#439) : `source:<id>` | `radio:<id>` | `folder:<uri>`, 3 max, ordre d'épinglage. */
+  quick_actions: string[];
+}
+
 export interface AppearanceSettings {
   /** id du thème : "dark" | "light" | "system" ou id d'un pack CSS (ex. "aurora"). */
   theme: string;
@@ -1053,6 +1058,7 @@ export interface CamillaStatusResponse {
 export interface Settings {
   playback: PlaybackSettings;
   appearance: AppearanceSettings;
+  home: HomeSettings;
   system: SystemSettings;
   network: NetworkSettings;
   sources: SourcesSettings;

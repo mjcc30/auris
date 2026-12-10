@@ -358,6 +358,14 @@ h1 .pin-btn { vertical-align: middle; margin-left: 6px; background: transparent;
 .empty-desc { color: var(--text-dim); font-size: 14px; max-width: 420px; }
 .empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 12px; }
 
+/* #439 : actions rapides épinglées sur l'Accueil (3 max, persistance settings) */
+.card.qa-add { border: 1px dashed var(--border-strong); background: transparent; box-shadow: none; }
+.card.qa-add .cover { background: transparent; border: none; box-shadow: none; color: var(--text-dim); }
+.card.qa-add:hover { background: var(--row-hover); }
+.qa-row { display: flex; align-items: center; gap: 10px; padding: 8px 4px; }
+.qa-row .qa-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qa-picker h3 { margin: 14px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-dim); }
+
 /* ---------- Tableaux de titres ---------- */
 
 .tracks { width: 100%; border-collapse: collapse; margin-top: 8px; }

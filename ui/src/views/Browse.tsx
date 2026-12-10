@@ -1,6 +1,7 @@
 import { Icon } from "../Icon";
 import { api, fmtBytes, type BrowseEntry, type CopyReport, type PinKind, type Pins, type PinsResolved, type Playlist, type Source, type SourceHealth, type UpnpDevice } from "../api";
 import { ContextMenu } from "../components/ContextMenu";
+import { qaEncode } from "../homeqa";
 import { FacetCard } from "../components/FacetCard";
 import { t } from "../i18n";
 import { fmtFormat } from "../player";
@@ -23,7 +24,7 @@ export function CoverImg({ uri, icon, size = 44 }: { uri: string; icon: string; 
 /// contiennent des '/', on ne peut pas reconstruire l'URI depuis les noms).
 type BrowseSeg = { name: string; uri: string };
 
-export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, act, say, pins, onTogglePin, onOpenAlbum, browseTarget, onBrowseTargetDone }: { sources: Source[]; src: string | null; upnpDevs: UpnpDevice[]; health: Record<string, SourceHealth>; onPickSource: (id: string | null) => void; playUri: (u: string, title?: string) => void; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void; pins: Pins; onTogglePin: (kind: PinKind, id: string) => void; onOpenAlbum: (a: { id: string; title: string; artist: string }) => void; browseTarget?: string | null; onBrowseTargetDone?: () => void }) {
+export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, act, say, pins, onTogglePin, onOpenAlbum, browseTarget, onBrowseTargetDone, quickActions, onToggleQuickAction }: { sources: Source[]; src: string | null; upnpDevs: UpnpDevice[]; health: Record<string, SourceHealth>; onPickSource: (id: string | null) => void; playUri: (u: string, title?: string) => void; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void; pins: Pins; onTogglePin: (kind: PinKind, id: string) => void; onOpenAlbum: (a: { id: string; title: string; artist: string }) => void; browseTarget?: string | null; onBrowseTargetDone?: () => void; /** Actions rapides épinglées sur l'Accueil (#439). */ quickActions: string[]; onToggleQuickAction: (qa: string) => void }) {
   const [path, setPath] = useState<BrowseSeg[]>([]);
   const [entries, setEntries] = useState<BrowseEntry[]>([]);
   const [loading, setLoading] = useState(false);
@@ -324,6 +325,11 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
                 <div className="ctx-item" onClick={() => { act(() => api.queueAdd(menu.entry.uri, menu.entry.name), "Ajouté à la file d'attente"); closeMenu(); }}><Icon name="plus" size={16} /> Ajouter à la file d'attente</div>
                 <div className="ctx-item" onClick={() => { act(async () => { await api.clearQueue(); await api.play(menu.entry.uri, menu.entry.name); }, "File vidée, lecture lancée"); closeMenu(); }}><Icon name="queue" size={16} /> Vider la file et lire</div>
                 <div className="ctx-item" onClick={() => openPlaylistsSub(menu.entry)}><Icon name="playlist" size={16} /> Ajouter à une playlist…</div>
+                {!allRoot && menu.entry.is_dir && (
+                  <div className="ctx-item" onClick={() => { onToggleQuickAction(qaEncode("folder", menu.entry.uri)); closeMenu(); }}>
+                    <Icon name="pin" size={16} /> {quickActions.includes(qaEncode("folder", menu.entry.uri)) ? t("Retirer des actions rapides") : t("Épingler comme action rapide")}
+                  </div>
+                )}
                 {archiveItemId(menu.entry.uri) && (
                   <div className="ctx-item" onClick={() => { window.open(`https://archive.org/details/${archiveItemId(menu.entry.uri)}`, "_blank", "noopener"); closeMenu(); }}><Icon name="globe" size={16} /> {t("Ouvrir dans archive.org")}</div>
                 )}
