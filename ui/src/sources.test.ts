@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { allSourcesEntries, groupRootEntries, kindIconName, kindLabel, sourceIdFromUri, archiveItemId} from "./sources";
+import { allSourcesEntries, groupRootEntries, kindBlurb, kindIconName, kindLabel, sourceCardSub, sourceIdFromUri, archiveItemId} from "./sources";
 
 describe("kindIconName", () => {
   it("mappe les kinds connus vers une icône", () => {
@@ -61,6 +61,25 @@ describe("allSourcesEntries (#160 racine « Toutes les sources »)", () => {
     expect(archiveItemId("upnp://h:8200")).toBeNull();
   });
 
+});
+
+describe("kindBlurb + sourceCardSub (#459 — sous-titre de carte source sans doublon)", () => {
+  it("sourceCardSub rend le label du type quand le nom est distinct (NAS « musique » -> « SMB · CIFS »)", () => {
+    expect(sourceCardSub({ name: "musique", kind: "smb" })).toBe("SMB · CIFS");
+    expect(sourceCardSub({ name: "YouTube HS", kind: "youtube" })).toBe("YouTube (yt-dlp)");
+  });
+
+  it("rend la description du type quand le nom répète le label (insensible casse/ponctuation)", () => {
+    expect(sourceCardSub({ name: "Internet Archive", kind: "archive" })).toBe("Catalogue gratuit d'archive.org");
+    expect(sourceCardSub({ name: "  internet ARCHIVE ", kind: "archive" })).toBe("Catalogue gratuit d'archive.org");
+    expect(sourceCardSub({ name: "Deezer · extraits 30 s", kind: "deezer" })).toBe("Extraits 30 s — API publique Deezer");
+  });
+
+  it("kindBlurb couvre tous les kinds connus et retombe sur le défaut", () => {
+    const kinds = ["local", "usb", "smb", "upnp", "radio", "http", "qobuz", "tidal", "linein", "archive", "deezer", "jamendo", "youtube"];
+    for (const k of kinds) expect(kindBlurb(k).length).toBeGreaterThan(3);
+    expect(kindBlurb("kind_inconnu")).toBe(kindLabel("kind_inconnu"));
+  });
 });
 
 describe("groupRootEntries (#430 sections « Parcourir » façon Nova)", () => {

@@ -302,6 +302,16 @@ h1 .pin-btn { vertical-align: middle; margin-left: 6px; background: transparent;
 .card .cover img { transition: transform var(--dur-med) var(--ease); }
 .rail .card:hover .cover img { transform: scale(1.05); }
 
+/* #459 : carte source façon Nova — carte transparente, cover pleine largeur à fleur,
+   sans ombre imbriquée (plus d'effet « div dans une div » au survol). */
+.card.src-tile { background: transparent; padding: 0; }
+.card.src-tile:hover, .card.src-tile:active { background: transparent; box-shadow: none; }
+.card.src-tile .cover { box-shadow: none; border-radius: var(--radius-lg); margin-bottom: 8px; color: var(--text); }
+.card.src-tile .cover svg { width: 56px; height: 56px; }
+.card.src-tile .t { padding: 0 2px; }
+.card.src-tile .s { padding: 0 2px; }
+.card.src-tile .card-menu { top: 8px; right: 8px; }
+
 /* Chips de genres (page artiste) + bio */
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .chip {

@@ -39,6 +39,37 @@ export function kindLabel(kind: string): string {
   }
 }
 
+/// #459 : courte description d'un kind de source, affichée en sous-titre de carte
+/// quand le nom de la source répète déjà le libellé du type (sources seedées
+/// « Internet Archive », « Deezer · extraits 30 s »…).
+export function kindBlurb(kind: string): string {
+  switch (kind) {
+    case "local": return "Fichiers de cet appareil";
+    case "usb": return "Disque ou clé USB";
+    case "smb": return "Partage réseau (NAS)";
+    case "upnp": return "Serveur DLNA du réseau";
+    case "radio": return "Flux web radio";
+    case "http": return "Playlist ou fichier HTTP";
+    case "qobuz": return "Streaming avec votre compte Qobuz";
+    case "tidal": return "Streaming avec votre compte Tidal";
+    case "linein": return "Entrée audio en direct";
+    case "archive": return "Catalogue gratuit d'archive.org";
+    case "deezer": return "Extraits 30 s — API publique Deezer";
+    case "jamendo": return "Musique Creative Commons";
+    case "youtube": return "Lecture audio via yt-dlp";
+    default: return kindLabel(kind);
+  }
+}
+
+/// #459 : sous-titre de la carte source (Accueil « Vos sources », quick actions,
+/// racine « Toutes les sources » de Parcourir) : le label du type, sauf si le nom
+/// le répète déjà — auquel cas on affiche la description du type à la place.
+export function sourceCardSub(s: { name: string; kind: string }): string {
+  const label = kindLabel(s.kind);
+  const norm = (v: string) => v.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+  return norm(s.name) === norm(label) ? kindBlurb(s.kind) : label;
+}
+
 /// Racine « Toutes les sources » de Parcourir (#160) : chaque source active devient
 /// un dossier `src://<id>/`, chaque serveur UPnP découvert un dossier `upnp://<location>`.
 export function allSourcesEntries(sources: Source[], upnpDevs: UpnpDevice[]): BrowseEntry[] {

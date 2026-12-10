@@ -7,7 +7,7 @@ import { t } from "../i18n";
 import { fmtFormat } from "../player";
 import { dotClassOf } from "../sourcehealth";
 import { breadcrumbCrumbs, crumbDepth } from "../breadcrumb";
-import { allSourcesEntries, archiveItemId, groupRootEntries, isRecordingUri, kindIconName, kindLabel, sourceIdFromUri } from "../sources";
+import { allSourcesEntries, archiveItemId, groupRootEntries, isRecordingUri, kindIconName, kindLabel, sourceCardSub, sourceIdFromUri } from "../sources";
 import { useEffect, useState } from "react";
 
 type MenuState = { x: number; y: number; entry: BrowseEntry } | null;
@@ -101,7 +101,7 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
   // Icône / pastille / libellé d'une carte « source » en racine toutes-sources.
   const iconFor = (e: BrowseEntry) => { const sid = sourceIdFromUri(e.uri); const s = sid ? srcById.get(sid) : undefined; return s ? kindIconName(s.kind) : "server"; };
   const dotFor = (e: BrowseEntry) => { const sid = sourceIdFromUri(e.uri); if (!sid || sid.startsWith("upnp://")) return ""; const s = srcById.get(sid); return s ? dotClassOf(s.enabled, health[s.id]) : ""; };
-  const labelFor = (e: BrowseEntry) => { const sid = sourceIdFromUri(e.uri); const s = sid ? srcById.get(sid) : undefined; return s ? kindLabel(s.kind) : t("UPnP/DLNA"); };
+  const labelFor = (e: BrowseEntry) => { const sid = sourceIdFromUri(e.uri); const s = sid ? srcById.get(sid) : undefined; return s ? sourceCardSub(s) : t("UPnP/DLNA"); };
 
   // Un clic simple ouvre un dossier ou lance un fichier audio (plus de double clic).
   const openEntry = (e: BrowseEntry) => {
@@ -181,7 +181,7 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
 
   // #430 : tuile Nova — grande icône blanche centrée sur fond --surface-high.
   const cardEl = (e: BrowseEntry) => (
-    <div key={e.uri} className="card" onClick={() => openEntry(e)}
+    <div key={e.uri} className={`card${allRoot ? " src-tile" : ""}`} onClick={() => openEntry(e)}
       onContextMenu={(ev) => openMenu(ev, e)} title={e.name}>
       <div className="cover">
         {allRoot ? (
