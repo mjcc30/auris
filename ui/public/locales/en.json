@@ -624,5 +624,7 @@
   "La page se reconnectera automatiquement après le redémarrage.": "The page will reconnect automatically after the restart.",
   "Connexion perdue": "Connection lost",
   "Tentative de reconnexion à Auris…": "Trying to reconnect to Auris…",
-  "Si l'appareil redémarre ou se met à jour, cela peut prendre quelques minutes.": "If the device restarts or updates, this may take a few minutes."
+  "Si l'appareil redémarre ou se met à jour, cela peut prendre quelques minutes.": "If the device restarts or updates, this may take a few minutes.",
+  "Ma musique": "My music",
+  "Streaming & radios": "Streaming & radios"
 }
