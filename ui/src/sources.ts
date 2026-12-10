@@ -53,6 +53,31 @@ export function allSourcesEntries(sources: Source[], upnpDevs: UpnpDevice[]): Br
   return out;
 }
 
+/// #430 : kinds « cloud / streaming » — la racine « Toutes les sources » est
+/// découpée en sections façon Nova : « Ma musique » (local, USB, SMB, UPnP,
+/// line-in…) vs « Streaming & radios » (webradio, HTTP, Qobuz, Tidal…).
+export const STREAMING_KINDS: ReadonlySet<string> = new Set([
+  "radio", "http", "qobuz", "tidal", "deezer", "jamendo", "youtube", "archive",
+]);
+
+/// Regroupe les entrées de la racine « Toutes les sources » en deux sections.
+/// Les serveurs UPnP et les kinds inconnus retombent côté « Ma musique ».
+export function groupRootEntries(entries: BrowseEntry[], sources: Source[], upnpDevs: UpnpDevice[]): { music: BrowseEntry[]; streaming: BrowseEntry[] } {
+  const srcById = new Map(sources.map((s) => [s.id, s]));
+  const upnpLocs = new Set(upnpDevs.map((d) => d.location));
+  const music: BrowseEntry[] = [];
+  const streaming: BrowseEntry[] = [];
+  for (const e of entries) {
+    const sid = sourceIdFromUri(e.uri);
+    if (sid && sid.startsWith("upnp://")) { music.push(e); continue; }
+    if (sid && upnpLocs.has(sid.slice("upnp://".length))) { music.push(e); continue; }
+    const kind = sid ? srcById.get(sid)?.kind : undefined;
+    if (kind && STREAMING_KINDS.has(kind)) streaming.push(e);
+    else music.push(e);
+  }
+  return { music, streaming };
+}
+
 /// Inverse de l'URI racine d'une source : `src://nas/` -> « nas », `upnp://h:8200` -> « upnp://h:8200 ».
 export function sourceIdFromUri(uri: string): string | null {
   if (uri.startsWith("src://")) return uri.slice("src://".length).replace(/\/+$/, "");

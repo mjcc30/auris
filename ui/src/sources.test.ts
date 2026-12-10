@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { allSourcesEntries, kindIconName, kindLabel, sourceIdFromUri, archiveItemId} from "./sources";
+import { allSourcesEntries, groupRootEntries, kindIconName, kindLabel, sourceIdFromUri, archiveItemId} from "./sources";
 
 describe("kindIconName", () => {
   it("mappe les kinds connus vers une icône", () => {
@@ -61,4 +61,33 @@ describe("allSourcesEntries (#160 racine « Toutes les sources »)", () => {
     expect(archiveItemId("upnp://h:8200")).toBeNull();
   });
 
+});
+
+describe("groupRootEntries (#430 sections « Parcourir » façon Nova)", () => {
+  const mk = (id: string, name: string, kind: string) => ({ id, name, enabled: true, kind });
+  const upnp = (loc: string) => ({ friendly_name: "DS918+", location: loc, base_url: "", content_directory_control: "" });
+
+  it("sépare « Ma musique » (local/usb/smb/upnp/linein) de « Streaming & radios »", () => {
+    const sources = [mk("local", "Musique", "local"), mk("nas", "NAS", "smb"), mk("tidal", "Tidal", "tidal"), mk("radio", "FIP", "radio")];
+    const entries = allSourcesEntries(sources, [upnp("upnp-one.test:8200")]);
+    const g = groupRootEntries(entries, sources, [upnp("upnp-one.test:8200")]);
+    expect(g.music.map((e) => e.name)).toEqual(["Musique", "NAS", "DS918+"]);
+    expect(g.streaming.map((e) => e.name)).toEqual(["Tidal", "FIP"]);
+  });
+
+  it("classe tous les kinds cloud/streaming côté streaming", () => {
+    const kinds = ["radio", "http", "qobuz", "tidal", "deezer", "jamendo", "youtube", "archive"];
+    const sources = kinds.map((k, i) => mk(`s${i}`, k, k));
+    const g = groupRootEntries(allSourcesEntries(sources, []), sources, []);
+    expect(g.streaming).toHaveLength(kinds.length);
+    expect(g.music).toHaveLength(0);
+  });
+
+  it("retombe sur « Ma musique » pour un kind inconnu ou un UPnP", () => {
+    const sources = [mk("x", "Bizarre", "kind_inconnu")];
+    const devs = [upnp("upnp-two.test:8200")];
+    const g = groupRootEntries(allSourcesEntries(sources, devs), sources, devs);
+    expect(g.music.map((e) => e.uri)).toEqual(["src://x/", "upnp://upnp-two.test:8200"]);
+    expect(g.streaming).toHaveLength(0);
+  });
 });

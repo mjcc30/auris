@@ -6,7 +6,7 @@ import { t } from "../i18n";
 import { fmtFormat } from "../player";
 import { dotClassOf } from "../sourcehealth";
 import { breadcrumbCrumbs, crumbDepth } from "../breadcrumb";
-import { allSourcesEntries, archiveItemId, isRecordingUri, kindIconName, kindLabel, sourceIdFromUri } from "../sources";
+import { allSourcesEntries, archiveItemId, groupRootEntries, isRecordingUri, kindIconName, kindLabel, sourceIdFromUri } from "../sources";
 import { useEffect, useState } from "react";
 
 type MenuState = { x: number; y: number; entry: BrowseEntry } | null;
@@ -95,6 +95,8 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
   const upnpDev = upnpDevs.find((d) => id?.startsWith(`upnp://${d.location}`));
   const rootName = allRoot ? t("Toutes les sources") : source?.name ?? upnpDev?.friendly_name ?? t("UPnP/DLNA");
   const srcById = new Map(sources.map((s) => [s.id, s]));
+  // #430 : racine « Toutes les sources » découpée en sections façon Nova.
+  const groups = allRoot ? groupRootEntries(entries, sources, upnpDevs) : null;
   // Icône / pastille / libellé d'une carte « source » en racine toutes-sources.
   const iconFor = (e: BrowseEntry) => { const sid = sourceIdFromUri(e.uri); const s = sid ? srcById.get(sid) : undefined; return s ? kindIconName(s.kind) : "server"; };
   const dotFor = (e: BrowseEntry) => { const sid = sourceIdFromUri(e.uri); if (!sid || sid.startsWith("upnp://")) return ""; const s = srcById.get(sid); return s ? dotClassOf(s.enabled, health[s.id]) : ""; };
@@ -176,6 +178,29 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
     }, recording ? t("Enregistrement supprimé") : t("Fichier supprimé"));
   };
 
+  // #430 : tuile Nova — grande icône blanche centrée sur fond --surface-high.
+  const cardEl = (e: BrowseEntry) => (
+    <div key={e.uri} className="card" onClick={() => openEntry(e)}
+      onContextMenu={(ev) => openMenu(ev, e)} title={e.name}>
+      <div className="cover">
+        {allRoot ? (
+          <>
+            <span className="tile-ico"><Icon name={iconFor(e)} size={32} /></span>
+            {dotFor(e) && <span className={`dot ${dotFor(e)}`} />}
+          </>
+        ) : e.is_dir ? <CoverImg uri={e.uri} icon="folder" /> : (
+          <>
+            <span className="tile-ico"><Icon name="note" size={32} /></span>
+            {e.is_audio && e.format && <span className="badge fmt-badge">{fmtFormat(e.format)}</span>}
+          </>
+        )}
+      </div>
+      <div className="t">{e.name}</div>
+      <div className="s">{allRoot ? labelFor(e) : e.is_dir ? (isZipEntry(e) ? "ZIP" : t("dossier")) : `audio${e.size ? ` · ${fmtBytes(e.size)}` : ""}`}</div>
+      <button className="icon-btn card-menu" title="Options" onClick={(ev) => openMenu(ev, e)}><Icon name="dots" size={18} /></button>
+    </div>
+  );
+
   return (
     <div>
       <div className="toolbar">
@@ -243,30 +268,24 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
         </section>
       )}
       {loading && <div className="empty">Chargement…</div>}
-      {!loading && grid && (
-        <div className="grid">
-          {entries.map((e) => (
-            <div key={e.uri} className="card" onClick={() => openEntry(e)}
-              onContextMenu={(ev) => openMenu(ev, e)} title={e.name}>
-              <div className="cover">
-                {allRoot ? (
-                  <>
-                    <Icon name={iconFor(e)} size={44} />
-                    {dotFor(e) && <span className={`dot ${dotFor(e)}`} />}
-                  </>
-                ) : e.is_dir ? <CoverImg uri={e.uri} icon="folder" /> : (
-                  <>
-                    <Icon name="note" size={44} />
-                    {e.is_audio && e.format && <span className="badge fmt-badge">{fmtFormat(e.format)}</span>}
-                  </>
-                )}
-              </div>
-              <div className="t">{e.name}</div>
-              <div className="s">{allRoot ? labelFor(e) : e.is_dir ? (isZipEntry(e) ? "ZIP" : t("dossier")) : `audio${e.size ? ` · ${fmtBytes(e.size)}` : ""}`}</div>
-              <button className="icon-btn card-menu" title="Options" onClick={(ev) => openMenu(ev, e)}><Icon name="dots" size={18} /></button>
-            </div>
-          ))}
-        </div>
+      {!loading && grid && allRoot && groups && (
+        <>
+          {groups.music.length > 0 && (
+            <section className="browse-sec">
+              <h2>{t("Ma musique")}</h2>
+              <div className="grid">{groups.music.map(cardEl)}</div>
+            </section>
+          )}
+          {groups.streaming.length > 0 && (
+            <section className="browse-sec">
+              <h2>{t("Streaming & radios")}</h2>
+              <div className="grid">{groups.streaming.map(cardEl)}</div>
+            </section>
+          )}
+        </>
+      )}
+      {!loading && grid && !allRoot && (
+        <div className="grid">{entries.map(cardEl)}</div>
       )}
       {!loading && !grid && entries.map((e) => (
         <div key={e.uri} className="browse-row" onClick={() => openEntry(e)} onContextMenu={(ev) => openMenu(ev, e)}>
