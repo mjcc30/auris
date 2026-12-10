@@ -1249,6 +1249,7 @@ export const api = {
   queueAddNext: (uri: string, title?: string) => req<PlayerState>("/api/queue/add-next", post({ uri, ...(title ? { title } : {}) })),
   queueAppend: (uris: string[], titles?: (string | null)[]) => req<{ added: number; state: PlayerState }>("/api/queue/append", post({ uris, ...(titles ? { titles } : {}) })),
   removeQueueItem: (index: number) => req<PlayerState>(`/api/queue/${index}`, del()),
+  moveQueueItem: (from: number, to: number) => req<PlayerState>("/api/queue/move", post({ from, to })),
   tracks: (genre?: string, decade?: number) => {
     const p = new URLSearchParams();
     if (genre) p.set("genre", genre);

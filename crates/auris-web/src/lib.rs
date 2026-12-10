@@ -401,6 +401,13 @@ struct QueueAddBody {
     title: Option<String>,
 }
 
+/// Reorder the queue (#432): move the item at `from` to position `to`.
+#[derive(Deserialize)]
+struct QueueMoveBody {
+    from: usize,
+    to: usize,
+}
+
 #[derive(Serialize)]
 struct SystemInfo {
     name: &'static str,
@@ -500,6 +507,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/queue/add", post(post_queue_add))
         .route("/api/queue/add-next", post(post_queue_add_next))
         .route("/api/queue/append", post(post_queue_append))
+        .route("/api/queue/move", post(post_queue_move))
         .route(
             "/api/queue/clear",
             post(|State(s): State<AppState>| async move {
@@ -1167,6 +1175,20 @@ async fn delete_queue_item(
 ) -> Json<auris_core::PlayerState> {
     s.engine.remove_queue_item(i);
     Json(s.engine.state())
+}
+
+async fn post_queue_move(
+    State(s): State<AppState>,
+    Json(b): Json<QueueMoveBody>,
+) -> ApiResult<Json<auris_core::PlayerState>> {
+    let len = s.engine.state().queue.len();
+    if b.from >= len || b.to >= len {
+        return Err(ApiError(auris_core::AurisError::other(format!(
+            "queue move: index hors limites (file de {len} titres)"
+        ))));
+    }
+    s.engine.move_queue_item(b.from, b.to);
+    Ok(Json(s.engine.state()))
 }
 
 async fn get_tracks(
