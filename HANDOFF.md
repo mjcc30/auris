@@ -6,6 +6,13 @@ session). Thus, even if the session is lost (compaction, crash, new
 session opened elsewhere), the project state is recovered with `git pull` + this
 file — without relying on the agent's memory.
 
+## 2026-12-11 (soir) — main = `c28daca`, PR !466 en attente de validation humaine
+
+- **Nouveau workflow front (main `c28daca`)** : skill `.vibe/skills/ux-ui-dx-senior/` (audit UX vs charte/maquettes Figma/Nova, MCP Playwright + Figma + Storybook, devices PC/Pixel 6 Pro/iPad) + **gate AGENTS.md 5 renforcé** : aucune PR touchant `ui/` mergée sans accord explicite de mjcc30 après revue des vraies captures avant/après — même CI verte. Avant chaque push front : e2e Playwright complet 2 shards + tsc + vitest + i18n + mock-routes. IPs LAN jamais en git (hook pre-commit) → gestionnaire de secrets externe.
+- #464 PR !466 (sha `5133455`) : CI 41 success / 2 skipped / 1 en cours (retry llvm-cov, test youtube flaky réseau), 0 échec. **Merge bloqué sur validation mjcc30** (captures `audit-ux-nova-vs-auris/pr464-after-*.png`). Fixés sur la branche : 2 commentaires FR→EN (ratchet) + re-pin des 3 sha256 assets nightly (re-uploadés ; hash x86_64 confirmé par sha256 local).
+- Audit live vs Nova (captures `live-{auris,nova}-<device>-*.png`, devices pc/pixel6pro/ipad) : le hover des cartes source est plat/propre sur `88ffd95` ; écarts restants connus = flèches Monter/Descendre (fix !466), Parcourir peu dense vs la grille de tuiles Nova, états vides. Session Volumio connectée, Nova intact.
+- Leçon : `auris_api.poll` peut conclure prématurément (check-runs créés progressivement) — poller avec seuil >= 40 runs.
+
 ## 2026-12-11 (nuit) — main = `5ee06b0`, PR !466 ouverte (branche `fix/ui/sources-drag-and-drop-464`, sha `f36803c`)
 
 - #464 en PR !466 : flèches Monter/Descendre supprimées des lignes Sources, **toute la ligne `.src-card` draggable** (drag & drop HTML5, `.dragging` à 45 %), clavier ↑/↓ conservé (tabIndex 0 + aria-label), plus d'icône grip. Backend : `move_source_to(id, to)` (clamped) + `POST /api/sources/{id}/move` accepte `to` (ou `dir` legacy). **Bug trouvé en e2e** : `api.sources()` est wrappée dans un cache client 15 s (`cached("sources", 15000)`) et `moveSourceTo` ne le bustait pas → la vue gardait l'ancien ordre 15 s après le drop ; fix = `bustCache("sources")` dans `moveSourceTo` + test vitest `api-cache-464.test.ts`. Local : cargo sources 98 + web 126 OK, vitest 185/185, e2e 2 shards 76+73, tsc/i18n/mock-routes OK. Captures `audit-ux-nova-vs-auris/pr464-after-*.png` (desktop, dragging, reordered, Pixel 6 Pro, iPad).
