@@ -139,7 +139,10 @@ test.describe("audit a11y axe-core — écrans principaux (#216)", () => {
   test("contrôles custom — le switch a role=switch + aria-checked qui bascule au clavier", async ({ page }) => {
     await page.locator(".nav-item", { hasText: "Réglages" }).click();
     await expect(page.locator(".topbar-title")).toContainText("Réglages");
-    const sw = page.locator("button.switch[role='switch']").first();
+    // #461 : Système est dépliée par défaut — ouvrir « Lecture » pour ses switches
+    const lecture = page.locator(".set-group").filter({ has: page.locator(".set-group-title", { hasText: /^Lecture$/ }) });
+    await lecture.locator(".set-group-head").click();
+    const sw = lecture.locator("button.switch[role='switch']").first();
     await expect(sw).toHaveAttribute("aria-checked", /^(true|false)$/);
     await sw.focus();
     const put = page.waitForRequest((r) => r.method() === "PUT" && r.url().includes("/api/settings"), { timeout: 5000 });

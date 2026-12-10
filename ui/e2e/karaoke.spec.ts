@@ -15,7 +15,9 @@ test.describe("karaoké « Sing »", () => {
 
   test("le réglage karaoké est persisté dans /api/settings", async ({ page }) => {
     await test.step("Given les réglages ouverts sur la section Lecture", async () => {
-      await page.locator(".nav-item", { hasText: "Réglages" }).click();
+await page.locator(".nav-item", { hasText: "Réglages" }).click();
+      // #461 : Système est dépliée par défaut — ouvrir « Lecture » pour voir ses réglages
+      await page.locator(".set-group", { has: page.locator(".set-group-title", { hasText: /^Lecture$/ }) }).locator(".set-group-head").click();
       await expect(page.locator("button.switch[aria-label='karaoké']")).toHaveCount(1);
       await expect(page.locator("button.switch[aria-label='karaoké']")).toHaveAttribute("aria-checked", "false");
     });

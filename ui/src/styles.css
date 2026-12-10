@@ -833,8 +833,10 @@ h1 .pin-btn { vertical-align: middle; margin-left: 6px; background: transparent;
 .rip-progress { height: 8px; border-radius: 4px; background: var(--surface); border: 1px solid var(--border); overflow: hidden; }
 .rip-progress-fill { height: 100%; background: var(--accent); transition: width 0.4s var(--ease); }
 .range-ctrl input[type="range"] { width: 160px; }
-.btn.danger { background: var(--error); }
-.btn.danger:hover { background: #c81e2e; }
+/* #461 : fond assombri dérivé de --error -> contraste >= 4.5 avec texte blanc,
+   même quand --on-accent est posé inline (#fff) par une accentuation custom. */
+.btn.danger { background: color-mix(in srgb, var(--error) 75%, #000); color: #fff; }
+.btn.danger:hover { background: color-mix(in srgb, var(--error) 60%, #000); }
 .logs {
   max-height: 60vh; overflow: auto;
   background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius);

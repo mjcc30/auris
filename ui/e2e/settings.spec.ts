@@ -11,7 +11,10 @@ async function openSettings(p: import("@playwright/test").Page) {
   await p.locator(".nav-item", { hasText: "Réglages" }).click();
   await expect(p.locator(".topbar-title")).toContainText("Réglages");
   // déplier la section Système (repliée par défaut, sauf en recherche)
-  await p.locator(".set-group", { hasText: "Système" }).locator(".set-group-head").click();
+  // #461 : Système est la première section et dépliée par défaut — ne cliquer que si repliée
+  const sys = p.locator(".set-group", { hasText: "Système" });
+  await sys.waitFor();
+  if (!(await sys.evaluate((el) => el.classList.contains("open")))) await sys.locator(".set-group-head").click();
 }
 
 test.describe("Réglages Système : version, mise à jour, yt-dlp (#199/#200)", () => {
@@ -50,5 +53,28 @@ test.describe("Réglages Système : version, mise à jour, yt-dlp (#199/#200)", 
     await expect(ytdlp.locator(".set-desc")).toContainText("installé — v2026.01.01");
     await expect(ytdlp.locator(".set-desc")).toContainText("géré par Auris");
     await expect(ytdlp.locator(".set-desc")).toContainText("/data/auris/bin/yt-dlp");
+  });
+});
+
+// #461 — « Système » première section des réglages (mise à jour rapide) ;
+// la section « À propos » (#441) est supprimée car redondante avec Système.
+test.describe("Ordre des sections des Réglages (#461)", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.request.post("/api/__test/reset");
+    await page.goto("/");
+  });
+
+  test("« Système » est la première section, « À propos » n'existe plus, Mise à jour y reste accessible", async ({ page }) => {
+    const burger = page.locator(".topbar .nav-toggle");
+    if (await burger.isVisible()) await burger.click();
+    await page.locator(".nav-item", { hasText: "Réglages" }).click();
+    await expect(page.locator(".topbar-title")).toContainText("Réglages");
+    const groups = page.locator(".set-group");
+    await expect(groups.first()).toContainText("Système");
+    await expect(page.locator(".set-group", { hasText: "À propos" })).toHaveCount(0);
+    // Système déplié : la ligne « Mise à jour » et les « Journaux » restent là
+    await expect(groups.first()).toHaveClass(/open/); // #461 : Système dépliée par défaut
+    await expect(page.locator(".set-row", { hasText: "Mise à jour" })).toBeVisible();
+    await expect(groups.first().locator(".set-row .set-label", { hasText: "Journaux" })).toBeVisible();
   });
 });
