@@ -1,12 +1,13 @@
 import { Icon } from "../Icon";
-import { api, makeSource, type InputDevice, type MountInfo, type Source, type SourceHealth } from "../api";
+import { api, makeSource, type InputDevice, type MountInfo, type ScanStatus, type Source, type SourceHealth } from "../api";
 import { FsPicker } from "../components/FsPicker";
 import { Switch } from "../components/Switch";
 import { t } from "../i18n";
-import { kindIconName, kindLabel, type SourceKindTab } from "../sources";
+import { isScannableKind, kindIconName, kindLabel, type SourceKindTab } from "../sources";
+import { scanPct, scanPhaseKind } from "../scanProgress";
 import { labelOf, statusOf } from "../sourcehealth";
 import { slugify } from "../text";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 export function Sources({ sources, refresh, say }: { sources: Source[]; refresh: () => Promise<void>; say: (m: string) => void }) {
   const [modal, setModal] = useState<null | { mode: "add" } | { mode: "edit"; source: Source }>(null);
@@ -92,6 +93,45 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
     }
   };
 
+  // #463 : scan par source, réservé aux sources fichiers (local/usb/smb/upnp).
+  // La barre de progression (#319) vit ici, déplacée depuis la vue Bibliothèque.
+  const [scanningId, setScanningId] = useState<string | null>(null);
+  const [scanInfo, setScanInfo] = useState<ScanStatus | null>(null);
+  const scanTimer = useRef<number | null>(null);
+  const stopScanPoll = useCallback(() => {
+    if (scanTimer.current) { window.clearInterval(scanTimer.current); scanTimer.current = null; }
+  }, []);
+  const pollScan = useCallback(async () => {
+    try {
+      const st = await api.scanStatus();
+      setScanInfo(st);
+      if (!st.running) {
+        stopScanPoll();
+        setScanningId(null);
+        say(t("Scan terminé : {added} ajoutés, {errors} erreurs", { added: st.added, errors: st.errors }));
+        refresh();
+      }
+    } catch { /* réseau coupé : on retente au prochain tick */ }
+  }, [refresh, say, stopScanPoll]);
+  const startScanPoll = useCallback(() => {
+    stopScanPoll();
+    scanTimer.current = window.setInterval(pollScan, 800);
+  }, [pollScan, stopScanPoll]);
+  // Un scan peut déjà tourner (lancé depuis une autre page) : on reprend le poll.
+  useEffect(() => {
+    api.scanStatus().then((st) => { if (st.running) { setScanningId(st.source_id); setScanInfo(st); startScanPoll(); } }).catch(() => {});
+    return stopScanPoll;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const scanSource = async (s: Source) => {
+    setScanningId(s.id);
+    try {
+      await api.scan(s.id);
+      say(t("Scan de « {name} » lancé", { name: s.name }));
+      startScanPoll();
+    } catch (e) { say(e instanceof Error ? e.message : String(e)); setScanningId(null); }
+  };
+
   const srcSummary = (s: Source): string => {
     const r = s as Record<string, unknown>;
     switch (s.kind) {
@@ -112,6 +152,22 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
         <div className="spacer" />
         <button className="btn" onClick={() => setModal({ mode: "add" })}><Icon name="plus" size={16} /> Ajouter une source</button>
       </div>
+
+      {scanningId && scanInfo && (
+        <div className="scan-progress">
+          <div className="scan-progress-label">
+            {scanInfo.source_name ? `${scanInfo.source_name} — ` : ""}
+            {scanPhaseKind(scanInfo) === "collect"
+              ? t("Découverte des fichiers… ({n})", { n: scanInfo.total })
+              : t("Sonde {scanned} / {total}", { scanned: scanInfo.scanned, total: scanInfo.total })}
+            {scanInfo.errors > 0 ? ` — ${t("{n} erreur(s)", { n: scanInfo.errors })}` : ""}
+          </div>
+          <div className="scan-progress-track">
+            <div className={`fill${scanPct(scanInfo) === null ? " indeterminate" : ""}`} style={{ width: `${scanPct(scanInfo) ?? 100}%` }} />
+          </div>
+          {scanInfo.current && <div className="scan-progress-current">{scanInfo.current}</div>}
+        </div>
+      )}
 
       <h2>{t("Vos sources")}</h2>
       {sources.length === 0 && <div className="empty">{t("Aucune source configurée.")}</div>}
@@ -141,6 +197,12 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
               onClick={() => (oauth[s.id]?.connected ? disconnectTidal(s.id) : connectTidal(s.id))}>
               <Icon name="link" size={14} />
               {connecting === s.id ? t("Connexion…") : oauth[s.id]?.connected ? t("Connecté") : t("Connecter")}
+            </button>
+          )}
+          {isScannableKind(s.kind) && (
+            <button className="icon-btn" title={t("Scanner cette source")} disabled={scanningId !== null}
+              onClick={() => scanSource(s)}>
+              <Icon name="scan" size={18} className={scanningId === s.id ? "spin" : ""} />
             </button>
           )}
           <Switch checked={s.enabled} label={`activer ${s.name}`}

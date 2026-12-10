@@ -91,6 +91,15 @@ export const STREAMING_KINDS: ReadonlySet<string> = new Set([
   "radio", "http", "qobuz", "tidal", "deezer", "jamendo", "youtube", "archive",
 ]);
 
+/// #463 : kinds « fichiers » qu'on peut (re)scanner/réindexer — local, USB,
+/// SMB, UPnP. `linein` est une entrée live et les kinds streaming n'ont aucun
+/// fichier local à indexer : pas de scan pour eux.
+export const SCANNABLE_KINDS: ReadonlySet<string> = new Set(["local", "usb", "smb", "upnp"]);
+
+export function isScannableKind(kind: string): boolean {
+  return SCANNABLE_KINDS.has(kind);
+}
+
 /// Regroupe les entrées de la racine « Toutes les sources » en deux sections.
 /// Les serveurs UPnP et les kinds inconnus retombent côté « Ma musique ».
 export function groupRootEntries(entries: BrowseEntry[], sources: Source[], upnpDevs: UpnpDevice[]): { music: BrowseEntry[]; streaming: BrowseEntry[] } {

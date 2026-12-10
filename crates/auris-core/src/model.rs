@@ -367,6 +367,19 @@ impl SourceKind {
             SourceKind::Local { .. } | SourceKind::Usb { .. } | SourceKind::Smb { .. }
         )
     }
+
+    /// File-based kind that can be (re)scanned/indexed (#463): local folder,
+    /// USB drive, SMB share, UPnP/DLNA server. Live input (line-in) and
+    /// streaming kinds have no local files to index.
+    pub fn is_scannable(&self) -> bool {
+        matches!(
+            self,
+            SourceKind::Local { .. }
+                | SourceKind::Usb { .. }
+                | SourceKind::Smb { .. }
+                | SourceKind::Upnp { .. }
+        )
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -904,4 +917,41 @@ pub struct AudioDeviceInfo {
     pub supports_i24: bool,
     pub supports_f32: bool,
     pub max_channels: u16,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn kind_of(extra: serde_json::Value) -> SourceKind {
+        let mut v = serde_json::json!({"id": "x", "name": "n", "enabled": true});
+        v.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        serde_json::from_value::<Source>(v).unwrap().kind
+    }
+
+    #[test]
+    fn source_kind_is_scannable_463() {
+        // file-based kinds: scannable (#463)
+        assert!(kind_of(serde_json::json!({"kind": "local", "path": "/music"})).is_scannable());
+        assert!(kind_of(serde_json::json!({"kind": "usb", "path": "/media/usb"})).is_scannable());
+        assert!(kind_of(serde_json::json!({"kind": "smb", "host": "nas", "share": "music", "user": "u", "password": "p", "base_path": ""})).is_scannable());
+        assert!(
+            kind_of(serde_json::json!({"kind": "upnp", "url": "http://nas:8200/"})).is_scannable()
+        );
+        // live input and streaming kinds: nothing to index
+        assert!(!kind_of(serde_json::json!({"kind": "linein", "device": null})).is_scannable());
+        assert!(!kind_of(serde_json::json!({"kind": "radio", "url": "http://x"})).is_scannable());
+        assert!(!kind_of(serde_json::json!({"kind": "http", "base_url": null})).is_scannable());
+        assert!(
+            !kind_of(serde_json::json!({"kind": "qobuz", "user": "u", "password": "p"}))
+                .is_scannable()
+        );
+        assert!(!kind_of(serde_json::json!({"kind": "tidal"})).is_scannable());
+        assert!(!kind_of(serde_json::json!({"kind": "archive"})).is_scannable());
+        assert!(!kind_of(serde_json::json!({"kind": "deezer"})).is_scannable());
+        assert!(!kind_of(serde_json::json!({"kind": "jamendo"})).is_scannable());
+        assert!(!kind_of(serde_json::json!({"kind": "youtube"})).is_scannable());
+    }
 }

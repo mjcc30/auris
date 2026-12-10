@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { allSourcesEntries, groupRootEntries, kindBlurb, kindIconName, kindLabel, sourceCardSub, sourceIdFromUri, archiveItemId} from "./sources";
+import { allSourcesEntries, groupRootEntries, isScannableKind, kindBlurb, kindIconName, kindLabel, sourceCardSub, sourceIdFromUri, archiveItemId} from "./sources";
 
 describe("kindIconName", () => {
   it("mappe les kinds connus vers une icône", () => {
@@ -108,5 +108,14 @@ describe("groupRootEntries (#430 sections « Parcourir » façon Nova)", () => {
     const g = groupRootEntries(allSourcesEntries(sources, devs), sources, devs);
     expect(g.music.map((e) => e.uri)).toEqual(["src://x/", "upnp://upnp-two.test:8200"]);
     expect(g.streaming).toHaveLength(0);
+  });
+});
+
+describe("isScannableKind (#463 scan réservé aux sources fichiers)", () => {
+  it("accepte les kinds fichiers local/usb/smb/upnp", () => {
+    for (const k of ["local", "usb", "smb", "upnp"]) expect(isScannableKind(k)).toBe(true);
+  });
+  it("exclut line-in et tous les kinds streaming", () => {
+    for (const k of ["linein", "radio", "http", "qobuz", "tidal", "deezer", "jamendo", "youtube", "archive", "inconnu", ""]) expect(isScannableKind(k)).toBe(false);
   });
 });

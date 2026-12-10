@@ -225,7 +225,8 @@ impl Library {
             .sources
             .list()
             .into_iter()
-            .filter(|s| s.enabled)
+            // #463 : streaming kinds and the live input have no files to index
+            .filter(|s| s.enabled && s.kind.is_scannable())
             .collect();
         let db = self.db.clone();
         let mgr = self.sources.clone();
