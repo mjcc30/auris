@@ -6,6 +6,14 @@ session). Thus, even if the session is lost (compaction, crash, new
 session opened elsewhere), the project state is recovered with `git pull` + this
 file — without relying on the agent's memory.
 
+## 2026-12-11 (soir 2) — main = `33b503b`, #464 livré (squash `87aadc4`)
+
+- **!466 mergée par mjcc30 en squash** (`87aadc4`, « Squash and merge ») : #464 fermée, kanban done. Drag & drop des lignes Sources livré (flèches supprimées, ligne draggable, clavier ↑/↓, `move` avec `to`, bustCache du cache « sources »). Captures avant/après embarquées dans la PR via branche `audit/pr466-captures` ( branche à garder tant que la PR doit afficher les images, sinon les raw URLs cassent).
+- Issues UX en attente de PR : **#467** (tuile « Toutes les sources » — menu « ... » et étiquette qui débordent), **#468** (Recherche : double bordure + scrollbar dorée sidebar), **#469** (grilles de tuiles grossières, tooltips chevauchants), **#470** (player bar mobile 412px : durée « 3:21 » tronquée — mesuré : `.seek` scrollWidth 182 > clientWidth 166, spans écrasés à 8,5 px; piste : spans `flex:0 0 auto` nowrap, `overflow:visible`, range `min-width:0`).
+- Skill `ux-ui-dx-senior` complété (main `33b503b`) : section **Android Studio + adb** — pas de MCP Android Studio dans nos connecteurs ; utiliser **adb en direct via `mcp_rea`** (`list_adb_devices`, `capture_adb_screen`, `install_adb_package`, `read_adb_logcat`, `start_adb_app`…) = même bridge que Studio ; AVD Pixel 6 Pro via Device Manager ; MCP embarqué Studio (Narwhal 2025.2+) sinon. Studio installé sous `~/android-studio/`.
+- Builds main en double annulés via API (garde le dernier run docker). Leçon : `npx kill-port 4173` avant chaque mock manuel + vérifier quel dist est servi (footer version / grep « Monter » dans le JS servi) — un vieux mock sur le port produit des « before » faux.
+- Session Volumio connectée, Nova intact.
+
 ## 2026-12-11 (soir) — main = `c28daca`, PR !466 en attente de validation humaine
 
 - **Nouveau workflow front (main `c28daca`)** : skill `.vibe/skills/ux-ui-dx-senior/` (audit UX vs charte/maquettes Figma/Nova, MCP Playwright + Figma + Storybook, devices PC/Pixel 6 Pro/iPad) + **gate AGENTS.md 5 renforcé** : aucune PR touchant `ui/` mergée sans accord explicite de mjcc30 après revue des vraies captures avant/après — même CI verte. Avant chaque push front : e2e Playwright complet 2 shards + tsc + vitest + i18n + mock-routes. IPs LAN jamais en git (hook pre-commit) → gestionnaire de secrets externe.
