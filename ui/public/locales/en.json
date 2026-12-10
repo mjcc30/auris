@@ -649,5 +649,13 @@
   "Redémarrage demandé": "Restart requested",
   "Extinction demandée": "Shut down requested",
   "Minuterie de sommeil (Réglages → Lecture)": "Sleep timer (Settings → Playback)",
-  "Réveil (Réglages → Lecture)": "Alarm (Settings → Playback)"
+  "Réveil (Réglages → Lecture)": "Alarm (Settings → Playback)",
+  "Ajouter une source": "Add a source",
+  "Ajoutez un NAS, un partage réseau ou un disque USB depuis la vue Sources.": "Add a NAS, a network share or a USB drive from the Sources view.",
+  "Ajoutez des morceaux depuis la bibliothèque, Parcourir ou une recherche.": "Add tracks from the library, Browse or a search.",
+  "Aucune liste": "No playlist",
+  "Aucune liste — enregistrez la file d'attente pour en créer une.": "No playlist — save the queue to create one.",
+  "Aucune source": "No source",
+  "Essayez un autre mot-clé, un artiste ou une autre source.": "Try another keyword, artist or source.",
+  "La file d'attente est vide.": "The queue is empty."
 }

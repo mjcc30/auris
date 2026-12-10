@@ -46,7 +46,7 @@ test.describe("contrôles de lecture", () => {
       await page.locator("button", { hasText: "Vider" }).click();
     });
     await test.step("Then la file est vide", async () => {
-      await expect(page.locator(".empty")).toContainText("La file d'attente est vide.");
+      await expect(page.locator(".empty-state .empty-title")).toContainText("La file d'attente est vide.");
       await expect(page.locator("table.tracks tbody tr")).toHaveCount(0);
     });
   });

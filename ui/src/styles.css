@@ -350,6 +350,14 @@ h1 .pin-btn { vertical-align: middle; margin-left: 6px; background: transparent;
 
 .empty { color: var(--text-dim); padding: 32px 0; text-align: center; }
 
+/* #438 : états vides façon Nova (icône 48px dans un médaillon + titre + description + actions) */
+.empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 64px 24px; text-align: center; }
+.empty-ic { display: flex; align-items: center; justify-content: center; width: 72px; height: 72px; margin-bottom: 8px; border-radius: var(--radius-xxl); background: var(--surface-high); border: 1px solid var(--border); color: var(--text-dim); }
+.empty-ic svg { width: 48px; height: 48px; }
+.empty-title { color: var(--text); font-size: 17px; font-weight: 600; }
+.empty-desc { color: var(--text-dim); font-size: 14px; max-width: 420px; }
+.empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 12px; }
+
 /* ---------- Tableaux de titres ---------- */
 
 .tracks { width: 100%; border-collapse: collapse; margin-top: 8px; }

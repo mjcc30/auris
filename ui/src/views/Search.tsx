@@ -2,6 +2,7 @@ import { Icon } from "../Icon";
 
 import { api, type SearchResults, type Source, type Track } from "../api";
 
+import { EmptyState } from "../components/EmptyState";
 import { FavHeart, PinButton } from "../components/FavHeart";
 
 import { SmartImg } from "../components/SmartImg";
@@ -108,7 +109,7 @@ export function SearchView({ sources, q0, nonce, playTrack, playAll, playUri, ac
         </div>
       )}
       {loading && <div className="empty">{t("Recherche…")}</div>}
-      {!loading && results && total === 0 && <div className="empty">{t("Aucun résultat pour « {q} »", { q: q.trim() })}</div>}
+      {!loading && results && total === 0 && <EmptyState icon="search" title={t("Aucun résultat pour « {q} »", { q: q.trim() })} desc={t("Essayez un autre mot-clé, un artiste ou une autre source.")} />}
       {!loading && results && total > 0 && (
         <div>
           {results.artists.items.length > 0 && (

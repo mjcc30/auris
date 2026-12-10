@@ -55,6 +55,6 @@ test.describe("Page Recherche dédiée (#429)", () => {
     const hero = page.locator(".search-hero input");
     await expect(hero).not.toHaveValue("");
     // mock : seul le groupe « sources » répond -> requête de piste locale = état vide explicite
-    await expect(page.locator(".content .empty")).toContainText("Aucun résultat");
+    await expect(page.locator(".content .empty-state .empty-title")).toContainText("Aucun résultat");
   });
 });
