@@ -14,6 +14,7 @@ import { loadQuickActions, QA_EVENT, type QuickActionId } from "./quickactions";
 import { clampedSeek, clampedVolume, isEditableTarget, playerShortcut } from "./shortcuts";
 import { autoMixUris, queueRemaining, shouldAutoMix } from "./queue";
 import { FLOW_TICK_MS, shouldRefreshFlow } from "./flow";
+import { qaToggle } from "./homeqa";
 import { onAccentFor, shade } from "./text";
 import { textScaleFactor } from "./textscale";
 import { themeSettingsVars } from "./themeCatalog";
@@ -584,6 +585,14 @@ export default function App() {
     } catch (e) { say(e instanceof Error ? e.message : String(e)); }
   };
 
+  // #439 : épingler/détacher une action rapide de l'Accueil (3 max, persistance settings)
+  const toggleQuickAction = async (qa: string) => {
+    if (!settings) return;
+    const r = qaToggle(settings.home?.quick_actions ?? [], qa);
+    if (r.full) { say(t("Vous pouvez épingler jusqu'à 3 actions rapides — retirez-en une pour faire de la place.")); return; }
+    await updateSettings((s) => ({ ...s, home: { quick_actions: r.list } }), r.added ? t("Action rapide épinglée") : t("Action rapide retirée"));
+  };
+
   const playTrack = (t: Track) => act(() => api.playTrack(t.id));
   const playAll = (tracks: Track[]) => act(() => api.playQueue(tracks, 0));
   const playUri = (u: string, title?: string) => act(() => api.play(u, title));
@@ -741,7 +750,8 @@ export default function App() {
             <Home state={state} sources={sources} health={health} favs={favs} onToggleFav={toggleFav} pins={pins} onTogglePin={togglePin} playTrack={playTrack} playAll={playAll} openSource={openSource}
               openArtist={(a) => { setPendingArtist(a); setPendingAlbum(null); setView("library"); }}
               openAlbum={(a) => { setPendingAlbum(a); setPendingArtist(null); setView("library"); }}
-              coverFlow={appearance?.theme === "classipod"} flowActive={flow?.active ?? false} onNavigate={(v) => setView(v)} />
+              coverFlow={appearance?.theme === "classipod"} flowActive={flow?.active ?? false} onNavigate={(v) => setView(v)}
+              quickActions={settings?.home?.quick_actions ?? []} onToggleQuickAction={toggleQuickAction} playRadio={(id) => act(() => api.playRadio(id))} />
           )}
           {view === "library" && (
             <Library playTrack={playTrack} playAll={playAll} playUri={playUri} openSource={openSource} say={say} refresh={refresh} searchNonce={searchNonce} searchQ={searchQ} onClearSearch={() => setSearchQ("")} searchSource={searchSource}
@@ -754,7 +764,7 @@ export default function App() {
               openAlbum={(a) => { setPendingAlbum(a); setPendingArtist(null); setView("library"); }}
               openArtist={(a) => { setPendingArtist(a); setPendingAlbum(null); setView("library"); }} />
           )}
-          {view === "browse" && <Browse sources={sources} src={browseSrc} upnpDevs={upnpDevs} health={health} onPickSource={(sid) => setBrowseSrc(sid)} playUri={playUri} act={act} say={say} pins={pins} onTogglePin={togglePin}
+          {view === "browse" && <Browse sources={sources} src={browseSrc} upnpDevs={upnpDevs} health={health} onPickSource={(sid) => setBrowseSrc(sid)} playUri={playUri} act={act} say={say} pins={pins} onTogglePin={togglePin} quickActions={settings?.home?.quick_actions ?? []} onToggleQuickAction={toggleQuickAction}
             browseTarget={browseTarget} onBrowseTargetDone={() => setBrowseTarget(null)}
             onOpenAlbum={(a) => { setPendingAlbum(a); setPendingArtist(null); setView("library"); }} />}
           {view === "search" && <SearchView sources={sources} q0={searchQ} nonce={searchNonce} playTrack={playTrack} playAll={playAll} playUri={playUri} act={act} say={say}

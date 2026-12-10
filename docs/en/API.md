@@ -124,6 +124,8 @@ gapless, resampling, `dsd_mode`, `sleep_timer` in minutes (one-shot, null = off)
 `wake_time` "HH:MM" local time (null = off), `eq`: parametric equalizer
 `{enabled, bands: [{freq_hz, gain_db}]}` 10 ISO bands 31 Hz – 16 kHz, ±20 dB),
 `appearance` (dark/light/system theme, `accent` `#RRGGBB`, `background`),
+`home` (`quick_actions`: up to 3 pinned home quick actions, encoded
+`source:<id>` / `radio:<id>` / `folder:<src-uri>`),
 `system` (`device_name`, `timezone`), `network` (`hostname`),
 `sources` (`metadata_discovery`). `PlayerState` also exposes `max_volume` and
 `volume_mode` so the UI hides the volume in bit-perfect mode.

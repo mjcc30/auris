@@ -657,5 +657,14 @@
   "Aucune liste — enregistrez la file d'attente pour en créer une.": "No playlist — save the queue to create one.",
   "Aucune source": "No source",
   "Essayez un autre mot-clé, un artiste ou une autre source.": "Try another keyword, artist or source.",
-  "La file d'attente est vide.": "The queue is empty."
+  "La file d'attente est vide.": "The queue is empty.",
+  "Actions rapides": "Quick actions",
+  "Action rapide épinglée": "Quick action pinned",
+  "Action rapide retirée": "Quick action removed",
+  "Choisissez jusqu'à 3 actions rapides (sources, radios, dossiers).": "Pick up to 3 quick actions (sources, radios, folders).",
+  "Dossier": "Folder",
+  "Vous pouvez épingler jusqu'à 3 actions rapides — retirez-en une pour faire de la place.": "You can pin up to 3 quick actions — unpin one to make room.",
+  "Épingler comme action rapide": "Pin as quick action",
+  "Épingler…": "Pin…",
+  "Retirer des actions rapides": "Remove from quick actions"
 }

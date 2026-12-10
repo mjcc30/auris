@@ -1,5 +1,5 @@
 import { Icon } from "../Icon";
-import { api, type Album, type Artist, type Facets, type HistoryTrack, type ListenStats, type PlayerState, type Source, type SourceHealth, type Track } from "../api";
+import { api, type Album, type Artist, type Facets, type HistoryTrack, type ListenStats, type PlayerState, type RadioEntry, type Source, type SourceHealth, type Track } from "../api";
 import { CoverFlow, type CoverFlowItem } from "../components/CoverFlow";
 import { uniqueAlbums } from "../coverflow";
 import { FacetCard } from "../components/FacetCard";
@@ -8,6 +8,7 @@ import { FavHeart, PinButton } from "../components/FavHeart";
 import { SmartImg } from "../components/SmartImg";
 import { TrackTable } from "../components/TrackTable";
 import { t } from "../i18n";
+import { QA_HOME_MAX, qaDecode, qaEncode } from "../homeqa";
 import { kindIconName, kindLabel } from "../sources";
 
 import { dotClassOf, dotTitleOf } from "../sourcehealth";
@@ -85,13 +86,23 @@ export function ListenStats({ playTrack }: { playTrack: (t: Track) => void }) {
 
 
 
-export function Home({ state, sources, health, favs, onToggleFav, pins, onTogglePin, playTrack, playAll, openSource, openArtist, openAlbum, coverFlow = false, flowActive = false, onNavigate }: { state: PlayerState | null; sources: Source[]; /** Santé par source (pastille sur les cartes « Vos sources », #172). */ health: Record<string, SourceHealth>; playTrack: (t: Track) => void; playAll: (t: Track[]) => void; openSource: (id: string) => void; openArtist: (a: { id: string; name: string }) => void; openAlbum: (a: { id: string; title: string; artist: string }) => void; /** Cover Flow façon iPod sur l'accueil (thème « classipod », #118). */ coverFlow?: boolean; /** Flow actif (#120) : badge sur le bouton. */ flowActive?: boolean; /** Navigation inter-vues (état vide #438). */ onNavigate: (v: View) => void } & LibProps) {
+export function Home({ state, sources, health, favs, onToggleFav, pins, onTogglePin, playTrack, playAll, openSource, openArtist, openAlbum, coverFlow = false, flowActive = false, onNavigate, quickActions, onToggleQuickAction, playRadio }: { state: PlayerState | null; sources: Source[]; /** Santé par source (pastille sur les cartes « Vos sources », #172). */ health: Record<string, SourceHealth>; playTrack: (t: Track) => void; playAll: (t: Track[]) => void; openSource: (id: string) => void; openArtist: (a: { id: string; name: string }) => void; openAlbum: (a: { id: string; title: string; artist: string }) => void; /** Cover Flow façon iPod sur l'accueil (thème « classipod », #118). */ coverFlow?: boolean; /** Flow actif (#120) : badge sur le bouton. */ flowActive?: boolean; /** Navigation inter-vues (état vide #438). */ onNavigate: (v: View) => void; /** Actions rapides épinglées (3 max, #439). */ quickActions: string[]; onToggleQuickAction: (qa: string) => void; playRadio: (id: string) => void } & LibProps) {
   const [albums, setAlbums] = useState<Album[]>([]);
   const [tracks, setTracks] = useState<Track[] | null>(null);
   const [artists, setArtists] = useState<Artist[]>([]);
   const [facets, setFacets] = useState<Facets | null>(null);
   const [history, setHistory] = useState<HistoryTrack[]>([]);
   const [facet, setFacet] = useState<Facet | null>(null);
+  // #439 : sélecteur d'actions rapides + résolution des radios épinglées
+  const [qaPicker, setQaPicker] = useState(false);
+  const [radios, setRadios] = useState<RadioEntry[]>([]);
+  const needRadios = qaPicker || quickActions.some((qa) => qa.startsWith("radio:"));
+  useEffect(() => {
+    if (!needRadios) return;
+    let dead = false;
+    api.radios().then((r) => { if (!dead) setRadios([...r.favorites, ...r.builtin, ...r.sources]); }).catch(() => {});
+    return () => { dead = true; };
+  }, [needRadios]);
   useEffect(() => {
     api.albums().then(setAlbums).catch(() => {});
     api.tracksPage({ limit: 20 }).then((r) => setTracks(r.items)).catch(() => {});
@@ -144,6 +155,34 @@ export function Home({ state, sources, health, favs, onToggleFav, pins, onToggle
           <Icon name="wave" size={16} /> {t("Flow")}{flowActive && <span className="pill live" style={{ marginLeft: 8 }}>ON</span>}
         </button>
       </div>
+      <Rail title={t("Actions rapides")}>
+        {quickActions.map((qa) => {
+          const d = qaDecode(qa);
+          if (!d) return null;
+          if (d.kind === "source") {
+            const src = sources.find((x) => x.id === d.id);
+            return <FacetCard key={qa} coverUrl={null} icon={src ? kindIconName(src.kind) : "server"} title={src?.name ?? d.id} sub={src ? kindLabel(src.kind) : ""}
+              pinned onTogglePin={() => onToggleQuickAction(qa)}
+              onClick={() => src && openSource(src.id)} />;
+          }
+          if (d.kind === "radio") {
+            const r = radios.find((x) => x.id === d.id);
+            return <FacetCard key={qa} coverUrl={null} icon="radio" title={r?.name ?? d.id} sub={t("Radio")}
+              pinned onTogglePin={() => onToggleQuickAction(qa)}
+              onClick={() => r && playRadio(r.id)} />;
+          }
+          const name = d.id.split("/").filter(Boolean).pop() ?? d.id;
+          return <FacetCard key={qa} coverUrl={null} icon="folder" title={name} sub={t("Dossier")}
+            pinned onTogglePin={() => onToggleQuickAction(qa)}
+            onClick={() => openSource(d.id)} />;
+        })}
+        <div className="card qa-add" role="button" tabIndex={0} title={t("Épingler…")}
+          onClick={() => setQaPicker(true)} onKeyDown={(e) => { if (e.key === "Enter") setQaPicker(true); }}>
+          <div className="cover"><Icon name="plus" size={28} /></div>
+          <div className="t">{t("Épingler…")}</div>
+          <div className="s">{quickActions.length}/{QA_HOME_MAX}</div>
+        </div>
+      </Rail>
       {coverFlow && flowItems.length > 0 && (
         <section className="cf-section">
           <h2>{t("Cover Flow")}</h2>
@@ -184,6 +223,7 @@ export function Home({ state, sources, health, favs, onToggleFav, pins, onToggle
           <FacetCard key={s.id} coverUrl={null} icon={kindIconName(s.kind)} title={s.name}
             sub={`${kindLabel(s.kind)}${s.enabled ? "" : ` · ${t("désactivée")}`}`}
             dot={<span className={`dot ${dotClassOf(s.enabled, health[s.id])}`} title={dotTitleOf(s.enabled, health[s.id])} />}
+            pinned={quickActions.includes(qaEncode("source", s.id))} onTogglePin={() => onToggleQuickAction(qaEncode("source", s.id))}
             onClick={() => openSource(s.id)} />
         ))}
         {sources.length === 0 && <EmptyState icon="server" title={t("Aucune source")} desc={t("Ajoutez un NAS, un partage réseau ou un disque USB depuis la vue Sources.")} actions={<button className="btn" onClick={() => onNavigate("sources")}><Icon name="plus" size={16} /> {t("Ajouter une source")}</button>} />}
@@ -264,6 +304,39 @@ export function Home({ state, sources, health, favs, onToggleFav, pins, onToggle
       )}
       <h2>{t("Titres récents")}</h2>
       <TrackTable tracks={tracks ?? []} loading={tracks === null} current={state?.current?.id} favs={favs} onToggleFav={onToggleFav} playTrack={playTrack} playAll={playAll} />
+      {qaPicker && (
+        <div className="modal-bg" onClick={() => setQaPicker(false)}>
+          <div className="modal qa-picker" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <h2>{t("Actions rapides")}</h2>
+              <button className="icon-btn" onClick={() => setQaPicker(false)} aria-label={t("Fermer")}><Icon name="close" size={20} /></button>
+            </div>
+            <p className="dim">{t("Choisissez jusqu'à 3 actions rapides (sources, radios, dossiers).")}</p>
+            <h3>{t("Sources")}</h3>
+            {sources.map((s) => {
+              const qa = qaEncode("source", s.id);
+              return (
+                <div key={s.id} className="qa-row">
+                  <Icon name={kindIconName(s.kind)} size={20} />
+                  <span className="qa-name">{s.name}</span>
+                  <PinButton on={quickActions.includes(qa)} onToggle={() => onToggleQuickAction(qa)} />
+                </div>
+              );
+            })}
+            <h3>{t("Radios")}</h3>
+            {radios.map((r) => {
+              const qa = qaEncode("radio", r.id);
+              return (
+                <div key={r.id} className="qa-row">
+                  <Icon name="radio" size={20} />
+                  <span className="qa-name">{r.name}</span>
+                  <PinButton on={quickActions.includes(qa)} onToggle={() => onToggleQuickAction(qa)} />
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

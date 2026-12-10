@@ -540,6 +540,15 @@ impl Default for ThemesSettings {
 }
 
 /// All settings, root of the `[settings]` section of config.toml.
+/// Home screen settings (#439: pinnable quick actions, Nova-style).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct HomeSettings {
+    /// Pinned quick actions shown on the home screen, insertion order, max 3.
+    /// Encoded as `source:<id>` | `radio:<id>` | `folder:<src-uri>`.
+    #[serde(default)]
+    pub quick_actions: Vec<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct Settings {
@@ -558,6 +567,8 @@ pub struct Settings {
     pub plugins: PluginsSettings,
     pub themes: ThemesSettings,
     pub modules: ModulesSettings,
+    /// Home screen (#439): pinned quick actions.
+    pub home: HomeSettings,
 }
 
 impl Settings {
@@ -678,6 +689,20 @@ impl Settings {
             return Err(format!(
                 "wake_time doit être au format HH:MM 24 h (reçu: `{w}`)"
             ));
+        }
+        // home.quick_actions (#439): max 3, bounded `kind:id` encoding
+        if self.home.quick_actions.len() > 3 {
+            return Err("home.quick_actions: 3 actions rapides maximum".into());
+        }
+        for qa in &self.home.quick_actions {
+            let valid = ["source:", "radio:", "folder:"]
+                .iter()
+                .any(|p| qa.starts_with(p) && qa.len() > p.len() && qa.len() <= 512);
+            if !valid {
+                return Err(format!(
+                    "home.quick_actions: entrée invalide `{qa}` (attendu `source:<id>`, `radio:<id>` ou `folder:<uri>`)"
+                ));
+            }
         }
         let eq = &self.playback.eq;
         if eq.bands.len() > 32 {
@@ -945,6 +970,43 @@ mod tests {
         assert_eq!(s.themes.registry_url, DEFAULT_THEME_REGISTRY_URL);
         s.themes.registry_url = "https://example.com/themes.json".into();
         s.validate().unwrap();
+    }
+
+    #[test]
+    fn home_quick_actions() {
+        // #439: home quick actions are empty by default, max 3, encoded as
+        // `source:<id>` / `radio:<id>` / `folder:<uri>`, persisted in JSON.
+        let mut s = Settings::default();
+        assert!(s.home.quick_actions.is_empty());
+        s.validate().unwrap();
+        s.home.quick_actions = vec![
+            "source:nas1".into(),
+            "radio:radio-live".into(),
+            "folder:src://nas1/Music".into(),
+        ];
+        s.validate().unwrap();
+        // round-trip JSON (settings.json)
+        let j = serde_json::to_string(&s).unwrap();
+        let back: Settings = serde_json::from_str(&j).unwrap();
+        assert_eq!(back.home.quick_actions, s.home.quick_actions);
+        // an old settings.json without the `home` field still loads (serde default)
+        let mut v = serde_json::to_value(&s).unwrap();
+        v.as_object_mut().unwrap().remove("home");
+        let old: Settings = serde_json::from_value(v).unwrap();
+        assert!(old.home.quick_actions.is_empty());
+        // more than 3 actions rejected
+        s.home.quick_actions = vec![
+            "source:a".into(),
+            "source:b".into(),
+            "source:c".into(),
+            "source:d".into(),
+        ];
+        assert!(s.validate().is_err());
+        // unknown prefix or empty id rejected
+        s.home.quick_actions = vec!["bogus:x".into()];
+        assert!(s.validate().is_err());
+        s.home.quick_actions = vec!["source:".into()];
+        assert!(s.validate().is_err());
     }
 
     #[test]

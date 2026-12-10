@@ -197,6 +197,8 @@ const settings = {
   plugins: { registry_url: "https://raw.githubusercontent.com/mjcc30/auris-plugins/main/index.json" },
   themes: { registry_url: "https://raw.githubusercontent.com/mjcc30/auris-themes/main/index.json" },
   modules: { flow: true, automix: true, sing: true, cover_flow: true, ai_badge: true, rich_presence: true, offline: true },
+  // #439 : quick actions épinglées sur l'Accueil (persistance settings)
+  home: { quick_actions: [] },
 };
 
 function setCurrent(index) {
