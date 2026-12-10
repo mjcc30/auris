@@ -21,6 +21,7 @@
   --sidebar-w: 280px;
   --player-h: 90px;
   --radius: 8px;
+  --shadow-cover: 0 24px 48px -16px rgb(0 0 0 / 0.6);
   --ease: cubic-bezier(0.4, 0, 0.2, 1);
   --dur-fast: 150ms; /* micro-interactions (hover, focus, toggles) */
   --dur-med: 250ms; /* panneaux, modales, menus, toasts */
@@ -1022,7 +1023,11 @@ tr.link:hover { background: var(--hover, rgba(255,255,255,0.06)); }
 /* Mode affichage plein écran « de loin » (#42) */
 .display { position: fixed; inset: 0; z-index: 100; background: var(--bg); display: flex; align-items: center; justify-content: center; gap: 64px; padding: 48px; overflow: hidden; }
 .display.nocursor, .display.nocursor * { cursor: none; }
-.display-cover { width: min(56vh, 42vw); height: min(56vh, 42vw); flex: none; display: flex; align-items: center; justify-content: center; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); color: var(--text-dim); overflow: hidden; }
+/* Ambient glow à la Volumio Nova (#427) : pochette floutée en arrière-plan + voile radial */
+.display-glow { position: absolute; inset: -12%; background-size: cover; background-position: center; filter: blur(110px) saturate(1.15); opacity: 0.38; pointer-events: none; }
+.display-veil { position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 42%, transparent 25%, var(--bg) 92%); pointer-events: none; }
+.display-cover, .display-info { position: relative; z-index: 1; }
+.display-cover { width: min(56vh, 42vw); height: min(56vh, 42vw); flex: none; display: flex; align-items: center; justify-content: center; background: var(--surface); border: 1px solid var(--border); border-radius: 24px; box-shadow: var(--shadow-cover); color: var(--text-dim); overflow: hidden; }
 .display-cover img { width: 100%; height: 100%; object-fit: cover; }
 .display-info { display: flex; flex-direction: column; gap: 10px; max-width: 48vw; min-width: 0; }
 .display-clock { font-size: clamp(64px, 12vh, 120px); font-weight: 700; line-height: 1; letter-spacing: -3px; font-variant-numeric: tabular-nums; }
