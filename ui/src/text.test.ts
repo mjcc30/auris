@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { bugReportUrl, cl, contrastRatio, luminance, onAccentFor, shade, slugify } from "./text";
+import { ACCENT_PRESETS, bugReportUrl, cl, contrastRatio, luminance, onAccentFor, shade, slugify } from "./text";
 
 describe("slugify", () => {
   it("normalise un nom de source en identifiant", () => {
@@ -72,5 +72,22 @@ describe("bugReportUrl", () => {
     const url = bugReportUrl(null);
     expect(url).toContain("version=inconnue");
     expect(url).not.toContain("dac=");
+  });
+});
+
+describe("presets d'accent (#431 — preset « mint » Nova) — WCAG AA verrouillé", () => {
+  it("inclut le vert « mint » de Nova #51b289", () => {
+    expect(ACCENT_PRESETS).toContain("#51b289");
+  });
+
+  it("chaque preset : >= 3:1 sur le fond sombre (icônes/focus) et ink >= 4.5:1 (boutons primaires)", () => {
+    for (const c of ACCENT_PRESETS) {
+      expect(contrastRatio(c, "#121212"), `${c} vs #121212 < 3:1`).toBeGreaterThanOrEqual(3);
+      expect(contrastRatio(onAccentFor(c), c), `${c} avec son ink < 4.5:1`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("le mint #51b289 passe aussi comme texte sur fond sombre (>= 4.5:1, utilisé pour la piste en cours)", () => {
+    expect(contrastRatio("#51b289", "#121212")).toBeGreaterThanOrEqual(4.5);
   });
 });
