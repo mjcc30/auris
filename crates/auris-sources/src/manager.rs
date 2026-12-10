@@ -640,7 +640,7 @@ mod tests {
     #[test]
     fn move_source_to_reordonne_464() {
         let m = mgr_with(&["a", "b", "c"]);
-        // drag & drop (#464) : « c » largué en position 0
+        // drag & drop (#464): "c" dropped at position 0
         m.move_source_to("c", 0).unwrap();
         let ids: Vec<String> = m.list().iter().map(|s| s.id.clone()).collect();
         assert_eq!(ids, vec!["c", "a", "b"]);

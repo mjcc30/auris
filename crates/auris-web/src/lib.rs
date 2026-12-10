@@ -3755,7 +3755,7 @@ mod tests {
 
     #[test]
     fn move_body_to_optionnel_464() {
-        // dir seul (rétro-compat #117) reste accepté
+        // legacy `dir` alone (#117) is still accepted
         let b: MoveBody = serde_urlencoded::from_str("dir=-1").unwrap();
         assert_eq!(b.dir, Some(-1));
         assert!(b.to.is_none());
