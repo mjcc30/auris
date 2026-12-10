@@ -55,7 +55,7 @@ python3 tools/i18n-audit.py                             # every t("...") key mus
    Checked by `cog check` in CI (cocogitto). Squash-merge on merge.
 4. **PR = one topic**, to `main`, referencing the issue (`Closes #NN`).
    Kanban ticket: `review` when the PR opens, `done` when merged.
-5. **Merge gate**: Never merge a PR while any check-run is red or pending — wait until the check-runs list is non-empty and every run is success/skipped. Only mjcc30 may merge a red PR, in extremely rare cases.
+5. **Merge gate**: Never merge a PR while any check-run is red or pending — wait until the check-runs list is non-empty and every run is success/skipped. Only mjcc30 may merge a red PR, in extremely rare cases. **Any PR touching `ui/` additionally requires mjcc30's explicit approval after reviewing the real before/after screenshots in the PR body — even with all check-runs green. The agent never self-merges a UI PR.**
 
 6. **Visual changes are validated before merge** (#322): any UI change is
    exercised with Playwright (e2e) **before pushing**, every PR with visual

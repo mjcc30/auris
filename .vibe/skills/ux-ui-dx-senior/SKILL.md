@@ -28,6 +28,23 @@ bout de des doigts et tu produis des audits actionnables, pas des généralités
   **RÈGLE ABSOLUE : ne jamais se déconnecter du compte Volumio** — le thème
   Nova serait remplacé par l'ancien et la référence disparaît.
 
+## Documentation de référence (à lire avant tout audit ou design)
+
+- **Charte graphique** : `docs/fr/CHARTE_GRAPHIQUE.md` — identité, palette
+  (`--bg #121212`, `--surface #181818`, `--accent #D4AF37`…), typographie
+  (pile système Inter…), layout desktop (sidebar 280 px, grille 180 px,
+  player bar 90 px), thèmes sombre/clair/accent custom, contrastes WCAG AAA.
+- **Principes design** : `docs/en/DESIGN_PRINCIPLES.md` (+ `docs/fr/`) —
+  chaque feature UI doit être justifiée contre cette liste dans la PR.
+- **Maquettes Figma** : `docs/fr/MAQUETTES.md` + `docs/assets/figma-*.png`
+  (export reproductible `tools/export_figma_rest.py`, MCP Figma rate-limité).
+- **Spec Volumio/Nova** : `docs/en/SPEC_VOLUMIO.md` — Nova est la référence
+  de look live (ne jamais se déconnecter du compte Volumio).
+- **Spec produit** : `docs/en/SPECIFICATIONS.md`, `USER_STORIES.md`, `FEATURES.md`,
+  `BOARD.md` (kanban), `BUG_REPORTING.md`, `adr/` (décisions d'architecture).
+- **Composants canoniques** : Storybook (`ui/src/stories/`) = source de vérité
+  visuelle, avec les tokens de la charte.
+
 ## Devices cibles (toujours auditer les 3)
 
 | Device | Viewport Playwright |
@@ -84,10 +101,22 @@ PR, CI, merge). Spécificités UX :
   patch CRLF-aware (Python `io.open(p, encoding="utf-8", newline="")`).
 - i18n : toute nouvelle clé `t("…")` → `ui/public/locales/en.json` puis
   `python3 tools/i18n-audit.py` doit finir par `i18n-audit: OK`.
-- Gates avant PR : `tsc --noEmit`, `vitest run` (+ coverage), e2e 2 shards,
-  `check-mock-routes`, `i18n-audit`, axe 0 serious/critical.
-- PR : captures **before/after** embarquées (naming `prNNN-{before,after}-*.png`),
-  diff CSS justifié ligne par ligne dans le corps de PR.
+- **Avant chaque push de tout changement front** (obligatoire, sans exception) :
+  `tsc --noEmit`, `vitest run`, e2e Playwright **complet** (`--shard=1/2` puis
+  `--shard=2/2`), `check-mock-routes`, `i18n-audit`, axe 0 serious/critical.
+  Aucun push tant qu'un seul de ces feux n'est pas vert.
+- PR avec changement visuel : **vraies captures avant/après embarquées dans le
+  corps de la PR** — pas de maquette, des screenshots réels de l'app buildée,
+  prises via MCP Playwright (ou script `shotsNNN.mjs`), sur les **3 devices**
+  (PC 1440×900, Pixel 6 Pro, iPad Air), naming
+  `prNNN-{before,after}-<vue>-<device>.png` dans `audit-ux-nova-vs-auris/`.
+  Le diff CSS est justifié ligne par ligne dans le corps de PR, chaque règle
+  doit rester conforme à `CHARTE_GRAPHIQUE.md` (tokens, pas de valeurs en dur).
+- **Merge : validation humaine obligatoire.** Aucun merge de PR touchant
+  `ui/` sans l'accord explicite de mjcc30 après revue des captures
+  avant/après — même si tous les check-runs sont verts. L'agent prépare la PR,
+  résume les écarts corrigés avec les captures, et **attend** « merge » de
+  l'utilisateur. (Règle aussi écrite dans AGENTS.md, gate de merge.)
 - Ne jamais committer `ui/dist` (`git restore ui/dist/ && git clean -f ui/dist/`).
 
 ## Pièges connus
