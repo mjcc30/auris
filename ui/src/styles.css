@@ -1066,6 +1066,14 @@ tr.link:hover { background: var(--hover, rgba(255,255,255,0.06)); }
 
 
 
+/* ---------- Page Recherche dédiée (#429) ---------- */
+
+.search-hero { display: flex; align-items: center; gap: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 10px 14px; margin: 6px 0 14px; }
+.search-hero:focus-within { border-color: var(--accent); }
+.search-hero input { flex: 1; min-width: 0; background: none; border: 0; outline: none; color: var(--text); font-size: 20px; }
+.more-row { margin: 8px 0 18px; }
+
+
 /* ---------- Bottom tab bar façon Nova (#428) ---------- */
 
 /* Cachée par défaut (desktop : le rail suffit) ; visible sous 880px, dans le flux
