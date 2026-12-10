@@ -6,6 +6,12 @@ session). Thus, even if the session is lost (compaction, crash, new
 session opened elsewhere), the project state is recovered with `git pull` + this
 file — without relying on the agent's memory.
 
+## 2026-12-10 (nuit) — main = `7c3cd4e`
+
+- #459 livré via PR !460 `7c3cd4e` (issue fermée, kanban done) : cartes sources plates façon Nova + sous-titre sans doublon. `sourceCardSub`/`kindBlurb` dans `ui/src/sources.ts` (sous-titre = label du type, ou description du type quand le nom le répète — « Internet Archive / Internet Archive » corrigé), classe `.card.src-tile` (prop `tile` de FacetCard, appliquée à l'Accueil « Vos sources » + quick actions + racine « Toutes les sources » de Parcourir) : carte transparente, cover pleine largeur sans ombre radius 16px, icône 56px `--text` — plus d'effet « div dans une div » au survol. Tests : vitest 186/186, e2e 145/145 en 2 shards (tokens.spec.ts : le sélecteur pochette 24px est retreci à `.card:not(.src-tile) .cover`), tsc/i18n-audit/check-mock-routes OK. Captures avant/après : dossier local `audit-ux-nova-vs-auris/pr459-{before,after}-*.png` (desktop 1440 + hover + Pixel 6 Pro 412).
+- Remontées user « plein de bugs front depuis la refonte » : à trier en issues avec repro (vue, device, étapes, capture). L'instance déployée sert un build ancien — redéployer `main` pour voir les derniers correctifs (#368–#372, #432–#441, #459).
+- Session Volumio toujours connectée, thème Nova intact (ne jamais se déconnecter).
+
 ## 2026-12-10 (soir) — backlog audit Nova #432–#441 livré — main = `8eeaa7d`
 
 - Les 10 tickets issus de l'audit UX/UI Nova vs Auris sont fermés et mergés sur main : #438 états vides façon Nova (EmptyState, PR !454 `c6aab34`), #439 quick actions épinglables sur l'Accueil (3 max, persistées dans `settings.home.quick_actions`, PR !455 `a556e91`, validation backend auris-core), #440 panneau « Lecture en cours » en bottom sheet <880px + backdrop + handle (PR !457 `f3cb2b6` ; a11y.spec : sélecteur `[class*='np']` précisé en `.np-panel` car le nouveau `.np-backdrop` matchait le wildcard), #441 section « À propos » dans Réglages (PR !458 `8eeaa7d` : version binaire+git+build, version UI lue dans package.json, liens modales updater/logs).
