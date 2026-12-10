@@ -234,6 +234,10 @@ const BROWSE_MOCK = {
   "src://mock-nas/": [
     { name: "flac", uri: "src://mock-nas/flac/", is_dir: true, size: null, format: null, is_audio: false },
   ],
+  // #463 : une webradio a un « dossier » racine (le flux), mais rien à scanner
+  "src://mock-radio/": [
+    { name: "Flux FIP.mp3", uri: "src://mock-radio/flux-fip.mp3", is_dir: false, size: null, format: null, is_audio: true },
+  ],
   // #186 : source externe « archive » avec un dossier album navigable
   "src://mock-archive/": [
     { name: "Metallica - Ride The Lightning (Album) (1984) [FLAC]", uri: "src://mock-archive/Metallica - Ride The Lightning (Album) (1984) [FLAC]", is_dir: true, size: null, format: null, is_audio: false },
@@ -424,7 +428,8 @@ async function handleApi(req, res, url) {
 
   if (req.method === "POST" && path === "/api/library/scan") {
     // #319 : démarre un scan simulé de 5 fichiers, terminé après 3 polls de statut
-    mockScan = { ...scanIdle(), running: true, source_id: data?.source_id ?? null, source_name: "musique", total: 5, phase: "probe", current: "Album A/t0.wav" };
+    const scanned = mockSources.find((s) => s.id === data?.source_id);
+    mockScan = { ...scanIdle(), running: true, source_id: data?.source_id ?? null, source_name: scanned?.name ?? null, total: 5, phase: "probe", current: "Album A/t0.wav" };
     mockScanPolls = 0;
     return send(200, mockScan);
   }

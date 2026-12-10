@@ -196,9 +196,7 @@
   "Rééchantillonnage autorisé vers la cadence de la sortie": "Resampling allowed to the output sample rate",
   "S'abonner": "Subscribe",
   "Sauvegarde": "Backup",
-  "Scanner la source": "Scan source",
   "Scannez une source pour remplir la bibliothèque.": "Scan a source to fill the library.",
-  "Scan…": "Scanning…",
   "Se désabonner": "Unsubscribe",
   "Serveurs UPnP": "UPnP servers",
   "Session Last.fm": "Last.fm session",
@@ -672,5 +670,7 @@
   "Journaux": "Logs",
   "Voir les logs": "View logs",
   "400 dernières lignes du fichier de logs": "Last 400 lines of the log file",
-  "chargement…": "loading…"
+  "chargement…": "loading…",
+  "Scanner cette source": "Scan this source",
+  "Scan de « {name} » lancé": "Scan of “{name}” started"
 }

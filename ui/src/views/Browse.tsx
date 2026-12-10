@@ -7,7 +7,7 @@ import { t } from "../i18n";
 import { fmtFormat } from "../player";
 import { dotClassOf } from "../sourcehealth";
 import { breadcrumbCrumbs, crumbDepth } from "../breadcrumb";
-import { allSourcesEntries, archiveItemId, groupRootEntries, isRecordingUri, kindIconName, kindLabel, sourceCardSub, sourceIdFromUri } from "../sources";
+import { allSourcesEntries, archiveItemId, groupRootEntries, isRecordingUri, isScannableKind, kindIconName, kindLabel, sourceCardSub, sourceIdFromUri } from "../sources";
 import { useEffect, useState } from "react";
 
 type MenuState = { x: number; y: number; entry: BrowseEntry } | null;
@@ -335,7 +335,9 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
                 )}
                 {!allRoot && !isUpnp && (
                   <>
-                    <div className="ctx-item" onClick={() => { if (id) act(async () => { await api.scan(id); }, "Mise à jour du dossier lancée"); closeMenu(); }}><Icon name="refresh" size={16} /> Mettre à jour le dossier</div>
+                    {source && isScannableKind(source.kind) && (
+                      <div className="ctx-item" onClick={() => { if (id) act(async () => { await api.scan(id); }, "Mise à jour du dossier lancée"); closeMenu(); }}><Icon name="refresh" size={16} /> Mettre à jour le dossier</div>
+                    )}
                     <div className="ctx-item" onClick={() => { window.location.href = api.exportUrl(menu.entry.uri, menu.entry.name.replace(/\.[^.]+$/, "")); closeMenu(); }}><Icon name="download" size={16} /> Télécharger (ZIP)</div>
                     <div className="ctx-item" onClick={() => { setCopyTarget(menu.entry); closeMenu(); }}><Icon name="copy" size={16} /> Copier vers une autre source…</div>
                     {menu.entry.is_dir && isZipEntry(menu.entry) && source && (source.kind === "local" || source.kind === "usb") && (
