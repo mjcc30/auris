@@ -6,6 +6,15 @@ session). Thus, even if the session is lost (compaction, crash, new
 session opened elsewhere), the project state is recovered with `git pull` + this
 file — without relying on the agent's memory.
 
+## State as of 2026-12-10 (04:40 UTC) — main = `0db9999`
+- **PR #426 MERGÉE (`0db9999`, ferme #425 : suppression de `self_update`)**. Branche `fix/updater-drop-self-update-425`. self_update tirait reqwest 0.13 → aws-lc-rs → aws-lc-sys → **fs_extra 1.3.0** (OpenSSF Scorecard 2.9, signalé sur #424).
+  - `check_stable`/`check_nightly` appellent l'API GitHub directement (`/releases/latest`, `/releases/tags/<tag>`) ; `update_stable`/`update_nightly` → `install_release()` commun qui télécharge `auris-<target>.tar.gz` + `checksums-<target>.txt` de la même release et **vérifie le sha256 côté client (fail closed)** — indispensable en install user sans helper root (promis par la doc #424). Fallback helper privilégié inchangé (installs system).
+  - `checksum_for()` / `verify_sha256()` purs + 2 tests unitaires. Lock : fs_extra/aws-lc-rs/aws-lc-sys/self_update supprimés (~500 lignes). `cargo tree -i fs_extra` vide. reqwest 0.12 (ring) seul.
+  - `.cargo/audit.toml` : commentaire RUSTSEC-2026-0620 màj (curve25519-dalek n'est plus dans le lock).
+  - Local : clippy 0 warning, `cargo test --workspace` 86x ok (CARGO_EXIT=0), `cargo deny check` ok, lint-comments-en ok. CI ALL_GREEN (1 flake mutants « No such file or directory » sur TMPDIR → cancel run + rerun-failed-jobs).
+- Backlog : issues ouvertes #24 #25 #28 #34 #83 #163 #219(blocked) #220(blocked) #290 (**in-progress sans PR — à reprendre**) #403 (sans labels). #422 #425 fermées.
+- **Audit UX/UI Nova (Volumio) vs Auris demandé** : capturer routes/modales/CSS de Nova (192.168.50.82) vs Auris (192.168.50.59:3000) sur PC / Pixel 6 Pro / iPad Air 2 (screenshots + vidéos Playwright). Rapport dans le scratchpad UNIQUEMENT (IPs LAN interdites dans le repo public). En cours à la fin de session.
+- Rotation du mot de passe SSH/sudo du Pi TOUJOURS DUE (toujours « auris »). Hors repo, secret manager externe.
 ## State as of 2026-12-10 (03:40 UTC) — main = `7cb9902`
 - **PR #424 MERGÉE (`7cb9902`, ferme #422 — partie B : install utilisateur cross-plateforme SANS root/sudo à l'exécution)**. Branche `feat/updater-user-install-crossplatform-422` (4 commits : feature, deny CDLA, cleanup hors app.rs, guard anti-boucle exec).
   - rustls partout (reqwest `rustls-tls` + self_update `rustls`) : plus d'OpenSSL embarqué. `deny.toml` autorise `CDLA-Permissive-2.0` (webpki-roots) — `cargo deny check` vert local + CI.
