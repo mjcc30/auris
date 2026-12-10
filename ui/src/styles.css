@@ -1,5 +1,21 @@
 /* Auris — feuille de style conforme à docs/CHARTE_GRAPHIQUE.md (identité premium Or & Noir, logo harpe) */
 
+/* #437 : Inter embarquée (woff2, subset latin, ~48 Ko/2 poids) — plus de dépendance aux polices système */
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/inter-latin-400-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/inter-latin-600-normal.woff2") format("woff2");
+}
+
 :root {
   color-scheme: dark;
   --bg: #121212;
