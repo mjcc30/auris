@@ -198,6 +198,20 @@ impl SourcesManager {
         Ok(())
     }
 
+    /// Moves a source to an absolute position in the order (drag & drop, #464).
+    /// `to` is clamped to the last position; unknown id is an error.
+    pub fn move_source_to(&self, id: &str, to: usize) -> Result<()> {
+        let mut s = self.sources.write().unwrap();
+        let pos = s
+            .iter()
+            .position(|x| x.id == id)
+            .ok_or_else(|| AurisError::SourceNotFound(id.to_string()))?;
+        let to = to.min(s.len().saturating_sub(1));
+        let src = s.remove(pos);
+        s.insert(to, src);
+        Ok(())
+    }
+
     /// Health probe of a source (#117): lists the root (`src://id/`), then
     /// opens the first audio file found and reads up to 256 KiB. Any
     /// error (timeout, IO) becomes a `SourceHealth { ok: false }`.
@@ -621,6 +635,22 @@ mod tests {
         let ids: Vec<String> = m.list().iter().map(|s| s.id.clone()).collect();
         assert_eq!(ids, vec!["c", "a", "b"]);
         assert!(m.move_source("zzz", 1).is_err());
+    }
+
+    #[test]
+    fn move_source_to_reordonne_464() {
+        let m = mgr_with(&["a", "b", "c"]);
+        // drag & drop (#464) : « c » largué en position 0
+        m.move_source_to("c", 0).unwrap();
+        let ids: Vec<String> = m.list().iter().map(|s| s.id.clone()).collect();
+        assert_eq!(ids, vec!["c", "a", "b"]);
+        m.move_source_to("c", 2).unwrap();
+        let ids: Vec<String> = m.list().iter().map(|s| s.id.clone()).collect();
+        assert_eq!(ids, vec!["a", "b", "c"]);
+        m.move_source_to("a", 99).unwrap(); // clamped at the end
+        let ids: Vec<String> = m.list().iter().map(|s| s.id.clone()).collect();
+        assert_eq!(ids, vec!["b", "c", "a"]);
+        assert!(m.move_source_to("zzz", 0).is_err());
     }
 
     #[tokio::test]

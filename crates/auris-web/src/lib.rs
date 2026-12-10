@@ -1936,17 +1936,30 @@ async fn probe_source(
 
 #[derive(Deserialize)]
 struct MoveBody {
-    /// -1 = up, +1 = down in the source order (#117).
-    dir: i32,
+    /// -1 = up, +1 = down in the source order (#117). Legacy; prefer `to`.
+    #[serde(default)]
+    dir: Option<i32>,
+    /// Target index of the source order — drag & drop (#464). Wins over `dir`.
+    #[serde(default)]
+    to: Option<usize>,
 }
 
 /// `POST /api/sources/{id}/move` — reorders sources (try priority, #117).
+/// Accepts `to` (absolute index, drag & drop #464) or legacy `dir` (+-1).
 async fn move_source(
     State(s): State<AppState>,
     Path(id): Path<String>,
     Json(b): Json<MoveBody>,
 ) -> ApiResult<Json<serde_json::Value>> {
-    s.sources.move_source(&id, b.dir)?;
+    match (b.to, b.dir) {
+        (Some(to), _) => s.sources.move_source_to(&id, to)?,
+        (None, Some(dir)) => s.sources.move_source(&id, dir)?,
+        (None, None) => {
+            return Err(ApiError(AurisError::other(
+                "corps vide : attendu `to` (index) ou `dir` (+-1)".to_string(),
+            )));
+        }
+    }
     s.persist_sources();
     let order: Vec<String> = s.sources.list().iter().map(|x| x.id.clone()).collect();
     Ok(Json(serde_json::json!({ "id": id, "order": order })))
@@ -3739,6 +3752,21 @@ fn html_response(bytes: Vec<u8>) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn move_body_to_optionnel_464() {
+        // dir seul (rétro-compat #117) reste accepté
+        let b: MoveBody = serde_urlencoded::from_str("dir=-1").unwrap();
+        assert_eq!(b.dir, Some(-1));
+        assert!(b.to.is_none());
+        // to = index cible du drag & drop (#464), prioritaire sur dir
+        let b: MoveBody = serde_urlencoded::from_str("to=2").unwrap();
+        assert_eq!(b.to, Some(2));
+        assert!(b.dir.is_none());
+        let b: MoveBody = serde_urlencoded::from_str("dir=1&to=0").unwrap();
+        assert_eq!(b.dir, Some(1));
+        assert_eq!(b.to, Some(0));
+    }
 
     #[test]
     fn update_query_refresh_default_false_402() {

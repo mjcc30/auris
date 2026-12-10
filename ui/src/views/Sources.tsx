@@ -84,9 +84,12 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
     }
   };
 
-  const move = async (id: string, dir: number) => {
+  // #464 : réordonnancement par drag & drop de la ligne entière (pas de
+  // flèches) ; le clavier reste dispo via ↑/↓ sur la ligne focusée.
+  const [dragIdx, setDragIdx] = useState<number | null>(null);
+  const moveTo = async (id: string, to: number) => {
     try {
-      await api.moveSource(id, dir);
+      await api.moveSourceTo(id, to);
       await refresh();
     } catch (e) {
       say(String(e));
@@ -175,7 +178,14 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
         const st = statusOf(health[s.id]);
         const pillCls = st === "slow" ? "warn" : st;
         return (
-        <div key={s.id} className="src-card">
+        <div key={s.id} className={`src-card${dragIdx === idx ? " dragging" : ""}`} draggable tabIndex={0}
+          aria-label={t("Déplacer la source « {name} »", { name: s.name })}
+          onDragStart={(e) => { setDragIdx(idx); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(idx)); }}
+          onDragEnd={() => setDragIdx(null)}
+          onDragOver={(e) => { if (dragIdx !== null && dragIdx !== idx) e.preventDefault(); }}
+          onDrop={(e) => { e.preventDefault(); const from = dragIdx ?? Number(e.dataTransfer.getData("text/plain")); if (Number.isInteger(from) && from !== idx && from >= 0 && from < sources.length) void moveTo(sources[from].id, idx); setDragIdx(null); }}
+          onKeyDown={(e) => { if (e.key === "ArrowUp" && idx > 0) { e.preventDefault(); void moveTo(s.id, idx - 1); } else if (e.key === "ArrowDown" && idx < sources.length - 1) { e.preventDefault(); void moveTo(s.id, idx + 1); } }}
+        >
           <span className="src-ico"><Icon name={kindIconName(s.kind)} size={24} /></span>
           <span className="src-main">
             <span className="src-name">{s.name} <span className="badge">{kindLabel(s.kind)}</span></span>
@@ -212,12 +222,6 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
           <button className="icon-btn" title={t("Tester la source")} disabled={probing === s.id}
             onClick={() => probe(s.id)}>
             {probing === s.id ? <Icon name="refresh" size={18} className="spin" /> : <Icon name="heart" size={18} />}
-          </button>
-          <button className="icon-btn" title={t("Monter")} disabled={idx === 0} onClick={() => move(s.id, -1)}>
-            <span style={{ display: "inline-block", transform: "scaleY(-1)" }}><Icon name="chevron" size={16} /></span>
-          </button>
-          <button className="icon-btn" title={t("Descendre")} disabled={idx === sources.length - 1} onClick={() => move(s.id, 1)}>
-            <Icon name="chevron" size={16} />
           </button>
           <button className="icon-btn" title="Modifier" onClick={() => setModal({ mode: "edit", source: s })}><Icon name="edit" size={18} /></button>
           <button className="icon-btn danger" title="Supprimer" onClick={async () => { try { await api.deleteSource(s.id); say(`Source « ${s.name} » supprimée`); await refresh(); } catch (e) { say(String(e)); } }}><Icon name="trash" size={18} /></button>

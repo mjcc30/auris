@@ -175,3 +175,50 @@ test.describe("Sources — YouTube : qualité réglable (#316)", () => {
     }).toMatchObject({ kind: "youtube", quality: "251", music_only: true, name: "Ma chaîne YT" });
   });
 });
+
+test.describe("Sources — réordonnancement drag & drop des lignes, sans flèches (#464)", () => {
+  const THREE = [
+    { id: "a", name: "Alpha", enabled: true, kind: "local", path: "/a" },
+    { id: "b", name: "Beta", enabled: true, kind: "smb", host: "192.0.2.129", share: "b" },
+    { id: "c", name: "Gamma", enabled: true, kind: "radio", url: "http://192.0.2.10/x.mp3" },
+  ];
+
+  test.beforeEach(async ({ page }) => {
+    await page.request.post("/api/__test/reset");
+    await page.request.post("/api/__test/mock-sources", { data: { sources: THREE, health: {} } });
+    await page.goto("/");
+    await page.locator(".nav-item", { hasText: "Sources" }).click();
+    await expect(page.locator(".topbar-title")).toContainText("Sources");
+    await page.waitForSelector(".src-card");
+  });
+
+  test("plus de flèches Monter/Descendre, lignes draggable", async ({ page }) => {
+    await expect(page.locator('.src-card [title="Monter"]')).toHaveCount(0);
+    await expect(page.locator('.src-card [title="Descendre"]')).toHaveCount(0);
+    await expect(page.locator(".src-card").first()).toHaveAttribute("draggable", "true");
+  });
+
+  test("clavier : ↑ sur la 2ᵉ ligne la remonte en 1ʳᵉ position", async ({ page }) => {
+    const rows = page.locator(".src-card");
+    await expect(rows.nth(0).locator(".src-name")).toContainText("Alpha");
+    await rows.nth(1).focus();
+    await page.keyboard.press("ArrowUp");
+    await expect(rows.nth(0).locator(".src-name")).toContainText("Beta");
+    await expect(rows.nth(1).locator(".src-name")).toContainText("Alpha");
+  });
+
+  test("drag & drop : larguer la 3ᵉ ligne sur la 1ʳᵉ la place en tête", async ({ page }) => {
+    await page.evaluate(() => {
+      const cards = [...document.querySelectorAll(".src-card")];
+      const dt = new DataTransfer();
+      cards[2].dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: dt }));
+      cards[0].dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dt }));
+      cards[0].dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }));
+      cards[2].dispatchEvent(new DragEvent("dragend", { bubbles: true, dataTransfer: dt }));
+    });
+    const rows = page.locator(".src-card");
+    await expect(rows.nth(0).locator(".src-name")).toContainText("Gamma");
+    await expect(rows.nth(1).locator(".src-name")).toContainText("Alpha");
+    await expect(rows.nth(2).locator(".src-name")).toContainText("Beta");
+  });
+});

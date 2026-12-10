@@ -390,6 +390,7 @@ h1 .pin-btn { vertical-align: middle; margin-left: 6px; background: transparent;
 .tracks tr.playing td { color: var(--accent-ink); background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .tracks tr.playing td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 .tracks tr.dragging { opacity: 0.45; }
+.src-card.dragging { opacity: 0.45; }
 .tracks .grip-col { width: 30px; }
 .tracks .grip-cell { width: 30px; padding-right: 0; }
 .grip { display: inline-flex; padding: 3px; border-radius: 6px; cursor: grab; color: var(--text-dim); }

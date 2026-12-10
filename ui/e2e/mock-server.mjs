@@ -712,7 +712,22 @@ async function handleApi(req, res, url) {
     return send(200, { source_id: id, ok: true, latency_ms: 87, bytes_read: 262144, detail: "OK, 262144 octets lus", checked_at: Date.now() / 1000 | 0 });
   }
   if (req.method === "POST" && path.startsWith("/api/sources/") && path.endsWith("/move")) {
-    return send(200, { id: path.split("/")[3], order: [] });
+    // #464 : supporte `to` (index cible, drag & drop) et `dir` (rétro-compat)
+    const id = decodeURIComponent(path.split("/")[3]);
+    const i = mockSources.findIndex((s) => s.id === id);
+    if (i < 0) return send(404, { error: "source inconnue" });
+    if (data.to !== undefined && data.to !== null) {
+      const to = Math.max(0, Math.min(Number(data.to) || 0, mockSources.length - 1));
+      const [mv] = mockSources.splice(i, 1);
+      mockSources.splice(to, 0, mv);
+    } else if (Number.isInteger(Number(data.dir))) {
+      const np = i + Number(data.dir);
+      if (np >= 0 && np < mockSources.length) {
+        const [mv] = mockSources.splice(i, 1);
+        mockSources.splice(np, 0, mv);
+      }
+    }
+    return send(200, { id, order: mockSources.map((s) => s.id) });
   }
   if (req.method === "POST" && path.startsWith("/api/sources/") && path.endsWith("/oauth/start")) {
     const id = decodeURIComponent(path.split("/")[3]);
