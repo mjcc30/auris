@@ -75,7 +75,10 @@ export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = fal
     : [["cover", "Pochette"], ["infos", "Infos"], ["lyrics", "Paroles"]];
   return (
     <>
+    {/* #440 : à <880px le panneau devient une bottom sheet pleine largeur */}
+    <div className="np-backdrop" onClick={onClose} aria-hidden="true" />
     <aside className="np-panel">
+      <button type="button" className="np-handle" onClick={onClose} title={t("Fermer le panneau")} aria-label={t("Fermer le panneau")}><span /></button>
       <div className="np-tabs">
         {tabs.map(([t, label]) => (
           <button key={t} className={`np-tab ${tab === t ? "active" : ""}`} onClick={() => setTab(t)}>{label}</button>

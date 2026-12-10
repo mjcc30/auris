@@ -96,7 +96,7 @@ test.describe("audit a11y axe-core — écrans principaux (#216)", () => {
 
   test("panneau « Lecture en cours » ouvert depuis le lecteur", async ({ page }) => {
     await page.locator("footer.player .cover[role='button']").click();
-    await expect(page.locator(".np-panel, .now-playing, [class*='np']").first()).toBeVisible();
+    await expect(page.locator(".np-panel, .now-playing").first()).toBeVisible();
     await expectA11yClean(page, "Lecture en cours");
   });
 
@@ -130,7 +130,7 @@ test.describe("audit a11y axe-core — écrans principaux (#216)", () => {
   test("clavier — ouvrir « Lecture en cours » (Enter) puis fermer (Échap)", async ({ page }) => {
     await page.locator("footer.player .cover[role='button']").focus();
     await page.keyboard.press("Enter");
-    const panel = page.locator(".np-panel, .now-playing, [class*='np']").first();
+    const panel = page.locator(".np-panel, .now-playing").first();
     await expect(panel).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(panel).toBeHidden();
