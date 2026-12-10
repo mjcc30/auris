@@ -20,7 +20,16 @@
   --error: #f5333f;
   --sidebar-w: 280px;
   --player-h: 90px;
-  --radius: 8px;
+  /* #433 : échelle de rayons façon Nova (xxs 2 -> xxl 24px) + cible tactile */
+  --radius-xxs: 2px;
+  --radius-xs: 4px;
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-xxl: 24px;
+  --radius: var(--radius-sm); /* alias historique */
+  --tap-min: 56px;
   --shadow-cover: 0 24px 48px -16px rgb(0 0 0 / 0.6);
   --ease: cubic-bezier(0.4, 0, 0.2, 1);
   --dur-fast: 150ms; /* micro-interactions (hover, focus, toggles) */
@@ -168,7 +177,7 @@ label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-w
 .btn {
   display: inline-flex; align-items: center; gap: 8px;
   height: 40px; padding: 0 20px;
-  border-radius: 500px; border: none;
+  border-radius: var(--radius-lg); border: none;
   background: var(--accent); color: var(--on-accent);
   font-weight: 700; font-size: 14px;
   transition: transform var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease);
@@ -195,7 +204,7 @@ label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-w
 .seg-btn:disabled { opacity: 0.35; cursor: not-allowed; }
 
 .icon-btn {
-  width: 32px; height: 32px; flex-shrink: 0;
+  width: 44px; height: 44px; flex-shrink: 0;
   display: inline-flex; align-items: center; justify-content: center;
   border: none; border-radius: 50%;
   background: none; color: var(--text-dim);
@@ -210,7 +219,7 @@ label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-w
 .card {
   position: relative;
   background: var(--surface);
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
   padding: 12px;
   cursor: pointer;
   transition: transform var(--dur-med) var(--ease), box-shadow var(--dur-med) var(--ease), background var(--dur-fast) var(--ease);
@@ -229,7 +238,8 @@ label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-w
 .cover {
   aspect-ratio: 1; width: 100%;
   background: var(--surface-high);
-  border-radius: 6px;
+  border-radius: var(--radius-xxl);
+  box-shadow: var(--shadow-cover);
   display: flex; align-items: center; justify-content: center;
   color: var(--text-dim);
   margin-bottom: 10px;
@@ -949,7 +959,7 @@ tr.link:hover { background: var(--hover, rgba(255,255,255,0.06)); }
 .np-cover-wrap { display: flex; flex-direction: column; align-items: center; text-align: center; padding-top: 12px; }
 .np-cover {
   width: min(100%, 260px); aspect-ratio: 1;
-  border-radius: 12px; overflow: hidden;
+  border-radius: var(--radius-xxl); overflow: hidden;
   background: var(--surface-high);
   display: flex; align-items: center; justify-content: center;
   color: var(--text-dim);
@@ -1062,9 +1072,9 @@ tr.link:hover { background: var(--hover, rgba(255,255,255,0.06)); }
 
 /* ---------- Polish façon Volumio ---------- */
 
-.card { border-radius: 16px; }
+.card { border-radius: var(--radius-lg); }
 
-.cover { border-radius: 12px; }
+.cover { border-radius: var(--radius-xxl); box-shadow: var(--shadow-cover); }
 @media (min-width: 1280px) { .card { border-radius: 24px; } }
 
 .controls .play { background: var(--accent); color: #000000; }
@@ -1090,6 +1100,8 @@ tr.link:hover { background: var(--hover, rgba(255,255,255,0.06)); }
 .tabbar { display: none; }
 
 @media (max-width: 879.98px) {
+  /* #433 : cibles tactiles 56px sur les contrôles primaires en mobile */
+  .btn { min-height: var(--tap-min); }
   .tabbar {
     display: flex; align-items: stretch; gap: 4px;
     background: var(--surface); border-top: 1px solid var(--border);
