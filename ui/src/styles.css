@@ -1066,6 +1066,29 @@ tr.link:hover { background: var(--hover, rgba(255,255,255,0.06)); }
 
 
 
+/* ---------- Bottom tab bar façon Nova (#428) ---------- */
+
+/* Cachée par défaut (desktop : le rail suffit) ; visible sous 880px, dans le flux
+   après la playerbar — le contenu scrolle au-dessus, rien ne se recouvre. */
+.tabbar { display: none; }
+
+@media (max-width: 879.98px) {
+  .tabbar {
+    display: flex; align-items: stretch; gap: 4px;
+    background: var(--surface); border-top: 1px solid var(--border);
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+  }
+  .tab-item {
+    flex: 1; min-height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 2px; background: none; border: 0; border-radius: 10px; cursor: pointer;
+    color: var(--text-dim); font-size: 11px; padding: 6px 2px;
+  }
+  .tab-item:active { background: var(--hover); }
+  .tab-item.active { color: var(--accent); }
+  .tab-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+}
+
+
 /* ---------- Responsive mobile-first ---------- */
 
 .nav-toggle { display: none; }

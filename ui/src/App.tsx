@@ -4,6 +4,7 @@ import { BrowserAudio } from "./browserAudio";
 import { NowPlayingPanel } from "./components/NowPlayingPanel";
 import { PlayerBar } from "./components/PlayerBar";
 import { Sidebar } from "./components/Sidebar";
+import { TabBar } from "./components/TabBar";
 import { TrackMenu } from "./components/TrackTable";
 import { loadLocalePack, setLocale, t } from "./i18n";
 import { liveOverride } from "./player";
@@ -745,6 +746,8 @@ export default function App() {
         </Suspense>
       )}
       <PlayerBar state={state} devices={devices} act={act} say={say} alarms={alarms} refreshDevices={refreshDevices} npOpen={npOpen} calm={settings?.appearance.calm_player ?? true} onToggleNp={() => setNpOpen((v) => !v)} onToggleDisplay={() => setView("display")} onOpenSignalPath={() => setSpOpen(true)} />
+      {/* #428 : bottom tab bar façon Nova, visible sous 880px (CSS), la playerbar reste au-dessus. */}
+      <TabBar view={view} setView={setView} />
       {spOpen && <Suspense fallback={null}><SignalPathModal onClose={() => setSpOpen(false)} onOpenSettings={() => { setSpOpen(false); setView("settings"); }} /></Suspense>}
       {installEvt && (
         <button className="btn sm install-btn" onClick={async () => {
