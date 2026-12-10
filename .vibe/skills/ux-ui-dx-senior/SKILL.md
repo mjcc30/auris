@@ -119,6 +119,24 @@ PR, CI, merge). Spécificités UX :
   l'utilisateur. (Règle aussi écrite dans AGENTS.md, gate de merge.)
 - Ne jamais committer `ui/dist` (`git restore ui/dist/ && git clean -f ui/dist/`).
 
+## Android / mobile réel (Android Studio + adb)
+
+- **Android Studio** est installé sur le poste dev (install perso `~/android-studio/`) :
+  Device Manager → AVD **Pixel 6 Pro** (API récente) pour valider le PWA en conditions
+  réelles (Chrome embarqué, « Ajouter à l'écran d'accueil », plein écran, notif).
+- **Pas de MCP Android Studio** dans nos connecteurs. Deux routes :
+  1. **adb en direct via `mcp_rea`** (recommandé) : `list_adb_devices`,
+     `capture_adb_screen` (screenshot PNG), `install_adb_package` (APK/TWA),
+     `read_adb_logcat`, `start_adb_app` / `start_adb_activity`,
+     `inspect_adb_display` / `inspect_adb_window` — c'est le **même bridge adb**
+     que celui utilisé par Android Studio (SDK platform-tools).
+  2. Le MCP embarqué d'Android Studio (Narwhal 2025.2+) s'il est activé dans l'IDE.
+- Workflow mobile réel : lancer l'AVD Pixel 6 Pro → `list_adb_devices` → ouvrir
+  l'URL LAN de l'app dans Chrome de l'émulateur → captures `capture_adb_screen` →
+  comparer avec l'émulation Playwright (412×915). Ne jamais mettre d'IP LAN en git.
+- Packaging Android (TWA/Capacitor) quand le besoin arrive : build via Android
+  Studio, tests adb ci-dessus, captures embarquées dans la PR comme pour le web.
+
 ## Pièges connus
 
 - Ne jamais se déconnecter de Volumio (voir règle absolue).
