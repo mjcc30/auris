@@ -35,7 +35,8 @@
   --dur-fast: 150ms; /* micro-interactions (hover, focus, toggles) */
   --dur-med: 250ms; /* panneaux, modales, menus, toasts */
   --shadow-card: 0 8px 24px rgba(0, 0, 0, 0.5);
-  --shadow-modal: 0 16px 48px rgba(0, 0, 0, 0.6);
+  --shadow-modal: 0 24px 48px -12px rgba(0, 0, 0, 0.6);
+  --scrim: rgba(8, 8, 7, 0.8); /* #434 : voile des modales façon Nova */
   --font: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --text-scale: 1; /* #178 : facteur de taille du texte, posé sur <html> par applyAppearance */
 }
@@ -474,7 +475,7 @@ h1 .pin-btn { vertical-align: middle; margin-left: 6px; background: transparent;
 
 .modal-bg {
   position: fixed; inset: 0; z-index: 80;
-  background: rgba(0, 0, 0, 0.65);
+  background: var(--scrim);
   display: flex; align-items: center; justify-content: center;
   padding: 24px;
 }
@@ -488,7 +489,7 @@ h1 .pin-btn { vertical-align: middle; margin-left: 6px; background: transparent;
   max-height: calc(100vh - 80px); overflow-y: auto;
   background: var(--surface);
   border: 1px solid var(--border-strong);
-  border-radius: 12px;
+  border-radius: var(--radius-xxl);
   box-shadow: var(--shadow-modal);
   padding: 24px;
 }
@@ -496,7 +497,9 @@ h1 .pin-btn { vertical-align: middle; margin-left: 6px; background: transparent;
 .modal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
 .modal-head h2 { margin: 0; font-size: 20px; }
 .modal label { margin-bottom: 4px; }
-.modal-foot { display: flex; justify-content: flex-end; gap: 12px; margin-top: 22px; }
+.modal-foot { display: flex; flex-direction: column; align-items: stretch; gap: 10px; margin-top: 22px; }
+.modal-foot .btn { width: 100%; justify-content: center; }
+.modal-foot .btn:not(.ghost) { order: 2; } /* #434 : primaire pleine largeur en bas */
 
 /* smart playlists (#98) */
 .dim { color: var(--text-dim); font-size: 13px; margin: 4px 0 12px; }
@@ -771,6 +774,7 @@ h1 .pin-btn { vertical-align: middle; margin-left: 6px; background: transparent;
 
 [data-theme="light"] {
   color-scheme: light;
+  --scrim: rgba(8, 8, 7, 0.45);
   --bg: #f5f5f5;
   --surface: #ffffff;
   --surface-high: #ececec;
@@ -802,7 +806,6 @@ h1 .pin-btn { vertical-align: middle; margin-left: 6px; background: transparent;
 [data-theme="light"] .switch { background: #c8c8c8; }
 [data-theme="light"] .switch.on { background: var(--accent); }
 [data-theme="light"] .btn.ghost:hover { background: #e2e2e2; border-color: #c0c0c0; }
-[data-theme="light"] .modal-bg { background: rgba(0, 0, 0, 0.4); }
 [data-theme="light"] input[type="text"], [data-theme="light"] input[type="password"], [data-theme="light"] select {
   background: #ffffff; color: var(--text);
 }

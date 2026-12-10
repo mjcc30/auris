@@ -608,8 +608,12 @@ export default function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        // a11y #216 : Échap ferme la couche ouverte — vue zen (gérée par NowPlayingPanel),
-        // sinon mode Affichage, sinon le panneau « Lecture en cours »
+        // a11y #216 + #434 : Échap ferme la couche ouverte — d'abord une modale
+        // (clic synthétisé sur le scrim .modal-bg, qui porte onClick=onClose),
+        // puis la vue zen (gérée par NowPlayingPanel), sinon mode Affichage,
+        // sinon le panneau « Lecture en cours »
+        const scrim = document.querySelector(".modal-bg");
+        if (scrim) { scrim.dispatchEvent(new MouseEvent("click", { bubbles: true })); return; }
         if (view === "display") setView("home");
         else if (!document.querySelector(".zen[role='dialog']")) setNpOpen(false);
         return;
