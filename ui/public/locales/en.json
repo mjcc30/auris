@@ -638,5 +638,16 @@
   "Arrière-plan de l'interface : aucun, pochette courante en glow, ou image personnalisée": "Interface background: none, current cover as glow, or custom image",
   "Aucun": "None",
   "Pochette (glow)": "Cover (glow)",
-  "Image personnalisée": "Custom image"
+  "Image personnalisée": "Custom image",
+  "Minuterie de veille": "Sleep timer",
+  "Réveil": "Alarm",
+  "Alimentation": "Power",
+  "Alimentation — redémarrer ou éteindre Auris": "Power — restart or shut down Auris",
+  "Options d'alimentation": "Power options",
+  "Redémarrer": "Restart",
+  "Éteindre": "Shut down",
+  "Redémarrage demandé": "Restart requested",
+  "Extinction demandée": "Shut down requested",
+  "Minuterie de sommeil (Réglages → Lecture)": "Sleep timer (Settings → Playback)",
+  "Réveil (Réglages → Lecture)": "Alarm (Settings → Playback)"
 }

@@ -144,6 +144,10 @@ label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-w
 .dot.slow { background: #f5a524; }
 .dot.off { opacity: 0.45; }
 .form-error { color: #ff8a8a; background: rgba(229, 72, 77, 0.12); border: 1px solid rgba(229, 72, 77, 0.45); padding: 8px 12px; border-radius: 8px; font-size: 13px; margin: 4px 0 12px; }
+/* #436 : rangée d'icônes système en bas du rail (façon Nova) */
+.sys-icons { flex-shrink: 0; display: flex; gap: 6px; align-items: center; padding: 10px 12px; border-top: 1px solid var(--border); }
+.sys-ic { width: 44px; height: 44px; }
+.sys-ic.active { color: var(--accent); background: var(--hover); }
 .sysinfo { flex-shrink: 0; margin-top: 8px; padding: 10px 12px 6px; border-top: 1px solid var(--border); color: var(--text-dim); font-size: 11px; line-height: 1.5; overflow: hidden; }
 .sysinfo .stats { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .9; }
 .sysinfo .ver { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

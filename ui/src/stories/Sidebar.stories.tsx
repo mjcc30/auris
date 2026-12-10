@@ -30,5 +30,6 @@ export const Navigation: Story = {
     stats: { artists: 42, albums: 87, tracks: 1234, playtime_secs: 144000 },
     upnpDevs: [{ friendly_name: "Synology DS918+", location: "192.0.2.130:8200", base_url: "", content_directory_control: "" }],
     upnpScanning: false, onScanUpnp: fn(), onOpenUpnp: fn(),
+    alarms: null, onOpenPower: fn(),
   },
 };

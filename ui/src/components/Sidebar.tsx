@@ -1,4 +1,4 @@
-import type { LibraryStats, Source, SourceHealth, SystemInfo, UpnpDevice } from "../api";
+import { fmtTime, type AlarmsInfo, type LibraryStats, type Source, type SourceHealth, type SystemInfo, type UpnpDevice } from "../api";
 import { Icon } from "../Icon";
 import { t } from "../i18n";
 import { fmtPlaytime } from "../player";
@@ -7,11 +7,12 @@ import { kindIconName } from "../sources";
 import { cl } from "../text";
 import type { View } from "../views/types";
 
-export function Sidebar({ view, setView, open, onClose, sources, health, browseSrc, openSource, system, stats, upnpDevs, upnpScanning, onScanUpnp, onOpenUpnp }: {
+export function Sidebar({ view, setView, open, onClose, sources, health, browseSrc, openSource, system, stats, upnpDevs, upnpScanning, onScanUpnp, onOpenUpnp, alarms, onOpenPower }: {
   view: View; setView: (v: View) => void; open: boolean; onClose: () => void; sources: Source[]; health: Record<string, SourceHealth>;
   browseSrc: string | null; openSource: (id: string) => void; system: SystemInfo | null;
   stats: LibraryStats | null; upnpDevs: UpnpDevice[]; upnpScanning: boolean;
   onScanUpnp: () => void; onOpenUpnp: (location: string) => void;
+  alarms: AlarmsInfo | null; onOpenPower: () => void;
 }) {
   const nav: [View, string, string][] = [
     ["home", t("Accueil"), "home"],
@@ -68,6 +69,35 @@ export function Sidebar({ view, setView, open, onClose, sources, health, browseS
         )}
         {upnpScanning && <div className="src-empty">{t("Découverte UPnP en cours…")}</div>}
       </div>
+      </div>
+      {/* #436 : rangée d'icônes système en bas du rail, façon Nova */}
+      <div className="sys-icons">
+        <button className={`icon-btn sys-ic ${view === "multiroom" ? "active" : ""}`}
+          aria-label={t("Multiroom")} title={t("Multiroom")}
+          onClick={() => { setView("multiroom"); onClose(); }}>
+          <Icon name="group" size={20} />
+        </button>
+        <button className={`icon-btn sys-ic ${alarms?.sleep_remaining_secs != null ? "active" : ""}`}
+          aria-label={t("Minuterie de veille")}
+          title={alarms?.sleep_remaining_secs != null
+            ? t("Minuterie de sommeil : pause automatique dans {duree}", { duree: fmtTime(alarms.sleep_remaining_secs) })
+            : t("Minuterie de sommeil (Réglages → Lecture)")}
+          onClick={() => { setView("settings"); onClose(); }}>
+          <Icon name="moon" size={20} />
+        </button>
+        <button className={`icon-btn sys-ic ${alarms?.wake_time ? "active" : ""}`}
+          aria-label={t("Réveil")}
+          title={alarms?.wake_time
+            ? t("Réveil programmé à {heure} (heure locale)", { heure: alarms.wake_time })
+            : t("Réveil (Réglages → Lecture)")}
+          onClick={() => { setView("settings"); onClose(); }}>
+          <Icon name="alarm" size={20} />
+        </button>
+        <button className="icon-btn sys-ic"
+          aria-label={t("Alimentation")} title={t("Alimentation — redémarrer ou éteindre Auris")}
+          onClick={() => { onOpenPower(); onClose(); }}>
+          <Icon name="power" size={20} />
+        </button>
       </div>
       {system && (
         <div
