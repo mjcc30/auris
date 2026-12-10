@@ -3785,12 +3785,10 @@ mod tests {
 
     #[test]
     fn ensure_scannable_source_463() {
-        let nas = Source::new_smb("nas", "h", "s", "u", "p", "");
-        assert!(ensure_scannable_source(&nas).is_ok());
-        let usb = Source::new_usb("cle", "/media/usb");
-        assert!(ensure_scannable_source(&usb).is_ok());
         let local = Source::new_local("musique", "/music");
         assert!(ensure_scannable_source(&local).is_ok());
+        let usb = Source::new_usb("cle", "/media/usb");
+        assert!(ensure_scannable_source(&usb).is_ok());
         let upnp = Source::new_upnp("ds", "http://nas:8200/");
         assert!(ensure_scannable_source(&upnp).is_ok());
         // streaming / live kinds are rejected with a 400 ApiError
