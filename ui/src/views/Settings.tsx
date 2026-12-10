@@ -5,6 +5,7 @@ import { Switch } from "../components/Switch";
 import { t } from "../i18n";
 import { QA_MAX, QA_MIN, QUICK_ACTIONS, loadQuickActions, saveQuickActions, type QuickActionId } from "../quickactions";
 import { ACCENT_PRESETS, bugReportUrl } from "../text";
+import uiPkg from "../../package.json";
 import { TEXT_SCALE_LABELS, TEXT_SCALE_LEVELS } from "../textscale";
 import { CORE_MODULES, filterThemes, themeSettingValue } from "../themeCatalog";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -950,6 +951,47 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, se
         show("Éteindre", "Éteint la machine hôte (nécessite power_control = true)") && (
           <SetRow key="shutdown" label="Éteindre" desc="Nécessite `power_control = true` dans config.toml">
             <button className="btn ghost sm" disabled={busy === "Éteindre"} onClick={() => power(api.shutdown, "Éteindre")}>Éteindre</button>
+          </SetRow>
+        ),
+      ].filter(Boolean) as React.ReactNode[],
+    },
+    {
+      // #441 : section « À propos » façon Nova — versions, updater, journaux.
+      icon: "harp",
+      title: t("À propos"),
+      rows: [
+        show(t("Version d'Auris"), t("Version du binaire, tampon de build et date de compilation")) && (
+          <SetRow key="about-version" label={t("Version d'Auris")}
+            desc={system ? `v${system.version} · ${system.git} · compilé le ${system.build_time} · ${system.os}/${system.arch}` : t("chargement…")}>
+            {system && (
+              <button className="btn ghost sm" title={t("Copier les infos de version")} onClick={() => {
+                void navigator.clipboard?.writeText(`auris v${system.version} (${system.git}), compilé le ${system.build_time}, ${system.os}/${system.arch}`);
+                say(t("Infos de version copiées"));
+              }}><Icon name="copy" size={16} /> {t("Copier")}</button>
+            )}
+          </SetRow>
+        ),
+        show(t("Version de l'interface"), t("Interface web embarquée dans le binaire")) && (
+          <SetRow key="about-ui" label={t("Version de l'interface")}
+            desc={`v${uiPkg.version} — ${t("Interface web embarquée dans le binaire")}`}>
+            <span className="badge">v{uiPkg.version}</span>
+          </SetRow>
+        ),
+        show(t("Mise à jour"), t("Dernière version disponible et installation")) && (
+          <SetRow key="about-update" label={t("Mise à jour")}
+            desc={update
+              ? update.error
+                ? t("Vérification impossible : {err}", { err: update.error })
+                : update.update_available
+                  ? t("v{latest} disponible (installée : v{current})", { latest: update.latest_version || "?", current: update.current_version || "?" })
+                  : t("À jour — v{current}", { current: update.current_version || "?" })
+              : t("vérification…")}>
+            <button className="btn ghost sm" onClick={() => { refresh().catch(() => {}); void openUpdateModal(); }}><Icon name="download" size={16} /> {t("Mettre à jour")}</button>
+          </SetRow>
+        ),
+        show(t("Journaux"), t("400 dernières lignes du fichier de logs")) && (
+          <SetRow key="about-logs" label={t("Journaux")} desc={t("400 dernières lignes du fichier de logs")}>
+            <button className="btn ghost sm" onClick={async () => { try { setLogs(await api.systemLogs()); } catch (e) { say(e instanceof Error ? e.message : String(e)); } }}><Icon name="list" size={16} /> {t("Voir les logs")}</button>
           </SetRow>
         ),
       ].filter(Boolean) as React.ReactNode[],
