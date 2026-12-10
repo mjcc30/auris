@@ -1,5 +1,6 @@
 import { Icon } from "../Icon";
 import { api, type PinKind, type Pins, type Playlist, type PlaylistDetail, type SmartField, type SmartOp, type SmartRule, type SmartRules, type Track } from "../api";
+import { EmptyState } from "../components/EmptyState";
 import { PinButton } from "../components/FavHeart";
 import { TrackTable } from "../components/TrackTable";
 import { t } from "../i18n";
@@ -59,7 +60,7 @@ export function Playlists({ act, say, playAll, playTrack, pins, onTogglePin }: {
         <button className="btn ghost sm" onClick={() => setModal({ mode: "new" })}><Icon name="plus" size={16} /> Nouvelle liste</button>
         <button className="btn sm" onClick={() => setModal({ mode: "smart" })}><Icon name="sparkles" size={16} /> Smart playlist…</button>
       </div>
-      {pls.length === 0 && <div className="empty">Aucune liste — enregistrez la file d'attente pour en créer une.</div>}
+      {pls.length === 0 && <EmptyState icon="playlist" title={t("Aucune liste")} desc={t("Aucune liste — enregistrez la file d'attente pour en créer une.")} actions={<button className="btn" onClick={() => setModal({ mode: "new" })}><Icon name="plus" size={16} /> {t("Nouvelle liste")}</button>} />}
       <div className="grid">
         {[...pls].sort((a, b) => (pins.playlists.includes(b.id) ? 1 : 0) - (pins.playlists.includes(a.id) ? 1 : 0)).map((p) => (
           <div key={p.id} className="card" onClick={() => api.playlist(p.id).then(setDetail).catch((e) => say(String(e)))}>

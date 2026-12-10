@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { api, fmtTime, type PlayerState, type Track } from "../api";
+import { EmptyState } from "../components/EmptyState";
 import { Icon } from "../Icon";
 import { t } from "../i18n";
 import { playFromIndex } from "../queue";
+import type { View } from "./types";
 
-export function Queue({ state, act, say, playAll, autoMix, onToggleAutoMix, flowActive = false, onStopFlow }: { state: PlayerState | null; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void; playAll: (t: Track[]) => void; autoMix: boolean; onToggleAutoMix: () => void; /** Flow actif (#120) : badge « FLOW » + arrêt manuel. */ flowActive?: boolean; onStopFlow?: () => void }) {
+export function Queue({ state, act, say, playAll, autoMix, onToggleAutoMix, flowActive = false, onStopFlow, onNavigate }: { state: PlayerState | null; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void; playAll: (t: Track[]) => void; autoMix: boolean; onToggleAutoMix: () => void; /** Flow actif (#120) : badge « FLOW » + arrêt manuel. */ flowActive?: boolean; onStopFlow?: () => void; /** Navigation inter-vues (état vide #438). */ onNavigate?: (v: View) => void }) {
   const queue = state?.queue ?? [];
   const idx = state?.queue_index ?? null;
   const [saving, setSaving] = useState(false);
@@ -35,7 +37,7 @@ export function Queue({ state, act, say, playAll, autoMix, onToggleAutoMix, flow
         <button className="btn ghost sm" disabled={saving || queue.length === 0} onClick={save}><Icon name="download" size={16} /> Enregistrer</button>
         <button className="btn ghost sm" disabled={queue.length === 0} onClick={() => act(() => api.clearQueue(), "File vidée")}><Icon name="trash" size={16} /> Vider</button>
       </div>
-      {queue.length === 0 && <div className="empty">La file d'attente est vide.</div>}
+      {queue.length === 0 && <EmptyState icon="queue" title={t("La file d'attente est vide.")} desc={t("Ajoutez des morceaux depuis la bibliothèque, Parcourir ou une recherche.")} actions={onNavigate && <button className="btn" onClick={() => onNavigate("browse")}><Icon name="folder" size={16} /> {t("Parcourir")}</button>} />}
       {queue.length > 0 && (
         <table className="tracks">
           <thead><tr><th className="grip-col"></th><th>#</th><th>Titre</th><th className="hide-sm">Artiste</th><th className="hide-sm">Album</th><th>Durée</th><th></th></tr></thead>

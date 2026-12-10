@@ -3,6 +3,7 @@ import { api, type Album, type Artist, type Facets, type HistoryTrack, type List
 import { CoverFlow, type CoverFlowItem } from "../components/CoverFlow";
 import { uniqueAlbums } from "../coverflow";
 import { FacetCard } from "../components/FacetCard";
+import { EmptyState } from "../components/EmptyState";
 import { FavHeart, PinButton } from "../components/FavHeart";
 import { SmartImg } from "../components/SmartImg";
 import { TrackTable } from "../components/TrackTable";
@@ -11,7 +12,7 @@ import { kindIconName, kindLabel } from "../sources";
 
 import { dotClassOf, dotTitleOf } from "../sourcehealth";
 import { cl } from "../text";
-import { type Facet, type LibProps } from "./types";
+import { type Facet, type LibProps, type View } from "./types";
 import { useEffect, useMemo, useState } from "react";
 
 /// Une rangée horizontale de grandes cartes (façon Nova/Spotify).
@@ -84,7 +85,7 @@ export function ListenStats({ playTrack }: { playTrack: (t: Track) => void }) {
 
 
 
-export function Home({ state, sources, health, favs, onToggleFav, pins, onTogglePin, playTrack, playAll, openSource, openArtist, openAlbum, coverFlow = false, flowActive = false }: { state: PlayerState | null; sources: Source[]; /** Santé par source (pastille sur les cartes « Vos sources », #172). */ health: Record<string, SourceHealth>; playTrack: (t: Track) => void; playAll: (t: Track[]) => void; openSource: (id: string) => void; openArtist: (a: { id: string; name: string }) => void; openAlbum: (a: { id: string; title: string; artist: string }) => void; /** Cover Flow façon iPod sur l'accueil (thème « classipod », #118). */ coverFlow?: boolean; /** Flow actif (#120) : badge sur le bouton. */ flowActive?: boolean } & LibProps) {
+export function Home({ state, sources, health, favs, onToggleFav, pins, onTogglePin, playTrack, playAll, openSource, openArtist, openAlbum, coverFlow = false, flowActive = false, onNavigate }: { state: PlayerState | null; sources: Source[]; /** Santé par source (pastille sur les cartes « Vos sources », #172). */ health: Record<string, SourceHealth>; playTrack: (t: Track) => void; playAll: (t: Track[]) => void; openSource: (id: string) => void; openArtist: (a: { id: string; name: string }) => void; openAlbum: (a: { id: string; title: string; artist: string }) => void; /** Cover Flow façon iPod sur l'accueil (thème « classipod », #118). */ coverFlow?: boolean; /** Flow actif (#120) : badge sur le bouton. */ flowActive?: boolean; /** Navigation inter-vues (état vide #438). */ onNavigate: (v: View) => void } & LibProps) {
   const [albums, setAlbums] = useState<Album[]>([]);
   const [tracks, setTracks] = useState<Track[] | null>(null);
   const [artists, setArtists] = useState<Artist[]>([]);
@@ -185,7 +186,7 @@ export function Home({ state, sources, health, favs, onToggleFav, pins, onToggle
             dot={<span className={`dot ${dotClassOf(s.enabled, health[s.id])}`} title={dotTitleOf(s.enabled, health[s.id])} />}
             onClick={() => openSource(s.id)} />
         ))}
-        {sources.length === 0 && <div className="empty">{t("Aucune source — ajoutez-en une dans « Sources & réglages ».")}</div>}
+        {sources.length === 0 && <EmptyState icon="server" title={t("Aucune source")} desc={t("Ajoutez un NAS, un partage réseau ou un disque USB depuis la vue Sources.")} actions={<button className="btn" onClick={() => onNavigate("sources")}><Icon name="plus" size={16} /> {t("Ajouter une source")}</button>} />}
       </Rail>
       {history.length > 0 && (
         <Rail title={t("Écoutés récemment")}>
