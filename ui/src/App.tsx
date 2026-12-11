@@ -2,6 +2,7 @@ import { isCoverBackground } from "./appearance";
 import { Icon } from "./Icon";
 import { api, dopCarrier, type AlarmsInfo, type AppearanceSettings, type AudioDevice, type AuthStatus, type DopStatus, type FavKind, type Favorites, type FlowStatus, type LibraryStats, type Packs, type PinKind, type Pins, type PlayerState, type Playlist, type Settings, type Source, type SourceHealth, type SystemInfo, type Track, type UpnpDevice } from "./api";
 import { BrowserAudio } from "./browserAudio";
+import { isDemo } from "./demo";
 import { NowPlayingPanel } from "./components/NowPlayingPanel";
 import { PlayerBar } from "./components/PlayerBar";
 import { Sidebar } from "./components/Sidebar";
@@ -265,12 +266,13 @@ export default function App() {
   useEffect(() => {
     refresh();
     scanUpnp();
-    const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
+    // #480 : en mode démo (preview Pages sans backend), pas de WebSocket.
+    const ws = isDemo() ? null : new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
     let disposed = false;
-    ws.onclose = () => { if (!disposed) setConnLost(true); };
+    if (ws) ws.onclose = () => { if (!disposed) setConnLost(true); };
     // Les événements « state » (horloge de position toutes les 500 ms) mettent à jour
     // l'état directement sans requêtes HTTP ; seuls les autres événements rechargent tout.
-    ws.onmessage = (e) => {
+    if (ws) ws.onmessage = (e) => {
       try {
         const ev = JSON.parse(String(e.data));
         if (ev?.type === "state" && ev.payload) setState(ev.payload as PlayerState);
@@ -281,7 +283,7 @@ export default function App() {
       } catch { refresh(); }
     };
     const iv = setInterval(refresh, 10000);
-    return () => { disposed = true; ws.close(); clearInterval(iv); };
+    return () => { disposed = true; ws?.close(); clearInterval(iv); };
   }, [refresh, say, scanUpnp]);
 
   // Redémarrage du backend (#380) : tant que /api/state ne répond pas, on reste
