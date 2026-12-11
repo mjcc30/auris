@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
-# Détecte quels ensembles de fichiers ont changé, pour ne lancer que les jobs CI
-# utiles (#197) : expose code / ui / docs / ci dans $GITHUB_OUTPUT.
+# Detecte quels ensembles de fichiers ont change, pour ne lancer que les jobs CI
+# utiles (#197, #485) : expose code / ui / docs / ci / tools / pkg dans $GITHUB_OUTPUT.
+# `code` ne vaut true que pour du vrai code Rust ; tools/ et packaging/ ont leurs
+# propres flags pour ne pas declencher le pipeline rust (fmt/clippy/test/fuzz...)
+# sur une PR qui ne touche aucun .rs.
 set -euo pipefail
 
 if [ "${GITHUB_EVENT_NAME:-}" = "pull_request" ]; then
@@ -11,11 +14,13 @@ fi
 
 FILES=$(git diff --name-only $RANGE 2>/dev/null || true)
 
-code=false; ui=false; docs=false; ci=false
+code=false; ui=false; docs=false; ci=false; tools=false; pkg=false
 while IFS= read -r f; do
   [ -z "$f" ] && continue
   case "$f" in
-    crates/*|Cargo.toml|Cargo.lock|rust-toolchain*|packaging/*|tools/*|*.rs) code=true ;;
+    crates/*|Cargo.toml|Cargo.lock|rust-toolchain*|*.rs) code=true ;;
+    tools/*) tools=true ;;
+    packaging/*) pkg=true ;;
     ui/*) ui=true ;;
     .github/workflows/*|.gitlab-ci.yml) ci=true ;;
     docs/*|mkdocs.yml|*.md) docs=true ;;
@@ -26,4 +31,6 @@ echo "code=$code" >> "$GITHUB_OUTPUT"
 echo "ui=$ui" >> "$GITHUB_OUTPUT"
 echo "docs=$docs" >> "$GITHUB_OUTPUT"
 echo "ci=$ci" >> "$GITHUB_OUTPUT"
-echo "changed: code=$code ui=$ui docs=$docs ci=$ci"
+echo "tools=$tools" >> "$GITHUB_OUTPUT"
+echo "pkg=$pkg" >> "$GITHUB_OUTPUT"
+echo "changed: code=$code ui=$ui docs=$docs ci=$ci tools=$tools pkg=$pkg"
