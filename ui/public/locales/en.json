@@ -572,8 +572,6 @@
   "Par défaut": "Default",
   "Grand": "Large",
   "Plus grand": "Extra large",
-  "Mode calme du lecteur": "Calm player mode",
-  "Pendant la lecture, la barre se réduit après 5 s d'inactivité (volume, lecture/pause et titre restent visibles) et réapparaît au moindre mouvement": "During playback, the bar collapses after 5 s of inactivity (volume, play/pause and title stay visible) and comes back on any movement",
   "Agrandir la pochette (double-clic)": "Enlarge cover (double-click)",
   "Vue plein écran de la pochette — Échap ou clic pour quitter": "Full-screen cover view — Esc or click to exit",
   "Vérification impossible : {err}": "Check failed: {err}",

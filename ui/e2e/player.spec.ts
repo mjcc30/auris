@@ -167,4 +167,21 @@ test.describe("lecteur (contre backend mock)", () => {
       expect(spans.every((s) => !s.clipped)).toBe(true);
     });
   });
+
+  test("la barre ne se réduit jamais en lecture, même après inactivité (#492 : mode Calme supprimé)", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.locator("footer.player .meta .title")).toContainText("Morceau Un");
+    const bar = page.locator("footer.player");
+    await expect(bar).not.toHaveClass(/calm/);
+    // 6 s d'inactivité (le mode Calme réduisait la barre après 5 s)
+    await page.waitForTimeout(6000);
+    await expect(bar).not.toHaveClass(/calm/);
+    // tout le chrome reste visible
+    await expect(bar.locator(".controls button:not(.play)").first()).toBeVisible();
+    await expect(bar.locator(".right .icon-btn-out").first()).toBeVisible();
+    // mouvement souris + touche : aucun changement d'état
+    await page.mouse.move(500, 400);
+    await page.keyboard.press("Tab");
+    await expect(bar).not.toHaveClass(/calm/);
+  });
 });

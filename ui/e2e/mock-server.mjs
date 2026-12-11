@@ -184,7 +184,7 @@ const settings = {
     loudness: false, loudness_target_lufs: -14, skip_ai: false, karaoke: false, karaoke_intensity: 70,
     automix: false, automix_max_secs: 8,
   },
-  appearance: { theme: "dark", accent: "#D4AF37", language: "fr", background: null, theme_settings: {}, text_scale: "default", calm_player: true },
+  appearance: { theme: "dark", accent: "#D4AF37", language: "fr", background: null, theme_settings: {}, text_scale: "default" },
   system: { device_name: "Auris Mock" },
   network: {},
   sources: { metadata_discovery: true, health_check: false },
