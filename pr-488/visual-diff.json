@@ -24,7 +24,7 @@
     },
     {
       "view": "issue-477",
-      "pct": 6.7643,
+      "pct": 6.6705,
       "threshold": 0.5,
       "ok": false,
       "status": "changed"
