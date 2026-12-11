@@ -34,7 +34,7 @@ jobs:
     outputs:
       issue: ${{ steps.issue.outputs.issue }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
       - name: checkout de la tête de la PR (workflow_dispatch)
@@ -51,7 +51,7 @@ jobs:
             | grep -oiE 'closes #[0-9]+' | head -1 | grep -oE '[0-9]+' || true)
           echo "issue=${ISSUE:-$PR_NUMBER}" >> "$GITHUB_OUTPUT"
           echo "issue liée: ${ISSUE:-aucune (fallback PR #$PR_NUMBER)}"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: npm
@@ -76,7 +76,7 @@ jobs:
         env:
           CI: "1"
       - name: artefact téléchargeable
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: pr-${{ env.PR_NUMBER }}-screenshots
           path: |

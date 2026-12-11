@@ -13,14 +13,14 @@ jobs:
     name: Build UI
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: ui/package-lock.json
       - run: npm ci --prefix ui && npm run build --prefix ui
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: ui-dist
           path: ui/dist
@@ -63,8 +63,8 @@ jobs:
             asset: auris-x86_64-pc-windows-msvc.zip
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
         with:
           name: ui-dist
           path: ui/dist
@@ -131,11 +131,11 @@ jobs:
         # Nom de fichier unique par target : sinon le merge-multiple du job
         # release écraserait tous les checksums.txt dans un seul fichier.
         run: sha256sum ${{ matrix.asset }} > "checksums-${{ matrix.target }}.txt"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: ${{ matrix.asset }}
           path: ${{ matrix.asset }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: checksums-${{ matrix.target }}
           path: checksums-${{ matrix.target }}.txt
@@ -153,8 +153,8 @@ jobs:
             target: aarch64-unknown-linux-gnu
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
         with:
           name: auris-${{ matrix.target }}.tar.gz
           path: pkg
@@ -251,7 +251,7 @@ jobs:
           dpkg-deb --root-owner-group --build "$root" "$out"
           sha256sum "$out" >> "$out.sha256"
           echo "built $out"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: deb-${{ matrix.arch }}
           path: |
@@ -271,8 +271,8 @@ jobs:
             target: aarch64-unknown-linux-gnu
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
         with:
           name: auris-${{ matrix.target }}.tar.gz
           path: pkg
@@ -295,7 +295,7 @@ jobs:
           cp "$out" .
           sha256sum "$(basename "$out")" > "$(basename "$out").sha256"
           echo "built $(basename "$out")"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: rpm-${{ matrix.arch }}
           path: |
@@ -307,8 +307,8 @@ jobs:
     needs: build
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
         with:
           name: auris-x86_64-pc-windows-msvc.zip
           path: pkg
@@ -329,11 +329,11 @@ jobs:
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /Q /DAppDir="$PWD\app" packaging\windows\auris.iss
           Get-Item auris-setup-x64.exe
           sha256sum auris-setup-x64.exe > checksums-installer-win.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: installer-win
           path: auris-setup-x64.exe
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: checksums-installer-win
           path: checksums-installer-win.txt
@@ -343,7 +343,7 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: installe flatpak-builder
         run: |
           sudo apt-get update
@@ -363,7 +363,7 @@ jobs:
           cd - >/dev/null
           sha256sum packaging/flatpak/auris.flatpak > auris.flatpak.sha256
           mv packaging/flatpak/auris.flatpak .
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: flatpak-x64
           path: |
@@ -375,33 +375,33 @@ jobs:
     needs: [build, deb, rpm, installer-win, flatpak]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
         with:
           path: artifacts
           pattern: auris-*
           merge-multiple: true
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           path: artifacts
           pattern: deb-*
           merge-multiple: true
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           path: artifacts
           pattern: rpm-*
           merge-multiple: true
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           path: artifacts
           pattern: installer-win
           merge-multiple: true
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           path: artifacts
           pattern: flatpak-*
           merge-multiple: true
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           path: checksums
           pattern: checksums-*
@@ -424,7 +424,7 @@ jobs:
             gpg --batch --yes --pinentry-mode loopback --passphrase "$GPG_PASSPHRASE" \
               --detach-sign --armor "$f"
           done
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           files: artifacts/*
           generate_release_notes: true
