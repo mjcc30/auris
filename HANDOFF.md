@@ -6,6 +6,15 @@ session). Thus, even if the session is lost (compaction, crash, new
 session opened elsewhere), the project state is recovered with `git pull` + this
 file — without relying on the agent's memory.
 
+## 2026-12-11 (soir 3) — main = `46d622e`, #470 livré (!471), PR !472 actions node24 ouverte
+
+- **#470 livré : PR !471 mergée (squash `c60022e`) par mjcc30** — player bar à 412px : `.seek` scrollWidth 182 > clientWidth 166, durée « 3:21 » tronquée ; fix = spans `flex:0 0 auto` nowrap + range `flex:1 1 auto` + `overflow:visible`. Test e2e 412×915 ajouté (rouge avant, vert après). Captures avant/après embarquées via branche `audit/pr470-captures` (`audit/pr470/pr470-{before,after}-playerbar-{pixel6pro,pc,ipad}.png`, URLs raw inline dans la PR). CI du head 20/20 success/skipped, 0 échec ; push main 26/27 (seul le build nix long in_progress, 0 échec). Kanban #470 done, issue fermée. Note : merge arrivé avant la fin de la CI — à éviter (gate AGENTS.md 5), rétrospectivement tout était vert.
+- **PR !472 ouverte** (`fix/ci/actions-node24`, `9185b70`) : bump de toutes les actions node20 vers les majeures node24 (checkout/setup-node/upload-artifact v6, download-artifact v7, setup-python v6, pages v5, codeql v4, docker v4/v6/v7, action-gh-release v3, install-nix-action v32) pour supprimer le warning « forced to run on Node.js 24 ». CI head 25/25 verte, en attente de merge mjcc30. `node-version: 22` (toolchain job UI) inchangé volontairement.
+- Gotcha CRLF workflows : dans le repo, seul `ci.yml` est CRLF, les 11 autres .yml sont LF — ne pas normaliser (sed global + autocrlf=true a d'abord tout converti en LF, diff 1615 lignes ; corrigé via `git config core.autocrlf false` + patch python `io.open(newline='')`). Vérifier le blob commité avec `git cat-file -p HEAD:<file> | od -c` (grep $'' est trompeur sous Git Bash).
+- Gotcha env Windows : `python3` natif (C:\Python315) ne comprend ni `/c/...` ni `/tmp/...` — utiliser des chemins `C:/...` ; `/tmp/tok.txt` = `C:/Users/mjcc/AppData/Local/Temp/tok.txt`. Helper `~/Documents/GitHub/tmp/auris_api.py` : surcharger `auris_api.TOK` si besoin ; ne jamais passer `reviewers` dans create_pr (422).
+- Issues UX restantes : #467 (tuile « Toutes les sources »), #468 (Recherche double bordure + scrollbar dorée), #469 (grilles de tuiles / tooltips).
+- Session Volumio connectée, Nova intact.
+
 ## 2026-12-11 (soir 2) — main = `33b503b`, #464 livré (squash `87aadc4`)
 
 - **!466 mergée par mjcc30 en squash** (`87aadc4`, « Squash and merge ») : #464 fermée, kanban done. Drag & drop des lignes Sources livré (flèches supprimées, ligne draggable, clavier ↑/↓, `move` avec `to`, bustCache du cache « sources »). Captures avant/après embarquées dans la PR via branche `audit/pr466-captures` ( branche à garder tant que la PR doit afficher les images, sinon les raw URLs cassent).
