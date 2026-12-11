@@ -26,7 +26,7 @@ jobs:
       docs: ${{ steps.f.outputs.docs }}
       ci: ${{ steps.f.outputs.ci }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
       - id: f
@@ -38,7 +38,7 @@ jobs:
     name: cargo audit (RUSTSEC)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo install cargo-audit --locked
       - run: cargo audit
@@ -49,7 +49,7 @@ jobs:
     name: cargo deny (advisories + licences + bans)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo install cargo-deny --locked
       - run: cargo deny check
@@ -63,8 +63,8 @@ jobs:
       contents: read
       pull-requests: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/dependency-review-action@v4
+      - uses: actions/checkout@v6
+      - uses: actions/dependency-review-action@v5
         with:
           fail-on-severity: high
           comment-summary-in-pr: true
@@ -75,8 +75,8 @@ jobs:
     name: semgrep (secrets + rust)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - run: pip install semgrep
@@ -84,7 +84,7 @@ jobs:
         run: semgrep scan --config p/secrets --error
       - name: rust (informatif)
         run: semgrep scan --config p/rust --json --output semgrep-rust.json || true
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: semgrep-rust
@@ -100,8 +100,8 @@ jobs:
       contents: read
       security-events: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: github/codeql-action/init@v3
+      - uses: actions/checkout@v6
+      - uses: github/codeql-action/init@v4
         with:
           languages: rust
-      - uses: github/codeql-action/analyze@v3
+      - uses: github/codeql-action/analyze@v4
