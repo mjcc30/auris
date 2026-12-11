@@ -126,6 +126,7 @@ nav:
       - Community plugins: PLUGIN_SYSTEM.md
       - Kanban: BOARD.md
       - UX/UI/DX score (ratchet): UXDX-SCORE.md
+      - Visual review of UI PRs: UI-REVIEW.md
   - Project:
       - Manifesto: https://github.com/mjcc30/auris/blob/main/MANIFESTO.md
       - Contributing: https://github.com/mjcc30/auris/blob/main/CONTRIBUTING.md

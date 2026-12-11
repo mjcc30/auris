@@ -170,6 +170,7 @@ jobs:
       - run: python3 tools/bundle-budget.py --dir ui/dist --json ui/uxdx-artifacts/bundle.json   # #177 budget + #479 scoring
       - run: npm test --prefix ui -- --run --passWithNoTests
       - run: npm run test:coverage --prefix ui
+      - run: npm run test:scripts --prefix ui   # #478 : tests node:test de e2e/visual-diff.mjs
       - uses: actions/upload-artifact@v6
         with:
           name: coverage-summary   # #479 : entrée "coverage" du scoring UX/UI/DX
@@ -233,6 +234,14 @@ jobs:
           python3 tools/lint-comments-en.py > /dev/null 2>&1 && echo '{"ok": true}' > ui/uxdx-artifacts/comments-en.json || echo '{"ok": false}' > ui/uxdx-artifacts/comments-en.json
           cp ui/coverage/coverage-summary.json ui/uxdx-artifacts/coverage.json
           python3 tools/bundle-budget.py --dir ui/dist --json ui/uxdx-artifacts/bundle.json
+      - name: visual-diff de la PR (branche pr-screenshots, si publiee — #478)
+        if: github.event_name == 'pull_request'
+        run: |
+          for i in 1 2 3; do
+            curl -sf "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/pr-screenshots/pr-${{ github.event.pull_request.number }}/visual-diff.json" -o ui/uxdx-artifacts/visual-diff.json && break
+            sleep 10
+          done
+          test -f ui/uxdx-artifacts/visual-diff.json || echo "pas de visual-diff publie pour cette PR (entree missing, ratchet ignore)"
       - name: score + ratchet (ne bloque pas le commentaire PR)
         continue-on-error: true
         run: |
