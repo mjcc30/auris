@@ -189,6 +189,8 @@ label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-w
   transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
 }
 .topbar-search { width: 340px; }
+.topbar-search:not(.open) { width: auto; padding: 0; background: none; border-color: transparent; }
+.settings-search { max-width: 360px; margin: 0 0 14px; }
 .topbar-search:focus-within, .input-wrap:focus-within { border-color: var(--accent); color: var(--text); }
 .topbar-search input, .input-wrap input { background: none; border: none; outline: none; color: var(--text); flex: 1; font-size: 14px; }
 .topbar-search input:focus-visible, .input-wrap input:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 4px; }
@@ -1245,6 +1247,7 @@ tr.link:hover { background: var(--hover, rgba(255,255,255,0.06)); }
   .topbar-title { font-size: 19px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
   .topbar-search { width: auto; flex: 1; min-width: 0; }
+  .topbar-search:not(.open) { flex: 0 0 auto; }
 
   h1 { font-size: 22px; }
 

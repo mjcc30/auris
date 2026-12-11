@@ -90,7 +90,7 @@ export function SearchView({ sources, q0, nonce, playTrack, playAll, playUri, ac
 
   return (
     <div>
-      <h1><Icon name="search" size={28} /> {t("Recherche")}</h1>
+      <h1>{t("Recherche")}</h1>
       <div className="search-hero">
         <Icon name="search" size={22} />
         <input type="text" aria-label={t("Rechercher")} placeholder={t("Rechercher un titre, un album, un artiste…")} value={q}
@@ -98,7 +98,7 @@ export function SearchView({ sources, q0, nonce, playTrack, playAll, playUri, ac
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && run(q, src)} />
         <button className="icon-btn" title={t("Recherche aléatoire")} onClick={dice}><Icon name="shuffle" size={20} /></button>
-        <button className="btn sm" onClick={() => run(q, src)}><Icon name="search" size={14} /> {t("Rechercher")}</button>
+        <button className="btn sm" onClick={() => run(q, src)}>{t("Rechercher")}</button>
       </div>
       {enabled.length > 0 && (
         <div className="chips">

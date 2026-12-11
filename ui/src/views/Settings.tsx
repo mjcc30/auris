@@ -109,16 +109,17 @@ export function NetInterfaces({ say }: { say: (m: string) => void }) {
   );
 }
 
-export function SettingsView({ settings, updateSettings, say, refresh, packs, searchQ, system }: {
+export function SettingsView({ settings, updateSettings, say, refresh, packs, searchQ, onSearchQ, system }: {
   settings: Settings | null;
   updateSettings: (patch: (s: Settings) => Settings, ok?: string) => Promise<void>;
   say: (m: string) => void;
   refresh: () => Promise<void>;
   packs: Packs | null;
   searchQ: string;
+  onSearchQ: (v: string) => void;
   system: SystemInfo | null;
 }) {
-  // La recherche des réglages passe par la barre unique de la topbar (#99).
+  // La recherche des réglages passe par le champ dédié de la vue (#473 ; ex-barre topbar #99).
   const q = searchQ;
   // Section dépliée de la liste façon Nova (null = toutes repliées).
   const [openSec, setOpenSec] = useState<string | null>(t("Système")); // #461 : Système en haut, dépliée par défaut
@@ -1171,6 +1172,11 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, se
 
   return (
     <div className="settings">
+      {/* #473 : la recherche des réglages a son propre champ (plus de barre topbar ici). */}
+      <div className="input-wrap settings-search">
+        <Icon name="search" size={16} />
+        <input type="text" aria-label={t("Rechercher dans les réglages…")} placeholder={t("Rechercher dans les réglages…")} value={searchQ} onChange={(e) => onSearchQ(e.target.value)} />
+      </div>
       {visible.length === 0 && <div className="empty">{t("Aucun réglage ne correspond à « {q} ».", { q })}</div>}
       {visible.map((sec) => (
         <SetGroup key={sec.title} icon={sec.icon} title={sec.title} badge={sec.badge}
