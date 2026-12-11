@@ -132,4 +132,39 @@ test.describe("lecteur (contre backend mock)", () => {
       await expect(page.locator("footer.player .meta .title")).toContainText("Morceau Deux");
     });
   });
+
+  test("à 412px (Pixel 6 Pro), la rangée seek n'est pas tronquée à droite (#470)", async ({ page }) => {
+
+    await test.step("Given une lecture en cours à 412px de large", async () => {
+
+      await page.setViewportSize({ width: 412, height: 915 });
+      await page.goto("/");
+      await expect(page.locator("footer.player .meta .title")).toContainText("Morceau Un");
+    });
+
+    await test.step("Then aucun élément du lecteur ne déborde de sa boîte", async () => {
+
+      const overflow = await page.evaluate(() => {
+        const out = [];
+        for (const el of document.querySelectorAll("footer.player, footer.player *")) {
+          if (el.scrollWidth > el.clientWidth + 1) out.push(`${el.tagName}.${el.className} ${el.scrollWidth}>${el.clientWidth}`);
+        }
+        return out;
+      });
+      expect(overflow).toEqual([]);
+    });
+
+    await test.step("And les deux libellés de temps sont entièrement visibles", async () => {
+
+      const spans = await page.evaluate(() =>
+        [...document.querySelectorAll("footer.player .seek span")].map((s) => ({
+          text: s.textContent,
+          clipped: s.scrollWidth > s.clientWidth + 1,
+        }))
+      );
+      expect(spans.length).toBe(2);
+      expect(spans.map((s) => s.text)).toEqual(["0:12", "3:21"]);
+      expect(spans.every((s) => !s.clipped)).toBe(true);
+    });
+  });
 });
