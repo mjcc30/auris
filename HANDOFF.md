@@ -1,3 +1,12 @@
+## 2026-12-11 (22:45 UTC) — #492 MERGED (!493 -> squash `2f229397` sur main), kanban done ; mode « Calme » supprimé, barre lecteur toujours complète
+
+- PR **!493** mergée par mjcc30 à 22:37:49Z, squash **`2f229397`** = head de main. Kanban #492 = **done**.
+- CI PR au head `6cdc321a` : 28 success / 7 skipped / 0 fail (les 2 shards cargo-mutants sont passés en skipped à la fermeture de la PR — runners self-hosted `auris-pc-1..4` toujours offline). Job **nix réparé** (success) grâce au re-pin manuel `61557ec`. Preview #480 commentée sur la PR : https://mjcc30.github.io/auris/pr/493/ (sera nettoyée au prochain déploiement Pages via le job « nettoyer l'artefact pr-preview à la fermeture »).
+- Push main `2f229397` : Mutation testing = success (matrice scoped vide — le message du squash est `feat(ui)`, aucun shard self-hosted lancé), Nightly + Pages + docker + sécurité en cours au moment du handoff. release.yml/mirror.yml = failure sur push main, **pré-existant** (idem au push df410c9) — à investiguer séparément si besoin.
+- Nightly re-déclenchée par le merge (crates/** pas en paths-ignore) : re-publication des assets + re-pin bot — surveiller la course `git push HEAD:main` sans pull --rebase (cf. section précédente, commit perdu `86964f1`). Si le re-pin rate encore, refaire un re-pin manuel (hash live du tag nightly via API + update dans packaging/nix/flake.nix).
+- Livré dans #492 : `calm_player` supprimé de settings (vieux JSON toléré, test `settings_legacy_json.rs`), UI (PlayerBar/App/styles/Settings/stories), e2e (calm.spec.ts supprimé, test zen dans nowplaying.spec.ts, régression « barre jamais réduite » dans player.spec.ts, 156/156), i18n (-2 clés). Zen plein écran (#214) conservé.
+- Prochain backlog : #481 Storybook 100%, correctifs UX #467-#475, et réparer le push du re-pin nightly (pull --rebase).
+
 ## 2026-12-11 (21:50 UTC) — #492 PR !493 : mode « Calme » du lecteur SUPPRIMÉ (barre toujours complète), re-pin nix manuel sur main (61557ec), CI en cours au head 6cdc321
 
 - Issue #492, branche `feat/ui/remove-calm-mode-492`, commit `269701c` rebased sur main -> head **`6cdc321`**, PR **!493** ouverte (labels ui/type:chore). Kanban #492 = in_progress (passera review quand CI sera verte). PR UI -> **merge réservé mjcc30** (jamais d'auto-merge).
