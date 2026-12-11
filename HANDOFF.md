@@ -1,3 +1,12 @@
+## 2026-12-11 (20:45 UTC) — #490 PR !491 : docker build multi-arch split en matrice parallèle, VALIDÉ (5,1 min vs 18-70 min), kanban review
+
+- Issue #490 créée, branche `feat/ci/docker-build-matrix-490`, head `31362b3`, PR **!491** (labels ci/docker/enhancement). Kanban #490 = **review**. CI PR : 24 check-runs, 0 fail.
+- Changement : `.github/workflows/docker.yml` — job `build` en matrice (linux/amd64 sur `ubuntu-latest`, linux/arm64 sur `ubuntu-24.04-arm` natif, gratuit repo public) + job `manifest` (`buildx imagetools create` recrée les tags finaux multi-arch). Plus de QEMU, plus de build séquentiel. Tags suffixés `<tag>-amd64/-arm64`, cache GHA scopé `docker-<arch>`, `concurrency: docker-${{ github.ref }}` cancel-in-progress, `provenance: false` (non supporté en matrice).
+- Run de validation `48869992159` (workflow_dispatch sur la branche) : **5,1 min au total** — amd64 4,6 min, arm64 4,1 min en parallèle, manifest 0,4 min — vs 18 min (chaud) à 52-70 min (froid) avant. Le tag `sha-31362b3` publié sur GHCR est un vrai index OCI multi-arch (vérifié via API GHCR : amd64 + arm64).
+- Gotcha : `steps.meta.outputs.tags` de metadata-action = refs COMPLÈTES (`ghcr.io/...:sha-x`) -> stripper le préfixe image avant `imagetools create` (sinon "invalid reference format"). Premier run `48868125598` : builds OK, manifest en échec là-dessus, fix `31362b3`.
+- Sur main, attendre le prochain push : `edge` sera buildé en ~5 min au lieu de 18-70 min. Classe Expedite (coût CI x2 en WSJF).
+- Prochain backlog : merge !489 (#480) et !491 (#490) par mjcc30, puis #481 Storybook 100%, #467-#475.
+
 ## 2026-12-11 (20:30 UTC) — #480 PR !489 : preview PR self-hosted Pages /pr/<n>/ VALIDÉE de bout en bout, kanban review, attend merge mjcc30
 
 - Branche `feat/ci/pr-preview-480`, head `5953271`, PR **!489** (touche ui/ -> merge réservé mjcc30, jamais d'auto-merge). Kanban #480 = **review**. CI PR : **32 check-runs, 0 fail** au head `5953271e`.
