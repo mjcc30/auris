@@ -6,6 +6,7 @@
 ui/node_modules/
 ui/dist/assets/  # rebuild par la CI ; seul l'index placeholder est commité
 ui/playwright-report/
+ui/uxdx-artifacts/  # artifacts du scoring UX/UI/DX (#479), régénérés en CI
 ui/test-results/
 ui/blob-report/
 
