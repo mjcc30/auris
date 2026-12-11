@@ -3,10 +3,10 @@
   "views": [
     {
       "view": "browse",
-      "pct": 0,
+      "pct": 0.0028,
       "threshold": 0.5,
       "ok": true,
-      "status": "ok"
+      "status": "changed"
     },
     {
       "view": "browse-source",
@@ -17,14 +17,14 @@
     },
     {
       "view": "home",
-      "pct": 0,
+      "pct": 0.4861,
       "threshold": 0.5,
       "ok": true,
-      "status": "ok"
+      "status": "changed"
     },
     {
       "view": "issue-477",
-      "pct": 6.3442,
+      "pct": 7.5906,
       "threshold": 0.5,
       "ok": false,
       "status": "changed"
@@ -38,10 +38,10 @@
     },
     {
       "view": "radios",
-      "pct": 0,
+      "pct": 1.7183,
       "threshold": 0.5,
-      "ok": true,
-      "status": "ok"
+      "ok": false,
+      "status": "changed"
     },
     {
       "view": "settings",
@@ -60,9 +60,10 @@
   ],
   "summary": {
     "total": 8,
-    "ok": 7,
+    "ok": 6,
     "regressions": [
-      "issue-477"
+      "issue-477",
+      "radios"
     ]
   }
 }
