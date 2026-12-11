@@ -196,6 +196,45 @@ class TestRatchet(unittest.TestCase):
             rc, _ = self._run(td, baseline)
             self.assertEqual(rc, 0)
 
+    def test_missing_input_skipped_by_ratchet(self):
+        # #478 : visual-diff.json n'existe que si le workflow pr-screenshots a
+        # tourné pour la PR. Une entrée absente ne doit PAS compter comme 0.
+        with tempfile.TemporaryDirectory() as td:
+            baseline = Path(td) / "baseline.json"
+            self._run(td, baseline, ["--write"])
+            _, art = self._run(td, baseline)
+            (art / "visual-diff.json").unlink()
+            rc, _ = self._run(td, baseline)
+            self.assertEqual(rc, 0)
+
+    def test_visual_diff_noise_allows_one_view_over_threshold(self):
+        # 7 vues, 1 au-delà du seuil -> score 85.71 >= 100 - bruit(15) -> passe
+        with tempfile.TemporaryDirectory() as td:
+            baseline = Path(td) / "baseline.json"
+            self._run(td, baseline, ["--write"])
+            _, art = self._run(td, baseline)
+            views = [{"view": f"v{i}", "pct": 0.0} for i in range(6)]
+            views.append({"view": "v6", "pct": 2.0})
+            (art / "visual-diff.json").write_text(
+                json.dumps({"threshold_pct": 0.5, "views": views}), encoding="utf-8")
+            rc, _ = self._run(td, baseline)
+            self.assertEqual(rc, 0)
+
+    def test_visual_diff_two_views_over_threshold_fail(self):
+        # 7 vues, 2 au-delà du seuil -> score 71.43 < 100 - 15 -> régression
+        with tempfile.TemporaryDirectory() as td:
+            baseline = Path(td) / "baseline.json"
+            marker = Path(td) / "regression"
+            self._run(td, baseline, ["--write"])
+            _, art = self._run(td, baseline)
+            views = [{"view": f"v{i}", "pct": 0.0} for i in range(5)]
+            views += [{"view": "v5", "pct": 2.0}, {"view": "v6", "pct": 3.0}]
+            (art / "visual-diff.json").write_text(
+                json.dumps({"threshold_pct": 0.5, "views": views}), encoding="utf-8")
+            rc, _ = self._run(td, baseline, ["--marker", str(marker)])
+            self.assertEqual(rc, 1)
+            self.assertIn("visual-diff", marker.read_text(encoding="utf-8"))
+
     def test_tolerance_adds_margin(self):
         with tempfile.TemporaryDirectory() as td:
             baseline = Path(td) / "baseline.json"

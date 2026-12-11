@@ -46,7 +46,7 @@ et `coverage-summary` dans `ui/uxdx-artifacts/` :
 | `labels.json` | `{"views":[{"view":str,"duplicates":[{"text":str,"count":int}]}]}` |
 | `perf.json` | `{"lcp_ms":float,"inp_ms":float,"cls":float}` |
 | `overflow.json` | `{"views":[{"view":str,"overflow":bool}]}` |
-| `visual-diff.json` | `{"threshold_pct":float,"views":[{"view":str,"pct":float}]}` (#478) |
+| `visual-diff.json` | `{"threshold_pct":float,"views":[{"view":str,"pct":float}]}` — publié sur la branche `pr-screenshots` par le workflow PR screenshots (#478, voir [UI-REVIEW.md](UI-REVIEW.md)) ; récupéré par le job `uxdx-score`. Absent = ignoré par le ratchet |
 | `bundle.json` | `{"first_screen_gzip_bytes":int}` |
 | `coverage.json` | `coverage-summary.json` (forme `total`) de vitest, ou pourcentages à plat |
 | `i18n.json` / `comments-en.json` | `{"ok":bool}` |
@@ -57,10 +57,13 @@ et `coverage-summary` dans `ui/uxdx-artifacts/` :
 par entrée). Le ratchet est **par entrée** : le job CI `uxdx-score` échoue si
 une entrée passe sous `baseline - bruit - tolérance`. Les entrées
 déterministes (coverage, views-e2e, bundle, labels, overflow, i18n,
-comments-en, visual-diff) ont une marge de 0 ; les entrées dépendantes du
-runner CI (axe, console, perf) ont une marge (`NOISE` dans
-`tools/uxdx_score.py` : axe 10, console 30, perf 10 points) pour que le bruit CI
-ne bloque pas, seules les vraies régressions bloquent. Le job poste le
+comments-en) ont une marge de 0 ; les entrées dépendantes du runner CI (axe,
+console, perf) ont une marge (`NOISE` dans `tools/uxdx_score.py` : axe 10,
+console 30, perf 10 points), et visual-diff a une marge de 15 (1 vue sur ~7
+au-delà du seuil = bruit de timing d'animation), pour que le bruit CI ne bloque
+pas, seules les vraies régressions bloquent. Une entrée **absente** (ex :
+`visual-diff.json` non publié pour cette PR) est ignorée par le ratchet et
+signalée `missing` dans le rapport. Le job poste le
 tableau du score en commentaire de PR même en cas d'échec, puis échoue via un
 fichier marqueur (`.uxdx-regression`) :
 

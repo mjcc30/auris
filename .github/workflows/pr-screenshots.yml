@@ -8,6 +8,12 @@ name: PR screenshots
 # comparatif. Ce workflow reste disponible pour rejouer à la demande un
 # scénario enregistré dans SCENARIOS de ui/e2e/screenshots.mjs :
 #   Actions → PR screenshots → Run workflow (entrée pr_number).
+#
+# #478 : après les captures, le workflow calcule un diff chiffré (pixelmatch,
+# % de pixels modifiés par vue vs seuil), pousse `pr-<n>/diff/*.png` +
+# `pr-<n>/visual-diff.json` sur cette branche, uploade l'artefact
+# `pr-<n>-visual-diff` et poste/met à jour UN commentaire de PR (marqueur
+# `<!-- auris-visual-diff -->`, idempotent via tools/pr-comment.mjs).
 
 on:
   workflow_dispatch:
@@ -19,6 +25,7 @@ on:
 
 permissions:
   contents: write
+  pull-requests: write   # #478 : commentaire de diff visuel (idempotent)
 
 concurrency:
   group: pr-screenshots-${{ github.event.inputs.pr_number }}
@@ -65,14 +72,16 @@ jobs:
         working-directory: ui
         env:
           CI: "1"
-      - name: build + captures AVANT (main)
+      - name: build + captures AVANT (main, via worktree)
+        # Le worktree laisse le checkout principal sur la tête de la PR (et ses
+        # node_modules, qui contiennent pixelmatch/pngjs) pour l'étape diff #478.
         run: |
           git fetch --depth 1 origin main
-          git checkout -B base-build FETCH_HEAD
+          git worktree add --detach /tmp/base-wt FETCH_HEAD
+          cd /tmp/base-wt/ui
           npm ci
           npm run build
           node e2e/screenshots.mjs --out /tmp/shots-before --port 4174 --issue "${{ steps.issue.outputs.issue }}"
-        working-directory: ui
         env:
           CI: "1"
       - name: artefact téléchargeable
@@ -83,6 +92,36 @@ jobs:
             /tmp/shots-before
             /tmp/shots-after
           retention-days: 30
+      - name: diff visuel chiffré (pixelmatch, % par vue) — #478
+        working-directory: ui
+        env:
+          CI: "1"
+        run: |
+          node e2e/visual-diff.mjs --before /tmp/shots-before --after /tmp/shots-after             --out /tmp/shots-diff --json /tmp/visual-diff.json --threshold 0.5
+      - name: artefact diff visuel (PNG de diff + rapport JSON)
+        uses: actions/upload-artifact@v6
+        with:
+          name: pr-${{ env.PR_NUMBER }}-visual-diff
+          path: |
+            /tmp/shots-diff
+            /tmp/visual-diff.json
+          retention-days: 30
+      - name: commentaire PR (tableau % par vue, idempotent) — #478
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd ui
+          node --input-type=module -e "
+            import { renderComment } from './e2e/visual-diff.mjs';
+            import { readFileSync, writeFileSync } from 'node:fs';
+            const report = JSON.parse(readFileSync('/tmp/visual-diff.json', 'utf8'));
+            writeFileSync('/tmp/visual-comment.md', renderComment(report, {
+              pr: Number(process.env.PR_NUMBER),
+              repo: process.env.GITHUB_REPOSITORY,
+              branch: 'pr-screenshots',
+            }));
+          "
+          node ../tools/pr-comment.mjs --repo "$GITHUB_REPOSITORY" --pr "$PR_NUMBER"             --marker '<!-- auris-visual-diff -->' --body-file /tmp/visual-comment.md
       - name: push des PNG sur la branche pr-screenshots (before/ + after/)
         env:
           GH_TOKEN: ${{ github.token }}
@@ -97,9 +136,11 @@ jobs:
             git -C "$WORK" checkout --orphan pr-screenshots
             git -C "$WORK" rm -rf . >/dev/null
           fi
-          mkdir -p "$WORK/pr-${PR_NUMBER}/before" "$WORK/pr-${PR_NUMBER}/after"
+          mkdir -p "$WORK/pr-${PR_NUMBER}/before" "$WORK/pr-${PR_NUMBER}/after" "$WORK/pr-${PR_NUMBER}/diff"
           cp /tmp/shots-before/*.png "$WORK/pr-${PR_NUMBER}/before/"
           cp /tmp/shots-after/*.png "$WORK/pr-${PR_NUMBER}/after/"
+          cp /tmp/shots-diff/*.png "$WORK/pr-${PR_NUMBER}/diff/" 2>/dev/null || true
+          cp /tmp/visual-diff.json "$WORK/pr-${PR_NUMBER}/visual-diff.json"
           git -C "$WORK" config user.name "github-actions[bot]"
           git -C "$WORK" config user.email "github-actions[bot]@users.noreply.github.com"
           git -C "$WORK" add "pr-${PR_NUMBER}"

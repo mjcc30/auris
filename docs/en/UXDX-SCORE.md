@@ -46,7 +46,7 @@ and `tools/lint-comments-en.py`, all uploaded as the `uxdx-artifacts` and
 | `labels.json` | `{"views":[{"view":str,"duplicates":[{"text":str,"count":int}]}]}` |
 | `perf.json` | `{"lcp_ms":float,"inp_ms":float,"cls":float}` |
 | `overflow.json` | `{"views":[{"view":str,"overflow":bool}]}` |
-| `visual-diff.json` | `{"threshold_pct":float,"views":[{"view":str,"pct":float}]}` (#478) |
+| `visual-diff.json` | `{"threshold_pct":float,"views":[{"view":str,"pct":float}]}` — published on the `pr-screenshots` branch by the PR screenshots workflow (#478, see [UI-REVIEW.md](UI-REVIEW.md)); fetched by the `uxdx-score` job. Missing = skipped by the ratchet |
 | `bundle.json` | `{"first_screen_gzip_bytes":int}` |
 | `coverage.json` | vitest `coverage-summary.json` (`total`) or flat pcts |
 | `i18n.json` / `comments-en.json` | `{"ok":bool}` |
@@ -56,10 +56,13 @@ and `tools/lint-comments-en.py`, all uploaded as the `uxdx-artifacts` and
 `tools/uxdx-baseline.json` holds the accepted score (global, categories and
 per-input). The ratchet is **per input**: the `uxdx-score` CI job fails when an
 input drops below `baseline - noise - tolerance`. Deterministic inputs
-(coverage, views-e2e, bundle, labels, overflow, i18n, comments-en, visual-diff)
+(coverage, views-e2e, bundle, labels, overflow, i18n, comments-en)
 keep a noise margin of 0; the runner-dependent inputs (axe, console, perf)
 get a margin (`NOISE` in `tools/uxdx_score.py`: axe 10, console 30, perf 10
-points) so CI flakiness does not block, while real regressions do. The job
+points), and visual-diff gets 15 (one view out of ~7 above threshold = animation
+timing noise), so CI flakiness does not block while real regressions do.
+A **missing** input (e.g. `visual-diff.json` not published for this PR) is
+skipped by the ratchet and flagged `missing` in the report. The job
 posts the score table as a PR comment even on failure, then fails via a
 marker file (`.uxdx-regression`):
 
