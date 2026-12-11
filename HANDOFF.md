@@ -7,6 +7,8 @@
 - Sur main, attendre le prochain push : `edge` sera buildé en ~5 min au lieu de 18-70 min. Classe Expedite (coût CI x2 en WSJF).
 - Prochain backlog : merge !489 (#480) et !491 (#490) par mjcc30, puis #481 Storybook 100%, #467-#475.
 
+- Maj 20:45 UTC (mjcc30) : le bouton « View deployment » pointait sur la racine doc — fix `70d1bc5` : `environment.url` = `page_url + pr/<n>/` (vérifié dans le log runner : « Evaluated environment url: http://mjcc30.github.io/auris/pr/489/ »). Run re-dispatch `48871539675` 5/5 success, CI PR 32/32 au head `70d1bc5a`. Env `pr-preview-test` supprimé (reste seulement `github-pages` + `pr-preview`).
+
 ## 2026-12-11 (20:30 UTC) — #480 PR !489 : preview PR self-hosted Pages /pr/<n>/ VALIDÉE de bout en bout, kanban review, attend merge mjcc30
 
 - Branche `feat/ci/pr-preview-480`, head `5953271`, PR **!489** (touche ui/ -> merge réservé mjcc30, jamais d'auto-merge). Kanban #480 = **review**. CI PR : **32 check-runs, 0 fail** au head `5953271e`.
