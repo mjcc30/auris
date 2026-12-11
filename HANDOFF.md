@@ -6,6 +6,15 @@ session). Thus, even if the session is lost (compaction, crash, new
 session opened elsewhere), the project state is recovered with `git pull` + this
 file — without relying on the agent's memory.
 
+## 2026-12-11 (soir 7) — #479 en PR !483 (`feat/ci/uxdx-score-479`, 83e608a) : scoring UX/UI/DX + ratchet, baseline 74,14
+
+- **PR !483** ouverte (branche `feat/ci/uxdx-score-479`, head `83e608a`, issue #479, kanban review — retry 504 à refaire). Score 0-100 = 0,4·UX+0,3·UI+0,3·DX via `tools/uxdx_score.py` (stdlib, 20 tests unittest OK). Entrées : `ui/e2e/uxdx.spec.ts` (axe/console/labels/perf/overflow dans `ui/uxdx-artifacts/`, gitignoré), vitest `json-summary` + seuils relevés 10/10/5/10 (ratchet couverture), `bundle-budget.py --json`, i18n + comments-EN en booléens. Ratchet `tools/uxdx-baseline.json` (tolérance 0) + `tools/uxdx-history.jsonl` (commit bot sur main, garde-fou `docs(uxdx)`). Job CI `uxdx-score` : commentaire PR avec le tableau + fail sous baseline. Doc `docs/{en,fr}/UXDX-SCORE.md` + nav + règle 7 AGENTS.md. **Baseline initiale mesurée : global 74,14** (UX 97 — axe 95 avec 1 violation serious reproductible sur Radios, labels 90 « Recherche »×2 + « Toutes les sources »×2 ; UI 50 — visual-diff manquante jusqu'à #478 ; DX 67,8 — coverage 9,6 %, 8/13 vues avec spec e2e). Gates locaux : unittest 20 OK, tsc, vitest 185/185, mock-routes, i18n, mkdocs --strict, e2e 77+77 (uxdx.spec inclus).
+- Gotcha endings : blobs LF partout SAUF `ci.yml` et `ui/src/**` (CRLF). write_file/edit écrivent selon le working tree (CRLF) → normaliser en LF après coup pour tools/, docs/, ui/e2e/, mkdocs.yml, AGENTS.md, .gitignore ; garder CRLF pour ci.yml et ui/src. Vérifier avec `git cat-file -p :<f> | python count 
+`.
+- Gotcha uxdx.spec : sous 880px la sidebar est repliée → cliquer `.topbar button.nav-toggle` avant `.nav-item`. Erreurs console "Failed to load resource" hors `/api/` = bruit mock (filtrées, URL loggée sinon). Axe : radios a `scrollable-region-focusable` serious reproductible (hors périmètre a11y.spec) — vraie cible du ratchet.
+- Ordre validé par mjcc30 : **#479 → #478 → #477** (test du pipeline sur la PR recherche v2). Issues roadmap self-hosted : #477-#482 (doc embarquée dans chaque issue). Kanban #479 → review (API 504 au moment du push, à refaire).
+- Session Volumio connectée, Nova intact.
+
 ## 2026-12-11 (soir 6) — main = `3416967` (!476 mergée par mjcc30), roadmap UX/UI/DX 100 % self-hosted : issues #477-#482 ouvertes
 
 - **!476 mergée** (squash `3416967`, 10:20 UTC) par mjcc30 après validation des captures : #473/#474 fermées, kanban done. Topbar = icône loupe seule, vue Recherche allégée.
