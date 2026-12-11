@@ -53,9 +53,16 @@ et `coverage-summary` dans `ui/uxdx-artifacts/` :
 
 ## Ratchet
 
-`tools/uxdx-baseline.json` contient le score accepté (global + par catégorie).
-Le job CI `uxdx-score` échoue si le score global **ou une catégorie** passe
-sous la baseline (tolérance 0) :
+`tools/uxdx-baseline.json` contient le score accepté (global, catégories et
+par entrée). Le ratchet est **par entrée** : le job CI `uxdx-score` échoue si
+une entrée passe sous `baseline - bruit - tolérance`. Les entrées
+déterministes (coverage, views-e2e, bundle, labels, overflow, i18n,
+comments-en, visual-diff) ont une marge de 0 ; les entrées dépendantes du
+runner CI (axe, console, perf) ont une marge (`NOISE` dans
+`tools/uxdx_score.py` : axe 10, console 30, perf 10 points) pour que le bruit CI
+ne bloque pas, seules les vraies régressions bloquent. Le job poste le
+tableau du score en commentaire de PR même en cas d'échec, puis échoue via un
+fichier marqueur (`.uxdx-regression`) :
 
 ```
 python3 tools/uxdx_score.py --artifacts ui/uxdx-artifacts --dist ui/dist \

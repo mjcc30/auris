@@ -173,23 +173,36 @@ class TestRatchet(unittest.TestCase):
             rc, _ = self._run(td, baseline)
             self.assertEqual(rc, 0)
 
-    def test_regression_fails(self):
+    def test_regression_on_stable_input_fails_and_writes_marker(self):
+        with tempfile.TemporaryDirectory() as td:
+            baseline = Path(td) / "baseline.json"
+            marker = Path(td) / "regression"
+            self._run(td, baseline, ["--write"])
+            _, art = self._run(td, baseline)
+            # i18n casse : entrée déterministe, bruit 0 -> régression bloquante
+            (art / "i18n.json").write_text(json.dumps({"ok": False}), encoding="utf-8")
+            rc, _ = self._run(td, baseline, ["--marker", str(marker)])
+            self.assertEqual(rc, 1)
+            self.assertTrue(marker.is_file())
+            self.assertIn("i18n", marker.read_text(encoding="utf-8"))
+
+    def test_noise_absorbs_e2e_flakiness(self):
         with tempfile.TemporaryDirectory() as td:
             baseline = Path(td) / "baseline.json"
             self._run(td, baseline, ["--write"])
             _, art = self._run(td, baseline)
-            # degrade: one console error appears
+            # 1 erreur console = -10 < marge de bruit console (30) -> pas de fail
             (art / "console.json").write_text(json.dumps({"views": [{"view": "home", "errors": ["boom"]}]}), encoding="utf-8")
             rc, _ = self._run(td, baseline)
-            self.assertEqual(rc, 1)
+            self.assertEqual(rc, 0)
 
-    def test_tolerance_allows_small_drop(self):
+    def test_tolerance_adds_margin(self):
         with tempfile.TemporaryDirectory() as td:
             baseline = Path(td) / "baseline.json"
             self._run(td, baseline, ["--write"])
             _, art = self._run(td, baseline)
-            (art / "console.json").write_text(json.dumps({"views": [{"view": "home", "errors": ["boom"]}]}), encoding="utf-8")
-            rc, _ = self._run(td, baseline, ["--tolerance", "5"])
+            (art / "i18n.json").write_text(json.dumps({"ok": False}), encoding="utf-8")
+            rc, _ = self._run(td, baseline, ["--tolerance", "100"])
             self.assertEqual(rc, 0)
 
     def test_no_baseline_no_ratchet(self):

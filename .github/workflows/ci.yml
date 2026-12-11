@@ -231,8 +231,10 @@ jobs:
           python3 tools/lint-comments-en.py > /dev/null 2>&1 && echo '{"ok": true}' > ui/uxdx-artifacts/comments-en.json || echo '{"ok": false}' > ui/uxdx-artifacts/comments-en.json
           cp ui/coverage/coverage-summary.json ui/uxdx-artifacts/coverage.json
           python3 tools/bundle-budget.py --dir ui/dist --json ui/uxdx-artifacts/bundle.json
-      - name: score + ratchet
+      - name: score + ratchet (ne bloque pas le commentaire PR)
+        continue-on-error: true
         run: |
+          rm -f .uxdx-regression
           HIST=()
           if [ "$GITHUB_EVENT_NAME" = "push" ] && [ "$GITHUB_REF" = "refs/heads/main" ] \
              && ! git log -1 --format=%s | grep -q "docs(uxdx)"; then
@@ -241,12 +243,19 @@ jobs:
           python3 tools/uxdx_score.py --artifacts ui/uxdx-artifacts --dist ui/dist \
             --views-dir ui/src/views --specs-dir ui/e2e \
             --baseline tools/uxdx-baseline.json --report uxdx-report.md \
+            --marker .uxdx-regression \
             --ref "$GITHUB_SHA" ${HIST[@]+"${HIST[@]}"}
       - name: commentaire PR avec le score
-        if: github.event_name == 'pull_request'
+        if: always() && github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh pr comment ${{ github.event.pull_request.number }} --body-file uxdx-report.md
+      - name: gate ratchet (échoue le job si régression)
+        if: always()
+        run: |
+          if [ -f .uxdx-regression ]; then
+            echo "uxdx-score: régression vs baseline :"; cat .uxdx-regression; exit 1
+          fi
       - name: commit de l'historique (push sur main uniquement)
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |

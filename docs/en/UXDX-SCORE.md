@@ -53,9 +53,15 @@ and `tools/lint-comments-en.py`, all uploaded as the `uxdx-artifacts` and
 
 ## Ratchet
 
-`tools/uxdx-baseline.json` holds the accepted score (global + per-category).
-The `uxdx-score` CI job fails when the global score **or any category** drops
-below the baseline (tolerance 0):
+`tools/uxdx-baseline.json` holds the accepted score (global, categories and
+per-input). The ratchet is **per input**: the `uxdx-score` CI job fails when an
+input drops below `baseline - noise - tolerance`. Deterministic inputs
+(coverage, views-e2e, bundle, labels, overflow, i18n, comments-en, visual-diff)
+keep a noise margin of 0; the runner-dependent inputs (axe, console, perf)
+get a margin (`NOISE` in `tools/uxdx_score.py`: axe 10, console 30, perf 10
+points) so CI flakiness does not block, while real regressions do. The job
+posts the score table as a PR comment even on failure, then fails via a
+marker file (`.uxdx-regression`):
 
 ```
 python3 tools/uxdx_score.py --artifacts ui/uxdx-artifacts --dist ui/dist \

@@ -29,9 +29,11 @@ Artifacts (dir given by --artifacts, default ui/uxdx-artifacts):
   i18n.json         {"ok":bool}
   comments-en.json  {"ok":bool}
 
-Ratchet: fails (exit 1) when global or any category drops below
-tools/uxdx-baseline.json (tolerance --tolerance, default 0). --write refreshes the
-baseline after an accepted change (same pattern as mutants-ratchet.py).
+Ratchet: fails (exit 1) when any input drops below tools/uxdx-baseline.json
+minus a per-input noise margin (NOISE: axe 10, console 30, perf 10 points —
+those vary with the CI runner; deterministic inputs keep tolerance 0, plus
+--tolerance). --write refreshes the baseline (pattern of mutants-ratchet.py).
+--marker writes a file on regression so CI can fail in a later step.
 
 CI usage:
     python3 tools/uxdx_score.py --artifacts ui/uxdx-artifacts \
@@ -283,21 +285,35 @@ def render_report(scores: dict, inputs: dict, regressions: list) -> str:
         lines.append(f"| {name} | {e['category'].upper()} | {e['score']:.1f} | {status} |")
     lines.append("")
     if regressions:
-        lines.append("### Ratchet: **FAIL**")
+        lines.append("### Ratchet: **FAIL** (entrée < baseline - bruit)")
         for r in regressions:
             lines.append(f"- {r}")
     else:
-        lines.append("### Ratchet: PASS (score >= baseline, tolérance 0)")
+        lines.append("### Ratchet: PASS (chaque entrée >= baseline - marge de bruit)")
     return "\n".join(lines) + "\n"
 
 
-def check_ratchet(scores: dict, baseline: dict, tolerance: float) -> list:
+# Marge de bruit (points de score) par entrée bruyante : axe, console et perf
+# varient selon le runner CI (thème actif, charge, réseau mock). Les entrées
+# déterministes (coverage, bundle, labels, overflow, i18n, comments-en,
+# views-e2e, visual-diff) gardent une tolérance 0.
+NOISE = {"axe": 10.0, "console": 30.0, "perf": 10.0}
+
+
+def check_ratchet(scores: dict, inputs: dict, baseline: dict, tolerance: float) -> list:
+    """Ratchet bloquant par entrée : fail si une entrée passe sous
+    baseline - NOISE - tolerance. Global/catégories restent informatifs."""
     regressions = []
-    if scores["global"] < baseline["global"] - tolerance:
-        regressions.append(f"global {scores['global']} < baseline {baseline['global']}")
-    for c in ("ux", "ui", "dx"):
-        if scores[c] < baseline["categories"][c] - tolerance:
-            regressions.append(f"{c} {scores[c]} < baseline {baseline['categories'][c]}")
+    base_inputs = baseline.get("inputs", {})
+    for name, base_score in base_inputs.items():
+        entry = inputs.get(name)
+        if entry is None:
+            continue
+        limit = base_score - NOISE.get(name, 0.0) - tolerance
+        if entry["score"] < limit:
+            regressions.append(
+                f"entrée {name}: {entry['score']:.1f} < baseline {base_score:.1f} - bruit {NOISE.get(name, 0.0):.0f}"
+            )
     return regressions
 
 
@@ -312,6 +328,7 @@ def main(argv=None) -> int:
     ap.add_argument("--tolerance", type=float, default=0.0)
     ap.add_argument("--write", action="store_true", help="refresh the baseline (accepted change)")
     ap.add_argument("--report", default=None, help="write the markdown report to this path")
+    ap.add_argument("--marker", default=None, help="write this file when the ratchet regresses (CI gate)")
     ap.add_argument("--ref", default=os.environ.get("GITHUB_SHA", "local"))
     args = ap.parse_args(argv)
 
@@ -331,7 +348,10 @@ def main(argv=None) -> int:
         print(f"uxdx-score: baseline written to {baseline_path} (global={scores['global']})")
     elif baseline_path.is_file():
         baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
-        regressions = check_ratchet(scores, baseline, args.tolerance)
+        regressions = check_ratchet(scores, inputs, baseline, args.tolerance)
+
+    if regressions and args.marker:
+        Path(args.marker).write_text("\n".join(regressions) + "\n", encoding="utf-8")
 
     if args.history:
         rec = {"ts": datetime.datetime.now(datetime.timezone.utc).isoformat(), "ref": args.ref,

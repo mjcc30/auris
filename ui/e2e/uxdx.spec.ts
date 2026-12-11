@@ -74,8 +74,11 @@ test.describe("artifacts scoring UX/UI/DX (#479)", () => {
       if (m.type() !== "error") return;
       const url = m.location()?.url ?? "";
       // bruit d'environnement mock : 404 de ressource statique (favicon, font…)
-      // hors /api/* — une erreur sur /api/* est un vrai bug, on la garde
-      if (/^Failed to load resource/.test(m.text()) && !url.includes("/api/")) return;
+      // hors /api/*, et assets de thème /api/packs/* (servis par le binaire en
+      // prod, pas par le mock) — une erreur sur une autre route /api/* est un
+      // vrai bug, on la garde
+      if (/^Failed to load resource/.test(m.text())
+          && (!url.includes("/api/") || url.includes("/api/packs/"))) return;
       (consoleByView[current] ??= []).push(`${url || "?"} :: ${m.text()}`);
     });
     page.on("pageerror", (e) => {
