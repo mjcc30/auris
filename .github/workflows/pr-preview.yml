@@ -45,12 +45,11 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  PR_NUMBER: ${{ github.event.inputs.pr_number || github.event.pull_request.number || 'main' }}
   SITE: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
 
 jobs:
   build-preview:
-    name: build preview démo (/pr/${{ env.PR_NUMBER }}/)
+    name: build preview démo (/pr/${{ github.event.inputs.pr_number || github.event.pull_request.number || 'main' }}/)
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.action != 'closed')
     runs-on: ubuntu-latest
     steps:
@@ -64,15 +63,15 @@ jobs:
         working-directory: ui
         env:
           VITE_DEMO: "1"
-          VITE_BASE: /auris/pr/${{ env.PR_NUMBER }}/
+          VITE_BASE: /auris/pr/${{ github.event.inputs.pr_number || github.event.pull_request.number || 'main' }}/
         run: |
           npm ci
           npm run build
           node e2e/record-mock.mjs --dist dist --port 4199
-      - name: artefact pr-preview-${{ env.PR_NUMBER }}
+      - name: artefact pr-preview-${{ github.event.inputs.pr_number || github.event.pull_request.number || 'main' }}
         uses: actions/upload-artifact@v6
         with:
-          name: pr-preview-${{ env.PR_NUMBER }}
+          name: pr-preview-${{ github.event.inputs.pr_number || github.event.pull_request.number || 'main' }}
           path: ui/dist
           retention-days: 30
           if-no-files-found: error
@@ -123,13 +122,13 @@ jobs:
           <!-- auris-pr-preview -->
           ## Preview UI self-hosted (#480)
 
-          - **Cette PR** : $SITE/pr/${{ env.PR_NUMBER }}/
+          - **Cette PR** : $SITE/pr/${{ github.event.inputs.pr_number || github.event.pull_request.number || 'main' }}/
           - **main** (v1 vs v2 côte à côte) : $SITE/pr/main/
           - Index des previews : $SITE/pr/
 
-          Mode démo : UI buildée avec \`VITE_DEMO=1\` — réponses \`/api/*\` rejouées depuis l'enregistrement du mock e2e (\`__demo__/manifest.json\`), pochettes en placeholder PNG, WebSocket désactivé, actions en no-op. La preview sert à revoir l'UI, pas à écouter de la musique. SPA statique : recharger depuis la racine \`/pr/${{ env.PR_NUMBER }}/\`.
+          Mode démo : UI buildée avec \`VITE_DEMO=1\` — réponses \`/api/*\` rejouées depuis l'enregistrement du mock e2e (\`__demo__/manifest.json\`), pochettes en placeholder PNG, WebSocket désactivé, actions en no-op. La preview sert à revoir l'UI, pas à écouter de la musique. SPA statique : recharger depuis la racine \`/pr/${{ github.event.inputs.pr_number || github.event.pull_request.number || 'main' }}/\`.
           EOF
-          node tools/pr-comment.mjs --repo "$GITHUB_REPOSITORY" --pr "${{ env.PR_NUMBER }}" --marker '<!-- auris-pr-preview -->' --body-file /tmp/preview-comment.md
+          node tools/pr-comment.mjs --repo "$GITHUB_REPOSITORY" --pr "${{ github.event.inputs.pr_number || github.event.pull_request.number || 'main' }}" --marker '<!-- auris-pr-preview -->' --body-file /tmp/preview-comment.md
 
   cleanup:
     name: nettoyer l'artefact pr-preview à la fermeture
@@ -137,7 +136,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-      - name: supprimer l'artefact pr-preview-${{ env.PR_NUMBER }} (best-effort)
+      - name: supprimer l'artefact pr-preview-${{ github.event.inputs.pr_number || github.event.pull_request.number || 'main' }} (best-effort)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node tools/pages-assemble.mjs --delete-artifact "${{ env.PR_NUMBER }}" --repo "$GITHUB_REPOSITORY" || true
+        run: node tools/pages-assemble.mjs --delete-artifact "${{ github.event.inputs.pr_number || github.event.pull_request.number || 'main' }}" --repo "$GITHUB_REPOSITORY" || true
