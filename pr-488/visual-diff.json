@@ -1,0 +1,68 @@
+{
+  "threshold_pct": 0.5,
+  "views": [
+    {
+      "view": "browse",
+      "pct": 0,
+      "threshold": 0.5,
+      "ok": true,
+      "status": "ok"
+    },
+    {
+      "view": "browse-source",
+      "pct": 0,
+      "threshold": 0.5,
+      "ok": true,
+      "status": "ok"
+    },
+    {
+      "view": "home",
+      "pct": 0,
+      "threshold": 0.5,
+      "ok": true,
+      "status": "ok"
+    },
+    {
+      "view": "issue-477",
+      "pct": 6.7643,
+      "threshold": 0.5,
+      "ok": false,
+      "status": "changed"
+    },
+    {
+      "view": "queue",
+      "pct": 0,
+      "threshold": 0.5,
+      "ok": true,
+      "status": "ok"
+    },
+    {
+      "view": "radios",
+      "pct": 0,
+      "threshold": 0.5,
+      "ok": true,
+      "status": "ok"
+    },
+    {
+      "view": "settings",
+      "pct": 0,
+      "threshold": 0.5,
+      "ok": true,
+      "status": "ok"
+    },
+    {
+      "view": "sources",
+      "pct": 0,
+      "threshold": 0.5,
+      "ok": true,
+      "status": "ok"
+    }
+  ],
+  "summary": {
+    "total": 8,
+    "ok": 7,
+    "regressions": [
+      "issue-477"
+    ]
+  }
+}
