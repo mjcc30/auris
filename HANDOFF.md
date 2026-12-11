@@ -1,3 +1,17 @@
+## 2026-12-11 (23:15 UTC) — #481 PR !494 : Storybook 100% composants + coverage test-runner + axe par story, kanban review, attend merge mjcc30 (PR UI)
+
+- Branche `feat/ui/storybook-coverage-481` (worktree `tmp/wt-sb`), head **`8e0c917`**, PR **!494** (labels ui/test, Closes #481). Kanban #481 = **review**. Commit 1er push `0a859d7` : CI 3 jobs UI en failure sur `npm ci` — lock désynchro (`minimatch@10.2.6` imbriqué sous `vite-plugin-istanbul` manquant) -> `npm install` + amend -> `8e0c917`, CI relancée. Gotcha : après ajout d'une devDep, TOUJOURS re-vérifier `npm ci --dry-run` (un `npm install` partiel peut laisser le lock incohérent).
+- Livré : 12 nouvelles stories (`ui/src/stories/`) couvrant tous les composants restants + play functions (`storybook/test`) = tests d'interaction, **86/86 OK** en local via `test-storybook --coverage`.
+- Coverage test-runner : `vite-plugin-istanbul@^9` dans `.storybook/main.ts` (viteFinal, include `src/**/*.{ts,tsx}`, forceBuildInstrument). **Ne PAS utiliser `@storybook/addon-coverage`** : son preset vite hard-exclut `**/*.stories.*` -> « code in this story is not instrumented » pour les composants définis inline dans les stories.
+- Axe : `a11y.test: "error"` dans `.storybook/preview.tsx` (le test-runner échoue sur violation) + hook `postVisit` dans `ui/.storybook/test-runner.ts` (axe-playwright) écrivant `ui/storybook-axe/<storyId>.json`.
+- CI : job `storybook` = `test-storybook --coverage --coverageDirectory coverage/storybook --json --outputFile sb-results.json` + `nyc report --reporter=json-summary` + upload artifact `storybook-artifacts` (storybook-coverage.json + sb-results.json + axe/). Job `uxdx-score` : `needs: [..., storybook]` + download dans `ui/uxdx-artifacts`.
+- Score DX : `tools/uxdx_score.py` `score_coverage(data, storybook=None)` moyenne vitest + nyc json-summary (source manquante/malformée ignorée, entry missing seulement si aucune source) ; 3 tests unitaires ajoutés, `python3 -m unittest discover -s tools` = **27 OK**.
+- Bugs a11y réels corrigés (trouvés par axe) : `TrackTable` `<th>` vide -> `<span class="sr-only">Options</span>` (aria-label seul ne satisfait pas `empty-table-header`), `FsPicker` bouton fermer -> aria-label, `.badge.ai` #a78bfa->#c4b5fd, `.cf-title` color var(--text), `.sr-only` ajouté dans styles.css (CRLF préservé), CoverFlow opacité mini 0.25->0.55 (changement visuel accueil — à valider en capture par mjcc30).
+- Gates locaux verts : tsc OK, vitest 204/204 (test:coverage), test:scripts OK, e2e **154 passed** (2 flaky repassés), i18n-audit OK, comments-en OK, mkdocs --strict OK, `ui/dist` nettoyé avant commit.
+- Fix .gitignore : commentaires en fin de ligne invalident le pattern (ligne 9 `ui/uxdx-artifacts/` ne matchait pas) -> commentaire déplacé sur sa propre ligne ; idem pour les nouvelles entrées storybook-axe/.nyc_output/sb-results.json/sb-artifacts.
+- Doc : section Storybook dans `docs/fr/CONTRIBUTING.md` (écrire une story, lancer test-storybook --coverage, lire artifacts CI).
+- Prochain : poll CI au head `8e0c917` (mutants queued tant que runners auris-pc-1..4 offline), merge par mjcc30, kanban done, puis backlog UX #467-#475.
+
 ## 2026-12-11 (22:45 UTC) — #492 MERGED (!493 -> squash `2f229397` sur main), kanban done ; mode « Calme » supprimé, barre lecteur toujours complète
 
 - PR **!493** mergée par mjcc30 à 22:37:49Z, squash **`2f229397`** = head de main. Kanban #492 = **done**.
