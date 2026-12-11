@@ -10,7 +10,7 @@ export function TrackTable({ tracks, current, playTrack, playAll, albumCover, fa
   if (tracks.length === 0) return <div className="empty">Aucun titre.</div>;
   return (
     <table className="tracks">
-      <thead><tr><th>#</th><th>Titre</th><th className="hide-sm">Artiste</th><th className="hide-sm">Album</th><th className="hide-sm">Format</th><th>Durée</th><th></th></tr></thead>
+      <thead><tr><th>#</th><th>Titre</th><th className="hide-sm">Artiste</th><th className="hide-sm">Album</th><th className="hide-sm">Format</th><th>Durée</th><th><span className="sr-only">{t("Options")}</span></th></tr></thead>
       <tbody>
         {tracks.map((tr, i) => (
           <tr key={tr.id} className={current === tr.id ? "playing" : ""} onDoubleClick={() => playTrack(tr)} onClick={() => playAll(tracks.slice(i))}>

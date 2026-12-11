@@ -447,11 +447,12 @@ h1 .pin-btn { vertical-align: middle; margin-left: 6px; background: transparent;
 .pill.live::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #ff5252; margin-right: 6px; animation: live-pulse 1.4s ease-in-out infinite; }
 .pill.down { background: rgba(255, 90, 90, 0.16); color: #ff6b6b; }
 .pill.unknown { background: var(--surface-high); color: var(--text-dim); }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .spin { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .badge.ok { background: rgba(30, 215, 96, 0.16); color: var(--accent-ink); }
 .badge.live { background: rgba(255, 90, 90, 0.16); color: #ff6b6b; }
-.badge.ai { background: rgba(139, 92, 246, 0.18); color: #a78bfa; }
+.badge.ai { background: rgba(139, 92, 246, 0.18); color: #c4b5fd; }
 .badge.live::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #ff5252; margin-right: 6px; animation: live-pulse 1.4s ease-in-out infinite; }
 @keyframes live-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
 /* #380 — mise à jour façon Volumio : badge vert sur la ligne Système,
@@ -1475,5 +1476,5 @@ tr.link:hover { background: var(--hover, rgba(255,255,255,0.06)); }
 .cf-item img { width: 120px; height: 120px; object-fit: cover; border-radius: 6px; pointer-events: none; }
 .cf-item.center { box-shadow: var(--shadow-modal); color: var(--text); }
 .cf-item.center img { width: 140px; height: 140px; }
-.cf-title { font-size: 11px; font-weight: 600; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
+.cf-title { color: var(--text); font-size: 11px; font-weight: 600; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
 .cf-sub { text-align: center; font-size: 13px; color: var(--text-dim); min-height: 18px; }

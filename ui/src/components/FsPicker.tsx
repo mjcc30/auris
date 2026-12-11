@@ -42,7 +42,7 @@ export function FsPicker({ initial, onPick, onClose, say }: { initial: string; o
       <div className="modal wide" onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <h2>{t("Parcourir les dossiers")}</h2>
-          <button className="icon-btn" onClick={onClose}><Icon name="close" size={20} /></button>
+          <button className="icon-btn" onClick={onClose} title={t("Fermer")} aria-label={t("Fermer")}><Icon name="close" size={20} /></button>
         </div>
 
         <div className="fs-toolbar">
