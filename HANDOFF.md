@@ -1,3 +1,17 @@
+## 2026-12-11 (20:30 UTC) — #480 PR !489 : preview PR self-hosted Pages /pr/<n>/ VALIDÉE de bout en bout, kanban review, attend merge mjcc30
+
+- Branche `feat/ci/pr-preview-480`, head `5953271`, PR **!489** (touche ui/ -> merge réservé mjcc30, jamais d'auto-merge). Kanban #480 = **review**. CI PR : **32 check-runs, 0 fail** au head `5953271e`.
+- Pipeline validé par dispatch manuel (run `48866815735`, event workflow_dispatch, **5/5 jobs success**) : build-preview (ui en mode démo `VITE_DEMO=1 VITE_BASE=/auris/pr/489/`, artefact `pr-preview-489`) -> build-site (mkdocs --strict + `tools/pages-assemble.mjs`) -> deploy (env `pr-preview`) -> commentaire PR idempotent (marqueur `<!-- auris-pr-preview -->`, 1 seul commentaire, maj in place).
+- **Preview live** : https://mjcc30.github.io/auris/pr/489/ (200, asset JS 200, base `/auris/pr/489/`), index https://mjcc30.github.io/auris/pr/ liste la PR. Cleanup à la fermeture : artefact supprimé + /pr/<n>/ retiré au prochain déploiement. Coût nul. Doc : `docs/en/UI-REVIEW.md` section « One-click PR preview (#480) ». Env `pr-preview` créé via API (sans policy de branches) ; `github-pages` reste restreint à main/gh-pages. Tests : `npm run test:scripts` 21/21 (dont pickArtifact), mkdocs --strict OK.
+- Gotchas CI découverts (à ne pas régresser) :
+  - `env.*` n'est PAS autorisé dans `jobs.<id>.name` (422 au dispatch) -> expression `${{ github.event.inputs.pr_number || github.event.pull_request.number || 'main' }}` en direct.
+  - Un workflow ajouté par une PR ne tourne PAS sur le pull_request de cette PR -> trigger `workflow_dispatch` (input `pr_number`) pour valider sur la branche ; le trigger pull_request s'activera après merge.
+  - Environnement `github-pages` a une branch policy (main, gh-pages) : les refs PR y sont refusés ("not allowed to deploy to github-pages") -> déploiement via l'env `pr-preview` sans policy.
+  - Job avec `environment:` + steps arbitraires + `if` complexe = échec immédiat sans steps -> split `build-site` (sans env) / `deploy` (env + deploy-pages seul), comme pages.yml.
+  - `actions/download-artifact` pattern `pr-preview-` ne matche rien (glob sans `*`) et ne voit que le run courant -> `pages-assemble.mjs` télécharge les artefacts via l'API (tous runs, pickArtifact = plus récent non expiré) : les previews persistent entre les déploiements main.
+  - Logs : `actions/jobs/{id}/logs` -> 302 puis 404 BlobNotFound ; télécharger le ZIP `actions/runs/{run_id}/logs` (302 -> blob) à la place. Erreurs de démarrage de job (protection env) visibles via check-runs -> annotations.
+- Prochain backlog : #481 (couverture Storybook 100%), correctifs UX #467/#468/#469/#475, puis merge !489 par mjcc30.
+
 ## 2026-12-11 (15:45 UTC) — #477 MERGED (!488 -> squash `a49ac97` sur main), kanban done ; la page Recherche v2 est en production
 
 - main = `a49ac97` (`feat(ui): Recherche v2 — barre compacte, chips, filtres, tri (#477) (#488)`), mergée par mjcc30 après revue des screenshots. Kanban #477 = done. CI de la PR : 22/22 verte au head `22fffe3` (ratchet UX/UI/DX PASS, global 85,06 vs baseline 74,14).
