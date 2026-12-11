@@ -22,6 +22,16 @@ on:
   push:
     branches: [main]
     paths: ["ui/**", "tools/pages-assemble.mjs", ".github/workflows/pr-preview.yml", ".github/workflows/pages.yml"]
+  # Déclenchement manuel (valide le pipeline sur la branche elle-même, car un
+  # workflow ajouté par une PR ne tourne pas sur l'événement pull_request de
+  # cette PR : GitHub lit la version du workflow sur la branche de base).
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "Numéro de PR à prévisualiser (laisser vide pour /pr/main/)"
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -35,13 +45,13 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  PR_NUMBER: ${{ github.event.pull_request.number || 'main' }}
+  PR_NUMBER: ${{ github.event.inputs.pr_number || github.event.pull_request.number || 'main' }}
   SITE: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
 
 jobs:
   build-preview:
     name: build preview démo (/pr/${{ env.PR_NUMBER }}/)
-    if: github.event_name == 'push' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.action != 'closed')
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.action != 'closed')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -70,7 +80,7 @@ jobs:
   deploy:
     name: déployer le site Pages (doc + previews)
     needs: build-preview
-    if: (needs.build-preview.result == 'success' || needs.build-preview.result == 'skipped') && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
+    if: (needs.build-preview.result == 'success' || needs.build-preview.result == 'skipped') && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -101,7 +111,7 @@ jobs:
   comment:
     name: commenter la PR avec l'URL de preview
     needs: deploy
-    if: needs.deploy.result == 'success' && github.event_name == 'pull_request' && github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository
+    if: needs.deploy.result == 'success' && github.event_name != 'push' && github.event.action != 'closed' && (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
