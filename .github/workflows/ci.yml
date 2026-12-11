@@ -22,6 +22,8 @@ jobs:
       ui: ${{ steps.f.outputs.ui }}
       docs: ${{ steps.f.outputs.docs }}
       ci: ${{ steps.f.outputs.ci }}
+      tools: ${{ steps.f.outputs.tools }}
+      pkg: ${{ steps.f.outputs.pkg }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -123,7 +125,7 @@ jobs:
 
   packaging-lint:
     needs: [detect]
-    if: needs.detect.outputs.code == 'true' || needs.detect.outputs.ui == 'true'
+    if: needs.detect.outputs.code == 'true' || needs.detect.outputs.ui == 'true' || needs.detect.outputs.pkg == 'true' || needs.detect.outputs.ci == 'true'
     name: packaging (lint)
     runs-on: ubuntu-latest
     steps:
@@ -137,7 +139,7 @@ jobs:
 
   nix:
     needs: [detect]
-    if: needs.detect.outputs.code == 'true'
+    if: needs.detect.outputs.code == 'true' || needs.detect.outputs.pkg == 'true'
     name: nix (build du paquet)
     runs-on: ubuntu-latest
     steps:
