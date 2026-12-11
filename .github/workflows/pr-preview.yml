@@ -106,7 +106,8 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: pr-preview
-      url: ${{ steps.deployment.outputs.page_url }}
+      # URL du bouton « View deployment » : la preview elle-même, pas la racine (doc)
+      url: ${{ steps.deployment.outputs.page_url }}pr/${{ github.event.inputs.pr_number || github.event.pull_request.number || 'main' }}/
     steps:
       - id: deployment
         uses: actions/deploy-pages@v5
