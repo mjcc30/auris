@@ -21,7 +21,7 @@ async function openApparence(p: import("@playwright/test").Page) {
 async function resetAppearance(page: import("@playwright/test").Page) {
   // le mock ne reset pas settings : on pose un état connu (anti-fuite entre specs)
   await page.request.put("/api/settings", {
-    data: { appearance: { theme: "dark", background: null, accent: "#D4AF37", language: "fr", theme_settings: {}, text_scale: "default", calm_player: true } },
+    data: { appearance: { theme: "dark", background: null, accent: "#D4AF37", language: "fr", theme_settings: {}, text_scale: "default" } },
   });
 }
 

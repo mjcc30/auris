@@ -12,7 +12,7 @@ const SOURCES = [
   { id: "mock-usb", name: "Clé USB", enabled: true, kind: "usb" },
 ];
 
-const APPEARANCE = { theme: "dark", background: null, accent: "#D4AF37", language: "fr", theme_settings: {}, text_scale: "default", calm_player: true };
+const APPEARANCE = { theme: "dark", background: null, accent: "#D4AF37", language: "fr", theme_settings: {}, text_scale: "default" };
 
 test.describe("quick actions Accueil #439", () => {
   test.beforeEach(async ({ page }) => {

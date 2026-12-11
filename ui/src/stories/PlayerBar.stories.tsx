@@ -29,7 +29,6 @@ const props = {
   alarms: null,
   refreshDevices: async () => {},
   npOpen: false,
-  calm: true,
   onToggleNp: fn(),
   onToggleDisplay: fn(),
   onOpenSignalPath: fn(),

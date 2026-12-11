@@ -24,4 +24,25 @@ test.describe("Panneau Lecture en cours (#169)", () => {
     const bg = await cover.evaluate((el) => getComputedStyle(el).backgroundImage);
     expect(bg).toContain("gradient");
   });
+
+  test("double-clic sur la pochette du panneau -> vue zen plein écran, Échap/clic/Entrée pour quitter (#214)", async ({ page }) => {
+    await page.locator("footer.player .cover[role='button']").click();
+    const cover = page.locator(".np-cover");
+    await expect(cover).toBeVisible();
+    await cover.dblclick();
+    const zen = page.locator(".zen");
+    await expect(zen).toBeVisible();
+    await expect(zen).toHaveAttribute("role", "dialog");
+    await expect(zen.locator(".zen-title")).toContainText("Morceau Un");
+    await expect(zen.locator(".zen-seek input")).toBeVisible();
+    // Échap quitte
+    await page.keyboard.press("Escape");
+    await expect(zen).toHaveCount(0);
+    // clavier : Entrée sur la cover rouvre la vue zen, un clic la referme
+    await cover.focus();
+    await page.keyboard.press("Enter");
+    await expect(zen).toBeVisible();
+    await zen.click();
+    await expect(zen).toHaveCount(0);
+  });
 });

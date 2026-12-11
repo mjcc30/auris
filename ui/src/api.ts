@@ -855,8 +855,6 @@ export interface AppearanceSettings {
   theme_settings: Record<string, string>;
   /** Taille du texte (#178) : "small" | "default" | "large" | "xlarge" -> `--text-scale` sur `<html>`. */
   text_scale: string;
-  /** Mode « Calme » du lecteur (#214) : la barre se réduit après ~5 s d'inactivité en lecture. */
-  calm_player: boolean;
 }
 
 export interface PackEntry {
