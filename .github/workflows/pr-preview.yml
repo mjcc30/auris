@@ -5,7 +5,11 @@ name: PR preview (GitHub Pages)
 # VITE_BASE=/auris/pr/<n>/ — réponses /api/* rejouées depuis un enregistrement
 # du mock e2e, voir ui/e2e/record-mock.mjs + ui/src/demo.ts), artefact
 # `pr-preview-<n>`, puis déploiement du site Pages COMPLET (doc mkdocs + /pr/<n>/)
-# via tools/pages-assemble.mjs. Un commentaire PR idempotent donne l'URL de la
+# via tools/pages-assemble.mjs (qui télécharge lui-même les artefacts pr-preview-*
+# via l'API, tous runs confondus : les previews persistent entre les déploiements
+# de main). Le déploiement passe par l'environnement `pr-preview` (à créer une
+# fois, SANS règle de branches : l'environnement `github-pages` reste restreint
+# à main/gh-pages). Un commentaire PR idempotent donne l'URL de la
 # preview + celle de main (v1 vs v2 côte à côte).
 # À la fermeture de la PR : le dossier /pr/<n>/ disparaît au prochain déploiement
 # (réassemblé depuis les seules PR ouvertes) et l'artefact est supprimé.
@@ -88,12 +92,6 @@ jobs:
           python-version: "3.12"
       - run: pip install mkdocs-material mkdocs-static-i18n==1.3.1
       - run: mkdocs build --strict
-      - name: télécharger les artefacts previews
-        uses: actions/download-artifact@v6
-        with:
-          pattern: pr-preview-
-          path: /tmp/previews
-        continue-on-error: true # aucun artefact -> dossier vide
       - name: assembler doc + /pr/<n>/ + index
         env:
           GH_TOKEN: ${{ github.token }}
@@ -107,7 +105,7 @@ jobs:
     needs: build-site
     runs-on: ubuntu-latest
     environment:
-      name: pr-preview-test
+      name: pr-preview
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment

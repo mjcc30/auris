@@ -14,6 +14,7 @@ import {
   prPath,
   escapeHtml,
   siteUrl,
+  pickArtifact,
   buildIndexHtml,
   assemblePreviews,
 } from "../../tools/pages-assemble.mjs";
@@ -24,6 +25,20 @@ test("artifactName / prPath", () => {
   assert.equal(artifactName(488), "pr-preview-488");
   assert.equal(artifactName("main"), "pr-preview-main");
   assert.equal(prPath(488), "pr/488");
+});
+
+test("pickArtifact choisit le plus récent non expiré correspondant au nom", () => {
+  const arts = [
+    { name: "pr-preview-489", expired: false, created_at: "2026-12-01T00:00:00Z", id: 1 },
+    { name: "pr-preview-489", expired: true, created_at: "2026-12-10T00:00:00Z", id: 2 }, // expiré : ignoré
+    { name: "pr-preview-489", expired: false, created_at: "2026-12-05T00:00:00Z", id: 3 },
+    { name: "pr-preview-490", expired: false, created_at: "2026-12-11T00:00:00Z", id: 4 },
+  ];
+  assert.equal(pickArtifact(arts, "pr-preview-489").id, 3); // plus récent non expiré (id 2 expiré, id 1 plus vieux)
+  assert.equal(pickArtifact(arts, "pr-preview-490").id, 4);
+  assert.equal(pickArtifact(arts, "pr-preview-999"), null);
+  assert.equal(pickArtifact([], "x"), null);
+  assert.equal(pickArtifact(null, "x"), null);
 });
 
 test("escapeHtml échappe & < > \" '", () => {

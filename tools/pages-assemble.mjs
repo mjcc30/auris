@@ -3,18 +3,25 @@
 // le site déployé = doc mkdocs (site/) + une preview par PR sous /pr/<n>/
 // + une page d'index /pr/. Le déploiement Pages (build_type: workflow) remplace
 // tout le site à chaque déploiement : on reassemble donc à chaque fois à
-// partir des artefacts `pr-preview-<n>` des PR ouvertes (et de `main`).
+// partir des artefacts `pr-preview-<n>` des PR ouvertes (+ `main`), téléchargés
+// via l'API (tous runs confondus) pour que les previews persistent entre les
+// déploiements déclenchés par main.
 //
 // Usage :
 //   node tools/pages-assemble.mjs --site site --previews /tmp/previews --repo owner/repo
 //   node tools/pages-assemble.mjs --delete-artifact <n> --repo owner/repo   # cleanup fermeture PR
 //
-// Zéro dépendance, Node 22 (fetch global). Les fonctions pures sont exportées et
-// testées par ui/tests/pages-assemble.test.mjs.
+// Zéro dépendance npm (Node 22, fetch global + `unzip` présent sur les runners
+// ubuntu). Les fonctions pures sont exportées et testées par
+// ui/tests/pages-assemble.test.mjs.
 
-import { cp, mkdir, readdir, writeFile } from "node:fs/promises";
+import { cp, mkdir, readdir, writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+
+const run = promisify(execFile);
 
 // --- fonctions pures (testées) ---
 
@@ -27,7 +34,7 @@ export function prPath(n) {
 }
 
 export function escapeHtml(s) {
-  return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  return String(s).replace(/[&<>\"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
 /** URL publique du site Pages du dépôt (project pages : owner.github.io/repo). */
@@ -36,9 +43,16 @@ export function siteUrl(repo) {
   return `https://${owner}.github.io/${name}`;
 }
 
+/** Choisit l'artefact correspondant au nom : non expiré, le plus récent d'abord. */
+export function pickArtifact(artifacts, name) {
+  return (artifacts ?? [])
+    .filter((a) => a && a.name === name && !a.expired)
+    .sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")))[0] ?? null;
+}
+
 export function buildIndexHtml(entries, url) {
   const items = entries
-    .map((e) => `      <li><a href="${url}/pr/${escapeHtml(e.n)}/">/pr/${escapeHtml(e.n)}/</a> — ${escapeHtml(e.title)}</li>`)
+    .map((e) => `      <li><a href=\"${url}/pr/${escapeHtml(e.n)}/\">/pr/${escapeHtml(e.n)}/</a> — ${escapeHtml(e.title)}</li>`)
     .join("\n");
   return `<!doctype html>
 <html lang="fr">
@@ -121,6 +135,45 @@ async function listOpenPrs(token, repo) {
   return out;
 }
 
+async function listArtifacts(token, repo) {
+  const out = [];
+  for (let page = 1; page <= 10; page++) {
+    const res = await gh(token, repo, `/actions/artifacts?per_page=100&page=${page}`);
+    if (!res.ok) throw new Error(`GET artifacts -> ${res.status}`);
+    const arts = (await res.json()).artifacts ?? [];
+    out.push(...arts);
+    if (arts.length < 100) break;
+  }
+  return out;
+}
+
+/** Télécharge le zip de l'artefact et l'extrait dans destDir. */
+export async function downloadArtifact(token, art, destDir) {
+  const res = await fetch(art.archive_download_url, {
+    redirect: "manual",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: "application/vnd.github+json",
+      "User-Agent": "auris-pages-assemble",
+    },
+  });
+  const loc = res.headers.get("location");
+  if (res.status !== 302 || !loc) {
+    throw new Error(`artefact ${art.name}: archive_download_url -> ${res.status} (pas de redirection)`);
+  }
+  const zip = await fetch(loc, { headers: { "User-Agent": "auris-pages-assemble" } });
+  if (!zip.ok) throw new Error(`artefact ${art.name}: téléchargement zip -> ${zip.status}`);
+  const buf = Buffer.from(await zip.arrayBuffer());
+  const zipPath = join(destDir, "..", `${art.name}.zip`);
+  await mkdir(destDir, { recursive: true });
+  await writeFile(zipPath, buf);
+  try {
+    await run("unzip", ["-q", "-o", zipPath, "-d", destDir]);
+  } finally {
+    await rm(zipPath, { force: true });
+  }
+}
+
 async function deleteArtifact(token, repo, n) {
   const name = artifactName(n);
   for (let page = 1; page <= 5; page++) {
@@ -153,8 +206,25 @@ async function main() {
   }
   const siteDir = argValue(args, "--site", "site");
   const previewsDir = argValue(args, "--previews", "/tmp/previews");
+  await mkdir(previewsDir, { recursive: true });
+  let available = [];
+  try { available = await readdir(previewsDir); } catch { /* dossier vide */ }
   const open = await listOpenPrs(token, repo);
   open.push({ n: "main", title: "main (dernière version mergée)" });
+  // Télécharge via l'API les artefacts manquants (tous runs confondus) :
+  // les previews persistent ainsi entre les déploiements déclenchés par main.
+  const arts = await listArtifacts(token, repo);
+  for (const pr of open) {
+    const name = artifactName(pr.n);
+    if (available.includes(name)) continue;
+    const art = pickArtifact(arts, name);
+    if (!art) {
+      console.warn(`pages-assemble: pas d'artefact ${name} (jamais buildé ou expiré)`);
+      continue;
+    }
+    await downloadArtifact(token, art, join(previewsDir, name));
+    console.log(`pages-assemble: artefact ${name} téléchargé (id ${art.id})`);
+  }
   const entries = await assemblePreviews({ siteDir, previewsDir, open });
   await mkdir(join(siteDir, "pr"), { recursive: true });
   await writeFile(join(siteDir, "pr", "index.html"), buildIndexHtml(entries, siteUrl(repo)));

@@ -52,6 +52,16 @@ to GitHub Pages under `/pr/<n>/`:
   side to compare **v1 vs v2 in one click**.
 - **Index**: `https://mjcc30.github.io/auris/pr/` lists the active previews.
 
+**Deployment environment**: PR previews deploy through a dedicated
+`pr-preview` GitHub environment (created once, **no branch policy**), because
+the `github-pages` environment is restricted to `main`/`gh-pages` by a protection
+rule. `pages.yml` (main deploys) keeps using `github-pages`. Preview artifacts
+`pr-preview-<n>` are downloaded by `tools/pages-assemble.mjs` itself through the
+GitHub API (all runs, not just the current one), so previews survive deployments
+triggered by `main`. The workflow can also be triggered manually
+(`workflow_dispatch`, input `pr_number`) to validate the pipeline on its own
+branch — a workflow added by a PR does not run on that PR's `pull_request` event.
+
 **Demo mode** (Pages only serves static files, there is no backend): `/api/*`
 responses are replayed from `__demo__/manifest.json` (167 routes recorded at
 build time by `ui/e2e/record-mock.mjs` from the e2e mock), covers serve a
