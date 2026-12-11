@@ -6,6 +6,13 @@ session). Thus, even if the session is lost (compaction, crash, new
 session opened elsewhere), the project state is recovered with `git pull` + this
 file — without relying on the agent's memory.
 
+## 2026-12-11 (soir 9, 12:16 UTC) — !484 merge, !483 (#479) 23/23 verte (attend merge mjcc30), question "fuzz sur PR sans rust" résolue par #485 -> PR !486
+
+- !484 (nix re-pin nightly) mergee par mjcc30 : main = `4012452`. PR !483 (#479, branche `feat/ci/uxdx-score-479`, head `bb69426`) : **23/23 check-runs success, mergeable** — attend le merge par mjcc30 (touche ui/ -> gate screenshots, jamais d'auto-merge UI). Kanban #479 = review.
+- Question "pourquoi le smoke fuzz tourne sans code rust modifie ?" : `tools/ci-changed.sh` classait `tools/*` et `packaging/*` dans `code=true`, et tous les jobs rust (fmt/clippy/test/coverage/comments-en/nix/fuzz) sont gardes par `code == 'true'`. Fix #485 -> **PR !486** (branche `chore/ci/narrow-code-detect-485`, commit `00880b2`) : `code` reserve au vrai rust (`crates/*|Cargo.*|rust-toolchain*|*.rs`), nouveaux outputs `tools`/`pkg` ; `ci.yml` : nix gate `code||pkg`, packaging-lint gate `code||ui||pkg||ci` ; `security.yml` : semgrep gate aussi `tools||pkg`. Teste en local (8 scenarios) et **confirme en CI sur !486** : fuzz/fmt/clippy/test/coverage/nix/CodeQL/audit/deny = skipped, packaging-lint/conventional-commits/semgrep/dependency-review = success. Classe Expedite (reduit le cout CI).
+- Ordre approuvé : #479 (!483, attend merge) -> #478 (visual diff chiffre pixelmatch, alimente le score UI) -> #477 (page Recherche v2, PR test du pipeline). Issues ouvertes : #477-#482 + #485. #484 etait une PR (pas de carte kanban issue).
+- Rappel line-endings (verifier les blobs, pas le working tree) : LF partout sauf `.github/workflows/ci.yml` (CRLF) et `ui/src/**` (CRLF). `tools/ci-changed.sh` et `security.yml` = LF. WSL pour bash: `C:/Windows/System32/wsl.exe -d Debian -u mjcc --exec bash -c '...'` (Git Bash casse /bin/bash via relais WSL).
+
 ## 2026-12-11 (soir 8) — !483 (#479) CI 22/23 verte, job uxdx-score VERT + commentaire PR posté (score CI 73,74, dans la marge de bruit)
 
 - PR !483 head `1f58a03` (2 commits : 83e608a + fix 1f58a03). Premier run CI : job uxdx-score FAIL (régression globale à tolérance 0 — entrées e2e bruyantes en CI : axe 2 violations selon thème, console 3x 404 /api/packs/* assets de thème non servis par le mock, CLS 0,12). Fix 1f58a03 : ratchet **par entrée** avec marge NOISE (axe 10, console 30, perf 10 ; 0 sinon), filtre /api/packs/ dans uxdx.spec, commentaire PR posté même en cas d'échec (continue-on-error + if: always()), gate via marker `.uxdx-regression`. 21 tests unittest OK, check local PASS 74,14.
