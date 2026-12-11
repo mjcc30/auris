@@ -22,6 +22,7 @@ test.describe("Recherche — sources externes (#186)", () => {
 
   test("cliquer un dossier de « Sources externes » ouvre ce dossier dans Parcourir (pas la racine)", async ({ page }) => {
     await page.locator(".nav-item", { hasText: "Bibliothèque" }).click();
+    await page.locator(".topbar-search .icon-btn").click(); // #473 : l'icône déploie la barre
     await page.locator(".topbar-search input").fill("metallica");
     await page.locator(".topbar-search input").press("Enter");
 
@@ -47,6 +48,7 @@ test.describe("Recherche — sources externes (#186)", () => {
 
   test("depuis le dossier archive ouvert, cliquer le FLAC lance sa lecture (#209)", async ({ page }) => {
     await page.locator(".nav-item", { hasText: "Bibliothèque" }).click();
+    await page.locator(".topbar-search .icon-btn").click(); // #473 : l'icône déploie la barre
     await page.locator(".topbar-search input").fill("metallica");
     await page.locator(".topbar-search input").press("Enter");
     await page.locator("tr.link", { hasText: "Ride The Lightning (Album)" }).click();
@@ -70,6 +72,7 @@ test.describe("Recherche — sources externes (#186)", () => {
     await expect(page.locator(".content h1")).toContainText("archive.org");
 
     await test.step("When je cherche « metallica » depuis Parcourir (source archive sélectionnée)", async () => {
+      await page.locator(".topbar-search .icon-btn").click(); // #473
       await page.locator(".topbar-search input").fill("metallica");
       await page.locator(".topbar-search input").press("Enter");
       await expect(page.locator(".topbar-title")).toHaveText("Bibliothèque");
@@ -81,5 +84,58 @@ test.describe("Recherche — sources externes (#186)", () => {
       await expect(page.locator("tr.link", { hasText: "Qobuz" })).toHaveCount(0);
       await expect(page.locator(".chip-btn", { hasText: "archive.org" })).toHaveClass(/active/);
     });
+  });
+});
+
+// #473/#474 — topbar : icône recherche seule (clic = déploie la barre), visible
+// seulement dans Bibliothèque / une source ouverte ; vue Recherche allégée.
+
+test.describe("Topbar recherche — icône seule (#473) + vue Recherche allégée (#474)", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.request.post("/api/__test/reset");
+    await page.request.post("/api/__test/mock-sources", { data: { sources: SOURCES, health: HEALTH } });
+    await page.goto("/");
+  });
+
+  test("dans Bibliothèque, un seul bouton loupe ; au clic la barre se déploie et prend le focus (#473)", async ({ page }) => {
+    await page.locator(".nav-item", { hasText: "Bibliothèque" }).click();
+    const ts = page.locator(".topbar-search");
+    await expect(ts).toBeVisible();
+    await expect(ts.locator("input")).toHaveCount(0);
+    await expect(ts.locator("svg")).toHaveCount(1);
+    await ts.locator(".icon-btn").click();
+    await expect(ts.locator("input")).toBeVisible();
+    await expect(ts.locator("input")).toBeFocused();
+    await expect(ts.locator("svg")).toHaveCount(1);
+  });
+
+  test("l'icône n'apparaît que dans Bibliothèque et une source ouverte (#473)", async ({ page }) => {
+    await expect(page.locator(".topbar-search")).toHaveCount(0); // Accueil
+    for (const item of ["Radios", "Recherche"]) {
+      await page.locator(".nav-item", { hasText: item }).click();
+      await expect(page.locator(".topbar-search")).toHaveCount(0);
+    }
+    // Réglages : pas d'icône topbar, mais un champ de recherche dédié dans la vue
+    await page.locator(".nav-item", { hasText: "Réglages" }).click();
+    await expect(page.locator(".topbar-search")).toHaveCount(0);
+    await expect(page.locator(".settings .input-wrap input")).toBeVisible();
+    // Bibliothèque : icône présente
+    await page.locator(".nav-item", { hasText: "Bibliothèque" }).click();
+    await expect(page.locator(".topbar-search .icon-btn")).toBeVisible();
+    // Parcourir racine « Toutes les sources » : pas d'icône
+    await page.locator(".nav-item", { hasText: "Parcourir" }).click();
+    await expect(page.locator(".content h1")).toContainText("Toutes les sources");
+    await expect(page.locator(".topbar-search")).toHaveCount(0);
+    // Source ouverte : icône de retour
+    await page.locator(".content .grid .card", { hasText: "Ma musique" }).first().click();
+    await expect(page.locator(".topbar-search .icon-btn")).toBeVisible();
+  });
+
+  test("vue Recherche : pas de barre topbar, h1 sans icône, bouton « Rechercher » sans loupe (#474)", async ({ page }) => {
+    await page.locator(".nav-item", { hasText: "Recherche" }).click();
+    await expect(page.locator(".topbar-search")).toHaveCount(0);
+    await expect(page.locator(".content h1 svg")).toHaveCount(0);
+    await expect(page.locator(".search-hero .btn.sm svg")).toHaveCount(0);
+    await expect(page.locator(".search-hero svg")).toHaveCount(2); // loupe + shuffle
   });
 });

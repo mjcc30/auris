@@ -204,6 +204,8 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [searchNonce, setSearchNonce] = useState(0);
   const [searchQ, setSearchQ] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false); // #473 : topbar en mode icône seule
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const [navOpen, setNavOpen] = useState(false);
   // Panneau « lecture en cours » (Pochette / Infos / Paroles) à droite de la vue.
   const [npOpen, setNpOpen] = useState(false);
@@ -626,6 +628,10 @@ export default function App() {
   // Recherche unique dans la topbar, contextuelle (#99) : live sur Bibliothèque et
   // Réglages, sinon (Entrée) bascule sur Bibliothèque avec la requête.
   // #186 : lancée depuis Parcourir avec une source sélectionnée -> recherche scopée à cette source.
+  // #473 : la barre de la topbar se replie à chaque changement de vue.
+  useEffect(() => { setSearchOpen(false); }, [view]);
+  useEffect(() => { if (searchOpen) searchInputRef.current?.focus(); }, [searchOpen]);
+
   const globalSearch = () => {
     if (!searchQ.trim()) return;
     if (view === "browse" && browseSrc && !browseSrc.startsWith("upnp://")) setSearchSource(browseSrc);
@@ -738,12 +744,23 @@ export default function App() {
           <div className="topbar">
             <button className="icon-btn nav-toggle" aria-label={t("Menu")} onClick={() => setNavOpen(true)}><Icon name="menu" size={20} /></button>
             <div className="topbar-title">{view === "home" ? t("Accueil") : view === "library" ? t("Bibliothèque") : view === "browse" ? t("Parcourir") : view === "search" ? t("Recherche") : view === "radios" ? t("Radios") : view === "queue" ? t("File d'attente") : view === "playlists" ? t("Listes de lecture") : view === "favorites" ? t("Favoris") : view === "sources" ? t("Sources") : view === "multiroom" ? t("Multiroom") : view === "plugins" ? t("Plugins") : view === "downloads" ? t("Téléchargements") : t("Réglages")}</div>
-            <div className="topbar-search">
-              <Icon name="search" size={18} />
-              <input type="text" placeholder={view === "settings" ? t("Rechercher dans les réglages…") : view === "library" ? t("Rechercher un titre, un album, un artiste…") : t("Rechercher un titre, un artiste…")} value={searchQ}
-                onChange={(e) => onTopSearch(e.target.value)} onKeyDown={(e) => e.key === "Enter" && globalSearch()} />
-              <button className="icon-btn" title={t("Rechercher")} onClick={globalSearch}><Icon name="search" size={18} /></button>
-            </div>
+            {/* #473 : icône seule ; au clic la barre se déploie. Visible seulement dans la
+                bibliothèque et dans une source ouverte (la vue Recherche a son propre
+                champ, Réglages aussi). */}
+            {(view === "library" || (view === "browse" && !!browseSrc)) && (
+              <div className={`topbar-search${searchOpen ? " open" : ""}`}>
+                {searchOpen ? (
+                  <>
+                    <input ref={searchInputRef} type="text" placeholder={view === "library" ? t("Rechercher un titre, un album, un artiste…") : t("Rechercher un titre, un artiste…")} value={searchQ}
+                      onChange={(e) => onTopSearch(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === "Enter") globalSearch(); if (e.key === "Escape") setSearchOpen(false); }} />
+                    <button className="icon-btn" aria-label={t("Rechercher")} title={t("Rechercher")} onClick={globalSearch}><Icon name="search" size={18} /></button>
+                  </>
+                ) : (
+                  <button className="icon-btn" aria-label={t("Rechercher")} title={t("Rechercher")} onClick={() => setSearchOpen(true)}><Icon name="search" size={18} /></button>
+                )}
+              </div>
+            )}
           </div>
           <Suspense fallback={null}>
           {view === "home" && (
@@ -778,7 +795,7 @@ export default function App() {
           {view === "multiroom" && <MultiroomView state={state} act={act} say={say} />}
           {view === "plugins" && <PluginsView act={act} say={say} settings={settings} updateSettings={updateSettings} />}
           {view === "downloads" && <Downloads act={act} />}
-          {view === "settings" && <SettingsView settings={settings} updateSettings={updateSettings} say={say} refresh={refresh} packs={packs} searchQ={searchQ} system={system} />}
+          {view === "settings" && <SettingsView settings={settings} updateSettings={updateSettings} say={say} refresh={refresh} packs={packs} searchQ={searchQ} onSearchQ={onTopSearch} system={system} />}
           </Suspense>
         </main>
         {npOpen && state?.current && (

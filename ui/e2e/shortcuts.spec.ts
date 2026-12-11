@@ -121,6 +121,8 @@ test.describe("raccourcis clavier lecteur (#176)", () => {
 
     await test.step("Given le champ de recherche focalisé", async () => {
       await page.goto("/");
+      await page.locator(".nav-item", { hasText: "Bibliothèque" }).click();
+      await page.locator(".topbar-search .icon-btn").click(); // #473 : déploie la barre
       await page.locator(".topbar-search input").click();
     });
 
