@@ -6,6 +6,13 @@ session). Thus, even if the session is lost (compaction, crash, new
 session opened elsewhere), the project state is recovered with `git pull` + this
 file — without relying on the agent's memory.
 
+## 2026-12-11 (soir 10) — #479/!483 et #485/!486 mergees ; #478 livre en PR !487 (CI 12 success / 10 skipped, mergeable, attend merge mjcc30)
+
+- main = `a898891`. !483 = `876b2a7` (scoring UX/UI/DX #479), !486 = `a5e01bf` (detect code étroit #485 : jobs rust skippes sur PR tools-only — vérifié en CI).
+- **#478 -> PR !487** (branche `feat/ci/visual-diff-478`, head `2fc65cc`) : diff visuel chiffré self-hosted. `ui/e2e/visual-diff.mjs` (pixelmatch+pngjs devDeps) : % pixels modifiés par vue vs seuil 0.5%, PNG de diff, `visual-diff.json` ; 9 tests node:test (`npm run test:scripts`, dans job CI ui, hors de e2e/ pour éviter Playwright). `pr-screenshots.yml` : build avant via worktree, artefact `pr-<n>-visual-diff`, commentaire PR idempotent (`tools/pr-comment.mjs`, marqueur `<!-- auris-visual-diff -->`), push `pr-<n>/diff/` + `visual-diff.json` branche pr-screenshots, permission pull-requests:write. `uxdx_score.py` : ratchet ignore entrées `missing`, NOISE visual-diff=15, baseline visual-diff=100. CI !487 : 12 success / 10 skipped / 0 fail, mergeable — **attend merge mjcc30** (touche ui/, gate screenshots). Kanban #478 = review. Validation locale : 2 captures même build = 7/7 vues 0% ; rectangle 200x100 synthétique = 1.37% détecté ; scorer UI 92.86 (vs 50), ratchet PASS. Docs UI-REVIEW.md en/fr + nav mkdocs OK (--strict).
+- Gotcha : les nouveaux fichiers écrits par les outils arrivent en CRLF dans le working tree -> normaliser en LF avant commit (sauf `.github/workflows/ci.yml` et `ui/src/**` qui restent CRLF). `node --test tests/` ne marche pas (dir traitée comme module) -> utiliser le glob `"tests/**/*.test.mjs"`.
+- Prochain : **#477** page Recherche v2 = PR test du pipeline (captures avant/après + commentaire diff chiffré + score). Branche à créer depuis main après merge de !487.
+
 ## 2026-12-11 (soir 9, 12:16 UTC) — !484 merge, !483 (#479) 23/23 verte (attend merge mjcc30), question "fuzz sur PR sans rust" résolue par #485 -> PR !486
 
 - !484 (nix re-pin nightly) mergee par mjcc30 : main = `4012452`. PR !483 (#479, branche `feat/ci/uxdx-score-479`, head `bb69426`) : **23/23 check-runs success, mergeable** — attend le merge par mjcc30 (touche ui/ -> gate screenshots, jamais d'auto-merge UI). Kanban #479 = review.
