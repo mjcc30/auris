@@ -1,3 +1,10 @@
+## 2026-12-11 (15:45 UTC) — #477 MERGED (!488 -> squash `a49ac97` sur main), kanban done ; la page Recherche v2 est en production
+
+- main = `a49ac97` (`feat(ui): Recherche v2 — barre compacte, chips, filtres, tri (#477) (#488)`), mergée par mjcc30 après revue des screenshots. Kanban #477 = done. CI de la PR : 22/22 verte au head `22fffe3` (ratchet UX/UI/DX PASS, global 85,06 vs baseline 74,14).
+- Livré dans #477 : barre compacte (loupe dans le bouton, plus de double bordure au focus), chips sources + catégories avec compteurs, tri + filtre format + compteur de résultats, `searchSort.ts` (9 tests), cards façon Nova (pochette insérée radius 8px, tuiles transparentes au repos, hover = fond row-hover + zoom cover + play-fab ::after + cœur/épingle révélés), mock search enrichi, 3 specs e2e #477, `issue-477-hover.png` en capture. Baseline ratchet `visual-diff` = 75.0 (acceptée, justifiée).
+- Pipeline visuel self-hosted éprouvé de bout en bout sur cette PR : captures avant/après/diff chiffrées poussées sur `pr-screenshots` (`073b3d4`), commentaire PR auto, score ratchet. Prochaine PR UI suivra le même chemin.
+- Prochain backlog (kanban backlog) : **#480** preview PR self-hosted (GitHub Pages `/pr/<n>/` + commentaire PR), **#481** couverture Storybook 100% (fera monter DX coverage 10,4), puis correctifs UX **#467** (tuile racine Parcourir), **#468** (double bordure + scrollbar dorée), **#469** (grilles), **#475** (breadcrumb « Toutes les sources »).
+
 # HANDOFF.md — recovery after session loss
 
 **Golden rule**: every agent session (Vibe or other) on this repo starts by
