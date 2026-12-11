@@ -1,0 +1,94 @@
+/// Helpers purs de la page Recherche v2 (#477) : compteurs par catégorie,
+/// tri des résultats, filtre de format. Testés dans searchSort.test.ts.
+
+import type { Album, BrowseEntry, Artist, Playlist, RadioEntry, SearchResults, Track } from "./api";
+
+export type SearchCat = "all" | "tracks" | "albums" | "artists" | "playlists" | "radios" | "sources";
+export type SortKey = "pertinence" | "titre" | "artiste" | "duree";
+
+/** Ordre d'affichage des chips de catégories. */
+export const CATS: SearchCat[] = ["all", "tracks", "albums", "artists", "playlists", "radios", "sources"];
+
+/** Libellés i18n des catégories (clés existantes). */
+export const CAT_LABEL: Record<Exclude<SearchCat, "all">, string> = {
+  tracks: "Titres",
+  albums: "Albums",
+  artists: "Artistes",
+  playlists: "Listes de lecture",
+  radios: "Radios",
+  sources: "Sources externes",
+};
+
+export interface Triple {
+  titre: string;
+  artiste: string;
+  duree: number;
+}
+
+type GroupItem = Track | Album | Artist | Playlist | RadioEntry | BrowseEntry;
+
+export function totalOf(r: SearchResults): number {
+  return (
+    r.tracks.total + r.albums.total + r.artists.total + r.playlists.total +
+    (r.radios?.total ?? 0) + (r.sources?.total ?? 0)
+  );
+}
+
+export function catTotal(r: SearchResults, cat: SearchCat): number {
+  if (cat === "all") return totalOf(r);
+  return r[cat]?.total ?? 0;
+}
+
+/// Catégorie demandée si son groupe est non vide, sinon « all ». Évite d'afficher
+/// une catégorie vide après un changement de filtre source.
+export function effectiveCat(r: SearchResults, cat: SearchCat): SearchCat {
+  if (cat !== "all" && (r[cat]?.total ?? 0) === 0) return "all";
+  return cat;
+}
+
+/// Projette un item de n'importe quel groupe vers les clés de tri.
+export function toTriple(cat: Exclude<SearchCat, "all">, item: GroupItem): Triple {
+  switch (cat) {
+    case "tracks": {
+      const t = item as Track;
+      return { titre: t.title, artiste: t.artist, duree: t.duration_secs ?? 0 };
+    }
+    case "albums": {
+      const a = item as Album;
+      return { titre: a.title, artiste: a.artist, duree: a.duration_secs };
+    }
+    default: {
+      const n = (item as { name: string }).name;
+      return { titre: n, artiste: "", duree: 0 };
+    }
+  }
+}
+
+/// Tri d'un groupe. « pertinence » = ordre renvoyé par le backend (stable).
+export function sortBy<T>(items: readonly T[], sort: SortKey, triple: (x: T) => Triple): T[] {
+  const copy = [...items];
+  if (sort === "pertinence") return copy;
+  copy.sort((a, b) => {
+    const ta = triple(a);
+    const tb = triple(b);
+    if (sort === "titre") return ta.titre.localeCompare(tb.titre, "fr");
+    if (sort === "artiste") {
+      return ta.artiste.localeCompare(tb.artiste, "fr") || ta.titre.localeCompare(tb.titre, "fr");
+    }
+    return tb.duree - ta.duree; // duree : décroissante
+  });
+  return copy;
+}
+
+/// Formats présents dans un jeu de pistes (kinds uniques triés), pour le filtre.
+export function trackFormats(tracks: readonly Track[]): string[] {
+  const kinds = new Set<string>();
+  for (const t of tracks) if (t.format?.kind) kinds.add(t.format.kind);
+  return [...kinds].sort();
+}
+
+/// Filtre de format ; "all" (ou vide) = tout. Ne touche pas l'ordre.
+export function filterFormat<T extends { format: { kind: string } | null }>(items: readonly T[], fmt: string): T[] {
+  if (!fmt || fmt === "all") return [...items];
+  return items.filter((x) => x.format?.kind === fmt);
+}

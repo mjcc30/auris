@@ -60,3 +60,42 @@ npm run test:scripts    # tests node:test de e2e/visual-diff.mjs (ui/tests/)
 
 `--strict` fait sortir le script en 1 si une vue dépasse le seuil (utile en
 local pour bloquer avant de pousser).
+
+## Checklist de revue humaine — heuristiques Nielsen + SUS (#482)
+
+Chaque PR UI embarque cette checklist (remplie pour les vues modifiées) avec
+les captures avant/après. Elle complète les gates automatisés (visual diff,
+a11y, e2e) — elle **n'est pas** exécutée en CI.
+
+### Les 10 heuristiques de Nielsen (remplies pour la Recherche v2, #477)
+
+| # | Heuristique | Verdict Recherche v2 |
+| --- | --- | --- |
+| 1 | Visibilité du statut système | « Recherche… » pendant le chargement, compteur « N résultats pour « q » », état vide avec suggestion |
+| 2 | Parler le langage de l'utilisateur | Chips de catégories avec compteurs (comme les sites de torrents) ; libellés de tri explicites (« Titre A→Z », « Durée décroissante ») |
+| 3 | Contrôle et liberté | Entrée ou bouton lance la recherche ; les chips basculent catégorie/source ; le dé = requête aléatoire |
+| 4 | Cohérence et standards | Mêmes composants chip/select/carte que le reste de l'app ; titre dans la topbar comme toutes les vues (pas de h1 en double) |
+| 5 | Prévention des erreurs | Requête vide = rien ; une catégorie à 0 résultat retombe sur « Tous » ; filtre de format masqué s'il n'y a qu'un format |
+| 6 | Reconnaissance plutôt que mémoire | Le placeholder liste ce qui est cherchant (« Titre, album, artiste, radio… ») ; compteurs visibles avant de cliquer |
+| 7 | Flexibilité et efficacité | Entrée valide, autofocus sur le champ, filtres combinables (catégorie × tri × format) |
+| 8 | Esthétique et minimalisme | Barre compacte (pas de hero géant, pas de titre redondant) ; seuls les groupes non vides ; « Voir plus » garde la page courte |
+| 9 | Aider à reconnaître et corriger les erreurs | L'état vide suggère un autre mot-clé ou une autre source |
+| 10 | Aide et documentation | Placeholder + aria-labels ; ce document |
+
+### Questionnaire SUS (10 questions, échelle 1–5)
+
+Posé à de vrais utilisateurs après une session. Score = (Σ impairs−1 + Σ 5−pairs) × 2,5, sur /100 ; ≥ 68 = au-dessus de la moyenne.
+
+1. J'utiliserais Auris fréquemment.
+2. L'application est inutilement complexe. (R)
+3. L'application était facile à utiliser.
+4. J'aurais besoin d'aide pour l'utiliser. (R)
+5. Les fonctions sont bien intégrées.
+6. Il y avait trop d'incohérences. (R)
+7. La plupart des gens apprendraient rapidement.
+8. L'application était lourde à utiliser. (R)
+9. Je me suis senti confiant en l'utilisant.
+10. J'ai dû apprendre beaucoup de choses avant de l'utiliser. (R)
+
+Score pour #477 : **en attente de vrais utilisateurs** — à remplir après les
+premières sessions ; la PR est validée sur heuristiques + e2e + visual diff.

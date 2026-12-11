@@ -254,6 +254,28 @@ function resetBrowseMock() {
   Object.assign(BROWSE_MOCK, JSON.parse(JSON.stringify(BROWSE_MOCK_INIT)));
 }
 
+// #477 : résultats de recherche « bibliothèque » (titres/albums/artistes/playlists/radios)
+// filtrés par q comme le backend, pour tester chips/tri/filtres de la page Recherche v2.
+// Les pistes ont source_id "local" : le filtre ?source= les exclut sauf pour "local".
+const SEARCH_TRACKS_MOCK = [
+  { id: "s1", title: "Nothing Else Matters", artist: "Metallica", album: "Metallica (Black Album)", album_artist: "Metallica", duration_secs: 367, track_number: 3, disc_number: 1, year: 1991, genre: "Metal", uri: "auris://local/s1", source_id: "local", format: { kind: "flac", sample_rate: 44100, bits: 24, channels: 2 }, size_bytes: null, has_cover: false },
+  { id: "s2", title: "Enter Sandman", artist: "Metallica", album: "Metallica (Black Album)", album_artist: "Metallica", duration_secs: 332, track_number: 1, disc_number: 1, year: 1991, genre: "Metal", uri: "auris://local/s2", source_id: "local", format: { kind: "mp3", sample_rate: 44100, bits: 16, channels: 2 }, size_bytes: null, has_cover: false },
+];
+const SEARCH_ALBUMS_MOCK = [
+  { id: "sa1", title: "Ride The Lightning", artist: "Metallica", year: 1984, cover_track_id: "s2", track_count: 8, duration_secs: 2600 },
+  { id: "sa2", title: "Master of Puppets", artist: "Metallica", year: 1986, cover_track_id: "s1", track_count: 9, duration_secs: 2900 },
+];
+const SEARCH_ARTISTS_MOCK = [
+  { id: "sar1", name: "Metallica", album_count: 8 },
+  { id: "sar2", name: "Metallica Tribute Band", album_count: 1 },
+];
+const SEARCH_PLAYLISTS_MOCK = [
+  { id: "spl1", name: "Metallica live 1991", track_ids: ["s1", "s2"], created_at: 1_700_000_000 },
+];
+const SEARCH_RADIOS_MOCK = [
+  { id: "sr1", name: "Metallica Radio", url: "http://stream.example/metallica", origin: "builtin" },
+];
+
 // #186 : résultats de recherche « Sources externes » (filtrés par q et source comme le backend)
 const SEARCH_SOURCES_MOCK = [
   { name: "Metallica - Ride The Lightning (Album) (1984) [FLAC] — Metallica", uri: "src://mock-archive/Metallica - Ride The Lightning (Album) (1984) [FLAC]", is_dir: true, size: null, format: null, is_audio: false },
@@ -400,10 +422,26 @@ async function handleApi(req, res, url) {
   if (req.method === "GET" && path.startsWith("/api/library/search")) {
     const q = (url.searchParams.get("q") ?? "").toLowerCase();
     const src = url.searchParams.get("source") ?? "";
-    let items = SEARCH_SOURCES_MOCK.filter((e) => !q || e.name.toLowerCase().includes(q));
-    if (src) items = items.filter((e) => e.uri.startsWith(`src://${src}/`));
+    const match = (s) => !q || s.toLowerCase().includes(q);
     const empty = { total: 0, items: [] };
-    return send(200, { tracks: empty, albums: empty, artists: empty, playlists: empty, radios: empty, sources: { total: items.length, items } });
+    // ?source= restreint aux résultats de cette source ; la bibliothèque locale
+    // (albums/artistes/playlists/radios) n'y répond que pour source=local.
+    const libOk = !src || src === "local";
+    const tr = libOk ? [...tracks, ...SEARCH_TRACKS_MOCK].filter((t) => match(t.title) || match(t.artist) || match(t.album)) : [];
+    const al = libOk ? [...albums, ...SEARCH_ALBUMS_MOCK].filter((a) => match(a.title) || match(a.artist)) : [];
+    const ar = libOk ? SEARCH_ARTISTS_MOCK.filter((a) => match(a.name)) : [];
+    const pl = libOk ? SEARCH_PLAYLISTS_MOCK.filter((p) => match(p.name)) : [];
+    const ra = libOk ? SEARCH_RADIOS_MOCK.filter((r) => match(r.name)) : [];
+    let items = SEARCH_SOURCES_MOCK.filter((e) => match(e.name));
+    if (src) items = items.filter((e) => e.uri.startsWith(`src://${src}/`));
+    return send(200, {
+      tracks: { total: tr.length, items: tr },
+      albums: { total: al.length, items: al },
+      artists: { total: ar.length, items: ar },
+      playlists: { total: pl.length, items: pl },
+      radios: { total: ra.length, items: ra },
+      sources: { total: items.length, items },
+    });
   }
   if (req.method === "GET" && path.startsWith("/api/library/facets")) return send(200, { genres: [], decades: [] });
   if (req.method === "GET" && path.startsWith("/api/library/tracks/page")) return send(200, { total: tracks.length, items: tracks });

@@ -100,6 +100,27 @@ const SCENARIOS = {
     await page.locator(".seg-btn", { hasText: "YouTube (yt-dlp)" }).click();
     await page.waitForTimeout(400);
   },
+  // #477 (PR #488) — page Recherche v2 : barre compacte + chips de catégories
+  // avec compteurs + filtres/tri. Sur main (avant) : h1 + grand hero. Le wait
+  // sur `.content h2` fonctionne avec l'ancien et le nouveau mock.
+  477: async (page) => {
+    await post("/api/__test/reset");
+    await post("/api/__test/mock-sources", {
+      sources: [
+        { id: "mock-local", name: "Ma musique (PC)", enabled: true, kind: "local" },
+        { id: "mock-archive", name: "archive.org", enabled: true, kind: "http" },
+        { id: "mock-qobuz", name: "Qobuz", enabled: true, kind: "qobuz" },
+      ],
+      health: {},
+    });
+    await page.goto(BASE + "/", { waitUntil: "networkidle" });
+    await page.locator(".nav-item", { hasText: "Recherche" }).first().click();
+    const hero = page.locator(".search-hero input");
+    await hero.fill("metallica");
+    await hero.press("Enter");
+    await page.locator(".content h2").first().waitFor({ state: "visible", timeout: 10000 });
+    await page.waitForTimeout(600);
+  },
 };
 
 const server = spawn(process.execPath, [fileURLToPath(new URL("./mock-server.mjs", import.meta.url))], {

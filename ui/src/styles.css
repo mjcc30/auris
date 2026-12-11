@@ -241,19 +241,20 @@ label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-w
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 16px; }
 .card {
   position: relative;
-  background: var(--surface);
+  background: transparent; /* #477 : tuile transparente au repos, façon Nova */
   border-radius: var(--radius-lg);
-  padding: 12px;
+  padding: 8px 8px 12px; /* #477 : pochette insérée dans la carte (façon Nova), infos en dessous */
+  overflow: hidden;
   cursor: pointer;
   transition: transform var(--dur-med) var(--ease), box-shadow var(--dur-med) var(--ease), background var(--dur-fast) var(--ease);
 }
 .card-menu {
-  position: absolute; top: 16px; right: 16px;
+  position: absolute; top: 8px; right: 8px;
   background: rgba(0, 0, 0, 0.55); border-radius: 8px;
   opacity: 0; transition: opacity var(--dur-fast) var(--ease);
 }
 .card:hover .card-menu, .card-menu:focus-visible { opacity: 1; }
-.card:hover { transform: scale(1.02); box-shadow: var(--shadow-card); background: var(--surface-high); }
+.card:hover { background: var(--row-hover); } /* #477 : survol = fond subtil uniquement (Nova), la carte ne scale plus */
 .card:active { transform: scale(0.99); }
 .card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* #430 : tuile « Parcourir » façon Nova — grande icône blanche sur --surface-high */
@@ -275,7 +276,7 @@ label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-w
 /* Cœur de favori (#68) — en surimpression de la pochette ou en ligne (tableaux/h1). */
 .fav-heart {
   display: inline-flex; align-items: center; justify-content: center;
-  width: 28px; height: 28px; padding: 0;
+  width: 24px; height: 24px; padding: 0;
   border: 0; border-radius: 50%;
   background: rgba(0, 0, 0, 0.55); color: #fff;
   cursor: pointer; opacity: 0.85;
@@ -283,10 +284,20 @@ label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-w
 }
 .fav-heart:hover { transform: scale(1.12); opacity: 1; }
 .fav-heart.on { color: var(--accent-ink); opacity: 1; }
-.cover .fav-heart { position: absolute; top: 6px; right: 6px; }
-.cover .pin-btn { position: absolute; top: 6px; left: 6px; }
+.cover .fav-heart { position: absolute; top: 8px; right: 8px; }
+.cover .pin-btn { position: absolute; top: 8px; left: 8px; }
 /* Badge format/qualité sur les tuiles audio (#168) */
 .cover .fmt-badge { position: absolute; left: 6px; bottom: 6px; background: rgba(0, 0, 0, 0.55); color: #fff; }
+/* #477 : card façon Nova — pochette insérée avec ses propres coins arrondis (plus de bloc à fleur) */
+.card .cover { border-radius: var(--radius-sm); box-shadow: none; }
+/* #477 : cœur/épingle sur la pochette révélés au survol comme Nova, toujours visibles si actifs */
+.card .cover .fav-heart, .card .cover .pin-btn { opacity: 0; }
+.card:hover .cover .fav-heart, .card:focus-within .cover .fav-heart,
+.card:hover .cover .pin-btn, .card:focus-within .cover .pin-btn,
+.card .cover .fav-heart:focus-visible, .card .cover .pin-btn:focus-visible,
+.card .cover .fav-heart.on, .card .cover .pin-btn.on { opacity: 1; }
+.card.round { padding: 12px; overflow: visible; }
+.card.round .cover { border-radius: 50%; box-shadow: var(--shadow-cover); }
 .browse-row .fmt-badge { margin-right: 8px; vertical-align: middle; }
 h1 .fav-heart { vertical-align: middle; margin-left: 6px; }
 h1 .pin-btn { vertical-align: middle; margin-left: 6px; background: transparent; }
@@ -302,7 +313,21 @@ h1 .pin-btn { vertical-align: middle; margin-left: 6px; background: transparent;
 .rail .card .cover { min-width: 0; }
 .card.round .cover { border-radius: 50%; }
 .card .cover img { transition: transform var(--dur-med) var(--ease); }
-.rail .card:hover .cover img { transform: scale(1.05); }
+/* #477 : zoom de la pochette au survol de la carte (façon Nova) */
+.card:not(.src-tile):hover .cover img { transform: scale(1.05); }
+/* #477 : bouton lecture rond en surimpression de la pochette au survol — glissé + fondu.
+   Pur CSS (::after, pointer-events none) : le clic reste porté par la carte. */
+.card:not(.src-tile):not(.qa-add):not(.round) .cover::after {
+  content: ""; position: absolute; right: 10px; bottom: 10px;
+  width: 36px; height: 36px; border-radius: 50%;
+  background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M8 5v14l11-7z' fill='%23121212'/%3E%3C/svg%3E") center / 18px 18px no-repeat;
+  box-shadow: var(--shadow-card);
+  opacity: 0; transform: translateY(8px);
+  transition: opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+  pointer-events: none;
+}
+.card:not(.src-tile):not(.qa-add):not(.round):hover .cover::after,
+.card:not(.src-tile):not(.qa-add):not(.round):focus-within .cover::after { opacity: 1; transform: translateY(0); }
 
 /* #459 : carte source façon Nova — carte transparente, cover pleine largeur à fleur,
    sans ombre imbriquée (plus d'effet « div dans une div » au survol). */
@@ -1171,10 +1196,30 @@ tr.link:hover { background: var(--hover, rgba(255,255,255,0.06)); }
 
 /* ---------- Page Recherche dédiée (#429) ---------- */
 
-.search-hero { display: flex; align-items: center; gap: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 10px 14px; margin: 6px 0 14px; }
+.search-hero { display: flex; align-items: center; gap: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 6px 10px; margin: 4px 0 10px; }
 .search-hero:focus-within { border-color: var(--accent); }
-.search-hero input { flex: 1; min-width: 0; background: none; border: 0; outline: none; color: var(--text); font-size: 20px; }
+.search-hero input, .search-hero input:focus, .search-hero input:focus-visible {
+  flex: 1; min-width: 0; background: none; border: 0; outline: none; color: var(--text); font-size: 15px;
+}
+/* #477 : pas de double bordure — le focus se lit déjà sur le conteneur (:focus-within) */
+.search-hero input:focus-visible { outline: none; }
+.search-hero input::placeholder { color: var(--text-dim); }
+.search-hero .btn-icon { width: 32px; padding: 0; justify-content: center; flex-shrink: 0; }
 .more-row { margin: 8px 0 18px; }
+
+/* Recherche v2 (#477) : chips de catégories avec compteurs + filtres + tri */
+.cat-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 10px; }
+.cat-chips .chip-btn { font-size: 13px; padding: 4px 12px; }
+.search-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0 0 12px; }
+.filter-label { flex-direction: row; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; white-space: nowrap; }
+.search-filters select {
+  background: var(--surface-high); color: var(--text);
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  padding: 5px 8px; font: inherit; font-size: 13px; cursor: pointer;
+}
+.search-filters select:hover { border-color: var(--accent); }
+.search-filters select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.result-count { margin-left: auto; font-size: 13px; color: var(--text-dim); }
 
 
 /* ---------- Bottom tab bar façon Nova (#428) ---------- */

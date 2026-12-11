@@ -25,6 +25,16 @@ test.describe("Page Recherche dédiée (#429)", () => {
     await expect(hero).toBeVisible();
     await expect(hero).toHaveAttribute("aria-label", "Rechercher");
     await expect(page.locator('.search-hero button[title="Recherche aléatoire"]')).toBeVisible();
+    // #477 : plus d'icône loupe en tête de barre ; le bouton « Rechercher » est icône seule
+    await expect(page.locator(".search-hero > svg")).toHaveCount(0);
+    const submit = page.locator('.search-hero button[aria-label="Rechercher"]');
+    await expect(submit.locator("svg")).toBeVisible();
+    await expect(submit).toHaveText("");
+    // #477 : pas de double bordure au focus — l'input n'a ni outline ni border
+    // (le focus se lit sur le conteneur via :focus-within)
+    await hero.click();
+    await expect.poll(() => hero.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe("none");
+    await expect.poll(() => hero.evaluate((el) => getComputedStyle(el).borderWidth)).toBe("0px");
 
     // chips : toutes + 3 actives (la désactivée est masquée)
     const chips = page.locator(".chips .chip-btn");
@@ -32,7 +42,7 @@ test.describe("Page Recherche dédiée (#429)", () => {
     await expect(chips.nth(0)).toHaveText("Toutes les sources");
 
     await hero.fill("metallica");
-    await hero.press("Enter");
+    await submit.click(); // le bouton-icône lance la recherche (Entrée testée dans le test 2)
     await expect(page.locator(".content h2", { hasText: "Sources externes (2)" })).toBeVisible();
     await expect(page.locator("tr.link", { hasText: "Ride The Lightning (Album)" })).toHaveCount(1);
   });
@@ -54,7 +64,63 @@ test.describe("Page Recherche dédiée (#429)", () => {
     await page.locator('.search-hero button[title="Recherche aléatoire"]').click();
     const hero = page.locator(".search-hero input");
     await expect(hero).not.toHaveValue("");
-    // mock : seul le groupe « sources » répond -> requête de piste locale = état vide explicite
-    await expect(page.locator(".content .empty-state .empty-title")).toContainText("Aucun résultat");
+    // mock enrichi (#477) : la piste locale tirée au sort est retrouvée -> groupe Titres
+    await expect(page.locator(".content h2", { hasText: "Titres (1)" })).toBeVisible();
+    await expect(page.locator(".content table.tracks tbody tr")).toHaveCount(1);
+  });
+
+  test("chips de catégories avec compteurs + filtre par catégorie (#477)", async ({ page }) => {
+    await page.locator(".nav-item", { hasText: "Recherche" }).click();
+    const hero = page.locator(".search-hero input");
+    await hero.fill("metallica");
+    await hero.press("Enter");
+
+    const cats = page.locator(".cat-chips .chip-btn");
+    await expect(cats).toHaveCount(7); // Tous + 6 groupes non vides
+    await expect(cats.nth(0)).toHaveText("Tous (10)");
+    await expect(cats.nth(1)).toHaveText("Titres (2)");
+    await expect(page.locator(".result-count")).toHaveText("10 résultats pour « metallica »");
+
+    await cats.nth(2).click(); // Albums
+    await expect(cats.nth(2)).toHaveClass(/active/);
+    await expect(page.locator(".content h2", { hasText: "Albums (2)" })).toBeVisible();
+    await expect(page.locator(".content h2", { hasText: "Titres" })).toHaveCount(0);
+    await expect(page.locator(".result-count")).toHaveText("2 résultats pour « metallica »");
+  });
+
+  test("tri des résultats : pertinence (ordre backend), Titre A→Z, Durée (#477)", async ({ page }) => {
+    await page.locator(".nav-item", { hasText: "Recherche" }).click();
+    const hero = page.locator(".search-hero input");
+    await hero.fill("metallica");
+    await hero.press("Enter");
+    await page.locator(".cat-chips .chip-btn", { hasText: "Titres (2)" }).click();
+
+    const rows = page.locator(".content table.tracks tbody tr");
+    await expect(rows).toHaveCount(2);
+    const title = (i: number) => rows.nth(i).locator("td").nth(1);
+    // pertinence = ordre renvoyé par le backend (mock : Nothing Else Matters d'abord)
+    await expect(title(0)).toHaveText("Nothing Else Matters");
+
+    await page.locator(".sort-select").selectOption("titre");
+    await expect(title(0)).toHaveText("Enter Sandman");
+
+    await page.locator(".sort-select").selectOption("duree");
+    await expect(title(0)).toHaveText("Nothing Else Matters"); // 367s > 332s
+  });
+
+  test("filtre de format sur les titres + compteur au singulier (#477)", async ({ page }) => {
+    await page.locator(".nav-item", { hasText: "Recherche" }).click();
+    const hero = page.locator(".search-hero input");
+    await hero.fill("metallica");
+    await hero.press("Enter");
+    await page.locator(".cat-chips .chip-btn", { hasText: "Titres (2)" }).click();
+
+    const fmt = page.locator(".format-select");
+    await expect(fmt).toBeVisible();
+    await expect(fmt.locator("option")).toHaveCount(3); // Tous les formats + flac + mp3
+    await fmt.selectOption("mp3");
+    await expect(page.locator(".content table.tracks tbody tr")).toHaveCount(1);
+    await expect(page.locator(".content table.tracks tbody tr td").nth(1)).toHaveText("Enter Sandman");
+    await expect(page.locator(".result-count")).toHaveText("1 résultat pour « metallica »");
   });
 });

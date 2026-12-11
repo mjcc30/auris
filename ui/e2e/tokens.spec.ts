@@ -1,7 +1,8 @@
 import { expect, test } from "@playwright/test";
 
 // #433 — régression des tailles en style calculé (navigateur réel) :
-// cartes 16px, pochettes 24px, icon-btn 44px, .btn min-height 56px en < 880px.
+// cartes 16px, pochettes insérées façon Nova (#477, radius 8px, padding carte 8px),
+// icon-btn 44px, .btn min-height 56px en < 880px.
 
 test.describe("design tokens #433 (computed style)", () => {
 
@@ -11,15 +12,28 @@ test.describe("design tokens #433 (computed style)", () => {
     await page.goto("/");
   });
 
-  test("desktop 1100px : carte 16px, pochette 24px, icon-btn 44px", async ({ page }) => {
+  test("desktop 1100px : carte 16px, pochette insérée façon Nova (#477), icon-btn 44px", async ({ page }) => {
 
     await page.setViewportSize({ width: 1100, height: 800 });
     await page.reload();
-    const card = page.locator(".card").first();
+    const card = page.locator(".card:not(.src-tile):not(.qa-add):not(.round)").filter({ has: page.locator(".cover .fav-heart") }).first();
     await expect(card).toBeVisible();
     expect(await card.evaluate((el) => getComputedStyle(el).borderTopLeftRadius)).toBe("16px");
-    const cover = page.locator(".card:not(.src-tile) .cover").first();
-    expect(await cover.evaluate((el) => getComputedStyle(el).borderTopLeftRadius)).toBe("24px");
+    const cover = card.locator(".cover").first();
+    // #477 : pochette insérée dans la card (radius 8px propre), padding carte 8px de chaque côté
+    expect(await cover.evaluate((el) => getComputedStyle(el).borderTopLeftRadius)).toBe("8px");
+    const cardW = await card.evaluate((el) => el.clientWidth); // inclut le padding (pas la bordure)
+    const coverW = await cover.evaluate((el) => el.clientWidth);
+    expect(coverW).toBe(cardW - 16);
+    // #477 : tuile transparente au repos (façon Nova)
+    await expect(card).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    // #477 : cœur et bouton lecture (::after de la cover) cachés au repos, révélés au survol
+    const heart = cover.locator(".fav-heart").first();
+    await expect(heart).toHaveCSS("opacity", "0");
+    await expect.poll(async () => cover.evaluate((el) => getComputedStyle(el, "::after").opacity)).toBe("0");
+    await card.hover();
+    await expect(heart).toHaveCSS("opacity", "1");
+    await expect.poll(async () => cover.evaluate((el) => getComputedStyle(el, "::after").opacity)).toBe("1");
     const iconBtn = page.locator("table.tracks .q-actions .icon-btn").first();
     await page.locator(".nav-item", { hasText: "File d'attente" }).click();
     await expect(iconBtn).toBeVisible();
