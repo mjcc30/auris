@@ -6,6 +6,14 @@ session). Thus, even if the session is lost (compaction, crash, new
 session opened elsewhere), the project state is recovered with `git pull` + this
 file — without relying on the agent's memory.
 
+## 2026-12-11 (soir 5) — PR !476 ouverte (#473+#474 fusionnées), CI 20/20 verte
+
+- **PR !476** `fix/ui/search-topbar-icon-473-474` (faadd25) : #473 topbar = icône loupe seule (clic déploie, focus auto, Échap replie, repli au changement de vue), visible seulement library / browse-avec-source ; Réglages a son propre champ `.settings-search` (prop `onSearchQ` ajouté à SettingsView) ; #474 vue Recherche allégée (h1 sans icône, bouton hero sans loupe, plus de topbar-search). Captures avant/après : branche `audit/pr473-474-captures` (`audit/pr473-474/pr473-{before,after}-*.png`). Tests : 3 nouveaux e2e rouges->verts + 4 specs adaptées (clic icône avant fill : search.spec ×3, shortcuts.spec ×1 ; settings-advanced.spec inchangé, même placeholder). Gates : tsc, vitest 185/185, mock-routes, i18n (0 clé neuve), e2e 77+76. CI head 20/20 GREEN. Kanban #473/#474 = review. **Attente validation captures mjcc30 avant merge (gate ui/)**.
+- #472 mergée (e700d58, actions node24) — main CI 21/21 verte.
+- Gotcha e2e : le mock sert `ui/dist` → `npm run build` dans wt-audit AVANT de lancer playwright, sinon les tests tournent sur un vieux bundle (tests "verts" sur du stale = faux positifs).
+- Restent ouverts : #467 (tuile racine Parcourir), #468 (double bordure + scrollbar dorée), #469 (grilles), #475 (breadcrumb « Toutes les sources »).
+- Session Volumio connectée, Nova intact.
+
 ## 2026-12-11 (soir 4) — issues #473/#474/#475 ouvertes (recherche topbar, vue Recherche, breadcrumb)
 
 - 3 nouvelles issues UX préparées avec captures mock (branche `audit/issues-search-captures`, dossier `audit/issues/`) : **#473** topbar — 2 icônes loupe dans `.topbar-search` + visible partout → icône seule, clic déploie la barre, visible seulement view library / browse(source) ; **#474** vue Recherche — topbar search redondante + « Recherche » ×5 + double icône dans le hero ; **#475** breadcrumb — retirer le texte « Toutes les sources » après l'icône home (crumb racine = icône seule, title tooltip gardé). Kanban backlog. Code : `App.tsx` ~742, `views/Search.tsx` ~93-101, `breadcrumb.ts` + `Browse.tsx` ~208-235.
