@@ -1354,9 +1354,11 @@ tr.link:hover { background: var(--hover, rgba(255,255,255,0.06)); }
 
   .controls .play { width: 36px; height: 36px; }
 
-  /* #378 : libellés de temps du seek dans le viewport (jamais tronqués à droite) */
-  .seek { max-width: none; min-width: 0; overflow: hidden; }
-  .seek span { min-width: 0; padding: 0 2px; font-size: 10px; }
+  /* #470 : à 412px la rangée seek tient dans le viewport — les libellés de temps
+     restent entiers (nowrap, non rognés) et c'est la barre qui rétrécit (#378). */
+  .seek { max-width: none; min-width: 0; overflow: visible; gap: 4px; }
+  .seek span { flex: 0 0 auto; min-width: 0; padding: 0 2px; font-size: 10px; white-space: nowrap; }
+  .seek input[type="range"] { flex: 1 1 auto; min-width: 0; }
 
 }
 
