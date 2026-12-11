@@ -166,9 +166,15 @@ jobs:
           cache-dependency-path: ui/package-lock.json
       - run: npm ci --prefix ui
       - run: npm run build --prefix ui
-      - run: python3 tools/bundle-budget.py --dir ui/dist   # #177 : budget 1er écran
+      - run: mkdir -p ui/uxdx-artifacts
+      - run: python3 tools/bundle-budget.py --dir ui/dist --json ui/uxdx-artifacts/bundle.json   # #177 budget + #479 scoring
       - run: npm test --prefix ui -- --run --passWithNoTests
       - run: npm run test:coverage --prefix ui
+      - uses: actions/upload-artifact@v6
+        with:
+          name: coverage-summary   # #479 : entrée "coverage" du scoring UX/UI/DX
+          path: ui/coverage
+          if-no-files-found: ignore
 
   e2e:
     needs: [detect]
@@ -190,6 +196,84 @@ jobs:
       - name: tests e2e (backend mock)
         run: npm run test:e2e
         working-directory: ui
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: uxdx-artifacts   # #479 : axe/console/labels/perf/overflow (e2e/uxdx.spec.ts)
+          path: ui/uxdx-artifacts
+          if-no-files-found: ignore
+
+  uxdx-score:
+    needs: [detect, ui, e2e]
+    if: needs.detect.outputs.ui == 'true'
+    name: UX/UI/DX score (ratchet, #479)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write        # commit de tools/uxdx-history.jsonl sur main
+      pull-requests: write   # commentaire PR avec le score
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v6
+        with:
+          name: uxdx-artifacts
+          path: ui/uxdx-artifacts
+      - uses: actions/download-artifact@v6
+        with:
+          name: coverage-summary
+          path: ui/coverage
+      - name: tests unitaires du scorer
+        run: python3 -m unittest discover -s tools -p 'test_*.py'
+      - name: entrées locales (i18n, commentaires EN, coverage, bundle)
+        run: |
+          mkdir -p ui/uxdx-artifacts
+          python3 tools/i18n-audit.py > /dev/null 2>&1 && echo '{"ok": true}' > ui/uxdx-artifacts/i18n.json || echo '{"ok": false}' > ui/uxdx-artifacts/i18n.json
+          python3 tools/lint-comments-en.py > /dev/null 2>&1 && echo '{"ok": true}' > ui/uxdx-artifacts/comments-en.json || echo '{"ok": false}' > ui/uxdx-artifacts/comments-en.json
+          cp ui/coverage/coverage-summary.json ui/uxdx-artifacts/coverage.json
+          python3 tools/bundle-budget.py --dir ui/dist --json ui/uxdx-artifacts/bundle.json
+      - name: score + ratchet (ne bloque pas le commentaire PR)
+        continue-on-error: true
+        run: |
+          rm -f .uxdx-regression
+          HIST=()
+          if [ "$GITHUB_EVENT_NAME" = "push" ] && [ "$GITHUB_REF" = "refs/heads/main" ] \
+             && ! git log -1 --format=%s | grep -q "docs(uxdx)"; then
+            HIST=(--history tools/uxdx-history.jsonl)
+          fi
+          python3 tools/uxdx_score.py --artifacts ui/uxdx-artifacts --dist ui/dist \
+            --views-dir ui/src/views --specs-dir ui/e2e \
+            --baseline tools/uxdx-baseline.json --report uxdx-report.md \
+            --marker .uxdx-regression \
+            --ref "$GITHUB_SHA" ${HIST[@]+"${HIST[@]}"}
+      - name: commentaire PR avec le score
+        if: always() && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh pr comment ${{ github.event.pull_request.number }} --body-file uxdx-report.md
+      - name: gate ratchet (échoue le job si régression)
+        if: always()
+        run: |
+          if [ -f .uxdx-regression ]; then
+            echo "uxdx-score: régression vs baseline :"; cat .uxdx-regression; exit 1
+          fi
+      - name: commit de l'historique (push sur main uniquement)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add tools/uxdx-history.jsonl
+          if ! git diff --cached --quiet; then
+            git commit -m "docs(uxdx): score ${GITHUB_SHA:0:7}"
+            git push
+          fi
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: uxdx-report
+          path: uxdx-report.md
+          if-no-files-found: warn
 
   storybook:
     needs: [detect]

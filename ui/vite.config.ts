@@ -10,10 +10,12 @@ export default defineConfig({
       provider: "v8",
       include: ["src/**/*.{ts,tsx}"],
       exclude: ["src/**/*.test.{ts,tsx}", "src/main.tsx"],
-      reporter: ["text", "lcov"],
-      // seuils planchers (gate CI) : la logique pure testée est couverte, les
-      // composants (App.tsx, components/, views/) restent à couvrir -> à relever
-      thresholds: { statements: 3, branches: 3, functions: 2, lines: 3 },
+      // json-summary alimente le scoring UX/UI/DX (#479, tools/uxdx_score.py)
+      reporter: ["text", "lcov", "json-summary"],
+      // seuils planchers (ratchet coverage, #479) : relevés au niveau réel mesuré
+      // (10,3/10,9/5,8/11,5 %) avec une petite marge anti-flaky -> à monter
+      // progressivement. Le score précis est ratcheté par tools/uxdx-baseline.json.
+      thresholds: { statements: 10, branches: 10, functions: 5, lines: 10 },
     },
   },
   build: {

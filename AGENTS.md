@@ -61,6 +61,10 @@ python3 tools/i18n-audit.py                             # every t("...") key mus
    exercised with Playwright (e2e) **before pushing**, every PR with visual
    changes embeds screenshots for review, and a deployable PR preview is
    provided when feasible.
+7. **Front quality is ratcheted** (#479): the `uxdx-score` CI job computes a
+   0-100 UX/UI/DX score (formula + inputs in `docs/en/UXDX-SCORE.md`) and
+   fails if it drops below `tools/uxdx-baseline.json`. After an accepted
+   change, refresh with `python3 tools/uxdx_score.py --write`.
 
 ## Known gotchas (do not fall into them again)
 
