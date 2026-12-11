@@ -6,6 +6,21 @@ session). Thus, even if the session is lost (compaction, crash, new
 session opened elsewhere), the project state is recovered with `git pull` + this
 file — without relying on the agent's memory.
 
+## 2026-12-11 (soir 6) — main = `3416967` (!476 mergée par mjcc30), roadmap UX/UI/DX 100 % self-hosted : issues #477-#482 ouvertes
+
+- **!476 mergée** (squash `3416967`, 10:20 UTC) par mjcc30 après validation des captures : #473/#474 fermées, kanban done. Topbar = icône loupe seule, vue Recherche allégée.
+- Décision mjcc30 : **100 % self-hosted, zéro SaaS payant** pour scoring + review front. 6 issues ouvertes (kanban backlog) :
+  - **#477** page Recherche v2 — barre compacte, chips catégories avec compteurs, filtres, tri, compteur de résultats (base = !476 mergée ; inspiration 1337x)
+  - **#478** visual diff chiffré self-hosted dans `pr-screenshots.yml` — pixelmatch+pngjs en devDeps ui, `ui/e2e/visual-diff.mjs`, % pixels modifiés par vue en commentaire PR auto (seuil ~0,5 %)
+  - **#479** scoring UX/UI/DX 0–100 = 0,4·UX + 0,3·UI + 0,3·DX via `tools/uxdx_score.py` (stdlib + tests), ratchet `tools/uxdx-baseline.json` (tolérance 0, pattern mutants/comments-EN), historique `tools/uxdx-history.jsonl`, job CI `uxdx-score`, coverage front en ratchet séparé via thresholds vitest
+  - **#480** preview PR self-hosted : GitHub Pages `/pr/<n>/` (ui/dist buildé), commentaire PR avec URL, cleanup à la fermeture ; annotation d'abord manuelle (2 URLs côte à côte), widget self-hosted ensuite
+  - **#481** Storybook : 1 story min par composant (~17 composants, 11 stories today) + états + `test-storybook --coverage` + axe JSON par story en artifacts CI
+  - **#482** docs DoD PR UI (`docs/fr/UI-DOD.md`) : checklist heuristique Nielsen par vue + SUS — couche humaine, JAMAIS scorée en CI
+- Constats mesurés (base du scoring) : coverage vitest réel **10,27 % stmts / 10,88 % branch / 5,83 % funcs / 11,5 % lines** (src 25,7/33,9/16,5/27,9), seuils à 3/3/2/3 ; `a11y.spec.ts` axe binaire (violations dans le message expect, pas d'artifact JSON) ; aucun test perf LCP/INP ni console-error dans les e2e ; `pr-screenshots` = captures sans diff pixel ; 44 specs e2e, viewport fixe 1600×900 (mobile en override manuel).
+- Recherche web 2026 : Chromatic (SaaS, review approve/reject) / Argos (self-hostable) = le standard payant ; gratuit = Playwright `toHaveScreenshot` + pixelmatch. Pas de produit "score UX composite" standard → le nôtre est sur mesure (Lighthouse CI + axe + coverage + bundle comme briques). Preview annotée : Vercel Comments/Netlify Drawer (SaaS), Campfire/Pastel/MarkUp.io/Huddlekit (Huddlekit seul passe derrière OAuth).
+- Restent ouverts : #467 #468 #469 #475 (UX) + #477-#482 (roadmap self-hosted) + backlog features (#403 #290 #220 #219 #163 #83 #34 #28 #25 #24).
+- Session Volumio connectée, Nova intact.
+
 ## 2026-12-11 (soir 5) — PR !476 ouverte (#473+#474 fusionnées), CI 20/20 verte
 
 - **PR !476** `fix/ui/search-topbar-icon-473-474` (faadd25) : #473 topbar = icône loupe seule (clic déploie, focus auto, Échap replie, repli au changement de vue), visible seulement library / browse-avec-source ; Réglages a son propre champ `.settings-search` (prop `onSearchQ` ajouté à SettingsView) ; #474 vue Recherche allégée (h1 sans icône, bouton hero sans loupe, plus de topbar-search). Captures avant/après : branche `audit/pr473-474-captures` (`audit/pr473-474/pr473-{before,after}-*.png`). Tests : 3 nouveaux e2e rouges->verts + 4 specs adaptées (clic icône avant fill : search.spec ×3, shortcuts.spec ×1 ; settings-advanced.spec inchangé, même placeholder). Gates : tsc, vitest 185/185, mock-routes, i18n (0 clé neuve), e2e 77+76. CI head 20/20 GREEN. Kanban #473/#474 = review. **Attente validation captures mjcc30 avant merge (gate ui/)**.
