@@ -26,6 +26,8 @@ Artifacts (dir given by --artifacts, default ui/uxdx-artifacts):
   bundle.json       {"first_screen_gzip_bytes":int}
   coverage.json     {"statements":pct,"branches":pct,"functions":pct,"lines":pct}
                     (vitest coverage-summary.json "total" shape also accepted)
+  storybook-coverage.json  optional nyc json-summary of the storybook
+                    test-runner coverage (--coverage); blended with coverage.json
   i18n.json         {"ok":bool}
   comments-en.json  {"ok":bool}
 
@@ -173,16 +175,34 @@ def _pct(x) -> float:
     return float(x)
 
 
-def score_coverage(data):
-    if data is None:
+def _coverage_mean(src) -> float:
+    # accept flat {"statements": pct, ...} and {"total": {...}} shapes
+    # (vitest coverage-summary.json and nyc json-summary both work)
+    total = src.get("total", src)
+    return (_pct(total["statements"]) + _pct(total["branches"])
+            + _pct(total["functions"]) + _pct(total["lines"])) / 4.0
+
+
+def score_coverage(data, storybook=None):
+    """Mean of statements/branches/functions/lines pct. `data` is the vitest
+    coverage; `storybook` is the optional nyc json-summary produced by the
+    storybook test-runner (--coverage). When both are present the entry score
+    is the mean of the two sources (unit tests + interaction tests); a missing
+    or malformed source is skipped, and the entry is "missing" only when no
+    source is usable."""
+    parts = []
+    for label, src in (("vitest", data), ("storybook", storybook)):
+        if src is None:
+            continue
+        try:
+            parts.append((label, _coverage_mean(src)))
+        except (KeyError, TypeError, ValueError):
+            continue
+    if not parts:
         return 0.0, True, "no coverage.json"
-    total = data.get("total", data)  # accept raw vitest coverage-summary.json
-    try:
-        s = (_pct(total["statements"]) + _pct(total["branches"])
-             + _pct(total["functions"]) + _pct(total["lines"])) / 4.0
-    except (KeyError, TypeError):
-        return 0.0, True, "coverage.json malformed"
-    return clamp100(s), False, f"stmts/branch/funcs/lines mean = {s:.1f}%"
+    score = sum(s for _, s in parts) / len(parts)
+    detail = " + ".join(f"{label} {s:.1f}%" for label, s in parts)
+    return clamp100(score), False, f"{detail} -> mean {score:.1f}%"
 
 
 def views_coverage(views_dir: Path, specs_dir: Path):
@@ -249,7 +269,8 @@ def compute_inputs(artifacts: Path, dist_dir, views_dir, specs_dir) -> dict:
     s, missing, detail = score_bundle(bundle)
     inputs["bundle"] = {"score": s, "missing": missing, "detail": detail, "category": "ui"}
 
-    s, missing, detail = score_coverage(load_json(artifacts, "coverage.json"))
+    s, missing, detail = score_coverage(load_json(artifacts, "coverage.json"),
+                                        load_json(artifacts, "storybook-coverage.json"))
     inputs["coverage"] = {"score": s, "missing": missing, "detail": detail, "category": "dx"}
     vc, vdetail = views_coverage(views_dir, specs_dir)
     inputs["views-e2e"] = {"score": vc, "missing": vdetail.get("missing", False),

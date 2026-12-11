@@ -6,7 +6,8 @@
 ui/node_modules/
 ui/dist/assets/  # rebuild par la CI ; seul l'index placeholder est commité
 ui/playwright-report/
-ui/uxdx-artifacts/  # artifacts du scoring UX/UI/DX (#479), régénérés en CI
+# artifacts du scoring UX/UI/DX (#479), régénérés en CI
+ui/uxdx-artifacts/
 ui/test-results/
 ui/blob-report/
 
@@ -28,6 +29,11 @@ fuzz/artifacts/
 fuzz/corpus/
 ui/coverage/
 ui/storybook-static/
+# rapports axe par story + resultat JSON test-storybook + artifacts CI (#481)
+ui/storybook-axe/
+ui/.nyc_output/
+ui/sb-results.json
+ui/sb-artifacts/
 
 # mémoire de session : LOCAL UNIQUEMENT (pas de push), backup hors dépôt
 .vibe/memory/

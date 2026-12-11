@@ -24,6 +24,8 @@ const preview: Preview = {
       // WCAG AA : contraste, focus visible, nommage des contrôles (#159, #112)
       config: { rules: [{ id: "color-contrast", enabled: true }] },
       options: {},
+      // #481 : le test-runner échoue sur toute violation axe d'une story
+      test: "error",
     },
   },
   decorators: [

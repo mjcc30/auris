@@ -30,7 +30,8 @@ export function flowStyle(i: number, cur: number, visible = CF_VISIBLE): FlowSty
   const x = d * CF_STEP * (ad > 0 ? 0.92 : 1);
   return {
     transform: `translateX(${x}px) scale(${scale}) rotateY(${d * -28}deg)`,
-    opacity: ad === 0 ? 1 : Math.max(0.25, 1 - ad * 0.18),
+    // #481 : opacity minimale 0.55 pour garder le titre lisible (contraste AA même atténué)
+    opacity: ad === 0 ? 1 : Math.max(0.55, 1 - ad * 0.18),
     zIndex: 100 - ad,
   };
 }

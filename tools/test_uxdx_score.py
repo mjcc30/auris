@@ -138,6 +138,31 @@ class TestScoringMath(unittest.TestCase):
         score, _, _ = uxdx.score_coverage(vitest)
         self.assertAlmostEqual(score, 71.25)
 
+    def test_coverage_blends_storybook_nyc_summary(self):
+        # nyc json-summary shape: {"total": {"lines": {"pct": 90.0}, ...}}
+        vitest = {"statements": 80.0, "branches": 70.0, "functions": 60.0, "lines": 75.0}
+        nyc = {"total": {"statements": {"pct": 100.0}, "branches": {"pct": 90.0}, "functions": {"pct": 80.0}, "lines": {"pct": 85.0}}}
+        score, missing, detail = uxdx.score_coverage(vitest, nyc)
+        self.assertFalse(missing)
+        self.assertAlmostEqual(score, (71.25 + 88.75) / 2.0)
+        self.assertIn("storybook", detail)
+
+    def test_coverage_storybook_only_and_none(self):
+        nyc = {"total": {"statements": {"pct": 100.0}, "branches": {"pct": 100.0}, "functions": {"pct": 100.0}, "lines": {"pct": 100.0}}}
+        score, missing, _ = uxdx.score_coverage(None, nyc)
+        self.assertFalse(missing)
+        self.assertAlmostEqual(score, 100.0)
+        score, missing, _ = uxdx.score_coverage(None, None)
+        self.assertTrue(missing)
+        self.assertEqual(score, 0.0)
+
+    def test_coverage_skips_malformed_storybook(self):
+        vitest = {"statements": 80.0, "branches": 70.0, "functions": 60.0, "lines": 75.0}
+        score, missing, detail = uxdx.score_coverage(vitest, {"total": {"lines": {"pct": 1.0}}})
+        self.assertFalse(missing)
+        self.assertAlmostEqual(score, 71.25)
+        self.assertNotIn("storybook", detail)
+
     def test_views_coverage_scan(self):
         with tempfile.TemporaryDirectory() as td:
             views = Path(td) / "views"; specs = Path(td) / "specs"
