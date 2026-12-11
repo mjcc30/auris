@@ -17,14 +17,14 @@
     },
     {
       "view": "home",
-      "pct": 0.4135,
+      "pct": 0.4137,
       "threshold": 0.5,
       "ok": true,
       "status": "changed"
     },
     {
       "view": "issue-477",
-      "pct": 6.8217,
+      "pct": 6.8211,
       "threshold": 0.5,
       "ok": false,
       "status": "changed"
@@ -38,7 +38,7 @@
     },
     {
       "view": "radios",
-      "pct": 1.6929,
+      "pct": 1.695,
       "threshold": 0.5,
       "ok": false,
       "status": "changed"
