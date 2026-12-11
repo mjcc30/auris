@@ -119,10 +119,13 @@ jobs:
 
       - name: Recréer les tags multi-arch depuis les images suffixées
         run: |
+          img="ghcr.io/${{ github.repository_owner }}/auris"
+          # steps.meta.outputs.tags = refs complètes (img:tag) -> tag nu
           for t in ${{ steps.meta.outputs.tags }}; do
-            echo "manifest: $t <- $t-amd64 + $t-arm64"
+            bare="${t#$img:}"
+            echo "manifest: $img:$bare <- $bare-amd64 + $bare-arm64"
             docker buildx imagetools create \
-              -t "ghcr.io/${{ github.repository_owner }}/auris:${t}" \
-              "ghcr.io/${{ github.repository_owner }}/auris:${t}-amd64" \
-              "ghcr.io/${{ github.repository_owner }}/auris:${t}-arm64"
+              -t "$img:$bare" \
+              "$img:$bare-amd64" \
+              "$img:$bare-arm64"
           done
