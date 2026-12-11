@@ -6,6 +6,13 @@ session). Thus, even if the session is lost (compaction, crash, new
 session opened elsewhere), the project state is recovered with `git pull` + this
 file — without relying on the agent's memory.
 
+## 2026-12-11 (soir 4) — issues #473/#474/#475 ouvertes (recherche topbar, vue Recherche, breadcrumb)
+
+- 3 nouvelles issues UX préparées avec captures mock (branche `audit/issues-search-captures`, dossier `audit/issues/`) : **#473** topbar — 2 icônes loupe dans `.topbar-search` + visible partout → icône seule, clic déploie la barre, visible seulement view library / browse(source) ; **#474** vue Recherche — topbar search redondante + « Recherche » ×5 + double icône dans le hero ; **#475** breadcrumb — retirer le texte « Toutes les sources » après l'icône home (crumb racine = icône seule, title tooltip gardé). Kanban backlog. Code : `App.tsx` ~742, `views/Search.tsx` ~93-101, `breadcrumb.ts` + `Browse.tsx` ~208-235.
+- Gotcha : le dist tracké sur main est STALE par rapport à src (ex. sidebar « Recherche » absent du vieux bundle) — `npm run build` dans wt-audit avant toute capture, vérifier le hash JS servi (curl / | grep assets).
+- PR !472 (actions node24) toujours ouverte, CI 25/25 verte, en attente de merge mjcc30.
+- Session Volumio connectée, Nova intact.
+
 ## 2026-12-11 (soir 3) — main = `46d622e`, #470 livré (!471), PR !472 actions node24 ouverte
 
 - **#470 livré : PR !471 mergée (squash `c60022e`) par mjcc30** — player bar à 412px : `.seek` scrollWidth 182 > clientWidth 166, durée « 3:21 » tronquée ; fix = spans `flex:0 0 auto` nowrap + range `flex:1 1 auto` + `overflow:visible`. Test e2e 412×915 ajouté (rouge avant, vert après). Captures avant/après embarquées via branche `audit/pr470-captures` (`audit/pr470/pr470-{before,after}-playerbar-{pixel6pro,pc,ipad}.png`, URLs raw inline dans la PR). CI du head 20/20 success/skipped, 0 échec ; push main 26/27 (seul le build nix long in_progress, 0 échec). Kanban #470 done, issue fermée. Note : merge arrivé avant la fin de la CI — à éviter (gate AGENTS.md 5), rétrospectivement tout était vert.
