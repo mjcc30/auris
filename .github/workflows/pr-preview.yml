@@ -76,14 +76,11 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
-  deploy:
-    name: déployer le site Pages (doc + previews)
+  build-site:
+    name: assembler le site (doc + previews /pr/<n>/)
     needs: build-preview
-    if: (needs.build-preview.result == 'success' || needs.build-preview.result == 'skipped') && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository)
+    if: needs.build-preview.result == 'success'
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
@@ -91,12 +88,12 @@ jobs:
           python-version: "3.12"
       - run: pip install mkdocs-material mkdocs-static-i18n==1.3.1
       - run: mkdocs build --strict
-      - name: télécharger les artefacts previews des PR ouvertes
+      - name: télécharger les artefacts previews
         uses: actions/download-artifact@v6
         with:
           pattern: pr-preview-
           path: /tmp/previews
-        continue-on-error: true # aucun artefact (ex. premier push) -> dossier vide
+        continue-on-error: true # aucun artefact -> dossier vide
       - name: assembler doc + /pr/<n>/ + index
         env:
           GH_TOKEN: ${{ github.token }}
@@ -104,13 +101,22 @@ jobs:
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site
+
+  deploy:
+    name: déployer le site Pages
+    needs: build-site
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - id: deployment
         uses: actions/deploy-pages@v5
 
   comment:
     name: commenter la PR avec l'URL de preview
     needs: deploy
-    if: needs.deploy.result == 'success' && github.event_name != 'push' && github.event.action != 'closed' && (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository)
+    if: needs.deploy.result == 'success' && github.event_name != 'push' && github.event.action != 'closed'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
