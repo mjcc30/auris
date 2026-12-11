@@ -1,5 +1,18 @@
 // Client API Auris + types miroirs du backend Rust.
 
+import { demoFetch, isDemo } from "./demo";
+
+/** fetch réseau réel, ou réponses rejouées du manifest démo en build VITE_DEMO=1 (#480). */
+export async function http(path: string, init?: RequestInit): Promise<Response> {
+  return isDemo() ? demoFetch(path, init) : fetch(path, init);
+}
+
+/** En mode démo (#480), les URL d'images (utilisées en <img src>, hors fetch)
+ *  pointent vers le PNG placeholder statique __demo__/cover.png. */
+function imgUrl(path: string): string {
+  return isDemo() ? `${import.meta.env.BASE_URL ?? "/"}__demo__/cover.png` : path;
+}
+
 export type AudioFormat = { kind: string; sample_rate?: number; bits?: number; channels?: number };
 
 export interface Track {
@@ -1195,7 +1208,7 @@ async function errMsg(r: Response): Promise<string> {
 }
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
-  const r = await fetch(path, init);
+  const r = await http(path, init);
   if (r.status === 401 && !path.startsWith("/api/auth/")) {
     // token d'accès requis (#97) : l'app affiche l'écran de connexion
     window.dispatchEvent(new CustomEvent("auris:unauthorized"));
@@ -1468,12 +1481,12 @@ export const api = {
   },
   /** Contenu brut d'un pack (édition) — #96. */
   packThemeCss: (id: string) =>
-    fetch(`/api/packs/theme/${encodeURIComponent(id)}`).then((r) => {
+    http(`/api/packs/theme/${encodeURIComponent(id)}`).then((r) => {
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return r.text();
     }),
   packLocaleJson: (id: string) =>
-    fetch(`/api/packs/locale/${encodeURIComponent(id)}`).then((r) => {
+    http(`/api/packs/locale/${encodeURIComponent(id)}`).then((r) => {
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return r.text();
     }),
@@ -1495,7 +1508,7 @@ export const api = {
     }),
   systemStorage: () => req<StorageInfo>("/api/system/storage"),
   systemLogs: async () => {
-    const r = await fetch("/api/system/logs");
+    const r = await http("/api/system/logs");
     if (!r.ok) {
       let msg = `HTTP ${r.status}`;
       try { const j = await r.json(); if (j.error) msg = j.error; } catch { /* garde le status */ }
@@ -1505,12 +1518,12 @@ export const api = {
   },
   systemReset: () => req<unknown>("/api/system/reset", post({ confirm: "RESET" })),
   backup: async (): Promise<Blob> => {
-    const r = await fetch("/api/settings/backup");
+    const r = await http("/api/settings/backup");
     if (!r.ok) throw new Error(await errMsg(r));
     return r.blob();
   },
   restore: async (file: Blob): Promise<BackupRestoreReport> => {
-    const r = await fetch("/api/settings/restore", {
+    const r = await http("/api/settings/restore", {
       method: "POST",
       headers: { "Content-Type": "application/zip" },
       body: file,
@@ -1537,10 +1550,10 @@ export const api = {
   spotifyStatus: () => req<SpotStatus>("/api/spotify/status"),
   spotifyStart: () => req<SpotStatus>("/api/spotify/start", post({})),
   spotifyStop: () => req<SpotStatus>("/api/spotify/stop", post({})),
-  coverUrl: (trackId: string) => `/api/library/cover/${encodeURIComponent(trackId)}`,
-  albumImageUrl: (albumId: string) => `/api/library/album_image/${encodeURIComponent(albumId)}`,
-  artistImageUrl: (artistId: string) => `/api/library/artist_image/${encodeURIComponent(artistId)}`,
-  artistImageByNameUrl: (name: string) => `/api/artist_image/name/${encodeURIComponent(name)}`,
+  coverUrl: (trackId: string) => imgUrl(`/api/library/cover/${encodeURIComponent(trackId)}`),
+  albumImageUrl: (albumId: string) => imgUrl(`/api/library/album_image/${encodeURIComponent(albumId)}`),
+  artistImageUrl: (artistId: string) => imgUrl(`/api/library/artist_image/${encodeURIComponent(artistId)}`),
+  artistImageByNameUrl: (name: string) => imgUrl(`/api/artist_image/name/${encodeURIComponent(name)}`),
   artistInfo: (artistId: string) => req<ArtistInfo>(`/api/library/artist_info/${encodeURIComponent(artistId)}`),
   lyrics: (trackId: string) => req<LyricsResponse>(`/api/lyrics/${encodeURIComponent(trackId)}`),
   trackLyrics: (trackId: string) => req<LyricsResponse>(`/api/track_lyrics/${encodeURIComponent(trackId)}`),

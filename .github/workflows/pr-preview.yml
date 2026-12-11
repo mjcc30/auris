@@ -1,0 +1,147 @@
+name: PR preview (GitHub Pages)
+
+# #480 — preview self-hosted de l'UI par PR, 100 % gratuit (GitHub Pages) :
+# à chaque PR touchant ui/**, build de ui/dist en MODE DÉMO (VITE_DEMO=1,
+# VITE_BASE=/auris/pr/<n>/ — réponses /api/* rejouées depuis un enregistrement
+# du mock e2e, voir ui/e2e/record-mock.mjs + ui/src/demo.ts), artefact
+# `pr-preview-<n>`, puis déploiement du site Pages COMPLET (doc mkdocs + /pr/<n>/)
+# via tools/pages-assemble.mjs (qui télécharge lui-même les artefacts pr-preview-*
+# via l'API, tous runs confondus : les previews persistent entre les déploiements
+# de main). Le déploiement passe par l'environnement `pr-preview` (à créer une
+# fois, SANS règle de branches : l'environnement `github-pages` reste restreint
+# à main/gh-pages). Un commentaire PR idempotent donne l'URL de la
+# preview + celle de main (v1 vs v2 côte à côte).
+# À la fermeture de la PR : le dossier /pr/<n>/ disparaît au prochain déploiement
+# (réassemblé depuis les seules PR ouvertes) et l'artefact est supprimé.
+# Même groupe de concurrence "pages" que pages.yml : déploiements sérialisés,
+# jamais d'écrasement partiel.
+#
+# Les PR venant de forks n'ont pas les permissions pages:write/id-token:write :
+# elles sont ignorées (if same-repo ci-dessous), aucune preview pour un fork.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+    paths: ["ui/**", "tools/pages-assemble.mjs", ".github/workflows/pr-preview.yml", ".github/workflows/pages.yml"]
+  push:
+    branches: [main]
+    paths: ["ui/**", "tools/pages-assemble.mjs", ".github/workflows/pr-preview.yml", ".github/workflows/pages.yml"]
+  # Déclenchement manuel (valide le pipeline sur la branche elle-même, car un
+  # workflow ajouté par une PR ne tourne pas sur l'événement pull_request de
+  # cette PR : GitHub lit la version du workflow sur la branche de base).
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "Numéro de PR à prévisualiser (laisser vide pour /pr/main/)"
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+  pull-requests: write   # commentaire de preview (idempotent)
+  actions: write          # nettoyage de l'artefact à la fermeture
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  SITE: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+
+jobs:
+  build-preview:
+    name: build preview démo (/pr/${{ github.event.inputs.pr_number || github.event.pull_request.number || 'main' }}/)
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.action != 'closed')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - name: build ui en mode démo + enregistrer le mock
+        working-directory: ui
+        env:
+          VITE_DEMO: "1"
+          VITE_BASE: /auris/pr/${{ github.event.inputs.pr_number || github.event.pull_request.number || 'main' }}/
+        run: |
+          npm ci
+          npm run build
+          node e2e/record-mock.mjs --dist dist --port 4199
+      - name: artefact pr-preview-${{ github.event.inputs.pr_number || github.event.pull_request.number || 'main' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: pr-preview-${{ github.event.inputs.pr_number || github.event.pull_request.number || 'main' }}
+          path: ui/dist
+          retention-days: 30
+          if-no-files-found: error
+
+  build-site:
+    name: assembler le site (doc + previews /pr/<n>/)
+    needs: build-preview
+    if: needs.build-preview.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install mkdocs-material mkdocs-static-i18n==1.3.1
+      - run: mkdocs build --strict
+      - name: assembler doc + /pr/<n>/ + index
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/pages-assemble.mjs --site site --previews /tmp/previews --repo "$GITHUB_REPOSITORY"
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+  deploy:
+    name: déployer le site Pages
+    needs: build-site
+    runs-on: ubuntu-latest
+    environment:
+      name: pr-preview
+      # URL du bouton « View deployment » : la preview elle-même, pas la racine (doc)
+      url: ${{ steps.deployment.outputs.page_url }}pr/${{ github.event.inputs.pr_number || github.event.pull_request.number || 'main' }}/
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
+
+  comment:
+    name: commenter la PR avec l'URL de preview
+    needs: deploy
+    if: needs.deploy.result == 'success' && github.event_name != 'push' && github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: commentaire idempotent (marqueur auris-pr-preview)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > /tmp/preview-comment.md <<EOF
+          <!-- auris-pr-preview -->
+          ## Preview UI self-hosted (#480)
+
+          - **Cette PR** : $SITE/pr/${{ github.event.inputs.pr_number || github.event.pull_request.number || 'main' }}/
+          - **main** (v1 vs v2 côte à côte) : $SITE/pr/main/
+          - Index des previews : $SITE/pr/
+
+          Mode démo : UI buildée avec \`VITE_DEMO=1\` — réponses \`/api/*\` rejouées depuis l'enregistrement du mock e2e (\`__demo__/manifest.json\`), pochettes en placeholder PNG, WebSocket désactivé, actions en no-op. La preview sert à revoir l'UI, pas à écouter de la musique. SPA statique : recharger depuis la racine \`/pr/${{ github.event.inputs.pr_number || github.event.pull_request.number || 'main' }}/\`.
+          EOF
+          node tools/pr-comment.mjs --repo "$GITHUB_REPOSITORY" --pr "${{ github.event.inputs.pr_number || github.event.pull_request.number || 'main' }}" --marker '<!-- auris-pr-preview -->' --body-file /tmp/preview-comment.md
+
+  cleanup:
+    name: nettoyer l'artefact pr-preview à la fermeture
+    if: github.event_name == 'pull_request' && github.event.action == 'closed'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: supprimer l'artefact pr-preview-${{ github.event.inputs.pr_number || github.event.pull_request.number || 'main' }} (best-effort)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/pages-assemble.mjs --delete-artifact "${{ github.event.inputs.pr_number || github.event.pull_request.number || 'main' }}" --repo "$GITHUB_REPOSITORY" || true

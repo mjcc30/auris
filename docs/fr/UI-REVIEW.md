@@ -40,6 +40,32 @@ et `pr-<n>/visual-diff.json`, adressables en raw :
   timing d'animation peut faire varier quelques pixels : le scoring tolère une
   vue au-delà du seuil (marge 15 points, voir `UXDX-SCORE.md`).
 
+## Preview de PR en un clic (#480)
+
+À chaque PR touchant `ui/**`, `.github/workflows/pr-preview.yml` build l'UI en
+**mode démo** (`VITE_DEMO=1 VITE_BASE=/auris/pr/<n>/ npm run build`) et la
+déploie sur GitHub Pages sous `/pr/<n>/` :
+
+- **URL de la PR** : `https://mjcc30.github.io/auris/pr/<n>/` — postée
+  automatiquement en commentaire de PR (marqueur `<!-- auris-pr-preview -->`,
+  idempotent via `tools/pr-comment.mjs`).
+- **URL de main** : `https://mjcc30.github.io/auris/pr/main/` — ouvrez les deux
+  côte à côte pour comparer **v1 vs v2 en un clic**.
+- **Index** : `https://mjcc30.github.io/auris/pr/` liste les previews actives.
+
+**Mode démo** (Pages ne sert que du statique, pas de backend) : les réponses
+`/api/*` sont rejouées depuis `__demo__/manifest.json` (167 routes enregistrées
+à la build par `ui/e2e/record-mock.mjs` à partir du mock e2e), les pochettes
+servent un PNG placeholder (`__demo__/cover.png`), le WebSocket est désactivé
+et les mutations répondent `200 {}` : la preview sert à **revoir l'UI**, pas à
+écouter de la musique. SPA statique : en cas de rechargement, repartir de la
+racine de la preview (`/pr/<n>/`).
+
+**Nettoyage** : à la fermeture de la PR, `/pr/<n>/` disparaît au prochain
+déploiement du site (réassemblé depuis les seules PR ouvertes par
+`tools/pages-assemble.mjs`) et l'artefact CI `pr-preview-<n>` est supprimé
+(best-effort). Coût : nul (Pages gratuit, artefacts 30 jours).
+
 ## Alimentation du scoring UX/UI/DX (#479)
 
 Le job `uxdx-score` de la CI récupère `pr-screenshots/pr-<n>/visual-diff.json`

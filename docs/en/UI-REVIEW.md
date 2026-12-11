@@ -39,6 +39,41 @@ and `pr-<n>/visual-diff.json`, addressable as raw:
   shift a few pixels: the score tolerates one view above threshold (15-point
   margin, see `UXDX-SCORE.md`).
 
+## One-click PR preview (#480)
+
+Every PR touching `ui/**` is built by `.github/workflows/pr-preview.yml` in
+**demo mode** (`VITE_DEMO=1 VITE_BASE=/auris/pr/<n>/ npm run build`) and deployed
+to GitHub Pages under `/pr/<n>/`:
+
+- **PR URL**: `https://mjcc30.github.io/auris/pr/<n>/` — posted automatically as
+  a PR comment (marker `<!-- auris-pr-preview -->`, idempotent via
+  `tools/pr-comment.mjs`).
+- **Main URL**: `https://mjcc30.github.io/auris/pr/main/` — open both side by
+  side to compare **v1 vs v2 in one click**.
+- **Index**: `https://mjcc30.github.io/auris/pr/` lists the active previews.
+
+**Deployment environment**: PR previews deploy through a dedicated
+`pr-preview` GitHub environment (created once, **no branch policy**), because
+the `github-pages` environment is restricted to `main`/`gh-pages` by a protection
+rule. `pages.yml` (main deploys) keeps using `github-pages`. Preview artifacts
+`pr-preview-<n>` are downloaded by `tools/pages-assemble.mjs` itself through the
+GitHub API (all runs, not just the current one), so previews survive deployments
+triggered by `main`. The workflow can also be triggered manually
+(`workflow_dispatch`, input `pr_number`) to validate the pipeline on its own
+branch — a workflow added by a PR does not run on that PR's `pull_request` event.
+
+**Demo mode** (Pages only serves static files, there is no backend): `/api/*`
+responses are replayed from `__demo__/manifest.json` (167 routes recorded at
+build time by `ui/e2e/record-mock.mjs` from the e2e mock), covers serve a
+placeholder PNG (`__demo__/cover.png`), the WebSocket is disabled and mutations
+answer `200 {}`: the preview is for **reviewing the UI**, not for listening to
+music. Static SPA: on reload, restart from the preview root (`/pr/<n>/`).
+
+**Cleanup**: when a PR closes, `/pr/<n>/` disappears on the next site deployment
+(reassembled from open PRs only by `tools/pages-assemble.mjs`) and the CI artifact
+`pr-preview-<n>` is deleted (best-effort). Cost: zero (free Pages, 30-day
+artifacts).
+
 ## Feeding the UX/UI/DX score (#479)
 
 The CI job `uxdx-score` fetches `pr-screenshots/pr-<n>/visual-diff.json` (when

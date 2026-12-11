@@ -2,6 +2,9 @@ import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 
 export default defineConfig({
+  // #480 : base overridable à la build pour les previews Pages /pr/<n>/
+  // (VITE_BASE=/auris/pr/<n>/). Défaut "/" inchangé (binaire embarqué, e2e, storybook).
+  base: process.env.VITE_BASE || "/",
   plugins: [react()],
   test: {
     // tests unitaires vitest = src/ uniquement ; e2e/ est réservé à Playwright
