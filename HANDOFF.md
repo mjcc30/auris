@@ -1,3 +1,13 @@
+## 2026-12-12 (00:45 UTC) — #481 MERGED (!494 -> squash `a158f43`), puis #467 PR !495 ouverte (head `a706570`), CI 26/26 verte, kanban review
+
+- #481 mergée par mjcc30 : squash **`a158f43`** sur main, kanban done. Push main a aussi commit `bfd4f67` (docs(uxdx) score auto). Storybook 100% composants + coverage test-runner (vite-plugin-istanbul) + axe/story en artifact, score coverage = 28.1% (blend vitest 10.7 + storybook 45.5).
+- #467 (tuiles source Parcourir) : branche `fix/ui/browse-tile-overflow-467` (worktree `tmp/wt-467`), head **`a706570`**, PR **!495** (labels ui/bug, Closes #467), kanban #467 = **review**, merge réservé mjcc30 (PR UI). Captures avant/après sur branche `pr-screenshots` dossier `pr-495/` (commit `cdb6b82`), tableau posté en commentaire PR.
+- Diagnostic #467 : pastille d'état et bouton « ... » tous deux en haut à droite à 6-8px -> chevauchement + morsure du coin arrondi (radius-lg 16px) ; title natif de la carte = étiquette flottante au milieu du bord droit. Fix : `.card-menu` inset 12px, pastille src-tile déplacée haut gauche 12px, hover src-tile plat `var(--row-hover)`, `title` déplacé du `.card` vers `.t`.
+- TDD e2e : nouveau test #467 dans `browse.spec.ts` (bounding boxes menu/pastille contenues dans la tuile + non-chevauchement, au survol inclus) — **rouge avant** (« pastille et menu se chevauchent »), vert après. Sélecteur `[title="album"]` mis à jour en `.t[title="album"]` (1 usage).
+- Gates locaux verts : tsc, vitest 204/204, test:scripts 21/21, i18n OK, **e2e 163/163**, storybook 86/86 (gate axe). CI PR `a706570` : 26/26 success/skipped (UI, e2e, Storybook, uxdx-score, preview /pr/495/).
+- Gotcha : à 412px/820px le clic Playwright sur `.nav-item` échoue (tiroir off-canvas) -> clic DOM via `page.evaluate` (comme mobile.spec.ts). Un mock-server oublié sur le port bloque les suivants (EADDRINUSE) -> tuer les node mock-server entre deux runs.
+- Prochain backlog : merge !495 par mjcc30, puis #468 (champ recherche double bordure + scrollbar dorée), #469 (grilles de tuiles), #475 (breadcrumb home icône seule).
+
 ## 2026-12-11 (23:15 UTC) — #481 PR !494 : Storybook 100% composants + coverage test-runner + axe par story, kanban review, attend merge mjcc30 (PR UI)
 
 - Branche `feat/ui/storybook-coverage-481` (worktree `tmp/wt-sb`), head **`8e0c917`**, PR **!494** (labels ui/test, Closes #481). Kanban #481 = **review**. Commit 1er push `0a859d7` : CI 3 jobs UI en failure sur `npm ci` — lock désynchro (`minimatch@10.2.6` imbriqué sous `vite-plugin-istanbul` manquant) -> `npm install` + amend -> `8e0c917`, CI relancée. Gotcha : après ajout d'une devDep, TOUJOURS re-vérifier `npm ci --dry-run` (un `npm install` partiel peut laisser le lock incohérent).
