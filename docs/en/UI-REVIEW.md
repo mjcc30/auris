@@ -59,3 +59,43 @@ npm run test:scripts    # node:test suite for e2e/visual-diff.mjs (ui/tests/)
 
 `--strict` exits 1 when any view exceeds the threshold (useful locally before
 pushing).
+
+## Human review checklist — Nielsen heuristics + SUS (#482)
+
+Every UI PR embeds this checklist (filled in for the changed views) together
+with the before/after captures. It complements the automated gates (visual
+diff, a11y, e2e) — it is **not** run in CI.
+
+### Nielsen's 10 heuristics (filled for Search v2, #477)
+
+| # | Heuristic | Search v2 verdict |
+| --- | --- | --- |
+| 1 | System status visible | "Recherche…" while loading, result counter "N résultats pour « q »", empty state with a suggestion |
+| 2 | Match the real world | Category chips with counters (like torrent sites); explicit sort labels ("Titre A→Z", "Durée décroissante") |
+| 3 | User control & freedom | Enter or button submits; chips toggle category/source; dice = random query |
+| 4 | Consistency & standards | Same chip/select/card components as the rest of the app; title in the topbar like every view (no duplicate h1) |
+| 5 | Error prevention | Empty query does nothing; a category with 0 results falls back to "Tous"; format filter hidden when there is a single format |
+| 6 | Recognition over recall | Placeholder lists what is searchable ("Titre, album, artiste, radio…"); chip counters visible before clicking |
+| 7 | Flexibility & efficiency | Enter submits, autofocus on the field, filters combinable (category × sort × format) |
+| 8 | Aesthetic & minimalist design | Compact bar (no giant hero, no redundant title); only non-empty groups shown; "Voir plus" keeps the page short |
+| 9 | Help users recognize & recover | Empty state suggests another keyword or source |
+| 10 | Help & documentation | Placeholder + aria-labels; this document |
+
+### SUS questionnaire (10 items, 1–5)
+
+Asked to real users after a session. Score = (Σ odd−1 + Σ 5−even) × 2.5, on a
+/100 scale; ≥ 68 is above average.
+
+1. I would use Auris frequently.
+2. The app is unnecessarily complex. (R)
+3. The app was easy to use.
+4. I would need support to use it. (R)
+5. Functions are well integrated.
+6. There was too much inconsistency. (R)
+7. Most people would learn it quickly.
+8. The app felt cumbersome. (R)
+9. I felt confident using it.
+10. I had to learn a lot before using it. (R)
+
+Score for #477: **pending real users** — filled in after the first user
+sessions; the PR is validated on heuristics + e2e + visual diff.

@@ -1,27 +1,20 @@
 import { Icon } from "../Icon";
-
 import { api, type SearchResults, type Source, type Track } from "../api";
-
 import { EmptyState } from "../components/EmptyState";
 import { FavHeart, PinButton } from "../components/FavHeart";
-
 import { SmartImg } from "../components/SmartImg";
-
 import { TrackTable } from "../components/TrackTable";
-
 import { t } from "../i18n";
-
 import { archiveItemId } from "../sources";
-
+import { CATS, CAT_LABEL, catTotal, effectiveCat, filterFormat, sortBy, toTriple, totalOf, trackFormats, type SearchCat, type SortKey } from "../searchSort";
 import { cl } from "../text";
-
 import type { LibProps } from "./types";
-
 import { useEffect, useState } from "react";
 
-/// Page « Recherche » dédiée façon Nova (#429) : grand champ + bouton dé
-/// (requête aléatoire tirée d'une piste locale) + chips de sources,
-/// résultats groupés par type avec compteurs et « voir plus ».
+/// Page « Recherche » v2 (#477, façon Nova/1337x) : barre compacte (le titre est
+/// dans la topbar, plus de h1 redondant), chips de catégories avec compteurs,
+/// filtres (source, format) + tri (pertinence/titre/artiste/durée) et compteur
+/// de résultats. Les résultats restent groupés par type avec « voir plus ».
 
 const CAP = 5;
 
@@ -40,6 +33,9 @@ export function SearchView({ sources, q0, nonce, playTrack, playAll, playUri, ac
 } & LibProps) {
   const [q, setQ] = useState(q0);
   const [src, setSrc] = useState("");
+  const [cat, setCat] = useState<SearchCat>("all");
+  const [sort, setSort] = useState<SortKey>("pertinence");
+  const [fmt, setFmt] = useState("all");
   const [results, setResults] = useState<SearchResults | null>(null);
   const [loading, setLoading] = useState(false);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
@@ -47,6 +43,8 @@ export function SearchView({ sources, q0, nonce, playTrack, playAll, playUri, ac
   const run = (query: string, source: string) => {
     if (!query.trim()) { setResults(null); return; }
     setLoading(true);
+    setCat("all");
+    setFmt("all");
     api.search(query.trim(), source || undefined)
       .then(setResults)
       .catch((e) => say(e instanceof Error ? e.message : String(e)))
@@ -73,9 +71,31 @@ export function SearchView({ sources, q0, nonce, playTrack, playAll, playUri, ac
   };
 
   const enabled = sources.filter((s) => s.enabled);
-  const total = !results ? 0
-    : results.tracks.total + results.albums.total + results.artists.total + results.playlists.total
-      + (results.radios?.total ?? 0) + (results.sources?.total ?? 0);
+  const total = !results ? 0 : totalOf(results);
+
+  // Catégorie effective (retombe sur « all » si le groupe choisi est vide)
+  // et visibilité d'un groupe sous ce filtre.
+  const eff = results ? effectiveCat(results, cat) : "all";
+  const show = (c: string) => eff === "all" || eff === c;
+
+  // Items triés (et filtrés par format pour les titres).
+  const sortedArtists = results ? sortBy(results.artists.items, sort, (a) => toTriple("artists", a)) : [];
+  const sortedAlbums = results ? sortBy(results.albums.items, sort, (a) => toTriple("albums", a)) : [];
+  const sortedPlaylists = results ? sortBy(results.playlists.items, sort, (p) => toTriple("playlists", p)) : [];
+  const sortedRadios = results?.radios ? sortBy(results.radios.items, sort, (r) => toTriple("radios", r)) : [];
+  const sortedSources = results?.sources ? sortBy(results.sources.items, sort, (e) => toTriple("sources", e)) : [];
+  const sortedTracks = results ? sortBy(filterFormat(results.tracks.items, fmt), sort, (t) => toTriple("tracks", t)) : [];
+  const fmts = results ? trackFormats(results.tracks.items) : [];
+
+  // Compteur affiché : total de la catégorie visible (après filtre de format
+  // pour les titres).
+  const visibleCount = !results ? 0
+    : eff === "all" ? totalOf(results)
+    : eff === "tracks" ? filterFormat(results.tracks.items, fmt).length
+    : catTotal(results, eff);
+  const countText = visibleCount === 1
+    ? t("1 résultat pour « {q} »", { q: q.trim() })
+    : t("{n} résultats pour « {q} »", { n: visibleCount, q: q.trim() });
 
   const moreBtn = (k: string, items: number, totalN: number) => {
     if (expanded[k] || (items <= CAP && totalN <= CAP)) return null;
@@ -90,15 +110,14 @@ export function SearchView({ sources, q0, nonce, playTrack, playAll, playUri, ac
 
   return (
     <div>
-      <h1>{t("Recherche")}</h1>
+      {/* Le titre de la vue est affiché par la topbar (.topbar-title) : plus de h1 redondant (#477). */}
       <div className="search-hero">
-        <Icon name="search" size={22} />
-        <input type="text" aria-label={t("Rechercher")} placeholder={t("Rechercher un titre, un album, un artiste…")} value={q}
+        <input type="text" aria-label={t("Rechercher")} placeholder={t("Titre, album, artiste, radio…")} value={q}
           autoFocus
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && run(q, src)} />
-        <button className="icon-btn" title={t("Recherche aléatoire")} onClick={dice}><Icon name="shuffle" size={20} /></button>
-        <button className="btn sm" onClick={() => run(q, src)}>{t("Rechercher")}</button>
+        <button className="icon-btn" title={t("Recherche aléatoire")} onClick={dice}><Icon name="shuffle" size={18} /></button>
+        <button className="btn sm btn-icon" aria-label={t("Rechercher")} title={t("Rechercher")} onClick={() => run(q, src)}><Icon name="search" size={16} /></button>
       </div>
       {enabled.length > 0 && (
         <div className="chips">
@@ -112,25 +131,51 @@ export function SearchView({ sources, q0, nonce, playTrack, playAll, playUri, ac
       {!loading && results && total === 0 && <EmptyState icon="search" title={t("Aucun résultat pour « {q} »", { q: q.trim() })} desc={t("Essayez un autre mot-clé, un artiste ou une autre source.")} />}
       {!loading && results && total > 0 && (
         <div>
-          {results.artists.items.length > 0 && (
+          <div className="cat-chips">
+            {CATS.filter((c) => c === "all" || catTotal(results, c) > 0).map((c) => (
+              <button key={c} className={`chip chip-btn ${eff === c ? "active" : ""}`} onClick={() => setCat(c)}>
+                {c === "all" ? `${t("Tous")} (${totalOf(results)})` : `${t(CAT_LABEL[c as Exclude<SearchCat, "all">])} (${catTotal(results, c)})`}
+              </button>
+            ))}
+          </div>
+          <div className="search-filters">
+            <label className="filter-label">{t("Trier par :")}
+              <select className="sort-select" aria-label={t("Trier par :")} value={sort} onChange={(e) => setSort(e.target.value as SortKey)}>
+                <option value="pertinence">{t("Pertinence")}</option>
+                <option value="titre">{t("Titre A→Z")}</option>
+                <option value="artiste">{t("Artiste A→Z")}</option>
+                <option value="duree">{t("Durée décroissante")}</option>
+              </select>
+            </label>
+            {show("tracks") && fmts.length > 0 && (
+              <label className="filter-label">{t("Format :")}
+                <select className="format-select" aria-label={t("Format :")} value={fmt} onChange={(e) => setFmt(e.target.value)}>
+                  <option value="all">{t("Tous les formats")}</option>
+                  {fmts.map((f) => <option key={f} value={f}>{f.toUpperCase()}</option>)}
+                </select>
+              </label>
+            )}
+            <span className="result-count">{countText}</span>
+          </div>
+          {show("artists") && results.artists.items.length > 0 && (
             <>
               <h2>{t("Artistes")} ({results.artists.total})</h2>
               <table className="tracks"><tbody>
-                {results.artists.items.slice(0, expanded.artists ? undefined : CAP).map((a) => (
+                {sortedArtists.slice(0, expanded.artists ? undefined : CAP).map((a) => (
                   <tr key={a.id} className="link" onClick={() => openArtist({ id: a.id, name: a.name })}>
                     <td>{a.name}</td>
                     <td className="meta"><FavHeart on={favs.artists.includes(a.id)} onToggle={() => onToggleFav("artist", a.id)} /> {cl(a.album_count, "album", "albums")}</td>
                   </tr>
                 ))}
               </tbody></table>
-              {moreBtn("artists", results.artists.items.length, results.artists.total)}
+              {moreBtn("artists", sortedArtists.length, results.artists.total)}
             </>
           )}
-          {results.albums.items.length > 0 && (
+          {show("albums") && results.albums.items.length > 0 && (
             <>
               <h2>{t("Albums")} ({results.albums.total})</h2>
               <div className="grid">
-                {results.albums.items.slice(0, expanded.albums ? undefined : CAP).map((a) => (
+                {sortedAlbums.slice(0, expanded.albums ? undefined : CAP).map((a) => (
                   <div key={a.id} className="card" onClick={() => openAlbum({ id: a.id, title: a.title, artist: a.artist })}>
                     <div className="cover"><SmartImg local={a.cover_track_id ? api.coverUrl(a.cover_track_id) : null} fallback={api.albumImageUrl(a.id)} icon="note" />
                       <PinButton on={pins.albums.includes(a.id)} onToggle={() => onTogglePin("album", a.id)} />
@@ -141,42 +186,42 @@ export function SearchView({ sources, q0, nonce, playTrack, playAll, playUri, ac
                   </div>
                 ))}
               </div>
-              {moreBtn("albums", results.albums.items.length, results.albums.total)}
+              {moreBtn("albums", sortedAlbums.length, results.albums.total)}
             </>
           )}
-          {results.playlists.items.length > 0 && (
+          {show("playlists") && results.playlists.items.length > 0 && (
             <>
               <h2>{t("Listes de lecture")} ({results.playlists.total})</h2>
               <table className="tracks"><tbody>
-                {results.playlists.items.slice(0, expanded.playlists ? undefined : CAP).map((p) => (
+                {sortedPlaylists.slice(0, expanded.playlists ? undefined : CAP).map((p) => (
                   <tr key={p.id} className="link" onClick={() => { void act(() => api.playPlaylist(p.id), p.name); }}>
                     <td><Icon name="playlist" size={16} /> {p.name}</td>
                     <td className="meta"><PinButton on={pins.playlists.includes(p.id)} onToggle={() => onTogglePin("playlist", p.id)} /> {cl(p.track_ids.length, "titre", "titres")}</td>
                   </tr>
                 ))}
               </tbody></table>
-              {moreBtn("playlists", results.playlists.items.length, results.playlists.total)}
+              {moreBtn("playlists", sortedPlaylists.length, results.playlists.total)}
             </>
           )}
-          {results.radios && results.radios.items.length > 0 && (
+          {show("radios") && results.radios && results.radios.items.length > 0 && (
             <>
               <h2>{t("Radios")} ({results.radios.total})</h2>
               <table className="tracks"><tbody>
-                {results.radios.items.slice(0, expanded.radios ? undefined : CAP).map((r) => (
+                {sortedRadios.slice(0, expanded.radios ? undefined : CAP).map((r) => (
                   <tr key={r.id} className="link" onClick={() => api.playRadio(r.id).catch(() => {})}>
                     <td><Icon name="radio" size={16} /> {r.name}</td>
                     <td className="meta">{r.origin === "favorite" ? t("Favori") : r.origin === "builtin" ? t("Intégrée") : t("Source")}</td>
                   </tr>
                 ))}
               </tbody></table>
-              {moreBtn("radios", results.radios.items.length, results.radios.total)}
+              {moreBtn("radios", sortedRadios.length, results.radios.total)}
             </>
           )}
-          {results.sources && results.sources.items.length > 0 && (
+          {show("sources") && results.sources && results.sources.items.length > 0 && (
             <>
               <h2>{t("Sources externes")} ({results.sources.total})</h2>
               <table className="tracks"><tbody>
-                {results.sources.items.slice(0, expanded.sources ? undefined : CAP).map((e) => (
+                {sortedSources.slice(0, expanded.sources ? undefined : CAP).map((e) => (
                   <tr key={e.uri} className="link" onClick={() => e.is_audio ? playUri(e.uri, e.name) : openSource(e.uri)}>
                     <td><Icon name={e.is_dir ? "folder" : "note"} size={16} /> {e.name}</td>
                     <td className="meta">{e.is_dir ? t("Dossier — ouvrir dans Parcourir") : t("Piste")}</td>
@@ -186,14 +231,14 @@ export function SearchView({ sources, q0, nonce, playTrack, playAll, playUri, ac
                   </tr>
                 ))}
               </tbody></table>
-              {moreBtn("sources", results.sources.items.length, results.sources.total)}
+              {moreBtn("sources", sortedSources.length, results.sources.total)}
             </>
           )}
-          {results.tracks.items.length > 0 && (
+          {show("tracks") && results.tracks.items.length > 0 && (
             <>
               <h2>{t("Titres")} ({results.tracks.total})</h2>
-              <TrackTable tracks={results.tracks.items.slice(0, expanded.tracks ? undefined : CAP)} playTrack={playTrack} playAll={playAll} favs={favs} onToggleFav={onToggleFav} />
-              {moreBtn("tracks", results.tracks.items.length, results.tracks.total)}
+              <TrackTable tracks={sortedTracks.slice(0, expanded.tracks ? undefined : CAP)} playTrack={playTrack} playAll={playAll} favs={favs} onToggleFav={onToggleFav} />
+              {moreBtn("tracks", sortedTracks.length, results.tracks.total)}
             </>
           )}
         </div>

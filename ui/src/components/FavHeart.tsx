@@ -8,7 +8,7 @@ export function FavHeart({ on, onToggle, title }: { on: boolean; onToggle: () =>
       title={title ?? (on ? t("Retirer des favoris") : t("Ajouter aux favoris"))}
       onClick={(e) => { e.stopPropagation(); e.preventDefault(); onToggle(); }}
     >
-      <Icon name="heart" size={16} filled={on} />
+      <Icon name="heart" size={14} filled={on} />
     </button>
   );
 }
@@ -21,7 +21,7 @@ export function PinButton({ on, onToggle }: { on: boolean; onToggle: () => void 
       title={on ? t("Retirer des épingles") : t("Épingler")}
       onClick={(e) => { e.stopPropagation(); e.preventDefault(); onToggle(); }}
     >
-      <Icon name="pin" size={14} filled={on} />
+      <Icon name="pin" size={12} filled={on} />
     </button>
   );
 }

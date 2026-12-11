@@ -673,5 +673,15 @@
   "chargement…": "loading…",
   "Scanner cette source": "Scan this source",
   "Scan de « {name} » lancé": "Scan of “{name}” started",
-  "Déplacer la source « {name} »": "Reorder source “{name}” (arrow keys)"
+  "Déplacer la source « {name} »": "Reorder source “{name}” (arrow keys)",
+  "Titre, album, artiste, radio…": "Track, album, artist, radio…",
+  "1 résultat pour « {q} »": "1 result for \"{q}\"",
+  "{n} résultats pour « {q} »": "{n} results for \"{q}\"",
+  "Trier par :": "Sort by:",
+  "Pertinence": "Relevance",
+  "Titre A→Z": "Title A→Z",
+  "Artiste A→Z": "Artist A→Z",
+  "Durée décroissante": "Longest first",
+  "Format :": "Format:",
+  "Tous les formats": "All formats"
 }

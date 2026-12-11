@@ -131,11 +131,13 @@ test.describe("Topbar recherche — icône seule (#473) + vue Recherche allégé
     await expect(page.locator(".topbar-search .icon-btn")).toBeVisible();
   });
 
-  test("vue Recherche : pas de barre topbar, h1 sans icône, bouton « Rechercher » sans loupe (#474)", async ({ page }) => {
+  test("vue Recherche : pas de barre topbar, pas de h1 (titre déjà dans la topbar #477), loupe dans le bouton (#474/#477)", async ({ page }) => {
     await page.locator(".nav-item", { hasText: "Recherche" }).click();
     await expect(page.locator(".topbar-search")).toHaveCount(0);
-    await expect(page.locator(".content h1 svg")).toHaveCount(0);
-    await expect(page.locator(".search-hero .btn.sm svg")).toHaveCount(0);
-    await expect(page.locator(".search-hero svg")).toHaveCount(2); // loupe + shuffle
+    await expect(page.locator(".topbar-title")).toHaveText("Recherche");
+    await expect(page.locator(".content h1")).toHaveCount(0); // #477 : plus de h1 redondant
+    await expect(page.locator(".search-hero > svg")).toHaveCount(0); // plus d'icône en tête de barre
+    await expect(page.locator(".search-hero .btn.sm svg")).toHaveCount(1); // loupe déplacée dans le bouton
+    await expect(page.locator(".search-hero svg")).toHaveCount(2); // loupe (bouton) + shuffle
   });
 });
