@@ -124,3 +124,93 @@ test.describe("Page Recherche dédiée (#429)", () => {
     await expect(page.locator(".result-count")).toHaveText("1 résultat pour « metallica »");
   });
 });
+
+// #468 — champ de la page Recherche : un seul conteneur bordé (--border), focus
+// = outline 2px avec outline-offset sur le conteneur ; jamais de double cadre
+// doré (bordure accent au focus + outline interne sur l'input).
+test.describe("Champ Recherche — simple, conforme charte (#468)", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.request.post("/api/__test/reset");
+    await page.request.post("/api/__test/mock-sources", { data: { sources: SOURCES, health: {} } });
+    await page.goto("/");
+    await page.locator(".nav-item", { hasText: "Recherche" }).click();
+    await expect(page.locator(".topbar-title")).toHaveText("Recherche");
+  });
+
+  test("un seul cadre au repos, ring focus 2px décalé sur le conteneur", async ({ page }) => {
+    const hero = page.locator(".search-hero");
+    const input = hero.locator("input");
+    await expect(input).toBeVisible();
+    const tokens = await page.evaluate(() => {
+      const probe = document.createElement("div");
+      document.body.appendChild(probe);
+      probe.style.color = "var(--accent)";
+      const accent = getComputedStyle(probe).color;
+      probe.style.color = "var(--border)";
+      const border = getComputedStyle(probe).color;
+      probe.remove();
+      return { accent, border };
+    });
+    // au repos (champ autofocus au chargement -> on blur d'abord) : conteneur
+    // 1px --border, input sans bordure
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    const rest = await hero.evaluate((el) => {
+      const cs = getComputedStyle(el);
+      const ci = getComputedStyle(el.querySelector("input") as HTMLElement);
+      return { bw: cs.borderTopWidth, bc: cs.borderTopColor, ibw: ci.borderTopWidth };
+    });
+    expect(rest.ibw).toBe("0px");
+    expect(rest.bw).toBe("1px");
+    expect(rest.bc).toBe(tokens.border);
+    // au focus : outline 2px solide accent, offset >= 2px, bordure qui ne passe
+    // pas en accent, input sans outline
+    await input.click();
+    const foc = await hero.evaluate((el) => {
+      const cs = getComputedStyle(el);
+      const ci = getComputedStyle(el.querySelector("input") as HTMLElement);
+      return {
+        ow: cs.outlineWidth, os: cs.outlineStyle, oc: cs.outlineColor, oo: cs.outlineOffset,
+        bc: cs.borderTopColor, iow: ci.outlineWidth, ios: ci.outlineStyle,
+      };
+    });
+    expect(foc.iow).toBe("0px");
+    expect(foc.ios).toBe("none");
+    expect(foc.ow).toBe("2px");
+    expect(foc.os).toBe("solid");
+    expect(foc.oc).toBe(tokens.accent);
+    expect(parseFloat(foc.oo)).toBeGreaterThanOrEqual(2);
+    expect(foc.bc).toBe(tokens.border);
+    expect(foc.bc).not.toBe(tokens.accent);
+  });
+});
+
+// Revue !500 — la loupe du hero est une icône en --accent seule (fond
+// transparent), pas un bouton plein accent.
+test.describe("Loupe du hero — icône accent seule (revue !500)", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.request.post("/api/__test/reset");
+    await page.request.post("/api/__test/mock-sources", { data: { sources: SOURCES, health: {} } });
+    await page.goto("/");
+    await page.locator(".nav-item", { hasText: "Recherche" }).click();
+    await expect(page.locator(".topbar-title")).toHaveText("Recherche");
+  });
+
+  test("bouton Rechercher du hero : fond transparent, icône en --accent", async ({ page }) => {
+    const btn = page.locator('.search-hero button[aria-label="Rechercher"]');
+    await expect(btn).toBeVisible();
+    const accent = await page.evaluate(() => {
+      const probe = document.createElement("div");
+      document.body.appendChild(probe);
+      probe.style.color = "var(--accent)";
+      const c = getComputedStyle(probe).color;
+      probe.remove();
+      return c;
+    });
+    const cs = await btn.evaluate((el) => {
+      const s = getComputedStyle(el);
+      return { bg: s.backgroundColor, color: s.color };
+    });
+    expect(cs.bg).toBe("rgba(0, 0, 0, 0)"); // pas de bouton plein
+    expect(cs.color).toBe(accent); // icône colorée accent
+  });
+});

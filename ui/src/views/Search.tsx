@@ -117,7 +117,7 @@ export function SearchView({ sources, q0, nonce, playTrack, playAll, playUri, ac
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && run(q, src)} />
         <button className="icon-btn" title={t("Recherche aléatoire")} onClick={dice}><Icon name="shuffle" size={18} /></button>
-        <button className="btn sm btn-icon" aria-label={t("Rechercher")} title={t("Rechercher")} onClick={() => run(q, src)}><Icon name="search" size={16} /></button>
+        <button className="icon-btn search-go" aria-label={t("Rechercher")} title={t("Rechercher")} onClick={() => run(q, src)}><Icon name="search" size={16} /></button>
       </div>
       {enabled.length > 0 && (
         <div className="chips">
