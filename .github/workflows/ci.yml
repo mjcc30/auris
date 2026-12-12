@@ -204,6 +204,17 @@ jobs:
           path: ui/uxdx-artifacts
           if-no-files-found: ignore
 
+  tools-tests:
+    needs: [detect]
+    if: needs.detect.outputs.tools == 'true'   # #501 : tests du scorer aussi sur les PR tools/
+    name: tests outils (python)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python3 -m unittest discover -s tools -p 'test_*.py'
   uxdx-score:
     needs: [detect, ui, e2e, storybook]
     if: needs.detect.outputs.ui == 'true'
