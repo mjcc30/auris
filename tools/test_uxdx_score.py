@@ -273,6 +273,19 @@ class TestRatchet(unittest.TestCase):
             rc = uxdx.main(["--artifacts", str(art), "--baseline", str(Path(td) / "nope.json"), "--dist", ""])
             self.assertEqual(rc, 0)
 
+    def test_ratchet_compares_at_report_precision(self):
+        # #501 (fiabilité) : le bruit flottant inter-runner (storybook/vitest
+        # ~0,01 pt, ex. baseline 28.90625 vs mesuré 28.9 affiché 28.9 des deux
+        # côtés) ne doit PAS déclencher le ratchet. La comparaison se fait à
+        # la précision affichée du rapport (0,1 pt) ; une baisse visible au
+        # dixième (28.8) bloque toujours.
+        baseline = {"inputs": {"coverage": 28.906249999999996}}
+        scores = {"global": 0.0, "ux": 0.0, "ui": 0.0, "dx": 0.0}
+        ok = {"coverage": {"score": 28.9, "category": "dx"}}
+        self.assertEqual(uxdx.check_ratchet(scores, ok, baseline, 0.0), [])
+        low = {"coverage": {"score": 28.8, "category": "dx"}}
+        self.assertEqual(len(uxdx.check_ratchet(scores, low, baseline, 0.0)), 1)
+
     def test_history_appends_jsonl(self):
         with tempfile.TemporaryDirectory() as td:
             hist = Path(td) / "h.jsonl"
