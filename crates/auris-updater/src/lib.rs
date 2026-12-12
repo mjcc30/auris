@@ -244,6 +244,16 @@ impl Updater {
         format!("{:x}", sha2::Sha256::digest(bytes)).eq_ignore_ascii_case(expected_hex)
     }
 
+    /// Publication date of a release, ISO 8601 as returned by the GitHub API
+    /// (`published_at`, fallback `created_at`); None when absent. Pure so it
+    /// can be unit-tested without network (#496).
+    pub fn release_published_at(rel: &serde_json::Value) -> Option<String> {
+        rel["published_at"]
+            .as_str()
+            .or_else(|| rel["created_at"].as_str())
+            .map(str::to_string)
+    }
+
     fn nightly_published_unix(rel: &serde_json::Value) -> i64 {
         rel["published_at"]
             .as_str()
@@ -315,6 +325,7 @@ impl Updater {
             channel: self.channel().as_str().to_string(),
             error: None,
             notes,
+            published_at: Self::release_published_at(&rel),
         })
     }
 
@@ -341,6 +352,7 @@ impl Updater {
             channel: self.channel().as_str().to_string(),
             error: None,
             notes: Self::release_notes(rel["body"].as_str()),
+            published_at: Self::release_published_at(&rel),
         })
     }
 
@@ -452,6 +464,7 @@ impl Updater {
             channel: self.channel().as_str().to_string(),
             error: None,
             notes: None,
+            published_at: Self::release_published_at(rel),
         })
     }
 
@@ -701,6 +714,25 @@ impl Updater {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn release_published_at_496() {
+        // #496: ISO 8601 de l'API GitHub, `published_at` prioritaire sur `created_at`
+        let rel = serde_json::json!({
+            "published_at": "2026-12-12T10:00:00Z",
+            "created_at": "2026-12-11T09:00:00Z"
+        });
+        assert_eq!(
+            Updater::release_published_at(&rel).as_deref(),
+            Some("2026-12-12T10:00:00Z")
+        );
+        let rel = serde_json::json!({ "created_at": "2026-12-11T09:00:00Z" });
+        assert_eq!(
+            Updater::release_published_at(&rel).as_deref(),
+            Some("2026-12-11T09:00:00Z")
+        );
+        assert_eq!(Updater::release_published_at(&serde_json::json!({})), None);
+    }
 
     #[test]
     fn sudo_hint_password_required_419() {

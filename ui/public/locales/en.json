@@ -611,7 +611,6 @@
   "Vérification des mises à jour…": "Checking for updates…",
   "Téléchargement et installation de v{v}…": "Downloading and installing v{v}…",
   "Redémarrage d’Auris…": "Restarting Auris…",
-  "Mise à jour disponible : v{latest} (installée : v{current})": "Update available: v{latest} (installed: v{current})",
   "canal {channel} · vérifiée le {date}": "channel {channel} · checked on {date}",
   "Déjà à jour — v{current} (dernière : v{latest} · canal {channel} · vérifiée le {date})": "Already up to date — v{current} (latest: v{latest} · channel {channel} · checked on {date})",
   "Mettre à jour": "Update now",
@@ -619,7 +618,6 @@
   "Redémarrer maintenant": "Restart now",
   "Plus tard": "Later",
   "v{latest} disponible": "v{latest} available",
-  "Notes de version": "Release notes",
   "N'éteignez pas l'appareil pendant la mise à jour.": "Do not turn off the device during the update.",
   "La page se reconnectera automatiquement après le redémarrage.": "The page will reconnect automatically after the restart.",
   "Connexion perdue": "Connection lost",
@@ -681,5 +679,10 @@
   "Artiste A→Z": "Artist A→Z",
   "Durée décroissante": "Longest first",
   "Format :": "Format:",
-  "Tous les formats": "All formats"
+  "Tous les formats": "All formats",
+  "Avis de mise à jour": "Update available",
+  "Auris v{latest} est disponible (version installée : v{current}).": "Auris v{latest} is available (installed version: v{current}).",
+  "Télécharger et installer maintenant ?": "Download and install now?",
+  "Télécharger et installer": "Download and install",
+  "Journal des modifications": "Changelog"
 }

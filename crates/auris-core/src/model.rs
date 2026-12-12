@@ -881,6 +881,11 @@ pub struct UpdateInfo {
     /// shown in the update modal so the user sees what the update brings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notes: Option<String>,
+    /// Publication date of the latest release, ISO 8601 as returned by the
+    /// GitHub API (#496): shown in the « Journal des modifications » header of
+    /// the update notice, Readest-style.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub published_at: Option<String>,
 }
 
 fn default_channel() -> String {
@@ -904,6 +909,7 @@ impl UpdateInfo {
             channel: channel.into(),
             error: Some(error.into()),
             notes: None,
+            published_at: None,
         }
     }
 }
@@ -953,5 +959,29 @@ mod tests {
         assert!(!kind_of(serde_json::json!({"kind": "deezer"})).is_scannable());
         assert!(!kind_of(serde_json::json!({"kind": "jamendo"})).is_scannable());
         assert!(!kind_of(serde_json::json!({"kind": "youtube"})).is_scannable());
+    }
+
+    #[test]
+    fn update_info_published_at_serde_496() {
+        // #496: absent -> skipped in JSON (old payloads stay valid), present -> round-trips
+        let i = UpdateInfo::errored("0.9.0", "stable", "boom");
+        let v = serde_json::to_value(&i).unwrap();
+        assert!(v.get("published_at").is_none());
+        let mut i2 = i.clone();
+        i2.published_at = Some("2026-12-12T10:00:00Z".to_string());
+        let v2 = serde_json::to_value(&i2).unwrap();
+        assert_eq!(v2["published_at"], "2026-12-12T10:00:00Z");
+        let back: UpdateInfo = serde_json::from_value(v2).unwrap();
+        assert_eq!(back.published_at.as_deref(), Some("2026-12-12T10:00:00Z"));
+        // legacy payload without the field still deserializes
+        let legacy = serde_json::json!({
+            "current_version": "0.9.0",
+            "latest_version": "0.9.1",
+            "update_available": true,
+            "release_url": null,
+            "checked_at": 1
+        });
+        let old: UpdateInfo = serde_json::from_value(legacy).unwrap();
+        assert_eq!(old.published_at, None);
     }
 }
