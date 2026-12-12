@@ -1,3 +1,14 @@
+## 2026-12-12 (18:10 UTC) — #468 PR !500 : revue mjcc30 corrigée, head `244c3f8`, CI 26/26 verte, kanban review — attend merge mjcc30
+
+- Revue !500 (2 soucis) corrigés dans la même branche `fix/ui/search-field-scrollbar-468`, commit `244c3f8` :
+  1. **Fuite d'état** : `SettingsView` recevait `searchQ/onSearchQ` de App (topbar) -> « metallica » persistait dans les Réglages. Fix : état local `useState` dans SettingsView, props retirés (App.tsx + Settings.tsx). Design partagé `.input-wrap` conservé.
+  2. **Champ Réglages rogné** : `.topbar` est sticky (top:0, z-10) dans `.content` (padding-top 0) et `.settings-search` avait margin-top 0 -> le ring focus (outline 2px + offset 2px) passait sous la topbar. Fix : `margin: 12px 0 14px`.
+- Tests e2e TDD « revue !500 » dans search.spec.ts (3 tests RED puis VERT) : indépendance topbar<->Réglages + ring non rogné PC 1440x900 et mobile 412x915 (assertions géométriques : ring dans le viewport et sous topbar.bottom).
+- Gates : tsc OK, vitest OK, i18n OK, e2e 87+80. CI head `244c3f8` : 26/26 success/skipped.
+- Captures revue : `pr-screenshots` `d944601` dossier `pr-500/revue/{before,after}/` (before=`09daa8b`, after=`244c3f8`) + commentaire PR (id 7658335620).
+- Leçon : `git clean -qf ui/dist/` supprime les chunks buildés (non commités) -> le mock sert un dist incomplet (Settings lazy 404). Ne faire que `git restore ui/dist/` avant commit ; rebuild derrière pour les captures.
+- Prochain backlog : #469 (grilles de tuiles), #475 (breadcrumb icône seule), #482 (DoD PR UI), puis #403/#290/#220/#219/#163/#83/#34/#28/#25/#24.
+
 ## 2026-12-12 (17:30 UTC) — #468 PR !500 ouverte (champ recherche simple + scrollbar sidebar --border, head `09daa8b`), CI 26/26 verte, kanban review — attend merge mjcc30
 
 - Branche `fix/ui/search-field-scrollbar-468` (worktree wt-468, base main `63fdeec`), commit `09daa8b` : CSS seul dans `ui/src/styles.css` (CRLF préservé) + 3 specs e2e TDD (#468) dans search-page.spec.ts / search.spec.ts / scrollbar.spec.ts.
