@@ -1,3 +1,9 @@
+## 2026-12-12 (18:40 UTC) — #468 PR !500 : 2ᵉ revue corrigée (loupe hero en icône accent seule), head `b7b7a42`, CI 26/26 verte, kanban review — attend merge mjcc30
+
+- Revue !500 (suite) : le bouton Rechercher du `.search-hero` passait de `btn sm btn-icon` (plein accent) à `icon-btn search-go` — fond transparent, icône `--accent` (hover : fond `--hover`, icône reste accent). Commit `b7b7a42` (Search.tsx + styles.css + tests). Test e2e TDD « revue !500 » (bg transparent + color accent, RED puis VERT) ; sélecteur du test #474/#477 mis à jour (`.search-go`). Gates : tsc/vitest/i18n OK, e2e 87+81. CI `b7b7a42` : 26/26 verte. Captures `pr-500/revue2/` (`38531f8`, before `244c3f8` / after `b7b7a42`) + commentaire PR (id 7658723674).
+- PR !500 = 3 commits : `09daa8b` (champ simple + scrollbar sidebar, #468) + `244c3f8` (champs indépendants + Réglages non rogné) + `b7b7a42` (loupe icône seule). Toujours en review, merge par mjcc30.
+- Prochain backlog : #469 (grilles de tuiles), #475 (breadcrumb icône seule), #482 (DoD PR UI), puis #403/#290/#220/#219/#163/#83/#34/#28/#25/#24.
+
 ## 2026-12-12 (18:10 UTC) — #468 PR !500 : revue mjcc30 corrigée, head `244c3f8`, CI 26/26 verte, kanban review — attend merge mjcc30
 
 - Revue !500 (2 soucis) corrigés dans la même branche `fix/ui/search-field-scrollbar-468`, commit `244c3f8` :
