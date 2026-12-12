@@ -1,3 +1,11 @@
+## 2026-12-12 (23:55 UTC) — !503 et !505 mergées par mjcc30 : main `244b9cb`, kanban 469/482 done, aucune PR ouverte
+
+- Squash merges sur main : `244b9cb` = !503 (#469, revue intégrée : chips lisibles, front allégé sans rails/pins, survol tuiles sans bulle) et `19e224a` = !505 (#482, DoD PR UI Nielsen+SUS). !504 (#475) était déjà mergée (`6d1b0dd`). Issues #469/#475/#482 fermées (Closes), kanban -> done (469/482/475).
+- Plus aucune PR ouverte (`pulls?state=open` = vide). CI main `244b9cb` en cours (run 49039279206, 0 job rouge à l'écriture ; sécurité déjà success, cocogitto/dependency-review skippés = normal sur push main).
+- Captures !503 : `pr-screenshots/pr-503/{before,after,review2/}`. Corps PR !503 = table avant/après 3 viewports.
+- Backlog restant : #403/#290/#220/#219/#163/#83/#34/#28/#25/#24 (ordre WSJF, #403 et #290 en tête).
+- Note : branche `fix/ui/tile-grids-469` et worktree wt-469 peuvent être supprimés (merged). wt-shots (pr-screenshots) à garder pour les prochaines captures.
+
 ## 2026-12-12 (23:40 UTC) — revue !503 intégrée (3 demandes) : head `e74db9e`, CI en poll ; captures `pr-503/review2/`
 
 - Revue mjcc30 intégrée dans `fix/ui/tile-grids-469` (commit `e74db9e`, force-with-lease depuis `9a874d7`) :
