@@ -31,10 +31,13 @@ fn error_field_is_omitted_when_none() {
         channel: "nightly".into(),
         error: None,
         notes: None,
+        published_at: None,
     };
     let v = serde_json::to_value(&i).unwrap();
     assert!(v.get("error").is_none());
     assert!(v.get("notes").is_none());
+    // #496: publication date omitted when None
+    assert!(v.get("published_at").is_none());
     // deserializes back with error = None (serde default)
     let back: UpdateInfo = serde_json::from_value(v).unwrap();
     assert_eq!(back.error, None);

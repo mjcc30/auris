@@ -1,11 +1,12 @@
 import { isCoverBackground } from "./appearance";
 import { Icon } from "./Icon";
-import { api, dopCarrier, type AlarmsInfo, type AppearanceSettings, type AudioDevice, type AuthStatus, type DopStatus, type FavKind, type Favorites, type FlowStatus, type LibraryStats, type Packs, type PinKind, type Pins, type PlayerState, type Playlist, type Settings, type Source, type SourceHealth, type SystemInfo, type Track, type UpnpDevice } from "./api";
+import { api, dopCarrier, type AlarmsInfo, type AppearanceSettings, type AudioDevice, type AuthStatus, type DopStatus, type FavKind, type Favorites, type FlowStatus, type LibraryStats, type Packs, type PinKind, type Pins, type PlayerState, type Playlist, type Settings, type Source, type SourceHealth, type SystemInfo, type Track, type UpdateInfo, type UpnpDevice } from "./api";
 import { BrowserAudio } from "./browserAudio";
 import { isDemo } from "./demo";
 import { NowPlayingPanel } from "./components/NowPlayingPanel";
 import { PlayerBar } from "./components/PlayerBar";
 import { Sidebar } from "./components/Sidebar";
+import { dismissedUpdateVersion, UpdateModal } from "./components/UpdateModal";
 import { SearchView } from "./views/Search";
 import { TabBar } from "./components/TabBar";
 import { TrackMenu } from "./components/TrackTable";
@@ -225,6 +226,22 @@ export default function App() {
     return () => window.removeEventListener("auris:unauthorized", onUnauth);
   }, []);
 
+  // #496 : « Avis de mise à jour » auto au démarrage quand une version est
+  // disponible, une fois par version — « Plus tard » persiste la version
+  // ignorée en localStorage.
+  useEffect(() => {
+    if (auth?.required && !auth.authenticated) return;
+    let dead = false;
+    api.updateCheck()
+      .then((i) => {
+        if (dead || !i.update_available) return;
+        if (dismissedUpdateVersion() === i.latest_version) return;
+        setUpdateNotice(i);
+      })
+      .catch(() => {});
+    return () => { dead = true; };
+  }, [auth]);
+
   const say = useCallback((msg: string) => {
     setToast(msg);
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
@@ -359,6 +376,8 @@ export default function App() {
   const [dop, setDop] = useState<DopStatus | null>(null);
   const [spOpen, setSpOpen] = useState(false);
   const [powerOpen, setPowerOpen] = useState(false); // #436
+  // #496 : avis de mise à jour auto au démarrage quand une version est disponible.
+  const [updateNotice, setUpdateNotice] = useState<UpdateInfo | null>(null);
   const dsdCarrier = dopCarrier(state?.current_format ?? state?.current?.format);
   useEffect(() => {
     if (!dsdCarrier) { setDop(null); return; }
@@ -830,6 +849,12 @@ export default function App() {
       <TabBar view={view} setView={setView} />
       {spOpen && <Suspense fallback={null}><SignalPathModal onClose={() => setSpOpen(false)} onOpenSettings={() => { setSpOpen(false); setView("settings"); }} /></Suspense>}
       {powerOpen && <PowerModal onClose={() => setPowerOpen(false)} say={say} />}
+      {updateNotice && (
+        <UpdateModal initialInfo={updateNotice} initialPhase="ready" auto
+          onClose={() => setUpdateNotice(null)}
+          onInstalled={() => { void refresh(); }}
+          say={say} />
+      )}
       {installEvt && (
         <button className="btn sm install-btn" onClick={async () => {
           installEvt.prompt();

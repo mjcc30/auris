@@ -739,6 +739,9 @@ export interface UpdateInfo {
   error?: string | null;
   /** Notes de version (changelog) de la dernière release, si publiées (#380). */
   notes?: string | null;
+  /** Date de publication de la dernière release, ISO 8601 (#496) — en-tête du
+   *  « Journal des modifications » de l'avis de mise à jour. */
+  published_at?: string | null;
 }
 
 /** Réponse de POST /api/system/update (#199). */
