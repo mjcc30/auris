@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react";
 import { expect, userEvent, within } from "storybook/test";
-import { FavHeart, PinButton } from "../components/FavHeart";
+import { FavHeart } from "../components/FavHeart";
 
 function StatefulHeart({ initial }: { initial: boolean }) {
   const [on, setOn] = useState(initial);
@@ -33,17 +33,3 @@ export const Bascule: Story = {
   },
 };
 
-/** The pin button shares the same visual language. */
-export const Epingle: Story = {
-  render: () => {
-    function StatefulPin() {
-      const [on, setOn] = useState(true);
-      return <PinButton on={on} onToggle={() => setOn(!on)} />;
-    }
-    return <StatefulPin />;
-  },
-  play: async ({ canvasElement }) => {
-    const btn = within(canvasElement).getByRole("button");
-    await expect(btn).toHaveClass("on");
-  },
-};

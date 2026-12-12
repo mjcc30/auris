@@ -18,13 +18,12 @@ export const Simple: Story = {};
 
 export const Ronde: Story = { args: { icon: "note", round: true, title: "Artiste", sub: "87 albums" } };
 
-/** Carte avec favori + épingle (#70) — test d'interaction : le cœur bascule. */
-export const FavoriEtEpingle: Story = {
-  args: { icon: "server", title: "Media Servers", sub: "2 serveurs", pinned: false, fav: false },
+/** Carte avec favori — test d'interaction : le cœur bascule. */
+export const Favori: Story = {
+  args: { icon: "server", title: "Media Servers", sub: "2 serveurs", fav: false },
   render: (args) => {
     const [fav, setFav] = useState(false);
-    const [pin, setPin] = useState(false);
-    return <FacetCard {...args} fav={fav} onToggleFav={() => setFav((v) => !v)} pinned={pin} onTogglePin={() => setPin((v) => !v)} />;
+    return <FacetCard {...args} fav={fav} onToggleFav={() => setFav((v) => !v)} />;
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);

@@ -28,8 +28,6 @@ export const TuileSource: Story = {
     sub: "3 sources actives",
     fav: true,
     onToggleFav: fn(),
-    pinned: false,
-    onTogglePin: fn(),
     dot: <span className="dot ok" title="source OK" />,
   },
   play: async ({ canvasElement, args }) => {

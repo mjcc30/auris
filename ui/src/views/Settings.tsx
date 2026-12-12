@@ -4,7 +4,6 @@ import { BackgroundCards, ThemeCards } from "../components/AppearanceCards";
 import { Switch } from "../components/Switch";
 import { UpdateModal } from "../components/UpdateModal";
 import { t } from "../i18n";
-import { QA_MAX, QA_MIN, QUICK_ACTIONS, loadQuickActions, saveQuickActions, type QuickActionId } from "../quickactions";
 import { ACCENT_PRESETS, bugReportUrl } from "../text";
 import { TEXT_SCALE_LABELS, TEXT_SCALE_LEVELS } from "../textscale";
 import { CORE_MODULES, filterThemes, themeSettingValue } from "../themeCatalog";
@@ -155,23 +154,6 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, sy
       say(t("Pack « {id} » supprimé", { id }));
       await refresh();
     } catch (e) { say(e instanceof Error ? e.message : String(e)); }
-  };
-
-  // Actions rapides du panneau « Lecture en cours » (#175) — localStorage.
-  const [qa, setQa] = useState<QuickActionId[]>(() => loadQuickActions());
-  const toggleQa = (id: QuickActionId, on: boolean) => {
-    if (on && qa.length >= QA_MAX) { say(t("{n} actions maximum", { n: QA_MAX })); return; }
-    if (!on && qa.length <= QA_MIN) { say(t("Au moins {n} action", { n: QA_MIN })); return; }
-    const next = on ? [...qa, id] : qa.filter((x) => x !== id);
-    setQa(saveQuickActions(next));
-  };
-  const moveQa = (id: QuickActionId, dir: -1 | 1) => {
-    const i = qa.indexOf(id);
-    const j = i + dir;
-    if (i < 0 || j < 0 || j >= qa.length) return;
-    const next = [...qa];
-    [next[i], next[j]] = [next[j], next[i]];
-    setQa(saveQuickActions(next));
   };
 
   // Statut DoP/WASAPI des périphériques (Windows uniquement).
@@ -709,31 +691,6 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, sy
         show(t("Arrière-plan"), t("Arrière-plan de l'interface : aucun, pochette courante en glow, ou image personnalisée")) && (
           <SetRow key="bg" label={t("Arrière-plan")} desc={t("Arrière-plan de l'interface : aucun, pochette courante en glow, ou image personnalisée")}>
             <BackgroundCards value={ap.background ?? null} onChange={(v) => setAppearance("background", v ? v.trim() || null : null)} />
-          </SetRow>
-        ),
-        show(t("Actions rapides du lecteur"), t("Boutons rapides en haut du panneau « Lecture en cours »")) && (
-          <SetRow key="qa" label={t("Actions rapides du lecteur")}
-            desc={t("{n} actions max affichées en haut du panneau « Lecture en cours » — l'ordre suit la liste (haut = premier)", { n: QA_MAX })}>
-            <div className="qa-editor">
-              {QUICK_ACTIONS.map((a) => {
-                const idx = qa.indexOf(a.id);
-                const on = idx >= 0;
-                return (
-                  <div key={a.id} className={`qa-item ${on ? "on" : ""}`}>
-                    <Switch checked={on} label={t(a.label)} onChange={(v) => toggleQa(a.id, v)} />
-                    <span className="qa-label">{t(a.label)}</span>
-                    {on && (
-                      <span className="qa-order">
-                        <button type="button" className="icon-btn" disabled={idx === 0} title={t("Monter")} aria-label={t("Monter")}
-                          onClick={() => moveQa(a.id, -1)}><Icon name="chevron" size={14} className="qa-up" /></button>
-                        <button type="button" className="icon-btn" disabled={idx === qa.length - 1} title={t("Descendre")} aria-label={t("Descendre")}
-                          onClick={() => moveQa(a.id, 1)}><Icon name="chevron" size={14} /></button>
-                      </span>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
           </SetRow>
         ),
       ].filter(Boolean) as React.ReactNode[],

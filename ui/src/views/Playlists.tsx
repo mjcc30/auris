@@ -1,13 +1,12 @@
 import { Icon } from "../Icon";
-import { api, type PinKind, type Pins, type Playlist, type PlaylistDetail, type SmartField, type SmartOp, type SmartRule, type SmartRules, type Track } from "../api";
+import { api, type Playlist, type PlaylistDetail, type SmartField, type SmartOp, type SmartRule, type SmartRules, type Track } from "../api";
 import { EmptyState } from "../components/EmptyState";
-import { PinButton } from "../components/FavHeart";
 import { TrackTable } from "../components/TrackTable";
 import { t } from "../i18n";
 import { SMART_FIELDS, SMART_NUMERIC, SMART_OPS, smartRulesSummary } from "../smart";
 import { useCallback, useEffect, useState } from "react";
 
-export function Playlists({ act, say, playAll, playTrack, pins, onTogglePin }: { act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void; playAll: (t: Track[]) => void; playTrack: (t: Track) => void; pins: Pins; onTogglePin: (kind: PinKind, id: string) => void }) {
+export function Playlists({ act, say, playAll, playTrack }: { act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void; playAll: (t: Track[]) => void; playTrack: (t: Track) => void }) {
   const [pls, setPls] = useState<Playlist[]>([]);
   const [detail, setDetail] = useState<PlaylistDetail | null>(null);
   const [modal, setModal] = useState<null | { mode: "new" } | { mode: "smart" } | { mode: "edit"; playlist: Playlist }>(null);
@@ -62,11 +61,9 @@ export function Playlists({ act, say, playAll, playTrack, pins, onTogglePin }: {
       </div>
       {pls.length === 0 && <EmptyState icon="playlist" title={t("Aucune liste")} desc={t("Aucune liste — enregistrez la file d'attente pour en créer une.")} actions={<button className="btn" onClick={() => setModal({ mode: "new" })}><Icon name="plus" size={16} /> {t("Nouvelle liste")}</button>} />}
       <div className="grid">
-        {[...pls].sort((a, b) => (pins.playlists.includes(b.id) ? 1 : 0) - (pins.playlists.includes(a.id) ? 1 : 0)).map((p) => (
+        {pls.map((p) => (
           <div key={p.id} className="card" onClick={() => api.playlist(p.id).then(setDetail).catch((e) => say(String(e)))}>
-            <div className="cover"><Icon name={p.rules ? "sparkles" : "playlist"} size={44} />
-              <PinButton on={pins.playlists.includes(p.id)} onToggle={() => onTogglePin("playlist", p.id)} />
-            </div>
+            <div className="cover"><Icon name={p.rules ? "sparkles" : "playlist"} size={44} /></div>
             <div className="t">{p.name} {p.rules && <span className="badge"><Icon name="sparkles" size={10} /> SMART</span>}</div>
             <div className="s">{p.track_count ?? p.track_ids.length} titre(s)</div>
           </div>

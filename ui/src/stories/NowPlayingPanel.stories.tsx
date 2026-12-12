@@ -63,8 +63,6 @@ function StatefulPanel({ initialTab, live }: { initialTab: NpTab; live?: boolean
       streamTitle={live ? "Metallica — Ride The Lightning (live FIP)" : null}
       karaoke={false}
       onKaraoke={fn()}
-      quickActions={["share", "karaoke"]}
-      onQuickAction={fn()}
     />
   );
 }

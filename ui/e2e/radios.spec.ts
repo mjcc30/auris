@@ -1,8 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 // #469 — grille de tuiles Radios : densité, ratio 1:1, icône proportionnée
-// centrée, et tooltip clampé dans la tuile (data-tip + bulle CSS, plus de
-// `title` natif qui chevauche les tuiles voisines).
+// centrée, survol = fond subtil uniquement (comme Bibliothèque), sans bulle.
 
 test.describe("Radios — grille de tuiles (#469)", () => {
   test.use({ viewport: { width: 1440, height: 900 } });
@@ -43,22 +42,19 @@ test.describe("Radios — grille de tuiles (#469)", () => {
     }
   });
 
-  test("la tuile a un data-tip complet, pas de title natif, et la bulle est clampée à la tuile au survol", async ({ page }) => {
+  test("au survol : pas de bulle (::after none, pas de data-tip), fond subtil comme Bibliothèque", async ({ page }) => {
     const card = page.locator(".content .grid .card").first();
     const tEl = card.locator(".t");
-    const label = (await tEl.textContent())!.trim();
-    expect(await tEl.getAttribute("title"), "plus de tooltip natif qui déborde").toBeNull();
-    await expect(card).toHaveAttribute("data-tip", label);
+    expect(await tEl.getAttribute("title"), "pas de tooltip natif qui déborde").toBeNull();
+    expect(await card.getAttribute("data-tip"), "pas de data-tip bulle sur la carte").toBeNull();
 
+    const bgBefore = await card.evaluate((el) => getComputedStyle(el).backgroundColor);
     await card.hover();
-    const after = await card.evaluate((el) => {
-      const cs = getComputedStyle(el, "::after");
-      const t = el.querySelector(".t") as HTMLElement;
-      return { content: cs.content, left: cs.left, right: cs.right, maxWidth: cs.maxWidth, tWidth: t.getBoundingClientRect().width };
-    });
-    expect(after.content, "bulle ::after avec le nom complet").toContain(label);
-    // clamp : ancrée à 8px dans la carte et max-width 100% -> jamais plus large que la tuile
-    expect(after.left === "8px" && after.right === "8px" && /100%/.test(after.maxWidth),
-      `bulle clampée à la largeur de la tuile (left=${after.left} right=${after.right} maxWidth=${after.maxWidth}, tuile=${after.tWidth}px)`).toBe(true);
+    const st = await card.evaluate((el) => ({ after: getComputedStyle(el, "::after").content }));
+    expect(st.after, "pas de bulle ::after au survol").toBe("none");
+    // transition background var(--dur-fast) : on attend la fin avant de lire le fond
+    await expect.poll(async () => await card.evaluate((el) => getComputedStyle(el).backgroundColor), {
+      timeout: 3000, message: "survol = fond subtil uniquement (comme Bibliothèque)",
+    }).not.toBe(bgBefore);
   });
 });

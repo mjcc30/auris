@@ -1,7 +1,7 @@
 import { Icon } from "../Icon";
 import { api, type SearchResults, type Source, type Track } from "../api";
 import { EmptyState } from "../components/EmptyState";
-import { FavHeart, PinButton } from "../components/FavHeart";
+import { FavHeart } from "../components/FavHeart";
 import { SmartImg } from "../components/SmartImg";
 import { TrackTable } from "../components/TrackTable";
 import { t } from "../i18n";
@@ -18,7 +18,7 @@ import { useEffect, useState } from "react";
 
 const CAP = 5;
 
-export function SearchView({ sources, q0, nonce, playTrack, playAll, playUri, act, say, openAlbum, openArtist, openSource, favs, onToggleFav, pins, onTogglePin }: {
+export function SearchView({ sources, q0, nonce, playTrack, playAll, playUri, act, say, openAlbum, openArtist, openSource, favs, onToggleFav }: {
   sources: Source[];
   q0: string;
   nonce: number;
@@ -178,7 +178,6 @@ export function SearchView({ sources, q0, nonce, playTrack, playAll, playUri, ac
                 {sortedAlbums.slice(0, expanded.albums ? undefined : CAP).map((a) => (
                   <div key={a.id} className="card" onClick={() => openAlbum({ id: a.id, title: a.title, artist: a.artist })}>
                     <div className="cover"><SmartImg local={a.cover_track_id ? api.coverUrl(a.cover_track_id) : null} fallback={api.albumImageUrl(a.id)} icon="note" />
-                      <PinButton on={pins.albums.includes(a.id)} onToggle={() => onTogglePin("album", a.id)} />
                       <FavHeart on={favs.albums.includes(a.id)} onToggle={() => onToggleFav("album", a.id)} />
                     </div>
                     <div className="t">{a.title}</div>
@@ -196,7 +195,7 @@ export function SearchView({ sources, q0, nonce, playTrack, playAll, playUri, ac
                 {sortedPlaylists.slice(0, expanded.playlists ? undefined : CAP).map((p) => (
                   <tr key={p.id} className="link" onClick={() => { void act(() => api.playPlaylist(p.id), p.name); }}>
                     <td><Icon name="playlist" size={16} /> {p.name}</td>
-                    <td className="meta"><PinButton on={pins.playlists.includes(p.id)} onToggle={() => onTogglePin("playlist", p.id)} /> {cl(p.track_ids.length, "titre", "titres")}</td>
+                    <td className="meta">{cl(p.track_ids.length, "titre", "titres")}</td>
                   </tr>
                 ))}
               </tbody></table>

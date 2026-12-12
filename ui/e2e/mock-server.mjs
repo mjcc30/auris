@@ -824,7 +824,6 @@ async function handleApi(req, res, url) {
     mockUpdate = data.update ?? null;
     return send(200, { ok: true });
   }
-  if (req.method === "POST" && path === "/api/__test/set-pins") { mockPins = data.pins ?? { albums: [], playlists: [], radios: [] }; mockPlaylists = data.playlists ?? []; broadcast(); return send(200, mockPins); }
   if (req.method === "POST" && path === "/api/pins/toggle") {
     // l'API envoie le kind au singulier ("playlist"), le mock stocke au pluriel
     const key = { album: "albums", playlist: "playlists", radio: "radios" }[data.kind] ?? data.kind;
