@@ -1,8 +1,6 @@
 import { Icon } from "../Icon";
-import { api, fmtBytes, type BrowseEntry, type CopyReport, type PinKind, type Pins, type PinsResolved, type Playlist, type Source, type SourceHealth, type UpnpDevice } from "../api";
+import { api, fmtBytes, type BrowseEntry, type CopyReport, type Playlist, type Source, type SourceHealth, type UpnpDevice } from "../api";
 import { ContextMenu } from "../components/ContextMenu";
-import { qaEncode } from "../homeqa";
-import { FacetCard } from "../components/FacetCard";
 import { t } from "../i18n";
 import { fmtFormat } from "../player";
 import { dotClassOf } from "../sourcehealth";
@@ -24,7 +22,7 @@ export function CoverImg({ uri, icon, size = 44 }: { uri: string; icon: string; 
 /// contiennent des '/', on ne peut pas reconstruire l'URI depuis les noms).
 type BrowseSeg = { name: string; uri: string };
 
-export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, act, say, pins, onTogglePin, onOpenAlbum, browseTarget, onBrowseTargetDone, quickActions, onToggleQuickAction }: { sources: Source[]; src: string | null; upnpDevs: UpnpDevice[]; health: Record<string, SourceHealth>; onPickSource: (id: string | null) => void; playUri: (u: string, title?: string) => void; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void; pins: Pins; onTogglePin: (kind: PinKind, id: string) => void; onOpenAlbum: (a: { id: string; title: string; artist: string }) => void; browseTarget?: string | null; onBrowseTargetDone?: () => void; /** Actions rapides épinglées sur l'Accueil (#439). */ quickActions: string[]; onToggleQuickAction: (qa: string) => void }) {
+export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, act, say, browseTarget, onBrowseTargetDone }: { sources: Source[]; src: string | null; upnpDevs: UpnpDevice[]; health: Record<string, SourceHealth>; onPickSource: (id: string | null) => void; playUri: (u: string, title?: string) => void; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void; browseTarget?: string | null; onBrowseTargetDone?: () => void }) {
   const [path, setPath] = useState<BrowseSeg[]>([]);
   const [entries, setEntries] = useState<BrowseEntry[]>([]);
   const [loading, setLoading] = useState(false);
@@ -37,8 +35,6 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
   const [extracting, setExtracting] = useState(false);
   // #184 : bump pour recharger la liste après suppression d'un enregistrement.
   const [refresh, setRefresh] = useState(0);
-  // #174 : épingles résolues affichées en haut de la racine « Toutes les sources ».
-  const [pinsResolved, setPinsResolved] = useState<PinsResolved | null>(null);
   // #160 : aucune source sélectionnée -> racine « Toutes les sources »
   const allRoot = src === null;
   const id = src;
@@ -82,14 +78,6 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
     setLoading(true);
     api.browse(curUri).then(setEntries).catch((e) => say(e instanceof Error ? e.message : String(e))).finally(() => setLoading(false));
   }, [id, curUri, allRoot, sources, upnpDevs, say, refresh]);
-
-  // #174 : recharge les épingles résolues en racine (et après chaque bascule).
-  useEffect(() => {
-    if (!allRoot) { setPinsResolved(null); return; }
-    let dead = false;
-    api.pinsResolved().then((p) => { if (!dead) setPinsResolved(p); }).catch(() => {});
-    return () => { dead = true; };
-  }, [allRoot, pins]);
 
   if (!allRoot && !rootUri) return <div className="empty">Aucune source configurée — ajoutez-en une dans « Sources &amp; réglages ».</div>;
   const source = sources.find((s) => s.id === id);
@@ -189,14 +177,14 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
             <span className="tile-ico"><Icon name={iconFor(e)} size={32} /></span>
             {dotFor(e) && <span className={`dot ${dotFor(e)}`} />}
           </>
-        ) : e.is_dir ? <CoverImg uri={e.uri} icon="folder" /> : (
+        ) : e.is_dir ? <CoverImg uri={e.uri} icon="folder" size={32} /> : (
           <>
             <span className="tile-ico"><Icon name="note" size={32} /></span>
             {e.is_audio && e.format && <span className="badge fmt-badge">{fmtFormat(e.format)}</span>}
           </>
         )}
       </div>
-      <div className="t" title={e.name}>{e.name}</div>
+      <div className="t">{e.name}</div>
       <div className="s">{allRoot ? labelFor(e) : e.is_dir ? (isZipEntry(e) ? "ZIP" : t("dossier")) : `audio${e.size ? ` · ${fmtBytes(e.size)}` : ""}`}</div>
       <button className="icon-btn card-menu" title="Options" onClick={(ev) => openMenu(ev, e)}><Icon name="dots" size={18} /></button>
     </div>
@@ -247,29 +235,6 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
         </div>
       </div>
       <h1><Icon name={allRoot ? "server" : source ? kindIconName(source.kind) : "server"} size={28} /> {rootName}</h1>
-      {allRoot && pinsResolved && (pinsResolved.albums.length + pinsResolved.playlists.length + pinsResolved.radios.length) > 0 && (
-        <section className="rail-sec pins-rail">
-          <h2>{t("Épinglés")}</h2>
-          <div className="rail">
-            {pinsResolved.albums.map((a) => (
-              <FacetCard key={`album:${a.id}`} coverUrl={a.cover_url ?? (a.cover_track_id ? api.coverUrl(a.cover_track_id) : null)} fallback={api.albumImageUrl(a.id)} icon="note" title={a.title}
-                sub={`${a.artist}${a.year ? ` · ${a.year}` : ""}`}
-                pinned onTogglePin={() => onTogglePin("album", a.id)}
-                onClick={() => onOpenAlbum({ id: a.id, title: a.title, artist: a.artist })} />
-            ))}
-            {pinsResolved.playlists.map((p) => (
-              <FacetCard key={`playlist:${p.id}`} coverUrl={null} icon="playlist" title={p.name} sub={t("Liste de lecture")}
-                pinned onTogglePin={() => onTogglePin("playlist", p.id)}
-                onClick={() => act(() => api.playPlaylist(p.id), `« ${p.name} »`)} />
-            ))}
-            {pinsResolved.radios.map((r) => (
-              <FacetCard key={`radio:${r}`} coverUrl={null} icon="radio" title={r} sub={t("Radio")}
-                pinned onTogglePin={() => onTogglePin("radio", r)}
-                onClick={() => playUri(r, r)} />
-            ))}
-          </div>
-        </section>
-      )}
       {loading && <div className="empty">Chargement…</div>}
       {!loading && grid && allRoot && groups && (
         <>
@@ -327,11 +292,6 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
                 <div className="ctx-item" onClick={() => { act(() => api.queueAdd(menu.entry.uri, menu.entry.name), "Ajouté à la file d'attente"); closeMenu(); }}><Icon name="plus" size={16} /> Ajouter à la file d'attente</div>
                 <div className="ctx-item" onClick={() => { act(async () => { await api.clearQueue(); await api.play(menu.entry.uri, menu.entry.name); }, "File vidée, lecture lancée"); closeMenu(); }}><Icon name="queue" size={16} /> Vider la file et lire</div>
                 <div className="ctx-item" onClick={() => openPlaylistsSub(menu.entry)}><Icon name="playlist" size={16} /> Ajouter à une playlist…</div>
-                {!allRoot && menu.entry.is_dir && (
-                  <div className="ctx-item" onClick={() => { onToggleQuickAction(qaEncode("folder", menu.entry.uri)); closeMenu(); }}>
-                    <Icon name="pin" size={16} /> {quickActions.includes(qaEncode("folder", menu.entry.uri)) ? t("Retirer des actions rapides") : t("Épingler comme action rapide")}
-                  </div>
-                )}
                 {archiveItemId(menu.entry.uri) && (
                   <div className="ctx-item" onClick={() => { window.open(`https://archive.org/details/${archiveItemId(menu.entry.uri)}`, "_blank", "noopener"); closeMenu(); }}><Icon name="globe" size={16} /> {t("Ouvrir dans archive.org")}</div>
                 )}

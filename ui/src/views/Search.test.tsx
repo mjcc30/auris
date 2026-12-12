@@ -20,7 +20,7 @@ function renderSearch(): string {
       playTrack={() => {}} playAll={() => {}} playUri={() => {}} act={async (fn) => { await fn().catch(() => {}); }} say={() => {}}
       openAlbum={() => {}} openArtist={() => {}} openSource={() => {}}
       favs={{ tracks: [], albums: [], artists: [] }} onToggleFav={() => {}}
-      pins={{ albums: [], playlists: [], radios: [] }} onTogglePin={() => {}} />
+    />
   ).replace(/&#x27;/g, "'");
 }
 

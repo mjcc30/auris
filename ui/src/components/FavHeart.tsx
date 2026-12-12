@@ -12,16 +12,3 @@ export function FavHeart({ on, onToggle, title }: { on: boolean; onToggle: () =>
     </button>
   );
 }
-
-/// Bouton épingle (#70) : `on` = épinglé. Le clic ne propage pas.
-export function PinButton({ on, onToggle }: { on: boolean; onToggle: () => void }) {
-  return (
-    <button
-      className={`fav-heart pin-btn${on ? " on" : ""}`}
-      title={on ? t("Retirer des épingles") : t("Épingler")}
-      onClick={(e) => { e.stopPropagation(); e.preventDefault(); onToggle(); }}
-    >
-      <Icon name="pin" size={12} filled={on} />
-    </button>
-  );
-}

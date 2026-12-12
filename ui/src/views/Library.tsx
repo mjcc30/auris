@@ -1,6 +1,6 @@
 import { Icon } from "../Icon";
 import { api, fmtTime, type Album, type Artist, type ArtistDetail, type ArtistInfo, type FavoritesResolved, type PlaylistDetail, type SearchResults, type Source, type Track } from "../api";
-import { FavHeart, PinButton } from "../components/FavHeart";
+import { FavHeart } from "../components/FavHeart";
 import { SmartImg } from "../components/SmartImg";
 import { TrackTable } from "../components/TrackTable";
 import { t } from "../i18n";
@@ -9,7 +9,7 @@ import { cl } from "../text";
 import { type LibProps } from "./types";
 import { useCallback, useEffect, useState } from "react";
 
-export function Library({ playTrack, playAll, playUri, openSource, say, searchNonce, searchQ, onClearSearch, searchSource, pendingArtist, onPendingArtistDone, pendingAlbum, onPendingAlbumDone, favs, onToggleFav, pins, onTogglePin }: { playTrack: (t: Track) => void; playAll: (t: Track[]) => void; playUri: (u: string, title?: string) => void; openSource: (id: string) => void; say: (m: string) => void; refresh: () => Promise<void>; searchNonce: number; searchQ: string; onClearSearch: () => void; searchSource?: string; pendingArtist: { id: string; name: string } | null; onPendingArtistDone: () => void; pendingAlbum: { id: string; title: string; artist: string } | null; onPendingAlbumDone: () => void } & LibProps) {
+export function Library({ playTrack, playAll, playUri, openSource, say, searchNonce, searchQ, onClearSearch, searchSource, pendingArtist, onPendingArtistDone, pendingAlbum, onPendingAlbumDone, favs, onToggleFav }: { playTrack: (t: Track) => void; playAll: (t: Track[]) => void; playUri: (u: string, title?: string) => void; openSource: (id: string) => void; say: (m: string) => void; refresh: () => Promise<void>; searchNonce: number; searchQ: string; onClearSearch: () => void; searchSource?: string; pendingArtist: { id: string; name: string } | null; onPendingArtistDone: () => void; pendingAlbum: { id: string; title: string; artist: string } | null; onPendingAlbumDone: () => void } & LibProps) {
   const [tab, setTab] = useState<"tracks" | "albums" | "artists">("tracks");
   // Onglet Titres paginé (#89) : on ne charge jamais les 16 k pistes d'un coup.
   const [tracks, setTracks] = useState<Track[] | null>(null);
@@ -98,10 +98,10 @@ export function Library({ playTrack, playAll, playUri, openSource, say, searchNo
     loadTracksPage(0);
   };
   if (albumDetail) {
-    return <AlbumView id={albumDetail.id} title={albumDetail.title} artist={albumDetail.artist} playAll={playAll} playTrack={playTrack} say={say} favs={favs} onToggleFav={onToggleFav} pins={pins} onTogglePin={onTogglePin} onBack={() => setAlbumDetail(null)} />;
+    return <AlbumView id={albumDetail.id} title={albumDetail.title} artist={albumDetail.artist} playAll={playAll} playTrack={playTrack} say={say} favs={favs} onToggleFav={onToggleFav} onBack={() => setAlbumDetail(null)} />;
   }
   if (artistDetail) {
-    return <ArtistView id={artistDetail.id} name={artistDetail.name} playAll={playAll} playTrack={playTrack} favs={favs} onToggleFav={onToggleFav} pins={pins} onTogglePin={onTogglePin} onBack={() => setArtistDetail(null)} onOpenAlbum={(a) => setAlbumDetail(a)} />;
+    return <ArtistView id={artistDetail.id} name={artistDetail.name} playAll={playAll} playTrack={playTrack} favs={favs} onToggleFav={onToggleFav} onBack={() => setArtistDetail(null)} onOpenAlbum={(a) => setAlbumDetail(a)} />;
   }
   if (plDetail) {
     return (
@@ -163,7 +163,6 @@ export function Library({ playTrack, playAll, playUri, openSource, say, searchNo
                 {results.albums.items.map((a) => (
                   <div key={a.id} className="card" onClick={() => setAlbumDetail({ id: a.id, title: a.title, artist: a.artist })}>
                     <div className="cover"><SmartImg local={a.cover_track_id ? api.coverUrl(a.cover_track_id) : null} fallback={api.albumImageUrl(a.id)} icon="note" />
-                      <PinButton on={pins.albums.includes(a.id)} onToggle={() => onTogglePin("album", a.id)} />
                       <FavHeart on={favs.albums.includes(a.id)} onToggle={() => onToggleFav("album", a.id)} />
                     </div>
                     <div className="t">{a.title}</div>
@@ -180,7 +179,7 @@ export function Library({ playTrack, playAll, playUri, openSource, say, searchNo
                 {results.playlists.items.map((p) => (
                   <tr key={p.id} className="link" onClick={() => api.playlist(p.id).then(setPlDetail).catch(() => {})}>
                     <td><Icon name="playlist" size={16} /> {p.name}</td>
-                    <td className="meta"><PinButton on={pins.playlists.includes(p.id)} onToggle={() => onTogglePin("playlist", p.id)} /> {cl(p.track_ids.length, "titre", "titres")}</td>
+                    <td className="meta">{cl(p.track_ids.length, "titre", "titres")}</td>
                   </tr>
                 ))}
               </tbody></table>
@@ -254,7 +253,6 @@ export function Library({ playTrack, playAll, playUri, openSource, say, searchNo
           {albums.map((a) => (
             <div key={a.id} className="card" onClick={() => setAlbumDetail({ id: a.id, title: a.title, artist: a.artist })}>
               <div className="cover"><SmartImg local={a.cover_track_id ? api.coverUrl(a.cover_track_id) : null} fallback={api.albumImageUrl(a.id)} icon="note" />
-                <PinButton on={pins.albums.includes(a.id)} onToggle={() => onTogglePin("album", a.id)} />
                 <FavHeart on={favs.albums.includes(a.id)} onToggle={() => onToggleFav("album", a.id)} />
               </div>
               <div className="t">{a.title}</div>
@@ -281,7 +279,7 @@ export function Library({ playTrack, playAll, playUri, openSource, say, searchNo
 }
 
 
-export function ArtistView({ id, name, playAll, playTrack, favs, onToggleFav, pins, onTogglePin, onBack, onOpenAlbum }: { id: string; name: string; playAll: (t: Track[]) => void; playTrack: (t: Track) => void; onBack: () => void; onOpenAlbum: (a: { id: string; title: string; artist: string }) => void } & LibProps) {
+export function ArtistView({ id, name, playAll, playTrack, favs, onToggleFav, onBack, onOpenAlbum }: { id: string; name: string; playAll: (t: Track[]) => void; playTrack: (t: Track) => void; onBack: () => void; onOpenAlbum: (a: { id: string; title: string; artist: string }) => void } & LibProps) {
   const [detail, setDetail] = useState<ArtistDetail | null>(null);
   const [info, setInfo] = useState<ArtistInfo | null>(null);
   useEffect(() => {
@@ -377,7 +375,6 @@ export function ArtistView({ id, name, playAll, playTrack, favs, onToggleFav, pi
             {albums.map((a) => (
               <div key={a.id} className="card" onClick={() => onOpenAlbum({ id: a.id, title: a.title, artist: a.artist })}>
                 <div className="cover"><SmartImg local={a.cover_track_id ? api.coverUrl(a.cover_track_id) : null} fallback={api.albumImageUrl(a.id)} icon="note" />
-                  <PinButton on={pins.albums.includes(a.id)} onToggle={() => onTogglePin("album", a.id)} />
                   <FavHeart on={favs.albums.includes(a.id)} onToggle={() => onToggleFav("album", a.id)} />
                 </div>
                 <div className="t">{a.title}</div>
@@ -410,7 +407,7 @@ export function ArtistView({ id, name, playAll, playTrack, favs, onToggleFav, pi
   );
 }
 
-export function AlbumView({ id, title, artist, playAll, playTrack, say, favs, onToggleFav, pins, onTogglePin, onBack }: { id: string; title: string; artist: string; playAll: (t: Track[]) => void; playTrack: (t: Track) => void; say: (m: string) => void; onBack: () => void } & LibProps) {
+export function AlbumView({ id, title, artist, playAll, playTrack, say, favs, onToggleFav, onBack }: { id: string; title: string; artist: string; playAll: (t: Track[]) => void; playTrack: (t: Track) => void; say: (m: string) => void; onBack: () => void } & LibProps) {
   const [tracks, setTracks] = useState<Track[]>([]);
   const [cover, setCover] = useState<string | null>(null);
   const [album, setAlbum] = useState<Album | null>(null);
@@ -453,7 +450,7 @@ export function AlbumView({ id, title, artist, playAll, playTrack, say, favs, on
           } catch (e) { say(e instanceof Error ? e.message : String(e)); }
         }}><Icon name="share" size={16} /> Partager</button>
       </div>
-      <h1>{title} <PinButton on={pins.albums.includes(id)} onToggle={() => onTogglePin("album", id)} /> <FavHeart on={favs.albums.includes(id)} onToggle={() => onToggleFav("album", id)} /></h1>
+      <h1>{title} <FavHeart on={favs.albums.includes(id)} onToggle={() => onToggleFav("album", id)} /></h1>
       <h2 style={{ marginTop: 0 }}>{artist}</h2>
       {album && [album.year, album.label, album.publisher, album.copyright].some((v) => v != null && v !== "") && (
         <div className="s" style={{ marginTop: -10, marginBottom: 10 }}>
@@ -490,7 +487,7 @@ export function AlbumView({ id, title, artist, playAll, playTrack, say, favs, on
 }
 
 /// Vue Favoris (#68) : albums, artistes et titres aimés, résolus côté serveur.
-export function FavoritesView({ playTrack, playAll, favs, onToggleFav, pins, onTogglePin, openAlbum, openArtist }: { playTrack: (t: Track) => void; playAll: (t: Track[]) => void; openAlbum: (a: { id: string; title: string; artist: string }) => void; openArtist: (a: { id: string; name: string }) => void } & LibProps) {
+export function FavoritesView({ playTrack, playAll, favs, onToggleFav, openAlbum, openArtist }: { playTrack: (t: Track) => void; playAll: (t: Track[]) => void; openAlbum: (a: { id: string; title: string; artist: string }) => void; openArtist: (a: { id: string; name: string }) => void } & LibProps) {
   const [data, setData] = useState<FavoritesResolved | null>(null);
   useEffect(() => { api.favoritesResolved().then(setData).catch(() => setData({ tracks: [], albums: [], artists: [] })); }, [favs]);
   const empty = !data || (data.tracks.length === 0 && data.albums.length === 0 && data.artists.length === 0);
@@ -508,8 +505,6 @@ export function FavoritesView({ playTrack, playAll, favs, onToggleFav, pins, onT
                 {data.albums.map((a) => (
                   <div key={a.id} className="card" onClick={() => openAlbum({ id: a.id, title: a.title, artist: a.artist })}>
                     <div className="cover"><SmartImg local={a.cover_track_id ? api.coverUrl(a.cover_track_id) : null} fallback={api.albumImageUrl(a.id)} icon="note" />
-                      <PinButton on onToggle={() => onTogglePin("album", a.id)} />
-                      <PinButton on={pins.albums.includes(a.id)} onToggle={() => onTogglePin("album", a.id)} />
                       <FavHeart on onToggle={() => onToggleFav("album", a.id)} />
                     </div>
                     <div className="t">{a.title}</div>

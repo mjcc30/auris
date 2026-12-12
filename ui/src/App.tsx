@@ -1,6 +1,6 @@
 import { isCoverBackground } from "./appearance";
 import { Icon } from "./Icon";
-import { api, dopCarrier, type AlarmsInfo, type AppearanceSettings, type AudioDevice, type AuthStatus, type DopStatus, type FavKind, type Favorites, type FlowStatus, type LibraryStats, type Packs, type PinKind, type Pins, type PlayerState, type Playlist, type Settings, type Source, type SourceHealth, type SystemInfo, type Track, type UpdateInfo, type UpnpDevice } from "./api";
+import { api, dopCarrier, type AlarmsInfo, type AppearanceSettings, type AudioDevice, type AuthStatus, type DopStatus, type FavKind, type Favorites, type FlowStatus, type LibraryStats, type Packs, type PlayerState, type Playlist, type Settings, type Source, type SourceHealth, type SystemInfo, type Track, type UpdateInfo, type UpnpDevice } from "./api";
 import { BrowserAudio } from "./browserAudio";
 import { isDemo } from "./demo";
 import { NowPlayingPanel } from "./components/NowPlayingPanel";
@@ -12,11 +12,9 @@ import { TabBar } from "./components/TabBar";
 import { TrackMenu } from "./components/TrackTable";
 import { loadLocalePack, setLocale, t } from "./i18n";
 import { liveOverride } from "./player";
-import { loadQuickActions, QA_EVENT, type QuickActionId } from "./quickactions";
 import { clampedSeek, clampedVolume, isEditableTarget, playerShortcut } from "./shortcuts";
 import { autoMixUris, queueRemaining, shouldAutoMix } from "./queue";
 import { FLOW_TICK_MS, shouldRefreshFlow } from "./flow";
-import { qaToggle } from "./homeqa";
 import { onAccentFor, shade } from "./text";
 import { textScaleFactor } from "./textscale";
 import { themeSettingsVars } from "./themeCatalog";
@@ -191,7 +189,6 @@ export default function App() {
   const [flow, setFlow] = useState<FlowStatus | null>(null);
   const [packs, setPacks] = useState<Packs | null>(null);
   const [favs, setFavs] = useState<Favorites>({ tracks: [], albums: [], artists: [] });
-  const [pins, setPins] = useState<Pins>({ albums: [], playlists: [], radios: [] });
   const [stats, setStats] = useState<LibraryStats | null>(null);
   const [, setLocaleTick] = useState(0);
   const [alarms, setAlarms] = useState<AlarmsInfo | null>(null);
@@ -250,12 +247,11 @@ export default function App() {
 
   const refresh = useCallback(async () => {
     try {
-      const [s, srcs, devs, sys, st, pk, fv, libStats, pn, fl, hl] = await Promise.all([
+      const [s, srcs, devs, sys, st, pk, fv, libStats, fl, hl] = await Promise.all([
         api.state(), api.sources(), api.devices(), api.system(), api.settings(),
         api.packs().catch(() => null),
         api.favorites().catch(() => null),
         api.libraryStats().catch(() => null),
-        api.pins().catch(() => null),
         api.flowStatus().catch(() => null),
         api.sourcesHealth().catch(() => null),
       ]);
@@ -263,7 +259,6 @@ export default function App() {
       if (hl) { const m: Record<string, SourceHealth> = {}; for (const h of hl) m[h.source_id] = h; setHealth(m); }
       if (fv) setFavs(fv);
       if (libStats) setStats(libStats);
-      if (pn) setPins(pn);
       if (fl) setFlow(fl);
     } catch { /* backend indisponible pour l'instant */ }
   }, []);
@@ -541,39 +536,6 @@ export default function App() {
     try { return localStorage.getItem("auris:automix") === "1"; } catch { return false; }
   });
   const lastAutoMix = useRef<string | null>(null);
-  // Actions rapides du panneau « Lecture en cours » (#175) — localStorage, resynchro live.
-  const [qa, setQa] = useState<QuickActionId[]>(() => loadQuickActions());
-  useEffect(() => {
-    const onQa = () => setQa(loadQuickActions());
-    window.addEventListener(QA_EVENT, onQa);
-    return () => window.removeEventListener(QA_EVENT, onQa);
-  }, []);
-
-  const quickAction = async (id: QuickActionId) => {
-    const cur = state?.current;
-    try {
-      if (id === "share" && cur) {
-        const sh = await api.createShare("track", cur.id);
-        const url = api.shareUrl(sh.token);
-        await navigator.clipboard?.writeText(url).catch(() => {});
-        say(t("Lien de partage copié : {url}", { url }));
-      } else if (id === "add-playlist" && cur) {
-        window.dispatchEvent(new CustomEvent("auris:track-menu", { detail: { track: cur, x: Math.max(8, window.innerWidth / 2 - 160), y: 140 } }));
-        setTrackMenuSub("playlists");
-      } else if (id === "play-here") {
-        const next = state?.output_mode === "browser" ? "local" : "browser";
-        await act(() => api.setOutput(next), next === "browser" ? t("Lecture dans ce navigateur") : t("Sortie : DAC local"));
-      } else if (id === "record" && cur && state?.is_live) {
-        const st = await api.recordStatus();
-        if (st.recording) { await api.recordStop(); say(t("Enregistrement arrêté")); }
-        else { await api.recordStart(cur.uri); say(t("Enregistrement démarré")); }
-        await refresh();
-      } else if (id === "karaoke") {
-        updateSettings((s) => ({ ...s, playback: { ...s.playback, karaoke: !s.playback.karaoke } }));
-      }
-    } catch (e) { say(e instanceof Error ? e.message : String(e)); }
-  };
-
   const toggleAutoMix = () => setAutoMix((v) => {
     const nv = !v;
     try { localStorage.setItem("auris:automix", nv ? "1" : "0"); } catch { /* stockage indisponible */ }
@@ -608,14 +570,6 @@ export default function App() {
     } catch (e) { say(e instanceof Error ? e.message : String(e)); }
   };
 
-  // #439 : épingler/détacher une action rapide de l'Accueil (3 max, persistance settings)
-  const toggleQuickAction = async (qa: string) => {
-    if (!settings) return;
-    const r = qaToggle(settings.home?.quick_actions ?? [], qa);
-    if (r.full) { say(t("Vous pouvez épingler jusqu'à 3 actions rapides — retirez-en une pour faire de la place.")); return; }
-    await updateSettings((s) => ({ ...s, home: { quick_actions: r.list } }), r.added ? t("Action rapide épinglée") : t("Action rapide retirée"));
-  };
-
   const playTrack = (t: Track) => act(() => api.playTrack(t.id));
   const playAll = (tracks: Track[]) => act(() => api.playQueue(tracks, 0));
   const playUri = (u: string, title?: string) => act(() => api.play(u, title));
@@ -625,13 +579,6 @@ export default function App() {
     act(async () => {
       await api.toggleFavorite(kind, id);
       setFavs(await api.favorites());
-    });
-  }, [act]);
-  /// Bascule une épingle (album/playlist/radio) — #70.
-  const togglePin = useCallback((kind: PinKind, id: string) => {
-    act(async () => {
-      await api.togglePin(kind, id);
-      setPins(await api.pins());
     });
   }, [act]);
   // #186 : accepte un id de source (« nas ») ou un URI complet (« src://nas/dossier/… »)
@@ -785,33 +732,31 @@ export default function App() {
           </div>
           <Suspense fallback={null}>
           {view === "home" && (
-            <Home state={state} sources={sources} health={health} favs={favs} onToggleFav={toggleFav} pins={pins} onTogglePin={togglePin} playTrack={playTrack} playAll={playAll} openSource={openSource}
+            <Home state={state} sources={sources} health={health} favs={favs} onToggleFav={toggleFav} playTrack={playTrack} playAll={playAll} openSource={openSource}
               openArtist={(a) => { setPendingArtist(a); setPendingAlbum(null); setView("library"); }}
               openAlbum={(a) => { setPendingAlbum(a); setPendingArtist(null); setView("library"); }}
-              coverFlow={appearance?.theme === "classipod"} flowActive={flow?.active ?? false} onNavigate={(v) => setView(v)}
-              quickActions={settings?.home?.quick_actions ?? []} onToggleQuickAction={toggleQuickAction} playRadio={(id) => act(() => api.playRadio(id))} />
+              coverFlow={appearance?.theme === "classipod"} flowActive={flow?.active ?? false} onNavigate={(v) => setView(v)} />
           )}
           {view === "library" && (
             <Library playTrack={playTrack} playAll={playAll} playUri={playUri} openSource={openSource} say={say} refresh={refresh} searchNonce={searchNonce} searchQ={searchQ} onClearSearch={() => setSearchQ("")} searchSource={searchSource}
-              favs={favs} onToggleFav={toggleFav} pins={pins} onTogglePin={togglePin}
+              favs={favs} onToggleFav={toggleFav}
               pendingArtist={pendingArtist} onPendingArtistDone={() => setPendingArtist(null)}
               pendingAlbum={pendingAlbum} onPendingAlbumDone={() => setPendingAlbum(null)} />
           )}
           {view === "favorites" && (
-            <FavoritesView playTrack={playTrack} playAll={playAll} favs={favs} onToggleFav={toggleFav} pins={pins} onTogglePin={togglePin}
+            <FavoritesView playTrack={playTrack} playAll={playAll} favs={favs} onToggleFav={toggleFav}
               openAlbum={(a) => { setPendingAlbum(a); setPendingArtist(null); setView("library"); }}
               openArtist={(a) => { setPendingArtist(a); setPendingAlbum(null); setView("library"); }} />
           )}
-          {view === "browse" && <Browse sources={sources} src={browseSrc} upnpDevs={upnpDevs} health={health} onPickSource={(sid) => setBrowseSrc(sid)} playUri={playUri} act={act} say={say} pins={pins} onTogglePin={togglePin} quickActions={settings?.home?.quick_actions ?? []} onToggleQuickAction={toggleQuickAction}
-            browseTarget={browseTarget} onBrowseTargetDone={() => setBrowseTarget(null)}
-            onOpenAlbum={(a) => { setPendingAlbum(a); setPendingArtist(null); setView("library"); }} />}
+          {view === "browse" && <Browse sources={sources} src={browseSrc} upnpDevs={upnpDevs} health={health} onPickSource={(sid) => setBrowseSrc(sid)} playUri={playUri} act={act} say={say}
+            browseTarget={browseTarget} onBrowseTargetDone={() => setBrowseTarget(null)} />}
           {view === "search" && <SearchView sources={sources} q0={searchQ} nonce={searchNonce} playTrack={playTrack} playAll={playAll} playUri={playUri} act={act} say={say}
             openAlbum={(a) => { setPendingAlbum(a); setPendingArtist(null); setView("library"); }}
             openArtist={(a) => { setPendingArtist(a); setPendingAlbum(null); setView("library"); }}
-            openSource={openSource} favs={favs} onToggleFav={toggleFav} pins={pins} onTogglePin={togglePin} />}
-          {view === "radios" && <Radios state={state} act={act} say={say} pins={pins} onTogglePin={togglePin} />}
+            openSource={openSource} favs={favs} onToggleFav={toggleFav} />}
+          {view === "radios" && <Radios state={state} act={act} say={say} />}
           {view === "queue" && <Queue state={state} act={act} say={say} playAll={playAll} autoMix={autoMix} onToggleAutoMix={toggleAutoMix} flowActive={flow?.active ?? false} onStopFlow={stopFlow} onNavigate={(v) => setView(v)} />}
-          {view === "playlists" && <Playlists act={act} say={say} playAll={playAll} playTrack={playTrack} pins={pins} onTogglePin={togglePin} />}
+          {view === "playlists" && <Playlists act={act} say={say} playAll={playAll} playTrack={playTrack} />}
           {view === "sources" && <Sources sources={sources} refresh={refresh} say={say} />}
           {view === "multiroom" && <MultiroomView state={state} act={act} say={say} />}
           {view === "plugins" && <PluginsView act={act} say={say} settings={settings} updateSettings={updateSettings} />}
@@ -832,9 +777,6 @@ export default function App() {
             karaokeIntensity={settings?.playback.karaoke_intensity ?? 70}
             onKaraoke={(v) => updateSettings((s) => ({ ...s, playback: { ...s.playback, karaoke: v } }))}
             onKaraokeIntensity={(v) => updateSettings((s) => ({ ...s, playback: { ...s.playback, karaoke_intensity: v } }))}
-            quickActions={qa}
-            onQuickAction={(id) => { void quickAction(id); }}
-            playHere={state?.output_mode === "browser"}
           />
         )}
       </div>

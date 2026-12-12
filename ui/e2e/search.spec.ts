@@ -263,3 +263,41 @@ test.describe("Champs de recherche indépendants + champ Réglages non rogné (r
     await expectSettingsFieldNotCropped(page);
   });
 });
+// Revue !503 — chips de sources : au survol le texte reste visible (plus de
+// doré-sur-doré), et le contour doré n'apparaît que sur le chip sélectionné.
+test.describe("Recherche — chips : survol lisible, contour doré uniquement si actif (revue !503)", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.request.post("/api/__test/reset");
+    await page.request.post("/api/__test/mock-sources", { data: { sources: SOURCES, health: HEALTH } });
+    await page.goto("/");
+    await page.locator(".nav-item", { hasText: "Recherche" }).click();
+    await page.waitForSelector(".chip-btn");
+  });
+
+  test("chip actif (« Toutes les sources ») : fond transparent, contour accent, stable au survol", async ({ page }) => {
+    const chip = page.locator(".chip-btn", { hasText: "Toutes les sources" });
+    await expect(chip).toHaveClass(/active/);
+    const read = () => chip.evaluate((el) => { const c = getComputedStyle(el); return { bg: c.backgroundColor, border: c.borderColor, color: c.color }; });
+    const before = await read();
+    expect(before.bg, "fond transparent quand actif").toBe("rgba(0, 0, 0, 0)");
+    expect(before.border, "contour doré (accent) quand actif").toBe(before.color);
+    await chip.hover();
+    const after = await read();
+    expect(after.color, "texte toujours visible au survol").toBe(before.color);
+    expect(after.bg, "fond toujours transparent au survol").toBe(before.bg);
+    expect(after.border, "contour doré conservé au survol").toBe(before.border);
+    expect((await chip.textContent())!.trim()).toBe("Toutes les sources");
+  });
+
+  test("chip inactif au survol : texte lisible, pas de contour doré", async ({ page }) => {
+    const chip = page.locator(".chip-btn", { hasText: "Ma musique (PC)" });
+    await expect(chip).not.toHaveClass(/active/);
+    const read = () => chip.evaluate((el) => { const c = getComputedStyle(el); return { border: c.borderColor, color: c.color }; });
+    const before = await read();
+    await chip.hover();
+    const after = await read();
+    const textColor = await page.evaluate(() => getComputedStyle(document.body).color);
+    expect(after.color, "texte visible au survol (var(--text))").toBe(textColor);
+    expect(after.border, "pas de contour doré au survol").toBe(before.border);
+  });
+});

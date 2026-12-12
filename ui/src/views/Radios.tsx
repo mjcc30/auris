@@ -1,6 +1,6 @@
 import { Icon } from "../Icon";
 import { ContextMenu } from "../components/ContextMenu";
-import { api, fmtTime, type DirCountry, type DirSection, type DirStation, type DirTag, type PinKind, type Pins, type PlayerState, type PodcastEpisode, type PodcastFeed, type PodcastShow, type RadioEntry, type RadioList } from "../api";
+import { api, fmtTime, type DirCountry, type DirSection, type DirStation, type DirTag, type PlayerState, type PodcastEpisode, type PodcastFeed, type PodcastShow, type RadioEntry, type RadioList } from "../api";
 import { t } from "../i18n";
 import { useCallback, useEffect, useState } from "react";
 
@@ -14,7 +14,7 @@ type DirData = DirTag[] | DirCountry[] | DirStation[] | DirSection[];
 // ---------- Plugins communautaires (#8) ----------
 
 
-export function Radios({ state, act, say, pins, onTogglePin }: { state: PlayerState | null; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void; pins: Pins; onTogglePin: (kind: PinKind, id: string) => void }) {
+export function Radios({ state, act, say }: { state: PlayerState | null; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void }) {
   const [list, setList] = useState<RadioList | null>(null);
   const [menu, setMenu] = useState<RadioMenuState>(null);
   const [view, setView] = useState("root");
@@ -80,7 +80,7 @@ export function Radios({ state, act, say, pins, onTogglePin }: { state: PlayerSt
 
   // chargement de la sous-vue annuaire (top/popular/genres/pays/recherche…)
   useEffect(() => {
-    if (view === "root" || view === "pinned" || view === "fav" || view === "builtin" || view === "sources" || view === "podcasts" || view.startsWith("podshow:")) return;
+    if (view === "root" || view === "fav" || view === "builtin" || view === "sources" || view === "podcasts" || view.startsWith("podshow:")) return;
     let cancelled = false;
     setDirLoading(true);
     const load = async () => {
@@ -123,9 +123,6 @@ export function Radios({ state, act, say, pins, onTogglePin }: { state: PlayerSt
   const playStation = (st: DirStation) => act(() => api.playRadioUrl(st.name, st.url), `Lecture de « ${st.name} »`);
   const targetUrl = (t: MenuTarget) => (t.kind === "entry" ? t.entry.url : t.station.url);
   const targetName = (t: MenuTarget) => (t.kind === "entry" ? t.entry.name : t.station.name);
-  /// ID d'épingle d'une radio (#70) : id d'entrée, ou URL pour une station de l'annuaire.
-  const targetPinId = (t: MenuTarget) => (t.kind === "entry" ? t.entry.id : t.station.url);
-  const isPinned = (t: MenuTarget) => pins.radios.includes(targetPinId(t));
   const playTarget = (t: MenuTarget) => (t.kind === "entry" ? play(t.entry) : playStation(t.station));
   const isFavUrl = (u: string) => list?.favorites.some((f) => f.url === u) ?? false;
   const addFav = async (t: MenuTarget) => {
@@ -286,7 +283,6 @@ export function Radios({ state, act, say, pins, onTogglePin }: { state: PlayerSt
 
   const viewTitle = () => {
     if (view === "selection") return t("Sélection Auris");
-    if (view === "pinned") return t("Radios épinglées");
     if (view === "fav") return t("Mes radios");
     if (view === "top") return t("Top radios");
     if (view === "top500") return t("Top 500 radios");
@@ -316,7 +312,6 @@ export function Radios({ state, act, say, pins, onTogglePin }: { state: PlayerSt
 
   const tiles = [
     { id: "selection", icon: "sparkles", label: t("Sélection Auris"), sub: t("sélection éditoriale") },
-    { id: "pinned", icon: "pin", label: t("Épinglées"), sub: t("{count} radio(s)", { count: pins.radios.length }) },
     { id: "fav", icon: "heart", label: t("Mes radios"), sub: t("{count} radio(s)", { count: list?.favorites.length ?? 0 }) },
     { id: "builtin", icon: "radio", label: t("Radios par défaut"), sub: t("{count} radio(s)", { count: list?.builtin.length ?? 0 }) },
     { id: "sources", icon: "server", label: t("Sources radio"), sub: t("{count} source(s)", { count: list?.sources.length ?? 0 }) },
@@ -360,34 +355,8 @@ export function Radios({ state, act, say, pins, onTogglePin }: { state: PlayerSt
     }
   };
 
-  const pinnedEntries = (): RadioEntry[] => {
-    if (!list) return [];
-    const all = [...list.favorites, ...list.builtin, ...list.sources];
-    return pins.radios
-      .map((pid) => all.find((r) => r.id === pid))
-      .filter((r): r is RadioEntry => !!r);
-  };
-
   const subView = () => {
     if (!list) return <div className="empty">{t("Chargement…")}</div>;
-    if (view === "pinned") {
-      const entries = pinnedEntries();
-      const urls = pins.radios.filter((pid) => !entries.some((r) => r.id === pid));
-      return (
-        <>
-          {entries.length === 0 && urls.length === 0 && <div className="empty">{t("Aucune radio épinglée — menu ⋮ d'une radio puis « Épingler ».")}</div>}
-          {entries.map(row)}
-          {urls.map((u) => (
-            <div key={u} className="browse-row" onClick={() => act(() => api.playRadioUrl(u, u), `Lecture de « ${u} »`)} title={u}>
-              <span className="row-ico"><Icon name="radio" size={20} /></span>
-              <span className="name">{u}</span>
-              <span className="meta">{t("épinglée")}</span>
-              <button className="icon-btn" title={t("Retirer des épingles")} onClick={(ev) => { ev.stopPropagation(); onTogglePin("radio", u); }}><Icon name="pin" size={16} filled /></button>
-            </div>
-          ))}
-        </>
-      );
-    }
     if (view === "fav") return list.favorites.length ? list.favorites.map(row) : <div className="empty">{t("Aucune radio favorite — ajoutez-en via « Ajouter une radio » ou le menu ⋮ d'une radio.")}</div>;
     if (view === "builtin") return list.builtin.map(row);
     if (view === "sources") return list.sources.length ? list.sources.map(row) : <div className="empty">{t("Aucune source radio configurée.")}</div>;
@@ -433,7 +402,7 @@ export function Radios({ state, act, say, pins, onTogglePin }: { state: PlayerSt
             <div className="grid">
               {tiles.map((t) => (
                 <div key={t.id} className="card" onClick={() => onTile(t.id)}>
-                  <div className="cover"><Icon name={t.icon} size={44} /></div>
+                  <div className="cover"><Icon name={t.icon} size={32} /></div>
                   <div className="t">{t.label}</div>
                   <div className="s">{t.sub}</div>
                 </div>
@@ -469,7 +438,6 @@ export function Radios({ state, act, say, pins, onTogglePin }: { state: PlayerSt
               {tgt.kind === "entry" && tgt.entry.origin === "favorite" && (
                 <div className="ctx-item" onClick={() => { delFav(tgt.entry); closeMenu(); }}><Icon name="trash" size={16} /> {t("Supprimer des favoris")}</div>
               )}
-              <div className="ctx-item" onClick={() => { onTogglePin("radio", targetPinId(tgt)); closeMenu(); }}><Icon name="pin" size={16} filled={isPinned(tgt)} /> {isPinned(tgt) ? t("Retirer des épingles") : t("Épingler")}</div>
           </ContextMenu>
         );
       })()}

@@ -59,66 +59,6 @@ test.describe("Parcourir — racine « Toutes les sources » (#160)", () => {
   });
 });
 
-test.describe("Parcourir — rail « Épinglés » en racine (#174)", () => {
-
-  test.beforeEach(async ({ page }) => {
-
-    await page.request.post("/api/__test/reset");
-    await page.request.post("/api/__test/mock-sources", { data: { sources: SOURCES, health: HEALTH } });
-    await page.request.post("/api/__test/set-pins", {
-      data: {
-        pins: { albums: ["al1"], playlists: ["pl1"], radios: ["http://stream.radio.test/live"] },
-        playlists: [{ id: "pl1", name: "Ma playlist démo", track_ids: ["t1"], created_at: 1 }],
-      },
-    });
-    await page.goto("/");
-    await page.locator(".nav-item", { hasText: "Parcourir" }).click();
-    await expect(page.locator(".content h1")).toContainText("Toutes les sources");
-  });
-
-  test("les épingles (album, playlist, radio) apparaissent en haut de la racine", async ({ page }) => {
-
-    await test.step("Then le rail « Épinglés » affiche 3 cartes au-dessus de la grille des sources", async () => {
-      const rail = page.locator(".pins-rail");
-      await expect(rail.locator("h2")).toHaveText("Épinglés");
-      const cards = rail.locator(".card");
-      await expect(cards).toHaveCount(3);
-      await expect(cards.nth(0)).toContainText("Album Alpha");
-      await expect(cards.nth(1)).toContainText("Ma playlist démo");
-      await expect(cards.nth(2)).toContainText("http://stream.radio.test/live");
-      // la grille des sources est toujours là en dessous
-      await expect(page.locator(".content .grid .card")).toHaveCount(2);
-    });
-
-    await test.step("When je clique l'album épinglé", async () => {
-      await page.locator(".pins-rail .card", { hasText: "Album Alpha" }).click();
-    });
-
-    await test.step("Then la page album s'ouvre dans la Bibliothèque", async () => {
-      await expect(page.locator(".topbar-title")).toContainText("Bibliothèque");
-      await expect(page.locator(".content")).toContainText("Album Alpha");
-    });
-  });
-
-  test("cliquer la punaise d'une épingle la retire du rail", async ({ page }) => {
-
-    await test.step("Given 3 épingles", async () => {
-      await expect(page.locator(".pins-rail .card")).toHaveCount(3);
-    });
-
-    await test.step("When je clique « Retirer des épingles » sur la playlist", async () => {
-      await page.locator(".pins-rail .card", { hasText: "Ma playlist démo" }).locator(".pin-btn").click();
-    });
-
-    await test.step("Then il reste 2 épingles et l'API confirme", async () => {
-      await expect(page.locator(".pins-rail .card")).toHaveCount(2);
-      const pins = await (await page.request.get("/api/pins")).json();
-      expect(pins.playlists).toEqual([]);
-      expect(pins.albums).toEqual(["al1"]);
-    });
-  });
-});
-
 test.describe("Parcourir — fil d'Ariane lisible et sélecteur de vue (#167)", () => {
 
   test.beforeEach(async ({ page }) => {
@@ -325,7 +265,7 @@ test.describe("Parcourir — archives .zip (#152)", () => {
 
     await test.step("Then un toast confirme et le dossier « album » apparaît dans le listing", async () => {
       await expect(page.locator(".toast")).toContainText("Archive extraite");
-      await expect(page.locator('.content .grid .card .t[title="album"]')).toBeVisible();
+      await expect(page.locator('.content .grid .card .t:text-is("album")')).toBeVisible();
     });
   });
 });
@@ -450,5 +390,70 @@ test.describe("Parcourir — fil d'Ariane racine en icône seule (#475)", () => 
     await root.click();
     await expect(page.locator(".content h1")).toContainText("Toutes les sources");
     await expect(page.locator(".crumb .crumb-btn")).toHaveCount(1);
+  });
+});
+// #469 — tuiles Parcourir : grille dense, ratio 1:1, icône proportionnée,
+// survol = fond subtil uniquement (comme Bibliothèque), sans bulle tooltip.
+test.describe("Parcourir — tuiles proportionnées et survol subtil (#469)", () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test.beforeEach(async ({ page }) => {
+    await page.request.post("/api/__test/reset");
+    await page.request.post("/api/__test/mock-sources", { data: { sources: [
+      { id: "mock-local", name: "Ma musique (PC)", enabled: true, kind: "local" },
+      { id: "mock-archive", name: "archive.org", enabled: true, kind: "http" },
+    ], health: {} } });
+    await page.goto("/");
+    await page.locator(".nav-item", { hasText: "Parcourir" }).click();
+    await page.waitForSelector(".content .grid .card");
+  });
+
+  test("la grille racine est dense (>= 6 colonnes à 1440px) et chaque cover garde un ratio 1:1", async ({ page }) => {
+    const cols = await page.locator(".content .grid").first().evaluate((el) =>
+      getComputedStyle(el).gridTemplateColumns.split(" ").filter(Boolean).length);
+    expect(cols, "colonnes à 1440px").toBeGreaterThanOrEqual(6);
+
+    const cards = page.locator(".content .grid .card");
+    const n = await cards.count();
+    expect(n).toBeGreaterThanOrEqual(2);
+    for (let i = 0; i < n; i++) {
+      const ar = await cards.nth(i).locator(".cover").evaluate((el) => getComputedStyle(el).aspectRatio);
+      expect(["1", "1 / 1"], `ratio cover tuile ${i}`).toContain(ar);
+    }
+  });
+
+  test("dans une source : icônes <= 40px centrées, nom long clampé, survol = fond subtil sans bulle", async ({ page }) => {
+    await page.locator(".content .grid .card", { hasText: "archive.org" }).click();
+    await expect(page.locator(".content h1")).toContainText("archive.org");
+    await page.waitForSelector('.content .grid .card:has-text("Metallica")');
+
+    const cards = page.locator(".content .grid .card");
+    const n = await cards.count();
+    expect(n).toBeGreaterThanOrEqual(1);
+    for (let i = 0; i < n; i++) {
+      const card = cards.nth(i);
+      const cover = await card.locator(".cover").boundingBox();
+      const ico = await card.locator(".cover svg").boundingBox();
+      expect(ico, `icône tuile ${i}`).toBeTruthy();
+      expect(ico!.width, `icône trop grande tuile ${i}`).toBeLessThanOrEqual(40);
+      expect(Math.abs(ico!.x + ico!.width / 2 - (cover!.x + cover!.width / 2)), `icône non centrée X tuile ${i}`).toBeLessThanOrEqual(4);
+    }
+
+    // nom long tronqué en ellipsis, sans bulle au survol (le nom est déjà sous la tuile)
+    const card = page.locator(".content .grid .card", { hasText: "Metallica" }).first();
+    const tEl = card.locator(".t");
+    expect(await card.getAttribute("data-tip"), "plus de data-tip bulle sur la carte").toBeNull();
+    expect(await tEl.getAttribute("title"), "pas de tooltip natif qui chevauche les voisines").toBeNull();
+    const trunc = await tEl.evaluate((el) => ({ sw: el.scrollWidth, cw: el.clientWidth }));
+    expect(trunc.sw, "titre tronqué en ellipsis").toBeGreaterThan(trunc.cw);
+
+    const bgBefore = await card.evaluate((el) => getComputedStyle(el).backgroundColor);
+    await card.hover();
+    const st = await card.evaluate((el) => ({ after: getComputedStyle(el, "::after").content }));
+    expect(st.after, "pas de bulle ::after au survol").toBe("none");
+    // transition background var(--dur-fast) : on attend la fin avant de lire le fond
+    await expect.poll(async () => await card.evaluate((el) => getComputedStyle(el).backgroundColor), {
+      timeout: 3000, message: "survol = fond subtil uniquement (comme Bibliothèque)",
+    }).not.toBe(bgBefore);
   });
 });
