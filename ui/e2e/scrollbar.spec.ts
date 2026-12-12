@@ -41,3 +41,36 @@ test.describe("Scrollbar (#207)", () => {
     expect(color).toContain("0.184314 0.435294 0.815686");
   });
 });
+
+// #468 — la scrollbar de la sidebar (.sidebar-scroll) est discrète : --border,
+// jamais l'accent du thème (la scrollbar globale #207 reste accent ailleurs).
+test.describe("Scrollbar sidebar discrète (#468)", () => {
+  test(".sidebar-scroll : thumb et scrollbar-color en --border, jamais accent", async ({ page }) => {
+    await page.request.post("/api/__test/reset");
+    const many = Array.from({ length: 10 }, (_, i) => ({
+      id: `s${i}`, name: `Source ${i} — musique`, enabled: true, kind: "smb", host: `10.0.0.${i}`,
+    }));
+    await page.request.post("/api/__test/mock-sources", { data: { sources: many, health: {} } });
+    await page.goto("/");
+    const res = await page.evaluate(() => {
+      const el = document.querySelector(".sidebar-scroll") as HTMLElement;
+      const cs = getComputedStyle(el);
+      const thumb = getComputedStyle(el, "::-webkit-scrollbar-thumb");
+      const probe = document.createElement("div");
+      document.body.appendChild(probe);
+      probe.style.color = "var(--border)";
+      const border = getComputedStyle(probe).color;
+      probe.style.color = "var(--accent)";
+      const accent = getComputedStyle(probe).color;
+      probe.style.background = "color-mix(in srgb, var(--accent) 55%, transparent)";
+      const accentMix = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return { scrollbarColor: cs.scrollbarColor, thumbBg: thumb.backgroundColor, border, accent, accentMix };
+    });
+    expect(res.thumbBg).toBe(res.border);
+    expect(res.thumbBg).not.toBe(res.accent);
+    expect(res.thumbBg).not.toBe(res.accentMix);
+    expect(res.scrollbarColor).toContain(res.border);
+    expect(res.scrollbarColor).not.toContain(res.accent);
+  });
+});

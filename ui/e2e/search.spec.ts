@@ -137,7 +137,129 @@ test.describe("Topbar recherche — icône seule (#473) + vue Recherche allégé
     await expect(page.locator(".topbar-title")).toHaveText("Recherche");
     await expect(page.locator(".content h1")).toHaveCount(0); // #477 : plus de h1 redondant
     await expect(page.locator(".search-hero > svg")).toHaveCount(0); // plus d'icône en tête de barre
-    await expect(page.locator(".search-hero .btn.sm svg")).toHaveCount(1); // loupe déplacée dans le bouton
+    await expect(page.locator(".search-hero .search-go svg")).toHaveCount(1); // loupe dans le bouton icône (revue !500)
     await expect(page.locator(".search-hero svg")).toHaveCount(2); // loupe (bouton) + shuffle
+  });
+});
+
+// #468 — topbar search : au focus un seul ring 2px (outline + offset) sur le
+// conteneur ; plus de double cadre doré (bordure accent + outline interne -2px
+// sur l'input).
+test.describe("Topbar search — champ simple (#468)", () => {
+  test("focus = outline 2px offset sur le conteneur, input sans outline, bordure non accent", async ({ page }) => {
+    await page.request.post("/api/__test/reset");
+    await page.goto("/");
+    await page.locator(".nav-item", { hasText: "Bibliothèque" }).click();
+    await page.locator(".topbar-search .icon-btn").click(); // #473 : déploie la barre
+    const ts = page.locator(".topbar-search");
+    const input = ts.locator("input");
+    await expect(input).toBeVisible();
+    await expect(input).toBeFocused();
+    const tokens = await page.evaluate(() => {
+      const probe = document.createElement("div");
+      document.body.appendChild(probe);
+      probe.style.color = "var(--accent)";
+      const accent = getComputedStyle(probe).color;
+      probe.style.color = "var(--border)";
+      const border = getComputedStyle(probe).color;
+      probe.remove();
+      return { accent, border };
+    });
+    const foc = await ts.evaluate((el) => {
+      const cs = getComputedStyle(el);
+      const ci = getComputedStyle(el.querySelector("input") as HTMLElement);
+      return {
+        ow: cs.outlineWidth, os: cs.outlineStyle, oc: cs.outlineColor, oo: cs.outlineOffset,
+        bc: cs.borderTopColor, iow: ci.outlineWidth, ios: ci.outlineStyle,
+      };
+    });
+    expect(foc.iow).toBe("0px");
+    expect(foc.ios).toBe("none");
+    expect(foc.ow).toBe("2px");
+    expect(foc.os).toBe("solid");
+    expect(foc.oc).toBe(tokens.accent);
+    expect(parseFloat(foc.oo)).toBeGreaterThanOrEqual(2);
+    expect(foc.bc).not.toBe(tokens.accent);
+  });
+});
+
+// Revue PR !500 — (a) chaque champ de recherche a son propre état : la requête
+// de la topbar (Bibliothèque) ne fuite pas dans le champ des Réglages et
+// inversement, tout en partageant le même design (.input-wrap) ;
+// (b) le champ des Réglages n'est pas rogné : au focus, le ring 2px + offset
+// doit tenir dans le viewport et sous la topbar sticky (marge haute).
+async function openSettingsView(page: import("@playwright/test").Page, width: number) {
+  if (width <= 880) {
+    await page.evaluate(() => {
+      const el = [...document.querySelectorAll(".nav-item")].find((e) => e.textContent.includes("Réglages"));
+      el && el.click();
+    });
+  } else {
+    await page.locator(".nav-item", { hasText: "Réglages" }).click();
+  }
+  await expect(page.locator(".topbar-title")).toContainText("Réglages");
+  await page.waitForSelector(".settings-search input");
+}
+
+async function expectSettingsFieldNotCropped(page: import("@playwright/test").Page) {
+  const m = await page.evaluate(() => {
+    const f = document.querySelector(".settings-search") as HTMLElement;
+    const tb = document.querySelector(".topbar") as HTMLElement;
+    const fb = f.getBoundingClientRect();
+    const tbb = tb.getBoundingClientRect();
+    const cs = getComputedStyle(f);
+    return {
+      fy: fb.y, fx: fb.x, fRight: fb.right, fw: fb.width, tbBottom: tbb.bottom,
+      oo: parseFloat(cs.outlineOffset), ow: parseFloat(cs.outlineWidth),
+      innerW: window.innerWidth, scrollW: document.documentElement.scrollWidth,
+    };
+  });
+  expect(m.scrollW).toBeLessThanOrEqual(m.innerW); // pas de débordement horizontal
+  expect(m.fw).toBeLessThanOrEqual(360); // barre pas trop large (max-width 360px)
+  expect(m.fx - m.oo - m.ow).toBeGreaterThanOrEqual(0); // ring gauche dans le viewport
+  expect(m.fRight + m.oo + m.ow).toBeLessThanOrEqual(m.innerW); // ring droit dans le viewport
+  // ring haut dégagé de la topbar sticky (sinon rogné derrière, z-index 10)
+  expect(m.fy - m.oo - m.ow).toBeGreaterThanOrEqual(m.tbBottom);
+}
+
+test.describe("Champs de recherche indépendants + champ Réglages non rogné (revue !500)", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.request.post("/api/__test/reset");
+    await page.request.post("/api/__test/mock-sources", { data: { sources: SOURCES, health: HEALTH } });
+    await page.goto("/");
+  });
+
+  test("la requête topbar ne fuite pas dans les Réglages, et inversement", async ({ page }) => {
+    // topbar Bibliothèque : taper « metallica »
+    await page.locator(".nav-item", { hasText: "Bibliothèque" }).click();
+    await page.locator(".topbar-search .icon-btn").click();
+    const tsInput = page.locator(".topbar-search input");
+    await tsInput.fill("metallica");
+    // aller dans les Réglages : son champ dédié est vide (état indépendant)
+    await openSettingsView(page, 1440);
+    const setInput = page.locator(".settings-search input");
+    await expect(setInput).toBeVisible();
+    await expect(setInput).toHaveValue("");
+    // taper dans les Réglages : filtre local, ne touche pas la topbar
+    await setInput.fill("dsp");
+    await expect(setInput).toHaveValue("dsp");
+    // retour Bibliothèque : la topbar a toujours SON état, pas « dsp »
+    await page.locator(".nav-item", { hasText: "Bibliothèque" }).click();
+    if (!(await tsInput.isVisible())) await page.locator(".topbar-search > button.icon-btn").click();
+    await expect(tsInput).toHaveValue("metallica");
+  });
+
+  test("champ Réglages au focus : ring 2px non rogné — PC 1440×900", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openSettingsView(page, 1440);
+    await page.locator(".settings-search input").click();
+    await expectSettingsFieldNotCropped(page);
+  });
+
+  test("champ Réglages au focus : ring 2px non rogné — mobile 412×915", async ({ page }) => {
+    await page.setViewportSize({ width: 412, height: 915 });
+    await openSettingsView(page, 412);
+    await page.locator(".settings-search input").click();
+    await expectSettingsFieldNotCropped(page);
   });
 });

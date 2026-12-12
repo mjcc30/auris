@@ -816,7 +816,7 @@ export default function App() {
           {view === "multiroom" && <MultiroomView state={state} act={act} say={say} />}
           {view === "plugins" && <PluginsView act={act} say={say} settings={settings} updateSettings={updateSettings} />}
           {view === "downloads" && <Downloads act={act} />}
-          {view === "settings" && <SettingsView settings={settings} updateSettings={updateSettings} say={say} refresh={refresh} packs={packs} searchQ={searchQ} onSearchQ={onTopSearch} system={system} />}
+          {view === "settings" && <SettingsView settings={settings} updateSettings={updateSettings} say={say} refresh={refresh} packs={packs} system={system} />}
           </Suspense>
         </main>
         {npOpen && state?.current && (
