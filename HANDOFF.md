@@ -1,3 +1,8 @@
+## 2026-12-12 (22:46 UTC) — !504 CI 27/27 VERTE sur head `72fd263` (rebase post-!506) ; !503/!504/!505 toutes vertes, prêtes pour merge mjcc30
+
+- Le ratchet ne fail plus sur le bruit flottant coverage (round 0,1 pt, !506). Kanban 469/475/482 = review. Poll : `/c/tmp/poll504c.out` = ALL DONE GREEN.
+- Prochain backlog : #403/#290/#220/#219/#163/#83/#34/#28/#25/#24 (après merges mjcc30).
+
 ## 2026-12-12 (22:41 UTC) — !506 mergée (squash `bf19d19` sur main) ; !504 rebased dessus (head `72fd263`), CI en poll ; !503/!505 toujours ouvertes et vertes, attendent merge mjcc30
 
 - Ordre de merge conseillé : !503, !505 (CI vertes, PR ui/docs), puis !504 après rebase (fait) — ou toutes via mjcc30. Kanban 469/475/482 = review.
