@@ -1,3 +1,9 @@
+## 2026-12-12 (23:29 UTC) — !503 rebased post-!504 : head `9a874d7`, CI 27/27 VERTE ; prête pour merge mjcc30. !505 toujours ouverte verte
+
+- Deuxième rebase de `fix/ui/tile-grids-469` : le 1er (`a396b4a`) avait perdu le fix de sélecteur `.t[title="album"]` -> `.t:text-is("album")` (préfixe repris de main) -> e2e CI rouge sur #152. Corrigé, e2e complet local **175/175**, amend -> `9a874d7`, CI 27/27 verte (poll `/c/tmp/poll503d.out`).
+- Leçons : (1) après un rebase, re-vérifier TOUS les hunks, pas seulement les conflits ; (2) `ui/dist` commité = build périmé -> `npm run build` AVANT tout run e2e local (le webServer sert dist), `git restore ui/dist/` seulement avant le commit ; (3) port 4173 bloqué par un mock fantôme -> `netstat -ano | grep 4173` + `taskkill //F //PID <pid>`.
+- État : !503 (#469) et !505 (#482) ouvertes et vertes, kanban review, attendent merge mjcc30. #475 done. Backlog : #403/#290/#220/#219/#163/#83/#34/#28/#25/#24.
+
 ## 2026-12-12 (22:56 UTC) — !504 mergée (`6d1b0dd`, #475 done) ; !503 rebased dessus -> head `a396b4a`, CI en poll ; !505 ouverte verte
 
 - Rebase de `fix/ui/tile-grids-469` sur main post-!504 : un seul conflit (`ui/e2e/browse.spec.ts`, les deux PR avaient ajouté un describe en fin de fichier) — résolu en gardant les deux blocs (#475 puis #469), vérifié : tsc OK, vitest 213 OK, coverage OK, e2e complet **174/174**, i18n OK. Amend + force-with-lease -> `a396b4a`. Poll : `/c/tmp/poll503c.out`.
