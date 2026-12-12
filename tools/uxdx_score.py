@@ -1,20 +1,26 @@
 #!/usr/bin/env python3
-"""UX/UI/DX front score (0-100) with ratchet (#479). 100% self-hosted: stdlib only.
+"""UX/UI/DX front score (0-100) with ratchet (#479, fiabilisé #501). Stdlib only.
 
-Reads JSON artifacts (each optional — a missing input is an explicit 0 and is
-flagged "missing" in the report, never a crash), plus two inputs computed
-from the checkout (bundle size from ui/dist, e2e coverage per view from
-ui/src/views + ui/e2e), and produces:
+Reads JSON artifacts (each optional — a missing input is EXCLUDED from the
+category mean and listed as "non mesuré", never counted as 0), plus inputs
+computed from the checkout (bundle size from ui/dist, e2e coverage per view
+from ui/src/views + ui/e2e), and produces:
 
-    global = 0.4*UX + 0.3*UI + 0.3*DX
+    global = (0.4*UX + 0.3*UI + 0.3*DX) renormalized over measured categories
 
   UX (0.4): axe (impact-weighted violations), console errors, duplicated
             visible labels per view, Web Vitals (LCP/INP/CLS), horizontal
             overflow per view (412px + 1600px)
-  UI (0.3): visual diff vs main (% pixels changed per view, #478),
-            first-screen bundle (gzip bytes, budget #177)
+  UI (0.3): first-screen bundle (gzip bytes, budget #177)
   DX (0.3): vitest coverage (statements/branches/functions/lines), % of views
             with a dedicated e2e spec, i18n audit OK, comments-EN ratchet OK
+  REVIEW (hors score, hors ratchet — #501): visual diff vs main (% pixels
+            changed per view, #478). A pixel volume is not a quality: the
+            real visual gate is the human before/after screenshot review.
+
+Every category is reported as an auditable "vector": each input names its
+concrete issues (axe id/impact@view, duplicated label@view, overflow views,
+console errors per view, perf numbers, bundle bytes) in the report.
 
 Artifacts (dir given by --artifacts, default ui/uxdx-artifacts):
   axe.json          {"screens":[{"name":str,"violations":[{"id":str,"impact":str}]}]}
@@ -31,11 +37,16 @@ Artifacts (dir given by --artifacts, default ui/uxdx-artifacts):
   i18n.json         {"ok":bool}
   comments-en.json  {"ok":bool}
 
-Ratchet: fails (exit 1) when any input drops below tools/uxdx-baseline.json
-minus a per-input noise margin (NOISE: axe 10, console 30, perf 10 points —
-those vary with the CI runner; deterministic inputs keep tolerance 0, plus
---tolerance). --write refreshes the baseline (pattern of mutants-ratchet.py).
---marker writes a file on regression so CI can fail in a later step.
+Ratchet: fails (exit 1) when any measured input drops below
+tools/uxdx-baseline.json minus a per-input noise margin (NOISE: axe 10,
+console 30, perf 10 points — those vary with the CI runner; deterministic
+inputs keep tolerance 0, plus --tolerance). Missing inputs and the "review"
+category are ignored by the ratchet. --ratchet-history adds a sliding ratchet:
+a deterministic input (noise 0, not review) dropping below the last entry of
+the history file (different ref) also fails. --write refreshes the baseline
+(pattern of mutants-ratchet.py). --marker writes a file on regression so CI
+can fail in a later step. Binary gates (i18n, comments-en, bundle budget,
+ratchet) stay hard-failing jobs; the 0-100 score itself is directional only.
 
 CI usage:
     python3 tools/uxdx_score.py --artifacts ui/uxdx-artifacts \
@@ -96,26 +107,43 @@ def score_axe(data):
     if data is None:
         return 0.0, True, "no axe.json"
     penalty = 0.0
-    n = 0
+    seen = []
     for screen in data.get("screens", []):
         for v in screen.get("violations", []):
             penalty += IMPACT_PENALTY.get(v.get("impact"), IMPACT_PENALTY["minor"])
-            n += 1
-    return clamp100(100.0 - penalty), False, f"{n} violations"
+            seen.append(f"{v.get('id')}/{v.get('impact')}@{screen.get('name')}")
+    # #501 : le détail nomme chaque violation (id/impact/vue) -> auditable
+    detail = f"{len(seen)} violations: " + "; ".join(seen) if seen else "0 violations"
+    return clamp100(100.0 - penalty), False, detail
 
 
 def score_console(data):
     if data is None:
         return 0.0, True, "no console.json"
-    total = sum(len(v.get("errors", [])) for v in data.get("views", []))
-    return clamp100(100.0 - CONSOLE_ERROR_PENALTY * total), False, f"{total} console errors"
+    total = 0
+    parts = []
+    for v in data.get("views", []):
+        errs = v.get("errors", [])
+        total += len(errs)
+        if errs:
+            parts.append(f"{v.get('view')}: " + ", ".join(errs))
+    # #501 : détail = vue + message de chaque erreur
+    detail = f"{total} console errors" + (": " + "; ".join(parts) if parts else "")
+    return clamp100(100.0 - CONSOLE_ERROR_PENALTY * total), False, detail
 
 
 def score_labels(data):
     if data is None:
         return 0.0, True, "no labels.json"
-    dups = sum(len(v.get("duplicates", [])) for v in data.get("views", []))
-    return clamp100(100.0 - DUP_LABEL_PENALTY * dups), False, f"{dups} duplicated labels"
+    dups = 0
+    parts = []
+    for v in data.get("views", []):
+        for d in v.get("duplicates", []):
+            dups += 1
+            parts.append(f"'{d.get('text')}' x{d.get('count')} @{v.get('view')}")
+    # #501 : détail = label dupliqué nommé + sa vue
+    detail = f"{dups} duplicated labels" + (": " + "; ".join(parts) if parts else "")
+    return clamp100(100.0 - DUP_LABEL_PENALTY * dups), False, detail
 
 
 def lcp_score(ms: float) -> float:
@@ -142,8 +170,10 @@ def score_perf(data):
 def score_overflow(data):
     if data is None:
         return 0.0, True, "no overflow.json"
-    n = sum(1 for v in data.get("views", []) if v.get("overflow"))
-    return clamp100(100.0 - OVERFLOW_PENALTY * n), False, f"{n} views with horizontal overflow"
+    over = [v.get("view") for v in data.get("views", []) if v.get("overflow")]
+    # #501 : détail = vues en overflow nommées
+    detail = f"{len(over)} views with horizontal overflow" + (": " + ", ".join(map(str, over)) if over else "")
+    return clamp100(100.0 - OVERFLOW_PENALTY * len(over)), False, detail
 
 
 def score_visual_diff(data):
@@ -261,7 +291,10 @@ def compute_inputs(artifacts: Path, dist_dir, views_dir, specs_dir) -> dict:
         inputs[name] = {"score": s, "missing": missing, "detail": detail, "category": "ux"}
 
     s, missing, detail = score_visual_diff(load_json(artifacts, "visual-diff.json"))
-    inputs["visual-diff"] = {"score": s, "missing": missing, "detail": detail, "category": "ui"}
+    # #501 : visual-diff mesure un volume de pixels changés, pas une qualité.
+    # Catégorie "review" : hors score pondéré et hors ratchet — la revue humaine
+    # des captures before/after (pr-screenshots + merge) est le vrai gate visuel.
+    inputs["visual-diff"] = {"score": s, "missing": missing, "detail": detail, "category": "review"}
     bundle = load_json(artifacts, "bundle.json")
     if bundle is None:
         nbytes = first_screen_gzip(dist_dir)
@@ -283,27 +316,64 @@ def compute_inputs(artifacts: Path, dist_dir, views_dir, specs_dir) -> dict:
 
 
 def compute_scores(inputs: dict) -> dict:
+    # #501 : une entrée manquante n'est PAS un 0 — elle est exclue de la
+    # moyenne de sa catégorie et listée dans "missing". Une catégorie sans
+    # aucune entrée mesurée vaut None ; le global est renormalisé sur les poids
+    # des seules catégories mesurées (None si aucune ne l'est).
     def cat(c):
-        vals = [e["score"] for e in inputs.values() if e["category"] == c]
-        return sum(vals) / len(vals) if vals else 0.0
+        vals = [e["score"] for e in inputs.values()
+                if e["category"] == c and not e["missing"]]
+        return round(sum(vals) / len(vals), 2) if vals else None
     ux, ui, dx = cat("ux"), cat("ui"), cat("dx")
-    glob = WEIGHTS["ux"] * ux + WEIGHTS["ui"] * ui + WEIGHTS["dx"] * dx
-    return {"ux": round(ux, 2), "ui": round(ui, 2), "dx": round(dx, 2), "global": round(glob, 2)}
+    measured = {c: v for c, v in (("ux", ux), ("ui", ui), ("dx", dx)) if v is not None}
+    if measured:
+        glob = round(sum(WEIGHTS[c] * measured[c] for c in measured)
+                     / sum(WEIGHTS[c] for c in measured), 2)
+    else:
+        glob = None
+    return {"ux": ux, "ui": ui, "dx": dx, "global": glob,
+            "missing": sorted(n for n, e in inputs.items() if e["missing"])}
 
 
 def render_report(scores: dict, inputs: dict, regressions: list) -> str:
+    def fmt(v):
+        return f"{v:.2f}" if v is not None else "non mesuré"
     lines = ["## UX/UI/DX score (#479)", ""]
     lines.append("| catégorie | score | poids |")
     lines.append("| --- | --- | --- |")
     for c in ("ux", "ui", "dx"):
-        lines.append(f"| {c.upper()} | {scores[c]:.2f} | {WEIGHTS[c]} |")
-    lines.append(f"| **Global** | **{scores['global']:.2f}** | 1.0 |")
+        lines.append(f"| {c.upper()} | {fmt(scores[c])} | {WEIGHTS[c]} |")
+    lines.append(f"| **Global** | **{fmt(scores['global'])}** | 1.0 |")
     lines.append("")
     lines.append("| entrée | catégorie | score | statut |")
     lines.append("| --- | --- | --- | --- |")
     for name, e in inputs.items():
         status = "**missing**" if e["missing"] else e["detail"]
         lines.append(f"| {name} | {e['category'].upper()} | {e['score']:.1f} | {status} |")
+    lines.append("")
+    # #501 : vecteur auditable — chaque catégorie se décompose en entrées
+    # nommées avec leur détail, comme le vecteur d'un CVSS.
+    lines.append("### Vecteur (chaque point est traçable)")
+    for c in ("ux", "ui", "dx"):
+        entries = [(n, e) for n, e in inputs.items()
+                   if e["category"] == c and not e["missing"]]
+        if not entries:
+            continue
+        vec = ", ".join(f"{n} {e['score']:.1f} ({e['detail']})" for n, e in sorted(entries))
+        s = scores[c]
+        head = f"{s:.2f}" if s is not None else "non mesuré"
+        lines.append(f"- **{c.upper()}** {head} = {vec}")
+    review = [(n, e) for n, e in inputs.items() if e["category"] == "review"]
+    if review:
+        lines.append("")
+        lines.append("### Revue (hors score, hors ratchet — gate humain)")
+        for n, e in sorted(review):
+            status = "non mesuré" if e["missing"] else e["detail"]
+            lines.append(f"- {n}: {e['score']:.1f} — {status}")
+    if scores.get("missing"):
+        lines.append("")
+        lines.append("### Non mesuré (exclu du score, ignoré par le ratchet)")
+        lines.append("- " + ", ".join(scores["missing"]))
     lines.append("")
     if regressions:
         lines.append("### Ratchet: **FAIL** (entrée < baseline - bruit)")
@@ -315,11 +385,11 @@ def render_report(scores: dict, inputs: dict, regressions: list) -> str:
 
 
 # Marge de bruit (points de score) par entrée bruyante : axe, console et perf
-# varient selon le runner CI (thème actif, charge, réseau mock) ; visual-diff
-# tolère une vue au-delà du seuil (timing d'animation entre deux captures,
-# 1 vue sur 7 = ~14.3 points). Les entrées déterministes (coverage, bundle,
-# labels, overflow, i18n, comments-en, views-e2e) gardent une tolérance 0.
-NOISE = {"axe": 10.0, "console": 30.0, "perf": 10.0, "visual-diff": 15.0}
+# varient selon le runner CI (thème actif, charge, réseau mock). visual-diff
+# est en catégorie "review" (#501) : hors score et hors ratchet, donc hors
+# NOISE. Les entrées déterministes (coverage, bundle, labels, overflow, i18n,
+# comments-en, views-e2e) gardent une tolérance 0.
+NOISE = {"axe": 10.0, "console": 30.0, "perf": 10.0}
 
 
 def check_ratchet(scores: dict, inputs: dict, baseline: dict, tolerance: float) -> list:
@@ -333,6 +403,10 @@ def check_ratchet(scores: dict, inputs: dict, baseline: dict, tolerance: float) 
         # #478) est ignorée par le ratchet : on ne peut pas régresser sur ce
         # qu'on ne mesure pas — elle reste signalée "missing" dans le rapport.
         if entry is None or entry.get("missing"):
+            continue
+        # #501 : catégorie "review" (visual-diff) — jamais de gate automatique,
+        # la revue humaine des captures before/after est le vrai gate visuel.
+        if entry.get("category") == "review":
             continue
         limit = base_score - NOISE.get(name, 0.0) - tolerance
         if entry["score"] < limit:
@@ -351,6 +425,9 @@ def main(argv=None) -> int:
     ap.add_argument("--baseline", default="tools/uxdx-baseline.json")
     ap.add_argument("--history", default=None)
     ap.add_argument("--tolerance", type=float, default=0.0)
+    ap.add_argument("--ratchet-history", action="store_true",
+                    help="#501: sliding ratchet — fail if a deterministic input drops "
+                         "below the last recorded history entry")
     ap.add_argument("--write", action="store_true", help="refresh the baseline (accepted change)")
     ap.add_argument("--report", default=None, help="write the markdown report to this path")
     ap.add_argument("--marker", default=None, help="write this file when the ratchet regresses (CI gate)")
@@ -368,19 +445,43 @@ def main(argv=None) -> int:
     if args.write:
         baseline = {"global": scores["global"],
                     "categories": {"ux": scores["ux"], "ui": scores["ui"], "dx": scores["dx"]},
-                    "inputs": {k: v["score"] for k, v in inputs.items()}}
+                    "inputs": {k: v["score"] for k, v in inputs.items() if not v["missing"]}}
         baseline_path.write_text(json.dumps(baseline, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         print(f"uxdx-score: baseline written to {baseline_path} (global={scores['global']})")
     elif baseline_path.is_file():
         baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
         regressions = check_ratchet(scores, inputs, baseline, args.tolerance)
 
+    # #501 : ratchet glissant — sur les entrées déterministes uniquement
+    # (bruit 0, hors catégorie "review"), toute baisse par rapport au dernier
+    # entry de l'historique (ref différent) est une régression.
+    if args.ratchet_history and args.history:
+        hp = Path(args.history)
+        if hp.is_file():
+            rows = [l for l in hp.read_text(encoding="utf-8").strip().splitlines() if l.strip()]
+            if rows:
+                prev = json.loads(rows[-1])
+                prev_inputs = prev.get("inputs") or {}
+                if prev.get("ref") and prev["ref"] != args.ref and prev_inputs:
+                    for name, entry in inputs.items():
+                        if entry["missing"] or entry.get("category") == "review":
+                            continue
+                        if NOISE.get(name, 0.0) != 0.0:
+                            continue
+                        if name in prev_inputs and entry["score"] < prev_inputs[name] - args.tolerance:
+                            regressions.append(
+                                f"entrée {name}: {entry['score']:.1f} < historique "
+                                f"{str(prev['ref'])[:7]} {prev_inputs[name]:.1f}")
+
     if regressions and args.marker:
         Path(args.marker).write_text("\n".join(regressions) + "\n", encoding="utf-8")
 
     if args.history:
         rec = {"ts": datetime.datetime.now(datetime.timezone.utc).isoformat(), "ref": args.ref,
-               "global": scores["global"], "ux": scores["ux"], "ui": scores["ui"], "dx": scores["dx"]}
+               "global": scores["global"], "ux": scores["ux"], "ui": scores["ui"], "dx": scores["dx"],
+               # #501 : les entrées mesurées sont historisées pour le ratchet
+               # glissant (--ratchet-history) ; les manquantes sont exclues.
+               "inputs": {k: v["score"] for k, v in inputs.items() if not v["missing"]}}
         with open(args.history, "a", encoding="utf-8") as f:
             f.write(json.dumps(rec, sort_keys=True) + "\n")
 

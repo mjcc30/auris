@@ -238,22 +238,22 @@ jobs:
           python3 tools/lint-comments-en.py > /dev/null 2>&1 && echo '{"ok": true}' > ui/uxdx-artifacts/comments-en.json || echo '{"ok": false}' > ui/uxdx-artifacts/comments-en.json
           cp ui/coverage/coverage-summary.json ui/uxdx-artifacts/coverage.json
           python3 tools/bundle-budget.py --dir ui/dist --json ui/uxdx-artifacts/bundle.json
-      - name: visual-diff de la PR (branche pr-screenshots, si publiee — #478)
+      - name: visual-diff de la PR (branche pr-screenshots, si publiee — #478 ; entrée "review" hors score #501)
         if: github.event_name == 'pull_request'
         run: |
           for i in 1 2 3; do
             curl -sf "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/pr-screenshots/pr-${{ github.event.pull_request.number }}/visual-diff.json" -o ui/uxdx-artifacts/visual-diff.json && break
             sleep 10
           done
-          test -f ui/uxdx-artifacts/visual-diff.json || echo "pas de visual-diff publie pour cette PR (entree missing, ratchet ignore)"
-      - name: score + ratchet (ne bloque pas le commentaire PR)
+          test -f ui/uxdx-artifacts/visual-diff.json || echo "pas de visual-diff publie pour cette PR (entree review, hors score et hors ratchet — #501)"
+      - name: score + ratchet (baseline sur PR, + ratchet glissant sur main — #501)
         continue-on-error: true
         run: |
           rm -f .uxdx-regression
           HIST=()
           if [ "$GITHUB_EVENT_NAME" = "push" ] && [ "$GITHUB_REF" = "refs/heads/main" ] \
              && ! git log -1 --format=%s | grep -q "docs(uxdx)"; then
-            HIST=(--history tools/uxdx-history.jsonl)
+            HIST=(--history tools/uxdx-history.jsonl --ratchet-history)  # #501 : entrées déterministes vs dernier historique
           fi
           python3 tools/uxdx_score.py --artifacts ui/uxdx-artifacts --dist ui/dist \
             --views-dir ui/src/views --specs-dir ui/e2e \
