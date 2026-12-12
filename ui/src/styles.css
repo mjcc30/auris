@@ -253,7 +253,8 @@ label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-w
 
 /* ---------- Grilles & cartes ---------- */
 
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 16px; }
+/* #469 : grille de tuiles plus dense (min 150px) — moins de tuiles « creuses » façon Nova */
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 16px; }
 .card {
   position: relative;
   background: transparent; /* #477 : tuile transparente au repos, façon Nova */
@@ -320,6 +321,21 @@ h1 .fav-heart { vertical-align: middle; margin-left: 6px; }
 h1 .pin-btn { vertical-align: middle; margin-left: 6px; background: transparent; }
 .card .t { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card .s { color: var(--text-dim); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* #469 : tooltip de tuile clampé dans la largeur de la tuile (bulle sur la carte,
+   max 3 lignes + ellipsis) — le `title` natif chevauchait les tuiles voisines. */
+.card[data-tip]:hover::after,
+.card[data-tip]:focus-within::after {
+  content: attr(data-tip);
+  position: absolute; top: 8px; left: 8px; right: 8px; max-width: calc(100% - 16px);
+  padding: 6px 8px; border-radius: 8px;
+  background: var(--surface-high); color: var(--text);
+  border: 1px solid var(--border); box-shadow: var(--shadow-card);
+  font-size: 12px; font-weight: 400; line-height: 1.35; text-align: left;
+  white-space: normal; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
+  overflow: hidden; text-overflow: ellipsis;
+  z-index: 40; pointer-events: none;
+}
 
 /* Rangées horizontales façon Nova/Spotify (accueil) */
 .rail-sec { margin-top: 4px; }

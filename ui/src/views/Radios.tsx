@@ -432,8 +432,8 @@ export function Radios({ state, act, say, pins, onTogglePin }: { state: PlayerSt
           {list && (
             <div className="grid">
               {tiles.map((t) => (
-                <div key={t.id} className="card" onClick={() => onTile(t.id)}>
-                  <div className="cover"><Icon name={t.icon} size={44} /></div>
+                <div key={t.id} className="card" data-tip={t.label} onClick={() => onTile(t.id)}>
+                  <div className="cover"><Icon name={t.icon} size={32} /></div>
                   <div className="t">{t.label}</div>
                   <div className="s">{t.sub}</div>
                 </div>

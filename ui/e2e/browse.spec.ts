@@ -325,7 +325,7 @@ test.describe("Parcourir — archives .zip (#152)", () => {
 
     await test.step("Then un toast confirme et le dossier « album » apparaît dans le listing", async () => {
       await expect(page.locator(".toast")).toContainText("Archive extraite");
-      await expect(page.locator('.content .grid .card .t[title="album"]')).toBeVisible();
+      await expect(page.locator('.content .grid .card .t:text-is("album")')).toBeVisible();
     });
   });
 });
@@ -450,5 +450,74 @@ test.describe("Parcourir — fil d'Ariane racine en icône seule (#475)", () => 
     await root.click();
     await expect(page.locator(".content h1")).toContainText("Toutes les sources");
     await expect(page.locator(".crumb .crumb-btn")).toHaveCount(1);
+  });
+});
+// #469 — tuiles Parcourir : grille dense, ratio 1:1, icône proportionnée,
+// tooltip clampé dans la tuile (data-tip sur la carte + bulle CSS à la place
+// du title natif qui chevauchait les tuiles voisines).
+test.describe("Parcourir — tuiles proportionnées et tooltip clampé (#469)", () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test.beforeEach(async ({ page }) => {
+    await page.request.post("/api/__test/reset");
+    await page.request.post("/api/__test/mock-sources", { data: { sources: [
+      { id: "mock-local", name: "Ma musique (PC)", enabled: true, kind: "local" },
+      { id: "mock-archive", name: "archive.org", enabled: true, kind: "http" },
+    ], health: {} } });
+    await page.goto("/");
+    await page.locator(".nav-item", { hasText: "Parcourir" }).click();
+    await page.waitForSelector(".content .grid .card");
+  });
+
+  test("la grille racine est dense (>= 6 colonnes à 1440px) et chaque cover garde un ratio 1:1", async ({ page }) => {
+    const cols = await page.locator(".content .grid").first().evaluate((el) =>
+      getComputedStyle(el).gridTemplateColumns.split(" ").filter(Boolean).length);
+    expect(cols, "colonnes à 1440px").toBeGreaterThanOrEqual(6);
+
+    const cards = page.locator(".content .grid .card");
+    const n = await cards.count();
+    expect(n).toBeGreaterThanOrEqual(2);
+    for (let i = 0; i < n; i++) {
+      const ar = await cards.nth(i).locator(".cover").evaluate((el) => getComputedStyle(el).aspectRatio);
+      expect(["1", "1 / 1"], `ratio cover tuile ${i}`).toContain(ar);
+    }
+  });
+
+  test("dans une source : icônes <= 40px centrées, et nom long clampé (data-tip, pas de title natif)", async ({ page }) => {
+    await page.locator(".content .grid .card", { hasText: "archive.org" }).click();
+    await expect(page.locator(".content h1")).toContainText("archive.org");
+    await page.waitForSelector('.content .grid .card:has-text("Metallica")');
+
+    const cards = page.locator(".content .grid .card");
+    const n = await cards.count();
+    expect(n).toBeGreaterThanOrEqual(1);
+    for (let i = 0; i < n; i++) {
+      const card = cards.nth(i);
+      const cover = await card.locator(".cover").boundingBox();
+      const ico = await card.locator(".cover svg").boundingBox();
+      expect(ico, `icône tuile ${i}`).toBeTruthy();
+      expect(ico!.width, `icône trop grande tuile ${i}`).toBeLessThanOrEqual(40);
+      expect(Math.abs(ico!.x + ico!.width / 2 - (cover!.x + cover!.width / 2)), `icône non centrée X tuile ${i}`).toBeLessThanOrEqual(4);
+    }
+
+    // nom long tronqué en ellipsis : le nom complet vit dans le data-tip de la carte
+    const card = page.locator(".content .grid .card", { hasText: "Metallica" }).first();
+    const tEl = card.locator(".t");
+    const full = "Metallica - Ride The Lightning (Album) (1984) [FLAC]";
+    await expect(card).toHaveAttribute("data-tip", full);
+    expect(await tEl.getAttribute("title"), "plus de tooltip natif qui chevauche les voisines").toBeNull();
+    const trunc = await tEl.evaluate((el) => ({ sw: el.scrollWidth, cw: el.clientWidth }));
+    expect(trunc.sw, "titre tronqué en ellipsis").toBeGreaterThan(trunc.cw);
+
+    await card.hover();
+    const after = await card.evaluate((el) => {
+      const cs = getComputedStyle(el, "::after");
+      const t = el.querySelector(".t") as HTMLElement;
+      return { content: cs.content, left: cs.left, right: cs.right, maxWidth: cs.maxWidth, tWidth: t.getBoundingClientRect().width };
+    });
+    expect(after.content, "bulle ::after avec le nom complet").toContain("Metallica");
+    // clamp : ancrée à 8px dans la carte et max-width 100% -> jamais plus large que la tuile
+    expect(after.left === "8px" && after.right === "8px" && /100%/.test(after.maxWidth),
+      `bulle clampée à la largeur de la tuile (left=${after.left} right=${after.right} maxWidth=${after.maxWidth}, tuile=${after.tWidth}px)`).toBe(true);
   });
 });

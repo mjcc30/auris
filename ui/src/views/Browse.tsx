@@ -181,7 +181,7 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
 
   // #430 : tuile Nova — grande icône blanche centrée sur fond --surface-high.
   const cardEl = (e: BrowseEntry) => (
-    <div key={e.uri} className={`card${allRoot ? " src-tile" : ""}`} onClick={() => openEntry(e)}
+    <div key={e.uri} className={`card${allRoot ? " src-tile" : ""}`} data-tip={e.name} onClick={() => openEntry(e)}
       onContextMenu={(ev) => openMenu(ev, e)}>
       <div className="cover">
         {allRoot ? (
@@ -189,14 +189,14 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
             <span className="tile-ico"><Icon name={iconFor(e)} size={32} /></span>
             {dotFor(e) && <span className={`dot ${dotFor(e)}`} />}
           </>
-        ) : e.is_dir ? <CoverImg uri={e.uri} icon="folder" /> : (
+        ) : e.is_dir ? <CoverImg uri={e.uri} icon="folder" size={32} /> : (
           <>
             <span className="tile-ico"><Icon name="note" size={32} /></span>
             {e.is_audio && e.format && <span className="badge fmt-badge">{fmtFormat(e.format)}</span>}
           </>
         )}
       </div>
-      <div className="t" title={e.name}>{e.name}</div>
+      <div className="t">{e.name}</div>
       <div className="s">{allRoot ? labelFor(e) : e.is_dir ? (isZipEntry(e) ? "ZIP" : t("dossier")) : `audio${e.size ? ` · ${fmtBytes(e.size)}` : ""}`}</div>
       <button className="icon-btn card-menu" title="Options" onClick={(ev) => openMenu(ev, e)}><Icon name="dots" size={18} /></button>
     </div>
