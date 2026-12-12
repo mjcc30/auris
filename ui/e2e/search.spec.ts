@@ -141,3 +141,44 @@ test.describe("Topbar recherche — icône seule (#473) + vue Recherche allégé
     await expect(page.locator(".search-hero svg")).toHaveCount(2); // loupe (bouton) + shuffle
   });
 });
+
+// #468 — topbar search : au focus un seul ring 2px (outline + offset) sur le
+// conteneur ; plus de double cadre doré (bordure accent + outline interne -2px
+// sur l'input).
+test.describe("Topbar search — champ simple (#468)", () => {
+  test("focus = outline 2px offset sur le conteneur, input sans outline, bordure non accent", async ({ page }) => {
+    await page.request.post("/api/__test/reset");
+    await page.goto("/");
+    await page.locator(".nav-item", { hasText: "Bibliothèque" }).click();
+    await page.locator(".topbar-search .icon-btn").click(); // #473 : déploie la barre
+    const ts = page.locator(".topbar-search");
+    const input = ts.locator("input");
+    await expect(input).toBeVisible();
+    await expect(input).toBeFocused();
+    const tokens = await page.evaluate(() => {
+      const probe = document.createElement("div");
+      document.body.appendChild(probe);
+      probe.style.color = "var(--accent)";
+      const accent = getComputedStyle(probe).color;
+      probe.style.color = "var(--border)";
+      const border = getComputedStyle(probe).color;
+      probe.remove();
+      return { accent, border };
+    });
+    const foc = await ts.evaluate((el) => {
+      const cs = getComputedStyle(el);
+      const ci = getComputedStyle(el.querySelector("input") as HTMLElement);
+      return {
+        ow: cs.outlineWidth, os: cs.outlineStyle, oc: cs.outlineColor, oo: cs.outlineOffset,
+        bc: cs.borderTopColor, iow: ci.outlineWidth, ios: ci.outlineStyle,
+      };
+    });
+    expect(foc.iow).toBe("0px");
+    expect(foc.ios).toBe("none");
+    expect(foc.ow).toBe("2px");
+    expect(foc.os).toBe("solid");
+    expect(foc.oc).toBe(tokens.accent);
+    expect(parseFloat(foc.oo)).toBeGreaterThanOrEqual(2);
+    expect(foc.bc).not.toBe(tokens.accent);
+  });
+});

@@ -134,6 +134,12 @@ label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-w
   margin: 0 -12px;
   padding: 0 12px;
 }
+/* #468 : scrollbar de la sidebar discrète (--border), jamais accent — la
+   scrollbar globale #207 reste aux couleurs du thème partout ailleurs */
+.sidebar-scroll { scrollbar-color: var(--border) transparent; }
+.sidebar-scroll::-webkit-scrollbar { width: 8px; }
+.sidebar-scroll::-webkit-scrollbar-thumb { background: var(--border); border: 2px solid transparent; background-clip: content-box; border-radius: 8px; }
+.sidebar-scroll::-webkit-scrollbar-thumb:hover { background: var(--text-dim); background-clip: content-box; }
 .logo { display: flex; align-items: center; gap: 10px; font-size: 22px; font-weight: 800; letter-spacing: -0.03em; padding: 8px 12px; margin-bottom: 10px; }
 .logo img, .logo svg { width: 28px; height: 28px; flex-shrink: 0; }
 .nav-item {
@@ -182,7 +188,7 @@ label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-w
 .topbar-search, .input-wrap {
   display: flex; align-items: center; gap: 8px;
   background: var(--surface-high);
-  border: 1px solid transparent;
+  border: 1px solid var(--border); /* #468 : un seul cadre, bordure subtile */
   border-radius: 500px;
   padding: 8px 14px;
   color: var(--text-dim);
@@ -191,9 +197,16 @@ label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-w
 .topbar-search { width: 340px; }
 .topbar-search:not(.open) { width: auto; padding: 0; background: none; border-color: transparent; }
 .settings-search { max-width: 360px; margin: 0 0 14px; }
-.topbar-search:focus-within, .input-wrap:focus-within { border-color: var(--accent); color: var(--text); }
+/* #468 : au focus, ring fin 2px décalé sur le conteneur (charte : outline 2px
+   accent + outline-offset), jamais de double cadre doré ni d'outline interne */
+.topbar-search:focus-within, .input-wrap:focus-within {
+  border-color: var(--border);
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  color: var(--text);
+}
 .topbar-search input, .input-wrap input { background: none; border: none; outline: none; color: var(--text); flex: 1; font-size: 14px; }
-.topbar-search input:focus-visible, .input-wrap input:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 4px; }
+.topbar-search input:focus-visible, .input-wrap input:focus-visible { outline: 0; }
 
 /* ---------- Boutons & segments ---------- */
 
@@ -1208,12 +1221,13 @@ tr.link:hover { background: var(--hover, rgba(255,255,255,0.06)); }
 /* ---------- Page Recherche dédiée (#429) ---------- */
 
 .search-hero { display: flex; align-items: center; gap: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 6px 10px; margin: 4px 0 10px; }
-.search-hero:focus-within { border-color: var(--accent); }
+/* #468 : focus = ring fin 2px avec offset sur le conteneur, bordure qui reste --border */
+.search-hero:focus-within { border-color: var(--border); outline: 2px solid var(--accent); outline-offset: 2px; }
 .search-hero input, .search-hero input:focus, .search-hero input:focus-visible {
   flex: 1; min-width: 0; background: none; border: 0; outline: none; color: var(--text); font-size: 15px;
 }
 /* #477 : pas de double bordure — le focus se lit déjà sur le conteneur (:focus-within) */
-.search-hero input:focus-visible { outline: none; }
+.search-hero input:focus-visible { outline: 0; }
 .search-hero input::placeholder { color: var(--text-dim); }
 .search-hero .btn-icon { width: 32px; padding: 0; justify-content: center; flex-shrink: 0; }
 .more-row { margin: 8px 0 18px; }
