@@ -183,3 +183,34 @@ test.describe("Champ Recherche — simple, conforme charte (#468)", () => {
     expect(foc.bc).not.toBe(tokens.accent);
   });
 });
+
+// Revue !500 — la loupe du hero est une icône en --accent seule (fond
+// transparent), pas un bouton plein accent.
+test.describe("Loupe du hero — icône accent seule (revue !500)", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.request.post("/api/__test/reset");
+    await page.request.post("/api/__test/mock-sources", { data: { sources: SOURCES, health: {} } });
+    await page.goto("/");
+    await page.locator(".nav-item", { hasText: "Recherche" }).click();
+    await expect(page.locator(".topbar-title")).toHaveText("Recherche");
+  });
+
+  test("bouton Rechercher du hero : fond transparent, icône en --accent", async ({ page }) => {
+    const btn = page.locator('.search-hero button[aria-label="Rechercher"]');
+    await expect(btn).toBeVisible();
+    const accent = await page.evaluate(() => {
+      const probe = document.createElement("div");
+      document.body.appendChild(probe);
+      probe.style.color = "var(--accent)";
+      const c = getComputedStyle(probe).color;
+      probe.remove();
+      return c;
+    });
+    const cs = await btn.evaluate((el) => {
+      const s = getComputedStyle(el);
+      return { bg: s.backgroundColor, color: s.color };
+    });
+    expect(cs.bg).toBe("rgba(0, 0, 0, 0)"); // pas de bouton plein
+    expect(cs.color).toBe(accent); // icône colorée accent
+  });
+});

@@ -137,7 +137,7 @@ test.describe("Topbar recherche — icône seule (#473) + vue Recherche allégé
     await expect(page.locator(".topbar-title")).toHaveText("Recherche");
     await expect(page.locator(".content h1")).toHaveCount(0); // #477 : plus de h1 redondant
     await expect(page.locator(".search-hero > svg")).toHaveCount(0); // plus d'icône en tête de barre
-    await expect(page.locator(".search-hero .btn.sm svg")).toHaveCount(1); // loupe déplacée dans le bouton
+    await expect(page.locator(".search-hero .search-go svg")).toHaveCount(1); // loupe dans le bouton icône (revue !500)
     await expect(page.locator(".search-hero svg")).toHaveCount(2); // loupe (bouton) + shuffle
   });
 });

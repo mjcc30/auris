@@ -1231,7 +1231,9 @@ tr.link:hover { background: var(--hover, rgba(255,255,255,0.06)); }
 /* #477 : pas de double bordure — le focus se lit déjà sur le conteneur (:focus-within) */
 .search-hero input:focus-visible { outline: 0; }
 .search-hero input::placeholder { color: var(--text-dim); }
-.search-hero .btn-icon { width: 32px; padding: 0; justify-content: center; flex-shrink: 0; }
+/* revue !500 : loupe du hero = icône --accent seule, pas de bouton plein */
+.search-hero .search-go { width: 32px; height: 32px; flex-shrink: 0; color: var(--accent); }
+.search-hero .search-go:hover { background: var(--hover, rgba(255,255,255,0.06)); color: var(--accent); }
 .more-row { margin: 8px 0 18px; }
 
 /* Recherche v2 (#477) : chips de catégories avec compteurs + filtres + tri */
