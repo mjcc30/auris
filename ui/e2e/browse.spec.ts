@@ -323,8 +323,88 @@ test.describe("Parcourir — archives .zip (#152)", () => {
 
     await test.step("Then un toast confirme et le dossier « album » apparaît dans le listing", async () => {
       await expect(page.locator(".toast")).toContainText("Archive extraite");
-      await expect(page.locator('.content .grid .card[title="album"]')).toBeVisible();
+      await expect(page.locator('.content .grid .card .t[title="album"]')).toBeVisible();
     });
   });
 });
 
+
+test.describe("Parcourir — tuiles source sans débordement (#467)", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.request.post("/api/__test/reset");
+    await page.request.post("/api/__test/mock-sources", { data: { sources: SOURCES, health: HEALTH } });
+    await page.goto("/");
+    await page.locator(".nav-item", { hasText: "Parcourir" }).click();
+    await expect(page.locator(".content h1")).toContainText("Toutes les sources");
+  });
+
+  test("le bouton « ... » et la pastille restent strictement dans la tuile, même au survol", async ({ page }) => {
+    const cards = page.locator(".content .grid .card");
+    await expect(cards).toHaveCount(2);
+
+    await test.step("Then chaque tuile contient son menu et sa pastille (aucun débordement)", async () => {
+      const n = await cards.count();
+      for (let i = 0; i < n; i++) {
+        const card = cards.nth(i);
+        const cb = await card.boundingBox();
+        expect(cb, "card boundingBox").toBeTruthy();
+        const rect = { left: cb!.x, top: cb!.y, right: cb!.x + cb!.width, bottom: cb!.y + cb!.height };
+        const boxes: Record<string, { left: number; top: number; right: number; bottom: number }> = {};
+        for (const sel of [".card-menu", ".dot"]) {
+          const el = card.locator(sel);
+          if (!(await el.count())) continue;
+          const b = await el.boundingBox();
+          expect(b, `${sel} boundingBox tuile ${i}`).toBeTruthy();
+          boxes[sel] = { left: b!.x, top: b!.y, right: b!.x + b!.width, bottom: b!.y + b!.height };
+          expect(boxes[sel].left, `${sel} dépasse à gauche tuile ${i}`).toBeGreaterThanOrEqual(rect.left - 0.5);
+          expect(boxes[sel].top, `${sel} dépasse en haut tuile ${i}`).toBeGreaterThanOrEqual(rect.top - 0.5);
+          expect(boxes[sel].right, `${sel} dépasse à droite tuile ${i}`).toBeLessThanOrEqual(rect.right + 0.5);
+          expect(boxes[sel].bottom, `${sel} dépasse en bas tuile ${i}`).toBeLessThanOrEqual(rect.bottom + 0.5);
+        }
+        // #467 : la pastille et le menu « ... » ne se chevauchent pas
+        if (boxes[".dot"] && boxes[".card-menu"]) {
+          const d = boxes[".dot"], m = boxes[".card-menu"];
+          const overlap = d.left < m.right && m.left < d.right && d.top < m.bottom && m.top < d.bottom;
+          expect(overlap, `pastille et menu se chevauchent tuile ${i}`).toBe(false);
+        }
+      }
+    });
+
+    await test.step("When je survole la tuile « musique » (pastille lente)", async () => {
+      await cards.nth(1).hover();
+      await expect(cards.nth(1).locator(".card-menu")).toBeVisible();
+    });
+
+    await test.step("Then le menu révélé reste contenu dans la tuile", async () => {
+      const cb = await cards.nth(1).boundingBox();
+      const mb = await cards.nth(1).locator(".card-menu").boundingBox();
+      expect(mb!.x + mb!.width).toBeLessThanOrEqual(cb!.x + cb!.width + 0.5);
+      expect(mb!.y).toBeGreaterThanOrEqual(cb!.y - 0.5);
+    });
+  });
+
+  test("le texte de la tuile n'est pas rogné par le bord arrondi (#467)", async ({ page }) => {
+    const cards = page.locator(".content .grid .card");
+    const n = await cards.count();
+    for (let i = 0; i < n; i++) {
+      const card = cards.nth(i);
+      // aucun débordement vertical de la carte (overflow:hidden sinon)
+      const m = await card.evaluate((el) => {
+        const c = el as HTMLElement;
+        const s = c.querySelector(".s") as HTMLElement | null;
+        const t = c.querySelector(".t") as HTMLElement | null;
+        const cr = c.getBoundingClientRect();
+        return {
+          scrollH: c.scrollHeight, clientH: c.clientHeight,
+          tBottom: t ? t.getBoundingClientRect().bottom : 0,
+          sBottom: s ? s.getBoundingClientRect().bottom : 0,
+          cardBottom: cr.bottom,
+        };
+      });
+      expect(m.scrollH, `contenu rogné verticalement tuile ${i}`).toBeLessThanOrEqual(m.clientH + 0.5);
+      // marge d'au moins 8px sous le sous-titre : le coin arrondi ne doit pas rogner le texte
+      expect(m.cardBottom - m.sBottom, `sous-titre rogné tuile ${i}`).toBeGreaterThanOrEqual(8);
+      expect(m.cardBottom - m.tBottom, `titre rogné tuile ${i}`).toBeGreaterThanOrEqual(8);
+    }
+  });
+});

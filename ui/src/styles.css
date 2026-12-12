@@ -249,7 +249,8 @@ label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-w
   transition: transform var(--dur-med) var(--ease), box-shadow var(--dur-med) var(--ease), background var(--dur-fast) var(--ease);
 }
 .card-menu {
-  position: absolute; top: 8px; right: 8px;
+  /* #467 : inset 12px — à 8px le bouton mordait le coin arrondi de la pochette */
+  position: absolute; top: 12px; right: 12px;
   background: rgba(0, 0, 0, 0.55); border-radius: 8px;
   opacity: 0; transition: opacity var(--dur-fast) var(--ease);
 }
@@ -272,6 +273,7 @@ label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-w
 }
 .cover img { width: 100%; height: 100%; object-fit: cover; }
 .cover .dot { position: absolute; top: 6px; right: 6px; }
+.card.src-tile .cover .dot { top: 12px; left: 12px; right: auto; } /* #467 : pastille haut gauche, hors du coin arrondi et du menu */
 
 /* Cœur de favori (#68) — en surimpression de la pochette ou en ligne (tableaux/h1). */
 .fav-heart {
@@ -331,13 +333,14 @@ h1 .pin-btn { vertical-align: middle; margin-left: 6px; background: transparent;
 
 /* #459 : carte source façon Nova — carte transparente, cover pleine largeur à fleur,
    sans ombre imbriquée (plus d'effet « div dans une div » au survol). */
-.card.src-tile { background: transparent; padding: 0; }
-.card.src-tile:hover, .card.src-tile:active { background: transparent; box-shadow: none; }
+.card.src-tile { background: transparent; padding: 0; padding-bottom: 12px; } /* #467 : marge sous le texte, sinon le bord arrondi (overflow:hidden) rogne le sous-titre */
+.card.src-tile:hover { background: var(--row-hover); box-shadow: none; } /* #467 : survol plat façon Nova */
+.card.src-tile:active { background: transparent; box-shadow: none; }
 .card.src-tile .cover { box-shadow: none; border-radius: var(--radius-lg); margin-bottom: 8px; color: var(--text); }
 .card.src-tile .cover svg { width: 56px; height: 56px; }
 .card.src-tile .t { padding: 0 2px; }
 .card.src-tile .s { padding: 0 2px; }
-.card.src-tile .card-menu { top: 8px; right: 8px; }
+.card.src-tile .card-menu { top: 12px; right: 12px; } /* #467 */
 
 /* Chips de genres (page artiste) + bio */
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }

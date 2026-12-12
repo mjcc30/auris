@@ -182,7 +182,7 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
   // #430 : tuile Nova — grande icône blanche centrée sur fond --surface-high.
   const cardEl = (e: BrowseEntry) => (
     <div key={e.uri} className={`card${allRoot ? " src-tile" : ""}`} onClick={() => openEntry(e)}
-      onContextMenu={(ev) => openMenu(ev, e)} title={e.name}>
+      onContextMenu={(ev) => openMenu(ev, e)}>
       <div className="cover">
         {allRoot ? (
           <>
@@ -196,7 +196,7 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
           </>
         )}
       </div>
-      <div className="t">{e.name}</div>
+      <div className="t" title={e.name}>{e.name}</div>
       <div className="s">{allRoot ? labelFor(e) : e.is_dir ? (isZipEntry(e) ? "ZIP" : t("dossier")) : `audio${e.size ? ` · ${fmtBytes(e.size)}` : ""}`}</div>
       <button className="icon-btn card-menu" title="Options" onClick={(ev) => openMenu(ev, e)}><Icon name="dots" size={18} /></button>
     </div>
