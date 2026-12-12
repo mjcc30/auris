@@ -18,6 +18,14 @@ name: PR preview (GitHub Pages)
 #
 # Les PR venant de forks n'ont pas les permissions pages:write/id-token:write :
 # elles sont ignorées (if same-repo ci-dessous), aucune preview pour un fork.
+#
+# #497 — cache-buster : GitHub Pages sert index.html avec Cache-Control
+# max-age=600 (jusqu'à 10 min de staleness après un déploiement) et les
+# déploiements sont sérialisés (concurrency "pages", cancel-in-progress: false).
+# On épingle ?v=<sha du commit prévisualisé> sur l'URL de la preview (bouton
+# « View deployment » + commentaire PR) : chaque nouveau commit a une URL neuve,
+# donc index.html est toujours re-téléchargé (les assets JS/CSS sont hashés en
+# contenu, leur nom change à chaque build — pas besoin de les buster).
 
 on:
   pull_request:
@@ -107,7 +115,8 @@ jobs:
     environment:
       name: pr-preview
       # URL du bouton « View deployment » : la preview elle-même, pas la racine (doc)
-      url: ${{ steps.deployment.outputs.page_url }}pr/${{ github.event.inputs.pr_number || github.event.pull_request.number || 'main' }}/
+      # #497 : ?v=<sha du commit> force le rechargement de index.html (max-age=600 côté Pages)
+      url: ${{ steps.deployment.outputs.page_url }}pr/${{ github.event.inputs.pr_number || github.event.pull_request.number || 'main' }}/?v=${{ github.event.pull_request.head.sha || github.sha }}
     steps:
       - id: deployment
         uses: actions/deploy-pages@v5
@@ -122,16 +131,18 @@ jobs:
       - name: commentaire idempotent (marqueur auris-pr-preview)
         env:
           GH_TOKEN: ${{ github.token }}
+          PREVIEW_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           cat > /tmp/preview-comment.md <<EOF
           <!-- auris-pr-preview -->
           ## Preview UI self-hosted (#480)
 
-          - **Cette PR** : $SITE/pr/${{ github.event.inputs.pr_number || github.event.pull_request.number || 'main' }}/
+          - **Cette PR** : $SITE/pr/${{ github.event.inputs.pr_number || github.event.pull_request.number || 'main' }}/?v=$PREVIEW_SHA
           - **main** (v1 vs v2 côte à côte) : $SITE/pr/main/
           - Index des previews : $SITE/pr/
 
           Mode démo : UI buildée avec \`VITE_DEMO=1\` — réponses \`/api/*\` rejouées depuis l'enregistrement du mock e2e (\`__demo__/manifest.json\`), pochettes en placeholder PNG, WebSocket désactivé, actions en no-op. La preview sert à revoir l'UI, pas à écouter de la musique. SPA statique : recharger depuis la racine \`/pr/${{ github.event.inputs.pr_number || github.event.pull_request.number || 'main' }}/\`.
+          #497 : l'URL « Cette PR » porte \`?v=<sha du commit>\` — chaque nouveau commit a une URL neuve qui force le rechargement de index.html (sinon Ctrl+F5, Pages sert index.html avec max-age=600).
           EOF
           node tools/pr-comment.mjs --repo "$GITHUB_REPOSITORY" --pr "${{ github.event.inputs.pr_number || github.event.pull_request.number || 'main' }}" --marker '<!-- auris-pr-preview -->' --body-file /tmp/preview-comment.md
 
