@@ -20,6 +20,8 @@ export type Crumb = {
   icon: "home" | "source" | null;
   /** Concrete icon name when `icon` is set ("home" or the source kind icon). */
   iconName: string | null;
+  /** #475 : root crumb renders as the home icon only (label kept for title/aria-label). */
+  iconOnly?: boolean;
   active: boolean;
 };
 
@@ -27,7 +29,7 @@ export type Crumb = {
 // `seg-<i>` -> i-th folder of the path. The last crumb is active.
 export function breadcrumbCrumbs(inp: BreadcrumbInput): Crumb[] {
   const crumbs: Crumb[] = [
-    { id: "all", label: inp.rootLabel, icon: "home", iconName: "home", active: false },
+    { id: "all", label: inp.rootLabel, icon: "home", iconName: "home", iconOnly: true, active: false },
   ];
   if (!inp.allRoot && inp.sourceLabel) {
     crumbs.push({

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { breadcrumbCrumbs, crumbDepth } from "./breadcrumb";
 
 describe("breadcrumbCrumbs (#317)", () => {
-  it("racine toutes-sources : un seul crumb actif avec l'icône home", () => {
+  it("racine toutes-sources : un seul crumb actif, icône home seule (#475 : iconOnly)", () => {
     const crumbs = breadcrumbCrumbs({
       allRoot: true,
       rootLabel: "Toutes les sources",
@@ -17,8 +17,23 @@ describe("breadcrumbCrumbs (#317)", () => {
       label: "Toutes les sources",
       icon: "home",
       iconName: "home",
+      iconOnly: true,
       active: true,
     });
+  });
+
+  it("#475 : seul le crumb racine est iconOnly, les autres gardent leur label", () => {
+    const crumbs = breadcrumbCrumbs({
+      allRoot: false,
+      rootLabel: "Toutes les sources",
+      sourceLabel: "musique",
+      sourceIcon: "server",
+      path: [{ name: "rock", uri: "src://l/rock" }],
+    });
+    expect(crumbs[0].iconOnly).toBe(true);
+    expect(crumbs[0].label).toBe("Toutes les sources"); // gardé pour title/aria-label
+    expect(crumbs[1].iconOnly).toBeFalsy();
+    expect(crumbs[2].iconOnly).toBeFalsy();
   });
 
   it("racine d'une source : home + nom de la source actif, pas de segment", () => {
