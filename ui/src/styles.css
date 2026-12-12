@@ -196,7 +196,9 @@ label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-w
 }
 .topbar-search { width: 340px; }
 .topbar-search:not(.open) { width: auto; padding: 0; background: none; border-color: transparent; }
-.settings-search { max-width: 360px; margin: 0 0 14px; }
+/* revue !500 : marge haute pour que le ring focus (outline 2px + offset 2px)
+   ne soit pas rogné derrière la topbar sticky (top: 0, z-index 10) */
+.settings-search { max-width: 360px; margin: 12px 0 14px; }
 /* #468 : au focus, ring fin 2px décalé sur le conteneur (charte : outline 2px
    accent + outline-offset), jamais de double cadre doré ni d'outline interne */
 .topbar-search:focus-within, .input-wrap:focus-within {
