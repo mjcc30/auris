@@ -1,3 +1,13 @@
+## 2026-12-12 (17:30 UTC) — #468 PR !500 ouverte (champ recherche simple + scrollbar sidebar --border, head `09daa8b`), CI 26/26 verte, kanban review — attend merge mjcc30
+
+- Branche `fix/ui/search-field-scrollbar-468` (worktree wt-468, base main `63fdeec`), commit `09daa8b` : CSS seul dans `ui/src/styles.css` (CRLF préservé) + 3 specs e2e TDD (#468) dans search-page.spec.ts / search.spec.ts / scrollbar.spec.ts.
+  - Champ (`.topbar-search`, `.input-wrap`, `.search-hero`) : un seul conteneur `1px --border` au repos ; au focus ring `outline: 2px solid var(--accent); outline-offset: 2px` sur le conteneur, bordure qui reste `--border` ; input `outline: 0` au focus (piège : `outline: none` compute en width 3px, d'où `outline: 0` pour avoir 0px/none).
+  - Scrollbar `.sidebar-scroll` : `scrollbar-color` + thumb webkit en `--border` (jamais accent) ; la scrollbar globale #207 reste accent (test #207 inchangé, vert).
+- Gates locaux : tsc OK, vitest+coverage OK, i18n-audit OK, e2e 2 shards 87+77 passés, les 3 tests #468 d'abord RED puis VERT après fix.
+- PR !500 (labels ui/bug, Closes #468) ; captures before/after (main `63fdeec` vs branche) 4 vues x 3 viewports sur `pr-screenshots` commit `bdbc7da` sous `pr-500/{before,after}/` + table en commentaire PR (id 7658086236). Note : Playwright masque les scrollbars par défaut -> captures faites avec `ignoreDefaultArgs: ["--hide-scrollbars"]`.
+- CI au head `09daa8b` : 26 check-runs, tous success/skipped, 0 échec. Kanban #468 = review. **Jamais merge par l'agent (PR UI) : mjcc30 merge.**
+- Prochain backlog : #469 (grilles de tuiles), #475 (breadcrumb icône seule), #482 (DoD PR UI), puis #403/#290/#220/#219/#163/#83/#34/#28/#25/#24.
+
 ## 2026-12-12 (16:41 UTC) — #467/#496/#497 MERGÉS par mjcc30 : !495 -> `7af6d861`, !499 -> `3d6975f1`, !498 -> `ae4facb6` (head main) ; kanban done, issues fermées
 
 - mjcc30 a mergé les 3 PR (squash) : !499 (cache-buster `?v=<sha>` preview) -> `3d6975f1`, !495 (tuiles source #467, head `79609a0e`, CI 26/26 verte) -> `7af6d861`, !498 (avis de mise à jour #496, head `4293adfd`, 27 success/3 skipped + 3 mutants queued — merge admin) -> `ae4facb6` = head main. Plus de PR ouverte. Kanban #467/#496/#497 = **done**, issues fermées (Closes).
