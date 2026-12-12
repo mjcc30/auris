@@ -1,21 +1,20 @@
 {
   "categories": {
-    "dx": 67.79,
-    "ui": 50.0,
-    "ux": 97.0
+    "dx": 72.61,
+    "ui": 100.0,
+    "ux": 96.02
   },
-  "global": 74.14,
+  "global": 90.19,
   "inputs": {
-    "axe": 95.0,
+    "axe": 90.0,
     "bundle": 100.0,
     "comments-en": 100.0,
     "console": 100.0,
-    "coverage": 9.62,
+    "coverage": 28.906249999999996,
     "i18n": 100.0,
-    "labels": 90.0,
+    "labels": 95.0,
     "overflow": 100.0,
-    "perf": 100.0,
-    "views-e2e": 61.53846153846154,
-    "visual-diff": 75.0
+    "perf": 95.09088818057967,
+    "views-e2e": 61.53846153846154
   }
 }

@@ -77,7 +77,9 @@ class TestScoringMath(unittest.TestCase):
             self.assertEqual(scores["ui"], 100.0)
             self.assertEqual(scores["dx"], 100.0)
 
-    def test_missing_artifacts_flagged_zero_no_crash(self):
+    def test_missing_artifacts_excluded_not_zero(self):
+        # #501 : une entrée manquante est EXCLUE des moyennes (pas comptée 0),
+        # listée dans scores["missing"] ; sans aucune entrée mesurée, global = None.
         with tempfile.TemporaryDirectory() as td:
             art = Path(td) / "art"
             art.mkdir()
@@ -86,7 +88,11 @@ class TestScoringMath(unittest.TestCase):
                 self.assertTrue(entry["missing"], name)
                 self.assertEqual(entry["score"], 0.0, name)
             scores = uxdx.compute_scores(inputs)
-            self.assertEqual(scores["global"], 0.0)
+            self.assertIsNone(scores["global"])
+            self.assertIsNone(scores["ux"])
+            self.assertIsNone(scores["ui"])
+            self.assertIsNone(scores["dx"])
+            self.assertEqual(sorted(scores["missing"]), sorted(inputs.keys()))
 
     def test_axe_impact_penalties(self):
         data = {"screens": [{"name": "A", "violations": [
@@ -232,33 +238,25 @@ class TestRatchet(unittest.TestCase):
             rc, _ = self._run(td, baseline)
             self.assertEqual(rc, 0)
 
-    def test_visual_diff_noise_allows_one_view_over_threshold(self):
-        # 7 vues, 1 au-delà du seuil -> score 85.71 >= 100 - bruit(15) -> passe
-        with tempfile.TemporaryDirectory() as td:
-            baseline = Path(td) / "baseline.json"
-            self._run(td, baseline, ["--write"])
-            _, art = self._run(td, baseline)
-            views = [{"view": f"v{i}", "pct": 0.0} for i in range(6)]
-            views.append({"view": "v6", "pct": 2.0})
-            (art / "visual-diff.json").write_text(
-                json.dumps({"threshold_pct": 0.5, "views": views}), encoding="utf-8")
-            rc, _ = self._run(td, baseline)
-            self.assertEqual(rc, 0)
-
-    def test_visual_diff_two_views_over_threshold_fail(self):
-        # 7 vues, 2 au-delà du seuil -> score 71.43 < 100 - 15 -> régression
+    def test_visual_diff_is_review_only_never_gates(self):
+        # #501 : visual-diff mesure un VOLUME de changement, pas une qualité ->
+        # catégorie "review" : hors score pondéré et hors ratchet, même avec
+        # 7 vues à 100 % modifiées. La revue humaine (captures before/after)
+        # reste le vrai gate visuel.
         with tempfile.TemporaryDirectory() as td:
             baseline = Path(td) / "baseline.json"
             marker = Path(td) / "regression"
             self._run(td, baseline, ["--write"])
             _, art = self._run(td, baseline)
-            views = [{"view": f"v{i}", "pct": 0.0} for i in range(5)]
-            views += [{"view": "v5", "pct": 2.0}, {"view": "v6", "pct": 3.0}]
+            views = [{"view": f"v{i}", "pct": 100.0} for i in range(7)]
             (art / "visual-diff.json").write_text(
                 json.dumps({"threshold_pct": 0.5, "views": views}), encoding="utf-8")
             rc, _ = self._run(td, baseline, ["--marker", str(marker)])
-            self.assertEqual(rc, 1)
-            self.assertIn("visual-diff", marker.read_text(encoding="utf-8"))
+            self.assertEqual(rc, 0)
+            self.assertFalse(marker.exists())
+            inputs = uxdx.compute_inputs(art, dist_dir=None, views_dir=Path(td) / "views", specs_dir=Path(td) / "specs")
+            self.assertEqual(inputs["visual-diff"]["category"], "review")
+            self.assertEqual(inputs["visual-diff"]["score"], 0.0)
 
     def test_tolerance_adds_margin(self):
         with tempfile.TemporaryDirectory() as td:
@@ -296,6 +294,117 @@ class TestRatchet(unittest.TestCase):
             self.assertIn("| UX |", md)
             self.assertIn("| **Global** |", md)
             self.assertIn("axe", md)
+
+
+class TestScoreFiable501(unittest.TestCase):
+    """#501 — scoring fiable : missing exclu des moyennes, visual-diff en
+    « review » (hors score), vecteur auditable, historique avec inputs +
+    ratchet glissant sur les entrées déterministes."""
+
+    def _run501(self, td: str, hist: Path, baseline: Path, ref: str, extra=()):
+        art, views, specs = perfect_env(td)
+        argv = ["--artifacts", str(art), "--baseline", str(baseline),
+                "--views-dir", str(views), "--specs-dir", str(specs), "--dist", "",
+                "--history", str(hist), "--ref", ref, *extra]
+        return uxdx.main(argv)
+
+    def test_missing_excluded_from_mean_and_global_renormalized(self):
+        # i18n manquante -> sortie de la moyenne DX (pas 0) ; global renormalisé
+        # sur les catégories mesurées.
+        with tempfile.TemporaryDirectory() as td:
+            art, views, specs = perfect_env(td)
+            (art / "coverage.json").write_text(json.dumps(
+                {"statements": 50.0, "branches": 50.0, "functions": 50.0, "lines": 50.0}), encoding="utf-8")
+            (art / "i18n.json").unlink()
+            inputs = uxdx.compute_inputs(art, dist_dir=None, views_dir=views, specs_dir=specs)
+            scores = uxdx.compute_scores(inputs)
+            dx = round((50.0 + 100.0 + 100.0) / 3, 2)  # coverage, views-e2e, comments-en
+            self.assertAlmostEqual(scores["dx"], dx)
+            self.assertAlmostEqual(scores["ui"], 100.0)  # bundle seul (visual-diff = review)
+            self.assertAlmostEqual(scores["global"], round((0.4 * 100.0 + 0.3 * 100.0 + 0.3 * dx) / 1.0, 2))
+            self.assertIn("i18n", scores["missing"])
+
+    def test_unmeasured_category_renormalizes_global(self):
+        # bundle manquante + visual-diff en review -> UI non mesurée (None) ;
+        # global = moyenne pondérée renormalisée sur UX et DX seulement.
+        with tempfile.TemporaryDirectory() as td:
+            art, views, specs = perfect_env(td)
+            (art / "bundle.json").unlink()
+            (art / "coverage.json").write_text(json.dumps(
+                {"statements": 50.0, "branches": 50.0, "functions": 50.0, "lines": 50.0}), encoding="utf-8")
+            inputs = uxdx.compute_inputs(art, dist_dir=None, views_dir=views, specs_dir=specs)
+            scores = uxdx.compute_scores(inputs)
+            self.assertIsNone(scores["ui"])
+            dx = (50.0 + 100.0 + 100.0 + 100.0) / 4  # coverage, views-e2e, i18n, comments-en
+            self.assertAlmostEqual(scores["dx"], round(dx, 2))
+            self.assertAlmostEqual(scores["global"], round((0.4 * 100.0 + 0.3 * dx) / 0.7, 2))
+            self.assertIn("bundle", scores["missing"])
+
+    def test_visual_diff_zero_does_not_change_global(self):
+        with tempfile.TemporaryDirectory() as td:
+            art, views, specs = perfect_env(td)
+            base = uxdx.compute_scores(uxdx.compute_inputs(art, dist_dir=None, views_dir=views, specs_dir=specs))
+            (art / "visual-diff.json").write_text(json.dumps(
+                {"threshold_pct": 0.5, "views": [{"view": "home", "pct": 100.0}]}), encoding="utf-8")
+            inputs2 = uxdx.compute_inputs(art, dist_dir=None, views_dir=views, specs_dir=specs)
+            self.assertEqual(inputs2["visual-diff"]["score"], 0.0)
+            self.assertEqual(uxdx.compute_scores(inputs2)["global"], base["global"])
+
+    def test_vector_details_name_the_issues(self):
+        # chaque point du score est auditable : le détail nomme les problèmes
+        _, _, d = uxdx.score_axe({"screens": [{"name": "Accueil", "violations": [
+            {"id": "color-contrast", "impact": "serious"}]}]})
+        self.assertIn("color-contrast/serious@Accueil", d)
+        _, _, d = uxdx.score_labels({"views": [{"view": "home", "duplicates": [{"text": "Recherche", "count": 3}]}]})
+        self.assertIn("Recherche", d)
+        self.assertIn("home", d)
+        _, _, d = uxdx.score_overflow({"views": [{"view": "settings", "overflow": True}]})
+        self.assertIn("settings", d)
+        _, _, d = uxdx.score_console({"views": [{"view": "home", "errors": ["boom"]}]})
+        self.assertIn("boom", d)
+
+    def test_report_has_vector_review_and_non_mesure_sections(self):
+        with tempfile.TemporaryDirectory() as td:
+            art, views, specs = perfect_env(td)
+            (art / "i18n.json").unlink()
+            rep = Path(td) / "r.md"
+            argv = ["--artifacts", str(art), "--baseline", str(Path(td) / "b.json"),
+                    "--views-dir", str(views), "--specs-dir", str(specs), "--dist", "", "--report", str(rep)]
+            self.assertEqual(uxdx.main(argv), 0)
+            md = rep.read_text(encoding="utf-8")
+            self.assertIn("Non mesuré", md)   # i18n listée à part, pas à 0
+            self.assertIn("i18n", md)
+            self.assertIn("hors score", md)   # visual-diff en revue
+            self.assertIn("= axe", md)        # vecteur par catégorie
+
+    def test_history_records_inputs(self):
+        with tempfile.TemporaryDirectory() as td:
+            hist = Path(td) / "h.jsonl"
+            self.assertEqual(self._run501(td, hist, Path(td) / "b.json", "aaa"), 0)
+            rec = json.loads(hist.read_text(encoding="utf-8").strip().splitlines()[-1])
+            self.assertIn("inputs", rec)
+            self.assertIn("axe", rec["inputs"])
+
+    def test_sliding_ratchet_on_deterministic_inputs(self):
+        # --ratchet-history : compare les entrées déterministes (bruit 0, hors
+        # review) au dernier entry de l'historique. Baisse de coverage -> fail ;
+        # fluctuation axe (bruyante) -> ignorée.
+        with tempfile.TemporaryDirectory() as td:
+            hist = Path(td) / "h.jsonl"
+            baseline = Path(td) / "b.json"
+            self.assertEqual(self._run501(td, hist, baseline, "aaa", ["--write"]), 0)
+            self.assertEqual(self._run501(td, hist, baseline, "bbb"), 0)
+            art, _, _ = perfect_env(td)
+            (art / "coverage.json").write_text(json.dumps(
+                {"statements": 10.0, "branches": 10.0, "functions": 10.0, "lines": 10.0}), encoding="utf-8")
+            rc = self._run501(td, hist, baseline, "ccc", ["--ratchet-history"])
+            self.assertEqual(rc, 1)  # coverage 10 < 100 (entrée déterministe)
+            # on restaure coverage, on dégrade axe (1 violation minor -> 99, bruit 10)
+            perfect_artifacts(art)
+            (art / "axe.json").write_text(json.dumps({"screens": [{"name": "Accueil", "violations": [
+                {"id": "x", "impact": "minor"}]}]}), encoding="utf-8")
+            rc = self._run501(td, hist, baseline, "ddd", ["--ratchet-history"])
+            self.assertEqual(rc, 0)  # axe bruyante -> pas de régression glissante
 
 
 class TestBundleBudgetJson(unittest.TestCase):
