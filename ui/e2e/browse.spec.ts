@@ -51,7 +51,8 @@ test.describe("Parcourir — racine « Toutes les sources » (#160)", () => {
     await expect(page.locator(".crumb .crumb-btn:text-is('flac')")).toHaveCount(1);
 
     await test.step("When je remonte à « Toutes les sources » via le fil d'Ariane", async () => {
-      await page.locator(".crumb .crumb-btn", { hasText: "Toutes les sources" }).click();
+      // #475 : le crumb racine est l'icône home seule, adressé par aria-label
+      await page.locator('.crumb .crumb-btn[aria-label="Toutes les sources"]').click();
       await expect(page.locator(".content h1")).toContainText("Toutes les sources");
       await expect(page.locator(".content .grid .card")).toHaveCount(2);
     });
@@ -132,7 +133,8 @@ test.describe("Parcourir — fil d'Ariane lisible et sélecteur de vue (#167)", 
 
     await test.step("Then le fil ne contient que le bouton racine", async () => {
       await expect(page.locator(".crumb .crumb-btn")).toHaveCount(1);
-      await expect(page.locator(".crumb .crumb-btn").first()).toContainText("Toutes les sources");
+      // #475 : le bouton racine existe toujours, labellisé via aria-label (icône home seule)
+      await expect(page.locator(".crumb .crumb-btn").first()).toHaveAttribute("aria-label", "Toutes les sources");
     });
   });
 
@@ -146,7 +148,7 @@ test.describe("Parcourir — fil d'Ariane lisible et sélecteur de vue (#167)", 
     await test.step("Then le fil affiche « Toutes les sources › NAS — FLAC » (source active, racine cliquable)", async () => {
       await expect(page.locator(".crumb .crumb-btn")).toHaveCount(2);
       await expect(page.locator(".crumb .crumb-sep").first()).toHaveText("›");
-      await expect(page.locator(".crumb .crumb-btn", { hasText: "Toutes les sources" })).toBeEnabled();
+      await expect(page.locator('.crumb .crumb-btn[aria-label="Toutes les sources"]')).toBeEnabled();
       await expect(page.locator(".crumb .crumb-btn", { hasText: "NAS — FLAC" })).toBeDisabled();
       // #317 : plus de bouton « Dossier précédent » / icône 🏠 au milieu du fil
       await expect(page.locator('.crumb .crumb-btn[title="Dossier précédent"]')).toHaveCount(0);
@@ -406,5 +408,47 @@ test.describe("Parcourir — tuiles source sans débordement (#467)", () => {
       expect(m.cardBottom - m.sBottom, `sous-titre rogné tuile ${i}`).toBeGreaterThanOrEqual(8);
       expect(m.cardBottom - m.tBottom, `titre rogné tuile ${i}`).toBeGreaterThanOrEqual(8);
     }
+  });
+});
+
+// #475 — le crumb racine affiche l'icône home SEULE (plus de texte
+// « Toutes les sources » redondant) ; tooltip title + aria-label conservés.
+test.describe("Parcourir — fil d'Ariane racine en icône seule (#475)", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.request.post("/api/__test/reset");
+    await page.request.post("/api/__test/mock-sources", { data: { sources: SOURCES, health: HEALTH } });
+    await page.goto("/");
+    await page.locator(".nav-item", { hasText: "Parcourir" }).click();
+    await page.waitForSelector(".content .grid .card");
+  });
+
+  test("à la racine, le crumb actif est l'icône home seule, avec title et aria-label « Toutes les sources »", async ({ page }) => {
+    const btn = page.locator(".crumb .crumb-btn").first();
+    await expect(page.locator(".crumb .crumb-btn")).toHaveCount(1);
+    // icône seule : aucun texte dans le bouton
+    expect((await btn.textContent())!.trim(), "pas de texte « Toutes les sources » dans le crumb racine").toBe("");
+    await expect(btn.locator("svg")).toHaveCount(1);
+    await expect(btn).toHaveAttribute("title", "Toutes les sources");
+    await expect(btn).toHaveAttribute("aria-label", "Toutes les sources");
+    await expect(btn).toBeDisabled(); // actif à la racine
+  });
+
+  test("dans une source : « 🏠 › NAS — FLAC › flac » — la racine n'a plus de texte", async ({ page }) => {
+    await page.locator(".content .grid .card", { hasText: "NAS — FLAC" }).click();
+    await expect(page.locator(".content h1")).toContainText("NAS — FLAC");
+    await page.locator(".content .grid .card", { hasText: "flac" }).click();
+    await expect(page.locator(".crumb .crumb-btn")).toHaveCount(3);
+
+    const root = page.locator(".crumb .crumb-btn").first();
+    expect((await root.textContent())!.trim(), "crumb racine = icône seule").toBe("");
+    await expect(root).toHaveAttribute("aria-label", "Toutes les sources");
+    await expect(root.locator("svg")).toHaveCount(1);
+    // les autres crumbs gardent leur texte
+    await expect(page.locator(".crumb .crumb-btn").nth(1)).toContainText("NAS — FLAC");
+    await expect(page.locator(".crumb .crumb-btn").nth(2)).toContainText("flac");
+    // navigation : le crumb racine (icône seule) ramène bien à la racine
+    await root.click();
+    await expect(page.locator(".content h1")).toContainText("Toutes les sources");
+    await expect(page.locator(".crumb .crumb-btn")).toHaveCount(1);
   });
 });

@@ -226,8 +226,10 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
                   else setPath(path.slice(0, depth));
                 }}
                 title={c.id === "all" ? t("Toutes les sources") : c.id === "src" ? "Racine de la source" : c.label}
+                aria-label={c.iconOnly ? c.label : undefined}
               >
-                {c.iconName && <Icon name={c.iconName} size={14} />} {c.label}
+                {c.iconName && <Icon name={c.iconName} size={14} />}
+                {!c.iconOnly && ` ${c.label}`}
               </button>
             </span>
           ))}

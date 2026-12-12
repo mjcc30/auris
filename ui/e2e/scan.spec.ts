@@ -70,7 +70,8 @@ test.describe("Parcourir — « Mettre à jour le dossier » réservé aux sourc
     await page.locator(".ctx-item", { hasText: "Mettre à jour le dossier" }).click();
     await expect(page.locator(".ctx-menu")).toBeHidden();
 
-    await page.locator(".crumb .crumb-btn", { hasText: "Toutes les sources" }).click();
+    // #475 : crumb racine = icône home seule, adressé par aria-label
+    await page.locator('.crumb .crumb-btn[aria-label="Toutes les sources"]').click();
     await page.locator(".content .grid .card", { hasText: "FIP" }).click();
     await expect(page.locator(".content h1")).toContainText("FIP");
     await page.locator(".content .grid .card", { hasText: "Flux FIP" }).locator(".card-menu").click();
