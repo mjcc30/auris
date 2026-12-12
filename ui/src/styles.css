@@ -333,7 +333,7 @@ h1 .pin-btn { vertical-align: middle; margin-left: 6px; background: transparent;
 
 /* #459 : carte source façon Nova — carte transparente, cover pleine largeur à fleur,
    sans ombre imbriquée (plus d'effet « div dans une div » au survol). */
-.card.src-tile { background: transparent; padding: 0; }
+.card.src-tile { background: transparent; padding: 0; padding-bottom: 12px; } /* #467 : marge sous le texte, sinon le bord arrondi (overflow:hidden) rogne le sous-titre */
 .card.src-tile:hover { background: var(--row-hover); box-shadow: none; } /* #467 : survol plat façon Nova */
 .card.src-tile:active { background: transparent; box-shadow: none; }
 .card.src-tile .cover { box-shadow: none; border-radius: var(--radius-lg); margin-bottom: 8px; color: var(--text); }

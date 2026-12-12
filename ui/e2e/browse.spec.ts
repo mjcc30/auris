@@ -382,4 +382,29 @@ test.describe("Parcourir — tuiles source sans débordement (#467)", () => {
       expect(mb!.y).toBeGreaterThanOrEqual(cb!.y - 0.5);
     });
   });
+
+  test("le texte de la tuile n'est pas rogné par le bord arrondi (#467)", async ({ page }) => {
+    const cards = page.locator(".content .grid .card");
+    const n = await cards.count();
+    for (let i = 0; i < n; i++) {
+      const card = cards.nth(i);
+      // aucun débordement vertical de la carte (overflow:hidden sinon)
+      const m = await card.evaluate((el) => {
+        const c = el as HTMLElement;
+        const s = c.querySelector(".s") as HTMLElement | null;
+        const t = c.querySelector(".t") as HTMLElement | null;
+        const cr = c.getBoundingClientRect();
+        return {
+          scrollH: c.scrollHeight, clientH: c.clientHeight,
+          tBottom: t ? t.getBoundingClientRect().bottom : 0,
+          sBottom: s ? s.getBoundingClientRect().bottom : 0,
+          cardBottom: cr.bottom,
+        };
+      });
+      expect(m.scrollH, `contenu rogné verticalement tuile ${i}`).toBeLessThanOrEqual(m.clientH + 0.5);
+      // marge d'au moins 8px sous le sous-titre : le coin arrondi ne doit pas rogner le texte
+      expect(m.cardBottom - m.sBottom, `sous-titre rogné tuile ${i}`).toBeGreaterThanOrEqual(8);
+      expect(m.cardBottom - m.tBottom, `titre rogné tuile ${i}`).toBeGreaterThanOrEqual(8);
+    }
+  });
 });
