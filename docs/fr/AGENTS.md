@@ -38,6 +38,12 @@ python3 tools/i18n-audit.py                             # toute clé t("...") do
    Vérifié par `cog check` en CI (cocogitto). Squash-merge à la fusion.
 4. **PR = un sujet**, vers `main`, en référençant l'issue (`Closes #NN`).
    Ticket kanban : `review` à l'ouverture de la PR, `done` à la fusion.
+5. **PR `ui/` = DoD humain** (#482) : revue heuristique Nielsen **par vue
+   modifiée** (sévérité 0–4 + captures) dans le corps de la PR, selon
+   `docs/fr/UI-DOD.md` + template `docs/fr/templates/heuristic-review.md` ;
+   une violation sévérité 4 non justifiée bloque la PR (gate humain mjcc30).
+   Le SUS est collecté en session utilisateur et son historique vit dans
+   `docs/fr/UI-DOD.md` — jamais dans le score CI.
 
 ## Gotchas connus (ne pas y retomber)
 
