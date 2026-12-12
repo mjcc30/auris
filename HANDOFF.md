@@ -1,3 +1,5 @@
+- Maj 00:55 UTC : signalement mjcc30 « le texte est rogné sur Dossier local » sur les captures pr-495 -> cause : captures `after` prises à `a706570`, AVANT le fix anti-rognotage `79609a0` (padding-bottom 12px). Mesure live à `79609a0` : cardBottom-sBottom = 12px, scrollH==clientH sur toutes les tuiles (3 viewports), test e2e #467 vert. Captures `after` regénérées au head `79609a0` (commit `6fce5ff` sur pr-screenshots) + commentaire de mise à jour posté sur !495. CI !495 au head `79609a0e` : 26 runs, 13 success / 13 skipped / 0 fail — mergeable par mjcc30.
+
 ## 2026-12-12 (00:41 UTC) — #496 PR !498 ouverte (avis de mise à jour façon Readest, head `4293adf`) ; #497 PR !499 (cache-buster preview ?v=<sha>, CI 10 success/16 skipped/0 fail) ; #467 !495 attend toujours le merge mjcc30
 
 - #496 : branche `feat/ui/update-notice-496` (worktree `tmp/wt-496`), commits `ec88797` (feature) + `2eec2be` (re-pin nix) + `4293adf` (fix e2e flaky), PR **!498** (labels ui/type:feature, Closes #496), kanban #496 = **review**, merge réservé mjcc30 (PR UI).
