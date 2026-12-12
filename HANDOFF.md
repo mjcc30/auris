@@ -1,3 +1,9 @@
+## 2026-12-12 (22:41 UTC) — !506 mergée (squash `bf19d19` sur main) ; !504 rebased dessus (head `72fd263`), CI en poll ; !503/!505 toujours ouvertes et vertes, attendent merge mjcc30
+
+- Ordre de merge conseillé : !503, !505 (CI vertes, PR ui/docs), puis !504 après rebase (fait) — ou toutes via mjcc30. Kanban 469/475/482 = review.
+- !504 rebased sans conflit sur `bf19d19` (le diff ui est inchangé ; seuls tools/ + HANDOFF viennent de main). Tests tools 34 OK localement sur la branche. Poll CI : `/c/tmp/poll504c.out`.
+- Si !503 merge AVANT !504 : conflit possible dans `ui/src/views/Browse.tsx` et `ui/e2e/browse.spec.ts` (les deux touchent le fil d'Ariane / les cards) — rebase alors !504 et résoudre en gardant les deux changements (data-tip #469 + iconOnly #475).
+
 ## 2026-12-12 (21:30 UTC) — session #469/#475/#482 : !503 verte, !504 ouverte (1 faux positif ratchet -> !506), !505 verte
 
 - **#469 -> PR !503** (`fix/ui/tile-grids-469`, head `ff48c02`) : CI **27/27 verte** apres rerun du job e2e (le 1er run avait un flake `shortcuts.spec.ts` seek 10 s, `position_secs 12 vs 2`, non lié au diff — re-run OK). Kanban 469 = review, **attente merge mjcc30** (PR ui). Captures `pr-screenshots/pr-503/{before,after}/`.
