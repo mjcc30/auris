@@ -82,6 +82,7 @@ plugins:
             Community plugins: Plugins communautaires
             Kanban: Kanban
             ADR: ADR
+            UI PR definition of done (heuristics + SUS): DoD des PR UI (heuristiques + SUS)
             Project: Projet
             Manifesto: Manifeste
             Contributing: Contribuer
@@ -127,6 +128,7 @@ nav:
       - Kanban: BOARD.md
       - UX/UI/DX score (ratchet): UXDX-SCORE.md
       - Visual review of UI PRs: UI-REVIEW.md
+      - UI PR definition of done (heuristics + SUS): UI-DOD.md
   - Project:
       - Manifesto: https://github.com/mjcc30/auris/blob/main/MANIFESTO.md
       - Contributing: https://github.com/mjcc30/auris/blob/main/CONTRIBUTING.md

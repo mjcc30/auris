@@ -60,7 +60,10 @@ python3 tools/i18n-audit.py                             # every t("...") key mus
 6. **Visual changes are validated before merge** (#322): any UI change is
    exercised with Playwright (e2e) **before pushing**, every PR with visual
    changes embeds screenshots for review, and a deployable PR preview is
-   provided when feasible.
+   provided when feasible. The human review (Nielsen heuristics per modified
+   view + SUS) follows `docs/en/UI-DOD.md` (#482): an unjustified
+   severity-4 violation blocks the PR — it is documented in the PR body,
+   never scored in CI.
 7. **Front quality is ratcheted** (#479): the `uxdx-score` CI job computes a
    0-100 UX/UI/DX score (formula + inputs in `docs/en/UXDX-SCORE.md`) and
    fails if it drops below `tools/uxdx-baseline.json`. After an accepted
