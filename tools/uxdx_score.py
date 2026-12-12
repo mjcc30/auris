@@ -409,7 +409,11 @@ def check_ratchet(scores: dict, inputs: dict, baseline: dict, tolerance: float) 
         if entry.get("category") == "review":
             continue
         limit = base_score - NOISE.get(name, 0.0) - tolerance
-        if entry["score"] < limit:
+        # #501 (fiabilité) : comparaison à la précision affichée du rapport
+        # (0,1 pt) — le bruit flottant inter-runner (storybook/vitest ~0,01 pt,
+        # ex. baseline 28.90625 vs mesuré 28.9) ne doit pas déclencher le
+        # ratchet ; une baisse visible au dixième bloque toujours.
+        if round(entry["score"], 1) < round(limit, 1):
             regressions.append(
                 f"entrée {name}: {entry['score']:.1f} < baseline {base_score:.1f} - bruit {NOISE.get(name, 0.0):.0f}"
             )
@@ -468,7 +472,7 @@ def main(argv=None) -> int:
                             continue
                         if NOISE.get(name, 0.0) != 0.0:
                             continue
-                        if name in prev_inputs and entry["score"] < prev_inputs[name] - args.tolerance:
+                        if name in prev_inputs and round(entry["score"], 1) < round(prev_inputs[name] - args.tolerance, 1):
                             regressions.append(
                                 f"entrée {name}: {entry['score']:.1f} < historique "
                                 f"{str(prev['ref'])[:7]} {prev_inputs[name]:.1f}")
