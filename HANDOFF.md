@@ -1,3 +1,9 @@
+## 2026-12-12 (22:56 UTC) — !504 mergée (`6d1b0dd`, #475 done) ; !503 rebased dessus -> head `a396b4a`, CI en poll ; !505 ouverte verte
+
+- Rebase de `fix/ui/tile-grids-469` sur main post-!504 : un seul conflit (`ui/e2e/browse.spec.ts`, les deux PR avaient ajouté un describe en fin de fichier) — résolu en gardant les deux blocs (#475 puis #469), vérifié : tsc OK, vitest 213 OK, coverage OK, e2e complet **174/174**, i18n OK. Amend + force-with-lease -> `a396b4a`. Poll : `/c/tmp/poll503c.out`.
+- Kanban : #475 = done (issue fermée par Closes). #469 = review. #482 = review (!505, CI 23/23 verte).
+- Leçon : `tsc --noEmit` ne couvre pas `ui/e2e/` — valider un spec modifié avec `npx playwright test <spec>` directement.
+
 ## 2026-12-12 (22:46 UTC) — !504 CI 27/27 VERTE sur head `72fd263` (rebase post-!506) ; !503/!504/!505 toutes vertes, prêtes pour merge mjcc30
 
 - Le ratchet ne fail plus sur le bruit flottant coverage (round 0,1 pt, !506). Kanban 469/475/482 = review. Poll : `/c/tmp/poll504c.out` = ALL DONE GREEN.
