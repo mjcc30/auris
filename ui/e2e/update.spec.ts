@@ -106,7 +106,6 @@ test.describe("Mise à jour depuis les réglages (#309)", () => {
   // installer » -> install -> confirmation « Voulez-vous redémarrer ? »
   // [Plus tard] garde le bouton « Redémarrer Auris » dans la ligne.
   test("mise à jour disponible : avis, CTA installer, install, confirmation de redémarrage", async ({ page }) => {
-    await page.addInitScript(() => localStorage.removeItem("auris:updateNotice.dismissed"));
     await page.request.post("/api/__test/reset");
     await page.request.post("/api/__test/set-update", {
       data: { update: { current_version: "0.9.0", latest_version: "nightly-7fef8411", update_available: true, release_url: "https://github.com/mjcc30/auris/releases/tag/nightly", checked_at: 1767000000, channel: "nightly", error: null, notes: "- fix cover url (changelog test)", published_at: "2026-12-12T10:00:00Z" } },
@@ -188,7 +187,6 @@ test.describe("Mise à jour depuis les réglages (#309)", () => {
   // install système) est libellée « Installation impossible » — pas « Vérification
   // impossible » — et « Réessayer » est présent.
   test("erreur d'installation : « Installation impossible » + Réessayer", async ({ page }) => {
-    await page.addInitScript(() => localStorage.removeItem("auris:updateNotice.dismissed"));
     await page.request.post("/api/__test/reset");
     await page.request.post("/api/__test/set-update", {
       data: { update: { current_version: "0.9.0", latest_version: "nightly-427401f7", update_available: true, release_url: "https://github.com/mjcc30/auris/releases/tag/nightly", checked_at: 1767000000, channel: "nightly", error: null, install_error: "installation du nouveau binaire: helper privilegie en echec: sudo: a password is required" } },
@@ -214,7 +212,6 @@ test.describe("Mise à jour depuis les réglages (#309)", () => {
 
 test.describe("Avis de mise à jour auto au démarrage (#496)", () => {
   test("avis façon Readest : titre, versions, CTA, journal en liste ; « Plus tard » persiste 1×/version", async ({ page }) => {
-    await page.addInitScript(() => localStorage.removeItem("auris:updateNotice.dismissed"));
     await page.request.post("/api/__test/reset");
     await page.request.post("/api/__test/set-update", {
       data: { update: {
@@ -255,7 +252,6 @@ test.describe("Avis de mise à jour auto au démarrage (#496)", () => {
   });
 
   test("une version suivante réaffiche l'avis même si la précédente était ignorée", async ({ page }) => {
-    await page.addInitScript(() => localStorage.removeItem("auris:updateNotice.dismissed"));
     await page.request.post("/api/__test/reset");
     await page.request.post("/api/__test/set-update", {
       data: { update: { current_version: "0.9.0", latest_version: "0.10.0", update_available: true, release_url: null, checked_at: 1767000000, channel: "stable", error: null } },
@@ -275,7 +271,6 @@ test.describe("Avis de mise à jour auto au démarrage (#496)", () => {
   });
 
   test("pas d'avis quand à jour ou quand la vérification échoue", async ({ page }) => {
-    await page.addInitScript(() => localStorage.removeItem("auris:updateNotice.dismissed"));
     await page.request.post("/api/__test/reset");
     await page.request.post("/api/__test/set-update", {
       data: { update: { current_version: "0.9.0", latest_version: "0.9.0", update_available: false, release_url: null, checked_at: 1767000000, channel: "stable", error: null } },
