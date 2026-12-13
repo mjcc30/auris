@@ -1335,9 +1335,10 @@ export const api = {
   moveSourceTo: (id: string, to: number) =>
     req<{ id: string; order: string[] }>(`/api/sources/${encodeURIComponent(id)}/move`, post({ to }))
       .then((r) => { bustCache("sources"); return r; }),
-  /** Démarre le flux OAuth PKCE d'une source (Tidal #290) : renvoie l'URL d'autorisation à ouvrir. */
+  /** Démarre le flux OAuth PKCE d'une source (Tidal #290) : renvoie l'URL d'autorisation à ouvrir.
+   *  #507 : clés camelCase comme le backend (StartResponse serde camelCase) — du snake_case donnait undefined → about:blank. */
   oauthStart: (id: string) =>
-    req<{ authorize_url: string; redirect_uri: string; port: number }>(`/api/sources/${encodeURIComponent(id)}/oauth/start`, post({})),
+    req<{ authorizeUrl: string; redirectUri: string; port: number }>(`/api/sources/${encodeURIComponent(id)}/oauth/start`, post({})),
   oauthStatus: (id: string) =>
     req<{ connected: boolean; expiresAt: number | null; expired: boolean | null; pending: boolean }>(`/api/sources/${encodeURIComponent(id)}/oauth/status`),
   oauthLogout: (id: string) =>

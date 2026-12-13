@@ -53,6 +53,13 @@ export function breadcrumbCrumbs(inp: BreadcrumbInput): Crumb[] {
   return crumbs;
 }
 
+// #507 — push a folder segment onto the browse path. Pure: returns the same
+// array when the uri is already in the path, so repeated clicks on a card while
+// the listing is still loading cannot stack duplicate crumbs (… › Pistes › Pistes).
+export function pushCrumbSeg(path: CrumbSeg[], seg: CrumbSeg): CrumbSeg[] {
+  return path.some((s) => s.uri === seg.uri) ? path : [...path, seg];
+}
+
 // Maps a crumb id back to a navigation action target:
 // "all" -> all sources, "src" -> source root, "seg-<i>" -> path depth i+1.
 export function crumbDepth(id: string, pathLength: number): number {
