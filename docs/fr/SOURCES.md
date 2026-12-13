@@ -136,12 +136,15 @@ Qualité : Basse (AAC 64) / Haute
 (AAC 320) / Lossless (FLAC 16/44,1) / Hi-Res (FLAC 24 bits, MQA) / « La plus
 haute possible » (Dolby Atmos inclus quand la piste en a un).
 
-Champs optionnels de la source `tidal` (config.toml) : `client_id`,
-`auth_base`, `token_url` (défaut `https://auth.tidal.com/v1/oauth2/token`),
-`oauth_redirect_host` (défaut `127.0.0.1`), `oauth_port` (port fixe préféré
-du callback) et `oauth_scope` (défaut `r_usr w_usr w_sub`). Tidal n'accepte
-que les `redirect_uri` enregistrées sur l'app developer.tidal.com : toute
-autre valeur renvoie l'erreur 1005 (#512).
+Le flux OAuth de Tidal exige un `client_id` d'app developer.tidal.com
+(gratuite) — saisi par source dans le formulaire « Ajouter une source »,
+comme Jamendo (#516) ; aucune valeur par défaut n'est embarquée. Enregistrez
+la `redirect_uri` loopback (« http://127.0.0.1:<port>/callback ») sur cette
+app, sinon Tidal renvoie l'erreur 1005 (#512). Autres champs optionnels de
+la source `tidal` (config.toml) : `auth_base`, `token_url` (défaut
+`https://auth.tidal.com/v1/oauth2/token`), `oauth_redirect_host` (défaut
+`127.0.0.1`), `oauth_port` (port fixe préféré du callback) et `oauth_scope`
+(défaut `r_usr w_usr w_sub`).
 
 #### Qobuz — parité play.qobuz.com (#510)
 La racine de la source Qobuz dans **Parcourir** reflète le lecteur web :

@@ -18,11 +18,15 @@ use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
-/// Default Tidal client_id: developer-portal app (developer.tidal.com) whose
-/// registered redirect URIs include the loopback ones, so the PKCE redirect
-/// flow succeeds instead of failing with error 1005 — #512. Public client
-/// identifier (PKCE), not a secret.
-pub const DEFAULT_TIDAL_CLIENT_ID: &str = "U2yAcvyFbz8Yl8ar";
+/// Error for a Tidal source without `client_id` (#516): the OAuth flow needs
+/// the developer-portal app id, entered per source like Jamendo's — no
+/// hardcoded default anymore. The app must register the loopback redirect
+/// (`http://127.0.0.1:<port>/callback`), otherwise Tidal answers error 1005 (#512).
+pub fn missing_client_id() -> AurisError {
+    AurisError::other(
+        "Tidal: client_id manquant — créez une app sur developer.tidal.com, enregistrez-y          la redirect_uri loopback (http://127.0.0.1:<port>/callback), puis renseignez son          client_id dans le formulaire d'ajout de source ou `client_id = \"…\"`          (kind = \"tidal\") dans config.toml",
+    )
+}
 /// Default Tidal authorization server base.
 pub const DEFAULT_TIDAL_AUTH_BASE: &str = "https://login.tidal.com";
 /// Default Tidal token endpoint (overridable per source, e.g. test mirror).

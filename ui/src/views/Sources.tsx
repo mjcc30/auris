@@ -352,7 +352,7 @@ export function SourceModal({ source, sources, onClose, refresh, say, onProbe }:
       case "http": return makeSource(id, name.trim(), "http", { base_url: url.trim() || null });
       case "upnp": return url.trim() ? makeSource(id, name.trim(), "upnp", { url: url.trim() }) : null;
       case "qobuz": return makeSource(id, name.trim(), "qobuz", { user: user.trim(), password, quality }); // user/password vides autorisés : token collé ensuite via « Connecter » (#289)
-      case "tidal": return makeSource(id, name.trim(), "tidal", { quality });
+      case "tidal": return makeSource(id, name.trim(), "tidal", { quality, client_id: clientId.trim() || null }); // #516
       case "linein": return makeSource(id, name.trim(), "linein", { device: inDevice || null });
       case "archive": return makeSource(id, name.trim(), "archive", {});
       case "deezer": return makeSource(id, name.trim(), "deezer", {});
@@ -520,7 +520,8 @@ export function SourceModal({ source, sources, onClose, refresh, say, onProbe }:
                   <option value="auto">La plus haute possible (Dolby Atmos inclus si dispo)</option>
                 </select>
               </label>
-              <div className="span2 meta">Connexion par redirection OAuth (comme Volumio) : après l'ajout, cliquez sur « Connecter » sur la carte de la source et validez dans l'onglet du navigateur ouvert — aucun identifiant ni token saisi dans Auris. La lecture passe par l'API Tidal avec votre compte ; favoris, playlists et recherche dans « Parcourir ».</div>
+              <label className="span2">client_id Tidal<input type="text" value={clientId} onChange={(e) => setClientId(e.target.value)} placeholder="votre client_id (developer.tidal.com)" /></label>
+              <div className="span2 meta">Créez une app gratuite sur developer.tidal.com et enregistrez-y la redirect_uri loopback « http://127.0.0.1:9095/callback » (sinon Tidal renvoie l'erreur 1005), puis collez ici son client_id. Connexion ensuite par redirection OAuth (comme Volumio) : cliquez sur « Connecter » sur la carte de la source et validez dans l'onglet du navigateur ouvert — aucun identifiant ni token saisi dans Auris. La lecture passe par l'API Tidal avec votre compte ; favoris, playlists et recherche dans « Parcourir ».</div>
             </>
           )}
         </div>

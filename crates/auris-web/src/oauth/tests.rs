@@ -36,10 +36,23 @@ fn tidal_source_full(
     }
 }
 
+// #516 — no hardcoded client_id (Jamendo-style per-source field): without
+// one, the OAuth provider config is an explicit error pointing at the portal.
 #[test]
-fn provider_defaults() {
-    let p = provider_for(&tidal_source(None, None, None)).unwrap();
-    assert_eq!(p.client_id, flow::DEFAULT_TIDAL_CLIENT_ID);
+fn provider_requires_client_id() {
+    let err = provider_for(&tidal_source(None, None, None)).err().unwrap();
+    let msg = format!("{err}");
+    assert!(msg.contains("client_id"), "unexpected error: {msg}");
+    assert!(
+        msg.contains("developer.tidal.com"),
+        "unexpected error: {msg}"
+    );
+}
+
+#[test]
+fn provider_defaults_with_client_id() {
+    let p = provider_for(&tidal_source(Some("CID"), None, None)).unwrap();
+    assert_eq!(p.client_id, "CID");
     assert_eq!(p.authorize_endpoint, "https://login.tidal.com/authorize");
     // #512 — login.tidal.com/api/oauth2/token is DataDome-walled for
     // server-side POSTs; auth.tidal.com answers plain JSON.
@@ -69,7 +82,7 @@ fn provider_overrides() {
 #[test]
 fn provider_redirect_and_scope_overrides() {
     let p = provider_for(&tidal_source_full(
-        None,
+        Some("CID"),
         None,
         None,
         Some("localhost"),
