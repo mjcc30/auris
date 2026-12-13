@@ -34,6 +34,10 @@ struct ProviderCfg {
     authorize_endpoint: String,
     token_url: String,
     scope: Option<String>,
+    /// Host advertised in the redirect_uri (default loopback, #512).
+    redirect_host: String,
+    /// Preferred fixed port of the loopback listener (#512).
+    redirect_port: Option<u16>,
 }
 
 /// Resolves the OAuth provider config of a source (Tidal for now, #290).
@@ -43,6 +47,9 @@ fn provider_for(src: &Source) -> Result<ProviderCfg, AurisError> {
             client_id,
             auth_base,
             token_url,
+            oauth_redirect_host,
+            oauth_port,
+            oauth_scope,
             ..
         } => {
             let auth_base = auth_base
@@ -56,7 +63,15 @@ fn provider_for(src: &Source) -> Result<ProviderCfg, AurisError> {
                 token_url: token_url
                     .clone()
                     .unwrap_or_else(|| flow::DEFAULT_TIDAL_TOKEN_URL.to_string()),
-                scope: Some(flow::DEFAULT_TIDAL_SCOPE.to_string()),
+                scope: Some(
+                    oauth_scope
+                        .clone()
+                        .unwrap_or_else(|| flow::DEFAULT_TIDAL_SCOPE.to_string()),
+                ),
+                redirect_host: oauth_redirect_host
+                    .clone()
+                    .unwrap_or_else(|| flow::DEFAULT_TIDAL_REDIRECT_HOST.to_string()),
+                redirect_port: *oauth_port,
             })
         }
         SourceKind::Qobuz { .. } => Err(AurisError::other(format!(
@@ -111,7 +126,9 @@ pub async fn start_oauth(
         .ok_or_else(|| AurisError::SourceNotFound(id.clone()))?;
     let provider = provider_for(&src)?;
 
-    let loopback = flow::Loopback::bind()
+    // #512 — advertise the configured redirect host (loopback by default):
+    // Tidal rejects non-registered redirect URIs with error 1005.
+    let loopback = flow::Loopback::bind_on_port(&provider.redirect_host, provider.redirect_port)
         .await
         .map_err(|e| AurisError::other(format!("oauth: bind loopback: {e}")))?;
     let port = loopback.port;

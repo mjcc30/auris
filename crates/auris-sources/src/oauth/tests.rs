@@ -211,3 +211,16 @@ async fn loopback_rejects_state_mismatch() {
     let err = wait.await.unwrap().unwrap_err();
     assert!(err.to_string().contains("state mismatch"), "{err}");
 }
+
+// #512 — the token endpoint on login.tidal.com is behind the DataDome
+// captcha wall for server-side POSTs; auth.tidal.com answers plain JSON.
+// The default redirect host must be loopback: Tidal first-party client ids
+// reject any non-registered redirect_uri with error 1005.
+#[test]
+fn tidal_defaults_target_auth_tidal_and_loopback() {
+    assert_eq!(
+        DEFAULT_TIDAL_TOKEN_URL,
+        "https://auth.tidal.com/v1/oauth2/token"
+    );
+    assert_eq!(DEFAULT_TIDAL_REDIRECT_HOST, "127.0.0.1");
+}

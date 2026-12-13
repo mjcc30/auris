@@ -115,8 +115,16 @@ read-only — and a plain www.jamendo.com listener account is **not enough**.
    stream to the "Downloads" folder of a local source, playable offline).
 
 ### Qobuz / Tidal (personal accounts)
-**Qobuz** (email + password + quality) and **Tidal** (bearer JWT token +
-session id + quality) tabs — see #25.
+**Qobuz** (email + password + quality) and **Tidal** (**Connect** button:
+OAuth 2.0 + PKCE redirect flow over a loopback listener, session stored
+locally only — #290, #512) tabs — see #25.
+
+Optional `tidal` source fields (config.toml): `client_id`, `auth_base`,
+`token_url` (default `https://auth.tidal.com/v1/oauth2/token`),
+`oauth_redirect_host` (default `127.0.0.1`), `oauth_port` (preferred fixed
+callback port) and `oauth_scope` (default `r_usr w_usr w_sub`). Tidal only
+honors `redirect_uri` values registered on the developer.tidal.com app:
+anything else fails with error 1005 (#512).
 
 ## Screenshots
 

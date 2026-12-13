@@ -120,8 +120,16 @@ lecture seule — et un simple compte www.jamendo.com ne suffit **pas**.
    hors-ligne).
 
 ### Qobuz / Tidal (comptes personnels)
-Onglets **Qobuz** (e-mail + mot de passe + qualité) et **Tidal** (token bearer
-JWT + session id + qualité) — voir #25.
+Onglets **Qobuz** (e-mail + mot de passe + qualité) et **Tidal** (bouton
+**Connecter** : flux OAuth 2.0 + PKCE par redirection loopback, session
+stockée localement uniquement — #290, #512) — voir #25.
+
+Champs optionnels de la source `tidal` (config.toml) : `client_id`,
+`auth_base`, `token_url` (défaut `https://auth.tidal.com/v1/oauth2/token`),
+`oauth_redirect_host` (défaut `127.0.0.1`), `oauth_port` (port fixe préféré
+du callback) et `oauth_scope` (défaut `r_usr w_usr w_sub`). Tidal n'accepte
+que les `redirect_uri` enregistrées sur l'app developer.tidal.com : toute
+autre valeur renvoie l'erreur 1005 (#512).
 
 ## Captures d'écran
 
