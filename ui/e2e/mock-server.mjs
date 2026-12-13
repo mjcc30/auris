@@ -245,6 +245,88 @@ const BROWSE_MOCK = {
   "src://mock-archive/Metallica - Ride The Lightning (Album) (1984) [FLAC]": [
     { name: "01 - Fight Fire With Fire.flac", uri: "src://mock-archive/Metallica - Ride The Lightning (Album) (1984) [FLAC]/01 - Fight Fire With Fire.flac", is_dir: false, size: 9800000, format: { kind: "flac", sample_rate: 96000, bits: 24, channels: 2 }, is_audio: true },
   ],
+  // #510 : arborescence Qobuz façon play.qobuz.com (Découvrir / Magazine / Favoris / Mes playlists)
+  "src://mock-qobuz/": [
+    { name: "Découvrir", uri: "src://mock-qobuz/discover/", is_dir: true, size: null, format: null, is_audio: false },
+    { name: "Magazine", uri: "src://mock-qobuz/magazine/", is_dir: true, size: null, format: null, is_audio: false },
+    { name: "Favoris", uri: "src://mock-qobuz/favorites/", is_dir: true, size: null, format: null, is_audio: false },
+    { name: "Mes playlists", uri: "src://mock-qobuz/playlists/", is_dir: true, size: null, format: null, is_audio: false },
+  ],
+  "src://mock-qobuz/discover/": [
+    { name: "Nouveautés", uri: "src://mock-qobuz/discover/new-releases/", is_dir: true, size: null, format: null, is_audio: false },
+    { name: "Meilleures ventes", uri: "src://mock-qobuz/discover/best-sellers/", is_dir: true, size: null, format: null, is_audio: false },
+    { name: "Les plus écoutés", uri: "src://mock-qobuz/discover/most-streamed/", is_dir: true, size: null, format: null, is_audio: false },
+    { name: "Sorties suivies", uri: "src://mock-qobuz/discover/followed-releases/", is_dir: true, size: null, format: null, is_audio: false },
+    { name: "Playlists Qobuz", uri: "src://mock-qobuz/discover/playlists/", is_dir: true, size: null, format: null, is_audio: false },
+    { name: "Tags", uri: "src://mock-qobuz/discover/tags/", is_dir: true, size: null, format: null, is_audio: false },
+  ],
+  "src://mock-qobuz/discover/new-releases/": [
+    { name: "Dune (Live) — Hans Zimmer", uri: "src://mock-qobuz/album/abc123/", is_dir: true, size: null, format: null, is_audio: false },
+    { name: "The Meeting — AMG", uri: "src://mock-qobuz/album/xyz789/", is_dir: true, size: null, format: null, is_audio: false },
+  ],
+  "src://mock-qobuz/discover/followed-releases/": [
+    { name: "Beat'em All — SHIBUYA!", uri: "src://mock-qobuz/album/be1/", is_dir: true, size: null, format: null, is_audio: false },
+  ],
+  "src://mock-qobuz/discover/playlists/": [
+    { name: "Sélection de la rédaction — Qobuz", uri: "src://mock-qobuz/playlist/900001/", is_dir: true, size: null, format: null, is_audio: false },
+  ],
+  "src://mock-qobuz/discover/tags/": [
+    { name: "Best of", uri: "src://mock-qobuz/discover/tag/best-of/", is_dir: true, size: null, format: null, is_audio: false },
+  ],
+  "src://mock-qobuz/discover/tag/best-of/": [
+    { name: "Best of 2026 — Qobuz", uri: "src://mock-qobuz/playlist/900002/", is_dir: true, size: null, format: null, is_audio: false },
+  ],
+  "src://mock-qobuz/magazine/": [
+    { name: "Stories", uri: "src://mock-qobuz/magazine/stories/", is_dir: true, size: null, format: null, is_audio: false },
+    { name: "Distinctions de la presse", uri: "src://mock-qobuz/magazine/awards/", is_dir: true, size: null, format: null, is_audio: false },
+  ],
+  "src://mock-qobuz/magazine/stories/": [
+    { name: "À la une", uri: "src://mock-qobuz/magazine/stories/editor-picks/", is_dir: true, size: null, format: null, is_audio: false },
+    { name: "Actualités", uri: "src://mock-qobuz/magazine/stories/news/", is_dir: true, size: null, format: null, is_audio: false },
+    { name: "Interviews", uri: "src://mock-qobuz/magazine/stories/interviews/", is_dir: true, size: null, format: null, is_audio: false },
+  ],
+  "src://mock-qobuz/magazine/stories/news/": [
+    { name: "Qobuzissime : AMG — « The Meeting »", uri: "src://mock-qobuz/story/ABC123", is_dir: false, size: null, format: null, is_audio: false },
+  ],
+  "src://mock-qobuz/magazine/awards/": [
+    { name: "Qobuzissime", uri: "src://mock-qobuz/award/aw1/", is_dir: true, size: null, format: null, is_audio: false },
+  ],
+  "src://mock-qobuz/award/aw1/": [
+    { name: "The Meeting — AMG", uri: "src://mock-qobuz/album/xyz789/", is_dir: true, size: null, format: null, is_audio: false },
+  ],
+  "src://mock-qobuz/favorites/": [
+    { name: "Albums", uri: "src://mock-qobuz/favorites/albums/", is_dir: true, size: null, format: null, is_audio: false },
+    { name: "Artistes", uri: "src://mock-qobuz/favorites/artists/", is_dir: true, size: null, format: null, is_audio: false },
+    { name: "Pistes", uri: "src://mock-qobuz/favorites/tracks/", is_dir: true, size: null, format: null, is_audio: false },
+    { name: "Playlists", uri: "src://mock-qobuz/favorites/playlists/", is_dir: true, size: null, format: null, is_audio: false },
+    { name: "Labels", uri: "src://mock-qobuz/favorites/labels/", is_dir: true, size: null, format: null, is_audio: false },
+    { name: "Récompenses", uri: "src://mock-qobuz/favorites/awards/", is_dir: true, size: null, format: null, is_audio: false },
+    { name: "Articles", uri: "src://mock-qobuz/favorites/articles/", is_dir: true, size: null, format: null, is_audio: false },
+  ],
+  "src://mock-qobuz/favorites/albums/": [
+    { name: "The Meeting — AMG", uri: "src://mock-qobuz/album/xyz789/", is_dir: true, size: null, format: null, is_audio: false },
+  ],
+  "src://mock-qobuz/favorites/labels/": [
+    { name: "Nonesuch", uri: "src://mock-qobuz/label/5/", is_dir: true, size: null, format: null, is_audio: false },
+  ],
+  "src://mock-qobuz/label/5/": [
+    { name: "At the Purchaser's Option — Rhiannon Giddens", uri: "src://mock-qobuz/album/pu1/", is_dir: true, size: null, format: null, is_audio: false },
+  ],
+  "src://mock-qobuz/favorites/articles/": [
+    { name: "Qobuzissime : AMG — « The Meeting »", uri: "src://mock-qobuz/story/ABC123", is_dir: false, size: null, format: null, is_audio: false },
+  ],
+  "src://mock-qobuz/playlists/": [
+    { name: "An Introduction to Qobuz", uri: "src://mock-qobuz/playlist/504746/", is_dir: true, size: null, format: null, is_audio: false },
+  ],
+  "src://mock-qobuz/playlist/504746/": [
+    { name: "1. Melanie De Biasio — Your Freedom Is the End of Me (03:50)", uri: "src://mock-qobuz/track/11", is_dir: false, size: null, format: { kind: "flac", sample_rate: 48000, bits: 24, channels: 2 }, is_audio: true },
+    { name: "2. Rhiannon Giddens — At the Purchaser's Option (04:16)", uri: "src://mock-qobuz/track/12", is_dir: false, size: null, format: { kind: "flac", sample_rate: 44100, bits: 16, channels: 2 }, is_audio: true },
+    { name: "3. Led Zeppelin — Whole Lotta Love (Remaster) (05:34)", uri: "src://mock-qobuz/track/13", is_dir: false, size: null, format: { kind: "flac", sample_rate: 96000, bits: 24, channels: 2 }, is_audio: true },
+  ],
+  "src://mock-qobuz/album/abc123/": [
+    { name: "1. Hans Zimmer — Main Title (03:12)", uri: "src://mock-qobuz/track/21", is_dir: false, size: null, format: { kind: "flac", sample_rate: 96000, bits: 24, channels: 2 }, is_audio: true },
+    { name: "2. Hans Zimmer — The Duloc Battle (04:01)", uri: "src://mock-qobuz/track/22", is_dir: false, size: null, format: { kind: "flac", sample_rate: 96000, bits: 24, channels: 2 }, is_audio: true },
+  ],
 };
 
 // #208 : restauration du listing après une suppression (reset)
@@ -398,6 +480,15 @@ async function handleApi(req, res, url) {
   if (req.method === "GET" && GET_ROUTES[path] !== undefined) {
     const v = GET_ROUTES[path];
     return send(200, typeof v === "function" ? v() : v);
+  }
+  // #510 : pochette distante des entrées Qobuz (cover_url) — PNG 1px pour toute uri mock-qobuz
+  if (req.method === "GET" && path === "/api/browse/cover") {
+    const coverUri = url.searchParams.get("uri") ?? "";
+    if (coverUri.startsWith("src://mock-qobuz/")) {
+      res.writeHead(200, { "content-type": "image/png", "cache-control": "public, max-age=3600" });
+      return res.end(PNG_1PX);
+    }
+    return send(404, { error: "pas de pochette pour ce dossier" });
   }
   if (req.method === "GET" && path.startsWith("/api/browse")) {
     const uri = url.searchParams.get("uri") ?? "";

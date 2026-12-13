@@ -123,6 +123,26 @@ lecture seule — et un simple compte www.jamendo.com ne suffit **pas**.
 Onglets **Qobuz** (e-mail + mot de passe + qualité) et **Tidal** (token bearer
 JWT + session id + qualité) — voir #25.
 
+#### Qobuz — parité play.qobuz.com (#510)
+La racine de la source Qobuz dans **Parcourir** reflète le lecteur web :
+
+- **Découvrir** : sections d'albums (Nouveautés, Meilleures ventes, Les plus
+  écoutés, Sélections de la rédaction, Distinctions de la presse,
+  Discothèque idéale, Qobuzissims, Album de la semaine), **Sorties suivies**
+  (nouveautés des artistes et labels suivis), **Playlists Qobuz**
+  (éditoriales, avec filtre par **Tags**).
+- **Magazine** : **Stories** (À la une, Actualités, Interviews, Hi-Fi,
+  Panoramas, Vidéos, Autres — articles non jouables, avec pochette) et
+  **Distinctions de la presse** (albums primés par distinction).
+- **Favoris** : bibliothèque perso complète — Albums, Artistes, Pistes,
+  Playlists, Labels, Récompenses, Articles.
+- **Mes playlists** : playlists du compte, affichées en liste avec
+  `position. Artiste — Titre (durée)`, pochette et badge de format Hi-Res
+  (les dossiers 100 % audio s'ouvrent d'ailleurs en vue liste, comme
+  play.qobuz.com). Les albums, playlists, labels et distinctions ont leur
+  pochette (mise en cache 24 h côté backend).
+- La recherche globale inclut aussi les articles du magazine.
+
 ## Captures d'écran
 
 ![Parcourir une source](../assets/screenshot-browse.png)

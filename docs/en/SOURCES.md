@@ -118,6 +118,25 @@ read-only — and a plain www.jamendo.com listener account is **not enough**.
 **Qobuz** (email + password + quality) and **Tidal** (bearer JWT token +
 session id + quality) tabs — see #25.
 
+#### Qobuz — play.qobuz.com parity (#510)
+The Qobuz source root in **Browse** mirrors the web player:
+
+- **Discover**: album sections (New releases, Best sellers, Most streamed,
+  Editor's picks, Press awards, Ideal discography, Qobuzissims, Album of the
+  week), **Followed releases** (new releases from followed artists and
+  labels), **Qobuz playlists** (editorial, with a **Tags** filter).
+- **Magazine**: **Stories** (Front page, News, Interviews, Hi-Fi, Panoramas,
+  Videos, Other — non-playable articles, with cover) and **Press awards**
+  (awarded albums per distinction).
+- **Favorites**: the full personal library — Albums, Artists, Tracks,
+  Playlists, Labels, Awards, Articles.
+- **My playlists**: account playlists, shown as a list with
+  `position. Artist — Title (duration)`, cover and Hi-Res format badge
+  (folders that contain only audio open in list view, like play.qobuz.com).
+  Albums, playlists, labels and awards show their cover (24 h backend
+  cache).
+- Global search also returns magazine articles.
+
 ## Screenshots
 
 ![Browsing a source](../assets/screenshot-browse.png)

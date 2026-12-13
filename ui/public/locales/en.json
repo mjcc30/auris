@@ -684,5 +684,6 @@
   "Auris v{latest} est disponible (version installée : v{current}).": "Auris v{latest} is available (installed version: v{current}).",
   "Télécharger et installer maintenant ?": "Download and install now?",
   "Télécharger et installer": "Download and install",
-  "Journal des modifications": "Changelog"
+  "Journal des modifications": "Changelog",
+  "Article": "Article"
 }

@@ -159,6 +159,13 @@ pub trait SourceBackend: Send + Sync {
         None
     }
 
+    /// Browse keeps non-audio, non-dir entries (e.g. Qobuz magazine
+    /// articles, #510): they are displayed but not playable. Default:
+    /// filtered out of the browse listing.
+    fn browse_keeps_non_audio(&self) -> bool {
+        false
+    }
+
     // ---------- writing (import / copy to the source) ----------
 
     /// Does the source accept writing (copy to this source)?

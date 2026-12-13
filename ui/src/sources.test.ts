@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { allSourcesEntries, groupRootEntries, isScannableKind, kindBlurb, kindIconName, kindLabel, sourceCardSub, sourceIdFromUri, archiveItemId} from "./sources";
+import { allSourcesEntries, autoListView, groupRootEntries, hasRemoteCovers, isScannableKind, kindBlurb, kindIconName, kindLabel, sourceCardSub, sourceIdFromUri, archiveItemId} from "./sources";
 
 describe("kindIconName", () => {
   it("mappe les kinds connus vers une icône", () => {
@@ -117,5 +117,39 @@ describe("isScannableKind (#463 scan réservé aux sources fichiers)", () => {
   });
   it("exclut line-in et tous les kinds streaming", () => {
     for (const k of ["linein", "radio", "http", "qobuz", "tidal", "deezer", "jamendo", "youtube", "archive", "inconnu", ""]) expect(isScannableKind(k)).toBe(false);
+  });
+});
+
+describe("hasRemoteCovers (#510)", () => {
+  it("vrai pour les sources avec cover_url distant (qobuz, jamendo, archive)", () => {
+    expect(hasRemoteCovers("qobuz")).toBe(true);
+    expect(hasRemoteCovers("jamendo")).toBe(true);
+    expect(hasRemoteCovers("archive")).toBe(true);
+  });
+
+  it("faux pour les sources fichiers/locales (pas de pochette distante par entrée)", () => {
+    expect(hasRemoteCovers("local")).toBe(false);
+    expect(hasRemoteCovers("usb")).toBe(false);
+    expect(hasRemoteCovers("smb")).toBe(false);
+    expect(hasRemoteCovers("upnp")).toBe(false);
+    expect(hasRemoteCovers("radio")).toBe(false);
+    expect(hasRemoteCovers("tidal")).toBe(false);
+    expect(hasRemoteCovers("")).toBe(false);
+  });
+});
+
+describe("autoListView (#510)", () => {
+  it("vue liste auto pour qobuz/jamendo (parité play.qobuz.com)", () => {
+    expect(autoListView("qobuz")).toBe(true);
+    expect(autoListView("jamendo")).toBe(true);
+  });
+
+  it("grille conservée pour les sources fichiers, archive et radios", () => {
+    expect(autoListView("local")).toBe(false);
+    expect(autoListView("usb")).toBe(false);
+    expect(autoListView("smb")).toBe(false);
+    expect(autoListView("archive")).toBe(false);
+    expect(autoListView("radio")).toBe(false);
+    expect(autoListView("")).toBe(false);
   });
 });
