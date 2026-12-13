@@ -13,7 +13,7 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
   const [modal, setModal] = useState<null | { mode: "add" } | { mode: "edit"; source: Source }>(null);
   const [health, setHealth] = useState<Record<string, SourceHealth>>({});
   const [probing, setProbing] = useState<string | null>(null);
-  const [oauth, setOauth] = useState<Record<string, { connected: boolean; pending: boolean }>>({});
+  const [oauth, setOauth] = useState<Record<string, { connected: boolean; pending: boolean; expired?: boolean | null; canRefresh?: boolean | null }>>({});
   // #290 : popup bloquée (about:blank) -> modale avec l'URL d'autorisation à copier
   const [oauthModal, setOauthModal] = useState<{ url: string; redirect: string } | null>(null);
   const [tokenModal, setTokenModal] = useState<string | null>(null); // source id Qobuz (#289)
@@ -31,7 +31,7 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
 
   // État de connexion des sources Tidal (#290) et Qobuz (#289) : rechargé à chaque changement de liste.
   const loadOauth = async (list: Source[]) => {
-    const m: Record<string, { connected: boolean; pending: boolean }> = {};
+    const m: Record<string, { connected: boolean; pending: boolean; expired?: boolean | null; canRefresh?: boolean | null }> = {};
     await Promise.all(list.filter((s) => s.kind === "tidal" || s.kind === "qobuz").map(async (s) => {
       try { m[s.id] = await api.oauthStatus(s.id); } catch { /* source indisponible */ }
     }));
@@ -202,12 +202,18 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
             </button>
           )}
           {s.kind === "tidal" && (
-            <button className="btn ghost sm" disabled={connecting === s.id}
-              title={oauth[s.id]?.connected ? t("Se déconnecter du compte Tidal") : t("Connecter le compte Tidal par redirection OAuth")}
-              onClick={() => (oauth[s.id]?.connected ? disconnectTidal(s.id) : connectTidal(s.id))}>
-              <Icon name="link" size={14} />
-              {connecting === s.id ? t("Connexion…") : oauth[s.id]?.connected ? t("Connecté") : t("Connecter")}
-            </button>
+            <>
+              {/* #290 : session expirée -> pastille d'alerte + « Reconnecter » (le renouvellement auto a échoué ou n'existe pas) */}
+              {oauth[s.id]?.expired === true && (
+                <span className="pill warn" title={t("Le jeton Tidal a expiré — reconnectez-vous par redirection OAuth")}>{t("Session expirée")}</span>
+              )}
+              <button className="btn ghost sm" disabled={connecting === s.id}
+                title={oauth[s.id]?.connected && !oauth[s.id]?.expired ? t("Se déconnecter du compte Tidal") : t("Connecter le compte Tidal par redirection OAuth")}
+                onClick={() => (oauth[s.id]?.connected && !oauth[s.id]?.expired ? disconnectTidal(s.id) : connectTidal(s.id))}>
+                <Icon name="link" size={14} />
+                {connecting === s.id ? t("Connexion…") : oauth[s.id]?.expired === true ? t("Reconnecter") : oauth[s.id]?.connected ? t("Connecté") : t("Connecter")}
+              </button>
+            </>
           )}
           {isScannableKind(s.kind) && (
             <button className="icon-btn" title={t("Scanner cette source")} disabled={scanningId !== null}
@@ -511,7 +517,7 @@ export function SourceModal({ source, sources, onClose, refresh, say, onProbe }:
                   <option value="high">Haute (AAC 320 kbps)</option>
                   <option value="lossless">Lossless (FLAC 16 bits / 44,1 kHz)</option>
                   <option value="hires">Hi-Res lossless (FLAC 24 bits, MQA)</option>
-                  <option value="auto">La plus haute possible</option>
+                  <option value="auto">La plus haute possible (Dolby Atmos inclus si dispo)</option>
                 </select>
               </label>
               <div className="span2 meta">Connexion par redirection OAuth (comme Volumio) : après l'ajout, cliquez sur « Connecter » sur la carte de la source et validez dans l'onglet du navigateur ouvert — aucun identifiant ni token saisi dans Auris. La lecture passe par l'API Tidal avec votre compte ; favoris, playlists et recherche dans « Parcourir ».</div>

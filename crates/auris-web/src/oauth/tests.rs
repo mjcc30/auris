@@ -54,6 +54,58 @@ fn provider_rejects_non_oauth_source() {
     assert!(provider_for(&src).is_err());
 }
 
+fn tokens(
+    access: &str,
+    refresh: Option<&str>,
+    obtained_at: u64,
+    expires_in: Option<u64>,
+) -> flow::OAuthTokens {
+    flow::OAuthTokens {
+        access_token: access.into(),
+        refresh_token: refresh.map(|s| s.to_string()),
+        token_type: "Bearer".into(),
+        expires_in,
+        scope: None,
+        obtained_at,
+        qobuz_user_auth_token: None,
+        qobuz_app_id: None,
+        qobuz_app_secret: None,
+    }
+}
+
+// #290 — statut exposé à l'UI : canRefresh dit si le renouvellement auto est
+// possible, expired pilote le bouton « Reconnecter ».
+#[test]
+fn status_json_shape() {
+    // session OAuth avec refresh_token, non expirée (obtenue à 1000, TTL 3600)
+    let s = tokens("AT", Some("RT"), 1000, Some(3600));
+    let v = status_json(Some(&s), false, false, 2000);
+    assert_eq!(v["connected"], true);
+    assert_eq!(v["expiresAt"], 4600);
+    assert_eq!(v["expired"], false);
+    assert_eq!(v["canRefresh"], true);
+    assert_eq!(v["pending"], false);
+    // session expirée (now = 5000 > 4600)
+    let v = status_json(Some(&s), false, true, 5000);
+    assert_eq!(v["expired"], true);
+    assert_eq!(v["canRefresh"], true);
+    // session sans refresh_token (ex. token collé Qobuz #289)
+    let q = tokens("", None, 1000, None);
+    let v = status_json(Some(&q), false, false, 2000);
+    assert_eq!(v["connected"], true);
+    assert_eq!(v["canRefresh"], false);
+    // legacy token in config, no session file
+    let v = status_json(None, true, false, 2000);
+    assert_eq!(v["connected"], true);
+    assert_eq!(v["expired"], false);
+    assert_eq!(v["canRefresh"], false);
+    // rien du tout
+    let v = status_json(None, false, false, 2000);
+    assert_eq!(v["connected"], false);
+    assert_eq!(v["expired"], serde_json::Value::Null);
+    assert_eq!(v["canRefresh"], false);
+}
+
 // #507 — contract lock: the UI reads `authorizeUrl` / `redirectUri` (camelCase,
 // see ui/src/api.ts oauthStart). A snake_case regression here made « Connecter »
 // open about:blank (window.open(undefined)) against the real backend.

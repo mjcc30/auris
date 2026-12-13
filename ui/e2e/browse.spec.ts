@@ -495,3 +495,44 @@ test.describe("Parcourir — anti-doublon du fil d'Ariane (#507)", () => {
     await expect(page.locator(".crumb .crumb-btn:text-is('flac')")).toHaveCount(1);
   });
 });
+
+// #290 — source Tidal : sections éditoriales à la racine (pages v1 mockées)
+test.describe("Parcourir — source Tidal : sections Explore/Nouveautés/Top/Vidéos/Hi-Res (#290)", () => {
+  const TIDAL_SRC = [{ id: "mock-tidal", name: "Tidal", enabled: true, kind: "tidal", quality: "lossless" }];
+
+  test.beforeEach(async ({ page }) => {
+    await page.request.post("/api/__test/reset");
+    await page.request.post("/api/__test/mock-sources", { data: { sources: TIDAL_SRC, health: {} } });
+    await page.goto("/");
+    await page.locator(".nav-item", { hasText: "Parcourir" }).click();
+    await expect(page.locator(".topbar-title")).toContainText("Parcourir");
+  });
+
+  test("la racine Tidal liste les 7 sections", async ({ page }) => {
+    await page.locator(".content .grid .card", { hasText: "Tidal" }).click();
+    await expect(page.locator(".content h1")).toContainText("Tidal");
+    const cards = page.locator(".content .grid .card");
+    for (const name of ["Explorer", "Nouveautés", "Top", "Vidéos", "Hi-Res", "Favoris", "Mes playlists"]) {
+      await expect(cards.filter({ hasText: name }).first()).toBeVisible();
+    }
+  });
+
+  test("la section Top liste pistes, album, artiste et playlist", async ({ page }) => {
+    await page.locator(".content .grid .card", { hasText: "Tidal" }).click();
+    await page.locator(".content .grid .card", { hasText: "Top" }).first().click();
+    const cards = page.locator(".content .grid .card");
+    await expect(cards.filter({ hasText: "Song A" })).toHaveCount(1);
+    await expect(cards.filter({ hasText: "Song B" })).toHaveCount(1);
+    await expect(cards.filter({ hasText: "Album A" })).toHaveCount(1);
+    await expect(cards.filter({ hasText: "Artiste H" })).toHaveCount(1);
+    await expect(cards.filter({ hasText: "Mix du vendredi" })).toHaveCount(1);
+    // la piste Hi-Res porte son badge de format 24/192
+    await expect(cards.filter({ hasText: "Song B" }).locator(".fmt-badge")).toHaveText("flac · 192.0k · 24b · 2ch");
+  });
+
+  test("la section Vidéos liste les clips (non lisibles, lecteur audio)", async ({ page }) => {
+    await page.locator(".content .grid .card", { hasText: "Tidal" }).click();
+    await page.locator(".content .grid .card", { hasText: "Vidéos" }).first().click();
+    await expect(page.locator(".content .grid .card", { hasText: "Clip A" })).toHaveCount(1);
+  });
+});

@@ -78,6 +78,22 @@ test.describe("Sources — OAuth Tidal (#290)", () => {
     await connected.click();
     await expect(card.getByRole("button", { name: "Connecter" })).toBeVisible({ timeout: 15000 });
   });
+
+  // #290 — session expirée (renouvellement auto refusé) : pastille + « Reconnecter »
+  test("session expirée : pastille « Session expirée » et bouton « Reconnecter »", async ({ page }) => {
+    await page.request.post("/api/__test/oauth-expire", { data: { id: "t1" } });
+    await page.reload();
+    await page.locator(".nav-item", { hasText: "Sources" }).click();
+    await expect(page.locator(".topbar-title")).toContainText("Sources");
+    const card = page.locator(".src-card", { hasText: "Tidal" });
+    await expect(card.locator(".pill.warn")).toHaveText("Session expirée");
+    const btn = card.getByRole("button", { name: "Reconnecter" });
+    await expect(btn).toBeVisible();
+    // « Reconnecter » relance le flux OAuth : la popup s'ouvre sur login.tidal.com
+    const popup = page.waitForEvent("popup");
+    await btn.click();
+    expect((await popup).url()).toContain("login.tidal.com/authorize");
+  });
 });
 
 // #151 — Source locale/USB : « Parcourir… » ouvre l'explorateur de dossiers
