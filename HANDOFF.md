@@ -1,4 +1,13 @@
 # HANDOFF.md — recovery after session loss
+## 2026-12-13 (v30) — #538 !539 qobuz /album/get + test-playback (2143057, CI en cours) ; !532/!535 toujours open
+
+- !539 (fix/sources/qobuz-album-extra-538, 2143057, branche depuis main 3833118) : fix #538 — /album/get sans extra=tracks (HTTP 400) + POST /api/sources/{id}/test-playback (SourceBackend::test_track, override Qobuz /track/getFileUrl ; URL signée jamais renvoyée) + UI ajout Qobuz avec token+app id dans le formulaire puis validation et test de lecture, bouton « Tester la lecture » sur la carte. Tests : 4 intégration api_oauth_token (mock /user/get+/favorite/getUserFavorites+/track/getFileUrl), 1 TDD qobuz.rs. Gates locaux ALL GREEN : clippy 0 warn, cargo test 717 OK, tsc, vitest 228/228 (mean 11.83, UP), build+e2e 183 passed (1 flaky préexistant), check-mock-routes OK, i18n-audit OK, comments-en OK, mkdocs --strict OK. Kanban #538 = review. PR UI+Rust — merge par mjcc30 si UI review OK.
+- PR ouvertes : !539 (#538), !535 (#534 power_control=true, 8368e12 — cargo-mutants bloqué : runners auris-pc offline), !532 (#28 cast, 399b29f — CI verte, PR UI à merger par mjcc30).
+- Mergées depuis v29 : !537 (#536 iOS unlock AudioContext, a496f38), !527 (sortie Bluetooth BlueZ #34), !526, !525, !523, !521 (bouton play carte album retiré #470), !518 (#83 rails éditoriaux Qobuz accueil), !519 (#163).
+- Worktrees : wt-main (main a06d360), wt-28 (!532), wt-pc (!535), wt-536 (!537 mergée), wt-538 (!539, node_modules symlinké depuis wt-main).
+- Incident disque : /c à 89% -> plein pendant cargo test (LNK1318 PDB, exit 1140/101) ; dégagé en supprimant volumio-bin	arget\debuguild (29G target restant). Retester avec -j 2. wt-538/target = 13G.
+- Divers : bouton jaune play sur cartes album = retiré dans !521 (redondance). Tidal : client_id à fournir par l'utilisateur à l'ajout (comme Jamendo), OAuth loopback 127.0.0.1:9095 (erreur 1005 sinon). Qobuz : token user_auth_token + app id dans le formulaire d'ajout (#538).
+
 ## 2026-12-13 (v29) — !532/!535/!537 CI vertes ; #536 fix iOS « Jouer ici » muet ; runners self-hosted offline
 
 - !532 (feat/output/cast-28, 399b29f) : CI/Sécurité/preview Pages = success. Kanban #28 = review. PR UI : merge par mjcc30 uniquement (revue screenshots).
