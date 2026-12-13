@@ -48,5 +48,42 @@ class WorkflowsSecretsIfTest(unittest.TestCase):
         )
 
 
+class ReleaseWorkflowTagGuardTest(unittest.TestCase):
+    """release.yml jobs must only run on version tags (#163).
+
+    A `workflow_dispatch` on a branch used to run the full release
+    (packaging jobs failing off-tag and turning the PR red). Every job
+    under `jobs:` must carry `if: startsWith(github.ref, 'refs/tags/v')`.
+    """
+
+    def test_every_release_job_guarded_to_tags(self):
+        path = WORKFLOWS / "release.yml"
+        lines = path.read_text(encoding="utf-8").splitlines()
+        in_jobs = False
+        current = None
+        guarded = {}
+        for line in lines:
+            if re.match(r"^jobs:\s*$", line):
+                in_jobs = True
+                continue
+            if in_jobs and re.match(r"^[a-zA-Z]", line):
+                in_jobs = False
+            m = re.match(r"^  ([a-zA-Z][\w-]*):\s*$", line)
+            if in_jobs and m:
+                current = m.group(1)
+                guarded[current] = False
+                continue
+            if in_jobs and current and re.match(r"^    if:.*refs/tags/", line):
+                guarded[current] = True
+        self.assertTrue(guarded, "no jobs found in release.yml")
+        unguarded = [j for j, ok in guarded.items() if not ok]
+        self.assertEqual(
+            unguarded,
+            [],
+            f"release.yml jobs without a refs/tags guard (they would run on "
+            f"branch dispatches and fail off-tag): {unguarded}",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
