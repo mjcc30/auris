@@ -6,6 +6,24 @@ if GitLab goes down too. The mirror is **gitlab.com/maxime.cordeiro1/auris**
 `GITLAB_MIRROR_TOKEN` secret exists, and by the GitLab-side scheduled pipeline
 `sync-from-github`, see `.gitlab-ci.yml`).
 
+## Mirror setup checklist (owner-side, one time)
+
+1. GitLab PAT with `write_repository` on gitlab.com/maxime.cordeiro1, stored as
+   the **GitHub repo secret `GITLAB_MIRROR_TOKEN`** (never in git). The
+   `secrets` context is forbidden in workflow `if:` expressions, so
+   `mirror.yml` reads the token via `env:` and skips the push at runtime while
+   it is absent — runs stay green either way.
+2. On the GitLab mirror project: **Settings > Repository > Protected branches
+   > `main`** — unprotect it, or enable "Allowed to force push"
+   (`allow_force_push` is currently `false` and rejects the mirror's
+   `git push --force` with 403). The mirror rewrites history; force is required.
+3. GitLab schedule (pipeline_schedules): no variable needed anymore —
+   scheduled pipelines are sync-only BY DEFAULT since !519 (`SYNC=0` disables).
+   A self-hosted runner tagged on the project removes the shared-runners quota
+   dependency (400 min/mo free tier) — see RUNNERS.md.
+4. Verify: push to `main` -> GitHub `mirror.yml` run green and
+   `gitlab.com/maxime.cordeiro1/auris` main == GitHub main within minutes.
+
 ## 0. Quarterly drill — simulated loss (last run: 2026-12-06)
 
 ```bash

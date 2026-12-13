@@ -10,6 +10,8 @@ permissions:
 
 jobs:
   ui:
+    # releases only on version tags — never on branch pushes/dispatches (#163)
+    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
     name: Build UI
     runs-on: ubuntu-latest
     steps:
@@ -26,6 +28,8 @@ jobs:
           path: ui/dist
 
   build:
+    # releases only on version tags — never on branch pushes/dispatches (#163)
+    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
     name: Build ${{ matrix.target }}
     needs: ui
     strategy:
@@ -141,6 +145,8 @@ jobs:
           path: checksums-${{ matrix.target }}.txt
 
   deb:
+    # releases only on version tags — never on branch pushes/dispatches (#163)
+    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
     name: Package .deb (${{ matrix.arch }})
     needs: build
     strategy:
@@ -259,6 +265,8 @@ jobs:
             auris_*.deb.sha256
 
   rpm:
+    # releases only on version tags — never on branch pushes/dispatches (#163)
+    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
     name: Package .rpm (${{ matrix.arch }})
     needs: build
     strategy:
@@ -303,6 +311,8 @@ jobs:
             auris_*.rpm.sha256
 
   installer-win:
+    # releases only on version tags — never on branch pushes/dispatches (#163)
+    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
     name: Installeur Windows (.exe, Inno Setup)
     needs: build
     runs-on: windows-latest
@@ -339,6 +349,8 @@ jobs:
           path: checksums-installer-win.txt
 
   flatpak:
+    # releases only on version tags — never on branch pushes/dispatches (#163)
+    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
     name: Bundle Flatpak (x86_64)
     needs: build
     runs-on: ubuntu-latest
@@ -371,6 +383,8 @@ jobs:
             auris.flatpak.sha256
 
   release:
+    # releases only on version tags — never on branch pushes/dispatches (#163)
+    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
     name: Publie la release GitHub
     needs: [build, deb, rpm, installer-win, flatpak]
     runs-on: ubuntu-latest
@@ -412,11 +426,16 @@ jobs:
       # les secrets du dépôt (GPG_PRIVATE_KEY + GPG_PASSPHRASE). Sans secret,
       # les paquets sont publiés non signés.
       - name: signe les paquets (si clé GPG disponible)
-        if: ${{ secrets.GPG_PRIVATE_KEY != '' }}
+        # `secrets` est interdit dans `if:` (workflow illisible, runs en échec
+        # sans jobs — #163) : le test est fait au runtime via env.
         env:
           GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
           GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
         run: |
+          if [ -z "$GPG_PRIVATE_KEY" ]; then
+            echo "::notice::GPG_PRIVATE_KEY absent — paquets publiés non signés"
+            exit 0
+          fi
           sudo apt-get update && sudo apt-get install -y gnupg
           echo "$GPG_PRIVATE_KEY" | gpg --batch --import
           for f in artifacts/*.deb artifacts/*.rpm; do
