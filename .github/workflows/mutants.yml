@@ -203,7 +203,7 @@ jobs:
               rustup toolchain install "$CHANNEL" --profile minimal
               rustup component add rustfmt clippy --toolchain "$CHANNEL"
             fi
-            if ! cargo-mutants --version 2>/dev/null | grep -q "cargo-mutants 27.1.0"; then
+            if ! cargo mutants --version 2>/dev/null | grep -q "cargo-mutants 27.1.0"; then
               # #544: retry — sous charge, un spawn rustc transitoire fait
               # échouer la compile de cargo-mutants sur un leg (#366), et les
               # autres legs voyaient alors « no such command: mutants ».
@@ -212,7 +212,7 @@ jobs:
                 echo "cargo install tentative $i echouee, retry dans 30 s (#544)"
                 sleep 30
               done
-              cargo-mutants --version | grep -q "cargo-mutants 27.1.0"
+              cargo mutants --version | grep -q "cargo-mutants 27.1.0"
             fi
           '
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
