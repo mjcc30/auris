@@ -1,4 +1,9 @@
 # HANDOFF.md — recovery after session loss
+## 2026-12-13 (v15) — !511 mergée (dc8f5e2) ; #516 client_id Tidal par source (style Jamendo) en PR !517 (7eb4af3)
+
+- !515, !513, !511 mergées dans l'ordre conseillé (07e6e18, dc2e65c, dc8f5e2) ; re-pin nix auto OK cette fois (e1655d7). Conflit !511 résolu (union docs SOURCES.md + mock-server.mjs : bloc Qobuz + nouveau commentaire Tidal #514), e2e 182/182, push 82054ba.
+- #516 : plus de DEFAULT_TIDAL_CLIENT_ID en dur (le client_id de test n'est plus commité). Le client_id est saisi par source dans le formulaire « Ajouter une source » (onglet Tidal, comme Jamendo), stocké dans config.toml ; sans client_id -> erreur claire developer.tidal.com + redirect loopback (sinon 1005). PR !517 (7eb4af3) : tests TDD provider_requires_client_id / provider_defaults_with_client_id / refresh_without_client_id_reports_missing_client_id ; gates locaux tous verts (workspace 86 OK, clippy 0, tsc, vitest, i18n, mock-routes, e2e 182/182, lint-comments-en, mkdocs strict). CI en cours sur 7eb4af3.
+
 ## 2026-12-13 (v14) — « 511 fail » = flake e2e Playwright, re-run vert ; les 3 PR sans aucun échec
 
 - !511 (9dce5c5) : job e2e UI en failure en CI mais 181/181 tests passent en local sur le même commit -> rerun-failed-jobs sur le run 49116085531 -> e2e success. !511/!513/!515 : 0 check en failure, mergeable=True. Seuls les shards cargo-mutants restent queued (runner self-hosted toujours offline).
