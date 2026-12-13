@@ -1,4 +1,11 @@
 # HANDOFF.md — recovery after session loss
+## 2026-12-13 (v24) — #34 : !527 head ec6632c — screenshots OK, CI green hors mutants (runners offline)
+
+- Fix du scénario screenshots après échec du run 49144597818 (ReferenceError openNav — const scopé au bloc try ; navigation réécrite en inline, revalidé en local). Push ec6632c.
+- Workflow « PR screenshots » redépatché (pr 527) -> run 49144890766 SUCCESS : branche pr-screenshots = pr-527/{before,after,diff}/ + visual-diff.json ; commentaire `<!-- auris-visual-diff -->` posé sur !527 : issue-34 = 100 % (vue ajoutée, attendue — section absente sur main), les 7 autres vues à 0 % (aucun diff collatéral). Capture after vérifiée : groupe « Bluetooth — Sortie audio » déplié, toggle ON.
+- CI head ec6632c : 0 failure ; 25 shards cargo-mutants toujours QUEUED (runners auris-pc-1..4 OFFLINE). Score UX/DX post-fix : Global 91.11-91.56 (comments-en repassé à 100).
+- PR !527 prête pour revue mjcc30 (UI -> merge humain uniquement, après screenshots). Kanban #34 = review. main = 333ff0f.
+
 ## 2026-12-13 (v23) — #34 : PR !527 ouverte (feat/output/bluetooth-34, head cd43131) — CI green hors shards mutants (runners offline)
 
 - Sortie audio Bluetooth (#34) : hub BlueZ bluetoothctl (crates/auris-web/src/bluetooth.rs, AURIS_BLUETOOTHCTL_BIN surchargeable) + BluetoothSettings{enabled,auto_connect,preferred} + AudioDeviceInfo.is_bluetooth + carte UI Réglages + label (BT) barre de lecture + routes /api/bluetooth/* + tests (7) + docs (API.md, SPEC_VOLUMIO.md, ROADMAP.md). Worktree wt-34.
