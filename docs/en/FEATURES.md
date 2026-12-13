@@ -73,7 +73,11 @@ kanban ticket with acceptance criteria (see [USER_STORIES.md](USER_STORIES.md)).
       IR receiver (lircd) mapped to playback/volume — `[settings.hardware]`,
       see [hardware.md](hardware.md) (#43)
 - [x] Multiroom / "Grouping" between Auris instances, sample-accurate sync (#23, #94)
-- [ ] AirPlay / Roon Ready (RAAT) / Chromecast (open protocols) — #28 (hardware required)
+- [x] **Chromecast (CastV2) output** (#28): mDNS discovery + CastV2 TLS channel, the
+      decoded PCM is streamed live to the receiver (`/cast/stream`, `LOAD` `streamType:LIVE`
+      on the Default Media Receiver) — "Cast" tile in the "Play on…" popup, persistent
+      `cast:<name>` output, MPD `outputid 2`
+- [ ] AirPlay / Roon Ready (RAAT) — #28 follow-up (hardware required)
 - [~] Spotify Connect (librespot) + Tidal/Qobuz delivered (#24, #25) — validation with a real account remaining
 - [x] Last.fm + ListenBrainz (scrobble) + MusicBrainz metadata, CD rip with whipper (#26, #27, #108)
 - [x] **Sleep timer / wake-up + parametric equalizer**: one-shot sleep timer

@@ -150,7 +150,7 @@ Shipped in this beta:
 
 Remaining open backlog (milestone v0.9.0): **#24 Spotify Connect** and
 **#25 Tidal & Qobuz** (code delivered, validation with a real account required),
-**#28 Cast** (Chromecast/AirPlay), **#34 Bluetooth output** delivered (`96d13f9` — real A2DP hardware validation still open),
+**#28 Cast**: Chromecast (CastV2) delivered (`50c4340`, PR !532 — real-hardware validation open), AirPlay/RAAT remains; **#34 Bluetooth output** delivered (`96d13f9` — real A2DP hardware validation still open),
 **#83 Qobuz editorial** (blocked on #25), **#88 YT Music plugin**.
 See the chronological history at the top of this page for what has already shipped.
 
@@ -187,7 +187,7 @@ nightly artifacts are signature-verified.*
   between devices (feeds #24).
 - **Cast with Range/206** (#28): the DLNA renderer serves byte ranges (port of
   Readest's `media_proxy.rs` pattern: per-launch secret + origin allowlist,
-  anti-SSRF); Chromecast + AirPlay.
+  anti-SSRF); **AirPlay/RAAT** remains (Chromecast shipped in !532).
 - **Spotify Connect** (#24) finalized on top of the handoff work.
 - **LocalSend** LAN transfer between Auris devices or from a phone (the pinned
   `localsend` Rust crate Readest uses).

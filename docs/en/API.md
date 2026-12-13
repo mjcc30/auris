@@ -167,10 +167,33 @@ system sound server: a connected A2DP device is a cpal device named
 
 | Method | Route | Description |
 |---|---|---|
-| POST | `/api/player/output` | `{ "mode": "local" \| "browser" }` — "Play here": the current browser becomes the audio output; the mode is **persistent** (`output_mode` in `config.toml`) |
+| POST | `/api/player/output` | `{ "mode": "local" \| "browser" \| "cast" }` — "Play here": the current browser becomes the audio output; the mode is **persistent** (`output_mode` in `config.toml`) |
 | WS | `/ws/audio` | binary stream: `audio_spec` text frame (JSON) then interleaved f32 LE PCM, post-gain (UI volume active) |
 
-`PlayerState.output_mode` = `"local"` or `"browser"`.
+`PlayerState.output_mode` = `"local"`, `"browser"` or `"cast"`.
+
+## Chromecast (CastV2) output (#28)
+
+Discovery is mDNS (`_googlecast._tcp.local.`, QU query from an ephemeral port so it
+works even when 5353 is held by another service); manual add by IP is possible when
+mDNS is blocked. The CastV2 channel is TLS to `host:8009` (self-signed cert accepted —
+standard for Cast). Audio reuses the "Play here" path: the engine mutes the local DAC
+and serves live s16le PCM on the **public** route below (like DLNA, the receiver sends
+no credentials), then sends `LOAD` (`streamType: LIVE`, `audio/L16; rate=…; channels=2`)
+to the Default Media Receiver (`CC1AD845`); a format change re-LOADs the stream.
+
+| Method | Route | Description |
+|---|---|---|
+| GET | `/api/cast/devices` | `{available, scanning, devices[], active, log, error}` — `devices[]` = `{id, name, host, port, model, txt}` |
+| POST | `/api/cast/scan` | `{"on": bool}` — one-shot mDNS scan |
+| POST | `/api/cast/add` | `{"host": "192.168.1.50[:8009]", "name"?, "port"?}` — manual add (`id = manual:<host>:<port>`), 400 on invalid address |
+| POST | `/api/cast/connect` | `{"id": …}` — opens the CastV2 channel to the device |
+| POST | `/api/cast/disconnect` | closes the channel |
+| POST | `/api/cast/output` | `{"id": …}` — casts on this device: engine switches to `OutputMode::Cast`, `LOAD` is sent, persisted as `audio_device="cast:<name>"` + `output_mode="cast"` |
+| POST | `/api/cast/stop` | STOP on the media session, channel closed, back to the local DAC (`output_mode="local"`) |
+| GET | `/cast/stream` | **public** live PCM stream (`audio/L16; rate=…; channels=2`, chunked) fetched by the receiver |
+
+`cast.enabled` in `[settings]` gates discovery and the `/api/cast/*` routes.
 
 ## Share links (v0.6)
 
