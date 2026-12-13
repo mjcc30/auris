@@ -496,8 +496,8 @@ test.describe("Parcourir — anti-doublon du fil d'Ariane (#507)", () => {
   });
 });
 
-// #290 — source Tidal : sections éditoriales à la racine (pages v1 mockées)
-test.describe("Parcourir — source Tidal : sections Explore/Nouveautés/Top/Vidéos/Hi-Res (#290)", () => {
+// #514 — source Tidal : arborescence façon web player (Accueil / Explorer / Ma collection)
+test.describe("Parcourir — source Tidal : parité tidal.com (#514)", () => {
   const TIDAL_SRC = [{ id: "mock-tidal", name: "Tidal", enabled: true, kind: "tidal", quality: "lossless" }];
 
   test.beforeEach(async ({ page }) => {
@@ -508,19 +508,37 @@ test.describe("Parcourir — source Tidal : sections Explore/Nouveautés/Top/Vid
     await expect(page.locator(".topbar-title")).toContainText("Parcourir");
   });
 
-  test("la racine Tidal liste les 7 sections", async ({ page }) => {
+  test("la racine Tidal liste Accueil / Explorer / Ma collection", async ({ page }) => {
     await page.locator(".content .grid .card", { hasText: "Tidal" }).click();
     await expect(page.locator(".content h1")).toContainText("Tidal");
     const cards = page.locator(".content .grid .card");
-    for (const name of ["Explorer", "Nouveautés", "Top", "Vidéos", "Hi-Res", "Favoris", "Mes playlists"]) {
+    for (const name of ["Accueil", "Explorer", "Ma collection"]) {
       await expect(cards.filter({ hasText: name }).first()).toBeVisible();
     }
   });
 
-  test("la section Top liste pistes, album, artiste et playlist", async ({ page }) => {
+  test("Accueil liste le feed aplati et l'entrée Activité", async ({ page }) => {
     await page.locator(".content .grid .card", { hasText: "Tidal" }).click();
-    await page.locator(".content .grid .card", { hasText: "Top" }).first().click();
+    await page.locator(".content .grid .card", { hasText: "Accueil" }).first().click();
     const cards = page.locator(".content .grid .card");
+    await expect(cards.filter({ hasText: "Activité" }).first()).toBeVisible();
+    await expect(cards.filter({ hasText: "Song A" }).first()).toBeVisible();
+    await expect(cards.filter({ hasText: "Album A" }).first()).toBeVisible();
+    await expect(cards.filter({ hasText: "Mix du vendredi" }).first()).toBeVisible();
+    // le fil d'activité liste l'album partagé
+    await cards.filter({ hasText: "Activité" }).first().click();
+    await expect(page.locator(".content .grid .card", { hasText: "A very chilly christmas" })).toHaveCount(1);
+  });
+
+  test("Explorer liste les sections dont Top, et Top liste pistes/album/artiste/playlist", async ({ page }) => {
+    await page.locator(".content .grid .card", { hasText: "Tidal" }).click();
+    await page.locator(".content .grid .card", { hasText: "Explorer" }).first().click();
+    let cards = page.locator(".content .grid .card");
+    for (const name of ["Top", "Nouveautés", "Toutes les vidéos", "Mix", "Hi-Res"]) {
+      await expect(cards.filter({ hasText: name }).first()).toBeVisible();
+    }
+    await cards.filter({ hasText: "Top" }).first().click();
+    cards = page.locator(".content .grid .card");
     await expect(cards.filter({ hasText: "Song A" })).toHaveCount(1);
     await expect(cards.filter({ hasText: "Song B" })).toHaveCount(1);
     await expect(cards.filter({ hasText: "Album A" })).toHaveCount(1);
@@ -530,9 +548,28 @@ test.describe("Parcourir — source Tidal : sections Explore/Nouveautés/Top/Vid
     await expect(cards.filter({ hasText: "Song B" }).locator(".fmt-badge")).toHaveText("flac · 192.0k · 24b · 2ch");
   });
 
-  test("la section Vidéos liste les clips (non lisibles, lecteur audio)", async ({ page }) => {
+  test("Ma collection liste Vidéos/Mixes/Playlists avec dossiers", async ({ page }) => {
     await page.locator(".content .grid .card", { hasText: "Tidal" }).click();
-    await page.locator(".content .grid .card", { hasText: "Vidéos" }).first().click();
+    await page.locator(".content .grid .card", { hasText: "Ma collection" }).first().click();
+    let cards = page.locator(".content .grid .card");
+    for (const name of ["Albums", "Artistes", "Pistes", "Vidéos", "Mixes", "Playlists"]) {
+      await expect(cards.filter({ hasText: name }).first()).toBeVisible();
+    }
+    // vidéos favorites (non lisibles, lecteur audio)
+    await cards.filter({ hasText: "Vidéos" }).first().click();
     await expect(page.locator(".content .grid .card", { hasText: "Clip A" })).toHaveCount(1);
+    // retour à Ma collection via le fil d'Ariane
+    await page.locator(".crumb .crumb-btn", { hasText: "Ma collection" }).click();
+    // mixes favoris
+    await page.locator(".content .grid .card", { hasText: "Mixes" }).first().click();
+    await expect(page.locator(".content .grid .card", { hasText: "Daily Mix 1" })).toHaveCount(1);
+    await page.locator(".crumb .crumb-btn", { hasText: "Ma collection" }).click();
+    // playlists + dossier
+    await page.locator(".content .grid .card", { hasText: "Playlists" }).first().click();
+    cards = page.locator(".content .grid .card");
+    await expect(cards.filter({ hasText: "Mix du vendredi" }).first()).toBeVisible();
+    await expect(cards.filter({ hasText: "Dossier 9" }).first()).toBeVisible();
+    await cards.filter({ hasText: "Dossier 9" }).first().click();
+    await expect(page.locator(".content .grid .card", { hasText: "Playlist publique" })).toHaveCount(1);
   });
 });

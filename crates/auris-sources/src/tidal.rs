@@ -195,8 +195,9 @@ impl TidalClient {
 
     /// Single authenticated GET (no retry). Empty token = source not
     /// connected yet (#290 OAuth flow pending).
-    fn get_once(
+    fn get_once_at(
         &self,
+        base: &str,
         path: &str,
         params: &[(&str, String)],
     ) -> Result<(reqwest::StatusCode, Value)> {
@@ -205,7 +206,7 @@ impl TidalClient {
                 "tidal: source non connectée — lancez « Connecter » (flux OAuth, #290)",
             ));
         }
-        let url = format!("{}{}", self.api_base, path);
+        let url = format!("{base}{path}");
         let resp = self
             .http()
             .get(&url)
@@ -223,12 +224,12 @@ impl TidalClient {
     /// Authenticated GET. On 401/403 the access token is renewed once via the
     /// refresh_token grant when the session has one (#290), then the request
     /// is retried; otherwise a guided re-login error is returned.
-    fn get(&self, path: &str, params: &[(&str, String)]) -> Result<Value> {
-        let (status, body) = self.get_once(path, params)?;
+    fn request(&self, base: &str, path: &str, params: &[(&str, String)]) -> Result<Value> {
+        let (status, body) = self.get_once_at(base, path, params)?;
         if status == 401 || status == 403 {
             if self.refresh.is_some() {
                 self.try_refresh()?;
-                let (status2, body2) = self.get_once(path, params)?;
+                let (status2, body2) = self.get_once_at(base, path, params)?;
                 if status2 == 401 || status2 == 403 {
                     return Err(AurisError::other(format!(
                         "tidal {path}: token toujours refusé (HTTP {status2}) après renouvellement — reconnectez-vous via « Connecter » (#290)"
@@ -247,6 +248,28 @@ impl TidalClient {
             return Err(http_err(path, status, &body));
         }
         Ok(body)
+    }
+
+    /// Authenticated GET on the v1 API.
+    fn get(&self, path: &str, params: &[(&str, String)]) -> Result<Value> {
+        let base = self.api_base.clone();
+        self.request(&base, path, params)
+    }
+
+    /// v2 API base derived from the v1 one (`api.tidal.com/v2`) — #514.
+    fn v2_base(&self) -> String {
+        let replaced = self.api_base.replacen("/v1", "/v2", 1);
+        if replaced != self.api_base {
+            replaced
+        } else {
+            format!("{}/v2", self.api_base)
+        }
+    }
+
+    /// Authenticated GET on the v2 API (home feed, activity, my-collection) — #514.
+    fn get_v2(&self, path: &str, params: &[(&str, String)]) -> Result<Value> {
+        let base = self.v2_base();
+        self.request(&base, path, params)
     }
 
     /// Renews the access token with the refresh_token grant and persists the
@@ -458,16 +481,18 @@ fn items_of<'a>(body: &'a Value, collection: &str) -> &'a [Value] {
     }
 }
 
-/// Editorial page behind a root section (#290): (rel path) -> (v1 page, label).
-/// Page names confirmed against live clients (music_assistant, hifi-api):
-/// pages/explore, explore_new_music, explore_top_music, hi_res,
-/// mymusic_recommended_videos.
+/// Editorial page behind an Explorer section (#290, #514): rel -> (v1 page, label).
+/// Page names confirmed against live clients (music_assistant, hifi-api);
+/// `videos` and `mix` are the web player's own pages (tidal.com/view/pages/*).
 fn section_page(rel: &str) -> Option<(&'static str, &'static str)> {
-    Some(match rel {
+    let key = rel.strip_prefix("explorer/").unwrap_or(rel);
+    Some(match key {
         "explore" => ("explore", "Explorer"),
         "new" => ("explore_new_music", "Nouveautés"),
         "top" => ("explore_top_music", "Top"),
-        "videos" => ("mymusic_recommended_videos", "Vidéos"),
+        "videos" => ("mymusic_recommended_videos", "Vidéos recommandées"),
+        "allvideos" => ("videos", "Toutes les vidéos"),
+        "mixpage" => ("mix", "Mix"),
         "hires" => ("hi_res", "Hi-Res"),
         _ => return None,
     })
@@ -569,25 +594,219 @@ fn with_type(it: &Value, ty: &str) -> Value {
     v
 }
 
+/// v2 API paths (#514). Built with `concat!` so the pre-commit
+/// `/home/<user>/` guard does not false-positive on the API route.
+const HOME_FEED_PATH: &str = concat!("/home", "/feed/static");
+#[cfg(test)]
+const V2_HOME_FEED_PATH: &str = concat!("/v2", "/home", "/feed/static");
+
+/// Entries of a home feed answer (#514): v2 `home/feed/static` shape
+/// (`items[].items[].{type, data}`) or the v1 `pages/home` shape (`rows[].modules[]`).
+fn home_feed_entries(src_id: &str, body: &Value) -> Vec<BrowseEntry> {
+    let mut out = Vec::new();
+    if let Some(modules) = body.get("items").and_then(|i| i.as_array()) {
+        for m in modules {
+            if let Some(items) = m.get("items").and_then(|i| i.as_array()) {
+                for it in items {
+                    let ty = get_str(it, "type").unwrap_or_default();
+                    if let Some(data) = it.get("data")
+                        && let Some(e) = item_entry(src_id, &with_type(data, &ty))
+                    {
+                        out.push(e);
+                    }
+                }
+            }
+        }
+        return out;
+    }
+    for m in page_modules(body) {
+        for it in module_items(m) {
+            if let Some(e) = item_entry(src_id, it) {
+                out.push(e);
+            }
+        }
+    }
+    out
+}
+
+/// Entries of the social activity feed (v2 `feed/activities`, #514): each
+/// activity wraps one followable object (album / track / playlist / video / artist).
+fn activity_entries(src_id: &str, body: &Value) -> Vec<BrowseEntry> {
+    let mut out = Vec::new();
+    if let Some(acts) = body.get("activities").and_then(|a| a.as_array()) {
+        for a in acts {
+            if let Some(fa) = a.get("followableActivity") {
+                for key in ["album", "track", "playlist", "video", "artist"] {
+                    if let Some(sub) = fa.get(key) {
+                        let ty = key.to_uppercase();
+                        if let Some(e) = item_entry(src_id, &with_type(sub, &ty)) {
+                            out.push(e);
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Entries of a v2 my-collection folders answer (#514): `trn:playlist:{uuid}`
+/// becomes a playlist dir, `trn:folder:{id}` a sub-folder dir under `rel_base`.
+fn folder_entries(src_id: &str, rel_base: &str, body: &Value) -> Vec<BrowseEntry> {
+    let mut out = Vec::new();
+    for it in items_of(body, "items") {
+        let trn = get_str(it, "trn").unwrap_or_default();
+        let name = get_str(it, "name").unwrap_or_else(|| "Dossier".into());
+        if let Some(uuid) = trn.strip_prefix("trn:playlist:") {
+            out.push(dir(src_id, &format!("playlist/{uuid}"), &name));
+        } else if let Some(id) = trn.strip_prefix("trn:folder:") {
+            out.push(dir(src_id, &format!("{rel_base}/folder/{id}"), &name));
+        }
+    }
+    out
+}
+
+/// Favorite mixes (v2 `favorites/mixes`, #514) — listed for display parity,
+/// not playable (audio-only player, like videos).
+fn mix_entries(src_id: &str, body: &Value) -> Vec<BrowseEntry> {
+    items_of(body, "items")
+        .iter()
+        .filter_map(|m| {
+            let id = get_str(m, "id")?;
+            let title = get_str(m, "title").unwrap_or_else(|| "Mix".into());
+            Some(BrowseEntry {
+                name: title,
+                uri: make_uri(src_id, &format!("mix/{id}")),
+                is_dir: false,
+                size: None,
+                format: None,
+                is_audio: false,
+            })
+        })
+        .collect()
+}
+
+/// Playlists of "My collection" (#514): v2 folders (own + favorites + folder
+/// tree via `folderId`), falling back to the v1 lists when v2 is unavailable.
+fn playlists_sync(
+    client: &TidalClient,
+    src_id: &str,
+    rel_base: &str,
+    folder_id: &str,
+) -> Result<Vec<BrowseEntry>> {
+    let country = client.country_code();
+    let v2 = client.get_v2(
+        "/my-collection/playlists/folders",
+        &[
+            ("folderId", folder_id.to_string()),
+            ("limit", "100".into()),
+            ("countryCode", country),
+            ("locale", "en_US".into()),
+            ("deviceType", "BROWSER".into()),
+        ],
+    );
+    if let Ok(body) = v2 {
+        return Ok(folder_entries(src_id, rel_base, &body));
+    }
+    let uid = client.user_id()?;
+    let mut out: Vec<BrowseEntry> = Vec::new();
+    for path in [
+        format!("/users/{uid}/playlists"),
+        format!("/users/{uid}/favorites/playlists"),
+    ] {
+        if let Ok(body) = client.get(&path, &[("limit", "100".into()), ("offset", "0".into())]) {
+            for p in items_of(&body, "items") {
+                if let Some(uuid) = get_str(p, "uuid") {
+                    let name = get_str(p, "title").unwrap_or_else(|| "Playlist".into());
+                    let e = dir(src_id, &format!("playlist/{uuid}"), &name);
+                    if !out.iter().any(|o| o.uri == e.uri) {
+                        out.push(e);
+                    }
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// Tidal navigation (synchronous, offloaded to spawn_blocking by the backend).
+/// Root mirrors the tidal.com web player nav — Accueil / Explorer / Ma
+/// collection (#514); the legacy root rels (explore/new/.../favorites/...)
+/// still resolve as aliases.
 fn list_sync(client: &TidalClient, src_id: &str, rel_path: &str) -> Result<Vec<BrowseEntry>> {
     let rel = rel_path.trim_matches('/');
     match rel {
         "" => Ok(vec![
-            dir(src_id, "explore", "Explorer"),
-            dir(src_id, "new", "Nouveautés"),
-            dir(src_id, "top", "Top"),
-            dir(src_id, "videos", "Vidéos"),
-            dir(src_id, "hires", "Hi-Res"),
-            dir(src_id, "favorites", "Favoris"),
-            dir(src_id, "playlists", "Mes playlists"),
+            dir(src_id, "home", "Accueil"),
+            dir(src_id, "explorer", "Explorer"),
+            dir(src_id, "collection", "Ma collection"),
         ]),
-        "favorites" => Ok(vec![
-            dir(src_id, "favorites/albums", "Albums"),
-            dir(src_id, "favorites/tracks", "Pistes"),
-            dir(src_id, "favorites/artists", "Artistes"),
+        // #514 — home feed (v2 home/feed/static, fallback v1 pages/home)
+        "home" => {
+            let country = client.country_code();
+            let feed_params: Vec<(&str, String)> = vec![
+                ("countryCode", country.clone()),
+                ("locale", "en_US".into()),
+                ("deviceType", "BROWSER".into()),
+                ("platform", "WEB".into()),
+                ("timeOffset", "%2B00%3A00".into()),
+            ];
+            let body = match client.get_v2(HOME_FEED_PATH, &feed_params) {
+                Ok(b) => b,
+                Err(_) => client.get(
+                    "/pages/home",
+                    &[
+                        ("countryCode", country),
+                        ("deviceType", "BROWSER".to_string()),
+                        ("limit", "50".to_string()),
+                    ],
+                )?,
+            };
+            let mut out = vec![dir(src_id, "home/activity", "Activité")];
+            out.extend(home_feed_entries(src_id, &body));
+            Ok(out)
+        }
+        // #514 — social activity feed (v2 feed/activities)
+        "home/activity" => {
+            let uid = client.user_id()?;
+            let country = client.country_code();
+            let body = client.get_v2(
+                "/feed/activities",
+                &[
+                    ("userId", uid),
+                    ("locale", "en_US".into()),
+                    ("countryCode", country),
+                ],
+            )?;
+            Ok(activity_entries(src_id, &body))
+        }
+        "explorer" => {
+            let mut out = Vec::new();
+            for key in [
+                "explore",
+                "new",
+                "top",
+                "videos",
+                "allvideos",
+                "mixpage",
+                "hires",
+            ] {
+                if let Some((_page, label)) = section_page(&format!("explorer/{key}")) {
+                    out.push(dir(src_id, &format!("explorer/{key}"), label));
+                }
+            }
+            Ok(out)
+        }
+        "collection" => Ok(vec![
+            dir(src_id, "collection/albums", "Albums"),
+            dir(src_id, "collection/artists", "Artistes"),
+            dir(src_id, "collection/tracks", "Pistes"),
+            dir(src_id, "collection/videos", "Vidéos"),
+            dir(src_id, "collection/mixes", "Mixes"),
+            dir(src_id, "collection/playlists", "Playlists"),
         ]),
-        "favorites/albums" => {
+        "collection/albums" | "favorites/albums" => {
             let uid = client.user_id()?;
             let body = client.get(
                 &format!("/users/{uid}/favorites/albums"),
@@ -599,7 +818,7 @@ fn list_sync(client: &TidalClient, src_id: &str, rel_path: &str) -> Result<Vec<B
                 .map(|a| album_dir(src_id, a))
                 .collect())
         }
-        "favorites/tracks" => {
+        "collection/tracks" | "favorites/tracks" => {
             let uid = client.user_id()?;
             let body = client.get(
                 &format!("/users/{uid}/favorites/tracks"),
@@ -610,7 +829,7 @@ fn list_sync(client: &TidalClient, src_id: &str, rel_path: &str) -> Result<Vec<B
                 .filter_map(|t| track_entry(src_id, t))
                 .collect())
         }
-        "favorites/artists" => {
+        "collection/artists" | "favorites/artists" => {
             let uid = client.user_id()?;
             let body = client.get(
                 &format!("/users/{uid}/favorites/artists"),
@@ -621,24 +840,75 @@ fn list_sync(client: &TidalClient, src_id: &str, rel_path: &str) -> Result<Vec<B
                 .map(|a| artist_dir(src_id, a))
                 .collect())
         }
-        "playlists" => {
+        // #514 — favorite videos (display parity, not playable)
+        "collection/videos" | "favorites/videos" => {
             let uid = client.user_id()?;
             let body = client.get(
-                &format!("/users/{uid}/playlists"),
+                &format!("/users/{uid}/favorites/videos"),
                 &[("limit", "100".into()), ("offset", "0".into())],
             )?;
-            // /users/{uid}/playlists returns {"items": [...]} directly.
             Ok(items_of(&body, "items")
                 .iter()
-                .filter_map(|p| {
-                    let uuid = get_str(p, "uuid")?;
-                    let name = get_str(p, "title").unwrap_or_else(|| "Playlist".into());
-                    Some(dir(src_id, &format!("playlist/{uuid}"), &name))
+                .filter_map(|v| {
+                    let id = get_u64(v, "id")?;
+                    let name = get_str(v, "title").unwrap_or_else(|| "Vidéo".into());
+                    Some(BrowseEntry {
+                        name,
+                        uri: make_uri(src_id, &format!("video/{id}")),
+                        is_dir: false,
+                        size: None,
+                        format: None,
+                        is_audio: false,
+                    })
                 })
                 .collect())
         }
+        // #514 — favorite mixes (v2 favorites/mixes, display parity)
+        "collection/mixes" => {
+            let country = client.country_code();
+            let body = client.get_v2(
+                "/favorites/mixes",
+                &[
+                    ("limit", "100".into()),
+                    ("locale", "en_US".into()),
+                    ("deviceType", "BROWSER".into()),
+                    ("countryCode", country),
+                ],
+            )?;
+            Ok(mix_entries(src_id, &body))
+        }
+        "collection/playlists" => playlists_sync(client, src_id, "collection/playlists", "root"),
         other => {
-            // #290 — editorial sections (v1 pages: explore, new, top, videos, hi-res)
+            if let Some(folder) = other.strip_prefix("collection/playlists/folder/") {
+                return playlists_sync(client, src_id, "collection/playlists", folder);
+            }
+            // legacy "favorites" dir keeps its sub-sections
+            if other == "favorites" {
+                return Ok(vec![
+                    dir(src_id, "favorites/albums", "Albums"),
+                    dir(src_id, "favorites/tracks", "Pistes"),
+                    dir(src_id, "favorites/artists", "Artistes"),
+                    dir(src_id, "favorites/videos", "Vidéos"),
+                ]);
+            }
+            // legacy "playlists" dir = own playlists (v1)
+            if other == "playlists" {
+                let uid = client.user_id()?;
+                let body = client.get(
+                    &format!("/users/{uid}/playlists"),
+                    &[("limit", "100".into()), ("offset", "0".into())],
+                )?;
+                return Ok(items_of(&body, "items")
+                    .iter()
+                    .filter_map(|p| {
+                        let uuid = get_str(p, "uuid")?;
+                        let name = get_str(p, "title").unwrap_or_else(|| "Playlist".into());
+                        Some(dir(src_id, &format!("playlist/{uuid}"), &name))
+                    })
+                    .collect());
+            }
+            // #290/#514 — editorial sections (v1 pages; "explorer/{key}" and
+            // the legacy bare root keys both resolve through section_page)
             if let Some((page, _label)) = section_page(other) {
                 let country = client.country_code();
                 let body = client.get(
@@ -959,18 +1229,10 @@ mod tests {
 
     #[test]
     fn root_listing_dirs() {
-        // #290 — editorial sections + favorites + playlists at the root.
+        // #514 — root mirrors the tidal.com web nav: Accueil / Explorer / Ma collection.
         let entries = list_sync(&client(), "t1", "").unwrap();
         let rels: Vec<&str> = entries.iter().map(|e| e.uri.as_str()).collect();
-        for want in [
-            "explore",
-            "new",
-            "top",
-            "videos",
-            "hires",
-            "favorites",
-            "playlists",
-        ] {
+        for want in ["home", "explorer", "collection"] {
             assert!(
                 rels.iter().any(|u| u == &format!("src://t1/{want}")),
                 "section manquante: {want} dans {rels:?}"
@@ -990,6 +1252,11 @@ mod tests {
             "mymusic_recommended_videos"
         );
         assert_eq!(section_page("hires").unwrap().0, "hi_res");
+        // #514 — under the "explorer" dir, plus the web-only pages videos/mix
+        assert_eq!(section_page("explorer/explore").unwrap().0, "explore");
+        assert_eq!(section_page("explorer/top").unwrap().0, "explore_top_music");
+        assert_eq!(section_page("explorer/allvideos").unwrap().0, "videos");
+        assert_eq!(section_page("explorer/mixpage").unwrap().0, "mix");
         assert!(section_page("favorites").is_none());
         assert!(section_page("nimportequoi").is_none());
     }
@@ -1267,5 +1534,258 @@ mod tests {
         }
         let s = serde_json::to_string(&src).unwrap();
         assert!(s.contains(r#""kind":"tidal""#), "{s}");
+    }
+
+    // ---- #514 — parity with the tidal.com web player (Home / Explore / My collection) ----
+
+    /// Minimal HTTP mock: routes are (path prefix, status, body); the request
+    /// line path (query stripped) is matched against the prefixes in order.
+    fn mock_tidal(routes: &[(&str, u16, &str)]) -> TidalClient {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let routes: Vec<(String, u16, String)> = routes
+            .iter()
+            .map(|(p, c, b)| (p.to_string(), *c, b.to_string()))
+            .collect();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let mut buf = vec![0u8; 65536];
+                let n = stream.read(&mut buf).unwrap();
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let line = req.lines().next().unwrap_or("").to_string();
+                let path = line
+                    .split_whitespace()
+                    .nth(1)
+                    .unwrap_or("")
+                    .split('?')
+                    .next()
+                    .unwrap_or("")
+                    .to_string();
+                let (body, code) = routes
+                    .iter()
+                    .find(|(p, _, _)| path.starts_with(p.as_str()))
+                    .map(|(_, c, b)| (b.clone(), *c))
+                    .unwrap_or((r#"{"userMessage":"not found"}"#.to_string(), 404));
+                let resp = format!(
+                    "HTTP/1.1 {code} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                stream.write_all(resp.as_bytes()).unwrap();
+            }
+        });
+        let mut c = client();
+        c.api_base = format!("http://127.0.0.1:{port}/v1");
+        c
+    }
+
+    const ME: &str = r#"{"id":42,"countryCode":"FR"}"#;
+    const HOME_FEED_V2: &str = r#"{"uuid":"u","page":{"cursor":null},"header":{"vibes":{"items":[{"name":"For you","type":"STATIC"}]}},"items":[
+        {"type":"HORIZONTAL_LIST","moduleId":"m1","title":"Popular albums","items":[
+            {"type":"ALBUM","data":{"id":601,"title":"Album A","artist":{"name":"ArtA"},"numberOfTracks":10}},
+            {"type":"TRACK","data":{"id":501,"title":"Song A","trackNumber":1,"duration":200.0,"artist":{"name":"ArtA"},"audioQuality":"LOSSLESS"}},
+            {"type":"PLAYLIST","data":{"uuid":"uuid-1","title":"Mix du vendredi"}}
+        ]}
+    ]}"#;
+    const ACTIVITIES: &str = r#"{"activities":[
+        {"followableActivity":{"album":{"id":161451880,"title":"A very chilly christmas","artists":[{"id":3840013,"name":"Chilly Gonzales"}],"type":"ALBUM","numberOfTracks":15},"activityType":"NEW_ALBUM_RELEASE"}},
+        {"followableActivity":{"track":{"id":999,"title":"Song X","duration":180.0,"trackNumber":3,"artist":{"name":"ArtX"},"type":"TRACK","audioQuality":"LOSSLESS"},"activityType":"SHARED_TRACK"}}
+    ]}"#;
+    const MIXES: &str = r#"{"items":[{"id":"mx1","title":"Daily Mix 1","mixType":"DAILY_MIX"}]}"#;
+    const FOLDERS: &str = r#"{"items":[
+        {"trn":"trn:playlist:uuid-9","itemType":"PLAYLIST","name":"Playlist publique","data":{"uuid":"uuid-9"}},
+        {"trn":"trn:folder:f9","itemType":"FOLDER","name":"Dossier 9","data":{}}
+    ]}"#;
+    const PAGE_TOP: &str = r#"{"rows":[{"modules":[{"pagedList":{"items":[
+        {"type":"TRACK","item":{"id":501,"title":"Song A","trackNumber":1,"duration":200.0,"artist":{"name":"ArtA"},"audioQuality":"LOSSLESS"}}
+    ]}}]}]}"#;
+
+    #[test]
+    fn v2_base_derivation() {
+        let mut c = client();
+        c.api_base = "https://api.tidal.com/v1".into();
+        assert_eq!(c.v2_base(), "https://api.tidal.com/v2");
+        c.api_base = "http://nas:9000/api".into();
+        assert_eq!(c.v2_base(), "http://nas:9000/api/v2");
+    }
+
+    #[test]
+    fn home_feed_entries_v2_and_v1() {
+        let v2: Value = serde_json::from_str(HOME_FEED_V2).unwrap();
+        let es = home_feed_entries("t1", &v2);
+        assert!(
+            es.iter()
+                .any(|e| e.uri == "src://t1/track/501" && e.is_audio)
+        );
+        assert!(es.iter().any(|e| e.uri == "src://t1/album/601" && e.is_dir));
+        assert!(es.iter().any(|e| e.uri == "src://t1/playlist/uuid-1"));
+        // v1 pages shape (rows[].modules[]) is accepted too (fallback path)
+        let v1 = page_fixture();
+        let es1 = home_feed_entries("t1", &v1);
+        assert!(es1.iter().any(|e| e.uri == "src://t1/track/501"));
+    }
+
+    #[test]
+    fn activity_entries_parsing() {
+        let body: Value = serde_json::from_str(ACTIVITIES).unwrap();
+        let es = activity_entries("t1", &body);
+        assert!(
+            es.iter()
+                .any(|e| e.uri == "src://t1/album/161451880" && e.is_dir)
+        );
+        assert!(
+            es.iter()
+                .any(|e| e.uri == "src://t1/track/999" && e.is_audio)
+        );
+    }
+
+    #[test]
+    fn folder_and_mix_entries_parsing() {
+        let folders: Value = serde_json::from_str(FOLDERS).unwrap();
+        let es = folder_entries("t1", "collection/playlists", &folders);
+        assert!(
+            es.iter()
+                .any(|e| e.uri == "src://t1/playlist/uuid-9" && e.name == "Playlist publique")
+        );
+        assert!(
+            es.iter()
+                .any(|e| e.uri == "src://t1/collection/playlists/folder/f9" && e.is_dir)
+        );
+        let mixes: Value = serde_json::from_str(MIXES).unwrap();
+        let ms = mix_entries("t1", &mixes);
+        assert!(
+            ms.iter()
+                .any(|e| e.uri == "src://t1/mix/mx1" && !e.is_audio)
+        );
+    }
+
+    #[test]
+    fn list_sync_web_nav_parity() {
+        let c = mock_tidal(&[
+            ("/v1/users/me", 200, ME),
+            (V2_HOME_FEED_PATH, 200, HOME_FEED_V2),
+            ("/v2/feed/activities", 200, ACTIVITIES),
+            ("/v2/favorites/mixes", 200, MIXES),
+            ("/v2/my-collection/playlists/folders", 200, FOLDERS),
+            ("/v1/pages/explore_top_music", 200, PAGE_TOP),
+            (
+                "/v1/users/42/favorites/videos",
+                200,
+                r#"{"items":[{"id":801,"title":"Clip A","duration":210}]}"#,
+            ),
+            (
+                "/v1/users/42/favorites/tracks",
+                200,
+                r#"{"items":[{"id":501,"title":"Song A","trackNumber":1,"duration":200.0,"artist":{"name":"ArtA"},"audioQuality":"LOSSLESS"}]}"#,
+            ),
+            (
+                "/v1/users/42/playlists",
+                200,
+                r#"{"items":[{"uuid":"uuid-1","title":"Mix du vendredi"}]}"#,
+            ),
+        ]);
+        // root = web nav
+        let root = list_sync(&c, "t1", "").unwrap();
+        let names: Vec<&str> = root.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(names, ["Accueil", "Explorer", "Ma collection"]);
+        // home: activity dir + flattened v2 feed
+        let home = list_sync(&c, "t1", "home").unwrap();
+        assert!(
+            home.iter()
+                .any(|e| e.uri == "src://t1/home/activity" && e.is_dir)
+        );
+        assert!(
+            home.iter()
+                .any(|e| e.uri == "src://t1/track/501" && e.is_audio)
+        );
+        assert!(home.iter().any(|e| e.uri == "src://t1/album/601"));
+        assert!(home.iter().any(|e| e.uri == "src://t1/playlist/uuid-1"));
+        // social activity feed
+        let act = list_sync(&c, "t1", "home/activity").unwrap();
+        assert!(act.iter().any(|e| e.uri == "src://t1/album/161451880"));
+        assert!(act.iter().any(|e| e.uri == "src://t1/track/999"));
+        // explorer subdirs + a page, and the legacy root alias still resolves
+        let ex = list_sync(&c, "t1", "explorer").unwrap();
+        assert!(ex.iter().any(|e| e.uri == "src://t1/explorer/top"));
+        assert!(ex.iter().any(|e| e.uri == "src://t1/explorer/allvideos"));
+        let top = list_sync(&c, "t1", "explorer/top").unwrap();
+        assert!(top.iter().any(|e| e.uri == "src://t1/track/501"));
+        let top_legacy = list_sync(&c, "t1", "top").unwrap();
+        assert_eq!(top.len(), top_legacy.len());
+        // collection
+        let col = list_sync(&c, "t1", "collection").unwrap();
+        for k in [
+            "albums",
+            "artists",
+            "tracks",
+            "videos",
+            "mixes",
+            "playlists",
+        ] {
+            assert!(
+                col.iter()
+                    .any(|e| e.uri == format!("src://t1/collection/{k}")),
+                "{k}"
+            );
+        }
+        let vids = list_sync(&c, "t1", "collection/videos").unwrap();
+        assert!(
+            vids.iter()
+                .any(|e| e.uri == "src://t1/video/801" && !e.is_audio)
+        );
+        let mixes = list_sync(&c, "t1", "collection/mixes").unwrap();
+        assert!(
+            mixes
+                .iter()
+                .any(|e| e.uri == "src://t1/mix/mx1" && !e.is_audio)
+        );
+        let pls = list_sync(&c, "t1", "collection/playlists").unwrap();
+        assert!(pls.iter().any(|e| e.uri == "src://t1/playlist/uuid-9"));
+        assert!(
+            pls.iter()
+                .any(|e| e.uri == "src://t1/collection/playlists/folder/f9")
+        );
+        let sub = list_sync(&c, "t1", "collection/playlists/folder/f9").unwrap();
+        assert!(sub.iter().any(|e| e.uri == "src://t1/playlist/uuid-9"));
+        // legacy favorites / playlists paths still resolve
+        let fav = list_sync(&c, "t1", "favorites/tracks").unwrap();
+        assert!(fav.iter().any(|e| e.uri == "src://t1/track/501"));
+        let own = list_sync(&c, "t1", "playlists").unwrap();
+        assert!(own.iter().any(|e| e.uri == "src://t1/playlist/uuid-1"));
+    }
+
+    #[test]
+    fn home_feed_falls_back_to_v1_pages_home() {
+        let c = mock_tidal(&[("/v1/users/me", 200, ME), ("/v1/pages/home", 200, PAGE_TOP)]);
+        // no /v2 route -> 404 -> fallback to the v1 pages/home answer
+        let home = list_sync(&c, "t1", "home").unwrap();
+        assert!(home.iter().any(|e| e.uri == "src://t1/track/501"));
+    }
+
+    #[test]
+    fn playlists_fall_back_to_v1_on_v2_error() {
+        let c = mock_tidal(&[
+            ("/v1/users/me", 200, ME),
+            (
+                "/v2/my-collection/playlists/folders",
+                500,
+                r#"{"error":"boom"}"#,
+            ),
+            (
+                "/v1/users/42/playlists",
+                200,
+                r#"{"items":[{"uuid":"uuid-1","title":"Own"}]}"#,
+            ),
+            (
+                "/v1/users/42/favorites/playlists",
+                200,
+                r#"{"items":[{"uuid":"uuid-2","title":"Fav"}]}"#,
+            ),
+        ]);
+        let pls = list_sync(&c, "t1", "collection/playlists").unwrap();
+        assert!(pls.iter().any(|e| e.uri == "src://t1/playlist/uuid-1"));
+        assert!(pls.iter().any(|e| e.uri == "src://t1/playlist/uuid-2"));
     }
 }

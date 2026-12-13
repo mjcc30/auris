@@ -246,22 +246,64 @@ const BROWSE_MOCK = {
   "src://mock-archive/Metallica - Ride The Lightning (Album) (1984) [FLAC]": [
     { name: "01 - Fight Fire With Fire.flac", uri: "src://mock-archive/Metallica - Ride The Lightning (Album) (1984) [FLAC]/01 - Fight Fire With Fire.flac", is_dir: false, size: 9800000, format: { kind: "flac", sample_rate: 96000, bits: 24, channels: 2 }, is_audio: true },
   ],
-  // #290 : source Tidal — sections éditoriales à la racine (pages v1), favoris, playlists
+  // #290 + #514 : source Tidal — arborescence façon web player (Accueil / Explorer / Ma collection)
   "src://mock-tidal/": [
-    { name: "Explorer", uri: "src://mock-tidal/explore", is_dir: true, size: null, format: null, is_audio: false },
-    { name: "Nouveautés", uri: "src://mock-tidal/new", is_dir: true, size: null, format: null, is_audio: false },
-    { name: "Top", uri: "src://mock-tidal/top", is_dir: true, size: null, format: null, is_audio: false },
-    { name: "Vidéos", uri: "src://mock-tidal/videos", is_dir: true, size: null, format: null, is_audio: false },
-    { name: "Hi-Res", uri: "src://mock-tidal/hires", is_dir: true, size: null, format: null, is_audio: false },
-    { name: "Favoris", uri: "src://mock-tidal/favorites", is_dir: true, size: null, format: null, is_audio: false },
-    { name: "Mes playlists", uri: "src://mock-tidal/playlists", is_dir: true, size: null, format: null, is_audio: false },
+    { name: "Accueil", uri: "src://mock-tidal/home", is_dir: true, size: null, format: null, is_audio: false },
+    { name: "Explorer", uri: "src://mock-tidal/explorer", is_dir: true, size: null, format: null, is_audio: false },
+    { name: "Ma collection", uri: "src://mock-tidal/collection", is_dir: true, size: null, format: null, is_audio: false },
   ],
-  "src://mock-tidal/top": [
+  "src://mock-tidal/home": [
+    { name: "Activité", uri: "src://mock-tidal/home/activity", is_dir: true, size: null, format: null, is_audio: false },
+    { name: "1. ArtA — Song A (03:20)", uri: "src://mock-tidal/track/501", is_dir: false, size: null, format: { kind: "flac", sample_rate: 44100, bits: 16, channels: 2 }, is_audio: true },
+    { name: "Album A — ArtA", uri: "src://mock-tidal/album/601", is_dir: true, size: null, format: null, is_audio: false },
+    { name: "Mix du vendredi", uri: "src://mock-tidal/playlist/uuid-1", is_dir: true, size: null, format: null, is_audio: false },
+  ],
+  "src://mock-tidal/home/activity": [
+    { name: "A very chilly christmas — Chilly Gonzales", uri: "src://mock-tidal/album/161451880", is_dir: true, size: null, format: null, is_audio: false },
+  ],
+  "src://mock-tidal/explorer": [
+    { name: "Explorer", uri: "src://mock-tidal/explorer/explore", is_dir: true, size: null, format: null, is_audio: false },
+    { name: "Nouveautés", uri: "src://mock-tidal/explorer/new", is_dir: true, size: null, format: null, is_audio: false },
+    { name: "Top", uri: "src://mock-tidal/explorer/top", is_dir: true, size: null, format: null, is_audio: false },
+    { name: "Vidéos recommandées", uri: "src://mock-tidal/explorer/videos", is_dir: true, size: null, format: null, is_audio: false },
+    { name: "Toutes les vidéos", uri: "src://mock-tidal/explorer/allvideos", is_dir: true, size: null, format: null, is_audio: false },
+    { name: "Mix", uri: "src://mock-tidal/explorer/mixpage", is_dir: true, size: null, format: null, is_audio: false },
+    { name: "Hi-Res", uri: "src://mock-tidal/explorer/hires", is_dir: true, size: null, format: null, is_audio: false },
+  ],
+  "src://mock-tidal/explorer/top": [
     { name: "1. ArtA — Song A (03:20)", uri: "src://mock-tidal/track/501", is_dir: false, size: null, format: { kind: "flac", sample_rate: 44100, bits: 16, channels: 2 }, is_audio: true },
     { name: "2. ArtB — Song B (03:00)", uri: "src://mock-tidal/track/502", is_dir: false, size: null, format: { kind: "flac", sample_rate: 192000, bits: 24, channels: 2 }, is_audio: true },
     { name: "Album A — ArtA", uri: "src://mock-tidal/album/601", is_dir: true, size: null, format: null, is_audio: false },
     { name: "Artiste H", uri: "src://mock-tidal/artist/701", is_dir: true, size: null, format: null, is_audio: false },
     { name: "Mix du vendredi", uri: "src://mock-tidal/playlist/uuid-1", is_dir: true, size: null, format: null, is_audio: false },
+  ],
+  "src://mock-tidal/explorer/videos": [
+    { name: "Clip A", uri: "src://mock-tidal/video/801", is_dir: false, size: null, format: null, is_audio: false },
+  ],
+  "src://mock-tidal/collection": [
+    { name: "Albums", uri: "src://mock-tidal/collection/albums", is_dir: true, size: null, format: null, is_audio: false },
+    { name: "Artistes", uri: "src://mock-tidal/collection/artists", is_dir: true, size: null, format: null, is_audio: false },
+    { name: "Pistes", uri: "src://mock-tidal/collection/tracks", is_dir: true, size: null, format: null, is_audio: false },
+    { name: "Vidéos", uri: "src://mock-tidal/collection/videos", is_dir: true, size: null, format: null, is_audio: false },
+    { name: "Mixes", uri: "src://mock-tidal/collection/mixes", is_dir: true, size: null, format: null, is_audio: false },
+    { name: "Playlists", uri: "src://mock-tidal/collection/playlists", is_dir: true, size: null, format: null, is_audio: false },
+  ],
+  "src://mock-tidal/collection/videos": [
+    { name: "Clip A", uri: "src://mock-tidal/video/801", is_dir: false, size: null, format: null, is_audio: false },
+  ],
+  "src://mock-tidal/collection/mixes": [
+    { name: "Daily Mix 1", uri: "src://mock-tidal/mix/mx1", is_dir: false, size: null, format: null, is_audio: false },
+  ],
+  "src://mock-tidal/collection/playlists": [
+    { name: "Mix du vendredi", uri: "src://mock-tidal/playlist/uuid-1", is_dir: true, size: null, format: null, is_audio: false },
+    { name: "Dossier 9", uri: "src://mock-tidal/collection/playlists/folder/f9", is_dir: true, size: null, format: null, is_audio: false },
+  ],
+  "src://mock-tidal/collection/playlists/folder/f9": [
+    { name: "Playlist publique", uri: "src://mock-tidal/playlist/uuid-2", is_dir: true, size: null, format: null, is_audio: false },
+  ],
+  // legacy aliases (#290): the old root paths still resolve
+  "src://mock-tidal/top": [
+    { name: "1. ArtA — Song A (03:20)", uri: "src://mock-tidal/track/501", is_dir: false, size: null, format: { kind: "flac", sample_rate: 44100, bits: 16, channels: 2 }, is_audio: true },
   ],
   "src://mock-tidal/videos": [
     { name: "Clip A", uri: "src://mock-tidal/video/801", is_dir: false, size: null, format: null, is_audio: false },
@@ -270,6 +312,7 @@ const BROWSE_MOCK = {
     { name: "Albums", uri: "src://mock-tidal/favorites/albums", is_dir: true, size: null, format: null, is_audio: false },
     { name: "Pistes", uri: "src://mock-tidal/favorites/tracks", is_dir: true, size: null, format: null, is_audio: false },
     { name: "Artistes", uri: "src://mock-tidal/favorites/artists", is_dir: true, size: null, format: null, is_audio: false },
+    { name: "Vidéos", uri: "src://mock-tidal/favorites/videos", is_dir: true, size: null, format: null, is_audio: false },
   ],
   "src://mock-tidal/favorites/tracks": [
     { name: "1. ArtA — Song A (03:20)", uri: "src://mock-tidal/track/501", is_dir: false, size: null, format: { kind: "flac", sample_rate: 44100, bits: 16, channels: 2 }, is_audio: true },

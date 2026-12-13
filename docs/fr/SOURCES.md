@@ -127,8 +127,12 @@ carte de la source, comme Volumio) : aucun identifiant ni token saisi dans
 Auris ; les tokens sont stockés uniquement en local (fichier 0600) et
 renouvelés automatiquement (refresh token) — si la session expire, la carte
 affiche « Session expirée » et le bouton devient « Reconnecter ». La racine de
-la source Tidal liste les sections éditoriales (Explorer, Nouveautés, Top,
-Vidéos, Hi-Res), Favoris et Mes playlists. Qualité : Basse (AAC 64) / Haute
+la source Tidal adopte la navigation du web player tidal.com : racine
+**Accueil** (feed v2 aplati + entrée « Activité » du fil social), **Explorer**
+(Explorer, Nouveautés, Top, Vidéos recommandées, Toutes les vidéos, Mix,
+Hi-Res) et **Ma collection** (Albums, Artistes, Pistes, Vidéos, Mixes,
+Playlists — playlists perso et favorites avec leurs dossiers) — #514.
+Qualité : Basse (AAC 64) / Haute
 (AAC 320) / Lossless (FLAC 16/44,1) / Hi-Res (FLAC 24 bits, MQA) / « La plus
 haute possible » (Dolby Atmos inclus quand la piste en a un).
 
