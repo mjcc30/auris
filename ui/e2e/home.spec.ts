@@ -111,5 +111,9 @@ test.describe("Accueil — survol carte artiste (#507)", () => {
       async () => card.evaluate((el) => getComputedStyle(el).backgroundColor),
       { message: "pas de fond au survol (comme Bibliothèque)" },
     ).toBe("rgba(0, 0, 0, 0)");
+    // #507 : plus de cœur en surimpression de la cover des cartes rondes —
+    // inline dans la ligne de sous-titre, comme .artist-sub (Bibliothèque)
+    await expect(card.locator(".cover .fav-heart")).toHaveCount(0);
+    await expect(card.locator(".s .fav-heart")).toHaveCount(1);
   });
 });

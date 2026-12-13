@@ -313,6 +313,7 @@ label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-w
 .card:hover .cover .fav-heart, .card:focus-within .cover .fav-heart,
 .card .cover .fav-heart:focus-visible, .card .cover .fav-heart.on { opacity: 1; }
 .card.round { padding: 12px; overflow: visible; }
+.card.round .s { display: inline-flex; align-items: center; gap: 6px; } /* #507 : cœur favori inline */
 .card.round .cover { border-radius: 50%; box-shadow: var(--shadow-cover);
   border: 1px solid var(--border); transition: border-color var(--dur-fast) var(--ease); }
 .card.round:hover .cover, .card.round:focus-within .cover { border-color: var(--accent); } /* #507 : même survol que .artist-card (Bibliothèque) */

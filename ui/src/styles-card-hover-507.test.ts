@@ -31,6 +31,11 @@ describe("survol des cartes rondes #507", () => {
     expect(css).toMatch(/\.card\.round:hover \{[^}]*background:\s*transparent/s);
   });
 
+  it("le sous-titre des cartes rondes accueille le cœur favori en ligne (flex)", () => {
+
+    expect(css).toMatch(/\.card\.round \.s \{[^}]*display:\s*inline-flex/s);
+  });
+
   it("plus de zoom de l'image sur les cartes rondes (zoom réservé aux pochettes carrées)", () => {
 
     expect(css).toMatch(/\.card:not\(\.src-tile\):not\(\.round\):hover \.cover img \{[^}]*transform:\s*scale\(1\.05\)/s);
