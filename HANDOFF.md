@@ -1,4 +1,19 @@
 # HANDOFF.md — recovery after session loss
+## 2026-12-13 (v17) — point issues demandé : 0 PR ouverte, 9 issues ouvertes
+
+- Tidal & Qobuz livrés sur main (tête f0a4060) : !509, !513, !515, !511, !517 mergées ;
+  issues #290 #510 #512 #514 #516 fermées. Parité tidal.com faite (!515 : accueil/feed,
+  explorer, ma collection, studio). #25 (Tidal & Qobuz) est livré -> à fermer.
+- client_id Tidal : plus de DEFAULT_TIDAL_CLIENT_ID en dur — champ saisi à l'ajout de
+  la source (style Jamendo, #516/!517) ; erreur explicite si absent (évite l'erreur 1005
+  de login.tidal.com). Aucun client_id de test commité.
+- Issues ouvertes (9) : #403 hub communauté (prochaine, WSJF), #163 CI miroir GitLab +
+  runners self-hosted (in-progress ; runner auris-pc offline -> shards mutants en file),
+  #83 éditorial Qobuz, #34 sortie Bluetooth, #28 Cast Chromecast+AirPlay, #24 Spotify
+  Connect (backlog), #220 licence + #219 gouvernance (blocked).
+- CI main f0a4060 au relevé : 13 succès / 16 en cours / 7 skipped / 0 échec.
+- Disque : ~145G libres après ménage des target/ des worktrees des PR fusionnées.
+
 ## 2026-12-13 (v16) — !517 "2 fail" réparés : cargo doc (<port> en backticks) + re-pin nix ; tête baa64ed sans échec
 
 - clippy/cargo doc : `<port>` dans le commentaire doc de `missing_client_id` était pris pour une balise HTML (rustdoc invalid_html_tags, fail en CI) -> URL passée en code span. cargo doc local : 0 warning.
