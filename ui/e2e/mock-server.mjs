@@ -969,10 +969,10 @@ async function handleApi(req, res, url) {
     mockOauth.delete(decodeURIComponent(path.split("/")[3]));
     return send(200, { connected: false });
   }
-  // #289 — token collé Qobuz : « GOOD » accepté (source marquée connectée), sinon 401.
+  // #289/#540 — token collé (Qobuz userAuthToken, Tidal accessToken) : « GOOD » accepté (source marquée connectée), sinon 400.
   if (req.method === "POST" && path.startsWith("/api/sources/") && path.endsWith("/oauth/token")) {
     const id = decodeURIComponent(path.split("/")[3]);
-    const tok = String(data.userAuthToken ?? "").trim();
+    const tok = String(data.userAuthToken ?? data.accessToken ?? "").trim();
     if (!tok || tok === "BAD") return send(400, { error: "oauth/token: token refusé par Qobuz (HTTP 401) — collez un nouveau token" }); // 400, pas 401 : un 401 déclenche l'écran de login (#97)
     mockOauth.add(id);
     return send(200, { connected: true, user: "testeur@example.com" });

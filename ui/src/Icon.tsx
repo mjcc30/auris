@@ -24,6 +24,8 @@ export function Icon({ name, size = 24, filled = false, className = "" }: { name
     record: <circle cx="12" cy="12" r="6.5" fill="currentColor" stroke="none" />,
     podcast: (<><circle cx="12" cy="9" r="2.4" fill="currentColor" stroke="none" /><path d="M7.8 13.2a6 6 0 0 1 8.4 0" /><path d="M5.2 16a9.6 9.6 0 0 1 13.6 0" /><path d="M12 11.5V21" /><path d="M8.5 21h7" /></>),
     link: (<><path d="M10 14a5 5 0 0 0 7.1 0l2.9-2.9a5 5 0 0 0-7.1-7.1L11.5 5.4" /><path d="M14 10a5 5 0 0 0-7.1 0L4 12.9a5 5 0 0 0 7.1 7.1l1.4-1.4" /></>),
+    // #540 : coller un token de session (Qobuz/Tidal)
+    key: (<><circle cx="8" cy="15.5" r="4.2" /><path d="m11.2 12.3 8.3-8.3M16.5 7l2.6 2.6M13.9 9.6l2.6 2.6" /></>),
     share: (<><circle cx="6" cy="12" r="2.6" /><circle cx="17.5" cy="5.5" r="2.6" /><circle cx="17.5" cy="18.5" r="2.6" /><path d="m8.4 10.7 6.8-4M8.4 13.3l6.8 4" /></>),
     play: <path d="M8 5.5v13l11-6.5z" fill="currentColor" stroke="none" />,
     pause: <path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor" stroke="none" />,
