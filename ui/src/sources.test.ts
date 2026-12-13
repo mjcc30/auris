@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { allSourcesEntries, autoListView, groupRootEntries, hasRemoteCovers, isScannableKind, kindBlurb, kindIconName, kindLabel, sourceCardSub, sourceIdFromUri, archiveItemId} from "./sources";
+import { allSourcesEntries, autoListView, editorialRails, groupRootEntries, hasRemoteCovers, isScannableKind, kindBlurb, kindIconName, kindLabel, sourceCardSub, sourceIdFromUri, archiveItemId} from "./sources";
 
 describe("kindIconName", () => {
   it("mappe les kinds connus vers une icône", () => {
@@ -151,5 +151,30 @@ describe("autoListView (#510)", () => {
     expect(autoListView("archive")).toBe(false);
     expect(autoListView("radio")).toBe(false);
     expect(autoListView("")).toBe(false);
+  });
+});
+
+describe("editorialRails (#83 rails éditoriaux de l'accueil)", () => {
+  const qobuz = (over: Record<string, unknown> = {}) => ({ id: "qobuz1", name: "Qobuz", enabled: true, kind: "qobuz", ...over }) as never;
+
+  it("rend une rail par section éditoriale (albums du moment, sélections, magazine) avec son uri browse", () => {
+    const rails = editorialRails([qobuz()]);
+    expect(rails.map((r) => r.rel)).toEqual(["discover/new-releases", "discover/editor-picks", "magazine/stories/editor-picks"]);
+    expect(rails.map((r) => r.uri)).toEqual([
+      "src://qobuz1/discover/new-releases/",
+      "src://qobuz1/discover/editor-picks/",
+      "src://qobuz1/magazine/stories/editor-picks/",
+    ]);
+    expect(rails.map((r) => r.label)).toEqual(["Albums du moment", "Sélections de la rédaction", "Magazine — À la une"]);
+  });
+
+  it("ignore les sources qobuz désactivées et les autres kinds", () => {
+    expect(editorialRails([qobuz({ enabled: false }), { id: "nas", name: "NAS", enabled: true, kind: "smb" } as never])).toEqual([]);
+  });
+
+  it("rend les sections de chaque source qobuz active quand il y en a plusieurs", () => {
+    const rails = editorialRails([qobuz(), qobuz({ id: "qobuz2", name: "Qobuz pro" })]);
+    expect(rails).toHaveLength(6);
+    expect(new Set(rails.map((r) => r.source.id))).toEqual(new Set(["qobuz1", "qobuz2"]));
   });
 });

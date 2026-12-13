@@ -173,3 +173,31 @@ export const AUTO_LIST_KINDS: ReadonlySet<string> = new Set(["qobuz", "jamendo"]
 export function autoListView(kind: string): boolean {
   return AUTO_LIST_KINDS.has(kind);
 }
+
+/// #83 : sections éditoriales Qobuz affichées en rails sur l'accueil
+/// (carrousels façon play.qobuz.com quand la source est connectée).
+export const QOBUZ_HOME_SECTIONS: ReadonlyArray<{ rel: string; label: string }> = [
+  { rel: "discover/new-releases", label: "Albums du moment" },
+  { rel: "discover/editor-picks", label: "Sélections de la rédaction" },
+  { rel: "magazine/stories/editor-picks", label: "Magazine — À la une" },
+];
+
+export interface EditorialRail {
+  source: Source;
+  rel: string;
+  label: string;
+  /** Uri browse de la section (`src://<id>/<rel>/`). */
+  uri: string;
+}
+
+/// #83 : une rail par section éditoriale et par source Qobuz active.
+export function editorialRails(sources: Source[]): EditorialRail[] {
+  return sources
+    .filter((s) => s.kind === "qobuz" && s.enabled)
+    .flatMap((s) => QOBUZ_HOME_SECTIONS.map((sec) => ({
+      source: s,
+      rel: sec.rel,
+      label: sec.label,
+      uri: `src://${s.id}/${sec.rel}/`,
+    })));
+}

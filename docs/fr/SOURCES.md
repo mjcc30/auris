@@ -165,6 +165,10 @@ La racine de la source Qobuz dans **Parcourir** reflète le lecteur web :
   play.qobuz.com). Les albums, playlists, labels et distinctions ont leur
   pochette (mise en cache 24 h côté backend).
 - La recherche globale inclut aussi les articles du magazine.
+- **Accueil** : quand une source Qobuz est active, des rails éditoriaux
+  apparaissent sous « Vos sources » — Albums du moment, Sélections de la
+  rédaction, Magazine — À la une — avec pochettes ; un clic ouvre la section
+  dans **Parcourir** (#83).
 
 
 ## Captures d'écran
