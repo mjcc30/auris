@@ -1,4 +1,9 @@
 # HANDOFF.md — recovery after session loss
+## 2026-12-13 (v16) — !517 "2 fail" réparés : cargo doc (<port> en backticks) + re-pin nix ; tête baa64ed sans échec
+
+- clippy/cargo doc : `<port>` dans le commentaire doc de `missing_client_id` était pris pour une balise HTML (rustdoc invalid_html_tags, fail en CI) -> URL passée en code span. cargo doc local : 0 warning.
+- nix : l'asset nightly avait encore bougé (9501efb6...) -> re-pin sur main 31146b9 (update-nix.py, LF préservé) + cherry-pick dans wt-516. Tête !517 = baa64ed (3310580 amendé + pin) : nix=success, clippy=success, 0 failure, mergeable=True. Shards mutants toujours queued (runner self-hosted offline).
+
 ## 2026-12-13 (v15) — !511 mergée (dc8f5e2) ; #516 client_id Tidal par source (style Jamendo) en PR !517 (7eb4af3)
 
 - !515, !513, !511 mergées dans l'ordre conseillé (07e6e18, dc2e65c, dc8f5e2) ; re-pin nix auto OK cette fois (e1655d7). Conflit !511 résolu (union docs SOURCES.md + mock-server.mjs : bloc Qobuz + nouveau commentaire Tidal #514), e2e 182/182, push 82054ba.
