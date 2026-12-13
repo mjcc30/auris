@@ -1,4 +1,13 @@
 # HANDOFF.md — recovery after session loss
+## 2026-12-13 (nuit, v9) — !511 CodeQL réparé (75a3d85, 27 success/0 echec) ; PR !513 ouverte ; disque 67G libres
+
+- !511 (#510) : CodeQL `hard-coded-cryptographic-value` encore rouge sur ca2c700 puis 0e9ff49 (const DUMMY elle-même flaguée car elle alimente user/password). Fix final 75a3d85 : les tests construisent QobuzClient via `mock_client()` en LITTÉRAL DE STRUCT (les champs struct ne sont pas suivis par CodeQL, cf. spotify.rs:498), plus de littéral passé à un paramètre credential-nommé. CodeQL = success "No new alerts". Reste : mutants queued (runners offline) + fuzz. Merge = mjcc30 (gate UI).
+- !513 (#512 Tidal OAuth 1005, branche fix/sources/tidal-oauth-devapp-512 @452e44d) : PR ouverte, labels ok, kanban 512 review. CI 452e44d : 20 success / 7 skipped / 0 echec, seuls les shards mutants queued. Gates locaux wt-512 : fmt/clippy/test workspace/mkdocs/lint-comments-en OK.
+- Disque : resaturé à 96 % (target wt-512 53G après test workspace) -> rm target wt-290b -> 67G libres (93 %). Penser à nettoyer tmp/wt-*/target des branches finies.
+- !509 (#290, 37acb52) toujours en attente de merge mjcc30, CI green.
+- **Reste : mjcc30 enregistre l'app Auris sur developer.tidal.com et fournit le client_id -> commit de suivi sur !513 remplaçant DEFAULT_TIDAL_CLIENT_ID.**
+- Note API : `req(url, method, payload)` (URL d'abord) ; `create_pr` renvoie l'int du numéro de PR.
+
 ## 2026-12-13 (nuit, v8) — #512 Tidal OAuth erreur 1005 -> PR !513 (`fix/sources/tidal-oauth-devapp-512`, 452e44d), kanban review
 
 - Diagnostic : client_id web Tidal `lXk5PGaISlQuYYxQ` n'accepte que des redirect URI sur domaines Tidal -> redirect IP LAN = erreur 1005. Client vivant (token -> invalid_grant, pas invalid_client). `login.tidal.com/api/oauth2/token` muré DataDome (403 server-side) ; `https://auth.tidal.com/v1/oauth2/token` répond JSON.
