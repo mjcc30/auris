@@ -154,8 +154,77 @@ Reste du backlog ouvert (milestone v0.9.0) : **#24 Spotify Connect** et
 **#83 éditorial Qobuz** (bloqué sur #25), **#88 plugin YT Music**.
 Voir l'historique chronologique en haut de cette page pour ce qui est déjà livré.
 
-## Au-delà (idées, non planifiées)
+## Post-v1.0.0 — feuille de route (2027 S2)
 
-- v1.1 : DSD natif (ASIO Windows, ALSA DSD), redémarrage auto après update,
-  plugins UI (iframe bac à sable), égaliseur via plugin, application mobile native.
-- v1.2 : multiroom synchronisé, chromecast/airplay via plugins output.
+Ordonnancement WSJF (valeur utilisateur + risque réduit) / (effort dev + coût
+CI), issues les plus anciennes d'abord. Chaque palier a un critère de sortie.
+Sources d'idées : l'audit Readest du 13/12/2026 (readest/readest — AGPL-3.0 des
+deux côtés, réutilisation de code OK avec attribution ; voir issues #528-#531),
+le backlog ouvert (#24, #28, #163, #219, #220, #403) et la spec de parité Volumio.
+
+### v1.1.0 — Livres audio & recherche (2027-06-30)
+
+- **Livres audio — source Audiobookshelf + OPDS audio** (#528) : chapitres en
+  pistes, reprise, streaming Range/206 direct vers l'origine, TLS self-signed
+  opt-in par source (port de `services/audiobookshelf/`,
+  `services/opds/audioStream.ts`, `services/audiobook/mapping.ts` chez Readest).
+- **Recherche plein texte FTS (SQLite) + fold diacritiques + bench** (#529) :
+  remplace la recherche custom sled dans `auris-library` (port de
+  `librarySearchIndex.ts` + `utils/containsSearch.ts` + `bench/`).
+- **Releases signées (minisign) sur le canal nightly** (#530) : l'updater
+  vérifie la signature avant installation ; les pins sha256 restent en défense
+  en profondeur (port de `src-tauri/src/nightly_update.rs`).
+- La sortie Bluetooth #34 (PR !527) merge d'abord — déjà en review.
+
+*Sortie : un livre audio d'un serveur Audiobookshelf auto-hébergé se lit
+chapitre par chapitre avec reprise ; recherche < 100 ms sur 100 000 pistes,
+insensible aux accents ; artefacts nightly vérifiés par signature.*
+
+### v1.2.0 — Écoute connectée (2027-09-30)
+
+- **Synchro cross-device en CRDT via WebDAV/S3** (#531) : queue, playlists,
+  position de lecture et réglages convergent entre instances Auris ;
+  **handoff de lecture** entre appareils (alimente #24).
+- **Cast avec Range/206** (#28) : le renderer DLNA sert des plages d'octets
+  (port du pattern `media_proxy.rs` de Readest : secret par launch + allowlist
+  d'origines, anti-SSRF) ; Chromecast + AirPlay.
+- **Spotify Connect** (#24) finalisé au-dessus du handoff.
+- **LocalSend** : transfert LAN entre appareils Auris ou depuis un téléphone
+  (crate Rust `localsend` épinglé chez Readest).
+- Perf : vignettes de pochettes côté serveur + cache (port de
+  `cover_thumbnail.rs` + `opds/cover.ts`), scan incrémental par mtime
+  (`dir_scanner.rs`).
+
+*Sortie : deux instances Auris convergent sur la même queue après éditions
+concurrentes ; le handoff reprend à la position exacte ; un Chromecast peut
+seeker.*
+
+### v1.3.0 — Mobile, voiture & communauté (2027-12-31)
+
+- **App compagnon mobile (Tauri v2 Android/iOS)** : télécommande + endpoint de
+  sortie ; **Android Auto / CarPlay** (playbook mobile de Readest : SAF
+  all-files access, `carPlaySession.ts`) ; sign-in-with-Apple + IAP pour la
+  distribution store.
+- **Paroles synchronisées v2 (TTML/SMIL) + surlignage mot à mot** pour le
+  karaoké (port de `parseSmil.ts` + `NarrationClock`) ; Auris est LRC-only.
+- **Hub communauté** (#403) : nav « Communauté » façon Obsidian
+  (modules / plugins / thèmes).
+- **Media Session v2** sur le PWA web (métadonnées + contrôles écran de
+  verrouillage, `libs/mediaSession.ts`).
+
+*Sortie : Auris pilotable depuis un téléphone ; Android Auto affiche la
+  bibliothèque ; le karaoké surligne mot à mot sur des paroles TTML.*
+
+### Points permanents (non versionnés)
+
+- **#163** miroir GitLab + runners auto-hébergés — actions owner-side en
+  attente (PAT write_repository, unprotect `main` sur le miroir).
+- **#219 / #220** gouvernance + stratégie de licence — bloqués sur des
+  décisions de financement.
+- Idées conservées de l'ancienne liste « Au-delà » : DSD natif (ASIO Windows,
+  ALSA DSD), redémarrage auto après update, plugins UI bac à sable, EQ via plugin.
+
+Politique de versionnage après v1.0.0 : une release mineure ship quand son
+critère de sortie est atteint (pas de pression de date) ; les correctifs de
+sécurité (updater, auth) partent immédiatement en patch — classe Expedite
+(AGENTS.md).

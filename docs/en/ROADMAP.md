@@ -154,8 +154,74 @@ Remaining open backlog (milestone v0.9.0): **#24 Spotify Connect** and
 **#83 Qobuz editorial** (blocked on #25), **#88 YT Music plugin**.
 See the chronological history at the top of this page for what has already shipped.
 
-## Beyond (ideas, not planned)
+## Post-v1.0.0 — roadmap (2027 H2)
 
-- v1.1: native DSD (Windows ASIO, ALSA DSD), auto-restart after update,
-  UI plugins (sandboxed iframe), equalizer via plugin, native mobile app.
-- v1.2: synchronized multiroom, chromecast/airplay via output plugins.
+Ordered by WSJF (user value + risk reduced) / (dev effort + CI cost), oldest
+issues first. Each milestone has an exit criterion. Idea sources: the Readest
+audit of 2026-12-13 (readest/readest — AGPL-3.0 on both sides, so code reuse is
+license-compatible with attribution; see issues #528-#531), the open backlog
+(#24, #28, #163, #219, #220, #403) and the Volumio parity spec.
+
+### v1.1.0 — Audiobooks & search (2027-06-30)
+
+- **Audiobooks — Audiobookshelf + OPDS audio source** (#528): chapters as
+  tracks, resume, Range/206 streaming straight to the origin, per-source
+  self-signed TLS opt-in (port of Readest's `services/audiobookshelf/`,
+  `services/opds/audioStream.ts`, `services/audiobook/mapping.ts`).
+- **Full-text search over SQLite FTS + diacritic folding + bench** (#529):
+  replaces the custom sled search in `auris-library` (port of Readest's
+  `librarySearchIndex.ts` + `utils/containsSearch.ts` + `bench/`).
+- **Signed releases (minisign) on the nightly channel** (#530): the updater
+  verifies the signature before installing; sha256 pins stay as defense in
+  depth (port of `src-tauri/src/nightly_update.rs`).
+- Bluetooth output #34 (PR !527) merges first — already in review.
+
+*Exit: an audiobook from a self-hosted Audiobookshelf server plays chapter by
+chapter with resume; search < 100 ms over 100k tracks, accent-insensitive;
+nightly artifacts are signature-verified.*
+
+### v1.2.0 — Connected listening (2027-09-30)
+
+- **CRDT cross-device sync via WebDAV/S3** (#531): queue, playlists, playback
+  position and settings converge across Auris instances; **playback handoff**
+  between devices (feeds #24).
+- **Cast with Range/206** (#28): the DLNA renderer serves byte ranges (port of
+  Readest's `media_proxy.rs` pattern: per-launch secret + origin allowlist,
+  anti-SSRF); Chromecast + AirPlay.
+- **Spotify Connect** (#24) finalized on top of the handoff work.
+- **LocalSend** LAN transfer between Auris devices or from a phone (the pinned
+  `localsend` Rust crate Readest uses).
+- Perf pass: server-side cover thumbnails + cover cache (port of
+  `cover_thumbnail.rs` + `opds/cover.ts`), incremental scan by mtime
+  (`dir_scanner.rs`).
+
+*Exit: two Auris instances converge on the same queue after concurrent edits;
+handoff resumes at the exact position; a Chromecast can seek.*
+
+### v1.3.0 — Mobile, car & community (2027-12-31)
+
+- **Companion mobile app (Tauri v2 Android/iOS)**: remote control + output
+  endpoint; **Android Auto / CarPlay** media app (Readest's mobile playbook:
+  SAF all-files access, `carPlaySession.ts`); sign-in-with-Apple + IAP for
+  store distribution.
+- **Synced lyrics v2 (TTML/SMIL) with word-by-word highlight** for karaoke
+  (port of Readest's `parseSmil.ts` + `NarrationClock`); Auris is LRC-only today.
+- **Community hub** (#403): Obsidian-style "Communauté" nav
+  (modules / plugins / themes).
+- **Media Session v2** on the web PWA (lock-screen metadata + controls,
+  `libs/mediaSession.ts`).
+
+*Exit: Auris remote-controllable from a phone; Android Auto shows the library;
+karaoke highlights word-by-word on TTML lyrics.*
+
+### Standing items (not versioned)
+
+- **#163** GitLab mirror + self-hosted runners — owner-side actions pending
+  (PAT write_repository, unprotect `main` on the mirror).
+- **#219 / #220** governance + license strategy — blocked on funding decisions.
+- Ideas kept from the former "Beyond" list: native DSD (Windows ASIO, ALSA DSD),
+  auto-restart after update, sandboxed UI plugins, EQ as a plugin.
+
+Versioning policy after v1.0.0: a minor release ships when its exit criterion is
+met (no date pressure); security fixes (updater, auth) ship immediately as
+patch releases — Expedite class per AGENTS.md.
