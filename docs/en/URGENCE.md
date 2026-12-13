@@ -16,8 +16,11 @@ git log --oneline -1                     # compare sha with github.com/mjcc30/au
 
 2026-12-06 result: clone + `git fsck` OK, mirror at `8d6d5d7` (stale — the
 GitLab schedule had lost its `SYNC=1` variable and the shared-runners quota
-was exhausted; fixed by the GitHub-side `mirror.yml` push). Re-run this drill
-after every change to the sync setup.
+was exhausted; fixed by the GitHub-side `mirror.yml` push). Since then
+(.gitlab-ci.yml): scheduled pipelines are sync-only BY DEFAULT (`SYNC=0`
+disables), so a schedule that loses its variables can no longer burn quota
+with full CI jobs or leave the mirror stale. Re-run this drill after every
+change to the sync setup.
 
 ## 1. GitHub repo deleted or account blocked
 

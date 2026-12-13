@@ -3,7 +3,7 @@
 # GitHub reste la source de vérité ; ce projet GitLab est le miroir
 # anti-censure (gitlab.com/maxime.cordeiro1/auris) avec sa propre CI.
 # La synchro du dépôt est faite par le job `sync-from-github`, déclenché
-# uniquement par le pipeline planifié (variable SYNC=1, toutes les 30 min
+# planifié = synchro du miroir uniquement (toutes les 30 min ; SYNC=0 pour désactiver)
 # sur main) : il tire main depuis GitHub et pousse ici via le CI_JOB_TOKEN
 # (nécessite « Allow CI job tokens to push to this repository »).
 #
@@ -15,7 +15,7 @@ workflow:
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_COMMIT_BRANCH == "main"'
-    - if: '$CI_PIPELINE_SOURCE == "schedule" && $SYNC == "1"'
+    - if: '$CI_PIPELINE_SOURCE == "schedule" && $SYNC != "0"'
 
 .rules-code: &rules-code
   rules:
@@ -27,7 +27,7 @@ workflow:
         - rust-toolchain*
         - packaging/**
         - tools/**
-    - if: '$CI_COMMIT_BRANCH == "main" && $SYNC != "1"'
+    - if: '$CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule" && $SYNC != "0"'
       changes: *code-paths
 
 .rules-ui: &rules-ui
@@ -35,7 +35,7 @@ workflow:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       changes:
         - ui/**
-    - if: '$CI_COMMIT_BRANCH == "main" && $SYNC != "1"'
+    - if: '$CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule" && $SYNC != "0"'
       changes:
         - ui/**
 
@@ -48,7 +48,7 @@ workflow:
         - tools/i18n-audit.py
         - packaging/lint.py
         - "*.md"
-    - if: '$CI_COMMIT_BRANCH == "main" && $SYNC != "1"'
+    - if: '$CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule" && $SYNC != "0"'
       changes:
         - docs/**
         - mkdocs.yml
@@ -59,7 +59,7 @@ workflow:
 .rules-ci: &rules-ci
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-    - if: '$CI_COMMIT_BRANCH == "main" && $SYNC != "1"'
+    - if: '$CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule" && $SYNC != "0"'
 
 stages: [lint, test, ui, docs, sync]
 
@@ -121,18 +121,18 @@ docs:
     - python3 tools/i18n-audit.py
     - python3 packaging/lint.py
 
-# ---------- Synchro du miroir (pipeline planifié uniquement, SYNC=1) ----------
+# ---------- Synchro du miroir (pipeline planifié uniquement, SYNC!=0) ----------
 
 sync-from-github:
   stage: sync
   image: alpine/git:latest
   # Serialize syncs; tag with a self-hosted runner (see docs/en/RUNNERS.md)
   # to escape the shared-runners quota (400 min/mo free -> ci_quota_exceeded).
-  # NOTE: the schedule MUST define the variable SYNC=1, otherwise this job is
-  # never created (and the other jobs run instead, burning quota for nothing).
+  # NOTE: scheduled pipelines run this sync job BY DEFAULT (SYNC=0 disables
+  # it), so the mirror keeps syncing even if the schedule loses its variables.
   resource_group: mirror-sync
   rules:
-    - if: '$CI_PIPELINE_SOURCE == "schedule" && $SYNC == "1" && $CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_PIPELINE_SOURCE == "schedule" && $SYNC != "0" && $CI_COMMIT_BRANCH == "main"'
   script:
     - git remote add gh https://github.com/mjcc30/auris.git || git remote set-url gh https://github.com/mjcc30/auris.git
     - git fetch gh

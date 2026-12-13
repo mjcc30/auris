@@ -16,8 +16,11 @@ git log --oneline -1                     # comparer le sha avec main de github.c
 
 Résultat 2026-12-06 : clone + `git fsck` OK, miroir à `8d6d5d7` (en retard — le
 schedule GitLab avait perdu sa variable `SYNC=1` et le quota de runners
-partagés était épuisé ; corrigé par le push GitHub `mirror.yml`). Rejouer cet
-exercice après chaque changement de la synchro.
+partagés était épuisé ; corrigé par le push GitHub `mirror.yml`). Depuis
+(.gitlab-ci.yml) : un pipeline planifié ne fait QUE la synchro par défaut
+(`SYNC=0` pour désactiver), donc un schedule qui perd ses variables ne peut
+plus brûler le quota avec la CI complète ni laisser le miroir en retard.
+Rejouer cet exercice après chaque changement de la synchro.
 
 ## 1. Dépôt GitHub supprimé ou compte bloqué
 
