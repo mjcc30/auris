@@ -148,7 +148,9 @@ const SCENARIOS = {
       body: JSON.stringify({ bluetooth: { enabled: true, auto_connect: true, preferred: "58:4C:9A:01:02:03" } }),
     });
     await page.goto(BASE + "/", { waitUntil: "networkidle" });
-    await openNav("Réglages");
+    // NB: openNav est scopé au bloc try du bas de fichier — navigation inline ici
+    await page.locator(".nav-item", { hasText: "Réglages" }).first().click();
+    await page.locator(".topbar-title").first().waitFor({ state: "visible" });
     await page.locator(".set-group", { hasText: "Bluetooth" }).locator(".set-group-head").first().click();
     await page.waitForTimeout(800);
   },
