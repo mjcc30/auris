@@ -169,6 +169,18 @@ jobs:
         with:
           fetch-depth: 0
       - uses: swatinem/rust-cache@v2
+      # #544: TMPDIR sur disque AVANT rustup/cargo install — `cargo install`
+      # construit dans $TMPDIR/cargo-installXXX et /tmp de WSL est un tmpfs de
+      # 23 Go saturé quand 4 legs installent en parallèle ("failed to compile
+      # cargo-mutants", dep-info illisible). #413: le contexte `env` ne contient
+      # pas HOME -> TMPDIR passe par le shell + GITHUB_ENV.
+      # PAS de purge inline ici : un leg qui demarre supprimerait le tmp d'un
+      # autre leg actif (#353) — le timer systemd auris-mutants-purge s'en occupe.
+      - name: TMPDIR disque (cargo install + mutants)
+        run: |
+          mkdir -p "$HOME/auris-mutants-tmp"
+          echo "TMPDIR=$HOME/auris-mutants-tmp" >> "$GITHUB_ENV"
+          df -h /home | tail -1
       # #407: les 4 agents du pool auris-pc partagent le meme HOME WSL
       # ($HOME). dtolnay/rust-toolchain relance sh.rustup.rs a chaque leg
       # (le PATH du runner ne contient pas ~/.cargo/bin au moment du check) et
@@ -192,7 +204,15 @@ jobs:
               rustup component add rustfmt clippy --toolchain "$CHANNEL"
             fi
             if ! cargo-mutants --version 2>/dev/null | grep -q "cargo-mutants 27.1.0"; then
-              cargo install cargo-mutants --version 27.1.0 --locked
+              # #544: retry — sous charge, un spawn rustc transitoire fait
+              # échouer la compile de cargo-mutants sur un leg (#366), et les
+              # autres legs voyaient alors « no such command: mutants ».
+              for i in 1 2 3; do
+                cargo install cargo-mutants --version 27.1.0 --locked && break
+                echo "cargo install tentative $i echouee, retry dans 30 s (#544)"
+                sleep 30
+              done
+              cargo-mutants --version | grep -q "cargo-mutants 27.1.0"
             fi
           '
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
@@ -212,22 +232,8 @@ jobs:
       # setup-python n'a pas d'entrée pour Debian 13 (#163)
       - name: python3 système
         run: python3 --version
-      # /tmp de WSL est un tmpfs de 23 Go : 4 legs x ~20 Go de target debug le
-      # remplissent ("No space left on device"). TMPDIR sur le disque ext4 de la
-      # VM WSL (940 Go libres, bien plus rapide que /mnt/c en DrvFs).
-      # Le nettoyage ne touche que les repertoires de plus de 3 h : les 4 legs
-      # tournent en parallele, un rm -rf global supprimerait le target des autres.
-      - name: TMPDIR disque pour cargo-mutants
-        run: |
-          mkdir -p "$HOME/auris-mutants-tmp"
-          # #413: le contexte `env` ne contient pas HOME (variable OS) ->
-          # TMPDIR doit passer par le shell + GITHUB_ENV, pas ${{ env.HOME }}.
-          echo "TMPDIR=$HOME/auris-mutants-tmp" >> "$GITHUB_ENV"
-          # PAS de purge inline ici : un leg qui demarre supprimerait le tmp
-          # d'un autre leg actif (> 60/180 min, fuser non recursif) ->
-          # "does not exist, refusing to create it" (#353). Le nettoyage est
-          # fait par le timer systemd auris-mutants-purge, garde par pgrep.
-          df -h /home | tail -1
+      # #544: le TMPDIR disque est exporte plus haut, avant le step rustup
+      # (cargo install y construit aussi). /tmp de WSL = tmpfs 23 Go.
       - name: cargo mutants
         env:
           # rust-cache exporte CARGO_INCREMENTAL=0 : on force 1 au niveau step
@@ -293,21 +299,16 @@ jobs:
         with:
           pattern: mutants-report-scoped-*
           path: reports
+          # #544: v7 fusionne par defaut quand pattern est pose -> les
+          # outcomes.json des shards s'écraseraient dans reports/. Un dossier
+          # par artefact, scanne ensuite recursivement par mutants-ratchet.py.
+          merge-multiple: false
       - name: ratchet score de mutation (#258)
         run: |
           set -euo pipefail
-          ARGS=""
-          for d in reports/mutants-report-scoped-*/; do
-            [ -f "$d/outcomes.json" ] && ARGS="$ARGS --out $d"
-          done
-          if [ -z "$ARGS" ]; then
-            for d in reports/mutants-report-scoped-*/mutants.out/; do
-              [ -f "$d/outcomes.json" ] && ARGS="$ARGS --out $d"
-            done
-          fi
-          echo "ratchet sur:$ARGS"
           echo "### Mutation score ratchet (#258)" >> "$GITHUB_STEP_SUMMARY"
-          python3 tools/mutants-ratchet.py $ARGS | tee -a "$GITHUB_STEP_SUMMARY"
+          # #544: --out reports est scanne recursivement (3 layouts d'artefacts)
+          python3 tools/mutants-ratchet.py --out reports | tee -a "$GITHUB_STEP_SUMMARY"
 
   full:
     name: cargo-mutants (${{ matrix.crate }} ${{ matrix.shard }}/${{ matrix.shards }})
@@ -403,18 +404,9 @@ jobs:
         with:
           pattern: mutants-report-*
           path: reports
+          merge-multiple: false  # #544: un dossier par shard, cf. job ratchet
       - name: ratchet score de mutation (#258)
         run: |
           set -euo pipefail
-          ARGS=""
-          for d in reports/mutants-report-*/; do
-            [ -f "$d/outcomes.json" ] && ARGS="$ARGS --out $d"
-          done
-          if [ -z "$ARGS" ]; then
-            for d in reports/mutants-report-*/mutants.out/; do
-              [ -f "$d/outcomes.json" ] && ARGS="$ARGS --out $d"
-            done
-          fi
-          echo "ratchet sur:$ARGS"
           echo "### Mutation score ratchet, run complet (#258)" >> "$GITHUB_STEP_SUMMARY"
-          python3 tools/mutants-ratchet.py $ARGS --full | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 tools/mutants-ratchet.py --out reports --full | tee -a "$GITHUB_STEP_SUMMARY"
