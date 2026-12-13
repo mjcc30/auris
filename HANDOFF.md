@@ -1,4 +1,12 @@
 # HANDOFF.md — recovery after session loss
+## 2026-12-13 (nuit, v8) — #512 Tidal OAuth erreur 1005 -> PR !513 (`fix/sources/tidal-oauth-devapp-512`, 452e44d), kanban review
+
+- Diagnostic : client_id web Tidal `lXk5PGaISlQuYYxQ` n'accepte que des redirect URI sur domaines Tidal -> redirect IP LAN = erreur 1005. Client vivant (token -> invalid_grant, pas invalid_client). `login.tidal.com/api/oauth2/token` muré DataDome (403 server-side) ; `https://auth.tidal.com/v1/oauth2/token` répond JSON.
+- Option A retenue (app developer.tidal.com) : redirect loopback configurable (127.0.0.1/localhost, port en option) dans `SourceKind::Tidal` (oauth_redirect_host/oauth_port/oauth_scope) + `Loopback::bind_on_port` ; `DEFAULT_TIDAL_TOKEN_URL` -> auth.tidal.com/v1 ; docs fr/en SOURCES.md. Tests TDD red->green ; fmt/clippy/test workspace/mkdocs/lint-comments-en OK. Branche pushée, PR !513 ouverte (labels type/bug area/sources prio/p1), poll CI sur 452e44d en cours.
+- **Reste : mjcc30 enregistre une app Auris sur developer.tidal.com (PKCE, scopes r_usr w_usr w_sub, redirects http://127.0.0.1:<port>/callback + localhost) et fournit le client_id -> commit de suivi qui remplace DEFAULT_TIDAL_CLIENT_ID.**
+- !511 (Qobuz #510, ca2c700) : 49 runs, 0 echec, CI encore en cours au moment du handoff (19 success / 4 skipped / reste queued+in_progress). Merge = mjcc30 (gate UI). !509 (Tidal refresh #290, 37acb52) toujours en attente de merge mjcc30, CI green.
+- Astuce : `req(url, method, payload)` dans tmp/auris_api.py (URL d'abord) ; `create_pr` renvoie le numéro de PR (int).
+
 ## 2026-12-13 (nuit, v7) — #510 Qobuz parité play.qobuz.com en PR !511 (`feat/sources/qobuz-web-parity-510`, 8d7a2e4), kanban review
 
 - Issue #510 créée (type/feature, area/sources, prio/p1, réf #83/#25). Branche off main (ffcee4b), worktree `tmp/wt-510` (node_modules symlinké depuis wt-496).
