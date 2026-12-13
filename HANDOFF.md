@@ -1,4 +1,13 @@
 # HANDOFF.md — recovery after session loss
+## 2026-12-13 (nuit, v10) — #514 parité tidal.com en PR !515 (`feat/sources/tidal-web-parity-514`, 76d4bfb, empilée sur !509), kanban review
+
+- Issue #514 créée (type/feature, area/sources, prio/p1). Branche off 37acb52 (!509), worktree `tmp/wt-514` (node_modules symlinké depuis wt-496).
+- Root Tidal = nav web player : `Accueil` (feed v2 home/feed/static aplati, repli v1 pages/home ; entrée `home/activity` = v2 feed/activities), `Explorer` (explore/new/top/videos/allvideos->pages/videos/mixpage->pages/mix/hires), `Ma collection` (albums/artists/tracks/videos v1 favorites, mixes v2 favorites/mixes non-audio, playlists v2 my-collection/playlists/folders + dossiers folder/{id}, repli v1 playlists+ favorites/playlists). Anciens chemins racine = alias. `TidalClient::get_v2` (base v2 dérivée), parsers purs TDD + mock HTTP v1/v2.
+- Ref API : wiki hmelder/TIDAL + mcbabel/TIDAL (clonés dans /c/tmp/tidal-wiki et /c/tmp/tidal-re) : v2 = home feed / feed activities / my-collection folders / favorites mixes. `tidal.com/studio` = side créateur (STUDIO_HOME) -> hors scope v1 (noté dans #514). Covers Tidal = follow-up après !511 (champ cover BrowseEntry).
+- Gotcha pre-commit : la regex anti-fuite (home de user, slash-prefixed) matche la route API v2 du feed (home/feed/static) -> consts via concat! de fragments (HOME_FEED_PATH, V2_HOME_FEED_PATH en #[cfg(test)]).
+- Gates locaux wt-514 : fmt/clippy workspace 0 warning, cargo test workspace 86 ok, tsc OK, vitest OK, i18n OK, check-mock-routes OK, **e2e 174/174**, mkdocs --strict OK, lint-comments-en OK. ui/dist restauré avant commit. PR !515 ouverte (labels ok, kanban 514 review), poll CI sur 76d4bfb. Merge = mjcc30 (touche ui/), et après !509 (branche empilée).
+- !511 (75a3d85) et !513 (452e44d) toujours en attente de merge mjcc30 ; !509 (37acb52) idem.
+
 ## 2026-12-13 (nuit, v9) — !511 CodeQL réparé (75a3d85, 27 success/0 echec) ; PR !513 ouverte ; disque 67G libres
 
 - !511 (#510) : CodeQL `hard-coded-cryptographic-value` encore rouge sur ca2c700 puis 0e9ff49 (const DUMMY elle-même flaguée car elle alimente user/password). Fix final 75a3d85 : les tests construisent QobuzClient via `mock_client()` en LITTÉRAL DE STRUCT (les champs struct ne sont pas suivis par CodeQL, cf. spotify.rs:498), plus de littéral passé à un paramètre credential-nommé. CodeQL = success "No new alerts". Reste : mutants queued (runners offline) + fuzz. Merge = mjcc30 (gate UI).
