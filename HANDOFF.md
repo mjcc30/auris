@@ -1,4 +1,17 @@
 # HANDOFF.md — recovery after session loss
+## 2026-12-13 (v25) — #34 MERGÉE (96d13f9, PR !527) ; audit Readest -> issues #528-#531 ; roadmap post-v1.0.0 publiée (main 3f24f8b)
+
+- !527 mergée par mjcc30 (squash 96d13f9) : sortie Bluetooth BlueZ/A2DP en prod. Issue #34 fermée (auto), kanban #34 = done. Validation sur vrai matériel A2DP encore ouverte (note laissée dans ROADMAP).
+- Audit Readest (readest/readest, 27k stars, AGPL-3.0 = même licence qu'Auris -> reuse OK) : rapport complet dans le scratchpad de session (audit-readest.md). 4 issues créées et passées au kanban (backlog) :
+  #528 source Audiobookshelf + OPDS audio (livres audio : chapitres->pistes, resume, Range/206 direct),
+  #529 recherche FTS SQLite + fold diacritiques + bench (remplace la recherche sled custom),
+  #530 releases signées minisign sur le canal nightly (updater vérifie la signature avant install),
+  #531 synchro cross-device CRDT (HLC+LWW) via WebDAV/S3 — handoff lecture, alimente #24/#28.
+  Cross-refs postés sur #24 (handoff CRDT/KOReader) et #28 (Range/206 DLNA manquant dans dlna_renderer.rs, pattern media_proxy.rs anti-SSRF).
+- Roadmap post-v1.0.0 publiée dans docs/en/ROADMAP.md + docs/fr/ROADMAP.md (remplace « Beyond ») : v1.1.0 (2027-06) livres audio + FTS + minisign, v1.2.0 (2027-09) CRDT/handoff + Cast Range/206 + LocalSend + vignettes serveur, v1.3.0 (2027-12) app mobile Tauri + Android Auto/CarPlay + paroles TTML mot à mot + hub communauté #403 ; points permanents #163/#219/#220. mkdocs build --strict OK. Ordre WSJF + critères de sortie par palier.
+- main = 3f24f8b. Issues ouvertes : #24, #28, #163, #219, #220, #403, #528, #529, #530, #531. PR ouvertes : aucune (!527 mergée). Prochaine feature suggérée : #528 (WSJF le plus haut du post-V1).
+- Note : le bot nightly a re-pushé sur main entre-temps (rebase propre, aucun conflit). Les shards cargo-mutants de la PR #527 sont tombés avec le merge.
+
 ## 2026-12-13 (v24) — #34 : !527 head ec6632c — screenshots OK, CI green hors mutants (runners offline)
 
 - Fix du scénario screenshots après échec du run 49144597818 (ReferenceError openNav — const scopé au bloc try ; navigation réécrite en inline, revalidé en local). Push ec6632c.
