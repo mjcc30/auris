@@ -150,7 +150,7 @@ Shipped in this beta:
 
 Remaining open backlog (milestone v0.9.0): **#24 Spotify Connect** and
 **#25 Tidal & Qobuz** (code delivered, validation with a real account required),
-**#28 Cast** (Chromecast/AirPlay), **#34 Bluetooth output** done (hardware A2DP requis pour la validation réelle),
+**#28 Cast** (Chromecast/AirPlay), **#34 Bluetooth output** delivered (`96d13f9` — real A2DP hardware validation still open),
 **#83 Qobuz editorial** (blocked on #25), **#88 YT Music plugin**.
 See the chronological history at the top of this page for what has already shipped.
 
@@ -174,7 +174,7 @@ license-compatible with attribution; see issues #528-#531), the open backlog
 - **Signed releases (minisign) on the nightly channel** (#530): the updater
   verifies the signature before installing; sha256 pins stay as defense in
   depth (port of `src-tauri/src/nightly_update.rs`).
-- Bluetooth output #34 (PR !527) merges first — already in review.
+- Bluetooth output #34 merged (`96d13f9`, PR !527).
 
 *Exit: an audiobook from a self-hosted Audiobookshelf server plays chapter by
 chapter with resume; search < 100 ms over 100k tracks, accent-insensitive;
