@@ -691,6 +691,25 @@
   "Le jeton Tidal a expiré — reconnectez-vous par redirection OAuth": "The Tidal token has expired — sign in again via OAuth redirect",
   "Albums du moment": "Albums of the moment",
   "Sélections de la rédaction": "Editor's picks",
-  "Magazine — À la une": "Magazine — Featured"
-
+  "Magazine — À la une": "Magazine — Featured",
+  "Bluetooth": "Bluetooth",
+  "Sortie Bluetooth": "Bluetooth output",
+  "Reconnexion automatique": "Auto reconnect",
+  "Périphérique préféré": "Preferred device",
+  "État": "Status",
+  "Indisponible": "Unavailable",
+  "Adaptateur allumé": "Adapter on",
+  "Adaptateur éteint": "Adapter off",
+  "Rechercher des appareils": "Search for devices",
+  "Arrêter le scan": "Stop scan",
+  "Appareils détectés": "Devices found",
+  "Appareils connus": "Known devices",
+  "Fiable": "Trusted",
+  "Déconnecter": "Disconnect",
+  "Confiance": "Trust",
+  "Retirer la confiance": "Remove trust",
+  "Oublier": "Forget",
+  "Appairer": "Pair",
+  "Utiliser comme sortie": "Use as output",
+  "Sorties Bluetooth": "Bluetooth outputs"
 }

@@ -101,7 +101,7 @@ from any other source. `src://` URIs accept percent-encoding
 
 | Method | Route | Description |
 |---|---|---|
-| GET | `/api/audio/devices` | DACs detected on **all** audio hosts (WASAPI/ALSA/CoreAudio…), deduplicated: a DAC hot-plugged appears without restarting (capabilities, rates, `is_default`) |
+| GET | `/api/audio/devices` | DACs detected on **all** audio hosts (WASAPI/ALSA/CoreAudio…), deduplicated: a DAC hot-plugged appears without restarting (capabilities, rates, `is_default`, `is_bluetooth` #34) |
 | POST | `/api/audio/device` | `{name?}` selects the DAC — name validated against the real list (400 + list of names if unknown), switches playback to `local` mode and **persists** `audio_device` + `output_mode` in `config.toml` (`null` = OS default output) |
 | GET | `/api/system/info` | version, OS, uptime, counts |
 | GET | `/api/system/update` | last update check (`?refresh=true` forces a fresh GitHub check, #402) |
@@ -127,7 +127,9 @@ gapless, resampling, `dsd_mode`, `sleep_timer` in minutes (one-shot, null = off)
 `home` (`quick_actions`: up to 3 pinned home quick actions, encoded
 `source:<id>` / `radio:<id>` / `folder:<src-uri>`),
 `system` (`device_name`, `timezone`), `network` (`hostname`),
-`sources` (`metadata_discovery`). `PlayerState` also exposes `max_volume` and
+`sources` (`metadata_discovery`),
+`bluetooth` (`enabled`, `auto_connect` of trusted devices at startup,
+`preferred`: MAC `AA:BB:CC:DD:EE:FF` or name fragment, #34). `PlayerState` also exposes `max_volume` and
 `volume_mode` so the UI hides the volume in bit-perfect mode.
 
 | Method | Route | Description |
@@ -139,6 +141,26 @@ playback pauses (one-shot); at wake time, playback resumes
 (paused → resume, stopped → replay the queue). Both send an `alarm` WS event.
 The equalizer is applied in the audio callback (RBJ biquads, before the volume gain),
 on the local DAC as in "Play here", and hot-updates without a glitch.
+
+## Bluetooth output (#34)
+
+Device management goes through BlueZ `bluetoothctl` on Linux (binary
+overridable via `AURIS_BLUETOOTHCTL_BIN`); on Windows, pairing is done in the
+OS settings and connected Bluetooth devices appear as regular WASAPI outputs
+(`is_bluetooth` in `/api/audio/devices`). The audio itself flows through the
+system sound server: a connected A2DP device is a cpal device named
+`bluez_output.<MAC>.a2dp_sink` (Linux) or a WASAPI endpoint (Windows).
+
+| Method | Route | Description |
+|---|---|---|
+| GET | `/api/bluetooth/status` | `{available, version, management, os, adapter_on, scanning, devices, found, bt_outputs, log, error}` — `devices` = paired devices (BlueZ `info`: paired/trusted/connected/A2DP), `found` = last scan, `bt_outputs` = BT audio outputs currently visible to cpal |
+| POST | `/api/bluetooth/scan` | `{"on": bool}` — one-shot scan (~8 s window on), returns the fresh status with `found` |
+| POST | `/api/bluetooth/pair` | `{"mac": "AA:BB:CC:DD:EE:FF"}` (400 if the MAC is malformed) |
+| POST | `/api/bluetooth/connect` | `{"mac": …}` — A2DP connection |
+| POST | `/api/bluetooth/disconnect` | `{"mac": …}` |
+| POST | `/api/bluetooth/trust` | `{"mac": …, "trusted": bool}` — trusted devices are reconnected at startup when `bluetooth.auto_connect` |
+| POST | `/api/bluetooth/remove` | `{"mac": …}` — forget the device |
+| POST | `/api/bluetooth/output` | `{"mac": …}` — maps the MAC to the matching audio output (`bluez_output.<MAC>.a2dp_sink` on Linux, WASAPI endpoint matched by name on Windows), selects it on the engine and persists it exactly like `POST /api/audio/device` (400 if no BT output matches) |
 
 ## "Play here" (browser output)
 

@@ -30,6 +30,7 @@ fn fake_device(name: &str, is_default: bool) -> AudioDeviceInfo {
         supports_i24: false,
         supports_f32: true,
         max_channels: 2,
+        is_bluetooth: auris_core::looks_like_bluetooth(name),
     }
 }
 

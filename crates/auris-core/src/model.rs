@@ -938,11 +938,71 @@ pub struct AudioDeviceInfo {
     pub supports_i24: bool,
     pub supports_f32: bool,
     pub max_channels: u16,
+    /// Bluetooth output (A2DP sink) — #34. Old persisted JSON without the
+    /// field deserializes to `false`.
+    #[serde(default)]
+    pub is_bluetooth: bool,
+}
+
+/// Heuristic detection of a Bluetooth audio output from its device name — #34.
+/// Deterministic on Linux (PulseAudio/PipeWire expose `bluez_output.<MAC>`
+/// sinks); on Windows, WASAPI endpoint names carry the model suffix (`8BT`),
+/// `Bluetooth`, `Hands-Free AG Audio`, …
+pub fn looks_like_bluetooth(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    if n.contains("bluez_output")
+        || n.contains("bluetooth")
+        || n.contains("ag audio")
+        || n.contains("hands-free")
+    {
+        return true;
+    }
+    // Model suffix like "8BT": a token ending in "bt" preceded by a digit.
+    n.split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|tok| match tok.strip_suffix("bt") {
+            Some(rest) => {
+                !rest.is_empty() && rest.chars().last().is_some_and(|c| c.is_ascii_digit())
+            }
+            None => false,
+        })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn looks_like_bluetooth_34() {
+        // Linux/PulseAudio-PipeWire : nom deterministe
+        assert!(looks_like_bluetooth(
+            "bluez_output.58_4C_9A_01_02_03.a2dp_sink"
+        ));
+        // Windows WASAPI : suffixe de modele, marqueurs BT
+        assert!(looks_like_bluetooth("Eris Sub 8BT"));
+        assert!(looks_like_bluetooth("Eris Sub 8BT Stereo"));
+        assert!(looks_like_bluetooth("WH-1000XM4 Hands-Free AG Audio"));
+        assert!(looks_like_bluetooth("MacBook Pro Speakers (Bluetooth)"));
+        // DAC classique : non
+        assert!(!looks_like_bluetooth("USB DAC"));
+        assert!(!looks_like_bluetooth("Subwoofer"));
+        assert!(!looks_like_bluetooth("HDMI Output"));
+        assert!(!looks_like_bluetooth("debt collector"));
+    }
+
+    #[test]
+    fn audio_device_info_is_bluetooth_serde_34() {
+        // JSON historique (sans le champ) -> false, pas d'erreur
+        let old = r#"{"name":"USB DAC","is_default":true,"sample_rates":[44100],"supports_i24":false,"supports_f32":true,"max_channels":2}"#;
+        let d: AudioDeviceInfo = serde_json::from_str(old).unwrap();
+        assert!(!d.is_bluetooth);
+        // aller-retour conserve le flag
+        let mut d2 = d.clone();
+        d2.is_bluetooth = true;
+        let j = serde_json::to_string(&d2).unwrap();
+        assert!(j.contains("\"is_bluetooth\":true"));
+        let back: AudioDeviceInfo = serde_json::from_str(&j).unwrap();
+        assert!(back.is_bluetooth);
+    }
 
     fn kind_of(extra: serde_json::Value) -> SourceKind {
         let mut v = serde_json::json!({"id": "x", "name": "n", "enabled": true});

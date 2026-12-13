@@ -275,6 +275,7 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
         health: Arc::new(auris_web::source_health::HealthHub::new(&data_dir)),
         flow: Arc::new(std::sync::Mutex::new(None)),
         spotify: auris_web::spotify::SpotHub::new(),
+        bt: auris_web::bluetooth::BluetoothHub::new(),
         oauth: auris_web::oauth::OAuthHub::new(),
         extract: std::sync::Arc::new(auris_web::extract::ExtractHub::default()),
         sessions: Arc::new(RwLock::new(std::collections::HashMap::new())),
@@ -293,6 +294,19 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
                 tracing::warn!("Spotify Connect: démarrage auto impossible: {e}");
             }
         });
+    }
+
+    // Bluetooth output: auto-connect trusted devices if enabled (#34, Linux/BlueZ)
+    {
+        let bt_cfg = state.settings.read().unwrap().bluetooth.clone();
+        if bt_cfg.enabled && bt_cfg.auto_connect {
+            let st = state.clone();
+            tokio::spawn(async move {
+                if let Err(e) = st.bt.auto_connect(&st).await {
+                    tracing::warn!("Bluetooth auto-connect impossible: {e}");
+                }
+            });
+        }
     }
 
     // Periodic source health probe (#117): every 30 min, only

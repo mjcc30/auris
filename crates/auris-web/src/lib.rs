@@ -37,6 +37,7 @@ use auris_updater::Updater;
 mod artistinfo;
 mod artwork;
 mod auth;
+pub mod bluetooth;
 mod camilla;
 mod discord;
 mod dlna_renderer;
@@ -151,6 +152,8 @@ pub struct AppState {
     pub flow: Arc<flow::FlowHub>,
     /// Spotify Connect via librespot (#24).
     pub spotify: Arc<spotify::SpotHub>,
+    /// Bluetooth output (BlueZ bluetoothctl on Linux) — #34.
+    pub bt: Arc<bluetooth::BluetoothHub>,
     /// Pending OAuth redirect flows for account-based sources (#290/#289).
     pub oauth: Arc<oauth::OAuthHub>,
     /// ZIP archive extraction progress (#152).
@@ -203,6 +206,7 @@ impl AppState {
             health: Arc::new(source_health::HealthHub::new(&data_dir)),
             flow: Arc::new(Mutex::new(None)),
             spotify: spotify::SpotHub::new(),
+            bt: bluetooth::BluetoothHub::new(),
             oauth: oauth::OAuthHub::new(),
             extract: Arc::new(extract::ExtractHub::default()),
             sessions: Arc::new(RwLock::new(HashMap::new())),
@@ -624,6 +628,18 @@ pub fn router(state: AppState) -> Router {
         .route("/api/spotify/start", post(spotify::post_start))
         .route("/api/spotify/stop", post(spotify::post_stop))
         .route("/api/spotify/event", post(spotify::post_event))
+        // Bluetooth output (BlueZ) — #34
+        .route("/api/bluetooth/status", get(bluetooth::get_status))
+        .route("/api/bluetooth/scan", post(bluetooth::post_scan))
+        .route("/api/bluetooth/pair", post(bluetooth::post_pair))
+        .route("/api/bluetooth/connect", post(bluetooth::post_connect))
+        .route(
+            "/api/bluetooth/disconnect",
+            post(bluetooth::post_disconnect),
+        )
+        .route("/api/bluetooth/trust", post(bluetooth::post_trust))
+        .route("/api/bluetooth/remove", post(bluetooth::post_remove))
+        .route("/api/bluetooth/output", post(bluetooth::post_output))
         .route("/api/radios/{id}", delete(radios::delete_radio))
         .route("/api/radios/{id}/play", post(radios::post_radio_play))
         // radio recording "old-school style" (#101)
