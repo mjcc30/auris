@@ -770,7 +770,8 @@ async function handleApi(req, res, url) {
   if (req.method === "POST" && path.startsWith("/api/sources/") && path.endsWith("/oauth/start")) {
     const id = decodeURIComponent(path.split("/")[3]);
     mockOauth.add(id);
-    return send(200, { authorize_url: `https://login.tidal.com/authorize?client_id=mock&redirect_uri=${encodeURIComponent("http://127.0.0.1:4242/callback")}&response_type=code`, redirect_uri: "http://127.0.0.1:4242/callback", port: 4242 });
+    // #507 : clés camelCase comme le vrai backend (StartResponse serde camelCase) — le snake_case masquait le bug about:blank
+    return send(200, { authorizeUrl: `https://login.tidal.com/authorize?client_id=mock&redirect_uri=${encodeURIComponent("http://127.0.0.1:4242/callback")}&response_type=code`, redirectUri: "http://127.0.0.1:4242/callback", port: 4242 });
   }
   if (req.method === "GET" && path.startsWith("/api/sources/") && path.endsWith("/oauth/status")) {
     const id = decodeURIComponent(path.split("/")[3]);

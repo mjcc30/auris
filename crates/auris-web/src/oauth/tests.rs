@@ -53,3 +53,21 @@ fn provider_rejects_non_oauth_source() {
     };
     assert!(provider_for(&src).is_err());
 }
+
+// #507 — contract lock: the UI reads `authorizeUrl` / `redirectUri` (camelCase,
+// see ui/src/api.ts oauthStart). A snake_case regression here made « Connecter »
+// open about:blank (window.open(undefined)) against the real backend.
+#[test]
+fn start_response_json_keys_are_camel_case() {
+    let r = StartResponse {
+        authorize_url: "https://login.tidal.com/authorize?x=1".into(),
+        redirect_uri: "http://192.0.2.10:4242/callback".into(),
+        port: 4242,
+    };
+    let v = serde_json::to_value(&r).unwrap();
+    assert_eq!(v["authorizeUrl"], "https://login.tidal.com/authorize?x=1");
+    assert_eq!(v["redirectUri"], "http://192.0.2.10:4242/callback");
+    assert_eq!(v["port"], 4242);
+    assert!(v.get("authorize_url").is_none(), "snake_case leaked: {v}");
+    assert!(v.get("redirect_uri").is_none(), "snake_case leaked: {v}");
+}

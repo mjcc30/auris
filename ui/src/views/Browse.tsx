@@ -4,7 +4,7 @@ import { ContextMenu } from "../components/ContextMenu";
 import { t } from "../i18n";
 import { fmtFormat } from "../player";
 import { dotClassOf } from "../sourcehealth";
-import { breadcrumbCrumbs, crumbDepth } from "../breadcrumb";
+import { breadcrumbCrumbs, crumbDepth, pushCrumbSeg } from "../breadcrumb";
 import { allSourcesEntries, archiveItemId, groupRootEntries, isRecordingUri, isScannableKind, kindIconName, kindLabel, sourceCardSub, sourceIdFromUri } from "../sources";
 import { useEffect, useState } from "react";
 
@@ -94,7 +94,8 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
   // Un clic simple ouvre un dossier ou lance un fichier audio (plus de double clic).
   const openEntry = (e: BrowseEntry) => {
     if (allRoot) { const sid = sourceIdFromUri(e.uri); if (sid) onPickSource(sid); return; }
-    if (e.is_dir) setPath([...path, { name: e.name, uri: e.uri }]);
+    // #507 : setPath fonctionnel + dédup par uri — recliquer une card pendant le chargement n'empile plus le fil d'Ariane
+    if (e.is_dir) setPath((p) => pushCrumbSeg(p, { name: e.name, uri: e.uri }));
     else if (e.is_audio) playUri(e.uri, e.name);
   };
 

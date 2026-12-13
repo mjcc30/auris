@@ -457,3 +457,41 @@ test.describe("Parcourir — tuiles proportionnées et survol subtil (#469)", ()
     }).not.toBe(bgBefore);
   });
 });
+
+// #507 — recliquer une card dont l'uri est déjà dans le chemin ne doit pas
+// empiler le segment dans le fil d'Ariane (… › Pistes › Pistes › Pistes).
+// Repro fidèle : une source dégradée renvoie la même racine pour tout chemin,
+// donc la card cliquée reste affichée après être entrée.
+test.describe("Parcourir — anti-doublon du fil d'Ariane (#507)", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.request.post("/api/__test/reset");
+    await page.request.post("/api/__test/mock-sources", { data: { sources: SOURCES, health: HEALTH } });
+    await page.goto("/");
+    await page.locator(".nav-item", { hasText: "Parcourir" }).click();
+    await page.waitForSelector(".content .grid .card");
+  });
+
+  test("deux clics sur une card dont l'uri est déjà dans le chemin = un seul crumb", async ({ page }) => {
+    // listing de src://mock-nas/flac/ = un dossier « flac » qui pointe sur lui-même
+    // context.route : le SW du PWA contourne page.route
+    await page.context().route("**/api/browse*", async (route) => {
+      const u = new URL(route.request().url());
+      // ne pas intercepter /api/browse/cover (même préfixe) : laisser passer
+      if (u.pathname === "/api/browse" && (u.searchParams.get("uri") ?? "") === "src://mock-nas/flac/") {
+        return route.fulfill({ contentType: "application/json", body: JSON.stringify([
+          { name: "flac", uri: "src://mock-nas/flac/", is_dir: true, size: null, format: null, is_audio: false },
+        ]) });
+      }
+      return route.continue();
+    });
+    await page.locator(".content .grid .card", { hasText: "NAS — FLAC" }).click();
+    await expect(page.locator(".crumb .crumb-btn", { hasText: "NAS — FLAC" })).toHaveCount(1);
+    const flac = page.locator(".content .grid .card", { hasText: "flac" });
+    await flac.click(); // entre dans src://mock-nas/flac/
+    await expect(page.locator(".crumb .crumb-btn:text-is('flac')")).toHaveCount(1);
+    // dispatchEvent : attend l'attachment, pas la stabilité (la card est ré-attachée à chaque refetch)
+    await flac.dispatchEvent("click"); // la card « flac » est toujours listée : le clic est ignoré
+    await expect(page.locator(".crumb .crumb-btn")).toHaveCount(3); // home + source + flac
+    await expect(page.locator(".crumb .crumb-btn:text-is('flac')")).toHaveCount(1);
+  });
+});

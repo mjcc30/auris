@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { breadcrumbCrumbs, crumbDepth } from "./breadcrumb";
+import { breadcrumbCrumbs, crumbDepth, pushCrumbSeg } from "./breadcrumb";
 
 describe("breadcrumbCrumbs (#317)", () => {
   it("racine toutes-sources : un seul crumb actif, icône home seule (#475 : iconOnly)", () => {
@@ -84,5 +84,28 @@ describe("crumbDepth", () => {
     expect(crumbDepth("seg-2", 3)).toBe(3);
     expect(crumbDepth("seg-9", 3)).toBe(3);
     expect(crumbDepth("inconnu", 3)).toBe(0);
+  });
+});
+
+describe("pushCrumbSeg (#507)", () => {
+  it("ajoute un segment normal", () => {
+    const p = [{ name: "Albums", uri: "src://t/album/" }];
+    expect(pushCrumbSeg(p, { name: "Pistes", uri: "src://t/playlist/" })).toEqual([
+      { name: "Albums", uri: "src://t/album/" },
+      { name: "Pistes", uri: "src://t/playlist/" },
+    ]);
+  });
+
+  it("ignore un segment dont l'uri est déjà dans le chemin (clics répétés sur la même card)", () => {
+    const p = [{ name: "Pistes", uri: "src://t/playlist/" }];
+    expect(pushCrumbSeg(p, { name: "Pistes", uri: "src://t/playlist/" })).toBe(p);
+  });
+
+  it("ignore aussi un uri déjà présent plus haut dans le chemin (liste périmée pendant le chargement)", () => {
+    const p = [
+      { name: "Favoris", uri: "src://t/fav/" },
+      { name: "Pistes", uri: "src://t/playlist/" },
+    ];
+    expect(pushCrumbSeg(p, { name: "Favoris", uri: "src://t/fav/" })).toBe(p);
   });
 });

@@ -45,8 +45,8 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
     try {
       const r = await api.oauthStart(id);
       // no "noopener": with it window.open always returns null and we could not tell a blocked popup from a successful one (#290)
-      const popup = window.open(r.authorize_url, "_blank");
-      if (!popup) setOauthModal({ url: r.authorize_url, redirect: r.redirect_uri });
+      const popup = window.open(r.authorizeUrl, "_blank"); // #507 : camelCase (contrat backend)
+      if (!popup) setOauthModal({ url: r.authorizeUrl, redirect: r.redirectUri });
       say(t("Connexion Tidal — validez dans l'onglet ouvert"));
       for (let i = 0; i < 30; i++) {
         await new Promise((res) => setTimeout(res, 2000));

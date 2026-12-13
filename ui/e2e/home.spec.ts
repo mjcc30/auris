@@ -74,3 +74,42 @@ test.describe("Accueil — rangée « Vos sources » (#172)", () => {
     }
   });
 });
+
+// #507 — survol d'une carte artiste sur l'Accueil : liseré doré (--accent) sur le
+// rond, comme dans Bibliothèque (.artist-card:hover .artist-cover).
+test.describe("Accueil — survol carte artiste (#507)", () => {
+
+  test.beforeEach(async ({ page }) => {
+    await page.request.post("/api/__test/reset");
+    await page.request.post("/api/__test/mock-sources", { data: { sources: SOURCES, health: HEALTH } });
+    // context.route : le SW du PWA contourne page.route
+    await page.context().route("**/api/library/artists", (route) =>
+      route.fulfill({ contentType: "application/json", body: JSON.stringify([{ id: "a1", name: "2Pac", album_count: 1, cover_track_id: null }]) }));
+    await page.goto("/");
+  });
+
+  test("le survol affiche le liseré accent sur le rond, sans fond ni zoom", async ({ page }) => {
+
+    const rail = page.locator(".rail-sec", { has: page.locator("h2", { hasText: /^Artistes$/ }) });
+    const card = rail.locator(".card.round").first();
+    await expect(card).toBeVisible();
+    const cover = card.locator(".cover");
+
+    const accentRgb = await page.evaluate(() => {
+      const hex = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim();
+      const n = parseInt(hex.slice(1), 16);
+      return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`;
+    });
+
+    await card.hover();
+    // poll : la transition border-color est en cours juste après le survol
+    await expect.poll(
+      async () => cover.evaluate((el) => getComputedStyle(el).borderColor),
+      { message: "liseré --accent sur le rond au survol" },
+    ).toBe(accentRgb);
+    await expect.poll(
+      async () => card.evaluate((el) => getComputedStyle(el).backgroundColor),
+      { message: "pas de fond au survol (comme Bibliothèque)" },
+    ).toBe("rgba(0, 0, 0, 0)");
+  });
+});
