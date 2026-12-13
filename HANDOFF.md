@@ -1,4 +1,14 @@
-# HANDOFF.md — recovery after session loss
+# HANDOFF.md — recovery after session loss
+
+## 2026-12-13 (nuit, v2) — PR !508 prete : head `bc1e0d2` (rebase sur main `14af41b`), 26 success / 4 skipped / 0 echec, mutants en queue (runners offline)
+
+- **PR !508** (`fix/ui/post503-hover-oauth-breadcrumb-507`) : 2 commits — `b6afa88` (3 bugs #507) + `bc1e0d2` (coeur favori artiste inline dans le sous-titre, plus de surimpression cover). Body a jour avec captures `pr-507/{before,after}` (push pr-screenshots `b878501` + `0c82cef`). Kanban 507 = review. **Merge = mjcc30** (gate visuel UI).
+- **Re-pin nix** : job `nix (build du paquet)` en hash mismatch FOD (artefact nightly re-uploadé) sur la PR ET sur main. Fix canonique : `python3 packaging/nix/update-nix.py nightly` (réécrit flake.nix en CRLF → renormalisé LF, diff = 3 sha256), commit main `14af41b`. CI main 14af41b = success ; branche PR rebasée dessus → nix vert côté PR.
+- **CI !508 head bc1e0d2** : 26 success, 4 skipped, 0 failure, fuzz en cours ; **16 shards cargo-mutants queued** car runners self-hosted `auris-pc-1..4` **offline** (seul mjcc30 peut les rallumer). Gate merge : attendre les runners OU merge manuel mjcc30 (exception). release.yml/mirror.yml failed sur push = bruit connu (hors check-runs PR).
+- Gates locaux branche : clippy 0 warning, cargo test --workspace 86 ok, tsc OK, vitest 214 passed, e2e **169 passed**, i18n OK, mock-routes OK.
+- Suite : merge !508 (mjcc30) → puis **#290 (tidal first)** : refresh token + sections Explore/Nouveautés/Top/Vidéos/Hi-Res dans `crates/auris-sources/src/tidal.rs`, validation compte réel sur RPi par mjcc30.
+- Session Volumio connectée, Nova intact.
+
 
 ## 2026-12-13 (nuit) — #507 en PR !508 (`fix/ui/post503-hover-oauth-breadcrumb-507`, 77ef7ad) : 3 bugs post-!503, kanban review
 
