@@ -115,9 +115,17 @@ read-only — and a plain www.jamendo.com listener account is **not enough**.
    stream to the "Downloads" folder of a local source, playable offline).
 
 ### Qobuz / Tidal (personal accounts)
-**Qobuz** (email + password + quality) and **Tidal** (**Connect** button:
-OAuth 2.0 + PKCE redirect flow over a loopback listener, session stored
-locally only — #290, #512) tabs — see #25.
+**Qobuz** (email + password + quality, or session token pasted via
+"Connect" — #289) and **Tidal** (quality only) tabs — see #25/#290.
+**Tidal** connects via **OAuth redirect** (the "Connect" button on the source
+card, like Volumio): no credentials or token are ever typed into Auris; the
+tokens are stored locally only (0600 file) and renewed automatically (refresh
+token) — if the session expires, the card shows "Session expired" and the
+button becomes "Reconnect". The Tidal source root lists the editorial
+sections (Explore, New, Top, Videos, Hi-Res), Favorites and My playlists.
+Quality: Low (AAC 64) / High (AAC 320) / Lossless (FLAC 16/44.1) / Hi-Res
+(24-bit FLAC, MQA) / "Best available" (Dolby Atmos included when the track
+has one).
 
 Optional `tidal` source fields (config.toml): `client_id`, `auth_base`,
 `token_url` (default `https://auth.tidal.com/v1/oauth2/token`),

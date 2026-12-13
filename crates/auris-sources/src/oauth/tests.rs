@@ -152,6 +152,128 @@ async fn mock_token_server(
     (port, h)
 }
 
+#[test]
+fn refresh_form_fields() {
+    let f = refresh_form("CID", "RT");
+    let m: std::collections::HashMap<_, _> = f.iter().cloned().collect();
+    assert_eq!(m["grant_type"], "refresh_token");
+    assert_eq!(m["client_id"], "CID");
+    assert_eq!(m["refresh_token"], "RT");
+    assert!(!m.contains_key("code"));
+    assert!(!m.contains_key("code_verifier"));
+}
+
+#[test]
+fn merged_refresh_keeps_old_token_when_provider_omits_it() {
+    // RFC 6749 §6: if the refresh response has no refresh_token, the old one stays valid.
+    let old = OAuthTokens {
+        access_token: "AT1".into(),
+        refresh_token: Some("RT1".into()),
+        token_type: "Bearer".into(),
+        expires_in: Some(3600),
+        scope: None,
+        obtained_at: 1000,
+        qobuz_user_auth_token: None,
+        qobuz_app_id: None,
+        qobuz_app_secret: None,
+    };
+    let fresh = OAuthTokens {
+        access_token: "AT2".into(),
+        refresh_token: None,
+        token_type: "Bearer".into(),
+        expires_in: Some(3600),
+        scope: None,
+        obtained_at: 2000,
+        qobuz_user_auth_token: None,
+        qobuz_app_id: None,
+        qobuz_app_secret: None,
+    };
+    let merged = fresh.merged_with_refresh(&old);
+    assert_eq!(merged.access_token, "AT2");
+    assert_eq!(merged.refresh_token.as_deref(), Some("RT1"));
+    // a new refresh_token, when sent, replaces the old one
+    let fresh2 = OAuthTokens {
+        refresh_token: Some("RT2".into()),
+        ..fresh.clone()
+    };
+    assert_eq!(
+        fresh2.merged_with_refresh(&old).refresh_token.as_deref(),
+        Some("RT2")
+    );
+}
+
+/// Minimal blocking HTTP server on a std thread: answers `POST /token` with a
+/// refresh response (no refresh_token inside) and counts calls.
+fn mock_refresh_server(
+    expected_substr: &'static str,
+) -> (u16, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let calls2 = calls.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut buf = vec![0u8; 16384];
+            let n = stream.read(&mut buf).unwrap();
+            let req = String::from_utf8_lossy(&buf[..n]).to_string();
+            calls2.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            assert!(req.contains(expected_substr), "{req}");
+            let body = r#"{"access_token":"AT-NEW","token_type":"Bearer","expires_in":3600}"#;
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            stream.write_all(resp.as_bytes()).unwrap();
+        }
+    });
+    (port, calls)
+}
+
+#[test]
+fn exchange_refresh_blocking_against_mock() {
+    let (port, calls) = mock_refresh_server("grant_type=refresh_token");
+    let client = reqwest::blocking::Client::new();
+    let tokens = exchange_refresh_blocking(
+        &client,
+        &format!("http://127.0.0.1:{port}/token"),
+        "CID",
+        "RT-OLD",
+    )
+    .unwrap();
+    assert_eq!(tokens.access_token, "AT-NEW");
+    assert_eq!(tokens.refresh_token, None); // provider omitted it: caller merges
+    assert!(tokens.obtained_at > 0);
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
+#[test]
+fn exchange_code_blocking_rejects_http_error() {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut buf = vec![0u8; 16384];
+        let _ = stream.read(&mut buf).unwrap();
+        let body = r#"{"error":"invalid_grant"}"#;
+        let resp = format!(
+            "HTTP/1.1 400 Bad Request\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+            body.len(),
+            body
+        );
+        stream.write_all(resp.as_bytes()).unwrap();
+    });
+    let client = reqwest::blocking::Client::new();
+    let form = refresh_form("CID", "RT-DEAD");
+    let err = exchange_code_blocking(&client, &format!("http://127.0.0.1:{port}/token"), &form)
+        .unwrap_err();
+    assert!(err.to_string().contains("400"), "{err}");
+    assert!(err.to_string().contains("invalid_grant"), "{err}");
+}
+
 #[tokio::test]
 async fn exchange_code_against_mock() {
     let (port, h) = mock_token_server("code_verifier=VER").await;

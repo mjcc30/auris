@@ -302,6 +302,34 @@ pub async fn save_token(
     })))
 }
 
+/// Status payload of `GET /api/sources/{id}/oauth/status` (#290): `expired`
+/// drives the « Reconnecter » button, `canRefresh` tells whether the backend
+/// can renew the token by itself (refresh_token grant).
+fn status_json(
+    session: Option<&flow::OAuthTokens>,
+    legacy_token: bool,
+    pending: bool,
+    now: u64,
+) -> serde_json::Value {
+    let (connected, expires_at, expired, can_refresh) = match (session, legacy_token) {
+        (Some(t), _) => (
+            true,
+            t.expires_at(),
+            Some(t.is_expired(now, 60)),
+            t.can_refresh(),
+        ),
+        (None, true) => (true, None, Some(false), false),
+        (None, false) => (false, None, None, false),
+    };
+    serde_json::json!({
+        "connected": connected,
+        "expiresAt": expires_at,
+        "expired": expired,
+        "canRefresh": can_refresh,
+        "pending": pending,
+    })
+}
+
 /// `GET /api/sources/{id}/oauth/status` — is a local session available?
 pub async fn oauth_status(
     State(s): State<AppState>,
@@ -321,20 +349,13 @@ pub async fn oauth_status(
     let session = flow::session_path(&s.data_dir, &id)
         .ok()
         .and_then(|p| flow::load_session(&p).ok());
-    let (connected, expires_at, expired) = match (&session, legacy_token) {
-        (Some(t), _) => {
-            let now = flow::now_epoch();
-            (true, t.expires_at(), Some(t.is_expired(now, 60)))
-        }
-        (None, true) => (true, None, Some(false)),
-        (None, false) => (false, None, None),
-    };
-    Json(serde_json::json!({
-        "connected": connected,
-        "expiresAt": expires_at,
-        "expired": expired,
-        "pending": s.oauth.pending.lock().unwrap().contains_key(&id),
-    }))
+    let pending = s.oauth.pending.lock().unwrap().contains_key(&id);
+    Json(status_json(
+        session.as_ref(),
+        legacy_token,
+        pending,
+        flow::now_epoch(),
+    ))
 }
 
 /// `POST /api/sources/{id}/oauth/logout` — deletes the local session.

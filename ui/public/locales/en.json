@@ -684,5 +684,8 @@
   "Auris v{latest} est disponible (version installée : v{current}).": "Auris v{latest} is available (installed version: v{current}).",
   "Télécharger et installer maintenant ?": "Download and install now?",
   "Télécharger et installer": "Download and install",
-  "Journal des modifications": "Changelog"
+  "Journal des modifications": "Changelog",
+  "Session expirée": "Session expired",
+  "Reconnecter": "Reconnect",
+  "Le jeton Tidal a expiré — reconnectez-vous par redirection OAuth": "The Tidal token has expired — sign in again via OAuth redirect"
 }

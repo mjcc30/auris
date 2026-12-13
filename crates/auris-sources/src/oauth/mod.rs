@@ -196,6 +196,24 @@ impl OAuthTokens {
             .map(|e| now + leeway >= e)
             .unwrap_or(false)
     }
+
+    /// True when a refresh_token is available (auto-renewal possible, #290).
+    pub fn can_refresh(&self) -> bool {
+        self.refresh_token
+            .as_ref()
+            .is_some_and(|t| !t.trim().is_empty())
+    }
+
+    /// Merges a refreshed token set with the previous session: when the
+    /// provider omits `refresh_token` in the answer, the previous one stays
+    /// valid (RFC 6749 §6) and is carried over.
+    pub fn merged_with_refresh(&self, old: &OAuthTokens) -> OAuthTokens {
+        let mut t = self.clone();
+        if t.refresh_token.is_none() {
+            t.refresh_token = old.refresh_token.clone();
+        }
+        t
+    }
 }
 
 /// Session file path for a source: `<data_dir>/oauth/<id>.json`.
@@ -369,6 +387,20 @@ pub fn token_form(
     ]
 }
 
+/// Parses a token-endpoint answer (shared by the async and blocking variants).
+fn parse_token_response(status: reqwest::StatusCode, body: &str) -> Result<OAuthTokens> {
+    if !status.is_success() {
+        return Err(AurisError::other(format!(
+            "oauth: échange refusé (HTTP {status}): {}",
+            body.chars().take(300).collect::<String>()
+        )));
+    }
+    let mut tokens: OAuthTokens = serde_json::from_str(body)
+        .map_err(|e| AurisError::other(format!("oauth: réponse token illisible: {e}")))?;
+    tokens.obtained_at = now_epoch();
+    Ok(tokens)
+}
+
 /// Exchanges an authorization code against the token endpoint.
 pub async fn exchange_code(
     client: &reqwest::Client,
@@ -387,16 +419,49 @@ pub async fn exchange_code(
         .text()
         .await
         .map_err(|e| AurisError::other(format!("oauth: lecture réponse token: {e}")))?;
-    if !status.is_success() {
-        return Err(AurisError::other(format!(
-            "oauth: échange du code refusé (HTTP {status}): {}",
-            body.chars().take(300).collect::<String>()
-        )));
-    }
-    let mut tokens: OAuthTokens = serde_json::from_str(&body)
-        .map_err(|e| AurisError::other(format!("oauth: réponse token illisible: {e}")))?;
-    tokens.obtained_at = now_epoch();
-    Ok(tokens)
+    parse_token_response(status, &body)
+}
+
+/// Blocking variant of `exchange_code` for the source backends, which run in
+/// `tokio::task::spawn_blocking` (#290 refresh flow).
+pub fn exchange_code_blocking(
+    client: &reqwest::blocking::Client,
+    token_url: &str,
+    form: &[(String, String)],
+) -> Result<OAuthTokens> {
+    let form: Vec<(&str, &str)> = form.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    let resp = client
+        .post(token_url)
+        .form(&form)
+        .send()
+        .map_err(|e| AurisError::other(format!("oauth: token endpoint: {e}")))?;
+    let status = resp.status();
+    let body = resp
+        .text()
+        .map_err(|e| AurisError::other(format!("oauth: lecture réponse token: {e}")))?;
+    parse_token_response(status, &body)
+}
+
+/// Form fields for the refresh_token grant (auto-renewal, #290).
+pub fn refresh_form(client_id: &str, refresh_token: &str) -> Vec<(String, String)> {
+    vec![
+        ("grant_type".into(), "refresh_token".into()),
+        ("client_id".into(), client_id.into()),
+        ("refresh_token".into(), refresh_token.into()),
+    ]
+}
+
+/// Blocking refresh_token exchange (#290): renews an expired access token
+/// without user interaction. The caller persists the result with
+/// `merged_with_refresh` so an omitted refresh_token keeps the old one.
+pub fn exchange_refresh_blocking(
+    client: &reqwest::blocking::Client,
+    token_url: &str,
+    client_id: &str,
+    refresh_token: &str,
+) -> Result<OAuthTokens> {
+    let form = refresh_form(client_id, refresh_token);
+    exchange_code_blocking(client, token_url, &form)
 }
 
 #[cfg(test)]
