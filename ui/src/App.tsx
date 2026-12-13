@@ -347,6 +347,19 @@ export default function App() {
     else browserAudio.current.stop();
   }, [state?.output_mode]);
 
+  // #536 (iOS Safari): débloque l'AudioContext dans le premier geste
+  // utilisateur, sinon start() (piloté par le WebSocket) le crée hors gesture
+  // et il reste "suspended" -> aucun son sur iPad.
+  useEffect(() => {
+    const unlock = () => browserAudio.current.unlock();
+    document.addEventListener("pointerdown", unlock);
+    document.addEventListener("keydown", unlock);
+    return () => {
+      document.removeEventListener("pointerdown", unlock);
+      document.removeEventListener("keydown", unlock);
+    };
+  }, []);
+
   // Indicateur hors-ligne (PWA #107) : le service worker sert le dernier état connu.
   const [online, setOnline] = useState(() => navigator.onLine);
   useEffect(() => {

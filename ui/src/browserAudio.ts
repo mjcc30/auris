@@ -32,6 +32,17 @@ export class BrowserAudio {
     return this.running;
   }
 
+  // #536 (iOS Safari): an AudioContext created outside a user gesture stays
+  // "suspended" and resume() only succeeds inside a gesture. The WS-driven
+  // start() below runs too late on iPad, so the /ws/audio stream stayed silent.
+  // Call unlock() from a pointerdown/keydown handler (App.tsx) so the context
+  // is already "running" when the first audio frames arrive.
+  unlock(): void {
+    if (isDemo()) return;
+    const ctx = this.ensureCtx();
+    if (ctx.state !== "running") void ctx.resume();
+  }
+
   start(): void {
     // #480 : preview démo sans backend -> pas de flux /ws/audio.
     if (this.ws || isDemo()) return;
