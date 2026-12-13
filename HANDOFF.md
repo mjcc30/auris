@@ -1,4 +1,6 @@
 # HANDOFF.md — recovery after session loss
+## 2026-12-13 (nuit, v5) — CI !509 head 37acb52c : run 49053760189 SUCCESS (14 success / 1 skipped, 0 echec : nix, commentaires EN, uxdx tous green). Mutation testing queued (runners offline, comme !508). mirror.yml/release.yml en echec 0 job sur chaque push = pre-existant (aussi sur beb64b2), hors gate PR. PR !509 ouvert, merge = mjcc30 (gate UI). Backlog suivant : #403 (hub communauté docs+UI).
+
 ## 2026-12-13 (nuit, v4) — CI !509 réparée : commentaires EN traduits (c403fc6 -> 37acb52 après rebase), re-pin nix nightly sur main (12f87e2, sha256 only), branche rebased + force-push ; poll CI en cours (/c/tmp/poll509.out). i18n 0.0 vu dans tables intermédiaires = fixtures des tests unitaires du scorer, entrée réelle 100.0 ok. Reste : merge !509 par mjcc30 (gate UI), validation compte Tidal réel (checklist dans le corps de !509).
 
 ## 2026-12-13 (soir) — #290 (Tidal) en PR !509 (`feat/sources/tidal-oauth-refresh-290`, aedb17b), kanban review
