@@ -1,4 +1,10 @@
 # HANDOFF.md — recovery after session loss
+## 2026-12-13 (v12) — !509 mergée (a2284ab) ; conflits de !515/!511/!513 résolus ; client_id dev Tidal intégré dans !513
+
+- !515 -> 2429b38 (merge origin/main, conflits pris côté branche = sur-ensemble de !509, diff vs 76d4bfb = HANDOFF + uxxd-history uniquement). !511 -> 1f3346c (conflits mock-server.mjs + en.json résolus en union Qobuz+Tidal ; i18n-audit OK, check-mock-routes 0 manquantes). !513 -> b89e581 : merge 6c83a49 (conflits docs SOURCES.md = union) + commit client_id `U2yAcvyFbz8Yl8ar` dans DEFAULT_TIDAL_CLIENT_ID (app developer.tidal.com, redirects loopback enregistrés, plus d'erreur 1005 ; identifiant public PKCE, pas un secret). Tests locaux auris-sources+auris-web : 406 ok, clippy 0 warn, lint-comments-en OK.
+- Les 3 PR sont mergeable=True, CI en cours (shards mutants toujours en file : runner self-hosted offline). Commentaire posté sur #513.
+- Ordre de merge conseillé : !513 ou !511 (indépendantes), puis !515 (elle embarque déjà le contenu de !509).
+
 ## 2026-12-13 (v11) — disque saturé : purge target wt-510/512/514 (~103 Go) -> 85% / 145 Go libres ; !509 mutants = flake infra, re-run en file
 
 - Run mutants 49053760264 (!509 @ 37acb52) : 6 shards en echec dur (step "cargo mutants", exit hors {0,2,3}) + 6 cancelled (runner offline 6h) = spawn rustc sous charge, 4 legs sur 1 hote WSL. `rerun-failed-jobs` accepte a 12:35Z : 12 shards re-queued, toujours en attente (runner offline a 13:02Z). Tous les autres checks de 37acb52 sont verts.
