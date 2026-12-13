@@ -1,4 +1,24 @@
 # HANDOFF.md — recovery after session loss
+## 2026-12-13 (v22) — #163 : !526 mergée (0d72b0a) — workflows reparsés, miroir green
+
+- Cause racine trouvée : `secrets.` est INTERDIT dans les `if:` de workflows GitHub
+  (422 « Unrecognized named-value: 'secrets' » au dispatch) -> mirror.yml:32 et
+  release.yml:415 ne parsaient plus, chaque run mourait en failure avec 0 job et
+  aucun log. Fix !526 : guard runtime via env: + test TDD tools/test_workflows_secrets_if.py
+  (scan de tous les workflows) ; jobs de release.yml guardés sur refs/tags/v* (un
+  dispatch sur branche lançait tout le packaging et rendait la PR rouge).
+- Preuves : dispatch API 422 -> 204 ; run miroir sur le push main du merge 0d72b0a =
+  SUCCESS (job skip propre, secret absent) ; PR !526 CI 30 runs 0 échec.
+- Côté GitLab (API publique) : miroir toujours à e699de19 (3 j de retard), schedules
+  en ci_quota_exceeded car le miroir exécute l'ancien .gitlab-ci.yml ; dès le 1er
+  push miroir réussi, la config post-!519 (schedule = synchro seule) s'applique.
+- RESTE owner-side (#163, documenté dans docs/en+fr/URGENCE.md checklist) :
+  1) PAT GitLab write_repository -> secret GitHub GITLAB_MIRROR_TOKEN ;
+  2) sur le projet miroir, déprotéger `main` OU autoriser le force-push
+     (allow_force_push=false actuellement, sinon le push --force = 403) ;
+  3) runner self-hosted optionnel (RUNNERS.md §2) ; 4) rejouer le drill URGENCE.md §0.
+- main = 0d72b0a. PR ouvertes : 0. Kanban #163 = in_progress (reste owner-side).
+
 ## 2026-12-13 (v21) — #522 !523 mergée (minimatch) ; #524 !525 mergée (docker manifest)
 
 - #522 : alertes Dependabot minimatch #18/#21 fermées par !523 (merge mjcc30, f9e4e9b) :
