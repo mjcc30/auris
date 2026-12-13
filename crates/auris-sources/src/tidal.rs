@@ -31,6 +31,17 @@ fn playback_quality(quality: &str) -> &'static str {
     }
 }
 
+/// `immersiveaudio=false` asks Tidal for the plain stereo stream: without it,
+/// playbackinfopostpaywall returns the Dolby Atmos stream at *every* quality
+/// for tracks that have one. Only "auto" (best available) keeps Atmos when
+/// available — #290.
+fn immersive_audio_param(quality: &str) -> Option<(&'static str, &'static str)> {
+    match quality.to_lowercase().as_str() {
+        "auto" | "" => None,
+        _ => Some(("immersiveaudio", "false")),
+    }
+}
+
 /// Approximate audio format according to the Tidal quality.
 fn format_for_quality(sound_quality: &str) -> AudioFormat {
     match sound_quality {
@@ -115,29 +126,59 @@ fn get_f64(v: &Value, key: &str) -> Option<f64> {
     v.get(key).and_then(|x| x.as_f64())
 }
 
+/// Uniform HTTP error for a Tidal API call.
+fn http_err(path: &str, status: reqwest::StatusCode, body: &Value) -> AurisError {
+    AurisError::other(format!(
+        "tidal {path} a échoué (HTTP {status}): {}",
+        body.get("userMessage")
+            .and_then(|m| m.as_str())
+            .or_else(|| body.get("message").and_then(|m| m.as_str()))
+            .unwrap_or("")
+    ))
+}
+
 /// Tidal track (possibly wrapped in `item`, e.g. playlists/albums).
 fn unwrap_item(t: &Value) -> &Value {
     t.get("item").filter(|i| i.is_object()).unwrap_or(t)
+}
+
+/// Refresh context of the OAuth session (#290): where the session file lives
+/// and which provider endpoints to call to renew an expired access token.
+#[derive(Clone)]
+struct RefreshCtx {
+    session_path: std::path::PathBuf,
+    client_id: String,
+    token_url: String,
 }
 
 /// Client HTTP Tidal (blocking).
 #[derive(Clone)]
 struct TidalClient {
     api_base: String,
-    token: String,
+    token: std::sync::Arc<std::sync::Mutex<String>>,
     session_id: String,
     quality: &'static str,
+    /// Raw quality setting, kept for `immersive_audio_param` (#290 Atmos).
+    quality_setting: String,
     user_id: std::sync::Arc<std::sync::Mutex<Option<String>>>,
+    /// Cached `/users/me` answer (user id + countryCode for /pages/*).
+    me: std::sync::Arc<std::sync::Mutex<Option<Value>>>,
+    /// Auto-renewal context (#290), present when the token comes from the
+    /// OAuth session file.
+    refresh: Option<RefreshCtx>,
 }
 
 impl TidalClient {
     fn new(api_base: &str, token: &str, session_id: &str, quality: &str) -> Self {
         TidalClient {
             api_base: api_base.trim_end_matches('/').to_string(),
-            token: token.to_string(),
+            token: std::sync::Arc::new(std::sync::Mutex::new(token.to_string())),
             session_id: session_id.to_string(),
             quality: playback_quality(quality),
+            quality_setting: quality.to_string(),
             user_id: std::sync::Arc::new(std::sync::Mutex::new(None)),
+            me: std::sync::Arc::new(std::sync::Mutex::new(None)),
+            refresh: None,
         }
     }
 
@@ -148,10 +189,18 @@ impl TidalClient {
             .unwrap_or_else(|_| reqwest::blocking::Client::new())
     }
 
-    /// Authenticated GET; 401 = expired token (no re-login possible here).
-    /// Empty token = source not connected yet (#290 OAuth flow pending).
-    fn get(&self, path: &str, params: &[(&str, String)]) -> Result<Value> {
-        if self.token.trim().is_empty() {
+    fn bearer(&self) -> String {
+        format!("Bearer {}", self.token.lock().unwrap().trim())
+    }
+
+    /// Single authenticated GET (no retry). Empty token = source not
+    /// connected yet (#290 OAuth flow pending).
+    fn get_once(
+        &self,
+        path: &str,
+        params: &[(&str, String)],
+    ) -> Result<(reqwest::StatusCode, Value)> {
+        if self.token.lock().unwrap().trim().is_empty() {
             return Err(AurisError::other(
                 "tidal: source non connectée — lancez « Connecter » (flux OAuth, #290)",
             ));
@@ -160,7 +209,7 @@ impl TidalClient {
         let resp = self
             .http()
             .get(&url)
-            .header("Authorization", format!("Bearer {}", self.token))
+            .header("Authorization", self.bearer())
             .query(params)
             .send()
             .map_err(|e| AurisError::other(format!("tidal {path}: {e}")))?;
@@ -168,20 +217,71 @@ impl TidalClient {
         let body: Value = resp
             .json()
             .map_err(|e| AurisError::other(format!("tidal {path} (json): {e}")))?;
+        Ok((status, body))
+    }
+
+    /// Authenticated GET. On 401/403 the access token is renewed once via the
+    /// refresh_token grant when the session has one (#290), then the request
+    /// is retried; otherwise a guided re-login error is returned.
+    fn get(&self, path: &str, params: &[(&str, String)]) -> Result<Value> {
+        let (status, body) = self.get_once(path, params)?;
         if status == 401 || status == 403 {
+            if self.refresh.is_some() {
+                self.try_refresh()?;
+                let (status2, body2) = self.get_once(path, params)?;
+                if status2 == 401 || status2 == 403 {
+                    return Err(AurisError::other(format!(
+                        "tidal {path}: token toujours refusé (HTTP {status2}) après renouvellement — reconnectez-vous via « Connecter » (#290)"
+                    )));
+                }
+                if !status2.is_success() {
+                    return Err(http_err(path, status2, &body2));
+                }
+                return Ok(body2);
+            }
             return Err(AurisError::other(format!(
-                "tidal {path}: token refusé (HTTP {status}) — regénérez le token de session"
+                "tidal {path}: token refusé (HTTP {status}) — reconnectez-vous via « Connecter » (#290)"
             )));
         }
         if !status.is_success() {
-            return Err(AurisError::other(format!(
-                "tidal {path} a échoué (HTTP {status}): {}",
-                body.get("userMessage")
-                    .and_then(|m| m.as_str())
-                    .or_else(|| body.get("message").and_then(|m| m.as_str()))
-                    .unwrap_or("")
-            )));
+            return Err(http_err(path, status, &body));
         }
+        Ok(body)
+    }
+
+    /// Renews the access token with the refresh_token grant and persists the
+    /// merged session (0600). #290
+    fn try_refresh(&self) -> Result<()> {
+        let ctx = self
+            .refresh
+            .clone()
+            .ok_or_else(|| AurisError::other("tidal: pas de contexte de renouvellement"))?;
+        let old = crate::oauth::load_session(&ctx.session_path)?;
+        if !old.can_refresh() {
+            return Err(AurisError::other(
+                "tidal: session sans refresh_token — reconnectez-vous via « Connecter » (#290)",
+            ));
+        }
+        let rt = old.refresh_token.clone().unwrap_or_default();
+        let new = crate::oauth::exchange_refresh_blocking(
+            &self.http(),
+            &ctx.token_url,
+            &ctx.client_id,
+            &rt,
+        )?;
+        let merged = new.merged_with_refresh(&old);
+        crate::oauth::save_session(&ctx.session_path, &merged)?;
+        *self.token.lock().unwrap() = merged.access_token.clone();
+        Ok(())
+    }
+
+    /// Cached `/users/me` answer.
+    fn me(&self) -> Result<Value> {
+        if let Some(v) = self.me.lock().unwrap().clone() {
+            return Ok(v);
+        }
+        let body = self.get("/users/me", &[])?;
+        *self.me.lock().unwrap() = Some(body.clone());
         Ok(body)
     }
 
@@ -190,14 +290,14 @@ impl TidalClient {
         if let Some(id) = self.user_id.lock().unwrap().clone() {
             return Ok(id);
         }
-        let api_res = self.get("/users/me", &[]);
+        let api_res = self.me();
         if let Ok(body) = &api_res
             && let Some(id) = get_u64(body, "id").map(|n| n.to_string())
         {
             *self.user_id.lock().unwrap() = Some(id.clone());
             return Ok(id);
         }
-        if let Some(id) = user_id_from_jwt(&self.token) {
+        if let Some(id) = user_id_from_jwt(&self.token.lock().unwrap()) {
             *self.user_id.lock().unwrap() = Some(id.clone());
             return Ok(id);
         }
@@ -207,16 +307,29 @@ impl TidalClient {
         }))
     }
 
+    /// Country code of the account (`/users/me`), used by `/pages/*` — #290.
+    fn country_code(&self) -> String {
+        self.me()
+            .ok()
+            .and_then(|b| get_str(&b, "countryCode"))
+            .unwrap_or_else(|| "US".into())
+    }
+
     /// Stream URL of a track: base64 manifest of playbackinfopostpaywall,
     /// directly playable when `encryptionKey` is empty.
     fn track_url(&self, track_id: &str) -> Result<(String, Option<AudioFormat>)> {
+        let mut params: Vec<(&str, String)> = vec![
+            ("sessionId", self.session_id.clone()),
+            ("playbackQuality", self.quality.to_string()),
+            ("assetPresentation", "AUDIO".to_string()),
+        ];
+        // #290 — stereo unless "auto" (best available, Atmos included)
+        if let Some((k, v)) = immersive_audio_param(&self.quality_setting) {
+            params.push((k, v.to_string()));
+        }
         let body = self.get(
             &format!("/tracks/{track_id}/playbackinfopostpaywall"),
-            &[
-                ("sessionId", self.session_id.clone()),
-                ("playbackQuality", self.quality.to_string()),
-                ("assetPresentation", "AUDIO".to_string()),
-            ],
+            &params,
         )?;
         let audio_quality = get_str(&body, "audioQuality").unwrap_or_else(|| "LOSSLESS".into());
         let fmt = Some(format_for_quality(&audio_quality));
@@ -345,11 +458,127 @@ fn items_of<'a>(body: &'a Value, collection: &str) -> &'a [Value] {
     }
 }
 
+/// Editorial page behind a root section (#290): (rel path) -> (v1 page, label).
+/// Page names confirmed against live clients (music_assistant, hifi-api):
+/// pages/explore, explore_new_music, explore_top_music, hi_res,
+/// mymusic_recommended_videos.
+fn section_page(rel: &str) -> Option<(&'static str, &'static str)> {
+    Some(match rel {
+        "explore" => ("explore", "Explorer"),
+        "new" => ("explore_new_music", "Nouveautés"),
+        "top" => ("explore_top_music", "Top"),
+        "videos" => ("mymusic_recommended_videos", "Vidéos"),
+        "hires" => ("hi_res", "Hi-Res"),
+        _ => return None,
+    })
+}
+
+/// Flattens `rows[].modules[]` of a `/v1/pages/*` answer.
+fn page_modules(body: &Value) -> Vec<&Value> {
+    let mut out = Vec::new();
+    if let Some(rows) = body.get("rows").and_then(|r| r.as_array()) {
+        for row in rows {
+            if let Some(modules) = row.get("modules").and_then(|m| m.as_array()) {
+                out.extend(modules.iter());
+            }
+        }
+    }
+    out
+}
+
+/// Items of a page module: `pagedList.items` (unwrap `{type, item}`),
+/// else `highlights[].item`, else a type-named array (albums/tracks/…).
+fn module_items(m: &Value) -> Vec<&Value> {
+    if let Some(items) = m
+        .get("pagedList")
+        .and_then(|p| p.get("items"))
+        .and_then(|i| i.as_array())
+    {
+        return items.iter().map(unwrap_item).collect();
+    }
+    if let Some(highlights) = m.get("highlights").and_then(|h| h.as_array()) {
+        return highlights
+            .iter()
+            .filter_map(|h| h.get("item"))
+            .map(unwrap_item)
+            .collect();
+    }
+    for key in [
+        "albums",
+        "tracks",
+        "artists",
+        "playlists",
+        "videos",
+        "mixes",
+    ] {
+        if let Some(a) = m.get(key).and_then(|v| v.as_array()) {
+            return a.iter().map(unwrap_item).collect();
+        }
+    }
+    Vec::new()
+}
+
+/// Maps a v1 page item to a browse entry (#290). Videos are listed for display
+/// parity but not playable (audio-only player); mixes are skipped.
+fn item_entry(src_id: &str, it: &Value) -> Option<BrowseEntry> {
+    let ty = get_str(it, "type").unwrap_or_default().to_uppercase();
+    match ty.as_str() {
+        "TRACK" => track_entry(src_id, it),
+        "ALBUM" => Some(album_dir(src_id, it)),
+        "ARTIST" => Some(artist_dir(src_id, it)),
+        "PLAYLIST" => {
+            let uuid = get_str(it, "uuid")?;
+            let name = get_str(it, "title").unwrap_or_else(|| "Playlist".into());
+            Some(dir(src_id, &format!("playlist/{uuid}"), &name))
+        }
+        "VIDEO" => {
+            let id = get_u64(it, "id")?;
+            let name = get_str(it, "title").unwrap_or_else(|| "Vidéo".into());
+            Some(BrowseEntry {
+                name,
+                uri: make_uri(src_id, &format!("video/{id}")),
+                is_dir: false,
+                size: None,
+                format: None,
+                is_audio: false,
+            })
+        }
+        _ => {
+            // No explicit type: heuristics on the item fields.
+            if get_str(it, "uuid").is_some() {
+                return item_entry(src_id, &with_type(it, "PLAYLIST"));
+            }
+            if it.get("duration").is_some() && it.get("trackNumber").is_some() {
+                return track_entry(src_id, it);
+            }
+            if it.get("numberOfTracks").is_some() {
+                return Some(album_dir(src_id, it));
+            }
+            if it.get("name").is_some() && get_u64(it, "id").is_some() {
+                return Some(artist_dir(src_id, it));
+            }
+            None
+        }
+    }
+}
+
+/// Clones `it` with a `type` field added (heuristic reclassification).
+fn with_type(it: &Value, ty: &str) -> Value {
+    let mut v = it.clone();
+    v.as_object_mut().unwrap().insert("type".into(), ty.into());
+    v
+}
+
 /// Tidal navigation (synchronous, offloaded to spawn_blocking by the backend).
 fn list_sync(client: &TidalClient, src_id: &str, rel_path: &str) -> Result<Vec<BrowseEntry>> {
     let rel = rel_path.trim_matches('/');
     match rel {
         "" => Ok(vec![
+            dir(src_id, "explore", "Explorer"),
+            dir(src_id, "new", "Nouveautés"),
+            dir(src_id, "top", "Top"),
+            dir(src_id, "videos", "Vidéos"),
+            dir(src_id, "hires", "Hi-Res"),
             dir(src_id, "favorites", "Favoris"),
             dir(src_id, "playlists", "Mes playlists"),
         ]),
@@ -409,6 +638,27 @@ fn list_sync(client: &TidalClient, src_id: &str, rel_path: &str) -> Result<Vec<B
                 .collect())
         }
         other => {
+            // #290 — editorial sections (v1 pages: explore, new, top, videos, hi-res)
+            if let Some((page, _label)) = section_page(other) {
+                let country = client.country_code();
+                let body = client.get(
+                    &format!("/pages/{page}"),
+                    &[
+                        ("countryCode", country),
+                        ("deviceType", "BROWSER".to_string()),
+                        ("limit", "50".to_string()),
+                    ],
+                )?;
+                let mut out = Vec::new();
+                for m in page_modules(&body) {
+                    for it in module_items(m) {
+                        if let Some(e) = item_entry(src_id, it) {
+                            out.push(e);
+                        }
+                    }
+                }
+                return Ok(out);
+            }
             if let Some(id) = other.strip_prefix("album/") {
                 let body = client.get(
                     &format!("/albums/{id}/items"),
@@ -496,43 +746,64 @@ impl TidalSource {
     }
 
     /// `data_dir` enables the OAuth session file (`<data_dir>/oauth/<id>.json`,
-    /// #290) as a token source when the source has no manual token.
+    /// #290) as a token source when the source has no manual token, and arms
+    /// the refresh_token auto-renewal on 401.
     pub fn new_with_data_dir(source: Source, data_dir: Option<&std::path::Path>) -> Result<Self> {
-        let (token, session_id, quality, api_base) = match &source.kind {
+        let (token, session_id, quality, api_base, client_id, token_url) = match &source.kind {
             SourceKind::Tidal {
                 token,
                 session_id,
                 quality,
                 api_base,
+                client_id,
+                token_url,
                 ..
             } => (
                 token.clone(),
                 session_id.clone(),
                 quality.clone(),
                 api_base.clone(),
+                client_id.clone(),
+                token_url.clone(),
             ),
             _ => return Err(AurisError::other("source non tidal")),
         };
         // Token resolution order (#290): manual token in the config (legacy),
         // then the local OAuth session file. Empty token = degraded mode:
         // the source builds fine, API calls return a clear "not connected" error.
+        let session = data_dir.and_then(|dir| {
+            crate::oauth::session_path(dir, &source.id)
+                .ok()
+                .and_then(|p| crate::oauth::load_session(&p).ok())
+        });
         let token = match token.filter(|t| !t.trim().is_empty()) {
             Some(t) => t,
-            None => match data_dir {
-                Some(dir) => crate::oauth::session_path(dir, &source.id)
-                    .ok()
-                    .and_then(|p| crate::oauth::load_session(&p).ok())
-                    .map(|s| s.access_token)
-                    .unwrap_or_default(),
-                None => String::new(),
-            },
+            None => session
+                .as_ref()
+                .map(|s| s.access_token.clone())
+                .unwrap_or_default(),
         };
-        let client = TidalClient::new(
+        let mut client = TidalClient::new(
             api_base.as_deref().unwrap_or(DEFAULT_API_BASE),
             &token,
             session_id.as_deref().unwrap_or(""),
             &quality,
         );
+        // Auto-renewal (#290): only for OAuth sessions with a refresh_token,
+        // never for a legacy manually-entered token.
+        if let (Some(dir), Some(sess)) = (data_dir, &session)
+            && sess.can_refresh()
+        {
+            client.refresh = Some(RefreshCtx {
+                session_path: crate::oauth::session_path(dir, &source.id)?,
+                client_id: client_id
+                    .clone()
+                    .unwrap_or_else(|| crate::oauth::DEFAULT_TIDAL_CLIENT_ID.to_string()),
+                token_url: token_url
+                    .clone()
+                    .unwrap_or_else(|| crate::oauth::DEFAULT_TIDAL_TOKEN_URL.to_string()),
+            });
+        }
         let http = HttpSource::new(Source {
             id: format!("{}-http", source.id),
             name: format!("{}-http", source.name),
@@ -688,9 +959,286 @@ mod tests {
 
     #[test]
     fn root_listing_dirs() {
+        // #290 — editorial sections + favorites + playlists at the root.
         let entries = list_sync(&client(), "t1", "").unwrap();
-        assert_eq!(entries.len(), 2);
+        let rels: Vec<&str> = entries.iter().map(|e| e.uri.as_str()).collect();
+        for want in [
+            "explore",
+            "new",
+            "top",
+            "videos",
+            "hires",
+            "favorites",
+            "playlists",
+        ] {
+            assert!(
+                rels.iter().any(|u| u == &format!("src://t1/{want}")),
+                "section manquante: {want} dans {rels:?}"
+            );
+        }
         assert!(entries.iter().all(|e| e.is_dir));
+    }
+
+    #[test]
+    fn section_page_mapping() {
+        // v1 page names confirmed against third-party clients (music_assistant, hifi-api) — #290
+        assert_eq!(section_page("explore").unwrap().0, "explore");
+        assert_eq!(section_page("new").unwrap().0, "explore_new_music");
+        assert_eq!(section_page("top").unwrap().0, "explore_top_music");
+        assert_eq!(
+            section_page("videos").unwrap().0,
+            "mymusic_recommended_videos"
+        );
+        assert_eq!(section_page("hires").unwrap().0, "hi_res");
+        assert!(section_page("favorites").is_none());
+        assert!(section_page("nimportequoi").is_none());
+    }
+
+    #[test]
+    fn immersive_audio_param_mapping() {
+        // #290 — "auto" (best available) lets Atmos through when the track
+        // has one; other qualities request the stereo stream.
+        assert_eq!(immersive_audio_param("auto"), None);
+        assert_eq!(immersive_audio_param(""), None); // empty defaults to auto
+        assert_eq!(
+            immersive_audio_param("lossless"),
+            Some(("immersiveaudio", "false"))
+        );
+        assert_eq!(
+            immersive_audio_param("hires"),
+            Some(("immersiveaudio", "false"))
+        );
+        assert_eq!(
+            immersive_audio_param("LOW"),
+            Some(("immersiveaudio", "false"))
+        );
+    }
+
+    /// Documented shape of a /v1/pages/* answer: rows[].modules[], items in
+    /// pagedList.items (wrapped {type, item}), highlights[].item, or a named
+    /// array (albums/tracks/...).
+    fn page_fixture() -> Value {
+        json!({
+            "title": "Top",
+            "rows": [
+                { "modules": [ { "type": "TRACK_LIST", "title": "Top tracks", "pagedList": { "items": [
+                    { "type": "TRACK", "item": { "id": 501, "title": "Song A", "trackNumber": 1, "duration": 200.0, "artist": {"name": "ArtA"}, "audioQuality": "LOSSLESS" } },
+                    { "id": 502, "title": "Song B", "trackNumber": 2, "duration": 180.0, "audioQuality": "HI_RES_LOSSLESS" }
+                ] } } ] },
+                { "modules": [ { "type": "ALBUM_LIST", "title": "Top albums", "pagedList": { "items": [
+                    { "type": "ALBUM", "item": { "id": 601, "title": "Album A", "artist": {"name": "ArtA"}, "numberOfTracks": 10 } }
+                ] } } ] },
+                { "modules": [ { "type": "HIGHLIGHT_MODULE", "highlights": [
+                    { "item": { "type": "ARTIST", "id": 701, "name": "Artiste H" } },
+                    { "item": { "type": "PLAYLIST", "uuid": "uuid-1", "title": "Mix du vendredi" } }
+                ] } ] },
+                { "modules": [ { "type": "VIDEO_LIST", "videos": [
+                    { "type": "VIDEO", "id": 801, "title": "Clip A", "duration": 210.0 }
+                ] } ] }
+            ]
+        })
+    }
+
+    #[test]
+    fn page_modules_and_items_parsing() {
+        let body = page_fixture();
+        let modules = page_modules(&body);
+        assert_eq!(modules.len(), 4);
+        let n: usize = modules.iter().map(|m| module_items(m).len()).sum();
+        assert_eq!(n, 6, "2 tracks + 1 album + 2 highlights + 1 video");
+        // pagedList items are unwrapped from {type, item}
+        let first_track = module_items(modules[0])[0];
+        assert_eq!(get_u64(first_track, "id"), Some(501));
+        // named-array module (videos)
+        let videos = module_items(modules[3]);
+        assert_eq!(videos.len(), 1);
+        assert_eq!(get_u64(videos[0], "id"), Some(801));
+    }
+
+    #[test]
+    fn item_entry_classification() {
+        let body = page_fixture();
+        let modules = page_modules(&body);
+        let entries: Vec<BrowseEntry> = modules
+            .iter()
+            .flat_map(|m| module_items(m))
+            .filter_map(|it| item_entry("t1", it))
+            .collect();
+        let uris: Vec<&str> = entries.iter().map(|e| e.uri.as_str()).collect();
+        assert!(uris.contains(&"src://t1/track/501"), "{uris:?}");
+        assert!(uris.contains(&"src://t1/track/502"), "{uris:?}");
+        assert!(uris.contains(&"src://t1/album/601"), "{uris:?}");
+        assert!(uris.contains(&"src://t1/artist/701"), "{uris:?}");
+        assert!(uris.contains(&"src://t1/playlist/uuid-1"), "{uris:?}");
+        // video listed but not playable (audio-only player)
+        let vid = entries
+            .iter()
+            .find(|e| e.uri == "src://t1/video/801")
+            .unwrap();
+        assert!(!vid.is_audio && !vid.is_dir);
+        assert!(vid.name.contains("Clip A"));
+        // piste HI_RES_LOSSLESS -> format 24/192
+        let t502 = entries
+            .iter()
+            .find(|e| e.uri == "src://t1/track/502")
+            .unwrap();
+        match t502.format.unwrap() {
+            AudioFormat::Pcm {
+                sample_rate, bits, ..
+            } => assert_eq!((sample_rate, bits), (192000, 24)),
+            _ => panic!(),
+        }
+    }
+
+    #[test]
+    fn item_entry_heuristics_without_type() {
+        // items without a `type` field: heuristics on the present fields
+        assert!(
+            item_entry("t1", &json!({"id": 1, "uuid": "u", "title": "P"}))
+                .unwrap()
+                .uri
+                .contains("playlist/")
+        );
+        assert!(
+            item_entry(
+                "t1",
+                &json!({"id": 2, "title": "T", "duration": 10.0, "trackNumber": 1})
+            )
+            .unwrap()
+            .uri
+            .contains("track/")
+        );
+        assert!(
+            item_entry("t1", &json!({"id": 3, "title": "A", "numberOfTracks": 5}))
+                .unwrap()
+                .uri
+                .contains("album/")
+        );
+        assert!(
+            item_entry("t1", &json!({"id": 4, "name": "Art"}))
+                .unwrap()
+                .uri
+                .contains("artist/")
+        );
+        assert!(item_entry("t1", &json!({"foo": "bar"})).is_none());
+    }
+
+    /// Minimal std HTTP server with two endpoints: the API answers 401 once
+    /// then 200, the token endpoint answers a new access token (without
+    /// refresh_token -> the merge must keep the old one).
+    fn mock_api_with_refresh() -> (String, String, std::path::PathBuf) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let api_hits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let api_hits2 = api_hits.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let mut buf = vec![0u8; 16384];
+                let n = stream.read(&mut buf).unwrap();
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let line = req.lines().next().unwrap_or("").to_string();
+                let (body, code) = if line.starts_with("POST /token") {
+                    assert!(req.contains("grant_type=refresh_token"), "{req}");
+                    assert!(req.contains("refresh_token=RT-OLD"), "{req}");
+                    (
+                        r#"{"access_token":"AT-NEW","token_type":"Bearer","expires_in":3600}"#
+                            .to_string(),
+                        200,
+                    )
+                } else if line.starts_with("GET /api/users/me") {
+                    let hit = api_hits2.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    if hit == 0 {
+                        (r#"{"userMessage":"Token expired"}"#.to_string(), 401)
+                    } else {
+                        (r#"{"id":42,"countryCode":"FR"}"#.to_string(), 200)
+                    }
+                } else {
+                    (r#"{"userMessage":"not found"}"#.to_string(), 404)
+                };
+                let resp = format!(
+                    "HTTP/1.1 {code} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                stream.write_all(resp.as_bytes()).unwrap();
+            }
+        });
+        // session initiale avec refresh_token
+        let dir = std::env::temp_dir().join(format!("auris-tidal-refresh-{}", std::process::id()));
+        let path = crate::oauth::session_path(&dir, "t1").unwrap();
+        crate::oauth::save_session(
+            &path,
+            &crate::oauth::OAuthTokens {
+                access_token: "AT-OLD".into(),
+                refresh_token: Some("RT-OLD".into()),
+                token_type: "Bearer".into(),
+                expires_in: Some(3600),
+                scope: None,
+                obtained_at: 1000,
+                qobuz_user_auth_token: None,
+                qobuz_app_id: None,
+                qobuz_app_secret: None,
+            },
+        )
+        .unwrap();
+        (
+            format!("http://127.0.0.1:{port}/api"),
+            format!("http://127.0.0.1:{port}/token"),
+            path,
+        )
+    }
+
+    #[test]
+    fn get_retries_once_after_refresh_on_401() {
+        let (api_base, token_url, session_file) = mock_api_with_refresh();
+        let mut c = client();
+        c.api_base = api_base;
+        c.token = std::sync::Arc::new(std::sync::Mutex::new("AT-OLD".to_string()));
+        c.refresh = Some(RefreshCtx {
+            session_path: session_file.clone(),
+            client_id: "CID".into(),
+            token_url,
+        });
+        // 1er appel : 401 -> refresh -> retry 200
+        let body = c.get("/users/me", &[]).unwrap();
+        assert_eq!(get_u64(&body, "id"), Some(42));
+        // the in-memory token was renewed
+        assert_eq!(c.token.lock().unwrap().as_str(), "AT-NEW");
+        // the persisted session holds the new access token AND the old refresh (RFC 6749 merge)
+        let saved = crate::oauth::load_session(&session_file).unwrap();
+        assert_eq!(saved.access_token, "AT-NEW");
+        assert_eq!(saved.refresh_token.as_deref(), Some("RT-OLD"));
+        std::fs::remove_dir_all(session_file.parent().unwrap().parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn get_without_refresh_token_reports_reconnect() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let mut buf = vec![0u8; 16384];
+                let _ = stream.read(&mut buf).unwrap();
+                let body = r#"{"userMessage":"Token expired"}"#;
+                let resp = format!(
+                    "HTTP/1.1 401 X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                stream.write_all(resp.as_bytes()).unwrap();
+            }
+        });
+        let mut c = client();
+        c.api_base = format!("http://127.0.0.1:{port}/api");
+        // pas de RefreshCtx -> pas de renouvellement possible
+        let err = c.get("/users/me", &[]).unwrap_err();
+        let msg = err.to_string();
+        assert!(msg.contains("401"), "{msg}");
+        assert!(msg.contains("Connecter"), "{msg}");
     }
 
     #[test]

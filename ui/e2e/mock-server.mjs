@@ -104,6 +104,7 @@ let mockScan = scanIdle();
 let mockScanPolls = 0;
 // Sessions OAuth simulées (#290) : une source passe « connectée » après /oauth/start.
 let mockOauth = new Set();
+let mockOauthExpired = new Set(); // #290 : sessions expirées (bouton « Reconnecter »)
 // Épingles (#70/#174) + playlists de démo pour /api/pins/resolved.
 let mockPins = { albums: [], playlists: [], radios: [] };
 let mockPlaylists = [];
@@ -245,6 +246,43 @@ const BROWSE_MOCK = {
   "src://mock-archive/Metallica - Ride The Lightning (Album) (1984) [FLAC]": [
     { name: "01 - Fight Fire With Fire.flac", uri: "src://mock-archive/Metallica - Ride The Lightning (Album) (1984) [FLAC]/01 - Fight Fire With Fire.flac", is_dir: false, size: 9800000, format: { kind: "flac", sample_rate: 96000, bits: 24, channels: 2 }, is_audio: true },
   ],
+  // #290 : source Tidal — sections éditoriales à la racine (pages v1), favoris, playlists
+  "src://mock-tidal/": [
+    { name: "Explorer", uri: "src://mock-tidal/explore", is_dir: true, size: null, format: null, is_audio: false },
+    { name: "Nouveautés", uri: "src://mock-tidal/new", is_dir: true, size: null, format: null, is_audio: false },
+    { name: "Top", uri: "src://mock-tidal/top", is_dir: true, size: null, format: null, is_audio: false },
+    { name: "Vidéos", uri: "src://mock-tidal/videos", is_dir: true, size: null, format: null, is_audio: false },
+    { name: "Hi-Res", uri: "src://mock-tidal/hires", is_dir: true, size: null, format: null, is_audio: false },
+    { name: "Favoris", uri: "src://mock-tidal/favorites", is_dir: true, size: null, format: null, is_audio: false },
+    { name: "Mes playlists", uri: "src://mock-tidal/playlists", is_dir: true, size: null, format: null, is_audio: false },
+  ],
+  "src://mock-tidal/top": [
+    { name: "1. ArtA — Song A (03:20)", uri: "src://mock-tidal/track/501", is_dir: false, size: null, format: { kind: "flac", sample_rate: 44100, bits: 16, channels: 2 }, is_audio: true },
+    { name: "2. ArtB — Song B (03:00)", uri: "src://mock-tidal/track/502", is_dir: false, size: null, format: { kind: "flac", sample_rate: 192000, bits: 24, channels: 2 }, is_audio: true },
+    { name: "Album A — ArtA", uri: "src://mock-tidal/album/601", is_dir: true, size: null, format: null, is_audio: false },
+    { name: "Artiste H", uri: "src://mock-tidal/artist/701", is_dir: true, size: null, format: null, is_audio: false },
+    { name: "Mix du vendredi", uri: "src://mock-tidal/playlist/uuid-1", is_dir: true, size: null, format: null, is_audio: false },
+  ],
+  "src://mock-tidal/videos": [
+    { name: "Clip A", uri: "src://mock-tidal/video/801", is_dir: false, size: null, format: null, is_audio: false },
+  ],
+  "src://mock-tidal/favorites": [
+    { name: "Albums", uri: "src://mock-tidal/favorites/albums", is_dir: true, size: null, format: null, is_audio: false },
+    { name: "Pistes", uri: "src://mock-tidal/favorites/tracks", is_dir: true, size: null, format: null, is_audio: false },
+    { name: "Artistes", uri: "src://mock-tidal/favorites/artists", is_dir: true, size: null, format: null, is_audio: false },
+  ],
+  "src://mock-tidal/favorites/tracks": [
+    { name: "1. ArtA — Song A (03:20)", uri: "src://mock-tidal/track/501", is_dir: false, size: null, format: { kind: "flac", sample_rate: 44100, bits: 16, channels: 2 }, is_audio: true },
+  ],
+  "src://mock-tidal/playlists": [
+    { name: "Mix du vendredi", uri: "src://mock-tidal/playlist/uuid-1", is_dir: true, size: null, format: null, is_audio: false },
+  ],
+  "src://mock-tidal/playlist/uuid-1": [
+    { name: "1. ArtA — Song A (03:20)", uri: "src://mock-tidal/track/501", is_dir: false, size: null, format: { kind: "flac", sample_rate: 44100, bits: 16, channels: 2 }, is_audio: true },
+  ],
+  "src://mock-tidal/album/601": [
+    { name: "1. ArtA — Song A (03:20)", uri: "src://mock-tidal/track/501", is_dir: false, size: null, format: { kind: "flac", sample_rate: 44100, bits: 16, channels: 2 }, is_audio: true },
+  ],
 };
 
 // #208 : restauration du listing après une suppression (reset)
@@ -280,6 +318,8 @@ const SEARCH_RADIOS_MOCK = [
 const SEARCH_SOURCES_MOCK = [
   { name: "Metallica - Ride The Lightning (Album) (1984) [FLAC] — Metallica", uri: "src://mock-archive/Metallica - Ride The Lightning (Album) (1984) [FLAC]", is_dir: true, size: null, format: null, is_audio: false },
   { name: "Ride The Lightning — Metallica (Qobuz)", uri: "src://mock-qobuz/albums/abc123", is_dir: true, size: null, format: null, is_audio: false },
+  // #290 : entrée « Tidal » dans les résultats de recherche « Sources externes »
+  { name: "Top — Tidal", uri: "src://mock-tidal/top", is_dir: true, size: null, format: null, is_audio: false },
 ];
 
 // #154 : catalogue communautaire de plugins (registre index.json mock) +
@@ -775,7 +815,8 @@ async function handleApi(req, res, url) {
   }
   if (req.method === "GET" && path.startsWith("/api/sources/") && path.endsWith("/oauth/status")) {
     const id = decodeURIComponent(path.split("/")[3]);
-    return send(200, { connected: mockOauth.has(id), expiresAt: null, expired: false, pending: false });
+    // #290 : mockOauthExpired simule une session expirée (renouvellement refusé)
+    return send(200, { connected: mockOauth.has(id), expiresAt: mockOauthExpired.has(id) ? 1000 : null, expired: mockOauthExpired.has(id), canRefresh: mockOauth.has(id) && !mockOauthExpired.has(id), pending: false });
   }
   if (req.method === "POST" && path.startsWith("/api/sources/") && path.endsWith("/oauth/logout")) {
     mockOauth.delete(decodeURIComponent(path.split("/")[3]));
@@ -819,7 +860,7 @@ async function handleApi(req, res, url) {
     ytdlp = { installed: true, version: "2026.01.01", path: "/data/auris/bin/yt-dlp", source: "data", managed_path: "/data/auris/bin/yt-dlp" };
     return send(200, { installed: true, version: "2026.01.01", path: "/data/auris/bin/yt-dlp", asset: "yt-dlp", release: "2026.01.01" });
   }
-  if (req.method === "POST" && path === "/api/__test/reset") { state = initialState(); rec = { recording: false, url: null, started_at: null, elapsed_secs: 0, current_title: null, bytes_written: 0, files: [], output_dir: null, error: null }; recFiles = recFilesInit(); resetBrowseMock(); flow = { active: false, started_at: null, generated_at: null, count: 0, seed: null }; skips = {}; ytdlp = ytdlpInit(); mockChannel = "stable"; mockUpdate = null; mockSources = []; lastSourceWrite = null; mockHealth = []; mockScan = scanIdle(); mockScanPolls = 0; mockOauth = new Set(); mockPins = { albums: [], playlists: [], radios: [] }; mockPlaylists = []; installedPlugins = []; installedThemes = []; mockShares = []; mrState = { self_id: "mock-self", self_name: "Auris Mock", peers: [], groups: [], clocks: [] }; broadcast(); return send(200, state); }
+  if (req.method === "POST" && path === "/api/__test/reset") { state = initialState(); rec = { recording: false, url: null, started_at: null, elapsed_secs: 0, current_title: null, bytes_written: 0, files: [], output_dir: null, error: null }; recFiles = recFilesInit(); resetBrowseMock(); flow = { active: false, started_at: null, generated_at: null, count: 0, seed: null }; skips = {}; ytdlp = ytdlpInit(); mockChannel = "stable"; mockUpdate = null; mockSources = []; lastSourceWrite = null; mockHealth = []; mockScan = scanIdle(); mockScanPolls = 0; mockOauth = new Set(); mockOauthExpired = new Set(); mockPins = { albums: [], playlists: [], radios: [] }; mockPlaylists = []; installedPlugins = []; installedThemes = []; mockShares = []; mrState = { self_id: "mock-self", self_name: "Auris Mock", peers: [], groups: [], clocks: [] }; broadcast(); return send(200, state); }
   if (req.method === "POST" && path === "/api/__test/set-update") {
     // #309 : force le payload de GET /api/system/update (ex. erreur de check)
     mockUpdate = data.update ?? null;
@@ -847,6 +888,13 @@ async function handleApi(req, res, url) {
     mockSources = Array.isArray(b.sources) ? b.sources : [];
     mockHealth = Array.isArray(b.health) ? b.health : Object.values(b.health ?? {});
     return send(200, { count: mockSources.length });
+  }
+  // #290 : marque une source comme « session expirée » (statut OAuth expired=true)
+  if (req.method === "POST" && path === "/api/__test/oauth-expire") {
+    const b = JSON.parse(body || "{}");
+    if (b.expired === false) mockOauthExpired.delete(String(b.id ?? ""));
+    else { mockOauth.add(String(b.id ?? "")); mockOauthExpired.add(String(b.id ?? "")); }
+    return send(200, { expired: mockOauthExpired.has(String(b.id ?? "")) });
   }
   if (req.method === "GET" && path.startsWith("/api/packs/theme/")) {
     const id = path.slice("/api/packs/theme/".length).replace(/\.css$/i, "");

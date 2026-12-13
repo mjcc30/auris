@@ -120,8 +120,17 @@ lecture seule — et un simple compte www.jamendo.com ne suffit **pas**.
    hors-ligne).
 
 ### Qobuz / Tidal (comptes personnels)
-Onglets **Qobuz** (e-mail + mot de passe + qualité) et **Tidal** (token bearer
-JWT + session id + qualité) — voir #25.
+Onglets **Qobuz** (e-mail + mot de passe + qualité, ou token de session collé
+via « Connecter » — #289) et **Tidal** (qualité seule) — voir #25/#290.
+**Tidal** se connecte par **redirection OAuth** (bouton « Connecter » sur la
+carte de la source, comme Volumio) : aucun identifiant ni token saisi dans
+Auris ; les tokens sont stockés uniquement en local (fichier 0600) et
+renouvelés automatiquement (refresh token) — si la session expire, la carte
+affiche « Session expirée » et le bouton devient « Reconnecter ». La racine de
+la source Tidal liste les sections éditoriales (Explorer, Nouveautés, Top,
+Vidéos, Hi-Res), Favoris et Mes playlists. Qualité : Basse (AAC 64) / Haute
+(AAC 320) / Lossless (FLAC 16/44,1) / Hi-Res (FLAC 24 bits, MQA) / « La plus
+haute possible » (Dolby Atmos inclus quand la piste en a un).
 
 ## Captures d'écran
 
