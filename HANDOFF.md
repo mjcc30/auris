@@ -1,4 +1,12 @@
 # HANDOFF.md — recovery after session loss
+## 2026-12-13 (v26) — #28 Chromecast (CastV2) PR !532 ouverte, branche feat/output/cast-28
+
+- PR !532 (feat/output/cast-28, head 9d6f124) : sortie Chromecast CastV2 — mDNS _googlecast._tcp (QU, port éphémère), canal TLS :8009 (rustls/ring, déjà dans l'arbre via reqwest), protobuf maison, PCM live s16le sur /cast/stream (route publique), LOAD streamType:LIVE audio/L16 vers Default Media Receiver CC1AD845, OutputMode::Cast + persistance cast:<nom>, MPD outputid 2, API /api/cast/{devices,scan,add,connect,disconnect,output,stop}, UI « Caster » dans « Lire sur… » + badge. Commits : 50c4340 (feat) + 7ba7ad3 (docs en/fr API/FEATURES/ROADMAP) + 9d6f124 (chore CI : commentaire EN mpd + re-épingle sha256 nix nightly, hash FOD mismatch). Tests : 24 unitaires cast + 3 intég api_cast, clippy 0 warning, cargo test --workspace green, vitest 228, e2e 184, i18n OK, check-mock-routes OK, mkdocs strict OK. Kanban #28 = review. CI pollée sur 9d6f124 (17+ check-runs ; job nix re-épingle inclus).
+- Issue de suivi #533 créée : AirPlay (RAAT) — reste de #28. Commentaire posé sur #28.
+- PR ouvertes : !532 (cette branche, head 9d6f124). main = 91fb595. wt-28 = worktree de la branche.
+- Reports utilisateur toujours ouverts : « disque saturé » (à investiguer), erreur Tidal OAuth 1005 (redirect_uri sur le host loopback de l'émulateur Android, port 9095 — suspect).
+
+
 ## 2026-12-13 (v25) — #34 MERGÉE (96d13f9, PR !527) ; audit Readest -> issues #528-#531 ; roadmap post-v1.0.0 publiée (main 3f24f8b)
 
 - !527 mergée par mjcc30 (squash 96d13f9) : sortie Bluetooth BlueZ/A2DP en prod. Issue #34 fermée (auto), kanban #34 = done. Validation sur vrai matériel A2DP encore ouverte (note laissée dans ROADMAP).
