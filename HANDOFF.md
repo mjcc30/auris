@@ -1,4 +1,18 @@
 # HANDOFF.md — recovery after session loss
+## 2026-12-13 (v23) — #34 : PR !527 ouverte (feat/output/bluetooth-34, head cd43131) — CI green hors shards mutants (runners offline)
+
+- Sortie audio Bluetooth (#34) : hub BlueZ bluetoothctl (crates/auris-web/src/bluetooth.rs, AURIS_BLUETOOTHCTL_BIN surchargeable) + BluetoothSettings{enabled,auto_connect,preferred} + AudioDeviceInfo.is_bluetooth + carte UI Réglages + label (BT) barre de lecture + routes /api/bluetooth/* + tests (7) + docs (API.md, SPEC_VOLUMIO.md, ROADMAP.md). Worktree wt-34.
+- CI du head d5e44ec : 5 échecs diagnostiqués via logs.zip du run 49139627448 —
+  1) ratchet commentaires EN : 3 commentaires FR (settings.rs x2, tests/api_bluetooth.rs x1) -> traduits en EN ;
+  2) tests + couverture : hub_avec_mock_bluetoothctl_34 KO sur Linux CI (test cfg(not(windows)), jamais joué en local Windows) — les patterns `case` du mock (`"info "`) ne matchaient que le mot exact, `info <MAC>` tombait dans `*)` -> préfixe `"info "*` (idem connect/pair) ; validé via sh sur le script extrait du littéral Rust ;
+  3) nix : re-upload du canal nightly 2026-12-13T16:35Z -> re-pin des 3 sha256 de packaging/nix/flake.nix (hash x86_64-linux vérifié en téléchargeant l'asset : d6faa939…) ;
+  4) UX/DX score : même cause que 1) (entrée comments-en 0.0).
+- Fix poussés : ee80f70 (mock sh + commentaires EN + re-pin nix) puis cd43131 (scénario screenshots #34 + hook POST /api/__test/mock-bluetooth dans ui/e2e/mock-server.mjs, statut BT mutable). check-mock-routes 179/179 OK, test:scripts 21/21 OK, scénario 34 validé en local (carte BT rendue : Eris Sub 8BT connecté, pills CONNECTÉ/FIABLE, sortie A2DP).
+- CI head cd43131 : 32/57 check-runs terminés, 0 failure ; 25 shards cargo-mutants QUEUED car les 4 runners self-hosted auris-pc-1..4 sont OFFLINE (hors contrôle agent — idem au run précédent).
+- Screenshots de revue (#322) : workflow « PR screenshots » dispatché à la main (inputs pr_number=527) -> pousse pr-527/before|after|diff sur la branche pr-screenshots + commentaire visuel idempotent (marqueur auris-visual-diff) sur la PR.
+- RÈGLE de merge : !527 touche ui/ -> SEUL mjcc30 merge, après revue des screenshots (l'agent ne merge JAMAIS une PR UI). Kanban #34 = review. Ne PAS merger en rouge/pending.
+- main = 12440b1. PR ouvertes : !527 (head cd43131). Issues ouvertes après #34 : #403 (hub communauté, prochain WSJF), #163 (reste owner-side : PAT GitLab + unprotect main miroir), #28 Cast, #24 Spotify Connect, #220 licence, #219 gouvernance (blocked).
+
 ## 2026-12-13 (v22) — #163 : !526 mergée (0d72b0a) — workflows reparsés, miroir green
 
 - Cause racine trouvée : `secrets.` est INTERDIT dans les `if:` de workflows GitHub
