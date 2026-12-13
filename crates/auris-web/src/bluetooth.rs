@@ -984,10 +984,11 @@ done
         assert!(st.available, "{:?}", st.error);
         assert!(!st.adapter_on, "mock must start powered off");
         // scan must power the adapter on first, then discover
+        // unwrap_or_else: ApiError has no Debug impl (Display only, via AurisError)
         let st = hub
             .scan(true)
             .await
-            .expect("scan must succeed once powered on");
+            .unwrap_or_else(|e| panic!("scan must succeed once powered on: {}", e.0));
         assert!(
             st.adapter_on,
             "scan must power the adapter on: {:?}",
@@ -1028,7 +1029,7 @@ done
         let st = hub
             .scan(true)
             .await
-            .expect("scan must ignore agent registration errors");
+            .unwrap_or_else(|e| panic!("scan must ignore agent registration errors: {}", e.0));
         assert!(
             st.found.iter().any(|d| d.name == "Eris Sub 8BT"),
             "{:?}",
@@ -1049,7 +1050,7 @@ done
             .scan(true)
             .await
             .expect_err("scan must fail when the adapter cannot be powered on");
-        let msg = format!("{e:?}");
+        let msg = e.0.to_string(); // ApiError: no Debug, Display via AurisError
         assert!(msg.contains("adaptateur"), "{msg}");
         let _ = std::fs::remove_dir_all(&dir);
     }
