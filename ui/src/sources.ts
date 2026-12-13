@@ -154,3 +154,22 @@ export function archiveItemId(uri: string): string | null {
   const m = /^src:\/\/[^/]+\/item\/([^/]+)\/?$/.exec(uri);
   return m ? decodeURIComponent(m[1]) : null;
 }
+
+/// #510 : kinds dont le backend fournit une URL de pochette distante
+/// (`cover_url`, #246) — les lignes audio/articles peuvent alors afficher
+/// une vraie image au lieu de l'icône note (les sources fichiers locaux
+/// n'en ont pas : la pochette embarquée par piste serait trop coûteuse).
+export const REMOTE_COVER_KINDS: ReadonlySet<string> = new Set(["qobuz", "jamendo", "archive"]);
+
+export function hasRemoteCovers(kind: string): boolean {
+  return REMOTE_COVER_KINDS.has(kind);
+}
+
+/// #510 : kinds où un dossier 100 % audio s'ouvre automatiquement en vue
+/// liste (comme la page playlist de play.qobuz.com) — streaming avec
+/// pochettes distantes, hors `archive` (la grille y est attendue, ex. #186).
+export const AUTO_LIST_KINDS: ReadonlySet<string> = new Set(["qobuz", "jamendo"]);
+
+export function autoListView(kind: string): boolean {
+  return AUTO_LIST_KINDS.has(kind);
+}

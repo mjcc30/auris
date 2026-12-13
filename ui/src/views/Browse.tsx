@@ -5,8 +5,8 @@ import { t } from "../i18n";
 import { fmtFormat } from "../player";
 import { dotClassOf } from "../sourcehealth";
 import { breadcrumbCrumbs, crumbDepth, pushCrumbSeg } from "../breadcrumb";
-import { allSourcesEntries, archiveItemId, groupRootEntries, isRecordingUri, isScannableKind, kindIconName, kindLabel, sourceCardSub, sourceIdFromUri } from "../sources";
-import { useEffect, useState } from "react";
+import { allSourcesEntries, archiveItemId, autoListView, groupRootEntries, hasRemoteCovers, isRecordingUri, isScannableKind, kindIconName, kindLabel, sourceCardSub, sourceIdFromUri } from "../sources";
+import { useEffect, useRef, useState } from "react";
 
 type MenuState = { x: number; y: number; entry: BrowseEntry } | null;
 
@@ -27,6 +27,12 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
   const [entries, setEntries] = useState<BrowseEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [grid, setGrid] = useState(true);
+  // #510 : pour les sources streaming à pochettes distantes (qobuz, jamendo),
+  // un dossier 100 % audio (playlist, album) s'affiche par défaut en liste
+  // comme play.qobuz.com ; dès que l'utilisateur touche au sélecteur, son
+  // choix est conservé.
+  const gridTouched = useRef(false);
+  const toggleGrid = (g: boolean) => { gridTouched.current = true; setGrid(g); };
   const [menu, setMenu] = useState<MenuState>(null);
   const [menuSub, setMenuSub] = useState<null | "playlists">(null);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
@@ -79,8 +85,20 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
     api.browse(curUri).then(setEntries).catch((e) => say(e instanceof Error ? e.message : String(e))).finally(() => setLoading(false));
   }, [id, curUri, allRoot, sources, upnpDevs, say, refresh]);
 
+  // #510 : vue liste automatique pour les dossiers 100 % pistes/articles des
+  // sources autoListView (qobuz, jamendo) — comme la page playlist de play.qobuz.com.
+  // (calculé depuis les props : ce hook est avant le return anticipé)
+  const autoList = sources.some((s2) => s2.id === id && autoListView(s2.kind));
+  useEffect(() => {
+    if (gridTouched.current || !autoList) return;
+    setGrid(!(entries.length > 0 && entries.every((e) => !e.is_dir)));
+  }, [entries, autoList]);
+
   if (!allRoot && !rootUri) return <div className="empty">Aucune source configurée — ajoutez-en une dans « Sources &amp; réglages ».</div>;
   const source = sources.find((s) => s.id === id);
+  // #510 : source avec pochettes distantes (cover_url) -> les pistes et
+  // articles affichent leur image via /api/browse/cover, repli icône si 404.
+  const remoteCovers = !!source && hasRemoteCovers(source.kind);
   const upnpDev = upnpDevs.find((d) => id?.startsWith(`upnp://${d.location}`));
   const rootName = allRoot ? t("Toutes les sources") : source?.name ?? upnpDev?.friendly_name ?? t("UPnP/DLNA");
   const srcById = new Map(sources.map((s) => [s.id, s]));
@@ -180,13 +198,14 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
           </>
         ) : e.is_dir ? <CoverImg uri={e.uri} icon="folder" size={32} /> : (
           <>
-            <span className="tile-ico"><Icon name="note" size={32} /></span>
+            {/* #510 : pochette distante aussi pour les pistes/articles (Qobuz…), repli icône */}
+            {remoteCovers ? <CoverImg uri={e.uri} icon="note" size={32} /> : <span className="tile-ico"><Icon name="note" size={32} /></span>}
             {e.is_audio && e.format && <span className="badge fmt-badge">{fmtFormat(e.format)}</span>}
           </>
         )}
       </div>
       <div className="t">{e.name}</div>
-      <div className="s">{allRoot ? labelFor(e) : e.is_dir ? (isZipEntry(e) ? "ZIP" : t("dossier")) : `audio${e.size ? ` · ${fmtBytes(e.size)}` : ""}`}</div>
+      <div className="s">{allRoot ? labelFor(e) : e.is_dir ? (isZipEntry(e) ? "ZIP" : t("dossier")) : e.is_audio ? `audio${e.size ? ` · ${fmtBytes(e.size)}` : ""}` : t("Article")}</div>
       <button className="icon-btn card-menu" title="Options" onClick={(ev) => openMenu(ev, e)}><Icon name="dots" size={18} /></button>
     </div>
   );
@@ -231,8 +250,8 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
           </>
         )}
         <div className="seg">
-          <button className={`seg-btn icon ${grid ? "active" : ""}`} onClick={() => setGrid(true)} title="Grille"><Icon name="grid" size={16} /></button>
-          <button className={`seg-btn icon ${!grid ? "active" : ""}`} onClick={() => setGrid(false)} title="Liste"><Icon name="list" size={16} /></button>
+          <button className={`seg-btn icon ${grid ? "active" : ""}`} onClick={() => toggleGrid(true)} title="Grille"><Icon name="grid" size={16} /></button>
+          <button className={`seg-btn icon ${!grid ? "active" : ""}`} onClick={() => toggleGrid(false)} title="Liste"><Icon name="list" size={16} /></button>
         </div>
       </div>
       <h1><Icon name={allRoot ? "server" : source ? kindIconName(source.kind) : "server"} size={28} /> {rootName}</h1>
@@ -258,7 +277,7 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
       )}
       {!loading && !grid && entries.map((e) => (
         <div key={e.uri} className="browse-row" onClick={() => openEntry(e)} onContextMenu={(ev) => openMenu(ev, e)}>
-          <span className="row-ico">{allRoot ? <Icon name={iconFor(e)} size={20} /> : e.is_dir ? <CoverImg uri={e.uri} icon="folder" size={20} /> : <Icon name="note" size={20} />}</span>
+          <span className="row-ico">{allRoot ? <Icon name={iconFor(e)} size={20} /> : e.is_dir ? <CoverImg uri={e.uri} icon="folder" size={20} /> : remoteCovers ? <CoverImg uri={e.uri} icon="note" size={20} /> : <Icon name="note" size={20} />}</span>
           <span className="name">{e.name}</span>
           <span className="meta">{allRoot ? labelFor(e) : (
             <>

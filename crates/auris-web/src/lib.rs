@@ -2003,12 +2003,22 @@ async fn get_browse(
 ) -> ApiResult<Json<Vec<auris_core::BrowseEntry>>> {
     let sources = s.sources.clone();
     let uri = q.uri.clone();
+    // Unless the source opts in (Qobuz magazine articles #510: shown, not
+    // playable), browse only shows folders and audio files (the other
+    // files stay accessible via ZIP export / copy, which go through
+    // walk_all and are not filtered here).
+    let keeps_non_audio = match resolve_uri(&uri) {
+        Ok(UriRef::Src { source_id, .. }) => sources
+            .backend(&source_id)
+            .map(|b| b.browse_keeps_non_audio())
+            .unwrap_or(false),
+        _ => false,
+    };
     let handle = tokio::runtime::Handle::current();
     let mut entries = offload_io(move || handle.block_on(sources.browse(&uri))).await?;
-    // Browse only shows folders and audio files (the other
-    // files stay accessible via ZIP export / copy, which go
-    // through walk_all and are not filtered here).
-    entries.retain(|e| e.is_dir || e.is_audio);
+    if !keeps_non_audio {
+        entries.retain(|e| e.is_dir || e.is_audio);
+    }
     Ok(Json(entries))
 }
 

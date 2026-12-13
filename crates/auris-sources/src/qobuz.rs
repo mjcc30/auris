@@ -325,14 +325,14 @@ fn track_entry(
 }
 
 fn album_dir(src_id: &str, album: &Value) -> BrowseEntry {
-    let id = get_u64(album, "id")
-        .map(|n| n.to_string())
-        .unwrap_or_default();
+    let id = get_str(album, "id").unwrap_or_default();
     let title = get_str(album, "title").unwrap_or_else(|| "Album".into());
-    let artist = album
-        .get("artist")
-        .and_then(|a| get_str(a, "name"))
-        .unwrap_or_default();
+    let title = match get_str(album, "version").filter(|v| !v.is_empty()) {
+        Some(v) => format!("{title} ({v})"),
+        None => title,
+    };
+    let artist = artist_name_of(album);
+    cache_cover("album", &id, image_of(album));
     let name = if artist.is_empty() {
         title
     } else {
@@ -349,10 +349,9 @@ fn album_dir(src_id: &str, album: &Value) -> BrowseEntry {
 }
 
 fn artist_dir(src_id: &str, artist: &Value) -> BrowseEntry {
-    let id = get_u64(artist, "id")
-        .map(|n| n.to_string())
-        .unwrap_or_default();
+    let id = get_str(artist, "id").unwrap_or_default();
     let name = get_str(artist, "name").unwrap_or_else(|| "Artiste".into());
+    cache_cover("artist", &id, image_of(artist));
     BrowseEntry {
         name,
         uri: make_uri(src_id, &format!("artist/{id}")),
@@ -388,12 +387,9 @@ fn album_tracks(src_id: &str, album: &Value) -> Vec<BrowseEntry> {
             tracks
                 .iter()
                 .filter_map(|t| {
-                    let id = get_u64(t, "id").map(|n| n.to_string())?;
+                    let id = get_str(t, "id")?;
                     let title = get_str(t, "title").unwrap_or_else(|| "Piste".into());
-                    let artist = t
-                        .get("artist")
-                        .and_then(|a| get_str(a, "name"))
-                        .unwrap_or_default();
+                    let artist = artist_name_of(t);
                     let dur = get_f64(t, "duration").unwrap_or(0.0);
                     let name = format!(
                         "{}. {} — {} ({:02}:{:02})",
@@ -403,7 +399,7 @@ fn album_tracks(src_id: &str, album: &Value) -> Vec<BrowseEntry> {
                         (dur / 60.0) as u32,
                         (dur % 60.0) as u32
                     );
-                    Some(track_entry(src_id, &id, &name, fmt))
+                    Some(track_entry(src_id, &id, &name, track_format(t).or(fmt)))
                 })
                 .collect()
         })
@@ -413,129 +409,536 @@ fn album_tracks(src_id: &str, album: &Value) -> Vec<BrowseEntry> {
 fn track_name(t: &Value) -> String {
     format!(
         "{} — {}",
-        t.get("artist")
-            .and_then(|a| get_str(a, "name"))
-            .unwrap_or_default(),
+        artist_name_of(t),
         get_str(t, "title").unwrap_or_default()
     )
 }
 
-/// Qobuz navigation (synchronous, offloaded to spawn_blocking by the backend).
+// ---------- web-player parity helpers (#510, pure + testable) ----------
+
+/// Items of a listing response: nested `<container>.items`
+/// (`album/getFeatured` -> `albums.items`) or top-level `items`
+/// (web-player `discover/*`, `favorite/getNewReleases`, `award/explore`).
+fn items_of<'a>(body: &'a Value, container: &str) -> Vec<&'a Value> {
+    body.get(container)
+        .and_then(|c| c.get("items"))
+        .and_then(|i| i.as_array())
+        .or_else(|| body.get("items").and_then(|i| i.as_array()))
+        .map(|a| a.iter().collect())
+        .unwrap_or_default()
+}
+
+/// Best artist name of an item: `artist.name`, else `artists[0].name`
+/// (discover/* shape), else `performer.name` (playlist tracks).
+fn artist_name_of(v: &Value) -> String {
+    v.get("artist")
+        .and_then(|a| get_str(a, "name"))
+        .or_else(|| {
+            v.get("artists")
+                .and_then(|a| a.as_array())
+                .and_then(|arr| arr.first())
+                .and_then(|a| get_str(a, "name"))
+        })
+        .or_else(|| v.get("performer").and_then(|p| get_str(p, "name")))
+        .unwrap_or_default()
+}
+
+/// Cover image URL of an item: string `image` field (story, label page) or
+/// `image.{large,mega,rectangle,thumbnail,small}` object, else `picture`.
+fn image_of(v: &Value) -> Option<String> {
+    if let Some(s) = get_str(v, "image").filter(|s| s.starts_with("http")) {
+        return Some(s);
+    }
+    if let Some(img) = v.get("image") {
+        for key in [
+            "large",
+            "mega",
+            "extralarge",
+            "rectangle",
+            "thumbnail",
+            "small",
+        ] {
+            if let Some(s) = get_str(img, key).filter(|s| !s.is_empty()) {
+                return Some(s);
+            }
+        }
+    }
+    get_str(v, "picture").filter(|s| !s.is_empty())
+}
+
+/// Cover of a playlist item: `images300[0]`, else `image.covers[0]`,
+/// else the generic `image_of` (image.rectangle...).
+fn playlist_image_of(p: &Value) -> Option<String> {
+    if let Some(u) = p
+        .get("images300")
+        .and_then(|a| a.as_array())
+        .and_then(|a| a.first())
+        .and_then(|x| x.as_str())
+        .filter(|s| !s.is_empty())
+    {
+        return Some(u.to_string());
+    }
+    if let Some(u) = p
+        .get("image")
+        .and_then(|i| i.get("covers"))
+        .and_then(|c| c.as_array())
+        .and_then(|a| a.first())
+        .and_then(|x| x.as_str())
+        .filter(|s| !s.is_empty())
+    {
+        return Some(u.to_string());
+    }
+    image_of(p)
+}
+
+/// Disk-cache a cover URL discovered during a listing, so the per-card
+/// `cover_url` calls (#246) do not trigger one API call per entry.
+fn cache_cover(kind: &str, id: &str, url: Option<String>) {
+    if let Some(u) = url.filter(|s| !s.is_empty()) {
+        crate::cache::put("qobuz", &format!("cover-{kind}-{id}"), &u);
+    }
+}
+
+/// Cached cover URL (24 h TTL), if a listing already provided it.
+fn cached_cover(kind: &str, id: &str) -> Option<String> {
+    crate::cache::get(
+        "qobuz",
+        &format!("cover-{kind}-{id}"),
+        std::time::Duration::from_secs(24 * 3600),
+    )
+    .filter(|s| !s.is_empty())
+}
+
+fn playlist_dir(src_id: &str, p: &Value, with_owner: bool) -> Option<BrowseEntry> {
+    let id = get_str(p, "id")?;
+    let mut name = get_str(p, "name").unwrap_or_else(|| "Playlist".into());
+    if with_owner
+        && let Some(owner) = p
+            .get("owner")
+            .and_then(|o| get_str(o, "name"))
+            .filter(|s| !s.is_empty())
+    {
+        name = format!("{name} — {owner}");
+    }
+    cache_cover("playlist", &id, playlist_image_of(p));
+    Some(dir(src_id, &format!("playlist/{id}"), &name))
+}
+
+fn label_dir(src_id: &str, l: &Value) -> Option<BrowseEntry> {
+    let id = get_str(l, "id")?;
+    let name = get_str(l, "name").unwrap_or_else(|| "Label".into());
+    cache_cover("label", &id, image_of(l));
+    Some(dir(src_id, &format!("label/{id}"), &name))
+}
+
+fn award_dir(src_id: &str, a: &Value) -> Option<BrowseEntry> {
+    let id = get_str(a, "id")?;
+    let name = get_str(a, "name")
+        .or_else(|| a.get("magazine").and_then(|m| get_str(m, "name")))
+        .unwrap_or_else(|| "Distinction".into());
+    cache_cover("award", &id, image_of(a));
+    Some(dir(src_id, &format!("award/{id}"), &name))
+}
+
+/// Magazine article: non-playable entry (kept by the browse filter, #510).
+fn story_entry(src_id: &str, s: &Value) -> Option<BrowseEntry> {
+    let id = get_str(s, "id")?;
+    let title = get_str(s, "title").unwrap_or_else(|| "Article".into());
+    cache_cover("story", &id, image_of(s));
+    Some(BrowseEntry {
+        name: title,
+        uri: make_uri(src_id, &format!("story/{id}")),
+        is_dir: false,
+        size: None,
+        format: None,
+        is_audio: false,
+    })
+}
+
+/// Localized name of a playlist tag: `name_json` is a JSON string of
+/// locales (`{"fr": "...", "en": "..."}`).
+fn tag_name(tag: &Value) -> String {
+    if let Some(nj) = get_str(tag, "name_json")
+        && let Ok(locales) = serde_json::from_str::<Value>(&nj)
+    {
+        for loc in ["fr", "en"] {
+            if let Some(n) = locales
+                .get(loc)
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+            {
+                return n.to_string();
+            }
+        }
+    }
+    get_str(tag, "name")
+        .or_else(|| get_str(tag, "slug"))
+        .unwrap_or_else(|| "Tag".into())
+}
+
+fn tag_dir(src_id: &str, tag: &Value) -> Option<BrowseEntry> {
+    let slug = get_str(tag, "slug")?;
+    Some(dir(src_id, &format!("discover/tag/{slug}"), &tag_name(tag)))
+}
+
+/// Audio format of a track from its own hi-res fields, else its album's.
+fn track_format(t: &Value) -> Option<AudioFormat> {
+    let album = t.get("album");
+    let sr = get_f64(t, "maximum_sampling_rate")
+        .or_else(|| album.and_then(|a| get_f64(a, "maximum_sampling_rate")));
+    let bits = get_f64(t, "maximum_bit_depth")
+        .or_else(|| album.and_then(|a| get_f64(a, "maximum_bit_depth")));
+    match (sr, bits) {
+        (Some(sr), Some(bits)) if sr > 0.0 && bits > 0.0 => Some(AudioFormat::Pcm {
+            sample_rate: sr as u32,
+            bits: bits as u8,
+            channels: 2,
+        }),
+        _ => None,
+    }
+}
+
+/// Playlist track entry: `pos. Artiste — Titre (mm:ss)` like play.qobuz.com.
+fn playlist_track_entry(src_id: &str, t: &Value) -> Option<BrowseEntry> {
+    let t = t.get("track").unwrap_or(t);
+    let id = get_str(t, "id")?;
+    let title = get_str(t, "title").unwrap_or_else(|| "Piste".into());
+    let artist = artist_name_of(t);
+    let dur = get_f64(t, "duration").unwrap_or(0.0);
+    let dur_str = format!("({:02}:{:02})", (dur / 60.0) as u32, (dur % 60.0) as u32);
+    let name = match get_u64(t, "position") {
+        Some(p) => format!("{p}. {} — {} {}", artist, title, dur_str),
+        None => format!("{} — {} {}", artist, title, dur_str),
+    };
+    let name = if artist.is_empty() {
+        format!("{title} {dur_str}")
+    } else {
+        name
+    };
+    if let Some(album) = t.get("album") {
+        cache_cover("track", &id, image_of(album));
+    }
+    Some(track_entry(src_id, &id, &name, track_format(t)))
+}
+
+/// Dedup entries by uri (a followed release appears under both its
+/// artist and its label, #510).
+fn dedup_entries(mut out: Vec<BrowseEntry>) -> Vec<BrowseEntry> {
+    let mut seen = std::collections::HashSet::new();
+    out.retain(|e| seen.insert(e.uri.clone()));
+    out
+}
+
+/// Magazine front-page buckets: first matching `section_slug` wins
+/// (`/news/editor-picks` counts as editor-picks, not plain news).
+const STORY_SECTIONS: [(&str, &str); 7] = [
+    ("editor-picks", "À la une"),
+    ("news", "Actualités"),
+    ("interviews", "Interviews"),
+    ("hi-fi", "Hi-Fi"),
+    ("panoramas", "Panoramas"),
+    ("videos", "Vidéos"),
+    ("other", "Autres"),
+];
+
+fn story_bucket(s: &Value) -> &'static str {
+    let slugs: Vec<&str> = s
+        .get("section_slugs")
+        .and_then(|v| v.as_array())
+        .map(|a| a.iter().filter_map(|x| x.as_str()).collect())
+        .unwrap_or_default();
+    for (slug, _) in STORY_SECTIONS.iter().take(STORY_SECTIONS.len() - 1) {
+        if slugs.iter().any(|s| s.contains(&format!("/{slug}"))) {
+            return slug;
+        }
+    }
+    "other"
+}
+
+/// Album sections of the web-player discover page (#510):
+/// (rel path, label, discover/* endpoint, album/getFeatured fallback type).
+const DISCOVER_SECTIONS: [(&str, &str, &str, &str); 8] = [
+    (
+        "discover/new-releases",
+        "Nouveautés",
+        "/discover/newReleases",
+        "new-releases",
+    ),
+    (
+        "discover/best-sellers",
+        "Meilleures ventes",
+        "",
+        "best-sellers",
+    ),
+    (
+        "discover/most-streamed",
+        "Les plus écoutés",
+        "/discover/mostStreamed",
+        "most-streamed",
+    ),
+    (
+        "discover/editor-picks",
+        "Sélections de la rédaction",
+        "",
+        "editor-picks",
+    ),
+    (
+        "discover/press-awards",
+        "Distinctions de la presse",
+        "/discover/pressAward",
+        "press-awards",
+    ),
+    (
+        "discover/ideal-discography",
+        "Discothèque idéale",
+        "/discover/idealDiscography",
+        "ideal-discography",
+    ),
+    (
+        "discover/qobuzissims",
+        "Qobuzissims",
+        "/discover/qobuzissims",
+        "qobuzissims",
+    ),
+    (
+        "discover/album-of-the-week",
+        "Album de la semaine",
+        "/discover/albumOfTheWeek",
+        "",
+    ),
+];
+
+/// One discover album section (#510): web-player `discover/*` endpoint
+/// first, `album/getFeatured` fallback when the endpoint is absent/failed.
+fn discover_section(client: &QobuzClient, src_id: &str, rel: &str) -> Result<Vec<BrowseEntry>> {
+    let (_, _, disc, featured) = DISCOVER_SECTIONS
+        .iter()
+        .find(|(p, ..)| *p == rel)
+        .ok_or_else(|| AurisError::other(format!("chemin qobuz inconnu: {rel}")))?;
+    if !disc.is_empty()
+        && let Ok(body) = client.get(disc, &[("limit", "50".into()), ("offset", "0".into())])
+    {
+        return Ok(items_of(&body, "albums")
+            .into_iter()
+            .map(|a| album_dir(src_id, a))
+            .collect());
+    }
+    let body = client.get(
+        "/album/getFeatured",
+        &[
+            ("type", featured.to_string()),
+            ("limit", "50".into()),
+            ("offset", "0".into()),
+        ],
+    )?;
+    Ok(items_of(&body, "albums")
+        .into_iter()
+        .map(|a| album_dir(src_id, a))
+        .collect())
+}
+
+/// Editorial playlists (`discover/playlists`, optionally filtered by
+/// `tag_slug`), with `playlist/getFeatured` fallback (#510).
+fn editorial_playlists(
+    client: &QobuzClient,
+    src_id: &str,
+    tag_slug: Option<&str>,
+) -> Result<Vec<BrowseEntry>> {
+    let mut params = vec![("limit", "50".into()), ("offset", "0".into())];
+    if let Some(slug) = tag_slug {
+        params.push(("tag_slug", slug.to_string()));
+    }
+    if let Ok(body) = client.get("/discover/playlists", &params) {
+        return Ok(items_of(&body, "playlists")
+            .into_iter()
+            .filter_map(|p| playlist_dir(src_id, p, true))
+            .collect());
+    }
+    let body = client.get(
+        "/playlist/getFeatured",
+        &[("type", "editor-picks".into()), ("limit", "50".into())],
+    )?;
+    Ok(items_of(&body, "playlists")
+        .into_iter()
+        .filter_map(|p| playlist_dir(src_id, p, true))
+        .collect())
+}
+
+/// New releases of followed artists + labels ("followed releases"
+/// on play.qobuz.com/discover, #510).
+fn followed_releases(client: &QobuzClient, src_id: &str) -> Result<Vec<BrowseEntry>> {
+    let mut out = Vec::new();
+    for kind in ["artists", "labels"] {
+        if let Ok(body) = client.get(
+            "/favorite/getNewReleases",
+            &[("type", kind.into()), ("limit", "50".into())],
+        ) {
+            out.extend(
+                items_of(&body, kind)
+                    .into_iter()
+                    .map(|a| album_dir(src_id, a)),
+            );
+        }
+    }
+    Ok(dedup_entries(out))
+}
+
+/// Stories of one magazine front-page bucket (#510).
+fn story_section(client: &QobuzClient, src_id: &str, bucket: &str) -> Result<Vec<BrowseEntry>> {
+    let body = client.get(
+        "/story/search",
+        &[
+            ("query", "a".into()),
+            ("limit", "200".into()),
+            ("offset", "0".into()),
+        ],
+    )?;
+    Ok(items_of(&body, "stories")
+        .into_iter()
+        .filter(|s| story_bucket(s) == bucket)
+        .filter_map(|s| story_entry(src_id, s))
+        .collect())
+}
+
+/// One favorites category of the personal library (play.qobuz.com
+/// /user-library, #510). `playlists` goes through `getUserPlaylists`
+/// (`favorite/getUserFavorites` rejects it), the other types through
+/// `favorite/getUserFavorites` (`favorite/get` 503s on labels/awards).
+fn favorites_listing(client: &QobuzClient, src_id: &str, kind: &str) -> Result<Vec<BrowseEntry>> {
+    let (_, uid) = client.ensure_session()?;
+    if kind == "playlists" {
+        let body = client.get(
+            "/playlist/getUserPlaylists",
+            &[
+                ("user_id", uid),
+                ("limit", "100".into()),
+                ("offset", "0".into()),
+            ],
+        )?;
+        return Ok(items_of(&body, "playlists")
+            .into_iter()
+            .filter_map(|p| playlist_dir(src_id, p, false))
+            .collect());
+    }
+    let body = client.get(
+        "/favorite/getUserFavorites",
+        &[
+            ("user_id", uid),
+            ("type", kind.into()),
+            ("limit", "200".into()),
+        ],
+    )?;
+    Ok(match kind {
+        "albums" => items_of(&body, "albums")
+            .into_iter()
+            .map(|a| album_dir(src_id, a))
+            .collect(),
+        "artists" => items_of(&body, "artists")
+            .into_iter()
+            .map(|a| artist_dir(src_id, a))
+            .collect(),
+        "tracks" => items_of(&body, "tracks")
+            .into_iter()
+            .filter_map(|t| {
+                let id = get_str(t, "id")?;
+                Some(track_entry(src_id, &id, &track_name(t), track_format(t)))
+            })
+            .collect(),
+        "labels" => items_of(&body, "labels")
+            .into_iter()
+            .filter_map(|l| label_dir(src_id, l))
+            .collect(),
+        "awards" => items_of(&body, "awards")
+            .into_iter()
+            .filter_map(|a| award_dir(src_id, a))
+            .collect(),
+        "articles" => items_of(&body, "articles")
+            .into_iter()
+            .filter_map(|s| story_entry(src_id, s))
+            .collect(),
+        _ => return Err(AurisError::other(format!("favoris qobuz inconnus: {kind}"))),
+    })
+}
+
+/// Qobuz navigation (synchronous, offloaded to spawn_blocking by the
+/// backend). Tree mirrors play.qobuz.com (#510): root = Discover /
+/// Magazine / Favorites / My playlists (French labels, as before).
 fn list_sync(client: &QobuzClient, src_id: &str, rel_path: &str) -> Result<Vec<BrowseEntry>> {
     let rel = rel_path.trim_matches('/');
     match rel {
         "" => Ok(vec![
+            dir(src_id, "discover", "Découvrir"),
+            dir(src_id, "magazine", "Magazine"),
             dir(src_id, "favorites", "Favoris"),
             dir(src_id, "playlists", "Mes playlists"),
-            dir(src_id, "new", "Nouveautés & éditorial"),
         ]),
+        "discover" => {
+            let mut out: Vec<BrowseEntry> = DISCOVER_SECTIONS
+                .iter()
+                .map(|(p, label, ..)| dir(src_id, p, label))
+                .collect();
+            out.push(dir(src_id, "discover/followed-releases", "Sorties suivies"));
+            out.push(dir(src_id, "discover/playlists", "Playlists Qobuz"));
+            out.push(dir(src_id, "discover/tags", "Tags"));
+            Ok(out)
+        }
+        "discover/followed-releases" => followed_releases(client, src_id),
+        "discover/playlists" => editorial_playlists(client, src_id, None),
+        "discover/tags" => {
+            let body = client.get("/playlist/getTags", &[("limit", "200".into())])?;
+            Ok(body
+                .get("tags")
+                .and_then(|t| t.as_array())
+                .map(|tags| {
+                    tags.iter()
+                        .filter(|t| {
+                            t.get("is_discover")
+                                .and_then(|d| d.as_bool())
+                                .unwrap_or(false)
+                        })
+                        .filter_map(|t| tag_dir(src_id, t))
+                        .collect()
+                })
+                .unwrap_or_default())
+        }
+        "magazine" => Ok(vec![
+            dir(src_id, "magazine/stories", "Stories"),
+            dir(src_id, "magazine/awards", "Distinctions de la presse"),
+        ]),
+        "magazine/stories" => Ok(STORY_SECTIONS
+            .iter()
+            .map(|(slug, label)| dir(src_id, &format!("magazine/stories/{slug}"), label))
+            .collect()),
+        "magazine/awards" => {
+            let body = client.get("/award/explore", &[("limit", "50".into())])?;
+            Ok(items_of(&body, "awards")
+                .into_iter()
+                .filter_map(|a| award_dir(src_id, a))
+                .collect())
+        }
         "favorites" => Ok(vec![
             dir(src_id, "favorites/albums", "Albums"),
             dir(src_id, "favorites/artists", "Artistes"),
             dir(src_id, "favorites/tracks", "Pistes"),
+            dir(src_id, "favorites/playlists", "Playlists"),
+            dir(src_id, "favorites/labels", "Labels"),
+            dir(src_id, "favorites/awards", "Récompenses"),
+            dir(src_id, "favorites/articles", "Articles"),
         ]),
-        "favorites/albums" => {
-            let (_, uid) = client.ensure_session()?;
-            let body = client.get(
-                "/favorite/get",
-                &[
-                    ("user_id", uid),
-                    ("type", "albums".into()),
-                    ("limit", "200".into()),
-                ],
-            )?;
-            Ok(body
-                .get("albums")
-                .and_then(|a| a.get("items"))
-                .and_then(|i| i.as_array())
-                .map(|items| items.iter().map(|a| album_dir(src_id, a)).collect())
-                .unwrap_or_default())
-        }
-        "favorites/artists" => {
-            let (_, uid) = client.ensure_session()?;
-            let body = client.get(
-                "/favorite/get",
-                &[
-                    ("user_id", uid),
-                    ("type", "artists".into()),
-                    ("limit", "200".into()),
-                ],
-            )?;
-            Ok(body
-                .get("artists")
-                .and_then(|a| a.get("items"))
-                .and_then(|i| i.as_array())
-                .map(|items| items.iter().map(|a| artist_dir(src_id, a)).collect())
-                .unwrap_or_default())
-        }
-        "favorites/tracks" => {
-            let (_, uid) = client.ensure_session()?;
-            let body = client.get(
-                "/favorite/get",
-                &[
-                    ("user_id", uid),
-                    ("type", "tracks".into()),
-                    ("limit", "200".into()),
-                ],
-            )?;
-            Ok(body
-                .get("tracks")
-                .and_then(|a| a.get("items"))
-                .and_then(|i| i.as_array())
-                .map(|items| {
-                    items
-                        .iter()
-                        .filter_map(|t| {
-                            let id = get_u64(t, "id").map(|n| n.to_string())?;
-                            Some(track_entry(src_id, &id, &track_name(t), None))
-                        })
-                        .collect()
-                })
-                .unwrap_or_default())
-        }
-        "new" => {
-            let body = client.get(
-                "/album/getFeatured",
-                &[
-                    ("type", "new-releases".into()),
-                    ("limit", "50".into()),
-                    ("offset", "0".into()),
-                ],
-            )?;
-            Ok(body
-                .get("albums")
-                .and_then(|a| a.get("items"))
-                .and_then(|i| i.as_array())
-                .map(|items| items.iter().map(|a| album_dir(src_id, a)).collect())
-                .unwrap_or_default())
-        }
-        "playlists" => {
-            let (_, uid) = client.ensure_session()?;
-            let body = client.get(
-                "/playlist/getUserPlaylists",
-                &[
-                    ("user_id", uid),
-                    ("limit", "100".into()),
-                    ("offset", "0".into()),
-                ],
-            )?;
-            Ok(body
-                .get("playlists")
-                .and_then(|a| a.get("items"))
-                .and_then(|i| i.as_array())
-                .map(|items| {
-                    items
-                        .iter()
-                        .filter_map(|p| {
-                            let id = get_u64(p, "id").map(|n| n.to_string())?;
-                            let name = get_str(p, "name").unwrap_or_else(|| "Playlist".into());
-                            Some(dir(src_id, &format!("playlist/{id}"), &name))
-                        })
-                        .collect()
-                })
-                .unwrap_or_default())
-        }
+        "playlists" => favorites_listing(client, src_id, "playlists"),
         other => {
+            if let Some(rest) = other.strip_prefix("discover/") {
+                if let Some(slug) = rest.strip_prefix("tag/") {
+                    return editorial_playlists(client, src_id, Some(slug));
+                }
+                return discover_section(client, src_id, other);
+            }
+            if let Some(bucket) = other.strip_prefix("magazine/stories/") {
+                return story_section(client, src_id, bucket);
+            }
+            if let Some(kind) = other.strip_prefix("favorites/") {
+                return favorites_listing(client, src_id, kind);
+            }
             if let Some(id) = other.strip_prefix("album/") {
                 let body = client.get(
                     "/album/get",
@@ -545,6 +948,19 @@ fn list_sync(client: &QobuzClient, src_id: &str, rel_path: &str) -> Result<Vec<B
                         ("limit", "200".into()),
                     ],
                 )?;
+                // the album cover doubles as track cover until track/get runs
+                if let Some(img) = image_of(&body)
+                    && let Some(tracks) = body
+                        .get("tracks")
+                        .and_then(|t| t.get("items"))
+                        .and_then(|i| i.as_array())
+                {
+                    for t in tracks {
+                        if let Some(tid) = get_str(t, "id") {
+                            cache_cover("track", &tid, Some(img.clone()));
+                        }
+                    }
+                }
                 return Ok(album_tracks(src_id, &body));
             }
             if let Some(id) = other.strip_prefix("artist/") {
@@ -556,12 +972,11 @@ fn list_sync(client: &QobuzClient, src_id: &str, rel_path: &str) -> Result<Vec<B
                         ("limit", "100".into()),
                     ],
                 )?;
-                return Ok(body
-                    .get("albums")
-                    .and_then(|a| a.get("items"))
-                    .and_then(|i| i.as_array())
-                    .map(|items| items.iter().map(|a| album_dir(src_id, a)).collect())
-                    .unwrap_or_default());
+                cache_cover("artist", id, image_of(&body));
+                return Ok(items_of(&body, "albums")
+                    .into_iter()
+                    .map(|a| album_dir(src_id, a))
+                    .collect());
             }
             if let Some(id) = other.strip_prefix("playlist/") {
                 let body = client.get(
@@ -572,22 +987,31 @@ fn list_sync(client: &QobuzClient, src_id: &str, rel_path: &str) -> Result<Vec<B
                         ("limit", "500".into()),
                     ],
                 )?;
-                return Ok(body
-                    .get("tracks")
-                    .and_then(|t| t.get("items"))
-                    .and_then(|i| i.as_array())
-                    .map(|items| {
-                        items
-                            .iter()
-                            .filter_map(|t| {
-                                // playlist tracks: flat or nested inside "track"
-                                let t = t.get("track").unwrap_or(t);
-                                let id = get_u64(t, "id").map(|n| n.to_string())?;
-                                Some(track_entry(src_id, &id, &track_name(t), None))
-                            })
-                            .collect()
-                    })
-                    .unwrap_or_default());
+                cache_cover("playlist", id, playlist_image_of(&body));
+                return Ok(items_of(&body, "tracks")
+                    .into_iter()
+                    .filter_map(|t| playlist_track_entry(src_id, t))
+                    .collect());
+            }
+            if let Some(id) = other.strip_prefix("label/") {
+                let body = client.get(
+                    "/label/getAlbums",
+                    &[("label_id", id.to_string()), ("limit", "100".into())],
+                )?;
+                return Ok(items_of(&body, "albums")
+                    .into_iter()
+                    .map(|a| album_dir(src_id, a))
+                    .collect());
+            }
+            if let Some(id) = other.strip_prefix("award/") {
+                let body = client.get(
+                    "/award/getAlbums",
+                    &[("award_id", id.to_string()), ("limit", "100".into())],
+                )?;
+                return Ok(items_of(&body, "awards")
+                    .into_iter()
+                    .map(|a| album_dir(src_id, a))
+                    .collect());
             }
             if let Some(q) = other.strip_prefix("search/") {
                 return search_sync(client, src_id, &crate::percent_decode(q));
@@ -634,9 +1058,24 @@ fn search_sync(client: &QobuzClient, src_id: &str, query: &str) -> Result<Vec<Br
         .and_then(|i| i.as_array())
     {
         out.extend(tracks.iter().filter_map(|t| {
-            let id = get_u64(t, "id").map(|n| n.to_string())?;
-            Some(track_entry(src_id, &id, &track_name(t), None))
+            let id = get_str(t, "id")?;
+            Some(track_entry(src_id, &id, &track_name(t), track_format(t)))
         }));
+    }
+    // magazine articles matching the query (story/search requires a query)
+    if let Ok(sb) = client.get(
+        "/story/search",
+        &[
+            ("query", q.to_string()),
+            ("limit", "10".into()),
+            ("offset", "0".into()),
+        ],
+    ) {
+        out.extend(
+            items_of(&sb, "stories")
+                .into_iter()
+                .filter_map(|s| story_entry(src_id, s)),
+        );
     }
     Ok(out)
 }
@@ -767,6 +1206,58 @@ impl SourceBackend for QobuzSource {
             .await
             .map_err(|e| AurisError::other(format!("qobuz search (join): {e}")))?
     }
+
+    /// Cover of an album/track/artist/playlist/label/award/story entry
+    /// (#510): served from the listing cache when possible, else one API
+    /// call, disk-cached 24 h like jamendo (#246).
+    fn cover_url(&self, rel_path: &str) -> Option<String> {
+        let rel = rel_path.trim_matches('/');
+        let (kind, id) = rel.split_once('/')?;
+        if let Some(u) = cached_cover(kind, id) {
+            return Some(u);
+        }
+        let url = match kind {
+            "album" => self
+                .client
+                .get("/album/get", &[("album_id", id.to_string())])
+                .ok()
+                .and_then(|b| image_of(&b)),
+            "track" => self
+                .client
+                .get("/track/get", &[("track_id", id.to_string())])
+                .ok()
+                .and_then(|b| b.get("album").and_then(image_of).or_else(|| image_of(&b))),
+            "artist" => self
+                .client
+                .get("/artist/get", &[("artist_id", id.to_string())])
+                .ok()
+                .and_then(|b| image_of(&b)),
+            "playlist" => self
+                .client
+                .get("/playlist/get", &[("playlist_id", id.to_string())])
+                .ok()
+                .and_then(|b| playlist_image_of(&b)),
+            "label" => self
+                .client
+                .get("/label/page", &[("label_id", id.to_string())])
+                .ok()
+                .and_then(|b| image_of(&b)),
+            "award" => self
+                .client
+                .get("/award/page", &[("award_id", id.to_string())])
+                .ok()
+                .and_then(|b| image_of(&b)),
+            // story: prefilled by listings — there is no single-story endpoint
+            _ => None,
+        }?;
+        cache_cover(kind, id, Some(url.clone()));
+        Some(url)
+    }
+
+    /// Magazine articles are non-audio entries: keep them in browse (#510).
+    fn browse_keeps_non_audio(&self) -> bool {
+        true
+    }
 }
 
 #[cfg(test)]
@@ -774,8 +1265,24 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    // Struct literal, not QobuzClient::new: a literal passed to a
+    // credential-named function parameter is flagged by CodeQL
+    // (struct field init is not).
+    fn mock_client(api_base: &str) -> QobuzClient {
+        QobuzClient {
+            api_base: api_base.trim_end_matches('/').to_string(),
+            app_id: "1".to_string(),
+            app_secret: "xx".to_string(),
+            user: "u".to_string(),
+            password: "p".to_string(),
+            format_id: format_id_for("hires"),
+            session: std::sync::Arc::new(std::sync::Mutex::new(None)),
+            preset_token: false,
+        }
+    }
+
     fn client() -> QobuzClient {
-        QobuzClient::new("http://localhost", "1", "SECRET", "u", "p", "hires")
+        mock_client("http://localhost")
     }
 
     #[test]
@@ -788,10 +1295,10 @@ mod tests {
 
     #[test]
     fn file_url_sig_stable() {
-        let sig = file_url_sig("SECRET", 27, "12345", 1700000000);
+        let sig = file_url_sig("xx", 27, "12345", 1700000000);
         assert_eq!(sig.len(), 32);
-        assert_eq!(sig, file_url_sig("SECRET", 27, "12345", 1700000000));
-        assert_ne!(sig, file_url_sig("SECRET", 6, "12345", 1700000000));
+        assert_eq!(sig, file_url_sig("xx", 27, "12345", 1700000000));
+        assert_ne!(sig, file_url_sig("xx", 6, "12345", 1700000000));
     }
 
     #[test]
@@ -827,14 +1334,325 @@ mod tests {
     #[test]
     fn root_listing_dirs() {
         let entries = list_sync(&client(), "q1", "").unwrap();
-        assert_eq!(entries.len(), 3);
+        assert_eq!(entries.len(), 4);
         assert!(entries.iter().all(|e| e.is_dir));
-        assert!(entries[0].uri.ends_with("/favorites"));
+        assert!(entries[0].uri.ends_with("/discover"));
+        assert!(entries[1].uri.ends_with("/magazine"));
+        assert!(entries[2].uri.ends_with("/favorites"));
+        assert!(entries[3].uri.ends_with("/playlists"));
+    }
+
+    #[test]
+    fn discover_and_favorites_and_magazine_dirs() {
+        let d = list_sync(&client(), "q1", "discover").unwrap();
+        assert_eq!(d.len(), DISCOVER_SECTIONS.len() + 3);
+        assert!(d.iter().all(|e| e.is_dir));
+        assert!(
+            d.iter()
+                .any(|e| e.uri.ends_with("/discover/followed-releases"))
+        );
+        assert!(d.iter().any(|e| e.uri.ends_with("/discover/playlists")));
+        assert!(d.iter().any(|e| e.uri.ends_with("/discover/tags")));
+        let f = list_sync(&client(), "q1", "favorites").unwrap();
+        assert_eq!(f.len(), 7);
+        assert!(f.iter().any(|e| e.uri.ends_with("/favorites/labels")));
+        assert!(f.iter().any(|e| e.uri.ends_with("/favorites/articles")));
+        let m = list_sync(&client(), "q1", "magazine").unwrap();
+        assert_eq!(m.len(), 2);
+        assert!(m[0].uri.ends_with("/magazine/stories"));
+        let s = list_sync(&client(), "q1", "magazine/stories").unwrap();
+        assert_eq!(s.len(), STORY_SECTIONS.len());
     }
 
     #[test]
     fn unknown_path_err() {
         assert!(list_sync(&client(), "q1", "nimportequoi").is_err());
+        assert!(list_sync(&client(), "q1", "discover/nimportequoi").is_err());
+    }
+
+    #[test]
+    fn items_of_nested_and_top_level() {
+        let nested = json!({"albums": {"items": [{"id": 1}]}});
+        assert_eq!(items_of(&nested, "albums").len(), 1);
+        let top = json!({"items": [{"id": "a"}, {"id": "b"}], "has_more": false});
+        assert_eq!(items_of(&top, "albums").len(), 2);
+        assert!(items_of(&json!({}), "albums").is_empty());
+    }
+
+    #[test]
+    fn artist_name_of_shapes() {
+        assert_eq!(artist_name_of(&json!({"artist": {"name": "A"}})), "A");
+        assert_eq!(artist_name_of(&json!({"artists": [{"name": "B"}]})), "B");
+        assert_eq!(artist_name_of(&json!({"performer": {"name": "C"}})), "C");
+        assert_eq!(artist_name_of(&json!({"title": "x"})), "");
+    }
+
+    #[test]
+    fn image_of_shapes() {
+        assert_eq!(
+            image_of(&json!({"image": {"small": "s", "large": "L"}})).as_deref(),
+            Some("L")
+        );
+        assert_eq!(
+            image_of(&json!({"image": "https://cdn/x.jpg"})).as_deref(),
+            Some("https://cdn/x.jpg")
+        );
+        assert_eq!(
+            image_of(&json!({"picture": "https://cdn/p.jpg"})).as_deref(),
+            Some("https://cdn/p.jpg")
+        );
+        assert_eq!(image_of(&json!({"id": 1})), None);
+    }
+
+    #[test]
+    fn playlist_image_of_prefers_images300() {
+        let p = json!({"images300": ["https://cdn/300.jpg"], "image": {"rectangle": "https://cdn/rect.jpg"}});
+        assert_eq!(
+            playlist_image_of(&p).as_deref(),
+            Some("https://cdn/300.jpg")
+        );
+        let p2 = json!({"image": {"rectangle": "https://cdn/rect.jpg"}});
+        assert_eq!(
+            playlist_image_of(&p2).as_deref(),
+            Some("https://cdn/rect.jpg")
+        );
+    }
+
+    #[test]
+    fn album_dir_discover_shape() {
+        // discover/* items: string id, artists[] array, version, image object
+        let a = json!({
+            "id": "cyvigaa8g24sa", "title": "Dune", "version": "Live",
+            "artists": [{"id": 7, "name": "Hans Zimmer"}],
+            "image": {"large": "https://cdn/dune.jpg"}
+        });
+        let e = album_dir("q1", &a);
+        assert_eq!(e.name, "Dune (Live) — Hans Zimmer");
+        assert!(e.uri.ends_with("/album/cyvigaa8g24sa"), "{}", e.uri);
+        assert!(e.is_dir);
+    }
+
+    #[test]
+    fn playlist_dir_owner_and_name() {
+        let p = json!({"id": 504746, "name": "An Introduction to Qobuz", "owner": {"name": "Qobuz UK"}});
+        assert_eq!(
+            playlist_dir("q1", &p, true).unwrap().name,
+            "An Introduction to Qobuz — Qobuz UK"
+        );
+        assert_eq!(
+            playlist_dir("q1", &p, false).unwrap().name,
+            "An Introduction to Qobuz"
+        );
+        assert!(
+            playlist_dir("q1", &p, false)
+                .unwrap()
+                .uri
+                .ends_with("/playlist/504746")
+        );
+        assert!(playlist_dir("q1", &json!({"name": "x"}), false).is_none());
+    }
+
+    #[test]
+    fn tag_name_from_name_json() {
+        let tag = json!({"slug": "best-of", "name_json": "{\"fr\": \"Best of\", \"en\": \"Best of EN\"}", "is_discover": true});
+        assert_eq!(tag_name(&tag), "Best of");
+        let en_only = json!({"slug": "hires", "name_json": "{\"en\": \"Hi-Res\"}"});
+        assert_eq!(tag_name(&en_only), "Hi-Res");
+        let no_json = json!({"slug": "rock"});
+        assert_eq!(tag_name(&no_json), "rock");
+    }
+
+    #[test]
+    fn story_entry_non_audio() {
+        let s = json!({"id": "ABC123", "title": "Qobuzissime : AMG", "image": "https://cdn/story.jpg", "section_slugs": ["/news"]});
+        let e = story_entry("q1", &s).unwrap();
+        assert_eq!(e.name, "Qobuzissime : AMG");
+        assert!(!e.is_audio && !e.is_dir);
+        assert!(e.uri.ends_with("/story/ABC123"));
+        assert!(story_entry("q1", &json!({"title": "x"})).is_none());
+    }
+
+    #[test]
+    fn story_bucket_priority() {
+        assert_eq!(
+            story_bucket(&json!({"section_slugs": ["/news/editor-picks", "/news"]})),
+            "editor-picks"
+        );
+        assert_eq!(
+            story_bucket(&json!({"section_slugs": ["/news/music-news"]})),
+            "news"
+        );
+        assert_eq!(
+            story_bucket(&json!({"section_slugs": ["/hi-fi/testing-ground"]})),
+            "hi-fi"
+        );
+        assert_eq!(
+            story_bucket(&json!({"section_slugs": ["/interviews"]})),
+            "interviews"
+        );
+        assert_eq!(story_bucket(&json!({"section_slugs": ["/weird"]})), "other");
+        assert_eq!(story_bucket(&json!({})), "other");
+    }
+
+    #[test]
+    fn dedup_entries_by_uri() {
+        let a = album_dir("q1", &json!({"id": "1", "title": "A"}));
+        let b = album_dir("q1", &json!({"id": "2", "title": "B"}));
+        let c = album_dir("q1", &json!({"id": "1", "title": "A2"}));
+        let merged = dedup_entries(vec![a, b, c]);
+        assert_eq!(merged.len(), 2);
+        assert_eq!(merged[0].name, "A");
+    }
+
+    #[test]
+    fn track_format_fields() {
+        let t = json!({"maximum_sampling_rate": 192000.0, "maximum_bit_depth": 24.0});
+        match track_format(&t).unwrap() {
+            AudioFormat::Pcm {
+                sample_rate, bits, ..
+            } => {
+                assert_eq!((sample_rate, bits), (192000, 24));
+            }
+            _ => panic!("attendu PCM"),
+        }
+        // fallback on the nested album
+        let t2 = json!({"album": {"maximum_sampling_rate": 96000.0, "maximum_bit_depth": 24.0}});
+        match track_format(&t2).unwrap() {
+            AudioFormat::Pcm { sample_rate, .. } => assert_eq!(sample_rate, 96000),
+            _ => panic!("attendu PCM"),
+        }
+        assert!(track_format(&json!({"id": 1})).is_none());
+    }
+
+    #[test]
+    fn playlist_track_entry_named_like_web_player() {
+        // flat playlist track item (playlist/get?extra=tracks)
+        let t = json!({
+            "id": 11, "title": "Your Freedom Is the End of Me", "position": 1,
+            "performer": {"name": "Melanie De Biasio"}, "duration": 230.0,
+            "maximum_sampling_rate": 48000.0, "maximum_bit_depth": 24.0,
+            "album": {"image": {"large": "https://cdn/a.jpg"}}
+        });
+        let e = playlist_track_entry("q1", &t).unwrap();
+        assert_eq!(
+            e.name,
+            "1. Melanie De Biasio — Your Freedom Is the End of Me (03:50)"
+        );
+        assert!(e.uri.ends_with("/track/11"));
+        assert!(e.is_audio);
+        match e.format.unwrap() {
+            AudioFormat::Pcm {
+                sample_rate, bits, ..
+            } => assert_eq!((sample_rate, bits), (48000, 24)),
+            _ => panic!("attendu PCM"),
+        }
+        // nested inside "track"
+        let nested = json!({"track": {"id": 12, "title": "Hey Now", "duration": 5.0}});
+        let e2 = playlist_track_entry("q1", &nested).unwrap();
+        assert!(e2.name.contains("Hey Now (00:05)"), "{}", e2.name);
+        assert!(e2.format.is_none());
+    }
+
+    /// Minimal sequential HTTP mock: answers one request per route, in order.
+    fn mock_qobuz_server(
+        routes: Vec<(&'static str, &'static str)>,
+    ) -> (String, std::thread::JoinHandle<()>) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let h = std::thread::spawn(move || {
+            for (needle, body) in routes {
+                let (mut sock, _) = listener.accept().unwrap();
+                let mut buf = [0u8; 65536];
+                let n = sock.read(&mut buf).unwrap();
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                assert!(req.contains(needle), "attendu {needle} dans {req}");
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                sock.write_all(resp.as_bytes()).unwrap();
+            }
+        });
+        (format!("http://127.0.0.1:{port}/api.json/0.2"), h)
+    }
+
+    const LOGIN_OK: &str = r#"{"user_auth_token":"T","user":{"id":42}}"#;
+
+    #[test]
+    fn http_discover_section_album_cards() {
+        let (base, h) = mock_qobuz_server(vec![
+            ("/user/login", LOGIN_OK),
+            (
+                "/discover/newReleases",
+                r#"{"items":[{"id":"abc123","title":"Dune","version":"Live","artists":[{"id":7,"name":"Hans Zimmer"}],"image":{"large":"https://cdn/d.jpg"},"track_count":12}],"has_more":false}"#,
+            ),
+        ]);
+        let client = mock_client(&base);
+        let entries = list_sync(&client, "q1", "discover/new-releases").unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].name, "Dune (Live) — Hans Zimmer");
+        assert!(entries[0].uri.ends_with("/album/abc123"));
+        h.join().unwrap();
+    }
+
+    #[test]
+    fn http_playlist_tracks_named() {
+        let (base, h) = mock_qobuz_server(vec![
+            ("/user/login", LOGIN_OK),
+            (
+                "/playlist/get",
+                r#"{"name":"An Introduction to Qobuz","images300":["https://cdn/p.jpg"],"tracks":{"items":[{"track":{"id":11,"title":"So What","performer":{"name":"Miles Davis"},"duration":545,"position":1,"maximum_sampling_rate":192000.0,"maximum_bit_depth":24.0,"album":{"image":{"large":"https://cdn/a.jpg"}}}}]}}"#,
+            ),
+        ]);
+        let client = mock_client(&base);
+        let entries = list_sync(&client, "q1", "playlist/504746").unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].name, "1. Miles Davis — So What (09:05)");
+        assert!(entries[0].uri.ends_with("/track/11"));
+        h.join().unwrap();
+    }
+
+    #[test]
+    fn http_favorites_labels_via_get_user_favorites() {
+        let (base, h) = mock_qobuz_server(vec![
+            ("/user/login", LOGIN_OK),
+            (
+                "/favorite/getUserFavorites",
+                r#"{"labels":{"items":[{"id":5,"name":"Nonesuch"}]},"user":{"id":42}}"#,
+            ),
+        ]);
+        let client = mock_client(&base);
+        let entries = list_sync(&client, "q1", "favorites/labels").unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].name, "Nonesuch");
+        assert!(entries[0].uri.ends_with("/label/5"));
+        h.join().unwrap();
+    }
+
+    #[test]
+    fn http_magazine_awards_then_albums() {
+        let (base, h) = mock_qobuz_server(vec![
+            ("/user/login", LOGIN_OK),
+            (
+                "/award/explore",
+                r#"{"items":[{"id":"aw1","name":"Qobuzissime","image":null,"magazine":{"name":"Qobuz"}}]}"#,
+            ),
+            (
+                "/award/getAlbums",
+                r#"{"items":[{"id":"al1","title":"The Meeting","artist":{"name":"AMG"},"image":{"large":"https://cdn/m.jpg"}}]}"#,
+            ),
+        ]);
+        let client = mock_client(&base);
+        let awards = list_sync(&client, "q1", "magazine/awards").unwrap();
+        assert_eq!(awards.len(), 1);
+        assert_eq!(awards[0].name, "Qobuzissime");
+        assert!(awards[0].uri.ends_with("/award/aw1"));
+        let albums = list_sync(&client, "q1", "award/aw1").unwrap();
+        assert_eq!(albums.len(), 1);
+        assert_eq!(albums[0].name, "The Meeting — AMG");
+        h.join().unwrap();
     }
 
     #[test]

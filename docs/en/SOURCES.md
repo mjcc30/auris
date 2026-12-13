@@ -137,6 +137,26 @@ callback port) and `oauth_scope` (default `r_usr w_usr w_sub`). Tidal only
 honors `redirect_uri` values registered on the developer.tidal.com app:
 anything else fails with error 1005 (#512).
 
+#### Qobuz — play.qobuz.com parity (#510)
+The Qobuz source root in **Browse** mirrors the web player:
+
+- **Discover**: album sections (New releases, Best sellers, Most streamed,
+  Editor's picks, Press awards, Ideal discography, Qobuzissims, Album of the
+  week), **Followed releases** (new releases from followed artists and
+  labels), **Qobuz playlists** (editorial, with a **Tags** filter).
+- **Magazine**: **Stories** (Front page, News, Interviews, Hi-Fi, Panoramas,
+  Videos, Other — non-playable articles, with cover) and **Press awards**
+  (awarded albums per distinction).
+- **Favorites**: the full personal library — Albums, Artists, Tracks,
+  Playlists, Labels, Awards, Articles.
+- **My playlists**: account playlists, shown as a list with
+  `position. Artist — Title (duration)`, cover and Hi-Res format badge
+  (folders that contain only audio open in list view, like play.qobuz.com).
+  Albums, playlists, labels and awards show their cover (24 h backend
+  cache).
+- Global search also returns magazine articles.
+
+
 ## Screenshots
 
 ![Browsing a source](../assets/screenshot-browse.png)
