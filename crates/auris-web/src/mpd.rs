@@ -664,8 +664,8 @@ async fn dispatch(state: &AppState, cmd: &str, args: &[String], out: &mut String
                 _ => return Err(err(50, "outputid inconnu")),
             };
             let st = eng.state();
-            // toggle: active l'output demandée ; si déjà dessus, repasse en
-            // local (et local rebascule sur le navigateur)
+            // toggle: enable the requested output; if already on it, fall
+            // back to local (and local toggles to the browser)
             let next = if st.output_mode == target {
                 match target {
                     OutputMode::Local => OutputMode::Browser,
