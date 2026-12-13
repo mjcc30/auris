@@ -18,9 +18,11 @@ use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
-/// Default Tidal web-player client_id (public, as embedded in the official
-/// `login.tidal.com/authorize?...` URL) — #290.
-pub const DEFAULT_TIDAL_CLIENT_ID: &str = "lXk5PGaISlQuYYxQ";
+/// Default Tidal client_id: developer-portal app (developer.tidal.com) whose
+/// registered redirect URIs include the loopback ones, so the PKCE redirect
+/// flow succeeds instead of failing with error 1005 — #512. Public client
+/// identifier (PKCE), not a secret.
+pub const DEFAULT_TIDAL_CLIENT_ID: &str = "U2yAcvyFbz8Yl8ar";
 /// Default Tidal authorization server base.
 pub const DEFAULT_TIDAL_AUTH_BASE: &str = "https://login.tidal.com";
 /// Default Tidal token endpoint (overridable per source, e.g. test mirror).
