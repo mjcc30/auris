@@ -333,19 +333,6 @@ h1 .fav-heart { vertical-align: middle; margin-left: 6px; }
 .card .cover img { transition: transform var(--dur-med) var(--ease); }
 /* #477 : zoom de la pochette au survol de la carte (façon Nova) */
 .card:not(.src-tile):not(.round):hover .cover img { transform: scale(1.05); } /* #507 : plus de zoom sur les cartes rondes (artistes) */
-/* #477 : bouton lecture rond en surimpression de la pochette au survol — glissé + fondu.
-   Pur CSS (::after, pointer-events none) : le clic reste porté par la carte. */
-.card:not(.src-tile):not(.round) .cover::after {
-  content: ""; position: absolute; right: 10px; bottom: 10px;
-  width: 36px; height: 36px; border-radius: 50%;
-  background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M8 5v14l11-7z' fill='%23121212'/%3E%3C/svg%3E") center / 18px 18px no-repeat;
-  box-shadow: var(--shadow-card);
-  opacity: 0; transform: translateY(8px);
-  transition: opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
-  pointer-events: none;
-}
-.card:not(.src-tile):not(.round):hover .cover::after,
-.card:not(.src-tile):not(.round):focus-within .cover::after { opacity: 1; transform: translateY(0); }
 
 /* #459 : carte source façon Nova — carte transparente, cover pleine largeur à fleur,
    sans ombre imbriquée (plus d'effet « div dans une div » au survol). */
