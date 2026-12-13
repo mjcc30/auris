@@ -765,6 +765,10 @@ pub enum OutputMode {
     Local,
     /// "Play here": decoded PCM is streamed to the browser via /ws/audio.
     Browser,
+    /// Chromecast (CastV2) — #28: the local DAC is muted and the post-gain PCM
+    /// is served to the Cast device over HTTP (/cast/stream, LOADed in LIVE
+    /// mode). Same engine path as Browser, different label + persistence.
+    Cast,
 }
 
 impl OutputMode {
@@ -772,6 +776,7 @@ impl OutputMode {
         match self {
             OutputMode::Local => "local",
             OutputMode::Browser => "browser",
+            OutputMode::Cast => "cast",
         }
     }
 
@@ -779,6 +784,7 @@ impl OutputMode {
         match s {
             "local" => Some(OutputMode::Local),
             "browser" => Some(OutputMode::Browser),
+            "cast" => Some(OutputMode::Cast),
             _ => None,
         }
     }

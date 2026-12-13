@@ -387,6 +387,21 @@ impl Default for BluetoothSettings {
     }
 }
 
+/// Chromecast (CastV2) remote output — #28: mDNS discovery of
+/// `_googlecast._tcp.local.` + CastV2 channel to serve the live PCM stream.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CastSettings {
+    /// Run mDNS discovery and expose /api/cast/* (disable on locked-down LANs).
+    pub enabled: bool,
+}
+
+impl Default for CastSettings {
+    fn default() -> Self {
+        CastSettings { enabled: true }
+    }
+}
+
 /// MusicBrainz settings (recording page: release, label, tags, ISRC, rating) — #26.
 /// The WS2 API is public, no key needed; max 1 request/s (client-side rate limit).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -585,6 +600,7 @@ pub struct Settings {
     pub musicbrainz: MusicBrainzSettings,
     pub spotify: SpotifySettings,
     pub bluetooth: BluetoothSettings,
+    pub cast: CastSettings,
     pub camilla: CamillaSettings,
     pub hardware: HardwareSettings,
     pub plugins: PluginsSettings,
@@ -964,6 +980,15 @@ mod tests {
         let b2: BluetoothSettings = serde_json::from_str(r#"{"enabled":true}"#).unwrap();
         assert!(b2.enabled);
         assert!(b2.auto_connect);
+    }
+
+    #[test]
+    fn cast_defaults_28() {
+        let s = Settings::default();
+        assert!(s.cast.enabled);
+        // Legacy JSON without the `cast` key -> default (enabled), no error
+        let s2: Settings = serde_json::from_str("{}").unwrap();
+        assert!(s2.cast.enabled);
     }
 
     #[test]

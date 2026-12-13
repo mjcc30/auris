@@ -62,6 +62,9 @@ pub enum Command {
     /// to the internal DSP.
     ApplyCamilla(Box<CamillaSettings>),
     SetOutputMode(OutputMode),
+    /// Cast output (#28): like Browser, but labelled `cast:<name>` and
+    /// persisted as such (audio_device).
+    SetCastOutput(Option<String>),
     SetExclusive(bool),
 }
 
@@ -788,7 +791,7 @@ impl Engine {
         let want_exclusive = self.exclusive.load(Ordering::SeqCst);
         if self.out_mode.load(Ordering::SeqCst) == 1 {
             // "Play here": the browser is the output (DAC muted).
-            self.output = Some(AudioOutput::browser_only("Navigateur (Jouer ici)"));
+            self.output = Some(AudioOutput::browser_only(&self.remote_output_label()));
             self.publish_msg(
                 "warning",
                 "périphérique audio invalidé — lecture basculée sur « Jouer ici » (navigateur)",
@@ -1197,7 +1200,7 @@ impl Engine {
             }
             Command::SetOutputMode(m) => {
                 self.out_mode.store(
-                    if matches!(m, OutputMode::Browser) {
+                    if matches!(m, OutputMode::Browser | OutputMode::Cast) {
                         1
                     } else {
                         0
@@ -1207,6 +1210,42 @@ impl Engine {
                 self.state.write().unwrap().output_mode = m;
                 self.publish();
             }
+            Command::SetCastOutput(name) => {
+                // Hot switch to a Chromecast (#28): the DAC is muted and the
+                // PCM goes to /cast/stream (same path as "Play here"), the
+                // current track is replayed at its position like a DAC change.
+                self.out_mode.store(1, Ordering::SeqCst);
+                let label = name
+                    .as_deref()
+                    .map(|n| format!("cast:{n}"))
+                    .or_else(|| self.device_name.clone().filter(|d| d.starts_with("cast:")));
+                let pos = self.state.read().unwrap().position_secs;
+                let uri = self
+                    .state
+                    .read()
+                    .unwrap()
+                    .current
+                    .as_ref()
+                    .map(|t| t.uri.clone());
+                {
+                    let mut st = self.state.write().unwrap();
+                    st.output_mode = OutputMode::Cast;
+                    st.audio_device = label.clone();
+                }
+                self.device_name = label;
+                let out = AudioOutput::browser_only(&self.remote_output_label());
+                if let Some(uri) = uri {
+                    if self.state.read().unwrap().status != PlayStatus::Stopped {
+                        self.output = Some(out);
+                        self.start_track(uri, Some(pos));
+                    } else {
+                        self.output = Some(out);
+                    }
+                } else {
+                    self.output = Some(out);
+                }
+                self.publish();
+            }
             Command::SetExclusive(on) => {
                 self.exclusive.store(on, Ordering::SeqCst);
                 if let Some(out) = &mut self.output {
@@ -1214,6 +1253,20 @@ impl Engine {
                 }
                 self.publish();
             }
+        }
+    }
+
+    /// Label of the remote (non-DAC) output: `cast:<name>` when casting
+    /// (#28), the browser label otherwise.
+    fn remote_output_label(&self) -> String {
+        let st = self.state.read().unwrap();
+        if st.output_mode == OutputMode::Cast {
+            st.audio_device
+                .clone()
+                .filter(|d| d.starts_with("cast:"))
+                .unwrap_or_else(|| "Cast".to_string())
+        } else {
+            "Navigateur (Jouer ici)".to_string()
         }
     }
 
@@ -1424,7 +1477,7 @@ impl Engine {
                         // We don't open a local device — otherwise an
                         // enumerated but unusable device (headless CI, WSL without a
                         // sound card) would make the stream and playback fail.
-                        self.output = Some(AudioOutput::browser_only("Navigateur (Jouer ici)"));
+                        self.output = Some(AudioOutput::browser_only(&self.remote_output_label()));
                     } else {
                         match AudioOutput::new(self.device_name.as_deref()) {
                             Ok(mut o) => {
@@ -2302,6 +2355,14 @@ impl PlayerEngine {
     pub fn set_output_mode(&self, m: OutputMode) {
         self.state.write().unwrap().output_mode = m;
         self.send(Command::SetOutputMode(m));
+    }
+    /// Switches the output to a Chromecast named `name` (#28); `None` keeps the
+    /// persisted `cast:` device label.
+    pub fn set_cast_output(&self, name: Option<String>) {
+        if let Some(n) = &name {
+            self.state.write().unwrap().audio_device = Some(format!("cast:{n}"));
+        }
+        self.send(Command::SetCastOutput(name));
     }
     /// Spec of the current browser stream (rate, channels), if a track is playing.
     pub fn browser_spec(&self) -> Option<(u32, u16)> {

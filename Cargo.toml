@@ -60,6 +60,12 @@ sha2 = "0.10"
 # matériel (GPIO Linux, IR lirc — #43)
 libc = "0.2"
 
+# Chromecast (CastV2) — canal TLS vers le renderer, #28
+# (rustls/ring déjà dans l'arbre via reqwest, aucun nouveau provider)
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+rustls-pki-types = "1"
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
+
 # mise a jour
 
 [profile.release]

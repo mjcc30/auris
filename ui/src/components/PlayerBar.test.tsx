@@ -125,6 +125,18 @@ describe("PlayerBar — cluster droit allégé (#171)", () => {
   });
 });
 
+describe("PlayerBar — badge Cast Chromecast (#28)", () => {
+  it("affiche le nom du récepteur quand output_mode === \"cast\"", () => {
+    const html = renderBar({ ...base, output_mode: "cast", audio_device: "cast:Salle TV" });
+    expect(html).toContain("Salle TV");
+  });
+
+  it("pas de badge cast en sortie locale", () => {
+    const html = renderBar(base);
+    expect(html).not.toContain("Salle TV");
+  });
+});
+
 describe("PlayerBar — accessibilité WCAG 2.1 AA (#216)", () => {
   it("chaque bouton a un nom accessible (aria-label ou contenu textuel non vide)", () => {
     for (const [label, state] of variants) {

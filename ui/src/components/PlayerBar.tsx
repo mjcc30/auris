@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, fmtTime, type AlarmsInfo, type AudioDevice, type PlayerState, type RecordStatus } from "../api";
+import { api, fmtTime, type AlarmsInfo, type AudioDevice, type CastStatus, type PlayerState, type RecordStatus } from "../api";
 import { Icon } from "../Icon";
 import { t } from "../i18n";
 import { fmtFormat, liveOverride, nextRepeatMode } from "../player";
@@ -14,6 +14,9 @@ export function PlayerBar({ state, devices, act, say, alarms, refreshDevices, np
   const [menuOpen, setMenuOpen] = useState(false);
   // #171 : menu « ⋯ » qui regroupe affichage / sortie / signal path / partage / périphérique
   const [moreOpen, setMoreOpen] = useState(false);
+  // Chromecast (CastV2) — #28 : liste des récepteurs dans le menu « Lire sur… »
+  const [castOpen, setCastOpen] = useState(false);
+  const [cast, setCast] = useState<CastStatus | null>(null);
   const cur = state?.current;
   const pos = state?.position_secs ?? 0;
   const dur = state?.duration_secs ?? cur?.duration_secs ?? 0;
@@ -35,6 +38,17 @@ export function PlayerBar({ state, devices, act, say, alarms, refreshDevices, np
     return () => { on = false; window.clearInterval(iv); };
   }, [live, recording]);
   const recUrl = live && cur && /^https?:\/\//.test(cur.uri) ? cur.uri : null;
+  // poll the Cast hub while the cast list is visible
+  useEffect(() => {
+    if (!menuOpen || !castOpen) return;
+    let on = true;
+    const tick = async () => {
+      try { const st = await api.castDevices(); if (on) setCast(st); } catch { /* serveur indispo */ }
+    };
+    tick();
+    const iv = window.setInterval(tick, 5000);
+    return () => { on = false; window.clearInterval(iv); };
+  }, [menuOpen, castOpen]);
   return (
     <footer className="player">
       <div className="now">
@@ -69,6 +83,7 @@ export function PlayerBar({ state, devices, act, say, alarms, refreshDevices, np
       </div>
       <div className="right">
         {state?.output_mode === "browser" && <span className="badge hide-sm" title={t("Le son sort dans ce navigateur")}><Icon name="speaker" size={12} /> {t("Navigateur")}</span>}
+        {state?.output_mode === "cast" && <span className="badge hide-sm" title={t("Le son est casté sur {name}", { name: (state.audio_device ?? "").replace(/^cast:/, "") || t("Chromecast") })}><Icon name="cast" size={12} /> {(state.audio_device ?? "").replace(/^cast:/, "") || t("Cast")}</span>}
         {sleepLeft != null && <span className="badge hide-sm" title={t("Minuterie de sommeil : pause automatique dans {duree}", { duree: fmtTime(sleepLeft) })}>
           <Icon name="moon" size={12} /> {fmtTime(sleepLeft)}
         </span>}
@@ -155,15 +170,57 @@ export function PlayerBar({ state, devices, act, say, alarms, refreshDevices, np
                   <Icon name="group" size={30} />
                   <span>{t("Regroupement")}</span>
                 </button>
-                <button className="out-tile" onClick={() => { say(t("Caster (AirPlay/Chromecast) — prévu en v0.6")); setMenuOpen(false); }}>
+                <button className={`out-tile ${castOpen || state?.output_mode === "cast" ? "active" : ""}`} onClick={() => setCastOpen((v) => !v)}>
                   <Icon name="cast" size={30} />
-                  <span>{t("Caster")}</span>
+                  <span>{state?.output_mode === "cast" ? t("Cast actif ✓") : t("Caster")}</span>
                 </button>
                 <button className="out-tile" onClick={() => { say(t("Contrôler d'autres dispositifs — prévu en v0.6")); setMenuOpen(false); }}>
                   <Icon name="devices" size={30} />
                   <span>{t("Autres dispositifs")}</span>
                 </button>
               </div>
+              {castOpen && (
+                <>
+                  <div className="more-sep" />
+                  <div className="more-label">{t("Appareils Cast (Chromecast)")}</div>
+                  <button className="more-item" onClick={async () => {
+                    try {
+                      const st = await api.castScan(true);
+                      setCast(st);
+                      if (st.error) say(st.error);
+                    } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+                  }}>
+                    <Icon name="refresh" size={18} /> {cast?.scanning ? t("Recherche en cours…") : t("Rechercher les appareils Cast")}
+                  </button>
+                  {!cast?.available && <div className="more-label">{t("Cast désactivé dans les réglages")}</div>}
+                  {cast?.devices.length === 0 && !cast?.scanning && <div className="more-label">{t("Aucun appareil Cast détecté")}</div>}
+                  {cast?.devices.map((d) => {
+                    const active = state?.output_mode === "cast" && cast.active?.device.id === d.id;
+                    return (
+                      <button key={d.id} className={`more-item${active ? " active" : ""}`} onClick={async () => {
+                        try {
+                          await api.castOutput(d.id);
+                          const st = await api.castDevices();
+                          setCast(st);
+                          say(t("Cast vers {name}", { name: d.name }));
+                        } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+                      }}>
+                        <Icon name="cast" size={18} /> {d.name}{d.model ? ` · ${d.model}` : ""}{active ? " ✓" : ""}
+                      </button>
+                    );
+                  })}
+                  {state?.output_mode === "cast" && <button className="more-item" onClick={async () => {
+                    try {
+                      await api.castStop();
+                      const st = await api.castDevices();
+                      setCast(st);
+                      say(t("Cast arrêté — son sur le DAC local"));
+                    } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+                  }}>
+                    <Icon name="stop" size={18} /> {t("Arrêter le cast")}
+                  </button>}
+                </>
+              )}
             </div>
           </>
         )}

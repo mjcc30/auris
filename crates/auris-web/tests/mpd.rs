@@ -191,7 +191,15 @@ async fn mpd_protocole_et_commandes() {
     // outputs (2 outputs: local DAC + browser)
     let (out, ok) = cmd(&state, "outputs").await;
     assert!(ok);
-    assert_eq!(out.matches("outputid:").count(), 2, "{out}");
+    assert_eq!(out.matches("outputid:").count(), 3, "{out}");
+    assert!(
+        out.contains(
+            "outputid: 2
+outputname: Cast (Chromecast)
+"
+        ),
+        "{out}"
+    );
 
     // search / list from the scanned library
     let (out, ok) = cmd(&state, "search title wav").await;
