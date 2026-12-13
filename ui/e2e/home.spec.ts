@@ -117,3 +117,48 @@ test.describe("Accueil — survol carte artiste (#507)", () => {
     await expect(card.locator(".s .fav-heart")).toHaveCount(1);
   });
 });
+
+// #83 — Accueil : rails éditoriaux Qobuz (albums du moment, sélections de la
+// rédaction, magazine à la une) quand une source Qobuz est active ; un clic
+// sur une carte ouvre la section dans Parcourir.
+
+test.describe("Accueil — rails éditoriaux Qobuz (#83)", () => {
+
+  test.beforeEach(async ({ page }) => {
+    await page.request.post("/api/__test/reset");
+    await page.request.post("/api/__test/mock-sources", { data: { sources: [{ id: "mock-qobuz", name: "Qobuz", enabled: true, kind: "qobuz" }], health: {} } });
+    await page.goto("/");
+  });
+
+  test("trois rails avec cartes et pochettes, et un clic ouvre la section dans Parcourir", async ({ page }) => {
+    const railOf = (title: string) => page.locator(".rail-sec", { has: page.locator("h2", { hasText: title }) });
+
+    await test.step("Given une source Qobuz active", async () => {
+      await expect(railOf("Albums du moment")).toBeVisible();
+      await expect(railOf("Sélections de la rédaction")).toBeVisible();
+      await expect(railOf("Magazine — À la une")).toBeVisible();
+    });
+
+    await test.step("Then chaque rail affiche ses cartes avec pochette distante", async () => {
+      await expect(railOf("Albums du moment").locator(".card")).toHaveCount(2);
+      await expect(railOf("Sélections de la rédaction").locator(".card")).toHaveCount(2);
+      await expect(railOf("Magazine — À la une").locator(".card")).toHaveCount(1);
+      await expect(railOf("Albums du moment").locator(".card .cover img")).toHaveCount(2);
+      // une story (non audio) a le sous-titre « Article », un album « Dossier »
+      await expect(railOf("Magazine — À la une").locator(".card .s")).toContainText("Article");
+      await expect(railOf("Albums du moment").locator(".card .s").first()).toContainText("Dossier");
+    });
+
+    await test.step("And un clic sur une carte ouvre l'album dans Parcourir", async () => {
+      await railOf("Albums du moment").locator(".card", { hasText: "Dune (Live)" }).click();
+      await expect(page.locator(".browse-row").first()).toBeVisible();
+    });
+  });
+
+  test("pas de rails éditoriaux sans source Qobuz active", async ({ page }) => {
+    await page.request.post("/api/__test/mock-sources", { data: { sources: [{ id: "mock-ok", name: "NAS OK", enabled: true, kind: "smb" }], health: {} } });
+    await page.goto("/");
+    await expect(page.locator("h2", { hasText: "Albums du moment" })).toHaveCount(0);
+    await expect(page.locator("h2", { hasText: "Magazine — À la une" })).toHaveCount(0);
+  });
+});

@@ -289,6 +289,14 @@ const BROWSE_MOCK = {
   "src://mock-qobuz/magazine/stories/news/": [
     { name: "Qobuzissime : AMG — « The Meeting »", uri: "src://mock-qobuz/story/ABC123", is_dir: false, size: null, format: null, is_audio: false },
   ],
+  // #83 : rails éditoriaux de l'accueil (sélections de la rédaction, magazine à la une)
+  "src://mock-qobuz/discover/editor-picks/": [
+    { name: "The Meeting — AMG", uri: "src://mock-qobuz/album/xyz789/", is_dir: true, size: null, format: null, is_audio: false },
+    { name: "Dune (Live) — Hans Zimmer", uri: "src://mock-qobuz/album/abc123/", is_dir: true, size: null, format: null, is_audio: false },
+  ],
+  "src://mock-qobuz/magazine/stories/editor-picks/": [
+    { name: "Qobuzissime : AMG — « The Meeting »", uri: "src://mock-qobuz/story/EDITO1", is_dir: false, size: null, format: null, is_audio: false },
+  ],
   "src://mock-qobuz/magazine/awards/": [
     { name: "Qobuzissime", uri: "src://mock-qobuz/award/aw1/", is_dir: true, size: null, format: null, is_audio: false },
   ],

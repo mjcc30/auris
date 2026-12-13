@@ -158,6 +158,9 @@ The Qobuz source root in **Browse** mirrors the web player:
   Albums, playlists, labels and awards show their cover (24 h backend
   cache).
 - Global search also returns magazine articles.
+- **Home**: when a Qobuz source is enabled, editorial rails appear under
+  "Your sources" — Albums of the moment, Editor's picks, Magazine — Front
+  page — with covers; clicking one opens the section in **Browse** (#83).
 
 
 ## Screenshots

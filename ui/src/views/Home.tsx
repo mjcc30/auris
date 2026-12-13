@@ -1,5 +1,5 @@
 import { Icon } from "../Icon";
-import { api, type Album, type Artist, type Facets, type HistoryTrack, type ListenStats, type PlayerState, type Source, type SourceHealth, type Track } from "../api";
+import { api, type Album, type Artist, type BrowseEntry, type Facets, type HistoryTrack, type ListenStats, type PlayerState, type Source, type SourceHealth, type Track } from "../api";
 import { CoverFlow, type CoverFlowItem } from "../components/CoverFlow";
 import { uniqueAlbums } from "../coverflow";
 import { FacetCard } from "../components/FacetCard";
@@ -8,7 +8,7 @@ import { FavHeart } from "../components/FavHeart";
 import { SmartImg } from "../components/SmartImg";
 import { TrackTable } from "../components/TrackTable";
 import { t } from "../i18n";
-import { kindIconName, sourceCardSub } from "../sources";
+import { editorialRails, kindIconName, sourceCardSub } from "../sources";
 
 import { dotClassOf, dotTitleOf } from "../sourcehealth";
 import { cl } from "../text";
@@ -22,6 +22,43 @@ export function Rail({ title, children }: { title: string; children: React.React
       <h2>{title}</h2>
       <div className="rail">{children}</div>
     </section>
+  );
+}
+
+/// #83 : rails éditoriaux de l'accueil pour les sources Qobuz actives
+/// (albums du moment, sélections de la rédaction, magazine — carrousels
+/// façon play.qobuz.com). Un clic ouvre la section dans Parcourir.
+function EditorialRails({ sources, onOpen }: { sources: Source[]; onOpen: (uri: string) => void }) {
+  const rails = useMemo(() => editorialRails(sources), [sources]);
+  const [byUri, setByUri] = useState<Record<string, BrowseEntry[]>>({});
+  useEffect(() => {
+    let dead = false;
+    setByUri({});
+    for (const r of rails) {
+      api.browse(r.uri)
+        .then((es) => { if (!dead) setByUri((m) => ({ ...m, [r.uri]: es })); })
+        .catch(() => { if (!dead) setByUri((m) => ({ ...m, [r.uri]: [] })); });
+    }
+    return () => { dead = true; };
+  }, [rails]);
+  if (rails.length === 0) return null;
+  const multi = new Set(rails.map((r) => r.source.id)).size > 1;
+  return (
+    <>
+      {rails.map((r) => {
+        const items = byUri[r.uri];
+        if (!items || items.length === 0) return null;
+        return (
+          <Rail key={r.uri} title={multi ? `${r.source.name} — ${t(r.label)}` : t(r.label)}>
+            {items.slice(0, 14).map((e) => (
+              <FacetCard key={e.uri} coverUrl={`/api/browse/cover?uri=${encodeURIComponent(e.uri)}`} icon={e.is_dir ? "folder" : "note"} title={e.name}
+                sub={e.is_dir ? t("Dossier") : t("Article")}
+                onClick={() => onOpen(e.uri)} />
+            ))}
+          </Rail>
+        );
+      })}
+    </>
   );
 }
 
@@ -174,6 +211,7 @@ export function Home({ state, sources, health, favs, onToggleFav, playTrack, pla
         ))}
         {sources.length === 0 && <EmptyState icon="server" title={t("Aucune source")} desc={t("Ajoutez un NAS, un partage réseau ou un disque USB depuis la vue Sources.")} actions={<button className="btn" onClick={() => onNavigate("sources")}><Icon name="plus" size={16} /> {t("Ajouter une source")}</button>} />}
       </Rail>
+      <EditorialRails sources={sources} onOpen={openSource} />
       {history.length > 0 && (
         <Rail title={t("Écoutés récemment")}>
           {history.map((tr) => (

@@ -688,6 +688,9 @@
   "Article": "Article",
   "Session expirée": "Session expired",
   "Reconnecter": "Reconnect",
-  "Le jeton Tidal a expiré — reconnectez-vous par redirection OAuth": "The Tidal token has expired — sign in again via OAuth redirect"
+  "Le jeton Tidal a expiré — reconnectez-vous par redirection OAuth": "The Tidal token has expired — sign in again via OAuth redirect",
+  "Albums du moment": "Albums of the moment",
+  "Sélections de la rédaction": "Editor's picks",
+  "Magazine — À la une": "Magazine — Featured"
 
 }
