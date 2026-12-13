@@ -121,6 +121,37 @@ const SCENARIOS = {
     await page.locator(".content h2").first().waitFor({ state: "visible", timeout: 10000 });
     await page.waitForTimeout(600);
   },
+  // #34 (PR !527) — carte Bluetooth dans Réglages : un périphérique appairé,
+  // de confiance et connecté (Eris Sub 8BT) + la sortie A2DP correspondante.
+  // Sur main (avant) la section Bluetooth n'existe pas : la capture montre
+  // Réglages sans la carte.
+  34: async (page) => {
+    await post("/api/__test/reset");
+    await post("/api/__test/mock-bluetooth", {
+      available: true,
+      version: "5.66",
+      management: "bluetoothctl",
+      os: "linux",
+      adapter_on: true,
+      scanning: false,
+      devices: [
+        { mac: "58:4C:9A:01:02:03", name: "Eris Sub 8BT", paired: true, trusted: true, connected: true, audio: true, output_name: "bluez_output.58_4C_9A_01_02_03.a2dp_sink" },
+      ],
+      found: [],
+      bt_outputs: [{ name: "bluez_output.58_4C_9A_01_02_03.a2dp_sink", mac: "58:4C:9A:01:02:03", is_default: false }],
+      log: [],
+      error: null,
+    });
+    await fetch(`${BASE}/api/settings`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ bluetooth: { enabled: true, auto_connect: true, preferred: "58:4C:9A:01:02:03" } }),
+    });
+    await page.goto(BASE + "/", { waitUntil: "networkidle" });
+    await openNav("Réglages");
+    await page.locator(".set-group", { hasText: "Bluetooth" }).locator(".set-group-head").first().click();
+    await page.waitForTimeout(800);
+  },
 };
 
 const server = spawn(process.execPath, [fileURLToPath(new URL("./mock-server.mjs", import.meta.url))], {
