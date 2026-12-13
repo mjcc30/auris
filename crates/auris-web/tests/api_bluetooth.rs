@@ -185,7 +185,7 @@ async fn bt_output_mac_malformee_400_34() {
 async fn bt_connect_sans_bluetoothctl_400_34() {
     let (base, _c) = spawn_server().await;
     let http = reqwest::Client::new();
-    // MAC invalide -> 400 avant même de lancer bluetoothctl
+    // Invalid MAC -> 400 before even spawning bluetoothctl
     let resp = http
         .post(format!("{base}/api/bluetooth/connect"))
         .json(&serde_json::json!({ "mac": "nope" }))

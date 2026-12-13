@@ -950,11 +950,11 @@ mod tests {
         assert!(!b.enabled);
         assert!(b.auto_connect);
         assert_eq!(b.preferred, "");
-        // Settings neuf : champ présent avec défauts
+        // Fresh settings: field present with defaults
         let s = Settings::default();
         assert!(!s.bluetooth.enabled);
         assert!(s.bluetooth.auto_connect);
-        // JSON historique sans la cle `bluetooth` -> défauts, pas d'erreur
+        // Legacy JSON without the `bluetooth` key -> defaults, no error
         let old = r#"{"playback":{"max_volume":80}}"#;
         let s2: Settings = serde_json::from_str(old).unwrap();
         assert!(!s2.bluetooth.enabled);

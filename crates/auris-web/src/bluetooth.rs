@@ -816,9 +816,9 @@ while IFS= read -r line; do
     version*) echo \"bluetoothctl: 5.66\" ;;
     \"power show\") printf 'Controller 00:11:22:33:44:55 (public)\n\tPowered: yes\n' ;;
     devices) printf 'Device 58:4C:9A:01:02:03 Eris Sub 8BT\n' ;;
-    \"info \") printf 'Device 58:4C:9A:01:02:03 (public)\n\tName: Eris Sub 8BT\n\tPaired: yes\n\tTrusted: yes\n\tConnected: yes\n\tUUID: Audio Sink        (0000110b-0000-1000-8000-00805f9b34fb)\n' ;;
-    \"connect \") printf '[CHG] Device 58:4C:9A:01:02:03 Connected: yes\nConnection: Successful\n' ;;
-    \"pair \") printf 'Pairing successful\n' ;;
+    \"info \"*) printf 'Device 58:4C:9A:01:02:03 (public)\n\tName: Eris Sub 8BT\n\tPaired: yes\n\tTrusted: yes\n\tConnected: yes\n\tUUID: Audio Sink        (0000110b-0000-1000-8000-00805f9b34fb)\n' ;;
+    \"connect \"*) printf '[CHG] Device 58:4C:9A:01:02:03 Connected: yes\nConnection: Successful\n' ;;
+    \"pair \"*) printf 'Pairing successful\n' ;;
     *) : ;;
   esac
 done
