@@ -27,13 +27,15 @@ test.describe("design tokens #433 (computed style)", () => {
     expect(coverW).toBe(cardW - 16);
     // #477 : tuile transparente au repos (façon Nova)
     await expect(card).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-    // #477 : cœur et bouton lecture (::after de la cover) cachés au repos, révélés au survol
+    // #477 : cœur caché au repos, révélé au survol. #520 : plus de bouton
+    // lecture en surimpression — le ::after de la cover est supprimé (la carte
+    // entière est le clic), donc content: none au repos comme au survol.
     const heart = cover.locator(".fav-heart").first();
     await expect(heart).toHaveCSS("opacity", "0");
-    await expect.poll(async () => cover.evaluate((el) => getComputedStyle(el, "::after").opacity)).toBe("0");
+    expect(await cover.evaluate((el) => getComputedStyle(el, "::after").content)).toBe("none");
     await card.hover();
     await expect(heart).toHaveCSS("opacity", "1");
-    await expect.poll(async () => cover.evaluate((el) => getComputedStyle(el, "::after").opacity)).toBe("1");
+    expect(await cover.evaluate((el) => getComputedStyle(el, "::after").content)).toBe("none");
     const iconBtn = page.locator("table.tracks .q-actions .icon-btn").first();
     await page.locator(".nav-item", { hasText: "File d'attente" }).click();
     await expect(iconBtn).toBeVisible();
