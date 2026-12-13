@@ -1,5 +1,10 @@
 # HANDOFF.md — recovery after session loss
 
+## 2026-12-13 (nuit, v3) — re-check CI !508 : 27 success / 4 skipped / 0 echec, 16 shards mutants toujours queued
+
+- PR !508 head `bc1e0d2` : fuzz smoke passé en success (27 success maintenant), **0 failure**. Les 16 shards cargo-mutants (auris-web 0..15/16) restent `queued` : runners self-hosted `auris-pc-1..4` toujours **offline** (vérifié via /actions/runners). Merge = mjcc30, soit après mise en ligne des runners, soit merge manuel (exception pending). Rien d’autre en attente côté agent.
+- Suite inchangée : merge !508 → #507 fermée (Closes) → kanban 507 done → puis backlog **#290 (tidal first)**.
+
 ## 2026-12-13 (nuit, v2) — PR !508 prete : head `bc1e0d2` (rebase sur main `14af41b`), 26 success / 4 skipped / 0 echec, mutants en queue (runners offline)
 
 - **PR !508** (`fix/ui/post503-hover-oauth-breadcrumb-507`) : 2 commits — `b6afa88` (3 bugs #507) + `bc1e0d2` (coeur favori artiste inline dans le sous-titre, plus de surimpression cover). Body a jour avec captures `pr-507/{before,after}` (push pr-screenshots `b878501` + `0c82cef`). Kanban 507 = review. **Merge = mjcc30** (gate visuel UI).
