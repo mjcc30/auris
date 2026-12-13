@@ -109,8 +109,8 @@ from any other source. `src://` URIs accept percent-encoding
 | GET | `/api/system/storage` | data-dir disk usage (`used/total/free_bytes`) |
 | GET | `/api/system/logs` | last 400 log lines (raw text, ANSI stripped) |
 | POST | `/api/system/reset` | factory reset: body `{"confirm":"RESET"}` (else 400) |
-| POST | `/api/system/reboot` | reboots the machine (403 if `power_control = false`) |
-| POST | `/api/system/shutdown` | shuts the machine down (403 if `power_control = false`) |
+| POST | `/api/system/reboot` | reboots the machine (`power_control`, on by default #534; 403 if explicitly `false`) |
+| POST | `/api/system/shutdown` | shuts the machine down (`power_control`, on by default #534; 403 if explicitly `false`) |
 
 ## Settings (menu "Settings" à la Volumio Nova)
 

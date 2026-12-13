@@ -110,8 +110,8 @@ percent (`%20`) ou les espaces bruts dans le chemin.)
 | GET | `/api/system/storage` | usage disque du data-dir (`used/total/free_bytes`) |
 | GET | `/api/system/logs` | 400 dernières lignes du journal (texte brut, ANSI retiré) |
 | POST | `/api/system/reset` | reset usine : body `{"confirm":"RESET"}` (sinon 400) |
-| POST | `/api/system/reboot` | redémarre la machine (403 si `power_control = false`) |
-| POST | `/api/system/shutdown` | éteint la machine (403 si `power_control = false`) |
+| POST | `/api/system/reboot` | redémarre la machine (`power_control`, actif par défaut #534 ; 403 si `false` explicite) |
+| POST | `/api/system/shutdown` | éteint la machine (`power_control`, actif par défaut #534 ; 403 si `false` explicite) |
 
 ## Réglages (menu « Réglages » façon Volumio Nova)
 

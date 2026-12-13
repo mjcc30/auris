@@ -51,7 +51,7 @@ kanban ticket with acceptance criteria (see [USER_STORIES.md](USER_STORIES.md)).
 - [x] `Settings` model persisted in `config.toml` (`[settings]`) + `GET/PUT /api/settings` (validation, 400 if invalid)
 - [x] Playback settings hot-applied to the engine: volume curve (log/linear), max volume (caps the current volume), software volume mode / disabled (bit-perfect, gain 1.0), gapless, resampling off, DSD mode (DoP/PCM)
 - [x] Appearance: dark / light / system theme, custom accent color `#RRGGBB`, optional background image
-- [x] System: device name, timezone, storage usage (`/api/system/storage`), logs (`/api/system/logs`, last 400 lines), confirmed factory reset (`{"confirm":"RESET"}`), reboot/shutdown guarded by `power_control = true` (403 otherwise)
+- [x] System: device name, timezone, storage usage (`/api/system/storage`), logs (`/api/system/logs`, last 400 lines), confirmed factory reset (`{"confirm":"RESET"}`), reboot/shutdown via `power_control` (on by default #534, 403 if explicitly `false`)
 - [x] Settings page à la Nova: settings search + sections (Playback, Appearance, System, Network, Sources)
 - [x] The player bar volume slider is hidden in bit-perfect mode
 
