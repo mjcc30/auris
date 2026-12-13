@@ -1,4 +1,21 @@
 # HANDOFF.md — recovery after session loss
+## 2026-12-13 (v18) — #83 PR !518 en review (UI, merge par mjcc30) ; #163 fix !519 mergée
+
+- #83 (rails éditoriaux Qobuz sur l'accueil) : branche feat/ui/qobuz-home-editorial-83
+  (a59b84d), PR !518, CI 28 runs 0 échec. Helper pur editorialRails() (TDD, sources.test.ts),
+  composant EditorialRails dans Home.tsx, 3 rails (Albums du moment / Sélections de la
+  rédaction / Magazine — À la une), mock e2e + 2 specs home.spec.ts (e2e 184 OK, vitest 221 OK).
+  Screenshots avant/après sur branche pr-screenshots (pr-518/, commit 6771794) embarquées
+  dans le corps de la PR. PR UI -> NE PAS merger soi-même, attendre l'approbation mjcc30.
+- #163 : diag — miroir GitLab maxime.cordeiro1/auris en retard de 140 commits (e699de19 vs
+  eb2e5ab), pipelines schedule toutes en ci_quota_exceeded car le schedule perd SYNC=1 et
+  lançait la CI complète. Fix !519 mergée (62c6888) : pipeline schedule = sync-only par
+  défaut (SYNC=0 désactive), jobs CI excluent la source schedule. Tests TDD tools/test_gitlab_ci.py
+  (6 tests, stdlib-only — le job CI tools-tests n'a PAS pyyaml, premier push a échoué là-dessus).
+  Reste owner-side : GITLAB_MIRROR_TOKEN, runner GitLab self-hosted (RUNNERS.md §2), machine
+  auris-pc allumée (shards mutants en file), drill perte simulée (URGENCE.md §0).
+- Issue #25 (Tidal & Qobuz) livrée -> à fermer. 9 issues ouvertes, 1 PR ouverte (!518).
+
 ## 2026-12-13 (v17) — point issues demandé : 0 PR ouverte, 9 issues ouvertes
 
 - Tidal & Qobuz livrés sur main (tête f0a4060) : !509, !513, !515, !511, !517 mergées ;
