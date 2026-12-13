@@ -1,4 +1,19 @@
 # HANDOFF.md — recovery after session loss
+## 2026-12-13 (v14) — « 511 fail » = flake e2e Playwright, re-run vert ; les 3 PR sans aucun échec
+
+- !511 (9dce5c5) : job e2e UI en failure en CI mais 181/181 tests passent en local sur le même commit -> rerun-failed-jobs sur le run 49116085531 -> e2e success. !511/!513/!515 : 0 check en failure, mergeable=True. Seuls les shards cargo-mutants restent queued (runner self-hosted toujours offline).
+
+## 2026-12-13 (v13) — job nix de !513 en échec = pin sha256 du canal nightly périmé (course nightly.yml), re-épingle manuel
+
+- Cause : le merge de !509 (a2284ab) a déclenché Nightly ; « Publie la release nightly » a uploadé les nouveaux assets MAIS le step « Re-épingle » a échoué (push non fast-forward, main avait bougé) -> l'asset nightly (sha256 07d9f529...) ne correspondait plus au pin du flake (56dd26db...) -> job nix en failure (hash mismatch FOD) sur toutes les PR ouvertes. Vérifié en téléchargeant l'asset.
+- Fix : `python3 packaging/nix/update-nix.py nightly` sur main (ec26897, 3 sha256, fins de ligne LF préservées après réécriture CRLF par le script), puis cherry-pick du pin dans les 3 branches : !513=50fe2b4, !511=9dce5c5, !515=b896a79. nix = success sur les 3 têtes, 0 failure, mergeable=True. Seuls les shards mutants restent en file (runner self-hosted offline).
+
+## 2026-12-13 (v12) — !509 mergée (a2284ab) ; conflits de !515/!511/!513 résolus ; client_id dev Tidal intégré dans !513
+
+- !515 -> 2429b38 (merge origin/main, conflits pris côté branche = sur-ensemble de !509, diff vs 76d4bfb = HANDOFF + uxxd-history uniquement). !511 -> 1f3346c (conflits mock-server.mjs + en.json résolus en union Qobuz+Tidal ; i18n-audit OK, check-mock-routes 0 manquantes). !513 -> b89e581 : merge 6c83a49 (conflits docs SOURCES.md = union) + commit client_id `U2yAcvyFbz8Yl8ar` dans DEFAULT_TIDAL_CLIENT_ID (app developer.tidal.com, redirects loopback enregistrés, plus d'erreur 1005 ; identifiant public PKCE, pas un secret). Tests locaux auris-sources+auris-web : 406 ok, clippy 0 warn, lint-comments-en OK.
+- Les 3 PR sont mergeable=True, CI en cours (shards mutants toujours en file : runner self-hosted offline). Commentaire posté sur #513.
+- Ordre de merge conseillé : !513 ou !511 (indépendantes), puis !515 (elle embarque déjà le contenu de !509).
+
 ## 2026-12-13 (v11) — disque saturé : purge target wt-510/512/514 (~103 Go) -> 85% / 145 Go libres ; !509 mutants = flake infra, re-run en file
 
 - Run mutants 49053760264 (!509 @ 37acb52) : 6 shards en echec dur (step "cargo mutants", exit hors {0,2,3}) + 6 cancelled (runner offline 6h) = spawn rustc sous charge, 4 legs sur 1 hote WSL. `rerun-failed-jobs` accepte a 12:35Z : 12 shards re-queued, toujours en attente (runner offline a 13:02Z). Tous les autres checks de 37acb52 sont verts.

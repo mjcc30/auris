@@ -121,11 +121,21 @@ read-only — and a plain www.jamendo.com listener account is **not enough**.
 card, like Volumio): no credentials or token are ever typed into Auris; the
 tokens are stored locally only (0600 file) and renewed automatically (refresh
 token) — if the session expires, the card shows "Session expired" and the
-button becomes "Reconnect". The Tidal source root lists the editorial
-sections (Explore, New, Top, Videos, Hi-Res), Favorites and My playlists.
+button becomes "Reconnect". The Tidal source mirrors the tidal.com web
+player navigation: root **Home** (flattened v2 feed + "Activity" social
+feed entry), **Explore** (Explore, New, Top, Recommended videos, All videos,
+Mix, Hi-Res) and **My collection** (Albums, Artists, Tracks, Videos, Mixes,
+Playlists — own and favorite playlists with their folders) — #514.
 Quality: Low (AAC 64) / High (AAC 320) / Lossless (FLAC 16/44.1) / Hi-Res
 (24-bit FLAC, MQA) / "Best available" (Dolby Atmos included when the track
 has one).
+
+Optional `tidal` source fields (config.toml): `client_id`, `auth_base`,
+`token_url` (default `https://auth.tidal.com/v1/oauth2/token`),
+`oauth_redirect_host` (default `127.0.0.1`), `oauth_port` (preferred fixed
+callback port) and `oauth_scope` (default `r_usr w_usr w_sub`). Tidal only
+honors `redirect_uri` values registered on the developer.tidal.com app:
+anything else fails with error 1005 (#512).
 
 #### Qobuz — play.qobuz.com parity (#510)
 The Qobuz source root in **Browse** mirrors the web player:
@@ -145,6 +155,7 @@ The Qobuz source root in **Browse** mirrors the web player:
   Albums, playlists, labels and awards show their cover (24 h backend
   cache).
 - Global search also returns magazine articles.
+
 
 ## Screenshots
 

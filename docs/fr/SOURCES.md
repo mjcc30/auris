@@ -127,10 +127,21 @@ carte de la source, comme Volumio) : aucun identifiant ni token saisi dans
 Auris ; les tokens sont stockés uniquement en local (fichier 0600) et
 renouvelés automatiquement (refresh token) — si la session expire, la carte
 affiche « Session expirée » et le bouton devient « Reconnecter ». La racine de
-la source Tidal liste les sections éditoriales (Explorer, Nouveautés, Top,
-Vidéos, Hi-Res), Favoris et Mes playlists. Qualité : Basse (AAC 64) / Haute
+la source Tidal adopte la navigation du web player tidal.com : racine
+**Accueil** (feed v2 aplati + entrée « Activité » du fil social), **Explorer**
+(Explorer, Nouveautés, Top, Vidéos recommandées, Toutes les vidéos, Mix,
+Hi-Res) et **Ma collection** (Albums, Artistes, Pistes, Vidéos, Mixes,
+Playlists — playlists perso et favorites avec leurs dossiers) — #514.
+Qualité : Basse (AAC 64) / Haute
 (AAC 320) / Lossless (FLAC 16/44,1) / Hi-Res (FLAC 24 bits, MQA) / « La plus
 haute possible » (Dolby Atmos inclus quand la piste en a un).
+
+Champs optionnels de la source `tidal` (config.toml) : `client_id`,
+`auth_base`, `token_url` (défaut `https://auth.tidal.com/v1/oauth2/token`),
+`oauth_redirect_host` (défaut `127.0.0.1`), `oauth_port` (port fixe préféré
+du callback) et `oauth_scope` (défaut `r_usr w_usr w_sub`). Tidal n'accepte
+que les `redirect_uri` enregistrées sur l'app developer.tidal.com : toute
+autre valeur renvoie l'erreur 1005 (#512).
 
 #### Qobuz — parité play.qobuz.com (#510)
 La racine de la source Qobuz dans **Parcourir** reflète le lecteur web :
@@ -151,6 +162,7 @@ La racine de la source Qobuz dans **Parcourir** reflète le lecteur web :
   play.qobuz.com). Les albums, playlists, labels et distinctions ont leur
   pochette (mise en cache 24 h côté backend).
 - La recherche globale inclut aussi les articles du magazine.
+
 
 ## Captures d'écran
 
