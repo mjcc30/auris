@@ -73,11 +73,11 @@ fn tokens(
     }
 }
 
-// #290 — statut exposé à l'UI : canRefresh dit si le renouvellement auto est
-// possible, expired pilote le bouton « Reconnecter ».
+// #290 — status exposed to the UI: canRefresh tells whether auto-renewal is
+// possible, expired drives the "Reconnect" button.
 #[test]
 fn status_json_shape() {
-    // session OAuth avec refresh_token, non expirée (obtenue à 1000, TTL 3600)
+    // OAuth session with refresh_token, not expired (obtained at 1000, TTL 3600)
     let s = tokens("AT", Some("RT"), 1000, Some(3600));
     let v = status_json(Some(&s), false, false, 2000);
     assert_eq!(v["connected"], true);
@@ -85,11 +85,11 @@ fn status_json_shape() {
     assert_eq!(v["expired"], false);
     assert_eq!(v["canRefresh"], true);
     assert_eq!(v["pending"], false);
-    // session expirée (now = 5000 > 4600)
+    // expired session (now = 5000 > 4600)
     let v = status_json(Some(&s), false, true, 5000);
     assert_eq!(v["expired"], true);
     assert_eq!(v["canRefresh"], true);
-    // session sans refresh_token (ex. token collé Qobuz #289)
+    // session without refresh_token (e.g. pasted Qobuz token #289)
     let q = tokens("", None, 1000, None);
     let v = status_json(Some(&q), false, false, 2000);
     assert_eq!(v["connected"], true);

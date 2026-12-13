@@ -33,8 +33,8 @@ fn playback_quality(quality: &str) -> &'static str {
 
 /// `immersiveaudio=false` asks Tidal for the plain stereo stream: without it,
 /// playbackinfopostpaywall returns the Dolby Atmos stream at *every* quality
-/// for tracks that have one. Only « auto » (la plus haute possible) keeps
-/// Atmos when available — #290.
+/// for tracks that have one. Only "auto" (best available) keeps Atmos when
+/// available — #290.
 fn immersive_audio_param(quality: &str) -> Option<(&'static str, &'static str)> {
     match quality.to_lowercase().as_str() {
         "auto" | "" => None,
@@ -323,7 +323,7 @@ impl TidalClient {
             ("playbackQuality", self.quality.to_string()),
             ("assetPresentation", "AUDIO".to_string()),
         ];
-        // #290 — stéréo sauf « auto » (la plus haute possible, Atmos inclus)
+        // #290 — stereo unless "auto" (best available, Atmos included)
         if let Some((k, v)) = immersive_audio_param(&self.quality_setting) {
             params.push((k, v.to_string()));
         }
@@ -638,7 +638,7 @@ fn list_sync(client: &TidalClient, src_id: &str, rel_path: &str) -> Result<Vec<B
                 .collect())
         }
         other => {
-            // #290 — sections éditoriales (pages v1 : explore, nouveautés, top, vidéos, hi-res)
+            // #290 — editorial sections (v1 pages: explore, new, top, videos, hi-res)
             if let Some((page, _label)) = section_page(other) {
                 let country = client.country_code();
                 let body = client.get(
@@ -959,7 +959,7 @@ mod tests {
 
     #[test]
     fn root_listing_dirs() {
-        // #290 — sections éditoriales + favoris + playlists à la racine.
+        // #290 — editorial sections + favorites + playlists at the root.
         let entries = list_sync(&client(), "t1", "").unwrap();
         let rels: Vec<&str> = entries.iter().map(|e| e.uri.as_str()).collect();
         for want in [
@@ -981,7 +981,7 @@ mod tests {
 
     #[test]
     fn section_page_mapping() {
-        // pages v1 confirmées côté clients tiers (music_assistant, hifi-api) — #290
+        // v1 page names confirmed against third-party clients (music_assistant, hifi-api) — #290
         assert_eq!(section_page("explore").unwrap().0, "explore");
         assert_eq!(section_page("new").unwrap().0, "explore_new_music");
         assert_eq!(section_page("top").unwrap().0, "explore_top_music");
@@ -996,10 +996,10 @@ mod tests {
 
     #[test]
     fn immersive_audio_param_mapping() {
-        // #290 — « auto » (la plus haute possible) laisse passer l'Atmos quand
-        // la piste en a un ; les autres qualités demandent le flux stéréo.
+        // #290 — "auto" (best available) lets Atmos through when the track
+        // has one; other qualities request the stereo stream.
         assert_eq!(immersive_audio_param("auto"), None);
-        assert_eq!(immersive_audio_param(""), None); // défaut = auto
+        assert_eq!(immersive_audio_param(""), None); // empty defaults to auto
         assert_eq!(
             immersive_audio_param("lossless"),
             Some(("immersiveaudio", "false"))
@@ -1014,9 +1014,9 @@ mod tests {
         );
     }
 
-    /// Forme documentée d'une page /v1/pages/* : rows[].modules[], items dans
-    /// pagedList.items (wrappés {type, item}), highlights[].item, ou tableau
-    /// nommé (albums/tracks/...).
+    /// Documented shape of a /v1/pages/* answer: rows[].modules[], items in
+    /// pagedList.items (wrapped {type, item}), highlights[].item, or a named
+    /// array (albums/tracks/...).
     fn page_fixture() -> Value {
         json!({
             "title": "Top",
@@ -1070,7 +1070,7 @@ mod tests {
         assert!(uris.contains(&"src://t1/album/601"), "{uris:?}");
         assert!(uris.contains(&"src://t1/artist/701"), "{uris:?}");
         assert!(uris.contains(&"src://t1/playlist/uuid-1"), "{uris:?}");
-        // vidéo listée mais non lisible (lecteur audio uniquement)
+        // video listed but not playable (audio-only player)
         let vid = entries
             .iter()
             .find(|e| e.uri == "src://t1/video/801")
@@ -1092,7 +1092,7 @@ mod tests {
 
     #[test]
     fn item_entry_heuristics_without_type() {
-        // items sans champ `type` : heuristiques sur les champs présents
+        // items without a `type` field: heuristics on the present fields
         assert!(
             item_entry("t1", &json!({"id": 1, "uuid": "u", "title": "P"}))
                 .unwrap()
@@ -1123,9 +1123,9 @@ mod tests {
         assert!(item_entry("t1", &json!({"foo": "bar"})).is_none());
     }
 
-    /// Petit serveur HTTP std à deux endpoints : l'API renvoie 401 une fois
-    /// puis 200, le token endpoint renvoie un nouveau access token (sans
-    /// refresh_token -> le merge doit garder l'ancien).
+    /// Minimal std HTTP server with two endpoints: the API answers 401 once
+    /// then 200, the token endpoint answers a new access token (without
+    /// refresh_token -> the merge must keep the old one).
     fn mock_api_with_refresh() -> (String, String, std::path::PathBuf) {
         use std::io::{Read, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -1204,9 +1204,9 @@ mod tests {
         // 1er appel : 401 -> refresh -> retry 200
         let body = c.get("/users/me", &[]).unwrap();
         assert_eq!(get_u64(&body, "id"), Some(42));
-        // le token en mémoire a été renouvelé
+        // the in-memory token was renewed
         assert_eq!(c.token.lock().unwrap().as_str(), "AT-NEW");
-        // la session persistée contient le nouveau access token ET l'ancien refresh (merge RFC 6749)
+        // the persisted session holds the new access token AND the old refresh (RFC 6749 merge)
         let saved = crate::oauth::load_session(&session_file).unwrap();
         assert_eq!(saved.access_token, "AT-NEW");
         assert_eq!(saved.refresh_token.as_deref(), Some("RT-OLD"));
