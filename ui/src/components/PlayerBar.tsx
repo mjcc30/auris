@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, fmtTime, type AlarmsInfo, type AudioDevice, type CastStatus, type PlayerState, type RecordStatus } from "../api";
+import { api, fmtTime, type AlarmsInfo, type AudioDevice, type CastDevice, type CastStatus, type PlayerState, type RecordStatus } from "../api";
 import { Icon } from "../Icon";
 import { t } from "../i18n";
 import { fmtFormat, liveOverride, nextRepeatMode } from "../player";
@@ -9,13 +9,45 @@ export function deviceOptionLabel(d: AudioDevice): string {
   return `${d.name}${d.is_default ? " ★" : ""}${d.supports_i24 ? " (DoP)" : ""}${d.is_bluetooth ? " (BT)" : ""}`;
 }
 
-export function PlayerBar({ state, devices, act, say, alarms, refreshDevices, npOpen, onToggleNp, onToggleDisplay, onOpenSignalPath }: { state: PlayerState | null; devices: AudioDevice[]; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void; alarms: AlarmsInfo | null; refreshDevices: () => Promise<void>; npOpen: boolean; onToggleNp: () => void; onToggleDisplay: () => void; onOpenSignalPath: () => void }) {
+/** Liste des récepteurs Chromecast dans le menu « Lire sur… » (#28). Exportée pour les tests. */
+export function CastDeviceList({ state, cast, onScan, onPick, onStop }: {
+  state: PlayerState | null;
+  cast: CastStatus | null;
+  onScan: () => void;
+  onPick: (d: CastDevice) => void;
+  onStop: () => void;
+}) {
+  return (
+    <>
+      <div className="more-sep" />
+      <div className="more-label">{t("Appareils Cast (Chromecast)")}</div>
+      <button className="more-item" onClick={onScan}>
+        <Icon name="refresh" size={18} /> {cast?.scanning ? t("Recherche en cours…") : t("Rechercher les appareils Cast")}
+      </button>
+      {!cast?.available && <div className="more-label">{t("Cast désactivé dans les réglages")}</div>}
+      {cast?.devices.length === 0 && !cast?.scanning && <div className="more-label">{t("Aucun appareil Cast détecté")}</div>}
+      {cast?.devices.map((d) => {
+        const active = state?.output_mode === "cast" && cast.active?.device.id === d.id;
+        return (
+          <button key={d.id} className={`more-item${active ? " active" : ""}`} onClick={() => onPick(d)}>
+            <Icon name="cast" size={18} /> {d.name}{d.model ? ` · ${d.model}` : ""}{active ? " ✓" : ""}
+          </button>
+        );
+      })}
+      {state?.output_mode === "cast" && <button className="more-item" onClick={onStop}>
+        <Icon name="stop" size={18} /> {t("Arrêter le cast")}
+      </button>}
+    </>
+  );
+}
+
+export function PlayerBar({ state, devices, act, say, alarms, refreshDevices, npOpen, onToggleNp, onToggleDisplay, onOpenSignalPath, initialMenuOpen = false, initialCastOpen = false, initialMoreOpen = false }: { state: PlayerState | null; devices: AudioDevice[]; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void; alarms: AlarmsInfo | null; refreshDevices: () => Promise<void>; npOpen: boolean; onToggleNp: () => void; onToggleDisplay: () => void; onOpenSignalPath: () => void; /** test : menu « Lire sur… » ouvert au rendu initial */ initialMenuOpen?: boolean; /** test : liste Cast ouverte au rendu initial (#28) */ initialCastOpen?: boolean; /** test : menu « ⋯ » ouvert au rendu initial */ initialMoreOpen?: boolean }) {
   const playing = state?.status === "playing";
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(initialMenuOpen);
   // #171 : menu « ⋯ » qui regroupe affichage / sortie / signal path / partage / périphérique
-  const [moreOpen, setMoreOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(initialMoreOpen);
   // Chromecast (CastV2) — #28 : liste des récepteurs dans le menu « Lire sur… »
-  const [castOpen, setCastOpen] = useState(false);
+  const [castOpen, setCastOpen] = useState(initialCastOpen);
   const [cast, setCast] = useState<CastStatus | null>(null);
   const cur = state?.current;
   const pos = state?.position_secs ?? 0;
@@ -180,46 +212,33 @@ export function PlayerBar({ state, devices, act, say, alarms, refreshDevices, np
                 </button>
               </div>
               {castOpen && (
-                <>
-                  <div className="more-sep" />
-                  <div className="more-label">{t("Appareils Cast (Chromecast)")}</div>
-                  <button className="more-item" onClick={async () => {
+                <CastDeviceList
+                  state={state}
+                  cast={cast}
+                  onScan={async () => {
                     try {
                       const st = await api.castScan(true);
                       setCast(st);
                       if (st.error) say(st.error);
                     } catch (e) { say(e instanceof Error ? e.message : String(e)); }
-                  }}>
-                    <Icon name="refresh" size={18} /> {cast?.scanning ? t("Recherche en cours…") : t("Rechercher les appareils Cast")}
-                  </button>
-                  {!cast?.available && <div className="more-label">{t("Cast désactivé dans les réglages")}</div>}
-                  {cast?.devices.length === 0 && !cast?.scanning && <div className="more-label">{t("Aucun appareil Cast détecté")}</div>}
-                  {cast?.devices.map((d) => {
-                    const active = state?.output_mode === "cast" && cast.active?.device.id === d.id;
-                    return (
-                      <button key={d.id} className={`more-item${active ? " active" : ""}`} onClick={async () => {
-                        try {
-                          await api.castOutput(d.id);
-                          const st = await api.castDevices();
-                          setCast(st);
-                          say(t("Cast vers {name}", { name: d.name }));
-                        } catch (e) { say(e instanceof Error ? e.message : String(e)); }
-                      }}>
-                        <Icon name="cast" size={18} /> {d.name}{d.model ? ` · ${d.model}` : ""}{active ? " ✓" : ""}
-                      </button>
-                    );
-                  })}
-                  {state?.output_mode === "cast" && <button className="more-item" onClick={async () => {
+                  }}
+                  onPick={async (d) => {
+                    try {
+                      await api.castOutput(d.id);
+                      const st = await api.castDevices();
+                      setCast(st);
+                      say(t("Cast vers {name}", { name: d.name }));
+                    } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+                  }}
+                  onStop={async () => {
                     try {
                       await api.castStop();
                       const st = await api.castDevices();
                       setCast(st);
                       say(t("Cast arrêté — son sur le DAC local"));
                     } catch (e) { say(e instanceof Error ? e.message : String(e)); }
-                  }}>
-                    <Icon name="stop" size={18} /> {t("Arrêter le cast")}
-                  </button>}
-                </>
+                  }}
+                />
               )}
             </div>
           </>

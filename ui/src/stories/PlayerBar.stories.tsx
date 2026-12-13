@@ -47,3 +47,6 @@ export const LectureHires: Story = { args: { ...props, state: base } };
 export const Pause: Story = { args: { ...props, state: { ...base, status: "paused" } } };
 export const RadioLive: Story = { args: { ...props, state: live } };
 export const Vide: Story = { args: { ...props, state: null } };
+// #28 : menu « Lire sur… » déplié avec la liste Cast, et état « cast actif »
+export const MenuLireSurCast: Story = { args: { ...props, state: base, initialMenuOpen: true, initialCastOpen: true } };
+export const CastActif: Story = { args: { ...props, state: { ...base, output_mode: "cast", audio_device: "cast:Salle TV" }, initialMenuOpen: true, initialCastOpen: true } };
