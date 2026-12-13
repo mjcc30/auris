@@ -5,6 +5,7 @@
 - PR ouvertes : !539 (#538), !535 (#534 power_control=true, 8368e12 — cargo-mutants bloqué : runners auris-pc offline), !532 (#28 cast, 399b29f — CI verte, PR UI à merger par mjcc30).
 - Mergées depuis v29 : !537 (#536 iOS unlock AudioContext, a496f38), !527 (sortie Bluetooth BlueZ #34), !526, !525, !523, !521 (bouton play carte album retiré #470), !518 (#83 rails éditoriaux Qobuz accueil), !519 (#163).
 - Worktrees : wt-main (main a06d360), wt-28 (!532), wt-pc (!535), wt-536 (!537 mergée), wt-538 (!539, node_modules symlinké depuis wt-main).
+- !539 CI (bf7412e) : 27 success / 4 skipped, fuzz en cours, 19 cargo-mutants queued (runners auris-pc offline, idem !535) ; nix re-épingué (FOD) dans bf7412e. Ratchet UX OK. Commentaire posé sur !539.
 - Incident disque : /c à 89% -> plein pendant cargo test (LNK1318 PDB, exit 1140/101) ; dégagé en supprimant volumio-bin	arget\debuguild (29G target restant). Retester avec -j 2. wt-538/target = 13G.
 - Divers : bouton jaune play sur cartes album = retiré dans !521 (redondance). Tidal : client_id à fournir par l'utilisateur à l'ajout (comme Jamendo), OAuth loopback 127.0.0.1:9095 (erreur 1005 sinon). Qobuz : token user_auth_token + app id dans le formulaire d'ajout (#538).
 
