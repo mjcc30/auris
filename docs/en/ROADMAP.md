@@ -150,7 +150,7 @@ Shipped in this beta:
 
 Remaining open backlog (milestone v0.9.0): **#24 Spotify Connect** and
 **#25 Tidal & Qobuz** (code delivered, validation with a real account required),
-**#28 Cast** (Chromecast/AirPlay), **#34 Bluetooth output** (hardware required),
+**#28 Cast** (Chromecast/AirPlay), **#34 Bluetooth output** done (hardware A2DP requis pour la validation réelle),
 **#83 Qobuz editorial** (blocked on #25), **#88 YT Music plugin**.
 See the chronological history at the top of this page for what has already shipped.
 

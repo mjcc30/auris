@@ -57,6 +57,7 @@ export function Icon({ name, size = 24, filled = false, className = "" }: { name
     // #463 : scan d'une source (coins de viseur + ligne de balayage)
     scan: (<><path d="M3 7V5a2 2 0 0 1 2-2h2" /><path d="M17 3h2a2 2 0 0 1 2 2v2" /><path d="M21 17v2a2 2 0 0 1-2 2h-2" /><path d="M7 21H5a2 2 0 0 1-2-2v-2" /><path d="M3 12h18" /></>),
     speaker: (<><rect x="6" y="3" width="12" height="18" rx="2" /><circle cx="12" cy="14.5" r="3.2" /><circle cx="12" cy="7.5" r="1.2" /></>),
+    bluetooth: (<path d="M7 7l10 10-5 4V3l5 4L7 17" />),
     cast: (<><path d="M2 8.5V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6" /><path d="M2 12a8 8 0 0 1 8 8" /><path d="M2 16a4 4 0 0 1 4 4" /><circle cx="2.5" cy="19.5" r="1" fill="currentColor" stroke="none" /></>),
     display: (<><rect x="2.5" y="4" width="19" height="13" rx="2" /><path d="M9 21h6M12 17v4" /></>),
     group: (<><circle cx="8" cy="9" r="3" /><path d="M2.5 19a5.5 5.5 0 0 1 11 0" /><circle cx="17" cy="10" r="2.4" /><path d="M15.5 19a4.6 4.6 0 0 1 6-4.4" /></>),

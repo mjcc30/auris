@@ -91,6 +91,7 @@ let mockSources = [];
 // check-mock-routes.mjs : 100 % des routes /api/* du backend ont un handler).
 const DIR_STATION_MOCK = { id: "radio-live", name: "Radio Test", url: "http://stream.radio.test/live", favicon: "", bitrate: 128, codec: "mp3", tags: "test", country: "FR", votes: 10 };
 const RIP_IDLE = { whipper_available: false, whipper_version: "", phase: "idle", device: null, progress: 0, current_track: 0, total_tracks: 0, toc: [], output_dir: null, log: [], error: null };
+const BT_IDLE = { available: false, version: "", management: "none", os: "linux", adapter_on: false, scanning: false, devices: [], found: [], bt_outputs: [], log: [], error: null };
 const SPOT_IDLE = { available: false, version: "", running: false, pid: null, device_name: "Auris Mock", backend: "", bitrate: 0, last_event: null, track_id: null, position_ms: null, codec: "", tags: "", country: "", votes: 0 };
 // PNG 1x1 transparent : les pistes du mock n'ont pas de pochette, on sert un placeholder
 const PNG_1PX = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
@@ -194,6 +195,7 @@ const settings = {
   discord: {},
   musicbrainz: {},
   spotify: {},
+  bluetooth: { enabled: false, auto_connect: true, preferred: "" },
   camilla: {},
   plugins: { registry_url: "https://raw.githubusercontent.com/mjcc30/auris-plugins/main/index.json" },
   themes: { registry_url: "https://raw.githubusercontent.com/mjcc30/auris-themes/main/index.json" },
@@ -552,6 +554,7 @@ const GET_ROUTES = {
   "/api/podcasts/feed": { title: "", author: "", artwork: "", description: "", feed_url: "", episodes: [] },
   "/api/ripcd/status": () => RIP_IDLE,
   "/api/spotify/status": () => SPOT_IDLE,
+  "/api/bluetooth/status": () => BT_IDLE,
   "/api/usb/devices": [],
   "/api/shares": () => mockShares,
   "/api/network/interfaces": [],
@@ -1129,6 +1132,8 @@ async function handleApi(req, res, url) {
   if (req.method === "POST" && path === "/api/ripcd/eject") return send(200, { ok: true, stderr: "" });
   if (req.method === "POST" && (path === "/api/spotify/start" || path === "/api/spotify/stop")) return send(200, SPOT_IDLE);
   if (req.method === "POST" && path === "/api/spotify/event") return send(200, { ok: true });
+  if (req.method === "POST" && (path === "/api/bluetooth/scan" || path === "/api/bluetooth/pair" || path === "/api/bluetooth/connect" || path === "/api/bluetooth/disconnect" || path === "/api/bluetooth/trust" || path === "/api/bluetooth/remove")) return send(200, BT_IDLE);
+  if (req.method === "POST" && path === "/api/bluetooth/output") { if (data?.mac) state.audio_device = `bluez_output.${String(data.mac).replaceAll(":", "_")}.a2dp_sink`; broadcast(); return send(200, state); }
   if (req.method === "POST" && /^\/api\/themes\/[^/]+\/install-from-catalog$/.test(path)) {
     const id = decodeURIComponent(path.split("/")[3]);
     const t = THEMES_MOCK.themes.find((x) => x.id === id);

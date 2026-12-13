@@ -12,7 +12,7 @@ Analysis of the features, specs and docs of **Volumio 4** (latest version: **4.2
 | **Playback** | Bit-perfect, gapless, recent MPD (large libraries) | Gapless + bit-perfect playback done | Done |
 | **DSD** | DoP up to DSD256, **Direct DSD up to DSD512** on compatible DACs | DSD64–256 via DoP done, native DSD (ASIO/ALSA DSD) planned v1.1 | Partial (#6 in progress) |
 | **Resampling / DSP** | Resampling (soxr), EQ, crossfade, room correction via plugins (FusionDsp) | **10-band EQ done**; soxr resampling planned v0.5; crossfade/loudness/IR not done | Backlog #37 |
-| **Audio outputs** | USB DAC (extended list), HDMI/I2S, **Bluetooth** output (Wireless Output Manager, experimental), "play here" | DAC selection **multi-host cpal done** (commit `1221c75`), browser "Play here" done, HDMI/I2S via ALSA | BT: backlog #34 |
+| **Audio outputs** | USB DAC (extended list), HDMI/I2S, **Bluetooth** output (Wireless Output Manager, experimental), "play here" | DAC selection **multi-host cpal done** (commit `1221c75`), browser "Play here" done, HDMI/I2S via ALSA, **BT done (#34)**: BlueZ management (scan/pair/connect/trust) via `bluetoothctl` on Linux, `is_bluetooth` + A2DP output selection on all OS, Settings > Bluetooth + player-bar marker | BT audio needs a connected A2DP device to validate end-to-end |
 | **Receivers / Connect** | AirPlay, Chromecast, **Spotify Connect**, TIDAL/Qobuz Connect, **Roon Ready** | Planned v0.6 (open / free protocols) | #24, #25, #28 |
 | **DLNA renderer** | Can send playback to a third-party DLNA device | UPnP source done (#11), renderer not done | Backlog #35 |
 | **Network** | Ethernet + Wi-Fi **simultaneous**, hotspot, proxy | Implicit network | Backlog #44 |
@@ -57,7 +57,7 @@ Tickets **#29–#33** (fixed in commit `1221c75`, closed):
 
 ## Remaining Volumio 4 gaps → new tickets
 
-- **#34** — Bluetooth audio output (Wireless Output Manager equivalent)
+- **#34** — Bluetooth audio output (Wireless Output Manager equivalent): done — BlueZ management + A2DP output selection (Linux `bluez_output.*`, Windows WASAPI), Settings > Bluetooth
 - **#35** — DLNA/UPnP renderer (stream to a third-party device)
 - **#36** — Web radios (endless streams, favorites, ICY)
 - **#37** — Advanced local DSP: crossfade, loudness, room correction (FusionDsp-type)
@@ -110,7 +110,7 @@ https://volumio.com/fr/get-started/#premium (Volumio OS 4.258, 2026-11-20).
 | Similar artists/albums + credits | Enriched metadata | #26 |
 | Synchronized multiroom (6 rooms) | Open multiroom (SnapCast-style) | Done (#23, #94) |
 | CD playback + extraction | whipper / AccurateRip | Done (#27) |
-| Bluetooth playback, digital/analog inputs | line-in done (#75) ; BT output: #34 ; optical/HDMI eARC inputs: backlog |
+| Bluetooth playback, digital/analog inputs | line-in done (#75) ; BT output done (#34) ; optical/HDMI eARC inputs: backlog |
 | Highresaudio.com | Personal-account streaming source | #25 |
 | "Play here" (browser) | Free "Play here" | Done (#19) |
 | Up to 6 devices + remote access | Multiroom + web UI/PWA | Done (#23, #95) |

@@ -9,7 +9,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 
-use auris_core::{AudioDeviceInfo, AurisError, BrowserFrame, Result};
+use auris_core::{AudioDeviceInfo, AurisError, BrowserFrame, Result, looks_like_bluetooth};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{
     BufferSize, Device, I24, SampleFormat, SizedSample, Stream, StreamConfig,
@@ -395,6 +395,7 @@ impl AudioOutput {
                     supports_i24,
                     supports_f32,
                     max_channels,
+                    is_bluetooth: looks_like_bluetooth(&name),
                 });
             }
         }
@@ -1087,6 +1088,7 @@ mod tests {
             supports_i24: false,
             supports_f32: true,
             max_channels: 2,
+            is_bluetooth: auris_core::looks_like_bluetooth(name),
         }
     }
 

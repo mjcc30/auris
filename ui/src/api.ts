@@ -185,6 +185,39 @@ export interface SpotifySettings {
   alsa_device: string;
   cache_dir: string;
 }
+/** Sortie audio Bluetooth (BlueZ bluetoothctl) — #34 */
+export interface BluetoothSettings {
+  enabled: boolean;
+  auto_connect: boolean;
+  preferred: string;
+}
+export interface BtDevice {
+  mac: string;
+  name: string;
+  paired: boolean;
+  trusted: boolean;
+  connected: boolean;
+  audio: boolean;
+  output_name: string | null;
+}
+export interface BtOutput {
+  name: string;
+  mac: string | null;
+  is_default: boolean;
+}
+export interface BtStatus {
+  available: boolean;
+  version: string;
+  management: string;
+  os: string;
+  adapter_on: boolean;
+  scanning: boolean;
+  devices: BtDevice[];
+  found: BtDevice[];
+  bt_outputs: BtOutput[];
+  log: string[];
+  error: string | null;
+}
 export interface SpotStatus {
   available: boolean;
   version: string;
@@ -663,6 +696,8 @@ export interface AudioDevice {
   supports_i24: boolean;
   supports_f32: boolean;
   max_channels: number;
+  /** Sortie Bluetooth (A2DP) — #34. */
+  is_bluetooth?: boolean;
 }
 
 /** Mix format WASAPI d'un endpoint (backend Rust `MixFormat`). */
@@ -1081,6 +1116,7 @@ export interface Settings {
   discord: DiscordSettings;
   musicbrainz: MusicBrainzSettings;
   spotify: SpotifySettings;
+  bluetooth: BluetoothSettings;
   camilla: CamillaSettings;
   plugins: { registry_url: string };
   themes: { registry_url: string };
@@ -1552,6 +1588,14 @@ export const api = {
   spotifyStatus: () => req<SpotStatus>("/api/spotify/status"),
   spotifyStart: () => req<SpotStatus>("/api/spotify/start", post({})),
   spotifyStop: () => req<SpotStatus>("/api/spotify/stop", post({})),
+  bluetoothStatus: () => req<BtStatus>("/api/bluetooth/status"),
+  bluetoothScan: (on: boolean) => req<BtStatus>("/api/bluetooth/scan", post({ on })),
+  bluetoothPair: (mac: string) => req<BtStatus>("/api/bluetooth/pair", post({ mac })),
+  bluetoothConnect: (mac: string) => req<BtStatus>("/api/bluetooth/connect", post({ mac })),
+  bluetoothDisconnect: (mac: string) => req<BtStatus>("/api/bluetooth/disconnect", post({ mac })),
+  bluetoothTrust: (mac: string, trusted: boolean) => req<BtStatus>("/api/bluetooth/trust", post({ mac, trusted })),
+  bluetoothRemove: (mac: string) => req<BtStatus>("/api/bluetooth/remove", post({ mac })),
+  bluetoothOutput: (mac: string) => req<PlayerState>("/api/bluetooth/output", post({ mac })),
   coverUrl: (trackId: string) => imgUrl(`/api/library/cover/${encodeURIComponent(trackId)}`),
   albumImageUrl: (albumId: string) => imgUrl(`/api/library/album_image/${encodeURIComponent(albumId)}`),
   artistImageUrl: (artistId: string) => imgUrl(`/api/library/artist_image/${encodeURIComponent(artistId)}`),

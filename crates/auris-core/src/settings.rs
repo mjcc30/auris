@@ -361,6 +361,32 @@ impl Default for SpotifySettings {
     }
 }
 
+/// Bluetooth audio output ("Wireless Output Manager" equivalent) — #34.
+/// Device management (scan / pair / connect) goes through BlueZ `bluetoothctl`
+/// on Linux; on Windows, pairing is done in the OS settings and connected
+/// Bluetooth devices appear as regular WASAPI outputs (`is_bluetooth`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BluetoothSettings {
+    /// Expose the Bluetooth section and allow auto-connect of trusted devices.
+    pub enabled: bool,
+    /// Reconnect trusted devices automatically at startup (Linux/BlueZ).
+    pub auto_connect: bool,
+    /// Preferred Bluetooth output: MAC `AA:BB:CC:DD:EE:FF` (Linux/BlueZ) or a
+    /// device-name fragment (Windows). Empty = none.
+    pub preferred: String,
+}
+
+impl Default for BluetoothSettings {
+    fn default() -> Self {
+        BluetoothSettings {
+            enabled: false,
+            auto_connect: true,
+            preferred: String::new(),
+        }
+    }
+}
+
 /// MusicBrainz settings (recording page: release, label, tags, ISRC, rating) — #26.
 /// The WS2 API is public, no key needed; max 1 request/s (client-side rate limit).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -558,6 +584,7 @@ pub struct Settings {
     pub discord: DiscordSettings,
     pub musicbrainz: MusicBrainzSettings,
     pub spotify: SpotifySettings,
+    pub bluetooth: BluetoothSettings,
     pub camilla: CamillaSettings,
     pub hardware: HardwareSettings,
     pub plugins: PluginsSettings,
@@ -599,6 +626,23 @@ impl Settings {
 
     /// Validation before persisting. Returns a clear error message (HTTP 400).
     pub fn validate(&self) -> Result<(), String> {
+        // Bluetooth preferred output (#34): empty, a MAC, or a name fragment.
+        let pref = self.bluetooth.preferred.trim();
+        if !pref.is_empty() {
+            if pref.contains(':') {
+                let mac_ok = pref.len() == 17
+                    && pref
+                        .split(':')
+                        .all(|g| g.len() == 2 && g.chars().all(|c| c.is_ascii_hexdigit()));
+                if !mac_ok {
+                    return Err(format!(
+                        "bluetooth.preferred doit être une MAC `AA:BB:CC:DD:EE:FF` ou un nom (reçu: `{pref}`)"
+                    ));
+                }
+            } else if pref.len() > 64 {
+                return Err("bluetooth.preferred: nom trop long (64 max)".into());
+            }
+        }
         if self.playback.max_volume == 0 || self.playback.max_volume > 100 {
             return Err("max_volume doit être entre 1 et 100".into());
         }
@@ -899,6 +943,41 @@ impl Default for HardwareSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bluetooth_defaults_34() {
+        let b = BluetoothSettings::default();
+        assert!(!b.enabled);
+        assert!(b.auto_connect);
+        assert_eq!(b.preferred, "");
+        // Settings neuf : champ présent avec défauts
+        let s = Settings::default();
+        assert!(!s.bluetooth.enabled);
+        assert!(s.bluetooth.auto_connect);
+        // JSON historique sans la cle `bluetooth` -> défauts, pas d'erreur
+        let old = r#"{"playback":{"max_volume":80}}"#;
+        let s2: Settings = serde_json::from_str(old).unwrap();
+        assert!(!s2.bluetooth.enabled);
+        assert!(s2.bluetooth.auto_connect);
+        assert_eq!(s2.playback.max_volume, 80);
+        // BluetoothSettings partiel -> serde(default) au niveau champ
+        let b2: BluetoothSettings = serde_json::from_str(r#"{"enabled":true}"#).unwrap();
+        assert!(b2.enabled);
+        assert!(b2.auto_connect);
+    }
+
+    #[test]
+    fn bluetooth_validate_preferred_34() {
+        let mut s = Settings::default();
+        s.bluetooth.preferred = "AA:BB:CC:DD:EE:FF".into();
+        assert!(s.validate().is_ok());
+        s.bluetooth.preferred = "Eris Sub".into();
+        assert!(s.validate().is_ok());
+        s.bluetooth.preferred = "not:a:mac".into();
+        assert!(s.validate().is_err());
+        s.bluetooth.preferred = "AA:BB:CC".into();
+        assert!(s.validate().is_err());
+    }
 
     #[test]
     fn defauts_sains() {

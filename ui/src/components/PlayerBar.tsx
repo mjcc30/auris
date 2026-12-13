@@ -4,6 +4,11 @@ import { Icon } from "../Icon";
 import { t } from "../i18n";
 import { fmtFormat, liveOverride, nextRepeatMode } from "../player";
 
+/** Label of an output device in the player-bar selector: default star, DoP, Bluetooth (#34). */
+export function deviceOptionLabel(d: AudioDevice): string {
+  return `${d.name}${d.is_default ? " ★" : ""}${d.supports_i24 ? " (DoP)" : ""}${d.is_bluetooth ? " (BT)" : ""}`;
+}
+
 export function PlayerBar({ state, devices, act, say, alarms, refreshDevices, npOpen, onToggleNp, onToggleDisplay, onOpenSignalPath }: { state: PlayerState | null; devices: AudioDevice[]; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void; alarms: AlarmsInfo | null; refreshDevices: () => Promise<void>; npOpen: boolean; onToggleNp: () => void; onToggleDisplay: () => void; onOpenSignalPath: () => void }) {
   const playing = state?.status === "playing";
   const [menuOpen, setMenuOpen] = useState(false);
@@ -128,7 +133,7 @@ export function PlayerBar({ state, devices, act, say, alarms, refreshDevices, np
                   title={devices.length === 0 ? t("Aucun périphérique de sortie détecté — si vous lancez le binaire Linux/WSL, les DAC USB Windows n'y sont pas visibles : lancez auris.exe sous Windows") : t("Périphérique audio")}>
                   <option value="">{t("DAC par défaut")}</option>
                   {devices.length === 0 && <option value="" disabled>{t("Aucun périphérique détecté")}</option>}
-                  {devices.map((d) => <option key={d.name} value={d.name}>{d.name}{d.is_default ? " ★" : ""}{d.supports_i24 ? " (DoP)" : ""}</option>)}
+                  {devices.map((d) => <option key={d.name} value={d.name}>{deviceOptionLabel(d)}</option>)}
                 </select>
                 <button className="icon-btn" aria-label={t("Rechercher à nouveau les périphériques audio (DAC branché à chaud)")} title={t("Rechercher à nouveau les périphériques audio (DAC branché à chaud)")} onClick={() => refreshDevices()}><Icon name="refresh" size={16} /></button>
               </div>
