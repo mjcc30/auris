@@ -1,4 +1,10 @@
 # HANDOFF.md — recovery after session loss
+## 2026-12-13 (v11) — disque saturé : purge target wt-510/512/514 (~103 Go) -> 85% / 145 Go libres ; !509 mutants = flake infra, re-run en file
+
+- Run mutants 49053760264 (!509 @ 37acb52) : 6 shards en echec dur (step "cargo mutants", exit hors {0,2,3}) + 6 cancelled (runner offline 6h) = spawn rustc sous charge, 4 legs sur 1 hote WSL. `rerun-failed-jobs` accepte a 12:35Z : 12 shards re-queued, toujours en attente (runner offline a 13:02Z). Tous les autres checks de 37acb52 sont verts.
+- Repro locale wt-290b, memes flags CI (`--in-diff` sur `git diff origin/main...HEAD`) : auris-sources exit 2 (70 mutants : 17 missed, 40 caught, 13 unviable), auris-web exit 0 (5 mutants, 1 caught, 4 unviable) -> codes toleres, la PR passera des que le runner self-hosted revient. Rien a corriger dans le code.
+- 4 PR en attente de merge par mjcc30 : !509 (37acb52) puis !515 empilee (76d4bfb, parite tidal.com #514), !511 (75a3d85, parite Qobuz #510), !513 (452e44d, erreur 1005 #512) — !513 bloquée sur le client_id de l'app developer.tidal.com (PKCE, redirects loopback) a remplacer dans DEFAULT_TIDAL_CLIENT_ID.
+
 ## 2026-12-13 (nuit, v10) — #514 parité tidal.com en PR !515 (`feat/sources/tidal-web-parity-514`, 76d4bfb, empilée sur !509), kanban review
 
 - Issue #514 créée (type/feature, area/sources, prio/p1). Branche off 37acb52 (!509), worktree `tmp/wt-514` (node_modules symlinké depuis wt-496).
