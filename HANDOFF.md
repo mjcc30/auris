@@ -1,4 +1,6 @@
 # HANDOFF.md — recovery after session loss
+## 2026-12-13 (nuit, v4) — CI !509 réparée : commentaires EN traduits (c403fc6 -> 37acb52 après rebase), re-pin nix nightly sur main (12f87e2, sha256 only), branche rebased + force-push ; poll CI en cours (/c/tmp/poll509.out). i18n 0.0 vu dans tables intermédiaires = fixtures des tests unitaires du scorer, entrée réelle 100.0 ok. Reste : merge !509 par mjcc30 (gate UI), validation compte Tidal réel (checklist dans le corps de !509).
+
 ## 2026-12-13 (soir) — #290 (Tidal) en PR !509 (`feat/sources/tidal-oauth-refresh-290`, aedb17b), kanban review
 
 - !508 mergée par mjcc30 (squash `beb64b2`), #507 fermée (Closes), kanban 507 done. main CI beb64b2 OK.
