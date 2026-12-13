@@ -18,15 +18,23 @@ use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
-/// Default Tidal web-player client_id (public, as embedded in the official
-/// `login.tidal.com/authorize?...` URL) — #290.
-pub const DEFAULT_TIDAL_CLIENT_ID: &str = "lXk5PGaISlQuYYxQ";
+/// Default Tidal client_id: developer-portal app (developer.tidal.com) whose
+/// registered redirect URIs include the loopback ones, so the PKCE redirect
+/// flow succeeds instead of failing with error 1005 — #512. Public client
+/// identifier (PKCE), not a secret.
+pub const DEFAULT_TIDAL_CLIENT_ID: &str = "U2yAcvyFbz8Yl8ar";
 /// Default Tidal authorization server base.
 pub const DEFAULT_TIDAL_AUTH_BASE: &str = "https://login.tidal.com";
 /// Default Tidal token endpoint (overridable per source, e.g. test mirror).
-pub const DEFAULT_TIDAL_TOKEN_URL: &str = "https://login.tidal.com/api/oauth2/token";
+/// auth.tidal.com answers plain JSON; login.tidal.com/api/... is behind the
+/// DataDome captcha wall for server-side POSTs — #512.
+pub const DEFAULT_TIDAL_TOKEN_URL: &str = "https://auth.tidal.com/v1/oauth2/token";
 /// Default requested Tidal scopes (read user/library, write, subscription).
 pub const DEFAULT_TIDAL_SCOPE: &str = "r_usr w_usr w_sub";
+/// Default host advertised in the OAuth redirect_uri. Loopback, not the LAN
+/// IP: Tidal only honors redirect URIs registered on the developer-portal app
+/// (127.0.0.1 / localhost), anything else fails with error 1005 — #512.
+pub const DEFAULT_TIDAL_REDIRECT_HOST: &str = "127.0.0.1";
 
 /// Path served by the loopback listener.
 pub const CALLBACK_PATH: &str = "/callback";
@@ -298,7 +306,20 @@ impl Loopback {
     /// Binds an ephemeral port on all interfaces and advertises `host` in
     /// the redirect URI.
     pub async fn bind_on(host: &str) -> std::io::Result<Self> {
-        let listener = TcpListener::bind("0.0.0.0:0").await?;
+        Self::bind_on_port(host, None).await
+    }
+
+    /// Binds `preferred_port` on all interfaces when free (so the redirect URI
+    /// can match a fixed redirect URI registered on the provider app, #512),
+    /// otherwise falls back to an ephemeral port.
+    pub async fn bind_on_port(host: &str, preferred_port: Option<u16>) -> std::io::Result<Self> {
+        let listener = match preferred_port {
+            Some(port) => match TcpListener::bind(("0.0.0.0", port)).await {
+                Ok(l) => l,
+                Err(_) => TcpListener::bind("0.0.0.0:0").await?,
+            },
+            None => TcpListener::bind("0.0.0.0:0").await?,
+        };
         let port = listener.local_addr()?.port();
         Ok(Loopback {
             port,

@@ -130,6 +130,13 @@ Quality: Low (AAC 64) / High (AAC 320) / Lossless (FLAC 16/44.1) / Hi-Res
 (24-bit FLAC, MQA) / "Best available" (Dolby Atmos included when the track
 has one).
 
+Optional `tidal` source fields (config.toml): `client_id`, `auth_base`,
+`token_url` (default `https://auth.tidal.com/v1/oauth2/token`),
+`oauth_redirect_host` (default `127.0.0.1`), `oauth_port` (preferred fixed
+callback port) and `oauth_scope` (default `r_usr w_usr w_sub`). Tidal only
+honors `redirect_uri` values registered on the developer.tidal.com app:
+anything else fails with error 1005 (#512).
+
 ## Screenshots
 
 ![Browsing a source](../assets/screenshot-browse.png)

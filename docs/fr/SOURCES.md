@@ -136,6 +136,13 @@ Qualité : Basse (AAC 64) / Haute
 (AAC 320) / Lossless (FLAC 16/44,1) / Hi-Res (FLAC 24 bits, MQA) / « La plus
 haute possible » (Dolby Atmos inclus quand la piste en a un).
 
+Champs optionnels de la source `tidal` (config.toml) : `client_id`,
+`auth_base`, `token_url` (défaut `https://auth.tidal.com/v1/oauth2/token`),
+`oauth_redirect_host` (défaut `127.0.0.1`), `oauth_port` (port fixe préféré
+du callback) et `oauth_scope` (défaut `r_usr w_usr w_sub`). Tidal n'accepte
+que les `redirect_uri` enregistrées sur l'app developer.tidal.com : toute
+autre valeur renvoie l'erreur 1005 (#512).
+
 ## Captures d'écran
 
 ![Parcourir une source](../assets/screenshot-browse.png)

@@ -316,6 +316,19 @@ pub enum SourceKind {
         /// OAuth token endpoint (optional override, e.g. test mirror).
         #[serde(default)]
         token_url: Option<String>,
+        /// Host advertised in the OAuth redirect_uri (default 127.0.0.1).
+        /// Tidal only accepts redirect URIs registered on the developer
+        /// portal app, so the LAN-IP redirect of #336 is rejected (1005) — #512.
+        #[serde(default)]
+        oauth_redirect_host: Option<String>,
+        /// Preferred fixed port of the loopback listener (must match a
+        /// registered redirect URI); falls back to an ephemeral port — #512.
+        #[serde(default)]
+        oauth_port: Option<u16>,
+        /// OAuth scopes requested (default r_usr w_usr w_sub); must match
+        /// the scopes enabled on the developer portal app — #512.
+        #[serde(default)]
+        oauth_scope: Option<String>,
     },
     /// Internet Archive (archive.org) — free audio catalogue, no account needed — #84.
     Archive,
