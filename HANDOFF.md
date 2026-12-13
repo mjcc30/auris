@@ -1,4 +1,24 @@
 # HANDOFF.md — recovery after session loss
+## 2026-12-13 (v21) — #522 !523 mergée (minimatch) ; #524 !525 mergée (docker manifest)
+
+- #522 : alertes Dependabot minimatch #18/#21 fermées par !523 (merge mjcc30, f9e4e9b) :
+  le lock gardait une copie imbriquée 10.2.6 sous vite-plugin-istanbul car npm ne
+  réévalue pas les overrides sur une entrée de lock existante -> override scopé ajouté
+  + entrée invalidée + npm install ; test TDD package-lock-minimatch-522.test.ts (plage
+  vulnérable >=7.0.0 <11.0.8). npm audit ne mentionne plus minimatch. vitest 224 OK,
+  e2e 184 OK. Leçon : ne PAS nettoyer ui/dist au milieu d'un run e2e (le serveur mock
+  lit le dist sur disque a chaque requête).
+- #524 : job docker « manifest multi-arch (tags finaux) » en échec depuis #491 -> cause
+  racine = `for t in ${{ steps.meta.outputs.tags }}` avec valeur multi-lignes (syntax
+  error bash, log run 49127378005). Fix !525 mergée (290bdf2) : boucle heredoc +
+  while read ; test TDD tools/test_docker_workflow.py (bash -n sur le step rendu, red
+  avant / green après ; CI ubuntu OK). Preuve finale = pipeline push main de 290bdf2.
+  Note : job logs = 401 avec le token App, mais le ZIP /actions/runs/{id}/logs marche.
+- Push main f9e4e9b : release.yml et mirror.yml en failure aussi (jobs invisibles via
+  token App) — mirror.yml attendu (GITLAB_MIRROR_TOKEN pas encore en place, #163).
+- main = 290bdf2. PR ouvertes : 0. Issues ouvertes : #403 (prochaine), #163, #34, #28,
+  #24, #220, #219.
+
 ## 2026-12-13 (v20) — !518 (#83) et !521 (#520) mergées par mjcc30 — 0 PR ouverte
 
 - mjcc30 a mergé lui-même les 2 PR UI : !518 -> ba20c70 (rails Qobuz home, #83 closed),
