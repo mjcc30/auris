@@ -1,4 +1,19 @@
 # HANDOFF.md — recovery after session loss
+## 2026-12-13 (v19) — #520 PR !521 en review (UI, merge par mjcc30) ; CI verte
+
+- #520 (bouton lecture jaune en surimpression des pochettes de cartes, redondant) :
+  branche fix/ui/card-play-fab-520 (9afda92), PR !521, CI 27 runs 0 échec.
+  Suppression du bloc .card .cover::after dans ui/src/styles.css (#477), test TDD
+  ui/src/styles-card-play-fab-520.test.ts, e2e tokens.spec.ts adapté (content: none
+  au repos comme au survol). vitest 220 OK, tsc OK, e2e 181 OK + 1 flake connu
+  (shortcuts volume, passe seul). Screenshots avant/après pr-520/ sur pr-screenshots
+  (commit 20b6cdb) embarquées dans la PR. PR UI -> NE PAS merger soi-même.
+- Leçon capture "before" : le ui/dist commité sur main est STALE (les PR UI ne
+  committent pas dist) — builder wt-main/ui depuis la source (npm run build) avant
+  de servir le mock, puis git restore ui/dist/ && git clean -fq ui/dist/.
+- État : 2 PR ouvertes, toutes UI et en attente mjcc30 : !518 (#83 rails Qobuz home),
+  !521 (#520). Kanban : #83 et #520 en review. #25 (Tidal & Qobuz) livré -> à fermer.
+
 ## 2026-12-13 (v18) — #83 PR !518 en review (UI, merge par mjcc30) ; #163 fix !519 mergée
 
 - #83 (rails éditoriaux Qobuz sur l'accueil) : branche feat/ui/qobuz-home-editorial-83
