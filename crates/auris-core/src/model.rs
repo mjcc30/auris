@@ -304,7 +304,9 @@ pub enum SourceKind {
         /// or "auto" (best available, HI_RES_LOSSLESS).
         #[serde(default = "default_tidal_quality")]
         quality: String,
-        /// Public web-player client_id for the OAuth redirect flow (#290).
+        /// Developer-portal app id (developer.tidal.com, free) for the OAuth
+        /// redirect flow — entered per source when adding it, like Jamendo
+        /// (#516). No default: without it the flow fails with error 1005.
         #[serde(default)]
         client_id: Option<String>,
         /// API base (optional override, e.g. test mirror).

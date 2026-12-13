@@ -56,9 +56,7 @@ fn provider_for(src: &Source) -> Result<ProviderCfg, AurisError> {
                 .clone()
                 .unwrap_or_else(|| flow::DEFAULT_TIDAL_AUTH_BASE.to_string());
             Ok(ProviderCfg {
-                client_id: client_id
-                    .clone()
-                    .unwrap_or_else(|| flow::DEFAULT_TIDAL_CLIENT_ID.to_string()),
+                client_id: client_id.clone().ok_or_else(flow::missing_client_id)?,
                 authorize_endpoint: format!("{}/authorize", auth_base.trim_end_matches('/')),
                 token_url: token_url
                     .clone()
