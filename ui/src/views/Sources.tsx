@@ -18,6 +18,7 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
   const [oauthModal, setOauthModal] = useState<{ url: string; redirect: string } | null>(null);
   const [tokenModal, setTokenModal] = useState<string | null>(null); // source id Qobuz (#289)
   const [connecting, setConnecting] = useState<string | null>(null);
+  const [testing, setTesting] = useState<string | null>(null); // #538 test de lecture Qobuz
 
   useEffect(() => {
     api.sourcesHealth()
@@ -81,6 +82,18 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
       say(String(e));
     } finally {
       setProbing(null);
+    }
+  };
+
+  // #538 — test de lecture d'une source (Qobuz) : sonde serveur, l'URL signée n'est jamais renvoyée
+  const testPlayback = async (id: string) => {
+    setTesting(id);
+    try {
+      say(formatTestResult(await api.testSourcePlayback(id)));
+    } catch (e) {
+      say(String(e));
+    } finally {
+      setTesting(null);
     }
   };
 
@@ -201,6 +214,12 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
               {connecting === s.id ? t("Connexion…") : oauth[s.id]?.connected ? t("Connecté") : t("Connecter")}
             </button>
           )}
+          {s.kind === "qobuz" && (
+            <button className="icon-btn" title={t("Tester la lecture Qobuz (résout une URL signée)")} disabled={testing === s.id}
+              onClick={() => testPlayback(s.id)}>
+              {testing === s.id ? <Icon name="refresh" size={18} className="spin" /> : <Icon name="play" size={18} filled />}
+            </button>
+          )}
           {s.kind === "tidal" && (
             <>
               {/* #290 : session expirée -> pastille d'alerte + « Reconnecter » (le renouvellement auto a échoué ou n'existe pas) */}
@@ -256,6 +275,15 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
       )}
     </div>
   );
+}
+
+/** #538 — libellé du résultat d'un test de lecture (piste + format lisible). */
+function formatTestResult(r: { track: string | null; format: unknown }): string {
+  const f = r.format as { kind?: string; sample_rate?: number; bits?: number } | null;
+  const fmt = f && f.kind === "pcm" && f.sample_rate ? `${f.bits ?? 16} bits / ${f.sample_rate / 1000} kHz` : "";
+  return r.track
+    ? t("Lecture Qobuz OK — « {track} » ({format})", { track: r.track, format: fmt })
+    : t("Lecture Qobuz OK ({format})", { format: fmt });
 }
 
 /** Modale « Coller un token de session » pour Qobuz (#289 — pas d'OAuth public côté Qobuz). */
@@ -325,6 +353,8 @@ export function SourceModal({ source, sources, onClose, refresh, say, onProbe }:
   // #316 — search YouTube Music (audio tracks) instead of web search (mixes in Music Videos)
   const [ytMusicOnly, setYtMusicOnly] = useState((editing as Record<string, unknown> | null)?.music_only !== false);
   const [clientId, setClientId] = useState(String((editing as Record<string, unknown> | null)?.client_id ?? ""));
+  const [qobuzToken, setQobuzToken] = useState(""); // #538 — token de session collé dès l'ajout
+  const [qobuzAppId, setQobuzAppId] = useState(String((editing as Record<string, unknown> | null)?.app_id ?? ""));
   const [mounts, setMounts] = useState<MountInfo[]>([]);
   const [detecting, setDetecting] = useState(false);
   const [inDevice, setInDevice] = useState(String((editing as Record<string, unknown> | null)?.device ?? ""));
@@ -351,7 +381,7 @@ export function SourceModal({ source, sources, onClose, refresh, say, onProbe }:
       case "radio": return url.trim() ? makeSource(id, name.trim(), "radio", { url: url.trim() }) : null;
       case "http": return makeSource(id, name.trim(), "http", { base_url: url.trim() || null });
       case "upnp": return url.trim() ? makeSource(id, name.trim(), "upnp", { url: url.trim() }) : null;
-      case "qobuz": return makeSource(id, name.trim(), "qobuz", { user: user.trim(), password, quality }); // user/password vides autorisés : token collé ensuite via « Connecter » (#289)
+      case "qobuz": return makeSource(id, name.trim(), "qobuz", { user: user.trim(), password, quality, app_id: qobuzAppId.trim() || null }); // #538 app_id optionnel ; token collé ensuite via « Connecter » (#289)
       case "tidal": return makeSource(id, name.trim(), "tidal", { quality, client_id: clientId.trim() || null }); // #516
       case "linein": return makeSource(id, name.trim(), "linein", { device: inDevice || null });
       case "archive": return makeSource(id, name.trim(), "archive", {});
@@ -371,6 +401,12 @@ export function SourceModal({ source, sources, onClose, refresh, say, onProbe }:
       else await api.addSource(src);
       say(editing ? `Source « ${src.name} » modifiée` : `Source « ${src.name} » ajoutée`);
       onProbe(src.id); // sonde immédiate après ajout OU édition : l'ancienne sonde (badge HS) ne doit pas survivre (#314)
+      if (tab === "qobuz" && qobuzToken.trim()) {
+        // #538 — token collé dès l'ajout : on le valide auprès de Qobuz, puis on teste la lecture
+        const r = await api.oauthToken(src.id, { userAuthToken: qobuzToken.trim(), ...(qobuzAppId.trim() ? { appId: qobuzAppId.trim() } : {}) });
+        say(r.user ? `${t("Token enregistré — compte Qobuz connecté")} (${r.user})` : t("Token enregistré — compte Qobuz connecté"));
+        say(formatTestResult(await api.testSourcePlayback(src.id)));
+      }
       onClose();
       await refresh();
     } catch (e) {
@@ -506,7 +542,11 @@ export function SourceModal({ source, sources, onClose, refresh, say, onProbe }:
                   <option value="mp3">MP3 320 kbps</option>
                 </select>
               </label>
-              <div className="span2 meta">La lecture passe par l'API Qobuz avec votre compte ; les pistes sont résolues en URL signée à la lecture. La navigation (favoris, playlists, recherche) est disponible dans « Parcourir ». Sans mot de passe (compte Google) : laissez les identifiants vides et utilisez le bouton « Connecter » de la liste avec un token de session (#289).</div>
+              <label className="span2">{t("Token de session (optionnel — connexion et test de lecture à l'ajout)")}
+                <input type="password" value={qobuzToken} onChange={(e) => setQobuzToken(e.target.value)} placeholder="X-User-Auth-Token (play.qobuz.com)" autoComplete="off" />
+              </label>
+              <label className="span2">{t("App ID (optionnel — celui du lecteur web par défaut)")}<input type="text" value={qobuzAppId} onChange={(e) => setQobuzAppId(e.target.value)} autoComplete="off" /></label>
+              <div className="span2 meta">La lecture passe par l'API Qobuz avec votre compte ; les pistes sont résolues en URL signée à la lecture. La navigation (favoris, playlists, recherche) est disponible dans « Parcourir ». Sans mot de passe (compte Google) : laissez les identifiants vides et utilisez le bouton « Connecter » de la liste avec un token de session (#289). Si vous collez le token ici, il est validé à l'ajout et un test de lecture est lancé (#538).</div>
             </>
           )}
           {tab === "tidal" && (

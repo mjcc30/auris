@@ -1382,6 +1382,9 @@ export const api = {
   /** Colle un user_auth_token Qobuz (pas d'OAuth public côté Qobuz, #289) : validé puis stocké en local 0600. */
   oauthToken: (id: string, body: { userAuthToken: string; appId?: string; appSecret?: string }) =>
     req<{ connected: boolean; user: string | null }>(`/api/sources/${encodeURIComponent(id)}/oauth/token`, post(body)),
+  /** #538 — sonde de lecture d'une source : l'URL signée est résolue côté serveur et jamais renvoyée. */
+  testSourcePlayback: (id: string, body: { trackId?: string } = {}) =>
+    req<{ ok: boolean; track_id: string; track: string | null; format: unknown; url_ok: boolean }>(`/api/sources/${encodeURIComponent(id)}/test-playback`, post(body)),
   browse: (uri: string) => req<BrowseEntry[]>(`/api/browse?uri=${encodeURIComponent(uri)}`),
   /** Liste les sous-dossiers d'un chemin hôte (path vide = racines) (#151). */
   fsBrowse: (path: string) => req<FsBrowse>(`/api/fs/browse?path=${encodeURIComponent(path)}`),

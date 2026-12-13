@@ -977,6 +977,19 @@ async function handleApi(req, res, url) {
     mockOauth.add(id);
     return send(200, { connected: true, user: "testeur@example.com" });
   }
+  // #538 — sonde de lecture : OK si la source est « connectée » (token GOOD), sinon 400.
+  if (req.method === "POST" && path.startsWith("/api/sources/") && path.endsWith("/test-playback")) {
+    const id = decodeURIComponent(path.split("/")[3]);
+    if (!mockSources.some((s) => s.id === id)) return send(404, { error: "source inconnue" });
+    if (!mockOauth.has(id)) return send(400, { error: "qobuz: non connecté — collez un user_auth_token" });
+    return send(200, {
+      ok: true,
+      track_id: String(data.trackId ?? "123"),
+      track: data.trackId ? null : "Miles Davis — So What",
+      format: { kind: "pcm", sample_rate: 192000, bits: 24, channels: 2 },
+      url_ok: true,
+    });
+  }
   // hooks réservés aux tests e2e
   if (req.method === "POST" && path === "/api/system/update") {
     // #199/#380 : le mock installe « la dernière release » quand __test/set-update

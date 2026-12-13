@@ -940,13 +940,11 @@ fn list_sync(client: &QobuzClient, src_id: &str, rel_path: &str) -> Result<Vec<B
                 return favorites_listing(client, src_id, kind);
             }
             if let Some(id) = other.strip_prefix("album/") {
+                // #538: /album/get rejects extra=tracks (HTTP 400) — tracks
+                // are part of the default response, only `limit` is needed.
                 let body = client.get(
                     "/album/get",
-                    &[
-                        ("album_id", id.to_string()),
-                        ("extra", "tracks".into()),
-                        ("limit", "200".into()),
-                    ],
+                    &[("album_id", id.to_string()), ("limit", "200".into())],
                 )?;
                 // the album cover doubles as track cover until track/get runs
                 if let Some(img) = image_of(&body)
@@ -1205,6 +1203,17 @@ impl SourceBackend for QobuzSource {
         tokio::task::spawn_blocking(move || search_sync(&client, &src_id, &q))
             .await
             .map_err(|e| AurisError::other(format!("qobuz search (join): {e}")))?
+    }
+
+    /// #538 — resolve a signed stream URL for one track (signed
+    /// /track/getFileUrl). The URL is never sent back to the UI: the web
+    /// layer only reports that playback resolution works.
+    async fn test_track(&self, track_id: &str) -> Result<(String, Option<AudioFormat>)> {
+        let client = self.client.clone();
+        let tid = track_id.to_string();
+        tokio::task::spawn_blocking(move || client.track_url(&tid))
+            .await
+            .map_err(|e| AurisError::other(format!("qobuz test_track (join): {e}")))?
     }
 
     /// Cover of an album/track/artist/playlist/label/award/story entry
@@ -1652,6 +1661,25 @@ mod tests {
         let albums = list_sync(&client, "q1", "award/aw1").unwrap();
         assert_eq!(albums.len(), 1);
         assert_eq!(albums[0].name, "The Meeting — AMG");
+        h.join().unwrap();
+    }
+
+    #[test]
+    fn http_album_get_sans_extra_invalide_538() {
+        // #538: /album/get rejects extra=tracks with HTTP 400 (accepted:
+        // albumsFromSameArtist, focus, focusAll, track_ids) — tracks are
+        // returned by default, so the query must not carry `extra`.
+        let (base, h) = mock_qobuz_server(vec![
+            ("/user/login", LOGIN_OK),
+            (
+                "/album/get?album_id=abc&limit=200",
+                r#"{"id":"abc","title":"Dune","tracks":{"items":[{"id":1,"title":"So What","duration":545.0}]}}"#,
+            ),
+        ]);
+        let client = mock_client(&base);
+        let entries = list_sync(&client, "q1", "album/abc").unwrap();
+        assert_eq!(entries.len(), 1);
+        assert!(entries[0].uri.ends_with("/track/1"), "{}", entries[0].uri);
         h.join().unwrap();
     }
 

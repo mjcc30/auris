@@ -152,6 +152,18 @@ pub trait SourceBackend: Send + Sync {
         Ok(vec![])
     }
 
+    /// #538 — test-playback probe: resolve the playable stream URL of a track
+    /// without opening it (Qobuz « Tester la lecture » button). Default:
+    /// not supported by this source.
+    async fn test_track(
+        &self,
+        _track_id: &str,
+    ) -> Result<(String, Option<auris_core::AudioFormat>)> {
+        Err(AurisError::other(
+            "test de lecture non supporté par cette source",
+        ))
+    }
+
     /// Direct cover-image URL for a relative path (e.g. an archive.org item
     /// thumbnail), so the UI does not trigger one metadata probe per entry
     /// when rendering a list (#246). Default: none.

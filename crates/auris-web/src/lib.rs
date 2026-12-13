@@ -571,6 +571,7 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/sources/health", get(get_source_health))
         .route("/api/sources/{id}/probe", post(probe_source))
+        .route("/api/sources/{id}/test-playback", post(test_playback))
         .route("/api/sources/{id}/move", post(move_source))
         .route("/api/sources/{id}/oauth/start", post(oauth::start_oauth))
         .route("/api/sources/{id}/extract", post(extract::post_extract)) // #152 ZIP extract
@@ -1948,6 +1949,64 @@ async fn probe_source(
     let h = offload_io(move || Ok(handle.block_on(sources.probe(&id)))).await?;
     s.health.record(h.clone());
     Ok(Json(h))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TestPlaybackBody {
+    /// Explicit track id (`src://<id>/track/<id>` tail). When absent, the
+    /// first audio entry of the source favorites is probed (#538).
+    #[serde(default)]
+    track_id: Option<String>,
+}
+
+/// `POST /api/sources/{id}/test-playback` — resolves one track's signed
+/// stream URL server-side to verify the source credentials (#538, Qobuz
+/// « Tester la lecture »). The signed URL itself is never returned.
+async fn test_playback(
+    State(s): State<AppState>,
+    Path(id): Path<String>,
+    Json(b): Json<TestPlaybackBody>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let backend = s
+        .sources
+        .backend(&id)
+        .ok_or_else(|| ApiError(AurisError::SourceNotFound(id.clone())))?;
+    let (track_id, track_name) = match b.track_id {
+        Some(t) if !t.trim().is_empty() => (t.trim().to_string(), None),
+        _ => {
+            let sources = s.sources.clone();
+            let handle = tokio::runtime::Handle::current();
+            let uri = format!("src://{id}/favorites/tracks");
+            let entries = offload_io(move || handle.block_on(sources.browse(&uri))).await?;
+            let entry = entries.iter().find(|e| e.is_audio).ok_or_else(|| {
+                ApiError(AurisError::other(
+                    "aucune piste audio dans les favoris pour le test de lecture".to_string(),
+                ))
+            })?;
+            let tid = entry
+                .uri
+                .rsplit('/')
+                .next()
+                .filter(|x| !x.is_empty())
+                .ok_or_else(|| ApiError(AurisError::other("uri de piste invalide".to_string())))?
+                .to_string();
+            (tid, Some(entry.name.clone()))
+        }
+    };
+    let (url, format) = backend.test_track(&track_id).await.map_err(ApiError)?;
+    if url.trim().is_empty() {
+        return Err(ApiError(AurisError::other(
+            "la source a renvoyé une URL de lecture vide".to_string(),
+        )));
+    }
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "track_id": track_id,
+        "track": track_name,
+        "format": format,
+        "url_ok": true,
+    })))
 }
 
 #[derive(Deserialize)]
