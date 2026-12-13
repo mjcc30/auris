@@ -412,11 +412,16 @@ jobs:
       # les secrets du dépôt (GPG_PRIVATE_KEY + GPG_PASSPHRASE). Sans secret,
       # les paquets sont publiés non signés.
       - name: signe les paquets (si clé GPG disponible)
-        if: ${{ secrets.GPG_PRIVATE_KEY != '' }}
+        # `secrets` est interdit dans `if:` (workflow illisible, runs en échec
+        # sans jobs — #163) : le test est fait au runtime via env.
         env:
           GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
           GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
         run: |
+          if [ -z "$GPG_PRIVATE_KEY" ]; then
+            echo "::notice::GPG_PRIVATE_KEY absent — paquets publiés non signés"
+            exit 0
+          fi
           sudo apt-get update && sudo apt-get install -y gnupg
           echo "$GPG_PRIVATE_KEY" | gpg --batch --import
           for f in artifacts/*.deb artifacts/*.rpm; do

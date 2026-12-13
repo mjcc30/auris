@@ -3,10 +3,14 @@
 # GitHub stays the source of truth; every push to main (and manual dispatch)
 # is mirrored to gitlab.com/maxime.cordeiro1/auris.
 #
-# The job is SKIPPED as long as the GITLAB_MIRROR_TOKEN secret does not exist
-# (no leak risk, no failed runs): the token is a GitLab PAT with
-# write_repository, to be created by the GitLab account owner (out of scope
-# of the repo, see docs/en/URGENCE.md).
+# The push is SKIPPED at runtime as long as the GITLAB_MIRROR_TOKEN secret does
+# not exist (no leak risk, no failed runs). NOTE: the `secrets` context is
+# FORBIDDEN in `if:` (the workflow would fail to parse and every run would die
+# with 0 jobs — #163), so the guard lives in the run script via `env:`.
+# The token is a GitLab PAT with write_repository, to be created by the GitLab
+# account owner (out of scope of the repo, see docs/en/URGENCE.md).
+# On the GitLab project, branch `main` must allow force-push (or be unprotected):
+# the mirror rewrites history, `git push --force` is required.
 #
 # The GitLab-side scheduled sync (sync-from-github in .gitlab-ci.yml) remains
 # as a second path, but it depends on the shared-runners quota (400 min/month
@@ -29,14 +33,23 @@ concurrency:
 jobs:
   mirror:
     name: push mirror to gitlab.com/maxime.cordeiro1/auris
-    if: ${{ secrets.GITLAB_MIRROR_TOKEN != '' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
       - name: push all branches + tags to the GitLab mirror
+        env:
+          GITLAB_MIRROR_TOKEN: ${{ secrets.GITLAB_MIRROR_TOKEN }}
         run: |
-          git remote add mirror "https://oauth2:${{ secrets.GITLAB_MIRROR_TOKEN }}@gitlab.com/maxime.cordeiro1/auris.git"
-          git push mirror --all --force
+          if [ -z "$GITLAB_MIRROR_TOKEN" ]; then
+            echo "::notice::GITLAB_MIRROR_TOKEN absent — push miroir ignoré (voir docs/en/URGENCE.md)"
+            exit 0
+          fi
+          git remote add mirror "https://oauth2:${GITLAB_MIRROR_TOKEN}@gitlab.com/maxime.cordeiro1/auris.git" || \
+            git remote set-url mirror "https://oauth2:${GITLAB_MIRROR_TOKEN}@gitlab.com/maxime.cordeiro1/auris.git"
+          if ! git push mirror --all --force; then
+            echo "::error::push --all refusé — sur le projet GitLab, déprotéger la branche 'main' ou autoriser le force-push (Settings > Repository > Protected branches), voir docs/en/URGENCE.md"
+            exit 1
+          fi
           git push mirror --tags --force
