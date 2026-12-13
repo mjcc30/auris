@@ -1,4 +1,17 @@
-## 2026-12-12 (23:55 UTC) — !503 et !505 mergées par mjcc30 : main `244b9cb`, kanban 469/482 done, aucune PR ouverte
+# HANDOFF.md — recovery after session loss
+
+## 2026-12-13 (nuit) — #507 en PR !508 (`fix/ui/post503-hover-oauth-breadcrumb-507`, 77ef7ad) : 3 bugs post-!503, kanban review
+
+- **Issue #507** ouverte (3 bugs remontés en test sur main) → branche `fix/ui/post503-hover-oauth-breadcrumb-507` depuis main `c9e5a5f`, commit `77ef7ad`, **PR !508** ouverte (reviewers mjcc30, squash), labels type/bug+prio/p2+area/ui, kanban 507 = review. Merge = mjcc30 (touche ui/).
+- **Bug 1 — Tidal « Connecter » → about:blank** : cause racine = contrat JSON. Backend `StartResponse` serde camelCase (`authorizeUrl`/`redirectUri`) mais le front lisait `authorize_url`/`redirect_uri` → undefined → `window.open(undefined)`. Fix `ui/src/api.ts` + `Sources.tsx` ; mock e2e aligné sur le vrai backend (avant il masquait le bug) ; test Rust `start_response_json_keys_are_camel_case` (auris-web oauth tests) verrouille le contrat. e2e oauth.spec rouge avec mock corrigé (champ vide), vert après fix.
+- **Bug 2 — fil d'Ariane doublons** : `openEntry` `setPath([...path, seg])` (closure) ; recliquer une card dont l'uri est déjà dans le chemin empilait (source dégradée qui renvoie la racine). Fix = `pushCrumbSeg` pur dans `ui/src/breadcrumb.ts` + `setPath` fonctionnel dédup par uri dans `Browse.tsx`. Tests : 3 vitest + e2e browse #507 (listing auto-référent via **context.route** — le SW du PWA contourne page.route) ; rouge 4 crumbs sans fix, vert 3 crumbs.
+- **Bug 3 — hover artiste Accueil ≠ Bibliothèque** : `.card.round` avait fond+zoom au survol ; Bibliothèque = liseré `--accent` sur le rond. CSS : `.card.round:hover` bg transparent, `.card.round .cover` bordure 1px var(--border) → var(--accent) au survol/focus, zoom exclu pour `.round`. Tests : `styles-card-hover-507.test.ts` (contrat CSS) + e2e home #507 (expect.poll borderColor == accent, bg transparent).
+- **Gates locaux** : cargo fmt + clippy --workspace --all-targets 0 warning ; cargo test --workspace 86 résultats ok, 0 échec ; tsc OK ; vitest coverage 213 tests ok (37 fichiers) ; `npx playwright test` complet **169 passed** ; i18n-audit OK ; check-mock-routes OK (0 manquante).
+- **Captures** pr-screenshots `pr-507/{before,after}/*.png` (push `b878501`, branche pr-screenshots, worktree `volumio-bin/tmp/wt-shots`) : avant = build main, après = build branche ; hover artiste PC 1440×900 / Pixel 412×915 / iPad 820×1180, embarquées dans le body de !508.
+- **Gotchas** : disque C: plein (313 Mo libres) → LNK1180 au link des tests cargo ; libéré 43 Go en supprimant `wt-audit2/target` et `wt-main/target` (rebuildables). `ui/dist` restauré avant commit (build local uniquement pour e2e). wt-290 = worktree périmé (branche #290 mergée depuis longtemps), à pruner.
+- Suite : poll CI de !508 (sha `77ef7ad…`) → merge par mjcc30 après gate visuelle. Ensuite backlog : **#290 (tidal first)** — refresh token OAuth + sections Explore/Nouveautés/Top/Vidéos/Hi-Res, validation compte réel côté RPi par mjcc30.
+- Session Volumio connectée, Nova intact.
+ergées par mjcc30 : main `244b9cb`, kanban 469/482 done, aucune PR ouverte
 
 - Squash merges sur main : `244b9cb` = !503 (#469, revue intégrée : chips lisibles, front allégé sans rails/pins, survol tuiles sans bulle) et `19e224a` = !505 (#482, DoD PR UI Nielsen+SUS). !504 (#475) était déjà mergée (`6d1b0dd`). Issues #469/#475/#482 fermées (Closes), kanban -> done (469/482/475).
 - Plus aucune PR ouverte (`pulls?state=open` = vide). CI main `244b9cb` en cours (run 49039279206, 0 job rouge à l'écriture ; sécurité déjà success, cocogitto/dependency-review skippés = normal sur push main).
