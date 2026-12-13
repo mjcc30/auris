@@ -1340,7 +1340,7 @@ export const api = {
   oauthStart: (id: string) =>
     req<{ authorizeUrl: string; redirectUri: string; port: number }>(`/api/sources/${encodeURIComponent(id)}/oauth/start`, post({})),
   oauthStatus: (id: string) =>
-    req<{ connected: boolean; expiresAt: number | null; expired: boolean | null; pending: boolean }>(`/api/sources/${encodeURIComponent(id)}/oauth/status`),
+    req<{ connected: boolean; expiresAt: number | null; expired: boolean | null; canRefresh: boolean | null; pending: boolean }>(`/api/sources/${encodeURIComponent(id)}/oauth/status`),
   oauthLogout: (id: string) =>
     req<{ connected: boolean }>(`/api/sources/${encodeURIComponent(id)}/oauth/logout`, post({})),
   /** Colle un user_auth_token Qobuz (pas d'OAuth public côté Qobuz, #289) : validé puis stocké en local 0600. */
