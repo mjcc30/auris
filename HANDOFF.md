@@ -1,4 +1,11 @@
 # HANDOFF.md — recovery after session loss
+## 2026-12-13 (v31) — #540 !541 tidal token collé + test-playback (4797eca, stackée sur !539) ; CI !539/!541 vertes côté GitHub-hosted
+
+- !541 (fix/sources/tidal-token-test-playback-540, 4797eca, STACKÉE sur !539 bf7412e — merger !539 d'abord) : oauth/token accepte Tidal (accessToken Bearer + refreshToken si client_id, validation /users/me, 0600) ; TidalSource::test_track via playbackinfopostpaywall -> /api/sources/{id}/test-playback marche pour Tidal ; UI bouton clé « Coller un token » sur carte Tidal + champs token dans le formulaire (validation + test lecture à l'ajout) + bouton « Tester la lecture » sur Tidal + timeout 60 s si Connexion… bloque. 4 tests intégration mock Tidal. Gates : clippy 0, cargo test 721 OK, tsc, vitest 228/228 (mean 11.78), build+e2e 184 passed, mock-routes/i18n/comments-en/mkdocs OK. CI 4797eca : 25 success/4 skipped, 0 fail (UX ratchet OK), mutants queued (runners offline). Kanban #540 = review. PR UI -> merge par mjcc30.
+- !539 (#538, bf7412e) : toujours open, CI 27 success/4 skipped (mutants queued). PR UI -> mjcc30.
+- PR ouvertes : !541 (#540), !539 (#538), !535 (#534), !532 (#28). Worktrees : wt-main, wt-28, wt-pc, wt-536, wt-538 (!539), wt-540 (!541, node_modules symlinké depuis wt-main).
+- Piège : lancer vitest avec un chemin absolu (cd ui relatif après un & tombe dans volumio-bin/ui -> 35 fichiers au lieu de 40).
+
 ## 2026-12-13 (v30) — #538 !539 qobuz /album/get + test-playback (2143057, CI en cours) ; !532/!535 toujours open
 
 - !539 (fix/sources/qobuz-album-extra-538, 2143057, branche depuis main 3833118) : fix #538 — /album/get sans extra=tracks (HTTP 400) + POST /api/sources/{id}/test-playback (SourceBackend::test_track, override Qobuz /track/getFileUrl ; URL signée jamais renvoyée) + UI ajout Qobuz avec token+app id dans le formulaire puis validation et test de lecture, bouton « Tester la lecture » sur la carte. Tests : 4 intégration api_oauth_token (mock /user/get+/favorite/getUserFavorites+/track/getFileUrl), 1 TDD qobuz.rs. Gates locaux ALL GREEN : clippy 0 warn, cargo test 717 OK, tsc, vitest 228/228 (mean 11.83, UP), build+e2e 183 passed (1 flaky préexistant), check-mock-routes OK, i18n-audit OK, comments-en OK, mkdocs --strict OK. Kanban #538 = review. PR UI+Rust — merge par mjcc30 si UI review OK.
