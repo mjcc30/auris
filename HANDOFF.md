@@ -1,4 +1,8 @@
 # HANDOFF.md — recovery after session loss
+## 2026-12-13 (v14) — « 511 fail » = flake e2e Playwright, re-run vert ; les 3 PR sans aucun échec
+
+- !511 (9dce5c5) : job e2e UI en failure en CI mais 181/181 tests passent en local sur le même commit -> rerun-failed-jobs sur le run 49116085531 -> e2e success. !511/!513/!515 : 0 check en failure, mergeable=True. Seuls les shards cargo-mutants restent queued (runner self-hosted toujours offline).
+
 ## 2026-12-13 (v13) — job nix de !513 en échec = pin sha256 du canal nightly périmé (course nightly.yml), re-épingle manuel
 
 - Cause : le merge de !509 (a2284ab) a déclenché Nightly ; « Publie la release nightly » a uploadé les nouveaux assets MAIS le step « Re-épingle » a échoué (push non fast-forward, main avait bougé) -> l'asset nightly (sha256 07d9f529...) ne correspondait plus au pin du flake (56dd26db...) -> job nix en failure (hash mismatch FOD) sur toutes les PR ouvertes. Vérifié en téléchargeant l'asset.
