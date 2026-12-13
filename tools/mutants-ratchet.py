@@ -26,6 +26,30 @@ CAUGHT = "CaughtMutant"
 MISSED = "MissedMutant"
 
 
+def expand_out_dirs(paths: list) -> list:
+    """Resolve each --out path to mutants.out dir(s).
+
+    A path that directly contains ``outcomes.json`` is a mutants.out dir and is
+    kept as-is. Otherwise (e.g. the ``reports/`` dir filled by
+    download-artifact) it is scanned recursively: covers the per-artifact
+    layout ``reports/<name>/outcomes.json`` (merge-multiple: false), the
+    merged layout ``reports/outcomes.json`` (v7 default with a pattern) and
+    the legacy ``reports/<name>/mutants.out/outcomes.json`` (#544).
+    """
+    expanded: list = []
+    for p in paths:
+        p = Path(p)
+        # rglob covers the base dir itself (merged layout) and every nested
+        # mutants.out (per-artifact / legacy layouts)
+        found = (
+            sorted({q.parent for q in p.rglob("outcomes.json") if q.is_file()})
+            if p.is_dir()
+            else []
+        )
+        expanded.extend(found if found else [p])  # nothing found: load_counts fails loudly
+    return expanded
+
+
 def load_counts(out_dir: Path) -> dict:
     """Return {package: {"caught": n, "missed": m, "other": k}} for one mutants.out dir."""
     outcomes_path = out_dir / "outcomes.json"
@@ -73,7 +97,15 @@ def main() -> int:
                     help="allowed score drop vs baseline (default: 0.005 = 0.5 pt)")
     args = ap.parse_args()
 
-    out_dirs = [Path(p) for p in (args.out or ["mutants.out"])]
+    out_paths = [Path(p) for p in (args.out or ["mutants.out"])]
+    out_dirs = expand_out_dirs(out_paths)
+    if args.out and not out_dirs:
+        # artifacts missing entirely (upload/download failure) must be loud,
+        # not mistaken for a "0 mutant in scope" pass (#544)
+        raise SystemExit(
+            f"error: no outcomes.json found under {', '.join(str(p) for p in out_paths)}"
+            " — artifacts manquants ?"
+        )
     merged: dict = {}
     for d in out_dirs:
         for pkg, counts in load_counts(d).items():
