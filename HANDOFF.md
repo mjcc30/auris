@@ -1,4 +1,12 @@
 # HANDOFF.md — recovery after session loss
+## 2026-12-13 (soir) — #290 (Tidal) en PR !509 (`feat/sources/tidal-oauth-refresh-290`, aedb17b), kanban review
+
+- !508 mergée par mjcc30 (squash `beb64b2`), #507 fermée (Closes), kanban 507 done. main CI beb64b2 OK.
+- **PR !509** (1 commit `aedb17b`) : refresh token auto (grant refresh_token + merge RFC 6749 + retry 401 une fois, session 0600) ; statut OAuth expose `canRefresh`, UI « Session expirée » + « Reconnecter » ; `immersiveaudio=false` sauf qualité « auto » (Atmos) ; sections éditoriales Tidal (pages v1 explore/explore_new_music/explore_top_music/mymusic_recommended_videos/hi_res) + parsing modules ; mock + e2e (173 passed) ; docs SOURCES fr/en.
+- Gates locaux : fmt/clippy 0 warning, cargo test --workspace 86 ok, tsc, vitest 214, e2e **173 passed**, i18n, mock-routes, mkdocs --strict OK.
+- Champs token/session du formulaire Tidal : déjà absents (modèle legacy gardé pour rétrocompat). Validation compte réel (qualités, Hi-Res/Atmos, parcours) = côté mjcc30 sur la box RPi4, checklist dans le body de !509.
+- Poll CI !509 en cours (runners self-hosted toujours offline -> shards mutants queued, comme !508). Suite backlog : #403 puis #220/#219/#163/#83/#34/#28/#25/#24.
+
 
 ## 2026-12-13 (nuit, v3) — re-check CI !508 : 27 success / 4 skipped / 0 echec, 16 shards mutants toujours queued
 
