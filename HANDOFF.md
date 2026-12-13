@@ -1,4 +1,12 @@
 # HANDOFF.md — recovery after session loss
+## 2026-12-13 (v29) — !532/!535/!537 CI vertes ; #536 fix iOS « Jouer ici » muet ; runners self-hosted offline
+
+- !532 (feat/output/cast-28, 399b29f) : CI/Sécurité/preview Pages = success. Kanban #28 = review. PR UI : merge par mjcc30 uniquement (revue screenshots).
+- !535 (#534 power_control=true par défaut, feat/config/power-control-default-534, 8368e12) : CI = success (20 ok/7 skipped), commentaire posé. Seul check-run queued = shard cargo-mutants auris 0/1 qui exige le runner self-hosted auris-pc — les 4 runners auris-pc sont OFFLINE (offline dans l'API runners). Ne pas merger tant que pending, ou merge mjcc30. Test TDD power_control_actif_par_defaut_534 tue le mutant.
+- !537 (#536, fix/ui/audio-unlock-gesture-536, a496f38) : fix iPad « Jouer ici » muet — App.tsx démarrait BrowserAudio via le WS (AudioContext créé hors gesture -> suspended sur Safari iOS). Ajout BrowserAudio.unlock() appelé sur pointerdown/keydown. 27 check-runs = 13 success + 14 skipped, ALL GREEN. PR UI -> mjcc30. Local : tsc OK, vitest 228, e2e 184, i18n OK, blend couv. ~29.1 > 28.995.
+- Worktrees : wt-main (main db2c840+), wt-28 (cast !532), wt-pc (!535), wt-536 (!537). node_modules symlinké depuis wt-main dans wt-28/wt-536.
+- Réponse à la question « switch d'un device à l'autre » : attendre #533 (AirPlay) et #531/#24 (handoff cross-device) ; le menu « Lire sur… » couvre déjà DAC local / ce navigateur / Cast (!532). Chaque onglet navigateur peut être cible « Jouer ici ».
+- Ouvert : #24 #28 #163 #219 #220 #403 #528-#534 #536. PRs : !532, !535, !537. Suspendu : « disque saturé », Tidal OAuth 1005 (redirect loopback :9095 — pas d'IP en git).
 ## 2026-12-13 (v28) — #28 !532 CI fully green (399b29f) ; #534 power_control=true par défaut -> PR !535 (8368e12, CI en poll)
 
 - !532 (feat/output/cast-28, head 399b29f) : CI workflow = success (17 check-runs dont UX/UI/DX ratchet OK, Storybook, UI, e2e 184, nix), Sécurité OK, PR preview Pages OK (1 rerun après échec transitoire « Deployment failed »). Commit 399b29f a levé le ratchet couv. (vitest mean 14.0, blend ~29.5 > 28.9). Commentaire de statut posté sur !532.KANBAN #28 = review. NE PAS merger (PR UI -> mjcc30 après revue screenshots).
