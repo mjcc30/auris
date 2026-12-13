@@ -1,4 +1,12 @@
 # HANDOFF.md — recovery after session loss
+## 2026-12-13 (v20) — !518 (#83) et !521 (#520) mergées par mjcc30 — 0 PR ouverte
+
+- mjcc30 a mergé lui-même les 2 PR UI : !518 -> ba20c70 (rails Qobuz home, #83 closed),
+  !521 -> 8809ad4 (bouton lecture des cartes retiré, #520 closed). Kanban #83/#520 = done.
+  main = 8809ad4. 0 PR ouverte, 7 issues ouvertes : #403 (hub communauté, prochaine,
+  WSJF), #163 (miroir GitLab — reste owner-side : token, runner self-hosted, drill),
+  #34 Bluetooth, #28 Cast, #24 Spotify Connect, #220 licence + #219 gouvernance (blocked).
+
 ## 2026-12-13 (v19) — #520 PR !521 en review (UI, merge par mjcc30) ; CI verte
 
 - #520 (bouton lecture jaune en surimpression des pochettes de cartes, redondant) :
