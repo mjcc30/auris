@@ -909,14 +909,23 @@ done
     /// on overlayfs (#542 CI flake on the ubuntu runner).
     #[cfg(not(windows))]
     fn write_executable_mock(bin: &std::path::Path, script: &str) {
+        use std::io::Write as _;
         let tmp = bin.with_extension(format!("tmp-{}", std::process::id()));
-        std::fs::write(&tmp, script).unwrap();
-        std::fs::rename(&tmp, bin).unwrap();
+        // write + fsync + close BEFORE the rename, and chmod the temp file:
+        // exec'ing a file whose write FD is still closing fails with ETXTBSY
+        // ("Text file busy") on overlayfs — the rename alone still flaked on
+        // the ubuntu runner (main push 9b64979, #549).
+        {
+            let mut f = std::fs::File::create(&tmp).unwrap();
+            f.write_all(script.as_bytes()).unwrap();
+            f.sync_all().unwrap();
+        }
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+            std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
+        std::fs::rename(&tmp, bin).unwrap();
     }
 
     #[cfg(not(windows))]
@@ -976,6 +985,31 @@ done
 "#;
         write_executable_mock(&bin, script);
         bin
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn mock_executable_sans_etxtbsy_549() {
+        // write+rename+exec in a tight loop: on overlayfs a still-closing
+        // write FD makes spawn fail with ETXTBSY ("Text file busy") — the
+        // sync_all-before-rename in write_executable_mock prevents it (#549).
+        let dir = std::env::temp_dir().join(format!("auris-bt-etxtbsy-{}-549", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let bin = dir.join("bluetoothctl-mock");
+        for _ in 0..20 {
+            write_executable_mock(
+                &bin,
+                "#!/bin/sh
+echo ok
+",
+            );
+            let out = std::process::Command::new(&bin)
+                .output()
+                .unwrap_or_else(|e| panic!("spawn du mock: {e}"));
+            assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "ok");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[cfg(not(windows))]
