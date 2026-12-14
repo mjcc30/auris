@@ -553,6 +553,11 @@ struct Engine {
     automix_max_ms: Arc<AtomicU64>,
     /// Estimated BPM per uri (workers, after ~ANALYSIS_SECS of decoding, #121).
     bpm: Arc<Mutex<HashMap<String, f64>>>,
+    /// URIs that failed to open/decode since the last successful `Ready`.
+    /// An unreadable track must not retry forever: with repeat on,
+    /// `next_index()` can return the same index again and the UI would stay
+    /// stuck on "playing" at 0:00 (#550).
+    error_streak: Vec<String>,
     /// Preloading of the next track (gapless).
     gapless: Arc<AtomicBool>,
     /// Loudness gain lookup per uri (R128 normalization, #37).
@@ -1297,6 +1302,8 @@ impl Engine {
                 cons,
             } => {
                 let uri = self.pending_uri.clone().unwrap_or_default();
+                // decode started fine: forget previous open/decode failures (#550)
+                self.error_streak.clear();
                 // If the track comes from the queue (play_queue / playTrack), we
                 // keep its real Track (library id) instead of
                 // resynthesizing one with a random id — otherwise "Share" on the
@@ -1515,6 +1522,19 @@ impl Engine {
             WorkerMsg::Error(e) => {
                 tracing::error!("worker: {e}");
                 self.publish_msg("error", &e);
+                // Skip to the next track, but never retry a URI that already
+                // failed in this streak: with repeat on, next_index() can
+                // return the same (dead) index forever and the UI would stay
+                // stuck on "playing" at 0:00 (#550).
+                let failed = self.pending_uri.clone().unwrap_or_default();
+                if !failed.is_empty() && self.error_streak.contains(&failed) {
+                    self.error_streak.clear();
+                    self.stop_playback();
+                    return;
+                }
+                if !failed.is_empty() {
+                    self.error_streak.push(failed);
+                }
                 if let Some(i) = self.next_index() {
                     self.play_queue_index(i);
                 } else {
@@ -2001,6 +2021,7 @@ impl PlayerEngine {
             automix_on: Arc::new(AtomicBool::new(false)),
             automix_max_ms: Arc::new(AtomicU64::new(8_000)),
             bpm: bpm.clone(),
+            error_streak: Vec::new(),
             gapless,
             loudness_lookup: loudness_lookup.clone(),
             camilla: CamillaSettings::default(),
