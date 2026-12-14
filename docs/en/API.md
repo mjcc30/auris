@@ -67,7 +67,7 @@ Base: `http://<host>:3000`. All responses are JSON. Errors:
 | DELETE | `/api/sources/{id}` | deletes |
 | PATCH | `/api/sources/{id}` | `{enabled}` enables/disables (persisted) |
 | PUT | `/api/sources/{id}` | replaces the source (body = full source, identical `id` required, else 400; persisted) |
-| POST | `/api/sources/{id}/test-playback` | playback probe (#538): resolves a track's signed stream URL server-side — body `{trackId?}` (default: first audio favorite); the URL is never returned, only `{ok, track_id, track, format}` |
+| POST | `/api/sources/{id}/test-playback` | playback probe (#538/#540, Qobuz & Tidal): resolves a track's signed stream URL server-side — body `{trackId?}` (default: first audio favorite); the URL is never returned, only `{ok, track_id, track, format}` |
 | GET | `/api/browse?uri=...` | folder contents (`src://id/...`, `upnp://...`, m3u URL) |
 | GET | `/api/browse/tree?uri=...` | **recursive** walk (audio files; a file = itself) |
 | GET | `/api/browse/cover?uri=...` | folder cover: the folder's `cover.jpg`/`folder.jpg`/…, else the embedded cover of the 1st audio file (404 if none) |

@@ -199,24 +199,31 @@ pub async fn start_oauth(
     }))
 }
 
-/// Body of `POST /api/sources/{id}/oauth/token` (#289 — Qobuz pasted token).
+/// Body of `POST /api/sources/{id}/oauth/token` (#289 Qobuz, #540 Tidal).
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TokenBody {
-    pub user_auth_token: String,
+    /// Qobuz pasted `user_auth_token` (#289).
+    #[serde(default)]
+    pub user_auth_token: Option<String>,
+    /// Tidal pasted Bearer access token (#540).
+    #[serde(default)]
+    pub access_token: Option<String>,
+    /// Tidal pasted refresh token (#540, optional — enables auto-renewal #290).
+    #[serde(default)]
+    pub refresh_token: Option<String>,
     #[serde(default)]
     pub app_id: Option<String>,
     #[serde(default)]
     pub app_secret: Option<String>,
 }
 
-/// `POST /api/sources/{id}/oauth/token` — Qobuz has no public OAuth redirect
-/// (partner-only API, #289), so the user pastes the `user_auth_token` of their
-/// play.qobuz.com session (devtools → Network → `X-User-Auth-Token` header of
-/// an api.json call). The token is validated against `GET {api_base}/user/get`
-/// before being persisted (0600, local only), then the source backend is
-/// rebuilt so it picks the token up. The email/password form stays available
-/// as a fallback for accounts that have a password.
+/// `POST /api/sources/{id}/oauth/token` — paste-token login for sources whose
+/// OAuth redirect flow is unusable: Qobuz has no public redirect at all (#289),
+/// Tidal's loopback redirect can be blocked (popup, unregistered redirect_uri
+/// -> error 1005, unreachable port; #540). The token is validated against the
+/// provider API before being persisted (0600, local only), then the source
+/// backend is rebuilt so it picks the token up.
 pub async fn save_token(
     State(s): State<AppState>,
     Path(id): Path<String>,
@@ -226,16 +233,42 @@ pub async fn save_token(
         .sources
         .get(&id)
         .ok_or_else(|| AurisError::SourceNotFound(id.clone()))?;
-    let api_base = match &src.kind {
-        SourceKind::Qobuz { api_base, .. } => api_base
-            .clone()
-            .unwrap_or_else(|| auris_sources::qobuz::DEFAULT_API_BASE.to_string()),
-        _ => return Err(AurisError::other(format!(
-            "oauth/token: la source '{id}' n'accepte pas de token collé (Qobuz uniquement, #289)"
-        ))
-        .into()),
+    let (session, user) = match &src.kind {
+        SourceKind::Qobuz { api_base, .. } => validate_qobuz_token(&body, api_base.clone()).await?,
+        SourceKind::Tidal {
+            api_base,
+            client_id,
+            ..
+        } => validate_tidal_token(&body, api_base.clone(), client_id.clone()).await?,
+        _ => {
+            return Err(AurisError::other(format!(
+                "oauth/token: la source '{id}' n'accepte pas de token collé (Qobuz #289, Tidal #540 uniquement)"
+            ))
+            .into());
+        }
     };
-    let token = body.user_auth_token.trim().to_string();
+    let path = flow::session_path(&s.data_dir, &id)?;
+    flow::save_session(&path, &session)?;
+    if let Some(src) = s.sources.get(&id) {
+        s.sources.update(src)?; // rebuild backend with the pasted token
+    }
+    Ok(Json(serde_json::json!({
+        "connected": true,
+        "user": user,
+    })))
+}
+
+/// Qobuz (#289): the user pastes the `user_auth_token` of their play.qobuz.com
+/// session (devtools -> Network -> `X-User-Auth-Token` header of an api.json
+/// call). Validated against `GET {api_base}/user/get`. The email/password form
+/// stays available as a fallback for accounts that have a password.
+async fn validate_qobuz_token(
+    body: &TokenBody,
+    api_base: Option<String>,
+) -> ApiResult<(flow::OAuthTokens, Option<String>)> {
+    let api_base = api_base.unwrap_or_else(|| auris_sources::qobuz::DEFAULT_API_BASE.to_string());
+    let token = body.user_auth_token.clone().unwrap_or_default();
+    let token = token.trim().to_string();
     if token.is_empty() || token.len() > 512 {
         return Err(AurisError::other("oauth/token: user_auth_token vide ou trop long").into());
     }
@@ -289,15 +322,76 @@ pub async fn save_token(
         qobuz_app_id: body.app_id.clone().filter(|x| !x.trim().is_empty()),
         qobuz_app_secret: body.app_secret.clone().filter(|x| !x.trim().is_empty()),
     };
-    let path = flow::session_path(&s.data_dir, &id)?;
-    flow::save_session(&path, &session)?;
-    if let Some(src) = s.sources.get(&id) {
-        s.sources.update(src)?; // rebuild backend with the pasted token
+    Ok((session, user))
+}
+
+/// Tidal (#540): paste the Bearer `access_token` (and optionally the
+/// `refresh_token`) of a tidal.com session — devtools -> Network -> header
+/// `Authorization: Bearer …` of an api.tidal.com call. Validated against
+/// `GET {api_base}/users/me`. The refresh token is kept only when the source
+/// has a client_id, otherwise auto-renewal could not run (#290).
+async fn validate_tidal_token(
+    body: &TokenBody,
+    api_base: Option<String>,
+    client_id: Option<String>,
+) -> ApiResult<(flow::OAuthTokens, Option<String>)> {
+    let api_base = api_base.unwrap_or_else(|| auris_sources::tidal::DEFAULT_API_BASE.to_string());
+    let access = body.access_token.clone().unwrap_or_default();
+    let access = access.trim().to_string();
+    if access.is_empty() || access.len() > 4096 {
+        return Err(AurisError::other("oauth/token: access_token vide ou trop long").into());
     }
-    Ok(Json(serde_json::json!({
-        "connected": true,
-        "user": user,
-    })))
+    let refresh = body
+        .refresh_token
+        .clone()
+        .map(|r| r.trim().to_string())
+        .filter(|r| !r.is_empty() && client_id.is_some());
+
+    // Validate the token against the Tidal API before persisting it.
+    let client = reqwest::Client::new();
+    let resp = client
+        .get(format!("{}/users/me", api_base.trim_end_matches('/')))
+        .header("Authorization", format!("Bearer {access}"))
+        .send()
+        .await
+        .map_err(|e| AurisError::other(format!("oauth/token: validation Tidal: {e}")))?;
+    let status = resp.status();
+    let body_json: serde_json::Value = resp
+        .json()
+        .await
+        .map_err(|e| AurisError::other(format!("oauth/token: réponse Tidal illisible: {e}")))?;
+    if !status.is_success() {
+        return Err(AurisError::other(format!(
+            "oauth/token: token refusé par Tidal (HTTP {status}) — reconnectez-vous sur tidal.com et copiez un nouveau token"
+        )).into());
+    }
+    let user = ["username", "email", "nickname"]
+        .iter()
+        .find_map(|k| {
+            body_json
+                .get(k)
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+        })
+        .or_else(|| {
+            body_json
+                .get("id")
+                .and_then(|i| i.as_u64())
+                .map(|n| n.to_string())
+        });
+
+    let session = flow::OAuthTokens {
+        access_token: access,
+        refresh_token: refresh,
+        token_type: "Bearer".to_string(),
+        expires_in: None,
+        scope: None,
+        obtained_at: flow::now_epoch(),
+        qobuz_user_auth_token: None,
+        qobuz_app_id: None,
+        qobuz_app_secret: None,
+    };
+    Ok((session, user))
 }
 
 /// Status payload of `GET /api/sources/{id}/oauth/status` (#290): `expired`

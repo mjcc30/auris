@@ -16,7 +16,8 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
   const [oauth, setOauth] = useState<Record<string, { connected: boolean; pending: boolean; expired?: boolean | null; canRefresh?: boolean | null }>>({});
   // #290 : popup bloquée (about:blank) -> modale avec l'URL d'autorisation à copier
   const [oauthModal, setOauthModal] = useState<{ url: string; redirect: string } | null>(null);
-  const [tokenModal, setTokenModal] = useState<string | null>(null); // source id Qobuz (#289)
+  // #289 Qobuz / #540 Tidal : source id + kind pour la modale « coller un token »
+  const [tokenModal, setTokenModal] = useState<{ id: string; kind: "qobuz" | "tidal" } | null>(null);
   const [connecting, setConnecting] = useState<string | null>(null);
   const [testing, setTesting] = useState<string | null>(null); // #538 test de lecture Qobuz
 
@@ -49,12 +50,16 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
       const popup = window.open(r.authorizeUrl, "_blank"); // #507 : camelCase (contrat backend)
       if (!popup) setOauthModal({ url: r.authorizeUrl, redirect: r.redirectUri });
       say(t("Connexion Tidal — validez dans l'onglet ouvert"));
+      let ok = false;
       for (let i = 0; i < 30; i++) {
         await new Promise((res) => setTimeout(res, 2000));
         const st = await api.oauthStatus(id).catch(() => null);
         if (st) setOauth((prev) => ({ ...prev, [id]: st }));
-        if (st?.connected) { say(t("Compte Tidal connecté")); break; }
+        if (st?.connected) { ok = true; say(t("Compte Tidal connecté")); break; }
       }
+      // #540 — ne pas laisser « Connexion… » tourner en silence : le flux
+      // redirect peut être bloqué (popup, redirect_uri non enregistrée…)
+      if (!ok) say(t("Connexion Tidal non finalisée après 60 s — collez un token avec le bouton clé, ou relancez « Connecter »"));
     } catch (e) {
       say(String(e));
     } finally {
@@ -209,13 +214,13 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
           {s.kind === "qobuz" && (
             <button className="btn ghost sm" disabled={connecting === s.id}
               title={oauth[s.id]?.connected ? t("Se déconnecter du compte Qobuz") : t("Connecter le compte Qobuz avec un token de session")}
-              onClick={() => (oauth[s.id]?.connected ? disconnectTidal(s.id) : setTokenModal(s.id))}>
+              onClick={() => (oauth[s.id]?.connected ? disconnectTidal(s.id) : setTokenModal({ id: s.id, kind: "qobuz" }))}>
               <Icon name="link" size={14} />
               {connecting === s.id ? t("Connexion…") : oauth[s.id]?.connected ? t("Connecté") : t("Connecter")}
             </button>
           )}
-          {s.kind === "qobuz" && (
-            <button className="icon-btn" title={t("Tester la lecture Qobuz (résout une URL signée)")} disabled={testing === s.id}
+          {(s.kind === "qobuz" || s.kind === "tidal") && (
+            <button className="icon-btn" title={t("Tester la lecture (résout une URL signée)")} disabled={testing === s.id}
               onClick={() => testPlayback(s.id)}>
               {testing === s.id ? <Icon name="refresh" size={18} className="spin" /> : <Icon name="play" size={18} filled />}
             </button>
@@ -231,6 +236,11 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
                 onClick={() => (oauth[s.id]?.connected && !oauth[s.id]?.expired ? disconnectTidal(s.id) : connectTidal(s.id))}>
                 <Icon name="link" size={14} />
                 {connecting === s.id ? t("Connexion…") : oauth[s.id]?.expired === true ? t("Reconnecter") : oauth[s.id]?.connected ? t("Connecté") : t("Connecter")}
+              </button>
+              {/* #540 : alternative au flux redirect quand il bloque (popup, erreur 1005, loopback injoignable) */}
+              <button className="icon-btn" title={t("Coller un token Tidal (alternative à la redirection OAuth, #540)")}
+                onClick={() => setTokenModal({ id: s.id, kind: "tidal" })}>
+                <Icon name="key" size={18} />
               </button>
             </>
           )}
@@ -270,25 +280,27 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
         </div>
       )}
       {tokenModal && (
-        <QobuzTokenModal sourceId={tokenModal} onClose={() => setTokenModal(null)}
-          say={say} onSaved={async () => { await refresh(); }} />
+        <TokenModal sourceId={tokenModal.id} kind={tokenModal.kind} onClose={() => setTokenModal(null)}
+          say={say} onSaved={async () => { await refresh(); await loadOauth(sources); }} />
       )}
     </div>
   );
 }
 
-/** #538 — libellé du résultat d'un test de lecture (piste + format lisible). */
+/** #538/#540 — libellé du résultat d'un test de lecture (piste + format lisible). */
 function formatTestResult(r: { track: string | null; format: unknown }): string {
   const f = r.format as { kind?: string; sample_rate?: number; bits?: number } | null;
   const fmt = f && f.kind === "pcm" && f.sample_rate ? `${f.bits ?? 16} bits / ${f.sample_rate / 1000} kHz` : "";
   return r.track
-    ? t("Lecture Qobuz OK — « {track} » ({format})", { track: r.track, format: fmt })
-    : t("Lecture Qobuz OK ({format})", { format: fmt });
+    ? t("Lecture OK — « {track} » ({format})", { track: r.track, format: fmt })
+    : t("Lecture OK ({format})", { format: fmt });
 }
 
-/** Modale « Coller un token de session » pour Qobuz (#289 — pas d'OAuth public côté Qobuz). */
-export function QobuzTokenModal({ sourceId, onClose, say, onSaved }: { sourceId: string; onClose: () => void; say: (m: string) => void; onSaved: () => Promise<void> }) {
-  const [token, setToken] = useState("");
+/** Modale « Coller un token de session » — Qobuz (#289, pas d'OAuth public) et
+ *  Tidal (#540, alternative au flux redirect quand il bloque). */
+export function TokenModal({ sourceId, kind, onClose, say, onSaved }: { sourceId: string; kind: "qobuz" | "tidal"; onClose: () => void; say: (m: string) => void; onSaved: () => Promise<void> }) {
+  const [token, setToken] = useState(""); // Qobuz user_auth_token / Tidal access_token
+  const [refresh, setRefresh] = useState(""); // Tidal refresh_token (#540)
   const [appId, setAppId] = useState("");
   const [appSecret, setAppSecret] = useState("");
   const [busy, setBusy] = useState(false);
@@ -298,12 +310,12 @@ export function QobuzTokenModal({ sourceId, onClose, say, onSaved }: { sourceId:
     setBusy(true);
     setError(null);
     try {
-      const r = await api.oauthToken(sourceId, {
-        userAuthToken: token.trim(),
-        ...(appId.trim() ? { appId: appId.trim() } : {}),
-        ...(appSecret.trim() ? { appSecret: appSecret.trim() } : {}),
-      });
-      say(r.user ? `${t("Token enregistré — compte Qobuz connecté")} (${r.user})` : t("Token enregistré — compte Qobuz connecté"));
+      const body = kind === "tidal"
+        ? { accessToken: token.trim(), ...(refresh.trim() ? { refreshToken: refresh.trim() } : {}) }
+        : { userAuthToken: token.trim(), ...(appId.trim() ? { appId: appId.trim() } : {}), ...(appSecret.trim() ? { appSecret: appSecret.trim() } : {}) };
+      const r = await api.oauthToken(sourceId, body);
+      const label = kind === "tidal" ? t("Token enregistré — compte Tidal connecté") : t("Token enregistré — compte Qobuz connecté");
+      say(r.user ? `${label} (${r.user})` : label);
       await onSaved();
       onClose();
     } catch (e) {
@@ -318,14 +330,27 @@ export function QobuzTokenModal({ sourceId, onClose, say, onSaved }: { sourceId:
   return (
     <div className="modal-bg" onClick={onClose}>
       <div className="modal oauth-modal" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-head"><h2>{t("Coller un token de session Qobuz")}</h2></div>
-        <p className="muted">{t("Qobuz ne propose pas de redirection OAuth aux applications tierces. Collez ici le user_auth_token de votre session play.qobuz.com : connectez-vous sur play.qobuz.com, ouvrez les outils développeur (F12) → onglet Réseau, rechargez la page, cliquez sur une requête api.json → en-tête de requête « X-User-Auth-Token » → copiez sa valeur.")}</p>
-        <label>{t("Token de session (X-User-Auth-Token)")}
-          <textarea rows={3} value={token} onChange={(e) => setToken(e.target.value)} placeholder="eyJ…" autoComplete="off" />
+        <div className="modal-head"><h2>{kind === "tidal" ? t("Coller un token de session Tidal") : t("Coller un token de session Qobuz")}</h2></div>
+        {kind === "tidal" ? (
+          <p className="muted">{t("Alternative à la redirection OAuth quand elle bloque (#540) : connectez-vous sur tidal.com, ouvrez les outils développeur (F12) → onglet Réseau, cliquez sur une requête api.tidal.com → en-tête « Authorization: Bearer … » → copiez l'access_token (et le refresh_token si présent, dans la réponse du point /token).")}</p>
+        ) : (
+          <p className="muted">{t("Qobuz ne propose pas de redirection OAuth aux applications tierces. Collez ici le user_auth_token de votre session play.qobuz.com : connectez-vous sur play.qobuz.com, ouvrez les outils développeur (F12) → onglet Réseau, rechargez la page, cliquez sur une requête api.json → en-tête de requête « X-User-Auth-Token » → copiez sa valeur.")}</p>
+        )}
+        <label>{kind === "tidal" ? t("Access token (Bearer)") : t("Token de session (X-User-Auth-Token)")}
+          <textarea rows={3} value={token} onChange={(e) => setToken(e.target.value)} placeholder={kind === "tidal" ? "eyJ…" : "eyJ…"} autoComplete="off" />
         </label>
-        <label>{t("App ID (optionnel — celui du lecteur web par défaut)")}<input type="text" value={appId} onChange={(e) => setAppId(e.target.value)} autoComplete="off" /></label>
-        <label>{t("App secret (optionnel)")}<input type="password" value={appSecret} onChange={(e) => setAppSecret(e.target.value)} autoComplete="off" /></label>
-        <p className="muted">{t("Le token est validé auprès de Qobuz puis stocké uniquement en local (fichier 0600), jamais dans le dépôt ni dans config.toml.")}</p>
+        {kind === "tidal" && (
+          <label>{t("Refresh token (optionnel — renouvellement auto)")}
+            <input type="password" value={refresh} onChange={(e) => setRefresh(e.target.value)} autoComplete="off" />
+          </label>
+        )}
+        {kind === "qobuz" && (
+          <>
+            <label>{t("App ID (optionnel — celui du lecteur web par défaut)")}<input type="text" value={appId} onChange={(e) => setAppId(e.target.value)} autoComplete="off" /></label>
+            <label>{t("App secret (optionnel)")}<input type="password" value={appSecret} onChange={(e) => setAppSecret(e.target.value)} autoComplete="off" /></label>
+          </>
+        )}
+        <p className="muted">{t("Le token est validé auprès du service puis stocké uniquement en local (fichier 0600), jamais dans le dépôt ni dans config.toml.")}</p>
         {error && <p className="error">{error}</p>}
         <div className="modal-foot">
           <button className="btn ghost" onClick={onClose}>{t("Annuler")}</button>
@@ -355,6 +380,8 @@ export function SourceModal({ source, sources, onClose, refresh, say, onProbe }:
   const [clientId, setClientId] = useState(String((editing as Record<string, unknown> | null)?.client_id ?? ""));
   const [qobuzToken, setQobuzToken] = useState(""); // #538 — token de session collé dès l'ajout
   const [qobuzAppId, setQobuzAppId] = useState(String((editing as Record<string, unknown> | null)?.app_id ?? ""));
+  const [tidalToken, setTidalToken] = useState(""); // #540 — access_token collé dès l'ajout
+  const [tidalRefresh, setTidalRefresh] = useState(""); // #540 — refresh_token (optionnel)
   const [mounts, setMounts] = useState<MountInfo[]>([]);
   const [detecting, setDetecting] = useState(false);
   const [inDevice, setInDevice] = useState(String((editing as Record<string, unknown> | null)?.device ?? ""));
@@ -405,6 +432,12 @@ export function SourceModal({ source, sources, onClose, refresh, say, onProbe }:
         // #538 — token collé dès l'ajout : on le valide auprès de Qobuz, puis on teste la lecture
         const r = await api.oauthToken(src.id, { userAuthToken: qobuzToken.trim(), ...(qobuzAppId.trim() ? { appId: qobuzAppId.trim() } : {}) });
         say(r.user ? `${t("Token enregistré — compte Qobuz connecté")} (${r.user})` : t("Token enregistré — compte Qobuz connecté"));
+        say(formatTestResult(await api.testSourcePlayback(src.id)));
+      }
+      if (tab === "tidal" && tidalToken.trim()) {
+        // #540 — token collé dès l'ajout (flux OAuth bloquant) : validé auprès de Tidal, puis test de lecture
+        const r = await api.oauthToken(src.id, { accessToken: tidalToken.trim(), ...(tidalRefresh.trim() ? { refreshToken: tidalRefresh.trim() } : {}) });
+        say(r.user ? `${t("Token enregistré — compte Tidal connecté")} (${r.user})` : t("Token enregistré — compte Tidal connecté"));
         say(formatTestResult(await api.testSourcePlayback(src.id)));
       }
       onClose();
@@ -561,7 +594,13 @@ export function SourceModal({ source, sources, onClose, refresh, say, onProbe }:
                 </select>
               </label>
               <label className="span2">client_id Tidal<input type="text" value={clientId} onChange={(e) => setClientId(e.target.value)} placeholder="votre client_id (developer.tidal.com)" /></label>
-              <div className="span2 meta">Créez une app gratuite sur developer.tidal.com et enregistrez-y la redirect_uri loopback « http://127.0.0.1:9095/callback » (sinon Tidal renvoie l'erreur 1005), puis collez ici son client_id. Connexion ensuite par redirection OAuth (comme Volumio) : cliquez sur « Connecter » sur la carte de la source et validez dans l'onglet du navigateur ouvert — aucun identifiant ni token saisi dans Auris. La lecture passe par l'API Tidal avec votre compte ; favoris, playlists et recherche dans « Parcourir ».</div>
+              <label className="span2">{t("Access token Bearer (optionnel — connexion et test de lecture à l'ajout, #540)")}
+                <input type="password" value={tidalToken} onChange={(e) => setTidalToken(e.target.value)} placeholder="Authorization: Bearer … (tidal.com)" autoComplete="off" />
+              </label>
+              <label className="span2">{t("Refresh token (optionnel — renouvellement auto)")}
+                <input type="password" value={tidalRefresh} onChange={(e) => setTidalRefresh(e.target.value)} autoComplete="off" />
+              </label>
+              <div className="span2 meta">Créez une app gratuite sur developer.tidal.com et enregistrez-y la redirect_uri loopback « http://127.0.0.1:9095/callback » (sinon Tidal renvoie l'erreur 1005), puis collez ici son client_id. Connexion ensuite par redirection OAuth (comme Volumio) : cliquez sur « Connecter » sur la carte de la source et validez dans l'onglet du navigateur ouvert. Si la redirection bloque (popup, erreur 1005, port injoignable), collez plutôt l'access token Bearer ici ou via le bouton clé de la carte (#540) : il est validé à l'ajout et un test de lecture est lancé. La lecture passe par l'API Tidal avec votre compte ; favoris, playlists et recherche dans « Parcourir ».</div>
             </>
           )}
         </div>

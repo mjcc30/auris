@@ -1124,6 +1124,17 @@ impl SourceBackend for TidalSource {
             .await
             .map_err(|e| AurisError::other(format!("tidal search (join): {e}")))?
     }
+
+    /// #540 — resolve a track's stream URL (base64 manifest of
+    /// /tracks/{id}/playbackinfopostpaywall). The URL is never sent back
+    /// to the UI: the web layer only reports that playback resolution works.
+    async fn test_track(&self, track_id: &str) -> Result<(String, Option<AudioFormat>)> {
+        let client = self.client.clone();
+        let tid = track_id.to_string();
+        tokio::task::spawn_blocking(move || client.track_url(&tid))
+            .await
+            .map_err(|e| AurisError::other(format!("tidal test_track (join): {e}")))?
+    }
 }
 
 #[cfg(test)]

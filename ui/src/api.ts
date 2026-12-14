@@ -1379,8 +1379,8 @@ export const api = {
     req<{ connected: boolean; expiresAt: number | null; expired: boolean | null; canRefresh: boolean | null; pending: boolean }>(`/api/sources/${encodeURIComponent(id)}/oauth/status`),
   oauthLogout: (id: string) =>
     req<{ connected: boolean }>(`/api/sources/${encodeURIComponent(id)}/oauth/logout`, post({})),
-  /** Colle un user_auth_token Qobuz (pas d'OAuth public côté Qobuz, #289) : validé puis stocké en local 0600. */
-  oauthToken: (id: string, body: { userAuthToken: string; appId?: string; appSecret?: string }) =>
+  /** Colle un token de session (Qobuz userAuthToken #289, Tidal accessToken/refreshToken #540) : validé puis stocké en local 0600. */
+  oauthToken: (id: string, body: { userAuthToken?: string; accessToken?: string; refreshToken?: string; appId?: string; appSecret?: string }) =>
     req<{ connected: boolean; user: string | null }>(`/api/sources/${encodeURIComponent(id)}/oauth/token`, post(body)),
   /** #538 — sonde de lecture d'une source : l'URL signée est résolue côté serveur et jamais renvoyée. */
   testSourcePlayback: (id: string, body: { trackId?: string } = {}) =>
