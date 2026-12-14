@@ -192,37 +192,38 @@ jobs:
         run: |
           set -e
           export CHANNEL=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml | head -1)
+          export CARGO_HOME="$HOME/.cargo" RUSTUP_HOME="$HOME/.rustup"
+          export PATH="$CARGO_HOME/bin:$PATH"
+          # #557 : les 4 agents partagent le meme HOME WSL. Ne JAMAIS relancer
+          # sh.rustup.rs / `rustup toolchain install` quand la toolchain épinglée
+          # est déjà là : rustup ré-extrait la toolchain et fait disparaître
+          # rustc au milieu du build d'un autre leg ("No such file or directory",
+          # os error 2 -> shards mutants rouges sporadiques).
+          if ls "$RUSTUP_HOME"/toolchains/"${CHANNEL}-"*/bin/rustc >/dev/null 2>&1; then
+            echo "toolchain $CHANNEL déjà présente — aucun bootstrap rustup"
+          else
+            flock "$HOME/auris-rustup.lock" bash -c '
+              set -e
+              export CARGO_HOME="$HOME/.cargo" RUSTUP_HOME="$HOME/.rustup"
+              export PATH="$CARGO_HOME/bin:$PATH"
+              if ! command -v rustup >/dev/null 2>&1; then
+                curl --proto "=https" --tlsv1.2 --retry 10 --retry-connrefused --location --silent --show-error --fail https://sh.rustup.rs | sh -s -- --default-toolchain none -y
+              fi
+              if ! rustup toolchain list | grep -q "^${CHANNEL}"; then
+                rustup toolchain install "$CHANNEL" --profile minimal
+                rustup component add rustfmt clippy --toolchain "$CHANNEL"
+              fi
+            '
+          fi
           flock "$HOME/auris-rustup.lock" bash -c '
             set -e
             export CARGO_HOME="$HOME/.cargo" RUSTUP_HOME="$HOME/.rustup"
             export PATH="$CARGO_HOME/bin:$PATH"
-            if ! command -v rustup >/dev/null 2>&1; then
-              curl --proto "=https" --tlsv1.2 --retry 10 --retry-connrefused --location --silent --show-error --fail https://sh.rustup.rs | sh -s -- --default-toolchain none -y
-            fi
-            if ! rustup toolchain list | grep -q "^${CHANNEL}"; then
-              rustup toolchain install "$CHANNEL" --profile minimal
-              rustup component add rustfmt clippy --toolchain "$CHANNEL"
-            fi
-            # #366: sous charge (4 agents WSL en parallele), un spawn rustc
-            # peut echouer transitoirement (ENOENT) — attendre que rustc
-            # reponde avant de lancer cargo install.
-            for i in $(seq 1 12); do
-              rustc -vV >/dev/null 2>&1 && break
-              echo "rustc indisponible, attente 5 s (tentative $i/12, #366)"
-              sleep 5
-            done
-            if ! cargo mutants --version 2>/dev/null | grep -q "cargo-mutants 27.1.0"; then
-              # #544: retry — sous charge, un spawn rustc transitoire fait
-              # échouer la compile de cargo-mutants sur un leg (#366), et les
-              # autres legs voyaient alors « no such command: mutants ».
-              for i in 1 2 3 4 5; do
-                cargo install cargo-mutants --version 27.1.0 --locked && break
-                echo "cargo install tentative $i echouee, retry dans 20 s (#544)"
-                sleep 20
-              done
-              cargo mutants --version | grep -q "cargo-mutants 27.1.0"
+            if ! cargo-mutants --version 2>/dev/null | grep -q "cargo-mutants 27.1.0"; then
+              cargo install cargo-mutants --version 27.1.0 --locked
             fi
           '
+
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       # 4 legs tournent en parallele sur le meme hote WSL : apt se verrouille
       # mal (/var/lib/apt/lists/lock) si deux apt-get se croisent. On ne lance
