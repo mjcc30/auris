@@ -261,5 +261,9 @@ fn stat_item_est_un_dossier_551() {
     assert_eq!(e.uri, "src://ar/item/KindOfBlue?format=flac");
     // non-item paths keep the default (None)
     assert!(rt.block_on(s.stat("popular")).unwrap().is_none());
-    assert!(rt.block_on(s.stat("file/KindOfBlue/a.flac")).unwrap().is_none());
+    assert!(
+        rt.block_on(s.stat("file/KindOfBlue/a.flac"))
+            .unwrap()
+            .is_none()
+    );
 }

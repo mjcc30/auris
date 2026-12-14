@@ -289,7 +289,12 @@ fn split_item_rel(rest: &str) -> (String, Option<String>) {
 /// Playable entries of an item from its `files` array — every audio file
 /// known to `auris_core::is_audio_file`, DSD (.dsf/.dff) included (#150).
 /// With `fmt` (Some), only files whose extension matches are kept (#551).
-fn files_to_entries(src_id: &str, id: &str, files: &[Value], fmt: Option<&str>) -> Vec<BrowseEntry> {
+fn files_to_entries(
+    src_id: &str,
+    id: &str,
+    files: &[Value],
+    fmt: Option<&str>,
+) -> Vec<BrowseEntry> {
     let mut out = Vec::new();
     for f in files {
         let name = match get_str(f, "name") {
