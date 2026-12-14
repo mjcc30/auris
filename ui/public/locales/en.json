@@ -711,5 +711,9 @@
   "Oublier": "Forget",
   "Appairer": "Pair",
   "Utiliser comme sortie": "Use as output",
-  "Sorties Bluetooth": "Bluetooth outputs"
+  "Sorties Bluetooth": "Bluetooth outputs",
+  "Lecture Qobuz OK ({format})": "Qobuz playback OK ({format})",
+  "Lecture Qobuz OK — « {track} » ({format})": "Qobuz playback OK — “{track}” ({format})",
+  "Tester la lecture Qobuz (résout une URL signée)": "Test Qobuz playback (resolves a signed URL)",
+  "Token de session (optionnel — connexion et test de lecture à l'ajout)": "Session token (optional — sign-in and playback test on add)"
 }

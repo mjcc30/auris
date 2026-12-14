@@ -26,29 +26,76 @@ fn unique_tmp(tag: &str) -> std::path::PathBuf {
 }
 
 async fn spawn_mock_qobuz() -> String {
-    let app = axum::Router::new().route(
-        "/user/get",
-        axum::routing::get(|headers: axum::http::HeaderMap| async move {
-            let tok = headers
-                .get("X-User-Auth-Token")
-                .and_then(|v| v.to_str().ok())
-                .unwrap_or("");
-            if tok == "GOOD" {
-                (
-                    axum::http::StatusCode::OK,
-                    axum::Json(serde_json::json!({
-                        "id": "424242",
-                        "credential": { "email": "testeur@example.com" }
-                    })),
-                )
-            } else {
-                (
-                    axum::http::StatusCode::UNAUTHORIZED,
-                    axum::Json(serde_json::json!({ "message": "bad token" })),
-                )
-            }
-        }),
-    );
+    fn good_token(headers: &axum::http::HeaderMap) -> bool {
+        headers
+            .get("X-User-Auth-Token")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            == "GOOD"
+    }
+    let app = axum::Router::new()
+        .route(
+            "/user/get",
+            axum::routing::get(|headers: axum::http::HeaderMap| async move {
+                if good_token(&headers) {
+                    (
+                        axum::http::StatusCode::OK,
+                        axum::Json(serde_json::json!({
+                            "id": "424242",
+                            "credential": { "email": "testeur@example.com" }
+                        })),
+                    )
+                } else {
+                    (
+                        axum::http::StatusCode::UNAUTHORIZED,
+                        axum::Json(serde_json::json!({ "message": "bad token" })),
+                    )
+                }
+            }),
+        )
+        // #538 — favorites listing used by test-playback when no trackId is given
+        .route(
+            "/favorite/getUserFavorites",
+            axum::routing::get(|headers: axum::http::HeaderMap| async move {
+                if good_token(&headers) {
+                    (
+                        axum::http::StatusCode::OK,
+                        axum::Json(serde_json::json!({
+                            "tracks": { "items": [
+                                { "id": 123, "title": "So What",
+                                  "performer": { "name": "Miles Davis" } }
+                            ] }
+                        })),
+                    )
+                } else {
+                    (
+                        axum::http::StatusCode::UNAUTHORIZED,
+                        axum::Json(serde_json::json!({ "message": "bad token" })),
+                    )
+                }
+            }),
+        )
+        // #538 — signed stream URL probe
+        .route(
+            "/track/getFileUrl",
+            axum::routing::get(|headers: axum::http::HeaderMap| async move {
+                if good_token(&headers) {
+                    (
+                        axum::http::StatusCode::OK,
+                        axum::Json(serde_json::json!({
+                            "url": "https://cdn.example.com/so-what.flac?sig=zzz",
+                            "sampling_rate": 192000.0,
+                            "bit_depth": 24.0
+                        })),
+                    )
+                } else {
+                    (
+                        axum::http::StatusCode::UNAUTHORIZED,
+                        axum::Json(serde_json::json!({ "message": "bad token" })),
+                    )
+                }
+            }),
+        );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
@@ -161,6 +208,93 @@ async fn empty_token_is_rejected() {
     let resp = http
         .post(format!("{base}/api/sources/q1/oauth/token"))
         .json(&serde_json::json!({ "userAuthToken": "   " }))
+        .send()
+        .await
+        .unwrap();
+    assert!(resp.status().is_client_error() || resp.status().is_server_error());
+}
+
+#[tokio::test]
+async fn test_playback_resolves_first_favorite_track_538() {
+    let mock = spawn_mock_qobuz().await;
+    let (base, _root) = spawn(mock, true).await;
+    let http = reqwest::Client::new();
+    // connect first: persists the GOOD token and rebuilds the backend
+    let resp = http
+        .post(format!("{base}/api/sources/q1/oauth/token"))
+        .json(&serde_json::json!({ "userAuthToken": "GOOD" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    // no trackId: the first audio favorite is probed
+    let resp = http
+        .post(format!("{base}/api/sources/q1/test-playback"))
+        .json(&serde_json::json!({}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let v: serde_json::Value = resp.json().await.unwrap();
+    assert_eq!(v["ok"], true);
+    assert_eq!(v["track_id"], "123");
+    assert!(v["track"].as_str().unwrap().contains("So What"));
+    assert_eq!(v["format"]["kind"], "pcm");
+    assert_eq!(v["format"]["sample_rate"], 192000);
+    assert_eq!(v["format"]["bits"], 24);
+    // the signed URL must never leak to the caller
+    assert!(v.get("url").is_none());
+}
+
+#[tokio::test]
+async fn test_playback_with_explicit_track_id_538() {
+    let mock = spawn_mock_qobuz().await;
+    let (base, _root) = spawn(mock, true).await;
+    let http = reqwest::Client::new();
+    let resp = http
+        .post(format!("{base}/api/sources/q1/oauth/token"))
+        .json(&serde_json::json!({ "userAuthToken": "GOOD" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let resp = http
+        .post(format!("{base}/api/sources/q1/test-playback"))
+        .json(&serde_json::json!({ "trackId": "999" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let v: serde_json::Value = resp.json().await.unwrap();
+    assert_eq!(v["ok"], true);
+    assert_eq!(v["track_id"], "999");
+    assert!(v["track"].is_null());
+    assert!(v.get("url").is_none());
+}
+
+#[tokio::test]
+async fn test_playback_without_connection_fails_538() {
+    let mock = spawn_mock_qobuz().await;
+    let (base, _root) = spawn(mock, true).await;
+    let http = reqwest::Client::new();
+    // no oauth/token call: the source has no session
+    let resp = http
+        .post(format!("{base}/api/sources/q1/test-playback"))
+        .json(&serde_json::json!({}))
+        .send()
+        .await
+        .unwrap();
+    assert!(resp.status().is_client_error() || resp.status().is_server_error());
+}
+
+#[tokio::test]
+async fn test_playback_unknown_source_fails_538() {
+    let mock = spawn_mock_qobuz().await;
+    let (base, _root) = spawn(mock, false).await;
+    let http = reqwest::Client::new();
+    let resp = http
+        .post(format!("{base}/api/sources/nope/test-playback"))
+        .json(&serde_json::json!({}))
         .send()
         .await
         .unwrap();
