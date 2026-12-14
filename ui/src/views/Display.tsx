@@ -102,7 +102,7 @@ export function SignalPathModal({ onClose, onOpenSettings }: { onClose: () => vo
     { label: t("Égaliseur"), detail: sp.eq_enabled && sp.eq_bands.length > 0 ? sp.eq_bands.map((b) => `${b.freq_hz} Hz ${b.gain_db > 0 ? "+" : ""}${b.gain_db} dB`).join(", ") : t("Plat / désactivé"), on: sp.eq_enabled && sp.eq_bands.length > 0 },
     { label: t("Enchaînements"), detail: [sp.gapless ? "gapless" : null, sp.crossfade_secs > 0 ? `crossfade ${sp.crossfade_secs} s` : null].filter(Boolean).join(" · ") || t("direct"), on: sp.gapless || sp.crossfade_secs > 0 },
     { label: t("Volume"), detail: sp.volume_mode === "disabled" ? t("Bit-perfect — volume réglé sur l'ampli") : `${t("logiciel")} · ${sp.volume_curve === "logarithmic" ? t("courbe logarithmique") : t("courbe linéaire")} · ${sp.muted ? t("muet") : `${sp.volume}/${sp.max_volume}`}`, on: sp.volume_mode === "software" && !sp.muted },
-    { label: t("Sortie"), detail: `${sp.device || t("DAC par défaut")} · ${sp.output_backend}${sp.output_mode === "browser" ? " · navigateur" : ""}`, on: true },
+    { label: t("Sortie"), detail: `${sp.device || t("DAC par défaut")} · ${sp.output_backend}${sp.output_mode === "browser" ? " · navigateur" : sp.output_mode === "cast" ? " · Chromecast" : ""}`, on: true },
   ];
   return (
     <div className="modal-bg" onClick={onClose}>

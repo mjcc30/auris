@@ -3,6 +3,10 @@
 
 - PR !560 (#559): packaging lint and the UX/UI/DX ratchet failed because three UI keys were missing from `ui/public/locales/en.json`. Added translations; `python tools/i18n-audit.py` and `python packaging/lint.py` pass locally. The `cargo-mutants (auris-core 1/2)` job is red but GitHub log retrieval returns 404; the `auris-library` shard was still running at last check. Rerun and verify shards on the new head.
 
+## 2026-12-14 (v39) - PR !532 rebased after !560 merge; CI rerun pending
+
+- PR !532 (#28): prior head e65c09e had one failed check, `cargo-mutants (auris-web 15/16)`; GitHub logs returned 404 and that shard had no artifact. Rebased onto main f2cd980 after !560 merged; resolved `en.json` by retaining Cast, Tidal, and Qobuz keys. Local checks passed: cargo fmt, OutputMode test, 24 Cast unit tests, 3 Cast API integration tests, i18n audit, and mock-route coverage. Push will rerun CI; do not merge while checks are pending. This is a UI PR; merge only after mjcc30 reviews screenshots.
+
 ## 2026-12-14 (v37) — issues #561-#573 créées (backlog), !574 docs handoff + !575 fix CI mutants mergées, fix seek #561 (!576), fix YouTube #563 (!577), mutants de !560 tués
 
 - **Issues créées et au kanban backlog** : #561 seek avalé par push_blocking (diag racine fait), #562 boutons shuffle/repeat (API OK, e2e shuffle manquant + suspect SW #107), #563 YouTube yt-dlp, #564 tempo 0,5-2x, #565 balance L/R, #566 visualiseurs, #567 mode voiture, #568 audio focus/becoming-noisy, #569 éditeur de tags, #570 export/import m3u/m3u8, #571 signets intra-piste (lié #528), #572 Android Auto/CarPlay, #573 doc handoff multi-LLM. Toutes avec diagnostic/pistes/DoD pour un autre LLM.

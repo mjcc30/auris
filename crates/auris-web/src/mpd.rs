@@ -633,6 +633,11 @@ async fn dispatch(state: &AppState, cmd: &str, args: &[String], out: &mut String
                 "outputenabled: {}\n",
                 u8::from(st.output_mode == OutputMode::Browser)
             ));
+            out.push_str("outputid: 2\noutputname: Cast (Chromecast)\n");
+            out.push_str(&format!(
+                "outputenabled: {}\n",
+                u8::from(st.output_mode == OutputMode::Cast)
+            ));
             Ok(())
         }
         "enableoutput" => {
@@ -642,6 +647,7 @@ async fn dispatch(state: &AppState, cmd: &str, args: &[String], out: &mut String
             eng.set_output_mode(match id {
                 0 => OutputMode::Local,
                 1 => OutputMode::Browser,
+                2 => OutputMode::Cast,
                 _ => return Err(err(50, "outputid inconnu")),
             });
             Ok(())
@@ -654,13 +660,16 @@ async fn dispatch(state: &AppState, cmd: &str, args: &[String], out: &mut String
             let target = match id {
                 0 => OutputMode::Local,
                 1 => OutputMode::Browser,
+                2 => OutputMode::Cast,
                 _ => return Err(err(50, "outputid inconnu")),
             };
             let st = eng.state();
+            // toggle: enable the requested output; if already on it, fall
+            // back to local (and local toggles to the browser)
             let next = if st.output_mode == target {
                 match target {
                     OutputMode::Local => OutputMode::Browser,
-                    OutputMode::Browser => OutputMode::Local,
+                    _ => OutputMode::Local,
                 }
             } else {
                 target

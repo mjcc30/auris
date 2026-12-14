@@ -198,6 +198,30 @@ export interface BluetoothSettings {
   auto_connect: boolean;
   preferred: string;
 }
+/** Chromecast (CastV2) — sortie « Caster » (#28). */
+export interface CastSettings {
+  enabled: boolean;
+}
+export interface CastDevice {
+  id: string;
+  name: string;
+  host: string;
+  port: number;
+  model: string;
+  txt: string[];
+}
+export interface ActiveCast {
+  device: CastDevice;
+  state: unknown;
+}
+export interface CastStatus {
+  available: boolean;
+  scanning: boolean;
+  devices: CastDevice[];
+  active: ActiveCast | null;
+  log: string[];
+  error: string | null;
+}
 export interface BtDevice {
   mac: string;
   name: string;
@@ -274,7 +298,7 @@ export interface PlayerState {
   current_format: AudioFormat | null;
   max_volume: number;
   volume_mode: string;
-  output_mode: "local" | "browser";
+  output_mode: "local" | "browser" | "cast";
   /** Backend de sortie actif, ex. « cpal » ou « exclusif 176400 Hz, 24 bits PCM, 2 ch ». */
   output_backend: string;
   /** Flux live (webradio) : durée inconnue, lecture infinie, seek inopérant. */
@@ -343,7 +367,7 @@ export interface SignalPath {
   dsd_mode: "dop" | "pcm";
   exclusive: boolean;
   output_backend: string;
-  output_mode: "local" | "browser";
+  output_mode: "local" | "browser" | "cast";
   device: string | null;
   volume_mode: "software" | "disabled";
   volume_curve: "logarithmic" | "linear";
@@ -1124,6 +1148,7 @@ export interface Settings {
   musicbrainz: MusicBrainzSettings;
   spotify: SpotifySettings;
   bluetooth: BluetoothSettings;
+  cast: CastSettings;
   camilla: CamillaSettings;
   plugins: { registry_url: string };
   themes: { registry_url: string };
@@ -1607,6 +1632,15 @@ export const api = {
   bluetoothTrust: (mac: string, trusted: boolean) => req<BtStatus>("/api/bluetooth/trust", post({ mac, trusted })),
   bluetoothRemove: (mac: string) => req<BtStatus>("/api/bluetooth/remove", post({ mac })),
   bluetoothOutput: (mac: string) => req<PlayerState>("/api/bluetooth/output", post({ mac })),
+  /** Chromecast (CastV2) — #28. */
+  castDevices: () => req<CastStatus>("/api/cast/devices"),
+  castScan: (on: boolean) => req<CastStatus>("/api/cast/scan", post({ on })),
+  castAdd: (host: string, name?: string, port?: number) =>
+    req<CastStatus>("/api/cast/add", post({ host, ...(name ? { name } : {}), ...(port ? { port } : {}) })),
+  castConnect: (id: string) => req<CastStatus>("/api/cast/connect", post({ id })),
+  castDisconnect: () => req<CastStatus>("/api/cast/disconnect", post({})),
+  castOutput: (id: string) => req<PlayerState>("/api/cast/output", post({ id })),
+  castStop: () => req<PlayerState>("/api/cast/stop", post({})),
   coverUrl: (trackId: string) => imgUrl(`/api/library/cover/${encodeURIComponent(trackId)}`),
   albumImageUrl: (albumId: string) => imgUrl(`/api/library/album_image/${encodeURIComponent(albumId)}`),
   artistImageUrl: (artistId: string) => imgUrl(`/api/library/artist_image/${encodeURIComponent(artistId)}`),

@@ -727,5 +727,20 @@
   "Connexion Tidal non finalisée après 60 s — collez un token avec le bouton clé, ou relancez « Connecter »": "Tidal sign-in not completed after 60 s — paste a token with the key button, or run “Connect” again",
   "Le token est validé auprès du service puis stocké uniquement en local (fichier 0600), jamais dans le dépôt ni dans config.toml.": "The token is validated with the service, then stored locally only (0600 file) — never in the repo nor in config.toml.",
   "Refresh token (optionnel — renouvellement auto)": "Refresh token (optional — auto-renewal)",
-  "Token enregistré — compte Tidal connecté": "Token saved — Tidal account connected"
+  "Token enregistré — compte Tidal connecté": "Token saved — Tidal account connected",
+  "Lecture Qobuz OK ({format})": "Qobuz playback OK ({format})",
+  "Lecture Qobuz OK — « {track} » ({format})": "Qobuz playback OK — “{track}” ({format})",
+  "Tester la lecture Qobuz (résout une URL signée)": "Test Qobuz playback (resolves a signed URL)",
+  "Cast actif ✓": "Cast active ✓",
+  "Le son est casté sur {name}": "Audio is casting to {name}",
+  "Chromecast": "Chromecast",
+  "Cast": "Cast",
+  "Appareils Cast (Chromecast)": "Cast devices (Chromecast)",
+  "Recherche en cours…": "Scanning…",
+  "Rechercher les appareils Cast": "Scan for Cast devices",
+  "Cast désactivé dans les réglages": "Cast disabled in settings",
+  "Aucun appareil Cast détecté": "No Cast device detected",
+  "Cast vers {name}": "Casting to {name}",
+  "Arrêter le cast": "Stop casting",
+  "Cast arrêté — son sur le DAC local": "Cast stopped — audio back on the local DAC"
 }

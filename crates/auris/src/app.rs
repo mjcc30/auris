@@ -17,6 +17,8 @@ use crate::cli::ServeArgs;
 use crate::config::AppConfig;
 
 /// Starts the full server (blocks until Ctrl-C).
+/// Not mutation-tested: excluded in .cargo/mutants.toml (exclude_re) —
+/// a blocking serve loop cannot be unit-tested.
 pub async fn run_serve(args: ServeArgs) -> Result<()> {
     let mut config = AppConfig::load(args.data_dir.clone());
 
@@ -241,7 +243,7 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
     };
 
     let state = AppState {
-        engine,
+        engine: engine.clone(),
         library,
         sources,
         updater,
@@ -276,6 +278,7 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
         flow: Arc::new(std::sync::Mutex::new(None)),
         spotify: auris_web::spotify::SpotHub::new(),
         bt: auris_web::bluetooth::BluetoothHub::new(),
+        cast: std::sync::Arc::new(auris_web::cast::CastHub::new(engine)),
         oauth: auris_web::oauth::OAuthHub::new(),
         extract: std::sync::Arc::new(auris_web::extract::ExtractHub::default()),
         sessions: Arc::new(RwLock::new(std::collections::HashMap::new())),

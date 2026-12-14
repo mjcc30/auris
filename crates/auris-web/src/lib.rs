@@ -39,6 +39,7 @@ mod artwork;
 mod auth;
 pub mod bluetooth;
 mod camilla;
+pub mod cast;
 mod discord;
 mod dlna_renderer;
 pub mod downloads;
@@ -154,6 +155,8 @@ pub struct AppState {
     pub spotify: Arc<spotify::SpotHub>,
     /// Bluetooth output (BlueZ bluetoothctl on Linux) — #34.
     pub bt: Arc<bluetooth::BluetoothHub>,
+    /// Chromecast (CastV2) output: mDNS discovery + live PCM stream — #28.
+    pub cast: Arc<cast::CastHub>,
     /// Pending OAuth redirect flows for account-based sources (#290/#289).
     pub oauth: Arc<oauth::OAuthHub>,
     /// ZIP archive extraction progress (#152).
@@ -179,7 +182,7 @@ impl AppState {
         data_dir: PathBuf,
     ) -> Self {
         AppState {
-            engine,
+            engine: engine.clone(),
             library,
             sources,
             updater,
@@ -207,6 +210,7 @@ impl AppState {
             flow: Arc::new(Mutex::new(None)),
             spotify: spotify::SpotHub::new(),
             bt: bluetooth::BluetoothHub::new(),
+            cast: Arc::new(cast::CastHub::new(engine)),
             oauth: oauth::OAuthHub::new(),
             extract: Arc::new(extract::ExtractHub::default()),
             sessions: Arc::new(RwLock::new(HashMap::new())),
@@ -641,6 +645,14 @@ pub fn router(state: AppState) -> Router {
         .route("/api/bluetooth/trust", post(bluetooth::post_trust))
         .route("/api/bluetooth/remove", post(bluetooth::post_remove))
         .route("/api/bluetooth/output", post(bluetooth::post_output))
+        // Chromecast (CastV2) output — #28
+        .route("/api/cast/devices", get(cast::get_devices))
+        .route("/api/cast/scan", post(cast::post_scan))
+        .route("/api/cast/add", post(cast::post_add))
+        .route("/api/cast/connect", post(cast::post_connect))
+        .route("/api/cast/disconnect", post(cast::post_disconnect))
+        .route("/api/cast/output", post(cast::post_output))
+        .route("/api/cast/stop", post(cast::post_stop))
         .route("/api/radios/{id}", delete(radios::delete_radio))
         .route("/api/radios/{id}/play", post(radios::post_radio_play))
         // radio recording "old-school style" (#101)
@@ -782,7 +794,9 @@ pub fn router(state: AppState) -> Router {
         .route("/dlna/desc.xml", get(dlna_renderer::get_desc))
         .route("/dlna/scpd/{name}", get(dlna_renderer::get_scpd))
         .route("/dlna/avtransport", post(dlna_renderer::post_avtransport))
-        .route("/dlna/rendering", post(dlna_renderer::post_rendering));
+        .route("/dlna/rendering", post(dlna_renderer::post_rendering))
+        // live PCM stream fetched by the Cast receiver (#28) — public like DLNA
+        .route("/cast/stream", get(cast::get_stream));
 
     // The rest of the API is protected by the access token if configured (#97).
     let protected = Router::new()
@@ -820,6 +834,14 @@ pub async fn serve(state: AppState, addr: SocketAddr) -> anyhow::Result<()> {
         };
         let base = format!("http://{ip}:{}", addr.port());
         dlna_renderer::spawn_announcer(state.clone(), base);
+    }
+    // Chromecast mDNS discovery loop (#28) — gated on settings.cast.enabled
+    // inside the loop (hot-reloadable), one scan every 30 s + on demand.
+    {
+        let st = state.clone();
+        tokio::spawn(async move {
+            st.cast.clone().discovery_loop(st.settings.clone()).await;
+        });
     }
     // clone for the multiroom beacon, started after the bind (see below)
     let state_mr = state.clone();

@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 
 import type { PlayerState, Track } from "../api";
 
-import { PlayerBar } from "./PlayerBar";
+import { CastDeviceList, PlayerBar } from "./PlayerBar";
 
 const track: Track = {
   id: "t1", title: "Titre", artist: "Artiste", album: "Album",
@@ -28,7 +28,7 @@ const base: PlayerState = {
 
 const liveTrack: Track = { ...track, id: "r1", title: "FIP", uri: "http://stream.radio.fr/fip.mp3", format: null, duration_secs: null };
 
-function renderBar(state: PlayerState | null): string {
+function renderBar(state: PlayerState | null, opts: { menuOpen?: boolean; castOpen?: boolean; moreOpen?: boolean } = {}): string {
   return renderToStaticMarkup(
     <PlayerBar
       state={state}
@@ -41,6 +41,9 @@ function renderBar(state: PlayerState | null): string {
       onToggleNp={() => {}}
       onToggleDisplay={() => {}}
       onOpenSignalPath={() => {}}
+      initialMenuOpen={opts.menuOpen ?? false}
+      initialCastOpen={opts.castOpen ?? false}
+      initialMoreOpen={opts.moreOpen ?? false}
     />
   );
 }
@@ -108,6 +111,15 @@ const variants: [string, PlayerState | null][] = [
   ["en pause", { ...base, status: "paused" }],
   ["flux live (webradio)", { ...base, current: liveTrack, is_live: true, stream_title: "Artiste — Titre en cours", position_secs: 1234, duration_secs: 0 }],
   ["aucune lecture (state null)", null],
+  ["cast actif sur Salle TV (#28)", { ...base, output_mode: "cast", audio_device: "cast:Salle TV" }],
+];
+
+// variantes avec les menus ouverts (JSX des menus « ⋯ » et « Lire sur… » couvert)
+const menuVariants: [string, PlayerState | null, { menuOpen?: boolean; castOpen?: boolean; moreOpen?: boolean }][] = [
+  ["menu « Lire sur… » ouvert", base, { menuOpen: true }],
+  ["menu « Lire sur… » + liste Cast ouverte (#28)", base, { menuOpen: true, castOpen: true }],
+  ["menu « Lire sur… » ouvert, cast actif (#28)", { ...base, output_mode: "cast", audio_device: "cast:Salle TV" }, { menuOpen: true, castOpen: true }],
+  ["menu « ⋯ » ouvert", base, { moreOpen: true }],
 ];
 
 describe("PlayerBar — cluster droit allégé (#171)", () => {
@@ -125,11 +137,93 @@ describe("PlayerBar — cluster droit allégé (#171)", () => {
   });
 });
 
+const castDev = { id: "manual:192.168.1.50:8009", name: "Salle TV", host: "192.168.1.50", port: 8009, model: "Chromecast Ultra", txt: [] };
+const castStatus = (over: Partial<import("../api").CastStatus>): import("../api").CastStatus =>
+  ({ available: true, scanning: false, devices: [castDev], active: null, log: [], error: null, ...over });
+
+function renderCast(state: PlayerState | null, cast: import("../api").CastStatus | null): string {
+  return renderToStaticMarkup(
+    <CastDeviceList state={state} cast={cast} onScan={() => {}} onPick={() => {}} onStop={() => {}} />
+  );
+}
+
+describe("CastDeviceList — menu « Caster » Chromecast (#28)", () => {
+  it("liste les récepteurs détectés avec leur modèle", () => {
+    const html = renderCast(base, castStatus({}));
+    expect(html).toContain("Salle TV");
+    expect(html).toContain("Chromecast Ultra");
+    expect(html).toContain("Rechercher les appareils Cast");
+  });
+
+  it("état vide : aucun appareil détecté", () => {
+    const html = renderCast(base, castStatus({ devices: [] }));
+    expect(html).toContain("Aucun appareil Cast détecté");
+  });
+
+  it("scan en cours + cast désactivé", () => {
+    expect(renderCast(base, castStatus({ scanning: true, devices: [] }))).toContain("Recherche en cours…");
+    expect(renderCast(base, castStatus({ available: false }))).toContain("Cast désactivé dans les réglages");
+  });
+
+  it("récepteur actif marqué ✓ et bouton « Arrêter le cast » quand output_mode === \"cast\"", () => {
+    const st = { ...base, output_mode: "cast" as const, audio_device: "cast:Salle TV" };
+    const html = renderCast(st, castStatus({ active: { device: castDev, state: {} } }));
+    expect(html).toContain("Salle TV");
+    expect(html).toContain("✓");
+    expect(html).toContain("Arrêter le cast");
+  });
+
+  it("pas de bouton « Arrêter le cast » en sortie locale", () => {
+    const html = renderCast(base, castStatus({ active: { device: castDev, state: {} } }));
+    expect(html).not.toContain("Arrêter le cast");
+  });
+
+  it("chaque bouton de la liste a un nom accessible (WCAG 4.1.2)", () => {
+    for (const cast of [castStatus({}), castStatus({ devices: [] }), castStatus({ scanning: true, devices: [] }), castStatus({ available: false })]) {
+      const boutons = extractControls(renderCast(base, cast)).filter(isButtonControl);
+      const sansNom = boutons.filter((c) => !accessibleName(c)).map(snippet);
+      expect(sansNom).toEqual([]);
+    }
+  });
+});
+
+describe("PlayerBar — menu « Lire sur… » ouvert (#28)", () => {
+  it("affiche les tuiles de sortie dont « Caster » et la liste Cast quand elle est dépliée", () => {
+    const html = renderBar(base, { menuOpen: true, castOpen: true });
+    expect(html).toContain("Jouer ici");
+    expect(html).toContain("Caster");
+    expect(html).toContain("Appareils Cast (Chromecast)");
+    expect(html).toContain("Rechercher les appareils Cast");
+  });
+
+  it("tuile « Cast actif ✓ » quand output_mode === \"cast\"", () => {
+    const html = renderBar({ ...base, output_mode: "cast", audio_device: "cast:Salle TV" }, { menuOpen: true });
+    expect(html).toContain("Cast actif ✓");
+  });
+});
+
+describe("PlayerBar — badge Cast Chromecast (#28)", () => {
+  it("affiche le nom du récepteur quand output_mode === \"cast\"", () => {
+    const html = renderBar({ ...base, output_mode: "cast", audio_device: "cast:Salle TV" });
+    expect(html).toContain("Salle TV");
+  });
+
+  it("pas de badge cast en sortie locale", () => {
+    const html = renderBar(base);
+    expect(html).not.toContain("Salle TV");
+  });
+});
+
 describe("PlayerBar — accessibilité WCAG 2.1 AA (#216)", () => {
   it("chaque bouton a un nom accessible (aria-label ou contenu textuel non vide)", () => {
     for (const [label, state] of variants) {
       const boutons = extractControls(renderBar(state)).filter(isButtonControl);
       expect(boutons.length, `variante « ${label} » : aucun bouton rendu ?`).toBeGreaterThan(0);
+      const sansNom = boutons.filter((c) => !accessibleName(c)).map(snippet);
+      expect(sansNom, `boutons sans nom accessible (variante « ${label} »)`).toEqual([]);
+    }
+    for (const [label, state, opts] of menuVariants) {
+      const boutons = extractControls(renderBar(state, opts)).filter(isButtonControl);
       const sansNom = boutons.filter((c) => !accessibleName(c)).map(snippet);
       expect(sansNom, `boutons sans nom accessible (variante « ${label} »)`).toEqual([]);
     }
@@ -150,5 +244,9 @@ describe("PlayerBar — accessibilité WCAG 2.1 AA (#216)", () => {
       const sansNom = champs.filter((c) => !accessibleName(c)).map(snippet);
       expect(sansNom, `champs sans nom accessible (variante « ${label} »)`).toEqual([]);
     }
+    // le select « Périphérique audio » du menu « ⋯ » est aussi nommé
+    const champsMenu = extractControls(renderBar(base, { moreOpen: true })).filter((c) => c.tag === "select");
+    const sansNom = champsMenu.filter((c) => !accessibleName(c)).map(snippet);
+    expect(sansNom, "select du menu sans nom accessible").toEqual([]);
   });
 });

@@ -144,10 +144,34 @@ sur le DAC local comme en « Jouer ici », et se met à jour à chaud sans coupu
 
 | Méthode | Route | Description |
 |---|---|---|
-| POST | `/api/player/output` | `{ "mode": "local" \| "browser" }` — « Jouer ici » : le navigateur courant devient la sortie audio ; le mode est **persistant** (`output_mode` dans `config.toml`) |
+| POST | `/api/player/output` | `{ "mode": "local" \| "browser" \| "cast" }` — « Jouer ici » : le navigateur courant devient la sortie audio ; le mode est **persistant** (`output_mode` dans `config.toml`) |
 | WS | `/ws/audio` | flux binaire : trame texte `audio_spec` (JSON) puis PCM f32 LE entrelacé, post-gain (volume UI actif) |
 
-`PlayerState.output_mode` = `"local"` ou `"browser"`.
+`PlayerState.output_mode` = `"local"`, `"browser"` ou `"cast"`.
+
+## Sortie Chromecast (CastV2) (#28)
+
+La découverte est mDNS (`_googlecast._tcp.local.`, requête QU depuis un port éphémère
+— fonctionne même si le port 5353 est tenu par un autre service) ; l'ajout manuel par
+IP est possible si le mDNS est bloqué. Le canal CastV2 est en TLS vers `host:8009`
+(certificat auto-signé accepté — standard Cast). L'audio réutilise le chemin « Jouer
+ici » : le moteur mute le DAC local et sert le PCM s16le en live sur la route **publique**
+ci-dessous (comme DLNA, le récepteur n'envoie pas d'identifiants), puis envoie `LOAD`
+(`streamType: LIVE`, `audio/L16; rate=…; channels=2`) au Default Media Receiver
+(`CC1AD845`) ; un changement de format re-LOAD le flux.
+
+| Méthode | Route | Description |
+|---|---|---|
+| GET | `/api/cast/devices` | `{available, scanning, devices[], active, log, error}` — `devices[]` = `{id, name, host, port, model, txt}` |
+| POST | `/api/cast/scan` | `{"on": bool}` — scan mDNS one-shot |
+| POST | `/api/cast/add` | `{"host": "192.168.1.50[:8009]", "name"?, "port"?}` — ajout manuel (`id = manual:<host>:<port>`), 400 si adresse invalide |
+| POST | `/api/cast/connect` | `{"id": …}` — ouvre le canal CastV2 vers l'appareil |
+| POST | `/api/cast/disconnect` | ferme le canal |
+| POST | `/api/cast/output` | `{"id": …}` — caste sur cet appareil : le moteur passe en `OutputMode::Cast`, `LOAD` est envoyé, persisté `audio_device="cast:<nom>"` + `output_mode="cast"` |
+| POST | `/api/cast/stop` | STOP sur la session media, canal fermé, retour au DAC local (`output_mode="local"`) |
+| GET | `/cast/stream` | flux PCM live **public** (`audio/L16; rate=…; channels=2`, chunked) lu par le récepteur |
+
+`cast.enabled` dans `[settings]` conditionne la découverte et les routes `/api/cast/*`.
 
 ## Liens de partage (v0.6)
 
