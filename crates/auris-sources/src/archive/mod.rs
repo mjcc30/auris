@@ -124,6 +124,23 @@ fn get_json_cached(url: &str, key: &str) -> Result<Value> {
     Ok(v)
 }
 
+/// Drops the cached `metadata/<id>` listing of an item (#551): when the
+/// download answers 404/410/503 the item was removed upstream, and the
+/// 6 h disk cache must not keep showing its files.
+fn invalidate_item_cache(id: &str) {
+    if let Some(p) = cache_path(id) {
+        let _ = std::fs::remove_file(p);
+    }
+}
+
+/// True when an open error means "the item is gone upstream" (HTTP
+/// 404/410/503) and the metadata cache must be dropped (#551).
+fn should_invalidate_cache(err_msg: &str) -> bool {
+    ["HTTP 404", "HTTP 410", "HTTP 503"]
+        .iter()
+        .any(|s| err_msg.contains(s))
+}
+
 fn get_json(url: &str) -> Result<Value> {
     let resp = http()
         .get(url)
@@ -234,15 +251,56 @@ fn search_sync(src_id: &str, query: &str) -> Result<Vec<BrowseEntry>> {
     Ok(vec![])
 }
 
+/// Does `name` match a `?format=` filter (`flac`, `mp3`, `dsf-dff`, …)?
+/// Pure helper, unit-tested below (#551).
+fn format_matches(fmt: &str, name: &str) -> bool {
+    let Some((_, ext)) = name.rsplit_once('.') else {
+        return false;
+    };
+    let ext = ext.to_ascii_lowercase();
+    match fmt {
+        "dsf-dff" | "(dsf or dff)" => ext == "dsf" || ext == "dff",
+        other => ext == other,
+    }
+}
+
+/// Parses a `?format=flac`-style query string into a format filter (#551).
+fn parse_format_filter(query: &str) -> Option<String> {
+    for part in query.split('&') {
+        if let Some(v) = part.strip_prefix("format=") {
+            let v = v.trim().to_ascii_lowercase();
+            if !v.is_empty() {
+                return Some(v);
+            }
+        }
+    }
+    None
+}
+
+/// Splits an `item/<id>` rel path with an optional `?format=…` query into
+/// (id, format filter) (#551).
+fn split_item_rel(rest: &str) -> (String, Option<String>) {
+    match rest.split_once('?') {
+        Some((id, q)) => (id.to_string(), parse_format_filter(q)),
+        None => (rest.to_string(), None),
+    }
+}
+
 /// Playable entries of an item from its `files` array — every audio file
 /// known to `auris_core::is_audio_file`, DSD (.dsf/.dff) included (#150).
-fn files_to_entries(src_id: &str, id: &str, files: &[Value]) -> Vec<BrowseEntry> {
+/// With `fmt` (Some), only files whose extension matches are kept (#551).
+fn files_to_entries(src_id: &str, id: &str, files: &[Value], fmt: Option<&str>) -> Vec<BrowseEntry> {
     let mut out = Vec::new();
     for f in files {
         let name = match get_str(f, "name") {
             Some(n) if is_audio_file(n) => n,
             _ => continue,
         };
+        if let Some(fmt) = fmt
+            && !format_matches(fmt, name)
+        {
+            continue;
+        }
         let size = f
             .get("size")
             .and_then(|s| s.as_str())
@@ -260,15 +318,16 @@ fn files_to_entries(src_id: &str, id: &str, files: &[Value]) -> Vec<BrowseEntry>
     out
 }
 
-/// Audio files of an item (metadata `metadata/<id>`).
-fn item_files(src_id: &str, id: &str) -> Result<Vec<BrowseEntry>> {
+/// Audio files of an item (metadata `metadata/<id>`), optionally restricted
+/// to one format via `fmt` (`?format=flac`, #551).
+fn item_files(src_id: &str, id: &str, fmt: Option<&str>) -> Result<Vec<BrowseEntry>> {
     let body = get_json_cached(&format!("{API}/metadata/{}", pct(id)), id)?;
     let files = body
         .get("files")
         .and_then(|f| f.as_array())
         .cloned()
         .unwrap_or_default();
-    Ok(files_to_entries(src_id, id, &files))
+    Ok(files_to_entries(src_id, id, &files, fmt))
 }
 
 fn list_sync(src_id: &str, rel_path: &str) -> Result<Vec<BrowseEntry>> {
@@ -281,8 +340,10 @@ fn list_sync(src_id: &str, rel_path: &str) -> Result<Vec<BrowseEntry>> {
         "popular" => search_api(src_id, "mediatype:audio", "downloads desc", 50),
         "new" => search_api(src_id, "mediatype:audio", "addeddate desc", 50),
         other => {
-            if let Some(id) = other.strip_prefix("item/") {
-                return item_files(src_id, id);
+            if let Some(rest) = other.strip_prefix("item/") {
+                // `item/<id>?format=flac` -> filtered file list (#551)
+                let (id, fmt) = split_item_rel(rest);
+                return item_files(src_id, &id, fmt.as_deref());
             }
             if let Some(q) = other.strip_prefix("search/") {
                 return search_sync(src_id, &crate::percent_decode(q));
@@ -338,7 +399,33 @@ impl SourceBackend for ArchiveSource {
             .split_once('/')
             .ok_or_else(|| AurisError::InvalidUri(rel_path.to_string()))?;
         let url = format!("{API}/download/{}/{}", pct(id), pct_path(name));
-        Ok(Box::new(self.http.open_url(&url)?))
+        match self.http.open_url(&url) {
+            Ok(f) => Ok(Box::new(f)),
+            Err(e) => {
+                // item removed upstream (404/410/503): drop the cached
+                // listing so the next browse re-fetches metadata (#551)
+                if should_invalidate_cache(&e.to_string()) {
+                    invalidate_item_cache(id);
+                }
+                Err(e)
+            }
+        }
+    }
+
+    /// `item/<id>` (with an optional `?format=…` query) is a folder — the
+    /// default stat falls back to listing the parent `item`, which this
+    /// source cannot list, so "play all" on an item failed with InvalidUri
+    /// (#551).
+    async fn stat(&self, rel_path: &str) -> Result<Option<BrowseEntry>> {
+        let rel = rel_path.trim_matches('/');
+        if let Some(rest) = rel.strip_prefix("item/") {
+            let (id, _fmt) = split_item_rel(rest);
+            if !id.is_empty() {
+                let name = crate::percent_decode(&id);
+                return Ok(Some(dir(&self.source.id, rel, &name)));
+            }
+        }
+        Ok(None)
     }
 
     async fn search(&self, query: &str) -> Result<Vec<BrowseEntry>> {
