@@ -168,6 +168,34 @@ fn album_key_fusionne_les_variantes_multi_disques() {
 }
 
 #[test]
+fn album_key_markers_limites_559() {
+    // "cd 1/2" is a numeric marker (slash allowed) -> stripped.
+    assert_eq!(
+        Track::album_key_for("A", "Live CD 1/2"),
+        Track::album_key_for("A", "Live")
+    );
+    // a single letter is a valid marker ("side a") -> stripped.
+    assert_eq!(
+        Track::album_key_for("A", "Live Side A"),
+        Track::album_key_for("A", "Live")
+    );
+    // but "2x" is not numeric, "ab" is not a single letter, and "hits" is not a
+    // marker word: none of these may be stripped.
+    assert_ne!(
+        Track::album_key_for("A", "Live Disc 2x"),
+        Track::album_key_for("A", "Live")
+    );
+    assert_ne!(
+        Track::album_key_for("A", "Live Side AB"),
+        Track::album_key_for("A", "Live")
+    );
+    assert_ne!(
+        Track::album_key_for("A", "Greatest Hits 2"),
+        Track::album_key_for("A", "Greatest Hits")
+    );
+}
+
+#[test]
 fn finalize_keys_normalise_l_album() {
     let mut t = Track::new("src://nas/a/b.flac".into(), "nas".into());
     t.album_artist = "Marvin Gaye".into();

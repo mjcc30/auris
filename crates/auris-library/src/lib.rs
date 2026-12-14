@@ -1796,6 +1796,26 @@ impl Library {
 mod tests {
     use super::*;
 
+    #[test]
+    fn album_key_of_delegue_a_album_key_for_559() {
+        let a = Album {
+            id: "al1".into(),
+            title: "What's Going On [Deluxe Edition], Disc 2".into(),
+            artist: "Marvin Gaye".into(),
+            year: Some(1971),
+            cover_track_id: None,
+            track_count: 2,
+            duration_secs: 0.0,
+            label: None,
+            publisher: None,
+            copyright: None,
+        };
+        // multi-disc normalization must match the track key (#559)
+        assert_eq!(
+            album_key_of(&a),
+            Track::album_key_for("Marvin Gaye", "What's Going On (Deluxe Edition)")
+        );
+    }
     fn track_with_credits() -> Track {
         let mut t = Track::new("src://s/a.flac".into(), "s".into());
         t.label = Some("Deutsche Grammophon".into());
