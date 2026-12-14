@@ -17,7 +17,8 @@ use crate::cli::ServeArgs;
 use crate::config::AppConfig;
 
 /// Starts the full server (blocks until Ctrl-C).
-// cargo-mutants: skip — whole-body FnValue mutant is not unit-testable (serve loop)
+/// Not mutation-tested: excluded in .cargo/mutants.toml (exclude_re) —
+/// a blocking serve loop cannot be unit-tested.
 pub async fn run_serve(args: ServeArgs) -> Result<()> {
     let mut config = AppConfig::load(args.data_dir.clone());
 

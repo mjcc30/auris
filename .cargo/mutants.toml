@@ -30,6 +30,12 @@ exclude_globs = [
     "crates/auris/src/main.rs",
 ]
 
+# run_serve is a blocking serve loop: its whole-body FnValue mutant
+# (replace fn with Ok(())) cannot be caught by a unit test (#28).
+exclude_re = [
+    "replace run_serve ->",
+]
+
 # Only the library code of the workspace crates.
 examine_globs = [
     "crates/*/src/**/*.rs",
