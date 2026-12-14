@@ -5,17 +5,18 @@
 use auris_sources::youtube::{format_selector, parse_line};
 
 #[test]
-fn selecteur_auto_ou_vide_donne_bestaudio() {
-    assert_eq!(format_selector("auto"), "bestaudio");
-    assert_eq!(format_selector(""), "bestaudio");
-    assert_eq!(format_selector("   "), "bestaudio");
+fn selecteur_auto_ou_vide_donne_bestaudio_avec_repli_best_563() {
+    // #563: bare `bestaudio` fails when only HLS/signature-gated audio remains -> /best fallback
+    assert_eq!(format_selector("auto"), "bestaudio/best");
+    assert_eq!(format_selector(""), "bestaudio/best");
+    assert_eq!(format_selector("   "), "bestaudio/best");
 }
 
 #[test]
-fn selecteur_itag_avec_repli_bestaudio() {
-    // itag 140 = m4a AAC 128k, 251 = opus 160k: fall back to bestaudio if the itag is missing
-    assert_eq!(format_selector("140"), "140/bestaudio");
-    assert_eq!(format_selector("251"), "251/bestaudio");
+fn selecteur_itag_avec_repli_bestaudio_best_563() {
+    // itag 140 = m4a AAC 128k, 251 = opus 160k: fall back to bestaudio/best if the itag is missing
+    assert_eq!(format_selector("140"), "140/bestaudio/best");
+    assert_eq!(format_selector("251"), "251/bestaudio/best");
 }
 
 #[test]
