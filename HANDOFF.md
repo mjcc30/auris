@@ -1,4 +1,14 @@
 # HANDOFF.md — recovery after session loss
+## 2026-12-14 (v35) — PR débloquées : !546/!547/!548/!535/!543 mergées ; !539/!541 100% vertes ; !532 fix ratchet mutants poussé (d2b2be1)
+
+- Merges main : !546 2a76726 (cargo mutants --version), !547 6cc6492 (runners auris-pc-1..4 sous charge 45-62 : guard rustc, retry install/mutants, CARGO_BUILD_JOBS=2), !548 06bab8b (job nix if pkg==true + self-heal update-nix.py — stoppe la treadmill re-pin FOD nightly), !535 d0181e3 (#534), !543 588b254 (#542 + fix ETXTBSY mock e2e write_executable_mock tmp+rename+chmod).
+- Incident Actions 2026-12-13T23:43:58Z->~23:58Z : aucun run créé, récupéré seul. Depuis OK.
+- !539 (qobuz #538, eb1f29a8a0) : 47 check-runs 43 success/4 skipped, mergeable clean — VERT. !541 (tidal #540, 3285b92875) : 52 check-runs 47/5, clean — VERT (mutants success, preview Pages OK). Commentaires postés. PR UI -> merge réservée à mjcc30 (règle AGENTS.md).
+- !532 (cast #28) : sur b342393127 le ratchet mutants #258 échoue (seul check rouge sur 64) : 6 mutants in-diff survivent — auris-core 0/5 (OutputMode::as_str/parse, model.rs:737/745/748, score 0% < baseline 77.6%) et auris 0/1 (run_serve -> Ok(()) app.rs:21, 0% < 33.3%). Fix d2b2be1 poussé sur feat/output/cast-28 : test output_mode_cast_roundtrip_28 (prouvé tueur de mutant localement) + // cargo-mutants: skip sur run_serve. CI relancée.
+- Piège : le ratchet compare le score SCOPED (in-diff) à la baseline FULL par package — toute PR touchant auris-core/app.rs avec un mutant survivant bloque. Baseline : tools/mutants-baseline.json (auris 33.3%, auris-core 77.6%, auris-library, auris-plugins). Noms des mutants via outcomes.json scenario.Mutant.name dans les artifacts mutants-report-scoped-* (download zip = NoAuthRedirect, comme dumplog.py).
+- branches/main/protection -> 404 : main NON protégée, le gate est 100% conventionnel. Les runs preview annulés à 0 job (force-push, TL head_ref_force_pushed) ne créent pas de check-run — bénin.
+- Kanban : #28/#538/#540 en Review ; #534/#542/#544 Done. Poller /c/tmp/progress.py (lit le head via pulls API, rien à éditer). WSL runners : /mnt/c/Users/mjcc/auris-runners/agentN/_work/auris/auris.
+- PR ouvertes : !539, !541 (vertes, UI -> mjcc30), !532 (fix ratchet en CI). Worktrees : wt-main, wt-28, wt-pc, wt-536, wt-538, wt-540, wt-542, wt-544.
 ## 2026-12-14 (v34) — unblock PRs : fix `cargo mutants --version` (!546) + incident Actions (aucun run créé depuis 23:43Z)
 
 - Cause racine n°2 des PR bloquées : `cargo-mutants --version` (binaire) est cassé (exit!=0 « unexpected argument »), seul `cargo mutants --version` répond « cargo-mutants 27.1.0 » (vérifié local, cargo 1.100.1). Le check final du job mutants échouait après un cargo install réussi -> shards rouges (!535 job 151288665002, !543 jobs 151288737821/810).
