@@ -2359,8 +2359,14 @@ impl PlayerEngine {
     /// Switches the output to a Chromecast named `name` (#28); `None` keeps the
     /// persisted `cast:` device label.
     pub fn set_cast_output(&self, name: Option<String>) {
-        if let Some(n) = &name {
-            self.state.write().unwrap().audio_device = Some(format!("cast:{n}"));
+        {
+            let mut st = self.state.write().unwrap();
+            if let Some(n) = &name {
+                st.audio_device = Some(format!("cast:{n}"));
+            }
+            // synchronous like set_output_mode: the API returns engine.state()
+            // right after this call, the engine task applies the command later
+            st.output_mode = OutputMode::Cast;
         }
         self.send(Command::SetCastOutput(name));
     }

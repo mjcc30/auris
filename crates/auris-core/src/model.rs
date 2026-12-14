@@ -1116,7 +1116,10 @@ mod tests {
         assert_eq!(OutputMode::parse("cast"), Some(OutputMode::Cast));
         assert_eq!(OutputMode::parse("nope"), None);
         // serde uses the same lowercase labels
-        assert_eq!(serde_json::to_string(&OutputMode::Cast).unwrap(), "\"cast\"");
+        assert_eq!(
+            serde_json::to_string(&OutputMode::Cast).unwrap(),
+            "\"cast\""
+        );
         assert_eq!(
             serde_json::from_str::<OutputMode>("\"cast\"").unwrap(),
             OutputMode::Cast
