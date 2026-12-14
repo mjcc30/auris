@@ -54,7 +54,7 @@ impl Default for AppConfig {
             update_channel: "nightly".into(),
             sources: Vec::new(),
             settings: Settings::default(),
-            power_control: false,
+            power_control: true, // #534: on by default, `power_control = false` opts out
             mpd_port: 6600,
         }
     }
@@ -207,6 +207,18 @@ mod tests {
             auris_core::SourceKind::Local { path } if path == "/mnt/nas"
         ));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn power_control_actif_par_defaut_534() {
+        // #534: reboot/shutdown from the UI enabled out of the box
+        assert!(AppConfig::default().power_control);
+        // an existing config.toml without the key gets the new default too
+        let parsed: AppConfig = toml::from_str("").unwrap();
+        assert!(parsed.power_control);
+        // explicit opt-out is still respected
+        let off: AppConfig = toml::from_str("power_control = false").unwrap();
+        assert!(!off.power_control);
     }
 
     #[test]
