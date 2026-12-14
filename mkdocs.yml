@@ -83,6 +83,7 @@ plugins:
             Kanban: Kanban
             ADR: ADR
             UI PR definition of done (heuristics + SUS): DoD des PR UI (heuristiques + SUS)
+            Loading times & perceived speed: Temps de chargement & latence perçue
             Project: Projet
             Manifesto: Manifeste
             Contributing: Contribuer
@@ -129,6 +130,7 @@ nav:
       - UX/UI/DX score (ratchet): UXDX-SCORE.md
       - Visual review of UI PRs: UI-REVIEW.md
       - UI PR definition of done (heuristics + SUS): UI-DOD.md
+      - Loading times & perceived speed: LOADING_PERFORMANCE.md
       - Reprendre le projet avec un autre LLM (Copilot/gemini/Claude): AGENT_HANDOFF.md
   - Project:
       - Manifesto: https://github.com/mjcc30/auris/blob/main/MANIFESTO.md
