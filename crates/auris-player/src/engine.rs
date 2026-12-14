@@ -197,22 +197,61 @@ fn spec_format(spec: crate::decoder::OutputSpec) -> auris_core::AudioFormat {
 /// are tagged with the *current* generation (read at each push): a seek
 /// that bumps the generation thus purges the old chunks still in the ring.
 /// Pushes a chunk into the ring, blocking until success; returns false
-/// if a Stop (or the disconnection) arrives while waiting.
-fn push_blocking(prod: &mut Prod, mut chunk: Chunk, cmd_rx: &mpsc::Receiver<WorkerCmd>) -> bool {
+/// if a Stop (or the disconnection) arrives while waiting. A non-Stop command
+/// received while blocked is NOT swallowed (#561): it is handed back via
+/// `carried` and the in-flight chunk is dropped (it predates a seek).
+fn push_blocking(
+    prod: &mut Prod,
+    mut chunk: Chunk,
+    cmd_rx: &mpsc::Receiver<WorkerCmd>,
+    carried: &mut Option<WorkerCmd>,
+) -> bool {
     loop {
         match prod.try_push(chunk) {
             Ok(()) => return true,
             Err(c) => {
                 chunk = c;
-                if matches!(
-                    cmd_rx.try_recv(),
-                    Ok(WorkerCmd::Stop) | Err(mpsc::TryRecvError::Disconnected)
-                ) {
-                    return false;
+                match cmd_rx.try_recv() {
+                    Ok(WorkerCmd::Stop) | Err(mpsc::TryRecvError::Disconnected) => return false,
+                    Ok(other) => {
+                        *carried = Some(other);
+                        return true;
+                    }
+                    Err(mpsc::TryRecvError::Empty) => {}
                 }
                 std::thread::sleep(Duration::from_millis(2));
             }
         }
+    }
+}
+
+/// Applies a command that arrived while the ring was full (#561) — a seek
+/// right after play must reach the decoder, not be dropped. Returns false on Stop.
+fn apply_carried_cmd(
+    cmd: WorkerCmd,
+    decoder: &mut dyn Decoder,
+    msg_tx: &mpsc::Sender<WorkerMsg>,
+    gain: &mut f32,
+    automix: &mut bool,
+) -> bool {
+    match cmd {
+        WorkerCmd::Stop => false,
+        WorkerCmd::Seek(s) => {
+            if let Err(e) = decoder.seek(s) {
+                let _ = msg_tx.send(WorkerMsg::Error(format!("seek: {e}")));
+            }
+            let _ = msg_tx.send(WorkerMsg::Seeked(s));
+            true
+        }
+        WorkerCmd::SetGain(g) => {
+            *gain = g;
+            true
+        }
+        WorkerCmd::SetAutomix => {
+            *automix = true;
+            true
+        }
+        WorkerCmd::SetTempoRatio(_) => true,
     }
 }
 
@@ -242,7 +281,8 @@ fn flush_hold(
     prod: &mut Prod,
     cmd_rx: &mpsc::Receiver<WorkerCmd>,
     generation: &Arc<AtomicU64>,
-) {
+    carried: &mut Option<WorkerCmd>,
+) -> bool {
     for chunk in hold.drain(..) {
         let chunk = match (stretch.as_mut(), chunk.data) {
             (Some(st), crate::decoder::ChunkData::F32(v)) => {
@@ -261,10 +301,11 @@ fn flush_hold(
                 data,
             },
         };
-        if !push_blocking(prod, chunk, cmd_rx) {
-            return;
+        if !push_blocking(prod, chunk, cmd_rx, carried) {
+            return false;
         }
     }
+    true
 }
 
 fn spawn_worker(
@@ -379,13 +420,28 @@ fn spawn_worker(
                                     Ok(None) => {}
                                     Err(()) => return,
                                 }
-                                flush_hold(
+                                let mut carried = None;
+                                if !flush_hold(
                                     &mut hold,
                                     &mut stretch,
                                     &mut prod,
                                     &cmd_rx,
                                     &generation,
-                                );
+                                    &mut carried,
+                                ) {
+                                    return;
+                                }
+                                if let Some(c) = carried
+                                    && !apply_carried_cmd(
+                                        c,
+                                        decoder.as_mut(),
+                                        &msg_tx,
+                                        &mut gain,
+                                        &mut automix,
+                                    )
+                                {
+                                    return;
+                                }
                             }
                         }
                     }
@@ -422,7 +478,13 @@ fn spawn_worker(
                             data,
                         },
                     };
-                    if !push_blocking(&mut prod, chunk, &cmd_rx) {
+                    let mut carried = None;
+                    if !push_blocking(&mut prod, chunk, &cmd_rx, &mut carried) {
+                        return;
+                    }
+                    if let Some(c) = carried
+                        && !apply_carried_cmd(c, decoder.as_mut(), &msg_tx, &mut gain, &mut automix)
+                    {
                         return;
                     }
                 }
@@ -443,7 +505,28 @@ fn spawn_worker(
                                 Ok(None) => {}
                                 Err(()) => return,
                             }
-                            flush_hold(&mut hold, &mut stretch, &mut prod, &cmd_rx, &generation);
+                            let mut carried = None;
+                            if !flush_hold(
+                                &mut hold,
+                                &mut stretch,
+                                &mut prod,
+                                &cmd_rx,
+                                &generation,
+                                &mut carried,
+                            ) {
+                                return;
+                            }
+                            if let Some(c) = carried
+                                && !apply_carried_cmd(
+                                    c,
+                                    decoder.as_mut(),
+                                    &msg_tx,
+                                    &mut gain,
+                                    &mut automix,
+                                )
+                            {
+                                return;
+                            }
                         }
                     }
                     // drains the stretcher (silence pad) to flush the OLA queue
@@ -454,6 +537,7 @@ fn spawn_worker(
                             if out.is_empty() {
                                 break;
                             }
+                            let mut carried = None;
                             if !push_blocking(
                                 &mut prod,
                                 Chunk {
@@ -461,7 +545,19 @@ fn spawn_worker(
                                     data: crate::decoder::ChunkData::F32(out),
                                 },
                                 &cmd_rx,
+                                &mut carried,
                             ) {
+                                return;
+                            }
+                            if let Some(c) = carried
+                                && !apply_carried_cmd(
+                                    c,
+                                    decoder.as_mut(),
+                                    &msg_tx,
+                                    &mut gain,
+                                    &mut automix,
+                                )
+                            {
                                 return;
                             }
                         }
@@ -2210,5 +2306,49 @@ impl PlayerEngine {
     /// Spec of the current browser stream (rate, channels), if a track is playing.
     pub fn browser_spec(&self) -> Option<(u32, u16)> {
         *self.browser_spec.read().unwrap()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_chunk() -> Chunk {
+        Chunk {
+            generation: 0,
+            data: crate::decoder::ChunkData::F32(vec![0.0f32; 16]),
+        }
+    }
+
+    #[test]
+    fn push_blocking_carries_cmd_when_ring_full_561() {
+        let (mut prod, _cons) = make_ring(2);
+        let mut n = 0;
+        while prod.try_push(test_chunk()).is_ok() {
+            n += 1;
+        }
+        assert!(n >= 1, "ring should hold at least one chunk");
+        // a Seek arriving while blocked must be carried, not swallowed
+        let (tx, rx) = mpsc::channel();
+        tx.send(WorkerCmd::Seek(42.5)).unwrap();
+        let mut carried = None;
+        assert!(push_blocking(&mut prod, test_chunk(), &rx, &mut carried));
+        assert!(matches!(carried, Some(WorkerCmd::Seek(s)) if (s - 42.5).abs() < 1e-9));
+        // a Stop arriving while blocked stops the worker
+        let (tx2, rx2) = mpsc::channel();
+        tx2.send(WorkerCmd::Stop).unwrap();
+        let mut carried2 = None;
+        assert!(!push_blocking(&mut prod, test_chunk(), &rx2, &mut carried2));
+        assert!(carried2.is_none());
+    }
+
+    #[test]
+    fn push_blocking_pushes_when_ring_not_full_561() {
+        let (mut prod, _cons) = make_ring(4);
+        let (_tx, rx) = mpsc::channel::<WorkerCmd>();
+        let mut carried = None;
+        assert!(push_blocking(&mut prod, test_chunk(), &rx, &mut carried));
+        assert!(carried.is_none());
+        assert_eq!(prod.occupied_len(), 1);
     }
 }
