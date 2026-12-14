@@ -872,12 +872,7 @@ while IFS= read -r line; do
   esac
 done
 ";
-        std::fs::write(&bin, script).unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
+        write_executable_mock(&bin, &script);
         let hub = BluetoothHub::with_bin(bin.to_str().unwrap());
         let st = hub.refresh().await;
         assert!(st.available, "{:?}", st.error);
@@ -906,6 +901,22 @@ done
         // a real discovery failure is not masked
         let out2 = "Failed to start discovery: org.bluez.Error.Failed\n";
         assert!(ctl_failed(&strip_agent_errors(out2)).is_some());
+    }
+
+    /// Writes `script` to `bin` as an executable mock. The content goes to a
+    /// temporary name first and is then renamed into place: executing a file
+    /// whose write FD is still closing fails with ETXTBSY ("Text file busy")
+    /// on overlayfs (#542 CI flake on the ubuntu runner).
+    #[cfg(not(windows))]
+    fn write_executable_mock(bin: &std::path::Path, script: &str) {
+        let tmp = bin.with_extension(format!("tmp-{}", std::process::id()));
+        std::fs::write(&tmp, script).unwrap();
+        std::fs::rename(&tmp, bin).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
     }
 
     #[cfg(not(windows))]
@@ -963,12 +974,7 @@ while IFS= read -r line; do
   esac
 done
 "#;
-        std::fs::write(&bin, script).unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
+        write_executable_mock(&bin, &script);
         bin
     }
 
