@@ -311,10 +311,35 @@ fn flush_hold(
     true
 }
 
+fn send_ready(
+    msg_tx: &mpsc::Sender<WorkerMsg>,
+    spec: &OutputSpec,
+    meta: &mut Option<Box<TrackMeta>>,
+    duration: Option<f64>,
+    cons: &mut Option<Cons>,
+) -> bool {
+    let (Some(meta), Some(cons)) = (meta.take(), cons.take()) else {
+        return false;
+    };
+    msg_tx
+        .send(WorkerMsg::Ready {
+            spec: *spec,
+            meta,
+            duration,
+            cons,
+        })
+        .is_ok()
+}
+
+fn preroll_satisfied(pushed_frames: usize, required_frames: usize, track_finished: bool) -> bool {
+    pushed_frames >= required_frames || track_finished
+}
+
 fn spawn_worker(
     sources: Arc<SourcesManager>,
     uri: String,
     generation: Arc<AtomicU64>,
+    prefetch: bool,
 ) -> (
     mpsc::Receiver<WorkerMsg>,
     mpsc::Sender<WorkerCmd>,
@@ -333,7 +358,13 @@ fn spawn_worker(
                 return;
             }
         };
-        let reader = match rt.block_on(sources.open_uri(&uri)) {
+        let reader = match rt.block_on(async {
+            if prefetch {
+                sources.open_uri_prefetch(&uri).await
+            } else {
+                sources.open_uri(&uri).await
+            }
+        }) {
             Ok(r) => r,
             Err(e) => {
                 let _ = msg_tx.send(WorkerMsg::Error(format!("ouverture {uri}: {e}")));
@@ -360,18 +391,17 @@ fn spawn_worker(
                 }
             };
         let spec = decoder.spec();
-        let meta = Box::new(decoder.meta().clone());
+        let mut meta = Some(Box::new(decoder.meta().clone()));
         let duration = decoder.duration_secs();
         let (mut prod, cons): (Prod, Cons) = make_ring(RING_CHUNKS);
-        if msg_tx
-            .send(WorkerMsg::Ready {
-                spec,
-                meta,
-                duration,
-                cons,
-            })
-            .is_err()
-        {
+        let mut cons = Some(cons);
+        let preroll_frames = if !prefetch && sources.should_preroll(&uri) {
+            (spec.rate as usize * 2).min(CHUNK_FRAMES * (RING_CHUNKS - 1))
+        } else {
+            0
+        };
+        let mut ready_sent = preroll_frames == 0;
+        if ready_sent && !send_ready(&msg_tx, &spec, &mut meta, duration, &mut cons) {
             return;
         }
         let mut pushed_frames = 0usize;
@@ -485,6 +515,12 @@ fn spawn_worker(
                     if !push_blocking(&mut prod, chunk, &cmd_rx, &mut carried) {
                         return;
                     }
+                    if !ready_sent && preroll_satisfied(pushed_frames, preroll_frames, false) {
+                        if !send_ready(&msg_tx, &spec, &mut meta, duration, &mut cons) {
+                            return;
+                        }
+                        ready_sent = true;
+                    }
                     if let Some(c) = carried
                         && !apply_carried_cmd(c, decoder.as_mut(), &msg_tx, &mut gain, &mut automix)
                     {
@@ -564,6 +600,12 @@ fn spawn_worker(
                                 return;
                             }
                         }
+                    }
+                    if !ready_sent
+                        && preroll_satisfied(pushed_frames, preroll_frames, true)
+                        && !send_ready(&msg_tx, &spec, &mut meta, duration, &mut cons)
+                    {
+                        return;
                     }
                     // End of decode: we wait for the audio callback to have emptied
                     // the ring before signaling EndOfTrack, otherwise the engine
@@ -717,7 +759,7 @@ impl Engine {
             .and_then(|f| f(&uri))
             .unwrap_or(1.0);
         let (msg_rx, cmd_tx, join) =
-            spawn_worker(self.sources.clone(), uri, self.generation.clone());
+            spawn_worker(self.sources.clone(), uri, self.generation.clone(), false);
         // DSP delegated to CamillaDSP (#82): no internal loudness gain (CamillaDSP handles the level)
         let gain = if self.dsp_external.load(Ordering::SeqCst) {
             1.0
@@ -1742,8 +1784,12 @@ impl Engine {
             return;
         }
         tracing::debug!("engine: préchargement piste suivante #{idx} ({uri})");
-        let (msg_rx, cmd_tx, join) =
-            spawn_worker(self.sources.clone(), uri.clone(), self.generation.clone());
+        let (msg_rx, cmd_tx, join) = spawn_worker(
+            self.sources.clone(),
+            uri.clone(),
+            self.generation.clone(),
+            true,
+        );
         let gain = self
             .loudness_lookup
             .read()
@@ -2379,6 +2425,14 @@ impl PlayerEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ready_waits_until_archive_preroll_or_track_end() {
+        let target = CHUNK_FRAMES * 2;
+        assert!(!preroll_satisfied(target - 1, target, false));
+        assert!(preroll_satisfied(target, target, false));
+        assert!(preroll_satisfied(CHUNK_FRAMES, target, true));
+    }
 
     fn test_chunk() -> Chunk {
         Chunk {

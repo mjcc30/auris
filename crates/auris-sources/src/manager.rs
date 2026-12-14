@@ -13,7 +13,7 @@ use crate::smb::SmbSource;
 use crate::transfer::{CopyReport, copy_uri, join_rel};
 use crate::upnp::{self, UpnpDevice};
 use crate::ziparch;
-use crate::{SeekRead, SourceBackend, UriRef, resolve_uri};
+use crate::{SeekRead, SourceBackend, UriRef, resolve_uri, stream_cache::StreamCache};
 
 /// SSDP discovery cache validity duration (avoids an M-SEARCH on every
 /// navigation into a UPnP folder).
@@ -37,6 +37,7 @@ pub struct SourcesManager {
     browse_cache: std::sync::Mutex<HashMap<String, (std::time::Instant, Vec<BrowseEntry>)>>,
     /// Data directory, used e.g. to load OAuth session files (#290).
     data_dir: Option<std::path::PathBuf>,
+    stream_cache: StreamCache,
 }
 
 impl SourcesManager {
@@ -61,6 +62,7 @@ impl SourcesManager {
             http,
             upnp_cache: std::sync::Mutex::new(None),
             browse_cache: std::sync::Mutex::new(HashMap::new()),
+            stream_cache: StreamCache::new(data_dir.clone()),
             data_dir,
         };
         // A legacy config may contain duplicate ids: the last occurrence wins.
@@ -119,6 +121,40 @@ impl SourcesManager {
             .iter()
             .find(|s| s.id == id)
             .cloned()
+    }
+
+    /// Applies the persisted remote-stream cache preference.
+    pub fn set_stream_cache_enabled(&self, enabled: bool) {
+        self.stream_cache.set_enabled(enabled);
+    }
+
+    pub fn stream_cache_enabled(&self) -> bool {
+        self.stream_cache.enabled()
+    }
+
+    /// Returns (cached bytes, file count, quota bytes).
+    pub fn stream_cache_info(&self) -> Result<(u64, usize, u64)> {
+        let info = self.stream_cache.info()?;
+        Ok((info.bytes, info.files, info.quota_bytes))
+    }
+
+    /// Removes inactive stream-cache entries.
+    pub fn clear_stream_cache(&self) -> Result<()> {
+        self.stream_cache.clear()
+    }
+
+    /// Whether this URI should wait for a short initial buffer before playback.
+    pub fn should_preroll(&self, uri: &str) -> bool {
+        if !self.stream_cache.enabled() {
+            return false;
+        }
+        let Ok(UriRef::Src { source_id, .. }) = resolve_uri(uri) else {
+            return false;
+        };
+        matches!(
+            self.get(&source_id).map(|source| source.kind),
+            Some(SourceKind::Archive)
+        )
     }
 
     pub fn add(&self, source: Source) -> Result<()> {
@@ -362,12 +398,33 @@ impl SourcesManager {
 
     /// Opens a URI for seekable playback.
     pub async fn open_uri(&self, uri: &str) -> Result<Box<dyn SeekRead>> {
+        self.open_uri_with_priority(uri, false).await
+    }
+
+    /// Opens a URI for the lower-priority next-track preloader.
+    pub async fn open_uri_prefetch(&self, uri: &str) -> Result<Box<dyn SeekRead>> {
+        self.open_uri_with_priority(uri, true).await
+    }
+
+    async fn open_uri_with_priority(&self, uri: &str, prefetch: bool) -> Result<Box<dyn SeekRead>> {
         match resolve_uri(uri)? {
             UriRef::Src { source_id, path } => {
                 let b = self
                     .backend(&source_id)
                     .ok_or_else(|| AurisError::SourceNotFound(source_id.clone()))?;
-                b.open(&path).await
+                let is_archive = matches!(
+                    self.get(&source_id).map(|source| source.kind),
+                    Some(SourceKind::Archive)
+                );
+                if is_archive && let Some(reader) = self.stream_cache.open_existing(uri)? {
+                    return Ok(reader);
+                }
+                let reader = b.open(&path).await?;
+                if is_archive {
+                    self.stream_cache.open(uri, reader, prefetch)
+                } else {
+                    Ok(reader)
+                }
             }
             UriRef::Http(url) => {
                 let f = self.http.open_url(&url)?;
@@ -699,5 +756,23 @@ mod tests {
         let m = mgr_with(&["a"]);
         let _ = m.browse("src://a").await.unwrap();
         assert!(m.browse_cache.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn archive_preroll_requires_an_enabled_disk_cache() {
+        let source = Source {
+            id: "archive".into(),
+            name: "Internet Archive".into(),
+            kind: SourceKind::Archive,
+            enabled: true,
+        };
+        let root =
+            std::env::temp_dir().join(format!("auris-source-cache-{}", uuid::Uuid::new_v4()));
+        let sources = SourcesManager::with_data_dir(vec![source], Some(root)).unwrap();
+
+        assert!(sources.should_preroll("src://archive/file/item/track.mp3"));
+        assert!(!sources.should_preroll("https://archive.org/download/item/track.mp3"));
+        sources.set_stream_cache_enabled(false);
+        assert!(!sources.should_preroll("src://archive/file/item/track.mp3"));
     }
 }

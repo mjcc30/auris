@@ -78,3 +78,30 @@ test.describe("Ordre des sections des Réglages (#461)", () => {
     await expect(groups.first().locator(".set-row .set-label", { hasText: "Journaux" })).toBeVisible();
   });
 });
+
+test.describe("Cache des flux Archive.org (#578)", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.request.post("/api/__test/reset");
+    await page.goto("/");
+  });
+
+  test("affiche l'usage, désactive le cache et le vide", async ({ page }) => {
+    await openSettings(page);
+    const playback = page.locator(".set-group", { hasText: "Lecture" });
+    if (!(await playback.evaluate((el) => el.classList.contains("open")))) {
+      await playback.locator(".set-group-head").click();
+    }
+
+    const row = page.locator(".set-row", { hasText: "Cache des flux Archive.org" });
+    await expect(row).toBeVisible();
+    await expect(row).toContainText("0 o");
+    const toggle = row.getByRole("switch", { name: "Cache des flux Archive.org" });
+    await expect(toggle).toHaveAttribute("aria-checked", "true");
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-checked", "false");
+
+    page.on("dialog", (dialog) => dialog.accept());
+    await row.getByRole("button", { name: "Vider le cache" }).click();
+    await expect(page.getByText("Cache nettoyé")).toBeVisible();
+  });
+});

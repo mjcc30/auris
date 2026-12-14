@@ -14,6 +14,7 @@ pub mod oauth;
 pub mod qobuz;
 pub mod radio;
 pub mod smb;
+pub(crate) mod stream_cache;
 pub mod tidal;
 pub mod transfer;
 pub mod upnp;

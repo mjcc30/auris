@@ -1,5 +1,5 @@
 import { Icon } from "../Icon";
-import { api, fmtBytes, fmtMix, fmtTime, type BluetoothSettings, type BtStatus, type CamillaSettings, type CamillaStatusResponse, type DopStatus, type NetInterface, type Packs, type RipStatus, type Settings, type ShareLink, type SpotStatus, type SpotifySettings, type StorageInfo, type SystemInfo, type UpdateInfo, type YtdlpStatus, type ModulesSettings, type ThemeCatalogResponse, type ThemePackManifest } from "../api";
+import { api, fmtBytes, fmtMix, fmtTime, type BluetoothSettings, type BtStatus, type CamillaSettings, type CamillaStatusResponse, type DopStatus, type NetInterface, type Packs, type RipStatus, type Settings, type ShareLink, type SpotStatus, type SpotifySettings, type StorageInfo, type StreamCacheInfo, type SystemInfo, type UpdateInfo, type YtdlpStatus, type ModulesSettings, type ThemeCatalogResponse, type ThemePackManifest } from "../api";
 import { BackgroundCards, ThemeCards } from "../components/AppearanceCards";
 import { Switch } from "../components/Switch";
 import { UpdateModal } from "../components/UpdateModal";
@@ -123,6 +123,8 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, sy
   // Section dépliée de la liste façon Nova (null = toutes repliées).
   const [openSec, setOpenSec] = useState<string | null>(t("Système")); // #461 : Système en haut, dépliée par défaut
   const [storage, setStorage] = useState<StorageInfo | null>(null);
+  const [streamCache, setStreamCache] = useState<StreamCacheInfo | null>(null);
+  const [streamCacheBusy, setStreamCacheBusy] = useState(false);
   const [logs, setLogs] = useState<string | null>(null);
   const [busy, setBusy] = useState("");
   const [shares, setShares] = useState<ShareLink[]>([]);
@@ -175,6 +177,24 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, sy
   useEffect(() => {
     api.systemStorage().then(setStorage).catch(() => {});
   }, []);
+  const loadStreamCache = useCallback(async () => {
+    try { setStreamCache(await api.streamCache()); }
+    catch (e) { say(e instanceof Error ? e.message : String(e)); }
+  }, [say]);
+  useEffect(() => {
+    loadStreamCache();
+    const timer = window.setInterval(loadStreamCache, 5000);
+    return () => window.clearInterval(timer);
+  }, [loadStreamCache]);
+  const clearStreamCache = async () => {
+    if (!window.confirm(t("Vider le cache des flux Archive.org ? La piste en cours sera conservée."))) return;
+    setStreamCacheBusy(true);
+    try {
+      setStreamCache(await api.clearStreamCache());
+      say(t("Cache nettoyé"));
+    } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+    finally { setStreamCacheBusy(false); }
+  };
 
   // Mise à jour Auris (#199) + binaire yt-dlp (#200).
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
@@ -521,6 +541,21 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, sy
         show("Lecture gapless", "Enchaînement sans trou entre pistes de même format") && (
           <SetRow key="gapless" label="Lecture gapless" desc="Enchaînement sans trou entre pistes de même format">
             <Switch checked={p.gapless} label="gapless" onChange={(v) => setPlayback("gapless", v)} />
+          </SetRow>
+        ),
+        show("Cache des flux Archive.org", "Met en cache les pistes Archive.org en arrière-plan pour limiter les coupures") && (
+          <SetRow key="stream-cache" label={t("Cache des flux Archive.org")} desc={t("Mise en cache progressive des pistes, pré-roll et préchargement. Quota LRU : 2 Go.")}>
+            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+              <Switch checked={p.stream_cache_enabled} label={t("Cache des flux Archive.org")} onChange={(v) => setPlayback("stream_cache_enabled", v)} />
+              {streamCache && (
+                <span className="badge">
+                  {fmtBytes(streamCache.bytes)} / {fmtBytes(streamCache.quota_bytes)} · {t("{count} piste(s) en cache", { count: streamCache.files })}
+                </span>
+              )}
+              <button className="btn ghost sm" disabled={streamCacheBusy} onClick={clearStreamCache}>
+                {streamCacheBusy ? "…" : t("Vider le cache")}
+              </button>
+            </div>
           </SetRow>
         ),
         show("Fondu enchaîné", "Durée du crossfade entre deux pistes") && (

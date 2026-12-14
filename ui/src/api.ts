@@ -876,6 +876,7 @@ export interface PlaybackSettings {
   max_volume: number;
   volume_mode: "software" | "disabled";
   gapless: boolean;
+  stream_cache_enabled: boolean;
   /** Fondu enchaîné entre pistes en secondes (0 = direct, max 12). */
   crossfade_secs: number;
   resampling: boolean;
@@ -900,6 +901,13 @@ export interface PlaybackSettings {
   automix: boolean;
   /** Durée max du fondu Automix en secondes (0–12) (#121). */
   automix_max_secs: number;
+}
+
+export interface StreamCacheInfo {
+  enabled: boolean;
+  bytes: number;
+  files: number;
+  quota_bytes: number;
 }
 
 export interface AlarmsInfo {
@@ -1580,6 +1588,9 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(s),
     }),
+  streamCache: () => req<StreamCacheInfo>("/api/stream-cache"),
+  clearStreamCache: () =>
+    req<StreamCacheInfo>("/api/stream-cache", { ...del(), body: undefined }),
   systemStorage: () => req<StorageInfo>("/api/system/storage"),
   systemLogs: async () => {
     const r = await http("/api/system/logs");

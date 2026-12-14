@@ -1,4 +1,12 @@
-# HANDOFF.md — recovery after session loss
+# HANDOFF.md — recovery after session loss
+
+## 2026-12-14 (v39) — #578 cache progressif Archive.org
+
+- **#578** : branche locale `feat/player/archive-stream-cache-578` (pas encore poussée). Cache disque progressif réservé aux sources Archive.org, quota LRU 2 Gio, pré-roll de deux secondes, priorité au téléchargement de la piste active, réglage activé par défaut, endpoints `GET/DELETE /api/stream-cache` et contrôle dans Réglages. La sérialisation des évictions évite que deux fins de téléchargement simultanées vident le cache.
+- **Validation** : `cargo fmt --check`, `cargo clippy --workspace --all-targets` (0 warn), `cargo test --workspace` OK (test `stream_cache::tests::streams_while_caching_then_reuses_completed_entry` stabilisé sans délai mural), `tsc --noEmit` OK, Vitest 41 fichiers (235/235, dont `api-stream-cache-578.test.ts`), Vite build (`bundle-budget` 89,4 ko gzip), Playwright e2e 186/186, `uxdx_score` ratchet PASS, `i18n-audit` OK, `lint-comments-en` OK, `check-mock-routes` OK.
+- **Disque Windows** : dans ce worktree, `target` et `ui/node_modules` sont des junctions vers D:\Documents pour éviter de remplir C:. `ui/dist` nettoyé avant commit.
+- **État** : branche `feat/player/archive-stream-cache-578` poussée, PR ouverte (`Closes #578`), doublon #579 fermé. PR UI -> merge par mjcc30 après revue screenshots.
+
 ## 2026-12-14 (v38) - PR !560: Browse translations fixed; mutants to recheck
 
 - PR !560 (#559): packaging lint and the UX/UI/DX ratchet failed because three UI keys were missing from `ui/public/locales/en.json`. Added translations; `python tools/i18n-audit.py` and `python packaging/lint.py` pass locally. The `cargo-mutants (auris-core 1/2)` job is red but GitHub log retrieval returns 404; the `auris-library` shard was still running at last check. Rerun and verify shards on the new head.
