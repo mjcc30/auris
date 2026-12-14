@@ -139,7 +139,12 @@ jobs:
 
   nix:
     needs: [detect]
-    if: needs.detect.outputs.code == 'true' || needs.detect.outputs.pkg == 'true'
+    # pkg uniquement : le canal nightly publie un nouvel asset a chaque push
+    # sur main, donc un pin fige dans une branche PR code devint perime entre
+    # temps -> hash mismatch sur toutes les PR crates ouvertes (#544). Le job
+    # nix valide le packaging ; les PR code sont couvertes par le build nightly
+    # de main. Un PR pkg re-epingle d'abord le canal (anti-treadmill).
+    if: needs.detect.outputs.pkg == 'true'
     name: nix (build du paquet)
     runs-on: ubuntu-latest
     steps:
@@ -147,6 +152,8 @@ jobs:
       - uses: cachix/install-nix-action@v32
         with:
           nix_path: nixpkgs=channel:nixos-unstable
+      - name: re-pin nightly (anti-treadmill #544)
+        run: python3 packaging/nix/update-nix.py nightly
       - name: nix build (x86_64-linux)
         run: nix build ./packaging/nix#auris --no-link --print-out-paths
       - name: nix flake check
