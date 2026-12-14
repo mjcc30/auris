@@ -12,3 +12,17 @@ export function FavHeart({ on, onToggle, title }: { on: boolean; onToggle: () =>
     </button>
   );
 }
+
+/// Bouton « Parcourir » (#559) : ouvre le dossier de l'album dans la vue Parcourir.
+/// Le clic ne propage pas (la carte ouvre l'album au clic).
+export function BrowseBtn({ onClick, title }: { onClick: () => void; title?: string }) {
+  return (
+    <button
+      className="fav-heart browse-btn"
+      title={title ?? t("Ouvrir dans Parcourir")}
+      onClick={(e) => { e.stopPropagation(); e.preventDefault(); onClick(); }}
+    >
+      <Icon name="folder" size={14} />
+    </button>
+  );
+}

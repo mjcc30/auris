@@ -161,6 +161,27 @@ export function archiveItemId(uri: string): string | null {
   return m ? decodeURIComponent(m[1]) : null;
 }
 
+/// Dossier commun des pistes d'un album (`src://<source>/<path>/…`) — cible du
+/// bouton « Parcourir » (#559). Les albums multi-disques ont un dossier par disque :
+/// on remonte au parent commun ; si les pistes couvrent plusieurs sources, on
+/// retombe sur le dossier de la première piste.
+export function albumFolderUri(uris: string[]): string | null {
+  const dirs = uris
+    .filter((u) => u.startsWith("src://"))
+    .map((u) => u.slice(0, u.lastIndexOf("/")));
+  if (!dirs.length) return null;
+  let common = dirs[0].split("/");
+  for (const d of dirs.slice(1)) {
+    const seg = d.split("/");
+    let i = 0;
+    while (i < common.length && i < seg.length && common[i] === seg[i]) i++;
+    common = common.slice(0, i);
+  }
+  // "src://<source>" au minimum : ["src:", "", "<source>"]
+  if (common.length < 3) return dirs[0];
+  return common.join("/");
+}
+
 /// #510 : kinds dont le backend fournit une URL de pochette distante
 /// (`cover_url`, #246) — les lignes audio/articles peuvent alors afficher
 /// une vraie image au lieu de l'icône note (les sources fichiers locaux

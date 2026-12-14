@@ -1209,7 +1209,8 @@ impl Library {
 }
 
 fn album_key_of(a: &Album) -> String {
-    format!("{}|{}", a.artist.to_lowercase(), a.title.to_lowercase())
+    // Same normalization as Track::finalize_keys (#559, multi-disc albums).
+    Track::album_key_for(&a.artist, &a.title)
 }
 
 /// Fills album credits (label/publisher/copyright) from a track (#73):

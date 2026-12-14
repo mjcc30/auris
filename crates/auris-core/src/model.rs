@@ -185,13 +185,52 @@ impl Track {
     }
 
     pub fn finalize_keys(&mut self) {
-        self.album_key = format!(
-            "{}|{}",
-            self.album_artist.to_lowercase(),
-            self.album.to_lowercase()
-        );
+        self.album_key = Self::album_key_for(&self.album_artist, &self.album);
         self.artist_key = self.album_artist.to_lowercase();
     }
+
+    /// Grouping key of an album: `album_artist|normalized album title`.
+    pub fn album_key_for(album_artist: &str, album: &str) -> String {
+        format!(
+            "{}|{}",
+            album_artist.to_lowercase(),
+            normalize_album_title(album)
+        )
+    }
+}
+
+/// Normalizes an album title for the grouping key. Multi-disc releases often
+/// tag each disc with a suffix ("…, Disc 2", "(CD 1)", "Vol. 2") which would
+/// otherwise split a single album into several library entries (#559).
+pub fn normalize_album_title(title: &str) -> String {
+    let s = title.to_lowercase();
+    // Brackets carry no meaning in a key: "(Deluxe Edition)" == "[Deluxe Edition]".
+    let s = s.replace(['(', ')', '[', ']', '{', '}', '<', '>'], " ");
+    let s = s.replace(['’', '‘'], "'");
+    let mut s = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    // Strip trailing disc markers ("disc 2", "cd 1/2", "vol. 3", "side a"…),
+    // but never empty a title made only of a marker.
+    loop {
+        let trimmed = s
+            .trim_end_matches([',', '-', '–', '—', ':', ' '])
+            .to_string();
+        let words: Vec<&str> = trimmed.split_whitespace().collect();
+        let strip = words.len() >= 3 && {
+            let marker = words[words.len() - 2].trim_end_matches(['.', ',', ':']);
+            let last = words[words.len() - 1];
+            let num = last.chars().any(|c| c.is_ascii_digit())
+                && last.chars().all(|c| c.is_ascii_digit() || c == '/');
+            let letter = last.chars().count() == 1 && last.chars().all(|c| c.is_ascii_alphabetic());
+            matches!(marker, "disc" | "disk" | "cd" | "vol" | "volume" | "side") && (num || letter)
+        };
+        if strip {
+            s = words[..words.len() - 2].join(" ");
+        } else {
+            s = trimmed;
+            break;
+        }
+    }
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

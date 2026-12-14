@@ -715,5 +715,8 @@
   "Lecture Qobuz OK ({format})": "Qobuz playback OK ({format})",
   "Lecture Qobuz OK — « {track} » ({format})": "Qobuz playback OK — “{track}” ({format})",
   "Tester la lecture Qobuz (résout une URL signée)": "Test Qobuz playback (resolves a signed URL)",
-  "Token de session (optionnel — connexion et test de lecture à l'ajout)": "Session token (optional — sign-in and playback test on add)"
+  "Token de session (optionnel — connexion et test de lecture à l'ajout)": "Session token (optional — sign-in and playback test on add)",
+  "Ouvrir dans Parcourir": "Open in Browse",
+  "Ouvrir le dossier de l'album dans Parcourir": "Open the album folder in Browse",
+  "Cet album n'est pas sur une source parcourable": "This album is not on a browsable source"
 }
