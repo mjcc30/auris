@@ -203,14 +203,22 @@ jobs:
               rustup toolchain install "$CHANNEL" --profile minimal
               rustup component add rustfmt clippy --toolchain "$CHANNEL"
             fi
+            # #366: sous charge (4 agents WSL en parallele), un spawn rustc
+            # peut echouer transitoirement (ENOENT) — attendre que rustc
+            # reponde avant de lancer cargo install.
+            for i in $(seq 1 12); do
+              rustc -vV >/dev/null 2>&1 && break
+              echo "rustc indisponible, attente 5 s (tentative $i/12, #366)"
+              sleep 5
+            done
             if ! cargo mutants --version 2>/dev/null | grep -q "cargo-mutants 27.1.0"; then
               # #544: retry — sous charge, un spawn rustc transitoire fait
               # échouer la compile de cargo-mutants sur un leg (#366), et les
               # autres legs voyaient alors « no such command: mutants ».
-              for i in 1 2 3; do
+              for i in 1 2 3 4 5; do
                 cargo install cargo-mutants --version 27.1.0 --locked && break
-                echo "cargo install tentative $i echouee, retry dans 30 s (#544)"
-                sleep 30
+                echo "cargo install tentative $i echouee, retry dans 20 s (#544)"
+                sleep 20
               done
               cargo mutants --version | grep -q "cargo-mutants 27.1.0"
             fi
@@ -238,6 +246,9 @@ jobs:
         env:
           # rust-cache exporte CARGO_INCREMENTAL=0 : on force 1 au niveau step
           CARGO_INCREMENTAL: "1"
+          # #366: 4 agents WSL partagent la machine — caper la parallelism du
+          # build a 2 pour eviter les spawns rustc en ENOENT sous charge
+          CARGO_BUILD_JOBS: "2"
           # #349: debuginfo off -> ~10 Go par leg au lieu de ~40 Go, builds plus
           # rapides, moins d'I/O sur le VHDX des runners self-hosted
           CARGO_PROFILE_DEV_DEBUG: "0"
@@ -254,15 +265,17 @@ jobs:
             DIFF_ARGS="--in-diff $RUNNER_TEMP/in-diff.patch"
           fi
           ec=0
-          for attempt in 1 2; do
-            cargo mutants -p ${{ matrix.crate }} --no-times -j 4 --shard ${{ matrix.shard }}/${{ matrix.shards }} $DIFF_ARGS
+          # #366: 3 tentatives — spawn rustc transitoire sous charge (4 agents
+          # WSL en parallele), -j 2 pour limiter la pression memoire/IO.
+          for attempt in 1 2 3; do
+            cargo mutants -p ${{ matrix.crate }} --no-times -j 2 --shard ${{ matrix.shard }}/${{ matrix.shards }} $DIFF_ARGS
             ec=$?
             # 0 = ok, 2 = survivants, 3 = timeouts : resultat definitif
             if [ $ec -eq 0 ] || [ $ec -eq 2 ] || [ $ec -eq 3 ]; then break; fi
             # autre code (4/101/127) : defaut transitoire de spawn rustc sous
-            # charge au cold start -> une retentative apres 45 s (#366)
-            if [ $attempt -eq 1 ]; then
-              echo "cargo mutants exit $ec, retentative dans 45 s (#366)"
+            # charge au cold start -> retentative apres 45 s (#366)
+            if [ $attempt -lt 3 ]; then
+              echo "cargo mutants exit $ec, retentative dans 45 s (#366, essai $attempt/3)"
               sleep 45
             fi
           done
