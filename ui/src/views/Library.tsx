@@ -1,13 +1,26 @@
 import { Icon } from "../Icon";
 import { api, fmtTime, type Album, type Artist, type ArtistDetail, type ArtistInfo, type FavoritesResolved, type PlaylistDetail, type SearchResults, type Source, type Track } from "../api";
-import { FavHeart } from "../components/FavHeart";
+import { BrowseBtn, FavHeart } from "../components/FavHeart";
 import { SmartImg } from "../components/SmartImg";
 import { TrackTable } from "../components/TrackTable";
 import { t } from "../i18n";
-import { archiveItemId } from "../sources";
+import { albumFolderUri, archiveItemId } from "../sources";
 import { cl } from "../text";
 import { type LibProps } from "./types";
 import { useCallback, useEffect, useState } from "react";
+
+/// #559 : ouvre le dossier de l'album dans la vue Parcourir (parent commun des
+/// pistes, ce qui couvre les albums multi-disques rangés dans un dossier par disque).
+export async function openAlbumInBrowse(id: string, openSource: (target: string) => void, say: (m: string) => void): Promise<void> {
+  try {
+    const d = await api.album(id);
+    const target = albumFolderUri((d.tracks ?? []).map((tr) => tr.uri));
+    if (target) openSource(target);
+    else say(t("Cet album n'est pas sur une source parcourable"));
+  } catch (e) {
+    say(e instanceof Error ? e.message : String(e));
+  }
+}
 
 export function Library({ playTrack, playAll, playUri, openSource, say, searchNonce, searchQ, onClearSearch, searchSource, pendingArtist, onPendingArtistDone, pendingAlbum, onPendingAlbumDone, favs, onToggleFav }: { playTrack: (t: Track) => void; playAll: (t: Track[]) => void; playUri: (u: string, title?: string) => void; openSource: (id: string) => void; say: (m: string) => void; refresh: () => Promise<void>; searchNonce: number; searchQ: string; onClearSearch: () => void; searchSource?: string; pendingArtist: { id: string; name: string } | null; onPendingArtistDone: () => void; pendingAlbum: { id: string; title: string; artist: string } | null; onPendingAlbumDone: () => void } & LibProps) {
   const [tab, setTab] = useState<"tracks" | "albums" | "artists">("tracks");
@@ -97,11 +110,13 @@ export function Library({ playTrack, playAll, playUri, openSource, say, searchNo
     onClearSearch();
     loadTracksPage(0);
   };
+  // #559 : bouton « Parcourir » des cartes album -> vue Parcourir sur le dossier de l'album.
+  const browseAlbum = useCallback((id: string) => { void openAlbumInBrowse(id, openSource, say); }, [openSource, say]);
   if (albumDetail) {
-    return <AlbumView id={albumDetail.id} title={albumDetail.title} artist={albumDetail.artist} playAll={playAll} playTrack={playTrack} say={say} favs={favs} onToggleFav={onToggleFav} onBack={() => setAlbumDetail(null)} />;
+    return <AlbumView id={albumDetail.id} title={albumDetail.title} artist={albumDetail.artist} playAll={playAll} playTrack={playTrack} say={say} favs={favs} onToggleFav={onToggleFav} onBrowseAlbum={browseAlbum} onBack={() => setAlbumDetail(null)} />;
   }
   if (artistDetail) {
-    return <ArtistView id={artistDetail.id} name={artistDetail.name} playAll={playAll} playTrack={playTrack} favs={favs} onToggleFav={onToggleFav} onBack={() => setArtistDetail(null)} onOpenAlbum={(a) => setAlbumDetail(a)} />;
+    return <ArtistView id={artistDetail.id} name={artistDetail.name} playAll={playAll} playTrack={playTrack} favs={favs} onToggleFav={onToggleFav} onBrowseAlbum={browseAlbum} onBack={() => setArtistDetail(null)} onOpenAlbum={(a) => setAlbumDetail(a)} />;
   }
   if (plDetail) {
     return (
@@ -254,6 +269,7 @@ export function Library({ playTrack, playAll, playUri, openSource, say, searchNo
             <div key={a.id} className="card" onClick={() => setAlbumDetail({ id: a.id, title: a.title, artist: a.artist })}>
               <div className="cover"><SmartImg local={a.cover_track_id ? api.coverUrl(a.cover_track_id) : null} fallback={api.albumImageUrl(a.id)} icon="note" />
                 <FavHeart on={favs.albums.includes(a.id)} onToggle={() => onToggleFav("album", a.id)} />
+                <BrowseBtn onClick={() => browseAlbum(a.id)} />
               </div>
               <div className="t">{a.title}</div>
               <div className="s">{a.artist} · {a.track_count} titres · {fmtTime(a.duration_secs)}</div>
@@ -279,7 +295,7 @@ export function Library({ playTrack, playAll, playUri, openSource, say, searchNo
 }
 
 
-export function ArtistView({ id, name, playAll, playTrack, favs, onToggleFav, onBack, onOpenAlbum }: { id: string; name: string; playAll: (t: Track[]) => void; playTrack: (t: Track) => void; onBack: () => void; onOpenAlbum: (a: { id: string; title: string; artist: string }) => void } & LibProps) {
+export function ArtistView({ id, name, playAll, playTrack, favs, onToggleFav, onBack, onOpenAlbum, onBrowseAlbum }: { id: string; name: string; playAll: (t: Track[]) => void; playTrack: (t: Track) => void; onBack: () => void; onOpenAlbum: (a: { id: string; title: string; artist: string }) => void; onBrowseAlbum: (id: string) => void } & LibProps) {
   const [detail, setDetail] = useState<ArtistDetail | null>(null);
   const [info, setInfo] = useState<ArtistInfo | null>(null);
   useEffect(() => {
@@ -376,9 +392,10 @@ export function ArtistView({ id, name, playAll, playTrack, favs, onToggleFav, on
               <div key={a.id} className="card" onClick={() => onOpenAlbum({ id: a.id, title: a.title, artist: a.artist })}>
                 <div className="cover"><SmartImg local={a.cover_track_id ? api.coverUrl(a.cover_track_id) : null} fallback={api.albumImageUrl(a.id)} icon="note" />
                   <FavHeart on={favs.albums.includes(a.id)} onToggle={() => onToggleFav("album", a.id)} />
+                  <BrowseBtn onClick={() => onBrowseAlbum(a.id)} />
                 </div>
                 <div className="t">{a.title}</div>
-                <div className="s">{a.artist}{a.year ? ` · ${a.year}` : ""} · {cl(a.track_count, "titre", "titres")}</div>
+                <div className="s">{a.artist}{a.year ? <> · <a className="year-link" title={t("Ouvrir dans Parcourir")} onClick={(e) => { e.stopPropagation(); onBrowseAlbum(a.id); }}>{a.year}</a></> : ""} · {cl(a.track_count, "titre", "titres")}</div>
               </div>
             ))}
           </div>
@@ -407,7 +424,7 @@ export function ArtistView({ id, name, playAll, playTrack, favs, onToggleFav, on
   );
 }
 
-export function AlbumView({ id, title, artist, playAll, playTrack, say, favs, onToggleFav, onBack }: { id: string; title: string; artist: string; playAll: (t: Track[]) => void; playTrack: (t: Track) => void; say: (m: string) => void; onBack: () => void } & LibProps) {
+export function AlbumView({ id, title, artist, playAll, playTrack, say, favs, onToggleFav, onBack, onBrowseAlbum }: { id: string; title: string; artist: string; playAll: (t: Track[]) => void; playTrack: (t: Track) => void; say: (m: string) => void; onBack: () => void; onBrowseAlbum: (id: string) => void } & LibProps) {
   const [tracks, setTracks] = useState<Track[]>([]);
   const [cover, setCover] = useState<string | null>(null);
   const [album, setAlbum] = useState<Album | null>(null);
@@ -432,6 +449,10 @@ export function AlbumView({ id, title, artist, playAll, playTrack, say, favs, on
       <div className="toolbar">
         <button className="btn ghost sm" onClick={onBack}><Icon name="back" size={16} /> Retour</button>
         <button className="btn sm" onClick={() => tracks.length && playAll(tracks)}><Icon name="play" size={14} filled /> Tout lire</button>
+        <button className="btn ghost sm" title={t("Ouvrir le dossier de l'album dans Parcourir")}
+          onClick={() => onBrowseAlbum(id)}>
+          <Icon name="folder" size={16} /> {t("Parcourir")}
+        </button>
         <button className="btn ghost sm" title={t("Instant Mix depuis cet album")}
           onClick={() => window.dispatchEvent(new CustomEvent("auris:mix", { detail: { kind: "album", id } }))}>
           <Icon name="shuffle" size={14} /> {t("Mix")}
@@ -454,7 +475,12 @@ export function AlbumView({ id, title, artist, playAll, playTrack, say, favs, on
       <h2 style={{ marginTop: 0 }}>{artist}</h2>
       {album && [album.year, album.label, album.publisher, album.copyright].some((v) => v != null && v !== "") && (
         <div className="s" style={{ marginTop: -10, marginBottom: 10 }}>
-          {[album.year, album.label, album.publisher, album.copyright].filter((v) => v != null && v !== "").join(" · ")}
+          {album.year != null
+            ? <a className="year-link" title={t("Ouvrir dans Parcourir")} onClick={() => onBrowseAlbum(id)}>{album.year}</a>
+            : null}
+          {[album.label, album.publisher, album.copyright].filter((v) => v != null && v !== "").map((v, i) => (
+            <span key={i}>{(album.year != null || i > 0) ? " · " : ""}{v}</span>
+          ))}
         </div>
       )}
       {err
@@ -487,8 +513,10 @@ export function AlbumView({ id, title, artist, playAll, playTrack, say, favs, on
 }
 
 /// Vue Favoris (#68) : albums, artistes et titres aimés, résolus côté serveur.
-export function FavoritesView({ playTrack, playAll, favs, onToggleFav, openAlbum, openArtist }: { playTrack: (t: Track) => void; playAll: (t: Track[]) => void; openAlbum: (a: { id: string; title: string; artist: string }) => void; openArtist: (a: { id: string; name: string }) => void } & LibProps) {
+export function FavoritesView({ playTrack, playAll, favs, onToggleFav, openAlbum, openArtist, openSource, say }: { playTrack: (t: Track) => void; playAll: (t: Track[]) => void; openAlbum: (a: { id: string; title: string; artist: string }) => void; openArtist: (a: { id: string; name: string }) => void; openSource: (target: string) => void; say: (m: string) => void } & LibProps) {
   const [data, setData] = useState<FavoritesResolved | null>(null);
+  // #559 : bouton « Parcourir » des cartes album favoris.
+  const browseAlbum = (id: string) => { void openAlbumInBrowse(id, openSource, say); };
   useEffect(() => { api.favoritesResolved().then(setData).catch(() => setData({ tracks: [], albums: [], artists: [] })); }, [favs]);
   const empty = !data || (data.tracks.length === 0 && data.albums.length === 0 && data.artists.length === 0);
   return (
@@ -506,9 +534,10 @@ export function FavoritesView({ playTrack, playAll, favs, onToggleFav, openAlbum
                   <div key={a.id} className="card" onClick={() => openAlbum({ id: a.id, title: a.title, artist: a.artist })}>
                     <div className="cover"><SmartImg local={a.cover_track_id ? api.coverUrl(a.cover_track_id) : null} fallback={api.albumImageUrl(a.id)} icon="note" />
                       <FavHeart on onToggle={() => onToggleFav("album", a.id)} />
+                      <BrowseBtn onClick={() => browseAlbum(a.id)} />
                     </div>
                     <div className="t">{a.title}</div>
-                    <div className="s">{a.artist}{a.year ? ` · ${a.year}` : ""} · {cl(a.track_count, "titre", "titres")}</div>
+                    <div className="s">{a.artist}{a.year ? <> · <a className="year-link" title={t("Ouvrir dans Parcourir")} onClick={(e) => { e.stopPropagation(); browseAlbum(a.id); }}>{a.year}</a></> : ""} · {cl(a.track_count, "titre", "titres")}</div>
                   </div>
                 ))}
               </div>

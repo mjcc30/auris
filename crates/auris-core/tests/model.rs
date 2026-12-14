@@ -144,6 +144,70 @@ fn track_keys_finalise() {
 }
 
 #[test]
+fn album_key_fusionne_les_variantes_multi_disques() {
+    // A multi-disc release tagged "…, Disc 2" on the second disc must share the
+    // album key, otherwise the album shows up twice in the library (#559).
+    let k1 = Track::album_key_for("Marvin Gaye", "What's Going On (Deluxe Edition)");
+    let k2 = Track::album_key_for("Marvin Gaye", "What's Going On [Deluxe Edition], Disc 2");
+    assert_eq!(k1, k2);
+    assert_eq!(
+        Track::album_key_for("A", "Live (CD 1)"),
+        Track::album_key_for("A", "Live - CD 2")
+    );
+    assert_eq!(
+        Track::album_key_for("A", "Live (Vol. 1)"),
+        Track::album_key_for("A", "Live, Volume 2")
+    );
+    // Distinct albums must not merge.
+    assert_ne!(
+        Track::album_key_for("A", "Greatest Hits"),
+        Track::album_key_for("A", "Greatest Hits Live")
+    );
+    // A title made only of a disc marker is not emptied.
+    assert_eq!(Track::album_key_for("A", "Disc 2"), "a|disc 2");
+}
+
+#[test]
+fn album_key_markers_limites_559() {
+    // "cd 1/2" is a numeric marker (slash allowed) -> stripped.
+    assert_eq!(
+        Track::album_key_for("A", "Live CD 1/2"),
+        Track::album_key_for("A", "Live")
+    );
+    // a single letter is a valid marker ("side a") -> stripped.
+    assert_eq!(
+        Track::album_key_for("A", "Live Side A"),
+        Track::album_key_for("A", "Live")
+    );
+    // but "2x" is not numeric, "ab" is not a single letter, and "hits" is not a
+    // marker word: none of these may be stripped.
+    assert_ne!(
+        Track::album_key_for("A", "Live Disc 2x"),
+        Track::album_key_for("A", "Live")
+    );
+    assert_ne!(
+        Track::album_key_for("A", "Live Side AB"),
+        Track::album_key_for("A", "Live")
+    );
+    assert_ne!(
+        Track::album_key_for("A", "Greatest Hits 2"),
+        Track::album_key_for("A", "Greatest Hits")
+    );
+}
+
+#[test]
+fn finalize_keys_normalise_l_album() {
+    let mut t = Track::new("src://nas/a/b.flac".into(), "nas".into());
+    t.album_artist = "Marvin Gaye".into();
+    t.album = "What's Going On [Deluxe Edition], Disc 2".into();
+    t.finalize_keys();
+    assert_eq!(
+        t.album_key,
+        Track::album_key_for("Marvin Gaye", "What's Going On (Deluxe Edition)")
+    );
+}
+
+#[test]
 fn detect_ai_title_marqueurs() {
     use auris_core::detect_ai_title;
     assert!(detect_ai_title("Morceau (AI)"));

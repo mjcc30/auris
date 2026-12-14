@@ -65,6 +65,13 @@ export interface Artist {
   cover_track_id?: string | null;
 }
 
+/** Détail d'un album (`GET /api/library/albums/{id}`) — utilisé pour le bouton Parcourir (#559). */
+export interface AlbumDetail {
+  album: Album | null;
+  tracks: Track[];
+  cover_url: string | null;
+}
+
 export interface ArtistDetail {
   artist: Artist;
   albums: Album[];
@@ -1339,6 +1346,7 @@ export const api = {
     req<{ kind: FavKind; id: string; favorited: boolean }>("/api/favorites/toggle", post({ kind, id }))
       .then((r) => { bustCache("favs"); return r; }),
   albums: () => cached<Album[]>("albums", 20000, () => req<Album[]>("/api/library/albums")),
+  album: (id: string) => req<AlbumDetail>(`/api/library/albums/${encodeURIComponent(id)}`),
   artists: () => cached<Artist[]>("artists", 20000, () => req<Artist[]>("/api/library/artists")),
   artist: (id: string) => req<ArtistDetail>(`/api/library/artists/${encodeURIComponent(id)}`),
   search: (q: string, source?: string) =>

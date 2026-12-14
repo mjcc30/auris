@@ -759,7 +759,8 @@ export default function App() {
           {view === "favorites" && (
             <FavoritesView playTrack={playTrack} playAll={playAll} favs={favs} onToggleFav={toggleFav}
               openAlbum={(a) => { setPendingAlbum(a); setPendingArtist(null); setView("library"); }}
-              openArtist={(a) => { setPendingArtist(a); setPendingAlbum(null); setView("library"); }} />
+              openArtist={(a) => { setPendingArtist(a); setPendingAlbum(null); setView("library"); }}
+              openSource={openSource} say={say} />
           )}
           {view === "browse" && <Browse sources={sources} src={browseSrc} upnpDevs={upnpDevs} health={health} onPickSource={(sid) => setBrowseSrc(sid)} playUri={playUri} act={act} say={say}
             browseTarget={browseTarget} onBrowseTargetDone={() => setBrowseTarget(null)} />}

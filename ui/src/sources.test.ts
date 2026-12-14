@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { allSourcesEntries, autoListView, editorialRails, groupRootEntries, hasRemoteCovers, isScannableKind, kindBlurb, kindIconName, kindLabel, sourceCardSub, sourceIdFromUri, archiveItemId, isArchiveItemUri} from "./sources";
+import { allSourcesEntries, albumFolderUri, autoListView, editorialRails, groupRootEntries, hasRemoteCovers, isScannableKind, kindBlurb, kindIconName, kindLabel, sourceCardSub, sourceIdFromUri, archiveItemId, isArchiveItemUri} from "./sources";
 
 describe("kindIconName", () => {
   it("mappe les kinds connus vers une icône", () => {
@@ -183,5 +183,26 @@ describe("editorialRails (#83 rails éditoriaux de l'accueil)", () => {
     const rails = editorialRails([qobuz(), qobuz({ id: "qobuz2", name: "Qobuz pro" })]);
     expect(rails).toHaveLength(6);
     expect(new Set(rails.map((r) => r.source.id))).toEqual(new Set(["qobuz1", "qobuz2"]));
+  });
+});
+
+describe("albumFolderUri (#559)", () => {
+  it("remonte au parent commun des dossiers de disques", () => {
+    const uris = [
+      "src://musique/1970/1971/Marvin Gaye - What's Going On/Deluxe Edition/01.flac",
+      "src://musique/1970/1971/Marvin Gaye - What's Going On/Deluxe Edition, Disc 2/01.flac",
+    ];
+    expect(albumFolderUri(uris)).toBe("src://musique/1970/1971/Marvin Gaye - What's Going On");
+  });
+  it("retombe sur le dossier de la première piste si les sources diffèrent", () => {
+    const uris = ["src://nas/a/01.flac", "src://usb/b/02.flac"];
+    expect(albumFolderUri(uris)).toBe("src://nas/a");
+  });
+  it("dossier direct pour une piste unique", () => {
+    expect(albumFolderUri(["src://nas/album/03.flac"])).toBe("src://nas/album");
+  });
+  it("null sans URI src://", () => {
+    expect(albumFolderUri([])).toBeNull();
+    expect(albumFolderUri(["http://example.com/x.mp3"])).toBeNull();
   });
 });

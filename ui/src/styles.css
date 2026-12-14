@@ -304,6 +304,11 @@ label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-w
 .fav-heart:hover { transform: scale(1.12); opacity: 1; }
 .fav-heart.on { color: var(--accent-ink); opacity: 1; }
 .cover .fav-heart { position: absolute; top: 8px; right: 8px; }
+/* #559 : bouton « Parcourir » en bas à droite de la pochette */
+.cover .fav-heart.browse-btn { top: auto; bottom: 8px; }
+/* #559 : année cliquable sous la carte album -> ouvre l'album dans Parcourir */
+.year-link { color: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.year-link:hover { color: var(--accent-ink); }
 /* Badge format/qualité sur les tuiles audio (#168) */
 .cover .fmt-badge { position: absolute; left: 6px; bottom: 6px; background: rgba(0, 0, 0, 0.55); color: #fff; }
 /* #477 : card façon Nova — pochette insérée avec ses propres coins arrondis (plus de bloc à fleur) */
