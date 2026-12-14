@@ -97,6 +97,8 @@ pub struct BluetoothHub {
     inner: Mutex<Inner>,
     /// bluetoothctl binary (env `AURIS_BLUETOOTHCTL_BIN` or "bluetoothctl").
     bin: String,
+    /// How long `scan on` stays active (tests shrink it).
+    scan_window: Duration,
 }
 
 // ---------- pure parsing helpers (unit-tested) ----------
@@ -234,6 +236,16 @@ pub(crate) fn ctl_failed(out: &str) -> Option<String> {
         .map(|l| l.to_string())
 }
 
+/// Drops agent-registration errors: the agent is only used to confirm pairing,
+/// not to discover devices, and bluez answers "Failed to register agent object"
+/// when the adapter is off or another client already holds the agent slot.
+pub(crate) fn strip_agent_errors(out: &str) -> String {
+    out.lines()
+        .filter(|l| !l.contains("register agent"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// Maps a Bluetooth MAC (+ optional device name) to a cpal output device.
 /// Linux: `bluez_output.<MAC>.a2dp_sink`; Windows: WASAPI endpoint whose
 /// name contains the Bluetooth device name.
@@ -303,9 +315,15 @@ impl BluetoothHub {
 
     /// Hub with an explicit binary path (tests: mock bluetoothctl).
     pub fn with_bin(bin: &str) -> Arc<Self> {
+        Self::with_bin_window(bin, Duration::from_secs(SCAN_WINDOW_SECS))
+    }
+
+    /// Hub with an explicit binary path and scan window (tests: mock bluetoothctl).
+    pub fn with_bin_window(bin: &str, scan_window: Duration) -> Arc<Self> {
         Arc::new(BluetoothHub {
             inner: Mutex::new(Inner::default()),
             bin: bin.to_string(),
+            scan_window,
         })
     }
 
@@ -368,6 +386,27 @@ impl BluetoothHub {
 
     async fn available(&self) -> bool {
         self.run_ctl("version\nquit\n").await.is_ok()
+    }
+
+    /// Powers the adapter on (`power on`) and waits for `Powered: yes` — bluez
+    /// applies the property asynchronously, so poll `power show`. No-op when
+    /// bluetoothctl is absent (the caller's spawn error is the meaningful one).
+    async fn power_on(&self, what: &str) -> ApiResult<()> {
+        if !self.available().await {
+            return Ok(());
+        }
+        let _ = self.run_ctl("power on\n").await;
+        for _ in 0..8 {
+            match self.run_ctl("power show\n").await {
+                Ok(p) if p.lines().any(|l| l.contains("Powered: yes")) => return Ok(()),
+                Ok(_) => {}
+                Err(_) => return Ok(()), // transient: let the real command report it
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+        Err(err(format!(
+            "{what}: adaptateur Bluetooth éteint (`power on` sans effet) — vérifiez rfkill / hci0"
+        )))
     }
 
     /// Fresh status: probe + adapter power + known devices (BlueZ side).
@@ -438,6 +477,9 @@ impl BluetoothHub {
             self.inner.lock().unwrap().scanning = false;
             return Ok(self.refresh().await);
         }
+        // the adapter may be off (fresh boot): power it on before scanning,
+        // otherwise bluez fails agent registration / discovery (#542)
+        self.power_on("scan").await?;
         {
             self.inner.lock().unwrap().scanning = true;
         }
@@ -459,12 +501,12 @@ impl BluetoothHub {
                 .await
                 .map_err(|e| err(format!("bluetoothctl stdin: {e}")))?;
             // keep stdin open (and the scan running) during the window
-            tokio::time::sleep(Duration::from_secs(SCAN_WINDOW_SECS)).await;
+            tokio::time::sleep(self.scan_window).await;
             let _ = stdin.write_all(b"scan off\nquit\n").await;
             let _ = stdin.shutdown().await;
         }
         let waited = tokio::time::timeout(
-            Duration::from_secs(SCAN_WINDOW_SECS + CTL_TIMEOUT_SECS),
+            self.scan_window + Duration::from_secs(CTL_TIMEOUT_SECS),
             child.wait_with_output(),
         )
         .await
@@ -475,7 +517,9 @@ impl BluetoothHub {
             String::from_utf8_lossy(&waited.stdout),
             String::from_utf8_lossy(&waited.stderr)
         );
-        if let Some(f) = ctl_failed(&text) {
+        // agent registration errors are not fatal for discovery (#542): the
+        // agent only serves pairing, another client may already hold the slot
+        if let Some(f) = ctl_failed(&strip_agent_errors(&text)) {
             self.inner.lock().unwrap().scanning = false;
             return Err(err(format!("scan: {f}")));
         }
@@ -515,6 +559,7 @@ impl BluetoothHub {
 
     pub async fn pair(&self, mac: &str) -> ApiResult<BtStatus> {
         let m = Self::check_mac(mac)?;
+        self.power_on(&format!("appariement {m}")).await?;
         self.ctl_simple(
             &format!("agent on\ndefault-agent\npair {m}\n"),
             format!("appariement {m}"),
@@ -524,6 +569,7 @@ impl BluetoothHub {
 
     pub async fn connect(&self, mac: &str) -> ApiResult<BtStatus> {
         let m = Self::check_mac(mac)?;
+        self.power_on(&format!("connexion {m}")).await?;
         self.ctl_simple(&format!("connect {m}\n"), format!("connexion {m}"))
             .await
     }
@@ -553,6 +599,9 @@ impl BluetoothHub {
         if !self.available().await {
             return Ok(());
         }
+        // best effort: a fresh boot leaves the adapter off, trusted devices
+        // can only reconnect once it is powered on (#542)
+        let _ = self.power_on("auto-connexion").await;
         let devs = self.run_ctl("devices\n").await?;
         let mut preferred_connected = false;
         let pref = s.settings.read().unwrap().bluetooth.preferred.clone();
@@ -823,12 +872,7 @@ while IFS= read -r line; do
   esac
 done
 ";
-        std::fs::write(&bin, script).unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
+        write_executable_mock(&bin, script);
         let hub = BluetoothHub::with_bin(bin.to_str().unwrap());
         let st = hub.refresh().await;
         assert!(st.available, "{:?}", st.error);
@@ -840,6 +884,180 @@ done
         assert!(hub.connect("58:4C:9A:01:02:03").await.is_ok());
         assert!(hub.pair("58:4C:9A:01:02:03").await.is_ok());
         assert!(hub.connect("nope").await.is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn strip_agent_errors_542() {
+        // agent registration is only needed for pairing: a scan must not fail
+        // on "Failed to register agent object" (adapter off, or another client
+        // holding the agent slot)
+        let out = "Failed to register agent object\n[NEW] Device 58:4C:9A:01:02:03 Eris Sub 8BT\n";
+        let clean = strip_agent_errors(out);
+        assert!(!clean.contains("register agent"), "{clean}");
+        assert!(ctl_failed(&clean).is_none());
+        // raw output still fails (pair path stays strict)
+        assert!(ctl_failed(out).is_some());
+        // a real discovery failure is not masked
+        let out2 = "Failed to start discovery: org.bluez.Error.Failed\n";
+        assert!(ctl_failed(&strip_agent_errors(out2)).is_some());
+    }
+
+    /// Writes `script` to `bin` as an executable mock. The content goes to a
+    /// temporary name first and is then renamed into place: executing a file
+    /// whose write FD is still closing fails with ETXTBSY ("Text file busy")
+    /// on overlayfs (#542 CI flake on the ubuntu runner).
+    #[cfg(not(windows))]
+    fn write_executable_mock(bin: &std::path::Path, script: &str) {
+        let tmp = bin.with_extension(format!("tmp-{}", std::process::id()));
+        std::fs::write(&tmp, script).unwrap();
+        std::fs::rename(&tmp, bin).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+
+    #[cfg(not(windows))]
+    fn write_stateful_mock(dir: &std::path::Path) -> std::path::PathBuf {
+        std::fs::create_dir_all(dir).unwrap();
+        let bin = dir.join("bluetoothctl-mock");
+        // Stateful mock: power state in $DIR/power.state, received commands in
+        // $DIR/cmds.log; $DIR/stuck = `power on` has no effect,
+        // $DIR/agent-broken = agent registration always fails.
+        let script = r#"#!/bin/sh
+DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+ST="$DIR/power.state"
+LOG="$DIR/cmds.log"
+[ -f "$ST" ] || echo no > "$ST"
+while IFS= read -r line; do
+  printf '%s\n' "$line" >> "$LOG"
+  case "$line" in
+    version*) echo "bluetoothctl: 5.66" ;;
+    "power show")
+      if [ "$(cat "$ST")" = yes ]; then
+        printf 'Controller 00:11:22:33:44:55 (public)\n\tPowered: yes\n'
+      else
+        printf 'Controller 00:11:22:33:44:55 (public)\n\tPowered: no\n'
+      fi ;;
+    "power on")
+      if [ -f "$DIR/stuck" ]; then
+        echo "Failed to change power on: org.bluez.Error.Failed"
+      else
+        echo yes > "$ST"
+        echo "Changing power on succeeded"
+      fi ;;
+    "power off") echo no > "$ST"; echo "Changing power off succeeded" ;;
+    "agent on"|default-agent)
+      if [ -f "$DIR/agent-broken" ] || [ "$(cat "$ST")" != yes ]; then
+        echo "Failed to register agent object"
+      elif [ "$line" = "agent on" ]; then
+        echo "Agent registered"
+      else
+        echo "Default agent request successful"
+      fi ;;
+    "scan on")
+      if [ "$(cat "$ST")" = yes ]; then
+        printf '[NEW] Device 58:4C:9A:01:02:03 Eris Sub 8BT\nDiscovery started\n'
+      else
+        echo "Failed to start discovery: org.bluez.Error.Failed"
+      fi ;;
+    "scan off") echo "Discovery stopped" ;;
+    devices) printf 'Device 58:4C:9A:01:02:03 Eris Sub 8BT\n' ;;
+    "info "*) printf 'Device 58:4C:9A:01:02:03 (public)\n\tName: Eris Sub 8BT\n\tPaired: yes\n\tTrusted: yes\n\tConnected: no\n\tUUID: Audio Sink        (0000110b-0000-1000-8000-00805f9b34fb)\n' ;;
+    "pair "*)
+      if [ "$(cat "$ST")" = yes ]; then echo "Pairing successful"; else echo "Failed to pair: org.bluez.Error.Failed"; fi ;;
+    "connect "*) echo "Connection: Successful" ;;
+    quit) break ;;
+    *) : ;;
+  esac
+done
+"#;
+        write_executable_mock(&bin, script);
+        bin
+    }
+
+    #[cfg(not(windows))]
+    #[tokio::test]
+    async fn scan_allume_adaptateur_avant_scan_542() {
+        let dir = std::env::temp_dir().join(format!("auris-bt-off-{}-542", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let bin = write_stateful_mock(&dir);
+        let hub = BluetoothHub::with_bin_window(bin.to_str().unwrap(), Duration::from_millis(50));
+        // adapter starts OFF (RPi fresh boot)
+        let st = hub.refresh().await;
+        assert!(st.available, "{:?}", st.error);
+        assert!(!st.adapter_on, "mock must start powered off");
+        // scan must power the adapter on first, then discover
+        // unwrap_or_else: ApiError has no Debug impl (Display only, via AurisError)
+        let st = hub
+            .scan(true)
+            .await
+            .unwrap_or_else(|e| panic!("scan must succeed once powered on: {}", e.0));
+        assert!(
+            st.adapter_on,
+            "scan must power the adapter on: {:?}",
+            st.error
+        );
+        assert!(
+            st.found.iter().any(|d| d.name == "Eris Sub 8BT"),
+            "found: {:?}",
+            st.found
+        );
+        let log = std::fs::read_to_string(dir.join("cmds.log")).unwrap();
+        let i_on = log.find("power on").expect("power on sent");
+        let i_scan = log.find("scan on").expect("scan on sent");
+        assert!(i_on < i_scan, "power on must precede scan on:\n{log}");
+        // pair also powers the adapter on (reset state to off first)
+        std::fs::write(dir.join("power.state"), "no").unwrap();
+        std::fs::remove_file(dir.join("cmds.log")).unwrap();
+        assert!(hub.pair("58:4C:9A:01:02:03").await.is_ok());
+        let log = std::fs::read_to_string(dir.join("cmds.log")).unwrap();
+        let i_on = log.find("power on").expect("power on sent");
+        let i_pair = log.find("pair 58:4C:9A:01:02:03").expect("pair sent");
+        assert!(i_on < i_pair, "power on must precede pair:\n{log}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(not(windows))]
+    #[tokio::test]
+    async fn scan_ignore_erreur_enregistrement_agent_542() {
+        // even with the adapter on, "Failed to register agent object" (another
+        // client holding the agent slot) must not fail the scan — the agent is
+        // only needed for pairing, not discovery
+        let dir = std::env::temp_dir().join(format!("auris-bt-agent-{}-542", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let bin = write_stateful_mock(&dir);
+        std::fs::write(dir.join("power.state"), "yes").unwrap();
+        std::fs::write(dir.join("agent-broken"), "").unwrap();
+        let hub = BluetoothHub::with_bin_window(bin.to_str().unwrap(), Duration::from_millis(50));
+        let st = hub
+            .scan(true)
+            .await
+            .unwrap_or_else(|e| panic!("scan must ignore agent registration errors: {}", e.0));
+        assert!(
+            st.found.iter().any(|d| d.name == "Eris Sub 8BT"),
+            "{:?}",
+            st.found
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(not(windows))]
+    #[tokio::test]
+    async fn scan_erreur_claire_si_power_on_bloque_542() {
+        let dir = std::env::temp_dir().join(format!("auris-bt-stuck-{}-542", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let bin = write_stateful_mock(&dir);
+        std::fs::write(dir.join("stuck"), "").unwrap(); // power on has no effect
+        let hub = BluetoothHub::with_bin_window(bin.to_str().unwrap(), Duration::from_millis(50));
+        let e = hub
+            .scan(true)
+            .await
+            .expect_err("scan must fail when the adapter cannot be powered on");
+        let msg = e.0.to_string(); // ApiError: no Debug, Display via AurisError
+        assert!(msg.contains("adaptateur"), "{msg}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

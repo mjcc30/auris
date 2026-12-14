@@ -154,9 +154,9 @@ system sound server: a connected A2DP device is a cpal device named
 | Method | Route | Description |
 |---|---|---|
 | GET | `/api/bluetooth/status` | `{available, version, management, os, adapter_on, scanning, devices, found, bt_outputs, log, error}` — `devices` = paired devices (BlueZ `info`: paired/trusted/connected/A2DP), `found` = last scan, `bt_outputs` = BT audio outputs currently visible to cpal |
-| POST | `/api/bluetooth/scan` | `{"on": bool}` — one-shot scan (~8 s window on), returns the fresh status with `found` |
-| POST | `/api/bluetooth/pair` | `{"mac": "AA:BB:CC:DD:EE:FF"}` (400 if the MAC is malformed) |
-| POST | `/api/bluetooth/connect` | `{"mac": …}` — A2DP connection |
+| POST | `/api/bluetooth/scan` | `{"on": bool}` — powers the adapter on first (`power on`, then polls `power show`, #542), then one-shot scan (~8 s window on), returns the fresh status with `found` |
+| POST | `/api/bluetooth/pair` | `{"mac": "AA:BB:CC:DD:EE:FF"}` (400 if the MAC is malformed) — powers the adapter on first (#542) |
+| POST | `/api/bluetooth/connect` | `{"mac": …}` — A2DP connection, powers the adapter on first (#542) |
 | POST | `/api/bluetooth/disconnect` | `{"mac": …}` |
 | POST | `/api/bluetooth/trust` | `{"mac": …, "trusted": bool}` — trusted devices are reconnected at startup when `bluetooth.auto_connect` |
 | POST | `/api/bluetooth/remove` | `{"mac": …}` — forget the device |
