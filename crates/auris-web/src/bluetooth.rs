@@ -872,7 +872,7 @@ while IFS= read -r line; do
   esac
 done
 ";
-        write_executable_mock(&bin, &script);
+        write_executable_mock(&bin, script);
         let hub = BluetoothHub::with_bin(bin.to_str().unwrap());
         let st = hub.refresh().await;
         assert!(st.available, "{:?}", st.error);
@@ -974,7 +974,7 @@ while IFS= read -r line; do
   esac
 done
 "#;
-        write_executable_mock(&bin, &script);
+        write_executable_mock(&bin, script);
         bin
     }
 
