@@ -249,6 +249,16 @@ const BROWSE_MOCK = {
   "src://mock-archive/Metallica - Ride The Lightning (Album) (1984) [FLAC]": [
     { name: "01 - Fight Fire With Fire.flac", uri: "src://mock-archive/Metallica - Ride The Lightning (Album) (1984) [FLAC]/01 - Fight Fire With Fire.flac", is_dir: false, size: 9800000, format: { kind: "flac", sample_rate: 96000, bits: 24, channels: 2 }, is_audio: true },
   ],
+  // #552 : item archive.org (source kind "archive") avec fichiers de formats mixtes
+  "src://mock-arch2/": [
+    { name: "KindOfBlue", uri: "src://mock-arch2/item/KindOfBlue", is_dir: true, size: null, format: null, is_audio: false },
+  ],
+  "src://mock-arch2/item/KindOfBlue": [
+    { name: "01 - So What.flac", uri: "src://mock-arch2/file/KindOfBlue/01 - So What.flac", is_dir: false, size: 42000000, format: { kind: "flac", sample_rate: 44100, bits: 16, channels: 2 }, is_audio: true },
+    { name: "02 - Freddie Freeloader.flac", uri: "src://mock-arch2/file/KindOfBlue/02 - Freddie Freeloader.flac", is_dir: false, size: 61000000, format: { kind: "flac", sample_rate: 96000, bits: 24, channels: 2 }, is_audio: true },
+    { name: "01 - So What.mp3", uri: "src://mock-arch2/file/KindOfBlue/01 - So What.mp3", is_dir: false, size: 8100000, format: { kind: "mp3", sample_rate: 44100, bits: 16, channels: 2 }, is_audio: true },
+    { name: "03 - Blue In Green.dsf", uri: "src://mock-arch2/file/KindOfBlue/03 - Blue In Green.dsf", is_dir: false, size: 88000000, format: { kind: "dsf", sample_rate: 2822400, bits: 1, channels: 2 }, is_audio: true },
+  ],
   // #510 : arborescence Qobuz façon play.qobuz.com (Découvrir / Magazine / Favoris / Mes playlists)
   "src://mock-qobuz/": [
     { name: "Découvrir", uri: "src://mock-qobuz/discover/", is_dir: true, size: null, format: null, is_audio: false },
@@ -588,7 +598,15 @@ async function handleApi(req, res, url) {
   }
   if (req.method === "GET" && path.startsWith("/api/browse")) {
     const uri = url.searchParams.get("uri") ?? "";
-    let list = BROWSE_MOCK[uri] ? [...BROWSE_MOCK[uri]] : [];
+    // #552 : query `?format=…` d'un item archive.org — lookup sur la base, filtre par extension
+    const q = uri.indexOf("?");
+    const base = q >= 0 ? uri.slice(0, q) : uri;
+    const fmt = q >= 0 ? new URLSearchParams(uri.slice(q + 1)).get("format") : null;
+    let list = BROWSE_MOCK[base] ? [...BROWSE_MOCK[base]] : [];
+    if (fmt) {
+      const exts = fmt === "dsf-dff" ? [".dsf", ".dff"] : [`.${fmt.toLowerCase()}`];
+      list = list.filter((e) => !e.is_dir && exts.some((x) => e.name.toLowerCase().endsWith(x)));
+    }
     // #184 : arborescence « Enregistrements radio » de la source locale mock
     if (uri === "src://mock-local/") list.push({ name: "Enregistrements radio", uri: REC_DIR, is_dir: true, size: null, format: null, is_audio: false });
     else if (uri === REC_DIR) list.push({ name: "Radio Test", uri: `${REC_DIR}Radio Test/`, is_dir: true, size: null, format: null, is_audio: false });

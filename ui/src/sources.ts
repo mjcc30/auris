@@ -149,9 +149,15 @@ export function isRecordingUri(uri: string): boolean {
   const rel = relPathFromUri(uri);
   return rel !== null && rel.startsWith(`${RECORD_SUBDIR}/`) && rel.length > RECORD_SUBDIR.length + 1 && !rel.endsWith("/");
 }
+/// Vrai si l'URI désigne un dossier item archive.org `src://<id>/item/<identifier>`
+/// (query `?format=…` comprise, #552).
+export function isArchiveItemUri(uri: string): boolean {
+  return /^src:\/\/[^/]+\/item\/[^/?]+(\?[^/]*)?\/?$/.test(uri);
+}
 /// Identifiant archive.org d'un URI `src://<id>/item/<identifier>` (#150), ou null.
+/// La query `?format=…` est ignorée (#552).
 export function archiveItemId(uri: string): string | null {
-  const m = /^src:\/\/[^/]+\/item\/([^/]+)\/?$/.exec(uri);
+  const m = /^src:\/\/[^/]+\/item\/([^/?]+)(\?[^/]*)?\/?$/.exec(uri);
   return m ? decodeURIComponent(m[1]) : null;
 }
 

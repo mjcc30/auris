@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { allSourcesEntries, autoListView, editorialRails, groupRootEntries, hasRemoteCovers, isScannableKind, kindBlurb, kindIconName, kindLabel, sourceCardSub, sourceIdFromUri, archiveItemId} from "./sources";
+import { allSourcesEntries, autoListView, editorialRails, groupRootEntries, hasRemoteCovers, isScannableKind, kindBlurb, kindIconName, kindLabel, sourceCardSub, sourceIdFromUri, archiveItemId, isArchiveItemUri} from "./sources";
 
 describe("kindIconName", () => {
   it("mappe les kinds connus vers une icône", () => {
@@ -59,6 +59,13 @@ describe("allSourcesEntries (#160 racine « Toutes les sources »)", () => {
     expect(archiveItemId("src://arc/file/KindOfBlue/01.mp3")).toBeNull();
     expect(archiveItemId("src://arc/popular")).toBeNull();
     expect(archiveItemId("upnp://h:8200")).toBeNull();
+    // query ?format=… ignorée (#552)
+    expect(archiveItemId("src://arc/item/KindOfBlue?format=flac")).toBe("KindOfBlue");
+    expect(isArchiveItemUri("src://arc/item/KindOfBlue")).toBe(true);
+    expect(isArchiveItemUri("src://arc/item/KindOfBlue?format=flac")).toBe(true);
+    expect(isArchiveItemUri("src://arc/item/KindOfBlue/")).toBe(true); // slash final accepté
+    expect(isArchiveItemUri("src://arc/file/KindOfBlue/01.flac")).toBe(false);
+    expect(isArchiveItemUri("src://arc/popular")).toBe(false);
   });
 
 });

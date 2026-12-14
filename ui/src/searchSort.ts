@@ -92,3 +92,20 @@ export function filterFormat<T extends { format: { kind: string } | null }>(item
   if (!fmt || fmt === "all") return [...items];
   return items.filter((x) => x.format?.kind === fmt);
 }
+
+/// Réécrit une URI de navigation avec une query `?format=…` (fmt vide = query
+/// retirée). Utilisé par Parcourir pour filtrer les fichiers d'un item
+/// archive.org côté backend (#551/#552).
+export function withFormatQuery(uri: string, fmt: string): string {
+  const base = uri.split("?")[0];
+  return fmt ? `${base}?format=${encodeURIComponent(fmt)}` : base;
+}
+
+/// Valeur de chip de format d'un nom de fichier : extension en minuscules,
+/// avec le groupe « dsf-dff » pour .dsf/.dff (#552).
+export function extFmtOf(name: string): string {
+  const m = /\.([a-z0-9]+)$/i.exec(name);
+  const ext = m ? m[1].toLowerCase() : "";
+  if (ext === "dsf" || ext === "dff") return "dsf-dff";
+  return ext;
+}
