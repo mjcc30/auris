@@ -573,3 +573,50 @@ test.describe("Parcourir — source Tidal : parité tidal.com (#514)", () => {
     await expect(page.locator(".content .grid .card", { hasText: "Playlist publique" })).toHaveCount(1);
   });
 });
+
+
+// #552 — Filtre de format (chips FLAC/MP3/DSF-DFF) sur un item archive.org
+// dans Parcourir : la liste est re-demandée avec `?format=…` sur l'URI.
+test.describe("Parcourir — filtre de format d'un item archive.org (#552)", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.request.post("/api/__test/reset");
+    await page.request.post("/api/__test/mock-sources", { data: { sources: [...SOURCES, { id: "mock-arch2", name: "archive.org", enabled: true, kind: "archive" }], health: { ...HEALTH, "mock-arch2": { source_id: "mock-arch2", ok: true, latency_ms: 5, bytes_read: 0, detail: "", checked_at: 0 } } } });
+    await page.goto("/");
+    await page.locator(".nav-item", { hasText: "Parcourir" }).click();
+    await page.locator(".content .grid .card", { hasText: "archive.org" }).click();
+    await page.locator(".content .grid .card", { hasText: "KindOfBlue" }).click();
+  });
+
+  test("les chips filtrent la liste via ?format=… sur l'URI de parcours", async ({ page }) => {
+    const chips = page.locator(".content .chips .chip-btn");
+    const rows = page.locator(".content .grid .card");
+    // 4 fichiers, 4 chips (Tous formats/FLAC/MP3/DSF/DFF)
+    await expect(chips).toHaveCount(4);
+    await expect(rows).toHaveCount(4);
+
+    let lastBrowse = "";
+    page.on("request", (r) => { if (r.url().includes("/api/browse?uri=")) lastBrowse = r.url(); });
+
+    await test.step("When je clique sur FLAC", async () => {
+      await chips.filter({ hasText: "FLAC" }).click();
+    });
+
+    await test.step("Then seules les lignes .flac restent et la requête porte ?format=flac", async () => {
+      await expect(rows).toHaveCount(2);
+      await expect(rows.filter({ hasText: ".mp3" })).toHaveCount(0);
+      await expect(rows.filter({ hasText: ".dsf" })).toHaveCount(0);
+      await expect(chips.filter({ hasText: "FLAC" })).toHaveClass(/active/);
+      expect(decodeURIComponent(lastBrowse)).toContain("src://mock-arch2/item/KindOfBlue?format=flac");
+    });
+
+    await test.step("When je clique sur DSF/DFF puis Tous formats", async () => {
+      await chips.filter({ hasText: "DSF/DFF" }).click();
+      await expect(rows).toHaveCount(1);
+      await expect(rows.filter({ hasText: ".dsf" })).toHaveCount(1);
+      expect(decodeURIComponent(lastBrowse)).toContain("format=dsf-dff");
+      await chips.filter({ hasText: "Tous formats" }).click();
+      await expect(rows).toHaveCount(4);
+      expect(decodeURIComponent(lastBrowse)).not.toContain("format=");
+    });
+  });
+});

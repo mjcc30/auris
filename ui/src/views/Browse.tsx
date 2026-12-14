@@ -5,7 +5,8 @@ import { t } from "../i18n";
 import { fmtFormat } from "../player";
 import { dotClassOf } from "../sourcehealth";
 import { breadcrumbCrumbs, crumbDepth, pushCrumbSeg } from "../breadcrumb";
-import { allSourcesEntries, archiveItemId, autoListView, groupRootEntries, hasRemoteCovers, isRecordingUri, isScannableKind, kindIconName, kindLabel, sourceCardSub, sourceIdFromUri } from "../sources";
+import { allSourcesEntries, archiveItemId, autoListView, groupRootEntries, hasRemoteCovers, isArchiveItemUri, isRecordingUri, isScannableKind, kindIconName, kindLabel, sourceCardSub, sourceIdFromUri } from "../sources";
+import { withFormatQuery } from "../searchSort";
 import { useEffect, useRef, useState } from "react";
 
 type MenuState = { x: number; y: number; entry: BrowseEntry } | null;
@@ -47,9 +48,17 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
   // Racine « upnp://<location> » (serveur découvert, #11) ou source configurée.
   const isUpnp = !!id && id.startsWith("upnp://");
   const rootUri = !allRoot && id ? (isUpnp ? id : `src://${id}/`) : null;
-  const curUri = path.length > 0 ? path[path.length - 1].uri : rootUri ?? "";
+  const rawUri = path.length > 0 ? path[path.length - 1].uri : rootUri ?? "";
+  // #552 : filtre de format sur un item archive.org -> query `?format=…` sur
+  // l'URI de liste (le backend filtre, « Tout lire » / « File » suivent).
+  const [fmt, setFmt] = useState("");
+  const srcKind = id && !isUpnp ? sources.find((s2) => s2.id === id)?.kind : null;
+  const isItemDir = !allRoot && srcKind === "archive" && isArchiveItemUri(rawUri);
+  const curUri = isItemDir && fmt ? withFormatQuery(rawUri, fmt) : rawUri;
 
-  useEffect(() => { setPath([]); }, [id]);
+  useEffect(() => { setPath([]); setFmt(""); }, [id]);
+  // navigation dans un autre dossier : le filtre format est réinitialisé
+  useEffect(() => { setFmt(""); }, [path]);
   // #186 : navigation demandée vers un URI précis (ex. dossier d'un résultat de
   // recherche « Sources externes ») : on reconstruit le fil d'Ariane jusqu'au
   // dossier, le dernier segment garde l'URI exact de la cible.
@@ -255,6 +264,13 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
         </div>
       </div>
       <h1><Icon name={allRoot ? "server" : source ? kindIconName(source.kind) : "server"} size={28} /> {rootName}</h1>
+      {isItemDir && entries.some((e) => !e.is_dir && e.is_audio) && (
+        <div className="chips" style={{ marginTop: 0, marginBottom: 8 }}>
+          {([["", t("Tous formats")], ["flac", "FLAC"], ["mp3", "MP3"], ["dsf-dff", "DSF/DFF"]] as const).map(([v, label]) => (
+            <button key={v || "all"} className={`chip chip-btn ${fmt === v ? "active" : ""}`} onClick={() => setFmt(v)}>{label}</button>
+          ))}
+        </div>
+      )}
       {loading && <div className="empty">Chargement…</div>}
       {!loading && grid && allRoot && groups && (
         <>

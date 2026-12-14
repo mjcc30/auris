@@ -6,11 +6,13 @@ import type { SearchResults, Track } from "./api";
 import {
   catTotal,
   effectiveCat,
+  extFmtOf,
   filterFormat,
   sortBy,
   toTriple,
   totalOf,
   trackFormats,
+  withFormatQuery,
   type Triple,
 } from "./searchSort";
 
@@ -108,5 +110,22 @@ describe("formats (#477)", () => {
     expect(filterFormat(withFmt, "all").length).toBe(4);
     expect(filterFormat(withFmt, "flac").length).toBe(2);
     expect(filterFormat(withFmt, "dsf").length).toBe(0);
+  });
+});
+
+describe("withFormatQuery / extFmtOf (#552)", () => {
+  it("ajoute, remplace et retire la query format", () => {
+    expect(withFormatQuery("src://arc/item/KindOfBlue", "flac")).toBe("src://arc/item/KindOfBlue?format=flac");
+    expect(withFormatQuery("src://arc/item/KindOfBlue?format=mp3", "flac")).toBe("src://arc/item/KindOfBlue?format=flac");
+    expect(withFormatQuery("src://arc/item/KindOfBlue?format=flac", "")).toBe("src://arc/item/KindOfBlue");
+    expect(withFormatQuery("src://arc/popular", "")).toBe("src://arc/popular");
+  });
+  it("extFmtOf déduit le chip de format du nom de fichier", () => {
+    expect(extFmtOf("01 - So What.FLAC")).toBe("flac");
+    expect(extFmtOf("track.mp3")).toBe("mp3");
+    expect(extFmtOf("a/b/c.dsf")).toBe("dsf-dff");
+    expect(extFmtOf("x.DFF")).toBe("dsf-dff");
+    expect(extFmtOf("notes.txt")).toBe("txt");
+    expect(extFmtOf("noext")).toBe("");
   });
 });
