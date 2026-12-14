@@ -1104,4 +1104,22 @@ mod tests {
         let old: UpdateInfo = serde_json::from_value(legacy).unwrap();
         assert_eq!(old.published_at, None);
     }
+
+    #[test]
+    fn output_mode_cast_roundtrip_28() {
+        // #28: the Cast variant must round-trip like Local/Browser
+        assert_eq!(OutputMode::Local.as_str(), "local");
+        assert_eq!(OutputMode::Browser.as_str(), "browser");
+        assert_eq!(OutputMode::Cast.as_str(), "cast");
+        assert_eq!(OutputMode::parse("local"), Some(OutputMode::Local));
+        assert_eq!(OutputMode::parse("browser"), Some(OutputMode::Browser));
+        assert_eq!(OutputMode::parse("cast"), Some(OutputMode::Cast));
+        assert_eq!(OutputMode::parse("nope"), None);
+        // serde uses the same lowercase labels
+        assert_eq!(serde_json::to_string(&OutputMode::Cast).unwrap(), "\"cast\"");
+        assert_eq!(
+            serde_json::from_str::<OutputMode>("\"cast\"").unwrap(),
+            OutputMode::Cast
+        );
+    }
 }
