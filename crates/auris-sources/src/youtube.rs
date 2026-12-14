@@ -60,18 +60,44 @@ const PRINT_FMT: &str = "%(id)s|%(title)s|%(uploader)s|%(duration)s|%(live_statu
 const OPEN_PRINT_FMT: &str = "%(format_id)s|%(ext)s|%(url)s";
 
 /// Translates the configured `quality` into a yt-dlp `-f` selector (#316):
-/// "auto"/empty -> `bestaudio`, a bare itag ("140", "251"…) -> `<itag>/bestaudio`
-/// (fallback if the itag is unavailable), anything else is passed through as a
-/// raw yt-dlp format selector.
+/// "auto"/empty -> `bestaudio/best`, a bare itag ("140", "251"…) ->
+/// `<itag>/bestaudio/best` (fallbacks if the preferred format is unavailable —
+/// #563: bare `bestaudio` fails when only HLS/signature-gated audio remains),
+/// anything else is passed through as a raw yt-dlp format selector.
 pub fn format_selector(quality: &str) -> String {
     let q = quality.trim();
     if q.is_empty() || q == "auto" {
-        return "bestaudio".to_string();
+        return "bestaudio/best".to_string();
     }
     if !q.is_empty() && q.chars().all(|c| c.is_ascii_digit()) {
-        return format!("{q}/bestaudio");
+        return format!("{q}/bestaudio/best");
     }
     q.to_string()
+}
+
+/// Auto-generated "mix"/radio ids (RD…, VLRD…, OLAK…) are not playable as
+/// single watch URLs — yt-dlp answers "This video is unavailable" on every
+/// player_client (#563). Detected upfront for a clear error message.
+pub fn is_mix_id(video_id: &str) -> bool {
+    video_id.starts_with("VLRD") || video_id.starts_with("RD") || video_id.starts_with("OLAK")
+}
+
+/// yt-dlp args for `open` (#563): attempt 0 uses the default (web) player
+/// client; attempt 1 retries with alternate clients (bot-check / format drift).
+pub fn open_args(video_id: &str, selector: &str, attempt: u8) -> Vec<String> {
+    let mut args = vec!["--no-warnings".to_string(), "--no-playlist".to_string()];
+    if attempt >= 1 {
+        args.push("--extractor-args".to_string());
+        args.push("youtube:player_client=android,tv,web_safari".to_string());
+    }
+    args.extend([
+        "-f".to_string(),
+        selector.to_string(),
+        "--print".to_string(),
+        OPEN_PRINT_FMT.to_string(),
+        format!("{WATCH}{video_id}"),
+    ]);
+    args
 }
 
 /// Percent-encodes a search query for a URL query component (UTF-8).
@@ -302,15 +328,30 @@ impl SourceBackend for YoutubeSource {
             .to_string();
         let selector = format_selector(&self.quality);
         let url = tokio::task::spawn_blocking(move || {
-            let out = run_ytdlp(&[
-                "--no-warnings",
-                "--no-playlist",
-                "-f",
-                &selector,
-                "--print",
-                OPEN_PRINT_FMT,
-                &format!("{WATCH}{video_id}"),
-            ])?;
+            // auto-generated mixes are never playable as a watch URL (#563)
+            if is_mix_id(&video_id) {
+                return Err(AurisError::InvalidUri(format!(
+                    "youtube: les « mix » auto-générés ({video_id}) ne sont pas lisibles directement — recherchez le titre exact"
+                )));
+            }
+            let mut last_err: Option<AurisError> = None;
+            let mut out = String::new();
+            for attempt in 0..2u8 {
+                let args = open_args(&video_id, &selector, attempt);
+                let refs: Vec<&str> = args.iter().map(|a| a.as_str()).collect();
+                match run_ytdlp(&refs) {
+                    Ok(o) => {
+                        out = o;
+                        break;
+                    }
+                    Err(e) => last_err = Some(e),
+                }
+            }
+            let out = match last_err {
+                None => out,
+                Some(_) if !out.is_empty() => out,
+                Some(e) => return Err(e),
+            };
             let line = out
                 .lines()
                 .map(str::trim)
@@ -381,6 +422,37 @@ mod tests {
         let v = entries_from_ytdlp("yt", out);
         assert_eq!(v.len(), 2);
         assert_eq!(v[1].uri, "src://yt/video/id2");
+    }
+
+    #[test]
+    fn format_selector_auto_a_fallback_best_563() {
+        assert_eq!(format_selector("auto"), "bestaudio/best");
+        assert_eq!(format_selector("  "), "bestaudio/best");
+        assert_eq!(format_selector("251"), "251/bestaudio/best");
+        assert_eq!(format_selector("bestaudio[ext=m4a]"), "bestaudio[ext=m4a]");
+    }
+
+    #[test]
+    fn mix_ids_detectes_563() {
+        assert!(is_mix_id("VLRDCLAK5uy_ICFjzt1Af9IyPN5XBWuTKuLZrgFE08xU"));
+        assert!(is_mix_id("RDdQw4w9WgXcQ"));
+        assert!(is_mix_id("OLAK5uy_abc123"));
+        assert!(!is_mix_id("dQw4w9WgXcQ"));
+        assert!(!is_mix_id("fa5IWHDbftI"));
+    }
+
+    #[test]
+    fn open_args_tentative_player_client_563() {
+        let a0 = open_args("dQw4w9WgXcQ", "bestaudio/best", 0);
+        assert!(a0.iter().any(|a| a.contains("watch?v=dQw4w9WgXcQ")));
+        assert!(!a0.iter().any(|a| a.contains("player_client")));
+        let a1 = open_args("dQw4w9WgXcQ", "bestaudio/best", 1);
+        assert!(
+            a1.iter()
+                .any(|a| a.contains("player_client=android,tv,web_safari"))
+        );
+        assert!(a1.contains(&"bestaudio/best".to_string()));
+        assert!(a1.contains(&"https://www.youtube.com/watch?v=dQw4w9WgXcQ".to_string()));
     }
 
     #[test]

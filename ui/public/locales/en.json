@@ -712,11 +712,17 @@
   "Appairer": "Pair",
   "Utiliser comme sortie": "Use as output",
   "Sorties Bluetooth": "Bluetooth outputs",
-  "Lecture Qobuz OK ({format})": "Qobuz playback OK ({format})",
-  "Lecture Qobuz OK — « {track} » ({format})": "Qobuz playback OK — “{track}” ({format})",
-  "Tester la lecture Qobuz (résout une URL signée)": "Test Qobuz playback (resolves a signed URL)",
   "Token de session (optionnel — connexion et test de lecture à l'ajout)": "Session token (optional — sign-in and playback test on add)",
-  "Ouvrir dans Parcourir": "Open in Browse",
-  "Ouvrir le dossier de l'album dans Parcourir": "Open the album folder in Browse",
-  "Cet album n'est pas sur une source parcourable": "This album is not on a browsable source"
+  "Lecture OK ({format})": "Playback OK ({format})",
+  "Lecture OK — « {track} » ({format})": "Playback OK — “{track}” ({format})",
+  "Tester la lecture (résout une URL signée)": "Test playback (resolves a signed URL)",
+  "Access token (Bearer)": "Access token (Bearer)",
+  "Access token Bearer (optionnel — connexion et test de lecture à l'ajout, #540)": "Bearer access token (optional — sign-in and playback test on add, #540)",
+  "Alternative à la redirection OAuth quand elle bloque (#540) : connectez-vous sur tidal.com, ouvrez les outils développeur (F12) → onglet Réseau, cliquez sur une requête api.tidal.com → en-tête « Authorization: Bearer … » → copiez l'access_token (et le refresh_token si présent, dans la réponse du point /token).": "Alternative to the OAuth redirect when it is blocked (#540): sign in on tidal.com, open devtools (F12) → Network, click an api.tidal.com request → “Authorization: Bearer …” header → copy the access_token (and the refresh_token if present, in the /token response).",
+  "Coller un token de session Tidal": "Paste a Tidal session token",
+  "Coller un token Tidal (alternative à la redirection OAuth, #540)": "Paste a Tidal token (alternative to the OAuth redirect, #540)",
+  "Connexion Tidal non finalisée après 60 s — collez un token avec le bouton clé, ou relancez « Connecter »": "Tidal sign-in not completed after 60 s — paste a token with the key button, or run “Connect” again",
+  "Le token est validé auprès du service puis stocké uniquement en local (fichier 0600), jamais dans le dépôt ni dans config.toml.": "The token is validated with the service, then stored locally only (0600 file) — never in the repo nor in config.toml.",
+  "Refresh token (optionnel — renouvellement auto)": "Refresh token (optional — auto-renewal)",
+  "Token enregistré — compte Tidal connecté": "Token saved — Tidal account connected"
 }

@@ -115,6 +115,7 @@ host = "0.0.0.0"
 port = 3000
 volume = 80
 auto_update = true
+power_control = true
 repo_owner = "mjcc30"
 repo_name = "auris"
 

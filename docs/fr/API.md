@@ -66,7 +66,7 @@ Base : `http://<hôte>:3000`. Toutes les réponses sont en JSON. Les erreurs :
 | DELETE | `/api/sources/{id}` | supprime |
 | PATCH | `/api/sources/{id}` | `{enabled}` active/désactive (persisté) |
 | PUT | `/api/sources/{id}` | remplace la source (corps = source complète, `id` identique requis, sinon 400 ; persisté) |
-| POST | `/api/sources/{id}/test-playback` | sonde de lecture (#538) : résout côté serveur l'URL signée d'une piste — corps `{trackId?}` (défaut : premier favori audio) ; l'URL n'est jamais renvoyée, seulement `{ok, track_id, track, format}` |
+| POST | `/api/sources/{id}/test-playback` | sonde de lecture (#538/#540, Qobuz & Tidal) : résout côté serveur l'URL signée d'une piste — corps `{trackId?}` (défaut : premier favori audio) ; l'URL n'est jamais renvoyée, seulement `{ok, track_id, track, format}` |
 | GET | `/api/browse?uri=...` | contenu d'un dossier (`src://id/...`, `upnp://...`, URL m3u) |
 | GET | `/api/browse/tree?uri=...` | parcours **récursif** (fichiers audio ; un fichier = lui-même) |
 | GET | `/api/browse/cover?uri=...` | pochette d'un dossier : `cover.jpg`/`folder.jpg`/… du dossier, sinon pochette embarquée du 1er fichier audio (404 si aucune) |
