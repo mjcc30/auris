@@ -1,4 +1,12 @@
-# HANDOFF.md — recovery after session loss
+# HANDOFF.md — recovery after session loss
+
+## 2026-12-15 (v43) — préparation de l'orchestration Timon (branche `docs/timon-orchestration`)
+
+- **Timon** (ai-timon/timon 0.1.16, AGPL) retenu pour piloter Claude Code, Copilot CLI, Mistral Vibe (ACP) et Antigravity (`agy`, Google AI Pro) sur abonnements uniquement, avec bascule de quota. Doc complète lue ; guide Auris : `docs/en/TIMON.md` (nav mkdocs).
+- **Règles** (`AGENTS.md`) : trailers du commit = l'agent qui l'a écrit (plus seulement Mistral Vibe) ; WIP = 1 par sujet, au plus 2 tâches Timon (`TIMON_MAX_PARALLEL=2`) ; nouvelle section *Timon orchestration* (mode PR seul, merge humain inchangé, tâche bloquée plutôt que contournement, pas de `bypassPermissions` : aucun sandbox sous Windows).
+- **`.worktreelinks`** lie `target` dans les worktrees de tâches ; `.gitignore` passe de `/target/` à `/target` (un lien doit être ignoré comme fichier).
+- **À faire côté poste** (non versionné) : installer Timon, `telemetry.enabled=false` dans `%USERPROFILE%\.timon\timon.config.json` (la variable utilisateur `TIMON_TELEMETRY=0` est posée mais sa propagation à la tâche planifiée n'est pas garantie), remotes git sans jeton dans l'URL (`gh auth setup-git`), `gh` >= 2.72.
+- **Risques connus** : Antigravity testé par Timon sur Linux seulement, CGU Google changeantes ; Vibe sans jauge de quota et facturé au token si pay-as-you-go/clé API ; squash-merge GitHub détecté par preuve d'arbre (`squash-proof.ts`), sinon `timon task mark-merged`. Timon 0.1.16 installé sur le poste, fork local `../timon` (remote `upstream` = ai-timon/timon).
 
 ## 2026-12-15 (v43) — #650/#651 (branches de données), #652/#657/#658 mergées, projections
 
