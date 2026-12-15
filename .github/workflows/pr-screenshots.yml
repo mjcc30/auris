@@ -23,9 +23,11 @@ on:
         required: true
         type: string
 
+# #594 : the job that runs PR code (npm ci, build, scripts — possibly from a
+# fork) holds no write token and no persisted git credential. Commenting and
+# pushing to `pr-screenshots` happen in `publish`, which runs main's code only.
 permissions:
-  contents: write
-  pull-requests: write   # #478 : commentaire de diff visuel (idempotent)
+  contents: read
 
 concurrency:
   group: pr-screenshots-${{ github.event.inputs.pr_number }}
@@ -38,12 +40,14 @@ jobs:
   screenshots:
     name: captures avant (main) / après (PR)
     runs-on: ubuntu-latest
-    outputs:
-      issue: ${{ steps.issue.outputs.issue }}
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
+          persist-credentials: false
       - name: checkout de la tête de la PR (workflow_dispatch)
         if: github.event_name == 'workflow_dispatch'
         env:
@@ -92,6 +96,30 @@ jobs:
             /tmp/shots-before
             /tmp/shots-after
           retention-days: 30
+
+  publish:
+    name: diff, commentaire et push (code de main)
+    needs: screenshots
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write   # #478 : commentaire de diff visuel (idempotent)
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm ci --ignore-scripts
+        working-directory: ui
+      - uses: actions/download-artifact@v7
+        with:
+          name: pr-${{ env.PR_NUMBER }}-screenshots
+          path: /tmp
       - name: diff visuel chiffré (pixelmatch, % par vue) — #478
         working-directory: ui
         env:
