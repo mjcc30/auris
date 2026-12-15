@@ -1278,6 +1278,22 @@ impl Engine {
                     Ordering::SeqCst,
                 );
                 self.state.write().unwrap().output_mode = m;
+                // #656: a browser-only output has no DAC; going back to Local
+                // must reopen one, or the PCM keeps going to the browser.
+                if m == OutputMode::Local
+                    && !self.dsp_external.load(Ordering::SeqCst)
+                    && self.output.as_ref().is_some_and(|o| !o.has_device())
+                {
+                    let home = self
+                        .home_device
+                        .clone()
+                        .or_else(|| self.device_name.clone())
+                        .filter(|d| !d.starts_with("cast:"));
+                    match AudioOutput::new(home.as_deref()) {
+                        Ok(out) => self.adopt_output(out, home),
+                        Err(e) => self.publish_msg("error", &format!("peripherique audio: {e}")),
+                    }
+                }
                 self.publish();
             }
             Command::SetCastOutput(name) => {
