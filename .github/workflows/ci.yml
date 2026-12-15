@@ -233,7 +233,7 @@ jobs:
     name: UX/UI/DX score (ratchet, #479)
     runs-on: ubuntu-latest
     permissions:
-      contents: write        # commit de tools/uxdx-history.jsonl sur main
+      contents: write        # push de l'historique sur la branche uxdx-history (#648)
       pull-requests: write   # commentaire PR avec le score
     steps:
       - uses: actions/checkout@v6
@@ -274,8 +274,11 @@ jobs:
         run: |
           rm -f .uxdx-regression
           HIST=()
-          if [ "$GITHUB_EVENT_NAME" = "push" ] && [ "$GITHUB_REF" = "refs/heads/main" ] \
-             && ! git log -1 --format=%s | grep -q "docs(uxdx)"; then
+          if [ "$GITHUB_EVENT_NAME" = "push" ] && [ "$GITHUB_REF" = "refs/heads/main" ]; then
+            # #648 : history lives on the uxdx-history data branch; the repo copy seeds it.
+            if git fetch -q --depth 1 origin uxdx-history; then
+              git show FETCH_HEAD:uxdx-history.jsonl > tools/uxdx-history.jsonl
+            fi
             HIST=(--history tools/uxdx-history.jsonl --ratchet-history)  # #501 : entrées déterministes vs dernier historique
           fi
           python3 tools/uxdx_score.py --artifacts ui/uxdx-artifacts --dist ui/dist \
@@ -294,15 +297,25 @@ jobs:
           if [ -f .uxdx-regression ]; then
             echo "uxdx-score: régression vs baseline :"; cat .uxdx-regression; exit 1
           fi
-      - name: commit de l'historique (push sur main uniquement)
+      - name: historique sur la branche uxdx-history (push sur main uniquement, #648)
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add tools/uxdx-history.jsonl
-          if ! git diff --cached --quiet; then
-            git commit -m "docs(uxdx): score ${GITHUB_SHA:0:7}"
-            git push
+          set -euo pipefail
+          WORK=$(mktemp -d)
+          if git fetch -q --depth 1 origin uxdx-history; then
+            git worktree add -q --detach "$WORK" FETCH_HEAD
+          else
+            git worktree add -q --detach "$WORK"
+            git -C "$WORK" checkout -q --orphan uxdx-history
+            git -C "$WORK" rm -rfq .
+          fi
+          cp tools/uxdx-history.jsonl "$WORK/uxdx-history.jsonl"
+          git -C "$WORK" add uxdx-history.jsonl
+          if ! git -C "$WORK" diff --cached --quiet; then
+            git -C "$WORK" -c user.name="github-actions[bot]" \
+              -c user.email="github-actions[bot]@users.noreply.github.com" \
+              commit -qm "docs(uxdx): score ${GITHUB_SHA:0:7}"
+            git -C "$WORK" push -q origin HEAD:refs/heads/uxdx-history
           fi
       - uses: actions/upload-artifact@v6
         if: always()
