@@ -11,6 +11,10 @@ Until v1.0.0, only `nightly` is published. The `nightly` tag is **replaced** at
 each build; the UI compares the first 8 chars of the commit sha to detect a new
 build (e.g. `nightly-7fef8411`).
 
+Every build is published only after a maintainer approves the run: the
+publishing job runs in the `release` GitHub environment, which has a required
+reviewer (#593). A merge on `main` therefore never reaches installs on its own.
+
 ## From the web UI
 
 1. Open **Réglages → Système**. The **Mise à jour** row shows the installed

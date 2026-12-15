@@ -24,8 +24,10 @@ on:
     - cron: "0 4 * * *"
   workflow_dispatch:
 
+# #593 : read-only by default; only the publishing job, gated by the
+# `release` environment (required reviewer), may write.
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: nightly
@@ -155,6 +157,10 @@ jobs:
     name: Publie la release nightly
     needs: build
     runs-on: ubuntu-latest
+    # #593 : auto-update ships this to every install; a human approves each run.
+    environment: release
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v6
       - uses: actions/download-artifact@v7
