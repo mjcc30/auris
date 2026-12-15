@@ -896,3 +896,15 @@ pushed**, off-repo backup: `python3 .vibe/tools/memory_backup.py`. Search:
 Absolute rule: no secrets in git, even encrypted — secrets = external manager.
 Local hooks: `git config core.hooksPath .githooks` (pre-commit secrets, conventional
 commit-msg, pre-push rescan).
+
+## State as of 2026-12-15 — issue #601
+
+- Alarm wake-up window fix is in progress on `fix/alarm-wake-window`.
+- `schedule.rs` now tests and limits wake events to `[occurrence, occurrence + 60s)`;
+  targeted `auris-core` tests and workspace clippy pass.
+- Full workspace tests have one environment-dependent failure:
+  `auris-web::network::tests::list_returns_something_on_dev` detects no interfaces.
+- Projections CLI checks cannot extract the worktree because Git attempts to write
+  into the shared checkout object database. MCP projections tools were unavailable.
+- Real before/after playback measurements and PR remain pending; do not mark ready
+  for review until those requirements and the workspace checks are resolved.
