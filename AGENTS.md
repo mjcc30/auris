@@ -69,6 +69,60 @@ python3 tools/i18n-audit.py                             # every t("...") key mus
    fails if it drops below `tools/uxdx-baseline.json`. After an accepted
    change, refresh with `python3 tools/uxdx_score.py --write`.
 
+## Ponytail (YAGNI decision ladder)
+
+Claude Code sessions load the [Ponytail](https://github.com/DietrichGebert/ponytail)
+plugin (`/plugin marketplace add DietrichGebert/ponytail`, then
+`/plugin install ponytail@ponytail`). Before writing code, after reading the
+code the change touches, stop at the first rung that holds:
+
+1. Does it need to exist at all?
+2. Is it already in this codebase (helper, component, pattern)? Reuse it.
+3. Does the standard library do it?
+4. Does the platform do it natively?
+5. Does an installed dependency do it? Never add a crate or npm package for a few lines.
+6. Can it be one readable line?
+7. Only then, the minimum code that works.
+
+The ladder chooses *how much* code to write; it never overrides the rules of
+this file. On conflict the Auris rules win: TDD and its tests, i18n keys,
+`auris-core` as the home of shared models, the crate layering, the
+bit-perfect audio path (`cpal`/`symphonia`), and the CI gates (cocogitto,
+cargo-deny, clippy, mutants, uxdx). `/ponytail-audit` produces a read-only
+report of the whole repository (latest: `PONYTAIL_AUDIT.md`).
+
+## Règles strictes d'hygiène et d'architecture
+
+Mandatory for every change. Baseline and targets: `AUDIT_REPORT.md`,
+`PONYTAIL_AUDIT.md`.
+
+1. **Models live in `auris-core` only.** A type used by more than one crate
+   (domain model, settings, error) is defined once in `auris-core`; never
+   copy a struct, enum or helper between crates.
+2. **`auris-web` is transport only** (REST, OpenSubsonic, MPD, WebSocket):
+   handlers translate a request into a call to the engine, library or a
+   service. No new domain logic in `auris-web`; an existing service there
+   (downloads, podcasts, radios, multiroom…) moves out when a PR already
+   touches it.
+3. **`pub(crate)` by default.** `pub` only for what another workspace crate
+   actually uses; a module no other crate uses is `mod`, not `pub mod`.
+4. **500-line limit.** No new source file over 500 lines. A PR that adds code
+   to a file already over 500 lines splits it by responsibility first (one
+   job per module, never helpers that only shorten a function), in a
+   separate `refactor/` commit.
+5. **Real-time audio path.** In the cpal callback and the exclusive WASAPI
+   worker (`render_samples` and what it calls): no allocation (`Vec`,
+   `String`, `Box`, `.clone()` of heap data), no `.unwrap()`/`.expect()`, no
+   blocking lock (`try_read`/`try_lock` and keep the previous value).
+6. **Validation before closing a task**, in addition to the commands at the
+   top of this file:
+   - `cargo clippy --workspace --all-targets -- -D warnings`
+   - `cd ui && npx --yes knip` (config `ui/knip.json`, must print nothing)
+   - `projections check -p <id> --trust --no-render` for each projection in
+     `.github/projections/` (the definitions call `python`: never switch
+     them to `python3`, which makes Windows' PyManager install a runtime
+     into `./Python/`)
+
 ## Known gotchas (do not fall into them again)
 
 - **Mixed line endings**: several files are CRLF (`engine.rs`,
