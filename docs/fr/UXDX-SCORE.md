@@ -81,9 +81,10 @@ python3 tools/uxdx_score.py --write
 ```
 
 À chaque PR, le job poste le tableau du score en commentaire de PR ; sur
-`main`, il ajoute une ligne à `tools/uxdx-history.jsonl` (commitée par le
-`github-actions[bot]`, avec garde-fou anti-boucle) pour suivre la tendance
-dans git.
+`main`, il ajoute une ligne à l'historique, poussée par `github-actions[bot]`
+sur la branche de données `uxdx-history` (jamais sur `main`, protégée, #648)
+pour suivre la tendance dans git. `tools/uxdx-history.jsonl` du dépôt ne sert
+qu'à amorcer cette branche la première fois.
 
 Le scorer est en Python stdlib avec tests unitaires :
 `python3 -m unittest discover -s tools -p 'test_*.py'`.
