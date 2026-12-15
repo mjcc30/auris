@@ -100,7 +100,7 @@ pub fn tick(
         let today = local_day(now, offset_secs);
         // unix timestamp of today's occurrence (local time)
         let occurrence = today * 86_400 - i64::from(offset_secs) + i64::from(secs);
-        if now >= occurrence && st.last_wake_day != Some(today) {
+        if now >= occurrence && now < occurrence + 60 && st.last_wake_day != Some(today) {
             st.last_wake_day = Some(today);
             events.push(Alarm::Wake);
         }
@@ -166,16 +166,38 @@ mod tests {
     #[test]
     fn wake_se_declenche_une_fois_par_jour() {
         let mut st = AlarmState::new();
-        // wake at 07:00 UTC; NOON = 12:00 UTC -> already passed today
-        let ev = tick(NOON, 0, None, Some("07:00"), &mut st);
-        assert_eq!(ev, vec![Alarm::Wake]);
-        // no second trigger on the same day
-        assert!(tick(NOON + 3600, 0, None, Some("07:00"), &mut st).is_empty());
+        // A 07:00 alarm configured at 23:00 must wait for tomorrow.
+        let day_start = (NOON / 86_400) * 86_400;
+        let at_23h = day_start + 23 * 3600;
+        assert!(tick(at_23h, 0, None, Some("07:00"), &mut st).is_empty());
+        // Restarting at 09:00 must not replay today's alarm.
+        let mut restarted = AlarmState::new();
+        assert!(tick(day_start + 9 * 3600, 0, None, Some("07:00"), &mut restarted).is_empty());
+        // One minute window includes its first second, but excludes its end.
+        assert!(
+            tick(
+                day_start + 24 * 3600 + 7 * 3600 - 1,
+                0,
+                None,
+                Some("07:00"),
+                &mut st
+            )
+            .is_empty()
+        );
+        let next_day_7h = day_start + 24 * 3600 + 7 * 3600;
+        assert_eq!(
+            tick(next_day_7h, 0, None, Some("07:00"), &mut st),
+            vec![Alarm::Wake]
+        );
+        assert!(tick(next_day_7h + 59, 0, None, Some("07:00"), &mut st).is_empty());
+        assert!(tick(next_day_7h + 60, 0, None, Some("07:00"), &mut st).is_empty());
         // the next day at 07:00: trigger
-        let next_day_7h = (NOON / 86_400 + 1) * 86_400 + 7 * 3600;
-        assert!(tick(next_day_7h - 60, 0, None, Some("07:00"), &mut st).is_empty());
-        let ev = tick(next_day_7h, 0, None, Some("07:00"), &mut st);
-        assert_eq!(ev, vec![Alarm::Wake]);
+        let following_day_7h = next_day_7h + 24 * 3600;
+        assert!(tick(following_day_7h - 1, 0, None, Some("07:00"), &mut st).is_empty());
+        assert_eq!(
+            tick(following_day_7h, 0, None, Some("07:00"), &mut st),
+            vec![Alarm::Wake]
+        );
     }
 
     #[test]
@@ -192,13 +214,13 @@ mod tests {
     #[test]
     fn wake_heure_locale_avec_offset() {
         let mut st = AlarmState::new();
-        // 06:30 UTC = 07:30 in Paris (UTC+1) -> "07:00" local wake already passed
-        let t = (NOON / 86_400) * 86_400 + 6 * 3600 + 1800;
+        // 06:00 UTC = 07:00 in Paris (UTC+1) -> exact local wake time
+        let t = (NOON / 86_400) * 86_400 + 6 * 3600;
         let ev = tick(t, 3600, None, Some("07:00"), &mut st);
         assert_eq!(ev, vec![Alarm::Wake]);
-        // at 05:30 UTC = 06:30 local -> not yet
+        // at 05:59 UTC = 06:59 local -> not yet
         let mut st2 = AlarmState::new();
-        let ev2 = tick(t - 3600, 3600, None, Some("07:00"), &mut st2);
+        let ev2 = tick(t - 60, 3600, None, Some("07:00"), &mut st2);
         assert!(ev2.is_empty());
     }
 
