@@ -83,7 +83,7 @@ jobs:
             auris-${{ matrix.type }}-${{ steps.ver.outputs.version }}.img.sha256
       - name: attache à la release GitHub
         if: ${{ github.event_name == 'workflow_dispatch' }}
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3
         with:
           tag_name: ${{ steps.ver.outputs.version }}
           files: |
