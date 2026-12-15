@@ -1,5 +1,13 @@
 # HANDOFF.md — recovery after session loss
 
+## 2026-12-15 (v42) — #583 mergée, mutants.yml épinglé (#646), ratchet scopé corrigé (#653)
+
+- **#583 mergée** (cache Archive.org #578) après revue : pré-roll libéré quand l'anneau est plein, seek lointain lu en direct. Suivis : #643 (repli si écriture cache échoue), #644 (découpe > 500 lignes).
+- **#646 mergée** : actions tierces de `mutants.yml` épinglées par SHA, `PENDING` retiré de `tools/test_actions_pinned.py`. `rust-toolchain`/`install-action` ne tournent qu'au run complet (cron dimanche) : vérifier ce run.
+- **#653 mergée** : sur une PR (`--in-diff`), le ratchet juge baseline + mutants du diff (un survivant isolé ne vaut plus 0 %) ; `--full` inchangé. Pas encore exercé sur de vrais rapports : surveiller la prochaine PR touchant `crates/**`.
+- **main protégée** (ruleset : PR à jour + checks requis) : rebaser avant merge ; le merge par l'agent est bloqué par le mode auto, mjcc30 merge.
+- **Windows** : `test_docker_workflow` échoue en local (bash introuvable, exit 127), aussi sur main ; `cargo mutants` dans un worktree échoue sur la junction `ui/node_modules` (lancer sur une copie `git ls-files`).
+
 ## 2026-12-14 (v39) — #578 cache progressif Archive.org
 
 - **#578** : branche locale `feat/player/archive-stream-cache-578` (pas encore poussée). Cache disque progressif réservé aux sources Archive.org, quota LRU 2 Gio, pré-roll de deux secondes, priorité au téléchargement de la piste active, réglage activé par défaut, endpoints `GET/DELETE /api/stream-cache` et contrôle dans Réglages. La sérialisation des évictions évite que deux fins de téléchargement simultanées vident le cache.
