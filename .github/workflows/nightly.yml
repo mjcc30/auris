@@ -14,8 +14,8 @@ on:
   push:
     branches: [main]
     paths-ignore:
-      # #382 : pas de nightly pour les docs seuls, ni pour le commit poussé
-      # par le job lui-même (re-épingle nix de packaging/nix/flake.nix).
+      # #382 : pas de nightly pour les docs seuls, ni pour le flake nix seul
+      # (le job le ré-épingle sur la branche nix-nightly, #649).
       - "docs/**"
       - "*.md"
       - ".vibe/**"
@@ -182,15 +182,14 @@ jobs:
             Build nightly automatique de `main` (binaires seuls, sans paquets .deb/.rpm/.flatpak).
             Canal « nightly » d'Auris avant la v1.0.0 — activer avec `update_channel = "nightly"` dans config.toml.
           files: artifacts/*
-      - name: Re-épingle le paquet nix sur le canal nightly
+      # #649 : main is protected; the pinned flake lives on the rolling nix-nightly branch.
+      - name: Re-épingle le paquet nix sur le canal nightly (branche nix-nightly)
         run: |
           python3 packaging/nix/update-nix.py nightly
-          if git diff --quiet -- packaging/nix/flake.nix; then
-            echo "flake.nix déjà à jour"
-          else
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add packaging/nix/flake.nix
-            git commit -m "chore(packaging): nix — sha256 du canal nightly"
-            git push origin HEAD:main
+          git add packaging/nix/flake.nix
+          if ! git diff --cached --quiet; then
+            git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -m "chore(packaging): nix — sha256 du canal nightly"
           fi
+          git push --force origin HEAD:refs/heads/nix-nightly

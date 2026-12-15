@@ -14,8 +14,6 @@ import unittest
 from pathlib import Path
 
 WORKFLOWS = Path(__file__).resolve().parent.parent / ".github" / "workflows"
-# shortcut: nightly.yml still re-pins nix on main until #649 moves it to `nix-nightly`; drop then.
-PENDING = {"nightly.yml"}
 
 
 def pushes_to_main(text):
@@ -33,8 +31,7 @@ class NoPushToMainTest(unittest.TestCase):
     def test_no_workflow_pushes_to_main(self):
         offenders = []
         for f in sorted(WORKFLOWS.glob("*.yml")):
-            if f.name not in PENDING:
-                offenders += [f"{f.name}:{o}" for o in pushes_to_main(f.read_text(encoding="utf-8"))]
+            offenders += [f"{f.name}:{o}" for o in pushes_to_main(f.read_text(encoding="utf-8"))]
         self.assertEqual(offenders, [], "push to a dedicated branch instead of main:\n" + "\n".join(offenders))
 
     def test_pushes_to_main_flags_implicit_and_explicit_main(self):

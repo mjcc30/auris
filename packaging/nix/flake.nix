@@ -1,11 +1,11 @@
 # Flake Nix pour Auris — empaquette le binaire de release (comme la formule Homebrew).
 # Usage :
-#   nix run github:mjcc30/auris/packaging/nix#auris -- serve --port 3000   (non, voir ci-dessous)
+#   nix run 'github:mjcc30/auris/nix-nightly?dir=packaging/nix#auris' -- serve --port 3000
 #   nix build ./packaging/nix#auris
 #   nix run ./packaging/nix#auris -- serve --port 3000
 # Avant la v1.0.0 le seul canal publié est la prerelease `nightly` (tag = "nightly").
 # Version/tag/sha256 mis à jour par packaging/nix/update-nix.py à chaque release,
-# et re-épingle automatiquement par nightly.yml à chaque build nightly.
+# et re-épinglé par nightly.yml à chaque build nightly sur la branche nix-nightly (#649).
 {
   description = "Auris — lecteur audiophile style Volumio (binaire de release)";
 
