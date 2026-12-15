@@ -3,11 +3,12 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, Sender, SyncSender, channel};
+use std::sync::mpsc::{Receiver, SyncSender};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
 use auris_core::{AurisError, Result};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use super::join_path;
 
@@ -77,7 +78,7 @@ enum Job {
 }
 
 pub(super) struct Worker {
-    tx: Sender<Job>,
+    tx: UnboundedSender<Job>,
     _handle: JoinHandle<()>,
 }
 
@@ -106,7 +107,7 @@ impl Worker {
         } else {
             format!("{}:445", host)
         };
-        let (tx, rx) = channel::<Job>();
+        let (tx, rx) = unbounded_channel::<Job>();
         let addr2 = addr.clone();
         let share2 = share.to_string();
         let user2 = user.to_string();
@@ -198,7 +199,7 @@ fn run_worker(
     user: &str,
     password: &str,
     base_path: &str,
-    rx: Receiver<Job>,
+    mut rx: UnboundedReceiver<Job>,
 ) {
     let rt = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -223,7 +224,7 @@ fn run_worker(
                 tracing::error!("smb: {e}");
                 let msg = friendly_connect_error(&e.to_string());
                 // Send the error to all remaining jobs.
-                while let Ok(job) = rx.recv() {
+                while let Some(job) = next_job(&mut rx).await {
                     respond_err(job, format!("connexion SMB echouee: {msg}"));
                 }
                 return;
@@ -239,7 +240,7 @@ fn run_worker(
             Ok(t) => t,
             Err(e) => {
                 tracing::error!("smb: {e}");
-                while let Ok(job) = rx.recv() {
+                while let Some(job) = next_job(&mut rx).await {
                     respond_err(job, e.to_string());
                 }
                 return;
@@ -248,7 +249,7 @@ fn run_worker(
         let mut readers: HashMap<u64, smb2::client::stream::FileReader> = HashMap::new();
         let mut writers: HashMap<u64, smb2::client::stream::FileWriter> = HashMap::new();
         let mut next_id: u64 = 1;
-        while let Ok(job) = rx.recv() {
+        while let Some(job) = next_job(&mut rx).await {
             match job {
                 Job::List { path, tx } => {
                     let full = join_path(base_path, &path);
@@ -359,6 +360,12 @@ fn run_worker(
     });
 }
 
+/// Waits for the next job; `None` once every sender is gone. Async (#655): a
+/// blocking `recv` would freeze the runtime and starve smb2's own tasks.
+async fn next_job(rx: &mut UnboundedReceiver<Job>) -> Option<Job> {
+    rx.recv().await
+}
+
 fn respond_err(job: Job, msg: String) {
     match job {
         Job::List { tx, .. } => {
@@ -412,7 +419,39 @@ fn friendly_connect_error(raw: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::friendly_connect_error;
+    use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    // #655: while the worker waits for a job, the runtime must keep driving
+    // smb2's background tasks (send/receive/keepalive), or the session stalls.
+    #[test]
+    fn waiting_for_a_job_lets_runtime_tasks_run() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let (tx, mut rx) = unbounded_channel::<Job>();
+        let ticked = Arc::new(AtomicBool::new(false));
+        let ticked2 = ticked.clone();
+        let sender = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            let _ = tx.send(Job::Close { handle: 1 });
+        });
+        let (got_job, ticked_before) = rt.block_on(async move {
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+                ticked2.store(true, Ordering::SeqCst);
+            });
+            let job = next_job(&mut rx).await;
+            (job.is_some(), ticked.load(Ordering::SeqCst))
+        });
+        sender.join().unwrap();
+        assert!(got_job);
+        assert!(
+            ticked_before,
+            "a runtime task starved while waiting for a job"
+        );
+    }
 
     #[test]
     fn guest_session_expliquee() {
