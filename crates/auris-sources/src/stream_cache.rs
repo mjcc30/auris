@@ -10,7 +10,6 @@ use auris_core::{AurisError, Result};
 use sha2::{Digest, Sha256};
 
 use crate::SeekRead;
-use crate::stream_progress::{Probe, Progress};
 
 const DEFAULT_QUOTA_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const COPY_BUFFER_BYTES: usize = 64 * 1024;
@@ -189,8 +188,6 @@ impl StreamCache {
             }),
             changed: Condvar::new(),
             cancelled: AtomicBool::new(false),
-            started: Instant::now(),
-            started_at: downloaded,
         });
         self.mark_active(&path);
         self.mark_active(&path);
@@ -355,8 +352,6 @@ struct Shared {
     state: Mutex<CacheState>,
     changed: Condvar,
     cancelled: AtomicBool,
-    started: Instant,
-    started_at: u64,
 }
 
 struct CacheState {
@@ -459,7 +454,7 @@ struct DownloadTask {
     prefetch: bool,
 }
 
-pub(crate) struct CacheReader {
+struct CacheReader {
     inner: ReaderInner,
     position: u64,
     size: u64,
@@ -467,26 +462,6 @@ pub(crate) struct CacheReader {
     path: PathBuf,
     root: Option<PathBuf>,
     quota_bytes: u64,
-}
-
-impl CacheReader {
-    /// Live download progress, `None` once the entry is fully on disk.
-    pub(crate) fn probe(&self) -> Option<Probe> {
-        let ReaderInner::Progressive(shared, _) = &self.inner else {
-            return None;
-        };
-        let shared = Arc::clone(shared);
-        Some(Arc::new(move || {
-            let state = shared.state.lock().unwrap();
-            Progress {
-                downloaded: state.downloaded,
-                size: state.size,
-                started_at: shared.started_at,
-                elapsed: shared.started.elapsed(),
-                done: state.done,
-            }
-        }))
-    }
 }
 
 impl Read for CacheReader {

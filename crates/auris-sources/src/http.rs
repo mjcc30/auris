@@ -32,6 +32,11 @@ pub fn default_headers() -> reqwest::header::HeaderMap {
 /// 30 s timeout, but if the worker is stuck/dead the `recv` must not
 /// wait forever (otherwise the UI stays stuck on "playing").
 const CALL_TIMEOUT: Duration = Duration::from_secs(45);
+/// A ranged read is tried this many times: archive.org sometimes drops or
+/// stalls one request, which used to end the whole track (#663).
+const READ_ATTEMPTS: u32 = 3;
+/// Per-attempt limit of a 1 MB ranged read, so the retries fit in `CALL_TIMEOUT`.
+const READ_ATTEMPT_TIMEOUT: Duration = Duration::from_secs(12);
 
 /// Receives a job's reply with a timeout (see `smb::CALL_TIMEOUT`).
 fn recv_res<T>(rx: Receiver<Result<T>>) -> Result<T> {
@@ -188,33 +193,7 @@ fn run_worker(rx: Receiver<Job>) {
                     tx,
                 } => {
                     let res = match urls.get(&handle) {
-                        Some(url) => {
-                            let url = url.clone();
-                            let client = client.clone();
-                            async move {
-                                let resp = client
-                                    .get(&url)
-                                    .header(
-                                        reqwest::header::RANGE,
-                                        format!("bytes={}-{}", offset, offset + len - 1),
-                                    )
-                                    .send()
-                                    .await
-                                    .map_err(|e| AurisError::Network(format!("GET {url}: {e}")))?;
-                                let status = resp.status();
-                                if !range_status_ok(status, offset) {
-                                    return Err(AurisError::Network(format!(
-                                        "GET {url}: HTTP {status} pour offset {offset} (Range ignore)"
-                                    )));
-                                }
-                                let bytes = resp
-                                    .bytes()
-                                    .await
-                                    .map_err(|e| AurisError::Network(format!("body {url}: {e}")))?;
-                                Ok(bytes.to_vec())
-                            }
-                            .await
-                        }
+                        Some(url) => read_range(&client, url, offset, len).await,
                         None => Err(AurisError::Network("handle http inconnu".into())),
                     };
                     let _ = tx.send(res);
@@ -225,6 +204,49 @@ fn run_worker(rx: Receiver<Job>) {
             }
         }
     });
+}
+
+/// Ranged GET of `len` bytes at `offset`, retried on a transport error (a
+/// request cut or stalled mid-body, #663). A wrong status is not retried.
+async fn read_range(client: &reqwest::Client, url: &str, offset: u64, len: u64) -> Result<Vec<u8>> {
+    let mut attempt = 1;
+    loop {
+        let res = async {
+            let resp = client
+                .get(url)
+                .header(
+                    reqwest::header::RANGE,
+                    format!("bytes={}-{}", offset, offset + len - 1),
+                )
+                .timeout(READ_ATTEMPT_TIMEOUT)
+                .send()
+                .await
+                .map_err(|e| (true, format!("GET {url}: {e}")))?;
+            let status = resp.status();
+            if !range_status_ok(status, offset) {
+                return Err((
+                    false,
+                    format!("GET {url}: HTTP {status} pour offset {offset} (Range ignore)"),
+                ));
+            }
+            let bytes = resp
+                .bytes()
+                .await
+                .map_err(|e| (true, format!("body {url}: {e}")))?;
+            Ok(bytes.to_vec())
+        }
+        .await;
+        match res {
+            Ok(bytes) => return Ok(bytes),
+            Err((true, e)) if attempt < READ_ATTEMPTS => {
+                tracing::warn!(
+                    "http: tentative {attempt}/{READ_ATTEMPTS} échouée, nouvel essai: {e}"
+                );
+                attempt += 1;
+            }
+            Err((_, e)) => return Err(AurisError::Network(e)),
+        }
+    }
 }
 
 /// Seekable HTTP file with 1 MB read-ahead.
@@ -257,7 +279,8 @@ impl HttpFile {
             return Ok(());
         }
         let start = self.pos;
-        if self.buf_start == start && !self.buf.is_empty() {
+        // Inside the read-ahead: no request (#663 sent one per read).
+        if start >= self.buf_start && start - self.buf_start < self.buf.len() as u64 {
             return Ok(());
         }
         let len = std::cmp::min(CHUNK, self.size.saturating_sub(start));
