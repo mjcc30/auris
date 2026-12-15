@@ -227,6 +227,23 @@ jobs:
         with:
           python-version: "3.12"
       - run: python3 -m unittest discover -s tools -p 'test_*.py'
+  projections:
+    # Code maps (crate layers, API surface, file map) of the commit CI built.
+    # Uploads the extractions only; projections-pull-request.yml compares them
+    # with main and keeps one PR comment. trust: the extractors are
+    # .github/projections/*/extract.py (read-only, stdlib); this job has no secrets.
+    name: projections (cartes du code)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: githubnext/projections@v0
+        with:
+          trust: true
   uxdx-score:
     needs: [detect, ui, e2e, storybook]
     if: needs.detect.outputs.ui == 'true'

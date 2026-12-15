@@ -20,7 +20,8 @@ python3 tools/i18n-audit.py                             # every t("...") key mus
 ```
 
 - Doc site: `mkdocs build --strict` (nav in `mkdocs.yml`, pages in `docs/`).
-- CI: 17 check-runs per PR, plus `Mutation testing` on PRs touching `crates/**`
+- CI: 18 check-runs per PR (incl. `projections`, whose code-map comparison is
+  posted as one PR comment by `projections-pull-request.yml`), plus `Mutation testing` on PRs touching `crates/**`
   (workflow `mutants.yml`: cargo-mutants on the changed crates + score ratchet
   `tools/mutants-ratchet.py` vs `tools/mutants-baseline.json`). On a `main` push,
   `cocogitto` and `dependency-review` are `skipped` — that is normal, do not
