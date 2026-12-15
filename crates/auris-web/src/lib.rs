@@ -165,6 +165,34 @@ pub struct AppState {
     pub sessions: Arc<RwLock<HashMap<String, i64>>>,
 }
 
+#[derive(Serialize)]
+struct StreamCacheStatus {
+    enabled: bool,
+    bytes: u64,
+    files: usize,
+    quota_bytes: u64,
+}
+
+fn stream_cache_status(s: &AppState) -> ApiResult<Json<StreamCacheStatus>> {
+    let (bytes, files, quota_bytes) = s.sources.stream_cache_info()?;
+    let enabled = s.sources.stream_cache_enabled();
+    Ok(Json(StreamCacheStatus {
+        enabled,
+        bytes,
+        files,
+        quota_bytes,
+    }))
+}
+
+async fn get_stream_cache(State(s): State<AppState>) -> ApiResult<Json<StreamCacheStatus>> {
+    stream_cache_status(&s)
+}
+
+async fn delete_stream_cache(State(s): State<AppState>) -> ApiResult<Json<StreamCacheStatus>> {
+    s.sources.clear_stream_cache()?;
+    stream_cache_status(&s)
+}
+
 /// Power action (restart / shut down the host machine).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PowerAction {
@@ -181,6 +209,8 @@ impl AppState {
         updater: Arc<Updater>,
         data_dir: PathBuf,
     ) -> Self {
+        let settings = Settings::default();
+        sources.set_stream_cache_enabled(settings.playback.stream_cache_enabled);
         AppState {
             engine: engine.clone(),
             library,
@@ -188,7 +218,7 @@ impl AppState {
             updater,
             started_at: chrono::Utc::now().timestamp(),
             sources_sink: None,
-            settings: Arc::new(RwLock::new(Settings::default())),
+            settings: Arc::new(RwLock::new(settings)),
             settings_sink: None,
             player_sink: None,
             exclusive_sink: None,
@@ -727,6 +757,10 @@ pub fn router(state: AppState) -> Router {
         .route("/api/system/shutdown", post(post_shutdown))
         // settings (Settings menu, Volumio Nova style)
         .route("/api/settings", get(get_settings).put(put_settings))
+        .route(
+            "/api/stream-cache",
+            get(get_stream_cache).delete(delete_stream_cache),
+        )
         .route("/api/settings/modules", put(put_modules))
         // config backup / restore (#40)
         .route("/api/settings/backup", get(get_backup))
@@ -3528,6 +3562,8 @@ async fn put_settings(
         let mut w = s.settings.write().unwrap();
         *w = new.clone();
     }
+    s.sources
+        .set_stream_cache_enabled(new.playback.stream_cache_enabled);
     // applied live to the engine (max volume, curve, bit-perfect mode)
     s.engine.apply_playback(&new.playback);
     if camilla_changed {
@@ -3634,6 +3670,8 @@ async fn post_reset(
         let mut w = s.settings.write().unwrap();
         *w = Settings::default();
     }
+    s.sources
+        .set_stream_cache_enabled(Settings::default().playback.stream_cache_enabled);
     s.persist_settings();
     s.engine.apply_playback(&Settings::default().playback);
     Ok(Json(serde_json::json!({

@@ -183,7 +183,7 @@ function goLive() {
 const settings = {
   playback: {
     volume_curve: "logarithmic", max_volume: 100, volume_mode: "software",
-    gapless: true, crossfade_secs: 0, resampling: false, dsd_mode: "dop",
+    gapless: true, stream_cache_enabled: true, crossfade_secs: 0, resampling: false, dsd_mode: "dop",
     sleep_timer: null, wake_time: null,
     eq: { enabled: false, bands: [31, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000].map((f) => ({ freq_hz: f, gain_db: 0 })) },
     loudness: false, loudness_target_lufs: -14, skip_ai: false, karaoke: false, karaoke_intensity: 70,
@@ -515,6 +515,12 @@ const GET_ROUTES = {
   "/api/system/update": () => mockUpdate ?? { current_version: "0.9.0", latest_version: "0.9.0", update_available: false, release_url: "https://github.com/mjcc30/auris/releases/latest", checked_at: 0, channel: mockChannel },
   "/api/ytdlp/status": () => ytdlp,
   "/api/settings": settings,
+  "/api/stream-cache": () => ({
+    enabled: settings.playback.stream_cache_enabled,
+    bytes: 0,
+    files: 0,
+    quota_bytes: 2 * 1024 * 1024 * 1024,
+  }),
   "/api/packs": () => ({
     themes: [
       { id: "dark", name: "Sombre", builtin: true, preview: false, has_settings: false },
@@ -843,6 +849,14 @@ async function handleApi(req, res, url) {
     // fusion de appearance : un PUT partiel ne doit pas vider theme_settings (#155)
     if (data.appearance) settings.appearance = { ...prevAppearance, ...data.appearance };
     return send(200, settings);
+  }
+  if (req.method === "DELETE" && path === "/api/stream-cache") {
+    return send(200, {
+      enabled: settings.playback.stream_cache_enabled,
+      bytes: 0,
+      files: 0,
+      quota_bytes: 2 * 1024 * 1024 * 1024,
+    });
   }
   // #155 : toggles des modules core (validation + persistance côté mock)
   if (req.method === "PUT" && path === "/api/settings/modules") {

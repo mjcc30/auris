@@ -10,10 +10,31 @@ use crate::http::HttpSource;
 use crate::local::{LocalSource, UsbSource};
 use crate::radio::RadioSource;
 use crate::smb::SmbSource;
+use crate::stream_cache::{DirectOpener, StreamCache};
 use crate::transfer::{CopyReport, copy_uri, join_rel};
 use crate::upnp::{self, UpnpDevice};
 use crate::ziparch;
 use crate::{SeekRead, SourceBackend, UriRef, resolve_uri};
+
+/// Runs a future to completion on the current thread, outside any runtime:
+/// the stream-cache direct reader is opened from the synchronous decoder.
+fn block_on<F: std::future::Future>(future: F) -> F::Output {
+    struct Unpark(std::thread::Thread);
+    impl std::task::Wake for Unpark {
+        fn wake(self: Arc<Self>) {
+            self.0.unpark();
+        }
+    }
+    let waker = Arc::new(Unpark(std::thread::current())).into();
+    let mut cx = std::task::Context::from_waker(&waker);
+    let mut future = std::pin::pin!(future);
+    loop {
+        if let std::task::Poll::Ready(output) = future.as_mut().poll(&mut cx) {
+            return output;
+        }
+        std::thread::park();
+    }
+}
 
 /// SSDP discovery cache validity duration (avoids an M-SEARCH on every
 /// navigation into a UPnP folder).
@@ -37,6 +58,7 @@ pub struct SourcesManager {
     browse_cache: std::sync::Mutex<HashMap<String, (std::time::Instant, Vec<BrowseEntry>)>>,
     /// Data directory, used e.g. to load OAuth session files (#290).
     data_dir: Option<std::path::PathBuf>,
+    stream_cache: StreamCache,
 }
 
 impl SourcesManager {
@@ -61,6 +83,7 @@ impl SourcesManager {
             http,
             upnp_cache: std::sync::Mutex::new(None),
             browse_cache: std::sync::Mutex::new(HashMap::new()),
+            stream_cache: StreamCache::new(data_dir.clone()),
             data_dir,
         };
         // A legacy config may contain duplicate ids: the last occurrence wins.
@@ -119,6 +142,40 @@ impl SourcesManager {
             .iter()
             .find(|s| s.id == id)
             .cloned()
+    }
+
+    /// Applies the persisted remote-stream cache preference.
+    pub fn set_stream_cache_enabled(&self, enabled: bool) {
+        self.stream_cache.set_enabled(enabled);
+    }
+
+    pub fn stream_cache_enabled(&self) -> bool {
+        self.stream_cache.enabled()
+    }
+
+    /// Returns (cached bytes, file count, quota bytes).
+    pub fn stream_cache_info(&self) -> Result<(u64, usize, u64)> {
+        let info = self.stream_cache.info()?;
+        Ok((info.bytes, info.files, info.quota_bytes))
+    }
+
+    /// Removes inactive stream-cache entries.
+    pub fn clear_stream_cache(&self) -> Result<()> {
+        self.stream_cache.clear()
+    }
+
+    /// Whether this URI should wait for a short initial buffer before playback.
+    pub fn should_preroll(&self, uri: &str) -> bool {
+        if !self.stream_cache.enabled() {
+            return false;
+        }
+        let Ok(UriRef::Src { source_id, .. }) = resolve_uri(uri) else {
+            return false;
+        };
+        matches!(
+            self.get(&source_id).map(|source| source.kind),
+            Some(SourceKind::Archive)
+        )
     }
 
     pub fn add(&self, source: Source) -> Result<()> {
@@ -362,12 +419,37 @@ impl SourcesManager {
 
     /// Opens a URI for seekable playback.
     pub async fn open_uri(&self, uri: &str) -> Result<Box<dyn SeekRead>> {
+        self.open_uri_with_priority(uri, false).await
+    }
+
+    /// Opens a URI for the lower-priority next-track preloader.
+    pub async fn open_uri_prefetch(&self, uri: &str) -> Result<Box<dyn SeekRead>> {
+        self.open_uri_with_priority(uri, true).await
+    }
+
+    async fn open_uri_with_priority(&self, uri: &str, prefetch: bool) -> Result<Box<dyn SeekRead>> {
         match resolve_uri(uri)? {
             UriRef::Src { source_id, path } => {
                 let b = self
                     .backend(&source_id)
                     .ok_or_else(|| AurisError::SourceNotFound(source_id.clone()))?;
-                b.open(&path).await
+                let is_archive = matches!(
+                    self.get(&source_id).map(|source| source.kind),
+                    Some(SourceKind::Archive)
+                );
+                if is_archive && let Some(reader) = self.stream_cache.open_existing(uri)? {
+                    return Ok(reader);
+                }
+                let reader = b.open(&path).await?;
+                if is_archive {
+                    // Far seeks read straight from Archive.org instead of waiting
+                    // for the sequential download; opened only when needed.
+                    let direct: DirectOpener = Box::new(move || block_on(b.open(&path)));
+                    self.stream_cache
+                        .open_with_direct(uri, reader, Some(direct), prefetch)
+                } else {
+                    Ok(reader)
+                }
             }
             UriRef::Http(url) => {
                 let f = self.http.open_url(&url)?;
@@ -699,5 +781,82 @@ mod tests {
         let m = mgr_with(&["a"]);
         let _ = m.browse("src://a").await.unwrap();
         assert!(m.browse_cache.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn archive_preroll_requires_an_enabled_disk_cache() {
+        let source = Source {
+            id: "archive".into(),
+            name: "Internet Archive".into(),
+            kind: SourceKind::Archive,
+            enabled: true,
+        };
+        let root =
+            std::env::temp_dir().join(format!("auris-source-cache-{}", uuid::Uuid::new_v4()));
+        let sources = SourcesManager::with_data_dir(vec![source], Some(root)).unwrap();
+
+        assert!(sources.should_preroll("src://archive/file/item/track.mp3"));
+        assert!(!sources.should_preroll("https://archive.org/download/item/track.mp3"));
+        sources.set_stream_cache_enabled(false);
+        assert!(!sources.should_preroll("src://archive/file/item/track.mp3"));
+    }
+
+    #[test]
+    fn stream_cache_settings_info_and_clear_go_through_the_disk_cache() {
+        let root =
+            std::env::temp_dir().join(format!("auris-source-cache-{}", uuid::Uuid::new_v4()));
+        let sources = SourcesManager::with_data_dir(vec![], Some(root.clone())).unwrap();
+        assert!(sources.stream_cache_enabled());
+        sources.set_stream_cache_enabled(false);
+        assert!(!sources.stream_cache_enabled());
+        sources.set_stream_cache_enabled(true);
+
+        let cache_dir = root.join("cache").join("streams");
+        std::fs::create_dir_all(&cache_dir).unwrap();
+        std::fs::write(cache_dir.join("a.audio"), [0u8; 3]).unwrap();
+        std::fs::write(cache_dir.join("b.audio"), [0u8; 4]).unwrap();
+        std::fs::write(cache_dir.join("a.complete"), "3").unwrap();
+        assert_eq!(
+            sources.stream_cache_info().unwrap(),
+            (7, 2, 2 * 1024 * 1024 * 1024)
+        );
+
+        sources.clear_stream_cache().unwrap();
+        assert_eq!(
+            sources.stream_cache_info().unwrap(),
+            (0, 0, 2 * 1024 * 1024 * 1024)
+        );
+        assert!(!cache_dir.join("a.complete").exists());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn block_on_drives_a_future_that_wakes_itself() {
+        struct YieldOnce(bool);
+        impl std::future::Future for YieldOnce {
+            type Output = u8;
+            fn poll(
+                mut self: std::pin::Pin<&mut Self>,
+                cx: &mut std::task::Context<'_>,
+            ) -> std::task::Poll<u8> {
+                if self.0 {
+                    return std::task::Poll::Ready(42);
+                }
+                self.0 = true;
+                cx.waker().wake_by_ref();
+                std::task::Poll::Pending
+            }
+        }
+        assert_eq!(block_on(YieldOnce(false)), 42);
+    }
+
+    #[test]
+    fn stream_cache_is_disabled_without_a_data_dir() {
+        let sources = SourcesManager::new(vec![]).unwrap();
+        assert!(!sources.stream_cache_enabled());
+        assert_eq!(
+            sources.stream_cache_info().unwrap(),
+            (0, 0, 2 * 1024 * 1024 * 1024)
+        );
     }
 }

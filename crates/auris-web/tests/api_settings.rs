@@ -44,7 +44,7 @@ async fn spawn(power_control: bool) -> Fixture {
     .unwrap();
 
     let src = Source::new_local("local1", music.to_str().unwrap());
-    let sources = Arc::new(SourcesManager::new(vec![src]).unwrap());
+    let sources = Arc::new(SourcesManager::with_data_dir(vec![src], Some(root.clone())).unwrap());
     let library = Arc::new(Library::open(&root, sources.clone()).unwrap());
     let engine = PlayerEngine::start(sources.clone(), None, 80, false);
     let updater = Arc::new(Updater::new(UpdaterConfig {
@@ -103,6 +103,41 @@ async fn get_settings_defauts() {
     assert_eq!(s.appearance.accent, "#D4AF37");
     assert_eq!(s.appearance.theme, "dark");
     assert_eq!(s.system.device_name, "auris");
+    assert!(s.playback.stream_cache_enabled);
+}
+
+#[tokio::test]
+async fn stream_cache_status_and_clear() {
+    let f = spawn(false).await;
+    let cache_dir = f.root.join("cache").join("streams");
+    std::fs::create_dir_all(&cache_dir).unwrap();
+    std::fs::write(cache_dir.join("fixture.audio"), [1, 2, 3, 4]).unwrap();
+    let http = reqwest::Client::new();
+
+    let status: serde_json::Value = http
+        .get(format!("{}/api/stream-cache", f.base))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(status["enabled"], true);
+    assert_eq!(status["bytes"], 4);
+    assert_eq!(status["files"], 1);
+    assert_eq!(status["quota_bytes"], 2 * 1024 * 1024 * 1024u64);
+
+    let cleared: serde_json::Value = http
+        .delete(format!("{}/api/stream-cache", f.base))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(cleared["bytes"], 0);
+    assert_eq!(cleared["files"], 0);
+    std::fs::remove_dir_all(&f.root).unwrap();
 }
 
 #[tokio::test]

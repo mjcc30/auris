@@ -119,9 +119,12 @@ from any other source. `src://` URIs accept percent-encoding
 |---|---|---|
 | GET | `/api/settings` | current settings (persisted in `config.toml`, `[settings]` section) |
 | PUT | `/api/settings` | replaces the settings (validated, 400 if invalid), hot-applied to the engine |
+| GET | `/api/stream-cache` | remote-stream cache state: `{enabled, bytes, files, quota_bytes}` |
+| DELETE | `/api/stream-cache` | clears inactive cached streams and returns the updated state |
 
 Sections: `playback` (volume curve, `max_volume`, `volume_mode` software/disabled,
-gapless, resampling, `dsd_mode`, `sleep_timer` in minutes (one-shot, null = off),
+gapless, `stream_cache_enabled` (progressive Internet Archive audio cache, enabled
+by default, 2 GiB LRU quota), resampling, `dsd_mode`, `sleep_timer` in minutes (one-shot, null = off),
 `wake_time` "HH:MM" local time (null = off), `eq`: parametric equalizer
 `{enabled, bands: [{freq_hz, gain_db}]}` 10 ISO bands 31 Hz – 16 kHz, ±20 dB),
 `appearance` (dark/light/system theme, `accent` `#RRGGBB`, `background`),

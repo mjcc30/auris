@@ -110,6 +110,8 @@ pub struct PlaybackSettings {
     pub volume_mode: VolumeMode,
     /// Gapless playback between tracks of the same format.
     pub gapless: bool,
+    /// Cache Internet Archive tracks progressively on disk.
+    pub stream_cache_enabled: bool,
     /// Crossfade between two tracks, in seconds (0 = direct,
     /// max 12). Only between tracks of the same format (sample rate/channels).
     pub crossfade_secs: f64,
@@ -163,6 +165,7 @@ impl Default for PlaybackSettings {
             max_volume: 100,
             volume_mode: VolumeMode::Software,
             gapless: true,
+            stream_cache_enabled: true,
             crossfade_secs: 0.0,
             resampling: false,
             dsd_mode: DsdMode::Dop,

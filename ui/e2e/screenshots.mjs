@@ -121,6 +121,25 @@ const SCENARIOS = {
     await page.locator(".content h2").first().waitFor({ state: "visible", timeout: 10000 });
     await page.waitForTimeout(600);
   },
+  // #578 (PR #583) — ligne « Cache des flux Archive.org » de Réglages > Lecture
+  // (usage, interrupteur, vidage). Sur main (avant) la ligne n'existe pas : la
+  // capture est centrée sur « Lecture gapless », la ligne juste au-dessus.
+  578: async (page) => {
+    await post("/api/__test/reset");
+    await page.goto(BASE + "/", { waitUntil: "networkidle" });
+    await page.locator(".nav-item", { hasText: "Réglages" }).first().click();
+    await page.locator(".topbar-title").first().waitFor({ state: "visible" });
+    const playback = page.locator(".set-group", { hasText: "Lecture" }).first();
+    if (!(await playback.evaluate((el) => el.classList.contains("open")))) {
+      await playback.locator(".set-group-head").first().click();
+    }
+    const row = page.locator(".set-row", { hasText: "Cache des flux Archive.org" });
+    const target = (await row.count())
+      ? row.first()
+      : page.locator(".set-row", { hasText: "Lecture gapless" }).first();
+    await target.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await page.waitForTimeout(600);
+  },
   // #34 (PR !527) — carte Bluetooth dans Réglages : un périphérique appairé,
   // de confiance et connecté (Eris Sub 8BT) + la sortie A2DP correspondante.
   // Sur main (avant) la section Bluetooth n'existe pas : la capture montre
