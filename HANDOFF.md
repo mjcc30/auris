@@ -1,4 +1,4 @@
-# HANDOFF.md — recovery after session loss
+# HANDOFF.md — recovery after session loss
 
 ## 2026-12-15 (v43) — préparation de l'orchestration Timon (branche `docs/timon-orchestration`)
 
@@ -6,7 +6,7 @@
 - **Règles** (`AGENTS.md`) : trailers du commit = l'agent qui l'a écrit (plus seulement Mistral Vibe) ; WIP = 1 par sujet, au plus 2 tâches Timon (`TIMON_MAX_PARALLEL=2`) ; nouvelle section *Timon orchestration* (mode PR seul, merge humain inchangé, tâche bloquée plutôt que contournement, pas de `bypassPermissions` : aucun sandbox sous Windows).
 - **`.worktreelinks`** lie `target` dans les worktrees de tâches ; `.gitignore` passe de `/target/` à `/target` (un lien doit être ignoré comme fichier).
 - **À faire côté poste** (non versionné) : installer Timon, `telemetry.enabled=false` dans `%USERPROFILE%\.timon\timon.config.json` (la variable utilisateur `TIMON_TELEMETRY=0` est posée mais sa propagation à la tâche planifiée n'est pas garantie), remotes git sans jeton dans l'URL (`gh auth setup-git`), `gh` >= 2.72.
-- **Risques connus** : Antigravity testé par Timon sur Linux seulement, CGU Google changeantes ; Vibe sans jauge de quota et facturé au token si pay-as-you-go/clé API ; squash-merge GitHub à marquer avec `timon task mark-merged`.
+- **Risques connus** : Antigravity testé par Timon sur Linux seulement, CGU Google changeantes ; Vibe sans jauge de quota et facturé au token si pay-as-you-go/clé API ; squash-merge GitHub détecté par preuve d'arbre (`squash-proof.ts`), sinon `timon task mark-merged`. Timon 0.1.16 installé sur le poste, fork local `../timon` (remote `upstream` = ai-timon/timon).
 
 ## 2026-12-15 (v42) — #583 mergée, mutants.yml épinglé (#646), ratchet scopé corrigé (#653)
 

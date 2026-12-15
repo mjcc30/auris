@@ -52,7 +52,7 @@ used below.
 | Subscription | Backend | Set up | Watch out |
 |---|---|---|---|
 | Claude Pro | Claude Code | **Settings → AI models → Providers → Claude → Sign in** | quota gauge shown |
-| GitHub Copilot | Copilot CLI | `winget install GitHub.Copilot`, then `copilot login` | every prompt is a premium request; never picked as an automatic fallback unless you name it |
+| GitHub Copilot | Copilot CLI | `npm install -g @github/copilot`, then `copilot login` | every prompt is a premium request; never picked as an automatic fallback unless you name it |
 | Mistral Vibe Pro | `acp-mistral-vibe` | **Add a provider → From the catalog → Mistral Vibe**, then `& "$env:USERPROFILE\.timon\providers\acp-registry\agents\mistral-vibe\<version>\vibe-acp.exe" --setup` and choose **your Mistral account** | an API key, or pay-as-you-go credits enabled in the Mistral console, bill per token: keep both off. No quota gauge |
 | Google AI Pro | Antigravity (`agy`) | `irm https://antigravity.google/cli/install.ps1 \| iex`, then run `agy` once and sign in with your personal Google account | Timon has tested it on Linux only; Google's terms changed twice in 2026 (read section 6 of the [Antigravity terms](https://antigravity.google/terms/)); turn off model training on your Google account |
 
@@ -61,8 +61,10 @@ GLM, LLMTR or an API key in the vault: those are billed per token.
 
 ## 3. Register Auris
 
-Prerequisites: `gh` 2.72 or later signed in (`winget install GitHub.cli`,
-`gh auth login`), and an `origin` remote **without a token in its URL** —
+Prerequisites: `gh` 2.72 or later signed in (`winget install GitHub.cli`, or,
+on Windows editions without winget such as LTSC, `gh.exe` from the
+`gh_<version>_windows_amd64.zip` of [cli/cli releases](https://github.com/cli/cli/releases)
+in a folder on `PATH`; then `gh auth login`), and an `origin` remote **without a token in its URL** —
 Timon refuses such URLs, and on Windows agents could read them:
 
 ```powershell
@@ -82,8 +84,10 @@ timon memory rule add "Read AGENTS.md and HANDOFF.md at the repository root befo
 `--mode pr` is mandatory for Auris: a job never merges into `main` on your
 machine; Timon pushes its integration branch (never forced) and opens the PR,
 and **the merge stays mjcc30's gesture on GitHub** (AGENTS.md merge gate).
-The memory rule is injected into every agent of the project, whatever its CLI:
-Timon does not pass `AGENTS.md` itself, each CLI reads it only if it supports it.
+Timon's runtime preamble already tells every agent to read the `AGENTS.md` or
+`CLAUDE.md` at the root of its working folder; the memory rule, injected into
+every agent of the project whatever its CLI, adds `HANDOFF.md` and makes both
+binding.
 
 ## 4. Spread the work over the subscriptions
 
@@ -127,10 +131,11 @@ timon agent update <agent> --allowed-tools "Bash(cargo fmt:*)" "Bash(cargo clipp
 3. The `full` pipeline codes, reviews (three rounds at most, then *Blocked*),
    merges each task into the topic branch, and a final task opens the PR.
 4. CI runs as usual. For a PR touching `ui/`, add the before/after screenshots
-   to its body; mjcc30 reviews and squash-merges on GitHub. Timon looks for
-   the branch in `main` every few minutes; a squash merge may not show up that
-   way, so record it: `timon task mark-merged <task> --sha <squash commit>`
-   (or **Mark as merged** in the app). That closes the job.
+   to its body; mjcc30 reviews and squash-merges on GitHub. Timon checks every
+   few minutes whether the branch's content reached `main` (a squash merge
+   counts) and closes the job. If `main` changed the same lines since, that
+   proof fails: record the merge with
+   `timon task mark-merged <task> --sha <squash commit>`.
 
 `timon stop project auris` blocks every pending and running task at once.
 
