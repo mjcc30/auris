@@ -93,7 +93,9 @@ file (local/SMB/HTTP/UPnP) -> SeekRead -> decoder -> ringbuf -> cpal callback ->
   Full contracts: [API.md](API.md).
 - Authentication: v1 = trusted LAN (bind `0.0.0.0:3000` by default,
   restrictable via `--host`) ; v1.1 = optional token.
-- Permissive CORS in v1 (LAN usage), tightened when auth arrives.
+- No CORS: the UI is served from the same origin. A request carrying an
+  `Origin` whose host is neither `Host` nor `X-Forwarded-Host` gets a 403
+  on the protected API, token or not (#589).
 
 ## 8. Automatic update
 
