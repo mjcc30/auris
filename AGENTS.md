@@ -6,6 +6,10 @@ on this repository. Read it before making any change; extend it rather than work
 ## Essential commands
 
 ```bash
+# All at once: the checks below for the areas changed vs origin/main, then every
+# `projections check`; stops at the first failure (--all: everything, --list: dry run)
+python tools/check.py
+
 # Rust (adjust PATH if cargo is not found: ~/.cargo/bin)
 # Windows fresh PowerShell: $env:Path += ";$env:USERPROFILE\.cargoin"  (see docs/en/BUILD.md)
 cargo fmt && cargo clippy --workspace --all-targets   # 0 warnings required

@@ -18,7 +18,6 @@ Run: python3 -m unittest discover -s tools -p 'test_*.py' -v
 import re
 import shutil
 import subprocess
-import tempfile
 import unittest
 from pathlib import Path
 
@@ -68,14 +67,13 @@ class ManifestStepTest(unittest.TestCase):
     def test_run_block_parses_with_multiline_tags(self):
         """bash -n must accept the rendered step (regression #524)."""
         script = render_step()
-        with tempfile.NamedTemporaryFile("w", suffix=".sh", delete=False, encoding="utf-8") as f:
-            f.write(script)
-            path = f.name
-        proc = subprocess.run(["bash", "-n", path], capture_output=True, text=True)
+        # stdin bytes, not a temp file: on Windows `bash` may be WSL's, which cannot open a
+        # C:\ path, and text mode would turn \n into \r\n
+        proc = subprocess.run(["bash", "-n"], input=script.encode("utf-8"), capture_output=True)
         self.assertEqual(
             proc.returncode,
             0,
-            f"rendered manifest step does not parse:\n{proc.stderr}\n--- script ---\n{script}",
+            f"rendered manifest step does not parse:\n{proc.stderr.decode('utf-8', 'replace')}\n--- script ---\n{script}",
         )
 
     def test_no_raw_for_loop_over_multiline_output(self):
