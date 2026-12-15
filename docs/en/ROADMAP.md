@@ -40,6 +40,10 @@ UI, Rust SDK + Python/Go examples.
 Auto-update, turnkey install (install.sh RPi/systemd, brew, winget),
 showcase site + doc on GitHub Pages (auris.audio domain), optional access
 token, fr/en i18n, audited AA accessibility.
+Also the "should fix" findings of the 2026-12-15 audit (`PONYTAIL_AUDIT.md`,
+#608-#624: Subsonic auth, live-stream downloads, multiroom probes, scan
+panics, poisoned locks, unused dependencies, `auris-web` split) and the first
+`v*` release, so the `stable` update channel has something to follow.
 *Exit: public 1.0, announcements, official packages.*
 
 ## v0.5.0 — Settings à la Nova (2027-06-30)
@@ -99,10 +103,11 @@ integrations with a user account:
 - **Deezer 30 s previews** (#85): chart + search via keyless API.
 - Auto-add of both sources on new installs.
 
-## v0.9.0 — Beta: all remaining backlog (in progress)
+## v0.9.0 — Safe beta: security, data, real-time audio (in progress)
 
 **Versioning policy**: no `v0.9.x` tag is cut — **v0.9.0 is the beta
-release** (GitHub milestone "v0.9.0 - Beta") that ships everything left in the backlog;
+release** (GitHub milestone "v0.9.0 - Beta sûre") that ships the security,
+data-loss and real-time audio fixes of the 2026-12-15 audit;
 **v1.0.0 is reserved for final verification after beta testing** (tag cut
 only when everything is validated).
 
@@ -148,10 +153,22 @@ Shipped in this beta:
 - Side note: **YouTube Music plugin (Google account + cookies)** in a separate
   plugin repo (category `source`, manifest `auris-plugin.toml`) — see dedicated issue.
 
-Remaining open backlog (milestone v0.9.0): **#24 Spotify Connect** and
-**#25 Tidal & Qobuz** (code delivered, validation with a real account required),
-**#28 Cast**: Chromecast (CastV2) delivered (`50c4340`, PR !532 — real-hardware validation open), AirPlay/RAAT remains; **#34 Bluetooth output** delivered (`96d13f9` — real A2DP hardware validation still open),
-**#83 Qobuz editorial** (blocked on #25), **#88 YT Music plugin**.
+Remaining scope (milestone v0.9.0, re-planned 2026-12-15 from `PONYTAIL_AUDIT.md`),
+in this order:
+
+1. **Security and distribution**: human approval before the nightly is
+   published (#593), no `cmd /C` (#591), no permissive CORS and no secrets in
+   `GET /api/settings` (#588), safe `pr-screenshots` workflow and SHA-pinned
+   actions (#592), MPD password and line limit (#602), signed updates (#530).
+2. **No data loss**: atomic `config.toml` writes (#596) and data files (#600),
+   alarm that fires only in its minute (#601), underruns not counted as
+   playback (#607), Qobuz `request_sig` (#580), shuffle/repeat (#562),
+   Archive.org stream cache (#578).
+3. **Real-time audio path**: one DSP function (#618), then no lock, panic or
+   allocation in the callback (#603), poisoned locks tolerated in the player (#613).
+
+Features left in the former "all remaining backlog" milestone moved to v1.1-v1.3
+below. #28 is closed (Chromecast shipped in !532, AirPlay/RAAT in #533).
 See the chronological history at the top of this page for what has already shipped.
 
 ## Post-v1.0.0 — roadmap (2027 H2)
@@ -171,14 +188,14 @@ license-compatible with attribution; see issues #528-#531), the open backlog
 - **Full-text search over SQLite FTS + diacritic folding + bench** (#529):
   replaces the custom sled search in `auris-library` (port of Readest's
   `librarySearchIndex.ts` + `utils/containsSearch.ts` + `bench/`).
-- **Signed releases (minisign) on the nightly channel** (#530): the updater
-  verifies the signature before installing; sha256 pins stay as defense in
-  depth (port of `src-tauri/src/nightly_update.rs`).
+- **Library and playback**: tag editor (#569), m3u/m3u8 import/export (#570),
+  playback speed (#564), left/right balance (#565), in-track bookmarks (#571),
+  load-time measurement and latency (#584, #585, #586). Signed updates (#530)
+  moved to v0.9.0.
 - Bluetooth output #34 merged (`96d13f9`, PR !527).
 
 *Exit: an audiobook from a self-hosted Audiobookshelf server plays chapter by
-chapter with resume; search < 100 ms over 100k tracks, accent-insensitive;
-nightly artifacts are signature-verified.*
+chapter with resume; search < 100 ms over 100k tracks, accent-insensitive.*
 
 ### v1.2.0 — Connected listening (2027-09-30)
 
@@ -188,7 +205,9 @@ nightly artifacts are signature-verified.*
 - **Cast with Range/206** (#28): the DLNA renderer serves byte ranges (port of
   Readest's `media_proxy.rs` pattern: per-launch secret + origin allowlist,
   anti-SSRF); **AirPlay/RAAT** remains (Chromecast shipped in !532).
-- **Spotify Connect** (#24) finalized on top of the handoff work.
+- **Spotify Connect** (#24) finalized on top of the handoff work; Spotube-style
+  matching (#582); AirPlay/RAAT output (#533); pause when headphones or
+  Bluetooth disconnect (#568).
 - **LocalSend** LAN transfer between Auris devices or from a phone (the pinned
   `localsend` Rust crate Readest uses).
 - Perf pass: server-side cover thumbnails + cover cache (port of
@@ -206,6 +225,7 @@ handoff resumes at the exact position; a Chromecast can seek.*
   store distribution.
 - **Synced lyrics v2 (TTML/SMIL) with word-by-word highlight** for karaoke
   (port of Readest's `parseSmil.ts` + `NarrationClock`); Auris is LRC-only today.
+- **Car mode** (#567) as the remote-control view, audio visualizers (#566).
 - **Community hub** (#403): Obsidian-style "Communauté" nav
   (modules / plugins / themes).
 - **Media Session v2** on the web PWA (lock-screen metadata + controls,
