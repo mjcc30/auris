@@ -11,6 +11,11 @@ Jusqu'à la v1.0.0, seul `nightly` est publié. Le tag `nightly` est **remplacé
 à chaque build ; l'UI compare les 8 premiers caractères du sha du commit pour
 détecter un nouveau build (ex. `nightly-7fef8411`).
 
+Chaque build n'est publié qu'après l'approbation du run par un mainteneur : le
+job de publication tourne dans l'environment GitHub `release`, qui exige un
+relecteur (#593). Un merge sur `main` n'arrive donc jamais seul chez les
+utilisateurs.
+
 ## Depuis l'interface web
 
 1. Ouvrez **Réglages → Système**. La ligne **Mise à jour** affiche la version
