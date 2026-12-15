@@ -1,0 +1,40 @@
+format: projections.rules
+version: 0
+selectors:
+  entities:
+    workspace:
+      description: The crates of the Cargo workspace.
+      kind: crate
+      data: {internal: true}
+    core:
+      description: auris-core, home of the models shared by several crates.
+      id: 'crate:auris-core'
+    web:
+      description: auris-web, the transport layer (REST, OpenSubsonic, MPD, WebSocket).
+      id: 'crate:auris-web'
+    libraries:
+      description: The library crates below the transport layer, every workspace crate but auris-web and the auris binary.
+      in: workspace
+      not: {id: ['crate:auris-web', 'crate:auris']}
+  relationships:
+    production:
+      description: Normal dependencies; dev-dependencies are exempt.
+      kind: depends-on
+rules:
+  - id: core-depends-on-no-workspace-crate
+    description: auris-core holds the shared models and depends on no other workspace crate (AGENTS.md, hygiene rule 1).
+    enforcement: required
+    never:
+      select: {from: core, to: workspace, via: production}
+      reach: direct
+  - id: only-the-binary-depends-on-web
+    description: auris-web is transport only, so no library crate depends on it, directly or not; only the binary does (AGENTS.md, hygiene rule 2).
+    enforcement: required
+    never:
+      select: {from: libraries, to: web, via: production}
+      reach: transitive
+  - id: no-dependency-cycles
+    description: The workspace crates form no dependency cycle.
+    enforcement: required
+    no-cycles:
+      select: {from: workspace, to: workspace, via: production}
