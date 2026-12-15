@@ -1,5 +1,13 @@
 # HANDOFF.md — recovery after session loss
 
+## 2026-12-15 (v43) — #650/#651 (branches de données), #652/#657/#658 mergées, projections
+
+- **#650** : l'historique uxdx est poussé sur la branche `uxdx-history` ; **#651** : le flake nix nightly est réépinglé sur `nix-nightly` (avec `flake.lock`). Plus aucun job ne pousse sur main (`tools/test_no_push_to_main.py`). À surveiller : premier push sur `uxdx-history` et premier nightly approuvé (création de `nix-nightly`).
+- **#657** (#655) : le worker SMB attend ses jobs en async (un `recv` bloquant affamait les tâches smb2 : lecture NAS figée 108 s puis 611 s). **#658** (#656) : repasser de « Jouer ici » au mode local rouvre le DAC. **#652** (#591) : librespot/whipper lancés sans `cmd /C`.
+- **Pi** : il tourne encore sur un build antérieur à ces correctifs. Après mise à jour, relire un album complet depuis le NAS et vérifier `output_backend` = `cpal` en mode local.
+- **Projections** : `auris-sources` (une carte par `SourceKind` : réglages, backend, capacités, transport, politiques du manager) et `github-actions-jobs-ci` ajoutées, `auris-repository-map` supprimée. CLI hors PATH (`$env:Path += ";D:\tools\bin"`), viewer : `projections view show -p auris-sources --trust --open`. Edge headless échoue : `PROJECTIONS_BROWSER` = Chromium de Playwright pour `--png`/`check`.
+- **Suite** : vague 1 #589 (CORS/Origin), #590 (secrets dans /api/settings), #602 (MPD).
+
 ## 2026-12-15 (v42) — #583 mergée, mutants.yml épinglé (#646), ratchet scopé corrigé (#653)
 
 - **#583 mergée** (cache Archive.org #578) après revue : pré-roll libéré quand l'anneau est plein, seek lointain lu en direct. Suivis : #643 (repli si écriture cache échoue), #644 (découpe > 500 lignes).
