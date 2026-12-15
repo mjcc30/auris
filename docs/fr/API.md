@@ -1,7 +1,10 @@
 # API REST v1 + WebSocket — Auris
 
 Base : `http://<hôte>:3000`. Toutes les réponses sont en JSON. Les erreurs :
-`{"error": "<message>"}` avec un code HTTP 4xx/5xx.
+`{"error": "<message>"}` avec un code HTTP 4xx/5xx. Une requête de navigateur
+venant d'une autre origine (hôte de l'`Origin` différent de `Host` /
+`X-Forwarded-Host`) reçoit un 403 ; les clients sans `Origin` (curl, apps)
+ne sont pas concernés (#589).
 
 ## Lecteur
 

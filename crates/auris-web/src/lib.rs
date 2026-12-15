@@ -19,7 +19,6 @@ use axum::{
 use futures_util::{SinkExt, StreamExt};
 use rust_embed::RustEmbed;
 use serde::{Deserialize, Serialize};
-use tower_http::cors::CorsLayer;
 
 use auris_core::{
     Alarm, AlarmState, AurisError, BrowseEntry, FavKind, Favorites, HistoryEntry, LibraryStats,
@@ -853,7 +852,6 @@ pub fn router(state: AppState) -> Router {
         .merge(subsonic::router())
         .route("/", get(index_html))
         .route("/{*path}", get(static_asset))
-        .layer(CorsLayer::permissive())
         .with_state(state)
 }
 
