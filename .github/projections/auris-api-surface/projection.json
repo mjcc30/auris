@@ -1,0 +1,25 @@
+{
+  "id": "auris-api-surface",
+  "title": "TypeScript exports and REST routes",
+  "extractor": {
+    "sources": [
+      ".github/projections/auris-api-surface/extract.py"
+    ],
+    "access": "files",
+    "command": [
+      "python",
+      ".github/projections/auris-api-surface/extract.py"
+    ]
+  },
+  "renderer": "api",
+  "tokens": {
+    "estimator": "1"
+  },
+  "execution": {
+    "determinism": "pure",
+    "scope": [
+      "ui/src/**",
+      "crates/auris-web/src/**"
+    ]
+  }
+}
