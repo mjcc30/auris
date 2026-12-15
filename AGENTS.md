@@ -100,6 +100,17 @@ Agents may be driven by [Timon](https://github.com/ai-timon/timon); setup in
 - `.worktreelinks` links `target` into task worktrees, so `.gitignore` keeps
   `/target` without a trailing slash.
 
+## Project skills (every agent, every backend)
+
+`.agents/skills/` holds the procedures every agent follows, whatever its CLI
+(Codex, Copilot, Gemini/Antigravity and Cursor read that folder; others open
+the file). Read the one that matches the task:
+
+- `auris-verify`: reproduce a bug and prove a fix on an isolated release
+  instance; `tools/probe-stream.mjs` measures what a listener hears.
+- `auris-projections`: which code map to read before coding, and what a
+  branch changed in the maps before the PR.
+
 ## Ponytail (YAGNI decision ladder)
 
 Claude Code sessions load the [Ponytail](https://github.com/DietrichGebert/ponytail)
