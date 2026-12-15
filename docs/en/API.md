@@ -1,7 +1,9 @@
 # REST API v1 + WebSocket — Auris
 
 Base: `http://<host>:3000`. All responses are JSON. Errors:
-`{"error": "<message>"}` with a 4xx/5xx HTTP code.
+`{"error": "<message>"}` with a 4xx/5xx HTTP code. Browser requests from
+another origin (`Origin` host other than `Host` / `X-Forwarded-Host`) get a
+403; clients that send no `Origin` (curl, apps) are unaffected (#589).
 
 ## Player
 

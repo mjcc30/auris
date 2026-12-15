@@ -10,7 +10,7 @@
 use axum::{
     Json, Router,
     extract::{Request, State},
-    http::{StatusCode, header},
+    http::{HeaderName, StatusCode, header},
     middleware::Next,
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -129,8 +129,37 @@ fn presented_token(s: &AppState, req: &Request) -> bool {
     false
 }
 
+/// #589: a browser sends `Origin` on cross-site requests (fetch, form POST,
+/// WebSocket). Without it (curl, native apps, navigations) the request passes;
+/// with it, its host must be ours: `Host`, or `X-Forwarded-Host` behind a
+/// reverse proxy (a cross-site page cannot set that header without a preflight).
+fn same_origin(req: &Request) -> bool {
+    let Some(origin) = req.headers().get(header::ORIGIN) else {
+        return true;
+    };
+    let Some(origin_host) = origin
+        .to_str()
+        .ok()
+        .and_then(|o| o.split_once("://"))
+        .map(|(_, host)| host)
+    else {
+        return false; // "null" (sandboxed iframe, file://) or garbage
+    };
+    [header::HOST, HeaderName::from_static("x-forwarded-host")]
+        .iter()
+        .filter_map(|h| req.headers().get(h)?.to_str().ok())
+        .any(|host| host.eq_ignore_ascii_case(origin_host))
+}
+
 /// Middleware: 401 JSON if a token is configured and the request is not authenticated.
 pub async fn require_auth(State(s): State<AppState>, req: Request, next: Next) -> Response {
+    if !same_origin(&req) {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({ "error": "origin not allowed" })),
+        )
+            .into_response();
+    }
     if presented_token(&s, &req) {
         next.run(req).await
     } else {
