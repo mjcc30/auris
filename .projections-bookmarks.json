@@ -1,0 +1,55 @@
+{
+  "format": "projections.bookmarks",
+  "version": 0,
+  "bookmarks": [
+    {
+      "id": "github-actions-jobs-ci-pr-642",
+      "title": "#642 chore(ci): épingler les actions tierces par SHA (#642)",
+      "projectionId": "github-actions-jobs-ci",
+      "before": "64dc0f048c74c0115c38a4e5aa4753dd14d7ed9f",
+      "after": "f7bd1e47173633417cb847b6887ee6fab33dcb5a"
+    },
+    {
+      "id": "auris-sources-pr-583",
+      "title": "#583 cache disque progressif et pré-roll Archive.org",
+      "projectionId": "auris-sources",
+      "before": "d73e1a31a0c44c23fe74d031ea4d04c881d86d31",
+      "after": "e28f7db57524264e44099c383eb21d32a1e68f2b"
+    },
+    {
+      "id": "auris-sources-pr-248",
+      "title": "#248 cache mémoire 60 s des listings distants",
+      "projectionId": "auris-sources",
+      "before": "89af90524da72544519c89a43f18796ae4579afa",
+      "after": "fcad781952544ab7037adb1ac6043a852df91052"
+    },
+    {
+      "id": "auris-sources-pr-295",
+      "title": "#295 albums en .zip — lecture à la volée",
+      "projectionId": "auris-sources",
+      "before": "928c414becbdf7bc87e8033a6f3e58f5db9b6ac5",
+      "after": "9e3d303334291a9ba32824760b18334590c00120"
+    },
+    {
+      "id": "auris-sources-pr-539",
+      "title": "#539 qobuz — test de lecture",
+      "projectionId": "auris-sources",
+      "before": "8174903f1837aadb5e5b3c2672b753b409adc994",
+      "after": "9b649790bfaf4e7e829ae0f2e19b819ad88c1bd2"
+    },
+    {
+      "id": "auris-cargo-workspace-pr-532",
+      "title": "#532 sortie Chromecast CastV2 vers TV",
+      "projectionId": "auris-cargo-workspace",
+      "before": "4b477a06cf44e342d27cd8cfefc1623dbfd3f6ef",
+      "after": "9551d037e85f61a43faf370aac1c0226f982e1fb"
+    },
+    {
+      "id": "auris-api-surface-pr-560",
+      "title": "#560 dédup albums multi-disques + bouton Parcourir",
+      "projectionId": "auris-api-surface",
+      "before": "87cc2d1d3bde9557d888272b4e2b54602ed59cb9",
+      "after": "f2cd98086c63be1251ef32563ddd5e6cf85ad8ec"
+    }
+  ]
+}
