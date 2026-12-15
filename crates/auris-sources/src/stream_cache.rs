@@ -14,6 +14,9 @@ use crate::SeekRead;
 const DEFAULT_QUOTA_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const COPY_BUFFER_BYTES: usize = 64 * 1024;
 const READ_WAIT_TIMEOUT: Duration = Duration::from_secs(45);
+/// Reads further than this past the downloaded bytes go to a direct reader
+/// instead of waiting for the sequential download (seek, moov atom at the end).
+const DIRECT_READ_AHEAD: u64 = 1024 * 1024;
 static QUOTA_LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,6 +25,10 @@ pub(crate) struct CacheInfo {
     pub files: usize,
     pub quota_bytes: u64,
 }
+
+/// Opens a second, independent reader on the same remote file. Called at most
+/// once, on the first read far ahead of the download.
+pub(crate) type DirectOpener = Box<dyn FnOnce() -> Result<Box<dyn SeekRead>> + Send + Sync>;
 
 #[derive(Clone)]
 pub(crate) struct StreamCache {
@@ -86,10 +93,21 @@ impl StreamCache {
         self.open_cached(path, size).map(Some)
     }
 
-    pub(crate) fn open(
+    #[cfg(test)]
+    fn open(
+        &self,
+        key: &str,
+        source: Box<dyn SeekRead>,
+        prefetch: bool,
+    ) -> Result<Box<dyn SeekRead>> {
+        self.open_with_direct(key, source, None, prefetch)
+    }
+
+    pub(crate) fn open_with_direct(
         &self,
         key: &str,
         mut source: Box<dyn SeekRead>,
+        direct: Option<DirectOpener>,
         prefetch: bool,
     ) -> Result<Box<dyn SeekRead>> {
         let Some(root) = self.root.as_ref() else {
@@ -194,7 +212,13 @@ impl StreamCache {
         }
 
         Ok(Box::new(CacheReader {
-            inner: ReaderInner::Progressive(shared),
+            inner: ReaderInner::Progressive(
+                shared,
+                Direct {
+                    opener: direct,
+                    reader: None,
+                },
+            ),
             position: 0,
             size,
             active: Arc::clone(&self.active),
@@ -381,7 +405,43 @@ impl Drop for DownloadPriorityGuard<'_> {
 
 enum ReaderInner {
     Cached(File),
-    Progressive(Arc<Shared>),
+    Progressive(Arc<Shared>, Direct),
+}
+
+impl Shared {
+    fn far_ahead(&self, position: u64) -> bool {
+        let state = self.state.lock().unwrap();
+        !state.done && position > state.downloaded.saturating_add(DIRECT_READ_AHEAD)
+    }
+}
+
+/// Lazily opened reader for reads far ahead of the sequential download.
+struct Direct {
+    opener: Option<DirectOpener>,
+    reader: Option<Box<dyn SeekRead>>,
+}
+
+impl Direct {
+    /// `None` when no direct reader is available: the caller waits for the download.
+    fn read_at(&mut self, position: u64, out: &mut [u8]) -> std::io::Result<Option<usize>> {
+        if self.reader.is_none() {
+            let Some(open) = self.opener.take() else {
+                return Ok(None);
+            };
+            match open() {
+                Ok(reader) => self.reader = Some(reader),
+                Err(e) => {
+                    tracing::warn!("stream cache direct reader: {e}");
+                    return Ok(None);
+                }
+            }
+        }
+        let Some(reader) = self.reader.as_mut() else {
+            return Ok(None);
+        };
+        reader.seek(SeekFrom::Start(position))?;
+        reader.read(out).map(Some)
+    }
 }
 
 struct DownloadTask {
@@ -415,7 +475,13 @@ impl Read for CacheReader {
                 self.position += n as u64;
                 Ok(n)
             }
-            ReaderInner::Progressive(shared) => {
+            ReaderInner::Progressive(shared, direct) => {
+                if shared.far_ahead(self.position)
+                    && let Some(n) = direct.read_at(self.position, out)?
+                {
+                    self.position += n as u64;
+                    return Ok(n);
+                }
                 let deadline = Instant::now() + READ_WAIT_TIMEOUT;
                 let mut state = shared.state.lock().unwrap();
                 while self.position >= state.downloaded && !state.done && state.error.is_none() {
@@ -465,7 +531,7 @@ impl Seek for CacheReader {
 
 impl Drop for CacheReader {
     fn drop(&mut self) {
-        if let ReaderInner::Progressive(shared) = &self.inner {
+        if let ReaderInner::Progressive(shared, _) = &self.inner {
             shared.cancelled.store(true, Ordering::SeqCst);
             shared.changed.notify_all();
         }
@@ -1004,6 +1070,88 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+        drop(reader);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn seeking_far_ahead_reads_directly_instead_of_waiting_for_the_download() {
+        let dir = test_dir();
+        let cache = StreamCache::with_limit(dir.clone(), 64 * 1024 * 1024);
+        let body: Vec<u8> = (0..4 * 1024 * 1024).map(|i| (i % 251) as u8).collect();
+        // ~64 x 64 KiB chunks at 50 ms each: about 3 s to reach the end.
+        let source = SlowReader {
+            inner: Cursor::new(body.clone()),
+            delay: Duration::from_millis(50),
+            reads: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+        };
+        let opened = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let direct_body = body.clone();
+        let opens = Arc::clone(&opened);
+        let direct: DirectOpener = Box::new(move || {
+            opens.fetch_add(1, Ordering::SeqCst);
+            Ok(Box::new(Cursor::new(direct_body.clone())) as Box<dyn SeekRead>)
+        });
+        let mut reader = cache
+            .open_with_direct(
+                "archive://item/long.flac",
+                Box::new(source),
+                Some(direct),
+                false,
+            )
+            .unwrap();
+
+        let started = Instant::now();
+        assert_eq!(
+            reader.seek(SeekFrom::End(-16)).unwrap(),
+            body.len() as u64 - 16
+        );
+        let mut tail = [0; 16];
+        reader.read_exact(&mut tail).unwrap();
+        assert_eq!(&tail, &body[body.len() - 16..]);
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "the tail must not wait for the sequential download"
+        );
+        assert_eq!(
+            opened.load(Ordering::SeqCst),
+            1,
+            "direct reader opened once, on demand"
+        );
+
+        // Back at the start, the cached download serves the bytes again.
+        reader.seek(SeekFrom::Start(0)).unwrap();
+        let mut head = [0; 16];
+        reader.read_exact(&mut head).unwrap();
+        assert_eq!(&head, &body[..16]);
+        drop(reader);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn far_read_waits_for_the_download_when_the_direct_reader_fails() {
+        let dir = test_dir();
+        let cache = StreamCache::with_limit(dir.clone(), 64 * 1024 * 1024);
+        let body: Vec<u8> = (0..2 * 1024 * 1024).map(|i| (i % 241) as u8).collect();
+        let source = SlowReader {
+            inner: Cursor::new(body.clone()),
+            delay: Duration::from_millis(5),
+            reads: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+        };
+        let direct: DirectOpener = Box::new(|| Err(AurisError::other("offline")));
+        let mut reader = cache
+            .open_with_direct(
+                "archive://item/offline",
+                Box::new(source),
+                Some(direct),
+                false,
+            )
+            .unwrap();
+
+        reader.seek(SeekFrom::End(-8)).unwrap();
+        let mut tail = [0; 8];
+        reader.read_exact(&mut tail).unwrap();
+        assert_eq!(&tail, &body[body.len() - 8..]);
         drop(reader);
         let _ = fs::remove_dir_all(dir);
     }

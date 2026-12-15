@@ -10,10 +10,31 @@ use crate::http::HttpSource;
 use crate::local::{LocalSource, UsbSource};
 use crate::radio::RadioSource;
 use crate::smb::SmbSource;
+use crate::stream_cache::{DirectOpener, StreamCache};
 use crate::transfer::{CopyReport, copy_uri, join_rel};
 use crate::upnp::{self, UpnpDevice};
 use crate::ziparch;
-use crate::{SeekRead, SourceBackend, UriRef, resolve_uri, stream_cache::StreamCache};
+use crate::{SeekRead, SourceBackend, UriRef, resolve_uri};
+
+/// Runs a future to completion on the current thread, outside any runtime:
+/// the stream-cache direct reader is opened from the synchronous decoder.
+fn block_on<F: std::future::Future>(future: F) -> F::Output {
+    struct Unpark(std::thread::Thread);
+    impl std::task::Wake for Unpark {
+        fn wake(self: Arc<Self>) {
+            self.0.unpark();
+        }
+    }
+    let waker = Arc::new(Unpark(std::thread::current())).into();
+    let mut cx = std::task::Context::from_waker(&waker);
+    let mut future = std::pin::pin!(future);
+    loop {
+        if let std::task::Poll::Ready(output) = future.as_mut().poll(&mut cx) {
+            return output;
+        }
+        std::thread::park();
+    }
+}
 
 /// SSDP discovery cache validity duration (avoids an M-SEARCH on every
 /// navigation into a UPnP folder).
@@ -421,7 +442,11 @@ impl SourcesManager {
                 }
                 let reader = b.open(&path).await?;
                 if is_archive {
-                    self.stream_cache.open(uri, reader, prefetch)
+                    // Far seeks read straight from Archive.org instead of waiting
+                    // for the sequential download; opened only when needed.
+                    let direct: DirectOpener = Box::new(move || block_on(b.open(&path)));
+                    self.stream_cache
+                        .open_with_direct(uri, reader, Some(direct), prefetch)
                 } else {
                     Ok(reader)
                 }
@@ -803,6 +828,26 @@ mod tests {
         );
         assert!(!cache_dir.join("a.complete").exists());
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn block_on_drives_a_future_that_wakes_itself() {
+        struct YieldOnce(bool);
+        impl std::future::Future for YieldOnce {
+            type Output = u8;
+            fn poll(
+                mut self: std::pin::Pin<&mut Self>,
+                cx: &mut std::task::Context<'_>,
+            ) -> std::task::Poll<u8> {
+                if self.0 {
+                    return std::task::Poll::Ready(42);
+                }
+                self.0 = true;
+                cx.waker().wake_by_ref();
+                std::task::Poll::Pending
+            }
+        }
+        assert_eq!(block_on(YieldOnce(false)), 42);
     }
 
     #[test]
