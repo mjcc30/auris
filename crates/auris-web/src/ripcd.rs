@@ -5,8 +5,8 @@
 //! line by line on stdout/stderr and exposed via `GET /api/ripcd/status`
 //! (UI polling). After a successful rip, the library is rescanned.
 //!
-//! On Windows the binary is launched via `cmd /C` (allows a mock `.cmd` in
-//! the PATH for tests); on Unix it is executed directly.
+//! The binary is spawned directly, never through `cmd /C`, which would run
+//! `&`-chained commands from its arguments (#591).
 
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
@@ -132,22 +132,11 @@ impl RipCdHub {
         )
     }
 
-    /// Builds the whipper command (cmd /C on Windows to resolve PATH).
+    /// Builds the whipper command.
     fn cmd(&self, args: &[&str]) -> Command {
-        if cfg!(windows) {
-            let mut c = Command::new("cmd");
-            c.arg("/C").arg(&self.bin);
-            for a in args {
-                c.arg(a);
-            }
-            c
-        } else {
-            let mut c = Command::new(&self.bin);
-            for a in args {
-                c.arg(a);
-            }
-            c
-        }
+        let mut c = Command::new(&self.bin);
+        c.args(args);
+        c
     }
 
     /// `whipper cd info`: reads the table of contents of the current CD.
@@ -372,16 +361,7 @@ fn err(msg: impl Into<String>) -> crate::ApiError {
 
 /// Probes `whipper --version` (once, lazily cached via status).
 fn probe_whipper(bin: &str) -> (bool, String) {
-    let mut c = if cfg!(windows) {
-        let mut c = std::process::Command::new("cmd");
-        c.arg("/C").arg(bin).arg("--version");
-        c
-    } else {
-        let mut c = std::process::Command::new(bin);
-        c.arg("--version");
-        c
-    };
-    match c.output() {
+    match std::process::Command::new(bin).arg("--version").output() {
         Ok(o) if o.status.success() => (
             true,
             String::from_utf8_lossy(&o.stdout)
@@ -618,6 +598,13 @@ mod tests {
 
     fn st() -> RipStatus {
         RipStatus::idle(true, "whipper 0.7.3".into())
+    }
+
+    // #591: through `cmd /C`, `&` in a name or argument chains a second command.
+    #[cfg(windows)]
+    #[test]
+    fn probe_does_not_go_through_cmd_shell() {
+        assert!(!probe_whipper("auris-missing-bin&echo").0);
     }
 
     #[test]

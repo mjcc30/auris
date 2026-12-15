@@ -3,8 +3,8 @@
 //! Auris shows up as a speaker in the Spotify app: the stream is provided by
 //! Spotify to the authenticated client (no DRM circumvented). The `librespot`
 //! binary is invoked as a child process (not found = feature unavailable
-//! but the API answers); on Windows it is launched via `cmd /C` (allows a mock
-//! `.cmd` in the PATH for tests).
+//! but the API answers). It is spawned directly, never through `cmd /C`: the
+//! device name is user-set and `cmd.exe` would run `x&calc` (#591).
 //!
 //! Playback events (`--onevent`) are relayed to
 //! `POST /api/spotify/event` by a small script written in the data-dir: on
@@ -146,21 +146,9 @@ impl SpotHub {
         let fallback_name = s.settings.read().unwrap().system.device_name.clone();
         let args = build_args(&cfg, &s.data_dir, &script, &fallback_name);
 
-        let mut cmd = if cfg!(windows) {
-            let mut c = Command::new("cmd");
-            c.arg("/C").arg(&self.bin);
-            for a in &args {
-                c.arg(a);
-            }
-            c
-        } else {
-            let mut c = Command::new(&self.bin);
-            for a in &args {
-                c.arg(a);
-            }
-            c
-        };
-        cmd.stdout(Stdio::piped())
+        let mut cmd = Command::new(&self.bin);
+        cmd.args(&args)
+            .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
         let child = cmd
@@ -400,16 +388,7 @@ fn write_event_script(data_dir: &Path, port: u16) -> ApiResult<PathBuf> {
 
 /// Probes `librespot --version`. Returns (available, version).
 fn probe_librespot(bin: &str) -> (bool, String) {
-    let mut cmd = if cfg!(windows) {
-        let mut c = std::process::Command::new("cmd");
-        c.arg("/C").arg(bin).arg("--version");
-        c
-    } else {
-        let mut c = std::process::Command::new(bin);
-        c.arg("--version");
-        c
-    };
-    let out = match cmd.output() {
+    let out = match std::process::Command::new(bin).arg("--version").output() {
         Ok(o) => o,
         Err(_) => return (false, String::new()),
     };
@@ -498,6 +477,13 @@ mod tests {
             password: "secret".into(),
             ..Default::default()
         }
+    }
+
+    // #591: through `cmd /C`, `&` in a name or argument chains a second command.
+    #[cfg(windows)]
+    #[test]
+    fn probe_does_not_go_through_cmd_shell() {
+        assert!(!probe_librespot("auris-missing-bin&echo").0);
     }
 
     #[test]
