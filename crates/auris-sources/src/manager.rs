@@ -775,4 +775,43 @@ mod tests {
         sources.set_stream_cache_enabled(false);
         assert!(!sources.should_preroll("src://archive/file/item/track.mp3"));
     }
+
+    #[test]
+    fn stream_cache_settings_info_and_clear_go_through_the_disk_cache() {
+        let root =
+            std::env::temp_dir().join(format!("auris-source-cache-{}", uuid::Uuid::new_v4()));
+        let sources = SourcesManager::with_data_dir(vec![], Some(root.clone())).unwrap();
+        assert!(sources.stream_cache_enabled());
+        sources.set_stream_cache_enabled(false);
+        assert!(!sources.stream_cache_enabled());
+        sources.set_stream_cache_enabled(true);
+
+        let cache_dir = root.join("cache").join("streams");
+        std::fs::create_dir_all(&cache_dir).unwrap();
+        std::fs::write(cache_dir.join("a.audio"), [0u8; 3]).unwrap();
+        std::fs::write(cache_dir.join("b.audio"), [0u8; 4]).unwrap();
+        std::fs::write(cache_dir.join("a.complete"), "3").unwrap();
+        assert_eq!(
+            sources.stream_cache_info().unwrap(),
+            (7, 2, 2 * 1024 * 1024 * 1024)
+        );
+
+        sources.clear_stream_cache().unwrap();
+        assert_eq!(
+            sources.stream_cache_info().unwrap(),
+            (0, 0, 2 * 1024 * 1024 * 1024)
+        );
+        assert!(!cache_dir.join("a.complete").exists());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn stream_cache_is_disabled_without_a_data_dir() {
+        let sources = SourcesManager::new(vec![]).unwrap();
+        assert!(!sources.stream_cache_enabled());
+        assert_eq!(
+            sources.stream_cache_info().unwrap(),
+            (0, 0, 2 * 1024 * 1024 * 1024)
+        );
+    }
 }

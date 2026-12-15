@@ -6,6 +6,7 @@
 - **Validation** : `cargo fmt --check`, `cargo clippy --workspace --all-targets` (0 warn), `cargo test --workspace` OK (test `stream_cache::tests::streams_while_caching_then_reuses_completed_entry` stabilisé sans délai mural), `tsc --noEmit` OK, Vitest 41 fichiers (235/235, dont `api-stream-cache-578.test.ts`), Vite build (`bundle-budget` 89,4 ko gzip), Playwright e2e 186/186, `uxdx_score` ratchet PASS, `i18n-audit` OK, `lint-comments-en` OK, `check-mock-routes` OK.
 - **Disque Windows** : dans ce worktree, `target` et `ui/node_modules` sont des junctions vers D:\Documents pour éviter de remplir C:. `ui/dist` nettoyé avant commit.
 - **État** : branche `feat/player/archive-stream-cache-578` poussée, PR ouverte (`Closes #578`), doublon #579 fermé. PR UI -> merge par mjcc30 après revue screenshots.
+- **Mutation (PR #583, 2026-12-15)** : le ratchet rouge venait du mutant `run_serve -> Ok(())` (crate `auris`, seule baseline), exclu par `.cargo/mutants.toml` depuis #532 : corrigé par le rebase. Survivants du diff tués par des tests (`stream_cache`, `manager`, `engine` via `ReadyGate`/`preroll_frames` + test worker WAV local). Reste connu : `maybe_preload -> ()` (besoin d'un mixer actif) et la garde `NotFound` de `clear` (course avec l'éviction). Sous Windows, `cargo mutants` échoue sur la junction `ui/node_modules` (os error 1314) : le lancer sur une copie `git ls-files` de l'arbre.
 
 ## 2026-12-14 (v38) - PR !560: Browse translations fixed; mutants to recheck
 

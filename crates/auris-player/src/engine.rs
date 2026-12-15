@@ -311,28 +311,52 @@ fn flush_hold(
     true
 }
 
-fn send_ready(
-    msg_tx: &mpsc::Sender<WorkerMsg>,
-    spec: &OutputSpec,
-    meta: &mut Option<Box<TrackMeta>>,
-    duration: Option<f64>,
-    cons: &mut Option<Cons>,
-) -> bool {
-    let (Some(meta), Some(cons)) = (meta.take(), cons.take()) else {
-        return false;
-    };
-    msg_tx
-        .send(WorkerMsg::Ready {
-            spec: *spec,
-            meta,
-            duration,
-            cons,
-        })
-        .is_ok()
-}
-
 fn preroll_satisfied(pushed_frames: usize, required_frames: usize, track_finished: bool) -> bool {
     pushed_frames >= required_frames || track_finished
+}
+
+/// Frames to buffer before announcing `Ready` (#578): 2 s for a played (not
+/// prefetched) Archive stream, capped so the pre-roll always fits in the ring.
+fn preroll_frames(prefetch: bool, archive_preroll: bool, rate: u32) -> usize {
+    if prefetch || !archive_preroll {
+        return 0;
+    }
+    (rate as usize * 2).min(CHUNK_FRAMES * (RING_CHUNKS - 1))
+}
+
+/// Holds the `WorkerMsg::Ready` payload until the pre-roll is buffered (#578).
+struct ReadyGate {
+    spec: OutputSpec,
+    duration: Option<f64>,
+    preroll_frames: usize,
+    pending: Option<(Box<TrackMeta>, Cons)>,
+}
+
+impl ReadyGate {
+    /// Sends `Ready` at most once, as soon as `pushed_frames` covers the
+    /// pre-roll or the track is fully decoded. Returns false when the engine
+    /// dropped the receiver: the worker must stop.
+    fn poll(
+        &mut self,
+        msg_tx: &mpsc::Sender<WorkerMsg>,
+        pushed_frames: usize,
+        track_finished: bool,
+    ) -> bool {
+        if !preroll_satisfied(pushed_frames, self.preroll_frames, track_finished) {
+            return true;
+        }
+        let Some((meta, cons)) = self.pending.take() else {
+            return true;
+        };
+        msg_tx
+            .send(WorkerMsg::Ready {
+                spec: self.spec,
+                meta,
+                duration: self.duration,
+                cons,
+            })
+            .is_ok()
+    }
 }
 
 fn spawn_worker(
@@ -391,17 +415,14 @@ fn spawn_worker(
                 }
             };
         let spec = decoder.spec();
-        let mut meta = Some(Box::new(decoder.meta().clone()));
-        let duration = decoder.duration_secs();
         let (mut prod, cons): (Prod, Cons) = make_ring(RING_CHUNKS);
-        let mut cons = Some(cons);
-        let preroll_frames = if !prefetch && sources.should_preroll(&uri) {
-            (spec.rate as usize * 2).min(CHUNK_FRAMES * (RING_CHUNKS - 1))
-        } else {
-            0
+        let mut ready = ReadyGate {
+            spec,
+            duration: decoder.duration_secs(),
+            preroll_frames: preroll_frames(prefetch, sources.should_preroll(&uri), spec.rate),
+            pending: Some((Box::new(decoder.meta().clone()), cons)),
         };
-        let mut ready_sent = preroll_frames == 0;
-        if ready_sent && !send_ready(&msg_tx, &spec, &mut meta, duration, &mut cons) {
+        if !ready.poll(&msg_tx, 0, false) {
             return;
         }
         let mut pushed_frames = 0usize;
@@ -515,11 +536,8 @@ fn spawn_worker(
                     if !push_blocking(&mut prod, chunk, &cmd_rx, &mut carried) {
                         return;
                     }
-                    if !ready_sent && preroll_satisfied(pushed_frames, preroll_frames, false) {
-                        if !send_ready(&msg_tx, &spec, &mut meta, duration, &mut cons) {
-                            return;
-                        }
-                        ready_sent = true;
+                    if !ready.poll(&msg_tx, pushed_frames, false) {
+                        return;
                     }
                     if let Some(c) = carried
                         && !apply_carried_cmd(c, decoder.as_mut(), &msg_tx, &mut gain, &mut automix)
@@ -601,10 +619,7 @@ fn spawn_worker(
                             }
                         }
                     }
-                    if !ready_sent
-                        && preroll_satisfied(pushed_frames, preroll_frames, true)
-                        && !send_ready(&msg_tx, &spec, &mut meta, duration, &mut cons)
-                    {
+                    if !ready.poll(&msg_tx, pushed_frames, true) {
                         return;
                     }
                     // End of decode: we wait for the audio callback to have emptied
@@ -2432,6 +2447,152 @@ mod tests {
         assert!(!preroll_satisfied(target - 1, target, false));
         assert!(preroll_satisfied(target, target, false));
         assert!(preroll_satisfied(CHUNK_FRAMES, target, true));
+    }
+
+    #[test]
+    fn preroll_buffers_two_seconds_of_played_archive_streams_only() {
+        assert_eq!(preroll_frames(false, true, 44_100), 88_200);
+        assert_eq!(
+            preroll_frames(true, true, 44_100),
+            0,
+            "prefetch never waits"
+        );
+        assert_eq!(
+            preroll_frames(false, false, 44_100),
+            0,
+            "non-Archive source"
+        );
+        assert_eq!(preroll_frames(true, false, 44_100), 0);
+        // Capped so the pre-roll fits in the ring (one chunk kept free).
+        assert_eq!(
+            preroll_frames(false, true, 768_000),
+            CHUNK_FRAMES * (RING_CHUNKS - 1)
+        );
+        assert_eq!(CHUNK_FRAMES * (RING_CHUNKS - 1), 778_240);
+    }
+
+    fn ready_gate(preroll_frames: usize) -> ReadyGate {
+        let (_prod, cons) = make_ring(2);
+        ReadyGate {
+            spec: OutputSpec {
+                rate: 48_000,
+                channels: 2,
+                bits: 24,
+                is_dsd_dop: false,
+            },
+            duration: Some(12.5),
+            preroll_frames,
+            pending: Some((Box::default(), cons)),
+        }
+    }
+
+    #[test]
+    fn ready_gate_without_preroll_sends_ready_immediately_and_once() {
+        let (tx, rx) = mpsc::channel();
+        let mut gate = ready_gate(0);
+
+        assert!(gate.poll(&tx, 0, false));
+        match rx.try_recv() {
+            Ok(WorkerMsg::Ready { spec, duration, .. }) => {
+                assert_eq!(spec.rate, 48_000);
+                assert_eq!(duration, Some(12.5));
+            }
+            _ => panic!("Ready expected"),
+        }
+        assert!(gate.poll(&tx, 10, true));
+        assert!(rx.try_recv().is_err(), "Ready is sent only once");
+    }
+
+    #[test]
+    fn ready_gate_waits_for_the_preroll_or_the_end_of_the_track() {
+        let (tx, rx) = mpsc::channel();
+        let mut gate = ready_gate(1_000);
+        assert!(gate.poll(&tx, 999, false));
+        assert!(rx.try_recv().is_err(), "pre-roll not reached yet");
+        assert!(gate.poll(&tx, 1_000, false));
+        assert!(matches!(rx.try_recv(), Ok(WorkerMsg::Ready { .. })));
+
+        let mut short_track = ready_gate(1_000);
+        assert!(short_track.poll(&tx, 10, true));
+        assert!(matches!(rx.try_recv(), Ok(WorkerMsg::Ready { .. })));
+    }
+
+    /// Writes a short 16-bit mono PCM WAV (0.5 s at 8 kHz).
+    fn write_short_wav(path: &std::path::Path) {
+        let rate = 8_000u32;
+        let frames = rate / 2;
+        let data_len = frames * 2;
+        let mut w = Vec::new();
+        w.extend_from_slice(b"RIFF");
+        w.extend_from_slice(&(36 + data_len).to_le_bytes());
+        w.extend_from_slice(b"WAVEfmt ");
+        w.extend_from_slice(&16u32.to_le_bytes());
+        w.extend_from_slice(&1u16.to_le_bytes()); // PCM
+        w.extend_from_slice(&1u16.to_le_bytes()); // mono
+        w.extend_from_slice(&rate.to_le_bytes());
+        w.extend_from_slice(&(rate * 2).to_le_bytes()); // byte rate
+        w.extend_from_slice(&2u16.to_le_bytes()); // block align
+        w.extend_from_slice(&16u16.to_le_bytes()); // bits
+        w.extend_from_slice(b"data");
+        w.extend_from_slice(&data_len.to_le_bytes());
+        for i in 0..frames {
+            w.extend_from_slice(&((i % 200) as i16 * 100).to_le_bytes());
+        }
+        std::fs::write(path, w).unwrap();
+    }
+
+    #[test]
+    fn worker_announces_ready_then_decodes_a_local_track_to_the_end() {
+        use ringbuf::traits::Consumer;
+
+        let dir = std::env::temp_dir().join(format!("auris-worker-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        write_short_wav(&dir.join("a.wav"));
+        let source = auris_core::Source::new_local("local", dir.to_str().unwrap());
+        let uri = format!("src://{}/a.wav", source.id);
+        let sources = Arc::new(SourcesManager::new(vec![source]).unwrap());
+
+        let (msg_rx, cmd_tx, join) = spawn_worker(sources, uri, Arc::new(AtomicU64::new(0)), false);
+        let mut cons = match msg_rx.recv_timeout(Duration::from_secs(10)) {
+            Ok(WorkerMsg::Ready { spec, cons, .. }) => {
+                assert_eq!(spec.rate, 8_000);
+                cons
+            }
+            Ok(WorkerMsg::Error(e)) => panic!("worker error: {e}"),
+            _ => panic!("Ready expected first"),
+        };
+
+        // Play the role of the audio callback: drain the ring until EndOfTrack.
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        loop {
+            while cons.try_pop().is_some() {}
+            match msg_rx.recv_timeout(Duration::from_millis(10)) {
+                Ok(WorkerMsg::EndOfTrack) => break,
+                Ok(WorkerMsg::Error(e)) => panic!("worker error: {e}"),
+                Ok(_) => {}
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    assert!(
+                        std::time::Instant::now() < deadline,
+                        "EndOfTrack never came"
+                    );
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    panic!("worker stopped before EndOfTrack")
+                }
+            }
+        }
+        drop(cmd_tx);
+        join.join().unwrap();
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn ready_gate_reports_a_dropped_engine() {
+        let (tx, rx) = mpsc::channel();
+        drop(rx);
+        assert!(!ready_gate(0).poll(&tx, 0, false));
+        // Not due yet: nothing is sent, so the worker keeps decoding.
+        assert!(ready_gate(1_000).poll(&tx, 0, false));
     }
 
     fn test_chunk() -> Chunk {
