@@ -195,12 +195,15 @@ flatpak run audio.auris.Auris serve --port 3000
 ## Nix (Linux x86_64/aarch64, macOS arm64)
 
 ```bash
-nix run github:mjcc30/auris/packaging/nix#auris -- serve --port 3000
-# ou : nix profile install github:mjcc30/auris/packaging/nix#auris
+nix run 'github:mjcc30/auris/nix-nightly?dir=packaging/nix#auris' -- serve --port 3000
+# ou : nix profile install 'github:mjcc30/auris/nix-nightly?dir=packaging/nix#auris'
 ```
 
 Le flake empaquette le binaire de la release correspondant à votre plateforme
-(`packaging/nix/flake.nix`, validé en CI par `nix build`).
+(`packaging/nix/flake.nix`, validé en CI par `nix build`). Avant la v1.0.0 le
+seul canal publié est `nightly`, dont le binaire change à chaque build : le job
+nightly ré-épingle ses hashs sur la branche roulante `nix-nightly`, installez
+depuis cette branche plutôt que depuis `main`.
 
 ## Image disque prête à flasher
 
