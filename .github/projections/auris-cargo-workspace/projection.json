@@ -1,0 +1,25 @@
+{
+  "id": "auris-cargo-workspace",
+  "title": "Cargo workspace dependencies",
+  "extractor": {
+    "sources": [
+      ".github/projections/auris-cargo-workspace/extract.py"
+    ],
+    "access": "files",
+    "command": [
+      "python",
+      ".github/projections/auris-cargo-workspace/extract.py"
+    ]
+  },
+  "renderer": "graph",
+  "tokens": {
+    "estimator": "1"
+  },
+  "execution": {
+    "determinism": "pure",
+    "scope": [
+      "Cargo.toml",
+      "crates/*/Cargo.toml"
+    ]
+  }
+}

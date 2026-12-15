@@ -335,7 +335,7 @@ export default function App() {
     let cancelled = false;
     loadLocalePack(language).then((pack) => {
       if (cancelled) return;
-      setLocale(language, pack);
+      setLocale(pack);
       setLocaleTick((x) => x + 1);
     });
     return () => { cancelled = true; };

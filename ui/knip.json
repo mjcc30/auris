@@ -1,0 +1,7 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": ["e2e/screenshots.mjs", "scripts/screenshots.mjs"],
+  "ignore": ["dist/**", "public/sw.js"],
+  "ignoreExportsUsedInFile": true,
+  "ignoreDependencies": ["@storybook/react"]
+}
