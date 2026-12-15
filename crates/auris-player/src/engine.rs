@@ -285,6 +285,7 @@ fn flush_hold(
     cmd_rx: &mpsc::Receiver<WorkerCmd>,
     generation: &Arc<AtomicU64>,
     carried: &mut Option<WorkerCmd>,
+    ready: &mut ReadyGate,
 ) -> bool {
     for chunk in hold.drain(..) {
         let chunk = match (stretch.as_mut(), chunk.data) {
@@ -304,7 +305,7 @@ fn flush_hold(
                 data,
             },
         };
-        if !push_blocking(prod, chunk, cmd_rx, carried) {
+        if !ready.before_push(prod) || !push_blocking(prod, chunk, cmd_rx, carried) {
             return false;
         }
     }
@@ -316,16 +317,18 @@ fn preroll_satisfied(pushed_frames: usize, required_frames: usize, track_finishe
 }
 
 /// Frames to buffer before announcing `Ready` (#578): 2 s for a played (not
-/// prefetched) Archive stream, capped so the pre-roll always fits in the ring.
+/// prefetched) Archive stream. No cap needed: `ReadyGate::before_push` releases
+/// `Ready` as soon as the ring is full.
 fn preroll_frames(prefetch: bool, archive_preroll: bool, rate: u32) -> usize {
     if prefetch || !archive_preroll {
         return 0;
     }
-    (rate as usize * 2).min(CHUNK_FRAMES * (RING_CHUNKS - 1))
+    rate as usize * 2
 }
 
 /// Holds the `WorkerMsg::Ready` payload until the pre-roll is buffered (#578).
 struct ReadyGate {
+    msg_tx: mpsc::Sender<WorkerMsg>,
     spec: OutputSpec,
     duration: Option<f64>,
     preroll_frames: usize,
@@ -334,21 +337,16 @@ struct ReadyGate {
 
 impl ReadyGate {
     /// Sends `Ready` at most once, as soon as `pushed_frames` covers the
-    /// pre-roll or the track is fully decoded. Returns false when the engine
-    /// dropped the receiver: the worker must stop.
-    fn poll(
-        &mut self,
-        msg_tx: &mpsc::Sender<WorkerMsg>,
-        pushed_frames: usize,
-        track_finished: bool,
-    ) -> bool {
-        if !preroll_satisfied(pushed_frames, self.preroll_frames, track_finished) {
+    /// pre-roll or `force` is set (track fully decoded, ring full). Returns
+    /// false when the engine dropped the receiver: the worker must stop.
+    fn poll(&mut self, pushed_frames: usize, force: bool) -> bool {
+        if !preroll_satisfied(pushed_frames, self.preroll_frames, force) {
             return true;
         }
         let Some((meta, cons)) = self.pending.take() else {
             return true;
         };
-        msg_tx
+        self.msg_tx
             .send(WorkerMsg::Ready {
                 spec: self.spec,
                 meta,
@@ -356,6 +354,14 @@ impl ReadyGate {
                 cons,
             })
             .is_ok()
+    }
+
+    /// Must run before every push into the ring. Chunks are decoder packets
+    /// (1152 frames in MP3, 128..1024 in Vorbis), so the ring can fill before
+    /// the pre-roll: a full ring is the longest pre-roll possible, and holding
+    /// the consumer back would block the push forever.
+    fn before_push(&mut self, prod: &Prod) -> bool {
+        self.poll(0, prod.is_full())
     }
 }
 
@@ -417,12 +423,13 @@ fn spawn_worker(
         let spec = decoder.spec();
         let (mut prod, cons): (Prod, Cons) = make_ring(RING_CHUNKS);
         let mut ready = ReadyGate {
+            msg_tx: msg_tx.clone(),
             spec,
             duration: decoder.duration_secs(),
             preroll_frames: preroll_frames(prefetch, sources.should_preroll(&uri), spec.rate),
             pending: Some((Box::new(decoder.meta().clone()), cons)),
         };
-        if !ready.poll(&msg_tx, 0, false) {
+        if !ready.poll(0, false) {
             return;
         }
         let mut pushed_frames = 0usize;
@@ -482,6 +489,7 @@ fn spawn_worker(
                                     &cmd_rx,
                                     &generation,
                                     &mut carried,
+                                    &mut ready,
                                 ) {
                                     return;
                                 }
@@ -533,10 +541,12 @@ fn spawn_worker(
                         },
                     };
                     let mut carried = None;
-                    if !push_blocking(&mut prod, chunk, &cmd_rx, &mut carried) {
+                    if !ready.before_push(&prod)
+                        || !push_blocking(&mut prod, chunk, &cmd_rx, &mut carried)
+                    {
                         return;
                     }
-                    if !ready.poll(&msg_tx, pushed_frames, false) {
+                    if !ready.poll(pushed_frames, false) {
                         return;
                     }
                     if let Some(c) = carried
@@ -570,6 +580,7 @@ fn spawn_worker(
                                 &cmd_rx,
                                 &generation,
                                 &mut carried,
+                                &mut ready,
                             ) {
                                 return;
                             }
@@ -595,15 +606,17 @@ fn spawn_worker(
                                 break;
                             }
                             let mut carried = None;
-                            if !push_blocking(
-                                &mut prod,
-                                Chunk {
-                                    generation: generation.load(Ordering::SeqCst),
-                                    data: crate::decoder::ChunkData::F32(out),
-                                },
-                                &cmd_rx,
-                                &mut carried,
-                            ) {
+                            if !ready.before_push(&prod)
+                                || !push_blocking(
+                                    &mut prod,
+                                    Chunk {
+                                        generation: generation.load(Ordering::SeqCst),
+                                        data: crate::decoder::ChunkData::F32(out),
+                                    },
+                                    &cmd_rx,
+                                    &mut carried,
+                                )
+                            {
                                 return;
                             }
                             if let Some(c) = carried
@@ -619,7 +632,7 @@ fn spawn_worker(
                             }
                         }
                     }
-                    if !ready.poll(&msg_tx, pushed_frames, true) {
+                    if !ready.poll(pushed_frames, true) {
                         return;
                     }
                     // End of decode: we wait for the audio callback to have emptied
@@ -2463,17 +2476,13 @@ mod tests {
             "non-Archive source"
         );
         assert_eq!(preroll_frames(true, false, 44_100), 0);
-        // Capped so the pre-roll fits in the ring (one chunk kept free).
-        assert_eq!(
-            preroll_frames(false, true, 768_000),
-            CHUNK_FRAMES * (RING_CHUNKS - 1)
-        );
-        assert_eq!(CHUNK_FRAMES * (RING_CHUNKS - 1), 778_240);
+        assert_eq!(preroll_frames(false, true, 768_000), 1_536_000);
     }
 
-    fn ready_gate(preroll_frames: usize) -> ReadyGate {
+    fn ready_gate(tx: &mpsc::Sender<WorkerMsg>, preroll_frames: usize) -> ReadyGate {
         let (_prod, cons) = make_ring(2);
         ReadyGate {
+            msg_tx: tx.clone(),
             spec: OutputSpec {
                 rate: 48_000,
                 channels: 2,
@@ -2489,9 +2498,9 @@ mod tests {
     #[test]
     fn ready_gate_without_preroll_sends_ready_immediately_and_once() {
         let (tx, rx) = mpsc::channel();
-        let mut gate = ready_gate(0);
+        let mut gate = ready_gate(&tx, 0);
 
-        assert!(gate.poll(&tx, 0, false));
+        assert!(gate.poll(0, false));
         match rx.try_recv() {
             Ok(WorkerMsg::Ready { spec, duration, .. }) => {
                 assert_eq!(spec.rate, 48_000);
@@ -2499,21 +2508,21 @@ mod tests {
             }
             _ => panic!("Ready expected"),
         }
-        assert!(gate.poll(&tx, 10, true));
+        assert!(gate.poll(10, true));
         assert!(rx.try_recv().is_err(), "Ready is sent only once");
     }
 
     #[test]
     fn ready_gate_waits_for_the_preroll_or_the_end_of_the_track() {
         let (tx, rx) = mpsc::channel();
-        let mut gate = ready_gate(1_000);
-        assert!(gate.poll(&tx, 999, false));
+        let mut gate = ready_gate(&tx, 1_000);
+        assert!(gate.poll(999, false));
         assert!(rx.try_recv().is_err(), "pre-roll not reached yet");
-        assert!(gate.poll(&tx, 1_000, false));
+        assert!(gate.poll(1_000, false));
         assert!(matches!(rx.try_recv(), Ok(WorkerMsg::Ready { .. })));
 
-        let mut short_track = ready_gate(1_000);
-        assert!(short_track.poll(&tx, 10, true));
+        let mut short_track = ready_gate(&tx, 1_000);
+        assert!(short_track.poll(10, true));
         assert!(matches!(rx.try_recv(), Ok(WorkerMsg::Ready { .. })));
     }
 
@@ -2587,12 +2596,43 @@ mod tests {
     }
 
     #[test]
+    fn ready_gate_releases_when_the_ring_fills_before_the_preroll() {
+        let (tx, rx) = mpsc::channel();
+        let (mut prod, cons) = make_ring(2);
+        let mut gate = ReadyGate {
+            msg_tx: tx.clone(),
+            spec: OutputSpec {
+                rate: 44_100,
+                channels: 1,
+                bits: 16,
+                is_dsd_dop: false,
+            },
+            duration: None,
+            preroll_frames: 1_000,
+            pending: Some((Box::default(), cons)),
+        };
+        // Packet-sized chunks (10 frames): the ring is full long before the pre-roll.
+        let ten_frames = || Chunk {
+            generation: 0,
+            data: crate::decoder::ChunkData::F32(vec![0.0; 10]),
+        };
+        assert!(prod.try_push(ten_frames()).is_ok());
+        assert!(gate.before_push(&prod));
+        assert!(rx.try_recv().is_err(), "ring not full yet: keep buffering");
+        assert!(prod.try_push(ten_frames()).is_ok());
+
+        // The next push would block forever while the consumer is held back.
+        assert!(gate.before_push(&prod));
+        assert!(matches!(rx.try_recv(), Ok(WorkerMsg::Ready { .. })));
+    }
+
+    #[test]
     fn ready_gate_reports_a_dropped_engine() {
         let (tx, rx) = mpsc::channel();
         drop(rx);
-        assert!(!ready_gate(0).poll(&tx, 0, false));
+        assert!(!ready_gate(&tx, 0).poll(0, false));
         // Not due yet: nothing is sent, so the worker keeps decoding.
-        assert!(ready_gate(1_000).poll(&tx, 0, false));
+        assert!(ready_gate(&tx, 1_000).poll(0, false));
     }
 
     fn test_chunk() -> Chunk {
