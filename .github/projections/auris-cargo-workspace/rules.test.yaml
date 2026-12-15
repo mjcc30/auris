@@ -1,0 +1,79 @@
+format: projections.rule-tests
+version: 0
+cases:
+  - name: the intended layering passes every rule
+    extraction:
+      protocolVersion: 0
+      schema: graph/v0
+      entities:
+        - {id: 'crate:auris', kind: crate, label: auris, data: {internal: true}}
+        - {id: 'crate:auris-core', kind: crate, label: auris-core, data: {internal: true}}
+        - {id: 'crate:auris-sources', kind: crate, label: auris-sources, data: {internal: true}}
+        - {id: 'crate:auris-player', kind: crate, label: auris-player, data: {internal: true}}
+        - {id: 'crate:auris-web', kind: crate, label: auris-web, data: {internal: true}}
+        - {id: 'external:serde', kind: external, label: serde, data: {internal: false}}
+      relationships:
+        - {id: 'depends-on:auris-core->serde', kind: depends-on, from: 'crate:auris-core', to: 'external:serde'}
+        - {id: 'depends-on:auris-sources->auris-core', kind: depends-on, from: 'crate:auris-sources', to: 'crate:auris-core'}
+        - {id: 'depends-on:auris-player->auris-sources', kind: depends-on, from: 'crate:auris-player', to: 'crate:auris-sources'}
+        - {id: 'depends-on:auris-web->auris-player', kind: depends-on, from: 'crate:auris-web', to: 'crate:auris-player'}
+        - {id: 'depends-on:auris->auris-web', kind: depends-on, from: 'crate:auris', to: 'crate:auris-web'}
+        - {id: 'dev-depends-on:auris-core->auris-sources', kind: dev-depends-on, from: 'crate:auris-core', to: 'crate:auris-sources'}
+    expect:
+      core-depends-on-no-workspace-crate: {outcome: pass}
+      only-the-binary-depends-on-web: {outcome: pass}
+      no-dependency-cycles: {outcome: pass}
+
+  - name: auris-core depending on another workspace crate is reported
+    rules: [core-depends-on-no-workspace-crate]
+    extraction:
+      protocolVersion: 0
+      schema: graph/v0
+      entities:
+        - {id: 'crate:auris-core', kind: crate, label: auris-core, data: {internal: true}}
+        - {id: 'crate:auris-sources', kind: crate, label: auris-sources, data: {internal: true}}
+      relationships:
+        - {id: 'depends-on:auris-core->auris-sources', kind: depends-on, from: 'crate:auris-core', to: 'crate:auris-sources'}
+    expect:
+      core-depends-on-no-workspace-crate:
+        outcome: violation
+        violations:
+          - {from: 'crate:auris-core', to: 'crate:auris-sources'}
+
+  - name: a library crate reaching auris-web, even through another crate, is reported
+    rules: [only-the-binary-depends-on-web]
+    extraction:
+      protocolVersion: 0
+      schema: graph/v0
+      entities:
+        - {id: 'crate:auris', kind: crate, label: auris, data: {internal: true}}
+        - {id: 'crate:auris-library', kind: crate, label: auris-library, data: {internal: true}}
+        - {id: 'crate:auris-player', kind: crate, label: auris-player, data: {internal: true}}
+        - {id: 'crate:auris-web', kind: crate, label: auris-web, data: {internal: true}}
+      relationships:
+        - {id: 'depends-on:auris-library->auris-player', kind: depends-on, from: 'crate:auris-library', to: 'crate:auris-player'}
+        - {id: 'depends-on:auris-player->auris-web', kind: depends-on, from: 'crate:auris-player', to: 'crate:auris-web'}
+        - {id: 'depends-on:auris->auris-web', kind: depends-on, from: 'crate:auris', to: 'crate:auris-web'}
+    expect:
+      only-the-binary-depends-on-web:
+        outcome: violation
+        violations:
+          - {from: 'crate:auris-library', to: 'crate:auris-web'}
+          - {from: 'crate:auris-player', to: 'crate:auris-web'}
+
+  - name: two crates depending on each other are reported
+    rules: [no-dependency-cycles]
+    extraction:
+      protocolVersion: 0
+      schema: graph/v0
+      entities:
+        - {id: 'crate:auris-player', kind: crate, label: auris-player, data: {internal: true}}
+        - {id: 'crate:auris-sources', kind: crate, label: auris-sources, data: {internal: true}}
+      relationships:
+        - {id: 'depends-on:auris-player->auris-sources', kind: depends-on, from: 'crate:auris-player', to: 'crate:auris-sources'}
+        - {id: 'depends-on:auris-sources->auris-player', kind: depends-on, from: 'crate:auris-sources', to: 'crate:auris-player'}
+    expect:
+      no-dependency-cycles:
+        outcome: violation
+        violations:
+          - {members: ['crate:auris-player', 'crate:auris-sources']}

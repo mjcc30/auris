@@ -135,6 +135,10 @@ Mandatory for every change. Baseline and targets: `AUDIT_REPORT.md`,
    service. No new domain logic in `auris-web`; an existing service there
    (downloads, podcasts, radios, multiroom…) moves out when a PR already
    touches it.
+   CI enforces the crate side of rules 1–2 (`auris-core` depends on no
+   workspace crate, only the binary depends on `auris-web`, no cycle):
+   `.github/projections/auris-cargo-workspace/rules.yaml`, explained by
+   `projections enforce -p auris-cargo-workspace --trust`.
 3. **`pub(crate)` by default.** `pub` only for what another workspace crate
    actually uses; a module no other crate uses is `mod`, not `pub mod`.
 4. **500-line limit.** No new source file over 500 lines. A PR that adds code
