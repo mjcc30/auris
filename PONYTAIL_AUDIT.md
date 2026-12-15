@@ -32,7 +32,7 @@ l'audio et le réveil.
 3. **Un merge sur main, ou une PR de fork, part chez tous les utilisateurs sans contrôle humain** (`.github/workflows/pr-screenshots.yml:26-27,44,68`, `crates/auris/src/config.rs:51,54`, `.github/workflows/nightly.yml:13-24`, `release.yml:75,447`)
    - **Ce que c'est :** l'auto-update est actif par défaut et suit le canal `nightly`, republié à chaque push sur `main` (et par cron à 04:00). `main` n'est pas protégée.
    - **Problème :** pr-screenshots laisse son token en écriture dans `.git/config` pendant que `npm ci` exécute les scripts de la PR (fork compris) : ils peuvent pousser sur `main`. Les jobs `contents: write` de release/nightly utilisent des actions tierces épinglées par tag mobile (`softprops/action-gh-release@v3`, `dtolnay/rust-toolchain@stable`) : un tag détourné (comme tj-actions) remplace les binaires. Dans les deux cas, le binaire piégé arrive chez tous au prochain contrôle.
-   - **Correctif :** `update_channel: "stable"` par défaut (une ligne) ; `persist-credentials: false` et `npm ci --ignore-scripts` dans pr-screenshots ; épingler les actions tierces par SHA ; protéger `main`.
+   - **Correctif :** job de publication de nightly.yml derrière un `environment: release` à relecteur obligatoire (mjcc30), car aucune release `v*` n'existe et le canal `stable` ne recevrait rien ; `persist-credentials: false` et `npm ci --ignore-scripts` dans pr-screenshots ; épingler les actions tierces par SHA ; protéger `main`.
    - **Si on ne fait rien :** une erreur dans la chaîne CI livre du code malveillant à tous les foyers.
 
 4. **Un config.toml tronqué efface sources et tokens** (`crates/auris/src/config.rs:88-154`, `crates/auris/src/app.rs:187-228`)
@@ -154,8 +154,8 @@ docker.yml et memory.yml, absence d'injection HTML dans l'UI, zip et chemins
 reprise WASAPI après débranchement, updater système, garde anti-fork du runner
 auto-hébergé.
 
-**Verdict :** corriger d'abord 1, 2 et 3 ; le plus rapide est `update_channel`
-sur `stable` par défaut (une ligne qui ferme la porte la plus large).
+**Verdict :** corriger d'abord 1, 2 et 3 ; le plus rapide est l'approbation
+humaine avant publication nightly (une ligne de workflow + un réglage du dépôt).
 
 **Lean :** -≈ 85 lignes, -15 dépendances possibles.
 
