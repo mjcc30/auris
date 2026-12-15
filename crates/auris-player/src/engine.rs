@@ -401,6 +401,8 @@ fn spawn_worker(
                 return;
             }
         };
+        // Progressive Archive download, if any (#663): read before the decoder takes the reader.
+        let download = auris_sources::stream_progress::probe_of(reader.as_ref());
         let ext = uri
             .rsplit('.')
             .next()
@@ -441,6 +443,25 @@ fn spawn_worker(
         let mut bpm_sent = false;
         let mut hold: Vec<Chunk> = Vec::new();
         let mut stretch: Option<crate::automix::WsolaStream> = None;
+        // A remote stream slower than real time would underrun (skips): wait
+        // until the rest of the download can arrive in time (#663).
+        if let (Some(probe), Some(secs), false) = (download, decoder.duration_secs(), prefetch) {
+            let alive = auris_sources::stream_progress::wait_for_safe_start(
+                &probe,
+                secs,
+                Duration::from_millis(100),
+                || match cmd_rx.try_recv() {
+                    Ok(cmd) => {
+                        apply_carried_cmd(cmd, decoder.as_mut(), &msg_tx, &mut gain, &mut automix)
+                    }
+                    Err(mpsc::TryRecvError::Empty) => true,
+                    Err(mpsc::TryRecvError::Disconnected) => false,
+                },
+            );
+            if !alive {
+                return;
+            }
+        }
         loop {
             match cmd_rx.try_recv() {
                 Ok(WorkerCmd::Seek(s)) => {
