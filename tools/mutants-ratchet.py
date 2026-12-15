@@ -4,8 +4,9 @@
 Reads ``outcomes.json`` produced by ``cargo mutants`` (in ``<out>/outcomes.json``)
 and compares the mutation score (caught / (caught + missed)) per package against
 the committed baseline ``tools/mutants-baseline.json``. A package regresses when
-its score drops more than ``--tolerance`` below the baseline. On a full
-workspace run (``--full``) the overall score is checked too.
+its score drops more than ``--tolerance`` below the baseline. A scoped
+(``--in-diff``) run is judged by the score of baseline + its mutants. On a full
+workspace run (``--full``) the run's own score is compared, overall score too.
 
 CI usage (check mode, fails on regression):
 
@@ -157,9 +158,13 @@ def main() -> int:
         if base is None:
             print(f"  {pkg}: no baseline entry yet (recorded only)")
             continue
-        run_s, base_s = score(merged[pkg]), score(base)
+        # A scoped (--in-diff) run only holds the PR's few mutants: judge their
+        # effect on the package score (one survivor alone would read as 0 %).
+        run = merged[pkg] if args.full else {k: base[k] + merged[pkg][k] for k in ("caught", "missed")}
+        run_s, base_s = score(run), score(base)
         if run_s < base_s - args.tolerance:
-            failures.append(f"{pkg}: score {pct(run_s)} < baseline {pct(base_s)}")
+            label = "score" if args.full else "score with this diff"
+            failures.append(f"{pkg}: {label} {pct(run_s)} < baseline {pct(base_s)}")
     if args.full:
         base_overall = baseline.get("overall")
         if base_overall:
