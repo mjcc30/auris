@@ -80,8 +80,10 @@ python3 tools/uxdx_score.py --write
 ```
 
 On every PR the job posts the score table as a PR comment; on `main` it also
-appends one line to `tools/uxdx-history.jsonl` (committed back by the
-`github-actions[bot]`, guarded against loops) so the trend is visible in git.
+appends one line to the history, pushed by `github-actions[bot]` to the
+`uxdx-history` data branch (never to the protected `main`, #648) so the trend
+is visible in git. `tools/uxdx-history.jsonl` in the repository only seeds
+that branch the first time.
 
 The scorer itself is stdlib Python with unit tests:
 `python3 -m unittest discover -s tools -p 'test_*.py'`.
