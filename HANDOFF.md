@@ -1,4 +1,14 @@
-# HANDOFF.md — recovery after session loss
+# HANDOFF.md — recovery after session loss
+
+## 2026-12-14 (v39) — #578 cache progressif Archive.org
+
+- **#578** : branche locale `feat/player/archive-stream-cache-578` (pas encore poussée). Cache disque progressif réservé aux sources Archive.org, quota LRU 2 Gio, pré-roll de deux secondes, priorité au téléchargement de la piste active, réglage activé par défaut, endpoints `GET/DELETE /api/stream-cache` et contrôle dans Réglages. La sérialisation des évictions évite que deux fins de téléchargement simultanées vident le cache.
+- **Validation** : `cargo fmt --check`, `cargo clippy --workspace --all-targets` (0 warn), `cargo test --workspace` OK (test `stream_cache::tests::streams_while_caching_then_reuses_completed_entry` stabilisé sans délai mural), `tsc --noEmit` OK, Vitest 41 fichiers (235/235, dont `api-stream-cache-578.test.ts`), Vite build (`bundle-budget` 89,4 ko gzip), Playwright e2e 186/186, `uxdx_score` ratchet PASS, `i18n-audit` OK, `lint-comments-en` OK, `check-mock-routes` OK.
+- **Disque Windows** : dans ce worktree, `target` et `ui/node_modules` sont des junctions vers D:\Documents pour éviter de remplir C:. `ui/dist` nettoyé avant commit.
+- **État** : branche `feat/player/archive-stream-cache-578` poussée, PR ouverte (`Closes #578`), doublon #579 fermé. PR UI -> merge par mjcc30 après revue screenshots.
+- **Mutation (PR #583, 2026-12-15)** : le ratchet rouge venait du mutant `run_serve -> Ok(())` (crate `auris`, seule baseline), exclu par `.cargo/mutants.toml` depuis #532 : corrigé par le rebase. Survivants du diff tués par des tests (`stream_cache`, `manager`, `engine` via `ReadyGate`/`preroll_frames` + test worker WAV local). Reste connu : `maybe_preload -> ()` (besoin d'un mixer actif) et la garde `NotFound` de `clear` (course avec l'éviction). Sous Windows, `cargo mutants` échoue sur la junction `ui/node_modules` (os error 1314) : le lancer sur une copie `git ls-files` de l'arbre.
+- **Revue #583 (2026-12-15, après merge #639/#640)** : (1) bloquant corrigé : pré-roll bloqué à vie si l'anneau (96 chunks = paquets décodeur, 128..1152 trames) se remplit avant 2 s ; `ReadyGate::before_push` cède le consommateur quand l'anneau est plein (boucle, `flush_hold`, vidange stretcher), plafond supprimé. (2) régression seek corrigée : au-delà de 1 Mio devant la zone téléchargée, `CacheReader` lit via un second lecteur Archive ouvert à la demande (`DirectOpener`). Rebasé sur main (0c3e35e). `projections check` non lancé (CLI absent sur ce poste). Suivi : issues disque plein (repli streaming direct) et découpe `stream_cache.rs` / `Settings.tsx` (> 500 lignes).
+
 ## 2026-12-14 (v38) - PR !560: Browse translations fixed; mutants to recheck
 
 - PR !560 (#559): packaging lint and the UX/UI/DX ratchet failed because three UI keys were missing from `ui/public/locales/en.json`. Added translations; `python tools/i18n-audit.py` and `python packaging/lint.py` pass locally. The `cargo-mutants (auris-core 1/2)` job is red but GitHub log retrieval returns 404; the `auris-library` shard was still running at last check. Rerun and verify shards on the new head.

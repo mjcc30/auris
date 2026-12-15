@@ -1,5 +1,5 @@
 import { Icon } from "../Icon";
-import { api, fmtBytes, fmtMix, fmtTime, type BluetoothSettings, type BtStatus, type CamillaSettings, type CamillaStatusResponse, type DopStatus, type NetInterface, type Packs, type RipStatus, type Settings, type ShareLink, type SpotStatus, type SpotifySettings, type StorageInfo, type SystemInfo, type UpdateInfo, type YtdlpStatus, type ModulesSettings, type ThemeCatalogResponse, type ThemePackManifest } from "../api";
+import { api, fmtBytes, fmtMix, fmtTime, type BluetoothSettings, type BtStatus, type CamillaSettings, type CamillaStatusResponse, type DopStatus, type NetInterface, type Packs, type RipStatus, type Settings, type ShareLink, type SpotStatus, type SpotifySettings, type StorageInfo, type StreamCacheInfo, type SystemInfo, type UpdateInfo, type YtdlpStatus, type ModulesSettings, type ThemeCatalogResponse, type ThemePackManifest } from "../api";
 import { BackgroundCards, ThemeCards } from "../components/AppearanceCards";
 import { Switch } from "../components/Switch";
 import { UpdateModal } from "../components/UpdateModal";
@@ -123,10 +123,12 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, sy
   // Section dépliée de la liste façon Nova (null = toutes repliées).
   const [openSec, setOpenSec] = useState<string | null>(t("Système")); // #461 : Système en haut, dépliée par défaut
   const [storage, setStorage] = useState<StorageInfo | null>(null);
+  const [streamCache, setStreamCache] = useState<StreamCacheInfo | null>(null);
+  const [streamCacheBusy, setStreamCacheBusy] = useState(false);
   const [logs, setLogs] = useState<string | null>(null);
   const [busy, setBusy] = useState("");
   const [shares, setShares] = useState<ShareLink[]>([]);
-  const loadShares = useCallback(() => { api.listShares().then(setShares).catch(() => {}); }, []);
+  const loadShares = useCallback(() => { api.listShares().then(setShares).catch(() => { }); }, []);
   useEffect(() => { loadShares(); }, [loadShares]);
 
   // Édition de packs communautaires (thème CSS / pack de langue) — #41.
@@ -160,7 +162,7 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, sy
   const [dop, setDop] = useState<DopStatus | null>(null);
   const [dopRate, setDopRate] = useState(176400);
   const [dopBusy, setDopBusy] = useState(false);
-  const loadDop = useCallback(() => { api.dopStatus().then(setDop).catch(() => {}); }, []);
+  const loadDop = useCallback(() => { api.dopStatus().then(setDop).catch(() => { }); }, []);
   useEffect(() => { loadDop(); }, [loadDop]);
 
   // Sauvegarde / restauration (#40)
@@ -173,8 +175,26 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, sy
   const lfToken = useRef<string | null>(null);
 
   useEffect(() => {
-    api.systemStorage().then(setStorage).catch(() => {});
+    api.systemStorage().then(setStorage).catch(() => { });
   }, []);
+  const loadStreamCache = useCallback(async () => {
+    try { setStreamCache(await api.streamCache()); }
+    catch (e) { say(e instanceof Error ? e.message : String(e)); }
+  }, [say]);
+  useEffect(() => {
+    loadStreamCache();
+    const timer = window.setInterval(loadStreamCache, 5000);
+    return () => window.clearInterval(timer);
+  }, [loadStreamCache]);
+  const clearStreamCache = async () => {
+    if (!window.confirm(t("Vider le cache des flux Archive.org ? La piste en cours sera conservée."))) return;
+    setStreamCacheBusy(true);
+    try {
+      setStreamCache(await api.clearStreamCache());
+      say(t("Cache nettoyé"));
+    } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+    finally { setStreamCacheBusy(false); }
+  };
 
   // Mise à jour Auris (#199) + binaire yt-dlp (#200).
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
@@ -184,8 +204,8 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, sy
   // à jour » façon Readest) — ouverte ici avec re-vérification GitHub.
   const [updOpen, setUpdOpen] = useState(false);
   const [ytdlp, setYtdlp] = useState<YtdlpStatus | null>(null);
-  const loadUpdate = useCallback(() => { api.updateCheck().then(setUpdate).catch(() => {}); }, []);
-  const loadYtdlp = useCallback(() => { api.ytdlpStatus().then(setYtdlp).catch(() => {}); }, []);
+  const loadUpdate = useCallback(() => { api.updateCheck().then(setUpdate).catch(() => { }); }, []);
+  const loadYtdlp = useCallback(() => { api.ytdlpStatus().then(setYtdlp).catch(() => { }); }, []);
   useEffect(() => { loadUpdate(); loadYtdlp(); }, [loadUpdate, loadYtdlp]);
 
   // Catalogue de thèmes communautaire (#155).
@@ -392,13 +412,12 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, sy
         // vérification + canal + bouton principal « Mettre à jour » (ouvre la modale).
         show("Mise à jour", "Version installée et dernière version disponible — vérifier et installer") && (
           <SetRow key="update" label="Mise à jour"
-            desc={`${system ? `v${system.version} · ${system.git} · compilé le ${system.build_time}` : "chargement…"} — ${
-              update
+            desc={`${system ? `v${system.version} · ${system.git} · compilé le ${system.build_time}` : "chargement…"} — ${update
                 ? update.error
                   ? t("Vérification impossible : {err}", { err: update.error })
                   : `${update.update_available
-                      ? `v${update.latest_version || "?"} disponible (installée : v${update.current_version || "?"})`
-                      : `À jour — v${update.current_version || "?"} (dernière : v${update.latest_version || "?"})`} · canal ${update.channel ?? "stable"}`
+                    ? `v${update.latest_version || "?"} disponible (installée : v${update.current_version || "?"})`
+                    : `À jour — v${update.current_version || "?"} (dernière : v${update.latest_version || "?"})`} · canal ${update.channel ?? "stable"}`
                 : t("vérification…")}`}>
             <select
               aria-label={t("Canal de mise à jour")}
@@ -409,7 +428,7 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, sy
               <option value="stable">stable</option>
               <option value="nightly">nightly</option>
             </select>
-            <button className="btn sm" title={t("Vérifier et installer la dernière version d'Auris")} onClick={() => { refresh().catch(() => {}); setUpdOpen(true); }}>
+            <button className="btn sm" title={t("Vérifier et installer la dernière version d'Auris")} onClick={() => { refresh().catch(() => { }); setUpdOpen(true); }}>
               <Icon name="download" size={16} /> {t("Mettre à jour")}
             </button>
             {needsRestart && (
@@ -522,6 +541,16 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, sy
           <SetRow key="gapless" label="Lecture gapless" desc="Enchaînement sans trou entre pistes de même format">
             <Switch checked={p.gapless} label="gapless" onChange={(v) => setPlayback("gapless", v)} />
           </SetRow>
+        ),
+        show("Cache des flux Archive.org", "Met en cache les pistes Archive.org en arrière-plan pour limiter les coupures") && (
+          <StreamCacheRow
+            key="stream-cache"
+            enabled={p.stream_cache_enabled}
+            streamCache={streamCache}
+            busy={streamCacheBusy}
+            onToggle={(v) => setPlayback("stream_cache_enabled", v)}
+            onClear={clearStreamCache}
+          />
         ),
         show("Fondu enchaîné", "Durée du crossfade entre deux pistes") && (
           <SetRow key="crossfade" label="Fondu enchaîné (crossfade)" desc="Superposition de la fin et du début des pistes (même format uniquement)">
@@ -1094,80 +1123,80 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, sy
       ))}
       {show("DoP", "Régler le DAC pour la lecture DSD (fichiers .dsf) en DoP") && dop?.windows && (
         <SetGroup icon="chip" title="DoP — DAC USB (Windows)" open={qn !== "" || openSec === "dop"} onToggle={() => setOpenSec(openSec === "dop" ? null : "dop")}>
-        <section className="set-card">
-          <h2>DoP — lecture DSD sur DAC USB (Windows)</h2>
-          {(() => {
-            const devName = dop.current_device;
-            const dev = dop.devices.find((d) => devName != null && sameDevice(d.name, devName)) ?? dop.devices[0] ?? null;
-            const mix = dev?.mix ?? null;
-            const def = dev?.default_format ?? null;
-            // « Prêt » = mode exclusif actif (mixeur contourné), ou Default Format
-            // (adopté au prochain rebranchement) en PCM entier à la porteuse.
-            const ok = dop.exclusive_enabled || (def != null && !def.is_float && def.rate === dopRate);
-            return (
-              <>
-                <SetRow label="État WASAPI du DAC"
-                  desc={dev ? `${dev.name} — mix actuel : ${fmtMix(mix)} ; format adopté au prochain rebranchement : ${fmtMix(def)}` : "Aucun périphérique audio détecté"}>
-                  {mix && <span className={`pill ${ok ? "ok" : "warn"}`}>{ok ? `Prêt DoP ${dopRate / 1000} kHz` : "DoP non actif"}</span>}
-                </SetRow>
-                <Advanced forceOpen={qn !== ""}>
-                <SetRow label="Mode exclusif WASAPI (bit-perfect)"
-                  desc={dop.exclusive_supported
-                    ? "Le DAC est ouvert en mode EXCLUSIF : aucun moteur audio Windows entre auris et le pilote, le flux arrive intact (PCM natif au format de la source, ou trames DoP). Si le DAC refuse, retour automatique au mode partagé."
-                    : "Ce périphérique n'accepte aucun format en mode exclusif — le mode partagé (cpal) est utilisé."}>
-                  <Switch checked={dop.exclusive_enabled} label="Mode exclusif WASAPI"
-                    onChange={async (v) => {
-                      try { await api.setExclusive(v); loadDop(); say(v ? "Mode exclusif WASAPI activé (bit-perfect)" : "Mode exclusif désactivé — mode partagé"); }
-                      catch (e) { say(e instanceof Error ? e.message : String(e)); }
-                    }} />
-                </SetRow>
-                <SetRow label="Porteuse DoP à appliquer"
-                  desc="Écrit le Default Format du DAC en PCM 24 bits à cette fréquence (à faire au repos, sans lecture en cours). Devient effectif au rebranchement du DAC ou au redémarrage du service Audio Windows.">
-                  <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                    <select value={dopRate} onChange={(e) => setDopRate(Number(e.target.value))}>
-                      <option value={176400}>DSD64 → 24 bits / 176400 Hz</option>
-                      <option value={352800}>DSD128 → 24 bits / 352800 Hz</option>
-                    </select>
-                    <button className="btn sm" disabled={dopBusy} onClick={async () => {
-                      setDopBusy(true);
-                      try { say((await api.dopSetup(dopRate, dop.current_device)).message); loadDop(); }
-                      catch (e) { say(e instanceof Error ? e.message : String(e)); }
-                      finally { setDopBusy(false); }
-                    }}>{dopBusy ? "…" : `Appliquer 24 bits / ${dopRate} Hz`}</button>
-                  </div>
-                </SetRow>
-                <SetRow label="Appliquer maintenant"
-                  desc="Redémarre le service Audio Windows (invite UAC) pour adopter le format sans rebrancher le DAC. Alternative : rebrancher le câble USB du DAC.">
-                  <button className="btn sm" disabled={dopBusy} onClick={async () => {
-                    setDopBusy(true);
-                    try { say((await api.restartAudio()).message); loadDop(); }
-                    catch (e) { say(e instanceof Error ? e.message : String(e)); }
-                    finally { setDopBusy(false); }
-                  }}>Redémarrer Audio Windows</button>
-                </SetRow>
-                </Advanced>
-              </>
-            );
-          })()}
-        </section>
+          <section className="set-card">
+            <h2>DoP — lecture DSD sur DAC USB (Windows)</h2>
+            {(() => {
+              const devName = dop.current_device;
+              const dev = dop.devices.find((d) => devName != null && sameDevice(d.name, devName)) ?? dop.devices[0] ?? null;
+              const mix = dev?.mix ?? null;
+              const def = dev?.default_format ?? null;
+              // « Prêt » = mode exclusif actif (mixeur contourné), ou Default Format
+              // (adopté au prochain rebranchement) en PCM entier à la porteuse.
+              const ok = dop.exclusive_enabled || (def != null && !def.is_float && def.rate === dopRate);
+              return (
+                <>
+                  <SetRow label="État WASAPI du DAC"
+                    desc={dev ? `${dev.name} — mix actuel : ${fmtMix(mix)} ; format adopté au prochain rebranchement : ${fmtMix(def)}` : "Aucun périphérique audio détecté"}>
+                    {mix && <span className={`pill ${ok ? "ok" : "warn"}`}>{ok ? `Prêt DoP ${dopRate / 1000} kHz` : "DoP non actif"}</span>}
+                  </SetRow>
+                  <Advanced forceOpen={qn !== ""}>
+                    <SetRow label="Mode exclusif WASAPI (bit-perfect)"
+                      desc={dop.exclusive_supported
+                        ? "Le DAC est ouvert en mode EXCLUSIF : aucun moteur audio Windows entre auris et le pilote, le flux arrive intact (PCM natif au format de la source, ou trames DoP). Si le DAC refuse, retour automatique au mode partagé."
+                        : "Ce périphérique n'accepte aucun format en mode exclusif — le mode partagé (cpal) est utilisé."}>
+                      <Switch checked={dop.exclusive_enabled} label="Mode exclusif WASAPI"
+                        onChange={async (v) => {
+                          try { await api.setExclusive(v); loadDop(); say(v ? "Mode exclusif WASAPI activé (bit-perfect)" : "Mode exclusif désactivé — mode partagé"); }
+                          catch (e) { say(e instanceof Error ? e.message : String(e)); }
+                        }} />
+                    </SetRow>
+                    <SetRow label="Porteuse DoP à appliquer"
+                      desc="Écrit le Default Format du DAC en PCM 24 bits à cette fréquence (à faire au repos, sans lecture en cours). Devient effectif au rebranchement du DAC ou au redémarrage du service Audio Windows.">
+                      <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                        <select value={dopRate} onChange={(e) => setDopRate(Number(e.target.value))}>
+                          <option value={176400}>DSD64 → 24 bits / 176400 Hz</option>
+                          <option value={352800}>DSD128 → 24 bits / 352800 Hz</option>
+                        </select>
+                        <button className="btn sm" disabled={dopBusy} onClick={async () => {
+                          setDopBusy(true);
+                          try { say((await api.dopSetup(dopRate, dop.current_device)).message); loadDop(); }
+                          catch (e) { say(e instanceof Error ? e.message : String(e)); }
+                          finally { setDopBusy(false); }
+                        }}>{dopBusy ? "…" : `Appliquer 24 bits / ${dopRate} Hz`}</button>
+                      </div>
+                    </SetRow>
+                    <SetRow label="Appliquer maintenant"
+                      desc="Redémarre le service Audio Windows (invite UAC) pour adopter le format sans rebrancher le DAC. Alternative : rebrancher le câble USB du DAC.">
+                      <button className="btn sm" disabled={dopBusy} onClick={async () => {
+                        setDopBusy(true);
+                        try { say((await api.restartAudio()).message); loadDop(); }
+                        catch (e) { say(e instanceof Error ? e.message : String(e)); }
+                        finally { setDopBusy(false); }
+                      }}>Redémarrer Audio Windows</button>
+                    </SetRow>
+                  </Advanced>
+                </>
+              );
+            })()}
+          </section>
         </SetGroup>
       )}
       {show("Liens de partage") && (
         <SetGroup icon="link" title={t("Liens de partage actifs")} open={qn !== "" || openSec === "shares"} onToggle={() => setOpenSec(openSec === "shares" ? null : "shares")}>
-        <section className="set-card">
-          <h2>Liens de partage actifs</h2>
-          {shares.length === 0 && <div className="empty">Aucun lien — partagez une piste (barre de lecture), un album ou une playlist.</div>}
-          {shares.map((sh) => (
-            <div key={sh.token} className="share-row">
-              <span className="badge">{sh.kind}</span>
-              <span className="share-title">{sh.title}</span>
-              <code className="share-url">{api.shareUrl(sh.token)}</code>
-              <button className="icon-btn" title="Copier le lien" onClick={async () => { await navigator.clipboard?.writeText(api.shareUrl(sh.token)).catch(() => {}); say("Lien copié dans le presse-papiers"); }}><Icon name="copy" size={16} /></button>
-              <button className="icon-btn" title="Ouvrir dans un onglet" onClick={() => window.open(api.shareUrl(sh.token), "_blank")}><Icon name="link" size={16} /></button>
-              <button className="icon-btn danger" title="Révoquer ce lien" onClick={async () => { try { await api.deleteShare(sh.token); say("Lien révoqué"); loadShares(); } catch (e) { say(e instanceof Error ? e.message : String(e)); } }}><Icon name="trash" size={16} /></button>
-            </div>
-          ))}
-        </section>
+          <section className="set-card">
+            <h2>Liens de partage actifs</h2>
+            {shares.length === 0 && <div className="empty">Aucun lien — partagez une piste (barre de lecture), un album ou une playlist.</div>}
+            {shares.map((sh) => (
+              <div key={sh.token} className="share-row">
+                <span className="badge">{sh.kind}</span>
+                <span className="share-title">{sh.title}</span>
+                <code className="share-url">{api.shareUrl(sh.token)}</code>
+                <button className="icon-btn" title="Copier le lien" onClick={async () => { await navigator.clipboard?.writeText(api.shareUrl(sh.token)).catch(() => { }); say("Lien copié dans le presse-papiers"); }}><Icon name="copy" size={16} /></button>
+                <button className="icon-btn" title="Ouvrir dans un onglet" onClick={() => window.open(api.shareUrl(sh.token), "_blank")}><Icon name="link" size={16} /></button>
+                <button className="icon-btn danger" title="Révoquer ce lien" onClick={async () => { try { await api.deleteShare(sh.token); say("Lien révoqué"); loadShares(); } catch (e) { say(e instanceof Error ? e.message : String(e)); } }}><Icon name="trash" size={16} /></button>
+              </div>
+            ))}
+          </section>
         </SetGroup>
       )}
       {logs !== null && (
@@ -1223,7 +1252,7 @@ export function SpotifyCard({ settings, updateSettings, say }: {
   const sp = settings.spotify;
   const [st, setSt] = useState<SpotStatus | null>(null);
   const [busy, setBusy] = useState("");
-  const load = useCallback(() => { api.spotifyStatus().then(setSt).catch(() => {}); }, []);
+  const load = useCallback(() => { api.spotifyStatus().then(setSt).catch(() => { }); }, []);
   useEffect(() => {
     load();
     const iv = setInterval(() => {
@@ -1280,10 +1309,10 @@ export function SpotifyCard({ settings, updateSettings, say }: {
         </div>
       </SetRow>
       <SetRow label="État" desc={!st
-          ? t("Chargement…")
-          : !st.available
-            ? "librespot introuvable dans le PATH — installez-le (ex. `apt install librespot` ou binaire GitHub) ou définissez AURIS_LIBRESPOT_BIN"
-            : `${st.version ? `librespot ${st.version} · ` : "librespot · "}${st.backend || "auto"} · ${st.bitrate} kbps${st.last_event ? ` · dernier événement : ${st.last_event}` : ""}${st.track_id ? ` · ${st.track_id}` : ""}${st.error ? ` · ${st.error}` : ""}`}>
+        ? t("Chargement…")
+        : !st.available
+          ? "librespot introuvable dans le PATH — installez-le (ex. `apt install librespot` ou binaire GitHub) ou définissez AURIS_LIBRESPOT_BIN"
+          : `${st.version ? `librespot ${st.version} · ` : "librespot · "}${st.backend || "auto"} · ${st.bitrate} kbps${st.last_event ? ` · dernier événement : ${st.last_event}` : ""}${st.track_id ? ` · ${st.track_id}` : ""}${st.error ? ` · ${st.error}` : ""}`}>
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
           {st && (
             <span className={`pill ${st.error ? "warn" : st.running ? "ok" : ""}`}>
@@ -1308,124 +1337,242 @@ export function SpotifyCard({ settings, updateSettings, say }: {
   );
 }
 
-// ---------- Sortie audio Bluetooth (BlueZ bluetoothctl) — #34 ----------
-
-export function BluetoothCard({ settings, updateSettings, say }: {
-  settings: Settings;
-  updateSettings: (patch: (s: Settings) => Settings, ok?: string) => Promise<void>;
-  say: (m: string) => void;
-}) {
-  const bt = settings.bluetooth;
-  const [st, setSt] = useState<BtStatus | null>(null);
-  const [busy, setBusy] = useState("");
-  const load = useCallback(() => { api.bluetoothStatus().then(setSt).catch(() => {}); }, []);
-  useEffect(() => {
-    load();
-    const iv = setInterval(load, 5000);
-    return () => clearInterval(iv);
-  }, [load]);
-  const set = <K extends keyof BluetoothSettings>(k: K, v: BluetoothSettings[K]) =>
-    updateSettings((s) => ({ ...s, bluetooth: { ...s.bluetooth, [k]: v } }));
-  const run = async (label: string, fn: () => Promise<BtStatus>) => {
-    setBusy(label);
-    try { setSt(await fn()); say(`${label} OK`); }
-    catch (e) { say(e instanceof Error ? e.message : String(e)); }
-    finally { setBusy(""); load(); }
-  };
-  const useOutput = async (mac: string) => {
-    setBusy(mac);
-    try { await api.bluetoothOutput(mac); say(`${t("Utiliser comme sortie")} OK`); }
-    catch (e) { say(e instanceof Error ? e.message : String(e)); }
-    finally { setBusy(""); load(); }
-  };
-
-  const mgmt = !st
-    ? t("Chargement…")
-    : !st.available
-      ? st.management === "os"
-        ? "Gestion Bluetooth par le système : appairez dans les réglages de l'OS, les périphériques connectés apparaissent comme sorties audio (barre de lecture)."
-        : "bluetoothctl introuvable — installez bluez (Linux) ou définissez AURIS_BLUETOOTHCTL_BIN."
-      : `bluetoothctl ${st.version} · adaptateur ${st.adapter_on ? "allumé" : "éteint"}`;
-
-  return (
-    <section className="set-card">
-      <h2>{t("Bluetooth")} — {t("Sortie audio")}</h2>
-      <SetRow label={t("Sortie Bluetooth")} desc="Sortir le son vers un casque / une enceinte Bluetooth (profil A2DP).">
-        <Switch checked={bt.enabled} label={t("Sortie Bluetooth")} onChange={(v) => set("enabled", v)} />
-      </SetRow>
-      <SetRow label={t("Reconnexion automatique")} desc="Reconnecter au démarrage les appareils Bluetooth de confiance (Linux/BlueZ).">
-        <Switch checked={bt.auto_connect} label={t("Reconnexion automatique")} onChange={(v) => set("auto_connect", v)} />
-      </SetRow>
-      <SetRow label={t("Périphérique préféré")} desc="MAC (AA:BB:CC:DD:EE:FF, Linux) ou fragment du nom (Windows). Vide = aucun.">
-        <input type="text" value={bt.preferred} placeholder="AA:BB:CC:DD:EE:FF" style={{ width: 220 }}
-          onChange={(e) => set("preferred", e.target.value)} />
-      </SetRow>
-      <SetRow label={t("État")} desc={mgmt}>
-        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-          {st && (
-            <span className={`pill ${st.error ? "warn" : st.available ? "ok" : ""}`}>
-              {st.available ? (st.adapter_on ? t("Adaptateur allumé") : t("Adaptateur éteint")) : t("Indisponible")}
-            </span>
-          )}
-          <button className="btn sm" disabled={!bt.enabled || !st?.available || busy !== ""}
-            onClick={() => run(st?.scanning ? t("Arrêter le scan") : t("Rechercher des appareils"), () => api.bluetoothScan(!st?.scanning))}>
-            <Icon name="search" size={16} /> {st?.scanning ? t("Arrêter le scan") : t("Rechercher des appareils")}
-          </button>
-        </div>
-      </SetRow>
-      {st && st.found.length > 0 && (
-        <SetRow label={t("Appareils détectés")} desc="Résultats du dernier scan Bluetooth.">
-          <div style={{ display: "flex", flexDirection: "column", gap: 4, alignItems: "flex-end" }}>
-            {st.found.map((d) => (
-              <div key={d.mac} style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                <span>{d.name || d.mac}</span>
-                <button className="btn sm" disabled={busy !== ""} onClick={() => run(t("Appairer"), () => api.bluetoothPair(d.mac))}>{t("Appairer")}</button>
-              </div>
-            ))}
-          </div>
-        </SetRow>
-      )}
-      {st && st.devices.length > 0 && (
-        <SetRow label={t("Appareils connus")} desc="Appareils appairés (BlueZ).">
-          <div style={{ display: "flex", flexDirection: "column", gap: 4, alignItems: "flex-end" }}>
-            {st.devices.map((d) => (
-              <div key={d.mac} style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }}>
-                <span>{d.name || d.mac}{d.audio ? " · A2DP" : ""}</span>
-                {d.connected && <span className="pill ok">{t("Connecté")}</span>}
-                {d.trusted && <span className="pill">{t("Fiable")}</span>}
-                {d.connected && d.audio && (
-                  <button className="btn sm" disabled={busy !== ""} onClick={() => useOutput(d.mac)}>{t("Utiliser comme sortie")}</button>
-                )}
-                {d.connected
-                  ? <button className="btn sm" disabled={busy !== ""} onClick={() => run(t("Déconnecter"), () => api.bluetoothDisconnect(d.mac))}>{t("Déconnecter")}</button>
-                  : <button className="btn sm" disabled={busy !== ""} onClick={() => run(t("Connecter"), () => api.bluetoothConnect(d.mac))}>{t("Connecter")}</button>}
-                <button className="btn sm" disabled={busy !== ""} onClick={() => run(t("Confiance"), () => api.bluetoothTrust(d.mac, !d.trusted))}>
-                  {d.trusted ? t("Retirer la confiance") : t("Confiance")}
-                </button>
-                <button className="btn danger sm" disabled={busy !== ""} onClick={() => run(t("Oublier"), () => api.bluetoothRemove(d.mac))}>{t("Oublier")}</button>
-              </div>
-            ))}
-          </div>
-        </SetRow>
-      )}
-      {st && st.bt_outputs.length > 0 && (
-        <SetRow label={t("Sorties Bluetooth")} desc="Sorties audio Bluetooth connectées (aussi dans la barre de lecture).">
-          <div style={{ display: "flex", flexDirection: "column", gap: 4, alignItems: "flex-end" }}>
-            {st.bt_outputs.map((o) => (
-              <div key={o.name} style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                <span>{o.name}</span>
-                {o.mac && (
-                  <button className="btn sm" disabled={busy !== ""} onClick={() => useOutput(o.mac!)}>{t("Utiliser comme sortie")}</button>
-                )}
-              </div>
-            ))}
-          </div>
-        </SetRow>
-      )}
-    </section>
-  );
-}
-
+// ---------- Sortie audio Bluetooth (BlueZ bluetoothctl) — #34 ----------
+
+
+
+export function BluetoothCard({ settings, updateSettings, say }: {
+
+  settings: Settings;
+
+  updateSettings: (patch: (s: Settings) => Settings, ok?: string) => Promise<void>;
+
+  say: (m: string) => void;
+
+}) {
+
+  const bt = settings.bluetooth;
+
+  const [st, setSt] = useState<BtStatus | null>(null);
+
+  const [busy, setBusy] = useState("");
+
+  const load = useCallback(() => { api.bluetoothStatus().then(setSt).catch(() => { }); }, []);
+
+  useEffect(() => {
+
+    load();
+
+    const iv = setInterval(load, 5000);
+
+    return () => clearInterval(iv);
+
+  }, [load]);
+
+  const set = <K extends keyof BluetoothSettings>(k: K, v: BluetoothSettings[K]) =>
+
+    updateSettings((s) => ({ ...s, bluetooth: { ...s.bluetooth, [k]: v } }));
+
+  const run = async (label: string, fn: () => Promise<BtStatus>) => {
+
+    setBusy(label);
+
+    try { setSt(await fn()); say(`${label} OK`); }
+
+    catch (e) { say(e instanceof Error ? e.message : String(e)); }
+
+    finally { setBusy(""); load(); }
+
+  };
+
+  const useOutput = async (mac: string) => {
+
+    setBusy(mac);
+
+    try { await api.bluetoothOutput(mac); say(`${t("Utiliser comme sortie")} OK`); }
+
+    catch (e) { say(e instanceof Error ? e.message : String(e)); }
+
+    finally { setBusy(""); load(); }
+
+  };
+
+
+
+  const mgmt = !st
+
+    ? t("Chargement…")
+
+    : !st.available
+
+      ? st.management === "os"
+
+        ? "Gestion Bluetooth par le système : appairez dans les réglages de l'OS, les périphériques connectés apparaissent comme sorties audio (barre de lecture)."
+
+        : "bluetoothctl introuvable — installez bluez (Linux) ou définissez AURIS_BLUETOOTHCTL_BIN."
+
+      : `bluetoothctl ${st.version} · adaptateur ${st.adapter_on ? "allumé" : "éteint"}`;
+
+
+
+  return (
+
+    <section className="set-card">
+
+      <h2>{t("Bluetooth")} — {t("Sortie audio")}</h2>
+
+      <SetRow label={t("Sortie Bluetooth")} desc="Sortir le son vers un casque / une enceinte Bluetooth (profil A2DP).">
+
+        <Switch checked={bt.enabled} label={t("Sortie Bluetooth")} onChange={(v) => set("enabled", v)} />
+
+      </SetRow>
+
+      <SetRow label={t("Reconnexion automatique")} desc="Reconnecter au démarrage les appareils Bluetooth de confiance (Linux/BlueZ).">
+
+        <Switch checked={bt.auto_connect} label={t("Reconnexion automatique")} onChange={(v) => set("auto_connect", v)} />
+
+      </SetRow>
+
+      <SetRow label={t("Périphérique préféré")} desc="MAC (AA:BB:CC:DD:EE:FF, Linux) ou fragment du nom (Windows). Vide = aucun.">
+
+        <input type="text" value={bt.preferred} placeholder="AA:BB:CC:DD:EE:FF" style={{ width: 220 }}
+
+          onChange={(e) => set("preferred", e.target.value)} />
+
+      </SetRow>
+
+      <SetRow label={t("État")} desc={mgmt}>
+
+        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+
+          {st && (
+
+            <span className={`pill ${st.error ? "warn" : st.available ? "ok" : ""}`}>
+
+              {st.available ? (st.adapter_on ? t("Adaptateur allumé") : t("Adaptateur éteint")) : t("Indisponible")}
+
+            </span>
+
+          )}
+
+          <button className="btn sm" disabled={!bt.enabled || !st?.available || busy !== ""}
+
+            onClick={() => run(st?.scanning ? t("Arrêter le scan") : t("Rechercher des appareils"), () => api.bluetoothScan(!st?.scanning))}>
+
+            <Icon name="search" size={16} /> {st?.scanning ? t("Arrêter le scan") : t("Rechercher des appareils")}
+
+          </button>
+
+        </div>
+
+      </SetRow>
+
+      {st && st.found.length > 0 && (
+
+        <SetRow label={t("Appareils détectés")} desc="Résultats du dernier scan Bluetooth.">
+
+          <div style={{ display: "flex", flexDirection: "column", gap: 4, alignItems: "flex-end" }}>
+
+            {st.found.map((d) => (
+
+              <div key={d.mac} style={{ display: "flex", gap: 8, alignItems: "center" }}>
+
+                <span>{d.name || d.mac}</span>
+
+                <button className="btn sm" disabled={busy !== ""} onClick={() => run(t("Appairer"), () => api.bluetoothPair(d.mac))}>{t("Appairer")}</button>
+
+              </div>
+
+            ))}
+
+          </div>
+
+        </SetRow>
+
+      )}
+
+      {st && st.devices.length > 0 && (
+
+        <SetRow label={t("Appareils connus")} desc="Appareils appairés (BlueZ).">
+
+          <div style={{ display: "flex", flexDirection: "column", gap: 4, alignItems: "flex-end" }}>
+
+            {st.devices.map((d) => (
+
+              <div key={d.mac} style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }}>
+
+                <span>{d.name || d.mac}{d.audio ? " · A2DP" : ""}</span>
+
+                {d.connected && <span className="pill ok">{t("Connecté")}</span>}
+
+                {d.trusted && <span className="pill">{t("Fiable")}</span>}
+
+                {d.connected && d.audio && (
+
+                  <button className="btn sm" disabled={busy !== ""} onClick={() => useOutput(d.mac)}>{t("Utiliser comme sortie")}</button>
+
+                )}
+
+                {d.connected
+
+                  ? <button className="btn sm" disabled={busy !== ""} onClick={() => run(t("Déconnecter"), () => api.bluetoothDisconnect(d.mac))}>{t("Déconnecter")}</button>
+
+                  : <button className="btn sm" disabled={busy !== ""} onClick={() => run(t("Connecter"), () => api.bluetoothConnect(d.mac))}>{t("Connecter")}</button>}
+
+                <button className="btn sm" disabled={busy !== ""} onClick={() => run(t("Confiance"), () => api.bluetoothTrust(d.mac, !d.trusted))}>
+
+                  {d.trusted ? t("Retirer la confiance") : t("Confiance")}
+
+                </button>
+
+                <button className="btn danger sm" disabled={busy !== ""} onClick={() => run(t("Oublier"), () => api.bluetoothRemove(d.mac))}>{t("Oublier")}</button>
+
+              </div>
+
+            ))}
+
+          </div>
+
+        </SetRow>
+
+      )}
+
+      {st && st.bt_outputs.length > 0 && (
+
+        <SetRow label={t("Sorties Bluetooth")} desc="Sorties audio Bluetooth connectées (aussi dans la barre de lecture).">
+
+          <div style={{ display: "flex", flexDirection: "column", gap: 4, alignItems: "flex-end" }}>
+
+            {st.bt_outputs.map((o) => (
+
+              <div key={o.name} style={{ display: "flex", gap: 8, alignItems: "center" }}>
+
+                <span>{o.name}</span>
+
+                {o.mac && (
+
+                  <button className="btn sm" disabled={busy !== ""} onClick={() => useOutput(o.mac!)}>{t("Utiliser comme sortie")}</button>
+
+                )}
+
+              </div>
+
+            ))}
+
+          </div>
+
+        </SetRow>
+
+      )}
+
+    </section>
+
+  );
+
+}
+
+
+
 // ---------- Pont CamillaDSP (convolution / correction de pièce) — #82 ----------
 
 export function CamillaCard({ settings, updateSettings, say }: {
@@ -1436,7 +1583,7 @@ export function CamillaCard({ settings, updateSettings, say }: {
   const ca = settings.camilla;
   const [st, setSt] = useState<CamillaStatusResponse | null>(null);
   const [busy, setBusy] = useState(false);
-  const load = useCallback(() => { api.camillaStatus().then(setSt).catch(() => {}); }, []);
+  const load = useCallback(() => { api.camillaStatus().then(setSt).catch(() => { }); }, []);
   useEffect(() => { load(); }, [load]);
   const set = <K extends keyof CamillaSettings>(k: K, v: CamillaSettings[K]) =>
     updateSettings((s) => ({ ...s, camilla: { ...s.camilla, [k]: v } }));
@@ -1503,8 +1650,8 @@ export function CamillaCard({ settings, updateSettings, say }: {
         </div>
       </SetRow>
       <SetRow label="État" desc={st
-          ? `Sortie courante : ${st.device ?? "—"}${st.delegated ? " · DSP délégué à CamillaDSP" : " · DSP interne"}`
-          : t("Chargement…")}>
+        ? `Sortie courante : ${st.device ?? "—"}${st.delegated ? " · DSP délégué à CamillaDSP" : " · DSP interne"}`
+        : t("Chargement…")}>
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
           {statusPill}
           {st?.delegated && <span className="pill ok">Flux délégué{st.engine.active_profile ? ` · ${st.engine.active_profile}` : ""}</span>}
@@ -1525,7 +1672,7 @@ export function CamillaCard({ settings, updateSettings, say }: {
 export function RipCdCard({ say }: { say: (m: string) => void }) {
   const [st, setSt] = useState<RipStatus | null>(null);
   const [busy, setBusy] = useState("");
-  const load = useCallback(() => { api.ripStatus().then(setSt).catch(() => {}); }, []);
+  const load = useCallback(() => { api.ripStatus().then(setSt).catch(() => { }); }, []);
   useEffect(() => {
     load();
     const iv = setInterval(() => {
@@ -1647,6 +1794,39 @@ export function DopBanner({ carrier, dop, deviceName, backend, say, onChanged }:
         Redémarrer Audio Windows
       </button>
     </div>
+  );
+}
+
+export function StreamCacheRow({
+  enabled,
+  streamCache,
+  busy,
+  onToggle,
+  onClear,
+}: {
+  enabled: boolean;
+  streamCache: StreamCacheInfo | null;
+  busy: boolean;
+  onToggle: (v: boolean) => void;
+  onClear: () => void;
+}) {
+  return (
+    <SetRow
+      label={t("Cache des flux Archive.org")}
+      desc={t("Mise en cache progressive des pistes, pré-roll et préchargement. Quota LRU : 2 Go.")}
+    >
+      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+        <Switch checked={enabled} label={t("Cache des flux Archive.org")} onChange={onToggle} />
+        {streamCache && (
+          <span className="badge">
+            {fmtBytes(streamCache.bytes)} / {fmtBytes(streamCache.quota_bytes)} · {t("{count} piste(s) en cache", { count: streamCache.files })}
+          </span>
+        )}
+        <button className="btn ghost sm" disabled={busy} onClick={onClear}>
+          {busy ? "…" : t("Vider le cache")}
+        </button>
+      </div>
+    </SetRow>
   );
 }
 

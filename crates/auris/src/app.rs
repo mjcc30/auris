@@ -116,6 +116,7 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
         config.sources.clone(),
         Some(data_dir.clone()),
     )?);
+    sources.set_stream_cache_enabled(config.settings.playback.stream_cache_enabled);
     tracing::info!("{} source(s) configurée(s)", sources.list().len());
 
     let library = Arc::new(Library::open(&data_dir, sources.clone())?);
