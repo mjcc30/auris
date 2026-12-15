@@ -93,7 +93,9 @@ fichier (local/SMB/HTTP/UPnP) -> SeekRead -> décodeur -> ringbuf -> callback cp
   Contrats complets : [API.md](API.md).
 - Authentification : v1 = LAN de confiance (bind `0.0.0.0:3000` par défaut,
   restreignable via `--host`) ; v1.1 = token optionnel.
-- CORS permissif en v1 (usage LAN), resserré quand l'auth arrivera.
+- Pas de CORS : l'UI est servie depuis la même origine. Une requête dont
+  l'`Origin` ne correspond ni à `Host` ni à `X-Forwarded-Host` reçoit un 403
+  sur l'API protégée, jeton configuré ou non (#589).
 
 ## 8. Mise à jour automatique
 

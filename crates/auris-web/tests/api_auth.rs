@@ -236,3 +236,46 @@ async fn logout_invalide_la_session() {
         .unwrap();
     assert_eq!(resp.status(), 401);
 }
+
+// #589: a page on another site must not drive the API through the user's
+// browser (CSRF / cross-site WebSocket), token configured or not.
+#[tokio::test]
+async fn origine_etrangere_refusee() {
+    for token in [None, Some("motdepasse-solide-1")] {
+        let (base, _state) = spawn_server(token).await;
+        let http = reqwest::Client::new();
+        let mut req = http
+            .post(format!("{base}/api/player/pause"))
+            .header("Origin", "https://evil.example");
+        if let Some(t) = token {
+            req = req.bearer_auth(t);
+        }
+        let resp = req.send().await.unwrap();
+        assert_eq!(resp.status(), 403, "token {token:?}");
+        assert!(resp.headers().get("access-control-allow-origin").is_none());
+    }
+}
+
+#[tokio::test]
+async fn meme_origine_ou_sans_origine_acceptee() {
+    let (base, _state) = spawn_server(None).await;
+    let http = reqwest::Client::new();
+    let resp = http.get(format!("{base}/api/state")).send().await.unwrap();
+    assert_eq!(resp.status(), 200);
+    let resp = http
+        .get(format!("{base}/api/state"))
+        .header("Origin", &base)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    // Behind a reverse proxy that rewrites Host, the public host is in X-Forwarded-Host.
+    let resp = http
+        .get(format!("{base}/api/state"))
+        .header("Origin", "https://auris.example")
+        .header("X-Forwarded-Host", "auris.example")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+}
