@@ -15,8 +15,6 @@ from pathlib import Path
 
 WORKFLOWS = Path(__file__).resolve().parent.parent / ".github" / "workflows"
 FIRST_PARTY = ("actions/", "github/")
-# shortcut: mutants.yml is owned by the cargo-mutants session; pin it there, then drop this.
-PENDING = {"mutants.yml"}
 USES = re.compile(r"^\s*(?:- )?uses:\s*([^\s@#]+)@([^\s#]+)")
 
 
@@ -33,8 +31,7 @@ class ActionsPinnedTest(unittest.TestCase):
     def test_third_party_actions_pinned_by_sha(self):
         offenders = []
         for f in sorted(WORKFLOWS.glob("*.yml")):
-            if f.name not in PENDING:
-                offenders += [f"{f.name}:{o}" for o in unpinned(f.read_text(encoding="utf-8"))]
+            offenders += [f"{f.name}:{o}" for o in unpinned(f.read_text(encoding="utf-8"))]
         self.assertEqual(offenders, [], "pin these actions to a commit SHA:\n" + "\n".join(offenders))
 
     def test_unpinned_detects_tags_and_accepts_shas(self):
