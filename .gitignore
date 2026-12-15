@@ -1,5 +1,5 @@
-# build
-/target/
+# build (no trailing slash: Timon links target into task worktrees, see .worktreelinks)
+/target
 **/*.rs.bk
 
 # UI

@@ -132,6 +132,7 @@ nav:
       - UI PR definition of done (heuristics + SUS): UI-DOD.md
       - Loading times & perceived speed: LOADING_PERFORMANCE.md
       - Reprendre le projet avec un autre LLM (Copilot/gemini/Claude): AGENT_HANDOFF.md
+      - Orchestrating agents with Timon: TIMON.md
   - Project:
       - Manifesto: https://github.com/mjcc30/auris/blob/main/MANIFESTO.md
       - Contributing: https://github.com/mjcc30/auris/blob/main/CONTRIBUTING.md

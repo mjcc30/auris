@@ -1,0 +1,4 @@
+# Folders Timon links from the main checkout into each task worktree
+# (docs/en/TIMON.md). Each must be ignored by git as a file (no trailing slash).
+# Shared cargo build cache: a task reuses the main build instead of starting cold.
+target
