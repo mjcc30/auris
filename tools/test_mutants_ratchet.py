@@ -45,6 +45,33 @@ def write_baseline(p: Path) -> None:
     )
 
 
+class ScopedRunTest(unittest.TestCase):
+    def test_scoped_run_is_judged_by_its_effect_on_the_package_score(self):
+        # PR #583: one surviving in-diff mutant in `auris` read as 0 % < 33.3 %.
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "mutants.out"
+            write_outcomes(out, package="auris", summaries=("MissedMutant",))
+            baseline = Path(tmp) / "baseline.json"
+            baseline.write_text(
+                json.dumps({"version": 1, "packages": {"auris": {"caught": 28, "missed": 56, "other": 0}}}),
+                encoding="utf-8",
+            )
+            argv = sys.argv
+            try:
+                # 28 / 85 = 32.9 %: within tolerance of 33.3 % -> OK
+                sys.argv = ["mutants-ratchet.py", "--out", str(out), "--baseline", str(baseline)]
+                self.assertEqual(ratchet.main(), 0)
+                # many survivors still sink the package score -> regression
+                write_outcomes(out, package="auris", summaries=("MissedMutant",) * 5)
+                self.assertEqual(ratchet.main(), 1)
+                # a full run is compared as is: 0 % < 33.3 %
+                write_outcomes(out, package="auris", summaries=("MissedMutant",))
+                sys.argv += ["--full"]
+                self.assertEqual(ratchet.main(), 1)
+            finally:
+                sys.argv = argv
+
+
 class ExpandOutDirsTest(unittest.TestCase):
     def test_scans_reports_recursively_all_layouts_544(self):
         with tempfile.TemporaryDirectory() as tmp:
