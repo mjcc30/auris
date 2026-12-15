@@ -241,7 +241,7 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - uses: githubnext/projections@v0
+      - uses: githubnext/projections@c0d19fff983fc14f23d59643c0fb99c5ca608dd9 # v0
         with:
           trust: true
   uxdx-score:

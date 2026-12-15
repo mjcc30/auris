@@ -20,7 +20,7 @@ permissions: {}
 
 jobs:
   pull-request:
-    uses: githubnext/projections/.github/workflows/pull-request.yml@v0
+    uses: githubnext/projections/.github/workflows/pull-request.yml@c0d19fff983fc14f23d59643c0fb99c5ca608dd9 # v0
     permissions:
       actions: read # compare: the runs and their artifacts
       contents: write # publish: the images, on projections-snapshots
