@@ -64,7 +64,7 @@ function EditorialRails({ sources, onOpen }: { sources: Source[]; onOpen: (uri: 
 
 /// Stats d'écoute (#108) : top titres / artistes / albums sur la période choisie,
 /// calculés depuis l'historique d'écoute (`GET /api/listens/stats`).
-export function ListenStats({ playTrack }: { playTrack: (t: Track) => void }) {
+function ListenStats({ playTrack }: { playTrack: (t: Track) => void }) {
   const [period, setPeriod] = useState<"7d" | "30d" | "all">("30d");
   const [stats, setStats] = useState<ListenStats | null>(null);
   useEffect(() => {

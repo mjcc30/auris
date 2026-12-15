@@ -8,16 +8,10 @@
 
 export type Dict = Record<string, string>;
 
-let currentLocale = "fr";
 let overlay: Dict = {};
 
-export function getLocale(): string {
-  return currentLocale;
-}
-
 /** Active la langue : `pack` = dictionnaire du pack (en JSON), ou undefined pour le FR natif. */
-export function setLocale(locale: string, pack?: Dict): void {
-  currentLocale = locale || "fr";
+export function setLocale(pack?: Dict): void {
   overlay = pack ?? {};
 }
 
