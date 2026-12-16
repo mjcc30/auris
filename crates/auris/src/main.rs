@@ -5,7 +5,9 @@ mod app;
 #[cfg(test)]
 mod app_tests;
 mod cli;
+mod commands;
 mod config;
+mod launch;
 mod remote;
 
 use std::io::Write;
@@ -106,19 +108,19 @@ async fn main() -> anyhow::Result<()> {
         // Outside an async context: run_update uses reqwest::blocking (internal
         // runtime) — spawn_blocking avoids the panic "Cannot drop a runtime in a
         // context where blocking is not allowed" (#206).
-        Some(Command::Update) => tokio::task::spawn_blocking(|| app::run_update(true))
+        Some(Command::Update) => tokio::task::spawn_blocking(|| commands::run_update(true))
             .await
             .context("tâche de mise à jour interrompue")?,
         Some(Command::AudioDevices) => {
-            app::list_audio_devices();
+            commands::list_audio_devices();
             Ok(())
         }
-        Some(Command::AudioDopSetup { rate, device }) => app::setup_dop_format(rate, device),
+        Some(Command::AudioDopSetup { rate, device }) => commands::setup_dop_format(rate, device),
         Some(Command::UsbDevices) => {
-            app::list_usb_devices();
+            commands::list_usb_devices();
             Ok(())
         }
-        Some(Command::Shortcut) => app::install_shortcut(),
+        Some(Command::Shortcut) => launch::install_shortcut(),
         Some(Command::Version) => {
             // Build stamp (#192): git commit + build date.
             let secs: i64 = env!("AURIS_BUILD_UNIX").parse().unwrap_or(0);
