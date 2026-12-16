@@ -20,7 +20,10 @@ use crate::config::AppConfig;
 /// Not mutation-tested: excluded in .cargo/mutants.toml (exclude_re) —
 /// a blocking serve loop cannot be unit-tested.
 pub async fn run_serve(args: ServeArgs) -> Result<()> {
-    let mut config = AppConfig::load(args.data_dir.clone());
+    // `file` is what may be written back; `config` is what runs (#598)
+    let file = AppConfig::load(args.data_dir.clone()).inspect_err(|e| tracing::error!("{e}"))?;
+    let mut config = file.clone();
+    config.apply_env();
 
     // overrides: CLI > env > file
     if let Some(p) = args.port {
@@ -29,6 +32,7 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
     if let Some(h) = args.host {
         config.host = h;
     }
+    let override_device = args.device.clone();
     if let Some(d) = args.device {
         config.audio_device = Some(d);
     }
@@ -57,6 +61,8 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
     // installed from the settings (#200) without setting AURIS_YTDLP.
     unsafe { std::env::set_var("AURIS_DATA_DIR", &data_dir) };
     if !config.config_path().exists() {
+        let mut first = file;
+        first.location = Some(data_dir.clone());
         // Free sources built in by default on first run (#84, #85, #87):
         // Internet Archive (free audio) + Deezer (30 s previews) + YouTube (via yt-dlp),
         // no account required.
@@ -80,8 +86,8 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
                 },
             ),
         ] {
-            if !config.sources.iter().any(|s| s.id == id) {
-                config.sources.push(auris_core::Source {
+            if !first.sources.iter().any(|s| s.id == id) {
+                first.sources.push(auris_core::Source {
                     id: id.into(),
                     name: name.into(),
                     kind,
@@ -91,15 +97,16 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
         }
         // Jamendo (CC): source added disabled — it requires a personal client_id
         // (free, developer.jamendo.com) to fill in config.toml (#86).
-        if !config.sources.iter().any(|s| s.id == "jamendo") {
-            config.sources.push(auris_core::Source {
+        if !first.sources.iter().any(|s| s.id == "jamendo") {
+            first.sources.push(auris_core::Source {
                 id: "jamendo".into(),
                 name: "Jamendo · CC (client_id requis)".into(),
                 kind: auris_core::SourceKind::Jamendo { client_id: None },
                 enabled: false,
             });
         }
-        config.save().context("écriture de la config par défaut")?;
+        first.save().context("écriture de la config par défaut")?;
+        config.sources = first.sources;
         tracing::info!("config créée: {}", config.config_path().display());
     }
     // the file may contain SMB passwords
@@ -187,9 +194,7 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
     // persist sources to config.toml on every change via the API
     let sink_data_dir = data_dir.clone();
     let sources_sink = Arc::new(move |list: Vec<auris_core::Source>| {
-        let mut cfg = AppConfig::load(Some(sink_data_dir.clone()));
-        cfg.sources = list;
-        if let Err(e) = cfg.save() {
+        if let Err(e) = AppConfig::update(&sink_data_dir, |c| c.sources = list) {
             tracing::warn!("persistance des sources: {e}");
         }
     });
@@ -197,9 +202,7 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
     // persist settings to config.toml on every change via the API
     let sink_data_dir2 = data_dir.clone();
     let settings_sink = Arc::new(move |st: &auris_core::Settings| {
-        let mut cfg = AppConfig::load(Some(sink_data_dir2.clone()));
-        cfg.settings = st.clone();
-        if let Err(e) = cfg.save() {
+        if let Err(e) = AppConfig::update(&sink_data_dir2, |c| c.settings = st.clone()) {
             tracing::warn!("persistance des réglages: {e}");
         }
     });
@@ -209,10 +212,9 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
     let sink_data_dir3 = data_dir.clone();
     let player_sink = Arc::new(
         move |device: Option<String>, mode: auris_core::OutputMode| {
-            let mut cfg = AppConfig::load(Some(sink_data_dir3.clone()));
-            cfg.audio_device = device;
-            cfg.output_mode = Some(mode.as_str().to_string());
-            if let Err(e) = cfg.save() {
+            if let Err(e) = AppConfig::update(&sink_data_dir3, |c| {
+                c.set_output(device, mode, override_device.as_deref())
+            }) {
                 tracing::warn!("persistance de la sortie audio: {e}");
             }
         },
@@ -221,9 +223,7 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
     // persist exclusive mode (bit-perfect) to config.toml
     let sink_data_dir4 = data_dir.clone();
     let exclusive_sink = Arc::new(move |on: bool| {
-        let mut cfg = AppConfig::load(Some(sink_data_dir4.clone()));
-        cfg.audio_exclusive = on;
-        if let Err(e) = cfg.save() {
+        if let Err(e) = AppConfig::update(&sink_data_dir4, |c| c.audio_exclusive = on) {
             tracing::warn!("persistance du mode exclusif: {e}");
         }
     });
@@ -394,11 +394,7 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
 /// Lists detected removable disks (USB), to create a `usb` source.
 /// Persists the update channel into `<data_dir>/config.toml` (#309).
 pub fn persist_update_channel(data_dir: &std::path::Path, channel: &str) {
-    let mut cfg = AppConfig::load(Some(data_dir.to_path_buf()));
-    // pin the target dir: an AURIS_DATA_DIR env override must not redirect the save
-    cfg.data_dir = Some(data_dir.to_path_buf());
-    cfg.update_channel = channel.to_string();
-    if let Err(e) = cfg.save() {
+    if let Err(e) = AppConfig::update(data_dir, |c| c.update_channel = channel.to_string()) {
         tracing::warn!("persist update_channel: {e}");
     }
 }
@@ -475,7 +471,8 @@ fn exe_is_dev_build(path: &std::path::Path) -> bool {
 /// Checks and applies an update.
 pub fn run_update(auto: bool) -> Result<()> {
     // Channel + current build read from config.toml / env, like the server (#201).
-    let config = AppConfig::load(None);
+    let mut config = AppConfig::load(None)?;
+    config.apply_env();
     let updater = Updater::new(UpdaterConfig {
         repo_owner: config.repo_owner.clone(),
         repo_name: config.repo_name.clone(),

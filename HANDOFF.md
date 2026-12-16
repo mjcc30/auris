@@ -1,5 +1,10 @@
 # HANDOFF.md — recovery after session loss
 
+## 2026-12-16 (v47) — #598 config.toml illisible et surcharges d'environnement
+
+- `AppConfig::load` renvoie une erreur si le fichier existe mais ne se lit pas (syntaxe, vide, non UTF-8) : le serveur et `auris update` s'arrêtent sans rien écrire. Les sinks passent par `AppConfig::update`, les `AURIS_*` par `apply_env` sur la copie d'exécution seulement ; `--data-dir` n'est plus écrit dans le fichier.
+- Limites : un fichier tronqué pile en fin de ligne reste un TOML valide ; les valeurs `port`/`data_dir` déjà persistées dans un fichier existant y restent. Reste #599 (sinks sans verrou).
+
 ## 2026-12-16 (v46) — #580 Qobuz `request_sig` en mode token
 
 - Cause mesurée : la formule MD5 était bonne, mais la clé était vide (et l'app id obsolète). La clé est la graine `initialization()` (Europe/Berlin) du bundle web, **pas** son `appSecret` (leurre). Elle est lue à l'exécution (`crates/auris-sources/src/qobuz/bundle.rs`), jamais commitée.
