@@ -49,9 +49,10 @@ const READ_ATTEMPT_TIMEOUT: Duration = Duration::from_secs(12);
 /// Requests a worker (one per source) has in flight at once; the next ones wait
 /// their turn, first come first served, within the caller's `CALL_TIMEOUT`.
 /// A file has at most one request at a time (`read` blocks), so this is about
-/// the files read at once: a listener needs 3 or 4 (current track and its tail,
-/// next one preloading). Keep it well above that, or a small read waits behind
-/// the 1 MB blocks again (#682).
+/// the files read at once. Measured on an archive.org FLAC (#687): the peak was
+/// 2 (current track and its tail, or next one preloading), with no wait at 2 or
+/// 16. At 1 the 160-byte tail read waited 1076 ms behind a 1 MB block (#682).
+/// 16 leaves room for other readers and still caps a burst.
 const MAX_IN_FLIGHT: usize = 16;
 
 /// Receives a job's reply with a timeout (see `smb::CALL_TIMEOUT`).
