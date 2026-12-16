@@ -10,21 +10,20 @@ use std::sync::{Arc, Mutex, RwLock};
 
 use axum::{
     Json, Router,
-    body::Bytes,
     extract::{Path, Query, State, WebSocketUpgrade},
     http::{StatusCode, Uri, header},
     response::{IntoResponse, Response},
-    routing::{delete, get, post, put},
+    routing::{delete, get, post},
 };
 use futures_util::{SinkExt, StreamExt};
 use rust_embed::RustEmbed;
 use serde::{Deserialize, Serialize};
 
 use auris_core::{
-    Alarm, AlarmState, AurisError, BrowseEntry, FavKind, Favorites, HistoryEntry, LibraryStats,
-    ModulesSettings, OutputMode, PinKind, Pins, PlayStatus, Playlist, RadioEntry, RepeatMode,
-    SearchGroup, SearchResults, Settings, ShareKind, ShareLink, SmartRules, Source, SourceHealth,
-    Track, WsEvent, ZipWriter, lyrics, read_zip, search_semantic,
+    Alarm, AlarmState, AurisError, BrowseEntry, FavKind, Favorites, LibraryStats, OutputMode,
+    PinKind, Pins, PlayStatus, Playlist, RadioEntry, RepeatMode, SearchGroup, SearchResults,
+    Settings, ShareKind, ShareLink, SmartRules, Source, SourceHealth, Track, WsEvent, ZipWriter,
+    lyrics, search_semantic,
 };
 use auris_library::Library;
 use auris_player::{
@@ -58,6 +57,7 @@ mod podcasts;
 mod radios;
 pub mod recorder;
 pub mod ripcd;
+mod settings;
 pub mod signal_path;
 pub mod socketio;
 pub mod source_health;
@@ -162,34 +162,6 @@ pub struct AppState {
     pub extract: Arc<extract::ExtractHub>,
     /// Login sessions (id -> expiration) for the optional access token (#97).
     pub sessions: Arc<RwLock<HashMap<String, i64>>>,
-}
-
-#[derive(Serialize)]
-struct StreamCacheStatus {
-    enabled: bool,
-    bytes: u64,
-    files: usize,
-    quota_bytes: u64,
-}
-
-fn stream_cache_status(s: &AppState) -> ApiResult<Json<StreamCacheStatus>> {
-    let (bytes, files, quota_bytes) = s.sources.stream_cache_info()?;
-    let enabled = s.sources.stream_cache_enabled();
-    Ok(Json(StreamCacheStatus {
-        enabled,
-        bytes,
-        files,
-        quota_bytes,
-    }))
-}
-
-async fn get_stream_cache(State(s): State<AppState>) -> ApiResult<Json<StreamCacheStatus>> {
-    stream_cache_status(&s)
-}
-
-async fn delete_stream_cache(State(s): State<AppState>) -> ApiResult<Json<StreamCacheStatus>> {
-    s.sources.clear_stream_cache()?;
-    stream_cache_status(&s)
 }
 
 /// Power action (restart / shut down the host machine).
@@ -443,32 +415,6 @@ struct QueueAddBody {
 struct QueueMoveBody {
     from: usize,
     to: usize,
-}
-
-#[derive(Serialize)]
-struct SystemInfo {
-    name: &'static str,
-    version: &'static str,
-    /// Build stamp (#192): `git describe --tags --always --dirty` at
-    /// compile time (e.g. "v0.8.0-12-g970d363" or "970d363-dirty").
-    git: &'static str,
-    /// Build date of the binary, format "2026-11-30 21:05 UTC".
-    build_time: String,
-    os: &'static str,
-    arch: &'static str,
-    target: String,
-    uptime_secs: i64,
-    track_count: usize,
-    source_count: usize,
-    audio_device: Option<String>,
-}
-
-/// Build date formatted from the timestamp embedded by build.rs (#192).
-fn build_time_string() -> String {
-    let secs: i64 = env!("AURIS_BUILD_UNIX").parse().unwrap_or(0);
-    chrono::DateTime::from_timestamp(secs, 0)
-        .map(|d| d.format("%Y-%m-%d %H:%M UTC").to_string())
-        .unwrap_or_else(|| "inconnue".into())
 }
 
 // ---------- routes ----------
@@ -741,38 +687,15 @@ pub fn router(state: AppState) -> Router {
         .route("/api/audio/exclusive", post(post_exclusive))
         .route("/api/audio/dop-setup", post(post_dop_setup))
         .route("/api/audio/restart-audio", post(post_restart_audio))
-        // system
-        .route("/api/system/info", get(get_system_info))
-        .route("/api/system/update", get(get_update).post(post_update))
-        .route("/api/system/update/channel", post(post_update_channel))
-        .route("/api/system/update/restart", post(post_update_restart))
         // yt-dlp (YouTube source #87): status + install from settings (#200)
         .route("/api/ytdlp/status", get(ytdlp::get_status))
         .route("/api/ytdlp/install", post(ytdlp::post_install))
-        .route("/api/system/logs", get(get_logs))
-        .route("/api/system/storage", get(get_storage))
-        .route("/api/system/reset", post(post_reset))
-        .route("/api/system/reboot", post(post_reboot))
-        .route("/api/system/shutdown", post(post_shutdown))
-        // settings (Settings menu, Volumio Nova style)
-        .route("/api/settings", get(get_settings).put(put_settings))
-        .route(
-            "/api/stream-cache",
-            get(get_stream_cache).delete(delete_stream_cache),
-        )
-        .route("/api/settings/modules", put(put_modules))
-        // config backup / restore (#40)
-        .route("/api/settings/backup", get(get_backup))
-        .route("/api/settings/restore", post(post_restore))
-        .route("/api/settings/backup/webdav", post(post_backup_webdav))
-        .route("/api/settings/restore/webdav", post(post_restore_webdav))
         .route("/api/lastfm/test", post(post_lastfm_test))
         .route("/api/lastfm/token", post(post_lastfm_token))
         .route("/api/lastfm/session", post(post_lastfm_session))
         .route("/api/listenbrainz/test", post(post_listenbrainz_test))
         .route("/api/discord/test", post(post_discord_test))
         .route("/api/listens/stats", get(get_listen_stats))
-        .route("/api/alarms", get(get_alarms))
         .route("/api/shares", get(get_shares).post(post_share))
         .route("/api/shares/{token}", delete(delete_share))
         // multiroom / grouping — #23
@@ -834,6 +757,8 @@ pub fn router(state: AppState) -> Router {
     // The rest of the API is protected by the access token if configured (#97).
     let protected = Router::new()
         .merge(api)
+        // settings and system — #620
+        .merge(settings::router())
         // Volumio-style v1 REST compatibility (third-party clients) — #76
         .merge(volumio_v1::router())
         // Roon-style "Signal Path" chain — #77
@@ -2392,236 +2317,6 @@ async fn get_export(
     Ok(zip_response(bytes, &name))
 }
 
-// ---------- config backup / restore (#40) ----------
-
-#[derive(Deserialize)]
-struct WebdavBody {
-    /// WebDAV base URL (backup) or full file URL (restore).
-    url: String,
-    /// File name for the WebDAV upload (default: `auris-backup-<ts>.zip`).
-    #[serde(default)]
-    name: Option<String>,
-    #[serde(default)]
-    user: Option<String>,
-    #[serde(default)]
-    password: Option<String>,
-}
-
-/// Builds the backup ZIP: manifest + config.toml + user data
-/// (favorites, pins, playlists, history, shares, settings).
-/// The library index (sled `tracks`/`albums`...) is NOT included:
-/// it is rebuilt by a scan.
-fn build_backup_zip(s: &AppState) -> ApiResult<Vec<u8>> {
-    let jerr = |e: serde_json::Error| AurisError::other(format!("json: {e}"));
-    let mut z = ZipWriter::new();
-    let manifest = serde_json::json!({
-        "app": "auris",
-        "version": env!("CARGO_PKG_VERSION"),
-        "created_at": chrono::Utc::now().timestamp(),
-        "includes": ["config.toml", "favorites", "pins", "playlists", "history", "shares", "settings"],
-    });
-    z.add_file("manifest.json", manifest.to_string().as_bytes());
-    if let Ok(cfg) = std::fs::read(s.data_dir.join("config.toml")) {
-        z.add_file("config.toml", &cfg);
-    }
-    let lib = &s.library;
-    z.add_file(
-        "data/favorites.json",
-        &serde_json::to_vec(&lib.favorites()).map_err(jerr)?,
-    );
-    z.add_file(
-        "data/pins.json",
-        &serde_json::to_vec(&lib.pins()).map_err(jerr)?,
-    );
-    z.add_file(
-        "data/playlists.json",
-        &serde_json::to_vec(&lib.playlists()).map_err(jerr)?,
-    );
-    z.add_file(
-        "data/history.json",
-        &serde_json::to_vec(&lib.history(500)).map_err(jerr)?,
-    );
-    z.add_file(
-        "data/shares.json",
-        &serde_json::to_vec(&lib.shares()).map_err(jerr)?,
-    );
-    let settings = s.settings.read().unwrap_or_else(|e| e.into_inner()).clone();
-    z.add_file(
-        "data/settings.json",
-        &serde_json::to_vec(&settings).map_err(jerr)?,
-    );
-    Ok(z.finish())
-}
-
-/// Restores a backup ZIP produced by [`build_backup_zip`].
-fn restore_from_zip(s: &AppState, bytes: &[u8]) -> ApiResult<Json<serde_json::Value>> {
-    let entries = read_zip(bytes).map_err(|e| AurisError::other(format!("zip illisible: {e}")))?;
-    let n_files = entries.len();
-    let jerr = |e: serde_json::Error| AurisError::other(format!("json: {e}"));
-    let mut restored = serde_json::Map::new();
-    let mut config_restored = false;
-    for (name, data) in &entries {
-        match name.as_str() {
-            "config.toml" => {
-                let dst = s.data_dir.join("config.toml");
-                if dst.exists() {
-                    let _ = std::fs::copy(&dst, s.data_dir.join("config.toml.bak"));
-                }
-                std::fs::write(&dst, data)
-                    .map_err(|e| AurisError::other(format!("ecriture config.toml: {e}")))?;
-                config_restored = true;
-            }
-            "data/favorites.json" => {
-                let f: Favorites = serde_json::from_slice(data).map_err(jerr)?;
-                s.library.restore_favorites(&f)?;
-                restored.insert("favorites".into(), true.into());
-            }
-            "data/pins.json" => {
-                let p: Pins = serde_json::from_slice(data).map_err(jerr)?;
-                s.library.restore_pins(&p)?;
-                restored.insert("pins".into(), true.into());
-            }
-            "data/playlists.json" => {
-                let ps: Vec<Playlist> = serde_json::from_slice(data).map_err(jerr)?;
-                s.library.restore_playlists(&ps)?;
-                restored.insert("playlists".into(), ps.len().into());
-            }
-            "data/history.json" => {
-                let h: Vec<HistoryEntry> = serde_json::from_slice(data).map_err(jerr)?;
-                s.library.restore_history(&h)?;
-                restored.insert("history".into(), h.len().into());
-            }
-            "data/shares.json" => {
-                let ss: Vec<ShareLink> = serde_json::from_slice(data).map_err(jerr)?;
-                s.library.restore_shares(&ss)?;
-                restored.insert("shares".into(), ss.len().into());
-            }
-            "data/settings.json" => {
-                // settings are applied in memory; config.toml persistence
-                // will follow via the next PUT /api/settings.
-                let st: Settings = serde_json::from_slice(data).map_err(jerr)?;
-                *s.settings.write().unwrap_or_else(|e| e.into_inner()) = st;
-                restored.insert("settings".into(), true.into());
-            }
-            _ => {}
-        }
-    }
-    Ok(Json(serde_json::json!({
-        "files": n_files,
-        "restored": restored,
-        "config_restored": config_restored,
-    })))
-}
-
-/// `GET /api/settings/backup` — downloadable ZIP of config + data.
-async fn get_backup(State(s): State<AppState>) -> ApiResult<Response> {
-    let bytes = build_backup_zip(&s)?;
-    let ts = chrono::Utc::now().format("%Y%m%d-%H%M%S");
-    Ok(zip_response(bytes, &format!("auris-backup-{ts}.zip")))
-}
-
-/// `POST /api/settings/restore` — body = the backup ZIP (application/zip).
-async fn post_restore(
-    State(s): State<AppState>,
-    body: Bytes,
-) -> ApiResult<Json<serde_json::Value>> {
-    if body.is_empty() {
-        return Err(AurisError::other("corps vide (ZIP de sauvegarde attendu)").into());
-    }
-    restore_from_zip(&s, &body)
-}
-
-/// Sends a ZIP to a WebDAV server (PUT, optional Basic auth).
-fn webdav_put(
-    url: &str,
-    bytes: Vec<u8>,
-    user: &Option<String>,
-    password: &Option<String>,
-) -> Result<(), String> {
-    auris_core::check_fetch_url(url).map_err(|e| e.to_string())?;
-    let mut req = reqwest::blocking::Client::builder()
-        .timeout(std::time::Duration::from_secs(60))
-        .build()
-        .map_err(|e| e.to_string())?
-        .put(url)
-        .body(bytes);
-    if let (Some(u), Some(p)) = (user, password) {
-        req = req.basic_auth(u, Some(p));
-    }
-    let r = req.send().map_err(|e| e.to_string())?;
-    if !r.status().is_success() {
-        return Err(format!("PUT {url} -> {}", r.status()));
-    }
-    Ok(())
-}
-
-/// Fetches a file from a WebDAV server (GET, optional Basic auth).
-fn webdav_get(
-    url: &str,
-    user: &Option<String>,
-    password: &Option<String>,
-) -> Result<Vec<u8>, String> {
-    auris_core::check_fetch_url(url).map_err(|e| e.to_string())?;
-    let mut req = reqwest::blocking::Client::builder()
-        .timeout(std::time::Duration::from_secs(60))
-        .build()
-        .map_err(|e| e.to_string())?
-        .get(url);
-    if let (Some(u), Some(p)) = (user, password) {
-        req = req.basic_auth(u, Some(p));
-    }
-    let r = req.send().map_err(|e| e.to_string())?;
-    if !r.status().is_success() {
-        return Err(format!("GET {url} -> {}", r.status()));
-    }
-    r.bytes().map(|b| b.to_vec()).map_err(|e| e.to_string())
-}
-
-/// `POST /api/settings/backup/webdav` — pushes the backup to a WebDAV folder.
-/// Body: `{url: "https://dav.example.com/auris", name?, user?, password?}`.
-async fn post_backup_webdav(
-    State(s): State<AppState>,
-    Json(b): Json<WebdavBody>,
-) -> ApiResult<Json<serde_json::Value>> {
-    if b.url.trim().is_empty() {
-        return Err(AurisError::other("url WebDAV vide").into());
-    }
-    let bytes = build_backup_zip(&s)?;
-    let len = bytes.len();
-    let name = b.name.unwrap_or_else(|| {
-        format!(
-            "auris-backup-{}.zip",
-            chrono::Utc::now().format("%Y%m%d-%H%M%S")
-        )
-    });
-    let url = format!("{}/{}", b.url.trim_end_matches('/'), name);
-    let (user, password) = (b.user.clone(), b.password.clone());
-    let pushed = url.clone();
-    tokio::task::spawn_blocking(move || webdav_put(&url, bytes, &user, &password))
-        .await
-        .map_err(|e| AurisError::other(format!("join webdav: {e}")))?
-        .map_err(AurisError::other)?;
-    Ok(Json(serde_json::json!({"pushed": pushed, "bytes": len})))
-}
-
-/// `POST /api/settings/restore/webdav` — downloads a ZIP from WebDAV and restores it.
-/// Body: `{url: "https://dav.example.com/auris/auris-backup-xxx.zip", user?, password?}`.
-async fn post_restore_webdav(
-    State(s): State<AppState>,
-    Json(b): Json<WebdavBody>,
-) -> ApiResult<Json<serde_json::Value>> {
-    if b.url.trim().is_empty() {
-        return Err(AurisError::other("url WebDAV vide").into());
-    }
-    let (user, password) = (b.user.clone(), b.password.clone());
-    let url = b.url.clone();
-    let bytes = tokio::task::spawn_blocking(move || webdav_get(&url, &user, &password))
-        .await
-        .map_err(|e| AurisError::other(format!("join webdav: {e}")))?
-        .map_err(AurisError::other)?;
-    restore_from_zip(&s, &bytes)
-}
-
 // ---------- Last.fm / MusicBrainz (#26) ----------
 
 fn lastfm_client_or_err(s: &AppState, need_session: bool) -> ApiResult<lastfm::LastfmClient> {
@@ -3412,324 +3107,6 @@ async fn post_restart_audio() -> Json<serde_json::Value> {
     }
 }
 
-async fn get_system_info(State(s): State<AppState>) -> Json<SystemInfo> {
-    let st = s.engine.state();
-    Json(SystemInfo {
-        name: "Auris",
-        version: env!("CARGO_PKG_VERSION"),
-        git: env!("AURIS_GIT_DESCRIBE"),
-        build_time: build_time_string(),
-        os: std::env::consts::OS,
-        arch: std::env::consts::ARCH,
-        target: format!("{}-{}", std::env::consts::ARCH, std::env::consts::OS),
-        uptime_secs: chrono::Utc::now().timestamp() - s.started_at,
-        track_count: s.library.track_count(),
-        source_count: s.sources.list().len(),
-        audio_device: st.audio_device,
-    })
-}
-
-#[derive(Debug, Deserialize)]
-pub struct UpdateQuery {
-    /// Force a fresh GitHub check even when a cached `last_check` exists (#402).
-    #[serde(default)]
-    pub refresh: bool,
-}
-
-async fn get_update(
-    State(s): State<AppState>,
-    Query(q): Query<UpdateQuery>,
-) -> Json<serde_json::Value> {
-    // #402: `?refresh=true` forces a fresh check (UI "Check for updates" button);
-    // without it the cached `last_check` is served (background polling stays cheap).
-    if !q.refresh
-        && let Some(i) = s.updater.last_check()
-    {
-        return Json(serde_json::to_value(i).unwrap_or_default());
-    }
-    let updater = s.updater.clone();
-    // #309: check_lenient never fails — a check error becomes a well-formed
-    // UpdateInfo with the `error` field set (never "vundefined" in the UI).
-    let res = tokio::task::spawn_blocking(move || updater.check_lenient()).await;
-    let info = match res {
-        Ok(i) => i,
-        Err(e) => auris_core::UpdateInfo::errored(
-            s.updater.config.current_version.clone(),
-            s.updater.channel().as_str(),
-            format!("{e}"),
-        ),
-    };
-    Json(serde_json::to_value(info).unwrap_or_default())
-}
-
-/// POST /api/system/update/channel — switch the update channel at runtime
-/// and persist it to config.toml (#309).
-async fn post_update_channel(
-    State(s): State<AppState>,
-    Json(body): Json<serde_json::Value>,
-) -> Json<serde_json::Value> {
-    let ch = auris_updater::UpdateChannel::parse(body["channel"].as_str().unwrap_or(""));
-    s.updater.set_channel(ch);
-    if let Some(sink) = &s.channel_sink {
-        sink(ch.as_str().to_string());
-    }
-    Json(serde_json::json!({ "ok": true, "channel": ch.as_str() }))
-}
-
-/// POST /api/system/update/restart — restart the auris service after an
-/// install (#309): privileged helper on system installs, else systemctl.
-async fn post_update_restart(State(s): State<AppState>) -> Json<serde_json::Value> {
-    let updater = s.updater.clone();
-    let res = tokio::task::spawn_blocking(move || updater.restart_service()).await;
-    match res {
-        Ok(Ok(m)) => Json(serde_json::json!({ "ok": true, "message": m })),
-        Ok(Err(e)) => Json(serde_json::json!({ "ok": false, "message": format!("{e:#}") })),
-        Err(e) => Json(serde_json::json!({ "ok": false, "message": e.to_string() })),
-    }
-}
-
-async fn post_update(State(s): State<AppState>) -> Json<serde_json::Value> {
-    let updater = s.updater.clone();
-    let res = tokio::task::spawn_blocking(move || updater.update()).await;
-    match res {
-        Ok(Ok(i)) => {
-            Json(serde_json::json!({ "updated": true, "info": i, "restart_required": true }))
-        }
-        Ok(Err(e)) => Json(serde_json::json!({ "updated": false, "error": format!("{e:#}") })),
-        Err(e) => Json(serde_json::json!({ "updated": false, "error": format!("{e:#}") })),
-    }
-}
-
-// ---------- Settings (Nova-style Settings menu) ----------
-
-async fn get_settings(State(s): State<AppState>) -> Json<Settings> {
-    // the access token is never exposed in clear text (#97)
-    Json(auth::mask_token_out(s.settings.read().unwrap().clone()))
-}
-
-/// Alarm state (sleep timer / wake-up) for the UI.
-#[derive(Serialize)]
-struct AlarmsInfo {
-    /// Current timer setting (minutes), if active.
-    sleep_timer: Option<u32>,
-    /// Seconds remaining before auto-pause, if armed.
-    sleep_remaining_secs: Option<i64>,
-    /// Wake-up time "HH:MM", if active.
-    wake_time: Option<String>,
-}
-
-async fn get_alarms(State(s): State<AppState>) -> Json<AlarmsInfo> {
-    let (timer, wake) = {
-        let r = s.settings.read().unwrap();
-        (r.playback.sleep_timer, r.playback.wake_time.clone())
-    };
-    let now = chrono::Utc::now().timestamp();
-    let remaining = s
-        .alarms
-        .lock()
-        .unwrap()
-        .sleep_deadline()
-        .map(|d| (d - now).max(0));
-    Json(AlarmsInfo {
-        sleep_timer: timer,
-        sleep_remaining_secs: remaining,
-        wake_time: wake,
-    })
-}
-
-async fn put_settings(
-    State(s): State<AppState>,
-    Json(new): Json<Settings>,
-) -> ApiResult<Json<Settings>> {
-    // access token (#97): "********" = unchanged, "" = removal
-    let old_token = s.settings.read().unwrap().system.access_token.clone();
-    let mut new = auth::normalize_token_in(new, old_token);
-    if let Err(e) = new.validate() {
-        return Err(ApiError(AurisError::other(format!(
-            "réglages invalides: {e}"
-        ))));
-    }
-    new.system.device_name = new.system.device_name.trim().to_string();
-    // the CamillaDSP bridge (#82) only changes if the section changed (otherwise we would
-    // re-probe the instance on every settings save)
-    let camilla_changed = {
-        let old = s.settings.read().unwrap();
-        old.camilla != new.camilla
-    };
-    {
-        let mut w = s.settings.write().unwrap();
-        *w = new.clone();
-    }
-    s.sources
-        .set_stream_cache_enabled(new.playback.stream_cache_enabled);
-    // applied live to the engine (max volume, curve, bit-perfect mode)
-    s.engine.apply_playback(&new.playback);
-    if camilla_changed {
-        s.engine.apply_camilla(&new.camilla);
-    }
-    // the MusicBrainz cache depends on settings (api_url): invalidate it (#26)
-    lastfm::mb_cache_reset(&s);
-    s.persist_settings();
-    Ok(Json(new))
-}
-
-/// `PUT /api/settings/modules` (#155) — updates the core module toggles
-/// (Flow, Automix, Sing, Cover Flow, AI badge, Rich Presence, offline),
-/// validates the whole settings, persists config.toml and applies live.
-async fn put_modules(
-    State(s): State<AppState>,
-    Json(new): Json<ModulesSettings>,
-) -> ApiResult<Json<ModulesSettings>> {
-    {
-        let mut w = s.settings.write().unwrap();
-        w.modules = new.clone();
-        if let Err(e) = w.validate() {
-            return Err(ApiError(AurisError::other(format!(
-                "réglages invalides: {e}"
-            ))));
-        }
-    }
-    // applied live: the in-memory settings are already updated, every API
-    // consumer and the UI see the new toggles immediately
-    s.persist_settings();
-    Ok(Json(new))
-}
-
-// ---------- Advanced system ----------
-
-#[derive(Serialize)]
-struct StorageInfo {
-    data_dir: String,
-    used_bytes: u64,
-    total_bytes: u64,
-    free_bytes: u64,
-}
-
-async fn get_storage(State(s): State<AppState>) -> Json<StorageInfo> {
-    let used: u64 = walkdir::WalkDir::new(&s.data_dir)
-        .into_iter()
-        .filter_map(|e| e.ok())
-        .filter(|e| e.file_type().is_file())
-        .map(|e| e.metadata().map(|m| m.len()).unwrap_or(0))
-        .sum();
-    Json(StorageInfo {
-        data_dir: s.data_dir.display().to_string(),
-        used_bytes: used,
-        total_bytes: fs2::total_space(&s.data_dir).unwrap_or(0),
-        free_bytes: fs2::available_space(&s.data_dir).unwrap_or(0),
-    })
-}
-
-async fn get_logs(State(s): State<AppState>) -> Response {
-    match &s.log_path {
-        Some(p) if p.exists() => {
-            let content = std::fs::read_to_string(p).unwrap_or_default();
-            // strips ANSI sequences (colors) for a clean display in the UI
-            let clean = strip_ansi(&content);
-            let tail: Vec<&str> = clean.lines().rev().take(400).collect();
-            let body = tail.into_iter().rev().collect::<Vec<_>>().join("\n");
-            ([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], body).into_response()
-        }
-        _ => (
-            StatusCode::NOT_FOUND,
-            Json(serde_json::json!({ "error": "journalisation fichier inactive" })),
-        )
-            .into_response(),
-    }
-}
-
-#[derive(Deserialize)]
-struct ResetBody {
-    confirm: String,
-}
-
-/// Factory reset: deletes the library (sled tracks + playlists),
-/// resets sources and settings to zero. The network config (port/host) is
-/// kept. A restart is recommended afterwards.
-async fn post_reset(
-    State(s): State<AppState>,
-    Json(b): Json<ResetBody>,
-) -> ApiResult<Json<serde_json::Value>> {
-    if b.confirm != "RESET" {
-        return Err(ApiError(AurisError::other(
-            "confirmation requise: envoyer {\"confirm\": \"RESET\"}",
-        )));
-    }
-    let lib = s.data_dir.join("library");
-    if lib.exists() {
-        std::fs::remove_dir_all(&lib)
-            .map_err(|e| ApiError(AurisError::other(format!("reset: {e}"))))?;
-    }
-    // sources emptied + default settings, persisted via the sinks
-    if let Some(sink) = &s.sources_sink {
-        sink(Vec::new());
-    }
-    {
-        let mut w = s.settings.write().unwrap();
-        *w = Settings::default();
-    }
-    s.sources
-        .set_stream_cache_enabled(Settings::default().playback.stream_cache_enabled);
-    s.persist_settings();
-    s.engine.apply_playback(&Settings::default().playback);
-    Ok(Json(serde_json::json!({
-        "ok": true,
-        "restart_recommended": true,
-        "note": "bibliothèque, playlists, liens de partage, sources et réglages remis à zéro"
-    })))
-}
-
-type PowerResult = Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)>;
-
-async fn post_reboot(State(s): State<AppState>) -> PowerResult {
-    power(s, PowerAction::Reboot).await
-}
-
-async fn post_shutdown(State(s): State<AppState>) -> PowerResult {
-    power(s, PowerAction::Shutdown).await
-}
-
-async fn power(s: AppState, action: PowerAction) -> PowerResult {
-    if !s.power_control {
-        return Err((
-            StatusCode::FORBIDDEN,
-            Json(serde_json::json!({
-                "error": "redémarrer/éteindre est désactivé : passer `power_control = true` dans config.toml"
-            })),
-        ));
-    }
-    if let Some(ops) = &s.power_ops {
-        ops(action);
-    } else {
-        real_power(action);
-    }
-    let name = match action {
-        PowerAction::Reboot => "reboot",
-        PowerAction::Shutdown => "shutdown",
-    };
-    Ok(Json(serde_json::json!({ "ok": true, "action": name })))
-}
-
-/// Launches the real OS power command (detached).
-fn real_power(action: PowerAction) {
-    #[cfg(unix)]
-    {
-        let (prog, args): (&str, &[&str]) = match action {
-            PowerAction::Reboot => ("reboot", &[]),
-            PowerAction::Shutdown => ("shutdown", &["-h", "now"]),
-        };
-        let _ = std::process::Command::new(prog).args(args).spawn();
-    }
-    #[cfg(windows)]
-    {
-        let args: &[&str] = match action {
-            PowerAction::Reboot => &["/r", "/t", "0"],
-            PowerAction::Shutdown => &["/s", "/t", "0"],
-        };
-        let _ = std::process::Command::new("shutdown").args(args).spawn();
-    }
-}
-
 // ---------- "Play here": browser output ----------
 
 #[derive(Deserialize)]
@@ -3909,14 +3286,6 @@ mod tests {
         let b: MoveBody = serde_urlencoded::from_str("dir=1&to=0").unwrap();
         assert_eq!(b.dir, Some(1));
         assert_eq!(b.to, Some(0));
-    }
-
-    #[test]
-    fn update_query_refresh_default_false_402() {
-        let q: UpdateQuery = serde_urlencoded::from_str("").unwrap();
-        assert!(!q.refresh);
-        let q: UpdateQuery = serde_urlencoded::from_str("refresh=true").unwrap();
-        assert!(q.refresh);
     }
 
     fn entry(uri: &str) -> auris_core::BrowseEntry {
