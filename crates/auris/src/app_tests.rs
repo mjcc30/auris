@@ -16,8 +16,7 @@ fn persist_update_channel_ecrit_dans_config_toml() {
     // persist would leave "nightly" and fail this assertion.
     persist_update_channel(&dir, "stable");
 
-    // read the file directly: AppConfig::load also applies AURIS_* env
-    // overrides, which sibling tests mutate concurrently (process-wide env)
+    // read the file directly: this checks what was actually written
     let raw = std::fs::read_to_string(dir.join("config.toml")).unwrap();
     assert!(
         raw.contains("update_channel = \"stable\""),
