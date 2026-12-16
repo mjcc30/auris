@@ -20,10 +20,10 @@ use crate::AppState;
 
 const MPD_VERSION: &str = "0.24.0";
 
-/// Starts the MPD listening loop (blocks until process shutdown).
-pub async fn serve(state: AppState, port: u16) -> anyhow::Result<()> {
-    let listener = TcpListener::bind(("0.0.0.0", port)).await?;
-    tracing::info!("serveur MPD: 0.0.0.0:{port}");
+/// Starts the MPD listening loop on `addr` (blocks until process shutdown).
+pub async fn serve(state: AppState, addr: std::net::SocketAddr) -> anyhow::Result<()> {
+    let listener = TcpListener::bind(addr).await?;
+    tracing::info!("serveur MPD: {addr}");
     loop {
         let (sock, peer) = listener.accept().await?;
         let st = state.clone();
