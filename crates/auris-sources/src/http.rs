@@ -3,15 +3,23 @@
 
 use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
-use std::sync::Arc;
-use std::sync::mpsc::{Receiver, Sender, SyncSender, channel};
+use std::sync::mpsc::{Receiver, SyncSender};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
 use async_trait::async_trait;
 use auris_core::{AurisError, BrowseEntry, Result, Source};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::sync::{Semaphore, SemaphorePermit};
 
 use crate::{SeekRead, SourceBackend};
+
+mod playlist;
+#[cfg(test)]
+mod tests;
+use playlist::fetch_text;
+pub use playlist::{is_playlist_url, parse_m3u};
 
 const CHUNK: u64 = 1024 * 1024; // read-ahead 1 MB
 /// Browser-like User-Agent: some CDNs (googlevideo/YouTube #316, cf. the ffmpeg
@@ -37,6 +45,15 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(45);
 const READ_ATTEMPTS: u32 = 3;
 /// Per-attempt limit of a 1 MB ranged read, so the retries fit in `CALL_TIMEOUT`.
 const READ_ATTEMPT_TIMEOUT: Duration = Duration::from_secs(12);
+
+/// Requests a worker (one per source) has in flight at once; the next ones wait
+/// their turn, first come first served, within the caller's `CALL_TIMEOUT`.
+/// A file has at most one request at a time (`read` blocks), so this is about
+/// the files read at once. Measured on an archive.org FLAC (#687): the peak was
+/// 2 (current track and its tail, or next one preloading), with no wait at 2 or
+/// 16. At 1 the 160-byte tail read waited 1076 ms behind a 1 MB block (#682).
+/// 16 leaves room for other readers and still caps a burst.
+const MAX_IN_FLIGHT: usize = 16;
 
 /// Receives a job's reply with a timeout (see `smb::CALL_TIMEOUT`).
 fn recv_res<T>(rx: Receiver<Result<T>>) -> Result<T> {
@@ -66,13 +83,29 @@ enum Job {
 }
 
 pub struct Worker {
-    tx: Sender<Job>,
+    tx: UnboundedSender<Job>,
     _handle: JoinHandle<()>,
+}
+
+/// Requests that had to wait for a slot: how the limit test knows that the
+/// extra one is parked, without sleeping.
+#[cfg(test)]
+static QUEUED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Takes a request slot, waiting for one when `MAX_IN_FLIGHT` are busy.
+async fn slot(slots: &Semaphore) -> Option<SemaphorePermit<'_>> {
+    if let Ok(permit) = slots.try_acquire() {
+        return Some(permit);
+    }
+    tracing::debug!("http: {MAX_IN_FLIGHT} requêtes en vol, mise en attente");
+    #[cfg(test)]
+    QUEUED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    slots.acquire().await.ok() // never closed
 }
 
 impl Worker {
     fn spawn() -> Result<Worker> {
-        let (tx, rx) = channel::<Job>();
+        let (tx, rx) = unbounded_channel::<Job>();
         let handle = std::thread::Builder::new()
             .name("auris-http".into())
             .spawn(move || run_worker(rx))
@@ -121,7 +154,7 @@ pub fn range_status_ok(status: reqwest::StatusCode, offset: u64) -> bool {
         || (status == reqwest::StatusCode::OK && offset == 0)
 }
 
-fn run_worker(rx: Receiver<Job>) {
+fn run_worker(mut rx: UnboundedReceiver<Job>) {
     let rt = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -138,53 +171,31 @@ fn run_worker(rx: Receiver<Job>) {
             .default_headers(default_headers())
             .build()
             .unwrap_or_else(|_| reqwest::Client::new());
-        let mut urls: HashMap<u64, String> = HashMap::new();
+        let urls = Urls::default();
+        let slots = Arc::new(Semaphore::new(MAX_IN_FLIGHT));
         let mut next_id: u64 = 1;
-        while let Ok(job) = rx.recv() {
+        // Each job is its own task, so a small read does not wait behind a
+        // 1 MB block (#682). The queue must be async: a blocking `recv` on
+        // this current_thread runtime would never let the tasks progress.
+        while let Some(job) = rx.recv().await {
+            let (client, urls) = (client.clone(), urls.clone());
+            let slots = slots.clone();
             match job {
                 Job::Open { url, tx } => {
-                    let client = client.clone();
-                    let res = async {
-                        let resp = client
-                            .get(&url)
-                            .header(reqwest::header::RANGE, "bytes=0-0")
-                            .send()
-                            .await
-                            .map_err(|e| AurisError::Network(format!("GET {url}: {e}")))?;
-                        let status = resp.status();
-                        if !range_status_ok(status, 0) {
-                            return Err(AurisError::Network(format!("GET {url}: HTTP {status}")));
-                        }
-                        let headers = resp.headers();
-                        let range_total = headers
-                            .get(reqwest::header::CONTENT_RANGE)
-                            .and_then(|v| v.to_str().ok())
-                            .and_then(|v| v.rsplit('/').next()?.parse::<u64>().ok());
-                        let content_length = headers
-                            .get(reqwest::header::CONTENT_LENGTH)
-                            .and_then(|v| v.to_str().ok())
-                            .and_then(|v| v.parse::<u64>().ok());
-                        // Live stream (webradio): ICY headers, or an unknown-size sentinel
-                        // in Content-Range (2^30-1, icecast convention), or no known
-                        // length at all. In that case we report size = 0 so that
-                        // `open_uri` switches to the live stream reader
-                        // (`crate::live`).
-                        let has_icy = headers.keys().any(|k| k.as_str().starts_with("icy-"));
-                        let live = has_icy
-                            || range_total == Some(1_073_741_823)
-                            || (range_total.is_none() && content_length.is_none());
-                        let size = if live {
-                            0
-                        } else {
-                            range_total.or(content_length).unwrap_or(0)
-                        };
-                        let id = next_id;
-                        next_id += 1;
-                        urls.insert(id, url.clone());
-                        Ok((id, size))
-                    }
-                    .await;
-                    let _ = tx.send(res);
+                    let id = next_id;
+                    next_id += 1;
+                    tokio::spawn(async move {
+                        let _slot = slot(&slots).await;
+                        let res = probe(&client, &url).await.map(|(size, resolved)| {
+                            let entry = Target {
+                                origin: url,
+                                resolved,
+                            };
+                            lock(&urls).insert(id, entry);
+                            (id, size)
+                        });
+                        let _ = tx.send(res);
+                    });
                 }
                 Job::ReadAt {
                     handle,
@@ -192,23 +203,95 @@ fn run_worker(rx: Receiver<Job>) {
                     len,
                     tx,
                 } => {
-                    let res = match urls.get(&handle) {
-                        Some(url) => read_range(&client, url, offset, len).await,
-                        None => Err(AurisError::Network("handle http inconnu".into())),
-                    };
-                    let _ = tx.send(res);
+                    let target = lock(&urls).get(&handle).cloned();
+                    tokio::spawn(async move {
+                        let _slot = slot(&slots).await;
+                        let res = match target {
+                            Some(t) => read_range(&client, &t, offset, len).await,
+                            None => Err(AurisError::Network("handle http inconnu".into())),
+                        };
+                        let res = res.map(|(bytes, resolved)| {
+                            if let Some(t) = lock(&urls).get_mut(&handle) {
+                                t.resolved = resolved;
+                            }
+                            bytes
+                        });
+                        let _ = tx.send(res);
+                    });
                 }
                 Job::Close { handle } => {
-                    urls.remove(&handle);
+                    lock(&urls).remove(&handle);
                 }
             }
         }
     });
 }
 
+/// A handle's URL as asked, and where its redirects led: ranged reads go
+/// straight there instead of through the redirect each time (#682).
+#[derive(Clone)]
+struct Target {
+    origin: String,
+    resolved: String,
+}
+
+type Urls = Arc<Mutex<HashMap<u64, Target>>>;
+
+fn lock(urls: &Urls) -> MutexGuard<'_, HashMap<u64, Target>> {
+    // Only plain map operations happen under this lock: a poisoned map is intact.
+    urls.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// One-byte GET of `url`: the file size (0 = live stream) and the URL after
+/// redirects.
+async fn probe(client: &reqwest::Client, url: &str) -> Result<(u64, String)> {
+    let resp = client
+        .get(url)
+        .header(reqwest::header::RANGE, "bytes=0-0")
+        .send()
+        .await
+        .map_err(|e| AurisError::Network(format!("GET {url}: {e}")))?;
+    let status = resp.status();
+    if !range_status_ok(status, 0) {
+        return Err(AurisError::Network(format!("GET {url}: HTTP {status}")));
+    }
+    let headers = resp.headers();
+    let range_total = headers
+        .get(reqwest::header::CONTENT_RANGE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.rsplit('/').next()?.parse::<u64>().ok());
+    let content_length = headers
+        .get(reqwest::header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<u64>().ok());
+    // Live stream (webradio): ICY headers, or an unknown-size sentinel
+    // in Content-Range (2^30-1, icecast convention), or no known
+    // length at all. In that case we report size = 0 so that
+    // `open_uri` switches to the live stream reader
+    // (`crate::live`).
+    let has_icy = headers.keys().any(|k| k.as_str().starts_with("icy-"));
+    let live = has_icy
+        || range_total == Some(1_073_741_823)
+        || (range_total.is_none() && content_length.is_none());
+    let size = if live {
+        0
+    } else {
+        range_total.or(content_length).unwrap_or(0)
+    };
+    Ok((size, resp.url().to_string()))
+}
+
 /// Ranged GET of `len` bytes at `offset`, retried on a transport error (a
-/// request cut or stalled mid-body, #663). A wrong status is not retried.
-async fn read_range(client: &reqwest::Client, url: &str, offset: u64, len: u64) -> Result<Vec<u8>> {
+/// request cut or stalled mid-body, #663). A wrong status is not retried,
+/// except on a redirect target (expired CDN URL): any failure there goes back
+/// to the origin URL. Returns the bytes and the URL that served them.
+async fn read_range(
+    client: &reqwest::Client,
+    target: &Target,
+    offset: u64,
+    len: u64,
+) -> Result<(Vec<u8>, String)> {
+    let mut url = target.resolved.as_str();
     let mut attempt = 1;
     loop {
         let res = async {
@@ -229,15 +312,22 @@ async fn read_range(client: &reqwest::Client, url: &str, offset: u64, len: u64) 
                     format!("GET {url}: HTTP {status} pour offset {offset} (Range ignore)"),
                 ));
             }
+            let served = resp.url().to_string();
             let bytes = resp
                 .bytes()
                 .await
                 .map_err(|e| (true, format!("body {url}: {e}")))?;
-            Ok(bytes.to_vec())
+            Ok((bytes.to_vec(), served))
         }
         .await;
         match res {
-            Ok(bytes) => return Ok(bytes),
+            Ok(done) => return Ok(done),
+            // Counted as an attempt, so the whole read still fits in `CALL_TIMEOUT`.
+            Err((_, e)) if url != target.origin && attempt < READ_ATTEMPTS => {
+                tracing::warn!("http: URL redirigée en échec, retour à l'origine: {e}");
+                url = &target.origin;
+                attempt += 1;
+            }
             Err((true, e)) if attempt < READ_ATTEMPTS => {
                 tracing::warn!(
                     "http: tentative {attempt}/{READ_ATTEMPTS} échouée, nouvel essai: {e}"
@@ -381,75 +471,6 @@ impl HttpSource {
     }
 }
 
-/// Parses an m3u/m3u8 playlist body into navigation entries. Pure function
-/// (fuzzed in `fuzz/`). `base_dir` = URL of the playlist's folder, to
-/// resolve relative paths.
-pub fn parse_m3u(body: &str, base_dir: &str) -> Vec<BrowseEntry> {
-    let mut out = Vec::new();
-    let mut extinf: Option<String> = None;
-    for line in body.lines() {
-        let line = line.trim();
-        if line.is_empty() {
-            continue;
-        }
-        if let Some(rest) = line.strip_prefix("#EXTINF:") {
-            extinf = rest.split(',').nth(1).map(|s| s.trim().to_string());
-            continue;
-        }
-        if line.starts_with('#') {
-            continue;
-        }
-        let abs = if line.starts_with("http://") || line.starts_with("https://") {
-            line.to_string()
-        } else {
-            format!("{}/{}", base_dir, line.trim_start_matches('/'))
-        };
-        let name = extinf.take().unwrap_or_else(|| {
-            abs.rsplit('/')
-                .next()
-                .unwrap_or(&abs)
-                .split('?')
-                .next()
-                .unwrap_or(&abs)
-                .to_string()
-        });
-        out.push(BrowseEntry {
-            name,
-            uri: abs,
-            is_dir: false,
-            size: None,
-            format: None,
-            is_audio: true,
-        });
-    }
-    out
-}
-
-async fn fetch_text(url: &str) -> Result<String> {
-    let url = auris_core::check_fetch_url(url)?;
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(15))
-        .redirect(crate::redirect_policy())
-        .build()
-        .map_err(|e| AurisError::Network(e.to_string()))?;
-    let resp = client
-        .get(url)
-        .send()
-        .await
-        .map_err(|e| AurisError::Network(format!("GET {url}: {e}")))?;
-    if !resp.status().is_success() {
-        return Err(AurisError::Network(format!(
-            "GET {url}: HTTP {}",
-            resp.status()
-        )));
-    }
-    let bytes = resp
-        .bytes()
-        .await
-        .map_err(|e| AurisError::Network(e.to_string()))?;
-    Ok(String::from_utf8_lossy(&bytes).to_string())
-}
-
 #[async_trait]
 impl SourceBackend for HttpSource {
     fn source(&self) -> &Source {
@@ -463,8 +484,4 @@ impl SourceBackend for HttpSource {
     async fn open(&self, rel_path: &str) -> Result<Box<dyn SeekRead>> {
         Ok(Box::new(self.open_url(rel_path)?))
     }
-}
-
-pub fn is_playlist_url(url: &str) -> bool {
-    url.to_lowercase().contains(".m3u")
 }
