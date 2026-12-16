@@ -263,3 +263,108 @@ fn load_sans_fichier_et_env() {
     assert_eq!(c.resolve_data_dir(), dir2);
     unsafe { std::env::remove_var("AURIS_DATA_DIR") };
 }
+
+#[test]
+fn restore_toml_valide_atomique_bak_et_verrou_702() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, mpsc};
+    use std::time::Duration;
+
+    let dir = tmp("restore702");
+    std::fs::create_dir_all(&dir).unwrap();
+    let cfg_path = dir.join("config.toml");
+    let initial = b"port = 3000\nvolume = 42\n";
+    std::fs::write(&cfg_path, initial).unwrap();
+
+    // 1. Invalid TOML, empty, or non-UTF-8 -> rejected without modifying config.toml or creating .bak.
+    let canary = "fixture-secret-canary";
+    let broken_toml = format!("port = 3000\n[[sources]]\n{} = \"{canary}", "pass");
+    for bad in [
+        broken_toml.as_bytes(),
+        b"".as_slice(),
+        b"   \n".as_slice(),
+        b"\xff\xfe".as_slice(),
+    ] {
+        let err = AppConfig::restore_toml(&dir, bad).unwrap_err();
+        let msg = format!("{err:#}");
+        assert!(
+            !msg.contains(canary),
+            "error must not leak faulty line: {msg}"
+        );
+        assert_eq!(std::fs::read(&cfg_path).unwrap(), initial);
+        assert!(!dir.join("config.toml.bak").exists());
+    }
+
+    // 2. Valid TOML -> atomic replacement (hard link keeps old content) + .bak copy.
+    let old_link = dir.join("old.toml");
+    std::fs::hard_link(&cfg_path, &old_link).unwrap();
+    let restored_bytes = b"port = 4000\nvolume = 77\n";
+    AppConfig::restore_toml(&dir, restored_bytes).unwrap();
+    assert_eq!(
+        std::fs::read(&old_link).unwrap(),
+        initial,
+        "restore_toml must write atomically, not in place"
+    );
+    assert_eq!(std::fs::read(dir.join("config.toml.bak")).unwrap(), initial);
+    let loaded = AppConfig::load(Some(dir.clone())).unwrap();
+    assert_eq!(loaded.port, 4000);
+    assert_eq!(loaded.volume, 77);
+
+    // 3. Failing .bak copy aborts and leaves config.toml intact.
+    std::fs::remove_file(dir.join("config.toml.bak")).unwrap();
+    std::fs::create_dir_all(dir.join("config.toml.bak")).unwrap();
+    assert!(AppConfig::restore_toml(&dir, b"port = 5000\nvolume = 10\n").is_err());
+    let still = AppConfig::load(Some(dir.clone())).unwrap();
+    assert_eq!(still.port, 4000);
+    assert_eq!(still.volume, 77);
+    std::fs::remove_dir_all(dir.join("config.toml.bak")).unwrap();
+
+    // 4. Shared mutex with AppConfig::update (#599): restore_toml waits for an active update.
+    let (entered_tx, entered_rx) = mpsc::channel();
+    let (proceed_tx, proceed_rx) = mpsc::channel();
+    let (restore_done_tx, restore_done_rx) = mpsc::channel();
+    let restore_started = Arc::new(AtomicBool::new(false));
+
+    let d1 = dir.clone();
+    let h1 = std::thread::spawn(move || {
+        AppConfig::update(&d1, |c| {
+            entered_tx.send(()).unwrap();
+            proceed_rx.recv().unwrap();
+            c.volume = 11;
+        })
+        .unwrap();
+    });
+    entered_rx.recv().unwrap();
+
+    let d2 = dir.clone();
+    let started2 = restore_started.clone();
+    let h2 = std::thread::spawn(move || {
+        started2.store(true, Ordering::SeqCst);
+        AppConfig::restore_toml(&d2, b"port = 6000\nvolume = 88\n").unwrap();
+        restore_done_tx.send(()).unwrap();
+    });
+
+    while !restore_started.load(Ordering::SeqCst) {
+        std::thread::yield_now();
+    }
+    std::thread::sleep(Duration::from_millis(30));
+    assert!(
+        restore_done_rx.try_recv().is_err(),
+        "restore_toml must wait for an in-flight AppConfig::update"
+    );
+    proceed_tx.send(()).unwrap();
+    h1.join().unwrap();
+    h2.join().unwrap();
+
+    // After update(volume=11) finished, restore_toml copied volume=11 to .bak and wrote volume=88.
+    let final_cfg = AppConfig::load(Some(dir.clone())).unwrap();
+    assert_eq!(final_cfg.port, 6000);
+    assert_eq!(final_cfg.volume, 88);
+    let bak = std::fs::read_to_string(dir.join("config.toml.bak")).unwrap();
+    assert!(
+        bak.contains("volume = 11"),
+        "expected volume=11 in .bak, got: {bak}"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

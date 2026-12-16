@@ -227,6 +227,12 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
         }
     });
 
+    // validate and atomically restore config.toml from a backup ZIP under the shared lock (#702)
+    let sink_data_dir5 = data_dir.clone();
+    let config_restore_sink = Arc::new(move |bytes: &[u8]| {
+        AppConfig::restore_toml(&sink_data_dir5, bytes).map_err(|e| format!("{e:#}"))
+    });
+
     // after a successful CD rip, rescan the library (#27)
     let rip_lib = library.clone();
     let ripcd = {
@@ -250,6 +256,7 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
         started_at: chrono::Utc::now().timestamp(),
         sources_sink: Some(sources_sink),
         channel_sink: Some(channel_sink),
+        config_restore_sink: Some(config_restore_sink),
         settings,
         settings_sink: Some(settings_sink),
         player_sink: Some(player_sink),

@@ -72,6 +72,9 @@ pub fn default_data_dir() -> PathBuf {
         .join("auris")
 }
 
+/// Serializes every read-modify-write and backup restore of `config.toml` (#599, #702).
+static CONFIG_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 impl AppConfig {
     /// Effective data directory (config > --data-dir > env > ~/.local/share/auris).
     pub fn resolve_data_dir(&self) -> PathBuf {
@@ -86,6 +89,24 @@ impl AppConfig {
 
     pub fn config_path(&self) -> PathBuf {
         self.resolve_data_dir().join("config.toml")
+    }
+
+    /// Parses `config.toml` text without quoting faulty lines (which may hold secrets).
+    fn parse_toml(content: &str) -> Result<Self, String> {
+        // empty is valid TOML, but it is what a power cut leaves behind
+        if content.trim().is_empty() {
+            return Err("fichier vide".into());
+        }
+        // not `{e}`: it quotes the faulty line, which may hold a password
+        toml::from_str(content).map_err(|e| {
+            let end = e.span().map_or(0, |s| s.start);
+            let line = content.as_bytes()[..end]
+                .iter()
+                .filter(|&&b| b == b'\n')
+                .count()
+                + 1;
+            format!("ligne {line} : {}", e.message())
+        })
     }
 
     /// Loads `<data_dir>/config.toml`, or the defaults if there is none. This is
@@ -110,20 +131,7 @@ impl AppConfig {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(cfg),
             Err(e) => return Err(unreadable(e.to_string())),
         };
-        // empty is valid TOML, but it is what a power cut leaves behind
-        if content.trim().is_empty() {
-            return Err(unreadable("fichier vide".into()));
-        }
-        // not `{e}`: it quotes the faulty line, which may hold a password
-        let loaded: AppConfig = toml::from_str(&content).map_err(|e| {
-            let end = e.span().map_or(0, |s| s.start);
-            let line = content.as_bytes()[..end]
-                .iter()
-                .filter(|&&b| b == b'\n')
-                .count()
-                + 1;
-            unreadable(format!("ligne {line} : {}", e.message()))
-        })?;
+        let loaded = Self::parse_toml(&content).map_err(unreadable)?;
         Ok(AppConfig {
             location: cfg.location.take(),
             ..loaded
@@ -134,12 +142,29 @@ impl AppConfig {
     /// persistence sinks via a shared mutex (#599).
     /// Nothing is written when the file cannot be read.
     pub fn update(data_dir: &Path, change: impl FnOnce(&mut Self)) -> anyhow::Result<()> {
-        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = CONFIG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut cfg = Self::load(Some(data_dir.to_path_buf()))?;
         change(&mut cfg);
         // not `save()`: the file's own `data_dir` must not redirect the write
         Ok(cfg.save_to(data_dir)?)
+    }
+
+    /// Validates raw `config.toml` bytes from a backup, copies the existing file
+    /// to `config.toml.bak` (aborting on failure), and writes atomically under
+    /// the same mutex as [`Self::update`] (#702).
+    pub fn restore_toml(data_dir: &Path, bytes: &[u8]) -> anyhow::Result<()> {
+        let content = std::str::from_utf8(bytes)
+            .map_err(|e| anyhow::anyhow!("config.toml non UTF-8 : {e}"))?;
+        Self::parse_toml(content).map_err(|why| anyhow::anyhow!("config.toml invalide : {why}"))?;
+        let _guard = CONFIG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        std::fs::create_dir_all(data_dir)?;
+        let dst = data_dir.join("config.toml");
+        if dst.exists() {
+            std::fs::copy(&dst, data_dir.join("config.toml.bak"))
+                .map_err(|e| anyhow::anyhow!("copie config.toml.bak : {e}"))?;
+        }
+        auris_core::write_atomic(&dst, bytes)?;
+        Ok(())
     }
 
     /// Records the audio output, unless the device is the CLI/env override.

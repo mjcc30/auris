@@ -22,6 +22,9 @@ pub type SettingsSink = Arc<dyn Fn(&Settings) + Send + Sync>;
 /// Audio output persistence sink (DAC + mode) in config.toml.
 pub type PlayerSink = Arc<dyn Fn(Option<String>, OutputMode) + Send + Sync>;
 
+/// Validated atomic config.toml restore sink (shared mutex with config sinks, #702).
+pub type ConfigRestoreSink = Arc<dyn Fn(&[u8]) -> Result<(), String> + Send + Sync>;
+
 /// Lists available audio devices (injectable for tests).
 pub type DeviceLister = Arc<dyn Fn() -> Vec<auris_core::AudioDeviceInfo> + Send + Sync>;
 
@@ -52,6 +55,8 @@ pub struct AppState {
     pub exclusive_sink: Option<Arc<dyn Fn(bool) + Send + Sync>>,
     /// Persists the update channel (config.toml `update_channel`). `None` = no persistence (tests).
     pub channel_sink: Option<Arc<dyn Fn(String) + Send + Sync>>,
+    /// Validates and atomically restores `config.toml` from a backup ZIP (#702).
+    pub config_restore_sink: Option<ConfigRestoreSink>,
     /// Lists audio devices (default `AudioOutput::devices`).
     pub device_lister: Option<DeviceLister>,
     /// External HTTP GET (lrclib lyrics, Wikipedia bio). `None` = real reqwest.
@@ -134,6 +139,7 @@ impl AppState {
             player_sink: None,
             exclusive_sink: None,
             channel_sink: None,
+            config_restore_sink: None,
             device_lister: None,
             ext_http: None,
             multiroom: Arc::new(multiroom::MultiroomHub::new(

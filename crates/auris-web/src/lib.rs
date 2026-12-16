@@ -65,7 +65,9 @@ pub(crate) use util::audio_content_type;
 use util::{content_type_for_image, html_escape, strip_ansi, urlencode, zip_download_name};
 
 pub use multiroom::{MultiroomHub, peer_id};
-pub use state::{AppState, DeviceLister, ExtHttpGet, PlayerSink, PowerAction, SettingsSink};
+pub use state::{
+    AppState, ConfigRestoreSink, DeviceLister, ExtHttpGet, PlayerSink, PowerAction, SettingsSink,
+};
 
 #[derive(RustEmbed)]
 #[folder = "../../ui/dist/"]
