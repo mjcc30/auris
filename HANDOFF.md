@@ -1,5 +1,11 @@
 # HANDOFF.md — recovery after session loss
 
+## 2026-12-16 (v45) — #597 écriture atomique de config.toml
+
+- `auris_core::write_atomic` (temporaire unique 0600 + fsync + rename, suit les liens symboliques), utilisé par `AppConfig::save` et la session OAuth. Restent : #598 (un config.toml déjà tronqué est toujours écrasé par les défauts), #599 (sinks sans verrou), et la restauration de sauvegarde écrit encore config.toml en place (`auris-web`).
+- Windows : si un processus tient config.toml ouvert sans `FILE_SHARE_DELETE`, la sauvegarde échoue (os error 5, WARN) et l'ancien fichier reste.
+- Piège worktrees : `target` partagé (junction) a servi un `auris-core` périmé à clippy ; utiliser un `CARGO_TARGET_DIR` propre.
+
 ## 2026-12-16 (v44) — Timon en service : #675, #678, #683 à #686 mergées, #687 en review, vault Timon
 
 - **Mergées** : #675 (#663, lecture anticipée HTTP gardée + 3 tentatives par lecture), #678 (#601, le réveil ne sonne que dans sa minute), #683 (#679, règles de dépendances entre crates appliquées en CI : `.github/projections/auris-cargo-workspace/rules.yaml` + `rules.test.yaml`), #684 (#680, skills `.agents/skills/auris-verify` et `auris-projections` + sonde `tools/probe-stream.mjs`), #685 (action projections épinglée par SHA : `tests outils` échouait sur toute PR touchant `tools/`), #686 (#681, `python tools/check.py` : vérifications des zones changées puis `projections check` ; test docker passé à bash par stdin pour Windows).
