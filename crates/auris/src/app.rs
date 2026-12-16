@@ -375,7 +375,9 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
         let st = state.clone();
         let mpd_port = config.mpd_port;
         tokio::spawn(async move {
-            if let Err(e) = auris_web::mpd::serve(st, mpd_port).await {
+            if let Err(e) =
+                auris_web::mpd::serve(st, (std::net::Ipv4Addr::UNSPECIFIED, mpd_port).into()).await
+            {
                 tracing::warn!("serveur MPD: {e}");
             }
         });
