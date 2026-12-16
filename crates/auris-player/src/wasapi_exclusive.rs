@@ -869,7 +869,6 @@ mod imp {
                         src_ch,
                         out_ch,
                         &params.eq,
-                        rate,
                         &params.karaoke,
                         gain,
                         forward_browser,

@@ -1151,19 +1151,18 @@ impl Engine {
                     k.enabled = p.karaoke && !dsp_ext;
                     k.intensity = p.karaoke_intensity;
                 }
-                {
-                    let mut eq = self.eq.write().unwrap();
-                    eq.enabled = p.eq.enabled && !dsp_ext;
-                    eq.bands =
-                        p.eq.bands
-                            .iter()
-                            .map(|b| EqBandParams {
-                                freq_hz: b.freq_hz,
-                                gain_db: b.gain_db,
-                            })
-                            .collect();
-                    eq.version += 1;
-                }
+                let bands =
+                    p.eq.bands
+                        .iter()
+                        .map(|b| EqBandParams {
+                            freq_hz: b.freq_hz,
+                            gain_db: b.gain_db,
+                        })
+                        .collect();
+                self.eq
+                    .write()
+                    .unwrap()
+                    .set_params(p.eq.enabled && !dsp_ext, bands);
                 self.publish();
             }
             Command::ApplyCamilla(c) => {
@@ -1482,9 +1481,7 @@ impl Engine {
         if was_delegated && !delegated {
             let dsp_ext = self.dsp_external.load(Ordering::SeqCst);
             self.karaoke.write().unwrap().enabled = self.playback.karaoke && !dsp_ext;
-            let mut eq = self.eq.write().unwrap();
-            eq.enabled = self.playback.eq.enabled;
-            eq.bands = self
+            let bands = self
                 .playback
                 .eq
                 .bands
@@ -1494,7 +1491,10 @@ impl Engine {
                     gain_db: b.gain_db,
                 })
                 .collect();
-            eq.version += 1;
+            self.eq
+                .write()
+                .unwrap()
+                .set_params(self.playback.eq.enabled, bands);
         }
         self.camilla = c;
         status.reachable = reachable;
@@ -1508,10 +1508,10 @@ impl Engine {
         if let Ok(o) = AudioOutput::new(self.home_device.as_deref()) {
             self.adopt_output(o, self.home_device.clone());
         }
-        let mut eq = self.eq.write().unwrap();
-        eq.enabled = self.playback.eq.enabled;
-        eq.version += 1;
-        drop(eq);
+        self.eq
+            .write()
+            .unwrap()
+            .set_enabled(self.playback.eq.enabled);
         status
             .error
             .get_or_insert_with(|| "repli DSP interne".into());

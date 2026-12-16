@@ -43,6 +43,11 @@ impl AudioOutput {
         // (AUDCLNT_E_DEVICE_IN_USE). Drop -> Stop + join of the worker.
         self.exclusive_stream = None;
         self.stop_drain();
+        // Pre-build the EQ biquad chain off the audio thread for this stream's
+        // sample rate and channel count (#605).
+        eq.write()
+            .unwrap_or_else(|e| e.into_inner())
+            .prepare_for_stream(spec.rate, spec.channels as usize);
         if let Some(pipe) = self.pipe.clone() {
             // CamillaDSP delegation in pipe mode (#82): raw f32le PCM -> FIFO.
             return self.build_pipe_stream(
@@ -181,8 +186,6 @@ impl AudioOutput {
             buffer_size: BufferSize::Default,
         };
         let src_channels = spec.channels as usize;
-        // rate copied for the 'static callback (the EQ depends on the rate)
-        let eq_rate = spec.rate;
         // The browser stream only carries f32 PCM (no DoP frames).
         let forward_browser = !spec.is_dsd_dop;
 
@@ -221,7 +224,6 @@ impl AudioOutput {
                                 src_channels,
                                 out_channels,
                                 &eq,
-                                eq_rate,
                                 &karaoke,
                                 gain,
                                 forward_browser,
