@@ -286,7 +286,8 @@ jobs:
             set -e
             export CARGO_HOME="$HOME/.cargo" RUSTUP_HOME="$HOME/.rustup"
             export PATH="${TC_BIN:-$CARGO_HOME/bin}:$CARGO_HOME/bin:$PATH"
-            if ! cargo-mutants --version 2>/dev/null | grep -q "cargo-mutants 27.1.0"; then
+            # `cargo-mutants --version` alone is rejected: ask through cargo
+            if ! cargo mutants --version 2>/dev/null | grep -q "cargo-mutants 27.1.0"; then
               cargo install cargo-mutants --version 27.1.0 --locked
             fi
           '
