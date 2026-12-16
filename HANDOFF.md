@@ -1,5 +1,11 @@
 # HANDOFF.md — recovery after session loss
 
+## 2026-12-16 (v49) — #609 téléchargement d'un flux en direct borné à 2 Go
+
+- Cause : la copie de `downloads/worker.rs` allait jusqu'à la fin du flux, sans limite quand la taille est inconnue. `downloads.rs` est découpé en sous-modules, puis `MAX_BYTES` (2 GiB) coupe la copie, supprime le `.part` et met l'erreur dans le statut du job.
+- Mesure (release isolée, Windows, source radio locale sans fin) : après = arrêt à 2 147 483 648 octets, `.part` supprimé ; 50 Mio sans `Content-Length` téléchargés avant comme après. Avant : aucune borne (2,23 Go écrits lors d'un essai à débit élevé).
+- Limites connues (antérieures) : une erreur de lecture (flux live coupé, lecteur qui décroche) laisse le `.part` (< 2 Go) ; la reprise d'un job en pause relit la source depuis le début et l'ajoute au `.part`.
+
 ## 2026-12-16 (v48) — état v0.9/v1, tri de #618/#580/#596, nouvelle #702
 
 - **Roadmap** : v0.9.0 à 91/108 fermées après #618 ; v1.0.0 à 9/23 (14 « should fix » de l'audit, #608 à #624). Dernier tag v0.8.0 ; pas de tag v0.9.x (v0.9.0 = la beta).
