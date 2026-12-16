@@ -302,6 +302,8 @@ jobs:
           # aussi les versions arm64 (builds cross) et dpkg -s non qualifié est
           # alors "ambiguous package name" -> exit 1 -> shard rouge.
           if ! dpkg -s libasound2-dev:amd64 pkg-config libssl-dev:amd64 >/dev/null 2>&1; then
+            # The unused preinstalled Microsoft apt repo can answer 403 and fail `apt-get update`.
+            [ "$RUNNER_ENVIRONMENT" = github-hosted ] && sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*
             sudo flock /var/lock/auris-apt.lock sh -c 'apt-get update -qq && apt-get install -y libasound2-dev pkg-config libssl-dev'
           fi
           dpkg -s libasound2-dev:amd64 pkg-config libssl-dev:amd64 | grep ^Package
