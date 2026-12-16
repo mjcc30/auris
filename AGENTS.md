@@ -77,6 +77,10 @@ python3 tools/i18n-audit.py                             # every t("...") key mus
    0-100 UX/UI/DX score (formula + inputs in `docs/en/UXDX-SCORE.md`) and
    fails if it drops below `tools/uxdx-baseline.json`. After an accepted
    change, refresh with `python3 tools/uxdx_score.py --write`.
+8. UI issues show a screenshot of the problem (bug) or of the current view
+   (feature) when reproducible: add a scenario keyed by the issue number to
+   SCENARIOS in `ui/e2e/screenshots.mjs`; the PNG is published on the
+   `pr-screenshots` branch under `issue-<N>/`.
 
 ## Timon orchestration
 
