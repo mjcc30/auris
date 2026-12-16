@@ -1,6 +1,7 @@
 //! Types shared between all Auris components.
 
 pub mod error;
+mod fold;
 mod fs;
 pub mod lyrics;
 pub mod model;
@@ -10,6 +11,7 @@ pub mod settings;
 pub mod zip;
 
 pub use error::{AurisError, Result};
+pub use fold::fold;
 pub use fs::write_atomic;
 pub use model::*;
 pub use schedule::*;
