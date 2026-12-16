@@ -319,9 +319,10 @@ impl Drop for LiveStream {
 /// HTTP >= 400); body reading is handed off to a dedicated thread
 /// (no global request timeout, a live stream never ends).
 pub fn open_live(url: &str) -> Result<LiveStream> {
-    auris_core::check_fetch_url(url)?;
+    let url = auris_core::check_fetch_url(url)?;
     let client = reqwest::blocking::Client::builder()
         .connect_timeout(Duration::from_secs(15))
+        .redirect(crate::redirect_policy())
         .user_agent(concat!("auris/", env!("CARGO_PKG_VERSION")))
         .build()
         .map_err(|e| AurisError::Network(format!("client live: {e}")))?;
