@@ -1,11 +1,17 @@
 # HANDOFF.md — recovery after session loss
 
-## 2026-12-16 (v45) — #580 Qobuz `request_sig` en mode token
+## 2026-12-16 (v46) — #580 Qobuz `request_sig` en mode token
 
 - Cause mesurée : la formule MD5 était bonne, mais la clé était vide (et l'app id obsolète). La clé est la graine `initialization()` (Europe/Berlin) du bundle web, **pas** son `appSecret` (leurre). Elle est lue à l'exécution (`crates/auris-sources/src/qobuz/bundle.rs`), jamais commitée.
 - Oracle sans compte : `track/getFileUrl` sans token répond 401 si la signature est bonne, 400 `request_sig` sinon.
 - Avant/après (instances release isolées, Windows, faux token dans `oauth/<id>.json`, `POST /api/player/play` de `src://q/track/5966783`) : `origin/main` → HTTP 400 `request_sig` ; branche → signature acceptée avec la paire du bundle de production, puis « token de session rejeté » (attendu avec un faux token). Cartes projections : aucune.
 - Non vérifié : réponse 2xx et lecture réelle avec un vrai token, essai sur le Pi (un agent n'a ni le token ni l'accès au Pi : à faire par mjcc30), connexion user/password avec le nouvel app id.
+
+## 2026-12-16 (v45) — #597 écriture atomique de config.toml
+
+- `auris_core::write_atomic` (temporaire unique 0600 + fsync + rename, suit les liens symboliques), utilisé par `AppConfig::save` et la session OAuth. Restent : #598 (un config.toml déjà tronqué est toujours écrasé par les défauts), #599 (sinks sans verrou), et la restauration de sauvegarde écrit encore config.toml en place (`auris-web`).
+- Windows : si un processus tient config.toml ouvert sans `FILE_SHARE_DELETE`, la sauvegarde échoue (os error 5, WARN) et l'ancien fichier reste.
+- Piège worktrees : `target` partagé (junction) a servi un `auris-core` périmé à clippy ; utiliser un `CARGO_TARGET_DIR` propre.
 
 ## 2026-12-16 (v44) — Timon en service : #675, #678, #683 à #686 mergées, #687 en review, vault Timon
 

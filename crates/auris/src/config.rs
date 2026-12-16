@@ -150,7 +150,7 @@ impl AppConfig {
         std::fs::create_dir_all(&dir)?;
         let content =
             toml::to_string_pretty(self).map_err(|e| std::io::Error::other(e.to_string()))?;
-        std::fs::write(self.config_path(), content)
+        auris_core::write_atomic(&self.config_path(), content.as_bytes())
     }
 }
 
@@ -206,6 +206,28 @@ mod tests {
             &loaded.sources[0].kind,
             auris_core::SourceKind::Local { path } if path == "/mnt/nas"
         ));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn save_interrompu_garde_l_ancien_fichier_597() {
+        let dir = tmp("atomic");
+        let mut c = AppConfig {
+            data_dir: Some(dir.clone()),
+            ..Default::default()
+        };
+        c.save().unwrap();
+        // a hard link sees any in-place write: what an interrupted save would truncate
+        let old = dir.join("old.toml");
+        std::fs::hard_link(c.config_path(), &old).unwrap();
+        let before = std::fs::read(&old).unwrap();
+        c.port = 8080;
+        c.save().unwrap();
+        assert!(
+            std::fs::read(&old).unwrap() == before,
+            "old file rewritten in place"
+        );
+        assert_eq!(AppConfig::load(Some(dir.clone())).port, 8080);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
