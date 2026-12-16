@@ -40,9 +40,9 @@ mod tests {
     use tokio::sync::broadcast;
 
     use crate::decoder::{Chunk, ChunkData, OutputSpec};
-    use crate::eq::{EqBandParams, EqChain, EqConfig, EqProcessor};
+    use crate::eq::{EqBandParams, EqChain, EqConfig};
     use crate::karaoke::{KaraokeCfg, reduce_vocals};
-    use crate::output::{AudioOutput, make_ring, render_samples};
+    use crate::output::{AudioOutput, RenderState, make_ring, render_samples};
 
     const RATE: u32 = 44100;
     const FRAMES: usize = 256;
@@ -114,16 +114,16 @@ mod tests {
         })
         .unwrap();
         let mut data = vec![0.0f32; FRAMES * out_channels];
+        let mut state = RenderState::new();
         let (tx, _rx) = broadcast::channel(1);
         render_samples::<f32>(
             &mut data,
-            &mut None,
+            &mut state,
             &mut cons,
             &AtomicU64::new(1),
             channels,
             out_channels,
             &RwLock::new(eq_cfg(e)),
-            &mut EqProcessor::new(),
             RATE,
             &RwLock::new(karaoke_cfg(k)),
             GAIN,

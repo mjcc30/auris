@@ -51,9 +51,9 @@ impl StallWatchdog {
 mod tests {
     use super::*;
     use crate::decoder::{Chunk, ChunkData};
-    use crate::eq::{EqConfig, EqProcessor};
+    use crate::eq::EqConfig;
     use crate::karaoke::KaraokeCfg;
-    use crate::output::{Stash, make_ring, render_samples};
+    use crate::output::{RenderState, make_ring, render_samples};
     use auris_core::BrowserFrame;
     use ringbuf::traits::Producer;
     use std::sync::RwLock;
@@ -63,10 +63,9 @@ mod tests {
     #[test]
     fn check_playback_stall_previent_apres_15s_source_muette_607() {
         let (mut prod, mut cons) = make_ring(4);
-        let mut stash: Option<Stash> = None;
+        let mut state = RenderState::new();
         let generation = AtomicU64::new(1);
         let eq = RwLock::new(EqConfig::default());
-        let mut eq_proc = EqProcessor::new();
         let karaoke = RwLock::new(KaraokeCfg::default());
         let out_mode = AtomicU8::new(0);
         let (browser_tx, _rx) = broadcast::channel::<BrowserFrame>(4);
@@ -79,13 +78,12 @@ mod tests {
         // Underrun at t0 + 15s (boundary: not > 15s yet)
         let _ = render_samples(
             &mut buf,
-            &mut stash,
+            &mut state,
             &mut cons,
             &generation,
             2,
             2,
             &eq,
-            &mut eq_proc,
             44_100,
             &karaoke,
             1.0,
@@ -104,13 +102,12 @@ mod tests {
         // Second underrun at t0 + 15s + 100ms: triggers once
         let _ = render_samples(
             &mut buf,
-            &mut stash,
+            &mut state,
             &mut cons,
             &generation,
             2,
             2,
             &eq,
-            &mut eq_proc,
             44_100,
             &karaoke,
             1.0,
@@ -142,13 +139,12 @@ mod tests {
         .unwrap();
         let _ = render_samples(
             &mut buf,
-            &mut stash,
+            &mut state,
             &mut cons,
             &generation,
             2,
             2,
             &eq,
-            &mut eq_proc,
             44_100,
             &karaoke,
             1.0,

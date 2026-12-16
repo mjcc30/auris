@@ -10,9 +10,9 @@ use tokio::sync::broadcast;
 
 #[cfg(target_os = "windows")]
 use super::RenderParams;
-use super::{AudioOutput, Cons, Stash, compute_gain, render_samples};
+use super::{AudioOutput, Cons, RenderState, compute_gain, render_samples};
 use crate::decoder::OutputSpec;
-use crate::eq::{EqConfig, EqProcessor};
+use crate::eq::EqConfig;
 use crate::karaoke::KaraokeCfg;
 
 impl AudioOutput {
@@ -50,14 +50,13 @@ impl AudioOutput {
                 karaoke, &pipe,
             );
         }
-        if self.device.is_none() {
+        let Some(device) = self.device.as_ref() else {
             // No cpal device: "Play here" stream to the browser.
             return self.build_browser_stream(
                 spec, cons, volume, muted, frames_out, generation, max_volume, curve, vol_mode,
                 out_mode, browser_tx, eq, karaoke,
             );
-        }
-        let device = self.device.as_ref().unwrap();
+        };
 
         // EXCLUSIVE WASAPI mode (Windows): bit-perfect — the DAC receives the stream
         // natively (PCM or DoP at the carrier) without an intermediate audio engine.
@@ -201,11 +200,8 @@ impl AudioOutput {
                 let eq = eq.clone();
                 let karaoke = karaoke.clone();
                 let mut cons = cons;
-                // persistent stash between callback invocations: a chunk bigger
-                // than the cpal buffer is consumed over several calls.
-                let mut stash: Option<Stash> = None;
-                // Parametric EQ: the chain is rebuilt hot if the config changes.
-                let mut eq_proc = EqProcessor::new();
+                // Persistent audio-thread state: partial chunk stash + cached DSP configs.
+                let mut render_state = RenderState::new();
                 let stream = device
                     .build_output_stream::<$t, _, _>(
                         stream_config.clone(),
@@ -219,13 +215,12 @@ impl AudioOutput {
                             );
                             let _ = render_samples::<$t>(
                                 data,
-                                &mut stash,
+                                &mut render_state,
                                 &mut cons,
                                 &generation,
                                 src_channels,
                                 out_channels,
                                 &eq,
-                                &mut eq_proc,
                                 eq_rate,
                                 &karaoke,
                                 gain,
