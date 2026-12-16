@@ -213,8 +213,9 @@ curl -o track.flac 'localhost:3000/rest/stream.view?f=json&id=<track_id>'
 
 `TCP 0.0.0.0:6600` (config `mpd_port`, `0` = désactivé) — sous-ensemble du protocole
 MPD 0.24 pour clients tiers (Cantata, Mpdroid, MALP, mconnectHD…) : salutation
-`OK MPD 0.24.0`, une commande par ligne, réponse en paires `clé: valeur` terminée
-par `OK` (ou `ACK [code@0] {cmd} msg`). Commandes : `ping`, `close`, `commands`,
+`OK MPD 0.24.0`, une commande par ligne (64 Kio max par ligne, la connexion est fermée au-delà), réponse en paires `clé: valeur` terminée
+par `OK` (ou `ACK [code@0] {cmd} msg`). Lorsque `system.access_token` est configuré,
+chaque connexion TCP doit s'authentifier avec `password <token>` avant toute commande autre que `password` et `close` (`ACK [4@0]` sans authentification, `ACK [3@0]` si mot de passe invalide). Commandes : `password`, `ping`, `close`, `commands`,
 `notcommands`, `tagtypes`, `urlhandlers`, `status`, `currentsong`, `stats`,
 `play [pos]`, `playid`, `pause [0|1]`, `stop`, `next`, `previous`, `seek`, `seekid`,
 `seekcur` (`+5`/`-5` relatifs — Home Assistant / Music Assistant, #110), `setvol`,

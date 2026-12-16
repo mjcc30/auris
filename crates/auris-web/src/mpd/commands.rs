@@ -243,6 +243,7 @@ pub(super) async fn dispatch(
 }
 
 pub(super) const COMMANDS: &[&str] = &[
+    "password",
     "ping",
     "close",
     "commands",

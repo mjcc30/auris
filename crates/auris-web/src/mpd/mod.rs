@@ -16,12 +16,14 @@ mod commands;
 mod format;
 mod playback;
 
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
 
 use crate::AppState;
 
 const MPD_VERSION: &str = "0.24.0";
+/// Maximum bytes accepted for a single MPD command line (64 KiB).
+const MAX_LINE_BYTES: usize = 64 * 1024;
 
 /// Starts the MPD listening loop (blocks until process shutdown).
 pub async fn serve(state: AppState, port: u16) -> anyhow::Result<()> {
@@ -40,18 +42,40 @@ pub async fn serve(state: AppState, port: u16) -> anyhow::Result<()> {
 
 async fn handle_conn(sock: tokio::net::TcpStream, state: AppState) -> anyhow::Result<()> {
     let (rd, mut wr) = sock.into_split();
-    let mut lines = BufReader::new(rd).lines();
+    let mut reader = BufReader::new(rd);
+    let mut authenticated = false;
+    let mut buf = String::new();
     wr.write_all(format!("OK MPD {MPD_VERSION}\n").as_bytes())
         .await?;
-    while let Some(line) = lines.next_line().await? {
-        let line = line.trim_end().to_string();
+    loop {
+        buf.clear();
+        let n = (&mut reader)
+            .take((MAX_LINE_BYTES + 1) as u64)
+            .read_line(&mut buf)
+            .await?;
+        if n == 0 || n > MAX_LINE_BYTES {
+            break;
+        }
+        let line = buf.trim_end();
         if line.is_empty() {
             continue;
         }
-        let (cmd, args) = parse_command(&line);
+        let (cmd, args) = parse_command(line);
         let mut out = String::new();
-        let close = matches!(cmd.as_str(), "close");
-        match commands::dispatch(&state, &cmd, &args, &mut out).await {
+        let close = cmd == "close";
+        let res = match cmd.as_str() {
+            "password" => {
+                let r = check_password(&state, &args);
+                authenticated = r.is_ok();
+                r
+            }
+            "close" => Ok(()),
+            _ if !authenticated && crate::auth::configured_token(&state).is_some() => {
+                Err(format::err(4, "authentification requise"))
+            }
+            _ => commands::dispatch(&state, &cmd, &args, &mut out).await,
+        };
+        match res {
             Ok(()) => out.push_str("OK\n"),
             Err((code, msg)) => {
                 out.push_str(&format!("ACK [{code}@0] {{{cmd}}} {msg}\n"));
@@ -63,6 +87,15 @@ async fn handle_conn(sock: tokio::net::TcpStream, state: AppState) -> anyhow::Re
         }
     }
     Ok(())
+}
+
+fn check_password(state: &AppState, args: &[String]) -> format::CmdResult {
+    let given = format::arg(args, 0)?;
+    match crate::auth::configured_token(state) {
+        None => Ok(()),
+        Some(want) if crate::auth::constant_time_eq(given, &want) => Ok(()),
+        Some(_) => Err(format::err(3, "mot de passe incorrect")),
+    }
 }
 
 /// Splits an MPD command line into (command, args), handling
