@@ -10,11 +10,14 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use auris_core::{AurisError, BrowseEntry, Result, Source};
+use tokio::sync::Semaphore;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use crate::{SeekRead, SourceBackend};
 
 mod playlist;
+#[cfg(test)]
+mod tests;
 use playlist::fetch_text;
 pub use playlist::{is_playlist_url, parse_m3u};
 
@@ -42,6 +45,14 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(45);
 const READ_ATTEMPTS: u32 = 3;
 /// Per-attempt limit of a 1 MB ranged read, so the retries fit in `CALL_TIMEOUT`.
 const READ_ATTEMPT_TIMEOUT: Duration = Duration::from_secs(12);
+
+/// Requests a worker (one per source) has in flight at once; the next ones wait
+/// their turn, first come first served, within the caller's `CALL_TIMEOUT`.
+/// A file has at most one request at a time (`read` blocks), so this is about
+/// the files read at once: a listener needs 3 or 4 (current track and its tail,
+/// next one preloading). Keep it well above that, or a small read waits behind
+/// the 1 MB blocks again (#682).
+const MAX_IN_FLIGHT: usize = 16;
 
 /// Receives a job's reply with a timeout (see `smb::CALL_TIMEOUT`).
 fn recv_res<T>(rx: Receiver<Result<T>>) -> Result<T> {
@@ -144,17 +155,19 @@ fn run_worker(mut rx: UnboundedReceiver<Job>) {
             .build()
             .unwrap_or_else(|_| reqwest::Client::new());
         let urls = Urls::default();
+        let slots = Arc::new(Semaphore::new(MAX_IN_FLIGHT));
         let mut next_id: u64 = 1;
         // Each job is its own task, so a small read does not wait behind a
         // 1 MB block (#682). The queue must be async: a blocking `recv` on
         // this current_thread runtime would never let the tasks progress.
         while let Some(job) = rx.recv().await {
-            let (client, urls) = (client.clone(), urls.clone());
+            let (client, urls, slots) = (client.clone(), urls.clone(), slots.clone());
             match job {
                 Job::Open { url, tx } => {
                     let id = next_id;
                     next_id += 1;
                     tokio::spawn(async move {
+                        let _slot = slots.acquire().await; // never closed
                         let res = probe(&client, &url).await.map(|(size, resolved)| {
                             let entry = Target {
                                 origin: url,
@@ -174,6 +187,7 @@ fn run_worker(mut rx: UnboundedReceiver<Job>) {
                 } => {
                     let target = lock(&urls).get(&handle).cloned();
                     tokio::spawn(async move {
+                        let _slot = slots.acquire().await;
                         let res = match target {
                             Some(t) => read_range(&client, &t, offset, len).await,
                             None => Err(AurisError::Network("handle http inconnu".into())),

@@ -6,20 +6,40 @@ use std::io::{Read, Seek, SeekFrom};
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use auris_core::{Source, SourceKind};
+use auris_core::{AurisError, Source, SourceKind};
 use auris_sources::http::HttpSource;
+use tokio::sync::Semaphore;
+use tokio::task::JoinHandle;
 
 const SIZE: usize = 3 * 1024 * 1024;
 
-#[derive(Default)]
+/// Fail-safe only, so a broken worker fails instead of hanging. Shorter than the
+/// 12 s per-attempt timeout, which would otherwise unblock a serial worker.
+const GIVE_UP: Duration = Duration::from_secs(10);
+
 struct Server {
-    /// Delay before answering a 1 MB range.
-    big_delay: Duration,
+    /// When set, 1 MB ranges are not answered before `release` has permits.
+    hold_big: bool,
+    /// One permit per held 1 MB request received.
+    received: Semaphore,
+    release: Semaphore,
     redirects: AtomicUsize,
     /// Targets `/cdn/<n>` with `n <= dead` answer 403 (expired CDN URL).
     dead: AtomicUsize,
+}
+
+impl Server {
+    fn new(hold_big: bool) -> Arc<Server> {
+        Arc::new(Server {
+            hold_big,
+            received: Semaphore::new(0),
+            release: Semaphore::new(0),
+            redirects: AtomicUsize::new(0),
+            dead: AtomicUsize::new(0),
+        })
+    }
 }
 
 /// `/origin` redirects to `/cdn/<n>` (a new `n` each time); any other path
@@ -65,8 +85,9 @@ async fn spawn_server(server: Arc<Server>) -> SocketAddr {
                     })
                     .unwrap_or((0, SIZE - 1));
                 let part = &data[start..=end];
-                if part.len() >= 1024 * 1024 {
-                    tokio::time::sleep(server.big_delay).await;
+                if server.hold_big && part.len() >= 1024 * 1024 {
+                    server.received.add_permits(1);
+                    let _ = server.release.acquire().await;
                 }
                 let head = format!(
                     "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {start}-{end}/{SIZE}\r\nConnection: close\r\n\r\n",
@@ -90,36 +111,86 @@ fn http() -> HttpSource {
     .unwrap()
 }
 
-#[tokio::test(flavor = "multi_thread")] // open_url and read are blocking (dedicated worker)
-async fn a_slow_block_does_not_delay_a_concurrent_small_read() {
-    let server = Arc::new(Server {
-        big_delay: Duration::from_secs(2),
-        ..Server::default()
-    });
-    let url = format!("http://{}/file", spawn_server(server).await);
-
-    let elapsed = tokio::task::spawn_blocking(move || {
-        let http = http();
-        let mut download = http.open_url(&url).unwrap();
-        let mut tail = http.open_url(&url).unwrap();
-        let big = std::thread::spawn(move || download.read(&mut [0u8; 16]).unwrap());
-        std::thread::sleep(Duration::from_millis(200)); // the big job is in flight
-        let start = Instant::now();
-        tail.seek(SeekFrom::End(-160)).unwrap();
-        tail.read_exact(&mut [0u8; 160]).unwrap();
-        let elapsed = start.elapsed();
-        big.join().unwrap();
-        elapsed
+/// Opens `count` files, then starts one 1 MB read on each.
+async fn start_big_reads(
+    http: &Arc<HttpSource>,
+    url: &str,
+    count: usize,
+) -> Vec<JoinHandle<std::io::Result<usize>>> {
+    let (http, url) = (http.clone(), url.to_string());
+    let files = tokio::task::spawn_blocking(move || {
+        (0..count)
+            .map(|_| http.open_url(&url).unwrap())
+            .collect::<Vec<_>>()
     })
     .await
     .unwrap();
+    files
+        .into_iter()
+        .map(|mut f| tokio::task::spawn_blocking(move || f.read(&mut [0u8; 16])))
+        .collect()
+}
 
-    assert!(elapsed < Duration::from_millis(500), "{elapsed:?}");
+/// Waits until the server holds `count` more 1 MB requests.
+async fn held(server: &Server, count: u32) {
+    tokio::time::timeout(GIVE_UP, server.received.acquire_many(count))
+        .await
+        .expect("the 1 MB requests reach the server")
+        .unwrap()
+        .forget();
+}
+
+#[tokio::test(flavor = "multi_thread")] // open_url and read are blocking (dedicated worker)
+async fn a_held_block_does_not_delay_a_concurrent_small_read() {
+    let server = Server::new(true);
+    let url = format!("http://{}/file", spawn_server(server.clone()).await);
+    let http = Arc::new(http());
+
+    let big = start_big_reads(&http, &url, 1).await;
+    held(&server, 1).await;
+
+    let small = tokio::task::spawn_blocking(move || {
+        let mut tail = http.open_url(&url)?;
+        tail.seek(SeekFrom::End(-160))?;
+        tail.read_exact(&mut [0u8; 160])
+            .map_err(|e| AurisError::other(e.to_string()))
+    });
+    let small = tokio::time::timeout(GIVE_UP, small).await;
+    let big_still_held = !big[0].is_finished();
+    server.release.add_permits(1);
+
+    small
+        .expect("the small read waits behind the held block")
+        .unwrap()
+        .unwrap();
+    assert!(big_still_held);
+}
+
+/// The worker's limit (`MAX_IN_FLIGHT` in `http.rs`): one more read waits.
+#[tokio::test(flavor = "multi_thread")]
+async fn requests_beyond_the_limit_wait_for_a_free_slot() {
+    const LIMIT: usize = 16;
+    let server = Server::new(true);
+    let url = format!("http://{}/file", spawn_server(server.clone()).await);
+    let http = Arc::new(http());
+
+    let reads = start_big_reads(&http, &url, LIMIT + 1).await;
+    held(&server, LIMIT as u32).await;
+    // Proving an absence takes a wait: an unbounded worker sends it at once.
+    let extra = tokio::time::timeout(Duration::from_millis(500), server.received.acquire()).await;
+    let one_too_many = extra.is_ok();
+    drop(extra);
+    server.release.add_permits(1);
+
+    assert!(!one_too_many, "more than {LIMIT} requests in flight");
+    for read in reads {
+        assert_eq!(read.await.unwrap().unwrap(), 16, "waits, then succeeds");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_redirect_is_followed_once_and_again_when_the_target_dies() {
-    let server = Arc::new(Server::default());
+    let server = Server::new(false);
     let url = format!("http://{}/origin", spawn_server(server.clone()).await);
 
     tokio::task::spawn_blocking(move || {
