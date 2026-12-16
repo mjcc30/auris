@@ -40,7 +40,8 @@ pub(crate) enum Stash {
 /// Fills `data` (size = frames * output channels) from the ring of
 /// chunks: f32/DoP -> T conversion, parametric EQ, gain, channel
 /// adaptation, "Play here" forward to the browser. Returns the number of
-/// frames written (underrun -> silence, but `data` is always filled).
+/// decoded frames written (`data` is always filled with silence on underrun,
+/// without counting silence as played).
 /// Shared between the cpal callback (shared mode) and the exclusive WASAPI worker.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_samples<T: WriteOut>(
@@ -76,12 +77,11 @@ pub(crate) fn render_samples<T: WriteOut>(
                 }
                 Some(_) => continue, // generation perimee (seek)
                 None => {
-                    // underrun: silence
+                    // underrun: fill with silence without counting frames as played
                     while i < data.len() {
                         data[i] = T::zero();
                         i += 1;
                     }
-                    frames_written += (data.len() / out_channels.max(1)) as u64;
                 }
             }
         }
@@ -282,8 +282,94 @@ pub fn compute_gain(volume: u8, max_volume: u8, curve: u8, vol_mode: u8, muted: 
 
 #[cfg(test)]
 mod tests {
-    use super::{WriteOut, compute_gain};
+    use super::super::make_ring;
+    use super::{Stash, WriteOut, compute_gain, render_samples};
+    use crate::decoder::{Chunk, ChunkData};
+    use crate::eq::{EqConfig, EqProcessor};
+    use crate::karaoke::KaraokeCfg;
+    use auris_core::BrowserFrame;
     use cpal::I24;
+    use ringbuf::traits::Producer;
+    use std::sync::RwLock;
+    use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
+    use tokio::sync::broadcast;
+
+    #[test]
+    fn render_samples_anneau_vide_ajoute_zero_trame_607() {
+        let (_prod, mut cons) = make_ring(4);
+        let mut stash: Option<Stash> = None;
+        let generation = AtomicU64::new(1);
+        let eq = RwLock::new(EqConfig::default());
+        let mut eq_proc = EqProcessor::new();
+        let karaoke = RwLock::new(KaraokeCfg::default());
+        let out_mode = AtomicU8::new(0);
+        let (browser_tx, _rx) = broadcast::channel::<BrowserFrame>(4);
+        let frames_out = AtomicU64::new(0);
+        let mut data = vec![99.0f32; 8]; // 4 stereo frames
+
+        let written = render_samples(
+            &mut data,
+            &mut stash,
+            &mut cons,
+            &generation,
+            2,
+            2,
+            &eq,
+            &mut eq_proc,
+            44_100,
+            &karaoke,
+            1.0,
+            false,
+            &out_mode,
+            &browser_tx,
+            &frames_out,
+        );
+        assert_eq!(written, 0);
+        assert_eq!(frames_out.load(Ordering::Relaxed), 0);
+        assert!(data.iter().all(|&s| s == 0.0));
+    }
+
+    #[test]
+    fn render_samples_underrun_partiel_compte_seulement_trames_reelles_607() {
+        let (mut prod, mut cons) = make_ring(4);
+        prod.try_push(Chunk {
+            generation: 1,
+            data: ChunkData::F32(vec![0.5, -0.5, 0.25, -0.25]), // 2 stereo frames
+        })
+        .unwrap();
+        let mut stash: Option<Stash> = None;
+        let generation = AtomicU64::new(1);
+        let eq = RwLock::new(EqConfig::default());
+        let mut eq_proc = EqProcessor::new();
+        let karaoke = RwLock::new(KaraokeCfg::default());
+        let out_mode = AtomicU8::new(0);
+        let (browser_tx, _rx) = broadcast::channel::<BrowserFrame>(4);
+        let frames_out = AtomicU64::new(0);
+        let mut data = vec![99.0f32; 8]; // 4 stereo frames
+
+        let written = render_samples(
+            &mut data,
+            &mut stash,
+            &mut cons,
+            &generation,
+            2,
+            2,
+            &eq,
+            &mut eq_proc,
+            44_100,
+            &karaoke,
+            1.0,
+            false,
+            &out_mode,
+            &browser_tx,
+            &frames_out,
+        );
+        assert_eq!(written, 2);
+        assert_eq!(frames_out.load(Ordering::Relaxed), 2);
+        assert!((data[0] - 0.5).abs() < 1e-6);
+        assert!((data[3] + 0.25).abs() < 1e-6);
+        assert!(data[4..].iter().all(|&s| s == 0.0));
+    }
 
     #[test]
     fn logiciel_log_par_defaut() {
