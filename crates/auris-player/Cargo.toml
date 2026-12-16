@@ -13,17 +13,12 @@ symphonia.workspace = true
 symphonia-codec-wavpack.workspace = true
 cpal.workspace = true
 ringbuf.workspace = true
-bytemuck.workspace = true
 tokio.workspace = true
 tokio-tungstenite.workspace = true
 futures-util.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
-thiserror.workspace = true
-chrono.workspace = true
-bytes = "1"
-async-trait = "0.1"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows = { version = "0.62", features = [
