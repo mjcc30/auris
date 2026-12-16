@@ -1,7 +1,7 @@
 //! Caseless, accent-insensitive folding for search (#629).
 
 /// Search key of a string: lowercase, diacritics removed, so that
-/// "beyonce" equals "Beyoncé". Folds both precomposed (NFC) and decomposed
+/// "beyonce" matches its accented spelling. Folds both precomposed (NFC) and decomposed
 /// (NFD) input. Applied at query time only: nothing folded is stored.
 pub fn fold(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
