@@ -130,9 +130,12 @@ impl AppConfig {
         })
     }
 
-    /// Read-modify-write of `<data_dir>/config.toml`, for the persistence sinks.
+    /// Read-modify-write of `<data_dir>/config.toml`, serialized across all
+    /// persistence sinks via a shared mutex (#599).
     /// Nothing is written when the file cannot be read.
     pub fn update(data_dir: &Path, change: impl FnOnce(&mut Self)) -> anyhow::Result<()> {
+        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut cfg = Self::load(Some(data_dir.to_path_buf()))?;
         change(&mut cfg);
         // not `save()`: the file's own `data_dir` must not redirect the write
@@ -328,6 +331,103 @@ mod tests {
         assert_eq!(c.audio_device.as_deref(), Some("chosen"));
         c.set_output(None, local, None);
         assert_eq!(c.audio_device, None);
+    }
+
+    #[test]
+    fn mises_a_jour_concurrentes_aucune_perdue_599() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::{Arc, mpsc};
+        use std::time::Duration;
+
+        let dir = tmp("concurrent");
+        std::fs::create_dir_all(&dir).unwrap();
+        AppConfig::update(&dir, |_| {}).unwrap();
+
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (proceed_tx, proceed_rx) = mpsc::channel();
+        let (t2_done_tx, t2_done_rx) = mpsc::channel();
+        let t2_started = Arc::new(AtomicBool::new(false));
+
+        let d1 = dir.clone();
+        let h1 = std::thread::spawn(move || {
+            AppConfig::update(&d1, |c| {
+                entered_tx.send(()).unwrap();
+                proceed_rx.recv().unwrap();
+                c.volume = 42;
+            })
+            .unwrap();
+        });
+
+        entered_rx.recv().unwrap();
+
+        let d2 = dir.clone();
+        let started2 = t2_started.clone();
+        let h2 = std::thread::spawn(move || {
+            started2.store(true, Ordering::SeqCst);
+            AppConfig::update(&d2, |c| {
+                c.port = 9999;
+                t2_done_tx.send(()).unwrap();
+            })
+            .unwrap();
+        });
+
+        while !t2_started.load(Ordering::SeqCst) {
+            std::thread::yield_now();
+        }
+        std::thread::sleep(Duration::from_millis(30));
+        assert!(
+            t2_done_rx.try_recv().is_err(),
+            "second concurrent update must wait for the first to finish saving"
+        );
+        proceed_tx.send(()).unwrap();
+
+        h1.join().unwrap();
+        h2.join().unwrap();
+
+        let loaded = AppConfig::load(Some(dir.clone())).unwrap();
+        assert_eq!(loaded.volume, 42);
+        assert_eq!(loaded.port, 9999);
+
+        // Simulate all four persistence sinks racing concurrently on the same config.toml.
+        let s1 = std::thread::spawn({
+            let d = dir.clone();
+            move || {
+                AppConfig::update(&d, |c| {
+                    c.sources.push(Source::new_local("s1", "/tmp/s1"));
+                })
+                .unwrap();
+            }
+        });
+        let s2 = std::thread::spawn({
+            let d = dir.clone();
+            move || {
+                AppConfig::update(&d, |c| c.settings.system.device_name = "Salon".into()).unwrap();
+            }
+        });
+        let s3 = std::thread::spawn({
+            let d = dir.clone();
+            move || {
+                AppConfig::update(&d, |c| {
+                    c.set_output(Some("DAC".into()), OutputMode::Local, None);
+                })
+                .unwrap();
+            }
+        });
+        let s4 = std::thread::spawn({
+            let d = dir.clone();
+            move || {
+                AppConfig::update(&d, |c| c.audio_exclusive = false).unwrap();
+            }
+        });
+        for h in [s1, s2, s3, s4] {
+            h.join().unwrap();
+        }
+        let final_cfg = AppConfig::load(Some(dir.clone())).unwrap();
+        assert_eq!(final_cfg.sources.len(), 1);
+        assert_eq!(final_cfg.settings.system.device_name, "Salon");
+        assert_eq!(final_cfg.audio_device.as_deref(), Some("DAC"));
+        assert!(!final_cfg.audio_exclusive);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
