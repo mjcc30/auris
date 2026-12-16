@@ -1,5 +1,11 @@
 # HANDOFF.md — recovery after session loss
 
+## 2026-12-16 (v44) — #597 écriture atomique de config.toml
+
+- `auris_core::write_atomic` (temporaire unique 0600 + fsync + rename, suit les liens symboliques), utilisé par `AppConfig::save` et la session OAuth. Restent : #598 (un config.toml déjà tronqué est toujours écrasé par les défauts), #599 (sinks sans verrou), et la restauration de sauvegarde écrit encore config.toml en place (`auris-web`).
+- Windows : si un processus tient config.toml ouvert sans `FILE_SHARE_DELETE`, la sauvegarde échoue (os error 5, WARN) et l'ancien fichier reste.
+- Piège worktrees : `target` partagé (junction) a servi un `auris-core` périmé à clippy ; utiliser un `CARGO_TARGET_DIR` propre.
+
 ## 2026-12-15 (v43) — préparation de l'orchestration Timon (branche `docs/timon-orchestration`)
 
 - **Timon** (ai-timon/timon 0.1.16, AGPL) retenu pour piloter Claude Code, Copilot CLI, Mistral Vibe (ACP) et Antigravity (`agy`, Google AI Pro) sur abonnements uniquement, avec bascule de quota. Doc complète lue ; guide Auris : `docs/en/TIMON.md` (nav mkdocs).
