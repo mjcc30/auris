@@ -17,6 +17,10 @@ name: Mutation testing
 #   one leg per MUTANTS_PER_LEG mutants instead of the full shard count. Every
 #   leg pays a build plus a baseline test run, so 16 legs for 15 mutants left
 #   the 4 self-hosted runners queued for hours.
+# - Runners: the first SELF_HOSTED_LEGS leg(s) of a run go to the self-hosted
+#   `auris-pc` pool (warm cache), the others to GitHub-hosted ubuntu-latest
+#   (free for a public repo, up to 20 jobs at once), so open PRs never queue
+#   behind each other on the 4 local runners.
 #
 # Config: .cargo/mutants.toml (examine/exclude globs, skip_calls, timeouts).
 # cargo-mutants exits 0 even when mutants survive, so the ratchet script is
@@ -99,6 +103,8 @@ jobs:
         env:
           # ~15 s per mutant with -j 2 on auris-pc (measured on #700): ~20 min a leg
           MUTANTS_PER_LEG: "80"
+          # legs sent to auris-pc per run; the rest overflow to ubuntu-latest
+          SELF_HOSTED_LEGS: "1"
           # listing only reads cargo metadata: skip installing the pinned
           # toolchain of rust-toolchain.toml just for that
           RUSTUP_TOOLCHAIN: stable
@@ -161,6 +167,7 @@ jobs:
             fi
             MATRIX="["
             FIRST=1
+            IDX=0
             for c in $CRATES; do
               N=$(shards_for "$c")
               if [ "${{ github.event_name }}" = "pull_request" ]; then
@@ -178,7 +185,13 @@ jobs:
               # cargo-mutants 27: shard k/n is 0-based (k < n) -> shards 0..N-1
               for s in $(seq 0 $((N - 1))); do
                 if [ "$FIRST" -eq 0 ]; then MATRIX="$MATRIX,"; fi
-                MATRIX="$MATRIX{\"crate\":\"$c\",\"shard\":$s,\"shards\":$N}"
+                if [ "$IDX" -lt "$SELF_HOSTED_LEGS" ]; then
+                  RUNNER='["self-hosted","linux","x64","auris-pc"]'
+                else
+                  RUNNER='"ubuntu-latest"'
+                fi
+                IDX=$((IDX + 1))
+                MATRIX="$MATRIX{\"crate\":\"$c\",\"shard\":$s,\"shards\":$N,\"runner\":$RUNNER}"
                 FIRST=0
               done
             done
@@ -198,20 +211,27 @@ jobs:
     name: cargo-mutants (${{ matrix.crate }} ${{ matrix.shard }}/${{ matrix.shards }})
     needs: scope
     # #163 : legs mutants sur le pool self-hosted `auris-pc` (PC de dev, plus
-    # rapide et 0 minute GitHub). Garde-fou : jamais de PR fork sur un runner
-    # self-hosted non ephemeral (code arbitraire + environnement).
+    # rapide et 0 minute GitHub), le surplus sur ubuntu-latest (matrix.runner,
+    # #708). Garde-fou : jamais de PR fork sur un runner self-hosted non
+    # ephemeral (code arbitraire + environnement).
     if: needs.scope.outputs.skip != 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork == false)
     strategy:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.scope.outputs.matrix) }}
-    runs-on: [self-hosted, linux, x64, auris-pc]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 300
     steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
       - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      # GitHub-hosted legs: prebuilt cargo-mutants (the flock step below then
+      # finds 27.1.0 and skips the `cargo install` from source)
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2
+        if: matrix.runner == 'ubuntu-latest'
+        with:
+          tool: cargo-mutants@27.1.0
       # #544: TMPDIR sur disque AVANT rustup/cargo install — `cargo install`
       # construit dans $TMPDIR/cargo-installXXX et /tmp de WSL est un tmpfs de
       # 23 Go saturé quand 4 legs installent en parallèle ("failed to compile
