@@ -217,9 +217,10 @@ fn try_record_stream(
     stop: &AtomicBool,
     shared: &Arc<Mutex<Shared>>,
 ) -> Result<(), AurisError> {
-    auris_core::check_fetch_url(url)?;
+    let url = auris_core::check_fetch_url(url)?;
     let client = reqwest::blocking::Client::builder()
         .connect_timeout(Duration::from_secs(15))
+        .redirect(auris_sources::redirect_policy())
         // no global read timeout (a live stream never ends);
         // the TCP keepalive drops a dead stream without RST, and the flag
         // `stop` is re-read between two blocks -> effective stop at the next block
