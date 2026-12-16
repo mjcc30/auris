@@ -6,7 +6,8 @@ use auris_core::{AudioFormat, AurisError, Result};
 use md5::{Digest, Md5};
 use serde_json::Value;
 
-use super::{get_f64, get_str, get_u64};
+use super::bundle::fetch_signing_pair;
+use super::{DEFAULT_API_BASE, get_f64, get_str, get_u64};
 
 /// Qobuz format requested according to the quality setting.
 pub(super) fn format_id_for(quality: &str) -> u32 {
@@ -40,6 +41,9 @@ pub(super) struct QobuzClient {
     /// no user/password login is possible, so a rejected token is a hard
     /// error (the user must paste a fresh token), not a re-login.
     pub(super) preset_token: bool,
+    /// Web player `(app_id, signing key)`, fetched when the source has no
+    /// app_secret (#580). Kept until a stream URL request fails.
+    pub(super) web_pair: std::sync::Arc<Mutex<Option<(String, String)>>>,
 }
 
 impl QobuzClient {
@@ -60,6 +64,7 @@ impl QobuzClient {
             format_id: format_id_for(quality),
             session: std::sync::Arc::new(Mutex::new(None)),
             preset_token: false,
+            web_pair: Default::default(),
         }
     }
 
@@ -91,6 +96,7 @@ impl QobuzClient {
                 },
             )),
             preset_token: true,
+            web_pair: Default::default(),
         }
     }
 
@@ -231,14 +237,39 @@ impl QobuzClient {
         )))
     }
 
+    /// Client and key that sign stream URL requests: the source's own
+    /// app_id/app_secret, else the public web player pair (#580).
+    fn signer(&self) -> Result<(QobuzClient, String)> {
+        let mut signer = self.clone();
+        if !self.app_secret.is_empty() {
+            return Ok((signer, self.app_secret.clone()));
+        }
+        let mut pair = self.web_pair.lock().unwrap();
+        if pair.is_none() {
+            // A custom api_base (proxy, tests) serves the player pages too.
+            let web_base = if self.api_base == DEFAULT_API_BASE {
+                "https://play.qobuz.com"
+            } else {
+                &self.api_base
+            };
+            *pair = Some(fetch_signing_pair(&self.http(), web_base)?);
+        }
+        let (app_id, key) = pair.clone().unwrap_or_default();
+        signer.app_id = app_id;
+        Ok((signer, key))
+    }
+
     /// Signed stream URL of a track (temporary, resolved at playback time).
     pub(super) fn track_url(&self, track_id: &str) -> Result<(String, Option<AudioFormat>)> {
+        // Fail on "not connected" before downloading the web player bundle.
+        self.ensure_session()?;
+        let (signer, key) = self.signer()?;
         let ts = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs())
             .unwrap_or(0);
-        let sig = file_url_sig(&self.app_secret, self.format_id, track_id, ts);
-        let body = self.get(
+        let sig = file_url_sig(&key, self.format_id, track_id, ts);
+        let body = signer.get(
             "/track/getFileUrl",
             &[
                 ("track_id", track_id.to_string()),
@@ -247,7 +278,12 @@ impl QobuzClient {
                 ("request_ts", ts.to_string()),
                 ("request_sig", sig),
             ],
-        )?;
+        );
+        if body.is_err() {
+            // The player may have rotated its key: read it again next time.
+            *self.web_pair.lock().unwrap() = None;
+        }
+        let body = body?;
         let url = get_str(&body, "url")
             .ok_or_else(|| AurisError::other("qobuz getFileUrl: url absente"))?;
         let format = match (get_f64(&body, "sampling_rate"), get_f64(&body, "bit_depth")) {
@@ -264,6 +300,8 @@ impl QobuzClient {
 
 #[cfg(test)]
 mod tests {
+    use super::super::bundle::tests::BUNDLE_JS;
+    use super::super::tests::mock_qobuz_server;
     use super::*;
 
     #[test]
@@ -280,5 +318,47 @@ mod tests {
         assert_eq!(sig.len(), 32);
         assert_eq!(sig, file_url_sig("xx", 27, "12345", 1700000000));
         assert_ne!(sig, file_url_sig("xx", 6, "12345", 1700000000));
+    }
+
+    #[test]
+    fn file_url_sig_known_vector() {
+        // Computed independently (Python hashlib) with a dummy key.
+        let key = "0123456789abcdef".repeat(2);
+        assert_eq!(
+            file_url_sig(&key, 27, "5966783", 1700000000),
+            "f24f815e9cb1dc86caa8086ffa6b35c8"
+        );
+    }
+
+    const PAGE: &str = r#"<script src="/resources/1.0.0-a001/bundle.js"></script>"#;
+
+    #[test]
+    fn token_mode_without_secret_signs_with_the_web_player_pair_580() {
+        let (base, h) = mock_qobuz_server(vec![
+            ("/login", PAGE),
+            ("/resources/1.0.0-a001/bundle.js", BUNDLE_JS),
+        ]);
+        let client = QobuzClient::with_token(&base, "old", "", "", "hires");
+        // Fetched once, then cached (the mock serves each route a single time).
+        for _ in 0..2 {
+            let (signer, key) = client.signer().unwrap();
+            assert_eq!(signer.app_id, "111222333");
+            assert_eq!(key, "0123456789abcdef".repeat(2));
+        }
+        h.join().unwrap();
+    }
+
+    #[test]
+    fn source_secret_override_is_used_as_is() {
+        let client = QobuzClient::with_token("http://localhost", "1", "xx", "", "hires");
+        let (signer, key) = client.signer().unwrap();
+        assert_eq!((signer.app_id.as_str(), key.as_str()), ("1", "xx"));
+    }
+
+    #[test]
+    fn track_url_without_token_says_not_connected() {
+        let client = QobuzClient::with_token("http://127.0.0.1:1", "1", "", "", "hires");
+        let err = client.track_url("1").unwrap_err().to_string();
+        assert!(err.contains("non connecté"), "{err}");
     }
 }

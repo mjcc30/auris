@@ -1,5 +1,11 @@
 # HANDOFF.md — recovery after session loss
 
+## 2026-12-16 (v45) — #580 Qobuz `request_sig` en mode token
+
+- Cause mesurée : la formule MD5 était bonne, mais la clé était vide (et l'app id obsolète). La clé est la graine `initialization()` (Europe/Berlin) du bundle web, **pas** son `appSecret` (leurre). Elle est lue à l'exécution (`crates/auris-sources/src/qobuz/bundle.rs`), jamais commitée.
+- Oracle sans compte : `track/getFileUrl` sans token répond 401 si la signature est bonne, 400 `request_sig` sinon.
+- Non vérifié : lecture avec un vrai token (à faire sur le Pi), connexion user/password avec le nouvel app id.
+
 ## 2026-12-16 (v44) — Timon en service : #675, #678, #683 à #686 mergées, #687 en review, vault Timon
 
 - **Mergées** : #675 (#663, lecture anticipée HTTP gardée + 3 tentatives par lecture), #678 (#601, le réveil ne sonne que dans sa minute), #683 (#679, règles de dépendances entre crates appliquées en CI : `.github/projections/auris-cargo-workspace/rules.yaml` + `rules.test.yaml`), #684 (#680, skills `.agents/skills/auris-verify` et `auris-projections` + sonde `tools/probe-stream.mjs`), #685 (action projections épinglée par SHA : `tests outils` échouait sur toute PR touchant `tools/`), #686 (#681, `python tools/check.py` : vérifications des zones changées puis `projections check` ; test docker passé à bash par stdin pour Windows).

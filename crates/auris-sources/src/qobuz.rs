@@ -2,15 +2,17 @@
 //!
 //! Authentification : `POST {base}/user/login` (app_id + user + password)
 //! returns a `user_auth_token`; the following calls send the headers
-//! `X-App-Id`, `X-App-Secret`, `X-User-Auth-Token`. The app_id/app_secret are
-//! those of the public web player and can be overridden in the source.
+//! `X-App-Id`, `X-App-Secret`, `X-User-Auth-Token`. The app_id is the public
+//! web player's one; app_id/app_secret can be overridden in the source.
 //!
 //! Playback: signed (md5) `GET {base}/track/getFileUrl` returns a temporary
 //! HTTP URL — playback then goes through the usual seekable HTTP reader
 //! (`HttpSource::open_url`). Tracks are addressed by the URI
 //! `src://<id>/track/<track_id>` resolved at playback time (token refreshed if
-//! necessary).
+//! necessary). Without an app_secret override, the signing key is read from the
+//! web player (`qobuz/bundle.rs`, #580).
 
+mod bundle;
 mod client;
 
 use async_trait::async_trait;
@@ -22,7 +24,7 @@ use client::QobuzClient;
 
 pub const DEFAULT_API_BASE: &str = "https://www.qobuz.com/api.json/0.2";
 /// public app_id of the Qobuz web player (overridable in the source).
-pub const DEFAULT_APP_ID: &str = "950096963";
+pub const DEFAULT_APP_ID: &str = "798273057";
 
 fn get_str(v: &Value, key: &str) -> Option<String> {
     v.get(key).and_then(|x| {
@@ -1033,6 +1035,7 @@ mod tests {
             format_id: format_id_for("hires"),
             session: std::sync::Arc::new(std::sync::Mutex::new(None)),
             preset_token: false,
+            web_pair: Default::default(),
         }
     }
 
@@ -1293,7 +1296,7 @@ mod tests {
     }
 
     /// Minimal sequential HTTP mock: answers one request per route, in order.
-    fn mock_qobuz_server(
+    pub(super) fn mock_qobuz_server(
         routes: Vec<(&'static str, &'static str)>,
     ) -> (String, std::thread::JoinHandle<()>) {
         use std::io::{Read, Write};
