@@ -4,7 +4,8 @@
 
 - Cause mesurée : la formule MD5 était bonne, mais la clé était vide (et l'app id obsolète). La clé est la graine `initialization()` (Europe/Berlin) du bundle web, **pas** son `appSecret` (leurre). Elle est lue à l'exécution (`crates/auris-sources/src/qobuz/bundle.rs`), jamais commitée.
 - Oracle sans compte : `track/getFileUrl` sans token répond 401 si la signature est bonne, 400 `request_sig` sinon.
-- Non vérifié : lecture avec un vrai token (à faire sur le Pi), connexion user/password avec le nouvel app id.
+- Avant/après (instances release isolées, Windows, faux token dans `oauth/<id>.json`, `POST /api/player/play` de `src://q/track/5966783`) : `origin/main` → HTTP 400 `request_sig` ; branche → signature acceptée avec la paire du bundle de production, puis « token de session rejeté » (attendu avec un faux token). Cartes projections : aucune.
+- Non vérifié : réponse 2xx et lecture réelle avec un vrai token, essai sur le Pi (un agent n'a ni le token ni l'accès au Pi : à faire par mjcc30), connexion user/password avec le nouvel app id.
 
 ## 2026-12-16 (v44) — Timon en service : #675, #678, #683 à #686 mergées, #687 en review, vault Timon
 
