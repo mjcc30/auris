@@ -1,7 +1,7 @@
 //! Windows WASAPI exclusive render worker loop.
 
-use super::DeviceFormat;
 use super::win::{Cmd, Send, is_device_invalidated, recover_endpoint, unwrap};
+use super::{DeviceFormat, PeriodBuffers};
 use crate::output::{Cons, RenderParams, RenderState, WriteOut, compute_gain, render_samples};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
@@ -53,6 +53,8 @@ pub(super) fn start_worker<T: WriteOut>(
             let mut period_hns = period_hns;
             let forward_browser = !dop;
             let mut render_state = RenderState::new();
+            let mut period_bufs =
+                PeriodBuffers::<T>::with_capacity(buf_frames as usize, out_ch, frame_bytes);
             let mut paused = false;
             // In polling mode we push at most ~1 period per iteration;
             // below a threshold we sleep a quarter of a period.
@@ -87,6 +89,7 @@ pub(super) fn start_worker<T: WriteOut>(
                         &mut period_frames,
                         &mut nap,
                     ) {
+                        period_bufs.ensure_capacity(buf_frames as usize, out_ch, frame_bytes);
                         continue;
                     }
                     dead.store(true, Ordering::Relaxed);
@@ -163,7 +166,7 @@ pub(super) fn start_worker<T: WriteOut>(
                     }
                     continue;
                 }
-                let mut buf = vec![T::zero(); n * out_ch];
+                let buf = period_bufs.samples_mut(n, out_ch);
                 let gain = compute_gain(
                     params.volume.load(Ordering::Relaxed),
                     params.max_volume.load(Ordering::Relaxed),
@@ -172,7 +175,7 @@ pub(super) fn start_worker<T: WriteOut>(
                     params.muted.load(Ordering::Relaxed),
                 );
                 let _ = render_samples::<T>(
-                    &mut buf,
+                    buf,
                     &mut render_state,
                     &mut cons,
                     &params.generation,
@@ -186,11 +189,7 @@ pub(super) fn start_worker<T: WriteOut>(
                     &params.browser_tx,
                     &params.frames_out,
                 );
-                let mut bytes = Vec::with_capacity(n * frame_bytes);
-                let packed = fmt.packed24();
-                for s in &buf {
-                    s.push_le(&mut bytes, packed);
-                }
+                let bytes = period_bufs.encode_le(fmt.packed24());
                 match unsafe { render.GetBuffer(n as u32) } {
                     Ok(ptr) => {
                         let dst = unsafe { std::slice::from_raw_parts_mut(ptr, n * frame_bytes) };

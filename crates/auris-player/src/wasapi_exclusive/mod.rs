@@ -168,6 +168,53 @@ pub fn build_wfx(fmt: DeviceFormat, rate: u32, channels: u16) -> (Vec<u8>, usize
     }
 }
 
+/// Pre-allocated per-period sample and byte buffers reused by the exclusive
+/// WASAPI worker loop so each period performs zero heap allocations (#606).
+#[cfg(any(target_os = "windows", test))]
+pub(crate) struct PeriodBuffers<T> {
+    samples: Vec<T>,
+    bytes: Vec<u8>,
+}
+
+#[cfg(any(target_os = "windows", test))]
+impl<T: crate::output::WriteOut> PeriodBuffers<T> {
+    pub(crate) fn with_capacity(max_frames: usize, out_ch: usize, frame_bytes: usize) -> Self {
+        Self {
+            samples: Vec::with_capacity(max_frames * out_ch),
+            bytes: Vec::with_capacity(max_frames * frame_bytes),
+        }
+    }
+
+    /// Ensures capacity for `max_frames` after endpoint recovery changes buffer size.
+    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+    pub(crate) fn ensure_capacity(&mut self, max_frames: usize, out_ch: usize, frame_bytes: usize) {
+        let need_samples = max_frames * out_ch;
+        if self.samples.capacity() < need_samples {
+            self.samples.reserve(need_samples - self.samples.len());
+        }
+        let need_bytes = max_frames * frame_bytes;
+        if self.bytes.capacity() < need_bytes {
+            self.bytes.reserve(need_bytes - self.bytes.len());
+        }
+    }
+
+    /// Prepares the sample slice for `n` frames (`n * out_ch` elements) without
+    /// reallocating while `n <= max_frames`.
+    pub(crate) fn samples_mut(&mut self, n: usize, out_ch: usize) -> &mut [T] {
+        self.samples.resize(n * out_ch, T::zero());
+        &mut self.samples
+    }
+
+    /// Serializes the rendered samples into the reusable little-endian byte buffer.
+    pub(crate) fn encode_le(&mut self, packed24: bool) -> &[u8] {
+        self.bytes.clear();
+        for &s in &self.samples {
+            s.push_le(&mut self.bytes, packed24);
+        }
+        &self.bytes
+    }
+}
+
 /// Probes without opening a stream: true if the device accepts AT LEAST one format
 /// in EXCLUSIVE mode (IsFormatSupported only, no Initialize).
 pub fn probe_any(device_name: Option<&str>) -> bool {
@@ -355,5 +402,34 @@ mod tests {
     #[test]
     fn stub_hors_windows() {
         assert!(!probe_any(None));
+    }
+
+    #[test]
+    fn period_buffers_reutilise_tampons_zero_allocation_606() {
+        let max_frames = 512;
+        let out_ch = 2;
+        let frame_bytes = DeviceFormat::Pcm24Packed.frame_bytes(out_ch as u16);
+        let mut bufs = PeriodBuffers::<i32>::with_capacity(max_frames, out_ch, frame_bytes);
+        let samples_ptr = bufs.samples.as_ptr();
+        let bytes_ptr = bufs.bytes.as_ptr();
+
+        for iter in 0..50usize {
+            let n = 32 + (iter * 17) % (max_frames - 32);
+            let (len, allocs, deallocs) = crate::test_alloc::count_heap_ops(|| {
+                let s = bufs.samples_mut(n, out_ch);
+                for (i, slot) in s.iter_mut().enumerate() {
+                    *slot = (i as i32) << 8;
+                }
+                bufs.encode_le(true).len()
+            });
+            assert_eq!(len, n * frame_bytes);
+            assert_eq!(allocs, 0, "WASAPI period #{iter} allocated {allocs} times");
+            assert_eq!(
+                deallocs, 0,
+                "WASAPI period #{iter} deallocated {deallocs} times"
+            );
+        }
+        assert_eq!(bufs.samples.as_ptr(), samples_ptr);
+        assert_eq!(bufs.bytes.as_ptr(), bytes_ptr);
     }
 }

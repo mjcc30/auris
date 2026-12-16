@@ -66,7 +66,7 @@ impl AudioOutput {
                             frames_out.fetch_add(frames, Ordering::Relaxed);
                             if forward_pcm && let ChunkData::F32(v) = chunk.data {
                                 render_state.refresh_dsp(&eq, &karaoke);
-                                let (k_cfg, eq_proc) = render_state.dsp();
+                                let (k_cfg, eq_proc, browser_pool) = render_state.dsp_and_pool();
                                 let gain = compute_gain(
                                     volume.load(Ordering::Relaxed),
                                     max_volume.load(Ordering::Relaxed),
@@ -74,15 +74,18 @@ impl AudioOutput {
                                     vol_mode.load(Ordering::Relaxed),
                                     muted.load(Ordering::Relaxed),
                                 );
-                                let mut pcm = Vec::with_capacity(v.len());
-                                for f in 0..frames as usize {
-                                    for c in 0..src_channels {
-                                        let s = dsp_sample(&v, f, src_channels, c, k_cfg, eq_proc);
-                                        pcm.push(s * gain);
+                                let sample_count = frames as usize * src_channels;
+                                browser_pool.send(&browser_tx, sample_count, |dst| {
+                                    let mut idx = 0;
+                                    for f in 0..frames as usize {
+                                        for c in 0..src_channels {
+                                            let s =
+                                                dsp_sample(&v, f, src_channels, c, k_cfg, eq_proc);
+                                            dst[idx] = s * gain;
+                                            idx += 1;
+                                        }
                                     }
-                                }
-                                // non-blocking send(); Err if no client.
-                                let _ = browser_tx.send(BrowserFrame::Pcm(pcm.into()));
+                                });
                             }
                             // ChunkData::I24Dop: consumed without forwarding.
                             sent += frames;

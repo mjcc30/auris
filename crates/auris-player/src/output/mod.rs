@@ -23,8 +23,8 @@ use crate::decoder::Chunk;
 
 pub use render::compute_gain;
 pub(crate) use render::{RenderParams, RenderState, render_samples};
-// only the exclusive WASAPI worker names the trait outside `render`
-#[cfg(target_os = "windows")]
+// used by the exclusive WASAPI worker (Windows) and period-buffer tests
+#[cfg(any(target_os = "windows", test))]
 pub(crate) use render::WriteOut;
 
 pub type SharedRb = Arc<HeapRb<Chunk>>;
