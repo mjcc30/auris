@@ -1,5 +1,11 @@
 # HANDOFF.md — recovery after session loss
 
+## 2026-12-16 (v47) — #610 un pair muet ne fige plus la boucle multiroom
+
+- Cause mesurée : les sondes d'horloge (3 s chacune) tournaient dans le thread de la balise. Correctif : thread `auris-mr-clock`, seuls les membres d'un groupe sont sondés, cache plafonné à 64 pairs (un membre évince un inconnu). `multiroom.rs` découpé en `multiroom/{beacon,handlers,sync}.rs`.
+- Avant/après (instance release isolée, Windows, 30 fausses annonces d'un serveur muet) : plus long silence de la balise 92,9 s → 20,5 s (période normale 20 s).
+- Limites : les balises restent non authentifiées (un faux pair peut usurper l'id d'un membre) ; l'UI n'affiche plus la latence des pairs hors groupe.
+
 ## 2026-12-16 (v46) — #580 Qobuz `request_sig` en mode token
 
 - Cause mesurée : la formule MD5 était bonne, mais la clé était vide (et l'app id obsolète). La clé est la graine `initialization()` (Europe/Berlin) du bundle web, **pas** son `appSecret` (leurre). Elle est lue à l'exécution (`crates/auris-sources/src/qobuz/bundle.rs`), jamais commitée.
