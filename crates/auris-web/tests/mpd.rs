@@ -244,7 +244,11 @@ async fn mpd_socket_tcp_greeting_et_ok() {
     drop(l);
 
     let st = state.clone();
-    tokio::spawn(async move { mpd::serve(st, port).await.unwrap() });
+    tokio::spawn(async move {
+        mpd::serve(st, (std::net::Ipv4Addr::LOCALHOST, port).into())
+            .await
+            .unwrap()
+    });
     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
 
     let sock = tokio::net::TcpStream::connect(("127.0.0.1", port))
@@ -413,7 +417,11 @@ async fn start_mpd_server(state: &AppState) -> u16 {
     let port = l.local_addr().unwrap().port();
     drop(l);
     let st = state.clone();
-    tokio::spawn(async move { mpd::serve(st, port).await.unwrap() });
+    tokio::spawn(async move {
+        mpd::serve(st, (std::net::Ipv4Addr::LOCALHOST, port).into())
+            .await
+            .unwrap()
+    });
     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     port
 }

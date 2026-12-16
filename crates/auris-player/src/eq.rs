@@ -1,9 +1,10 @@
 //! Parametric equalizer: cascaded "peaking EQ" biquads (RBJ cookbook),
 //! applied to the f32 PCM before the volume gain (so on local DAC and "Play here").
 //!
-//! The config is pushed hot via [`EqConfig`] (`version` field incremented
-//! at each change); [`EqProcessor`] rebuilds the chain when the version or
-//! the rate changes, which allows changing the EQ during playback without a glitch.
+//! The engine thread builds the [`EqChain`] inside [`EqConfig`] whenever the
+//! EQ settings or stream format change, and computes `is_flat` once per version.
+//! The audio callback only swaps the pre-built chain via [`EqProcessor::sync`],
+//! performing zero heap allocations and zero deallocations on the RT thread (#605).
 
 /// Q of the "peaking" bands (≈ 1 octave wide).
 pub const EQ_BAND_Q: f32 = 1.0;
@@ -72,13 +73,122 @@ pub struct EqBandParams {
     pub gain_db: f32,
 }
 
-/// Shared EQ config (hot-updated by the engine).
-#[derive(Debug, Clone, Default)]
+/// Shared EQ config (hot-updated on the engine thread).
+///
+/// The biquad chain and flat flag are pre-computed off the audio thread on every
+/// config or stream-format update; the audio callback only swaps the ready chain
+/// and parks the previous one in `retired` for the engine thread to drop (#605).
+#[derive(Debug, Clone)]
 pub struct EqConfig {
-    pub enabled: bool,
-    pub bands: Vec<EqBandParams>,
-    /// Incremented at each change of `enabled`/`bands`.
-    pub version: u64,
+    enabled: bool,
+    bands: Vec<EqBandParams>,
+    /// Incremented at each rebuild of the chain.
+    version: u64,
+    sample_rate: u32,
+    channels: usize,
+    /// True when disabled or when no band alters the signal (computed once per version).
+    flat: bool,
+    /// Pre-built chain waiting to be swapped into the audio thread (`Some(None)` = flat/bypass).
+    pending: Option<Option<EqChain>>,
+    /// Previous chain handed back by the audio thread so deallocation happens off-RT.
+    retired: Option<EqChain>,
+}
+
+impl Default for EqConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            bands: Vec::new(),
+            version: 0,
+            sample_rate: 0,
+            channels: 0,
+            flat: true,
+            pending: None,
+            retired: None,
+        }
+    }
+}
+
+impl EqConfig {
+    /// Builds an EQ config already prepared for a stream at `sample_rate` and `channels`.
+    pub fn for_stream(
+        enabled: bool,
+        bands: Vec<EqBandParams>,
+        sample_rate: u32,
+        channels: usize,
+    ) -> Self {
+        let mut cfg = Self {
+            enabled,
+            bands,
+            sample_rate,
+            channels: channels.max(1),
+            ..Self::default()
+        };
+        cfg.rebuild();
+        cfg
+    }
+
+    /// Updates `enabled` and `bands` and rebuilds the chain on the engine thread.
+    pub fn set_params(&mut self, enabled: bool, bands: Vec<EqBandParams>) {
+        self.enabled = enabled;
+        self.bands = bands;
+        self.rebuild();
+    }
+
+    /// Updates `enabled` only and rebuilds the chain on the engine thread.
+    pub fn set_enabled(&mut self, enabled: bool) {
+        self.enabled = enabled;
+        self.rebuild();
+    }
+
+    /// Prepares a fresh pending chain for a newly opened stream format.
+    pub fn prepare_for_stream(&mut self, sample_rate: u32, channels: usize) {
+        self.sample_rate = sample_rate;
+        self.channels = channels.max(1);
+        self.rebuild();
+    }
+
+    /// True if the current EQ version is a bit-exact bypass (computed once per version).
+    pub fn is_flat(&self) -> bool {
+        self.flat
+    }
+
+    pub fn is_enabled(&self) -> bool {
+        self.enabled
+    }
+
+    pub fn bands(&self) -> &[EqBandParams] {
+        &self.bands
+    }
+
+    pub fn version(&self) -> u64 {
+        self.version
+    }
+
+    fn rebuild(&mut self) {
+        // Drop any chain retired by the audio thread here (on the engine thread).
+        self.retired = None;
+        let raw_flat = !self.enabled || self.bands.iter().all(|b| b.gain_db.abs() < 1e-6);
+        let chain = if raw_flat || self.sample_rate == 0 {
+            None
+        } else {
+            let c = EqChain::new(&self.bands, self.sample_rate, self.channels);
+            if c.is_flat() { None } else { Some(c) }
+        };
+        self.flat = chain.is_none();
+        self.pending = Some(chain);
+        self.version += 1;
+    }
+
+    /// Swaps a pre-built pending chain into `current` with zero allocation and
+    /// zero deallocation on the audio thread (`self.retired` is `None` because
+    /// `rebuild` always clears it before publishing `self.pending`).
+    pub(crate) fn swap_pending(&mut self, current: &mut Option<EqChain>) {
+        if let Some(mut next) = self.pending.take() {
+            std::mem::swap(current, &mut next);
+            self.retired = next;
+        }
+    }
 }
 
 /// Biquad chain: one instance per band and per audio channel.
@@ -155,13 +265,11 @@ impl EqChain {
     }
 }
 
-/// Processor held in the audio callback: rebuilds the chain hot when
-/// the config (version) or the stream rate changes.
+/// Processor held on the audio thread: swaps in chains pre-built by the engine
+/// via [`EqConfig`], with no allocation or flat-check per sample (#605).
 #[derive(Debug, Default)]
 pub struct EqProcessor {
     chain: Option<EqChain>,
-    version: u64,
-    rate: u32,
 }
 
 impl EqProcessor {
@@ -169,25 +277,19 @@ impl EqProcessor {
         Self::default()
     }
 
-    /// Applies the EQ to one sample of channel `ch`; identity if EQ disabled/flat.
+    /// Adopts any pending pre-built chain from `cfg` without allocating or freeing.
     #[inline]
-    pub fn process(
-        &mut self,
-        cfg: &EqConfig,
-        sample_rate: u32,
-        channels: usize,
-        ch: usize,
-        x: f32,
-    ) -> f32 {
-        if !cfg.enabled || cfg.bands.iter().all(|b| b.gain_db.abs() < 1e-6) {
-            return x;
+    pub fn sync(&mut self, cfg: &mut EqConfig) {
+        cfg.swap_pending(&mut self.chain);
+    }
+
+    /// Applies the active EQ chain to one sample of channel `ch`; identity if flat/disabled.
+    #[inline]
+    pub fn process(&mut self, ch: usize, x: f32) -> f32 {
+        match self.chain.as_mut() {
+            Some(chain) => chain.process_sample(ch, x),
+            None => x,
         }
-        if self.chain.is_none() || self.version != cfg.version || self.rate != sample_rate {
-            self.chain = Some(EqChain::new(&cfg.bands, sample_rate, channels));
-            self.version = cfg.version;
-            self.rate = sample_rate;
-        }
-        self.chain.as_mut().unwrap().process_sample(ch, x)
     }
 }
 
@@ -316,36 +418,54 @@ mod tests {
     #[test]
     fn processeur_reconstruit_a_chaud() {
         let sr = 44100;
-        let mut cfg = EqConfig {
-            enabled: true,
-            bands: vec![EqBandParams {
-                freq_hz: 1000,
-                gain_db: 6.0,
-            }],
-            version: 1,
-        };
+        let bands_pos = vec![EqBandParams {
+            freq_hz: 1000,
+            gain_db: 6.0,
+        }];
+        let mut cfg = EqConfig::for_stream(false, bands_pos.clone(), sr, 2);
         let mut p = EqProcessor::new();
-        // disabled -> identity
-        cfg.enabled = false;
-        assert_eq!(p.process(&cfg, sr, 2, 0, 0.5), 0.5);
-        // enabled -> process
-        cfg.enabled = true;
-        let y = p.process(&cfg, sr, 2, 0, 0.5);
+        // disabled -> flat and identity
+        assert!(cfg.is_flat());
+        p.sync(&mut cfg);
+        assert_eq!(p.process(0, 0.5), 0.5);
+        // enabled -> pre-built chain swapped in
+        cfg.set_enabled(true);
+        assert!(!cfg.is_flat());
+        p.sync(&mut cfg);
+        let y = p.process(0, 0.5);
         // on the first sample the output is b0*x (zero state)
         assert!(y != 0.5);
-        // version change -> chain rebuilt (state reset to zero)
-        cfg.bands[0].gain_db = -6.0;
-        cfg.version = 2;
-        let y2 = p.process(&cfg, sr, 2, 0, 0.5);
+        // params change -> new pre-built chain (state reset to zero)
+        cfg.set_params(
+            true,
+            vec![EqBandParams {
+                freq_hz: 1000,
+                gain_db: -6.0,
+            }],
+        );
+        p.sync(&mut cfg);
+        let y2 = p.process(0, 0.5);
         let b = Biquad::peaking(1000.0, -6.0, EQ_BAND_Q, sr as f32);
         assert!(
             (y2 - b.b0 * 0.5).abs() < 1e-6,
-            "rebuild attendu après bump de version"
+            "rebuild attendu après changement de paramètres"
         );
-        // rate change -> rebuild too
-        cfg.version = 3;
-        let y3 = p.process(&cfg, 48000, 2, 0, 0.5);
+        // stream rate change -> new chain prepared for 48 kHz
+        cfg.prepare_for_stream(48000, 2);
+        p.sync(&mut cfg);
+        let y3 = p.process(0, 0.5);
         let b48 = Biquad::peaking(1000.0, -6.0, EQ_BAND_Q, 48000.0);
         assert!((y3 - b48.b0 * 0.5).abs() < 1e-6);
+        // zero-gain bands -> flat computed once per version
+        cfg.set_params(
+            true,
+            vec![EqBandParams {
+                freq_hz: 1000,
+                gain_db: 0.0,
+            }],
+        );
+        assert!(cfg.is_flat());
+        p.sync(&mut cfg);
+        assert_eq!(p.process(0, 0.5), 0.5);
     }
 }

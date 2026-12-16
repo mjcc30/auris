@@ -99,6 +99,8 @@ jobs:
         # la condition doit matcher toute image ubuntu-*.
         if: contains(matrix.os, 'ubuntu')
         run: |
+          # The unused preinstalled Microsoft apt repo can answer 403 and fail `apt-get update`.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*
           sudo apt-get update
           if [ "${{ matrix.cross }}" = "true" ]; then
             sudo dpkg --add-architecture ${{ matrix.cross_arch }}
