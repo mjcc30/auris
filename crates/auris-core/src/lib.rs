@@ -20,7 +20,10 @@ pub use zip::{ZipWriter, read_zip};
 /// podcasts, WebDAV backup): http(s) scheme only, and cloud metadata
 /// endpoints blocked. The LAN (NAS, DLNA, 192.168.x…) stays
 /// allowed: reaching servers on the local network is the core of the product.
-pub fn check_fetch_url(url: &str) -> Result<()> {
+/// Returns `url` itself: send the request with it (the CodeQL model in
+/// `.github/codeql/extensions` treats it as checked), and give the client
+/// `auris_sources::redirect_policy` so every redirect is checked too.
+pub fn check_fetch_url(url: &str) -> Result<&str> {
     let lower = url.to_ascii_lowercase();
     let Some(scheme_end) = lower.find("://") else {
         return Err(AurisError::InvalidUri(url.to_string()));
@@ -48,7 +51,7 @@ pub fn check_fetch_url(url: &str) -> Result<()> {
             "hôte de métadonnées cloud bloqué: {host}"
         )));
     }
-    Ok(())
+    Ok(url)
 }
 
 #[cfg(test)]
@@ -57,7 +60,10 @@ mod tests {
 
     #[test]
     fn check_fetch_url_schemes() {
-        assert!(check_fetch_url("http://nas.local:8000/stream").is_ok());
+        assert_eq!(
+            check_fetch_url("http://nas.local:8000/stream").unwrap(),
+            "http://nas.local:8000/stream"
+        );
         assert!(check_fetch_url("https://radio.example/x.mp3").is_ok());
         assert!(check_fetch_url("ftp://x/y").is_err());
         assert!(check_fetch_url("file:///etc/passwd").is_err());
