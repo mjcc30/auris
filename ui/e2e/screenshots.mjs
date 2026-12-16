@@ -173,7 +173,63 @@ const SCENARIOS = {
     await page.locator(".set-group", { hasText: "Bluetooth" }).locator(".set-group-head").first().click();
     await page.waitForTimeout(800);
   },
+  // #669 — the counters line under the build is truncated (large library), no tooltip.
+  669: async (page) => {
+    await openHome(page);
+    await page.route("**/api/library/stats", (route) => route.fulfill({
+      json: { tracks: 163881, albums: 11690, artists: 7224, playtime_secs: 41_000_000 },
+    }));
+    await page.reload({ waitUntil: "networkidle" });
+    await page.locator(".sysinfo .stats", { hasText: "163" }).hover();
+  },
+  // #667 — nothing loaded (empty queue, no current track): the player bar stays.
+  667: async (page) => {
+    await openHome(page);
+    await post("/api/queue/clear");
+    await post("/api/player/stop");
+    // The mock's stop keeps position, duration and format: serve a clean state and mute the WS.
+    const state = await (await fetch(`${BASE}/api/state`)).json();
+    await page.route("**/api/state", (route) => route.fulfill({
+      json: { ...state, position_secs: 0, duration_secs: 0, current_format: null },
+    }));
+    await page.routeWebSocket(/./, () => {});
+    await page.reload({ waitUntil: "networkidle" });
+    await page.locator("footer.player", { hasText: "Aucune lecture" }).waitFor();
+  },
+  // #671 — item opened from a search result: Browse has no Back button to the results.
+  671: async (page) => {
+    await openHome(page, [{ id: "mock-archive", name: "archive.org", enabled: true, kind: "archive" }]);
+    await page.locator(".nav-item", { hasText: "Recherche" }).first().click();
+    const input = page.locator(".search-hero input");
+    await input.fill("metallica");
+    await input.press("Enter");
+    await page.locator("tr.link", { hasText: "Ride The Lightning (Album)" }).click();
+    await page.getByText("01 - Fight Fire With Fire.flac").waitFor();
+  },
+  // #665 — ⋮ menu of a remote track: ZIP download only, no "download into Auris".
+  665: async (page) => {
+    await openHome(page, [{ id: "mock-arch2", name: "archive.org", enabled: true, kind: "archive" }]);
+    await page.locator(".nav-item", { hasText: "Parcourir" }).first().click();
+    await page.locator(".content .card", { hasText: "archive.org" }).first().click();
+    await page.locator(".content .card", { hasText: "KindOfBlue" }).click();
+    await page.locator(".content .card", { hasText: "So What.flac" }).locator('button[title="Options"]').click();
+    await page.getByText("Télécharger (ZIP)").waitFor();
+  },
+  // #668 — current "play on" menu: this browser and server outputs, no other Auris device.
+  668: async (page) => {
+    await openHome(page);
+    await page.locator('footer.player button[aria-label^="Plus d\'options"]').click();
+    await page.locator(".more-item", { hasText: "Lire sur" }).click();
+    await page.locator(".output-menu").waitFor();
+  },
 };
+
+// Fresh mock state with the given sources, on the home page.
+async function openHome(page, extraSources = []) {
+  await post("/api/__test/reset");
+  await post("/api/__test/mock-sources", { sources: [...SOURCES, ...extraSources], health: HEALTH });
+  await page.goto(BASE + "/", { waitUntil: "networkidle" });
+}
 
 const server = spawn(process.execPath, [fileURLToPath(new URL("./mock-server.mjs", import.meta.url))], {
   env: { ...process.env, PORT: String(PORT) },
@@ -189,7 +245,8 @@ try {
 
   await mkdir(OUT, { recursive: true });
   browser = await chromium.launch();
-  const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
+  // The app's service worker would bypass page.route in scenarios.
+  const page = await browser.newPage({ viewport: { width: 1600, height: 900 }, serviceWorkers: "block" });
 
   const shot = async (name) => {
     await page.waitForTimeout(500); // laisser les animations/WS se stabiliser
