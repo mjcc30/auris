@@ -776,7 +776,7 @@ async function handleApi(req, res, url) {
   if (req.method === "POST" && path === "/api/player/shuffle") { state.shuffle = !!data.enabled; broadcast(); return send(200, state); }
   if (req.method === "POST" && path === "/api/player/volume") { state.volume = data.volume; return send(200, state); }
   if (req.method === "POST" && path === "/api/player/mute") { state.muted = !!data.muted; return send(200, state); }
-  if (req.method === "POST" && path === "/api/player/seek") { state.position_secs = data.secs; return send(200, state); }
+  if (req.method === "POST" && path === "/api/player/seek") { state.position_secs = data.secs; broadcast(); return send(200, state); }
   if (req.method === "POST" && path === "/api/queue/append") {
     const uris = Array.isArray(data.uris) ? data.uris : [];
     const added = uris.map((u, i) => {

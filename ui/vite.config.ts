@@ -1,11 +1,34 @@
-import { defineConfig } from "vitest/config";
+import { readFileSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { defineConfig, type Plugin } from "vitest/config";
 import react from "@vitejs/plugin-react";
+import { stampSwVersion } from "./src/swVersion";
+
+/** Stamps dist/sw.js with a content hash of dist/index.html so updates evict stale PWA caches (#562). */
+function versionServiceWorker(): Plugin {
+  return {
+    name: "auris-version-sw",
+    apply: "build",
+    closeBundle() {
+      const distDir = resolve(__dirname, "dist");
+      const htmlPath = resolve(distDir, "index.html");
+      const swPath = resolve(distDir, "sw.js");
+      try {
+        const html = readFileSync(htmlPath, "utf8");
+        const sw = readFileSync(swPath, "utf8");
+        writeFileSync(swPath, stampSwVersion(sw, html), "utf8");
+      } catch {
+        // sw.js or index.html absent in non-standard builds
+      }
+    },
+  };
+}
 
 export default defineConfig({
   // #480 : base overridable à la build pour les previews Pages /pr/<n>/
   // (VITE_BASE=/auris/pr/<n>/). Défaut "/" inchangé (binaire embarqué, e2e, storybook).
   base: process.env.VITE_BASE || "/",
-  plugins: [react()],
+  plugins: [react(), versionServiceWorker()],
   test: {
     // tests unitaires vitest = src/ uniquement ; e2e/ est réservé à Playwright
     include: ["src/**/*.test.{ts,tsx}"],
