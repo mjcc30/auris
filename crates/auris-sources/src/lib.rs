@@ -13,6 +13,7 @@ pub mod manager;
 pub mod oauth;
 pub mod qobuz;
 pub mod radio;
+mod redirect;
 pub mod smb;
 pub(crate) mod stream_cache;
 pub mod tidal;
@@ -24,6 +25,7 @@ pub mod ziparch;
 
 pub use live::{LiveStream, open_live, radio_title};
 pub use manager::SourcesManager;
+pub use redirect::redirect_policy;
 pub use transfer::CopyReport;
 pub use usb::{MountInfo, discover_removable};
 

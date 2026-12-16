@@ -1,0 +1,8 @@
+# CodeQL model pack for Auris (rust): what the default queries cannot know.
+name: mjcc30/auris-rust-models
+version: 0.0.1
+library: true
+extensionTargets:
+  codeql/rust-all: "*"
+dataExtensions:
+  - models/**/*.yml
