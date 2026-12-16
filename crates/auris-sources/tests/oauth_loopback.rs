@@ -1,41 +1,21 @@
-//! Loopback redirect listener must be reachable from any device on the LAN
-//! (#290): the redirect_uri advertises the machine LAN IP, not 127.0.0.1,
-//! so authorizing from a phone/PC browser still lands back on Auris.
+//! OAuth redirect listener: the redirect URI advertises the configured host
+//! (#512) and the callback is parsed and checked against the state.
+//!
+//! The tests listen on 127.0.0.1 only: a socket on every interface makes the
+//! Windows firewall prompt for each new test binary (#706).
+
+use std::net::{IpAddr, Ipv4Addr};
 
 use auris_sources::oauth::{CALLBACK_PATH, Loopback};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-#[test]
-fn lan_ipv4_is_a_valid_ipv4_or_none() {
-    if let Some(ip) = auris_sources::oauth::lan_ipv4() {
-        assert!(
-            ip.parse::<std::net::Ipv4Addr>().is_ok(),
-            "lan_ipv4 doit être une IPv4: {ip}"
-        );
-    } // None = no network: fall back to 127.0.0.1
-}
-
-#[tokio::test]
-async fn bind_advertises_lan_redirect_uri() {
-    let lb = Loopback::bind().await.unwrap();
-    assert!(lb.redirect_uri.ends_with(CALLBACK_PATH));
-    let host = lb
-        .redirect_uri
-        .trim_start_matches("http://")
-        .split(':')
-        .next()
-        .unwrap();
-    // 127.0.0.1 allowed (fallback), otherwise a real LAN IP
-    let lan = auris_sources::oauth::lan_ipv4();
-    assert!(
-        host == "127.0.0.1" || lan.as_deref() == Some(host),
-        "host={host} lan={lan:?}"
-    );
-}
+const LOCAL: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 
 #[tokio::test]
 async fn bind_on_uses_given_host() {
-    let lb = Loopback::bind_on("127.0.0.1").await.unwrap();
+    let lb = Loopback::bind_on_port(LOCAL, "127.0.0.1", None)
+        .await
+        .unwrap();
     assert_eq!(
         lb.redirect_uri,
         format!("http://127.0.0.1:{}{CALLBACK_PATH}", lb.port)
@@ -44,7 +24,9 @@ async fn bind_on_uses_given_host() {
 
 #[tokio::test]
 async fn callback_roundtrip_returns_code_and_state() {
-    let lb = Loopback::bind_on("127.0.0.1").await.unwrap();
+    let lb = Loopback::bind_on_port(LOCAL, "127.0.0.1", None)
+        .await
+        .unwrap();
     let port = lb.port;
     let wait = tokio::spawn(async move {
         lb.wait_for_callback("st-123", std::time::Duration::from_secs(5))
@@ -69,7 +51,9 @@ async fn callback_roundtrip_returns_code_and_state() {
 
 #[tokio::test]
 async fn callback_rejects_state_mismatch() {
-    let lb = Loopback::bind_on("127.0.0.1").await.unwrap();
+    let lb = Loopback::bind_on_port(LOCAL, "127.0.0.1", None)
+        .await
+        .unwrap();
     let port = lb.port;
     let wait = tokio::spawn(async move {
         lb.wait_for_callback("st-attendu", std::time::Duration::from_secs(5))
@@ -91,10 +75,10 @@ async fn callback_rejects_state_mismatch() {
 // able to bind a preferred port and fall back to an ephemeral one.
 #[tokio::test]
 async fn bind_on_port_uses_preferred_port_when_free() {
-    let tmp = std::net::TcpListener::bind("0.0.0.0:0").unwrap();
+    let tmp = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = tmp.local_addr().unwrap().port();
     drop(tmp);
-    let lb = Loopback::bind_on_port("127.0.0.1", Some(port))
+    let lb = Loopback::bind_on_port(LOCAL, "127.0.0.1", Some(port))
         .await
         .unwrap();
     assert_eq!(lb.port, port);
@@ -106,9 +90,9 @@ async fn bind_on_port_uses_preferred_port_when_free() {
 
 #[tokio::test]
 async fn bind_on_port_falls_back_to_ephemeral_when_busy() {
-    let blocker = std::net::TcpListener::bind("0.0.0.0:0").unwrap();
+    let blocker = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = blocker.local_addr().unwrap().port();
-    let lb = Loopback::bind_on_port("localhost", Some(port))
+    let lb = Loopback::bind_on_port(LOCAL, "localhost", Some(port))
         .await
         .unwrap();
     assert_ne!(lb.port, port);
@@ -120,7 +104,9 @@ async fn bind_on_port_falls_back_to_ephemeral_when_busy() {
 
 #[tokio::test]
 async fn bind_on_port_without_preferred_uses_ephemeral() {
-    let lb = Loopback::bind_on_port("127.0.0.1", None).await.unwrap();
+    let lb = Loopback::bind_on_port(LOCAL, "127.0.0.1", None)
+        .await
+        .unwrap();
     assert!(lb.port > 0);
     assert!(lb.redirect_uri.starts_with("http://127.0.0.1:"));
     assert!(lb.redirect_uri.ends_with(CALLBACK_PATH));
