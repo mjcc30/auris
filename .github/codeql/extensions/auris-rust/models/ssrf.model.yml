@@ -1,0 +1,10 @@
+# rust/request-forgery: the value returned by check_fetch_url is a checked URL.
+# Auris reaches the LAN by design (NAS, DLNA); check_fetch_url keeps http(s) only
+# and blocks cloud metadata hosts, and auris_sources::redirect_policy applies it
+# to every redirect.
+extensions:
+  - addsTo:
+      pack: codeql/rust-all
+      extensible: barrierModel
+    data:
+      - ["auris_core::check_fetch_url", "ReturnValue", "request-url", "manual"]
