@@ -153,9 +153,10 @@ fn webdav_put(
     user: &Option<String>,
     password: &Option<String>,
 ) -> Result<(), String> {
-    auris_core::check_fetch_url(url).map_err(|e| e.to_string())?;
+    let url = auris_core::check_fetch_url(url).map_err(|e| e.to_string())?;
     let mut req = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(60))
+        .redirect(auris_sources::redirect_policy())
         .build()
         .map_err(|e| e.to_string())?
         .put(url)
@@ -176,9 +177,10 @@ fn webdav_get(
     user: &Option<String>,
     password: &Option<String>,
 ) -> Result<Vec<u8>, String> {
-    auris_core::check_fetch_url(url).map_err(|e| e.to_string())?;
+    let url = auris_core::check_fetch_url(url).map_err(|e| e.to_string())?;
     let mut req = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(60))
+        .redirect(auris_sources::redirect_policy())
         .build()
         .map_err(|e| e.to_string())?
         .get(url);
