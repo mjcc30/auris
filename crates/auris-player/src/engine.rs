@@ -19,6 +19,7 @@ use crate::camilla::{self, OutputChoice};
 use crate::decoder::{Chunk, Decoder, OutputSpec, TrackMeta, open_decoder_with_path};
 use crate::eq::{EqBandParams, EqConfig};
 use crate::karaoke::KaraokeCfg;
+use crate::lock;
 use crate::mixer::{MixerCmd, MixerHandle, spawn_mixer};
 use crate::output::{AudioOutput, Cons, Prod, make_ring};
 use crate::queue;
@@ -745,7 +746,7 @@ struct Engine {
 
 impl Engine {
     fn publish(&self) {
-        let st = self.state.read().unwrap().clone();
+        let st = lock::read(&self.state).clone();
         let _ = self.events.send(WsEvent::state(&st));
     }
 
@@ -754,7 +755,7 @@ impl Engine {
     }
 
     fn set_status(&self, status: PlayStatus) {
-        self.state.write().unwrap().status = status;
+        lock::write(&self.state).status = status;
     }
 
     fn start_track(&mut self, uri: String, seek_after: Option<f64>) {
@@ -764,7 +765,7 @@ impl Engine {
         self.pending_uri = Some(uri.clone());
         self.pending_eot = false;
         {
-            let mut st = self.state.write().unwrap();
+            let mut st = lock::write(&self.state);
             st.is_live = false;
             st.stream_title = None;
         }
@@ -777,10 +778,7 @@ impl Engine {
         if let Some(w) = self.worker.take() {
             w.stop();
         }
-        let gain = self
-            .loudness_lookup
-            .read()
-            .unwrap()
+        let gain = lock::read(&self.loudness_lookup)
             .as_ref()
             .and_then(|f| f(&uri))
             .unwrap_or(1.0);
@@ -816,7 +814,7 @@ impl Engine {
         }
         self.generation.fetch_add(1, Ordering::SeqCst);
         self.frames_out.store(0, Ordering::SeqCst);
-        let mut st = self.state.write().unwrap();
+        let mut st = lock::write(&self.state);
         st.status = PlayStatus::Stopped;
         st.position_secs = 0.0;
         st.queue_index = None;
@@ -847,7 +845,7 @@ impl Engine {
         }
         self.exclusive_recover_at = Some(now);
         let (status, pos, uri) = {
-            let st = self.state.read().unwrap();
+            let st = lock::read(&self.state);
             (
                 st.status,
                 st.position_secs,
@@ -909,7 +907,7 @@ impl Engine {
     /// have a timeout (see auris-sources): the error then propagates.
     fn check_playback_stall(&mut self) {
         let (status, is_live) = {
-            let st = self.state.read().unwrap();
+            let st = lock::read(&self.state);
             (st.status, st.is_live)
         };
         let frames = self.frames_out.load(Ordering::SeqCst);
@@ -931,11 +929,11 @@ impl Engine {
 
     fn play_queue_index(&mut self, idx: usize) {
         let uri = {
-            let st = self.state.read().unwrap();
+            let st = lock::read(&self.state);
             st.queue.get(idx).map(|t| t.uri.clone())
         };
         if let Some(uri) = uri {
-            self.state.write().unwrap().queue_index = Some(idx);
+            lock::write(&self.state).queue_index = Some(idx);
             self.start_track(uri, None);
             self.set_status(PlayStatus::Playing);
             self.publish();
@@ -950,12 +948,9 @@ impl Engine {
         if let Some(p) = self.pending_next.take() {
             p.worker.stop();
         }
-        let repeat = self.state.read().unwrap().repeat;
+        let repeat = lock::read(&self.state).repeat;
         if repeat == RepeatMode::One {
-            let uri = self
-                .state
-                .read()
-                .unwrap()
+            let uri = lock::read(&self.state)
                 .current
                 .as_ref()
                 .map(|t| t.uri.clone());
@@ -971,7 +966,7 @@ impl Engine {
 
     fn next_index(&mut self) -> Option<usize> {
         let (flags, n, index, shuffle, repeat, skip_ai) = {
-            let st = self.state.read().unwrap();
+            let st = lock::read(&self.state);
             (
                 st.queue
                     .iter()
@@ -993,7 +988,7 @@ impl Engine {
 
     fn prev_index(&mut self) -> Option<usize> {
         let (n, index, position_secs, shuffle, repeat) = {
-            let st = self.state.read().unwrap();
+            let st = lock::read(&self.state);
             (
                 st.queue.len(),
                 st.queue_index,
@@ -1010,7 +1005,7 @@ impl Engine {
             Command::PlayUri(uri) => {
                 let t = track_from_uri(&uri, &TrackMeta::default(), None);
                 {
-                    let mut st = self.state.write().unwrap();
+                    let mut st = lock::write(&self.state);
                     st.queue = vec![t];
                     st.queue_index = Some(0);
                 }
@@ -1020,7 +1015,7 @@ impl Engine {
             }
             Command::PlayQueue(tracks, idx) => {
                 {
-                    let mut st = self.state.write().unwrap();
+                    let mut st = lock::write(&self.state);
                     st.queue = tracks;
                     st.queue_index = Some(idx.min(st.queue.len().saturating_sub(1)));
                 }
@@ -1032,13 +1027,13 @@ impl Engine {
             Command::Enqueue(_t) => {
                 // the state is already updated synchronously by PlayerEngine::enqueue;
                 // we only publish the WebSocket event.
-                let q = self.state.read().unwrap().queue.clone();
+                let q = lock::read(&self.state).queue.clone();
                 let _ = self.events.send(WsEvent::queue(&q));
             }
             Command::EnqueueNext => {
                 // the state is already updated synchronously by
                 // PlayerEngine::enqueue_next; we only publish the WebSocket event.
-                let q = self.state.read().unwrap().queue.clone();
+                let q = lock::read(&self.state).queue.clone();
                 let _ = self.events.send(WsEvent::queue(&q));
             }
             Command::Pause => {
@@ -1070,10 +1065,10 @@ impl Engine {
             }
             Command::Seek(secs) => {
                 // a live stream has no fixed position: seek ignored
-                if self.state.read().unwrap().is_live {
+                if lock::read(&self.state).is_live {
                     return;
                 }
-                let dur = self.state.read().unwrap().duration_secs;
+                let dur = lock::read(&self.state).duration_secs;
                 let secs = secs.max(0.0).min(if dur > 0.0 { dur } else { f64::MAX });
                 // preload in progress: we cancel it (the seek breaks the crossfade)
                 if let Some(p) = self.pending_next.take() {
@@ -1095,14 +1090,14 @@ impl Engine {
                 }
                 self.frames_out
                     .store((secs * rate as f64) as u64, Ordering::SeqCst);
-                self.state.write().unwrap().position_secs = secs;
+                lock::write(&self.state).position_secs = secs;
                 self.publish();
             }
             Command::SetVolume(v) => {
                 let max = self.max_volume.load(Ordering::SeqCst).max(1);
                 let v = v.min(max);
                 self.volume.store(v, Ordering::SeqCst);
-                self.state.write().unwrap().volume = v;
+                lock::write(&self.state).volume = v;
                 self.publish();
             }
             Command::ApplyPlayback(p) => {
@@ -1124,7 +1119,7 @@ impl Engine {
                     },
                     Ordering::SeqCst,
                 );
-                let mut st = self.state.write().unwrap();
+                let mut st = lock::write(&self.state);
                 st.max_volume = p.max_volume;
                 st.volume_mode = match p.volume_mode {
                     VolumeMode::Disabled => "disabled".into(),
@@ -1147,7 +1142,7 @@ impl Engine {
                 // Short-circuited if the DSP is delegated to CamillaDSP (#82).
                 let dsp_ext = self.dsp_external.load(Ordering::SeqCst);
                 {
-                    let mut k = self.karaoke.write().unwrap();
+                    let mut k = lock::write(&self.karaoke);
                     k.enabled = p.karaoke && !dsp_ext;
                     k.intensity = p.karaoke_intensity;
                 }
@@ -1159,10 +1154,7 @@ impl Engine {
                             gain_db: b.gain_db,
                         })
                         .collect();
-                self.eq
-                    .write()
-                    .unwrap()
-                    .set_params(p.eq.enabled && !dsp_ext, bands);
+                lock::write(&self.eq).set_params(p.eq.enabled && !dsp_ext, bands);
                 self.publish();
             }
             Command::ApplyCamilla(c) => {
@@ -1171,25 +1163,25 @@ impl Engine {
             }
             Command::SetMuted(m) => {
                 self.muted.store(m, Ordering::SeqCst);
-                self.state.write().unwrap().muted = m;
+                lock::write(&self.state).muted = m;
                 self.publish();
             }
             Command::SetRepeat(r) => {
-                self.state.write().unwrap().repeat = r;
+                lock::write(&self.state).repeat = r;
                 self.publish();
             }
             Command::SetShuffle(s) => {
-                self.state.write().unwrap().shuffle = s;
+                lock::write(&self.state).shuffle = s;
                 self.publish();
             }
             Command::ClearQueue => {
                 self.stop_playback();
-                self.state.write().unwrap().queue.clear();
-                let q = self.state.read().unwrap().queue.clone();
+                lock::write(&self.state).queue.clear();
+                let q = lock::read(&self.state).queue.clone();
                 let _ = self.events.send(WsEvent::queue(&q));
             }
             Command::ReplaceUpcoming(tracks) => {
-                let mut st = self.state.write().unwrap();
+                let mut st = lock::write(&self.state);
                 match st.queue_index {
                     Some(idx) if idx < st.queue.len() => {
                         let head: Vec<Track> = st.queue[..=idx].to_vec();
@@ -1205,7 +1197,7 @@ impl Engine {
                 let _ = self.events.send(WsEvent::queue(&q));
             }
             Command::RemoveQueueItem(i) => {
-                let mut st = self.state.write().unwrap();
+                let mut st = lock::write(&self.state);
                 if i < st.queue.len() {
                     st.queue.remove(i);
                     if let Some(qi) = st.queue_index {
@@ -1217,12 +1209,12 @@ impl Engine {
                     }
                 }
                 drop(st);
-                let q = self.state.read().unwrap().queue.clone();
+                let q = lock::read(&self.state).queue.clone();
                 let _ = self.events.send(WsEvent::queue(&q));
                 self.publish();
             }
             Command::MoveQueueItem { from, to } => {
-                let mut st = self.state.write().unwrap();
+                let mut st = lock::write(&self.state);
                 if from < st.queue.len() && to < st.queue.len() && from != to {
                     let t = st.queue.remove(from);
                     st.queue.insert(to, t);
@@ -1239,7 +1231,7 @@ impl Engine {
                     }
                 }
                 drop(st);
-                let q = self.state.read().unwrap().queue.clone();
+                let q = lock::read(&self.state).queue.clone();
                 let _ = self.events.send(WsEvent::queue(&q));
                 self.publish();
             }
@@ -1265,7 +1257,7 @@ impl Engine {
                     },
                     Ordering::SeqCst,
                 );
-                self.state.write().unwrap().output_mode = m;
+                lock::write(&self.state).output_mode = m;
                 // #656: a browser-only output has no DAC; going back to Local
                 // must reopen one, or the PCM keeps going to the browser.
                 if m == OutputMode::Local
@@ -1293,23 +1285,20 @@ impl Engine {
                     .as_deref()
                     .map(|n| format!("cast:{n}"))
                     .or_else(|| self.device_name.clone().filter(|d| d.starts_with("cast:")));
-                let pos = self.state.read().unwrap().position_secs;
-                let uri = self
-                    .state
-                    .read()
-                    .unwrap()
+                let pos = lock::read(&self.state).position_secs;
+                let uri = lock::read(&self.state)
                     .current
                     .as_ref()
                     .map(|t| t.uri.clone());
                 {
-                    let mut st = self.state.write().unwrap();
+                    let mut st = lock::write(&self.state);
                     st.output_mode = OutputMode::Cast;
                     st.audio_device = label.clone();
                 }
                 self.device_name = label;
                 let out = AudioOutput::browser_only(&self.remote_output_label());
                 if let Some(uri) = uri {
-                    if self.state.read().unwrap().status != PlayStatus::Stopped {
+                    if lock::read(&self.state).status != PlayStatus::Stopped {
                         self.output = Some(out);
                         self.start_track(uri, Some(pos));
                     } else {
@@ -1333,7 +1322,7 @@ impl Engine {
     /// Label of the remote (non-DAC) output: `cast:<name>` when casting
     /// (#28), the browser label otherwise.
     fn remote_output_label(&self) -> String {
-        let st = self.state.read().unwrap();
+        let st = lock::read(&self.state);
         if st.output_mode == OutputMode::Cast {
             st.audio_device
                 .clone()
@@ -1349,17 +1338,14 @@ impl Engine {
     /// change, like SelectDevice).
     fn adopt_output(&mut self, mut out: AudioOutput, requested: Option<String>) {
         out.set_exclusive(self.exclusive.load(Ordering::SeqCst));
-        let pos = self.state.read().unwrap().position_secs;
-        let uri = self
-            .state
-            .read()
-            .unwrap()
+        let pos = lock::read(&self.state).position_secs;
+        let uri = lock::read(&self.state)
             .current
             .as_ref()
             .map(|t| t.uri.clone());
         self.device_name = requested.or_else(|| Some(out.name().to_string()));
         {
-            let mut st = self.state.write().unwrap();
+            let mut st = lock::write(&self.state);
             st.audio_device = self.device_name.clone();
             // Choosing a DAC = play on it locally, even if
             // the "Play here" mode was active.
@@ -1367,7 +1353,7 @@ impl Engine {
         }
         self.out_mode.store(0, Ordering::SeqCst);
         if let Some(uri) = uri {
-            if self.state.read().unwrap().status != PlayStatus::Stopped {
+            if lock::read(&self.state).status != PlayStatus::Stopped {
                 self.output = Some(out);
                 self.start_track(uri, Some(pos));
             } else {
@@ -1480,7 +1466,7 @@ impl Engine {
         // reapply the internal EQ if we leave the delegation
         if was_delegated && !delegated {
             let dsp_ext = self.dsp_external.load(Ordering::SeqCst);
-            self.karaoke.write().unwrap().enabled = self.playback.karaoke && !dsp_ext;
+            lock::write(&self.karaoke).enabled = self.playback.karaoke && !dsp_ext;
             let bands = self
                 .playback
                 .eq
@@ -1491,27 +1477,21 @@ impl Engine {
                     gain_db: b.gain_db,
                 })
                 .collect();
-            self.eq
-                .write()
-                .unwrap()
-                .set_params(self.playback.eq.enabled, bands);
+            lock::write(&self.eq).set_params(self.playback.eq.enabled, bands);
         }
         self.camilla = c;
         status.reachable = reachable;
-        *self.camilla_status.write().unwrap() = status;
+        *lock::write(&self.camilla_status) = status;
     }
 
     /// Fallback to the internal DSP: local DSP reactivated, "home" output.
     fn fallback_internal(&mut self, status: &mut CamillaStatus) {
         self.dsp_external.store(false, Ordering::SeqCst);
-        self.karaoke.write().unwrap().enabled = self.playback.karaoke;
+        lock::write(&self.karaoke).enabled = self.playback.karaoke;
         if let Ok(o) = AudioOutput::new(self.home_device.as_deref()) {
             self.adopt_output(o, self.home_device.clone());
         }
-        self.eq
-            .write()
-            .unwrap()
-            .set_enabled(self.playback.eq.enabled);
+        lock::write(&self.eq).set_enabled(self.playback.eq.enabled);
         status
             .error
             .get_or_insert_with(|| "repli DSP interne".into());
@@ -1533,7 +1513,7 @@ impl Engine {
                 // resynthesizing one with a random id — otherwise "Share" on the
                 // current track returns "track not found".
                 let queued = {
-                    let st = self.state.read().unwrap();
+                    let st = lock::read(&self.state);
                     st.queue_index
                         .and_then(|i| st.queue.get(i))
                         .filter(|t| t.uri == uri)
@@ -1671,7 +1651,7 @@ impl Engine {
                     }
                     self.publish_msg("error", &msg);
                     {
-                        let mut st = self.state.write().unwrap();
+                        let mut st = lock::write(&self.state);
                         st.status = PlayStatus::Stopped;
                         st.position_secs = 0.0;
                     }
@@ -1681,13 +1661,13 @@ impl Engine {
                 let out = self.output.as_mut().unwrap();
                 self.cur_spec = Some(spec);
                 self.cur_rate.store(spec.rate as u64, Ordering::SeqCst);
-                *self.browser_spec.write().unwrap() = Some((spec.rate, u16::from(spec.channels)));
+                *lock::write(&self.browser_spec) = Some((spec.rate, u16::from(spec.channels)));
                 let _ = self.browser_tx.send(BrowserFrame::Spec {
                     rate: spec.rate,
                     channels: u16::from(spec.channels),
                 });
                 {
-                    let mut st = self.state.write().unwrap();
+                    let mut st = lock::write(&self.state);
                     st.current = Some(track);
                     st.duration_secs = duration.unwrap_or(0.0);
                     // unknown duration = live stream (webradio): infinite playback
@@ -1713,7 +1693,7 @@ impl Engine {
                     }
                     let rate = spec.rate.max(1) as f64;
                     self.frames_out.store((s * rate) as u64, Ordering::SeqCst);
-                    self.state.write().unwrap().position_secs = s;
+                    lock::write(&self.state).position_secs = s;
                 }
                 self.publish();
             }
@@ -1721,21 +1701,21 @@ impl Engine {
                 let rate = self.cur_rate.load(Ordering::SeqCst).max(1);
                 self.frames_out
                     .store((secs * rate as f64) as u64, Ordering::SeqCst);
-                self.state.write().unwrap().position_secs = secs;
+                lock::write(&self.state).position_secs = secs;
                 self.publish();
             }
             WorkerMsg::Bpm(bpm) => {
                 if let Some(b) = bpm {
                     let uri = self.pending_uri.clone().unwrap_or_default();
                     tracing::debug!("engine: BPM {b:.1} pour {uri}");
-                    self.bpm.lock().unwrap().insert(uri, b);
+                    lock::lock(&self.bpm).insert(uri, b);
                 }
             }
             WorkerMsg::EndOfTrack => {
                 tracing::debug!(
                     "engine: EndOfTrack recu, frames_out={} pos={:.2} — attente drain anneau de sortie",
                     self.frames_out.load(Ordering::SeqCst),
-                    self.state.read().unwrap().position_secs
+                    lock::read(&self.state).position_secs
                 );
                 // The worker signals EOF when ITS ring is empty, but the
                 // mixer may have buffered the rest in the output ring:
@@ -1785,12 +1765,12 @@ impl Engine {
         if !gapless && xf_ms == 0 {
             return;
         }
-        if self.state.read().unwrap().status != PlayStatus::Playing {
+        if lock::read(&self.state).status != PlayStatus::Playing {
             return;
         }
         let Some(mixer) = &self.mixer else { return };
         let rate = self.cur_rate.load(Ordering::SeqCst).max(1);
-        let dur = self.state.read().unwrap().duration_secs;
+        let dur = lock::read(&self.state).duration_secs;
         if dur <= 0.0 {
             return; // live stream: no preload
         }
@@ -1802,10 +1782,7 @@ impl Engine {
             return;
         }
         let Some(idx) = self.next_index() else { return };
-        let uri = self
-            .state
-            .read()
-            .unwrap()
+        let uri = lock::read(&self.state)
             .queue
             .get(idx)
             .map(|t| t.uri.clone());
@@ -1823,10 +1800,7 @@ impl Engine {
             self.generation.clone(),
             true,
         );
-        let gain = self
-            .loudness_lookup
-            .read()
-            .unwrap()
+        let gain = lock::read(&self.loudness_lookup)
             .as_ref()
             .and_then(|f| f(&uri))
             .unwrap_or(1.0);
@@ -1870,7 +1844,7 @@ impl Engine {
         }
         let Some(mixer) = &self.mixer else { return };
         let rate = self.cur_rate.load(Ordering::SeqCst).max(1);
-        let dur = self.state.read().unwrap().duration_secs;
+        let dur = lock::read(&self.state).duration_secs;
         if dur <= 0.0 {
             return;
         }
@@ -1907,7 +1881,7 @@ impl Engine {
         if am && xf_ms > 0 {
             let uri_a = self.pending_uri.clone().unwrap_or_default();
             let (ba, bb) = {
-                let m = self.bpm.lock().unwrap();
+                let m = lock::lock(&self.bpm);
                 (m.get(&uri_a).copied(), m.get(&p.uri).copied())
             };
             if let Some(a) = ba {
@@ -1952,7 +1926,7 @@ impl Engine {
                             && !spec.is_dsd_dop
                     })
                     .unwrap_or(false)
-                    && self.state.read().unwrap().status == PlayStatus::Playing;
+                    && lock::read(&self.state).status == PlayStatus::Playing;
                 if !compat || (xf_ms == 0 && !self.gapless.load(Ordering::SeqCst)) {
                     // no crossfade possible: B is dropped, the transition
                     // will happen at A's EndOfTrack as before
@@ -1978,7 +1952,7 @@ impl Engine {
                 if let Some(p) = &self.pending_next
                     && let Some(b) = bpm
                 {
-                    self.bpm.lock().unwrap().insert(p.uri.clone(), b);
+                    lock::lock(&self.bpm).insert(p.uri.clone(), b);
                 }
                 if self
                     .pending_next
@@ -2028,7 +2002,7 @@ impl Engine {
             let gen_b = gen_cur;
             let rate = spec.rate.max(1);
             let xf_frames = ((xf_ms as f64 / 1000.0) * rate as f64) as usize;
-            let dur_a = self.state.read().unwrap().duration_secs;
+            let dur_a = lock::read(&self.state).duration_secs;
             let start_at = ((dur_a * rate as f64).max(0.0) - xf_frames as f64).max(0.0) as u64;
             tracing::debug!(
                 "engine: crossfade {xf_ms} ms vers #{} (start_at={start_at}, xf_frames={xf_frames})",
@@ -2053,7 +2027,7 @@ impl Engine {
             let uri = p.uri.clone();
             self.pending_uri = Some(uri.clone());
             let idx = p.index;
-            let queued = self.state.read().unwrap().queue.get(idx).cloned();
+            let queued = lock::read(&self.state).queue.get(idx).cloned();
             let mut track = queued.unwrap_or_else(|| track_from_uri(&uri, &meta, duration));
             if track.duration_secs.is_none() {
                 track.duration_secs = duration.or(meta.duration_secs);
@@ -2067,7 +2041,7 @@ impl Engine {
             // crossfade start); the audio, for its part, stays continuous
             self.frames_out.store(0, Ordering::SeqCst);
             {
-                let mut st = self.state.write().unwrap();
+                let mut st = lock::write(&self.state);
                 st.queue_index = Some(idx);
                 st.current = Some(track);
                 st.duration_secs = duration.unwrap_or(0.0);
@@ -2162,8 +2136,8 @@ impl PlayerEngine {
         let (cmd_tx, cmd_rx) = mpsc::channel();
         let (events, _) = broadcast::channel::<WsEvent>(256);
         let state = Arc::new(RwLock::new(PlayerState::default()));
-        state.write().unwrap().volume = initial_volume.min(100);
-        state.write().unwrap().audio_device = device.clone();
+        lock::write(&state).volume = initial_volume.min(100);
+        lock::write(&state).audio_device = device.clone();
         let volume = Arc::new(AtomicU8::new(initial_volume.min(100)));
         let max_volume = Arc::new(AtomicU8::new(100));
         let curve = Arc::new(AtomicU8::new(0)); // logarithmic by default
@@ -2199,14 +2173,14 @@ impl PlayerEngine {
                     let pos = frames_out.load(Ordering::SeqCst) as f64 / rate;
                     let mut publish = false;
                     {
-                        let mut st = state.write().unwrap();
+                        let mut st = lock::write(&state);
                         if st.status == PlayStatus::Playing {
                             st.position_secs = pos;
                             publish = true;
                         }
                     }
                     if publish {
-                        let st = state.read().unwrap().clone();
+                        let st = lock::read(&state).clone();
                         let _ = events.send(WsEvent::state(&st));
                     }
                 }
@@ -2282,18 +2256,18 @@ impl PlayerEngine {
     /// Installs the loudness gain lookup (uri -> linear gain); called by
     /// the web layer which knows the library and the settings (#37).
     pub fn set_loudness_lookup(&self, f: Option<LoudnessLookup>) {
-        *self.loudness_lookup.write().unwrap() = f;
+        *lock::write(&self.loudness_lookup) = f;
     }
 
     /// Loudness gain (linear) of the given URI's stream, if measured and enabled (#77).
     pub fn loudness_gain(&self, uri: &str) -> Option<f32> {
-        let lk = self.loudness_lookup.read().unwrap();
+        let lk = lock::read(&self.loudness_lookup);
         lk.as_ref().and_then(|f| f(uri))
     }
 
     /// Estimated BPM of the track (worker's on-board analysis, automix #121).
     pub fn bpm_of(&self, uri: &str) -> Option<f64> {
-        self.bpm.lock().unwrap().get(uri).copied()
+        lock::lock(&self.bpm).get(uri).copied()
     }
 
     fn send(&self, cmd: Command) {
@@ -2301,7 +2275,7 @@ impl PlayerEngine {
     }
 
     pub fn state(&self) -> PlayerState {
-        let mut st = self.state.read().unwrap().clone();
+        let mut st = lock::read(&self.state).clone();
         // On a live stream, we inject the current ICY title (StreamTitle) read
         // from the radio registry, updated in the background by the stream.
         if st.is_live
@@ -2321,7 +2295,7 @@ impl PlayerEngine {
         // synchronous state update (like set_volume): the POST /api/queue/append
         // returns an up-to-date state without waiting for the engine thread to process the
         // command (otherwise the response may miss the just-added tracks).
-        self.state.write().unwrap().queue.push(t.clone());
+        lock::write(&self.state).queue.push(t.clone());
         self.send(Command::Enqueue(Box::new(t)));
     }
     /// "Play next": inserts the tracks right after the current track.
@@ -2331,7 +2305,7 @@ impl PlayerEngine {
         // the tracks without waiting for the engine thread to process the
         // command, otherwise the HTTP response races the engine thread.
         if !tracks.is_empty() {
-            let mut st = self.state.write().unwrap();
+            let mut st = lock::write(&self.state);
             // insertion right after the current track (start if nothing is playing)
             let pos = st
                 .queue_index
@@ -2375,7 +2349,7 @@ impl PlayerEngine {
 
     /// Last CamillaDSP status probed by the engine (#82).
     pub fn camilla_status(&self) -> CamillaStatus {
-        self.camilla_status.read().unwrap().clone()
+        lock::read(&self.camilla_status).clone()
     }
 
     /// true = DSP processing is delegated to CamillaDSP (#82).
@@ -2385,19 +2359,19 @@ impl PlayerEngine {
 
     pub fn set_volume(&self, v: u8) {
         // synchronous state update: the POST /api/player/volume returns the up-to-date state
-        self.state.write().unwrap().volume = v.min(100);
+        lock::write(&self.state).volume = v.min(100);
         self.send(Command::SetVolume(v));
     }
     pub fn set_muted(&self, m: bool) {
-        self.state.write().unwrap().muted = m;
+        lock::write(&self.state).muted = m;
         self.send(Command::SetMuted(m));
     }
     pub fn set_repeat(&self, r: RepeatMode) {
-        self.state.write().unwrap().repeat = r;
+        lock::write(&self.state).repeat = r;
         self.send(Command::SetRepeat(r));
     }
     pub fn set_shuffle(&self, s: bool) {
-        self.state.write().unwrap().shuffle = s;
+        lock::write(&self.state).shuffle = s;
         self.send(Command::SetShuffle(s));
     }
     pub fn clear_queue(&self) {
@@ -2430,14 +2404,14 @@ impl PlayerEngine {
     }
     /// Switches the active output: local DAC or browser ("Play here").
     pub fn set_output_mode(&self, m: OutputMode) {
-        self.state.write().unwrap().output_mode = m;
+        lock::write(&self.state).output_mode = m;
         self.send(Command::SetOutputMode(m));
     }
     /// Switches the output to a Chromecast named `name` (#28); `None` keeps the
     /// persisted `cast:` device label.
     pub fn set_cast_output(&self, name: Option<String>) {
         {
-            let mut st = self.state.write().unwrap();
+            let mut st = lock::write(&self.state);
             if let Some(n) = &name {
                 st.audio_device = Some(format!("cast:{n}"));
             }
@@ -2449,7 +2423,7 @@ impl PlayerEngine {
     }
     /// Spec of the current browser stream (rate, channels), if a track is playing.
     pub fn browser_spec(&self) -> Option<(u32, u16)> {
-        *self.browser_spec.read().unwrap()
+        *lock::read(&self.browser_spec)
     }
 }
 
@@ -2677,3 +2651,7 @@ mod tests {
         assert_eq!(prod.occupied_len(), 1);
     }
 }
+
+#[cfg(test)]
+#[path = "engine_poison_tests.rs"]
+mod poison_tests;

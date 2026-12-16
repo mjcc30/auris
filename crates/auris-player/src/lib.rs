@@ -10,6 +10,7 @@ pub mod engine;
 pub mod eq;
 pub mod ffmpeg;
 pub mod karaoke;
+mod lock;
 pub mod loudness;
 pub mod mixer;
 pub mod output;
