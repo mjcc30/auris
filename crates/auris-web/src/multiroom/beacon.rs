@@ -6,11 +6,28 @@ use super::sync::estimate_clock_blocking;
 use super::*;
 
 /// Starts the beacon loop (send every 20 s + receive beacons from
-/// other instances). Dedicated thread, never panics.
+/// other instances) and the clock loop. Dedicated threads, never panic.
 pub fn spawn_beacon(state: AppState) {
+    let clock_state = state.clone();
     let _ = std::thread::Builder::new()
         .name("auris-multiroom".into())
         .spawn(move || beacon_loop(state));
+    let _ = std::thread::Builder::new()
+        .name("auris-mr-clock".into())
+        .spawn(move || clock_loop(clock_state));
+}
+
+/// Refreshes the clock offsets of online group members every 5 s (#94).
+/// Probes block up to 3 s each, hence not on the beacon thread.
+fn clock_loop(state: AppState) {
+    loop {
+        for p in state.multiroom.probe_targets() {
+            if let Some(c) = estimate_clock_blocking(&p.base) {
+                state.multiroom.set_peer_clock(&p.id, c);
+            }
+        }
+        std::thread::sleep(Duration::from_secs(5));
+    }
 }
 
 fn self_base(state: &AppState) -> String {
@@ -56,17 +73,7 @@ fn beacon_loop(state: AppState) {
         .unwrap_or(false);
     let mut buf = [0u8; 2048];
     let mut last_beacon = Instant::now() - BEACON_PERIOD;
-    // Refreshes the clock offsets of online peers every 5 s (#94).
-    let mut last_clock = Instant::now() - Duration::from_secs(5);
     loop {
-        if last_clock.elapsed() >= Duration::from_secs(5) {
-            last_clock = Instant::now();
-            for p in state.multiroom.probe_targets() {
-                if let Some(c) = estimate_clock_blocking(&p.base) {
-                    state.multiroom.set_peer_clock(&p.id, c);
-                }
-            }
-        }
         if last_beacon.elapsed() >= BEACON_PERIOD {
             let beacon = PeerInfo {
                 id: state.multiroom.self_id.clone(),

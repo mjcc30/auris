@@ -9,7 +9,7 @@
 //!   that time then locks position (seek).
 //! - Volume per zone (peer) and per group.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -31,6 +31,7 @@ const MCAST: Ipv4Addr = Ipv4Addr::new(239, 255, 255, 251);
 const MCAST_PORT: u16 = 3011;
 const BEACON_PERIOD: Duration = Duration::from_secs(20);
 const PEER_TTL: Duration = Duration::from_secs(75);
+const MAX_PEERS: usize = 64;
 
 // ---------- models ----------
 
@@ -143,11 +144,28 @@ impl MultiroomHub {
         v
     }
 
+    /// Records a beacon. Beacons are unauthenticated, so the cache is capped:
+    /// once full, only a group member gets in, in place of a non-member.
     pub fn upsert_peer(&self, p: PeerInfo) {
-        self.peers
-            .lock()
-            .unwrap()
-            .insert(p.id.clone(), (p, Instant::now()));
+        let members = self.member_ids();
+        let mut m = self.peers.lock().unwrap();
+        if m.len() >= MAX_PEERS && !m.contains_key(&p.id) {
+            let cutoff = Instant::now() - PEER_TTL;
+            m.retain(|_, (_, seen)| *seen > cutoff);
+            if m.len() >= MAX_PEERS {
+                let victim = m.keys().find(|id| !members.contains(*id)).cloned();
+                match victim {
+                    Some(v) if members.contains(&p.id) => m.remove(&v),
+                    _ => return,
+                };
+            }
+        }
+        m.insert(p.id.clone(), (p, Instant::now()));
+    }
+
+    fn member_ids(&self) -> HashSet<String> {
+        let groups = self.groups.lock().unwrap();
+        groups.iter().flat_map(|g| g.members.clone()).collect()
     }
 
     pub fn peers(&self) -> Vec<PeerInfo> {
@@ -161,7 +179,10 @@ impl MultiroomHub {
 
     /// Peers whose clock the background thread keeps measuring.
     pub fn probe_targets(&self) -> Vec<PeerInfo> {
-        self.peers()
+        let members = self.member_ids();
+        let mut peers = self.peers();
+        peers.retain(|p| members.contains(&p.id));
+        peers
     }
 
     pub fn groups(&self) -> Vec<Group> {
