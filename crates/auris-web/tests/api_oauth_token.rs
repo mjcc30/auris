@@ -113,7 +113,7 @@ fn qobuz_source(api_base: String) -> Source {
             password: String::new(),
             quality: "hires".into(),
             app_id: None,
-            app_secret: None,
+            app_secret: Some("mock".into()), // no web player lookup (#580)
             api_base: Some(api_base),
         },
         enabled: true,
