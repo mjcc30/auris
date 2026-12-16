@@ -3,10 +3,8 @@
 //! The UI is a Vite build (ui/dist) embedded in the binary: the binary stays
 //! self-contained, no separate frontend install is required.
 
-use std::collections::HashMap;
 use std::net::SocketAddr;
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::Arc;
 
 use axum::{
     Json, Router,
@@ -20,17 +18,12 @@ use rust_embed::RustEmbed;
 use serde::{Deserialize, Serialize};
 
 use auris_core::{
-    Alarm, AlarmState, AurisError, BrowseEntry, FavKind, Favorites, LibraryStats, OutputMode,
-    PinKind, Pins, PlayStatus, Playlist, RadioEntry, RepeatMode, SearchGroup, SearchResults,
-    Settings, ShareKind, ShareLink, SmartRules, Source, SourceHealth, Track, WsEvent, ZipWriter,
-    lyrics, search_semantic,
+    Alarm, AurisError, BrowseEntry, FavKind, Favorites, LibraryStats, OutputMode, PinKind, Pins,
+    PlayStatus, Playlist, RadioEntry, RepeatMode, SearchGroup, SearchResults, ShareKind, ShareLink,
+    SmartRules, Source, SourceHealth, Track, WsEvent, ZipWriter, lyrics, search_semantic,
 };
-use auris_library::Library;
-use auris_player::{
-    AudioOutput, PlayerEngine, TrackMeta, probe_meta_with_path, wasapi_dop, wasapi_exclusive,
-};
+use auris_player::{TrackMeta, probe_meta_with_path, wasapi_dop, wasapi_exclusive};
 use auris_sources::{SourcesManager, UriRef, discover_removable, resolve_uri};
-use auris_updater::Updater;
 
 mod artistinfo;
 mod artwork;
@@ -62,6 +55,7 @@ pub mod signal_path;
 pub mod socketio;
 pub mod source_health;
 pub mod spotify;
+mod state;
 pub mod subsonic;
 mod util;
 mod volumio_v1;
@@ -71,185 +65,13 @@ pub(crate) use util::audio_content_type;
 use util::{content_type_for_image, html_escape, strip_ansi, urlencode, zip_download_name};
 
 pub use multiroom::{MultiroomHub, peer_id};
+pub use state::{
+    AppState, ConfigRestoreSink, DeviceLister, ExtHttpGet, PlayerSink, PowerAction, SettingsSink,
+};
 
 #[derive(RustEmbed)]
 #[folder = "../../ui/dist/"]
 struct UiAssets;
-
-/// Settings persistence sink (config.toml).
-pub type SettingsSink = Arc<dyn Fn(&Settings) + Send + Sync>;
-
-/// Audio output persistence sink (DAC + mode) in config.toml.
-pub type PlayerSink = Arc<dyn Fn(Option<String>, OutputMode) + Send + Sync>;
-
-/// Lists available audio devices (injectable for tests).
-pub type DeviceLister = Arc<dyn Fn() -> Vec<auris_core::AudioDeviceInfo> + Send + Sync>;
-
-/// External HTTP GET (lrclib.net, Wikipedia), injectable for tests.
-/// Returns the response body, or None if the request failed.
-pub type ExtHttpGet = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
-
-/// Shared web application state.
-#[derive(Clone)]
-pub struct AppState {
-    pub engine: Arc<PlayerEngine>,
-    pub library: Arc<Library>,
-    pub sources: Arc<SourcesManager>,
-    pub updater: Arc<Updater>,
-    pub started_at: i64,
-    /// Called after each source change (add/remove/toggle)
-    /// to persist the config. `None` = no persistence (tests).
-    pub sources_sink: Option<Arc<dyn Fn(Vec<Source>) + Send + Sync>>,
-    /// Current settings (Settings menu, Volumio Nova style).
-    pub settings: Arc<RwLock<Settings>>,
-    /// Persists settings to config.toml. `None` = no persistence (tests).
-    pub settings_sink: Option<SettingsSink>,
-    /// Persists the chosen audio device + output mode (config.toml).
-    /// `None` = no persistence (tests).
-    pub player_sink: Option<PlayerSink>,
-    /// Persists the WASAPI exclusive bit-perfect mode (config.toml `audio_exclusive`).
-    /// `None` = no persistence (tests).
-    pub exclusive_sink: Option<Arc<dyn Fn(bool) + Send + Sync>>,
-    /// Persists the update channel (config.toml `update_channel`). `None` = no persistence (tests).
-    pub channel_sink: Option<Arc<dyn Fn(String) + Send + Sync>>,
-    /// Lists audio devices (default `AudioOutput::devices`).
-    pub device_lister: Option<DeviceLister>,
-    /// External HTTP GET (lrclib lyrics, Wikipedia bio). `None` = real reqwest.
-    pub ext_http: Option<ExtHttpGet>,
-    /// Data directory (storage, logs, factory reset).
-    pub data_dir: PathBuf,
-    /// Allows restart/shutdown from the UI (config `power_control`).
-    pub power_control: bool,
-    /// Executes a power action. `None` = real system command.
-    pub power_ops: Option<Arc<dyn Fn(PowerAction) + Send + Sync>>,
-    /// Log file if file logging is active.
-    pub log_path: Option<PathBuf>,
-    /// Sleep timer / alarm state (tick 1x/s in `serve`).
-    pub alarms: Arc<Mutex<AlarmState>>,
-    /// MusicBrainz cache (recording entry per track) — #26, built on the fly.
-    pub mb_cache: Arc<Mutex<Option<Arc<lastfm::MbCache>>>>,
-    /// Address actually bound by `serve` (set at startup) —
-    /// used as fallback for the base URL announced in SSDP/DLNA (#35).
-    pub bound_addr: Arc<RwLock<Option<SocketAddr>>>,
-    /// Multiroom: discovered peers (multicast beacon) + persisted groups (#23).
-    pub multiroom: Arc<multiroom::MultiroomHub>,
-    /// Community plugin host (#8 — docs/PLUGIN_SYSTEM.md).
-    pub plugins: Arc<auris_plugins::PluginHost>,
-    /// Injectable HTTP fetch for the plugin catalog (#154). `None` = real reqwest.
-    pub plugin_fetch: Option<auris_plugins::catalog::HttpFetch>,
-    /// Injectable HTTP fetch for the theme catalog (#155). `None` = real reqwest.
-    pub theme_fetch: Option<auris_plugins::catalog::HttpFetch>,
-    /// socket.io hub (Engine.IO v3) for Volumio mobile clients (#45).
-    pub socketio: Arc<socketio::SocketIoHub>,
-    /// Rip CD via whipper (#27).
-    pub ripcd: Arc<ripcd::RipCdHub>,
-    /// Recording of web radios "old-school style" (#101).
-    pub recorder: Arc<recorder::RecorderHub>,
-    pub downloads: Arc<downloads::DownloadsHub>,
-    /// Latest source health probes (#117).
-    pub health: Arc<source_health::HealthHub>,
-    /// Active Flow state (#120): infinite queue + local taste profile.
-    pub flow: Arc<flow::FlowHub>,
-    /// Spotify Connect via librespot (#24).
-    pub spotify: Arc<spotify::SpotHub>,
-    /// Bluetooth output (BlueZ bluetoothctl on Linux) — #34.
-    pub bt: Arc<bluetooth::BluetoothHub>,
-    /// Chromecast (CastV2) output: mDNS discovery + live PCM stream — #28.
-    pub cast: Arc<cast::CastHub>,
-    /// Pending OAuth redirect flows for account-based sources (#290/#289).
-    pub oauth: Arc<oauth::OAuthHub>,
-    /// ZIP archive extraction progress (#152).
-    pub extract: Arc<extract::ExtractHub>,
-    /// Login sessions (id -> expiration) for the optional access token (#97).
-    pub sessions: Arc<RwLock<HashMap<String, i64>>>,
-}
-
-/// Power action (restart / shut down the host machine).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PowerAction {
-    Reboot,
-    Shutdown,
-}
-
-impl AppState {
-    /// Builds a state with default settings and no persistence.
-    pub fn new(
-        engine: Arc<PlayerEngine>,
-        library: Arc<Library>,
-        sources: Arc<SourcesManager>,
-        updater: Arc<Updater>,
-        data_dir: PathBuf,
-    ) -> Self {
-        let settings = Settings::default();
-        sources.set_stream_cache_enabled(settings.playback.stream_cache_enabled);
-        AppState {
-            engine: engine.clone(),
-            library,
-            sources,
-            updater,
-            started_at: chrono::Utc::now().timestamp(),
-            sources_sink: None,
-            settings: Arc::new(RwLock::new(settings)),
-            settings_sink: None,
-            player_sink: None,
-            exclusive_sink: None,
-            channel_sink: None,
-            device_lister: None,
-            ext_http: None,
-            multiroom: Arc::new(multiroom::MultiroomHub::new(
-                data_dir.clone(),
-                multiroom::peer_id(&data_dir),
-            )),
-            plugins: Arc::new(auris_plugins::PluginHost::new(&data_dir)),
-            plugin_fetch: None,
-            theme_fetch: None,
-            socketio: socketio::SocketIoHub::new(),
-            ripcd: ripcd::RipCdHub::new(),
-            recorder: recorder::RecorderHub::new(),
-            downloads: Arc::new(downloads::DownloadsHub::new(&data_dir)),
-            health: Arc::new(source_health::HealthHub::new(&data_dir)),
-            flow: Arc::new(Mutex::new(None)),
-            spotify: spotify::SpotHub::new(),
-            bt: bluetooth::BluetoothHub::new(),
-            cast: Arc::new(cast::CastHub::new(engine)),
-            oauth: oauth::OAuthHub::new(),
-            extract: Arc::new(extract::ExtractHub::default()),
-            sessions: Arc::new(RwLock::new(HashMap::new())),
-            data_dir,
-            power_control: false,
-            power_ops: None,
-            log_path: None,
-            alarms: Arc::new(Mutex::new(AlarmState::default())),
-            mb_cache: Arc::new(Mutex::new(None)),
-            bound_addr: Arc::new(RwLock::new(None)),
-        }
-    }
-
-    fn persist_sources(&self) {
-        if let Some(sink) = &self.sources_sink {
-            sink(self.sources.list());
-        }
-    }
-
-    fn persist_settings(&self) {
-        if let Some(sink) = &self.settings_sink {
-            sink(&self.settings.read().unwrap());
-        }
-    }
-
-    fn list_devices(&self) -> Vec<auris_core::AudioDeviceInfo> {
-        match &self.device_lister {
-            Some(l) => l(),
-            None => AudioOutput::devices(),
-        }
-    }
-
-    fn persist_player(&self, device: Option<String>, mode: OutputMode) {
-        if let Some(sink) = &self.player_sink {
-            sink(device, mode);
-        }
-    }
-}
 
 /// API error -> JSON {"error": ...}.
 pub struct ApiError(pub(crate) AurisError);
