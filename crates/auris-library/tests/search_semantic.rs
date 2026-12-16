@@ -121,3 +121,30 @@ fn search_grouped_semantique() {
 
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn search_ignores_case_and_accents() {
+    let root = unique_tmp("libfold");
+    std::fs::create_dir_all(&root).unwrap();
+    let src = Source::new_local("s1", root.to_str().unwrap());
+    let mgr = Arc::new(SourcesManager::new(vec![src]).unwrap());
+    let lib = Library::open(&root.join("db"), mgr).unwrap();
+    lib.upsert_track(&mk_track(
+        "src://s1/a.flac",
+        "s1",
+        "Halo",
+        "Beyoncé",
+        "Işık",
+        Some("Électro"),
+    ))
+    .unwrap();
+
+    for q in ["beyonce", "BEYONCÉ", "isik"] {
+        assert_eq!(lib.tracks_page(None, None, Some(q), 10, 0).0, 1, "page {q}");
+        assert_eq!(lib.search(q).len(), 1, "search {q}");
+        assert_eq!(lib.search_grouped(q, None).tracks.total, 1, "grouped {q}");
+    }
+    // the genre is not part of the track page filter
+    assert_eq!(lib.search("electro").len(), 1);
+    assert_eq!(lib.search_grouped("electro", None).tracks.total, 1);
+}

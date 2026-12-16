@@ -4,17 +4,20 @@
 
 use std::collections::BTreeSet;
 
+use crate::fold;
+
 /// FR/EN stop words removed from the query before scoring.
 const STOPWORDS: &[&str] = &[
     // FR
     "le", "la", "les", "un", "une", "des", "du", "de", "d", "l", "et", "ou", "the", "a", "an",
     "and", "of", "in", "on", "my", "me", "i", "je", "tu", "il", "elle", "nous", "vous", "son",
     "sa", "ses", "mon", "ma", "mes", "pour", "par", "avec", "sur", "au", "aux", "en", "dans",
-    "que", "qui", "quoi", "est", "pas", "plus", "très", "une", "this", "that", "with", "for", "to",
+    "que", "qui", "quoi", "est", "pas", "plus", "tres", "une", "this", "that", "with", "for", "to",
     "is", "it", "de la", "ce", "cette",
 ];
 
 /// Mood/keyword expansion → associated genre/style terms (FR + EN).
+/// Keys are written folded (no accents).
 /// A query containing the key boosts tracks whose genre/title
 /// contains one of the expansion terms.
 const MOOD_SYNONYMS: &[(&str, &[&str])] = &[
@@ -44,11 +47,11 @@ const MOOD_SYNONYMS: &[(&str, &[&str])] = &[
     ),
     ("relax", &["acoustic", "ambient", "lounge", "chill", "jazz"]),
     (
-        "détente",
+        "detente",
         &["acoustic", "ambient", "lounge", "chill", "bossa"],
     ),
     (
-        "énergique",
+        "energique",
         &[
             "rock",
             "electro",
@@ -86,7 +89,7 @@ const MOOD_SYNONYMS: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "mélancolique",
+        "melancolique",
         &[
             "melancholic",
             "sad",
@@ -118,7 +121,7 @@ const MOOD_SYNONYMS: &[(&str, &[&str])] = &[
         &["pop", "funk", "disco", "soul", "reggae", "upbeat"],
     ),
     (
-        "fête",
+        "fete",
         &[
             "dance", "house", "techno", "disco", "party", "electro", "funk",
         ],
@@ -172,7 +175,7 @@ const MOOD_SYNONYMS: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "étude",
+        "etude",
         &[
             "ambient",
             "classical",
@@ -256,18 +259,6 @@ const MOOD_SYNONYMS: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "électro",
-        &[
-            "electro",
-            "techno",
-            "house",
-            "trance",
-            "edm",
-            "synthwave",
-            "electronic",
-        ],
-    ),
-    (
         "electro",
         &[
             "electro",
@@ -288,7 +279,7 @@ const MOOD_SYNONYMS: &[(&str, &[&str])] = &[
         &["reggae", "dub", "ska", "rocksteady", "dancehall"],
     ),
     (
-        "métal",
+        "metal",
         &[
             "metal",
             "heavy metal",
@@ -296,11 +287,8 @@ const MOOD_SYNONYMS: &[(&str, &[&str])] = &[
             "death metal",
             "black metal",
             "doom",
+            "power metal",
         ],
-    ),
-    (
-        "metal",
-        &["metal", "heavy metal", "thrash", "doom", "power metal"],
     ),
     ("pop", &["pop", "synth pop", "indie pop", "kpop", "jpop"]),
     (
@@ -357,17 +345,18 @@ const MOOD_SYNONYMS: &[(&str, &[&str])] = &[
         "kids",
         &["comptine", "children", "kids", "disney", "animation"],
     ),
-    ("noël", &["christmas", "noel", "holiday", "carol", "hymn"]),
+    ("noel", &["christmas", "noel", "holiday", "carol", "hymn"]),
     ("christmas", &["christmas", "noel", "holiday", "carol"]),
 ];
 
-/// Tokenize: lowercase, split on any non-alphanumeric character,
+/// Tokenize: [`fold`], split on any non-alphanumeric character,
 /// drop stopwords and tokens shorter than 2 characters.
 pub fn tokenize(s: &str) -> Vec<String> {
-    s.split(|c: char| !c.is_alphanumeric())
-        .filter(|t| !t.is_empty())
-        .map(|t| t.to_lowercase())
-        .filter(|t| t.len() >= 2 && !STOPWORDS.contains(&t.as_str()))
+    // fold first: a decomposed accent is not alphanumeric and would split a word
+    fold(s)
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|t| t.len() >= 2 && !STOPWORDS.contains(t))
+        .map(str::to_string)
         .collect()
 }
 
@@ -490,7 +479,7 @@ pub fn score_field(terms: &[(String, f64)], field: &str, weight: f64) -> f64 {
     if terms.is_empty() || field.trim().is_empty() {
         return 0.0;
     }
-    let f = field.to_lowercase();
+    let f = fold(field);
     let f_tokens = tokenize(&f);
     let mut s = 0.0;
     for (qt, qw) in terms {
@@ -557,7 +546,7 @@ mod tests {
     fn tokenize_drops_stopwords_and_short() {
         assert_eq!(
             tokenize("Le Chat de Schrödinger"),
-            vec!["chat", "schrödinger"]
+            vec!["chat", "schrodinger"]
         );
         assert_eq!(tokenize("la la la"), Vec::<String>::new());
         assert!(tokenize("a b c").is_empty());
