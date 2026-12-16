@@ -220,8 +220,7 @@ impl Drop for ExclusiveStream {
 mod imp {
     use super::{DeviceFormat, build_wfx, candidates};
     use crate::decoder::OutputSpec;
-    use crate::eq::EqProcessor;
-    use crate::output::{Cons, RenderParams, Stash, WriteOut, compute_gain, render_samples};
+    use crate::output::{Cons, RenderParams, RenderState, WriteOut, compute_gain, render_samples};
     use crate::wasapi_dop::{ComGuard, find_device_by_name};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, mpsc};
@@ -741,8 +740,7 @@ mod imp {
                 let mut buf_frames = buf_frames;
                 let mut period_hns = period_hns;
                 let forward_browser = !dop;
-                let mut eq_proc = EqProcessor::new();
-                let mut stash: Option<Stash> = None;
+                let mut render_state = RenderState::new();
                 let mut paused = false;
                 // In polling mode we push at most ~1 period per iteration;
                 // below a threshold we sleep a quarter of a period.
@@ -865,13 +863,12 @@ mod imp {
                     );
                     let _ = render_samples::<T>(
                         &mut buf,
-                        &mut stash,
+                        &mut render_state,
                         &mut cons,
                         &params.generation,
                         src_ch,
                         out_ch,
                         &params.eq,
-                        &mut eq_proc,
                         rate,
                         &params.karaoke,
                         gain,

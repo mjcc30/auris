@@ -182,12 +182,19 @@ impl EqProcessor {
         if !cfg.enabled || cfg.bands.iter().all(|b| b.gain_db.abs() < 1e-6) {
             return x;
         }
-        if self.chain.is_none() || self.version != cfg.version || self.rate != sample_rate {
-            self.chain = Some(EqChain::new(&cfg.bands, sample_rate, channels));
-            self.version = cfg.version;
-            self.rate = sample_rate;
-        }
-        self.chain.as_mut().unwrap().process_sample(ch, x)
+        let chain =
+            if self.chain.is_none() || self.version != cfg.version || self.rate != sample_rate {
+                self.version = cfg.version;
+                self.rate = sample_rate;
+                self.chain
+                    .insert(EqChain::new(&cfg.bands, sample_rate, channels))
+            } else {
+                match self.chain.as_mut() {
+                    Some(c) => c,
+                    None => return x,
+                }
+            };
+        chain.process_sample(ch, x)
     }
 }
 

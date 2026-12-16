@@ -8,10 +8,10 @@ use auris_core::{AurisError, BrowserFrame, Result};
 use ringbuf::traits::Consumer;
 use tokio::sync::broadcast;
 
-use super::{AudioOutput, Cons, compute_gain};
+use super::{AudioOutput, Cons, RenderState, compute_gain};
 use crate::decoder::{ChunkData, OutputSpec};
 use crate::dsp::dsp_sample;
-use crate::eq::{EqConfig, EqProcessor};
+use crate::eq::EqConfig;
 use crate::karaoke::KaraokeCfg;
 
 impl AudioOutput {
@@ -47,7 +47,7 @@ impl AudioOutput {
             .name("auris-browser".into())
             .spawn(move || {
                 let start = std::time::Instant::now();
-                let mut eq_proc = EqProcessor::new();
+                let mut render_state = RenderState::new();
                 let mut sent: u64 = 0;
                 loop {
                     if stop2.load(Ordering::Relaxed) {
@@ -65,8 +65,8 @@ impl AudioOutput {
                             };
                             frames_out.fetch_add(frames, Ordering::Relaxed);
                             if forward_pcm && let ChunkData::F32(v) = chunk.data {
-                                let eq_cfg = eq.read().unwrap();
-                                let k_cfg = karaoke.read().unwrap();
+                                render_state.refresh_dsp(&eq, &karaoke);
+                                let (eq_cfg, k_cfg, eq_proc) = render_state.dsp();
                                 let gain = compute_gain(
                                     volume.load(Ordering::Relaxed),
                                     max_volume.load(Ordering::Relaxed),
@@ -82,9 +82,9 @@ impl AudioOutput {
                                             f,
                                             src_channels,
                                             c,
-                                            *k_cfg,
-                                            &eq_cfg,
-                                            &mut eq_proc,
+                                            k_cfg,
+                                            eq_cfg,
+                                            eq_proc,
                                             rate,
                                         );
                                         pcm.push(s * gain);
@@ -161,7 +161,7 @@ impl AudioOutput {
                     pipe.display(),
                     rate
                 );
-                let mut eq_proc = EqProcessor::new();
+                let mut render_state = RenderState::new();
                 let mut pcm: Vec<f32> = Vec::new();
                 let mut bytes: Vec<u8> = Vec::new();
                 let mut dop_warned = false;
@@ -182,8 +182,8 @@ impl AudioOutput {
                             frames_out.fetch_add(frames, Ordering::Relaxed);
                             match chunk.data {
                                 ChunkData::F32(v) => {
-                                    let eq_cfg = eq.read().unwrap();
-                                    let k_cfg = karaoke.read().unwrap();
+                                    render_state.refresh_dsp(&eq, &karaoke);
+                                    let (eq_cfg, k_cfg, eq_proc) = render_state.dsp();
                                     let gain = compute_gain(
                                         volume.load(Ordering::Relaxed),
                                         max_volume.load(Ordering::Relaxed),
@@ -200,9 +200,9 @@ impl AudioOutput {
                                                 f,
                                                 src_channels,
                                                 c,
-                                                *k_cfg,
-                                                &eq_cfg,
-                                                &mut eq_proc,
+                                                k_cfg,
+                                                eq_cfg,
+                                                eq_proc,
                                                 rate,
                                             );
                                             pcm.push(s * gain);
