@@ -108,6 +108,29 @@ Agents may be driven by [Timon](https://github.com/ai-timon/timon); setup in
 - `.worktreelinks` links `target` into task worktrees, so `.gitignore` keeps
   `/target` without a trailing slash.
 
+## Coordination between agents
+
+Several agents work on this repository at the same time, outside of one tool:
+Timon (orchestrator Kiwi and its task agents), Antigravity IDE and Claude
+Code. None of them can wake another one up, so GitHub is the shared board and
+Timon's CLI is the shared inbox:
+
+- **Claim before you start.** Before writing code for an issue, check its
+  labels and the open PRs (`gh pr list`, `gh issue view <n>`). An issue
+  labelled `status/in-progress` or with an open PR belongs to someone else:
+  pick another one. Otherwise add `status/in-progress` and a comment
+  `Pris par <agent> — branche <branch>`, then start.
+- **Release when you stop.** The PR moves the issue to `status/review`. If you
+  give up or get blocked, remove `status/in-progress` and say why in a comment.
+- **Files, not only issues.** Two agents never edit the same file at the same
+  time: before taking an issue, check that no open PR or claimed issue touches
+  the files it needs. When in doubt, ask in the issue.
+- **Talk to Timon through its CLI**, from any terminal: `timon task list
+  --project auris` shows what its agents are doing; `timon send <mission-id>
+  --input-file <file>` writes to the orchestrator (its mission id is the
+  `series_id` of its tasks). Timon agents answer in the issue or PR, since they
+  cannot reach the other agents directly.
+
 ## Project skills (every agent, every backend)
 
 `.agents/skills/` holds the procedures every agent follows, whatever its CLI
