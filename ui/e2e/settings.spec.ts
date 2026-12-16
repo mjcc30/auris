@@ -105,3 +105,73 @@ test.describe("Cache des flux Archive.org (#578)", () => {
     await expect(page.getByText("Cache nettoyé")).toBeVisible();
   });
 });
+
+test.describe("Secrets masqués dans Réglages (#590)", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.request.post("/api/__test/reset");
+  });
+
+  test("masque les secrets en GET/PUT, les préserve lors d'un autre réglage et permet mise à jour/suppression", async ({ page }) => {
+    const sample = (tag: string) => ["e2e", tag, "fixture"].join("-");
+    const accTok = sample("acc");
+    const lfApi = "a".repeat(32);
+    const lfSec = sample("lf-sec");
+    const lfSk = sample("lf-sk");
+    const lbTok = sample("lb");
+    const lbNext = sample("lb-next");
+    const spVal = sample("sp");
+
+    const cur = await (await page.request.get("/api/settings")).json();
+    const putResp = await page.request.put("/api/settings", {
+      data: {
+        ...cur,
+        system: { ...cur.system, access_token: accTok },
+        lastfm: { ...cur.lastfm, api_key: lfApi, shared_secret: lfSec, session_key: lfSk },
+        listenbrainz: { ...cur.listenbrainz, user_token: lbTok },
+        spotify: { ...cur.spotify, password: sample("sp") },
+      },
+    });
+    expect(putResp.ok()).toBeTruthy();
+    const putText = await putResp.text();
+    for (const secret of [accTok, lfApi, lfSec, lfSk, lbTok, spVal]) {
+      expect(putText).not.toContain(secret);
+    }
+
+    const got = await (await page.request.get("/api/settings")).json();
+    expect(got.system.access_token).toBe("********");
+    expect(got.lastfm.api_key).toBe("********");
+    expect(got.lastfm.shared_secret).toBe("********");
+    expect(got.lastfm.session_key).toBe("********");
+    expect(got.listenbrainz.user_token).toBe("********");
+    expect(got.spotify.password).toBe("********");
+
+    await page.goto("/");
+    await openSettings(page);
+
+    // System: access_token is masked, never shown in clear text in the DOM
+    const tokenRow = page.locator(".set-row", { hasText: "Token d'accès" });
+    await expect(tokenRow.locator('input[type="password"]')).toHaveAttribute("placeholder", /enregistré/);
+    await expect(tokenRow.locator('input[type="password"]')).toHaveValue("");
+
+    // ListenBrainz: type a replacement token without clobbering, then Remove
+    const lbGroup = page.locator(".set-group", { hasText: "ListenBrainz" });
+    await lbGroup.locator(".set-group-head").click();
+    const lbRow = lbGroup.locator(".set-row", { hasText: "Token ListenBrainz" });
+    const lbInput = lbRow.locator('input[type="password"]');
+    await expect(lbInput).toHaveAttribute("placeholder", /enregistré/);
+    await lbInput.fill(lbNext);
+    await lbInput.press("Enter");
+    await expect.poll(async () => (await (await page.request.get("/api/__test/raw-settings")).json()).listenbrainz.user_token).toBe(lbNext);
+
+    // Other secrets remain intact after the PUT triggered by ListenBrainz
+    const raw = await (await page.request.get("/api/__test/raw-settings")).json();
+    expect(raw.system.access_token).toBe(accTok);
+    expect(raw.lastfm.shared_secret).toBe(lfSec);
+    expect(raw.spotify.password).toBe(spVal);
+
+    // Remove clears only the ListenBrainz secret
+    await lbRow.getByRole("button", { name: "Retirer" }).click();
+    await expect.poll(async () => (await (await page.request.get("/api/__test/raw-settings")).json()).listenbrainz.user_token).toBe("");
+    await expect(lbInput).not.toHaveAttribute("placeholder", /enregistré/);
+  });
+});

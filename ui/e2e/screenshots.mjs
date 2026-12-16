@@ -222,6 +222,27 @@ const SCENARIOS = {
     await page.locator(".more-item", { hasText: "Lire sur" }).click();
     await page.locator(".output-menu").waitFor();
   },
+  // #590 — Settings Last.fm section with stored credentials: before = api_key in clear text, after = masked SecretInput + Remove button.
+  590: async (page) => {
+    await post("/api/__test/reset");
+    const cur = await (await fetch(`${BASE}/api/settings`)).json();
+    await fetch(`${BASE}/api/settings`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        ...cur,
+        lastfm: { ...cur.lastfm, api_key: "a".repeat(32), shared_secret: "lf-shot-secret", session_key: "lf-shot-sk" },
+        listenbrainz: { ...cur.listenbrainz, user_token: "lb-shot-token" },
+      }),
+    });
+    await page.goto(BASE + "/", { waitUntil: "networkidle" });
+    await page.locator(".nav-item", { hasText: "Réglages" }).first().click();
+    const lf = page.locator(".set-group", { hasText: "Last.fm / MusicBrainz" });
+    await lf.waitFor();
+    await lf.locator(".set-group-head").click();
+    await lf.locator(".set-row", { hasText: "Clés API Last.fm" }).waitFor();
+    await lf.scrollIntoViewIfNeeded();
+  },
 };
 
 // Fresh mock state with the given sources, on the home page.
