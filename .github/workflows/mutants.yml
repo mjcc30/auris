@@ -12,6 +12,11 @@ name: Mutation testing
 #   (--in-diff), and debuginfo is disabled (CARGO_PROFILE_*_DEBUG=0): a leg
 #   drops from ~40 GB / hours to ~10 GB / minutes. Full sharded runs stay on
 #   main pushes and the weekly/manual full run.
+# - PRs: the scope job counts the in-diff mutants of each crate
+#   (`cargo mutants --list`): a crate with none gets no leg, the others get
+#   one leg per MUTANTS_PER_LEG mutants instead of the full shard count. Every
+#   leg pays a build plus a baseline test run, so 16 legs for 15 mutants left
+#   the 4 self-hosted runners queued for hours.
 #
 # Config: .cargo/mutants.toml (examine/exclude globs, skip_calls, timeouts).
 # cargo-mutants exits 0 even when mutants survive, so the ratchet script is
@@ -78,9 +83,25 @@ jobs:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
+      # PRs only: `cargo mutants --list` counts the in-diff mutants (no build,
+      # cargo metadata only) so the matrix gets one leg per MUTANTS_PER_LEG
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        if: github.event_name == 'pull_request'
+        with:
+          toolchain: stable
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2
+        if: github.event_name == 'pull_request'
+        with:
+          tool: cargo-mutants@27.1.0
       - name: portée (crates modifiés par la PR / le push)
         id: scope
         shell: bash
+        env:
+          # ~15 s per mutant with -j 2 on auris-pc (measured on #700): ~20 min a leg
+          MUTANTS_PER_LEG: "80"
+          # listing only reads cargo metadata: skip installing the pinned
+          # toolchain of rust-toolchain.toml just for that
+          RUSTUP_TOOLCHAIN: stable
         run: |
           set -euo pipefail
           # #366: un push sur main est un squash-merge de PR (titre en (#NNN)) :
@@ -135,10 +156,25 @@ jobs:
             echo "matrix=[]" >> "$GITHUB_OUTPUT"
             echo "aucun crate modifié — mutants ignoré"
           else
+            if [ "${{ github.event_name }}" = "pull_request" ]; then
+              git diff "origin/${{ github.base_ref }}...HEAD" > "$RUNNER_TEMP/in-diff.patch"
+            fi
             MATRIX="["
             FIRST=1
             for c in $CRATES; do
               N=$(shards_for "$c")
+              if [ "${{ github.event_name }}" = "pull_request" ]; then
+                # same patch as the legs' --in-diff; on a listing error keep
+                # the full shard count rather than skip the crate
+                if COUNT=$(cargo mutants --list --in-diff "$RUNNER_TEMP/in-diff.patch" -p "$c" | wc -l); then
+                  LEGS=$(( (COUNT + MUTANTS_PER_LEG - 1) / MUTANTS_PER_LEG ))
+                  [ "$LEGS" -lt "$N" ] && N=$LEGS
+                  echo "$c: $COUNT mutant(s) dans la diff -> $N leg(s)"
+                else
+                  echo "$c: liste des mutants en échec -> $N leg(s)"
+                fi
+                [ "$N" -eq 0 ] && continue
+              fi
               # cargo-mutants 27: shard k/n is 0-based (k < n) -> shards 0..N-1
               for s in $(seq 0 $((N - 1))); do
                 if [ "$FIRST" -eq 0 ]; then MATRIX="$MATRIX,"; fi
@@ -147,8 +183,15 @@ jobs:
               done
             done
             MATRIX="$MATRIX]"
-            echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
-            echo "portée: $CRATES"
+            if [ "$FIRST" -eq 1 ]; then
+              # every changed crate has 0 in-diff mutant: nothing to run
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              echo "matrix=[]" >> "$GITHUB_OUTPUT"
+              echo "aucun mutant dans la diff — mutants ignoré"
+            else
+              echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
+              echo "portée: $CRATES"
+            fi
           fi
 
   scoped:
