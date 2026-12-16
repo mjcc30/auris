@@ -13,6 +13,10 @@ use auris_core::{AurisError, BrowseEntry, Result, Source};
 
 use crate::{SeekRead, SourceBackend};
 
+mod playlist;
+use playlist::fetch_text;
+pub use playlist::{is_playlist_url, parse_m3u};
+
 const CHUNK: u64 = 1024 * 1024; // read-ahead 1 MB
 /// Browser-like User-Agent: some CDNs (googlevideo/YouTube #316, cf. the ffmpeg
 /// fallback in auris-player) reject the default reqwest UA.
@@ -381,74 +385,6 @@ impl HttpSource {
     }
 }
 
-/// Parses an m3u/m3u8 playlist body into navigation entries. Pure function
-/// (fuzzed in `fuzz/`). `base_dir` = URL of the playlist's folder, to
-/// resolve relative paths.
-pub fn parse_m3u(body: &str, base_dir: &str) -> Vec<BrowseEntry> {
-    let mut out = Vec::new();
-    let mut extinf: Option<String> = None;
-    for line in body.lines() {
-        let line = line.trim();
-        if line.is_empty() {
-            continue;
-        }
-        if let Some(rest) = line.strip_prefix("#EXTINF:") {
-            extinf = rest.split(',').nth(1).map(|s| s.trim().to_string());
-            continue;
-        }
-        if line.starts_with('#') {
-            continue;
-        }
-        let abs = if line.starts_with("http://") || line.starts_with("https://") {
-            line.to_string()
-        } else {
-            format!("{}/{}", base_dir, line.trim_start_matches('/'))
-        };
-        let name = extinf.take().unwrap_or_else(|| {
-            abs.rsplit('/')
-                .next()
-                .unwrap_or(&abs)
-                .split('?')
-                .next()
-                .unwrap_or(&abs)
-                .to_string()
-        });
-        out.push(BrowseEntry {
-            name,
-            uri: abs,
-            is_dir: false,
-            size: None,
-            format: None,
-            is_audio: true,
-        });
-    }
-    out
-}
-
-async fn fetch_text(url: &str) -> Result<String> {
-    auris_core::check_fetch_url(url)?;
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(15))
-        .build()
-        .map_err(|e| AurisError::Network(e.to_string()))?;
-    let resp = client
-        .get(url)
-        .send()
-        .await
-        .map_err(|e| AurisError::Network(format!("GET {url}: {e}")))?;
-    if !resp.status().is_success() {
-        return Err(AurisError::Network(format!(
-            "GET {url}: HTTP {}",
-            resp.status()
-        )));
-    }
-    let bytes = resp
-        .bytes()
-        .await
-        .map_err(|e| AurisError::Network(e.to_string()))?;
-    Ok(String::from_utf8_lossy(&bytes).to_string())
-}
-
 #[async_trait]
 impl SourceBackend for HttpSource {
     fn source(&self) -> &Source {
@@ -462,8 +398,4 @@ impl SourceBackend for HttpSource {
     async fn open(&self, rel_path: &str) -> Result<Box<dyn SeekRead>> {
         Ok(Box::new(self.open_url(rel_path)?))
     }
-}
-
-pub fn is_playlist_url(url: &str) -> bool {
-    url.to_lowercase().contains(".m3u")
 }
