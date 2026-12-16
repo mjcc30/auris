@@ -37,15 +37,13 @@ pub(crate) enum Stash {
     Dop(Vec<i32>, usize),
 }
 
-/// Per-stream state held by the audio thread across callback invocations (#604).
-/// Keeps local copies of the EQ and karaoke configs so `try_read()` can skip
-/// contended or poisoned locks without blocking or panicking.
+/// Per-stream state held by the audio thread across callback invocations (#604, #605).
+/// Keeps the active EQ chain and karaoke config locally so `try_write()`/`try_read()`
+/// can skip contended or poisoned locks without blocking, allocating, or panicking.
 #[derive(Default)]
 pub(crate) struct RenderState {
     pub(crate) stash: Option<Stash>,
     eq_proc: EqProcessor,
-    eq_cfg: EqConfig,
-    eq_loaded: bool,
     karaoke_cfg: KaraokeCfg,
 }
 
@@ -54,32 +52,24 @@ impl RenderState {
         Self::default()
     }
 
-    /// Non-blocking refresh of the local DSP configs; keeps the previous values
-    /// when a writer holds either lock or if a lock is poisoned (#604).
+    /// Non-blocking refresh of the local DSP state; keeps the previous values
+    /// when a writer holds either lock or if a lock is poisoned (#604, #605).
     pub(crate) fn refresh_dsp(
         &mut self,
         eq: &std::sync::RwLock<EqConfig>,
         karaoke: &std::sync::RwLock<KaraokeCfg>,
     ) {
-        if let Ok(guard) = eq.try_read()
-            && (!self.eq_loaded
-                || self.eq_cfg.version != guard.version
-                || self.eq_cfg.enabled != guard.enabled)
-        {
-            self.eq_cfg.enabled = guard.enabled;
-            self.eq_cfg.version = guard.version;
-            self.eq_cfg.bands.clear();
-            self.eq_cfg.bands.extend_from_slice(&guard.bands);
-            self.eq_loaded = true;
+        if let Ok(mut guard) = eq.try_write() {
+            self.eq_proc.sync(&mut guard);
         }
         if let Ok(guard) = karaoke.try_read() {
             self.karaoke_cfg = *guard;
         }
     }
 
-    /// Returns the locally cached EQ config, karaoke config, and EQ processor.
-    pub(crate) fn dsp(&mut self) -> (&EqConfig, KaraokeCfg, &mut EqProcessor) {
-        (&self.eq_cfg, self.karaoke_cfg, &mut self.eq_proc)
+    /// Returns the locally cached karaoke config and EQ processor.
+    pub(crate) fn dsp(&mut self) -> (KaraokeCfg, &mut EqProcessor) {
+        (self.karaoke_cfg, &mut self.eq_proc)
     }
 }
 
@@ -99,7 +89,6 @@ pub(crate) fn render_samples<T: WriteOut>(
     src_channels: usize,
     out_channels: usize,
     eq: &std::sync::RwLock<EqConfig>,
-    eq_rate: u32,
     karaoke: &std::sync::RwLock<KaraokeCfg>,
     gain: f32,
     forward_browser: bool,
@@ -131,7 +120,6 @@ pub(crate) fn render_samples<T: WriteOut>(
                 }
             }
         }
-        let eq_cfg = &state.eq_cfg;
         let karaoke_cfg = state.karaoke_cfg;
         let eq_proc = &mut state.eq_proc;
         let done = match &mut state.stash {
@@ -145,7 +133,7 @@ pub(crate) fn render_samples<T: WriteOut>(
                         }
                         let ic = oc.min(src_ch - 1);
                         // Karaoke + EQ before the volume gain
-                        let s = dsp_sample(v, f, src_ch, ic, karaoke_cfg, eq_cfg, eq_proc, eq_rate);
+                        let s = dsp_sample(v, f, src_ch, ic, karaoke_cfg, eq_proc);
                         data[i] = T::from_f32(s, gain);
                         i += 1;
                     }
