@@ -22,7 +22,10 @@ use ringbuf::{HeapCons, HeapProd, HeapRb};
 use crate::decoder::Chunk;
 
 pub use render::compute_gain;
-pub(crate) use render::{RenderParams, Stash, WriteOut, render_samples};
+pub(crate) use render::{RenderParams, Stash, render_samples};
+// only the exclusive WASAPI worker names the trait outside `render`
+#[cfg(target_os = "windows")]
+pub(crate) use render::WriteOut;
 
 pub type SharedRb = Arc<HeapRb<Chunk>>;
 pub type Prod = HeapProd<Chunk>;
