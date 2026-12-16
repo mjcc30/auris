@@ -20,8 +20,9 @@ use ringbuf::{HeapCons, HeapProd, HeapRb};
 use tokio::sync::broadcast;
 
 use crate::decoder::{Chunk, ChunkData, OutputSpec};
+use crate::dsp::dsp_sample;
 use crate::eq::{EqConfig, EqProcessor};
-use crate::karaoke::{KaraokeCfg, karaoke_pair, reduce_vocals};
+use crate::karaoke::KaraokeCfg;
 
 pub type SharedRb = Arc<HeapRb<Chunk>>;
 pub type Prod = HeapProd<Chunk>;
@@ -106,27 +107,17 @@ pub(crate) fn render_samples<T: WriteOut>(
                             break;
                         }
                         let ic = oc.min(src_channels - 1);
-                        // Karaoke (#119): attenuates the stereo mid (centered vocals)
-                        // before the EQ; bit-exact bypass if disabled.
-                        let raw = v[f * src_channels + ic];
-                        let s_in = if karaoke_cfg.enabled && src_channels >= 2 {
-                            let (kl, kr) = reduce_vocals(
-                                v[f * src_channels],
-                                v[f * src_channels + 1],
-                                karaoke_cfg.intensity,
-                            );
-                            if ic == 0 {
-                                kl
-                            } else if ic == 1 {
-                                kr
-                            } else {
-                                raw
-                            }
-                        } else {
-                            raw
-                        };
-                        // Parametric EQ before the volume gain
-                        let s = eq_proc.process(&eq_cfg, eq_rate, src_channels, ic, s_in);
+                        // Karaoke + EQ before the volume gain
+                        let s = dsp_sample(
+                            v,
+                            f,
+                            src_channels,
+                            ic,
+                            *karaoke_cfg,
+                            &eq_cfg,
+                            eq_proc,
+                            eq_rate,
+                        );
                         data[i] = T::from_f32(s, gain);
                         i += 1;
                     }
@@ -843,23 +834,17 @@ impl AudioOutput {
                                 );
                                 let mut pcm = Vec::with_capacity(v.len());
                                 for f in 0..frames as usize {
-                                    // mono-safe (#351): mono -> (m, m), no OOB read
-                                    let (kl, kr) = karaoke_pair(&v, f, src_channels, *k_cfg);
                                     for c in 0..src_channels {
-                                        let raw = v[f * src_channels + c];
-                                        let s_in = if k_cfg.enabled && src_channels >= 2 {
-                                            if c == 0 {
-                                                kl
-                                            } else if c == 1 {
-                                                kr
-                                            } else {
-                                                raw
-                                            }
-                                        } else {
-                                            raw
-                                        };
-                                        let s =
-                                            eq_proc.process(&eq_cfg, rate, src_channels, c, s_in);
+                                        let s = dsp_sample(
+                                            &v,
+                                            f,
+                                            src_channels,
+                                            c,
+                                            *k_cfg,
+                                            &eq_cfg,
+                                            &mut eq_proc,
+                                            rate,
+                                        );
                                         pcm.push(s * gain);
                                     }
                                 }
@@ -963,16 +948,17 @@ impl AudioOutput {
                                     pcm.clear();
                                     pcm.reserve(v.len());
                                     for f in 0..v.len() / src_channels.max(1) {
-                                        // mono-safe (#351): mono -> (m, m), no OOB read
-                                        let (kl, kr) = karaoke_pair(&v, f, src_channels, *k_cfg);
                                         for c in 0..src_channels {
-                                            let raw = v[f * src_channels + c];
-                                            let s_in = if k_cfg.enabled && src_channels >= 2 {
-                                                if c == 0 { kl } else if c == 1 { kr } else { raw }
-                                            } else {
-                                                raw
-                                            };
-                                            let s = eq_proc.process(&eq_cfg, rate, src_channels, c, s_in);
+                                            let s = dsp_sample(
+                                                &v,
+                                                f,
+                                                src_channels,
+                                                c,
+                                                *k_cfg,
+                                                &eq_cfg,
+                                                &mut eq_proc,
+                                                rate,
+                                            );
                                             pcm.push(s * gain);
                                         }
                                     }
