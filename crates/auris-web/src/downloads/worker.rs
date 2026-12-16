@@ -2,15 +2,17 @@
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use super::paths::safe_join;
-use super::{DownloadJob, DownloadsHub, JobStatus, Persisted, local_downloads_root};
+use super::{DownloadJob, DownloadsHub, JobStatus, local_downloads_root};
 use crate::AppState;
 
 /// Copy block size.
 const CHUNK: usize = 256 * 1024;
+/// Largest download: a live stream never ends and would fill the disk (#609).
+const MAX_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 
 /// Background task: processes the queue (one job at a time), resumed on restart.
 pub fn spawn_worker(state: AppState, hub: Arc<DownloadsHub>) {
@@ -49,7 +51,7 @@ pub fn spawn_worker(state: AppState, hub: Arc<DownloadsHub>) {
     });
 }
 
-async fn run_job(state: &AppState, hub: &DownloadsHub, job: &DownloadJob, root: &Path) {
+async fn run_job(state: &AppState, hub: &Arc<DownloadsHub>, job: &DownloadJob, root: &Path) {
     let id = job.id.clone();
     let uri = job.uri.clone();
     let file_name = job.file_name.clone();
@@ -65,108 +67,18 @@ async fn run_job(state: &AppState, hub: &DownloadsHub, job: &DownloadJob, root: 
         }
     };
     let total = state.sources.stat(&uri).await.ok().and_then(|e| e.size);
-    let hub2 = hub.state.clone();
-    let persist = hub.persist_path.clone();
-    let pause = hub.pause.clone();
-    let cancel = hub.cancel.clone();
-    let notify = hub.notify.clone();
+    let hub2 = hub.clone();
     let id_c = id.clone();
-    let res = tokio::task::spawn_blocking(move || -> Result<PathBuf, String> {
-        let id = id_c;
-        std::fs::create_dir_all(&root).map_err(|e| format!("mkdir: {e}"))?;
-        let part = safe_join(&root, &format!(".{id}.part")).ok_or("id de job invalide")?;
-        let total = total;
-        {
-            let mut s = hub2.lock().unwrap();
-            if let Some(j) = s.jobs.iter_mut().find(|j| j.id == id) {
-                j.total_bytes = total;
-            }
-        }
-        let mut out = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&part)
-            .map_err(|e| format!("open part: {e}"))?;
-        let mut done = out.metadata().map(|m| m.len()).unwrap_or(0);
-        {
-            let mut s = hub2.lock().unwrap();
-            if let Some(j) = s.jobs.iter_mut().find(|j| j.id == id) {
-                j.done_bytes = done;
-            }
-        }
-        let mut buf = vec![0u8; CHUNK];
-        let mut last_save = Instant::now();
-        loop {
-            if cancel.lock().unwrap().contains(&id) {
-                cancel.lock().unwrap().remove(&id);
-                let _ = std::fs::remove_file(&part);
-                let mut s = hub2.lock().unwrap();
-                if let Some(j) = s.jobs.iter_mut().find(|j| j.id == id) {
-                    j.status = JobStatus::Cancelled;
-                    j.finished_at = Some(chrono::Utc::now().timestamp());
-                }
-                drop(s);
-                save_persisted(&persist, &hub2);
-                return Err("annulé".into());
-            }
-            if pause.lock().unwrap().contains(&id) {
-                pause.lock().unwrap().remove(&id);
-                let mut s = hub2.lock().unwrap();
-                if let Some(j) = s.jobs.iter_mut().find(|j| j.id == id) {
-                    j.status = JobStatus::Paused;
-                }
-                drop(s);
-                save_persisted(&persist, &hub2);
-                notify.notify_one();
-                return Err("pause".into());
-            }
-            let n = reader.read(&mut buf).map_err(|e| format!("read: {e}"))?;
-            if n == 0 {
-                break;
-            }
-            out.write_all(&buf[..n])
-                .map_err(|e| format!("write: {e}"))?;
-            done += n as u64;
-            {
-                let mut s = hub2.lock().unwrap();
-                if let Some(j) = s.jobs.iter_mut().find(|j| j.id == id) {
-                    j.done_bytes = done;
-                }
-            }
-            if last_save.elapsed() > Duration::from_millis(800) {
-                save_persisted(&persist, &hub2);
-                last_save = Instant::now();
-            }
-        }
-        out.flush().map_err(|e| format!("flush: {e}"))?;
-        drop(out);
-        // final name without collision
-        let mut final_path = safe_join(&root, &file_name).ok_or("nom de fichier invalide")?;
-        let mut n = 1;
-        while final_path.exists() {
-            let stem = file_name
-                .rsplit_once('.')
-                .map(|(s, _)| s)
-                .unwrap_or(&file_name);
-            let ext = file_name.rsplit('.').next().unwrap_or("");
-            let candidate = if ext.is_empty() || ext == file_name {
-                format!("{file_name} ({n})")
-            } else {
-                format!("{stem} ({n}).{ext}")
-            };
-            final_path = safe_join(&root, &candidate).ok_or("nom de fichier invalide")?;
-            n += 1;
-        }
-        std::fs::rename(&part, &final_path).map_err(|e| format!("rename: {e}"))?;
-        let mut s = hub2.lock().unwrap();
-        if let Some(j) = s.jobs.iter_mut().find(|j| j.id == id) {
-            j.status = JobStatus::Done;
-            j.done_bytes = j.total_bytes.unwrap_or(done);
-            j.finished_at = Some(chrono::Utc::now().timestamp());
-        }
-        drop(s);
-        save_persisted(&persist, &hub2);
-        Ok(final_path)
+    let res = tokio::task::spawn_blocking(move || {
+        copy_job(
+            &mut reader,
+            &hub2,
+            &id_c,
+            &root,
+            &file_name,
+            total,
+            MAX_BYTES,
+        )
     })
     .await;
 
@@ -195,9 +107,169 @@ async fn run_job(state: &AppState, hub: &DownloadsHub, job: &DownloadJob, root: 
     }
 }
 
-fn save_persisted(persist_path: &Path, state: &Arc<Mutex<Persisted>>) {
-    let s = state.lock().unwrap();
-    if let Ok(txt) = serde_json::to_string_pretty(&*s) {
-        let _ = std::fs::write(persist_path, txt);
+/// Blocking copy of one job into `root`, through a `.part` file.
+fn copy_job(
+    reader: &mut dyn Read,
+    hub: &DownloadsHub,
+    id: &str,
+    root: &Path,
+    file_name: &str,
+    total: Option<u64>,
+    max_bytes: u64,
+) -> Result<PathBuf, String> {
+    std::fs::create_dir_all(root).map_err(|e| format!("mkdir: {e}"))?;
+    let part = safe_join(root, &format!(".{id}.part")).ok_or("id de job invalide")?;
+    {
+        let mut s = hub.state.lock().unwrap();
+        if let Some(j) = s.jobs.iter_mut().find(|j| j.id == id) {
+            j.total_bytes = total;
+        }
+    }
+    let mut out = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&part)
+        .map_err(|e| format!("open part: {e}"))?;
+    let mut done = out.metadata().map(|m| m.len()).unwrap_or(0);
+    {
+        let mut s = hub.state.lock().unwrap();
+        if let Some(j) = s.jobs.iter_mut().find(|j| j.id == id) {
+            j.done_bytes = done;
+        }
+    }
+    let mut buf = vec![0u8; CHUNK];
+    let mut last_save = Instant::now();
+    loop {
+        if hub.cancel.lock().unwrap().contains(id) {
+            hub.cancel.lock().unwrap().remove(id);
+            let _ = std::fs::remove_file(&part);
+            let mut s = hub.state.lock().unwrap();
+            if let Some(j) = s.jobs.iter_mut().find(|j| j.id == id) {
+                j.status = JobStatus::Cancelled;
+                j.finished_at = Some(chrono::Utc::now().timestamp());
+            }
+            drop(s);
+            hub.save();
+            return Err("annulé".into());
+        }
+        if hub.pause.lock().unwrap().contains(id) {
+            hub.pause.lock().unwrap().remove(id);
+            let mut s = hub.state.lock().unwrap();
+            if let Some(j) = s.jobs.iter_mut().find(|j| j.id == id) {
+                j.status = JobStatus::Paused;
+            }
+            drop(s);
+            hub.save();
+            hub.notify.notify_one();
+            return Err("pause".into());
+        }
+        let n = reader.read(&mut buf).map_err(|e| format!("read: {e}"))?;
+        if n == 0 {
+            break;
+        }
+        // a declared size over the cap is refused before anything is written
+        if total.unwrap_or(0).max(done + n as u64) > max_bytes {
+            drop(out);
+            let _ = std::fs::remove_file(&part);
+            return Err(
+                "plus de 2 Go (flux en direct ou fichier trop gros) : téléchargement arrêté, \
+                 fichier partiel supprimé"
+                    .into(),
+            );
+        }
+        out.write_all(&buf[..n])
+            .map_err(|e| format!("write: {e}"))?;
+        done += n as u64;
+        {
+            let mut s = hub.state.lock().unwrap();
+            if let Some(j) = s.jobs.iter_mut().find(|j| j.id == id) {
+                j.done_bytes = done;
+            }
+        }
+        if last_save.elapsed() > Duration::from_millis(800) {
+            hub.save();
+            last_save = Instant::now();
+        }
+    }
+    out.flush().map_err(|e| format!("flush: {e}"))?;
+    drop(out);
+    // final name without collision
+    let mut final_path = safe_join(root, file_name).ok_or("nom de fichier invalide")?;
+    let mut n = 1;
+    while final_path.exists() {
+        let stem = file_name
+            .rsplit_once('.')
+            .map(|(s, _)| s)
+            .unwrap_or(file_name);
+        let ext = file_name.rsplit('.').next().unwrap_or("");
+        let candidate = if ext.is_empty() || ext == file_name {
+            format!("{file_name} ({n})")
+        } else {
+            format!("{stem} ({n}).{ext}")
+        };
+        final_path = safe_join(root, &candidate).ok_or("nom de fichier invalide")?;
+        n += 1;
+    }
+    std::fs::rename(&part, &final_path).map_err(|e| format!("rename: {e}"))?;
+    let mut s = hub.state.lock().unwrap();
+    if let Some(j) = s.jobs.iter_mut().find(|j| j.id == id) {
+        j.status = JobStatus::Done;
+        j.done_bytes = j.total_bytes.unwrap_or(done);
+        j.finished_at = Some(chrono::Utc::now().timestamp());
+    }
+    drop(s);
+    hub.save();
+    Ok(final_path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Copies a `len`-byte stream of undeclared size with a 1 MiB cap.
+    fn copy(len: u64) -> (Result<PathBuf, String>, usize) {
+        let dir = std::env::temp_dir().join(format!("auris-dl-cap-{}", uuid::Uuid::new_v4()));
+        let root = dir.join("root");
+        std::fs::create_dir_all(&dir).unwrap();
+        let hub = DownloadsHub::new(&dir);
+        let mut stream = std::io::repeat(0).take(len);
+        let res = copy_job(&mut stream, &hub, "id", &root, "a.mp3", None, 1 << 20);
+        let files = std::fs::read_dir(&root).unwrap().count();
+        let _ = std::fs::remove_dir_all(&dir);
+        (res, files)
+    }
+
+    #[test]
+    fn unknown_size_over_the_cap_fails_and_leaves_no_file() {
+        let (res, files) = copy(4 << 20);
+        assert!(res.unwrap_err().contains("2 Go"));
+        assert_eq!(files, 0);
+    }
+
+    #[test]
+    fn declared_size_over_the_cap_is_refused() {
+        let dir = std::env::temp_dir().join(format!("auris-dl-cap-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let hub = DownloadsHub::new(&dir);
+        let mut stream = std::io::repeat(0).take(16);
+        let res = copy_job(
+            &mut stream,
+            &hub,
+            "id",
+            &dir,
+            "a.mp3",
+            Some(2 << 20),
+            1 << 20,
+        );
+        assert!(res.unwrap_err().contains("2 Go"));
+        assert!(!dir.join(".id.part").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unknown_size_under_the_cap_is_downloaded() {
+        let (res, files) = copy(1 << 20);
+        assert!(res.is_ok());
+        assert_eq!(files, 1);
     }
 }

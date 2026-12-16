@@ -34,7 +34,7 @@ impl DownloadsHub {
         }
     }
 
-    fn save(&self) {
+    pub(super) fn save(&self) {
         let s = self.state.lock().unwrap();
         if let Ok(txt) = serde_json::to_string_pretty(&*s) {
             let _ = std::fs::write(&self.persist_path, txt);
