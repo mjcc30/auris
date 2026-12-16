@@ -159,6 +159,11 @@ impl MultiroomHub {
         v
     }
 
+    /// Peers whose clock the background thread keeps measuring.
+    pub fn probe_targets(&self) -> Vec<PeerInfo> {
+        self.peers()
+    }
+
     pub fn groups(&self) -> Vec<Group> {
         self.groups.lock().unwrap().clone()
     }
@@ -364,6 +369,45 @@ mod tests {
         let q: PeerInfo = serde_json::from_str(&txt).unwrap();
         assert_eq!(q.id, "abc");
         assert_eq!(q.base, "http://192.168.1.10:3000");
+    }
+
+    fn peer(id: &str) -> PeerInfo {
+        PeerInfo {
+            id: id.into(),
+            name: id.into(),
+            base: "b".into(),
+            version: "v".into(),
+            ts_ms: 0,
+        }
+    }
+
+    #[test]
+    fn only_group_members_are_probed() {
+        let d = tmp_dir("probe");
+        let hub = MultiroomHub::new(d.clone(), "self".into());
+        let g = hub.create_group("g");
+        hub.set_member(&g.id, "member", true);
+        hub.upsert_peer(peer("member"));
+        hub.upsert_peer(peer("stranger"));
+        let ids: Vec<String> = hub.probe_targets().into_iter().map(|p| p.id).collect();
+        assert_eq!(ids, vec!["member".to_string()]);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn peer_cache_is_capped_but_admits_group_members() {
+        let d = tmp_dir("cap");
+        let hub = MultiroomHub::new(d.clone(), "self".into());
+        let g = hub.create_group("g");
+        hub.set_member(&g.id, "member", true);
+        for i in 0..100 {
+            hub.upsert_peer(peer(&format!("fake-{i}")));
+        }
+        assert_eq!(hub.peers().len(), 64);
+        hub.upsert_peer(peer("member"));
+        assert_eq!(hub.peers().len(), 64);
+        assert!(hub.peers().iter().any(|p| p.id == "member"));
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

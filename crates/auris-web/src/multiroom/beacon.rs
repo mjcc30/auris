@@ -61,7 +61,7 @@ fn beacon_loop(state: AppState) {
     loop {
         if last_clock.elapsed() >= Duration::from_secs(5) {
             last_clock = Instant::now();
-            for p in state.multiroom.peers() {
+            for p in state.multiroom.probe_targets() {
                 if let Some(c) = estimate_clock_blocking(&p.base) {
                     state.multiroom.set_peer_clock(&p.id, c);
                 }
