@@ -11,10 +11,13 @@ use std::time::Duration;
 use async_trait::async_trait;
 use auris_core::{AurisError, BrowseEntry, Result, Source};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::sync::{Semaphore, SemaphorePermit};
 
 use crate::{SeekRead, SourceBackend};
 
 mod playlist;
+#[cfg(test)]
+mod tests;
 use playlist::fetch_text;
 pub use playlist::{is_playlist_url, parse_m3u};
 
@@ -42,6 +45,15 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(45);
 const READ_ATTEMPTS: u32 = 3;
 /// Per-attempt limit of a 1 MB ranged read, so the retries fit in `CALL_TIMEOUT`.
 const READ_ATTEMPT_TIMEOUT: Duration = Duration::from_secs(12);
+
+/// Requests a worker (one per source) has in flight at once; the next ones wait
+/// their turn, first come first served, within the caller's `CALL_TIMEOUT`.
+/// A file has at most one request at a time (`read` blocks), so this is about
+/// the files read at once. Measured on an archive.org FLAC (#687): the peak was
+/// 2 (current track and its tail, or next one preloading), with no wait at 2 or
+/// 16. At 1 the 160-byte tail read waited 1076 ms behind a 1 MB block (#682).
+/// 16 leaves room for other readers and still caps a burst.
+const MAX_IN_FLIGHT: usize = 16;
 
 /// Receives a job's reply with a timeout (see `smb::CALL_TIMEOUT`).
 fn recv_res<T>(rx: Receiver<Result<T>>) -> Result<T> {
@@ -73,6 +85,22 @@ enum Job {
 pub struct Worker {
     tx: UnboundedSender<Job>,
     _handle: JoinHandle<()>,
+}
+
+/// Requests that had to wait for a slot: how the limit test knows that the
+/// extra one is parked, without sleeping.
+#[cfg(test)]
+static QUEUED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Takes a request slot, waiting for one when `MAX_IN_FLIGHT` are busy.
+async fn slot(slots: &Semaphore) -> Option<SemaphorePermit<'_>> {
+    if let Ok(permit) = slots.try_acquire() {
+        return Some(permit);
+    }
+    tracing::debug!("http: {MAX_IN_FLIGHT} requêtes en vol, mise en attente");
+    #[cfg(test)]
+    QUEUED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    slots.acquire().await.ok() // never closed
 }
 
 impl Worker {
@@ -144,17 +172,20 @@ fn run_worker(mut rx: UnboundedReceiver<Job>) {
             .build()
             .unwrap_or_else(|_| reqwest::Client::new());
         let urls = Urls::default();
+        let slots = Arc::new(Semaphore::new(MAX_IN_FLIGHT));
         let mut next_id: u64 = 1;
         // Each job is its own task, so a small read does not wait behind a
         // 1 MB block (#682). The queue must be async: a blocking `recv` on
         // this current_thread runtime would never let the tasks progress.
         while let Some(job) = rx.recv().await {
             let (client, urls) = (client.clone(), urls.clone());
+            let slots = slots.clone();
             match job {
                 Job::Open { url, tx } => {
                     let id = next_id;
                     next_id += 1;
                     tokio::spawn(async move {
+                        let _slot = slot(&slots).await;
                         let res = probe(&client, &url).await.map(|(size, resolved)| {
                             let entry = Target {
                                 origin: url,
@@ -174,6 +205,7 @@ fn run_worker(mut rx: UnboundedReceiver<Job>) {
                 } => {
                     let target = lock(&urls).get(&handle).cloned();
                     tokio::spawn(async move {
+                        let _slot = slot(&slots).await;
                         let res = match target {
                             Some(t) => read_range(&client, &t, offset, len).await,
                             None => Err(AurisError::Network("handle http inconnu".into())),
