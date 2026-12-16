@@ -9,6 +9,7 @@ use auris_core::{
     Album, Artist, AurisError, DecadeFacet, FavKind, Favorites, GenreFacet, HistoryEntry,
     LibraryStats, PinKind, Pins, Playlist, Result, SearchGroup, SearchResults, ShareKind,
     ShareLink, SkipEntry, SmartField, SmartOp, SmartRule, SmartRules, SmartSort, Source, Track,
+    fold,
 };
 use auris_player::probe_meta_with_path;
 use auris_sources::{SourcesManager, make_uri};
@@ -326,15 +327,15 @@ impl Library {
         offset: usize,
     ) -> (usize, Vec<Track>) {
         let all = self.tracks_filtered(genre, decade);
-        let ql = q.map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty());
+        let ql = q.map(|s| fold(s.trim())).filter(|s| !s.is_empty());
         let filtered: Vec<Track> = match &ql {
             Some(ql) => all
                 .into_iter()
                 .filter(|t| {
-                    t.title.to_lowercase().contains(ql)
-                        || t.artist.to_lowercase().contains(ql)
-                        || t.album_artist.to_lowercase().contains(ql)
-                        || t.album.to_lowercase().contains(ql)
+                    fold(&t.title).contains(ql)
+                        || fold(&t.artist).contains(ql)
+                        || fold(&t.album_artist).contains(ql)
+                        || fold(&t.album).contains(ql)
                 })
                 .collect(),
             None => all,
@@ -368,16 +369,16 @@ impl Library {
     }
 
     pub fn search(&self, q: &str) -> Vec<Track> {
-        let q = q.to_lowercase();
+        let q = fold(q);
         self.tracks()
             .into_iter()
             .filter(|t| {
-                t.title.to_lowercase().contains(&q)
-                    || t.artist.to_lowercase().contains(&q)
-                    || t.album.to_lowercase().contains(&q)
+                fold(&t.title).contains(&q)
+                    || fold(&t.artist).contains(&q)
+                    || fold(&t.album).contains(&q)
                     || t.genre
                         .as_deref()
-                        .map(|g| g.to_lowercase().contains(&q))
+                        .map(|g| fold(g).contains(&q))
                         .unwrap_or(false)
             })
             .collect()
