@@ -6,15 +6,14 @@ use std::sync::{Arc, RwLock};
 use anyhow::{Context, Result};
 
 use auris_library::Library;
-use auris_player::{
-    AudioOutput, PlayerEngine, all_mix_formats, device_mix_format, ensure_dop_carrier,
-};
+use auris_player::PlayerEngine;
 use auris_sources::SourcesManager;
 use auris_updater::{Updater, UpdaterConfig};
 use auris_web::{AppState, serve};
 
 use crate::cli::ServeArgs;
 use crate::config::AppConfig;
+use crate::launch::{already_running, local_url, open_browser};
 
 /// Starts the full server (blocks until Ctrl-C).
 /// Not mutation-tested: excluded in .cargo/mutants.toml (exclude_re) —
@@ -228,6 +227,12 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
         }
     });
 
+    // validate and atomically restore config.toml from a backup ZIP under the shared lock (#702)
+    let sink_data_dir5 = data_dir.clone();
+    let config_restore_sink = Arc::new(move |bytes: &[u8]| {
+        AppConfig::restore_toml(&sink_data_dir5, bytes).map_err(|e| format!("{e:#}"))
+    });
+
     // after a successful CD rip, rescan the library (#27)
     let rip_lib = library.clone();
     let ripcd = {
@@ -251,6 +256,7 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
         started_at: chrono::Utc::now().timestamp(),
         sources_sink: Some(sources_sink),
         channel_sink: Some(channel_sink),
+        config_restore_sink: Some(config_restore_sink),
         settings,
         settings_sink: Some(settings_sink),
         player_sink: Some(player_sink),
@@ -393,317 +399,9 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
     }
 }
 
-/// Lists detected removable disks (USB), to create a `usb` source.
 /// Persists the update channel into `<data_dir>/config.toml` (#309).
 pub fn persist_update_channel(data_dir: &std::path::Path, channel: &str) {
     if let Err(e) = AppConfig::update(data_dir, |c| c.update_channel = channel.to_string()) {
         tracing::warn!("persist update_channel: {e}");
-    }
-}
-
-pub fn list_usb_devices() {
-    let mounts = auris_sources::discover_removable();
-    if mounts.is_empty() {
-        println!("Aucun disque amovible détecté (branchez une clé USB / un disque externe).");
-        return;
-    }
-    for m in mounts {
-        println!("{}  ->  {}", m.label, m.path);
-    }
-    println!("\nAjoutez une source USB depuis l'interface web (Sources & réglages > USB).");
-}
-
-/// Lists detected output devices.
-pub fn list_audio_devices() {
-    let devices = AudioOutput::devices();
-    if devices.is_empty() {
-        println!("Aucun périphérique de sortie audio détecté.");
-        return;
-    }
-    for d in devices {
-        println!(
-            "{} {}\n    taux: {:?}\n    I24 (DoP/DSD): {}  f32: {}  canaux max: {}",
-            if d.is_default { "*" } else { " " },
-            d.name,
-            d.sample_rates,
-            d.supports_i24,
-            d.supports_f32,
-            d.max_channels
-        );
-    }
-    // On Windows, each endpoint's WASAPI mix format is what the audio
-    // engine actually sends to the DAC in shared mode (cpal): a DoP stream
-    // must be at this rate to arrive intact (DoP markers).
-    let mix_formats = all_mix_formats();
-    if !mix_formats.is_empty() {
-        println!("Mix formats WASAPI (Default Format):");
-        for (name, mix) in mix_formats {
-            println!("    {name}: {mix}");
-        }
-    }
-}
-
-/// Writes the DAC's WASAPI "Default Format" as 24-bit PCM at the DoP carrier
-/// (Windows only; no-op elsewhere). Run while idle — no playback
-/// in progress — so the write persists in the registry; the audio engine
-/// adopts it on the next DAC replug / service restart.
-pub fn setup_dop_format(rate: u32, device: Option<String>) -> Result<()> {
-    let name = device.as_deref();
-    match ensure_dop_carrier(name, rate) {
-        Ok(true) => println!(
-            "Default Format ecrit en 24 bits / {rate} Hz pour {name:?} — rebranchez le DAC USB ou redemarrez le service audio Windows pour l'appliquer."
-        ),
-        Ok(false) => println!(
-            "Default Format deja en {rate} Hz / 24 bits PCM (ou plateforme non concernee)."
-        ),
-        Err(e) => return Err(anyhow::anyhow!(e)),
-    }
-    if let Some(mix) = device_mix_format(name) {
-        println!("mix format actuel du device: {mix}");
-    }
-    Ok(())
-}
-
-/// `true` if the current binary is a development build (`…/target/debug/…`),
-/// which a GitHub release must never auto-replace (#206).
-fn exe_is_dev_build(path: &std::path::Path) -> bool {
-    path.components().any(|c| c.as_os_str() == "target")
-}
-
-/// Checks and applies an update.
-pub fn run_update(auto: bool) -> Result<()> {
-    // Channel + current build read from config.toml / env, like the server (#201).
-    let mut config = AppConfig::load(None)?;
-    config.apply_env();
-    let updater = Updater::new(UpdaterConfig {
-        repo_owner: config.repo_owner.clone(),
-        repo_name: config.repo_name.clone(),
-        bin_name: "auris".into(),
-        current_version: env!("CARGO_PKG_VERSION").into(),
-        auto_check: false,
-        channel: auris_updater::UpdateChannel::parse(&config.update_channel),
-        build_unix: env!("AURIS_BUILD_UNIX").parse().unwrap_or(0),
-        current_git: env!("AURIS_GIT_DESCRIBE").into(),
-    });
-    let info = updater.check().context("vérification des mises à jour")?;
-    println!(
-        "version courante: {} — dernière release ({}): {} ({})",
-        info.current_version,
-        info.channel,
-        info.latest_version,
-        if info.update_available {
-            "mise à jour disponible"
-        } else {
-            "à jour"
-        }
-    );
-    if let Some(url) = &info.release_url {
-        println!("release: {url}");
-    }
-    // A build run from source does not self-replace: updating a dev build
-    // goes through `git pull` + `cargo build` (#206).
-    let exe = std::env::current_exe().context("binaire courant introuvable")?;
-    if exe_is_dev_build(&exe) {
-        println!(
-            "build de développement détecté ({}) — mettez à jour depuis les sources : `git pull` puis `cargo build` (les releases GitHub ne remplacent que les binaires installés).",
-            exe.display()
-        );
-        return Ok(());
-    }
-    if info.update_available && !auto {
-        println!("Lancement avec --auto pour appliquer la mise à jour.");
-        return Ok(());
-    }
-    if info.update_available {
-        let res = updater.update().context("application de la mise à jour")?;
-        println!(
-            "→ {} (redémarrez Auris pour utiliser la nouvelle version)",
-            res.latest_version
-        );
-    }
-    Ok(())
-}
-
-// ---------- easy launch (double-click, single instance) ----------
-
-/// Local URL reachable from the host machine (0.0.0.0 -> 127.0.0.1).
-pub fn local_url(host: &str, port: u16) -> String {
-    let h = match host {
-        "" | "0.0.0.0" | "::" | "[::]" => "127.0.0.1",
-        other => other,
-    };
-    format!("http://{h}:{port}/")
-}
-
-/// `true` if an Auris server already answers on 127.0.0.1:port.
-pub fn already_running(port: u16) -> bool {
-    use std::io::{Read, Write};
-    let mut stream = match std::net::TcpStream::connect(("127.0.0.1", port)) {
-        Ok(s) => s,
-        Err(_) => return false,
-    };
-    let _ = stream.set_read_timeout(Some(std::time::Duration::from_millis(800)));
-    let req = b"GET /api/system/info HTTP/1.0\r\nHost: localhost\r\n\r\n";
-    if stream.write_all(req).is_err() {
-        return false;
-    }
-    let mut buf = Vec::new();
-    let _ = stream.read_to_end(&mut buf);
-    let text = String::from_utf8_lossy(&buf);
-    text.contains("Auris")
-}
-
-/// (program, arguments) to open a URL in the default browser.
-pub fn browser_cmd(url: &str) -> (String, Vec<String>) {
-    if cfg!(target_os = "windows") {
-        (
-            "cmd".into(),
-            vec!["/C".into(), "start".into(), "".into(), url.into()],
-        )
-    } else if cfg!(target_os = "macos") {
-        ("open".into(), vec![url.into()])
-    } else {
-        ("xdg-open".into(), vec![url.into()])
-    }
-}
-
-/// Opens the web UI in the default browser (non-blocking).
-pub fn open_browser(url: &str) {
-    let (prog, args) = browser_cmd(url);
-    let _ = std::process::Command::new(prog).args(args).spawn();
-}
-
-/// Contents of the autostart .vbs (hidden window).
-pub fn vbs_content(exe: &str) -> String {
-    format!("CreateObject(\"Wscript.Shell\").Run \"\"\"{exe}\"\" serve\", 0, False\r\n")
-}
-
-/// PowerShell script creating the Desktop shortcut (.lnk).
-pub fn ps_lnk_script(exe: &str, lnk: &str) -> String {
-    format!(
-        "$s = New-Object -ComObject WScript.Shell; \
-         $l = $s.CreateShortcut('{lnk}'); \
-         $l.TargetPath = '{exe}'; \
-         $l.Arguments = 'serve'; \
-         $l.WorkingDirectory = '{work}'; \
-         $l.Save()",
-        work = std::path::Path::new(exe)
-            .parent()
-            .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_default()
-    )
-}
-
-/// Installs a Desktop shortcut + a Windows startup launch.
-/// On other OSes, prints the manual procedure.
-pub fn install_shortcut() -> Result<()> {
-    let exe = std::env::current_exe().context("chemin du binaire courant")?;
-    let exe_s = exe.to_string_lossy().into_owned();
-    if cfg!(target_os = "windows") {
-        let appdata = std::env::var("APPDATA").context("variable APPDATA introuvable")?;
-        let startup = std::path::Path::new(&appdata)
-            .join("Microsoft/Windows/Start Menu/Programs/Startup/Auris.vbs");
-        std::fs::write(&startup, vbs_content(&exe_s)).context("ecriture du .vbs de demarrage")?;
-        let lnk = std::env::var("USERPROFILE")
-            .map(|p| format!("{p}/Desktop/Auris.lnk"))
-            .unwrap_or_else(|_| "Auris.lnk".to_string());
-        let ps = ps_lnk_script(&exe_s, &lnk);
-        let status = std::process::Command::new("powershell")
-            .args(["-NoProfile", "-Command", &ps])
-            .status()
-            .context("lancement de PowerShell")?;
-        if status.success() {
-            println!("Raccourci Bureau cree: {lnk}");
-        } else {
-            println!("Raccourci Bureau non cree (PowerShell a echoue) — script:\n{ps}");
-        }
-        println!(
-            "Lancement au demarrage de Windows installe: {}",
-            startup.display()
-        );
-        println!("Double-cliquez sur le raccourci Bureau : le navigateur s'ouvre automatiquement.");
-    } else {
-        println!("Raccourci automatique non supporte sur cet OS. Procedure manuelle:");
-        println!("  - lancez `{exe_s} serve` (le navigateur s'ouvre tout seul),");
-        println!(
-            "  - creez un raccourci vers ce binaire dans votre session (systemd, .desktop, etc.)."
-        );
-    }
-    Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::io::{Read, Write};
-
-    #[test]
-    fn local_url_remplace_wildcard_par_loopback() {
-        assert_eq!(local_url("0.0.0.0", 3000), "http://127.0.0.1:3000/");
-        assert_eq!(local_url("::", 8080), "http://127.0.0.1:8080/");
-        assert_eq!(local_url("192.168.1.10", 3000), "http://192.168.1.10:3000/");
-    }
-
-    #[test]
-    fn already_running_detecte_auris_ou_pas() {
-        // closed port -> false
-        assert!(!already_running(1));
-        // HTTP server that answers "Auris" -> true
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        std::thread::spawn(move || {
-            for mut s in listener.incoming().flatten() {
-                let mut buf = [0u8; 512];
-                let _ = s.read(&mut buf);
-                let _ = s.write_all(
-                    b"HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n{\"name\":\"Auris\"}"
-                );
-            }
-        });
-        assert!(already_running(port));
-        // HTTP server that does not answer "Auris" -> false
-        let listener2 = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port2 = listener2.local_addr().unwrap().port();
-        std::thread::spawn(move || {
-            for mut s in listener2.incoming().flatten() {
-                let mut buf = [0u8; 512];
-                let _ = s.read(&mut buf);
-                let _ = s.write_all(b"HTTP/1.0 200 OK\r\n\r\n{\"name\":\"autre\"}");
-            }
-        });
-        assert!(!already_running(port2));
-    }
-
-    #[test]
-    fn browser_cmd_contient_l_url() {
-        let (prog, args) = browser_cmd("http://127.0.0.1:3000/");
-        assert!(!prog.is_empty());
-        assert!(args.contains(&"http://127.0.0.1:3000/".to_string()));
-    }
-
-    #[test]
-    fn exe_is_dev_build_detecte_le_dossier_target() {
-        // "/" separators are valid on Windows and Unix ("\" is not on Unix)
-        assert!(exe_is_dev_build(std::path::Path::new(
-            "C:/Users/x/repo/target/debug/auris.exe"
-        )));
-        assert!(exe_is_dev_build(std::path::Path::new(
-            "/home/x/repo/target/release/auris"
-        )));
-        assert!(!exe_is_dev_build(std::path::Path::new(
-            "C:/Program Files/Auris/auris.exe"
-        )));
-        assert!(!exe_is_dev_build(std::path::Path::new("/usr/bin/auris")));
-    }
-
-    #[test]
-    fn vbs_et_lnk_contiennent_le_chemin_exe() {
-        let vbs = vbs_content("C:\\apps\\auris.exe");
-        assert!(vbs.contains("C:\\apps\\auris.exe"));
-        assert!(vbs.contains("serve"));
-        let ps = ps_lnk_script("C:\\apps\\auris.exe", "C:\\Users\\x\\Desktop\\Auris.lnk");
-        assert!(ps.contains("TargetPath = 'C:\\apps\\auris.exe'"));
-        assert!(ps.contains("Auris.lnk"));
-        assert!(ps.contains("serve"));
     }
 }
