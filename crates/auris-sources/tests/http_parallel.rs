@@ -11,7 +11,6 @@ use std::time::Duration;
 use auris_core::{AurisError, Source, SourceKind};
 use auris_sources::http::HttpSource;
 use tokio::sync::Semaphore;
-use tokio::task::JoinHandle;
 
 const SIZE: usize = 3 * 1024 * 1024;
 
@@ -111,43 +110,22 @@ fn http() -> HttpSource {
     .unwrap()
 }
 
-/// Opens `count` files, then starts one 1 MB read on each.
-async fn start_big_reads(
-    http: &Arc<HttpSource>,
-    url: &str,
-    count: usize,
-) -> Vec<JoinHandle<std::io::Result<usize>>> {
-    let (http, url) = (http.clone(), url.to_string());
-    let files = tokio::task::spawn_blocking(move || {
-        (0..count)
-            .map(|_| http.open_url(&url).unwrap())
-            .collect::<Vec<_>>()
-    })
-    .await
-    .unwrap();
-    files
-        .into_iter()
-        .map(|mut f| tokio::task::spawn_blocking(move || f.read(&mut [0u8; 16])))
-        .collect()
-}
-
-/// Waits until the server holds `count` more 1 MB requests.
-async fn held(server: &Server, count: u32) {
-    tokio::time::timeout(GIVE_UP, server.received.acquire_many(count))
-        .await
-        .expect("the 1 MB requests reach the server")
-        .unwrap()
-        .forget();
-}
-
 #[tokio::test(flavor = "multi_thread")] // open_url and read are blocking (dedicated worker)
 async fn a_held_block_does_not_delay_a_concurrent_small_read() {
     let server = Server::new(true);
     let url = format!("http://{}/file", spawn_server(server.clone()).await);
     let http = Arc::new(http());
 
-    let big = start_big_reads(&http, &url, 1).await;
-    held(&server, 1).await;
+    let (opener, big_url) = (http.clone(), url.clone());
+    let big = tokio::task::spawn_blocking(move || {
+        let mut f = opener.open_url(&big_url).unwrap();
+        f.read(&mut [0u8; 16])
+    });
+    tokio::time::timeout(GIVE_UP, server.received.acquire())
+        .await
+        .expect("the 1 MB request reaches the server")
+        .unwrap()
+        .forget();
 
     let small = tokio::task::spawn_blocking(move || {
         let mut tail = http.open_url(&url)?;
@@ -156,7 +134,7 @@ async fn a_held_block_does_not_delay_a_concurrent_small_read() {
             .map_err(|e| AurisError::other(e.to_string()))
     });
     let small = tokio::time::timeout(GIVE_UP, small).await;
-    let big_still_held = !big[0].is_finished();
+    let big_still_held = !big.is_finished();
     server.release.add_permits(1);
 
     small
@@ -164,28 +142,6 @@ async fn a_held_block_does_not_delay_a_concurrent_small_read() {
         .unwrap()
         .unwrap();
     assert!(big_still_held);
-}
-
-/// The worker's limit (`MAX_IN_FLIGHT` in `http.rs`): one more read waits.
-#[tokio::test(flavor = "multi_thread")]
-async fn requests_beyond_the_limit_wait_for_a_free_slot() {
-    const LIMIT: usize = 16;
-    let server = Server::new(true);
-    let url = format!("http://{}/file", spawn_server(server.clone()).await);
-    let http = Arc::new(http());
-
-    let reads = start_big_reads(&http, &url, LIMIT + 1).await;
-    held(&server, LIMIT as u32).await;
-    // Proving an absence takes a wait: an unbounded worker sends it at once.
-    let extra = tokio::time::timeout(Duration::from_millis(500), server.received.acquire()).await;
-    let one_too_many = extra.is_ok();
-    drop(extra);
-    server.release.add_permits(1);
-
-    assert!(!one_too_many, "more than {LIMIT} requests in flight");
-    for read in reads {
-        assert_eq!(read.await.unwrap().unwrap(), 16, "waits, then succeeds");
-    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

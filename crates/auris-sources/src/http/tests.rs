@@ -3,6 +3,7 @@
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::{channel, sync_channel};
 
 use super::*;
@@ -24,6 +25,66 @@ fn answer(mut sock: TcpStream, body: &str) {
         len - 1
     )
     .unwrap();
+}
+
+#[test]
+fn requests_beyond_the_limit_wait_for_a_free_slot() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/file", listener.local_addr().unwrap());
+    let (held_tx, held) = channel();
+    std::thread::spawn(move || {
+        for _ in 0..=MAX_IN_FLIGHT {
+            answer(accept(&listener), "0"); // probes
+        }
+        loop {
+            // reads are answered by the test, when it decides to
+            if held_tx.send(accept(&listener)).is_err() {
+                break;
+            }
+        }
+    });
+
+    let worker = Worker::spawn().unwrap();
+    let replies: Vec<_> = (0..=MAX_IN_FLIGHT)
+        .map(|_| worker.open(&url).unwrap().0)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .map(|handle| {
+            let (tx, rx) = sync_channel(1);
+            let job = Job::ReadAt {
+                handle,
+                offset: 0,
+                len: 10,
+                tx,
+            };
+            assert!(worker.tx.send(job).is_ok());
+            rx
+        })
+        .collect();
+
+    let mut socks: Vec<_> = (0..MAX_IN_FLIGHT)
+        .map(|_| held.recv_timeout(GIVE_UP).unwrap())
+        .collect();
+    let deadline = std::time::Instant::now() + GIVE_UP;
+    while worker.queued.load(Ordering::SeqCst) == 0 {
+        assert!(std::time::Instant::now() < deadline, "no request queued");
+        std::thread::yield_now();
+    }
+    // The extra request is parked on the semaphore, so it cannot have been sent.
+    assert_eq!(worker.queued.load(Ordering::SeqCst), 1);
+    assert!(held.try_recv().is_err(), "sent without a free slot");
+
+    answer(socks.pop().unwrap(), "0123456789");
+    socks.push(
+        held.recv_timeout(GIVE_UP)
+            .expect("served once a slot is free"),
+    );
+    for sock in socks {
+        answer(sock, "0123456789");
+    }
+    for rx in replies {
+        assert_eq!(rx.recv_timeout(GIVE_UP).unwrap().unwrap(), b"0123456789");
+    }
 }
 
 #[test]
