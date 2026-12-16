@@ -422,7 +422,8 @@ jobs:
         with:
           tool: cargo-mutants@27.1.0
       - name: dépendances système (ALSA + TLS)
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config libssl-dev
+        # The unused preinstalled Microsoft apt repo can answer 403 and fail `apt-get update`.
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config libssl-dev
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
