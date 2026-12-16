@@ -87,6 +87,8 @@ jobs:
         # la condition doit matcher toute image ubuntu-*.
         if: contains(matrix.os, 'ubuntu')
         run: |
+          # The unused preinstalled Microsoft apt repo can answer 403 and fail `apt-get update`.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*
           sudo apt-get update
           if [ "${{ matrix.cross }}" = "true" ]; then
             sudo dpkg --add-architecture ${{ matrix.cross_arch }}
@@ -294,6 +296,8 @@ jobs:
         run: |
           set -euo pipefail
           V="${VERSION#v}"
+          # The unused preinstalled Microsoft apt repo can answer 403 and fail `apt-get update`.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*
           sudo apt-get update
           sudo apt-get install -y rpm
           top="$HOME/rpmbuild"
@@ -362,6 +366,8 @@ jobs:
       - uses: actions/checkout@v6
       - name: installe flatpak-builder
         run: |
+          # The unused preinstalled Microsoft apt repo can answer 403 and fail `apt-get update`.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*
           sudo apt-get update
           sudo apt-get install -y flatpak flatpak-builder
       - name: runtimes Freedesktop
@@ -444,6 +450,8 @@ jobs:
             echo "::notice::GPG_PRIVATE_KEY absent — paquets publiés non signés"
             exit 0
           fi
+          # The unused preinstalled Microsoft apt repo can answer 403 and fail `apt-get update`.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*
           sudo apt-get update && sudo apt-get install -y gnupg
           echo "$GPG_PRIVATE_KEY" | gpg --batch --import
           for f in artifacts/*.deb artifacts/*.rpm; do
