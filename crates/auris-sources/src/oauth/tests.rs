@@ -1,4 +1,5 @@
 use super::*;
+use std::net::Ipv4Addr;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 #[test]
@@ -290,7 +291,9 @@ async fn exchange_code_against_mock() {
 
 #[tokio::test]
 async fn loopback_waits_and_verifies_state() {
-    let lb = Loopback::bind().await.unwrap();
+    let lb = Loopback::bind_on_port(Ipv4Addr::LOCALHOST.into(), "127.0.0.1", None)
+        .await
+        .unwrap();
     let port = lb.port;
     let state = new_state();
     let state2 = state.clone();
@@ -316,7 +319,9 @@ async fn loopback_waits_and_verifies_state() {
 
 #[tokio::test]
 async fn loopback_rejects_state_mismatch() {
-    let lb = Loopback::bind().await.unwrap();
+    let lb = Loopback::bind_on_port(Ipv4Addr::LOCALHOST.into(), "127.0.0.1", None)
+        .await
+        .unwrap();
     let port = lb.port;
     let wait = tokio::spawn(async move {
         lb.wait_for_callback("expected", Duration::from_secs(5))

@@ -24,7 +24,8 @@ jobs:
         with:
           toolchain: stable
       - name: dépendances système (ALSA + TLS + ffmpeg + pip)
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config libssl-dev ffmpeg python3-pip
+        # The unused preinstalled Microsoft apt repo can answer 403 and fail `apt-get update`.
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config libssl-dev ffmpeg python3-pip
       - name: yt-dlp (source YouTube)
         run: sudo pip install --break-system-packages yt-dlp
       - name: build

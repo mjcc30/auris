@@ -55,7 +55,8 @@ def req(base, method, path, payload=None, timeout=60):
 
 def smoke_source(base, src, seconds):
     """Returns a result dict for one source."""
-    sid, kind, name = src["id"], src.get("kind"), src.get("name", sid)
+    sid, kind = src["id"], src.get("kind")
+    name = src.get("name", sid)
     res = {"id": sid, "kind": kind, "name": name, "browse_ms": None,
            "entries": None, "uri": None, "play_ms": None, "status_after": None,
            "ok": False, "error": None}
