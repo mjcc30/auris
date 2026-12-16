@@ -242,18 +242,8 @@ pub fn save_session(path: &Path, tokens: &OAuthTokens) -> Result<()> {
         std::fs::create_dir_all(parent)
             .map_err(|e| AurisError::other(format!("oauth: création du dossier session: {e}")))?;
     }
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_vec_pretty(tokens).unwrap_or_default())
-        .map_err(|e| AurisError::other(format!("oauth: écriture session: {e}")))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))
-            .map_err(|e| AurisError::other(format!("oauth: permissions session: {e}")))?;
-    }
-    std::fs::rename(&tmp, path)
-        .map_err(|e| AurisError::other(format!("oauth: renommage session: {e}")))?;
-    Ok(())
+    auris_core::write_atomic(path, &serde_json::to_vec_pretty(tokens).unwrap_or_default())
+        .map_err(|e| AurisError::other(format!("oauth: écriture session: {e}")))
 }
 
 /// Loads a persisted session.
