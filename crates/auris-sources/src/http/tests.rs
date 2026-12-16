@@ -66,12 +66,12 @@ fn requests_beyond_the_limit_wait_for_a_free_slot() {
         .map(|_| held.recv_timeout(GIVE_UP).unwrap())
         .collect();
     let deadline = std::time::Instant::now() + GIVE_UP;
-    while worker.queued.load(Ordering::SeqCst) == 0 {
+    while QUEUED.load(Ordering::SeqCst) == 0 {
         assert!(std::time::Instant::now() < deadline, "no request queued");
         std::thread::yield_now();
     }
     // The extra request is parked on the semaphore, so it cannot have been sent.
-    assert_eq!(worker.queued.load(Ordering::SeqCst), 1);
+    assert_eq!(QUEUED.load(Ordering::SeqCst), 1);
     assert!(held.try_recv().is_err(), "sent without a free slot");
 
     answer(socks.pop().unwrap(), "0123456789");

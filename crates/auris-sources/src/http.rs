@@ -3,7 +3,6 @@
 
 use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
@@ -84,34 +83,34 @@ enum Job {
 
 pub struct Worker {
     tx: UnboundedSender<Job>,
-    /// Requests that had to wait for a slot, read by the limit test.
-    #[cfg_attr(not(test), allow(dead_code))]
-    queued: Arc<AtomicUsize>,
     _handle: JoinHandle<()>,
 }
 
+/// Requests that had to wait for a slot: how the limit test knows that the
+/// extra one is parked, without sleeping.
+#[cfg(test)]
+static QUEUED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 /// Takes a request slot, waiting for one when `MAX_IN_FLIGHT` are busy.
-async fn slot<'a>(slots: &'a Semaphore, queued: &AtomicUsize) -> Option<SemaphorePermit<'a>> {
+async fn slot(slots: &Semaphore) -> Option<SemaphorePermit<'_>> {
     if let Ok(permit) = slots.try_acquire() {
         return Some(permit);
     }
-    let n = queued.fetch_add(1, Ordering::SeqCst) + 1;
-    tracing::debug!("http: {MAX_IN_FLIGHT} requêtes en vol, mise en attente ({n}e)");
+    tracing::debug!("http: {MAX_IN_FLIGHT} requêtes en vol, mise en attente");
+    #[cfg(test)]
+    QUEUED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     slots.acquire().await.ok() // never closed
 }
 
 impl Worker {
     fn spawn() -> Result<Worker> {
         let (tx, rx) = unbounded_channel::<Job>();
-        let queued = Arc::new(AtomicUsize::new(0));
-        let counter = queued.clone();
         let handle = std::thread::Builder::new()
             .name("auris-http".into())
-            .spawn(move || run_worker(rx, counter))
+            .spawn(move || run_worker(rx))
             .map_err(|e| AurisError::other(format!("spawn worker http: {e}")))?;
         Ok(Worker {
             tx,
-            queued,
             _handle: handle,
         })
     }
@@ -154,7 +153,7 @@ pub fn range_status_ok(status: reqwest::StatusCode, offset: u64) -> bool {
         || (status == reqwest::StatusCode::OK && offset == 0)
 }
 
-fn run_worker(mut rx: UnboundedReceiver<Job>, queued: Arc<AtomicUsize>) {
+fn run_worker(mut rx: UnboundedReceiver<Job>) {
     let rt = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -179,13 +178,13 @@ fn run_worker(mut rx: UnboundedReceiver<Job>, queued: Arc<AtomicUsize>) {
         // this current_thread runtime would never let the tasks progress.
         while let Some(job) = rx.recv().await {
             let (client, urls) = (client.clone(), urls.clone());
-            let (slots, queued) = (slots.clone(), queued.clone());
+            let slots = slots.clone();
             match job {
                 Job::Open { url, tx } => {
                     let id = next_id;
                     next_id += 1;
                     tokio::spawn(async move {
-                        let _slot = slot(&slots, &queued).await;
+                        let _slot = slot(&slots).await;
                         let res = probe(&client, &url).await.map(|(size, resolved)| {
                             let entry = Target {
                                 origin: url,
@@ -205,7 +204,7 @@ fn run_worker(mut rx: UnboundedReceiver<Job>, queued: Arc<AtomicUsize>) {
                 } => {
                     let target = lock(&urls).get(&handle).cloned();
                     tokio::spawn(async move {
-                        let _slot = slot(&slots, &queued).await;
+                        let _slot = slot(&slots).await;
                         let res = match target {
                             Some(t) => read_range(&client, &t, offset, len).await,
                             None => Err(AurisError::Network("handle http inconnu".into())),
