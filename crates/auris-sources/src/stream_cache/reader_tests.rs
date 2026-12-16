@@ -1,6 +1,6 @@
 use super::tests::{SlowReader, entry_path, read_all, seed_complete, test_dir};
 use super::*;
-use std::io::{Cursor, Read, Seek, SeekFrom};
+use std::io::{Cursor, Read, Seek, SeekFrom, Write};
 use std::time::{Duration, Instant};
 
 /// Source whose reads fail once `fail_at` bytes have been served.
@@ -212,6 +212,181 @@ fn progressive_reader_returns_only_downloaded_bytes() {
     let n = reader.read(&mut tail).unwrap();
     assert_eq!(&tail[..n], b"defgh");
     assert_eq!(reader.read(&mut tail).unwrap(), 0);
+    drop(reader);
+    let _ = fs::remove_dir_all(dir);
+}
+
+/// In-memory cache sink that fails writes past `fail_write_after` or fails `sync_data`.
+struct FailingSink {
+    inner: Cursor<Vec<u8>>,
+    fail_write_after: Option<u64>,
+    fail_sync: bool,
+}
+
+impl Read for FailingSink {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.inner.read(buf)
+    }
+}
+
+impl Write for FailingSink {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        if let Some(limit) = self.fail_write_after
+            && self.inner.position() >= limit
+        {
+            return Err(std::io::Error::other("disk full"));
+        }
+        self.inner.write(buf)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Seek for FailingSink {
+    fn seek(&mut self, pos: SeekFrom) -> std::io::Result<u64> {
+        self.inner.seek(pos)
+    }
+}
+
+impl super::reader::CacheSink for FailingSink {
+    fn sync_data(&self) -> std::io::Result<()> {
+        if self.fail_sync {
+            Err(std::io::Error::other("sync I/O error"))
+        } else {
+            Ok(())
+        }
+    }
+}
+
+#[test]
+fn cache_write_failure_falls_back_to_direct_reader_643() {
+    let dir = test_dir();
+    let cache = StreamCache::with_limit(dir.clone(), 4 * 1024 * 1024);
+    let key = "archive://item/disk-full";
+    let body: Vec<u8> = (0..192 * 1024).map(|i| (i % 251) as u8).collect();
+    let sink = FailingSink {
+        inner: Cursor::new(Vec::new()),
+        fail_write_after: Some(64 * 1024),
+        fail_sync: false,
+    };
+    let direct_opens = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let opens = Arc::clone(&direct_opens);
+    let direct_body = body.clone();
+    let direct: DirectOpener = Box::new(move || {
+        opens.fetch_add(1, Ordering::SeqCst);
+        Ok(Box::new(Cursor::new(direct_body.clone())) as Box<dyn SeekRead>)
+    });
+
+    let mut reader = cache
+        .open_with_sink(
+            key,
+            Box::new(Cursor::new(body.clone())),
+            Box::new(sink),
+            Some(direct),
+        )
+        .unwrap();
+
+    let got = read_all(&mut reader);
+    assert_eq!(got, body);
+    assert_eq!(
+        direct_opens.load(Ordering::SeqCst),
+        1,
+        "direct reader must be opened once on cache write failure"
+    );
+    // Subsequent seeks and reads keep working via direct reader (cache disabled for this track).
+    reader.seek(SeekFrom::Start(128 * 1024)).unwrap();
+    let mut slice = [0u8; 32];
+    reader.read_exact(&mut slice).unwrap();
+    assert_eq!(&slice, &body[128 * 1024..128 * 1024 + 32]);
+    assert!(!entry_path(&cache, key, "complete").exists());
+    drop(reader);
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cache_sync_failure_falls_back_to_direct_reader_643() {
+    let dir = test_dir();
+    let cache = StreamCache::with_limit(dir.clone(), 4 * 1024 * 1024);
+    let key = "archive://item/sync-fail";
+    let body: Vec<u8> = (0..128 * 1024).map(|i| (i % 199) as u8).collect();
+    let sink = FailingSink {
+        inner: Cursor::new(Vec::new()),
+        fail_write_after: None,
+        fail_sync: true,
+    };
+    let direct_opens = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let opens = Arc::clone(&direct_opens);
+    let direct_body = body.clone();
+    let direct: DirectOpener = Box::new(move || {
+        opens.fetch_add(1, Ordering::SeqCst);
+        Ok(Box::new(Cursor::new(direct_body.clone())) as Box<dyn SeekRead>)
+    });
+
+    let mut reader = cache
+        .open_with_sink(
+            key,
+            Box::new(Cursor::new(body.clone())),
+            Box::new(sink),
+            Some(direct),
+        )
+        .unwrap();
+
+    // Give the background download a moment to finish writing and hit sync_data failure.
+    std::thread::sleep(Duration::from_millis(50));
+    let got = read_all(&mut reader);
+    assert_eq!(got, body);
+    assert_eq!(direct_opens.load(Ordering::SeqCst), 1);
+    assert!(!entry_path(&cache, key, "complete").exists());
+    drop(reader);
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn source_network_error_is_still_propagated_even_with_direct_opener_643() {
+    let dir = test_dir();
+    let cache = StreamCache::with_limit(dir.clone(), 1024 * 1024);
+    let source = FailingSource {
+        inner: Cursor::new(vec![7; 100]),
+        fail_at: 10,
+    };
+    let direct_opens = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let opens = Arc::clone(&direct_opens);
+    let direct: DirectOpener = Box::new(move || {
+        opens.fetch_add(1, Ordering::SeqCst);
+        Ok(Box::new(Cursor::new(vec![7u8; 100])) as Box<dyn SeekRead>)
+    });
+    let mut reader = cache
+        .open_with_direct(
+            "archive://item/net-err",
+            Box::new(source),
+            Some(direct),
+            false,
+        )
+        .unwrap();
+
+    let mut data = Vec::new();
+    let err = reader.read_to_end(&mut data).unwrap_err();
+    assert!(err.to_string().contains("network down"), "{err}");
+    assert_eq!(direct_opens.load(Ordering::SeqCst), 0);
+    drop(reader);
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn unwritable_cache_file_at_open_falls_back_to_source_643() {
+    let dir = test_dir();
+    let cache = StreamCache::with_limit(dir.clone(), 1024 * 1024);
+    let key = "archive://item/unwritable";
+    // Create a directory where the .audio file should be opened for writing.
+    fs::create_dir_all(entry_path(&cache, key, "audio")).unwrap();
+
+    let body = b"direct-fallback-bytes".to_vec();
+    let mut reader = cache
+        .open_with_direct(key, Box::new(Cursor::new(body.clone())), None, false)
+        .unwrap();
+    assert_eq!(read_all(&mut reader), body);
     drop(reader);
     let _ = fs::remove_dir_all(dir);
 }

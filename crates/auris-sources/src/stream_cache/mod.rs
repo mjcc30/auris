@@ -19,7 +19,8 @@ use sha2::{Digest, Sha256};
 use crate::SeekRead;
 
 use reader::{
-    CacheReader, CacheState, Direct, DownloadTask, ReaderInner, Shared, download_to_cache,
+    CacheReader, CacheSink, CacheState, Direct, DownloadPriority, DownloadTask, ReaderInner,
+    Shared, download_to_cache,
 };
 
 const DEFAULT_QUOTA_BYTES: u64 = 2 * 1024 * 1024 * 1024;
@@ -164,13 +165,18 @@ impl StreamCache {
         };
         let mut downloaded = file.metadata().map(|m| m.len()).unwrap_or(0);
         if downloaded > size {
-            file.set_len(0)
-                .map_err(|e| AurisError::other(format!("truncate stream cache: {e}")))?;
+            if let Err(e) = file.set_len(0) {
+                tracing::warn!("truncate stream cache {}: {e}", path.display());
+                return Ok(source);
+            }
             downloaded = 0;
         }
         if source.seek(SeekFrom::Start(downloaded)).is_err() {
-            file.set_len(0)
-                .map_err(|e| AurisError::other(format!("reset stream cache: {e}")))?;
+            if let Err(e) = file.set_len(0) {
+                tracing::warn!("reset stream cache {}: {e}", path.display());
+                let _ = source.seek(SeekFrom::Start(0));
+                return Ok(source);
+            }
             downloaded = 0;
             source
                 .seek(SeekFrom::Start(0))
@@ -178,19 +184,51 @@ impl StreamCache {
         }
 
         if downloaded == size {
-            fs::write(&complete_path, size.to_string())
-                .map_err(|e| AurisError::other(format!("complete stream cache: {e}")))?;
+            if let Err(e) = fs::write(&complete_path, size.to_string()) {
+                tracing::warn!("complete stream cache {}: {e}", complete_path.display());
+                let _ = source.seek(SeekFrom::Start(0));
+                return Ok(source);
+            }
             touch(&access_path);
             return self.open_cached(path, size);
         }
 
+        self.start_progressive(
+            path,
+            complete_path,
+            access_path,
+            root.clone(),
+            Box::new(file),
+            downloaded,
+            size,
+            source,
+            direct,
+            prefetch,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn start_progressive(
+        &self,
+        path: PathBuf,
+        complete_path: PathBuf,
+        access_path: PathBuf,
+        root: PathBuf,
+        sink: Box<dyn CacheSink>,
+        downloaded: u64,
+        size: u64,
+        source: Box<dyn SeekRead>,
+        direct: Option<DirectOpener>,
+        prefetch: bool,
+    ) -> Result<Box<dyn SeekRead>> {
         let shared = Arc::new(Shared {
             state: Mutex::new(CacheState {
-                file,
+                file: sink,
                 downloaded,
                 size,
                 done: false,
                 error: None,
+                cache_error: None,
             }),
             changed: Condvar::new(),
             cancelled: AtomicBool::new(false),
@@ -202,8 +240,8 @@ impl StreamCache {
         let task = DownloadTask {
             active: Arc::clone(&self.active),
             path: path.clone(),
-            marker: complete_path.clone(),
-            root: root.clone(),
+            marker: complete_path,
+            root,
             quota_bytes: self.quota_bytes,
             priority: Arc::clone(&self.priority),
             prefetch,
@@ -232,6 +270,36 @@ impl StreamCache {
             root: root_for_cache(self.root.as_deref()),
             quota_bytes: self.quota_bytes,
         }))
+    }
+
+    #[cfg(test)]
+    fn open_with_sink(
+        &self,
+        key: &str,
+        mut source: Box<dyn SeekRead>,
+        sink: Box<dyn CacheSink>,
+        direct: Option<DirectOpener>,
+    ) -> Result<Box<dyn SeekRead>> {
+        let root = self.root.clone().unwrap();
+        fs::create_dir_all(&root).unwrap();
+        let size = source.seek(SeekFrom::End(0)).unwrap();
+        source.seek(SeekFrom::Start(0)).unwrap();
+        let digest = format!("{:x}", Sha256::digest(key.as_bytes()));
+        let path = root.join(format!("{digest}.audio"));
+        let complete_path = root.join(format!("{digest}.complete"));
+        let access_path = root.join(format!("{digest}.access"));
+        self.start_progressive(
+            path,
+            complete_path,
+            access_path,
+            root,
+            sink,
+            0,
+            size,
+            source,
+            direct,
+            false,
+        )
     }
 
     fn open_cached(&self, path: PathBuf, size: u64) -> Result<Box<dyn SeekRead>> {
@@ -351,47 +419,6 @@ fn touch(path: &Path) {
             .to_string(),
     ) {
         tracing::warn!("update stream cache access time {}: {e}", path.display());
-    }
-}
-
-#[derive(Default)]
-pub(super) struct DownloadPriority {
-    state: Mutex<DownloadPriorityState>,
-    changed: Condvar,
-}
-
-#[derive(Default)]
-struct DownloadPriorityState {
-    busy: bool,
-    playback_waiters: usize,
-}
-
-impl DownloadPriority {
-    pub(super) fn acquire(&self, prefetch: bool) -> DownloadPriorityGuard<'_> {
-        let mut state = self.state.lock().unwrap();
-        if !prefetch {
-            state.playback_waiters += 1;
-        }
-        while state.busy || (prefetch && state.playback_waiters > 0) {
-            state = self.changed.wait(state).unwrap();
-        }
-        if !prefetch {
-            state.playback_waiters -= 1;
-        }
-        state.busy = true;
-        DownloadPriorityGuard { priority: self }
-    }
-}
-
-pub(super) struct DownloadPriorityGuard<'a> {
-    priority: &'a DownloadPriority,
-}
-
-impl Drop for DownloadPriorityGuard<'_> {
-    fn drop(&mut self) {
-        let mut state = self.priority.state.lock().unwrap();
-        state.busy = false;
-        self.priority.changed.notify_all();
     }
 }
 

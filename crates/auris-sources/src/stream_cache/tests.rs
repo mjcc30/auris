@@ -113,6 +113,7 @@ fn streams_while_caching_then_reuses_completed_entry() {
     reader.read_to_end(&mut rest).unwrap();
     assert_eq!([first.as_slice(), rest.as_slice()].concat(), body);
     drop(reader);
+    wait_for_file(&entry_path(&cache, "archive://item/track", "complete"));
 
     let mut cached = cache
         .open_existing("archive://item/track")
