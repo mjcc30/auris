@@ -142,44 +142,6 @@ impl XorShift {
     }
 }
 
-fn track_from_uri(uri: &str, meta: &TrackMeta, duration: Option<f64>) -> Track {
-    let source_id = auris_sources::parse_src_uri(uri)
-        .map(|(id, _)| id)
-        .unwrap_or_else(|| "http".to_string());
-    let mut t = Track::new(uri.to_string(), source_id);
-    if let Some(v) = &meta.title {
-        t.title = v.clone();
-    }
-    if let Some(v) = &meta.artist {
-        t.artist = v.clone();
-    }
-    if let Some(v) = &meta.album {
-        t.album = v.clone();
-    }
-    if let Some(v) = &meta.album_artist {
-        t.album_artist = v.clone();
-    } else {
-        t.album_artist = t.artist.clone();
-    }
-    t.track_number = meta.track_number;
-    t.disc_number = meta.disc_number;
-    t.year = meta.year;
-    t.genre = meta.genre.clone();
-    t.duration_secs = duration.or(meta.duration_secs);
-    t.format = meta.format;
-    t.has_cover = meta.has_cover;
-    t.composer = meta.composer.clone();
-    t.producer = meta.producer.clone();
-    t.label = meta.label.clone();
-    t.publisher = meta.publisher.clone();
-    t.isrc = meta.isrc.clone();
-    t.copyright = meta.copyright.clone();
-    t.lyrics = meta.lyrics.clone();
-    t.mb_track_id = meta.mb_track_id.clone();
-    t.finalize_keys();
-    t
-}
-
 /// Converts an output spec into [`auris_core::AudioFormat`] (for streams
 /// without metadata, e.g. line-in capture #75).
 fn spec_format(spec: crate::decoder::OutputSpec) -> auris_core::AudioFormat {
@@ -371,6 +333,7 @@ fn spawn_worker(
     uri: String,
     generation: Arc<AtomicU64>,
     prefetch: bool,
+    dsd_pcm: bool,
 ) -> (
     mpsc::Receiver<WorkerMsg>,
     mpsc::Sender<WorkerCmd>,
@@ -421,6 +384,9 @@ fn spawn_worker(
                     return;
                 }
             };
+        if dsd_pcm && decoder.spec().is_dsd_dop {
+            decoder = Box::new(crate::dsd_pcm::DsdPcmDecoder::new(decoder));
+        }
         let spec = decoder.spec();
         let (mut prod, cons): (Prod, Cons) = make_ring(RING_CHUNKS);
         let mut ready = ReadyGate {
@@ -745,6 +711,12 @@ struct Engine {
 }
 
 impl Engine {
+    /// DSD goes out as PCM when asked, or when the output cannot carry DoP (#753).
+    fn dsd_pcm(&self) -> bool {
+        self.playback.dsd_mode == auris_core::DsdMode::Pcm
+            || self.out_mode.load(Ordering::SeqCst) == 1
+    }
+
     fn publish(&self) {
         let st = lock::read(&self.state).clone();
         let _ = self.events.send(WsEvent::state(&st));
@@ -782,8 +754,13 @@ impl Engine {
             .as_ref()
             .and_then(|f| f(&uri))
             .unwrap_or(1.0);
-        let (msg_rx, cmd_tx, join) =
-            spawn_worker(self.sources.clone(), uri, self.generation.clone(), false);
+        let (msg_rx, cmd_tx, join) = spawn_worker(
+            self.sources.clone(),
+            uri,
+            self.generation.clone(),
+            false,
+            self.dsd_pcm(),
+        );
         // DSP delegated to CamillaDSP (#82): no internal loudness gain (CamillaDSP handles the level)
         let gain = if self.dsp_external.load(Ordering::SeqCst) {
             1.0
@@ -1003,7 +980,7 @@ impl Engine {
     fn handle_command(&mut self, cmd: Command) {
         match cmd {
             Command::PlayUri(uri) => {
-                let t = track_from_uri(&uri, &TrackMeta::default(), None);
+                let t = crate::track_meta::track_from_uri(&uri, &TrackMeta::default(), None);
                 {
                     let mut st = lock::write(&self.state);
                     st.queue = vec![t];
@@ -1519,7 +1496,8 @@ impl Engine {
                         .filter(|t| t.uri == uri)
                         .cloned()
                 };
-                let mut track = queued.unwrap_or_else(|| track_from_uri(&uri, &meta, duration));
+                let mut track = queued
+                    .unwrap_or_else(|| crate::track_meta::track_from_uri(&uri, &meta, duration));
                 if track.duration_secs.is_none() {
                     track.duration_secs = duration.or(meta.duration_secs);
                 }
@@ -1799,6 +1777,7 @@ impl Engine {
             uri.clone(),
             self.generation.clone(),
             true,
+            self.dsd_pcm(),
         );
         let gain = lock::read(&self.loudness_lookup)
             .as_ref()
@@ -2028,7 +2007,8 @@ impl Engine {
             self.pending_uri = Some(uri.clone());
             let idx = p.index;
             let queued = lock::read(&self.state).queue.get(idx).cloned();
-            let mut track = queued.unwrap_or_else(|| track_from_uri(&uri, &meta, duration));
+            let mut track =
+                queued.unwrap_or_else(|| crate::track_meta::track_from_uri(&uri, &meta, duration));
             if track.duration_secs.is_none() {
                 track.duration_secs = duration.or(meta.duration_secs);
             }
@@ -2538,7 +2518,8 @@ mod tests {
         let uri = format!("src://{}/a.wav", source.id);
         let sources = Arc::new(SourcesManager::new(vec![source]).unwrap());
 
-        let (msg_rx, cmd_tx, join) = spawn_worker(sources, uri, Arc::new(AtomicU64::new(0)), false);
+        let (msg_rx, cmd_tx, join) =
+            spawn_worker(sources, uri, Arc::new(AtomicU64::new(0)), false, false);
         let mut cons = match msg_rx.recv_timeout(Duration::from_secs(10)) {
             Ok(WorkerMsg::Ready { spec, cons, .. }) => {
                 assert_eq!(spec.rate, 8_000);

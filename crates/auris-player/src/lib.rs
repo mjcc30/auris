@@ -5,6 +5,7 @@ pub mod automix;
 pub mod camilla;
 pub mod decoder;
 pub mod dsd;
+pub mod dsd_pcm;
 mod dsp;
 pub mod engine;
 pub mod eq;
@@ -16,6 +17,7 @@ pub mod mixer;
 pub mod output;
 pub mod queue;
 mod stall;
+mod track_meta;
 pub mod wasapi_dop;
 pub mod wasapi_exclusive;
 
