@@ -107,6 +107,8 @@ pub struct AppState {
     pub extract: Arc<extract::ExtractHub>,
     /// Login sessions (id -> expiration) for the optional access token (#97).
     pub sessions: Arc<RwLock<HashMap<String, i64>>>,
+    /// Devices with an open UI and the "Play here" target (#668).
+    pub live: Arc<crate::live::LiveClients>,
 }
 
 /// Power action (restart / shut down the host machine).
@@ -161,6 +163,7 @@ impl AppState {
             oauth: oauth::OAuthHub::new(),
             extract: Arc::new(extract::ExtractHub::default()),
             sessions: Arc::new(RwLock::new(HashMap::new())),
+            live: Arc::default(),
             data_dir,
             power_control: false,
             power_ops: None,
