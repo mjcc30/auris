@@ -333,6 +333,7 @@ fn spawn_worker(
     uri: String,
     generation: Arc<AtomicU64>,
     prefetch: bool,
+    dsd_pcm: bool,
 ) -> (
     mpsc::Receiver<WorkerMsg>,
     mpsc::Sender<WorkerCmd>,
@@ -383,6 +384,9 @@ fn spawn_worker(
                     return;
                 }
             };
+        if dsd_pcm && decoder.spec().is_dsd_dop {
+            decoder = Box::new(crate::dsd_pcm::DsdPcmDecoder::new(decoder));
+        }
         let spec = decoder.spec();
         let (mut prod, cons): (Prod, Cons) = make_ring(RING_CHUNKS);
         let mut ready = ReadyGate {
@@ -707,6 +711,12 @@ struct Engine {
 }
 
 impl Engine {
+    /// DSD goes out as PCM when asked, or when the output cannot carry DoP (#753).
+    fn dsd_pcm(&self) -> bool {
+        self.playback.dsd_mode == auris_core::DsdMode::Pcm
+            || self.out_mode.load(Ordering::SeqCst) == 1
+    }
+
     fn publish(&self) {
         let st = lock::read(&self.state).clone();
         let _ = self.events.send(WsEvent::state(&st));
@@ -744,8 +754,13 @@ impl Engine {
             .as_ref()
             .and_then(|f| f(&uri))
             .unwrap_or(1.0);
-        let (msg_rx, cmd_tx, join) =
-            spawn_worker(self.sources.clone(), uri, self.generation.clone(), false);
+        let (msg_rx, cmd_tx, join) = spawn_worker(
+            self.sources.clone(),
+            uri,
+            self.generation.clone(),
+            false,
+            self.dsd_pcm(),
+        );
         // DSP delegated to CamillaDSP (#82): no internal loudness gain (CamillaDSP handles the level)
         let gain = if self.dsp_external.load(Ordering::SeqCst) {
             1.0
@@ -1762,6 +1777,7 @@ impl Engine {
             uri.clone(),
             self.generation.clone(),
             true,
+            self.dsd_pcm(),
         );
         let gain = lock::read(&self.loudness_lookup)
             .as_ref()
@@ -2502,7 +2518,8 @@ mod tests {
         let uri = format!("src://{}/a.wav", source.id);
         let sources = Arc::new(SourcesManager::new(vec![source]).unwrap());
 
-        let (msg_rx, cmd_tx, join) = spawn_worker(sources, uri, Arc::new(AtomicU64::new(0)), false);
+        let (msg_rx, cmd_tx, join) =
+            spawn_worker(sources, uri, Arc::new(AtomicU64::new(0)), false, false);
         let mut cons = match msg_rx.recv_timeout(Duration::from_secs(10)) {
             Ok(WorkerMsg::Ready { spec, cons, .. }) => {
                 assert_eq!(spec.rate, 8_000);

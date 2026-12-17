@@ -5,6 +5,7 @@ pub mod automix;
 pub mod camilla;
 pub mod decoder;
 pub mod dsd;
+pub mod dsd_pcm;
 mod dsp;
 pub mod engine;
 pub mod eq;
