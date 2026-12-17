@@ -1,6 +1,8 @@
 mod reader;
 
 #[cfg(test)]
+mod purge_tests;
+#[cfg(test)]
 mod reader_tests;
 #[cfg(test)]
 mod tests;
@@ -19,8 +21,8 @@ use sha2::{Digest, Sha256};
 use crate::SeekRead;
 
 use reader::{
-    CacheReader, CacheSink, CacheState, Direct, DownloadPriority, DownloadTask, ReaderInner,
-    Shared, download_to_cache,
+    CacheReader, CacheSink, CacheState, Direct, DownloadPriority, DownloadTask, PurgeOnDrop,
+    ReaderInner, Shared, download_to_cache,
 };
 
 const DEFAULT_QUOTA_BYTES: u64 = 2 * 1024 * 1024 * 1024;
@@ -186,6 +188,8 @@ impl StreamCache {
         if downloaded == size {
             if let Err(e) = fs::write(&complete_path, size.to_string()) {
                 tracing::warn!("complete stream cache {}: {e}", complete_path.display());
+                drop(file);
+                purge_entry_files(&path);
                 let _ = source.seek(SeekFrom::Start(0));
                 return Ok(source);
             }
@@ -232,6 +236,10 @@ impl StreamCache {
             }),
             changed: Condvar::new(),
             cancelled: AtomicBool::new(false),
+            purge: PurgeOnDrop {
+                armed: AtomicBool::new(false),
+                path: path.clone(),
+            },
         });
         self.mark_active(&path);
         self.mark_active(&path);
@@ -419,6 +427,12 @@ fn touch(path: &Path) {
             .to_string(),
     ) {
         tracing::warn!("update stream cache access time {}: {e}", path.display());
+    }
+}
+
+pub(super) fn purge_entry_files(audio_path: &Path) {
+    for ext in ["audio", "complete", "access"] {
+        let _ = fs::remove_file(audio_path.with_extension(ext));
     }
 }
 

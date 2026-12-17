@@ -1,5 +1,21 @@
 # HANDOFF.md — recovery after session loss
 
+## 2026-12-17 (v51) — #713/#715/#699 mergées, test instable de #723, deux agents dans le même dossier
+
+- **#713 mergée** (403 du dépôt apt Microsoft). Une PR qui ne touche que `.github/workflows/` ne lance aucun job Rust ni UI (`tools/ci-changed.sh` → `ci=true` seulement) : les étapes modifiées ont été prouvées par `gh workflow run smoke.yml --ref <branche>` (run 49913641212 vert).
+- **#715 mergée** : `tools/smoke_sources.py` plantait sur la première source à chaque run depuis #250 (`UnboundLocalError` sur `sid`), invisible car l'étape est `continue-on-error`. Elle l'est toujours : un futur plantage du script resterait silencieux.
+- **#699 mergée** (Antigravity) : conflit avec #707 résolu en reportant `serve(state, addr: SocketAddr)` dans `mpd/mod.rs`.
+- **#723 (#722, prise par Antigravity) : test instable.** `marker_write_failure_purges_orphan_audio_files_722` vérifie l'absence de `.audio` juste après `drop(reader)`, alors que la purge a lieu au drop du dernier `Arc<Shared>`, souvent celui du thread de téléchargement. Rouge sur `tests` et `couverture`. Diagnostic et correctif (`wait_until_gone`, test seulement) en commentaire de la PR ; branche non modifiée.
+- **Piège : deux agents dans le même dossier.** Antigravity a fait `reset` dans `volumio-bin` pendant qu'un merge de Claude Code y attendait d'être commité : le merge a été perdu (push refusé, rien d'écrasé). Le `target` partagé donne aussi de faux échecs (`LNK1104`, `extern location ... does not exist` dans les doctests) : ce ne sont pas des tests rouges. Un worktree et un `CARGO_TARGET_DIR` par agent.
+- **Piège fins de ligne** : la règle CRLF vaut pour les fichiers stockés en CRLF dans l'index. Vérifier avec `git ls-files --eol <fichier>` : `tools/smoke_sources.py` est `i/lf` alors que la copie de travail était en CRLF.
+- **Piège Git Bash** : `git show origin/main:chemin` est réécrit en chemin Windows ; préfixer par `MSYS_NO_PATHCONV=1`.
+
+## 2026-12-16 (v50) — #609 téléchargement d'un flux en direct borné à 2 Go
+
+- Cause : la copie de `downloads/worker.rs` allait jusqu'à la fin du flux, sans limite quand la taille est inconnue. `downloads.rs` est découpé en sous-modules, puis `MAX_BYTES` (2 GiB) coupe la copie, supprime le `.part` et met l'erreur dans le statut du job.
+- Mesure (release isolée, Windows, source radio locale sans fin) : après = arrêt à 2 147 483 648 octets, `.part` supprimé ; 50 Mio sans `Content-Length` téléchargés avant comme après. Avant : aucune borne (2,23 Go écrits lors d'un essai à débit élevé).
+- Limites connues (antérieures) : une erreur de lecture (flux live coupé, lecteur qui décroche) laisse le `.part` (< 2 Go) ; la reprise d'un job en pause relit la source depuis le début et l'ajoute au `.part`.
+
 ## 2026-12-16 (v49) — CI : 403 du dépôt apt Microsoft
 
 - Cause mesurée (nightly 49827014689, tentative 1, leg aarch64) : `packages.microsoft.com/ubuntu/24.04/prod` a répondu `403 Forbidden` → « no longer signed » → `apt-get update` sort en 100. La tentative 2 a réussi : panne intermittente côté Microsoft.
@@ -14,6 +30,12 @@
 - **#702 créée** (v0.9.0, p2) : `restore_from_zip` (`crates/auris-web/src/settings/backup.rs:80-88`) écrit config.toml en place, sans validation, ignore l'échec de la copie `.bak` et passe hors du verrou de #599. `auris-web` n'a pas `toml` : la validation passe par un sink ou par le binaire, pas par de la logique métier dans `auris-web`.
 - **Piège** : les PR qui écrivent « Refs #NN » au lieu de « Closes #NN » laissent l'issue ouverte après le merge (#618, #580) : vérifier puis fermer à la main.
 - **Hébergement cloud (discussion, rien de fait)** : ne rien exposer sur Internet avant #588 et #590. Cloud Run ne convient qu'à une démo jetable (HTTP seul donc pas de MPD 6600, pas de disque persistant, CPU coupé entre requêtes). Accès distant perso : Tailscale ou Cloudflare Tunnel vers le Pi ; vitrine : la démo GitHub Pages existante.
+
+## 2026-12-16 (v47) — #610 un pair muet ne fige plus la boucle multiroom
+
+- Cause mesurée : les sondes d'horloge (3 s chacune) tournaient dans le thread de la balise. Correctif : thread `auris-mr-clock`, seuls les membres d'un groupe sont sondés, cache plafonné à 64 pairs (un membre évince un inconnu). `multiroom.rs` découpé en `multiroom/{beacon,handlers,sync}.rs`.
+- Avant/après (instance release isolée, Windows, 30 fausses annonces d'un serveur muet) : plus long silence de la balise 92,9 s → 20,5 s (période normale 20 s).
+- Limites : les balises restent non authentifiées (un faux pair peut usurper l'id d'un membre) ; l'UI n'affiche plus la latence des pairs hors groupe.
 
 ## 2026-12-16 (v47) — #598 config.toml illisible et surcharges d'environnement
 
