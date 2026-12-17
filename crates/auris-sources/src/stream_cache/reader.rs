@@ -70,10 +70,25 @@ impl CacheSink for File {
     }
 }
 
+pub(super) struct PurgeOnDrop {
+    pub(super) armed: AtomicBool,
+    pub(super) path: PathBuf,
+}
+
+impl Drop for PurgeOnDrop {
+    fn drop(&mut self) {
+        if *self.armed.get_mut() {
+            super::purge_entry_files(&self.path);
+        }
+    }
+}
+
 pub(super) struct Shared {
     pub(super) state: Mutex<CacheState>,
     pub(super) changed: Condvar,
     pub(super) cancelled: AtomicBool,
+    /// Declared after `state` so the open file handle closes before unlinking on Windows.
+    pub(super) purge: PurgeOnDrop,
 }
 
 pub(super) struct CacheState {
@@ -249,6 +264,7 @@ impl Read for CacheReader {
                         }
                         Err(io_err) => {
                             drop(state);
+                            shared.purge.armed.store(true, Ordering::SeqCst);
                             shared.cancelled.store(true, Ordering::SeqCst);
                             shared.changed.notify_all();
                             if let Some(mut reader) = direct.take_reader() {
@@ -357,6 +373,7 @@ pub(super) fn download_to_cache(
                         "write stream cache {}: {e} — falling back to direct stream",
                         path.display()
                     );
+                    shared.purge.armed.store(true, Ordering::SeqCst);
                     cache_failure = Some(format!("write stream cache: {e}"));
                     break;
                 }
@@ -378,9 +395,11 @@ pub(super) fn download_to_cache(
                     "sync stream cache {}: {e} — falling back to direct stream",
                     path.display()
                 );
+                shared.purge.armed.store(true, Ordering::SeqCst);
                 cache_failure = Some(format!("sync stream cache: {e}"));
             } else if let Err(e) = fs::write(&marker, state.size.to_string()) {
                 tracing::warn!("write stream cache marker {}: {e}", marker.display());
+                shared.purge.armed.store(true, Ordering::SeqCst);
             }
         }
         state.error = failure;
@@ -388,6 +407,7 @@ pub(super) fn download_to_cache(
         state.done = true;
         shared.changed.notify_all();
     }
+    drop(shared);
     release_active(&active, &path);
     enforce_quota(&root, quota_bytes, &active);
 }
