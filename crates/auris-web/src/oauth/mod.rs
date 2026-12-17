@@ -126,9 +126,13 @@ pub async fn start_oauth(
 
     // #512 — advertise the configured redirect host (loopback by default):
     // Tidal rejects non-registered redirect URIs with error 1005.
-    let loopback = flow::Loopback::bind_on_port(&provider.redirect_host, provider.redirect_port)
-        .await
-        .map_err(|e| AurisError::other(format!("oauth: bind loopback: {e}")))?;
+    let loopback = flow::Loopback::bind_on_port(
+        std::net::Ipv4Addr::UNSPECIFIED.into(),
+        &provider.redirect_host,
+        provider.redirect_port,
+    )
+    .await
+    .map_err(|e| AurisError::other(format!("oauth: bind loopback: {e}")))?;
     let port = loopback.port;
     let redirect_uri = loopback.redirect_uri.clone();
     let state = flow::new_state();

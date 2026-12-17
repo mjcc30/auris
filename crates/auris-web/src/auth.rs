@@ -19,8 +19,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::AppState;
 
-/// Value returned by GET /api/settings in place of the real token (#97).
-pub const TOKEN_MASK: &str = "********";
+/// Value returned by GET/PUT /api/settings in place of real secrets (#97, #590).
+pub(crate) const TOKEN_MASK: &str = "********";
 
 /// Lifetime of a login session (30 days).
 const SESSION_TTL_SECS: i64 = 30 * 24 * 3600;
@@ -233,31 +233,59 @@ async fn post_logout(State(s): State<AppState>, req: Request) -> Response {
         .into_response()
 }
 
-/// Applies the mask/"unchanged" on `access_token` before persisting (#97):
-/// `"********"` = keep the old one, `""`/None = remove, otherwise new value.
-pub fn normalize_token_in(
-    mut new: auris_core::Settings,
-    old: Option<String>,
-) -> auris_core::Settings {
-    match new.system.access_token.as_deref().map(str::trim) {
-        Some(TOKEN_MASK) => new.system.access_token = old,
-        Some("") => new.system.access_token = None,
-        Some(t) => new.system.access_token = Some(t.to_string()),
-        None => new.system.access_token = None,
+fn normalize_opt_secret(v: &mut Option<String>, old: &Option<String>) {
+    *v = match v.as_deref().map(str::trim) {
+        Some(TOKEN_MASK) => old.clone(),
+        Some("") | None => None,
+        Some(t) => Some(t.to_string()),
+    };
+}
+
+fn normalize_secret(v: &mut String, old: &str) {
+    if v.trim() == TOKEN_MASK {
+        *v = old.to_string();
     }
+}
+
+fn mask_opt_secret(v: &mut Option<String>) {
+    if v.as_deref().is_some_and(|t| !t.trim().is_empty()) {
+        *v = Some(TOKEN_MASK.to_string());
+    }
+}
+
+fn mask_secret(v: &mut String) {
+    if !v.trim().is_empty() {
+        *v = TOKEN_MASK.to_string();
+    }
+}
+
+/// Applies the mask/"unchanged" rule to all secret fields before validation
+/// and persistence (#97, #590): `"********"` keeps the stored secret,
+/// `""`/None removes it, otherwise the new value is kept.
+pub(crate) fn normalize_secrets_in(
+    mut new: auris_core::Settings,
+    old: &auris_core::Settings,
+) -> auris_core::Settings {
+    normalize_opt_secret(&mut new.system.access_token, &old.system.access_token);
+    normalize_secret(&mut new.lastfm.api_key, &old.lastfm.api_key);
+    normalize_secret(&mut new.lastfm.shared_secret, &old.lastfm.shared_secret);
+    normalize_secret(&mut new.lastfm.session_key, &old.lastfm.session_key);
+    normalize_secret(
+        &mut new.listenbrainz.user_token,
+        &old.listenbrainz.user_token,
+    );
+    normalize_secret(&mut new.spotify.password, &old.spotify.password);
     new
 }
 
-/// Masks the token in the settings exposed to the UI.
-pub fn mask_token_out(mut s: auris_core::Settings) -> auris_core::Settings {
-    if s.system
-        .access_token
-        .as_deref()
-        .map(|t| !t.trim().is_empty())
-        .unwrap_or(false)
-    {
-        s.system.access_token = Some(TOKEN_MASK.to_string());
-    }
+/// Masks every secret field in the settings exposed over HTTP (#97, #590).
+pub(crate) fn mask_secrets_out(mut s: auris_core::Settings) -> auris_core::Settings {
+    mask_opt_secret(&mut s.system.access_token);
+    mask_secret(&mut s.lastfm.api_key);
+    mask_secret(&mut s.lastfm.shared_secret);
+    mask_secret(&mut s.lastfm.session_key);
+    mask_secret(&mut s.listenbrainz.user_token);
+    mask_secret(&mut s.spotify.password);
     s
 }
 
@@ -270,5 +298,93 @@ mod tests {
         assert!(constant_time_eq("abc123", "abc123"));
         assert!(!constant_time_eq("abc123", "abc124"));
         assert!(!constant_time_eq("abc123", "abc1234"));
+    }
+
+    #[test]
+    fn mask_secrets_out_masks_non_empty_and_preserves_empty() {
+        let mut s = auris_core::Settings::default();
+        s.system.access_token = Some("   ".into());
+        s.lastfm.api_key = "   ".into();
+        let blank = mask_secrets_out(s);
+        assert_eq!(blank.system.access_token.as_deref(), Some("   "));
+        assert_eq!(blank.lastfm.api_key, "   ");
+        assert_eq!(blank.lastfm.shared_secret, "");
+        assert_eq!(blank.lastfm.session_key, "");
+        assert_eq!(blank.listenbrainz.user_token, "");
+        assert_eq!(blank.spotify.password, "");
+
+        let mut filled = auris_core::Settings::default();
+        let fixture = |tag: &str| format!("fixture-{tag}");
+        filled.system.access_token = Some(fixture("acc"));
+        filled.lastfm.api_key = fixture("key");
+        filled.lastfm.shared_secret = fixture("sec");
+        filled.lastfm.session_key = fixture("sk");
+        filled.listenbrainz.user_token = fixture("lb");
+        filled.spotify.password = fixture("sp");
+        let masked = mask_secrets_out(filled);
+        assert_eq!(masked.system.access_token.as_deref(), Some(TOKEN_MASK));
+        assert_eq!(masked.lastfm.api_key, TOKEN_MASK);
+        assert_eq!(masked.lastfm.shared_secret, TOKEN_MASK);
+        assert_eq!(masked.lastfm.session_key, TOKEN_MASK);
+        assert_eq!(masked.listenbrainz.user_token, TOKEN_MASK);
+        assert_eq!(masked.spotify.password, TOKEN_MASK);
+    }
+
+    #[test]
+    fn normalize_secrets_in_preserves_updates_and_clears_each_field() {
+        let fixture = |tag: &str| format!("fixture-{tag}");
+        let mut old = auris_core::Settings::default();
+        old.system.access_token = Some(fixture("old-acc"));
+        old.lastfm.api_key = fixture("old-api");
+        old.lastfm.shared_secret = fixture("old-sec");
+        old.lastfm.session_key = fixture("old-sk");
+        old.listenbrainz.user_token = fixture("old-lb");
+        old.spotify.password = fixture("old-sp");
+
+        // Echoing mask (even with surrounding whitespace) keeps every old secret.
+        let mut keep = auris_core::Settings::default();
+        keep.system.access_token = Some(format!(" {TOKEN_MASK} "));
+        keep.lastfm.api_key = format!(" {TOKEN_MASK} ");
+        keep.lastfm.shared_secret = TOKEN_MASK.into();
+        keep.lastfm.session_key = TOKEN_MASK.into();
+        keep.listenbrainz.user_token = TOKEN_MASK.into();
+        keep.spotify.password = TOKEN_MASK.into();
+        let kept = normalize_secrets_in(keep, &old);
+        assert_eq!(kept.system.access_token.as_deref(), Some("fixture-old-acc"));
+        assert_eq!(kept.lastfm.api_key, "fixture-old-api");
+        assert_eq!(kept.lastfm.shared_secret, "fixture-old-sec");
+        assert_eq!(kept.lastfm.session_key, "fixture-old-sk");
+        assert_eq!(kept.listenbrainz.user_token, "fixture-old-lb");
+        assert_eq!(kept.spotify.password, fixture("old-sp"));
+
+        // Explicit new values replace old secrets.
+        let mut replace = auris_core::Settings::default();
+        replace.system.access_token = Some(format!(" {} ", fixture("new-acc")));
+        replace.lastfm.api_key = fixture("new-api");
+        replace.lastfm.shared_secret = fixture("new-sec");
+        replace.lastfm.session_key = fixture("new-sk");
+        replace.listenbrainz.user_token = fixture("new-lb");
+        replace.spotify.password = fixture("new-sp");
+        let replaced = normalize_secrets_in(replace, &old);
+        assert_eq!(
+            replaced.system.access_token.as_deref(),
+            Some("fixture-new-acc")
+        );
+        assert_eq!(replaced.lastfm.api_key, "fixture-new-api");
+        assert_eq!(replaced.lastfm.shared_secret, "fixture-new-sec");
+        assert_eq!(replaced.lastfm.session_key, "fixture-new-sk");
+        assert_eq!(replaced.listenbrainz.user_token, "fixture-new-lb");
+        assert_eq!(replaced.spotify.password, fixture("new-sp"));
+
+        // Empty / None clears every secret.
+        let mut clear = auris_core::Settings::default();
+        clear.system.access_token = Some(String::new());
+        let cleared = normalize_secrets_in(clear, &old);
+        assert_eq!(cleared.system.access_token, None);
+        assert_eq!(cleared.lastfm.api_key, "");
+        assert_eq!(cleared.lastfm.shared_secret, "");
+        assert_eq!(cleared.lastfm.session_key, "");
+        assert_eq!(cleared.listenbrainz.user_token, "");
+        assert_eq!(cleared.spotify.password, "");
     }
 }

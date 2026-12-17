@@ -10,10 +10,12 @@ pub mod engine;
 pub mod eq;
 pub mod ffmpeg;
 pub mod karaoke;
+mod lock;
 pub mod loudness;
 pub mod mixer;
 pub mod output;
 pub mod queue;
+mod stall;
 pub mod wasapi_dop;
 pub mod wasapi_exclusive;
 
@@ -40,3 +42,52 @@ pub use wasapi_dop::{
 pub use wasapi_exclusive::{
     DeviceFormat, ExclusiveStream, probe_any as wasapi_exclusive_supported,
 };
+
+#[cfg(test)]
+pub(crate) mod test_alloc {
+    use std::alloc::{GlobalAlloc, Layout, System};
+    use std::cell::Cell;
+
+    thread_local! {
+        static COUNTING: Cell<bool> = const { Cell::new(false) };
+        static ALLOCS: Cell<usize> = const { Cell::new(0) };
+        static DEALLOCS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    struct CountingAlloc;
+
+    unsafe impl GlobalAlloc for CountingAlloc {
+        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+            COUNTING.with(|c| {
+                if c.get() {
+                    ALLOCS.with(|a| a.set(a.get() + 1));
+                }
+            });
+            unsafe { System.alloc(layout) }
+        }
+
+        unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+            COUNTING.with(|c| {
+                if c.get() {
+                    DEALLOCS.with(|d| d.set(d.get() + 1));
+                }
+            });
+            unsafe { System.dealloc(ptr, layout) }
+        }
+    }
+
+    #[global_allocator]
+    static ALLOC: CountingAlloc = CountingAlloc;
+
+    /// Runs `f` and returns `(result, alloc_count, dealloc_count)` on the current thread.
+    pub(crate) fn count_heap_ops<R>(f: impl FnOnce() -> R) -> (R, usize, usize) {
+        ALLOCS.with(|a| a.set(0));
+        DEALLOCS.with(|d| d.set(0));
+        COUNTING.with(|c| c.set(true));
+        let out = f();
+        COUNTING.with(|c| c.set(false));
+        let a = ALLOCS.with(Cell::get);
+        let d = DEALLOCS.with(Cell::get);
+        (out, a, d)
+    }
+}

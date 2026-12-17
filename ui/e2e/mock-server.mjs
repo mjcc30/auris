@@ -180,6 +180,42 @@ function goLive() {
   return state;
 }
 
+const SECRET_MASK = "********";
+
+function maskStr(v) {
+  return typeof v === "string" && v.trim() !== "" ? SECRET_MASK : v ?? "";
+}
+
+function maskOptStr(v) {
+  return typeof v === "string" && v.trim() !== "" ? SECRET_MASK : null;
+}
+
+function maskSettingsOut(s) {
+  return {
+    ...s,
+    system: { ...s.system, access_token: maskOptStr(s.system?.access_token) },
+    lastfm: {
+      ...s.lastfm,
+      api_key: maskStr(s.lastfm?.api_key),
+      shared_secret: maskStr(s.lastfm?.shared_secret),
+      session_key: maskStr(s.lastfm?.session_key),
+    },
+    listenbrainz: { ...s.listenbrainz, user_token: maskStr(s.listenbrainz?.user_token) },
+    spotify: { ...s.spotify, password: maskStr(s.spotify?.password) },
+  };
+}
+
+function keepStr(next, prev) {
+  return typeof next === "string" && next.trim() === SECRET_MASK ? (prev ?? "") : (next ?? "");
+}
+
+function keepOptStr(next, prev) {
+  if (typeof next !== "string") return null;
+  const t = next.trim();
+  if (t === SECRET_MASK) return prev ?? null;
+  return t === "" ? null : t;
+}
+
 const settings = {
   playback: {
     volume_curve: "logarithmic", max_volume: 100, volume_mode: "software",
@@ -514,7 +550,7 @@ const GET_ROUTES = {
   },
   "/api/system/update": () => mockUpdate ?? { current_version: "0.9.0", latest_version: "0.9.0", update_available: false, release_url: "https://github.com/mjcc30/auris/releases/latest", checked_at: 0, channel: mockChannel },
   "/api/ytdlp/status": () => ytdlp,
-  "/api/settings": settings,
+  "/api/settings": () => maskSettingsOut(settings),
   "/api/stream-cache": () => ({
     enabled: settings.playback.stream_cache_enabled,
     bytes: 0,
@@ -740,7 +776,7 @@ async function handleApi(req, res, url) {
   if (req.method === "POST" && path === "/api/player/shuffle") { state.shuffle = !!data.enabled; broadcast(); return send(200, state); }
   if (req.method === "POST" && path === "/api/player/volume") { state.volume = data.volume; return send(200, state); }
   if (req.method === "POST" && path === "/api/player/mute") { state.muted = !!data.muted; return send(200, state); }
-  if (req.method === "POST" && path === "/api/player/seek") { state.position_secs = data.secs; return send(200, state); }
+  if (req.method === "POST" && path === "/api/player/seek") { state.position_secs = data.secs; broadcast(); return send(200, state); }
   if (req.method === "POST" && path === "/api/queue/append") {
     const uris = Array.isArray(data.uris) ? data.uris : [];
     const added = uris.map((u, i) => {
@@ -844,11 +880,44 @@ async function handleApi(req, res, url) {
     return send(200, { ok: true });
   }
   if (req.method === "PUT" && path === "/api/settings") {
-    const prevAppearance = settings.appearance;
+    const prev = {
+      appearance: settings.appearance,
+      system: { ...settings.system },
+      lastfm: { ...settings.lastfm },
+      listenbrainz: { ...settings.listenbrainz },
+      spotify: { ...settings.spotify },
+    };
     for (const k of Object.keys(data)) settings[k] = data[k];
     // fusion de appearance : un PUT partiel ne doit pas vider theme_settings (#155)
-    if (data.appearance) settings.appearance = { ...prevAppearance, ...data.appearance };
-    return send(200, settings);
+    if (data.appearance) settings.appearance = { ...prev.appearance, ...data.appearance };
+    // #590: preserve stored secrets whenever the client echoes "********"
+    if (data.system) {
+      settings.system = {
+        ...settings.system,
+        access_token: keepOptStr(data.system.access_token, prev.system.access_token),
+      };
+    }
+    if (data.lastfm) {
+      settings.lastfm = {
+        ...settings.lastfm,
+        api_key: keepStr(data.lastfm.api_key, prev.lastfm.api_key),
+        shared_secret: keepStr(data.lastfm.shared_secret, prev.lastfm.shared_secret),
+        session_key: keepStr(data.lastfm.session_key, prev.lastfm.session_key),
+      };
+    }
+    if (data.listenbrainz) {
+      settings.listenbrainz = {
+        ...settings.listenbrainz,
+        user_token: keepStr(data.listenbrainz.user_token, prev.listenbrainz.user_token),
+      };
+    }
+    if (data.spotify) {
+      settings.spotify = {
+        ...settings.spotify,
+        password: keepStr(data.spotify.password, prev.spotify.password),
+      };
+    }
+    return send(200, maskSettingsOut(settings));
   }
   if (req.method === "DELETE" && path === "/api/stream-cache") {
     return send(200, {
@@ -1056,7 +1125,8 @@ async function handleApi(req, res, url) {
     ytdlp = { installed: true, version: "2026.01.01", path: "/data/auris/bin/yt-dlp", source: "data", managed_path: "/data/auris/bin/yt-dlp" };
     return send(200, { installed: true, version: "2026.01.01", path: "/data/auris/bin/yt-dlp", asset: "yt-dlp", release: "2026.01.01" });
   }
-  if (req.method === "POST" && path === "/api/__test/reset") { state = initialState(); rec = { recording: false, url: null, started_at: null, elapsed_secs: 0, current_title: null, bytes_written: 0, files: [], output_dir: null, error: null }; recFiles = recFilesInit(); resetBrowseMock(); flow = { active: false, started_at: null, generated_at: null, count: 0, seed: null }; skips = {}; ytdlp = ytdlpInit(); mockChannel = "stable"; mockUpdate = null; mockSources = []; lastSourceWrite = null; mockHealth = []; mockScan = scanIdle(); mockScanPolls = 0; mockOauth = new Set(); mockOauthExpired = new Set(); mockPins = { albums: [], playlists: [], radios: [] }; mockPlaylists = []; installedPlugins = []; installedThemes = []; mockShares = []; btState = BT_IDLE; castState = CAST_IDLE; mrState = { self_id: "mock-self", self_name: "Auris Mock", peers: [], groups: [], clocks: [] }; broadcast(); return send(200, state); }
+  if (req.method === "GET" && path === "/api/__test/raw-settings") return send(200, settings);
+  if (req.method === "POST" && path === "/api/__test/reset") { settings.system.access_token = null; settings.lastfm = {}; settings.listenbrainz = {}; settings.spotify = {}; state = initialState(); rec = { recording: false, url: null, started_at: null, elapsed_secs: 0, current_title: null, bytes_written: 0, files: [], output_dir: null, error: null }; recFiles = recFilesInit(); resetBrowseMock(); flow = { active: false, started_at: null, generated_at: null, count: 0, seed: null }; skips = {}; ytdlp = ytdlpInit(); mockChannel = "stable"; mockUpdate = null; mockSources = []; lastSourceWrite = null; mockHealth = []; mockScan = scanIdle(); mockScanPolls = 0; mockOauth = new Set(); mockOauthExpired = new Set(); mockPins = { albums: [], playlists: [], radios: [] }; mockPlaylists = []; installedPlugins = []; installedThemes = []; mockShares = []; btState = BT_IDLE; castState = CAST_IDLE; mrState = { self_id: "mock-self", self_name: "Auris Mock", peers: [], groups: [], clocks: [] }; broadcast(); return send(200, state); }
   if (req.method === "POST" && path === "/api/__test/set-update") {
     // #309 : force le payload de GET /api/system/update (ex. erreur de check)
     mockUpdate = data.update ?? null;

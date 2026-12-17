@@ -1,6 +1,7 @@
 import { Icon } from "../Icon";
 import { api, fmtBytes, fmtMix, fmtTime, type BluetoothSettings, type BtStatus, type CamillaSettings, type CamillaStatusResponse, type DopStatus, type NetInterface, type Packs, type RipStatus, type Settings, type ShareLink, type SpotStatus, type SpotifySettings, type StorageInfo, type StreamCacheInfo, type SystemInfo, type UpdateInfo, type YtdlpStatus, type ModulesSettings, type ThemeCatalogResponse, type ThemePackManifest } from "../api";
 import { BackgroundCards, ThemeCards } from "../components/AppearanceCards";
+import { SecretInput } from "../components/SecretInput";
 import { Switch } from "../components/Switch";
 import { UpdateModal } from "../components/UpdateModal";
 import { t } from "../i18n";
@@ -463,12 +464,9 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, sy
           </SetRow>
         ),
         show("Token d'accès", "Protéger l'UI et l'API par un token (exposition LAN/internet)") && (
-          <SetRow key="token" label="Token d'accès" desc="Si renseigné, un login est demandé à l'ouverture (session 30 jours). Laisser « ******** » = inchangé ; « Retirer » = suppression.">
-            <input type="password" value={sy.access_token ?? ""} placeholder={t("aucun token")} style={{ width: 220 }} autoComplete="new-password"
-              onChange={(e) => setSystem("access_token", e.target.value.trim() === "" ? (sy.access_token ? "********" : null) : e.target.value)} />
-            {sy.access_token && (
-              <button className="btn ghost sm" onClick={() => setSystem("access_token", "")}>{t("Retirer")}</button>
-            )}
+          <SetRow key="token" label="Token d'accès" desc="Si renseigné, un login est demandé à l'ouverture (session 30 jours). Laisser vide = inchangé ; « Retirer » = suppression.">
+            <SecretInput value={sy.access_token} placeholder={t("aucun token")} style={{ width: 220 }} trim
+              onSave={(v) => setSystem("access_token", v)} />
           </SetRow>
         ),
         show("Se déconnecter", "Ferme la session courante (token d'accès)") && sy.access_token && (
@@ -947,10 +945,10 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, sy
         show("Clés API Last.fm", "api_key + shared_secret du compte API Last.fm") && (
           <SetRow key="lf-key" label="Clés API Last.fm" desc="Créer un compte API sur last.fm/api/account/create (32 caractères hex)">
             <div style={{ display: "flex", flexDirection: "column", gap: 6, alignItems: "flex-end" }}>
-              <input type="text" value={lf.api_key} placeholder="api_key (32 hex)" style={{ width: 310 }}
-                onChange={(e) => setLastfm("api_key", e.target.value.trim())} />
-              <input type="password" value={lf.shared_secret} placeholder="shared_secret" style={{ width: 310 }}
-                onChange={(e) => setLastfm("shared_secret", e.target.value)} />
+              <SecretInput value={lf.api_key} placeholder="api_key (32 hex)" ariaLabel="api_key" style={{ width: 310 }} trim
+                onSave={(v) => setLastfm("api_key", v)} />
+              <SecretInput value={lf.shared_secret} placeholder="shared_secret" ariaLabel="shared_secret" style={{ width: 310 }}
+                onSave={(v) => setLastfm("shared_secret", v)} />
             </div>
           </SetRow>
         ),
@@ -1001,8 +999,8 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, sy
         show("Token ListenBrainz", "User token du compte (listenbrainz.org/settings ou instance perso)") && (
           <SetRow key="lb-token" label="Token ListenBrainz" desc="User token du compte — visible sur la page des réglages de votre instance ListenBrainz">
             <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-              <input type="password" value={lb.user_token} placeholder="user token" style={{ width: 260 }}
-                onChange={(e) => setLb("user_token", e.target.value.trim())} />
+              <SecretInput value={lb.user_token} placeholder="user token" style={{ width: 260 }} trim
+                onSave={(v) => setLb("user_token", v)} />
               <button className="btn ghost sm" disabled={!lb.user_token} onClick={async () => {
                 try {
                   const r = await api.listenbrainzTest();
@@ -1283,8 +1281,8 @@ export function SpotifyCard({ settings, updateSettings, say }: {
         <div style={{ display: "flex", flexDirection: "column", gap: 6, alignItems: "flex-end" }}>
           <input type="text" value={sp.username} placeholder="nom d'utilisateur" style={{ width: 280 }}
             onChange={(e) => set("username", e.target.value)} />
-          <input type="password" value={sp.password} placeholder="mot de passe (ou vide si credentials.json)" style={{ width: 280 }}
-            onChange={(e) => set("password", e.target.value)} />
+          <SecretInput value={sp.password} placeholder="mot de passe (ou vide si credentials.json)" ariaLabel="Spotify password" style={{ width: 280 }}
+            onSave={(v) => set("password", v)} />
           <input type="text" value={sp.credentials_path} placeholder="chemin credentials.json (optionnel)" style={{ width: 280 }}
             onChange={(e) => set("credentials_path", e.target.value)} />
         </div>

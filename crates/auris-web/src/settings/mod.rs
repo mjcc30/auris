@@ -85,8 +85,8 @@ async fn delete_stream_cache(State(s): State<AppState>) -> ApiResult<Json<Stream
 }
 
 async fn get_settings(State(s): State<AppState>) -> Json<Settings> {
-    // the access token is never exposed in clear text (#97)
-    Json(auth::mask_token_out(s.settings.read().unwrap().clone()))
+    // secrets are never exposed in clear text (#97, #590)
+    Json(auth::mask_secrets_out(s.settings.read().unwrap().clone()))
 }
 
 /// Alarm state (sleep timer / wake-up) for the UI.
@@ -123,9 +123,9 @@ async fn put_settings(
     State(s): State<AppState>,
     Json(new): Json<Settings>,
 ) -> ApiResult<Json<Settings>> {
-    // access token (#97): "********" = unchanged, "" = removal
-    let old_token = s.settings.read().unwrap().system.access_token.clone();
-    let mut new = auth::normalize_token_in(new, old_token);
+    // secrets (#97, #590): "********" = unchanged, "" = removal
+    let old = s.settings.read().unwrap().clone();
+    let mut new = auth::normalize_secrets_in(new, &old);
     if let Err(e) = new.validate() {
         return Err(ApiError(AurisError::other(format!(
             "réglages invalides: {e}"
@@ -134,10 +134,7 @@ async fn put_settings(
     new.system.device_name = new.system.device_name.trim().to_string();
     // the CamillaDSP bridge (#82) only changes if the section changed (otherwise we would
     // re-probe the instance on every settings save)
-    let camilla_changed = {
-        let old = s.settings.read().unwrap();
-        old.camilla != new.camilla
-    };
+    let camilla_changed = old.camilla != new.camilla;
     {
         let mut w = s.settings.write().unwrap();
         *w = new.clone();
@@ -152,7 +149,7 @@ async fn put_settings(
     // the MusicBrainz cache depends on settings (api_url): invalidate it (#26)
     lastfm::mb_cache_reset(&s);
     s.persist_settings();
-    Ok(Json(new))
+    Ok(Json(auth::mask_secrets_out(new)))
 }
 
 /// `PUT /api/settings/modules` (#155) — updates the core module toggles

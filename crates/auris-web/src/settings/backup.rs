@@ -68,6 +68,27 @@ fn build_backup_zip(s: &AppState) -> ApiResult<Vec<u8>> {
     Ok(z.finish())
 }
 
+/// Validates and atomically restores `config.toml`, aborting if `.bak` fails (#702).
+fn restore_config_file(s: &AppState, data: &[u8]) -> ApiResult<()> {
+    if let Some(sink) = &s.config_restore_sink {
+        return sink(data)
+            .map_err(|e| AurisError::other(format!("config.toml invalide: {e}")).into());
+    }
+    let text = std::str::from_utf8(data)
+        .map_err(|e| AurisError::other(format!("config.toml invalide (UTF-8): {e}")))?;
+    if text.trim().is_empty() {
+        return Err(AurisError::other("config.toml invalide: fichier vide").into());
+    }
+    let dst = s.data_dir.join("config.toml");
+    if dst.exists() {
+        std::fs::copy(&dst, s.data_dir.join("config.toml.bak"))
+            .map_err(|e| AurisError::other(format!("sauvegarde config.toml.bak: {e}")))?;
+    }
+    auris_core::write_atomic(&dst, data)
+        .map_err(|e| AurisError::other(format!("ecriture config.toml: {e}")))?;
+    Ok(())
+}
+
 /// Restores a backup ZIP produced by [`build_backup_zip`].
 fn restore_from_zip(s: &AppState, bytes: &[u8]) -> ApiResult<Json<serde_json::Value>> {
     let entries = read_zip(bytes).map_err(|e| AurisError::other(format!("zip illisible: {e}")))?;
@@ -75,17 +96,14 @@ fn restore_from_zip(s: &AppState, bytes: &[u8]) -> ApiResult<Json<serde_json::Va
     let jerr = |e: serde_json::Error| AurisError::other(format!("json: {e}"));
     let mut restored = serde_json::Map::new();
     let mut config_restored = false;
+    // Validate and restore config.toml first so a bad config never leaves partial data.
+    if let Some((_, data)) = entries.iter().find(|(n, _)| n == "config.toml") {
+        restore_config_file(s, data)?;
+        config_restored = true;
+    }
     for (name, data) in &entries {
         match name.as_str() {
-            "config.toml" => {
-                let dst = s.data_dir.join("config.toml");
-                if dst.exists() {
-                    let _ = std::fs::copy(&dst, s.data_dir.join("config.toml.bak"));
-                }
-                std::fs::write(&dst, data)
-                    .map_err(|e| AurisError::other(format!("ecriture config.toml: {e}")))?;
-                config_restored = true;
-            }
+            "config.toml" => {}
             "data/favorites.json" => {
                 let f: Favorites = serde_json::from_slice(data).map_err(jerr)?;
                 s.library.restore_favorites(&f)?;
