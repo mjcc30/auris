@@ -1,6 +1,6 @@
 //! REST endpoints of `/api/downloads`.
 
-use auris_core::{AurisError, Track};
+use auris_core::{AurisError, BrowseEntry, Track};
 use axum::Json;
 use axum::extract::{Path as AxumPath, State};
 use serde::Deserialize;
@@ -33,14 +33,11 @@ pub async fn post_enqueue(
                 .stat(&uri)
                 .await
                 .map_err(|e| AurisError::other(format!("stat: {e}")))?;
-            let name = st
-                .name
-                .trim_end_matches(|c: char| !c.is_ascii())
-                .to_string();
             let sid = auris_sources::parse_src_uri(&uri)
                 .map(|(id, _)| id)
                 .unwrap_or_default();
-            (name, String::new(), String::new(), sid)
+            let (title, artist, album) = entry_tags(st);
+            (title, artist, album, sid)
         }
     };
     let file_name = sanitize_file_name(&artist, &title, &uri);
@@ -61,6 +58,18 @@ pub async fn post_enqueue(
     };
     let job = s.downloads.enqueue(job)?;
     Ok(Json(job))
+}
+
+/// (title, artist, album) of a job: the source's tags, else the file name.
+fn entry_tags(e: BrowseEntry) -> (String, String, String) {
+    match e.meta {
+        Some(m) => (m.title, m.artist, m.album),
+        None => (
+            e.name.trim_end_matches(|c: char| !c.is_ascii()).to_string(),
+            String::new(),
+            String::new(),
+        ),
+    }
 }
 
 /// `GET /api/downloads` — job list (UI polling, with progress).
@@ -141,5 +150,40 @@ pub fn job_from_track(t: &Track) -> DownloadJob {
         error: None,
         created_at: chrono::Utc::now().timestamp(),
         finished_at: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use auris_core::EntryMeta;
+
+    fn entry(name: &str, meta: Option<EntryMeta>) -> BrowseEntry {
+        BrowseEntry {
+            name: name.into(),
+            uri: format!("src://a/{name}"),
+            is_dir: false,
+            size: None,
+            format: None,
+            is_audio: true,
+            meta,
+        }
+    }
+
+    #[test]
+    fn tags_come_from_the_source_else_the_file_name() {
+        let meta = EntryMeta {
+            title: "So What".into(),
+            artist: "Miles".into(),
+            album: "Kind of Blue".into(),
+            ..Default::default()
+        };
+        let (t, a, al) = entry_tags(entry("01.flac", Some(meta)));
+        assert_eq!(
+            (t.as_str(), a.as_str(), al.as_str()),
+            ("So What", "Miles", "Kind of Blue")
+        );
+        let (t, a, _) = entry_tags(entry("01.flac", None));
+        assert_eq!((t.as_str(), a.as_str()), ("01.flac", ""));
     }
 }

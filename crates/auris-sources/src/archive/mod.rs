@@ -438,6 +438,16 @@ impl SourceBackend for ArchiveSource {
                 return Ok(Some(dir(&self.source.id, rel, &name)));
             }
         }
+        // A file cannot be found by listing its parent (`file/<id>` is not a
+        // folder), so downloads and copies failed on it (#665).
+        if let Some((id, _)) = rel.strip_prefix("file/").and_then(|f| f.split_once('/')) {
+            let (src_id, id) = (self.source.id.clone(), id.to_string());
+            let uri = make_uri(&src_id, rel);
+            let files = tokio::task::spawn_blocking(move || item_files(&src_id, &id, None))
+                .await
+                .map_err(|e| AurisError::other(format!("archive stat (join): {e}")))??;
+            return Ok(files.into_iter().find(|e| e.uri == uri));
+        }
         Ok(None)
     }
 
