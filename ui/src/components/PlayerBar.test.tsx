@@ -250,3 +250,39 @@ describe("PlayerBar — accessibilité WCAG 2.1 AA (#216)", () => {
     expect(sansNom, "select du menu sans nom accessible").toEqual([]);
   });
 });
+
+describe("PlayerBar — shuffle et repeat (#562)", () => {
+  it("repeat n'est pas actif tant que l'état est null ou off", () => {
+    for (const st of [null, { ...base, repeat: "off" as const }]) {
+      const html = renderBar(st);
+      const repeatBtn = extractControls(html).find((c) => c.attrs.includes("ctl-repeat"));
+      expect(repeatBtn).toBeDefined();
+      expect(repeatBtn!.attrs).not.toContain("active");
+      expect(repeatBtn!.attrs).toContain('aria-pressed="false"');
+      expect(repeatBtn!.attrs).toContain('data-repeat="off"');
+    }
+  });
+
+  it("distingue visuellement repeat all et repeat one", () => {
+    const allHtml = renderBar({ ...base, repeat: "all" });
+    const oneHtml = renderBar({ ...base, repeat: "one" });
+    const allBtn = extractControls(allHtml).find((c) => c.attrs.includes("ctl-repeat"))!;
+    const oneBtn = extractControls(oneHtml).find((c) => c.attrs.includes("ctl-repeat"))!;
+    expect(allBtn.attrs).toContain("active");
+    expect(allBtn.attrs).toContain('aria-pressed="true"');
+    expect(allBtn.attrs).toContain('data-repeat="all"');
+    expect(oneBtn.attrs).toContain("active");
+    expect(oneBtn.attrs).toContain('aria-pressed="true"');
+    expect(oneBtn.attrs).toContain('data-repeat="one"');
+    expect(oneBtn.inner).not.toBe(allBtn.inner);
+  });
+
+  it("expose aria-pressed et la classe active sur shuffle", () => {
+    const offBtn = extractControls(renderBar({ ...base, shuffle: false })).find((c) => c.attrs.includes("ctl-shuffle"))!;
+    const onBtn = extractControls(renderBar({ ...base, shuffle: true })).find((c) => c.attrs.includes("ctl-shuffle"))!;
+    expect(offBtn.attrs).not.toContain("active");
+    expect(offBtn.attrs).toContain('aria-pressed="false"');
+    expect(onBtn.attrs).toContain("active");
+    expect(onBtn.attrs).toContain('aria-pressed="true"');
+  });
+});

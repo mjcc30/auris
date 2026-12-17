@@ -243,6 +243,15 @@ const SCENARIOS = {
     await lf.locator(".set-row", { hasText: "Clés API Last.fm" }).waitFor();
     await lf.scrollIntoViewIfNeeded();
   },
+  // #562 — Player bar with active shuffle, repeat-one icon, and seeked progression.
+  562: async (page) => {
+    await openHome(page);
+    await page.locator("footer.player button.ctl-shuffle").click();
+    const rep = page.locator("footer.player button.ctl-repeat");
+    await rep.click();
+    await rep.click();
+    await page.locator('footer.player input[type="range"][aria-label="Progression"]').fill("90");
+  },
 };
 
 // Fresh mock state with the given sources, on the home page.
