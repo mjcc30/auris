@@ -31,9 +31,9 @@ const VERSION_WORDS: &[&str] = &[
     "8d",
 ];
 
-/// Words of the title without its decorations: `(feat. X)`, `[Live]`,
-/// ` - Remastered 2011`, ` feat. X`. Falls back to every word when nothing is left.
-fn title_words(title: &str) -> Vec<String> {
+/// The title without its decorations: `(feat. X)`, `[Live]`,
+/// ` - Remastered 2011`.
+fn bare_title(title: &str) -> String {
     let mut bare = String::new();
     let mut depth = 0u32;
     for c in title.chars() {
@@ -44,8 +44,13 @@ fn title_words(title: &str) -> Vec<String> {
             _ => {}
         }
     }
-    let head = bare.split(" - ").next().unwrap_or("");
-    let words: Vec<String> = tokenize(head)
+    bare.split(" - ").next().unwrap_or("").to_string()
+}
+
+/// Words of the bare title, cut at ` feat. X`. Falls back to every word when
+/// nothing is left.
+fn title_words(title: &str) -> Vec<String> {
+    let words: Vec<String> = tokenize(&bare_title(title))
         .into_iter()
         .take_while(|w| w != "feat" && w != "ft")
         .collect();
@@ -60,7 +65,18 @@ fn accepts(want: &SpotifyTrack, copy: &Track) -> bool {
     let have: HashSet<String> = tokenize(&format!("{} {}", copy.artist, copy.title))
         .into_iter()
         .collect();
-    let named: HashSet<String> = tokenize(&want.title).into_iter().collect();
+    // a version word may sit in the album only (archive.org concert tapes)
+    let versions: HashSet<String> = tokenize(&format!("{} {}", copy.album, copy.title))
+        .into_iter()
+        .chain(have.iter().cloned())
+        .collect();
+    let named: HashSet<String> = tokenize(&format!(
+        "{} {}",
+        want.title,
+        want.album.as_deref().unwrap_or("")
+    ))
+    .into_iter()
+    .collect();
     let has_all = |words: Vec<String>| words.iter().all(|w| have.contains(w));
     let close = match (want.duration_ms, copy.duration_secs) {
         (0, _) | (_, None) => true,
@@ -70,7 +86,7 @@ fn accepts(want: &SpotifyTrack, copy: &Track) -> bool {
         && (want.artists.is_empty() || want.artists.iter().any(|a| has_all(tokenize(a))))
         && VERSION_WORDS
             .iter()
-            .all(|w| !have.contains(*w) || named.contains(*w))
+            .all(|w| !versions.contains(*w) || named.contains(*w))
         && close
 }
 
@@ -80,7 +96,8 @@ fn rank(kind: &SourceKind) -> Option<u8> {
     match kind {
         SourceKind::Qobuz { .. } => Some(0),
         SourceKind::Tidal { .. } => Some(1),
-        SourceKind::Youtube { .. } => Some(2),
+        SourceKind::Archive => Some(2),
+        SourceKind::Youtube { .. } => Some(3),
         _ => None,
     }
 }
@@ -91,6 +108,28 @@ fn search_query(want: &SpotifyTrack) -> String {
     format!("{artist} {}", title_words(&want.title).join(" "))
         .trim()
         .to_string()
+}
+
+/// archive.org query: full-text search finds playlists and radio shows that
+/// quote the title, so the artist must be the item's creator. The phrase
+/// keeps short words and stopwords, which [`tokenize`] drops.
+fn archive_query(want: &SpotifyTrack) -> String {
+    let words = |s: &str| -> Vec<String> {
+        s.split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .take_while(|w| !w.eq_ignore_ascii_case("feat") && !w.eq_ignore_ascii_case("ft"))
+            .map(str::to_string)
+            .collect()
+    };
+    let mut phrase = words(&bare_title(&want.title));
+    if phrase.is_empty() {
+        phrase = words(&want.title);
+    }
+    let title = format!("\"{}\"", phrase.join(" "));
+    match want.artists.first() {
+        Some(a) => format!("creator:\"{}\" AND {title}", a.replace('"', "")),
+        None => title,
+    }
 }
 
 /// Queue tracks of a Spotify link: the library copy when `library` (a search
@@ -149,7 +188,7 @@ pub(crate) async fn playable_uri(manager: &SourcesManager, uri: &str) -> Result<
         .ok_or_else(|| AurisError::other(format!("piste Spotify vide : {uri}")))?;
     let found = find(manager, want).await.ok_or_else(|| {
         AurisError::other(format!(
-            "« {} » introuvable sur Qobuz, Tidal ou YouTube",
+            "« {} » introuvable sur Qobuz, Tidal, archive.org ou YouTube",
             want.title
         ))
     })?;
@@ -161,7 +200,7 @@ pub(crate) async fn playable_uri(manager: &SourcesManager, uri: &str) -> Result<
     Ok(found)
 }
 
-/// URI of the first copy found on Qobuz, Tidal and YouTube, in that order.
+/// URI of the first copy found on Qobuz, Tidal, archive.org and YouTube, in that order.
 // shortcut: one search per source, in sequence (about 2.5 s on YouTube);
 // fine for the track being opened, too slow to resolve a playlist upfront.
 async fn find(manager: &SourcesManager, want: &SpotifyTrack) -> Option<String> {
@@ -180,6 +219,13 @@ async fn find(manager: &SourcesManager, want: &SpotifyTrack) -> Option<String> {
             // carry neither the artist nor the duration
             let (id, query) = (id.clone(), query.clone());
             tokio::task::spawn_blocking(move || crate::youtube::search_sync(&id, &query, false))
+                .await
+                .ok()
+                .and_then(Result::ok)
+        } else if matches!(source.kind, SourceKind::Archive) {
+            // search results are items: their files are listed
+            let (id, query) = (id.clone(), archive_query(want));
+            tokio::task::spawn_blocking(move || crate::archive::match_files_sync(&id, &query))
                 .await
                 .ok()
                 .and_then(Result::ok)
@@ -298,10 +344,52 @@ mod tests {
     }
 
     #[test]
+    fn rejects_a_live_album_unless_spotify_names_it() {
+        // archive.org concert tapes say "live" in the item title only
+        let mut tape = copy("Joni Mitchell", "All I Want", None);
+        tape.album = "Joni Mitchell Live at the Troubadour 1970".into();
+        let w = want("All I Want", &["Joni Mitchell"], 0);
+        assert!(!accepts(&w, &tape));
+        let mut live = w.clone();
+        live.album = Some("Live at the Troubadour".into());
+        assert!(accepts(&live, &tape));
+    }
+
+    /// `cargo test -p auris-sources -- --ignored live_archive`.
+    #[tokio::test]
+    #[ignore = "network: archive.org"]
+    async fn live_archive_finds_a_track() {
+        let mut s = auris_core::Source::new_local("ar", "/tmp");
+        s.id = "ar".into();
+        s.kind = SourceKind::Archive;
+        let m = SourcesManager::new(vec![s]).unwrap();
+        let w = want("All I Want", &["Joni Mitchell"], 0);
+        let uri = find(&m, &w).await;
+        assert!(
+            uri.is_some_and(|u| u.starts_with("src://ar/file/")),
+            "{w:?}"
+        );
+    }
+
+    #[test]
     fn search_query_is_artist_and_bare_title() {
         let w = want(&format!("{RICK} (feat. X)"), &["Rick Astley", "X"], 0);
         assert_eq!(search_query(&w), "Rick Astley never gonna give you up");
         assert_eq!(search_query(&want(RICK, &[], 0)), "never gonna give you up");
+        assert_eq!(
+            archive_query(&want(
+                &format!("{RICK} (feat. X)"),
+                &["Rick \"The\" Astley"],
+                0
+            )),
+            "creator:\"Rick The Astley\" AND \"Never Gonna Give You Up\""
+        );
+        assert_eq!(archive_query(&want("All I Want", &[], 0)), "\"All I Want\"");
+        assert_eq!(
+            archive_query(&want("Déjà Vu feat. Y", &[], 0)),
+            "\"Déjà Vu\""
+        );
+        assert_eq!(archive_query(&want("(Untitled)", &[], 0)), "\"Untitled\"");
     }
 
     #[test]
@@ -311,13 +399,18 @@ mod tests {
         let tidal = kind(serde_json::json!({"kind": "tidal"}));
         let youtube = kind(serde_json::json!({"kind": "youtube"}));
         assert_eq!(
-            [rank(&qobuz), rank(&tidal), rank(&youtube)],
-            [Some(0), Some(1), Some(2)]
+            [
+                rank(&qobuz),
+                rank(&tidal),
+                rank(&SourceKind::Archive),
+                rank(&youtube)
+            ],
+            [Some(0), Some(1), Some(2), Some(3)],
+            "archive.org: lossless and free, before YouTube"
         );
         let local = auris_core::Source::new_local("l", "/tmp").kind;
         assert_eq!(rank(&local), None, "local sources are not searched");
         assert_eq!(rank(&SourceKind::Deezer), None, "30 s previews");
-        assert_eq!(rank(&SourceKind::Archive), None);
     }
 
     /// Live check with yt-dlp (`AURIS_YTDLP`):
