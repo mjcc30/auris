@@ -233,7 +233,7 @@ async fn post_logout(State(s): State<AppState>, req: Request) -> Response {
         .into_response()
 }
 
-fn normalize_opt_secret(v: &mut Option<String>, old: &Option<String>) {
+pub(crate) fn normalize_opt_secret(v: &mut Option<String>, old: &Option<String>) {
     *v = match v.as_deref().map(str::trim) {
         Some(TOKEN_MASK) => old.clone(),
         Some("") | None => None,
@@ -241,19 +241,19 @@ fn normalize_opt_secret(v: &mut Option<String>, old: &Option<String>) {
     };
 }
 
-fn normalize_secret(v: &mut String, old: &str) {
+pub(crate) fn normalize_secret(v: &mut String, old: &str) {
     if v.trim() == TOKEN_MASK {
         *v = old.to_string();
     }
 }
 
-fn mask_opt_secret(v: &mut Option<String>) {
+pub(crate) fn mask_opt_secret(v: &mut Option<String>) {
     if v.as_deref().is_some_and(|t| !t.trim().is_empty()) {
         *v = Some(TOKEN_MASK.to_string());
     }
 }
 
-fn mask_secret(v: &mut String) {
+pub(crate) fn mask_secret(v: &mut String) {
     if !v.trim().is_empty() {
         *v = TOKEN_MASK.to_string();
     }
