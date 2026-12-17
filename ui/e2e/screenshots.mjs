@@ -116,6 +116,50 @@ const SCENARIOS = {
     await page.locator(".modal").first().waitFor({ state: "visible" });
     await page.waitForTimeout(400);
   },
+  // #767 — multi-source search: results grouped by source with distinct icons and hover labels.
+  767: async (page) => {
+    await post("/api/__test/reset");
+    await post("/api/__test/mock-sources", {
+      sources: [
+        { id: "mock-local", name: "Ma musique (PC)", enabled: true, kind: "local" },
+        { id: "mock-nas", name: "NAS musique", enabled: true, kind: "smb" },
+        { id: "mock-archive", name: "Internet Archive", enabled: true, kind: "archive" },
+        { id: "mock-deezer", name: "Deezer · extraits 30 s", enabled: true, kind: "deezer" },
+        { id: "mock-qobuz", name: "Qobuz", enabled: true, kind: "qobuz" },
+      ],
+      health: {},
+    });
+    await page.route("**/api/library/search*", (route) => route.fulfill({
+      json: {
+        tracks: {
+          total: 2,
+          items: [
+            { id: "jm1", title: "All I Want", artist: "Joni Mitchell", album: "Blue", album_artist: "Joni Mitchell", duration_secs: 214, track_number: 1, disc_number: 1, year: 1971, genre: "Folk", uri: "src://mock-local/blue/01.flac", source_id: "mock-local", format: { kind: "flac", sample_rate: 44100, bits: 16, channels: 2 }, size_bytes: null, has_cover: false },
+            { id: "jm2", title: "River", artist: "Joni Mitchell", album: "Blue", album_artist: "Joni Mitchell", duration_secs: 240, track_number: 8, disc_number: 1, year: 1971, genre: "Folk", uri: "src://mock-nas/blue/08.flac", source_id: "mock-nas", format: { kind: "flac", sample_rate: 96000, bits: 24, channels: 2 }, size_bytes: null, has_cover: false },
+          ],
+        },
+        albums: { total: 0, items: [] },
+        artists: { total: 0, items: [] },
+        playlists: { total: 0, items: [] },
+        radios: { total: 0, items: [] },
+        sources: {
+          total: 3,
+          items: [
+            { name: "Joni Mitchell - Blue (1971) [FLAC]", uri: "src://mock-archive/item/joni-mitchell-blue-1971", is_dir: true, size: null, format: null, is_audio: false },
+            { name: "All I Want — Joni Mitchell (Blue)", uri: "src://mock-deezer/track/101", is_dir: false, size: null, format: null, is_audio: true },
+            { name: "Blue (2021 Remaster) — Joni Mitchell", uri: "src://mock-qobuz/album/jm-blue-2021", is_dir: true, size: null, format: null, is_audio: false },
+          ],
+        },
+      },
+    }));
+    await page.goto(BASE + "/", { waitUntil: "networkidle" });
+    await page.locator(".nav-item", { hasText: "Recherche" }).first().click();
+    const hero = page.locator(".search-hero input");
+    await hero.fill("joni mitchell blue");
+    await hero.press("Enter");
+    await page.locator(".content h2", { hasText: "Sources externes" }).first().waitFor({ state: "visible", timeout: 10000 });
+    await page.waitForTimeout(400);
+  },
   // #772 — search external sources folder rows without redundant browse hint.
   772: async (page) => {
     await post("/api/__test/reset");
