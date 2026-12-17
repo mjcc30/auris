@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { fmtFormat, fmtPcmKbps, fmtPlaytime, liveOverride, nextRepeatMode, progressPct } from "./player";
+import { fmtFormat, fmtPcmKbps, fmtPlaytime, liveOverride, nextRepeatMode, progressPct, trackCover } from "./player";
 
 describe("fmtPlaytime", () => {
   it("formate en h:mm:ss avec zéros devant", () => {
@@ -98,5 +98,13 @@ describe("fmtPcmKbps (#123 honest lossless)", () => {
     expect(fmtPcmKbps(undefined)).toBeNull();
     expect(fmtPcmKbps({ kind: "mp3" })).toBeNull();
     expect(fmtPcmKbps({ kind: "aac", sample_rate: 44100, channels: 2 })).toBeNull();
+  });
+});
+
+describe("trackCover (#714)", () => {
+  it("pochette embarquée, sinon celle de la source, sinon rien", () => {
+    expect(trackCover({ id: "t1", uri: "src://local1/a.flac", has_cover: true })).toBe("/api/library/cover/t1");
+    expect(trackCover({ id: "t2", uri: "src://q1/track/77", has_cover: false })).toBe("/api/browse/cover?uri=src%3A%2F%2Fq1%2Ftrack%2F77");
+    expect(trackCover({ id: "t3", uri: "https://radio.example/stream", has_cover: false })).toBeNull();
   });
 });

@@ -749,5 +749,6 @@
   "Aucun appareil Cast détecté": "No Cast device detected",
   "Cast vers {name}": "Casting to {name}",
   "Arrêter le cast": "Stop casting",
-  "Cast arrêté — son sur le DAC local": "Cast stopped — audio back on the local DAC"
+  "Cast arrêté — son sur le DAC local": "Cast stopped — audio back on the local DAC",
+  "Ouvrir sur le site de la source": "Open on the source's site"
 }

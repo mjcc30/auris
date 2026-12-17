@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { api, fmtTime, type InfosResponse, type LyricsResponse, type Track } from "../api";
+import { api, fmtTime, type InfosResponse, type LyricsResponse, type Source, type Track } from "../api";
 import { Icon } from "../Icon";
+import { SmartImg } from "./SmartImg";
 import { Switch } from "./Switch";
 import { t } from "../i18n";
-import { fmtFormat, fmtPcmKbps } from "../player";
+import { fmtFormat, fmtPcmKbps, trackCover } from "../player";
 import type { NpTab } from "../views/types";
 
 export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = false, streamTitle = null, karaoke = false, karaokeIntensity = 70, onKaraoke, onKaraokeIntensity }: {
@@ -17,6 +18,10 @@ export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = fal
   const [lyrics, setLyrics] = useState<LyricsResponse | null>(null);
   const [infos, setInfos] = useState<InfosResponse | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [sources, setSources] = useState<Source[]>([]);
+  useEffect(() => { api.sources().then(setSources).catch(() => {}); }, []);
+  const sourceName = sources.find((s) => s.id === track.source_id)?.name;
+  const cover = trackCover(track);
   const activeRef = useRef<HTMLDivElement | null>(null);
   // #214 : vue plein écran « zen » de la pochette (double-clic sur la cover)
   const [zen, setZen] = useState(false);
@@ -83,13 +88,13 @@ export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = fal
       <div className="np-body">
         {tab === "cover" && (
           <div className="np-cover-wrap">
-            <div ref={coverRef} className={`np-cover ${isLive ? "radio" : ""}${!isLive && !track.has_cover ? " nocover" : ""}`}
+            <div ref={coverRef} className={`np-cover ${isLive ? "radio" : ""}${!isLive && !cover ? " nocover" : ""}`}
               role="button" tabIndex={0} title={t("Agrandir la pochette (double-clic)")} aria-label={t("Agrandir la pochette (double-clic)")}
               onDoubleClick={() => setZen(true)}
               onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setZen(true); } }}>
               {isLive
                 ? <Icon name="radio" size={72} />
-                : track.has_cover ? <img src={api.coverUrl(track.id)} alt="" /> : <Icon name="note" size={72} />}
+                : <SmartImg local={cover} icon="note" size={72} />}
             </div>
             <div className="np-title">{track.title}</div>
             <div className="np-artist">{isLive ? t("Radio web") : track.artist}</div>
@@ -161,6 +166,14 @@ export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = fal
                 {track.duration_secs != null ? ` · ${fmtTime(track.duration_secs)}` : ""}
                 {track.format ? ` · ${fmtFormat(track.format)}` : ""}
               </p>
+              {(sourceName || track.external_url) && (<>
+                <div className="np-h">{t("Source")}</div>
+                <p className="np-text">
+                  {sourceName}
+                  {sourceName && track.external_url ? " · " : ""}
+                  {track.external_url && <a href={track.external_url} target="_blank" rel="noreferrer">{t("Ouvrir sur le site de la source")}</a>}
+                </p>
+              </>)}
               {(() => {
                 const rows: [string, string | null][] = [
                   [t("Débit effectif"), fmtPcmKbps(track.format)],
@@ -240,7 +253,7 @@ export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = fal
         <div className="zen-cover">
           {isLive
             ? <Icon name="radio" size={96} />
-            : track.has_cover ? <img src={api.coverUrl(track.id)} alt="" /> : <Icon name="note" size={96} />}
+            : <SmartImg local={cover} icon="note" size={96} />}
         </div>
         <div className="zen-meta">
           <div className="zen-title">{track.title}</div>
