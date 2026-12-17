@@ -116,6 +116,26 @@ const SCENARIOS = {
     await page.locator(".modal").first().waitFor({ state: "visible" });
     await page.waitForTimeout(400);
   },
+  // #772 — search external sources folder rows without redundant browse hint.
+  772: async (page) => {
+    await post("/api/__test/reset");
+    await post("/api/__test/mock-sources", {
+      sources: [
+        { id: "mock-local", name: "Ma musique (PC)", enabled: true, kind: "local" },
+        { id: "mock-archive", name: "archive.org", enabled: true, kind: "archive" },
+        { id: "mock-qobuz", name: "Qobuz", enabled: true, kind: "qobuz" },
+      ],
+      health: {},
+    });
+    await page.goto(BASE + "/", { waitUntil: "networkidle" });
+    await page.locator(".nav-item", { hasText: "Recherche" }).first().click();
+    const hero = page.locator(".search-hero input");
+    await hero.fill("metallica");
+    await hero.press("Enter");
+    await page.locator(".cat-chips .chip-btn", { hasText: "Sources externes" }).first().click();
+    await page.locator(".content h2", { hasText: "Sources externes" }).first().waitFor({ state: "visible", timeout: 10000 });
+    await page.waitForTimeout(400);
+  },
   // #477 (PR #488) — page Recherche v2 : barre compacte + chips de catégories
   // avec compteurs + filtres/tri. Sur main (avant) : h1 + grand hero. Le wait
   // sur `.content h2` fonctionne avec l'ancien et le nouveau mock.
