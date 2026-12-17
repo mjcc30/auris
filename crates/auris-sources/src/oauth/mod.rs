@@ -10,6 +10,7 @@
 //! verifier, and the tokens are stored **locally only** (0600 file under
 //! `<data-dir>/oauth/`), never in git nor in config.toml.
 
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -266,22 +267,7 @@ pub fn remove_session(path: &Path) -> Result<()> {
     }
 }
 
-/// Primary LAN IPv4 of this machine (UDP connect trick: no packet is sent).
-/// Used so the OAuth redirect lands back on Auris even when the browser
-/// runs on another device of the network (#290). None when unknown.
-pub fn lan_ipv4() -> Option<String> {
-    let sock = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
-    sock.connect("8.8.8.8:80").ok()?;
-    match sock.local_addr().ok()?.ip() {
-        std::net::IpAddr::V4(v4) if !v4.is_loopback() && !v4.is_unspecified() => {
-            Some(v4.to_string())
-        }
-        _ => None,
-    }
-}
-
-/// Loopback redirect listener (single use). Binds all interfaces so the
-/// callback also arrives when the browser runs on another LAN device (#290).
+/// Loopback redirect listener (single use).
 pub struct Loopback {
     pub port: u16,
     pub redirect_uri: String,
@@ -289,30 +275,23 @@ pub struct Loopback {
 }
 
 impl Loopback {
-    /// Binds an ephemeral port and advertises the machine LAN IP in the
-    /// redirect URI (fallback: 127.0.0.1). Previously the URI was always
-    /// 127.0.0.1, so authorizing from another device ended on about:blank.
-    pub async fn bind() -> std::io::Result<Self> {
-        let host = lan_ipv4().unwrap_or_else(|| "127.0.0.1".to_string());
-        Self::bind_on(&host).await
-    }
-
-    /// Binds an ephemeral port on all interfaces and advertises `host` in
-    /// the redirect URI.
-    pub async fn bind_on(host: &str) -> std::io::Result<Self> {
-        Self::bind_on_port(host, None).await
-    }
-
-    /// Binds `preferred_port` on all interfaces when free (so the redirect URI
-    /// can match a fixed redirect URI registered on the provider app, #512),
-    /// otherwise falls back to an ephemeral port.
-    pub async fn bind_on_port(host: &str, preferred_port: Option<u16>) -> std::io::Result<Self> {
+    /// Binds `preferred_port` on `listen` when free (so the redirect URI can
+    /// match a fixed redirect URI registered on the provider app, #512),
+    /// otherwise falls back to an ephemeral port, and advertises `host` in the
+    /// redirect URI. Production listens on every interface (LAN browser,
+    /// published Docker port); tests pass 127.0.0.1 so the Windows firewall
+    /// does not prompt for each test binary (#706).
+    pub async fn bind_on_port(
+        listen: IpAddr,
+        host: &str,
+        preferred_port: Option<u16>,
+    ) -> std::io::Result<Self> {
         let listener = match preferred_port {
-            Some(port) => match TcpListener::bind(("0.0.0.0", port)).await {
+            Some(port) => match TcpListener::bind((listen, port)).await {
                 Ok(l) => l,
-                Err(_) => TcpListener::bind("0.0.0.0:0").await?,
+                Err(_) => TcpListener::bind((listen, 0)).await?,
             },
-            None => TcpListener::bind("0.0.0.0:0").await?,
+            None => TcpListener::bind((listen, 0)).await?,
         };
         let port = listener.local_addr()?.port();
         Ok(Loopback {

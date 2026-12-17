@@ -10,9 +10,9 @@ use tokio::sync::broadcast;
 
 #[cfg(target_os = "windows")]
 use super::RenderParams;
-use super::{AudioOutput, Cons, Stash, compute_gain, render_samples};
+use super::{AudioOutput, Cons, RenderState, compute_gain, render_samples};
 use crate::decoder::OutputSpec;
-use crate::eq::{EqConfig, EqProcessor};
+use crate::eq::EqConfig;
 use crate::karaoke::KaraokeCfg;
 
 impl AudioOutput {
@@ -43,6 +43,11 @@ impl AudioOutput {
         // (AUDCLNT_E_DEVICE_IN_USE). Drop -> Stop + join of the worker.
         self.exclusive_stream = None;
         self.stop_drain();
+        // Pre-build the EQ biquad chain off the audio thread for this stream's
+        // sample rate and channel count (#605).
+        eq.write()
+            .unwrap_or_else(|e| e.into_inner())
+            .prepare_for_stream(spec.rate, spec.channels as usize);
         if let Some(pipe) = self.pipe.clone() {
             // CamillaDSP delegation in pipe mode (#82): raw f32le PCM -> FIFO.
             return self.build_pipe_stream(
@@ -50,14 +55,13 @@ impl AudioOutput {
                 karaoke, &pipe,
             );
         }
-        if self.device.is_none() {
+        let Some(device) = self.device.as_ref() else {
             // No cpal device: "Play here" stream to the browser.
             return self.build_browser_stream(
                 spec, cons, volume, muted, frames_out, generation, max_volume, curve, vol_mode,
                 out_mode, browser_tx, eq, karaoke,
             );
-        }
-        let device = self.device.as_ref().unwrap();
+        };
 
         // EXCLUSIVE WASAPI mode (Windows): bit-perfect — the DAC receives the stream
         // natively (PCM or DoP at the carrier) without an intermediate audio engine.
@@ -182,8 +186,6 @@ impl AudioOutput {
             buffer_size: BufferSize::Default,
         };
         let src_channels = spec.channels as usize;
-        // rate copied for the 'static callback (the EQ depends on the rate)
-        let eq_rate = spec.rate;
         // The browser stream only carries f32 PCM (no DoP frames).
         let forward_browser = !spec.is_dsd_dop;
 
@@ -201,11 +203,8 @@ impl AudioOutput {
                 let eq = eq.clone();
                 let karaoke = karaoke.clone();
                 let mut cons = cons;
-                // persistent stash between callback invocations: a chunk bigger
-                // than the cpal buffer is consumed over several calls.
-                let mut stash: Option<Stash> = None;
-                // Parametric EQ: the chain is rebuilt hot if the config changes.
-                let mut eq_proc = EqProcessor::new();
+                // Persistent audio-thread state: partial chunk stash + cached DSP configs.
+                let mut render_state = RenderState::new();
                 let stream = device
                     .build_output_stream::<$t, _, _>(
                         stream_config.clone(),
@@ -219,14 +218,12 @@ impl AudioOutput {
                             );
                             let _ = render_samples::<$t>(
                                 data,
-                                &mut stash,
+                                &mut render_state,
                                 &mut cons,
                                 &generation,
                                 src_channels,
                                 out_channels,
                                 &eq,
-                                &mut eq_proc,
-                                eq_rate,
                                 &karaoke,
                                 gain,
                                 forward_browser,

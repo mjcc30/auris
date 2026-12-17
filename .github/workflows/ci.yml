@@ -56,7 +56,8 @@ jobs:
           toolchain: stable
           components: clippy
       - name: dépendances système (ALSA)
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
+        # The unused preinstalled Microsoft apt repo can answer 403 and fail `apt-get update`.
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       # broken intra-doc links / rustdoc warnings must fail (refactor safety, #258)
       - name: cargo doc (liens doc cassés = fail)
@@ -75,7 +76,8 @@ jobs:
         with:
           toolchain: stable
       - name: dépendances système (ALSA)
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
+        # The unused preinstalled Microsoft apt repo can answer 403 and fail `apt-get update`.
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
       - run: cargo test --workspace --locked
         env:
           RUSTFLAGS: "-D warnings"
@@ -91,7 +93,8 @@ jobs:
         with:
           toolchain: stable
           components: llvm-tools-preview
-      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
+      # The unused preinstalled Microsoft apt repo can answer 403 and fail `apt-get update`.
+      - run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
       - run: cargo install cargo-llvm-cov --locked || true
       - name: rapport de couverture (seuil 60 % de lignes, cf. CONTRIBUTING)
         run: cargo llvm-cov --workspace --lcov --output-path lcov.info --fail-under-lines 60
@@ -204,7 +207,8 @@ jobs:
       - run: npm ci --prefix ui
       - run: npm run build --prefix ui
       - name: navigateur chromium
-        run: npx playwright install --with-deps chromium
+        # The unused preinstalled Microsoft apt repo can answer 403 and fail `apt-get update`.
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && npx playwright install --with-deps chromium
         working-directory: ui
       - name: tests e2e (backend mock)
         run: npm run test:e2e
@@ -356,7 +360,8 @@ jobs:
       - run: npm ci --prefix ui
       - run: npm run build-storybook --prefix ui
       - name: navigateur chromium
-        run: npx playwright install --with-deps chromium
+        # The unused preinstalled Microsoft apt repo can answer 403 and fail `apt-get update`.
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && npx playwright install --with-deps chromium
         working-directory: ui
       - name: tests d'interaction (play functions) sur le build statique
         working-directory: ui
@@ -396,7 +401,8 @@ jobs:
           toolchain: nightly
           components: rust-src
       - name: dépendances système (ALSA + TLS)
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config libssl-dev
+        # The unused preinstalled Microsoft apt repo can answer 403 and fail `apt-get update`.
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config libssl-dev
       - run: cargo install cargo-fuzz --locked
       - name: smoke fuzz
         run: |

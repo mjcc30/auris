@@ -1,5 +1,10 @@
 # HANDOFF.md — recovery after session loss
 
+## 2026-12-16 (v49) — CI : 403 du dépôt apt Microsoft
+
+- Cause mesurée (nightly 49827014689, tentative 1, leg aarch64) : `packages.microsoft.com/ubuntu/24.04/prod` a répondu `403 Forbidden` → « no longer signed » → `apt-get update` sort en 100. La tentative 2 a réussi : panne intermittente côté Microsoft.
+- Correctif : `rm -f /etc/apt/sources.list.d/microsoft-prod.*` avant chaque `apt-get update` (et `playwright install --with-deps`) sur les runners GitHub ; pas sur le self-hosted `auris-pc`, ni dans les conteneurs ou chroots.
+
 ## 2026-12-16 (v48) — état v0.9/v1, tri de #618/#580/#596, nouvelle #702
 
 - **Roadmap** : v0.9.0 à 91/108 fermées après #618 ; v1.0.0 à 9/23 (14 « should fix » de l'audit, #608 à #624). Dernier tag v0.8.0 ; pas de tag v0.9.x (v0.9.0 = la beta).
