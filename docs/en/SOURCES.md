@@ -133,12 +133,14 @@ has one).
 The Tidal OAuth flow needs a `client_id` from a free developer-portal app
 (developer.tidal.com) — entered per source in the « Add source » form, like
 Jamendo (#516); there is no built-in default. Register the loopback
-`redirect_uri` (`http://127.0.0.1:<port>/callback`) on that app, otherwise
-Tidal answers error 1005 (#512). Other optional `tidal` source fields
-(config.toml): `auth_base`, `token_url` (default
+`redirect_uri` (`http://127.0.0.1:9095/callback`) on that app, otherwise
+Tidal answers error 1005 (#512). After login Tidal sends the browser to that
+address: it only reaches Auris when the browser runs on the Auris machine.
+From another device, use « Coller un token » instead (#540). Other optional
+`tidal` source fields (config.toml): `auth_base`, `token_url` (default
 `https://auth.tidal.com/v1/oauth2/token`), `oauth_redirect_host` (default
-`127.0.0.1`), `oauth_port` (preferred fixed callback port) and `oauth_scope`
-(default `r_usr w_usr w_sub`).
+`127.0.0.1`), `oauth_port` (fixed callback port, default `9095`; a busy port
+is an error) and `oauth_scope` (default `r_usr w_usr`).
 
 #### Qobuz — play.qobuz.com parity (#510)
 The Qobuz source root in **Browse** mirrors the web player:
