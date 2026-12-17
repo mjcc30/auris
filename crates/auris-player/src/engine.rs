@@ -142,44 +142,6 @@ impl XorShift {
     }
 }
 
-fn track_from_uri(uri: &str, meta: &TrackMeta, duration: Option<f64>) -> Track {
-    let source_id = auris_sources::parse_src_uri(uri)
-        .map(|(id, _)| id)
-        .unwrap_or_else(|| "http".to_string());
-    let mut t = Track::new(uri.to_string(), source_id);
-    if let Some(v) = &meta.title {
-        t.title = v.clone();
-    }
-    if let Some(v) = &meta.artist {
-        t.artist = v.clone();
-    }
-    if let Some(v) = &meta.album {
-        t.album = v.clone();
-    }
-    if let Some(v) = &meta.album_artist {
-        t.album_artist = v.clone();
-    } else {
-        t.album_artist = t.artist.clone();
-    }
-    t.track_number = meta.track_number;
-    t.disc_number = meta.disc_number;
-    t.year = meta.year;
-    t.genre = meta.genre.clone();
-    t.duration_secs = duration.or(meta.duration_secs);
-    t.format = meta.format;
-    t.has_cover = meta.has_cover;
-    t.composer = meta.composer.clone();
-    t.producer = meta.producer.clone();
-    t.label = meta.label.clone();
-    t.publisher = meta.publisher.clone();
-    t.isrc = meta.isrc.clone();
-    t.copyright = meta.copyright.clone();
-    t.lyrics = meta.lyrics.clone();
-    t.mb_track_id = meta.mb_track_id.clone();
-    t.finalize_keys();
-    t
-}
-
 /// Converts an output spec into [`auris_core::AudioFormat`] (for streams
 /// without metadata, e.g. line-in capture #75).
 fn spec_format(spec: crate::decoder::OutputSpec) -> auris_core::AudioFormat {
@@ -1003,7 +965,7 @@ impl Engine {
     fn handle_command(&mut self, cmd: Command) {
         match cmd {
             Command::PlayUri(uri) => {
-                let t = track_from_uri(&uri, &TrackMeta::default(), None);
+                let t = crate::track_meta::track_from_uri(&uri, &TrackMeta::default(), None);
                 {
                     let mut st = lock::write(&self.state);
                     st.queue = vec![t];
@@ -1519,7 +1481,8 @@ impl Engine {
                         .filter(|t| t.uri == uri)
                         .cloned()
                 };
-                let mut track = queued.unwrap_or_else(|| track_from_uri(&uri, &meta, duration));
+                let mut track = queued
+                    .unwrap_or_else(|| crate::track_meta::track_from_uri(&uri, &meta, duration));
                 if track.duration_secs.is_none() {
                     track.duration_secs = duration.or(meta.duration_secs);
                 }
@@ -2028,7 +1991,8 @@ impl Engine {
             self.pending_uri = Some(uri.clone());
             let idx = p.index;
             let queued = lock::read(&self.state).queue.get(idx).cloned();
-            let mut track = queued.unwrap_or_else(|| track_from_uri(&uri, &meta, duration));
+            let mut track =
+                queued.unwrap_or_else(|| crate::track_meta::track_from_uri(&uri, &meta, duration));
             if track.duration_secs.is_none() {
                 track.duration_secs = duration.or(meta.duration_secs);
             }

@@ -16,6 +16,7 @@ pub mod mixer;
 pub mod output;
 pub mod queue;
 mod stall;
+mod track_meta;
 pub mod wasapi_dop;
 pub mod wasapi_exclusive;
 
