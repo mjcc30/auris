@@ -44,7 +44,10 @@ test.describe("Page Recherche dédiée (#429)", () => {
     await hero.fill("metallica");
     await submit.click(); // le bouton-icône lance la recherche (Entrée testée dans le test 2)
     await expect(page.locator(".content h2", { hasText: "Sources externes (2)" })).toBeVisible();
-    await expect(page.locator("tr.link", { hasText: "Ride The Lightning (Album)" })).toHaveCount(1);
+    const folderRow = page.locator("tr.link", { hasText: "Ride The Lightning (Album)" });
+    await expect(folderRow).toHaveCount(1);
+    // #772: folder rows omit the redundant browse hint
+    await expect(folderRow.locator("td.meta")).toHaveText("");
   });
 
   test("un chip de source filtre la recherche sur cette source", async ({ page }) => {

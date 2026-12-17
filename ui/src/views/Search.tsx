@@ -235,7 +235,7 @@ export function SearchView({ sources, q0, nonce, playTrack, playAll, playUri, ac
                 {sortedSources.slice(0, expanded.sources ? undefined : CAP).map((e) => (
                   <tr key={e.uri} className="link" onClick={() => e.is_audio ? playUri(e.uri, e.name) : openItem(e.uri)}>
                     <td><Icon name={e.is_dir ? "folder" : "note"} size={16} /> {e.name}</td>
-                    <td className="meta">{e.is_dir ? t("Dossier — ouvrir dans Parcourir") : t("Piste")}</td>
+                    <td className="meta">{e.is_dir ? "" : t("Piste")}</td>
                     <td>{archiveItemId(e.uri) && (
                       <button className="icon-btn" title={t("Ouvrir dans archive.org")} onClick={(ev) => { ev.stopPropagation(); window.open(`https://archive.org/details/${archiveItemId(e.uri)}`, "_blank", "noopener"); }}><Icon name="globe" size={16} /></button>
                     )}</td>
