@@ -8,23 +8,25 @@ use auris_core::AurisError;
 use tokio::sync::Notify;
 
 use super::{DownloadJob, JobStatus, Persisted};
+use crate::json_store;
 
 /// Download hub: shared state + persistence + pause/cancel signals.
 pub struct DownloadsHub {
     pub(super) state: Arc<Mutex<Persisted>>,
     pub(super) notify: Arc<Notify>,
-    pub(super) persist_path: PathBuf,
+    /// None when the file could not be read: it is then never written.
+    persist_path: Option<PathBuf>,
     pub(super) pause: Arc<Mutex<HashSet<String>>>,
     pub(super) cancel: Arc<Mutex<HashSet<String>>>,
 }
 
 impl DownloadsHub {
     pub fn new(data_dir: &Path) -> Self {
-        let persist_path = data_dir.join("downloads.json");
-        let state = std::fs::read_to_string(&persist_path)
-            .ok()
-            .and_then(|s| serde_json::from_str::<Persisted>(&s).ok())
-            .unwrap_or_default();
+        let path = data_dir.join("downloads.json");
+        let (state, persist_path) = match json_store::load::<Persisted>(&path) {
+            Ok(state) => (state, Some(path)),
+            Err(_) => (Persisted::default(), None),
+        };
         DownloadsHub {
             state: Arc::new(Mutex::new(state)),
             notify: Arc::new(Notify::new()),
@@ -35,9 +37,12 @@ impl DownloadsHub {
     }
 
     pub(super) fn save(&self) {
+        let Some(path) = &self.persist_path else {
+            return;
+        };
         let s = self.state.lock().unwrap();
-        if let Ok(txt) = serde_json::to_string_pretty(&*s) {
-            let _ = std::fs::write(&self.persist_path, txt);
+        if let Err(e) = json_store::save(path, &*s) {
+            tracing::error!("téléchargements: file non enregistrée: {e}");
         }
     }
 

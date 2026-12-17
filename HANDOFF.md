@@ -1,5 +1,11 @@
 # HANDOFF.md — recovery after session loss
 
+## 2026-12-17 (v52) — #600 les JSON corrompus ne sont plus écrasés
+
+- Cause mesurée (release isolée, Windows) : un `radios.json`, `podcasts.json`, `multiroom.json` ou `downloads.json` invalide était lu comme une liste vide puis réécrit (`downloads.json` dès le démarrage), sans aucun log.
+- Correctif : `auris-web/src/json_store.rs` (un seul helper) écrit avec `write_atomic`, renomme un fichier invalide en `.corrupt` (puis `.corrupt.1`…), et un fichier illisible n'est jamais écrit. Après : les quatre originaux sont conservés, un `WARN` chacun. `radios.rs` et `podcasts.rs` découpés en sous-modules.
+- Limites : rien dans l'UI ne signale la mise de côté (log seulement) ; `source_health.json` et les autres fichiers hors issue ne sont pas concernés ; charger-modifier-sauver des radios/podcasts reste sans verrou.
+
 ## 2026-12-17 (v51) — #713/#715/#699 mergées, test instable de #723, deux agents dans le même dossier
 
 - **#713 mergée** (403 du dépôt apt Microsoft). Une PR qui ne touche que `.github/workflows/` ne lance aucun job Rust ni UI (`tools/ci-changed.sh` → `ci=true` seulement) : les étapes modifiées ont été prouvées par `gh workflow run smoke.yml --ref <branche>` (run 49913641212 vert).
