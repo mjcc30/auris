@@ -14,7 +14,11 @@ impl Updater {
     /// Verifies `minisig` (contents of the `.minisig` asset, None when the
     /// release has none) over `bytes` with the base64 minisign `public_key`.
     /// Every failure refuses the update: no sha256 fallback (#530). Pure.
-    pub fn verify_minisign(bytes: &[u8], minisig: Option<&str>, public_key: &str) -> Result<()> {
+    pub(crate) fn verify_minisign(
+        bytes: &[u8],
+        minisig: Option<&str>,
+        public_key: &str,
+    ) -> Result<()> {
         let public_key = public_key.trim();
         anyhow::ensure!(
             !public_key.is_empty(),
