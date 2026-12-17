@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use auris_core::{
     Alarm, AurisError, BrowseEntry, FavKind, Favorites, LibraryStats, OutputMode, PinKind, Pins,
     PlayStatus, Playlist, RadioEntry, RepeatMode, SearchGroup, SearchResults, ShareKind, ShareLink,
-    SmartRules, Source, SourceHealth, Track, WsEvent, ZipWriter, lyrics, search_semantic,
+    SmartRules, Source, Track, WsEvent, ZipWriter, lyrics, search_semantic,
 };
 use auris_player::{TrackMeta, probe_meta_with_path, wasapi_dop, wasapi_exclusive};
 use auris_sources::{SourcesManager, UriRef, discover_removable, resolve_uri};
@@ -55,6 +55,7 @@ mod settings;
 pub mod signal_path;
 pub mod socketio;
 pub mod source_health;
+mod source_routes;
 pub mod spotify;
 mod state;
 pub mod subsonic;
@@ -332,15 +333,23 @@ pub fn router(state: AppState) -> Router {
         .route("/api/library/scan", post(post_scan))
         .route("/api/library/scan/status", get(get_scan_status))
         // sources
-        .route("/api/sources", get(get_sources).post(post_source))
+        .route(
+            "/api/sources",
+            get(source_routes::get_sources).post(source_routes::post_source),
+        )
         .route(
             "/api/sources/{id}",
-            delete(delete_source).patch(patch_source).put(put_source),
+            delete(source_routes::delete_source)
+                .patch(source_routes::patch_source)
+                .put(source_routes::put_source),
         )
-        .route("/api/sources/health", get(get_source_health))
-        .route("/api/sources/{id}/probe", post(probe_source))
-        .route("/api/sources/{id}/test-playback", post(test_playback))
-        .route("/api/sources/{id}/move", post(move_source))
+        .route("/api/sources/health", get(source_routes::get_source_health))
+        .route("/api/sources/{id}/probe", post(source_routes::probe_source))
+        .route(
+            "/api/sources/{id}/test-playback",
+            post(source_routes::test_playback),
+        )
+        .route("/api/sources/{id}/move", post(source_routes::move_source))
         .route("/api/sources/{id}/oauth/start", post(oauth::start_oauth))
         .route("/api/sources/{id}/extract", post(extract::post_extract)) // #152 ZIP extract
         .route(
@@ -1499,166 +1508,6 @@ async fn get_scan_status(State(s): State<AppState>) -> Json<serde_json::Value> {
     Json(serde_json::to_value(s.library.scan_status()).unwrap_or_default())
 }
 
-async fn get_sources(State(s): State<AppState>) -> Json<Vec<Source>> {
-    Json(s.sources.list())
-}
-async fn post_source(
-    State(s): State<AppState>,
-    Json(src): Json<Source>,
-) -> ApiResult<Json<Source>> {
-    s.sources.add(src.clone())?;
-    s.persist_sources();
-    Ok(Json(src))
-}
-async fn delete_source(
-    State(s): State<AppState>,
-    Path(id): Path<String>,
-) -> ApiResult<Json<serde_json::Value>> {
-    s.sources.remove(&id)?;
-    s.health.forget(&id);
-    s.persist_sources();
-    Ok(Json(serde_json::json!({ "removed": id })))
-}
-
-/// `GET /api/sources/health` — latest known health probes (#117).
-async fn get_source_health(State(s): State<AppState>) -> Json<Vec<SourceHealth>> {
-    Json(s.health.list())
-}
-
-/// `POST /api/sources/{id}/probe` — immediate probe of a source (#117):
-/// root listing + read of a snippet, result persisted.
-async fn probe_source(
-    State(s): State<AppState>,
-    Path(id): Path<String>,
-) -> ApiResult<Json<SourceHealth>> {
-    let sources = s.sources.clone();
-    let handle = tokio::runtime::Handle::current();
-    let h = offload_io(move || Ok(handle.block_on(sources.probe(&id)))).await?;
-    s.health.record(h.clone());
-    Ok(Json(h))
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct TestPlaybackBody {
-    /// Explicit track id (`src://<id>/track/<id>` tail). When absent, the
-    /// first audio entry of the source favorites is probed (#538).
-    #[serde(default)]
-    track_id: Option<String>,
-}
-
-/// `POST /api/sources/{id}/test-playback` — resolves one track's signed
-/// stream URL server-side to verify the source credentials (#538, Qobuz
-/// « Tester la lecture »). The signed URL itself is never returned.
-async fn test_playback(
-    State(s): State<AppState>,
-    Path(id): Path<String>,
-    Json(b): Json<TestPlaybackBody>,
-) -> ApiResult<Json<serde_json::Value>> {
-    let backend = s
-        .sources
-        .backend(&id)
-        .ok_or_else(|| ApiError(AurisError::SourceNotFound(id.clone())))?;
-    let (track_id, track_name) = match b.track_id {
-        Some(t) if !t.trim().is_empty() => (t.trim().to_string(), None),
-        _ => {
-            let sources = s.sources.clone();
-            let handle = tokio::runtime::Handle::current();
-            let uri = format!("src://{id}/favorites/tracks");
-            let entries = offload_io(move || handle.block_on(sources.browse(&uri))).await?;
-            let entry = entries.iter().find(|e| e.is_audio).ok_or_else(|| {
-                ApiError(AurisError::other(
-                    "aucune piste audio dans les favoris pour le test de lecture".to_string(),
-                ))
-            })?;
-            let tid = entry
-                .uri
-                .rsplit('/')
-                .next()
-                .filter(|x| !x.is_empty())
-                .ok_or_else(|| ApiError(AurisError::other("uri de piste invalide".to_string())))?
-                .to_string();
-            (tid, Some(entry.name.clone()))
-        }
-    };
-    let (url, format) = backend.test_track(&track_id).await.map_err(ApiError)?;
-    if url.trim().is_empty() {
-        return Err(ApiError(AurisError::other(
-            "la source a renvoyé une URL de lecture vide".to_string(),
-        )));
-    }
-    Ok(Json(serde_json::json!({
-        "ok": true,
-        "track_id": track_id,
-        "track": track_name,
-        "format": format,
-        "url_ok": true,
-    })))
-}
-
-#[derive(Deserialize)]
-struct MoveBody {
-    /// -1 = up, +1 = down in the source order (#117). Legacy; prefer `to`.
-    #[serde(default)]
-    dir: Option<i32>,
-    /// Target index of the source order — drag & drop (#464). Wins over `dir`.
-    #[serde(default)]
-    to: Option<usize>,
-}
-
-/// `POST /api/sources/{id}/move` — reorders sources (try priority, #117).
-/// Accepts `to` (absolute index, drag & drop #464) or legacy `dir` (+-1).
-async fn move_source(
-    State(s): State<AppState>,
-    Path(id): Path<String>,
-    Json(b): Json<MoveBody>,
-) -> ApiResult<Json<serde_json::Value>> {
-    match (b.to, b.dir) {
-        (Some(to), _) => s.sources.move_source_to(&id, to)?,
-        (None, Some(dir)) => s.sources.move_source(&id, dir)?,
-        (None, None) => {
-            return Err(ApiError(AurisError::other(
-                "corps vide : attendu `to` (index) ou `dir` (+-1)".to_string(),
-            )));
-        }
-    }
-    s.persist_sources();
-    let order: Vec<String> = s.sources.list().iter().map(|x| x.id.clone()).collect();
-    Ok(Json(serde_json::json!({ "id": id, "order": order })))
-}
-async fn put_source(
-    State(s): State<AppState>,
-    Path(id): Path<String>,
-    Json(mut src): Json<Source>,
-) -> ApiResult<Json<Source>> {
-    if src.id != id {
-        return Err(
-            AurisError::other("l'id du corps doit correspondre a l'URL".to_string()).into(),
-        );
-    }
-    src.id = id.clone();
-    s.sources.update(src.clone())?;
-    // the address/params changed: the previous health probe is stale (#314)
-    s.health.forget(&id);
-    s.persist_sources();
-    // re-probe in the background so the badge reflects the new address
-    let sources = s.sources.clone();
-    let health = s.health.clone();
-    tokio::spawn(async move {
-        let h = sources.probe(&id).await;
-        health.record(h);
-    });
-    Ok(Json(src))
-}
-async fn patch_source(
-    State(s): State<AppState>,
-    Path(id): Path<String>,
-    Json(b): Json<ToggleBody>,
-) -> ApiResult<Json<serde_json::Value>> {
-    s.sources.set_enabled(&id, b.enabled)?;
-    s.persist_sources();
-    Ok(Json(serde_json::json!({ "id": id, "enabled": b.enabled })))
-}
 async fn get_browse(
     State(s): State<AppState>,
     Query(q): Query<BrowseQuery>,
@@ -2720,21 +2569,6 @@ fn html_response(bytes: Vec<u8>) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn move_body_to_optionnel_464() {
-        // legacy `dir` alone (#117) is still accepted
-        let b: MoveBody = serde_urlencoded::from_str("dir=-1").unwrap();
-        assert_eq!(b.dir, Some(-1));
-        assert!(b.to.is_none());
-        // to = index cible du drag & drop (#464), prioritaire sur dir
-        let b: MoveBody = serde_urlencoded::from_str("to=2").unwrap();
-        assert_eq!(b.to, Some(2));
-        assert!(b.dir.is_none());
-        let b: MoveBody = serde_urlencoded::from_str("dir=1&to=0").unwrap();
-        assert_eq!(b.dir, Some(1));
-        assert_eq!(b.to, Some(0));
-    }
 
     fn entry(uri: &str) -> auris_core::BrowseEntry {
         auris_core::BrowseEntry {
