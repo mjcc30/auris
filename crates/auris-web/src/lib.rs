@@ -8,12 +8,11 @@ use std::sync::Arc;
 
 use axum::{
     Json, Router,
-    extract::{Path, Query, State, WebSocketUpgrade},
+    extract::{Path, Query, State},
     http::{StatusCode, Uri, header},
     response::{IntoResponse, Response},
     routing::{delete, get, post},
 };
-use futures_util::{SinkExt, StreamExt};
 use rust_embed::RustEmbed;
 use serde::{Deserialize, Serialize};
 
@@ -39,6 +38,7 @@ mod flow;
 pub mod fs;
 mod lastfm;
 mod listenbrainz;
+mod live;
 mod mix;
 pub mod mpd;
 mod multiroom;
@@ -557,9 +557,9 @@ pub fn router(state: AppState) -> Router {
         .route("/api/multiroom/volume", post(multiroom::post_volume))
         .route("/api/multiroom/receive", post(multiroom::post_receive))
         // websocket
-        .route("/ws", get(ws_handler))
-        .route("/ws/audio", get(ws_audio_handler))
-        .route("/api/player/output", post(post_output));
+        .route("/ws", get(live::ws_handler))
+        .route("/ws/audio", get(live::ws_audio_handler))
+        .route("/api/player/output", post(live::post_output));
 
     // Public routes even when an access token is configured (#97):
     // authentication, share links (token in the URL) and the DLNA speaker
@@ -2927,124 +2927,6 @@ async fn post_restart_audio() -> Json<serde_json::Value> {
         Ok(message) => Json(serde_json::json!({ "ok": true, "message": message })),
         Err(e) => Json(serde_json::json!({ "ok": false, "message": e })),
     }
-}
-
-// ---------- "Play here": browser output ----------
-
-#[derive(Deserialize)]
-struct OutputBody {
-    mode: OutputMode,
-}
-
-async fn post_output(
-    State(s): State<AppState>,
-    Json(b): Json<OutputBody>,
-) -> Json<auris_core::PlayerState> {
-    s.engine.set_output_mode(b.mode);
-    let device = s.engine.state().audio_device;
-    s.persist_player(device, b.mode);
-    Json(s.engine.state())
-}
-
-async fn ws_audio_handler(ws: WebSocketUpgrade, State(s): State<AppState>) -> Response {
-    ws.on_upgrade(move |socket| handle_ws_audio(socket, s))
-}
-
-/// "Play here" binary stream: 1st text frame = JSON spec, then PCM f32 LE.
-async fn handle_ws_audio(socket: axum::extract::ws::WebSocket, s: AppState) {
-    use axum::extract::ws::Message;
-    let (mut tx, mut rx) = socket.split();
-    let mut frames = s.engine.browser_tx.subscribe();
-    // current state on connect
-    let st = s.engine.state();
-    let hello = serde_json::json!({
-        "type": "audio_mode",
-        "mode": st.output_mode,
-        "status": st.status,
-    });
-    let _ = tx.send(Message::Text(hello.to_string().into())).await;
-    if let Some((rate, channels)) = s.engine.browser_spec() {
-        let spec =
-            serde_json::json!({ "type": "audio_spec", "sample_rate": rate, "channels": channels });
-        let _ = tx.send(Message::Text(spec.to_string().into())).await;
-    }
-    let send_task = tokio::spawn(async move {
-        loop {
-            match frames.recv().await {
-                Ok(auris_core::BrowserFrame::Spec { rate, channels }) => {
-                    let m = serde_json::json!({ "type": "audio_spec", "sample_rate": rate, "channels": channels });
-                    if tx.send(Message::Text(m.to_string().into())).await.is_err() {
-                        break;
-                    }
-                }
-                Ok(auris_core::BrowserFrame::Pcm(samples)) => {
-                    let mut bytes = Vec::with_capacity(samples.len() * 4);
-                    for s in samples.iter() {
-                        bytes.extend_from_slice(&s.to_le_bytes());
-                    }
-                    if tx.send(Message::Binary(bytes.into())).await.is_err() {
-                        break;
-                    }
-                }
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
-                    let m = serde_json::json!({ "type": "audio_lag", "skipped": n });
-                    let _ = tx.send(Message::Text(m.to_string().into())).await;
-                }
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
-            }
-        }
-    });
-    while let Some(msg) = rx.next().await {
-        match msg {
-            Ok(Message::Close(_)) => break,
-            Ok(_) => {}
-            Err(_) => break,
-        }
-    }
-    send_task.abort();
-}
-
-// ---------- WebSocket ----------
-
-async fn ws_handler(ws: WebSocketUpgrade, State(s): State<AppState>) -> Response {
-    ws.on_upgrade(move |socket| handle_ws(socket, s))
-}
-
-async fn handle_ws(socket: axum::extract::ws::WebSocket, s: AppState) {
-    let (mut tx, mut rx) = socket.split();
-    let mut events = s.engine.events.subscribe();
-    // send the current state immediately
-    let initial = WsEvent::state(&s.engine.state());
-    let _ = tx
-        .send(axum::extract::ws::Message::Text(
-            serde_json::to_string(&initial).unwrap_or_default().into(),
-        ))
-        .await;
-    let send_task = tokio::spawn(async move {
-        loop {
-            match events.recv().await {
-                Ok(ev) => {
-                    let msg = axum::extract::ws::Message::Text(
-                        serde_json::to_string(&ev).unwrap_or_default().into(),
-                    );
-                    if tx.send(msg).await.is_err() {
-                        break;
-                    }
-                }
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
-            }
-        }
-    });
-    // reads (ping/pong + closes); incoming commands are ignored for now
-    while let Some(msg) = rx.next().await {
-        match msg {
-            Ok(axum::extract::ws::Message::Close(_)) => break,
-            Ok(_) => {}
-            Err(_) => break,
-        }
-    }
-    send_task.abort();
 }
 
 // ---------- embedded UI ----------
