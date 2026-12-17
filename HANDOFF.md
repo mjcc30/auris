@@ -1,5 +1,12 @@
 # HANDOFF.md — recovery after session loss
 
+## 2026-12-17 (v55) — mise à jour : « renommage de l'ancien binaire: os error 2 »
+
+- Cause mesurée (release Linux isolée dans WSL, vraie nightly) : après une installation, `current_exe()` suit le renommage et vaut `auris.old`. « Redémarrer maintenant » relançait donc l'**ancien** binaire, qui supprimait son propre fichier au nettoyage ; la mise à jour suivante renommait un fichier absent. Même erreur avec deux mises à jour sans redémarrage.
+- Correctif : `install::exe_path()` lit le chemin une seule fois, à `Updater::new` ; installation, redémarrage et nettoyage l'utilisent, et un `.old` n'est jamais une cible. Test Linux seulement (il relance le binaire de test copié en `auris`).
+- Débloquer une installation : redémarrer le service (`systemctl restart auris`, `--user` en install utilisateur), le fichier `auris` sur disque est déjà le nouveau. Venant d'une version sans le correctif, ce redémarrage est à faire à la main après la première mise à jour.
+- Non mesuré : Windows, deux mises à jour sans redémarrage (`auris.old` verrouillé par le processus ; comportement inchangé par ce correctif).
+
 ## 2026-12-17 (v54) — focus Internet Archive : #754, #753, #671, #664 mergées ; #582 archive.org, #665 et #755 confiés
 
 - **Mergées** :
