@@ -207,6 +207,7 @@ impl Track {
                 }
                 t.duration_secs = m.duration_secs;
                 t.track_number = m.track_number;
+                t.year = m.year;
                 t.external_url = m.external_url;
             }
             None => t.title = e.name,
@@ -294,6 +295,7 @@ mod tests {
                 album: "Kind of Blue".into(),
                 duration_secs: Some(545.0),
                 track_number: Some(3),
+                year: Some(1959),
                 external_url: Some("https://open.qobuz.com/track/11".into()),
             })),
             "q1".into(),
@@ -304,6 +306,7 @@ mod tests {
         assert_eq!(t.album, "Kind of Blue");
         assert_eq!(t.duration_secs, Some(545.0));
         assert_eq!(t.track_number, Some(3));
+        assert_eq!(t.year, Some(1959));
         assert_eq!(
             t.external_url.as_deref(),
             Some("https://open.qobuz.com/track/11")

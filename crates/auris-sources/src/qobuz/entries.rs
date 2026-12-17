@@ -72,6 +72,7 @@ pub(super) fn track_meta(t: &Value, album: Option<&Value>) -> EntryMeta {
         album: album.and_then(|a| get_str(a, "title")).unwrap_or_default(),
         duration_secs: get_f64(t, "duration").filter(|d| *d > 0.0),
         track_number: get_u64(t, "track_number").map(|n| n as u32),
+        year: None,
         external_url: get_str(t, "id").map(|id| format!("https://open.qobuz.com/track/{id}")),
     }
 }
