@@ -124,6 +124,14 @@ fn streams_while_caching_then_reuses_completed_entry() {
     assert_eq!(cached_body, body);
     assert_eq!(cache.info().unwrap().files, 1);
     drop(cached);
+    // The download thread writes `.complete` before it releases the entry,
+    // and clear() skips active entries: wait for the release first.
+    let audio = entry_path(&cache, "archive://item/track", "audio");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while cache.is_active(&audio) {
+        assert!(Instant::now() < deadline, "entry never released");
+        std::thread::sleep(Duration::from_millis(10));
+    }
     cache.clear().unwrap();
     assert_eq!(cache.info().unwrap().bytes, 0);
     let _ = fs::remove_dir_all(dir);
