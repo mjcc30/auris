@@ -754,5 +754,9 @@
   "Ouvrir sur le site de la source": "Open on the source's site",
   "Sortie du serveur (DAC)": "Server output (DAC)",
   "Aucun autre appareil avec Auris ouvert": "No other device has Auris open",
-  "Lecture sur {name}": "Playing on {name}"
+  "Lecture sur {name}": "Playing on {name}",
+  "Télécharger l'album dans Auris": "Download the album into Auris",
+  "Télécharger {n} pistes ({size}) dans Auris ?": "Download {n} tracks ({size}) into Auris?",
+  "{n} pistes ajoutées aux téléchargements": "{n} tracks added to downloads",
+  "{n} pistes refusées : {error}": "{n} tracks refused: {error}"
 }

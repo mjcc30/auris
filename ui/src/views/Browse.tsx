@@ -1,5 +1,6 @@
 import { Icon } from "../Icon";
 import { api, fmtBytes, type BrowseEntry, type CopyReport, type Playlist, type Source, type SourceHealth, type UpnpDevice } from "../api";
+import { ArchiveItemActions } from "../components/ArchiveItemActions";
 import { ContextMenu } from "../components/ContextMenu";
 import { t } from "../i18n";
 import { fmtFormat } from "../player";
@@ -263,6 +264,8 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
           <>
             <button className="btn ghost sm" onClick={() => act(() => api.play(curUri), "Lecture du dossier…")} title="Lire tout le dossier"><Icon name="play" size={14} filled /> Tout lire</button>
             <button className="btn ghost sm" onClick={() => act(() => api.queueAdd(curUri), "Ajouté à la file d'attente")} title="Ajouter tout le dossier à la file"><Icon name="plus" size={14} /> File</button>
+            {/* #665 */}
+            {isItemDir && <ArchiveItemActions identifier={archiveItemId(rawUri)!} tracks={loading ? [] : entries.filter((e) => e.is_audio && !e.is_dir)} say={say} />}
           </>
         )}
         <div className="seg">

@@ -222,14 +222,13 @@ const SCENARIOS = {
     await page.locator("tr.link", { hasText: "Ride The Lightning (Album)" }).click();
     await page.getByText("01 - Fight Fire With Fire.flac").waitFor();
   },
-  // #665 — ⋮ menu of a remote track: ZIP download only, no "download into Auris".
+  // #665 — archive.org item header: open on archive.org + download the album into Auris.
   665: async (page) => {
     await openHome(page, [{ id: "mock-arch2", name: "archive.org", enabled: true, kind: "archive" }]);
     await page.locator(".nav-item", { hasText: "Parcourir" }).first().click();
     await page.locator(".content .card", { hasText: "archive.org" }).first().click();
     await page.locator(".content .card", { hasText: "KindOfBlue" }).click();
-    await page.locator(".content .card", { hasText: "So What.flac" }).locator('button[title="Options"]').click();
-    await page.getByText("Télécharger (ZIP)").waitFor();
+    await page.locator(".content .card", { hasText: "So What.flac" }).waitFor();
   },
   // #668 — "play on" menu with the other devices where Auris is open.
   668: async (page) => {
