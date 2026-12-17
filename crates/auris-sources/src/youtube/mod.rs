@@ -23,8 +23,9 @@ mod listing;
 use async_trait::async_trait;
 use auris_core::{AurisError, BrowseEntry, Result, Source, SourceKind};
 
+use listing::list_sync;
+pub(crate) use listing::search_sync;
 pub use listing::{encode_query, parse_line, root_target, search_target};
-use listing::{list_sync, search_sync};
 
 use crate::{SeekRead, SourceBackend, http::HttpSource};
 
@@ -111,6 +112,9 @@ fn missing_ytdlp(cmd: &str, err: &std::io::Error) -> AurisError {
 fn run_ytdlp(args: &[&str]) -> Result<String> {
     let cmd = ytdlp_path()?;
     let out = std::process::Command::new(&cmd)
+        // UTF-8 whatever the console code page: Windows gets cp1252 otherwise,
+        // which turns every accented title into U+FFFD
+        .args(["--encoding", "utf-8"])
         .args(args)
         .output()
         .map_err(|e| missing_ytdlp(&cmd, &e))?;

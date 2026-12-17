@@ -1,7 +1,7 @@
 //! YouTube listings (#87): search and browse targets of yt-dlp, and the
 //! `--print` lines it gives back for them.
 
-use auris_core::{AurisError, BrowseEntry, Result};
+use auris_core::{AurisError, BrowseEntry, EntryMeta, Result};
 
 use super::run_ytdlp;
 use crate::make_uri;
@@ -78,7 +78,6 @@ pub fn parse_line(src_id: &str, line: &str) -> Option<BrowseEntry> {
     let title = parts.next().unwrap_or("").trim();
     let uploader = parts.next().unwrap_or("").trim();
     let dur = parts.next().unwrap_or("").trim();
-    let _ = dur; // BrowseEntry carries no duration; the player will read it from the stream
     let name = if uploader.is_empty() {
         title.to_string()
     } else if title.is_empty() {
@@ -93,7 +92,12 @@ pub fn parse_line(src_id: &str, line: &str) -> Option<BrowseEntry> {
         size: None,
         format: None,
         is_audio: true,
-        meta: None,
+        // duration only (Spotify matching, #582): empty title and artist keep
+        // the display name on the played track
+        meta: dur.parse().ok().map(|secs| EntryMeta {
+            duration_secs: Some(secs),
+            ..EntryMeta::default()
+        }),
     })
 }
 
@@ -101,7 +105,7 @@ fn entries_from_ytdlp(src_id: &str, out: &str) -> Vec<BrowseEntry> {
     out.lines().filter_map(|l| parse_line(src_id, l)).collect()
 }
 
-pub(super) fn search_sync(src_id: &str, query: &str, music_only: bool) -> Result<Vec<BrowseEntry>> {
+pub(crate) fn search_sync(src_id: &str, query: &str, music_only: bool) -> Result<Vec<BrowseEntry>> {
     let q = query.trim();
     if q.is_empty() {
         return Ok(vec![]);
@@ -177,6 +181,22 @@ mod tests {
     }
 
     #[test]
+    fn parse_line_keeps_the_duration_582() {
+        let e = parse_line("yt", "abc123|Titre|Chaîne|213").unwrap();
+        let m = e.meta.expect("duration known");
+        assert_eq!(m.duration_secs, Some(213.0));
+        // title and artist stay empty: the played track keeps the display name
+        assert_eq!((m.title.as_str(), m.artist.as_str()), ("", ""));
+        assert_eq!(e.name, "Chaîne — Titre");
+        assert!(
+            parse_line("yt", "abc123|Titre|Chaîne|NA")
+                .unwrap()
+                .meta
+                .is_none()
+        );
+    }
+
+    #[test]
     fn parse_ligne_invalide() {
         assert!(parse_line("yt", "").is_none());
         assert!(parse_line("yt", "NA|x|y|z").is_none());
@@ -189,6 +209,15 @@ mod tests {
         let v = entries_from_ytdlp("yt", out);
         assert_eq!(v.len(), 2);
         assert_eq!(v[1].uri, "src://yt/video/id2");
+    }
+
+    #[test]
+    fn search_fails_without_ytdlp() {
+        assert!(search_sync("yt", "  ", false).unwrap().is_empty());
+        env_set("AURIS_YTDLP", "/chemin/inexistant/yt-dlp-xyz");
+        let res = search_sync("yt", "lofi", false);
+        env_remove("AURIS_YTDLP");
+        assert!(res.is_err());
     }
 
     #[test]
