@@ -7,9 +7,10 @@ import { TrackTable } from "../components/TrackTable";
 import { t } from "../i18n";
 import { archiveItemId } from "../sources";
 import { CATS, CAT_LABEL, catTotal, effectiveCat, filterFormat, sortBy, toTriple, totalOf, trackFormats, type SearchCat, type SortKey } from "../searchSort";
+import { saveSearch, takeSearch } from "../searchResume";
 import { cl } from "../text";
 import type { LibProps } from "./types";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 /// Page « Recherche » v2 (#477, façon Nova/1337x) : barre compacte (le titre est
 /// dans la topbar, plus de h1 redondant), chips de catégories avec compteurs,
@@ -31,14 +32,24 @@ export function SearchView({ sources, q0, nonce, playTrack, playAll, playUri, ac
   openArtist: (a: { id: string; name: string }) => void;
   openSource: (uri: string) => void;
 } & LibProps) {
-  const [q, setQ] = useState(q0);
-  const [src, setSrc] = useState("");
-  const [cat, setCat] = useState<SearchCat>("all");
-  const [sort, setSort] = useState<SortKey>("pertinence");
-  const [fmt, setFmt] = useState("all");
-  const [results, setResults] = useState<SearchResults | null>(null);
+  // #671: back from an item opened in the results, the search comes back as it was.
+  const [restored] = useState(takeSearch);
+  const [q, setQ] = useState(restored?.q ?? q0);
+  const [src, setSrc] = useState(restored?.src ?? "");
+  const [cat, setCat] = useState<SearchCat>(restored?.cat ?? "all");
+  const [sort, setSort] = useState<SortKey>(restored?.sort ?? "pertinence");
+  const [fmt, setFmt] = useState(restored?.fmt ?? "all");
+  const [results, setResults] = useState<SearchResults | null>(restored?.results ?? null);
   const [loading, setLoading] = useState(false);
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [expanded, setExpanded] = useState<Record<string, boolean>>(restored?.expanded ?? {});
+  const skipMountSearch = useRef(!!restored);
+  useEffect(() => {
+    if (restored) document.querySelector(".content")?.scrollTo(0, restored.scrollTop);
+  }, [restored]);
+  const openItem = (uri: string) => {
+    saveSearch({ q, src, cat, sort, fmt, results, expanded, scrollTop: document.querySelector(".content")?.scrollTop ?? 0 });
+    openSource(uri);
+  };
 
   const run = (query: string, source: string) => {
     if (!query.trim()) { setResults(null); return; }
@@ -54,6 +65,7 @@ export function SearchView({ sources, q0, nonce, playTrack, playAll, playUri, ac
   // Une recherche lancée depuis la topbar (nonce) arrive ici ; au montage,
   // une requête déjà saisie est relancée.
   useEffect(() => {
+    if (skipMountSearch.current) { skipMountSearch.current = false; return; }
     setQ(q0);
     run(q0, "");
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -221,7 +233,7 @@ export function SearchView({ sources, q0, nonce, playTrack, playAll, playUri, ac
               <h2>{t("Sources externes")} ({results.sources.total})</h2>
               <table className="tracks"><tbody>
                 {sortedSources.slice(0, expanded.sources ? undefined : CAP).map((e) => (
-                  <tr key={e.uri} className="link" onClick={() => e.is_audio ? playUri(e.uri, e.name) : openSource(e.uri)}>
+                  <tr key={e.uri} className="link" onClick={() => e.is_audio ? playUri(e.uri, e.name) : openItem(e.uri)}>
                     <td><Icon name={e.is_dir ? "folder" : "note"} size={16} /> {e.name}</td>
                     <td className="meta">{e.is_dir ? t("Dossier — ouvrir dans Parcourir") : t("Piste")}</td>
                     <td>{archiveItemId(e.uri) && (

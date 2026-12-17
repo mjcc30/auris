@@ -20,6 +20,7 @@ import { onAccentFor, shade } from "./text";
 import { textScaleFactor } from "./textscale";
 import { themeSettingsVars } from "./themeCatalog";
 import { type NpTab, type View } from "./views/types";
+import { useDisplayHash, useSearchReturn } from "./useNavHistory";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 
 // #177 : vues en chunks séparés (React.lazy) — le premier écran ne charge que
@@ -628,18 +629,8 @@ export default function App() {
     try { setDevices(await api.devices()); } catch { /* inchangé si erreur */ }
   }, []);
 
-  // Mode affichage plein écran « de loin » (#42) : #display dans l'URL à l'ouverture, Échap pour sortir.
-  const hashInit = useRef(false);
-  useEffect(() => {
-    const h = location.hash.replace(/^#\/?/, "");
-    if (!hashInit.current) {
-      hashInit.current = true;
-      if (h === "display") setView("display");
-      return;
-    }
-    if (view === "display" && h !== "display") history.replaceState(null, "", "#display");
-    else if (view !== "display" && h === "display") history.replaceState(null, "", location.pathname + location.search);
-  }, [view]);
+  useDisplayHash(view, setView);
+  const searchReturn = useSearchReturn(view, setView);
   // Raccourcis clavier (#176, façon Nova) : Échap quitte le mode Affichage ;
   // sinon Espace/←/→/↑/↓/M pilotent le lecteur (sauf si l'utilisateur tape dans un champ).
   useEffect(() => {
@@ -764,11 +755,11 @@ export default function App() {
               openSource={openSource} say={say} />
           )}
           {view === "browse" && <Browse sources={sources} src={browseSrc} upnpDevs={upnpDevs} health={health} onPickSource={(sid) => setBrowseSrc(sid)} playUri={playUri} act={act} say={say}
-            browseTarget={browseTarget} onBrowseTargetDone={() => setBrowseTarget(null)} />}
+            browseTarget={browseTarget} onBrowseTargetDone={() => setBrowseTarget(null)} onBack={searchReturn.fromSearch ? searchReturn.back : undefined} />}
           {view === "search" && <SearchView sources={sources} q0={searchQ} nonce={searchNonce} playTrack={playTrack} playAll={playAll} playUri={playUri} act={act} say={say}
             openAlbum={(a) => { setPendingAlbum(a); setPendingArtist(null); setView("library"); }}
             openArtist={(a) => { setPendingArtist(a); setPendingAlbum(null); setView("library"); }}
-            openSource={openSource} favs={favs} onToggleFav={toggleFav} />}
+            openSource={(u) => { openSource(u); searchReturn.opened(); }} favs={favs} onToggleFav={toggleFav} />}
           {view === "radios" && <Radios state={state} act={act} say={say} />}
           {view === "queue" && <Queue state={state} act={act} say={say} playAll={playAll} autoMix={autoMix} onToggleAutoMix={toggleAutoMix} flowActive={flow?.active ?? false} onStopFlow={stopFlow} onNavigate={(v) => setView(v)} />}
           {view === "playlists" && <Playlists act={act} say={say} playAll={playAll} playTrack={playTrack} />}
