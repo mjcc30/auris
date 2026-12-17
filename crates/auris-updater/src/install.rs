@@ -13,8 +13,21 @@ pub(crate) fn exe_path() -> Result<&'static std::path::Path> {
     if let Some(exe) = EXE.get() {
         return Ok(exe);
     }
-    let exe = std::env::current_exe().context("current_exe")?;
+    let exe = installed_path(std::env::current_exe().context("current_exe")?);
     Ok(EXE.get_or_init(|| exe))
+}
+
+/// Recovers an instance started from the `.old` backup (restarted by code that
+/// followed the rename): the installed binary is the sibling without `.old`,
+/// when it exists. Otherwise the path is kept (no better target).
+fn installed_path(exe: std::path::PathBuf) -> std::path::PathBuf {
+    if exe.extension().is_some_and(|e| e == "old") {
+        let installed = exe.with_extension("");
+        if installed.is_file() {
+            return installed;
+        }
+    }
+    exe
 }
 
 /// How to restart after an update: privileged helper (system install,
@@ -337,6 +350,67 @@ mod tests {
             .args([
                 "--exact",
                 "install::tests::two_installs_without_restart_keep_the_same_target",
+            ])
+            .env(CHILD, &root)
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success() && text.contains("1 passed"), "{text}");
+    }
+
+    #[test]
+    fn instance_started_from_backup_targets_the_installed_binary() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = dir.path().join("auris.old");
+        let installed = dir.path().join("auris");
+        std::fs::write(&old, b"old").unwrap();
+        // No installed sibling: nothing better, the path is kept.
+        assert_eq!(installed_path(old.clone()), old);
+        std::fs::write(&installed, b"new").unwrap();
+        assert_eq!(installed_path(old), installed);
+        assert_eq!(installed_path(installed.clone()), installed);
+    }
+
+    #[test]
+    fn a_failed_install_keeps_the_binary() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("auris");
+        std::fs::write(&exe, b"v1").unwrap();
+        let missing = dir.path().join("missing");
+        assert!(Updater::install_at(&exe, &missing, &missing).is_err());
+        assert_eq!(std::fs::read(&exe).unwrap(), b"v1");
+    }
+
+    /// An instance already restarted from `auris.old` (code that followed the
+    /// rename) must target `auris`: update, restart and cleanup keep working.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn instance_running_from_backup_recovers_to_installed_binary() {
+        const CHILD: &str = "AURIS_TEST_BACKUP_DIR";
+        if let Some(dir) = std::env::var_os(CHILD) {
+            let dir = std::path::PathBuf::from(dir);
+            let target = dir.join("auris");
+            assert_eq!(
+                std::fs::read_link("/proc/self/exe").unwrap(),
+                dir.join("auris.old")
+            );
+            assert_eq!(exe_path().unwrap(), target);
+            let new_exe = dir.join("new");
+            std::fs::write(&new_exe, "v3").unwrap();
+            Updater::install_binary(&new_exe, &new_exe).unwrap();
+            assert_eq!(std::fs::read_to_string(&target).unwrap(), "v3");
+            assert!(Updater::cleanup_old_binary());
+            assert!(target.exists());
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::copy(std::env::current_exe().unwrap(), root.join("auris.old")).unwrap();
+        std::fs::write(root.join("auris"), "v2").unwrap();
+        let out = std::process::Command::new(root.join("auris.old"))
+            .args([
+                "--exact",
+                "install::tests::instance_running_from_backup_recovers_to_installed_binary",
             ])
             .env(CHILD, &root)
             .output()
