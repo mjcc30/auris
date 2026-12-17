@@ -8,7 +8,9 @@ use crate::Updater;
 /// line of `auris-minisign.pub` (base64, starts with `RW`). The one place to
 /// paste it; see docs/en/PACKAGING.md. Empty = every nightly update is
 /// refused (fail closed), never installed unsigned.
-pub(crate) const NIGHTLY_MINISIGN_PUBLIC_KEY: &str = "";
+/// One line: nightly.yml extracts it with a single-line `sed`.
+#[rustfmt::skip]
+pub(crate) const NIGHTLY_MINISIGN_PUBLIC_KEY: &str = "RWQbBSmAgk1uqhH697FZqTOM5ripvbfH2H1howZ81z0MJiWRi2ZlUgze";
 
 impl Updater {
     /// Verifies `minisig` (contents of the `.minisig` asset, None when the
@@ -172,10 +174,9 @@ QtKMXWyYcwdpZAlPF7tE2ENJkRd1ujvKjlj1m9RtHTBnZPa5WKU5uWRs5GoP5M/VqE81QFuMKI5k/SfN
     }
 
     #[test]
-    fn embedded_nightly_key_is_empty_or_valid_530() {
-        // Catches a typo when the real key is pasted; empty means fail closed.
-        let k = NIGHTLY_MINISIGN_PUBLIC_KEY.trim();
-        assert!(k.is_empty() || minisign_verify::PublicKey::from_base64(k).is_ok());
+    fn embedded_nightly_key_is_valid_530() {
+        // The key is published: emptying it or a typo would refuse every nightly update.
+        minisign_verify::PublicKey::from_base64(NIGHTLY_MINISIGN_PUBLIC_KEY).unwrap();
     }
 
     #[test]

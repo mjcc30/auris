@@ -127,7 +127,9 @@ release dont l'updater embarque la nouvelle clé publique.
 
 ### Clé publique
 
-Pas encore publiée : la paire de clés n'a pas été générée.
+```
+RWQbBSmAgk1uqhH697FZqTOM5ripvbfH2H1howZ81z0MJiWRi2ZlUgze
+```
 
 Vérification manuelle d'une archive téléchargée :
 
