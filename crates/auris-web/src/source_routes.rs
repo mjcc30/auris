@@ -5,20 +5,28 @@ use axum::Json;
 use axum::extract::{Path, State};
 use serde::Deserialize;
 
-use auris_core::{AurisError, Source, SourceHealth};
+use auris_core::{AurisError, Source, SourceHealth, SourceKind};
 
+use crate::auth::{mask_opt_secret, mask_secret, normalize_opt_secret, normalize_secret};
 use crate::{ApiError, ApiResult, AppState, ToggleBody, offload_io};
 
 pub(crate) async fn get_sources(State(s): State<AppState>) -> Json<Vec<Source>> {
-    Json(s.sources.list())
+    Json(
+        s.sources
+            .list()
+            .into_iter()
+            .map(mask_source_secrets)
+            .collect(),
+    )
 }
 pub(crate) async fn post_source(
     State(s): State<AppState>,
     Json(src): Json<Source>,
 ) -> ApiResult<Json<Source>> {
+    let src = normalize_source_secrets_in(src, None);
     s.sources.add(src.clone())?;
     s.persist_sources();
-    Ok(Json(src))
+    Ok(Json(mask_source_secrets(src)))
 }
 pub(crate) async fn delete_source(
     State(s): State<AppState>,
@@ -147,6 +155,7 @@ pub(crate) async fn put_source(
         );
     }
     src.id = id.clone();
+    let src = normalize_source_secrets_in(src, s.sources.get(&id).as_ref());
     s.sources.update(src.clone())?;
     // the address/params changed: the previous health probe is stale (#314)
     s.health.forget(&id);
@@ -158,7 +167,7 @@ pub(crate) async fn put_source(
         let h = sources.probe(&id).await;
         health.record(h);
     });
-    Ok(Json(src))
+    Ok(Json(mask_source_secrets(src)))
 }
 pub(crate) async fn patch_source(
     State(s): State<AppState>,
@@ -170,9 +179,155 @@ pub(crate) async fn patch_source(
     Ok(Json(serde_json::json!({ "id": id, "enabled": b.enabled })))
 }
 
+/// Masks every secret field of a source exposed over HTTP (#739).
+pub(crate) fn mask_source_secrets(mut src: Source) -> Source {
+    match &mut src.kind {
+        SourceKind::Smb { password, .. } => mask_secret(password),
+        SourceKind::Qobuz {
+            password,
+            app_secret,
+            ..
+        } => {
+            mask_secret(password);
+            mask_opt_secret(app_secret);
+        }
+        SourceKind::Tidal {
+            token, session_id, ..
+        } => {
+            mask_opt_secret(token);
+            mask_opt_secret(session_id);
+        }
+        _ => {}
+    }
+    src
+}
+
+/// Applies the mask/"unchanged" rule of the settings to an edited source
+/// (#739). Without a stored source of the same kind, the mask means "empty".
+pub(crate) fn normalize_source_secrets_in(mut new: Source, old: Option<&Source>) -> Source {
+    let old = old.map(|o| &o.kind);
+    match &mut new.kind {
+        SourceKind::Smb { password, .. } => {
+            let old_pw = match old {
+                Some(SourceKind::Smb { password, .. }) => password.as_str(),
+                _ => "",
+            };
+            normalize_secret(password, old_pw);
+        }
+        SourceKind::Qobuz {
+            password,
+            app_secret,
+            ..
+        } => {
+            let (old_pw, old_secret) = match old {
+                Some(SourceKind::Qobuz {
+                    password,
+                    app_secret,
+                    ..
+                }) => (password.as_str(), app_secret.clone()),
+                _ => ("", None),
+            };
+            normalize_secret(password, old_pw);
+            normalize_opt_secret(app_secret, &old_secret);
+        }
+        SourceKind::Tidal {
+            token, session_id, ..
+        } => {
+            let (old_token, old_sid) = match old {
+                Some(SourceKind::Tidal {
+                    token, session_id, ..
+                }) => (token.clone(), session_id.clone()),
+                _ => (None, None),
+            };
+            normalize_opt_secret(token, &old_token);
+            normalize_opt_secret(session_id, &old_sid);
+        }
+        _ => {}
+    }
+    new
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::auth::TOKEN_MASK;
+
+    fn source(v: serde_json::Value) -> Source {
+        serde_json::from_value(v).unwrap()
+    }
+
+    fn smb(password: &str) -> Source {
+        source(
+            serde_json::json!({"id": "nas", "name": "NAS", "enabled": true, "kind": "smb",
+            "host": "h", "share": "s", "user": "u", "password": password, "base_path": ""}),
+        )
+    }
+
+    #[test]
+    fn source_secrets_are_masked_739() {
+        let out = serde_json::to_value(mask_source_secrets(smb("pw"))).unwrap();
+        assert_eq!(out["password"], TOKEN_MASK);
+        assert_eq!(out["user"], "u");
+        let out = serde_json::to_value(mask_source_secrets(smb(""))).unwrap();
+        assert_eq!(out["password"], "", "an empty secret stays empty");
+
+        let q = source(
+            serde_json::json!({"id": "q", "name": "Q", "enabled": true, "kind": "qobuz",
+            "user": "u", "password": "pw", "quality": "hires", "app_id": "1", "app_secret": "as"}),
+        );
+        let out = serde_json::to_value(mask_source_secrets(q)).unwrap();
+        assert_eq!(
+            (&out["password"], &out["app_secret"]),
+            (&TOKEN_MASK.into(), &TOKEN_MASK.into())
+        );
+        assert_eq!(out["app_id"], "1");
+
+        let t = source(
+            serde_json::json!({"id": "t", "name": "T", "enabled": true, "kind": "tidal",
+            "quality": "hires", "token": "tok", "session_id": "sid"}),
+        );
+        let out = serde_json::to_value(mask_source_secrets(t)).unwrap();
+        assert_eq!(
+            (&out["token"], &out["session_id"]),
+            (&TOKEN_MASK.into(), &TOKEN_MASK.into())
+        );
+    }
+
+    #[test]
+    fn edited_source_keeps_masked_secrets_739() {
+        let old = smb("pw");
+        let pw = |s: Source| serde_json::to_value(s).unwrap()["password"].clone();
+        assert_eq!(
+            pw(normalize_source_secrets_in(smb(TOKEN_MASK), Some(&old))),
+            "pw"
+        );
+        assert_eq!(pw(normalize_source_secrets_in(smb(""), Some(&old))), "");
+        assert_eq!(
+            pw(normalize_source_secrets_in(smb("new"), Some(&old))),
+            "new"
+        );
+        // no stored source, or another kind: the mask is never stored as a password
+        assert_eq!(pw(normalize_source_secrets_in(smb(TOKEN_MASK), None)), "");
+        let local = source(
+            serde_json::json!({"id": "nas", "name": "NAS", "enabled": true,
+            "kind": "local", "path": "/m"}),
+        );
+        assert_eq!(
+            pw(normalize_source_secrets_in(smb(TOKEN_MASK), Some(&local))),
+            ""
+        );
+
+        let t = |token: &str| {
+            source(serde_json::json!({"id": "t", "name": "T", "enabled": true,
+            "kind": "tidal", "quality": "hires", "token": token}))
+        };
+        let tok = |s: Source| serde_json::to_value(s).unwrap()["token"].clone();
+        assert_eq!(
+            tok(normalize_source_secrets_in(t(TOKEN_MASK), Some(&t("tok")))),
+            "tok"
+        );
+        assert!(tok(normalize_source_secrets_in(t(""), Some(&t("tok")))).is_null());
+    }
 
     #[test]
     fn move_body_to_optionnel_464() {
