@@ -12,12 +12,15 @@ pub(crate) const NIGHTLY_MINISIGN_PUBLIC_KEY: &str = "";
 
 impl Updater {
     /// Verifies `minisig` (contents of the `.minisig` asset, None when the
-    /// release has none) over `bytes` with the base64 minisign `public_key`.
-    /// Every failure refuses the update: no sha256 fallback (#530). Pure.
+    /// release has none) over `bytes` with the base64 minisign `public_key`,
+    /// and that its trusted `file:` field names `file_name` (so the signed
+    /// archive of another target is refused). Every failure refuses the
+    /// update: no sha256 fallback (#530). Pure.
     pub(crate) fn verify_minisign(
         bytes: &[u8],
         minisig: Option<&str>,
         public_key: &str,
+        file_name: &str,
     ) -> Result<()> {
         let public_key = public_key.trim();
         anyhow::ensure!(
@@ -31,7 +34,18 @@ impl Updater {
             minisign_verify::Signature::decode(minisig).context("signature minisign illisible")?;
         // allow_legacy = false: minisign >= 0.10 signs prehashed by default.
         pk.verify(bytes, &sig, false)
-            .context("signature minisign invalide : mise à jour refusée")
+            .context("signature minisign invalide : mise à jour refusée")?;
+        // Read only after verify: the global signature covers the trusted comment.
+        let signed_file = sig
+            .trusted_comment()
+            .split('\t')
+            .find_map(|f| f.strip_prefix("file:"));
+        anyhow::ensure!(
+            signed_file == Some(file_name),
+            "signature minisign d'un autre fichier ({}) : mise à jour refusée",
+            signed_file.unwrap_or("?")
+        );
+        Ok(())
     }
 
     /// sha256 attendu pour `asset_name` dans un fichier `checksums-<target>.txt`
@@ -95,13 +109,27 @@ QtKMXWyYcwdpZAlPF7tE2ENJkRd1ujvKjlj1m9RtHTBnZPa5WKU5uWRs5GoP5M/VqE81QFuMKI5k/SfN
     fn minisign_err(bytes: &[u8], sig: Option<&str>, pk: &str) -> String {
         format!(
             "{:#}",
-            Updater::verify_minisign(bytes, sig, pk).expect_err("must be refused")
+            Updater::verify_minisign(bytes, sig, pk, "test").expect_err("must be refused")
         )
     }
 
     #[test]
     fn minisign_valid_signature_is_accepted_530() {
-        Updater::verify_minisign(b"test", Some(DOC_SIG), DOC_PK).expect("valid signature");
+        Updater::verify_minisign(b"test", Some(DOC_SIG), DOC_PK, "test").expect("valid signature");
+    }
+
+    #[test]
+    fn minisign_signature_of_another_file_is_refused_530() {
+        // A valid signature binds its trusted `file:` name: the archive of
+        // another target, signed by the same key, must not be installed.
+        let e = Updater::verify_minisign(
+            b"test",
+            Some(DOC_SIG),
+            DOC_PK,
+            "auris-x86_64-unknown-linux-gnu.tar.gz",
+        )
+        .expect_err("must be refused");
+        assert!(format!("{e:#}").contains("autre fichier"), "{e:#}");
     }
 
     #[test]

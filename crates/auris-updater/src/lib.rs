@@ -294,8 +294,8 @@ impl Updater {
         self.install_release(&rel, &tag, self.release_page_url(), None)
     }
 
-    /// Canal nightly : installe l'asset de la release `nightly` (#425), signé
-    /// minisign (#530).
+    /// Nightly channel: installs the asset of the rolling nightly release (#425),
+    /// minisign-signed (#530).
     fn update_nightly(&self) -> Result<UpdateInfo> {
         let rel = self.fetch_release("nightly")?;
         let label = Self::nightly_label(&rel);
@@ -361,7 +361,7 @@ impl Updater {
                 Some(url) => Some(get_text(&url, "de la signature minisign")?),
                 None => None,
             };
-            Self::verify_minisign(&bytes, sig.as_deref(), key)?;
+            Self::verify_minisign(&bytes, sig.as_deref(), key, &asset_name)?;
         }
         let checksums = get_text(&checksums_url, "des checksums")?;
         let expected = Self::checksum_for(&checksums, &asset_name).with_context(|| {
