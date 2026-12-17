@@ -228,7 +228,7 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
   return (
     <div>
       <div className="toolbar">
-        {goBack && <button className="btn ghost sm" onClick={goBack}><Icon name="back" size={16} /> {t("Retour")}</button>}
+        {goBack && <button className="icon-btn" aria-label={t("Retour")} title={t("Retour")} onClick={goBack}><Icon name="back" size={18} /></button>}
         <div className="crumb">
           {/* #317 : le fil d'Ariane reflète l'arborescence réelle de la source :
               🏠 Toutes les sources › <source> › dossier › … (plus de ←/🏠 au milieu). */}
