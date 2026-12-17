@@ -332,9 +332,9 @@ async fn validate_qobuz_token(
 /// Tidal (#540): paste the Bearer `access_token` (and optionally the
 /// `refresh_token`) of a tidal.com session — devtools -> Network -> header
 /// `Authorization: Bearer …` of an api.tidal.com call. Validated against
-/// `GET {api_base}/sessions` (the v1 API has no `/users/me`), then the display
-/// name is read from `GET {api_base}/users/{userId}`. The refresh token is kept only when the source
-/// has a client_id, otherwise auto-renewal could not run (#290).
+/// `GET {api_base}/sessions` (the v1 API has no `/users/me`); no display name
+/// is returned. The refresh token is kept only when the source has a
+/// client_id, otherwise auto-renewal could not run (#290).
 async fn validate_tidal_token(
     body: &TokenBody,
     api_base: Option<String>,
@@ -362,41 +362,11 @@ async fn validate_tidal_token(
         .await
         .map_err(|e| AurisError::other(format!("oauth/token: validation Tidal: {e}")))?;
     let status = resp.status();
-    let body_json: serde_json::Value = resp
-        .json()
-        .await
-        .map_err(|e| AurisError::other(format!("oauth/token: réponse Tidal illisible: {e}")))?;
     if !status.is_success() {
         return Err(AurisError::other(format!(
             "oauth/token: token refusé par Tidal (HTTP {status}) — reconnectez-vous sur tidal.com et copiez un nouveau token"
         )).into());
     }
-    let user_id = body_json.get("userId").and_then(|i| i.as_u64());
-    let country = body_json
-        .get("countryCode")
-        .and_then(|c| c.as_str())
-        .unwrap_or("US");
-    // Display name only: the session above already proved the token valid.
-    let profile = match user_id {
-        Some(uid) => match client
-            .get(format!("{base}/users/{uid}"))
-            .query(&[("countryCode", country)])
-            .bearer_auth(&access)
-            .send()
-            .await
-        {
-            Ok(r) => r.json::<serde_json::Value>().await.ok(),
-            Err(_) => None,
-        },
-        None => None,
-    };
-    let user = profile
-        .and_then(|p| {
-            ["username", "email", "nickname"]
-                .iter()
-                .find_map(|k| p.get(k).and_then(|v| v.as_str()).map(|s| s.to_string()))
-        })
-        .or_else(|| user_id.map(|n| n.to_string()));
 
     let session = flow::OAuthTokens {
         access_token: access,
@@ -409,7 +379,7 @@ async fn validate_tidal_token(
         qobuz_app_id: None,
         qobuz_app_secret: None,
     };
-    Ok((session, user))
+    Ok((session, None))
 }
 
 /// Status payload of `GET /api/sources/{id}/oauth/status` (#290): `expired`
