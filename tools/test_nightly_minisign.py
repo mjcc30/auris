@@ -30,6 +30,14 @@ class NightlyMinisignTest(unittest.TestCase):
         self.assertGreater(sign, 0, "no minisign signing step")
         self.assertLess(sign, publish, "archives must be signed before the release step")
         self.assertIn("minisign -V -P", self.text, "signature not checked against the embedded key")
+        # The updater compares the trusted `file:` field with the asset name.
+        self.assertIn('-t "file:${f##*/}"', self.text, "trusted comment must name the archive")
+
+    def test_minisign_installed_without_secrets(self):
+        install = self.text.find("apt-get install -y minisign")
+        sign_step = self.text.find("MINISIGN_SECRET_KEY: ${{ secrets.")
+        self.assertGreater(install, 0)
+        self.assertLess(install, sign_step, "minisign must be installed in a step without secrets")
 
     def test_key_comes_from_secret_and_is_removed(self):
         self.assertIn("${{ secrets.MINISIGN_SECRET_KEY }}", self.text)
