@@ -35,6 +35,7 @@ kanban ticket with acceptance criteria (see [USER_STORIES.md](USER_STORIES.md)).
 ## Must have — v0.3.0 (audiophile audio)
 
 - [x] DSD64/128/256: DSF/DFF playback → 24-bit DoP to the DAC (up to DSD256) (#6)
+- [x] DSD → PCM conversion (DSD64 to DSD512 → 88.2 kHz, low-pass at 28 kHz) for `dsd_mode = pcm` and for the outputs that cannot carry DoP (browser, Cast) (#753)
 - [x] Gapless + adjustable crossfade between tracks (#37)
 - [x] Reliable position/duration, precise seek (coarse + instant ffmpeg seek fallback #54)
 - [x] Quality badge (PCM xx bit/xx kHz, DSDxx) in the UI + DoP banner (#59)

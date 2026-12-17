@@ -18,7 +18,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use md5::{Digest, Md5};
 use serde::{Deserialize, Serialize};
 
-use crate::AppState;
+use crate::{AppState, json_store};
 
 mod beacon;
 mod handlers;
@@ -100,7 +100,8 @@ pub struct MultiroomState {
 pub struct MultiroomHub {
     pub self_id: String,
     pub peers: Mutex<HashMap<String, (PeerInfo, Instant)>>,
-    groups_path: PathBuf,
+    /// None when the file could not be read: it is then never written.
+    groups_path: Option<PathBuf>,
     groups: Mutex<Vec<Group>>,
     /// Measured clock offsets (#94), refreshed by the beacon.
     pub clocks: Mutex<HashMap<String, PeerClock>>,
@@ -108,8 +109,11 @@ pub struct MultiroomHub {
 
 impl MultiroomHub {
     pub fn new(data_dir: PathBuf, self_id: String) -> Self {
-        let groups_path = data_dir.join("multiroom.json");
-        let groups = load_groups(&groups_path).unwrap_or_default();
+        let path = data_dir.join("multiroom.json");
+        let (groups, groups_path) = match json_store::load(&path) {
+            Ok(groups) => (groups, Some(path)),
+            Err(_) => (Vec::new(), None),
+        };
         MultiroomHub {
             self_id,
             peers: Mutex::new(HashMap::new()),
@@ -190,8 +194,14 @@ impl MultiroomHub {
     }
 
     fn save_groups(&self) {
-        let g = self.groups.lock().unwrap().clone();
-        let _ = save_groups(&self.groups_path, &g);
+        let Some(path) = &self.groups_path else {
+            return;
+        };
+        // held while writing: an older list must not land last
+        let groups = self.groups.lock().unwrap();
+        if let Err(e) = json_store::save(path, &*groups) {
+            tracing::error!("multiroom: groupes non enregistrés: {e}");
+        }
     }
 
     pub fn create_group(&self, name: &str) -> Group {
@@ -234,18 +244,6 @@ impl MultiroomHub {
     }
 }
 
-// ---------- persistence ----------
-
-fn load_groups(path: &PathBuf) -> Option<Vec<Group>> {
-    let txt = std::fs::read_to_string(path).ok()?;
-    serde_json::from_str(&txt).ok()
-}
-
-fn save_groups(path: &PathBuf, groups: &[Group]) -> std::io::Result<()> {
-    let txt = serde_json::to_string_pretty(groups).unwrap_or_else(|_| "[]".into());
-    std::fs::write(path, txt)
-}
-
 /// stable id: md5 of the name + timestamp, formatted UUID-like.
 pub fn new_id(prefix: &str, seed: &str) -> String {
     let nanos = SystemTime::now()
@@ -278,7 +276,9 @@ pub fn peer_id(data_dir: &std::path::Path) -> String {
         .or_else(|_| std::env::var("HOSTNAME"))
         .unwrap_or_else(|_| "auris".into());
     let id = new_id("peer", &format!("{host}|{}", data_dir.display()));
-    let _ = std::fs::write(&f, &id);
+    if let Err(e) = auris_core::write_atomic(&f, id.as_bytes()) {
+        tracing::warn!("multiroom: {} non enregistré: {e}", f.display());
+    }
     id
 }
 

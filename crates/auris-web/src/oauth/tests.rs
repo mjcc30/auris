@@ -165,17 +165,30 @@ fn status_json_shape() {
 // flow and free its port instead of failing on a busy port.
 #[tokio::test]
 async fn cancel_stops_pending_flow_and_frees_its_port() {
+    // The flow's listener is freed when its task drops it. Checked with a drop
+    // witness, not by binding the port again: a parallel test may get that
+    // port from the OS in between (#761).
+    struct Dropped(std::sync::Arc<std::sync::atomic::AtomicBool>);
+    impl Drop for Dropped {
+        fn drop(&mut self) {
+            self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
+    let freed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let witness = Dropped(freed.clone());
     let task = tokio::spawn(async move {
-        let _held = listener;
+        let _held = (listener, witness);
         std::future::pending::<()>().await;
     });
     let hub = OAuthHub::new();
     hub.pending.lock().unwrap().insert("t1".into(), task);
     hub.cancel("t1").await;
     assert!(hub.pending.lock().unwrap().is_empty());
-    assert!(tokio::net::TcpListener::bind(addr).await.is_ok());
+    assert!(
+        freed.load(std::sync::atomic::Ordering::SeqCst),
+        "the flow's listener is still held"
+    );
     hub.cancel("t1").await; // no flow: no-op
 }
 

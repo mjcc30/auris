@@ -1,5 +1,11 @@
 # HANDOFF.md — recovery after session loss
 
+## 2026-12-17 (v53) — #600 les JSON corrompus ne sont plus écrasés
+
+- Cause mesurée (release isolée, Windows) : un `radios.json`, `podcasts.json`, `multiroom.json` ou `downloads.json` invalide était lu comme une liste vide puis réécrit (`downloads.json` dès le démarrage), sans aucun log.
+- Correctif : `auris-web/src/json_store.rs` (un seul helper) écrit avec `write_atomic`, renomme un fichier invalide en `.corrupt` (puis `.corrupt.1`…), et un fichier illisible n'est jamais écrit. Après : les quatre originaux sont conservés, un `WARN` chacun. `radios.rs` et `podcasts.rs` découpés en sous-modules.
+- Limites : rien dans l'UI ne signale la mise de côté (log seulement) ; `source_health.json` et les autres fichiers hors issue ne sont pas concernés ; charger-modifier-sauver des radios/podcasts reste sans verrou.
+
 ## 2026-12-17 (v52) — #744 secrets des sources masqués, #749 liens Spotify (étape 1 de #582), plan Spotify
 
 - **#744 mergée (#739)** : `GET/POST/PUT /api/sources` renvoyaient les mots de passe et jetons des sources (SMB, Qobuz, Tidal) en clair, et l'édition d'une source sans retaper le mot de passe l'effaçait. Même règle que #97/#590 : `********` en sortie, `********` en entrée garde le secret stocké, vide le supprime. Handlers déplacés de `lib.rs` vers `crates/auris-web/src/source_routes.rs` ; `Sources.tsx` découpé (`SourceModal.tsx`, `keepEditedFields` dans `ui/src/sources.ts`).
