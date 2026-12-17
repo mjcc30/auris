@@ -124,6 +124,14 @@ fn streams_while_caching_then_reuses_completed_entry() {
     assert_eq!(cached_body, body);
     assert_eq!(cache.info().unwrap().files, 1);
     drop(cached);
+    // The download thread writes `.complete` before it releases the entry,
+    // and clear() skips active entries: wait for the release first.
+    let audio = entry_path(&cache, "archive://item/track", "audio");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while cache.is_active(&audio) {
+        assert!(Instant::now() < deadline, "entry never released");
+        std::thread::sleep(Duration::from_millis(10));
+    }
     cache.clear().unwrap();
     assert_eq!(cache.info().unwrap().bytes, 0);
     let _ = fs::remove_dir_all(dir);
@@ -145,6 +153,14 @@ fn evicts_least_recently_used_entries_over_quota() {
         let mut data = Vec::new();
         reader.read_to_end(&mut data).unwrap();
         assert_eq!(data.len(), 8);
+        // Until the download thread releases the entry, the quota check of
+        // the drop below would skip it; wait for the reader's mark alone.
+        let audio = entry_path(&cache, key, "audio");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while cache.active.lock().unwrap().get(&audio).copied() > Some(1) {
+            assert!(Instant::now() < deadline, "download thread never finished");
+            std::thread::sleep(Duration::from_millis(10));
+        }
         drop(reader);
         std::thread::sleep(Duration::from_millis(10));
     }

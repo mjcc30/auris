@@ -22,10 +22,10 @@ use tokio::net::TcpListener;
 /// Error for a Tidal source without `client_id` (#516): the OAuth flow needs
 /// the developer-portal app id, entered per source like Jamendo's — no
 /// hardcoded default anymore. The app must register the loopback redirect
-/// (`http://127.0.0.1:<port>/callback`), otherwise Tidal answers error 1005 (#512).
+/// (`http://127.0.0.1:9095/callback`), otherwise Tidal answers error 1005 (#512).
 pub fn missing_client_id() -> AurisError {
     AurisError::other(
-        "Tidal: client_id manquant — créez une app sur developer.tidal.com, enregistrez-y          la redirect_uri loopback (http://127.0.0.1:<port>/callback), puis renseignez son          client_id dans le formulaire d'ajout de source ou `client_id = \"…\"`          (kind = \"tidal\") dans config.toml",
+        "Tidal: client_id manquant — créez une app sur developer.tidal.com, enregistrez-y          la redirect_uri loopback (http://127.0.0.1:9095/callback), puis renseignez son          client_id dans le formulaire d'ajout de source ou `client_id = \"…\"`          (kind = \"tidal\") dans config.toml",
     )
 }
 /// Default Tidal authorization server base.
@@ -34,8 +34,12 @@ pub const DEFAULT_TIDAL_AUTH_BASE: &str = "https://login.tidal.com";
 /// auth.tidal.com answers plain JSON; login.tidal.com/api/... is behind the
 /// DataDome captcha wall for server-side POSTs — #512.
 pub const DEFAULT_TIDAL_TOKEN_URL: &str = "https://auth.tidal.com/v1/oauth2/token";
-/// Default requested Tidal scopes (read user/library, write, subscription).
-pub const DEFAULT_TIDAL_SCOPE: &str = "r_usr w_usr w_sub";
+/// Default requested Tidal scopes (read and write user/library). No `w_sub`:
+/// it is not a scope of Tidal's published API (tidal-api-oas.json).
+pub const DEFAULT_TIDAL_SCOPE: &str = "r_usr w_usr";
+/// Default port of the loopback redirect: Tidal only redirects to the exact
+/// URI registered on the app, so it cannot change between attempts.
+pub const DEFAULT_TIDAL_OAUTH_PORT: u16 = 9095;
 /// Default host advertised in the OAuth redirect_uri. Loopback, not the LAN
 /// IP: Tidal only honors redirect URIs registered on the developer-portal app
 /// (127.0.0.1 / localhost), anything else fails with error 1005 — #512.
@@ -275,10 +279,10 @@ pub struct Loopback {
 }
 
 impl Loopback {
-    /// Binds `preferred_port` on `listen` when free (so the redirect URI can
-    /// match a fixed redirect URI registered on the provider app, #512),
-    /// otherwise falls back to an ephemeral port, and advertises `host` in the
-    /// redirect URI. Production listens on every interface (LAN browser,
+    /// Binds `preferred_port` on `listen` (so the redirect URI matches the
+    /// one registered on the provider app, #512) and fails when it is busy:
+    /// another port could never match. `None` binds an ephemeral port.
+    /// Advertises `host` in the redirect URI. Production listens on every interface (LAN browser,
     /// published Docker port); tests pass 127.0.0.1 so the Windows firewall
     /// does not prompt for each test binary (#706).
     pub async fn bind_on_port(
@@ -286,13 +290,7 @@ impl Loopback {
         host: &str,
         preferred_port: Option<u16>,
     ) -> std::io::Result<Self> {
-        let listener = match preferred_port {
-            Some(port) => match TcpListener::bind((listen, port)).await {
-                Ok(l) => l,
-                Err(_) => TcpListener::bind((listen, 0)).await?,
-            },
-            None => TcpListener::bind((listen, 0)).await?,
-        };
+        let listener = TcpListener::bind((listen, preferred_port.unwrap_or(0))).await?;
         let port = listener.local_addr()?.port();
         Ok(Loopback {
             port,

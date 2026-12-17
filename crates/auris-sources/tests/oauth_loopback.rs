@@ -71,8 +71,8 @@ async fn callback_rejects_state_mismatch() {
 }
 
 // #512 — Tidal only accepts redirect URIs registered on the developer-portal
-// app (loopback 127.0.0.1/localhost, fixed port), so the listener must be
-// able to bind a preferred port and fall back to an ephemeral one.
+// app (loopback 127.0.0.1/localhost, fixed port), so the listener binds the
+// preferred port or fails: another port could never match the registration.
 #[tokio::test]
 async fn bind_on_port_uses_preferred_port_when_free() {
     let tmp = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -89,16 +89,13 @@ async fn bind_on_port_uses_preferred_port_when_free() {
 }
 
 #[tokio::test]
-async fn bind_on_port_falls_back_to_ephemeral_when_busy() {
+async fn bind_on_port_fails_when_preferred_port_busy() {
     let blocker = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = blocker.local_addr().unwrap().port();
-    let lb = Loopback::bind_on_port(LOCAL, "localhost", Some(port))
-        .await
-        .unwrap();
-    assert_ne!(lb.port, port);
-    assert_eq!(
-        lb.redirect_uri,
-        format!("http://localhost:{}{CALLBACK_PATH}", lb.port)
+    assert!(
+        Loopback::bind_on_port(LOCAL, "localhost", Some(port))
+            .await
+            .is_err()
     );
 }
 
