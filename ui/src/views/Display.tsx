@@ -1,7 +1,8 @@
 import { Icon } from "../Icon";
 import { api, fmtTime, type PlayerState, type SignalPath } from "../api";
 import { t } from "../i18n";
-import { fmtFormat, fmtPcmKbps, liveOverride } from "../player";
+import { fmtFormat, fmtPcmKbps, liveOverride, trackCover } from "../player";
+import { SmartImg } from "../components/SmartImg";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 /// Mode affichage plein écran « de loin » pour écran HDMI (#42) :
@@ -27,17 +28,18 @@ export function DisplayView({ state, act, onExit }: { state: PlayerState | null;
   const pos = state?.position_secs ?? 0;
   const dur = state?.duration_secs ?? cur?.duration_secs ?? 0;
   const vol = state?.volume ?? 0;
+  const cover = cur ? trackCover(cur) : null;
 
   return (
     <div className={`display${cursorOn ? "" : " nocursor"}`} onMouseMove={poke} onTouchStart={poke}>
-      {cur?.has_cover && (
+      {cover && (
         <>
-          <div className="display-glow" style={{ backgroundImage: `url("${api.coverUrl(cur.id)}")` }} aria-hidden="true" />
+          <div className="display-glow" style={{ backgroundImage: `url("${cover}")` }} aria-hidden="true" />
           <div className="display-veil" aria-hidden="true" />
         </>
       )}
       <div className="display-cover">
-        {cur?.has_cover ? <img src={api.coverUrl(cur.id)} alt="" /> : <Icon name={live ? "radio" : "note"} size={160} />}
+        <SmartImg local={cover} icon={live ? "radio" : "note"} size={160} />
       </div>
       <div className="display-info">
         <div className="display-clock">{now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</div>

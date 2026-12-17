@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { api, fmtTime, type AlarmsInfo, type AudioDevice, type CastDevice, type CastStatus, type PlayerState, type RecordStatus } from "../api";
 import { Icon } from "../Icon";
 import { t } from "../i18n";
-import { fmtFormat, liveOverride, nextRepeatMode } from "../player";
+import { fmtFormat, liveOverride, nextRepeatMode, trackCover } from "../player";
+import { SmartImg } from "./SmartImg";
 
 /** Label of an output device in the player-bar selector: default star, DoP, Bluetooth (#34). */
 export function deviceOptionLabel(d: AudioDevice): string {
@@ -85,7 +86,7 @@ export function PlayerBar({ state, devices, act, say, alarms, refreshDevices, np
     <footer className="player">
       <div className="now">
         {cur ? (<><div className={`cover ${npOpen ? "active" : ""}`} role="button" tabIndex={0} aria-label={npOpen ? t("Fermer le panneau lecture en cours") : t("Pochette / Infos / Paroles de la lecture en cours")} title={npOpen ? t("Fermer le panneau lecture en cours") : t("Pochette / Infos / Paroles de la lecture en cours")} onClick={onToggleNp} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onToggleNp(); } }}>
-{cur.has_cover ? <img src={api.coverUrl(cur.id)} alt="" /> : <Icon name={live ? "radio" : "note"} size={22} />}</div>
+<SmartImg local={trackCover(cur)} icon={live ? "radio" : "note"} size={22} /></div>
           <div className="meta"><div className="title" aria-live="polite">{cur.title}</div><div className="artist">{liveOverride(live, state?.stream_title, cur.artist)}</div></div></>) : <div className="meta"><div className="title">{t("Aucune lecture")}</div></div>}
       </div>
       <div className="center">

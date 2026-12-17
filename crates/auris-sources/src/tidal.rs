@@ -393,6 +393,7 @@ fn dir(src_id: &str, rel: &str, name: &str) -> BrowseEntry {
         size: None,
         format: None,
         is_audio: false,
+        meta: None,
     }
 }
 
@@ -425,6 +426,7 @@ fn track_entry(src_id: &str, t: &Value) -> Option<BrowseEntry> {
         size: None,
         format: Some(format_for_quality(&quality)),
         is_audio: true,
+        meta: None,
     })
 }
 
@@ -449,6 +451,7 @@ fn album_dir(src_id: &str, album: &Value) -> BrowseEntry {
         size: None,
         format: None,
         is_audio: false,
+        meta: None,
     }
 }
 
@@ -464,6 +467,7 @@ fn artist_dir(src_id: &str, artist: &Value) -> BrowseEntry {
         size: None,
         format: None,
         is_audio: false,
+        meta: None,
     }
 }
 
@@ -566,6 +570,7 @@ fn item_entry(src_id: &str, it: &Value) -> Option<BrowseEntry> {
                 size: None,
                 format: None,
                 is_audio: false,
+                meta: None,
             })
         }
         _ => {
@@ -682,6 +687,7 @@ fn mix_entries(src_id: &str, body: &Value) -> Vec<BrowseEntry> {
                 size: None,
                 format: None,
                 is_audio: false,
+                meta: None,
             })
         })
         .collect()
@@ -859,6 +865,7 @@ fn list_sync(client: &TidalClient, src_id: &str, rel_path: &str) -> Result<Vec<B
                         size: None,
                         format: None,
                         is_audio: false,
+                        meta: None,
                     })
                 })
                 .collect())

@@ -222,6 +222,23 @@ const SCENARIOS = {
     await page.locator(".more-item", { hasText: "Lire sur" }).click();
     await page.locator(".output-menu").waitFor();
   },
+  // #714 — Qobuz track playing: Infos tab of the now-playing panel (source
+  // name + external link, source cover in the player bar). Main has neither.
+  714: async (page) => {
+    await post("/api/__test/reset");
+    await post("/api/__test/mock-sources", { sources: [{ id: "mock-qobuz", name: "Qobuz", enabled: true, kind: "qobuz" }], health: {} });
+    await post("/api/player/play", { queue: [{
+      id: "q77", title: "Aerials", artist: "System of a Down", album: "Toxicity", album_artist: "System of a Down",
+      duration_secs: 235, track_number: 14, disc_number: null, year: null, genre: null,
+      uri: "src://mock-qobuz/track/77", source_id: "mock-qobuz", format: { kind: "pcm", sample_rate: 96000, bits: 24, channels: 2 },
+      size_bytes: null, has_cover: false, external_url: "https://open.qobuz.com/track/77",
+    }], index: 0 });
+    await page.goto(BASE + "/", { waitUntil: "networkidle" });
+    await page.locator("footer.player .cover[role='button']").click();
+    await page.locator(".np-tab", { hasText: "Infos" }).click();
+    await page.locator(".np-infos").getByText("Cette piste").waitFor();
+    await page.waitForTimeout(400);
+  },
 };
 
 // Fresh mock state with the given sources, on the home page.

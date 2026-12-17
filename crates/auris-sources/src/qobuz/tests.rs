@@ -28,8 +28,9 @@ fn parse_album_tracks() {
     let album = json!({
         "id": 999,
         "title": "Kind of Blue",
-        "maximum_sampling_rate": 192000.0,
+        "maximum_sampling_rate": 192.0,
         "maximum_bit_depth": 24.0,
+        "artist": {"name": "Miles Davis"},
         "tracks": {"items": [
             {"id": 1, "title": "So What", "track_number": 1, "duration": 545.0,
              "artist": {"name": "Miles Davis"}},
@@ -51,6 +52,35 @@ fn parse_album_tracks() {
         }
         _ => panic!("attendu PCM"),
     }
+    // #714: tags kept for the player, the album comes from the parent
+    let m = tracks[1].meta.clone().unwrap();
+    assert_eq!(m.title, "Freddie Freeloader");
+    assert_eq!(m.artist, "Miles Davis");
+    assert_eq!(m.album, "Kind of Blue");
+    assert_eq!(m.track_number, Some(2));
+    assert_eq!(m.duration_secs, Some(592.0));
+    assert_eq!(
+        m.external_url.as_deref(),
+        Some("https://open.qobuz.com/track/2")
+    );
+}
+
+#[test]
+fn rate_hz_reads_khz_and_hz_714() {
+    assert_eq!(rate_hz(96.0), 96000);
+    assert_eq!(rate_hz(44.1), 44100);
+    assert_eq!(rate_hz(192000.0), 192000);
+}
+
+#[test]
+fn track_meta_version_and_album_artist_fallback_714() {
+    let t = json!({"id": 5, "title": "Chop Suey!", "version": "Live",
+        "album": {"title": "Toxicity", "artist": {"name": "System of a Down"}}});
+    let m = track_meta(&t, None);
+    assert_eq!(m.title, "Chop Suey! (Live)");
+    assert_eq!(m.artist, "System of a Down");
+    assert_eq!(m.album, "Toxicity");
+    assert_eq!(m.duration_secs, None);
 }
 
 #[test]
@@ -229,7 +259,7 @@ fn dedup_entries_by_uri() {
 
 #[test]
 fn track_format_fields() {
-    let t = json!({"maximum_sampling_rate": 192000.0, "maximum_bit_depth": 24.0});
+    let t = json!({"maximum_sampling_rate": 192.0, "maximum_bit_depth": 24.0});
     match track_format(&t).unwrap() {
         AudioFormat::Pcm {
             sample_rate, bits, ..
@@ -239,7 +269,7 @@ fn track_format_fields() {
         _ => panic!("attendu PCM"),
     }
     // fallback on the nested album
-    let t2 = json!({"album": {"maximum_sampling_rate": 96000.0, "maximum_bit_depth": 24.0}});
+    let t2 = json!({"album": {"maximum_sampling_rate": 96.0, "maximum_bit_depth": 24.0}});
     match track_format(&t2).unwrap() {
         AudioFormat::Pcm { sample_rate, .. } => assert_eq!(sample_rate, 96000),
         _ => panic!("attendu PCM"),
@@ -263,6 +293,9 @@ fn playlist_track_entry_named_like_web_player() {
     );
     assert!(e.uri.ends_with("/track/11"));
     assert!(e.is_audio);
+    let m = e.meta.clone().unwrap();
+    assert_eq!(m.title, "Your Freedom Is the End of Me");
+    assert_eq!(m.artist, "Melanie De Biasio");
     match e.format.unwrap() {
         AudioFormat::Pcm {
             sample_rate, bits, ..
@@ -302,6 +335,36 @@ pub(super) fn mock_qobuz_server(
 }
 
 const LOGIN_OK: &str = r#"{"user_auth_token":"T","user":{"id":42}}"#;
+
+#[test]
+fn http_stat_track_reads_track_get_714() {
+    let (base, h) = mock_qobuz_server(vec![
+        ("/user/login", LOGIN_OK),
+        (
+            "/track/get?track_id=77",
+            r#"{"id":77,"title":"Aerials","performer":{"name":"System of a Down"},"duration":235,"track_number":14,"maximum_sampling_rate":44.1,"maximum_bit_depth":16,"album":{"title":"Toxicity","image":{"large":"https://cdn/t.jpg"}}}"#,
+        ),
+    ]);
+    let client = mock_client(&base);
+    let e = stat_sync(&client, "q1", "track/77").unwrap().unwrap();
+    assert!(e.uri.ends_with("/track/77") && e.is_audio && !e.is_dir);
+    let m = e.meta.unwrap();
+    assert_eq!(
+        (m.title.as_str(), m.album.as_str()),
+        ("Aerials", "Toxicity")
+    );
+    assert!(matches!(
+        e.format,
+        Some(AudioFormat::Pcm {
+            sample_rate: 44100,
+            bits: 16,
+            ..
+        })
+    ));
+    h.join().unwrap();
+    // other paths keep the parent-listing fallback
+    assert!(stat_sync(&client, "q1", "album/1").unwrap().is_none());
+}
 
 #[test]
 fn http_discover_section_album_cards() {

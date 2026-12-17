@@ -42,6 +42,8 @@ export interface Track {
   lyrics?: string | null;
   /** Piste détectée comme générée par IA (#122) — absent si non détectée. */
   ai_flag?: boolean | null;
+  /** Page of the track on its streaming service (#714). */
+  external_url?: string | null;
 }
 
 export interface Album {

@@ -1,13 +1,10 @@
 //! Player transport: resolves a URI (file, folder, URL) or a queue into
 //! tracks and hands them to the engine (play now, add, play next).
 
-use std::sync::Arc;
-
 use axum::{Json, extract::State};
 use serde::Deserialize;
 
 use auris_core::{AurisError, BrowseEntry, Track};
-use auris_sources::SourcesManager;
 
 use crate::{ApiResult, AppState, offload_io};
 
@@ -78,81 +75,95 @@ pub(crate) async fn post_play(
         s.engine.play_queue(vec![t], 0);
     } else if let Some(uri) = body.uri {
         // a folder is played as "play all": queue filled with its audio files
-        let sources = s.sources.clone();
-        let uri_stat = uri.clone();
-        let handle = tokio::runtime::Handle::current();
-        let is_dir = offload_io(move || handle.block_on(sources.stat(&uri_stat)).map(|e| e.is_dir))
-            .await
-            .unwrap_or(false);
-        if is_dir {
-            let tracks = browse_tracks_offload(&s.sources, &uri).await?;
-            if tracks.is_empty() {
-                return Err(AurisError::other("dossier sans fichier audio".to_string()).into());
-            }
-            let tracks = tracks
-                .into_iter()
-                .map(|t| s.library.get_by_uri(&t.uri).unwrap_or(t))
-                .collect::<Vec<_>>();
-            for t in &tracks {
-                if !auris_sources::is_http_uri(&t.uri) {
-                    let _ = s.library.upsert_track(t);
-                }
-            }
-            s.engine.play_queue(tracks, 0);
-            return Ok(Json(s.engine.state()));
+        let tracks = player_tracks(&s, &uri, &body.title).await?;
+        if tracks.is_empty() {
+            return Err(AurisError::other("dossier sans fichier audio".to_string()).into());
         }
-        // file: library track if scanned, otherwise playback by uri
-        if let Some(t) = s.library.get_by_uri(&uri) {
-            s.engine.play_queue(vec![t], 0);
-        } else if auris_sources::is_http_uri(&uri) {
-            // direct http(s) URL (web radio / remote file): playback by
-            // uri without library upsert (not a scanned file)
-            let mut t = Track::new(uri.clone(), "http".into());
-            t.title = display_title(&uri, &body.title);
-            t.finalize_keys();
-            s.engine.play_queue(vec![t], 0);
-        } else {
-            // unscanned track: we create and record it so that
-            // id lookups (lyrics / infos / share) work afterwards
-            let source_id = auris_sources::parse_src_uri(&uri)
-                .map(|(id, _)| id)
-                .unwrap_or_default();
-            let mut t = Track::new(uri.clone(), source_id);
-            t.title = display_title(&uri, &body.title);
-            t.finalize_keys();
-            let _ = s.library.upsert_track(&t);
-            s.engine.play_queue(vec![t], 0);
-        }
+        s.engine.play_queue(tracks, 0);
     } else {
         return Err(AurisError::InvalidUri("uri, track_id ou queue requis".into()).into());
     }
     Ok(Json(s.engine.state()))
 }
 
-/// Builds a playable track from a browse entry.
-fn track_from_entry(e: BrowseEntry) -> Track {
-    let source_id = auris_sources::parse_src_uri(&e.uri)
+fn source_id_of(uri: &str) -> String {
+    auris_sources::parse_src_uri(uri)
         .map(|(id, _)| id)
-        .unwrap_or_default();
-    let mut t = Track::new(e.uri.clone(), source_id);
-    t.title = e.name.clone();
-    t.size_bytes = e.size;
-    t.finalize_keys();
-    t
+        .unwrap_or_default()
 }
 
-/// Builds playable tracks from the audio files of a folder.
-/// Recursive browsing (blocking disk/network IO, sometimes slow
-/// on a NAS) runs outside async workers to keep the UI responsive.
-pub(crate) async fn browse_tracks_offload(
-    sources: &Arc<SourcesManager>,
-    dir_uri: &str,
+/// Track for a browse entry, keeping the library's id (share, lyrics and
+/// cover lookups use it). The source's tags win over an older library
+/// copy, which may hold only a display name (#714).
+fn adopt(s: &AppState, e: BrowseEntry) -> Track {
+    let old = s.library.get_by_uri(&e.uri);
+    match old {
+        Some(old) if e.meta.is_none() => old,
+        old => {
+            let id = source_id_of(&e.uri);
+            let mut t = Track::from_entry(e, id);
+            if let Some(old) = old {
+                t.id = old.id;
+                t.has_cover = old.has_cover;
+                t.added_at = old.added_at;
+            }
+            t
+        }
+    }
+}
+
+/// Resolves a URI into tracks, recorded in the library: a folder gives
+/// its audio files (recursive; none when empty), a file its track — with
+/// the source's tags when it has some (#714), else the library track,
+/// else a track named after the UI title (#145).
+pub(crate) async fn resolve_uri_tracks(
+    s: &AppState,
+    uri: &str,
+    title: &Option<String>,
 ) -> ApiResult<Vec<Track>> {
-    let sources = sources.clone();
-    let uri = dir_uri.to_string();
+    let sources = s.sources.clone();
+    let uri_stat = uri.to_string();
     let handle = tokio::runtime::Handle::current();
-    let entries = offload_io(move || handle.block_on(sources.walk_audio(&uri))).await?;
-    Ok(entries.into_iter().map(track_from_entry).collect())
+    let entry = offload_io(move || handle.block_on(sources.stat(&uri_stat)))
+        .await
+        .ok();
+    let tracks = match entry {
+        Some(e) if e.is_dir => {
+            let sources = s.sources.clone();
+            let dir = uri.to_string();
+            let handle = tokio::runtime::Handle::current();
+            // Recursive browsing (blocking disk/network IO, sometimes slow
+            // on a NAS) runs outside async workers to keep the UI responsive.
+            offload_io(move || handle.block_on(sources.walk_audio(&dir)))
+                .await?
+                .into_iter()
+                .map(|e| adopt(s, e))
+                .collect()
+        }
+        Some(e) if e.meta.is_some() => vec![adopt(s, e)],
+        _ => vec![s.library.get_by_uri(uri).unwrap_or_else(|| {
+            let mut t = Track::new(uri.to_string(), source_id_of(uri));
+            t.title = display_title(uri, title);
+            t.finalize_keys();
+            t
+        })],
+    };
+    for t in &tracks {
+        let _ = s.library.upsert_track(t);
+    }
+    Ok(tracks)
+}
+
+/// Tracks for the player: a direct http(s) URL (web radio, remote file)
+/// is played by uri and not recorded — it is not a scanned file.
+async fn player_tracks(s: &AppState, uri: &str, title: &Option<String>) -> ApiResult<Vec<Track>> {
+    if auris_sources::is_http_uri(uri) {
+        let mut t = Track::new(uri.to_string(), "http".into());
+        t.title = display_title(uri, title);
+        t.finalize_keys();
+        return Ok(vec![t]);
+    }
+    resolve_uri_tracks(s, uri, title).await
 }
 
 /// Adds a URI (file, folder or URL) to the queue.
@@ -160,30 +171,9 @@ pub(crate) async fn post_queue_add(
     State(s): State<AppState>,
     Json(b): Json<QueueAddBody>,
 ) -> ApiResult<Json<auris_core::PlayerState>> {
-    // an http(s) URL is never a folder: skip the network stat
-    let is_dir = if auris_sources::is_http_uri(&b.uri) {
-        false
-    } else {
-        let sources = s.sources.clone();
-        let uri_stat = b.uri.clone();
-        let handle = tokio::runtime::Handle::current();
-        offload_io(move || handle.block_on(sources.stat(&uri_stat)).map(|e| e.is_dir))
-            .await
-            .unwrap_or(false)
-    };
-    if is_dir {
-        for t in browse_tracks_offload(&s.sources, &b.uri).await? {
-            s.engine.enqueue(t);
-        }
-        return Ok(Json(s.engine.state()));
+    for t in player_tracks(&s, &b.uri, &b.title).await? {
+        s.engine.enqueue(t);
     }
-    let source_id = auris_sources::parse_src_uri(&b.uri)
-        .map(|(id, _)| id)
-        .unwrap_or_default();
-    let mut t = Track::new(b.uri.clone(), source_id);
-    t.title = display_title(&b.uri, &b.title);
-    t.finalize_keys();
-    s.engine.enqueue(t);
     Ok(Json(s.engine.state()))
 }
 
@@ -193,36 +183,7 @@ pub(crate) async fn post_queue_add_next(
     State(s): State<AppState>,
     Json(b): Json<QueueAddBody>,
 ) -> ApiResult<Json<auris_core::PlayerState>> {
-    // an http(s) URL is never a folder: skip the network stat
-    let is_dir = if auris_sources::is_http_uri(&b.uri) {
-        false
-    } else {
-        let sources = s.sources.clone();
-        let uri_stat = b.uri.clone();
-        let handle = tokio::runtime::Handle::current();
-        offload_io(move || handle.block_on(sources.stat(&uri_stat)).map(|e| e.is_dir))
-            .await
-            .unwrap_or(false)
-    };
-    if is_dir {
-        let tracks = browse_tracks_offload(&s.sources, &b.uri).await?;
-        for t in &tracks {
-            if !auris_sources::is_http_uri(&t.uri) {
-                let _ = s.library.upsert_track(t);
-            }
-        }
-        s.engine.enqueue_next(tracks);
-        return Ok(Json(s.engine.state()));
-    }
-    let source_id = auris_sources::parse_src_uri(&b.uri)
-        .map(|(id, _)| id)
-        .unwrap_or_default();
-    let mut t = Track::new(b.uri.clone(), source_id);
-    t.title = display_title(&b.uri, &b.title);
-    t.finalize_keys();
-    if !auris_sources::is_http_uri(&t.uri) {
-        let _ = s.library.upsert_track(&t);
-    }
-    s.engine.enqueue_next(vec![t]);
+    let tracks = player_tracks(&s, &b.uri, &b.title).await?;
+    s.engine.enqueue_next(tracks);
     Ok(Json(s.engine.state()))
 }

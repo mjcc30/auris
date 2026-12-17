@@ -61,7 +61,7 @@ mod util;
 mod volumio_v1;
 mod ytdlp;
 
-use play::{QueueAddBody, browse_tracks_offload, display_title};
+use play::{QueueAddBody, resolve_uri_tracks};
 pub(crate) use util::audio_content_type;
 use util::{content_type_for_image, html_escape, strip_ansi, urlencode, zip_download_name};
 
@@ -2171,43 +2171,6 @@ async fn post_playlist(
     Ok(Json(p))
 }
 
-/// Resolves a URI (file or folder) into recordable tracks: folder ->
-/// all its audio files (recursive), file -> library track or
-/// track created on the fly. Tracks are upserted into the library.
-async fn resolve_uri_tracks(
-    s: &AppState,
-    uri: &str,
-    title: &Option<String>,
-) -> ApiResult<Vec<Track>> {
-    let mut tracks: Vec<Track> = Vec::new();
-    let sources = s.sources.clone();
-    let uri_stat = uri.to_string();
-    let handle = tokio::runtime::Handle::current();
-    let is_dir = offload_io(move || handle.block_on(sources.stat(&uri_stat)).map(|e| e.is_dir))
-        .await
-        .unwrap_or(false);
-    if is_dir {
-        tracks = browse_tracks_offload(&s.sources, uri).await?;
-    }
-    if tracks.is_empty() {
-        if let Some(t) = s.library.get_by_uri(uri) {
-            tracks = vec![t];
-        } else {
-            let source_id = auris_sources::parse_src_uri(uri)
-                .map(|(id, _)| id)
-                .unwrap_or_default();
-            let mut t = Track::new(uri.to_string(), source_id);
-            t.title = display_title(uri, title);
-            t.finalize_keys();
-            tracks = vec![t];
-        }
-    }
-    for t in &tracks {
-        let _ = s.library.upsert_track(t);
-    }
-    Ok(tracks)
-}
-
 async fn get_playlist(
     State(s): State<AppState>,
     Path(id): Path<String>,
@@ -2903,6 +2866,7 @@ mod tests {
             size: None,
             format: None,
             is_audio: false,
+            meta: None,
         }
     }
 

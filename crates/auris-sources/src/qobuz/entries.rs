@@ -1,6 +1,6 @@
 //! Qobuz JSON -> browse entries (folders, tracks, covers, formats).
 
-use auris_core::{AudioFormat, BrowseEntry};
+use auris_core::{AudioFormat, BrowseEntry, EntryMeta};
 use serde_json::Value;
 
 use crate::make_uri;
@@ -31,6 +31,7 @@ pub(super) fn dir(src_id: &str, rel: &str, name: &str) -> BrowseEntry {
         size: None,
         format: None,
         is_audio: false,
+        meta: None,
     }
 }
 
@@ -39,6 +40,7 @@ pub(super) fn track_entry(
     track_id: &str,
     name: &str,
     format: Option<AudioFormat>,
+    meta: EntryMeta,
 ) -> BrowseEntry {
     BrowseEntry {
         name: name.to_string(),
@@ -47,6 +49,39 @@ pub(super) fn track_entry(
         size: None,
         format,
         is_audio: true,
+        meta: Some(meta),
+    }
+}
+
+/// Tags of a track (#714); `album` is the parent of an album listing,
+/// whose tracks do not repeat it.
+pub(super) fn track_meta(t: &Value, album: Option<&Value>) -> EntryMeta {
+    let album = t.get("album").or(album);
+    let title = get_str(t, "title").unwrap_or_default();
+    let title = match get_str(t, "version").filter(|v| !v.is_empty()) {
+        Some(v) => format!("{title} ({v})"),
+        None => title,
+    };
+    let artist = Some(artist_name_of(t))
+        .filter(|a| !a.is_empty())
+        .or_else(|| album.map(artist_name_of))
+        .unwrap_or_default();
+    EntryMeta {
+        title,
+        artist,
+        album: album.and_then(|a| get_str(a, "title")).unwrap_or_default(),
+        duration_secs: get_f64(t, "duration").filter(|d| *d > 0.0),
+        track_number: get_u64(t, "track_number").map(|n| n as u32),
+        external_url: get_str(t, "id").map(|id| format!("https://open.qobuz.com/track/{id}")),
+    }
+}
+
+/// Qobuz gives sampling rates in kHz (`96.0`, `44.1`); accept Hz too.
+pub(crate) fn rate_hz(sr: f64) -> u32 {
+    if sr < 1000.0 {
+        (sr * 1000.0).round() as u32
+    } else {
+        sr as u32
     }
 }
 
@@ -71,6 +106,7 @@ pub(super) fn album_dir(src_id: &str, album: &Value) -> BrowseEntry {
         size: None,
         format: None,
         is_audio: false,
+        meta: None,
     }
 }
 
@@ -85,18 +121,19 @@ pub(super) fn artist_dir(src_id: &str, artist: &Value) -> BrowseEntry {
         size: None,
         format: None,
         is_audio: false,
+        meta: None,
     }
 }
 
 /// Approximate audio format of an album (from its metadata).
 pub(super) fn album_format(album: &Value) -> Option<AudioFormat> {
-    let sr = get_f64(album, "maximum_sampling_rate").unwrap_or(44100.0);
+    let sr = get_f64(album, "maximum_sampling_rate").unwrap_or(44.1);
     let bits = get_f64(album, "maximum_bit_depth").unwrap_or(16.0);
     if sr <= 0.0 {
         return None;
     }
     Some(AudioFormat::Pcm {
-        sample_rate: sr as u32,
+        sample_rate: rate_hz(sr),
         bits: bits as u8,
         channels: 2,
     })
@@ -125,7 +162,14 @@ pub(super) fn album_tracks(src_id: &str, album: &Value) -> Vec<BrowseEntry> {
                         (dur / 60.0) as u32,
                         (dur % 60.0) as u32
                     );
-                    Some(track_entry(src_id, &id, &name, track_format(t).or(fmt)))
+                    let meta = track_meta(t, Some(album));
+                    Some(track_entry(
+                        src_id,
+                        &id,
+                        &name,
+                        track_format(t).or(fmt),
+                        meta,
+                    ))
                 })
                 .collect()
         })
@@ -278,6 +322,7 @@ pub(super) fn story_entry(src_id: &str, s: &Value) -> Option<BrowseEntry> {
         size: None,
         format: None,
         is_audio: false,
+        meta: None,
     })
 }
 
@@ -316,7 +361,7 @@ pub(super) fn track_format(t: &Value) -> Option<AudioFormat> {
         .or_else(|| album.and_then(|a| get_f64(a, "maximum_bit_depth")));
     match (sr, bits) {
         (Some(sr), Some(bits)) if sr > 0.0 && bits > 0.0 => Some(AudioFormat::Pcm {
-            sample_rate: sr as u32,
+            sample_rate: rate_hz(sr),
             bits: bits as u8,
             channels: 2,
         }),
@@ -344,7 +389,13 @@ pub(super) fn playlist_track_entry(src_id: &str, t: &Value) -> Option<BrowseEntr
     if let Some(album) = t.get("album") {
         cache_cover("track", &id, image_of(album));
     }
-    Some(track_entry(src_id, &id, &name, track_format(t)))
+    Some(track_entry(
+        src_id,
+        &id,
+        &name,
+        track_format(t),
+        track_meta(t, None),
+    ))
 }
 
 /// Dedup entries by uri (a followed release appears under both its

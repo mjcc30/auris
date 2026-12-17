@@ -1,5 +1,6 @@
 //! Tracks and their audio format.
 
+use crate::BrowseEntry;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -120,6 +121,9 @@ pub struct Track {
     /// at scan time (cloud sources may also expose an explicit flag).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ai_flag: Option<bool>,
+    /// Page of the track on its streaming service (#714).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub external_url: Option<String>,
     pub added_at: i64,
 }
 
@@ -180,8 +184,35 @@ impl Track {
             lyrics: None,
             mb_track_id: None,
             ai_flag: None,
+            external_url: None,
             added_at: now,
         }
+    }
+
+    /// Playable track for a browse entry: the source's tags when it has
+    /// some, otherwise the display name as title.
+    pub fn from_entry(e: BrowseEntry, source_id: String) -> Self {
+        let mut t = Track::new(e.uri, source_id);
+        t.size_bytes = e.size;
+        t.format = e.format;
+        match e.meta {
+            Some(m) => {
+                t.title = if m.title.is_empty() { e.name } else { m.title };
+                if !m.artist.is_empty() {
+                    t.artist = m.artist.clone();
+                    t.album_artist = m.artist;
+                }
+                if !m.album.is_empty() {
+                    t.album = m.album;
+                }
+                t.duration_secs = m.duration_secs;
+                t.track_number = m.track_number;
+                t.external_url = m.external_url;
+            }
+            None => t.title = e.name,
+        }
+        t.finalize_keys();
+        t
     }
 
     pub fn finalize_keys(&mut self) {
@@ -231,4 +262,72 @@ pub fn normalize_album_title(title: &str) -> String {
         }
     }
     s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::EntryMeta;
+
+    fn entry(meta: Option<EntryMeta>) -> BrowseEntry {
+        BrowseEntry {
+            name: "3. Miles Davis — So What (09:05)".into(),
+            uri: "src://q1/track/11".into(),
+            is_dir: false,
+            size: Some(7),
+            format: Some(AudioFormat::Pcm {
+                sample_rate: 96000,
+                bits: 24,
+                channels: 2,
+            }),
+            is_audio: true,
+            meta,
+        }
+    }
+
+    #[test]
+    fn from_entry_keeps_source_tags_714() {
+        let t = Track::from_entry(
+            entry(Some(EntryMeta {
+                title: "So What".into(),
+                artist: "Miles Davis".into(),
+                album: "Kind of Blue".into(),
+                duration_secs: Some(545.0),
+                track_number: Some(3),
+                external_url: Some("https://open.qobuz.com/track/11".into()),
+            })),
+            "q1".into(),
+        );
+        assert_eq!(t.title, "So What");
+        assert_eq!(t.artist, "Miles Davis");
+        assert_eq!(t.album_artist, "Miles Davis");
+        assert_eq!(t.album, "Kind of Blue");
+        assert_eq!(t.duration_secs, Some(545.0));
+        assert_eq!(t.track_number, Some(3));
+        assert_eq!(
+            t.external_url.as_deref(),
+            Some("https://open.qobuz.com/track/11")
+        );
+        assert_eq!(t.source_id, "q1");
+        assert_eq!(t.size_bytes, Some(7));
+        assert!(matches!(
+            t.format,
+            Some(AudioFormat::Pcm {
+                sample_rate: 96000,
+                ..
+            })
+        ));
+        assert_eq!(t.album_key, "miles davis|kind of blue");
+    }
+
+    #[test]
+    fn from_entry_without_tags_uses_the_display_name() {
+        let t = Track::from_entry(entry(None), "q1".into());
+        assert_eq!(t.title, "3. Miles Davis — So What (09:05)");
+        assert_eq!(t.artist, "Artiste inconnu");
+        assert!(t.external_url.is_none());
+        let empty = Track::from_entry(entry(Some(EntryMeta::default())), "q1".into());
+        assert_eq!(empty.title, "3. Miles Davis — So What (09:05)");
+        assert_eq!(empty.album, "Album inconnu");
+    }
 }

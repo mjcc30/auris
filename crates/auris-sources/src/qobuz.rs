@@ -134,6 +134,15 @@ impl SourceBackend for QobuzSource {
             .map_err(|e| AurisError::other(format!("qobuz list (join): {e}")))?
     }
 
+    async fn stat(&self, rel_path: &str) -> Result<Option<BrowseEntry>> {
+        let client = self.client.clone();
+        let src_id = self.source.id.clone();
+        let rel = rel_path.to_string();
+        tokio::task::spawn_blocking(move || stat_sync(&client, &src_id, &rel))
+            .await
+            .map_err(|e| AurisError::other(format!("qobuz stat (join): {e}")))?
+    }
+
     async fn open(&self, rel_path: &str) -> Result<Box<dyn SeekRead>> {
         let rel = rel_path.trim_matches('/').to_string();
         let track_id = rel

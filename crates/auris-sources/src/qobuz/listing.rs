@@ -230,7 +230,13 @@ pub(super) fn favorites_listing(
             .into_iter()
             .filter_map(|t| {
                 let id = get_str(t, "id")?;
-                Some(track_entry(src_id, &id, &track_name(t), track_format(t)))
+                Some(track_entry(
+                    src_id,
+                    &id,
+                    &track_name(t),
+                    track_format(t),
+                    track_meta(t, None),
+                ))
             })
             .collect(),
         "labels" => items_of(&body, "labels")
@@ -454,7 +460,13 @@ pub(super) fn search_sync(
     {
         out.extend(tracks.iter().filter_map(|t| {
             let id = get_str(t, "id")?;
-            Some(track_entry(src_id, &id, &track_name(t), track_format(t)))
+            Some(track_entry(
+                src_id,
+                &id,
+                &track_name(t),
+                track_format(t),
+                track_meta(t, None),
+            ))
         }));
     }
     // magazine articles matching the query (story/search requires a query)
@@ -473,4 +485,27 @@ pub(super) fn search_sync(
         );
     }
     Ok(out)
+}
+
+/// Entry of a single track (`track/<id>`), so playing it from search or a
+/// card carries its tags (#714). Other paths: `None` (parent listing).
+pub(super) fn stat_sync(
+    client: &QobuzClient,
+    src_id: &str,
+    rel: &str,
+) -> Result<Option<BrowseEntry>> {
+    let Some(id) = rel.strip_prefix("track/") else {
+        return Ok(None);
+    };
+    let t = client.get("/track/get", &[("track_id", id.to_string())])?;
+    if let Some(album) = t.get("album") {
+        cache_cover("track", id, image_of(album));
+    }
+    Ok(Some(track_entry(
+        src_id,
+        id,
+        &track_name(&t),
+        track_format(&t),
+        track_meta(&t, None),
+    )))
 }

@@ -12,7 +12,7 @@ pub mod settings;
 mod track;
 pub mod zip;
 
-pub use browse::BrowseEntry;
+pub use browse::{BrowseEntry, EntryMeta};
 pub use error::{AurisError, Result};
 pub use fold::fold;
 pub use fs::write_atomic;
