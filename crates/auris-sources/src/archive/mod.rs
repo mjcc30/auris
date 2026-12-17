@@ -255,6 +255,23 @@ fn search_sync(src_id: &str, query: &str) -> Result<Vec<BrowseEntry>> {
     Ok(vec![])
 }
 
+/// Items whose files are tried for one Spotify track (#582).
+const MATCH_ITEMS: usize = 3;
+
+/// Audio files of the first items found for `query`, with their tags, for
+/// [`crate::spotify_match`] (#582).
+pub(crate) fn match_files_sync(src_id: &str, query: &str) -> Result<Vec<BrowseEntry>> {
+    let prefix = make_uri(src_id, "item/");
+    let items = search_sync(src_id, query)?;
+    Ok(items
+        .iter()
+        .take(MATCH_ITEMS)
+        .filter_map(|e| e.uri.strip_prefix(&prefix))
+        .filter_map(|id| item_files(src_id, id, None).ok())
+        .flatten()
+        .collect())
+}
+
 /// Does `name` match a `?format=` filter (`flac`, `mp3`, `dsf-dff`, …)?
 /// Pure helper, unit-tested below (#551).
 fn format_matches(fmt: &str, name: &str) -> bool {
