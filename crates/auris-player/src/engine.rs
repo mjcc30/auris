@@ -142,23 +142,6 @@ impl XorShift {
     }
 }
 
-/// Converts an output spec into [`auris_core::AudioFormat`] (for streams
-/// without metadata, e.g. line-in capture #75).
-fn spec_format(spec: crate::decoder::OutputSpec) -> auris_core::AudioFormat {
-    if spec.is_dsd_dop {
-        auris_core::AudioFormat::Dsd {
-            sample_rate: spec.rate,
-            channels: spec.channels,
-        }
-    } else {
-        auris_core::AudioFormat::Pcm {
-            sample_rate: spec.rate,
-            bits: spec.bits,
-            channels: spec.channels,
-        }
-    }
-}
-
 /// Starts the decode worker for a track. The chunks pushed by the worker
 /// are tagged with the *current* generation (read at each push): a seek
 /// that bumps the generation thus purges the old chunks still in the ring.
@@ -1655,7 +1638,9 @@ impl Engine {
                     st.status = PlayStatus::Playing;
                     // stream without tags (line-in #75, raw stream): the
                     // decoder spec is authoritative for the format actually played
-                    st.current_format = meta.format.or_else(|| Some(spec_format(spec)));
+                    st.current_format = meta
+                        .format
+                        .or_else(|| Some(crate::spec_format::spec_format(spec)));
                     // Without a local device ("Play here" only), we keep the
                     // chosen device name rather than "Browser".
                     st.audio_device = if out.has_device() {
@@ -2031,7 +2016,9 @@ impl Engine {
                 st.status = PlayStatus::Playing;
                 // stream without tags (line-in #75, raw stream): the
                 // decoder spec is authoritative for the format actually played
-                st.current_format = meta.format.or_else(|| Some(spec_format(spec)));
+                st.current_format = meta
+                    .format
+                    .or_else(|| Some(crate::spec_format::spec_format(spec)));
             }
             self.publish();
         }

@@ -16,6 +16,7 @@ pub mod loudness;
 pub mod mixer;
 pub mod output;
 pub mod queue;
+mod spec_format;
 mod stall;
 mod track_meta;
 pub mod wasapi_dop;
