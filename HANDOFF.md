@@ -1,10 +1,21 @@
 # HANDOFF.md — recovery after session loss
 
-## 2026-12-17 (v52) — #600 les JSON corrompus ne sont plus écrasés
+## 2026-12-17 (v53) — #600 les JSON corrompus ne sont plus écrasés
 
 - Cause mesurée (release isolée, Windows) : un `radios.json`, `podcasts.json`, `multiroom.json` ou `downloads.json` invalide était lu comme une liste vide puis réécrit (`downloads.json` dès le démarrage), sans aucun log.
 - Correctif : `auris-web/src/json_store.rs` (un seul helper) écrit avec `write_atomic`, renomme un fichier invalide en `.corrupt` (puis `.corrupt.1`…), et un fichier illisible n'est jamais écrit. Après : les quatre originaux sont conservés, un `WARN` chacun. `radios.rs` et `podcasts.rs` découpés en sous-modules.
 - Limites : rien dans l'UI ne signale la mise de côté (log seulement) ; `source_health.json` et les autres fichiers hors issue ne sont pas concernés ; charger-modifier-sauver des radios/podcasts reste sans verrou.
+
+## 2026-12-17 (v52) — #744 secrets des sources masqués, #749 liens Spotify (étape 1 de #582), plan Spotify
+
+- **#744 mergée (#739)** : `GET/POST/PUT /api/sources` renvoyaient les mots de passe et jetons des sources (SMB, Qobuz, Tidal) en clair, et l'édition d'une source sans retaper le mot de passe l'effaçait. Même règle que #97/#590 : `********` en sortie, `********` en entrée garde le secret stocké, vide le supprime. Handlers déplacés de `lib.rs` vers `crates/auris-web/src/source_routes.rs` ; `Sources.tsx` découpé (`SourceModal.tsx`, `keepEditedFields` dans `ui/src/sources.ts`).
+- **Convention secrets de test** : GitGuardian bloque un mot de passe littéral dans un test ; le construire à l'exécution (`format!("fixture-{}", "smb")`). CodeQL `rust/hard-coded-cryptographic-value` sur des fixtures de test : rejet « used in tests » (7 alertes rejetées pour #744, avec l'accord de mjcc30, dont `TOKEN_MASK` en « false positive »). Une branche déjà poussée avec un secret littéral est réécrite (force-push avec lease), pas seulement corrigée par un nouveau commit.
+- **Plan Spotify (choix de mjcc30)** : pas de binaire Spotube ni spotDL ; tout en Rust, l'audio vient des autres sources (YouTube via le yt-dlp existant). Métadonnées d'abord par la page publique `open.spotify.com/embed/<kind>/<id>` (JSON `__NEXT_DATA__`, sans compte), puis l'API officielle en option au choix de l'utilisateur. #582 en 4 étapes, une PR chacune : 1 lecture des liens (#749), 2 moteur de correspondance (hors `auris-web`), 3 routes `/api/spotify/*` + mock e2e + UI, 4 API officielle + réglage.
+- **#749 en review (étape 1)** : `crates/auris-sources/src/spotify_link.rs` (`parse_link`, `parse_embed`, `fetch`), pas encore d'appelant. Limites marquées `shortcut:` : 50 pistes max par playlist, top 10 d'un artiste, artistes d'une liste séparés par virgule. Test réseau `cargo test -p auris-sources -- --ignored spotify` pour vérifier que le format de la page tient.
+- **#737 (Spotify Connect dans Sources) non commencée** : `SourceKind::Spotify` dans `auris-core`, migration sans perte de `[spotify]` du config.toml, carte retirée de Réglages. #726 est mergée ; attend encore #644 (découpage de `Settings.tsx`, prise par un autre agent).
+- **#24** : rien à coder, reste l'essai réel avec un compte Premium (mjcc30).
+- **Mutants en local comme la CI** : `--file` est ignoré (`examine_globs` de `.cargo/mutants.toml` l'emporte). Faire `git add -N <nouveau fichier>; git diff HEAD > p.patch; git reset <nouveau fichier>; cargo mutants -p <crate> --in-diff p.patch`, sur une branche à jour avec main (sinon le patch inverse les commits récents de main). Un statut HTTP ou une URL testés seulement par un test réseau `#[ignore]` laissent des mutants : les sortir dans une fonction pure.
+- **Piège** : `check.py` peut échouer sur un test cassé de main (cas `browse_cover.rs`, corrigé par #747) ; avancer la branche sur `origin/main` avant de chercher dans son propre diff.
 
 ## 2026-12-17 (v51) — #713/#715/#699 mergées, test instable de #723, deux agents dans le même dossier
 

@@ -127,7 +127,9 @@ updater carries the new public key.
 
 ### Public key
 
-Not published yet: the key pair has not been generated.
+```
+RWQbBSmAgk1uqhH697FZqTOM5ripvbfH2H1howZ81z0MJiWRi2ZlUgze
+```
 
 Manual check of a downloaded archive:
 
