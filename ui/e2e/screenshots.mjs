@@ -325,6 +325,23 @@ const SCENARIOS = {
     await rep.click();
     await page.locator('footer.player input[type="range"][aria-label="Progression"]').fill("90");
   },
+  // #771 — Power options modal: distinguishes "Redémarrer Auris" vs host
+  // "Redémarrer l'appareil" / "Éteindre l'appareil" and shows backend error inline.
+  771: async (page) => {
+    await openHome(page);
+    await page.route("**/api/system/reboot", (route) => route.fulfill({
+      status: 403,
+      contentType: "application/json",
+      body: JSON.stringify({
+        error: "Call to Reboot failed: Access denied — configurer /etc/sudoers.d/auris-power",
+      }),
+    }));
+    await page.locator(".sidebar .sys-icons button[aria-label='Alimentation']").click();
+    const modal = page.locator(".modal-bg .modal", { hasText: "Options d'alimentation" });
+    await modal.waitFor({ state: "visible" });
+    await modal.locator(".modal-foot .btn", { hasText: /Redémarrer l'appareil|^Redémarrer$/ }).click();
+    await page.waitForTimeout(300);
+  },
 };
 
 // Fresh mock state with the given sources, on the home page.

@@ -1,6 +1,7 @@
 //! Settings (Nova-style Settings menu) and system routes.
 
 mod backup;
+mod power;
 mod system;
 
 use axum::{
@@ -33,8 +34,8 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/api/system/logs", get(system::get_logs))
         .route("/api/system/storage", get(system::get_storage))
         .route("/api/system/reset", post(system::post_reset))
-        .route("/api/system/reboot", post(system::post_reboot))
-        .route("/api/system/shutdown", post(system::post_shutdown))
+        .route("/api/system/reboot", post(power::post_reboot))
+        .route("/api/system/shutdown", post(power::post_shutdown))
         // settings (Settings menu, Volumio Nova style)
         .route("/api/settings", get(get_settings).put(put_settings))
         .route(

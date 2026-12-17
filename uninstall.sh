@@ -54,6 +54,9 @@ if [ -f "$INSTALL_DIR/$BIN_NAME" ]; then
   rm -f "$INSTALL_DIR/$BIN_NAME"
   log "Binaire supprimé."
 fi
+if [ "$MODE" = "system" ] && [ -f /etc/sudoers.d/auris-power ]; then
+  rm -f /etc/sudoers.d/auris-power
+fi
 if [ "$MODE" = "system" ] && id "$USER_NAME" >/dev/null 2>&1; then
   if [ "$PURGE" -eq 1 ]; then
     userdel "$USER_NAME" 2>/dev/null || true

@@ -66,7 +66,7 @@ pub struct AppState {
     /// Allows restart/shutdown from the UI (config `power_control`).
     pub power_control: bool,
     /// Executes a power action. `None` = real system command.
-    pub power_ops: Option<Arc<dyn Fn(PowerAction) + Send + Sync>>,
+    pub power_ops: Option<PowerOps>,
     /// Log file if file logging is active.
     pub log_path: Option<PathBuf>,
     /// Sleep timer / alarm state (tick 1x/s in `serve`).
@@ -117,6 +117,9 @@ pub enum PowerAction {
     Reboot,
     Shutdown,
 }
+
+/// Hook executing a host power action (`None` in `AppState` = real OS command).
+pub type PowerOps = Arc<dyn Fn(PowerAction) -> Result<(), String> + Send + Sync>;
 
 impl AppState {
     /// Builds a state with default settings and no persistence.
