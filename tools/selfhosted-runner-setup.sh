@@ -8,7 +8,7 @@
 #
 # Usage (needs a registration token from repo -> Settings -> Actions -> Runners):
 #   GITHUB_TOKEN=ghp_... ./tools/selfhosted-runner-setup.sh [agents_dir] [count]
-#   # defaults: agents_dir=/mnt/c/Users/$USER/auris-runners (WSL) or ~/auris-runners, count=4
+#   # defaults: agents_dir=/mnt/d/projects/auris/runners (WSL) or ~/auris-runners, count=4
 #
 # Security: only same-repo PRs are routed here (fork guard in the workflows).
 # The machine must stay on a trusted network; jobs run as the invoking user.
@@ -16,7 +16,7 @@ set -euo pipefail
 
 REPO="mjcc30/auris"
 LABELS="self-hosted,linux,x64,auris-pc"
-AGENTS_DIR="${1:-$( [ -d /mnt/c ] && echo "/mnt/c/Users/$USER/auris-runners" || echo "$HOME/auris-runners" )}"
+AGENTS_DIR="${1:-$( [ -d /mnt/d ] && echo "/mnt/d/projects/auris/runners" || echo "$HOME/auris-runners" )}"
 COUNT="${2:-4}"
 TOKEN="${GITHUB_TOKEN:?set GITHUB_TOKEN to a PAT with repo scope}"
 
@@ -34,20 +34,19 @@ echo "actions-runner $RUNNER_VERSION -> $AGENTS_DIR x$COUNT"
 # TMPDIR disque pour cargo-mutants : /tmp de WSL est un tmpfs trop petit
 # pour 4 legs de build debug en parallele (mutants.yml, job `scoped`).
 # Disque ext4 natif de la VM WSL, pas /mnt/c (DrvFs lent sur les petits fichiers).
-mkdir -p "$HOME/auris-mutants-tmp"
+MUTANTS_TMP="$( [ -d /mnt/d ] && echo "/mnt/d/projects/auris/mutants-tmp" || echo "$HOME/auris-mutants-tmp" )"
+mkdir -p "$MUTANTS_TMP"
 
-# Purge toutes les 15 min des répertoires cargo-mutants laissés par des legs
-# terminés. Deux familles de répertoires dans auris-mutants-tmp :
-# - cargo-mutants-* : tmp principal d'un leg (~10 Go avec debug=0, #349)
-# - auris-*         : scratch par mutant (milliers de petits dirs, jamais purgés
-#   avant -> 4000+ dirs et I/O dégradé sur le VHDX)
-# SECURITE : ne purge jamais tant qu'un leg tourne (pgrep), et seulement > 3h.
+# Fallback purge every 15 min for cancelled legs whose inline cleanup did not run.
+# Safety: never purges while cargo-mutants is running, and only entries > 3h old.
 cat > /usr/local/bin/auris-mutants-purge.sh <<'EOS'
 #!/bin/bash
 if pgrep -f "cargo-mutants mutants" > /dev/null 2>&1; then
   exit 0
 fi
-find "$HOME/auris-mutants-tmp" -maxdepth 1 \( -name 'cargo-mutants-*' -o -name 'auris-*' \) -mmin +180 -exec rm -rf {} +
+for d in /mnt/d/projects/auris/mutants-tmp "$HOME/auris-mutants-tmp"; do
+  [ -d "$d" ] && find "$d" -maxdepth 1 \( -name 'run-*' -o -name 'cargo-mutants-*' -o -name 'auris-*' \) -mmin +180 -exec rm -rf {} +
+done
 EOS
 chmod 755 /usr/local/bin/auris-mutants-purge.sh
 cat > /etc/systemd/system/auris-mutants-purge.service <<'EOS'
@@ -110,6 +109,7 @@ ExecStart=$AGENTS_DIR/agent%i/run.sh
 Restart=always
 RestartSec=10
 Environment=HOME=$HOME
+Environment=TMPDIR=$MUTANTS_TMP
 Environment="PATH=$HOME/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 [Install]
 WantedBy=multi-user.target

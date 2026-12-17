@@ -23,6 +23,16 @@ cd ui && npm run build && npm run test:e2e              # e2e Playwright against
 python3 tools/i18n-audit.py                             # every t("...") key must exist in ui/public/locales/en.json
 ```
 
+- **Build directory & mandatory cleanup (`D:\projects\auris`)**: on the dev
+  workstation, **every** build (Timon, Claude Code, Antigravity, Codex,
+  self-hosted runners) MUST use a dedicated subdirectory under
+  `D:\projects\auris` (WSL: `/mnt/d/projects/auris`) — e.g.
+  `CARGO_TARGET_DIR=D:\projects\auris\target-<id>` and temporary worktrees in
+  `D:\projects\auris\wt-<id>`. Never build on `C:`, never inside the repo
+  checkout, and never share one `CARGO_TARGET_DIR` across worktrees (stale
+  `auris-core` artifacts). **Clean up immediately afterwards**: delete every
+  temporary `target-<id>`, temporary `--data-dir`, and finished worktree as soon
+  as the build/task finishes.
 - Doc site: `mkdocs build --strict` (nav in `mkdocs.yml`, pages in `docs/`).
 - CI: 18 check-runs per PR (incl. `projections`, whose code-map comparison is
   posted as one PR comment by `projections-pull-request.yml`), plus `Mutation testing` on PRs touching `crates/**`
@@ -39,7 +49,7 @@ python3 tools/i18n-audit.py                             # every t("...") key mus
   est Expedite — elle merge dès le gate vert, avant toute feature. Exemple : #349 (--in-diff).
 - **Classe Standard** : features et bugs du backlog, ordre WSJF decroissant, issues les plus anciennes d'abord.
 - **WIP = 1 par sujet** : une branche = un sujet (regle 1 du workflow). Pas de travail parallèle sur le meme fichier.
-  Avec Timon : au plus 2 tâches en cours (`TIMON_MAX_PARALLEL=2`), jamais deux jobs sur le même fichier.
+  Avec Timon : au plus 4 tâches en cours (`TIMON_MAX_PARALLEL=4`), jamais deux jobs sur le même fichier.
 
 
 ## Workflow (mandatory)

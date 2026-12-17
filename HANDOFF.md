@@ -1,5 +1,11 @@
 # HANDOFF.md — recovery after session loss
 
+## 2026-12-17 (v56) — règle builds/runners dans `D:\projects\auris` + nettoyage obligatoire
+
+- **Règle obligatoire (disque C: à 95 %)** : tout build (`CARGO_TARGET_DIR`), worktree temporaire, `auris-verify` et runner auto-hébergé (Timon, Claude Code, Antigravity, Codex, WSL `auris-pc`) doit s'exécuter dans un sous-dossier dédié sous `D:\projects\auris` (`/mnt/d/projects/auris`) et être **supprimé immédiatement après coup** (jamais sur `C:`, jamais dans le dépôt, jamais un `CARGO_TARGET_DIR` partagé entre worktrees).
+- **Appliqué localement** : variables utilisateur Windows `AURIS_BUILD_DIR=D:\projects\auris` et `CARGO_TARGET_DIR=D:\projects\auris\target-default`, règles Timon `[core]` #24/#25, mémoire Claude Code, runners WSL `auris-runner@1..4` déplacés vers `/mnt/d/projects/auris/runners` + `auris-mutants-purge.sh` mis à jour.
+- **Dépôt** : `AGENTS.md`, `.agents/skills/auris-verify/SKILL.md`, `.github/workflows/mutants.yml` (step de nettoyage `if: always()` par leg), `tools/selfhosted-runner-setup.sh`, `docs/{en,fr}/RUNNERS.md`.
+
 ## 2026-12-17 (v55) — mise à jour : « renommage de l'ancien binaire: os error 2 »
 
 - Cause mesurée (release Linux isolée dans WSL, vraie nightly) : après une installation, `current_exe()` suit le renommage et vaut `auris.old`. « Redémarrer maintenant » relançait donc l'**ancien** binaire, qui supprimait son propre fichier au nettoyage ; la mise à jour suivante renommait un fichier absent. Même erreur avec deux mises à jour sans redémarrage.

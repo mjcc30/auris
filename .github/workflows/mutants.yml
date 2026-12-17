@@ -239,11 +239,21 @@ jobs:
       # pas HOME -> TMPDIR passe par le shell + GITHUB_ENV.
       # PAS de purge inline ici : un leg qui demarre supprimerait le tmp d'un
       # autre leg actif (#353) — le timer systemd auris-mutants-purge s'en occupe.
-      - name: TMPDIR disque (cargo install + mutants)
+      - name: TMPDIR et CARGO_TARGET_DIR disque (D:/projects/auris sur auris-pc)
         run: |
-          mkdir -p "$HOME/auris-mutants-tmp"
-          echo "TMPDIR=$HOME/auris-mutants-tmp" >> "$GITHUB_ENV"
-          df -h /home | tail -1
+          # Keep runner builds off C:/WSL root: use /mnt/d/projects/auris when mounted,
+          # with one per-leg directory cleaned at the end of the job.
+          LEG_ID="run-${GITHUB_RUN_ID}-${{ matrix.crate }}-${{ matrix.shard }}"
+          if [ -d /mnt/d/projects/auris ]; then
+            BASE="/mnt/d/projects/auris/mutants-tmp/$LEG_ID"
+          else
+            BASE="$HOME/auris-mutants-tmp/$LEG_ID"
+          fi
+          mkdir -p "$BASE/tmp" "$BASE/target"
+          echo "AURIS_LEG_DIR=$BASE" >> "$GITHUB_ENV"
+          echo "TMPDIR=$BASE/tmp" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_DIR=$BASE/target" >> "$GITHUB_ENV"
+          df -h "$BASE" | tail -1
       # #407: les 4 agents du pool auris-pc partagent le meme HOME WSL
       # ($HOME). dtolnay/rust-toolchain relance sh.rustup.rs a chaque leg
       # (le PATH du runner ne contient pas ~/.cargo/bin au moment du check) et
@@ -369,6 +379,13 @@ jobs:
           name: mutants-report-scoped-${{ matrix.crate }}-${{ matrix.shard }}
           path: mutants.out
           retention-days: 14
+      - name: nettoyage build et tmp du leg
+        if: always()
+        run: |
+          # Always clean this leg's target/tmp dir right after uploading mutants.out.
+          if [ -n "${AURIS_LEG_DIR:-}" ] && [ -d "$AURIS_LEG_DIR" ]; then
+            rm -rf "$AURIS_LEG_DIR"
+          fi
 
   ratchet:
     name: ratchet score de mutation, shards fusionnes (#258)
