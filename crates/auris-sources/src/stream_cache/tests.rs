@@ -153,6 +153,14 @@ fn evicts_least_recently_used_entries_over_quota() {
         let mut data = Vec::new();
         reader.read_to_end(&mut data).unwrap();
         assert_eq!(data.len(), 8);
+        // Until the download thread releases the entry, the quota check of
+        // the drop below would skip it; wait for the reader's mark alone.
+        let audio = entry_path(&cache, key, "audio");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while cache.active.lock().unwrap().get(&audio).copied() > Some(1) {
+            assert!(Instant::now() < deadline, "download thread never finished");
+            std::thread::sleep(Duration::from_millis(10));
+        }
         drop(reader);
         std::thread::sleep(Duration::from_millis(10));
     }
