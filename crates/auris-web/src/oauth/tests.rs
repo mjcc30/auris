@@ -58,10 +58,13 @@ fn provider_defaults_with_client_id() {
     // server-side POSTs; auth.tidal.com answers plain JSON.
     assert_eq!(p.token_url, "https://auth.tidal.com/v1/oauth2/token");
     assert_eq!(p.scope.as_deref(), Some(flow::DEFAULT_TIDAL_SCOPE));
+    // `w_sub` is not a scope of Tidal's published API (tidal-api-oas.json).
+    assert_eq!(flow::DEFAULT_TIDAL_SCOPE, "r_usr w_usr");
     // #512 — Tidal rejects non-registered redirect URIs (error 1005), so the
     // default redirect host is loopback, not the LAN IP.
     assert_eq!(p.redirect_host, "127.0.0.1");
-    assert_eq!(p.redirect_port, None);
+    // fixed port, the one the UI tells to register: http://127.0.0.1:9095/callback
+    assert_eq!(p.redirect_port, 9095);
 }
 
 #[test]
@@ -86,12 +89,12 @@ fn provider_redirect_and_scope_overrides() {
         None,
         None,
         Some("localhost"),
-        Some(9095),
+        Some(9096),
         Some("r_usr w_usr"),
     ))
     .unwrap();
     assert_eq!(p.redirect_host, "localhost");
-    assert_eq!(p.redirect_port, Some(9095));
+    assert_eq!(p.redirect_port, 9096);
     assert_eq!(p.scope.as_deref(), Some("r_usr w_usr"));
 }
 
@@ -156,6 +159,24 @@ fn status_json_shape() {
     assert_eq!(v["connected"], false);
     assert_eq!(v["expired"], serde_json::Value::Null);
     assert_eq!(v["canRefresh"], false);
+}
+
+// With a fixed redirect port, a second « Connecter » must stop the first
+// flow and free its port instead of failing on a busy port.
+#[tokio::test]
+async fn cancel_stops_pending_flow_and_frees_its_port() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let task = tokio::spawn(async move {
+        let _held = listener;
+        std::future::pending::<()>().await;
+    });
+    let hub = OAuthHub::new();
+    hub.pending.lock().unwrap().insert("t1".into(), task);
+    hub.cancel("t1").await;
+    assert!(hub.pending.lock().unwrap().is_empty());
+    assert!(tokio::net::TcpListener::bind(addr).await.is_ok());
+    hub.cancel("t1").await; // no flow: no-op
 }
 
 // #507 — contract lock: the UI reads `authorizeUrl` / `redirectUri` (camelCase,

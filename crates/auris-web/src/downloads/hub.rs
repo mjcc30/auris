@@ -1,0 +1,252 @@
+//! Job queue: state, persistence and pause/cancel signals.
+
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use auris_core::AurisError;
+use tokio::sync::Notify;
+
+use super::{DownloadJob, JobStatus, Persisted};
+
+/// Download hub: shared state + persistence + pause/cancel signals.
+pub struct DownloadsHub {
+    pub(super) state: Arc<Mutex<Persisted>>,
+    pub(super) notify: Arc<Notify>,
+    pub(super) persist_path: PathBuf,
+    pub(super) pause: Arc<Mutex<HashSet<String>>>,
+    pub(super) cancel: Arc<Mutex<HashSet<String>>>,
+}
+
+impl DownloadsHub {
+    pub fn new(data_dir: &Path) -> Self {
+        let persist_path = data_dir.join("downloads.json");
+        let state = std::fs::read_to_string(&persist_path)
+            .ok()
+            .and_then(|s| serde_json::from_str::<Persisted>(&s).ok())
+            .unwrap_or_default();
+        DownloadsHub {
+            state: Arc::new(Mutex::new(state)),
+            notify: Arc::new(Notify::new()),
+            persist_path,
+            pause: Arc::new(Mutex::new(HashSet::new())),
+            cancel: Arc::new(Mutex::new(HashSet::new())),
+        }
+    }
+
+    pub(super) fn save(&self) {
+        let s = self.state.lock().unwrap();
+        if let Ok(txt) = serde_json::to_string_pretty(&*s) {
+            let _ = std::fs::write(&self.persist_path, txt);
+        }
+    }
+
+    pub fn list(&self) -> Vec<DownloadJob> {
+        self.state.lock().unwrap().jobs.clone()
+    }
+
+    /// Moves `active` jobs (crash/restart) to `queued` for resumption.
+    pub fn reset_active_to_queued(&self) {
+        let mut s = self.state.lock().unwrap();
+        for j in s.jobs.iter_mut() {
+            if j.status == JobStatus::Active {
+                j.status = JobStatus::Queued;
+            }
+        }
+        drop(s);
+        self.save();
+    }
+
+    fn find(&self, id: &str) -> Option<DownloadJob> {
+        self.state
+            .lock()
+            .unwrap()
+            .jobs
+            .iter()
+            .find(|j| j.id == id)
+            .cloned()
+    }
+
+    pub(super) fn update<F: FnOnce(&mut DownloadJob)>(&self, id: &str, f: F) {
+        let mut s = self.state.lock().unwrap();
+        if let Some(j) = s.jobs.iter_mut().find(|j| j.id == id) {
+            f(j);
+        }
+        drop(s);
+        self.save();
+    }
+
+    /// Adds a job. Error if an active/queued/done job already exists for this uri.
+    pub fn enqueue(&self, job: DownloadJob) -> Result<DownloadJob, AurisError> {
+        let mut s = self.state.lock().unwrap();
+        if s.jobs.iter().any(|j| {
+            j.uri == job.uri
+                && matches!(
+                    j.status,
+                    JobStatus::Queued | JobStatus::Active | JobStatus::Paused | JobStatus::Done
+                )
+        }) {
+            return Err(AurisError::other(format!(
+                "ce morceau est déjà en file de téléchargement ou téléchargé ({})",
+                job.uri
+            )));
+        }
+        s.jobs.push(job.clone());
+        drop(s);
+        self.save();
+        self.notify.notify_one();
+        Ok(job)
+    }
+
+    pub(super) fn next_queued(&self) -> Option<DownloadJob> {
+        self.state
+            .lock()
+            .unwrap()
+            .jobs
+            .iter()
+            .find(|j| j.status == JobStatus::Queued)
+            .cloned()
+    }
+
+    pub fn pause(&self, id: &str) -> Result<(), AurisError> {
+        let j = self
+            .find(id)
+            .ok_or_else(|| AurisError::other("job introuvable"))?;
+        if !matches!(j.status, JobStatus::Queued | JobStatus::Active) {
+            return Err(AurisError::other(
+                "seul un job en file ou actif peut être mis en pause",
+            ));
+        }
+        self.pause.lock().unwrap().insert(id.to_string());
+        if j.status == JobStatus::Queued {
+            self.update(id, |j| j.status = JobStatus::Paused);
+        }
+        Ok(())
+    }
+
+    pub fn resume(&self, id: &str) -> Result<(), AurisError> {
+        let j = self
+            .find(id)
+            .ok_or_else(|| AurisError::other("job introuvable"))?;
+        if j.status != JobStatus::Paused {
+            return Err(AurisError::other("seul un job en pause peut être repris"));
+        }
+        self.pause.lock().unwrap().remove(id);
+        self.update(id, |j| {
+            j.status = JobStatus::Queued;
+            j.error = None;
+        });
+        self.notify.notify_one();
+        Ok(())
+    }
+
+    pub fn retry(&self, id: &str) -> Result<(), AurisError> {
+        let j = self
+            .find(id)
+            .ok_or_else(|| AurisError::other("job introuvable"))?;
+        if !matches!(j.status, JobStatus::Error | JobStatus::Cancelled) {
+            return Err(AurisError::other(
+                "seul un job en erreur ou annulé peut être réessayé",
+            ));
+        }
+        self.cancel.lock().unwrap().remove(id);
+        self.update(id, |j| {
+            j.status = JobStatus::Queued;
+            j.error = None;
+            j.done_bytes = 0;
+        });
+        self.notify.notify_one();
+        Ok(())
+    }
+
+    pub fn cancel(&self, id: &str) -> Result<(), AurisError> {
+        let j = self
+            .find(id)
+            .ok_or_else(|| AurisError::other("job introuvable"))?;
+        if !matches!(
+            j.status,
+            JobStatus::Queued | JobStatus::Active | JobStatus::Paused
+        ) {
+            return Err(AurisError::other("job déjà terminé"));
+        }
+        self.cancel.lock().unwrap().insert(id.to_string());
+        if j.status != JobStatus::Active {
+            self.update(id, |j| {
+                j.status = JobStatus::Cancelled;
+                j.finished_at = Some(chrono::Utc::now().timestamp());
+            });
+        }
+        self.notify.notify_one();
+        Ok(())
+    }
+
+    pub fn remove(&self, id: &str) -> Result<(), AurisError> {
+        let mut s = self.state.lock().unwrap();
+        let before = s.jobs.len();
+        s.jobs.retain(|j| j.id != id);
+        if s.jobs.len() == before {
+            return Err(AurisError::other("job introuvable"));
+        }
+        drop(s);
+        self.save();
+        self.cancel.lock().unwrap().remove(id);
+        self.pause.lock().unwrap().remove(id);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hub_enqueue_dedup_and_actions() {
+        let dir = std::env::temp_dir().join(format!("auris-dl-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let hub = DownloadsHub::new(&dir);
+        let mk = |uri: &str| DownloadJob {
+            id: uuid::Uuid::new_v4().to_string(),
+            uri: uri.into(),
+            source_id: "archive".into(),
+            title: "T".into(),
+            artist: "A".into(),
+            album: "".into(),
+            file_name: "A - T.mp3".into(),
+            status: JobStatus::Queued,
+            total_bytes: None,
+            done_bytes: 0,
+            error: None,
+            created_at: 0,
+            finished_at: None,
+        };
+        hub.enqueue(mk("http://x/1.mp3")).unwrap();
+        // duplicate same uri -> error
+        assert!(hub.enqueue(mk("http://x/1.mp3")).is_err());
+        // different uri -> ok
+        let j2 = hub.enqueue(mk("http://x/2.mp3")).unwrap();
+        assert_eq!(hub.list().len(), 2);
+        // pause a queued job
+        hub.pause(&j2.id).unwrap();
+        assert_eq!(hub.find(&j2.id).unwrap().status, JobStatus::Paused);
+        // resume
+        hub.resume(&j2.id).unwrap();
+        assert_eq!(hub.find(&j2.id).unwrap().status, JobStatus::Queued);
+        // cancel a queued job
+        hub.cancel(&j2.id).unwrap();
+        assert_eq!(hub.find(&j2.id).unwrap().status, JobStatus::Cancelled);
+        // retry a cancelled job
+        hub.retry(&j2.id).unwrap();
+        assert_eq!(hub.find(&j2.id).unwrap().status, JobStatus::Queued);
+        // remove
+        hub.remove(&j2.id).unwrap();
+        assert_eq!(hub.list().len(), 1);
+        // persistence: a new hub re-reads the file
+        let hub2 = DownloadsHub::new(&dir);
+        assert_eq!(hub2.list().len(), 1);
+        // reset active -> queued
+        hub2.update(&hub2.list()[0].id, |j| j.status = JobStatus::Active);
+        hub2.reset_active_to_queued();
+        assert_eq!(hub2.list()[0].status, JobStatus::Queued);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

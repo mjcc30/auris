@@ -148,7 +148,8 @@ jobs:
           else
             tar -czf "$asset" -C "target/${{ matrix.target }}/release" auris
           fi
-          sha256sum "$asset" > "checksums-${{ matrix.target }}.txt"
+          # sed drops the `*` of sha256sum's binary mode on Windows (#738).
+          sha256sum "$asset" | sed 's/ \*/  /' > "checksums-${{ matrix.target }}.txt"
       - uses: actions/upload-artifact@v6
         with:
           name: nightly-${{ matrix.target }}
