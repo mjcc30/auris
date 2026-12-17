@@ -15,8 +15,9 @@ export function fmtPlaytime(secs: number): string {
 /// Badge format audio : « flac · 96.0k · 24b · 2ch », « DSD128 · 2 ch »…
 export function fmtFormat(f: AudioFormat): string {
   if (f.kind === "dsd") {
+    // sample_rate is the DSD rate in Hz: 2822400 = 64 x 44.1 kHz = DSD64.
     const mult = f.sample_rate && f.sample_rate % 44100 === 0 ? f.sample_rate / 44100 : 0;
-    return `DSD${64 * mult} · ${f.channels ?? 2} ch`;
+    return `DSD${mult || ""} · ${f.channels ?? 2} ch`;
   }
   const sr = f.sample_rate ? `${(f.sample_rate / 1000).toFixed(1)}k` : "";
   const bits = f.bits ? `${f.bits}b` : "";

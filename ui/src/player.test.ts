@@ -31,13 +31,15 @@ describe("fmtFormat", () => {
     expect(fmtFormat({ kind: "aac", sample_rate: 44100 })).toBe("aac · 44.1k");
   });
 
-  it("convertit le DSD en multiple de DSD64 basé sur 44,1 kHz", () => {
-    expect(fmtFormat({ kind: "dsd", sample_rate: 2822400, channels: 2 })).toBe("DSD4096 · 2 ch");
-    expect(fmtFormat({ kind: "dsd", sample_rate: 5644800 })).toBe("DSD8192 · 2 ch");
+  it("names the DSD rate from its frequency in Hz (#754)", () => {
+    expect(fmtFormat({ kind: "dsd", sample_rate: 2822400, channels: 2 })).toBe("DSD64 · 2 ch");
+    expect(fmtFormat({ kind: "dsd", sample_rate: 5644800 })).toBe("DSD128 · 2 ch");
+    expect(fmtFormat({ kind: "dsd", sample_rate: 11289600 })).toBe("DSD256 · 2 ch");
+    expect(fmtFormat({ kind: "dsd", sample_rate: 22579200 })).toBe("DSD512 · 2 ch");
   });
 
-  it("DSD hors multiple de 44,1 kHz → DSD0 (comportement historique conservé)", () => {
-    expect(fmtFormat({ kind: "dsd", sample_rate: 3000000, channels: 2 })).toBe("DSD0 · 2 ch");
+  it("DSD outside a 44.1 kHz multiple → plain DSD", () => {
+    expect(fmtFormat({ kind: "dsd", sample_rate: 3000000, channels: 2 })).toBe("DSD · 2 ch");
   });
 });
 

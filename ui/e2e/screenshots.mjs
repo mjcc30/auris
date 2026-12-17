@@ -258,6 +258,23 @@ const SCENARIOS = {
     await page.locator(".np-infos").getByText("Cette piste").waitFor();
     await page.waitForTimeout(400);
   },
+  // #754 — DSD128 track playing (DSD rate in Hz, as the backend reports it): format badge of the player bar.
+  754: async (page) => {
+    await post("/api/__test/reset");
+    await post("/api/player/play", { queue: [{
+      id: "d128", title: "All I Want", artist: "Joni Mitchell", album: "Blue", album_artist: "Joni Mitchell",
+      duration_secs: 216, track_number: 1, disc_number: null, year: 1971, genre: null,
+      uri: "local://music/blue/01.dsf", source_id: "mock-local", format: { kind: "dsd", sample_rate: 5644800, channels: 2 },
+      size_bytes: null, has_cover: false,
+    }], index: 0 });
+    const state = await (await fetch(`${BASE}/api/state`)).json();
+    await page.route("**/api/state", (route) => route.fulfill({
+      json: { ...state, current_format: { kind: "dsd", sample_rate: 5644800, channels: 2 } },
+    }));
+    await page.routeWebSocket(/./, () => {});
+    await page.goto(BASE + "/", { waitUntil: "networkidle" });
+    await page.locator("footer.player").getByText(/DSD\d* · 2 ch/i).first().waitFor();
+  },
   // #590 — Settings Last.fm section with stored credentials: before = api_key in clear text, after = masked SecretInput + Remove button.
   590: async (page) => {
     await post("/api/__test/reset");
