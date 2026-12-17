@@ -17,6 +17,9 @@ use serde_json::Value;
 
 use crate::{SeekRead, SourceBackend, http::HttpSource, make_uri};
 
+mod meta;
+use meta::{ItemInfo, file_meta};
+
 const API: &str = "https://archive.org";
 
 fn http() -> reqwest::blocking::Client {
@@ -290,12 +293,14 @@ fn split_item_rel(rest: &str) -> (String, Option<String>) {
 /// Playable entries of an item from its `files` array — every audio file
 /// known to `auris_core::is_audio_file`, DSD (.dsf/.dff) included (#150).
 /// With `fmt` (Some), only files whose extension matches are kept (#551).
+/// Each entry carries its tags, from the file or from `item` (#664).
 fn files_to_entries(
     src_id: &str,
-    id: &str,
+    item: &ItemInfo,
     files: &[Value],
     fmt: Option<&str>,
 ) -> Vec<BrowseEntry> {
+    let id = &item.id;
     let mut out = Vec::new();
     for f in files {
         let name = match get_str(f, "name") {
@@ -318,7 +323,7 @@ fn files_to_entries(
             size,
             format: None,
             is_audio: true,
-            meta: None,
+            meta: Some(file_meta(item, f, name)),
         });
     }
     out.sort_by(|a, b| a.name.cmp(&b.name));
@@ -334,7 +339,8 @@ fn item_files(src_id: &str, id: &str, fmt: Option<&str>) -> Result<Vec<BrowseEnt
         .and_then(|f| f.as_array())
         .cloned()
         .unwrap_or_default();
-    Ok(files_to_entries(src_id, id, &files, fmt))
+    let item = ItemInfo::from_metadata(id, body.get("metadata").unwrap_or(&Value::Null));
+    Ok(files_to_entries(src_id, &item, &files, fmt))
 }
 
 fn list_sync(src_id: &str, rel_path: &str) -> Result<Vec<BrowseEntry>> {
@@ -444,9 +450,14 @@ impl SourceBackend for ArchiveSource {
     }
 
     /// Item thumbnail via archive.org's image service — one cheap CDN GET,
-    /// no `metadata/<id>` call per rendered entry (#246).
+    /// no `metadata/<id>` call per rendered entry (#246). A file shows its
+    /// item's cover (#664).
     fn cover_url(&self, rel_path: &str) -> Option<String> {
-        let id = rel_path.trim_matches('/').strip_prefix("item/")?;
+        let rel = rel_path.trim_matches('/');
+        let id = match rel.strip_prefix("file/") {
+            Some(f) => f.split('/').next().filter(|id| !id.is_empty())?,
+            None => rel.strip_prefix("item/")?,
+        };
         Some(format!("{API}/services/img/{}", pct(id)))
     }
 }

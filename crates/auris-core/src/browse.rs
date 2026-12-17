@@ -27,6 +27,7 @@ pub struct EntryMeta {
     pub album: String,
     pub duration_secs: Option<f64>,
     pub track_number: Option<u32>,
+    pub year: Option<u32>,
     /// Page of the track on the source's own site.
     pub external_url: Option<String>,
 }
