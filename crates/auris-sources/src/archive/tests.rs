@@ -1,6 +1,10 @@
 use super::*;
 use serde_json::json;
 
+fn kob() -> meta::ItemInfo {
+    meta::ItemInfo::from_metadata("KindOfBlue", &json!({"creator": "Miles Davis"}))
+}
+
 #[test]
 fn item_dir_nomme_avec_createur() {
     let doc =
@@ -30,13 +34,20 @@ fn item_files_liste_dsd_et_filtre_non_audio() {
         {"name": "archive.m3u"}
     ]);
     let files = files.as_array().unwrap();
-    let out = files_to_entries("arc", "KindOfBlue", files, None);
+    let out = files_to_entries("arc", &kob(), files, None);
     let names: Vec<&str> = out.iter().map(|e| e.name.as_str()).collect();
     assert_eq!(names, ["01 - So What.mp3", "album.dff", "track01.dsf"]);
     assert!(out.iter().all(|e| e.is_audio && !e.is_dir));
     assert_eq!(out[0].uri, "src://arc/file/KindOfBlue/01 - So What.mp3");
     assert_eq!(out[0].size, Some(8000000));
     assert_eq!(out[1].size, None); // album.dff without a size field
+    // #664: tags from the file name and the item
+    let m = out[0].meta.as_ref().unwrap();
+    assert_eq!(
+        (m.title.as_str(), m.artist.as_str()),
+        ("So What", "Miles Davis")
+    );
+    assert_eq!(m.track_number, Some(1));
 }
 
 #[test]
@@ -124,6 +135,12 @@ fn cover_url_item() {
     );
     assert_eq!(s.cover_url(""), None);
     assert_eq!(s.cover_url("popular"), None);
+    // #664: a playing file shows its item's cover
+    assert_eq!(
+        s.cover_url("file/My-Item_2020/CD 1/01 Intro.flac"),
+        Some(format!("{API}/services/img/My-Item_2020"))
+    );
+    assert_eq!(s.cover_url("file/"), None);
 }
 
 #[test]
@@ -144,23 +161,23 @@ fn files_to_entries_filtre_format_551() {
     ]);
     let files = files.as_array().unwrap();
     // no filter: everything audio (#150 behavior preserved)
-    let all = files_to_entries("arc", "KindOfBlue", files, None);
+    let all = files_to_entries("arc", &kob(), files, None);
     assert_eq!(all.len(), 4);
     // flac only
-    let flac = files_to_entries("arc", "KindOfBlue", files, Some("flac"));
+    let flac = files_to_entries("arc", &kob(), files, Some("flac"));
     assert_eq!(flac.len(), 1);
     assert_eq!(flac[0].name, "01 - So What.flac");
     assert_eq!(flac[0].uri, "src://arc/file/KindOfBlue/01 - So What.flac");
     // mp3 only
-    let mp3 = files_to_entries("arc", "KindOfBlue", files, Some("mp3"));
+    let mp3 = files_to_entries("arc", &kob(), files, Some("mp3"));
     assert_eq!(mp3.len(), 1);
     assert_eq!(mp3[0].name, "01 - So What.mp3");
     // DSD group
-    let dsd = files_to_entries("arc", "KindOfBlue", files, Some("dsf-dff"));
+    let dsd = files_to_entries("arc", &kob(), files, Some("dsf-dff"));
     let names: Vec<&str> = dsd.iter().map(|e| e.name.as_str()).collect();
     assert_eq!(names, ["album.dff", "track01.dsf"]);
     // unknown format: empty
-    assert!(files_to_entries("arc", "KindOfBlue", files, Some("ogg")).is_empty());
+    assert!(files_to_entries("arc", &kob(), files, Some("ogg")).is_empty());
 }
 
 #[test]
