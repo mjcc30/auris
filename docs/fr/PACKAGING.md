@@ -85,6 +85,20 @@ sha256 contre `checksums-<triple>.txt` avant installation
 (TLS rustls, aucun OpenSSL embarqué) et restaure le backup en cas d'échec. Le mode
 `--system` (root) reste disponible et utilise le helper verrouillé ci-dessus.
 
+## Alimentation depuis l'interface (installations système) (#771)
+
+Dans la modale d'options d'alimentation, **Redémarrer Auris** relance uniquement le service/processus Auris (`/api/system/update/restart`), tandis que **Redémarrer l'appareil** (`/api/system/reboot`) et **Éteindre l'appareil** (`/api/system/shutdown`) redémarrent ou éteignent la machine hôte (nécessite `power_control = true` dans `config.toml`, actif par défaut).
+
+Lorsque le service systemd tourne sous `User=auris` (non-root), `systemctl reboot` / `systemctl poweroff` échoue avec `Access denied` sans autorisation explicite. Auris tente alors `sudo -n systemctl reboot` / `sudo -n systemctl poweroff`. `install.sh --system`, les paquets `.deb`/`.rpm` et les images disque installent cette règle sudoers restreinte aux arguments exacts :
+
+```bash
+sudo sh -c 'echo "auris ALL=(root) NOPASSWD: /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff" > /etc/sudoers.d/auris-power'
+sudo chmod 440 /etc/sudoers.d/auris-power
+sudo visudo -c
+```
+
+Alternative sur les systèmes équipés de `polkitd` : autoriser l'utilisateur `auris` sur `org.freedesktop.login1.reboot`, `org.freedesktop.login1.reboot-multiple-sessions`, `org.freedesktop.login1.power-off` et `org.freedesktop.login1.power-off-multiple-sessions` via `/etc/polkit-1/rules.d/`.
+
 ## Signature GPG (optionnel)
 
 Si les secrets `GPG_PRIVATE_KEY` et `GPG_PASSPHRASE` sont définis sur le dépôt, le job
