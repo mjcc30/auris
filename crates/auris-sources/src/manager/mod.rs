@@ -52,6 +52,8 @@ pub struct SourcesManager {
     /// Data directory, used e.g. to load OAuth session files (#290).
     data_dir: Option<std::path::PathBuf>,
     stream_cache: StreamCache,
+    /// `spotify:track:<id>` -> playable URI found on the sources (#582).
+    pub(crate) spotify_cache: std::sync::Mutex<HashMap<String, String>>,
 }
 
 impl SourcesManager {
@@ -77,6 +79,7 @@ impl SourcesManager {
             upnp_cache: std::sync::Mutex::new(None),
             browse_cache: std::sync::Mutex::new(HashMap::new()),
             stream_cache: StreamCache::new(data_dir.clone()),
+            spotify_cache: std::sync::Mutex::new(HashMap::new()),
             data_dir,
         };
         // A legacy config may contain duplicate ids: the last occurrence wins.
@@ -335,6 +338,15 @@ impl SourcesManager {
     }
 
     async fn open_uri_with_priority(&self, uri: &str, prefetch: bool) -> Result<Box<dyn SeekRead>> {
+        if uri.starts_with("spotify:") {
+            let target = crate::spotify_match::playable_uri(self, uri).await?;
+            let opened = Box::pin(self.open_uri_with_priority(&target, prefetch)).await;
+            if opened.is_err() {
+                // the copy is gone (source removed, video deleted): look again next time
+                self.spotify_cache.lock().unwrap().remove(uri);
+            }
+            return opened;
+        }
         match resolve_uri(uri)? {
             UriRef::Src { source_id, path } => {
                 let b = self
