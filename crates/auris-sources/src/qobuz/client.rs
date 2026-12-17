@@ -288,7 +288,7 @@ impl QobuzClient {
             .ok_or_else(|| AurisError::other("qobuz getFileUrl: url absente"))?;
         let format = match (get_f64(&body, "sampling_rate"), get_f64(&body, "bit_depth")) {
             (Some(sr), Some(bits)) if sr > 0.0 && bits > 0.0 => Some(AudioFormat::Pcm {
-                sample_rate: sr as u32,
+                sample_rate: super::entries::rate_hz(sr),
                 bits: bits as u8,
                 channels: 2,
             }),

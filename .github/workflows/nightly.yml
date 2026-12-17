@@ -172,6 +172,46 @@ jobs:
           path: artifacts
           pattern: nightly-*
           merge-multiple: true
+      # #530: the updater refuses a nightly archive without a valid .minisig.
+      # The secret key exists only as a `release` environment secret: written
+      # to a 0600 file under RUNNER_TEMP, never printed, removed on exit.
+      # Fails closed (nothing published) when the secret or the public key
+      # embedded in the updater is missing, or when they do not match.
+      # Installed in its own step so apt never runs with the secrets in env.
+      - name: Installe minisign
+        run: |
+          set -euo pipefail
+          # The unused preinstalled Microsoft apt repo can answer 403 and fail `apt-get update`.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*
+          sudo apt-get update
+          sudo apt-get install -y minisign
+      - name: Signe les archives (minisign)
+        env:
+          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
+          # Optional: only when the secret key is password-protected.
+          MINISIGN_PASSWORD: ${{ secrets.MINISIGN_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$MINISIGN_SECRET_KEY" ]; then
+            echo "::error::secret MINISIGN_SECRET_KEY absent (see docs/en/PACKAGING.md)"
+            exit 1
+          fi
+          pub=$(sed -n 's/.*NIGHTLY_MINISIGN_PUBLIC_KEY: &str = "\(.*\)";/\1/p' crates/auris-updater/src/verify.rs)
+          if [ -z "$pub" ]; then
+            echo "::error::NIGHTLY_MINISIGN_PUBLIC_KEY is empty in crates/auris-updater/src/verify.rs (see docs/en/PACKAGING.md)"
+            exit 1
+          fi
+          key="$RUNNER_TEMP/minisign.key"
+          trap 'rm -f "$key"' EXIT
+          (umask 077 && printf '%s\n' "$MINISIGN_SECRET_KEY" > "$key")
+          for f in artifacts/auris-*.tar.gz; do
+            # minisign reads the password from stdin; ignored for a key without one.
+            # The trusted comment names the archive: the updater refuses a
+            # signature whose `file:` is not the asset it downloaded.
+            printf '%s\n' "${MINISIGN_PASSWORD:-}" | minisign -S -s "$key" -m "$f" -t "file:${f##*/}" > /dev/null
+            minisign -V -P "$pub" -m "$f" > /dev/null
+          done
+          ls artifacts/*.minisig
       - uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3
         with:
           tag_name: nightly

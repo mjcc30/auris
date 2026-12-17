@@ -156,6 +156,7 @@ impl LineInSource {
                 channels: ch,
             }),
             is_audio: true,
+            meta: None,
         }
     }
 }

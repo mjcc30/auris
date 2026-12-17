@@ -1,0 +1,189 @@
+//! Player transport: resolves a URI (file, folder, URL) or a queue into
+//! tracks and hands them to the engine (play now, add, play next).
+
+use axum::{Json, extract::State};
+use serde::Deserialize;
+
+use auris_core::{AurisError, BrowseEntry, Track};
+
+use crate::{ApiResult, AppState, offload_io};
+
+#[derive(Deserialize)]
+pub(crate) struct PlayBody {
+    uri: Option<String>,
+    track_id: Option<String>,
+    queue: Option<Vec<Track>>,
+    index: Option<usize>,
+    /// Display name sent by the UI (#145) — otherwise fallback to the URI segment.
+    title: Option<String>,
+}
+
+/// Display title of a track added by URI (#145): the `title` sent by
+/// the UI (name of the "Browse" entry, e.g. "Adele — Skyfall" for a
+/// Deezer source) when present, otherwise fallback to the last URI segment.
+pub(crate) fn display_title(uri: &str, title: &Option<String>) -> String {
+    if let Some(s) = title.as_deref().map(str::trim)
+        && !s.is_empty()
+    {
+        return s.to_string();
+    }
+    uri.rsplit('/')
+        .next()
+        .unwrap_or(uri)
+        .split(['?', '#'])
+        .next()
+        .unwrap_or(uri)
+        .to_string()
+}
+
+#[derive(Deserialize)]
+pub(crate) struct QueueAddBody {
+    pub(crate) uri: String,
+    /// Display name sent by the UI (#145).
+    pub(crate) title: Option<String>,
+}
+
+pub(crate) async fn post_play(
+    State(s): State<AppState>,
+    Json(body): Json<PlayBody>,
+) -> ApiResult<Json<auris_core::PlayerState>> {
+    if let Some(queue) = body.queue {
+        let idx = body.index.unwrap_or(0);
+        // Adopts the real library Tracks when the uri is scanned:
+        // the id of the current track must stay the library one,
+        // otherwise "Share" returns "track not found".
+        let queue = queue
+            .into_iter()
+            .map(|t| s.library.get_by_uri(&t.uri).unwrap_or(t))
+            .collect::<Vec<_>>();
+        // Records played tracks into the library: id lookups
+        // (lyrics / infos / share / cover) must land on the
+        // track, even if it comes from Browse and was not scanned.
+        // http(s) URIs (web radios) are NOT recorded: they are
+        // not scanned files.
+        for t in &queue {
+            if !auris_sources::is_http_uri(&t.uri) {
+                let _ = s.library.upsert_track(t);
+            }
+        }
+        s.engine.play_queue(queue, idx);
+    } else if let Some(track_id) = body.track_id {
+        let t = s
+            .library
+            .track(&track_id)
+            .ok_or_else(|| AurisError::TrackNotFound(track_id.clone()))?;
+        s.engine.play_queue(vec![t], 0);
+    } else if let Some(uri) = body.uri {
+        // a folder is played as "play all": queue filled with its audio files
+        let tracks = player_tracks(&s, &uri, &body.title).await?;
+        if tracks.is_empty() {
+            return Err(AurisError::other("dossier sans fichier audio".to_string()).into());
+        }
+        s.engine.play_queue(tracks, 0);
+    } else {
+        return Err(AurisError::InvalidUri("uri, track_id ou queue requis".into()).into());
+    }
+    Ok(Json(s.engine.state()))
+}
+
+fn source_id_of(uri: &str) -> String {
+    auris_sources::parse_src_uri(uri)
+        .map(|(id, _)| id)
+        .unwrap_or_default()
+}
+
+/// Track for a browse entry, keeping the library's id (share, lyrics and
+/// cover lookups use it). The source's tags win over an older library
+/// copy, which may hold only a display name (#714).
+fn adopt(s: &AppState, e: BrowseEntry) -> Track {
+    let old = s.library.get_by_uri(&e.uri);
+    match old {
+        Some(old) if e.meta.is_none() => old,
+        old => {
+            let id = source_id_of(&e.uri);
+            let mut t = Track::from_entry(e, id);
+            if let Some(old) = old {
+                t.id = old.id;
+                t.has_cover = old.has_cover;
+                t.added_at = old.added_at;
+            }
+            t
+        }
+    }
+}
+
+/// Resolves a URI into tracks, recorded in the library: a folder gives
+/// its audio files (recursive; none when empty), a file its track — with
+/// the source's tags when it has some (#714), else the library track,
+/// else a track named after the UI title (#145).
+pub(crate) async fn resolve_uri_tracks(
+    s: &AppState,
+    uri: &str,
+    title: &Option<String>,
+) -> ApiResult<Vec<Track>> {
+    let sources = s.sources.clone();
+    let uri_stat = uri.to_string();
+    let handle = tokio::runtime::Handle::current();
+    let entry = offload_io(move || handle.block_on(sources.stat(&uri_stat)))
+        .await
+        .ok();
+    let tracks = match entry {
+        Some(e) if e.is_dir => {
+            let sources = s.sources.clone();
+            let dir = uri.to_string();
+            let handle = tokio::runtime::Handle::current();
+            // Recursive browsing (blocking disk/network IO, sometimes slow
+            // on a NAS) runs outside async workers to keep the UI responsive.
+            offload_io(move || handle.block_on(sources.walk_audio(&dir)))
+                .await?
+                .into_iter()
+                .map(|e| adopt(s, e))
+                .collect()
+        }
+        Some(e) if e.meta.is_some() => vec![adopt(s, e)],
+        _ => vec![s.library.get_by_uri(uri).unwrap_or_else(|| {
+            let mut t = Track::new(uri.to_string(), source_id_of(uri));
+            t.title = display_title(uri, title);
+            t.finalize_keys();
+            t
+        })],
+    };
+    for t in &tracks {
+        let _ = s.library.upsert_track(t);
+    }
+    Ok(tracks)
+}
+
+/// Tracks for the player: a direct http(s) URL (web radio, remote file)
+/// is played by uri and not recorded — it is not a scanned file.
+async fn player_tracks(s: &AppState, uri: &str, title: &Option<String>) -> ApiResult<Vec<Track>> {
+    if auris_sources::is_http_uri(uri) {
+        let mut t = Track::new(uri.to_string(), "http".into());
+        t.title = display_title(uri, title);
+        t.finalize_keys();
+        return Ok(vec![t]);
+    }
+    resolve_uri_tracks(s, uri, title).await
+}
+
+/// Adds a URI (file, folder or URL) to the queue.
+pub(crate) async fn post_queue_add(
+    State(s): State<AppState>,
+    Json(b): Json<QueueAddBody>,
+) -> ApiResult<Json<auris_core::PlayerState>> {
+    for t in player_tracks(&s, &b.uri, &b.title).await? {
+        s.engine.enqueue(t);
+    }
+    Ok(Json(s.engine.state()))
+}
+
+/// "Play next": inserts a URI (file, folder or URL) right after the
+/// current track in the queue.
+pub(crate) async fn post_queue_add_next(
+    State(s): State<AppState>,
+    Json(b): Json<QueueAddBody>,
+) -> ApiResult<Json<auris_core::PlayerState>> {
+    let tracks = player_tracks(&s, &b.uri, &b.title).await?;
+    s.engine.enqueue_next(tracks);
+    Ok(Json(s.engine.state()))
+}

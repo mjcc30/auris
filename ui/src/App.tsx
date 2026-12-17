@@ -12,7 +12,7 @@ import { SearchView } from "./views/Search";
 import { TabBar } from "./components/TabBar";
 import { TrackMenu } from "./components/TrackTable";
 import { loadLocalePack, setLocale, t } from "./i18n";
-import { liveOverride } from "./player";
+import { liveOverride, trackCover } from "./player";
 import { clampedSeek, clampedVolume, isEditableTarget, playerShortcut } from "./shortcuts";
 import { autoMixUris, queueRemaining, shouldAutoMix } from "./queue";
 import { FLOW_TICK_MS, shouldRefreshFlow } from "./flow";
@@ -428,7 +428,7 @@ export default function App() {
           title: liveOverride(state?.is_live, state?.stream_title, cur.title),
           artist: state?.is_live ? t("Radio web") : cur.artist,
           album: state?.is_live ? cur.uri : cur.album,
-          artwork: cur.has_cover ? [{ src: api.coverUrl(cur.id), sizes: "512x512", type: "image/png" }] : [],
+          artwork: trackCover(cur) ? [{ src: trackCover(cur)!, sizes: "512x512", type: "image/png" }] : [],
         })
       : null;
     navigator.mediaSession.setActionHandler("play", () => { void act(() => api.resume()); });

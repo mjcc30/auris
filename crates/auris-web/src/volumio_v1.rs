@@ -533,6 +533,7 @@ mod tests {
                 size: None,
                 format: None,
                 is_audio: false,
+                meta: None,
             },
             BrowseEntry {
                 name: "01.flac".into(),
@@ -545,6 +546,7 @@ mod tests {
                     channels: 2,
                 }),
                 is_audio: true,
+                meta: None,
             },
         ];
         let v = browse_v1("src://nas", entries);

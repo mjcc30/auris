@@ -1,0 +1,53 @@
+name: PR labels
+
+# #745: labels the pull requests that have before/after screenshots
+# (`pr-<n>/` on the `pr-screenshots` branch, pushed by pr-screenshots.yml or by
+# the agent itself, #322) with `screenshot`, and those whose code maps changed
+# (`pull/<n>/` on `projections-snapshots`, pushed by projections-pull-request.yml)
+# with `projections`. It syncs from the two branches, so a missed run is caught
+# up by the next one. Pushes made with GITHUB_TOKEN start no workflow and the
+# orphan branches hold no workflow file, hence workflow_run and issue_comment
+# rather than push. Never checks out or runs any code.
+
+on:
+  workflow_run:
+    workflows: [PR screenshots, Projections pull request]
+    types: [completed]
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+
+concurrency:
+  group: pr-labels
+
+permissions: {}
+
+jobs:
+  sync:
+    # An agent posts its screenshot table as a PR comment linking pr-screenshots.
+    if: >-
+      github.event_name != 'issue_comment' ||
+      (github.event.issue.pull_request && contains(github.event.comment.body, 'pr-screenshots'))
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - name: label the PRs found on pr-screenshots and projections-snapshots
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          sync() { # label, numbers on stdin
+            local have
+            have=$(gh pr list --state all --label "$1" --limit 1000 --json number -q '.[].number')
+            sort -un | while read -r n; do
+              grep -qx "$n" <<<"$have" && continue
+              # A folder can carry an issue's number (#378): pr edit refuses it.
+              gh pr edit "$n" --add-label "$1" >/dev/null && echo "#$n +$1" || echo "#$n is not a PR"
+            done
+          }
+          { gh api "repos/$GH_REPO/git/trees/pr-screenshots" -q '.tree[].path' || true; } \
+            | sed -nE 's/^pr-([0-9]+)$/\1/p' | sync screenshot
+          { gh api "repos/$GH_REPO/git/trees/projections-snapshots:pull" -q '.tree[].path' || true; } \
+            | sed -nE '/^[0-9]+$/p' | sync projections

@@ -752,5 +752,6 @@
   "Cast arrêté — son sur le DAC local": "Cast stopped — audio back on the local DAC",
   "Sortie du serveur (DAC)": "Server output (DAC)",
   "Aucun autre appareil avec Auris ouvert": "No other device has Auris open",
-  "Lecture sur {name}": "Playing on {name}"
+  "Lecture sur {name}": "Playing on {name}",
+  "Ouvrir sur le site de la source": "Open on the source's site"
 }
