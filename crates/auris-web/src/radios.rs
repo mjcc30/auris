@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 
 use auris_core::{AurisError, PlayerState, RadioEntry, RadioOrigin, SourceKind, Track};
 
-use crate::{ApiResult, AppState};
+use crate::{ApiResult, AppState, json_store};
 
 mod artist;
 mod directory;
@@ -75,28 +75,21 @@ fn favorites_path(data_dir: &Path) -> std::path::PathBuf {
     data_dir.join("radios.json")
 }
 
-fn load_favorites(data_dir: &Path) -> Vec<RadioEntry> {
-    let Ok(txt) = std::fs::read_to_string(favorites_path(data_dir)) else {
-        return Vec::new();
-    };
-    serde_json::from_str::<FavoritesFile>(&txt)
-        .map(|f| f.radios)
-        .unwrap_or_default()
+fn load_favorites(data_dir: &Path) -> auris_core::Result<Vec<RadioEntry>> {
+    json_store::load::<FavoritesFile>(&favorites_path(data_dir)).map(|f| f.radios)
 }
 
-fn save_favorites(data_dir: &Path, radios: &[RadioEntry]) -> Result<(), AurisError> {
+fn save_favorites(data_dir: &Path, radios: &[RadioEntry]) -> auris_core::Result<()> {
     let f = FavoritesFile {
         radios: radios.to_vec(),
     };
-    let txt = serde_json::to_string_pretty(&f)
-        .map_err(|e| AurisError::other(format!("radios.json: {e}")))?;
-    std::fs::write(favorites_path(data_dir), txt)
-        .map_err(|e| AurisError::other(format!("radios.json: {e}")))
+    json_store::save(&favorites_path(data_dir), &f)
 }
 
 /// Lists all radios: favorites + built-in + radio sources from the config.
 pub fn list_radios(s: &AppState) -> RadioList {
-    let favorites = load_favorites(&s.data_dir);
+    // an unreadable file is logged by the load; the other radios stay listed
+    let favorites = load_favorites(&s.data_dir).unwrap_or_default();
     let builtin = BUILTIN
         .iter()
         .map(|(id, name, url)| RadioEntry {
@@ -164,7 +157,7 @@ pub async fn post_radio(
             AurisError::InvalidUri(format!("URL invalide (http(s) attendu) : {url}")).into(),
         );
     }
-    let mut favs = load_favorites(&s.data_dir);
+    let mut favs = load_favorites(&s.data_dir)?;
     if favs.iter().any(|r| r.url == url) {
         return Err(AurisError::other("radio déjà dans les favoris").into());
     }
@@ -185,7 +178,7 @@ pub async fn delete_radio(
     State(s): State<AppState>,
     AxumPath(id): AxumPath<String>,
 ) -> ApiResult<Json<RadioList>> {
-    let mut favs = load_favorites(&s.data_dir);
+    let mut favs = load_favorites(&s.data_dir)?;
     let before = favs.len();
     favs.retain(|r| r.id != id);
     if favs.len() == before {

@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 
 use auris_core::{AurisError, PlayerState, Track};
 
-use crate::{ApiResult, AppState};
+use crate::{ApiResult, AppState, json_store};
 
 mod feed;
 
@@ -53,22 +53,15 @@ fn subs_path(data_dir: &Path) -> std::path::PathBuf {
     data_dir.join("podcasts.json")
 }
 
-fn load_subs(data_dir: &Path) -> Vec<PodcastShow> {
-    let Ok(txt) = std::fs::read_to_string(subs_path(data_dir)) else {
-        return Vec::new();
-    };
-    serde_json::from_str::<SubsFile>(&txt)
-        .map(|f| f.shows)
-        .unwrap_or_default()
+fn load_subs(data_dir: &Path) -> auris_core::Result<Vec<PodcastShow>> {
+    json_store::load::<SubsFile>(&subs_path(data_dir)).map(|f| f.shows)
 }
 
-fn save_subs(data_dir: &Path, shows: &[PodcastShow]) -> Result<(), AurisError> {
-    let txt = serde_json::to_string_pretty(&SubsFile {
+fn save_subs(data_dir: &Path, shows: &[PodcastShow]) -> auris_core::Result<()> {
+    let f = SubsFile {
         shows: shows.to_vec(),
-    })
-    .map_err(|e| AurisError::other(format!("podcasts.json: {e}")))?;
-    std::fs::write(subs_path(data_dir), txt)
-        .map_err(|e| AurisError::other(format!("podcasts.json: {e}")))
+    };
+    json_store::save(&subs_path(data_dir), &f)
 }
 
 fn show_id(feed_url: &str) -> String {
@@ -185,7 +178,7 @@ pub async fn get_podcasts(
 ) -> ApiResult<Json<Vec<PodcastShow>>> {
     let term = q.q.trim().to_string();
     if term.is_empty() {
-        let mut subs = load_subs(&s.data_dir);
+        let mut subs = load_subs(&s.data_dir)?;
         for x in subs.iter_mut() {
             x.subscribed = true;
         }
@@ -200,7 +193,8 @@ pub async fn get_podcasts(
     let body = pod_get(url, 300).await?;
     let resp: ItunesResp = serde_json::from_str(&body)
         .map_err(|e| AurisError::other(format!("iTunes search: {e}")))?;
-    let subs = load_subs(&s.data_dir);
+    // only flags the followed shows: the search works without them
+    let subs = load_subs(&s.data_dir).unwrap_or_default();
     let sub_urls: std::collections::HashSet<&str> =
         subs.iter().map(|x| x.feed_url.as_str()).collect();
     let shows = resp
@@ -233,12 +227,12 @@ pub async fn get_podcasts(
 // ---------- Subscriptions ----------
 
 /// `GET /api/podcasts/subscriptions` — followed shows.
-pub async fn get_subscriptions(State(s): State<AppState>) -> Json<Vec<PodcastShow>> {
-    let mut subs = load_subs(&s.data_dir);
+pub async fn get_subscriptions(State(s): State<AppState>) -> ApiResult<Json<Vec<PodcastShow>>> {
+    let mut subs = load_subs(&s.data_dir)?;
     for x in subs.iter_mut() {
         x.subscribed = true;
     }
-    Json(subs)
+    Ok(Json(subs))
 }
 
 #[derive(Debug, Deserialize)]
@@ -261,7 +255,7 @@ pub async fn post_subscribe(
     if !(feed_url.starts_with("http://") || feed_url.starts_with("https://")) {
         return Err(AurisError::InvalidUri(format!("feed_url invalide : {feed_url}")).into());
     }
-    let mut subs = load_subs(&s.data_dir);
+    let mut subs = load_subs(&s.data_dir)?;
     let id = show_id(&feed_url);
     let title = if b.title.trim().is_empty() {
         feed_url.clone()
@@ -288,7 +282,7 @@ pub async fn delete_subscription(
     State(s): State<AppState>,
     AxumPath(id): AxumPath<String>,
 ) -> ApiResult<Json<Vec<PodcastShow>>> {
-    let mut subs = load_subs(&s.data_dir);
+    let mut subs = load_subs(&s.data_dir)?;
     let before = subs.len();
     subs.retain(|x| x.id != id);
     if subs.len() == before {

@@ -36,6 +36,7 @@ pub mod downloads;
 pub mod extract;
 mod flow;
 pub mod fs;
+mod json_store;
 mod lastfm;
 mod listenbrainz;
 pub mod live;
