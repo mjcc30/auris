@@ -750,5 +750,6 @@
   "Cast vers {name}": "Casting to {name}",
   "Arrêter le cast": "Stop casting",
   "Cast arrêté — son sur le DAC local": "Cast stopped — audio back on the local DAC",
+  "durée totale {time}": "total time {time}",
   "Ouvrir sur le site de la source": "Open on the source's site"
 }
