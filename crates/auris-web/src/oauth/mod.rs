@@ -36,8 +36,8 @@ struct ProviderCfg {
     scope: Option<String>,
     /// Host advertised in the redirect_uri (default loopback, #512).
     redirect_host: String,
-    /// Preferred fixed port of the loopback listener (#512).
-    redirect_port: Option<u16>,
+    /// Fixed port of the loopback listener (#512).
+    redirect_port: u16,
 }
 
 /// Resolves the OAuth provider config of a source (Tidal for now, #290).
@@ -69,7 +69,7 @@ fn provider_for(src: &Source) -> Result<ProviderCfg, AurisError> {
                 redirect_host: oauth_redirect_host
                     .clone()
                     .unwrap_or_else(|| flow::DEFAULT_TIDAL_REDIRECT_HOST.to_string()),
-                redirect_port: *oauth_port,
+                redirect_port: oauth_port.unwrap_or(flow::DEFAULT_TIDAL_OAUTH_PORT),
             })
         }
         SourceKind::Qobuz { .. } => Err(AurisError::other(format!(
@@ -83,17 +83,10 @@ fn provider_for(src: &Source) -> Result<ProviderCfg, AurisError> {
     }
 }
 
-/// An in-progress authorization flow (waiting for the browser redirect).
-struct PendingFlow {
-    client_id: String,
-    token_url: String,
-    verifier: String,
-    redirect_uri: String,
-}
-
-/// Shared hub of pending OAuth flows (keyed by source id).
+/// Shared hub of pending OAuth flows: per source id, the task waiting for the
+/// browser redirect (it holds the loopback listener).
 pub struct OAuthHub {
-    pending: Mutex<HashMap<String, PendingFlow>>,
+    pending: Mutex<HashMap<String, tokio::task::JoinHandle<()>>>,
 }
 
 impl OAuthHub {
@@ -101,6 +94,16 @@ impl OAuthHub {
         Arc::new(OAuthHub {
             pending: Mutex::new(HashMap::new()),
         })
+    }
+
+    /// Stops the pending flow of `id` and waits until its listener is
+    /// dropped, so a new flow can bind the same fixed redirect port.
+    async fn cancel(&self, id: &str) {
+        let task = self.pending.lock().unwrap().remove(id);
+        if let Some(task) = task {
+            task.abort();
+            let _ = task.await;
+        }
     }
 }
 
@@ -126,13 +129,19 @@ pub async fn start_oauth(
 
     // #512 — advertise the configured redirect host (loopback by default):
     // Tidal rejects non-registered redirect URIs with error 1005.
+    s.oauth.cancel(&id).await;
     let loopback = flow::Loopback::bind_on_port(
         std::net::Ipv4Addr::UNSPECIFIED.into(),
         &provider.redirect_host,
-        provider.redirect_port,
+        Some(provider.redirect_port),
     )
     .await
-    .map_err(|e| AurisError::other(format!("oauth: bind loopback: {e}")))?;
+    .map_err(|e| {
+        AurisError::other(format!(
+            "oauth: port {} indisponible ({e}) — libérez-le ou changez oauth_port ; la redirect_uri de l'app Tidal doit être http://{}:{}/callback",
+            provider.redirect_port, provider.redirect_host, provider.redirect_port
+        ))
+    })?;
     let port = loopback.port;
     let redirect_uri = loopback.redirect_uri.clone();
     let state = flow::new_state();
@@ -148,38 +157,21 @@ pub async fn start_oauth(
         &[],
     )?;
 
-    s.oauth.pending.lock().unwrap().insert(
-        id.clone(),
-        PendingFlow {
-            client_id: provider.client_id.clone(),
-            token_url: provider.token_url.clone(),
-            verifier,
-            redirect_uri: redirect_uri.clone(),
-        },
-    );
-
     // Background task: wait for the redirect, exchange the code, persist the
     // session (0600) and rebuild the source backend so it picks the token up.
     let hub = s.oauth.clone();
     let sources = s.sources.clone();
     let data_dir = s.data_dir.clone();
     let source_id = id.clone();
-    tokio::spawn(async move {
+    let (client_id, token_url, callback_uri) =
+        (provider.client_id, provider.token_url, redirect_uri.clone());
+    // Locked across the spawn so the task's final remove() runs after the insert.
+    let mut pending = s.oauth.pending.lock().unwrap();
+    let task = tokio::spawn(async move {
         let result = async {
             let params = loopback.wait_for_callback(&state, CALLBACK_TIMEOUT).await?;
-            let pending = hub.pending.lock().unwrap().get(&source_id).map(|p| {
-                (
-                    p.client_id.clone(),
-                    p.token_url.clone(),
-                    p.verifier.clone(),
-                    p.redirect_uri.clone(),
-                )
-            });
-            let (client_id, token_url, verifier, redirect_uri) = pending.ok_or_else(|| {
-                AurisError::other("oauth: flux introuvable (redémarrez la connexion)")
-            })?;
             let client = reqwest::Client::new();
-            let form = flow::token_form(&client_id, &params.code, &redirect_uri, &verifier);
+            let form = flow::token_form(&client_id, &params.code, &callback_uri, &verifier);
             let tokens = flow::exchange_code(&client, &token_url, &form).await?;
             let path = flow::session_path(&data_dir, &source_id)?;
             flow::save_session(&path, &tokens)?;
@@ -195,6 +187,8 @@ pub async fn start_oauth(
             Err(e) => tracing::warn!("oauth: échec connexion source {source_id}: {e}"),
         }
     });
+    pending.insert(id, task);
+    drop(pending);
 
     Ok(Json(StartResponse {
         authorize_url,
