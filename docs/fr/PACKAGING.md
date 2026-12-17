@@ -80,7 +80,8 @@ Par défaut, `install.sh` s'installe **sans root** dans le profil de l'utilisate
 `%USERPROFILE%` + tâche planifiée utilisateur ; macOS : LaunchAgent) — voir
 [install.md](install.md). Dans ce mode, **aucun helper ni sudoers n'est requis** :
 l'updater remplace le binaire lui-même (re-exec, PID conservé, backup `auris.old`
-puis nettoyage), vérifie le sha256 contre `checksums-<triple>.txt` avant installation
+puis nettoyage), vérifie la signature minisign (canal nightly, voir plus bas) et le
+sha256 contre `checksums-<triple>.txt` avant installation
 (TLS rustls, aucun OpenSSL embarqué) et restaure le backup en cas d'échec. Le mode
 `--system` (root) reste disponible et utilise le helper verrouillé ci-dessus.
 
@@ -89,6 +90,57 @@ puis nettoyage), vérifie le sha256 contre `checksums-<triple>.txt` avant instal
 Si les secrets `GPG_PRIVATE_KEY` et `GPG_PASSPHRASE` sont définis sur le dépôt, le job
 `release` signe chaque `.deb`/`.rpm` (`.asc`) à la publication. Sans secret, les paquets
 sont publiés non signés ; l'intégrité reste assurée par `checksums.txt` / les `.sha256`.
+
+## Signature minisign des archives nightly (#530)
+
+Le workflow `nightly` signe chaque `auris-<triple>.tar.gz` avec
+[minisign](https://jedisct1.github.io/minisign/) et publie
+`auris-<triple>.tar.gz.minisig` à côté. Sur le canal nightly, l'updater télécharge
+le `.minisig` et le vérifie avec la clé publique compilée dans le binaire **avant**
+d'écrire quoi que ce soit sur le disque. Une signature absente, altérée ou d'une
+autre clé refuse la mise à jour ; aucun repli sur le sha256 (qui reste vérifié en
+plus). Le commentaire de confiance de la signature (`-t "file:<archive>"`) nomme
+l'archive : une signature valide dont le champ `file:` n'est pas l'asset téléchargé
+(l'archive d'une autre cible) est refusée. Tant que la clé embarquée est vide, toute mise à jour nightly est refusée et
+le workflow nightly ne publie rien.
+
+### Mise en place (une fois, mainteneur)
+
+Sur votre machine, hors du dépôt (minisign >= 0.10) :
+
+```bash
+minisign -G -p auris-minisign.pub -s auris-minisign.key   # demande un mot de passe (ou -W pour aucun)
+gh secret set MINISIGN_SECRET_KEY --env release --repo mjcc30/auris < auris-minisign.key
+gh secret set MINISIGN_PASSWORD --env release --repo mjcc30/auris  # seulement si la clé a un mot de passe (demandé)
+```
+
+Collez ensuite la **deuxième ligne** de `auris-minisign.pub` (base64, commence par `RW`) :
+
+1. dans `NIGHTLY_MINISIGN_PUBLIC_KEY` de `crates/auris-updater/src/verify.rs`
+   (le seul endroit où l'updater la lit ; le workflow nightly y vérifie chaque
+   signature) ;
+2. sous *Clé publique* ci-dessous, dans ce fichier et dans `docs/en/PACKAGING.md`.
+
+Gardez `auris-minisign.key` (et son mot de passe) dans votre gestionnaire de mots de
+passe, jamais dans git, même chiffrée. La perdre impose une nouvelle paire et une
+release dont l'updater embarque la nouvelle clé publique.
+
+### Clé publique
+
+Pas encore publiée : la paire de clés n'a pas été générée.
+
+Vérification manuelle d'une archive téléchargée :
+
+```bash
+minisign -V -P <clé publique> -m auris-x86_64-unknown-linux-gnu.tar.gz
+```
+
+Limites : les releases stables (`release.yml`) ne sont pas encore signées et gardent
+la seule vérification sha256 ; le helper privilégié des installations système
+revérifie le sha256 de l'archive stagée, dont l'updater a vérifié la signature avant
+de la stager. La signature ne porte pas de version : quelqu'un qui peut écrire dans
+la release `nightly` peut y remettre une ancienne archive signée (retour arrière) ;
+le comparateur de versions de #530 n'est pas encore fait.
 
 ## Lint local
 

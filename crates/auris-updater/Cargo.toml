@@ -17,3 +17,4 @@ semver = "1"
 reqwest = { workspace = true, features = ["blocking", "json"] }
 flate2 = "1"
 tar = "0.4"
+minisign-verify = "0.3.2"
