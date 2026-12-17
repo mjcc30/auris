@@ -1,7 +1,7 @@
 // Logique pure du lecteur, extraite de App.tsx pour être testée unitairement (vitest).
 // Aucun import runtime : uniquement des types, donc chargable en environnement node.
 
-import type { AudioFormat, PlayerState } from "./api";
+import { api, type AudioFormat, type PlayerState, type Track } from "./api";
 
 /// Durée longue façon Volumio collectionstats : « 1220:17:22 » (h:mm:ss).
 export function fmtPlaytime(secs: number): string {
@@ -56,4 +56,10 @@ export function liveOverride(isLive: boolean | null | undefined, streamTitle: st
 export function progressPct(positionSecs: number, durationSecs: number, isLive?: boolean): number {
   if (isLive || !isFinite(durationSecs) || durationSecs <= 0) return 0;
   return Math.min(100, Math.max(0, (positionSecs / durationSecs) * 100));
+}
+
+/** Cover of a track (#714): embedded art, else the source's own (cloud catalogues). */
+export function trackCover(t: Pick<Track, "id" | "uri" | "has_cover">): string | null {
+  if (t.has_cover) return api.coverUrl(t.id);
+  return t.uri.startsWith("src://") ? `/api/browse/cover?uri=${encodeURIComponent(t.uri)}` : null;
 }

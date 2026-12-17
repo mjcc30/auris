@@ -69,6 +69,7 @@ fn dir(src_id: &str, rel: &str, name: &str) -> BrowseEntry {
         size: None,
         format: None,
         is_audio: false,
+        meta: None,
     }
 }
 
@@ -317,6 +318,7 @@ fn files_to_entries(
             size,
             format: None,
             is_audio: true,
+            meta: None,
         });
     }
     out.sort_by(|a, b| a.name.cmp(&b.name));

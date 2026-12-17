@@ -568,6 +568,7 @@ impl SourcesManager {
                 size: None,
                 format: None,
                 is_audio: false,
+                meta: None,
             });
         }
         // The backend may stat directly (e.g. UPnP object_id); otherwise
@@ -762,6 +763,7 @@ mod tests {
             size: None,
             format: None,
             is_audio: true,
+            meta: None,
         };
         // seed the cache: browse must return it without any network call
         m.browse_cache.lock().unwrap().insert(

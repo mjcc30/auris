@@ -212,6 +212,7 @@ pub fn parse_line(src_id: &str, line: &str) -> Option<BrowseEntry> {
         size: None,
         format: None,
         is_audio: true,
+        meta: None,
     })
 }
 

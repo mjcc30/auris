@@ -12,6 +12,7 @@ import { editorialRails, kindIconName, sourceCardSub } from "../sources";
 
 import { dotClassOf, dotTitleOf } from "../sourcehealth";
 import { cl } from "../text";
+import { trackCover } from "../player";
 import { type Facet, type LibProps, type View } from "./types";
 import { useEffect, useMemo, useState } from "react";
 
@@ -194,7 +195,7 @@ export function Home({ state, sources, health, favs, onToggleFav, playTrack, pla
       {state?.current && (
         <Rail title={t("En lecture")}>
           <div className="card" onClick={() => playTrack(state.current!)}>
-            <div className="cover">{state.current.has_cover ? <img src={api.coverUrl(state.current.id)} alt="" /> : <Icon name="note" size={44} />}
+            <div className="cover"><SmartImg local={trackCover(state.current)} icon="note" size={44} />
               <FavHeart on={favs.tracks.includes(state.current.id)} onToggle={() => onToggleFav("track", state.current!.id)} />
             </div>
             <div className="t">{state.current.title}</div>

@@ -1107,6 +1107,8 @@ tr.link:hover { background: var(--hover, rgba(255,255,255,0.06)); }
 .np-credits { width: 100%; font-size: 13px; border-collapse: collapse; }
 .np-credits td { padding: 3px 0; vertical-align: top; }
 .np-credits td:first-child { color: var(--text-dim); width: 110px; padding-right: 8px; }
+/* links of the Now Playing panel (source site, MusicBrainz) follow the theme */
+.np-text a, .np-credits a { color: var(--accent); }
 .np-muted { color: var(--text-dim); font-size: 13px; }
 
 .np-lyrics { display: flex; flex-direction: column; padding: 8px 0; }
