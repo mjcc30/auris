@@ -308,8 +308,9 @@ async fn test_playback_unknown_source_fails_538() {
 
 // ---------- Tidal paste-token + test-playback (#540) ----------
 
-/// Mock of the Tidal v1 API: `GET /users/me` accepts only the `Bearer GOOD`
-/// token; favorites and playbackinfo are served for the user id 42 / track 999.
+/// Mock of the Tidal v1 API as it really answers: `GET /sessions` accepts only
+/// the `Bearer GOOD` token (there is no `/users/me`), `GET /users/42` gives the
+/// profile; favorites and playbackinfo are served for the user id 42 / track 999.
 async fn spawn_mock_tidal() -> String {
     fn bearer_ok(headers: &axum::http::HeaderMap) -> bool {
         headers
@@ -321,7 +322,25 @@ async fn spawn_mock_tidal() -> String {
     let manifest = base64_of_manifest();
     let app = axum::Router::new()
         .route(
-            "/users/me",
+            "/sessions",
+            axum::routing::get(|headers: axum::http::HeaderMap| async move {
+                if bearer_ok(&headers) {
+                    (
+                        axum::http::StatusCode::OK,
+                        axum::Json(serde_json::json!({
+                            "sessionId": "S", "userId": 42, "countryCode": "FR"
+                        })),
+                    )
+                } else {
+                    (
+                        axum::http::StatusCode::UNAUTHORIZED,
+                        axum::Json(serde_json::json!({ "userMessage": "Token expired" })),
+                    )
+                }
+            }),
+        )
+        .route(
+            "/users/42",
             axum::routing::get(|headers: axum::http::HeaderMap| async move {
                 if bearer_ok(&headers) {
                     (
