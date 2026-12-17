@@ -225,7 +225,7 @@ Téléchargez l'asset de votre plateforme dans les
 - `auris-x86_64-unknown-linux-gnu.tar.gz`
 - `auris-aarch64-unknown-linux-gnu.tar.gz` (Raspberry Pi 4/5 64 bits)
 - `auris-x86_64-apple-darwin.tar.gz` / `auris-aarch64-apple-darwin.tar.gz`
-- `auris-x86_64-pc-windows-msvc.zip`
+- `auris-x86_64-pc-windows-msvc.tar.gz` (les releases taguées ont aussi un `.zip`)
 
 Vérifiez l'intégrité avec le fichier de checksum par cible publié à côté de l'asset, ex. `checksums-x86_64-unknown-linux-gnu.txt` (`sha256sum -c`).
 
