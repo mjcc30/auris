@@ -2,7 +2,7 @@ import { Icon } from "../Icon";
 import { api, makeSource, type InputDevice, type MountInfo, type Source } from "../api";
 import { FsPicker } from "../components/FsPicker";
 import { t } from "../i18n";
-import { type SourceKindTab } from "../sources";
+import { keepEditedFields, type SourceKindTab } from "../sources";
 import { slugify } from "../text";
 import { useEffect, useRef, useState } from "react";
 
@@ -23,7 +23,7 @@ export function SourceModal({ source, sources, onClose, refresh, say, onProbe }:
   const [host, setHost] = useState(String((editing as Record<string, unknown> | null)?.host ?? ""));
   const [share, setShare] = useState(String((editing as Record<string, unknown> | null)?.share ?? ""));
   const [user, setUser] = useState(String((editing as Record<string, unknown> | null)?.user ?? ""));
-  const [password, setPassword] = useState("");
+  const [password, setPassword] = useState(String((editing as Record<string, unknown> | null)?.password ?? "")); // #739 masked by the server
   const [basePath, setBasePath] = useState(String((editing as Record<string, unknown> | null)?.base_path ?? ""));
   const [url, setUrl] = useState(String((editing as Record<string, unknown> | null)?.url ?? (editing as Record<string, unknown> | null)?.base_url ?? ""));
   const [quality, setQuality] = useState(String((editing as Record<string, unknown> | null)?.quality ?? "hires"));
@@ -78,7 +78,7 @@ export function SourceModal({ source, sources, onClose, refresh, say, onProbe }:
     setBusy(true);
     setError(null);
     try {
-      if (editing) await api.updateSource(editing.id, src);
+      if (editing) await api.updateSource(editing.id, { ...keepEditedFields(editing, tab), ...src } as Source);
       else await api.addSource(src);
       say(editing ? `Source « ${src.name} » modifiée` : `Source « ${src.name} » ajoutée`);
       onProbe(src.id); // sonde immédiate après ajout OU édition : l'ancienne sonde (badge HS) ne doit pas survivre (#314)

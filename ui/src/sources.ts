@@ -228,3 +228,11 @@ export function editorialRails(sources: Source[]): EditorialRail[] {
       uri: `src://${s.id}/${sec.rel}/`,
     })));
 }
+
+/** #739 — when editing, the source fields the form does not show (masked
+ *  secrets, advanced settings) are sent back as they are; the server keeps a
+ *  secret it receives masked. Nothing is kept for a new source or a new kind. */
+export function keepEditedFields(editing: Source | null, kind: string): Record<string, unknown> {
+  if (!editing || editing.kind !== kind) return {};
+  return Object.fromEntries(Object.entries(editing).filter(([k]) => !["id", "name", "enabled", "kind"].includes(k)));
+}

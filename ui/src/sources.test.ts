@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { allSourcesEntries, albumFolderUri, autoListView, editorialRails, groupRootEntries, hasRemoteCovers, isScannableKind, kindBlurb, kindIconName, kindLabel, sourceCardSub, sourceIdFromUri, archiveItemId, isArchiveItemUri} from "./sources";
+import type { Source } from "./api";
+import { allSourcesEntries, albumFolderUri, autoListView, editorialRails, groupRootEntries, hasRemoteCovers, isScannableKind, keepEditedFields, kindBlurb, kindIconName, kindLabel, sourceCardSub, sourceIdFromUri, archiveItemId, isArchiveItemUri} from "./sources";
 
 describe("kindIconName", () => {
   it("mappe les kinds connus vers une icône", () => {
@@ -204,5 +205,16 @@ describe("albumFolderUri (#559)", () => {
   it("null sans URI src://", () => {
     expect(albumFolderUri([])).toBeNull();
     expect(albumFolderUri(["http://example.com/x.mp3"])).toBeNull();
+  });
+});
+
+describe("keepEditedFields (#739)", () => {
+  const tidal = { id: "t", name: "Tidal", enabled: false, kind: "tidal", quality: "hires", token: "********", session_id: "********", api_base: "https://x" } as unknown as Source;
+  it("garde les champs que le formulaire n'affiche pas, sans id, nom, état ni type", () => {
+    expect(keepEditedFields(tidal, "tidal")).toEqual({ quality: "hires", token: "********", session_id: "********", api_base: "https://x" });
+  });
+  it("rien à garder pour un ajout ou un changement de type", () => {
+    expect(keepEditedFields(null, "tidal")).toEqual({});
+    expect(keepEditedFields(tidal, "qobuz")).toEqual({});
   });
 });

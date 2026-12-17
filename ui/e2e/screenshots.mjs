@@ -100,6 +100,22 @@ const SCENARIOS = {
     await page.locator(".seg-btn", { hasText: "YouTube (yt-dlp)" }).click();
     await page.waitForTimeout(400);
   },
+  // #739 — editing a SMB source: the password field shows the masked secret
+  // instead of starting empty (saving used to erase the stored password).
+  739: async (page) => {
+    await post("/api/__test/reset");
+    await post("/api/__test/mock-sources", {
+      sources: [{ id: "nas", name: "musique", enabled: true, kind: "smb", host: "192.0.2.129", share: "musique", user: "auris", password: "********", base_path: "" }],
+      health: { nas: { source_id: "nas", ok: true, latency_ms: 4, bytes_read: 0, detail: "", checked_at: 0 } },
+    });
+    await page.goto(BASE + "/", { waitUntil: "networkidle" });
+    await page.locator(".nav-item", { hasText: "Sources" }).click();
+    const card = page.locator(".src-card", { hasText: "musique" }).first();
+    await card.waitFor({ state: "visible", timeout: 10000 });
+    await card.locator('button[title="Modifier"]').click();
+    await page.locator(".modal").first().waitFor({ state: "visible" });
+    await page.waitForTimeout(400);
+  },
   // #477 (PR #488) — page Recherche v2 : barre compacte + chips de catégories
   // avec compteurs + filtres/tri. Sur main (avant) : h1 + grand hero. Le wait
   // sur `.content h2` fonctionne avec l'ancien et le nouveau mock.
