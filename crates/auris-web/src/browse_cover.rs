@@ -287,6 +287,7 @@ mod tests {
             is_audio: false,
             size: None,
             format: None,
+            meta: None,
         };
         let back = mk("back.jpg");
         let cover = mk("Cover.PNG");
