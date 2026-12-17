@@ -1,5 +1,12 @@
 # HANDOFF.md — recovery after session loss
 
+## 2026-12-17 (v55) — #582 étape 3a : mesurée sur instance release, mutants et check.py restent
+
+- Branche `feat/web/spotify-links-582` mise à jour sur `origin/main` (merge). Cartes projections : le découpage de `manager.rs` faisait disparaître toutes les sources de `auris-sources` (l'extracteur lisait `manager.rs`) ; `extract.py` lit maintenant `manager/mod.rs` (ou `manager.rs` pour une révision plus ancienne) : comparaison vide avec `--definition head`.
+- Mesures (release isolée, Windows, sortie navigateur, source YouTube de qualité 140 car l'auto donne l'Opus/WebM, voir plus bas) : `spotify:track:4cOdK2wGLETKBW3PvgPWqT` 1re lecture 4,5 s avant le son (realtime_ratio 1,000, 0 trou), lectures suivantes 3,1 à 3,3 s (lecture directe de la vidéo : 3,9 à 4,1 s) ; `POST /api/spotify/resolve` de la playlist Today's Top Hits : 50 pistes en 0,5 s.
+- Constats hors de cette branche (non corrigés) : (1) le sélecteur YouTube `auto` (`bestaudio/best`) choisit le format 251 WebM/Opus : symphonia l'ouvre mais décode 0 trame (« EOF decode apres 0 trames »), silence total, même pour `src://yt/video/<id>` ; (2) au passage à la piste suivante, la 2e ouverture d'une vidéo YouTube juste après le préchargement échoue parfois avec « ffprobe a échoué sur ce flux », avec ou sans Spotify ; le silence entre deux pistes distantes va de 3,8 à 11 s (préchargement déclenché 1 s avant la fin du décodage, ouverture yt-dlp d'environ 3 s, faite deux fois).
+- Restent : `cargo mutants --in-diff`, `python tools/check.py`, la PR. Tâche bloquée : le disque C: est tombé à 250 Mo libres pendant la session (processus étranger, pas le target de cette tâche), aucun autre build n'a été lancé.
+
 ## 2026-12-17 (v54) — focus Internet Archive : #754, #753, #671, #664 mergées ; #582 archive.org, #665 et #755 confiés
 
 - **Mergées** :
