@@ -15,6 +15,12 @@
 - **Piège** : les PR qui écrivent « Refs #NN » au lieu de « Closes #NN » laissent l'issue ouverte après le merge (#618, #580) : vérifier puis fermer à la main.
 - **Hébergement cloud (discussion, rien de fait)** : ne rien exposer sur Internet avant #588 et #590. Cloud Run ne convient qu'à une démo jetable (HTTP seul donc pas de MPD 6600, pas de disque persistant, CPU coupé entre requêtes). Accès distant perso : Tailscale ou Cloudflare Tunnel vers le Pi ; vitrine : la démo GitHub Pages existante.
 
+## 2026-12-16 (v47) — #610 un pair muet ne fige plus la boucle multiroom
+
+- Cause mesurée : les sondes d'horloge (3 s chacune) tournaient dans le thread de la balise. Correctif : thread `auris-mr-clock`, seuls les membres d'un groupe sont sondés, cache plafonné à 64 pairs (un membre évince un inconnu). `multiroom.rs` découpé en `multiroom/{beacon,handlers,sync}.rs`.
+- Avant/après (instance release isolée, Windows, 30 fausses annonces d'un serveur muet) : plus long silence de la balise 92,9 s → 20,5 s (période normale 20 s).
+- Limites : les balises restent non authentifiées (un faux pair peut usurper l'id d'un membre) ; l'UI n'affiche plus la latence des pairs hors groupe.
+
 ## 2026-12-16 (v47) — #598 config.toml illisible et surcharges d'environnement
 
 - `AppConfig::load` renvoie une erreur si le fichier existe mais ne se lit pas (syntaxe, vide, non UTF-8) : le serveur et `auris update` s'arrêtent sans rien écrire. Les sinks passent par `AppConfig::update`, les `AURIS_*` par `apply_env` sur la copie d'exécution seulement ; `--data-dir` n'est plus écrit dans le fichier.

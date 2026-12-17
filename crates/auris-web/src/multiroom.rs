@@ -9,28 +9,29 @@
 //!   that time then locks position (seek).
 //! - Volume per zone (peer) and per group.
 
-use std::collections::HashMap;
-use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
+use std::collections::{HashMap, HashSet};
+use std::net::Ipv4Addr;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use axum::{
-    Json,
-    extract::{Path, State},
-    response::IntoResponse,
-};
 use md5::{Digest, Md5};
 use serde::{Deserialize, Serialize};
 
 use crate::AppState;
 
+mod beacon;
+mod handlers;
+mod sync;
+
+pub use beacon::spawn_beacon;
+pub use handlers::*;
+
 const MCAST: Ipv4Addr = Ipv4Addr::new(239, 255, 255, 251);
 const MCAST_PORT: u16 = 3011;
 const BEACON_PERIOD: Duration = Duration::from_secs(20);
 const PEER_TTL: Duration = Duration::from_secs(75);
-/// Sync margin added to start_at (network buffer + processing).
-const SYNC_DELAY_MS: u64 = 1500;
+const MAX_PEERS: usize = 64;
 
 // ---------- models ----------
 
@@ -143,11 +144,28 @@ impl MultiroomHub {
         v
     }
 
+    /// Records a beacon. Beacons are unauthenticated, so the cache is capped:
+    /// once full, only a group member gets in, in place of a non-member.
     pub fn upsert_peer(&self, p: PeerInfo) {
-        self.peers
-            .lock()
-            .unwrap()
-            .insert(p.id.clone(), (p, Instant::now()));
+        let members = self.member_ids();
+        let mut m = self.peers.lock().unwrap();
+        if m.len() >= MAX_PEERS && !m.contains_key(&p.id) {
+            let cutoff = Instant::now() - PEER_TTL;
+            m.retain(|_, (_, seen)| *seen > cutoff);
+            if m.len() >= MAX_PEERS {
+                let victim = m.keys().find(|id| !members.contains(*id)).cloned();
+                match victim {
+                    Some(v) if members.contains(&p.id) => m.remove(&v),
+                    _ => return,
+                };
+            }
+        }
+        m.insert(p.id.clone(), (p, Instant::now()));
+    }
+
+    fn member_ids(&self) -> HashSet<String> {
+        let groups = self.groups.lock().unwrap();
+        groups.iter().flat_map(|g| g.members.clone()).collect()
     }
 
     pub fn peers(&self) -> Vec<PeerInfo> {
@@ -157,6 +175,14 @@ impl MultiroomHub {
         let mut v: Vec<PeerInfo> = m.values().map(|(p, _)| p.clone()).collect();
         v.sort_by(|a, b| a.name.cmp(&b.name));
         v
+    }
+
+    /// Peers whose clock the background thread keeps measuring.
+    pub fn probe_targets(&self) -> Vec<PeerInfo> {
+        let members = self.member_ids();
+        let mut peers = self.peers();
+        peers.retain(|p| members.contains(&p.id));
+        peers
     }
 
     pub fn groups(&self) -> Vec<Group> {
@@ -263,518 +289,6 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-// ---------- multicast beacon ----------
-
-/// Starts the beacon loop (send every 20 s + receive beacons from
-/// other instances). Dedicated thread, never panics.
-pub fn spawn_beacon(state: AppState) {
-    let _ = std::thread::Builder::new()
-        .name("auris-multiroom".into())
-        .spawn(move || beacon_loop(state));
-}
-
-fn self_base(state: &AppState) -> String {
-    let port = state
-        .bound_addr
-        .read()
-        .unwrap()
-        .map(|a| a.port())
-        .unwrap_or(3000);
-    let ip = state
-        .bound_addr
-        .read()
-        .unwrap()
-        .map(|a| a.ip())
-        .filter(|ip| !ip.is_unspecified())
-        .map(|ip| ip.to_string())
-        .unwrap_or_else(crate::dlna_renderer::local_ip);
-    format!("http://{ip}:{port}")
-}
-
-fn beacon_loop(state: AppState) {
-    let mcast_addr = SocketAddr::new(MCAST.into(), MCAST_PORT);
-    let sock = match UdpSocket::bind((Ipv4Addr::UNSPECIFIED, MCAST_PORT)) {
-        Ok(s) => {
-            let _ = s.join_multicast_v4(&MCAST, &Ipv4Addr::UNSPECIFIED);
-            let _ = s.set_read_timeout(Some(Duration::from_millis(500)));
-            s
-        }
-        Err(_) => match UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)) {
-            Ok(s) => {
-                let _ = s.join_multicast_v4(&MCAST, &Ipv4Addr::UNSPECIFIED);
-                s
-            }
-            Err(e) => {
-                tracing::warn!("multiroom: socket multicast indisponible: {e}");
-                return;
-            }
-        },
-    };
-    let receiving = sock
-        .local_addr()
-        .map(|a| a.port() == MCAST_PORT)
-        .unwrap_or(false);
-    let mut buf = [0u8; 2048];
-    let mut last_beacon = Instant::now() - BEACON_PERIOD;
-    // Refreshes the clock offsets of online peers every 5 s (#94).
-    let mut last_clock = Instant::now() - Duration::from_secs(5);
-    loop {
-        if last_clock.elapsed() >= Duration::from_secs(5) {
-            last_clock = Instant::now();
-            for p in state.multiroom.peers() {
-                if let Some(c) = estimate_clock_blocking(&p.base) {
-                    state.multiroom.set_peer_clock(&p.id, c);
-                }
-            }
-        }
-        if last_beacon.elapsed() >= BEACON_PERIOD {
-            let beacon = PeerInfo {
-                id: state.multiroom.self_id.clone(),
-                name: crate::dlna_renderer::friendly_name(&state),
-                base: self_base(&state),
-                version: env!("CARGO_PKG_VERSION").to_string(),
-                ts_ms: now_ms(),
-            };
-            if let Ok(txt) = serde_json::to_string(&beacon) {
-                let _ = sock.send_to(txt.as_bytes(), mcast_addr);
-            }
-            last_beacon = Instant::now();
-        }
-        if !receiving {
-            std::thread::sleep(Duration::from_millis(500));
-            continue;
-        }
-        match sock.recv_from(&mut buf) {
-            Ok((n, _)) => {
-                if let Ok(p) = serde_json::from_slice::<PeerInfo>(&buf[..n])
-                    && p.id != state.multiroom.self_id
-                {
-                    state.multiroom.upsert_peer(p);
-                }
-            }
-            Err(e)
-                if e.kind() == std::io::ErrorKind::WouldBlock
-                    || e.kind() == std::io::ErrorKind::TimedOut => {}
-            Err(_) => std::thread::sleep(Duration::from_secs(2)),
-        }
-    }
-}
-
-// ---------- sync ----------
-
-/// Keeps the sample with minimal RTT (the NTP-like offset is all the more
-/// reliable as the RTT is low) — pure function, unit-tested (#94).
-fn best_of(samples: &[(i64, u64)]) -> Option<(i64, u64)> {
-    samples.iter().min_by_key(|(_, rtt)| *rtt).copied()
-}
-
-/// Probes `/api/multiroom/clock` once: returns (offset_ms, rtt_ms).
-async fn clock_probe(client: &reqwest::Client, base: &str) -> Option<(i64, u64)> {
-    let t0 = now_ms() as i64;
-    let resp = client
-        .get(format!("{base}/api/multiroom/clock"))
-        .timeout(Duration::from_secs(3))
-        .send()
-        .await
-        .ok()?;
-    let t1 = now_ms() as i64;
-    let v: serde_json::Value = resp.json().await.ok()?;
-    let peer_now = v.get("now_ms")?.as_i64()?;
-    let rtt = (t1 - t0).max(0) as u64;
-    Some((peer_now - (t0 + rtt as i64 / 2), rtt))
-}
-
-/// Estimates a peer's clock offset over several probes (3) and keeps
-/// the best RTT (#94) — async version (from a handler).
-async fn estimate_clock(client: &reqwest::Client, base: &str) -> Option<PeerClock> {
-    let mut samples = Vec::new();
-    for _ in 0..3 {
-        if let Some(s) = clock_probe(client, base).await {
-            samples.push(s);
-        }
-    }
-    let (offset_ms, rtt_ms) = best_of(&samples)?;
-    Some(PeerClock {
-        offset_ms,
-        rtt_ms,
-        measured_ms: now_ms(),
-    })
-}
-
-/// Blocking variant for the beacon loop (dedicated thread, #94).
-fn estimate_clock_blocking(base: &str) -> Option<PeerClock> {
-    let client = reqwest::blocking::Client::builder()
-        .timeout(Duration::from_secs(3))
-        .build()
-        .ok()?;
-    let mut samples = Vec::new();
-    for _ in 0..3 {
-        let t0 = now_ms() as i64;
-        let resp = client
-            .get(format!("{base}/api/multiroom/clock"))
-            .send()
-            .ok()?;
-        let t1 = now_ms() as i64;
-        let v: serde_json::Value = resp.json().ok()?;
-        let peer_now = v.get("now_ms")?.as_i64()?;
-        let rtt = (t1 - t0).max(0) as u64;
-        samples.push((peer_now - (t0 + rtt as i64 / 2), rtt));
-    }
-    let (offset_ms, rtt_ms) = best_of(&samples)?;
-    Some(PeerClock {
-        offset_ms,
-        rtt_ms,
-        measured_ms: now_ms(),
-    })
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Receive {
-    pub action: String,
-    #[serde(default)]
-    pub uri: Option<String>,
-    /// start time expressed in the receiver's clock (unix ms).
-    #[serde(default)]
-    pub start_at_ms: Option<u64>,
-    #[serde(default)]
-    pub position_secs: Option<f64>,
-    #[serde(default)]
-    pub volume: Option<u8>,
-}
-
-/// Applies a command received from another group member.
-fn apply_receive(state: &AppState, r: Receive) {
-    match r.action.as_str() {
-        "play" => {
-            if let Some(uri) = r.uri.clone() {
-                match r.start_at_ms {
-                    Some(at) => {
-                        // Snapcast-style dated start (#94): we preload
-                        // the track immediately (stream opening + decoding
-                        // during the sync window), pause, then
-                        // resume exactly at the said time — the residual latency
-                        // is only that of the resume (~1 buffer).
-                        let engine = state.engine.clone();
-                        let pos = r.position_secs.unwrap_or(0.0);
-                        tokio::spawn(async move {
-                            engine.play_uri(uri);
-                            if pos > 0.0 {
-                                engine.seek(pos);
-                            }
-                            engine.pause();
-                            let now = now_ms();
-                            if at > now {
-                                tokio::time::sleep(Duration::from_millis(at - now)).await;
-                            }
-                            engine.resume();
-                        });
-                    }
-                    None => {
-                        state.engine.play_uri(uri);
-                        if let Some(pos) = r.position_secs
-                            && pos > 0.0
-                        {
-                            state.engine.seek(pos);
-                        }
-                    }
-                }
-            }
-        }
-        "pause" => state.engine.pause(),
-        "stop" => state.engine.stop(),
-        "seek" => {
-            if let Some(pos) = r.position_secs {
-                state.engine.seek(pos);
-            }
-        }
-        "volume" => {
-            if let Some(v) = r.volume {
-                state.engine.set_volume(v);
-            }
-        }
-        other => tracing::debug!("multiroom: action reçue inconnue {other}"),
-    }
-}
-
-/// Sends a command to a peer; returns true if accepted (HTTP 2xx).
-async fn send_to_peer(client: &reqwest::Client, base: &str, r: &Receive) -> bool {
-    client
-        .post(format!("{base}/api/multiroom/receive"))
-        .timeout(Duration::from_secs(5))
-        .json(r)
-        .send()
-        .await
-        .map(|resp| resp.status().is_success())
-        .unwrap_or(false)
-}
-
-#[derive(Debug, Serialize)]
-pub struct GroupActionReport {
-    pub group: String,
-    pub action: String,
-    pub ok: Vec<String>,
-    pub failed: Vec<String>,
-}
-
-/// Broadcasts an action to all group members (local included).
-async fn broadcast(
-    state: &AppState,
-    group_id: &str,
-    action: &str,
-    uri: Option<String>,
-    position: Option<f64>,
-    volume: Option<u8>,
-    only_member: Option<&str>,
-) -> Result<GroupActionReport, String> {
-    let groups = state.multiroom.groups();
-    let grp = groups
-        .iter()
-        .find(|g| g.id == group_id)
-        .cloned()
-        .ok_or_else(|| format!("groupe inconnu: {group_id}"))?;
-    let client = reqwest::Client::new();
-    let mut ok: Vec<String> = Vec::new();
-    let mut failed: Vec<String> = Vec::new();
-    for member in &grp.members {
-        if let Some(only) = only_member
-            && member != only
-        {
-            continue;
-        }
-        if member == &state.multiroom.self_id {
-            let r = Receive {
-                action: action.to_string(),
-                uri: uri.clone(),
-                start_at_ms: None,
-                position_secs: position,
-                volume,
-            };
-            apply_receive(state, r);
-            ok.push("local".to_string());
-        } else {
-            let peer = state
-                .multiroom
-                .peers()
-                .into_iter()
-                .find(|p| &p.id == member);
-            let Some(peer) = peer else {
-                failed.push(format!("{member} (hors ligne)"));
-                continue;
-            };
-            // master clock: start_at expressed in the peer's clock (#94) —
-            // offset cached by the beacon, re-probed if stale
-            let clock = match state.multiroom.peer_clock(member) {
-                Some(c) if c.fresh() => Some(c),
-                _ => {
-                    let c = estimate_clock(&client, &peer.base).await;
-                    if let Some(c) = c {
-                        state.multiroom.set_peer_clock(member, c);
-                    }
-                    c
-                }
-            };
-            let start_at_ms =
-                clock.map(|c| (now_ms() as i64 + c.offset_ms + SYNC_DELAY_MS as i64) as u64);
-            let r = Receive {
-                action: action.to_string(),
-                uri: uri.clone(),
-                start_at_ms,
-                position_secs: position,
-                volume,
-            };
-            if send_to_peer(&client, &peer.base, &r).await {
-                ok.push(peer.name);
-            } else {
-                failed.push(peer.name);
-            }
-        }
-    }
-    Ok(GroupActionReport {
-        group: grp.name,
-        action: action.to_string(),
-        ok,
-        failed,
-    })
-}
-
-// ---------- handlers ----------
-
-pub async fn get_state(State(s): State<AppState>) -> Json<MultiroomState> {
-    Json(MultiroomState {
-        self_id: s.multiroom.self_id.clone(),
-        self_name: crate::dlna_renderer::friendly_name(&s),
-        peers: s.multiroom.peers(),
-        groups: s.multiroom.groups(),
-        clocks: s.multiroom.clock_infos(),
-    })
-}
-
-pub async fn get_clock(State(_s): State<AppState>) -> Json<serde_json::Value> {
-    Json(serde_json::json!({ "now_ms": now_ms() }))
-}
-
-#[derive(Deserialize)]
-pub struct GroupBody {
-    name: String,
-}
-
-pub async fn post_group(State(s): State<AppState>, Json(b): Json<GroupBody>) -> Json<Group> {
-    Json(s.multiroom.create_group(&b.name))
-}
-
-pub async fn delete_group(
-    State(s): State<AppState>,
-    Path(id): Path<String>,
-) -> Json<serde_json::Value> {
-    Json(serde_json::json!({ "removed": s.multiroom.delete_group(&id) }))
-}
-
-#[derive(Deserialize)]
-pub struct MemberBody {
-    member: String,
-    #[serde(default = "default_true")]
-    add: bool,
-}
-
-fn default_true() -> bool {
-    true
-}
-
-pub async fn post_member(
-    State(s): State<AppState>,
-    Path(id): Path<String>,
-    Json(b): Json<MemberBody>,
-) -> axum::response::Response {
-    match s.multiroom.set_member(&id, &b.member, b.add) {
-        Some(g) => Json(g).into_response(),
-        None => (
-            axum::http::StatusCode::NOT_FOUND,
-            Json(serde_json::json!({ "error": "groupe inconnu" })),
-        )
-            .into_response(),
-    }
-}
-
-#[derive(Deserialize)]
-pub struct PlayBody {
-    group: String,
-    #[serde(default)]
-    uri: Option<String>,
-    #[serde(default)]
-    position: Option<f64>,
-}
-
-pub async fn post_play(
-    State(s): State<AppState>,
-    Json(b): Json<PlayBody>,
-) -> axum::response::Response {
-    // default uri = current track
-    let uri = b.uri.or_else(|| s.engine.state().current.map(|t| t.uri));
-    let position = b.position.unwrap_or_else(|| s.engine.state().position_secs);
-    match broadcast(&s, &b.group, "play", uri, Some(position), None, None).await {
-        Ok(rep) => Json(rep).into_response(),
-        Err(e) => (
-            axum::http::StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({ "error": e })),
-        )
-            .into_response(),
-    }
-}
-
-#[derive(Deserialize)]
-pub struct GroupBody2 {
-    group: String,
-}
-
-pub async fn post_pause(
-    State(s): State<AppState>,
-    Json(b): Json<GroupBody2>,
-) -> axum::response::Response {
-    match broadcast(&s, &b.group, "pause", None, None, None, None).await {
-        Ok(rep) => Json(rep).into_response(),
-        Err(e) => (
-            axum::http::StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({ "error": e })),
-        )
-            .into_response(),
-    }
-}
-
-pub async fn post_stop(
-    State(s): State<AppState>,
-    Json(b): Json<GroupBody2>,
-) -> axum::response::Response {
-    match broadcast(&s, &b.group, "stop", None, None, None, None).await {
-        Ok(rep) => Json(rep).into_response(),
-        Err(e) => (
-            axum::http::StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({ "error": e })),
-        )
-            .into_response(),
-    }
-}
-
-#[derive(Deserialize)]
-pub struct SeekBody {
-    group: String,
-    secs: f64,
-}
-
-pub async fn post_seek(
-    State(s): State<AppState>,
-    Json(b): Json<SeekBody>,
-) -> axum::response::Response {
-    match broadcast(&s, &b.group, "seek", None, Some(b.secs), None, None).await {
-        Ok(rep) => Json(rep).into_response(),
-        Err(e) => (
-            axum::http::StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({ "error": e })),
-        )
-            .into_response(),
-    }
-}
-
-#[derive(Deserialize)]
-pub struct VolumeBody {
-    group: String,
-    /// targeted member (per-zone volume); absent = the whole group
-    #[serde(default)]
-    member: Option<String>,
-    volume: u8,
-}
-
-pub async fn post_volume(
-    State(s): State<AppState>,
-    Json(b): Json<VolumeBody>,
-) -> axum::response::Response {
-    match broadcast(
-        &s,
-        &b.group,
-        "volume",
-        None,
-        None,
-        Some(b.volume),
-        b.member.as_deref(),
-    )
-    .await
-    {
-        Ok(rep) => Json(rep).into_response(),
-        Err(e) => (
-            axum::http::StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({ "error": e })),
-        )
-            .into_response(),
-    }
-}
-
-pub async fn post_receive(
-    State(s): State<AppState>,
-    Json(r): Json<Receive>,
-) -> axum::response::Response {
-    apply_receive(&s, r);
-    Json(serde_json::json!({ "ok": true })).into_response()
-}
-
 // ---------- tests ----------
 
 #[cfg(test)]
@@ -799,16 +313,6 @@ mod tests {
         assert_eq!(a, b);
         assert_eq!(a.len(), 36);
         let _ = std::fs::remove_dir_all(&d);
-    }
-
-    #[test]
-    fn best_of_garde_le_rtt_minimal() {
-        // (offset, rtt) — we keep the fastest sample
-        assert_eq!(best_of(&[(5, 40), (2, 12), (9, 25)]), Some((2, 12)));
-        assert_eq!(best_of(&[]), None);
-        assert_eq!(best_of(&[(7, 3)]), Some((7, 3)));
-        // at equal RTT, the first wins (min_by_key is stable)
-        assert_eq!(best_of(&[(1, 10), (2, 10)]), Some((1, 10)));
     }
 
     #[test]
@@ -888,6 +392,45 @@ mod tests {
         assert_eq!(q.base, "http://192.168.1.10:3000");
     }
 
+    fn peer(id: &str) -> PeerInfo {
+        PeerInfo {
+            id: id.into(),
+            name: id.into(),
+            base: "b".into(),
+            version: "v".into(),
+            ts_ms: 0,
+        }
+    }
+
+    #[test]
+    fn only_group_members_are_probed() {
+        let d = tmp_dir("probe");
+        let hub = MultiroomHub::new(d.clone(), "self".into());
+        let g = hub.create_group("g");
+        hub.set_member(&g.id, "member", true);
+        hub.upsert_peer(peer("member"));
+        hub.upsert_peer(peer("stranger"));
+        let ids: Vec<String> = hub.probe_targets().into_iter().map(|p| p.id).collect();
+        assert_eq!(ids, vec!["member".to_string()]);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn peer_cache_is_capped_but_admits_group_members() {
+        let d = tmp_dir("cap");
+        let hub = MultiroomHub::new(d.clone(), "self".into());
+        let g = hub.create_group("g");
+        hub.set_member(&g.id, "member", true);
+        for i in 0..100 {
+            hub.upsert_peer(peer(&format!("fake-{i}")));
+        }
+        assert_eq!(hub.peers().len(), 64);
+        hub.upsert_peer(peer("member"));
+        assert_eq!(hub.peers().len(), 64);
+        assert!(hub.peers().iter().any(|p| p.id == "member"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     #[test]
     fn peer_ttl_expiry() {
         let d = tmp_dir("ttl");
@@ -909,12 +452,5 @@ mod tests {
         }
         assert_eq!(hub.peers().len(), 0);
         let _ = std::fs::remove_dir_all(&d);
-    }
-
-    #[test]
-    fn receive_deserialize_defaults() {
-        let r: Receive = serde_json::from_str(r#"{"action":"pause"}"#).unwrap();
-        assert_eq!(r.action, "pause");
-        assert!(r.uri.is_none() && r.start_at_ms.is_none() && r.volume.is_none());
     }
 }
