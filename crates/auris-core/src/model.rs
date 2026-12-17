@@ -362,11 +362,11 @@ pub enum SourceKind {
         /// portal app, so the LAN-IP redirect of #336 is rejected (1005) — #512.
         #[serde(default)]
         oauth_redirect_host: Option<String>,
-        /// Preferred fixed port of the loopback listener (must match a
-        /// registered redirect URI); falls back to an ephemeral port — #512.
+        /// Fixed port of the loopback listener (default 9095); must match
+        /// the registered redirect URI, so a busy port is an error — #512.
         #[serde(default)]
         oauth_port: Option<u16>,
-        /// OAuth scopes requested (default r_usr w_usr w_sub); must match
+        /// OAuth scopes requested (default r_usr w_usr); must match
         /// the scopes enabled on the developer portal app — #512.
         #[serde(default)]
         oauth_scope: Option<String>,
