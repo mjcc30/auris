@@ -147,7 +147,8 @@ sur le DAC local comme en « Jouer ici », et se met à jour à chaud sans coupu
 
 | Méthode | Route | Description |
 |---|---|---|
-| POST | `/api/player/output` | `{ "mode": "local" \| "browser" \| "cast" }` — « Jouer ici » : le navigateur courant devient la sortie audio ; le mode est **persistant** (`output_mode` dans `config.toml`) |
+| POST | `/api/player/output` | `{ "mode": "local" \| "browser" \| "cast", "client"?: "<id>" }` — « Jouer ici » : le navigateur courant devient la sortie audio ; le mode est **persistant** (`output_mode` dans `config.toml`). Avec `client` (#668), seule cette interface reçoit le flux `/ws/audio` (cible non persistée) |
+| GET | `/api/player/clients` | `{ "clients": [{ "id", "name" }], "target": "<id>" \| null }` — appareils dont l'interface est ouverte (`/ws?client=<id>&name=<nom>`) et cible de « Jouer ici » (#668) |
 | WS | `/ws/audio` | flux binaire : trame texte `audio_spec` (JSON) puis PCM f32 LE entrelacé, post-gain (volume UI actif) |
 
 `PlayerState.output_mode` = `"local"`, `"browser"` ou `"cast"`.

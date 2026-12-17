@@ -2,6 +2,7 @@ import { isCoverBackground } from "./appearance";
 import { Icon } from "./Icon";
 import { api, dopCarrier, type AlarmsInfo, type AppearanceSettings, type AudioDevice, type AuthStatus, type DopStatus, type FavKind, type Favorites, type FlowStatus, type LibraryStats, type Packs, type PlayerState, type Playlist, type Settings, type Source, type SourceHealth, type SystemInfo, type Track, type UpdateInfo, type UpnpDevice } from "./api";
 import { BrowserAudio } from "./browserAudio";
+import { withDevice } from "./device";
 import { isDemo } from "./demo";
 import { NowPlayingPanel } from "./components/NowPlayingPanel";
 import { PlayerBar } from "./components/PlayerBar";
@@ -279,7 +280,7 @@ export default function App() {
     refresh();
     scanUpnp();
     // #480 : en mode démo (preview Pages sans backend), pas de WebSocket.
-    const ws = isDemo() ? null : new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
+    const ws = isDemo() ? null : new WebSocket(withDevice(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`));
     let disposed = false;
     if (ws) ws.onclose = () => { if (!disposed) setConnLost(true); };
     // Les événements « state » (horloge de position toutes les 500 ms) mettent à jour

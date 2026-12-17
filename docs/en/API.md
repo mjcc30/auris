@@ -172,7 +172,8 @@ system sound server: a connected A2DP device is a cpal device named
 
 | Method | Route | Description |
 |---|---|---|
-| POST | `/api/player/output` | `{ "mode": "local" \| "browser" \| "cast" }` — "Play here": the current browser becomes the audio output; the mode is **persistent** (`output_mode` in `config.toml`) |
+| POST | `/api/player/output` | `{ "mode": "local" \| "browser" \| "cast", "client"?: "<id>" }` — "Play here": the current browser becomes the audio output; the mode is **persistent** (`output_mode` in `config.toml`). With `client` (#668), only that open UI gets the `/ws/audio` stream (target not persisted) |
+| GET | `/api/player/clients` | `{ "clients": [{ "id", "name" }], "target": "<id>" \| null }` — devices with an open UI (`/ws?client=<id>&name=<name>`) and the "Play here" target (#668) |
 | WS | `/ws/audio` | binary stream: `audio_spec` text frame (JSON) then interleaved f32 LE PCM, post-gain (UI volume active) |
 
 `PlayerState.output_mode` = `"local"`, `"browser"` or `"cast"`.
