@@ -289,26 +289,36 @@ impl Updater {
     fn update_stable(&self) -> Result<UpdateInfo> {
         let rel = self.fetch_release("latest")?;
         let tag = rel["tag_name"].as_str().unwrap_or("latest").to_string();
-        self.install_release(&rel, &tag, self.release_page_url())
+        // shortcut: stable releases are not signed yet (release.yml), sha256 only;
+        // pass a key here once release.yml publishes `.minisig` files.
+        self.install_release(&rel, &tag, self.release_page_url(), None)
     }
 
-    /// Canal nightly : installe l'asset de la release `nightly` (#425).
+    /// Canal nightly : installe l'asset de la release `nightly` (#425), signé
+    /// minisign (#530).
     fn update_nightly(&self) -> Result<UpdateInfo> {
         let rel = self.fetch_release("nightly")?;
         let label = Self::nightly_label(&rel);
-        self.install_release(&rel, &label, self.release_tag_url("nightly"))
+        self.install_release(
+            &rel,
+            &label,
+            self.release_tag_url("nightly"),
+            Some(verify::NIGHTLY_MINISIGN_PUBLIC_KEY),
+        )
     }
 
     /// Telecharge l'asset `auris-<target>.tar.gz` de `rel`, verifie son sha256
     /// contre `checksums-<target>.txt` de la meme release (fail closed, #425 :
     /// en install user il n'y a pas de helper root pour re-verifier), extrait le
     /// binaire et remplace l'exe courant (`.old` conserve, restaure en cas
-    /// d'echec de copie).
+    /// d'echec de copie). With `minisign_key`, the `<asset>.minisig` signature
+    /// is mandatory and verified first (#530).
     fn install_release(
         &self,
         rel: &serde_json::Value,
         latest_version: &str,
         release_url: String,
+        minisign_key: Option<&str>,
     ) -> Result<UpdateInfo> {
         let target = Self::target();
         let asset_name = format!("auris-{target}.tar.gz");
@@ -334,14 +344,26 @@ impl Updater {
             .context("telechargement de l'archive en erreur")?
             .bytes()
             .context("lecture de l'archive")?;
-        let checksums = client
-            .get(&checksums_url)
-            .send()
-            .context("telechargement des checksums")?
-            .error_for_status()
-            .context("telechargement des checksums en erreur")?
-            .text()
-            .context("lecture des checksums")?;
+        let get_text = |url: &str, what: &str| -> Result<String> {
+            client
+                .get(url)
+                .send()
+                .with_context(|| format!("telechargement {what}"))?
+                .error_for_status()
+                .with_context(|| format!("telechargement {what} en erreur"))?
+                .text()
+                .with_context(|| format!("lecture {what}"))
+        };
+        // #530: a signed channel refuses the asset unless its `.minisig` verifies,
+        // before anything is written to disk; sha256 below is no fallback.
+        if let Some(key) = minisign_key {
+            let sig = match find_asset(&format!("{asset_name}.minisig")) {
+                Some(url) => Some(get_text(&url, "de la signature minisign")?),
+                None => None,
+            };
+            Self::verify_minisign(&bytes, sig.as_deref(), key)?;
+        }
+        let checksums = get_text(&checksums_url, "des checksums")?;
         let expected = Self::checksum_for(&checksums, &asset_name).with_context(|| {
             format!("pas de somme sha256 pour {asset_name} dans {checksums_name}")
         })?;
