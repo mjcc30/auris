@@ -3,6 +3,16 @@ use super::*;
 use std::io::{Cursor, Read, Seek, SeekFrom, Write};
 use std::time::{Duration, Instant};
 
+/// The purge runs when the last `Arc<Shared>` drops, often the download
+/// thread's, so it can land shortly after the reader is gone (#722).
+fn wait_until_gone(path: &Path) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while path.exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    !path.exists()
+}
+
 /// Real file-backed sink that writes up to `fail_write_after` bytes on disk before
 /// failing with `StorageFull`, or fails `sync_data` / `read` (#722).
 struct DiskFailingSink {
@@ -111,12 +121,8 @@ fn cache_failure_purges_partial_files_from_disk_722() {
         reader.read_exact(&mut first_half).unwrap();
         assert_eq!(&first_half[..], &body[..96 * 1024]);
 
-        let deadline = Instant::now() + Duration::from_secs(2);
-        while audio_path.exists() && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(10));
-        }
         assert!(
-            !audio_path.exists(),
+            wait_until_gone(&audio_path),
             "{key}: partial .audio must be purged on cache failure while playing"
         );
         assert!(
@@ -152,8 +158,8 @@ fn marker_write_failure_purges_orphan_audio_files_722() {
         .unwrap();
     assert_eq!(read_all(&mut reader), body);
     drop(reader);
-    assert!(!entry_path(&cache, key_prog, "audio").exists());
-    assert!(!entry_path(&cache, key_prog, "access").exists());
+    assert!(wait_until_gone(&entry_path(&cache, key_prog, "audio")));
+    assert!(wait_until_gone(&entry_path(&cache, key_prog, "access")));
 
     // 2. open_with_direct finds pre-existing .audio of full size, then fails writing .complete.
     let key_open = "archive://item/marker-fail-open";
