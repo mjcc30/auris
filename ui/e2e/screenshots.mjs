@@ -215,12 +215,15 @@ const SCENARIOS = {
     await page.locator(".content .card", { hasText: "So What.flac" }).locator('button[title="Options"]').click();
     await page.getByText("Télécharger (ZIP)").waitFor();
   },
-  // #668 — current "play on" menu: this browser and server outputs, no other Auris device.
+  // #668 — "play on" menu with the other devices where Auris is open.
   668: async (page) => {
     await openHome(page);
     await page.locator('footer.player button[aria-label^="Plus d\'options"]').click();
     await page.locator(".more-item", { hasText: "Lire sur" }).click();
     await page.locator(".output-menu").waitFor();
+    // after #668: the tile unfolds the other open devices (before: a "planned" toast)
+    await page.locator(".out-tile", { hasText: "Autres dispositifs" }).click();
+    await page.waitForTimeout(400);
   },
   // #590 — Settings Last.fm section with stored credentials: before = api_key in clear text, after = masked SecretInput + Remove button.
   590: async (page) => {

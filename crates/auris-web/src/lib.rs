@@ -38,7 +38,7 @@ mod flow;
 pub mod fs;
 mod lastfm;
 mod listenbrainz;
-mod live;
+pub mod live;
 mod mix;
 pub mod mpd;
 mod multiroom;
@@ -559,7 +559,8 @@ pub fn router(state: AppState) -> Router {
         // websocket
         .route("/ws", get(live::ws_handler))
         .route("/ws/audio", get(live::ws_audio_handler))
-        .route("/api/player/output", post(live::post_output));
+        .route("/api/player/output", post(live::post_output))
+        .route("/api/player/clients", get(live::get_clients));
 
     // Public routes even when an access token is configured (#97):
     // authentication, share links (token in the URL) and the DLNA speaker

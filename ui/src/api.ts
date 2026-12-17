@@ -307,6 +307,12 @@ export interface PlayerState {
   stream_title: string | null;
 }
 
+/** Devices with an open UI and the "Play here" target (#668). */
+export interface LiveClients {
+  clients: { id: string; name: string }[];
+  target: string | null;
+}
+
 export interface Source {
   id: string;
   name: string;
@@ -1337,7 +1343,9 @@ export const api = {
   volume: (volume: number) => req<PlayerState>("/api/player/volume", post({ volume })),
   mute: (muted: boolean) => req<PlayerState>("/api/player/mute", post({ muted })),
   repeat: (mode: PlayerState["repeat"]) => req<PlayerState>("/api/player/repeat", post({ mode })),
-  setOutput: (mode: PlayerState["output_mode"]) => req<PlayerState>("/api/player/output", post({ mode })),
+  /** `client`: the open UI that plays (#668); absent, every browser plays. */
+  setOutput: (mode: PlayerState["output_mode"], client?: string) => req<PlayerState>("/api/player/output", post({ mode, ...(client ? { client } : {}) })),
+  liveClients: () => req<LiveClients>("/api/player/clients"),
   shuffle: (enabled: boolean) => req<PlayerState>("/api/player/shuffle", post({ enabled })),
   queue: () => req<Track[]>("/api/queue"),
   clearQueue: () => req<unknown>("/api/queue/clear", post({})),

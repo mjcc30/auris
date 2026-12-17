@@ -749,5 +749,8 @@
   "Aucun appareil Cast détecté": "No Cast device detected",
   "Cast vers {name}": "Casting to {name}",
   "Arrêter le cast": "Stop casting",
-  "Cast arrêté — son sur le DAC local": "Cast stopped — audio back on the local DAC"
+  "Cast arrêté — son sur le DAC local": "Cast stopped — audio back on the local DAC",
+  "Sortie du serveur (DAC)": "Server output (DAC)",
+  "Aucun autre appareil avec Auris ouvert": "No other device has Auris open",
+  "Lecture sur {name}": "Playing on {name}"
 }

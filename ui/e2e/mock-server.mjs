@@ -94,7 +94,10 @@ const RIP_IDLE = { whipper_available: false, whipper_version: "", phase: "idle",
 const BT_IDLE = { available: false, version: "", management: "none", os: "linux", adapter_on: false, scanning: false, devices: [], found: [], bt_outputs: [], log: [], error: null };
 let btState = BT_IDLE; // #34 : surchargeable via POST /api/__test/mock-bluetooth
 const CAST_IDLE = { available: true, scanning: false, devices: [], active: null, log: [], error: null };
-let castState = CAST_IDLE; // #28 : surchargeable via POST /api/__test/mock-cast
+let castState = CAST_IDLE;
+// #668: other devices with Auris open, and the "Play here" target
+const MOCK_DEVICES = [{ id: "mock-ipad", name: "Safari · iPad" }, { id: "mock-phone", name: "Chrome · Android" }];
+let mockTarget = null; // #28 : surchargeable via POST /api/__test/mock-cast
 const SPOT_IDLE = { available: false, version: "", running: false, pid: null, device_name: "Auris Mock", backend: "", bitrate: 0, last_event: null, track_id: null, position_ms: null, codec: "", tags: "", country: "", votes: 0 };
 // PNG 1x1 transparent : les pistes du mock n'ont pas de pochette, on sert un placeholder
 const PNG_1PX = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
@@ -612,6 +615,7 @@ const GET_ROUTES = {
   "/api/spotify/status": () => SPOT_IDLE,
   "/api/bluetooth/status": () => btState,
   "/api/cast/devices": () => castState,
+  "/api/player/clients": () => ({ clients: MOCK_DEVICES, target: mockTarget }),
   "/api/usb/devices": [],
   "/api/shares": () => mockShares,
   "/api/network/interfaces": [],
@@ -1126,7 +1130,7 @@ async function handleApi(req, res, url) {
     return send(200, { installed: true, version: "2026.01.01", path: "/data/auris/bin/yt-dlp", asset: "yt-dlp", release: "2026.01.01" });
   }
   if (req.method === "GET" && path === "/api/__test/raw-settings") return send(200, settings);
-  if (req.method === "POST" && path === "/api/__test/reset") { settings.system.access_token = null; settings.lastfm = {}; settings.listenbrainz = {}; settings.spotify = {}; state = initialState(); rec = { recording: false, url: null, started_at: null, elapsed_secs: 0, current_title: null, bytes_written: 0, files: [], output_dir: null, error: null }; recFiles = recFilesInit(); resetBrowseMock(); flow = { active: false, started_at: null, generated_at: null, count: 0, seed: null }; skips = {}; ytdlp = ytdlpInit(); mockChannel = "stable"; mockUpdate = null; mockSources = []; lastSourceWrite = null; mockHealth = []; mockScan = scanIdle(); mockScanPolls = 0; mockOauth = new Set(); mockOauthExpired = new Set(); mockPins = { albums: [], playlists: [], radios: [] }; mockPlaylists = []; installedPlugins = []; installedThemes = []; mockShares = []; btState = BT_IDLE; castState = CAST_IDLE; mrState = { self_id: "mock-self", self_name: "Auris Mock", peers: [], groups: [], clocks: [] }; broadcast(); return send(200, state); }
+  if (req.method === "POST" && path === "/api/__test/reset") { settings.system.access_token = null; settings.lastfm = {}; settings.listenbrainz = {}; settings.spotify = {}; state = initialState(); rec = { recording: false, url: null, started_at: null, elapsed_secs: 0, current_title: null, bytes_written: 0, files: [], output_dir: null, error: null }; recFiles = recFilesInit(); resetBrowseMock(); flow = { active: false, started_at: null, generated_at: null, count: 0, seed: null }; skips = {}; ytdlp = ytdlpInit(); mockChannel = "stable"; mockUpdate = null; mockSources = []; lastSourceWrite = null; mockHealth = []; mockScan = scanIdle(); mockScanPolls = 0; mockOauth = new Set(); mockOauthExpired = new Set(); mockPins = { albums: [], playlists: [], radios: [] }; mockPlaylists = []; installedPlugins = []; installedThemes = []; mockShares = []; btState = BT_IDLE; castState = CAST_IDLE; mockTarget = null; mrState = { self_id: "mock-self", self_name: "Auris Mock", peers: [], groups: [], clocks: [] }; broadcast(); return send(200, state); }
   if (req.method === "POST" && path === "/api/__test/set-update") {
     // #309 : force le payload de GET /api/system/update (ex. erreur de check)
     mockUpdate = data.update ?? null;
@@ -1353,6 +1357,7 @@ async function handleApi(req, res, url) {
   }
   if (req.method === "POST" && path === "/api/player/output") {
     state.output_mode = data?.mode === "browser" || data?.mode === "cast" ? data.mode : "local";
+    mockTarget = state.output_mode === "browser" ? (data?.client ?? null) : null;
     broadcast();
     return send(200, state);
   }

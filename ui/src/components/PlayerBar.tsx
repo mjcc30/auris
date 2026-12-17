@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
-import { api, fmtTime, type AlarmsInfo, type AudioDevice, type CastDevice, type CastStatus, type PlayerState, type RecordStatus } from "../api";
+import { api, fmtTime, type AlarmsInfo, type AudioDevice, type CastDevice, type CastStatus, type LiveClients, type PlayerState, type RecordStatus } from "../api";
+import { clientId } from "../device";
+import { DeviceList } from "./DeviceList";
 import { Icon } from "../Icon";
 import { t } from "../i18n";
 import { fmtFormat, liveOverride, nextRepeatMode } from "../player";
@@ -49,6 +51,13 @@ export function PlayerBar({ state, devices, act, say, alarms, refreshDevices, np
   // Chromecast (CastV2) — #28 : liste des récepteurs dans le menu « Lire sur… »
   const [castOpen, setCastOpen] = useState(initialCastOpen);
   const [cast, setCast] = useState<CastStatus | null>(null);
+  // #668: other devices with Auris open, and the one "Play here" targets
+  const [devOpen, setDevOpen] = useState(false);
+  const [clients, setClients] = useState<LiveClients | null>(null);
+  const loadClients = () => api.liveClients().then(setClients).catch(() => {});
+  useEffect(() => { if (menuOpen) loadClients(); }, [menuOpen]);
+  const me = clientId();
+  const hereActive = state?.output_mode === "browser" && (clients?.target ?? me) === me;
   const cur = state?.current;
   const pos = state?.position_secs ?? 0;
   const dur = state?.duration_secs ?? cur?.duration_secs ?? 0;
@@ -193,10 +202,10 @@ export function PlayerBar({ state, devices, act, say, alarms, refreshDevices, np
             <div className="output-menu">
               <div className="out-title">{t("Lire sur…")}</div>
               <div className="out-grid">
-                <button className={`out-tile ${state?.output_mode === "browser" ? "active" : ""}`}
-                  onClick={() => { act(() => api.setOutput(state?.output_mode === "browser" ? "local" : "browser"), state?.output_mode === "browser" ? t("Sortie : DAC local") : t("Lecture dans ce navigateur")); setMenuOpen(false); }}>
+                <button className={`out-tile ${hereActive ? "active" : ""}`}
+                  onClick={() => { act(() => hereActive ? api.setOutput("local") : api.setOutput("browser", me), hereActive ? t("Sortie : DAC local") : t("Lecture dans ce navigateur")); setMenuOpen(false); }}>
                   <Icon name="speaker" size={30} />
-                  <span>{state?.output_mode === "browser" ? t("Ce navigateur ✓") : t("Jouer ici")}</span>
+                  <span>{hereActive ? t("Ce navigateur ✓") : t("Jouer ici")}</span>
                 </button>
                 <button className="out-tile" onClick={() => { say(t("Regroupement multiroom — prévu en v0.6")); setMenuOpen(false); }}>
                   <Icon name="group" size={30} />
@@ -206,11 +215,19 @@ export function PlayerBar({ state, devices, act, say, alarms, refreshDevices, np
                   <Icon name="cast" size={30} />
                   <span>{state?.output_mode === "cast" ? t("Cast actif ✓") : t("Caster")}</span>
                 </button>
-                <button className="out-tile" onClick={() => { say(t("Contrôler d'autres dispositifs — prévu en v0.6")); setMenuOpen(false); }}>
+                <button className={`out-tile ${devOpen ? "active" : ""}`} onClick={() => { setDevOpen((v) => !v); loadClients(); }}>
                   <Icon name="devices" size={30} />
                   <span>{t("Autres dispositifs")}</span>
                 </button>
               </div>
+              {devOpen && (
+                <DeviceList state={state} clients={clients} me={me}
+                  onPick={(id) => {
+                    const name = clients?.clients.find((c) => c.id === id)?.name ?? "";
+                    act(() => id ? api.setOutput("browser", id) : api.setOutput("local"), id ? t("Lecture sur {name}", { name }) : t("Sortie : DAC local"));
+                    setMenuOpen(false);
+                  }} />
+              )}
               {castOpen && (
                 <CastDeviceList
                   state={state}

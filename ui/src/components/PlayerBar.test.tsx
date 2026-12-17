@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 
 import type { PlayerState, Track } from "../api";
 
+import { DeviceList } from "./DeviceList";
 import { CastDeviceList, PlayerBar } from "./PlayerBar";
 
 const track: Track = {
@@ -284,5 +285,24 @@ describe("PlayerBar — shuffle et repeat (#562)", () => {
     expect(offBtn.attrs).toContain('aria-pressed="false"');
     expect(onBtn.attrs).toContain("active");
     expect(onBtn.attrs).toContain('aria-pressed="true"');
+  });
+});
+
+describe("DeviceList — autres appareils (#668)", () => {
+  const clients = { clients: [{ id: "me", name: "Chrome · Windows" }, { id: "ipad", name: "Safari · iPad" }], target: "ipad" };
+  it("liste le DAC du serveur et les autres appareils, sans celui-ci, cible cochée", () => {
+    const html = renderToStaticMarkup(
+      <DeviceList state={{ ...base, output_mode: "browser" }} clients={clients} me="me" onPick={() => {}} />,
+    );
+    expect(html).toContain("Sortie du serveur (DAC)");
+    expect(html).toContain("Safari · iPad ✓");
+    expect(html).not.toContain("Chrome · Windows");
+  });
+  it("sans autre appareil ouvert : message explicite, DAC coché en sortie locale", () => {
+    const html = renderToStaticMarkup(
+      <DeviceList state={base} clients={{ clients: [{ id: "me", name: "Chrome · Windows" }], target: null }} me="me" onPick={() => {}} />,
+    );
+    expect(html).toContain("Sortie du serveur (DAC) ✓");
+    expect(html).toContain("Aucun autre appareil avec Auris ouvert");
   });
 });
