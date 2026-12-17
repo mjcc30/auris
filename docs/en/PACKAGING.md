@@ -99,7 +99,9 @@ The `nightly` workflow signs each `auris-<triple>.tar.gz` with
 downloads the `.minisig` and verifies it with the public key compiled into the
 binary **before** writing anything to disk. A missing, altered or foreign
 signature refuses the update; there is no sha256 fallback (the sha256 is still
-checked as well). While the embedded key is empty, every nightly update is
+checked as well). The trusted comment of the signature (`-t "file:<archive>"`)
+names the archive: a valid signature whose `file:` field is not the downloaded
+asset (the archive of another target) is refused. While the embedded key is empty, every nightly update is
 refused and the nightly workflow publishes nothing.
 
 ### One-time setup (maintainer)
@@ -135,7 +137,10 @@ minisign -V -P <public key> -m auris-x86_64-unknown-linux-gnu.tar.gz
 
 Limits: stable releases (`release.yml`) are not signed yet and keep the sha256
 check only; the privileged helper of system installs re-verifies the sha256 of
-the staged archive, whose signature the updater verified before staging it.
+the staged archive, whose signature the updater verified before staging it. The
+signature carries no version: whoever can write to the `nightly` release can put
+back an older signed archive (rollback); the version comparator of #530 is not
+done yet.
 
 ## Local lint
 

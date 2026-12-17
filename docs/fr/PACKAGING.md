@@ -99,7 +99,9 @@ Le workflow `nightly` signe chaque `auris-<triple>.tar.gz` avec
 le `.minisig` et le vérifie avec la clé publique compilée dans le binaire **avant**
 d'écrire quoi que ce soit sur le disque. Une signature absente, altérée ou d'une
 autre clé refuse la mise à jour ; aucun repli sur le sha256 (qui reste vérifié en
-plus). Tant que la clé embarquée est vide, toute mise à jour nightly est refusée et
+plus). Le commentaire de confiance de la signature (`-t "file:<archive>"`) nomme
+l'archive : une signature valide dont le champ `file:` n'est pas l'asset téléchargé
+(l'archive d'une autre cible) est refusée. Tant que la clé embarquée est vide, toute mise à jour nightly est refusée et
 le workflow nightly ne publie rien.
 
 ### Mise en place (une fois, mainteneur)
@@ -136,7 +138,9 @@ minisign -V -P <clé publique> -m auris-x86_64-unknown-linux-gnu.tar.gz
 Limites : les releases stables (`release.yml`) ne sont pas encore signées et gardent
 la seule vérification sha256 ; le helper privilégié des installations système
 revérifie le sha256 de l'archive stagée, dont l'updater a vérifié la signature avant
-de la stager.
+de la stager. La signature ne porte pas de version : quelqu'un qui peut écrire dans
+la release `nightly` peut y remettre une ancienne archive signée (retour arrière) ;
+le comparateur de versions de #530 n'est pas encore fait.
 
 ## Lint local
 
