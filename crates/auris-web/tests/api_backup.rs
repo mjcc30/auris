@@ -5,7 +5,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use auris_core::{FavKind, PinKind, ShareKind, Source, Track, read_zip};
+use auris_core::{FavKind, PinKind, ShareKind, Source, Track, ZipWriter, read_zip};
 use auris_library::Library;
 use auris_player::PlayerEngine;
 use auris_sources::SourcesManager;
@@ -312,4 +312,178 @@ async fn backup_restore_via_webdav() {
         .await
         .unwrap();
     assert_eq!(resp.status(), 400);
+}
+
+#[tokio::test]
+async fn restore_rejects_empty_or_invalid_utf8_config_and_preserves_existing_702() {
+    let (base, root, lib) = spawn_server("bak-invalid").await;
+    let http = reqwest::Client::new();
+    let original = std::fs::read(root.join("config.toml")).unwrap();
+
+    for bad_cfg in [
+        b"".as_slice(),
+        b"   \n  ".as_slice(),
+        b"\xff\xfe".as_slice(),
+    ] {
+        let mut z = ZipWriter::new();
+        z.add_file(
+            "data/favorites.json",
+            br#"{"tracks":["should-not-be-restored"],"albums":[],"artists":[],"radios":[]}"#,
+        );
+        z.add_file("config.toml", bad_cfg);
+        let resp = http
+            .post(format!("{base}/api/settings/restore"))
+            .header("content-type", "application/zip")
+            .body(z.finish())
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), 400, "bad config {bad_cfg:?} must return 400");
+        assert_eq!(
+            std::fs::read(root.join("config.toml")).unwrap(),
+            original,
+            "existing config.toml must stay intact"
+        );
+        assert!(
+            !root.join("config.toml.bak").exists(),
+            ".bak must not be created when config.toml is rejected"
+        );
+        assert!(
+            lib.favorites().tracks.is_empty(),
+            "favorites must not be mutated when config.toml fails"
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
+async fn restore_writes_atomically_and_fails_when_bak_copy_fails_702() {
+    let (base, root, _lib) = spawn_server("bak-atomic").await;
+    let http = reqwest::Client::new();
+
+    // Hard link sees any in-place write (non-atomic overwrite).
+    let old_link = root.join("old.toml");
+    std::fs::hard_link(root.join("config.toml"), &old_link).unwrap();
+    let before = std::fs::read(&old_link).unwrap();
+
+    let mut z1 = ZipWriter::new();
+    z1.add_file("config.toml", b"port = 4000\nvolume = 55\n");
+    let resp = http
+        .post(format!("{base}/api/settings/restore"))
+        .header("content-type", "application/zip")
+        .body(z1.finish())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    assert_eq!(
+        std::fs::read(&old_link).unwrap(),
+        before,
+        "config.toml was rewritten in place instead of write_atomic"
+    );
+    assert!(
+        std::fs::read_to_string(root.join("config.toml"))
+            .unwrap()
+            .contains("volume = 55")
+    );
+    assert_eq!(std::fs::read(root.join("config.toml.bak")).unwrap(), before);
+
+    // Force .bak copy to fail by placing a directory at config.toml.bak.
+    std::fs::remove_file(root.join("config.toml.bak")).unwrap();
+    std::fs::create_dir_all(root.join("config.toml.bak")).unwrap();
+
+    let mut z2 = ZipWriter::new();
+    z2.add_file("config.toml", b"port = 5000\nvolume = 99\n");
+    let resp = http
+        .post(format!("{base}/api/settings/restore"))
+        .header("content-type", "application/zip")
+        .body(z2.finish())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 400, "failed .bak copy must abort restore");
+    assert!(
+        std::fs::read_to_string(root.join("config.toml"))
+            .unwrap()
+            .contains("volume = 55"),
+        "config.toml must stay untouched when .bak copy fails"
+    );
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
+async fn restore_uses_config_restore_sink_and_propagates_rejection_702() {
+    let root = unique_tmp("bak-sink");
+    let music = root.join("music");
+    std::fs::create_dir_all(&music).unwrap();
+    let original = b"port = 3000\nvolume = 42\n";
+    std::fs::write(root.join("config.toml"), original).unwrap();
+    let src = Source::new_local("local1", music.to_str().unwrap());
+    let sources = Arc::new(SourcesManager::new(vec![src]).unwrap());
+    let library = Arc::new(Library::open(&root.join("db"), sources.clone()).unwrap());
+    let engine = PlayerEngine::start(sources.clone(), None, 80, false);
+    let updater = Arc::new(Updater::new(UpdaterConfig {
+        repo_owner: "mjcc30".into(),
+        repo_name: "auris".into(),
+        bin_name: "auris".into(),
+        current_version: "0.1.0".into(),
+        auto_check: false,
+        ..Default::default()
+    }));
+    let seen: Arc<Mutex<Vec<Vec<u8>>>> = Arc::new(Mutex::new(Vec::new()));
+    let seen2 = seen.clone();
+    let mut state = AppState::new(engine, library.clone(), sources, updater, root.clone());
+    state.config_restore_sink = Some(Arc::new(move |bytes: &[u8]| {
+        seen2.lock().unwrap().push(bytes.to_vec());
+        if bytes.starts_with(b"port = ") {
+            Ok(())
+        } else {
+            Err("TOML invalide".into())
+        }
+    }));
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, router(state)).await.unwrap();
+    });
+    let base = format!("http://{addr}");
+    let http = reqwest::Client::new();
+
+    // Rejected by sink -> 400 and favorites untouched.
+    let mut z_bad = ZipWriter::new();
+    z_bad.add_file(
+        "data/favorites.json",
+        br#"{"tracks":["t-bad"],"albums":[],"artists":[],"radios":[]}"#,
+    );
+    z_bad.add_file("config.toml", b"broken = [");
+    let resp = http
+        .post(format!("{base}/api/settings/restore"))
+        .header("content-type", "application/zip")
+        .body(z_bad.finish())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 400);
+    assert!(library.favorites().tracks.is_empty());
+    assert_eq!(std::fs::read(root.join("config.toml")).unwrap(), original);
+
+    // Accepted by sink -> 200 and config_restored = true.
+    let mut z_ok = ZipWriter::new();
+    z_ok.add_file("config.toml", b"port = 3001\n");
+    let resp = http
+        .post(format!("{base}/api/settings/restore"))
+        .header("content-type", "application/zip")
+        .body(z_ok.finish())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let body: serde_json::Value = resp.json().await.unwrap();
+    assert_eq!(body["config_restored"], true);
+    assert_eq!(seen.lock().unwrap().len(), 2);
+
+    let _ = std::fs::remove_dir_all(&root);
 }

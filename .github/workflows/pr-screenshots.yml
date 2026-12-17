@@ -71,6 +71,8 @@ jobs:
         run: |
           npm ci
           npm run build
+          # The unused preinstalled Microsoft apt repo can answer 403 and fail `apt-get update`.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*
           npx playwright install --with-deps chromium
           node e2e/screenshots.mjs --out /tmp/shots-after --port 4173 --issue "${{ steps.issue.outputs.issue }}"
         working-directory: ui

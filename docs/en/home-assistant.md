@@ -49,9 +49,9 @@ Commands used by MA and supported: `status`, `currentsong`,
 
 ## Security
 
-- The MPD port listens on `0.0.0.0:6600` without authentication (historical MPD
-  protocol): **do not expose it on the Internet**. Restrict it to the LAN
+- Without `system.access_token`, the MPD port listens on `0.0.0.0:6600` without authentication: **do not expose it on the Internet**. Restrict it to the LAN
   (firewall) or bind it to `127.0.0.1` behind a tunnel/VPN.
+- When `system.access_token` is set, every MPD connection requires `password <token>` (set `password:` in Home Assistant's MPD config or in Music Assistant).
 - In a container (Docker, #109): publish the port locally only
   (`ports: ["127.0.0.1:6600:6600"]`) or let HA/MA go through Docker's
   internal network.

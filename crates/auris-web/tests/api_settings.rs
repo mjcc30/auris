@@ -314,3 +314,170 @@ async fn alimentation_bloquee_sans_power_control_puis_ok_avec_mock() {
         &[PowerAction::Reboot, PowerAction::Shutdown]
     );
 }
+
+#[tokio::test]
+async fn secrets_masked_in_get_and_put_and_preserved_on_roundtrip() {
+    let f = spawn(false).await;
+    let http = reqwest::Client::new();
+
+    let acc_tok = "acc-token-fixture";
+    let lf_api = "a".repeat(32);
+    let lf_sec = "lf-secret-fixture";
+    let lf_sk = "lf-session-fixture";
+    let lb_tok = "lb-token-fixture";
+    let sp_val = "sp-value-fixture";
+    let all_clear = [acc_tok, lf_api.as_str(), lf_sec, lf_sk, lb_tok, sp_val];
+
+    // 1. Default settings keep empty secrets empty (never masked).
+    let mut s: Settings = http
+        .get(format!("{}/api/settings", f.base))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(s.system.access_token, None);
+    assert_eq!(s.lastfm.api_key, "");
+    assert_eq!(s.lastfm.shared_secret, "");
+    assert_eq!(s.lastfm.session_key, "");
+    assert_eq!(s.listenbrainz.user_token, "");
+    assert_eq!(s.spotify.password, "");
+
+    // 2. Store all 6 secrets via PUT /api/settings -> response must mask all of them.
+    s.system.access_token = Some(acc_tok.into());
+    s.lastfm.enabled = true;
+    s.lastfm.api_key = lf_api.clone();
+    s.lastfm.shared_secret = lf_sec.into();
+    s.lastfm.session_key = lf_sk.into();
+    s.listenbrainz.enabled = true;
+    s.listenbrainz.user_token = lb_tok.into();
+    s.spotify.enabled = true;
+    s.spotify.username = "alice".into();
+    s.spotify.password = sp_val.into();
+
+    let put_resp = http
+        .put(format!("{}/api/settings", f.base))
+        .json(&s)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(put_resp.status(), 200);
+    let put_text = put_resp.text().await.unwrap();
+    for clear in all_clear {
+        assert!(
+            !put_text.contains(clear),
+            "PUT /api/settings leaked clear-text secret: {clear}"
+        );
+    }
+    let put_s: Settings = serde_json::from_str(&put_text).unwrap();
+    assert_eq!(put_s.system.access_token.as_deref(), Some("********"));
+    assert_eq!(put_s.lastfm.api_key, "********");
+    assert_eq!(put_s.lastfm.shared_secret, "********");
+    assert_eq!(put_s.lastfm.session_key, "********");
+    assert_eq!(put_s.listenbrainz.user_token, "********");
+    assert_eq!(put_s.spotify.password, "********");
+    assert_eq!(put_s.spotify.username, "alice");
+
+    // 3. GET /api/settings must never return any secret in clear text.
+    let get_resp = http
+        .get(format!("{}/api/settings", f.base))
+        .bearer_auth(acc_tok)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(get_resp.status(), 200);
+    let get_text = get_resp.text().await.unwrap();
+    for clear in all_clear {
+        assert!(
+            !get_text.contains(clear),
+            "GET /api/settings leaked clear-text secret: {clear}"
+        );
+    }
+    let mut masked: Settings = serde_json::from_str(&get_text).unwrap();
+    assert_eq!(masked.system.access_token.as_deref(), Some("********"));
+    assert_eq!(masked.lastfm.api_key, "********");
+    assert_eq!(masked.lastfm.shared_secret, "********");
+    assert_eq!(masked.lastfm.session_key, "********");
+    assert_eq!(masked.listenbrainz.user_token, "********");
+    assert_eq!(masked.spotify.password, "********");
+
+    // 4. Round-trip PUT with masked values + unrelated edit preserves all stored secrets
+    //    and passes validation (including 32-hex lastfm.api_key).
+    masked.playback.max_volume = 75;
+    let rt_resp = http
+        .put(format!("{}/api/settings", f.base))
+        .bearer_auth(acc_tok)
+        .json(&masked)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(rt_resp.status(), 200);
+    let rt_s: Settings = rt_resp.json().await.unwrap();
+    assert_eq!(rt_s.playback.max_volume, 75);
+    assert_eq!(rt_s.lastfm.api_key, "********");
+    {
+        let calls = f.sink_calls.lock().unwrap();
+        let saved = calls.last().unwrap();
+        assert_eq!(saved.system.access_token.as_deref(), Some(acc_tok));
+        assert_eq!(saved.lastfm.api_key, lf_api);
+        assert_eq!(saved.lastfm.shared_secret, lf_sec);
+        assert_eq!(saved.lastfm.session_key, lf_sk);
+        assert_eq!(saved.listenbrainz.user_token, lb_tok);
+        assert_eq!(saved.spotify.password, sp_val);
+    }
+
+    // 5. Update one secret and clear two others while keeping the rest masked.
+    let lb_updated = "lb-token-updated";
+    masked.listenbrainz.user_token = lb_updated.into();
+    masked.spotify.password = String::new();
+    masked.system.access_token = Some(String::new());
+    let upd_resp = http
+        .put(format!("{}/api/settings", f.base))
+        .bearer_auth(acc_tok)
+        .json(&masked)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(upd_resp.status(), 200);
+    {
+        let calls = f.sink_calls.lock().unwrap();
+        let saved = calls.last().unwrap();
+        assert_eq!(saved.system.access_token, None);
+        assert_eq!(saved.spotify.password, "");
+        assert_eq!(saved.listenbrainz.user_token, lb_updated);
+        assert_eq!(saved.lastfm.api_key, lf_api);
+        assert_eq!(saved.lastfm.shared_secret, lf_sec);
+        assert_eq!(saved.lastfm.session_key, lf_sk);
+    }
+
+    // 6. GET without auth (access_token was cleared) reflects cleared vs masked fields.
+    let mut after: Settings = http
+        .get(format!("{}/api/settings", f.base))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(after.system.access_token, None);
+    assert_eq!(after.spotify.password, "");
+    assert_eq!(after.listenbrainz.user_token, "********");
+    assert_eq!(after.lastfm.api_key, "********");
+
+    // 7. Echoing mask for an empty secret never stores literal "********".
+    after.spotify.password = "********".into();
+    let keep_empty = http
+        .put(format!("{}/api/settings", f.base))
+        .json(&after)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(keep_empty.status(), 200);
+    {
+        let calls = f.sink_calls.lock().unwrap();
+        let saved = calls.last().unwrap();
+        assert_eq!(saved.spotify.password, "");
+    }
+    let _ = std::fs::remove_dir_all(&f.root);
+}

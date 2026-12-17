@@ -1,10 +1,30 @@
 # HANDOFF.md — recovery after session loss
 
+## 2026-12-16 (v49) — CI : 403 du dépôt apt Microsoft
+
+- Cause mesurée (nightly 49827014689, tentative 1, leg aarch64) : `packages.microsoft.com/ubuntu/24.04/prod` a répondu `403 Forbidden` → « no longer signed » → `apt-get update` sort en 100. La tentative 2 a réussi : panne intermittente côté Microsoft.
+- Correctif : `rm -f /etc/apt/sources.list.d/microsoft-prod.*` avant chaque `apt-get update` (et `playwright install --with-deps`) sur les runners GitHub ; pas sur le self-hosted `auris-pc`, ni dans les conteneurs ou chroots.
+
+## 2026-12-16 (v48) — état v0.9/v1, tri de #618/#580/#596, nouvelle #702
+
+- **Roadmap** : v0.9.0 à 91/108 fermées après #618 ; v1.0.0 à 9/23 (14 « should fix » de l'audit, #608 à #624). Dernier tag v0.8.0 ; pas de tag v0.9.x (v0.9.0 = la beta).
+- **#618 fermée** : une seule `dsp_sample` (`crates/auris-player/src/dsp.rs`), appelée par le DAC, le WASAPI exclusif, « Jouer ici » et le pipe CamillaDSP ; tests `dsp::tests` verts. Les `read().unwrap()` restants dans le callback relèvent de #604/#613.
+- **#580 reste ouverte** (commentaire posté) : manquent la lecture réelle sur le Pi avec un vrai token (mjcc30), un test d'intégration et la connexion user/password avec le nouvel app id.
+- **#596 reste ouverte** (commentaire posté) : 4a #597 et 4b #598 fermées, 4c #599 en cours ; la fermer quand #599 est mergée.
+- **#702 créée** (v0.9.0, p2) : `restore_from_zip` (`crates/auris-web/src/settings/backup.rs:80-88`) écrit config.toml en place, sans validation, ignore l'échec de la copie `.bak` et passe hors du verrou de #599. `auris-web` n'a pas `toml` : la validation passe par un sink ou par le binaire, pas par de la logique métier dans `auris-web`.
+- **Piège** : les PR qui écrivent « Refs #NN » au lieu de « Closes #NN » laissent l'issue ouverte après le merge (#618, #580) : vérifier puis fermer à la main.
+- **Hébergement cloud (discussion, rien de fait)** : ne rien exposer sur Internet avant #588 et #590. Cloud Run ne convient qu'à une démo jetable (HTTP seul donc pas de MPD 6600, pas de disque persistant, CPU coupé entre requêtes). Accès distant perso : Tailscale ou Cloudflare Tunnel vers le Pi ; vitrine : la démo GitHub Pages existante.
+
 ## 2026-12-16 (v47) — #610 un pair muet ne fige plus la boucle multiroom
 
 - Cause mesurée : les sondes d'horloge (3 s chacune) tournaient dans le thread de la balise. Correctif : thread `auris-mr-clock`, seuls les membres d'un groupe sont sondés, cache plafonné à 64 pairs (un membre évince un inconnu). `multiroom.rs` découpé en `multiroom/{beacon,handlers,sync}.rs`.
 - Avant/après (instance release isolée, Windows, 30 fausses annonces d'un serveur muet) : plus long silence de la balise 92,9 s → 20,5 s (période normale 20 s).
 - Limites : les balises restent non authentifiées (un faux pair peut usurper l'id d'un membre) ; l'UI n'affiche plus la latence des pairs hors groupe.
+
+## 2026-12-16 (v47) — #598 config.toml illisible et surcharges d'environnement
+
+- `AppConfig::load` renvoie une erreur si le fichier existe mais ne se lit pas (syntaxe, vide, non UTF-8) : le serveur et `auris update` s'arrêtent sans rien écrire. Les sinks passent par `AppConfig::update`, les `AURIS_*` par `apply_env` sur la copie d'exécution seulement ; `--data-dir` n'est plus écrit dans le fichier.
+- Limites : un fichier tronqué pile en fin de ligne reste un TOML valide ; les valeurs `port`/`data_dir` déjà persistées dans un fichier existant y restent. Reste #599 (sinks sans verrou).
 
 ## 2026-12-16 (v46) — #580 Qobuz `request_sig` en mode token
 

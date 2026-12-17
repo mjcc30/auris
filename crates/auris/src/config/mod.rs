@@ -1,0 +1,230 @@
+//! Configuration: TOML file in the data-dir + env overrides (AURIS_*).
+
+use std::path::{Path, PathBuf};
+
+use auris_core::{OutputMode, Settings, Source};
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AppConfig {
+    /// Port of the web UI.
+    pub port: u16,
+    /// Listen address (0.0.0.0 = all interfaces, reachable from the LAN).
+    pub host: String,
+    /// Data directory (library, config). Override: --data-dir / AURIS_DATA_DIR.
+    pub data_dir: Option<PathBuf>,
+    /// DAC to use (exact name from /api/audio/devices). None = default.
+    pub audio_device: Option<String>,
+    /// Persistent output mode: "local" (DAC) or "browser" ("Play here").
+    pub output_mode: Option<String>,
+    /// WASAPI exclusive (Windows): bit-perfect, the DAC receives the native stream.
+    pub audio_exclusive: bool,
+    /// Initial volume (0-100).
+    pub volume: u8,
+    /// Automatic check/update from GitHub.
+    pub auto_update: bool,
+    pub repo_owner: String,
+    pub repo_name: String,
+    /// Update channel (#201): "nightly" (rolling prerelease, default) or "stable" (v* tags).
+    pub update_channel: String,
+    /// Configured music sources (local, SMB, ...).
+    pub sources: Vec<Source>,
+    /// Application settings (Settings menu, Volumio Nova style).
+    pub settings: Settings,
+    /// Allow rebooting/shutting down the machine from the UI (POST /api/system/reboot|shutdown).
+    pub power_control: bool,
+    /// MPD server port (third-party clients: Cantata, Mpdroid, MALP…). 0 = disabled.
+    pub mpd_port: u16,
+    /// Directory the config was loaded from. Never written to the file, unlike
+    /// `data_dir`, so --data-dir stays an override.
+    #[serde(skip)]
+    pub location: Option<PathBuf>,
+}
+
+impl Default for AppConfig {
+    fn default() -> Self {
+        AppConfig {
+            port: 3000,
+            host: "0.0.0.0".into(),
+            data_dir: None,
+            audio_device: None,
+            output_mode: None,
+            audio_exclusive: true,
+            volume: 80,
+            auto_update: true,
+            repo_owner: "mjcc30".into(),
+            repo_name: "auris".into(),
+            update_channel: "nightly".into(),
+            sources: Vec::new(),
+            settings: Settings::default(),
+            power_control: true, // #534: on by default, `power_control = false` opts out
+            mpd_port: 6600,
+            location: None,
+        }
+    }
+}
+
+/// Default data-dir (`~/.local/share/auris`), shared with main for logs.
+pub fn default_data_dir() -> PathBuf {
+    dirs::data_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("auris")
+}
+
+/// Serializes every read-modify-write and backup restore of `config.toml` (#599, #702).
+static CONFIG_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+impl AppConfig {
+    /// Effective data directory (config > --data-dir > env > ~/.local/share/auris).
+    pub fn resolve_data_dir(&self) -> PathBuf {
+        if let Some(d) = self.data_dir.as_ref().or(self.location.as_ref()) {
+            return d.clone();
+        }
+        if let Ok(d) = std::env::var("AURIS_DATA_DIR") {
+            return PathBuf::from(d);
+        }
+        default_data_dir()
+    }
+
+    pub fn config_path(&self) -> PathBuf {
+        self.resolve_data_dir().join("config.toml")
+    }
+
+    /// Parses `config.toml` text without quoting faulty lines (which may hold secrets).
+    fn parse_toml(content: &str) -> Result<Self, String> {
+        // empty is valid TOML, but it is what a power cut leaves behind
+        if content.trim().is_empty() {
+            return Err("fichier vide".into());
+        }
+        // not `{e}`: it quotes the faulty line, which may hold a password
+        toml::from_str(content).map_err(|e| {
+            let end = e.span().map_or(0, |s| s.start);
+            let line = content.as_bytes()[..end]
+                .iter()
+                .filter(|&&b| b == b'\n')
+                .count()
+                + 1;
+            format!("ligne {line} : {}", e.message())
+        })
+    }
+
+    /// Loads `<data_dir>/config.toml`, or the defaults if there is none. This is
+    /// the copy that may be saved: see [`Self::apply_env`] for the running one.
+    /// A file that exists but cannot be read is an error, so that the defaults
+    /// never overwrite it (#598).
+    pub fn load(data_dir_override: Option<PathBuf>) -> anyhow::Result<Self> {
+        let mut cfg = AppConfig {
+            location: data_dir_override,
+            ..Default::default()
+        };
+        let path = cfg.config_path();
+        let unreadable = |why: String| {
+            anyhow::anyhow!(
+                "config.toml illisible ({}) : {why}. Corrigez ou supprimez ce fichier ; \
+                 Auris ne l'écrase pas.",
+                path.display()
+            )
+        };
+        let content = match std::fs::read_to_string(&path) {
+            Ok(content) => content,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(cfg),
+            Err(e) => return Err(unreadable(e.to_string())),
+        };
+        let loaded = Self::parse_toml(&content).map_err(unreadable)?;
+        Ok(AppConfig {
+            location: cfg.location.take(),
+            ..loaded
+        })
+    }
+
+    /// Read-modify-write of `<data_dir>/config.toml`, serialized across all
+    /// persistence sinks via a shared mutex (#599).
+    /// Nothing is written when the file cannot be read.
+    pub fn update(data_dir: &Path, change: impl FnOnce(&mut Self)) -> anyhow::Result<()> {
+        let _guard = CONFIG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut cfg = Self::load(Some(data_dir.to_path_buf()))?;
+        change(&mut cfg);
+        // not `save()`: the file's own `data_dir` must not redirect the write
+        Ok(cfg.save_to(data_dir)?)
+    }
+
+    /// Validates raw `config.toml` bytes from a backup, copies the existing file
+    /// to `config.toml.bak` (aborting on failure), and writes atomically under
+    /// the same mutex as [`Self::update`] (#702).
+    pub fn restore_toml(data_dir: &Path, bytes: &[u8]) -> anyhow::Result<()> {
+        let content = std::str::from_utf8(bytes)
+            .map_err(|e| anyhow::anyhow!("config.toml non UTF-8 : {e}"))?;
+        Self::parse_toml(content).map_err(|why| anyhow::anyhow!("config.toml invalide : {why}"))?;
+        let _guard = CONFIG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        std::fs::create_dir_all(data_dir)?;
+        let dst = data_dir.join("config.toml");
+        if dst.exists() {
+            std::fs::copy(&dst, data_dir.join("config.toml.bak"))
+                .map_err(|e| anyhow::anyhow!("copie config.toml.bak : {e}"))?;
+        }
+        auris_core::write_atomic(&dst, bytes)?;
+        Ok(())
+    }
+
+    /// Records the audio output, unless the device is the CLI/env override.
+    pub fn set_output(
+        &mut self,
+        device: Option<String>,
+        mode: OutputMode,
+        override_device: Option<&str>,
+    ) {
+        if override_device.is_none() || device.as_deref() != override_device {
+            self.audio_device = device;
+        }
+        self.output_mode = Some(mode.as_str().to_string());
+    }
+
+    /// Applies the `AURIS_*` overrides. Only for a copy that is never saved.
+    pub fn apply_env(&mut self) {
+        let cfg = self;
+        if let Ok(v) = std::env::var("AURIS_PORT")
+            && let Ok(p) = v.parse()
+        {
+            cfg.port = p;
+        }
+        if let Ok(v) = std::env::var("AURIS_HOST") {
+            cfg.host = v;
+        }
+        if let Ok(v) = std::env::var("AURIS_DATA_DIR") {
+            cfg.data_dir = Some(PathBuf::from(v));
+        }
+        if let Ok(v) = std::env::var("AURIS_DEVICE") {
+            cfg.audio_device = Some(v);
+        }
+        if let Ok(v) = std::env::var("AURIS_VOLUME")
+            && let Ok(n) = v.parse()
+        {
+            cfg.volume = n;
+        }
+        if let Ok(v) = std::env::var("AURIS_AUDIO_EXCLUSIVE") {
+            cfg.audio_exclusive = matches!(v.as_str(), "1" | "true" | "yes" | "on");
+        }
+        if let Ok(v) = std::env::var("AURIS_AUTO_UPDATE") {
+            cfg.auto_update = matches!(v.as_str(), "1" | "true" | "yes" | "on");
+        }
+        if let Ok(v) = std::env::var("AURIS_UPDATE_CHANNEL") {
+            cfg.update_channel = v;
+        }
+    }
+
+    /// Writes the current config (so the user can edit it).
+    pub fn save(&self) -> std::io::Result<()> {
+        self.save_to(&self.resolve_data_dir())
+    }
+
+    fn save_to(&self, dir: &Path) -> std::io::Result<()> {
+        std::fs::create_dir_all(dir)?;
+        let content =
+            toml::to_string_pretty(self).map_err(|e| std::io::Error::other(e.to_string()))?;
+        auris_core::write_atomic(&dir.join("config.toml"), content.as_bytes())
+    }
+}
+
+#[cfg(test)]
+mod tests;

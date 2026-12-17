@@ -1,13 +1,12 @@
 //! Per-sample karaoke + EQ chain shared by the DAC callback (cpal and exclusive
 //! WASAPI), "Play here" and the CamillaDSP pipe (#618).
 
-use crate::eq::{EqConfig, EqProcessor};
+use crate::eq::EqProcessor;
 use crate::karaoke::{KaraokeCfg, karaoke_pair};
 
 /// Karaoke then parametric EQ for source channel `ch` of frame `frame` of the
 /// interleaved buffer `v`. The volume gain is left to the caller. Real-time
-/// safe once the EQ chain is built.
-#[allow(clippy::too_many_arguments)]
+/// safe: the EQ chain is pre-built off-thread (#605).
 #[inline]
 pub(crate) fn dsp_sample(
     v: &[f32],
@@ -15,9 +14,7 @@ pub(crate) fn dsp_sample(
     src_channels: usize,
     ch: usize,
     karaoke: KaraokeCfg,
-    eq: &EqConfig,
     eq_proc: &mut EqProcessor,
-    rate: u32,
 ) -> f32 {
     // Karaoke (#119) attenuates the stereo mid (centered vocals) before the EQ;
     // bit-exact bypass if disabled, mono or beyond the front pair.
@@ -27,7 +24,7 @@ pub(crate) fn dsp_sample(
     } else {
         v[frame * src_channels + ch]
     };
-    eq_proc.process(eq, rate, src_channels, ch, s)
+    eq_proc.process(ch, s)
 }
 
 #[cfg(test)]
@@ -40,30 +37,30 @@ mod tests {
     use tokio::sync::broadcast;
 
     use crate::decoder::{Chunk, ChunkData, OutputSpec};
-    use crate::eq::{EqBandParams, EqChain, EqConfig, EqProcessor};
+    use crate::eq::{EqBandParams, EqChain, EqConfig};
     use crate::karaoke::{KaraokeCfg, reduce_vocals};
-    use crate::output::{AudioOutput, make_ring, render_samples};
+    use crate::output::{AudioOutput, RenderState, make_ring, render_samples};
 
     const RATE: u32 = 44100;
     const FRAMES: usize = 256;
     // Software volume 80 %, linear curve.
     const GAIN: f32 = 0.8;
 
-    fn eq_cfg(enabled: bool) -> EqConfig {
-        EqConfig {
-            enabled,
-            bands: vec![
-                EqBandParams {
-                    freq_hz: 100,
-                    gain_db: 6.0,
-                },
-                EqBandParams {
-                    freq_hz: 3000,
-                    gain_db: -4.5,
-                },
-            ],
-            version: 1,
-        }
+    fn eq_bands() -> Vec<EqBandParams> {
+        vec![
+            EqBandParams {
+                freq_hz: 100,
+                gain_db: 6.0,
+            },
+            EqBandParams {
+                freq_hz: 3000,
+                gain_db: -4.5,
+            },
+        ]
+    }
+
+    fn eq_cfg(enabled: bool, channels: usize) -> EqConfig {
+        EqConfig::for_stream(enabled, eq_bands(), RATE, channels)
     }
 
     fn karaoke_cfg(enabled: bool) -> KaraokeCfg {
@@ -82,7 +79,7 @@ mod tests {
     /// Frozen reference of the chain as it was before the extraction.
     /// `order` = source channel processed for each produced sample of a frame.
     fn reference(src: &[f32], channels: usize, order: &[usize], k: bool, e: bool) -> Vec<u32> {
-        let mut chain = EqChain::new(&eq_cfg(true).bands, RATE, channels);
+        let mut chain = EqChain::new(&eq_bands(), RATE, channels);
         let mut out = Vec::new();
         for frame in src.chunks(channels) {
             for &c in order {
@@ -114,17 +111,16 @@ mod tests {
         })
         .unwrap();
         let mut data = vec![0.0f32; FRAMES * out_channels];
+        let mut state = RenderState::new();
         let (tx, _rx) = broadcast::channel(1);
         render_samples::<f32>(
             &mut data,
-            &mut None,
+            &mut state,
             &mut cons,
             &AtomicU64::new(1),
             channels,
             out_channels,
-            &RwLock::new(eq_cfg(e)),
-            &mut EqProcessor::new(),
-            RATE,
+            &RwLock::new(eq_cfg(e, channels)),
             &RwLock::new(karaoke_cfg(k)),
             GAIN,
             false,
@@ -166,7 +162,7 @@ mod tests {
             Arc::new(AtomicU8::new(0)),
             Arc::new(AtomicU8::new(1)),
             tx,
-            Arc::new(RwLock::new(eq_cfg(e))),
+            Arc::new(RwLock::new(eq_cfg(e, channels))),
             Arc::new(RwLock::new(karaoke_cfg(k))),
         )
         .unwrap();
