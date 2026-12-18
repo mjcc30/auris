@@ -1,18 +1,14 @@
 {
-  "note": "USD per million tokens. null = not filled in yet: a null price gives a null cost, never an invented one. Subscription entries (Claude, Codex) cost nothing per token: to compare them, fill the *_per_m fields by hand with the public API price of the same model (an equivalent price, not what is paid) and say so in `estimate`; see README.md, Costs.",
   "prices": {
-    "acp-mistral-vibe/mistral-5-0-flash": {"billing": "token", "input_per_m": 0.21, "output_per_m": 0.60, "cache_read_per_m": 0.025},
-    "acp-mistral-vibe/mistral-5-0-nano": {"billing": "token", "input_per_m": 0.105, "output_per_m": 0.30, "cache_read_per_m": null},
-    "acp-mistral-vibe/mistral-large-4": {"billing": "token", "input_per_m": null, "output_per_m": null, "cache_read_per_m": null},
-    "acp-mistral-vibe/mistral-large-4-0": {"billing": "token", "input_per_m": null, "output_per_m": null, "cache_read_per_m": null},
-    "acp-mistral-vibe/mistral-medium-3.5": {"billing": "token", "input_per_m": null, "output_per_m": null, "cache_read_per_m": null},
-    "acp-mistral-vibe/devstral-small": {"billing": "token", "input_per_m": null, "output_per_m": null, "cache_read_per_m": null},
-    "acp-mistral-vibe/zai-glm-5-3": {"billing": "token", "input_per_m": null, "output_per_m": null, "cache_read_per_m": null},
-    "acp-mistral-vibe/zai-glm-5-3-flash": {"billing": "token", "input_per_m": null, "output_per_m": null, "cache_read_per_m": null},
-    "acp-mistral-vibe/deepseek-v4-1-flash-1017": {"billing": "token", "input_per_m": null, "output_per_m": null, "cache_read_per_m": null},
-    "claude/haiku": {"billing": "subscription", "input_per_m": null, "output_per_m": null, "cache_read_per_m": null, "estimate": "equivalent API price to fill in"},
-    "claude/sonnet": {"billing": "subscription", "input_per_m": null, "output_per_m": null, "cache_read_per_m": null, "estimate": "equivalent API price to fill in"},
-    "claude/opus": {"billing": "subscription", "input_per_m": null, "output_per_m": null, "cache_read_per_m": null, "estimate": "equivalent API price to fill in"},
-    "codex/gpt-5.6-luna": {"billing": "subscription", "input_per_m": null, "output_per_m": null, "cache_read_per_m": null, "estimate": "equivalent API price to fill in"}
+    "acp-mistral-vibe/mistral-5-0-nano": {"billing": "token", "input_per_m": 0.105, "output_per_m": 0.30, "cache_read_per_m": 0.0125, "source": "https://docs.mistral.ai/inference/pricing", "checked": "2026-12-19"},
+    "acp-mistral-vibe/mistral-5-0-flash": {"billing": "token", "input_per_m": 0.21, "output_per_m": 0.60, "cache_read_per_m": 0.025, "source": "https://docs.mistral.ai/inference/pricing", "checked": "2026-12-19"},
+    "acp-mistral-vibe/mistral-large-4": {"billing": "token", "input_per_m": 0.70, "output_per_m": 2.10, "cache_read_per_m": 0.07, "source": "https://docs.mistral.ai/inference/pricing", "checked": "2026-12-19"},
+    "acp-mistral-vibe/zai-glm-5-3": {"billing": "token", "input_per_m": 1.40, "output_per_m": 4.40, "cache_read_per_m": 0.14, "source": "https://docs.mistral.ai/inference/pricing", "checked": "2026-12-19"},
+    "acp-mistral-vibe/zai-glm-5-3-flash": {"billing": "token", "input_per_m": 0.15, "output_per_m": 0.50, "cache_read_per_m": 0.03, "source": "https://docs.mistral.ai/inference/pricing", "checked": "2026-12-19"},
+    "acp-mistral-vibe/deepseek-v4-1-flash-1017": {"billing": "token", "input_per_m": 0.30, "output_per_m": 1.20, "cache_read_per_m": 0.007, "source": "https://docs.mistral.ai/inference/pricing", "checked": "2026-12-19"},
+    "claude/opus": {"billing": "subscription", "input_per_m": 4.00, "output_per_m": 20.00, "cache_read_per_m": 0.20, "source": "https://platform.claude.com/docs/en/about-claude/pricing", "checked": "2026-12-19", "estimate": "API-equivalent price (Opus 5.5), not what a subscription pays"},
+    "claude/sonnet": {"billing": "subscription", "input_per_m": 2.00, "output_per_m": 10.00, "cache_read_per_m": 0.10, "source": "https://platform.claude.com/docs/en/about-claude/pricing", "checked": "2026-12-19", "estimate": "API-equivalent price (Sonnet 5.5), not what a subscription pays"},
+    "claude/haiku": {"billing": "subscription", "input_per_m": 0.10, "output_per_m": 0.50, "cache_read_per_m": 0.01, "source": "https://platform.claude.com/docs/en/about-claude/pricing", "checked": "2026-12-19", "estimate": "API-equivalent price (Haiku 5.5), not what a subscription pays; valid up to 100000 prompt tokens, beyond that 0.50 / 2.50 input/output and cache 0.05 (long-context tier not modeled)"},
+    "codex/gpt-5.6-luna": {"billing": "subscription", "input_per_m": 0.20, "output_per_m": 1.20, "cache_read_per_m": 0.02, "source": "https://developers.openai.com/api/docs/models/gpt-5.6-luna.md", "checked": "2026-12-19", "estimate": "API-equivalent price, not what a subscription pays"}
   }
 }

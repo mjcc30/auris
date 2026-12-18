@@ -9,7 +9,7 @@ runs a real trial by itself: a real run needs `--confirm-spend`.
 | `tasks/<id>/task.json` | one frozen task (see schema below) |
 | `tasks/<id>/review.patch` | review tasks only: the diff the reviewer sees |
 | `models.json` | candidate (backend, model) pairs, from `timon backends` |
-| `prices.json` | USD per million tokens, `null` when unknown |
+| `prices.json` | USD per million tokens, official price per entry (`source` + `checked`) |
 | `run.py` | runs trials, appends one JSON line each |
 | `score.py` | turns `results.jsonl` into a Markdown table and JSON |
 | `taskspec.py`, `gitops.py`, `agent.py`, `verify.py`, `pricing.py` | task schema, git plumbing, `timon` wrapper, checks, costs |
@@ -90,21 +90,57 @@ success rate, mean quality, mean cost per trial, `quality/$`
 
 ## Costs
 
-Cost = tokens x `prices.json`. Mistral models are billed per token (Flash 0.21 /
-0.60 USD per million input/output, cache read 0.025; Nano 0.105 / 0.30). Prices
-not known are `null`: the cost and the `quality/$` of that model print `n/a`,
-and one unknown trial makes the model's mean unknown. **Claude and Codex are
-subscriptions** (`"billing": "subscription"`): there is no per-token bill. To
-compare them, fill `input_per_m`/`output_per_m` by hand with the public API
-price of the same model and write where it comes from in `estimate`; the figure
-is then an API-equivalent cost, not money spent. Alternative: leave them `null`
-and compare on quality and duration only.
+Cost = tokens x `prices.json`. **Prices are official, checked on 2026-12-19**:
+each entry carries its `source` (URL) and `checked` date. Rule: **no official
+price = the model is excluded** — it moves to `excluded` in `models.json` with
+the reason, never an invented number. A price left `null` makes the cost and
+the `quality/$` of that model print `n/a`, and one unknown trial makes the
+model's mean unknown.
+
+Candidates and prices (USD per million tokens, input / output / cache read):
+
+| Model | Billing | Input | Output | Cache read | Source |
+|---|---|---|---|---|---|
+| acp-mistral-vibe/mistral-5-0-nano | token | 0.105 | 0.30 | 0.0125 | https://docs.mistral.ai/inference/pricing |
+| acp-mistral-vibe/mistral-5-0-flash | token | 0.21 | 0.60 | 0.025 | https://docs.mistral.ai/inference/pricing |
+| acp-mistral-vibe/mistral-large-4 | token | 0.70 | 2.10 | 0.07 | https://docs.mistral.ai/inference/pricing |
+| acp-mistral-vibe/zai-glm-5-3 | token | 1.40 | 4.40 | 0.14 | https://docs.mistral.ai/inference/pricing |
+| acp-mistral-vibe/zai-glm-5-3-flash | token | 0.15 | 0.50 | 0.03 | https://docs.mistral.ai/inference/pricing |
+| acp-mistral-vibe/deepseek-v4-1-flash-1017 | token | 0.30 | 1.20 | 0.007 | https://docs.mistral.ai/inference/pricing |
+| claude/opus (Opus 5.5) | subscription | 4.00 | 20.00 | 0.20 | https://platform.claude.com/docs/en/about-claude/pricing |
+| claude/sonnet (Sonnet 5.5) | subscription | 2.00 | 10.00 | 0.10 | https://platform.claude.com/docs/en/about-claude/pricing |
+| claude/haiku (Haiku 5.5) | subscription | 0.10 | 0.50 | 0.01 | https://platform.claude.com/docs/en/about-claude/pricing |
+| codex/gpt-5.6-luna | subscription | 0.20 | 1.20 | 0.02 | https://developers.openai.com/api/docs/models/gpt-5.6-luna.md |
+
+The suite benchmarks **10 distinct candidates**, listed in the table above:
+6 Mistral Vibe (mistral-5-0-nano, mistral-5-0-flash, mistral-large-4,
+zai-glm-5-3, zai-glm-5-3-flash, deepseek-v4-1-flash-1017), 3 Claude (haiku,
+sonnet, opus) and 1 Codex (gpt-5.6-luna, review role only).
+
+Excluded (no official price found on 2026-12-19, re-check when Mistral lists
+them): acp-mistral-vibe/mistral-medium-3.5, acp-mistral-vibe/devstral-small.
+`mistral-large-4-0` is **not** excluded: it is the canonical id of Mistral
+Large 4 (alias `mistral-large-4`) per the local Vibe model catalog
+(`~/.vibe/model_catalog_cache.json`, label "Mistral Large 4", checked
+2026-12-19). It is benchmarked once, as `acp-mistral-vibe/mistral-large-4`,
+and priced from the "Mistral Large 4" line of the official page
+(https://docs.mistral.ai/inference/pricing, 2026-12-19); see `notes` in
+`models.json`.
+
+**Claude and Codex are subscriptions** (`"billing": "subscription"`): there is
+no per-token bill. Their `input_per_m`/`output_per_m`/`cache_read_per_m` hold
+the public API price of the same model, and `estimate` says so: the figure is
+an API-equivalent cost, not money spent. Haiku's price is valid up to 100000
+prompt tokens; beyond that it is 0.50 / 2.50 with cache read 0.05 — the
+long-context tier is not modeled.
 
 ## Add a model
 
 Add `{"backend": ..., "model": ...}` (optionally `"roles": ["review"]`) to
-`models.json` using names from `timon backends`, and a `backend/model` entry to
-`prices.json` (`null` fields if unknown). `--dry-run` fails without the price entry.
+`models.json` using names from `timon backends`, and a `backend/model` entry
+to `prices.json` with its official price (`source` URL + `checked` date). A
+model with no official price is not a candidate: it goes to `excluded` in
+`models.json` with the reason. `--dry-run` fails without the price entry.
 
 ## Add a task
 
