@@ -6,7 +6,7 @@ import { isScannableKind, kindIconName, kindLabel } from "../sources";
 import { scanPct, scanPhaseKind } from "../scanProgress";
 import { labelOf, statusOf } from "../sourcehealth";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { SourceModal, formatTestResult } from "./SourceModal";
+import { SourceModal, formatTestResult } from "../components/SourceModal";
 
 export function Sources({ sources, refresh, say }: { sources: Source[]; refresh: () => Promise<void>; say: (m: string) => void }) {
   const [modal, setModal] = useState<null | { mode: "add" } | { mode: "edit"; source: Source }>(null);
