@@ -393,7 +393,8 @@ const SCENARIOS = {
     await openHome(page);
     await page.locator('footer.player button[aria-label^="Plus d\'options"]').click();
     await page.waitForTimeout(300);
-  },  // #786 — phone, page scrolled to the bottom: before, the whole document
+  },
+  // #786 — phone, page scrolled to the bottom: before, the whole document
   // scrolls and an empty band shows under the tab bar; after, nothing moves.
   786: async (page) => {
     await page.setViewportSize({ width: 412, height: 839 });
@@ -401,6 +402,16 @@ const SCENARIOS = {
     await page.goto(BASE + "/", { waitUntil: "networkidle" });
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     await page.waitForTimeout(300);
+  },
+  // #787 — full-screen display mode on an iPad in portrait (768x950, Safari bars): before,
+  // the exit button and Volume + are cut off on the right; after, ✕ and ⋮ sit in the corner.
+  787: async (page) => {
+    await page.setViewportSize({ width: 768, height: 950 });
+    await openHome(page);
+    await page.locator('footer.player button[aria-label^="Plus d\'options"]').click();
+    await page.locator(".more-item", { hasText: "Affichage plein écran" }).click();
+    await page.locator(".display").waitFor();
+    await page.waitForTimeout(400);
   },
 };
 
