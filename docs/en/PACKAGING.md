@@ -85,6 +85,20 @@ sha256 against `checksums-<triple>.txt` before installing
 (root) mode remains available and uses the locked-down helper above.
 
 
+## Power control from the UI (system installs) (#771)
+
+In the Power options modal, **Restart Auris** restarts only the Auris service/process (`/api/system/update/restart`), whereas **Restart device** (`/api/system/reboot`) and **Shut down device** (`/api/system/shutdown`) reboot or power off the host machine (requires `power_control = true` in `config.toml`, enabled by default).
+
+When the systemd unit runs under `User=auris` (non-root), `systemctl reboot` / `systemctl poweroff` fails with `Access denied` unless explicitly allowed. Auris then falls back to `sudo -n systemctl reboot` / `sudo -n systemctl poweroff`. `install.sh --system`, the `.deb`/`.rpm` packages, and the disk images install this locked-down sudoers rule (exact arguments only):
+
+```bash
+sudo sh -c 'echo "auris ALL=(root) NOPASSWD: /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff" > /etc/sudoers.d/auris-power'
+sudo chmod 440 /etc/sudoers.d/auris-power
+sudo visudo -c
+```
+
+Alternatively, on systems with `polkitd`, allow user `auris` to invoke `org.freedesktop.login1.reboot`, `org.freedesktop.login1.reboot-multiple-sessions`, `org.freedesktop.login1.power-off`, and `org.freedesktop.login1.power-off-multiple-sessions` via a rule in `/etc/polkit-1/rules.d/`.
+
 ## GPG signing (optional)
 
 If the `GPG_PRIVATE_KEY` and `GPG_PASSPHRASE` secrets are set on the repository, the

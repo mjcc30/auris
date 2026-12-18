@@ -65,7 +65,6 @@
   "Crédits": "Credits",
   "Créer": "Create",
   "DAC par défaut": "Default DAC",
-  "Dossier — ouvrir dans Parcourir": "Folder — open in Browse",
   "Durée du crossfade entre deux pistes": "Crossfade duration between two tracks",
   "Décennie": "Decade",
   "Décennies": "Decades",
@@ -647,11 +646,16 @@
   "Réveil": "Alarm",
   "Alimentation": "Power",
   "Alimentation — redémarrer ou éteindre Auris": "Power — restart or shut down Auris",
+  "Redémarrer le service Auris, ou redémarrer / éteindre l'appareil hôte.": "Restart the Auris service, or restart / shut down the host device.",
   "Options d'alimentation": "Power options",
   "Redémarrer": "Restart",
+  "Redémarrer l'appareil": "Restart device",
   "Éteindre": "Shut down",
+  "Éteindre l'appareil": "Shut down device",
   "Redémarrage demandé": "Restart requested",
+  "Redémarrage de l'appareil demandé": "Device restart requested",
   "Extinction demandée": "Shut down requested",
+  "Extinction de l'appareil demandée": "Device shut down requested",
   "Minuterie de sommeil (Réglages → Lecture)": "Sleep timer (Settings → Playback)",
   "Réveil (Réglages → Lecture)": "Alarm (Settings → Playback)",
   "Ajouter une source": "Add a source",
@@ -754,5 +758,6 @@
   "Ouvrir sur le site de la source": "Open on the source's site",
   "Sortie du serveur (DAC)": "Server output (DAC)",
   "Aucun autre appareil avec Auris ouvert": "No other device has Auris open",
-  "Lecture sur {name}": "Playing on {name}"
+  "Lecture sur {name}": "Playing on {name}",
+  "Dossier local": "Local folder"
 }

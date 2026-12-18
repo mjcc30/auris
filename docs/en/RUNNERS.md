@@ -48,15 +48,14 @@ systemctl --user -M mjcc@ status auris-runner@1           # or: systemctl status
   `ubuntu-latest`.
 - A mutant in an infinite loop cannot OOM the host: the step sets
   `ulimit -d 6291456` (6 GB).
-- WSL `/tmp` is a 23 GB tmpfs, too small for 4 parallel debug builds:
-  the job sets `TMPDIR=$HOME/auris-mutants-tmp` (native ext4 inside the
-  WSL VM — `/mnt/c` DrvFs would be far too slow for rustc's small files).
-- One debug shard is ~40 GB and 4 legs run concurrently (~160 GB): a systemd
-  timer (`auris-mutants-purge.timer`, installed by `tools/selfhosted-runner-setup.sh`)
-  purges `cargo-mutants-*` dirs older than 45 min and unused (fuser check)
-  every 15 min, so cancelled legs never fill the disk. Compact the VHDX when
-  the pool is idle: `wsl --shutdown` then `diskpart` → `select vdisk file=...
-  ext4.vhdx` → `compact`.
+- All self-hosted runner checkouts, `TMPDIR`, and `CARGO_TARGET_DIR` live
+  under `/mnt/d/projects/auris` (`D:\projects\auris`, never on `C:`): runners
+  in `/mnt/d/projects/auris/runners`, per-leg build/tmp folders in
+  `/mnt/d/projects/auris/mutants-tmp/run-<id>-<crate>-<shard>`.
+- Every `mutants.yml` leg deletes its own build/tmp folder in an `if: always()`
+  step right after uploading `mutants.out`; the systemd timer
+  (`auris-mutants-purge.timer`, installed by `tools/selfhosted-runner-setup.sh`)
+  acts as a fallback every 15 min for cancelled legs (> 3 h old, idle pool only).
 - To retire a pool: `systemctl disable --now auris-runner@1..4`, delete the
   runners in repo Settings → Actions → Runners, and revert `runs-on`.
 

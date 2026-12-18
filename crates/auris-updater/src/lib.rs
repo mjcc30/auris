@@ -87,6 +87,8 @@ pub struct Updater {
 impl Updater {
     pub fn new(config: UpdaterConfig) -> Self {
         let channel = RwLock::new(config.channel);
+        // Capture the binary path before any install renames it.
+        let _ = install::exe_path();
         Updater {
             config,
             last_check: Arc::new(Mutex::new(None)),

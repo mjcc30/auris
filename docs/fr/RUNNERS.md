@@ -49,16 +49,15 @@ systemctl status auris-runner@1
   sur `ubuntu-latest`.
 - Un mutant en boucle infinie ne peut pas OOM la machine hôte : le step pose
   `ulimit -d 6291456` (6 Go).
-- Le /tmp de WSL est un tmpfs de 23 Go, trop juste pour 4 builds debug en
-  parallèle : le job pose `TMPDIR=$HOME/auris-mutants-tmp` (ext4 natif de
-  la VM WSL — /mnt/c en DrvFs serait bien trop lent pour les petits fichiers
-  de rustc).
-- Un shard debug fait ~40 Go, 4 legs en parallèle ~160 Go : un timer systemd
+- Tous les dossiers des runners auto-hébergés, `TMPDIR` et `CARGO_TARGET_DIR`
+  sont placés sous `/mnt/d/projects/auris` (`D:\projects\auris`, jamais sur
+  `C:`) : agents dans `/mnt/d/projects/auris/runners`, dossiers temporaires par
+  leg dans `/mnt/d/projects/auris/mutants-tmp/run-<id>-<crate>-<shard>`.
+- Chaque leg de `mutants.yml` supprime immédiatement son dossier build/tmp dans
+  une étape `if: always()` après l'upload de `mutants.out` ; le timer systemd
   (`auris-mutants-purge.timer`, installé par `tools/selfhosted-runner-setup.sh`)
-  purge toutes les 15 min les `cargo-mutants-*` de plus de 45 min et inutilisés
-  (fuser), pour que les legs annulés ne remplissent jamais le disque.
-  Compacter le VHDX quand le pool est idle : `wsl --shutdown` puis `diskpart`
-  → `select vdisk file=...ext4.vhdx` → `compact`.
+  sert de filet de sécurité toutes les 15 min pour les legs annulés (> 3 h,
+  uniquement quand aucun leg ne tourne).
 - Pour retirer le pool : `systemctl disable --now auris-runner@1..4`, supprimer
   les runners dans repo → Settings → Actions → Runners, et remettre
   `runs-on: ubuntu-latest`.

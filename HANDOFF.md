@@ -1,6 +1,19 @@
 # HANDOFF.md — recovery after session loss
 
-## 2026-12-17 (v55) — #582 étape 3a : mesurée sur instance release, mutants et check.py restent
+## 2026-12-17 (v56) — règle builds/runners dans `D:\projects\auris` + nettoyage obligatoire
+
+- **Règle obligatoire (disque C: à 95 %)** : tout build (`CARGO_TARGET_DIR`), worktree temporaire, `auris-verify` et runner auto-hébergé (Timon, Claude Code, Antigravity, Codex, WSL `auris-pc`) doit s'exécuter dans un sous-dossier dédié sous `D:\projects\auris` (`/mnt/d/projects/auris`) et être **supprimé immédiatement après coup** (jamais sur `C:`, jamais dans le dépôt, jamais un `CARGO_TARGET_DIR` partagé entre worktrees).
+- **Appliqué localement** : variables utilisateur Windows `AURIS_BUILD_DIR=D:\projects\auris` et `CARGO_TARGET_DIR=D:\projects\auris\target-default`, règles Timon `[core]` #24/#25, mémoire Claude Code, runners WSL `auris-runner@1..4` déplacés vers `/mnt/d/projects/auris/runners` + `auris-mutants-purge.sh` mis à jour.
+- **Dépôt** : `AGENTS.md`, `.agents/skills/auris-verify/SKILL.md`, `.github/workflows/mutants.yml` (step de nettoyage `if: always()` par leg), `tools/selfhosted-runner-setup.sh`, `docs/{en,fr}/RUNNERS.md`.
+
+## 2026-12-17 (v55) — mise à jour : « renommage de l'ancien binaire: os error 2 »
+
+- Cause mesurée (release Linux isolée dans WSL, vraie nightly) : après une installation, `current_exe()` suit le renommage et vaut `auris.old`. « Redémarrer maintenant » relançait donc l'**ancien** binaire, qui supprimait son propre fichier au nettoyage ; la mise à jour suivante renommait un fichier absent. Même erreur avec deux mises à jour sans redémarrage.
+- Correctif : `install::exe_path()` lit le chemin une seule fois, à `Updater::new` ; installation, redémarrage et nettoyage l'utilisent, et un `.old` n'est jamais une cible. Test Linux seulement (il relance le binaire de test copié en `auris`).
+- Débloquer une installation : redémarrer le service (`systemctl restart auris`, `--user` en install utilisateur), le fichier `auris` sur disque est déjà le nouveau. Venant d'une version sans le correctif, ce redémarrage est à faire à la main après la première mise à jour.
+- Non mesuré : Windows, deux mises à jour sans redémarrage (`auris.old` verrouillé par le processus ; comportement inchangé par ce correctif).
+
+## 2026-12-17 (v57) — #582 étape 3a : mesurée sur instance release, mutants et check.py restent
 
 - Branche `feat/web/spotify-links-582` mise à jour sur `origin/main` (merge). Cartes projections : le découpage de `manager.rs` faisait disparaître toutes les sources de `auris-sources` (l'extracteur lisait `manager.rs`) ; `extract.py` lit maintenant `manager/mod.rs` (ou `manager.rs` pour une révision plus ancienne) : comparaison vide avec `--definition head`.
 - Mesures (release isolée, Windows, sortie navigateur, source YouTube de qualité 140 car l'auto donne l'Opus/WebM, voir plus bas) : `spotify:track:4cOdK2wGLETKBW3PvgPWqT` 1re lecture 4,5 s avant le son (realtime_ratio 1,000, 0 trou), lectures suivantes 3,1 à 3,3 s (lecture directe de la vidéo : 3,9 à 4,1 s) ; `POST /api/spotify/resolve` de la playlist Today's Top Hits : 50 pistes en 0,5 s.
