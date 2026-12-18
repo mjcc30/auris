@@ -295,6 +295,9 @@ const SCENARIOS = {
     await input.press("Enter");
     await page.locator(".chips .chip-btn", { hasText: "archive.org" }).click();
     await page.locator("tr.link").first().waitFor({ timeout: 3000 }).catch(() => {}); // main has no archive filters: nothing to wait for
+    // after: the filters modal (absent on main)
+    const filters = page.getByRole("button", { name: /Filtres archive.org/ });
+    if (await filters.count()) { await filters.click(); await page.locator(".modal").waitFor(); }
   },
   // #665 — archive.org item header: open on archive.org + download the album into Auris.
   665: async (page) => {

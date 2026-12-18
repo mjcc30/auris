@@ -780,5 +780,6 @@
   "Format de fichier :": "File format:",
   "Tri archive.org :": "Sort (archive.org):",
   "Date": "Date",
-  "Réinitialiser les filtres": "Reset filters"
+  "Réinitialiser les filtres": "Reset filters",
+  "Filtres archive.org": "archive.org filters"
 }
