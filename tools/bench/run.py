@@ -116,12 +116,16 @@ def run_trial(item, run_id, slot, results_dir, timeout):
         row["mission_id"] = agent.spawn(name, build_prompt(task), f"bench {task['id']} {item['model']}")
         finished, text = agent.wait(row["mission_id"], timeout)
         if not finished:
-            agent.kill(row["mission_id"])
             row["error"] = "timeout or agent failure"
+        # a finished turn leaves the mission "running" and vibe-acp holding the folder: end it first
+        agent.kill(row["mission_id"])
+        if not wait_released(wt):
+            print(f"warning: processes still hold {wt}", flush=True)
         st = agent.status(row["mission_id"])
         usage = agent.extract_usage(st)
         row.update({k: usage[k] for k in ("input_tokens", "output_tokens", "cache_read_tokens")})
         row["retries"], row["blocks"] = usage["retries"] or 0, usage["blocks"] or 0
+        row["cost_usd"] = pricing.cost_usd(PRICES, item["backend"], item["model"], row)
         if task["role"] == "code":
             (results_dir / "diffs").mkdir(exist_ok=True)
             (results_dir / "diffs" / f"{run_id}-{tid}.patch").write_text(gitops.diff_since(wt, base), encoding="utf-8")
@@ -137,8 +141,6 @@ def run_trial(item, run_id, slot, results_dir, timeout):
         row["error"] = f"{type(e).__name__}: {e}"
     finally:
         row["duration_s"] = round(time.time() - t0, 1)
-        gitops.rmtree(wt)
-        gitops.rmtree(tdir)
     row["cost_usd"] = pricing.cost_usd(PRICES, item["backend"], item["model"], row)
     return row
 
@@ -146,25 +148,79 @@ def run_trial(item, run_id, slot, results_dir, timeout):
 PRICES = {}
 
 
-def run_all(plan, run_id, results_dir, parallel, timeout):
+def wait_released(path, timeout=30, sleep=time.sleep):
+    """Poll until `path` can be renamed (no process holds it); False after `timeout` seconds."""
+    probe = Path(str(path) + ".probe")
+    for _ in range(max(1, int(timeout))):
+        try:
+            os.rename(path, probe)
+            os.rename(probe, path)
+            return True
+        except FileNotFoundError:
+            return True
+        except OSError:
+            sleep(1)
+    return False
+
+
+def cleanup(wt, tdir):
+    """Delete the worktree, then its build folder only once the worktree is free. Returns what is left."""
+    if not gitops.rmtree(wt):
+        return [str(wt), str(tdir)]
+    return [] if gitops.rmtree(tdir) else [str(tdir)]
+
+
+def limit_plan(plan, max_trials):
+    return plan if not max_trials else plan[:max_trials]
+
+
+def run_all(plan, run_id, results_dir, parallel, timeout, budget_usd=None):
+    """Run the plan. Returns (trials with an error, folders left behind)."""
     slots = queue.Queue()
     for s in range(parallel):
         slots.put(s)
     lock = threading.Lock()
     out = results_dir / "results.jsonl"
+    state = {"spent": 0.0, "errors": 0, "left": [], "skipped": 0}
 
     def work(item):
-        slot = slots.get()
         try:
-            row = run_trial(item, run_id, slot, results_dir, timeout)
-        finally:
-            slots.put(slot)
-        with lock, open(out, "a", encoding="utf-8") as f:
-            f.write(json.dumps(row) + "\n")
-        print(f"[{row['trial_id']}] {row['task_id']} {row['model']}: success={row['success']} error={row['error']}", flush=True)
+            with lock:
+                if budget_usd is not None and state["spent"] >= budget_usd:
+                    state["skipped"] += 1
+                    return
+            slot = slots.get()
+            try:
+                row = run_trial(item, run_id, slot, results_dir, timeout)
+            except BaseException as e:  # never let one trial kill the others
+                row = {"run_id": run_id, "trial_id": item["trial_id"], "task_id": item["task"]["id"],
+                       "model": item["model"], "success": False, "error": f"{type(e).__name__}: {e}"}
+            finally:
+                slots.put(slot)
+            # the result line goes to disk before any cleanup can fail
+            with lock:
+                with open(out, "a", encoding="utf-8") as f:
+                    f.write(json.dumps(row) + "\n")
+                state["spent"] += row.get("cost_usd") or 0  # unknown cost counts 0: --budget-usd is an estimate
+                state["errors"] += 1 if row.get("error") else 0
+            print(f"[{row['trial_id']}] {row['task_id']} {row['model']}: success={row['success']} error={row['error']}", flush=True)
+            left = cleanup(BENCH_ROOT / f"wt-bench-{run_id}-{item['trial_id']}", target_dir(run_id, item["trial_id"]))
+            with lock:
+                state["left"] += left
+        except BaseException as e:
+            print(f"[{item['trial_id']}] runner error: {type(e).__name__}: {e}", flush=True)
+            with lock:
+                state["errors"] += 1
 
     with ThreadPoolExecutor(parallel) as ex:
         list(ex.map(work, plan))
+    if state["skipped"]:
+        print(f"budget ${budget_usd} reached (estimated ${state['spent']:.2f}): {state['skipped']} trials not started")
+    if state["left"]:
+        print("folders left behind (still locked, delete them by hand):")
+        for p in state["left"]:
+            print("  ", p)
+    return state["errors"], state["left"]
 
 
 def dry_run(task_list, models, plan, parallel, run_id):
@@ -221,6 +277,8 @@ def main(argv=None):
     ap.add_argument("--parallel", type=int, default=2, help=f"max {MAX_PARALLEL}")
     ap.add_argument("--timeout", type=int, default=1800, help="seconds per agent turn")
     ap.add_argument("--results-root", default=str(HERE / "results"))
+    ap.add_argument("--max-trials", type=int, help="run at most N trials of the plan")
+    ap.add_argument("--budget-usd", type=float, help="stop starting trials once the estimated cost exceeds this")
     ap.add_argument("--dry-run", action="store_true", help="validate tasks, commits, patches and prices; launch no agent")
     ap.add_argument("--confirm-spend", action="store_true", help="required for a real run: it consumes credits or quota")
     args = ap.parse_args(argv)
@@ -232,7 +290,7 @@ def main(argv=None):
     models = select(models, args.models, lambda m: f"{m['backend']}/{m['model']}")
     parallel = effective_parallel(args.parallel)
     run_id = datetime.now().strftime("%Y%m%d-%H%M%S")
-    plan = build_plan(task_list, models, args.attempts)
+    plan = limit_plan(build_plan(task_list, models, args.attempts), args.max_trials)
 
     if args.dry_run:
         problems = dry_run(task_list, models, plan, parallel, run_id)
@@ -248,9 +306,9 @@ def main(argv=None):
         raise SystemExit("timon not found on PATH")
     results_dir = Path(args.results_root) / datetime.now().strftime("%Y-%m-%d")
     results_dir.mkdir(parents=True, exist_ok=True)
-    run_all(plan, run_id, results_dir, parallel, args.timeout)
+    errors, _left = run_all(plan, run_id, results_dir, parallel, args.timeout, args.budget_usd)
     print(f"results: {results_dir / 'results.jsonl'} (score it with tools/bench/score.py)")
-    return 0
+    return 1 if errors else 0
 
 
 if __name__ == "__main__":

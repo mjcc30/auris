@@ -171,6 +171,15 @@ model with no official price is not a candidate: it goes to `excluded` in
 
 ## Known limits
 
+- **A trial burns 2.5 to 3.4 million input tokens** (measured: Flash 3.38 M in /
+  31 k out, Nano 2.50 M / 43 k): the context is resent every turn. Without a
+  cache split in `timon status` the cost bills every input token at the full
+  rate, so it is an upper bound; when the status carries a cache-read count it
+  is billed at `cache_read_per_m`. Use `--max-trials` and `--budget-usd` to cap a run.
+- The runner ends each mission (`timon kill`) before checking or cleaning up,
+  writes the diff and the result line first, and never aborts on a folder that
+  stays locked: it lists those folders at the end of the run.
+
 - `timon status` has no frozen schema: `agent.extract_usage` walks the JSON for
   token and retry fields and returns `null` when it finds none. Check one real
   status document before trusting token and cost columns.
