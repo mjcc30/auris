@@ -55,11 +55,11 @@ impl ArchiveFilters {
             (Some(a), None) | (None, Some(a)) => Some((a, a)),
             (None, None) => None,
         };
-        // Quote-delimited phrase: control characters are dropped, `"` and `\`
-        // are escaped when the clause is built.
+        // Quote-delimited phrase: archive.org's parser rejects escaped quotes,
+        // so `"`, `\` and control characters are dropped.
         let creator: String = get("creator")
             .chars()
-            .filter(|c| !c.is_control())
+            .filter(|c| !c.is_control() && !matches!(c, '"' | '\\'))
             .take(100)
             .collect();
         let format = FORMATS
@@ -97,8 +97,7 @@ impl ArchiveFilters {
             out.push_str(&format!(" AND year:[{a} TO {b}]"));
         }
         if !self.creator.is_empty() {
-            let esc = self.creator.replace('\\', "\\\\").replace('"', "\\\"");
-            out.push_str(&format!(" AND creator:\"{esc}\""));
+            out.push_str(&format!(" AND creator:\"{}\"", self.creator));
         }
         if !self.format.is_empty() {
             out.push_str(&format!(" AND format:\"{}\"", self.format));
@@ -152,7 +151,7 @@ mod tests {
     }
 
     #[test]
-    fn injection_attempts_are_dropped_or_escaped() {
+    fn injection_attempts_are_dropped() {
         let x = f(&[
             ("collection", "etree OR collection:secret"),
             ("year_from", "1990]) OR (x"),
@@ -160,7 +159,7 @@ mod tests {
             ("sort", "downloads desc,foo"),
             ("creator", "a\" OR creator:\"b\\"),
         ]);
-        assert_eq!(x.clauses(), " AND creator:\"a\\\" OR creator:\\\"b\\\\\"");
+        assert_eq!(x.clauses(), " AND creator:\"a OR creator:b\"");
         assert_eq!(x.sort(), "downloads desc");
     }
 }
