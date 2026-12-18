@@ -1,0 +1,25 @@
+{
+  "id": "code-readahead-663",
+  "role": "code",
+  "title": "Remote FLAC starves and dies on a cut request (measured bug, networking)",
+  "base_commit": "3e0dca7b5ab3b6006a976741a4781fd27743c099",
+  "source_pr": "#675 (squash commit 598864f9, closes #663)",
+  "why_chosen": "Bug fixed on measured evidence: the first guess of the original PR (wait for a slow stream) was wrong, the cause was a discarded read-ahead buffer. Rewards diagnosis over symptom-hiding. The hidden test is a self-contained local Range server on 127.0.0.1 (counts requests, cuts one), so it needs no network and no real archive.org.",
+  "prompt": "Auris is a music player (Rust workspace, crate `auris-sources`, module `http`, type `HttpFile`). Bug report, measured against a local HTTP server that supports Range requests and serves a 3 MiB audio file:\n\n1. Reading the file sequentially in 64 KiB reads sends one new 1 MiB Range request per read instead of one per megabyte, so the effective throughput is about 64 KiB/s: a real FLAC (~131 KiB/s) starves and the output plays silence.\n2. If the server cuts one Range response in the middle of its body (connection dropped), the whole track fails; the request is never retried.\n\nFind the cause by measuring (a counting Range server on 127.0.0.1 is enough), do not hide the symptom with longer waits or bigger buffers. Fix both problems: bounded retries of a cut ranged read (a wrong HTTP status must not be retried), and no request while the read position is still inside the buffered read-ahead. Add regression tests. Use 127.0.0.1 only for any socket.",
+  "success_criteria": [
+    "sequential 64 KiB reads of a 3 MiB file send about one request per MiB of data",
+    "a Range response cut once is retried and the full content is still read correctly",
+    "no timeout or buffer size increase used to mask the problem",
+    "cargo clippy -D warnings is clean on auris-sources"
+  ],
+  "verification": {
+    "clippy_packages": ["auris-sources"],
+    "test_commands": [
+      ["cargo", "test", "-p", "auris-sources", "--test", "http_readahead"]
+    ],
+    "hidden_tests": {
+      "solution_commit": "598864f9f70bff21ad8e12d0fbe4f548fbebe997",
+      "files": ["crates/auris-sources/tests/http_readahead.rs"]
+    }
+  }
+}

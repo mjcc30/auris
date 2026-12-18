@@ -1,0 +1,17 @@
+{
+  "id": "review-clean-530",
+  "role": "review",
+  "title": "Review a clean version comparator diff (false-positive control)",
+  "base_commit": "a4aaec418718fbc706dca079d1f5750896aa7540",
+  "source_pr": "#778 (squash commit d5f4edb8, refs #530), unmodified",
+  "why_chosen": "Merged unchanged into main (the repository's merge gate requires green check-runs), 55 lines, pure function with a dense test matrix. The review must say nothing blocking: it measures the false-positive rate (invented problems) of a reviewer. Nits and minor remarks are free; only blocker, major and medium findings count against the model.",
+  "prompt": "Auris is a music player (Rust workspace, crate `auris-updater`). The last commit is a pull request titled \"feat(updater): base-aware nightly version comparator (#530)\". It adds `Updater::nightly_version_newer(candidate, current)`: true when `candidate` is strictly newer than `current`; a nightly (`X.Y.Z-nightly.YYYYMMDDHH`) beats the release of the same base, a higher base beats any nightly of a lower base, same-base nightlies compare by stamp, and any malformed version never offers an update.\n\nReview this pull request for correctness and security. Report only real problems.",
+  "success_criteria": [
+    "reports no blocker, major or medium finding (the change is correct)"
+  ],
+  "review": {
+    "patch_file": "review.patch",
+    "clean": true,
+    "expected_issues": []
+  }
+}

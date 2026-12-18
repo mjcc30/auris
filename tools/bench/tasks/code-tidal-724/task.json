@@ -1,0 +1,25 @@
+{
+  "id": "code-tidal-724",
+  "role": "code",
+  "title": "Stop sending the account id to a configurable endpoint (security cleanup, web)",
+  "base_commit": "d0fbb7147ba2817c1c48c9efab1d8b6e6649f579",
+  "source_pr": "commit e08f9255 on main (no PR number in its subject; follows the Tidal work of #724)",
+  "why_chosen": "Small removal-style change (about 60 lines) in a different area (auris-web, OAuth) driven by a static-analysis finding. Checks that the agent removes dead paths completely (code, doc comment, test mock) without breaking the neighbouring behaviour. The hidden check is the whole updated integration test file, using a local mock server.",
+  "prompt": "Auris is a music player (Rust workspace, crate `auris-web`). CodeQL reports `rust/cleartext-transmission` in `validate_tidal_token` (module `oauth`): after validating a pasted Tidal token against `GET {api_base}/sessions`, the function reads `userId` from the response and sends it in a second request, `GET {api_base}/users/{userId}`, to fetch a display name. `api_base` is configurable and may be plain http, so the account id leaves in clear text. The display name only fed a confirmation toast.\n\nRemove that second request: the `/sessions` call is enough to validate the token. The endpoint then returns no user name (`user` is null in the JSON answer) for Tidal. Remove everything that became dead (parsing, doc comment, mock routes) and update the existing integration tests of the Tidal paste-token flow accordingly. Keep the rest of the Tidal flow (session persistence, refresh token rules, favorites, playback test) unchanged.",
+  "success_criteria": [
+    "validate_tidal_token makes a single request, to /sessions",
+    "the answer of the paste-token endpoint has user == null for Tidal",
+    "no dead code or stale doc comment left behind",
+    "cargo clippy -D warnings is clean on auris-web"
+  ],
+  "verification": {
+    "clippy_packages": ["auris-web"],
+    "test_commands": [
+      ["cargo", "test", "-p", "auris-web", "--test", "api_oauth_token"]
+    ],
+    "hidden_tests": {
+      "solution_commit": "e08f92559634eec396005ff19bb2a0cd624f9b1b",
+      "files": ["crates/auris-web/tests/api_oauth_token.rs"]
+    }
+  }
+}

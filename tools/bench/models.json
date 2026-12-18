@@ -1,0 +1,18 @@
+{
+  "source": "timon backends, checked 2026-12-19. The `local` model is excluded on purpose. Update this list when `timon backends` changes.",
+  "candidates": [
+    {"backend": "acp-mistral-vibe", "model": "mistral-5-0-flash"},
+    {"backend": "acp-mistral-vibe", "model": "mistral-5-0-nano"},
+    {"backend": "acp-mistral-vibe", "model": "mistral-large-4"},
+    {"backend": "acp-mistral-vibe", "model": "mistral-large-4-0"},
+    {"backend": "acp-mistral-vibe", "model": "mistral-medium-3.5"},
+    {"backend": "acp-mistral-vibe", "model": "devstral-small"},
+    {"backend": "acp-mistral-vibe", "model": "zai-glm-5-3"},
+    {"backend": "acp-mistral-vibe", "model": "zai-glm-5-3-flash"},
+    {"backend": "acp-mistral-vibe", "model": "deepseek-v4-1-flash-1017"},
+    {"backend": "claude", "model": "haiku"},
+    {"backend": "claude", "model": "sonnet"},
+    {"backend": "claude", "model": "opus"},
+    {"backend": "codex", "model": "gpt-5.6-luna", "roles": ["review"]}
+  ]
+}
