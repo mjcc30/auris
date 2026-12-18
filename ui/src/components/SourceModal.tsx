@@ -1,6 +1,6 @@
 import { Icon } from "../Icon";
 import { api, makeSource, type InputDevice, type MountInfo, type Source } from "../api";
-import { FsPicker } from "../components/FsPicker";
+import { FsPicker } from "./FsPicker";
 import { t } from "../i18n";
 import { keepEditedFields, type SourceKindTab } from "../sources";
 import { slugify } from "../text";
