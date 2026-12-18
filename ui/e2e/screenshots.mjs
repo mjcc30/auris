@@ -413,6 +413,13 @@ const SCENARIOS = {
     await page.locator(".display").waitFor();
     await page.waitForTimeout(400);
   },
+  // #788 — Flow started from Home: before, a gold button with an "ON" pill
+  // (a FLOW pill in the Queue); after, the same ghost toggle as "Mix auto", pressed.
+  788: async (page) => {
+    await openHome(page);
+    await page.locator(".toolbar button", { hasText: "Flow" }).first().click();
+    await page.waitForTimeout(600);
+  },
 };
 
 // Fresh mock state with the given sources, on the home page.
