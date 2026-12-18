@@ -1,5 +1,17 @@
 # HANDOFF.md — recovery after session loss
 
+## 2026-12-18 (v60) — retours iPad/téléphone : #786 mergée, #787 et #788 en review
+
+- **#786 mergée (#790)** : sur mobile et iPad, toute la page défilait et la barre de lecture remontait. Cause mesurée (Playwright, mock e2e) : `.content` non positionnée, donc le `.sr-only` de l'en-tête de `TrackTable` (`position: absolute`) allongeait le document (Pixel 7 : 839 → 1092 px). Correctif : `.content { position: relative }` et `.app { height: 100dvh }`.
+- **#787 en review (PR #791)** : en mode affichage plein écran sur iPad, le bouton Quitter et Volume + étaient hors écran (rangée de ~756 px dans une colonne `48vw` avec `overflow: hidden`), sans touche Échap. Désormais ✕ et menu ⋮ (son, volume) sont épinglés en haut à droite, la pochette passe au-dessus des infos en portrait. `ui/e2e/display.spec.ts` teste en 768×950 : c'est la hauteur réelle de Safari sur iPad portrait, 1024 masquait le débordement.
+- **#788 en review (PR #792)** : un seul `FlowButton` (style « Mix auto ») pour l'accueil et la file d'attente. Éteint il lance le Flow, allumé il l'arrête ; la file affiche le bouton même Flow arrêté (réponse proposée à la question du signalement). Avant, `.btn.active` sur le bouton doré donnait un texte doré sur fond doré.
+- **Pièges** :
+  - `projections check` refuse un worktree sur D: (« dubious ownership ») malgré `safe.directory = *` global, même avec `GIT_CONFIG_COUNT` : la CI le lance ;
+  - le port 4190 est bloqué par `fetch` de Node (« bad port ») : prendre un autre port pour un mock-server ;
+  - ajouter un scénario à la fin de `SCENARIOS` (`ui/e2e/screenshots.mjs`) : garder `},` et le commentaire suivant sur deux lignes (#790 les avait collés, corrigé dans #791). Deux PR qui ajoutent un scénario entrent en conflit : rebaser celle qui reste ;
+  - deux entrées « v59 » existent (#769 et #756), écrites par deux sessions en parallèle.
+- **Worktrees à supprimer après merge** : `D:\projects\auris\wt-787`, `wt-788`, `wt-handoff60`, `shots-787`, `shots-788`.
+
 ## 2026-12-18 (v59) — #769 archive.org : stat() file/<id>/<name> garde les tags et le lien
 
 - **Cause mesurée** : `ArchiveSource::stat` ne gérait que `item/<id>` et renvoyait `Ok(None)` pour `file/<id>/<name>` ; à la lecture d'une piste, `resolve_uri_tracks` (`auris-web/src/play.rs`) tombait dans le repli qui fabrique un `Track` nu, perdant les tags de #664 et `external_url`.
