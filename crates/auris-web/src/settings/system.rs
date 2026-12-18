@@ -1,4 +1,4 @@
-//! `/api/system/*`: build info, self-update, storage, logs, factory reset, power.
+//! `/api/system/*`: build info, self-update, storage, logs, factory reset.
 
 use axum::{
     Json,
@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use auris_core::{AurisError, Settings};
 
-use crate::{ApiError, ApiResult, AppState, PowerAction, strip_ansi};
+use crate::{ApiError, ApiResult, AppState, strip_ansi};
 
 #[derive(Serialize)]
 pub(super) struct SystemInfo {
@@ -208,57 +208,6 @@ pub(super) async fn post_reset(
         "restart_recommended": true,
         "note": "bibliothèque, playlists, liens de partage, sources et réglages remis à zéro"
     })))
-}
-
-type PowerResult = Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)>;
-
-pub(super) async fn post_reboot(State(s): State<AppState>) -> PowerResult {
-    power(s, PowerAction::Reboot).await
-}
-
-pub(super) async fn post_shutdown(State(s): State<AppState>) -> PowerResult {
-    power(s, PowerAction::Shutdown).await
-}
-
-async fn power(s: AppState, action: PowerAction) -> PowerResult {
-    if !s.power_control {
-        return Err((
-            StatusCode::FORBIDDEN,
-            Json(serde_json::json!({
-                "error": "redémarrer/éteindre est désactivé : passer `power_control = true` dans config.toml"
-            })),
-        ));
-    }
-    if let Some(ops) = &s.power_ops {
-        ops(action);
-    } else {
-        real_power(action);
-    }
-    let name = match action {
-        PowerAction::Reboot => "reboot",
-        PowerAction::Shutdown => "shutdown",
-    };
-    Ok(Json(serde_json::json!({ "ok": true, "action": name })))
-}
-
-/// Launches the real OS power command (detached).
-fn real_power(action: PowerAction) {
-    #[cfg(unix)]
-    {
-        let (prog, args): (&str, &[&str]) = match action {
-            PowerAction::Reboot => ("reboot", &[]),
-            PowerAction::Shutdown => ("shutdown", &["-h", "now"]),
-        };
-        let _ = std::process::Command::new(prog).args(args).spawn();
-    }
-    #[cfg(windows)]
-    {
-        let args: &[&str] = match action {
-            PowerAction::Reboot => &["/r", "/t", "0"],
-            PowerAction::Shutdown => &["/s", "/t", "0"],
-        };
-        let _ = std::process::Command::new("shutdown").args(args).spawn();
-    }
 }
 
 #[cfg(test)]

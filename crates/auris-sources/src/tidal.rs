@@ -14,7 +14,7 @@
 //! time.
 
 use async_trait::async_trait;
-use auris_core::{AudioFormat, AurisError, BrowseEntry, Result, Source, SourceKind};
+use auris_core::{AudioFormat, AurisError, BrowseEntry, Codec, Result, Source, SourceKind};
 use serde_json::Value;
 
 use crate::{SeekRead, SourceBackend, http::HttpSource, make_uri};
@@ -50,17 +50,20 @@ fn format_for_quality(sound_quality: &str) -> AudioFormat {
             sample_rate: 44100,
             bits: 16,
             channels: 2,
+            codec: Some(Codec::Aac),
         },
         "LOSSLESS" => AudioFormat::Pcm {
             sample_rate: 44100,
             bits: 16,
             channels: 2,
+            codec: Some(Codec::Flac),
         },
         // HI_RES / HI_RES_LOSSLESS: FLAC 24-bit up to 192 kHz (MQA included).
         _ => AudioFormat::Pcm {
             sample_rate: 192000,
             bits: 24,
             channels: 2,
+            codec: Some(Codec::Flac),
         },
     }
 }

@@ -75,6 +75,7 @@ another origin (`Origin` host other than `Host` / `X-Forwarded-Host`) get a
 | GET | `/api/browse/cover?uri=...` | folder cover: the folder's `cover.jpg`/`folder.jpg`/…, else the embedded cover of the 1st audio file (404 if none) |
 | GET | `/api/usb/devices` | removable disks detected by the OS (`[{label, path}]`) |
 | GET | `/api/upnp/discover` | UPnP servers on the LAN |
+| POST | `/api/spotify/resolve` | `{url}` (`open.spotify.com/…` or `spotify:…` link: track, album, playlist, artist) → `{kind, name, tracks}`, read from the public page without an account (#582). A track in the library keeps its URI; the others get `spotify:track:<id>`, matched on Qobuz, Tidal then YouTube when played. Play them with `POST /api/player/play {queue, index}`. At most 50 playlist tracks, an artist's top 10 |
 
 ## Import / export & playlists
 

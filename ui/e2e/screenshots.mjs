@@ -116,6 +116,70 @@ const SCENARIOS = {
     await page.locator(".modal").first().waitFor({ state: "visible" });
     await page.waitForTimeout(400);
   },
+  // #767 — multi-source search: results grouped by source with distinct icons and hover labels.
+  767: async (page) => {
+    await post("/api/__test/reset");
+    await post("/api/__test/mock-sources", {
+      sources: [
+        { id: "mock-local", name: "Ma musique (PC)", enabled: true, kind: "local" },
+        { id: "mock-nas", name: "NAS musique", enabled: true, kind: "smb" },
+        { id: "mock-archive", name: "Internet Archive", enabled: true, kind: "archive" },
+        { id: "mock-deezer", name: "Deezer · extraits 30 s", enabled: true, kind: "deezer" },
+        { id: "mock-qobuz", name: "Qobuz", enabled: true, kind: "qobuz" },
+      ],
+      health: {},
+    });
+    await page.route("**/api/library/search*", (route) => route.fulfill({
+      json: {
+        tracks: {
+          total: 2,
+          items: [
+            { id: "jm1", title: "All I Want", artist: "Joni Mitchell", album: "Blue", album_artist: "Joni Mitchell", duration_secs: 214, track_number: 1, disc_number: 1, year: 1971, genre: "Folk", uri: "src://mock-local/blue/01.flac", source_id: "mock-local", format: { kind: "flac", sample_rate: 44100, bits: 16, channels: 2 }, size_bytes: null, has_cover: false },
+            { id: "jm2", title: "River", artist: "Joni Mitchell", album: "Blue", album_artist: "Joni Mitchell", duration_secs: 240, track_number: 8, disc_number: 1, year: 1971, genre: "Folk", uri: "src://mock-nas/blue/08.flac", source_id: "mock-nas", format: { kind: "flac", sample_rate: 96000, bits: 24, channels: 2 }, size_bytes: null, has_cover: false },
+          ],
+        },
+        albums: { total: 0, items: [] },
+        artists: { total: 0, items: [] },
+        playlists: { total: 0, items: [] },
+        radios: { total: 0, items: [] },
+        sources: {
+          total: 3,
+          items: [
+            { name: "Joni Mitchell - Blue (1971) [FLAC]", uri: "src://mock-archive/item/joni-mitchell-blue-1971", is_dir: true, size: null, format: null, is_audio: false },
+            { name: "All I Want — Joni Mitchell (Blue)", uri: "src://mock-deezer/track/101", is_dir: false, size: null, format: null, is_audio: true },
+            { name: "Blue (2021 Remaster) — Joni Mitchell", uri: "src://mock-qobuz/album/jm-blue-2021", is_dir: true, size: null, format: null, is_audio: false },
+          ],
+        },
+      },
+    }));
+    await page.goto(BASE + "/", { waitUntil: "networkidle" });
+    await page.locator(".nav-item", { hasText: "Recherche" }).first().click();
+    const hero = page.locator(".search-hero input");
+    await hero.fill("joni mitchell blue");
+    await hero.press("Enter");
+    await page.locator(".content h2", { hasText: "Sources externes" }).first().waitFor({ state: "visible", timeout: 10000 });
+    await page.waitForTimeout(400);
+  },
+  // #772 — search external sources folder rows without redundant browse hint.
+  772: async (page) => {
+    await post("/api/__test/reset");
+    await post("/api/__test/mock-sources", {
+      sources: [
+        { id: "mock-local", name: "Ma musique (PC)", enabled: true, kind: "local" },
+        { id: "mock-archive", name: "archive.org", enabled: true, kind: "archive" },
+        { id: "mock-qobuz", name: "Qobuz", enabled: true, kind: "qobuz" },
+      ],
+      health: {},
+    });
+    await page.goto(BASE + "/", { waitUntil: "networkidle" });
+    await page.locator(".nav-item", { hasText: "Recherche" }).first().click();
+    const hero = page.locator(".search-hero input");
+    await hero.fill("metallica");
+    await hero.press("Enter");
+    await page.locator(".cat-chips .chip-btn", { hasText: "Sources externes" }).first().click();
+    await page.locator(".content h2", { hasText: "Sources externes" }).first().waitFor({ state: "visible", timeout: 10000 });
+    await page.waitForTimeout(400);
+  },
   // #477 (PR #488) — page Recherche v2 : barre compacte + chips de catégories
   // avec compteurs + filtres/tri. Sur main (avant) : h1 + grand hero. Le wait
   // sur `.content h2` fonctionne avec l'ancien et le nouveau mock.
@@ -257,6 +321,25 @@ const SCENARIOS = {
     await page.locator(".np-infos").getByText("Cette piste").waitFor();
     await page.waitForTimeout(400);
   },
+  // #727 — FLAC 24/96 playing: the codec shows in the player bar badge and the Infos tab.
+  727: async (page) => {
+    await post("/api/__test/reset");
+    const fmt = { kind: "pcm", codec: "flac", sample_rate: 96000, bits: 24, channels: 2 };
+    await post("/api/player/play", { queue: [{
+      id: "f96", title: "So What", artist: "Miles Davis", album: "Kind of Blue", album_artist: "Miles Davis",
+      duration_secs: 545, track_number: 1, disc_number: null, year: 1959, genre: null,
+      uri: "local://music/kob/01.flac", source_id: "mock-local", format: fmt,
+      size_bytes: null, has_cover: false,
+    }], index: 0 });
+    const state = await (await fetch(`${BASE}/api/state`)).json();
+    await page.route("**/api/state", (route) => route.fulfill({ json: { ...state, current_format: fmt } }));
+    await page.routeWebSocket(/./, () => {});
+    await page.goto(BASE + "/", { waitUntil: "networkidle" });
+    await page.locator("footer.player").getByText("FLAC · 24 bits / 96 kHz").first().waitFor();
+    await page.locator("footer.player .cover[role='button']").click();
+    await page.locator(".np-tab", { hasText: "Infos" }).click();
+    await page.waitForTimeout(400);
+  },
   // #754 — DSD128 track playing (DSD rate in Hz, as the backend reports it): format badge of the player bar.
   754: async (page) => {
     await post("/api/__test/reset");
@@ -303,6 +386,78 @@ const SCENARIOS = {
     await rep.click();
     await rep.click();
     await page.locator('footer.player input[type="range"][aria-label="Progression"]').fill("90");
+  },
+  // #771 — Power options modal: distinguishes "Redémarrer Auris" vs host
+  // "Redémarrer l'appareil" / "Éteindre l'appareil" and shows backend error inline.
+  771: async (page) => {
+    await openHome(page);
+    await page.route("**/api/system/reboot", (route) => route.fulfill({
+      status: 403,
+      contentType: "application/json",
+      body: JSON.stringify({
+        error: "Call to Reboot failed: Access denied — configurer /etc/sudoers.d/auris-power",
+      }),
+    }));
+    await page.locator(".sidebar .sys-icons button[aria-label='Alimentation']").click();
+    const modal = page.locator(".modal-bg .modal", { hasText: "Options d'alimentation" });
+    await modal.waitFor({ state: "visible" });
+    await modal.locator(".modal-foot .btn", { hasText: /Redémarrer l'appareil|^Redémarrer$/ }).click();
+    await page.waitForTimeout(300);
+  },
+  // #781 — mobile player "⋯" menu clipped in portrait (overflow:hidden on .player)
+  // and cut off at the top in landscape (no max-height/overflow-y).
+  781: async (page) => {
+    await page.setViewportSize({ width: 412, height: 892 });
+    await openHome(page);
+    await page.locator('footer.player button[aria-label^="Plus d\'options"]').click();
+    await page.waitForTimeout(300);
+  },
+  // #786 — phone, page scrolled to the bottom: before, the whole document
+  // scrolls and an empty band shows under the tab bar; after, nothing moves.
+  786: async (page) => {
+    await page.setViewportSize({ width: 412, height: 839 });
+    await post("/api/__test/reset");
+    await page.goto(BASE + "/", { waitUntil: "networkidle" });
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await page.waitForTimeout(300);
+  },
+  // #794 — Signal path of a native DSD stream (ALSA direct, no DoP).
+  794: async (page) => {
+    await post("/api/__test/reset");
+    await fetch(`${BASE}/api/settings`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ playback: { ...(await (await fetch(`${BASE}/api/settings`)).json()).playback, dsd_mode: "native" } }) });
+    await page.goto(BASE + "/", { waitUntil: "networkidle" });
+    await page.locator(".icon-btn-out[aria-label^='Plus d']").first().click();
+    await page.locator(".more-item", { hasText: "Signal path" }).click();
+    await page.locator(".modal.wide").waitFor({ state: "visible", timeout: 10000 });
+    await page.waitForTimeout(300);
+  },
+  // #787 — full-screen display mode on an iPad in portrait (768x950, Safari bars): before,
+  // the exit button and Volume + are cut off on the right; after, ✕ and ⋮ sit in the corner.
+  787: async (page) => {
+    await page.setViewportSize({ width: 768, height: 950 });
+    await openHome(page);
+    await page.locator('footer.player button[aria-label^="Plus d\'options"]').click();
+    await page.locator(".more-item", { hasText: "Affichage plein écran" }).click();
+    await page.locator(".display").waitFor();
+    await page.waitForTimeout(400);
+  },
+  // #582 — a Spotify link typed in Search: before, a plain keyword search with no
+  // result; after, "Spotify · <type> <name>" and its tracks in the track table.
+  582: async (page) => {
+    await post("/api/__test/reset");
+    await page.goto(BASE + "/", { waitUntil: "networkidle" });
+    await page.locator(".nav-item", { hasText: "Recherche" }).click();
+    const input = page.locator(".search-hero input");
+    await input.fill("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M");
+    await input.press("Enter");
+    await page.waitForTimeout(600);
+  },
+  // #788 — Flow started from Home: before, a gold button with an "ON" pill
+  // (a FLOW pill in the Queue); after, the same ghost toggle as "Mix auto", pressed.
+  788: async (page) => {
+    await openHome(page);
+    await page.locator(".toolbar button", { hasText: "Flow" }).first().click();
+    await page.waitForTimeout(600);
   },
 };
 

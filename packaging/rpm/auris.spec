@@ -66,6 +66,11 @@ CFG
   chown auris:auris /var/lib/auris/config.toml
   chmod 640 /var/lib/auris/config.toml
 fi
+if [ -d /etc/sudoers.d ]; then
+  SYSTEMCTL_BIN="$(command -v systemctl || echo /usr/bin/systemctl)"
+  printf 'auris ALL=(root) NOPASSWD: %s reboot, %s poweroff\n' "$SYSTEMCTL_BIN" "$SYSTEMCTL_BIN" > /etc/sudoers.d/auris-power
+  chmod 440 /etc/sudoers.d/auris-power
+fi
 systemctl daemon-reload || true
 systemctl enable auris.service || true
 systemctl restart auris.service || true
@@ -79,6 +84,7 @@ fi
 %postun
 systemctl daemon-reload || true
 if [ "$1" = "0" ]; then
+  rm -f /etc/sudoers.d/auris-power
   userdel auris || true
   rm -rf /var/lib/auris
 fi

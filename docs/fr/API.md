@@ -75,6 +75,7 @@ ne sont pas concernés (#589).
 | GET | `/api/browse/cover?uri=...` | pochette d'un dossier : `cover.jpg`/`folder.jpg`/… du dossier, sinon pochette embarquée du 1er fichier audio (404 si aucune) |
 | GET | `/api/usb/devices` | disques amovibles détectés par l'OS (`[{label, path}]`) |
 | GET | `/api/upnp/discover` | serveurs UPnP du LAN |
+| POST | `/api/spotify/resolve` | `{url}` (lien `open.spotify.com/…` ou `spotify:…` : piste, album, playlist, artiste) → `{kind, name, tracks}`, lu sur la page publique sans compte (#582). Une piste présente dans la bibliothèque garde son URI ; les autres reçoivent `spotify:track:<id>`, cherchée sur Qobuz, Tidal puis YouTube au moment de la lecture. Les jouer avec `POST /api/player/play {queue, index}`. 50 pistes au plus pour une playlist, le top 10 d'un artiste |
 
 ## Import / export & playlists
 

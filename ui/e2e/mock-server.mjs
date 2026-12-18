@@ -543,6 +543,16 @@ let installedThemes = [];
 const GET_ROUTES = {
   "/api/auth/status": { required: false, authenticated: true },
   "/api/state": () => state,
+  // #794: a DSD track on a Linux DAC; dsd_mode follows the saved setting, native uses the ALSA "dsd-natif" backend
+  "/api/signal-path": () => ({
+    service: "local", uri: "local://music/dsd.dsf", title: "Piste DSD", live: false, stream_title: null,
+    format_kind: "dsd", sample_rate: 5644800, bits: 1, channels: 2, resampling: false,
+    dsd_mode: settings.playback.dsd_mode, exclusive: false,
+    output_backend: settings.playback.dsd_mode === "native" ? "dsd-natif" : "cpal", output_mode: "local", device: "DAC USB",
+    volume_mode: "disabled", volume_curve: "logarithmic", volume: 100, max_volume: 100, muted: false,
+    loudness: false, loudness_target_lufs: -14, loudness_gain_db: null, eq_enabled: false, eq_bands: [],
+    dsp: "Interne", crossfade_secs: 0, gapless: true,
+  }),
   "/api/sources": () => mockSources,
   "/api/sources/health": () => mockHealth,
   "/api/flow": () => flowStatus(),
@@ -775,6 +785,14 @@ async function handleApi(req, res, url) {
     }
     if (t) return send(200, setCurrent(state.queue.indexOf(t)));
     return send(404, { error: "mock: piste inconnue" });
+  }
+  if (req.method === "POST" && path === "/api/spotify/resolve") {
+    // #582: a library copy keeps its URI, the other tracks wait for playback as spotify:track:<id>
+    if (!/open\.spotify\.com\/|^spotify:/.test(String(data.url ?? ""))) {
+      return send(400, { error: `lien Spotify non reconnu : ${data.url}` });
+    }
+    const fromSpotify = { ...tracks[1], id: "sp1", uri: "spotify:track:4cOdK2wGLETKBW3PvgPWqT", source_id: "spotify", format: null };
+    return send(200, { kind: "playlist", name: "Playlist Test", tracks: [tracks[0], fromSpotify] });
   }
   if (req.method === "POST" && path === "/api/player/repeat") { state.repeat = data.mode; broadcast(); return send(200, state); }
   if (req.method === "POST" && path === "/api/player/shuffle") { state.shuffle = !!data.enabled; broadcast(); return send(200, state); }

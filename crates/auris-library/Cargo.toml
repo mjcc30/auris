@@ -18,3 +18,7 @@ serde_json.workspace = true
 tracing.workspace = true
 chrono.workspace = true
 uuid.workspace = true
+
+[[bench]]
+name = "search"
+harness = false

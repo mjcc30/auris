@@ -13,7 +13,7 @@ function imgUrl(path: string): string {
   return isDemo() ? `${import.meta.env.BASE_URL ?? "/"}__demo__/cover.png` : path;
 }
 
-export type AudioFormat = { kind: string; sample_rate?: number; bits?: number; channels?: number };
+export type AudioFormat = { kind: string; sample_rate?: number; bits?: number; channels?: number; codec?: string };
 
 export interface Track {
   id: string;
@@ -372,7 +372,7 @@ export interface SignalPath {
   bits: number | null;
   channels: number | null;
   resampling: boolean;
-  dsd_mode: "dop" | "pcm";
+  dsd_mode: "dop" | "pcm" | "native";
   exclusive: boolean;
   output_backend: string;
   output_mode: "local" | "browser" | "cast";
@@ -888,7 +888,7 @@ export interface PlaybackSettings {
   /** Fondu enchaîné entre pistes en secondes (0 = direct, max 12). */
   crossfade_secs: number;
   resampling: boolean;
-  dsd_mode: "dop" | "pcm";
+  dsd_mode: "dop" | "pcm" | "native";
   /** Minuterie de sommeil en minutes (null = désactivée, one-shot). */
   sleep_timer: number | null;
   /** Heure de réveil "HH:MM" (heure locale, null = désactivé). */
@@ -1323,6 +1323,9 @@ export const api = {
   authLogout: () => req<{ ok: boolean }>("/api/auth/logout", post({})),
   state: () => req<PlayerState>("/api/state"),
   play: (uri: string, title?: string) => req<PlayerState>("/api/player/play", post({ uri, ...(title ? { title } : {}) })),
+  /** #582: reads a Spotify link into queue tracks (library copy or spotify:track:<id>). */
+  spotifyResolve: (url: string) =>
+    req<{ kind: "track" | "album" | "playlist" | "artist"; name: string; tracks: Track[] }>("/api/spotify/resolve", post({ url: url.trim() })),
   playTrack: (trackId: string) => req<PlayerState>("/api/player/play", post({ track_id: trackId })),
   playQueue: (tracks: Track[], index = 0) =>
     req<PlayerState>("/api/player/play", post({ queue: tracks, index })),

@@ -44,7 +44,10 @@ test.describe("Page Recherche dédiée (#429)", () => {
     await hero.fill("metallica");
     await submit.click(); // le bouton-icône lance la recherche (Entrée testée dans le test 2)
     await expect(page.locator(".content h2", { hasText: "Sources externes (2)" })).toBeVisible();
-    await expect(page.locator("tr.link", { hasText: "Ride The Lightning (Album)" })).toHaveCount(1);
+    const folderRow = page.locator("tr.link", { hasText: "Ride The Lightning (Album)" });
+    await expect(folderRow).toHaveCount(1);
+    // #772: folder rows omit the redundant browse hint
+    await expect(folderRow.locator("td.meta")).toHaveText("");
   });
 
   test("un chip de source filtre la recherche sur cette source", async ({ page }) => {
@@ -213,4 +216,117 @@ test.describe("Loupe du hero — icône accent seule (revue !500)", () => {
     expect(cs.bg).toBe("rgba(0, 0, 0, 0)"); // pas de bouton plein
     expect(cs.color).toBe(accent); // icône colorée accent
   });
+});
+
+// #767 — multi-source search: group external results by source and display
+// a distinct source icon with hover tooltip/aria-label on each result and track.
+test.describe("Recherche multi-sources — regroupement et icône par source (#767)", () => {
+  test.use({ serviceWorkers: "block" });
+  const MULTI_SOURCES = [
+    { id: "mock-local", name: "Ma musique (PC)", enabled: true, kind: "local" },
+    { id: "mock-nas", name: "NAS musique", enabled: true, kind: "smb" },
+    { id: "mock-archive", name: "Internet Archive", enabled: true, kind: "archive" },
+    { id: "mock-deezer", name: "Deezer · extraits 30 s", enabled: true, kind: "deezer" },
+  ];
+
+  test.beforeEach(async ({ page }) => {
+    await page.request.post("/api/__test/reset");
+    await page.request.post("/api/__test/mock-sources", { data: { sources: MULTI_SOURCES, health: {} } });
+    await page.route("**/api/library/search*", (route) => {
+      const url = new URL(route.request().url());
+      const src = url.searchParams.get("source") ?? "";
+      const allTracks = [
+        { id: "jm1", title: "All I Want", artist: "Joni Mitchell", album: "Blue", album_artist: "Joni Mitchell", duration_secs: 214, track_number: 1, disc_number: 1, year: 1971, genre: "Folk", uri: "src://mock-local/blue/01.flac", source_id: "mock-local", format: { kind: "flac", sample_rate: 44100, bits: 16, channels: 2 }, size_bytes: null, has_cover: false },
+        { id: "jm2", title: "River", artist: "Joni Mitchell", album: "Blue", album_artist: "Joni Mitchell", duration_secs: 240, track_number: 8, disc_number: 1, year: 1971, genre: "Folk", uri: "src://mock-nas/blue/08.flac", source_id: "mock-nas", format: { kind: "flac", sample_rate: 96000, bits: 24, channels: 2 }, size_bytes: null, has_cover: false },
+      ];
+      const allSources = [
+        { name: "River — Joni Mitchell (Archive)", uri: "src://mock-archive/item/joni-river", is_dir: true, size: null, format: null, is_audio: false },
+        { name: "River (30s) — Joni Mitchell", uri: "src://mock-deezer/track/202", is_dir: false, size: null, format: null, is_audio: true },
+        { name: "Blue (1971) — Joni Mitchell", uri: "src://mock-archive/item/joni-blue", is_dir: true, size: null, format: null, is_audio: false },
+        { name: "All I Want (30s) — Joni Mitchell", uri: "src://mock-deezer/track/201", is_dir: false, size: null, format: null, is_audio: true },
+      ];
+      const tracks = src ? allTracks.filter((tr) => tr.source_id === src) : allTracks;
+      const items = src ? allSources.filter((e) => e.uri.startsWith(`src://${src}/`)) : allSources;
+      return route.fulfill({
+        json: {
+          tracks: { total: tracks.length, items: tracks },
+          albums: { total: 0, items: [] },
+          artists: { total: 0, items: [] },
+          playlists: { total: 0, items: [] },
+          radios: { total: 0, items: [] },
+          sources: { total: items.length, items },
+        },
+      });
+    });
+    await page.goto("/");
+    await page.locator(".nav-item", { hasText: "Recherche" }).click();
+  });
+
+  test("regroupe les sources externes par source avec sous-en-têtes, icônes distinctes et badges sur les titres", async ({ page }) => {
+    const hero = page.locator(".search-hero input");
+    await hero.fill("joni mitchell blue");
+    await hero.press("Enter");
+
+    await expect(page.locator(".content h2", { hasText: "Sources externes (4)" })).toBeVisible();
+    const heads = page.locator(".source-group-head");
+    await expect(heads).toHaveCount(2);
+    await expect(heads.nth(0)).toContainText("Internet Archive");
+    await expect(heads.nth(0)).toContainText("(2)");
+    await expect(heads.nth(1)).toContainText("Deezer · extraits 30 s");
+    await expect(heads.nth(1)).toContainText("(2)");
+
+    // Each external result carries its source icon badge with hover title + aria-label
+    const arcBadge = page.locator(".source-group").nth(0).locator(".src-badge").first();
+    const dzBadge = page.locator(".source-group").nth(1).locator(".src-badge").first();
+    await expect(arcBadge).toHaveAttribute("title", "Internet Archive");
+    await expect(arcBadge).toHaveAttribute("aria-label", "Internet Archive");
+    await expect(dzBadge).toHaveAttribute("title", "Deezer · extraits 30 s");
+    await expect(dzBadge).toHaveAttribute("aria-label", "Deezer · extraits 30 s");
+    // Archive and Deezer render visually distinct SVG icons
+    const arcSvg = await arcBadge.locator("svg").innerHTML();
+    const dzSvg = await dzBadge.locator("svg").innerHTML();
+    expect(arcSvg).not.toBe(dzSvg);
+
+    // TrackTable rows also display distinct source icons with title + aria-label
+    await expect(page.locator(".content h2", { hasText: "Titres (2)" })).toBeVisible();
+    const trackRows = page.locator(".content h2", { hasText: "Titres (2)" }).locator("+ table.tracks tbody tr");
+    await expect(trackRows).toHaveCount(2);
+    await expect(trackRows.nth(0).locator(".src-badge")).toHaveAttribute("title", "Ma musique (PC)");
+    await expect(trackRows.nth(0).locator(".src-badge")).toHaveAttribute("aria-label", "Ma musique (PC)");
+    await expect(trackRows.nth(1).locator(".src-badge")).toHaveAttribute("title", "NAS musique");
+    await expect(trackRows.nth(1).locator(".src-badge")).toHaveAttribute("aria-label", "NAS musique");
+
+    // Sorting inside groups works without breaking source grouping
+    await page.locator(".sort-select").selectOption("titre");
+    await expect(page.locator(".source-group").nth(0).locator("tbody tr").first()).toContainText("Blue (1971)");
+    await expect(page.locator(".source-group").nth(1).locator("tbody tr").first()).toContainText("All I Want (30s)");
+  });
+
+  test("filtrer sur une seule source masque les sous-en-têtes tout en gardant l'icône par ligne", async ({ page }) => {
+    const hero = page.locator(".search-hero input");
+    await hero.fill("joni mitchell blue");
+    await hero.press("Enter");
+    await expect(page.locator(".source-group-head")).toHaveCount(2);
+
+    await page.locator(".chips .chip-btn", { hasText: "Internet Archive" }).click();
+    await expect(page.locator(".content h2", { hasText: "Sources externes (2)" })).toBeVisible();
+    await expect(page.locator(".source-group-head")).toHaveCount(0);
+    const badges = page.locator("tr.link .src-badge");
+    await expect(badges).toHaveCount(2);
+    await expect(badges.first()).toHaveAttribute("title", "Internet Archive");
+  });
+});
+
+// #582 — a Spotify link typed in the search bar is resolved and played from the track table.
+test("un lien Spotify est résolu : titre « Spotify · … », pistes, lecture en file", async ({ page }) => {
+  await page.request.post("/api/__test/reset");
+  await page.goto("/");
+  await page.locator(".nav-item", { hasText: "Recherche" }).click();
+  const hero = page.locator(".search-hero input");
+  await hero.fill("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M");
+  await hero.press("Enter");
+  await expect(page.locator(".content h2", { hasText: "Spotify · liste de lecture Playlist Test" })).toBeVisible();
+  await expect(page.locator("table.tracks tbody tr")).toHaveCount(2);
+  await page.locator("table.tracks tbody tr").nth(0).click();
+  await expect.poll(async () => (await (await page.request.get("/api/state")).json()).queue.length).toBe(2);
 });
