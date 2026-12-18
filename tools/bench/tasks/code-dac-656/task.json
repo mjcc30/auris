@@ -1,0 +1,25 @@
+{
+  "id": "code-dac-656",
+  "role": "code",
+  "title": "Back to Local output reopens the DAC (bug fix with reproduction)",
+  "base_commit": "75143fa34ddb09258a1db636092133465e9d89a5",
+  "source_pr": "#658 (squash commit 5549489a, closes #656)",
+  "why_chosen": "Bug fix with a reproduction test in a separate integration file (hidden) and a 16-line fix in the 1,300+ line engine: the agent must find the right place in a big file and reproduce first. Runs on a machine with no sound card (the test accepts a reported open failure), so it is deterministic on CI-like hosts.",
+  "prompt": "Auris is a music player (Rust workspace, crate `auris-player`). Bug report: when the engine is started in browser mode (\"Play here\", output backend `navigateur`, no sound card opened) and the user then switches the output mode back to Local (`PlayerEngine::set_output_mode(OutputMode::Local)`), nothing changes: the PCM keeps going to the browser, the DAC is never reopened and stays silent, and no error is reported.\n\nReproduce it first with a failing integration test (play a short generated WAV in Browser mode, switch to Local, then check that either the output backend is no longer `navigateur` or an `error` event is published when the device cannot be opened, as on a machine without a sound card). Then fix the engine. Use the configured home device, falling back to the configured DAC, never a `cast:` target. Do not touch the real-time audio callback.",
+  "success_criteria": [
+    "switching Browser -> Local reopens the output device or publishes an error event",
+    "a regression test reproduces the bug before the fix",
+    "no change to the real-time audio path (no allocation, unwrap or blocking lock added in it)",
+    "cargo clippy -D warnings is clean on auris-player"
+  ],
+  "verification": {
+    "clippy_packages": ["auris-player"],
+    "test_commands": [
+      ["cargo", "test", "-p", "auris-player", "--test", "output_mode_local_656"]
+    ],
+    "hidden_tests": {
+      "solution_commit": "5549489a005d217f281c81ff745480c1e8f56836",
+      "files": ["crates/auris-player/tests/output_mode_local_656.rs"]
+    }
+  }
+}

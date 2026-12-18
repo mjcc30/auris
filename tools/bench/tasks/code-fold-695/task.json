@@ -1,0 +1,26 @@
+{
+  "id": "code-fold-695",
+  "role": "code",
+  "title": "Search ignores case and accents (feature, Rust + test)",
+  "base_commit": "37141c07d6773aa2b0e064b25927fb7066e0c8eb",
+  "source_pr": "#695 (squash commit 0e42fc16, closes #629)",
+  "why_chosen": "Feature in two crates (auris-core, auris-library) of about 180 changed lines. The check is a separate integration test file, so it can stay hidden. Pure logic with no device or network, so the run is deterministic. Real design choices (Unicode folding without a new dependency, nothing stored folded) separate strong models from weak ones.",
+  "prompt": "Auris is a music player (Rust workspace). Library search is case and accent sensitive: with a track titled \"Halo\", by artist \"Beyoncé\", album \"Işık\" and genre \"Électro\", the queries \"beyonce\", \"BEYONCÉ\" and \"isik\" find nothing, and neither does \"electro\".\n\nMake the library search ignore case and diacritics, for every way a query can reach tracks: the paged track filter (`Library::tracks_page`), `Library::search` and `Library::search_grouped`. Folding must also treat the Turkish dotless/dotted i as `i`, handle both precomposed and decomposed (NFC/NFD) accented input, and map `ß` to `ss`, `æ` to `ae`, `œ` to `oe`. Do not add a dependency. Do not store anything folded: no reindexing of an existing library may be needed.\n\nPut the shared folding helper where the other cross-crate helpers live (read AGENTS.md first) and cover it with unit tests.",
+  "success_criteria": [
+    "queries 'beyonce', 'BEYONCÉ', 'isik' match the track through tracks_page, search and search_grouped",
+    "'electro' matches the genre through search and search_grouped",
+    "no new crate dependency, nothing folded is stored",
+    "cargo clippy -D warnings is clean on auris-core and auris-library"
+  ],
+  "verification": {
+    "clippy_packages": ["auris-core", "auris-library"],
+    "test_commands": [
+      ["cargo", "test", "-p", "auris-library", "--test", "search_semantic"],
+      ["cargo", "test", "-p", "auris-core"]
+    ],
+    "hidden_tests": {
+      "solution_commit": "0e42fc1687e3b1a6b085ea124bf994dce4e1b725",
+      "files": ["crates/auris-library/tests/search_semantic.rs"]
+    }
+  }
+}

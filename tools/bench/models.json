@@ -1,0 +1,20 @@
+{
+  "source": "timon backends, checked 2026-12-19. The `local` model is excluded on purpose. Update this list when `timon backends` changes.",
+  "notes": "mistral-large-4-0 is the canonical id of Mistral Large 4 (alias mistral-large-4) per the local Vibe model catalog (~/.vibe/model_catalog_cache.json, label 'Mistral Large 4', checked 2026-12-19); benchmarked once, as mistral-large-4; priced from the \"Mistral Large 4\" line of the official page https://docs.mistral.ai/inference/pricing (2026-12-19).",
+  "candidates": [
+    {"backend": "acp-mistral-vibe", "model": "mistral-5-0-flash"},
+    {"backend": "acp-mistral-vibe", "model": "mistral-5-0-nano"},
+    {"backend": "acp-mistral-vibe", "model": "mistral-large-4"},
+    {"backend": "acp-mistral-vibe", "model": "zai-glm-5-3"},
+    {"backend": "acp-mistral-vibe", "model": "zai-glm-5-3-flash"},
+    {"backend": "acp-mistral-vibe", "model": "deepseek-v4-1-flash-1017"},
+    {"backend": "claude", "model": "haiku"},
+    {"backend": "claude", "model": "sonnet"},
+    {"backend": "claude", "model": "opus"},
+    {"backend": "codex", "model": "gpt-5.6-luna", "roles": ["review"]}
+  ],
+  "excluded": [
+    {"backend": "acp-mistral-vibe", "model": "mistral-medium-3.5", "reason": "no official price found on 2026-12-19, re-check when Mistral lists it"},
+    {"backend": "acp-mistral-vibe", "model": "devstral-small", "reason": "no official price found on 2026-12-19, re-check when Mistral lists it"}
+  ]
+}
