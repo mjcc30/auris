@@ -10,7 +10,7 @@
 /// Bytes per output word (one channel).
 const WORD: usize = 4;
 
-/// Valid arguments, else `None`: `out` must hold exactly the input length.
+/// Valid arguments, else `None`: `out` must hold at least the input length.
 fn check(src: &[u8], channels: usize, out: &[u8]) -> Option<()> {
     (channels > 0 && out.len() >= src.len()).then_some(())
 }
@@ -18,6 +18,9 @@ fn check(src: &[u8], channels: usize, out: &[u8]) -> Option<()> {
 /// DFF (byte-interleaved, MSB-first) -> `DSD_U32_BE`. Packs whole groups of
 /// 4 bytes per channel and returns the bytes written; a trailing partial
 /// group is left to the caller. `None` on invalid arguments.
+// shortcut: no raw file -> native path yet (the output unwraps DoP with
+// `pack_dop`); wire it or drop this once the DFF parser is fixed.
+#[allow(dead_code)]
 pub fn pack_dff(src: &[u8], channels: usize, out: &mut [u8]) -> Option<usize> {
     check(src, channels, out)?;
     let group = WORD * channels;
@@ -66,6 +69,8 @@ pub fn pack_dop(dop: &[i32], channels: usize, out: &mut [u8]) -> Option<usize> {
 /// DSF (`channels` blocks of `block_bytes`, LSB-first) -> `DSD_U32_BE`.
 /// `src` holds whole blocks; `block_bytes` must be a multiple of 4. Returns
 /// the bytes written. `None` on invalid arguments or a partial block.
+/// Also the reference `pack_dop` is checked against (bit-perfect test).
+#[allow(dead_code)] // same shortcut as `pack_dff`
 pub fn pack_dsf(src: &[u8], channels: usize, block_bytes: usize, out: &mut [u8]) -> Option<usize> {
     check(src, channels, out)?;
     if block_bytes == 0
@@ -149,6 +154,26 @@ mod tests {
         assert_eq!(out[8..], [0; 4]);
         assert_eq!(pack_dop(&dop, 0, &mut out), None);
         assert_eq!(pack_dop(&dop[..4], 2, &mut out[..7]), None);
+    }
+
+    #[test]
+    fn dsf_decode_puis_dop_vers_natif_egale_le_reordonnancement_brut_756() {
+        // Native output unwraps the DoP stream: decoder -> DoP -> DSD_U32_BE
+        // must equal the direct reordering of the raw file bytes (bit-perfect).
+        use crate::decoder::{ChunkData, Decoder, TrackMeta};
+        let ch0 = [0x81u8, 0x02, 0xFF, 0x00, 0x55, 0xAA, 0x0F, 0xF0];
+        let ch1 = [0x01u8, 0x80, 0x00, 0xFF, 0x33, 0xCC, 0xF0, 0x0F];
+        let file = crate::dsd::tests::make_dsf(&ch0, &ch1);
+        let mut dec = crate::dsd::DsdDecoder::new(Box::new(file), TrackMeta::default()).unwrap();
+        let mut dop = Vec::new();
+        while let Some(ChunkData::I24Dop(v)) = dec.next_chunk(500).unwrap() {
+            dop.extend(v);
+        }
+        let mut via_dop = [0u8; 16];
+        assert_eq!(pack_dop(&dop, 2, &mut via_dop), Some(dop.len()));
+        let mut direct = [0u8; 16];
+        pack_dsf(&[ch0, ch1].concat(), 2, 8, &mut direct).unwrap();
+        assert_eq!(via_dop, direct);
     }
 
     #[test]

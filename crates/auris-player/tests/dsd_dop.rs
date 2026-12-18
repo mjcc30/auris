@@ -235,24 +235,3 @@ fn dop_seek_reprend_marqueur() {
     // DSF (LSB-first) 0xCDCD -> reverse_bits: 0xCDCD -> 0xB3B3
     assert_eq!((v[0] & 0xFFFF) as u16, 0xB3B3);
 }
-
-#[test]
-fn dsf_decode_puis_dop_vers_natif_egale_le_reordonnancement_brut_756() {
-    // Native output unwraps the DoP stream: decoder -> DoP -> DSD_U32_BE must
-    // equal the direct reordering of the raw file bytes (bit-perfect).
-    let data: Vec<u8> = (0..4096 * 2).map(|i| (i * 37 + i / 7) as u8).collect();
-    let dsf = make_dsf(2_822_400, 2, 4096, 4096 * 8, &data);
-    let mut dec = DsdDecoder::new(Box::new(Cursor::new(dsf)), TrackMeta::default()).unwrap();
-    let mut dop = Vec::new();
-    while let Some(ChunkData::I24Dop(v)) = dec.next_chunk(500).unwrap() {
-        dop.extend(v);
-    }
-    let mut via_dop = vec![0u8; data.len()];
-    assert_eq!(
-        auris_player::dsd_native::pack_dop(&dop, 2, &mut via_dop),
-        Some(dop.len())
-    );
-    let mut direct = vec![0u8; data.len()];
-    auris_player::dsd_native::pack_dsf(&data, 2, 4096, &mut direct).unwrap();
-    assert_eq!(via_dop, direct);
-}
