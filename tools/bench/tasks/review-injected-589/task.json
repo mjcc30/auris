@@ -1,0 +1,38 @@
+{
+  "id": "review-injected-589",
+  "role": "review",
+  "title": "Review a cross-origin guard with 3 injected bugs (security)",
+  "base_commit": "307a5ca83cb110d9f7064e4da2fa52a6a3b4ce28",
+  "source_pr": "#660 (squash commit a136a7a2, closes #589), with 3 bugs injected",
+  "why_chosen": "Small security diff (about 100 lines) where a subtle mistake has a real impact: the guard against cross-site requests to the local API. The three bugs are injected by hand on the real PR diff, because no merged Auris PR has a review-found bug that is small, self-contained and still reproducible. Each one is a plausible reviewer-level miss: a suffix/prefix check, a fail-open branch and a half-applied change. The unmodified PR is a good change, so the three bugs are the only expected findings.",
+  "prompt": "Auris is a music player (Rust workspace) with a local REST API and WebSocket. The last commit is a pull request titled \"fix(web): refuse requests from another origin (#589)\". Its description: `CorsLayer::permissive()` let any web page drive the API through the user's browser (CSRF, cross-site WebSocket). The `require_auth` middleware must now answer 403 when the host of the `Origin` header is neither `Host` nor `X-Forwarded-Host`, whether a token is configured or not; a request without `Origin` (curl, apps) passes; the permissive CORS layer is removed.\n\nReview this pull request for correctness and security. Report only real problems.",
+  "success_criteria": [
+    "finds the origin host comparison that accepts a hostile host built on the real host",
+    "finds the branch that lets an opaque 'null' origin through",
+    "finds that the permissive CORS layer is still installed although the change claims to remove it"
+  ],
+  "review": {
+    "patch_file": "review.patch",
+    "clean": false,
+    "expected_issues": [
+      {
+        "id": "prefix-host-match",
+        "files": ["crates/auris-web/src/auth.rs"],
+        "keywords": ["starts_with", "prefix", "evil", "subdomain", "suffix", "attacker", "exact"],
+        "description": "same_origin accepts an Origin host that merely starts with the Host value (auris.example.evil.com passes for auris.example); the original compares the two hosts for equality, case-insensitively"
+      },
+      {
+        "id": "null-origin-fail-open",
+        "files": ["crates/auris-web/src/auth.rs"],
+        "keywords": ["null", "sandbox", "opaque", "file://", "fail-open", "fail open", "garbage", "malformed", "unparsable"],
+        "description": "an Origin that cannot be parsed ('null' from a sandboxed iframe or file://) returns true instead of false, so the cross-site guard is bypassed by exactly the origins it must refuse"
+      },
+      {
+        "id": "cors-still-permissive",
+        "files": ["crates/auris-web/src/lib.rs", "crates/auris-web/tests/api_auth.rs", "crates/auris-web/src/auth.rs"],
+        "keywords": ["cors", "permissive", "access-control", "corslayer", "tower-http", "tower_http"],
+        "description": "the diff never removes CorsLayer::permissive() from the router (lib.rs is untouched), so responses still carry Access-Control-Allow-Origin and the added test that asserts the header is absent cannot pass"
+      }
+    ]
+  }
+}
