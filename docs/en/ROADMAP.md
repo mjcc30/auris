@@ -239,7 +239,7 @@ karaoke highlights word-by-word on TTML lyrics.*
 - **#163** GitLab mirror + self-hosted runners — owner-side actions pending
   (PAT write_repository, unprotect `main` on the mirror).
 - **#219 / #220** governance + license strategy — blocked on funding decisions.
-- Ideas kept from the former "Beyond" list: native DSD (Windows ASIO, ALSA DSD),
+- Ideas kept from the former "Beyond" list: native DSD on Windows ASIO (ALSA done, #756),
   auto-restart after update, sandboxed UI plugins, EQ as a plugin.
 
 Versioning policy after v1.0.0: a minor release ships when its exit criterion is

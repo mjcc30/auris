@@ -26,6 +26,15 @@
 - **Cause mesurée** : #774 a déplacé `TMPDIR` et `CARGO_TARGET_DIR` des legs `mutants.yml` sur `/mnt/d/projects/auris/mutants-tmp` (9p/DrvFs). Sous WSL2, charger des proc-macros `.so` (`libserde_derive`, `libyoke_derive`) depuis DrvFs provoque un `SIGSEGV` déterministe de `rustc` (bloque #777, #778, #780).
 - **Correctif** : `mutants.yml` et `tools/selfhosted-runner-setup.sh` gardent `TMPDIR` et `CARGO_TARGET_DIR` sur ext4 natif WSL (`$HOME/auris-mutants-tmp/run-...`), avec le nettoyage immédiat `if: always()` conservé ; les checkouts runners restent sous `/mnt/d/projects/auris/runners`. Reproduit et validé sur `auris-pc` (`cargo mutants -p auris-updater` : 2/2 caught en 15 s).
 
+## 2026-12-18 (v59) — #756 sortie DSD native ALSA (branche `fix/feat/player/native-dsd-756`)
+
+- `dsd_mode = native` (`DsdMode::Native`, auris-core) : sur Linux, `output/alsa_dsd.rs` ouvre la carte `hw:` (déduite de l'id ALSA du périphérique cpal) en `DSD_U32_BE`, sinon `_LE`, à DSD/32 Hz. Le moteur produit toujours du DoP ; la sortie le déballe sans perte (`dsd_native::pack_dop`). Silence DSD = 0x69 (sous-alimentation et pause).
+- Replis : natif refusé → message « DSD natif indisponible (raison) — repli DoP » ; DoP refusé (DSD512, débit hors plage) → la piste repart en PCM 88,2 kHz (« … — repli DSD vers PCM »), tous modes DSD confondus. Hors Linux, natif = « Linux seulement (ALSA) ».
+- Mesuré (release isolée, Windows, DSF de silence DSD) : avant, `native` refusé (422) et DSD512 en `dop` → arrêt sur erreur ; après, `native` accepté et DSD512 joué en PCM avec les deux messages. **Pas de preuve matérielle** (Pi + Fosi ZD3) : à faire par mjcc30 (`cat /proc/asound/card*/stream0`, puis un DSD512 et l'afficheur du DAC).
+- **Bug DFF trouvé, non corrigé** (idée Timon n°7) : un DFF conforme ne s'ouvre pas (le parseur attend un compteur après `SND `), et ses données entrelacées seraient lues comme des blocs planaires. Le DSF est correct.
+- UI non touchée : le sélecteur des réglages ne propose pas encore « natif » (à faire dans une PR UI).
+- **Pièges** : WSL Debian a son disque sur C: ; un `CARGO_TARGET_DIR` sur `/mnt/d` fait segfaulter rustc au chargement des proc-macros (`yoke-derive`) : cible Linux sur le tmpfs `/tmp` (RAM), supprimée après. `rustup` est cassé dans WSL : appeler `~/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/cargo` avec `wsl --exec` (sinon le shell extérieur développe les `$VAR`). Une instance de test qui joue du DoP sous Windows tente d'écrire le Default Format WASAPI du périphérique (sans effet durable hors admin) : jouer du silence DSD.
+
 ## 2026-12-17 (v56) — règle builds/runners dans `D:\projects\auris` + nettoyage obligatoire
 
 - **Règle obligatoire (disque C: à 95 %)** : tout build (`CARGO_TARGET_DIR`), worktree temporaire, `auris-verify` et runner auto-hébergé (Timon, Claude Code, Antigravity, Codex, WSL `auris-pc`) doit s'exécuter dans un sous-dossier dédié sous `D:\projects\auris` (`/mnt/d/projects/auris`) et être **supprimé immédiatement après coup** (jamais sur `C:`, jamais dans le dépôt, jamais un `CARGO_TARGET_DIR` partagé entre worktrees).

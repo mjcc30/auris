@@ -225,6 +225,7 @@ dependencies = [
 name = "auris-player"
 version = "0.1.0"
 dependencies = [
+ "alsa",
  "auris-core",
  "auris-sources",
  "cpal",
