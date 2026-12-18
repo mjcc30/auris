@@ -53,7 +53,7 @@ function state(): PlayerState {
 function renderQueue(): string {
   // apostrophes échappées en &#x27; par react-dom/server : on décode.
   return renderToStaticMarkup(
-    <Queue state={state()} act={async (fn) => { await fn().catch(() => {}); }} say={() => {}}
+    <Queue state={state()} act={async (fn) => { await fn().catch(() => {}); }} say={() => {}} onStopFlow={() => {}}
       playAll={() => {}} autoMix={false} onToggleAutoMix={() => {}} />
   ).replace(/&#x27;/g, "'");
 }

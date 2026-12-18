@@ -29,9 +29,10 @@ test.describe("Flow (#120)", () => {
       expect(state.status).toBe("playing");
     });
 
-    await test.step("And le badge FLOW est visible sur la file d'attente", async () => {
+    await test.step("And le bouton Flow est actif sur l'accueil puis sur la file d'attente (même bouton, #788)", async () => {
+      await expect(page.locator(".toolbar button", { hasText: "Flow" }).first()).toHaveAttribute("aria-pressed", "true");
       await page.locator(".nav-item", { hasText: "File d'attente" }).click();
-      await expect(page.locator(".pill", { hasText: "FLOW" })).toHaveCount(1);
+      await expect(page.locator(".toolbar button[aria-pressed='true']", { hasText: "Flow" })).toHaveCount(1);
     });
 
     await test.step("When je skippe la piste en cours (next avant la fin)", async () => {
@@ -44,9 +45,15 @@ test.describe("Flow (#120)", () => {
       expect(flow.top_skips.length).toBeGreaterThanOrEqual(1);
     });
 
-    await test.step("And j'arrête le Flow manuellement depuis le badge", async () => {
-      await page.locator(".pill", { hasText: "FLOW" }).locator("button[title='Arrêter le Flow']").click();
+    await test.step("And j'arrête le Flow en recliquant le bouton de la file d'attente", async () => {
+      await page.locator(".toolbar button", { hasText: "Flow" }).click();
       await expect.poll(async () => (await (await page.request.get("/api/flow")).json()).active).toBe(false);
+      await expect(page.locator(".toolbar button", { hasText: "Flow" })).toHaveAttribute("aria-pressed", "false");
+    });
+
+    await test.step("And le Flow se relance depuis la file d'attente (#788)", async () => {
+      await page.locator(".toolbar button", { hasText: "Flow" }).click();
+      await expect.poll(async () => (await (await page.request.get("/api/flow")).json()).active).toBe(true);
     });
   });
 });
