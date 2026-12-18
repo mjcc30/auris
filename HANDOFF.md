@@ -1,5 +1,10 @@
 # HANDOFF.md — recovery after session loss
 
+## 2026-12-18 (v57) — CI mutants : SIGSEGV rustc sur /mnt/d (WSL2 DrvFs)
+
+- **Cause mesurée** : #774 a déplacé `TMPDIR` et `CARGO_TARGET_DIR` des legs `mutants.yml` sur `/mnt/d/projects/auris/mutants-tmp` (9p/DrvFs). Sous WSL2, charger des proc-macros `.so` (`libserde_derive`, `libyoke_derive`) depuis DrvFs provoque un `SIGSEGV` déterministe de `rustc` (bloque #777, #778, #780).
+- **Correctif** : `mutants.yml` et `tools/selfhosted-runner-setup.sh` gardent `TMPDIR` et `CARGO_TARGET_DIR` sur ext4 natif WSL (`$HOME/auris-mutants-tmp/run-...`), avec le nettoyage immédiat `if: always()` conservé ; les checkouts runners restent sous `/mnt/d/projects/auris/runners`. Reproduit et validé sur `auris-pc` (`cargo mutants -p auris-updater` : 2/2 caught en 15 s).
+
 ## 2026-12-17 (v56) — règle builds/runners dans `D:\projects\auris` + nettoyage obligatoire
 
 - **Règle obligatoire (disque C: à 95 %)** : tout build (`CARGO_TARGET_DIR`), worktree temporaire, `auris-verify` et runner auto-hébergé (Timon, Claude Code, Antigravity, Codex, WSL `auris-pc`) doit s'exécuter dans un sous-dossier dédié sous `D:\projects\auris` (`/mnt/d/projects/auris`) et être **supprimé immédiatement après coup** (jamais sur `C:`, jamais dans le dépôt, jamais un `CARGO_TARGET_DIR` partagé entre worktrees).
