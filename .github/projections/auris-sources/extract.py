@@ -19,7 +19,6 @@ from projections import request, result
 
 MODEL = "crates/auris-core/src/model.rs"
 SRC = "crates/auris-sources/src/"
-MANAGER = SRC + "manager.rs"
 CARGO = "crates/auris-sources/Cargo.toml"
 REQUIRED = {"source", "list", "open"}
 # Everywhere in the crate: drawing them would only add noise.
@@ -84,7 +83,10 @@ def without_tests(text):
     return text
 
 
-if not (request.subject_exists(MODEL) and request.subject_exists(MANAGER)):
+# A compared revision may still have the single-file layout.
+MANAGER = next((p for p in (SRC + "manager/mod.rs", SRC + "manager.rs") if request.subject_exists(p)), None)
+
+if not (request.subject_exists(MODEL) and MANAGER):
     result(entities={})
     raise SystemExit(0)
 

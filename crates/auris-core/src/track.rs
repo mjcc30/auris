@@ -20,6 +20,47 @@ pub fn is_audio_file(path: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// Container/codec of a PCM stream, shown as « FLAC · 24 bits / 96 kHz » (#727).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Codec {
+    Flac,
+    Mp3,
+    Aac,
+    Alac,
+    Wav,
+    Aiff,
+    Ogg,
+    Opus,
+    Wma,
+    Ape,
+    Wv,
+    /// Codec this version does not know (written by a newer index).
+    #[serde(other)]
+    Other,
+}
+
+impl Codec {
+    /// Codec from a file extension (case-insensitive); `None` when unknown.
+    pub fn from_extension(ext: &str) -> Option<Self> {
+        Some(match ext.to_ascii_lowercase().as_str() {
+            "flac" => Self::Flac,
+            "mp3" => Self::Mp3,
+            "aac" => Self::Aac,
+            "alac" => Self::Alac,
+            "wav" => Self::Wav,
+            "aif" | "aiff" => Self::Aiff,
+            "ogg" | "oga" | "vorbis" => Self::Ogg,
+            "opus" => Self::Opus,
+            "wma" => Self::Wma,
+            "ape" => Self::Ape,
+            "wv" => Self::Wv,
+            // m4a/mp4 may hold AAC or ALAC: left to the decoder, not guessed.
+            _ => return None,
+        })
+    }
+}
+
 /// Audio format of a track.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
@@ -29,6 +70,9 @@ pub enum AudioFormat {
         sample_rate: u32,
         bits: u8,
         channels: u8,
+        /// Absent from older indexes and when unknown, hence `default`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        codec: Option<Codec>,
     },
     /// DSD (DSF/DFF): dsd64/128/256 -> DSD sample_rate in Hz (44100*64*n).
     Dsd { sample_rate: u32, channels: u8 },
@@ -55,6 +99,7 @@ impl AudioFormat {
                 sample_rate,
                 bits,
                 channels,
+                ..
             } => {
                 format!(
                     "{} bit / {} kHz / {} ch",
@@ -280,10 +325,74 @@ mod tests {
                 sample_rate: 96000,
                 bits: 24,
                 channels: 2,
+                codec: None,
             }),
             is_audio: true,
             meta,
         }
+    }
+
+    #[test]
+    fn codec_is_serialized_only_when_known_727() {
+        let with = AudioFormat::Pcm {
+            sample_rate: 96000,
+            bits: 24,
+            channels: 2,
+            codec: Some(Codec::Flac),
+        };
+        let json = serde_json::to_string(&with).unwrap();
+        assert!(json.contains(r#""codec":"flac""#), "{json}");
+        assert_eq!(serde_json::from_str::<AudioFormat>(&json).unwrap(), with);
+
+        let without = AudioFormat::Pcm {
+            sample_rate: 44100,
+            bits: 16,
+            channels: 2,
+            codec: None,
+        };
+        assert!(!serde_json::to_string(&without).unwrap().contains("codec"));
+    }
+
+    #[test]
+    fn old_index_json_without_codec_still_loads_727() {
+        let old = r#"{"kind":"pcm","sample_rate":44100,"bits":16,"channels":2}"#;
+        assert!(matches!(
+            serde_json::from_str::<AudioFormat>(old).unwrap(),
+            AudioFormat::Pcm { codec: None, .. }
+        ));
+        let newer = r#"{"kind":"pcm","sample_rate":44100,"bits":16,"channels":2,"codec":"xyz"}"#;
+        assert!(matches!(
+            serde_json::from_str::<AudioFormat>(newer).unwrap(),
+            AudioFormat::Pcm {
+                codec: Some(Codec::Other),
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn codec_from_extension_727() {
+        // Every arm, so deleting one is caught by mutation testing (#258).
+        for (ext, codec) in [
+            ("FLAC", Codec::Flac),
+            ("mp3", Codec::Mp3),
+            ("aac", Codec::Aac),
+            ("alac", Codec::Alac),
+            ("wav", Codec::Wav),
+            ("aif", Codec::Aiff),
+            ("aiff", Codec::Aiff),
+            ("ogg", Codec::Ogg),
+            ("oga", Codec::Ogg),
+            ("vorbis", Codec::Ogg),
+            ("opus", Codec::Opus),
+            ("wma", Codec::Wma),
+            ("ape", Codec::Ape),
+            ("wv", Codec::Wv),
+        ] {
+            assert_eq!(Codec::from_extension(ext), Some(codec), "{ext}");
+        }
+        assert_eq!(Codec::from_extension("m4a"), None);
+        assert_eq!(Codec::from_extension("dsf"), None);
     }
 
     #[test]

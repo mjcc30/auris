@@ -1,16 +1,25 @@
 import { describe, expect, it } from "vitest";
 
 import type { Source } from "./api";
-import { allSourcesEntries, albumFolderUri, autoListView, editorialRails, groupRootEntries, hasRemoteCovers, isScannableKind, keepEditedFields, kindBlurb, kindIconName, kindLabel, sourceCardSub, sourceIdFromUri, archiveItemId, isArchiveItemUri} from "./sources";
+import { allSourcesEntries, albumFolderUri, autoListView, editorialRails, groupRootEntries, hasRemoteCovers, isScannableKind, keepEditedFields, kindBlurb, kindIconName, kindLabel, sourceBadge, sourceCardSub, sourceIdFromUri, archiveItemId, isArchiveItemUri} from "./sources";
 
 describe("kindIconName", () => {
-  it("mappe les kinds connus vers une icône", () => {
+  it("mappe les kinds connus vers une icône distincte (#767)", () => {
+    expect(kindIconName("local")).toBe("folder");
     expect(kindIconName("usb")).toBe("usb");
     expect(kindIconName("smb")).toBe("server");
     expect(kindIconName("upnp")).toBe("server");
     expect(kindIconName("radio")).toBe("radio");
-    expect(kindIconName("qobuz")).toBe("note");
+    expect(kindIconName("http")).toBe("link");
+    expect(kindIconName("archive")).toBe("archive");
+    expect(kindIconName("deezer")).toBe("deezer");
+    expect(kindIconName("qobuz")).toBe("qobuz");
+    expect(kindIconName("tidal")).toBe("tidal");
+    expect(kindIconName("jamendo")).toBe("globe");
     expect(kindIconName("youtube")).toBe("play");
+    const distinctKinds = ["local", "usb", "smb", "archive", "deezer", "qobuz", "tidal", "jamendo", "youtube", "radio", "http"];
+    const icons = distinctKinds.map(kindIconName);
+    expect(new Set(icons).size).toBe(distinctKinds.length);
   });
 
   it("retombe sur « folder » pour un kind inconnu", () => {
@@ -47,11 +56,32 @@ describe("allSourcesEntries (#160 racine « Toutes les sources »)", () => {
     expect(entries[0].uri).toBe("upnp://192.168.1.10:8200");
   });
 
-  it("sourceIdFromUri inverse allSourcesEntries", () => {
+  it("sourceIdFromUri inverse allSourcesEntries et extrait le premier segment (#767)", () => {
     expect(sourceIdFromUri("src://nas/")).toBe("nas");
+    expect(sourceIdFromUri("src://nas")).toBe("nas");
     expect(sourceIdFromUri("src://local/")).toBe("local");
+    expect(sourceIdFromUri("src://mock-archive/item/KindOfBlue?format=flac")).toBe("mock-archive");
+    expect(sourceIdFromUri("src://mock-qobuz/albums/abc123")).toBe("mock-qobuz");
+    expect(sourceIdFromUri("src://mock-deezer/track/42")).toBe("mock-deezer");
+    expect(sourceIdFromUri("src:///")).toBeNull();
+    expect(sourceIdFromUri("src://")).toBeNull();
     expect(sourceIdFromUri("upnp://192.168.1.10:8200")).toBe("upnp://192.168.1.10:8200");
     expect(sourceIdFromUri("http://x/y")).toBeNull();
+  });
+
+  it("sourceBadge résout le nom et l'icône d'une source (#767)", () => {
+    const sources = [
+      mk("arc", "Internet Archive", true, "archive"),
+      mk("dz", "Deezer · extraits 30 s", true, "deezer"),
+      mk("pc", "Ma musique (PC)", true, "local"),
+    ];
+    expect(sourceBadge("arc", sources)).toEqual({ id: "arc", name: "Internet Archive", icon: "archive" });
+    expect(sourceBadge("dz", sources)).toEqual({ id: "dz", name: "Deezer · extraits 30 s", icon: "deezer" });
+    expect(sourceBadge("pc", sources)).toEqual({ id: "pc", name: "Ma musique (PC)", icon: "folder" });
+    expect(sourceBadge("local", sources)).toEqual({ id: "local", name: "Dossier local", icon: "folder" });
+    expect(sourceBadge("orphan", sources)).toEqual({ id: "orphan", name: "orphan", icon: "folder" });
+    expect(sourceBadge(null, sources)).toBeNull();
+    expect(sourceBadge("", sources)).toBeNull();
   });
   it("archiveItemId extrait l'identifiant d'un item archive.org (#150)", () => {
     expect(archiveItemId("src://arc/item/KindOfBlue")).toBe("KindOfBlue");

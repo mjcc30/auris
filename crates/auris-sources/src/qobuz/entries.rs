@@ -1,6 +1,6 @@
 //! Qobuz JSON -> browse entries (folders, tracks, covers, formats).
 
-use auris_core::{AudioFormat, BrowseEntry, EntryMeta};
+use auris_core::{AudioFormat, BrowseEntry, Codec, EntryMeta};
 use serde_json::Value;
 
 use crate::make_uri;
@@ -126,23 +126,10 @@ pub(super) fn artist_dir(src_id: &str, artist: &Value) -> BrowseEntry {
     }
 }
 
-/// Approximate audio format of an album (from its metadata).
-pub(super) fn album_format(album: &Value) -> Option<AudioFormat> {
-    let sr = get_f64(album, "maximum_sampling_rate").unwrap_or(44.1);
-    let bits = get_f64(album, "maximum_bit_depth").unwrap_or(16.0);
-    if sr <= 0.0 {
-        return None;
-    }
-    Some(AudioFormat::Pcm {
-        sample_rate: rate_hz(sr),
-        bits: bits as u8,
-        channels: 2,
-    })
-}
-
 /// Tracks of an album (/album/get response with extra=tracks).
 pub(super) fn album_tracks(src_id: &str, album: &Value) -> Vec<BrowseEntry> {
-    let fmt = album_format(album);
+    // Same maximum_* fields on the album; none when it lacks them (#580).
+    let fmt = track_format(album);
     album
         .get("tracks")
         .and_then(|t| t.get("items"))
@@ -365,6 +352,36 @@ pub(super) fn track_format(t: &Value) -> Option<AudioFormat> {
             sample_rate: rate_hz(sr),
             bits: bits as u8,
             channels: 2,
+            codec: None,
+        }),
+        _ => None,
+    }
+}
+
+/// Codec of a Qobuz stream from its `format_id` (5 = MP3, 6/7/27 = FLAC),
+/// else from its `mime_type` (#727).
+fn stream_codec(body: &Value) -> Option<Codec> {
+    match get_f64(body, "format_id").map(|v| v as u32) {
+        Some(5) => return Some(Codec::Mp3),
+        Some(6 | 7 | 27) => return Some(Codec::Flac),
+        _ => {}
+    }
+    match get_str(body, "mime_type")?.as_str() {
+        "audio/flac" | "audio/x-flac" => Some(Codec::Flac),
+        "audio/mpeg" | "audio/mp3" => Some(Codec::Mp3),
+        _ => None,
+    }
+}
+
+/// Format of a `track/getFileUrl` answer; `None` when it gives no rate/depth
+/// (no format is invented, #780).
+pub(super) fn stream_format(body: &Value) -> Option<AudioFormat> {
+    match (get_f64(body, "sampling_rate"), get_f64(body, "bit_depth")) {
+        (Some(sr), Some(bits)) if sr > 0.0 && bits > 0.0 => Some(AudioFormat::Pcm {
+            sample_rate: rate_hz(sr),
+            bits: bits as u8,
+            channels: 2,
+            codec: stream_codec(body),
         }),
         _ => None,
     }

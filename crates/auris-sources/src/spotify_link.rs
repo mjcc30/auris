@@ -7,7 +7,8 @@ use auris_core::{AurisError, Result};
 use serde_json::Value;
 
 /// What a Spotify link points to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum LinkKind {
     Track,
     Album,

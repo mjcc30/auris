@@ -14,15 +14,20 @@ everything below is a shell command.
 Never use the user's data, port 3000 or a device on the network.
 
 ```bash
-cargo build --release -p auris
-D=$(mktemp -d)                      # fresh data dir, deleted at the end
-./target/release/auris serve --port 8799 --host 127.0.0.1 --data-dir "$D" &
+# Always build and store temp data under D:/projects/auris (or $AURIS_BUILD_DIR), never on C: or inside the repo.
+BUILD_ROOT="${AURIS_BUILD_DIR:-D:/projects/auris}"
+T="$BUILD_ROOT/verify-after-$$"
+D="$T/data"
+mkdir -p "$D"
+CARGO_TARGET_DIR="$T/target" cargo build --release -p auris
+"$T/target/release/auris" serve --port 8799 --host 127.0.0.1 --data-dir "$D" &
 AURIS_PID=$!
 until curl -sf http://127.0.0.1:8799/api/system/info >/dev/null; do sleep 1; done
 ```
 
-To measure "before", build `origin/main` in a second worktree into its own
-target dir (`--target-dir target-before`) and run it the same way on 8798.
+To measure "before", build `origin/main` in a second worktree under
+`$BUILD_ROOT/wt-before-$$` into its own target dir (`$BUILD_ROOT/verify-before-$$/target`)
+and run it the same way on 8798.
 
 ## 2. Give it audio
 
@@ -49,7 +54,7 @@ target dir (`--target-dir target-before`) and run it the same way on 8798.
 ## 4. Stop and report
 
 ```bash
-kill $AURIS_PID; rm -rf "$D"
+kill $AURIS_PID; rm -rf "$T"        # removes both temp data dir and target dir
 ```
 
 Stop only what you started. In the PR body, write a before/after table: the

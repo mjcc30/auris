@@ -64,12 +64,6 @@ impl Updater {
             }
         })
     }
-
-    /// Verifie le sha256 de `bytes` contre la somme hex attendue. Pure (#425).
-    pub fn verify_sha256(bytes: &[u8], expected_hex: &str) -> bool {
-        use sha2::Digest;
-        format!("{:x}", sha2::Sha256::digest(bytes)).eq_ignore_ascii_case(expected_hex)
-    }
 }
 
 #[cfg(test)]
@@ -177,14 +171,5 @@ QtKMXWyYcwdpZAlPF7tE2ENJkRd1ujvKjlj1m9RtHTBnZPa5WKU5uWRs5GoP5M/VqE81QFuMKI5k/SfN
     fn embedded_nightly_key_is_valid_530() {
         // The key is published: emptying it or a typo would refuse every nightly update.
         minisign_verify::PublicKey::from_base64(NIGHTLY_MINISIGN_PUBLIC_KEY).unwrap();
-    }
-
-    #[test]
-    fn verify_sha256_ok_et_ko_425() {
-        // sha256 connu de b"hello"
-        let hello = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
-        assert!(Updater::verify_sha256(b"hello", hello));
-        assert!(Updater::verify_sha256(b"hello", &hello.to_uppercase()));
-        assert!(!Updater::verify_sha256(b"hello", &"0".repeat(64)));
     }
 }

@@ -2,12 +2,13 @@
 
 import { describe, expect, it } from "vitest";
 
-import type { SearchResults, Track } from "./api";
+import type { BrowseEntry, SearchResults, Source, Track } from "./api";
 import {
   catTotal,
   effectiveCat,
   extFmtOf,
   filterFormat,
+  groupEntriesBySource,
   sortBy,
   toTriple,
   totalOf,
@@ -127,5 +128,57 @@ describe("withFormatQuery / extFmtOf (#552)", () => {
     expect(extFmtOf("x.DFF")).toBe("dsf-dff");
     expect(extFmtOf("notes.txt")).toBe("txt");
     expect(extFmtOf("noext")).toBe("");
+  });
+});
+
+describe("groupEntriesBySource (#767)", () => {
+  const sources: Source[] = [
+    { id: "arc", name: "Internet Archive", enabled: true, kind: "archive" },
+    { id: "dz", name: "Deezer · extraits 30 s", enabled: true, kind: "deezer" },
+  ];
+  const entry = (name: string, uri: string): BrowseEntry => ({
+    name,
+    uri,
+    is_dir: false,
+    size: null,
+    format: null,
+    is_audio: true,
+  });
+
+  it("groups interleaved entries by source keeping first-seen source order and item order", () => {
+    const entries = [
+      entry("Blue (Archive 1)", "src://arc/item/blue1"),
+      entry("Blue (Deezer 1)", "src://dz/track/10"),
+      entry("All I Want (Archive 2)", "src://arc/item/blue2"),
+      entry("River (Deezer 2)", "src://dz/track/11"),
+    ];
+    const groups = groupEntriesBySource(entries, sources);
+    expect(groups.map((g) => ({ id: g.id, name: g.name, icon: g.icon, names: g.items.map((e) => e.name) }))).toEqual([
+      { id: "arc", name: "Internet Archive", icon: "archive", names: ["Blue (Archive 1)", "All I Want (Archive 2)"] },
+      { id: "dz", name: "Deezer · extraits 30 s", icon: "deezer", names: ["Blue (Deezer 1)", "River (Deezer 2)"] },
+    ]);
+  });
+
+  it("preserves sorted order inside each group when combined with sortBy", () => {
+    const entries = [
+      entry("River", "src://dz/track/11"),
+      entry("All I Want", "src://dz/track/10"),
+      entry("Carey", "src://arc/item/carey"),
+    ];
+    const sorted = sortBy(entries, "titre", (e) => toTriple("sources", e));
+    const groups = groupEntriesBySource(sorted, sources);
+    expect(groups.map((g) => g.id)).toEqual(["dz", "arc"]);
+    expect(groups[0].items.map((e) => e.name)).toEqual(["All I Want", "River"]);
+  });
+
+  it("handles empty input, single source, unknown source, and non-src URI", () => {
+    expect(groupEntriesBySource([], sources)).toEqual([]);
+    const single = groupEntriesBySource([entry("One", "src://arc/item/1")], sources);
+    expect(single).toHaveLength(1);
+    const edge = groupEntriesBySource([entry("Unknown", "src://other/x"), entry("Web", "https://example.com/a.mp3")], sources);
+    expect(edge.map((g) => ({ id: g.id, name: g.name, icon: g.icon }))).toEqual([
+      { id: "other", name: "other", icon: "folder" },
+      { id: "", name: "", icon: "folder" },
+    ]);
   });
 });

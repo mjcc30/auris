@@ -29,9 +29,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use auris_core::{AurisError, Result};
+use auris_core::{AurisError, Result, verify_sha256};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 use auris_plugins::catalog::{HttpFetch, MAX_CATALOG_BYTES, reqwest_fetch};
 
@@ -128,14 +127,6 @@ fn now_secs() -> i64 {
         .unwrap_or(0)
 }
 
-fn to_hex(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for b in bytes {
-        out.push_str(&format!("{b:02x}"));
-    }
-    out
-}
-
 /// Validates a theme id: `[a-z0-9-]`, 1..=64 chars.
 pub fn valid_theme_id(id: &str) -> bool {
     !id.is_empty()
@@ -174,18 +165,6 @@ pub fn validate_entry(e: &ThemeCatalogEntry) -> Result<()> {
         )));
     }
     Ok(())
-}
-
-fn verify_sha256(bytes: &[u8], expected_hex: &str) -> Result<()> {
-    let got = to_hex(&Sha256::digest(bytes));
-    if got.eq_ignore_ascii_case(expected_hex.trim()) {
-        Ok(())
-    } else {
-        Err(AurisError::other(format!(
-            "sha256 invalide: attendu {}, obtenu {got}",
-            expected_hex.trim()
-        )))
-    }
 }
 
 /// Fetches + caches the theme registry catalog. `catalog(false)` serves the

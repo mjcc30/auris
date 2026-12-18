@@ -239,11 +239,20 @@ jobs:
       # pas HOME -> TMPDIR passe par le shell + GITHUB_ENV.
       # PAS de purge inline ici : un leg qui demarre supprimerait le tmp d'un
       # autre leg actif (#353) — le timer systemd auris-mutants-purge s'en occupe.
-      - name: TMPDIR disque (cargo install + mutants)
+      - name: TMPDIR disque (ext4 natif)
         run: |
-          mkdir -p "$HOME/auris-mutants-tmp"
-          echo "TMPDIR=$HOME/auris-mutants-tmp" >> "$GITHUB_ENV"
-          df -h /home | tail -1
+          # Keep TMPDIR on native ext4 (never WSL2 9p/DrvFs under /mnt/d: rustc
+          # SIGSEGVs when dlopening proc-macro .so files there).
+          # One per-leg directory, removed immediately in the always() cleanup step.
+          # Never export CARGO_TARGET_DIR: the -j 2 workers of cargo-mutants would
+          # share one target dir and test each other's mutants (false "missed").
+          # Each worker builds in its own copy under $TMPDIR instead.
+          LEG_ID="run-${GITHUB_RUN_ID}-${{ matrix.crate }}-${{ matrix.shard }}"
+          BASE="$HOME/auris-mutants-tmp/$LEG_ID"
+          mkdir -p "$BASE/tmp"
+          echo "AURIS_LEG_DIR=$BASE" >> "$GITHUB_ENV"
+          echo "TMPDIR=$BASE/tmp" >> "$GITHUB_ENV"
+          df -h "$BASE" | tail -1
       # #407: les 4 agents du pool auris-pc partagent le meme HOME WSL
       # ($HOME). dtolnay/rust-toolchain relance sh.rustup.rs a chaque leg
       # (le PATH du runner ne contient pas ~/.cargo/bin au moment du check) et
@@ -369,6 +378,13 @@ jobs:
           name: mutants-report-scoped-${{ matrix.crate }}-${{ matrix.shard }}
           path: mutants.out
           retention-days: 14
+      - name: nettoyage build et tmp du leg
+        if: always()
+        run: |
+          # Always clean this leg's target/tmp dir right after uploading mutants.out.
+          if [ -n "${AURIS_LEG_DIR:-}" ] && [ -d "$AURIS_LEG_DIR" ]; then
+            rm -rf "$AURIS_LEG_DIR"
+          fi
 
   ratchet:
     name: ratchet score de mutation, shards fusionnes (#258)

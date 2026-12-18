@@ -1,14 +1,17 @@
 import { Icon } from "../Icon";
-import { api, type SearchResults, type Source, type Track } from "../api";
+import { NO_ARCHIVE_FILTERS, archiveFiltersActive, archiveParams, type ArchiveFilters } from "../archiveFilters";
+import { api, type BrowseEntry, type SearchResults, type Source, type Track } from "../api";
+import { ArchiveFiltersModal } from "../components/ArchiveFiltersModal";
 import { EmptyState } from "../components/EmptyState";
 import { FavHeart } from "../components/FavHeart";
 import { SmartImg } from "../components/SmartImg";
 import { TrackTable } from "../components/TrackTable";
 import { t } from "../i18n";
-import { archiveItemId } from "../sources";
-import { CATS, CAT_LABEL, catTotal, effectiveCat, filterFormat, sortBy, toTriple, totalOf, trackFormats, type SearchCat, type SortKey } from "../searchSort";
+import { archiveItemId, sourceBadge, sourceIdFromUri } from "../sources";
+import { CATS, CAT_LABEL, catTotal, effectiveCat, filterFormat, groupEntriesBySource, sortBy, toTriple, totalOf, trackFormats, type SearchCat, type SortKey } from "../searchSort";
 import { saveSearch, takeSearch } from "../searchResume";
 import { cl } from "../text";
+import { isSpotifyLink, spotifyTitle } from "../spotifyLink";
 import type { LibProps } from "./types";
 import { useEffect, useRef, useState } from "react";
 
@@ -39,7 +42,10 @@ export function SearchView({ sources, q0, nonce, playTrack, playAll, playUri, ac
   const [cat, setCat] = useState<SearchCat>(restored?.cat ?? "all");
   const [sort, setSort] = useState<SortKey>(restored?.sort ?? "pertinence");
   const [fmt, setFmt] = useState(restored?.fmt ?? "all");
+  const [ia, setIa] = useState<ArchiveFilters>(restored?.ia ?? NO_ARCHIVE_FILTERS);
+  const [iaOpen, setIaOpen] = useState(false);
   const [results, setResults] = useState<SearchResults | null>(restored?.results ?? null);
+  const [spotify, setSpotify] = useState<Awaited<ReturnType<typeof api.spotifyResolve>> | null>(null);
   const [loading, setLoading] = useState(false);
   const [expanded, setExpanded] = useState<Record<string, boolean>>(restored?.expanded ?? {});
   const skipMountSearch = useRef(!!restored);
@@ -47,16 +53,27 @@ export function SearchView({ sources, q0, nonce, playTrack, playAll, playUri, ac
     if (restored) document.querySelector(".content")?.scrollTo(0, restored.scrollTop);
   }, [restored]);
   const openItem = (uri: string) => {
-    saveSearch({ q, src, cat, sort, fmt, results, expanded, scrollTop: document.querySelector(".content")?.scrollTop ?? 0 });
+    saveSearch({ q, src, cat, sort, fmt, ia, results, expanded, scrollTop: document.querySelector(".content")?.scrollTop ?? 0 });
     openSource(uri);
   };
 
-  const run = (query: string, source: string) => {
+  // #755: advanced filters, offered when the search targets archive.org.
+  const archiveSearch = sources.find((s) => s.id === src)?.kind === "archive";
+  const run = (query: string, source: string, filters: ArchiveFilters = ia) => {
+    setSpotify(null);
     if (!query.trim()) { setResults(null); return; }
     setLoading(true);
+    if (isSpotifyLink(query)) {
+      setResults(null);
+      api.spotifyResolve(query)
+        .then(setSpotify)
+        .catch((e) => say(e instanceof Error ? e.message : String(e)))
+        .finally(() => setLoading(false));
+      return;
+    }
     setCat("all");
     setFmt("all");
-    api.search(query.trim(), source || undefined)
+    api.search(query.trim(), source || undefined, sources.find((s) => s.id === source)?.kind === "archive" ? archiveParams(filters) : {})
       .then(setResults)
       .catch((e) => say(e instanceof Error ? e.message : String(e)))
       .finally(() => setLoading(false));
@@ -96,6 +113,13 @@ export function SearchView({ sources, q0, nonce, playTrack, playAll, playUri, ac
   const sortedPlaylists = results ? sortBy(results.playlists.items, sort, (p) => toTriple("playlists", p)) : [];
   const sortedRadios = results?.radios ? sortBy(results.radios.items, sort, (r) => toTriple("radios", r)) : [];
   const sortedSources = results?.sources ? sortBy(results.sources.items, sort, (e) => toTriple("sources", e)) : [];
+  const sourceGroups = results?.sources
+    ? groupEntriesBySource(results.sources.items, sources).map((g) => ({
+        ...g,
+        items: sortBy(g.items, sort, (e) => toTriple("sources", e)),
+      }))
+    : [];
+  const groupedSources = src === "" && sourceGroups.length > 1;
   const sortedTracks = results ? sortBy(filterFormat(results.tracks.items, fmt), sort, (t) => toTriple("tracks", t)) : [];
   const fmts = results ? trackFormats(results.tracks.items) : [];
 
@@ -120,6 +144,23 @@ export function SearchView({ sources, q0, nonce, playTrack, playAll, playUri, ac
     );
   };
 
+  const renderSourceRow = (e: BrowseEntry) => {
+    const badge = sourceBadge(sourceIdFromUri(e.uri), sources);
+    const label = badge ? (badge.id === "local" && !sources.some((s) => s.id === "local") ? t("Dossier local") : badge.name) : "";
+    return (
+      <tr key={e.uri} className="link" onClick={() => e.is_audio ? playUri(e.uri, e.name) : openItem(e.uri)}>
+        <td>
+          {badge && <span className="src-badge" role="img" title={label} aria-label={label}><Icon name={badge.icon} size={14} /></span>}
+          <Icon name={e.is_dir ? "folder" : "note"} size={16} /> {e.name}
+        </td>
+        <td className="meta">{e.is_dir ? "" : t("Piste")}</td>
+        <td>{archiveItemId(e.uri) && (
+          <button className="icon-btn" title={t("Ouvrir dans archive.org")} onClick={(ev) => { ev.stopPropagation(); window.open(`https://archive.org/details/${archiveItemId(e.uri)}`, "_blank", "noopener"); }}><Icon name="globe" size={16} /></button>
+        )}</td>
+      </tr>
+    );
+  };
+
   return (
     <div>
       {/* Le titre de la vue est affiché par la topbar (.topbar-title) : plus de h1 redondant (#477). */}
@@ -139,7 +180,23 @@ export function SearchView({ sources, q0, nonce, playTrack, playAll, playUri, ac
           ))}
         </div>
       )}
+      {archiveSearch && (
+        <div className="search-filters">
+          <button className={`btn ghost sm ${archiveFiltersActive(ia) ? "active" : ""}`} onClick={() => setIaOpen(true)}>
+            <Icon name="sliders" size={14} /> {t("Filtres archive.org")}{archiveFiltersActive(ia) ? " •" : ""}
+          </button>
+        </div>
+      )}
+      {iaOpen && <ArchiveFiltersModal initial={ia} onClose={() => setIaOpen(false)} onApply={(f) => { setIa(f); setIaOpen(false); run(q, src, f); }} />}
       {loading && <div className="empty">{t("Recherche…")}</div>}
+      {!loading && spotify && (
+        <div>
+          <h2>{spotifyTitle(spotify.kind, spotify.name)}</h2>
+          {spotify.tracks.length === 0
+            ? <EmptyState icon="search" title={t("Aucun résultat pour « {q} »", { q: q.trim() })} desc={t("Essayez un autre mot-clé, un artiste ou une autre source.")} />
+            : <TrackTable tracks={spotify.tracks} playTrack={(tr) => playAll([tr])} playAll={playAll} favs={favs} onToggleFav={onToggleFav} sources={sources} />}
+        </div>
+      )}
       {!loading && results && total === 0 && <EmptyState icon="search" title={t("Aucun résultat pour « {q} »", { q: q.trim() })} desc={t("Essayez un autre mot-clé, un artiste ou une autre source.")} />}
       {!loading && results && total > 0 && (
         <div>
@@ -231,24 +288,38 @@ export function SearchView({ sources, q0, nonce, playTrack, playAll, playUri, ac
           {show("sources") && results.sources && results.sources.items.length > 0 && (
             <>
               <h2>{t("Sources externes")} ({results.sources.total})</h2>
-              <table className="tracks"><tbody>
-                {sortedSources.slice(0, expanded.sources ? undefined : CAP).map((e) => (
-                  <tr key={e.uri} className="link" onClick={() => e.is_audio ? playUri(e.uri, e.name) : openItem(e.uri)}>
-                    <td><Icon name={e.is_dir ? "folder" : "note"} size={16} /> {e.name}</td>
-                    <td className="meta">{e.is_dir ? t("Dossier — ouvrir dans Parcourir") : t("Piste")}</td>
-                    <td>{archiveItemId(e.uri) && (
-                      <button className="icon-btn" title={t("Ouvrir dans archive.org")} onClick={(ev) => { ev.stopPropagation(); window.open(`https://archive.org/details/${archiveItemId(e.uri)}`, "_blank", "noopener"); }}><Icon name="globe" size={16} /></button>
-                    )}</td>
-                  </tr>
-                ))}
-              </tbody></table>
-              {moreBtn("sources", sortedSources.length, results.sources.total)}
+              {groupedSources ? (
+                sourceGroups.map((g) => {
+                  const key = `sources:${g.id}`;
+                  const gLabel = g.name || t("Source");
+                  return (
+                    <div key={g.id || "_other"} className="source-group">
+                      <h3 className="source-group-head">
+                        <Icon name={g.icon} size={16} />
+                        <span>{gLabel}</span>
+                        <span className="source-group-count">({g.items.length})</span>
+                      </h3>
+                      <table className="tracks"><tbody>
+                        {g.items.slice(0, expanded[key] ? undefined : CAP).map(renderSourceRow)}
+                      </tbody></table>
+                      {moreBtn(key, g.items.length, g.items.length)}
+                    </div>
+                  );
+                })
+              ) : (
+                <>
+                  <table className="tracks"><tbody>
+                    {sortedSources.slice(0, expanded.sources ? undefined : CAP).map(renderSourceRow)}
+                  </tbody></table>
+                  {moreBtn("sources", sortedSources.length, results.sources.total)}
+                </>
+              )}
             </>
           )}
           {show("tracks") && results.tracks.items.length > 0 && (
             <>
               <h2>{t("Titres")} ({results.tracks.total})</h2>
-              <TrackTable tracks={sortedTracks.slice(0, expanded.tracks ? undefined : CAP)} playTrack={playTrack} playAll={playAll} favs={favs} onToggleFav={onToggleFav} />
+              <TrackTable tracks={sortedTracks.slice(0, expanded.tracks ? undefined : CAP)} playTrack={playTrack} playAll={playAll} favs={favs} onToggleFav={onToggleFav} sources={sources} />
               {moreBtn("tracks", sortedTracks.length, results.tracks.total)}
             </>
           )}

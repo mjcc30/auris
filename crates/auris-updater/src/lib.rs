@@ -87,6 +87,8 @@ pub struct Updater {
 impl Updater {
     pub fn new(config: UpdaterConfig) -> Self {
         let channel = RwLock::new(config.channel);
+        // Capture the binary path before any install renames it.
+        let _ = install::exe_path();
         Updater {
             config,
             last_check: Arc::new(Mutex::new(None)),
@@ -368,7 +370,7 @@ impl Updater {
             format!("pas de somme sha256 pour {asset_name} dans {checksums_name}")
         })?;
         anyhow::ensure!(
-            Self::verify_sha256(&bytes, &expected),
+            auris_core::verify_sha256(&bytes, &expected).is_ok(),
             "sha256 de {asset_name} invalide (attendu {expected})"
         );
 

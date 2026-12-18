@@ -83,6 +83,10 @@ export function Icon({ name, size = 24, filled = false, className = "" }: { name
     chip: (<><rect x="6" y="6" width="12" height="12" rx="2" /><rect x="10" y="10" width="4" height="4" /><path d="M9 2.5v3M15 2.5v3M9 18.5v3M15 18.5v3M2.5 9h3M2.5 15h3M18.5 9h3M18.5 15h3" /></>),
     wave: (<><path d="M3 12h2M7 8v8M11 4v16M15 7v10M19 10v4M21 12h0" /></>),
     spotify: (<><circle cx="12" cy="12" r="9" /><path d="M7.5 9.8c3-.9 6.3-.6 9 .9M8 12.7c2.5-.7 5-.4 7.2.8M8.6 15.4c1.9-.5 3.8-.3 5.5.6" /></>),
+    archive: (<><path d="M3 8 12 3.5 21 8z" /><path d="M6 10v8M12 10v8M18 10v8" /><path d="M3 20h18" /></>),
+    deezer: (<><path d="M4 17v2M9 13v6M14 9v10M19 5v14" strokeWidth="2.4" /></>),
+    qobuz: (<><circle cx="11.5" cy="11.5" r="7.5" /><circle cx="11.5" cy="11.5" r="2.2" /><path d="m14.8 14.8 5.2 5.2" /></>),
+    tidal: (<><path d="M6 5.5 9 8.5 6 11.5 3 8.5zM12 5.5 15 8.5 12 11.5 9 8.5zM18 5.5 21 8.5 18 11.5 15 8.5zM12 11.5 15 14.5 12 17.5 9 14.5z" fill="currentColor" stroke="none" /></>),
     accessibility: (<><circle cx="12" cy="4.8" r="2" fill="currentColor" stroke="none" /><path d="M4.5 9h15M12 9v5.5M12 14.5 8 21M12 14.5 16 21" /></>),
   };
   return (

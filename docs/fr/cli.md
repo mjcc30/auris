@@ -110,6 +110,7 @@ nul (« Discard all samples ») apparaît — c'est normal. Utilisez
 | `AURIS_AUTO_UPDATE` | `--no-auto-update` | mise à jour activée |
 | `AURIS_NO_OPEN` | `--no-open` | le navigateur s'ouvre au démarrage |
 | `AURIS_YTDLP` | — | chemin du binaire `yt-dlp` utilisé par la source YouTube |
+| `AURIS_ARCHIVE_API` | — | base de l’API archive.org de la source Internet Archive (bouchon local dans les tests) |
 
 Les mêmes variables sont lues sous systemd / Docker / Yunohost, ex.
 `Environment="AURIS_PORT=3000"` dans l'unité.

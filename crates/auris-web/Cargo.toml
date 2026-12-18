@@ -27,7 +27,6 @@ fs2.workspace = true
 walkdir.workspace = true
 reqwest = { workspace = true, features = ["blocking", "json"] }
 zip = { version = "9.9", default-features = false, features = ["deflate"] }
-sha2.workspace = true
 rss.workspace = true
 md-5.workspace = true
 mime_guess = "2"
@@ -38,3 +37,4 @@ tokio-rustls.workspace = true
 tokio-tungstenite.workspace = true
 futures-util.workspace = true
 serde_urlencoded = "0.7"
+sha2.workspace = true

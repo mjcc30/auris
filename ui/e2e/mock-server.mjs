@@ -511,6 +511,14 @@ const SEARCH_SOURCES_MOCK = [
   { name: "Top — Tidal", uri: "src://mock-tidal/top", is_dir: true, size: null, format: null, is_audio: false },
 ];
 
+// #755 : items archive.org avec année, collection, créateur et formats (filtres de recherche).
+const ARCHIVE_FILTER_MOCK = [
+  { name: "Metallica - Ride The Lightning (Album) (1984) [FLAC] — Metallica", year: 1984, collection: "audio_music", creator: "Metallica", formats: ["flac"], downloads: 2000, uri: "Metallica - Ride The Lightning (Album) (1984) [FLAC]" },
+  { name: "Grateful Dead Live at Winterland — Grateful Dead (1974 · etree)", year: 1974, collection: "etree", creator: "Grateful Dead", formats: ["flac", "mp3"], downloads: 900, id: "gd74" },
+  { name: "Kind of Blue — Miles Davis (1959 · hifidelity)", year: 1959, collection: "hifidelity", creator: "Miles Davis", formats: ["flac"], downloads: 500, id: "kob" },
+  { name: "Early Blues 78s — Various (1928 · 78rpm)", year: 1928, collection: "78rpm", creator: "Various", formats: ["mp3"], downloads: 100, id: "blues78" },
+];
+
 // #154 : catalogue communautaire de plugins (registre index.json mock) +
 // liste des plugins « installés » (état du mock).
 const CATALOG_MOCK = {
@@ -543,6 +551,16 @@ let installedThemes = [];
 const GET_ROUTES = {
   "/api/auth/status": { required: false, authenticated: true },
   "/api/state": () => state,
+  // #794: a DSD track on a Linux DAC; dsd_mode follows the saved setting, native uses the ALSA "dsd-natif" backend
+  "/api/signal-path": () => ({
+    service: "local", uri: "local://music/dsd.dsf", title: "Piste DSD", live: false, stream_title: null,
+    format_kind: "dsd", sample_rate: 5644800, bits: 1, channels: 2, resampling: false,
+    dsd_mode: settings.playback.dsd_mode, exclusive: false,
+    output_backend: settings.playback.dsd_mode === "native" ? "dsd-natif" : "cpal", output_mode: "local", device: "DAC USB",
+    volume_mode: "disabled", volume_curve: "logarithmic", volume: 100, max_volume: 100, muted: false,
+    loudness: false, loudness_target_lufs: -14, loudness_gain_db: null, eq_enabled: false, eq_bands: [],
+    dsp: "Interne", crossfade_secs: 0, gapless: true,
+  }),
   "/api/sources": () => mockSources,
   "/api/sources/health": () => mockHealth,
   "/api/flow": () => flowStatus(),
@@ -689,6 +707,19 @@ async function handleApi(req, res, url) {
     const ra = libOk ? SEARCH_RADIOS_MOCK.filter((r) => match(r.name)) : [];
     let items = SEARCH_SOURCES_MOCK.filter((e) => match(e.name));
     if (src) items = items.filter((e) => e.uri.startsWith(`src://${src}/`));
+    // #755 : filtres archive.org (collection, années, créateur, format, tri), appliqués aux items archive.
+    const sp = url.searchParams;
+    if (src && sp.has("sort")) {
+      const y0 = Number(sp.get("year_from") || 0), y1 = Number(sp.get("year_to") || 0) || y0 || 9999;
+      let hits = ARCHIVE_FILTER_MOCK.filter((a) =>
+        (!sp.get("collection") || a.collection === sp.get("collection")) &&
+        (!y0 || (a.year >= Math.min(y0, y1) && a.year <= Math.max(y0, y1))) &&
+        (!sp.get("creator") || a.creator.toLowerCase().includes(sp.get("creator").toLowerCase())) &&
+        (!sp.get("format") || a.formats.includes(sp.get("format"))));
+      const by = { downloads: (a, b) => b.downloads - a.downloads, date: (a, b) => b.year - a.year, title: (a, b) => a.name.localeCompare(b.name) }[sp.get("sort")];
+      if (by) hits = hits.sort(by);
+      items = hits.map((a) => ({ name: a.name, uri: `src://${src}/${a.uri ?? `item/${a.id}`}`, is_dir: true, size: null, format: null, is_audio: false }));
+    }
     return send(200, {
       tracks: { total: tr.length, items: tr },
       albums: { total: al.length, items: al },
@@ -775,6 +806,14 @@ async function handleApi(req, res, url) {
     }
     if (t) return send(200, setCurrent(state.queue.indexOf(t)));
     return send(404, { error: "mock: piste inconnue" });
+  }
+  if (req.method === "POST" && path === "/api/spotify/resolve") {
+    // #582: a library copy keeps its URI, the other tracks wait for playback as spotify:track:<id>
+    if (!/open\.spotify\.com\/|^spotify:/.test(String(data.url ?? ""))) {
+      return send(400, { error: `lien Spotify non reconnu : ${data.url}` });
+    }
+    const fromSpotify = { ...tracks[1], id: "sp1", uri: "spotify:track:4cOdK2wGLETKBW3PvgPWqT", source_id: "spotify", format: null };
+    return send(200, { kind: "playlist", name: "Playlist Test", tracks: [tracks[0], fromSpotify] });
   }
   if (req.method === "POST" && path === "/api/player/repeat") { state.repeat = data.mode; broadcast(); return send(200, state); }
   if (req.method === "POST" && path === "/api/player/shuffle") { state.shuffle = !!data.enabled; broadcast(); return send(200, state); }

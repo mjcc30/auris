@@ -1,21 +1,26 @@
-import { api, fmtTime, type FavKind, type Favorites, type Playlist, type Track } from "../api";
+import { api, fmtTime, type FavKind, type Favorites, type Playlist, type Source, type Track } from "../api";
 import { Icon } from "../Icon";
 import { t } from "../i18n";
 import { fmtFormat } from "../player";
+import { sourceBadge } from "../sources";
 import { ContextMenu } from "./ContextMenu";
 import { FavHeart } from "./FavHeart";
 
-export function TrackTable({ tracks, current, playTrack, playAll, albumCover, favs, onToggleFav, loading, onMove }: { tracks: Track[]; current?: string | null; playTrack: (t: Track) => void; playAll: (t: Track[]) => void; albumCover?: string | null; favs?: Favorites; onToggleFav?: (kind: FavKind, id: string) => void; loading?: boolean; onMove?: (from: number, to: number) => void }) {
+export function TrackTable({ tracks, current, playTrack, playAll, albumCover, favs, onToggleFav, loading, onMove, sources }: { tracks: Track[]; current?: string | null; playTrack: (t: Track) => void; playAll: (t: Track[]) => void; albumCover?: string | null; favs?: Favorites; onToggleFav?: (kind: FavKind, id: string) => void; loading?: boolean; onMove?: (from: number, to: number) => void; sources?: Source[] }) {
   if (loading) return <div className="empty">{t("Chargement…")}</div>;
   if (tracks.length === 0) return <div className="empty">Aucun titre.</div>;
+  const showSrc = (sources?.length ?? 0) > 1;
   return (
     <table className="tracks">
       <thead><tr><th>#</th><th>Titre</th><th className="hide-sm">Artiste</th><th className="hide-sm">Album</th><th className="hide-sm">Format</th><th>Durée</th><th><span className="sr-only">{t("Options")}</span></th></tr></thead>
       <tbody>
-        {tracks.map((tr, i) => (
+        {tracks.map((tr, i) => {
+          const badge = showSrc ? sourceBadge(tr.source_id, sources!) : null;
+          const badgeLabel = badge ? (badge.id === "local" && !sources!.some((s) => s.id === "local") ? t("Dossier local") : badge.name) : "";
+          return (
           <tr key={tr.id} className={current === tr.id ? "playing" : ""} onDoubleClick={() => playTrack(tr)} onClick={() => playAll(tracks.slice(i))}>
             <td className="num">{albumCover && i === 0 ? <img src={albumCover} alt="" style={{ width: 28, height: 28, borderRadius: 4, verticalAlign: "middle" }} /> : i + 1}</td>
-            <td>{tr.title}{tr.ai_flag === true && <span className="badge ai" style={{ marginLeft: 6 }} title={t("Piste générée par IA (détection heuristique sur le titre)")}>IA</span>}</td><td className="hide-sm">{tr.artist}</td><td className="hide-sm">{tr.album}</td>
+            <td>{badge && <span className="src-badge" role="img" title={badgeLabel} aria-label={badgeLabel}><Icon name={badge.icon} size={14} /></span>}{tr.title}{tr.ai_flag === true && <span className="badge ai" style={{ marginLeft: 6 }} title={t("Piste générée par IA (détection heuristique sur le titre)")}>IA</span>}</td><td className="hide-sm">{tr.artist}</td><td className="hide-sm">{tr.album}</td>
             <td className="hide-sm"><span className="badge">{tr.format ? fmtFormat(tr.format) : ""}</span></td>
             <td className="num-time">{tr.duration_secs != null ? fmtTime(tr.duration_secs) : "—"}</td>
             <td className="num">
@@ -52,7 +57,8 @@ export function TrackTable({ tracks, current, playTrack, playAll, albumCover, fa
               </button>
             </td>
           </tr>
-        ))}
+          );
+        })}
       </tbody>
     </table>
   );
