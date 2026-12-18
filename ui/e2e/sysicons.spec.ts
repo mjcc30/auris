@@ -11,6 +11,8 @@ async function setAlarms(page: import("@playwright/test").Page, sleep: number | 
 }
 
 test.describe("Icônes système de la sidebar (#436)", () => {
+  // The PWA service worker can answer fetches before context.route sees them (order-dependent in the full suite).
+  test.use({ serviceWorkers: "block" });
   test.beforeEach(async ({ page }) => {
     await page.request.post("/api/__test/reset");
     await setAlarms(page, null, null);

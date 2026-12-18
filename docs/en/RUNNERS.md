@@ -48,10 +48,10 @@ systemctl --user -M mjcc@ status auris-runner@1           # or: systemctl status
   `ubuntu-latest`.
 - A mutant in an infinite loop cannot OOM the host: the step sets
   `ulimit -d 6291456` (6 GB).
-- All self-hosted runner checkouts, `TMPDIR`, and `CARGO_TARGET_DIR` live
-  under `/mnt/d/projects/auris` (`D:\projects\auris`, never on `C:`): runners
-  in `/mnt/d/projects/auris/runners`, per-leg build/tmp folders in
-  `/mnt/d/projects/auris/mutants-tmp/run-<id>-<crate>-<shard>`.
+- Runner checkouts live under `/mnt/d/projects/auris/runners` (`D:\projects\auris`,
+  off `C:`). Per-leg `TMPDIR` and `CARGO_TARGET_DIR` stay on native WSL ext4
+  (`$HOME/auris-mutants-tmp/run-<id>-<crate>-<shard>`) because WSL2 9p/DrvFs
+  (`/mnt/d`) makes `rustc` SIGSEGV when loading proc-macro `.so` libraries.
 - Every `mutants.yml` leg deletes its own build/tmp folder in an `if: always()`
   step right after uploading `mutants.out`; the systemd timer
   (`auris-mutants-purge.timer`, installed by `tools/selfhosted-runner-setup.sh`)

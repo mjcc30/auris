@@ -239,16 +239,13 @@ jobs:
       # pas HOME -> TMPDIR passe par le shell + GITHUB_ENV.
       # PAS de purge inline ici : un leg qui demarre supprimerait le tmp d'un
       # autre leg actif (#353) — le timer systemd auris-mutants-purge s'en occupe.
-      - name: TMPDIR et CARGO_TARGET_DIR disque (D:/projects/auris sur auris-pc)
+      - name: TMPDIR et CARGO_TARGET_DIR disque (ext4 natif)
         run: |
-          # Keep runner builds off C:/WSL root: use /mnt/d/projects/auris when mounted,
-          # with one per-leg directory cleaned at the end of the job.
+          # Keep TMPDIR and CARGO_TARGET_DIR on native ext4 (never WSL2 9p/DrvFs
+          # under /mnt/d: rustc SIGSEGVs when dlopening proc-macro .so files there).
+          # One per-leg directory, removed immediately in the always() cleanup step.
           LEG_ID="run-${GITHUB_RUN_ID}-${{ matrix.crate }}-${{ matrix.shard }}"
-          if [ -d /mnt/d/projects/auris ]; then
-            BASE="/mnt/d/projects/auris/mutants-tmp/$LEG_ID"
-          else
-            BASE="$HOME/auris-mutants-tmp/$LEG_ID"
-          fi
+          BASE="$HOME/auris-mutants-tmp/$LEG_ID"
           mkdir -p "$BASE/tmp" "$BASE/target"
           echo "AURIS_LEG_DIR=$BASE" >> "$GITHUB_ENV"
           echo "TMPDIR=$BASE/tmp" >> "$GITHUB_ENV"

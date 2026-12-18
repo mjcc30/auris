@@ -31,10 +31,9 @@ if ! command -v rustc >/dev/null 2>&1; then
 fi
 echo "actions-runner $RUNNER_VERSION -> $AGENTS_DIR x$COUNT"
 
-# TMPDIR disque pour cargo-mutants : /tmp de WSL est un tmpfs trop petit
-# pour 4 legs de build debug en parallele (mutants.yml, job `scoped`).
-# Disque ext4 natif de la VM WSL, pas /mnt/c (DrvFs lent sur les petits fichiers).
-MUTANTS_TMP="$( [ -d /mnt/d ] && echo "/mnt/d/projects/auris/mutants-tmp" || echo "$HOME/auris-mutants-tmp" )"
+# Keep cargo-mutants TMPDIR/CARGO_TARGET_DIR on native ext4 (never /mnt/* DrvFs:
+# rustc SIGSEGVs when dlopening proc-macro .so files off WSL2 9p).
+MUTANTS_TMP="$HOME/auris-mutants-tmp"
 mkdir -p "$MUTANTS_TMP"
 
 # Fallback purge every 15 min for cancelled legs whose inline cleanup did not run.

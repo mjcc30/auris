@@ -24,12 +24,14 @@ python3 tools/i18n-audit.py                             # every t("...") key mus
 ```
 
 - **Build directory & mandatory cleanup (`D:\projects\auris`)**: on the dev
-  workstation, **every** build (Timon, Claude Code, Antigravity, Codex,
-  self-hosted runners) MUST use a dedicated subdirectory under
-  `D:\projects\auris` (WSL: `/mnt/d/projects/auris`) — e.g.
-  `CARGO_TARGET_DIR=D:\projects\auris\target-<id>` and temporary worktrees in
-  `D:\projects\auris\wt-<id>`. Never build on `C:`, never inside the repo
-  checkout, and never share one `CARGO_TARGET_DIR` across worktrees (stale
+  workstation, **every** native Windows build and temporary worktree (Timon,
+  Claude Code, Antigravity, Codex) MUST use a dedicated subdirectory under
+  `D:\projects\auris` — e.g. `CARGO_TARGET_DIR=D:\projects\auris\target-<id>`
+  and `D:\projects\auris\wt-<id>`. Exception for WSL Linux builds (incl.
+  `auris-pc` runners): keep `CARGO_TARGET_DIR` and `TMPDIR` on native WSL ext4
+  (`$HOME/auris-mutants-tmp/...`), never `/mnt/d` (WSL2 9p/DrvFs causes `rustc`
+  SIGSEGV when loading proc-macro `.so` libraries). Never build inside the repo
+  checkout and never share one `CARGO_TARGET_DIR` across worktrees (stale
   `auris-core` artifacts). **Clean up immediately afterwards**: delete every
   temporary `target-<id>`, temporary `--data-dir`, and finished worktree as soon
   as the build/task finishes.
