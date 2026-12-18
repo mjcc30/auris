@@ -1,6 +1,7 @@
 // #671: the last search, kept while an item opened from its results is browsed.
 
 import type { SearchResults } from "./api";
+import type { ArchiveFilters } from "./archiveFilters";
 import type { SearchCat, SortKey } from "./searchSort";
 
 export type SearchSnapshot = {
@@ -9,6 +10,7 @@ export type SearchSnapshot = {
   cat: SearchCat;
   sort: SortKey;
   fmt: string;
+  ia: ArchiveFilters;
   results: SearchResults | null;
   expanded: Record<string, boolean>;
   scrollTop: number;

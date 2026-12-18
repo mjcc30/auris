@@ -1395,9 +1395,9 @@ export const api = {
   album: (id: string) => req<AlbumDetail>(`/api/library/albums/${encodeURIComponent(id)}`),
   artists: () => cached<Artist[]>("artists", 20000, () => req<Artist[]>("/api/library/artists")),
   artist: (id: string) => req<ArtistDetail>(`/api/library/artists/${encodeURIComponent(id)}`),
-  search: (q: string, source?: string) =>
+  search: (q: string, source?: string, filters: Record<string, string> = {}) =>
     req<SearchResults>(
-      `/api/library/search?q=${encodeURIComponent(q)}${source ? `&source=${encodeURIComponent(source)}` : ""}`
+      `/api/library/search?q=${encodeURIComponent(q)}${source ? `&source=${encodeURIComponent(source)}` : ""}${Object.entries(filters).map(([k, v]) => `&${k}=${encodeURIComponent(v)}`).join("")}`
     ),
   scan: (sourceId: string) =>
     req<unknown>("/api/library/scan", post({ source_id: sourceId }))

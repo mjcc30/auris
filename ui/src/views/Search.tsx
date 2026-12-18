@@ -1,4 +1,5 @@
 import { Icon } from "../Icon";
+import { ARCHIVE_COLLECTIONS, ARCHIVE_FORMATS, ARCHIVE_SORTS, ARCHIVE_SORT_LABEL, NO_ARCHIVE_FILTERS, archiveFiltersActive, archiveParams, type ArchiveFilters } from "../archiveFilters";
 import { api, type BrowseEntry, type SearchResults, type Source, type Track } from "../api";
 import { EmptyState } from "../components/EmptyState";
 import { FavHeart } from "../components/FavHeart";
@@ -40,6 +41,7 @@ export function SearchView({ sources, q0, nonce, playTrack, playAll, playUri, ac
   const [cat, setCat] = useState<SearchCat>(restored?.cat ?? "all");
   const [sort, setSort] = useState<SortKey>(restored?.sort ?? "pertinence");
   const [fmt, setFmt] = useState(restored?.fmt ?? "all");
+  const [ia, setIa] = useState<ArchiveFilters>(restored?.ia ?? NO_ARCHIVE_FILTERS);
   const [results, setResults] = useState<SearchResults | null>(restored?.results ?? null);
   const [spotify, setSpotify] = useState<Awaited<ReturnType<typeof api.spotifyResolve>> | null>(null);
   const [loading, setLoading] = useState(false);
@@ -49,11 +51,13 @@ export function SearchView({ sources, q0, nonce, playTrack, playAll, playUri, ac
     if (restored) document.querySelector(".content")?.scrollTo(0, restored.scrollTop);
   }, [restored]);
   const openItem = (uri: string) => {
-    saveSearch({ q, src, cat, sort, fmt, results, expanded, scrollTop: document.querySelector(".content")?.scrollTop ?? 0 });
+    saveSearch({ q, src, cat, sort, fmt, ia, results, expanded, scrollTop: document.querySelector(".content")?.scrollTop ?? 0 });
     openSource(uri);
   };
 
-  const run = (query: string, source: string) => {
+  // #755: advanced filters, offered when the search targets archive.org.
+  const archiveSearch = sources.find((s) => s.id === src)?.kind === "archive";
+  const run = (query: string, source: string, filters: ArchiveFilters = ia) => {
     setSpotify(null);
     if (!query.trim()) { setResults(null); return; }
     setLoading(true);
@@ -67,7 +71,7 @@ export function SearchView({ sources, q0, nonce, playTrack, playAll, playUri, ac
     }
     setCat("all");
     setFmt("all");
-    api.search(query.trim(), source || undefined)
+    api.search(query.trim(), source || undefined, sources.find((s) => s.id === source)?.kind === "archive" ? archiveParams(filters) : {})
       .then(setResults)
       .catch((e) => say(e instanceof Error ? e.message : String(e)))
       .finally(() => setLoading(false));
@@ -172,6 +176,40 @@ export function SearchView({ sources, q0, nonce, playTrack, playAll, playUri, ac
           {enabled.map((s) => (
             <button key={s.id} className={`chip chip-btn ${src === s.id ? "active" : ""}`} onClick={() => { setSrc(s.id); run(q, s.id); }}>{s.name}</button>
           ))}
+        </div>
+      )}
+      {archiveSearch && (
+        <div className="search-filters archive-filters">
+          <label className="filter-label">{t("Collection :")}
+            <select aria-label={t("Collection :")} value={ia.collection} onChange={(e) => { const f = { ...ia, collection: e.target.value }; setIa(f); run(q, src, f); }}>
+              <option value="">{t("Toutes les collections")}</option>
+              {ARCHIVE_COLLECTIONS.map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+          </label>
+          <label className="filter-label">{t("Année :")}
+            <input type="number" className="year-input" aria-label={t("Année de début")} placeholder={t("de")} min={1000} max={2999} value={ia.yearFrom}
+              onChange={(e) => setIa({ ...ia, yearFrom: e.target.value })} onKeyDown={(e) => e.key === "Enter" && run(q, src)} />
+            <input type="number" className="year-input" aria-label={t("Année de fin")} placeholder={t("à")} min={1000} max={2999} value={ia.yearTo}
+              onChange={(e) => setIa({ ...ia, yearTo: e.target.value })} onKeyDown={(e) => e.key === "Enter" && run(q, src)} />
+          </label>
+          <label className="filter-label">{t("Créateur :")}
+            <input type="text" aria-label={t("Créateur :")} value={ia.creator}
+              onChange={(e) => setIa({ ...ia, creator: e.target.value })} onKeyDown={(e) => e.key === "Enter" && run(q, src)} />
+          </label>
+          <label className="filter-label">{t("Format de fichier :")}
+            <select aria-label={t("Format de fichier :")} value={ia.format} onChange={(e) => { const f = { ...ia, format: e.target.value }; setIa(f); run(q, src, f); }}>
+              <option value="">{t("Tous formats")}</option>
+              {ARCHIVE_FORMATS.map((f) => <option key={f} value={f}>{f.toUpperCase()}</option>)}
+            </select>
+          </label>
+          <label className="filter-label">{t("Tri archive.org :")}
+            <select aria-label={t("Tri archive.org :")} value={ia.sort} onChange={(e) => { const f = { ...ia, sort: e.target.value }; setIa(f); run(q, src, f); }}>
+              {ARCHIVE_SORTS.map((s) => <option key={s} value={s}>{t(ARCHIVE_SORT_LABEL[s])}</option>)}
+            </select>
+          </label>
+          {archiveFiltersActive(ia) && (
+            <button className="btn ghost sm" onClick={() => { setIa(NO_ARCHIVE_FILTERS); run(q, src, NO_ARCHIVE_FILTERS); }}>{t("Réinitialiser les filtres")}</button>
+          )}
         </div>
       )}
       {loading && <div className="empty">{t("Recherche…")}</div>}

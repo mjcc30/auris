@@ -286,6 +286,16 @@ const SCENARIOS = {
     await page.locator("tr.link", { hasText: "Ride The Lightning (Album)" }).click();
     await page.getByText("01 - Fight Fire With Fire.flac").waitFor();
   },
+  // #755 — archive.org search: collection / year / creator / format / sort filters.
+  755: async (page) => {
+    await openHome(page, [{ id: "mock-archive", name: "archive.org", enabled: true, kind: "archive" }]);
+    await page.locator(".nav-item", { hasText: "Recherche" }).first().click();
+    const input = page.locator(".search-hero input");
+    await input.fill("blue");
+    await input.press("Enter");
+    await page.locator(".chips .chip-btn", { hasText: "archive.org" }).click();
+    await page.locator("tr.link").first().waitFor();
+  },
   // #665 — archive.org item header: open on archive.org + download the album into Auris.
   665: async (page) => {
     await openHome(page, [{ id: "mock-arch2", name: "archive.org", enabled: true, kind: "archive" }]);
