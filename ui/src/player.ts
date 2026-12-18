@@ -12,12 +12,17 @@ export function fmtPlaytime(secs: number): string {
   return `${h}:${m.toString().padStart(2, "0")}:${s.toString().padStart(2, "0")}`;
 }
 
-/// Badge format audio : « flac · 96.0k · 24b · 2ch », « DSD128 · 2 ch »…
+/// Badge format audio : « FLAC · 24 bits / 96 kHz » avec codec, sinon « pcm · 96.0k · 24b · 2ch », « DSD128 · 2 ch »…
 export function fmtFormat(f: AudioFormat): string {
   if (f.kind === "dsd") {
     // sample_rate is the DSD rate in Hz: 2822400 = 64 x 44.1 kHz = DSD64.
     const mult = f.sample_rate && f.sample_rate % 44100 === 0 ? f.sample_rate / 44100 : 0;
     return `DSD${mult || ""} · ${f.channels ?? 2} ch`;
+  }
+  if (f.codec && f.codec !== "other" && f.bits && f.sample_rate) {
+    // « FLAC · 24 bits / 96 kHz » (#727)
+    const khz = (f.sample_rate / 1000).toFixed(1).replace(/\.0$/, "");
+    return `${f.codec.toUpperCase()} · ${f.bits} bits / ${khz} kHz`;
   }
   const sr = f.sample_rate ? `${(f.sample_rate / 1000).toFixed(1)}k` : "";
   const bits = f.bits ? `${f.bits}b` : "";

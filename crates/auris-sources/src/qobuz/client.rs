@@ -7,7 +7,7 @@ use md5::{Digest, Md5};
 use serde_json::Value;
 
 use super::bundle::fetch_signing_pair;
-use super::{DEFAULT_API_BASE, get_f64, get_str, get_u64};
+use super::{DEFAULT_API_BASE, get_str, get_u64};
 
 /// Qobuz format requested according to the quality setting.
 pub(super) fn format_id_for(quality: &str) -> u32 {
@@ -298,14 +298,7 @@ impl QobuzClient {
         let body = body?;
         let url = get_str(&body, "url")
             .ok_or_else(|| AurisError::other("qobuz getFileUrl: url absente"))?;
-        let format = match (get_f64(&body, "sampling_rate"), get_f64(&body, "bit_depth")) {
-            (Some(sr), Some(bits)) if sr > 0.0 && bits > 0.0 => Some(AudioFormat::Pcm {
-                sample_rate: super::entries::rate_hz(sr),
-                bits: bits as u8,
-                channels: 2,
-            }),
-            _ => None,
-        };
+        let format = super::entries::stream_format(&body);
         Ok((url, format))
     }
 }

@@ -99,6 +99,7 @@ pub(super) fn status_lines(state: &AppState, out: &mut String) {
                     sample_rate,
                     bits,
                     channels,
+                    ..
                 } => (*sample_rate, *bits as u32, *channels as u32),
                 auris_core::AudioFormat::Dsd {
                     sample_rate,

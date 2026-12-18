@@ -30,6 +30,7 @@ fn format_label() {
         sample_rate: 44100,
         bits: 16,
         channels: 2,
+        codec: None,
     };
     assert_eq!(pcm.label(), "16 bit / 44 kHz / 2 ch");
     let dsd = AudioFormat::Dsd {

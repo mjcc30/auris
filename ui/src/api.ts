@@ -13,7 +13,7 @@ function imgUrl(path: string): string {
   return isDemo() ? `${import.meta.env.BASE_URL ?? "/"}__demo__/cover.png` : path;
 }
 
-export type AudioFormat = { kind: string; sample_rate?: number; bits?: number; channels?: number };
+export type AudioFormat = { kind: string; sample_rate?: number; bits?: number; channels?: number; codec?: string };
 
 export interface Track {
   id: string;

@@ -322,6 +322,25 @@ const SCENARIOS = {
     await page.locator(".np-infos").getByText("Cette piste").waitFor();
     await page.waitForTimeout(400);
   },
+  // #727 — FLAC 24/96 playing: the codec shows in the player bar badge and the Infos tab.
+  727: async (page) => {
+    await post("/api/__test/reset");
+    const fmt = { kind: "pcm", codec: "flac", sample_rate: 96000, bits: 24, channels: 2 };
+    await post("/api/player/play", { queue: [{
+      id: "f96", title: "So What", artist: "Miles Davis", album: "Kind of Blue", album_artist: "Miles Davis",
+      duration_secs: 545, track_number: 1, disc_number: null, year: 1959, genre: null,
+      uri: "local://music/kob/01.flac", source_id: "mock-local", format: fmt,
+      size_bytes: null, has_cover: false,
+    }], index: 0 });
+    const state = await (await fetch(`${BASE}/api/state`)).json();
+    await page.route("**/api/state", (route) => route.fulfill({ json: { ...state, current_format: fmt } }));
+    await page.routeWebSocket(/./, () => {});
+    await page.goto(BASE + "/", { waitUntil: "networkidle" });
+    await page.locator("footer.player").getByText("FLAC · 24 bits / 96 kHz").first().waitFor();
+    await page.locator("footer.player .cover[role='button']").click();
+    await page.locator(".np-tab", { hasText: "Infos" }).click();
+    await page.waitForTimeout(400);
+  },
   // #754 — DSD128 track playing (DSD rate in Hz, as the backend reports it): format badge of the player bar.
   754: async (page) => {
     await post("/api/__test/reset");

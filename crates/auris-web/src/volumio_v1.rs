@@ -471,6 +471,7 @@ mod tests {
             sample_rate: 192000,
             bits: 24,
             channels: 2,
+            codec: None,
         });
         t.size_bytes = Some(123_456);
         t.has_cover = true;
@@ -495,6 +496,7 @@ mod tests {
                 sample_rate: 192000,
                 bits: 24,
                 channels: 2,
+                codec: None,
             }),
             max_volume: 100,
             volume_mode: "software".into(),
@@ -544,6 +546,7 @@ mod tests {
                     sample_rate: 44100,
                     bits: 16,
                     channels: 2,
+                    codec: None,
                 }),
                 is_audio: true,
                 meta: None,
