@@ -690,14 +690,19 @@ struct Engine {
     home_device: Option<String>,
     /// Last playback settings received (to reapply the EQ on fallback).
     playback: PlaybackSettings,
+    /// The DAC refused the DoP stream (DSD512, rate out of range): the track
+    /// restarts converted to PCM; cleared once a stream opens (#756).
+    dsd_pcm_fallback: bool,
     rng: XorShift,
 }
 
 impl Engine {
-    /// DSD goes out as PCM when asked, or when the output cannot carry DoP (#753).
+    /// DSD goes out as PCM when asked, when the output cannot carry DoP (#753),
+    /// or when the DAC refused the DoP stream of this track (#756).
     fn dsd_pcm(&self) -> bool {
         self.playback.dsd_mode == auris_core::DsdMode::Pcm
             || self.out_mode.load(Ordering::SeqCst) == 1
+            || self.dsd_pcm_fallback
     }
 
     fn publish(&self) {
@@ -1547,6 +1552,7 @@ impl Engine {
                 self.mixer = Some(mixer);
                 let build_res = {
                     let out = self.output.as_mut().unwrap();
+                    out.set_dsd_native(self.playback.dsd_mode == auris_core::DsdMode::Native);
                     out.build_stream(
                         &spec,
                         cons_out,
@@ -1563,6 +1569,9 @@ impl Engine {
                         self.karaoke.clone(),
                     )
                 };
+                if let Some(n) = self.output.as_mut().and_then(AudioOutput::take_notice) {
+                    self.publish_msg("warning", &n);
+                }
                 if let Err(e) = build_res {
                     // A stream that won't open must not leave the UI on a
                     // phantom "playing" at position 0: we go back to Stopped and
@@ -1573,6 +1582,15 @@ impl Engine {
                         let mix = crate::wasapi_dop::device_mix_format(self.device_name.as_deref());
                         if let Some(hint) = crate::wasapi_dop::dop_mismatch_hint(mix, spec.rate) {
                             msg.push_str(&format!(" — {hint}"));
+                        }
+                        // DoP refused too (DSD512 is past every DoP carrier): same
+                        // track, same DAC, converted to PCM (#756)
+                        if !self.dsd_pcm_fallback {
+                            self.dsd_pcm_fallback = true;
+                            self.publish_msg("warning", &format!("{msg} — repli DSD vers PCM"));
+                            let seek = self.seek_after_ready;
+                            self.start_track(uri, seek);
+                            return;
                         }
                     }
                     // If a specific device was selected and refuses the stream
@@ -1619,6 +1637,7 @@ impl Engine {
                     self.publish();
                     return;
                 }
+                self.dsd_pcm_fallback = false;
                 let out = self.output.as_mut().unwrap();
                 self.cur_spec = Some(spec);
                 self.cur_rate.store(spec.rate as u64, Ordering::SeqCst);
@@ -2196,6 +2215,7 @@ impl PlayerEngine {
             dsp_external: dsp_external.clone(),
             home_device: None,
             playback: PlaybackSettings::default(),
+            dsd_pcm_fallback: false,
             rng: XorShift(
                 0x9E3779B97F4A7C15
                     ^ std::time::SystemTime::now()

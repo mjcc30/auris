@@ -50,6 +50,9 @@ pub enum DsdMode {
     Dop,
     /// DSD converted to PCM (high frequency) — useful without a DoP DAC.
     Pcm,
+    /// Raw DSD (`DSD_U32_BE`/`_LE`) on the ALSA `hw:` device, up to DSD512
+    /// (Linux). Falls back to DoP (<= DSD256), then PCM, with a message.
+    Native,
 }
 
 /// Frequencies of the parametric equalizer bands (ISO octaves, 10 bands).
@@ -1016,6 +1019,8 @@ mod tests {
         assert!(s.playback.gapless);
         assert!(!s.playback.resampling);
         assert_eq!(s.playback.dsd_mode, DsdMode::Dop);
+        let native: Settings = toml::from_str("[playback]\ndsd_mode = \"native\"\n").unwrap();
+        assert_eq!(native.playback.dsd_mode, DsdMode::Native);
         assert_eq!(s.playback.sleep_timer, None);
         assert_eq!(s.playback.wake_time, None);
         assert!(!s.playback.eq.enabled);
