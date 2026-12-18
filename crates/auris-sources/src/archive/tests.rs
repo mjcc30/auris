@@ -252,51 +252,8 @@ fn should_invalidate_cache_551() {
     assert!(!should_invalidate_cache("timeout"));
 }
 
-/// Serialises the tests that point AURIS_DATA_DIR at their own cache.
-static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-/// The download service stats a track before copying it (#665).
-#[test]
-fn stat_fichier_d_un_item_665() {
-    let _env = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = std::env::temp_dir().join(format!("auris-stat-{}-665", std::process::id()));
-    let old = std::env::var_os("AURIS_DATA_DIR");
-    unsafe { std::env::set_var("AURIS_DATA_DIR", &dir) };
-    let p = cache_path("Kind").expect("cache_path with AURIS_DATA_DIR");
-    std::fs::create_dir_all(p.parent().unwrap()).unwrap();
-    std::fs::write(
-        &p,
-        json!({"files": [{"name": "cd1/01 - So What.flac", "size": "42", "title": "So What"}]})
-            .to_string(),
-    )
-    .unwrap();
-
-    let src: Source =
-        serde_json::from_str(r#"{"id":"ar","name":"Archive","enabled":true,"kind":"archive"}"#)
-            .unwrap();
-    let s = ArchiveSource::new(src).unwrap();
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-    let found = rt.block_on(s.stat("file/Kind/cd1/01 - So What.flac"));
-    let missing = rt.block_on(s.stat("file/Kind/nope.flac"));
-
-    match old {
-        Some(v) => unsafe { std::env::set_var("AURIS_DATA_DIR", v) },
-        None => unsafe { std::env::remove_var("AURIS_DATA_DIR") },
-    }
-    let _ = std::fs::remove_dir_all(&dir);
-    let e = found.unwrap().expect("a listed file must stat");
-    assert_eq!(e.uri, "src://ar/file/Kind/cd1/01 - So What.flac");
-    assert_eq!(e.size, Some(42));
-    assert_eq!(e.meta.unwrap().title, "So What");
-    assert!(missing.unwrap().is_none());
-}
-
 #[test]
 fn invalidate_item_cache_supprime_le_fichier_551() {
-    let _env = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     // Edition 2024: set_var is unsafe (see youtube.rs).
     let _guard = ENV_LOCK.lock().unwrap_or_else(|p| p.into_inner());
     let dir = std::env::temp_dir().join(format!("auris-cache-inv-{}-551", std::process::id()));
@@ -345,10 +302,6 @@ fn stat_item_est_un_dossier_551() {
         .expect("item/<id>?format=… must stat as Some");
     assert!(e.is_dir);
     assert_eq!(e.uri, "src://ar/item/KindOfBlue?format=flac");
-<<<<<<< HEAD
-    // other folders keep the default (None)
-    assert!(rt.block_on(s.stat("popular")).unwrap().is_none());
-=======
     // non-item paths keep the default (None). A valid `file/<id>/<name>` is
     // resolved by stat since #769 (see stat_file_renvoie_les_tags_769);
     // only malformed file paths stay None here (no network in this test).
@@ -424,5 +377,4 @@ fn stat_file_renvoie_les_tags_769() {
         None => unsafe { std::env::remove_var("AURIS_DATA_DIR") },
     }
     let _ = std::fs::remove_dir_all(&dir);
->>>>>>> origin/main
 }

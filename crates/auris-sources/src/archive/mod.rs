@@ -381,17 +381,6 @@ impl SourceBackend for ArchiveSource {
                 return Ok(Some(dir(&self.source.id, rel, &name)));
             }
         }
-<<<<<<< HEAD
-        // A file cannot be found by listing its parent (`file/<id>` is not a
-        // folder), so downloads and copies failed on it (#665).
-        if let Some((id, _)) = rel.strip_prefix("file/").and_then(|f| f.split_once('/')) {
-            let (src_id, id) = (self.source.id.clone(), id.to_string());
-            let uri = make_uri(&src_id, rel);
-            let files = tokio::task::spawn_blocking(move || item_files(&src_id, &id, None))
-                .await
-                .map_err(|e| AurisError::other(format!("archive stat (join): {e}")))??;
-            return Ok(files.into_iter().find(|e| e.uri == uri));
-=======
         // file/<id>/<name…> — blocking HTTP fetch, like list (#769)
         if let Some(file) = rel.strip_prefix("file/")
             && let Some((id, name)) = file.split_once('/')
@@ -403,7 +392,6 @@ impl SourceBackend for ArchiveSource {
             return tokio::task::spawn_blocking(move || stat_file_sync(&src_id, &id, &name))
                 .await
                 .map_err(|e| AurisError::other(format!("archive stat (join): {e}")))?;
->>>>>>> origin/main
         }
         Ok(None)
     }
