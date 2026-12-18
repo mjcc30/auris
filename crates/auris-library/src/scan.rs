@@ -86,7 +86,11 @@ impl Library {
                     return;
                 }
             };
-            rt.block_on(scan_source_blocking(db, sources, status, sid));
+            block_on_guarded(
+                &rt,
+                &status,
+                scan_source_blocking(db, sources, status.clone(), sid),
+            );
             *memo.lock().unwrap() = Memos::default();
         });
         Ok(())
@@ -145,12 +149,11 @@ impl Library {
                     st.source_id = Some(s.id.clone());
                     st.source_name = Some(s.name.clone());
                 }
-                rt.block_on(scan_source_blocking(
-                    db.clone(),
-                    mgr.clone(),
-                    status.clone(),
-                    s.id.clone(),
-                ));
+                block_on_guarded(
+                    &rt,
+                    &status,
+                    scan_source_blocking(db.clone(), mgr.clone(), status.clone(), s.id.clone()),
+                );
             }
             let mut st = status.lock().unwrap();
             st.running = false;
@@ -158,6 +161,31 @@ impl Library {
             *memo.lock().unwrap() = Memos::default();
         });
         Ok(())
+    }
+}
+
+/// Runs one source scan; a panic (decoder bug on a corrupt file…) is recorded
+/// in the status and `running` is released so later scans are not refused (#611).
+fn block_on_guarded(
+    rt: &tokio::runtime::Runtime,
+    status: &Arc<Mutex<ScanStatus>>,
+    fut: impl std::future::Future<Output = ()>,
+) {
+    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| rt.block_on(fut)));
+    if let Err(p) = res {
+        let msg = p
+            .downcast_ref::<&str>()
+            .map(|s| s.to_string())
+            .or_else(|| p.downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| "unknown panic".into());
+        tracing::error!("scan panicked: {msg}");
+        let mut st = status.lock().unwrap_or_else(|e| e.into_inner());
+        st.running = false;
+        st.phase = ScanPhase::Done;
+        st.current = None;
+        st.errors += 1;
+        st.last_error = Some(format!("scan panicked: {msg}"));
+        st.finished_at = Some(chrono::Utc::now().timestamp());
     }
 }
 
@@ -293,4 +321,63 @@ async fn collect_audio(
             }
         })
         .await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lib_with_panicking_file() -> (std::path::PathBuf, Library, String) {
+        let root = std::env::temp_dir().join(format!(
+            "auris-scanpanic-{}-{}",
+            std::process::id(),
+            chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ));
+        let base = root.join("music");
+        std::fs::create_dir_all(&base).unwrap();
+        std::fs::write(base.join("PANIC.flac"), b"x").unwrap();
+        let src = Source::new_local("t", base.to_str().unwrap());
+        let id = src.id.clone();
+        let mgr = Arc::new(SourcesManager::new(vec![src]).unwrap());
+        (
+            root.clone(),
+            Library::open(&root.join("db"), mgr).unwrap(),
+            id,
+        )
+    }
+
+    fn wait_idle(lib: &Library) -> ScanStatus {
+        for _ in 0..100 {
+            let st = lib.scan_status();
+            if !st.running {
+                return st;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        lib.scan_status()
+    }
+
+    #[test]
+    fn panic_in_scan_source_releases_running() {
+        let (root, lib, id) = lib_with_panicking_file();
+        lib.scan_source(&id).unwrap();
+        let st = wait_idle(&lib);
+        assert!(!st.running, "running stuck after panic: {st:?}");
+        assert!(st.last_error.is_some());
+        // The next scan must be accepted, not "already running".
+        assert!(lib.scan_source(&id).is_ok());
+        let _ = wait_idle(&lib);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn panic_in_scan_all_releases_running() {
+        let (root, lib, _id) = lib_with_panicking_file();
+        lib.scan_all().unwrap();
+        let st = wait_idle(&lib);
+        assert!(!st.running, "running stuck after panic: {st:?}");
+        assert!(lib.scan_all().is_ok());
+        let _ = wait_idle(&lib);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

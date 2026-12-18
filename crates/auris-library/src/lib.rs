@@ -1249,6 +1249,10 @@ fn smart_sort(out: &mut [Track], s: &SmartSort) {
 
 /// Probes a file and records it in the index.
 async fn probe_and_store(db: &sled::Db, sources: &Arc<SourcesManager>, uri: &str) -> Result<()> {
+    #[cfg(test)]
+    if uri.contains("PANIC") {
+        panic!("simulated probe panic");
+    }
     let reader = sources.open_uri(uri).await?;
     let ext = uri
         .rsplit('.')
