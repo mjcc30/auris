@@ -1,5 +1,6 @@
 use super::client::format_id_for;
 use super::*;
+use auris_core::Codec;
 use serde_json::json;
 
 // Struct literal, not QobuzClient::new: a literal passed to a
@@ -283,6 +284,27 @@ fn track_format_fields() {
         _ => panic!("attendu PCM"),
     }
     assert!(track_format(&json!({"id": 1})).is_none());
+}
+
+#[test]
+fn stream_format_carries_the_codec_727() {
+    let codec = |v: serde_json::Value| match stream_format(&v) {
+        Some(AudioFormat::Pcm {
+            sample_rate,
+            bits,
+            codec,
+            ..
+        }) => (sample_rate, bits, codec),
+        other => panic!("attendu PCM, obtenu {other:?}"),
+    };
+    let hires = json!({"format_id": 27, "sampling_rate": 192.0, "bit_depth": 24});
+    assert_eq!(codec(hires), (192000, 24, Some(Codec::Flac)));
+    let mp3 = json!({"format_id": 5, "sampling_rate": 44.1, "bit_depth": 16});
+    assert_eq!(codec(mp3).2, Some(Codec::Mp3));
+    let mime = json!({"mime_type": "audio/flac", "sampling_rate": 96.0, "bit_depth": 24});
+    assert_eq!(codec(mime).2, Some(Codec::Flac));
+    // no rate/depth: no format invented, even with a format_id (#780)
+    assert!(stream_format(&json!({"format_id": 27})).is_none());
 }
 
 #[test]

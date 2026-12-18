@@ -153,7 +153,8 @@ async fn token_mode_signs_with_the_bundle_pair_and_plays_the_stream_580() {
         Some(AudioFormat::Pcm {
             sample_rate: 96000,
             bits: 24,
-            channels: 2
+            channels: 2,
+            codec: Some(auris_core::Codec::Flac)
         })
     );
 

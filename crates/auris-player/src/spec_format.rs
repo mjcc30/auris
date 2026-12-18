@@ -14,6 +14,7 @@ pub(crate) fn spec_format(spec: crate::decoder::OutputSpec) -> auris_core::Audio
             sample_rate: spec.rate,
             bits: spec.bits,
             channels: spec.channels,
+            codec: None,
         }
     }
 }
