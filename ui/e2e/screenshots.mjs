@@ -393,6 +393,14 @@ const SCENARIOS = {
     await openHome(page);
     await page.locator('footer.player button[aria-label^="Plus d\'options"]').click();
     await page.waitForTimeout(300);
+  },  // #786 — phone, page scrolled to the bottom: before, the whole document
+  // scrolls and an empty band shows under the tab bar; after, nothing moves.
+  786: async (page) => {
+    await page.setViewportSize({ width: 412, height: 839 });
+    await post("/api/__test/reset");
+    await page.goto(BASE + "/", { waitUntil: "networkidle" });
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await page.waitForTimeout(300);
   },
 };
 
