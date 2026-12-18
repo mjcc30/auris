@@ -1,0 +1,130 @@
+//! Native DSD reordering for ALSA `DSD_U32_BE`: raw DSD bits, never DoP.
+//!
+//! One output word = 4 consecutive DSD bytes of ONE channel, big-endian,
+//! oldest bit in bit 7 of the first byte (MSB-first). A frame is the words of
+//! every channel in order: `[ch0 b0..b3][ch1 b0..b3]...`.
+//! DFF is already MSB-first and byte-interleaved; DSF is LSB-first and stored
+//! in per-channel blocks, so each byte is bit-reversed. Pure, no allocation:
+//! the caller owns both buffers (safe in the real-time path).
+
+/// Bytes per output word (one channel).
+const WORD: usize = 4;
+
+/// Valid arguments, else `None`: `out` must hold exactly the input length.
+fn check(src: &[u8], channels: usize, out: &[u8]) -> Option<()> {
+    (channels > 0 && out.len() >= src.len()).then_some(())
+}
+
+/// DFF (byte-interleaved, MSB-first) -> `DSD_U32_BE`. Packs whole groups of
+/// 4 bytes per channel and returns the bytes written; a trailing partial
+/// group is left to the caller. `None` on invalid arguments.
+pub fn pack_dff(src: &[u8], channels: usize, out: &mut [u8]) -> Option<usize> {
+    check(src, channels, out)?;
+    let group = WORD * channels;
+    let n = src.len() / group * group;
+    for (s, o) in src[..n]
+        .chunks_exact(group)
+        .zip(out.chunks_exact_mut(group))
+    {
+        for ch in 0..channels {
+            for k in 0..WORD {
+                o[ch * WORD + k] = s[k * channels + ch];
+            }
+        }
+    }
+    Some(n)
+}
+
+/// DSF (`channels` blocks of `block_bytes`, LSB-first) -> `DSD_U32_BE`.
+/// `src` holds whole blocks; `block_bytes` must be a multiple of 4. Returns
+/// the bytes written. `None` on invalid arguments or a partial block.
+pub fn pack_dsf(src: &[u8], channels: usize, block_bytes: usize, out: &mut [u8]) -> Option<usize> {
+    check(src, channels, out)?;
+    if block_bytes == 0
+        || !block_bytes.is_multiple_of(WORD)
+        || !src.len().is_multiple_of(block_bytes * channels)
+    {
+        return None;
+    }
+    for (s, o) in src
+        .chunks_exact(block_bytes * channels)
+        .zip(out.chunks_exact_mut(block_bytes * channels))
+    {
+        for ch in 0..channels {
+            let blk = &s[ch * block_bytes..(ch + 1) * block_bytes];
+            for (g, word) in blk.as_chunks::<WORD>().0.iter().enumerate() {
+                let dst = (g * channels + ch) * WORD;
+                for k in 0..WORD {
+                    o[dst + k] = word[k].reverse_bits();
+                }
+            }
+        }
+    }
+    Some(src.len())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dff_stereo_regroupe_4_octets_par_canal() {
+        // frames: (L0,R0)(L1,R1)(L2,R2)(L3,R3)
+        let src = [0x10, 0x20, 0x11, 0x21, 0x12, 0x22, 0x13, 0x23];
+        let mut out = [0u8; 8];
+        assert_eq!(pack_dff(&src, 2, &mut out), Some(8));
+        assert_eq!(out, [0x10, 0x11, 0x12, 0x13, 0x20, 0x21, 0x22, 0x23]);
+    }
+
+    #[test]
+    fn dff_garde_les_bits_msb_first_et_ignore_le_reste() {
+        let src = [0x80, 0x01, 0x02, 0x03, 0xFF]; // mono, 5 bytes
+        let mut out = [0u8; 5];
+        assert_eq!(pack_dff(&src, 1, &mut out), Some(4));
+        assert_eq!(out[..4], [0x80, 0x01, 0x02, 0x03]);
+    }
+
+    #[test]
+    fn dsf_inverse_les_bits_et_entrelace_les_blocs() {
+        // 2 channels, blocks of 4 bytes: L block then R block
+        let src = [0x01, 0x02, 0x80, 0xF0, 0x0F, 0x00, 0x40, 0xFF];
+        let mut out = [0u8; 8];
+        assert_eq!(pack_dsf(&src, 2, 4, &mut out), Some(8));
+        assert_eq!(out, [0x80, 0x40, 0x01, 0x0F, 0xF0, 0x00, 0x02, 0xFF]);
+    }
+
+    #[test]
+    fn dsf_deux_groupes_par_bloc_gardent_lordre_temporel() {
+        // 2 channels, block 8: L = 0..8 words, R = reversed marker bytes
+        let mut src = [0u8; 16];
+        src[..8].copy_from_slice(&[1, 0, 0, 0, 2, 0, 0, 0]);
+        src[8..].copy_from_slice(&[0, 0, 0, 3, 0, 0, 0, 4]);
+        let mut out = [0u8; 16];
+        pack_dsf(&src, 2, 8, &mut out).unwrap();
+        // L word0, R word0, L word1, R word1
+        assert_eq!(out[0], 0x80);
+        assert_eq!(out[7], 0xC0);
+        assert_eq!(out[8], 0x40);
+        assert_eq!(out[15], 0x20);
+    }
+
+    #[test]
+    fn arguments_invalides_refuses() {
+        let mut out = [0u8; 8];
+        assert_eq!(pack_dff(&[0; 8], 0, &mut out), None);
+        assert_eq!(pack_dff(&[0; 8], 2, &mut out[..4]), None);
+        assert_eq!(pack_dsf(&[0; 8], 2, 3, &mut out), None);
+        assert_eq!(pack_dsf(&[0; 6], 2, 4, &mut out), None);
+    }
+
+    #[test]
+    fn aucune_allocation_dans_le_chemin_chaud() {
+        let src = [0xA5u8; 4096];
+        let mut out = [0u8; 4096];
+        let (_, allocs, _) = crate::test_alloc::count_heap_ops(|| {
+            pack_dff(&src, 2, &mut out);
+            pack_dsf(&src, 2, 1024, &mut out);
+        });
+        assert_eq!(allocs, 0);
+    }
+}
