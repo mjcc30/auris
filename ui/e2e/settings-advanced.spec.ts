@@ -48,3 +48,25 @@ test.describe("Divulgation progressive des réglages (#215)", () => {
     await expect(lecture.locator(".set-row", { hasText: "Rééchantillonnage" })).toHaveCount(1);
   });
 });
+
+// #794 — native DSD option in the advanced drawer, and the Signal path rows that follow the mode.
+test.describe("DSD natif (#794)", () => {
+  test("le sélecteur accepte « natif » et le Signal path l'affiche", async ({ page }) => {
+    await page.request.post("/api/__test/reset");
+    await page.goto("/");
+    const burger = page.locator(".topbar .nav-toggle");
+    if (await burger.isVisible()) await burger.click();
+    await page.locator(".nav-item", { hasText: "Réglages" }).click();
+    const lecture = page.locator(".set-group").filter({ has: page.locator(".set-group-title", { hasText: /^Lecture$/ }) });
+    await lecture.locator(".set-group-head").click();
+    await lecture.locator(".adv-head").click();
+    const select = lecture.locator(".set-row", { hasText: "Lecture DSD" }).locator("select");
+    await select.selectOption("native");
+    await expect(select).toHaveValue("native");
+    await expect.poll(async () => (await (await page.request.get("/api/settings")).json()).playback.dsd_mode).toBe("native");
+    const sp = await (await page.request.get("/api/signal-path")).json();
+    expect(sp.dsd_mode).toBe("native");
+    expect(sp.output_backend).toBe("dsd-natif");
+    await select.selectOption("dop"); // restore the shared mock state
+  });
+});
