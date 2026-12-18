@@ -4,13 +4,14 @@
 
 use auris_core::{BrowseEntry, Result};
 
-use super::{API, get_json, item_dir, item_files, pct};
+use super::{api_base, get_json, item_dir, item_files, pct};
 use crate::make_uri;
 
 /// `advancedsearch.php` : q + tri + rows -> docs.
 pub(super) fn search_api(src_id: &str, q: &str, sort: &str, rows: u32) -> Result<Vec<BrowseEntry>> {
+    let api = api_base();
     let url = format!(
-        "{API}/advancedsearch.php?q={}&fl[]=identifier&fl[]=title&fl[]=creator&rows={rows}&output=json{}",
+        "{api}/advancedsearch.php?q={}&fl[]=identifier&fl[]=title&fl[]=creator&rows={rows}&output=json{}",
         pct(q),
         if sort.is_empty() {
             String::new()

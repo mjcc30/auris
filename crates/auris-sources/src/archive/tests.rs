@@ -6,6 +6,11 @@ fn kob() -> meta::ItemInfo {
     meta::ItemInfo::from_metadata("KindOfBlue", &json!({"creator": "Miles Davis"}))
 }
 
+/// Tests that mutate the environment (`AURIS_DATA_DIR`,
+/// `AURIS_ARCHIVE_API`) take this lock: cargo runs them in parallel threads
+/// and `std::env` has no scoped variant.
+static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[test]
 fn item_dir_nomme_avec_createur() {
     let doc =
@@ -115,6 +120,22 @@ fn pct_encode() {
 }
 
 #[test]
+fn api_base_surchargeable_769() {
+    // Edition 2024: set_var is unsafe (see youtube.rs).
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    // no override: the real archive.org
+    assert_eq!(api_base(), API);
+    // an override redirects the API (local mock in the integration test)
+    unsafe { std::env::set_var("AURIS_ARCHIVE_API", "http://127.0.0.1:9") };
+    assert_eq!(api_base(), "http://127.0.0.1:9");
+    // an empty override is ignored
+    unsafe { std::env::set_var("AURIS_ARCHIVE_API", "") };
+    assert_eq!(api_base(), API);
+    unsafe { std::env::remove_var("AURIS_ARCHIVE_API") };
+    assert_eq!(api_base(), API);
+}
+
+#[test]
 fn source_kind_serde() {
     let src: Source =
         serde_json::from_str(r#"{"id":"a","name":"Archive","enabled":true,"kind":"archive"}"#)
@@ -126,6 +147,9 @@ fn source_kind_serde() {
 
 #[test]
 fn cover_url_item() {
+    // api_base() reads `AURIS_ARCHIVE_API`: serialize with the tests that
+    // override environment variables (#769).
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|p| p.into_inner());
     let src: Source =
         serde_json::from_str(r#"{"id":"ar","name":"Archive","enabled":true,"kind":"archive"}"#)
             .unwrap();
@@ -231,6 +255,7 @@ fn should_invalidate_cache_551() {
 #[test]
 fn invalidate_item_cache_supprime_le_fichier_551() {
     // Edition 2024: set_var is unsafe (see youtube.rs).
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|p| p.into_inner());
     let dir = std::env::temp_dir().join(format!("auris-cache-inv-{}-551", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -277,11 +302,79 @@ fn stat_item_est_un_dossier_551() {
         .expect("item/<id>?format=… must stat as Some");
     assert!(e.is_dir);
     assert_eq!(e.uri, "src://ar/item/KindOfBlue?format=flac");
-    // non-item paths keep the default (None)
+    // non-item paths keep the default (None). A valid `file/<id>/<name>` is
+    // resolved by stat since #769 (see stat_file_renvoie_les_tags_769);
+    // only malformed file paths stay None here (no network in this test).
     assert!(rt.block_on(s.stat("popular")).unwrap().is_none());
+    assert!(rt.block_on(s.stat("file/KindOfBlue")).unwrap().is_none());
+    assert!(rt.block_on(s.stat("file//a.flac")).unwrap().is_none());
+}
+
+/// `metadata/<id>` body of the item used by the #769 tests: sub-folder
+/// DSD128 files, creator/title/year at the item level.
+const ITEM_META_769: &str = r#"{
+    "metadata": {"identifier": "joni-blue", "creator": "Joni Mitchell", "title": "Blue", "year": "1971"},
+    "files": [
+        {"name": "Joni Mitchell - Blue (DCC Gold, GZS 1132) DSD128/01 All I Want.dsf", "size": "150000000", "track": "1"},
+        {"name": "Joni Mitchell - Blue (DCC Gold, GZS 1132) DSD128/02 My Old Man.dsf"},
+        {"name": "cover.jpg"}
+    ]
+}"#;
+
+#[test]
+fn stat_file_renvoie_les_tags_769() {
+    // #769: stat on `file/<id>/<name>` used to answer None, so playing a
+    // single archive.org track lost the tags of #664 and the source link.
+    // The item's metadata cache is pre-populated: stat resolves the file
+    // from it, without any network call.
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let dir = std::env::temp_dir().join(format!("auris-stat-file-{}-769", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let old = std::env::var_os("AURIS_DATA_DIR");
+    unsafe { std::env::set_var("AURIS_DATA_DIR", &dir) };
+    let p = cache_path("joni-blue").expect("cache_path with AURIS_DATA_DIR");
+    std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+    std::fs::write(&p, ITEM_META_769).unwrap();
+
+    let src: Source =
+        serde_json::from_str(r#"{"id":"ar","name":"Archive","enabled":true,"kind":"archive"}"#)
+            .unwrap();
+    let s = ArchiveSource::new(src).unwrap();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    // spaces and a sub-folder in the name: the manager percent-decodes the
+    // uri path before stat, so stat receives the decoded name (#769)
+    let name = "Joni Mitchell - Blue (DCC Gold, GZS 1132) DSD128/01 All I Want.dsf";
+    let e = rt
+        .block_on(s.stat(&format!("file/joni-blue/{name}")))
+        .unwrap()
+        .expect("file/<id>/<name> must stat as Some (#769)");
+    assert!(e.is_audio);
+    assert!(!e.is_dir);
+    assert_eq!(e.size, Some(150000000));
+    let m = e.meta.as_ref().expect("tags of #664 kept by stat");
+    assert_eq!(m.title, "All I Want");
+    assert_eq!(m.artist, "Joni Mitchell");
+    assert_eq!(m.album, "Joni Mitchell - Blue (DCC Gold, GZS 1132) DSD128");
+    assert_eq!(m.track_number, Some(1));
+    assert_eq!(m.year, Some(1971));
+    assert_eq!(
+        m.external_url.as_deref(),
+        Some("https://archive.org/details/joni-blue")
+    );
+    // unknown file of a known item: None, not a bare entry
     assert!(
-        rt.block_on(s.stat("file/KindOfBlue/a.flac"))
+        rt.block_on(s.stat("file/joni-blue/inconnu.flac"))
             .unwrap()
             .is_none()
     );
+
+    match old {
+        Some(v) => unsafe { std::env::set_var("AURIS_DATA_DIR", v) },
+        None => unsafe { std::env::remove_var("AURIS_DATA_DIR") },
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
