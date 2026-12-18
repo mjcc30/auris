@@ -543,6 +543,16 @@ let installedThemes = [];
 const GET_ROUTES = {
   "/api/auth/status": { required: false, authenticated: true },
   "/api/state": () => state,
+  // #794: a DSD track on a Linux DAC; dsd_mode follows the saved setting, native uses the ALSA "dsd-natif" backend
+  "/api/signal-path": () => ({
+    service: "local", uri: "local://music/dsd.dsf", title: "Piste DSD", live: false, stream_title: null,
+    format_kind: "dsd", sample_rate: 5644800, bits: 1, channels: 2, resampling: false,
+    dsd_mode: settings.playback.dsd_mode, exclusive: false,
+    output_backend: settings.playback.dsd_mode === "native" ? "dsd-natif" : "cpal", output_mode: "local", device: "DAC USB",
+    volume_mode: "disabled", volume_curve: "logarithmic", volume: 100, max_volume: 100, muted: false,
+    loudness: false, loudness_target_lufs: -14, loudness_gain_db: null, eq_enabled: false, eq_bands: [],
+    dsp: "Interne", crossfade_secs: 0, gapless: true,
+  }),
   "/api/sources": () => mockSources,
   "/api/sources/health": () => mockHealth,
   "/api/flow": () => flowStatus(),

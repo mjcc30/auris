@@ -372,7 +372,7 @@ export interface SignalPath {
   bits: number | null;
   channels: number | null;
   resampling: boolean;
-  dsd_mode: "dop" | "pcm";
+  dsd_mode: "dop" | "pcm" | "native";
   exclusive: boolean;
   output_backend: string;
   output_mode: "local" | "browser" | "cast";
@@ -888,7 +888,7 @@ export interface PlaybackSettings {
   /** Fondu enchaîné entre pistes en secondes (0 = direct, max 12). */
   crossfade_secs: number;
   resampling: boolean;
-  dsd_mode: "dop" | "pcm";
+  dsd_mode: "dop" | "pcm" | "native";
   /** Minuterie de sommeil en minutes (null = désactivée, one-shot). */
   sleep_timer: number | null;
   /** Heure de réveil "HH:MM" (heure locale, null = désactivé). */
