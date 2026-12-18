@@ -316,3 +316,17 @@ test.describe("Recherche multi-sources — regroupement et icône par source (#7
     await expect(badges.first()).toHaveAttribute("title", "Internet Archive");
   });
 });
+
+// #582 — a Spotify link typed in the search bar is resolved and played from the track table.
+test("un lien Spotify est résolu : titre « Spotify · … », pistes, lecture en file", async ({ page }) => {
+  await page.request.post("/api/__test/reset");
+  await page.goto("/");
+  await page.locator(".nav-item", { hasText: "Recherche" }).click();
+  const hero = page.locator(".search-hero input");
+  await hero.fill("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M");
+  await hero.press("Enter");
+  await expect(page.locator(".content h2", { hasText: "Spotify · liste de lecture Playlist Test" })).toBeVisible();
+  await expect(page.locator("table.tracks tbody tr")).toHaveCount(2);
+  await page.locator("table.tracks tbody tr").nth(0).click();
+  await expect.poll(async () => (await (await page.request.get("/api/state")).json()).queue.length).toBe(2);
+});

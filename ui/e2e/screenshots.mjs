@@ -442,6 +442,17 @@ const SCENARIOS = {
     await page.locator(".display").waitFor();
     await page.waitForTimeout(400);
   },
+  // #582 — a Spotify link typed in Search: before, a plain keyword search with no
+  // result; after, "Spotify · <type> <name>" and its tracks in the track table.
+  582: async (page) => {
+    await post("/api/__test/reset");
+    await page.goto(BASE + "/", { waitUntil: "networkidle" });
+    await page.locator(".nav-item", { hasText: "Recherche" }).click();
+    const input = page.locator(".search-hero input");
+    await input.fill("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M");
+    await input.press("Enter");
+    await page.waitForTimeout(600);
+  },
   // #788 — Flow started from Home: before, a gold button with an "ON" pill
   // (a FLOW pill in the Queue); after, the same ghost toggle as "Mix auto", pressed.
   788: async (page) => {
