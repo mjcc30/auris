@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { fmtFormat, fmtPcmKbps, fmtPlaytime, liveOverride, nextRepeatMode, progressPct } from "./player";
+import { fmtFormat, fmtPcmKbps, fmtPlaytime, liveOverride, nextRepeatMode, progressPct, trackCover } from "./player";
 
 describe("fmtPlaytime", () => {
   it("formate en h:mm:ss avec zéros devant", () => {
@@ -22,6 +22,14 @@ describe("fmtPlaytime", () => {
 });
 
 describe("fmtFormat", () => {
+  it("affiche codec, bits et fréquence quand le codec est connu (#727)", () => {
+    expect(fmtFormat({ kind: "pcm", codec: "flac", sample_rate: 96000, bits: 24, channels: 2 })).toBe("FLAC · 24 bits / 96 kHz");
+    expect(fmtFormat({ kind: "pcm", codec: "mp3", sample_rate: 44100, bits: 16 })).toBe("MP3 · 16 bits / 44.1 kHz");
+  });
+  it("sans codec ou codec inconnu, l'affichage historique est inchangé (#727)", () => {
+    expect(fmtFormat({ kind: "pcm", sample_rate: 96000, bits: 24, channels: 2 })).toBe("pcm · 96.0k · 24b · 2ch");
+    expect(fmtFormat({ kind: "pcm", codec: "other", sample_rate: 96000, bits: 24 })).toBe("pcm · 96.0k · 24b");
+  });
   it("formate un PCM avec fréquence, bits et canaux", () => {
     expect(fmtFormat({ kind: "flac", sample_rate: 96000, bits: 24, channels: 2 })).toBe("flac · 96.0k · 24b · 2ch");
   });
@@ -31,13 +39,15 @@ describe("fmtFormat", () => {
     expect(fmtFormat({ kind: "aac", sample_rate: 44100 })).toBe("aac · 44.1k");
   });
 
-  it("convertit le DSD en multiple de DSD64 basé sur 44,1 kHz", () => {
-    expect(fmtFormat({ kind: "dsd", sample_rate: 2822400, channels: 2 })).toBe("DSD4096 · 2 ch");
-    expect(fmtFormat({ kind: "dsd", sample_rate: 5644800 })).toBe("DSD8192 · 2 ch");
+  it("names the DSD rate from its frequency in Hz (#754)", () => {
+    expect(fmtFormat({ kind: "dsd", sample_rate: 2822400, channels: 2 })).toBe("DSD64 · 2 ch");
+    expect(fmtFormat({ kind: "dsd", sample_rate: 5644800 })).toBe("DSD128 · 2 ch");
+    expect(fmtFormat({ kind: "dsd", sample_rate: 11289600 })).toBe("DSD256 · 2 ch");
+    expect(fmtFormat({ kind: "dsd", sample_rate: 22579200 })).toBe("DSD512 · 2 ch");
   });
 
-  it("DSD hors multiple de 44,1 kHz → DSD0 (comportement historique conservé)", () => {
-    expect(fmtFormat({ kind: "dsd", sample_rate: 3000000, channels: 2 })).toBe("DSD0 · 2 ch");
+  it("DSD outside a 44.1 kHz multiple → plain DSD", () => {
+    expect(fmtFormat({ kind: "dsd", sample_rate: 3000000, channels: 2 })).toBe("DSD · 2 ch");
   });
 });
 
@@ -98,5 +108,13 @@ describe("fmtPcmKbps (#123 honest lossless)", () => {
     expect(fmtPcmKbps(undefined)).toBeNull();
     expect(fmtPcmKbps({ kind: "mp3" })).toBeNull();
     expect(fmtPcmKbps({ kind: "aac", sample_rate: 44100, channels: 2 })).toBeNull();
+  });
+});
+
+describe("trackCover (#714)", () => {
+  it("pochette embarquée, sinon celle de la source, sinon rien", () => {
+    expect(trackCover({ id: "t1", uri: "src://local1/a.flac", has_cover: true })).toBe("/api/library/cover/t1");
+    expect(trackCover({ id: "t2", uri: "src://q1/track/77", has_cover: false })).toBe("/api/browse/cover?uri=src%3A%2F%2Fq1%2Ftrack%2F77");
+    expect(trackCover({ id: "t3", uri: "https://radio.example/stream", has_cover: false })).toBeNull();
   });
 });

@@ -139,12 +139,15 @@ haute possible » (Dolby Atmos inclus quand la piste en a un).
 Le flux OAuth de Tidal exige un `client_id` d'app developer.tidal.com
 (gratuite) — saisi par source dans le formulaire « Ajouter une source »,
 comme Jamendo (#516) ; aucune valeur par défaut n'est embarquée. Enregistrez
-la `redirect_uri` loopback (« http://127.0.0.1:<port>/callback ») sur cette
-app, sinon Tidal renvoie l'erreur 1005 (#512). Autres champs optionnels de
-la source `tidal` (config.toml) : `auth_base`, `token_url` (défaut
+la `redirect_uri` loopback (« http://127.0.0.1:9095/callback ») sur cette
+app, sinon Tidal renvoie l'erreur 1005 (#512). Après la connexion, Tidal
+renvoie le navigateur vers cette adresse : elle n'atteint Auris que si le
+navigateur tourne sur la machine d'Auris. Depuis un autre appareil, utilisez
+« Coller un token » (#540). Autres champs optionnels de la source `tidal`
+(config.toml) : `auth_base`, `token_url` (défaut
 `https://auth.tidal.com/v1/oauth2/token`), `oauth_redirect_host` (défaut
-`127.0.0.1`), `oauth_port` (port fixe préféré du callback) et `oauth_scope`
-(défaut `r_usr w_usr w_sub`).
+`127.0.0.1`), `oauth_port` (port fixe du callback, défaut `9095` ; un port
+occupé est une erreur) et `oauth_scope` (défaut `r_usr w_usr`).
 
 #### Qobuz — parité play.qobuz.com (#510)
 La racine de la source Qobuz dans **Parcourir** reflète le lecteur web :

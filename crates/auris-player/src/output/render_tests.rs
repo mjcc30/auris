@@ -33,7 +33,6 @@ fn render_samples_anneau_vide_ajoute_zero_trame_607() {
         2,
         2,
         &eq,
-        44_100,
         &karaoke,
         1.0,
         false,
@@ -71,7 +70,6 @@ fn render_samples_underrun_partiel_compte_seulement_trames_reelles_607() {
         2,
         2,
         &eq,
-        44_100,
         &karaoke,
         1.0,
         false,
@@ -100,14 +98,15 @@ fn render_samples_ne_bloque_pas_si_eq_verrouille_en_ecriture_604() {
     })
     .unwrap();
 
-    let eq = Arc::new(RwLock::new(EqConfig {
-        enabled: true,
-        bands: vec![EqBandParams {
+    let eq = Arc::new(RwLock::new(EqConfig::for_stream(
+        true,
+        vec![EqBandParams {
             freq_hz: 1000,
             gain_db: 6.0,
         }],
-        version: 1,
-    }));
+        44_100,
+        2,
+    )));
     let karaoke = Arc::new(RwLock::new(KaraokeCfg::default()));
     let mut state = RenderState::new();
     let generation = AtomicU64::new(1);
@@ -125,7 +124,6 @@ fn render_samples_ne_bloque_pas_si_eq_verrouille_en_ecriture_604() {
         2,
         2,
         &eq,
-        44_100,
         &karaoke,
         1.0,
         false,
@@ -155,7 +153,6 @@ fn render_samples_ne_bloque_pas_si_eq_verrouille_en_ecriture_604() {
             2,
             2,
             &eq2,
-            44_100,
             &karaoke2,
             1.0,
             false,
@@ -181,9 +178,7 @@ fn render_samples_ne_bloque_pas_si_eq_verrouille_en_ecriture_604() {
 
     // Once the writer releases the lock with EQ disabled, the next callback adopts it.
     {
-        let mut w = eq.write().unwrap();
-        w.enabled = false;
-        w.version = 2;
+        eq.write().unwrap().set_enabled(false);
     }
     prod.try_push(Chunk {
         generation: 1,
@@ -199,7 +194,6 @@ fn render_samples_ne_bloque_pas_si_eq_verrouille_en_ecriture_604() {
         2,
         2,
         &eq,
-        44_100,
         &karaoke,
         1.0,
         false,
@@ -246,7 +240,6 @@ fn render_samples_ne_bloque_pas_si_karaoke_verrouille_en_ecriture_604() {
         2,
         2,
         &eq,
-        44_100,
         &karaoke,
         1.0,
         false,
@@ -270,7 +263,6 @@ fn render_samples_ne_bloque_pas_si_karaoke_verrouille_en_ecriture_604() {
             2,
             2,
             &eq2,
-            44_100,
             &karaoke2,
             1.0,
             false,
@@ -332,7 +324,6 @@ fn render_samples_survit_aux_verrous_empoisonnes_604() {
         2,
         2,
         &eq,
-        44_100,
         &karaoke,
         1.0,
         false,

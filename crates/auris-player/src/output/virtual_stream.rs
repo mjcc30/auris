@@ -66,7 +66,7 @@ impl AudioOutput {
                             frames_out.fetch_add(frames, Ordering::Relaxed);
                             if forward_pcm && let ChunkData::F32(v) = chunk.data {
                                 render_state.refresh_dsp(&eq, &karaoke);
-                                let (eq_cfg, k_cfg, eq_proc) = render_state.dsp();
+                                let (k_cfg, eq_proc, browser_pool) = render_state.dsp_and_pool();
                                 let gain = compute_gain(
                                     volume.load(Ordering::Relaxed),
                                     max_volume.load(Ordering::Relaxed),
@@ -74,24 +74,18 @@ impl AudioOutput {
                                     vol_mode.load(Ordering::Relaxed),
                                     muted.load(Ordering::Relaxed),
                                 );
-                                let mut pcm = Vec::with_capacity(v.len());
-                                for f in 0..frames as usize {
-                                    for c in 0..src_channels {
-                                        let s = dsp_sample(
-                                            &v,
-                                            f,
-                                            src_channels,
-                                            c,
-                                            k_cfg,
-                                            eq_cfg,
-                                            eq_proc,
-                                            rate,
-                                        );
-                                        pcm.push(s * gain);
+                                let sample_count = frames as usize * src_channels;
+                                browser_pool.send(&browser_tx, sample_count, |dst| {
+                                    let mut idx = 0;
+                                    for f in 0..frames as usize {
+                                        for c in 0..src_channels {
+                                            let s =
+                                                dsp_sample(&v, f, src_channels, c, k_cfg, eq_proc);
+                                            dst[idx] = s * gain;
+                                            idx += 1;
+                                        }
                                     }
-                                }
-                                // non-blocking send(); Err if no client.
-                                let _ = browser_tx.send(BrowserFrame::Pcm(pcm.into()));
+                                });
                             }
                             // ChunkData::I24Dop: consumed without forwarding.
                             sent += frames;
@@ -183,7 +177,7 @@ impl AudioOutput {
                             match chunk.data {
                                 ChunkData::F32(v) => {
                                     render_state.refresh_dsp(&eq, &karaoke);
-                                    let (eq_cfg, k_cfg, eq_proc) = render_state.dsp();
+                                    let (k_cfg, eq_proc) = render_state.dsp();
                                     let gain = compute_gain(
                                         volume.load(Ordering::Relaxed),
                                         max_volume.load(Ordering::Relaxed),
@@ -201,9 +195,7 @@ impl AudioOutput {
                                                 src_channels,
                                                 c,
                                                 k_cfg,
-                                                eq_cfg,
                                                 eq_proc,
-                                                rate,
                                             );
                                             pcm.push(s * gain);
                                         }
@@ -271,11 +263,7 @@ mod tests {
         };
         let frames_out = Arc::new(AtomicU64::new(0));
         let generation = Arc::new(AtomicU64::new(7));
-        let eq = Arc::new(std::sync::RwLock::new(EqConfig {
-            enabled: false,
-            bands: Vec::new(),
-            version: 0,
-        }));
+        let eq = Arc::new(std::sync::RwLock::new(EqConfig::default()));
         out.build_stream(
             &spec,
             cons,
@@ -347,11 +335,7 @@ mod tests {
             Arc::new(AtomicU8::new(0)),
             Arc::new(AtomicU8::new(1)),
             browser_tx,
-            Arc::new(std::sync::RwLock::new(EqConfig {
-                enabled: false,
-                bands: Vec::new(),
-                version: 0,
-            })),
+            Arc::new(std::sync::RwLock::new(EqConfig::default())),
             Arc::new(std::sync::RwLock::new(crate::karaoke::KaraokeCfg::default())),
         )
         .unwrap();

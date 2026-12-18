@@ -1,5 +1,6 @@
 // « Jouer ici » : lecteur WebAudio qui consomme le flux PCM binaire de /ws/audio.
 import { isDemo } from "./demo";
+import { withDevice } from "./device";
 // Trames : texte JSON {"type":"audio_spec"|"audio_mode"|"audio_lag"}, binaire = f32 LE entrelacés.
 
 // Scheduling of the next audio buffer (#321): a jank of the main thread
@@ -48,7 +49,8 @@ export class BrowserAudio {
     if (this.ws || isDemo()) return;
     this.running = true;
     const proto = location.protocol === "https:" ? "wss" : "ws";
-    const ws = new WebSocket(`${proto}://${location.host}/ws/audio`);
+    // the server only streams to the targeted device (#668)
+    const ws = new WebSocket(withDevice(`${proto}://${location.host}/ws/audio`));
     ws.binaryType = "arraybuffer";
     ws.onmessage = (e) => this.onMessage(e);
     ws.onclose = () => {

@@ -463,6 +463,7 @@ impl HttpSource {
                 size: None,
                 format: None,
                 is_audio: true,
+                meta: None,
             }]);
         }
         let body = fetch_text(url).await?;

@@ -1,8 +1,11 @@
 import { useEffect, useState } from "react";
-import { api, fmtTime, type AlarmsInfo, type AudioDevice, type CastDevice, type CastStatus, type PlayerState, type RecordStatus } from "../api";
+import { api, fmtTime, type AlarmsInfo, type AudioDevice, type CastDevice, type CastStatus, type LiveClients, type PlayerState, type RecordStatus } from "../api";
+import { clientId } from "../device";
+import { DeviceList } from "./DeviceList";
 import { Icon } from "../Icon";
 import { t } from "../i18n";
-import { fmtFormat, liveOverride, nextRepeatMode } from "../player";
+import { fmtFormat, liveOverride, nextRepeatMode, trackCover } from "../player";
+import { SmartImg } from "./SmartImg";
 
 /** Label of an output device in the player-bar selector: default star, DoP, Bluetooth (#34). */
 export function deviceOptionLabel(d: AudioDevice): string {
@@ -49,6 +52,13 @@ export function PlayerBar({ state, devices, act, say, alarms, refreshDevices, np
   // Chromecast (CastV2) — #28 : liste des récepteurs dans le menu « Lire sur… »
   const [castOpen, setCastOpen] = useState(initialCastOpen);
   const [cast, setCast] = useState<CastStatus | null>(null);
+  // #668: other devices with Auris open, and the one "Play here" targets
+  const [devOpen, setDevOpen] = useState(false);
+  const [clients, setClients] = useState<LiveClients | null>(null);
+  const loadClients = () => api.liveClients().then(setClients).catch(() => {});
+  useEffect(() => { if (menuOpen) loadClients(); }, [menuOpen]);
+  const me = clientId();
+  const hereActive = state?.output_mode === "browser" && (clients?.target ?? me) === me;
   const cur = state?.current;
   const pos = state?.position_secs ?? 0;
   const dur = state?.duration_secs ?? cur?.duration_secs ?? 0;
@@ -85,17 +95,17 @@ export function PlayerBar({ state, devices, act, say, alarms, refreshDevices, np
     <footer className="player">
       <div className="now">
         {cur ? (<><div className={`cover ${npOpen ? "active" : ""}`} role="button" tabIndex={0} aria-label={npOpen ? t("Fermer le panneau lecture en cours") : t("Pochette / Infos / Paroles de la lecture en cours")} title={npOpen ? t("Fermer le panneau lecture en cours") : t("Pochette / Infos / Paroles de la lecture en cours")} onClick={onToggleNp} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onToggleNp(); } }}>
-{cur.has_cover ? <img src={api.coverUrl(cur.id)} alt="" /> : <Icon name={live ? "radio" : "note"} size={22} />}</div>
+<SmartImg local={trackCover(cur)} icon={live ? "radio" : "note"} size={22} /></div>
           <div className="meta"><div className="title" aria-live="polite">{cur.title}</div><div className="artist">{liveOverride(live, state?.stream_title, cur.artist)}</div></div></>) : <div className="meta"><div className="title">{t("Aucune lecture")}</div></div>}
       </div>
       <div className="center">
         <div className="controls">
-          <button className={`ctl-shuffle${state?.shuffle ? " active" : ""}`} aria-label={t("Aléatoire")} title={t("Aléatoire")} onClick={() => act(() => api.shuffle(!state?.shuffle))}><Icon name="shuffle" size={20} /></button>
+          <button className={`ctl-shuffle${state?.shuffle ? " active" : ""}`} aria-label={t("Aléatoire")} title={t("Aléatoire")} aria-pressed={Boolean(state?.shuffle)} onClick={() => act(() => api.shuffle(!state?.shuffle))}><Icon name="shuffle" size={20} /></button>
           <button aria-label={t("Précédent")} title={t("Précédent")} onClick={() => act(() => api.prev())}><Icon name="prev" size={22} /></button>
           <button className="play" aria-label={playing ? t("Pause") : t("Lecture")} title={playing ? t("Pause") : t("Lecture")} onClick={() => act(() => (playing ? api.pause() : api.resume()))}>{playing ? <Icon name="pause" size={18} /> : <Icon name="play" size={18} />}</button>
           <button aria-label={t("Stop")} title={t("Stop")} onClick={() => act(() => api.stop())}><Icon name="stop" size={18} /></button>
           <button aria-label={t("Suivant")} title={t("Suivant")} onClick={() => act(() => api.next())}><Icon name="next" size={22} /></button>
-          <button className={`ctl-repeat${state?.repeat !== "off" ? " active" : ""}`} aria-label={t("Répéter")} title={t("Répéter")} onClick={() => act(() => api.repeat(nextRepeatMode(state?.repeat ?? "off")))}><Icon name="repeat" size={20} /></button>
+          <button className={`ctl-repeat${state?.repeat && state.repeat !== "off" ? " active" : ""}`} aria-label={t("Répéter")} title={t("Répéter")} aria-pressed={Boolean(state?.repeat && state.repeat !== "off")} data-repeat={state?.repeat ?? "off"} onClick={() => act(() => api.repeat(nextRepeatMode(state?.repeat ?? "off")))}><Icon name={state?.repeat === "one" ? "repeatOne" : "repeat"} size={20} /></button>
         </div>
         <div className="seek">
           {live ? (
@@ -193,10 +203,10 @@ export function PlayerBar({ state, devices, act, say, alarms, refreshDevices, np
             <div className="output-menu">
               <div className="out-title">{t("Lire sur…")}</div>
               <div className="out-grid">
-                <button className={`out-tile ${state?.output_mode === "browser" ? "active" : ""}`}
-                  onClick={() => { act(() => api.setOutput(state?.output_mode === "browser" ? "local" : "browser"), state?.output_mode === "browser" ? t("Sortie : DAC local") : t("Lecture dans ce navigateur")); setMenuOpen(false); }}>
+                <button className={`out-tile ${hereActive ? "active" : ""}`}
+                  onClick={() => { act(() => hereActive ? api.setOutput("local") : api.setOutput("browser", me), hereActive ? t("Sortie : DAC local") : t("Lecture dans ce navigateur")); setMenuOpen(false); }}>
                   <Icon name="speaker" size={30} />
-                  <span>{state?.output_mode === "browser" ? t("Ce navigateur ✓") : t("Jouer ici")}</span>
+                  <span>{hereActive ? t("Ce navigateur ✓") : t("Jouer ici")}</span>
                 </button>
                 <button className="out-tile" onClick={() => { say(t("Regroupement multiroom — prévu en v0.6")); setMenuOpen(false); }}>
                   <Icon name="group" size={30} />
@@ -206,11 +216,19 @@ export function PlayerBar({ state, devices, act, say, alarms, refreshDevices, np
                   <Icon name="cast" size={30} />
                   <span>{state?.output_mode === "cast" ? t("Cast actif ✓") : t("Caster")}</span>
                 </button>
-                <button className="out-tile" onClick={() => { say(t("Contrôler d'autres dispositifs — prévu en v0.6")); setMenuOpen(false); }}>
+                <button className={`out-tile ${devOpen ? "active" : ""}`} onClick={() => { setDevOpen((v) => !v); loadClients(); }}>
                   <Icon name="devices" size={30} />
                   <span>{t("Autres dispositifs")}</span>
                 </button>
               </div>
+              {devOpen && (
+                <DeviceList state={state} clients={clients} me={me}
+                  onPick={(id) => {
+                    const name = clients?.clients.find((c) => c.id === id)?.name ?? "";
+                    act(() => id ? api.setOutput("browser", id) : api.setOutput("local"), id ? t("Lecture sur {name}", { name }) : t("Sortie : DAC local"));
+                    setMenuOpen(false);
+                  }} />
+              )}
               {castOpen && (
                 <CastDeviceList
                   state={state}

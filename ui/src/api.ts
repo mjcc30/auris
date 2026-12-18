@@ -13,7 +13,7 @@ function imgUrl(path: string): string {
   return isDemo() ? `${import.meta.env.BASE_URL ?? "/"}__demo__/cover.png` : path;
 }
 
-export type AudioFormat = { kind: string; sample_rate?: number; bits?: number; channels?: number };
+export type AudioFormat = { kind: string; sample_rate?: number; bits?: number; channels?: number; codec?: string };
 
 export interface Track {
   id: string;
@@ -42,6 +42,8 @@ export interface Track {
   lyrics?: string | null;
   /** Piste détectée comme générée par IA (#122) — absent si non détectée. */
   ai_flag?: boolean | null;
+  /** Page of the track on its streaming service (#714). */
+  external_url?: string | null;
 }
 
 export interface Album {
@@ -307,6 +309,12 @@ export interface PlayerState {
   stream_title: string | null;
 }
 
+/** Devices with an open UI and the "Play here" target (#668). */
+export interface LiveClients {
+  clients: { id: string; name: string }[];
+  target: string | null;
+}
+
 export interface Source {
   id: string;
   name: string;
@@ -364,7 +372,7 @@ export interface SignalPath {
   bits: number | null;
   channels: number | null;
   resampling: boolean;
-  dsd_mode: "dop" | "pcm";
+  dsd_mode: "dop" | "pcm" | "native";
   exclusive: boolean;
   output_backend: string;
   output_mode: "local" | "browser" | "cast";
@@ -880,7 +888,7 @@ export interface PlaybackSettings {
   /** Fondu enchaîné entre pistes en secondes (0 = direct, max 12). */
   crossfade_secs: number;
   resampling: boolean;
-  dsd_mode: "dop" | "pcm";
+  dsd_mode: "dop" | "pcm" | "native";
   /** Minuterie de sommeil en minutes (null = désactivée, one-shot). */
   sleep_timer: number | null;
   /** Heure de réveil "HH:MM" (heure locale, null = désactivé). */
@@ -1337,7 +1345,9 @@ export const api = {
   volume: (volume: number) => req<PlayerState>("/api/player/volume", post({ volume })),
   mute: (muted: boolean) => req<PlayerState>("/api/player/mute", post({ muted })),
   repeat: (mode: PlayerState["repeat"]) => req<PlayerState>("/api/player/repeat", post({ mode })),
-  setOutput: (mode: PlayerState["output_mode"]) => req<PlayerState>("/api/player/output", post({ mode })),
+  /** `client`: the open UI that plays (#668); absent, every browser plays. */
+  setOutput: (mode: PlayerState["output_mode"], client?: string) => req<PlayerState>("/api/player/output", post({ mode, ...(client ? { client } : {}) })),
+  liveClients: () => req<LiveClients>("/api/player/clients"),
   shuffle: (enabled: boolean) => req<PlayerState>("/api/player/shuffle", post({ enabled })),
   queue: () => req<Track[]>("/api/queue"),
   clearQueue: () => req<unknown>("/api/queue/clear", post({})),

@@ -75,6 +75,7 @@ ne sont pas concernés (#589).
 | GET | `/api/browse/cover?uri=...` | pochette d'un dossier : `cover.jpg`/`folder.jpg`/… du dossier, sinon pochette embarquée du 1er fichier audio (404 si aucune) |
 | GET | `/api/usb/devices` | disques amovibles détectés par l'OS (`[{label, path}]`) |
 | GET | `/api/upnp/discover` | serveurs UPnP du LAN |
+| POST | `/api/spotify/resolve` | `{url}` (lien `open.spotify.com/…` ou `spotify:…` : piste, album, playlist, artiste) → `{kind, name, tracks}`, lu sur la page publique sans compte (#582). Une piste présente dans la bibliothèque garde son URI ; les autres reçoivent `spotify:track:<id>`, cherchée sur Qobuz, Tidal puis YouTube au moment de la lecture. Les jouer avec `POST /api/player/play {queue, index}`. 50 pistes au plus pour une playlist, le top 10 d'un artiste |
 
 ## Import / export & playlists
 
@@ -147,7 +148,8 @@ sur le DAC local comme en « Jouer ici », et se met à jour à chaud sans coupu
 
 | Méthode | Route | Description |
 |---|---|---|
-| POST | `/api/player/output` | `{ "mode": "local" \| "browser" \| "cast" }` — « Jouer ici » : le navigateur courant devient la sortie audio ; le mode est **persistant** (`output_mode` dans `config.toml`) |
+| POST | `/api/player/output` | `{ "mode": "local" \| "browser" \| "cast", "client"?: "<id>" }` — « Jouer ici » : le navigateur courant devient la sortie audio ; le mode est **persistant** (`output_mode` dans `config.toml`). Avec `client` (#668), seule cette interface reçoit le flux `/ws/audio` (cible non persistée) |
+| GET | `/api/player/clients` | `{ "clients": [{ "id", "name" }], "target": "<id>" \| null }` — appareils dont l'interface est ouverte (`/ws?client=<id>&name=<nom>`) et cible de « Jouer ici » (#668) |
 | WS | `/ws/audio` | flux binaire : trame texte `audio_spec` (JSON) puis PCM f32 LE entrelacé, post-gain (volume UI actif) |
 
 `PlayerState.output_mode` = `"local"`, `"browser"` ou `"cast"`.
@@ -213,8 +215,9 @@ curl -o track.flac 'localhost:3000/rest/stream.view?f=json&id=<track_id>'
 
 `TCP 0.0.0.0:6600` (config `mpd_port`, `0` = désactivé) — sous-ensemble du protocole
 MPD 0.24 pour clients tiers (Cantata, Mpdroid, MALP, mconnectHD…) : salutation
-`OK MPD 0.24.0`, une commande par ligne, réponse en paires `clé: valeur` terminée
-par `OK` (ou `ACK [code@0] {cmd} msg`). Commandes : `ping`, `close`, `commands`,
+`OK MPD 0.24.0`, une commande par ligne (64 Kio max par ligne, la connexion est fermée au-delà), réponse en paires `clé: valeur` terminée
+par `OK` (ou `ACK [code@0] {cmd} msg`). Lorsque `system.access_token` est configuré,
+chaque connexion TCP doit s'authentifier avec `password <token>` avant toute commande autre que `password` et `close` (`ACK [4@0]` sans authentification, `ACK [3@0]` si mot de passe invalide). Commandes : `password`, `ping`, `close`, `commands`,
 `notcommands`, `tagtypes`, `urlhandlers`, `status`, `currentsong`, `stats`,
 `play [pos]`, `playid`, `pause [0|1]`, `stop`, `next`, `previous`, `seek`, `seekid`,
 `seekcur` (`+5`/`-5` relatifs — Home Assistant / Music Assistant, #110), `setvol`,

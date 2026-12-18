@@ -220,7 +220,7 @@ export function Library({ playTrack, playAll, playUri, openSource, say, searchNo
                 {results.sources.items.map((e) => (
                   <tr key={e.uri} className="link" onClick={() => e.is_audio ? playUri(e.uri, e.name) : openSource(e.uri)}>
                     <td><Icon name={e.is_dir ? "folder" : "note"} size={16} /> {e.name}</td>
-                    <td className="meta">{e.is_dir ? t("Dossier — ouvrir dans Parcourir") : e.format?.kind === "pcm" ? `${e.format.bits} bits / ${Math.round((e.format.sample_rate ?? 0) / 1000)} kHz` : t("Piste")}</td>
+                    <td className="meta">{e.is_dir ? "" : e.format?.kind === "pcm" ? `${e.format.bits} bits / ${Math.round((e.format.sample_rate ?? 0) / 1000)} kHz` : t("Piste")}</td>
                     <td>{archiveItemId(e.uri) && (
                       <button className="icon-btn" title={t("Ouvrir dans archive.org")} onClick={(ev) => { ev.stopPropagation(); window.open(`https://archive.org/details/${archiveItemId(e.uri)}`, "_blank", "noopener"); }}><Icon name="globe" size={16} /></button>
                     )}</td>

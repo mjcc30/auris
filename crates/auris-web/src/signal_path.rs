@@ -65,6 +65,7 @@ async fn get_signal_path(State(s): State<AppState>) -> Json<SignalPath> {
             sample_rate,
             bits,
             channels,
+            ..
         }) => (
             "pcm".to_string(),
             Some(sample_rate),

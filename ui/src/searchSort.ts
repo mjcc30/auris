@@ -1,7 +1,8 @@
 /// Helpers purs de la page Recherche v2 (#477) : compteurs par catégorie,
 /// tri des résultats, filtre de format. Testés dans searchSort.test.ts.
 
-import type { Album, BrowseEntry, Artist, Playlist, RadioEntry, SearchResults, Track } from "./api";
+import type { Album, BrowseEntry, Artist, Playlist, RadioEntry, SearchResults, Source, Track } from "./api";
+import { sourceBadge, sourceIdFromUri } from "./sources";
 
 export type SearchCat = "all" | "tracks" | "albums" | "artists" | "playlists" | "radios" | "sources";
 export type SortKey = "pertinence" | "titre" | "artiste" | "duree";
@@ -108,4 +109,30 @@ export function extFmtOf(name: string): string {
   const ext = m ? m[1].toLowerCase() : "";
   if (ext === "dsf" || ext === "dff") return "dsf-dff";
   return ext;
+}
+
+export interface SourceGroup {
+  id: string;
+  name: string;
+  icon: string;
+  items: BrowseEntry[];
+}
+
+/// Groups external search entries by source id, keeping first-seen source order
+/// and the caller's item order within each group (#767).
+export function groupEntriesBySource(entries: readonly BrowseEntry[], sources: readonly Source[]): SourceGroup[] {
+  const map = new Map<string, SourceGroup>();
+  const groups: SourceGroup[] = [];
+  for (const e of entries) {
+    const badge = sourceBadge(sourceIdFromUri(e.uri), sources);
+    const id = badge?.id ?? "";
+    let g = map.get(id);
+    if (!g) {
+      g = { id, name: badge?.name ?? "", icon: badge?.icon ?? "folder", items: [] };
+      map.set(id, g);
+      groups.push(g);
+    }
+    g.items.push(e);
+  }
+  return groups;
 }

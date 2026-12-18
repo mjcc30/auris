@@ -15,6 +15,6 @@ createRoot(document.getElementById("root")!).render(
 // des réponses /api/* 404 de Pages et polluerait la preview).
 if (import.meta.env.PROD && !isDemo() && "serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js").catch(() => {});
+    navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).catch(() => {});
   });
 }

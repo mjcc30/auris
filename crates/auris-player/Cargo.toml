@@ -4,7 +4,7 @@ version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-description = "Moteur de lecture: decode PCM/DSD (jusqu'au DSD256 via DoP), sortie cpal cross-plateforme"
+description = "Moteur de lecture: decode PCM/DSD (DSD256 en DoP, DSD512 natif ALSA), sortie cpal cross-plateforme"
 
 [dependencies]
 auris-core.workspace = true
@@ -19,6 +19,10 @@ futures-util.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
+
+# native DSD (#756); already in Cargo.lock through cpal
+[target.'cfg(target_os = "linux")'.dependencies]
+alsa = "0.11"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows = { version = "0.62", features = [
