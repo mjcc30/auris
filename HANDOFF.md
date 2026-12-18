@@ -1,5 +1,42 @@
 # HANDOFF.md — recovery after session loss
 
+## 2026-12-17 (v55) — #582 étape 3a : mesurée sur instance release, mutants et check.py restent
+
+- Branche `feat/web/spotify-links-582` mise à jour sur `origin/main` (merge). Cartes projections : le découpage de `manager.rs` faisait disparaître toutes les sources de `auris-sources` (l'extracteur lisait `manager.rs`) ; `extract.py` lit maintenant `manager/mod.rs` (ou `manager.rs` pour une révision plus ancienne) : comparaison vide avec `--definition head`.
+- Mesures (release isolée, Windows, sortie navigateur, source YouTube de qualité 140 car l'auto donne l'Opus/WebM, voir plus bas) : `spotify:track:4cOdK2wGLETKBW3PvgPWqT` 1re lecture 4,5 s avant le son (realtime_ratio 1,000, 0 trou), lectures suivantes 3,1 à 3,3 s (lecture directe de la vidéo : 3,9 à 4,1 s) ; `POST /api/spotify/resolve` de la playlist Today's Top Hits : 50 pistes en 0,5 s.
+- Constats hors de cette branche (non corrigés) : (1) le sélecteur YouTube `auto` (`bestaudio/best`) choisit le format 251 WebM/Opus : symphonia l'ouvre mais décode 0 trame (« EOF decode apres 0 trames »), silence total, même pour `src://yt/video/<id>` ; (2) au passage à la piste suivante, la 2e ouverture d'une vidéo YouTube juste après le préchargement échoue parfois avec « ffprobe a échoué sur ce flux », avec ou sans Spotify ; le silence entre deux pistes distantes va de 3,8 à 11 s (préchargement déclenché 1 s avant la fin du décodage, ouverture yt-dlp d'environ 3 s, faite deux fois).
+- Restent : `cargo mutants --in-diff`, `python tools/check.py`, la PR. Tâche bloquée : le disque C: est tombé à 250 Mo libres pendant la session (processus étranger, pas le target de cette tâche), aucun autre build n'a été lancé.
+
+## 2026-12-17 (v54) — focus Internet Archive : #754, #753, #671, #664 mergées ; #582 archive.org, #665 et #755 confiés
+
+- **Mergées** :
+  - #746 (#745) : labels `projections` et `screenshot` posés automatiquement par `.github/workflows/pr-labels.yml`, d'après les branches `pr-screenshots` et `projections-snapshots:pull`.
+  - #751 : clé publique minisign des nightlies dans `crates/auris-updater/src/verify.rs`, sur une seule ligne avec `#[rustfmt::skip]` car `nightly.yml` l'extrait avec un `sed` d'une ligne. Les secrets `MINISIGN_SECRET_KEY` et `MINISIGN_PASSWORD` sont dans l'environnement GitHub `release`.
+  - #758 (#754) : un flux DoP annonce le débit DSD (porteuse × 16) et non la porteuse ; l'UI affiche `DSD128`, plus `DSD512`.
+  - #760 (#753) : `crates/auris-player/src/dsd_pcm.rs` convertit le DSD en PCM 88,2 kHz, utilisé quand `dsd_mode = pcm` ou en sortie navigateur. Cause du grésillement : la sortie navigateur jetait les trames DoP (0 échantillon reçu en 10 s).
+  - #762 (#761, expedite) : le test d'annulation OAuth vérifie l'abandon par un témoin de drop au lieu de réserver à nouveau le port. Ce test faisait échouer la couverture au hasard.
+  - #763 (#671) : bouton Retour (icône seule) dans Parcourir, qui revient à la recherche avec son état (`ui/src/useNavHistory.ts`, `ui/src/searchResume.ts`).
+  - #764 (#664) : chaque fichier archive.org porte titre, artiste, album, piste, durée, année et lien. Ses propres tags d'abord, sinon le nom du fichier, son dossier et le créateur de l'item (`archive/meta.rs`). `EntryMeta.year` a été ajouté ; un fichier en lecture affiche la pochette de son item.
+- **#582, archive.org comme source de correspondance** : une autre session Claude Code a pris #582. Mon travail est poussé sans PR sur `feat/sources/archive-match-582` :
+  - archive.org est cherché après Qobuz et Tidal, avant YouTube ;
+  - la requête est `creator:"<artiste>" AND "<titre>"` ;
+  - on parcourt les fichiers des 3 premiers items ;
+  - une version live nommée seulement dans l'album est refusée ;
+  - test réseau : `cargo test -p auris-sources --lib live_archive -- --include-ignored`.
+  - Le `cargo test --workspace` de `check.py` y a échoué à la compilation ; cause non vérifiée.
+- **Confié à Timon** (orchestrateur, mission `22b42efb`) : #665, branche `feat/ui/archive-item-actions-665` (boutons archive.org et télécharger l'album, PR UI), et #755, branche `feat/sources/archive-filters-755` (filtres de recherche avancée). Les deux branches sont créées depuis `origin/main`.
+- **#756 bloquée** (DSD512 natif sur Fosi ZD3) :
+  - DoP s'arrête à DSD256 ; le DSD512 demande le format ALSA natif `DSD_U32_BE` (crate `alsa` déjà dans Cargo.lock).
+  - Il faut d'abord la sortie de `cat /proc/asound/card*/stream0` sur le Pi de mjcc30.
+- **Timon CLI** : absent du `PATH` ; il est dans `%LOCALAPPDATA%\Programs\Timon\cli\timon`. Écrire à l'orchestrateur avec `timon send <mission> --input-file <fichier>`. `timon task list --project auris` renvoie du JSON.
+- **Pièges** :
+  - `tokenize` (auris-core) supprime les mots d'une lettre et les mots vides : ne pas s'en servir pour construire une phrase de recherche (« All I Want » devenait « all want », zéro résultat).
+  - La recherche plein texte d'archive.org remonte des playlists et des émissions qui citent le titre : restreindre au champ `creator:`.
+  - `cargo fmt` coupe une longue constante chaîne en deux lignes : mettre `#[rustfmt::skip]` quand un script lit la ligne.
+- **Idées non traitées** (proposées, sans réponse) :
+  - labels `needs-ui-approval`, `mutants`, `integrated` et de zone ;
+  - labels `map/api`, `map/crates`, `map/sources`, `map/ci` selon les cartes projections changées.
+
 ## 2026-12-17 (v53) — #600 les JSON corrompus ne sont plus écrasés
 
 - Cause mesurée (release isolée, Windows) : un `radios.json`, `podcasts.json`, `multiroom.json` ou `downloads.json` invalide était lu comme une liste vide puis réécrit (`downloads.json` dès le démarrage), sans aucun log.
