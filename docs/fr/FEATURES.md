@@ -36,7 +36,7 @@ kanban avec critères d'acceptation (voir [USER_STORIES.md](USER_STORIES.md)).
 
 - [x] DSD64/128/256 : lecture DSF/DFF → DoP 24 bits vers le DAC (jusqu'au DSD256) (#6)
 - [x] Conversion DSD → PCM (DSD64 à DSD512 → 88,2 kHz, passe-bas à 28 kHz) pour `dsd_mode = pcm` et pour les sorties qui ne portent pas le DoP (navigateur, Cast) (#753)
-- [ ] DSD natif sous Linux (ALSA `DSD_U32_BE`, sans DoP) jusqu'au DSD512 (#756) — **pas encore disponible** : le réordonnancement DSF/DFF → `DSD_U32_BE` est implémenté et testé unitairement (`auris-player::dsd_native`), mais aucune sortie ne l'utilise. Le DSD sort toujours en DoP, limité au DSD256 ; le DSD512 n'est lisible qu'en PCM (`dsd_mode = pcm`)
+- [x] DSD natif jusqu'au DSD512 (`dsd_mode = native`, Linux) : `DSD_U32_BE` / `DSD_U32_LE` bruts sur la carte ALSA `hw:`, sans DoP ni rééchantillonnage ; repli explicite en DoP (≤ DSD256) puis en PCM, avec la raison affichée (#756)
 - [x] Gapless + crossfade réglable entre pistes (#37)
 - [x] Position/durée fiables, seek précis (coarse + seek instantané repli ffmpeg #54)
 - [x] Badge qualité (PCM xx bit/xx kHz, DSDxx) dans l'UI + bannière DoP (#59)
@@ -51,7 +51,7 @@ kanban avec critères d'acceptation (voir [USER_STORIES.md](USER_STORIES.md)).
 ## Should have — v0.5.0 (Réglages façon Nova)
 
 - [x] Modèle `Settings` persisté dans `config.toml` (`[settings]`) + `GET/PUT /api/settings` (validation, 400 si invalide)
-- [x] Réglages lecture appliqués à chaud au moteur : courbe de volume (log/linéaire), volume max (borne le volume courant), mode de volume logiciel / désactivé (bit-perfect, gain 1.0), gapless, resampling off, mode DSD (DoP/PCM)
+- [x] Réglages lecture appliqués à chaud au moteur : courbe de volume (log/linéaire), volume max (borne le volume courant), mode de volume logiciel / désactivé (bit-perfect, gain 1.0), gapless, resampling off, mode DSD (DoP/PCM/natif)
 - [x] Apparence : thème sombre / clair / système, couleur d'accent `#RRGGBB` personnalisable, image de fond optionnelle
 - [x] Système : nom de l'appareil, fuseau horaire, usage stockage (`/api/system/storage`), logs (`/api/system/logs`, 400 dernières lignes), reset usine confirmé (`{"confirm":"RESET"}`), redémarrer/éteindre via `power_control` (actif par défaut #534, 403 si `false` explicite)
 - [x] Page Réglages façon Nova : recherche de réglage + sections (Lecture, Apparence, Système, Réseau, Sources)

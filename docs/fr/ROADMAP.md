@@ -246,14 +246,8 @@ seeker.*
   attente (PAT write_repository, unprotect `main` sur le miroir).
 - **#219 / #220** gouvernance + stratégie de licence — bloqués sur des
   décisions de financement.
-- **DSD natif sous Linux, jusqu'au DSD512** (#756, en cours) : ALSA `DSD_U32_BE`
-  sans DoP ; le DoP reste jusqu'au DSD256 et le PCM sert de repli. Fait : le
-  réordonnancement (`auris-player::dsd_native`, testé unitairement). Manque : la
-  sortie ALSA, le réglage `dsd_mode` et la chaîne de repli. Sortie : DSD512 lu
-  bit-perfect sur un Raspberry Pi avec un DAC capable de DSD (test Fosi ZD3 à
-  faire ; il faut le relevé `stream0` ALSA de ce Pi). D'ici là, le critère n'est pas atteint.
-- Idées conservées de l'ancienne liste « Au-delà » : DSD natif sous Windows (ASIO),
-  redémarrage auto après update, plugins UI bac à sable, EQ via plugin.
+- Idées conservées de l'ancienne liste « Au-delà » : DSD natif en ASIO Windows
+  (ALSA fait, #756), redémarrage auto après update, plugins UI bac à sable, EQ via plugin.
 
 Politique de versionnage après v1.0.0 : une release mineure ship quand son
 critère de sortie est atteint (pas de pression de date) ; les correctifs de

@@ -5,7 +5,9 @@ pub mod automix;
 pub mod camilla;
 pub mod decoder;
 pub mod dsd;
-pub mod dsd_native;
+// only the Linux ALSA output uses it (#756)
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+mod dsd_native;
 pub mod dsd_pcm;
 mod dsp;
 pub mod engine;
