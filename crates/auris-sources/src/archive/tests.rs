@@ -85,7 +85,7 @@ fn archive_id_depuis_url_ou_identifier() {
 fn build_queries_multi_strategies() {
     // exact phrase first, then all terms, then any term
     assert_eq!(
-        build_queries("kind of blue"),
+        build_queries("kind of blue", ""),
         vec![
             "\"kind of blue\" AND mediatype:audio".to_string(),
             "kind AND of AND blue AND mediatype:audio".to_string(),
@@ -94,17 +94,17 @@ fn build_queries_multi_strategies() {
     );
     // single term: just the phrase
     assert_eq!(
-        build_queries("metallica"),
+        build_queries("metallica", ""),
         vec!["\"metallica\" AND mediatype:audio".to_string()]
     );
     // advanced syntax passed through as-is (#150: format:flac)
     assert_eq!(
-        build_queries("metallica format:flac"),
+        build_queries("metallica format:flac", ""),
         vec!["metallica format:flac AND mediatype:audio".to_string()]
     );
     // mediatype already pinned: not duplicated
     assert_eq!(
-        build_queries("format:dsf mediatype:audio"),
+        build_queries("format:dsf mediatype:audio", ""),
         vec!["format:dsf mediatype:audio".to_string()]
     );
 }
@@ -377,4 +377,30 @@ fn stat_file_renvoie_les_tags_769() {
         None => unsafe { std::env::remove_var("AURIS_DATA_DIR") },
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn item_dir_shows_year_and_specific_collection() {
+    let doc = json!({"identifier": "x", "title": "Live", "creator": "Band",
+        "year": "1984", "collection": ["audio", "etree"]});
+    assert_eq!(
+        item_dir("arc", &doc).unwrap().name,
+        "Live — Band (1984 · etree)"
+    );
+    let generic = json!({"identifier": "x", "title": "Live", "collection": "opensource_audio"});
+    assert_eq!(item_dir("arc", &generic).unwrap().name, "Live");
+}
+
+#[test]
+fn build_queries_appends_filters_to_every_strategy() {
+    let qs = build_queries("kind of blue", " AND year:[1959 TO 1959]");
+    assert_eq!(qs.len(), 3);
+    assert!(
+        qs.iter()
+            .all(|q| q.contains(" AND mediatype:audio AND year:[1959 TO 1959]"))
+    );
+    assert_eq!(
+        build_queries("format:flac mediatype:audio", " AND collection:etree"),
+        ["format:flac mediatype:audio AND collection:etree"]
+    );
 }

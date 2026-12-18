@@ -1191,7 +1191,22 @@ async fn get_search(
     // External sources group (Qobuz #25): search delegated to the backends
     // that support it (the others return an empty list). #186: filtered
     // by source if `source=` is present.
-    let src_items = sources_group_filtered(s.sources.search_sources(&query).await, source);
+    // archive.org filters (#755): validated by the source, ignored by the others.
+    let filters: Vec<(String, String)> = [
+        "collection",
+        "year_from",
+        "year_to",
+        "creator",
+        "format",
+        "sort",
+    ]
+    .iter()
+    .filter_map(|k| q.get(*k).map(|v| (k.to_string(), v.clone())))
+    .collect();
+    let src_items = sources_group_filtered(
+        s.sources.search_sources_filtered(&query, &filters).await,
+        source,
+    );
     let total = src_items.len();
     res.sources = SearchGroup {
         total,
