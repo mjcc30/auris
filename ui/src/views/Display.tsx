@@ -10,6 +10,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 export function DisplayView({ state, act, onExit }: { state: PlayerState | null; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; onExit: () => void }) {
   const [now, setNow] = useState(new Date());
   const [cursorOn, setCursorOn] = useState(true);
+  const [moreOpen, setMoreOpen] = useState(false);
   const hideTimer = useRef<number | null>(null);
   const poke = useCallback(() => {
     setCursorOn(true);
@@ -38,6 +39,28 @@ export function DisplayView({ state, act, onExit }: { state: PlayerState | null;
           <div className="display-veil" aria-hidden="true" />
         </>
       )}
+      {/* #787: corner buttons, always on screen (no Escape key on a tablet) */}
+      <div className="display-top">
+        <button className="display-more" title={t("Options")} aria-label={t("Options")} aria-expanded={moreOpen} onClick={() => setMoreOpen((v) => !v)}><Icon name="dots" size={22} /></button>
+        <button className="display-close" title={t("Quitter le mode affichage (Échap)")} aria-label={t("Quitter le mode affichage (Échap)")} onClick={onExit}><Icon name="close" size={22} /></button>
+      </div>
+      {moreOpen && (
+        <>
+          <div className="menu-overlay" onClick={() => setMoreOpen(false)} />
+          <div className="more-menu">
+            <button className="more-item" onClick={() => act(() => api.mute(!state?.muted))}>
+              <Icon name="speaker" size={18} /> {state?.muted ? t("Réactiver le son") : t("Couper le son")}
+            </button>
+            <div className="more-sep" />
+            <div className="more-label">{t("Volume")}</div>
+            <div className="display-vol-row">
+              <button className="icon-btn" title={t("Volume -")} aria-label={t("Volume -")} onClick={() => act(() => api.volume(Math.max(0, vol - 5)))}><Icon name="minus" size={20} /></button>
+              <span className="display-vol">{vol}%</span>
+              <button className="icon-btn" title={t("Volume +")} aria-label={t("Volume +")} onClick={() => act(() => api.volume(Math.min(100, vol + 5)))}><Icon name="plus" size={20} /></button>
+            </div>
+          </div>
+        </>
+      )}
       <div className="display-cover">
         <SmartImg local={cover} icon={live ? "radio" : "note"} size={160} />
       </div>
@@ -60,18 +83,11 @@ export function DisplayView({ state, act, onExit }: { state: PlayerState | null;
           )
         )}
         <div className="display-controls">
-          <button title={t("Précédent")} onClick={() => act(() => api.prev())}><Icon name="prev" size={36} /></button>
+          <button title={t("Précédent")} onClick={() => act(() => api.prev())}><Icon name="prev" size={28} /></button>
           <button className="big" title={playing ? t("Pause") : t("Lecture")} onClick={() => act(() => (playing ? api.pause() : api.resume()))}>
-            {playing ? <Icon name="pause" size={44} /> : <Icon name="play" size={44} />}
+            {playing ? <Icon name="pause" size={34} /> : <Icon name="play" size={34} />}
           </button>
-          <button title={t("Suivant")} onClick={() => act(() => api.next())}><Icon name="next" size={36} /></button>
-          <button title={state?.muted ? t("Réactiver le son") : t("Couper le son")} onClick={() => act(() => api.mute(!state?.muted))}>
-            <Icon name="speaker" size={30} />
-          </button>
-          <button title={t("Volume -")} onClick={() => act(() => api.volume(Math.max(0, vol - 5)))}><Icon name="minus" size={28} /></button>
-          <span className="display-vol">{vol}%</span>
-          <button title={t("Volume +")} onClick={() => act(() => api.volume(Math.min(100, vol + 5)))}><Icon name="plus" size={28} /></button>
-          <button title={t("Quitter le mode affichage (Échap)")} onClick={onExit}><Icon name="close" size={30} /></button>
+          <button title={t("Suivant")} onClick={() => act(() => api.next())}><Icon name="next" size={28} /></button>
         </div>
       </div>
     </div>
