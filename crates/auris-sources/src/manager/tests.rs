@@ -1,0 +1,173 @@
+//! Tests of the sources manager.
+
+use super::*;
+
+fn mgr_with(names: &[&str]) -> SourcesManager {
+    let sources: Vec<Source> = names
+        .iter()
+        .map(|n| {
+            let mut s = Source::new_local(n, "/tmp");
+            s.id = n.to_string();
+            s
+        })
+        .collect();
+    SourcesManager::new(sources).unwrap()
+}
+
+#[test]
+fn move_source_reordonne() {
+    let m = mgr_with(&["a", "b", "c"]);
+    m.move_source("c", -1).unwrap();
+    let ids: Vec<String> = m.list().iter().map(|s| s.id.clone()).collect();
+    assert_eq!(ids, vec!["a", "c", "b"]);
+    m.move_source("a", -1).unwrap(); // already at the top: no-op
+    let ids: Vec<String> = m.list().iter().map(|s| s.id.clone()).collect();
+    assert_eq!(ids, vec!["a", "c", "b"]);
+    m.move_source("a", 1).unwrap();
+    let ids: Vec<String> = m.list().iter().map(|s| s.id.clone()).collect();
+    assert_eq!(ids, vec!["c", "a", "b"]);
+    m.move_source("b", 1).unwrap(); // already at the bottom: no-op
+    let ids: Vec<String> = m.list().iter().map(|s| s.id.clone()).collect();
+    assert_eq!(ids, vec!["c", "a", "b"]);
+    assert!(m.move_source("zzz", 1).is_err());
+}
+
+#[test]
+fn move_source_to_reordonne_464() {
+    let m = mgr_with(&["a", "b", "c"]);
+    // drag & drop (#464): "c" dropped at position 0
+    m.move_source_to("c", 0).unwrap();
+    let ids: Vec<String> = m.list().iter().map(|s| s.id.clone()).collect();
+    assert_eq!(ids, vec!["c", "a", "b"]);
+    m.move_source_to("c", 2).unwrap();
+    let ids: Vec<String> = m.list().iter().map(|s| s.id.clone()).collect();
+    assert_eq!(ids, vec!["a", "b", "c"]);
+    m.move_source_to("a", 99).unwrap(); // clamped at the end
+    let ids: Vec<String> = m.list().iter().map(|s| s.id.clone()).collect();
+    assert_eq!(ids, vec!["b", "c", "a"]);
+    assert!(m.move_source_to("zzz", 0).is_err());
+}
+
+#[tokio::test]
+async fn probe_source_inconnue_ou_desactivee() {
+    let m = mgr_with(&["a"]);
+    let h = m.probe("inconnue").await;
+    assert!(!h.ok);
+    assert_eq!(h.detail, "source inconnue");
+    m.set_enabled("a", false).unwrap();
+    let h = m.probe("a").await;
+    assert!(!h.ok);
+    assert_eq!(h.detail, "source désactivée");
+    assert!(h.latency_ms.is_none());
+}
+
+#[tokio::test]
+async fn browse_cache_remote_hit_then_invalidated_on_remove() {
+    let mut s = Source::new_local("dz", "/tmp");
+    s.id = "dz".into();
+    s.kind = SourceKind::Deezer;
+    let m = SourcesManager::new(vec![s]).unwrap();
+    let uri = "src://dz";
+    let entry = BrowseEntry {
+        name: "x".into(),
+        uri: "src://dz/track/1".into(),
+        is_dir: false,
+        size: None,
+        format: None,
+        is_audio: true,
+        meta: None,
+    };
+    // seed the cache: browse must return it without any network call
+    m.browse_cache.lock().unwrap().insert(
+        uri.to_string(),
+        (std::time::Instant::now(), vec![entry.clone()]),
+    );
+    let got = m.browse(uri).await.unwrap();
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].name, "x");
+    // removing the source drops its cached listings
+    m.remove("dz").unwrap();
+    assert!(m.browse_cache.lock().unwrap().get(uri).is_none());
+}
+
+#[tokio::test]
+async fn browse_cache_ignores_local_sources() {
+    let m = mgr_with(&["a"]);
+    let _ = m.browse("src://a").await.unwrap();
+    assert!(m.browse_cache.lock().unwrap().is_empty());
+}
+
+#[test]
+fn archive_preroll_requires_an_enabled_disk_cache() {
+    let source = Source {
+        id: "archive".into(),
+        name: "Internet Archive".into(),
+        kind: SourceKind::Archive,
+        enabled: true,
+    };
+    let root = std::env::temp_dir().join(format!("auris-source-cache-{}", uuid::Uuid::new_v4()));
+    let sources = SourcesManager::with_data_dir(vec![source], Some(root)).unwrap();
+
+    assert!(sources.should_preroll("src://archive/file/item/track.mp3"));
+    assert!(!sources.should_preroll("https://archive.org/download/item/track.mp3"));
+    sources.set_stream_cache_enabled(false);
+    assert!(!sources.should_preroll("src://archive/file/item/track.mp3"));
+}
+
+#[test]
+fn stream_cache_settings_info_and_clear_go_through_the_disk_cache() {
+    let root = std::env::temp_dir().join(format!("auris-source-cache-{}", uuid::Uuid::new_v4()));
+    let sources = SourcesManager::with_data_dir(vec![], Some(root.clone())).unwrap();
+    assert!(sources.stream_cache_enabled());
+    sources.set_stream_cache_enabled(false);
+    assert!(!sources.stream_cache_enabled());
+    sources.set_stream_cache_enabled(true);
+
+    let cache_dir = root.join("cache").join("streams");
+    std::fs::create_dir_all(&cache_dir).unwrap();
+    std::fs::write(cache_dir.join("a.audio"), [0u8; 3]).unwrap();
+    std::fs::write(cache_dir.join("b.audio"), [0u8; 4]).unwrap();
+    std::fs::write(cache_dir.join("a.complete"), "3").unwrap();
+    assert_eq!(
+        sources.stream_cache_info().unwrap(),
+        (7, 2, 2 * 1024 * 1024 * 1024)
+    );
+
+    sources.clear_stream_cache().unwrap();
+    assert_eq!(
+        sources.stream_cache_info().unwrap(),
+        (0, 0, 2 * 1024 * 1024 * 1024)
+    );
+    assert!(!cache_dir.join("a.complete").exists());
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn block_on_drives_a_future_that_wakes_itself() {
+    struct YieldOnce(bool);
+    impl std::future::Future for YieldOnce {
+        type Output = u8;
+        fn poll(
+            mut self: std::pin::Pin<&mut Self>,
+            cx: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<u8> {
+            if self.0 {
+                return std::task::Poll::Ready(42);
+            }
+            self.0 = true;
+            cx.waker().wake_by_ref();
+            std::task::Poll::Pending
+        }
+    }
+    assert_eq!(block_on(YieldOnce(false)), 42);
+}
+
+#[test]
+fn stream_cache_is_disabled_without_a_data_dir() {
+    let sources = SourcesManager::new(vec![]).unwrap();
+    assert!(!sources.stream_cache_enabled());
+    assert_eq!(
+        sources.stream_cache_info().unwrap(),
+        (0, 0, 2 * 1024 * 1024 * 1024)
+    );
+}

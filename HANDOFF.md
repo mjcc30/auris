@@ -1,5 +1,17 @@
 # HANDOFF.md — recovery after session loss
 
+## 2026-12-18 (v58) — #580 Qobuz : test d'intégration mock, login user/password, badge format
+
+- **Test d'intégration** : `crates/auris-sources/tests/qobuz_mock.rs` joue une piste en mode token sans app_secret contre un mock (page login → `bundle.js` → `getFileUrl` signé, refusé en 400 si `request_sig` est faux → flux). Un témoin négatif (mauvaise clé) prouve que le mock vérifie la signature.
+- **Login user/password, mesuré le 2026-12-18 avec de faux identifiants** : l'app id 798273057 est accepté (un app id bidon donne 400 « Invalid or missing app_id »), mais `user/login` répond le même 401 « User authentication is required » avec ou sans identifiants, quel que soit le format (JSON, query, form, mot de passe md5) et l'app id (798273057, 377257687, 724307056, 950096963). Même 401 sur `track/get` et `album/search` sans token. Le lecteur web ne se connecte plus par mot de passe (redirection `signin/oauth`, `user/login` seulement avec un token et `extra=partner`). On ne peut donc pas savoir sans vrai compte si le login par mot de passe marche encore : le message d'erreur renvoie maintenant vers la connexion par token (#289). Essai avec un vrai compte à faire par mjcc30.
+- **Badge « PCM 0.0K »** : reproduit sur un binaire d'avant #726 (44.1 kHz lu comme 44 Hz → `pcm · 0.0k`), déjà corrigé par `rate_hz` (#726). Restait un album sans `maximum_*` qui affichait un 16/44,1 inventé : plus de format, donc pas de badge ; la lecture garde le format de `track/get` (`stat`, #714).
+- **Reste pour fermer #580** : lecture sur le Pi (mjcc30).
+
+## 2026-12-18 (v57) — CI mutants : SIGSEGV rustc sur /mnt/d (WSL2 DrvFs)
+
+- **Cause mesurée** : #774 a déplacé `TMPDIR` et `CARGO_TARGET_DIR` des legs `mutants.yml` sur `/mnt/d/projects/auris/mutants-tmp` (9p/DrvFs). Sous WSL2, charger des proc-macros `.so` (`libserde_derive`, `libyoke_derive`) depuis DrvFs provoque un `SIGSEGV` déterministe de `rustc` (bloque #777, #778, #780).
+- **Correctif** : `mutants.yml` et `tools/selfhosted-runner-setup.sh` gardent `TMPDIR` et `CARGO_TARGET_DIR` sur ext4 natif WSL (`$HOME/auris-mutants-tmp/run-...`), avec le nettoyage immédiat `if: always()` conservé ; les checkouts runners restent sous `/mnt/d/projects/auris/runners`. Reproduit et validé sur `auris-pc` (`cargo mutants -p auris-updater` : 2/2 caught en 15 s).
+
 ## 2026-12-17 (v56) — règle builds/runners dans `D:\projects\auris` + nettoyage obligatoire
 
 - **Règle obligatoire (disque C: à 95 %)** : tout build (`CARGO_TARGET_DIR`), worktree temporaire, `auris-verify` et runner auto-hébergé (Timon, Claude Code, Antigravity, Codex, WSL `auris-pc`) doit s'exécuter dans un sous-dossier dédié sous `D:\projects\auris` (`/mnt/d/projects/auris`) et être **supprimé immédiatement après coup** (jamais sur `C:`, jamais dans le dépôt, jamais un `CARGO_TARGET_DIR` partagé entre worktrees).
@@ -12,6 +24,13 @@
 - Correctif : `install::exe_path()` lit le chemin une seule fois, à `Updater::new` ; installation, redémarrage et nettoyage l'utilisent, et un `.old` n'est jamais une cible. Test Linux seulement (il relance le binaire de test copié en `auris`).
 - Débloquer une installation : redémarrer le service (`systemctl restart auris`, `--user` en install utilisateur), le fichier `auris` sur disque est déjà le nouveau. Venant d'une version sans le correctif, ce redémarrage est à faire à la main après la première mise à jour.
 - Non mesuré : Windows, deux mises à jour sans redémarrage (`auris.old` verrouillé par le processus ; comportement inchangé par ce correctif).
+
+## 2026-12-17 (v57) — #582 étape 3a : mesurée sur instance release, mutants et check.py restent
+
+- Branche `feat/web/spotify-links-582` mise à jour sur `origin/main` (merge). Cartes projections : le découpage de `manager.rs` faisait disparaître toutes les sources de `auris-sources` (l'extracteur lisait `manager.rs`) ; `extract.py` lit maintenant `manager/mod.rs` (ou `manager.rs` pour une révision plus ancienne) : comparaison vide avec `--definition head`.
+- Mesures (release isolée, Windows, sortie navigateur, source YouTube de qualité 140 car l'auto donne l'Opus/WebM, voir plus bas) : `spotify:track:4cOdK2wGLETKBW3PvgPWqT` 1re lecture 4,5 s avant le son (realtime_ratio 1,000, 0 trou), lectures suivantes 3,1 à 3,3 s (lecture directe de la vidéo : 3,9 à 4,1 s) ; `POST /api/spotify/resolve` de la playlist Today's Top Hits : 50 pistes en 0,5 s.
+- Constats hors de cette branche (non corrigés) : (1) le sélecteur YouTube `auto` (`bestaudio/best`) choisit le format 251 WebM/Opus : symphonia l'ouvre mais décode 0 trame (« EOF decode apres 0 trames »), silence total, même pour `src://yt/video/<id>` ; (2) au passage à la piste suivante, la 2e ouverture d'une vidéo YouTube juste après le préchargement échoue parfois avec « ffprobe a échoué sur ce flux », avec ou sans Spotify ; le silence entre deux pistes distantes va de 3,8 à 11 s (préchargement déclenché 1 s avant la fin du décodage, ouverture yt-dlp d'environ 3 s, faite deux fois).
+- Restent : `cargo mutants --in-diff`, `python tools/check.py`, la PR. Tâche bloquée : le disque C: est tombé à 250 Mo libres pendant la session (processus étranger, pas le target de cette tâche), aucun autre build n'a été lancé.
 
 ## 2026-12-17 (v54) — focus Internet Archive : #754, #753, #671, #664 mergées ; #582 archive.org, #665 et #755 confiés
 

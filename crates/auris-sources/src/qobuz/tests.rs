@@ -66,6 +66,14 @@ fn parse_album_tracks() {
 }
 
 #[test]
+fn album_without_format_fields_shows_no_guessed_format_580() {
+    // Was a made-up 16/44.1 badge: no format is better than a wrong one.
+    let album = json!({"id": 9, "title": "Bare",
+        "tracks": {"items": [{"id": 1, "title": "A"}]}});
+    assert_eq!(album_tracks("q1", &album)[0].format, None);
+}
+
+#[test]
 fn rate_hz_reads_khz_and_hz_714() {
     assert_eq!(rate_hz(96.0), 96000);
     assert_eq!(rate_hz(44.1), 44100);

@@ -58,6 +58,7 @@ pub mod socketio;
 pub mod source_health;
 mod source_routes;
 pub mod spotify;
+mod spotify_links;
 mod state;
 pub mod subsonic;
 mod util;
@@ -565,6 +566,8 @@ pub fn router(state: AppState) -> Router {
         .merge(signal_path::router())
         // CamillaDSP bridge (status + profile) — #82
         .merge(camilla::router())
+        // Spotify links played from the other sources — #582
+        .merge(spotify_links::router())
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             auth::require_auth,

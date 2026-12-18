@@ -26,6 +26,21 @@ fn file_url_sig(app_secret: &str, format_id: u32, track_id: &str, ts: u64) -> St
     ));
     h.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
+
+/// Error of a refused `user/login`. Qobuz answers the same 401 with good,
+/// bad or no credentials (#580: measured with fake ones only, and the web
+/// player itself no longer sends a password), so point to the token mode.
+fn login_refused(status: reqwest::StatusCode, body: &Value) -> AurisError {
+    let message = body.get("message").and_then(|m| m.as_str()).unwrap_or("");
+    let hint = if status == reqwest::StatusCode::UNAUTHORIZED {
+        " — si l'identifiant et le mot de passe sont bons, utilisez la connexion par token (bouton Connecter, #289)"
+    } else {
+        ""
+    };
+    AurisError::other(format!(
+        "qobuz login refusé (HTTP {status}): {message}{hint}"
+    ))
+}
 /// Qobuz HTTP client (blocking, like the other network sources).
 #[derive(Clone)]
 pub(super) struct QobuzClient {
@@ -124,10 +139,7 @@ impl QobuzClient {
             .json()
             .map_err(|e| AurisError::other(format!("qobuz login (json): {e}")))?;
         if !status.is_success() {
-            return Err(AurisError::other(format!(
-                "qobuz login refusé (HTTP {status}): {}",
-                body.get("message").and_then(|m| m.as_str()).unwrap_or("")
-            )));
+            return Err(login_refused(status, &body));
         }
         let token = get_str(&body, "user_auth_token")
             .ok_or_else(|| AurisError::other("qobuz login: user_auth_token absent"))?;
@@ -353,6 +365,18 @@ mod tests {
         let client = QobuzClient::with_token("http://localhost", "1", "xx", "", "hires");
         let (signer, key) = client.signer().unwrap();
         assert_eq!((signer.app_id.as_str(), key.as_str()), ("1", "xx"));
+    }
+
+    #[test]
+    fn login_401_points_to_the_token_connection_580() {
+        // What Qobuz answered on 2026-12-18 to any user/login, with or
+        // without credentials, for every web player app id.
+        let body = serde_json::json!({"code": 401, "message": "User authentication is required."});
+        let err = login_refused(reqwest::StatusCode::UNAUTHORIZED, &body).to_string();
+        assert!(err.contains("User authentication is required."), "{err}");
+        assert!(err.contains("#289"), "{err}");
+        let err = login_refused(reqwest::StatusCode::BAD_REQUEST, &body).to_string();
+        assert!(!err.contains("#289"), "{err}");
     }
 
     #[test]

@@ -59,10 +59,10 @@ pub(crate) async fn post_play(
         // Records played tracks into the library: id lookups
         // (lyrics / infos / share / cover) must land on the
         // track, even if it comes from Browse and was not scanned.
-        // http(s) URIs (web radios) are NOT recorded: they are
-        // not scanned files.
+        // http(s) URIs (web radios) and Spotify tracks (#582, found on
+        // a source only when played) are NOT recorded: they are not files.
         for t in &queue {
-            if !auris_sources::is_http_uri(&t.uri) {
+            if !not_a_file(&t.uri) {
                 let _ = s.library.upsert_track(t);
             }
         }
@@ -154,11 +154,21 @@ pub(crate) async fn resolve_uri_tracks(
     Ok(tracks)
 }
 
-/// Tracks for the player: a direct http(s) URL (web radio, remote file)
-/// is played by uri and not recorded — it is not a scanned file.
+/// A direct http(s) URL (web radio, remote file) or a Spotify track (#582,
+/// found on a source only when played): played by uri, never recorded.
+fn not_a_file(uri: &str) -> bool {
+    auris_sources::is_http_uri(uri) || uri.starts_with("spotify:")
+}
+
+/// Tracks for the player: a URI that is not a file is played as is.
 async fn player_tracks(s: &AppState, uri: &str, title: &Option<String>) -> ApiResult<Vec<Track>> {
-    if auris_sources::is_http_uri(uri) {
-        let mut t = Track::new(uri.to_string(), "http".into());
+    if not_a_file(uri) {
+        let source = if auris_sources::is_http_uri(uri) {
+            "http"
+        } else {
+            "spotify"
+        };
+        let mut t = Track::new(uri.to_string(), source.into());
         t.title = display_title(uri, title);
         t.finalize_keys();
         return Ok(vec![t]);

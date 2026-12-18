@@ -10,7 +10,35 @@ fn parse_iso8601(s: &str) -> Option<i64> {
         .map(|d| d.timestamp())
 }
 
+/// Ordering key of a version string: `(major, minor, patch)` base, then
+/// `0` for a plain release or `1` for a nightly, then the nightly stamp.
+type VersionKey = ((u64, u64, u64), u8, u64);
+
+/// Parse `X.Y.Z` (release) or `X.Y.Z-nightly.YYYYMMDDHH` (nightly, #530);
+/// a leading `v` is ignored. Anything else (bad stamp length, other
+/// pre-release) is `None`, so an unknown format never triggers an update.
+fn version_key(v: &str) -> Option<VersionKey> {
+    let v = semver::Version::parse(v.trim().trim_start_matches('v')).ok()?;
+    let base = (v.major, v.minor, v.patch);
+    if v.pre.is_empty() {
+        return Some((base, 0, 0));
+    }
+    let stamp = v.pre.as_str().strip_prefix("nightly.")?;
+    if stamp.len() != 10 || !stamp.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    Some((base, 1, stamp.parse().ok()?))
+}
+
 impl Updater {
+    /// Base-aware nightly comparison (#530): true when `candidate` is strictly
+    /// newer than `current`. A nightly beats the same base's release, a higher
+    /// base beats any nightly of a lower base, same-base nightlies compare by
+    /// stamp. Pure function: no network, no clock.
+    pub fn nightly_version_newer(candidate: &str, current: &str) -> bool {
+        matches!((version_key(candidate), version_key(current)), (Some(a), Some(b)) if a > b)
+    }
+
     /// Label `nightly-<sha8>` from the release body (`commit: <sha>`).
     pub(crate) fn nightly_label(rel: &serde_json::Value) -> String {
         let sha = rel["body"]
@@ -129,5 +157,32 @@ mod tests {
         assert!(Updater::nightly_published_unix(&rel2) > 1_700_000_000);
         let rel3 = serde_json::json!({});
         assert_eq!(Updater::nightly_published_unix(&rel3), 0);
+    }
+
+    #[test]
+    fn nightly_version_newer_matrix_530() {
+        let n = Updater::nightly_version_newer;
+        // Nightly beats the same base's release, never the reverse.
+        assert!(n("0.9.0-nightly.2026121804", "0.9.0"));
+        assert!(!n("0.9.0", "0.9.0-nightly.2026121804"));
+        // Same base: later stamp wins; equal stamp is not an update.
+        assert!(n("0.9.0-nightly.2026121805", "0.9.0-nightly.2026121804"));
+        assert!(!n("0.9.0-nightly.2026121804", "0.9.0-nightly.2026121805"));
+        assert!(!n("0.9.0-nightly.2026121804", "0.9.0-nightly.2026121804"));
+        // Day/month rollover is ordered by the stamp, not by text length.
+        assert!(n("0.9.0-nightly.2027010100", "0.9.0-nightly.2026123123"));
+        // Higher base beats a nightly of a lower base, even an older stamp.
+        assert!(n("0.10.0", "0.9.0-nightly.2026121804"));
+        assert!(n("0.9.1-nightly.2026010100", "0.9.0-nightly.2026121804"));
+        assert!(!n("0.9.0-nightly.2026121804", "0.10.0"));
+        // Releases: plain semver order, `v` prefix tolerated.
+        assert!(n("v1.0.0", "0.9.9"));
+        assert!(!n("1.0.0", "1.0.0"));
+        // Malformed input never offers an update.
+        assert!(!n("0.9.0-nightly.202612180", "0.8.0"));
+        assert!(!n("0.9.0-nightly.20261218xx", "0.8.0"));
+        assert!(!n("0.9.0-beta.1", "0.8.0"));
+        assert!(!n("garbage", "0.8.0"));
+        assert!(!n("1.0.0", ""));
     }
 }

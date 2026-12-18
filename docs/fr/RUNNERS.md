@@ -49,10 +49,11 @@ systemctl status auris-runner@1
   sur `ubuntu-latest`.
 - Un mutant en boucle infinie ne peut pas OOM la machine hôte : le step pose
   `ulimit -d 6291456` (6 Go).
-- Tous les dossiers des runners auto-hébergés, `TMPDIR` et `CARGO_TARGET_DIR`
-  sont placés sous `/mnt/d/projects/auris` (`D:\projects\auris`, jamais sur
-  `C:`) : agents dans `/mnt/d/projects/auris/runners`, dossiers temporaires par
-  leg dans `/mnt/d/projects/auris/mutants-tmp/run-<id>-<crate>-<shard>`.
+- Les runners auto-hébergés vivent sous `/mnt/d/projects/auris/runners`
+  (`D:\projects\auris`, hors `C:`). Les `TMPDIR` et `CARGO_TARGET_DIR` par leg
+  restent sur l'ext4 natif de WSL (`$HOME/auris-mutants-tmp/run-<id>-<crate>-<shard>`)
+  car 9p/DrvFs (`/mnt/d`) fait planter `rustc` en `SIGSEGV` au chargement des
+  proc-macros `.so`.
 - Chaque leg de `mutants.yml` supprime immédiatement son dossier build/tmp dans
   une étape `if: always()` après l'upload de `mutants.out` ; le timer systemd
   (`auris-mutants-purge.timer`, installé par `tools/selfhosted-runner-setup.sh`)
