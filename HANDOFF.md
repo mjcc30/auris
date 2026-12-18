@@ -1,5 +1,31 @@
 # HANDOFF.md — recovery after session loss
 
+## 2026-12-18 (v60) — retours iPad/téléphone : #786 mergée, #787 et #788 en review
+
+- **#786 mergée (#790)** : sur mobile et iPad, toute la page défilait et la barre de lecture remontait. Cause mesurée (Playwright, mock e2e) : `.content` non positionnée, donc le `.sr-only` de l'en-tête de `TrackTable` (`position: absolute`) allongeait le document (Pixel 7 : 839 → 1092 px). Correctif : `.content { position: relative }` et `.app { height: 100dvh }`.
+- **#787 en review (PR #791)** : en mode affichage plein écran sur iPad, le bouton Quitter et Volume + étaient hors écran (rangée de ~756 px dans une colonne `48vw` avec `overflow: hidden`), sans touche Échap. Désormais ✕ et menu ⋮ (son, volume) sont épinglés en haut à droite, la pochette passe au-dessus des infos en portrait. `ui/e2e/display.spec.ts` teste en 768×950 : c'est la hauteur réelle de Safari sur iPad portrait, 1024 masquait le débordement.
+- **#788 en review (PR #792)** : un seul `FlowButton` (style « Mix auto ») pour l'accueil et la file d'attente. Éteint il lance le Flow, allumé il l'arrête ; la file affiche le bouton même Flow arrêté (réponse proposée à la question du signalement). Avant, `.btn.active` sur le bouton doré donnait un texte doré sur fond doré.
+- **Pièges** :
+  - `projections check` refuse un worktree sur D: (« dubious ownership ») malgré `safe.directory = *` global, même avec `GIT_CONFIG_COUNT` : la CI le lance ;
+  - le port 4190 est bloqué par `fetch` de Node (« bad port ») : prendre un autre port pour un mock-server ;
+  - ajouter un scénario à la fin de `SCENARIOS` (`ui/e2e/screenshots.mjs`) : garder `},` et le commentaire suivant sur deux lignes (#790 les avait collés, corrigé dans #791). Deux PR qui ajoutent un scénario entrent en conflit : rebaser celle qui reste ;
+  - deux entrées « v59 » existent (#769 et #756), écrites par deux sessions en parallèle.
+- **Worktrees à supprimer après merge** : `D:\projects\auris\wt-787`, `wt-788`, `wt-handoff60`, `shots-787`, `shots-788`.
+
+## 2026-12-18 (v59) — #769 archive.org : stat() file/<id>/<name> garde les tags et le lien
+
+- **Cause mesurée** : `ArchiveSource::stat` ne gérait que `item/<id>` et renvoyait `Ok(None)` pour `file/<id>/<name>` ; à la lecture d'une piste, `resolve_uri_tracks` (`auris-web/src/play.rs`) tombait dans le repli qui fabrique un `Track` nu, perdant les tags de #664 et `external_url`.
+- **Correctif** (branche `fix/sources/archive-stat-file-769`, worktree `wt-769`) : `stat` résout `file/<id>/<name>` depuis les métadonnées de l'item (cache 6 h de `get_json_cached`) et rend le `BrowseEntry` avec `file_meta` ; `adopt()` écrase l'ancienne copie sans tags déjà en bibliothèque.
+- **Refactor préalable** (commit `refactor(sources)` séparé, sans changement de comportement) : recherche archive.org déplacée de `mod.rs` vers `archive/search.rs`, visibilité `pub(super)` comme `meta.rs`. `mod.rs` : 483 lignes avant, 374 après le refactor, 422 après le fix (limite de 500).
+- **`AURIS_ARCHIVE_API`** : `api_base()`, lue à chaque appel comme `AURIS_YTDLP`, permet de servir archive.org depuis un mock local dans les tests ; `docs/en/cli.md` et `docs/fr/cli.md` documentent la variable.
+- **Tests** : unitaires dans `archive/tests.rs` (stat sur un fichier d'item, sous-dossiers et `%20` encodé) ; intégration `crates/auris-web/tests/api_play_archive_tags_769.rs` (`POST /api/player/play` sur `src://archive/file/...` : titre, artiste, album, `external_url`, et mise à jour d'une entrée ancienne sans tags). `cargo fmt --check`, `clippy`, tests, `tools/check.py` verts.
+- **Antigravity interrompu** (crédits épuisés) : son travail partiel, qui échouait au test d'intégration, est dans le stash `antigravity-769` du clone `Documents/GitHub/volumio-bin` ; le correctif a été reconstruit depuis `origin/main`.
+- **Pièges** :
+  - le worktree `wt-769` restitue les blobs en LF (autocrlf=false, pas de `.gitattributes`) : générer les hunks docs contre les fichiers exacts du worktree, jamais contre une copie CRLF d'un vieux checkout ;
+  - `get_file_contents` (MCP GitHub) appelé avec un sha ancien renvoie parfois le texte du TIP en affichant le sha demandé : se fier au SHA du blob, pas au texte renvoyé ;
+  - rustfmt : `pub(crate) use` avant `use`, imports nommés avant `use super::*`, enroulement des appels à `fn_call_width` 60.
+- **Reste pour fermer #769** : captures avant/après du panneau de lecture (l'avant est déjà dans l'issue), pousser la branche, PR avec « Closes #769 », ticket passé en `status/review`.
+
 ## 2026-12-18 (v58) — #580 Qobuz : test d'intégration mock, login user/password, badge format
 
 - **Test d'intégration** : `crates/auris-sources/tests/qobuz_mock.rs` joue une piste en mode token sans app_secret contre un mock (page login → `bundle.js` → `getFileUrl` signé, refusé en 400 si `request_sig` est faux → flux). Un témoin négatif (mauvaise clé) prouve que le mock vérifie la signature.
@@ -11,6 +37,15 @@
 
 - **Cause mesurée** : #774 a déplacé `TMPDIR` et `CARGO_TARGET_DIR` des legs `mutants.yml` sur `/mnt/d/projects/auris/mutants-tmp` (9p/DrvFs). Sous WSL2, charger des proc-macros `.so` (`libserde_derive`, `libyoke_derive`) depuis DrvFs provoque un `SIGSEGV` déterministe de `rustc` (bloque #777, #778, #780).
 - **Correctif** : `mutants.yml` et `tools/selfhosted-runner-setup.sh` gardent `TMPDIR` et `CARGO_TARGET_DIR` sur ext4 natif WSL (`$HOME/auris-mutants-tmp/run-...`), avec le nettoyage immédiat `if: always()` conservé ; les checkouts runners restent sous `/mnt/d/projects/auris/runners`. Reproduit et validé sur `auris-pc` (`cargo mutants -p auris-updater` : 2/2 caught en 15 s).
+
+## 2026-12-18 (v59) — #756 sortie DSD native ALSA (branche `fix/feat/player/native-dsd-756`)
+
+- `dsd_mode = native` (`DsdMode::Native`, auris-core) : sur Linux, `output/alsa_dsd.rs` ouvre la carte `hw:` (déduite de l'id ALSA du périphérique cpal) en `DSD_U32_BE`, sinon `_LE`, à DSD/32 Hz. Le moteur produit toujours du DoP ; la sortie le déballe sans perte (`dsd_native::pack_dop`). Silence DSD = 0x69 (sous-alimentation et pause).
+- Replis : natif refusé → message « DSD natif indisponible (raison) — repli DoP » ; DoP refusé (DSD512, débit hors plage) → la piste repart en PCM 88,2 kHz (« … — repli DSD vers PCM »), tous modes DSD confondus. Hors Linux, natif = « Linux seulement (ALSA) ».
+- Mesuré (release isolée, Windows, DSF de silence DSD) : avant, `native` refusé (422) et DSD512 en `dop` → arrêt sur erreur ; après, `native` accepté et DSD512 joué en PCM avec les deux messages. **Pas de preuve matérielle** (Pi + Fosi ZD3) : à faire par mjcc30 (`cat /proc/asound/card*/stream0`, puis un DSD512 et l'afficheur du DAC).
+- **Bug DFF trouvé, non corrigé** (idée Timon n°7) : un DFF conforme ne s'ouvre pas (le parseur attend un compteur après `SND `), et ses données entrelacées seraient lues comme des blocs planaires. Le DSF est correct.
+- UI non touchée : le sélecteur des réglages ne propose pas encore « natif » (à faire dans une PR UI).
+- **Pièges** : WSL Debian a son disque sur C: ; un `CARGO_TARGET_DIR` sur `/mnt/d` fait segfaulter rustc au chargement des proc-macros (`yoke-derive`) : cible Linux sur le tmpfs `/tmp` (RAM), supprimée après. `rustup` est cassé dans WSL : appeler `~/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/cargo` avec `wsl --exec` (sinon le shell extérieur développe les `$VAR`). Une instance de test qui joue du DoP sous Windows tente d'écrire le Default Format WASAPI du périphérique (sans effet durable hors admin) : jouer du silence DSD.
 
 ## 2026-12-17 (v56) — règle builds/runners dans `D:\projects\auris` + nettoyage obligatoire
 

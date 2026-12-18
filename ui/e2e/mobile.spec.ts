@@ -34,8 +34,12 @@ async function noPageOverflow(page: Page) {
   const m = await page.evaluate(() => ({
     vw: window.innerWidth,
     sw: document.documentElement.scrollWidth,
+    vh: window.innerHeight,
+    sh: document.documentElement.scrollHeight,
   }));
   expect(m.sw, `scrollWidth=${m.sw} > innerWidth=${m.vw}`).toBeLessThanOrEqual(m.vw + 1);
+  // #786: only .content scrolls; a scrolling page drags the player and tab bar off-screen.
+  expect(m.sh, `scrollHeight=${m.sh} > innerHeight=${m.vh}`).toBeLessThanOrEqual(m.vh + 1);
 }
 
 test.describe("Responsive mobile 412x915 (#378)", () => {
@@ -60,7 +64,7 @@ test.describe("Responsive mobile 412x915 (#378)", () => {
     expect(content).toContain("width=device-width");
   });
 
-  test("pas de débordement horizontal de la page sur les vues clés", async ({ page }) => {
+  test("pas de débordement de la page (horizontal ni vertical) sur les vues clés", async ({ page }) => {
     await noPageOverflow(page); // accueil
     for (const label of ["Bibliothèque", "Parcourir", "Radios", "File d'attente", "Listes de lecture", "Favoris", "Sources", "Multiroom", "Plugins", "Téléchargements", "Réglages"]) {
       await openView(page, label);
@@ -115,5 +119,22 @@ test.describe("Responsive mobile 412x915 (#378)", () => {
       const r = await spans.nth(i).evaluate((el) => el.getBoundingClientRect());
       expect(r.right, `libellé seek ${i} tronqué (right=${r.right})`).toBeLessThanOrEqual(MOBILE.width + 1);
     }
+  });
+});
+
+test.describe("Mobile: the page itself never scrolls (#786)", () => {
+  test.use({ viewport: MOBILE });
+
+  test("Accueil : seule la zone de contenu défile, barre de lecture et onglets restent en bas", async ({ page }) => {
+    await page.request.post("/api/__test/reset");
+    await page.goto("/");
+    await expect(page.locator("table.tracks").first()).toBeVisible();
+    const m = await page.evaluate(() => ({
+      vh: window.innerHeight,
+      sh: document.documentElement.scrollHeight,
+      tabBottom: Math.round(document.querySelector(".tabbar")!.getBoundingClientRect().bottom),
+    }));
+    expect(m.sh, `scrollHeight=${m.sh} > innerHeight=${m.vh}`).toBeLessThanOrEqual(m.vh + 1);
+    expect(m.tabBottom).toBe(m.vh);
   });
 });

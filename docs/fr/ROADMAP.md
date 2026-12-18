@@ -246,8 +246,8 @@ seeker.*
   attente (PAT write_repository, unprotect `main` sur le miroir).
 - **#219 / #220** gouvernance + stratégie de licence — bloqués sur des
   décisions de financement.
-- Idées conservées de l'ancienne liste « Au-delà » : DSD natif (ASIO Windows,
-  ALSA DSD), redémarrage auto après update, plugins UI bac à sable, EQ via plugin.
+- Idées conservées de l'ancienne liste « Au-delà » : DSD natif en ASIO Windows
+  (ALSA fait, #756), redémarrage auto après update, plugins UI bac à sable, EQ via plugin.
 
 Politique de versionnage après v1.0.0 : une release mineure ship quand son
 critère de sortie est atteint (pas de pression de date) ; les correctifs de

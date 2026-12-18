@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { api, fmtTime, type PlayerState, type Track } from "../api";
 import { EmptyState } from "../components/EmptyState";
+import { FlowButton } from "../components/FlowButton";
 import { Icon } from "../Icon";
 import { t } from "../i18n";
 import { playFromIndex } from "../queue";
 import type { View } from "./types";
 
-export function Queue({ state, act, say, playAll, autoMix, onToggleAutoMix, flowActive = false, onStopFlow, onNavigate }: { state: PlayerState | null; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void; playAll: (t: Track[]) => void; autoMix: boolean; onToggleAutoMix: () => void; /** Flow actif (#120) : badge « FLOW » + arrêt manuel. */ flowActive?: boolean; onStopFlow?: () => void; /** Navigation inter-vues (état vide #438). */ onNavigate?: (v: View) => void }) {
+export function Queue({ state, act, say, playAll, autoMix, onToggleAutoMix, flowActive = false, onStopFlow, onNavigate }: { state: PlayerState | null; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void; playAll: (t: Track[]) => void; autoMix: boolean; onToggleAutoMix: () => void; /** Flow actif (#120) : bouton à bascule, comme l'accueil (#788). */ flowActive?: boolean; onStopFlow: () => void; /** Navigation inter-vues (état vide #438). */ onNavigate?: (v: View) => void }) {
   const queue = state?.queue ?? [];
   const idx = state?.queue_index ?? null;
   const [saving, setSaving] = useState(false);
@@ -24,12 +25,7 @@ export function Queue({ state, act, say, playAll, autoMix, onToggleAutoMix, flow
   return (
     <div>
       <div className="toolbar">
-        {flowActive && (
-          <span className="pill live" title={t("Flow actif : file infinie regénérée toutes les heures depuis vos favoris + historique, skips pénalisés")}>
-            FLOW
-            {onStopFlow && <button className="icon-btn" style={{ marginLeft: 4 }} title={t("Arrêter le Flow")} onClick={onStopFlow}><Icon name="close" size={12} /></button>}
-          </span>
-        )}
+        <FlowButton active={flowActive} onStop={onStopFlow} />
         <div className="spacer" />
         <button className={`btn ghost sm${autoMix ? " active" : ""}`} title={t("Mix auto : quand la file se termine, un Instant Mix de la piste en cours la complète automatiquement")} onClick={onToggleAutoMix}>
           <Icon name="shuffle" size={16} /> {t("Mix auto")}

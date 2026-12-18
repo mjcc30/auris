@@ -3,7 +3,7 @@
 
 use std::io::{Read, Seek, SeekFrom};
 
-use auris_core::{AudioFormat, AurisError, Result};
+use auris_core::{AudioFormat, AurisError, Codec, Result};
 use auris_sources::SeekRead;
 use symphonia::core::codecs::audio::{AudioDecoder as SymDecoder, AudioDecoderOptions};
 use symphonia::core::codecs::registry::CodecRegistry;
@@ -260,6 +260,12 @@ impl PcmDecoder {
             sample_rate: rate,
             bits,
             channels,
+            // .m4a/.mp4 hold AAC or ALAC: the codec id decides.
+            codec: Codec::from_extension(ext).or(match codec_params.codec {
+                symphonia::core::codecs::audio::well_known::CODEC_ID_ALAC => Some(Codec::Alac),
+                symphonia::core::codecs::audio::well_known::CODEC_ID_AAC => Some(Codec::Aac),
+                _ => None,
+            }),
         };
         let mut meta = read_metadata(format.as_mut());
         meta.duration_secs = meta.duration_secs.or(duration);

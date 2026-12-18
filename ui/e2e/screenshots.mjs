@@ -322,6 +322,25 @@ const SCENARIOS = {
     await page.locator(".np-infos").getByText("Cette piste").waitFor();
     await page.waitForTimeout(400);
   },
+  // #727 — FLAC 24/96 playing: the codec shows in the player bar badge and the Infos tab.
+  727: async (page) => {
+    await post("/api/__test/reset");
+    const fmt = { kind: "pcm", codec: "flac", sample_rate: 96000, bits: 24, channels: 2 };
+    await post("/api/player/play", { queue: [{
+      id: "f96", title: "So What", artist: "Miles Davis", album: "Kind of Blue", album_artist: "Miles Davis",
+      duration_secs: 545, track_number: 1, disc_number: null, year: 1959, genre: null,
+      uri: "local://music/kob/01.flac", source_id: "mock-local", format: fmt,
+      size_bytes: null, has_cover: false,
+    }], index: 0 });
+    const state = await (await fetch(`${BASE}/api/state`)).json();
+    await page.route("**/api/state", (route) => route.fulfill({ json: { ...state, current_format: fmt } }));
+    await page.routeWebSocket(/./, () => {});
+    await page.goto(BASE + "/", { waitUntil: "networkidle" });
+    await page.locator("footer.player").getByText("FLAC · 24 bits / 96 kHz").first().waitFor();
+    await page.locator("footer.player .cover[role='button']").click();
+    await page.locator(".np-tab", { hasText: "Infos" }).click();
+    await page.waitForTimeout(400);
+  },
   // #754 — DSD128 track playing (DSD rate in Hz, as the backend reports it): format badge of the player bar.
   754: async (page) => {
     await post("/api/__test/reset");
@@ -393,6 +412,32 @@ const SCENARIOS = {
     await openHome(page);
     await page.locator('footer.player button[aria-label^="Plus d\'options"]').click();
     await page.waitForTimeout(300);
+  },
+  // #786 — phone, page scrolled to the bottom: before, the whole document
+  // scrolls and an empty band shows under the tab bar; after, nothing moves.
+  786: async (page) => {
+    await page.setViewportSize({ width: 412, height: 839 });
+    await post("/api/__test/reset");
+    await page.goto(BASE + "/", { waitUntil: "networkidle" });
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await page.waitForTimeout(300);
+  },
+  // #787 — full-screen display mode on an iPad in portrait (768x950, Safari bars): before,
+  // the exit button and Volume + are cut off on the right; after, ✕ and ⋮ sit in the corner.
+  787: async (page) => {
+    await page.setViewportSize({ width: 768, height: 950 });
+    await openHome(page);
+    await page.locator('footer.player button[aria-label^="Plus d\'options"]').click();
+    await page.locator(".more-item", { hasText: "Affichage plein écran" }).click();
+    await page.locator(".display").waitFor();
+    await page.waitForTimeout(400);
+  },
+  // #788 — Flow started from Home: before, a gold button with an "ON" pill
+  // (a FLOW pill in the Queue); after, the same ghost toggle as "Mix auto", pressed.
+  788: async (page) => {
+    await openHome(page);
+    await page.locator(".toolbar button", { hasText: "Flow" }).first().click();
+    await page.waitForTimeout(600);
   },
 };
 
