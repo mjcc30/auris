@@ -393,7 +393,8 @@ const SCENARIOS = {
     await openHome(page);
     await page.locator('footer.player button[aria-label^="Plus d\'options"]').click();
     await page.waitForTimeout(300);
-  },  // #786 — phone, page scrolled to the bottom: before, the whole document
+  },
+  // #786 — phone, page scrolled to the bottom: before, the whole document
   // scrolls and an empty band shows under the tab bar; after, nothing moves.
   786: async (page) => {
     await page.setViewportSize({ width: 412, height: 839 });
@@ -411,6 +412,23 @@ const SCENARIOS = {
     await page.locator(".more-item", { hasText: "Signal path" }).click();
     await page.locator(".modal.wide").waitFor({ state: "visible", timeout: 10000 });
     await page.waitForTimeout(300);
+  },
+  // #787 — full-screen display mode on an iPad in portrait (768x950, Safari bars): before,
+  // the exit button and Volume + are cut off on the right; after, ✕ and ⋮ sit in the corner.
+  787: async (page) => {
+    await page.setViewportSize({ width: 768, height: 950 });
+    await openHome(page);
+    await page.locator('footer.player button[aria-label^="Plus d\'options"]').click();
+    await page.locator(".more-item", { hasText: "Affichage plein écran" }).click();
+    await page.locator(".display").waitFor();
+    await page.waitForTimeout(400);
+  },
+  // #788 — Flow started from Home: before, a gold button with an "ON" pill
+  // (a FLOW pill in the Queue); after, the same ghost toggle as "Mix auto", pressed.
+  788: async (page) => {
+    await openHome(page);
+    await page.locator(".toolbar button", { hasText: "Flow" }).first().click();
+    await page.waitForTimeout(600);
   },
 };
 

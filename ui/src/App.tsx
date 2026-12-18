@@ -708,7 +708,7 @@ export default function App() {
             <Home state={state} sources={sources} health={health} favs={favs} onToggleFav={toggleFav} playTrack={playTrack} playAll={playAll} openSource={openSource}
               openArtist={(a) => { setPendingArtist(a); setPendingAlbum(null); setView("library"); }}
               openAlbum={(a) => { setPendingAlbum(a); setPendingArtist(null); setView("library"); }}
-              coverFlow={appearance?.theme === "classipod"} flowActive={flow?.active ?? false} onNavigate={(v) => setView(v)} />
+              coverFlow={appearance?.theme === "classipod"} flowActive={flow?.active ?? false} onStopFlow={stopFlow} onNavigate={(v) => setView(v)} />
           )}
           {view === "library" && (
             <Library playTrack={playTrack} playAll={playAll} playUri={playUri} openSource={openSource} say={say} refresh={refresh} searchNonce={searchNonce} searchQ={searchQ} onClearSearch={() => setSearchQ("")} searchSource={searchSource}
