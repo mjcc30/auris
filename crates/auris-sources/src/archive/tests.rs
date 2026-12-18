@@ -1,3 +1,4 @@
+use super::search::{archive_id_from_query, build_queries};
 use super::*;
 use serde_json::json;
 
