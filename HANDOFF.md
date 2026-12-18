@@ -1,5 +1,19 @@
 # HANDOFF.md — recovery after session loss
 
+## 2026-12-18 (v59) — #769 archive.org : stat() file/<id>/<name> garde les tags et le lien
+
+- **Cause mesurée** : `ArchiveSource::stat` ne gérait que `item/<id>` et renvoyait `Ok(None)` pour `file/<id>/<name>` ; à la lecture d'une piste, `resolve_uri_tracks` (`auris-web/src/play.rs`) tombait dans le repli qui fabrique un `Track` nu, perdant les tags de #664 et `external_url`.
+- **Correctif** (branche `fix/sources/archive-stat-file-769`, worktree `wt-769`) : `stat` résout `file/<id>/<name>` depuis les métadonnées de l'item (cache 6 h de `get_json_cached`) et rend le `BrowseEntry` avec `file_meta` ; `adopt()` écrase l'ancienne copie sans tags déjà en bibliothèque.
+- **Refactor préalable** (commit `refactor(sources)` séparé, sans changement de comportement) : recherche archive.org déplacée de `mod.rs` vers `archive/search.rs`, visibilité `pub(super)` comme `meta.rs`. `mod.rs` : 483 lignes avant, 374 après le refactor, 422 après le fix (limite de 500).
+- **`AURIS_ARCHIVE_API`** : `api_base()`, lue à chaque appel comme `AURIS_YTDLP`, permet de servir archive.org depuis un mock local dans les tests ; `docs/en/cli.md` et `docs/fr/cli.md` documentent la variable.
+- **Tests** : unitaires dans `archive/tests.rs` (stat sur un fichier d'item, sous-dossiers et `%20` encodé) ; intégration `crates/auris-web/tests/api_play_archive_tags_769.rs` (`POST /api/player/play` sur `src://archive/file/...` : titre, artiste, album, `external_url`, et mise à jour d'une entrée ancienne sans tags). `cargo fmt --check`, `clippy`, tests, `tools/check.py` verts.
+- **Antigravity interrompu** (crédits épuisés) : son travail partiel, qui échouait au test d'intégration, est dans le stash `antigravity-769` du clone `Documents/GitHub/volumio-bin` ; le correctif a été reconstruit depuis `origin/main`.
+- **Pièges** :
+  - le worktree `wt-769` restitue les blobs en LF (autocrlf=false, pas de `.gitattributes`) : générer les hunks docs contre les fichiers exacts du worktree, jamais contre une copie CRLF d'un vieux checkout ;
+  - `get_file_contents` (MCP GitHub) appelé avec un sha ancien renvoie parfois le texte du TIP en affichant le sha demandé : se fier au SHA du blob, pas au texte renvoyé ;
+  - rustfmt : `pub(crate) use` avant `use`, imports nommés avant `use super::*`, enroulement des appels à `fn_call_width` 60.
+- **Reste pour fermer #769** : captures avant/après du panneau de lecture (l'avant est déjà dans l'issue), pousser la branche, PR avec « Closes #769 », ticket passé en `status/review`.
+
 ## 2026-12-18 (v58) — #580 Qobuz : test d'intégration mock, login user/password, badge format
 
 - **Test d'intégration** : `crates/auris-sources/tests/qobuz_mock.rs` joue une piste en mode token sans app_secret contre un mock (page login → `bundle.js` → `getFileUrl` signé, refusé en 400 si `request_sig` est faux → flux). Un témoin négatif (mauvaise clé) prouve que le mock vérifie la signature.

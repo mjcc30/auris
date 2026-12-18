@@ -108,6 +108,7 @@ real DAC (names come from this command).
 | `AURIS_AUTO_UPDATE` | `--no-auto-update` | update enabled |
 | `AURIS_NO_OPEN` | `--no-open` | browser opens at startup |
 | `AURIS_YTDLP` | — | path of the `yt-dlp` binary used by the YouTube source |
+| `AURIS_ARCHIVE_API` | — | archive.org API base of the Internet Archive source (local mock in tests) |
 
 The same variables are read under systemd / Docker / Yunohost, e.g.
 `Environment="AURIS_PORT=3000"` in the unit file.

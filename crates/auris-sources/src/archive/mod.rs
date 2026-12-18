@@ -18,9 +18,22 @@ use serde_json::Value;
 use crate::{SeekRead, SourceBackend, http::HttpSource, make_uri};
 
 mod meta;
+mod search;
 use meta::{ItemInfo, file_meta};
+pub(crate) use search::match_files_sync;
+use search::{search_api, search_sync};
 
 const API: &str = "https://archive.org";
+
+/// Archive API base — `AURIS_ARCHIVE_API` overrides it, so tests can serve
+/// archive.org from a local mock instead of the real site (#769). Read on
+/// each call, like `AURIS_YTDLP` in the YouTube source.
+fn api_base() -> String {
+    std::env::var("AURIS_ARCHIVE_API")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| API.to_string())
+}
 
 fn http() -> reqwest::blocking::Client {
     reqwest::blocking::Client::builder()
@@ -160,118 +173,6 @@ fn get_json(url: &str) -> Result<Value> {
         .map_err(|e| AurisError::other(format!("archive.org GET {url} (json): {e}")))
 }
 
-/// `advancedsearch.php` : q + tri + rows -> docs.
-fn search_api(src_id: &str, q: &str, sort: &str, rows: u32) -> Result<Vec<BrowseEntry>> {
-    let url = format!(
-        "{API}/advancedsearch.php?q={}&fl[]=identifier&fl[]=title&fl[]=creator&rows={rows}&output=json{}",
-        pct(q),
-        if sort.is_empty() {
-            String::new()
-        } else {
-            format!("&sort[]={}", pct(sort))
-        }
-    );
-    let body = get_json(&url)?;
-    let docs = body
-        .get("response")
-        .and_then(|r| r.get("docs"))
-        .and_then(|d| d.as_array())
-        .cloned()
-        .unwrap_or_default();
-    Ok(docs.iter().filter_map(|d| item_dir(src_id, d)).collect())
-}
-
-/// Extract an archive.org identifier from a pasted URL
-/// (`archive.org/details/<id>…` or `archive.org/download/<id>…`) or from
-/// an explicit `identifier:<id>` query (#150).
-fn archive_id_from_query(q: &str) -> Option<String> {
-    let q = q.trim();
-    if let Some(rest) = q.strip_prefix("identifier:") {
-        let id = rest.trim();
-        if !id.is_empty()
-            && id
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
-        {
-            return Some(id.to_string());
-        }
-        return None;
-    }
-    for marker in ["archive.org/details/", "archive.org/download/"] {
-        if let Some(pos) = q.find(marker) {
-            let rest = &q[pos + marker.len()..];
-            let id: String = rest
-                .chars()
-                .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
-                .collect();
-            if !id.is_empty() {
-                return Some(id);
-            }
-        }
-    }
-    None
-}
-
-/// Search strategies for a text query (#150): advanced syntax (a `field:`
-/// token) is passed through as-is; otherwise phrase -> all terms -> any
-/// term, first non-empty result wins. `mediatype:audio` is appended unless
-/// the query already pins a mediatype.
-fn build_queries(q: &str) -> Vec<String> {
-    let q = q.trim();
-    let media = if q.contains("mediatype:") {
-        ""
-    } else {
-        " AND mediatype:audio"
-    };
-    if q.contains(':') {
-        return vec![format!("{q}{media}")];
-    }
-    let terms: Vec<&str> = q.split_whitespace().collect();
-    let mut out = vec![format!("\"{q}\"{media}")];
-    if terms.len() > 1 {
-        out.push(format!("{}{media}", terms.join(" AND ")));
-        out.push(format!("({}){media}", terms.join(" OR ")));
-    }
-    out
-}
-
-fn search_sync(src_id: &str, query: &str) -> Result<Vec<BrowseEntry>> {
-    let q = query.trim();
-    if q.is_empty() {
-        return Ok(vec![]);
-    }
-    // Pasted archive.org URL / identifier:<id> -> straight to the item (#150).
-    if let Some(id) = archive_id_from_query(q) {
-        return Ok(item_dir(src_id, &serde_json::json!({"identifier": id}))
-            .into_iter()
-            .collect());
-    }
-    for qq in build_queries(q) {
-        let hits = search_api(src_id, &qq, "downloads desc", 30)?;
-        if !hits.is_empty() {
-            return Ok(hits);
-        }
-    }
-    Ok(vec![])
-}
-
-/// Items whose files are tried for one Spotify track (#582).
-const MATCH_ITEMS: usize = 3;
-
-/// Audio files of the first items found for `query`, with their tags, for
-/// [`crate::spotify_match`] (#582).
-pub(crate) fn match_files_sync(src_id: &str, query: &str) -> Result<Vec<BrowseEntry>> {
-    let prefix = make_uri(src_id, "item/");
-    let items = search_sync(src_id, query)?;
-    Ok(items
-        .iter()
-        .take(MATCH_ITEMS)
-        .filter_map(|e| e.uri.strip_prefix(&prefix))
-        .filter_map(|id| item_files(src_id, id, None).ok())
-        .flatten()
-        .collect())
-}
-
 /// Does `name` match a `?format=` filter (`flac`, `mp3`, `dsf-dff`, …)?
 /// Pure helper, unit-tested below (#551).
 fn format_matches(fmt: &str, name: &str) -> bool {
@@ -350,14 +251,33 @@ fn files_to_entries(
 /// Audio files of an item (metadata `metadata/<id>`), optionally restricted
 /// to one format via `fmt` (`?format=flac`, #551).
 fn item_files(src_id: &str, id: &str, fmt: Option<&str>) -> Result<Vec<BrowseEntry>> {
-    let body = get_json_cached(&format!("{API}/metadata/{}", pct(id)), id)?;
+    let api = api_base();
+    let body = get_json_cached(&format!("{api}/metadata/{}", pct(id)), id)?;
+    Ok(item_files_in_body(src_id, id, &body, fmt))
+}
+
+/// Playable entries of an item from a `metadata/<id>` body — shared by
+/// `list` (`item/<id>`) and `stat` (`file/<id>/<name>`, #769).
+fn item_files_in_body(src_id: &str, id: &str, body: &Value, fmt: Option<&str>) -> Vec<BrowseEntry> {
     let files = body
         .get("files")
         .and_then(|f| f.as_array())
         .cloned()
         .unwrap_or_default();
     let item = ItemInfo::from_metadata(id, body.get("metadata").unwrap_or(&Value::Null));
-    Ok(files_to_entries(src_id, &item, &files, fmt))
+    files_to_entries(src_id, &item, &files, fmt)
+}
+
+/// `stat` of `file/<id>/<name>` (#769): one file's entry, resolved from the
+/// item's metadata (6 h disk cache) with its tags and `external_url`, like
+/// the listing. `name` is percent-decoded upstream (`parse_src_uri`) and
+/// may contain sub-folders.
+fn stat_file_sync(src_id: &str, id: &str, name: &str) -> Result<Option<BrowseEntry>> {
+    let api = api_base();
+    let body = get_json_cached(&format!("{api}/metadata/{}", pct(id)), id)?;
+    Ok(item_files_in_body(src_id, id, &body, None)
+        .into_iter()
+        .find(|e| e.name == name))
 }
 
 fn list_sync(src_id: &str, rel_path: &str) -> Result<Vec<BrowseEntry>> {
@@ -428,7 +348,8 @@ impl SourceBackend for ArchiveSource {
         let (id, name) = file
             .split_once('/')
             .ok_or_else(|| AurisError::InvalidUri(rel_path.to_string()))?;
-        let url = format!("{API}/download/{}/{}", pct(id), pct_path(name));
+        let api = api_base();
+        let url = format!("{api}/download/{}/{}", pct(id), pct_path(name));
         match self.http.open_url(&url) {
             Ok(f) => Ok(Box::new(f)),
             Err(e) => {
@@ -446,6 +367,11 @@ impl SourceBackend for ArchiveSource {
     /// default stat falls back to listing the parent `item`, which this
     /// source cannot list, so "play all" on an item failed with InvalidUri
     /// (#551).
+    ///
+    /// `file/<id>/<name>` is one track of an item (#769): stat resolves it
+    /// from the item's metadata so playing a single file keeps the tags of
+    /// #664 (title, artist, album, track, year) and the `external_url` link
+    /// — `None` here made `resolve_uri_tracks` fall back to a bare track.
     async fn stat(&self, rel_path: &str) -> Result<Option<BrowseEntry>> {
         let rel = rel_path.trim_matches('/');
         if let Some(rest) = rel.strip_prefix("item/") {
@@ -454,6 +380,18 @@ impl SourceBackend for ArchiveSource {
                 let name = crate::percent_decode(&id);
                 return Ok(Some(dir(&self.source.id, rel, &name)));
             }
+        }
+        // file/<id>/<name…> — blocking HTTP fetch, like list (#769)
+        if let Some(file) = rel.strip_prefix("file/")
+            && let Some((id, name)) = file.split_once('/')
+            && !id.is_empty()
+            && !name.is_empty()
+        {
+            let src_id = self.source.id.clone();
+            let (id, name) = (id.to_string(), name.to_string());
+            return tokio::task::spawn_blocking(move || stat_file_sync(&src_id, &id, &name))
+                .await
+                .map_err(|e| AurisError::other(format!("archive stat (join): {e}")))?;
         }
         Ok(None)
     }
@@ -475,7 +413,8 @@ impl SourceBackend for ArchiveSource {
             Some(f) => f.split('/').next().filter(|id| !id.is_empty())?,
             None => rel.strip_prefix("item/")?,
         };
-        Some(format!("{API}/services/img/{}", pct(id)))
+        let api = api_base();
+        Some(format!("{api}/services/img/{}", pct(id)))
     }
 }
 
