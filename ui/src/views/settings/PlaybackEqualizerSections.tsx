@@ -55,9 +55,10 @@ export function usePlaybackEqualizerSections({
       </SetRow>
     ),
     show("Lecture DSD", "DoP vers un DAC compatible, ou conversion en PCM") && (
-      <SetRow key="dsd" label="Lecture DSD (DSF/DFF)" desc="DoP vers un DAC compatible, ou conversion en PCM haute fréquence">
+      <SetRow key="dsd" label="Lecture DSD (DSF/DFF)" desc="DoP vers un DAC compatible, ou conversion en PCM haute fréquence. Natif (Linux, ALSA) : repli natif → DoP → PCM si le DAC refuse.">
         <select value={p.dsd_mode} onChange={(e) => setPlayback("dsd_mode", e.target.value as Settings["playback"]["dsd_mode"])}>
           <option value="dop">DSD over PCM (DoP)</option>
+          <option value="native">DSD natif (Linux, ALSA)</option>
           <option value="pcm">Converti en PCM</option>
         </select>
       </SetRow>

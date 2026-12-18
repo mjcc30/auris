@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 
 import type { PlayerState, Track } from "../api";
 
-import { DisplayView } from "./Display";
+import { DisplayView, dsdDetail, exclusiveLabel } from "./Display";
 
 const track: Track = {
   id: "t1", title: "Titre", artist: "Artiste", album: "Album",
@@ -51,5 +51,19 @@ describe("DisplayView ambient glow (#427)", () => {
     const html = renderDisplay({ ...base, current: null });
     expect(html).not.toContain("display-glow");
     expect(html).not.toContain("display-veil");
+  });
+});
+
+describe("Signal path DSD rows (#794)", () => {
+  it("describes each DSD mode", () => {
+    expect(dsdDetail("dop")).toContain("DoP");
+    expect(dsdDetail("pcm")).toContain("PCM");
+    expect(dsdDetail("native")).toContain("DSD_U32_BE");
+    expect(dsdDetail("native")).toContain("sans DoP");
+  });
+  it("labels exclusivity by output backend", () => {
+    expect(exclusiveLabel("dsd-natif")).toBe("ALSA direct");
+    expect(exclusiveLabel("exclusif")).toBe("WASAPI exclusif");
+    expect(exclusiveLabel("cpal")).toBe("WASAPI exclusif");
   });
 });

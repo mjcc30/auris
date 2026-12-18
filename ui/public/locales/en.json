@@ -759,5 +759,7 @@
   "Sortie du serveur (DAC)": "Server output (DAC)",
   "Aucun autre appareil avec Auris ouvert": "No other device has Auris open",
   "Lecture sur {name}": "Playing on {name}",
-  "Dossier local": "Local folder"
+  "Dossier local": "Local folder",
+  "ALSA direct": "Direct ALSA",
+  "DSD natif (DSD_U32_BE) vers le DAC, sans DoP": "Native DSD (DSD_U32_BE) to the DAC, no DoP"
 }

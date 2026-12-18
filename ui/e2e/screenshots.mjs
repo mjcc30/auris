@@ -402,6 +402,16 @@ const SCENARIOS = {
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     await page.waitForTimeout(300);
   },
+  // #794 — Signal path of a native DSD stream (ALSA direct, no DoP).
+  794: async (page) => {
+    await post("/api/__test/reset");
+    await fetch(`${BASE}/api/settings`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ playback: { ...(await (await fetch(`${BASE}/api/settings`)).json()).playback, dsd_mode: "native" } }) });
+    await page.goto(BASE + "/", { waitUntil: "networkidle" });
+    await page.locator(".icon-btn-out[aria-label^='Plus d']").first().click();
+    await page.locator(".more-item", { hasText: "Signal path" }).click();
+    await page.locator(".modal.wide").waitFor({ state: "visible", timeout: 10000 });
+    await page.waitForTimeout(300);
+  },
 };
 
 // Fresh mock state with the given sources, on the home page.

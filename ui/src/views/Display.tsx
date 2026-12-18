@@ -78,6 +78,17 @@ export function DisplayView({ state, act, onExit }: { state: PlayerState | null;
   );
 }
 
+/// DSD stage detail per playback mode (#794).
+export function dsdDetail(mode: "dop" | "pcm" | "native"): string {
+  if (mode === "native") return t("DSD natif (DSD_U32_BE) vers le DAC, sans DoP");
+  return mode === "dop" ? "DSD over PCM (DoP) vers le DAC" : "DSD converti en PCM haute fréquence";
+}
+
+/// Exclusivity stage label: ALSA direct on the native DSD path (Linux), WASAPI otherwise (#794).
+export function exclusiveLabel(backend: string): string {
+  return backend === "dsd-natif" ? t("ALSA direct") : t("WASAPI exclusif");
+}
+
 /// Modale « Signal path » façon Roon (#77) : la chaîne de traitement appliquée
 /// au flux en cours (source → format → bit-perfect → DSD → loudness → EQ →
 /// volume → sortie), rafraîchie en direct.
@@ -97,8 +108,8 @@ export function SignalPathModal({ onClose, onOpenSettings }: { onClose: () => vo
     { label: t("Source"), detail: sp.live ? `Radio web — ${sp.uri}` : sp.uri, on: true },
     { label: t("Format natif"), detail: fmt ? [fmtFormat(fmt), fmtPcmKbps(fmt)].filter(Boolean).join(" · ") : "—", on: fmt != null },
     { label: t("Bit-perfect"), detail: sp.resampling ? t("Rééchantillonnage autorisé vers la cadence de la sortie") : t("Aucun rééchantillonnage — flux bit-perfect"), on: !sp.resampling },
-    ...(sp.format_kind === "dsd" ? [{ label: "DSD", detail: sp.dsd_mode === "dop" ? "DSD over PCM (DoP) vers le DAC" : "DSD converti en PCM haute fréquence", on: true }] : []),
-    ...(sp.output_mode === "local" ? [{ label: t("WASAPI exclusif"), detail: sp.exclusive ? t("Actif — le flux prend le DAC en exclusif") : t("Inactif — mode partagé"), on: sp.exclusive }] : []),
+    ...(sp.format_kind === "dsd" ? [{ label: "DSD", detail: dsdDetail(sp.dsd_mode), on: true }] : []),
+    ...(sp.output_mode === "local" ? [{ label: exclusiveLabel(sp.output_backend), detail: sp.exclusive ? t("Actif — le flux prend le DAC en exclusif") : t("Inactif — mode partagé"), on: sp.exclusive }] : []),
     { label: "DSP", detail: sp.dsp.startsWith("CamillaDSP") ? `Délégué à ${sp.dsp} — convolution / correction de pièce externe` : "Interne — EQ paramétrique + loudness R128", on: sp.dsp.startsWith("CamillaDSP") },
     { label: "Loudness R128", detail: sp.loudness && !sp.dsp.startsWith("CamillaDSP") ? `Cible ${sp.loudness_target_lufs} LUFS${sp.loudness_gain_db != null ? ` · gain ${sp.loudness_gain_db.toFixed(1)} dB sur ce morceau` : ""}` : t("Désactivée"), on: sp.loudness && !sp.dsp.startsWith("CamillaDSP") },
     { label: t("Égaliseur"), detail: sp.eq_enabled && sp.eq_bands.length > 0 ? sp.eq_bands.map((b) => `${b.freq_hz} Hz ${b.gain_db > 0 ? "+" : ""}${b.gain_db} dB`).join(", ") : t("Plat / désactivé"), on: sp.eq_enabled && sp.eq_bands.length > 0 },
