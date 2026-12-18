@@ -66,7 +66,7 @@ pub struct AppState {
     /// Allows restart/shutdown from the UI (config `power_control`).
     pub power_control: bool,
     /// Executes a power action. `None` = real system command.
-    pub power_ops: Option<Arc<dyn Fn(PowerAction) + Send + Sync>>,
+    pub power_ops: Option<PowerOps>,
     /// Log file if file logging is active.
     pub log_path: Option<PathBuf>,
     /// Sleep timer / alarm state (tick 1x/s in `serve`).
@@ -107,6 +107,8 @@ pub struct AppState {
     pub extract: Arc<extract::ExtractHub>,
     /// Login sessions (id -> expiration) for the optional access token (#97).
     pub sessions: Arc<RwLock<HashMap<String, i64>>>,
+    /// Devices with an open UI and the "Play here" target (#668).
+    pub live: Arc<crate::live::LiveClients>,
 }
 
 /// Power action (restart / shut down the host machine).
@@ -115,6 +117,9 @@ pub enum PowerAction {
     Reboot,
     Shutdown,
 }
+
+/// Hook executing a host power action (`None` in `AppState` = real OS command).
+pub type PowerOps = Arc<dyn Fn(PowerAction) -> Result<(), String> + Send + Sync>;
 
 impl AppState {
     /// Builds a state with default settings and no persistence.
@@ -161,6 +166,7 @@ impl AppState {
             oauth: oauth::OAuthHub::new(),
             extract: Arc::new(extract::ExtractHub::default()),
             sessions: Arc::new(RwLock::new(HashMap::new())),
+            live: Arc::default(),
             data_dir,
             power_control: false,
             power_ops: None,

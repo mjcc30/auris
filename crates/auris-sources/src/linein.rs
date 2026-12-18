@@ -154,8 +154,10 @@ impl LineInSource {
                 sample_rate: rate,
                 bits: 32,
                 channels: ch,
+                codec: None,
             }),
             is_audio: true,
+            meta: None,
         }
     }
 }

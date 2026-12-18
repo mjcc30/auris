@@ -6,6 +6,7 @@
 //!   which delivers native DSD (up to DSD256) to DoP-compatible DACs.
 //! - No resampling: the stream rate = the rate required by the track.
 
+mod alsa_dsd;
 mod cpal_stream;
 mod render;
 mod virtual_stream;
@@ -23,8 +24,8 @@ use crate::decoder::Chunk;
 
 pub use render::compute_gain;
 pub(crate) use render::{RenderParams, RenderState, render_samples};
-// only the exclusive WASAPI worker names the trait outside `render`
-#[cfg(target_os = "windows")]
+// used by the exclusive WASAPI worker (Windows) and period-buffer tests
+#[cfg(any(target_os = "windows", test))]
 pub(crate) use render::WriteOut;
 
 pub type SharedRb = Arc<HeapRb<Chunk>>;
@@ -90,6 +91,11 @@ pub struct AudioOutput {
     exclusive: bool,
     /// Exclusive WASAPI stream active (if opened successfully).
     exclusive_stream: Option<crate::wasapi_exclusive::ExclusiveStream>,
+    /// `dsd_mode = native` (#756): DoP streams go out as raw DSD on ALSA `hw:`.
+    dsd_native: bool,
+    native_dsd: Option<alsa_dsd::NativeDsdStream>,
+    /// Fallback reason of the last `build_stream`, for the user.
+    notice: Option<String>,
     /// Backend actually used for the last stream: "cpal", "exclusive", "browser", "pipe".
     backend: &'static str,
 }
@@ -204,6 +210,9 @@ impl AudioOutput {
             dop_carrier: None,
             exclusive: false,
             exclusive_stream: None,
+            dsd_native: false,
+            native_dsd: None,
+            notice: None,
             backend: "cpal",
         })
     }
@@ -224,6 +233,9 @@ impl AudioOutput {
             dop_carrier: None,
             exclusive: false,
             exclusive_stream: None,
+            dsd_native: false,
+            native_dsd: None,
+            notice: None,
             backend: "navigateur",
         }
     }
@@ -243,6 +255,9 @@ impl AudioOutput {
             dop_carrier: None,
             exclusive: false,
             exclusive_stream: None,
+            dsd_native: false,
+            native_dsd: None,
+            notice: None,
             backend: "pipe",
         }
     }
@@ -260,6 +275,16 @@ impl AudioOutput {
     /// Applied at the next `build_stream`.
     pub fn set_exclusive(&mut self, on: bool) {
         self.exclusive = on;
+    }
+
+    /// Native DSD output (`dsd_mode = native`), applied at the next `build_stream`.
+    pub fn set_dsd_native(&mut self, on: bool) {
+        self.dsd_native = on;
+    }
+
+    /// Why the last `build_stream` fell back (native DSD refused), once.
+    pub fn take_notice(&mut self) -> Option<String> {
+        self.notice.take()
     }
 
     /// Backend used for the last built stream.
@@ -308,6 +333,7 @@ impl AudioOutput {
     pub fn stop(&mut self) {
         self.stream = None;
         self.exclusive_stream = None; // Drop -> Stop + join of the worker
+        self.native_dsd = None;
         self.stop_drain();
         // At stream stop, rewrites the DoP Default Format: it is at rest
         // that the write persists in the registry (the audio engine

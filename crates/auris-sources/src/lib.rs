@@ -15,6 +15,8 @@ pub mod qobuz;
 pub mod radio;
 mod redirect;
 pub mod smb;
+pub mod spotify_link;
+pub mod spotify_match;
 pub(crate) mod stream_cache;
 pub mod tidal;
 pub mod transfer;

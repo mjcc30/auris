@@ -23,7 +23,7 @@ export function CoverImg({ uri, icon, size = 44 }: { uri: string; icon: string; 
 /// contiennent des '/', on ne peut pas reconstruire l'URI depuis les noms).
 type BrowseSeg = { name: string; uri: string };
 
-export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, act, say, browseTarget, onBrowseTargetDone }: { sources: Source[]; src: string | null; upnpDevs: UpnpDevice[]; health: Record<string, SourceHealth>; onPickSource: (id: string | null) => void; playUri: (u: string, title?: string) => void; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void; browseTarget?: string | null; onBrowseTargetDone?: () => void }) {
+export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, act, say, browseTarget, onBrowseTargetDone, onBack }: { sources: Source[]; src: string | null; upnpDevs: UpnpDevice[]; health: Record<string, SourceHealth>; onPickSource: (id: string | null) => void; playUri: (u: string, title?: string) => void; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void; browseTarget?: string | null; onBrowseTargetDone?: () => void; onBack?: () => void }) {
   const [path, setPath] = useState<BrowseSeg[]>([]);
   const [entries, setEntries] = useState<BrowseEntry[]>([]);
   const [loading, setLoading] = useState(false);
@@ -57,6 +57,11 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
   const curUri = isItemDir && fmt ? withFormatQuery(rawUri, fmt) : rawUri;
 
   useEffect(() => { setPath([]); setFmt(""); }, [id]);
+  // #671: Back returns to where Browse was opened from (search), else goes up one level.
+  const entryDepth = useRef(0);
+  const goBack = onBack && path.length <= entryDepth.current ? onBack
+    : path.length > 0 ? () => setPath(path.slice(0, -1))
+    : !allRoot ? () => onPickSource(null) : null;
   // navigation dans un autre dossier : le filtre format est réinitialisé
   useEffect(() => { setFmt(""); }, [path]);
   // #186 : navigation demandée vers un URI précis (ex. dossier d'un résultat de
@@ -71,6 +76,7 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
     const rel = slash < 0 ? "" : rest.slice(slash + 1);
     const names = rel.split("/").filter(Boolean);
     let cur = `src://${tid}`;
+    entryDepth.current = names.length;
     setPath(names.map((n, i) => {
       cur += `/${n}`;
       let name = n;
@@ -222,6 +228,7 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
   return (
     <div>
       <div className="toolbar">
+        {goBack && <button className="icon-btn" aria-label={t("Retour")} title={t("Retour")} onClick={goBack}><Icon name="back" size={18} /></button>}
         <div className="crumb">
           {/* #317 : le fil d'Ariane reflète l'arborescence réelle de la source :
               🏠 Toutes les sources › <source> › dossier › … (plus de ←/🏠 au milieu). */}

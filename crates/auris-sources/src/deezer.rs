@@ -68,6 +68,7 @@ fn track_entry(src_id: &str, t: &Value) -> Option<BrowseEntry> {
         size: None,
         format: None,
         is_audio: true,
+        meta: None,
     })
 }
 
@@ -158,6 +159,7 @@ pub fn dir_entry(src_id: &str, rel: &str, name: &str) -> BrowseEntry {
         size: None,
         format: None,
         is_audio: false,
+        meta: None,
     }
 }
 

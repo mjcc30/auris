@@ -94,7 +94,10 @@ const RIP_IDLE = { whipper_available: false, whipper_version: "", phase: "idle",
 const BT_IDLE = { available: false, version: "", management: "none", os: "linux", adapter_on: false, scanning: false, devices: [], found: [], bt_outputs: [], log: [], error: null };
 let btState = BT_IDLE; // #34 : surchargeable via POST /api/__test/mock-bluetooth
 const CAST_IDLE = { available: true, scanning: false, devices: [], active: null, log: [], error: null };
-let castState = CAST_IDLE; // #28 : surchargeable via POST /api/__test/mock-cast
+let castState = CAST_IDLE;
+// #668: other devices with Auris open, and the "Play here" target
+const MOCK_DEVICES = [{ id: "mock-ipad", name: "Safari · iPad" }, { id: "mock-phone", name: "Chrome · Android" }];
+let mockTarget = null; // #28 : surchargeable via POST /api/__test/mock-cast
 const SPOT_IDLE = { available: false, version: "", running: false, pid: null, device_name: "Auris Mock", backend: "", bitrate: 0, last_event: null, track_id: null, position_ms: null, codec: "", tags: "", country: "", votes: 0 };
 // PNG 1x1 transparent : les pistes du mock n'ont pas de pochette, on sert un placeholder
 const PNG_1PX = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
@@ -540,6 +543,16 @@ let installedThemes = [];
 const GET_ROUTES = {
   "/api/auth/status": { required: false, authenticated: true },
   "/api/state": () => state,
+  // #794: a DSD track on a Linux DAC; dsd_mode follows the saved setting, native uses the ALSA "dsd-natif" backend
+  "/api/signal-path": () => ({
+    service: "local", uri: "local://music/dsd.dsf", title: "Piste DSD", live: false, stream_title: null,
+    format_kind: "dsd", sample_rate: 5644800, bits: 1, channels: 2, resampling: false,
+    dsd_mode: settings.playback.dsd_mode, exclusive: false,
+    output_backend: settings.playback.dsd_mode === "native" ? "dsd-natif" : "cpal", output_mode: "local", device: "DAC USB",
+    volume_mode: "disabled", volume_curve: "logarithmic", volume: 100, max_volume: 100, muted: false,
+    loudness: false, loudness_target_lufs: -14, loudness_gain_db: null, eq_enabled: false, eq_bands: [],
+    dsp: "Interne", crossfade_secs: 0, gapless: true,
+  }),
   "/api/sources": () => mockSources,
   "/api/sources/health": () => mockHealth,
   "/api/flow": () => flowStatus(),
@@ -612,6 +625,7 @@ const GET_ROUTES = {
   "/api/spotify/status": () => SPOT_IDLE,
   "/api/bluetooth/status": () => btState,
   "/api/cast/devices": () => castState,
+  "/api/player/clients": () => ({ clients: MOCK_DEVICES, target: mockTarget }),
   "/api/usb/devices": [],
   "/api/shares": () => mockShares,
   "/api/network/interfaces": [],
@@ -772,11 +786,19 @@ async function handleApi(req, res, url) {
     if (t) return send(200, setCurrent(state.queue.indexOf(t)));
     return send(404, { error: "mock: piste inconnue" });
   }
+  if (req.method === "POST" && path === "/api/spotify/resolve") {
+    // #582: a library copy keeps its URI, the other tracks wait for playback as spotify:track:<id>
+    if (!/open\.spotify\.com\/|^spotify:/.test(String(data.url ?? ""))) {
+      return send(400, { error: `lien Spotify non reconnu : ${data.url}` });
+    }
+    const fromSpotify = { ...tracks[1], id: "sp1", uri: "spotify:track:4cOdK2wGLETKBW3PvgPWqT", source_id: "spotify", format: null };
+    return send(200, { kind: "playlist", name: "Playlist Test", tracks: [tracks[0], fromSpotify] });
+  }
   if (req.method === "POST" && path === "/api/player/repeat") { state.repeat = data.mode; broadcast(); return send(200, state); }
   if (req.method === "POST" && path === "/api/player/shuffle") { state.shuffle = !!data.enabled; broadcast(); return send(200, state); }
   if (req.method === "POST" && path === "/api/player/volume") { state.volume = data.volume; return send(200, state); }
   if (req.method === "POST" && path === "/api/player/mute") { state.muted = !!data.muted; return send(200, state); }
-  if (req.method === "POST" && path === "/api/player/seek") { state.position_secs = data.secs; return send(200, state); }
+  if (req.method === "POST" && path === "/api/player/seek") { state.position_secs = data.secs; broadcast(); return send(200, state); }
   if (req.method === "POST" && path === "/api/queue/append") {
     const uris = Array.isArray(data.uris) ? data.uris : [];
     const added = uris.map((u, i) => {
@@ -1126,7 +1148,7 @@ async function handleApi(req, res, url) {
     return send(200, { installed: true, version: "2026.01.01", path: "/data/auris/bin/yt-dlp", asset: "yt-dlp", release: "2026.01.01" });
   }
   if (req.method === "GET" && path === "/api/__test/raw-settings") return send(200, settings);
-  if (req.method === "POST" && path === "/api/__test/reset") { settings.system.access_token = null; settings.lastfm = {}; settings.listenbrainz = {}; settings.spotify = {}; state = initialState(); rec = { recording: false, url: null, started_at: null, elapsed_secs: 0, current_title: null, bytes_written: 0, files: [], output_dir: null, error: null }; recFiles = recFilesInit(); resetBrowseMock(); flow = { active: false, started_at: null, generated_at: null, count: 0, seed: null }; skips = {}; ytdlp = ytdlpInit(); mockChannel = "stable"; mockUpdate = null; mockSources = []; lastSourceWrite = null; mockHealth = []; mockScan = scanIdle(); mockScanPolls = 0; mockOauth = new Set(); mockOauthExpired = new Set(); mockPins = { albums: [], playlists: [], radios: [] }; mockPlaylists = []; installedPlugins = []; installedThemes = []; mockShares = []; btState = BT_IDLE; castState = CAST_IDLE; mrState = { self_id: "mock-self", self_name: "Auris Mock", peers: [], groups: [], clocks: [] }; broadcast(); return send(200, state); }
+  if (req.method === "POST" && path === "/api/__test/reset") { settings.system.access_token = null; settings.lastfm = {}; settings.listenbrainz = {}; settings.spotify = {}; state = initialState(); rec = { recording: false, url: null, started_at: null, elapsed_secs: 0, current_title: null, bytes_written: 0, files: [], output_dir: null, error: null }; recFiles = recFilesInit(); resetBrowseMock(); flow = { active: false, started_at: null, generated_at: null, count: 0, seed: null }; skips = {}; ytdlp = ytdlpInit(); mockChannel = "stable"; mockUpdate = null; mockSources = []; lastSourceWrite = null; mockHealth = []; mockScan = scanIdle(); mockScanPolls = 0; mockOauth = new Set(); mockOauthExpired = new Set(); mockPins = { albums: [], playlists: [], radios: [] }; mockPlaylists = []; installedPlugins = []; installedThemes = []; mockShares = []; btState = BT_IDLE; castState = CAST_IDLE; mockTarget = null; mrState = { self_id: "mock-self", self_name: "Auris Mock", peers: [], groups: [], clocks: [] }; broadcast(); return send(200, state); }
   if (req.method === "POST" && path === "/api/__test/set-update") {
     // #309 : force le payload de GET /api/system/update (ex. erreur de check)
     mockUpdate = data.update ?? null;
@@ -1353,6 +1375,7 @@ async function handleApi(req, res, url) {
   }
   if (req.method === "POST" && path === "/api/player/output") {
     state.output_mode = data?.mode === "browser" || data?.mode === "cast" ? data.mode : "local";
+    mockTarget = state.output_mode === "browser" ? (data?.client ?? null) : null;
     broadcast();
     return send(200, state);
   }

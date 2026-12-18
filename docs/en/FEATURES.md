@@ -35,6 +35,8 @@ kanban ticket with acceptance criteria (see [USER_STORIES.md](USER_STORIES.md)).
 ## Must have — v0.3.0 (audiophile audio)
 
 - [x] DSD64/128/256: DSF/DFF playback → 24-bit DoP to the DAC (up to DSD256) (#6)
+- [x] DSD → PCM conversion (DSD64 to DSD512 → 88.2 kHz, low-pass at 28 kHz) for `dsd_mode = pcm` and for the outputs that cannot carry DoP (browser, Cast) (#753)
+- [x] Native DSD up to DSD512 (`dsd_mode = native`, Linux): raw `DSD_U32_BE` / `DSD_U32_LE` on the ALSA `hw:` card, no DoP and no resampling; explicit fallback to DoP (≤ DSD256), then PCM, with the reason shown (#756)
 - [x] Gapless + adjustable crossfade between tracks (#37)
 - [x] Reliable position/duration, precise seek (coarse + instant ffmpeg seek fallback #54)
 - [x] Quality badge (PCM xx bit/xx kHz, DSDxx) in the UI + DoP banner (#59)
@@ -49,7 +51,7 @@ kanban ticket with acceptance criteria (see [USER_STORIES.md](USER_STORIES.md)).
 ## Should have — v0.5.0 (Settings à la Nova)
 
 - [x] `Settings` model persisted in `config.toml` (`[settings]`) + `GET/PUT /api/settings` (validation, 400 if invalid)
-- [x] Playback settings hot-applied to the engine: volume curve (log/linear), max volume (caps the current volume), software volume mode / disabled (bit-perfect, gain 1.0), gapless, resampling off, DSD mode (DoP/PCM)
+- [x] Playback settings hot-applied to the engine: volume curve (log/linear), max volume (caps the current volume), software volume mode / disabled (bit-perfect, gain 1.0), gapless, resampling off, DSD mode (DoP/PCM/native)
 - [x] Appearance: dark / light / system theme, custom accent color `#RRGGBB`, optional background image
 - [x] System: device name, timezone, storage usage (`/api/system/storage`), logs (`/api/system/logs`, last 400 lines), confirmed factory reset (`{"confirm":"RESET"}`), reboot/shutdown via `power_control` (on by default #534, 403 if explicitly `false`)
 - [x] Settings page à la Nova: settings search + sections (Playback, Appearance, System, Network, Sources)

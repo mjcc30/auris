@@ -383,6 +383,7 @@ fn meta_from_probe(info: &ProbeInfo) -> TrackMeta {
             sample_rate: info.rate,
             bits: info.bits,
             channels: info.channels,
+            codec: None,
         }),
         has_cover: false,
         cover: None,

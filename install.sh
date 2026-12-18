@@ -194,6 +194,12 @@ WantedBy=default.target
 EOF
 fi
 
+if [ "$MODE" = "system" ] && [ -d /etc/sudoers.d ]; then
+  SYSTEMCTL_BIN="$(command -v systemctl || echo /usr/bin/systemctl)"
+  printf '%s ALL=(root) NOPASSWD: %s reboot, %s poweroff\n' "$USER_NAME" "$SYSTEMCTL_BIN" "$SYSTEMCTL_BIN" > /etc/sudoers.d/auris-power
+  chmod 440 /etc/sudoers.d/auris-power
+fi
+
 $SYSTEMCTL daemon-reload
 $SYSTEMCTL enable auris.service
 $SYSTEMCTL restart auris.service

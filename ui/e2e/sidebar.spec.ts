@@ -50,3 +50,23 @@ test.describe("Sidebar — footer épinglé (#320)", () => {
     expect(info.scrollOverflows).toBe(true);
   });
 });
+
+test.describe("Sidebar — compteurs tronqués (#669)", () => {
+  test("infobulle et texte complet au survol comme au focus clavier", async ({ page }) => {
+    await page.request.post("/api/__test/reset");
+    await page.route("**/api/library/stats", (route) => route.fulfill({
+      json: { tracks: 163881, albums: 11690, artists: 7224, playtime_secs: 41_000_000 },
+    }));
+    await page.goto("/");
+    const stats = page.locator(".sysinfo .stats");
+    await expect(stats).toContainText("163881");
+    const full = /7224 artistes · 11690 albums · 163881 titres · durée totale \d+:\d{2}:\d{2}/;
+    await expect(stats).toHaveAttribute("title", full);
+    await expect(stats).toHaveAttribute("aria-label", full);
+    // keyboard: focusable, and the line unwraps so nothing stays cut
+    await stats.focus();
+    await expect(stats).toBeFocused();
+    await expect(stats).toHaveCSS("white-space", "normal");
+    expect(await stats.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  });
+});

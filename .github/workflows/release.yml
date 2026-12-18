@@ -129,21 +129,27 @@ jobs:
         run: cargo build --release --target ${{ matrix.target }} -p auris
       - name: package
         shell: bash
+        # The updater downloads auris-<target>.tar.gz on every platform (#738):
+        # Windows gets one too; its .zip stays for manual download and the installer.
         run: |
+          tgz="auris-${{ matrix.target }}.tar.gz"
           if [[ "${{ matrix.asset }}" == *.zip ]]; then
             7z a ${{ matrix.asset }} target/${{ matrix.target }}/release/auris.exe
+            tar -czf "$tgz" -C target/${{ matrix.target }}/release auris.exe
           else
-            tar -czf ${{ matrix.asset }} -C target/${{ matrix.target }}/release auris
+            tar -czf "$tgz" -C target/${{ matrix.target }}/release auris
           fi
       - name: checksum
         shell: bash
         # Nom de fichier unique par target : sinon le merge-multiple du job
         # release écraserait tous les checksums.txt dans un seul fichier.
-        run: sha256sum ${{ matrix.asset }} > "checksums-${{ matrix.target }}.txt"
+        # sed drops the `*` that sha256sum writes on Windows (binary mode):
+        # the updater only parses `<hex>  <name>` lines (#738).
+        run: sha256sum auris-${{ matrix.target }}.* | sed 's/ \*/  /' > "checksums-${{ matrix.target }}.txt"
       - uses: actions/upload-artifact@v6
         with:
           name: ${{ matrix.asset }}
-          path: ${{ matrix.asset }}
+          path: auris-${{ matrix.target }}.*
       - uses: actions/upload-artifact@v6
         with:
           name: checksums-${{ matrix.target }}
@@ -221,6 +227,11 @@ jobs:
             chown auris:auris /var/lib/auris/config.toml
             chmod 640 /var/lib/auris/config.toml
           fi
+          if [ -d /etc/sudoers.d ]; then
+            SYSTEMCTL_BIN="$(command -v systemctl || echo /usr/bin/systemctl)"
+            printf 'auris ALL=(root) NOPASSWD: %s reboot, %s poweroff\n' "$SYSTEMCTL_BIN" "$SYSTEMCTL_BIN" > /etc/sudoers.d/auris-power
+            chmod 440 /etc/sudoers.d/auris-power
+          fi
           systemctl daemon-reload || true
           systemctl enable auris.service || true
           systemctl restart auris.service || true
@@ -233,6 +244,7 @@ jobs:
           if [ "$1" = "purge" ]; then
             systemctl stop auris.service || true
             systemctl disable auris.service || true
+            rm -f /etc/sudoers.d/auris-power
             userdel auris || true
             rm -rf /var/lib/auris
           fi
@@ -435,7 +447,10 @@ jobs:
           pattern: checksums-*
           merge-multiple: true
       - name: concat checksums
-        run: cat checksums/* > artifacts/checksums.txt
+        # The updater reads checksums-<target>.txt (#738): publish them too.
+        run: |
+          cat checksums/* > artifacts/checksums.txt
+          cp checksums/* artifacts/
       # Signature GPG des paquets (.deb/.rpm) quand la clé est fournie via
       # les secrets du dépôt (GPG_PRIVATE_KEY + GPG_PASSPHRASE). Sans secret,
       # les paquets sont publiés non signés.

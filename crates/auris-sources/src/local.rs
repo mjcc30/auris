@@ -111,6 +111,7 @@ impl LocalSource {
                             size: None,
                             format: None,
                             is_audio: false,
+                            meta: None,
                         });
                     }
                 }
@@ -121,6 +122,7 @@ impl LocalSource {
                     size: Some(m.size),
                     format: None,
                     is_audio: is_audio_file(&m.name),
+                    meta: None,
                 }),
             }
         }
@@ -204,6 +206,7 @@ impl SourceBackend for LocalSource {
                 size,
                 format: None,
                 is_audio: !is_dir && is_audio_file(&rel),
+                meta: None,
             });
         }
         out.sort_by_key(|e| (!e.is_dir, e.name.to_lowercase()));

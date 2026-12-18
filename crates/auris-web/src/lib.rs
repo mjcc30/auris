@@ -4,23 +4,21 @@
 //! self-contained, no separate frontend install is required.
 
 use std::net::SocketAddr;
-use std::sync::Arc;
 
 use axum::{
     Json, Router,
-    extract::{Path, Query, State, WebSocketUpgrade},
+    extract::{Path, Query, State},
     http::{StatusCode, Uri, header},
     response::{IntoResponse, Response},
     routing::{delete, get, post},
 };
-use futures_util::{SinkExt, StreamExt};
 use rust_embed::RustEmbed;
 use serde::{Deserialize, Serialize};
 
 use auris_core::{
     Alarm, AurisError, BrowseEntry, FavKind, Favorites, LibraryStats, OutputMode, PinKind, Pins,
     PlayStatus, Playlist, RadioEntry, RepeatMode, SearchGroup, SearchResults, ShareKind, ShareLink,
-    SmartRules, Source, SourceHealth, Track, WsEvent, ZipWriter, lyrics, search_semantic,
+    SmartRules, Source, Track, WsEvent, ZipWriter, lyrics, search_semantic,
 };
 use auris_player::{TrackMeta, probe_meta_with_path, wasapi_dop, wasapi_exclusive};
 use auris_sources::{SourcesManager, UriRef, discover_removable, resolve_uri};
@@ -29,6 +27,7 @@ mod artistinfo;
 mod artwork;
 mod auth;
 pub mod bluetooth;
+mod browse_cover;
 mod camilla;
 pub mod cast;
 mod discord;
@@ -37,14 +36,17 @@ pub mod downloads;
 pub mod extract;
 mod flow;
 pub mod fs;
+mod json_store;
 mod lastfm;
 mod listenbrainz;
+pub mod live;
 mod mix;
 pub mod mpd;
 mod multiroom;
 mod network;
 pub mod oauth;
 mod packs;
+mod play;
 mod plugins;
 mod podcasts;
 mod radios;
@@ -54,15 +56,18 @@ mod settings;
 pub mod signal_path;
 pub mod socketio;
 pub mod source_health;
+mod source_routes;
 pub mod spotify;
+mod spotify_links;
 mod state;
 pub mod subsonic;
 mod util;
 mod volumio_v1;
 mod ytdlp;
 
+use play::{QueueAddBody, resolve_uri_tracks};
 pub(crate) use util::audio_content_type;
-use util::{content_type_for_image, html_escape, strip_ansi, urlencode, zip_download_name};
+use util::{html_escape, strip_ansi, urlencode, zip_download_name};
 
 pub use multiroom::{MultiroomHub, peer_id};
 pub use state::{
@@ -117,16 +122,6 @@ where
 // ---------- payloads ----------
 
 #[derive(Deserialize)]
-struct PlayBody {
-    uri: Option<String>,
-    track_id: Option<String>,
-    queue: Option<Vec<Track>>,
-    index: Option<usize>,
-    /// Display name sent by the UI (#145) — otherwise fallback to the URI segment.
-    title: Option<String>,
-}
-
-#[derive(Deserialize)]
 struct SeekBody {
     secs: f64,
 }
@@ -162,8 +157,8 @@ struct DeviceBody {
 }
 
 #[derive(Deserialize)]
-struct BrowseQuery {
-    uri: String,
+pub(crate) struct BrowseQuery {
+    pub(crate) uri: String,
 }
 
 #[derive(Deserialize)]
@@ -207,31 +202,6 @@ struct ToggleBody {
     enabled: bool,
 }
 
-/// Display title of a track added by URI (#145): the `title` sent by
-/// the UI (name of the "Browse" entry, e.g. "Adele — Skyfall" for a
-/// Deezer source) when present, otherwise fallback to the last URI segment.
-fn display_title(uri: &str, title: &Option<String>) -> String {
-    if let Some(s) = title.as_deref().map(str::trim)
-        && !s.is_empty()
-    {
-        return s.to_string();
-    }
-    uri.rsplit('/')
-        .next()
-        .unwrap_or(uri)
-        .split(['?', '#'])
-        .next()
-        .unwrap_or(uri)
-        .to_string()
-}
-
-#[derive(Deserialize)]
-struct QueueAddBody {
-    uri: String,
-    /// Display name sent by the UI (#145).
-    title: Option<String>,
-}
-
 /// Reorder the queue (#432): move the item at `from` to position `to`.
 #[derive(Deserialize)]
 struct QueueMoveBody {
@@ -264,7 +234,7 @@ pub fn router(state: AppState) -> Router {
         )
         // player
         .route("/api/state", get(get_state))
-        .route("/api/player/play", post(post_play))
+        .route("/api/player/play", post(play::post_play))
         .route(
             "/api/player/pause",
             post(|State(s): State<AppState>| async move {
@@ -309,8 +279,8 @@ pub fn router(state: AppState) -> Router {
         .route("/api/player/shuffle", post(post_shuffle))
         // queue
         .route("/api/queue", get(get_queue).post(post_queue))
-        .route("/api/queue/add", post(post_queue_add))
-        .route("/api/queue/add-next", post(post_queue_add_next))
+        .route("/api/queue/add", post(play::post_queue_add))
+        .route("/api/queue/add-next", post(play::post_queue_add_next))
         .route("/api/queue/append", post(post_queue_append))
         .route("/api/queue/move", post(post_queue_move))
         .route(
@@ -365,15 +335,23 @@ pub fn router(state: AppState) -> Router {
         .route("/api/library/scan", post(post_scan))
         .route("/api/library/scan/status", get(get_scan_status))
         // sources
-        .route("/api/sources", get(get_sources).post(post_source))
+        .route(
+            "/api/sources",
+            get(source_routes::get_sources).post(source_routes::post_source),
+        )
         .route(
             "/api/sources/{id}",
-            delete(delete_source).patch(patch_source).put(put_source),
+            delete(source_routes::delete_source)
+                .patch(source_routes::patch_source)
+                .put(source_routes::put_source),
         )
-        .route("/api/sources/health", get(get_source_health))
-        .route("/api/sources/{id}/probe", post(probe_source))
-        .route("/api/sources/{id}/test-playback", post(test_playback))
-        .route("/api/sources/{id}/move", post(move_source))
+        .route("/api/sources/health", get(source_routes::get_source_health))
+        .route("/api/sources/{id}/probe", post(source_routes::probe_source))
+        .route(
+            "/api/sources/{id}/test-playback",
+            post(source_routes::test_playback),
+        )
+        .route("/api/sources/{id}/move", post(source_routes::move_source))
         .route("/api/sources/{id}/oauth/start", post(oauth::start_oauth))
         .route("/api/sources/{id}/extract", post(extract::post_extract)) // #152 ZIP extract
         .route(
@@ -386,7 +364,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/browse", get(get_browse))
         .route("/api/fs/browse", get(fs::get_fs_browse)) // #151 host folder picker
         .route("/api/browse/tree", get(get_browse_tree))
-        .route("/api/browse/cover", get(get_browse_cover))
+        .route("/api/browse/cover", get(browse_cover::get_browse_cover))
         .route("/api/browse/file", delete(recorder::delete_local_file))
         // web radios
         .route(
@@ -557,9 +535,10 @@ pub fn router(state: AppState) -> Router {
         .route("/api/multiroom/volume", post(multiroom::post_volume))
         .route("/api/multiroom/receive", post(multiroom::post_receive))
         // websocket
-        .route("/ws", get(ws_handler))
-        .route("/ws/audio", get(ws_audio_handler))
-        .route("/api/player/output", post(post_output));
+        .route("/ws", get(live::ws_handler))
+        .route("/ws/audio", get(live::ws_audio_handler))
+        .route("/api/player/output", post(live::post_output))
+        .route("/api/player/clients", get(live::get_clients));
 
     // Public routes even when an access token is configured (#97):
     // authentication, share links (token in the URL) and the DLNA speaker
@@ -587,6 +566,8 @@ pub fn router(state: AppState) -> Router {
         .merge(signal_path::router())
         // CamillaDSP bridge (status + profile) — #82
         .merge(camilla::router())
+        // Spotify links played from the other sources — #582
+        .merge(spotify_links::router())
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             auth::require_auth,
@@ -726,115 +707,6 @@ async fn get_state(State(s): State<AppState>) -> Json<auris_core::PlayerState> {
     Json(s.engine.state())
 }
 
-async fn post_play(
-    State(s): State<AppState>,
-    Json(body): Json<PlayBody>,
-) -> ApiResult<Json<auris_core::PlayerState>> {
-    if let Some(queue) = body.queue {
-        let idx = body.index.unwrap_or(0);
-        // Adopts the real library Tracks when the uri is scanned:
-        // the id of the current track must stay the library one,
-        // otherwise "Share" returns "track not found".
-        let queue = queue
-            .into_iter()
-            .map(|t| s.library.get_by_uri(&t.uri).unwrap_or(t))
-            .collect::<Vec<_>>();
-        // Records played tracks into the library: id lookups
-        // (lyrics / infos / share / cover) must land on the
-        // track, even if it comes from Browse and was not scanned.
-        // http(s) URIs (web radios) are NOT recorded: they are
-        // not scanned files.
-        for t in &queue {
-            if !auris_sources::is_http_uri(&t.uri) {
-                let _ = s.library.upsert_track(t);
-            }
-        }
-        s.engine.play_queue(queue, idx);
-    } else if let Some(track_id) = body.track_id {
-        let t = s
-            .library
-            .track(&track_id)
-            .ok_or_else(|| AurisError::TrackNotFound(track_id.clone()))?;
-        s.engine.play_queue(vec![t], 0);
-    } else if let Some(uri) = body.uri {
-        // a folder is played as "play all": queue filled with its audio files
-        let sources = s.sources.clone();
-        let uri_stat = uri.clone();
-        let handle = tokio::runtime::Handle::current();
-        let is_dir = offload_io(move || handle.block_on(sources.stat(&uri_stat)).map(|e| e.is_dir))
-            .await
-            .unwrap_or(false);
-        if is_dir {
-            let tracks = browse_tracks_offload(&s.sources, &uri).await?;
-            if tracks.is_empty() {
-                return Err(AurisError::other("dossier sans fichier audio".to_string()).into());
-            }
-            let tracks = tracks
-                .into_iter()
-                .map(|t| s.library.get_by_uri(&t.uri).unwrap_or(t))
-                .collect::<Vec<_>>();
-            for t in &tracks {
-                if !auris_sources::is_http_uri(&t.uri) {
-                    let _ = s.library.upsert_track(t);
-                }
-            }
-            s.engine.play_queue(tracks, 0);
-            return Ok(Json(s.engine.state()));
-        }
-        // file: library track if scanned, otherwise playback by uri
-        if let Some(t) = s.library.get_by_uri(&uri) {
-            s.engine.play_queue(vec![t], 0);
-        } else if auris_sources::is_http_uri(&uri) {
-            // direct http(s) URL (web radio / remote file): playback by
-            // uri without library upsert (not a scanned file)
-            let mut t = Track::new(uri.clone(), "http".into());
-            t.title = display_title(&uri, &body.title);
-            t.finalize_keys();
-            s.engine.play_queue(vec![t], 0);
-        } else {
-            // unscanned track: we create and record it so that
-            // id lookups (lyrics / infos / share) work afterwards
-            let source_id = auris_sources::parse_src_uri(&uri)
-                .map(|(id, _)| id)
-                .unwrap_or_default();
-            let mut t = Track::new(uri.clone(), source_id);
-            t.title = display_title(&uri, &body.title);
-            t.finalize_keys();
-            let _ = s.library.upsert_track(&t);
-            s.engine.play_queue(vec![t], 0);
-        }
-    } else {
-        return Err(AurisError::InvalidUri("uri, track_id ou queue requis".into()).into());
-    }
-    Ok(Json(s.engine.state()))
-}
-
-/// Builds a playable track from a browse entry.
-fn track_from_entry(e: BrowseEntry) -> Track {
-    let source_id = auris_sources::parse_src_uri(&e.uri)
-        .map(|(id, _)| id)
-        .unwrap_or_default();
-    let mut t = Track::new(e.uri.clone(), source_id);
-    t.title = e.name.clone();
-    t.size_bytes = e.size;
-    t.finalize_keys();
-    t
-}
-
-/// Builds playable tracks from the audio files of a folder.
-/// Recursive browsing (blocking disk/network IO, sometimes slow
-/// on a NAS) runs outside async workers to keep the UI responsive.
-async fn browse_tracks_offload(
-    sources: &Arc<SourcesManager>,
-    dir_uri: &str,
-) -> ApiResult<Vec<Track>> {
-    let sources = sources.clone();
-    let uri = dir_uri.to_string();
-    let handle = tokio::runtime::Handle::current();
-    let entries = offload_io(move || handle.block_on(sources.walk_audio(&uri))).await?;
-    Ok(entries.into_iter().map(track_from_entry).collect())
-}
-
 async fn post_seek(
     State(s): State<AppState>,
     Json(b): Json<SeekBody>,
@@ -879,78 +751,6 @@ async fn post_queue(
     Json(t): Json<Track>,
 ) -> ApiResult<Json<auris_core::PlayerState>> {
     s.engine.enqueue(t);
-    Ok(Json(s.engine.state()))
-}
-
-/// Adds a URI (file, folder or URL) to the queue.
-async fn post_queue_add(
-    State(s): State<AppState>,
-    Json(b): Json<QueueAddBody>,
-) -> ApiResult<Json<auris_core::PlayerState>> {
-    // an http(s) URL is never a folder: skip the network stat
-    let is_dir = if auris_sources::is_http_uri(&b.uri) {
-        false
-    } else {
-        let sources = s.sources.clone();
-        let uri_stat = b.uri.clone();
-        let handle = tokio::runtime::Handle::current();
-        offload_io(move || handle.block_on(sources.stat(&uri_stat)).map(|e| e.is_dir))
-            .await
-            .unwrap_or(false)
-    };
-    if is_dir {
-        for t in browse_tracks_offload(&s.sources, &b.uri).await? {
-            s.engine.enqueue(t);
-        }
-        return Ok(Json(s.engine.state()));
-    }
-    let source_id = auris_sources::parse_src_uri(&b.uri)
-        .map(|(id, _)| id)
-        .unwrap_or_default();
-    let mut t = Track::new(b.uri.clone(), source_id);
-    t.title = display_title(&b.uri, &b.title);
-    t.finalize_keys();
-    s.engine.enqueue(t);
-    Ok(Json(s.engine.state()))
-}
-
-/// "Play next": inserts a URI (file, folder or URL) right after the
-/// current track in the queue.
-async fn post_queue_add_next(
-    State(s): State<AppState>,
-    Json(b): Json<QueueAddBody>,
-) -> ApiResult<Json<auris_core::PlayerState>> {
-    // an http(s) URL is never a folder: skip the network stat
-    let is_dir = if auris_sources::is_http_uri(&b.uri) {
-        false
-    } else {
-        let sources = s.sources.clone();
-        let uri_stat = b.uri.clone();
-        let handle = tokio::runtime::Handle::current();
-        offload_io(move || handle.block_on(sources.stat(&uri_stat)).map(|e| e.is_dir))
-            .await
-            .unwrap_or(false)
-    };
-    if is_dir {
-        let tracks = browse_tracks_offload(&s.sources, &b.uri).await?;
-        for t in &tracks {
-            if !auris_sources::is_http_uri(&t.uri) {
-                let _ = s.library.upsert_track(t);
-            }
-        }
-        s.engine.enqueue_next(tracks);
-        return Ok(Json(s.engine.state()));
-    }
-    let source_id = auris_sources::parse_src_uri(&b.uri)
-        .map(|(id, _)| id)
-        .unwrap_or_default();
-    let mut t = Track::new(b.uri.clone(), source_id);
-    t.title = display_title(&b.uri, &b.title);
-    t.finalize_keys();
-    if !auris_sources::is_http_uri(&t.uri) {
-        let _ = s.library.upsert_track(&t);
-    }
-    s.engine.enqueue_next(vec![t]);
     Ok(Json(s.engine.state()))
 }
 
@@ -1713,166 +1513,6 @@ async fn get_scan_status(State(s): State<AppState>) -> Json<serde_json::Value> {
     Json(serde_json::to_value(s.library.scan_status()).unwrap_or_default())
 }
 
-async fn get_sources(State(s): State<AppState>) -> Json<Vec<Source>> {
-    Json(s.sources.list())
-}
-async fn post_source(
-    State(s): State<AppState>,
-    Json(src): Json<Source>,
-) -> ApiResult<Json<Source>> {
-    s.sources.add(src.clone())?;
-    s.persist_sources();
-    Ok(Json(src))
-}
-async fn delete_source(
-    State(s): State<AppState>,
-    Path(id): Path<String>,
-) -> ApiResult<Json<serde_json::Value>> {
-    s.sources.remove(&id)?;
-    s.health.forget(&id);
-    s.persist_sources();
-    Ok(Json(serde_json::json!({ "removed": id })))
-}
-
-/// `GET /api/sources/health` — latest known health probes (#117).
-async fn get_source_health(State(s): State<AppState>) -> Json<Vec<SourceHealth>> {
-    Json(s.health.list())
-}
-
-/// `POST /api/sources/{id}/probe` — immediate probe of a source (#117):
-/// root listing + read of a snippet, result persisted.
-async fn probe_source(
-    State(s): State<AppState>,
-    Path(id): Path<String>,
-) -> ApiResult<Json<SourceHealth>> {
-    let sources = s.sources.clone();
-    let handle = tokio::runtime::Handle::current();
-    let h = offload_io(move || Ok(handle.block_on(sources.probe(&id)))).await?;
-    s.health.record(h.clone());
-    Ok(Json(h))
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct TestPlaybackBody {
-    /// Explicit track id (`src://<id>/track/<id>` tail). When absent, the
-    /// first audio entry of the source favorites is probed (#538).
-    #[serde(default)]
-    track_id: Option<String>,
-}
-
-/// `POST /api/sources/{id}/test-playback` — resolves one track's signed
-/// stream URL server-side to verify the source credentials (#538, Qobuz
-/// « Tester la lecture »). The signed URL itself is never returned.
-async fn test_playback(
-    State(s): State<AppState>,
-    Path(id): Path<String>,
-    Json(b): Json<TestPlaybackBody>,
-) -> ApiResult<Json<serde_json::Value>> {
-    let backend = s
-        .sources
-        .backend(&id)
-        .ok_or_else(|| ApiError(AurisError::SourceNotFound(id.clone())))?;
-    let (track_id, track_name) = match b.track_id {
-        Some(t) if !t.trim().is_empty() => (t.trim().to_string(), None),
-        _ => {
-            let sources = s.sources.clone();
-            let handle = tokio::runtime::Handle::current();
-            let uri = format!("src://{id}/favorites/tracks");
-            let entries = offload_io(move || handle.block_on(sources.browse(&uri))).await?;
-            let entry = entries.iter().find(|e| e.is_audio).ok_or_else(|| {
-                ApiError(AurisError::other(
-                    "aucune piste audio dans les favoris pour le test de lecture".to_string(),
-                ))
-            })?;
-            let tid = entry
-                .uri
-                .rsplit('/')
-                .next()
-                .filter(|x| !x.is_empty())
-                .ok_or_else(|| ApiError(AurisError::other("uri de piste invalide".to_string())))?
-                .to_string();
-            (tid, Some(entry.name.clone()))
-        }
-    };
-    let (url, format) = backend.test_track(&track_id).await.map_err(ApiError)?;
-    if url.trim().is_empty() {
-        return Err(ApiError(AurisError::other(
-            "la source a renvoyé une URL de lecture vide".to_string(),
-        )));
-    }
-    Ok(Json(serde_json::json!({
-        "ok": true,
-        "track_id": track_id,
-        "track": track_name,
-        "format": format,
-        "url_ok": true,
-    })))
-}
-
-#[derive(Deserialize)]
-struct MoveBody {
-    /// -1 = up, +1 = down in the source order (#117). Legacy; prefer `to`.
-    #[serde(default)]
-    dir: Option<i32>,
-    /// Target index of the source order — drag & drop (#464). Wins over `dir`.
-    #[serde(default)]
-    to: Option<usize>,
-}
-
-/// `POST /api/sources/{id}/move` — reorders sources (try priority, #117).
-/// Accepts `to` (absolute index, drag & drop #464) or legacy `dir` (+-1).
-async fn move_source(
-    State(s): State<AppState>,
-    Path(id): Path<String>,
-    Json(b): Json<MoveBody>,
-) -> ApiResult<Json<serde_json::Value>> {
-    match (b.to, b.dir) {
-        (Some(to), _) => s.sources.move_source_to(&id, to)?,
-        (None, Some(dir)) => s.sources.move_source(&id, dir)?,
-        (None, None) => {
-            return Err(ApiError(AurisError::other(
-                "corps vide : attendu `to` (index) ou `dir` (+-1)".to_string(),
-            )));
-        }
-    }
-    s.persist_sources();
-    let order: Vec<String> = s.sources.list().iter().map(|x| x.id.clone()).collect();
-    Ok(Json(serde_json::json!({ "id": id, "order": order })))
-}
-async fn put_source(
-    State(s): State<AppState>,
-    Path(id): Path<String>,
-    Json(mut src): Json<Source>,
-) -> ApiResult<Json<Source>> {
-    if src.id != id {
-        return Err(
-            AurisError::other("l'id du corps doit correspondre a l'URL".to_string()).into(),
-        );
-    }
-    src.id = id.clone();
-    s.sources.update(src.clone())?;
-    // the address/params changed: the previous health probe is stale (#314)
-    s.health.forget(&id);
-    s.persist_sources();
-    // re-probe in the background so the badge reflects the new address
-    let sources = s.sources.clone();
-    let health = s.health.clone();
-    tokio::spawn(async move {
-        let h = sources.probe(&id).await;
-        health.record(h);
-    });
-    Ok(Json(src))
-}
-async fn patch_source(
-    State(s): State<AppState>,
-    Path(id): Path<String>,
-    Json(b): Json<ToggleBody>,
-) -> ApiResult<Json<serde_json::Value>> {
-    s.sources.set_enabled(&id, b.enabled)?;
-    s.persist_sources();
-    Ok(Json(serde_json::json!({ "id": id, "enabled": b.enabled })))
-}
 async fn get_browse(
     State(s): State<AppState>,
     Query(q): Query<BrowseQuery>,
@@ -1921,129 +1561,6 @@ async fn get_browse_tree(
     })
     .await?;
     Ok(Json(out))
-}
-
-/// Recognized image extensions for a folder cover.
-const COVER_EXTS: [&str; 4] = ["jpg", "jpeg", "png", "webp"];
-/// Priority cover file names (cover.jpg, folder.jpg...).
-const COVER_NAMES: [&str; 6] = ["cover", "folder", "front", "albumart", "art", "thumb"];
-
-/// Folder cover (Browse view): image file in the folder
-/// (cover.jpg, folder.jpg...), otherwise embedded cover of the first
-/// audio file. `None` if none.
-async fn browse_cover(
-    sources: &SourcesManager,
-    uri: &str,
-) -> auris_core::Result<Option<(Vec<u8>, &'static str)>> {
-    use std::io::Read as _;
-    // Source-provided cover URL (e.g. archive.org item thumbnail #246): one
-    // cheap GET, instead of one metadata probe + audio probe per list entry.
-    if let Ok(UriRef::Src { source_id, path }) = resolve_uri(uri)
-        && let Some(b) = sources.backend(&source_id)
-        && let Some(url) = b.cover_url(&path)
-    {
-        let client = reqwest::blocking::Client::builder()
-            .connect_timeout(std::time::Duration::from_secs(5))
-            .timeout(std::time::Duration::from_secs(10))
-            .build()
-            .unwrap_or_else(|_| reqwest::blocking::Client::new());
-        let resp = client
-            .get(&url)
-            .send()
-            .map_err(|e| auris_core::AurisError::Network(format!("cover GET {url}: {e}")))?;
-        if !resp.status().is_success() {
-            return Ok(None);
-        }
-        let ct_hdr = resp
-            .headers()
-            .get(reqwest::header::CONTENT_TYPE)
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or("")
-            .to_string();
-        let buf = resp
-            .bytes()
-            .map_err(|e| auris_core::AurisError::Network(format!("cover GET {url}: {e}")))?;
-        let ct = if ct_hdr.starts_with("image/") {
-            // keep only the static mime part
-            match ct_hdr.split(';').next().unwrap_or("").trim() {
-                "image/png" => "image/png",
-                "image/webp" => "image/webp",
-                "image/gif" => "image/gif",
-                _ => "image/jpeg",
-            }
-        } else {
-            content_type_for_image(&url, &buf)
-        };
-        return Ok(Some((buf.to_vec(), ct)));
-    }
-    let entries = sources.browse(uri).await?;
-    let files: Vec<&BrowseEntry> = entries.iter().filter(|e| !e.is_dir).collect();
-    let ext_of =
-        |e: &BrowseEntry| -> String { e.name.rsplit('.').next().unwrap_or("").to_lowercase() };
-    let img = COVER_NAMES
-        .iter()
-        .find_map(|want| {
-            files.iter().copied().find(|e| {
-                let lower = e.name.to_lowercase();
-                let stem = lower.rsplit('.').next().unwrap_or(lower.as_str());
-                stem == *want && COVER_EXTS.contains(&ext_of(e).as_str())
-            })
-        })
-        .or_else(|| {
-            files
-                .iter()
-                .copied()
-                .find(|e| COVER_EXTS.contains(&ext_of(e).as_str()))
-        });
-    if let Some(e) = img {
-        let r = sources.open_uri(&e.uri).await?;
-        let mut buf = Vec::new();
-        std::io::Read::take(r, 15 * 1024 * 1024)
-            .read_to_end(&mut buf)
-            .map_err(|e| AurisError::other(format!("lecture pochette: {e}")))?;
-        let ct = content_type_for_image(&e.name, &buf);
-        return Ok(Some((buf, ct)));
-    }
-    let audio = files
-        .iter()
-        .copied()
-        .filter(|e| e.is_audio)
-        .min_by_key(|e| e.name.to_lowercase());
-    if let Some(e) = audio {
-        let ext = ext_of(e);
-        let r = sources.open_uri(&e.uri).await?;
-        if let Ok((meta, _, _)) = auris_player::probe_meta(r, &ext)
-            && let Some(c) = meta.cover
-        {
-            let ct = content_type_for_image(&e.name, &c);
-            return Ok(Some((c, ct)));
-        }
-    }
-    Ok(None)
-}
-
-async fn get_browse_cover(State(s): State<AppState>, Query(q): Query<BrowseQuery>) -> Response {
-    let sources = s.sources.clone();
-    let uri = q.uri.clone();
-    let handle = tokio::runtime::Handle::current();
-    // browse + open the 1st audio file + metadata probe:
-    // all blocking -> outside async workers.
-    let res = offload_io(move || handle.block_on(browse_cover(&sources, &uri))).await;
-    match res {
-        Ok(Some((bytes, ct))) => {
-            (StatusCode::OK, [(header::CONTENT_TYPE, ct)], bytes).into_response()
-        }
-        Ok(None) => (
-            StatusCode::NOT_FOUND,
-            Json(serde_json::json!({"error": "pas de pochette pour ce dossier"})),
-        )
-            .into_response(),
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(serde_json::json!({"error": e.0.to_string()})),
-        )
-            .into_response(),
-    }
 }
 
 #[derive(serde::Deserialize)]
@@ -2384,43 +1901,6 @@ async fn post_playlist(
     };
     let p = s.library.create_playlist(&b.name, ids)?;
     Ok(Json(p))
-}
-
-/// Resolves a URI (file or folder) into recordable tracks: folder ->
-/// all its audio files (recursive), file -> library track or
-/// track created on the fly. Tracks are upserted into the library.
-async fn resolve_uri_tracks(
-    s: &AppState,
-    uri: &str,
-    title: &Option<String>,
-) -> ApiResult<Vec<Track>> {
-    let mut tracks: Vec<Track> = Vec::new();
-    let sources = s.sources.clone();
-    let uri_stat = uri.to_string();
-    let handle = tokio::runtime::Handle::current();
-    let is_dir = offload_io(move || handle.block_on(sources.stat(&uri_stat)).map(|e| e.is_dir))
-        .await
-        .unwrap_or(false);
-    if is_dir {
-        tracks = browse_tracks_offload(&s.sources, uri).await?;
-    }
-    if tracks.is_empty() {
-        if let Some(t) = s.library.get_by_uri(uri) {
-            tracks = vec![t];
-        } else {
-            let source_id = auris_sources::parse_src_uri(uri)
-                .map(|(id, _)| id)
-                .unwrap_or_default();
-            let mut t = Track::new(uri.to_string(), source_id);
-            t.title = display_title(uri, title);
-            t.finalize_keys();
-            tracks = vec![t];
-        }
-    }
-    for t in &tracks {
-        let _ = s.library.upsert_track(t);
-    }
-    Ok(tracks)
 }
 
 async fn get_playlist(
@@ -2929,124 +2409,6 @@ async fn post_restart_audio() -> Json<serde_json::Value> {
     }
 }
 
-// ---------- "Play here": browser output ----------
-
-#[derive(Deserialize)]
-struct OutputBody {
-    mode: OutputMode,
-}
-
-async fn post_output(
-    State(s): State<AppState>,
-    Json(b): Json<OutputBody>,
-) -> Json<auris_core::PlayerState> {
-    s.engine.set_output_mode(b.mode);
-    let device = s.engine.state().audio_device;
-    s.persist_player(device, b.mode);
-    Json(s.engine.state())
-}
-
-async fn ws_audio_handler(ws: WebSocketUpgrade, State(s): State<AppState>) -> Response {
-    ws.on_upgrade(move |socket| handle_ws_audio(socket, s))
-}
-
-/// "Play here" binary stream: 1st text frame = JSON spec, then PCM f32 LE.
-async fn handle_ws_audio(socket: axum::extract::ws::WebSocket, s: AppState) {
-    use axum::extract::ws::Message;
-    let (mut tx, mut rx) = socket.split();
-    let mut frames = s.engine.browser_tx.subscribe();
-    // current state on connect
-    let st = s.engine.state();
-    let hello = serde_json::json!({
-        "type": "audio_mode",
-        "mode": st.output_mode,
-        "status": st.status,
-    });
-    let _ = tx.send(Message::Text(hello.to_string().into())).await;
-    if let Some((rate, channels)) = s.engine.browser_spec() {
-        let spec =
-            serde_json::json!({ "type": "audio_spec", "sample_rate": rate, "channels": channels });
-        let _ = tx.send(Message::Text(spec.to_string().into())).await;
-    }
-    let send_task = tokio::spawn(async move {
-        loop {
-            match frames.recv().await {
-                Ok(auris_core::BrowserFrame::Spec { rate, channels }) => {
-                    let m = serde_json::json!({ "type": "audio_spec", "sample_rate": rate, "channels": channels });
-                    if tx.send(Message::Text(m.to_string().into())).await.is_err() {
-                        break;
-                    }
-                }
-                Ok(auris_core::BrowserFrame::Pcm(samples)) => {
-                    let mut bytes = Vec::with_capacity(samples.len() * 4);
-                    for s in samples.iter() {
-                        bytes.extend_from_slice(&s.to_le_bytes());
-                    }
-                    if tx.send(Message::Binary(bytes.into())).await.is_err() {
-                        break;
-                    }
-                }
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
-                    let m = serde_json::json!({ "type": "audio_lag", "skipped": n });
-                    let _ = tx.send(Message::Text(m.to_string().into())).await;
-                }
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
-            }
-        }
-    });
-    while let Some(msg) = rx.next().await {
-        match msg {
-            Ok(Message::Close(_)) => break,
-            Ok(_) => {}
-            Err(_) => break,
-        }
-    }
-    send_task.abort();
-}
-
-// ---------- WebSocket ----------
-
-async fn ws_handler(ws: WebSocketUpgrade, State(s): State<AppState>) -> Response {
-    ws.on_upgrade(move |socket| handle_ws(socket, s))
-}
-
-async fn handle_ws(socket: axum::extract::ws::WebSocket, s: AppState) {
-    let (mut tx, mut rx) = socket.split();
-    let mut events = s.engine.events.subscribe();
-    // send the current state immediately
-    let initial = WsEvent::state(&s.engine.state());
-    let _ = tx
-        .send(axum::extract::ws::Message::Text(
-            serde_json::to_string(&initial).unwrap_or_default().into(),
-        ))
-        .await;
-    let send_task = tokio::spawn(async move {
-        loop {
-            match events.recv().await {
-                Ok(ev) => {
-                    let msg = axum::extract::ws::Message::Text(
-                        serde_json::to_string(&ev).unwrap_or_default().into(),
-                    );
-                    if tx.send(msg).await.is_err() {
-                        break;
-                    }
-                }
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
-            }
-        }
-    });
-    // reads (ping/pong + closes); incoming commands are ignored for now
-    while let Some(msg) = rx.next().await {
-        match msg {
-            Ok(axum::extract::ws::Message::Close(_)) => break,
-            Ok(_) => {}
-            Err(_) => break,
-        }
-    }
-    send_task.abort();
-}
-
 // ---------- embedded UI ----------
 
 async fn index_html() -> Response {
@@ -3095,21 +2457,6 @@ fn html_response(bytes: Vec<u8>) -> Response {
 mod tests {
     use super::*;
 
-    #[test]
-    fn move_body_to_optionnel_464() {
-        // legacy `dir` alone (#117) is still accepted
-        let b: MoveBody = serde_urlencoded::from_str("dir=-1").unwrap();
-        assert_eq!(b.dir, Some(-1));
-        assert!(b.to.is_none());
-        // to = index cible du drag & drop (#464), prioritaire sur dir
-        let b: MoveBody = serde_urlencoded::from_str("to=2").unwrap();
-        assert_eq!(b.to, Some(2));
-        assert!(b.dir.is_none());
-        let b: MoveBody = serde_urlencoded::from_str("dir=1&to=0").unwrap();
-        assert_eq!(b.dir, Some(1));
-        assert_eq!(b.to, Some(0));
-    }
-
     fn entry(uri: &str) -> auris_core::BrowseEntry {
         auris_core::BrowseEntry {
             name: "x".into(),
@@ -3118,6 +2465,7 @@ mod tests {
             size: None,
             format: None,
             is_audio: false,
+            meta: None,
         }
     }
 

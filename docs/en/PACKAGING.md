@@ -79,16 +79,84 @@ By default, `install.sh` installs **without root** into the user's profile
 `%USERPROFILE%` + per-user scheduled task ; macOS: LaunchAgent) — see
 [install.md](install.md). In this mode, **no helper and no sudoers rule are needed**:
 the updater replaces the binary itself (re-exec, PID kept, `auris.old` backup then
-cleanup), verifies the sha256 against `checksums-<triple>.txt` before installing
+cleanup), verifies the minisign signature (nightly channel, see below) and the
+sha256 against `checksums-<triple>.txt` before installing
 (rustls TLS, no bundled OpenSSL) and restores the backup on failure. The `--system`
 (root) mode remains available and uses the locked-down helper above.
 
+
+## Power control from the UI (system installs) (#771)
+
+In the Power options modal, **Restart Auris** restarts only the Auris service/process (`/api/system/update/restart`), whereas **Restart device** (`/api/system/reboot`) and **Shut down device** (`/api/system/shutdown`) reboot or power off the host machine (requires `power_control = true` in `config.toml`, enabled by default).
+
+When the systemd unit runs under `User=auris` (non-root), `systemctl reboot` / `systemctl poweroff` fails with `Access denied` unless explicitly allowed. Auris then falls back to `sudo -n systemctl reboot` / `sudo -n systemctl poweroff`. `install.sh --system`, the `.deb`/`.rpm` packages, and the disk images install this locked-down sudoers rule (exact arguments only):
+
+```bash
+sudo sh -c 'echo "auris ALL=(root) NOPASSWD: /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff" > /etc/sudoers.d/auris-power'
+sudo chmod 440 /etc/sudoers.d/auris-power
+sudo visudo -c
+```
+
+Alternatively, on systems with `polkitd`, allow user `auris` to invoke `org.freedesktop.login1.reboot`, `org.freedesktop.login1.reboot-multiple-sessions`, `org.freedesktop.login1.power-off`, and `org.freedesktop.login1.power-off-multiple-sessions` via a rule in `/etc/polkit-1/rules.d/`.
 
 ## GPG signing (optional)
 
 If the `GPG_PRIVATE_KEY` and `GPG_PASSPHRASE` secrets are set on the repository, the
 `release` job signs each `.deb`/`.rpm` (`.asc`) at publication. Without the secret, the
 packages are published unsigned; integrity is still ensured by `checksums.txt` / the `.sha256` files.
+
+## Minisign signing of nightly archives (#530)
+
+The `nightly` workflow signs each `auris-<triple>.tar.gz` with
+[minisign](https://jedisct1.github.io/minisign/) and publishes
+`auris-<triple>.tar.gz.minisig` next to it. On the nightly channel, the updater
+downloads the `.minisig` and verifies it with the public key compiled into the
+binary **before** writing anything to disk. A missing, altered or foreign
+signature refuses the update; there is no sha256 fallback (the sha256 is still
+checked as well). The trusted comment of the signature (`-t "file:<archive>"`)
+names the archive: a valid signature whose `file:` field is not the downloaded
+asset (the archive of another target) is refused. While the embedded key is empty, every nightly update is
+refused and the nightly workflow publishes nothing.
+
+### One-time setup (maintainer)
+
+On your own machine, outside the repository (minisign >= 0.10):
+
+```bash
+minisign -G -p auris-minisign.pub -s auris-minisign.key   # asks for a password (or add -W for none)
+gh secret set MINISIGN_SECRET_KEY --env release --repo mjcc30/auris < auris-minisign.key
+gh secret set MINISIGN_PASSWORD --env release --repo mjcc30/auris  # only if the key has a password (prompted)
+```
+
+Then paste the **second line** of `auris-minisign.pub` (base64, starts with `RW`):
+
+1. into `NIGHTLY_MINISIGN_PUBLIC_KEY` in `crates/auris-updater/src/verify.rs`
+   (the only place the updater reads it; the nightly workflow checks each
+   signature against it);
+2. under *Public key* below, in this file and in `docs/fr/PACKAGING.md`.
+
+Keep `auris-minisign.key` (and its password) in your password manager, never in
+git, not even encrypted. Losing it means a new key pair and a release whose
+updater carries the new public key.
+
+### Public key
+
+```
+RWQbBSmAgk1uqhH697FZqTOM5ripvbfH2H1howZ81z0MJiWRi2ZlUgze
+```
+
+Manual check of a downloaded archive:
+
+```bash
+minisign -V -P <public key> -m auris-x86_64-unknown-linux-gnu.tar.gz
+```
+
+Limits: stable releases (`release.yml`) are not signed yet and keep the sha256
+check only; the privileged helper of system installs re-verifies the sha256 of
+the staged archive, whose signature the updater verified before staging it. The
+signature carries no version: whoever can write to the `nightly` release can put
+back an older signed archive (rollback); the version comparator of #530 is not
+done yet.
 
 ## Local lint
 

@@ -37,16 +37,79 @@ pub(crate) enum Stash {
     Dop(Vec<i32>, usize),
 }
 
-/// Per-stream state held by the audio thread across callback invocations (#604).
-/// Keeps local copies of the EQ and karaoke configs so `try_read()` can skip
-/// contended or poisoned locks without blocking or panicking.
+/// Maximum number of reusable `Arc<[f32]>` slots kept per stream for
+/// "Play here" forwarding (covers the 128-frame broadcast channel + slack).
+const MAX_BROWSER_POOL: usize = 136;
+
+/// Pool of reusable `Arc<[f32]>` buffers for "Play here" PCM forwarding (#606).
+///
+/// Reuses slots whose `Arc::strong_count == 1` via `Arc::get_mut`, avoiding
+/// per-callback `Vec` and `Arc` allocations in steady state.
+#[derive(Default)]
+pub(crate) struct BrowserPcmPool {
+    slots: Vec<Arc<[f32]>>,
+    cursor: usize,
+}
+
+impl BrowserPcmPool {
+    /// Fills a reusable `Arc<[f32]>` of `len` samples and broadcasts it when
+    /// at least one subscriber is connected.
+    pub(crate) fn send(
+        &mut self,
+        browser_tx: &broadcast::Sender<BrowserFrame>,
+        len: usize,
+        fill: impl FnOnce(&mut [f32]),
+    ) {
+        if len == 0 || browser_tx.receiver_count() == 0 {
+            return;
+        }
+        let pool_len = self.slots.len();
+        for step in 0..pool_len {
+            let idx = (self.cursor + step) % pool_len;
+            if self.slots[idx].len() == len
+                && let Some(slice) = Arc::get_mut(&mut self.slots[idx])
+            {
+                fill(slice);
+                let _ = browser_tx.send(BrowserFrame::Pcm(Arc::clone(&self.slots[idx])));
+                self.cursor = (idx + 1) % pool_len;
+                return;
+            }
+        }
+        if pool_len < MAX_BROWSER_POOL {
+            let mut slot: Arc<[f32]> = std::iter::repeat_n(0.0f32, len).collect();
+            if let Some(slice) = Arc::get_mut(&mut slot) {
+                fill(slice);
+            }
+            let frame = BrowserFrame::Pcm(Arc::clone(&slot));
+            self.slots.push(slot);
+            self.cursor = 0;
+            let _ = browser_tx.send(frame);
+        } else if let Some(idx) = self
+            .slots
+            .iter_mut()
+            .position(|s| Arc::get_mut(s).is_some())
+        {
+            let mut slot: Arc<[f32]> = std::iter::repeat_n(0.0f32, len).collect();
+            if let Some(slice) = Arc::get_mut(&mut slot) {
+                fill(slice);
+            }
+            let frame = BrowserFrame::Pcm(Arc::clone(&slot));
+            self.slots[idx] = slot;
+            self.cursor = (idx + 1) % self.slots.len();
+            let _ = browser_tx.send(frame);
+        }
+    }
+}
+
+/// Per-stream state held by the audio thread across callback invocations (#604, #605, #606).
+/// Keeps the active EQ chain, karaoke config, and reusable browser PCM pool locally
+/// so the RT callback avoids blocking locks, panics, and per-callback heap allocations.
 #[derive(Default)]
 pub(crate) struct RenderState {
     pub(crate) stash: Option<Stash>,
     eq_proc: EqProcessor,
-    eq_cfg: EqConfig,
-    eq_loaded: bool,
     karaoke_cfg: KaraokeCfg,
+    browser_pool: BrowserPcmPool,
 }
 
 impl RenderState {
@@ -54,32 +117,29 @@ impl RenderState {
         Self::default()
     }
 
-    /// Non-blocking refresh of the local DSP configs; keeps the previous values
-    /// when a writer holds either lock or if a lock is poisoned (#604).
+    /// Non-blocking refresh of the local DSP state; keeps the previous values
+    /// when a writer holds either lock or if a lock is poisoned (#604, #605).
     pub(crate) fn refresh_dsp(
         &mut self,
         eq: &std::sync::RwLock<EqConfig>,
         karaoke: &std::sync::RwLock<KaraokeCfg>,
     ) {
-        if let Ok(guard) = eq.try_read()
-            && (!self.eq_loaded
-                || self.eq_cfg.version != guard.version
-                || self.eq_cfg.enabled != guard.enabled)
-        {
-            self.eq_cfg.enabled = guard.enabled;
-            self.eq_cfg.version = guard.version;
-            self.eq_cfg.bands.clear();
-            self.eq_cfg.bands.extend_from_slice(&guard.bands);
-            self.eq_loaded = true;
+        if let Ok(mut guard) = eq.try_write() {
+            self.eq_proc.sync(&mut guard);
         }
         if let Ok(guard) = karaoke.try_read() {
             self.karaoke_cfg = *guard;
         }
     }
 
-    /// Returns the locally cached EQ config, karaoke config, and EQ processor.
-    pub(crate) fn dsp(&mut self) -> (&EqConfig, KaraokeCfg, &mut EqProcessor) {
-        (&self.eq_cfg, self.karaoke_cfg, &mut self.eq_proc)
+    /// Returns the locally cached karaoke config and EQ processor.
+    pub(crate) fn dsp(&mut self) -> (KaraokeCfg, &mut EqProcessor) {
+        (self.karaoke_cfg, &mut self.eq_proc)
+    }
+
+    /// Returns the locally cached karaoke config, EQ processor, and browser PCM pool.
+    pub(crate) fn dsp_and_pool(&mut self) -> (KaraokeCfg, &mut EqProcessor, &mut BrowserPcmPool) {
+        (self.karaoke_cfg, &mut self.eq_proc, &mut self.browser_pool)
     }
 }
 
@@ -99,7 +159,6 @@ pub(crate) fn render_samples<T: WriteOut>(
     src_channels: usize,
     out_channels: usize,
     eq: &std::sync::RwLock<EqConfig>,
-    eq_rate: u32,
     karaoke: &std::sync::RwLock<KaraokeCfg>,
     gain: f32,
     forward_browser: bool,
@@ -131,7 +190,6 @@ pub(crate) fn render_samples<T: WriteOut>(
                 }
             }
         }
-        let eq_cfg = &state.eq_cfg;
         let karaoke_cfg = state.karaoke_cfg;
         let eq_proc = &mut state.eq_proc;
         let done = match &mut state.stash {
@@ -145,7 +203,7 @@ pub(crate) fn render_samples<T: WriteOut>(
                         }
                         let ic = oc.min(src_ch - 1);
                         // Karaoke + EQ before the volume gain
-                        let s = dsp_sample(v, f, src_ch, ic, karaoke_cfg, eq_cfg, eq_proc, eq_rate);
+                        let s = dsp_sample(v, f, src_ch, ic, karaoke_cfg, eq_proc);
                         data[i] = T::from_f32(s, gain);
                         i += 1;
                     }
@@ -177,15 +235,14 @@ pub(crate) fn render_samples<T: WriteOut>(
             state.stash = None;
         }
     }
-    // "Play here": we forward the post-gain PCM to the browser, and the local
-    // output gets silence.
+    // "Play here": forward post-gain PCM to the browser using the reusable pool,
+    // and silence the local DAC output (#606).
     if forward_browser && out_mode.load(Ordering::Relaxed) == 1 {
-        let mut v: Vec<f32> = Vec::with_capacity(data.len());
-        for s in data.iter() {
-            v.push(s.to_f32());
-        }
-        // send() is non-blocking; Err if no client is connected.
-        let _ = browser_tx.send(BrowserFrame::Pcm(v.into()));
+        state.browser_pool.send(browser_tx, data.len(), |dst| {
+            for (out, s) in dst.iter_mut().zip(data.iter()) {
+                *out = s.to_f32();
+            }
+        });
         for s in data.iter_mut() {
             *s = T::zero();
         }
@@ -323,3 +380,7 @@ pub fn compute_gain(volume: u8, max_volume: u8, curve: u8, vol_mode: u8, muted: 
 #[cfg(test)]
 #[path = "render_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "rt_alloc_tests.rs"]
+mod rt_alloc_tests;

@@ -43,6 +43,7 @@ pub fn parse_m3u(body: &str, base_dir: &str) -> Vec<BrowseEntry> {
             size: None,
             format: None,
             is_audio: true,
+            meta: None,
         });
     }
     out

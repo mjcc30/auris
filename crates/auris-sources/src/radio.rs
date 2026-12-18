@@ -39,6 +39,7 @@ impl SourceBackend for RadioSource {
             size: None,
             format: None,
             is_audio: true,
+            meta: None,
         }])
     }
 

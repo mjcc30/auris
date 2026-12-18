@@ -282,6 +282,7 @@ pub fn stat_with_prefix(
             size: None,
             format: None,
             is_audio: false,
+            meta: None,
         });
     }
     if let Some((attrs, _)) = tag_blocks(&didl, "item").into_iter().next() {
@@ -309,6 +310,7 @@ pub fn stat_with_prefix(
             size,
             format: None,
             is_audio,
+            meta: None,
         });
     }
     Err(AurisError::InvalidUri(format!(
@@ -343,6 +345,7 @@ fn parse_didl(uri_prefix: &str, base_url: &str, didl: &str) -> Result<Vec<Browse
             size: None,
             format: None,
             is_audio: false,
+            meta: None,
         });
     }
     for (attrs, _content) in tag_blocks(didl, "item") {
@@ -371,6 +374,7 @@ fn parse_didl(uri_prefix: &str, base_url: &str, didl: &str) -> Result<Vec<Browse
             size,
             format: None,
             is_audio,
+            meta: None,
         });
         let _ = id;
     }
