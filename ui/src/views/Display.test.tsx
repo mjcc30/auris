@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 
 import type { PlayerState, Track } from "../api";
 
-import { DisplayView, dsdDetail, exclusiveLabel } from "./Display";
+import { DisplayView, dsdDetail, exclusiveLabel, isDirectOutput } from "./Display";
 
 const track: Track = {
   id: "t1", title: "Titre", artist: "Artiste", album: "Album",
@@ -56,10 +56,21 @@ describe("DisplayView ambient glow (#427)", () => {
 
 describe("Signal path DSD rows (#794)", () => {
   it("describes each DSD mode", () => {
-    expect(dsdDetail("dop")).toContain("DoP");
-    expect(dsdDetail("pcm")).toContain("PCM");
-    expect(dsdDetail("native")).toContain("DSD_U32_BE");
-    expect(dsdDetail("native")).toContain("sans DoP");
+    expect(dsdDetail("dop", "exclusif")).toContain("DoP");
+    expect(dsdDetail("pcm", "cpal")).toContain("PCM");
+    expect(dsdDetail("native", "dsd-natif")).toContain("DSD_U32_BE");
+    expect(dsdDetail("native", "dsd-natif")).toContain("sans DoP");
+  });
+  it("shows the DoP fallback when native is set but not the real output", () => {
+    for (const b of ["exclusif", "cpal"]) {
+      expect(dsdDetail("native", b)).not.toContain("sans DoP");
+      expect(dsdDetail("native", b)).toContain("repli DoP");
+    }
+  });
+  it("treats the native DSD backend as a direct output even when exclusive is false", () => {
+    expect(isDirectOutput({ exclusive: false, output_backend: "dsd-natif" })).toBe(true);
+    expect(isDirectOutput({ exclusive: true, output_backend: "exclusif" })).toBe(true);
+    expect(isDirectOutput({ exclusive: false, output_backend: "cpal" })).toBe(false);
   });
   it("labels exclusivity by output backend", () => {
     expect(exclusiveLabel("dsd-natif")).toBe("ALSA direct");

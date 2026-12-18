@@ -761,5 +761,6 @@
   "Lecture sur {name}": "Playing on {name}",
   "Dossier local": "Local folder",
   "ALSA direct": "Direct ALSA",
-  "DSD natif (DSD_U32_BE) vers le DAC, sans DoP": "Native DSD (DSD_U32_BE) to the DAC, no DoP"
+  "DSD natif (DSD_U32_BE) vers le DAC, sans DoP": "Native DSD (DSD_U32_BE) to the DAC, no DoP",
+  "DSD natif indisponible — repli DoP": "Native DSD unavailable — falling back to DoP"
 }
