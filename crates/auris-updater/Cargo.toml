@@ -8,7 +8,6 @@ description = "Mise a jour automatique depuis les releases GitHub (binaire auton
 
 [dependencies]
 auris-core.workspace = true
-sha2.workspace = true
 tracing.workspace = true
 anyhow.workspace = true
 serde_json.workspace = true
