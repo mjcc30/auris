@@ -63,6 +63,17 @@ file (local/SMB/HTTP/UPnP) -> SeekRead -> decoder -> ringbuf -> cpal callback ->
 - **DSD**: DSF and DFF parsed natively (no DoP-in-the-box); DSD64/128/256
   encapsulated in **DoP 24 bits** (markers 0x05/0xFA) and sent on a cpal
   I24 (or shifted I32) stream at `dsd_rate/16`. The DAC receives native DSD.
+- **DoP limit (DSD256)**: the DoP carrier runs at `dsd_rate/16`: DSD256 → 705.6 kHz,
+  inside the 768 kHz PCM ceiling of §1; DSD512 would need 1 411.2 kHz. DoP is
+  documented and tested up to DSD256. The code sets no explicit cap: the DAC or
+  the driver decides, and no DSD512 DoP test has been made.
+- **Native DSD (planned, #756, Linux ALSA; not wired yet)**: the raw DSD bits go
+  out without DoP as `DSD_U32_BE` words (4 bytes per channel, MSB first; DSF
+  bits reversed per byte, DFF unchanged). `auris-player::dsd_native` holds this
+  reordering (pure, no allocation, unit-tested); no output calls it yet.
+  Planned fallback chain, once wired: native if the ALSA device accepts
+  `DSD_U32_BE` at open, else DoP up to DSD256, else DSD → PCM (`dsd_mode = pcm`,
+  88.2 kHz, the current DSD512 path). Hardware proof (Raspberry Pi + Fosi ZD3) is pending.
 - **Gapless**: tracks with the same spec chained without rebuilding the cpal stream.
 - **Volume**: software in f32 (0–100 %), applied in the callback; bit-perfect
   option (hardware volume only) in v1.1.
@@ -144,5 +155,6 @@ external process speaking JSON-RPC 2.0 over stdio. Full spec:
 - Synchronized multiroom, DRM services (Spotify Connect, Tidal Connect...) —
   delegated to community plugins.
 - Native mobile apps (the responsive web UI is enough).
-- Native DSD output (without DoP) via Windows ASIO / ALSA `DSD` — v1.1 track.
+- Native DSD output (without DoP) via Windows ASIO — out of scope. Linux ALSA
+  `DSD_U32_BE` is tracked in #756 (§4).
 - Equalizer / DSP — via plugins.

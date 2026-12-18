@@ -36,6 +36,7 @@ kanban ticket with acceptance criteria (see [USER_STORIES.md](USER_STORIES.md)).
 
 - [x] DSD64/128/256: DSF/DFF playback → 24-bit DoP to the DAC (up to DSD256) (#6)
 - [x] DSD → PCM conversion (DSD64 to DSD512 → 88.2 kHz, low-pass at 28 kHz) for `dsd_mode = pcm` and for the outputs that cannot carry DoP (browser, Cast) (#753)
+- [ ] Native DSD on Linux (ALSA `DSD_U32_BE`, no DoP) up to DSD512 (#756) — **not available yet**: the DSF/DFF → `DSD_U32_BE` reordering is implemented and unit-tested (`auris-player::dsd_native`), but no output uses it. DSD still goes out as DoP, limited to DSD256; DSD512 is only playable as PCM (`dsd_mode = pcm`)
 - [x] Gapless + adjustable crossfade between tracks (#37)
 - [x] Reliable position/duration, precise seek (coarse + instant ffmpeg seek fallback #54)
 - [x] Quality badge (PCM xx bit/xx kHz, DSDxx) in the UI + DoP banner (#59)

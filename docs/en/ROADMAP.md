@@ -239,7 +239,13 @@ karaoke highlights word-by-word on TTML lyrics.*
 - **#163** GitLab mirror + self-hosted runners — owner-side actions pending
   (PAT write_repository, unprotect `main` on the mirror).
 - **#219 / #220** governance + license strategy — blocked on funding decisions.
-- Ideas kept from the former "Beyond" list: native DSD (Windows ASIO, ALSA DSD),
+- **Native DSD on Linux, up to DSD512** (#756, in progress): ALSA `DSD_U32_BE`
+  without DoP; DoP stays up to DSD256 and PCM is the fallback. Done: the
+  reordering (`auris-player::dsd_native`, unit-tested). Missing: the ALSA output,
+  the `dsd_mode` setting and the fallback chain. Exit: DSD512 played bit-perfect
+  on a Raspberry Pi with a DSD-capable DAC (Fosi ZD3 test pending; the ALSA
+  `stream0` dump of that Pi is needed). Until then the exit is not met.
+- Ideas kept from the former "Beyond" list: native DSD on Windows (ASIO),
   auto-restart after update, sandboxed UI plugins, EQ as a plugin.
 
 Versioning policy after v1.0.0: a minor release ships when its exit criterion is
