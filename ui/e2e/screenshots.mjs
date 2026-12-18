@@ -386,6 +386,14 @@ const SCENARIOS = {
     await modal.locator(".modal-foot .btn", { hasText: /Redémarrer l'appareil|^Redémarrer$/ }).click();
     await page.waitForTimeout(300);
   },
+  // #781 — mobile player "⋯" menu clipped in portrait (overflow:hidden on .player)
+  // and cut off at the top in landscape (no max-height/overflow-y).
+  781: async (page) => {
+    await page.setViewportSize({ width: 412, height: 892 });
+    await openHome(page);
+    await page.locator('footer.player button[aria-label^="Plus d\'options"]').click();
+    await page.waitForTimeout(300);
+  },
 };
 
 // Fresh mock state with the given sources, on the home page.

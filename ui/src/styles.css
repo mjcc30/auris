@@ -36,6 +36,7 @@
   --error: #f5333f;
   --sidebar-w: 280px;
   --player-h: 90px;
+  --tabbar-h: 0px;
   /* #433 : échelle de rayons façon Nova (xxs 2 -> xxl 24px) + cible tactile */
   --radius-xxs: 2px;
   --radius-xs: 4px;
@@ -937,13 +938,15 @@ h1 .fav-heart { vertical-align: middle; margin-left: 6px; }
 .icon-btn-out:hover { color: var(--text); background: var(--surface-high); }
 .icon-btn-out.active { color: var(--accent-ink); }
 .output-menu {
-  position: absolute; right: 16px; bottom: calc(var(--player-h) + 12px); z-index: 60;
+  position: fixed; right: 16px; bottom: calc(var(--player-h) + var(--tabbar-h) + 12px); z-index: 60;
   background: rgba(24, 24, 24, 0.97);
   border: 1px solid var(--border);
   border-radius: 16px;
   box-shadow: var(--shadow-modal);
   padding: 18px 20px;
-  width: 460px;
+  width: 460px; max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - var(--player-h) - var(--tabbar-h) - 20px);
+  overflow-y: auto; overscroll-behavior: contain;
   backdrop-filter: blur(12px);
 }
 [data-theme="light"] .output-menu { background: rgba(255, 255, 255, 0.97); }
@@ -965,15 +968,18 @@ h1 .fav-heart { vertical-align: middle; margin-left: 6px; }
 .out-tile.active svg { color: var(--accent-ink); }
 /* Menu « ⋯ » de la barre de lecture — cluster droit allégé (#171) */
 .more-menu {
-  position: absolute; right: 16px; bottom: calc(var(--player-h) + 12px); z-index: 60;
+  position: fixed; right: 16px; bottom: calc(var(--player-h) + var(--tabbar-h) + 12px); z-index: 60;
   background: rgba(24, 24, 24, 0.97);
   border: 1px solid var(--border);
   border-radius: 16px;
   box-shadow: var(--shadow-modal);
-  padding: 12px; width: 300px;
+  padding: 12px; width: 300px; max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - var(--player-h) - var(--tabbar-h) - 20px);
+  overflow-y: auto; overscroll-behavior: contain;
   backdrop-filter: blur(12px);
   display: flex; flex-direction: column; gap: 2px;
 }
+.more-menu > * { flex-shrink: 0; }
 [data-theme="light"] .more-menu { background: rgba(255, 255, 255, 0.97); }
 .more-item {
   display: flex; align-items: center; gap: 10px;
@@ -1239,6 +1245,7 @@ tr.link:hover { background: var(--hover, rgba(255,255,255,0.06)); }
 .tabbar { display: none; }
 
 @media (max-width: 879.98px) {
+  :root { --tabbar-h: calc(61px + env(safe-area-inset-bottom)); }
   /* #433 : cibles tactiles 56px sur les contrôles primaires en mobile */
   .btn { min-height: var(--tap-min); }
   /* #435 : cartes à aperçu — au moins 2 colonnes même sur petit écran */
@@ -1402,7 +1409,7 @@ tr.link:hover { background: var(--hover, rgba(255,255,255,0.06)); }
 
   .right { width: auto; flex: 0 0 auto; gap: 4px; min-width: 0; }
 
-  .right select, .right input[type="range"], .right .vol { display: none; }
+  .right > select, .right > input[type="range"], .right > .vol { display: none; }
 
   /* badge « Signal path » : icône seule sur très petit écran (#190) */
   .right .badge-btn { font-size: 0; gap: 0; }
@@ -1461,7 +1468,7 @@ tr.link:hover { background: var(--hover, rgba(255,255,255,0.06)); }
   .icon-btn, .icon-btn-out { min-width: 44px; min-height: 44px; }
   .nav-item { min-height: 44px; }
   .chip-btn { min-height: 44px; padding: 0 16px; }
-  .ctx-item { min-height: 44px; }
+  .ctx-item, .more-item, .out-tile { min-height: 44px; }
   .src-item { min-height: 44px; }
 }
 
