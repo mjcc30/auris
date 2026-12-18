@@ -2,12 +2,15 @@
 //! read by [`crate::spotify_link`] in the library or on a streaming source.
 //! A copy must hold the title and one of the artists, last about as long, and
 //! not be another version (live, remix…) unless the Spotify title says so.
+//! A track missing from the library is queued as `spotify:track:<id>` and
+//! looked up on the sources only when the player opens it (#582 step 3).
 
 use std::collections::HashSet;
 
-use auris_core::{BrowseEntry, SourceKind, Track, search_semantic::tokenize};
+use auris_core::{AurisError, BrowseEntry, Result, SourceKind, Track, search_semantic::tokenize};
 
-use crate::{SourcesManager, spotify_link::SpotifyTrack};
+use crate::SourcesManager;
+use crate::spotify_link::{LinkKind, SpotifyEntity, SpotifyTrack, fetch, parse_link};
 
 /// Largest duration gap with a copy, when both durations are known.
 const DURATION_TOLERANCE_MS: u64 = 3_000;
@@ -100,7 +103,7 @@ fn rank(kind: &SourceKind) -> Option<u8> {
 }
 
 /// Text to search for a track: its first artist and its bare title.
-pub fn search_query(want: &SpotifyTrack) -> String {
+fn search_query(want: &SpotifyTrack) -> String {
     let artist = want.artists.first().map_or("", String::as_str);
     format!("{artist} {}", title_words(&want.title).join(" "))
         .trim()
@@ -129,19 +132,78 @@ fn archive_query(want: &SpotifyTrack) -> String {
     }
 }
 
-/// URI of the first copy found: in `local` (library tracks the caller found
-/// with [`search_query`]), then on Qobuz, Tidal, archive.org and YouTube in
-/// that order.
-// shortcut: one search per source and per track, in sequence; a 50-track
-// playlist takes minutes on YouTube, so resolve tracks when they are played.
-pub async fn find(
-    manager: &SourcesManager,
-    local: &[Track],
-    want: &SpotifyTrack,
-) -> Option<String> {
-    if let Some(t) = local.iter().find(|t| accepts(want, t)) {
-        return Some(t.uri.clone());
+/// Queue tracks of a Spotify link: the library copy when `library` (a search
+/// of the library by text) has one, else a `spotify:track:<id>` track named
+/// after Spotify, looked up on the sources when it is played.
+pub fn queue_tracks(entity: &SpotifyEntity, library: impl Fn(&str) -> Vec<Track>) -> Vec<Track> {
+    entity
+        .tracks
+        .iter()
+        .filter(|t| !t.uri.is_empty())
+        .map(|t| {
+            library(&search_query(t))
+                .into_iter()
+                .find(|copy| accepts(t, copy))
+                .unwrap_or_else(|| spotify_track(t))
+        })
+        .collect()
+}
+
+fn spotify_track(t: &SpotifyTrack) -> Track {
+    let mut q = Track::new(t.uri.clone(), "spotify".into());
+    q.title = t.title.clone();
+    if let Some(first) = t.artists.first() {
+        q.artist = t.artists.join(", ");
+        q.album_artist = first.clone();
     }
+    if let Some(album) = &t.album {
+        q.album = album.clone();
+    }
+    q.duration_secs = (t.duration_ms > 0).then(|| t.duration_ms as f64 / 1000.0);
+    q.external_url = t
+        .uri
+        .strip_prefix("spotify:track:")
+        .map(|id| format!("https://open.spotify.com/track/{id}"));
+    q.finalize_keys();
+    q
+}
+
+/// Playable URI behind a `spotify:track:<id>` URI: read on open.spotify.com,
+/// then found with [`find`]. Remembered for the life of the process.
+// shortcut: the cache only grows (about 100 bytes a track); bound it if a
+// process ever plays tens of thousands of different Spotify tracks.
+pub(crate) async fn playable_uri(manager: &SourcesManager, uri: &str) -> Result<String> {
+    if let Some(hit) = manager.spotify_cache.lock().unwrap().get(uri) {
+        return Ok(hit.clone());
+    }
+    let link = parse_link(uri)
+        .filter(|l| l.kind == LinkKind::Track)
+        .ok_or_else(|| AurisError::InvalidUri(uri.to_string()))?;
+    let entity = tokio::task::spawn_blocking(move || fetch(&link))
+        .await
+        .map_err(|e| AurisError::other(format!("spotify (join): {e}")))??;
+    let want = entity
+        .tracks
+        .first()
+        .ok_or_else(|| AurisError::other(format!("piste Spotify vide : {uri}")))?;
+    let found = find(manager, want).await.ok_or_else(|| {
+        AurisError::other(format!(
+            "« {} » introuvable sur Qobuz, Tidal, archive.org ou YouTube",
+            want.title
+        ))
+    })?;
+    manager
+        .spotify_cache
+        .lock()
+        .unwrap()
+        .insert(uri.to_string(), found.clone());
+    Ok(found)
+}
+
+/// URI of the first copy found on Qobuz, Tidal, archive.org and YouTube, in that order.
+// shortcut: one search per source, in sequence (about 2.5 s on YouTube);
+// fine for the track being opened, too slow to resolve a playlist upfront.
+async fn find(manager: &SourcesManager, want: &SpotifyTrack) -> Option<String> {
     let mut sources: Vec<(u8, auris_core::Source)> = manager
         .list()
         .into_iter()
@@ -302,7 +364,7 @@ mod tests {
         s.kind = SourceKind::Archive;
         let m = SourcesManager::new(vec![s]).unwrap();
         let w = want("All I Want", &["Joni Mitchell"], 0);
-        let uri = find(&m, &[], &w).await;
+        let uri = find(&m, &w).await;
         assert!(
             uri.is_some_and(|u| u.starts_with("src://ar/file/")),
             "{w:?}"
@@ -365,7 +427,7 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        let uri = find(&m, &[], &e.tracks[0]).await;
+        let uri = find(&m, &e.tracks[0]).await;
         assert!(uri.is_some_and(|u| u.starts_with("src://yt/video/")));
     }
 
@@ -396,18 +458,89 @@ mod tests {
         assert_eq!(pick(&w, "q", vec![entry(&name, true, true)]), None);
     }
 
-    #[tokio::test]
-    async fn library_copy_wins() {
-        let m = SourcesManager::new(vec![]).unwrap();
-        let w = want(RICK, &["Rick Astley"], 213_000);
-        let local = [
-            copy("Rick Astley", "Together Forever", Some(213.0)),
+    #[test]
+    fn queue_tracks_take_the_library_copy_or_wait_for_playback() {
+        let entity = SpotifyEntity {
+            kind: LinkKind::Album,
+            name: "Hits".into(),
+            tracks: vec![
+                SpotifyTrack {
+                    album: Some("Hits".into()),
+                    ..want(RICK, &["Rick Astley"], 213_000)
+                },
+                SpotifyTrack {
+                    uri: "spotify:track:4cOdK2wGLETKBW3PvgPWqT".into(),
+                    album: Some("Hits".into()),
+                    ..want("Together Forever", &["Rick Astley", "Guest"], 205_500)
+                },
+                SpotifyTrack {
+                    uri: String::new(),
+                    ..want("No URI", &["X"], 0)
+                },
+            ],
+        };
+        let library = [
+            copy("Rick Astley", "Together Forever (Live)", Some(205.0)),
             copy("Rick Astley", RICK, Some(213.0)),
         ];
+        let queried = std::cell::RefCell::new(Vec::new());
+        let tracks = queue_tracks(&entity, |q| {
+            queried.borrow_mut().push(q.to_string());
+            library.to_vec()
+        });
         assert_eq!(
-            find(&m, &local, &w).await.as_deref(),
-            Some(local[1].uri.as_str())
+            queried.into_inner(),
+            [
+                "Rick Astley never gonna give you up",
+                "Rick Astley together forever"
+            ]
         );
-        assert_eq!(find(&m, &local[..1], &w).await, None);
+        assert_eq!(tracks.len(), 2, "a track without URI is skipped");
+        assert_eq!(tracks[0].uri, library[1].uri);
+        let t = &tracks[1];
+        assert_eq!(t.uri, "spotify:track:4cOdK2wGLETKBW3PvgPWqT");
+        assert_eq!(
+            (
+                t.title.as_str(),
+                t.artist.as_str(),
+                t.album_artist.as_str(),
+                t.album.as_str()
+            ),
+            (
+                "Together Forever",
+                "Rick Astley, Guest",
+                "Rick Astley",
+                "Hits"
+            )
+        );
+        assert_eq!(t.duration_secs, Some(205.5));
+        assert_eq!(
+            t.external_url.as_deref(),
+            Some("https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT")
+        );
+        let bare = spotify_track(&want("Bare", &[], 0));
+        assert_eq!(
+            (bare.artist.as_str(), bare.duration_secs),
+            ("Artiste inconnu", None)
+        );
+    }
+
+    #[tokio::test]
+    async fn playable_uri_is_cached_and_dropped_when_it_fails() {
+        let m = SourcesManager::new(vec![]).unwrap();
+        let uri = "spotify:track:4cOdK2wGLETKBW3PvgPWqT";
+        m.spotify_cache
+            .lock()
+            .unwrap()
+            .insert(uri.into(), "src://gone/x.flac".into());
+        assert_eq!(playable_uri(&m, uri).await.unwrap(), "src://gone/x.flac");
+        assert!(m.open_uri(uri).await.is_err(), "the source is gone");
+        assert!(m.spotify_cache.lock().unwrap().is_empty());
+        // only tracks are played
+        let album = "spotify:album:4cOdK2wGLETKBW3PvgPWqT";
+        assert!(matches!(
+            playable_uri(&m, album).await,
+            Err(AurisError::InvalidUri(_))
+        ));
     }
 }

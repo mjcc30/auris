@@ -776,6 +776,14 @@ async function handleApi(req, res, url) {
     if (t) return send(200, setCurrent(state.queue.indexOf(t)));
     return send(404, { error: "mock: piste inconnue" });
   }
+  if (req.method === "POST" && path === "/api/spotify/resolve") {
+    // #582: a library copy keeps its URI, the other tracks wait for playback as spotify:track:<id>
+    if (!/open\.spotify\.com\/|^spotify:/.test(String(data.url ?? ""))) {
+      return send(400, { error: `lien Spotify non reconnu : ${data.url}` });
+    }
+    const fromSpotify = { ...tracks[1], id: "sp1", uri: "spotify:track:4cOdK2wGLETKBW3PvgPWqT", source_id: "spotify", format: null };
+    return send(200, { kind: "playlist", name: "Playlist Test", tracks: [tracks[0], fromSpotify] });
+  }
   if (req.method === "POST" && path === "/api/player/repeat") { state.repeat = data.mode; broadcast(); return send(200, state); }
   if (req.method === "POST" && path === "/api/player/shuffle") { state.shuffle = !!data.enabled; broadcast(); return send(200, state); }
   if (req.method === "POST" && path === "/api/player/volume") { state.volume = data.volume; return send(200, state); }
