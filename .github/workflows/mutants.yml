@@ -239,17 +239,19 @@ jobs:
       # pas HOME -> TMPDIR passe par le shell + GITHUB_ENV.
       # PAS de purge inline ici : un leg qui demarre supprimerait le tmp d'un
       # autre leg actif (#353) — le timer systemd auris-mutants-purge s'en occupe.
-      - name: TMPDIR et CARGO_TARGET_DIR disque (ext4 natif)
+      - name: TMPDIR disque (ext4 natif)
         run: |
-          # Keep TMPDIR and CARGO_TARGET_DIR on native ext4 (never WSL2 9p/DrvFs
-          # under /mnt/d: rustc SIGSEGVs when dlopening proc-macro .so files there).
+          # Keep TMPDIR on native ext4 (never WSL2 9p/DrvFs under /mnt/d: rustc
+          # SIGSEGVs when dlopening proc-macro .so files there).
           # One per-leg directory, removed immediately in the always() cleanup step.
+          # Never export CARGO_TARGET_DIR: the -j 2 workers of cargo-mutants would
+          # share one target dir and test each other's mutants (false "missed").
+          # Each worker builds in its own copy under $TMPDIR instead.
           LEG_ID="run-${GITHUB_RUN_ID}-${{ matrix.crate }}-${{ matrix.shard }}"
           BASE="$HOME/auris-mutants-tmp/$LEG_ID"
-          mkdir -p "$BASE/tmp" "$BASE/target"
+          mkdir -p "$BASE/tmp"
           echo "AURIS_LEG_DIR=$BASE" >> "$GITHUB_ENV"
           echo "TMPDIR=$BASE/tmp" >> "$GITHUB_ENV"
-          echo "CARGO_TARGET_DIR=$BASE/target" >> "$GITHUB_ENV"
           df -h "$BASE" | tail -1
       # #407: les 4 agents du pool auris-pc partagent le meme HOME WSL
       # ($HOME). dtolnay/rust-toolchain relance sh.rustup.rs a chaque leg
