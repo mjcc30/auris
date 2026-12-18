@@ -1,5 +1,12 @@
 # HANDOFF.md — recovery after session loss
 
+## 2026-12-18 (v57) — #580 Qobuz : test d'intégration mock, login user/password, badge format
+
+- **Test d'intégration** : `crates/auris-sources/tests/qobuz_mock.rs` joue une piste en mode token sans app_secret contre un mock (page login → `bundle.js` → `getFileUrl` signé, refusé en 400 si `request_sig` est faux → flux). Un témoin négatif (mauvaise clé) prouve que le mock vérifie la signature.
+- **Login user/password, mesuré le 2026-12-18 avec de faux identifiants** : l'app id 798273057 est accepté (un app id bidon donne 400 « Invalid or missing app_id »), mais `user/login` répond le même 401 « User authentication is required » avec ou sans identifiants, quel que soit le format (JSON, query, form, mot de passe md5) et l'app id (798273057, 377257687, 724307056, 950096963). Même 401 sur `track/get` et `album/search` sans token. Le lecteur web ne se connecte plus par mot de passe (redirection `signin/oauth`, `user/login` seulement avec un token et `extra=partner`). On ne peut donc pas savoir sans vrai compte si le login par mot de passe marche encore : le message d'erreur renvoie maintenant vers la connexion par token (#289). Essai avec un vrai compte à faire par mjcc30.
+- **Badge « PCM 0.0K »** : reproduit sur un binaire d'avant #726 (44.1 kHz lu comme 44 Hz → `pcm · 0.0k`), déjà corrigé par `rate_hz` (#726). Restait un album sans `maximum_*` qui affichait un 16/44,1 inventé : plus de format, donc pas de badge ; la lecture garde le format de `track/get` (`stat`, #714).
+- **Reste pour fermer #580** : lecture sur le Pi (mjcc30).
+
 ## 2026-12-17 (v56) — règle builds/runners dans `D:\projects\auris` + nettoyage obligatoire
 
 - **Règle obligatoire (disque C: à 95 %)** : tout build (`CARGO_TARGET_DIR`), worktree temporaire, `auris-verify` et runner auto-hébergé (Timon, Claude Code, Antigravity, Codex, WSL `auris-pc`) doit s'exécuter dans un sous-dossier dédié sous `D:\projects\auris` (`/mnt/d/projects/auris`) et être **supprimé immédiatement après coup** (jamais sur `C:`, jamais dans le dépôt, jamais un `CARGO_TARGET_DIR` partagé entre worktrees).

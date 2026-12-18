@@ -126,23 +126,10 @@ pub(super) fn artist_dir(src_id: &str, artist: &Value) -> BrowseEntry {
     }
 }
 
-/// Approximate audio format of an album (from its metadata).
-pub(super) fn album_format(album: &Value) -> Option<AudioFormat> {
-    let sr = get_f64(album, "maximum_sampling_rate").unwrap_or(44.1);
-    let bits = get_f64(album, "maximum_bit_depth").unwrap_or(16.0);
-    if sr <= 0.0 {
-        return None;
-    }
-    Some(AudioFormat::Pcm {
-        sample_rate: rate_hz(sr),
-        bits: bits as u8,
-        channels: 2,
-    })
-}
-
 /// Tracks of an album (/album/get response with extra=tracks).
 pub(super) fn album_tracks(src_id: &str, album: &Value) -> Vec<BrowseEntry> {
-    let fmt = album_format(album);
+    // Same maximum_* fields on the album; none when it lacks them (#580).
+    let fmt = track_format(album);
     album
         .get("tracks")
         .and_then(|t| t.get("items"))
