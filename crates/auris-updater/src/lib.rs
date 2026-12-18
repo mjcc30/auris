@@ -370,7 +370,7 @@ impl Updater {
             format!("pas de somme sha256 pour {asset_name} dans {checksums_name}")
         })?;
         anyhow::ensure!(
-            Self::verify_sha256(&bytes, &expected),
+            auris_core::verify_sha256(&bytes, &expected).is_ok(),
             "sha256 de {asset_name} invalide (attendu {expected})"
         );
 

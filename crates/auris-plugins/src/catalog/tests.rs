@@ -5,7 +5,8 @@ use std::collections::HashMap;
 use std::io::Write;
 use std::sync::Arc;
 
-use auris_core::AurisError;
+use auris_core::{AurisError, to_hex};
+use sha2::{Digest, Sha256};
 
 use super::*;
 
