@@ -33,11 +33,7 @@ fn build_mono_browser(
         bits: 16,
         is_dsd_dop: false,
     };
-    let eq = Arc::new(RwLock::new(EqConfig {
-        enabled: false,
-        bands: Vec::new(),
-        version: 0,
-    }));
+    let eq = Arc::new(RwLock::new(EqConfig::default()));
     out.build_stream(
         &spec,
         cons,

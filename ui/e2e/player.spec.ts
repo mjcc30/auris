@@ -49,24 +49,94 @@ test.describe("lecteur (contre backend mock)", () => {
     });
   });
 
-  test("le bouton répéter cycle off → all → one", async ({ page }) => {
-    await test.step("Given le lecteur affiché (répéter = off)", async () => {
-      await page.goto("/");
-      const btn = page.locator('footer.player button[title="Répéter"]');
-      await expect(btn).not.toHaveClass(/active/);
+  test("le bouton répéter cycle off → all → one → off et envoie POST /api/player/repeat (#562)", async ({ page }) => {
+    const modes: string[] = [];
+    page.on("request", (req) => {
+      if (req.method() === "POST" && new URL(req.url()).pathname === "/api/player/repeat") {
+        modes.push(req.postDataJSON().mode);
+      }
     });
 
-    await test.step("When je clique une fois", async () => {
-      await page.locator('footer.player button[title="Répéter"]').click();
-      await expect(page.locator('footer.player button[title="Répéter"]')).toHaveClass(/active/);
+    const btn = page.locator('footer.player button[title="Répéter"]');
+    await test.step("Given le lecteur affiché (répéter = off)", async () => {
+      await page.goto("/");
+      await expect(btn).not.toHaveClass(/active/);
+      await expect(btn).toHaveAttribute("aria-pressed", "false");
+      await expect(btn).toHaveAttribute("data-repeat", "off");
+    });
+
+    await test.step("When je clique une fois (off → all)", async () => {
+      await btn.click();
+      await expect(btn).toHaveClass(/active/);
+      await expect(btn).toHaveAttribute("aria-pressed", "true");
+      await expect(btn).toHaveAttribute("data-repeat", "all");
     });
 
     await test.step("When je clique encore deux fois (all → one → off)", async () => {
-      const btn = page.locator('footer.player button[title="Répéter"]');
+      const allSvg = await btn.innerHTML();
       await btn.click();
       await expect(btn).toHaveClass(/active/);
+      await expect(btn).toHaveAttribute("data-repeat", "one");
+      expect(await btn.innerHTML()).not.toBe(allSvg);
+
       await btn.click();
       await expect(btn).not.toHaveClass(/active/);
+      await expect(btn).toHaveAttribute("aria-pressed", "false");
+      await expect(btn).toHaveAttribute("data-repeat", "off");
+      expect(modes).toEqual(["all", "one", "off"]);
+    });
+  });
+
+  test("le bouton aléatoire bascule active et envoie POST /api/player/shuffle (#562)", async ({ page }) => {
+    const payloads: boolean[] = [];
+    page.on("request", (req) => {
+      if (req.method() === "POST" && new URL(req.url()).pathname === "/api/player/shuffle") {
+        payloads.push(req.postDataJSON().enabled);
+      }
+    });
+
+    const btn = page.locator("footer.player button.ctl-shuffle");
+    await test.step("Given le lecteur affiché (aléatoire désactivé)", async () => {
+      await page.goto("/");
+      await expect(btn).not.toHaveClass(/active/);
+      await expect(btn).toHaveAttribute("aria-pressed", "false");
+    });
+
+    await test.step("When je clique sur .ctl-shuffle", async () => {
+      await btn.click();
+      await expect(btn).toHaveClass(/active/);
+      await expect(btn).toHaveAttribute("aria-pressed", "true");
+    });
+
+    await test.step("When je clique à nouveau sur .ctl-shuffle", async () => {
+      await btn.click();
+      await expect(btn).not.toHaveClass(/active/);
+      await expect(btn).toHaveAttribute("aria-pressed", "false");
+      expect(payloads).toEqual([true, false]);
+    });
+  });
+
+  test("le slider Progression envoie POST /api/player/seek et met à jour le temps (#562)", async ({ page }) => {
+    const seeks: number[] = [];
+    page.on("request", (req) => {
+      if (req.method() === "POST" && new URL(req.url()).pathname === "/api/player/seek") {
+        seeks.push(req.postDataJSON().secs);
+      }
+    });
+
+    await test.step("Given une piste en lecture (position initiale 0:12)", async () => {
+      await page.goto("/");
+      await expect(page.locator("footer.player .seek span").first()).toHaveText("0:12");
+    });
+
+    await test.step("When je déplace le slider Progression à 90 s", async () => {
+      const slider = page.locator('footer.player input[type="range"][aria-label="Progression"]');
+      await slider.fill("90");
+    });
+
+    await test.step("Then POST /api/player/seek reçoit 90 et le temps passe à 1:30", async () => {
+      await expect(page.locator("footer.player .seek span").first()).toHaveText("1:30");
+      expect(seeks).toContain(90);
     });
   });
 

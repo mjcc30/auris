@@ -1,6 +1,7 @@
 import { Icon } from "../Icon";
 import { api, type Album, type Artist, type BrowseEntry, type Facets, type HistoryTrack, type ListenStats, type PlayerState, type Source, type SourceHealth, type Track } from "../api";
 import { CoverFlow, type CoverFlowItem } from "../components/CoverFlow";
+import { FlowButton } from "../components/FlowButton";
 import { uniqueAlbums } from "../coverflow";
 import { FacetCard } from "../components/FacetCard";
 import { EmptyState } from "../components/EmptyState";
@@ -12,6 +13,7 @@ import { editorialRails, kindIconName, sourceCardSub } from "../sources";
 
 import { dotClassOf, dotTitleOf } from "../sourcehealth";
 import { cl } from "../text";
+import { trackCover } from "../player";
 import { type Facet, type LibProps, type View } from "./types";
 import { useEffect, useMemo, useState } from "react";
 
@@ -122,7 +124,7 @@ function ListenStats({ playTrack }: { playTrack: (t: Track) => void }) {
 
 
 
-export function Home({ state, sources, health, favs, onToggleFav, playTrack, playAll, openSource, openArtist, openAlbum, coverFlow = false, flowActive = false, onNavigate }: { state: PlayerState | null; sources: Source[]; /** Santé par source (pastille sur les cartes « Vos sources », #172). */ health: Record<string, SourceHealth>; playTrack: (t: Track) => void; playAll: (t: Track[]) => void; openSource: (id: string) => void; openArtist: (a: { id: string; name: string }) => void; openAlbum: (a: { id: string; title: string; artist: string }) => void; /** Cover Flow façon iPod sur l'accueil (thème « classipod », #118). */ coverFlow?: boolean; /** Flow actif (#120) : badge sur le bouton. */ flowActive?: boolean; /** Navigation inter-vues (état vide #438). */ onNavigate: (v: View) => void } & LibProps) {
+export function Home({ state, sources, health, favs, onToggleFav, playTrack, playAll, openSource, openArtist, openAlbum, coverFlow = false, flowActive = false, onStopFlow, onNavigate }: { state: PlayerState | null; sources: Source[]; /** Santé par source (pastille sur les cartes « Vos sources », #172). */ health: Record<string, SourceHealth>; playTrack: (t: Track) => void; playAll: (t: Track[]) => void; openSource: (id: string) => void; openArtist: (a: { id: string; name: string }) => void; openAlbum: (a: { id: string; title: string; artist: string }) => void; /** Cover Flow façon iPod sur l'accueil (thème « classipod », #118). */ coverFlow?: boolean; /** Flow actif (#120) : bouton à bascule (#788). */ flowActive?: boolean; onStopFlow: () => void; /** Navigation inter-vues (état vide #438). */ onNavigate: (v: View) => void } & LibProps) {
   const [albums, setAlbums] = useState<Album[]>([]);
   const [tracks, setTracks] = useState<Track[] | null>(null);
   const [artists, setArtists] = useState<Artist[]>([]);
@@ -174,9 +176,7 @@ export function Home({ state, sources, health, favs, onToggleFav, playTrack, pla
   return (
     <div>
       <div className="toolbar">
-        <button className={`btn sm${flowActive ? " active" : ""}`} title={t("Flow : file infinie depuis vos favoris et votre historique, qui pénalise les skips — jamais démarrée automatiquement")} onClick={() => window.dispatchEvent(new CustomEvent("auris:flow"))}>
-          <Icon name="wave" size={16} /> {t("Flow")}{flowActive && <span className="pill live" style={{ marginLeft: 8 }}>ON</span>}
-        </button>
+        <FlowButton active={flowActive} onStop={onStopFlow} />
       </div>
       {coverFlow && flowItems.length > 0 && (
         <section className="cf-section">
@@ -194,7 +194,7 @@ export function Home({ state, sources, health, favs, onToggleFav, playTrack, pla
       {state?.current && (
         <Rail title={t("En lecture")}>
           <div className="card" onClick={() => playTrack(state.current!)}>
-            <div className="cover">{state.current.has_cover ? <img src={api.coverUrl(state.current.id)} alt="" /> : <Icon name="note" size={44} />}
+            <div className="cover"><SmartImg local={trackCover(state.current)} icon="note" size={44} />
               <FavHeart on={favs.tracks.includes(state.current.id)} onToggle={() => onToggleFav("track", state.current!.id)} />
             </div>
             <div className="t">{state.current.title}</div>

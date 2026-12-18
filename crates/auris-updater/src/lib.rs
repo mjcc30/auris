@@ -7,6 +7,12 @@
 //!   (release roulante prerelease `nightly`, comparaison par date de publication
 //!   contre le build courant).
 
+mod install;
+mod nightly;
+mod verify;
+
+pub use install::RestartMode;
+
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
@@ -78,24 +84,11 @@ pub struct Updater {
     channel: RwLock<UpdateChannel>,
 }
 
-/// How to restart after an update: privileged helper (system install,
-/// #309/#422) or re-exec self (user install, cross-platform, #422).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RestartMode {
-    Helper,
-    SelfExec,
-}
-
-/// Parse une date ISO 8601 / RFC 3339 (ex. « 2026-12-01T04:00:00Z ») en timestamp Unix.
-fn parse_iso8601(s: &str) -> Option<i64> {
-    chrono::DateTime::parse_from_rfc3339(s)
-        .ok()
-        .map(|d| d.timestamp())
-}
-
 impl Updater {
     pub fn new(config: UpdaterConfig) -> Self {
         let channel = RwLock::new(config.channel);
+        // Capture the binary path before any install renames it.
+        let _ = install::exe_path();
         Updater {
             config,
             last_check: Arc::new(Mutex::new(None)),
@@ -187,20 +180,6 @@ impl Updater {
         Ok(rel)
     }
 
-    /// Label `nightly-<sha8>` from the release body (`commit: <sha>`).
-    fn nightly_label(rel: &serde_json::Value) -> String {
-        let sha = rel["body"]
-            .as_str()
-            .and_then(|b| b.lines().find_map(|l| l.strip_prefix("commit: ")))
-            .unwrap_or("")
-            .trim();
-        if sha.len() >= 8 {
-            format!("nightly-{}", &sha[..8])
-        } else {
-            rel["tag_name"].as_str().unwrap_or("nightly").to_string()
-        }
-    }
-
     /// Changelog of a release (#380): the release body without the
     /// `commit: <sha>` line used by nightly labels; None when empty.
     /// Pure function so it can be unit-tested without network.
@@ -223,27 +202,6 @@ impl Updater {
         }
     }
 
-    /// sha256 attendu pour `asset_name` dans un fichier `checksums-<target>.txt`
-    /// (format sha256sum : `<hex>  <fichier>` par ligne). Pure, unit-testee (#425).
-    pub fn checksum_for(checksums_text: &str, asset_name: &str) -> Option<String> {
-        checksums_text.lines().find_map(|l| {
-            let mut it = l.split_whitespace();
-            let hex = it.next()?;
-            let name = it.next()?;
-            if name == asset_name && hex.len() == 64 && hex.chars().all(|c| c.is_ascii_hexdigit()) {
-                Some(hex.to_ascii_lowercase())
-            } else {
-                None
-            }
-        })
-    }
-
-    /// Verifie le sha256 de `bytes` contre la somme hex attendue. Pure (#425).
-    pub fn verify_sha256(bytes: &[u8], expected_hex: &str) -> bool {
-        use sha2::Digest;
-        format!("{:x}", sha2::Sha256::digest(bytes)).eq_ignore_ascii_case(expected_hex)
-    }
-
     /// Publication date of a release, ISO 8601 as returned by the GitHub API
     /// (`published_at`, fallback `created_at`); None when absent. Pure so it
     /// can be unit-tested without network (#496).
@@ -252,47 +210,6 @@ impl Updater {
             .as_str()
             .or_else(|| rel["created_at"].as_str())
             .map(str::to_string)
-    }
-
-    fn nightly_published_unix(rel: &serde_json::Value) -> i64 {
-        rel["published_at"]
-            .as_str()
-            .or_else(|| rel["updated_at"].as_str())
-            .and_then(parse_iso8601)
-            .unwrap_or(0)
-    }
-
-    /// Nightly channel availability (#380): true when the rolling release was
-    /// published after the current build, OR when the label's commit sha8
-    /// (`nightly-<sha8>`) differs from the current binary's git sha (a `-dirty`
-    /// suffix is ignored). Pure function so it can be unit-tested without network.
-    pub fn nightly_update_available(
-        published_unix: i64,
-        build_unix: i64,
-        label: &str,
-        current_git: &str,
-    ) -> bool {
-        if published_unix > 0 && published_unix > build_unix {
-            return true;
-        }
-        let label_sha = label
-            .strip_prefix("nightly-")
-            .map(|s| s.get(..8).unwrap_or(s));
-        let cur_raw = current_git.split('-').next().unwrap_or("");
-        let cur_sha = if cur_raw.is_empty() {
-            None
-        } else {
-            Some(cur_raw)
-        };
-        match (label_sha, cur_sha) {
-            (Some(l), Some(c)) => {
-                // `git describe --always` may abbreviate to 7 chars while the
-                // label carries 8: compare on the common prefix (#411).
-                let n = l.len().min(c.len());
-                l[..n] != c[..n]
-            }
-            _ => false,
-        }
     }
 
     /// Interroge GitHub: une mise a jour est-elle disponible ?
@@ -374,26 +291,36 @@ impl Updater {
     fn update_stable(&self) -> Result<UpdateInfo> {
         let rel = self.fetch_release("latest")?;
         let tag = rel["tag_name"].as_str().unwrap_or("latest").to_string();
-        self.install_release(&rel, &tag, self.release_page_url())
+        // shortcut: stable releases are not signed yet (release.yml), sha256 only;
+        // pass a key here once release.yml publishes `.minisig` files.
+        self.install_release(&rel, &tag, self.release_page_url(), None)
     }
 
-    /// Canal nightly : installe l'asset de la release `nightly` (#425).
+    /// Nightly channel: installs the asset of the rolling nightly release (#425),
+    /// minisign-signed (#530).
     fn update_nightly(&self) -> Result<UpdateInfo> {
         let rel = self.fetch_release("nightly")?;
         let label = Self::nightly_label(&rel);
-        self.install_release(&rel, &label, self.release_tag_url("nightly"))
+        self.install_release(
+            &rel,
+            &label,
+            self.release_tag_url("nightly"),
+            Some(verify::NIGHTLY_MINISIGN_PUBLIC_KEY),
+        )
     }
 
     /// Telecharge l'asset `auris-<target>.tar.gz` de `rel`, verifie son sha256
     /// contre `checksums-<target>.txt` de la meme release (fail closed, #425 :
     /// en install user il n'y a pas de helper root pour re-verifier), extrait le
     /// binaire et remplace l'exe courant (`.old` conserve, restaure en cas
-    /// d'echec de copie).
+    /// d'echec de copie). With `minisign_key`, the `<asset>.minisig` signature
+    /// is mandatory and verified first (#530).
     fn install_release(
         &self,
         rel: &serde_json::Value,
         latest_version: &str,
         release_url: String,
+        minisign_key: Option<&str>,
     ) -> Result<UpdateInfo> {
         let target = Self::target();
         let asset_name = format!("auris-{target}.tar.gz");
@@ -419,14 +346,26 @@ impl Updater {
             .context("telechargement de l'archive en erreur")?
             .bytes()
             .context("lecture de l'archive")?;
-        let checksums = client
-            .get(&checksums_url)
-            .send()
-            .context("telechargement des checksums")?
-            .error_for_status()
-            .context("telechargement des checksums en erreur")?
-            .text()
-            .context("lecture des checksums")?;
+        let get_text = |url: &str, what: &str| -> Result<String> {
+            client
+                .get(url)
+                .send()
+                .with_context(|| format!("telechargement {what}"))?
+                .error_for_status()
+                .with_context(|| format!("telechargement {what} en erreur"))?
+                .text()
+                .with_context(|| format!("lecture {what}"))
+        };
+        // #530: a signed channel refuses the asset unless its `.minisig` verifies,
+        // before anything is written to disk; sha256 below is no fallback.
+        if let Some(key) = minisign_key {
+            let sig = match find_asset(&format!("{asset_name}.minisig")) {
+                Some(url) => Some(get_text(&url, "de la signature minisign")?),
+                None => None,
+            };
+            Self::verify_minisign(&bytes, sig.as_deref(), key, &asset_name)?;
+        }
+        let checksums = get_text(&checksums_url, "des checksums")?;
         let expected = Self::checksum_for(&checksums, &asset_name).with_context(|| {
             format!("pas de somme sha256 pour {asset_name} dans {checksums_name}")
         })?;
@@ -466,221 +405,6 @@ impl Updater {
             notes: None,
             published_at: Self::release_published_at(rel),
         })
-    }
-
-    /// Privileged helper used when the binary is root-owned (system install, #309).
-    pub const SELF_INSTALL_HELPER: &str = "/usr/local/sbin/auris-self-install";
-
-    /// Fixed staging path for the downloaded release archive handed to the
-    /// privileged helper. The helper re-verifies the archive sha256 root-side
-    /// against the official checksums before installing (#422), so a writable
-    /// staging file is safe — but the path must stay fixed: the sudoers rule
-    /// only allows the helper with exact args, never caller-chosen paths.
-    pub const STAGING_ARCHIVE: &str = "/var/lib/auris/update/auris-nightly.tar.gz";
-
-    /// Staging path, overridable via `AURIS_STAGING_ARCHIVE` (tests).
-    fn staging_archive() -> std::path::PathBuf {
-        std::env::var("AURIS_STAGING_ARCHIVE")
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|_| std::path::PathBuf::from(Self::STAGING_ARCHIVE))
-    }
-
-    /// argv of the privileged install: `sudo -n <helper>` with NO extra args
-    /// (#422: the helper reads the fixed staging path and verifies it itself).
-    pub fn self_install_argv() -> Vec<String> {
-        vec![
-            "sudo".to_string(),
-            "-n".to_string(),
-            Self::SELF_INSTALL_HELPER.to_string(),
-        ]
-    }
-
-    /// argv of the privileged restart: `sudo -n <helper> --restart` — the only
-    /// argument the sudoers rule allows besides none (#422).
-    pub fn restart_argv() -> Vec<String> {
-        let mut v = Self::self_install_argv();
-        v.push("--restart".to_string());
-        v
-    }
-
-    /// Replaces the current exe with `new_exe` (`.old` backup + copy). On
-    /// PermissionDenied (root-owned binary, system install), stages the release
-    /// `archive` to the fixed staging path and delegates to the privileged
-    /// helper via `sudo -n` (#309, locked down #422: the helper verifies the
-    /// sha256 root-side, no caller-chosen paths).
-    fn install_binary(new_exe: &std::path::Path, archive: &std::path::Path) -> Result<()> {
-        let current = std::env::current_exe().context("current_exe")?;
-        let old = current.with_extension("old");
-        if old.exists() {
-            let _ = std::fs::remove_file(&old);
-        }
-        if let Err(e) = std::fs::rename(&current, &old) {
-            if e.kind() == std::io::ErrorKind::PermissionDenied {
-                return Self::self_install(archive);
-            }
-            return Err(e).context("renommage de l'ancien binaire");
-        }
-        if let Err(e) = std::fs::copy(new_exe, &current) {
-            let _ = std::fs::rename(&old, &current);
-            if e.kind() == std::io::ErrorKind::PermissionDenied {
-                return Self::self_install(archive);
-            }
-            return Err(e).context("copie du nouveau binaire");
-        }
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&current, std::fs::Permissions::from_mode(0o755))
-                .context("chmod +x")?;
-        }
-        Ok(())
-    }
-
-    /// Actionable hint when `sudo -n <helper>` fails because the NOPASSWD sudoers
-    /// rule is missing or the helper is not installed (#419). Pure: unit-tested.
-    fn sudo_hint(stderr: &str) -> Option<String> {
-        let s = stderr.to_lowercase();
-        let sudo_blocked = s.contains("password is required")
-            || s.contains("no tty present")
-            || s.contains("lecture du mot de passe");
-        let helper_missing = s.contains("command not found") && s.contains("auris-self-install");
-        if sudo_blocked || helper_missing {
-            Some(format!(
-                "install the sudoers rule \"<user> ALL=(root) NOPASSWD: {h} \"\", {h} --restart\" into /etc/sudoers.d/auris-self-install (exact args only, #422 — a rule without args lets the service user install any file as root; see docs/PACKAGING.md), or run the auris service as root",
-                h = Self::SELF_INSTALL_HELPER
-            ))
-        } else {
-            None
-        }
-    }
-
-    /// Stages the downloaded release `archive` to the fixed staging path, then
-    /// runs the privileged helper (`sudo -n <helper>`, no args — #422). The
-    /// helper verifies the archive sha256 against the official release
-    /// checksums and installs it over the fixed target itself.
-    fn self_install(archive: &std::path::Path) -> Result<()> {
-        let staging = Self::staging_archive();
-        if let Some(dir) = staging.parent() {
-            std::fs::create_dir_all(dir).context("creation du dossier de staging")?;
-        }
-        std::fs::copy(archive, &staging).context("staging de l'archive de mise a jour")?;
-        let argv = Self::self_install_argv();
-        let out = std::process::Command::new(&argv[0])
-            .args(&argv[1..])
-            .output()
-            .context("lancement du helper privilegie")?;
-        anyhow::ensure!(
-            out.status.success(),
-            "helper privilegie en echec: {}{}",
-            String::from_utf8_lossy(&out.stderr).trim(),
-            Self::sudo_hint(&String::from_utf8_lossy(&out.stderr))
-                .map(|h| format!(" — {h}"))
-                .unwrap_or_default()
-        );
-        tracing::info!("binaire installe via {}", Self::SELF_INSTALL_HELPER);
-        Ok(())
-    }
-
-    /// Picks the restart strategy: privileged helper (system install,
-    /// #309/#422) or re-exec self (user install, cross-platform, #422).
-    /// Pure: unit-tested.
-    fn restart_mode(helper_exists: bool) -> RestartMode {
-        if helper_exists {
-            RestartMode::Helper
-        } else {
-            RestartMode::SelfExec
-        }
-    }
-
-    /// Tests set this env var so `restart_self` refuses to run: exec-ing the
-    /// test binary would loop forever (the re-run binary hits the restart
-    /// endpoint again). Never set in production.
-    fn self_restart_disabled() -> bool {
-        std::env::var_os("AURIS_NO_SELF_RESTART").is_some()
-    }
-
-    /// Re-execs the current binary with the same arguments (Unix, keeps the
-    /// PID — systemd/user-service sees nothing) or spawns it and exits
-    /// (Windows). Cross-platform restart for user installs where no service
-    /// manager is involved (#422).
-    #[cfg(unix)]
-    pub fn restart_self() -> Result<()> {
-        if Self::self_restart_disabled() {
-            anyhow::bail!("self-restart disabled via AURIS_NO_SELF_RESTART");
-        }
-        use std::os::unix::process::CommandExt;
-        let exe = std::env::current_exe().context("current_exe")?;
-        let args: Vec<String> = std::env::args().skip(1).collect();
-        tracing::info!("re-exec self: {} {:?}", exe.display(), args);
-        // exec() only returns on error.
-        Err(std::process::Command::new(exe).args(&args).exec()).context("re-exec self")
-    }
-
-    /// Windows variant of [`Self::restart_self`]: spawn the new binary, then exit.
-    #[cfg(windows)]
-    pub fn restart_self() -> Result<()> {
-        if Self::self_restart_disabled() {
-            anyhow::bail!("self-restart disabled via AURIS_NO_SELF_RESTART");
-        }
-        let exe = std::env::current_exe().context("current_exe")?;
-        let args: Vec<String> = std::env::args().skip(1).collect();
-        tracing::info!("spawn self: {} {:?}", exe.display(), args);
-        std::process::Command::new(exe)
-            .args(&args)
-            .spawn()
-            .context("spawn self")?;
-        std::process::exit(0)
-    }
-
-    /// Removes the `.old` backup next to `exe`. Returns true when a file was
-    /// removed. Pure core of [`Self::cleanup_old_binary`], unit-tested.
-    pub fn cleanup_old_binary_at(exe: &std::path::Path) -> bool {
-        let old = exe.with_extension("old");
-        if old.exists() {
-            match std::fs::remove_file(&old) {
-                Ok(()) => return true,
-                Err(e) => tracing::warn!("cleanup .old {}: {e}", old.display()),
-            }
-        }
-        false
-    }
-
-    /// Drops the `.old` backup of the current binary at startup: if we are
-    /// running, the last self-update succeeded (#422).
-    pub fn cleanup_old_binary() -> bool {
-        match std::env::current_exe() {
-            Ok(exe) => Self::cleanup_old_binary_at(&exe),
-            Err(_) => false,
-        }
-    }
-
-    /// Restarts after an update (#309/#422): via the privileged helper when
-    /// installed (system install), else re-exec self — cross-platform, works
-    /// for user installs on Linux/Windows/macOS without any service manager.
-    pub fn restart_service(&self) -> Result<String> {
-        let service = self.config.bin_name.clone();
-        match Self::restart_mode(std::path::Path::new(Self::SELF_INSTALL_HELPER).exists()) {
-            RestartMode::Helper => {
-                let argv = Self::restart_argv();
-                let out = std::process::Command::new(&argv[0])
-                    .args(&argv[1..])
-                    .output()
-                    .context("lancement du helper privilegie")?;
-                anyhow::ensure!(
-                    out.status.success(),
-                    "redemarrage en echec: {}{}",
-                    String::from_utf8_lossy(&out.stderr).trim(),
-                    Self::sudo_hint(&String::from_utf8_lossy(&out.stderr))
-                        .map(|h| format!(" — {h}"))
-                        .unwrap_or_default()
-                );
-                Ok(format!("service {service} redemarre"))
-            }
-            RestartMode::SelfExec => {
-                Self::restart_self().context("redemarrage (re-exec)")?;
-                Ok(format!("processus {service} redemarre (re-exec)"))
-            }
-        }
     }
 
     /// Verifie en arriere-plan toutes les 6 h (si auto_check).
@@ -735,95 +459,6 @@ mod tests {
     }
 
     #[test]
-    fn sudo_hint_password_required_419() {
-        // #419: sudo -n without a NOPASSWD sudoers rule -> actionable hint
-        let h = Updater::sudo_hint("sudo: a password is required").unwrap();
-        assert!(h.contains("NOPASSWD"), "{h}");
-        assert!(h.contains(Updater::SELF_INSTALL_HELPER), "{h}");
-        assert!(h.contains("/etc/sudoers.d/"), "{h}");
-        // #422: the rule must pin the exact args ("" and --restart), otherwise
-        // the helper accepts user-controlled paths = root privesc.
-        assert!(h.contains("--restart"), "{h}");
-        let h =
-            Updater::sudo_hint("sudo: no tty present and no askpass program specified").unwrap();
-        assert!(h.contains("NOPASSWD"), "{h}");
-    }
-
-    #[test]
-    fn sudo_hint_helper_missing_419() {
-        // helper not installed: sudo reports "command not found"
-        let h = Updater::sudo_hint("sudo: /usr/local/sbin/auris-self-install: command not found")
-            .unwrap();
-        assert!(h.contains("auris-self-install"), "{h}");
-        assert!(h.contains("PACKAGING"), "{h}");
-    }
-
-    #[test]
-    fn sudo_hint_other_errors_untouched() {
-        assert!(Updater::sudo_hint("helper privilegie en echec: permission denied").is_none());
-        assert!(Updater::sudo_hint("").is_none());
-    }
-
-    #[test]
-    fn restart_mode_helper_vs_self_exec_422() {
-        assert_eq!(Updater::restart_mode(true), RestartMode::Helper);
-        assert_eq!(Updater::restart_mode(false), RestartMode::SelfExec);
-    }
-
-    #[test]
-    fn restart_self_refuses_when_env_guard_set_422() {
-        // Safety: test-only env var, unique to this test; no other test
-        // reads it and the process is single-purpose (test binary).
-        unsafe { std::env::set_var("AURIS_NO_SELF_RESTART", "1") };
-        assert!(Updater::restart_self().is_err());
-        unsafe { std::env::remove_var("AURIS_NO_SELF_RESTART") };
-    }
-
-    #[test]
-    fn checksum_for_parse_sha256sum_format_425() {
-        let hex = "ab".repeat(32);
-        let txt = format!(
-            "{hex}  auris-x86_64-unknown-linux-gnu.tar.gz\n{hex}  checksums-x86_64-unknown-linux-gnu.txt\n"
-        );
-        assert_eq!(
-            Updater::checksum_for(&txt, "auris-x86_64-unknown-linux-gnu.tar.gz"),
-            Some(hex.clone()),
-        );
-        assert_eq!(Updater::checksum_for(&txt, "absent.tar.gz"), None);
-        // ligne mal formee (hex invalide) -> None
-        assert_eq!(
-            Updater::checksum_for("zz  auris.tar.gz", "auris.tar.gz"),
-            None
-        );
-    }
-
-    #[test]
-    fn verify_sha256_ok_et_ko_425() {
-        // sha256 connu de b"hello"
-        let hello = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
-        assert!(Updater::verify_sha256(b"hello", hello));
-        assert!(Updater::verify_sha256(b"hello", &hello.to_uppercase()));
-        assert!(!Updater::verify_sha256(b"hello", &"0".repeat(64)));
-    }
-
-    #[test]
-    fn cleanup_old_binary_removes_backup_422() {
-        let dir = std::env::temp_dir().join(format!("auris-cleanup-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let exe = dir.join("auris");
-        let old = dir.join("auris.old");
-        std::fs::write(&exe, b"new").unwrap();
-        std::fs::write(&old, b"old").unwrap();
-        assert!(Updater::cleanup_old_binary_at(&exe));
-        assert!(!old.exists());
-        assert!(exe.exists());
-        // Second call: nothing left to remove.
-        assert!(!Updater::cleanup_old_binary_at(&exe));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
     fn channel_parse() {
         assert_eq!(UpdateChannel::parse("nightly"), UpdateChannel::Nightly);
         assert_eq!(UpdateChannel::parse(" Nightly "), UpdateChannel::Nightly);
@@ -831,65 +466,5 @@ mod tests {
         assert_eq!(UpdateChannel::parse(""), UpdateChannel::Nightly);
         assert_eq!(UpdateChannel::parse("zzz"), UpdateChannel::Nightly);
         assert_eq!(UpdateChannel::Nightly.as_str(), "nightly");
-    }
-
-    #[test]
-    fn parse_iso8601_rfc3339() {
-        assert!(parse_iso8601("2026-12-01T04:00:00Z").unwrap() > 1_700_000_000);
-        assert_eq!(parse_iso8601("pas une date"), None);
-    }
-
-    #[test]
-    fn nightly_label_avec_sha() {
-        let rel = serde_json::json!({"tag_name": "nightly", "body": "build auto\ncommit: 5dcccf0123456789abcdef\n"});
-        assert_eq!(Updater::nightly_label(&rel), "nightly-5dcccf01");
-    }
-
-    #[test]
-    fn nightly_label_sans_sha_retombe_sur_le_tag() {
-        let rel = serde_json::json!({"tag_name": "nightly", "body": ""});
-        assert_eq!(Updater::nightly_label(&rel), "nightly");
-    }
-
-    #[test]
-    fn nightly_update_available_common_prefix_411() {
-        // Label carries sha8 (8 chars) but `git describe --always` embeds a
-        // 7-char sha in the binary: same commit must mean "no update" (#411).
-        assert!(!Updater::nightly_update_available(
-            0,
-            0,
-            "nightly-32e9e045",
-            "32e9e04"
-        ));
-        assert!(!Updater::nightly_update_available(
-            0,
-            0,
-            "nightly-32e9e045",
-            "32e9e04-dirty"
-        ));
-        // Different commit -> update available.
-        assert!(Updater::nightly_update_available(
-            0,
-            0,
-            "nightly-25c7533f",
-            "32e9e04"
-        ));
-        // Published after the current build -> update regardless of the sha.
-        assert!(Updater::nightly_update_available(
-            2_000_000_000,
-            1_000_000_000,
-            "nightly-32e9e045",
-            "32e9e04"
-        ));
-    }
-
-    #[test]
-    fn nightly_published_unix() {
-        let rel = serde_json::json!({"published_at": "2026-12-01T04:00:00Z"});
-        assert!(Updater::nightly_published_unix(&rel) > 1_700_000_000);
-        let rel2 = serde_json::json!({"updated_at": "2026-12-02T04:00:00Z"});
-        assert!(Updater::nightly_published_unix(&rel2) > 1_700_000_000);
-        let rel3 = serde_json::json!({});
-        assert_eq!(Updater::nightly_published_unix(&rel3), 0);
     }
 }

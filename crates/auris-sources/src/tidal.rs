@@ -14,7 +14,7 @@
 //! time.
 
 use async_trait::async_trait;
-use auris_core::{AudioFormat, AurisError, BrowseEntry, Result, Source, SourceKind};
+use auris_core::{AudioFormat, AurisError, BrowseEntry, Codec, Result, Source, SourceKind};
 use serde_json::Value;
 
 use crate::{SeekRead, SourceBackend, http::HttpSource, make_uri};
@@ -50,17 +50,20 @@ fn format_for_quality(sound_quality: &str) -> AudioFormat {
             sample_rate: 44100,
             bits: 16,
             channels: 2,
+            codec: Some(Codec::Aac),
         },
         "LOSSLESS" => AudioFormat::Pcm {
             sample_rate: 44100,
             bits: 16,
             channels: 2,
+            codec: Some(Codec::Flac),
         },
         // HI_RES / HI_RES_LOSSLESS: FLAC 24-bit up to 192 kHz (MQA included).
         _ => AudioFormat::Pcm {
             sample_rate: 192000,
             bits: 24,
             channels: 2,
+            codec: Some(Codec::Flac),
         },
     }
 }
@@ -95,13 +98,14 @@ fn b64_decode(s: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// Extracts the user id from a Tidal session JWT (payload, claim `userId`
-/// or `user.id`) — fallback if `/users/me` does not answer.
+/// Extracts the user id from a Tidal session JWT (payload, claim `uid` of
+/// tidal.com tokens, `userId` or `user.id`) — fallback if `/sessions` does not answer.
 fn user_id_from_jwt(token: &str) -> Option<String> {
     let payload = token.split('.').nth(1)?;
     let bytes = b64_decode(payload)?;
     let v: Value = serde_json::from_slice(&bytes).ok()?;
-    v.get("userId")
+    v.get("uid")
+        .or_else(|| v.get("userId"))
         .and_then(|x| x.as_u64().map(|n| n.to_string()))
         .or_else(|| {
             v.get("user")
@@ -161,7 +165,7 @@ struct TidalClient {
     /// Raw quality setting, kept for `immersive_audio_param` (#290 Atmos).
     quality_setting: String,
     user_id: std::sync::Arc<std::sync::Mutex<Option<String>>>,
-    /// Cached `/users/me` answer (user id + countryCode for /pages/*).
+    /// Cached `/sessions` answer (userId + countryCode for /pages/*).
     me: std::sync::Arc<std::sync::Mutex<Option<Value>>>,
     /// Auto-renewal context (#290), present when the token comes from the
     /// OAuth session file.
@@ -298,24 +302,24 @@ impl TidalClient {
         Ok(())
     }
 
-    /// Cached `/users/me` answer.
+    /// Cached `/sessions` answer: the v1 API has no `/users/me` (404).
     fn me(&self) -> Result<Value> {
         if let Some(v) = self.me.lock().unwrap().clone() {
             return Ok(v);
         }
-        let body = self.get("/users/me", &[])?;
+        let body = self.get("/sessions", &[])?;
         *self.me.lock().unwrap() = Some(body.clone());
         Ok(body)
     }
 
-    /// User id of the account (API `/users/me`, fallback claim `userId` of the JWT).
+    /// User id of the account (API `/sessions`, fallback claim `uid` of the JWT).
     fn user_id(&self) -> Result<String> {
         if let Some(id) = self.user_id.lock().unwrap().clone() {
             return Ok(id);
         }
         let api_res = self.me();
         if let Ok(body) = &api_res
-            && let Some(id) = get_u64(body, "id").map(|n| n.to_string())
+            && let Some(id) = get_u64(body, "userId").map(|n| n.to_string())
         {
             *self.user_id.lock().unwrap() = Some(id.clone());
             return Ok(id);
@@ -326,11 +330,11 @@ impl TidalClient {
         }
         // API error takes precedence (e.g. 401 token rejected), otherwise unreadable JWT.
         Err(api_res.err().unwrap_or_else(|| {
-            AurisError::other("tidal: id utilisateur introuvable (users/me + JWT)")
+            AurisError::other("tidal: id utilisateur introuvable (sessions + JWT)")
         }))
     }
 
-    /// Country code of the account (`/users/me`), used by `/pages/*` — #290.
+    /// Country code of the account (`/sessions`), used by `/pages/*` — #290.
     fn country_code(&self) -> String {
         self.me()
             .ok()
@@ -393,6 +397,7 @@ fn dir(src_id: &str, rel: &str, name: &str) -> BrowseEntry {
         size: None,
         format: None,
         is_audio: false,
+        meta: None,
     }
 }
 
@@ -425,6 +430,7 @@ fn track_entry(src_id: &str, t: &Value) -> Option<BrowseEntry> {
         size: None,
         format: Some(format_for_quality(&quality)),
         is_audio: true,
+        meta: None,
     })
 }
 
@@ -449,6 +455,7 @@ fn album_dir(src_id: &str, album: &Value) -> BrowseEntry {
         size: None,
         format: None,
         is_audio: false,
+        meta: None,
     }
 }
 
@@ -464,6 +471,7 @@ fn artist_dir(src_id: &str, artist: &Value) -> BrowseEntry {
         size: None,
         format: None,
         is_audio: false,
+        meta: None,
     }
 }
 
@@ -566,6 +574,7 @@ fn item_entry(src_id: &str, it: &Value) -> Option<BrowseEntry> {
                 size: None,
                 format: None,
                 is_audio: false,
+                meta: None,
             })
         }
         _ => {
@@ -682,6 +691,7 @@ fn mix_entries(src_id: &str, body: &Value) -> Vec<BrowseEntry> {
                 size: None,
                 format: None,
                 is_audio: false,
+                meta: None,
             })
         })
         .collect()
@@ -859,6 +869,7 @@ fn list_sync(client: &TidalClient, src_id: &str, rel_path: &str) -> Result<Vec<B
                         size: None,
                         format: None,
                         is_audio: false,
+                        meta: None,
                     })
                 })
                 .collect())
@@ -1163,6 +1174,12 @@ mod tests {
         // payload {"userId": 4242} in unpadded base64url
         let tok = format!("aaa.{}.ccc", base64url(br#"{"userId": 4242}"#));
         assert_eq!(user_id_from_jwt(&tok).as_deref(), Some("4242"));
+        // real tidal.com tokens carry the claim `uid`
+        let tok = format!(
+            "aaa.{}.ccc",
+            base64url(br#"{"type":"o2_access","uid":209925460,"cc":"FR"}"#)
+        );
+        assert_eq!(user_id_from_jwt(&tok).as_deref(), Some("209925460"));
         assert!(user_id_from_jwt("pas.un.jwt").is_none());
     }
 
@@ -1425,12 +1442,12 @@ mod tests {
                             .to_string(),
                         200,
                     )
-                } else if line.starts_with("GET /api/users/me") {
+                } else if line.starts_with("GET /api/sessions") {
                     let hit = api_hits2.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                     if hit == 0 {
                         (r#"{"userMessage":"Token expired"}"#.to_string(), 401)
                     } else {
-                        (r#"{"id":42,"countryCode":"FR"}"#.to_string(), 200)
+                        (r#"{"userId":42,"countryCode":"FR"}"#.to_string(), 200)
                     }
                 } else {
                     (r#"{"userMessage":"not found"}"#.to_string(), 404)
@@ -1480,8 +1497,8 @@ mod tests {
             token_url,
         });
         // 1er appel : 401 -> refresh -> retry 200
-        let body = c.get("/users/me", &[]).unwrap();
-        assert_eq!(get_u64(&body, "id"), Some(42));
+        let body = c.get("/sessions", &[]).unwrap();
+        assert_eq!(get_u64(&body, "userId"), Some(42));
         // the in-memory token was renewed
         assert_eq!(c.token.lock().unwrap().as_str(), "AT-NEW");
         // the persisted session holds the new access token AND the old refresh (RFC 6749 merge)
@@ -1560,7 +1577,7 @@ mod tests {
         let mut c = client();
         c.api_base = format!("http://127.0.0.1:{port}/api");
         // pas de RefreshCtx -> pas de renouvellement possible
-        let err = c.get("/users/me", &[]).unwrap_err();
+        let err = c.get("/sessions", &[]).unwrap_err();
         let msg = err.to_string();
         assert!(msg.contains("401"), "{msg}");
         assert!(msg.contains("Connecter"), "{msg}");
@@ -1639,7 +1656,8 @@ mod tests {
         c
     }
 
-    const ME: &str = r#"{"id":42,"countryCode":"FR"}"#;
+    /// `GET /v1/sessions` as Tidal serves it (there is no `/v1/users/me`).
+    const ME: &str = r#"{"sessionId":"s","userId":42,"countryCode":"FR"}"#;
     const HOME_FEED_V2: &str = r#"{"uuid":"u","page":{"cursor":null},"header":{"vibes":{"items":[{"name":"For you","type":"STATIC"}]}},"items":[
         {"type":"HORIZONTAL_LIST","moduleId":"m1","title":"Popular albums","items":[
             {"type":"ALBUM","data":{"id":601,"title":"Album A","artist":{"name":"ArtA"},"numberOfTracks":10}},
@@ -1722,7 +1740,7 @@ mod tests {
     #[test]
     fn list_sync_web_nav_parity() {
         let c = mock_tidal(&[
-            ("/v1/users/me", 200, ME),
+            ("/v1/sessions", 200, ME),
             (V2_HOME_FEED_PATH, 200, HOME_FEED_V2),
             ("/v2/feed/activities", 200, ACTIVITIES),
             ("/v2/favorites/mixes", 200, MIXES),
@@ -1815,8 +1833,15 @@ mod tests {
     }
 
     #[test]
+    fn user_id_and_country_come_from_sessions() {
+        let c = mock_tidal(&[("/v1/sessions", 200, ME)]);
+        assert_eq!(c.user_id().unwrap(), "42");
+        assert_eq!(c.country_code(), "FR");
+    }
+
+    #[test]
     fn home_feed_falls_back_to_v1_pages_home() {
-        let c = mock_tidal(&[("/v1/users/me", 200, ME), ("/v1/pages/home", 200, PAGE_TOP)]);
+        let c = mock_tidal(&[("/v1/sessions", 200, ME), ("/v1/pages/home", 200, PAGE_TOP)]);
         // no /v2 route -> 404 -> fallback to the v1 pages/home answer
         let home = list_sync(&c, "t1", "home").unwrap();
         assert!(home.iter().any(|e| e.uri == "src://t1/track/501"));
@@ -1825,7 +1850,7 @@ mod tests {
     #[test]
     fn playlists_fall_back_to_v1_on_v2_error() {
         let c = mock_tidal(&[
-            ("/v1/users/me", 200, ME),
+            ("/v1/sessions", 200, ME),
             (
                 "/v2/my-collection/playlists/folders",
                 500,

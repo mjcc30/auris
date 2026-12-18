@@ -410,14 +410,14 @@ impl Decoder for DsdDecoder {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::{DsdDecoder, dop_bits, parse_header};
     use crate::decoder::{Decoder, TrackMeta};
     use std::io::Cursor;
 
     /// Builds a minimal in-memory DSF: 2 channels, 8-byte block/channel,
     /// 64 DSD samples/channel (4 DoP frames), data provided.
-    fn make_dsf(ch0: &[u8; 8], ch1: &[u8; 8]) -> Cursor<Vec<u8>> {
+    pub(crate) fn make_dsf(ch0: &[u8; 8], ch1: &[u8; 8]) -> Cursor<Vec<u8>> {
         let mut b = Vec::new();
         b.extend_from_slice(b"DSD ");
         b.extend_from_slice(&28u64.to_le_bytes()); // chunk header size

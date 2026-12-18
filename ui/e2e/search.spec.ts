@@ -28,7 +28,10 @@ test.describe("Recherche — sources externes (#186)", () => {
 
     await test.step("Given les résultats de recherche avec 2 sources externes", async () => {
       await expect(page.locator(".content h2", { hasText: "Sources externes (2)" })).toBeVisible();
-      await expect(page.locator("tr.link", { hasText: "Ride The Lightning (Album)" })).toHaveCount(1);
+      const arcRow = page.locator("tr.link", { hasText: "Ride The Lightning (Album)" });
+      await expect(arcRow).toHaveCount(1);
+      // #772: folder rows omit the redundant browse hint
+      await expect(arcRow.locator("td.meta")).toHaveText("");
       await expect(page.locator("tr.link", { hasText: "Qobuz" })).toHaveCount(1);
     });
 

@@ -411,3 +411,134 @@ async fn mpd_seekcur_toggleoutput_move() {
         );
     }
 }
+
+async fn start_mpd_server(state: &AppState) -> u16 {
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    drop(l);
+    let st = state.clone();
+    tokio::spawn(async move {
+        mpd::serve(st, (std::net::Ipv4Addr::LOCALHOST, port).into())
+            .await
+            .unwrap()
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    port
+}
+
+#[tokio::test]
+async fn mpd_token_exige_password_avant_commande() {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let (state, _root, _src) = spawn_state().await;
+    state.settings.write().unwrap().system.access_token = Some("secret-mpd-602".into());
+    let port = start_mpd_server(&state).await;
+
+    let sock = tokio::net::TcpStream::connect(("127.0.0.1", port))
+        .await
+        .unwrap();
+    let (rd, mut wr) = sock.into_split();
+    let mut lines = BufReader::new(rd).lines();
+    assert_eq!(lines.next_line().await.unwrap().unwrap(), "OK MPD 0.24.0");
+
+    // Commands before `password` are rejected with ACK [4@0]
+    for c in ["status", "ping", "commands"] {
+        wr.write_all(format!("{c}\n").as_bytes()).await.unwrap();
+        let reply = lines.next_line().await.unwrap().unwrap();
+        assert!(
+            reply.starts_with(&format!("ACK [4@0] {{{c}}}")),
+            "expected permission ACK for `{c}`, got: {reply}"
+        );
+    }
+
+    // Wrong password -> ACK [3@0], still unauthenticated
+    wr.write_all(b"password mauvais\n").await.unwrap();
+    let reply = lines.next_line().await.unwrap().unwrap();
+    assert!(
+        reply.starts_with("ACK [3@0] {password}"),
+        "expected password ACK, got: {reply}"
+    );
+    wr.write_all(b"status\n").await.unwrap();
+    let reply = lines.next_line().await.unwrap().unwrap();
+    assert!(
+        reply.starts_with("ACK [4@0] {status}"),
+        "expected permission ACK after wrong password, got: {reply}"
+    );
+
+    // Valid password -> OK, commands succeed
+    wr.write_all(b"password secret-mpd-602\n").await.unwrap();
+    assert_eq!(lines.next_line().await.unwrap().unwrap(), "OK");
+
+    wr.write_all(b"status\n").await.unwrap();
+    let mut buf = String::new();
+    loop {
+        let l = lines.next_line().await.unwrap().unwrap();
+        if l == "OK" {
+            break;
+        }
+        buf.push_str(&l);
+        buf.push('\n');
+    }
+    assert!(buf.contains("state: stop"), "{buf}");
+
+    // `commands` exposes `password`
+    wr.write_all(b"commands\n").await.unwrap();
+    let mut cmds = String::new();
+    loop {
+        let l = lines.next_line().await.unwrap().unwrap();
+        if l == "OK" {
+            break;
+        }
+        cmds.push_str(&l);
+        cmds.push('\n');
+    }
+    assert!(cmds.contains("command: password"), "{cmds}");
+
+    // Auth is per-connection: a second socket is still unauthenticated, `close` still works
+    let sock2 = tokio::net::TcpStream::connect(("127.0.0.1", port))
+        .await
+        .unwrap();
+    let (rd2, mut wr2) = sock2.into_split();
+    let mut lines2 = BufReader::new(rd2).lines();
+    assert_eq!(lines2.next_line().await.unwrap().unwrap(), "OK MPD 0.24.0");
+    wr2.write_all(b"status\n").await.unwrap();
+    let reply2 = lines2.next_line().await.unwrap().unwrap();
+    assert!(
+        reply2.starts_with("ACK [4@0] {status}"),
+        "second connection must require password: {reply2}"
+    );
+    wr2.write_all(b"close\n").await.unwrap();
+    assert_eq!(lines2.next_line().await.unwrap().unwrap(), "OK");
+    assert!(lines2.next_line().await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn mpd_ligne_trop_longue_ferme_connexion() {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let (state, _root, _src) = spawn_state().await;
+    let port = start_mpd_server(&state).await;
+
+    let sock = tokio::net::TcpStream::connect(("127.0.0.1", port))
+        .await
+        .unwrap();
+    let (rd, mut wr) = sock.into_split();
+    let mut lines = BufReader::new(rd).lines();
+    assert_eq!(lines.next_line().await.unwrap().unwrap(), "OK MPD 0.24.0");
+
+    // Exact 64 KiB line (including newline) works normally
+    let prefix = "search title ";
+    let ok_line = format!("{prefix}{}\n", "a".repeat(64 * 1024 - prefix.len() - 1));
+    assert_eq!(ok_line.len(), 64 * 1024);
+    wr.write_all(ok_line.as_bytes()).await.unwrap();
+    assert_eq!(lines.next_line().await.unwrap().unwrap(), "OK");
+
+    // Line exceeding 64 KiB without newline closes the connection immediately
+    let oversized = vec![b'a'; 64 * 1024 + 1];
+    wr.write_all(&oversized).await.unwrap();
+    let next = tokio::time::timeout(std::time::Duration::from_secs(2), lines.next_line())
+        .await
+        .expect("connection should close instead of hanging on oversized line");
+    assert!(
+        matches!(next, Ok(None) | Err(_)),
+        "expected EOF/closed connection on oversized line, got: {next:?}"
+    );
+}

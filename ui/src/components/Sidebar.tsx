@@ -7,6 +7,11 @@ import { kindIconName } from "../sources";
 import { cl } from "../text";
 import type { View } from "../views/types";
 
+/** Full counters line for its tooltip and screen readers (#669): the visible one is truncated. */
+function statsFull(s: LibraryStats): string {
+  return `${cl(s.artists, "artiste", "artistes")} · ${cl(s.albums, "album", "albums")} · ${cl(s.tracks, "titre", "titres")} · ${t("durée totale {time}", { time: fmtPlaytime(s.playtime_secs) })}`;
+}
+
 export function Sidebar({ view, setView, open, onClose, sources, health, browseSrc, openSource, system, stats, upnpDevs, upnpScanning, onScanUpnp, onOpenUpnp, alarms, onOpenPower }: {
   view: View; setView: (v: View) => void; open: boolean; onClose: () => void; sources: Source[]; health: Record<string, SourceHealth>;
   browseSrc: string | null; openSource: (id: string) => void; system: SystemInfo | null;
@@ -107,7 +112,8 @@ export function Sidebar({ view, setView, open, onClose, sources, health, browseS
           <span className="ver">v{system.version}</span>
           <span className="git">{system.git}</span>
           {stats && stats.tracks > 0 && (
-            <span className="stats">{cl(stats.artists, "artiste", "artistes")} · {cl(stats.albums, "album", "albums")} · {cl(stats.tracks, "titre", "titres")} · {fmtPlaytime(stats.playtime_secs)}</span>
+            <span className="stats" tabIndex={0}
+              title={statsFull(stats)} aria-label={statsFull(stats)}>{cl(stats.artists, "artiste", "artistes")} · {cl(stats.albums, "album", "albums")} · {cl(stats.tracks, "titre", "titres")} · {fmtPlaytime(stats.playtime_secs)}</span>
           )}
         </div>
       )}

@@ -131,6 +131,12 @@ CFG
   chmod 640 "$root/config.toml" 2>/dev/null || true
 }
 
+write_power_sudoers() { # $1=chroot prefix — allows User=auris to reboot/poweroff via sudo -n systemctl (#771)
+  mkdir -p "$1/etc/sudoers.d"
+  printf 'auris ALL=(root) NOPASSWD: /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff\n' > "$1/etc/sudoers.d/auris-power"
+  chmod 440 "$1/etc/sudoers.d/auris-power"
+}
+
 # ---------------------------------------------------------------------------
 # PC x86_64 : Debian stable (bookworm) minimale + Auris, bootable BIOS/UEFI.
 # ---------------------------------------------------------------------------
@@ -215,6 +221,7 @@ CHROOT
     || log "ATTENTION: grub-install a échoué (image démarrera peut-être en UEFI seul)"
 
   write_default_config "$WORK/mnt"
+  write_power_sudoers "$WORK/mnt"
 
   umount "$WORK/mnt/dev" "$WORK/mnt/proc" "$WORK/mnt/sys"
   umount "$WORK/mnt"
@@ -280,6 +287,7 @@ build_rpi() {
   touch "$WORK/mnt/boot/firmware/ssh"   # ssh actif au premier boot
 
   write_default_config "$WORK/mnt"
+  write_power_sudoers "$WORK/mnt"
 
   umount "$WORK/mnt/boot/firmware" "$WORK/mnt"
   kpartx -d "$LOOP"; losetup -d "$LOOP"; LOOP=""

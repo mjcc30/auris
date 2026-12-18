@@ -63,8 +63,9 @@ async fn spawn(power_control: bool) -> Fixture {
     });
     let power_calls: Arc<Mutex<Vec<PowerAction>>> = Arc::new(Mutex::new(Vec::new()));
     let power_calls2 = power_calls.clone();
-    let power_ops = Arc::new(move |a: PowerAction| {
+    let power_ops = Arc::new(move |a: PowerAction| -> Result<(), String> {
         power_calls2.lock().unwrap().push(a);
+        Ok(())
     });
 
     let mut state = AppState::new(engine.clone(), library, sources, updater, root.clone());
@@ -313,6 +314,70 @@ async fn alimentation_bloquee_sans_power_control_puis_ok_avec_mock() {
         calls.as_slice(),
         &[PowerAction::Reboot, PowerAction::Shutdown]
     );
+}
+
+#[tokio::test]
+async fn power_endpoints_return_http_error_when_command_fails_771() {
+    let root = unique_tmp("webpowerfail");
+    let music = root.join("music");
+    std::fs::create_dir_all(&music).unwrap();
+    let src = Source::new_local("local1", music.to_str().unwrap());
+    let sources = Arc::new(SourcesManager::with_data_dir(vec![src], Some(root.clone())).unwrap());
+    let library = Arc::new(Library::open(&root, sources.clone()).unwrap());
+    let engine = PlayerEngine::start(sources.clone(), None, 80, false);
+    let updater = Arc::new(Updater::new(UpdaterConfig {
+        repo_owner: "mjcc30".into(),
+        repo_name: "auris".into(),
+        bin_name: "auris".into(),
+        current_version: "0.1.0".into(),
+        auto_check: false,
+        ..Default::default()
+    }));
+    let mut state = AppState::new(engine, library, sources, updater, root.clone());
+    state.power_control = true;
+    state.power_ops = Some(Arc::new(|action| match action {
+        PowerAction::Reboot => Err("Call to Reboot failed: Access denied".into()),
+        PowerAction::Shutdown => Err("shutdown: command failed".into()),
+    }));
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, router(state)).await.unwrap();
+    });
+    let base = format!("http://{addr}");
+    let http = reqwest::Client::new();
+
+    let r = http
+        .post(format!("{base}/api/system/reboot"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 403);
+    let body: serde_json::Value = r.json().await.unwrap();
+    assert!(
+        body["error"]
+            .as_str()
+            .unwrap_or("")
+            .contains("Access denied"),
+        "{body}"
+    );
+
+    let r = http
+        .post(format!("{base}/api/system/shutdown"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 500);
+    let body: serde_json::Value = r.json().await.unwrap();
+    assert!(
+        body["error"]
+            .as_str()
+            .unwrap_or("")
+            .contains("command failed"),
+        "{body}"
+    );
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]

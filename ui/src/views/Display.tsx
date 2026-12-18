@@ -1,7 +1,8 @@
 import { Icon } from "../Icon";
 import { api, fmtTime, type PlayerState, type SignalPath } from "../api";
 import { t } from "../i18n";
-import { fmtFormat, fmtPcmKbps, liveOverride } from "../player";
+import { fmtFormat, fmtPcmKbps, liveOverride, trackCover } from "../player";
+import { SmartImg } from "../components/SmartImg";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 /// Mode affichage plein écran « de loin » pour écran HDMI (#42) :
@@ -9,6 +10,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 export function DisplayView({ state, act, onExit }: { state: PlayerState | null; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; onExit: () => void }) {
   const [now, setNow] = useState(new Date());
   const [cursorOn, setCursorOn] = useState(true);
+  const [moreOpen, setMoreOpen] = useState(false);
   const hideTimer = useRef<number | null>(null);
   const poke = useCallback(() => {
     setCursorOn(true);
@@ -27,17 +29,40 @@ export function DisplayView({ state, act, onExit }: { state: PlayerState | null;
   const pos = state?.position_secs ?? 0;
   const dur = state?.duration_secs ?? cur?.duration_secs ?? 0;
   const vol = state?.volume ?? 0;
+  const cover = cur ? trackCover(cur) : null;
 
   return (
     <div className={`display${cursorOn ? "" : " nocursor"}`} onMouseMove={poke} onTouchStart={poke}>
-      {cur?.has_cover && (
+      {cover && (
         <>
-          <div className="display-glow" style={{ backgroundImage: `url("${api.coverUrl(cur.id)}")` }} aria-hidden="true" />
+          <div className="display-glow" style={{ backgroundImage: `url("${cover}")` }} aria-hidden="true" />
           <div className="display-veil" aria-hidden="true" />
         </>
       )}
+      {/* #787: corner buttons, always on screen (no Escape key on a tablet) */}
+      <div className="display-top">
+        <button className="display-more" title={t("Options")} aria-label={t("Options")} aria-expanded={moreOpen} onClick={() => setMoreOpen((v) => !v)}><Icon name="dots" size={22} /></button>
+        <button className="display-close" title={t("Quitter le mode affichage (Échap)")} aria-label={t("Quitter le mode affichage (Échap)")} onClick={onExit}><Icon name="close" size={22} /></button>
+      </div>
+      {moreOpen && (
+        <>
+          <div className="menu-overlay" onClick={() => setMoreOpen(false)} />
+          <div className="more-menu">
+            <button className="more-item" onClick={() => act(() => api.mute(!state?.muted))}>
+              <Icon name="speaker" size={18} /> {state?.muted ? t("Réactiver le son") : t("Couper le son")}
+            </button>
+            <div className="more-sep" />
+            <div className="more-label">{t("Volume")}</div>
+            <div className="display-vol-row">
+              <button className="icon-btn" title={t("Volume -")} aria-label={t("Volume -")} onClick={() => act(() => api.volume(Math.max(0, vol - 5)))}><Icon name="minus" size={20} /></button>
+              <span className="display-vol">{vol}%</span>
+              <button className="icon-btn" title={t("Volume +")} aria-label={t("Volume +")} onClick={() => act(() => api.volume(Math.min(100, vol + 5)))}><Icon name="plus" size={20} /></button>
+            </div>
+          </div>
+        </>
+      )}
       <div className="display-cover">
-        {cur?.has_cover ? <img src={api.coverUrl(cur.id)} alt="" /> : <Icon name={live ? "radio" : "note"} size={160} />}
+        <SmartImg local={cover} icon={live ? "radio" : "note"} size={160} />
       </div>
       <div className="display-info">
         <div className="display-clock">{now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</div>
@@ -58,22 +83,33 @@ export function DisplayView({ state, act, onExit }: { state: PlayerState | null;
           )
         )}
         <div className="display-controls">
-          <button title={t("Précédent")} onClick={() => act(() => api.prev())}><Icon name="prev" size={36} /></button>
+          <button title={t("Précédent")} onClick={() => act(() => api.prev())}><Icon name="prev" size={28} /></button>
           <button className="big" title={playing ? t("Pause") : t("Lecture")} onClick={() => act(() => (playing ? api.pause() : api.resume()))}>
-            {playing ? <Icon name="pause" size={44} /> : <Icon name="play" size={44} />}
+            {playing ? <Icon name="pause" size={34} /> : <Icon name="play" size={34} />}
           </button>
-          <button title={t("Suivant")} onClick={() => act(() => api.next())}><Icon name="next" size={36} /></button>
-          <button title={state?.muted ? t("Réactiver le son") : t("Couper le son")} onClick={() => act(() => api.mute(!state?.muted))}>
-            <Icon name="speaker" size={30} />
-          </button>
-          <button title={t("Volume -")} onClick={() => act(() => api.volume(Math.max(0, vol - 5)))}><Icon name="minus" size={28} /></button>
-          <span className="display-vol">{vol}%</span>
-          <button title={t("Volume +")} onClick={() => act(() => api.volume(Math.min(100, vol + 5)))}><Icon name="plus" size={28} /></button>
-          <button title={t("Quitter le mode affichage (Échap)")} onClick={onExit}><Icon name="close" size={30} /></button>
+          <button title={t("Suivant")} onClick={() => act(() => api.next())}><Icon name="next" size={28} /></button>
         </div>
       </div>
     </div>
   );
+}
+
+/// DSD stage detail per playback mode (#794).
+export function dsdDetail(mode: "dop" | "pcm" | "native", backend: string): string {
+  if (mode === "native") {
+    return backend === "dsd-natif" ? t("DSD natif (DSD_U32_BE) vers le DAC, sans DoP") : t("DSD natif indisponible — repli DoP");
+  }
+  return mode === "dop" ? "DSD over PCM (DoP) vers le DAC" : "DSD converti en PCM haute fréquence";
+}
+
+/// The native DSD path opens the DAC directly even when `exclusive` is false (#794).
+export function isDirectOutput(sp: { exclusive: boolean; output_backend: string }): boolean {
+  return sp.exclusive || sp.output_backend === "dsd-natif";
+}
+
+/// Exclusivity stage label: ALSA direct on the native DSD path (Linux), WASAPI otherwise (#794).
+export function exclusiveLabel(backend: string): string {
+  return backend === "dsd-natif" ? t("ALSA direct") : t("WASAPI exclusif");
 }
 
 /// Modale « Signal path » façon Roon (#77) : la chaîne de traitement appliquée
@@ -95,8 +131,8 @@ export function SignalPathModal({ onClose, onOpenSettings }: { onClose: () => vo
     { label: t("Source"), detail: sp.live ? `Radio web — ${sp.uri}` : sp.uri, on: true },
     { label: t("Format natif"), detail: fmt ? [fmtFormat(fmt), fmtPcmKbps(fmt)].filter(Boolean).join(" · ") : "—", on: fmt != null },
     { label: t("Bit-perfect"), detail: sp.resampling ? t("Rééchantillonnage autorisé vers la cadence de la sortie") : t("Aucun rééchantillonnage — flux bit-perfect"), on: !sp.resampling },
-    ...(sp.format_kind === "dsd" ? [{ label: "DSD", detail: sp.dsd_mode === "dop" ? "DSD over PCM (DoP) vers le DAC" : "DSD converti en PCM haute fréquence", on: true }] : []),
-    ...(sp.output_mode === "local" ? [{ label: t("WASAPI exclusif"), detail: sp.exclusive ? t("Actif — le flux prend le DAC en exclusif") : t("Inactif — mode partagé"), on: sp.exclusive }] : []),
+    ...(sp.format_kind === "dsd" ? [{ label: "DSD", detail: dsdDetail(sp.dsd_mode, sp.output_backend), on: true }] : []),
+    ...(sp.output_mode === "local" ? [{ label: exclusiveLabel(sp.output_backend), detail: isDirectOutput(sp) ? t("Actif — le flux prend le DAC en exclusif") : t("Inactif — mode partagé"), on: isDirectOutput(sp) }] : []),
     { label: "DSP", detail: sp.dsp.startsWith("CamillaDSP") ? `Délégué à ${sp.dsp} — convolution / correction de pièce externe` : "Interne — EQ paramétrique + loudness R128", on: sp.dsp.startsWith("CamillaDSP") },
     { label: "Loudness R128", detail: sp.loudness && !sp.dsp.startsWith("CamillaDSP") ? `Cible ${sp.loudness_target_lufs} LUFS${sp.loudness_gain_db != null ? ` · gain ${sp.loudness_gain_db.toFixed(1)} dB sur ce morceau` : ""}` : t("Désactivée"), on: sp.loudness && !sp.dsp.startsWith("CamillaDSP") },
     { label: t("Égaliseur"), detail: sp.eq_enabled && sp.eq_bands.length > 0 ? sp.eq_bands.map((b) => `${b.freq_hz} Hz ${b.gain_db > 0 ? "+" : ""}${b.gain_db} dB`).join(", ") : t("Plat / désactivé"), on: sp.eq_enabled && sp.eq_bands.length > 0 },

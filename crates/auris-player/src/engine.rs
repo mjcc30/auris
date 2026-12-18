@@ -19,6 +19,7 @@ use crate::camilla::{self, OutputChoice};
 use crate::decoder::{Chunk, Decoder, OutputSpec, TrackMeta, open_decoder_with_path};
 use crate::eq::{EqBandParams, EqConfig};
 use crate::karaoke::KaraokeCfg;
+use crate::lock;
 use crate::mixer::{MixerCmd, MixerHandle, spawn_mixer};
 use crate::output::{AudioOutput, Cons, Prod, make_ring};
 use crate::queue;
@@ -138,61 +139,6 @@ impl XorShift {
         x ^= x << 17;
         self.0 = x;
         x
-    }
-}
-
-fn track_from_uri(uri: &str, meta: &TrackMeta, duration: Option<f64>) -> Track {
-    let source_id = auris_sources::parse_src_uri(uri)
-        .map(|(id, _)| id)
-        .unwrap_or_else(|| "http".to_string());
-    let mut t = Track::new(uri.to_string(), source_id);
-    if let Some(v) = &meta.title {
-        t.title = v.clone();
-    }
-    if let Some(v) = &meta.artist {
-        t.artist = v.clone();
-    }
-    if let Some(v) = &meta.album {
-        t.album = v.clone();
-    }
-    if let Some(v) = &meta.album_artist {
-        t.album_artist = v.clone();
-    } else {
-        t.album_artist = t.artist.clone();
-    }
-    t.track_number = meta.track_number;
-    t.disc_number = meta.disc_number;
-    t.year = meta.year;
-    t.genre = meta.genre.clone();
-    t.duration_secs = duration.or(meta.duration_secs);
-    t.format = meta.format;
-    t.has_cover = meta.has_cover;
-    t.composer = meta.composer.clone();
-    t.producer = meta.producer.clone();
-    t.label = meta.label.clone();
-    t.publisher = meta.publisher.clone();
-    t.isrc = meta.isrc.clone();
-    t.copyright = meta.copyright.clone();
-    t.lyrics = meta.lyrics.clone();
-    t.mb_track_id = meta.mb_track_id.clone();
-    t.finalize_keys();
-    t
-}
-
-/// Converts an output spec into [`auris_core::AudioFormat`] (for streams
-/// without metadata, e.g. line-in capture #75).
-fn spec_format(spec: crate::decoder::OutputSpec) -> auris_core::AudioFormat {
-    if spec.is_dsd_dop {
-        auris_core::AudioFormat::Dsd {
-            sample_rate: spec.rate,
-            channels: spec.channels,
-        }
-    } else {
-        auris_core::AudioFormat::Pcm {
-            sample_rate: spec.rate,
-            bits: spec.bits,
-            channels: spec.channels,
-        }
     }
 }
 
@@ -370,6 +316,7 @@ fn spawn_worker(
     uri: String,
     generation: Arc<AtomicU64>,
     prefetch: bool,
+    dsd_pcm: bool,
 ) -> (
     mpsc::Receiver<WorkerMsg>,
     mpsc::Sender<WorkerCmd>,
@@ -420,6 +367,9 @@ fn spawn_worker(
                     return;
                 }
             };
+        if dsd_pcm && decoder.spec().is_dsd_dop {
+            decoder = Box::new(crate::dsd_pcm::DsdPcmDecoder::new(decoder));
+        }
         let spec = decoder.spec();
         let (mut prod, cons): (Prod, Cons) = make_ring(RING_CHUNKS);
         let mut ready = ReadyGate {
@@ -740,12 +690,23 @@ struct Engine {
     home_device: Option<String>,
     /// Last playback settings received (to reapply the EQ on fallback).
     playback: PlaybackSettings,
+    /// The DAC refused the DoP stream (DSD512, rate out of range): the track
+    /// restarts converted to PCM; cleared once a stream opens (#756).
+    dsd_pcm_fallback: bool,
     rng: XorShift,
 }
 
 impl Engine {
+    /// DSD goes out as PCM when asked, when the output cannot carry DoP (#753),
+    /// or when the DAC refused the DoP stream of this track (#756).
+    fn dsd_pcm(&self) -> bool {
+        self.playback.dsd_mode == auris_core::DsdMode::Pcm
+            || self.out_mode.load(Ordering::SeqCst) == 1
+            || self.dsd_pcm_fallback
+    }
+
     fn publish(&self) {
-        let st = self.state.read().unwrap().clone();
+        let st = lock::read(&self.state).clone();
         let _ = self.events.send(WsEvent::state(&st));
     }
 
@@ -754,7 +715,7 @@ impl Engine {
     }
 
     fn set_status(&self, status: PlayStatus) {
-        self.state.write().unwrap().status = status;
+        lock::write(&self.state).status = status;
     }
 
     fn start_track(&mut self, uri: String, seek_after: Option<f64>) {
@@ -764,7 +725,7 @@ impl Engine {
         self.pending_uri = Some(uri.clone());
         self.pending_eot = false;
         {
-            let mut st = self.state.write().unwrap();
+            let mut st = lock::write(&self.state);
             st.is_live = false;
             st.stream_title = None;
         }
@@ -777,15 +738,17 @@ impl Engine {
         if let Some(w) = self.worker.take() {
             w.stop();
         }
-        let gain = self
-            .loudness_lookup
-            .read()
-            .unwrap()
+        let gain = lock::read(&self.loudness_lookup)
             .as_ref()
             .and_then(|f| f(&uri))
             .unwrap_or(1.0);
-        let (msg_rx, cmd_tx, join) =
-            spawn_worker(self.sources.clone(), uri, self.generation.clone(), false);
+        let (msg_rx, cmd_tx, join) = spawn_worker(
+            self.sources.clone(),
+            uri,
+            self.generation.clone(),
+            false,
+            self.dsd_pcm(),
+        );
         // DSP delegated to CamillaDSP (#82): no internal loudness gain (CamillaDSP handles the level)
         let gain = if self.dsp_external.load(Ordering::SeqCst) {
             1.0
@@ -816,7 +779,7 @@ impl Engine {
         }
         self.generation.fetch_add(1, Ordering::SeqCst);
         self.frames_out.store(0, Ordering::SeqCst);
-        let mut st = self.state.write().unwrap();
+        let mut st = lock::write(&self.state);
         st.status = PlayStatus::Stopped;
         st.position_secs = 0.0;
         st.queue_index = None;
@@ -847,7 +810,7 @@ impl Engine {
         }
         self.exclusive_recover_at = Some(now);
         let (status, pos, uri) = {
-            let st = self.state.read().unwrap();
+            let st = lock::read(&self.state);
             (
                 st.status,
                 st.position_secs,
@@ -909,7 +872,7 @@ impl Engine {
     /// have a timeout (see auris-sources): the error then propagates.
     fn check_playback_stall(&mut self) {
         let (status, is_live) = {
-            let st = self.state.read().unwrap();
+            let st = lock::read(&self.state);
             (st.status, st.is_live)
         };
         let frames = self.frames_out.load(Ordering::SeqCst);
@@ -931,11 +894,11 @@ impl Engine {
 
     fn play_queue_index(&mut self, idx: usize) {
         let uri = {
-            let st = self.state.read().unwrap();
+            let st = lock::read(&self.state);
             st.queue.get(idx).map(|t| t.uri.clone())
         };
         if let Some(uri) = uri {
-            self.state.write().unwrap().queue_index = Some(idx);
+            lock::write(&self.state).queue_index = Some(idx);
             self.start_track(uri, None);
             self.set_status(PlayStatus::Playing);
             self.publish();
@@ -950,12 +913,9 @@ impl Engine {
         if let Some(p) = self.pending_next.take() {
             p.worker.stop();
         }
-        let repeat = self.state.read().unwrap().repeat;
+        let repeat = lock::read(&self.state).repeat;
         if repeat == RepeatMode::One {
-            let uri = self
-                .state
-                .read()
-                .unwrap()
+            let uri = lock::read(&self.state)
                 .current
                 .as_ref()
                 .map(|t| t.uri.clone());
@@ -971,7 +931,7 @@ impl Engine {
 
     fn next_index(&mut self) -> Option<usize> {
         let (flags, n, index, shuffle, repeat, skip_ai) = {
-            let st = self.state.read().unwrap();
+            let st = lock::read(&self.state);
             (
                 st.queue
                     .iter()
@@ -993,7 +953,7 @@ impl Engine {
 
     fn prev_index(&mut self) -> Option<usize> {
         let (n, index, position_secs, shuffle, repeat) = {
-            let st = self.state.read().unwrap();
+            let st = lock::read(&self.state);
             (
                 st.queue.len(),
                 st.queue_index,
@@ -1008,9 +968,9 @@ impl Engine {
     fn handle_command(&mut self, cmd: Command) {
         match cmd {
             Command::PlayUri(uri) => {
-                let t = track_from_uri(&uri, &TrackMeta::default(), None);
+                let t = crate::track_meta::track_from_uri(&uri, &TrackMeta::default(), None);
                 {
-                    let mut st = self.state.write().unwrap();
+                    let mut st = lock::write(&self.state);
                     st.queue = vec![t];
                     st.queue_index = Some(0);
                 }
@@ -1020,7 +980,7 @@ impl Engine {
             }
             Command::PlayQueue(tracks, idx) => {
                 {
-                    let mut st = self.state.write().unwrap();
+                    let mut st = lock::write(&self.state);
                     st.queue = tracks;
                     st.queue_index = Some(idx.min(st.queue.len().saturating_sub(1)));
                 }
@@ -1032,13 +992,13 @@ impl Engine {
             Command::Enqueue(_t) => {
                 // the state is already updated synchronously by PlayerEngine::enqueue;
                 // we only publish the WebSocket event.
-                let q = self.state.read().unwrap().queue.clone();
+                let q = lock::read(&self.state).queue.clone();
                 let _ = self.events.send(WsEvent::queue(&q));
             }
             Command::EnqueueNext => {
                 // the state is already updated synchronously by
                 // PlayerEngine::enqueue_next; we only publish the WebSocket event.
-                let q = self.state.read().unwrap().queue.clone();
+                let q = lock::read(&self.state).queue.clone();
                 let _ = self.events.send(WsEvent::queue(&q));
             }
             Command::Pause => {
@@ -1070,10 +1030,10 @@ impl Engine {
             }
             Command::Seek(secs) => {
                 // a live stream has no fixed position: seek ignored
-                if self.state.read().unwrap().is_live {
+                if lock::read(&self.state).is_live {
                     return;
                 }
-                let dur = self.state.read().unwrap().duration_secs;
+                let dur = lock::read(&self.state).duration_secs;
                 let secs = secs.max(0.0).min(if dur > 0.0 { dur } else { f64::MAX });
                 // preload in progress: we cancel it (the seek breaks the crossfade)
                 if let Some(p) = self.pending_next.take() {
@@ -1095,14 +1055,14 @@ impl Engine {
                 }
                 self.frames_out
                     .store((secs * rate as f64) as u64, Ordering::SeqCst);
-                self.state.write().unwrap().position_secs = secs;
+                lock::write(&self.state).position_secs = secs;
                 self.publish();
             }
             Command::SetVolume(v) => {
                 let max = self.max_volume.load(Ordering::SeqCst).max(1);
                 let v = v.min(max);
                 self.volume.store(v, Ordering::SeqCst);
-                self.state.write().unwrap().volume = v;
+                lock::write(&self.state).volume = v;
                 self.publish();
             }
             Command::ApplyPlayback(p) => {
@@ -1124,7 +1084,7 @@ impl Engine {
                     },
                     Ordering::SeqCst,
                 );
-                let mut st = self.state.write().unwrap();
+                let mut st = lock::write(&self.state);
                 st.max_volume = p.max_volume;
                 st.volume_mode = match p.volume_mode {
                     VolumeMode::Disabled => "disabled".into(),
@@ -1147,23 +1107,19 @@ impl Engine {
                 // Short-circuited if the DSP is delegated to CamillaDSP (#82).
                 let dsp_ext = self.dsp_external.load(Ordering::SeqCst);
                 {
-                    let mut k = self.karaoke.write().unwrap();
+                    let mut k = lock::write(&self.karaoke);
                     k.enabled = p.karaoke && !dsp_ext;
                     k.intensity = p.karaoke_intensity;
                 }
-                {
-                    let mut eq = self.eq.write().unwrap();
-                    eq.enabled = p.eq.enabled && !dsp_ext;
-                    eq.bands =
-                        p.eq.bands
-                            .iter()
-                            .map(|b| EqBandParams {
-                                freq_hz: b.freq_hz,
-                                gain_db: b.gain_db,
-                            })
-                            .collect();
-                    eq.version += 1;
-                }
+                let bands =
+                    p.eq.bands
+                        .iter()
+                        .map(|b| EqBandParams {
+                            freq_hz: b.freq_hz,
+                            gain_db: b.gain_db,
+                        })
+                        .collect();
+                lock::write(&self.eq).set_params(p.eq.enabled && !dsp_ext, bands);
                 self.publish();
             }
             Command::ApplyCamilla(c) => {
@@ -1172,25 +1128,25 @@ impl Engine {
             }
             Command::SetMuted(m) => {
                 self.muted.store(m, Ordering::SeqCst);
-                self.state.write().unwrap().muted = m;
+                lock::write(&self.state).muted = m;
                 self.publish();
             }
             Command::SetRepeat(r) => {
-                self.state.write().unwrap().repeat = r;
+                lock::write(&self.state).repeat = r;
                 self.publish();
             }
             Command::SetShuffle(s) => {
-                self.state.write().unwrap().shuffle = s;
+                lock::write(&self.state).shuffle = s;
                 self.publish();
             }
             Command::ClearQueue => {
                 self.stop_playback();
-                self.state.write().unwrap().queue.clear();
-                let q = self.state.read().unwrap().queue.clone();
+                lock::write(&self.state).queue.clear();
+                let q = lock::read(&self.state).queue.clone();
                 let _ = self.events.send(WsEvent::queue(&q));
             }
             Command::ReplaceUpcoming(tracks) => {
-                let mut st = self.state.write().unwrap();
+                let mut st = lock::write(&self.state);
                 match st.queue_index {
                     Some(idx) if idx < st.queue.len() => {
                         let head: Vec<Track> = st.queue[..=idx].to_vec();
@@ -1206,7 +1162,7 @@ impl Engine {
                 let _ = self.events.send(WsEvent::queue(&q));
             }
             Command::RemoveQueueItem(i) => {
-                let mut st = self.state.write().unwrap();
+                let mut st = lock::write(&self.state);
                 if i < st.queue.len() {
                     st.queue.remove(i);
                     if let Some(qi) = st.queue_index {
@@ -1218,12 +1174,12 @@ impl Engine {
                     }
                 }
                 drop(st);
-                let q = self.state.read().unwrap().queue.clone();
+                let q = lock::read(&self.state).queue.clone();
                 let _ = self.events.send(WsEvent::queue(&q));
                 self.publish();
             }
             Command::MoveQueueItem { from, to } => {
-                let mut st = self.state.write().unwrap();
+                let mut st = lock::write(&self.state);
                 if from < st.queue.len() && to < st.queue.len() && from != to {
                     let t = st.queue.remove(from);
                     st.queue.insert(to, t);
@@ -1240,7 +1196,7 @@ impl Engine {
                     }
                 }
                 drop(st);
-                let q = self.state.read().unwrap().queue.clone();
+                let q = lock::read(&self.state).queue.clone();
                 let _ = self.events.send(WsEvent::queue(&q));
                 self.publish();
             }
@@ -1266,7 +1222,7 @@ impl Engine {
                     },
                     Ordering::SeqCst,
                 );
-                self.state.write().unwrap().output_mode = m;
+                lock::write(&self.state).output_mode = m;
                 // #656: a browser-only output has no DAC; going back to Local
                 // must reopen one, or the PCM keeps going to the browser.
                 if m == OutputMode::Local
@@ -1294,23 +1250,20 @@ impl Engine {
                     .as_deref()
                     .map(|n| format!("cast:{n}"))
                     .or_else(|| self.device_name.clone().filter(|d| d.starts_with("cast:")));
-                let pos = self.state.read().unwrap().position_secs;
-                let uri = self
-                    .state
-                    .read()
-                    .unwrap()
+                let pos = lock::read(&self.state).position_secs;
+                let uri = lock::read(&self.state)
                     .current
                     .as_ref()
                     .map(|t| t.uri.clone());
                 {
-                    let mut st = self.state.write().unwrap();
+                    let mut st = lock::write(&self.state);
                     st.output_mode = OutputMode::Cast;
                     st.audio_device = label.clone();
                 }
                 self.device_name = label;
                 let out = AudioOutput::browser_only(&self.remote_output_label());
                 if let Some(uri) = uri {
-                    if self.state.read().unwrap().status != PlayStatus::Stopped {
+                    if lock::read(&self.state).status != PlayStatus::Stopped {
                         self.output = Some(out);
                         self.start_track(uri, Some(pos));
                     } else {
@@ -1334,7 +1287,7 @@ impl Engine {
     /// Label of the remote (non-DAC) output: `cast:<name>` when casting
     /// (#28), the browser label otherwise.
     fn remote_output_label(&self) -> String {
-        let st = self.state.read().unwrap();
+        let st = lock::read(&self.state);
         if st.output_mode == OutputMode::Cast {
             st.audio_device
                 .clone()
@@ -1350,17 +1303,14 @@ impl Engine {
     /// change, like SelectDevice).
     fn adopt_output(&mut self, mut out: AudioOutput, requested: Option<String>) {
         out.set_exclusive(self.exclusive.load(Ordering::SeqCst));
-        let pos = self.state.read().unwrap().position_secs;
-        let uri = self
-            .state
-            .read()
-            .unwrap()
+        let pos = lock::read(&self.state).position_secs;
+        let uri = lock::read(&self.state)
             .current
             .as_ref()
             .map(|t| t.uri.clone());
         self.device_name = requested.or_else(|| Some(out.name().to_string()));
         {
-            let mut st = self.state.write().unwrap();
+            let mut st = lock::write(&self.state);
             st.audio_device = self.device_name.clone();
             // Choosing a DAC = play on it locally, even if
             // the "Play here" mode was active.
@@ -1368,7 +1318,7 @@ impl Engine {
         }
         self.out_mode.store(0, Ordering::SeqCst);
         if let Some(uri) = uri {
-            if self.state.read().unwrap().status != PlayStatus::Stopped {
+            if lock::read(&self.state).status != PlayStatus::Stopped {
                 self.output = Some(out);
                 self.start_track(uri, Some(pos));
             } else {
@@ -1481,10 +1431,8 @@ impl Engine {
         // reapply the internal EQ if we leave the delegation
         if was_delegated && !delegated {
             let dsp_ext = self.dsp_external.load(Ordering::SeqCst);
-            self.karaoke.write().unwrap().enabled = self.playback.karaoke && !dsp_ext;
-            let mut eq = self.eq.write().unwrap();
-            eq.enabled = self.playback.eq.enabled;
-            eq.bands = self
+            lock::write(&self.karaoke).enabled = self.playback.karaoke && !dsp_ext;
+            let bands = self
                 .playback
                 .eq
                 .bands
@@ -1494,24 +1442,21 @@ impl Engine {
                     gain_db: b.gain_db,
                 })
                 .collect();
-            eq.version += 1;
+            lock::write(&self.eq).set_params(self.playback.eq.enabled, bands);
         }
         self.camilla = c;
         status.reachable = reachable;
-        *self.camilla_status.write().unwrap() = status;
+        *lock::write(&self.camilla_status) = status;
     }
 
     /// Fallback to the internal DSP: local DSP reactivated, "home" output.
     fn fallback_internal(&mut self, status: &mut CamillaStatus) {
         self.dsp_external.store(false, Ordering::SeqCst);
-        self.karaoke.write().unwrap().enabled = self.playback.karaoke;
+        lock::write(&self.karaoke).enabled = self.playback.karaoke;
         if let Ok(o) = AudioOutput::new(self.home_device.as_deref()) {
             self.adopt_output(o, self.home_device.clone());
         }
-        let mut eq = self.eq.write().unwrap();
-        eq.enabled = self.playback.eq.enabled;
-        eq.version += 1;
-        drop(eq);
+        lock::write(&self.eq).set_enabled(self.playback.eq.enabled);
         status
             .error
             .get_or_insert_with(|| "repli DSP interne".into());
@@ -1533,13 +1478,14 @@ impl Engine {
                 // resynthesizing one with a random id — otherwise "Share" on the
                 // current track returns "track not found".
                 let queued = {
-                    let st = self.state.read().unwrap();
+                    let st = lock::read(&self.state);
                     st.queue_index
                         .and_then(|i| st.queue.get(i))
                         .filter(|t| t.uri == uri)
                         .cloned()
                 };
-                let mut track = queued.unwrap_or_else(|| track_from_uri(&uri, &meta, duration));
+                let mut track = queued
+                    .unwrap_or_else(|| crate::track_meta::track_from_uri(&uri, &meta, duration));
                 if track.duration_secs.is_none() {
                     track.duration_secs = duration.or(meta.duration_secs);
                 }
@@ -1606,6 +1552,7 @@ impl Engine {
                 self.mixer = Some(mixer);
                 let build_res = {
                     let out = self.output.as_mut().unwrap();
+                    out.set_dsd_native(self.playback.dsd_mode == auris_core::DsdMode::Native);
                     out.build_stream(
                         &spec,
                         cons_out,
@@ -1622,6 +1569,9 @@ impl Engine {
                         self.karaoke.clone(),
                     )
                 };
+                if let Some(n) = self.output.as_mut().and_then(AudioOutput::take_notice) {
+                    self.publish_msg("warning", &n);
+                }
                 if let Err(e) = build_res {
                     // A stream that won't open must not leave the UI on a
                     // phantom "playing" at position 0: we go back to Stopped and
@@ -1632,6 +1582,15 @@ impl Engine {
                         let mix = crate::wasapi_dop::device_mix_format(self.device_name.as_deref());
                         if let Some(hint) = crate::wasapi_dop::dop_mismatch_hint(mix, spec.rate) {
                             msg.push_str(&format!(" — {hint}"));
+                        }
+                        // DoP refused too (DSD512 is past every DoP carrier): same
+                        // track, same DAC, converted to PCM (#756)
+                        if !self.dsd_pcm_fallback {
+                            self.dsd_pcm_fallback = true;
+                            self.publish_msg("warning", &format!("{msg} — repli DSD vers PCM"));
+                            let seek = self.seek_after_ready;
+                            self.start_track(uri, seek);
+                            return;
                         }
                     }
                     // If a specific device was selected and refuses the stream
@@ -1671,23 +1630,24 @@ impl Engine {
                     }
                     self.publish_msg("error", &msg);
                     {
-                        let mut st = self.state.write().unwrap();
+                        let mut st = lock::write(&self.state);
                         st.status = PlayStatus::Stopped;
                         st.position_secs = 0.0;
                     }
                     self.publish();
                     return;
                 }
+                self.dsd_pcm_fallback = false;
                 let out = self.output.as_mut().unwrap();
                 self.cur_spec = Some(spec);
                 self.cur_rate.store(spec.rate as u64, Ordering::SeqCst);
-                *self.browser_spec.write().unwrap() = Some((spec.rate, u16::from(spec.channels)));
+                *lock::write(&self.browser_spec) = Some((spec.rate, u16::from(spec.channels)));
                 let _ = self.browser_tx.send(BrowserFrame::Spec {
                     rate: spec.rate,
                     channels: u16::from(spec.channels),
                 });
                 {
-                    let mut st = self.state.write().unwrap();
+                    let mut st = lock::write(&self.state);
                     st.current = Some(track);
                     st.duration_secs = duration.unwrap_or(0.0);
                     // unknown duration = live stream (webradio): infinite playback
@@ -1697,7 +1657,9 @@ impl Engine {
                     st.status = PlayStatus::Playing;
                     // stream without tags (line-in #75, raw stream): the
                     // decoder spec is authoritative for the format actually played
-                    st.current_format = meta.format.or_else(|| Some(spec_format(spec)));
+                    st.current_format = meta
+                        .format
+                        .or_else(|| Some(crate::spec_format::spec_format(spec)));
                     // Without a local device ("Play here" only), we keep the
                     // chosen device name rather than "Browser".
                     st.audio_device = if out.has_device() {
@@ -1713,7 +1675,7 @@ impl Engine {
                     }
                     let rate = spec.rate.max(1) as f64;
                     self.frames_out.store((s * rate) as u64, Ordering::SeqCst);
-                    self.state.write().unwrap().position_secs = s;
+                    lock::write(&self.state).position_secs = s;
                 }
                 self.publish();
             }
@@ -1721,21 +1683,21 @@ impl Engine {
                 let rate = self.cur_rate.load(Ordering::SeqCst).max(1);
                 self.frames_out
                     .store((secs * rate as f64) as u64, Ordering::SeqCst);
-                self.state.write().unwrap().position_secs = secs;
+                lock::write(&self.state).position_secs = secs;
                 self.publish();
             }
             WorkerMsg::Bpm(bpm) => {
                 if let Some(b) = bpm {
                     let uri = self.pending_uri.clone().unwrap_or_default();
                     tracing::debug!("engine: BPM {b:.1} pour {uri}");
-                    self.bpm.lock().unwrap().insert(uri, b);
+                    lock::lock(&self.bpm).insert(uri, b);
                 }
             }
             WorkerMsg::EndOfTrack => {
                 tracing::debug!(
                     "engine: EndOfTrack recu, frames_out={} pos={:.2} — attente drain anneau de sortie",
                     self.frames_out.load(Ordering::SeqCst),
-                    self.state.read().unwrap().position_secs
+                    lock::read(&self.state).position_secs
                 );
                 // The worker signals EOF when ITS ring is empty, but the
                 // mixer may have buffered the rest in the output ring:
@@ -1785,12 +1747,12 @@ impl Engine {
         if !gapless && xf_ms == 0 {
             return;
         }
-        if self.state.read().unwrap().status != PlayStatus::Playing {
+        if lock::read(&self.state).status != PlayStatus::Playing {
             return;
         }
         let Some(mixer) = &self.mixer else { return };
         let rate = self.cur_rate.load(Ordering::SeqCst).max(1);
-        let dur = self.state.read().unwrap().duration_secs;
+        let dur = lock::read(&self.state).duration_secs;
         if dur <= 0.0 {
             return; // live stream: no preload
         }
@@ -1802,10 +1764,7 @@ impl Engine {
             return;
         }
         let Some(idx) = self.next_index() else { return };
-        let uri = self
-            .state
-            .read()
-            .unwrap()
+        let uri = lock::read(&self.state)
             .queue
             .get(idx)
             .map(|t| t.uri.clone());
@@ -1822,11 +1781,9 @@ impl Engine {
             uri.clone(),
             self.generation.clone(),
             true,
+            self.dsd_pcm(),
         );
-        let gain = self
-            .loudness_lookup
-            .read()
-            .unwrap()
+        let gain = lock::read(&self.loudness_lookup)
             .as_ref()
             .and_then(|f| f(&uri))
             .unwrap_or(1.0);
@@ -1870,7 +1827,7 @@ impl Engine {
         }
         let Some(mixer) = &self.mixer else { return };
         let rate = self.cur_rate.load(Ordering::SeqCst).max(1);
-        let dur = self.state.read().unwrap().duration_secs;
+        let dur = lock::read(&self.state).duration_secs;
         if dur <= 0.0 {
             return;
         }
@@ -1907,7 +1864,7 @@ impl Engine {
         if am && xf_ms > 0 {
             let uri_a = self.pending_uri.clone().unwrap_or_default();
             let (ba, bb) = {
-                let m = self.bpm.lock().unwrap();
+                let m = lock::lock(&self.bpm);
                 (m.get(&uri_a).copied(), m.get(&p.uri).copied())
             };
             if let Some(a) = ba {
@@ -1952,7 +1909,7 @@ impl Engine {
                             && !spec.is_dsd_dop
                     })
                     .unwrap_or(false)
-                    && self.state.read().unwrap().status == PlayStatus::Playing;
+                    && lock::read(&self.state).status == PlayStatus::Playing;
                 if !compat || (xf_ms == 0 && !self.gapless.load(Ordering::SeqCst)) {
                     // no crossfade possible: B is dropped, the transition
                     // will happen at A's EndOfTrack as before
@@ -1978,7 +1935,7 @@ impl Engine {
                 if let Some(p) = &self.pending_next
                     && let Some(b) = bpm
                 {
-                    self.bpm.lock().unwrap().insert(p.uri.clone(), b);
+                    lock::lock(&self.bpm).insert(p.uri.clone(), b);
                 }
                 if self
                     .pending_next
@@ -2028,7 +1985,7 @@ impl Engine {
             let gen_b = gen_cur;
             let rate = spec.rate.max(1);
             let xf_frames = ((xf_ms as f64 / 1000.0) * rate as f64) as usize;
-            let dur_a = self.state.read().unwrap().duration_secs;
+            let dur_a = lock::read(&self.state).duration_secs;
             let start_at = ((dur_a * rate as f64).max(0.0) - xf_frames as f64).max(0.0) as u64;
             tracing::debug!(
                 "engine: crossfade {xf_ms} ms vers #{} (start_at={start_at}, xf_frames={xf_frames})",
@@ -2053,8 +2010,9 @@ impl Engine {
             let uri = p.uri.clone();
             self.pending_uri = Some(uri.clone());
             let idx = p.index;
-            let queued = self.state.read().unwrap().queue.get(idx).cloned();
-            let mut track = queued.unwrap_or_else(|| track_from_uri(&uri, &meta, duration));
+            let queued = lock::read(&self.state).queue.get(idx).cloned();
+            let mut track =
+                queued.unwrap_or_else(|| crate::track_meta::track_from_uri(&uri, &meta, duration));
             if track.duration_secs.is_none() {
                 track.duration_secs = duration.or(meta.duration_secs);
             }
@@ -2067,7 +2025,7 @@ impl Engine {
             // crossfade start); the audio, for its part, stays continuous
             self.frames_out.store(0, Ordering::SeqCst);
             {
-                let mut st = self.state.write().unwrap();
+                let mut st = lock::write(&self.state);
                 st.queue_index = Some(idx);
                 st.current = Some(track);
                 st.duration_secs = duration.unwrap_or(0.0);
@@ -2077,7 +2035,9 @@ impl Engine {
                 st.status = PlayStatus::Playing;
                 // stream without tags (line-in #75, raw stream): the
                 // decoder spec is authoritative for the format actually played
-                st.current_format = meta.format.or_else(|| Some(spec_format(spec)));
+                st.current_format = meta
+                    .format
+                    .or_else(|| Some(crate::spec_format::spec_format(spec)));
             }
             self.publish();
         }
@@ -2162,8 +2122,8 @@ impl PlayerEngine {
         let (cmd_tx, cmd_rx) = mpsc::channel();
         let (events, _) = broadcast::channel::<WsEvent>(256);
         let state = Arc::new(RwLock::new(PlayerState::default()));
-        state.write().unwrap().volume = initial_volume.min(100);
-        state.write().unwrap().audio_device = device.clone();
+        lock::write(&state).volume = initial_volume.min(100);
+        lock::write(&state).audio_device = device.clone();
         let volume = Arc::new(AtomicU8::new(initial_volume.min(100)));
         let max_volume = Arc::new(AtomicU8::new(100));
         let curve = Arc::new(AtomicU8::new(0)); // logarithmic by default
@@ -2199,14 +2159,14 @@ impl PlayerEngine {
                     let pos = frames_out.load(Ordering::SeqCst) as f64 / rate;
                     let mut publish = false;
                     {
-                        let mut st = state.write().unwrap();
+                        let mut st = lock::write(&state);
                         if st.status == PlayStatus::Playing {
                             st.position_secs = pos;
                             publish = true;
                         }
                     }
                     if publish {
-                        let st = state.read().unwrap().clone();
+                        let st = lock::read(&state).clone();
                         let _ = events.send(WsEvent::state(&st));
                     }
                 }
@@ -2255,6 +2215,7 @@ impl PlayerEngine {
             dsp_external: dsp_external.clone(),
             home_device: None,
             playback: PlaybackSettings::default(),
+            dsd_pcm_fallback: false,
             rng: XorShift(
                 0x9E3779B97F4A7C15
                     ^ std::time::SystemTime::now()
@@ -2282,18 +2243,18 @@ impl PlayerEngine {
     /// Installs the loudness gain lookup (uri -> linear gain); called by
     /// the web layer which knows the library and the settings (#37).
     pub fn set_loudness_lookup(&self, f: Option<LoudnessLookup>) {
-        *self.loudness_lookup.write().unwrap() = f;
+        *lock::write(&self.loudness_lookup) = f;
     }
 
     /// Loudness gain (linear) of the given URI's stream, if measured and enabled (#77).
     pub fn loudness_gain(&self, uri: &str) -> Option<f32> {
-        let lk = self.loudness_lookup.read().unwrap();
+        let lk = lock::read(&self.loudness_lookup);
         lk.as_ref().and_then(|f| f(uri))
     }
 
     /// Estimated BPM of the track (worker's on-board analysis, automix #121).
     pub fn bpm_of(&self, uri: &str) -> Option<f64> {
-        self.bpm.lock().unwrap().get(uri).copied()
+        lock::lock(&self.bpm).get(uri).copied()
     }
 
     fn send(&self, cmd: Command) {
@@ -2301,7 +2262,7 @@ impl PlayerEngine {
     }
 
     pub fn state(&self) -> PlayerState {
-        let mut st = self.state.read().unwrap().clone();
+        let mut st = lock::read(&self.state).clone();
         // On a live stream, we inject the current ICY title (StreamTitle) read
         // from the radio registry, updated in the background by the stream.
         if st.is_live
@@ -2321,7 +2282,7 @@ impl PlayerEngine {
         // synchronous state update (like set_volume): the POST /api/queue/append
         // returns an up-to-date state without waiting for the engine thread to process the
         // command (otherwise the response may miss the just-added tracks).
-        self.state.write().unwrap().queue.push(t.clone());
+        lock::write(&self.state).queue.push(t.clone());
         self.send(Command::Enqueue(Box::new(t)));
     }
     /// "Play next": inserts the tracks right after the current track.
@@ -2331,7 +2292,7 @@ impl PlayerEngine {
         // the tracks without waiting for the engine thread to process the
         // command, otherwise the HTTP response races the engine thread.
         if !tracks.is_empty() {
-            let mut st = self.state.write().unwrap();
+            let mut st = lock::write(&self.state);
             // insertion right after the current track (start if nothing is playing)
             let pos = st
                 .queue_index
@@ -2375,7 +2336,7 @@ impl PlayerEngine {
 
     /// Last CamillaDSP status probed by the engine (#82).
     pub fn camilla_status(&self) -> CamillaStatus {
-        self.camilla_status.read().unwrap().clone()
+        lock::read(&self.camilla_status).clone()
     }
 
     /// true = DSP processing is delegated to CamillaDSP (#82).
@@ -2385,19 +2346,19 @@ impl PlayerEngine {
 
     pub fn set_volume(&self, v: u8) {
         // synchronous state update: the POST /api/player/volume returns the up-to-date state
-        self.state.write().unwrap().volume = v.min(100);
+        lock::write(&self.state).volume = v.min(100);
         self.send(Command::SetVolume(v));
     }
     pub fn set_muted(&self, m: bool) {
-        self.state.write().unwrap().muted = m;
+        lock::write(&self.state).muted = m;
         self.send(Command::SetMuted(m));
     }
     pub fn set_repeat(&self, r: RepeatMode) {
-        self.state.write().unwrap().repeat = r;
+        lock::write(&self.state).repeat = r;
         self.send(Command::SetRepeat(r));
     }
     pub fn set_shuffle(&self, s: bool) {
-        self.state.write().unwrap().shuffle = s;
+        lock::write(&self.state).shuffle = s;
         self.send(Command::SetShuffle(s));
     }
     pub fn clear_queue(&self) {
@@ -2430,14 +2391,14 @@ impl PlayerEngine {
     }
     /// Switches the active output: local DAC or browser ("Play here").
     pub fn set_output_mode(&self, m: OutputMode) {
-        self.state.write().unwrap().output_mode = m;
+        lock::write(&self.state).output_mode = m;
         self.send(Command::SetOutputMode(m));
     }
     /// Switches the output to a Chromecast named `name` (#28); `None` keeps the
     /// persisted `cast:` device label.
     pub fn set_cast_output(&self, name: Option<String>) {
         {
-            let mut st = self.state.write().unwrap();
+            let mut st = lock::write(&self.state);
             if let Some(n) = &name {
                 st.audio_device = Some(format!("cast:{n}"));
             }
@@ -2449,231 +2410,14 @@ impl PlayerEngine {
     }
     /// Spec of the current browser stream (rate, channels), if a track is playing.
     pub fn browser_spec(&self) -> Option<(u32, u16)> {
-        *self.browser_spec.read().unwrap()
+        *lock::read(&self.browser_spec)
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
+#[path = "engine_tests.rs"]
+mod tests;
 
-    #[test]
-    fn ready_waits_until_archive_preroll_or_track_end() {
-        let target = CHUNK_FRAMES * 2;
-        assert!(!preroll_satisfied(target - 1, target, false));
-        assert!(preroll_satisfied(target, target, false));
-        assert!(preroll_satisfied(CHUNK_FRAMES, target, true));
-    }
-
-    #[test]
-    fn preroll_buffers_two_seconds_of_played_archive_streams_only() {
-        assert_eq!(preroll_frames(false, true, 44_100), 88_200);
-        assert_eq!(
-            preroll_frames(true, true, 44_100),
-            0,
-            "prefetch never waits"
-        );
-        assert_eq!(
-            preroll_frames(false, false, 44_100),
-            0,
-            "non-Archive source"
-        );
-        assert_eq!(preroll_frames(true, false, 44_100), 0);
-        assert_eq!(preroll_frames(false, true, 768_000), 1_536_000);
-    }
-
-    fn ready_gate(tx: &mpsc::Sender<WorkerMsg>, preroll_frames: usize) -> ReadyGate {
-        let (_prod, cons) = make_ring(2);
-        ReadyGate {
-            msg_tx: tx.clone(),
-            spec: OutputSpec {
-                rate: 48_000,
-                channels: 2,
-                bits: 24,
-                is_dsd_dop: false,
-            },
-            duration: Some(12.5),
-            preroll_frames,
-            pending: Some((Box::default(), cons)),
-        }
-    }
-
-    #[test]
-    fn ready_gate_without_preroll_sends_ready_immediately_and_once() {
-        let (tx, rx) = mpsc::channel();
-        let mut gate = ready_gate(&tx, 0);
-
-        assert!(gate.poll(0, false));
-        match rx.try_recv() {
-            Ok(WorkerMsg::Ready { spec, duration, .. }) => {
-                assert_eq!(spec.rate, 48_000);
-                assert_eq!(duration, Some(12.5));
-            }
-            _ => panic!("Ready expected"),
-        }
-        assert!(gate.poll(10, true));
-        assert!(rx.try_recv().is_err(), "Ready is sent only once");
-    }
-
-    #[test]
-    fn ready_gate_waits_for_the_preroll_or_the_end_of_the_track() {
-        let (tx, rx) = mpsc::channel();
-        let mut gate = ready_gate(&tx, 1_000);
-        assert!(gate.poll(999, false));
-        assert!(rx.try_recv().is_err(), "pre-roll not reached yet");
-        assert!(gate.poll(1_000, false));
-        assert!(matches!(rx.try_recv(), Ok(WorkerMsg::Ready { .. })));
-
-        let mut short_track = ready_gate(&tx, 1_000);
-        assert!(short_track.poll(10, true));
-        assert!(matches!(rx.try_recv(), Ok(WorkerMsg::Ready { .. })));
-    }
-
-    /// Writes a short 16-bit mono PCM WAV (0.5 s at 8 kHz).
-    fn write_short_wav(path: &std::path::Path) {
-        let rate = 8_000u32;
-        let frames = rate / 2;
-        let data_len = frames * 2;
-        let mut w = Vec::new();
-        w.extend_from_slice(b"RIFF");
-        w.extend_from_slice(&(36 + data_len).to_le_bytes());
-        w.extend_from_slice(b"WAVEfmt ");
-        w.extend_from_slice(&16u32.to_le_bytes());
-        w.extend_from_slice(&1u16.to_le_bytes()); // PCM
-        w.extend_from_slice(&1u16.to_le_bytes()); // mono
-        w.extend_from_slice(&rate.to_le_bytes());
-        w.extend_from_slice(&(rate * 2).to_le_bytes()); // byte rate
-        w.extend_from_slice(&2u16.to_le_bytes()); // block align
-        w.extend_from_slice(&16u16.to_le_bytes()); // bits
-        w.extend_from_slice(b"data");
-        w.extend_from_slice(&data_len.to_le_bytes());
-        for i in 0..frames {
-            w.extend_from_slice(&((i % 200) as i16 * 100).to_le_bytes());
-        }
-        std::fs::write(path, w).unwrap();
-    }
-
-    #[test]
-    fn worker_announces_ready_then_decodes_a_local_track_to_the_end() {
-        use ringbuf::traits::Consumer;
-
-        let dir = std::env::temp_dir().join(format!("auris-worker-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        write_short_wav(&dir.join("a.wav"));
-        let source = auris_core::Source::new_local("local", dir.to_str().unwrap());
-        let uri = format!("src://{}/a.wav", source.id);
-        let sources = Arc::new(SourcesManager::new(vec![source]).unwrap());
-
-        let (msg_rx, cmd_tx, join) = spawn_worker(sources, uri, Arc::new(AtomicU64::new(0)), false);
-        let mut cons = match msg_rx.recv_timeout(Duration::from_secs(10)) {
-            Ok(WorkerMsg::Ready { spec, cons, .. }) => {
-                assert_eq!(spec.rate, 8_000);
-                cons
-            }
-            Ok(WorkerMsg::Error(e)) => panic!("worker error: {e}"),
-            _ => panic!("Ready expected first"),
-        };
-
-        // Play the role of the audio callback: drain the ring until EndOfTrack.
-        let deadline = std::time::Instant::now() + Duration::from_secs(10);
-        loop {
-            while cons.try_pop().is_some() {}
-            match msg_rx.recv_timeout(Duration::from_millis(10)) {
-                Ok(WorkerMsg::EndOfTrack) => break,
-                Ok(WorkerMsg::Error(e)) => panic!("worker error: {e}"),
-                Ok(_) => {}
-                Err(mpsc::RecvTimeoutError::Timeout) => {
-                    assert!(
-                        std::time::Instant::now() < deadline,
-                        "EndOfTrack never came"
-                    );
-                }
-                Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    panic!("worker stopped before EndOfTrack")
-                }
-            }
-        }
-        drop(cmd_tx);
-        join.join().unwrap();
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    #[test]
-    fn ready_gate_releases_when_the_ring_fills_before_the_preroll() {
-        let (tx, rx) = mpsc::channel();
-        let (mut prod, cons) = make_ring(2);
-        let mut gate = ReadyGate {
-            msg_tx: tx.clone(),
-            spec: OutputSpec {
-                rate: 44_100,
-                channels: 1,
-                bits: 16,
-                is_dsd_dop: false,
-            },
-            duration: None,
-            preroll_frames: 1_000,
-            pending: Some((Box::default(), cons)),
-        };
-        // Packet-sized chunks (10 frames): the ring is full long before the pre-roll.
-        let ten_frames = || Chunk {
-            generation: 0,
-            data: crate::decoder::ChunkData::F32(vec![0.0; 10]),
-        };
-        assert!(prod.try_push(ten_frames()).is_ok());
-        assert!(gate.before_push(&prod));
-        assert!(rx.try_recv().is_err(), "ring not full yet: keep buffering");
-        assert!(prod.try_push(ten_frames()).is_ok());
-
-        // The next push would block forever while the consumer is held back.
-        assert!(gate.before_push(&prod));
-        assert!(matches!(rx.try_recv(), Ok(WorkerMsg::Ready { .. })));
-    }
-
-    #[test]
-    fn ready_gate_reports_a_dropped_engine() {
-        let (tx, rx) = mpsc::channel();
-        drop(rx);
-        assert!(!ready_gate(&tx, 0).poll(0, false));
-        // Not due yet: nothing is sent, so the worker keeps decoding.
-        assert!(ready_gate(&tx, 1_000).poll(0, false));
-    }
-
-    fn test_chunk() -> Chunk {
-        Chunk {
-            generation: 0,
-            data: crate::decoder::ChunkData::F32(vec![0.0f32; 16]),
-        }
-    }
-
-    #[test]
-    fn push_blocking_carries_cmd_when_ring_full_561() {
-        let (mut prod, _cons) = make_ring(2);
-        let mut n = 0;
-        while prod.try_push(test_chunk()).is_ok() {
-            n += 1;
-        }
-        assert!(n >= 1, "ring should hold at least one chunk");
-        // a Seek arriving while blocked must be carried, not swallowed
-        let (tx, rx) = mpsc::channel();
-        tx.send(WorkerCmd::Seek(42.5)).unwrap();
-        let mut carried = None;
-        assert!(push_blocking(&mut prod, test_chunk(), &rx, &mut carried));
-        assert!(matches!(carried, Some(WorkerCmd::Seek(s)) if (s - 42.5).abs() < 1e-9));
-        // a Stop arriving while blocked stops the worker
-        let (tx2, rx2) = mpsc::channel();
-        tx2.send(WorkerCmd::Stop).unwrap();
-        let mut carried2 = None;
-        assert!(!push_blocking(&mut prod, test_chunk(), &rx2, &mut carried2));
-        assert!(carried2.is_none());
-    }
-
-    #[test]
-    fn push_blocking_pushes_when_ring_not_full_561() {
-        let (mut prod, _cons) = make_ring(4);
-        let (_tx, rx) = mpsc::channel::<WorkerCmd>();
-        let mut carried = None;
-        assert!(push_blocking(&mut prod, test_chunk(), &rx, &mut carried));
-        assert!(carried.is_none());
-        assert_eq!(prod.occupied_len(), 1);
-    }
-}
+#[cfg(test)]
+#[path = "engine_poison_tests.rs"]
+mod poison_tests;

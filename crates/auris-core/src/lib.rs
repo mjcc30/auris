@@ -1,5 +1,6 @@
 //! Types shared between all Auris components.
 
+mod browse;
 pub mod error;
 mod fold;
 mod fs;
@@ -8,14 +9,17 @@ pub mod model;
 pub mod schedule;
 pub mod search_semantic;
 pub mod settings;
+mod track;
 pub mod zip;
 
+pub use browse::{BrowseEntry, EntryMeta};
 pub use error::{AurisError, Result};
 pub use fold::fold;
 pub use fs::write_atomic;
 pub use model::*;
 pub use schedule::*;
 pub use settings::*;
+pub use track::*;
 pub use zip::{ZipWriter, read_zip};
 
 /// Minimal SSRF guard for user-supplied URLs (streams, radios,

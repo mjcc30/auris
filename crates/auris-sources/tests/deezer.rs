@@ -79,6 +79,7 @@ fn dir_entry_builds_a_folder() {
         size: None,
         format: None,
         is_audio: false,
+        meta: None,
     };
     assert_eq!(d.name, expected.name);
     assert_eq!(d.uri, expected.uri);

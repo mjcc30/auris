@@ -154,6 +154,7 @@ impl SourceBackend for SmbSource {
                 size: if is_dir { None } else { Some(size) },
                 format: None,
                 is_audio: !is_dir && is_audio_file(&rel),
+                meta: None,
             });
         }
         out.sort_by_key(|e| (!e.is_dir, e.name.to_lowercase()));

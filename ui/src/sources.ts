@@ -10,13 +10,14 @@ export function kindIconName(kind: string): string {
     case "upnp": return "server";
     case "radio": return "radio";
     case "http": return "link";
-    case "qobuz": return "note";
-    case "tidal": return "note";
+    case "qobuz": return "qobuz";
+    case "tidal": return "tidal";
     case "linein": return "link";
-    case "archive": return "globe";
-    case "deezer": return "note";
+    case "archive": return "archive";
+    case "deezer": return "deezer";
     case "jamendo": return "globe";
     case "youtube": return "play";
+    case "spotify": return "spotify";
     default: return "folder";
   }
 }
@@ -118,11 +119,29 @@ export function groupRootEntries(entries: BrowseEntry[], sources: Source[], upnp
   return { music, streaming };
 }
 
-/// Inverse de l'URI racine d'une source : `src://nas/` -> « nas », `upnp://h:8200` -> « upnp://h:8200 ».
+/// Extracts the source id from any `src://<id>/...` URI, or returns `upnp://...` as-is (#767).
 export function sourceIdFromUri(uri: string): string | null {
-  if (uri.startsWith("src://")) return uri.slice("src://".length).replace(/\/+$/, "");
+  if (uri.startsWith("src://")) {
+    const m = /^src:\/\/([^/?]+)/.exec(uri);
+    return m ? m[1] : null;
+  }
   if (uri.startsWith("upnp://")) return uri;
   return null;
+}
+
+export interface SourceBadge {
+  id: string;
+  name: string;
+  icon: string;
+}
+
+/// Resolves a source id to its display label and icon (#767).
+export function sourceBadge(sourceId: string | null | undefined, sources: readonly Source[]): SourceBadge | null {
+  if (!sourceId) return null;
+  const found = sources.find((s) => s.id === sourceId);
+  if (found) return { id: found.id, name: found.name, icon: kindIconName(found.kind) };
+  if (sourceId === "local") return { id: "local", name: kindLabel("local"), icon: kindIconName("local") };
+  return { id: sourceId, name: sourceId, icon: "folder" };
 }
 
 /// Sous-dossier des enregistrements radio dans une source locale (miroir de
@@ -227,4 +246,12 @@ export function editorialRails(sources: Source[]): EditorialRail[] {
       label: sec.label,
       uri: `src://${s.id}/${sec.rel}/`,
     })));
+}
+
+/** #739 — when editing, the source fields the form does not show (masked
+ *  secrets, advanced settings) are sent back as they are; the server keeps a
+ *  secret it receives masked. Nothing is kept for a new source or a new kind. */
+export function keepEditedFields(editing: Source | null, kind: string): Record<string, unknown> {
+  if (!editing || editing.kind !== kind) return {};
+  return Object.fromEntries(Object.entries(editing).filter(([k]) => !["id", "name", "enabled", "kind"].includes(k)));
 }

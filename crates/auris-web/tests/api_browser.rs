@@ -165,3 +165,140 @@ async fn ws_audio_recoit_spec_puis_pcm_binaire() {
 
     ws.close(None).await.ok();
 }
+
+async fn clients(http: &reqwest::Client, base: &str) -> serde_json::Value {
+    http.get(format!("{base}/api/player/clients"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap()
+}
+
+/// Waits until the device list has `n` entries (registration runs after the upgrade).
+async fn wait_clients(http: &reqwest::Client, base: &str, n: usize) -> serde_json::Value {
+    let mut c = serde_json::Value::Null;
+    for _ in 0..40 {
+        c = clients(http, base).await;
+        if c["clients"].as_array().map(|a| a.len()) == Some(n) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    c
+}
+
+#[tokio::test]
+async fn appareils_ouverts_listes_et_cible_de_jouer_ici_668() {
+    let f = spawn().await;
+    let http = reqwest::Client::new();
+    let (ws_a, _) = tokio_tungstenite::connect_async(format!(
+        "{}/ws?client=tab-a&name=Chrome%20%C2%B7%20Windows",
+        f.ws_base
+    ))
+    .await
+    .unwrap();
+    let (_ws_b, _) =
+        tokio_tungstenite::connect_async(format!("{}/ws?client=tab-b&name=iPad", f.ws_base))
+            .await
+            .unwrap();
+    // a UI without an id (older page) is not a device
+    let (_ws_anon, _) = tokio_tungstenite::connect_async(format!("{}/ws", f.ws_base))
+        .await
+        .unwrap();
+
+    let c = wait_clients(&http, &f.base, 2).await;
+    let list = c["clients"].as_array().unwrap();
+    assert_eq!(list.len(), 2, "{c}");
+    assert!(list.contains(&serde_json::json!({ "id": "tab-a", "name": "Chrome · Windows" })));
+    assert!(list.contains(&serde_json::json!({ "id": "tab-b", "name": "iPad" })));
+    assert!(c["target"].is_null());
+
+    // "Play on" the iPad: the browser output now targets tab-b
+    let st: serde_json::Value = http
+        .post(format!("{}/api/player/output", f.base))
+        .json(&serde_json::json!({ "mode": "browser", "client": "tab-b" }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(st["output_mode"], "browser");
+    assert_eq!(clients(&http, &f.base).await["target"], "tab-b");
+
+    // an id that is not a plain token is refused
+    let r = http
+        .post(format!("{}/api/player/output", f.base))
+        .json(&serde_json::json!({ "mode": "browser", "client": "x".repeat(65) }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 400);
+    assert_eq!(clients(&http, &f.base).await["target"], "tab-b");
+
+    // back to the server's DAC: no target any more
+    http.post(format!("{}/api/player/output", f.base))
+        .json(&serde_json::json!({ "mode": "local" }))
+        .send()
+        .await
+        .unwrap();
+    assert!(clients(&http, &f.base).await["target"].is_null());
+
+    // a closed tab leaves the list
+    drop(ws_a);
+    let c = wait_clients(&http, &f.base, 1).await;
+    assert_eq!(c["clients"][0]["id"], "tab-b", "{c}");
+}
+
+/// Next binary frame within 300 ms, skipping text frames.
+async fn next_pcm(
+    ws: &mut tokio_tungstenite::WebSocketStream<
+        tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+    >,
+) -> Option<Vec<u8>> {
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_millis(300);
+    loop {
+        let msg = tokio::time::timeout_at(deadline, ws.next())
+            .await
+            .ok()??
+            .ok()?;
+        if msg.is_binary() {
+            return Some(msg.into_data().to_vec());
+        }
+    }
+}
+
+#[tokio::test]
+async fn ws_audio_ne_joue_que_sur_l_appareil_cible_668() {
+    let f = spawn().await;
+    let http = reqwest::Client::new();
+    let (mut tab_a, _) =
+        tokio_tungstenite::connect_async(format!("{}/ws/audio?client=tab-a", f.ws_base))
+            .await
+            .unwrap();
+    let samples: Arc<[f32]> = vec![0.5f32, -0.25].into();
+    let output = |client: &str| {
+        http.post(format!("{}/api/player/output", f.base))
+            .json(&serde_json::json!({ "mode": "browser", "client": client }))
+            .send()
+    };
+
+    output("tab-b").await.unwrap();
+    f.engine
+        .browser_tx
+        .send(BrowserFrame::Pcm(samples.clone()))
+        .unwrap();
+    assert!(
+        next_pcm(&mut tab_a).await.is_none(),
+        "tab-a must stay silent"
+    );
+
+    output("tab-a").await.unwrap();
+    f.engine
+        .browser_tx
+        .send(BrowserFrame::Pcm(samples.clone()))
+        .unwrap();
+    assert_eq!(next_pcm(&mut tab_a).await.map(|b| b.len()), Some(8));
+}

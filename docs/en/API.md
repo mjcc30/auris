@@ -75,6 +75,7 @@ another origin (`Origin` host other than `Host` / `X-Forwarded-Host`) get a
 | GET | `/api/browse/cover?uri=...` | folder cover: the folder's `cover.jpg`/`folder.jpg`/…, else the embedded cover of the 1st audio file (404 if none) |
 | GET | `/api/usb/devices` | removable disks detected by the OS (`[{label, path}]`) |
 | GET | `/api/upnp/discover` | UPnP servers on the LAN |
+| POST | `/api/spotify/resolve` | `{url}` (`open.spotify.com/…` or `spotify:…` link: track, album, playlist, artist) → `{kind, name, tracks}`, read from the public page without an account (#582). A track in the library keeps its URI; the others get `spotify:track:<id>`, matched on Qobuz, Tidal then YouTube when played. Play them with `POST /api/player/play {queue, index}`. At most 50 playlist tracks, an artist's top 10 |
 
 ## Import / export & playlists
 
@@ -172,7 +173,8 @@ system sound server: a connected A2DP device is a cpal device named
 
 | Method | Route | Description |
 |---|---|---|
-| POST | `/api/player/output` | `{ "mode": "local" \| "browser" \| "cast" }` — "Play here": the current browser becomes the audio output; the mode is **persistent** (`output_mode` in `config.toml`) |
+| POST | `/api/player/output` | `{ "mode": "local" \| "browser" \| "cast", "client"?: "<id>" }` — "Play here": the current browser becomes the audio output; the mode is **persistent** (`output_mode` in `config.toml`). With `client` (#668), only that open UI gets the `/ws/audio` stream (target not persisted) |
+| GET | `/api/player/clients` | `{ "clients": [{ "id", "name" }], "target": "<id>" \| null }` — devices with an open UI (`/ws?client=<id>&name=<name>`) and the "Play here" target (#668) |
 | WS | `/ws/audio` | binary stream: `audio_spec` text frame (JSON) then interleaved f32 LE PCM, post-gain (UI volume active) |
 
 `PlayerState.output_mode` = `"local"`, `"browser"` or `"cast"`.
@@ -239,8 +241,9 @@ curl -o track.flac 'localhost:3000/rest/stream.view?f=json&id=<track_id>'
 
 `TCP 0.0.0.0:6600` (config `mpd_port`, `0` = disabled) — subset of the
 MPD 0.24 protocol for third-party clients (Cantata, Mpdroid, MALP, mconnectHD…): greeting
-`OK MPD 0.24.0`, one command per line, `key: value` pairs terminated
-by `OK` (or `ACK [code@0] {cmd} msg`). Commands: `ping`, `close`, `commands`,
+`OK MPD 0.24.0`, one command per line (64 KiB max per line, oversized lines close the connection), `key: value` pairs terminated
+by `OK` (or `ACK [code@0] {cmd} msg`). When `system.access_token` is configured,
+each TCP connection must authenticate with `password <token>` before running any command other than `password` or `close` (`ACK [4@0]` before auth, `ACK [3@0]` on wrong password). Commands: `password`, `ping`, `close`, `commands`,
 `notcommands`, `tagtypes`, `urlhandlers`, `status`, `currentsong`, `stats`,
 `play [pos]`, `playid`, `pause [0|1]`, `stop`, `next`, `previous`, `seek`, `seekid`,
 `seekcur` (`+5`/`-5` relative — Home Assistant / Music Assistant, #110), `setvol`,

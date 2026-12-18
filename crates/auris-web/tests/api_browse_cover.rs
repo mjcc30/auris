@@ -207,3 +207,82 @@ async fn artist_detail_avec_albums_et_tracks() {
         .unwrap();
     assert_eq!(resp.status(), 400);
 }
+
+#[tokio::test]
+async fn browse_cover_album_multi_disques_dans_cd1_670() {
+    let (base, root, src) = spawn_server().await;
+    let cd1 = root.join("music/MultiDisc/The Wall/CD1");
+    let cd2 = root.join("music/MultiDisc/The Wall/CD2");
+    std::fs::create_dir_all(&cd1).unwrap();
+    std::fs::create_dir_all(&cd2).unwrap();
+    let mut jpg = vec![0xFF, 0xD8, 0xFF, 0xE0];
+    jpg.extend_from_slice(&[0u8; 64]);
+    std::fs::write(cd1.join("cover.jpg"), &jpg).unwrap();
+    write_test_wav(&cd1.join("01.wav"), 1);
+    write_test_wav(&cd2.join("01.wav"), 1);
+
+    let http = reqwest::Client::new();
+    let uri = format!("src://{}/MultiDisc/The Wall", src.id);
+    let resp = http
+        .get(format!("{base}/api/browse/cover"))
+        .query(&[("uri", uri.as_str())])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    assert_eq!(resp.headers().get("content-type").unwrap(), "image/jpeg");
+    let bytes = resp.bytes().await.unwrap();
+    assert!(bytes.starts_with(&[0xFF, 0xD8, 0xFF]));
+}
+
+#[tokio::test]
+async fn browse_cover_album_multi_disques_racine_prioritaire_et_repli_disc2_670() {
+    let (base, root, src) = spawn_server().await;
+    let mut jpg = vec![0xFF, 0xD8, 0xFF, 0xE0];
+    jpg.extend_from_slice(&[0u8; 64]);
+    let mut png = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+    png.extend_from_slice(&[0u8; 64]);
+
+    // 1) Root cover.png wins over Disc 1/cover.jpg
+    let rw_root = root.join("music/MultiDisc/RootWins");
+    let rw_d1 = rw_root.join("Disc 1");
+    std::fs::create_dir_all(&rw_d1).unwrap();
+    std::fs::write(rw_root.join("cover.png"), &png).unwrap();
+    std::fs::write(rw_d1.join("cover.jpg"), &jpg).unwrap();
+
+    // 2) No cover in root or Disc 1 -> falls back to Disc 2/folder.png
+    let d2_root = root.join("music/MultiDisc/Disc2Cover");
+    std::fs::create_dir_all(d2_root.join("Disc 1")).unwrap();
+    std::fs::create_dir_all(d2_root.join("Disc 2")).unwrap();
+    write_test_wav(&d2_root.join("Disc 1/01.wav"), 1);
+    std::fs::write(d2_root.join("Disc 2/folder.png"), &png).unwrap();
+
+    let http = reqwest::Client::new();
+
+    let resp = http
+        .get(format!("{base}/api/browse/cover"))
+        .query(&[("uri", format!("src://{}/MultiDisc/RootWins", src.id))])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    assert_eq!(resp.headers().get("content-type").unwrap(), "image/png");
+
+    let resp = http
+        .get(format!("{base}/api/browse/cover"))
+        .query(&[("uri", format!("src://{}/MultiDisc/Disc2Cover", src.id))])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    assert_eq!(resp.headers().get("content-type").unwrap(), "image/png");
+
+    // 3) Ordinary parent folder (1970/ containing artist subfolders) must stay 404
+    let resp = http
+        .get(format!("{base}/api/browse/cover"))
+        .query(&[("uri", format!("src://{}/1970", src.id))])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 404);
+}

@@ -2,16 +2,18 @@ import { isCoverBackground } from "./appearance";
 import { Icon } from "./Icon";
 import { api, dopCarrier, type AlarmsInfo, type AppearanceSettings, type AudioDevice, type AuthStatus, type DopStatus, type FavKind, type Favorites, type FlowStatus, type LibraryStats, type Packs, type PlayerState, type Playlist, type Settings, type Source, type SourceHealth, type SystemInfo, type Track, type UpdateInfo, type UpnpDevice } from "./api";
 import { BrowserAudio } from "./browserAudio";
+import { withDevice } from "./device";
 import { isDemo } from "./demo";
 import { NowPlayingPanel } from "./components/NowPlayingPanel";
 import { PlayerBar } from "./components/PlayerBar";
+import { PowerModal } from "./components/PowerModal";
 import { Sidebar } from "./components/Sidebar";
 import { dismissedUpdateVersion, UpdateModal } from "./components/UpdateModal";
 import { SearchView } from "./views/Search";
 import { TabBar } from "./components/TabBar";
 import { TrackMenu } from "./components/TrackTable";
 import { loadLocalePack, setLocale, t } from "./i18n";
-import { liveOverride } from "./player";
+import { liveOverride, trackCover } from "./player";
 import { clampedSeek, clampedVolume, isEditableTarget, playerShortcut } from "./shortcuts";
 import { autoMixUris, queueRemaining, shouldAutoMix } from "./queue";
 import { FLOW_TICK_MS, shouldRefreshFlow } from "./flow";
@@ -19,6 +21,7 @@ import { onAccentFor, shade } from "./text";
 import { textScaleFactor } from "./textscale";
 import { themeSettingsVars } from "./themeCatalog";
 import { type NpTab, type View } from "./views/types";
+import { useDisplayHash, useSearchReturn } from "./useNavHistory";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 
 // #177 : vues en chunks séparés (React.lazy) — le premier écran ne charge que
@@ -99,39 +102,6 @@ function applyAppearance(a: AppearanceSettings) {
     document.body.style.backgroundSize = "";
     document.body.style.backgroundAttachment = "";
   }
-}
-
-/** Modale « Options d'alimentation » façon Nova (#436) : redémarrer / éteindre. */
-function PowerModal({ onClose, say }: { onClose: () => void; say: (m: string) => void }) {
-  const [busy, setBusy] = useState("");
-  const run = async (label: "Redémarrer" | "Éteindre", fn: () => Promise<unknown>) => {
-    if (busy) return;
-    setBusy(label);
-    try {
-      await fn();
-      say(label === "Redémarrer" ? t("Redémarrage demandé") : t("Extinction demandée"));
-      onClose();
-    } catch (e) {
-      say(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy("");
-    }
-  };
-  return (
-    <div className="modal-bg" onClick={onClose}>
-      <div className="modal" style={{ width: 380 }} onClick={(e) => e.stopPropagation()}>
-        <div className="modal-head">
-          <h2><Icon name="power" size={20} /> {t("Options d'alimentation")}</h2>
-        </div>
-        <p className="dim">{t("Alimentation — redémarrer ou éteindre Auris")}</p>
-        <div className="modal-foot">
-          <button className="btn ghost" onClick={onClose} disabled={busy !== ""}>{t("Annuler")}</button>
-          <button className="btn ghost" disabled={busy !== ""} onClick={() => void run("Redémarrer", () => api.reboot())}>{busy === "Redémarrer" ? "…" : t("Redémarrer")}</button>
-          <button className="btn danger" disabled={busy !== ""} onClick={() => void run("Éteindre", () => api.shutdown())}>{busy === "Éteindre" ? "…" : t("Éteindre")}</button>
-        </div>
-      </div>
-    </div>
-  );
 }
 
 /** Écran de connexion quand un token d'accès est configuré (#97). */
@@ -279,7 +249,7 @@ export default function App() {
     refresh();
     scanUpnp();
     // #480 : en mode démo (preview Pages sans backend), pas de WebSocket.
-    const ws = isDemo() ? null : new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
+    const ws = isDemo() ? null : new WebSocket(withDevice(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`));
     let disposed = false;
     if (ws) ws.onclose = () => { if (!disposed) setConnLost(true); };
     // Les événements « state » (horloge de position toutes les 500 ms) mettent à jour
@@ -427,7 +397,7 @@ export default function App() {
           title: liveOverride(state?.is_live, state?.stream_title, cur.title),
           artist: state?.is_live ? t("Radio web") : cur.artist,
           album: state?.is_live ? cur.uri : cur.album,
-          artwork: cur.has_cover ? [{ src: api.coverUrl(cur.id), sizes: "512x512", type: "image/png" }] : [],
+          artwork: trackCover(cur) ? [{ src: trackCover(cur)!, sizes: "512x512", type: "image/png" }] : [],
         })
       : null;
     navigator.mediaSession.setActionHandler("play", () => { void act(() => api.resume()); });
@@ -627,18 +597,8 @@ export default function App() {
     try { setDevices(await api.devices()); } catch { /* inchangé si erreur */ }
   }, []);
 
-  // Mode affichage plein écran « de loin » (#42) : #display dans l'URL à l'ouverture, Échap pour sortir.
-  const hashInit = useRef(false);
-  useEffect(() => {
-    const h = location.hash.replace(/^#\/?/, "");
-    if (!hashInit.current) {
-      hashInit.current = true;
-      if (h === "display") setView("display");
-      return;
-    }
-    if (view === "display" && h !== "display") history.replaceState(null, "", "#display");
-    else if (view !== "display" && h === "display") history.replaceState(null, "", location.pathname + location.search);
-  }, [view]);
+  useDisplayHash(view, setView);
+  const searchReturn = useSearchReturn(view, setView);
   // Raccourcis clavier (#176, façon Nova) : Échap quitte le mode Affichage ;
   // sinon Espace/←/→/↑/↓/M pilotent le lecteur (sauf si l'utilisateur tape dans un champ).
   useEffect(() => {
@@ -748,7 +708,7 @@ export default function App() {
             <Home state={state} sources={sources} health={health} favs={favs} onToggleFav={toggleFav} playTrack={playTrack} playAll={playAll} openSource={openSource}
               openArtist={(a) => { setPendingArtist(a); setPendingAlbum(null); setView("library"); }}
               openAlbum={(a) => { setPendingAlbum(a); setPendingArtist(null); setView("library"); }}
-              coverFlow={appearance?.theme === "classipod"} flowActive={flow?.active ?? false} onNavigate={(v) => setView(v)} />
+              coverFlow={appearance?.theme === "classipod"} flowActive={flow?.active ?? false} onStopFlow={stopFlow} onNavigate={(v) => setView(v)} />
           )}
           {view === "library" && (
             <Library playTrack={playTrack} playAll={playAll} playUri={playUri} openSource={openSource} say={say} refresh={refresh} searchNonce={searchNonce} searchQ={searchQ} onClearSearch={() => setSearchQ("")} searchSource={searchSource}
@@ -763,11 +723,11 @@ export default function App() {
               openSource={openSource} say={say} />
           )}
           {view === "browse" && <Browse sources={sources} src={browseSrc} upnpDevs={upnpDevs} health={health} onPickSource={(sid) => setBrowseSrc(sid)} playUri={playUri} act={act} say={say}
-            browseTarget={browseTarget} onBrowseTargetDone={() => setBrowseTarget(null)} />}
+            browseTarget={browseTarget} onBrowseTargetDone={() => setBrowseTarget(null)} onBack={searchReturn.fromSearch ? searchReturn.back : undefined} />}
           {view === "search" && <SearchView sources={sources} q0={searchQ} nonce={searchNonce} playTrack={playTrack} playAll={playAll} playUri={playUri} act={act} say={say}
             openAlbum={(a) => { setPendingAlbum(a); setPendingArtist(null); setView("library"); }}
             openArtist={(a) => { setPendingArtist(a); setPendingAlbum(null); setView("library"); }}
-            openSource={openSource} favs={favs} onToggleFav={toggleFav} />}
+            openSource={(u) => { openSource(u); searchReturn.opened(); }} favs={favs} onToggleFav={toggleFav} />}
           {view === "radios" && <Radios state={state} act={act} say={say} />}
           {view === "queue" && <Queue state={state} act={act} say={say} playAll={playAll} autoMix={autoMix} onToggleAutoMix={toggleAutoMix} flowActive={flow?.active ?? false} onStopFlow={stopFlow} onNavigate={(v) => setView(v)} />}
           {view === "playlists" && <Playlists act={act} say={say} playAll={playAll} playTrack={playTrack} />}
