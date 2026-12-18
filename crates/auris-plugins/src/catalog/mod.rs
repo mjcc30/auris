@@ -27,9 +27,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use auris_core::{AurisError, Result};
+use auris_core::{AurisError, Result, verify_sha256};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 use crate::{ManifestPlugin, PluginHost, PluginInfo, safe_component, safe_rel_path};
 
@@ -115,14 +114,6 @@ fn now_secs() -> i64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0)
-}
-
-fn to_hex(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for b in bytes {
-        out.push_str(&format!("{b:02x}"));
-    }
-    out
 }
 
 /// Validates a catalog entry (id, bin, https asset, hex sha256).
@@ -305,18 +296,6 @@ impl PluginHost {
             .into_iter()
             .find(|p| p.plugin.id == id)
             .ok_or_else(|| AurisError::other("plugin non listé après installation"))
-    }
-}
-
-fn verify_sha256(bytes: &[u8], expected_hex: &str) -> Result<()> {
-    let got = to_hex(&Sha256::digest(bytes));
-    if got.eq_ignore_ascii_case(expected_hex.trim()) {
-        Ok(())
-    } else {
-        Err(AurisError::other(format!(
-            "sha256 invalide: attendu {}, obtenu {got}",
-            expected_hex.trim()
-        )))
     }
 }
 
