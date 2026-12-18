@@ -22,6 +22,14 @@ describe("fmtPlaytime", () => {
 });
 
 describe("fmtFormat", () => {
+  it("affiche codec, bits et fréquence quand le codec est connu (#727)", () => {
+    expect(fmtFormat({ kind: "pcm", codec: "flac", sample_rate: 96000, bits: 24, channels: 2 })).toBe("FLAC · 24 bits / 96 kHz");
+    expect(fmtFormat({ kind: "pcm", codec: "mp3", sample_rate: 44100, bits: 16 })).toBe("MP3 · 16 bits / 44.1 kHz");
+  });
+  it("sans codec ou codec inconnu, l'affichage historique est inchangé (#727)", () => {
+    expect(fmtFormat({ kind: "pcm", sample_rate: 96000, bits: 24, channels: 2 })).toBe("pcm · 96.0k · 24b · 2ch");
+    expect(fmtFormat({ kind: "pcm", codec: "other", sample_rate: 96000, bits: 24 })).toBe("pcm · 96.0k · 24b");
+  });
   it("formate un PCM avec fréquence, bits et canaux", () => {
     expect(fmtFormat({ kind: "flac", sample_rate: 96000, bits: 24, channels: 2 })).toBe("flac · 96.0k · 24b · 2ch");
   });
