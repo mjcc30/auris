@@ -172,11 +172,39 @@ class PricingTest(unittest.TestCase):
 
     def test_shipped_prices_follow_the_brief(self):
         p = pricing.load_prices(BENCH / "prices.json")
-        flash = p["acp-mistral-vibe/mistral-5-0-flash"]
-        self.assertEqual((flash["input_per_m"], flash["output_per_m"], flash["cache_read_per_m"]), (0.21, 0.60, 0.025))
-        nano = p["acp-mistral-vibe/mistral-5-0-nano"]
-        self.assertEqual((nano["input_per_m"], nano["output_per_m"]), (0.105, 0.30))
-        self.assertEqual(p["claude/sonnet"]["billing"], "subscription")
+        mistral = "https://docs.mistral.ai/inference/pricing"
+        for key, (inp, out, cache) in {
+            "acp-mistral-vibe/mistral-5-0-nano": (0.105, 0.30, 0.0125),
+            "acp-mistral-vibe/mistral-5-0-flash": (0.21, 0.60, 0.025),
+            "acp-mistral-vibe/mistral-large-4": (0.70, 2.10, 0.07),
+            "acp-mistral-vibe/zai-glm-5-3": (1.40, 4.40, 0.14),
+            "acp-mistral-vibe/zai-glm-5-3-flash": (0.15, 0.50, 0.03),
+            "acp-mistral-vibe/deepseek-v4-1-flash-1017": (0.30, 1.20, 0.007),
+        }.items():
+            e = p[key]
+            self.assertEqual((e["input_per_m"], e["output_per_m"], e["cache_read_per_m"]), (inp, out, cache), key)
+            self.assertEqual(e["billing"], "token", key)
+            self.assertEqual(e["source"], mistral, key)
+            self.assertEqual(e["checked"], "2026-12-19", key)
+        self.assertNotIn("acp-mistral-vibe/mistral-large-4-0", p)  # no duplicate price entry
+        claude = "https://platform.claude.com/docs/en/about-claude/pricing"
+        for key, (inp, out, cache) in {
+            "claude/opus": (4.00, 20.00, 0.20),
+            "claude/sonnet": (2.00, 10.00, 0.10),
+            "claude/haiku": (0.10, 0.50, 0.01),
+        }.items():
+            e = p[key]
+            self.assertEqual((e["input_per_m"], e["output_per_m"], e["cache_read_per_m"]), (inp, out, cache), key)
+            self.assertEqual(e["billing"], "subscription", key)
+            self.assertEqual(e["source"], claude, key)
+            self.assertEqual(e["checked"], "2026-12-19", key)
+            self.assertIn("equivalent", e["estimate"], key)
+        self.assertIn("100000", p["claude/haiku"]["estimate"])  # long-context tier noted
+        codex = p["codex/gpt-5.6-luna"]
+        self.assertEqual((codex["input_per_m"], codex["output_per_m"], codex["cache_read_per_m"]), (0.20, 1.20, 0.02))
+        self.assertEqual(codex["billing"], "subscription")
+        self.assertEqual(codex["checked"], "2026-12-19")
+        self.assertIn("equivalent", codex["estimate"])
 
     def test_every_candidate_has_a_price_entry(self):
         models = json.loads((BENCH / "models.json").read_text(encoding="utf-8"))
@@ -185,6 +213,46 @@ class PricingTest(unittest.TestCase):
             self.assertIn(f"{m['backend']}/{m['model']}", p)
             self.assertNotEqual(m["backend"], "local")
             self.assertNotEqual(m["model"], "local")
+
+    def test_every_candidate_has_non_null_prices(self):
+        models = json.loads((BENCH / "models.json").read_text(encoding="utf-8"))
+        p = pricing.load_prices(BENCH / "prices.json")
+        excluded = {f"{e['backend']}/{e['model']}" for e in models.get("excluded", [])}
+        for m in models["candidates"]:
+            key = f"{m['backend']}/{m['model']}"
+            self.assertNotIn(key, excluded, key)
+            entry = p[key]
+            self.assertIsNotNone(entry["input_per_m"], key)
+            self.assertIsNotNone(entry["output_per_m"], key)
+
+    def test_excluded_models_are_out_of_candidates_and_prices(self):
+        models = json.loads((BENCH / "models.json").read_text(encoding="utf-8"))
+        p = pricing.load_prices(BENCH / "prices.json")
+        candidates = {f"{m['backend']}/{m['model']}" for m in models["candidates"]}
+        self.assertEqual(
+            {f"{e['backend']}/{e['model']}" for e in models["excluded"]},
+            {"acp-mistral-vibe/mistral-medium-3.5", "acp-mistral-vibe/devstral-small"},
+        )
+        for e in models["excluded"]:
+            key = f"{e['backend']}/{e['model']}"
+            self.assertNotIn(key, candidates, key)
+            self.assertNotIn(key, p, key)
+            self.assertTrue(e["reason"], key)
+
+    def test_large_4_is_one_candidate_with_a_price(self):
+        models = json.loads((BENCH / "models.json").read_text(encoding="utf-8"))
+        p = pricing.load_prices(BENCH / "prices.json")
+        keys = [f"{m['backend']}/{m['model']}" for m in models["candidates"]]
+        self.assertEqual(len(keys), len(set(keys)))
+        # mistral-large-4-0 is the canonical id of the same Mistral Large 4
+        # (Vibe catalog, 2026-12-19): one candidate, one price entry, never two
+        large = [k for k in keys if "large-4" in k]
+        self.assertEqual(large, ["acp-mistral-vibe/mistral-large-4"])
+        self.assertNotIn("acp-mistral-vibe/mistral-large-4-0", keys)
+        self.assertNotIn("acp-mistral-vibe/mistral-large-4-0", p)
+        entry = p["acp-mistral-vibe/mistral-large-4"]
+        self.assertIsNotNone(entry["input_per_m"])
+        self.assertIsNotNone(entry["output_per_m"])
 
 
 class ScoreTest(unittest.TestCase):
