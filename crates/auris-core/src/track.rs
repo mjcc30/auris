@@ -372,8 +372,25 @@ mod tests {
 
     #[test]
     fn codec_from_extension_727() {
-        assert_eq!(Codec::from_extension("FLAC"), Some(Codec::Flac));
-        assert_eq!(Codec::from_extension("aif"), Some(Codec::Aiff));
+        // Every arm, so deleting one is caught by mutation testing (#258).
+        for (ext, codec) in [
+            ("FLAC", Codec::Flac),
+            ("mp3", Codec::Mp3),
+            ("aac", Codec::Aac),
+            ("alac", Codec::Alac),
+            ("wav", Codec::Wav),
+            ("aif", Codec::Aiff),
+            ("aiff", Codec::Aiff),
+            ("ogg", Codec::Ogg),
+            ("oga", Codec::Ogg),
+            ("vorbis", Codec::Ogg),
+            ("opus", Codec::Opus),
+            ("wma", Codec::Wma),
+            ("ape", Codec::Ape),
+            ("wv", Codec::Wv),
+        ] {
+            assert_eq!(Codec::from_extension(ext), Some(codec), "{ext}");
+        }
         assert_eq!(Codec::from_extension("m4a"), None);
         assert_eq!(Codec::from_extension("dsf"), None);
     }
