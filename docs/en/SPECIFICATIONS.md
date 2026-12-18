@@ -63,6 +63,10 @@ file (local/SMB/HTTP/UPnP) -> SeekRead -> decoder -> ringbuf -> cpal callback ->
 - **DSD**: DSF and DFF parsed natively (no DoP-in-the-box); DSD64/128/256
   encapsulated in **DoP 24 bits** (markers 0x05/0xFA) and sent on a cpal
   I24 (or shifted I32) stream at `dsd_rate/16`. The DAC receives native DSD.
+  With `dsd_mode = native` (Linux, #756) the output unwraps the DoP frames
+  bit-exact into `DSD_U32_BE` (or `_LE`) at `dsd_rate/32` and writes them to the
+  ALSA `hw:` card directly, which goes up to DSD512 (DoP stops at DSD256). If the
+  card exposes no DSD format, DoP is used, then PCM when DoP cannot open either.
 - **Gapless**: tracks with the same spec chained without rebuilding the cpal stream.
 - **Volume**: software in f32 (0–100 %), applied in the callback; bit-perfect
   option (hardware volume only) in v1.1.
@@ -144,5 +148,5 @@ external process speaking JSON-RPC 2.0 over stdio. Full spec:
 - Synchronized multiroom, DRM services (Spotify Connect, Tidal Connect...) —
   delegated to community plugins.
 - Native mobile apps (the responsive web UI is enough).
-- Native DSD output (without DoP) via Windows ASIO / ALSA `DSD` — v1.1 track.
+- Native DSD output (without DoP) via Windows ASIO — v1.1 track (ALSA native DSD done, #756).
 - Equalizer / DSP — via plugins.
