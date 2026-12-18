@@ -1213,6 +1213,23 @@ tr.link:hover { background: var(--hover, rgba(255,255,255,0.06)); }
 .search-filters select:hover { border-color: var(--accent); }
 .search-filters select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .result-count { margin-left: auto; font-size: 13px; color: var(--text-dim); }
+/* Search source indicator and per-source grouping (#767) */
+.src-badge {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 22px; height: 22px; margin-right: 6px; margin-top: -2px; vertical-align: middle;
+  border-radius: 6px; background: var(--surface-high); border: 1px solid var(--border);
+  color: var(--text-dim); flex-shrink: 0;
+}
+.tracks td > .ico-svg { vertical-align: -3px; }
+.tracks tbody tr:hover .src-badge { color: var(--text); border-color: var(--accent); }
+.source-group { margin: 8px 0 14px; }
+.source-group-head {
+  display: flex; align-items: center; gap: 7px;
+  margin: 10px 0 4px; font-size: 13px; font-weight: 600;
+  color: var(--text); letter-spacing: 0.01em;
+}
+.source-group-head .ico-svg { color: var(--accent); flex-shrink: 0; }
+.source-group-count { font-weight: 500; color: var(--text-dim); }
 
 
 /* ---------- Bottom tab bar façon Nova (#428) ---------- */

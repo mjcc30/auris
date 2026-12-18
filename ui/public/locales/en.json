@@ -758,5 +758,6 @@
   "Ouvrir sur le site de la source": "Open on the source's site",
   "Sortie du serveur (DAC)": "Server output (DAC)",
   "Aucun autre appareil avec Auris ouvert": "No other device has Auris open",
-  "Lecture sur {name}": "Playing on {name}"
+  "Lecture sur {name}": "Playing on {name}",
+  "Dossier local": "Local folder"
 }
