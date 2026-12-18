@@ -23,7 +23,7 @@ async function inViewport(page: Page, selector: string) {
 }
 
 for (const [name, viewport] of [
-  ["iPad portrait", { width: 768, height: 1024 }],
+  ["iPad portrait (barres Safari)", { width: 768, height: 950 }],
   ["iPad paysage", { width: 1024, height: 768 }],
   ["téléphone", { width: 390, height: 664 }],
 ] as const) {

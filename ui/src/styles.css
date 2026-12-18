@@ -1182,7 +1182,8 @@ tr.link:hover { background: var(--hover, rgba(255,255,255,0.06)); }
 /* #787: portrait tablet/phone, cover above the info so nothing is squeezed off-screen */
 @media (orientation: portrait) {
   .display { flex-direction: column; gap: 28px; padding: 72px 24px 32px; }
-  .display-cover { width: min(42vh, 80vw); height: min(42vh, 80vw); }
+  .display-cover { width: min(34vh, 80vw); height: min(34vh, 80vw); }
+  .display-clock { font-size: clamp(48px, 9vh, 120px); }
   .display-info { max-width: 100%; align-items: center; text-align: center; }
   .display-title, .display-artist { max-width: 90vw; }
   .display-seek { width: min(520px, 90vw); }
