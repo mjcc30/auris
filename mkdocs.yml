@@ -71,6 +71,7 @@ plugins:
             Sources & import/export: Sources & import/export
             User stories: User stories
             Roadmap: Roadmap
+            Release notes 0.9.0: Notes de version 0.9.0
             Voluntary non-features: Non-features volontaires
             Developers: Développeurs
             REST API + WebSocket: API REST + WebSocket
@@ -117,6 +118,7 @@ nav:
       - Design principles: DESIGN_PRINCIPLES.md
       - User stories: USER_STORIES.md
       - Roadmap: ROADMAP.md
+      - Release notes 0.9.0: RELEASE-NOTES-0.9.0.md
       - Voluntary non-features: NON-FEATURES.md
       - ADR:
           - 0001 — Monorepo workspace: adr/0001-monorepo-workspace.md
