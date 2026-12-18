@@ -1,0 +1,18 @@
+{
+  "note": "USD per million tokens. null = not filled in yet: a null price gives a null cost, never an invented one. Subscription entries (Claude, Codex) cost nothing per token: to compare them, fill the *_per_m fields by hand with the public API price of the same model (an equivalent price, not what is paid) and say so in `estimate`; see README.md, Costs.",
+  "prices": {
+    "acp-mistral-vibe/mistral-5-0-flash": {"billing": "token", "input_per_m": 0.21, "output_per_m": 0.60, "cache_read_per_m": 0.025},
+    "acp-mistral-vibe/mistral-5-0-nano": {"billing": "token", "input_per_m": 0.105, "output_per_m": 0.30, "cache_read_per_m": null},
+    "acp-mistral-vibe/mistral-large-4": {"billing": "token", "input_per_m": null, "output_per_m": null, "cache_read_per_m": null},
+    "acp-mistral-vibe/mistral-large-4-0": {"billing": "token", "input_per_m": null, "output_per_m": null, "cache_read_per_m": null},
+    "acp-mistral-vibe/mistral-medium-3.5": {"billing": "token", "input_per_m": null, "output_per_m": null, "cache_read_per_m": null},
+    "acp-mistral-vibe/devstral-small": {"billing": "token", "input_per_m": null, "output_per_m": null, "cache_read_per_m": null},
+    "acp-mistral-vibe/zai-glm-5-3": {"billing": "token", "input_per_m": null, "output_per_m": null, "cache_read_per_m": null},
+    "acp-mistral-vibe/zai-glm-5-3-flash": {"billing": "token", "input_per_m": null, "output_per_m": null, "cache_read_per_m": null},
+    "acp-mistral-vibe/deepseek-v4-1-flash-1017": {"billing": "token", "input_per_m": null, "output_per_m": null, "cache_read_per_m": null},
+    "claude/haiku": {"billing": "subscription", "input_per_m": null, "output_per_m": null, "cache_read_per_m": null, "estimate": "equivalent API price to fill in"},
+    "claude/sonnet": {"billing": "subscription", "input_per_m": null, "output_per_m": null, "cache_read_per_m": null, "estimate": "equivalent API price to fill in"},
+    "claude/opus": {"billing": "subscription", "input_per_m": null, "output_per_m": null, "cache_read_per_m": null, "estimate": "equivalent API price to fill in"},
+    "codex/gpt-5.6-luna": {"billing": "subscription", "input_per_m": null, "output_per_m": null, "cache_read_per_m": null, "estimate": "equivalent API price to fill in"}
+  }
+}

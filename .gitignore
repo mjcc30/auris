@@ -42,3 +42,6 @@ __pycache__/
 # sortie mkdocs locale
 site/
 tmp/
+
+# agent benchmark results (tools/bench)
+tools/bench/results/
