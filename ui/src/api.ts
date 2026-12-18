@@ -1323,6 +1323,9 @@ export const api = {
   authLogout: () => req<{ ok: boolean }>("/api/auth/logout", post({})),
   state: () => req<PlayerState>("/api/state"),
   play: (uri: string, title?: string) => req<PlayerState>("/api/player/play", post({ uri, ...(title ? { title } : {}) })),
+  /** #582: reads a Spotify link into queue tracks (library copy or spotify:track:<id>). */
+  spotifyResolve: (url: string) =>
+    req<{ kind: "track" | "album" | "playlist" | "artist"; name: string; tracks: Track[] }>("/api/spotify/resolve", post({ url: url.trim() })),
   playTrack: (trackId: string) => req<PlayerState>("/api/player/play", post({ track_id: trackId })),
   playQueue: (tracks: Track[], index = 0) =>
     req<PlayerState>("/api/player/play", post({ queue: tracks, index })),

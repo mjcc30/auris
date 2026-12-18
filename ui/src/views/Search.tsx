@@ -9,6 +9,7 @@ import { archiveItemId, sourceBadge, sourceIdFromUri } from "../sources";
 import { CATS, CAT_LABEL, catTotal, effectiveCat, filterFormat, groupEntriesBySource, sortBy, toTriple, totalOf, trackFormats, type SearchCat, type SortKey } from "../searchSort";
 import { saveSearch, takeSearch } from "../searchResume";
 import { cl } from "../text";
+import { isSpotifyLink, spotifyTitle } from "../spotifyLink";
 import type { LibProps } from "./types";
 import { useEffect, useRef, useState } from "react";
 
@@ -40,6 +41,7 @@ export function SearchView({ sources, q0, nonce, playTrack, playAll, playUri, ac
   const [sort, setSort] = useState<SortKey>(restored?.sort ?? "pertinence");
   const [fmt, setFmt] = useState(restored?.fmt ?? "all");
   const [results, setResults] = useState<SearchResults | null>(restored?.results ?? null);
+  const [spotify, setSpotify] = useState<Awaited<ReturnType<typeof api.spotifyResolve>> | null>(null);
   const [loading, setLoading] = useState(false);
   const [expanded, setExpanded] = useState<Record<string, boolean>>(restored?.expanded ?? {});
   const skipMountSearch = useRef(!!restored);
@@ -52,8 +54,17 @@ export function SearchView({ sources, q0, nonce, playTrack, playAll, playUri, ac
   };
 
   const run = (query: string, source: string) => {
+    setSpotify(null);
     if (!query.trim()) { setResults(null); return; }
     setLoading(true);
+    if (isSpotifyLink(query)) {
+      setResults(null);
+      api.spotifyResolve(query)
+        .then(setSpotify)
+        .catch((e) => say(e instanceof Error ? e.message : String(e)))
+        .finally(() => setLoading(false));
+      return;
+    }
     setCat("all");
     setFmt("all");
     api.search(query.trim(), source || undefined)
@@ -164,6 +175,14 @@ export function SearchView({ sources, q0, nonce, playTrack, playAll, playUri, ac
         </div>
       )}
       {loading && <div className="empty">{t("Recherche…")}</div>}
+      {!loading && spotify && (
+        <div>
+          <h2>{spotifyTitle(spotify.kind, spotify.name)}</h2>
+          {spotify.tracks.length === 0
+            ? <EmptyState icon="search" title={t("Aucun résultat pour « {q} »", { q: q.trim() })} desc={t("Essayez un autre mot-clé, un artiste ou une autre source.")} />
+            : <TrackTable tracks={spotify.tracks} playTrack={(tr) => playAll([tr])} playAll={playAll} favs={favs} onToggleFav={onToggleFav} sources={sources} />}
+        </div>
+      )}
       {!loading && results && total === 0 && <EmptyState icon="search" title={t("Aucun résultat pour « {q} »", { q: q.trim() })} desc={t("Essayez un autre mot-clé, un artiste ou une autre source.")} />}
       {!loading && results && total > 0 && (
         <div>
