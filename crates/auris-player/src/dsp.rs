@@ -76,13 +76,13 @@ mod tests {
             .collect()
     }
 
-    /// Frozen reference of the chain as it was before the extraction.
-    /// `order` = source channel processed for each produced sample of a frame.
-    fn reference(src: &[f32], channels: usize, order: &[usize], k: bool, e: bool) -> Vec<u32> {
+    /// Reference of the chain since #814: karaoke + EQ run once per SOURCE
+    /// channel and per frame, as "Play here" and the CamillaDSP pipe do.
+    fn reference(src: &[f32], channels: usize, k: bool, e: bool) -> Vec<u32> {
         let mut chain = EqChain::new(&eq_bands(), RATE, channels);
         let mut out = Vec::new();
         for frame in src.chunks(channels) {
-            for &c in order {
+            for c in 0..channels {
                 let mut s = frame[c];
                 if k && channels >= 2 && c < 2 {
                     let (l, r) = reduce_vocals(frame[0], frame[1], 70);
@@ -92,6 +92,18 @@ mod tests {
                     s = chain.process_sample(c, s);
                 }
                 out.push((s * GAIN).to_bits());
+            }
+        }
+        out
+    }
+
+    /// Maps per-source-channel reference samples to a DAC output layout:
+    /// output channel `oc` carries source channel `oc.min(channels - 1)`.
+    fn dac_layout(reference: &[u32], channels: usize, out_channels: usize) -> Vec<u32> {
+        let mut out = Vec::with_capacity(reference.len() / channels * out_channels);
+        for frame in reference.chunks(channels) {
+            for oc in 0..out_channels {
+                out.push(frame[oc.min(channels - 1)]);
             }
         }
         out
@@ -213,8 +225,7 @@ mod tests {
                 for e in [false, true] {
                     let src = source(channels);
                     let case = format!("channels={channels} karaoke={k} eq={e}");
-                    let order: Vec<usize> = (0..channels).collect();
-                    let expected = reference(&src, channels, &order, k, e);
+                    let expected = reference(&src, channels, k, e);
                     assert_eq!(
                         bits(&render_browser(channels, k, e)),
                         expected,
@@ -222,12 +233,12 @@ mod tests {
                     );
                     assert_eq!(bits(&render_pipe(channels, k, e)), expected, "pipe {case}");
                     for out_channels in [1, 2, 6] {
-                        // The DAC path runs the chain once per OUTPUT channel.
-                        let order: Vec<usize> =
-                            (0..out_channels).map(|o| o.min(channels - 1)).collect();
+                        // #814: the DAC path runs the chain once per SOURCE
+                        // channel, then copies each filtered sample to the
+                        // output channels that map to it.
                         assert_eq!(
                             bits(&render_dac(channels, out_channels, k, e)),
-                            reference(&src, channels, &order, k, e),
+                            dac_layout(&expected, channels, out_channels),
                             "dac out={out_channels} {case}"
                         );
                     }
@@ -236,25 +247,21 @@ mod tests {
         }
     }
 
-    /// The copies are NOT equivalent: with a mono source on a stereo DAC the EQ
-    /// state advances twice per frame, so the DAC differs from "Play here".
+    /// #814: with a mono source on a stereo DAC the EQ state must advance once
+    /// per source frame, so both output channels carry exactly the "Play here"
+    /// samples. Before the fix the chain ran once per OUTPUT channel: the
+    /// state advanced twice per frame and L != R (measured on an isolated
+    /// release instance: max |L - R| = 0.0049 with +12 dB @ 1 kHz on a mono
+    /// 1 kHz tone, the capture matching the per-output-channel model
+    /// bit-exactly).
     #[test]
-    fn mono_on_stereo_dac_differs_from_play_here_with_eq() {
+    fn mono_on_stereo_dac_matches_play_here_with_eq_814() {
         let dac = render_dac(1, 2, false, true);
         let browser = render_browser(1, false, true);
         let left: Vec<f32> = dac.iter().step_by(2).copied().collect();
         let right: Vec<f32> = dac.iter().skip(1).step_by(2).copied().collect();
-        let max_diff = |a: &[f32], b: &[f32]| {
-            a.iter()
-                .zip(b)
-                .fold(0.0f32, |m, (x, y)| m.max((x - y).abs()))
-        };
-        println!(
-            "mono/stereo EQ: max |dac L - browser| = {}, max |dac L - dac R| = {}",
-            max_diff(&left, &browser),
-            max_diff(&left, &right)
-        );
-        assert_ne!(bits(&left), bits(&browser));
-        assert_ne!(bits(&left), bits(&right));
+        assert_eq!(bits(&left), bits(&browser), "dac L != play here");
+        assert_eq!(bits(&right), bits(&browser), "dac R != play here");
+        assert_eq!(bits(&left), bits(&right), "dac L != dac R");
     }
 }

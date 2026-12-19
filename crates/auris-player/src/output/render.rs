@@ -249,15 +249,30 @@ pub(crate) fn render_samples<T: WriteOut>(
                 let frames = v.len() / src_ch;
                 while *off / src_ch < frames && i < data.len() {
                     let f = *off / src_ch;
-                    for oc in 0..out_channels {
+                    // #814: karaoke + EQ run once per SOURCE channel (as on
+                    // "Play here" and the CamillaDSP pipe), not once per output
+                    // channel — the filter state must advance once per source
+                    // frame. Each filtered sample is then copied to every
+                    // output channel that maps to its source channel
+                    // (oc -> oc.min(src_ch - 1), non-decreasing, so the writes
+                    // stay in interleaved order).
+                    let mut oc = 0usize;
+                    for ic in 0..src_ch {
+                        // Karaoke + EQ before the volume gain
+                        let s = dsp_sample(v, f, src_ch, ic, karaoke_cfg, eq_proc);
+                        let last = if ic + 1 == src_ch {
+                            out_channels
+                        } else {
+                            (ic + 1).min(out_channels)
+                        };
+                        while oc < last && i < data.len() {
+                            data[i] = T::from_f32(state.declick.sound(oc, s * gain), 1.0);
+                            i += 1;
+                            oc += 1;
+                        }
                         if i >= data.len() {
                             break;
                         }
-                        let ic = oc.min(src_ch - 1);
-                        // Karaoke + EQ before the volume gain
-                        let s = dsp_sample(v, f, src_ch, ic, karaoke_cfg, eq_proc);
-                        data[i] = T::from_f32(state.declick.sound(oc, s * gain), 1.0);
-                        i += 1;
                     }
                     state.declick.sound_frame_done();
                     *off += src_ch;
