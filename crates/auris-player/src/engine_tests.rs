@@ -1,6 +1,161 @@
 //! Engine worker tests (ready gate, preroll, ring push).
 
 use super::*;
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64};
+use std::sync::{Arc, Mutex, RwLock, mpsc};
+use std::time::Instant;
+
+use auris_core::{
+    CamillaSettings, CamillaStatus, PlayStatus, PlaybackSettings, PlayerState, Track,
+};
+use auris_sources::SourcesManager;
+use tokio::sync::broadcast;
+
+use crate::device_watch::DeviceWatch;
+use crate::eq::EqConfig;
+use crate::karaoke::KaraokeCfg;
+use crate::mixer::spawn_mixer;
+use crate::stall::StallWatchdog;
+
+/// Builds a minimal `Engine` for testing the preload guard (#796).
+/// The returned engine has: gapless on, status Playing, a 2-track queue
+/// (index 0 current), a mixer whose `frames_pushed` is past the preload
+/// threshold, and a non-DoP `cur_spec`.
+fn preload_test_engine(next_uri: &str) -> Engine {
+    let (_cmd_tx, cmd_rx) = mpsc::channel();
+    let (events, _) = broadcast::channel::<WsEvent>(4);
+    let (browser_tx, _) = broadcast::channel::<BrowserFrame>(4);
+    let state = Arc::new(RwLock::new(PlayerState::default()));
+    let generation = Arc::new(AtomicU64::new(0));
+    let frames_out = Arc::new(AtomicU64::new(0));
+    let cur_rate = Arc::new(AtomicU64::new(44_100));
+    // Queue: index 0 = current, index 1 = next (the URI under test).
+    {
+        let mut st = lock::write(&state);
+        st.status = PlayStatus::Playing;
+        st.duration_secs = 10.0;
+        st.queue = vec![
+            Track::new("src://local/current.wav".into(), "current".into()),
+            Track::new(next_uri.into(), "next".into()),
+        ];
+        st.queue_index = Some(0);
+    }
+    // Mixer past the preload threshold: duration 10 s, gapless (xf=0),
+    // threshold = total - rate = 10*44100 - 44100 = 396900 frames.
+    let (mixer, _cons) = spawn_mixer(generation.clone(), 8, frames_out.clone());
+    mixer.frames_pushed.store(500_000, Ordering::SeqCst);
+    Engine {
+        sources: Arc::new(SourcesManager::new(vec![]).unwrap()),
+        cmd_rx,
+        state,
+        events,
+        volume: Arc::new(AtomicU8::new(50)),
+        max_volume: Arc::new(AtomicU8::new(100)),
+        curve: Arc::new(AtomicU8::new(0)),
+        vol_mode: Arc::new(AtomicU8::new(0)),
+        muted: Arc::new(AtomicBool::new(false)),
+        frames_out,
+        generation,
+        cur_rate,
+        output: None,
+        device_name: None,
+        exclusive_recover_at: None,
+        stall: StallWatchdog::new(Instant::now()),
+        out_mode: Arc::new(AtomicU8::new(0)),
+        exclusive: Arc::new(AtomicBool::new(false)),
+        browser_tx,
+        browser_spec: Arc::new(RwLock::new(None)),
+        eq: Arc::new(RwLock::new(EqConfig::default())),
+        karaoke: Arc::new(RwLock::new(KaraokeCfg::default())),
+        worker: None,
+        mixer: Some(mixer),
+        pending_eot: false,
+        pending_next: None,
+        cur_spec: Some(OutputSpec {
+            rate: 44_100,
+            channels: 2,
+            bits: 16,
+            is_dsd_dop: false,
+        }),
+        pending_uri: None,
+        seek_after_ready: None,
+        crossfade_ms: Arc::new(AtomicU64::new(0)),
+        automix_on: Arc::new(AtomicBool::new(false)),
+        automix_max_ms: Arc::new(AtomicU64::new(8_000)),
+        bpm: Arc::new(Mutex::new(HashMap::new())),
+        error_streak: Vec::new(),
+        preload_dropped_uri: None,
+        gapless: Arc::new(AtomicBool::new(true)),
+        loudness_lookup: Arc::new(RwLock::new(None)),
+        camilla: CamillaSettings::default(),
+        camilla_status: Arc::new(RwLock::new(CamillaStatus::default())),
+        dsp_external: Arc::new(AtomicBool::new(false)),
+        home_device: None,
+        device_watch: DeviceWatch::default(),
+        dac_shared: Arc::new(AtomicBool::new(false)),
+        home_is_back: false,
+        playback: PlaybackSettings::default(),
+        dsd_pcm_fallback: false,
+        rng: XorShift(0x853c49e6748fea9b),
+    }
+}
+
+#[test]
+fn preload_dropped_uri_blocks_retry_796() {
+    let uri = "src://nas/album/track.dsf";
+    let mut engine = preload_test_engine(uri);
+    // Simulate: the preload of `uri` was dropped (incompatible format).
+    engine.preload_dropped_uri = Some(uri.to_string());
+    // maybe_preload must not spawn a new worker for the same URI.
+    engine.maybe_preload();
+    assert!(
+        engine.pending_next.is_none(),
+        "preload must not be retried for a dropped URI (#796)"
+    );
+    // A different URI must still be preloaded.
+    engine.preload_dropped_uri = Some("src://nas/other.dsf".to_string());
+    engine.maybe_preload();
+    assert!(
+        engine.pending_next.is_some(),
+        "a different URI must still be preloaded"
+    );
+    if let Some(p) = engine.pending_next.take() {
+        p.worker.stop();
+    }
+    if let Some(m) = engine.mixer.take() {
+        m.stop();
+    }
+}
+
+#[test]
+fn start_track_clears_preload_dropped_uri_796() {
+    let uri = "src://nas/album/track.dsf";
+    let mut engine = preload_test_engine(uri);
+    engine.preload_dropped_uri = Some(uri.to_string());
+    engine.start_track("src://local/current.wav".into(), None);
+    assert!(
+        engine.preload_dropped_uri.is_none(),
+        "start_track must clear the dropped-URI guard (#796)"
+    );
+    if let Some(m) = engine.mixer.take() {
+        m.stop();
+    }
+    if let Some(w) = engine.worker.take() {
+        w.stop();
+    }
+}
+
+#[test]
+fn stop_playback_clears_preload_dropped_uri_796() {
+    let uri = "src://nas/album/track.dsf";
+    let mut engine = preload_test_engine(uri);
+    engine.preload_dropped_uri = Some(uri.to_string());
+    engine.stop_playback();
+    assert!(
+        engine.preload_dropped_uri.is_none(),
+        "stop_playback must clear the dropped-URI guard (#796)"
+    );
+}
 
 #[test]
 fn ready_waits_until_archive_preroll_or_track_end() {
