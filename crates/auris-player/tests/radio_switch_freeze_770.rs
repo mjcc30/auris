@@ -13,8 +13,8 @@
 //! - `radio_switch_during_playback_770`: the issue's scenario, switch
 //!   mid-playback;
 //! - `radio_switch_during_open_770`: switch while the DSD128 worker is still
-//!   inside its network open (the acceptance criterion's "bascule
-//!   immédiate") — the worker checks no command there, so `join()` blocks
+//!   inside its network open (the acceptance criterion's "immediate
+//!   switch") — the worker checks no command there, so `join()` blocks
 //!   for the whole remaining open before the fix.
 //!
 //! Note: `t_sound_s` depends on the radio endpoint actually delivering
@@ -84,7 +84,7 @@ fn switch_scenario(label: &str, switch_when_playing: bool) {
             "the DSD128 archive.org track never reached playing past 3 s"
         );
     } else {
-        // "Bascule immédiate": switch while the worker is still inside its
+        // "Immediate switch": switch while the worker is still inside its
         // network open (metadata, redirect, tail probe — no command check).
         std::thread::sleep(Duration::from_millis(500));
     }

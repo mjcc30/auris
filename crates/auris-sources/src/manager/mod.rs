@@ -58,7 +58,7 @@ pub struct SourcesManager {
 
 /// #737: at most one Spotify Connect source — the hub starts the first
 /// enabled one, so a second source would run with the wrong configuration
-/// (its Démarrer button included). The source being replaced (same id) is
+/// (its Start button included). The source being replaced (same id) is
 /// excluded so `update` can re-add it.
 fn check_spotify_unique(sources: &[Source], new: &Source) -> Result<()> {
     if matches!(&new.kind, SourceKind::Spotify { .. })
