@@ -252,8 +252,9 @@ fn dop_seek_dff_reste_aligne_sur_les_canaux() {
         panic!("attendu I24Dop")
     };
     assert_eq!(v[0] & 0xFFFF, 0x1010);
-    let b0 = ((frame * 2) / 2) as u8 ^ 0x55;
-    let b1 = ((frame * 2 + 1) / 2) as u8 ^ 0x55;
+    // right bytes 2f and 2f+1 both hold (f ^ 0x55) since the value is i / 2
+    let b0 = frame as u8 ^ 0x55;
+    let b1 = b0;
     assert_eq!(v[1] & 0xFFFF, ((b0 as i32) << 8) | b1 as i32);
 }
 
