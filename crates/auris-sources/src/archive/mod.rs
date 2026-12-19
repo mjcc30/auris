@@ -17,6 +17,7 @@ use serde_json::Value;
 
 use crate::{SeekRead, SourceBackend, http::HttpSource, make_uri};
 
+mod filters;
 mod meta;
 mod search;
 use meta::{ItemInfo, file_meta};
@@ -89,16 +90,48 @@ fn dir(src_id: &str, rel: &str, name: &str) -> BrowseEntry {
     }
 }
 
+/// `year` is a string or a number in `advancedsearch.php` docs.
+fn year_of(doc: &Value) -> Option<String> {
+    let y = doc.get("year")?;
+    y.as_str()
+        .map(str::to_string)
+        .or_else(|| y.as_u64().map(|n| n.to_string()))
+        .filter(|s| !s.is_empty())
+}
+
+/// First specific collection (`collection` is a string or a list; the
+/// catch-all ones say nothing about the item).
+fn collection_of(doc: &Value) -> Option<String> {
+    const GENERIC: [&str; 2] = ["audio", "opensource_audio"];
+    let c = doc.get("collection")?;
+    let list: Vec<&str> = match c {
+        Value::String(s) => vec![s.as_str()],
+        Value::Array(a) => a.iter().filter_map(Value::as_str).collect(),
+        _ => vec![],
+    };
+    list.into_iter()
+        .find(|s| !GENERIC.contains(s))
+        .map(str::to_string)
+}
+
 /// An archive.org item = a folder (`item/<identifier>`).
 fn item_dir(src_id: &str, doc: &Value) -> Option<BrowseEntry> {
     let id = get_str(doc, "identifier")?;
     let title = get_str(doc, "title").unwrap_or("Item sans titre");
     let creator = get_str(doc, "creator").unwrap_or("");
-    let name = if creator.is_empty() {
+    let mut name = if creator.is_empty() {
         title.to_string()
     } else {
         format!("{title} — {creator}")
     };
+    // #755: year and collection, when the search returned them.
+    let tags: Vec<String> = [year_of(doc), collection_of(doc)]
+        .into_iter()
+        .flatten()
+        .collect();
+    if !tags.is_empty() {
+        name = format!("{name} ({})", tags.join(" · "));
+    }
     Some(dir(src_id, &format!("item/{id}"), &name))
 }
 
@@ -296,7 +329,7 @@ fn list_sync(src_id: &str, rel_path: &str) -> Result<Vec<BrowseEntry>> {
                 return item_files(src_id, &id, fmt.as_deref());
             }
             if let Some(q) = other.strip_prefix("search/") {
-                return search_sync(src_id, &crate::percent_decode(q));
+                return search_sync(src_id, &crate::percent_decode(q), &[]);
             }
             Err(AurisError::other(format!(
                 "chemin archive inconnu: {rel_path}"
@@ -397,9 +430,18 @@ impl SourceBackend for ArchiveSource {
     }
 
     async fn search(&self, query: &str) -> Result<Vec<BrowseEntry>> {
+        self.search_filtered(query, &[]).await
+    }
+
+    async fn search_filtered(
+        &self,
+        query: &str,
+        filters: &[(String, String)],
+    ) -> Result<Vec<BrowseEntry>> {
         let src_id = self.source.id.clone();
         let q = query.to_string();
-        tokio::task::spawn_blocking(move || search_sync(&src_id, &q))
+        let filters = filters.to_vec();
+        tokio::task::spawn_blocking(move || search_sync(&src_id, &q, &filters))
             .await
             .map_err(|e| AurisError::other(format!("archive search (join): {e}")))?
     }

@@ -1,5 +1,7 @@
 import { Icon } from "../Icon";
+import { NO_ARCHIVE_FILTERS, archiveFiltersActive, archiveParams, type ArchiveFilters } from "../archiveFilters";
 import { api, type BrowseEntry, type SearchResults, type Source, type Track } from "../api";
+import { ArchiveFiltersModal } from "../components/ArchiveFiltersModal";
 import { EmptyState } from "../components/EmptyState";
 import { FavHeart } from "../components/FavHeart";
 import { SmartImg } from "../components/SmartImg";
@@ -40,6 +42,8 @@ export function SearchView({ sources, q0, nonce, playTrack, playAll, playUri, ac
   const [cat, setCat] = useState<SearchCat>(restored?.cat ?? "all");
   const [sort, setSort] = useState<SortKey>(restored?.sort ?? "pertinence");
   const [fmt, setFmt] = useState(restored?.fmt ?? "all");
+  const [ia, setIa] = useState<ArchiveFilters>(restored?.ia ?? NO_ARCHIVE_FILTERS);
+  const [iaOpen, setIaOpen] = useState(false);
   const [results, setResults] = useState<SearchResults | null>(restored?.results ?? null);
   const [spotify, setSpotify] = useState<Awaited<ReturnType<typeof api.spotifyResolve>> | null>(null);
   const [loading, setLoading] = useState(false);
@@ -49,11 +53,13 @@ export function SearchView({ sources, q0, nonce, playTrack, playAll, playUri, ac
     if (restored) document.querySelector(".content")?.scrollTo(0, restored.scrollTop);
   }, [restored]);
   const openItem = (uri: string) => {
-    saveSearch({ q, src, cat, sort, fmt, results, expanded, scrollTop: document.querySelector(".content")?.scrollTop ?? 0 });
+    saveSearch({ q, src, cat, sort, fmt, ia, results, expanded, scrollTop: document.querySelector(".content")?.scrollTop ?? 0 });
     openSource(uri);
   };
 
-  const run = (query: string, source: string) => {
+  // #755: advanced filters, offered when the search targets archive.org.
+  const archiveSearch = sources.find((s) => s.id === src)?.kind === "archive";
+  const run = (query: string, source: string, filters: ArchiveFilters = ia) => {
     setSpotify(null);
     if (!query.trim()) { setResults(null); return; }
     setLoading(true);
@@ -67,7 +73,7 @@ export function SearchView({ sources, q0, nonce, playTrack, playAll, playUri, ac
     }
     setCat("all");
     setFmt("all");
-    api.search(query.trim(), source || undefined)
+    api.search(query.trim(), source || undefined, sources.find((s) => s.id === source)?.kind === "archive" ? archiveParams(filters) : {})
       .then(setResults)
       .catch((e) => say(e instanceof Error ? e.message : String(e)))
       .finally(() => setLoading(false));
@@ -174,6 +180,14 @@ export function SearchView({ sources, q0, nonce, playTrack, playAll, playUri, ac
           ))}
         </div>
       )}
+      {archiveSearch && (
+        <div className="search-filters">
+          <button className={`btn ghost sm ${archiveFiltersActive(ia) ? "active" : ""}`} onClick={() => setIaOpen(true)}>
+            <Icon name="sliders" size={14} /> {t("Filtres archive.org")}{archiveFiltersActive(ia) ? " •" : ""}
+          </button>
+        </div>
+      )}
+      {iaOpen && <ArchiveFiltersModal initial={ia} onClose={() => setIaOpen(false)} onApply={(f) => { setIa(f); setIaOpen(false); run(q, src, f); }} />}
       {loading && <div className="empty">{t("Recherche…")}</div>}
       {!loading && spotify && (
         <div>
