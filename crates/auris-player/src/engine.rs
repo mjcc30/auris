@@ -680,10 +680,12 @@ struct Engine {
     /// `next_index()` can return the same index again and the UI would stay
     /// stuck on "playing" at 0:00 (#550).
     error_streak: Vec<String>,
-    /// URI of the next track whose preload was dropped (incompatible format
-    /// or decode error): `maybe_preload` must not retry it every engine tick
-    /// (~200 ms) for the same current track (#796). Cleared when the current
-    /// track changes.
+    /// URI of the next track whose preload was dropped for a persistent
+    /// reason (incompatible format or decode error): `maybe_preload` must
+    /// not retry it every engine tick (~200 ms) for the same current track
+    /// (#796). A drop due to a transient reason (pause) sets no guard, so
+    /// the preload is retried after resume. Cleared when the current track
+    /// changes.
     preload_dropped_uri: Option<String>,
     /// Preloading of the next track (gapless).
     gapless: Arc<AtomicBool>,
@@ -1741,20 +1743,31 @@ impl Engine {
                 } else {
                     self.crossfade_ms.load(Ordering::SeqCst)
                 };
-                let compat = cur
+                let format_compat = cur
                     .map(|c| {
                         c.rate == spec.rate
                             && c.channels == spec.channels
                             && !c.is_dsd_dop
                             && !spec.is_dsd_dop
                     })
-                    .unwrap_or(false)
-                    && lock::read(&self.state).status == PlayStatus::Playing;
-                if !compat || (xf_ms == 0 && !self.gapless.load(Ordering::SeqCst)) {
-                    // no crossfade possible: B is dropped, the transition
-                    // will happen at A's EndOfTrack as before. Remember the
-                    // URI so maybe_preload doesn't retry it every tick (#796).
+                    .unwrap_or(false);
+                if !format_compat {
+                    // Real format incompatibility: a retry would fail the
+                    // same way every tick (~200 ms). Remember the URI so
+                    // maybe_preload doesn't loop (#796).
                     self.preload_dropped_uri = Some(p.uri.clone());
+                    p.worker.stop();
+                    return;
+                }
+                if lock::read(&self.state).status != PlayStatus::Playing
+                    || (xf_ms == 0 && !self.gapless.load(Ordering::SeqCst))
+                {
+                    // Dropped for a transient reason (pause, or no
+                    // crossfade/gapless configured): NO guard, so
+                    // maybe_preload can retry after resume and the gapless
+                    // transition is preserved (#796). While paused,
+                    // maybe_preload returns early on the status check, so
+                    // this cannot loop.
                     p.worker.stop();
                     return;
                 }
@@ -1801,6 +1814,9 @@ impl Engine {
                 } else if let Some(p) = self.pending_next.take() {
                     // Preload failed before Ready: remember the URI so
                     // maybe_preload doesn't retry it every tick (#796).
+                    // Assumed trade-off: a transient error (e.g. NAS timeout)
+                    // is not retried until the track changes; retrying
+                    // blindly was the 200 ms loop of #796.
                     self.preload_dropped_uri = Some(p.uri.clone());
                     p.worker.stop();
                 }
