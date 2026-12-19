@@ -1,5 +1,12 @@
 # HANDOFF.md — recovery after session loss
 
+## 2026-12-19 (v64) — PR #827 débloquée : conflits résolus (Mistral Vibe)
+
+- Conflits de #827 (`fix/player/dop-silence`) résolus par un merge d'`origin/main` (commit 49442614, poussé). Cause : le seul commit de main absent de la branche est le squash de #818 (57b152a7), dont le contenu est **identique** à ce que la branche contient déjà (commits originaux de `fix/player/zd3-clicks-815`, `git diff` vide sur `crates/`) — les deux côtés avaient modifié les mêmes lignes depuis la base de merge (12b906f8).
+- Résolution : côté branche conservé sur les 6 fichiers en conflit (`output/render.rs`, `output/cpal_stream.rs`, `output/mod.rs`, `output/declick_tests.rs`, `wasapi_exclusive/worker.rs`, `HANDOFF.md`). La branche est un sur-ensemble de main : #818 (identique au squash) + #821 (`dac-open-race`, pas encore mergée) + silence DoP (#826). L'arbre du merge est **byte-identique** à f4a453c9 (CI verte) : le commit n'apporte que l'ascendance main, aucun contenu nouveau. PR redevenue MERGEABLE, CI relancée sur le nouveau head, commentaire explicatif posté sur la PR.
+- Reste : #821 à merger avant #827 ; écoute DSD sur le vrai ZD3 à faire par mjcc30.
+- Piège : le worktree `D:/projects/auris/wt-dac-open-race` (session Claude Code) est resté sur f4a453c9, en retard d'un commit — tirer avant d'y pousser. Worktree de résolution `D:/projects/auris/wt-827` supprimé après usage.
+
 ## 2026-12-19 (v63) — ZD3 : retour du DAC et craquements (#815)
 
 - **DAC éteint puis rallumé** (branche `fix/player/dac-hotplug`) : le journal noyau du Pi montre que le ZD3 n'était pas sur le bus USB ; aucun rafraîchissement ne pouvait le lister. Défaut d'Auris corrigé : après un repli sur la sortie par défaut, le moteur y restait. `device_watch.rs` surveille le DAC choisi toutes les 2 s et le rouvre à son retour.
