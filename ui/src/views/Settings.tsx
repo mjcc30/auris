@@ -4,7 +4,7 @@ import { api, type DopStatus, type Packs, type Settings, type SystemInfo } from 
 import { t } from "../i18n";
 import { useAppearancePacksSections } from "./settings/AppearancePacksSections";
 import { BluetoothCard } from "./settings/BluetoothCard";
-import { CamillaCard, DopWindowsCard, RipCdCard, SpotifyCard } from "./settings/DeviceCards";
+import { CamillaCard, DopWindowsCard, RipCdCard } from "./settings/DeviceCards";
 import { ActiveSharesCard, useIntegrationsNetworkSections } from "./settings/IntegrationsNetworkSections";
 import { usePlaybackEqualizerSections } from "./settings/PlaybackEqualizerSections";
 import { useSystemSection } from "./settings/SystemSection";
@@ -82,7 +82,10 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, sy
       )}
       {show("Spotify Connect", "Écouter Spotify sur Auris depuis l'app Spotify (librespot)") && (
         <SetGroup icon="spotify" title={`${t("Spotify Connect")} — librespot`} open={qn !== "" || openSec === "spotify"} onToggle={() => setOpenSec(openSec === "spotify" ? null : "spotify")}>
-          <SpotifyCard settings={settings} updateSettings={updateSettings} say={say} />
+          <section className="set-card">
+            <p className="muted">{t("Spotify Connect se configure désormais dans Sources, comme Qobuz, Tidal ou YouTube (#737).")}</p>
+            <p><a href="#/sources" className="btn">{t("Ouvrir Sources")}</a></p>
+          </section>
         </SetGroup>
       )}
       {show("Bluetooth", "Sortir le son vers un casque / une enceinte Bluetooth (A2DP)") && (

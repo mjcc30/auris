@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Source } from "./api";
-import { allSourcesEntries, albumFolderUri, autoListView, editorialRails, groupRootEntries, hasRemoteCovers, isScannableKind, keepEditedFields, kindBlurb, kindIconName, kindLabel, sourceBadge, sourceCardSub, sourceIdFromUri, archiveItemId, isArchiveItemUri} from "./sources";
+import { allSourcesEntries, albumFolderUri, autoListView, editorialRails, groupRootEntries, hasRemoteCovers, isScannableKind, keepEditedFields, kindBlurb, kindIconName, kindLabel, sourceBadge, sourceCardSub, sourceIdFromUri, archiveItemId, isArchiveItemUri, STREAMING_KINDS} from "./sources";
 
 describe("kindIconName", () => {
   it("mappe les kinds connus vers une icône distincte (#767)", () => {
@@ -246,5 +246,39 @@ describe("keepEditedFields (#739)", () => {
   it("rien à garder pour un ajout ou un changement de type", () => {
     expect(keepEditedFields(null, "tidal")).toEqual({});
     expect(keepEditedFields(tidal, "qobuz")).toEqual({});
+  });
+});
+
+describe("spotify (#737 — Spotify Connect dans Sources)", () => {
+  const spotify = { id: "sp", name: "Spotify Connect", enabled: true, kind: "spotify" } as unknown as Source;
+
+  it("icône, libellé et description du kind spotify", () => {
+    expect(kindIconName("spotify")).toBe("spotify");
+    expect(kindLabel("spotify")).toBe("Spotify Connect");
+    expect(kindBlurb("spotify")).toBe("Auris apparaît comme enceinte dans l'app Spotify");
+  });
+
+  it("kind streaming, non scannable (pas de fichiers à indexer)", () => {
+    expect(STREAMING_KINDS.has("spotify")).toBe(true);
+    expect(isScannableKind("spotify")).toBe(false);
+    expect(hasRemoteCovers("spotify")).toBe(false);
+    expect(autoListView("spotify")).toBe(false);
+  });
+
+  it("sourceCardSub affiche la description quand le nom répète le libellé", () => {
+    expect(sourceCardSub({ name: "Spotify Connect", kind: "spotify" })).toBe(kindBlurb("spotify"));
+    expect(sourceCardSub({ name: "Salon", kind: "spotify" })).toBe("Spotify Connect");
+  });
+
+  it("groupRootEntries range une source spotify active côté « Streaming & radios »", () => {
+    const entries = allSourcesEntries([spotify], []);
+    expect(entries.map((e) => e.uri)).toEqual(["src://sp/"]);
+    const { music, streaming } = groupRootEntries(entries, [spotify], []);
+    expect(streaming.map((e) => e.uri)).toEqual(["src://sp/"]);
+    expect(music).toHaveLength(0);
+  });
+
+  it("sourceBadge résout le nom et l'icône d'une source spotify", () => {
+    expect(sourceBadge("sp", [spotify])).toEqual({ id: "sp", name: "Spotify Connect", icon: "spotify" });
   });
 });

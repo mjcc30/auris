@@ -171,3 +171,52 @@ fn stream_cache_is_disabled_without_a_data_dir() {
         (0, 0, 2 * 1024 * 1024 * 1024)
     );
 }
+
+fn spotify_source(id: &str) -> Source {
+    Source {
+        id: id.into(),
+        name: "Spotify Connect".into(),
+        kind: SourceKind::Spotify {
+            device_name: String::new(),
+            username: "user".into(),
+            password: String::new(),
+            credentials_path: String::new(),
+            bitrate: 320,
+            backend: String::new(),
+            alsa_device: "default".into(),
+            cache_dir: String::new(),
+        },
+        enabled: true,
+    }
+}
+
+#[test]
+fn seconde_source_spotify_refusee_737() {
+    let m = SourcesManager::new(vec![]).unwrap();
+    m.add(spotify_source("sp1")).unwrap();
+    // A second Spotify Connect source is refused, whatever its id: the hub
+    // starts the first enabled one, so two cards would share one configuration.
+    let err = m.add(spotify_source("sp2")).err().unwrap().to_string();
+    assert!(err.contains("Spotify Connect"), "unexpected error: {err}");
+    assert_eq!(m.list().len(), 1);
+    // Updating the existing source still works (remove + add).
+    let mut updated = spotify_source("sp1");
+    updated.name = "Salon".into();
+    m.update(updated).unwrap();
+    assert_eq!(m.list()[0].name, "Salon");
+    // A rejected edit does not drop the existing source: update validates
+    // the new definition before removing the old one (#737).
+    let mut invalid = spotify_source("sp1");
+    let SourceKind::Spotify { bitrate, .. } = &mut invalid.kind else {
+        unreachable!()
+    };
+    *bitrate = 128;
+    assert!(m.update(invalid).is_err());
+    assert_eq!(m.list().len(), 1, "rejected edit must keep the source");
+    assert_eq!(m.list()[0].name, "Salon");
+    // Other kinds are unaffected.
+    let mut radio = Source::new_radio("R", "http://x");
+    radio.id = "r1".into();
+    m.add(radio).unwrap();
+    assert_eq!(m.list().len(), 2);
+}

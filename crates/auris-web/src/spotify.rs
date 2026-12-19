@@ -27,6 +27,23 @@ use crate::{ApiResult, AppState};
 
 const LOG_TAIL: usize = 200;
 
+/// Finds the enabled Spotify Connect source and returns its librespot
+/// settings (#737). At most one Spotify source can exist (#737).
+fn find_spotify_settings(s: &AppState) -> Option<SpotifySettings> {
+    enabled_spotify_settings(&s.sources.list())
+}
+
+/// #737: librespot settings of the first enabled Spotify Connect source,
+/// `None` when there is none. Shared by the start handler and the boot
+/// autostart gate (#24): the gate must read the Sources, not
+/// `[settings.spotify]`, which the #737 migration resets.
+pub fn enabled_spotify_settings(sources: &[auris_core::Source]) -> Option<SpotifySettings> {
+    sources
+        .iter()
+        .find(|src| src.enabled && matches!(&src.kind, auris_core::SourceKind::Spotify { .. }))
+        .and_then(|src| src.spotify_settings())
+}
+
 /// State exposed to the UI (polling `GET /api/spotify/status`).
 #[derive(Debug, Clone, Serialize)]
 pub struct SpotStatus {
@@ -108,7 +125,7 @@ impl SpotHub {
         f(inner.status.as_mut().unwrap())
     }
 
-    /// Starts librespot with the `[settings.spotify]` settings.
+    /// Starts librespot with the Spotify source configuration (#737).
     pub async fn start(self: &Arc<Self>, s: &AppState) -> ApiResult<SpotStatus> {
         {
             let inner = self.inner.lock().unwrap();
@@ -118,12 +135,24 @@ impl SpotHub {
                 return Ok(st.clone());
             }
         }
-        let cfg = s.settings.read().unwrap().spotify.clone();
-        if !cfg.enabled {
-            return Err(err(
-                "Spotify Connect est désactivé (Réglages > Spotify Connect)",
-            ));
-        }
+        // #737: « no source » and « source disabled » are different situations
+        // (find_spotify_settings only returns enabled sources, so the old
+        // `if !cfg.enabled` branch was unreachable and mislabeled).
+        let cfg = match find_spotify_settings(s) {
+            Some(cfg) => cfg,
+            None => {
+                let disabled = s.sources.list().iter().any(|src| {
+                    !src.enabled && matches!(&src.kind, auris_core::SourceKind::Spotify { .. })
+                });
+                return Err(if disabled {
+                    err("Spotify Connect est désactivé (activez la source dans Sources)")
+                } else {
+                    err(
+                        "aucune source Spotify Connect configurée (Sources > Ajouter une source > Spotify)",
+                    )
+                });
+            }
+        };
         if cfg.username.trim().is_empty() && cfg.credentials_path.trim().is_empty() {
             return Err(err(
                 "renseignez un compte Spotify (identifiants ou credentials.json)",
@@ -479,6 +508,48 @@ mod tests {
             password: "secret".into(),
             ..Default::default()
         }
+    }
+
+    fn spotify_source(enabled: bool) -> auris_core::Source {
+        auris_core::Source {
+            id: "spotify".into(),
+            name: "Spotify Connect".into(),
+            kind: auris_core::SourceKind::Spotify {
+                device_name: String::new(),
+                username: "user".into(),
+                password: "secret".into(),
+                credentials_path: String::new(),
+                bitrate: 320,
+                backend: String::new(),
+                alsa_device: "default".into(),
+                cache_dir: String::new(),
+            },
+            enabled,
+        }
+    }
+
+    // #24/#737: the boot autostart gate reads the Sources (the #737 migration
+    // resets [settings.spotify]), so it must open exactly when an enabled
+    // Spotify source exists.
+    #[test]
+    fn gate_autostart_lit_les_sources_737() {
+        assert!(enabled_spotify_settings(&[]).is_none());
+        // A disabled Spotify source does not open the gate.
+        assert!(enabled_spotify_settings(&[spotify_source(false)]).is_none());
+        // An enabled one does, with its own configuration.
+        let st = enabled_spotify_settings(&[spotify_source(true)]).unwrap();
+        assert!(st.enabled);
+        assert_eq!(st.username, "user");
+        // An enabled non-Spotify source does not open the gate.
+        let radio = auris_core::Source {
+            id: "r".into(),
+            name: "Radio".into(),
+            kind: auris_core::SourceKind::Radio {
+                url: "http://x".into(),
+            },
+            enabled: true,
+        };
+        assert!(enabled_spotify_settings(&[radio]).is_none());
     }
 
     // #591: through `cmd /C`, `&` in a name or argument chains a second command.

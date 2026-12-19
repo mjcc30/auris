@@ -197,6 +197,7 @@ pub(crate) fn mask_source_secrets(mut src: Source) -> Source {
             mask_opt_secret(token);
             mask_opt_secret(session_id);
         }
+        SourceKind::Spotify { password, .. } => mask_secret(password),
         _ => {}
     }
     src
@@ -241,6 +242,13 @@ pub(crate) fn normalize_source_secrets_in(mut new: Source, old: Option<&Source>)
             };
             normalize_opt_secret(token, &old_token);
             normalize_opt_secret(session_id, &old_sid);
+        }
+        SourceKind::Spotify { password, .. } => {
+            let old_pw = match old {
+                Some(SourceKind::Spotify { password, .. }) => password.as_str(),
+                _ => "",
+            };
+            normalize_secret(password, old_pw);
         }
         _ => {}
     }

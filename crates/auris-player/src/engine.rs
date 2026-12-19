@@ -125,11 +125,36 @@ struct PendingReady {
     cons: Cons,
 }
 
+/// Max time `WorkerHandle::stop` waits for the worker to exit before
+/// detaching it (#770): a worker blocked in a long I/O read (network
+/// stream, slow disk) must not freeze the engine thread in `join()`
+/// indefinitely — no command would be processed and no error surfaced.
+const STOP_JOIN_TIMEOUT: Duration = Duration::from_millis(3000);
+
 impl WorkerHandle {
     fn stop(mut self) {
         let _ = self.cmd_tx.send(WorkerCmd::Stop);
         if let Some(j) = self.join.take() {
-            let _ = j.join();
+            let deadline = std::time::Instant::now() + STOP_JOIN_TIMEOUT;
+            loop {
+                if j.is_finished() {
+                    let _ = j.join();
+                    return;
+                }
+                if std::time::Instant::now() >= deadline {
+                    // Detach: dropping the `JoinHandle` lets the thread run
+                    // to completion. The worker sees `Stop` at its next
+                    // command check (top of the decode loop, `push_blocking`,
+                    // `wait_tempo_ratio`) and exits on its own; the engine
+                    // must not wait for a blocked I/O read (#770).
+                    tracing::warn!(
+                        "worker did not exit within {:?}: detached (blocked I/O?)",
+                        STOP_JOIN_TIMEOUT
+                    );
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
         }
     }
 }
@@ -680,6 +705,13 @@ struct Engine {
     /// `next_index()` can return the same index again and the UI would stay
     /// stuck on "playing" at 0:00 (#550).
     error_streak: Vec<String>,
+    /// URI of the next track whose preload was dropped for a persistent
+    /// reason (incompatible format or decode error): `maybe_preload` must
+    /// not retry it every engine tick (~200 ms) for the same current track
+    /// (#796). A drop due to a transient reason (pause) sets no guard, so
+    /// the preload is retried after resume. Cleared when the current track
+    /// changes.
+    preload_dropped_uri: Option<String>,
     /// Preloading of the next track (gapless).
     gapless: Arc<AtomicBool>,
     /// Loudness gain lookup per uri (R128 normalization, #37).
@@ -738,6 +770,7 @@ impl Engine {
         self.seek_after_ready = seek_after;
         self.pending_uri = Some(uri.clone());
         self.pending_eot = false;
+        self.preload_dropped_uri = None;
         {
             let mut st = lock::write(&self.state);
             st.is_live = false;
@@ -779,6 +812,7 @@ impl Engine {
 
     fn stop_playback(&mut self) {
         self.pending_eot = false;
+        self.preload_dropped_uri = None;
         if let Some(p) = self.pending_next.take() {
             p.worker.stop();
         }
@@ -841,8 +875,13 @@ impl Engine {
                 let t = crate::track_meta::track_from_uri(&uri, &TrackMeta::default(), None);
                 {
                     let mut st = lock::write(&self.state);
-                    st.queue = vec![t];
+                    st.queue = vec![t.clone()];
                     st.queue_index = Some(0);
+                    // #770: same as play_queue_index — show the requested
+                    // track now, not the previous one frozen until Ready.
+                    st.current = Some(t.clone());
+                    st.position_secs = 0.0;
+                    st.duration_secs = t.duration_secs.unwrap_or(0.0);
                 }
                 self.start_track(uri, None);
                 self.set_status(PlayStatus::Playing);
@@ -1598,6 +1637,10 @@ impl Engine {
             .get(idx)
             .map(|t| t.uri.clone());
         let Some(uri) = uri else { return };
+        // #796: don't retry a preload that was already dropped for this track.
+        if self.preload_dropped_uri.as_deref() == Some(uri.as_str()) {
+            return;
+        }
         // same format only: the crossfade does not resample
         if let Some(cur) = self.cur_spec
             && cur.is_dsd_dop
@@ -1730,18 +1773,31 @@ impl Engine {
                 } else {
                     self.crossfade_ms.load(Ordering::SeqCst)
                 };
-                let compat = cur
+                let format_compat = cur
                     .map(|c| {
                         c.rate == spec.rate
                             && c.channels == spec.channels
                             && !c.is_dsd_dop
                             && !spec.is_dsd_dop
                     })
-                    .unwrap_or(false)
-                    && lock::read(&self.state).status == PlayStatus::Playing;
-                if !compat || (xf_ms == 0 && !self.gapless.load(Ordering::SeqCst)) {
-                    // no crossfade possible: B is dropped, the transition
-                    // will happen at A's EndOfTrack as before
+                    .unwrap_or(false);
+                if !format_compat {
+                    // Real format incompatibility: a retry would fail the
+                    // same way every tick (~200 ms). Remember the URI so
+                    // maybe_preload doesn't loop (#796).
+                    self.preload_dropped_uri = Some(p.uri.clone());
+                    p.worker.stop();
+                    return;
+                }
+                if lock::read(&self.state).status != PlayStatus::Playing
+                    || (xf_ms == 0 && !self.gapless.load(Ordering::SeqCst))
+                {
+                    // Dropped for a transient reason (pause, or no
+                    // crossfade/gapless configured): NO guard, so
+                    // maybe_preload can retry after resume and the gapless
+                    // transition is preserved (#796). While paused,
+                    // maybe_preload returns early on the status check, so
+                    // this cannot loop.
                     p.worker.stop();
                     return;
                 }
@@ -1786,6 +1842,12 @@ impl Engine {
                     // B ready but BPM not received: crossfade with what we know
                     self.finalize_pending();
                 } else if let Some(p) = self.pending_next.take() {
+                    // Preload failed before Ready: remember the URI so
+                    // maybe_preload doesn't retry it every tick (#796).
+                    // Assumed trade-off: a transient error (e.g. NAS timeout)
+                    // is not retried until the track changes; retrying
+                    // blindly was the 200 ms loop of #796.
+                    self.preload_dropped_uri = Some(p.uri.clone());
                     p.worker.stop();
                 }
             }
@@ -1804,6 +1866,7 @@ impl Engine {
         cons: Cons,
         xf_ms: u64,
     ) {
+        self.preload_dropped_uri = None;
         {
             // starts the crossfade. NO generation bump here: the content
             // already buffered in the output ring (end of A) stays valid.
@@ -2050,6 +2113,7 @@ impl PlayerEngine {
             automix_max_ms: Arc::new(AtomicU64::new(8_000)),
             bpm: bpm.clone(),
             error_streak: Vec::new(),
+            preload_dropped_uri: None,
             gapless,
             loudness_lookup: loudness_lookup.clone(),
             camilla: CamillaSettings::default(),
