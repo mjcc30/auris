@@ -156,6 +156,15 @@ pub trait SourceBackend: Send + Sync {
     async fn search(&self, _query: &str) -> Result<Vec<BrowseEntry>> {
         Ok(vec![])
     }
+    /// Search with source-specific `(key, value)` filters (archive.org #755);
+    /// sources without filters ignore them.
+    async fn search_filtered(
+        &self,
+        query: &str,
+        _filters: &[(String, String)],
+    ) -> Result<Vec<BrowseEntry>> {
+        self.search(query).await
+    }
 
     /// #538 — test-playback probe: resolve the playable stream URL of a track
     /// without opening it (Qobuz « Tester la lecture » button). Default:
