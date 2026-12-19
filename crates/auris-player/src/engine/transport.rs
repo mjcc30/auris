@@ -6,13 +6,24 @@ use super::{Engine, lock, queue};
 
 impl Engine {
     pub(super) fn play_queue_index(&mut self, idx: usize) {
-        let uri = {
+        let track = {
             let st = lock::read(&self.state);
-            st.queue.get(idx).map(|t| t.uri.clone())
+            st.queue.get(idx).cloned()
         };
-        if let Some(uri) = uri {
-            lock::write(&self.state).queue_index = Some(idx);
-            self.start_track(uri, None);
+        if let Some(t) = track {
+            {
+                let mut st = lock::write(&self.state);
+                st.queue_index = Some(idx);
+                // #770: reflect the requested track immediately — the
+                // previous one must not stay frozen in the UI until `Ready`
+                // arrives (which may never come if the opening blocks or
+                // fails). `handle_worker_msg` refines it with the decoder
+                // metadata when `Ready` lands.
+                st.current = Some(t.clone());
+                st.position_secs = 0.0;
+                st.duration_secs = t.duration_secs.unwrap_or(0.0);
+            }
+            self.start_track(t.uri.clone(), None);
             self.set_status(PlayStatus::Playing);
             self.publish();
         }
