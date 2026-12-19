@@ -5,6 +5,7 @@
 - **DAC éteint puis rallumé** (branche `fix/player/dac-hotplug`) : le journal noyau du Pi montre que le ZD3 n'était pas sur le bus USB ; aucun rafraîchissement ne pouvait le lister. Défaut d'Auris corrigé : après un repli sur la sortie par défaut, le moteur y restait. `device_watch.rs` surveille le DAC choisi toutes les 2 s et le rouvre à son retour.
 - **Craquements** (branche `fix/player/zd3-clicks-815`, empilée sur la précédente) : le ZD3 craque à l'ouverture et à la fermeture même avec du silence numérique (test à l'oreille de mjcc30). Sous Linux, le flux reste ouvert (`output/live.rs`) ; fondus de 5 ms (`output/declick.rs`).
 - **Reste** : écoute sur le vrai ZD3 ; le craquement au changement de fréquence ou PCM ↔ DSD demande une réouverture et n'est pas corrigé ; silence DoP non traité.
+- **DAC choisi occupé** (#820, branche `fix/player/dac-open-race`, empilée sur #818) : lister les périphériques ouvre chaque carte un instant ; une piste lancée à ce moment pouvait partir sur la sortie par défaut. `DEVICE_ACCESS` exclut les deux, la raison d'un repli est dans le journal, et le tampon ALSA passe de 10 à 100 ms.
 - **Piège** : Auris tient la carte `hw:` même arrêté ; `PlayerEngine::set_dac_shared` la libère quand un autre programme (Spotify Connect) joue dessus.
 
 ## 2026-12-19 (v62) — v0.9.0 prête : notes de version, ROADMAP, exemples de packaging
