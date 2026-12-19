@@ -46,16 +46,10 @@ fn spotify_settings_mapping_737() {
     assert_eq!(s.cache_dir, "/tmp/cache");
 
     // The enabled flag comes from the source, not the kind payload.
-    let disabled: Source = serde_json::from_str(
-        r#"{"id":"sp2","name":"Spotify","enabled":false,"kind":"spotify"}"#,
-    )
-    .unwrap();
-    assert!(
-        !disabled
-            .spotify_settings()
-            .expect("settings")
-            .enabled
-    );
+    let disabled: Source =
+        serde_json::from_str(r#"{"id":"sp2","name":"Spotify","enabled":false,"kind":"spotify"}"#)
+            .unwrap();
+    assert!(!disabled.spotify_settings().expect("settings").enabled);
 
     // A non-Spotify source yields None.
     let radio = Source::new_radio("RTL", "https://rtl.example.test/stream");
