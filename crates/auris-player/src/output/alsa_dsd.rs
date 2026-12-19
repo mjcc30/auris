@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use ringbuf::traits::Consumer;
 
 use super::Cons;
+use super::live::LiveStream;
 use crate::decoder::ChunkData;
 
 /// DSD idle pattern: silence for the DAC (0x00 would be full negative DC).
@@ -118,7 +119,8 @@ mod imp {
     use alsa::pcm::{Access, Format, HwParams, PCM};
     use alsa::{Direction, ValueOr};
 
-    use super::{Cons, DsdFeed, SILENCE, hw_pcm_id};
+    use super::super::live::live_stream;
+    use super::{Cons, DsdFeed, LiveStream, SILENCE, hw_pcm_id};
     use crate::decoder::OutputSpec;
 
     /// Output thread writing `DSD_U32` periods to the `hw:` device.
@@ -152,7 +154,7 @@ mod imp {
         paused: Arc<AtomicBool>,
         generation: Arc<AtomicU64>,
         frames_out: Arc<AtomicU64>,
-    ) -> Result<NativeDsdStream, (String, Cons)> {
+    ) -> Result<(NativeDsdStream, LiveStream), (String, Cons)> {
         let (pcm, fmt, period, label) = match configure(pcm_id, spec) {
             Ok(c) => c,
             Err(e) => return Err((e, cons)),
@@ -160,7 +162,8 @@ mod imp {
         let stop = Arc::new(AtomicBool::new(false));
         let stop_t = stop.clone();
         let channels = usize::from(spec.channels);
-        let mut cons = cons;
+        let (live, mut slot) = live_stream(spec, true, cons);
+        let dead = live.dead.clone();
         // setup, not the real-time path: same as the exclusive WASAPI worker
         let join = std::thread::Builder::new()
             .name("auris-alsa-dsd".into())
@@ -172,7 +175,7 @@ mod imp {
                 while !stop_t.load(Ordering::Relaxed) {
                     let played = feed.fill(
                         &mut out,
-                        &mut cons,
+                        slot.ring(),
                         &generation,
                         paused.load(Ordering::Relaxed),
                     );
@@ -182,25 +185,27 @@ mod imp {
                         match io.writei(&out[off..]) {
                             Ok(n) => off += n * frame_bytes,
                             Err(e) => {
-                                // shortcut: a dead card (unplugged) stops the thread
-                                // silently for the engine; add a dead flag like the
-                                // exclusive WASAPI stream if it shows up in practice.
                                 if let Err(e) = pcm.try_recover(e, true) {
                                     tracing::error!("DSD natif: écriture ALSA: {e} — flux arrêté");
+                                    dead.store(true, Ordering::Relaxed);
                                     return;
                                 }
                             }
                         }
                     }
                 }
-                let _ = pcm.drop();
+                // ends on DSD silence: dropping the buffer cuts the sound (#815)
+                out.fill(SILENCE);
+                let _ = io.writei(&out);
+                let _ = pcm.drain();
             })
             .expect("spawn thread DSD natif");
-        Ok(NativeDsdStream {
+        let stream = NativeDsdStream {
             stop,
             join: Some(join),
             label,
-        })
+        };
+        Ok((stream, live))
     }
 
     /// `hw:` device in `DSD_U32_BE` (else `_LE`), interleaved, at DSD/32 Hz.
@@ -251,7 +256,7 @@ mod imp {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, AtomicU64};
 
-    use super::Cons;
+    use super::{Cons, LiveStream};
     use crate::decoder::OutputSpec;
 
     /// No native DSD off Linux (ASIO is out of scope, #756).
@@ -270,7 +275,7 @@ mod imp {
         _paused: Arc<AtomicBool>,
         _generation: Arc<AtomicU64>,
         _frames_out: Arc<AtomicU64>,
-    ) -> Result<NativeDsdStream, (String, Cons)> {
+    ) -> Result<(NativeDsdStream, LiveStream), (String, Cons)> {
         Err(("Linux seulement (ALSA)".into(), cons))
     }
 }

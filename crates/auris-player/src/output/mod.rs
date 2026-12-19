@@ -9,6 +9,7 @@
 mod alsa_dsd;
 mod cpal_stream;
 mod declick;
+mod live;
 mod render;
 mod virtual_stream;
 
@@ -90,6 +91,8 @@ pub struct AudioOutput {
     drain_stop: Option<Arc<AtomicBool>>,
     drain: Option<std::thread::JoinHandle<()>>,
     paused: Arc<AtomicBool>,
+    /// Set while the stream stays open for the next track (#815).
+    live: Option<live::LiveStream>,
     /// Time before a sample given to the cpal stream is heard (µs).
     latency_us: Arc<AtomicU64>,
     /// DoP carrier of the last DSD stream played (Some(rate) if DoP stream).
@@ -211,6 +214,7 @@ impl AudioOutput {
             drain_stop: None,
             drain: None,
             paused: Arc::new(AtomicBool::new(false)),
+            live: None,
             latency_us: Arc::default(),
             dop_carrier: None,
             exclusive: false,
@@ -235,6 +239,7 @@ impl AudioOutput {
             drain_stop: None,
             drain: None,
             paused: Arc::new(AtomicBool::new(false)),
+            live: None,
             latency_us: Arc::default(),
             dop_carrier: None,
             exclusive: false,
@@ -258,6 +263,7 @@ impl AudioOutput {
             drain_stop: None,
             drain: None,
             paused: Arc::new(AtomicBool::new(false)),
+            live: None,
             latency_us: Arc::default(),
             dop_carrier: None,
             exclusive: false,
@@ -328,7 +334,11 @@ impl AudioOutput {
     }
 
     pub fn pause(&mut self) {
-        if !self.paused.swap(true, Ordering::Relaxed) {
+        let was_paused = self.paused.swap(true, Ordering::Relaxed);
+        if self.live.is_some() {
+            return; // the stream goes on with silence
+        }
+        if !was_paused {
             self.wait_fade_out();
         }
         if let Some(s) = &self.stream {
@@ -349,8 +359,22 @@ impl AudioOutput {
         }
     }
 
+    /// True when the stream holds the DAC even with nothing to play.
+    pub(crate) fn is_kept_open(&self) -> bool {
+        self.live.is_some()
+    }
+
+    /// Stops and releases the DAC, for another program to use it.
+    pub(crate) fn close(&mut self) {
+        self.live = None;
+        self.stop();
+    }
+
     /// The caller bumps the generation first, so that the sound fades out.
     pub fn stop(&mut self) {
+        if self.live.is_some() {
+            return; // the stream goes on with silence
+        }
         if !self.paused.load(Ordering::Relaxed) {
             self.wait_fade_out();
         }

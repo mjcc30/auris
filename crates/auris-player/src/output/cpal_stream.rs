@@ -10,7 +10,7 @@ use tokio::sync::broadcast;
 
 #[cfg(target_os = "windows")]
 use super::RenderParams;
-use super::{AudioOutput, Cons, RenderState, compute_gain, render_samples};
+use super::{AudioOutput, Cons, RenderState, compute_gain, live, render_samples};
 use crate::decoder::OutputSpec;
 use crate::eq::EqConfig;
 use crate::karaoke::KaraokeCfg;
@@ -36,7 +36,18 @@ impl AudioOutput {
         eq: Arc<std::sync::RwLock<EqConfig>>,
         karaoke: Arc<std::sync::RwLock<KaraokeCfg>>,
     ) -> Result<()> {
-        if !self.paused.swap(false, Ordering::Relaxed) {
+        let was_paused = self.paused.swap(false, Ordering::Relaxed);
+        if let Some(live) = &mut self.live {
+            eq.write()
+                .unwrap_or_else(|e| e.into_inner())
+                .prepare_for_stream(spec.rate, spec.channels as usize);
+            match live.feed(spec, self.dsd_native, cons) {
+                Ok(()) => return Ok(()),
+                Err(back) => cons = back,
+            }
+        }
+        self.live = None;
+        if !was_paused {
             self.wait_fade_out();
         }
         self.stream = None; // stops the old stream
@@ -82,7 +93,8 @@ impl AudioOutput {
                 generation.clone(),
                 frames_out.clone(),
             ) {
-                Ok(stream) => {
+                Ok((stream, live)) => {
+                    self.live = live::KEEP_OPEN.then_some(live);
                     tracing::info!("sortie DSD native: {}", stream.label());
                     self.backend = "dsd-natif";
                     self.native_dsd = Some(stream);
@@ -222,6 +234,8 @@ impl AudioOutput {
         // The browser stream only carries f32 PCM (no DoP frames).
         let forward_browser = !spec.is_dsd_dop;
 
+        let (live, slot) = live::live_stream(spec, self.dsd_native, cons);
+
         macro_rules! start {
             ($t:ty) => {{
                 let volume = volume.clone();
@@ -235,7 +249,8 @@ impl AudioOutput {
                 let browser_tx = browser_tx.clone();
                 let eq = eq.clone();
                 let karaoke = karaoke.clone();
-                let mut cons = cons;
+                let mut slot = slot;
+                let dead = live.dead.clone();
                 // Persistent audio-thread state: partial chunk stash + cached DSP configs.
                 let mut render_state = RenderState::for_dac(spec.rate);
                 let rate = u64::from(spec.rate.max(1));
@@ -263,7 +278,7 @@ impl AudioOutput {
                             let _ = render_samples::<$t>(
                                 data,
                                 &mut render_state,
-                                &mut cons,
+                                slot.ring(),
                                 &generation,
                                 src_channels,
                                 out_channels,
@@ -276,7 +291,10 @@ impl AudioOutput {
                                 &frames_out,
                             );
                         },
-                        |err| {
+                        move |err| {
+                            if err.kind() == cpal::ErrorKind::DeviceNotAvailable {
+                                dead.store(true, Ordering::Relaxed);
+                            }
                             tracing::error!("erreur flux audio: {err}");
                         },
                         None,
@@ -287,6 +305,7 @@ impl AudioOutput {
                     .map_err(|e| AurisError::Output(e.to_string()))?;
                 self.backend = "cpal";
                 self.stream = Some(stream);
+                self.live = live::KEEP_OPEN.then_some(live);
             }};
         }
 
