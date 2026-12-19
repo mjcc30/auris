@@ -33,27 +33,36 @@ fn make_dsf(rate: u32, channels: u32, block_bytes: u32, samples: u64, data: &[u8
     v
 }
 
-/// Builds a minimal conforming DFF (big-endian): FRM8 + DSD + PROP(SND) + DSD data.
+/// Builds a minimal DFF conforming to the DSDIFF spec (big-endian): FRM8 +
+/// "DSD " form, PROP chunk holding "SND " followed DIRECTLY by the FS, CHNL
+/// and CMPR sub-chunks (no count field), then the "DSD " data chunk.
 fn make_dff(rate: u32, channels: u16, data: &[u8]) -> Vec<u8> {
     let be32 = |v: u32| v.to_be_bytes();
     let be64 = |v: u64| v.to_be_bytes();
-    // PROP: "SND " (4 octets) + count(u32 BE) + FS (4+8+4) + CHNL (4+8+2) + CMPR (4+8+4)
     let mut prop = Vec::new();
     prop.extend_from_slice(b"SND ");
-    prop.extend_from_slice(&be32(3));
     prop.extend_from_slice(b"FS  ");
     prop.extend_from_slice(&be64(4));
     prop.extend_from_slice(&be32(rate));
     prop.extend_from_slice(b"CHNL");
-    prop.extend_from_slice(&be64(2));
+    prop.extend_from_slice(&be64(2 + 4 * channels as u64));
     prop.extend_from_slice(&channels.to_be_bytes());
+    for c in 0..channels {
+        prop.extend_from_slice(if c == 0 { b"SLFT" } else { b"SRGT" });
+    }
     prop.extend_from_slice(b"CMPR");
-    prop.extend_from_slice(&be64(4));
+    prop.extend_from_slice(&be64(4 + 1 + 14 + 1)); // id + count byte + "not compressed" + pad
     prop.extend_from_slice(b"DSD ");
+    prop.push(14);
+    prop.extend_from_slice(b"not compressed");
+    prop.push(0); // pad: the pstring (1 + 14 bytes) is odd, sub-chunk sizes stay even
     let mut v = Vec::new();
     v.extend_from_slice(b"FRM8");
     v.extend_from_slice(&be64(0)); // form size (irrelevant for parsing)
     v.extend_from_slice(b"DSD ");
+    v.extend_from_slice(b"FVER");
+    v.extend_from_slice(&be64(4));
+    v.extend_from_slice(&be32(0x0105_0000));
     v.extend_from_slice(b"PROP");
     v.extend_from_slice(&be64(prop.len() as u64));
     v.extend_from_slice(&prop);
@@ -194,29 +203,59 @@ fn dop_packing_marqueurs() {
     assert!(dec.next_chunk(64).unwrap().is_none());
 }
 
+/// DFF "DSD " data is interleaved byte by byte (L R L R...), MSB-first: the
+/// oldest bit is bit 7 of the 1st byte, so each channel's 2 bytes are swapped.
+/// Two blocks of 4096 bytes/channel plus a partial one, to cross the block
+/// boundaries of the decoder.
 #[test]
-fn dop_packing_dff_echange_octets() {
-    // DFF (DSDIFF) = bytes MSB-first (Philips convention): bit 7 of the 1st
-    // byte (oldest) goes into bit 15 of the DoP field by swapping the
-    // two bytes. Pattern 0x01,0x80 -> raw LE 0x8001 -> field 0x0180.
-    let mut data = Vec::with_capacity(4096 * 2);
-    for _ in 0..4096 {
-        data.push(0x01u8);
-        data.push(0x80u8);
+fn dop_packing_dff_entrelace_octet_par_octet() {
+    let n = 4096 * 2 + 100; // bytes per channel
+    let ch0: Vec<u8> = (0..n).map(|i| (i * 7) as u8).collect();
+    let ch1: Vec<u8> = (0..n).map(|i| (i * 13 + 5) as u8).collect();
+    let mut data = Vec::with_capacity(n * 2);
+    for i in 0..n {
+        data.push(ch0[i]);
+        data.push(ch1[i]);
     }
     let dff = make_dff(2_822_400, 2, &data);
     let mut dec = DsdDecoder::new(Box::new(Cursor::new(dff)), TrackMeta::default()).unwrap();
     assert!(!dec.info().lsb_first);
-    let chunk = dec.next_chunk(4).unwrap().unwrap();
-    let ChunkData::I24Dop(v) = chunk else {
+    let frames = n / 2;
+    let mut all = Vec::new();
+    while let Some(ChunkData::I24Dop(v)) = dec.next_chunk(1000).unwrap() {
+        all.extend(v);
+    }
+    assert_eq!(all.len(), frames * 2);
+    for f in 0..frames {
+        for (c, plane) in [(0usize, &ch0), (1usize, &ch1)] {
+            let want = ((plane[f * 2] as i32) << 8) | plane[f * 2 + 1] as i32;
+            let got = all[f * 2 + c];
+            assert_eq!(got & 0xFFFF, want, "trame {f} canal {c}");
+            assert_eq!(got >> 16, if f % 2 == 0 { 0x05 } else { 0xFA });
+        }
+    }
+}
+
+#[test]
+fn dop_seek_dff_reste_aligne_sur_les_canaux() {
+    let n = 4096 * 2;
+    let mut data = Vec::new();
+    for i in 0..n {
+        data.push(0x10u8); // left
+        data.push((i / 2) as u8 ^ 0x55); // right
+    }
+    let dff = make_dff(2_822_400, 2, &data);
+    let mut dec = DsdDecoder::new(Box::new(Cursor::new(dff)), TrackMeta::default()).unwrap();
+    let frame = 2500usize; // inside the 2nd block
+    dec.seek(frame as f64 * 16.0 / 2_822_400.0).unwrap();
+    let ChunkData::I24Dop(v) = dec.next_chunk(1).unwrap().unwrap() else {
         panic!("attendu I24Dop")
     };
-    assert_eq!(
-        (v[0] & 0xFFFF) as u16,
-        0x0180,
-        "DFF MSB-first: echange des octets (raw 0x8001 -> 0x0180)"
-    );
-    assert_eq!(v[0] >> 16, 0x05);
+    assert_eq!(v[0] & 0xFFFF, 0x1010);
+    // right bytes 2f and 2f+1 both hold (f ^ 0x55) since the value is i / 2
+    let b0 = frame as u8 ^ 0x55;
+    let b1 = b0;
+    assert_eq!(v[1] & 0xFFFF, ((b0 as i32) << 8) | b1 as i32);
 }
 
 #[test]
