@@ -193,6 +193,6 @@ On a root Linux x86_64 host:
 
 ```bash
 sudo apt install debootstrap parted kpartx qemu-user-static xz-utils
-sudo ./packaging/image/build-image.sh pc  v0.8.0    # -> auris-pc-v0.8.0.img (+ .sha256)
-sudo ./packaging/image/build-image.sh rpi v0.8.0    # -> auris-rpi-v0.8.0.img (+ .sha256)
+sudo ./packaging/image/build-image.sh pc  v0.9.0    # -> auris-pc-v0.9.0.img (+ .sha256)
+sudo ./packaging/image/build-image.sh rpi v0.9.0    # -> auris-rpi-v0.9.0.img (+ .sha256)
 ```

@@ -1,5 +1,17 @@
 # HANDOFF.md — recovery after session loss
 
+## 2026-12-19 (v62) — v0.9.0 prête : notes de version, ROADMAP, exemples de packaging
+
+- **État** : la milestone « v0.9.0 - Beta sûre » est à 0 issue ouverte (113 fermées) ; `crates/auris/Cargo.toml`, `crates/auris-web/Cargo.toml` et `packaging/nix/flake.nix` sont déjà à 0.9.0 (les 6 autres crates restent à 0.1.0), `cargo metadata --locked` passe. Dernier tag : v0.8.0 (2026-11-27). Dernier run CI de `main` (68b94a16) : vert.
+- **PR de préparation** (cette branche, docs seulement) : `docs/{en,fr}/RELEASE-NOTES-0.9.0.md` (ajoutées à `mkdocs.yml`), section v0.9.0 de `docs/{en,fr}/ROADMAP.md` passée à « taguée », exemples `build-image.sh` de `docs/{en,fr}/PACKAGING.md` passés à v0.9.0. Aucune carte de projection ne change.
+- **Reste à faire par mjcc30** :
+  1. merger la PR de préparation (CI verte) ;
+  2. vérifier que `crates/auris/Cargo.toml` est bien à 0.9.0 ;
+  3. poser le tag sur le commit de merge : `git tag v0.9.0 <sha du merge>` puis `git push origin v0.9.0` (`release.yml` part sur `tags: ["v*"]`) ;
+  4. approuver la publication dans l'environnement `release` (relecteur obligatoire) ;
+  5. après publication, mettre à jour les hashes de `packaging/nix/flake.nix` et les formules brew/aur s'il y en a (`packaging/brew/auris.rb`, scripts `packaging/update-*.py`).
+- **À savoir** : `auris version` affiche `CARGO_PKG_VERSION` (Cargo.toml) puis `git describe` (`build.rs`) : la version vient de Cargo.toml, pas du tag, d'où la vérification du point 2 avant de tagger. Les artefacts attendus de `release.yml` : binaires tar.gz Linux x86_64/aarch64/armv7 et macOS aarch64, zip Windows x86_64, `.deb`/`.rpm` (amd64/arm64), installeur Windows, bundle Flatpak, `checksums.txt` ; signature GPG des paquets seulement si le secret existe.
+
 ## 2026-12-19 (v61) — #755 filtres de recherche archive.org en review
 
 - **Rust** : `archive/filters.rs` valide collection (`[A-Za-z0-9_-]`), années (1000-2999), créateur (sans `"` ni `\` : le parseur d'archive.org refuse les guillemets échappés), format (liste fermée) et tri (liste fermée) avant d'écrire la requête Lucene. `SourceBackend::search_filtered` (défaut = `search`) porte les filtres ; `GET /api/library/search` lit `collection`, `year_from`, `year_to`, `creator`, `format`, `sort`. Les résultats affichent `(année · collection)`.

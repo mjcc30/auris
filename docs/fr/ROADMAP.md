@@ -104,13 +104,16 @@ ouverts ou des intégrations communautaires avec compte utilisateur :
 - **Deezer extraits 30 s** (#85) : chart + recherche via API keyless.
 - Auto-ajout des deux sources dans les nouvelles installations.
 
-## v0.9.0 — Beta sûre : sécurité, données, audio temps réel (en cours)
+## v0.9.0 — Beta sûre : sécurité, données, audio temps réel (taguée)
 
 **Politique de version** : aucun tag `v0.9.x` n'est posé — la **v0.9.0 est la release
 beta** (milestone GitHub « v0.9.0 - Beta sûre ») qui embarque les correctifs de
 sécurité, de perte de données et d'audio temps réel de l'audit du 15/12/2026 ;
 la **v1.0.0 est réservée à la vérification finale après les tests beta** (tag posé
 uniquement quand tout est validé).
+
+**Taguée le 2026-12-19** : la milestone s'est fermée avec 113 issues et aucune ouverte ;
+voir les [notes de version 0.9.0](RELEASE-NOTES-0.9.0.md).
 
 Livré dans cette beta :
 
@@ -154,7 +157,7 @@ Livré dans cette beta :
 - À part : **plugin YouTube Music (compte Google + cookies)** dans un repo plugin
   séparé (catégorie `source`, manifeste `auris-plugin.toml`) — voir issue dédiée.
 
-Périmètre restant (milestone v0.9.0, replanifié le 15/12/2026 d'après
+Périmètre livré par la milestone (v0.9.0, replanifié le 15/12/2026 d'après
 `PONYTAIL_AUDIT.md`), dans cet ordre :
 
 1. **Sécurité et distribution** : approbation humaine avant publication du
