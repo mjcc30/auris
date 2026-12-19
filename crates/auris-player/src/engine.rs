@@ -2027,6 +2027,10 @@ impl PlayerEngine {
     /// also plays on it.
     pub fn set_dac_shared(&self, on: bool) {
         self.dac_shared.store(on, Ordering::SeqCst);
+        // already stopped: the DAC is still held open, release it now
+        if on && lock::read(&self.state).status == PlayStatus::Stopped {
+            self.stop();
+        }
     }
 
     /// Starts the engine (dedicated thread + position clock).
