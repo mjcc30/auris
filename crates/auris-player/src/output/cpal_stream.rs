@@ -270,7 +270,7 @@ impl AudioOutput {
                 let mut slot = slot;
                 let dead = live.dead.clone();
                 // Persistent audio-thread state: partial chunk stash + cached DSP configs.
-                let mut render_state = RenderState::for_dac(spec.rate);
+                let mut render_state = RenderState::for_dac(spec.rate, spec.is_dsd_dop);
                 let rate = u64::from(spec.rate.max(1));
                 let paused = self.paused.clone();
                 let latency_us = self.latency_us.clone();

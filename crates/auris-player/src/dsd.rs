@@ -27,7 +27,7 @@ use crate::decoder::{ChunkData, Decoder, OutputSpec, TrackMeta};
 /// DoP marker (DoP Open Standard v1.1): 0x05 / 0xFA alternating each
 /// frame, identical on all channels of a frame. The DAC requires 32 consecutive
 /// marker bytes per channel to lock DoP mode.
-fn dop_marker(global_frame: u64) -> i32 {
+pub(crate) fn dop_marker(global_frame: u64) -> i32 {
     if global_frame.is_multiple_of(2) {
         0x05
     } else {
