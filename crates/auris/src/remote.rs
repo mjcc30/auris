@@ -42,17 +42,10 @@ const IR_RECONNECT: Duration = Duration::from_secs(2);
 pub fn apply_action(eng: &PlayerEngine, action: RemoteAction) {
     match action {
         RemoteAction::PlayPause => match eng.state().status {
-            PlayStatus::Paused => eng.resume(),
             PlayStatus::Playing => eng.pause(),
-            PlayStatus::Stopped => resume_stopped(eng),
+            PlayStatus::Paused | PlayStatus::Stopped => eng.resume(),
         },
-        RemoteAction::Play => {
-            if eng.state().status == PlayStatus::Stopped {
-                resume_stopped(eng);
-            } else {
-                eng.resume();
-            }
-        }
+        RemoteAction::Play => eng.resume(),
         RemoteAction::Pause => eng.pause(),
         RemoteAction::Stop => eng.stop(),
         RemoteAction::Next => eng.next(),
@@ -73,16 +66,6 @@ pub fn apply_action(eng: &PlayerEngine, action: RemoteAction) {
             let st = eng.state();
             eng.set_muted(!st.muted);
         }
-    }
-}
-
-/// Resumes playback of a stopped queue: replays the current track (#43).
-#[cfg(any(unix, test))]
-#[cfg_attr(not(unix), allow(dead_code))]
-fn resume_stopped(eng: &PlayerEngine) {
-    let st = eng.state();
-    if let Some(i) = st.queue_index {
-        eng.play_queue_index(i);
     }
 }
 
