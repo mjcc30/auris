@@ -52,6 +52,13 @@ fn dev_name(d: &Device) -> Option<String> {
     d.description().ok().map(|desc| desc.name().to_string())
 }
 
+/// ALSA lists `usbstream:CARD=…` for every USB card, but only the rare
+/// `snd-usb-us122l` ones open this way: elsewhere it doubles the DAC with an
+/// entry that never plays (#823).
+fn is_usbstream(pcm_id: Option<&str>) -> bool {
+    pcm_id.is_some_and(|id| id.starts_with("usbstream:"))
+}
+
 /// Validates the requested device name against the list of devices
 /// visible (`AudioOutput::devices`).
 ///
@@ -137,6 +144,9 @@ impl AudioOutput {
                 continue;
             };
             for d in devices {
+                if is_usbstream(d.description().ok().as_ref().and_then(|d| d.driver())) {
+                    continue;
+                }
                 let name = dev_name(&d).unwrap_or_else(|| "Peripherique inconnu".into());
                 if !seen.insert(name.clone()) {
                     continue;
@@ -464,5 +474,15 @@ mod tests {
             .to_string();
         assert!(err.contains("iBasso"));
         assert!(err.contains("DAC USB")); // the list of available names is provided
+    }
+
+    #[test]
+    fn a_usb_dac_is_not_listed_twice_823() {
+        use super::is_usbstream;
+        assert!(is_usbstream(Some("usbstream:CARD=DAC")));
+        for usable in ["hw:CARD=DAC,DEV=0", "front:CARD=DAC,DEV=0", "default"] {
+            assert!(!is_usbstream(Some(usable)), "{usable}");
+        }
+        assert!(!is_usbstream(None));
     }
 }
