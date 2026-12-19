@@ -1,5 +1,14 @@
 # HANDOFF.md — recovery after session loss
 
+## 2026-12-19 (v66) — #796 boucle de préchargement DSF corrigée (branche `fix/player/preload-loop-796`)
+
+- **Cause** : dans `handle_pending_msg` (`engine.rs`), quand un préchargement est abandonné (format incompatible au `Ready`, ou `Error`/`EndOfTrack` avant `Ready`), `pending_next` est vidé par `.take()`. Au tick moteur suivant (~200 ms), `maybe_preload()` voit `pending_next.is_none()` et relance un worker pour la même URI → boucle infinie (logs « préchargement piste suivante » toutes les ~200 ms, ouverture réseau/disque répétée).
+- **Correctif** : nouveau champ `Engine.preload_dropped_uri: Option<String>`. Posé dans `handle_pending_msg` aux deux points d'abandon ; vérifié dans `maybe_preload` (retour anticipé si l'URI correspond) ; effacé dans `start_track`, `stop_playback` et `promote_pending` (changement de contexte de piste).
+- **Tests** (TDD, dans `engine_tests.rs`) : `preload_dropped_uri_blocks_retry_796` (rouge sans le garde, vert avec), `start_track_clears_preload_dropped_uri_796`, `stop_playback_clears_preload_dropped_uri_796`. Helper `preload_test_engine` construisant un `Engine` minimal.
+- **Validation** : `cargo fmt --check`, `clippy --all-targets -D warnings` (0 warn), `cargo test -p auris-player` (153 unitaires + intégrations, 0 échec), `projections compare origin/main...HEAD --all --trust` : aucune carte changée, `projections check` 4/4 OK.
+- **Non mesuré sur instance réelle** (auris-verify) : la reproduction avec le vrai DSF du NAS reste à faire par mjcc30 (l'agent n'a pas accès au NAS). Le correctif est prouvé par test unitaire du garde-fou.
+- Commit `3d3e27e` sur `fix/player/preload-loop-796`, base `fix/finir-le-milestone-v0-9-0-avant-la-release` (= origin/main cd76e23c). Pas de push : le mode PR de Timon s'en charge.
+
 ## 2026-12-19 (v65) — #827 mergée avant #821 : sans conséquence, #821 et #820 fermées
 
 - mjcc30 a mergé #827 (squash 844e1950) alors que #821 était encore ouverte. **Sans conséquence** : la branche de #827 empilait les commits de #821, et le squash est fidèle (arbre `crates/` identique au merge 49442614). Contenu de #821 vérifié présent dans main élément par élément : `DEVICE_ACCESS`, `alsa_period` (tampon 100 ms) + son test `..._820`, `tracing::warn!` des replis dans `publish_msg`. Diff directionnel tête de #821 → main : seules les anciennes signatures (`for_dac(rate)` 1 arg, `declick.silence` direct) manquent, évoluées par le silence DoP de #826.
