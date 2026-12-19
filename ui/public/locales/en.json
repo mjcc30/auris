@@ -520,7 +520,7 @@
   "Ouvrir dans archive.org": "Ouvrir dans archive.org",
   "Ouvrir dans Parcourir": "Open in Browse",
   "Ouvrir le dossier de l'album dans Parcourir": "Open the album folder in Browse",
-  "Tous formats": "Tous formats",
+  "Tous formats": "All formats",
   "Chemin du dossier": "Folder path",
   "Choisir ce dossier": "Choose this folder",
   "Dossier parent": "Parent folder",
@@ -768,5 +768,18 @@
   "DSD natif (DSD_U32_BE) vers le DAC, sans DoP": "Native DSD (DSD_U32_BE) to the DAC, no DoP",
   "DSD natif indisponible — repli DoP": "Native DSD unavailable — falling back to DoP",
   "Spotify · {kind} {name}": "Spotify · {kind} {name}",
-  "liste de lecture": "playlist"
+  "liste de lecture": "playlist",
+  "Collection :": "Collection:",
+  "Toutes les collections": "All collections",
+  "Année :": "Year:",
+  "Année de début": "From year",
+  "Année de fin": "To year",
+  "de": "from",
+  "à": "to",
+  "Créateur :": "Creator:",
+  "Format de fichier :": "File format:",
+  "Tri archive.org :": "Sort (archive.org):",
+  "Date": "Date",
+  "Réinitialiser les filtres": "Reset filters",
+  "Filtres archive.org": "archive.org filters"
 }

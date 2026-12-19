@@ -273,10 +273,19 @@ impl SourcesManager {
     /// other backends return an empty list via the trait default).
     /// A failing source is skipped (no global error).
     pub async fn search_sources(&self, query: &str) -> Vec<BrowseEntry> {
+        self.search_sources_filtered(query, &[]).await
+    }
+
+    /// Like [`Self::search_sources`], with the filters of #755.
+    pub async fn search_sources_filtered(
+        &self,
+        query: &str,
+        filters: &[(String, String)],
+    ) -> Vec<BrowseEntry> {
         let mut out = Vec::new();
         for s in self.list().into_iter().filter(|s| s.enabled) {
             if let Some(b) = self.backend(&s.id)
-                && let Ok(items) = b.search(query).await
+                && let Ok(items) = b.search_filtered(query, filters).await
             {
                 out.extend(items);
             }

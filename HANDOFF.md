@@ -1,5 +1,11 @@
 # HANDOFF.md — recovery after session loss
 
+## 2026-12-19 (v61) — #755 filtres de recherche archive.org en review
+
+- **Rust** : `archive/filters.rs` valide collection (`[A-Za-z0-9_-]`), années (1000-2999), créateur (sans `"` ni `\` : le parseur d'archive.org refuse les guillemets échappés), format (liste fermée) et tri (liste fermée) avant d'écrire la requête Lucene. `SourceBackend::search_filtered` (défaut = `search`) porte les filtres ; `GET /api/library/search` lit `collection`, `year_from`, `year_to`, `creator`, `format`, `sort`. Les résultats affichent `(année · collection)`.
+- **UI** : barre de filtres dans Recherche quand la source choisie est archive.org ; `SearchSnapshot.ia` les conserve au Retour (#671). Pas de recherche sans texte.
+- **Piège** : `node_modules` absent d'un worktree Timon : jonction `mklink /J` vers celui du dépôt principal (impossible sur D:, volume non NTFS).
+
 ## 2026-12-18 (v60) — retours iPad/téléphone : #786 mergée, #787 et #788 en review
 
 - **#786 mergée (#790)** : sur mobile et iPad, toute la page défilait et la barre de lecture remontait. Cause mesurée (Playwright, mock e2e) : `.content` non positionnée, donc le `.sr-only` de l'en-tête de `TrackTable` (`position: absolute`) allongeait le document (Pixel 7 : 839 → 1092 px). Correctif : `.content { position: relative }` et `.app { height: 100dvh }`.

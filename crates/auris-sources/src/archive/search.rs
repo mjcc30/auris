@@ -4,6 +4,7 @@
 
 use auris_core::{BrowseEntry, Result};
 
+use super::filters::ArchiveFilters;
 use super::{api_base, get_json, item_dir, item_files, pct};
 use crate::make_uri;
 
@@ -11,7 +12,7 @@ use crate::make_uri;
 pub(super) fn search_api(src_id: &str, q: &str, sort: &str, rows: u32) -> Result<Vec<BrowseEntry>> {
     let api = api_base();
     let url = format!(
-        "{api}/advancedsearch.php?q={}&fl[]=identifier&fl[]=title&fl[]=creator&rows={rows}&output=json{}",
+        "{api}/advancedsearch.php?q={}&fl[]=identifier&fl[]=title&fl[]=creator&fl[]=year&fl[]=collection&rows={rows}&output=json{}",
         pct(q),
         if sort.is_empty() {
             String::new()
@@ -64,12 +65,12 @@ pub(super) fn archive_id_from_query(q: &str) -> Option<String> {
 /// token) is passed through as-is; otherwise phrase -> all terms -> any
 /// term, first non-empty result wins. `mediatype:audio` is appended unless
 /// the query already pins a mediatype.
-pub(super) fn build_queries(q: &str) -> Vec<String> {
+pub(super) fn build_queries(q: &str, filters: &str) -> Vec<String> {
     let q = q.trim();
     let media = if q.contains("mediatype:") {
-        ""
+        filters.to_string()
     } else {
-        " AND mediatype:audio"
+        format!(" AND mediatype:audio{filters}")
     };
     if q.contains(':') {
         return vec![format!("{q}{media}")];
@@ -83,7 +84,11 @@ pub(super) fn build_queries(q: &str) -> Vec<String> {
     out
 }
 
-pub(super) fn search_sync(src_id: &str, query: &str) -> Result<Vec<BrowseEntry>> {
+pub(super) fn search_sync(
+    src_id: &str,
+    query: &str,
+    filters: &[(String, String)],
+) -> Result<Vec<BrowseEntry>> {
     let q = query.trim();
     if q.is_empty() {
         return Ok(vec![]);
@@ -94,8 +99,9 @@ pub(super) fn search_sync(src_id: &str, query: &str) -> Result<Vec<BrowseEntry>>
             .into_iter()
             .collect());
     }
-    for qq in build_queries(q) {
-        let hits = search_api(src_id, &qq, "downloads desc", 30)?;
+    let f = ArchiveFilters::parse(filters);
+    for qq in build_queries(q, &f.clauses()) {
+        let hits = search_api(src_id, &qq, f.sort(), 30)?;
         if !hits.is_empty() {
             return Ok(hits);
         }
@@ -110,7 +116,7 @@ const MATCH_ITEMS: usize = 3;
 /// [`crate::spotify_match`] (#582).
 pub(crate) fn match_files_sync(src_id: &str, query: &str) -> Result<Vec<BrowseEntry>> {
     let prefix = make_uri(src_id, "item/");
-    let items = search_sync(src_id, query)?;
+    let items = search_sync(src_id, query, &[])?;
     Ok(items
         .iter()
         .take(MATCH_ITEMS)
