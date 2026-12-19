@@ -14,7 +14,7 @@ kanban ticket with acceptance criteria (see [USER_STORIES.md](USER_STORIES.md)).
 - [x] Queue, play/pause/stop, next/previous, seek, volume, mute,
       repeat (off/all/one), shuffle
 - [x] Output device (DAC) selection from the UI — list of **all** audio hosts, hot re-scan (refresh button), star on the default
-- [x] **Persistent audio output**: the chosen DAC and the mode (`local`/`browser`) are written to `config.toml` and restored at startup — the output no longer follows Windows' default device when it changes; picking a DAC switches playback back to local even in "Play here" mode; unknown name → 400 with the list; DAC unplugged at startup → fallback to the default output with a warning
+- [x] **Persistent audio output**: the chosen DAC and the mode (`local`/`browser`) are written to `config.toml` and restored at startup — the output no longer follows Windows' default device when it changes; picking a DAC switches playback back to local even in "Play here" mode; unknown name → 400 with the list; DAC unplugged at startup → fallback to the default output with a warning; DAC switched off then on again → reported, then used again automatically a few seconds after it is back on the USB bus
 - [x] **Frictionless launch** (double-click the .exe): browser auto-opens on the UI (`--no-open` / `AURIS_NO_OPEN` to disable), **single instance** (a second launch just opens the browser on the existing instance), `auris shortcut` installs a Desktop shortcut + a Windows startup entry
 - [x] CLI: `serve`, `version`, `audio-devices`, `usb-devices`, `shortcut`, `update` (#48)
 - [x] CI: fmt, clippy, tests, coverage, conventional commits (#9)

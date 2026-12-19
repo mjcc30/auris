@@ -158,31 +158,28 @@ impl AudioOutput {
         out
     }
 
+    /// The output device of this name, in any host.
+    fn find(name: &str) -> Option<Device> {
+        cpal::ALL_HOSTS
+            .iter()
+            .filter_map(|id| cpal::host_from_id(*id).ok()?.output_devices().ok())
+            .flatten()
+            .find(|d| dev_name(d).as_deref() == Some(name))
+    }
+
+    /// True when this device is listed now. Cheaper than `devices()`, which
+    /// opens every device to read its formats.
+    pub(crate) fn is_listed(name: &str) -> bool {
+        Self::find(name).is_some()
+    }
+
     pub fn new(device_name: Option<&str>) -> Result<Self> {
         // Validate the requested name against the visible list (all hosts), then
         // find the corresponding cpal Device in any host:
         // a listed DAC must never be "not found" at open time.
         let wanted = resolve_device_name(&Self::devices(), device_name)?;
         let device = match &wanted {
-            Some(n) => {
-                let mut found = None;
-                for host_id in cpal::ALL_HOSTS {
-                    let Ok(host) = cpal::host_from_id(*host_id) else {
-                        continue;
-                    };
-                    let Ok(devices) = host.output_devices() else {
-                        continue;
-                    };
-                    if let Some(d) = devices
-                        .into_iter()
-                        .find(|d| dev_name(d).map(|x| &x == n).unwrap_or(false))
-                    {
-                        found = Some(d);
-                        break;
-                    }
-                }
-                found.ok_or_else(|| AurisError::DeviceNotFound(n.clone()))?
-            }
+            Some(n) => Self::find(n).ok_or_else(|| AurisError::DeviceNotFound(n.clone()))?,
             None => {
                 // default device of the first host that has one
                 let mut def = None;

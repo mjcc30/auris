@@ -4,6 +4,7 @@
 pub mod automix;
 pub mod camilla;
 pub mod decoder;
+mod device_watch;
 pub mod dsd;
 // only the Linux ALSA output uses it (#756)
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
