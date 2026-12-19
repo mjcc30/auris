@@ -1,5 +1,13 @@
 # HANDOFF.md — recovery after session loss
 
+## 2026-12-19 (v67) — #737 iter 3 : collision d'id de migration corrigée (Mistral Vibe)
+
+- Retour de review iter 2 → 3 traité (commit 504f3739 sur `feat/sources/spotify-connect-737`, worktree Timon 930792fc) : `migrate_spotify_to_source` (crates/auris/src/config/mod.rs) générait toujours l'id « spotify ». Une config legacy avec une source d'un autre kind portant déjà cet id entrait en collision, et `SourcesManager::with_data_dir` déduplique par id (la dernière occurrence gagne) : la source existante était perdue silencieusement. Désormais même règle que `uniqueId` de l'UI (SourceModal.tsx:57-61) : « spotify » si libre, sinon « spotify-2 », « spotify-3 »…
+- Test de non-régression `spotify_migration_evite_la_collision_d_id_737` (crates/auris/src/config/tests.rs) : `[[sources]] id="spotify" kind="local"` + `[settings.spotify]` configuré → après load, 2 sources aux ids distincts, toutes deux présentes dans `SourcesManager::with_data_dir(...).list()`. Rouge d'abord (id dupliqué), vert après le correctif.
+- Vérifs iter 3 : `cargo fmt --check`, `clippy --workspace --all-targets -D warnings`, `cargo test -p auris` (26+4 verts dont les 6 tests spotify) et `-p auris-sources` (tous verts), `projections compare origin/main...HEAD --all --trust` 4/4 (seul changement vs main : l'ajout intentionnel `source:Spotify`, inchangé depuis iter 1), `projections check` 4/4. Build incrémental dans `D:\projects\auris\target-737` (réutilisé, même worktree) ; TMP des tests redirigé vers `D:\projects\auris\tmp-737`.
+- Reste inchangé (dette signalée en iter 2, à compter dans la review suivante) : point 8 (règle 500 lignes, model.rs ~960 et auris-web/src/spotify.rs ~590) ; point 10 (surface morte `settings.spotify` dans `PUT /api/settings`).
+- Piège : le crate `auris` n'a pas de cible lib — `cargo test -p auris --lib` échoue (« no library targets »), utiliser `cargo test -p auris <filtre>` (cible bin).
+
 ## 2026-12-19 (v66) — #737 iter 2 : retours de review traités (Mistral Vibe)
 
 - Branche `feat/sources/spotify-connect-737` (worktree Timon 930792fc), commit 46524ca par-dessus 88475e98. Les 2 MUST-FIX de la review iter 1 sont corrigés : (1) l'autostart librespot au boot (`crates/auris/src/app.rs`) lit désormais `auris_web::spotify::enabled_spotify_settings(&state.sources.list())` au lieu de `settings.spotify.enabled` (réinitialisé par la migration — régression #24) ; (2) la migration fusionne la section `[settings.spotify]` dans la source Spotify existante (gap-filling, défaut = non renseigné) avec `tracing::warn!` sur les conflits au lieu de la réinitialiser sans log.
