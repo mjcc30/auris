@@ -590,3 +590,65 @@ bitrate = 160
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn spotify_migration_evite_la_collision_d_id_737() {
+    let dir = tmp("spotify-id-collision");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("config.toml");
+    // A source of another kind already owns the id "spotify", and the legacy
+    // [settings.spotify] section is configured: the migrated source must get
+    // a distinct id (same rule as the UI's uniqueId), otherwise
+    // SourcesManager::with_data_dir dedups by id (last wins) and the existing
+    // source is silently dropped.
+    let root = dir.to_string_lossy().replace('\\', "/");
+    let toml = format!(
+        r#"
+port = 3000
+
+[[sources]]
+id = "spotify"
+name = "Dossier local"
+enabled = true
+kind = "local"
+path = "{root}"
+
+[settings.spotify]
+enabled = true
+username = "user@example.com"
+password = "secret"
+"#
+    );
+    std::fs::write(&path, toml).unwrap();
+
+    let loaded = AppConfig::load(Some(dir.clone())).unwrap();
+
+    assert_eq!(loaded.sources.len(), 2, "local + migrated Spotify");
+    let local = loaded
+        .sources
+        .iter()
+        .find(|s| matches!(&s.kind, auris_core::SourceKind::Local { .. }))
+        .expect("local source preserved");
+    assert_eq!(local.id, "spotify");
+    let spotify = loaded
+        .sources
+        .iter()
+        .find(|s| matches!(&s.kind, auris_core::SourceKind::Spotify { .. }))
+        .expect("Spotify source migrated");
+    assert_ne!(
+        spotify.id, "spotify",
+        "migrated source must not reuse the id of the local source"
+    );
+
+    // Both sources survive SourcesManager::with_data_dir (dedup by id).
+    let mgr =
+        auris_sources::SourcesManager::with_data_dir(loaded.sources.clone(), Some(dir.clone()))
+            .unwrap();
+    let listed = mgr.list();
+    let listed_ids: Vec<&str> = listed.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(listed.len(), 2, "both sources listed, got {listed_ids:?}");
+    assert!(listed_ids.contains(&"spotify"));
+    assert!(listed_ids.contains(&spotify.id.as_str()));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

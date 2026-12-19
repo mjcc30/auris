@@ -176,8 +176,18 @@ impl AppConfig {
             self.settings.spotify = auris_core::SpotifySettings::default();
             return true;
         }
+        // Same rule as the UI's uniqueId (SourceModal.tsx): "spotify" when the
+        // id is free, else "spotify-2", "spotify-3"… A legacy config may
+        // already use "spotify" for a source of another kind; with_data_dir
+        // dedups by id (last wins), so a collision would silently drop it.
+        let mut id = "spotify".to_string();
+        let mut n = 2;
+        while self.sources.iter().any(|s| s.id == id) {
+            id = format!("spotify-{n}");
+            n += 1;
+        }
         let source = Source {
-            id: "spotify".to_string(),
+            id,
             name: "Spotify Connect".to_string(),
             kind: auris_core::SourceKind::Spotify {
                 device_name: sp.device_name.clone(),
