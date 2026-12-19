@@ -8,11 +8,13 @@
 
 mod alsa_dsd;
 mod cpal_stream;
+mod declick;
 mod render;
 mod virtual_stream;
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::Duration;
 
 use auris_core::{AudioDeviceInfo, AurisError, Result, looks_like_bluetooth};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -27,6 +29,9 @@ pub(crate) use render::{RenderParams, RenderState, render_samples};
 // used by the exclusive WASAPI worker (Windows) and period-buffer tests
 #[cfg(any(target_os = "windows", test))]
 pub(crate) use render::WriteOut;
+
+/// A dead or very slow device must not block the engine.
+const MAX_FADE_WAIT: Duration = Duration::from_millis(500);
 
 pub type SharedRb = Arc<HeapRb<Chunk>>;
 pub type Prod = HeapProd<Chunk>;
@@ -85,6 +90,8 @@ pub struct AudioOutput {
     drain_stop: Option<Arc<AtomicBool>>,
     drain: Option<std::thread::JoinHandle<()>>,
     paused: Arc<AtomicBool>,
+    /// Time before a sample given to the cpal stream is heard (µs).
+    latency_us: Arc<AtomicU64>,
     /// DoP carrier of the last DSD stream played (Some(rate) if DoP stream).
     dop_carrier: Option<u32>,
     /// Exclusive WASAPI mode requested (Windows) — bit-perfect, cpal fallback otherwise.
@@ -204,6 +211,7 @@ impl AudioOutput {
             drain_stop: None,
             drain: None,
             paused: Arc::new(AtomicBool::new(false)),
+            latency_us: Arc::default(),
             dop_carrier: None,
             exclusive: false,
             exclusive_stream: None,
@@ -227,6 +235,7 @@ impl AudioOutput {
             drain_stop: None,
             drain: None,
             paused: Arc::new(AtomicBool::new(false)),
+            latency_us: Arc::default(),
             dop_carrier: None,
             exclusive: false,
             exclusive_stream: None,
@@ -249,6 +258,7 @@ impl AudioOutput {
             drain_stop: None,
             drain: None,
             paused: Arc::new(AtomicBool::new(false)),
+            latency_us: Arc::default(),
             dop_carrier: None,
             exclusive: false,
             exclusive_stream: None,
@@ -307,8 +317,20 @@ impl AudioOutput {
         }
     }
 
+    /// Leaves the cpal stream the time to play its fade-out, already asked for
+    /// by a new generation or a pause: closing it earlier cuts the sound (#815).
+    fn wait_fade_out(&self) {
+        if self.stream.is_some() {
+            let buffered = Duration::from_micros(self.latency_us.load(Ordering::Relaxed));
+            let fade = Duration::from_secs_f32(declick::FADE_SECS);
+            std::thread::sleep((buffered + fade).min(MAX_FADE_WAIT));
+        }
+    }
+
     pub fn pause(&mut self) {
-        self.paused.store(true, Ordering::Relaxed);
+        if !self.paused.swap(true, Ordering::Relaxed) {
+            self.wait_fade_out();
+        }
         if let Some(s) = &self.stream {
             let _ = s.pause();
         }
@@ -327,7 +349,11 @@ impl AudioOutput {
         }
     }
 
+    /// The caller bumps the generation first, so that the sound fades out.
     pub fn stop(&mut self) {
+        if !self.paused.load(Ordering::Relaxed) {
+            self.wait_fade_out();
+        }
         self.stream = None;
         self.exclusive_stream = None; // Drop -> Stop + join of the worker
         self.native_dsd = None;

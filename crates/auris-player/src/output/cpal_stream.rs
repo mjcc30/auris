@@ -36,6 +36,9 @@ impl AudioOutput {
         eq: Arc<std::sync::RwLock<EqConfig>>,
         karaoke: Arc<std::sync::RwLock<KaraokeCfg>>,
     ) -> Result<()> {
+        if !self.paused.swap(false, Ordering::Relaxed) {
+            self.wait_fade_out();
+        }
         self.stream = None; // stops the old stream
         // Also releases the old exclusive WASAPI stream: as long as it runs, it
         // holds the endpoint in EXCLUSIVE and the new Initialize would fail
@@ -234,11 +237,22 @@ impl AudioOutput {
                 let karaoke = karaoke.clone();
                 let mut cons = cons;
                 // Persistent audio-thread state: partial chunk stash + cached DSP configs.
-                let mut render_state = RenderState::new();
+                let mut render_state = RenderState::for_dac(spec.rate);
+                let rate = u64::from(spec.rate.max(1));
+                let paused = self.paused.clone();
+                let latency_us = self.latency_us.clone();
                 let stream = device
                     .build_output_stream::<$t, _, _>(
                         stream_config.clone(),
-                        move |data: &mut [$t], _info| {
+                        move |data: &mut [$t], info| {
+                            let ts = info.timestamp();
+                            let queued = ts.playback.saturating_duration_since(ts.callback);
+                            let frames = (data.len() / out_channels.max(1)) as u64;
+                            latency_us.store(
+                                queued.as_micros() as u64 + frames * 1_000_000 / rate,
+                                Ordering::Relaxed,
+                            );
+                            render_state.paused = paused.load(Ordering::Relaxed);
                             let gain = compute_gain(
                                 volume.load(Ordering::Relaxed),
                                 max_volume.load(Ordering::Relaxed),

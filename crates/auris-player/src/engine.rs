@@ -781,10 +781,11 @@ impl Engine {
         if let Some(w) = self.worker.take() {
             w.stop();
         }
+        // before closing the stream: the sound fades out first (#815)
+        self.generation.fetch_add(1, Ordering::SeqCst);
         if let Some(o) = &mut self.output {
             o.stop();
         }
-        self.generation.fetch_add(1, Ordering::SeqCst);
         self.frames_out.store(0, Ordering::SeqCst);
         let mut st = lock::write(&self.state);
         st.status = PlayStatus::Stopped;

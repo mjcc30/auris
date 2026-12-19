@@ -81,7 +81,9 @@ fn render_samples_underrun_partiel_compte_seulement_trames_reelles_607() {
     assert_eq!(frames_out.load(Ordering::Relaxed), 2);
     assert!((data[0] - 0.5).abs() < 1e-6);
     assert!((data[3] + 0.25).abs() < 1e-6);
-    assert!(data[4..].iter().all(|&s| s == 0.0));
+    // the rest is the fade-out of the last frame, not counted as played (#815)
+    assert!((data[4] - 0.25).abs() < 1e-6 && (data[5] + 0.25).abs() < 1e-6);
+    assert!(data[6] < data[4] && data[7] > data[5]);
 }
 
 #[test]
