@@ -29,6 +29,38 @@ impl Seek for SlowReader {
     }
 }
 
+/// Source that blocks every read until the test grants a permit: the
+/// download progress is fully controlled by the test, with no wall-clock
+/// delay for the two threads to race on (#812).
+struct GatedReader {
+    inner: Cursor<Vec<u8>>,
+    permits: Mutex<std::sync::mpsc::Receiver<()>>,
+    reads: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl Read for GatedReader {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let rx = self.permits.lock().unwrap();
+        if rx.recv().is_err() {
+            // The test dropped the sender: end the stream so the download
+            // thread exits instead of blocking forever.
+            return Ok(0);
+        }
+        drop(rx);
+        let n = self.inner.read(buf)?;
+        if n > 0 {
+            self.reads.fetch_add(1, Ordering::SeqCst);
+        }
+        Ok(n)
+    }
+}
+
+impl Seek for GatedReader {
+    fn seek(&mut self, pos: SeekFrom) -> std::io::Result<u64> {
+        self.inner.seek(pos)
+    }
+}
+
 pub(super) fn entry_path(cache: &StreamCache, key: &str, ext: &str) -> PathBuf {
     let digest = format!("{:x}", Sha256::digest(key.as_bytes()));
     cache.root.as_ref().unwrap().join(format!("{digest}.{ext}"))
@@ -94,21 +126,29 @@ fn streams_while_caching_then_reuses_completed_entry() {
     let cache = StreamCache::with_limit(dir.clone(), 1024 * 1024);
     let body = vec![0x5a; 512 * 1024];
     let reads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let source = SlowReader {
+    let (permit_tx, permit_rx) = std::sync::mpsc::channel::<()>();
+    let source = GatedReader {
         inner: Cursor::new(body.clone()),
-        delay: Duration::from_millis(30),
+        permits: Mutex::new(permit_rx),
         reads: Arc::clone(&reads),
     };
     let mut reader = cache
         .open("archive://item/track", Box::new(source), false)
         .unwrap();
 
+    // One permit releases exactly one 64 KiB chunk of the download: the
+    // first read is served while the download is still blocked on the next
+    // chunk, with no wall-clock race between the two threads (#812).
+    permit_tx.send(()).unwrap();
     let mut first = [0; 16 * 1024];
     assert_eq!(reader.read(&mut first).unwrap(), first.len());
-    // Progressive read must return before the entire 512 KiB (8 x 64 KiB) download completes.
-    assert!(reads.load(Ordering::SeqCst) < 8);
+    assert_eq!(reads.load(Ordering::SeqCst), 1);
     assert_eq!(first, body[..first.len()]);
 
+    // Release the remaining 7 chunks (512 KiB = 8 x 64 KiB) and read the rest.
+    for _ in 0..7 {
+        permit_tx.send(()).unwrap();
+    }
     let mut rest = Vec::new();
     reader.read_to_end(&mut rest).unwrap();
     assert_eq!([first.as_slice(), rest.as_slice()].concat(), body);

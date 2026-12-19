@@ -515,8 +515,17 @@ mod tests {
         let generation = Arc::new(AtomicU64::new(1));
         let (handle, _cons_out) = spawn_mixer(generation, 8, Arc::new(AtomicU64::new(0)));
         handle.cmd_tx.send(MixerCmd::SetCount(44100 * 30)).unwrap();
-        std::thread::sleep(Duration::from_millis(20));
-        assert_eq!(handle.frames_pushed.load(Ordering::SeqCst), 44100 * 30);
+        // The mixer thread applies commands asynchronously: wait for the
+        // counter with a deadline instead of a fixed wall-clock sleep, which
+        // flaked when the thread was descheduled under CI load (#812).
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while handle.frames_pushed.load(Ordering::SeqCst) != 44100 * 30 {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "SetCount never applied by the mixer thread"
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
         handle.stop();
     }
 
