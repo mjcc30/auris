@@ -222,3 +222,19 @@ fn push_blocking_pushes_when_ring_not_full_561() {
     assert!(carried.is_none());
     assert_eq!(prod.occupied_len(), 1);
 }
+
+#[test]
+fn a_chosen_dac_that_is_switched_off_is_reported() {
+    let sources = Arc::new(SourcesManager::new(vec![]).unwrap());
+    let engine = PlayerEngine::start(sources, Some("DAC switched off".into()), 50, false);
+    let mut events = engine.events.subscribe();
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while std::time::Instant::now() < deadline {
+        match events.try_recv() {
+            Ok(ev) if format!("{ev:?}").contains("DAC switched off") => return,
+            Ok(_) => {}
+            Err(_) => std::thread::sleep(Duration::from_millis(20)),
+        }
+    }
+    panic!("nothing tells the user that the chosen DAC is missing");
+}

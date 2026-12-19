@@ -17,6 +17,7 @@ use tokio::sync::broadcast;
 
 use crate::camilla::{self, OutputChoice};
 use crate::decoder::{Chunk, Decoder, OutputSpec, TrackMeta, open_decoder_with_path};
+use crate::device_watch::{DeviceChange, DeviceWatch};
 use crate::eq::{EqBandParams, EqConfig};
 use crate::karaoke::KaraokeCfg;
 use crate::lock;
@@ -688,8 +689,12 @@ struct Engine {
     /// true = processing delegated to CamillaDSP: internal EQ and loudness gain
     /// short-circuited (CamillaDSP does the DSP), shared with the web layer.
     dsp_external: Arc<AtomicBool>,
-    /// Device active before the CamillaDSP delegation (fallback).
+    /// DAC chosen by the user: the output goes back to it after a CamillaDSP
+    /// delegation or after the DAC was switched off.
     home_device: Option<String>,
+    device_watch: DeviceWatch,
+    /// The chosen DAC came back and must be reopened (not while paused).
+    home_is_back: bool,
     /// Last playback settings received (to reapply the EQ on fallback).
     playback: PlaybackSettings,
     /// The DAC refused the DoP stream (DSD512, rate out of range): the track
@@ -1133,6 +1138,8 @@ impl Engine {
                         // CamillaDSP delegation (#82) and we remember this DAC as "home"
                         self.dsp_external.store(false, Ordering::SeqCst);
                         self.home_device = name.clone();
+                        self.device_watch = DeviceWatch::default();
+                        self.home_is_back = false;
                         self.adopt_output(out, name);
                     }
                     Err(e) => self.publish_msg("error", &format!("peripherique audio: {e}")),
@@ -1978,6 +1985,7 @@ impl Engine {
                 }
             }
             self.maybe_recover_exclusive();
+            self.watch_home_device();
             self.check_playback_stall();
             self.maybe_preload();
         }
@@ -2083,7 +2091,7 @@ impl PlayerEngine {
             cur_rate,
             exclusive: exclusive.clone(),
             output: None,
-            device_name: device,
+            device_name: device.clone(),
             exclusive_recover_at: None,
             stall: crate::stall::StallWatchdog::new(std::time::Instant::now()),
             out_mode: out_mode.clone(),
@@ -2108,7 +2116,9 @@ impl PlayerEngine {
             camilla: CamillaSettings::default(),
             camilla_status: camilla_status.clone(),
             dsp_external: dsp_external.clone(),
-            home_device: None,
+            home_device: device,
+            device_watch: DeviceWatch::default(),
+            home_is_back: false,
             playback: PlaybackSettings::default(),
             dsd_pcm_fallback: false,
             rng: XorShift(

@@ -110,4 +110,46 @@ impl Engine {
             self.output = Some(out);
         }
     }
+
+    /// A DAC switched off leaves the USB bus, and playback falls back to the
+    /// default output: says so, then goes back to the DAC once it is listed.
+    pub(super) fn watch_home_device(&mut self) {
+        if self.out_mode.load(Ordering::SeqCst) == 1 || self.dsp_external.load(Ordering::SeqCst) {
+            return;
+        }
+        let Some(home) = self.home_device.clone().filter(|d| !d.is_empty()) else {
+            return;
+        };
+        if self.device_watch.due(std::time::Instant::now()) {
+            match self.device_watch.observe(AudioOutput::is_listed(&home)) {
+                Some(DeviceChange::Lost) => {
+                    tracing::warn!("DAC « {home} » absent (éteint ou débranché)");
+                    self.home_is_back = false;
+                    self.publish_msg(
+                        "warning",
+                        &format!("« {home} » n'est plus détecté (éteint ou débranché) — il sera repris dès son retour"),
+                    );
+                }
+                Some(DeviceChange::Back) => {
+                    tracing::info!("DAC « {home} » de nouveau présent");
+                    self.home_is_back = true;
+                }
+                None => {}
+            }
+        }
+        let status = lock::read(&self.state).status;
+        // reopening restarts the track: wait for the user to resume it
+        if !self.home_is_back || status == PlayStatus::Paused {
+            return;
+        }
+        self.home_is_back = false;
+        match AudioOutput::new(Some(&home)) {
+            Ok(out) => {
+                self.adopt_output(out, Some(home.clone()));
+                self.publish_msg("info", &format!("« {home} » est de nouveau disponible"));
+                self.publish();
+            }
+            Err(e) => self.publish_msg("error", &format!("peripherique audio: {e}")),
+        }
+    }
 }
