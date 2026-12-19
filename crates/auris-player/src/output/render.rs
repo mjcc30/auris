@@ -10,6 +10,7 @@ use ringbuf::traits::Consumer;
 use tokio::sync::broadcast;
 
 use super::Cons;
+use super::declick::Declick;
 use crate::decoder::ChunkData;
 use crate::dsp::dsp_sample;
 use crate::eq::{EqConfig, EqProcessor};
@@ -107,6 +108,11 @@ impl BrowserPcmPool {
 #[derive(Default)]
 pub(crate) struct RenderState {
     pub(crate) stash: Option<Stash>,
+    /// Generation of the chunk being played.
+    generation: Option<u64>,
+    declick: Declick,
+    /// Plays silence without consuming the ring.
+    pub(crate) paused: bool,
     eq_proc: EqProcessor,
     karaoke_cfg: KaraokeCfg,
     browser_pool: BrowserPcmPool,
@@ -115,6 +121,14 @@ pub(crate) struct RenderState {
 impl RenderState {
     pub(crate) fn new() -> Self {
         Self::default()
+    }
+
+    /// State of a stream just opened on a DAC: the sound fades in (#815).
+    pub(crate) fn for_dac(rate: u32) -> Self {
+        Self {
+            declick: Declick::after_silence(rate),
+            ..Self::default()
+        }
     }
 
     /// Non-blocking refresh of the local DSP state; keeps the previous values
@@ -169,12 +183,29 @@ pub(crate) fn render_samples<T: WriteOut>(
     state.refresh_dsp(eq, karaoke);
     let src_ch = src_channels.max(1);
     let cur_gen = generation.load(Ordering::Relaxed);
+    // seek, stop or track change: the rest of the old chunk must not be heard
+    if state.generation.is_some_and(|g| g != cur_gen) {
+        state.stash = None;
+    }
     let mut i = 0usize;
     let mut frames_written = 0u64;
+    if state.paused {
+        state
+            .declick
+            .silence(data, out_channels, |v| T::from_f32(v, 1.0));
+        i = data.len();
+    }
     while i < data.len() {
         if state.stash.is_none() {
             match cons.try_pop() {
                 Some(chunk) if chunk.generation == cur_gen => {
+                    if state
+                        .generation
+                        .replace(cur_gen)
+                        .is_some_and(|g| g != cur_gen)
+                    {
+                        state.declick.cut();
+                    }
                     state.stash = Some(match chunk.data {
                         ChunkData::F32(v) => Stash::F32(v, 0),
                         ChunkData::I24Dop(v) => Stash::Dop(v, 0),
@@ -183,10 +214,10 @@ pub(crate) fn render_samples<T: WriteOut>(
                 Some(_) => continue, // stale generation (seek)
                 None => {
                     // underrun: fill with silence without counting frames as played
-                    while i < data.len() {
-                        data[i] = T::zero();
-                        i += 1;
-                    }
+                    state
+                        .declick
+                        .silence(&mut data[i..], out_channels, |v| T::from_f32(v, 1.0));
+                    i = data.len();
                 }
             }
         }
@@ -204,9 +235,10 @@ pub(crate) fn render_samples<T: WriteOut>(
                         let ic = oc.min(src_ch - 1);
                         // Karaoke + EQ before the volume gain
                         let s = dsp_sample(v, f, src_ch, ic, karaoke_cfg, eq_proc);
-                        data[i] = T::from_f32(s, gain);
+                        data[i] = T::from_f32(state.declick.sound(oc, s * gain), 1.0);
                         i += 1;
                     }
+                    state.declick.sound_frame_done();
                     *off += src_ch;
                     frames_written += 1;
                 }
@@ -384,3 +416,7 @@ mod tests;
 #[cfg(test)]
 #[path = "rt_alloc_tests.rs"]
 mod rt_alloc_tests;
+
+#[cfg(test)]
+#[path = "declick_tests.rs"]
+mod declick_tests;

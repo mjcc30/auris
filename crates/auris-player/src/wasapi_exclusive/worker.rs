@@ -52,7 +52,7 @@ pub(super) fn start_worker<T: WriteOut>(
             let mut buf_frames = buf_frames;
             let mut period_hns = period_hns;
             let forward_browser = !dop;
-            let mut render_state = RenderState::new();
+            let mut render_state = RenderState::for_dac(rate);
             let mut period_bufs =
                 PeriodBuffers::<T>::with_capacity(buf_frames as usize, out_ch, frame_bytes);
             let mut paused = false;

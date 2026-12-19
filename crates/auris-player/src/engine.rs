@@ -695,6 +695,8 @@ struct Engine {
     /// delegation or after the DAC was switched off.
     home_device: Option<String>,
     device_watch: DeviceWatch,
+    /// Another program plays on the DAC too: release it on stop.
+    dac_shared: Arc<AtomicBool>,
     /// The chosen DAC came back and must be reopened (not while paused).
     home_is_back: bool,
     /// Last playback settings received (to reapply the EQ on fallback).
@@ -783,10 +785,15 @@ impl Engine {
         if let Some(w) = self.worker.take() {
             w.stop();
         }
-        if let Some(o) = &mut self.output {
-            o.stop();
-        }
+        // before closing the stream: the sound fades out first (#815)
         self.generation.fetch_add(1, Ordering::SeqCst);
+        if let Some(o) = &mut self.output {
+            if self.dac_shared.load(Ordering::SeqCst) {
+                o.close();
+            } else {
+                o.stop();
+            }
+        }
         self.frames_out.store(0, Ordering::SeqCst);
         let mut st = lock::write(&self.state);
         st.status = PlayStatus::Stopped;
@@ -1929,9 +1936,20 @@ pub struct PlayerEngine {
     camilla_status: Arc<RwLock<CamillaStatus>>,
     /// true = DSP delegated to CamillaDSP (internal EQ/loudness short-circuited).
     dsp_external: Arc<AtomicBool>,
+    dac_shared: Arc<AtomicBool>,
 }
 
 impl PlayerEngine {
+    /// Releases the DAC on every stop while another program (Spotify Connect)
+    /// also plays on it.
+    pub fn set_dac_shared(&self, on: bool) {
+        self.dac_shared.store(on, Ordering::SeqCst);
+        // already stopped: the DAC is still held open, release it now
+        if on && lock::read(&self.state).status == PlayStatus::Stopped {
+            self.stop();
+        }
+    }
+
     /// Starts the engine (dedicated thread + position clock).
     pub fn start(
         sources: Arc<SourcesManager>,
@@ -1965,6 +1983,7 @@ impl PlayerEngine {
         let camilla_status: Arc<RwLock<CamillaStatus>> =
             Arc::new(RwLock::new(CamillaStatus::default()));
         let dsp_external = Arc::new(AtomicBool::new(false));
+        let dac_shared = Arc::new(AtomicBool::new(false));
 
         // position clock: 2x / second
         {
@@ -2035,6 +2054,7 @@ impl PlayerEngine {
             dsp_external: dsp_external.clone(),
             home_device: device,
             device_watch: DeviceWatch::default(),
+            dac_shared: dac_shared.clone(),
             home_is_back: false,
             playback: PlaybackSettings::default(),
             dsd_pcm_fallback: false,
@@ -2059,6 +2079,7 @@ impl PlayerEngine {
             bpm,
             camilla_status,
             dsp_external,
+            dac_shared,
         })
     }
 

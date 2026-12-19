@@ -154,6 +154,7 @@ impl SpotHub {
         let child = cmd
             .spawn()
             .map_err(|e| err(format!("spawn librespot: {e}")))?;
+        s.engine.set_dac_shared(true);
         let pid = child.id().unwrap_or(0);
         let child = Arc::new(tokio::sync::Mutex::new(child));
 
@@ -434,6 +435,7 @@ pub async fn post_start(State(s): State<AppState>) -> ApiResult<Json<SpotStatus>
 
 pub async fn post_stop(State(s): State<AppState>) -> ApiResult<Json<SpotStatus>> {
     let st = s.spotify.stop().await?;
+    s.engine.set_dac_shared(false);
     Ok(Json(st))
 }
 

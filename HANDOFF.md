@@ -1,5 +1,12 @@
 # HANDOFF.md — recovery after session loss
 
+## 2026-12-19 (v63) — ZD3 : retour du DAC et craquements (#815)
+
+- **DAC éteint puis rallumé** (branche `fix/player/dac-hotplug`) : le journal noyau du Pi montre que le ZD3 n'était pas sur le bus USB ; aucun rafraîchissement ne pouvait le lister. Défaut d'Auris corrigé : après un repli sur la sortie par défaut, le moteur y restait. `device_watch.rs` surveille le DAC choisi toutes les 2 s et le rouvre à son retour.
+- **Craquements** (branche `fix/player/zd3-clicks-815`, empilée sur la précédente) : le ZD3 craque à l'ouverture et à la fermeture même avec du silence numérique (test à l'oreille de mjcc30). Sous Linux, le flux reste ouvert (`output/live.rs`) ; fondus de 5 ms (`output/declick.rs`).
+- **Reste** : écoute sur le vrai ZD3 ; le craquement au changement de fréquence ou PCM ↔ DSD demande une réouverture et n'est pas corrigé ; silence DoP non traité.
+- **Piège** : Auris tient la carte `hw:` même arrêté ; `PlayerEngine::set_dac_shared` la libère quand un autre programme (Spotify Connect) joue dessus.
+
 ## 2026-12-19 (v62) — v0.9.0 prête : notes de version, ROADMAP, exemples de packaging
 
 - **État** : la milestone « v0.9.0 - Beta sûre » est à 0 issue ouverte (113 fermées) ; `crates/auris/Cargo.toml`, `crates/auris-web/Cargo.toml` et `packaging/nix/flake.nix` sont déjà à 0.9.0 (les 6 autres crates restent à 0.1.0), `cargo metadata --locked` passe. Dernier tag : v0.8.0 (2026-11-27). Dernier run CI de `main` (68b94a16) : vert.

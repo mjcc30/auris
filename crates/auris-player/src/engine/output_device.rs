@@ -125,6 +125,14 @@ impl Engine {
                 Some(DeviceChange::Lost) => {
                     tracing::warn!("DAC « {home} » absent (éteint ou débranché)");
                     self.home_is_back = false;
+                    // a card still held open comes back under another id (#815)
+                    if self
+                        .output
+                        .as_ref()
+                        .is_some_and(|o| o.is_kept_open() && o.name() == home)
+                    {
+                        self.output = None;
+                    }
                     self.publish_msg(
                         "warning",
                         &format!("« {home} » n'est plus détecté (éteint ou débranché) — il sera repris dès son retour"),
