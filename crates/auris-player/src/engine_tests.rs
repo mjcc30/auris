@@ -474,3 +474,101 @@ fn a_chosen_dac_that_is_switched_off_is_reported() {
     }
     panic!("nothing tells the user that the chosen DAC is missing");
 }
+
+/// #770: a worker blocked in a long I/O read (network stream, slow disk)
+/// must not freeze the engine thread in `join()` indefinitely. `stop()`
+/// sends `Stop` then waits at most `STOP_JOIN_TIMEOUT` before detaching.
+#[test]
+fn stop_detaches_a_worker_blocked_in_io_770() {
+    let (_msg_tx, msg_rx) = mpsc::channel::<WorkerMsg>();
+    let (cmd_tx, _cmd_rx) = mpsc::channel::<WorkerCmd>();
+    // Simulate a worker blocked in a network read that never returns.
+    let join = std::thread::spawn(|| {
+        std::thread::sleep(Duration::from_secs(60));
+    });
+    let handle = WorkerHandle {
+        msg_rx,
+        cmd_tx,
+        join: Some(join),
+    };
+    let start = std::time::Instant::now();
+    handle.stop();
+    let elapsed = start.elapsed();
+    assert!(
+        elapsed < Duration::from_secs(10),
+        "stop() blocked for {elapsed:?} on a stuck worker — the engine thread would freeze (#770)"
+    );
+}
+
+/// #770: a worker that exits promptly on `Stop` is still joined cleanly
+/// (no detach, no leaked thread) — the bounded wait must not regress the
+/// normal path.
+#[test]
+fn stop_joins_a_responsive_worker_770() {
+    let (_msg_tx, msg_rx) = mpsc::channel::<WorkerMsg>();
+    let (cmd_tx, cmd_rx) = mpsc::channel::<WorkerCmd>();
+    let join = std::thread::spawn(move || {
+        // Behave like the real worker: exit as soon as Stop arrives.
+        loop {
+            match cmd_rx.try_recv() {
+                Ok(WorkerCmd::Stop) | Err(mpsc::TryRecvError::Disconnected) => return,
+                _ => std::thread::sleep(Duration::from_millis(5)),
+            }
+        }
+    });
+    let handle = WorkerHandle {
+        msg_rx,
+        cmd_tx,
+        join: Some(join),
+    };
+    let start = std::time::Instant::now();
+    handle.stop();
+    let elapsed = start.elapsed();
+    assert!(
+        elapsed < Duration::from_secs(2),
+        "a responsive worker must be joined quickly, took {elapsed:?}"
+    );
+}
+
+/// #770: selecting a new track (PlayQueue -> play_queue_index) must update
+/// `st.current` immediately — the UI must not stay frozen on the previous
+/// track until `Ready` arrives (which may never come if the opening blocks).
+#[test]
+fn play_queue_index_shows_requested_track_before_ready_770() {
+    let mut engine = preload_test_engine("src://local/next.wav");
+    // Queue: index 0 = current (playing), index 1 = the radio the user selects.
+    // Local nonexistent URI: the spawned worker fails its open instantly,
+    // no network is attempted (hermetic test).
+    let mut radio = Track::new("src://local/radio.mp3".into(), "local".into());
+    radio.title = "RTL".into();
+    let mut current = Track::new("src://local/current.wav".into(), "local".into());
+    current.title = "Joni Mitchell - Blue".into();
+    {
+        let mut st = lock::write(&engine.state);
+        st.queue = vec![current.clone(), radio.clone()];
+        st.queue_index = Some(0);
+        st.current = Some(current);
+        st.status = PlayStatus::Playing;
+        st.position_secs = 42.0;
+    }
+    // The user selects the radio (index 1).
+    engine.play_queue_index(1);
+    let st = lock::read(&engine.state);
+    assert_eq!(
+        st.current.as_ref().map(|t| t.title.as_str()),
+        Some("RTL"),
+        "st.current must show the requested track immediately, not the previous one (#770)"
+    );
+    assert_eq!(st.queue_index, Some(1));
+    assert_eq!(
+        st.position_secs, 0.0,
+        "position must reset on track change (#770)"
+    );
+    drop(st);
+    if let Some(w) = engine.worker.take() {
+        w.stop();
+    }
+    if let Some(m) = engine.mixer.take() {
+        m.stop();
+    }
+}

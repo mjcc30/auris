@@ -125,11 +125,36 @@ struct PendingReady {
     cons: Cons,
 }
 
+/// Max time `WorkerHandle::stop` waits for the worker to exit before
+/// detaching it (#770): a worker blocked in a long I/O read (network
+/// stream, slow disk) must not freeze the engine thread in `join()`
+/// indefinitely — no command would be processed and no error surfaced.
+const STOP_JOIN_TIMEOUT: Duration = Duration::from_millis(3000);
+
 impl WorkerHandle {
     fn stop(mut self) {
         let _ = self.cmd_tx.send(WorkerCmd::Stop);
         if let Some(j) = self.join.take() {
-            let _ = j.join();
+            let deadline = std::time::Instant::now() + STOP_JOIN_TIMEOUT;
+            loop {
+                if j.is_finished() {
+                    let _ = j.join();
+                    return;
+                }
+                if std::time::Instant::now() >= deadline {
+                    // Detach: dropping the `JoinHandle` lets the thread run
+                    // to completion. The worker sees `Stop` at its next
+                    // command check (top of the decode loop, `push_blocking`,
+                    // `wait_tempo_ratio`) and exits on its own; the engine
+                    // must not wait for a blocked I/O read (#770).
+                    tracing::warn!(
+                        "worker did not exit within {:?}: detached (blocked I/O?)",
+                        STOP_JOIN_TIMEOUT
+                    );
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
         }
     }
 }
@@ -850,8 +875,13 @@ impl Engine {
                 let t = crate::track_meta::track_from_uri(&uri, &TrackMeta::default(), None);
                 {
                     let mut st = lock::write(&self.state);
-                    st.queue = vec![t];
+                    st.queue = vec![t.clone()];
                     st.queue_index = Some(0);
+                    // #770: same as play_queue_index — show the requested
+                    // track now, not the previous one frozen until Ready.
+                    st.current = Some(t.clone());
+                    st.position_secs = 0.0;
+                    st.duration_secs = t.duration_secs.unwrap_or(0.0);
                 }
                 self.start_track(uri, None);
                 self.set_status(PlayStatus::Playing);
