@@ -16,7 +16,7 @@
   "crates/auris-player/src/automix.rs": 0,
   "crates/auris-player/src/camilla.rs": 0,
   "crates/auris-player/src/decoder.rs": 0,
-  "crates/auris-player/src/dsd.rs": 0,
+  "crates/auris-player/src/dsd/mod.rs": 0,
   "crates/auris-player/src/engine.rs": 0,
   "crates/auris-player/src/eq.rs": 0,
   "crates/auris-player/src/ffmpeg.rs": 0,
