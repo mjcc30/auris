@@ -350,6 +350,142 @@ class SnapshotTest(unittest.TestCase):
             self.assertFalse(wt.exists())
 
 
+class UsageRealStatusTest(unittest.TestCase):
+    def test_extract_usage_reads_tokens_in_out_of_mission_status(self):
+        # measured shape: mission_status exposes tokens_in / tokens_out, total_cost_usd is 0 for Vibe
+        st = {"mission_id": "m", "turn_complete": True, "liveness": "turn_done",
+              "tokens_in": 3376795, "tokens_out": 31365, "total_cost_usd": 0}
+        u = agent.extract_usage(st)
+        self.assertEqual((u["input_tokens"], u["output_tokens"]), (3376795, 31365))
+        self.assertIsNone(u["cache_read_tokens"])
+
+
+class RmtreeTest(unittest.TestCase):
+    def test_locked_directory_is_kept_and_reported_never_raised(self):
+        import gitops
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp) / "wt"
+            d.mkdir()
+            sleeps = []
+            with mock.patch.object(gitops.shutil, "rmtree", side_effect=PermissionError(32, "in use")):
+                ok = gitops.rmtree(d, attempts=3, delay=0.5, sleep=sleeps.append)
+            self.assertFalse(ok)
+            self.assertTrue(d.exists())
+            self.assertEqual(sleeps, [0.5, 1.0])  # growing delay, none after the last try
+
+    def test_released_after_a_retry(self):
+        import gitops
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp) / "wt"
+            d.mkdir()
+            real = gitops.shutil.rmtree
+            calls = {"n": 0}
+
+            def flaky(path, **kw):
+                calls["n"] += 1
+                if calls["n"] < 2:
+                    raise PermissionError(32, "in use")
+                return real(path, **kw)
+
+            with mock.patch.object(gitops.shutil, "rmtree", side_effect=flaky):
+                self.assertTrue(gitops.rmtree(d, attempts=3, delay=0, sleep=lambda s: None))
+            self.assertFalse(d.exists())
+
+
+class RunnerRobustnessTest(unittest.TestCase):
+    """Fakes only: no agent, no build, no spend."""
+
+    def setUp(self):
+        from unittest import mock
+
+        self.mock = mock
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+        self.events = []
+        self.patches = [
+            mock.patch.object(run.gitops, "snapshot", lambda *a: self.events.append("snapshot") or "base"),
+            mock.patch.object(run.gitops, "diff_since", lambda wt, base: self.events.append("diff") or "DIFF"),
+            mock.patch.object(run.agent, "ensure_agent", lambda *a: None),
+            mock.patch.object(run.agent, "spawn", lambda *a: "mission-1"),
+            mock.patch.object(run.agent, "wait", lambda m, t: (True, "")),
+            mock.patch.object(run.agent, "kill", lambda m: self.events.append("kill")),
+            mock.patch.object(run.agent, "status", lambda m: {"tokens_in": 1000000, "tokens_out": 1000}),
+            mock.patch.object(run, "wait_released", lambda p, **k: self.events.append("released") or True),
+            mock.patch.object(run, "verify_code", lambda *a: self.events.append("verify") or
+                              {"build_ok": True, "clippy_ok": True, "hidden_ok": True}),
+            mock.patch.object(run, "PRICES", {"b/m": {"input_per_m": 1.0, "output_per_m": 2.0}}),
+        ]
+        for p in self.patches:
+            p.start()
+        (self.dir / "diffs").mkdir()
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+        self.tmp.cleanup()
+
+    def item(self, tid="001"):
+        return {"trial_id": tid, "task": code_task(), "backend": "b", "model": "m", "attempt": 1}
+
+    def test_mission_killed_before_verify_and_diff_saved(self):
+        row = run.run_trial(self.item(), "r", 0, self.dir, 10)
+        self.assertLess(self.events.index("kill"), self.events.index("released"))
+        self.assertLess(self.events.index("released"), self.events.index("verify"))
+        self.assertTrue(row["success"])
+        self.assertEqual((row["input_tokens"], row["output_tokens"]), (1000000, 1000))
+        self.assertAlmostEqual(row["cost_usd"], 1.002)
+        self.assertEqual((self.dir / "diffs" / "r-001.patch").read_text(encoding="utf-8"), "DIFF")
+
+    def test_row_written_before_cleanup_and_locked_dirs_listed(self):
+        order = []
+        with self.mock.patch.object(run, "run_trial", lambda *a: {"trial_id": "001", "task_id": "t", "model": "m", "success": True, "error": None}), \
+                self.mock.patch.object(run, "cleanup", lambda *a: order.append(("cleanup", (self.dir / "results.jsonl").exists())) or ["D:/left"]):
+            errors, left = run.run_all([self.item()], "r", self.dir, 1, 10)
+        self.assertEqual(order, [("cleanup", True)])
+        self.assertEqual((errors, left), (0, ["D:/left"]))
+
+    def test_target_kept_while_worktree_locked(self):
+        removed = []
+        with self.mock.patch.object(run.gitops, "rmtree", lambda p, **k: removed.append(str(p)) or False):
+            left = run.cleanup(self.dir / "wt", self.dir / "tg")
+        self.assertEqual(len(removed), 1)
+        self.assertEqual(len(left), 2)
+
+    def test_exception_in_a_trial_never_kills_the_run(self):
+        calls = []
+
+        def boom(item, *a):
+            calls.append(item["trial_id"])
+            if item["trial_id"] == "001":
+                raise RuntimeError("boom")
+            return {"trial_id": item["trial_id"], "task_id": "t", "model": "m", "success": True, "error": None}
+
+        with self.mock.patch.object(run, "run_trial", boom), self.mock.patch.object(run, "cleanup", lambda *a: []):
+            errors, _ = run.run_all([self.item("001"), self.item("002")], "r", self.dir, 1, 10)
+        self.assertEqual(calls, ["001", "002"])
+        self.assertEqual(errors, 1)
+        rows = [json.loads(l) for l in (self.dir / "results.jsonl").read_text(encoding="utf-8").splitlines()]
+        self.assertIn("boom", rows[0]["error"])
+        self.assertTrue(rows[1]["success"])
+
+    def test_budget_stops_before_engaging_a_trial(self):
+        def fake(item, *a):
+            return {"trial_id": item["trial_id"], "task_id": "t", "model": "m", "success": True, "error": None, "cost_usd": 0.6}
+
+        with self.mock.patch.object(run, "run_trial", fake), self.mock.patch.object(run, "cleanup", lambda *a: []):
+            run.run_all([self.item(f"00{i}") for i in range(4)], "r", self.dir, 1, 10, budget_usd=1.0)
+        rows = (self.dir / "results.jsonl").read_text(encoding="utf-8").splitlines()
+        self.assertEqual(len(rows), 2)  # 0.6, 1.2 > 1.0: the third is not started
+
+    def test_max_trials_and_exit_code(self):
+        self.assertEqual(len(run.limit_plan(list(range(10)), 3)), 3)
+        self.assertEqual(len(run.limit_plan(list(range(10)), None)), 10)
+
+
 class DryRunTest(unittest.TestCase):
     def test_plan_expands_tasks_models_and_attempts(self):
         ts = [code_task(id="a"), code_task(id="b")]

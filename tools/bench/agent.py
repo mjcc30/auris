@@ -18,9 +18,9 @@ ALLOWED = "Bash,Read,Edit,Write,Glob,Grep"
 SYSTEM_PROMPT = "You are a benchmark agent. Do exactly the task you are given, in the current directory only."
 
 _KEYS = {
-    "input_tokens": ("input_tokens", "prompt_tokens", "inputtokens"),
-    "output_tokens": ("output_tokens", "completion_tokens", "outputtokens"),
-    "cache_read_tokens": ("cache_read_input_tokens", "cache_read_tokens", "cached_tokens"),
+    "input_tokens": ("tokens_in", "input_tokens", "prompt_tokens", "inputtokens"),
+    "output_tokens": ("tokens_out", "output_tokens", "completion_tokens", "outputtokens"),
+    "cache_read_tokens": ("cache_read_input_tokens", "cache_read_tokens", "cached_tokens", "tokens_cache_read"),
     "retries": ("retries", "retry_count", "relaunches"),
     "blocks": ("blocks", "blocked_count", "block_count"),
 }
