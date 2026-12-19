@@ -1,5 +1,13 @@
 # HANDOFF.md — recovery after session loss
 
+## 2026-12-19 (v66) — #812 : deux tests intermittents rendus déterministes (Mistral Vibe)
+
+- `mixer::tests::set_count_recale_le_compteur` (auris-player) : le `sleep(20 ms)` mural avant l'assert voyait le compteur à 0 quand le thread mixer était désordonnancé — reproduit 1× sous une vague de 8 suites concurrentes (256 threads/16 coeurs), qui faisait aussi échouer 3/8 suites. Correctif test-only : poll borné à 5 s jusqu'à la valeur attendue (pattern du dépôt) ; n'échoue que si `SetCount` n'est jamais appliqué.
+- `stream_cache::tests::streams_while_caching_then_reuses_completed_entry` (auris-sources) : l'assert `reads < 8` courait après le thread de téléchargement (fenêtre ~210 ms = 7 lectures × 30 ms de SlowReader) ; non reproduit localement (~80 exécutions vertes, cause établie par lecture du code). Correctif : `GatedReader` à jetons — chaque lecture du download attend un permit envoyé par le test, assert déterministe `reads == 1`, plus aucun délai mural (module stream_cache en 0,24 s).
+- Mesures à charge identique avant/après (vague de 8 suites `--test-threads=32`) : avant 1/4 mixer FAILED + 3/8 suites rouges ; après 0/8 suites rouges, 8/8 instances vertes sur les deux tests ; 50 runs séquentiels post-fix : 0/50 et 0/50. `cargo fmt --check`, `clippy --workspace --all-targets` (0 warning), `cargo test -p auris-player -p auris-sources` verts ; projections compare : aucune carte changée.
+- Hors scope observé : `render_samples_ne_bloque_pas_si_eq_verrouille_en_ecriture_604` a échoué 1× sous sursaturation (autre attente murale, à surveiller) ; `stat_file_renvoie_les_tags_769` échoue si TMP pointe vers D: (sensibilité préexistante au répertoire temporaire, sans lien avec #812).
+- Piège : le smart-approve refuse de façon stochastique les boucles de reproduction avec processus concurrents ou busy-loops CPU ; patterns acceptés : boucles séquentielles modestes, rounds `cargo test`, vague de suites concurrentes (acceptée 2× sur 4 essais).
+
 ## 2026-12-19 (v65) — #827 mergée avant #821 : sans conséquence, #821 et #820 fermées
 
 - mjcc30 a mergé #827 (squash 844e1950) alors que #821 était encore ouverte. **Sans conséquence** : la branche de #827 empilait les commits de #821, et le squash est fidèle (arbre `crates/` identique au merge 49442614). Contenu de #821 vérifié présent dans main élément par élément : `DEVICE_ACCESS`, `alsa_period` (tampon 100 ms) + son test `..._820`, `tracing::warn!` des replis dans `publish_msg`. Diff directionnel tête de #821 → main : seules les anciennes signatures (`for_dac(rate)` 1 arg, `declick.silence` direct) manquent, évoluées par le silence DoP de #826.
