@@ -27,7 +27,7 @@ pub(super) fn dispatch_playback(
                     eng.play_queue_index(i);
                 }
                 None => {
-                    if st.status == PlayStatus::Paused {
+                    if st.status != PlayStatus::Playing {
                         eng.resume();
                     } else if let Some(i) = st.queue_index {
                         eng.play_queue_index(i);
