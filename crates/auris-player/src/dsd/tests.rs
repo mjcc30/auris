@@ -1,4 +1,4 @@
-use super::{DsdDecoder, dop_bits, parse_header};
+use super::{DsdDecoder, dop_bits, parse_header, read_dsd_tags};
 use crate::decoder::{Decoder, TrackMeta};
 use std::io::Cursor;
 
@@ -231,4 +231,354 @@ fn dsf_sans_chunk_id3_reste_sans_tags_795() {
     assert_eq!(meta.title, None);
     assert_eq!(meta.album, None);
     assert_eq!(spec.rate, 176_400);
+}
+
+// --- #795 edge battery: kill the boundary mutants of dsd/tags.rs ---
+
+fn read_tags(cur: Cursor<Vec<u8>>, ext: &str) -> TrackMeta {
+    let mut r: Box<dyn auris_sources::SeekRead> = Box::new(cur);
+    read_dsd_tags(&mut *r, ext).unwrap()
+}
+
+/// 28-byte "DSD " header with the given metadata pointer.
+fn dsf_head(ptr: u64) -> Vec<u8> {
+    let mut b = Vec::new();
+    b.extend_from_slice(b"DSD ");
+    b.extend_from_slice(&28u64.to_le_bytes());
+    b.extend_from_slice(&0u64.to_le_bytes());
+    b.extend_from_slice(&ptr.to_le_bytes());
+    b
+}
+
+/// DSF with fmt+data chunks; `tail` is appended right after data (offset 108)
+/// and `ptr` must point at it (0 = no tail).
+fn dsf_with_tail(ptr: u64, tail: &[u8]) -> Cursor<Vec<u8>> {
+    let mut b = dsf_head(ptr);
+    b.extend_from_slice(b"fmt ");
+    b.extend_from_slice(&52u64.to_le_bytes());
+    b.extend_from_slice(&1u32.to_le_bytes());
+    b.extend_from_slice(&0u32.to_le_bytes());
+    b.extend_from_slice(&2u32.to_le_bytes());
+    b.extend_from_slice(&2u32.to_le_bytes());
+    b.extend_from_slice(&2_822_400u32.to_le_bytes());
+    b.extend_from_slice(&1u32.to_le_bytes());
+    b.extend_from_slice(&64u64.to_le_bytes());
+    b.extend_from_slice(&8u32.to_le_bytes());
+    b.extend_from_slice(&0u32.to_le_bytes());
+    b.extend_from_slice(b"data");
+    b.extend_from_slice(&28u64.to_le_bytes());
+    b.extend_from_slice(&[0x81u8; 16]);
+    assert_eq!(b.len(), 108);
+    if ptr != 0 {
+        assert_eq!(ptr as usize, b.len());
+        b.extend_from_slice(tail);
+    }
+    Cursor::new(b)
+}
+
+/// Wraps a raw ID3 tag in a DSF "ID3 " chunk.
+fn id3_chunk(tag: &[u8]) -> Vec<u8> {
+    let mut c = Vec::new();
+    c.extend_from_slice(b"ID3 ");
+    c.extend_from_slice(&((12 + tag.len()) as u64).to_le_bytes());
+    c.extend_from_slice(tag);
+    c
+}
+
+/// ID3 frame with an explicit encoding byte and raw payload.
+fn id3_frame_raw(id: &[u8; 4], enc: u8, payload: &[u8]) -> Vec<u8> {
+    let mut body = vec![enc];
+    body.extend_from_slice(payload);
+    let mut f = Vec::new();
+    f.extend_from_slice(id);
+    f.extend_from_slice(&(body.len() as u32).to_be_bytes());
+    f.extend_from_slice(&[0u8, 0u8]);
+    f.extend_from_slice(&body);
+    f
+}
+
+/// ID3 tag with explicit major version and flags (synchsafe tag size).
+fn id3_tag(major: u8, flags: u8, frames: &[Vec<u8>]) -> Vec<u8> {
+    let mut body = Vec::new();
+    for f in frames {
+        body.extend_from_slice(f);
+    }
+    let n = body.len();
+    let mut t = vec![b'I', b'D', b'3', major, 0u8, flags];
+    t.push(((n >> 21) & 0x7F) as u8);
+    t.push(((n >> 14) & 0x7F) as u8);
+    t.push(((n >> 7) & 0x7F) as u8);
+    t.push((n & 0x7F) as u8);
+    t.extend_from_slice(&body);
+    t
+}
+
+/// v2.4 frame: synchsafe frame size.
+fn id3v24_frame(id: &[u8; 4], text: &str) -> Vec<u8> {
+    let mut body = vec![0x03u8];
+    body.extend_from_slice(text.as_bytes());
+    let n = body.len();
+    let mut f = Vec::new();
+    f.extend_from_slice(id);
+    f.push(((n >> 21) & 0x7F) as u8);
+    f.push(((n >> 14) & 0x7F) as u8);
+    f.push(((n >> 7) & 0x7F) as u8);
+    f.push((n & 0x7F) as u8);
+    f.extend_from_slice(&[0u8, 0u8]);
+    f.extend_from_slice(&body);
+    f
+}
+
+fn utf16le_bom(s: &str) -> Vec<u8> {
+    let mut v = vec![0xFFu8, 0xFE];
+    for u in s.encode_utf16() {
+        v.extend_from_slice(&u.to_le_bytes());
+    }
+    v.extend_from_slice(&[0u8, 0]);
+    v
+}
+
+fn utf16be(s: &str) -> Vec<u8> {
+    let mut v = Vec::new();
+    for u in s.encode_utf16() {
+        v.extend_from_slice(&u.to_be_bytes());
+    }
+    v.extend_from_slice(&[0u8, 0]);
+    v
+}
+
+#[test]
+fn dsf_tags_pointeur_zero_795() {
+    let meta = read_tags(dsf_with_tail(0, &[]), "dsf");
+    assert_eq!(meta.title, None);
+    assert_eq!(meta.album, None);
+}
+
+#[test]
+fn dsf_tags_en_tete_tronquee_795() {
+    // fewer than 28 bytes: default, no panic
+    let meta = read_tags(Cursor::new(b"DSD ".to_vec()), "dsf");
+    assert_eq!(meta.title, None);
+    // 27 bytes exactly (boundary of the < 28 check)
+    let mut b = dsf_head(0);
+    b.truncate(27);
+    let meta = read_tags(Cursor::new(b), "dsf");
+    assert_eq!(meta.title, None);
+}
+
+#[test]
+fn dsf_tags_mauvais_magique_meme_avec_id3_795() {
+    // bad magic BUT a valid ID3 chunk at the pointer: the magic check must win
+    // (kills the || -> && mutant that would read the tags anyway).
+    let tag = id3v23_tag(&[id3v23_frame(b"TIT2", "Blue")]);
+    let mut bytes = dsf_with_tail(108, &id3_chunk(&tag)).into_inner();
+    bytes[0..4].copy_from_slice(b"FRM8");
+    let meta = read_tags(Cursor::new(bytes), "dsf");
+    assert_eq!(meta.title, None);
+}
+
+#[test]
+fn dsf_tags_chunk_tronque_795() {
+    // pointer near EOF with fewer than 12 bytes left: default, no panic
+    let mut b = dsf_with_tail(108, b"ID3 ").into_inner();
+    b.truncate(112); // only 4 bytes of the chunk header remain
+    let meta = read_tags(Cursor::new(b), "dsf");
+    assert_eq!(meta.title, None);
+}
+
+#[test]
+fn dsf_tags_tag_brut_sans_chunk_795() {
+    // pointer straight at a raw ID3v2 header (no "ID3 " chunk wrapper)
+    let tag = id3v23_tag(&[
+        id3v23_frame(b"TIT2", "Blue"),
+        id3v23_frame(b"TPE1", "Joni Mitchell"),
+    ]);
+    let meta = read_tags(dsf_with_tail(108, &tag), "dsf");
+    assert_eq!(meta.title.as_deref(), Some("Blue"));
+    assert_eq!(meta.artist.as_deref(), Some("Joni Mitchell"));
+}
+
+#[test]
+fn dsf_tags_chunk_inconnu_795() {
+    let mut junk = Vec::new();
+    junk.extend_from_slice(b"JUNK");
+    junk.extend_from_slice(&20u64.to_le_bytes());
+    junk.extend_from_slice(&[0u8; 8]);
+    let meta = read_tags(dsf_with_tail(108, &junk), "dsf");
+    assert_eq!(meta.title, None);
+}
+
+#[test]
+fn dsf_tags_encodage_latin1_795() {
+    // encoding 0x00: byte 0xE9 must decode as 'é'
+    let tag = id3v23_tag(&[id3_frame_raw(
+        b"TIT2",
+        0x00,
+        &[b'B', b'l', b'u', b'e', 0xE9],
+    )]);
+    let meta = read_tags(dsf_with_tail(108, &id3_chunk(&tag)), "dsf");
+    assert_eq!(meta.title.as_deref(), Some("Blueé"));
+}
+
+#[test]
+fn dsf_tags_encodage_utf16_795() {
+    let tag = id3v23_tag(&[
+        id3_frame_raw(b"TIT2", 0x01, &utf16le_bom("Blue")),
+        id3_frame_raw(b"TPE1", 0x02, &utf16be("Joni Mitchell")),
+    ]);
+    let meta = read_tags(dsf_with_tail(108, &id3_chunk(&tag)), "dsf");
+    assert_eq!(meta.title.as_deref(), Some("Blue"));
+    assert_eq!(meta.artist.as_deref(), Some("Joni Mitchell"));
+}
+
+#[test]
+fn dsf_tags_unsynchronisation_795() {
+    // v2.3 unsync flag: 0xFF 0x00 in the body must collapse to 0xFF,
+    // decoded as latin-1 (encoding 0x00) -> U+00FF
+    let payload = [b'A', 0xFF, 0x00, b'B']; // 0x00 inserted by unsynchronisation
+    let tag = id3_tag(3, 0x80, &[id3_frame_raw(b"TIT2", 0x00, &payload)]);
+    let meta = read_tags(dsf_with_tail(108, &id3_chunk(&tag)), "dsf");
+    assert_eq!(meta.title.as_deref(), Some("A\u{FF}B"));
+}
+
+#[test]
+fn dsf_tags_en_tete_etendue_v23_795() {
+    // extended header (v2.3): 4-byte size + size bytes, then frames
+    let frames = id3v23_frame(b"TIT2", "Blue");
+    let mut body = Vec::new();
+    body.extend_from_slice(&6u32.to_be_bytes()); // ext header size = 6
+    body.extend_from_slice(&[0u8; 6]); // ext header data
+    body.extend_from_slice(&frames);
+    let n = body.len();
+    let mut tag = vec![b'I', b'D', b'3', 3u8, 0u8, 0x40u8];
+    tag.push(((n >> 21) & 0x7F) as u8);
+    tag.push(((n >> 14) & 0x7F) as u8);
+    tag.push(((n >> 7) & 0x7F) as u8);
+    tag.push((n & 0x7F) as u8);
+    tag.extend_from_slice(&body);
+    let meta = read_tags(dsf_with_tail(108, &id3_chunk(&tag)), "dsf");
+    assert_eq!(meta.title.as_deref(), Some("Blue"));
+}
+
+#[test]
+fn dsf_tags_v24_synchsafe_795() {
+    let tag = id3_tag(
+        4,
+        0,
+        &[id3v24_frame(b"TIT2", "Blue"), id3v24_frame(b"TDRC", "1971")],
+    );
+    let meta = read_tags(dsf_with_tail(108, &id3_chunk(&tag)), "dsf");
+    assert_eq!(meta.title.as_deref(), Some("Blue"));
+    assert_eq!(meta.year, Some(1971));
+}
+
+#[test]
+fn dsf_tags_v22_ignore_795() {
+    let tag = id3_tag(2, 0, &[id3v23_frame(b"TIT2", "Blue")]);
+    let meta = read_tags(dsf_with_tail(108, &id3_chunk(&tag)), "dsf");
+    assert_eq!(meta.title, None);
+}
+
+#[test]
+fn dsf_tags_tailles_corumpus_795() {
+    // tag size beyond the file: clamped, no panic, frame still read
+    let mut tag = id3v23_tag(&[id3v23_frame(b"TIT2", "Blue")]);
+    tag[6] = 0x7F;
+    tag[7] = 0x7F;
+    tag[8] = 0x7F;
+    tag[9] = 0x7F;
+    let meta = read_tags(dsf_with_tail(108, &id3_chunk(&tag)), "dsf");
+    assert_eq!(meta.title.as_deref(), Some("Blue"));
+    // frame size beyond the body: clamped to the available bytes
+    // (best-effort read, no panic)
+    let mut f = id3v23_frame(b"TIT2", "Blue");
+    f[4] = 0x7F; // huge v2.3 frame size
+    f[5] = 0x7F;
+    f[6] = 0x7F;
+    f[7] = 0x7F;
+    let tag = id3v23_tag(&[f]);
+    let meta = read_tags(dsf_with_tail(108, &id3_chunk(&tag)), "dsf");
+    assert_eq!(meta.title.as_deref(), Some("Blue"));
+    // zero-size frame: loop must stop
+    let mut zf = Vec::new();
+    zf.extend_from_slice(b"TIT2");
+    zf.extend_from_slice(&0u32.to_be_bytes());
+    zf.extend_from_slice(&[0u8, 0u8]);
+    let tag = id3v23_tag(&[zf]);
+    let meta = read_tags(dsf_with_tail(108, &id3_chunk(&tag)), "dsf");
+    assert_eq!(meta.title, None);
+}
+
+#[test]
+fn dsf_tags_frame_vide_795() {
+    // text frame with only the encoding byte: decodes to empty -> not applied
+    let tag = id3v23_tag(&[id3_frame_raw(b"TIT2", 0x03, &[])]);
+    let meta = read_tags(dsf_with_tail(108, &id3_chunk(&tag)), "dsf");
+    assert_eq!(meta.title, None);
+    // unknown encoding byte: ignored
+    let tag = id3v23_tag(&[id3_frame_raw(b"TIT2", 0x07, b"Blue")]);
+    let meta = read_tags(dsf_with_tail(108, &id3_chunk(&tag)), "dsf");
+    assert_eq!(meta.title, None);
+}
+
+/// Minimal DFF (FRM8 + PROP + DSD data), optionally followed by extra chunks.
+fn dff_bytes(extra: &[u8]) -> Vec<u8> {
+    let mut b = Vec::new();
+    b.extend_from_slice(b"FRM8");
+    b.extend_from_slice(&0u64.to_be_bytes()); // form size (ignored)
+    b.extend_from_slice(b"DSD ");
+    let mut prop = Vec::new();
+    prop.extend_from_slice(b"SND ");
+    prop.extend_from_slice(b"FS  ");
+    prop.extend_from_slice(&4u64.to_be_bytes());
+    prop.extend_from_slice(&2_822_400u32.to_be_bytes());
+    prop.extend_from_slice(b"CHNL");
+    prop.extend_from_slice(&4u64.to_be_bytes());
+    prop.extend_from_slice(&2u16.to_be_bytes()); // channels
+    prop.extend_from_slice(&[1u8, 2u8]); // channel ids
+    b.extend_from_slice(b"PROP");
+    b.extend_from_slice(&(prop.len() as u64).to_be_bytes());
+    b.extend_from_slice(&prop);
+    b.extend_from_slice(b"DSD ");
+    b.extend_from_slice(&16u64.to_be_bytes());
+    b.extend_from_slice(&[0x81u8; 16]);
+    b.extend_from_slice(extra);
+    b
+}
+
+#[test]
+fn dff_tags_sans_id3_795() {
+    // DFF without any ID3 chunk: walk reaches EOF, default meta
+    let meta = read_tags(Cursor::new(dff_bytes(&[])), "dff");
+    assert_eq!(meta.title, None);
+}
+
+#[test]
+fn dff_tags_chunk_impair_avant_id3_795() {
+    // odd-sized JUNK chunk before the ID3 chunk: the pad byte must be skipped
+    let tag = id3v23_tag(&[id3v23_frame(b"TIT2", "Blue")]);
+    let mut extra = Vec::new();
+    extra.extend_from_slice(b"JUNK");
+    extra.extend_from_slice(&3u64.to_be_bytes()); // odd body size
+    extra.extend_from_slice(&[1u8, 2, 3]);
+    extra.push(0u8); // pad byte
+    extra.extend_from_slice(b"ID3 ");
+    extra.extend_from_slice(&(tag.len() as u64).to_be_bytes());
+    extra.extend_from_slice(&tag);
+    let meta = read_tags(Cursor::new(dff_bytes(&extra)), "dff");
+    assert_eq!(meta.title.as_deref(), Some("Blue"));
+}
+
+#[test]
+fn dff_tags_chunk_taille_zero_795() {
+    // zero-size chunk before ID3: the walk stops, default meta
+    let tag = id3v23_tag(&[id3v23_frame(b"TIT2", "Blue")]);
+    let mut extra = Vec::new();
+    extra.extend_from_slice(b"JUNK");
+    extra.extend_from_slice(&0u64.to_be_bytes());
+    extra.extend_from_slice(b"ID3 ");
+    extra.extend_from_slice(&(tag.len() as u64).to_be_bytes());
+    extra.extend_from_slice(&tag);
+    let meta = read_tags(Cursor::new(dff_bytes(&extra)), "dff");
+    assert_eq!(meta.title, None);
 }
