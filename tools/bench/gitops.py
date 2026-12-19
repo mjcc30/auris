@@ -6,6 +6,7 @@ import stat
 import subprocess
 import tarfile
 import tempfile
+import time
 from pathlib import Path
 
 
@@ -78,11 +79,23 @@ def diff_since(wt, base):
     return git(["diff", "--cached", base], wt).stdout
 
 
-def rmtree(path):
-    """Delete a directory tree, read-only files included (Windows, .git objects)."""
+def rmtree(path, attempts=5, delay=1.0, sleep=time.sleep):
+    """Delete a directory tree, read-only files included (Windows, .git objects).
+
+    A folder still held by an agent process (WinError 32) is retried with a
+    growing delay. Returns True when gone, False when it stays locked: never raises.
+    """
     def onerror(func, p, _exc):
         os.chmod(p, stat.S_IWRITE)
         func(p)
 
-    if Path(path).exists():
-        shutil.rmtree(path, onerror=onerror)
+    for i in range(attempts):
+        if not Path(path).exists():
+            return True
+        try:
+            shutil.rmtree(path, onerror=onerror)
+        except OSError as e:
+            print(f"warning: cannot delete {path} (attempt {i + 1}/{attempts}): {e}", flush=True)
+            if i < attempts - 1:
+                sleep(delay * (i + 1))
+    return not Path(path).exists()
