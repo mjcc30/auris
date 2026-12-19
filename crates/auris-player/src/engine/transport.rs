@@ -79,6 +79,9 @@ impl Engine {
     }
 
     pub(super) fn pause(&mut self) {
+        if lock::read(&self.state).status == PlayStatus::Stopped {
+            return; // nothing to pause
+        }
         if let Some(o) = &mut self.output {
             o.pause();
         }
@@ -86,7 +89,22 @@ impl Engine {
         self.publish();
     }
 
+    /// Goes on after a pause; after a stop, restarts the track shown: the
+    /// decoder has ended and there is nothing left to go on with (#822).
     pub(super) fn resume(&mut self) {
+        let stopped_at = {
+            let st = lock::read(&self.state);
+            let shown = st.current.as_ref().map(|t| &t.uri);
+            (st.status == PlayStatus::Stopped).then(|| {
+                st.queue_index
+                    .or_else(|| st.queue.iter().position(|t| Some(&t.uri) == shown))
+                    .unwrap_or(0)
+            })
+        };
+        if let Some(i) = stopped_at {
+            self.play_queue_index(i);
+            return;
+        }
         if let Some(o) = &mut self.output {
             o.resume();
         }
