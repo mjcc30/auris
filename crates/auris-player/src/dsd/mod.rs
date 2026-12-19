@@ -23,6 +23,7 @@
 mod dff;
 mod dop;
 mod dsf;
+mod tags;
 
 #[cfg(test)]
 pub(crate) mod tests;
@@ -33,6 +34,7 @@ use auris_core::{AurisError, Result};
 use auris_sources::SeekRead;
 
 pub use dop::DsdDecoder;
+pub(crate) use tags::read_dsd_tags;
 
 /// DoP marker (DoP Open Standard v1.1): 0x05 / 0xFA alternating each
 /// frame, identical on all channels of a frame. The DAC requires 32 consecutive

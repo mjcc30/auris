@@ -431,7 +431,7 @@ pub fn apply_raw_tag(meta: &mut TrackMeta, key: &str, value: &str) {
         "TITLE" | "TIT2" => {
             meta.title.get_or_insert(value.to_string());
         }
-        "ARTIST" | " TPE1" => {
+        "ARTIST" | "TPE1" => {
             meta.artist.get_or_insert(value.to_string());
         }
         "ALBUM" | "TALB" => {
@@ -446,7 +446,7 @@ pub fn apply_raw_tag(meta: &mut TrackMeta, key: &str, value: &str) {
         "DISCNUMBER" | "TPOS" | "DISC" => {
             meta.disc_number = value.split('/').next().and_then(|s| s.trim().parse().ok());
         }
-        "DATE" | "YEAR" | "TDRC" => {
+        "DATE" | "YEAR" | "TDRC" | "TYER" => {
             meta.year = value.chars().take(4).collect::<String>().parse().ok();
         }
         "GENRE" | "TCON" => {
@@ -602,7 +602,12 @@ pub fn probe_meta_with_path(
 ) -> Result<(TrackMeta, OutputSpec, Option<f64>)> {
     let ext_l = ext.to_ascii_lowercase();
     if ext_l == "dsf" || ext_l == "dff" {
-        let d = DsdDecoder::new(reader, TrackMeta::default())?;
+        // #795: read the container's ID3v2 tags BEFORE building the decoder
+        // (which seeks to data_offset). Best-effort: a corrupt ID3 must not
+        // break the probe (default TrackMeta).
+        let mut r = reader;
+        let meta = crate::dsd::read_dsd_tags(&mut *r, &ext_l).unwrap_or_default();
+        let d = DsdDecoder::new(r, meta)?;
         let meta = d.meta().clone();
         let spec = d.spec();
         let dur = d.duration_secs();
