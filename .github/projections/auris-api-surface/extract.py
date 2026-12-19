@@ -5,7 +5,8 @@ Two surfaces that must move together:
   * the HTTP routes the auris-web crate exposes (axum `.route("/path", get(h))`),
     REST /api/*, Subsonic /rest/* and the Volumio v1 compatibility layer.
 
-Source is parsed with regular expressions: nothing is compiled or executed.
+TypeScript exports are parsed with regular expressions, routes with a
+balanced-parentheses scan: nothing is compiled or executed.
 """
 
 import os
@@ -30,7 +31,6 @@ KIND_OF = {
     "type": "type",
     "enum": "enum",
 }
-ROUTE = re.compile(r"\.route\(\s*\"([^\"]+)\"\s*,\s*(.+?)\)\s*(?=\.|;|$|\n\s*\))", re.DOTALL)
 METHOD = re.compile(r"\b(get|post|put|delete|patch|head|options|any)\(\s*([\w:]+)")
 
 
@@ -55,6 +55,72 @@ def is_ui_source(path):
     return not (
         ".test." in base or ".stories." in base or "/stories/" in path or base.endswith(".d.ts")
     )
+
+
+def route_calls(text):
+    """Yield (path, handlers, start) for each `.route("path", <handlers>)` call.
+
+    The handlers argument is scanned with balanced parentheses, skipping
+    strings and comments: a comment between two `.route()` calls or chained
+    methods like `get(..).post(..)` can no longer swallow or truncate a
+    neighbouring route (#813).
+    """
+    n = len(text)
+    i = 0
+    while True:
+        start = text.find(".route(", i)
+        if start < 0:
+            return
+        k = start + len(".route(")
+        while k < n and text[k] in " \t\r\n":
+            k += 1
+        if k >= n or text[k] != '"':
+            i = start + 1
+            continue
+        k += 1
+        path_start = k
+        while k < n and text[k] != '"':
+            k += 2 if text[k] == "\\" else 1
+        if k >= n:
+            return
+        path = text[path_start:k]
+        k += 1
+        while k < n and text[k] in " \t\r\n":
+            k += 1
+        if k >= n or text[k] != ",":
+            i = start + 1
+            continue
+        k += 1
+        while k < n and text[k] in " \t\r\n":
+            k += 1
+        handlers_start = k
+        depth = 1
+        while k < n and depth:
+            c = text[k]
+            if c == '"':
+                k += 1
+                while k < n and text[k] != '"':
+                    k += 2 if text[k] == "\\" else 1
+            elif text.startswith("//", k):
+                newline = text.find("\n", k)
+                k = n if newline < 0 else newline
+                continue
+            elif text.startswith("/*", k):
+                end = text.find("*/", k + 2)
+                k = n if end < 0 else end + 2
+                continue
+            elif c == "(":
+                depth += 1
+            elif c == ")":
+                depth -= 1
+                if depth == 0:
+                    break
+            k += 1
+        if depth:
+            i = start + 1
+            continue
+        yield path, text[handlers_start:k], start
+        i = k + 1
 
 
 entities = {}
@@ -100,14 +166,13 @@ for path in files:
     if not (path.startswith("crates/auris-web/src/") and path.endswith(".rs")):
         continue
     text = read(path)
-    for match in ROUTE.finditer(text):
-        route_path, handlers = match.group(1), match.group(2)
+    for route_path, handlers, start in route_calls(text):
         methods = METHOD.findall(handlers)
         if not methods:
             continue
         mod_id = f"module:{path}"
         module(mod_id, "auris-web/" + path.removeprefix("crates/auris-web/src/"), path, "http")
-        line = text.count("\n", 0, match.start()) + 1
+        line = text.count("\n", 0, start) + 1
         for method, handler in methods:
             verb = method.upper()
             ent_id = f"route:{verb} {route_path}"
