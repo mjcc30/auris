@@ -36,6 +36,15 @@ export function SourceModal({ source, sources, onClose, refresh, say, onProbe }:
   const [qobuzAppId, setQobuzAppId] = useState(String((editing as Record<string, unknown> | null)?.app_id ?? ""));
   const [tidalToken, setTidalToken] = useState(""); // #540 — access_token collé dès l'ajout
   const [tidalRefresh, setTidalRefresh] = useState(""); // #540 — refresh_token (optionnel)
+  // #737 — Spotify Connect (librespot)
+  const [spotifyDeviceName, setSpotifyDeviceName] = useState(String((editing as Record<string, unknown> | null)?.device_name ?? ""));
+  const [spotifyUsername, setSpotifyUsername] = useState(String((editing as Record<string, unknown> | null)?.username ?? ""));
+  const [spotifyPassword, setSpotifyPassword] = useState(String((editing as Record<string, unknown> | null)?.password ?? "")); // #739 masked by the server
+  const [spotifyCredentialsPath, setSpotifyCredentialsPath] = useState(String((editing as Record<string, unknown> | null)?.credentials_path ?? ""));
+  const [spotifyBitrate, setSpotifyBitrate] = useState(Number((editing as Record<string, unknown> | null)?.bitrate ?? 320));
+  const [spotifyBackend, setSpotifyBackend] = useState(String((editing as Record<string, unknown> | null)?.backend ?? ""));
+  const [spotifyAlsaDevice, setSpotifyAlsaDevice] = useState(String((editing as Record<string, unknown> | null)?.alsa_device ?? "default"));
+  const [spotifyCacheDir, setSpotifyCacheDir] = useState(String((editing as Record<string, unknown> | null)?.cache_dir ?? ""));
   const [mounts, setMounts] = useState<MountInfo[]>([]);
   const [detecting, setDetecting] = useState(false);
   const [inDevice, setInDevice] = useState(String((editing as Record<string, unknown> | null)?.device ?? ""));
@@ -69,6 +78,16 @@ export function SourceModal({ source, sources, onClose, refresh, say, onProbe }:
       case "deezer": return makeSource(id, name.trim(), "deezer", {});
       case "jamendo": return makeSource(id, name.trim(), "jamendo", { client_id: clientId.trim() || null });
       case "youtube": return makeSource(id, name.trim(), "youtube", { quality: ytQuality, music_only: ytMusicOnly }); // #316
+      case "spotify": return makeSource(id, name.trim(), "spotify", { // #737
+        device_name: spotifyDeviceName.trim(),
+        username: spotifyUsername.trim(),
+        password: spotifyPassword,
+        credentials_path: spotifyCredentialsPath.trim(),
+        bitrate: spotifyBitrate,
+        backend: spotifyBackend.trim(),
+        alsa_device: spotifyAlsaDevice.trim(),
+        cache_dir: spotifyCacheDir.trim(),
+      });
     }
   };
 
@@ -111,7 +130,7 @@ export function SourceModal({ source, sources, onClose, refresh, say, onProbe }:
     finally { setDetecting(false); }
   };
 
-  const kinds: [SourceKindTab, string][] = [["local", "Dossier local"], ["usb", "USB"], ["smb", "NAS (SMB/CIFS)"], ["radio", "Radio"], ["http", "URL HTTP"], ["upnp", "UPnP/DLNA"], ["qobuz", "Qobuz"], ["tidal", "Tidal"], ["linein", "Line-in"], ["archive", "Internet Archive"], ["deezer", "Deezer (30 s)"], ["jamendo", "Jamendo (CC)"], ["youtube", "YouTube (yt-dlp)"]];
+  const kinds: [SourceKindTab, string][] = [["local", "Dossier local"], ["usb", "USB"], ["smb", "NAS (SMB/CIFS)"], ["radio", "Radio"], ["http", "URL HTTP"], ["upnp", "UPnP/DLNA"], ["qobuz", "Qobuz"], ["tidal", "Tidal"], ["linein", "Line-in"], ["archive", "Internet Archive"], ["deezer", "Deezer (30 s)"], ["jamendo", "Jamendo (CC)"], ["youtube", "YouTube (yt-dlp)"], ["spotify", "Spotify Connect"]];
 
   useEffect(() => {
     if (tab === "linein") api.inputDevices().then(setInDevices).catch(() => {});
@@ -255,6 +274,25 @@ export function SourceModal({ source, sources, onClose, refresh, say, onProbe }:
                 <input type="password" value={tidalRefresh} onChange={(e) => setTidalRefresh(e.target.value)} autoComplete="off" />
               </label>
               <div className="span2 meta">Créez une app gratuite sur developer.tidal.com et enregistrez-y la redirect_uri loopback « http://127.0.0.1:9095/callback » (sinon Tidal renvoie l'erreur 1005), puis collez ici son client_id. Connexion ensuite par redirection OAuth (comme Volumio) : cliquez sur « Connecter » sur la carte de la source et validez dans l'onglet du navigateur ouvert. Si la redirection bloque (popup, erreur 1005, port injoignable), collez plutôt l'access token Bearer ici ou via le bouton clé de la carte (#540) : il est validé à l'ajout et un test de lecture est lancé. La lecture passe par l'API Tidal avec votre compte ; favoris, playlists et recherche dans « Parcourir ».</div>
+            </>
+          )}
+          {tab === "spotify" && (
+            <>
+              <div className="span2 meta">Spotify Connect via <code>librespot</code> — Auris apparaît comme une enceinte dans l'app Spotify. Comme `linein`, c'est une entrée qui reçoit l'audio, pas un catalogue à parcourir. Le binaire <code>librespot</code> doit être installé (env <code>AURIS_LIBRESPOT_BIN</code> ou PATH).</div>
+              <label>Nom de l'enceinte (vide = nom de l'appareil)<input type="text" value={spotifyDeviceName} onChange={(e) => setSpotifyDeviceName(e.target.value)} placeholder="Salon" /></label>
+              <label>Débit
+                <select value={spotifyBitrate} onChange={(e) => setSpotifyBitrate(Number(e.target.value))}>
+                  <option value={96}>96 kbps</option>
+                  <option value={160}>160 kbps</option>
+                  <option value={320}>320 kbps</option>
+                </select>
+              </label>
+              <label>Nom d'utilisateur Spotify<input type="text" value={spotifyUsername} onChange={(e) => setSpotifyUsername(e.target.value)} placeholder="nom d'utilisateur (auth legacy)" autoComplete="off" /></label>
+              <label>Mot de passe Spotify<input type="password" value={spotifyPassword} onChange={(e) => setSpotifyPassword(e.target.value)} placeholder="•••••• (ou vide si credentials.json)" autoComplete="new-password" /></label>
+              <label className="span2">Chemin credentials.json (recommandé, OAuth)<input type="text" value={spotifyCredentialsPath} onChange={(e) => setSpotifyCredentialsPath(e.target.value)} placeholder="/chemin/vers/credentials.json" /></label>
+              <label>Backend librespot (vide = auto)<input type="text" value={spotifyBackend} onChange={(e) => setSpotifyBackend(e.target.value)} placeholder="alsa / rodio" /></label>
+              <label>Périphérique ALSA<input type="text" value={spotifyAlsaDevice} onChange={(e) => setSpotifyAlsaDevice(e.target.value)} placeholder="default" /></label>
+              <label className="span2">Dossier de cache librespot (vide = <code>&lt;data-dir&gt;/spotify-cache</code>)<input type="text" value={spotifyCacheDir} onChange={(e) => setSpotifyCacheDir(e.target.value)} placeholder="laisser vide pour le défaut" /></label>
             </>
           )}
         </div>

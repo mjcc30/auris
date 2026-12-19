@@ -472,6 +472,25 @@ const SCENARIOS = {
     await page.locator(".toolbar button", { hasText: "Flow" }).first().click();
     await page.waitForTimeout(600);
   },
+  // #737 — Spotify Connect as a source: the Sources view shows a Spotify card
+  // with the librespot status pill and Start/Stop buttons, and the add-source
+  // modal offers a « Spotify Connect » tab.
+  737: async (page) => {
+    await post("/api/__test/reset");
+    await post("/api/__test/mock-sources", {
+      sources: [{
+        id: "spotify", name: "Spotify Connect", enabled: true, kind: "spotify",
+        device_name: "Salon", username: "user@example.com", password: "********",
+        credentials_path: "", bitrate: 320, backend: "", alsa_device: "default", cache_dir: "",
+      }],
+      health: {},
+    });
+    await page.goto(BASE + "/", { waitUntil: "networkidle" });
+    await page.locator(".nav-item", { hasText: "Sources" }).click();
+    const card = page.locator(".src-card", { hasText: "Spotify Connect" }).first();
+    await card.waitFor({ state: "visible", timeout: 10000 });
+    await page.waitForTimeout(500);
+  },
 };
 
 // Fresh mock state with the given sources, on the home page.

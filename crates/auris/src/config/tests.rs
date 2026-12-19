@@ -368,3 +368,287 @@ fn restore_toml_valide_atomique_bak_et_verrou_702() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn spotify_settings_migrent_vers_une_source_737() {
+    let dir = tmp("spotify-migrate");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("config.toml");
+    // A config.toml from before #737, with a configured [settings.spotify] section.
+    let toml = r#"
+port = 3000
+
+[settings.spotify]
+enabled = true
+device_name = "Salon"
+username = "user@example.com"
+password = "secret"
+bitrate = 160
+backend = "alsa"
+alsa_device = "hw:0,0"
+cache_dir = "/tmp/spotify-cache"
+"#;
+    std::fs::write(&path, toml).unwrap();
+
+    let loaded = AppConfig::load(Some(dir.clone())).unwrap();
+
+    // The Spotify settings became a source.
+    assert_eq!(loaded.sources.len(), 1, "expected one migrated source");
+    let src = &loaded.sources[0];
+    assert_eq!(src.name, "Spotify Connect");
+    assert!(src.enabled);
+    match &src.kind {
+        auris_core::SourceKind::Spotify {
+            device_name,
+            username,
+            password,
+            credentials_path,
+            bitrate,
+            backend,
+            alsa_device,
+            cache_dir,
+        } => {
+            assert_eq!(device_name, "Salon");
+            assert_eq!(username, "user@example.com");
+            assert_eq!(password, "secret");
+            assert_eq!(credentials_path, "");
+            assert_eq!(*bitrate, 160);
+            assert_eq!(backend, "alsa");
+            assert_eq!(alsa_device, "hw:0,0");
+            assert_eq!(cache_dir, "/tmp/spotify-cache");
+        }
+        other => panic!("expected SourceKind::Spotify, got {other:?}"),
+    }
+
+    // The [settings.spotify] section is reset to defaults (no double migration).
+    assert!(!loaded.settings.spotify.enabled);
+    assert!(loaded.settings.spotify.username.is_empty());
+    assert!(loaded.settings.spotify.password.is_empty());
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn spotify_settings_vides_ne_migrent_pas_737() {
+    let dir = tmp("spotify-empty");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("config.toml");
+    // Default Spotify settings (never configured): nothing to migrate.
+    let toml = r#"
+port = 3000
+
+[settings.spotify]
+enabled = false
+"#;
+    std::fs::write(&path, toml).unwrap();
+
+    let loaded = AppConfig::load(Some(dir.clone())).unwrap();
+    assert!(
+        loaded.sources.is_empty(),
+        "default Spotify settings must not create a source"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn spotify_migration_preserve_les_autres_sources_737() {
+    let dir = tmp("spotify-preserve");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("config.toml");
+    let toml = r#"
+port = 3000
+
+[[sources]]
+id = "nas"
+name = "NAS"
+enabled = true
+kind = "local"
+path = "/mnt/nas"
+
+[settings.spotify]
+enabled = true
+username = "user@example.com"
+password = "secret"
+"#;
+    std::fs::write(&path, toml).unwrap();
+
+    let loaded = AppConfig::load(Some(dir.clone())).unwrap();
+    assert_eq!(loaded.sources.len(), 2, "NAS + migrated Spotify");
+    assert!(
+        loaded.sources.iter().any(
+            |s| matches!(&s.kind, auris_core::SourceKind::Local { path } if path == "/mnt/nas")
+        ),
+        "existing NAS source must be preserved"
+    );
+    assert!(
+        loaded
+            .sources
+            .iter()
+            .any(|s| matches!(&s.kind, auris_core::SourceKind::Spotify { .. })),
+        "Spotify source must be created"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn spotify_migration_fusionne_dans_la_source_existante_737() {
+    let dir = tmp("spotify-merge");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("config.toml");
+    // A Spotify source already exists (created in Sources) with empty
+    // credentials, and the legacy [settings.spotify] section is configured:
+    // the credentials must be merged into the source, not dropped silently.
+    let toml = r#"
+port = 3000
+
+[[sources]]
+id = "spotify"
+name = "Spotify Connect"
+enabled = true
+kind = "spotify"
+
+[settings.spotify]
+enabled = true
+username = "user@example.com"
+password = "secret"
+bitrate = 160
+alsa_device = "hw:0,0"
+"#;
+    std::fs::write(&path, toml).unwrap();
+
+    let loaded = AppConfig::load(Some(dir.clone())).unwrap();
+
+    assert_eq!(loaded.sources.len(), 1, "no second Spotify source");
+    match &loaded.sources[0].kind {
+        auris_core::SourceKind::Spotify {
+            username,
+            password,
+            bitrate,
+            alsa_device,
+            ..
+        } => {
+            assert_eq!(username, "user@example.com", "legacy username merged");
+            assert_eq!(password, "secret", "legacy password merged");
+            assert_eq!(*bitrate, 160, "legacy bitrate merged (source at default)");
+            assert_eq!(alsa_device, "hw:0,0", "legacy alsa_device merged");
+        }
+        other => panic!("expected SourceKind::Spotify, got {other:?}"),
+    }
+    // The legacy section is reset once merged (no double migration).
+    assert!(loaded.settings.spotify.username.is_empty());
+    assert!(loaded.settings.spotify.password.is_empty());
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn spotify_migration_conserve_les_valeurs_de_la_source_737() {
+    let dir = tmp("spotify-merge-conflict");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("config.toml");
+    // Both sides set different values: the source (canonical since #737)
+    // wins, the legacy section is still reset — the conflict is logged.
+    let toml = r#"
+port = 3000
+
+[[sources]]
+id = "spotify"
+name = "Spotify Connect"
+enabled = true
+kind = "spotify"
+username = "source-user"
+password = "source-pass"
+bitrate = 96
+
+[settings.spotify]
+enabled = true
+username = "legacy-user"
+password = "legacy-pass"
+bitrate = 160
+"#;
+    std::fs::write(&path, toml).unwrap();
+
+    let loaded = AppConfig::load(Some(dir.clone())).unwrap();
+
+    assert_eq!(loaded.sources.len(), 1);
+    match &loaded.sources[0].kind {
+        auris_core::SourceKind::Spotify {
+            username,
+            password,
+            bitrate,
+            ..
+        } => {
+            assert_eq!(username, "source-user", "source wins on conflict");
+            assert_eq!(password, "source-pass", "source wins on conflict");
+            assert_eq!(*bitrate, 96, "source wins on conflict");
+        }
+        other => panic!("expected SourceKind::Spotify, got {other:?}"),
+    }
+    assert!(loaded.settings.spotify.username.is_empty());
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn spotify_migration_evite_la_collision_d_id_737() {
+    let dir = tmp("spotify-id-collision");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("config.toml");
+    // A source of another kind already owns the id "spotify", and the legacy
+    // [settings.spotify] section is configured: the migrated source must get
+    // a distinct id (same rule as the UI's uniqueId), otherwise
+    // SourcesManager::with_data_dir dedups by id (last wins) and the existing
+    // source is silently dropped.
+    let root = dir.to_string_lossy().replace('\\', "/");
+    let toml = format!(
+        r#"
+port = 3000
+
+[[sources]]
+id = "spotify"
+name = "Dossier local"
+enabled = true
+kind = "local"
+path = "{root}"
+
+[settings.spotify]
+enabled = true
+username = "user@example.com"
+password = "secret"
+"#
+    );
+    std::fs::write(&path, toml).unwrap();
+
+    let loaded = AppConfig::load(Some(dir.clone())).unwrap();
+
+    assert_eq!(loaded.sources.len(), 2, "local + migrated Spotify");
+    let local = loaded
+        .sources
+        .iter()
+        .find(|s| matches!(&s.kind, auris_core::SourceKind::Local { .. }))
+        .expect("local source preserved");
+    assert_eq!(local.id, "spotify");
+    let spotify = loaded
+        .sources
+        .iter()
+        .find(|s| matches!(&s.kind, auris_core::SourceKind::Spotify { .. }))
+        .expect("Spotify source migrated");
+    assert_ne!(
+        spotify.id, "spotify",
+        "migrated source must not reuse the id of the local source"
+    );
+
+    // Both sources survive SourcesManager::with_data_dir (dedup by id).
+    let mgr =
+        auris_sources::SourcesManager::with_data_dir(loaded.sources.clone(), Some(dir.clone()))
+            .unwrap();
+    let listed = mgr.list();
+    let listed_ids: Vec<&str> = listed.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(listed.len(), 2, "both sources listed, got {listed_ids:?}");
+    assert!(listed_ids.contains(&"spotify"));
+    assert!(listed_ids.contains(&spotify.id.as_str()));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

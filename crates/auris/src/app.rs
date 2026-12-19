@@ -296,8 +296,11 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
         .parse()
         .context("adresse d'écoute invalide (host:port)")?;
 
-    // Spotify Connect: auto-start if enabled in the settings (#24)
-    if state.settings.read().unwrap().spotify.enabled {
+    // Spotify Connect: auto-start when an enabled source exists (#24, #737).
+    // The configuration lives in the Sources since #737: reading
+    // `settings.spotify.enabled` here would never fire, the migration resets
+    // that section.
+    if auris_web::spotify::enabled_spotify_settings(&state.sources.list()).is_some() {
         *state.bound_addr.write().unwrap() = Some(addr);
         let st = state.clone();
         tokio::spawn(async move {

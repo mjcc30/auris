@@ -781,5 +781,13 @@
   "Tri archive.org :": "Sort (archive.org):",
   "Date": "Date",
   "Réinitialiser les filtres": "Reset filters",
-  "Filtres archive.org": "archive.org filters"
+  "Filtres archive.org": "archive.org filters",
+  "Arrêt": "Stop",
+  "Arrêter librespot": "Stop librespot",
+  "Arrêté": "Stopped",
+  "Démarrage": "Starting",
+  "Démarrer librespot (Spotify Connect)": "Start librespot (Spotify Connect)",
+  "En ligne": "Online",
+  "Ouvrir Sources": "Open Sources",
+  "Spotify Connect se configure désormais dans Sources, comme Qobuz, Tidal ou YouTube (#737).": "Spotify Connect is now configured in Sources, like Qobuz, Tidal or YouTube (#737)."
 }
