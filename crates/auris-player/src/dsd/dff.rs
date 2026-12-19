@@ -1,6 +1,6 @@
 //! DFF / DSDIFF (Philips, big-endian) header parser.
 
-use std::io::{Read, Seek, SeekFrom};
+use std::io::SeekFrom;
 
 use auris_core::{AurisError, Result};
 use auris_sources::SeekRead;
@@ -21,9 +21,11 @@ fn rd_u64be(b: &[u8], off: usize) -> u64 {
 /// Parses a DFF (EA IFF 85, **big-endian**): "FRM8" + form size (u64 BE, 4..12)
 /// then form type "DSD " (12..16), then chunks `id(4) + size(u64 BE) + body`
 /// from offset 16.
-/// "PROP" chunk: "SND " + count (u32 BE) + properties `id(4) + size(u64 BE) + data`
-/// (FS = rate u32 BE, CHNL = channels u16 BE, CMPR = compression type 4 bytes).
-/// "DSD " chunk: raw DSD data, 4096-byte blocks per channel interleaved.
+/// "PROP" chunk: "SND " followed directly by the sub-chunks
+/// `id(4) + size(u64 BE) + data` up to the end of the chunk, no count field
+/// (FS = rate u32 BE, CHNL = channels u16 BE + ids, CMPR = compression type 4
+/// bytes + name). Odd-sized chunks are followed by a pad byte (EA IFF 85).
+/// "DSD " chunk: raw DSD data, interleaved byte by byte (L R L R...).
 pub(super) fn parse_dff(reader: &mut dyn SeekRead, head: &[u8]) -> Result<DsdInfo> {
     if head.len() < 16 || &head[12..16] != b"DSD " {
         return Err(AurisError::UnsupportedFormat("DFF sans form DSD".into()));
@@ -48,12 +50,8 @@ pub(super) fn parse_dff(reader: &mut dyn SeekRead, head: &[u8]) -> Result<DsdInf
                 let pn = reader.read(&mut prop)?;
                 let prop = &prop[..pn];
                 if prop.len() >= 8 && &prop[0..4] == b"SND " {
-                    let count = rd_u32be(prop, 4);
-                    let mut p = 8usize;
-                    for _ in 0..count {
-                        if p + 12 > prop.len() {
-                            break;
-                        }
+                    let mut p = 4usize;
+                    while p + 12 <= prop.len() {
                         let pid = &prop[p..p + 4];
                         let psize = rd_u64be(prop, p + 4) as usize;
                         let pdata = p + 12;
@@ -68,7 +66,7 @@ pub(super) fn parse_dff(reader: &mut dyn SeekRead, head: &[u8]) -> Result<DsdInf
                             }
                             _ => {}
                         }
-                        p = pdata + psize;
+                        p = pdata.saturating_add(psize + (psize & 1));
                     }
                 }
             }
@@ -79,7 +77,7 @@ pub(super) fn parse_dff(reader: &mut dyn SeekRead, head: &[u8]) -> Result<DsdInf
             }
             _ => {}
         }
-        pos += 12 + size;
+        pos += 12 + size + (size & 1);
         if size == 0 {
             break;
         }
@@ -106,6 +104,7 @@ pub(super) fn parse_dff(reader: &mut dyn SeekRead, head: &[u8]) -> Result<DsdInf
         samples_per_channel: samples,
         data_offset,
         block_bytes_per_channel: 4096,
+        interleaved: true,
         lsb_first: false, // DFF (DSDIFF): bits MSB-first in each byte (Philips convention)
     })
 }

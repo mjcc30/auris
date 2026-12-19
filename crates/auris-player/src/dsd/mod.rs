@@ -27,7 +27,7 @@ mod dsf;
 #[cfg(test)]
 pub(crate) mod tests;
 
-use std::io::{Read, Seek, SeekFrom};
+use std::io::SeekFrom;
 
 use auris_core::{AurisError, Result};
 use auris_sources::SeekRead;
@@ -52,6 +52,9 @@ pub struct DsdInfo {
     pub samples_per_channel: u64,
     pub data_offset: u64,
     pub block_bytes_per_channel: usize,
+    /// true for a DFF, whose data is interleaved byte by byte (L R L R...);
+    /// false for a DSF, whose blocks of `block_bytes_per_channel` are planar.
+    pub interleaved: bool,
     /// true for a DSF (bits LSB-first in each byte), false for a DFF
     /// (MSB-first). Used to place the oldest bit in bit 15 (slot
     /// t0) of the 16-bit DoP field.

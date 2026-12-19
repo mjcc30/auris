@@ -15,6 +15,7 @@ pub struct DsdDecoder {
     block_buf: Vec<u8>,
     block_valid: usize,
     block_pos: usize,      // DoP frames already consumed in the current block
+    pending_skip: usize,   // frames to skip in the next loaded block (after a seek)
     block_base_frame: u64, // global index of the 1st frame of the current block
     dop_frames_out: u64,
     meta: TrackMeta,
@@ -34,6 +35,7 @@ impl DsdDecoder {
             block_buf: Vec::new(),
             block_valid: 0,
             block_pos: 0,
+            pending_skip: 0,
             block_base_frame: 0,
             dop_frames_out: 0,
             meta,
@@ -52,10 +54,23 @@ impl DsdDecoder {
         if n == 0 {
             return Ok(false);
         }
-        self.block_base_frame = self.dop_frames_out;
+        let n = if self.info.interleaved {
+            // Split L R L R... into one plane per channel; a truncated
+            // tail keeps the "only the last plane is short" shape.
+            let mut planar = vec![0u8; bs * ch];
+            for (i, byte) in buf[..n].iter().enumerate() {
+                planar[(i % ch) * bs + i / ch] = *byte;
+            }
+            buf = planar;
+            bs * (ch - 1) + n / ch
+        } else {
+            n
+        };
+        let skip = std::mem::take(&mut self.pending_skip);
+        self.block_base_frame = self.dop_frames_out - skip as u64;
         self.block_buf = buf;
         self.block_valid = n;
-        self.block_pos = 0;
+        self.block_pos = skip;
         Ok(true)
     }
 
@@ -146,7 +161,8 @@ impl Decoder for DsdDecoder {
         self.dop_frames_out = frame;
         self.block_base_frame = block_index * fpb;
         self.block_valid = 0;
-        self.block_pos = (frame % fpb) as usize;
+        self.block_pos = 0;
+        self.pending_skip = (frame % fpb) as usize;
         Ok(())
     }
 }

@@ -70,6 +70,7 @@ pub(super) fn parse_dsf(head: &[u8]) -> Result<DsdInfo> {
         samples_per_channel: samples,
         data_offset,
         block_bytes_per_channel: if block_bytes > 0 { block_bytes } else { 4096 },
+        interleaved: false,
         lsb_first: true, // DSF: bits LSB-first in each byte (Sony spec)
     })
 }
