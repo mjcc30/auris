@@ -1,10 +1,18 @@
 # HANDOFF.md — recovery after session loss
 
+## 2026-12-19 (v65) — #827 mergée avant #821 : sans conséquence, #821 et #820 fermées
+
+- mjcc30 a mergé #827 (squash 844e1950) alors que #821 était encore ouverte. **Sans conséquence** : la branche de #827 empilait les commits de #821, et le squash est fidèle (arbre `crates/` identique au merge 49442614). Contenu de #821 vérifié présent dans main élément par élément : `DEVICE_ACCESS`, `alsa_period` (tampon 100 ms) + son test `..._820`, `tracing::warn!` des replis dans `publish_msg`. Diff directionnel tête de #821 → main : seules les anciennes signatures (`for_dac(rate)` 1 arg, `declick.silence` direct) manquent, évoluées par le silence DoP de #826.
+- **#821 fermée comme superseded** (pas mergée) avec commentaire explicatif ; **issue #820 fermée** aussi — elle dépendait du « Closes #820 » de #821, jamais mergée (piège « Refs/Closes » déjà noté). #820 n'avait pas de carte kanban (projectItems vide), rien à déplacer.
+- CI main 844e1950 au moment de la note : mutants et miroir verts, docker en cours, 0 échec sur les checks de #827.
+- Reste inchangé : écoute DSD sur le vrai ZD3 à faire par mjcc30. Branches `fix/player/dop-silence` et `fix/player/dac-open-race` supprimables (mergée/fermée).
+- Cette note remplace la ligne « Reste : #821 à merger avant #827 » de v64, devenue fausse.
+
 ## 2026-12-19 (v64) — PR #827 débloquée : conflits résolus (Mistral Vibe)
 
 - Conflits de #827 (`fix/player/dop-silence`) résolus par un merge d'`origin/main` (commit 49442614, poussé). Cause : le seul commit de main absent de la branche est le squash de #818 (57b152a7), dont le contenu est **identique** à ce que la branche contient déjà (commits originaux de `fix/player/zd3-clicks-815`, `git diff` vide sur `crates/`) — les deux côtés avaient modifié les mêmes lignes depuis la base de merge (12b906f8).
 - Résolution : côté branche conservé sur les 6 fichiers en conflit (`output/render.rs`, `output/cpal_stream.rs`, `output/mod.rs`, `output/declick_tests.rs`, `wasapi_exclusive/worker.rs`, `HANDOFF.md`). La branche est un sur-ensemble de main : #818 (identique au squash) + #821 (`dac-open-race`, pas encore mergée) + silence DoP (#826). L'arbre du merge est **byte-identique** à f4a453c9 (CI verte) : le commit n'apporte que l'ascendance main, aucun contenu nouveau. PR redevenue MERGEABLE, CI relancée sur le nouveau head, commentaire explicatif posté sur la PR.
-- Reste : #821 à merger avant #827 ; écoute DSD sur le vrai ZD3 à faire par mjcc30.
+- Reste (v64, obsolète — voir v65) : #821 n'a plus à être mergée, son contenu est dans main via #827 ; écoute DSD sur le vrai ZD3 à faire par mjcc30.
 - Piège : le worktree `D:/projects/auris/wt-dac-open-race` (session Claude Code) est resté sur f4a453c9, en retard d'un commit — tirer avant d'y pousser. Worktree de résolution `D:/projects/auris/wt-827` supprimé après usage.
 
 ## 2026-12-19 (v63) — ZD3 : retour du DAC et craquements (#815)
