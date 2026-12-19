@@ -133,7 +133,7 @@ fn a_seek_without_silence_crosses_over_815() {
 #[test]
 fn a_new_dac_stream_fades_in_815() {
     let (mut prod, mut cons) = make_ring(8);
-    let mut state = RenderState::for_dac(44_100);
+    let mut state = RenderState::for_dac(44_100, false);
     prod.try_push(loud_chunk(1_024)).unwrap();
 
     let heard = render(&mut state, &mut cons, &AtomicU64::new(1));

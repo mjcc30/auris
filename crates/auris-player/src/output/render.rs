@@ -12,6 +12,7 @@ use tokio::sync::broadcast;
 use super::Cons;
 use super::declick::Declick;
 use crate::decoder::ChunkData;
+use crate::dsd::dop_marker;
 use crate::dsp::dsp_sample;
 use crate::eq::{EqConfig, EqProcessor};
 use crate::karaoke::KaraokeCfg;
@@ -37,6 +38,9 @@ pub(crate) enum Stash {
     F32(Vec<f32>, usize),
     Dop(Vec<i32>, usize),
 }
+
+/// DSD silence: two 0x69 bytes, the payload of one DoP word.
+const DSD_IDLE: i32 = 0x6969;
 
 /// Maximum number of reusable `Arc<[f32]>` slots kept per stream for
 /// "Play here" forwarding (covers the 128-frame broadcast channel + slack).
@@ -111,6 +115,10 @@ pub(crate) struct RenderState {
     /// Generation of the chunk being played.
     generation: Option<u64>,
     declick: Declick,
+    /// DoP stream: its gaps carry DSD silence, never PCM zeros (#826).
+    dop: bool,
+    /// DoP frames sent, gaps included: gives the marker of the next one.
+    dop_frames: u64,
     /// Plays silence without consuming the ring.
     pub(crate) paused: bool,
     eq_proc: EqProcessor,
@@ -124,10 +132,27 @@ impl RenderState {
     }
 
     /// State of a stream just opened on a DAC: the sound fades in (#815).
-    pub(crate) fn for_dac(rate: u32) -> Self {
+    pub(crate) fn for_dac(rate: u32, dop: bool) -> Self {
         Self {
+            dop,
             declick: Declick::after_silence(rate),
             ..Self::default()
+        }
+    }
+
+    /// Fills whole frames with the silence this stream needs.
+    fn silence<T: WriteOut>(&mut self, data: &mut [T], channels: usize) {
+        if !self.dop {
+            self.declick
+                .silence(data, channels, |v| T::from_f32(v, 1.0));
+            return;
+        }
+        for frame in data.chunks_mut(channels.max(1)) {
+            frame.fill(T::from_dop24(
+                (dop_marker(self.dop_frames) << 16) | DSD_IDLE,
+                1.0,
+            ));
+            self.dop_frames += 1;
         }
     }
 
@@ -190,9 +215,7 @@ pub(crate) fn render_samples<T: WriteOut>(
     let mut i = 0usize;
     let mut frames_written = 0u64;
     if state.paused {
-        state
-            .declick
-            .silence(data, out_channels, |v| T::from_f32(v, 1.0));
+        state.silence(data, out_channels);
         i = data.len();
     }
     while i < data.len() {
@@ -214,9 +237,7 @@ pub(crate) fn render_samples<T: WriteOut>(
                 Some(_) => continue, // stale generation (seek)
                 None => {
                     // underrun: fill with silence without counting frames as played
-                    state
-                        .declick
-                        .silence(&mut data[i..], out_channels, |v| T::from_f32(v, 1.0));
+                    state.silence(&mut data[i..], out_channels);
                     i = data.len();
                 }
             }
@@ -248,12 +269,17 @@ pub(crate) fn render_samples<T: WriteOut>(
                 let frames = v.len() / src_ch;
                 while *off / src_ch < frames && i < data.len() {
                     let f = *off / src_ch;
+                    // the DSD bits go through untouched; the marker follows the
+                    // stream, not the file, to alternate across gaps and seeks
+                    let marker = dop_marker(state.dop_frames) << 16;
+                    state.dop_frames += 1;
                     for oc in 0..out_channels {
                         if i >= data.len() {
                             break;
                         }
                         let ic = oc.min(src_ch - 1);
-                        data[i] = T::from_dop24(v[f * src_ch + ic], gain);
+                        let bits = v[f * src_ch + ic] & 0xFFFF;
+                        data[i] = T::from_dop24(marker | bits, gain);
                         i += 1;
                     }
                     *off += src_ch;
@@ -420,3 +446,7 @@ mod rt_alloc_tests;
 #[cfg(test)]
 #[path = "declick_tests.rs"]
 mod declick_tests;
+
+#[cfg(test)]
+#[path = "dop_gap_tests.rs"]
+mod dop_gap_tests;

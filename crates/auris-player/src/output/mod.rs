@@ -13,8 +13,8 @@ mod live;
 mod render;
 mod virtual_stream;
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use auris_core::{AudioDeviceInfo, AurisError, Result, looks_like_bluetooth};
@@ -30,6 +30,10 @@ pub(crate) use render::{RenderParams, RenderState, render_samples};
 // used by the exclusive WASAPI worker (Windows) and period-buffer tests
 #[cfg(any(target_os = "windows", test))]
 pub(crate) use render::WriteOut;
+
+/// Listing the devices opens each card for a moment: a track starting right then
+/// would find its DAC busy and fall back to the default output (#820).
+static DEVICE_ACCESS: Mutex<()> = Mutex::new(());
 
 /// A dead or very slow device must not block the engine.
 const MAX_FADE_WAIT: Duration = Duration::from_millis(500);
@@ -123,6 +127,7 @@ impl AudioOutput {
     /// duplicates: a USB DAC plugged in after startup thus appears in
     /// the list even if it was not present at launch.
     pub fn devices() -> Vec<AudioDeviceInfo> {
+        let _access = crate::lock::lock(&DEVICE_ACCESS);
         let mut out: Vec<AudioDeviceInfo> = Vec::new();
         let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
         let mut defaults: std::collections::HashSet<String> = std::collections::HashSet::new();
@@ -416,7 +421,7 @@ impl Drop for AudioOutput {
 
 #[cfg(test)]
 mod tests {
-    use super::{AudioDeviceInfo, resolve_device_name};
+    use super::{AudioDeviceInfo, AudioOutput, DEVICE_ACCESS, resolve_device_name};
 
     fn dev(name: &str, is_default: bool) -> AudioDeviceInfo {
         AudioDeviceInfo {
@@ -428,6 +433,20 @@ mod tests {
             max_channels: 2,
             is_bluetooth: auris_core::looks_like_bluetooth(name),
         }
+    }
+
+    #[test]
+    fn listing_the_devices_waits_for_a_stream_being_opened_820() {
+        let opening = crate::lock::lock(&DEVICE_ACCESS);
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            AudioOutput::devices();
+            let _ = tx.send(());
+        });
+        let wait = std::time::Duration::from_secs(3);
+        assert!(rx.recv_timeout(wait).is_err(), "the cards were opened");
+        drop(opening);
+        assert!(rx.recv_timeout(wait * 10).is_ok(), "listed once it is open");
     }
 
     #[test]

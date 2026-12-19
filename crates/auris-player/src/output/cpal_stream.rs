@@ -5,7 +5,9 @@ use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 
 use auris_core::{AurisError, BrowserFrame, Result};
 use cpal::traits::{DeviceTrait, StreamTrait};
-use cpal::{BufferSize, I24, SampleFormat, StreamConfig, SupportedStreamConfigRange};
+use cpal::{
+    BufferSize, I24, SampleFormat, StreamConfig, SupportedBufferSize, SupportedStreamConfigRange,
+};
 use tokio::sync::broadcast;
 
 #[cfg(target_os = "windows")]
@@ -14,6 +16,17 @@ use super::{AudioOutput, Cons, RenderState, compute_gain, live, render_samples};
 use crate::decoder::OutputSpec;
 use crate::eq::EqConfig;
 use crate::karaoke::KaraokeCfg;
+
+/// 50 ms period, so a 100 ms buffer (cpal uses two periods): the ALSA default
+/// was 10 ms on a USB DAC, too short for a busy Raspberry Pi (#820).
+fn alsa_period(rate: u32, supported: &SupportedBufferSize) -> BufferSize {
+    match supported {
+        SupportedBufferSize::Range { min, max } => {
+            BufferSize::Fixed((rate / 20).min(*max).max(*min))
+        }
+        SupportedBufferSize::Unknown => BufferSize::Default,
+    }
+}
 
 impl AudioOutput {
     /// Builds (and replaces) the output stream for a given spec.
@@ -78,6 +91,7 @@ impl AudioOutput {
             );
         };
 
+        let _access = crate::lock::lock(&super::DEVICE_ACCESS);
         // Native DSD (#756): raw DSD on the ALSA card, else DoP below (the
         // engine falls back to PCM if DoP cannot open either).
         if self.dsd_native && spec.is_dsd_dop {
@@ -228,7 +242,11 @@ impl AudioOutput {
         let stream_config = StreamConfig {
             channels: range.channels(),
             sample_rate: spec.rate,
-            buffer_size: BufferSize::Default,
+            buffer_size: if cfg!(target_os = "linux") {
+                alsa_period(spec.rate, range.buffer_size())
+            } else {
+                BufferSize::Default
+            },
         };
         let src_channels = spec.channels as usize;
         // The browser stream only carries f32 PCM (no DoP frames).
@@ -252,7 +270,7 @@ impl AudioOutput {
                 let mut slot = slot;
                 let dead = live.dead.clone();
                 // Persistent audio-thread state: partial chunk stash + cached DSP configs.
-                let mut render_state = RenderState::for_dac(spec.rate);
+                let mut render_state = RenderState::for_dac(spec.rate, spec.is_dsd_dop);
                 let rate = u64::from(spec.rate.max(1));
                 let paused = self.paused.clone();
                 let latency_us = self.latency_us.clone();
@@ -321,5 +339,25 @@ impl AudioOutput {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_alsa_period_is_50_ms_within_the_limits_of_the_card_820() {
+        let range = |min, max| SupportedBufferSize::Range { min, max };
+        let period = |rate, r: &SupportedBufferSize| alsa_period(rate, r);
+        assert_eq!(period(192_000, &range(6, 65_536)), BufferSize::Fixed(9_600));
+        assert_eq!(period(44_100, &range(6, 65_536)), BufferSize::Fixed(2_205));
+        assert_eq!(period(192_000, &range(6, 4_096)), BufferSize::Fixed(4_096));
+        assert_eq!(
+            period(8_000, &range(1_024, 4_096)),
+            BufferSize::Fixed(1_024)
+        );
+        let unknown = SupportedBufferSize::Unknown;
+        assert_eq!(period(44_100, &unknown), BufferSize::Default);
     }
 }

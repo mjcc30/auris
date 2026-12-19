@@ -722,6 +722,9 @@ impl Engine {
     }
 
     fn publish_msg(&self, kind: &str, msg: &str) {
+        if kind != "info" {
+            tracing::warn!("{msg}");
+        }
         let _ = self.events.send(WsEvent::message(kind, msg));
     }
 
