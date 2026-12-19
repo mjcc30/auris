@@ -1,5 +1,26 @@
 # HANDOFF.md — recovery after session loss
 
+## 2026-12-19 (v67) — #796 iter 2 : garde de préchargement corrigé (pause) + mesure avant/après (branche `fix/player/preload-loop-796`)
+
+- **Revue iter 1 (changes_requested)** : le garde `preload_dropped_uri` était aussi posé quand l'abandon du préchargement venait du statut (pause) → après reprise, `maybe_preload` ne relançait jamais le worker → gapless/crossfade perdu (trou audible). Preuve A/B de la revue : le test du scénario preload en vol → pause → Ready même format → reprise était rouge sur la branche.
+- **Correctif** (commit `5cee642f`) : dans `handle_pending_msg` (engine.rs), la compatibilité de format (rate/channels/DoP) est séparée du check `status == Playing`. Garde posé uniquement pour une incompatibilité de format réelle (et pour Error/EndOfTrack avant Ready — compromis assumé et commenté : une erreur transitoire type timeout NAS n'est plus retentée jusqu'au changement de piste) ; un abandon dû à la pause se fait SANS garde → retry après reprise, gapless préservé. Aucune boucle possible : `maybe_preload` retourne tôt quand le statut n'est pas Playing.
+- **Tests** (engine_tests.rs) : `paused_ready_drop_keeps_preload_retry_796` (rouge sur l'iter 1, vert après correctif) et `incompatible_ready_sets_preload_guard_796` (verte avant/après, pinne la correction de la boucle). `cargo test -p auris-player` 155/155, clippy `-D warnings` 0 warning, fmt OK. Flake préexistant observé (hors diff) : `mixer::tests::set_count_recale_le_compteur` a échoué 1 fois sur 2 runs complets (timing) ; passe en isolation et au run suivant.
+- **Mesure avant/après sur instance release isolée** (auris-verify : build release, 127.0.0.1, data-dir frais, sortie navigateur + drain `/ws/audio`, `RUST_LOG=debug`) : paire locale de formats incompatibles empruntant le même chemin `!compat` que le DSF du NAS — piste courante FLAC 44,1 kHz 30 s → suivante FLAC 96 kHz 30 s, `crossfade_secs=12` (fenêtre de préchargement : de 17 s à la fin de A, soit 13 s). Comptage des lignes « engine: préchargement piste suivante » dans `logs/auris.log` :
+  - **avant** (`cd76e23c`, sans correctif) : **72 lignes en 14,8 s = 4,86/s, une toutes les 209 ms** (le tick moteur de 200 ms) — la boucle de #796 est reproduite ; elle s'arrête à la fin de la piste A ;
+  - **après** (`5cee642f`) : **1 ligne unique**, puis plus rien sur toute la fenêtre.
+  - Dans les deux cas la piste B (96 kHz) joue ensuite normalement : le fichier est décodable, l'abandon vient bien du check de format, pas d'une erreur de décodage.
+  - Le vrai DSF du NAS reste à re-tester par mjcc30 (l'agent n'a pas accès au NAS).
+- **Projections** : `projections compare origin/main...HEAD --all --trust` 4/4, aucune carte changée ; `projections check` 4/4 OK.
+
+## 2026-12-19 (v66) — #796 boucle de préchargement DSF corrigée (branche `fix/player/preload-loop-796`)
+
+- **Cause** : dans `handle_pending_msg` (`engine.rs`), quand un préchargement est abandonné (format incompatible au `Ready`, ou `Error`/`EndOfTrack` avant `Ready`), `pending_next` est vidé par `.take()`. Au tick moteur suivant (~200 ms), `maybe_preload()` voit `pending_next.is_none()` et relance un worker pour la même URI → boucle infinie (logs « préchargement piste suivante » toutes les ~200 ms, ouverture réseau/disque répétée).
+- **Correctif** : nouveau champ `Engine.preload_dropped_uri: Option<String>`. Posé dans `handle_pending_msg` aux deux points d'abandon ; vérifié dans `maybe_preload` (retour anticipé si l'URI correspond) ; effacé dans `start_track`, `stop_playback` et `promote_pending` (changement de contexte de piste).
+- **Tests** (TDD, dans `engine_tests.rs`) : `preload_dropped_uri_blocks_retry_796` (rouge sans le garde, vert avec), `start_track_clears_preload_dropped_uri_796`, `stop_playback_clears_preload_dropped_uri_796`. Helper `preload_test_engine` construisant un `Engine` minimal.
+- **Validation** : `cargo fmt --check`, `clippy --all-targets -D warnings` (0 warn), `cargo test -p auris-player` (153 unitaires + intégrations, 0 échec), `projections compare origin/main...HEAD --all --trust` : aucune carte changée, `projections check` 4/4 OK.
+- **Non mesuré sur instance réelle** (auris-verify) : la reproduction avec le vrai DSF du NAS reste à faire par mjcc30 (l'agent n'a pas accès au NAS). Le correctif est prouvé par test unitaire du garde-fou.
+- Commit `3d3e27e` sur `fix/player/preload-loop-796`, base `fix/finir-le-milestone-v0-9-0-avant-la-release` (= origin/main cd76e23c). Pas de push : le mode PR de Timon s'en charge.
+
 ## 2026-12-19 (v65) — #827 mergée avant #821 : sans conséquence, #821 et #820 fermées
 
 - mjcc30 a mergé #827 (squash 844e1950) alors que #821 était encore ouverte. **Sans conséquence** : la branche de #827 empilait les commits de #821, et le squash est fidèle (arbre `crates/` identique au merge 49442614). Contenu de #821 vérifié présent dans main élément par élément : `DEVICE_ACCESS`, `alsa_period` (tampon 100 ms) + son test `..._820`, `tracing::warn!` des replis dans `publish_msg`. Diff directionnel tête de #821 → main : seules les anciennes signatures (`for_dac(rate)` 1 arg, `declick.silence` direct) manquent, évoluées par le silence DoP de #826.
