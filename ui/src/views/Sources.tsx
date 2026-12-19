@@ -53,9 +53,10 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
       api.spotifyStatus().then((st) => { if (!cancelled) setSpotifyStatus(st); }).catch(() => {});
     };
     load();
-    const iv = setInterval(() => {
-      setSpotifyStatus((cur) => { if (cur?.running) load(); return cur; });
-    }, 3000);
+    // Poll unconditionally: librespot can start outside the card (boot
+    // autostart #24) or crash — gating the reload on `running` would freeze
+    // the card on a stale status.
+    const iv = setInterval(load, 3000);
     return () => { cancelled = true; clearInterval(iv); };
   }, [hasSpotifySource]);
 

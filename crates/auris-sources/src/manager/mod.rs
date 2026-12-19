@@ -56,6 +56,23 @@ pub struct SourcesManager {
     pub(crate) spotify_cache: std::sync::Mutex<HashMap<String, String>>,
 }
 
+/// #737: at most one Spotify Connect source — the hub starts the first
+/// enabled one, so a second source would run with the wrong configuration
+/// (its Démarrer button included). The source being replaced (same id) is
+/// excluded so `update` can re-add it.
+fn check_spotify_unique(sources: &[Source], new: &Source) -> Result<()> {
+    if matches!(&new.kind, SourceKind::Spotify { .. })
+        && sources
+            .iter()
+            .any(|s| s.id != new.id && matches!(&s.kind, SourceKind::Spotify { .. }))
+    {
+        return Err(AurisError::other(
+            "une source Spotify Connect existe déjà (une seule est supportée)",
+        ));
+    }
+    Ok(())
+}
+
 impl SourcesManager {
     pub fn new(sources: Vec<Source>) -> Result<Self> {
         Self::with_data_dir(sources, None)
@@ -178,17 +195,15 @@ impl SourcesManager {
     }
 
     pub fn add(&self, source: Source) -> Result<()> {
-        if self
-            .sources
-            .read()
-            .unwrap()
-            .iter()
-            .any(|s| s.id == source.id)
         {
-            return Err(AurisError::other(format!(
-                "une source avec l'id '{}' existe déjà",
-                source.id
-            )));
+            let sources = self.sources.read().unwrap();
+            if sources.iter().any(|s| s.id == source.id) {
+                return Err(AurisError::other(format!(
+                    "une source avec l'id '{}' existe déjà",
+                    source.id
+                )));
+            }
+            check_spotify_unique(&sources, &source)?;
         }
         let backend = self.build_backend(&source)?;
         self.backends
@@ -204,8 +219,21 @@ impl SourcesManager {
         if self.get(&source.id).is_none() {
             return Err(AurisError::SourceNotFound(source.id.clone()));
         }
+        // Validate the new definition before removing the old one: a rejected
+        // edit (invalid Spotify fields, second Spotify source) must not drop
+        // the existing source (#737).
+        {
+            let sources = self.sources.read().unwrap();
+            check_spotify_unique(&sources, &source)?;
+        }
+        let backend = self.build_backend(&source)?;
         self.remove(&source.id)?;
-        self.add(source)
+        self.backends
+            .write()
+            .unwrap()
+            .insert(source.id.clone(), backend);
+        self.sources.write().unwrap().push(source);
+        Ok(())
     }
 
     pub fn remove(&self, id: &str) -> Result<()> {

@@ -21,7 +21,17 @@ pub struct SpotifySource {
 impl SpotifySource {
     pub fn new(source: Source) -> Result<Self> {
         match &source.kind {
-            SourceKind::Spotify { .. } => Ok(SpotifySource { source }),
+            SourceKind::Spotify { .. } => {
+                // #737: same librespot constraints as the legacy settings (#24),
+                // checked here so every add path (API, config load) validates
+                // before the values reach librespot.
+                if let Some(sp) = source.spotify_settings()
+                    && let Err(e) = sp.validate_librespot()
+                {
+                    return Err(AurisError::other(e));
+                }
+                Ok(SpotifySource { source })
+            }
             _ => Err(AurisError::other("source non spotify")),
         }
     }
@@ -86,6 +96,28 @@ mod tests {
             enabled: true,
         };
         assert!(SpotifySource::new(src).is_err());
+    }
+
+    #[test]
+    fn bitrate_hors_liste_refuse_737() {
+        let mut src = spotify_source();
+        let SourceKind::Spotify { bitrate, .. } = &mut src.kind else {
+            unreachable!()
+        };
+        *bitrate = 128;
+        let err = SpotifySource::new(src).err().unwrap().to_string();
+        assert!(err.contains("96, 160 ou 320"), "unexpected error: {err}");
+    }
+
+    #[test]
+    fn device_name_trop_long_refuse_737() {
+        let mut src = spotify_source();
+        let SourceKind::Spotify { device_name, .. } = &mut src.kind else {
+            unreachable!()
+        };
+        *device_name = "x".repeat(65);
+        let err = SpotifySource::new(src).err().unwrap().to_string();
+        assert!(err.contains("64 caractères"), "unexpected error: {err}");
     }
 
     #[tokio::test]

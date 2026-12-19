@@ -367,6 +367,24 @@ impl Default for SpotifySettings {
     }
 }
 
+impl SpotifySettings {
+    /// Librespot field constraints (#24): allowed bitrate and bounded speaker
+    /// name. Shared with the Spotify source validation (#737) so a source
+    /// created in Sources cannot pass values librespot would reject.
+    pub fn validate_librespot(&self) -> Result<(), String> {
+        if ![96, 160, 320].contains(&self.bitrate) {
+            return Err(format!(
+                "spotify.bitrate doit être 96, 160 ou 320 (reçu: {})",
+                self.bitrate
+            ));
+        }
+        if self.device_name.trim().len() > 64 {
+            return Err("spotify.device_name doit faire au plus 64 caractères".into());
+        }
+        Ok(())
+    }
+}
+
 /// Bluetooth audio output ("Wireless Output Manager" equivalent) — #34.
 /// Device management (scan / pair / connect) goes through BlueZ `bluetoothctl`
 /// on Linux; on Windows, pairing is done in the OS settings and connected
@@ -806,16 +824,7 @@ impl Settings {
         // Spotify Connect (#24): allowed bitrate, bounded speaker name, and
         // if enabled an account is required (credentials or credentials.json).
         let sp = &self.spotify;
-        if ![96, 160, 320].contains(&sp.bitrate) {
-            return Err(format!(
-                "spotify.bitrate doit être 96, 160 ou 320 (reçu: {})",
-                sp.bitrate
-            ));
-        }
-        let sdn = sp.device_name.trim();
-        if sdn.len() > 64 {
-            return Err("spotify.device_name doit faire au plus 64 caractères".into());
-        }
+        sp.validate_librespot()?;
         if sp.enabled && sp.username.trim().is_empty() && sp.credentials_path.trim().is_empty() {
             return Err(
                 "Spotify Connect activé : renseignez username+password ou credentials_path".into(),

@@ -491,3 +491,102 @@ password = "secret"
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn spotify_migration_fusionne_dans_la_source_existante_737() {
+    let dir = tmp("spotify-merge");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("config.toml");
+    // A Spotify source already exists (created in Sources) with empty
+    // credentials, and the legacy [settings.spotify] section is configured:
+    // the credentials must be merged into the source, not dropped silently.
+    let toml = r#"
+port = 3000
+
+[[sources]]
+id = "spotify"
+name = "Spotify Connect"
+enabled = true
+kind = "spotify"
+
+[settings.spotify]
+enabled = true
+username = "user@example.com"
+password = "secret"
+bitrate = 160
+alsa_device = "hw:0,0"
+"#;
+    std::fs::write(&path, toml).unwrap();
+
+    let loaded = AppConfig::load(Some(dir.clone())).unwrap();
+
+    assert_eq!(loaded.sources.len(), 1, "no second Spotify source");
+    match &loaded.sources[0].kind {
+        auris_core::SourceKind::Spotify {
+            username,
+            password,
+            bitrate,
+            alsa_device,
+            ..
+        } => {
+            assert_eq!(username, "user@example.com", "legacy username merged");
+            assert_eq!(password, "secret", "legacy password merged");
+            assert_eq!(*bitrate, 160, "legacy bitrate merged (source at default)");
+            assert_eq!(alsa_device, "hw:0,0", "legacy alsa_device merged");
+        }
+        other => panic!("expected SourceKind::Spotify, got {other:?}"),
+    }
+    // The legacy section is reset once merged (no double migration).
+    assert!(loaded.settings.spotify.username.is_empty());
+    assert!(loaded.settings.spotify.password.is_empty());
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn spotify_migration_conserve_les_valeurs_de_la_source_737() {
+    let dir = tmp("spotify-merge-conflict");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("config.toml");
+    // Both sides set different values: the source (canonical since #737)
+    // wins, the legacy section is still reset — the conflict is logged.
+    let toml = r#"
+port = 3000
+
+[[sources]]
+id = "spotify"
+name = "Spotify Connect"
+enabled = true
+kind = "spotify"
+username = "source-user"
+password = "source-pass"
+bitrate = 96
+
+[settings.spotify]
+enabled = true
+username = "legacy-user"
+password = "legacy-pass"
+bitrate = 160
+"#;
+    std::fs::write(&path, toml).unwrap();
+
+    let loaded = AppConfig::load(Some(dir.clone())).unwrap();
+
+    assert_eq!(loaded.sources.len(), 1);
+    match &loaded.sources[0].kind {
+        auris_core::SourceKind::Spotify {
+            username,
+            password,
+            bitrate,
+            ..
+        } => {
+            assert_eq!(username, "source-user", "source wins on conflict");
+            assert_eq!(password, "source-pass", "source wins on conflict");
+            assert_eq!(*bitrate, 96, "source wins on conflict");
+        }
+        other => panic!("expected SourceKind::Spotify, got {other:?}"),
+    }
+    assert!(loaded.settings.spotify.username.is_empty());
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

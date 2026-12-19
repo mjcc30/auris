@@ -319,36 +319,6 @@ impl Source {
         }
     }
 
-    /// Spotify Connect source (#737).
-    #[allow(clippy::too_many_arguments)]
-    pub fn new_spotify(
-        name: &str,
-        device_name: &str,
-        username: &str,
-        password: &str,
-        credentials_path: &str,
-        bitrate: u16,
-        backend: &str,
-        alsa_device: &str,
-        cache_dir: &str,
-    ) -> Self {
-        Source {
-            id: Uuid::new_v4().to_string(),
-            name: name.into(),
-            kind: SourceKind::Spotify {
-                device_name: device_name.into(),
-                username: username.into(),
-                password: password.into(),
-                credentials_path: credentials_path.into(),
-                bitrate,
-                backend: backend.into(),
-                alsa_device: alsa_device.into(),
-                cache_dir: cache_dir.into(),
-            },
-            enabled: true,
-        }
-    }
-
     /// Returns the librespot settings if this is a Spotify Connect source
     /// (#737), `None` otherwise. The `enabled` flag comes from the source
     /// itself, not from the kind payload.

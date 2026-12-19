@@ -155,7 +155,7 @@ impl AppConfig {
     /// enabled, a username, a password or a credentials.json path. Default
     /// values (never touched by the user) are left alone.
     fn migrate_spotify_to_source(&mut self) -> bool {
-        let sp = &self.settings.spotify;
+        let sp = self.settings.spotify.clone();
         let configured = sp.enabled
             || !sp.username.trim().is_empty()
             || !sp.password.is_empty()
@@ -163,12 +163,16 @@ impl AppConfig {
         if !configured {
             return false;
         }
-        // Do not create a second Spotify source if one already exists.
-        if self
+        // A Spotify source already exists: gap-fill it from the legacy section
+        // instead of resetting the section — the credentials would otherwise
+        // be dropped silently (#737 review). Conflicts keep the source's value
+        // (the canonical location since #737) and are logged.
+        if let Some(existing) = self
             .sources
-            .iter()
-            .any(|s| matches!(&s.kind, auris_core::SourceKind::Spotify { .. }))
+            .iter_mut()
+            .find(|s| matches!(&s.kind, auris_core::SourceKind::Spotify { .. }))
         {
+            merge_legacy_spotify(existing, &sp);
             self.settings.spotify = auris_core::SpotifySettings::default();
             return true;
         }
@@ -277,6 +281,127 @@ impl AppConfig {
         let content =
             toml::to_string_pretty(self).map_err(|e| std::io::Error::other(e.to_string()))?;
         auris_core::write_atomic(&dir.join("config.toml"), content.as_bytes())
+    }
+}
+
+/// #737: gap-fills one Spotify source field from the legacy `[settings.spotify]`
+/// section. The legacy value is taken when the source field is at its default
+/// (unset) and the legacy one is not; when both are set and differ, the source
+/// (canonical since #737) wins and the conflict is reported. Nothing is
+/// dropped silently.
+fn merge_spotify_field(
+    slot: &mut String,
+    legacy: &str,
+    default: &str,
+    field: &'static str,
+    filled: &mut Vec<&'static str>,
+    conflicts: &mut Vec<&'static str>,
+) {
+    let cur = slot.trim();
+    let leg = legacy.trim();
+    let cur_set = !cur.is_empty() && cur != default;
+    let leg_set = !leg.is_empty() && leg != default;
+    if !cur_set && leg_set {
+        *slot = legacy.to_string();
+        filled.push(field);
+    } else if cur_set && leg_set && cur != leg {
+        conflicts.push(field);
+    }
+}
+
+/// #737: merges a legacy `[settings.spotify]` section into an existing Spotify
+/// source (gap-filling, see [`merge_spotify_field`]), logging what was taken
+/// and what conflicted.
+fn merge_legacy_spotify(source: &mut Source, sp: &auris_core::SpotifySettings) {
+    let auris_core::SourceKind::Spotify {
+        device_name,
+        username,
+        password,
+        credentials_path,
+        bitrate,
+        backend,
+        alsa_device,
+        cache_dir,
+    } = &mut source.kind
+    else {
+        return;
+    };
+    let mut filled = Vec::new();
+    let mut conflicts = Vec::new();
+    merge_spotify_field(
+        device_name,
+        &sp.device_name,
+        "",
+        "device_name",
+        &mut filled,
+        &mut conflicts,
+    );
+    merge_spotify_field(
+        username,
+        &sp.username,
+        "",
+        "username",
+        &mut filled,
+        &mut conflicts,
+    );
+    merge_spotify_field(
+        password,
+        &sp.password,
+        "",
+        "password",
+        &mut filled,
+        &mut conflicts,
+    );
+    merge_spotify_field(
+        credentials_path,
+        &sp.credentials_path,
+        "",
+        "credentials_path",
+        &mut filled,
+        &mut conflicts,
+    );
+    merge_spotify_field(
+        backend,
+        &sp.backend,
+        "",
+        "backend",
+        &mut filled,
+        &mut conflicts,
+    );
+    merge_spotify_field(
+        alsa_device,
+        &sp.alsa_device,
+        "default",
+        "alsa_device",
+        &mut filled,
+        &mut conflicts,
+    );
+    merge_spotify_field(
+        cache_dir,
+        &sp.cache_dir,
+        "",
+        "cache_dir",
+        &mut filled,
+        &mut conflicts,
+    );
+    // bitrate: 320 is the default value, treated as unset like an empty string.
+    if *bitrate == 320 && sp.bitrate != 320 {
+        *bitrate = sp.bitrate;
+        filled.push("bitrate");
+    } else if *bitrate != sp.bitrate && sp.bitrate != 320 {
+        conflicts.push("bitrate");
+    }
+    if sp.enabled && !source.enabled {
+        conflicts.push("enabled");
+    }
+    if !filled.is_empty() || !conflicts.is_empty() {
+        tracing::warn!(
+            "migration Spotify (#737) : [settings.spotify] fusionné dans la source « {} » \
+             (repris : {} ; conservés côté source : {})",
+            source.name,
+            filled.join(", "),
+            conflicts.join(", ")
+        );
     }
 }
 
