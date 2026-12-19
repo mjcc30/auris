@@ -1,5 +1,5 @@
 import { Icon } from "../Icon";
-import { api, type ScanStatus, type Source, type SourceHealth } from "../api";
+import { api, type ScanStatus, type Source, type SourceHealth, type SpotStatus } from "../api";
 import { Switch } from "../components/Switch";
 import { t } from "../i18n";
 import { isScannableKind, kindIconName, kindLabel } from "../sources";
@@ -19,6 +19,9 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
   const [tokenModal, setTokenModal] = useState<{ id: string; kind: "qobuz" | "tidal" } | null>(null);
   const [connecting, setConnecting] = useState<string | null>(null);
   const [testing, setTesting] = useState<string | null>(null); // #538 test de lecture Qobuz
+  // #737 — état Spotify Connect (librespot) pour les cartes source Spotify
+  const [spotifyStatus, setSpotifyStatus] = useState<SpotStatus | null>(null);
+  const [spotifyBusy, setSpotifyBusy] = useState(false);
 
   useEffect(() => {
     api.sourcesHealth()
@@ -40,6 +43,28 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
   };
 
   useEffect(() => { loadOauth(sources); }, [sources]);
+
+  // #737 — polling de l'état Spotify Connect quand une source Spotify existe.
+  const hasSpotifySource = sources.some((s) => s.kind === "spotify");
+  useEffect(() => {
+    if (!hasSpotifySource) { setSpotifyStatus(null); return; }
+    let cancelled = false;
+    const load = () => {
+      api.spotifyStatus().then((st) => { if (!cancelled) setSpotifyStatus(st); }).catch(() => {});
+    };
+    load();
+    const iv = setInterval(() => {
+      setSpotifyStatus((cur) => { if (cur?.running) load(); return cur; });
+    }, 3000);
+    return () => { cancelled = true; clearInterval(iv); };
+  }, [hasSpotifySource]);
+
+  const spotifyRun = async (label: string, fn: () => Promise<SpotStatus>) => {
+    setSpotifyBusy(true);
+    try { setSpotifyStatus(await fn()); say(`${label} OK`); }
+    catch (e) { say(e instanceof Error ? e.message : String(e)); }
+    finally { setSpotifyBusy(false); }
+  };
 
   const connectTidal = async (id: string) => {
     setConnecting(id);
@@ -162,6 +187,20 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
       case "qobuz": return `${String(r.user ?? "")} · ${String(r.quality ?? "hires")}`;
       case "tidal": return String(r.quality ?? "lossless");
       case "linein": return r.device ? String(r.device) : "entrée par défaut";
+      case "spotify": {
+        // #737 — résumé de la carte Spotify : enceinte + débit + état librespot
+        const parts: string[] = [];
+        if (r.device_name) parts.push(String(r.device_name));
+        if (r.username) parts.push(String(r.username));
+        else if (r.credentials_path) parts.push("credentials.json");
+        parts.push(`${Number(r.bitrate ?? 320)} kbps`);
+        if (spotifyStatus) {
+          if (!spotifyStatus.available) parts.push("librespot introuvable");
+          else if (spotifyStatus.running) parts.push(`en ligne (pid ${spotifyStatus.pid ?? "?"})`);
+          else parts.push("arrêté");
+        }
+        return parts.join(" · ");
+      }
       default: return "";
     }
   };
@@ -240,6 +279,25 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
               <button className="icon-btn" title={t("Coller un token Tidal (alternative à la redirection OAuth, #540)")}
                 onClick={() => setTokenModal({ id: s.id, kind: "tidal" })}>
                 <Icon name="key" size={18} />
+              </button>
+            </>
+          )}
+          {s.kind === "spotify" && spotifyStatus && (
+            <>
+              {/* #737 — état librespot + boutons Démarrer/Arrêter sur la carte source */}
+              <span className={`pill ${spotifyStatus.error ? "warn" : spotifyStatus.running ? "ok" : ""}`}
+                title={spotifyStatus.error ?? (spotifyStatus.available ? `librespot ${spotifyStatus.version}` : "librespot introuvable — installez-le ou définissez AURIS_LIBRESPOT_BIN")}>
+                {spotifyStatus.running ? t("En ligne") : spotifyStatus.available ? t("Arrêté") : t("Indisponible")}
+              </span>
+              <button className="btn sm" disabled={!s.enabled || !spotifyStatus.available || spotifyStatus.running || spotifyBusy}
+                title={t("Démarrer librespot (Spotify Connect)")}
+                onClick={() => spotifyRun(t("Démarrage"), () => api.spotifyStart())}>
+                <Icon name="play" size={16} /> {t("Démarrer")}
+              </button>
+              <button className="btn danger sm" disabled={!spotifyStatus.running || spotifyBusy}
+                title={t("Arrêter librespot")}
+                onClick={() => spotifyRun(t("Arrêt"), () => api.spotifyStop())}>
+                {t("Arrêter")}
               </button>
             </>
           )}

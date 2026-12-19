@@ -167,6 +167,39 @@ pub enum SourceKind {
         #[serde(default = "default_youtube_music_only")]
         music_only: bool,
     },
+    /// Spotify Connect via librespot (child process) — #24/#737.
+    ///
+    /// Auris shows up as a speaker in the Spotify app: the stream is provided
+    /// by Spotify to the authenticated client (no DRM circumvented). Like
+    /// `LineIn`, it is an input that receives audio, not a catalogue to
+    /// browse — the source card carries the librespot status and start/stop
+    /// buttons instead of a file listing.
+    Spotify {
+        /// Speaker name shown in the Spotify app (empty = device name).
+        #[serde(default)]
+        device_name: String,
+        /// Spotify username (legacy auth, with `password`).
+        #[serde(default)]
+        username: String,
+        /// Spotify password — leave empty if `credentials_path` is set.
+        #[serde(default)]
+        password: String,
+        /// Path to a librespot `credentials.json` (recommended auth, OAuth).
+        #[serde(default)]
+        credentials_path: String,
+        /// Stream bitrate: 96, 160 or 320 kbps.
+        #[serde(default = "default_spotify_bitrate")]
+        bitrate: u16,
+        /// Librespot backend (empty = auto: `rodio` on Windows, `alsa` otherwise).
+        #[serde(default)]
+        backend: String,
+        /// ALSA device (backend `alsa`; "default" = system output).
+        #[serde(default = "default_spotify_alsa_device")]
+        alsa_device: String,
+        /// Librespot cache directory (empty = `<data-dir>/spotify-cache`).
+        #[serde(default)]
+        cache_dir: String,
+    },
 }
 
 fn default_qobuz_quality() -> String {
@@ -183,6 +216,14 @@ fn default_youtube_quality() -> String {
 
 fn default_youtube_music_only() -> bool {
     true
+}
+
+fn default_spotify_bitrate() -> u16 {
+    320
+}
+
+fn default_spotify_alsa_device() -> String {
+    "default".to_string()
 }
 
 impl SourceKind {
@@ -275,6 +316,65 @@ impl Source {
             name: name.into(),
             kind: SourceKind::Upnp { url: url.into() },
             enabled: true,
+        }
+    }
+
+    /// Spotify Connect source (#737).
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_spotify(
+        name: &str,
+        device_name: &str,
+        username: &str,
+        password: &str,
+        credentials_path: &str,
+        bitrate: u16,
+        backend: &str,
+        alsa_device: &str,
+        cache_dir: &str,
+    ) -> Self {
+        Source {
+            id: Uuid::new_v4().to_string(),
+            name: name.into(),
+            kind: SourceKind::Spotify {
+                device_name: device_name.into(),
+                username: username.into(),
+                password: password.into(),
+                credentials_path: credentials_path.into(),
+                bitrate,
+                backend: backend.into(),
+                alsa_device: alsa_device.into(),
+                cache_dir: cache_dir.into(),
+            },
+            enabled: true,
+        }
+    }
+
+    /// Returns the librespot settings if this is a Spotify Connect source
+    /// (#737), `None` otherwise. The `enabled` flag comes from the source
+    /// itself, not from the kind payload.
+    pub fn spotify_settings(&self) -> Option<crate::SpotifySettings> {
+        match &self.kind {
+            SourceKind::Spotify {
+                device_name,
+                username,
+                password,
+                credentials_path,
+                bitrate,
+                backend,
+                alsa_device,
+                cache_dir,
+            } => Some(crate::SpotifySettings {
+                enabled: self.enabled,
+                device_name: device_name.clone(),
+                username: username.clone(),
+                password: password.clone(),
+                credentials_path: credentials_path.clone(),
+                bitrate: *bitrate,
+                backend: backend.clone(),
+                alsa_device: alsa_device.clone(),
+                cache_dir: cache_dir.clone(),
+            }),
+            _ => None,
         }
     }
 }

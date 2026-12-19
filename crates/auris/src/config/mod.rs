@@ -132,10 +132,64 @@ impl AppConfig {
             Err(e) => return Err(unreadable(e.to_string())),
         };
         let loaded = Self::parse_toml(&content).map_err(unreadable)?;
-        Ok(AppConfig {
+        let mut cfg = AppConfig {
             location: cfg.location.take(),
             ..loaded
-        })
+        };
+        // #737: migrate a configured [settings.spotify] section into a Spotify
+        // source, so Spotify Connect is configured in Sources like the other
+        // services. The migration is persisted so it only happens once.
+        if cfg.migrate_spotify_to_source()
+            && let Err(e) = cfg.save()
+        {
+            tracing::warn!("migration Spotify (#737) non persistée: {e}");
+        }
+        Ok(cfg)
+    }
+
+    /// #737: moves a configured `[settings.spotify]` section into a Spotify
+    /// source (like `linein`, Spotify Connect is an input that receives audio,
+    /// not a catalogue to browse). Returns `true` when a migration happened.
+    ///
+    /// A section is « configured » when it carries something meaningful:
+    /// enabled, a username, a password or a credentials.json path. Default
+    /// values (never touched by the user) are left alone.
+    fn migrate_spotify_to_source(&mut self) -> bool {
+        let sp = &self.settings.spotify;
+        let configured = sp.enabled
+            || !sp.username.trim().is_empty()
+            || !sp.password.is_empty()
+            || !sp.credentials_path.trim().is_empty();
+        if !configured {
+            return false;
+        }
+        // Do not create a second Spotify source if one already exists.
+        if self
+            .sources
+            .iter()
+            .any(|s| matches!(&s.kind, auris_core::SourceKind::Spotify { .. }))
+        {
+            self.settings.spotify = auris_core::SpotifySettings::default();
+            return true;
+        }
+        let source = Source {
+            id: "spotify".to_string(),
+            name: "Spotify Connect".to_string(),
+            kind: auris_core::SourceKind::Spotify {
+                device_name: sp.device_name.clone(),
+                username: sp.username.clone(),
+                password: sp.password.clone(),
+                credentials_path: sp.credentials_path.clone(),
+                bitrate: sp.bitrate,
+                backend: sp.backend.clone(),
+                alsa_device: sp.alsa_device.clone(),
+                cache_dir: sp.cache_dir.clone(),
+            },
+            enabled: sp.enabled,
+        };
+        self.sources.push(source);
+        self.settings.spotify = auris_core::SpotifySettings::default();
+        true
     }
 
     /// Read-modify-write of `<data_dir>/config.toml`, serialized across all

@@ -27,6 +27,17 @@ use crate::{ApiResult, AppState};
 
 const LOG_TAIL: usize = 200;
 
+/// Finds the enabled Spotify Connect source and returns its librespot
+/// settings (#737). At most one Spotify source is expected; the first
+/// enabled one wins.
+fn find_spotify_settings(s: &AppState) -> Option<SpotifySettings> {
+    s.sources
+        .list()
+        .iter()
+        .find(|src| src.enabled && matches!(&src.kind, auris_core::SourceKind::Spotify { .. }))
+        .and_then(|src| src.spotify_settings())
+}
+
 /// State exposed to the UI (polling `GET /api/spotify/status`).
 #[derive(Debug, Clone, Serialize)]
 pub struct SpotStatus {
@@ -108,7 +119,7 @@ impl SpotHub {
         f(inner.status.as_mut().unwrap())
     }
 
-    /// Starts librespot with the `[settings.spotify]` settings.
+    /// Starts librespot with the Spotify source configuration (#737).
     pub async fn start(self: &Arc<Self>, s: &AppState) -> ApiResult<SpotStatus> {
         {
             let inner = self.inner.lock().unwrap();
@@ -118,10 +129,12 @@ impl SpotHub {
                 return Ok(st.clone());
             }
         }
-        let cfg = s.settings.read().unwrap().spotify.clone();
+        let cfg = find_spotify_settings(s).ok_or_else(|| {
+            err("aucune source Spotify Connect configurée (Sources > Ajouter une source > Spotify)")
+        })?;
         if !cfg.enabled {
             return Err(err(
-                "Spotify Connect est désactivé (Réglages > Spotify Connect)",
+                "Spotify Connect est désactivé (Sources > Spotify Connect)",
             ));
         }
         if cfg.username.trim().is_empty() && cfg.credentials_path.trim().is_empty() {

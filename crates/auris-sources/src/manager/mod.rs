@@ -124,6 +124,9 @@ impl SourcesManager {
             SourceKind::Youtube { .. } => {
                 Ok(Arc::new(crate::youtube::YoutubeSource::new(src.clone())?))
             } // #87
+            SourceKind::Spotify { .. } => {
+                Ok(Arc::new(crate::spotify::SpotifySource::new(src.clone())?))
+            } // #737
         }
     }
 

@@ -2,7 +2,7 @@
 
 import type { BrowseEntry, Source, UpnpDevice } from "./api";
 
-export type SourceKindTab = "local" | "usb" | "smb" | "radio" | "http" | "upnp" | "qobuz" | "tidal" | "linein" | "archive" | "deezer" | "jamendo" | "youtube";
+export type SourceKindTab = "local" | "usb" | "smb" | "radio" | "http" | "upnp" | "qobuz" | "tidal" | "linein" | "archive" | "deezer" | "jamendo" | "youtube" | "spotify";
 export function kindIconName(kind: string): string {
   switch (kind) {
     case "usb": return "usb";
@@ -36,6 +36,7 @@ export function kindLabel(kind: string): string {
     case "deezer": return "Deezer (extraits 30 s)";
     case "jamendo": return "Jamendo (Creative Commons)";
     case "youtube": return "YouTube (yt-dlp)";
+    case "spotify": return "Spotify Connect";
     default: return "Dossier local";
   }
 }
@@ -58,6 +59,7 @@ export function kindBlurb(kind: string): string {
     case "deezer": return "Extraits 30 s — API publique Deezer";
     case "jamendo": return "Musique Creative Commons";
     case "youtube": return "Lecture audio via yt-dlp";
+    case "spotify": return "Auris apparaît comme enceinte dans l'app Spotify";
     default: return kindLabel(kind);
   }
 }
@@ -89,7 +91,7 @@ export function allSourcesEntries(sources: Source[], upnpDevs: UpnpDevice[]): Br
 /// découpée en sections façon Nova : « Ma musique » (local, USB, SMB, UPnP,
 /// line-in…) vs « Streaming & radios » (webradio, HTTP, Qobuz, Tidal…).
 export const STREAMING_KINDS: ReadonlySet<string> = new Set([
-  "radio", "http", "qobuz", "tidal", "deezer", "jamendo", "youtube", "archive",
+  "radio", "http", "qobuz", "tidal", "deezer", "jamendo", "youtube", "archive", "spotify",
 ]);
 
 /// #463 : kinds « fichiers » qu'on peut (re)scanner/réindexer — local, USB,

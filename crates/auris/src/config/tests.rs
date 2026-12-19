@@ -368,3 +368,126 @@ fn restore_toml_valide_atomique_bak_et_verrou_702() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn spotify_settings_migrent_vers_une_source_737() {
+    let dir = tmp("spotify-migrate");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("config.toml");
+    // A config.toml from before #737, with a configured [settings.spotify] section.
+    let toml = r#"
+port = 3000
+
+[settings.spotify]
+enabled = true
+device_name = "Salon"
+username = "user@example.com"
+password = "secret"
+bitrate = 160
+backend = "alsa"
+alsa_device = "hw:0,0"
+cache_dir = "/tmp/spotify-cache"
+"#;
+    std::fs::write(&path, toml).unwrap();
+
+    let loaded = AppConfig::load(Some(dir.clone())).unwrap();
+
+    // The Spotify settings became a source.
+    assert_eq!(loaded.sources.len(), 1, "expected one migrated source");
+    let src = &loaded.sources[0];
+    assert_eq!(src.name, "Spotify Connect");
+    assert!(src.enabled);
+    match &src.kind {
+        auris_core::SourceKind::Spotify {
+            device_name,
+            username,
+            password,
+            credentials_path,
+            bitrate,
+            backend,
+            alsa_device,
+            cache_dir,
+        } => {
+            assert_eq!(device_name, "Salon");
+            assert_eq!(username, "user@example.com");
+            assert_eq!(password, "secret");
+            assert_eq!(credentials_path, "");
+            assert_eq!(*bitrate, 160);
+            assert_eq!(backend, "alsa");
+            assert_eq!(alsa_device, "hw:0,0");
+            assert_eq!(cache_dir, "/tmp/spotify-cache");
+        }
+        other => panic!("expected SourceKind::Spotify, got {other:?}"),
+    }
+
+    // The [settings.spotify] section is reset to defaults (no double migration).
+    assert!(!loaded.settings.spotify.enabled);
+    assert!(loaded.settings.spotify.username.is_empty());
+    assert!(loaded.settings.spotify.password.is_empty());
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn spotify_settings_vides_ne_migrent_pas_737() {
+    let dir = tmp("spotify-empty");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("config.toml");
+    // Default Spotify settings (never configured): nothing to migrate.
+    let toml = r#"
+port = 3000
+
+[settings.spotify]
+enabled = false
+"#;
+    std::fs::write(&path, toml).unwrap();
+
+    let loaded = AppConfig::load(Some(dir.clone())).unwrap();
+    assert!(
+        loaded.sources.is_empty(),
+        "default Spotify settings must not create a source"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn spotify_migration_preserve_les_autres_sources_737() {
+    let dir = tmp("spotify-preserve");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("config.toml");
+    let toml = r#"
+port = 3000
+
+[[sources]]
+id = "nas"
+name = "NAS"
+enabled = true
+kind = "local"
+path = "/mnt/nas"
+
+[settings.spotify]
+enabled = true
+username = "user@example.com"
+password = "secret"
+"#;
+    std::fs::write(&path, toml).unwrap();
+
+    let loaded = AppConfig::load(Some(dir.clone())).unwrap();
+    assert_eq!(loaded.sources.len(), 2, "NAS + migrated Spotify");
+    assert!(
+        loaded.sources.iter().any(
+            |s| matches!(&s.kind, auris_core::SourceKind::Local { path } if path == "/mnt/nas")
+        ),
+        "existing NAS source must be preserved"
+    );
+    assert!(
+        loaded
+            .sources
+            .iter()
+            .any(|s| matches!(&s.kind, auris_core::SourceKind::Spotify { .. })),
+        "Spotify source must be created"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
