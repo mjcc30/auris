@@ -142,6 +142,14 @@ export function usePlaybackEqualizerSections({
             <Switch checked={p.skip_ai} label="skip_ai" onChange={(v) => setPlayback("skip_ai", v)} />
           </SetRow>
         ),
+        show("Titre introuvable", "Arrêter ou passer au suivant quand une piste de la file ne peut pas être résolue") && (
+          <SetRow key="on_unresolvable" label={t("Titre introuvable")} desc={t("Quand une piste de la file ne peut pas être lue (copie introuvable) : arrêter la lecture ou passer au suivant, avec un délai croissant anti-rafale")}>
+            <select value={p.on_unresolvable} onChange={(e) => setPlayback("on_unresolvable", e.target.value as Settings["playback"]["on_unresolvable"])}>
+              <option value="stop">{t("Arrêter la lecture")}</option>
+              <option value="skip">{t("Passer au suivant")}</option>
+            </select>
+          </SetRow>
+        ),
         <SetRow key="karaoke" label={t("Karaoké « Sing »")} desc={t("Atténue la voix lead (canal central) en DSP local — désactivé = bit-perfect, aucun resampling")}>
           <Switch checked={p.karaoke} label="karaoké" onChange={(v) => setPlayback("karaoke", v)} />
           {p.karaoke && (

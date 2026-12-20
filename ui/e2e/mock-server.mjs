@@ -226,7 +226,7 @@ const settings = {
     gapless: true, stream_cache_enabled: true, crossfade_secs: 0, resampling: false, dsd_mode: "dop",
     sleep_timer: null, wake_time: null,
     eq: { enabled: false, bands: [31, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000].map((f) => ({ freq_hz: f, gain_db: 0 })) },
-    loudness: false, loudness_target_lufs: -14, skip_ai: false, karaoke: false, karaoke_intensity: 70,
+    loudness: false, loudness_target_lufs: -14, skip_ai: false, on_unresolvable: "stop", karaoke: false, karaoke_intensity: 70,
     automix: false, automix_max_secs: 8,
   },
   appearance: { theme: "dark", accent: "#D4AF37", language: "fr", background: null, theme_settings: {}, text_scale: "default" },

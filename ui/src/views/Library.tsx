@@ -116,7 +116,7 @@ export function Library({ playTrack, playAll, playUri, openSource, say, searchNo
     return <AlbumView id={albumDetail.id} title={albumDetail.title} artist={albumDetail.artist} playAll={playAll} playTrack={playTrack} say={say} favs={favs} onToggleFav={onToggleFav} onBrowseAlbum={browseAlbum} onBack={() => setAlbumDetail(null)} />;
   }
   if (artistDetail) {
-    return <ArtistView id={artistDetail.id} name={artistDetail.name} playAll={playAll} playTrack={playTrack} favs={favs} onToggleFav={onToggleFav} onBrowseAlbum={browseAlbum} onBack={() => setArtistDetail(null)} onOpenAlbum={(a) => setAlbumDetail(a)} />;
+    return <ArtistView id={artistDetail.id} name={artistDetail.name} playAll={playAll} favs={favs} onToggleFav={onToggleFav} onBrowseAlbum={browseAlbum} onBack={() => setArtistDetail(null)} onOpenAlbum={(a) => setAlbumDetail(a)} />;
   }
   if (plDetail) {
     return (
@@ -127,7 +127,7 @@ export function Library({ playTrack, playAll, playUri, openSource, say, searchNo
           <button className="btn sm" disabled={!plDetail.tracks.length} onClick={() => playAll(plDetail.tracks)}><Icon name="play" size={14} filled /> {t("Tout lire")}</button>
         </div>
         <h1>{plDetail.playlist.name}</h1>
-        <TrackTable tracks={plDetail.tracks} playTrack={playTrack} playAll={playAll} favs={favs} onToggleFav={onToggleFav} />
+        <TrackTable tracks={plDetail.tracks} playAll={playAll} favs={favs} onToggleFav={onToggleFav} />
       </div>
     );
   }
@@ -232,7 +232,7 @@ export function Library({ playTrack, playAll, playUri, openSource, say, searchNo
           {(kind === "all" || kind === "tracks") && results.tracks.items.length > 0 && (
             <>
               <h2>{t("Titres")} ({results.tracks.total})</h2>
-              <TrackTable tracks={results.tracks.items} playTrack={playTrack} playAll={playAll} favs={favs} onToggleFav={onToggleFav} />
+              <TrackTable tracks={results.tracks.items} playAll={playAll} favs={favs} onToggleFav={onToggleFav} />
             </>
           )}
         </div>
@@ -250,7 +250,7 @@ export function Library({ playTrack, playAll, playUri, openSource, say, searchNo
       </div>
       {tab === "tracks" && (
         <>
-          <TrackTable tracks={tracks ?? []} loading={tracks === null} playTrack={playTrack} playAll={playAll} favs={favs} onToggleFav={onToggleFav} />
+          <TrackTable tracks={tracks ?? []} loading={tracks === null} playAll={playAll} favs={favs} onToggleFav={onToggleFav} />
           {tracks !== null && tracks.length < tracksTotal && (
             <div className="see-more">
               <button className="btn ghost" disabled={tracksLoading} onClick={() => loadTracksPage(tracks.length)}>
@@ -295,7 +295,7 @@ export function Library({ playTrack, playAll, playUri, openSource, say, searchNo
 }
 
 
-export function ArtistView({ id, name, playAll, playTrack, favs, onToggleFav, onBack, onOpenAlbum, onBrowseAlbum }: { id: string; name: string; playAll: (t: Track[]) => void; playTrack: (t: Track) => void; onBack: () => void; onOpenAlbum: (a: { id: string; title: string; artist: string }) => void; onBrowseAlbum: (id: string) => void } & LibProps) {
+export function ArtistView({ id, name, playAll, favs, onToggleFav, onBack, onOpenAlbum, onBrowseAlbum }: { id: string; name: string; playAll: (t: Track[]) => void; onBack: () => void; onOpenAlbum: (a: { id: string; title: string; artist: string }) => void; onBrowseAlbum: (id: string) => void } & LibProps) {
   const [detail, setDetail] = useState<ArtistDetail | null>(null);
   const [info, setInfo] = useState<ArtistInfo | null>(null);
   useEffect(() => {
@@ -419,7 +419,7 @@ export function ArtistView({ id, name, playAll, playTrack, favs, onToggleFav, on
         </>
       )}
       <h2>{t("Titres")}</h2>
-      <TrackTable tracks={tracks} playTrack={playTrack} playAll={playAll} favs={favs} onToggleFav={onToggleFav} />
+      <TrackTable tracks={tracks} playAll={playAll} favs={favs} onToggleFav={onToggleFav} />
     </div>
   );
 }
@@ -488,7 +488,7 @@ export function AlbumView({ id, title, artist, playAll, playTrack, say, favs, on
             <p>{t("Impossible de charger l'album : {e}", { e: err })}</p>
             <button className="btn" onClick={load}><Icon name="refresh" size={16} /> {t("Réessayer")}</button>
           </div>)
-        : <TrackTable tracks={tracks} playTrack={playTrack} playAll={playAll} favs={favs} onToggleFav={onToggleFav} albumCover={cover ?? api.albumImageUrl(id)} />}
+        : <TrackTable tracks={tracks} playAll={playAll} favs={favs} onToggleFav={onToggleFav} albumCover={cover ?? api.albumImageUrl(id)} />}
       {tracks.some((t) => t.composer || t.producer || t.isrc) && (
         <>
           <h2>{t("Crédits")}</h2>
@@ -513,7 +513,7 @@ export function AlbumView({ id, title, artist, playAll, playTrack, say, favs, on
 }
 
 /// Vue Favoris (#68) : albums, artistes et titres aimés, résolus côté serveur.
-export function FavoritesView({ playTrack, playAll, favs, onToggleFav, openAlbum, openArtist, openSource, say }: { playTrack: (t: Track) => void; playAll: (t: Track[]) => void; openAlbum: (a: { id: string; title: string; artist: string }) => void; openArtist: (a: { id: string; name: string }) => void; openSource: (target: string) => void; say: (m: string) => void } & LibProps) {
+export function FavoritesView({ playAll, favs, onToggleFav, openAlbum, openArtist, openSource, say }: { playAll: (t: Track[]) => void; openAlbum: (a: { id: string; title: string; artist: string }) => void; openArtist: (a: { id: string; name: string }) => void; openSource: (target: string) => void; say: (m: string) => void } & LibProps) {
   const [data, setData] = useState<FavoritesResolved | null>(null);
   // #559 : bouton « Parcourir » des cartes album favoris.
   const browseAlbum = (id: string) => { void openAlbumInBrowse(id, openSource, say); };
@@ -559,7 +559,7 @@ export function FavoritesView({ playTrack, playAll, favs, onToggleFav, openAlbum
           {data.tracks.length > 0 && (
             <>
               <h2>{t("Titres")} ({data.tracks.length})</h2>
-              <TrackTable tracks={data.tracks} favs={favs} onToggleFav={onToggleFav} playTrack={playTrack} playAll={playAll} />
+              <TrackTable tracks={data.tracks} favs={favs} onToggleFav={onToggleFav} playAll={playAll} />
             </>
           )}
         </>

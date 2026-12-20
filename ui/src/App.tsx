@@ -513,6 +513,18 @@ export default function App() {
     api.playlists().then(setTrackMenuPls).catch(() => {});
   }, [trackMenu]);
 
+  // #832 : double-clic sur un titre = l'AJOUTER à la file (émis par TrackTable,
+  // qui annule l'action du simple clic pour ne pas écraser la file).
+  useEffect(() => {
+    const h = (e: Event) => {
+      const { uri, title } = (e as CustomEvent<{ uri?: string; title?: string }>).detail ?? {};
+      if (!uri) return;
+      act(() => api.queueAdd(uri, title), t("« {title} » ajouté à la file d'attente", { title: title ?? uri }));
+    };
+    window.addEventListener("auris:queue-add", h);
+    return () => window.removeEventListener("auris:queue-add", h);
+  }, [act]);
+
   // « Mix auto » (#106) : quand il ne reste plus qu'un titre après la piste en
   // cours, on complète la file avec un Instant Mix de la piste en cours.
   const [autoMix, setAutoMix] = useState(() => {
@@ -717,20 +729,20 @@ export default function App() {
               pendingAlbum={pendingAlbum} onPendingAlbumDone={() => setPendingAlbum(null)} />
           )}
           {view === "favorites" && (
-            <FavoritesView playTrack={playTrack} playAll={playAll} favs={favs} onToggleFav={toggleFav}
+            <FavoritesView playAll={playAll} favs={favs} onToggleFav={toggleFav}
               openAlbum={(a) => { setPendingAlbum(a); setPendingArtist(null); setView("library"); }}
               openArtist={(a) => { setPendingArtist(a); setPendingAlbum(null); setView("library"); }}
               openSource={openSource} say={say} />
           )}
           {view === "browse" && <Browse sources={sources} src={browseSrc} upnpDevs={upnpDevs} health={health} onPickSource={(sid) => setBrowseSrc(sid)} playUri={playUri} act={act} say={say}
             browseTarget={browseTarget} onBrowseTargetDone={() => setBrowseTarget(null)} onBack={searchReturn.fromSearch ? searchReturn.back : undefined} />}
-          {view === "search" && <SearchView sources={sources} q0={searchQ} nonce={searchNonce} playTrack={playTrack} playAll={playAll} playUri={playUri} act={act} say={say}
+          {view === "search" && <SearchView sources={sources} q0={searchQ} nonce={searchNonce} playAll={playAll} playUri={playUri} act={act} say={say}
             openAlbum={(a) => { setPendingAlbum(a); setPendingArtist(null); setView("library"); }}
             openArtist={(a) => { setPendingArtist(a); setPendingAlbum(null); setView("library"); }}
             openSource={(u) => { openSource(u); searchReturn.opened(); }} favs={favs} onToggleFav={toggleFav} />}
           {view === "radios" && <Radios state={state} act={act} say={say} />}
           {view === "queue" && <Queue state={state} act={act} say={say} playAll={playAll} autoMix={autoMix} onToggleAutoMix={toggleAutoMix} flowActive={flow?.active ?? false} onStopFlow={stopFlow} onNavigate={(v) => setView(v)} />}
-          {view === "playlists" && <Playlists act={act} say={say} playAll={playAll} playTrack={playTrack} />}
+          {view === "playlists" && <Playlists act={act} say={say} playAll={playAll} />}
           {view === "sources" && <Sources sources={sources} refresh={refresh} say={say} />}
           {view === "multiroom" && <MultiroomView state={state} act={act} say={say} />}
           {view === "plugins" && <PluginsView act={act} say={say} settings={settings} updateSettings={updateSettings} />}

@@ -1,4 +1,6 @@
+import { useEffect, useRef } from "react";
 import { api, fmtTime, type FavKind, type Favorites, type Playlist, type Source, type Track } from "../api";
+import { createClickGate, type ClickGate } from "../clickGate";
 import { Icon } from "../Icon";
 import { t } from "../i18n";
 import { fmtFormat } from "../player";
@@ -6,7 +8,14 @@ import { sourceBadge } from "../sources";
 import { ContextMenu } from "./ContextMenu";
 import { FavHeart } from "./FavHeart";
 
-export function TrackTable({ tracks, current, playTrack, playAll, albumCover, favs, onToggleFav, loading, onMove, sources }: { tracks: Track[]; current?: string | null; playTrack: (t: Track) => void; playAll: (t: Track[]) => void; albumCover?: string | null; favs?: Favorites; onToggleFav?: (kind: FavKind, id: string) => void; loading?: boolean; onMove?: (from: number, to: number) => void; sources?: Source[] }) {
+export function TrackTable({ tracks, current, playAll, albumCover, favs, onToggleFav, loading, onMove, sources }: { tracks: Track[]; current?: string | null; playAll: (t: Track[]) => void; albumCover?: string | null; favs?: Favorites; onToggleFav?: (kind: FavKind, id: string) => void; loading?: boolean; onMove?: (from: number, to: number) => void; sources?: Source[] }) {
+  // #832 : arbitrage simple/double clic. Le double-clic AJOUTE le titre à la
+  // file (event « auris:queue-add » traité par App) sans écraser la file ;
+  // le simple clic garde « lire à partir de ce titre ».
+  const gateRef = useRef<ClickGate | null>(null);
+  if (gateRef.current === null) gateRef.current = createClickGate();
+  const gate = gateRef.current;
+  useEffect(() => () => gate.cancel(), [gate]);
   if (loading) return <div className="empty">{t("Chargement…")}</div>;
   if (tracks.length === 0) return <div className="empty">Aucun titre.</div>;
   const showSrc = (sources?.length ?? 0) > 1;
@@ -18,12 +27,14 @@ export function TrackTable({ tracks, current, playTrack, playAll, albumCover, fa
           const badge = showSrc ? sourceBadge(tr.source_id, sources!) : null;
           const badgeLabel = badge ? (badge.id === "local" && !sources!.some((s) => s.id === "local") ? t("Dossier local") : badge.name) : "";
           return (
-          <tr key={tr.id} className={current === tr.id ? "playing" : ""} onDoubleClick={() => playTrack(tr)} onClick={() => playAll(tracks.slice(i))}>
+          <tr key={tr.id} className={current === tr.id ? "playing" : ""}
+            onClick={() => gate.schedule(() => playAll(tracks.slice(i)))}
+            onDoubleClick={() => gate.doubleClick(() => window.dispatchEvent(new CustomEvent("auris:queue-add", { detail: { uri: tr.uri, title: tr.title } })))}>
             <td className="num">{albumCover && i === 0 ? <img src={albumCover} alt="" style={{ width: 28, height: 28, borderRadius: 4, verticalAlign: "middle" }} /> : i + 1}</td>
             <td>{badge && <span className="src-badge" role="img" title={badgeLabel} aria-label={badgeLabel}><Icon name={badge.icon} size={14} /></span>}{tr.title}{tr.ai_flag === true && <span className="badge ai" style={{ marginLeft: 6 }} title={t("Piste générée par IA (détection heuristique sur le titre)")}>IA</span>}</td><td className="hide-sm">{tr.artist}</td><td className="hide-sm">{tr.album}</td>
             <td className="hide-sm"><span className="badge">{tr.format ? fmtFormat(tr.format) : ""}</span></td>
             <td className="num-time">{tr.duration_secs != null ? fmtTime(tr.duration_secs) : "—"}</td>
-            <td className="num">
+            <td className="num" onDoubleClick={(e) => e.stopPropagation()}>
               {onMove && (
                 <>
                   <button className="icon-btn" title={t("Monter")} disabled={i === 0}
