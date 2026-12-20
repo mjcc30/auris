@@ -5,6 +5,7 @@ pub mod error;
 mod fold;
 mod fs;
 mod hash;
+pub mod json_store;
 pub mod lyrics;
 mod matching;
 pub mod model;

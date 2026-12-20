@@ -96,8 +96,8 @@ impl Engine {
     /// Prepares the next track's URI in the background (#832), one at a
     /// time. Called from the engine tick loop: the first tick after the
     /// current track starts playing computes the next URI once (stored in
-    /// `prepare_done_uri` so `next_index` — which advances the shuffle RNG —
-    /// is not called again every ~200 ms tick) and spawns the preparation.
+    /// `prepare_done_uri` so the next index is not recomputed every ~200 ms
+    /// tick) and spawns the preparation. It only peeks the shuffle cycle.
     pub(super) fn maybe_prepare_next(&mut self) {
         // A preparation is in flight: poll its result, nothing else to do.
         if self.prepare_next.is_some() {
@@ -124,7 +124,11 @@ impl Engine {
             self.prepare_done_uri = self.pending_uri.clone();
             return;
         }
-        let Some(idx) = self.next_index() else { return };
+        // peek only: the shuffle cycle cursor must not move before the
+        // track actually starts (#838)
+        let Some(idx) = self.peek_next_index() else {
+            return;
+        };
         let uri = lock::read(&self.state)
             .queue
             .get(idx)
@@ -201,9 +205,36 @@ mod tests {
         );
         assert_eq!(engine.prepare_done_uri.as_deref(), Some(NEXT));
         // Second tick: the preparation is in flight, no new spawn, and
-        // next_index is not called again (it would advance the shuffle RNG).
+        // the next index is not recomputed.
         engine.maybe_prepare_next();
         assert!(engine.prepare_next.is_some());
+        cleanup(engine);
+    }
+
+    /// With the shuffle cycle of #838, `next_index()` advances the cycle
+    /// cursor: preparing must only peek, or the prepared track is consumed
+    /// and the real transition skips it (it is never played in the cycle).
+    #[test]
+    fn prepare_does_not_move_the_shuffle_cycle_832() {
+        let mut engine = playing_engine();
+        {
+            let mut st = lock::write(&engine.state);
+            st.queue = (0..6)
+                .map(|i| Track::new(format!("src://local/{i}.wav"), "t".into()))
+                .collect();
+            st.queue_index = Some(0);
+            st.shuffle = true;
+        }
+        engine.maybe_prepare_next();
+        let prepared = engine.prepare_done_uri.clone();
+        assert!(prepared.is_some());
+        let idx = engine.next_index().expect("the cycle has tracks left");
+        let played = lock::read(&engine.state).queue[idx].uri.clone();
+        assert_eq!(
+            prepared.as_deref(),
+            Some(played.as_str()),
+            "the prepared track must be the one the transition plays"
+        );
         cleanup(engine);
     }
 
