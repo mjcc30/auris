@@ -10,7 +10,7 @@
 use axum::{
     Json, Router,
     extract::{Request, State},
-    http::{HeaderName, StatusCode, header},
+    http::{HeaderMap, HeaderName, StatusCode, header},
     middleware::Next,
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -180,7 +180,29 @@ async fn get_status(State(s): State<AppState>, req: Request) -> Json<AuthStatus>
     })
 }
 
-async fn post_login(State(s): State<AppState>, Json(b): Json<LoginBody>) -> Response {
+/// #850: the session cookie is `Secure` when Auris sits behind a TLS proxy
+/// (`system.behind_tls_proxy`) or the request says it came in over HTTPS
+/// (`X-Forwarded-Proto: https`, set by `tailscale serve` and reverse proxies);
+/// never over plain local HTTP, where a `Secure` cookie would be dropped.
+fn cookie_secure(s: &AppState, headers: &HeaderMap) -> bool {
+    s.settings.read().unwrap().system.behind_tls_proxy
+        || headers
+            .get("x-forwarded-proto")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.split(',').next())
+            .is_some_and(|v| v.trim().eq_ignore_ascii_case("https"))
+}
+
+fn session_cookie(sid: &str, max_age: i64, secure: bool) -> String {
+    let secure = if secure { "; Secure" } else { "" };
+    format!("auris_session={sid}; HttpOnly; SameSite=Lax; Path=/; Max-Age={max_age}{secure}")
+}
+
+async fn post_login(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Json(b): Json<LoginBody>,
+) -> Response {
     match configured_token(&s) {
         None => Json(serde_json::json!({ "ok": true, "required": false })).into_response(),
         Some(want) => {
@@ -190,9 +212,7 @@ async fn post_login(State(s): State<AppState>, Json(b): Json<LoginBody>) -> Resp
                     StatusCode::OK,
                     [(
                         header::SET_COOKIE,
-                        format!(
-                            "auris_session={sid}; HttpOnly; SameSite=Lax; Path=/; Max-Age={SESSION_TTL_SECS}"
-                        ),
+                        session_cookie(&sid, SESSION_TTL_SECS, cookie_secure(&s, &headers)),
                     )],
                     Json(serde_json::json!({ "ok": true, "required": true })),
                 )
@@ -226,7 +246,7 @@ async fn post_logout(State(s): State<AppState>, req: Request) -> Response {
         StatusCode::OK,
         [(
             header::SET_COOKIE,
-            "auris_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0".to_string(),
+            session_cookie("", 0, cookie_secure(&s, req.headers())),
         )],
         Json(serde_json::json!({ "ok": true })),
     )
@@ -292,6 +312,19 @@ pub(crate) fn mask_secrets_out(mut s: auris_core::Settings) -> auris_core::Setti
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn session_cookie_secure_only_when_asked_850() {
+        let plain = session_cookie("abc", 60, false);
+        assert_eq!(
+            plain,
+            "auris_session=abc; HttpOnly; SameSite=Lax; Path=/; Max-Age=60"
+        );
+        let tls = session_cookie("abc", 60, true);
+        assert_eq!(tls, format!("{plain}; Secure"));
+        // logout clears the cookie with the same attributes
+        assert!(session_cookie("", 0, true).ends_with("Max-Age=0; Secure"));
+    }
 
     #[test]
     fn constant_time_eq_basics() {
