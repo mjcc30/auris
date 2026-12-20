@@ -412,7 +412,7 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
 }
 
 /// Waits for Ctrl-C, or SIGTERM on Unix (systemd stop, #837).
-async fn stop_requested() -> &'static str {
+pub(crate) async fn stop_requested() -> &'static str {
     #[cfg(unix)]
     if let Ok(mut term) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
     {
