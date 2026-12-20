@@ -5,16 +5,20 @@ use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64};
 use std::sync::{Arc, Mutex, RwLock, mpsc};
 use std::time::Instant;
 
+use ringbuf::traits::{Observer, Producer};
+
 use auris_core::{
     CamillaSettings, CamillaStatus, PlayStatus, PlaybackSettings, PlayerState, Track,
 };
 use auris_sources::SourcesManager;
 use tokio::sync::broadcast;
 
+use crate::decoder::Chunk;
 use crate::device_watch::DeviceWatch;
 use crate::eq::EqConfig;
 use crate::karaoke::KaraokeCfg;
 use crate::mixer::spawn_mixer;
+use crate::output::make_ring;
 use crate::stall::StallWatchdog;
 
 /// Builds a minimal `Engine` for testing the preload guard (#796).
