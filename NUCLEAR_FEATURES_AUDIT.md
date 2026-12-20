@@ -688,6 +688,14 @@ ou dépendance d'une autre issue.
 | 9 | Import M3U8 (`by_uri` puis `remote_tracks`) | 6 | `auris-library/src/m3u.rs` | 40 | 1 | 2,5 | rangs 5 et 7 |
 | 10 | Playlists Subsonic en écriture | 6 | `auris-web/src/subsonic/write.rs` | 40 | 1 | 2,5 | rang 2 |
 | 11 | Serveur MCP direct (sans pont, sans `rmcp`) | 9 | `auris-web/src/mcp.rs` | 220 | 2 | 0,9 | — |
+| 12 | Lien Spotify enregistré comme playlist Auris figée — [#843](https://github.com/mjcc30/auris/issues/843) | 6, 13 | `auris-library` (playlists) | — | — | — | [#841](https://github.com/mjcc30/auris/issues/841) ; UI : captures + accord mjcc30 |
+| 13 | Ordre des sources de flux réglable — [#844](https://github.com/mjcc30/auris/issues/844) | 1, 13 | `auris-core` (réglage), `auris-sources/src/spotify_match.rs` | — | — | — | fusion de #832 ; UI : captures + accord mjcc30 |
+| 14 | État de santé des plugins dans Réglages → Plugins — [#845](https://github.com/mjcc30/auris/issues/845) | 7, 13 | `auris-plugins`, Réglages → Plugins | — | — | — | UI : captures + accord mjcc30 |
+| 15 | Journal d'écoute (fini, sauté, durée écoutée) — [#846](https://github.com/mjcc30/auris/issues/846) | 13 | `auris-core/src/model.rs` (`HistoryEntry`), `/api/listens/stats` | — | — | — | découpe de `model.rs` (959) |
+
+Rangs 12 à 15 : issues ouvertes après les mesures sur l'application installée
+(§13), non chiffrées en lignes ni en valeur ; elles se placent après le rang 11
+tant qu'aucune estimation ne les reclasse.
 
 **Conditionnels** (hors classement tant que la condition n'est pas remplie) :
 
@@ -711,3 +719,54 @@ CORS `*`, le service distant de vérification de flux, le lecteur MSE
 `packages/hifi`, les dossiers de playlists, les formats d'import maison, le
 `changelog.json` manuel, le rebinding de raccourcis, `souvlaki`, le chargement
 statique de 10 langues, `@dnd-kit` et `react-virtual` pour la file.
+
+---
+
+## 13. Mesures sur l'application installée (2026-12-20)
+
+Complément de l'audit du code ci-dessus. Mesures de Kiwi sur Nuclear 1.59.0
+installé chez mjcc30 (23 plugins), et passage de REA 7.2.0 (outil de
+rétro-ingénierie) sur l'exe.
+
+1. **Flux YouTube ([#832](https://github.com/mjcc30/auris/issues/832)).**
+   Nuclear appelle yt-dlp avec
+   `-f bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio --extractor-args youtube:player_client=default,-tv_samsung --no-playlist`,
+   sans cookies (chaînes relevées dans le binaire avec REA). Dans le yt-dlp
+   nightly 2026.12.18, `default` = client visionOS seul. Le bot-check YouTube
+   est une limite de débit glissante : la même vidéo passe, puis est bloquée
+   12 s plus tard après 2 ou 3 extractions. Nuclear tient parce qu'il résout
+   un titre à l'avance, garde les liens en cache (environ 6 h) et redemande
+   un lien expiré (403) tout seul. Auris déclenche lui-même le blocage par sa
+   tempête de sauts, et son 2e essai (`android,tv,web_safari`) échoue toujours
+   (bot-check ou DRM). Une URL googlevideo valide se lit sans problème avec
+   ffprobe : le décodage d'Auris n'est pas en cause.
+2. **Autres plugins de flux**, mesurés sur 3 titres : Monochrome = 401 sur
+   `/track/<id>` et mauvais titre ; SoundCloud anonyme = extraits de 30 s
+   (policy `SNIP`) pour les titres de label, rien pour `MONETIZE` ; Bandcamp =
+   1er résultat sans score, donc mauvais titre ; NetEase et NuclearTube passent
+   par yt-dlp. Aucun ne remplace YouTube.
+3. **Bouton « Verify »** (`nukeop/nuclear`,
+   `packages/player/src/services/streamVerification.ts`) : 10 à 18 vidéos
+   candidates par titre, choix de l'utilisateur gardé en local, service
+   communautaire optionnel (`POST /mappings/top`, validé à partir d'un score
+   de 3). Leçon : retenir localement la vidéo choisie (intégré au correctif
+   #832).
+4. **Import d'une playlist Spotify** en playlist locale figée
+   (`playlists/<uuid>.json` + `index.json`, champ `origin`) →
+   [#843](https://github.com/mjcc30/auris/issues/843) (prérequis
+   [#841](https://github.com/mjcc30/auris/issues/841)).
+5. **Un fournisseur actif par rôle** (métadonnées, flux, accueil, playlists,
+   découverte ; paroles toutes en parallèle) →
+   [#844](https://github.com/mjcc30/auris/issues/844).
+6. **Page Plugins** : temps de chargement par plugin, alerte sur permission
+   inconnue, échec de chargement visible (`nuclear-plugin-bandcamp-dashboard`)
+   → [#845](https://github.com/mjcc30/auris/issues/845).
+7. **Historique** : `history.db` SQLite avec `play_events` (`started`,
+   `paused`, `resumed`, `seeked`, `finished`, `skipped`, `stopped`) →
+   [#846](https://github.com/mjcc30/auris/issues/846).
+8. **Tauri mesuré** : 8 processus, 724 Mo de mémoire privée, 180 s de CPU
+   (WebView2 compris). Conclusion : le modèle d'Auris (serveur Rust +
+   navigateur ou PWA, tourne sur un Pi) reste préférable ; pas de passage à
+   Tauri.
+9. **À égalité** : serveur MPD, Discord Rich Presence (module `rich_presence`
+   d'Auris), serveur MCP (déjà au §9).
