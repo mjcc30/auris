@@ -8,7 +8,7 @@ import { SmartImg } from "../components/SmartImg";
 import { TrackTable } from "../components/TrackTable";
 import { t } from "../i18n";
 import { archiveItemId, sourceBadge, sourceIdFromUri } from "../sources";
-import { CATS, CAT_LABEL, catTotal, effectiveCat, filterFormat, groupEntriesBySource, sortBy, toTriple, totalOf, trackFormats, type SearchCat, type SortKey } from "../searchSort";
+import { CATS, CAT_LABEL, catTotal, effectiveCat, filterFormat, groupEntriesBySource, sortBy, sourceRowLabel, toTriple, totalOf, trackFormats, type SearchCat, type SortKey } from "../searchSort";
 import { saveSearch, takeSearch } from "../searchResume";
 import { cl } from "../text";
 import { isSpotifyLink, spotifyTitle } from "../spotifyLink";
@@ -146,13 +146,15 @@ export function SearchView({ sources, q0, nonce, playAll, playUri, act, say, ope
   const renderSourceRow = (e: BrowseEntry) => {
     const badge = sourceBadge(sourceIdFromUri(e.uri), sources);
     const label = badge ? (badge.id === "local" && !sources.some((s) => s.id === "local") ? t("Dossier local") : badge.name) : "";
+    // #833 : artiste/album/durée depuis les meta de la source quand présents.
+    const row = sourceRowLabel(e);
     return (
       <tr key={e.uri} className="link" onClick={() => e.is_audio ? playUri(e.uri, e.name) : openItem(e.uri)}>
         <td>
           {badge && <span className="src-badge" role="img" title={label} aria-label={label}><Icon name={badge.icon} size={14} /></span>}
-          <Icon name={e.is_dir ? "folder" : "note"} size={16} /> {e.name}
+          <Icon name={e.is_dir ? "folder" : "note"} size={16} /> {row.title}
         </td>
-        <td className="meta">{e.is_dir ? "" : t("Piste")}</td>
+        <td className="meta">{row.sub}</td>
         <td>{archiveItemId(e.uri) && (
           <button className="icon-btn" title={t("Ouvrir dans archive.org")} onClick={(ev) => { ev.stopPropagation(); window.open(`https://archive.org/details/${archiveItemId(e.uri)}`, "_blank", "noopener"); }}><Icon name="globe" size={16} /></button>
         )}</td>

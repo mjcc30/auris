@@ -1,7 +1,8 @@
 /// Helpers purs de la page Recherche v2 (#477) : compteurs par catégorie,
 /// tri des résultats, filtre de format. Testés dans searchSort.test.ts.
 
-import type { Album, BrowseEntry, Artist, Playlist, RadioEntry, SearchResults, Source, Track } from "./api";
+import { fmtTime, type Album, type BrowseEntry, type Artist, type Playlist, type RadioEntry, type SearchResults, type Source, type Track } from "./api";
+import { t } from "./i18n";
 import { sourceBadge, sourceIdFromUri } from "./sources";
 
 export type SearchCat = "all" | "tracks" | "albums" | "artists" | "playlists" | "radios" | "sources";
@@ -135,4 +136,17 @@ export function groupEntriesBySource(entries: readonly BrowseEntry[], sources: r
     g.items.push(e);
   }
   return groups;
+}
+
+/// Ligne d'un résultat « sources externes » (#833) : titre et sous-ligne depuis
+/// les meta connues par la source (artiste · album · durée) quand présents,
+/// sinon le nom de l'entrée et son type.
+export function sourceRowLabel(e: BrowseEntry): { title: string; sub: string } {
+  const m = e.meta ?? null;
+  const title = m?.title || e.name;
+  const parts = m
+    ? [m.artist, m.album, m.duration_secs != null ? fmtTime(m.duration_secs) : null].filter((p): p is string => !!p)
+    : [];
+  const sub = parts.length ? parts.join(" · ") : e.is_dir ? "" : t("Piste");
+  return { title, sub };
 }
