@@ -8,7 +8,7 @@ use auris_core::AurisError;
 use tokio::sync::Notify;
 
 use super::{DownloadJob, JobStatus, Persisted};
-use crate::json_store;
+use auris_core::json_store;
 
 /// Download hub: shared state + persistence + pause/cancel signals.
 pub struct DownloadsHub {
