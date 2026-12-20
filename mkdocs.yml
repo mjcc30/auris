@@ -104,6 +104,7 @@ nav:
       - Updates (stable / nightly): howto-updates.md
       - Home Assistant & Music Assistant: home-assistant.md
       - GPIO buttons & IR remote: hardware.md
+      - Remote access (Tailscale, SSH, HTTPS proxy): REMOTE-ACCESS.md
       - Beta testers: BETA.md
   - Reference:
       - Specifications: SPECIFICATIONS.md

@@ -50,6 +50,7 @@ mod plugins;
 mod podcasts;
 mod radios;
 pub mod recorder;
+mod remote_access;
 pub mod ripcd;
 mod settings;
 pub mod signal_path;
@@ -568,6 +569,8 @@ pub fn router(state: AppState) -> Router {
         .merge(camilla::router())
         // Spotify links played from the other sources — #582
         .merge(spotify_links::router())
+        // Tailscale remote access state (read-only) — #850
+        .merge(remote_access::router())
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             auth::require_auth,
@@ -580,6 +583,8 @@ pub fn router(state: AppState) -> Router {
         .merge(subsonic::router())
         .route("/", get(index_html))
         .route("/{*path}", get(static_asset))
+        // Serve yes, Funnel no: outermost layer, before any auth — #850
+        .layer(axum::middleware::from_fn(remote_access::funnel_guard))
         .with_state(state)
 }
 

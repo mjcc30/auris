@@ -128,6 +128,12 @@ from any other source. `src://` URIs accept percent-encoding
 | POST | `/api/system/reset` | factory reset: body `{"confirm":"RESET"}` (else 400) |
 | POST | `/api/system/reboot` | reboots the machine (`power_control`, on by default #534; 403 if explicitly `false`) |
 | POST | `/api/system/shutdown` | shuts the machine down (`power_control`, on by default #534; 403 if explicitly `false`) |
+| GET | `/api/remote-access` | Tailscale remote access, **read-only** (#850, [guide](REMOTE-ACCESS.md)): `{state, url?, commands[], https_port, auris_port, security}`. `state` is `not_installed` · `stopped` · `not_published` · `ready` (`url` only when ready); `commands` = `[{id: "install"\|"up"\|"serve", command, done}]` with the exact lines for this machine; `https_port` is 443, else 8443, else 10000 when taken; `security` = `{token_configured, behind_tls_proxy}`. Auris only runs `tailscale status --json` and `tailscale serve status --json`, never a write command. Behind the access token like the rest of the API |
+
+A request carrying the `Tailscale-Funnel-Request` header (it came through
+Tailscale Funnel, i.e. from the public Internet) gets a bare `404` on every
+route, before authentication. Over HTTPS (`system.behind_tls_proxy` set, or
+`X-Forwarded-Proto: https`) the `auris_session` cookie is `Secure`.
 
 ## Settings (menu "Settings" à la Volumio Nova)
 

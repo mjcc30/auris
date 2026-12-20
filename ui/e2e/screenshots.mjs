@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { chromium } from "@playwright/test";
-import { createScenarios } from "./screenshots-scenarios.mjs";
+import { buildScenarios } from "./screenshots-scenarios.mjs";
 
 const args = process.argv.slice(2);
 function argValue(flag, fallback) {
@@ -67,10 +67,7 @@ async function waitServer(timeoutMs = 20000) {
   }
 }
 
-// Scénarios spécifiques à une issue : rejoués tels quels sur main (avant) et
-// sur la branche de la PR (après) — la différence entre les deux captures
-// montre que l'issue est résolue. Ajouter un entry par nouvelle issue visuelle.
-const SCENARIOS = createScenarios({ post, BASE, openHome });
+const SCENARIOS = buildScenarios({ BASE, OUT, post, openHome });
 
 // Fresh mock state with the given sources, on the home page.
 async function openHome(page, extraSources = []) {

@@ -13,7 +13,7 @@ export type SettingsSection = {
   rows: React.ReactNode[];
 };
 
-export function SetRow({ label, desc, children }: { label: string; desc?: string; children: React.ReactNode }) {
+export function SetRow({ label, desc, id, children }: { label: string; desc?: string; id?: string; children: React.ReactNode }) {
   const labelId = useId();
   const ctrlRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -24,7 +24,7 @@ export function SetRow({ label, desc, children }: { label: string; desc?: string
     }
   });
   return (
-    <div className="set-row">
+    <div className="set-row" id={id}>
       <div className="set-main">
         <div className="set-label" id={labelId}>{label}</div>
         {desc && <div className="set-desc">{desc}</div>}

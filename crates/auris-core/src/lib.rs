@@ -9,6 +9,7 @@ pub mod json_store;
 pub mod lyrics;
 mod matching;
 pub mod model;
+pub mod remote_access;
 pub mod schedule;
 pub mod search_semantic;
 pub mod settings;
