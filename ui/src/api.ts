@@ -4,8 +4,9 @@ import { demoFetch, isDemo } from "./demo";
 import type { AudioFormat, BrowseEntry, HistoryTrack, LiveClients, PlayerState, Track } from "./apiPlayer";
 
 // Ré-export des types du lecteur extraits dans apiPlayer.ts (#833) : les sites
-// d'import existants (« from "../api" ») ne changent pas.
-export type { AudioFormat, BrowseEntry, EntryMeta, HistoryTrack, LiveClients, PlayerState, ResolvedOrigin, ResolvedSource, Track } from "./apiPlayer";
+// d'import existants (« from "../api" ») ne changent pas. Seuls les types
+// importés via « ../api » sont ré-exportés (knip).
+export type { AudioFormat, BrowseEntry, HistoryTrack, LiveClients, PlayerState, ResolvedSource, Track } from "./apiPlayer";
 
 /** fetch réseau réel, ou réponses rejouées du manifest démo en build VITE_DEMO=1 (#480). */
 export async function http(path: string, init?: RequestInit): Promise<Response> {
