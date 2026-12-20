@@ -1,6 +1,8 @@
 //! YouTube source — #87: audio search + playback via `yt-dlp` (external binary:
 //! env `AURIS_YTDLP`, else `<AURIS_DATA_DIR>/bin/yt-dlp` installed from settings
-//! #200, else `yt-dlp` on the PATH). Works without a Google account for public
+//! #200, else `yt-dlp` on the PATH; #832: if none is found at the first YouTube
+//! need, the managed install runs itself, one at a time, and the track waits).
+//! Works without a Google account for public
 //! content (search `ytsearch:`, stream `bestaudio`).
 //!
 //! - Search: `search/<q>` -> YouTube Music search URL when `music_only`
@@ -79,11 +81,17 @@ pub fn open_args(video_id: &str, selector: &str) -> Vec<String> {
     args
 }
 
+/// `AURIS_YTDLP` override, when set and non-empty.
+fn env_override() -> Option<String> {
+    std::env::var("AURIS_YTDLP")
+        .ok()
+        .map(|p| p.trim().to_string())
+        .filter(|p| !p.is_empty())
+}
+
 fn ytdlp_path() -> Result<String> {
-    if let Ok(p) = std::env::var("AURIS_YTDLP")
-        && !p.trim().is_empty()
-    {
-        return Ok(p.trim().to_string());
+    if let Some(p) = env_override() {
+        return Ok(p);
     }
     // Binary managed by Auris, installed from settings (#200) into
     // `<data_dir>/bin/yt-dlp[.exe]` (AURIS_DATA_DIR exported at startup).
@@ -113,15 +121,50 @@ fn missing_ytdlp(cmd: &str, err: &std::io::Error) -> AurisError {
     ))
 }
 
-fn run_ytdlp(args: &[&str]) -> Result<String> {
-    let cmd = ytdlp_path()?;
-    let out = std::process::Command::new(&cmd)
+fn spawn_ytdlp(cmd: &str, args: &[&str]) -> std::io::Result<std::process::Output> {
+    std::process::Command::new(cmd)
         // UTF-8 whatever the console code page: Windows gets cp1252 otherwise,
         // which turns every accented title into U+FFFD
         .args(["--encoding", "utf-8"])
         .args(args)
         .output()
-        .map_err(|e| missing_ytdlp(&cmd, &e))?;
+}
+
+fn run_ytdlp(args: &[&str]) -> Result<String> {
+    // #832: without a user-pinned binary (AURIS_YTDLP), a missing yt-dlp
+    // triggers the managed auto-install; the track waits inside `ensure`.
+    run_ytdlp_inner(
+        args,
+        env_override().is_none(),
+        ytdlp_path,
+        crate::ytdlp::ensure_auto_installed,
+    )
+}
+
+fn run_ytdlp_inner(
+    args: &[&str],
+    auto_install: bool,
+    path: impl Fn() -> Result<String>,
+    ensure: impl FnOnce() -> Result<()>,
+) -> Result<String> {
+    let cmd = path()?;
+    let out = match spawn_ytdlp(&cmd, args) {
+        Ok(out) => out,
+        Err(e) if auto_install && e.kind() == std::io::ErrorKind::NotFound => {
+            tracing::info!(
+                "youtube: yt-dlp introuvable — installation automatique en cours, le titre attend"
+            );
+            ensure().map_err(|e| {
+                AurisError::other(format!(
+                    "yt-dlp introuvable et installation automatique échouée ({e}) — \
+                     installez-le depuis les Réglages ou renseignez AURIS_YTDLP=/chemin/yt-dlp"
+                ))
+            })?;
+            let cmd = path()?;
+            spawn_ytdlp(&cmd, args).map_err(|e| missing_ytdlp(&cmd, &e))?
+        }
+        Err(e) => return Err(missing_ytdlp(&cmd, &e)),
+    };
     if !out.status.success() {
         let msg = String::from_utf8_lossy(&out.stderr);
         return Err(AurisError::other(format!(
@@ -335,5 +378,94 @@ mod tests {
         env_remove("AURIS_YTDLP");
         assert!(err.contains("yt-dlp introuvable"), "{err}");
         assert!(err.contains("AURIS_YTDLP"), "{err}");
+    }
+
+    /// Writes a fake yt-dlp script answering any invocation with a marker line.
+    fn write_fake_ytdlp(path: &std::path::Path) {
+        #[cfg(windows)]
+        std::fs::write(path, "@echo off\r\necho FAKE-YTDLP %*\r\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::write(path, "#!/bin/sh\necho FAKE-YTDLP \"$@\"\n").unwrap();
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+
+    #[test]
+    fn binaire_absent_installe_puis_reessaie_832() {
+        let dir = std::env::temp_dir().join(format!("auris-ytdlp-flow-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let fake = dir.join(if cfg!(windows) {
+            "fake-ytdlp.bat"
+        } else {
+            "fake-ytdlp.sh"
+        });
+        let absent = dir.join("absent-ytdlp");
+        let path_calls = std::cell::Cell::new(0);
+        let path = || {
+            path_calls.set(path_calls.get() + 1);
+            if path_calls.get() == 1 {
+                Ok(absent.display().to_string())
+            } else {
+                Ok(fake.display().to_string())
+            }
+        };
+        let ensures = std::cell::Cell::new(0);
+        let ensure = || {
+            ensures.set(ensures.get() + 1);
+            write_fake_ytdlp(&fake);
+            Ok(())
+        };
+        let out = run_ytdlp_inner(&["--version"], true, path, ensure).unwrap();
+        assert!(out.contains("FAKE-YTDLP"), "{out}");
+        assert_eq!(ensures.get(), 1, "une seule installation automatique");
+        assert_eq!(
+            path_calls.get(),
+            2,
+            "le chemin est résolu à nouveau après l'installation"
+        );
+    }
+
+    #[test]
+    fn echec_installation_automatique_message_explicite_832() {
+        let ensures = std::cell::Cell::new(0);
+        let ensure = || {
+            ensures.set(ensures.get() + 1);
+            Err(AurisError::other("réseau coupé"))
+        };
+        let err = run_ytdlp_inner(
+            &["--version"],
+            true,
+            || Ok("/inexistant/yt-dlp".to_string()),
+            ensure,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("installation automatique échouée"), "{err}");
+        assert!(err.contains("réseau coupé"), "{err}");
+        assert!(err.contains("AURIS_YTDLP"), "{err}");
+        assert_eq!(ensures.get(), 1);
+    }
+
+    #[test]
+    fn binaire_epingle_ne_declenche_jamais_l_installation_832() {
+        // AURIS_YTDLP set (auto_install = false): clear "introuvable" error,
+        // no install attempt.
+        let ensures = std::cell::Cell::new(0);
+        let ensure = || {
+            ensures.set(ensures.get() + 1);
+            Ok(())
+        };
+        let err = run_ytdlp_inner(
+            &["--version"],
+            false,
+            || Ok("/inexistant/yt-dlp".to_string()),
+            ensure,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("yt-dlp introuvable"), "{err}");
+        assert_eq!(ensures.get(), 0);
     }
 }

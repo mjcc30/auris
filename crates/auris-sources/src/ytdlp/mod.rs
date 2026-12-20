@@ -11,7 +11,8 @@
 //! reuse it (#832: auto-install at the first YouTube need).
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 use auris_core::{AurisError, Result, verify_sha256};
 use serde::Serialize;
@@ -227,6 +228,83 @@ fn write_binary(data_dir: &Path, os: &str, bytes: &[u8]) -> Result<()> {
             .map_err(|e| AurisError::Storage(format!("chmod +x: {e}")))?;
     }
     Ok(())
+}
+
+/// A failed auto-install is not retried for this long (#832): each retry
+/// would download the release again for every skipped track.
+pub const RETRY_COOLDOWN: Duration = Duration::from_secs(10 * 60);
+
+fn unpoisoned<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    // only plain state updates happen under these locks: a poisoned state is intact
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// One-at-a-time auto-install state (#832).
+pub struct Installer {
+    lock: Mutex<()>,
+    last_failure: Mutex<Option<Instant>>,
+    cooldown: Duration,
+}
+
+impl Installer {
+    pub const fn new(cooldown: Duration) -> Self {
+        Self {
+            lock: Mutex::new(()),
+            last_failure: Mutex::new(None),
+            cooldown,
+        }
+    }
+
+    /// Ensures a managed yt-dlp exists, running `install` at most once at a
+    /// time: concurrent callers wait for the ongoing install, then re-check.
+    /// The caller blocks inside this call while the install runs (the track
+    /// waits). A failure is reported at once for `cooldown`, then retried.
+    pub fn ensure(
+        &self,
+        data_dir: &Path,
+        install: impl FnOnce(&Path) -> Result<InstallReport>,
+    ) -> Result<()> {
+        if managed_path(data_dir).is_file() {
+            return Ok(());
+        }
+        let _guard = unpoisoned(&self.lock);
+        // Installed from the settings or by a concurrent caller while waiting.
+        if managed_path(data_dir).is_file() {
+            return Ok(());
+        }
+        if let Some(at) = *unpoisoned(&self.last_failure)
+            && at.elapsed() < self.cooldown
+        {
+            return Err(AurisError::other(format!(
+                "installation automatique de yt-dlp déjà tentée il y a moins de {} min \
+                 et en échec — nouvel essai plus tard, ou installation depuis les Réglages",
+                self.cooldown.as_secs() / 60
+            )));
+        }
+        match install(data_dir) {
+            Ok(_) => Ok(()),
+            Err(e) => {
+                *unpoisoned(&self.last_failure) = Some(Instant::now());
+                Err(e)
+            }
+        }
+    }
+}
+
+/// The process-wide auto-installer (#832).
+pub static AUTO_INSTALL: Installer = Installer::new(RETRY_COOLDOWN);
+
+/// Auto-installs yt-dlp into the managed directory (`AURIS_DATA_DIR`,
+/// exported at startup). Called at the first YouTube need when no binary
+/// was found; one install at a time, the caller waits inside.
+pub fn ensure_auto_installed() -> Result<()> {
+    let dir = std::env::var("AURIS_DATA_DIR").map_err(|_| {
+        AurisError::other(
+            "yt-dlp introuvable et AURIS_DATA_DIR non défini — installation automatique \
+             impossible ; installez yt-dlp ou renseignez AURIS_YTDLP",
+        )
+    })?;
+    AUTO_INSTALL.ensure(Path::new(&dir), install)
 }
 
 #[cfg(test)]

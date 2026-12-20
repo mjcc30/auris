@@ -159,3 +159,125 @@ fn status_sans_binaire() {
     );
     assert_eq!(st.installed, st.version.is_some());
 }
+
+fn report() -> InstallReport {
+    InstallReport {
+        installed: true,
+        version: None,
+        path: String::new(),
+        asset: "yt-dlp".into(),
+        release: "test".into(),
+    }
+}
+
+/// An install double that writes the managed binary, like a real install.
+fn fake_install(calls: &std::cell::Cell<usize>) -> impl Fn(&Path) -> Result<InstallReport> + '_ {
+    |d: &Path| {
+        calls.set(calls.get() + 1);
+        std::fs::create_dir_all(d.join("bin")).unwrap();
+        std::fs::write(managed_path(d), b"x").unwrap();
+        Ok(report())
+    }
+}
+
+/// An install double that always fails.
+fn failing_install(calls: &std::cell::Cell<usize>) -> impl Fn(&Path) -> Result<InstallReport> + '_ {
+    |_| {
+        calls.set(calls.get() + 1);
+        Err(AurisError::Network("réseau coupé".into()))
+    }
+}
+
+#[test]
+fn ensure_sans_installation_si_le_binaire_gere_existe_832() {
+    let dir = temp_dir("present");
+    std::fs::create_dir_all(dir.join("bin")).unwrap();
+    std::fs::write(managed_path(&dir), b"x").unwrap();
+    let installer = Installer::new(Duration::from_secs(600));
+    let calls = std::cell::Cell::new(0);
+    installer.ensure(&dir, fake_install(&calls)).unwrap();
+    assert_eq!(calls.get(), 0, "rien à installer");
+}
+
+#[test]
+fn ensure_installe_une_seule_fois_puis_retrouve_le_binaire_832() {
+    let dir = temp_dir("once");
+    let installer = Installer::new(Duration::from_secs(600));
+    let calls = std::cell::Cell::new(0);
+    installer.ensure(&dir, fake_install(&calls)).unwrap();
+    installer.ensure(&dir, fake_install(&calls)).unwrap();
+    assert_eq!(
+        calls.get(),
+        1,
+        "le second appel retrouve le binaire installé"
+    );
+}
+
+#[test]
+fn ensure_signale_un_echec_puis_temporise_avant_de_reessayer_832() {
+    let dir = temp_dir("cooldown");
+    let installer = Installer::new(Duration::from_secs(600));
+    let calls = std::cell::Cell::new(0);
+    let err = installer
+        .ensure(&dir, failing_install(&calls))
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("réseau coupé"), "{err}");
+    // immediate retry: cooled down, the install is not run again
+    let err = installer
+        .ensure(&dir, failing_install(&calls))
+        .unwrap_err()
+        .to_string();
+    assert_eq!(calls.get(), 1, "pas de nouvelle tentative pendant le délai");
+    assert!(err.contains("déjà tentée"), "{err}");
+    // a fresh installer (process restart) tries again
+    let fresh = Installer::new(Duration::from_secs(600));
+    fresh.ensure(&dir, failing_install(&calls)).unwrap_err();
+    assert_eq!(calls.get(), 2);
+}
+
+#[test]
+fn ensure_ne_lance_qu_une_installation_a_la_fois_832() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, mpsc};
+
+    let dir = temp_dir("serial");
+    let installer = Arc::new(Installer::new(Duration::from_secs(600)));
+    let calls = Arc::new(AtomicUsize::new(0));
+    let (release_tx, release_rx) = mpsc::channel::<()>();
+    let (inside_tx, inside_rx) = mpsc::channel::<()>();
+
+    // Thread A: the install blocks until the main thread releases it.
+    let (ia, da, ca) = (installer.clone(), dir.clone(), calls.clone());
+    let thread_a = std::thread::spawn(move || {
+        ia.ensure(&da, |d| {
+            ca.fetch_add(1, Ordering::SeqCst);
+            inside_tx.send(()).unwrap();
+            release_rx.recv().unwrap();
+            std::fs::create_dir_all(d.join("bin")).unwrap();
+            std::fs::write(managed_path(d), b"x").unwrap();
+            Ok(report())
+        })
+    });
+    inside_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+
+    // Thread B: waits for A, then finds the binary and does not install.
+    let (ib, db, cb) = (installer.clone(), dir.clone(), calls.clone());
+    let thread_b = std::thread::spawn(move || {
+        ib.ensure(&db, |d| {
+            cb.fetch_add(1, Ordering::SeqCst);
+            std::fs::create_dir_all(d.join("bin")).unwrap();
+            std::fs::write(managed_path(d), b"x").unwrap();
+            Ok(report())
+        })
+    });
+
+    release_tx.send(()).unwrap();
+    assert!(thread_a.join().unwrap().is_ok());
+    assert!(thread_b.join().unwrap().is_ok());
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        1,
+        "une seule installation, même avec deux appelants concurrenents"
+    );
+}
