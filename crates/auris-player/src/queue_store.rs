@@ -262,6 +262,10 @@ mod tests {
         let prev = mark(PlayStatus::Playing, 10.0);
         assert!(!needs_write(&prev, &mark(PlayStatus::Playing, 10.5), 0.5));
         assert!(!needs_write(&prev, &mark(PlayStatus::Playing, 11.1), 0.5));
+        // the clock moves forward by the time elapsed
+        assert!(!needs_write(&prev, &mark(PlayStatus::Playing, 15.0), 5.0));
+        // a drift of exactly SEEK_JUMP_SECS is still the clock
+        assert!(!needs_write(&prev, &mark(PlayStatus::Playing, 12.5), 0.5));
     }
 
     #[test]
