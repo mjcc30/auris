@@ -229,11 +229,12 @@ fn decode_text_frame(fbody: &[u8]) -> Option<String> {
     }
 }
 
-fn decode_utf16(raw: &[u8], bom: bool) -> String {
+fn decode_utf16(raw: &[u8], default_little: bool) -> String {
     let mut units: Vec<u16> = Vec::with_capacity(raw.len() / 2);
-    let mut little = true; // default when no BOM
+    let mut little = default_little;
     let mut i = 0usize;
-    if bom && raw.len() >= 2 {
+    // A BOM always wins over the encoding's default endianness.
+    if raw.len() >= 2 {
         if raw[0] == 0xFF && raw[1] == 0xFE {
             little = true;
             i = 2;
