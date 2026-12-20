@@ -57,15 +57,22 @@ impl Engine {
     }
 
     /// Creates the shuffle cycle order on first use (#838): a fresh
-    /// permutation with the current track first.
-    fn ensure_shuffle_order(&mut self, n: usize) {
+    /// permutation with the current track first. The queue length and
+    /// current index are read fresh under the state lock (lock ordering:
+    /// state → shuffle_order, #838 iter 3) so a concurrent enqueue cannot
+    /// leave a track out of the cycle.
+    fn ensure_shuffle_order(&mut self) {
         if lock::read(&self.shuffle_order).is_some() {
             return;
         }
-        let current = lock::read(&self.state).queue_index;
+        let st = lock::read(&self.state);
         let mut guard = lock::write(&self.shuffle_order);
         if guard.is_none() {
-            *guard = Some(shuffle::ShuffleOrder::new(n, current, &mut self.rng));
+            *guard = Some(shuffle::ShuffleOrder::new(
+                st.queue.len(),
+                st.queue_index,
+                &mut self.rng,
+            ));
         }
     }
 
@@ -86,7 +93,7 @@ impl Engine {
         skip_ai: bool,
     ) -> Option<usize> {
         let n = flags.len();
-        self.ensure_shuffle_order(n);
+        self.ensure_shuffle_order();
         if !skip_ai {
             let mut guard = lock::write(&self.shuffle_order);
             return guard
@@ -158,7 +165,7 @@ impl Engine {
             )
         };
         if shuffle && n > 1 && index.is_some() {
-            self.ensure_shuffle_order(n);
+            self.ensure_shuffle_order();
             let guard = lock::read(&self.shuffle_order);
             return guard.as_ref().and_then(|o| {
                 if skip_ai {
@@ -188,7 +195,7 @@ impl Engine {
         };
         if shuffle && n > 1 && index.is_some() && position_secs <= 3.0 {
             // previous step of the shuffle cycle (#838)
-            self.ensure_shuffle_order(n);
+            self.ensure_shuffle_order();
             let mut guard = lock::write(&self.shuffle_order);
             return guard.as_mut().and_then(|o| o.retreat(repeat));
         }
