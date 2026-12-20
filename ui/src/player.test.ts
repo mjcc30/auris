@@ -56,6 +56,8 @@ describe("fmtFormat", () => {
     expect(fmtFormat({ kind: "codec", codec: "mp3" })).toBe("MP3");
     expect(fmtFormat({ kind: "codec", codec: "flac" })).toBe("FLAC");
     expect(fmtFormat({ kind: "codec", codec: "ogg" })).toBe("OGG");
+    // Repli défensif : codec absent -> « — », jamais le littéral « codec ».
+    expect(fmtFormat({ kind: "codec" })).toBe("—");
   });
 });
 

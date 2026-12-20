@@ -18,7 +18,7 @@ export function fmtFormat(f: AudioFormat): string {
     // Variante « codec » (#833) : codec connu sans ouvrir le flux (extrait
     // Deezer mp3, fichier archive.org jugé par son extension). On affiche le
     // codec seul — jamais de badge vide ni le littéral « codec ».
-    return f.codec ? f.codec.toUpperCase() : f.kind;
+    return f.codec ? f.codec.toUpperCase() : "—";
   }
   if (f.kind === "dsd") {
     // sample_rate is the DSD rate in Hz: 2822400 = 64 x 44.1 kHz = DSD64.
