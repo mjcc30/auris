@@ -1296,6 +1296,13 @@ impl Engine {
         xf_ms: u64,
     ) {
         self.preload_dropped_uri = None;
+        // #832: B becomes the current track WITHOUT start_track, so the
+        // prepare state must be re-armed here — otherwise prepare_done_uri
+        // still holds B's URI and maybe_prepare_next returns early during
+        // the whole playback of B: the next track is never prepared
+        // (extractions back at preload time). Also covers finalize_pending,
+        // which delegates here.
+        self.clear_prepare();
         self.opened = true; // B reached Ready before its promotion
         {
             // starts the crossfade. NO generation bump here: the content

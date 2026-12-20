@@ -169,9 +169,12 @@ impl Engine {
 mod tests {
     use auris_core::{PlayStatus, Track};
 
+    use super::super::WorkerMsg;
     use super::super::lock;
     use super::super::tests::preload_test_engine;
     use super::*;
+    use crate::decoder::OutputSpec;
+    use crate::output::make_ring;
 
     const CURRENT: &str = "src://local/current.wav";
     const NEXT: &str = "src://local/next.wav";
@@ -295,6 +298,69 @@ mod tests {
         // Best-effort: the URI stays marked, no retry loop every tick.
         engine.maybe_prepare_next();
         assert!(engine.prepare_next.is_none());
+        cleanup(engine);
+    }
+
+    /// Review iter 1 (#832): after a gapless/crossfade promotion, B becomes
+    /// the current track WITHOUT start_track. `prepare_done_uri` still held
+    /// B's URI, so `maybe_prepare_next` returned early during the whole
+    /// playback of B and C was never prepared — the extractions moved back
+    /// to the preload (~1 s before each track end), exactly what volet (b)
+    /// was meant to spread out. `promote_pending` must re-arm the
+    /// preparation of the next track.
+    #[test]
+    fn gapless_promotion_rearms_prepare_832() {
+        const THIRD: &str = "src://local/third.wav";
+        let mut engine = playing_engine();
+        // Queue: A (current), B (next), C (third).
+        {
+            let mut st = lock::write(&engine.state);
+            st.queue = vec![
+                Track::new(CURRENT.into(), "current".into()),
+                Track::new(NEXT.into(), "next".into()),
+                Track::new(THIRD.into(), "third".into()),
+            ];
+            st.queue_index = Some(0);
+        }
+        // A plays: B is prepared in the background and the preparation
+        // completes (the URI stays marked for the current track).
+        engine.maybe_prepare_next();
+        assert_eq!(engine.prepare_done_uri.as_deref(), Some(NEXT));
+        engine.handle_prepare_msg(PrepareMsg::Done(NEXT.into()));
+        assert!(engine.prepare_next.is_none());
+
+        // End of A: B was preloaded (gapless, same format), its Ready
+        // promotes it to the current track WITHOUT start_track.
+        engine.maybe_preload();
+        assert!(engine.pending_next.is_some());
+        let (_prod, cons) = make_ring(2);
+        engine.handle_pending_msg(WorkerMsg::Ready {
+            spec: OutputSpec {
+                rate: 44_100,
+                channels: 2,
+                bits: 16,
+                is_dsd_dop: false,
+            },
+            meta: Box::default(),
+            duration: Some(10.0),
+            cons,
+        });
+        assert_eq!(lock::read(&engine.state).queue_index, Some(1));
+
+        // The prepare state must be re-armed: B's URI must not stay marked
+        // as the prepared next track.
+        assert!(
+            engine.prepare_done_uri.is_none(),
+            "stale prepare_done_uri after promotion: {:?}",
+            engine.prepare_done_uri
+        );
+        // While B plays, C must be prepared.
+        engine.maybe_prepare_next();
+        assert!(
+            engine.prepare_next.is_some(),
+            "C must be prepared while B plays"
+        );
+        assert_eq!(engine.prepare_done_uri.as_deref(), Some(THIRD));
         cleanup(engine);
     }
 }
