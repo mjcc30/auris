@@ -91,11 +91,13 @@ mod tests {
     #[tokio::test]
     async fn a_spotify_track_prepares_its_copy_832() {
         let (mgr, prepared) = manager_with_recorder();
+        // track_key normalizes through parse_link: the id must be 22 base62 chars.
+        let key = "spotify:track:0123456789abcdefghijkl";
         mgr.spotify_cache
             .lock()
             .unwrap()
-            .insert("spotify:track:x".into(), "src://rec/video/abc".into());
-        mgr.prepare_uri("spotify:track:x").await.unwrap();
+            .insert(key.into(), "src://rec/video/abc".into());
+        mgr.prepare_uri(key).await.unwrap();
         assert_eq!(*prepared.lock().unwrap(), ["video/abc"]);
     }
 
