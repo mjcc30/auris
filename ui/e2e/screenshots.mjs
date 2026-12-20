@@ -491,6 +491,20 @@ const SCENARIOS = {
     await card.waitFor({ state: "visible", timeout: 10000 });
     await page.waitForTimeout(500);
   },
+  // #832 — sur un titre Spotify de la file, le menu « Choisir une autre vidéo »
+  // liste les copies candidates (source, titre, durée, écart de durée).
+  // Avant (main) : le bouton n'existe pas — les étapes sont tolérantes, la
+  // capture « avant » montre la file sans menu, la capture « après » le menu ouvert.
+  832: async (page) => {
+    await post("/api/__test/reset");
+    await post("/api/queue/add", { uri: "spotify:track:4cOdK2wGLETKBW3PvgPWqT", title: "Never Gonna Give You Up (Spotify)" });
+    await page.goto(BASE + "/", { waitUntil: "networkidle" });
+    await page.locator(".nav-item", { hasText: "File d'attente" }).click();
+    await page.locator("table.tracks tbody tr").first().waitFor({ state: "visible", timeout: 10000 });
+    await page.locator('button[aria-label="Choisir une autre vidéo"]').click({ timeout: 5000 }).catch(() => {});
+    await page.locator(".ctx-menu .ctx-item", { hasText: "YouTube" }).first().waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
+    await page.waitForTimeout(500);
+  },
 };
 
 // Fresh mock state with the given sources, on the home page.
