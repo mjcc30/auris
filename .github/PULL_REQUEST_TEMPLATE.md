@@ -1,20 +1,22 @@
-## Quoi ?
+## What?
 
-<!-- Résumé en une phrase. Le titre de la PR doit être un commit conventionnel :
-     feat(scope): ..., fix(scope): ... -->
+<!-- One-sentence summary, written in English. The PR title must be a
+     conventional commit in English, with a short imperative subject:
+     feat(scope): short imperative subject
+     fix(scope): short imperative subject -->
 
 Closes #
 
-## Type de changement
+## Type of change
 
-- [ ] `feat` fonctionnalité
+- [ ] `feat` feature
 - [ ] `fix` bug
 - [ ] `docs` documentation
 - [ ] `refactor` / `perf` / `test` / `ci` / `chore` / `style` / `build`
 
-## Comment tester ?
+## How to test?
 
-<!-- Commandes / étapes de vérification manuelle -->
+<!-- Commands / manual verification steps -->
 
 ```bash
 cargo test
@@ -22,11 +24,11 @@ cargo test
 
 ## Checklist
 
-- [ ] `cargo fmt --check` passe
-- [ ] `cargo clippy --all-targets -- -D warnings` passe
-- [ ] `cargo test` passe (TDD : tests ajoutés avec le code)
-- [ ] Refacto : branche `refactor/<scope>` dédiée + tests de non-régression (unitaires + `npm run test:e2e` côté UI) verts avant/après
-- [ ] Couverture non dégradée (`cargo llvm-cov`, `npm run test:coverage` côté UI — seuils en CI)
-- [ ] `cog check` passe (commits conventionnels)
-- [ ] Doc mise à jour si besoin (docs/, README)
-- [ ] Ticket kanban passé en `status/review`
+- [ ] `cargo fmt --check` passes
+- [ ] `cargo clippy --all-targets -- -D warnings` passes
+- [ ] `cargo test` passes (TDD: tests added with the code)
+- [ ] Refactoring: dedicated `refactor/<scope>` branch + non-regression tests (unit + `npm run test:e2e` on the UI side) green before/after
+- [ ] Coverage not degraded (`cargo llvm-cov`, `npm run test:coverage` on the UI side — thresholds enforced in CI)
+- [ ] `cog check` passes (conventional commits)
+- [ ] Docs updated if needed (docs/, README)
+- [ ] Kanban ticket moved to `status/review`

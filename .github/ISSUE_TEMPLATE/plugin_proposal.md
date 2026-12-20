@@ -1,15 +1,15 @@
 ---
-name: Proposition de plugin
-about: Un plugin communautaire (source, sortie, métadonnées, UI)
+name: Plugin proposal
+about: A community plugin (source, output, metadata, UI)
 title: "feat(plugins): "
 labels: type/plugin, status/backlog
 ---
 
-**Catégorie** : source / output / metadata / ui
+**Category**: source / output / metadata / ui
 
 **Description**
 
-**Manifeste prévu** (`auris-plugin.toml`)
+**Planned manifest** (`auris-plugin.toml`)
 ```toml
 [plugin]
 id = "..."
@@ -19,8 +19,8 @@ category = "source"
 license = "AGPL-3.0-only"
 ```
 
-**Langage du plugin** : Rust / Python / Go / autre
+**Plugin language**: Rust / Python / Go / other
 
-**Dépôt du plugin** :
+**Plugin repository**:
 
-**Licence** (doit être compatible AGPL v3) :
+**License** (must be compatible with AGPL v3):

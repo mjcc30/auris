@@ -1,17 +1,17 @@
 ---
 name: Feature request
-about: Une idée de fonctionnalité
+about: A feature idea
 title: "feat: "
 labels: type/feature, status/backlog
 ---
 
 **User story**
-En tant que <rôle>, je veux <action> afin de <bénéfice>.
+As a <role>, I want <action> so that <benefit>.
 
-**Critères d'acceptation**
+**Acceptance criteria**
 - [ ]
 - [ ]
 
-**Contexte / alternatives envisagées**
+**Context / alternatives considered**
 
-**Jalon visé** (v0.2.0, v0.3.0...) :
+**Target milestone** (v0.2.0, v0.3.0...):
