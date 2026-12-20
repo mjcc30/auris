@@ -1,43 +1,43 @@
 name: Bug report
-description: Un comportement incorrect — rapport guidé, ~3 minutes.
+description: Incorrect behavior — guided report, ~3 minutes.
 title: "fix: "
 labels: ["type/bug", "status/backlog"]
 body:
   - type: markdown
     attributes:
       value: |
-        Merci de remplir chaque section : un rapport complet se corrige beaucoup
-        plus vite. Le bouton **« Signaler un bug »** de l'app (Réglages) ouvre ce
-        formulaire pré-rempli (version, OS, sortie audio).
+        Please fill in every section: a complete report gets fixed much
+        faster. The app's **"Report a bug"** button (Settings) opens this form
+        pre-filled (version, OS, audio output).
 
-        **Ne collez jamais de mots de passe, tokens ou identifiants NAS** dans
-        les logs — censurez-les avant d'envoyer. Pour une faille de sécurité,
-        voyez [SECURITY.md](https://github.com/mjcc30/auris/blob/main/SECURITY.md)
-        (divulgation privée, pas d'issue publique).
+        **Never paste passwords, tokens or NAS credentials** in the logs —
+        redact them before sending. For a security vulnerability, see
+        [SECURITY.md](https://github.com/mjcc30/auris/blob/main/SECURITY.md)
+        (private disclosure, no public issue).
   - type: textarea
     id: what-happened
     attributes:
-      label: Que s'est-il passé ?
-      description: Le comportement constaté, en une phrase.
-      placeholder: "Ex. : au clic sur un morceau Opus du NAS, l'UI reste bloquée sur « lecture » à 0:00."
+      label: What happened?
+      description: The observed behavior, in one sentence.
+      placeholder: "E.g. when clicking an Opus track from the NAS, the UI stays stuck on \"playing\" at 0:00."
     validations:
       required: true
   - type: textarea
     id: steps
     attributes:
-      label: Étapes pour reproduire
-      description: Liste numérotée, la plus courte possible.
+      label: Steps to reproduce
+      description: A numbered list, as short as possible.
       placeholder: |
-        1. Ouvrir la bibliothèque
-        2. Cliquer sur « Classic Vinyl HD Opus »
+        1. Open the library
+        2. Click "Classic Vinyl HD Opus"
         3. …
     validations:
       required: true
   - type: textarea
     id: expected
     attributes:
-      label: Comportement attendu
-      placeholder: "Ex. : le morceau démarre et la position avance."
+      label: Expected behavior
+      placeholder: "E.g. the track starts and the position advances."
     validations:
       required: true
   - type: textarea
@@ -45,67 +45,67 @@ body:
     attributes:
       label: Logs
       description: |
-        Lancez `AURIS_LOG=debug auris serve 2>&1 | tee auris.log`, reproduisez le
-        bug, puis collez ici les lignes autour du moment du blocage — ou depuis
-        l'UI : **Réglages → Journaux → Voir les logs** (400 dernières lignes).
-        Censurez identifiants et chemins personnels.
-      placeholder: "collez ici les lignes de log pertinentes…"
+        Run `AURIS_LOG=debug auris serve 2>&1 | tee auris.log`, reproduce the
+        bug, then paste the lines around the moment it got stuck — or, from
+        the UI: **Settings → Logs → View logs** (last 400 lines).
+        Redact credentials and personal paths.
+      placeholder: "paste the relevant log lines here…"
     validations:
       required: false
   - type: input
     id: version
     attributes:
-      label: Version d'Auris
-      description: Réglages → Système, ou `auris --version` (ex. 0.1.0, ou n° de commit).
+      label: Auris version
+      description: Settings → System, or `auris --version` (e.g. 0.1.0, or a commit number).
     validations:
       required: true
   - type: dropdown
     id: os
     attributes:
-      label: OS / plateforme
+      label: OS / platform
       options:
         - Windows 10/11
         - Raspberry Pi OS / Debian / Ubuntu (Linux)
         - macOS
         - Docker
-        - Autre
+        - Other
     validations:
       required: true
   - type: input
     id: dac
     attributes:
-      label: DAC / sortie audio
-      description: "Ex. : iBasso DC03-Pro (USB), HDMI, « Navigateur (Jouer ici) »…"
+      label: DAC / audio output
+      description: "E.g. iBasso DC03-Pro (USB), HDMI, \"Browser (Play here)\"…"
     validations:
       required: false
   - type: dropdown
     id: source
     attributes:
-      label: Source concernée
+      label: Source involved
       options:
-        - Fichier local
-        - NAS SMB/CIFS
+        - Local file
+        - SMB/CIFS NAS
         - UPnP/DLNA
-        - HTTP direct
-        - Webradio / flux live
+        - Direct HTTP
+        - Web radio / live stream
         - Line-in
         - Bluetooth
-        - Autre
+        - Other
     validations:
       required: true
   - type: input
     id: format
     attributes:
-      label: Format du fichier / flux (si connu)
-      description: "Ex. : Opus 128 kbps, FLAC 24 bits/192 kHz, DSD64…"
+      label: File / stream format (if known)
+      description: "E.g. Opus 128 kbps, FLAC 24-bit/192 kHz, DSD64…"
     validations:
       required: false
   - type: checkboxes
     id: checks
     attributes:
-      label: Avant de soumettre
+      label: Before submitting
       options:
-        - label: J'ai cherché dans les issues existantes (pas de doublon)
+        - label: I searched the existing issues (no duplicate)
           required: true
-        - label: Mes logs sont joints et censurés (aucun identifiant)
+        - label: My logs are attached and redacted (no credentials)
           required: false
