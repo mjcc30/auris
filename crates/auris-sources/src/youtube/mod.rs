@@ -18,11 +18,15 @@
 //!   configurable per source, "auto" = bestaudio, itag number falls back to
 //!   bestaudio; live entries are filtered out of listings).
 
+mod links;
 mod listing;
+
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use auris_core::{AurisError, BrowseEntry, Result, Source, SourceKind};
 
+use links::LinkCache;
 use listing::list_sync;
 pub(crate) use listing::search_sync;
 pub use listing::{encode_query, parse_line, root_target, search_target};
@@ -135,11 +139,50 @@ fn run_ytdlp(args: &[&str]) -> Result<String> {
     Ok(String::from_utf8_lossy(&out.stdout).to_string())
 }
 
+/// Video id of a `video/<id>` path.
+fn video_id_of(rel_path: &str) -> Result<String> {
+    rel_path
+        .trim_matches('/')
+        .strip_prefix("video/")
+        .map(str::to_string)
+        .ok_or_else(|| AurisError::InvalidUri(rel_path.to_string()))
+}
+
+/// Direct googlevideo URL of a video: one yt-dlp extraction.
+fn resolve_link(video_id: &str, selector: &str) -> Result<String> {
+    // auto-generated mixes are never playable as a watch URL (#563)
+    if is_mix_id(video_id) {
+        return Err(AurisError::InvalidUri(format!(
+            "youtube: les « mix » auto-générés ({video_id}) ne sont pas lisibles directement — recherchez le titre exact"
+        )));
+    }
+    let args = open_args(video_id, selector);
+    let refs: Vec<&str> = args.iter().map(|a| a.as_str()).collect();
+    let out = run_ytdlp(&refs)?;
+    let line = out
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .ok_or_else(|| AurisError::other("yt-dlp: aucune URL pour ce format"))?;
+    let mut parts = line.splitn(3, '|');
+    let format_id = parts.next().unwrap_or("").trim();
+    let ext = parts.next().unwrap_or("").trim();
+    let url = parts
+        .next()
+        .map(str::trim)
+        .filter(|u| u.starts_with("http"))
+        .ok_or_else(|| AurisError::other("yt-dlp: champ url vide"))?;
+    tracing::info!("youtube: lien résolu {video_id} format {format_id} ({ext}) via {selector}");
+    Ok(url.to_string())
+}
+
 /// YouTube source: configurable root listing + ytsearch search + bestaudio
 /// playback via yt-dlp.
 pub struct YoutubeSource {
     source: Source,
-    http: HttpSource,
+    http: Arc<HttpSource>,
+    /// Resolved googlevideo links, reused until they expire (#832).
+    links: Arc<LinkCache>,
     /// yt-dlp format selector from the source config (#316).
     quality: String,
     /// YouTube Music search (audio tracks) vs web search (#316).
@@ -155,15 +198,16 @@ impl YoutubeSource {
             } => (quality.clone(), *music_only),
             _ => return Err(AurisError::other("source non youtube")),
         };
-        let http = HttpSource::new(Source {
+        let http = Arc::new(HttpSource::new(Source {
             id: format!("{}-http", source.id),
             name: format!("{}-http", source.name),
             kind: SourceKind::Http { base_url: None },
             enabled: true,
-        })?;
+        })?);
         Ok(YoutubeSource {
             source,
             http,
+            links: Arc::default(),
             quality,
             music_only,
         })
@@ -186,41 +230,34 @@ impl SourceBackend for YoutubeSource {
     }
 
     async fn open(&self, rel_path: &str) -> Result<Box<dyn SeekRead>> {
-        let rel = rel_path.trim_matches('/').to_string();
-        let video_id = rel
-            .strip_prefix("video/")
-            .ok_or_else(|| AurisError::InvalidUri(rel_path.to_string()))?
-            .to_string();
+        let video_id = video_id_of(rel_path)?;
+        let (links, http) = (self.links.clone(), self.http.clone());
         let selector = format_selector(&self.quality);
-        let url = tokio::task::spawn_blocking(move || {
-            // auto-generated mixes are never playable as a watch URL (#563)
-            if is_mix_id(&video_id) {
-                return Err(AurisError::InvalidUri(format!(
-                    "youtube: les « mix » auto-générés ({video_id}) ne sont pas lisibles directement — recherchez le titre exact"
-                )));
-            }
-            let args = open_args(&video_id, &selector);
-            let refs: Vec<&str> = args.iter().map(|a| a.as_str()).collect();
-            let out = run_ytdlp(&refs)?;
-            let line = out
-                .lines()
-                .map(str::trim)
-                .find(|l| !l.is_empty())
-                .ok_or_else(|| AurisError::other("yt-dlp: aucune URL pour ce format"))?;
-            let mut parts = line.splitn(3, '|');
-            let format_id = parts.next().unwrap_or("").trim();
-            let ext = parts.next().unwrap_or("").trim();
-            let url = parts
-                .next()
-                .map(str::trim)
-                .filter(|u| u.starts_with("http"))
-                .ok_or_else(|| AurisError::other("yt-dlp: champ url vide"))?;
-            tracing::info!("youtube: lecture {video_id} format {format_id} ({ext}) via {selector}");
-            Ok::<String, AurisError>(url.to_string())
+        let file = tokio::task::spawn_blocking(move || {
+            links.open_link(
+                &video_id,
+                || resolve_link(&video_id, &selector),
+                |url| http.open_url(url),
+            )
         })
         .await
         .map_err(|e| AurisError::other(format!("youtube open (join): {e}")))??;
-        Ok(Box::new(self.http.open_url(&url)?))
+        Ok(Box::new(file))
+    }
+
+    async fn prepare(&self, rel_path: &str) -> Result<()> {
+        let video_id = video_id_of(rel_path)?;
+        let links = self.links.clone();
+        let selector = format_selector(&self.quality);
+        tokio::task::spawn_blocking(move || {
+            links
+                .get_or_resolve(&video_id, std::time::SystemTime::now(), || {
+                    resolve_link(&video_id, &selector)
+                })
+                .map(drop)
+        })
+        .await
+        .map_err(|e| AurisError::other(format!("youtube prepare (join): {e}")))?
     }
 
     async fn search(&self, query: &str) -> Result<Vec<BrowseEntry>> {
