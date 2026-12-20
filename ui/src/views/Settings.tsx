@@ -7,8 +7,9 @@ import { BluetoothCard } from "./settings/BluetoothCard";
 import { CamillaCard, DopWindowsCard, RipCdCard } from "./settings/DeviceCards";
 import { ActiveSharesCard, useIntegrationsNetworkSections } from "./settings/IntegrationsNetworkSections";
 import { usePlaybackEqualizerSections } from "./settings/PlaybackEqualizerSections";
+import { RemoteAccessCard } from "./settings/RemoteAccessCard";
 import { useSystemSection } from "./settings/SystemSection";
-import { DopBanner, SetGroup, StreamCacheRow } from "./settings/primitives";
+import { DopBanner, SetGroup, StreamCacheRow, type SettingsSection } from "./settings/primitives";
 
 export { BluetoothCard, DopBanner, StreamCacheRow };
 
@@ -39,13 +40,29 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, sy
   const appearancePacks = useAppearancePacksSections({ settings, packs, updateSettings, refresh, say, show });
   const integrations = useIntegrationsNetworkSections({ settings, updateSettings, say, show });
 
+  // #850: "Configurer le jeton d'accès" opens System and scrolls to the token row.
+  const openToken = () => {
+    setQ("");
+    setOpenSec(t("Système"));
+    setTimeout(() => document.getElementById("set-access-token")?.scrollIntoView({ block: "center" }), 50);
+  };
+
   if (!settings || !sys.section) return <div className="empty">{t("Chargement des réglages…")}</div>;
 
-  const sections = [
+  const sections: SettingsSection[] = [
     sys.section,
     ...playbackEq,
     ...appearancePacks,
     ...integrations.sections,
+    {
+      icon: "globe",
+      title: t("Accès distant"),
+      rows: [
+        show("Accès distant", "Tailscale, HTTPS, jeton d'accès, proxy TLS, tailnet") && (
+          <RemoteAccessCard key="remote" settings={settings} updateSettings={updateSettings} say={say} onOpenToken={openToken} />
+        ),
+      ],
+    },
   ].map((sec) => ({ ...sec, rows: sec.rows.filter(Boolean) }));
 
   const visible = sections.filter((s) => s.rows.length > 0);

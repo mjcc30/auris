@@ -164,7 +164,7 @@ export function useSystemSection({
         </SetRow>
       ),
       show("Token d'accès", "Protéger l'UI et l'API par un token (exposition LAN/internet)") && (
-        <SetRow key="token" label="Token d'accès" desc="Si renseigné, un login est demandé à l'ouverture (session 30 jours). Laisser vide = inchangé ; « Retirer » = suppression.">
+        <SetRow key="token" id="set-access-token" label="Token d'accès" desc="Si renseigné, un login est demandé à l'ouverture (session 30 jours). Laisser vide = inchangé ; « Retirer » = suppression.">
           <SecretInput value={sy.access_token} placeholder={t("aucun token")} style={{ width: 220 }} trim
             onSave={(v) => setSystem("access_token", v)} />
         </SetRow>
