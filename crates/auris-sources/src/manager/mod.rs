@@ -9,7 +9,10 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock, Weak};
 
-use auris_core::{AurisError, BrowseEntry, MatchOverrides, Result, Source, SourceKind};
+use auris_core::{
+    AurisError, BrowseEntry, MatchOverrides, ResolvedOrigin, ResolvedSource, Result, Source,
+    SourceKind,
+};
 
 use crate::http::HttpSource;
 use crate::local::{LocalSource, UsbSource};
@@ -173,6 +176,47 @@ impl SourcesManager {
             .iter()
             .find(|s| s.id == id)
             .cloned()
+    }
+
+    /// Copy actually played for a `spotify:track:<id>` URI (#833): the
+    /// user's chosen copy (match memory) first, else the one found by the
+    /// automatic search (process cache). Plain reads, no network; `None`
+    /// for any other URI or when no copy is known.
+    pub fn resolved_copy(&self, uri: &str) -> Option<ResolvedSource> {
+        let key = crate::spotify_match::track_key(uri).ok()?;
+        let chosen = self
+            .match_overrides
+            .read()
+            .unwrap()
+            .as_ref()
+            .and_then(Weak::upgrade)
+            .and_then(|o| o.get(&key));
+        if let Some(chosen) = chosen {
+            return Some(self.describe_resolved(&chosen, ResolvedOrigin::Chosen));
+        }
+        let found = self.spotify_cache.lock().unwrap().get(&key).cloned()?;
+        Some(self.describe_resolved(&found, ResolvedOrigin::Search))
+    }
+
+    /// Source id and name of a resolved copy URI (#833).
+    fn describe_resolved(&self, target: &str, origin: ResolvedOrigin) -> ResolvedSource {
+        let (source_id, source_name) = match resolve_uri(target) {
+            Ok(UriRef::Src { source_id, .. }) => {
+                let name = self
+                    .get(&source_id)
+                    .map(|s| s.name)
+                    .unwrap_or_else(|| source_id.clone());
+                (source_id, name)
+            }
+            Ok(UriRef::Http(_)) => ("http".into(), "HTTP direct".into()),
+            Err(_) => (String::new(), String::new()),
+        };
+        ResolvedSource {
+            uri: target.to_string(),
+            source_id,
+            source_name,
+            origin,
+        }
     }
 
     /// Applies the persisted remote-stream cache preference.

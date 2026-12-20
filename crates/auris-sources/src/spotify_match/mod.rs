@@ -57,7 +57,7 @@ fn spotify_track(t: &SpotifyTrack) -> Track {
 }
 
 /// `spotify:track:<id>` of a Spotify track URI or link: the key of the caches.
-fn track_key(uri: &str) -> Result<String> {
+pub(crate) fn track_key(uri: &str) -> Result<String> {
     parse_link(uri)
         .filter(|l| l.kind == LinkKind::Track)
         .map(|l| format!("spotify:track:{}", l.id))

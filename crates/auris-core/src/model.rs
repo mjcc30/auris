@@ -664,6 +664,32 @@ pub struct PlayerState {
     /// Current track on a live stream (ICY `StreamTitle` metadata).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stream_title: Option<String>,
+    /// Copy actually played when the current track is a `spotify:` URI
+    /// (#833), read from the match memory; absent for every other track.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolved: Option<ResolvedSource>,
+}
+
+/// How the played copy of a Spotify track was found (#833).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ResolvedOrigin {
+    /// Found by the automatic search on the sources, remembered for the
+    /// life of the process (spotify_cache).
+    Search,
+    /// Picked by the user among the candidates, kept on this machine (#832).
+    Chosen,
+}
+
+/// Copy actually played for a `spotify:` track (#833): where the stream
+/// comes from. Plain reads of the match memory, never a network search.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResolvedSource {
+    /// URI of the copy actually played, e.g. `src://yt/video/<id>`.
+    pub uri: String,
+    pub source_id: String,
+    pub source_name: String,
+    pub origin: ResolvedOrigin,
 }
 
 /// Origin of a radio listed by the API.
@@ -720,6 +746,7 @@ impl Default for PlayerState {
             output_backend: default_output_backend(),
             is_live: false,
             stream_title: None,
+            resolved: None,
         }
     }
 }

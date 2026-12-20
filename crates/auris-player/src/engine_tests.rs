@@ -95,6 +95,7 @@ pub(super) fn preload_test_engine(next_uri: &str) -> Engine {
         prepare_done_uri: None,
         gapless: Arc::new(AtomicBool::new(true)),
         loudness_lookup: Arc::new(RwLock::new(None)),
+        resolved_lookup: Arc::new(RwLock::new(None)),
         camilla: CamillaSettings::default(),
         camilla_status: Arc::new(RwLock::new(CamillaStatus::default())),
         dsp_external: Arc::new(AtomicBool::new(false)),

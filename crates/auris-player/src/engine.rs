@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use auris_core::{
     BrowserFrame, CamillaSettings, CamillaStatus, OutputMode, PlayStatus, PlaybackSettings,
-    PlayerState, RepeatMode, Track, VolumeCurve, VolumeMode, WsEvent,
+    PlayerState, RepeatMode, ResolvedSource, Track, VolumeCurve, VolumeMode, WsEvent,
 };
 use auris_sources::SourcesManager;
 use tokio::sync::broadcast;
@@ -82,6 +82,27 @@ pub enum Command {
 
 /// Callback uri -> loudness normalization gain (None = no gain).
 pub type LoudnessLookup = Arc<dyn Fn(&str) -> Option<f32> + Send + Sync>;
+
+/// Callback spotify uri -> copy actually played (#833). Installed by the
+/// web layer, which reads the match memory (chosen copy, then search
+/// cache): plain reads, no network — cheap enough for the 500 ms clock.
+pub type ResolvedLookup = Arc<dyn Fn(&str) -> Option<ResolvedSource> + Send + Sync>;
+
+/// Fills `st.resolved` when the current track is a `spotify:` URI (#833).
+/// The state events are serialized inside the engine thread (position
+/// clock and `publish`), so the fill lives here, like `loudness_lookup`.
+fn fill_resolved(st: &mut PlayerState, lookup: &RwLock<Option<ResolvedLookup>>) {
+    let Some(current) = &st.current else {
+        return;
+    };
+    if !current.uri.starts_with("spotify:") {
+        return;
+    }
+    let f = lock::read(lookup).clone();
+    if let Some(f) = f {
+        st.resolved = f(&current.uri);
+    }
+}
 
 struct Engine {
     sources: Arc<SourcesManager>,
@@ -159,6 +180,9 @@ struct Engine {
     gapless: Arc<AtomicBool>,
     /// Loudness gain lookup per uri (R128 normalization, #37).
     loudness_lookup: Arc<RwLock<Option<LoudnessLookup>>>,
+    /// Resolved copy of a playing Spotify track (#833), shared with the
+    /// public handle.
+    resolved_lookup: Arc<RwLock<Option<ResolvedLookup>>>,
     /// CamillaDSP bridge settings (#82), applied to the last command.
     camilla: CamillaSettings,
     /// Last probed CamillaDSP status (shared with the web layer).
@@ -204,7 +228,8 @@ impl Engine {
     }
 
     fn publish(&self) {
-        let st = lock::read(&self.state).clone();
+        let mut st = lock::read(&self.state).clone();
+        fill_resolved(&mut st, &self.resolved_lookup);
         let _ = self.events.send(WsEvent::state(&st));
     }
 
@@ -1493,6 +1518,7 @@ pub struct PlayerEngine {
     cmd_tx: mpsc::Sender<Command>,
     state: Arc<RwLock<PlayerState>>,
     loudness_lookup: Arc<RwLock<Option<LoudnessLookup>>>,
+    resolved_lookup: Arc<RwLock<Option<ResolvedLookup>>>,
     /// Estimated BPM per uri (automix #121), filled in by the workers.
     bpm: Arc<Mutex<HashMap<String, f64>>>,
     /// Real-time event channel (WebSocket).
@@ -1552,6 +1578,7 @@ impl PlayerEngine {
         let crossfade_ms = Arc::new(AtomicU64::new(0));
         let gapless = Arc::new(AtomicBool::new(true));
         let loudness_lookup: Arc<RwLock<Option<LoudnessLookup>>> = Arc::new(RwLock::new(None));
+        let resolved_lookup: Arc<RwLock<Option<ResolvedLookup>>> = Arc::new(RwLock::new(None));
         let bpm: Arc<Mutex<HashMap<String, f64>>> = Arc::new(Mutex::new(HashMap::new()));
         let camilla_status: Arc<RwLock<CamillaStatus>> =
             Arc::new(RwLock::new(CamillaStatus::default()));
@@ -1565,6 +1592,7 @@ impl PlayerEngine {
             let frames_out = frames_out.clone();
             let cur_rate = cur_rate.clone();
             let events = events.clone();
+            let resolved_lookup = resolved_lookup.clone();
             std::thread::spawn(move || {
                 loop {
                     std::thread::sleep(Duration::from_millis(500));
@@ -1579,7 +1607,8 @@ impl PlayerEngine {
                         }
                     }
                     if publish {
-                        let st = lock::read(&state).clone();
+                        let mut st = lock::read(&state).clone();
+                        fill_resolved(&mut st, &resolved_lookup);
                         let _ = events.send(WsEvent::state(&st));
                     }
                 }
@@ -1628,6 +1657,7 @@ impl PlayerEngine {
             prepare_done_uri: None,
             gapless,
             loudness_lookup: loudness_lookup.clone(),
+            resolved_lookup: resolved_lookup.clone(),
             camilla: CamillaSettings::default(),
             camilla_status: camilla_status.clone(),
             dsp_external: dsp_external.clone(),
@@ -1656,6 +1686,7 @@ impl PlayerEngine {
             browser_spec,
             exclusive,
             loudness_lookup,
+            resolved_lookup,
             bpm,
             camilla_status,
             dsp_external,
@@ -1668,6 +1699,12 @@ impl PlayerEngine {
     /// the web layer which knows the library and the settings (#37).
     pub fn set_loudness_lookup(&self, f: Option<LoudnessLookup>) {
         *lock::write(&self.loudness_lookup) = f;
+    }
+
+    /// Installs the resolved-copy lookup (#833); called by the web layer
+    /// which knows the sources and the match memory.
+    pub fn set_resolved_lookup(&self, f: Option<ResolvedLookup>) {
+        *lock::write(&self.resolved_lookup) = f;
     }
 
     /// Loudness gain (linear) of the given URI's stream, if measured and enabled (#77).
@@ -1694,6 +1731,7 @@ impl PlayerEngine {
         {
             st.stream_title = auris_sources::radio_title(&c.uri);
         }
+        fill_resolved(&mut st, &self.resolved_lookup);
         st
     }
     pub fn play_uri(&self, uri: impl Into<String>) {

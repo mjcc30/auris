@@ -220,3 +220,64 @@ fn seconde_source_spotify_refusee_737() {
     m.add(radio).unwrap();
     assert_eq!(m.list().len(), 2);
 }
+
+/// In-memory stand-in for the library's `match_overrides` tree.
+#[derive(Default)]
+struct MemStore(std::sync::Mutex<HashMap<String, String>>);
+
+impl MatchOverrides for MemStore {
+    fn get(&self, key: &str) -> Option<String> {
+        self.0.lock().unwrap().get(key).cloned()
+    }
+    fn set(&self, key: &str, chosen: &str) -> Result<()> {
+        self.0.lock().unwrap().insert(key.into(), chosen.into());
+        Ok(())
+    }
+    fn remove(&self, key: &str) -> Result<bool> {
+        Ok(self.0.lock().unwrap().remove(key).is_some())
+    }
+}
+
+#[test]
+fn resolved_copy_lit_la_memoire_des_correspondances_833() {
+    let m = mgr_with(&["yt"]);
+    let uri = "spotify:track:4cOdK2wGLETKBW3PvgPWqT";
+    let key = "spotify:track:4cOdK2wGLETKBW3PvgPWqT".to_string();
+
+    // nothing known: None
+    assert!(m.resolved_copy(uri).is_none());
+    // not a Spotify track URI: None
+    assert!(m.resolved_copy("src://yt/video/x").is_none());
+    assert!(m.resolved_copy("https://example.com/x.mp3").is_none());
+
+    // found by the automatic search (process cache)
+    m.spotify_cache
+        .lock()
+        .unwrap()
+        .insert(key.clone(), "src://yt/video/abc".into());
+    let r = m.resolved_copy(uri).unwrap();
+    assert_eq!(r.uri, "src://yt/video/abc");
+    assert_eq!(r.source_id, "yt");
+    assert_eq!(r.source_name, "yt");
+    assert_eq!(r.origin, ResolvedOrigin::Search);
+
+    // the user's chosen copy wins over the search cache
+    let store: Arc<dyn MatchOverrides> = Arc::new(MemStore::default());
+    m.set_match_overrides(&store);
+    store.set(&key, "src://yt/video/chosen").unwrap();
+    let r = m.resolved_copy(uri).unwrap();
+    assert_eq!(r.uri, "src://yt/video/chosen");
+    assert_eq!(r.origin, ResolvedOrigin::Chosen);
+
+    // a direct http copy names the HTTP pseudo-source
+    store.set(&key, "https://cdn.example.com/x.mp3").unwrap();
+    let r = m.resolved_copy(uri).unwrap();
+    assert_eq!(r.source_id, "http");
+    assert_eq!(r.origin, ResolvedOrigin::Chosen);
+
+    // an open.spotify.com link resolves to the same key
+    let r = m
+        .resolved_copy("https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT")
+        .unwrap();
+    assert_eq!(r.uri, "https://cdn.example.com/x.mp3");
+}
