@@ -76,8 +76,11 @@ export function progressPct(positionSecs: number, durationSecs: number, isLive?:
   return Math.min(100, Math.max(0, (positionSecs / durationSecs) * 100));
 }
 
-/** Cover of a track (#714): embedded art, else the source's own (cloud catalogues). */
-export function trackCover(t: Pick<Track, "id" | "uri" | "has_cover">): string | null {
+/** Cover of a track (#714): remote art carried by the track itself (#870,
+ * Spotify links read on open.spotify.com), else embedded art, else the
+ * source's own (cloud catalogues). */
+export function trackCover(t: Pick<Track, "id" | "uri" | "has_cover" | "cover_url">): string | null {
+  if (t.cover_url) return t.cover_url;
   if (t.has_cover) return api.coverUrl(t.id);
   return t.uri.startsWith("src://") ? `/api/browse/cover?uri=${encodeURIComponent(t.uri)}` : null;
 }

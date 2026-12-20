@@ -56,6 +56,7 @@ fn spotify_track(t: &SpotifyTrack) -> Track {
         .uri
         .strip_prefix("spotify:track:")
         .map(|id| format!("https://open.spotify.com/track/{id}"));
+    q.cover_url = t.cover_url.clone();
     q.finalize_keys();
     q
 }

@@ -139,6 +139,7 @@ pub(super) mod tests {
             duration_ms,
             uri: "spotify:track:x".into(),
             year: None,
+            cover_url: None,
         }
     }
 
