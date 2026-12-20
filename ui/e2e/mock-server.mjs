@@ -229,7 +229,7 @@ const settings = {
     automix: false, automix_max_secs: 8,
   },
   appearance: { theme: "dark", accent: "#D4AF37", language: "fr", background: null, theme_settings: {}, text_scale: "default" },
-  system: { device_name: "Auris Mock" },
+  system: { device_name: "Auris Mock", behind_tls_proxy: false },
   network: {},
   sources: { metadata_discovery: true, health_check: false },
   lastfm: {},
@@ -550,6 +550,16 @@ let installedThemes = [];
 
 const GET_ROUTES = {
   "/api/auth/status": { required: false, authenticated: true },
+  // #850: read-only Tailscale state (connected, 443 already taken so 8443 is proposed)
+  "/api/remote-access": () => ({
+    state: "not_published", commands: [
+      { id: "install", command: "https://tailscale.com/download", done: true },
+      { id: "up", command: "tailscale up", done: true },
+      { id: "serve", command: "tailscale serve --bg --https=8443 http://127.0.0.1:3000", done: false },
+    ],
+    https_port: 8443, auris_port: 3000,
+    security: { token_configured: !!settings.system.access_token, behind_tls_proxy: !!settings.system.behind_tls_proxy },
+  }),
   "/api/state": () => state,
   // #794: a DSD track on a Linux DAC; dsd_mode follows the saved setting, native uses the ALSA "dsd-natif" backend
   "/api/signal-path": () => ({
