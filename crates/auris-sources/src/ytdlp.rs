@@ -13,11 +13,13 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use auris_core::{AurisError, Result};
+use auris_core::{AurisError, Result, verify_sha256};
 use serde::Serialize;
 
 /// GitHub API: latest yt-dlp release.
 const RELEASE_API: &str = "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest";
+/// Checksums asset published with every release.
+const SUMS_ASSET: &str = "SHA2-256SUMS";
 const UA: &str = concat!("auris/", env!("CARGO_PKG_VERSION"));
 
 /// Name of the yt-dlp binary asset for a platform (OS, arch), if prebuilt.
@@ -112,8 +114,37 @@ pub struct InstallReport {
     pub release: String,
 }
 
-/// Downloads the latest yt-dlp release into `<data_dir>/bin/`.
-pub fn install(data_dir: &Path) -> Result<InstallReport> {
+/// Expected sha256 of `asset` in a `SHA2-256SUMS` document (coreutils
+/// format: `<64 hex>  <name>`, `<64 hex> *<name>` or `./<name>`).
+pub fn expected_sha256(sums: &str, asset: &str) -> Option<String> {
+    sums.lines().find_map(|line| {
+        let mut parts = line.split_whitespace();
+        let hex = parts.next()?;
+        let raw = parts.next()?;
+        let name = raw.strip_prefix('*').unwrap_or(raw);
+        let name = name.strip_prefix("./").unwrap_or(name);
+        (name == asset && hex.len() == 64 && hex.chars().all(|c| c.is_ascii_hexdigit()))
+            .then(|| hex.to_string())
+    })
+}
+
+/// `browser_download_url` of the asset `name` in a release document.
+fn download_url(rel: &serde_json::Value, name: &str, tag: &str) -> Result<String> {
+    rel["assets"]
+        .as_array()
+        .and_then(|a| a.iter().find(|x| x["name"].as_str() == Some(name)))
+        .and_then(|x| x["browser_download_url"].as_str())
+        .map(str::to_string)
+        .ok_or_else(|| AurisError::other(format!("asset {name} introuvable dans la release {tag}")))
+}
+
+/// Downloads the latest yt-dlp release into `<data_dir>/bin/` through
+/// `fetch` (injected in tests: no network). The asset SHA256 is verified
+/// against the release's `SHA2-256SUMS` before anything is written (#832).
+pub fn install_with(
+    data_dir: &Path,
+    fetch: &dyn Fn(&str) -> Result<Vec<u8>>,
+) -> Result<InstallReport> {
     let os = std::env::consts::OS;
     let arch = std::env::consts::ARCH;
     let asset = asset_for_platform(os, arch).ok_or_else(|| {
@@ -122,45 +153,32 @@ pub fn install(data_dir: &Path) -> Result<InstallReport> {
              (https://github.com/yt-dlp/yt-dlp#installation)"
         ))
     })?;
-    let client = reqwest::blocking::Client::builder()
-        .user_agent(UA)
-        .timeout(Duration::from_secs(120))
-        .build()
-        .map_err(|e| AurisError::other(format!("création du client HTTP: {e}")))?;
 
-    // Latest release via the GitHub API (resolves the tag + asset URL).
-    let rel: serde_json::Value = client
-        .get(RELEASE_API)
-        .send()
-        .map_err(|e| AurisError::Network(format!("requête API GitHub: {e}")))?
-        .error_for_status()
-        .map_err(|e| AurisError::Network(format!("API GitHub en erreur: {e}")))?
-        .json()
+    // Latest release via the GitHub API (resolves the tag + asset URLs).
+    let rel: serde_json::Value = serde_json::from_slice(&fetch(RELEASE_API)?)
         .map_err(|e| AurisError::other(format!("lecture de la release: {e}")))?;
     let tag = rel["tag_name"].as_str().unwrap_or("").to_string();
-    let url = rel["assets"]
-        .as_array()
-        .and_then(|a| a.iter().find(|x| x["name"].as_str() == Some(asset)))
-        .and_then(|x| x["browser_download_url"].as_str())
-        .ok_or_else(|| {
-            AurisError::other(format!("asset {asset} introuvable dans la release {tag}"))
-        })?
-        .to_string();
+    let asset_url = download_url(&rel, asset, &tag)?;
+    let sums_url = download_url(&rel, SUMS_ASSET, &tag)?;
 
-    let bytes = client
-        .get(&url)
-        .send()
-        .map_err(|e| AurisError::Network(format!("téléchargement de l'asset: {e}")))?
-        .error_for_status()
-        .map_err(|e| AurisError::Network(format!("téléchargement en erreur: {e}")))?
-        .bytes()
-        .map_err(|e| AurisError::Network(format!("lecture du binaire: {e}")))?;
+    let bytes = fetch(&asset_url)?;
+    let sums = fetch(&sums_url)?;
+    let sums = String::from_utf8_lossy(&sums);
+    let expected = expected_sha256(&sums, asset).ok_or_else(|| {
+        AurisError::other(format!(
+            "SHA2-256SUMS de la release {tag} sans empreinte pour {asset}"
+        ))
+    })?;
+    verify_sha256(&bytes, &expected)?;
 
     write_binary(data_dir, os, &bytes)?;
 
     let dst = managed_path(data_dir);
     let version = probe_version(&dst);
-    tracing::info!("yt-dlp {tag} installé dans {}", dst.display());
+    tracing::info!(
+        "yt-dlp {tag} installé dans {} (sha256 vérifié)",
+        dst.display()
+    );
     Ok(InstallReport {
         installed: version.is_some(),
         version,
@@ -168,6 +186,25 @@ pub fn install(data_dir: &Path) -> Result<InstallReport> {
         asset: asset.to_string(),
         release: tag,
     })
+}
+
+/// Downloads the latest yt-dlp release into `<data_dir>/bin/` (HTTP).
+pub fn install(data_dir: &Path) -> Result<InstallReport> {
+    let client = reqwest::blocking::Client::builder()
+        .user_agent(UA)
+        .timeout(Duration::from_secs(120))
+        .build()
+        .map_err(|e| AurisError::other(format!("création du client HTTP: {e}")))?;
+    let fetch = |url: &str| -> Result<Vec<u8>> {
+        client
+            .get(url)
+            .send()
+            .and_then(|r| r.error_for_status())
+            .and_then(|r| r.bytes())
+            .map(|b| b.to_vec())
+            .map_err(|e| AurisError::Network(format!("GET {url}: {e}")))
+    };
+    install_with(data_dir, &fetch)
 }
 
 /// Atomic write of the binary into `<data_dir>/bin/`: temporary file then
@@ -195,6 +232,110 @@ fn write_binary(data_dir: &Path, os: &str, bytes: &[u8]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        std::env::temp_dir().join(format!("auris-ytdlp-{tag}-{}", uuid::Uuid::new_v4()))
+    }
+
+    fn sha256_hex(bytes: &[u8]) -> String {
+        use sha2::Digest;
+        auris_core::to_hex(&sha2::Sha256::digest(bytes))
+    }
+
+    fn release_json(asset: &str) -> Vec<u8> {
+        serde_json::to_vec(&serde_json::json!({
+            "tag_name": "2026.01.01",
+            "assets": [
+                { "name": asset, "browser_download_url": "https://example.test/asset" },
+                { "name": "SHA2-256SUMS", "browser_download_url": "https://example.test/sums" }
+            ]
+        }))
+        .unwrap()
+    }
+
+    /// Fetch double answering the release API, the asset and the sums.
+    fn fetch_ok(asset: &str, binary: &[u8], sums: String) -> impl Fn(&str) -> Result<Vec<u8>> {
+        let binary = binary.to_vec();
+        move |url: &str| match url {
+            RELEASE_API => Ok(release_json(asset)),
+            "https://example.test/asset" => Ok(binary.clone()),
+            "https://example.test/sums" => Ok(sums.clone().into_bytes()),
+            other => Err(AurisError::other(format!("URL inattendue: {other}"))),
+        }
+    }
+
+    fn platform_asset() -> &'static str {
+        asset_for_platform(std::env::consts::OS, std::env::consts::ARCH).unwrap()
+    }
+
+    #[test]
+    fn expected_sha256_trouve_l_empreinte_de_l_asset_832() {
+        let a = "a".repeat(64);
+        let b = "b".repeat(64);
+        let sums = format!("{a}  yt-dlp.exe\n{a} *yt-dlp\n{b}  ./yt-dlp_macos\n");
+        assert_eq!(expected_sha256(&sums, "yt-dlp.exe"), Some(a.clone()));
+        assert_eq!(expected_sha256(&sums, "yt-dlp"), Some(a));
+        assert_eq!(expected_sha256(&sums, "yt-dlp_macos"), Some(b));
+        assert_eq!(expected_sha256(&sums, "yt-dlp_linux_armv7l"), None);
+        assert_eq!(expected_sha256("", "yt-dlp"), None);
+        assert_eq!(expected_sha256("xyz  yt-dlp\n", "yt-dlp"), None);
+    }
+
+    #[test]
+    fn install_with_verifie_le_sha256_puis_ecrit_le_binaire_832() {
+        let dir = temp_dir("ok");
+        let asset = platform_asset();
+        let binary: &[u8] = b"fake yt-dlp binary";
+        let sums = format!("{}  {asset}\n", sha256_hex(binary));
+        let report = install_with(&dir, &fetch_ok(asset, binary, sums)).unwrap();
+        assert_eq!(report.release, "2026.01.01");
+        assert_eq!(report.asset, asset);
+        assert_eq!(std::fs::read(managed_path(&dir)).unwrap(), binary);
+        let tmp = dir
+            .join("bin")
+            .join(format!(".{}.tmp", bin_name(std::env::consts::OS)));
+        assert!(!tmp.exists(), "pas de fichier temporaire résiduel");
+    }
+
+    #[test]
+    fn install_with_rejette_un_telechargement_corrompu_832() {
+        let dir = temp_dir("corrupt");
+        let asset = platform_asset();
+        // the sums announce another content than the downloaded bytes
+        let sums = format!("{}  {asset}\n", sha256_hex(b"autre contenu"));
+        let err = install_with(&dir, &fetch_ok(asset, b"fake yt-dlp binary", sums))
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("sha256"), "{err}");
+        assert!(!managed_path(&dir).exists(), "rien n'est écrit");
+    }
+
+    #[test]
+    fn install_with_exige_l_empreinte_dans_les_sums_832() {
+        let dir = temp_dir("nosums");
+        let asset = platform_asset();
+        let sums = format!("{}  autre-asset\n", sha256_hex(b"x"));
+        let err = install_with(&dir, &fetch_ok(asset, b"fake", sums))
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("SHA2-256SUMS"), "{err}");
+        assert!(!managed_path(&dir).exists());
+    }
+
+    #[test]
+    fn install_with_propage_un_echec_de_telechargement_832() {
+        let dir = temp_dir("fail");
+        let asset = platform_asset();
+        let fetch = |url: &str| -> Result<Vec<u8>> {
+            match url {
+                RELEASE_API => Ok(release_json(asset)),
+                _ => Err(AurisError::Network("réseau coupé".into())),
+            }
+        };
+        let err = install_with(&dir, &fetch).unwrap_err().to_string();
+        assert!(err.contains("réseau coupé"), "{err}");
+        assert!(!managed_path(&dir).exists());
+    }
 
     #[test]
     fn asset_windows() {
