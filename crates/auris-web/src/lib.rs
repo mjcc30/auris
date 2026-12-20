@@ -18,9 +18,9 @@ use serde::{Deserialize, Serialize};
 use auris_core::{
     Alarm, AurisError, BrowseEntry, FavKind, Favorites, LibraryStats, OutputMode, PinKind, Pins,
     PlayStatus, Playlist, RadioEntry, RepeatMode, SearchGroup, SearchResults, ShareKind, ShareLink,
-    SmartRules, Source, Track, WsEvent, ZipWriter, lyrics, search_semantic,
+    SmartRules, Source, Track, WsEvent, ZipWriter, search_semantic,
 };
-use auris_player::{TrackMeta, probe_meta_with_path, wasapi_dop, wasapi_exclusive};
+use auris_player::{wasapi_dop, wasapi_exclusive};
 use auris_sources::{SourcesManager, UriRef, discover_removable, resolve_uri};
 
 mod artistinfo;
@@ -60,13 +60,14 @@ pub mod spotify;
 mod spotify_links;
 mod state;
 pub mod subsonic;
+mod track_info;
 mod util;
 mod volumio_v1;
 mod ytdlp;
 
 use play::{QueueAddBody, resolve_uri_tracks};
 pub(crate) use util::audio_content_type;
-use util::{html_escape, strip_ansi, urlencode, zip_download_name};
+use util::{html_escape, strip_ansi, zip_download_name};
 
 pub use multiroom::{MultiroomHub, peer_id};
 pub use state::{
@@ -323,14 +324,14 @@ pub fn router(state: AppState) -> Router {
             "/api/library/album_image/{album_id}",
             get(artwork::get_album_image),
         )
-        .route("/api/lyrics/{track_id}", get(get_lyrics))
+        .route("/api/lyrics/{track_id}", get(track_info::get_lyrics))
         // alias explicitly named in ticket #102
-        .route("/api/track_lyrics/{track_id}", get(get_lyrics))
+        .route("/api/track_lyrics/{track_id}", get(track_info::get_lyrics))
         .route(
             "/api/library/artist_info/{artist_id}",
             get(artistinfo::get_artist_info),
         )
-        .route("/api/infos/{track_id}", get(get_infos))
+        .route("/api/infos/{track_id}", get(track_info::get_infos))
         .route("/api/library/scan", post(post_scan))
         .route("/api/library/scan/status", get(get_scan_status))
         // sources
@@ -1273,224 +1274,6 @@ async fn http_get_async(s: &AppState, url: &str) -> Option<String> {
         .flatten()
 }
 
-/// Probes a track's embedded metadata (blocking probe, delegated).
-async fn probe_track_meta(s: &AppState, t: &Track) -> ApiResult<TrackMeta> {
-    let reader = s.sources.open_uri(&t.uri).await?;
-    let ext = t
-        .uri
-        .rsplit('.')
-        .next()
-        .unwrap_or("")
-        .split(['?', '#'])
-        .next()
-        .unwrap_or("")
-        .to_string();
-    // Local path if available: ffprobe reads the file directly (#54).
-    let local_path = s.sources.local_path_for_uri(&t.uri);
-    tokio::task::spawn_blocking(move || {
-        probe_meta_with_path(reader, &ext, local_path).map(|(m, _, _)| m)
-    })
-    .await
-    .map_err(|e| AurisError::other(format!("join sonde: {e}")))?
-    .map_err(ApiError)
-}
-
-/// GET /api/lyrics/{track_id} — lyrics of a track.
-/// Source 1: embedded tag (USLT/LYRICS, often in LRC format).
-/// Source 2: lrclib.net (exact match then search).
-/// Response: { track_id, source: "tag"|"lrclib"|"none", plain, synced: [[secs, line], ...] }.
-async fn get_lyrics(
-    State(s): State<AppState>,
-    Path(track_id): Path<String>,
-) -> ApiResult<Json<serde_json::Value>> {
-    let t = s
-        .library
-        .track(&track_id)
-        .ok_or_else(|| AurisError::TrackNotFound(track_id.clone()))?;
-    let meta = probe_track_meta(&s, &t).await?;
-    if let Some(raw) = meta.lyrics.filter(|l| !l.trim().is_empty()) {
-        return Ok(Json(serde_json::json!({
-            "track_id": track_id,
-            "source": "tag",
-            "plain": lyrics::plain_text(&raw),
-            "synced": lyrics::parse_lrc(&raw),
-        })));
-    }
-    let title = meta
-        .title
-        .filter(|v| !v.is_empty())
-        .unwrap_or_else(|| t.title.clone());
-    let artist = meta
-        .artist
-        .filter(|v| !v.is_empty())
-        .unwrap_or_else(|| t.artist.clone());
-    let album = meta
-        .album
-        .filter(|v| !v.is_empty())
-        .unwrap_or_else(|| t.album.clone());
-    let duration = meta
-        .duration_secs
-        .or(t.duration_secs)
-        .map(|d| d.round() as u64)
-        .unwrap_or(0);
-    // 1) lrclib exact match
-    let url = format!(
-        "https://lrclib.net/api/get?artist_name={}&track_name={}&album_name={}&duration={}",
-        urlencode(&artist),
-        urlencode(&title),
-        urlencode(&album),
-        duration
-    );
-    let pick = |v: &serde_json::Value| -> Option<(Option<String>, Option<String>)> {
-        let synced = v.get("syncedLyrics").and_then(|x| x.as_str());
-        let plain = v.get("plainLyrics").and_then(|x| x.as_str());
-        if synced.map(|x| !x.is_empty()).unwrap_or(false)
-            || plain.map(|x| !x.is_empty()).unwrap_or(false)
-        {
-            Some((
-                synced.filter(|x| !x.is_empty()).map(str::to_string),
-                plain.filter(|x| !x.is_empty()).map(str::to_string),
-            ))
-        } else {
-            None
-        }
-    };
-    let mut hit = http_get_async(&s, &url)
-        .await
-        .and_then(|body| serde_json::from_str::<serde_json::Value>(&body).ok())
-        .and_then(|v| pick(&v));
-    // 2) lrclib search
-    if hit.is_none() {
-        let url = format!(
-            "https://lrclib.net/api/search?track_name={}&artist_name={}",
-            urlencode(&title),
-            urlencode(&artist)
-        );
-        hit = http_get_async(&s, &url)
-            .await
-            .and_then(|body| serde_json::from_str::<Vec<serde_json::Value>>(&body).ok())
-            .and_then(|arr| arr.iter().find_map(pick));
-    }
-    let Some((synced_raw, plain_raw)) = hit else {
-        return Ok(Json(serde_json::json!({
-            "track_id": track_id,
-            "source": "none",
-            "plain": serde_json::Value::Null,
-            "synced": Vec::<serde_json::Value>::new(),
-        })));
-    };
-    let plain = plain_raw
-        .filter(|p| !p.trim().is_empty())
-        .or_else(|| synced_raw.as_deref().map(lyrics::plain_text))
-        .unwrap_or_default();
-    let synced = synced_raw
-        .as_deref()
-        .map(lyrics::parse_lrc)
-        .unwrap_or_default();
-    Ok(Json(serde_json::json!({
-        "track_id": track_id,
-        "source": "lrclib",
-        "plain": plain,
-        "synced": synced,
-    })))
-}
-
-/// GET /api/infos/{track_id} — current playback info: track metadata,
-/// album, embedded comment and Wikipedia bio of the artist (sled cache).
-async fn get_infos(
-    State(s): State<AppState>,
-    Path(track_id): Path<String>,
-) -> ApiResult<Json<serde_json::Value>> {
-    let t = s
-        .library
-        .track(&track_id)
-        .ok_or_else(|| AurisError::TrackNotFound(track_id.clone()))?;
-    let meta = probe_track_meta(&s, &t).await?;
-    let album =
-        s.library.albums().into_iter().find(|a| {
-            format!("{}|{}", a.artist.to_lowercase(), a.title.to_lowercase()) == t.album_key
-        });
-    let artist_name = meta
-        .album_artist
-        .clone()
-        .filter(|v| !v.is_empty())
-        .or_else(|| meta.artist.clone().filter(|v| !v.is_empty()))
-        .filter(|v| v != "Artiste inconnu")
-        .unwrap_or_else(|| t.album_artist.clone());
-    // Wikipedia bio: sled cache first, otherwise fr then en
-    let (bio, bio_source) = match s.library.bio_get(&t.artist_key) {
-        Some(b) => (Some(b), "cache"),
-        None => {
-            let enc = urlencode(&artist_name);
-            let mut found = None;
-            for lang in ["fr", "en"] {
-                let url = format!("https://{lang}.wikipedia.org/api/rest_v1/page/summary/{enc}");
-                if let Some(extract) = http_get_async(&s, &url)
-                    .await
-                    .and_then(|body| serde_json::from_str::<serde_json::Value>(&body).ok())
-                    .and_then(|v| {
-                        v.get("extract")
-                            .and_then(|x| x.as_str())
-                            .map(str::to_string)
-                    })
-                    .filter(|x| !x.trim().is_empty())
-                {
-                    let _ = s.library.bio_set(&t.artist_key, &extract);
-                    found = Some(extract);
-                    break;
-                }
-            }
-            match found {
-                Some(b) => (Some(b), "wikipedia"),
-                None => (None, "none"),
-            }
-        }
-    };
-    Ok(Json(serde_json::json!({
-        "track_id": track_id,
-        "title": t.title,
-        "artist": t.artist,
-        "album": t.album,
-        "album_artist": artist_name,
-        "track_number": t.track_number,
-        "disc_number": t.disc_number,
-        "year": t.year,
-        "genre": t.genre,
-        "duration_secs": t.duration_secs,
-        "format": t.format,
-        // BPM estimated at playback time (embedded analysis, automix #121) if known
-        "bpm": s.engine.bpm_of(&t.uri),
-        "comment": meta.comment,
-        // extended credits (#73), read at scan time and stored on the track
-        "composer": t.composer,
-        "producer": t.producer,
-        "label": t.label,
-        "publisher": t.publisher,
-        "isrc": t.isrc,
-        "copyright": t.copyright,
-        "lyrics_embedded": t.lyrics.is_some(),
-        "album_info": album.as_ref().map(|a| serde_json::json!({
-            "id": a.id,
-            "title": a.title,
-            "artist": a.artist,
-            "year": a.year,
-            "track_count": a.track_count,
-            "duration_secs": a.duration_secs,
-            "label": a.label,
-            "publisher": a.publisher,
-            "copyright": a.copyright,
-            "cover_url": cover_url(&s, a.cover_track_id.as_ref()),
-        })),
-        "bio": bio,
-        "bio_source": bio_source,
-        // MusicBrainz entry (#26): tagged MBID or artist+title search (10 min cache)
-        "musicbrainz": if lastfm::mb_enabled(&s) {
-            lastfm::mb_cache(&s).ficha(&t).await
-        } else {
-            serde_json::Value::Null
-        },
-    })))
-}
 /// #463 — only file-based sources can be (re)scanned; streaming kinds and
 /// the live input have no local files to index. Rejected as a 400.
 fn ensure_scannable_source(s: &Source) -> ApiResult<()> {
