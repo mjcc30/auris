@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Source } from "./api";
-import { allSourcesEntries, albumFolderUri, autoListView, editorialRails, groupRootEntries, hasRemoteCovers, isScannableKind, keepEditedFields, kindBlurb, kindIconName, kindLabel, sourceBadge, sourceCardSub, sourceIdFromUri, archiveItemId, isArchiveItemUri, STREAMING_KINDS} from "./sources";
+import { allSourcesEntries, albumFolderUri, autoListView, editorialRails, groupRootEntries, hasRemoteCovers, isScannableKind, keepEditedFields, kindBlurb, kindIconName, kindLabel, resolvedCopyLabel, sourceBadge, sourceCardSub, sourceIdFromUri, archiveItemId, isArchiveItemUri, STREAMING_KINDS} from "./sources";
 
 describe("kindIconName", () => {
   it("mappe les kinds connus vers une icône distincte (#767)", () => {
@@ -280,5 +280,17 @@ describe("spotify (#737 — Spotify Connect dans Sources)", () => {
 
   it("sourceBadge résout le nom et l'icône d'une source spotify", () => {
     expect(sourceBadge("sp", [spotify])).toEqual({ id: "sp", name: "Spotify Connect", icon: "spotify" });
+  });
+});
+
+describe("resolvedCopyLabel", () => {
+  it("copie trouvée par la recherche (#833)", () => {
+    expect(resolvedCopyLabel({ source_name: "Internet Archive", origin: "search" }))
+      .toBe("Spotify → Internet Archive (copie trouvée)");
+  });
+
+  it("copie choisie par l'utilisateur (#833)", () => {
+    expect(resolvedCopyLabel({ source_name: "YouTube", origin: "chosen" }))
+      .toBe("Spotify → YouTube (copie choisie)");
   });
 });

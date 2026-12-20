@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
-import { api, fmtTime, type AlarmsInfo, type AudioDevice, type CastDevice, type CastStatus, type LiveClients, type PlayerState, type RecordStatus } from "../api";
+import { api, fmtTime, type AlarmsInfo, type AudioDevice, type CastDevice, type CastStatus, type LiveClients, type PlayerState, type RecordStatus, type Source } from "../api";
 import { clientId } from "../device";
 import { DeviceList } from "./DeviceList";
 import { Icon } from "../Icon";
 import { t } from "../i18n";
 import { fmtFormat, liveOverride, nextRepeatMode, trackCover } from "../player";
+import { resolvedCopyLabel, sourceBadge } from "../sources";
 import { SmartImg } from "./SmartImg";
 
 /** Label of an output device in the player-bar selector: default star, DoP, Bluetooth (#34). */
@@ -44,7 +45,7 @@ export function CastDeviceList({ state, cast, onScan, onPick, onStop }: {
   );
 }
 
-export function PlayerBar({ state, devices, act, say, alarms, refreshDevices, npOpen, onToggleNp, onToggleDisplay, onOpenSignalPath, initialMenuOpen = false, initialCastOpen = false, initialMoreOpen = false }: { state: PlayerState | null; devices: AudioDevice[]; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void; alarms: AlarmsInfo | null; refreshDevices: () => Promise<void>; npOpen: boolean; onToggleNp: () => void; onToggleDisplay: () => void; onOpenSignalPath: () => void; /** test : menu « Lire sur… » ouvert au rendu initial */ initialMenuOpen?: boolean; /** test : liste Cast ouverte au rendu initial (#28) */ initialCastOpen?: boolean; /** test : menu « ⋯ » ouvert au rendu initial */ initialMoreOpen?: boolean }) {
+export function PlayerBar({ state, devices, act, say, alarms, refreshDevices, npOpen, onToggleNp, onToggleDisplay, onOpenSignalPath, sources, initialMenuOpen = false, initialCastOpen = false, initialMoreOpen = false }: { state: PlayerState | null; devices: AudioDevice[]; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void; alarms: AlarmsInfo | null; refreshDevices: () => Promise<void>; npOpen: boolean; onToggleNp: () => void; onToggleDisplay: () => void; onOpenSignalPath: () => void; /** Sources actives, pour l'icône du badge de copie résolue (#833). */ sources?: Source[]; /** test : menu « Lire sur… » ouvert au rendu initial */ initialMenuOpen?: boolean; /** test : liste Cast ouverte au rendu initial (#28) */ initialCastOpen?: boolean; /** test : menu « ⋯ » ouvert au rendu initial */ initialMoreOpen?: boolean }) {
   const playing = state?.status === "playing";
   const [menuOpen, setMenuOpen] = useState(initialMenuOpen);
   // #171 : menu « ⋯ » qui regroupe affichage / sortie / signal path / partage / périphérique
@@ -80,6 +81,11 @@ export function PlayerBar({ state, devices, act, say, alarms, refreshDevices, np
     return () => { on = false; window.clearInterval(iv); };
   }, [live, recording]);
   const recUrl = live && cur && /^https?:\/\//.test(cur.uri) ? cur.uri : null;
+  // #833 : badge de la copie réellement jouée d'un titre Spotify, quand connue.
+  const resolved = state?.resolved ?? null;
+  const resolvedBadge = resolved && cur?.uri.startsWith("spotify:")
+    ? { icon: sourceBadge(resolved.source_id, sources ?? [])?.icon ?? "link", label: resolvedCopyLabel(resolved) }
+    : null;
   // poll the Cast hub while the cast list is visible
   useEffect(() => {
     if (!menuOpen || !castOpen) return;
@@ -96,7 +102,7 @@ export function PlayerBar({ state, devices, act, say, alarms, refreshDevices, np
       <div className="now">
         {cur ? (<><div className={`cover ${npOpen ? "active" : ""}`} role="button" tabIndex={0} aria-label={npOpen ? t("Fermer le panneau lecture en cours") : t("Pochette / Infos / Paroles de la lecture en cours")} title={npOpen ? t("Fermer le panneau lecture en cours") : t("Pochette / Infos / Paroles de la lecture en cours")} onClick={onToggleNp} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onToggleNp(); } }}>
 <SmartImg local={trackCover(cur)} icon={live ? "radio" : "note"} size={22} /></div>
-          <div className="meta"><div className="title" aria-live="polite">{cur.title}</div><div className="artist">{liveOverride(live, state?.stream_title, cur.artist)}</div></div></>) : <div className="meta"><div className="title">{t("Aucune lecture")}</div></div>}
+          <div className="meta"><div className="title" aria-live="polite">{cur.title}</div><div className="artist">{liveOverride(live, state?.stream_title, cur.artist)}{resolvedBadge && <span className="src-badge" role="img" title={resolvedBadge.label} aria-label={resolvedBadge.label}><Icon name={resolvedBadge.icon} size={14} /></span>}</div></div></>) : <div className="meta"><div className="title">{t("Aucune lecture")}</div></div>}
       </div>
       <div className="center">
         <div className="controls">

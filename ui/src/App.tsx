@@ -759,6 +759,7 @@ export default function App() {
             onClose={() => setNpOpen(false)}
             isLive={state.is_live}
             streamTitle={state.stream_title}
+            resolved={state.resolved}
             karaoke={settings?.playback.karaoke ?? false}
             karaokeIntensity={settings?.playback.karaoke_intensity ?? 70}
             onKaraoke={(v) => updateSettings((s) => ({ ...s, playback: { ...s.playback, karaoke: v } }))}
@@ -772,7 +773,7 @@ export default function App() {
             onChanged={() => api.dopStatus().then(setDop).catch(() => {})} />
         </Suspense>
       )}
-      <PlayerBar state={state} devices={devices} act={act} say={say} alarms={alarms} refreshDevices={refreshDevices} npOpen={npOpen} onToggleNp={() => setNpOpen((v) => !v)} onToggleDisplay={() => setView("display")} onOpenSignalPath={() => setSpOpen(true)} />
+      <PlayerBar state={state} devices={devices} act={act} say={say} alarms={alarms} refreshDevices={refreshDevices} npOpen={npOpen} onToggleNp={() => setNpOpen((v) => !v)} onToggleDisplay={() => setView("display")} onOpenSignalPath={() => setSpOpen(true)} sources={sources} />
       {/* #428 : bottom tab bar façon Nova, visible sous 880px (CSS), la playerbar reste au-dessus. */}
       <TabBar view={view} setView={setView} />
       {spOpen && <Suspense fallback={null}><SignalPathModal onClose={() => setSpOpen(false)} onOpenSettings={() => { setSpOpen(false); setView("settings"); }} /></Suspense>}

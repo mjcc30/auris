@@ -14,6 +14,12 @@ export function fmtPlaytime(secs: number): string {
 
 /// Badge format audio : « FLAC · 24 bits / 96 kHz » avec codec, sinon « pcm · 96.0k · 24b · 2ch », « DSD128 · 2 ch »…
 export function fmtFormat(f: AudioFormat): string {
+  if (f.kind === "codec") {
+    // Variante « codec » (#833) : codec connu sans ouvrir le flux (extrait
+    // Deezer mp3, fichier archive.org jugé par son extension). On affiche le
+    // codec seul — jamais de badge vide ni le littéral « codec ».
+    return f.codec ? f.codec.toUpperCase() : "—";
+  }
   if (f.kind === "dsd") {
     // sample_rate is the DSD rate in Hz: 2822400 = 64 x 44.1 kHz = DSD64.
     const mult = f.sample_rate && f.sample_rate % 44100 === 0 ? f.sample_rate / 44100 : 0;
@@ -46,6 +52,12 @@ export function fmtPcmKbps(f: AudioFormat | null | undefined): string | null {
   const kbps = Math.round((f.sample_rate * f.bits * ch) / 1000);
   const khz = (f.sample_rate / 1000).toFixed(1).replace(/\.0$/, "");
   return `${kbps} kbps (${f.kind.toUpperCase()} ${khz} kHz/${f.bits} bits)`;
+}
+
+/// Album affiché dans les tableaux : « — » quand il est vide, absent ou
+/// resté au défaut « Album inconnu » du serveur (#833).
+export function fmtAlbum(album: string | null | undefined): string {
+  return !album || album === "Album inconnu" ? "—" : album;
 }
 
 /// Cycle du bouton répéter : off → all → one → off.

@@ -6,7 +6,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import type { PlayerState, Track } from "../api";
+import type { PlayerState, Source, Track } from "../api";
 
 import { DeviceList } from "./DeviceList";
 import { CastDeviceList, PlayerBar } from "./PlayerBar";
@@ -29,7 +29,7 @@ const base: PlayerState = {
 
 const liveTrack: Track = { ...track, id: "r1", title: "FIP", uri: "http://stream.radio.fr/fip.mp3", format: null, duration_secs: null };
 
-function renderBar(state: PlayerState | null, opts: { menuOpen?: boolean; castOpen?: boolean; moreOpen?: boolean } = {}): string {
+function renderBar(state: PlayerState | null, opts: { menuOpen?: boolean; castOpen?: boolean; moreOpen?: boolean; sources?: Source[] } = {}): string {
   return renderToStaticMarkup(
     <PlayerBar
       state={state}
@@ -42,6 +42,7 @@ function renderBar(state: PlayerState | null, opts: { menuOpen?: boolean; castOp
       onToggleNp={() => {}}
       onToggleDisplay={() => {}}
       onOpenSignalPath={() => {}}
+      sources={opts.sources}
       initialMenuOpen={opts.menuOpen ?? false}
       initialCastOpen={opts.castOpen ?? false}
       initialMoreOpen={opts.moreOpen ?? false}
@@ -304,5 +305,32 @@ describe("DeviceList — autres appareils (#668)", () => {
     );
     expect(html).toContain("Sortie du serveur (DAC) ✓");
     expect(html).toContain("Aucun autre appareil avec Auris ouvert");
+  });
+});
+
+describe("badge de la copie résolue d'un titre Spotify (#833)", () => {
+  const spotifyTrack: Track = { ...track, id: "sp1", uri: "spotify:track:4cOdK2wGLETKBW3PvgPWqT", source_id: "spotify", format: null };
+  const resolved = { uri: "src://mock-archive/file/x.mp3", source_id: "mock-archive", source_name: "Internet Archive", origin: "search" as const };
+  const sources: Source[] = [{ id: "mock-archive", name: "Internet Archive", enabled: true, kind: "archive" }];
+
+  it("affiche le badge de la copie jouée dans la barre de lecture", () => {
+    const html = renderBar({ ...base, current: spotifyTrack, resolved }, { sources });
+    expect(html).toContain("src-badge");
+    expect(html).toContain("Spotify → Internet Archive (copie trouvée)");
+  });
+
+  it("distingue une copie choisie par l'utilisateur", () => {
+    const html = renderBar({ ...base, current: spotifyTrack, resolved: { ...resolved, origin: "chosen" } }, { sources });
+    expect(html).toContain("Spotify → Internet Archive (copie choisie)");
+  });
+
+  it("pas de badge sans copie résolue connue", () => {
+    const html = renderBar({ ...base, current: spotifyTrack }, { sources });
+    expect(html).not.toContain("src-badge");
+  });
+
+  it("pas de badge pour une piste non Spotify", () => {
+    const html = renderBar({ ...base, resolved }, { sources });
+    expect(html).not.toContain("src-badge");
   });
 });
