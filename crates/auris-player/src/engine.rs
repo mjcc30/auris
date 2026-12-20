@@ -27,6 +27,7 @@ use crate::queue;
 
 mod failure;
 mod output_device;
+mod prepare;
 mod worker;
 
 pub use worker::WorkerMsg;
@@ -159,6 +160,12 @@ struct Engine {
     opened: bool,
     /// Automatic skip over a failed track, due at that instant (#832).
     pending_skip: Option<std::time::Instant>,
+    /// Background preparation of the next track's URI (#832).
+    prepare_next: Option<prepare::PrepareHandle>,
+    /// URI of the next track already prepared (or being prepared) for the
+    /// current track: `maybe_prepare_next` must not call `next_index()`
+    /// again (it would advance the shuffle RNG every tick) (#832).
+    prepare_done_uri: Option<String>,
     /// Preloading of the next track (gapless).
     gapless: Arc<AtomicBool>,
     /// Loudness gain lookup per uri (R128 normalization, #37).
@@ -220,6 +227,7 @@ impl Engine {
         self.preload_dropped_uri = None;
         self.opened = false;
         self.pending_skip = None;
+        self.clear_prepare();
         {
             let mut st = lock::write(&self.state);
             st.is_live = false;
@@ -263,6 +271,7 @@ impl Engine {
         self.pending_eot = false;
         self.preload_dropped_uri = None;
         self.pending_skip = None;
+        self.clear_prepare();
         if let Some(p) = self.pending_next.take() {
             p.worker.stop();
         }
@@ -1400,6 +1409,7 @@ impl Engine {
             self.maybe_skip(std::time::Instant::now());
             self.check_playback_stall();
             self.maybe_preload();
+            self.maybe_prepare_next();
         }
     }
 }
@@ -1538,6 +1548,8 @@ impl PlayerEngine {
             preload_dropped_uri: None,
             opened: false,
             pending_skip: None,
+            prepare_next: None,
+            prepare_done_uri: None,
             gapless,
             loudness_lookup: loudness_lookup.clone(),
             camilla: CamillaSettings::default(),

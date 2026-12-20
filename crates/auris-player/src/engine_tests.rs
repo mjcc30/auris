@@ -91,6 +91,8 @@ pub(super) fn preload_test_engine(next_uri: &str) -> Engine {
         preload_dropped_uri: None,
         opened: false,
         pending_skip: None,
+        prepare_next: None,
+        prepare_done_uri: None,
         gapless: Arc::new(AtomicBool::new(true)),
         loudness_lookup: Arc::new(RwLock::new(None)),
         camilla: CamillaSettings::default(),
