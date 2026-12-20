@@ -38,6 +38,9 @@ export interface Track {
   ai_flag?: boolean | null;
   /** Page of the track on its streaming service (#714). */
   external_url?: string | null;
+  /** Remote cover art carried by the track itself (#870): read from the
+   * public open.spotify.com embed page for `spotify:` tracks. */
+  cover_url?: string | null;
 }
 
 /** Piste de l'historique d'écoute (#69) : Track + `last_played` (timestamp Unix). */
