@@ -59,6 +59,24 @@ impl Codec {
             _ => return None,
         })
     }
+
+    /// Lowercase name, as shown in badges (« flac », « mp3 »).
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Flac => "flac",
+            Self::Mp3 => "mp3",
+            Self::Aac => "aac",
+            Self::Alac => "alac",
+            Self::Wav => "wav",
+            Self::Aiff => "aiff",
+            Self::Ogg => "ogg",
+            Self::Opus => "opus",
+            Self::Wma => "wma",
+            Self::Ape => "ape",
+            Self::Wv => "wv",
+            Self::Other => "other",
+        }
+    }
 }
 
 /// Audio format of a track.
@@ -76,6 +94,11 @@ pub enum AudioFormat {
     },
     /// DSD (DSF/DFF): dsd64/128/256 -> DSD sample_rate in Hz (44100*64*n).
     Dsd { sample_rate: u32, channels: u8 },
+    /// Codec of a stream whose parameters (rate, depth, channels) are not
+    /// known without opening it — a Deezer 30 s MP3 excerpt, an archive.org
+    /// file judged by its extension (#833). No parameter is invented (#780).
+    #[serde(rename = "codec")]
+    CodecOnly { codec: Codec },
 }
 
 impl AudioFormat {
@@ -115,6 +138,7 @@ impl AudioFormat {
                 let mult = Self::dsd_multiplier(*sample_rate).unwrap_or(0);
                 format!("DSD{} / {} ch", 64 * mult as u32, channels)
             }
+            AudioFormat::CodecOnly { codec } => codec.name().to_string(),
         }
     }
 }

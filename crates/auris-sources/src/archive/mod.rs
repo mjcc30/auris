@@ -12,7 +12,9 @@
 //! via `auris_core::is_audio_file` — #150).
 
 use async_trait::async_trait;
-use auris_core::{AurisError, BrowseEntry, Result, Source, SourceKind, is_audio_file};
+use auris_core::{
+    AudioFormat, AurisError, BrowseEntry, Codec, Result, Source, SourceKind, is_audio_file,
+};
 use serde_json::Value;
 
 use crate::{SeekRead, SourceBackend, http::HttpSource, make_uri};
@@ -267,12 +269,19 @@ fn files_to_entries(
             .get("size")
             .and_then(|s| s.as_str())
             .and_then(|s| s.parse::<u64>().ok());
+        // codec from the file extension only (#833): the stream parameters
+        // are not known without opening, so nothing else is invented
+        let format = name
+            .rsplit('.')
+            .next()
+            .and_then(Codec::from_extension)
+            .map(|codec| AudioFormat::CodecOnly { codec });
         out.push(BrowseEntry {
             name: name.to_string(),
             uri: make_uri(src_id, &format!("file/{id}/{name}")),
             is_dir: false,
             size,
-            format: None,
+            format,
             is_audio: true,
             meta: Some(file_meta(item, f, name)),
         });

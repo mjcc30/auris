@@ -67,17 +67,21 @@ fn track_v1(t: &Track) -> Value {
             Some(auris_core::AudioFormat::Dsd { .. }) => "dsd",
             _ => "pcm",
         },
-        "samplerate": t.format.map(|f| match f {
-            auris_core::AudioFormat::Pcm { sample_rate, .. } => sample_rate.to_string(),
-            auris_core::AudioFormat::Dsd { sample_rate, .. } => sample_rate.to_string(),
+        "samplerate": t.format.and_then(|f| match f {
+            auris_core::AudioFormat::Pcm { sample_rate, .. } => Some(sample_rate.to_string()),
+            auris_core::AudioFormat::Dsd { sample_rate, .. } => Some(sample_rate.to_string()),
+            // parameters unknown without opening (#833)
+            auris_core::AudioFormat::CodecOnly { .. } => None,
         }),
-        "bitdepth": t.format.map(|f| match f {
-            auris_core::AudioFormat::Pcm { bits, .. } => bits.to_string(),
-            auris_core::AudioFormat::Dsd { .. } => "dsd".to_string(),
+        "bitdepth": t.format.and_then(|f| match f {
+            auris_core::AudioFormat::Pcm { bits, .. } => Some(bits.to_string()),
+            auris_core::AudioFormat::Dsd { .. } => Some("dsd".to_string()),
+            auris_core::AudioFormat::CodecOnly { .. } => None,
         }),
-        "channels": t.format.map(|f| match f {
-            auris_core::AudioFormat::Pcm { channels, .. } => channels,
-            auris_core::AudioFormat::Dsd { channels, .. } => channels,
+        "channels": t.format.and_then(|f| match f {
+            auris_core::AudioFormat::Pcm { channels, .. } => Some(channels),
+            auris_core::AudioFormat::Dsd { channels, .. } => Some(channels),
+            auris_core::AudioFormat::CodecOnly { .. } => None,
         }),
         "albumart": if t.has_cover {
             format!("/api/library/cover/{}", t.id)
@@ -112,17 +116,25 @@ fn state_v1(s: &auris_core::PlayerState) -> Value {
             auris_core::AudioFormat::Dsd { .. } => "dsd",
             _ => "pcm",
         }).unwrap_or(""),
-        "samplerate": fmt.map(|f| match f {
-            auris_core::AudioFormat::Pcm { sample_rate, .. } => sample_rate,
-            auris_core::AudioFormat::Dsd { sample_rate, .. } => sample_rate,
-        }).map(|r| r.to_string()).unwrap_or_default(),
-        "bitdepth": fmt.map(|f| match f {
-            auris_core::AudioFormat::Pcm { bits, .. } => bits.to_string(),
-            auris_core::AudioFormat::Dsd { .. } => "dsd".to_string(),
-        }).unwrap_or_default(),
-        "channels": fmt.map(|f| match f {
-            auris_core::AudioFormat::Pcm { channels, .. } => channels,
-            auris_core::AudioFormat::Dsd { channels, .. } => channels,
+        "samplerate": fmt
+            .and_then(|f| match f {
+                auris_core::AudioFormat::Pcm { sample_rate, .. } => Some(sample_rate),
+                auris_core::AudioFormat::Dsd { sample_rate, .. } => Some(sample_rate),
+                auris_core::AudioFormat::CodecOnly { .. } => None,
+            })
+            .map(|r| r.to_string())
+            .unwrap_or_default(),
+        "bitdepth": fmt
+            .and_then(|f| match f {
+                auris_core::AudioFormat::Pcm { bits, .. } => Some(bits.to_string()),
+                auris_core::AudioFormat::Dsd { .. } => Some("dsd".to_string()),
+                auris_core::AudioFormat::CodecOnly { .. } => None,
+            })
+            .unwrap_or_default(),
+        "channels": fmt.and_then(|f| match f {
+            auris_core::AudioFormat::Pcm { channels, .. } => Some(channels),
+            auris_core::AudioFormat::Dsd { channels, .. } => Some(channels),
+            auris_core::AudioFormat::CodecOnly { .. } => None,
         }),
         "duration": if s.duration_secs > 0.0 { s.duration_secs.round() as u64 } else { 0 },
         "seek": (s.position_secs * 1000.0).round() as u64,
@@ -357,13 +369,15 @@ fn browse_v1(uri: &str, entries: Vec<BrowseEntry>) -> Value {
                             "title": e.name,
                             "uri": e.uri,
                             "service": "auris",
-                            "samplerate": e.format.map(|f| match f {
-                                auris_core::AudioFormat::Pcm { sample_rate, .. } => sample_rate.to_string(),
-                                auris_core::AudioFormat::Dsd { sample_rate, .. } => sample_rate.to_string(),
+                            "samplerate": e.format.and_then(|f| match f {
+                                auris_core::AudioFormat::Pcm { sample_rate, .. } => Some(sample_rate.to_string()),
+                                auris_core::AudioFormat::Dsd { sample_rate, .. } => Some(sample_rate.to_string()),
+                                auris_core::AudioFormat::CodecOnly { .. } => None,
                             }),
-                            "bitdepth": e.format.map(|f| match f {
-                                auris_core::AudioFormat::Pcm { bits, .. } => bits.to_string(),
-                                auris_core::AudioFormat::Dsd { .. } => "dsd".to_string(),
+                            "bitdepth": e.format.and_then(|f| match f {
+                                auris_core::AudioFormat::Pcm { bits, .. } => Some(bits.to_string()),
+                                auris_core::AudioFormat::Dsd { .. } => Some("dsd".to_string()),
+                                auris_core::AudioFormat::CodecOnly { .. } => None,
                             }),
                         })
                     }

@@ -206,6 +206,31 @@ fn files_to_entries_filtre_format_551() {
 }
 
 #[test]
+fn files_to_entries_format_depuis_extension_833() {
+    let files = json!([
+        {"name": "01 - So What.flac"},
+        {"name": "01 - So What.mp3"},
+        {"name": "track01.dsf"},
+        {"name": "cover.m4a"}
+    ]);
+    let files = files.as_array().unwrap();
+    let all = files_to_entries("arc", &kob(), files, None);
+    assert_eq!(all.len(), 4);
+    // the codec comes from the extension, nothing else is invented (#833)
+    assert_eq!(
+        all[0].format,
+        Some(AudioFormat::CodecOnly { codec: Codec::Flac })
+    );
+    assert_eq!(
+        all[1].format,
+        Some(AudioFormat::CodecOnly { codec: Codec::Mp3 })
+    );
+    // DSD rate and m4a container are not guessed: no format
+    assert_eq!(all[2].format, None);
+    assert_eq!(all[3].format, None);
+}
+
+#[test]
 fn split_item_rel_avec_query_format_551() {
     assert_eq!(
         split_item_rel("KindOfBlue"),

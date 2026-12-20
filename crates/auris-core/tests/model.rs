@@ -1,6 +1,6 @@
 //! Tests for the data model (auris-core).
 
-use auris_core::{AudioFormat, Playlist, Source, SourceKind, Track, is_audio_file};
+use auris_core::{AudioFormat, Codec, Playlist, Source, SourceKind, Track, is_audio_file};
 
 #[test]
 fn audio_extensions_reconnues() {
@@ -38,6 +38,18 @@ fn format_label() {
         channels: 2,
     };
     assert_eq!(dsd.label(), "DSD256 / 2 ch");
+}
+
+#[test]
+fn format_codec_seul_serde_833() {
+    // a stream whose codec is known but whose parameters are not (#833):
+    // no rate, depth or channel count is invented (#780)
+    let f = AudioFormat::CodecOnly { codec: Codec::Mp3 };
+    let j = serde_json::to_value(f).unwrap();
+    assert_eq!(j, serde_json::json!({"kind": "codec", "codec": "mp3"}));
+    let back: AudioFormat = serde_json::from_value(j).unwrap();
+    assert_eq!(back, f);
+    assert_eq!(f.label(), "mp3");
 }
 
 #[test]
