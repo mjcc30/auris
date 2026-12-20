@@ -124,6 +124,9 @@ pub struct PlaybackSettings {
     /// Maximum Automix fade duration in seconds (0–12, default 8).
     #[serde(default = "default_automix_max_secs")]
     pub automix_max_secs: u8,
+    /// Track that cannot be opened: stop (default) or skip to the next
+    /// one with a minimal delay between skips (#832).
+    pub on_unresolvable: UnresolvableAction,
 }
 
 fn default_karaoke_intensity() -> u8 {
@@ -155,6 +158,47 @@ impl Default for PlaybackSettings {
             karaoke_intensity: default_karaoke_intensity(),
             automix: false,
             automix_max_secs: default_automix_max_secs(),
+            on_unresolvable: UnresolvableAction::Stop,
         }
+    }
+}
+
+/// What the engine does when a queued track cannot be opened (no playable
+/// copy, YouTube bot-check, source down…), #832.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum UnresolvableAction {
+    /// Stop playback on that track with an error message.
+    #[default]
+    Stop,
+    /// Go on with the next track, never faster than one skip every few
+    /// seconds: a burst of resolutions trips YouTube's rate limit.
+    Skip,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn on_unresolvable_defaults_to_stop_832() {
+        assert_eq!(
+            PlaybackSettings::default().on_unresolvable,
+            UnresolvableAction::Stop
+        );
+        // a config saved before #832 has no such key: it stops too
+        let p: PlaybackSettings = serde_json::from_str(r#"{"gapless":true}"#).unwrap();
+        assert_eq!(p.on_unresolvable, UnresolvableAction::Stop);
+    }
+
+    #[test]
+    fn on_unresolvable_round_trips_in_lowercase_832() {
+        let p: PlaybackSettings = serde_json::from_str(r#"{"on_unresolvable":"skip"}"#).unwrap();
+        assert_eq!(p.on_unresolvable, UnresolvableAction::Skip);
+        let json = serde_json::to_string(&PlaybackSettings::default()).unwrap();
+        assert!(json.contains(r#""on_unresolvable":"stop""#), "{json}");
+        assert!(
+            serde_json::from_str::<PlaybackSettings>(r#"{"on_unresolvable":"retry"}"#).is_err()
+        );
     }
 }
