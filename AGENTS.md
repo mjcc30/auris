@@ -60,10 +60,13 @@ python3 tools/i18n-audit.py                             # every t("...") key mus
    and **any refactoring on a dedicated branch** `refactor/<scope>` — never on `main`.
 2. **TDD**: failing test first, then the code. Any new pure logic
    comes with its tests (`#[cfg(test)]` Rust, `*.test.ts` UI).
-3. **Conventional commits in French**, imperative, < 72 characters.
-   Code, identifiers and comments are in **English** (enforced by the
-   `comments-en` CI ratchet, see #258); commit messages stay French:
-   `feat(player): décodage DFF -> DoP`. The commit must end with the trailers
+3. **Conventional commits in English**, imperative, < 72 characters; pull
+   request titles follow the same rule. Everything the project publishes (code,
+   identifiers, comments, commit messages, PR titles and bodies, issues, docs)
+   is in **English**; code comments are enforced by the `comments-en` CI
+   ratchet, see #258. French stays the language of the conversation with
+   mjcc30, and `docs/fr/` is kept as the French documentation.
+   Example: `feat(player): decode DFF to DoP`. The commit must end with the trailers
    of **the agent that wrote it**, for example:
 
    ```
