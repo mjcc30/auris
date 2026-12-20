@@ -1,6 +1,7 @@
 //! Spotify links (#582): parse `open.spotify.com/…` and `spotify:…` links and
-//! read their public metadata (titles, artists, durations) from the embed page
-//! `open.spotify.com/embed/<kind>/<id>`, without an account. No audio is read
+//! read their public metadata (titles, artists, durations) without an account:
+//! through the web player API ([`crate::spotify_web`], #832) for lists, from
+//! the embed page `open.spotify.com/embed/<kind>/<id>` otherwise. No audio is read
 //! from Spotify: the tracks are matched on the other sources afterwards.
 
 use auris_core::{AurisError, Result};
@@ -27,7 +28,7 @@ impl LinkKind {
         }
     }
 
-    fn path(self) -> &'static str {
+    pub(crate) fn path(self) -> &'static str {
         match self {
             Self::Track => "track",
             Self::Album => "album",
@@ -187,10 +188,29 @@ fn read_page(url: &str, status: reqwest::StatusCode, html: &str) -> Result<Spoti
     parse_embed(html)
 }
 
-/// Downloads and reads the embed page of a link.
-// shortcut: the embed page lists at most 50 playlist tracks and an artist's
-// top 10; the official Web API (#582 step 4) lifts that limit.
+/// Reads a link: albums, playlists and artists through the web player API
+/// (full track lists, #832), the embed page for a track or when that fails.
 pub fn fetch(link: &SpotifyLink) -> Result<SpotifyEntity> {
+    fetch_either(link, crate::spotify_web::fetch, fetch_embed)
+}
+
+fn fetch_either(
+    link: &SpotifyLink,
+    web: impl FnOnce(&SpotifyLink) -> Result<SpotifyEntity>,
+    embed: impl FnOnce(&SpotifyLink) -> Result<SpotifyEntity>,
+) -> Result<SpotifyEntity> {
+    if link.kind != LinkKind::Track {
+        match web(link) {
+            Ok(entity) => return Ok(entity),
+            Err(e) => tracing::warn!("spotify web player API: {e}; embed page used instead"),
+        }
+    }
+    embed(link)
+}
+
+/// Downloads and reads the embed page of a link: at most 100 playlist tracks
+/// and an artist's top 10.
+fn fetch_embed(link: &SpotifyLink) -> Result<SpotifyEntity> {
     let url = embed_url(link);
     let resp = reqwest::blocking::Client::builder()
         .connect_timeout(std::time::Duration::from_secs(10))
@@ -341,6 +361,31 @@ mod tests {
         let html = page(serde_json::json!({"type": "track", "name": "x"}));
         assert!(read_page("u", reqwest::StatusCode::OK, &html).is_ok());
         assert!(read_page("u", reqwest::StatusCode::NOT_FOUND, &html).is_err());
+    }
+
+    fn entity(kind: LinkKind, name: &str) -> Result<SpotifyEntity> {
+        Ok(SpotifyEntity {
+            kind,
+            name: name.into(),
+            tracks: Vec::new(),
+        })
+    }
+
+    #[test]
+    fn lists_use_the_web_api_and_fall_back_on_the_embed_page() {
+        let album = link(LinkKind::Album).unwrap();
+        let e = fetch_either(&album, |l| entity(l.kind, "web"), |_| unreachable!()).unwrap();
+        assert_eq!(e.name, "web");
+        let e = fetch_either(
+            &album,
+            |_| Err(AurisError::other("HTTP 429")),
+            |l| entity(l.kind, "embed"),
+        )
+        .unwrap();
+        assert_eq!(e.name, "embed");
+        let track = link(LinkKind::Track).unwrap();
+        let e = fetch_either(&track, |_| unreachable!(), |l| entity(l.kind, "embed")).unwrap();
+        assert_eq!(e.name, "embed", "a track keeps the embed page");
     }
 
     /// Live check of the embed page format: `cargo test -p auris-sources -- --ignored spotify`.

@@ -18,6 +18,9 @@ reqwest = { workspace = true, features = ["blocking", "json"] }
 cpal.workspace = true
 md-5.workspace = true
 sha2.workspace = true
+# TOTP of the Spotify anonymous token (#832); both already in Cargo.lock
+hmac = "0.13"
+sha1 = "0.11"
 uuid.workspace = true
 url = "2"
 zip = { version = "9.9", default-features = false, features = ["deflate"] }
