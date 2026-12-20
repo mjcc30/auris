@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import type { Favorites, Track } from "../api";
 import { TrackTable } from "../components/TrackTable";
 
@@ -18,7 +18,6 @@ const meta = {
   args: {
     tracks,
     current: "t2",
-    playTrack: fn(),
     playAll: fn(),
   },
 } satisfies Meta<typeof TrackTable>;
@@ -35,7 +34,8 @@ export const AvecFavorisEtReordonnancement: Story = {
   args: { favs, onToggleFav: fn(), onMove: fn(), albumCover: "/icon-192.png" },
 };
 
-/** Interaction test: clicking a row plays from that track on (playAll with the slice). */
+/** Interaction test: clicking a row plays from that track on (playAll with the slice).
+ *  #832: the single-click action is deferred to arbitrate against a double-click. */
 export const ClicLigne: Story = {
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
@@ -43,7 +43,23 @@ export const ClicLigne: Story = {
     // header + 3 tracks
     await expect(rows).toHaveLength(4);
     await userEvent.click(within(rows[3]).getByText("So What"));
-    await expect(args.playAll).toHaveBeenCalledWith([tracks[2]]);
+    await waitFor(() => expect(args.playAll).toHaveBeenCalledWith([tracks[2]]));
+  },
+};
+
+/** Interaction test (#832): a double-click adds the track to the queue (window
+ *  event « auris:queue-add ») and never triggers the single-click playAll. */
+export const DoubleClicLigne: Story = {
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const rows = canvas.getAllByRole("row");
+    const events: string[] = [];
+    window.addEventListener("auris:queue-add", () => events.push("add"));
+    await userEvent.dblClick(within(rows[1]).getByText("AFT 1211 SG WRITERS FEST #1"));
+    // au-delà du délai d'arbitrage, le simple clic ne doit pas avoir tiré
+    await new Promise((r) => setTimeout(r, 400));
+    await expect(args.playAll).not.toHaveBeenCalled();
+    await expect(events).toEqual(["add"]);
   },
 };
 

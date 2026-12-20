@@ -105,6 +105,7 @@ let mockShares = [];
 let mrState = { self_id: "mock-self", self_name: "Auris Mock", peers: [], groups: [], clocks: [] };
 let lastSourceWrite = null; // #316 : dernier POST/PUT /api/sources (vu via __test/last-source)
 let mockHealth = [];
+const spotifyMatches = new Map(); // #832: spotify:track:<id> -> chosen copy (PUT/DELETE /api/spotify/match)
 // #319 : scan simulé avec progression (POST /api/library/scan, GET .../status)
 function scanIdle() { return { running: false, source_id: null, source_name: null, scanned: 0, added: 0, errors: 0, last_error: null, finished_at: null, total: 0, phase: "idle", current: null }; }
 let mockScan = scanIdle();
@@ -225,7 +226,7 @@ const settings = {
     gapless: true, stream_cache_enabled: true, crossfade_secs: 0, resampling: false, dsd_mode: "dop",
     sleep_timer: null, wake_time: null,
     eq: { enabled: false, bands: [31, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000].map((f) => ({ freq_hz: f, gain_db: 0 })) },
-    loudness: false, loudness_target_lufs: -14, skip_ai: false, karaoke: false, karaoke_intensity: 70,
+    loudness: false, loudness_target_lufs: -14, skip_ai: false, on_unresolvable: "stop", karaoke: false, karaoke_intensity: 70,
     automix: false, automix_max_secs: 8,
   },
   appearance: { theme: "dark", accent: "#D4AF37", language: "fr", background: null, theme_settings: {}, text_scale: "default" },
@@ -814,6 +815,27 @@ async function handleApi(req, res, url) {
     }
     const fromSpotify = { ...tracks[1], id: "sp1", uri: "spotify:track:4cOdK2wGLETKBW3PvgPWqT", source_id: "spotify", format: null };
     return send(200, { kind: "playlist", name: "Playlist Test", tracks: [tracks[0], fromSpotify] });
+  }
+  // #832: copies of a Spotify track, and the local memory of the chosen one
+  if (req.method === "GET" && path === "/api/spotify/candidates") {
+    const uri = url.searchParams.get("uri") ?? "";
+    if (!/^spotify:track:|open\.spotify\.com\/track\//.test(uri)) return send(400, { error: `URI invalide: ${uri}` });
+    const chosen = spotifyMatches.get(uri) ?? null;
+    const candidates = [
+      { source_id: "yt", source_name: "YouTube", uri: "src://yt/video/dQw4w9WgXcQ", title: "Rick Astley - Never Gonna Give You Up (Official Video)", duration_secs: 213, duration_gap_secs: 0, accepted: true },
+      { source_id: "yt", source_name: "YouTube", uri: "src://yt/video/live1988", title: "Rick Astley - Never Gonna Give You Up (Live 1988)", duration_secs: 230, duration_gap_secs: 17, accepted: false },
+    ].map((c) => ({ ...c, chosen: c.uri === chosen }));
+    return send(200, candidates.sort((a, b) => Number(b.chosen) - Number(a.chosen)));
+  }
+  if (req.method === "PUT" && path === "/api/spotify/match") {
+    if (!/^spotify:track:|open\.spotify\.com\/track\//.test(String(data.uri ?? "")) || !String(data.chosen ?? "").trim()) {
+      return send(400, { error: `URI invalide: ${data.uri}` });
+    }
+    spotifyMatches.set(data.uri, String(data.chosen).trim());
+    return send(200, { uri: data.uri, chosen: String(data.chosen).trim() });
+  }
+  if (req.method === "DELETE" && path === "/api/spotify/match") {
+    return send(200, { removed: spotifyMatches.delete(url.searchParams.get("uri") ?? "") });
   }
   if (req.method === "POST" && path === "/api/player/repeat") { state.repeat = data.mode; broadcast(); return send(200, state); }
   if (req.method === "POST" && path === "/api/player/shuffle") { state.shuffle = !!data.enabled; broadcast(); return send(200, state); }

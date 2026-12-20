@@ -7,12 +7,14 @@ use std::sync::{Arc, Mutex};
 
 use auris_core::{
     Album, Artist, AurisError, DecadeFacet, FavKind, Favorites, GenreFacet, HistoryEntry,
-    LibraryStats, PinKind, Pins, Playlist, Result, SearchGroup, SearchResults, ShareKind,
-    ShareLink, SkipEntry, SmartField, SmartOp, SmartRule, SmartRules, SmartSort, Track, fold,
+    LibraryStats, MatchOverrides, PinKind, Pins, Playlist, Result, SearchGroup, SearchResults,
+    ShareKind, ShareLink, SkipEntry, SmartField, SmartOp, SmartRule, SmartRules, SmartSort, Track,
+    fold,
 };
 use auris_player::probe_meta_with_path;
 use auris_sources::SourcesManager;
 
+mod match_overrides;
 mod scan;
 pub use scan::{ScanPhase, ScanStatus};
 
@@ -64,6 +66,9 @@ pub struct Library {
     sources: Arc<SourcesManager>,
     scan_status: Arc<Mutex<ScanStatus>>,
     memo: Arc<Mutex<Memos>>,
+    /// Owns the `match_overrides` store handed (weakly) to the sources (#832):
+    /// dropping the library releases the sled lock on the data dir.
+    _match_overrides: Arc<dyn MatchOverrides>,
 }
 
 fn enc<T: serde::Serialize>(v: &T) -> Result<Vec<u8>> {
@@ -101,11 +106,15 @@ impl Library {
             db.open_tree(t)
                 .map_err(|e| AurisError::Storage(e.to_string()))?;
         }
+        let store: Arc<dyn MatchOverrides> =
+            Arc::new(match_overrides::SledMatchOverrides::open(&db)?);
+        sources.set_match_overrides(&store);
         Ok(Library {
             db,
             sources,
             scan_status: Arc::new(Mutex::new(ScanStatus::default())),
             memo: Arc::new(Mutex::new(Memos::default())),
+            _match_overrides: store,
         })
     }
 

@@ -2,9 +2,11 @@ import { useState } from "react";
 import { api, fmtTime, type PlayerState, type Track } from "../api";
 import { EmptyState } from "../components/EmptyState";
 import { FlowButton } from "../components/FlowButton";
+import { SpotifyMatchMenu } from "../components/SpotifyMatchMenu";
 import { Icon } from "../Icon";
 import { t } from "../i18n";
 import { playFromIndex } from "../queue";
+import { isSpotifyTrackUri } from "../spotifyLink";
 import type { View } from "./types";
 
 export function Queue({ state, act, say, playAll, autoMix, onToggleAutoMix, flowActive = false, onStopFlow, onNavigate }: { state: PlayerState | null; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void; playAll: (t: Track[]) => void; autoMix: boolean; onToggleAutoMix: () => void; /** Flow actif (#120) : bouton à bascule, comme l'accueil (#788). */ flowActive?: boolean; onStopFlow: () => void; /** Navigation inter-vues (état vide #438). */ onNavigate?: (v: View) => void }) {
@@ -12,6 +14,8 @@ export function Queue({ state, act, say, playAll, autoMix, onToggleAutoMix, flow
   const idx = state?.queue_index ?? null;
   const [saving, setSaving] = useState(false);
   const [dragIdx, setDragIdx] = useState<number | null>(null);
+  // #832 : menu « Choisir une autre vidéo » d'un titre Spotify de la file.
+  const [matchMenu, setMatchMenu] = useState<{ track: Track; x: number; y: number } | null>(null);
   const save = async () => {
     const name = window.prompt("Nom de la liste de lecture :", "Ma liste");
     if (!name || !name.trim()) return;
@@ -52,6 +56,12 @@ export function Queue({ state, act, say, playAll, autoMix, onToggleAutoMix, flow
                 <td>{row.title}{row.ai_flag === true && <span className="badge ai" style={{ marginLeft: 6 }} title={t("Piste générée par IA (détection heuristique sur le titre)")}>IA</span>}{idx === i && state?.is_live && <span className="pill live" style={{ marginLeft: 8 }}>{t("EN DIRECT")}</span>}</td><td className="hide-sm">{row.artist}</td><td className="hide-sm">{row.album}</td>
                 <td className="num-time">{row.duration_secs != null ? fmtTime(row.duration_secs) : "—"}</td>
                 <td className="q-actions">
+                  {isSpotifyTrackUri(row.uri) && (
+                    <button className="icon-btn" aria-label={t("Choisir une autre vidéo")} title={t("Choisir une autre vidéo")}
+                      onClick={(e) => { e.stopPropagation(); const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMatchMenu({ track: row, x: r.left, y: r.bottom }); }}>
+                      <Icon name="video" size={16} />
+                    </button>
+                  )}
                   <button className="icon-btn" aria-label={t("Monter dans la file d'attente")} title={t("Monter dans la file d'attente")} disabled={i === 0} onClick={(e) => { e.stopPropagation(); act(() => api.moveQueueItem(i, i - 1)); }}><Icon name="up" size={16} /></button>
                   <button className="icon-btn" aria-label={t("Descendre dans la file d'attente")} title={t("Descendre dans la file d'attente")} disabled={i === queue.length - 1} onClick={(e) => { e.stopPropagation(); act(() => api.moveQueueItem(i, i + 1)); }}><Icon name="down" size={16} /></button>
                   <button className="icon-btn" aria-label={t("Retirer de la file d'attente")} title={t("Retirer de la file d'attente")} onClick={(e) => { e.stopPropagation(); act(() => api.removeQueueItem(i)); }}><Icon name="close" size={16} /></button>
@@ -60,6 +70,9 @@ export function Queue({ state, act, say, playAll, autoMix, onToggleAutoMix, flow
             ))}
           </tbody>
         </table>
+      )}
+      {matchMenu && (
+        <SpotifyMatchMenu track={matchMenu.track} x={matchMenu.x} y={matchMenu.y} onClose={() => setMatchMenu(null)} act={act} />
       )}
     </div>
   );

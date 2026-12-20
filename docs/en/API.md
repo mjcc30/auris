@@ -76,6 +76,9 @@ another origin (`Origin` host other than `Host` / `X-Forwarded-Host`) get a
 | GET | `/api/usb/devices` | removable disks detected by the OS (`[{label, path}]`) |
 | GET | `/api/upnp/discover` | UPnP servers on the LAN |
 | POST | `/api/spotify/resolve` | `{url}` (`open.spotify.com/…` or `spotify:…` link: track, album, playlist, artist) → `{kind, name, tracks}`, read from the public page without an account (#582). A track in the library keeps its URI; the others get `spotify:track:<id>`, matched on Qobuz, Tidal then YouTube when played. Play them with `POST /api/player/play {queue, index}`. At most 50 playlist tracks, an artist's top 10 |
+| GET | `/api/spotify/candidates?uri=spotify:track:<id>` | copies of the track found on Qobuz, Tidal, archive.org and YouTube (#832): at most 5 `[{source_id, source_name, uri, title, duration_secs, duration_gap_secs, accepted, chosen}]`, the chosen copy first, then those the matching rules accept (`accepted`), then the others. `duration_gap_secs` = gap with the Spotify duration, `null` when one is unknown. Reads open.spotify.com and runs one search per source (one yt-dlp call for YouTube). 400 with an error naming the cause when nothing could be searched (no search source enabled, YouTube rate limit, yt-dlp missing) |
+| PUT | `/api/spotify/match` | `{uri, chosen}` → `{uri, chosen}`: plays `chosen` (a `src://…` URI of a configured source, or an `http(s)://` URL) for the Spotify track `uri` from now on (#832). Kept on this machine only (library tree `match_overrides`); playback then neither reads open.spotify.com nor searches. 400 if `uri` is not a track, `chosen` is a `spotify:` URI or its source does not exist |
+| DELETE | `/api/spotify/match?uri=spotify:track:<id>` | forgets the chosen copy → `{removed}` (`false` when there was none); the next play searches again (#832) |
 
 ## Import / export & playlists
 

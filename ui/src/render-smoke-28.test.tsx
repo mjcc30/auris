@@ -80,7 +80,7 @@ describe("render smoke (#28 coverage)", () => {
 
   it("TrackTable renders rows and marks the current track", () => {
     const html = renderToStaticMarkup(
-      <TrackTable tracks={[track]} current={"t1"} playTrack={() => {}} playAll={() => {}}
+      <TrackTable tracks={[track]} current={"t1"} playAll={() => {}}
         favs={{ tracks: ["t1"], albums: [], artists: [] }} />,
     );
     expect(html).toContain("Titre");

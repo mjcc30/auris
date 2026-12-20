@@ -6,7 +6,6 @@ mod transport;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock, mpsc};
-use std::thread::JoinHandle;
 use std::time::Duration;
 
 use auris_core::{
@@ -14,20 +13,25 @@ use auris_core::{
     PlayerState, RepeatMode, Track, VolumeCurve, VolumeMode, WsEvent,
 };
 use auris_sources::SourcesManager;
-use ringbuf::traits::{Observer, Producer};
 use tokio::sync::broadcast;
 
 use crate::camilla::{self, OutputChoice};
-use crate::decoder::{Chunk, Decoder, OutputSpec, TrackMeta, open_decoder_with_path};
+use crate::decoder::{OutputSpec, TrackMeta};
 use crate::device_watch::{DeviceChange, DeviceWatch};
 use crate::eq::{EqBandParams, EqConfig};
 use crate::karaoke::KaraokeCfg;
 use crate::lock;
 use crate::mixer::{MixerCmd, MixerHandle, spawn_mixer};
-use crate::output::{AudioOutput, Cons, Prod, make_ring};
+use crate::output::{AudioOutput, Cons};
 use crate::shuffle;
 
+mod failure;
 mod output_device;
+mod prepare;
+mod worker;
+
+pub use worker::WorkerMsg;
+use worker::*;
 
 const RING_CHUNKS: usize = 96;
 const CHUNK_FRAMES: usize = 8192;
@@ -74,566 +78,6 @@ pub enum Command {
     SetExclusive(bool),
     /// The queue saved before a restart is back (#837): publishes it.
     QueueRestored,
-}
-
-enum WorkerCmd {
-    Seek(f64),
-    /// Loudness normalization gain applied to PCM samples (1.0 = neutral).
-    SetGain(f32),
-    /// Automix (#121): holds the decoded chunks until the BPM then the
-    /// tempo_ratio sent by the engine (nothing is pushed to the ring before that).
-    SetAutomix,
-    /// Automix (#121): tempo-stretch applied to the whole stream B (1.0 = none).
-    SetTempoRatio(f64),
-    Stop,
-}
-
-/// Messages from the decode worker to the engine.
-pub enum WorkerMsg {
-    Ready {
-        spec: OutputSpec,
-        meta: Box<TrackMeta>,
-        duration: Option<f64>,
-        cons: Cons,
-    },
-    Seeked(f64),
-    /// Estimated BPM of the track start (on-board analysis, automix #121);
-    /// sent once, ~ANALYSIS_SECS after decoding started.
-    Bpm(Option<f64>),
-    EndOfTrack,
-    Error(String),
-}
-
-struct WorkerHandle {
-    msg_rx: mpsc::Receiver<WorkerMsg>,
-    cmd_tx: mpsc::Sender<WorkerCmd>,
-    join: Option<JoinHandle<()>>,
-}
-
-/// Next track preloaded (crossfade / gapless), waiting for promotion.
-struct PendingNext {
-    worker: WorkerHandle,
-    index: usize,
-    uri: String,
-    /// Automix (#121): `Ready` payload set aside while waiting for B's BPM.
-    ready: Option<Box<PendingReady>>,
-}
-
-/// `WorkerMsg::Ready` payload of a preloaded track, waiting for promotion.
-struct PendingReady {
-    spec: OutputSpec,
-    meta: Box<TrackMeta>,
-    duration: Option<f64>,
-    cons: Cons,
-}
-
-/// Max time `WorkerHandle::stop` waits for the worker to exit before
-/// detaching it (#770): a worker blocked in a long I/O read (network
-/// stream, slow disk) must not freeze the engine thread in `join()`
-/// indefinitely — no command would be processed and no error surfaced.
-const STOP_JOIN_TIMEOUT: Duration = Duration::from_millis(3000);
-
-impl WorkerHandle {
-    fn stop(mut self) {
-        let _ = self.cmd_tx.send(WorkerCmd::Stop);
-        if let Some(j) = self.join.take() {
-            let deadline = std::time::Instant::now() + STOP_JOIN_TIMEOUT;
-            loop {
-                if j.is_finished() {
-                    let _ = j.join();
-                    return;
-                }
-                if std::time::Instant::now() >= deadline {
-                    // Detach: dropping the `JoinHandle` lets the thread run
-                    // to completion. The worker sees `Stop` at its next
-                    // command check (top of the decode loop, `push_blocking`,
-                    // `wait_tempo_ratio`) and exits on its own; the engine
-                    // must not wait for a blocked I/O read (#770).
-                    tracing::warn!(
-                        "worker did not exit within {:?}: detached (blocked I/O?)",
-                        STOP_JOIN_TIMEOUT
-                    );
-                    return;
-                }
-                std::thread::sleep(Duration::from_millis(10));
-            }
-        }
-    }
-}
-
-/// Starts the decode worker for a track. The chunks pushed by the worker
-/// are tagged with the *current* generation (read at each push): a seek
-/// that bumps the generation thus purges the old chunks still in the ring.
-/// Pushes a chunk into the ring, blocking until success; returns false
-/// if a Stop (or the disconnection) arrives while waiting. A non-Stop command
-/// received while blocked is NOT swallowed (#561): it is handed back via
-/// `carried` and the in-flight chunk is dropped (it predates a seek).
-fn push_blocking(
-    prod: &mut Prod,
-    mut chunk: Chunk,
-    cmd_rx: &mpsc::Receiver<WorkerCmd>,
-    carried: &mut Option<WorkerCmd>,
-) -> bool {
-    loop {
-        match prod.try_push(chunk) {
-            Ok(()) => return true,
-            Err(c) => {
-                chunk = c;
-                match cmd_rx.try_recv() {
-                    Ok(WorkerCmd::Stop) | Err(mpsc::TryRecvError::Disconnected) => return false,
-                    Ok(other) => {
-                        *carried = Some(other);
-                        return true;
-                    }
-                    Err(mpsc::TryRecvError::Empty) => {}
-                }
-                std::thread::sleep(Duration::from_millis(2));
-            }
-        }
-    }
-}
-
-/// Applies a command that arrived while the ring was full (#561) — a seek
-/// right after play must reach the decoder, not be dropped. Returns false on Stop.
-fn apply_carried_cmd(
-    cmd: WorkerCmd,
-    decoder: &mut dyn Decoder,
-    msg_tx: &mpsc::Sender<WorkerMsg>,
-    gain: &mut f32,
-    automix: &mut bool,
-) -> bool {
-    match cmd {
-        WorkerCmd::Stop => false,
-        WorkerCmd::Seek(s) => {
-            if let Err(e) = decoder.seek(s) {
-                let _ = msg_tx.send(WorkerMsg::Error(format!("seek: {e}")));
-            }
-            let _ = msg_tx.send(WorkerMsg::Seeked(s));
-            true
-        }
-        WorkerCmd::SetGain(g) => {
-            *gain = g;
-            true
-        }
-        WorkerCmd::SetAutomix => {
-            *automix = true;
-            true
-        }
-        WorkerCmd::SetTempoRatio(_) => true,
-    }
-}
-
-/// Waits for the engine's tempo_ratio after sending the BPM (automix, #121).
-/// Ok(Some(r)) = ratio received, Ok(None) = timeout, Err = Stop/disconnect.
-fn wait_tempo_ratio(cmd_rx: &mpsc::Receiver<WorkerCmd>, wait: Duration) -> Result<Option<f64>, ()> {
-    let deadline = std::time::Instant::now() + wait;
-    loop {
-        let now = std::time::Instant::now();
-        if now >= deadline {
-            return Ok(None);
-        }
-        match cmd_rx.recv_timeout(deadline - now) {
-            Ok(WorkerCmd::SetTempoRatio(r)) => return Ok(Some(r)),
-            Ok(WorkerCmd::Stop) => return Err(()),
-            Ok(_) => {}
-            Err(mpsc::RecvTimeoutError::Timeout) => return Ok(None),
-            Err(mpsc::RecvTimeoutError::Disconnected) => return Err(()),
-        }
-    }
-}
-
-/// Flushes the held chunks into the ring, through the stretcher if active.
-fn flush_hold(
-    hold: &mut Vec<Chunk>,
-    stretch: &mut Option<crate::automix::WsolaStream>,
-    prod: &mut Prod,
-    cmd_rx: &mpsc::Receiver<WorkerCmd>,
-    generation: &Arc<AtomicU64>,
-    carried: &mut Option<WorkerCmd>,
-    ready: &mut ReadyGate,
-) -> bool {
-    for chunk in hold.drain(..) {
-        let chunk = match (stretch.as_mut(), chunk.data) {
-            (Some(st), crate::decoder::ChunkData::F32(v)) => {
-                st.push(&v);
-                let out = st.pull(v.len());
-                if out.is_empty() {
-                    continue;
-                }
-                Chunk {
-                    generation: generation.load(Ordering::SeqCst),
-                    data: crate::decoder::ChunkData::F32(out),
-                }
-            }
-            (_, data) => Chunk {
-                generation: generation.load(Ordering::SeqCst),
-                data,
-            },
-        };
-        if !ready.before_push(prod) || !push_blocking(prod, chunk, cmd_rx, carried) {
-            return false;
-        }
-    }
-    true
-}
-
-fn preroll_satisfied(pushed_frames: usize, required_frames: usize, track_finished: bool) -> bool {
-    pushed_frames >= required_frames || track_finished
-}
-
-/// Frames to buffer before announcing `Ready` (#578): 2 s for a played (not
-/// prefetched) Archive stream. No cap needed: `ReadyGate::before_push` releases
-/// `Ready` as soon as the ring is full.
-fn preroll_frames(prefetch: bool, archive_preroll: bool, rate: u32) -> usize {
-    if prefetch || !archive_preroll {
-        return 0;
-    }
-    rate as usize * 2
-}
-
-/// Holds the `WorkerMsg::Ready` payload until the pre-roll is buffered (#578).
-struct ReadyGate {
-    msg_tx: mpsc::Sender<WorkerMsg>,
-    spec: OutputSpec,
-    duration: Option<f64>,
-    preroll_frames: usize,
-    pending: Option<(Box<TrackMeta>, Cons)>,
-}
-
-impl ReadyGate {
-    /// Sends `Ready` at most once, as soon as `pushed_frames` covers the
-    /// pre-roll or `force` is set (track fully decoded, ring full). Returns
-    /// false when the engine dropped the receiver: the worker must stop.
-    fn poll(&mut self, pushed_frames: usize, force: bool) -> bool {
-        if !preroll_satisfied(pushed_frames, self.preroll_frames, force) {
-            return true;
-        }
-        let Some((meta, cons)) = self.pending.take() else {
-            return true;
-        };
-        self.msg_tx
-            .send(WorkerMsg::Ready {
-                spec: self.spec,
-                meta,
-                duration: self.duration,
-                cons,
-            })
-            .is_ok()
-    }
-
-    /// Must run before every push into the ring. Chunks are decoder packets
-    /// (1152 frames in MP3, 128..1024 in Vorbis), so the ring can fill before
-    /// the pre-roll: a full ring is the longest pre-roll possible, and holding
-    /// the consumer back would block the push forever.
-    fn before_push(&mut self, prod: &Prod) -> bool {
-        self.poll(0, prod.is_full())
-    }
-}
-
-fn spawn_worker(
-    sources: Arc<SourcesManager>,
-    uri: String,
-    generation: Arc<AtomicU64>,
-    prefetch: bool,
-    dsd_pcm: bool,
-) -> (
-    mpsc::Receiver<WorkerMsg>,
-    mpsc::Sender<WorkerCmd>,
-    JoinHandle<()>,
-) {
-    let (msg_tx, msg_rx) = mpsc::channel();
-    let (cmd_tx, cmd_rx) = mpsc::channel();
-    let handle = std::thread::spawn(move || {
-        let rt = match tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-        {
-            Ok(r) => r,
-            Err(e) => {
-                let _ = msg_tx.send(WorkerMsg::Error(format!("runtime: {e}")));
-                return;
-            }
-        };
-        let reader = match rt.block_on(async {
-            if prefetch {
-                sources.open_uri_prefetch(&uri).await
-            } else {
-                sources.open_uri(&uri).await
-            }
-        }) {
-            Ok(r) => r,
-            Err(e) => {
-                let _ = msg_tx.send(WorkerMsg::Error(format!("ouverture {uri}: {e}")));
-                return;
-            }
-        };
-        let ext = uri
-            .rsplit('.')
-            .next()
-            .unwrap_or("")
-            .split(['?', '#'])
-            .next()
-            .unwrap_or("")
-            .to_string();
-        // Local path if the source is a local/USB mount: the ffmpeg fallback
-        // then seeks natively in the container instead of re-decoding (#54).
-        let local_path = sources.local_path_for_uri(&uri);
-        let mut decoder: Box<dyn Decoder> =
-            match open_decoder_with_path(reader, &ext, TrackMeta::default(), local_path) {
-                Ok(d) => d,
-                Err(e) => {
-                    let _ = msg_tx.send(WorkerMsg::Error(format!("decode {uri}: {e}")));
-                    return;
-                }
-            };
-        if dsd_pcm && decoder.spec().is_dsd_dop {
-            decoder = Box::new(crate::dsd_pcm::DsdPcmDecoder::new(decoder));
-        }
-        let spec = decoder.spec();
-        let (mut prod, cons): (Prod, Cons) = make_ring(RING_CHUNKS);
-        let mut ready = ReadyGate {
-            msg_tx: msg_tx.clone(),
-            spec,
-            duration: decoder.duration_secs(),
-            preroll_frames: preroll_frames(prefetch, sources.should_preroll(&uri), spec.rate),
-            pending: Some((Box::new(decoder.meta().clone()), cons)),
-        };
-        if !ready.poll(0, false) {
-            return;
-        }
-        let mut pushed_frames = 0usize;
-        let mut gain: f32 = 1.0;
-        // Automix (#121): on-board BPM detection + tempo-stretch of the stream.
-        let mut automix = false;
-        let mut bpm_buf: Vec<f32> = Vec::new();
-        let bpm_target = (spec.rate as f64 * crate::automix::ANALYSIS_SECS) as usize;
-        let mut bpm_sent = false;
-        let mut hold: Vec<Chunk> = Vec::new();
-        let mut stretch: Option<crate::automix::WsolaStream> = None;
-        loop {
-            match cmd_rx.try_recv() {
-                Ok(WorkerCmd::Seek(s)) => {
-                    if let Err(e) = decoder.seek(s) {
-                        let _ = msg_tx.send(WorkerMsg::Error(format!("seek: {e}")));
-                    }
-                    let _ = msg_tx.send(WorkerMsg::Seeked(s));
-                }
-                Ok(WorkerCmd::SetGain(g)) => gain = g,
-                Ok(WorkerCmd::SetAutomix) => automix = true,
-                Ok(WorkerCmd::SetTempoRatio(_)) => {} // consumed in wait_tempo_ratio
-                Ok(WorkerCmd::Stop) | Err(mpsc::TryRecvError::Disconnected) => break,
-                Err(mpsc::TryRecvError::Empty) => {}
-            }
-            match decoder.next_chunk(CHUNK_FRAMES) {
-                Ok(Some(mut data)) => {
-                    // mono accumulation for BPM estimation (single send)
-                    if !bpm_sent {
-                        if let crate::decoder::ChunkData::F32(v) = &data {
-                            let ch = spec.channels.max(1) as usize;
-                            for f in v.chunks(ch) {
-                                bpm_buf.push(f.iter().sum::<f32>() / ch as f32);
-                            }
-                        }
-                        if bpm_buf.len() >= bpm_target {
-                            let bpm = crate::automix::estimate_bpm(&bpm_buf, spec.rate);
-                            let _ = msg_tx.send(WorkerMsg::Bpm(bpm));
-                            bpm_sent = true;
-                            if automix {
-                                // We block the ring until the engine has
-                                // sent back the tempo_ratio: all of B will be stretched.
-                                match wait_tempo_ratio(&cmd_rx, Duration::from_secs(5)) {
-                                    Ok(Some(r)) => {
-                                        if (r - 1.0).abs() > 1e-9 {
-                                            stretch = Some(crate::automix::WsolaStream::new(r));
-                                        }
-                                    }
-                                    Ok(None) => {}
-                                    Err(()) => return,
-                                }
-                                let mut carried = None;
-                                if !flush_hold(
-                                    &mut hold,
-                                    &mut stretch,
-                                    &mut prod,
-                                    &cmd_rx,
-                                    &generation,
-                                    &mut carried,
-                                    &mut ready,
-                                ) {
-                                    return;
-                                }
-                                if let Some(c) = carried
-                                    && !apply_carried_cmd(
-                                        c,
-                                        decoder.as_mut(),
-                                        &msg_tx,
-                                        &mut gain,
-                                        &mut automix,
-                                    )
-                                {
-                                    return;
-                                }
-                            }
-                        }
-                    }
-                    pushed_frames += data.frames(spec.channels as usize);
-                    if gain != 1.0
-                        && let crate::decoder::ChunkData::F32(v) = &mut data
-                    {
-                        for s in v.iter_mut() {
-                            *s *= gain;
-                        }
-                    }
-                    if automix && !bpm_sent {
-                        // hold: nothing is pushed before the BPM + tempo_ratio
-                        hold.push(Chunk {
-                            generation: generation.load(Ordering::SeqCst),
-                            data,
-                        });
-                        continue;
-                    }
-                    let chunk = match (stretch.as_mut(), data) {
-                        (Some(st), crate::decoder::ChunkData::F32(v)) => {
-                            st.push(&v);
-                            let out = st.pull(v.len());
-                            if out.is_empty() {
-                                continue;
-                            }
-                            Chunk {
-                                generation: generation.load(Ordering::SeqCst),
-                                data: crate::decoder::ChunkData::F32(out),
-                            }
-                        }
-                        (_, data) => Chunk {
-                            generation: generation.load(Ordering::SeqCst),
-                            data,
-                        },
-                    };
-                    let mut carried = None;
-                    if !ready.before_push(&prod)
-                        || !push_blocking(&mut prod, chunk, &cmd_rx, &mut carried)
-                    {
-                        return;
-                    }
-                    if !ready.poll(pushed_frames, false) {
-                        return;
-                    }
-                    if let Some(c) = carried
-                        && !apply_carried_cmd(c, decoder.as_mut(), &msg_tx, &mut gain, &mut automix)
-                    {
-                        return;
-                    }
-                }
-                Ok(None) => {
-                    // track shorter than the analysis window: we still send
-                    // the BPM (None if insufficient) to unblock
-                    // the waiting engine (automix #121)
-                    if !bpm_sent {
-                        let bpm = crate::automix::estimate_bpm(&bpm_buf, spec.rate);
-                        let _ = msg_tx.send(WorkerMsg::Bpm(bpm));
-                        if automix {
-                            match wait_tempo_ratio(&cmd_rx, Duration::from_secs(2)) {
-                                Ok(Some(r)) => {
-                                    if (r - 1.0).abs() > 1e-9 {
-                                        stretch = Some(crate::automix::WsolaStream::new(r));
-                                    }
-                                }
-                                Ok(None) => {}
-                                Err(()) => return,
-                            }
-                            let mut carried = None;
-                            if !flush_hold(
-                                &mut hold,
-                                &mut stretch,
-                                &mut prod,
-                                &cmd_rx,
-                                &generation,
-                                &mut carried,
-                                &mut ready,
-                            ) {
-                                return;
-                            }
-                            if let Some(c) = carried
-                                && !apply_carried_cmd(
-                                    c,
-                                    decoder.as_mut(),
-                                    &msg_tx,
-                                    &mut gain,
-                                    &mut automix,
-                                )
-                            {
-                                return;
-                            }
-                        }
-                    }
-                    // drains the stretcher (silence pad) to flush the OLA queue
-                    if let Some(st) = stretch.as_mut() {
-                        st.push(&vec![0.0f32; 4096]);
-                        loop {
-                            let out = st.pull(CHUNK_FRAMES * 4);
-                            if out.is_empty() {
-                                break;
-                            }
-                            let mut carried = None;
-                            if !ready.before_push(&prod)
-                                || !push_blocking(
-                                    &mut prod,
-                                    Chunk {
-                                        generation: generation.load(Ordering::SeqCst),
-                                        data: crate::decoder::ChunkData::F32(out),
-                                    },
-                                    &cmd_rx,
-                                    &mut carried,
-                                )
-                            {
-                                return;
-                            }
-                            if let Some(c) = carried
-                                && !apply_carried_cmd(
-                                    c,
-                                    decoder.as_mut(),
-                                    &msg_tx,
-                                    &mut gain,
-                                    &mut automix,
-                                )
-                            {
-                                return;
-                            }
-                        }
-                    }
-                    if !ready.poll(pushed_frames, true) {
-                        return;
-                    }
-                    // End of decode: we wait for the audio callback to have emptied
-                    // the ring before signaling EndOfTrack, otherwise the engine
-                    // would stop playback while sound is still buffered.
-                    loop {
-                        match cmd_rx.try_recv() {
-                            Ok(WorkerCmd::Stop) | Err(mpsc::TryRecvError::Disconnected) => return,
-                            Ok(_) => {}
-                            Err(mpsc::TryRecvError::Empty) => {}
-                        }
-                        if prod.is_empty() {
-                            break;
-                        }
-                        std::thread::sleep(Duration::from_millis(10));
-                    }
-                    tracing::debug!(
-                        "worker: EOF decode apres {pushed_frames} trames; occupied={} empty={}",
-                        prod.occupied_len(),
-                        prod.is_empty()
-                    );
-                    let _ = msg_tx.send(WorkerMsg::EndOfTrack);
-                    break;
-                }
-                Err(e) => {
-                    let _ = msg_tx.send(WorkerMsg::Error(e.to_string()));
-                    break;
-                }
-            }
-        }
-    });
-    (msg_rx, cmd_tx, handle)
 }
 
 /// Callback uri -> loudness normalization gain (None = no gain).
@@ -701,6 +145,16 @@ struct Engine {
     /// the preload is retried after resume. Cleared when the current track
     /// changes.
     preload_dropped_uri: Option<String>,
+    /// The current track reached `Ready` (it opened and decodes).
+    opened: bool,
+    /// Automatic skip over a failed track, due at that instant (#832).
+    pending_skip: Option<std::time::Instant>,
+    /// Background preparation of the next track's URI (#832).
+    prepare_next: Option<prepare::PrepareHandle>,
+    /// URI of the next track already prepared (or being prepared) for the
+    /// current track: `maybe_prepare_next` does not recompute the next
+    /// index every tick (#832).
+    prepare_done_uri: Option<String>,
     /// Preloading of the next track (gapless).
     gapless: Arc<AtomicBool>,
     /// Loudness gain lookup per uri (R128 normalization, #37).
@@ -772,6 +226,9 @@ impl Engine {
         self.pending_uri = Some(uri.clone());
         self.pending_eot = false;
         self.preload_dropped_uri = None;
+        self.opened = false;
+        self.pending_skip = None;
+        self.clear_prepare();
         {
             let mut st = lock::write(&self.state);
             st.is_live = false;
@@ -814,6 +271,8 @@ impl Engine {
     fn stop_playback(&mut self) {
         self.pending_eot = false;
         self.preload_dropped_uri = None;
+        self.pending_skip = None;
+        self.clear_prepare();
         if let Some(p) = self.pending_next.take() {
             p.worker.stop();
         }
@@ -849,17 +308,7 @@ impl Engine {
     /// of leaving the UI frozen on "playing" at 0:00. Network sources now
     /// have a timeout (see auris-sources): the error then propagates.
     fn check_playback_stall(&mut self) {
-        let (status, is_live) = {
-            let st = lock::read(&self.state);
-            (st.status, st.is_live)
-        };
-        let frames = self.frames_out.load(Ordering::SeqCst);
-        if self.stall.poll_at(
-            status == PlayStatus::Playing,
-            is_live,
-            frames,
-            std::time::Instant::now(),
-        ) {
+        if self.stall_suspected(std::time::Instant::now()) {
             tracing::warn!(
                 "lecture bloquée: aucun échantillon depuis 15 s (source ou décodeur bloqué)"
             );
@@ -1398,6 +847,7 @@ impl Engine {
                 let uri = self.pending_uri.clone().unwrap_or_default();
                 // decode started fine: forget previous open/decode failures (#550)
                 self.error_streak.clear();
+                self.opened = true;
                 // If the track comes from the queue (play_queue / playTrack), we
                 // keep its real Track (library id) instead of
                 // resynthesizing one with a random id — otherwise "Share" on the
@@ -1630,28 +1080,7 @@ impl Engine {
                 // before transitioning, otherwise we would cut the end of the track.
                 self.pending_eot = true;
             }
-            WorkerMsg::Error(e) => {
-                tracing::error!("worker: {e}");
-                self.publish_msg("error", &e);
-                // Skip to the next track, but never retry a URI that already
-                // failed in this streak: with repeat on, next_index() can
-                // return the same (dead) index forever and the UI would stay
-                // stuck on "playing" at 0:00 (#550).
-                let failed = self.pending_uri.clone().unwrap_or_default();
-                if !failed.is_empty() && self.error_streak.contains(&failed) {
-                    self.error_streak.clear();
-                    self.stop_playback();
-                    return;
-                }
-                if !failed.is_empty() {
-                    self.error_streak.push(failed);
-                }
-                if let Some(i) = self.next_index() {
-                    self.play_queue_index(i);
-                } else {
-                    self.stop_playback();
-                }
-            }
+            WorkerMsg::Error(e) => self.on_track_error(&e, std::time::Instant::now()),
         }
     }
 
@@ -1928,6 +1357,14 @@ impl Engine {
         xf_ms: u64,
     ) {
         self.preload_dropped_uri = None;
+        // #832: B becomes the current track WITHOUT start_track, so the
+        // prepare state must be re-armed here — otherwise prepare_done_uri
+        // still holds B's URI and maybe_prepare_next returns early during
+        // the whole playback of B: the next track is never prepared
+        // (extractions back at preload time). Also covers finalize_pending,
+        // which delegates here.
+        self.clear_prepare();
+        self.opened = true; // B reached Ready before its promotion
         {
             // starts the crossfade. NO generation bump here: the content
             // already buffered in the output ring (end of A) stays valid.
@@ -2040,8 +1477,10 @@ impl Engine {
             }
             self.maybe_recover_exclusive();
             self.watch_home_device();
+            self.maybe_skip(std::time::Instant::now());
             self.check_playback_stall();
             self.maybe_preload();
+            self.maybe_prepare_next();
         }
     }
 }
@@ -2183,6 +1622,10 @@ impl PlayerEngine {
             bpm: bpm.clone(),
             error_streak: Vec::new(),
             preload_dropped_uri: None,
+            opened: false,
+            pending_skip: None,
+            prepare_next: None,
+            prepare_done_uri: None,
             gapless,
             loudness_lookup: loudness_lookup.clone(),
             camilla: CamillaSettings::default(),

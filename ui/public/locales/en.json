@@ -789,5 +789,16 @@
   "Démarrer librespot (Spotify Connect)": "Start librespot (Spotify Connect)",
   "En ligne": "Online",
   "Ouvrir Sources": "Open Sources",
-  "Spotify Connect se configure désormais dans Sources, comme Qobuz, Tidal ou YouTube (#737).": "Spotify Connect is now configured in Sources, like Qobuz, Tidal or YouTube (#737)."
+  "Spotify Connect se configure désormais dans Sources, comme Qobuz, Tidal ou YouTube (#737).": "Spotify Connect is now configured in Sources, like Qobuz, Tidal or YouTube (#737).",
+  "Arrêter la lecture": "Stop playback",
+  "Passer au suivant": "Skip to the next track",
+  "Titre introuvable": "Unresolvable track",
+  "Quand une piste de la file ne peut pas être lue (copie introuvable) : arrêter la lecture ou passer au suivant, avec un délai croissant anti-rafale": "When a queued track cannot be played (no copy found): stop playback or skip to the next one, with an ever-growing anti-burst delay",
+  "Choisir une autre vidéo": "Choose another video",
+  "Recherche de copies…": "Searching for copies…",
+  "Aucune copie trouvée sur vos sources": "No copy found on your sources",
+  "Copie « {title} » mémorisée pour ce titre": "Copy “{title}” remembered for this track",
+  "choisie": "chosen",
+  "Oublier ce choix": "Forget this choice",
+  "Choix oublié pour ce titre": "Choice forgotten for this track"
 }
