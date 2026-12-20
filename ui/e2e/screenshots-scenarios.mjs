@@ -439,5 +439,40 @@ export function createScenarios({ post, BASE, openHome }) {
     await page.locator(".ctx-menu .ctx-item", { hasText: "YouTube" }).first().waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
     await page.waitForTimeout(500);
   },
+  // #833 — piste Spotify hors bibliothèque : le panneau Infos affiche la source
+  // de la copie jouée (« Spotify → Internet Archive (copie trouvée) ») et la
+  // barre de lecture porte le badge de la copie, au lieu d'une source invisible.
+  // Avant #833 : ni badge ni ligne de copie résolue — les attentes sont
+  // tolérantes, la capture « avant » montre l'ancien état.
+  833: async (page) => {
+    await post("/api/__test/reset");
+    await post("/api/__test/mock-sources", {
+      sources: [
+        { id: "mock-local", name: "Ma musique (PC)", enabled: true, kind: "local" },
+        { id: "mock-archive", name: "Internet Archive", enabled: true, kind: "archive" },
+        { id: "mock-deezer", name: "Deezer · extraits 30 s", enabled: true, kind: "deezer" },
+      ],
+      health: {},
+    });
+    // jouer une piste Spotify (hors bibliothèque) résolue vers une copie archive.org
+    await post("/api/player/play", {
+      queue: [{
+        id: "sp833", title: "Never Gonna Give You Up", artist: "Rick Astley", album: "",
+        album_artist: "Rick Astley", duration_secs: 213, track_number: null, disc_number: null,
+        year: 1987, genre: null, uri: "spotify:track:4cOdK2wGLETKBW3PvgPWqT", source_id: "spotify",
+        format: null, size_bytes: null, has_cover: false,
+        external_url: "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT",
+      }],
+      index: 0,
+    });
+    await page.goto(BASE + "/", { waitUntil: "networkidle" });
+    // badge de la copie résolue dans la barre de lecture (absent avant #833)
+    await page.locator("footer.player .src-badge").first().waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
+    // panneau Infos : bloc « Source » avec la copie résolue
+    await page.locator("footer.player .cover").click();
+    await page.locator(".np-tab", { hasText: "Infos" }).click();
+    await page.locator(".np-panel .np-h", { hasText: "Source" }).first().waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
+    await page.waitForTimeout(500);
+  },
   };
 }
