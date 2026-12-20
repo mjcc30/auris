@@ -1,3 +1,7 @@
+use std::sync::Arc;
+
+use auris_core::{MatchOverrides, SourceKind};
+
 use super::rules::tests::{RICK, copy, want};
 use super::*;
 
@@ -10,7 +14,7 @@ async fn live_archive_finds_a_track() {
     s.kind = SourceKind::Archive;
     let m = SourcesManager::new(vec![s]).unwrap();
     let w = want("All I Want", &["Joni Mitchell"], 0);
-    let uri = find(&m, &w).await;
+    let uri = search::find(&m, &w).await.ok();
     assert!(
         uri.is_some_and(|u| u.starts_with("src://ar/file/")),
         "{w:?}"
@@ -31,35 +35,46 @@ async fn live_youtube_finds_a_spotify_track() {
         .await
         .unwrap()
         .unwrap();
-    let uri = find(&m, &e.tracks[0]).await;
+    let uri = search::find(&m, &e.tracks[0]).await.ok();
     assert!(uri.is_some_and(|u| u.starts_with("src://yt/video/")));
 }
 
-#[test]
-fn pick_skips_folders_and_other_files() {
-    let w = want(RICK, &["Rick Astley"], 0);
-    let entry = |name: &str, is_audio, is_dir| BrowseEntry {
-        name: name.into(),
-        uri: format!("src://q/{name}/{is_dir}"),
-        is_dir,
-        size: None,
-        format: None,
-        is_audio,
-        meta: None,
-    };
-    let name = format!("Rick Astley - {RICK}");
-    let found = pick(
-        &w,
-        "q",
-        vec![
-            entry(&name, false, true),
-            entry(&name, false, false),
-            entry("Rick Astley - Together Forever", true, false),
-            entry(&name, true, false),
-        ],
+/// Live proof (#832): the first resolution searches the sources, the copy
+/// the user chose is then served from the local memory without any search,
+/// and forgetting it makes the search happen again. Run with:
+/// `cargo test -p auris-sources --lib live_chosen_copy -- --include-ignored`
+#[tokio::test]
+#[ignore = "network: open.spotify.com and archive.org"]
+async fn live_chosen_copy_is_served_from_memory_without_searching_832() {
+    // Rick Astley, "Never Gonna Give You Up": a copy is on archive.org.
+    let uri = "spotify:track:13OKTzz014LoWpLLsP8AH5";
+    let mut s = auris_core::Source::new_local("ar", "/tmp");
+    s.id = "ar".into();
+    s.kind = SourceKind::Archive;
+    let (m, _store) = manager_with_store(vec![s]);
+
+    // 1. first resolution: a real search (open.spotify.com + archive.org)
+    let found = playable_uri(&m, uri).await.unwrap();
+    assert!(found.starts_with("src://ar/file/"), "{found}");
+
+    // 2. the user keeps that copy
+    remember_choice(&m, uri, &found).unwrap();
+
+    // 3. with the only search source disabled, a search could not succeed:
+    //    the local memory is what answers now, with no search at all.
+    let mut off = m.get("ar").unwrap();
+    off.enabled = false;
+    m.update(off).unwrap();
+    let again = playable_uri(&m, uri).await.unwrap();
+    assert_eq!(again, found, "the chosen copy must come from the memory");
+
+    // 4. forgetting the choice makes the (now impossible) search happen again
+    assert!(forget_choice(&m, uri).unwrap());
+    let err = playable_uri(&m, uri).await.unwrap_err();
+    assert!(
+        err.to_string().contains("aucune source de recherche"),
+        "{err}"
     );
-    assert_eq!(found, Some(format!("src://q/{name}/false")));
-    assert_eq!(pick(&w, "q", vec![entry(&name, true, true)]), None);
 }
 
 #[test]
@@ -146,4 +161,110 @@ async fn playable_uri_is_cached_and_dropped_when_it_fails() {
         playable_uri(&m, album).await,
         Err(AurisError::InvalidUri(_))
     ));
+}
+
+/// In-memory stand-in for the library's `match_overrides` tree.
+#[derive(Default)]
+struct MemStore(std::sync::Mutex<std::collections::HashMap<String, String>>);
+
+impl MatchOverrides for MemStore {
+    fn get(&self, key: &str) -> Option<String> {
+        self.0.lock().unwrap().get(key).cloned()
+    }
+    fn set(&self, key: &str, chosen: &str) -> Result<()> {
+        self.0.lock().unwrap().insert(key.into(), chosen.into());
+        Ok(())
+    }
+    fn remove(&self, key: &str) -> Result<bool> {
+        Ok(self.0.lock().unwrap().remove(key).is_some())
+    }
+}
+
+const ID: &str = "4cOdK2wGLETKBW3PvgPWqT";
+
+fn manager_with_store(
+    sources: Vec<auris_core::Source>,
+) -> (SourcesManager, Arc<dyn MatchOverrides>) {
+    let m = SourcesManager::new(sources).unwrap();
+    let store: Arc<dyn MatchOverrides> = Arc::new(MemStore::default());
+    m.set_match_overrides(&store);
+    (m, store)
+}
+
+fn local(id: &str) -> auris_core::Source {
+    let mut s = auris_core::Source::new_local(id, "/tmp");
+    s.id = id.into();
+    s
+}
+
+#[tokio::test]
+async fn playable_uri_plays_the_chosen_copy_without_searching_832() {
+    // no source and no network: only the memory can answer
+    let (m, store) = manager_with_store(vec![]);
+    store
+        .set(&format!("spotify:track:{ID}"), "src://yt/video/chosen")
+        .unwrap();
+    // the search result of an earlier play does not win over the choice
+    m.spotify_cache.lock().unwrap().insert(
+        format!("spotify:track:{ID}"),
+        "src://yt/video/searched".into(),
+    );
+    for uri in [
+        format!("spotify:track:{ID}"),
+        format!("https://open.spotify.com/track/{ID}?si=x"),
+    ] {
+        assert_eq!(
+            playable_uri(&m, &uri).await.unwrap(),
+            "src://yt/video/chosen",
+            "{uri}"
+        );
+    }
+}
+
+#[test]
+fn remember_checks_the_track_and_the_copy_832() {
+    let (m, store) = manager_with_store(vec![local("yt")]);
+    let key = format!("spotify:track:{ID}");
+    assert!(matches!(
+        remember_choice(&m, &format!("spotify:album:{ID}"), "src://yt/video/a"),
+        Err(AurisError::InvalidUri(_))
+    ));
+    assert!(
+        remember_choice(&m, &key, &key).is_err(),
+        "a choice never points to another Spotify track"
+    );
+    assert!(matches!(
+        remember_choice(&m, &key, "src://gone/video/a"),
+        Err(AurisError::SourceNotFound(_))
+    ));
+    assert_eq!(store.get(&key), None, "nothing kept on a refusal");
+
+    m.spotify_cache
+        .lock()
+        .unwrap()
+        .insert(key.clone(), "src://yt/video/searched".into());
+    remember_choice(
+        &m,
+        &format!("https://open.spotify.com/track/{ID}"),
+        " src://yt/video/a ",
+    )
+    .unwrap();
+    assert_eq!(store.get(&key).as_deref(), Some("src://yt/video/a"));
+    assert!(
+        m.spotify_cache.lock().unwrap().is_empty(),
+        "the old search result is dropped"
+    );
+    remember_choice(&m, &key, "https://example.com/a.flac").unwrap();
+
+    assert!(forget_choice(&m, &key).unwrap());
+    assert!(!forget_choice(&m, &key).unwrap());
+    assert_eq!(store.get(&key), None);
+}
+
+#[test]
+fn remember_needs_the_library_store_832() {
+    let m = SourcesManager::new(vec![local("yt")]).unwrap();
+    let key = format!("spotify:track:{ID}");
+    assert!(remember_choice(&m, &key, "src://yt/video/a").is_err());
+    assert!(forget_choice(&m, &key).is_err());
 }

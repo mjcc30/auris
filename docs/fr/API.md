@@ -76,6 +76,9 @@ ne sont pas concernés (#589).
 | GET | `/api/usb/devices` | disques amovibles détectés par l'OS (`[{label, path}]`) |
 | GET | `/api/upnp/discover` | serveurs UPnP du LAN |
 | POST | `/api/spotify/resolve` | `{url}` (lien `open.spotify.com/…` ou `spotify:…` : piste, album, playlist, artiste) → `{kind, name, tracks}`, lu sur la page publique sans compte (#582). Une piste présente dans la bibliothèque garde son URI ; les autres reçoivent `spotify:track:<id>`, cherchée sur Qobuz, Tidal puis YouTube au moment de la lecture. Les jouer avec `POST /api/player/play {queue, index}`. 50 pistes au plus pour une playlist, le top 10 d'un artiste |
+| GET | `/api/spotify/candidates?uri=spotify:track:<id>` | copies du titre trouvées sur Qobuz, Tidal, archive.org et YouTube (#832) : 5 au plus `[{source_id, source_name, uri, title, duration_secs, duration_gap_secs, accepted, chosen}]`, la copie choisie d'abord, puis celles que les règles de correspondance acceptent (`accepted`), puis les autres. `duration_gap_secs` = écart avec la durée Spotify, `null` si l'une est inconnue. Lit open.spotify.com et lance une recherche par source (un appel yt-dlp pour YouTube). 400 avec un message qui nomme la cause quand rien n'a pu être cherché (aucune source de recherche activée, limite de YouTube, yt-dlp absent) |
+| PUT | `/api/spotify/match` | `{uri, chosen}` → `{uri, chosen}` : joue désormais `chosen` (URI `src://…` d'une source configurée, ou URL `http(s)://`) pour le titre Spotify `uri` (#832). Gardé sur cette machine seulement (arbre `match_overrides` de la bibliothèque) ; la lecture ne lit plus open.spotify.com et ne cherche plus. 400 si `uri` n'est pas un titre, si `chosen` est une URI `spotify:` ou si sa source n'existe pas |
+| DELETE | `/api/spotify/match?uri=spotify:track:<id>` | oublie la copie choisie → `{removed}` (`false` s'il n'y en avait pas) ; la lecture suivante cherche à nouveau (#832) |
 
 ## Import / export & playlists
 

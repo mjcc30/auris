@@ -4,16 +4,21 @@
 //! not be another version (live, remix…) unless the Spotify title says so.
 //! A track missing from the library is queued as `spotify:track:<id>` and
 //! looked up on the sources only when the player opens it (#582 step 3).
+//! The copy a user picks among the candidates is kept on this machine and
+//! played from then on, without searching again (#832).
 
 mod rules;
+mod search;
 #[cfg(test)]
 mod tests;
 
-use auris_core::{AurisError, BrowseEntry, Result, SourceKind, Track};
+use std::sync::{Arc, Weak};
 
-use crate::SourcesManager;
+use auris_core::{AurisError, MatchCandidate, MatchOverrides, Result, Track};
+
 use crate::spotify_link::{LinkKind, SpotifyEntity, SpotifyTrack, fetch, parse_link};
-use rules::{accepts, archive_query, rank, search_query};
+use crate::{SeekRead, SourcesManager, UriRef, resolve_uri};
+use rules::{accepts, search_query};
 
 /// Queue tracks of a Spotify link: the library copy when `library` (a search
 /// of the library by text) has one, else a `spotify:track:<id>` track named
@@ -51,85 +56,125 @@ fn spotify_track(t: &SpotifyTrack) -> Track {
     q
 }
 
-/// Playable URI behind a `spotify:track:<id>` URI: read on open.spotify.com,
-/// then found with [`find`]. Remembered for the life of the process.
-// shortcut: the cache only grows (about 100 bytes a track); bound it if a
-// process ever plays tens of thousands of different Spotify tracks.
-pub(crate) async fn playable_uri(manager: &SourcesManager, uri: &str) -> Result<String> {
-    if let Some(hit) = manager.spotify_cache.lock().unwrap().get(uri) {
-        return Ok(hit.clone());
-    }
-    let link = parse_link(uri)
+/// `spotify:track:<id>` of a Spotify track URI or link: the key of the caches.
+fn track_key(uri: &str) -> Result<String> {
+    parse_link(uri)
         .filter(|l| l.kind == LinkKind::Track)
-        .ok_or_else(|| AurisError::InvalidUri(uri.to_string()))?;
+        .map(|l| format!("spotify:track:{}", l.id))
+        .ok_or_else(|| AurisError::InvalidUri(uri.to_string()))
+}
+
+fn overrides(manager: &SourcesManager) -> Option<Arc<dyn MatchOverrides>> {
+    manager
+        .match_overrides
+        .read()
+        .unwrap()
+        .as_ref()
+        .and_then(Weak::upgrade)
+}
+
+fn store(manager: &SourcesManager) -> Result<Arc<dyn MatchOverrides>> {
+    overrides(manager).ok_or_else(|| {
+        AurisError::other("mémoire des correspondances indisponible (bibliothèque non ouverte)")
+    })
+}
+
+/// The Spotify track behind `key`, read on open.spotify.com.
+async fn spotify_track_info(key: &str) -> Result<SpotifyTrack> {
+    let link = parse_link(key).ok_or_else(|| AurisError::InvalidUri(key.to_string()))?;
     let entity = tokio::task::spawn_blocking(move || fetch(&link))
         .await
         .map_err(|e| AurisError::other(format!("spotify (join): {e}")))??;
-    let want = entity
+    entity
         .tracks
-        .first()
-        .ok_or_else(|| AurisError::other(format!("piste Spotify vide : {uri}")))?;
-    let found = find(manager, want).await.ok_or_else(|| {
-        AurisError::other(format!(
-            "« {} » introuvable sur Qobuz, Tidal, archive.org ou YouTube",
-            want.title
-        ))
-    })?;
+        .into_iter()
+        .next()
+        .ok_or_else(|| AurisError::other(format!("piste Spotify vide : {key}")))
+}
+
+/// Playable URI behind a `spotify:track:<id>` URI: the copy the user chose,
+/// else the one found on the sources (remembered for the life of the process).
+// shortcut: the cache only grows (about 100 bytes a track); bound it if a
+// process ever plays tens of thousands of different Spotify tracks.
+pub(crate) async fn playable_uri(manager: &SourcesManager, uri: &str) -> Result<String> {
+    let key = track_key(uri)?;
+    if let Some(chosen) = overrides(manager).and_then(|o| o.get(&key)) {
+        tracing::info!("spotify: {key} -> {chosen} (copie choisie, aucune recherche)");
+        return Ok(chosen);
+    }
+    if let Some(hit) = manager.spotify_cache.lock().unwrap().get(&key) {
+        return Ok(hit.clone());
+    }
+    let want = spotify_track_info(&key).await?;
+    tracing::info!("spotify: recherche de « {} » ({key})", want.title);
+    let found = search::find(manager, &want)
+        .await
+        .map_err(|miss| AurisError::other(miss.message(&want.title)))?;
+    tracing::info!("spotify: {key} -> {found} (trouvé par recherche)");
     manager
         .spotify_cache
         .lock()
         .unwrap()
-        .insert(uri.to_string(), found.clone());
+        .insert(key, found.clone());
     Ok(found)
 }
 
-/// URI of the first copy found on Qobuz, Tidal, archive.org and YouTube, in that order.
-// shortcut: one search per source, in sequence (about 2.5 s on YouTube);
-// fine for the track being opened, too slow to resolve a playlist upfront.
-async fn find(manager: &SourcesManager, want: &SpotifyTrack) -> Option<String> {
-    let mut sources: Vec<(u8, auris_core::Source)> = manager
-        .list()
-        .into_iter()
-        .filter(|s| s.enabled)
-        .filter_map(|s| rank(&s.kind).map(|r| (r, s)))
-        .collect();
-    sources.sort_by_key(|(r, _)| *r); // stable: same kind keeps the configured order
-    let query = search_query(want);
-    for (_, source) in sources {
-        let id = source.id;
-        let entries = if matches!(source.kind, SourceKind::Youtube { .. }) {
-            // web search whatever the source setting: YouTube Music listings
-            // carry neither the artist nor the duration
-            let (id, query) = (id.clone(), query.clone());
-            tokio::task::spawn_blocking(move || crate::youtube::search_sync(&id, &query, false))
-                .await
-                .ok()
-                .and_then(Result::ok)
-        } else if matches!(source.kind, SourceKind::Archive) {
-            // search results are items: their files are listed
-            let (id, query) = (id.clone(), archive_query(want));
-            tokio::task::spawn_blocking(move || crate::archive::match_files_sync(&id, &query))
-                .await
-                .ok()
-                .and_then(Result::ok)
-        } else if let Some(backend) = manager.backend(&id) {
-            backend.search(&query).await.ok()
-        } else {
-            None
-        };
-        if let Some(uri) = entries.and_then(|e| pick(want, &id, e)) {
-            return Some(uri);
-        }
-    }
-    None
+/// Opens the copy of a `spotify:track:<id>` URI.
+pub(crate) async fn open(
+    manager: &SourcesManager,
+    uri: &str,
+    prefetch: bool,
+) -> Result<Box<dyn SeekRead>> {
+    let target = playable_uri(manager, uri).await?;
+    manager
+        .open_uri_with_priority(&target, prefetch)
+        .await
+        .map_err(|e| {
+            // the copy is gone (source removed, video deleted): look again next time
+            if let Ok(key) = track_key(uri) {
+                manager.spotify_cache.lock().unwrap().remove(&key);
+            }
+            search::open_error(&target, e)
+        })
 }
 
-/// URI of the first playable copy among the search results of one source.
-fn pick(want: &SpotifyTrack, source_id: &str, entries: Vec<BrowseEntry>) -> Option<String> {
-    entries
-        .into_iter()
-        .filter(|e| e.is_audio && !e.is_dir)
-        .map(|e| Track::from_entry(e, source_id.to_string()))
-        .find(|t| accepts(want, t))
-        .map(|t| t.uri)
+/// Copies of a Spotify track on the sources, to choose from (#832).
+pub async fn candidates(manager: &SourcesManager, uri: &str) -> Result<Vec<MatchCandidate>> {
+    let key = track_key(uri)?;
+    let want = spotify_track_info(&key).await?;
+    let chosen = overrides(manager).and_then(|o| o.get(&key));
+    let (found, miss) = search::search_all(manager, &want).await;
+    let list = search::candidates(&want, found, chosen.as_deref());
+    if list.is_empty() && (miss.searched.is_empty() || !miss.failures.is_empty()) {
+        return Err(AurisError::other(miss.message(&want.title)));
+    }
+    Ok(list)
+}
+
+/// Plays `chosen` for the Spotify track `uri` from now on, on this machine.
+pub fn remember_choice(manager: &SourcesManager, uri: &str, chosen: &str) -> Result<()> {
+    let key = track_key(uri)?;
+    let chosen = chosen.trim();
+    if chosen.starts_with("spotify:") {
+        return Err(AurisError::InvalidUri(format!(
+            "la copie choisie doit être un fichier ou une vidéo, pas un titre Spotify : {chosen}"
+        )));
+    }
+    if let UriRef::Src { source_id, .. } = resolve_uri(chosen)?
+        && manager.get(&source_id).is_none()
+    {
+        return Err(AurisError::SourceNotFound(source_id));
+    }
+    store(manager)?.set(&key, chosen)?;
+    manager.spotify_cache.lock().unwrap().remove(&key);
+    tracing::info!("spotify: copie choisie pour {key} : {chosen}");
+    Ok(())
+}
+
+/// Forgets the copy chosen for `uri`; `true` when there was one.
+pub fn forget_choice(manager: &SourcesManager, uri: &str) -> Result<bool> {
+    let key = track_key(uri)?;
+    let gone = store(manager)?.remove(&key)?;
+    manager.spotify_cache.lock().unwrap().remove(&key);
+    Ok(gone)
 }
