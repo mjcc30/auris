@@ -1,5 +1,13 @@
 # HANDOFF.md — recovery after session loss
 
+## 2026-12-20 (v71) — #838 iter 2 : le peek séquentiel respecte skip_ai (commit 2e8f6bc)
+
+- **Must-fix review iter 1** : le fallback séquentiel de `peek_next_index` (`engine/transport.rs`) appelait `queue::next_index` en ignorant `skip_ai` → le préchargement (et une promotion crossfade) pouvait cibler une piste flaguée AI que le moteur ne jouerait jamais (#122). Correctif : `if skip_ai { queue::next_index_skip_ai(&flags, index, repeat) } else { queue::next_index(n, index, repeat) }`, aligné sur `next_index`.
+- **TDD** : test `peek_sequentiel_respecte_skip_ai_838` passant par le vrai chemin moteur (file [A, B(ai), C], shuffle off, skip_ai on → peek = Some(2)) ; rouge avant (Some(1)), vert après. 205 tests lib auris-player verts.
+- **Gates iter 2** : `cargo fmt --all --check` OK, `clippy --workspace --all-targets -D warnings` 0 warning, `cargo test --workspace` 104 suites 0 échec, `tools/lint-comments-en.py` OK, `projections check` 4/4 OK, `projections compare c4e059ce...HEAD --all --trust` : aucune carte changée.
+- **Non fait** : `cargo mutants --in-diff` (refusé 2× en iter 1 par smart-approve, répertoires temporaires hors roots ; un run sur tout le diff #838 dépasserait le budget de session) et la preuve auris-verify sur instance release (démarrage de serveur refusé 2× en iter 1, mission non surveillée) — commandes de reproduction dans le commentaire de clôture de la tâche Timon, à rejouer par mjcc30. Points INFO de la review (course bénigne `enqueue_next`, dette 500 lignes engine.rs) inchangés, non bloquants.
+- Base inchangée : c4e059ce. Pas de push : le mode PR de Timon s'en charge.
+
 ## 2026-12-20 (v70) — #838 mode aléatoire : plus de rejeu avant la fin du cycle (tâche Timon, commit c573f39)
 
 - **Cause** : `queue.rs` tirait `rand % n` (n'évitait que l'index courant) et `next_index` ne renvoyait jamais `None` en aléatoire → rejeux avant la fin du cycle et jamais d'arrêt.
