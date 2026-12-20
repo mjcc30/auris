@@ -34,18 +34,21 @@ const WATCH: &str = "https://www.youtube.com/watch?v=";
 /// yt-dlp print format for playback (`open`): format id + extension + direct URL.
 const OPEN_PRINT_FMT: &str = "%(format_id)s|%(ext)s|%(url)s";
 
+/// Audio-only yt-dlp selector (#832): m4a, then webm, then any audio stream.
+/// No `/best` fallback: it could pick a video format.
+const AUDIO_SELECTOR: &str = "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio";
+
 /// Translates the configured `quality` into a yt-dlp `-f` selector (#316):
-/// "auto"/empty -> `bestaudio/best`, a bare itag ("140", "251"…) ->
-/// `<itag>/bestaudio/best` (fallbacks if the preferred format is unavailable —
-/// #563: bare `bestaudio` fails when only HLS/signature-gated audio remains),
-/// anything else is passed through as a raw yt-dlp format selector.
+/// "auto"/empty -> [`AUDIO_SELECTOR`], a bare itag ("140", "251"…) ->
+/// `<itag>/` + [`AUDIO_SELECTOR`] (fallbacks if the preferred format is
+/// unavailable), anything else is passed through as a raw yt-dlp selector.
 pub fn format_selector(quality: &str) -> String {
     let q = quality.trim();
     if q.is_empty() || q == "auto" {
-        return "bestaudio/best".to_string();
+        return AUDIO_SELECTOR.to_string();
     }
-    if !q.is_empty() && q.chars().all(|c| c.is_ascii_digit()) {
-        return format!("{q}/bestaudio/best");
+    if q.chars().all(|c| c.is_ascii_digit()) {
+        return format!("{q}/{AUDIO_SELECTOR}");
     }
     q.to_string()
 }
@@ -57,14 +60,11 @@ pub fn is_mix_id(video_id: &str) -> bool {
     video_id.starts_with("VLRD") || video_id.starts_with("RD") || video_id.starts_with("OLAK")
 }
 
-/// yt-dlp args for `open` (#563): attempt 0 uses the default (web) player
-/// client; attempt 1 retries with alternate clients (bot-check / format drift).
-pub fn open_args(video_id: &str, selector: &str, attempt: u8) -> Vec<String> {
+/// yt-dlp args for `open`, one attempt with the default player client: the
+/// `android,tv,web_safari` retry of #563 always failed (bot-check or DRM,
+/// measured in #832) and doubled the extractions that trip the bot-check.
+pub fn open_args(video_id: &str, selector: &str) -> Vec<String> {
     let mut args = vec!["--no-warnings".to_string(), "--no-playlist".to_string()];
-    if attempt >= 1 {
-        args.push("--extractor-args".to_string());
-        args.push("youtube:player_client=android,tv,web_safari".to_string());
-    }
     args.extend([
         "-f".to_string(),
         selector.to_string(),
@@ -199,24 +199,9 @@ impl SourceBackend for YoutubeSource {
                     "youtube: les « mix » auto-générés ({video_id}) ne sont pas lisibles directement — recherchez le titre exact"
                 )));
             }
-            let mut last_err: Option<AurisError> = None;
-            let mut out = String::new();
-            for attempt in 0..2u8 {
-                let args = open_args(&video_id, &selector, attempt);
-                let refs: Vec<&str> = args.iter().map(|a| a.as_str()).collect();
-                match run_ytdlp(&refs) {
-                    Ok(o) => {
-                        out = o;
-                        break;
-                    }
-                    Err(e) => last_err = Some(e),
-                }
-            }
-            let out = match last_err {
-                None => out,
-                Some(_) if !out.is_empty() => out,
-                Some(e) => return Err(e),
-            };
+            let args = open_args(&video_id, &selector);
+            let refs: Vec<&str> = args.iter().map(|a| a.as_str()).collect();
+            let out = run_ytdlp(&refs)?;
             let line = out
                 .lines()
                 .map(str::trim)
@@ -260,10 +245,15 @@ mod tests {
     }
 
     #[test]
-    fn format_selector_auto_a_fallback_best_563() {
-        assert_eq!(format_selector("auto"), "bestaudio/best");
-        assert_eq!(format_selector("  "), "bestaudio/best");
-        assert_eq!(format_selector("251"), "251/bestaudio/best");
+    fn format_selector_audio_only_832() {
+        // audio only: the `/best` fallback could pick a video format (#832)
+        assert_eq!(format_selector("auto"), AUDIO_SELECTOR);
+        assert_eq!(format_selector("  "), AUDIO_SELECTOR);
+        assert_eq!(
+            AUDIO_SELECTOR,
+            "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio"
+        );
+        assert_eq!(format_selector("251"), format!("251/{AUDIO_SELECTOR}"));
         assert_eq!(format_selector("bestaudio[ext=m4a]"), "bestaudio[ext=m4a]");
     }
 
@@ -277,17 +267,17 @@ mod tests {
     }
 
     #[test]
-    fn open_args_tentative_player_client_563() {
-        let a0 = open_args("dQw4w9WgXcQ", "bestaudio/best", 0);
-        assert!(a0.iter().any(|a| a.contains("watch?v=dQw4w9WgXcQ")));
-        assert!(!a0.iter().any(|a| a.contains("player_client")));
-        let a1 = open_args("dQw4w9WgXcQ", "bestaudio/best", 1);
-        assert!(
-            a1.iter()
-                .any(|a| a.contains("player_client=android,tv,web_safari"))
+    fn open_args_single_attempt_without_player_client_832() {
+        // the android,tv,web_safari retry always failed (bot-check or DRM,
+        // measured in #832) and doubled the extractions: one attempt only
+        let a = open_args("dQw4w9WgXcQ", AUDIO_SELECTOR);
+        assert!(!a.iter().any(|x| x.contains("player_client")), "{a:?}");
+        assert!(!a.iter().any(|x| x == "--extractor-args"), "{a:?}");
+        assert!(a.contains(&AUDIO_SELECTOR.to_string()));
+        assert_eq!(
+            a.last().map(String::as_str),
+            Some("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
         );
-        assert!(a1.contains(&"bestaudio/best".to_string()));
-        assert!(a1.contains(&"https://www.youtube.com/watch?v=dQw4w9WgXcQ".to_string()));
     }
 
     #[test]
