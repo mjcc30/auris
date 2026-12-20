@@ -25,6 +25,7 @@ use crate::mixer::{MixerCmd, MixerHandle, spawn_mixer};
 use crate::output::{AudioOutput, Cons};
 use crate::queue;
 
+mod failure;
 mod output_device;
 mod worker;
 
@@ -154,6 +155,10 @@ struct Engine {
     /// the preload is retried after resume. Cleared when the current track
     /// changes.
     preload_dropped_uri: Option<String>,
+    /// The current track reached `Ready` (it opened and decodes).
+    opened: bool,
+    /// Automatic skip over a failed track, due at that instant (#832).
+    pending_skip: Option<std::time::Instant>,
     /// Preloading of the next track (gapless).
     gapless: Arc<AtomicBool>,
     /// Loudness gain lookup per uri (R128 normalization, #37).
@@ -213,6 +218,8 @@ impl Engine {
         self.pending_uri = Some(uri.clone());
         self.pending_eot = false;
         self.preload_dropped_uri = None;
+        self.opened = false;
+        self.pending_skip = None;
         {
             let mut st = lock::write(&self.state);
             st.is_live = false;
@@ -255,6 +262,7 @@ impl Engine {
     fn stop_playback(&mut self) {
         self.pending_eot = false;
         self.preload_dropped_uri = None;
+        self.pending_skip = None;
         if let Some(p) = self.pending_next.take() {
             p.worker.stop();
         }
@@ -290,17 +298,7 @@ impl Engine {
     /// of leaving the UI frozen on "playing" at 0:00. Network sources now
     /// have a timeout (see auris-sources): the error then propagates.
     fn check_playback_stall(&mut self) {
-        let (status, is_live) = {
-            let st = lock::read(&self.state);
-            (st.status, st.is_live)
-        };
-        let frames = self.frames_out.load(Ordering::SeqCst);
-        if self.stall.poll_at(
-            status == PlayStatus::Playing,
-            is_live,
-            frames,
-            std::time::Instant::now(),
-        ) {
+        if self.stall_suspected(std::time::Instant::now()) {
             tracing::warn!(
                 "lecture bloquée: aucun échantillon depuis 15 s (source ou décodeur bloqué)"
             );
@@ -783,6 +781,7 @@ impl Engine {
                 let uri = self.pending_uri.clone().unwrap_or_default();
                 // decode started fine: forget previous open/decode failures (#550)
                 self.error_streak.clear();
+                self.opened = true;
                 // If the track comes from the queue (play_queue / playTrack), we
                 // keep its real Track (library id) instead of
                 // resynthesizing one with a random id — otherwise "Share" on the
@@ -1015,28 +1014,7 @@ impl Engine {
                 // before transitioning, otherwise we would cut the end of the track.
                 self.pending_eot = true;
             }
-            WorkerMsg::Error(e) => {
-                tracing::error!("worker: {e}");
-                self.publish_msg("error", &e);
-                // Skip to the next track, but never retry a URI that already
-                // failed in this streak: with repeat on, next_index() can
-                // return the same (dead) index forever and the UI would stay
-                // stuck on "playing" at 0:00 (#550).
-                let failed = self.pending_uri.clone().unwrap_or_default();
-                if !failed.is_empty() && self.error_streak.contains(&failed) {
-                    self.error_streak.clear();
-                    self.stop_playback();
-                    return;
-                }
-                if !failed.is_empty() {
-                    self.error_streak.push(failed);
-                }
-                if let Some(i) = self.next_index() {
-                    self.play_queue_index(i);
-                } else {
-                    self.stop_playback();
-                }
-            }
+            WorkerMsg::Error(e) => self.on_track_error(&e, std::time::Instant::now()),
         }
     }
 
@@ -1309,6 +1287,7 @@ impl Engine {
         xf_ms: u64,
     ) {
         self.preload_dropped_uri = None;
+        self.opened = true; // B reached Ready before its promotion
         {
             // starts the crossfade. NO generation bump here: the content
             // already buffered in the output ring (end of A) stays valid.
@@ -1418,6 +1397,7 @@ impl Engine {
             }
             self.maybe_recover_exclusive();
             self.watch_home_device();
+            self.maybe_skip(std::time::Instant::now());
             self.check_playback_stall();
             self.maybe_preload();
         }
@@ -1556,6 +1536,8 @@ impl PlayerEngine {
             bpm: bpm.clone(),
             error_streak: Vec::new(),
             preload_dropped_uri: None,
+            opened: false,
+            pending_skip: None,
             gapless,
             loudness_lookup: loudness_lookup.clone(),
             camilla: CamillaSettings::default(),
