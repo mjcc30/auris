@@ -1,6 +1,12 @@
 //! Track info and lyrics routes: `GET /api/infos/{id}` and
 //! `GET /api/lyrics/{id}` (and `/api/track_lyrics/{id}`), extracted from
 //! lib.rs to keep source files under the 500-line rule (#833).
+//!
+//! A track played from a source (Spotify link, direct URL) is deliberately
+//! not recorded in the library (#777): these routes fall back to the
+//! engine's current or queued track with the same id (#833), answering
+//! from what the server already knows — never probing the stream, never
+//! searching, never writing to the library.
 
 use axum::{
     Json,
@@ -12,6 +18,27 @@ use auris_player::{TrackMeta, probe_meta_with_path};
 
 use crate::util::urlencode;
 use crate::{ApiError, ApiResult, AppState, cover_url, http_get_async, lastfm};
+
+/// Track for the info/lyrics routes: the library copy first, else the
+/// current or queued track of the engine with the same id (#833) — a track
+/// played from a source (Spotify, direct URL) is deliberately not recorded
+/// in the library (#777). The bool tells whether it is a library track.
+fn find_track(s: &AppState, track_id: &str) -> Option<(Track, bool)> {
+    if let Some(t) = s.library.track(track_id) {
+        return Some((t, true));
+    }
+    let st = s.engine.state();
+    if let Some(c) = &st.current
+        && c.id == track_id
+    {
+        return Some((c.clone(), false));
+    }
+    st.queue
+        .iter()
+        .find(|t| t.id == track_id)
+        .cloned()
+        .map(|t| (t, false))
+}
 
 /// Probes a track's embedded metadata (blocking probe, delegated).
 async fn probe_track_meta(s: &AppState, t: &Track) -> ApiResult<TrackMeta> {
@@ -43,10 +70,20 @@ pub(crate) async fn get_lyrics(
     State(s): State<AppState>,
     Path(track_id): Path<String>,
 ) -> ApiResult<Json<serde_json::Value>> {
-    let t = s
-        .library
-        .track(&track_id)
-        .ok_or_else(|| AurisError::TrackNotFound(track_id.clone()))?;
+    let Some((t, in_library)) = find_track(&s, &track_id) else {
+        return Err(AurisError::TrackNotFound(track_id.clone()).into());
+    };
+    if !in_library {
+        // Out-of-library track (Spotify, direct URL, …): never probe the
+        // stream (opening it would resolve, search or run yt-dlp) and
+        // never query lrclib — an empty answer, not an error (#833).
+        return Ok(Json(serde_json::json!({
+            "track_id": track_id,
+            "source": "none",
+            "plain": serde_json::Value::Null,
+            "synced": Vec::<serde_json::Value>::new(),
+        })));
+    }
     let meta = probe_track_meta(&s, &t).await?;
     if let Some(raw) = meta.lyrics.filter(|l| !l.trim().is_empty()) {
         return Ok(Json(serde_json::json!({
@@ -141,10 +178,48 @@ pub(crate) async fn get_infos(
     State(s): State<AppState>,
     Path(track_id): Path<String>,
 ) -> ApiResult<Json<serde_json::Value>> {
-    let t = s
-        .library
-        .track(&track_id)
-        .ok_or_else(|| AurisError::TrackNotFound(track_id.clone()))?;
+    let Some((t, in_library)) = find_track(&s, &track_id) else {
+        return Err(AurisError::TrackNotFound(track_id.clone()).into());
+    };
+    if !in_library {
+        // Out-of-library track: answer from what the server already knows
+        // (the engine's copy of the track). Never probe the stream, never
+        // search, never write to the library (#833); the bio comes from
+        // the sled cache only (read-only), so « Artiste inconnu » never
+        // triggers a Wikipedia query.
+        let (bio, bio_source) = match s.library.bio_get(&t.artist_key) {
+            Some(b) => (Some(b), "cache"),
+            None => (None, "none"),
+        };
+        return Ok(Json(serde_json::json!({
+            "track_id": track_id,
+            "title": t.title,
+            "artist": t.artist,
+            "album": t.album,
+            "album_artist": t.album_artist,
+            "track_number": t.track_number,
+            "disc_number": t.disc_number,
+            "year": t.year,
+            "genre": t.genre,
+            "duration_secs": t.duration_secs,
+            "format": t.format,
+            // BPM estimated at playback time (embedded analysis, automix #121) if known
+            "bpm": s.engine.bpm_of(&t.uri),
+            "comment": serde_json::Value::Null,
+            // extended credits (#73), read at scan time and stored on the track
+            "composer": t.composer,
+            "producer": t.producer,
+            "label": t.label,
+            "publisher": t.publisher,
+            "isrc": t.isrc,
+            "copyright": t.copyright,
+            "lyrics_embedded": t.lyrics.is_some(),
+            "album_info": serde_json::Value::Null,
+            "bio": bio,
+            "bio_source": bio_source,
+            "musicbrainz": serde_json::Value::Null,
+        })));
+    }
     let meta = probe_track_meta(&s, &t).await?;
     let album =
         s.library.albums().into_iter().find(|a| {
