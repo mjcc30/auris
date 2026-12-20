@@ -21,7 +21,7 @@ use crate::stall::StallWatchdog;
 /// The returned engine has: gapless on, status Playing, a 2-track queue
 /// (index 0 current), a mixer whose `frames_pushed` is past the preload
 /// threshold, and a non-DoP `cur_spec`.
-fn preload_test_engine(next_uri: &str) -> Engine {
+pub(super) fn preload_test_engine(next_uri: &str) -> Engine {
     let (_cmd_tx, cmd_rx) = mpsc::channel();
     let (events, _) = broadcast::channel::<WsEvent>(4);
     let (browser_tx, _) = broadcast::channel::<BrowserFrame>(4);

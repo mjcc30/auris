@@ -20,6 +20,7 @@ pub mod loudness;
 pub mod mixer;
 pub mod output;
 pub mod queue;
+pub mod queue_store;
 mod spec_format;
 mod stall;
 mod track_meta;

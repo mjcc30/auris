@@ -18,7 +18,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use md5::{Digest, Md5};
 use serde::{Deserialize, Serialize};
 
-use crate::{AppState, json_store};
+use crate::AppState;
+use auris_core::json_store;
 
 mod beacon;
 mod handlers;

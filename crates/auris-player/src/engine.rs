@@ -72,6 +72,8 @@ pub enum Command {
     /// persisted as such (audio_device).
     SetCastOutput(Option<String>),
     SetExclusive(bool),
+    /// The queue saved before a restart is back (#837): publishes it.
+    QueueRestored,
 }
 
 enum WorkerCmd {
@@ -912,6 +914,11 @@ impl Engine {
             }
             Command::Pause => self.pause(),
             Command::Resume => self.resume(),
+            Command::QueueRestored => {
+                let q = lock::read(&self.state).queue.clone();
+                let _ = self.events.send(WsEvent::queue(&q));
+                self.publish();
+            }
             Command::Stop => self.stop_playback(),
             Command::Next => {
                 if let Some(i) = self.next_index() {
@@ -2220,6 +2227,12 @@ impl PlayerEngine {
     }
     pub fn resume(&self) {
         self.send(Command::Resume);
+    }
+    /// Puts back a saved queue, paused at its position (#837).
+    pub fn restore_queue(&self, saved: crate::queue_store::SavedQueue) {
+        // synchronous (like enqueue): whoever reads the state next sees it
+        saved.apply_to(&mut lock::write(&self.state));
+        self.send(Command::QueueRestored);
     }
     pub fn stop(&self) {
         self.send(Command::Stop);
