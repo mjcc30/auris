@@ -79,6 +79,10 @@ pub struct SystemSettings {
     /// Optional access token (#97): when set, the API/UI require
     /// authentication (session cookie or `Bearer <token>`).
     pub access_token: Option<String>,
+    /// Auris is served behind a TLS reverse proxy (#850): the `auris_session`
+    /// cookie then carries `Secure`, even when the proxy sends no
+    /// `X-Forwarded-Proto` header.
+    pub behind_tls_proxy: bool,
 }
 
 impl Default for SystemSettings {
@@ -87,6 +91,7 @@ impl Default for SystemSettings {
             device_name: "auris".into(),
             timezone: None,
             access_token: None,
+            behind_tls_proxy: false,
         }
     }
 }
@@ -822,6 +827,16 @@ impl Default for HardwareSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn behind_tls_proxy_defaults_to_false_850() {
+        assert!(!Settings::default().system.behind_tls_proxy);
+        // Legacy config without the key -> false, other fields kept.
+        let old: Settings = serde_json::from_str(r#"{"system":{"device_name":"x"}}"#).unwrap();
+        assert!(!old.system.behind_tls_proxy);
+        let on: Settings = serde_json::from_str(r#"{"system":{"behind_tls_proxy":true}}"#).unwrap();
+        assert!(on.system.behind_tls_proxy);
+    }
 
     #[test]
     fn bluetooth_defaults_34() {
