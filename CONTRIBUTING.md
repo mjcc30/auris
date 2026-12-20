@@ -35,11 +35,16 @@ cargo install cocogitto cargo-llvm-cov   # local CI tools (optional)
 
 ## 3. Conventional commits (mandatory)
 
-Language convention: **code, identifiers and comments in English** (CI job
-`comments-en` is a ratchet — new files must be English-only, see #258),
-**commit messages in French**, UI strings through i18n (fr/en).
+Language convention: **everything the project publishes is in English** — code,
+identifiers, comments (CI job `comments-en` is a ratchet — new files must be
+English-only, see #258), **commit messages, PR titles and bodies**, issues and
+docs. UI strings go through i18n (fr/en). `docs/fr/` is kept as the French
+documentation.
 
-Format: `type(scope): subject` — subject in French or English, imperative, < 72 characters.
+Format: `type(scope): subject` — subject in English, imperative, < 72 characters.
+Pull request titles follow the same rule. The commit ends with the trailers of
+the agent that wrote it (e.g. `Co-Authored-By: Claude <noreply@anthropic.com>`),
+checked by `cog check`.
 
 | Type | Usage |
 |---|---|
@@ -55,7 +60,7 @@ Format: `type(scope): subject` — subject in French or English, imperative, < 7
 | `chore` | miscellaneous |
 | `revert` | revert a commit |
 
-Examples: `feat(player): décodage DFF -> DoP`, `fix(web): 404 sur /api/cover/{id}`.
+Examples: `feat(player): decode DFF to DoP`, `fix(web): return 404 on /api/cover/{id}`.
 
 CI checks every commit in the PR with **cocogitto** (`cog check`). A non-compliant commit blocks the merge. Locally: `cog check`, `cog bump --auto` for versions.
 
