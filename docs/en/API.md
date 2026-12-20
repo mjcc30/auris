@@ -28,9 +28,19 @@ another origin (`Origin` host other than `Host` / `X-Forwarded-Host`) get a
   "position_secs": 12.4, "duration_secs": 245.3,
   "volume": 80, "muted": false, "repeat": "off", "shuffle": false,
   "queue": [ /* Track[] */ ], "queue_index": 0,
-  "audio_device": "DAC USB", "current_format": {"kind":"dsd","sample_rate":5644800,"channels":2}
+  "audio_device": "DAC USB", "current_format": {"kind":"dsd","sample_rate":5644800,"channels":2},
+  "resolved": {"uri": "src://yt/video/abc", "source_id": "yt", "source_name": "YouTube", "origin": "search"}
 }
 ```
+
+`resolved` (#833) is present only when `current.uri` starts with `spotify:`:
+the copy actually played, read from the match memory — `origin` is `"chosen"`
+(the user picked it, #832) or `"search"` (found by the automatic matching,
+remembered for the life of the process). Plain reads, no network; absent for
+every other track. A track `format` may also be `{"kind":"codec","codec":"mp3"}`
+when the source knows the codec but not the stream parameters without opening
+(a Deezer 30 s excerpt, an archive.org file judged by its extension) — no rate,
+depth or channel count is invented (#780).
 
 ## Queue
 
@@ -54,8 +64,8 @@ another origin (`Origin` host other than `Host` / `X-Forwarded-Host`) get a
 | GET | `/api/library/artists/{id}` | `{artist, albums, tracks, cover_url}` — full artist page |
 | GET | `/api/library/search?q=...` | full-text search (title/artist/album/genre) over tracks |
 | GET | `/api/library/cover/{track_id}` | image (JPEG/PNG) |
-| GET | `/api/lyrics/{track_id}` | lyrics: `{source: "tag"|"lrclib"|"none", plain, synced: [[secs, line], ...]}` — embedded USLT/LYRICS (LRC) tag first, fallback [lrclib.net](https://lrclib.net); unknown track → 400 |
-| GET | `/api/infos/{track_id}` | now-playing info: metadata, `album_info`, `comment` (COMM tag) and the artist's Wikipedia `bio` (`bio_source`: `cache` sled / `wikipedia` / `none`); unknown track → 400 |
+| GET | `/api/lyrics/{track_id}` | lyrics: `{source: "tag"|"lrclib"|"none", plain, synced: [[secs, line], ...]}` — embedded USLT/LYRICS (LRC) tag first, fallback [lrclib.net](https://lrclib.net); unknown track → 400. A track outside the library (Spotify link, direct URL — deliberately not recorded, #777) falls back to the engine's current or queued track with the same id (#833): `{source: "none"}` with empty lyrics, never probing the stream or querying lrclib |
+| GET | `/api/infos/{track_id}` | now-playing info: metadata, `album_info`, `comment` (COMM tag) and the artist's Wikipedia `bio` (`bio_source`: `cache` sled / `wikipedia` / `none`); unknown track → 400. Same out-of-library fallback as `/api/lyrics` (#833): the track fields the server already knows, `bio` read from the sled cache only (no Wikipedia query, no library write), `album_info`/`musicbrainz` null |
 | GET | `/api/library/albums/{id}/export` | exports the album as ZIP (tracks + covers) |
 | POST | `/api/library/scan` | `{source_id?}` starts a scan (all sources if omitted) |
 | GET | `/api/library/scan/status` | scan progress |

@@ -29,9 +29,19 @@ ne sont pas concernés (#589).
   "position_secs": 12.4, "duration_secs": 245.3,
   "volume": 80, "muted": false, "repeat": "off", "shuffle": false,
   "queue": [ /* Track[] */ ], "queue_index": 0,
-  "audio_device": "DAC USB", "current_format": {"kind":"dsd","sample_rate":5644800,"channels":2}
+  "audio_device": "DAC USB", "current_format": {"kind":"dsd","sample_rate":5644800,"channels":2},
+  "resolved": {"uri": "src://yt/video/abc", "source_id": "yt", "source_name": "YouTube", "origin": "search"}
 }
 ```
+
+`resolved` (#833) n'est présent que quand `current.uri` commence par `spotify:` :
+la copie réellement jouée, lue dans la mémoire des correspondances — `origin`
+vaut `"chosen"` (choisie par l'utilisateur, #832) ou `"search"` (trouvée par la
+recherche automatique, gardée pour la vie du processus). Lectures simples, sans
+réseau ; absent pour toute autre piste. Le `format` d'une piste peut aussi être
+`{"kind":"codec","codec":"mp3"}` quand la source connaît le codec mais pas les
+paramètres du flux sans l'ouvrir (extrait Deezer de 30 s, fichier archive.org
+jugé par son extension) — aucun taux, profondeur ou canal n'est inventé (#780).
 
 ## File d'attente
 
@@ -54,8 +64,8 @@ ne sont pas concernés (#589).
 | GET | `/api/library/artists/{id}` | `{artist, albums, tracks, cover_url}` — page artiste complète |
 | GET | `/api/library/search?q=...` | recherche plein texte (titre/artiste/album/genre) sur les pistes |
 | GET | `/api/library/cover/{track_id}` | image (JPEG/PNG) |
-| GET | `/api/lyrics/{track_id}` | paroles : `{source: "tag"|"lrclib"|"none", plain, synced: [[secs, ligne], ...]}` — tag USLT/LYRICS embarqué (LRC) d'abord, repli [lrclib.net](https://lrclib.net) ; piste inconnue → 400 |
-| GET | `/api/infos/{track_id}` | infos lecture en cours : métadonnées, `album_info`, `comment` (tag COMM) et `bio` Wikipedia de l'artiste (`bio_source`: `cache` sled / `wikipedia` / `none`) ; piste inconnue → 400 |
+| GET | `/api/lyrics/{track_id}` | paroles : `{source: "tag"|"lrclib"|"none", plain, synced: [[secs, ligne], ...]}` — tag USLT/LYRICS embarqué (LRC) d'abord, repli [lrclib.net](https://lrclib.net) ; piste inconnue → 400. Une piste hors bibliothèque (lien Spotify, URL directe — volontairement non enregistrée, #777) retombe sur la piste courante ou de la file du moteur avec le même id (#833) : `{source: "none"}` avec paroles vides, sans sonder le flux ni interroger lrclib |
+| GET | `/api/infos/{track_id}` | infos lecture en cours : métadonnées, `album_info`, `comment` (tag COMM) et `bio` Wikipedia de l'artiste (`bio_source`: `cache` sled / `wikipedia` / `none`) ; piste inconnue → 400. Même repli hors bibliothèque que `/api/lyrics` (#833) : les champs de la piste déjà connus du serveur, `bio` lue depuis le cache sled uniquement (pas de requête Wikipedia, pas d'écriture dans la bibliothèque), `album_info`/`musicbrainz` null |
 | GET | `/api/library/albums/{id}/export` | exporte l'album en ZIP (pistes + pochettes) |
 | POST | `/api/library/scan` | `{source_id?}` lance un scan (toutes sources si omis) |
 | GET | `/api/library/scan/status` | progression du scan |
