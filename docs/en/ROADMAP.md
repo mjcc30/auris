@@ -229,7 +229,7 @@ handoff resumes at the exact position; a Chromecast can seek.*
 - **Synced lyrics v2 (TTML/SMIL) with word-by-word highlight** for karaoke
   (port of Readest's `parseSmil.ts` + `NarrationClock`); Auris is LRC-only today.
 - **Car mode** (#567) as the remote-control view, audio visualizers (#566).
-- **Community hub** (#403): Obsidian-style "Communauté" nav
+- **Community hub** (#403): Obsidian-style "Community" nav
   (modules / plugins / themes).
 - **Media Session v2** on the web PWA (lock-screen metadata + controls,
   `libs/mediaSession.ts`).

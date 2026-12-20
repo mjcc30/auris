@@ -14,7 +14,7 @@ heuristic review below **per modified view**, in the PR body.
 
 ## 1. Heuristic review (Nielsen, 10 heuristics) — per modified view
 
-Copy the template from `docs/fr/templates/heuristic-review.md`: for each
+Copy the template from [`templates/heuristic-review.md`](templates/heuristic-review.md): for each
 modified view, Nielsen's 10 heuristics are reviewed, each observed violation
 gets a **severity 0–4** (Nielsen scale) and a **link to the capture**
 (before/after on the `pr-screenshots` branch, see
@@ -43,7 +43,7 @@ After a user session on the modified views, the standard SUS (10 questions,
 - even items (2, 4, 6, 8, 10): contribution = 5 − answer;
 - SUS score = sum of contributions × 2.5 (0–100).
 
-**Collection method** (template in `docs/fr/templates/heuristic-review.md`,
+**Collection method** (template in [`templates/heuristic-review.md`](templates/heuristic-review.md),
 SUS section):
 
 1. 5–8 testers, product user profile (music listening on NAS / radio / cloud).

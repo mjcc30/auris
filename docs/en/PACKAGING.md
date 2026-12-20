@@ -65,11 +65,11 @@ path (`/var/lib/auris/update/auris-nightly.tar.gz`) then calls
 re-downloads the official release checksums over HTTPS, verifies the staged
 archive sha256, refuses on mismatch, then installs to the fixed target
 (`/usr/local/bin/auris` by default; overridable via the root-owned
-`/etc/auris/update.conf`) keeping a `.old` backup. « Restart Auris » runs
+`/etc/auris/update.conf`) keeping a `.old` backup. “Restart Auris” runs
 `sudo -n /usr/local/sbin/auris-self-install --restart`. Any other argument is
 rejected (exit 64). Without the helper, user-level installs keep the direct
 self-update, and a failed check is displayed as a clear message (never
-« vundefined »).
+“vundefined”).
 
 
 ### User installs (default, cross-platform) — part B of #422

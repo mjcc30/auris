@@ -17,25 +17,25 @@ reviewer (#593). A merge on `main` therefore never reaches installs on its own.
 
 ## From the web UI
 
-1. Open **Réglages → Système**. The **Mise à jour** row shows the installed
+1. Open **Settings → System**. The **Update** row shows the installed
    version, the channel (select `stable` / `nightly`) and the last check.
 
    ![Settings → System](../assets/screenshot-settings-system.png)
 
-2. Click **« Vérifier les mises à jour »**. If a version is available, a green
-   badge appears on the **Système** row:
+2. Click **“Check for updates”**. If a version is available, a green
+   badge appears on the **System** row:
 
    ![Update available badge](../assets/screenshot-update-badge.png)
 
 3. Click the row: the update modal opens with the release notes and the
-   **« Mettre à jour »** button.
+   **“Update now”** button.
 
    ![Update modal](../assets/screenshot-update-modal.png)
 
-4. Confirm: a progress bar runs with **« N'éteignez pas l'appareil »**. The
+4. Confirm: a progress bar runs with **“Do not turn off the device during the update.”**. The
    backend downloads the binary, replaces it and restarts itself.
 
-5. While the server restarts, the UI shows the **« Connexion perdue »** overlay
+5. While the server restarts, the UI shows the **“Connection lost”** overlay
    and **reconnects automatically** as soon as the backend answers again
    (#380) — no manual refresh needed. If the device reboots or updates, this
    can take a few minutes.

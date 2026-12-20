@@ -43,15 +43,15 @@ python3 tools/i18n-audit.py                             # every t("...") key mus
   `cocogitto` and `dependency-review` are `skipped` — that is normal, do not
   count them as failures.
 
-## Priorisation du backlog (WSJF + classes de service)
+## Backlog prioritisation (WSJF + service classes)
 
-- **WSJF** : score = (valeur utilisateur + risque reduit) / (effort dev + coût CI en minutes).
-  Le coût CI compte double : une PR lente à tester pénalise toutes les PRs derrière elle.
-- **Classe Expedite** : toute PR qui reduit le coût/la file CI (mutants, runners, cache, build)
-  est Expedite — elle merge dès le gate vert, avant toute feature. Exemple : #349 (--in-diff).
-- **Classe Standard** : features et bugs du backlog, ordre WSJF decroissant, issues les plus anciennes d'abord.
-- **WIP = 1 par sujet** : une branche = un sujet (regle 1 du workflow). Pas de travail parallèle sur le meme fichier.
-  Avec Timon : au plus 4 tâches en cours (`TIMON_MAX_PARALLEL=4`), jamais deux jobs sur le même fichier.
+- **WSJF**: score = (user value + risk reduced) / (dev effort + CI cost in minutes).
+  CI cost counts double: a PR that is slow to test penalises every PR queued behind it.
+- **Expedite class**: any PR that reduces CI cost/queue (mutants, runners, cache, build)
+  is Expedite — it merges as soon as the gate is green, ahead of any feature. Example: #349 (--in-diff).
+- **Standard class**: backlog features and bugs, in decreasing WSJF order, oldest issues first.
+- **WIP = 1 per topic**: one branch = one topic (workflow rule 1). No parallel work on the same file.
+  With Timon: at most 4 tasks in progress (`TIMON_MAX_PARALLEL=4`), never two jobs on the same file.
 
 
 ## Workflow (mandatory)
@@ -60,10 +60,13 @@ python3 tools/i18n-audit.py                             # every t("...") key mus
    and **any refactoring on a dedicated branch** `refactor/<scope>` — never on `main`.
 2. **TDD**: failing test first, then the code. Any new pure logic
    comes with its tests (`#[cfg(test)]` Rust, `*.test.ts` UI).
-3. **Conventional commits in French**, imperative, < 72 characters.
-   Code, identifiers and comments are in **English** (enforced by the
-   `comments-en` CI ratchet, see #258); commit messages stay French:
-   `feat(player): décodage DFF -> DoP`. The commit must end with the trailers
+3. **Conventional commits in English**, imperative, < 72 characters; pull
+   request titles follow the same rule. Everything the project publishes (code,
+   identifiers, comments, commit messages, PR titles and bodies, issues, docs)
+   is in **English**; code comments are enforced by the `comments-en` CI
+   ratchet, see #258. French stays the language of the conversation with
+   mjcc30, and `docs/fr/` is kept as the French documentation.
+   Example: `feat(player): decode DFF to DoP`. The commit must end with the trailers
    of **the agent that wrote it**, for example:
 
    ```
@@ -131,7 +134,7 @@ Timon's CLI is the shared inbox:
   labels and the open PRs (`gh pr list`, `gh issue view <n>`). An issue
   labelled `status/in-progress` or with an open PR belongs to someone else:
   pick another one. Otherwise add `status/in-progress` and a comment
-  `Pris par <agent> — branche <branch>`, then start.
+  `Claimed by <agent> — branch <branch>`, then start.
 - **Release when you stop.** The PR moves the issue to `status/review`. If you
   give up or get blocked, remove `status/in-progress` and say why in a comment.
 - **Files, not only issues.** Two agents never edit the same file at the same
@@ -176,7 +179,7 @@ bit-perfect audio path (`cpal`/`symphonia`), and the CI gates (cocogitto,
 cargo-deny, clippy, mutants, uxdx). `/ponytail-audit` produces a read-only
 report of the whole repository (latest: `PONYTAIL_AUDIT.md`).
 
-## Règles strictes d'hygiène et d'architecture
+## Strict hygiene and architecture rules
 
 Mandatory for every change. Baseline and targets: `AUDIT_REPORT.md`,
 `PONYTAIL_AUDIT.md`.
@@ -220,7 +223,7 @@ Mandatory for every change. Baseline and targets: `AUDIT_REPORT.md`,
   `nl = "\r\n" if "\r\n" in s else "\n"`.
 - **`ui/dist` is tracked**: run `npm run build` before the e2e tests, then clean up
   (`git restore ui/dist/ && git clean -f ui/dist/`) before committing.
-- **i18n**: after any `t("Nouvelle clé")` in the UI, add it to
+- **i18n**: after any `t("New key")` in the UI, add it to
   `ui/public/locales/en.json` (JSON indented 2, `ensure_ascii=False`) then
   `python3 tools/i18n-audit.py` must end with `i18n-audit: OK`.
 - **cargo audit**: `RUSTSEC-2026-0620` (curve25519-dalek, `signatures`

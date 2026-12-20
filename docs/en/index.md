@@ -21,7 +21,7 @@ reaches your DAC exactly as stored, unaltered — up to **DSD256**.
 
 1. **Add a source**: Settings → Sources → your NAS (SMB), a local folder,
    or a streaming service.
-2. **Scan**: press « Scan source » — the library fills itself in the background.
+2. **Scan**: press “Scan this source” — the library fills itself in the background.
 3. **Play**: open Browse, pick a track, press play — from any screen on the network.
 
 ## Why Auris?

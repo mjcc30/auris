@@ -94,6 +94,7 @@ plugins:
             Auris account & cloud services (study): Compte Auris & services cloud (étude)
             Self-hosted runners: Runners auto-hébergés
             Emergency procedure: Procédure d'urgence
+            Resuming the project with another LLM (Copilot/Gemini/Claude): Reprendre le projet avec un autre LLM (Copilot/gemini/Claude)
 nav:
   - Home: index.md
   - Tutorials:
@@ -134,7 +135,7 @@ nav:
       - Visual review of UI PRs: UI-REVIEW.md
       - UI PR definition of done (heuristics + SUS): UI-DOD.md
       - Loading times & perceived speed: LOADING_PERFORMANCE.md
-      - Reprendre le projet avec un autre LLM (Copilot/gemini/Claude): AGENT_HANDOFF.md
+      - Resuming the project with another LLM (Copilot/Gemini/Claude): AGENT_HANDOFF.md
       - Orchestrating agents with Timon: TIMON.md
   - Project:
       - Manifesto: https://github.com/mjcc30/auris/blob/main/MANIFESTO.md

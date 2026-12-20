@@ -105,14 +105,14 @@ diff, a11y, e2e) — it is **not** run in CI.
 
 | # | Heuristic | Search v2 verdict |
 | --- | --- | --- |
-| 1 | System status visible | "Recherche…" while loading, result counter "N résultats pour « q »", empty state with a suggestion |
-| 2 | Match the real world | Category chips with counters (like torrent sites); explicit sort labels ("Titre A→Z", "Durée décroissante") |
+| 1 | System status visible | "Searching…" while loading, result counter "N results for “q”", empty state with a suggestion |
+| 2 | Match the real world | Category chips with counters (like torrent sites); explicit sort labels ("Title A→Z", "Longest first") |
 | 3 | User control & freedom | Enter or button submits; chips toggle category/source; dice = random query |
 | 4 | Consistency & standards | Same chip/select/card components as the rest of the app; title in the topbar like every view (no duplicate h1) |
-| 5 | Error prevention | Empty query does nothing; a category with 0 results falls back to "Tous"; format filter hidden when there is a single format |
-| 6 | Recognition over recall | Placeholder lists what is searchable ("Titre, album, artiste, radio…"); chip counters visible before clicking |
+| 5 | Error prevention | Empty query does nothing; a category with 0 results falls back to "All"; format filter hidden when there is a single format |
+| 6 | Recognition over recall | Placeholder lists what is searchable ("Track, album, artist, radio…"); chip counters visible before clicking |
 | 7 | Flexibility & efficiency | Enter submits, autofocus on the field, filters combinable (category × sort × format) |
-| 8 | Aesthetic & minimalist design | Compact bar (no giant hero, no redundant title); only non-empty groups shown; "Voir plus" keeps the page short |
+| 8 | Aesthetic & minimalist design | Compact bar (no giant hero, no redundant title); only non-empty groups shown; "See more (N remaining)" keeps the page short |
 | 9 | Help users recognize & recover | Empty state suggests another keyword or source |
 | 10 | Help & documentation | Placeholder + aria-labels; this document |
 
