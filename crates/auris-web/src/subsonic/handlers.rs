@@ -1,237 +1,27 @@
-//! Subsonic API (server) (#79 + #103):
-//! `GET|POST /rest/{method}[.view]` backed by the library, so that existing
-//! Subsonic clients (DSub, Ultrasonic, Symfonium, play:Sub…) connect
-//! to Auris as to a personal server.
-//!
-//! - JSON responses only (`f=json`, default): `{"subsonic-response": {…}}`.
-//!   On application error, HTTP 200 + `status:"failed"` (Subsonic
-//!   convention). `stream` and `getCoverArt` answer in binary.
-//! - Authentication (#103): if `system.access_token` is configured (#97),
-//!   each call must present this token — as parameter `p`, `t` or
-//!   `access_token`, or as `Authorization: Bearer <token>` header (Navidrome
-//!   style: the token plays the role of the password, `u`/`s` are free).
-//!   Without a configured token, the API stays open like the rest of the server.
-//! - Write support: `scrobble` (playback history), `star`/`unstar`
-//!   (track/album/artist favorites), `getStarred2`, `getRandomSongs`.
-//!   The rest of the writes (createPlaylist…) answers `failed` code 0.
+//! Request handler: authentication, parameter merging and method dispatch
+//! for every `/rest/{method}` call (#79 + #103).
 
 use std::collections::HashMap;
 
 use axum::{
-    Json, Router,
+    Json,
     body::Bytes,
     extract::{Path, Query, State},
     http::{HeaderMap, Method, StatusCode, header},
     response::{IntoResponse, Response},
-    routing::get,
 };
 use serde_json::{Value, json};
 
+use super::{
+    SUBSONIC_VERSION,
+    albums::album_list,
+    reply::{fail, ok},
+    serialize::{album_json, artist_json, child, playlist_json},
+    util::{get_usize, param, parse_range, urldecode},
+};
 use crate::{AppState, stream_track_bytes};
 
-const SUBSONIC_VERSION: &str = "1.16.1";
-
-pub fn router() -> Router<AppState> {
-    Router::new().route("/rest/{method}", get(handle).post(handle))
-}
-
-fn ok(payload: Value) -> Response {
-    let mut inner = json!({ "status": "ok", "version": SUBSONIC_VERSION });
-    if let (Some(obj), Some(p)) = (inner.as_object_mut(), payload.as_object()) {
-        for (k, v) in p {
-            obj.insert(k.clone(), v.clone());
-        }
-    }
-    Json(json!({ "subsonic-response": inner })).into_response()
-}
-
-fn fail(code: u32, message: &str) -> Response {
-    Json(json!({
-        "subsonic-response": {
-            "status": "failed",
-            "version": SUBSONIC_VERSION,
-            "error": { "code": code, "message": message }
-        }
-    }))
-    .into_response()
-}
-
-fn param<'a>(params: &'a HashMap<String, String>, key: &str) -> Option<&'a str> {
-    params
-        .get(key)
-        .map(String::as_str)
-        .filter(|s| !s.is_empty())
-}
-
-fn get_usize(params: &HashMap<String, String>, key: &str, default: usize) -> usize {
-    param(params, key)
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(default)
-        .min(10_000)
-}
-
-/// File extension of a `src://…` or http(s) URI, lowercase.
-fn suffix(uri: &str) -> String {
-    uri.rsplit(['/', '?', '#'])
-        .next()
-        .unwrap_or("")
-        .rsplit('.')
-        .next()
-        .unwrap_or("")
-        .to_ascii_lowercase()
-}
-
-fn child(t: &auris_core::Track) -> Value {
-    let ext = suffix(&t.uri);
-    json!({
-        "id": t.id,
-        "parent": t.album_key,
-        "title": t.title,
-        "album": t.album,
-        "artist": t.artist,
-        "track": t.track_number.unwrap_or(0),
-        "discNumber": t.disc_number.unwrap_or(1),
-        "year": t.year.unwrap_or(0),
-        "genre": t.genre,
-        "duration": t.duration_secs.unwrap_or(0.0).round() as u64,
-        "size": t.size_bytes.unwrap_or(0),
-        "suffix": ext,
-        "contentType": crate::audio_content_type(&t.uri),
-        "path": t.uri.clone(),
-        "isDir": false,
-        "type": "music",
-        "albumId": t.album_key,
-        "artistId": t.artist_key,
-        "coverArt": if t.has_cover { json!(t.id) } else { Value::Null },
-        "created": t.added_at,
-    })
-}
-
-fn album_json(a: &auris_core::Album, songs: Option<Vec<Value>>) -> Value {
-    let mut v = json!({
-        "id": a.id,
-        "name": a.title,
-        "artist": a.artist,
-        "artistId": a.artist.to_lowercase(),
-        "coverArt": a.cover_track_id,
-        "songCount": a.track_count,
-        "duration": a.duration_secs.round() as u64,
-        "year": a.year.unwrap_or(0),
-        "created": 0,
-    });
-    if let Some(songs) = songs {
-        v["song"] = json!(songs);
-    }
-    v
-}
-
-fn artist_json(a: &auris_core::Artist, albums: Option<Vec<Value>>) -> Value {
-    let mut v = json!({
-        "id": a.id,
-        "name": a.name,
-        "albumCount": a.album_count,
-    });
-    if let Some(albums) = albums {
-        v["album"] = json!(albums);
-    }
-    v
-}
-
-fn playlist_json(p: &auris_core::Playlist, entries: Option<Vec<Value>>) -> Value {
-    let mut v = json!({
-        "id": p.id,
-        "name": p.name,
-        "songCount": p.track_ids.len(),
-        "duration": 0,
-        "owner": "auris",
-        "public": false,
-        "created": p.created_at,
-    });
-    if let Some(entries) = entries {
-        v["entry"] = json!(entries);
-    }
-    v
-}
-
-/// Sorts albums according to the `type` of getAlbumList/getAlbumList2.
-fn sort_albums(
-    mut albums: Vec<auris_core::Album>,
-    r#type: &str,
-    genre: Option<&str>,
-    lib: &auris_library::Library,
-) -> Vec<auris_core::Album> {
-    match r#type {
-        "alphabeticalByArtist" => albums.sort_by(|a, b| {
-            a.artist
-                .to_lowercase()
-                .cmp(&b.artist.to_lowercase())
-                .then(a.title.to_lowercase().cmp(&b.title.to_lowercase()))
-        }),
-        "byGenre" => {
-            if let Some(g) = genre {
-                let g = g.to_lowercase();
-                albums.retain(|a| {
-                    lib.album(&a.id)
-                        .map(|(_, ts)| {
-                            ts.iter().any(|t| {
-                                t.genre.as_deref().map(|x| x.to_lowercase()) == Some(g.clone())
-                            })
-                        })
-                        .unwrap_or(false)
-                });
-            }
-            albums.sort_by_key(|a| a.title.to_lowercase());
-        }
-        "recent" | "byYear" => {
-            albums.sort_by(|a, b| b.year.cmp(&a.year).then(a.title.cmp(&b.title)))
-        }
-        "random" => {
-            // simple deterministic draw by id to stay reproducible
-            albums.sort_by(|a, b| {
-                let ha =
-                    a.id.bytes()
-                        .fold(0u64, |acc, b| acc.wrapping_mul(31).wrapping_add(b as u64));
-                let hb =
-                    b.id.bytes()
-                        .fold(0u64, |acc, b| acc.wrapping_mul(31).wrapping_add(b as u64));
-                ha.cmp(&hb)
-            });
-        }
-        _ => albums.sort_by_key(|a| a.title.to_lowercase()), // alphabeticalByName + default
-    }
-    albums
-}
-
-fn album_list(s: &AppState, params: &HashMap<String, String>) -> Response {
-    let r#type = param(params, "type").unwrap_or("alphabeticalByName");
-    if r#type == "starred" {
-        // favorites (#103): starred albums via star/getStarred2
-        let albums: Vec<Value> = s
-            .library
-            .favorite_albums()
-            .iter()
-            .map(|a| album_json(a, None))
-            .collect();
-        return ok(json!({ "albumList2": { "album": albums } }));
-    }
-    if r#type == "frequent" {
-        return ok(json!({ "albumList2": { "album": [] } }));
-    }
-    let offset = get_usize(params, "offset", 0);
-    let size = get_usize(params, "size", 500);
-    let genre = param(params, "genre");
-    let mut albums = s.library.albums();
-    albums = sort_albums(albums, r#type, genre, &s.library);
-    let albums: Vec<Value> = albums
-        .into_iter()
-        .skip(offset)
-        .take(size)
-        .map(|a| album_json(&a, None))
-        .collect();
-    ok(json!({ "albumList2": { "album": albums } }))
-}
-
-async fn handle(
+pub(super) async fn handle(
     State(s): State<AppState>,
     Path(method): Path<String>,
     Query(query): Query<HashMap<String, String>>,
@@ -545,7 +335,7 @@ async fn handle(
 
 /// `star`/`unstar` (#103): sets/removes a favorite. `id` = track, or album via
 /// `albumId`, or artist via `artistId` (OpenSubsonic parameters).
-fn star(s: &AppState, params: &HashMap<String, String>, on: bool) -> Response {
+pub(super) fn star(s: &AppState, params: &HashMap<String, String>, on: bool) -> Response {
     let lib = &s.library;
     let (kind, id) = if let Some(id) = param(params, "albumId") {
         (auris_core::FavKind::Album, id.to_string())
@@ -579,62 +369,4 @@ fn star(s: &AppState, params: &HashMap<String, String>, on: bool) -> Response {
         return fail(0, &format!("favori: {e}"));
     }
     ok(json!({}))
-}
-
-fn parse_range(range: &str, len: u64) -> Option<(u64, u64)> {
-    let range = range.strip_prefix("bytes=")?;
-    let (a, b) = range.split_once('-')?;
-    let start = a.parse::<u64>().ok()?;
-    let end = if b.is_empty() {
-        len.saturating_sub(1)
-    } else {
-        b.parse::<u64>().ok()?
-    };
-    Some((start, end))
-}
-
-fn urldecode(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    let bytes = s.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        match bytes[i] {
-            b'+' => {
-                out.push(' ');
-                i += 1;
-            }
-            b'%' if i + 2 < bytes.len() => {
-                let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or("");
-                match u8::from_str_radix(hex, 16) {
-                    Ok(h) => out.push(h as char),
-                    Err(_) => out.push('%'),
-                }
-                i += 3;
-            }
-            c => {
-                out.push(c as char);
-                i += 1;
-            }
-        }
-    }
-    out
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn range_bytes() {
-        assert_eq!(parse_range("bytes=0-99", 1000), Some((0, 99)));
-        assert_eq!(parse_range("bytes=500-", 1000), Some((500, 999)));
-        assert_eq!(parse_range("bytes=0-", 0), Some((0, 0)));
-        assert_eq!(parse_range("octets=0-1", 10), None);
-    }
-
-    #[test]
-    fn urldecode_utile() {
-        assert_eq!(urldecode("a+b%20c"), "a b c");
-        assert_eq!(urldecode("100%25"), "100%");
-    }
 }
