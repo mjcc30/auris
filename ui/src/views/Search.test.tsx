@@ -17,7 +17,7 @@ function renderSearch(): string {
   // apostrophes échappées en &#x27; par react-dom/server : on décode.
   return renderToStaticMarkup(
     <SearchView sources={sources} q0="" nonce={0}
-      playTrack={() => {}} playAll={() => {}} playUri={() => {}} act={async (fn) => { await fn().catch(() => {}); }} say={() => {}}
+      playAll={() => {}} playUri={() => {}} act={async (fn) => { await fn().catch(() => {}); }} say={() => {}}
       openAlbum={() => {}} openArtist={() => {}} openSource={() => {}}
       favs={{ tracks: [], albums: [], artists: [] }} onToggleFav={() => {}}
     />

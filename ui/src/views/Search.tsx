@@ -22,11 +22,10 @@ import { useEffect, useRef, useState } from "react";
 
 const CAP = 5;
 
-export function SearchView({ sources, q0, nonce, playTrack, playAll, playUri, act, say, openAlbum, openArtist, openSource, favs, onToggleFav }: {
+export function SearchView({ sources, q0, nonce, playAll, playUri, act, say, openAlbum, openArtist, openSource, favs, onToggleFav }: {
   sources: Source[];
   q0: string;
   nonce: number;
-  playTrack: (t: Track) => void;
   playAll: (ts: Track[]) => void;
   playUri: (u: string, title?: string) => void;
   act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>;
@@ -194,7 +193,7 @@ export function SearchView({ sources, q0, nonce, playTrack, playAll, playUri, ac
           <h2>{spotifyTitle(spotify.kind, spotify.name)}</h2>
           {spotify.tracks.length === 0
             ? <EmptyState icon="search" title={t("Aucun résultat pour « {q} »", { q: q.trim() })} desc={t("Essayez un autre mot-clé, un artiste ou une autre source.")} />
-            : <TrackTable tracks={spotify.tracks} playTrack={(tr) => playAll([tr])} playAll={playAll} favs={favs} onToggleFav={onToggleFav} sources={sources} />}
+            : <TrackTable tracks={spotify.tracks} playAll={playAll} favs={favs} onToggleFav={onToggleFav} sources={sources} />}
         </div>
       )}
       {!loading && results && total === 0 && <EmptyState icon="search" title={t("Aucun résultat pour « {q} »", { q: q.trim() })} desc={t("Essayez un autre mot-clé, un artiste ou une autre source.")} />}
@@ -319,7 +318,7 @@ export function SearchView({ sources, q0, nonce, playTrack, playAll, playUri, ac
           {show("tracks") && results.tracks.items.length > 0 && (
             <>
               <h2>{t("Titres")} ({results.tracks.total})</h2>
-              <TrackTable tracks={sortedTracks.slice(0, expanded.tracks ? undefined : CAP)} playTrack={playTrack} playAll={playAll} favs={favs} onToggleFav={onToggleFav} sources={sources} />
+              <TrackTable tracks={sortedTracks.slice(0, expanded.tracks ? undefined : CAP)} playAll={playAll} favs={favs} onToggleFav={onToggleFav} sources={sources} />
               {moreBtn("tracks", sortedTracks.length, results.tracks.total)}
             </>
           )}
