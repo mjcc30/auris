@@ -168,7 +168,11 @@ impl Engine {
                 }
             });
         }
-        queue::next_index(n, index, repeat)
+        if skip_ai {
+            queue::next_index_skip_ai(&flags, index, repeat)
+        } else {
+            queue::next_index(n, index, repeat)
+        }
     }
 
     pub(super) fn prev_index(&mut self) -> Option<usize> {
@@ -384,6 +388,34 @@ mod tests {
         let peeked = e.peek_next_index();
         // the real next returns the same track
         assert_eq!(e.next_index(), peeked);
+        e.stop_playback();
+    }
+
+    /// Sequential mode with auto-skip AI on (#122): the preload peek must
+    /// target the next non-AI track, exactly like `next_index` does —
+    /// otherwise the preload (and a crossfade promotion) would land on an
+    /// AI-flagged track the engine would never play (#838 iter 2).
+    #[test]
+    fn peek_sequentiel_respecte_skip_ai_838() {
+        let mut e = super::super::tests::preload_test_engine("src://local/next.wav");
+        {
+            let mut st = lock::write(&e.state);
+            let mut b = auris_core::Track::new("src://nas/b.flac".into(), "nas".into());
+            b.ai_flag = Some(true);
+            st.queue = vec![
+                auris_core::Track::new("src://nas/a.flac".into(), "nas".into()),
+                b,
+                auris_core::Track::new("src://nas/c.flac".into(), "nas".into()),
+            ];
+            st.queue_index = Some(0);
+            st.shuffle = false;
+            st.repeat = RepeatMode::Off;
+            st.status = PlayStatus::Playing;
+        }
+        e.playback.skip_ai = true;
+        // the peek skips the AI-flagged B and targets C, like the real next
+        assert_eq!(e.peek_next_index(), Some(2));
+        assert_eq!(e.next_index(), Some(2));
         e.stop_playback();
     }
 
