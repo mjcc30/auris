@@ -3,7 +3,7 @@ import { api, fmtTime, type FavKind, type Favorites, type Playlist, type Source,
 import { createClickGate, type ClickGate } from "../clickGate";
 import { Icon } from "../Icon";
 import { t } from "../i18n";
-import { fmtFormat } from "../player";
+import { fmtAlbum, fmtFormat } from "../player";
 import { sourceBadge } from "../sources";
 import { ContextMenu } from "./ContextMenu";
 import { FavHeart } from "./FavHeart";
@@ -31,8 +31,8 @@ export function TrackTable({ tracks, current, playAll, albumCover, favs, onToggl
             onClick={() => gate.schedule(() => playAll(tracks.slice(i)))}
             onDoubleClick={() => gate.doubleClick(() => window.dispatchEvent(new CustomEvent("auris:queue-add", { detail: { uri: tr.uri, title: tr.title } })))}>
             <td className="num">{albumCover && i === 0 ? <img src={albumCover} alt="" style={{ width: 28, height: 28, borderRadius: 4, verticalAlign: "middle" }} /> : i + 1}</td>
-            <td>{badge && <span className="src-badge" role="img" title={badgeLabel} aria-label={badgeLabel}><Icon name={badge.icon} size={14} /></span>}{tr.title}{tr.ai_flag === true && <span className="badge ai" style={{ marginLeft: 6 }} title={t("Piste générée par IA (détection heuristique sur le titre)")}>IA</span>}</td><td className="hide-sm">{tr.artist}</td><td className="hide-sm">{tr.album}</td>
-            <td className="hide-sm"><span className="badge">{tr.format ? fmtFormat(tr.format) : ""}</span></td>
+            <td>{badge && <span className="src-badge" role="img" title={badgeLabel} aria-label={badgeLabel}><Icon name={badge.icon} size={14} /></span>}{tr.title}{tr.ai_flag === true && <span className="badge ai" style={{ marginLeft: 6 }} title={t("Piste générée par IA (détection heuristique sur le titre)")}>IA</span>}</td><td className="hide-sm">{tr.artist}</td><td className="hide-sm">{fmtAlbum(tr.album)}</td>
+            <td className="hide-sm">{tr.format ? <span className="badge">{fmtFormat(tr.format)}</span> : "—"}</td>
             <td className="num-time">{tr.duration_secs != null ? fmtTime(tr.duration_secs) : "—"}</td>
             <td className="num" onDoubleClick={(e) => e.stopPropagation()}>
               {onMove && (

@@ -90,6 +90,7 @@ fn queue_tracks_take_the_library_copy_or_wait_for_playback() {
             SpotifyTrack {
                 uri: "spotify:track:4cOdK2wGLETKBW3PvgPWqT".into(),
                 album: Some("Hits".into()),
+                year: Some(1987),
                 ..want("Together Forever", &["Rick Astley", "Guest"], 205_500)
             },
             SpotifyTrack {
@@ -133,6 +134,7 @@ fn queue_tracks_take_the_library_copy_or_wait_for_playback() {
         )
     );
     assert_eq!(t.duration_secs, Some(205.5));
+    assert_eq!(t.year, Some(1987), "release year kept (#833)");
     assert_eq!(
         t.external_url.as_deref(),
         Some("https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT")
@@ -142,6 +144,9 @@ fn queue_tracks_take_the_library_copy_or_wait_for_playback() {
         (bare.artist.as_str(), bare.duration_secs),
         ("Artiste inconnu", None)
     );
+    // unknown album stays empty rather than « Album inconnu » (#833)
+    assert_eq!(bare.album, "");
+    assert_eq!(bare.year, None);
 }
 
 #[tokio::test]

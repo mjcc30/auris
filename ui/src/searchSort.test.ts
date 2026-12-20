@@ -10,6 +10,7 @@ import {
   filterFormat,
   groupEntriesBySource,
   sortBy,
+  sourceRowLabel,
   toTriple,
   totalOf,
   trackFormats,
@@ -180,5 +181,34 @@ describe("groupEntriesBySource (#767)", () => {
       { id: "other", name: "other", icon: "folder" },
       { id: "", name: "", icon: "folder" },
     ]);
+  });
+});
+
+describe("sourceRowLabel (#833)", () => {
+  const dir: BrowseEntry = { name: "Dossier", uri: "src://x/d/", is_dir: true, size: null, format: null, is_audio: false };
+  const raw: BrowseEntry = { name: "Piste brute", uri: "src://x/t", is_dir: false, size: null, format: null, is_audio: true };
+  const withMeta: BrowseEntry = {
+    name: "Never Gonna Give You Up — Rick Astley (Deezer)", uri: "src://dz/track/1", is_dir: false, size: null,
+    format: { kind: "codec", codec: "mp3" }, is_audio: true,
+    meta: { title: "Never Gonna Give You Up", artist: "Rick Astley", album: "Whenever You Need Somebody", duration_secs: 213, track_number: null, year: null, external_url: "https://deezer.com/track/1" },
+  };
+
+  it("titre et sous-ligne depuis les meta de la source quand présents", () => {
+    expect(sourceRowLabel(withMeta)).toEqual({
+      title: "Never Gonna Give You Up",
+      sub: "Rick Astley · Whenever You Need Somebody · 3:33",
+    });
+  });
+
+  it("sans meta : nom de l'entrée, type « Piste » ou vide pour un dossier", () => {
+    expect(sourceRowLabel(raw)).toEqual({ title: "Piste brute", sub: "Piste" });
+    expect(sourceRowLabel(dir)).toEqual({ title: "Dossier", sub: "" });
+  });
+
+  it("meta aux champs vides : champs omis, repli sur le type", () => {
+    const empty = { ...withMeta, meta: { title: "", artist: "", album: "", duration_secs: null, track_number: null, year: null, external_url: null } };
+    expect(sourceRowLabel(empty)).toEqual({ title: "Never Gonna Give You Up — Rick Astley (Deezer)", sub: "Piste" });
+    const partial = { ...withMeta, meta: { ...withMeta.meta!, album: "", duration_secs: null } };
+    expect(sourceRowLabel(partial).sub).toBe("Rick Astley");
   });
 });

@@ -1126,6 +1126,8 @@ fn smart_field_str(t: &Track, f: SmartField) -> Option<String> {
         SmartField::Format => t.format.map(|fmt| match fmt {
             auris_core::AudioFormat::Pcm { .. } => "pcm".to_string(),
             auris_core::AudioFormat::Dsd { .. } => "dsd".to_string(),
+            // codec known only (#833): the codec name itself
+            auris_core::AudioFormat::CodecOnly { codec } => codec.name().to_string(),
         }),
         SmartField::Source => Some(t.source_id.clone()),
         _ => None,
@@ -1147,7 +1149,8 @@ fn smart_field_num(t: &Track, f: SmartField) -> Option<f64> {
             | Some(auris_core::AudioFormat::Dsd { sample_rate, .. }) => {
                 Some(f64::from(sample_rate))
             }
-            None => None,
+            // unknown without opening (#833)
+            None | Some(auris_core::AudioFormat::CodecOnly { .. }) => None,
         },
         _ => None,
     }

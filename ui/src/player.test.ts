@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { fmtFormat, fmtPcmKbps, fmtPlaytime, liveOverride, nextRepeatMode, progressPct, trackCover } from "./player";
+import { fmtAlbum, fmtFormat, fmtPcmKbps, fmtPlaytime, liveOverride, nextRepeatMode, progressPct, trackCover } from "./player";
 
 describe("fmtPlaytime", () => {
   it("formate en h:mm:ss avec zéros devant", () => {
@@ -48,6 +48,30 @@ describe("fmtFormat", () => {
 
   it("DSD outside a 44.1 kHz multiple → plain DSD", () => {
     expect(fmtFormat({ kind: "dsd", sample_rate: 3000000, channels: 2 })).toBe("DSD · 2 ch");
+  });
+
+  it("variante « codec » (#833) : affiche le codec seul, jamais un badge vide", () => {
+    // Deezer (extrait mp3) et archive.org (codec déduit de l'extension) connaissent
+    // le codec sans ouvrir le flux : { kind: "codec", codec: "mp3" }.
+    expect(fmtFormat({ kind: "codec", codec: "mp3" })).toBe("MP3");
+    expect(fmtFormat({ kind: "codec", codec: "flac" })).toBe("FLAC");
+    expect(fmtFormat({ kind: "codec", codec: "ogg" })).toBe("OGG");
+    // Repli défensif : codec absent -> « — », jamais le littéral « codec ».
+    expect(fmtFormat({ kind: "codec" })).toBe("—");
+  });
+});
+
+describe("fmtAlbum", () => {
+  it("album vide, absent ou « Album inconnu » → « — » (#833)", () => {
+    expect(fmtAlbum("")).toBe("—");
+    expect(fmtAlbum(null)).toBe("—");
+    expect(fmtAlbum(undefined)).toBe("—");
+    expect(fmtAlbum("Album inconnu")).toBe("—");
+  });
+
+  it("album connu inchangé", () => {
+    expect(fmtAlbum("Blue")).toBe("Blue");
+    expect(fmtAlbum("Metallica (Black Album)")).toBe("Metallica (Black Album)");
   });
 });
 

@@ -132,6 +132,14 @@ impl AppState {
     ) -> Self {
         let settings = Settings::default();
         sources.set_stream_cache_enabled(settings.playback.stream_cache_enabled);
+        // Resolved copy of a playing Spotify track (#833): plain reads of
+        // the match memory (chosen copy, then search cache), no network.
+        // The production wiring lives in the binary (app.rs), next to the
+        // loudness lookup; this covers AppState::new callers (tests).
+        {
+            let sources = sources.clone();
+            engine.set_resolved_lookup(Some(Arc::new(move |uri: &str| sources.resolved_copy(uri))));
+        }
         AppState {
             engine: engine.clone(),
             library,

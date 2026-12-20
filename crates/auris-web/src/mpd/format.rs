@@ -94,19 +94,23 @@ pub(super) fn status_lines(state: &AppState, out: &mut String) {
         out.push_str(&format!("elapsed: {:.3}\n", st.position_secs));
         out.push_str(&format!("duration: {dur:.3}\n"));
         if let Some(f) = &st.current_format {
-            let (sr, bits, ch) = match f {
+            let fmt = match f {
                 auris_core::AudioFormat::Pcm {
                     sample_rate,
                     bits,
                     channels,
                     ..
-                } => (*sample_rate, *bits as u32, *channels as u32),
+                } => Some((*sample_rate, *bits as u32, *channels as u32)),
                 auris_core::AudioFormat::Dsd {
                     sample_rate,
                     channels,
-                } => (*sample_rate, 1, *channels as u32),
+                } => Some((*sample_rate, 1, *channels as u32)),
+                // parameters unknown without opening (#833): no audio line
+                auris_core::AudioFormat::CodecOnly { .. } => None,
             };
-            out.push_str(&format!("audio: {sr}:{bits}:{ch}\n"));
+            if let Some((sr, bits, ch)) = fmt {
+                out.push_str(&format!("audio: {sr}:{bits}:{ch}\n"));
+            }
         }
         if let Some(n) = next_index_of(&st) {
             out.push_str(&format!("nextsong: {n}\n"));

@@ -17,7 +17,6 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { chromium } from "@playwright/test";
-
 import { buildScenarios } from "./screenshots-scenarios.mjs";
 
 const args = process.argv.slice(2);

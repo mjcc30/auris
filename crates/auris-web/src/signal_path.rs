@@ -76,6 +76,8 @@ async fn get_signal_path(State(s): State<AppState>) -> Json<SignalPath> {
             sample_rate,
             channels,
         }) => ("dsd".to_string(), Some(sample_rate), None, Some(channels)),
+        // codec known only (#833): parameters unknown without opening
+        Some(AudioFormat::CodecOnly { codec }) => (codec.name().to_string(), None, None, None),
         None => (String::new(), None, None, None),
     };
     let gain_db = if pb.loudness {

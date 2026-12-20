@@ -237,3 +237,84 @@ async fn infos_avec_bio_wikipedia_cachee_dans_sled() {
         .unwrap();
     assert_eq!(resp.status(), 400);
 }
+
+/// #833: a track played from a direct URL is deliberately NOT recorded in
+/// the library (#777), yet /api/infos and /api/lyrics must answer from the
+/// engine state (current track or queue, same id) — without probing the
+/// stream (port 9 is closed: a probe would fail the request), without
+/// Wikipedia or lrclib, and without any library write.
+#[tokio::test]
+async fn infos_et_paroles_d_une_piste_hors_bibliotheque_833() {
+    let (base, src_id, wiki_calls) = spawn_server().await;
+    let http = reqwest::Client::new();
+    wait_scan_done(&http, &base, &src_id).await;
+
+    // Queue a direct URL: not a file, so never recorded (#777). The engine
+    // only publishes the queue event (no playback), so nothing is opened.
+    let st: serde_json::Value = http
+        .post(format!("{base}/api/queue/add"))
+        .json(&serde_json::json!({
+            "uri": "http://127.0.0.1:9/morceau-distant.mp3",
+            "title": "Morceau distant"
+        }))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let id = st["queue"][0]["id"].as_str().unwrap().to_string();
+    assert!(!id.is_empty());
+
+    // infos: 200 from the engine fallback, track fields only.
+    let i: serde_json::Value = http
+        .get(format!("{base}/api/infos/{id}"))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(i["track_id"], id);
+    assert_eq!(i["title"], "Morceau distant");
+    assert_eq!(i["bio"], serde_json::Value::Null);
+    assert_eq!(i["bio_source"], "none");
+    assert_eq!(i["musicbrainz"], serde_json::Value::Null);
+    assert_eq!(
+        wiki_calls.load(Ordering::Relaxed),
+        0,
+        "pas de Wikipedia pour une piste hors bibliothèque"
+    );
+
+    // lyrics: 200, empty — no tag probe (the stream is never opened),
+    // no lrclib either (the injected fetcher would have answered).
+    let l: serde_json::Value = http
+        .get(format!("{base}/api/lyrics/{id}"))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(l["track_id"], id);
+    assert_eq!(l["source"], "none");
+    assert_eq!(l["plain"], serde_json::Value::Null);
+    assert_eq!(l["synced"], serde_json::json!([]));
+
+    // no library write: the scanned WAV is still the only library track.
+    let tracks: Vec<serde_json::Value> = http
+        .get(format!("{base}/api/library/tracks"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(tracks.len(), 1);
+}

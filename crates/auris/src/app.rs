@@ -162,6 +162,12 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
             Some(auris_player::gain_for_target(lufs, target))
         })));
     }
+    // Resolved copy of a playing Spotify track (#833): plain reads of the
+    // match memory (chosen copy, then search cache), no network.
+    {
+        let sources = sources.clone();
+        engine.set_resolved_lookup(Some(Arc::new(move |uri: &str| sources.resolved_copy(uri))));
+    }
     // Persistent output mode ("local" / "browser"): restored as-is at
     // startup so it does not fall back to the Windows default.
     if let Some(mode_str) = &config.output_mode {

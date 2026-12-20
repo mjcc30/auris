@@ -7,6 +7,7 @@ import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
+import { ARCHIVE_FILTER_MOCK, BROWSE_MOCK, resetBrowseMock, SEARCH_ALBUMS_MOCK, SEARCH_ARTISTS_MOCK, SEARCH_PLAYLISTS_MOCK, SEARCH_RADIOS_MOCK, SEARCH_SOURCES_MOCK, SEARCH_TRACKS_MOCK } from "./mock-data.mjs";
 import { REMOTE_DEFAULT, REMOTE_STATES, remoteAccessBody } from "./mock-remote-access.mjs";
 
 const DIST = fileURLToPath(new URL("../dist", import.meta.url));
@@ -82,6 +83,7 @@ function initialState() {
     output_backend: "mock",
     is_live: false,
     stream_title: null,
+    resolved: null,
   };
 }
 
@@ -258,269 +260,19 @@ function setCurrent(index) {
   state.duration_secs = state.current?.duration_secs ?? 0;
   state.current_format = state.current?.format ?? null;
   state.status = state.current ? "playing" : "stopped";
+  // #833 : copie résolue d'un titre Spotify — « chosen » si le test a mémorisé
+  // un choix via PUT /api/spotify/match, sinon « search ».
+  state.resolved = state.current?.uri.startsWith("spotify:")
+    ? {
+        uri: "src://mock-archive/file/KindOfBlue/01 - So What.mp3",
+        source_id: "mock-archive",
+        source_name: "Internet Archive",
+        origin: spotifyMatches.has(state.current.uri) ? "chosen" : "search",
+      }
+    : null;
   broadcast();
   return state;
 }
-
-const BROWSE_MOCK = {
-  "src://mock-local/": [
-    { name: "musique", uri: "src://mock-local/musique/", is_dir: true, size: null, format: null, is_audio: false },
-    { name: "Morceau Un.flac", uri: "src://mock-local/morceau-un.flac", is_dir: false, size: 4200000, format: { kind: "flac", sample_rate: 44100, bits: 16, channels: 2 }, is_audio: true },
-  ],
-  "src://mock-local/musique/": [
-    { name: "Morceau Deux.flac", uri: "src://mock-local/musique/morceau-deux.flac", is_dir: false, size: 5100000, format: { kind: "flac", sample_rate: 96000, bits: 24, channels: 2 }, is_audio: true },
-    // #152 : archive .zip = dossier virtuel
-    { name: "album.zip", uri: "src://mock-local/musique/album.zip", is_dir: true, size: 12345678, format: null, is_audio: false },
-  ],
-  "src://mock-local/musique/album.zip": [
-    { name: "CD2", uri: "src://mock-local/musique/album.zip/CD2", is_dir: true, size: null, format: null, is_audio: false },
-    { name: "01 - Song.dsf", uri: "src://mock-local/musique/album.zip/01 - Song.dsf", is_dir: false, size: 9800000, format: { kind: "dsf", sample_rate: 2822400, bits: 1, channels: 2 }, is_audio: true },
-    { name: "02 - Song.flac", uri: "src://mock-local/musique/album.zip/02 - Song.flac", is_dir: false, size: 42000000, format: { kind: "flac", sample_rate: 96000, bits: 24, channels: 2 }, is_audio: true },
-  ],
-  "src://mock-local/musique/album.zip/CD2": [
-    { name: "03 - Live.dsf", uri: "src://mock-local/musique/album.zip/CD2/03 - Live.dsf", is_dir: false, size: 8800000, format: { kind: "dsf", sample_rate: 2822400, bits: 1, channels: 2 }, is_audio: true },
-  ],
-  "src://mock-nas/": [
-    { name: "flac", uri: "src://mock-nas/flac/", is_dir: true, size: null, format: null, is_audio: false },
-  ],
-  // #463 : une webradio a un « dossier » racine (le flux), mais rien à scanner
-  "src://mock-radio/": [
-    { name: "Flux FIP.mp3", uri: "src://mock-radio/flux-fip.mp3", is_dir: false, size: null, format: null, is_audio: true },
-  ],
-  // #186 : source externe « archive » avec un dossier album navigable
-  "src://mock-archive/": [
-    { name: "Metallica - Ride The Lightning (Album) (1984) [FLAC]", uri: "src://mock-archive/Metallica - Ride The Lightning (Album) (1984) [FLAC]", is_dir: true, size: null, format: null, is_audio: false },
-  ],
-  "src://mock-archive/Metallica - Ride The Lightning (Album) (1984) [FLAC]": [
-    { name: "01 - Fight Fire With Fire.flac", uri: "src://mock-archive/Metallica - Ride The Lightning (Album) (1984) [FLAC]/01 - Fight Fire With Fire.flac", is_dir: false, size: 9800000, format: { kind: "flac", sample_rate: 96000, bits: 24, channels: 2 }, is_audio: true },
-  ],
-  // #552 : item archive.org (source kind "archive") avec fichiers de formats mixtes
-  "src://mock-arch2/": [
-    { name: "KindOfBlue", uri: "src://mock-arch2/item/KindOfBlue", is_dir: true, size: null, format: null, is_audio: false },
-  ],
-  "src://mock-arch2/item/KindOfBlue": [
-    { name: "01 - So What.flac", uri: "src://mock-arch2/file/KindOfBlue/01 - So What.flac", is_dir: false, size: 42000000, format: { kind: "flac", sample_rate: 44100, bits: 16, channels: 2 }, is_audio: true },
-    { name: "02 - Freddie Freeloader.flac", uri: "src://mock-arch2/file/KindOfBlue/02 - Freddie Freeloader.flac", is_dir: false, size: 61000000, format: { kind: "flac", sample_rate: 96000, bits: 24, channels: 2 }, is_audio: true },
-    { name: "01 - So What.mp3", uri: "src://mock-arch2/file/KindOfBlue/01 - So What.mp3", is_dir: false, size: 8100000, format: { kind: "mp3", sample_rate: 44100, bits: 16, channels: 2 }, is_audio: true },
-    { name: "03 - Blue In Green.dsf", uri: "src://mock-arch2/file/KindOfBlue/03 - Blue In Green.dsf", is_dir: false, size: 88000000, format: { kind: "dsf", sample_rate: 2822400, bits: 1, channels: 2 }, is_audio: true },
-  ],
-  // #510 : arborescence Qobuz façon play.qobuz.com (Découvrir / Magazine / Favoris / Mes playlists)
-  "src://mock-qobuz/": [
-    { name: "Découvrir", uri: "src://mock-qobuz/discover/", is_dir: true, size: null, format: null, is_audio: false },
-    { name: "Magazine", uri: "src://mock-qobuz/magazine/", is_dir: true, size: null, format: null, is_audio: false },
-    { name: "Favoris", uri: "src://mock-qobuz/favorites/", is_dir: true, size: null, format: null, is_audio: false },
-    { name: "Mes playlists", uri: "src://mock-qobuz/playlists/", is_dir: true, size: null, format: null, is_audio: false },
-  ],
-  "src://mock-qobuz/discover/": [
-    { name: "Nouveautés", uri: "src://mock-qobuz/discover/new-releases/", is_dir: true, size: null, format: null, is_audio: false },
-    { name: "Meilleures ventes", uri: "src://mock-qobuz/discover/best-sellers/", is_dir: true, size: null, format: null, is_audio: false },
-    { name: "Les plus écoutés", uri: "src://mock-qobuz/discover/most-streamed/", is_dir: true, size: null, format: null, is_audio: false },
-    { name: "Sorties suivies", uri: "src://mock-qobuz/discover/followed-releases/", is_dir: true, size: null, format: null, is_audio: false },
-    { name: "Playlists Qobuz", uri: "src://mock-qobuz/discover/playlists/", is_dir: true, size: null, format: null, is_audio: false },
-    { name: "Tags", uri: "src://mock-qobuz/discover/tags/", is_dir: true, size: null, format: null, is_audio: false },
-  ],
-  "src://mock-qobuz/discover/new-releases/": [
-    { name: "Dune (Live) — Hans Zimmer", uri: "src://mock-qobuz/album/abc123/", is_dir: true, size: null, format: null, is_audio: false },
-    { name: "The Meeting — AMG", uri: "src://mock-qobuz/album/xyz789/", is_dir: true, size: null, format: null, is_audio: false },
-  ],
-  "src://mock-qobuz/discover/followed-releases/": [
-    { name: "Beat'em All — SHIBUYA!", uri: "src://mock-qobuz/album/be1/", is_dir: true, size: null, format: null, is_audio: false },
-  ],
-  "src://mock-qobuz/discover/playlists/": [
-    { name: "Sélection de la rédaction — Qobuz", uri: "src://mock-qobuz/playlist/900001/", is_dir: true, size: null, format: null, is_audio: false },
-  ],
-  "src://mock-qobuz/discover/tags/": [
-    { name: "Best of", uri: "src://mock-qobuz/discover/tag/best-of/", is_dir: true, size: null, format: null, is_audio: false },
-  ],
-  "src://mock-qobuz/discover/tag/best-of/": [
-    { name: "Best of 2026 — Qobuz", uri: "src://mock-qobuz/playlist/900002/", is_dir: true, size: null, format: null, is_audio: false },
-  ],
-  "src://mock-qobuz/magazine/": [
-    { name: "Stories", uri: "src://mock-qobuz/magazine/stories/", is_dir: true, size: null, format: null, is_audio: false },
-    { name: "Distinctions de la presse", uri: "src://mock-qobuz/magazine/awards/", is_dir: true, size: null, format: null, is_audio: false },
-  ],
-  "src://mock-qobuz/magazine/stories/": [
-    { name: "À la une", uri: "src://mock-qobuz/magazine/stories/editor-picks/", is_dir: true, size: null, format: null, is_audio: false },
-    { name: "Actualités", uri: "src://mock-qobuz/magazine/stories/news/", is_dir: true, size: null, format: null, is_audio: false },
-    { name: "Interviews", uri: "src://mock-qobuz/magazine/stories/interviews/", is_dir: true, size: null, format: null, is_audio: false },
-  ],
-  "src://mock-qobuz/magazine/stories/news/": [
-    { name: "Qobuzissime : AMG — « The Meeting »", uri: "src://mock-qobuz/story/ABC123", is_dir: false, size: null, format: null, is_audio: false },
-  ],
-  // #83 : rails éditoriaux de l'accueil (sélections de la rédaction, magazine à la une)
-  "src://mock-qobuz/discover/editor-picks/": [
-    { name: "The Meeting — AMG", uri: "src://mock-qobuz/album/xyz789/", is_dir: true, size: null, format: null, is_audio: false },
-    { name: "Dune (Live) — Hans Zimmer", uri: "src://mock-qobuz/album/abc123/", is_dir: true, size: null, format: null, is_audio: false },
-  ],
-  "src://mock-qobuz/magazine/stories/editor-picks/": [
-    { name: "Qobuzissime : AMG — « The Meeting »", uri: "src://mock-qobuz/story/EDITO1", is_dir: false, size: null, format: null, is_audio: false },
-  ],
-  "src://mock-qobuz/magazine/awards/": [
-    { name: "Qobuzissime", uri: "src://mock-qobuz/award/aw1/", is_dir: true, size: null, format: null, is_audio: false },
-  ],
-  "src://mock-qobuz/award/aw1/": [
-    { name: "The Meeting — AMG", uri: "src://mock-qobuz/album/xyz789/", is_dir: true, size: null, format: null, is_audio: false },
-  ],
-  "src://mock-qobuz/favorites/": [
-    { name: "Albums", uri: "src://mock-qobuz/favorites/albums/", is_dir: true, size: null, format: null, is_audio: false },
-    { name: "Artistes", uri: "src://mock-qobuz/favorites/artists/", is_dir: true, size: null, format: null, is_audio: false },
-    { name: "Pistes", uri: "src://mock-qobuz/favorites/tracks/", is_dir: true, size: null, format: null, is_audio: false },
-    { name: "Playlists", uri: "src://mock-qobuz/favorites/playlists/", is_dir: true, size: null, format: null, is_audio: false },
-    { name: "Labels", uri: "src://mock-qobuz/favorites/labels/", is_dir: true, size: null, format: null, is_audio: false },
-    { name: "Récompenses", uri: "src://mock-qobuz/favorites/awards/", is_dir: true, size: null, format: null, is_audio: false },
-    { name: "Articles", uri: "src://mock-qobuz/favorites/articles/", is_dir: true, size: null, format: null, is_audio: false },
-  ],
-  "src://mock-qobuz/favorites/albums/": [
-    { name: "The Meeting — AMG", uri: "src://mock-qobuz/album/xyz789/", is_dir: true, size: null, format: null, is_audio: false },
-  ],
-  "src://mock-qobuz/favorites/labels/": [
-    { name: "Nonesuch", uri: "src://mock-qobuz/label/5/", is_dir: true, size: null, format: null, is_audio: false },
-  ],
-  "src://mock-qobuz/label/5/": [
-    { name: "At the Purchaser's Option — Rhiannon Giddens", uri: "src://mock-qobuz/album/pu1/", is_dir: true, size: null, format: null, is_audio: false },
-  ],
-  "src://mock-qobuz/favorites/articles/": [
-    { name: "Qobuzissime : AMG — « The Meeting »", uri: "src://mock-qobuz/story/ABC123", is_dir: false, size: null, format: null, is_audio: false },
-  ],
-  "src://mock-qobuz/playlists/": [
-    { name: "An Introduction to Qobuz", uri: "src://mock-qobuz/playlist/504746/", is_dir: true, size: null, format: null, is_audio: false },
-  ],
-  "src://mock-qobuz/playlist/504746/": [
-    { name: "1. Melanie De Biasio — Your Freedom Is the End of Me (03:50)", uri: "src://mock-qobuz/track/11", is_dir: false, size: null, format: { kind: "flac", sample_rate: 48000, bits: 24, channels: 2 }, is_audio: true },
-    { name: "2. Rhiannon Giddens — At the Purchaser's Option (04:16)", uri: "src://mock-qobuz/track/12", is_dir: false, size: null, format: { kind: "flac", sample_rate: 44100, bits: 16, channels: 2 }, is_audio: true },
-    { name: "3. Led Zeppelin — Whole Lotta Love (Remaster) (05:34)", uri: "src://mock-qobuz/track/13", is_dir: false, size: null, format: { kind: "flac", sample_rate: 96000, bits: 24, channels: 2 }, is_audio: true },
-  ],
-  "src://mock-qobuz/album/abc123/": [
-    { name: "1. Hans Zimmer — Main Title (03:12)", uri: "src://mock-qobuz/track/21", is_dir: false, size: null, format: { kind: "flac", sample_rate: 96000, bits: 24, channels: 2 }, is_audio: true },
-    { name: "2. Hans Zimmer — The Duloc Battle (04:01)", uri: "src://mock-qobuz/track/22", is_dir: false, size: null, format: { kind: "flac", sample_rate: 96000, bits: 24, channels: 2 }, is_audio: true },
-  ],
-  // #290 + #514 : source Tidal — arborescence façon web player (Accueil / Explorer / Ma collection)
-  "src://mock-tidal/": [
-    { name: "Accueil", uri: "src://mock-tidal/home", is_dir: true, size: null, format: null, is_audio: false },
-    { name: "Explorer", uri: "src://mock-tidal/explorer", is_dir: true, size: null, format: null, is_audio: false },
-    { name: "Ma collection", uri: "src://mock-tidal/collection", is_dir: true, size: null, format: null, is_audio: false },
-  ],
-  "src://mock-tidal/home": [
-    { name: "Activité", uri: "src://mock-tidal/home/activity", is_dir: true, size: null, format: null, is_audio: false },
-    { name: "1. ArtA — Song A (03:20)", uri: "src://mock-tidal/track/501", is_dir: false, size: null, format: { kind: "flac", sample_rate: 44100, bits: 16, channels: 2 }, is_audio: true },
-    { name: "Album A — ArtA", uri: "src://mock-tidal/album/601", is_dir: true, size: null, format: null, is_audio: false },
-    { name: "Mix du vendredi", uri: "src://mock-tidal/playlist/uuid-1", is_dir: true, size: null, format: null, is_audio: false },
-  ],
-  "src://mock-tidal/home/activity": [
-    { name: "A very chilly christmas — Chilly Gonzales", uri: "src://mock-tidal/album/161451880", is_dir: true, size: null, format: null, is_audio: false },
-  ],
-  "src://mock-tidal/explorer": [
-    { name: "Explorer", uri: "src://mock-tidal/explorer/explore", is_dir: true, size: null, format: null, is_audio: false },
-    { name: "Nouveautés", uri: "src://mock-tidal/explorer/new", is_dir: true, size: null, format: null, is_audio: false },
-    { name: "Top", uri: "src://mock-tidal/explorer/top", is_dir: true, size: null, format: null, is_audio: false },
-    { name: "Vidéos recommandées", uri: "src://mock-tidal/explorer/videos", is_dir: true, size: null, format: null, is_audio: false },
-    { name: "Toutes les vidéos", uri: "src://mock-tidal/explorer/allvideos", is_dir: true, size: null, format: null, is_audio: false },
-    { name: "Mix", uri: "src://mock-tidal/explorer/mixpage", is_dir: true, size: null, format: null, is_audio: false },
-    { name: "Hi-Res", uri: "src://mock-tidal/explorer/hires", is_dir: true, size: null, format: null, is_audio: false },
-  ],
-  "src://mock-tidal/explorer/top": [
-    { name: "1. ArtA — Song A (03:20)", uri: "src://mock-tidal/track/501", is_dir: false, size: null, format: { kind: "flac", sample_rate: 44100, bits: 16, channels: 2 }, is_audio: true },
-    { name: "2. ArtB — Song B (03:00)", uri: "src://mock-tidal/track/502", is_dir: false, size: null, format: { kind: "flac", sample_rate: 192000, bits: 24, channels: 2 }, is_audio: true },
-    { name: "Album A — ArtA", uri: "src://mock-tidal/album/601", is_dir: true, size: null, format: null, is_audio: false },
-    { name: "Artiste H", uri: "src://mock-tidal/artist/701", is_dir: true, size: null, format: null, is_audio: false },
-    { name: "Mix du vendredi", uri: "src://mock-tidal/playlist/uuid-1", is_dir: true, size: null, format: null, is_audio: false },
-  ],
-  "src://mock-tidal/explorer/videos": [
-    { name: "Clip A", uri: "src://mock-tidal/video/801", is_dir: false, size: null, format: null, is_audio: false },
-  ],
-  "src://mock-tidal/collection": [
-    { name: "Albums", uri: "src://mock-tidal/collection/albums", is_dir: true, size: null, format: null, is_audio: false },
-    { name: "Artistes", uri: "src://mock-tidal/collection/artists", is_dir: true, size: null, format: null, is_audio: false },
-    { name: "Pistes", uri: "src://mock-tidal/collection/tracks", is_dir: true, size: null, format: null, is_audio: false },
-    { name: "Vidéos", uri: "src://mock-tidal/collection/videos", is_dir: true, size: null, format: null, is_audio: false },
-    { name: "Mixes", uri: "src://mock-tidal/collection/mixes", is_dir: true, size: null, format: null, is_audio: false },
-    { name: "Playlists", uri: "src://mock-tidal/collection/playlists", is_dir: true, size: null, format: null, is_audio: false },
-  ],
-  "src://mock-tidal/collection/videos": [
-    { name: "Clip A", uri: "src://mock-tidal/video/801", is_dir: false, size: null, format: null, is_audio: false },
-  ],
-  "src://mock-tidal/collection/mixes": [
-    { name: "Daily Mix 1", uri: "src://mock-tidal/mix/mx1", is_dir: false, size: null, format: null, is_audio: false },
-  ],
-  "src://mock-tidal/collection/playlists": [
-    { name: "Mix du vendredi", uri: "src://mock-tidal/playlist/uuid-1", is_dir: true, size: null, format: null, is_audio: false },
-    { name: "Dossier 9", uri: "src://mock-tidal/collection/playlists/folder/f9", is_dir: true, size: null, format: null, is_audio: false },
-  ],
-  "src://mock-tidal/collection/playlists/folder/f9": [
-    { name: "Playlist publique", uri: "src://mock-tidal/playlist/uuid-2", is_dir: true, size: null, format: null, is_audio: false },
-  ],
-  // legacy aliases (#290): the old root paths still resolve
-  "src://mock-tidal/top": [
-    { name: "1. ArtA — Song A (03:20)", uri: "src://mock-tidal/track/501", is_dir: false, size: null, format: { kind: "flac", sample_rate: 44100, bits: 16, channels: 2 }, is_audio: true },
-  ],
-  "src://mock-tidal/videos": [
-    { name: "Clip A", uri: "src://mock-tidal/video/801", is_dir: false, size: null, format: null, is_audio: false },
-  ],
-  "src://mock-tidal/favorites": [
-    { name: "Albums", uri: "src://mock-tidal/favorites/albums", is_dir: true, size: null, format: null, is_audio: false },
-    { name: "Pistes", uri: "src://mock-tidal/favorites/tracks", is_dir: true, size: null, format: null, is_audio: false },
-    { name: "Artistes", uri: "src://mock-tidal/favorites/artists", is_dir: true, size: null, format: null, is_audio: false },
-    { name: "Vidéos", uri: "src://mock-tidal/favorites/videos", is_dir: true, size: null, format: null, is_audio: false },
-  ],
-  "src://mock-tidal/favorites/tracks": [
-    { name: "1. ArtA — Song A (03:20)", uri: "src://mock-tidal/track/501", is_dir: false, size: null, format: { kind: "flac", sample_rate: 44100, bits: 16, channels: 2 }, is_audio: true },
-  ],
-  "src://mock-tidal/playlists": [
-    { name: "Mix du vendredi", uri: "src://mock-tidal/playlist/uuid-1", is_dir: true, size: null, format: null, is_audio: false },
-  ],
-  "src://mock-tidal/playlist/uuid-1": [
-    { name: "1. ArtA — Song A (03:20)", uri: "src://mock-tidal/track/501", is_dir: false, size: null, format: { kind: "flac", sample_rate: 44100, bits: 16, channels: 2 }, is_audio: true },
-  ],
-  "src://mock-tidal/album/601": [
-    { name: "1. ArtA — Song A (03:20)", uri: "src://mock-tidal/track/501", is_dir: false, size: null, format: { kind: "flac", sample_rate: 44100, bits: 16, channels: 2 }, is_audio: true },
-
-  ],
-};
-
-// #208 : restauration du listing après une suppression (reset)
-const BROWSE_MOCK_INIT = JSON.parse(JSON.stringify(BROWSE_MOCK));
-function resetBrowseMock() {
-  for (const k of Object.keys(BROWSE_MOCK)) delete BROWSE_MOCK[k];
-  Object.assign(BROWSE_MOCK, JSON.parse(JSON.stringify(BROWSE_MOCK_INIT)));
-}
-
-// #477 : résultats de recherche « bibliothèque » (titres/albums/artistes/playlists/radios)
-// filtrés par q comme le backend, pour tester chips/tri/filtres de la page Recherche v2.
-// Les pistes ont source_id "local" : le filtre ?source= les exclut sauf pour "local".
-const SEARCH_TRACKS_MOCK = [
-  { id: "s1", title: "Nothing Else Matters", artist: "Metallica", album: "Metallica (Black Album)", album_artist: "Metallica", duration_secs: 367, track_number: 3, disc_number: 1, year: 1991, genre: "Metal", uri: "auris://local/s1", source_id: "local", format: { kind: "flac", sample_rate: 44100, bits: 24, channels: 2 }, size_bytes: null, has_cover: false },
-  { id: "s2", title: "Enter Sandman", artist: "Metallica", album: "Metallica (Black Album)", album_artist: "Metallica", duration_secs: 332, track_number: 1, disc_number: 1, year: 1991, genre: "Metal", uri: "auris://local/s2", source_id: "local", format: { kind: "mp3", sample_rate: 44100, bits: 16, channels: 2 }, size_bytes: null, has_cover: false },
-];
-const SEARCH_ALBUMS_MOCK = [
-  { id: "sa1", title: "Ride The Lightning", artist: "Metallica", year: 1984, cover_track_id: "s2", track_count: 8, duration_secs: 2600 },
-  { id: "sa2", title: "Master of Puppets", artist: "Metallica", year: 1986, cover_track_id: "s1", track_count: 9, duration_secs: 2900 },
-];
-const SEARCH_ARTISTS_MOCK = [
-  { id: "sar1", name: "Metallica", album_count: 8 },
-  { id: "sar2", name: "Metallica Tribute Band", album_count: 1 },
-];
-const SEARCH_PLAYLISTS_MOCK = [
-  { id: "spl1", name: "Metallica live 1991", track_ids: ["s1", "s2"], created_at: 1_700_000_000 },
-];
-const SEARCH_RADIOS_MOCK = [
-  { id: "sr1", name: "Metallica Radio", url: "http://stream.example/metallica", origin: "builtin" },
-];
-
-// #186 : résultats de recherche « Sources externes » (filtrés par q et source comme le backend)
-const SEARCH_SOURCES_MOCK = [
-  { name: "Metallica - Ride The Lightning (Album) (1984) [FLAC] — Metallica", uri: "src://mock-archive/Metallica - Ride The Lightning (Album) (1984) [FLAC]", is_dir: true, size: null, format: null, is_audio: false },
-  { name: "Ride The Lightning — Metallica (Qobuz)", uri: "src://mock-qobuz/albums/abc123", is_dir: true, size: null, format: null, is_audio: false },
-  // #290 : entrée « Tidal » dans les résultats de recherche « Sources externes »
-  { name: "Top — Tidal", uri: "src://mock-tidal/top", is_dir: true, size: null, format: null, is_audio: false },
-];
-
-// #755 : items archive.org avec année, collection, créateur et formats (filtres de recherche).
-const ARCHIVE_FILTER_MOCK = [
-  { name: "Metallica - Ride The Lightning (Album) (1984) [FLAC] — Metallica", year: 1984, collection: "audio_music", creator: "Metallica", formats: ["flac"], downloads: 2000, uri: "Metallica - Ride The Lightning (Album) (1984) [FLAC]" },
-  { name: "Grateful Dead Live at Winterland — Grateful Dead (1974 · etree)", year: 1974, collection: "etree", creator: "Grateful Dead", formats: ["flac", "mp3"], downloads: 900, id: "gd74" },
-  { name: "Kind of Blue — Miles Davis (1959 · hifidelity)", year: 1959, collection: "hifidelity", creator: "Miles Davis", formats: ["flac"], downloads: 500, id: "kob" },
-  { name: "Early Blues 78s — Various (1928 · 78rpm)", year: 1928, collection: "78rpm", creator: "Various", formats: ["mp3"], downloads: 100, id: "blues78" },
-];
 
 // #154 : catalogue communautaire de plugins (registre index.json mock) +
 // liste des plugins « installés » (état du mock).

@@ -76,7 +76,11 @@ pub fn parse_line(src_id: &str, line: &str) -> Option<BrowseEntry> {
         _ => {}
     }
     let title = parts.next().unwrap_or("").trim();
-    let uploader = parts.next().unwrap_or("").trim();
+    // yt-dlp prints NA for a missing field: no « NA — titre » (#833)
+    let uploader = match parts.next().unwrap_or("").trim() {
+        "" | "NA" => "",
+        u => u,
+    };
     let dur = parts.next().unwrap_or("").trim();
     let name = if uploader.is_empty() {
         title.to_string()
@@ -178,6 +182,16 @@ mod tests {
     fn parse_ligne_sans_uploader() {
         let e = parse_line("yt", "abc123|Titre seul||300").unwrap();
         assert_eq!(e.name, "Titre seul");
+    }
+
+    #[test]
+    fn parse_ligne_uploader_na_filtre_833() {
+        // yt-dlp prints NA for a missing uploader: no « NA — titre » (#833)
+        let e = parse_line("yt", "abc123|Titre seul|NA|300").unwrap();
+        assert_eq!(e.name, "Titre seul");
+        // no album is ever invented for a YouTube entry
+        let m = e.meta.expect("duration known");
+        assert_eq!(m.album, "");
     }
 
     #[test]
