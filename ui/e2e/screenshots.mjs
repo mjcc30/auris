@@ -68,7 +68,7 @@ async function waitServer(timeoutMs = 20000) {
   }
 }
 
-const SCENARIOS = buildScenarios({ BASE, post, openHome });
+const SCENARIOS = buildScenarios({ BASE, OUT, post, openHome });
 
 // Fresh mock state with the given sources, on the home page.
 async function openHome(page, extraSources = []) {

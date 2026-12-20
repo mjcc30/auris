@@ -1,11 +1,13 @@
+import { join } from "node:path";
+
 // Scénarios par issue pour ui/e2e/screenshots.mjs (#322) : rejoués tels quels sur main
 // (avant) et sur la branche de la PR (après). Une entrée par issue visuelle.
-// `BASE`, `post` et `openHome` viennent de screenshots.mjs.
+// `BASE`, `OUT`, `post` et `openHome` viennent de screenshots.mjs.
 
 // Scénarios spécifiques à une issue : rejoués tels quels sur main (avant) et
 // sur la branche de la PR (après) — la différence entre les deux captures
 // montre que l'issue est résolue. Ajouter un entry par nouvelle issue visuelle.
-export const buildScenarios = ({ BASE, post, openHome }) => ({
+export const buildScenarios = ({ BASE, OUT, post, openHome }) => ({
   // #314 (PR #325) — éditer une source SMB re-sonde : la pastille HS doit repasser verte.
   314: async (page) => {
     await post("/api/__test/reset");
@@ -426,5 +428,31 @@ export const buildScenarios = ({ BASE, post, openHome }) => ({
     const card = page.locator(".src-card", { hasText: "Spotify Connect" }).first();
     await card.waitFor({ state: "visible", timeout: 10000 });
     await page.waitForTimeout(500);
+  },
+  // #850 — Réglages → Accès distant (Tailscale, lecture seule). Sur main (avant)
+  // la section n'existe pas : la capture montre la vue Réglages actuelle. Sur la
+  // branche (après) : issue-850.png = « Pas encore publié », plus une capture par
+  // état (issue-850-<état>.png).
+  850: async (page) => {
+    await post("/api/__test/reset");
+    await page.goto(BASE + "/", { waitUntil: "networkidle" });
+    await page.locator(".nav-item", { hasText: "Réglages" }).click();
+    await page.locator(".set-group", { hasText: "Système" }).first().waitFor();
+    const group = page.locator(".set-group", { hasText: "Accès distant" });
+    if ((await group.count()) === 0) return; // before: nothing to open yet
+    const open = async (state) => {
+      await post("/api/__test/remote-access", { state });
+      await page.reload({ waitUntil: "networkidle" });
+      await page.locator(".nav-item", { hasText: "Réglages" }).click();
+      await group.locator(".set-group-head").click();
+      await group.locator(".remote-access .pill").first().waitFor();
+      await group.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(400);
+    };
+    for (const state of ["not_installed", "stopped", "ready"]) {
+      await open(state);
+      await page.screenshot({ path: join(OUT, `issue-850-${state}.png`) });
+    }
+    await open("not_published");
   },
 });
