@@ -2,10 +2,13 @@
 
 use auris_core::{PlayStatus, RepeatMode};
 
-use super::{Engine, lock, queue};
+use super::{Engine, lock};
+use crate::{queue, shuffle};
 
 impl Engine {
     pub(super) fn play_queue_index(&mut self, idx: usize) {
+        // the played track becomes the current step of the shuffle cycle (#838)
+        self.sync_shuffle_cursor(idx);
         let track = {
             let st = lock::read(&self.state);
             st.queue.get(idx).cloned()
@@ -53,6 +56,64 @@ impl Engine {
         }
     }
 
+    /// Creates the shuffle cycle order on first use (#838): a fresh
+    /// permutation with the current track first.
+    fn ensure_shuffle_order(&mut self, n: usize) {
+        if lock::read(&self.shuffle_order).is_some() {
+            return;
+        }
+        let current = lock::read(&self.state).queue_index;
+        let mut guard = lock::write(&self.shuffle_order);
+        if guard.is_none() {
+            *guard = Some(shuffle::ShuffleOrder::new(n, current, &mut self.rng));
+        }
+    }
+
+    /// Puts the shuffle cursor on the track actually playing (direct pick,
+    /// crossfade promotion) (#838).
+    pub(super) fn sync_shuffle_cursor(&self, idx: usize) {
+        if let Some(o) = lock::write(&self.shuffle_order).as_mut() {
+            o.sync_to(idx);
+        }
+    }
+
+    /// Shuffle next: advances the cycle cursor, skipping AI-flagged tracks
+    /// when "auto skip" is on (#122, #838).
+    fn shuffle_next_index(
+        &mut self,
+        flags: &[bool],
+        repeat: RepeatMode,
+        skip_ai: bool,
+    ) -> Option<usize> {
+        let n = flags.len();
+        self.ensure_shuffle_order(n);
+        if !skip_ai {
+            let mut guard = lock::write(&self.shuffle_order);
+            return guard
+                .as_mut()
+                .and_then(|o| o.advance(repeat, &mut self.rng));
+        }
+        let mut last = None;
+        for _ in 0..n {
+            let cand = {
+                let mut guard = lock::write(&self.shuffle_order);
+                guard
+                    .as_mut()
+                    .and_then(|o| o.advance(repeat, &mut self.rng))
+            };
+            match cand {
+                None => return last,
+                Some(j) => {
+                    if !flags.get(j).copied().unwrap_or(false) {
+                        return Some(j);
+                    }
+                    last = Some(j);
+                }
+            }
+        }
+        last
+    }
+
     pub(super) fn next_index(&mut self) -> Option<usize> {
         let (flags, n, index, shuffle, repeat, skip_ai) = {
             let st = lock::read(&self.state);
@@ -68,11 +129,46 @@ impl Engine {
                 self.playback.skip_ai,
             )
         };
-        if skip_ai {
-            queue::next_index_skip_ai(&flags, index, shuffle, repeat, self.rng.next())
+        if shuffle && n > 1 && index.is_some() {
+            self.shuffle_next_index(&flags, repeat, skip_ai)
+        } else if skip_ai {
+            queue::next_index_skip_ai(&flags, index, repeat)
         } else {
-            queue::next_index(n, index, shuffle, repeat, self.rng.next())
+            queue::next_index(n, index, repeat)
         }
+    }
+
+    /// Next track without moving anything: the preload peek (#838). At the
+    /// end of a shuffle cycle it returns `None` (no gapless across the
+    /// cycle boundary; repeat all starts a fresh permutation at the
+    /// transition itself).
+    pub(super) fn peek_next_index(&mut self) -> Option<usize> {
+        let (flags, n, index, shuffle, repeat, skip_ai) = {
+            let st = lock::read(&self.state);
+            (
+                st.queue
+                    .iter()
+                    .map(|t| t.ai_flag.unwrap_or(false))
+                    .collect::<Vec<_>>(),
+                st.queue.len(),
+                st.queue_index,
+                st.shuffle,
+                st.repeat,
+                self.playback.skip_ai,
+            )
+        };
+        if shuffle && n > 1 && index.is_some() {
+            self.ensure_shuffle_order(n);
+            let guard = lock::read(&self.shuffle_order);
+            return guard.as_ref().and_then(|o| {
+                if skip_ai {
+                    o.peek_next_skip_ai(&flags)
+                } else {
+                    o.peek_next()
+                }
+            });
+        }
+        queue::next_index(n, index, repeat)
     }
 
     pub(super) fn prev_index(&mut self) -> Option<usize> {
@@ -86,7 +182,13 @@ impl Engine {
                 st.repeat,
             )
         };
-        queue::prev_index(n, index, position_secs, shuffle, repeat, self.rng.next())
+        if shuffle && n > 1 && index.is_some() && position_secs <= 3.0 {
+            // previous step of the shuffle cycle (#838)
+            self.ensure_shuffle_order(n);
+            let mut guard = lock::write(&self.shuffle_order);
+            return guard.as_mut().and_then(|o| o.retreat(repeat));
+        }
+        queue::prev_index(n, index, position_secs, repeat)
     }
 
     pub(super) fn pause(&mut self) {
@@ -154,6 +256,7 @@ mod tests {
             position_secs: 90.0,
             shuffle: true,
             repeat: RepeatMode::All,
+            shuffle_order: None,
         }
     }
 
@@ -162,7 +265,26 @@ mod tests {
         // a fresh start: nothing playing
         e.mixer = None;
         lock::write(&e.state).status = PlayStatus::Stopped;
-        saved.apply_to(&mut lock::write(&e.state));
+        // same wiring as PlayerEngine::restore_queue (#837, #838)
+        let order = saved.apply_to(&mut lock::write(&e.state));
+        *lock::write(&e.shuffle_order) = order;
+        e
+    }
+
+    /// Engine with an n-track queue, shuffle on, track 0 current.
+    fn shuffle_engine(n: usize, repeat: RepeatMode) -> Engine {
+        let e = super::super::tests::preload_test_engine("src://local/next.wav");
+        {
+            let mut st = lock::write(&e.state);
+            st.queue = (0..n)
+                .map(|i| auris_core::Track::new(format!("src://nas/{i:02}.flac"), "nas".into()))
+                .collect();
+            st.queue_index = Some(0);
+            st.shuffle = true;
+            st.repeat = repeat;
+            st.status = PlayStatus::Playing;
+            st.position_secs = 1.0;
+        }
         e
     }
 
@@ -206,5 +328,118 @@ mod tests {
         assert_eq!(st.queue.len(), 10);
         assert_eq!(st.queue_index, None);
         assert!(st.current.is_none());
+    }
+
+    #[test]
+    fn shuffle_next_joue_chaque_piste_une_fois_puis_arrete_838() {
+        let mut e = shuffle_engine(10, RepeatMode::Off);
+        let mut played = vec![0];
+        for _ in 0..9 {
+            let i = e.next_index().unwrap();
+            e.play_queue_index(i);
+            played.push(i);
+        }
+        let mut sorted = played.clone();
+        sorted.sort();
+        assert_eq!(sorted, (0..10).collect::<Vec<_>>());
+        // end of the cycle, repeat off: stop
+        assert_eq!(e.next_index(), None);
+        e.stop_playback();
+    }
+
+    #[test]
+    fn shuffle_repeat_all_recommence_sans_la_derniere_838() {
+        let mut e = shuffle_engine(6, RepeatMode::All);
+        let mut played = vec![0];
+        for _ in 0..5 {
+            let i = e.next_index().unwrap();
+            e.play_queue_index(i);
+            played.push(i);
+        }
+        let last = *played.last().unwrap();
+        let first = e.next_index().unwrap();
+        assert_ne!(first, last);
+        e.stop_playback();
+    }
+
+    #[test]
+    fn shuffle_prev_recule_dans_le_cycle_838() {
+        let mut e = shuffle_engine(5, RepeatMode::Off);
+        let a = e.next_index().unwrap();
+        e.play_queue_index(a);
+        let b = e.next_index().unwrap();
+        e.play_queue_index(b);
+        // position <= 3 s: previous step of the cycle
+        assert_eq!(e.prev_index(), Some(a));
+        assert_eq!(e.prev_index(), Some(0));
+        // position > 3 s: restart the current track (unchanged behavior)
+        lock::write(&e.state).position_secs = 10.0;
+        assert_eq!(e.prev_index(), Some(b));
+        e.stop_playback();
+    }
+
+    #[test]
+    fn shuffle_peek_ne_bouge_pas_le_cycle_838() {
+        let mut e = shuffle_engine(5, RepeatMode::Off);
+        let peeked = e.peek_next_index();
+        // the real next returns the same track
+        assert_eq!(e.next_index(), peeked);
+        e.stop_playback();
+    }
+
+    #[test]
+    fn suppression_en_cours_ajuste_le_cycle_838() {
+        let mut e = shuffle_engine(6, RepeatMode::Off);
+        let mut played = vec![0usize];
+        for _ in 0..2 {
+            let i = e.next_index().unwrap();
+            e.play_queue_index(i);
+            played.push(i);
+        }
+        // remove an unheard track through the real command path
+        let unheard = (0..6).find(|&j| !played.contains(&j)).unwrap();
+        e.handle_command(super::super::Command::RemoveQueueItem(unheard));
+        // finishing the cycle: no heard track replayed, each remaining once
+        let remap = |j: usize| if j > unheard { j - 1 } else { j };
+        let mut rest = vec![];
+        while let Some(i) = e.next_index() {
+            e.play_queue_index(i);
+            rest.push(i);
+        }
+        for h in played.iter().map(|&j| remap(j)) {
+            assert!(!rest.contains(&h), "replayed heard track {h}");
+        }
+        let mut all: Vec<usize> = played.iter().map(|&j| remap(j)).collect();
+        all.extend(rest);
+        all.sort();
+        let expected: Vec<usize> = (0..6)
+            .filter(|&j| j != unheard)
+            .map(|j| if j > unheard { j - 1 } else { j })
+            .collect();
+        assert_eq!(all, expected);
+        e.stop_playback();
+    }
+
+    #[test]
+    fn une_file_restauree_reprend_son_cycle_aleatoire_838() {
+        // saved mid-cycle: track 4 playing, tracks 1, 2, 3 already heard
+        let mut s = saved();
+        s.repeat = RepeatMode::Off;
+        s.shuffle_order = Some((vec![1, 2, 3, 4, 0, 5, 6, 7, 8, 9], 3));
+        let mut e = restored(s);
+        // next picks the track after 4 in the saved cycle
+        assert_eq!(e.next_index(), Some(0));
+        // the heard tracks are not replayed before the cycle ends
+        let mut rest = vec![];
+        while let Some(i) = e.next_index() {
+            rest.push(i);
+        }
+        assert!(!rest.contains(&1) && !rest.contains(&2) && !rest.contains(&3));
+        // played: the current track 4 + the unheard tracks of the cycle
+        let mut all = vec![4, 0];
+        all.extend(rest);
+        all.sort();
+        assert_eq!(all, vec![0, 4, 5, 6, 7, 8, 9]);
+        e.stop_playback();
     }
 }

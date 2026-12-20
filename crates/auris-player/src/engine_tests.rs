@@ -96,7 +96,8 @@ pub(super) fn preload_test_engine(next_uri: &str) -> Engine {
         home_is_back: false,
         playback: PlaybackSettings::default(),
         dsd_pcm_fallback: false,
-        rng: XorShift(0x853c49e6748fea9b),
+        rng: shuffle::XorShift(0x853c49e6748fea9b),
+        shuffle_order: Arc::new(RwLock::new(None)),
     }
 }
 

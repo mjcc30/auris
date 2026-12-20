@@ -21,6 +21,7 @@ pub mod mixer;
 pub mod output;
 pub mod queue;
 pub mod queue_store;
+pub(crate) mod shuffle;
 mod spec_format;
 mod stall;
 mod track_meta;
