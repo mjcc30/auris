@@ -14,8 +14,14 @@ export interface ClickGate {
   cancel: () => void;
 }
 
-/** Délai d'arbitrage : au-delà, un clic est traité comme un simple clic. */
-export const CLICK_GATE_MS = 250;
+/**
+ * Délai d'arbitrage : au-delà, un clic est traité comme un simple clic.
+ * Compromis (#832) : 500 ms, aligné sur le délai double-clic de l'OS,
+ * tolère un double-clic lent (clics espacés jusqu'à ~500 ms) au prix
+ * d'une latence de 500 ms sur le simple clic ; en deçà, deux clics
+ * rapprochés annuleraient le premier (double « lire à partir de »).
+ */
+export const CLICK_GATE_MS = 500;
 
 export function createClickGate(delayMs: number = CLICK_GATE_MS): ClickGate {
   let timer: ReturnType<typeof setTimeout> | null = null;
