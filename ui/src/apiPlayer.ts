@@ -2,6 +2,11 @@
 // BrowseEntry…) — extraits de api.ts (#833), qui les ré-exporte : les sites
 // d'import existants ne changent pas.
 
+/** Format audio sérialisé par le backend (`#[serde(tag = "kind")]`, auris-core).
+ * Variantes courantes : « pcm » (sample_rate/bits/channels, codec optionnel),
+ * « dsd », et « codec » (#833) — `{ kind: "codec", codec: "mp3" }`, codec connu
+ * sans ouvrir le flux (extrait Deezer, fichier archive.org par extension).
+ * D'anciens index portent des kinds libres (« flac », « mp3 », « dsf »). */
 export type AudioFormat = { kind: string; sample_rate?: number; bits?: number; channels?: number; codec?: string };
 
 export interface Track {
@@ -60,6 +65,24 @@ export interface PlayerState {
   is_live: boolean;
   /** Morceau en cours sur un flux live (métadonnées ICY StreamTitle). */
   stream_title: string | null;
+  /** Copie réellement jouée d'un titre `spotify:` (#833) — absente pour toute
+   * autre piste (la source est alors `current.source_id`). */
+  resolved?: ResolvedSource | null;
+}
+
+/** Origine de la copie jouée d'un titre Spotify (#833). */
+export type ResolvedOrigin = "search" | "chosen";
+
+/** Copie réellement jouée pour un titre `spotify:` (#833) : d'où vient le flux.
+ * Lecture de la mémoire de matching, jamais une nouvelle recherche réseau. */
+export interface ResolvedSource {
+  /** URI de la copie jouée, ex. `src://archive/file/…/….mp3`. */
+  uri: string;
+  source_id: string;
+  source_name: string;
+  /** « search » : trouvée par la recherche automatique ; « chosen » : choisie
+   * par l'utilisateur parmi les candidates (#832). */
+  origin: ResolvedOrigin;
 }
 
 /** Devices with an open UI and the "Play here" target (#668). */
@@ -75,4 +98,19 @@ export interface BrowseEntry {
   size: number | null;
   format: AudioFormat | null;
   is_audio: boolean;
+  /** Tags connus par la source sans ouvrir le fichier (catalogues cloud :
+   * Deezer, archive.org) — miroirs de `EntryMeta` côté Rust (#833). */
+  meta?: EntryMeta | null;
+}
+
+/** Tags d'une piste portés par une entrée de navigation (#833). */
+export interface EntryMeta {
+  title: string;
+  artist: string;
+  album: string;
+  duration_secs: number | null;
+  track_number: number | null;
+  year: number | null;
+  /** Page de la piste sur le site de la source. */
+  external_url: string | null;
 }
