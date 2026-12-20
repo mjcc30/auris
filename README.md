@@ -2,7 +2,7 @@
 
 A cross-platform audiophile music player in a **single Rust binary** — the Volumio spirit, natively.
 
-> Français : voir [docs/fr/README.md](docs/fr/README.md). English is the primary language of this repo; French docs live under `docs/fr/`.
+> Français : voir [docs/fr/README.md](docs/fr/README.md). English is the primary language of this repo (code, commits, PRs, issues, docs); the French documentation is kept under `docs/fr/`.
 
 > **Keywords**: *self-hosted music server*, *bit-perfect music player*,
 > **alternative to Volumio / moOde / Navidrome / Roon**, NAS (SMB/CIFS, DLNA/UPnP),
