@@ -410,7 +410,7 @@ fn dsf_tags_chunk_inconnu_795() {
 
 #[test]
 fn dsf_tags_encodage_latin1_795() {
-    // encoding 0x00: byte 0xE9 must decode as 'é'
+    // encoding 0x00: byte 0xE9 must decode as U+00E9
     let tag = id3v23_tag(&[id3_frame_raw(
         b"TIT2",
         0x00,
