@@ -241,10 +241,23 @@ impl Updater {
         }
     }
 
+    /// Sets what to save before a restart (#837): `exec()` and
+    /// `process::exit` leave without the orderly shutdown. Set once.
+    pub fn set_before_restart(&self, f: impl Fn() + Send + Sync + 'static) {
+        let _ = self.before_restart.set(Box::new(f));
+    }
+
+    fn run_before_restart(&self) {
+        if let Some(f) = self.before_restart.get() {
+            f();
+        }
+    }
+
     /// Restarts after an update (#309/#422): via the privileged helper when
     /// installed (system install), else re-exec self — cross-platform, works
     /// for user installs on Linux/Windows/macOS without any service manager.
     pub fn restart_service(&self) -> Result<String> {
+        self.run_before_restart();
         let service = self.config.bin_name.clone();
         match Self::restart_mode(std::path::Path::new(Self::SELF_INSTALL_HELPER).exists()) {
             RestartMode::Helper => {
@@ -309,6 +322,20 @@ mod tests {
     fn restart_mode_helper_vs_self_exec_422() {
         assert_eq!(Updater::restart_mode(true), RestartMode::Helper);
         assert_eq!(Updater::restart_mode(false), RestartMode::SelfExec);
+    }
+
+    #[test]
+    fn the_hook_set_before_restart_runs_once_per_restart_837() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let u = Updater::new(crate::UpdaterConfig::default());
+        u.run_before_restart(); // no hook: nothing to run
+        let runs = std::sync::Arc::new(AtomicUsize::new(0));
+        let r = runs.clone();
+        u.set_before_restart(move || {
+            r.fetch_add(1, Ordering::SeqCst);
+        });
+        u.run_before_restart();
+        assert_eq!(runs.load(Ordering::SeqCst), 1);
     }
 
     #[test]
