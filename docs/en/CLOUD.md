@@ -69,20 +69,20 @@ Early access to beta builds (the updater already has a `beta` channel) +
 weighted votes on the roadmap (GitHub Discussions) + an insider badge in
 the UI. Price: one-time contribution or included in Sync.
 
-## 6. UI mockups (text wireframes) — Settings → « Auris account »
+## 6. UI mockups (text wireframes) — Settings → “Auris account”
 
 ```
-┌─ Compte Auris ────────────────────────────────┐
-│  jean@example.org          [plan: Free ▾]    │
-│  Plan : Sync 5 Go · 100 versions · 1 an       │
-│  [Gérer l'abonnement]  [2FA]  [Se déconnecter]│
+┌─ Auris account ───────────────────────────────┐
+│  jean@example.org          [plan: Free ▾]     │
+│  Plan: Sync 5 GB · 100 versions · 1 year      │
+│  [Manage subscription]  [2FA]  [Log out]      │
 │                                               │
-│  Appareils liés (2)                           │
-│  ├ RPi4 salon      dernière synchro 12:03  [×]│
-│  └ PC bureau       dernière synchro hier   [×]│
+│  Linked devices (2)                           │
+│  ├ RPi4 living room  last sync 12:03       [×]│
+│  └ Office PC         last sync yesterday   [×]│
 │                                               │
-│  Licence commerciale                          │
-│  [Clé de licence ____________]  [Activer]     │
+│  Commercial license                           │
+│  [License key ______________]  [Enable]       │
 └───────────────────────────────────────────────┘
 ```
 

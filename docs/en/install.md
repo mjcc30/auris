@@ -34,7 +34,7 @@ Whatever the install method, the first launch is the same. Each step shows
 
 ### Step 1 — add a source
 
-Web UI → **Sources** → button **« Ajouter une source »**: a modal opens with one
+Web UI → **Sources** → button **“Add a source”**: a modal opens with one
 tab per source type (local folder, USB, NAS SMB/CIFS, radio, YouTube…).
 
 ![Add-source modal](../assets/screenshot-sources-add-modal.png)
@@ -47,13 +47,13 @@ path), then click **Add source**. The source appears in the sidebar under
 
 ### Step 2 — scan
 
-In the **Sources** view, press **« Scanner la source »**. The library fills in
+In the **Sources** view, press **“Scan this source”**. The library fills in
 the background — an empty library on first launch is normal; steps 1 + 2 fix it.
 
 ### Step 3 — play
 
 Open **Browse**, click your source, pick an album or a track, press play (or
-**« Tout lire »**). The player bar at the bottom shows the current track, the
+**“Play all”**). The player bar at the bottom shows the current track, the
 real format badge (e.g. `FLAC · 44.1K · 16B · 2CH`) and the signal path.
 
 ![Browsing a source](../assets/screenshot-browse.png)
