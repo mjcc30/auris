@@ -1,6 +1,7 @@
 // Kinds de sources : onglets, icônes et libellés (pur, testé unitairement).
 
-import type { BrowseEntry, Source, UpnpDevice } from "./api";
+import { t } from "./i18n";
+import type { BrowseEntry, ResolvedSource, Source, UpnpDevice } from "./api";
 
 export type SourceKindTab = "local" | "usb" | "smb" | "radio" | "http" | "upnp" | "qobuz" | "tidal" | "linein" | "archive" | "deezer" | "jamendo" | "youtube" | "spotify";
 export function kindIconName(kind: string): string {
@@ -144,6 +145,13 @@ export function sourceBadge(sourceId: string | null | undefined, sources: readon
   if (found) return { id: found.id, name: found.name, icon: kindIconName(found.kind) };
   if (sourceId === "local") return { id: "local", name: kindLabel("local"), icon: kindIconName("local") };
   return { id: sourceId, name: sourceId, icon: "folder" };
+}
+
+/// Libellé de la copie réellement jouée d'un titre Spotify (#833) :
+/// « Spotify → Internet Archive (copie trouvée | choisie) ».
+export function resolvedCopyLabel(r: Pick<ResolvedSource, "source_name" | "origin">): string {
+  const origin = r.origin === "chosen" ? t("copie choisie") : t("copie trouvée");
+  return t("Spotify → {source} ({origin})", { source: r.source_name, origin });
 }
 
 /// Sous-dossier des enregistrements radio dans une source locale (miroir de

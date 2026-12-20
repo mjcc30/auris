@@ -800,5 +800,9 @@
   "Copie « {title} » mémorisée pour ce titre": "Copy “{title}” remembered for this track",
   "choisie": "chosen",
   "Oublier ce choix": "Forget this choice",
-  "Choix oublié pour ce titre": "Choice forgotten for this track"
+  "Choix oublié pour ce titre": "Choice forgotten for this track",
+  "Infos indisponibles pour cette piste.": "Info unavailable for this track.",
+  "Spotify → {source} ({origin})": "Spotify → {source} ({origin})",
+  "copie choisie": "chosen copy",
+  "copie trouvée": "found copy"
 }

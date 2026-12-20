@@ -1,23 +1,27 @@
 import { useEffect, useRef, useState } from "react";
-import { api, fmtTime, type InfosResponse, type LyricsResponse, type Source, type Track } from "../api";
+import { api, fmtTime, type InfosResponse, type LyricsResponse, type ResolvedSource, type Source, type Track } from "../api";
 import { Icon } from "../Icon";
 import { SmartImg } from "./SmartImg";
 import { Switch } from "./Switch";
 import { t } from "../i18n";
 import { fmtFormat, fmtPcmKbps, trackCover } from "../player";
+import { resolvedCopyLabel } from "../sources";
 import type { NpTab } from "../views/types";
 
-export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = false, streamTitle = null, karaoke = false, karaokeIntensity = 70, onKaraoke, onKaraokeIntensity }: {
+export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = false, streamTitle = null, karaoke = false, karaokeIntensity = 70, onKaraoke, onKaraokeIntensity, resolved = null }: {
   track: Track; pos: number; tab: NpTab; setTab: (t: NpTab) => void; onClose: () => void;
   /** Flux live (webradio/podcast) : pas de paroles ni de fiche piste (#90). */
   isLive?: boolean; streamTitle?: string | null;
   /** Mode karaoké « Sing » (#119) : atténue la voix lead en DSP local. */
   karaoke?: boolean; karaokeIntensity?: number;
   onKaraoke?: (v: boolean) => void; onKaraokeIntensity?: (v: number) => void;
+  /** Copie réellement jouée d'un titre `spotify:` (#833) — bloc « Source ». */
+  resolved?: ResolvedSource | null;
 }) {
   const [lyrics, setLyrics] = useState<LyricsResponse | null>(null);
+  const [lyricsErr, setLyricsErr] = useState<string | null>(null);
   const [infos, setInfos] = useState<InfosResponse | null>(null);
-  const [err, setErr] = useState<string | null>(null);
+  const [infosErr, setInfosErr] = useState<string | null>(null);
   const [sources, setSources] = useState<Source[]>([]);
   useEffect(() => { api.sources().then(setSources).catch(() => {}); }, []);
   const sourceName = sources.find((s) => s.id === track.source_id)?.name;
@@ -39,18 +43,20 @@ export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = fal
     if (wasZen.current) { wasZen.current = false; coverRef.current?.focus(); }
   }, [zen]);
   // Recharge les paroles + infos à chaque changement de piste (pas pour un flux live).
+  // #833 : erreurs séparées — l'échec des paroles ne pollue plus l'onglet Infos.
   useEffect(() => {
     setLyrics(null);
+    setLyricsErr(null);
     setInfos(null);
-    setErr(null);
+    setInfosErr(null);
     if (isLive) return;
     let dead = false;
     api.lyrics(track.id)
       .then((l) => { if (!dead) setLyrics(l); })
-      .catch((e) => { if (!dead) setErr(e instanceof Error ? e.message : String(e)); });
+      .catch((e) => { if (!dead) setLyricsErr(e instanceof Error ? e.message : String(e)); });
     api.infos(track.id)
       .then((i) => { if (!dead) setInfos(i); })
-      .catch(() => { /* les infos sont best-effort */ });
+      .catch((e) => { if (!dead) setInfosErr(e instanceof Error ? e.message : String(e)); });
     return () => { dead = true; };
   }, [track.id, isLive]);
 
@@ -73,6 +79,18 @@ export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = fal
   const tabs: [NpTab, string][] = isLive
     ? [["cover", t("Radio")], ["infos", t("Infos")]]
     : [["cover", "Pochette"], ["infos", "Infos"], ["lyrics", "Paroles"]];
+  // #833 : bloc « Source » indépendant des infos — rendu même sans infos,
+  // avec la copie résolue d'un titre Spotify quand elle est connue.
+  const sourceBlock = !isLive && (sourceName || track.external_url || resolved) ? (
+    <>
+      <div className="np-h">{t("Source")}</div>
+      <p className="np-text">
+        {resolved ? resolvedCopyLabel(resolved) : sourceName}
+        {(resolved || sourceName) && track.external_url ? " · " : ""}
+        {track.external_url && <a href={track.external_url} target="_blank" rel="noreferrer">{t("Ouvrir sur le site de la source")}</a>}
+      </p>
+    </>
+  ) : null;
   return (
     <>
     {/* #440 : à <880px le panneau devient une bottom sheet pleine largeur */}
@@ -144,8 +162,8 @@ export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = fal
                 </div>
               </>
             )}
-            {!isLive && !infos && !err && <div className="np-muted">Chargement…</div>}
-            {!isLive && err && <div className="np-muted">{err}</div>}
+            {!isLive && !infos && !infosErr && <div className="np-muted">Chargement…</div>}
+            {!isLive && infosErr && <div className="np-muted">{t("Infos indisponibles pour cette piste.")}</div>}
             {infos && !isLive && (<>
               {infos.bio && (<>
                 <div className="np-h">{infos.album_artist}</div>
@@ -166,14 +184,7 @@ export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = fal
                 {track.duration_secs != null ? ` · ${fmtTime(track.duration_secs)}` : ""}
                 {track.format ? ` · ${fmtFormat(track.format)}` : ""}
               </p>
-              {(sourceName || track.external_url) && (<>
-                <div className="np-h">{t("Source")}</div>
-                <p className="np-text">
-                  {sourceName}
-                  {sourceName && track.external_url ? " · " : ""}
-                  {track.external_url && <a href={track.external_url} target="_blank" rel="noreferrer">{t("Ouvrir sur le site de la source")}</a>}
-                </p>
-              </>)}
+              {sourceBlock}
               {(() => {
                 const rows: [string, string | null][] = [
                   [t("Débit effectif"), fmtPcmKbps(track.format)],
@@ -222,12 +233,13 @@ export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = fal
               </>);
               })()}
             </>)}
+            {!infos && sourceBlock}
           </div>
         )}
         {tab === "lyrics" && !isLive && (
           <div className="np-lyrics">
-            {!lyrics && !err && <div className="np-muted">Chargement…</div>}
-            {err && <div className="np-muted">{err}</div>}
+            {!lyrics && !lyricsErr && <div className="np-muted">Chargement…</div>}
+            {lyricsErr && <div className="np-muted">{lyricsErr}</div>}
             {lyrics && synced.length > 0 && synced.map(([ts, line], i) => (
               <div
                 key={`${ts}-${i}`}
