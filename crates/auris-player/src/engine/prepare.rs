@@ -1,0 +1,366 @@
+//! Background preparation of the next track's URI (#832): what opening the
+//! next track would resolve (Spotify copy, YouTube link) is resolved while
+//! the current track plays, so the transition finds it in the caches — no
+//! yt-dlp extraction at transition time, which is what tripped YouTube's
+//! rate limit during the skip storm.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use auris_core::PlayStatus;
+use auris_sources::SourcesManager;
+
+use super::{Engine, lock};
+
+/// Message from the background preparation task to the engine.
+pub(in crate::engine) enum PrepareMsg {
+    /// The URI was prepared (caches warmed).
+    Done(String),
+    /// The preparation failed (the URI will be resolved again at open time).
+    Failed(String),
+}
+
+/// Handle to the background preparation of the next track's URI.
+pub(in crate::engine) struct PrepareHandle {
+    msg_rx: mpsc::Receiver<PrepareMsg>,
+    cancel: Arc<AtomicBool>,
+    join: Option<JoinHandle<()>>,
+}
+
+/// Max time `PrepareHandle::stop` waits for the task to exit before
+/// detaching it: a preparation blocked in a long yt-dlp extraction must not
+/// freeze the engine thread (same reasoning as `WorkerHandle::stop`, #770).
+const STOP_JOIN_TIMEOUT: Duration = Duration::from_millis(3000);
+
+impl PrepareHandle {
+    fn stop(mut self) {
+        self.cancel.store(true, Ordering::SeqCst);
+        if let Some(j) = self.join.take() {
+            let deadline = Instant::now() + STOP_JOIN_TIMEOUT;
+            loop {
+                if j.is_finished() {
+                    let _ = j.join();
+                    return;
+                }
+                if Instant::now() >= deadline {
+                    tracing::warn!(
+                        "prepare did not exit within {:?}: detached (blocked extraction?)",
+                        STOP_JOIN_TIMEOUT
+                    );
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+    }
+}
+
+/// Spawns the background preparation of `uri`: resolves what opening it
+/// would resolve (Spotify copy, YouTube link) without opening it.
+fn spawn_prepare(sources: Arc<SourcesManager>, uri: String) -> PrepareHandle {
+    let (msg_tx, msg_rx) = mpsc::channel();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let cancel2 = cancel.clone();
+    let join = std::thread::spawn(move || {
+        let rt = match tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+        {
+            Ok(r) => r,
+            Err(_) => return,
+        };
+        rt.block_on(async {
+            if cancel2.load(Ordering::SeqCst) {
+                return;
+            }
+            match sources.prepare_uri(&uri).await {
+                Ok(()) => {
+                    let _ = msg_tx.send(PrepareMsg::Done(uri));
+                }
+                Err(_) => {
+                    let _ = msg_tx.send(PrepareMsg::Failed(uri));
+                }
+            }
+        });
+    });
+    PrepareHandle {
+        msg_rx,
+        cancel,
+        join: Some(join),
+    }
+}
+
+impl Engine {
+    /// Prepares the next track's URI in the background (#832), one at a
+    /// time. Called from the engine tick loop: the first tick after the
+    /// current track starts playing computes the next URI once (stored in
+    /// `prepare_done_uri` so `next_index` — which advances the shuffle RNG —
+    /// is not called again every ~200 ms tick) and spawns the preparation.
+    pub(super) fn maybe_prepare_next(&mut self) {
+        // A preparation is in flight: poll its result, nothing else to do.
+        if self.prepare_next.is_some() {
+            let mut msgs = Vec::new();
+            if let Some(h) = &self.prepare_next {
+                while let Ok(msg) = h.msg_rx.try_recv() {
+                    msgs.push(msg);
+                }
+            }
+            for msg in msgs {
+                self.handle_prepare_msg(msg);
+            }
+            return;
+        }
+        // Already prepared (or preparing) for this current track.
+        if self.prepare_done_uri.is_some() {
+            return;
+        }
+        if lock::read(&self.state).status != PlayStatus::Playing || !self.opened {
+            return;
+        }
+        // Repeat one: the next track is the current one, already in the caches.
+        if lock::read(&self.state).repeat == auris_core::RepeatMode::One {
+            self.prepare_done_uri = self.pending_uri.clone();
+            return;
+        }
+        let Some(idx) = self.next_index() else { return };
+        let uri = lock::read(&self.state)
+            .queue
+            .get(idx)
+            .map(|t| t.uri.clone());
+        let Some(uri) = uri else { return };
+        // Repeat one: the "next" track is the current one, nothing to prepare.
+        if self.pending_uri.as_deref() == Some(uri.as_str()) {
+            self.prepare_done_uri = Some(uri);
+            return;
+        }
+        tracing::debug!("engine: préparation piste suivante #{idx} ({uri})");
+        self.prepare_done_uri = Some(uri.clone());
+        self.prepare_next = Some(spawn_prepare(self.sources.clone(), uri));
+    }
+
+    fn handle_prepare_msg(&mut self, msg: PrepareMsg) {
+        match msg {
+            PrepareMsg::Done(uri) => {
+                tracing::debug!("engine: piste suivante prête ({uri})");
+            }
+            PrepareMsg::Failed(uri) => {
+                // Best-effort: the open at transition time will resolve again.
+                tracing::debug!("engine: préparation de {uri} échouée");
+            }
+        }
+        if let Some(h) = self.prepare_next.take() {
+            h.stop();
+        }
+    }
+
+    /// Cancels any in-flight preparation and forgets the prepared URI:
+    /// called when the current track changes or playback stops.
+    pub(super) fn clear_prepare(&mut self) {
+        if let Some(h) = self.prepare_next.take() {
+            h.stop();
+        }
+        self.prepare_done_uri = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use auris_core::{PlayStatus, Track};
+
+    use super::super::WorkerMsg;
+    use super::super::lock;
+    use super::super::tests::preload_test_engine;
+    use super::*;
+    use crate::decoder::OutputSpec;
+    use crate::output::make_ring;
+
+    const CURRENT: &str = "src://local/current.wav";
+    const NEXT: &str = "src://local/next.wav";
+
+    fn playing_engine() -> super::super::Engine {
+        let mut engine = preload_test_engine(NEXT);
+        engine.pending_uri = Some(CURRENT.into());
+        engine.opened = true;
+        engine
+    }
+
+    fn cleanup(mut engine: super::super::Engine) {
+        engine.clear_prepare();
+        engine.stop_playback();
+    }
+
+    #[test]
+    fn prepare_spawns_once_for_the_next_track_832() {
+        let mut engine = playing_engine();
+        engine.maybe_prepare_next();
+        assert!(
+            engine.prepare_next.is_some(),
+            "a preparation must be spawned for the next track"
+        );
+        assert_eq!(engine.prepare_done_uri.as_deref(), Some(NEXT));
+        // Second tick: the preparation is in flight, no new spawn, and
+        // next_index is not called again (it would advance the shuffle RNG).
+        engine.maybe_prepare_next();
+        assert!(engine.prepare_next.is_some());
+        cleanup(engine);
+    }
+
+    #[test]
+    fn prepare_skips_when_not_playing_832() {
+        let mut engine = playing_engine();
+        lock::write(&engine.state).status = PlayStatus::Paused;
+        engine.maybe_prepare_next();
+        assert!(engine.prepare_next.is_none());
+        assert!(engine.prepare_done_uri.is_none());
+        cleanup(engine);
+    }
+
+    #[test]
+    fn prepare_skips_when_track_not_opened_832() {
+        let mut engine = playing_engine();
+        engine.opened = false;
+        engine.maybe_prepare_next();
+        assert!(engine.prepare_next.is_none());
+        cleanup(engine);
+    }
+
+    #[test]
+    fn prepare_skips_repeat_one_832() {
+        let mut engine = playing_engine();
+        // Repeat one: the next track is the current one, already cached.
+        {
+            let mut st = lock::write(&engine.state);
+            st.queue = vec![
+                Track::new(CURRENT.into(), "current".into()),
+                Track::new(NEXT.into(), "next".into()),
+            ];
+            st.queue_index = Some(0);
+            st.repeat = auris_core::RepeatMode::One;
+        }
+        engine.maybe_prepare_next();
+        assert!(
+            engine.prepare_next.is_none(),
+            "repeat one must not prepare the next queue track"
+        );
+        assert_eq!(engine.prepare_done_uri.as_deref(), Some(CURRENT));
+        cleanup(engine);
+    }
+
+    #[test]
+    fn start_track_clears_prepare_state_832() {
+        let mut engine = playing_engine();
+        engine.maybe_prepare_next();
+        assert!(engine.prepare_next.is_some());
+        engine.start_track(CURRENT.into(), None);
+        assert!(engine.prepare_next.is_none());
+        assert!(engine.prepare_done_uri.is_none());
+        if let Some(w) = engine.worker.take() {
+            w.stop();
+        }
+        if let Some(m) = engine.mixer.take() {
+            m.stop();
+        }
+    }
+
+    #[test]
+    fn stop_playback_clears_prepare_state_832() {
+        let mut engine = playing_engine();
+        engine.maybe_prepare_next();
+        assert!(engine.prepare_next.is_some());
+        engine.stop_playback();
+        assert!(engine.prepare_next.is_none());
+        assert!(engine.prepare_done_uri.is_none());
+    }
+
+    #[test]
+    fn prepare_done_message_releases_the_handle_832() {
+        let mut engine = playing_engine();
+        engine.maybe_prepare_next();
+        assert!(engine.prepare_next.is_some());
+        // Simulate the preparation completing successfully.
+        engine.handle_prepare_msg(PrepareMsg::Done(NEXT.into()));
+        assert!(engine.prepare_next.is_none());
+        // The URI stays marked as prepared: no re-spawn on the next tick.
+        engine.maybe_prepare_next();
+        assert!(engine.prepare_next.is_none());
+        cleanup(engine);
+    }
+
+    #[test]
+    fn prepare_failed_message_releases_the_handle_832() {
+        let mut engine = playing_engine();
+        engine.maybe_prepare_next();
+        assert!(engine.prepare_next.is_some());
+        engine.handle_prepare_msg(PrepareMsg::Failed(NEXT.into()));
+        assert!(engine.prepare_next.is_none());
+        // Best-effort: the URI stays marked, no retry loop every tick.
+        engine.maybe_prepare_next();
+        assert!(engine.prepare_next.is_none());
+        cleanup(engine);
+    }
+
+    /// Review iter 1 (#832): after a gapless/crossfade promotion, B becomes
+    /// the current track WITHOUT start_track. `prepare_done_uri` still held
+    /// B's URI, so `maybe_prepare_next` returned early during the whole
+    /// playback of B and C was never prepared — the extractions moved back
+    /// to the preload (~1 s before each track end), exactly what volet (b)
+    /// was meant to spread out. `promote_pending` must re-arm the
+    /// preparation of the next track.
+    #[test]
+    fn gapless_promotion_rearms_prepare_832() {
+        const THIRD: &str = "src://local/third.wav";
+        let mut engine = playing_engine();
+        // Queue: A (current), B (next), C (third).
+        {
+            let mut st = lock::write(&engine.state);
+            st.queue = vec![
+                Track::new(CURRENT.into(), "current".into()),
+                Track::new(NEXT.into(), "next".into()),
+                Track::new(THIRD.into(), "third".into()),
+            ];
+            st.queue_index = Some(0);
+        }
+        // A plays: B is prepared in the background and the preparation
+        // completes (the URI stays marked for the current track).
+        engine.maybe_prepare_next();
+        assert_eq!(engine.prepare_done_uri.as_deref(), Some(NEXT));
+        engine.handle_prepare_msg(PrepareMsg::Done(NEXT.into()));
+        assert!(engine.prepare_next.is_none());
+
+        // End of A: B was preloaded (gapless, same format), its Ready
+        // promotes it to the current track WITHOUT start_track.
+        engine.maybe_preload();
+        assert!(engine.pending_next.is_some());
+        let (_prod, cons) = make_ring(2);
+        engine.handle_pending_msg(WorkerMsg::Ready {
+            spec: OutputSpec {
+                rate: 44_100,
+                channels: 2,
+                bits: 16,
+                is_dsd_dop: false,
+            },
+            meta: Box::default(),
+            duration: Some(10.0),
+            cons,
+        });
+        assert_eq!(lock::read(&engine.state).queue_index, Some(1));
+
+        // The prepare state must be re-armed: B's URI must not stay marked
+        // as the prepared next track.
+        assert!(
+            engine.prepare_done_uri.is_none(),
+            "stale prepare_done_uri after promotion: {:?}",
+            engine.prepare_done_uri
+        );
+        // While B plays, C must be prepared.
+        engine.maybe_prepare_next();
+        assert!(
+            engine.prepare_next.is_some(),
+            "C must be prepared while B plays"
+        );
+        assert_eq!(engine.prepare_done_uri.as_deref(), Some(THIRD));
+        cleanup(engine);
+    }
+}

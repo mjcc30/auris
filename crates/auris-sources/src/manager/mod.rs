@@ -2,6 +2,7 @@
 
 mod files;
 mod health;
+mod prepare;
 mod upnp_servers;
 
 use std::collections::HashMap;
@@ -54,6 +55,8 @@ pub struct SourcesManager {
     stream_cache: StreamCache,
     /// `spotify:track:<id>` -> playable URI found on the sources (#582).
     pub(crate) spotify_cache: std::sync::Mutex<HashMap<String, String>>,
+    /// Held while a Spotify track is searched on the sources (#832).
+    spotify_resolving: tokio::sync::Mutex<()>,
 }
 
 /// #737: at most one Spotify Connect source — the hub starts the first
@@ -97,6 +100,7 @@ impl SourcesManager {
             browse_cache: std::sync::Mutex::new(HashMap::new()),
             stream_cache: StreamCache::new(data_dir.clone()),
             spotify_cache: std::sync::Mutex::new(HashMap::new()),
+            spotify_resolving: tokio::sync::Mutex::new(()),
             data_dir,
         };
         // A legacy config may contain duplicate ids: the last occurrence wins.
@@ -379,7 +383,7 @@ impl SourcesManager {
 
     async fn open_uri_with_priority(&self, uri: &str, prefetch: bool) -> Result<Box<dyn SeekRead>> {
         if uri.starts_with("spotify:") {
-            let target = crate::spotify_match::playable_uri(self, uri).await?;
+            let target = self.spotify_target(uri).await?;
             let opened = Box::pin(self.open_uri_with_priority(&target, prefetch)).await;
             if opened.is_err() {
                 // the copy is gone (source removed, video deleted): look again next time

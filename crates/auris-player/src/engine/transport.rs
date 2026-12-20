@@ -93,6 +93,12 @@ impl Engine {
         if lock::read(&self.state).status == PlayStatus::Stopped {
             return; // nothing to pause
         }
+        if self.pending_skip.is_some() {
+            // nothing plays while a skip waits (#832): pausing stops on the
+            // failed track, Play then retries it
+            self.stop_on_failed_track();
+            return;
+        }
         if let Some(o) = &mut self.output {
             o.pause();
         }

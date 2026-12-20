@@ -5,23 +5,27 @@ use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64};
 use std::sync::{Arc, Mutex, RwLock, mpsc};
 use std::time::Instant;
 
+use ringbuf::traits::{Observer, Producer};
+
 use auris_core::{
     CamillaSettings, CamillaStatus, PlayStatus, PlaybackSettings, PlayerState, Track,
 };
 use auris_sources::SourcesManager;
 use tokio::sync::broadcast;
 
+use crate::decoder::Chunk;
 use crate::device_watch::DeviceWatch;
 use crate::eq::EqConfig;
 use crate::karaoke::KaraokeCfg;
 use crate::mixer::spawn_mixer;
+use crate::output::make_ring;
 use crate::stall::StallWatchdog;
 
 /// Builds a minimal `Engine` for testing the preload guard (#796).
 /// The returned engine has: gapless on, status Playing, a 2-track queue
 /// (index 0 current), a mixer whose `frames_pushed` is past the preload
 /// threshold, and a non-DoP `cur_spec`.
-fn preload_test_engine(next_uri: &str) -> Engine {
+pub(super) fn preload_test_engine(next_uri: &str) -> Engine {
     let (_cmd_tx, cmd_rx) = mpsc::channel();
     let (events, _) = broadcast::channel::<WsEvent>(4);
     let (browser_tx, _) = broadcast::channel::<BrowserFrame>(4);
@@ -85,6 +89,10 @@ fn preload_test_engine(next_uri: &str) -> Engine {
         bpm: Arc::new(Mutex::new(HashMap::new())),
         error_streak: Vec::new(),
         preload_dropped_uri: None,
+        opened: false,
+        pending_skip: None,
+        prepare_next: None,
+        prepare_done_uri: None,
         gapless: Arc::new(AtomicBool::new(true)),
         loudness_lookup: Arc::new(RwLock::new(None)),
         camilla: CamillaSettings::default(),
