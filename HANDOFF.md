@@ -1,5 +1,12 @@
 # HANDOFF.md — recovery after session loss
 
+## 2026-12-20 (v69) — #837 file d'attente conservée après redémarrage / mise à jour (tâche Timon, branche de job `fix/queue-persistence-837`)
+
+- `json_store` (load/save atomiques, fichier corrompu mis de côté en `*.corrupt`) déplacé de `auris-web` vers `auris-core` (commit refactor séparé) ; `auris-core` dépend désormais de `tracing`.
+- `crates/auris-player/src/queue_store.rs` : `<data-dir>/queue.json` = `{ tracks, index, position_secs, shuffle, repeat }` (Track tels que dans la file, donc `Track.uri` stables, jamais d'URL résolue). Restauré **en pause** au démarrage (`PlayerEngine::restore_queue`, état appliqué de façon synchrone, aucun décodeur ouvert) ; `resume()` en pause sans worker ouvre la piste affichée à la position affichée. Absent/corrompu → file vide + warn ; illisible (I/O) → rien n'est écrit.
+- Écriture par un thread dédié abonné aux événements `state`/`queue`, seulement quand file/index/shuffle/repeat/statut changent ou sur un seek (saut de position > 2 s en lecture, tout changement en pause) — mesuré : 0 écriture pendant 20 s de lecture. Écriture aussi à l'arrêt : Ctrl-C et SIGTERM (Unix, `stop_requested` dans `app.rs`), et `Updater::set_before_restart` appelé en tête de `restart_service` (re-exec/`process::exit` sautent l'arrêt propre).
+- Preuve auris-verify (release, 127.0.0.1, data-dir frais) : 10 pistes, index 4, pause à 1:30 → après Ctrl-C puis après `POST /api/system/update/restart` : même file, index 4, 91,1 s, en pause ; reprise → lecture depuis 91 s. Avant (origin/main) : file vide.
+
 ## 2026-12-19 (v68) — #814 DAC + EQ/karaoké : filtre appliqué par canal source (branche `fix/player/dsp-per-source-channel-814`, commit `9e82e53`)
 
 - **Cause mesurée** (instance release isolée, skill auris-verify) : dans `render_samples` (`crates/auris-player/src/output/render.rs`), la boucle F32 appliquait karaoké + EQ une fois par canal de SORTIE (`dsp_sample(...)` avec `ic = oc.min(src_ch - 1)` dans `for oc in 0..out_channels`). Quand le device a plus de canaux que la source, l'état des biquads avance plusieurs fois par trame : mono sur DAC stéréo = 2× par trame (L ≠ R), stéréo sur 6 canaux = canal droit filtré 5×. « Jouer ici » (browser_only) et le pipe CamillaDSP le font déjà une fois par canal source. Le mode WASAPI exclusif (défaut Windows, `audio_exclusive = true`) aligne le format sur la source (out == src) → bug invisible ; il ne se manifeste que sur le chemin cpal partagé (exclusif désactivé ou refusé) quand canaux device ≠ canaux source.
