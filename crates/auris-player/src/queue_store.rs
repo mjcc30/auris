@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast::error::RecvError;
 
 use crate::PlayerEngine;
+use crate::shuffle::ShuffleOrder;
 
 /// Content of `queue.json`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -23,6 +24,10 @@ pub struct SavedQueue {
     pub position_secs: f64,
     pub shuffle: bool,
     pub repeat: RepeatMode,
+    /// Shuffle cycle order (#838): (permutation, cursor). Absent from files
+    /// written before #838 — the cycle then restarts on the current track.
+    #[serde(default)]
+    pub shuffle_order: Option<(Vec<usize>, usize)>,
 }
 
 impl Default for SavedQueue {
@@ -33,25 +38,36 @@ impl Default for SavedQueue {
             position_secs: 0.0,
             shuffle: false,
             repeat: RepeatMode::Off,
+            shuffle_order: None,
         }
     }
 }
 
 impl SavedQueue {
-    fn from_state(st: &PlayerState) -> Self {
+    fn from_state(st: &PlayerState, shuffle_order: Option<(Vec<usize>, usize)>) -> Self {
         SavedQueue {
             tracks: st.queue.clone(),
             index: st.queue_index,
             position_secs: st.position_secs,
             shuffle: st.shuffle,
             repeat: st.repeat,
+            shuffle_order,
         }
     }
 
     /// Puts the queue back into `st`, paused on the saved track and
-    /// position, without opening it: no sound until resume.
-    pub(crate) fn apply_to(self, st: &mut PlayerState) {
+    /// position, without opening it: no sound until resume. Returns the
+    /// restored shuffle cycle order (#838), validated against the queue.
+    pub(crate) fn apply_to(self, st: &mut PlayerState) -> Option<ShuffleOrder> {
         let index = self.index.filter(|&i| i < self.tracks.len());
+        // the cycle is rebuilt before the tracks move into the state
+        let order = if self.shuffle {
+            self.shuffle_order.and_then(|(order, cursor)| {
+                ShuffleOrder::from_saved(order, cursor, index, self.tracks.len())
+            })
+        } else {
+            None
+        };
         st.current = index.and_then(|i| self.tracks.get(i).cloned());
         st.duration_secs = st
             .current
@@ -64,6 +80,7 @@ impl SavedQueue {
         st.queue_index = index;
         st.shuffle = self.shuffle;
         st.repeat = self.repeat;
+        order
     }
 }
 
@@ -76,10 +93,11 @@ struct Mark {
     repeat: RepeatMode,
     status: PlayStatus,
     position_secs: f64,
+    shuffle_order: Option<(Vec<usize>, usize)>,
 }
 
 impl Mark {
-    fn of(st: &PlayerState) -> Self {
+    fn of(st: &PlayerState, shuffle_order: Option<(Vec<usize>, usize)>) -> Self {
         Mark {
             uris: st.queue.iter().map(|t| t.uri.clone()).collect(),
             index: st.queue_index,
@@ -87,6 +105,7 @@ impl Mark {
             repeat: st.repeat,
             status: st.status,
             position_secs: st.position_secs,
+            shuffle_order,
         }
     }
 }
@@ -104,8 +123,15 @@ fn needs_write(prev: &Mark, cur: &Mark, elapsed_secs: f64) -> bool {
         prev.shuffle,
         prev.repeat,
         prev.status,
-    ) != (&cur.uris, cur.index, cur.shuffle, cur.repeat, cur.status)
-    {
+        &prev.shuffle_order,
+    ) != (
+        &cur.uris,
+        cur.index,
+        cur.shuffle,
+        cur.repeat,
+        cur.status,
+        &cur.shuffle_order,
+    ) {
         return true;
     }
     if cur.status != PlayStatus::Playing {
@@ -127,7 +153,8 @@ pub struct QueueSaver {
 impl QueueSaver {
     /// Writes the current queue now (shutdown, restart after an update).
     pub fn save_now(&self) {
-        let saved = SavedQueue::from_state(&self.engine.state());
+        let st = self.engine.state();
+        let saved = SavedQueue::from_state(&st, self.engine.shuffle_order_parts());
         let _guard = self.writing.lock().unwrap_or_else(|e| e.into_inner());
         if let Err(e) = json_store::save(&self.path, &saved) {
             tracing::warn!("sauvegarde de la file d'attente: {e}");
@@ -152,7 +179,7 @@ impl QueueSaver {
                         Ok(_) | Err(RecvError::Lagged(_)) => {}
                         Err(RecvError::Closed) => return,
                     }
-                    let cur = Mark::of(&worker.engine.state());
+                    let cur = Mark::of(&worker.engine.state(), worker.engine.shuffle_order_parts());
                     let now = Instant::now();
                     let write = prev.as_ref().is_none_or(|(p, at)| {
                         needs_write(p, &cur, now.duration_since(*at).as_secs_f64())
@@ -221,7 +248,12 @@ mod tests {
     fn saved_queue_round_trips_through_queue_json_837() {
         let dir = temp_dir("roundtrip");
         let path = dir.join("queue.json");
-        json_store::save(&path, &SavedQueue::from_state(&paused_state())).unwrap();
+        let order = (vec![4, 0, 1, 2, 3, 5, 6, 7, 8, 9], 0);
+        json_store::save(
+            &path,
+            &SavedQueue::from_state(&paused_state(), Some(order.clone())),
+        )
+        .unwrap();
         let back = load(&path).unwrap();
         let uris: Vec<_> = back.tracks.iter().map(|t| t.uri.as_str()).collect();
         assert_eq!(uris.len(), 10);
@@ -231,7 +263,43 @@ mod tests {
         assert_eq!(back.position_secs, 90.0);
         assert!(back.shuffle);
         assert_eq!(back.repeat, RepeatMode::All);
+        assert_eq!(back.shuffle_order, Some(order));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn un_ancien_queue_json_sans_shuffle_order_reste_relisible_838() {
+        let dir = temp_dir("legacy");
+        let path = dir.join("queue.json");
+        // a file written before #838: every key but shuffle_order
+        let mut value =
+            serde_json::to_value(SavedQueue::from_state(&paused_state(), None)).unwrap();
+        value.as_object_mut().unwrap().remove("shuffle_order");
+        std::fs::write(&path, serde_json::to_string(&value).unwrap()).unwrap();
+        let back = load(&path).unwrap();
+        assert_eq!(back.tracks.len(), 10);
+        assert_eq!(back.index, Some(4));
+        assert!(back.shuffle);
+        assert_eq!(back.shuffle_order, None);
+        // applying it restores no cycle: a fresh one starts on the current track
+        let mut st = PlayerState::default();
+        assert!(back.apply_to(&mut st).is_none());
+        assert_eq!(st.queue_index, Some(4));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn un_shuffle_order_invalide_est_ignore_a_la_restauration_838() {
+        let mut st = PlayerState::default();
+        let saved = SavedQueue {
+            tracks: ten_tracks(),
+            index: Some(1),
+            shuffle: true,
+            shuffle_order: Some((vec![0, 0, 1], 0)), // not a permutation
+            ..SavedQueue::default()
+        };
+        assert!(saved.apply_to(&mut st).is_none());
+        assert_eq!(st.queue_index, Some(1));
     }
 
     #[test]
@@ -254,7 +322,7 @@ mod tests {
             position_secs: pos,
             ..paused_state()
         };
-        Mark::of(&st)
+        Mark::of(&st, None)
     }
 
     #[test]

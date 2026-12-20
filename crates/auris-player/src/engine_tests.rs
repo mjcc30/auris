@@ -96,7 +96,8 @@ pub(super) fn preload_test_engine(next_uri: &str) -> Engine {
         home_is_back: false,
         playback: PlaybackSettings::default(),
         dsd_pcm_fallback: false,
-        rng: XorShift(0x853c49e6748fea9b),
+        rng: shuffle::XorShift(0x853c49e6748fea9b),
+        shuffle_order: Arc::new(RwLock::new(None)),
     }
 }
 
@@ -570,5 +571,119 @@ fn play_queue_index_shows_requested_track_before_ready_770() {
     }
     if let Some(m) = engine.mixer.take() {
         m.stop();
+    }
+}
+
+/// #838 iter 3 regression: the shuffle order must stay a permutation of
+/// `0..queue.len()` when the engine thread removes a track while an HTTP
+/// thread enqueues one. Before the fix, each mutation took the state lock
+/// then released it before taking the shuffle_order lock — an interleaved
+/// remove/enqueue corrupted the permutation (duplicate + missing index:
+/// a track replayed and one never played). After the fix, every queue+order
+/// mutation is atomic under the state lock (ordering: state → shuffle_order).
+#[test]
+fn shuffle_order_reste_une_permutation_sous_remove_enqueue_concurrents_838() {
+    let sources = Arc::new(SourcesManager::new(vec![]).unwrap());
+    let engine = PlayerEngine::start(sources, None, 80, false);
+
+    // Set up: 8 tracks, shuffle on, track 0 current, cycle order created.
+    {
+        let mut st = lock::write(&engine.state);
+        st.queue = (0..8)
+            .map(|i| Track::new(format!("src://nas/{i:02}.flac"), "nas".into()))
+            .collect();
+        st.queue_index = Some(0);
+        st.shuffle = true;
+        st.status = PlayStatus::Playing;
+        let mut rng = shuffle::XorShift(0x838);
+        *lock::write(&engine.shuffle_order) = Some(shuffle::ShuffleOrder::new(
+            st.queue.len(),
+            st.queue_index,
+            &mut rng,
+        ));
+    }
+
+    let stop = Arc::new(AtomicBool::new(false));
+
+    // Thread A — HTTP path: real `PlayerEngine::enqueue` (synchronous
+    // state+order update, then a publish-only command).
+    let engine_a = engine.clone();
+    let stop_a = stop.clone();
+    let handle_a = std::thread::spawn(move || {
+        let mut i = 0;
+        while !stop_a.load(Ordering::Relaxed) {
+            engine_a.enqueue(Track::new(
+                format!("src://nas/extra{i:03}.flac"),
+                "nas".into(),
+            ));
+            i += 1;
+            if i > 200 {
+                break;
+            }
+        }
+    });
+
+    // Thread B — engine path: real `remove_queue_item` commands, processed
+    // by the engine thread through `handle_command`.
+    let engine_b = engine.clone();
+    let stop_b = stop.clone();
+    let handle_b = std::thread::spawn(move || {
+        while !stop_b.load(Ordering::Relaxed) {
+            let len = engine_b.state().queue.len();
+            if len > 2 {
+                engine_b.remove_queue_item(len / 2);
+            }
+            std::thread::yield_now();
+        }
+    });
+
+    // Main thread: check the invariant while holding BOTH read locks —
+    // writers hold both write locks inside one critical section (the fix),
+    // so the snapshot is always consistent.
+    for _ in 0..500 {
+        {
+            let st = lock::read(&engine.state);
+            let order = lock::read(&engine.shuffle_order);
+            if let Some(o) = order.as_ref() {
+                let (perm, _) = o.parts();
+                let n = st.queue.len();
+                assert_eq!(
+                    perm.len(),
+                    n,
+                    "order len {} != queue len {} — permutation broken",
+                    perm.len(),
+                    n
+                );
+                let mut sorted = perm.clone();
+                sorted.sort();
+                let expected: Vec<usize> = (0..n).collect();
+                assert_eq!(
+                    sorted, expected,
+                    "order {sorted:?} is not a permutation of 0..{n}"
+                );
+            }
+        }
+        std::thread::yield_now();
+    }
+
+    stop.store(true, Ordering::Relaxed);
+    handle_a.join().unwrap();
+    handle_b.join().unwrap();
+    // Let the engine thread drain the remaining commands.
+    std::thread::sleep(Duration::from_millis(300));
+
+    // Final definitive check after all mutations settled.
+    {
+        let st = lock::read(&engine.state);
+        let order = lock::read(&engine.shuffle_order);
+        if let Some(o) = order.as_ref() {
+            let (perm, _) = o.parts();
+            let n = st.queue.len();
+            assert_eq!(perm.len(), n, "final: order len != queue len");
+            let mut sorted = perm.clone();
+            sorted.sort();
+            let expected: Vec<usize> = (0..n).collect();
+            assert_eq!(sorted, expected, "final: order is not a permutation");
+        }
     }
 }
