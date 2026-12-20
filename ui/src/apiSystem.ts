@@ -67,6 +67,8 @@ export interface SystemSettings {
   timezone: string | null;
   /** Token d'accès (#97) — masqué ("********") quand il est défini. */
   access_token: string | null;
+  /** HTTPS is terminated by a reverse proxy: the login cookie is always `Secure` (#850). */
+  behind_tls_proxy?: boolean;
 }
 
 export interface NetworkSettings {

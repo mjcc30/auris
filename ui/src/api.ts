@@ -1,6 +1,7 @@
 // Client API Auris + types miroirs du backend Rust.
 
 import { demoFetch, isDemo } from "./demo";
+import type { RemoteAccess } from "./remoteAccess";
 import type {
   SystemInfo,
   UpdateInfo,
@@ -1534,6 +1535,8 @@ export const api = {
   clearStreamCache: () =>
     req<StreamCacheInfo>("/api/stream-cache", { ...del(), body: undefined }),
   systemStorage: () => req<StorageInfo>("/api/system/storage"),
+  /** Tailscale remote access, read-only (#850). */
+  remoteAccess: () => req<RemoteAccess>("/api/remote-access"),
   systemLogs: async () => {
     const r = await http("/api/system/logs");
     if (!r.ok) {
