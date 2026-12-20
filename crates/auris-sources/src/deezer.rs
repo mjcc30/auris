@@ -12,7 +12,7 @@
 //! - Playback: `GET api.deezer.com/track/<id>` -> `preview` field.
 
 use async_trait::async_trait;
-use auris_core::{AurisError, BrowseEntry, Result, Source, SourceKind};
+use auris_core::{AurisError, BrowseEntry, EntryMeta, Result, Source, SourceKind};
 use serde_json::Value;
 
 use crate::{SeekRead, SourceBackend, http::HttpSource, make_uri};
@@ -68,7 +68,22 @@ fn track_entry(src_id: &str, t: &Value) -> Option<BrowseEntry> {
         size: None,
         format: None,
         is_audio: true,
-        meta: None,
+        // tags known without opening (#833): title, artist, the album when
+        // the endpoint gives one (album tracks carry none), the duration
+        // and the Deezer page — never invented
+        meta: Some(EntryMeta {
+            title: title.to_string(),
+            artist: artist.to_string(),
+            album: t
+                .get("album")
+                .and_then(|a| get_str(a, "title"))
+                .unwrap_or("")
+                .to_string(),
+            duration_secs: t.get("duration").and_then(|d| d.as_f64()),
+            track_number: None,
+            year: None,
+            external_url: get_str(t, "link").map(str::to_string),
+        }),
     })
 }
 
@@ -368,6 +383,45 @@ mod tests {
         assert!(!e.is_dir);
         assert_eq!(e.name, "Daft Punk — Harder, Better, Faster, Stronger");
         assert_eq!(e.uri, "src://dz/track/3135556");
+    }
+
+    #[test]
+    fn track_entry_remplit_les_meta_833() {
+        let t = json!({
+            "id": 3135556,
+            "title": "Harder, Better, Faster, Stronger",
+            "link": "https://www.deezer.com/track/3135556",
+            "duration": 224,
+            "artist": {"name": "Daft Punk"},
+            "album": {"title": "Discovery"}
+        });
+        let e = track_entry("dz", &t).unwrap();
+        let m = e.meta.expect("meta filled (#833)");
+        assert_eq!(m.title, "Harder, Better, Faster, Stronger");
+        assert_eq!(m.artist, "Daft Punk");
+        assert_eq!(m.album, "Discovery");
+        assert_eq!(m.duration_secs, Some(224.0));
+        assert_eq!(
+            m.external_url.as_deref(),
+            Some("https://www.deezer.com/track/3135556")
+        );
+    }
+
+    #[test]
+    fn track_entry_sans_album_garde_un_album_vide_833() {
+        // album/<id> tracks carry no album object of their own
+        let t = json!({
+            "id": 3135556,
+            "title": "Harder, Better, Faster, Stronger",
+            "duration": 224,
+            "artist": {"name": "Daft Punk"}
+        });
+        let e = track_entry("dz", &t).unwrap();
+        let m = e.meta.expect("meta filled (#833)");
+        assert_eq!(m.album, "");
+        assert_eq!(m.artist, "Daft Punk");
+        assert_eq!(m.duration_secs, Some(224.0));
+        assert_eq!(m.external_url, None);
     }
 
     #[test]
