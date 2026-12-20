@@ -1,6 +1,8 @@
 //! YouTube source — #87: audio search + playback via `yt-dlp` (external binary:
 //! env `AURIS_YTDLP`, else `<AURIS_DATA_DIR>/bin/yt-dlp` installed from settings
-//! #200, else `yt-dlp` on the PATH). Works without a Google account for public
+//! #200, else `yt-dlp` on the PATH; #832: if none is found at the first YouTube
+//! need, the managed install runs itself, one at a time, and the track waits).
+//! Works without a Google account for public
 //! content (search `ytsearch:`, stream `bestaudio`).
 //!
 //! - Search: `search/<q>` -> YouTube Music search URL when `music_only`
@@ -18,11 +20,15 @@
 //!   configurable per source, "auto" = bestaudio, itag number falls back to
 //!   bestaudio; live entries are filtered out of listings).
 
+mod links;
 mod listing;
+
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use auris_core::{AurisError, BrowseEntry, Result, Source, SourceKind};
 
+use links::LinkCache;
 use listing::list_sync;
 pub(crate) use listing::search_sync;
 pub use listing::{encode_query, parse_line, root_target, search_target};
@@ -34,18 +40,21 @@ const WATCH: &str = "https://www.youtube.com/watch?v=";
 /// yt-dlp print format for playback (`open`): format id + extension + direct URL.
 const OPEN_PRINT_FMT: &str = "%(format_id)s|%(ext)s|%(url)s";
 
+/// Audio-only yt-dlp selector (#832): m4a, then webm, then any audio stream.
+/// No `/best` fallback: it could pick a video format.
+const AUDIO_SELECTOR: &str = "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio";
+
 /// Translates the configured `quality` into a yt-dlp `-f` selector (#316):
-/// "auto"/empty -> `bestaudio/best`, a bare itag ("140", "251"…) ->
-/// `<itag>/bestaudio/best` (fallbacks if the preferred format is unavailable —
-/// #563: bare `bestaudio` fails when only HLS/signature-gated audio remains),
-/// anything else is passed through as a raw yt-dlp format selector.
+/// "auto"/empty -> `AUDIO_SELECTOR`, a bare itag ("140", "251"…) ->
+/// `<itag>/` + `AUDIO_SELECTOR` (fallbacks if the preferred format is
+/// unavailable), anything else is passed through as a raw yt-dlp selector.
 pub fn format_selector(quality: &str) -> String {
     let q = quality.trim();
     if q.is_empty() || q == "auto" {
-        return "bestaudio/best".to_string();
+        return AUDIO_SELECTOR.to_string();
     }
-    if !q.is_empty() && q.chars().all(|c| c.is_ascii_digit()) {
-        return format!("{q}/bestaudio/best");
+    if q.chars().all(|c| c.is_ascii_digit()) {
+        return format!("{q}/{AUDIO_SELECTOR}");
     }
     q.to_string()
 }
@@ -57,14 +66,11 @@ pub fn is_mix_id(video_id: &str) -> bool {
     video_id.starts_with("VLRD") || video_id.starts_with("RD") || video_id.starts_with("OLAK")
 }
 
-/// yt-dlp args for `open` (#563): attempt 0 uses the default (web) player
-/// client; attempt 1 retries with alternate clients (bot-check / format drift).
-pub fn open_args(video_id: &str, selector: &str, attempt: u8) -> Vec<String> {
+/// yt-dlp args for `open`, one attempt with the default player client: the
+/// `android,tv,web_safari` retry of #563 always failed (bot-check or DRM,
+/// measured in #832) and doubled the extractions that trip the bot-check.
+pub fn open_args(video_id: &str, selector: &str) -> Vec<String> {
     let mut args = vec!["--no-warnings".to_string(), "--no-playlist".to_string()];
-    if attempt >= 1 {
-        args.push("--extractor-args".to_string());
-        args.push("youtube:player_client=android,tv,web_safari".to_string());
-    }
     args.extend([
         "-f".to_string(),
         selector.to_string(),
@@ -75,11 +81,17 @@ pub fn open_args(video_id: &str, selector: &str, attempt: u8) -> Vec<String> {
     args
 }
 
+/// `AURIS_YTDLP` override, when set and non-empty.
+fn env_override() -> Option<String> {
+    std::env::var("AURIS_YTDLP")
+        .ok()
+        .map(|p| p.trim().to_string())
+        .filter(|p| !p.is_empty())
+}
+
 fn ytdlp_path() -> Result<String> {
-    if let Ok(p) = std::env::var("AURIS_YTDLP")
-        && !p.trim().is_empty()
-    {
-        return Ok(p.trim().to_string());
+    if let Some(p) = env_override() {
+        return Ok(p);
     }
     // Binary managed by Auris, installed from settings (#200) into
     // `<data_dir>/bin/yt-dlp[.exe]` (AURIS_DATA_DIR exported at startup).
@@ -109,15 +121,50 @@ fn missing_ytdlp(cmd: &str, err: &std::io::Error) -> AurisError {
     ))
 }
 
-fn run_ytdlp(args: &[&str]) -> Result<String> {
-    let cmd = ytdlp_path()?;
-    let out = std::process::Command::new(&cmd)
+fn spawn_ytdlp(cmd: &str, args: &[&str]) -> std::io::Result<std::process::Output> {
+    std::process::Command::new(cmd)
         // UTF-8 whatever the console code page: Windows gets cp1252 otherwise,
         // which turns every accented title into U+FFFD
         .args(["--encoding", "utf-8"])
         .args(args)
         .output()
-        .map_err(|e| missing_ytdlp(&cmd, &e))?;
+}
+
+fn run_ytdlp(args: &[&str]) -> Result<String> {
+    // #832: without a user-pinned binary (AURIS_YTDLP), a missing yt-dlp
+    // triggers the managed auto-install; the track waits inside `ensure`.
+    run_ytdlp_inner(
+        args,
+        env_override().is_none(),
+        ytdlp_path,
+        crate::ytdlp::ensure_auto_installed,
+    )
+}
+
+fn run_ytdlp_inner(
+    args: &[&str],
+    auto_install: bool,
+    path: impl Fn() -> Result<String>,
+    ensure: impl FnOnce() -> Result<()>,
+) -> Result<String> {
+    let cmd = path()?;
+    let out = match spawn_ytdlp(&cmd, args) {
+        Ok(out) => out,
+        Err(e) if auto_install && e.kind() == std::io::ErrorKind::NotFound => {
+            tracing::info!(
+                "youtube: yt-dlp introuvable — installation automatique en cours, le titre attend"
+            );
+            ensure().map_err(|e| {
+                AurisError::other(format!(
+                    "yt-dlp introuvable et installation automatique échouée ({e}) — \
+                     installez-le depuis les Réglages ou renseignez AURIS_YTDLP=/chemin/yt-dlp"
+                ))
+            })?;
+            let cmd = path()?;
+            spawn_ytdlp(&cmd, args).map_err(|e| missing_ytdlp(&cmd, &e))?
+        }
+        Err(e) => return Err(missing_ytdlp(&cmd, &e)),
+    };
     if !out.status.success() {
         let msg = String::from_utf8_lossy(&out.stderr);
         return Err(AurisError::other(format!(
@@ -135,11 +182,50 @@ fn run_ytdlp(args: &[&str]) -> Result<String> {
     Ok(String::from_utf8_lossy(&out.stdout).to_string())
 }
 
+/// Video id of a `video/<id>` path.
+fn video_id_of(rel_path: &str) -> Result<String> {
+    rel_path
+        .trim_matches('/')
+        .strip_prefix("video/")
+        .map(str::to_string)
+        .ok_or_else(|| AurisError::InvalidUri(rel_path.to_string()))
+}
+
+/// Direct googlevideo URL of a video: one yt-dlp extraction.
+fn resolve_link(video_id: &str, selector: &str) -> Result<String> {
+    // auto-generated mixes are never playable as a watch URL (#563)
+    if is_mix_id(video_id) {
+        return Err(AurisError::InvalidUri(format!(
+            "youtube: les « mix » auto-générés ({video_id}) ne sont pas lisibles directement — recherchez le titre exact"
+        )));
+    }
+    let args = open_args(video_id, selector);
+    let refs: Vec<&str> = args.iter().map(|a| a.as_str()).collect();
+    let out = run_ytdlp(&refs)?;
+    let line = out
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .ok_or_else(|| AurisError::other("yt-dlp: aucune URL pour ce format"))?;
+    let mut parts = line.splitn(3, '|');
+    let format_id = parts.next().unwrap_or("").trim();
+    let ext = parts.next().unwrap_or("").trim();
+    let url = parts
+        .next()
+        .map(str::trim)
+        .filter(|u| u.starts_with("http"))
+        .ok_or_else(|| AurisError::other("yt-dlp: champ url vide"))?;
+    tracing::info!("youtube: lien résolu {video_id} format {format_id} ({ext}) via {selector}");
+    Ok(url.to_string())
+}
+
 /// YouTube source: configurable root listing + ytsearch search + bestaudio
 /// playback via yt-dlp.
 pub struct YoutubeSource {
     source: Source,
-    http: HttpSource,
+    http: Arc<HttpSource>,
+    /// Resolved googlevideo links, reused until they expire (#832).
+    links: Arc<LinkCache>,
     /// yt-dlp format selector from the source config (#316).
     quality: String,
     /// YouTube Music search (audio tracks) vs web search (#316).
@@ -155,15 +241,16 @@ impl YoutubeSource {
             } => (quality.clone(), *music_only),
             _ => return Err(AurisError::other("source non youtube")),
         };
-        let http = HttpSource::new(Source {
+        let http = Arc::new(HttpSource::new(Source {
             id: format!("{}-http", source.id),
             name: format!("{}-http", source.name),
             kind: SourceKind::Http { base_url: None },
             enabled: true,
-        })?;
+        })?);
         Ok(YoutubeSource {
             source,
             http,
+            links: Arc::default(),
             quality,
             music_only,
         })
@@ -186,56 +273,34 @@ impl SourceBackend for YoutubeSource {
     }
 
     async fn open(&self, rel_path: &str) -> Result<Box<dyn SeekRead>> {
-        let rel = rel_path.trim_matches('/').to_string();
-        let video_id = rel
-            .strip_prefix("video/")
-            .ok_or_else(|| AurisError::InvalidUri(rel_path.to_string()))?
-            .to_string();
+        let video_id = video_id_of(rel_path)?;
+        let (links, http) = (self.links.clone(), self.http.clone());
         let selector = format_selector(&self.quality);
-        let url = tokio::task::spawn_blocking(move || {
-            // auto-generated mixes are never playable as a watch URL (#563)
-            if is_mix_id(&video_id) {
-                return Err(AurisError::InvalidUri(format!(
-                    "youtube: les « mix » auto-générés ({video_id}) ne sont pas lisibles directement — recherchez le titre exact"
-                )));
-            }
-            let mut last_err: Option<AurisError> = None;
-            let mut out = String::new();
-            for attempt in 0..2u8 {
-                let args = open_args(&video_id, &selector, attempt);
-                let refs: Vec<&str> = args.iter().map(|a| a.as_str()).collect();
-                match run_ytdlp(&refs) {
-                    Ok(o) => {
-                        out = o;
-                        break;
-                    }
-                    Err(e) => last_err = Some(e),
-                }
-            }
-            let out = match last_err {
-                None => out,
-                Some(_) if !out.is_empty() => out,
-                Some(e) => return Err(e),
-            };
-            let line = out
-                .lines()
-                .map(str::trim)
-                .find(|l| !l.is_empty())
-                .ok_or_else(|| AurisError::other("yt-dlp: aucune URL pour ce format"))?;
-            let mut parts = line.splitn(3, '|');
-            let format_id = parts.next().unwrap_or("").trim();
-            let ext = parts.next().unwrap_or("").trim();
-            let url = parts
-                .next()
-                .map(str::trim)
-                .filter(|u| u.starts_with("http"))
-                .ok_or_else(|| AurisError::other("yt-dlp: champ url vide"))?;
-            tracing::info!("youtube: lecture {video_id} format {format_id} ({ext}) via {selector}");
-            Ok::<String, AurisError>(url.to_string())
+        let file = tokio::task::spawn_blocking(move || {
+            links.open_link(
+                &video_id,
+                || resolve_link(&video_id, &selector),
+                |url| http.open_url(url),
+            )
         })
         .await
         .map_err(|e| AurisError::other(format!("youtube open (join): {e}")))??;
-        Ok(Box::new(self.http.open_url(&url)?))
+        Ok(Box::new(file))
+    }
+
+    async fn prepare(&self, rel_path: &str) -> Result<()> {
+        let video_id = video_id_of(rel_path)?;
+        let links = self.links.clone();
+        let selector = format_selector(&self.quality);
+        tokio::task::spawn_blocking(move || {
+            links
+                .get_or_resolve(&video_id, std::time::SystemTime::now(), || {
+                    resolve_link(&video_id, &selector)
+                })
+                .map(drop)
+        })
+        .await
+        .map_err(|e| AurisError::other(format!("youtube prepare (join): {e}")))?
     }
 
     async fn search(&self, query: &str) -> Result<Vec<BrowseEntry>> {
@@ -260,10 +325,15 @@ mod tests {
     }
 
     #[test]
-    fn format_selector_auto_a_fallback_best_563() {
-        assert_eq!(format_selector("auto"), "bestaudio/best");
-        assert_eq!(format_selector("  "), "bestaudio/best");
-        assert_eq!(format_selector("251"), "251/bestaudio/best");
+    fn format_selector_audio_only_832() {
+        // audio only: the `/best` fallback could pick a video format (#832)
+        assert_eq!(format_selector("auto"), AUDIO_SELECTOR);
+        assert_eq!(format_selector("  "), AUDIO_SELECTOR);
+        assert_eq!(
+            AUDIO_SELECTOR,
+            "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio"
+        );
+        assert_eq!(format_selector("251"), format!("251/{AUDIO_SELECTOR}"));
         assert_eq!(format_selector("bestaudio[ext=m4a]"), "bestaudio[ext=m4a]");
     }
 
@@ -277,17 +347,17 @@ mod tests {
     }
 
     #[test]
-    fn open_args_tentative_player_client_563() {
-        let a0 = open_args("dQw4w9WgXcQ", "bestaudio/best", 0);
-        assert!(a0.iter().any(|a| a.contains("watch?v=dQw4w9WgXcQ")));
-        assert!(!a0.iter().any(|a| a.contains("player_client")));
-        let a1 = open_args("dQw4w9WgXcQ", "bestaudio/best", 1);
-        assert!(
-            a1.iter()
-                .any(|a| a.contains("player_client=android,tv,web_safari"))
+    fn open_args_single_attempt_without_player_client_832() {
+        // the android,tv,web_safari retry always failed (bot-check or DRM,
+        // measured in #832) and doubled the extractions: one attempt only
+        let a = open_args("dQw4w9WgXcQ", AUDIO_SELECTOR);
+        assert!(!a.iter().any(|x| x.contains("player_client")), "{a:?}");
+        assert!(!a.iter().any(|x| x == "--extractor-args"), "{a:?}");
+        assert!(a.contains(&AUDIO_SELECTOR.to_string()));
+        assert_eq!(
+            a.last().map(String::as_str),
+            Some("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
         );
-        assert!(a1.contains(&"bestaudio/best".to_string()));
-        assert!(a1.contains(&"https://www.youtube.com/watch?v=dQw4w9WgXcQ".to_string()));
     }
 
     #[test]
@@ -308,5 +378,94 @@ mod tests {
         env_remove("AURIS_YTDLP");
         assert!(err.contains("yt-dlp introuvable"), "{err}");
         assert!(err.contains("AURIS_YTDLP"), "{err}");
+    }
+
+    /// Writes a fake yt-dlp script answering any invocation with a marker line.
+    fn write_fake_ytdlp(path: &std::path::Path) {
+        #[cfg(windows)]
+        std::fs::write(path, "@echo off\r\necho FAKE-YTDLP %*\r\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::write(path, "#!/bin/sh\necho FAKE-YTDLP \"$@\"\n").unwrap();
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+
+    #[test]
+    fn binaire_absent_installe_puis_reessaie_832() {
+        let dir = std::env::temp_dir().join(format!("auris-ytdlp-flow-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let fake = dir.join(if cfg!(windows) {
+            "fake-ytdlp.bat"
+        } else {
+            "fake-ytdlp.sh"
+        });
+        let absent = dir.join("absent-ytdlp");
+        let path_calls = std::cell::Cell::new(0);
+        let path = || {
+            path_calls.set(path_calls.get() + 1);
+            if path_calls.get() == 1 {
+                Ok(absent.display().to_string())
+            } else {
+                Ok(fake.display().to_string())
+            }
+        };
+        let ensures = std::cell::Cell::new(0);
+        let ensure = || {
+            ensures.set(ensures.get() + 1);
+            write_fake_ytdlp(&fake);
+            Ok(())
+        };
+        let out = run_ytdlp_inner(&["--version"], true, path, ensure).unwrap();
+        assert!(out.contains("FAKE-YTDLP"), "{out}");
+        assert_eq!(ensures.get(), 1, "une seule installation automatique");
+        assert_eq!(
+            path_calls.get(),
+            2,
+            "le chemin est résolu à nouveau après l'installation"
+        );
+    }
+
+    #[test]
+    fn echec_installation_automatique_message_explicite_832() {
+        let ensures = std::cell::Cell::new(0);
+        let ensure = || {
+            ensures.set(ensures.get() + 1);
+            Err(AurisError::other("réseau coupé"))
+        };
+        let err = run_ytdlp_inner(
+            &["--version"],
+            true,
+            || Ok("/inexistant/yt-dlp".to_string()),
+            ensure,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("installation automatique échouée"), "{err}");
+        assert!(err.contains("réseau coupé"), "{err}");
+        assert!(err.contains("AURIS_YTDLP"), "{err}");
+        assert_eq!(ensures.get(), 1);
+    }
+
+    #[test]
+    fn binaire_epingle_ne_declenche_jamais_l_installation_832() {
+        // AURIS_YTDLP set (auto_install = false): clear "introuvable" error,
+        // no install attempt.
+        let ensures = std::cell::Cell::new(0);
+        let ensure = || {
+            ensures.set(ensures.get() + 1);
+            Ok(())
+        };
+        let err = run_ytdlp_inner(
+            &["--version"],
+            false,
+            || Ok("/inexistant/yt-dlp".to_string()),
+            ensure,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("yt-dlp introuvable"), "{err}");
+        assert_eq!(ensures.get(), 0);
     }
 }

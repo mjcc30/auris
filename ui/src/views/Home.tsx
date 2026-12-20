@@ -143,7 +143,6 @@ export function Home({ state, sources, health, favs, onToggleFav, playTrack, pla
     return (
       <FacetView
         facet={facet}
-        playTrack={playTrack}
         playAll={playAll}
         favs={favs}
         onToggleFav={onToggleFav}
@@ -284,13 +283,13 @@ export function Home({ state, sources, health, favs, onToggleFav, playTrack, pla
         </Rail>
       )}
       <h2>{t("Titres récents")}</h2>
-      <TrackTable tracks={tracks ?? []} loading={tracks === null} current={state?.current?.id} favs={favs} onToggleFav={onToggleFav} playTrack={playTrack} playAll={playAll} />
+      <TrackTable tracks={tracks ?? []} loading={tracks === null} current={state?.current?.id} favs={favs} onToggleFav={onToggleFav} playAll={playAll} />
     </div>
   );
 }
 
 /// Vue d'une facette (genre ou décennie) : en-tête + albums concernés + titres.
-export function FacetView({ facet, playTrack, playAll, favs, onToggleFav, onBack, onOpenAlbum }: { facet: Facet; playTrack: (t: Track) => void; playAll: (t: Track[]) => void; onBack: () => void; onOpenAlbum: (a: { id: string; title: string; artist: string }) => void } & LibProps) {
+export function FacetView({ facet, playAll, favs, onToggleFav, onBack, onOpenAlbum }: { facet: Facet; playAll: (t: Track[]) => void; onBack: () => void; onOpenAlbum: (a: { id: string; title: string; artist: string }) => void } & LibProps) {
   const [tracks, setTracks] = useState<Track[] | null>(null);
   const [albums, setAlbums] = useState<Album[]>([]);
   const title = facet.kind === "genre" ? facet.name : t("Années {y}", { y: facet.decade });
@@ -334,7 +333,7 @@ export function FacetView({ facet, playTrack, playAll, favs, onToggleFav, onBack
         </>
       )}
       <h2>{t("Titres")}</h2>
-      {tracks === null ? <div className="empty">{t("Chargement…")}</div> : <TrackTable tracks={tracks} playTrack={playTrack} playAll={playAll} favs={favs} onToggleFav={onToggleFav} />}
+      {tracks === null ? <div className="empty">{t("Chargement…")}</div> : <TrackTable tracks={tracks} playAll={playAll} favs={favs} onToggleFav={onToggleFav} />}
     </div>
   );
 }

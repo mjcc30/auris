@@ -863,6 +863,8 @@ export interface PlaybackSettings {
   loudness_target_lufs: number;
   /** Saute automatiquement les pistes détectées IA (#122). */
   skip_ai: boolean;
+  /** #832 : que faire quand une piste de la file est introuvable (stop = défaut, skip). */
+  on_unresolvable: "stop" | "skip";
   /** Mode karaoké « Sing » : atténue la voix lead, DSP local (#119). */
   karaoke: boolean;
   /** Intensité de la réduction vocale 0–100 % (#119). */
@@ -1246,6 +1248,28 @@ export interface AuthStatus {
   authenticated: boolean;
 }
 
+/** #832: one copy of a Spotify track found on a source (GET /api/spotify/candidates). */
+export interface MatchCandidate {
+  source_id: string;
+  source_name: string;
+  /** URI to play, e.g. `src://yt/video/<id>`. */
+  uri: string;
+  title: string;
+  duration_secs: number | null;
+  /** Gap with the Spotify duration in seconds, when both are known. */
+  duration_gap_secs: number | null;
+  /** Passes the automatic matching rules (title, artist, duration, version). */
+  accepted: boolean;
+  /** Is the copy the user chose for this track. */
+  chosen: boolean;
+}
+
+/** #832: body of PUT /api/spotify/match. */
+export interface MatchChoice {
+  uri: string;
+  chosen: string;
+}
+
 export const api = {
   /** Token d'accès configuré ? (#97) — public, sert d'écran de connexion. */
   authStatus: () => req<AuthStatus>("/api/auth/status"),
@@ -1256,6 +1280,15 @@ export const api = {
   /** #582: reads a Spotify link into queue tracks (library copy or spotify:track:<id>). */
   spotifyResolve: (url: string) =>
     req<{ kind: "track" | "album" | "playlist" | "artist"; name: string; tracks: Track[] }>("/api/spotify/resolve", post({ url: url.trim() })),
+  /** #832: copies of a Spotify track found on the sources (« Choisir une autre vidéo »). */
+  spotifyCandidates: (uri: string) =>
+    req<MatchCandidate[]>(`/api/spotify/candidates?uri=${encodeURIComponent(uri)}`),
+  /** #832: remember the copy the user chose for a Spotify track. */
+  spotifyMatch: (uri: string, chosen: string) =>
+    req<MatchChoice>("/api/spotify/match", put({ uri, chosen })),
+  /** #832: forget the chosen copy (« Oublier ce choix »). */
+  spotifyForgetMatch: (uri: string) =>
+    req<{ removed: boolean }>(`/api/spotify/match?uri=${encodeURIComponent(uri)}`, del()),
   playTrack: (trackId: string) => req<PlayerState>("/api/player/play", post({ track_id: trackId })),
   playQueue: (tracks: Track[], index = 0) =>
     req<PlayerState>("/api/player/play", post({ queue: tracks, index })),

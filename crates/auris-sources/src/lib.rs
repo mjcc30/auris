@@ -24,6 +24,7 @@ pub mod transfer;
 pub mod upnp;
 pub mod usb;
 pub mod youtube;
+pub mod ytdlp;
 pub mod ziparch;
 
 pub use live::{LiveStream, open_live, radio_title};
@@ -142,6 +143,12 @@ pub trait SourceBackend: Send + Sync {
     /// without a path, the stream is piped and seek re-decodes from the start.
     fn local_path(&self, _rel_path: &str) -> Option<PathBuf> {
         None
+    }
+    /// Resolves ahead what `open` needs (a YouTube link…) without opening
+    /// the track: the next track is prepared while the current one plays
+    /// (#832). Default: nothing to prepare.
+    async fn prepare(&self, _rel_path: &str) -> Result<()> {
+        Ok(())
     }
     /// File size, if known.
     async fn size(&self, _rel_path: &str) -> Result<Option<u64>> {

@@ -1,22 +1,25 @@
 //! #316 — YouTube: configurable quality (yt-dlp selector) and live filtering.
 //! `format_selector` maps the configured quality to a yt-dlp `-f` selector,
 //! and `parse_line` skips live entries (not seekable, playback would fail).
+//! #832: audio formats only, no `/best` fallback (it could pick a video).
 
 use auris_sources::youtube::{format_selector, parse_line};
 
+const AUDIO: &str = "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio";
+
 #[test]
-fn selecteur_auto_ou_vide_donne_bestaudio_avec_repli_best_563() {
-    // #563: bare `bestaudio` fails when only HLS/signature-gated audio remains -> /best fallback
-    assert_eq!(format_selector("auto"), "bestaudio/best");
-    assert_eq!(format_selector(""), "bestaudio/best");
-    assert_eq!(format_selector("   "), "bestaudio/best");
+fn selecteur_auto_ou_vide_donne_l_audio_seul_832() {
+    // m4a first, then webm, then any audio-only stream
+    assert_eq!(format_selector("auto"), AUDIO);
+    assert_eq!(format_selector(""), AUDIO);
+    assert_eq!(format_selector("   "), AUDIO);
 }
 
 #[test]
-fn selecteur_itag_avec_repli_bestaudio_best_563() {
-    // itag 140 = m4a AAC 128k, 251 = opus 160k: fall back to bestaudio/best if the itag is missing
-    assert_eq!(format_selector("140"), "140/bestaudio/best");
-    assert_eq!(format_selector("251"), "251/bestaudio/best");
+fn selecteur_itag_avec_repli_audio_seul_832() {
+    // itag 140 = m4a AAC 128k, 251 = opus 160k: fall back to audio formats if the itag is missing
+    assert_eq!(format_selector("140"), format!("140/{AUDIO}"));
+    assert_eq!(format_selector("251"), format!("251/{AUDIO}"));
 }
 
 #[test]

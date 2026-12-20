@@ -811,5 +811,16 @@
   "Configurer le jeton d'accès": "Set the access token",
   "Tailscale Serve reste privé : n'utilisez jamais « tailscale funnel », qui publierait Auris sur Internet (Auris refuse ces requêtes).": "Tailscale Serve stays private: never use \"tailscale funnel\", which would publish Auris on the Internet (Auris refuses those requests).",
   "HTTPS terminé par un proxy (Tailscale serve)": "HTTPS terminated by a proxy (Tailscale serve)",
-  "Le cookie de connexion est alors toujours marqué Secure. Tailscale Serve envoie déjà l'en-tête X-Forwarded-Proto : à cocher seulement si votre proxy ne l'envoie pas, et jamais si vous ouvrez encore Auris en HTTP sur le réseau local (le navigateur refuserait le cookie).": "The login cookie is then always marked Secure. Tailscale Serve already sends the X-Forwarded-Proto header: tick this only if your proxy does not send it, and never if you still open Auris over plain HTTP on the local network (the browser would drop the cookie)."
+  "Le cookie de connexion est alors toujours marqué Secure. Tailscale Serve envoie déjà l'en-tête X-Forwarded-Proto : à cocher seulement si votre proxy ne l'envoie pas, et jamais si vous ouvrez encore Auris en HTTP sur le réseau local (le navigateur refuserait le cookie).": "The login cookie is then always marked Secure. Tailscale Serve already sends the X-Forwarded-Proto header: tick this only if your proxy does not send it, and never if you still open Auris over plain HTTP on the local network (the browser would drop the cookie).",
+  "Arrêter la lecture": "Stop playback",
+  "Passer au suivant": "Skip to the next track",
+  "Titre introuvable": "Unresolvable track",
+  "Quand une piste de la file ne peut pas être lue (copie introuvable) : arrêter la lecture ou passer au suivant, avec un délai croissant anti-rafale": "When a queued track cannot be played (no copy found): stop playback or skip to the next one, with an ever-growing anti-burst delay",
+  "Choisir une autre vidéo": "Choose another video",
+  "Recherche de copies…": "Searching for copies…",
+  "Aucune copie trouvée sur vos sources": "No copy found on your sources",
+  "Copie « {title} » mémorisée pour ce titre": "Copy “{title}” remembered for this track",
+  "choisie": "chosen",
+  "Oublier ce choix": "Forget this choice",
+  "Choix oublié pour ce titre": "Choice forgotten for this track"
 }

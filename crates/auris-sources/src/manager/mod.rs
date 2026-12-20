@@ -2,13 +2,14 @@
 
 mod files;
 mod health;
+mod prepare;
 mod upnp_servers;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, RwLock, Weak};
 
-use auris_core::{AurisError, BrowseEntry, Result, Source, SourceKind};
+use auris_core::{AurisError, BrowseEntry, MatchOverrides, Result, Source, SourceKind};
 
 use crate::http::HttpSource;
 use crate::local::{LocalSource, UsbSource};
@@ -54,6 +55,12 @@ pub struct SourcesManager {
     stream_cache: StreamCache,
     /// `spotify:track:<id>` -> playable URI found on the sources (#582).
     pub(crate) spotify_cache: std::sync::Mutex<HashMap<String, String>>,
+    /// Held while a Spotify track is searched on the sources (#832).
+    spotify_resolving: tokio::sync::Mutex<()>,
+    /// Copies chosen by the user, kept by the library (#832). A weak
+    /// reference: the library owns the store, so dropping it releases the
+    /// sled lock and the data dir can be reopened.
+    pub(crate) match_overrides: RwLock<Option<Weak<dyn MatchOverrides>>>,
 }
 
 /// #737: at most one Spotify Connect source — the hub starts the first
@@ -97,6 +104,8 @@ impl SourcesManager {
             browse_cache: std::sync::Mutex::new(HashMap::new()),
             stream_cache: StreamCache::new(data_dir.clone()),
             spotify_cache: std::sync::Mutex::new(HashMap::new()),
+            spotify_resolving: tokio::sync::Mutex::new(()),
+            match_overrides: RwLock::new(None),
             data_dir,
         };
         // A legacy config may contain duplicate ids: the last occurrence wins.
@@ -149,6 +158,12 @@ impl SourcesManager {
 
     pub fn list(&self) -> Vec<Source> {
         self.sources.read().unwrap().clone()
+    }
+
+    /// Where the copies chosen for Spotify tracks are kept (#832). The
+    /// manager only holds a weak reference: the library owns the store.
+    pub fn set_match_overrides(&self, store: &Arc<dyn MatchOverrides>) {
+        *self.match_overrides.write().unwrap() = Some(Arc::downgrade(store));
     }
 
     pub fn get(&self, id: &str) -> Option<Source> {
@@ -377,15 +392,16 @@ impl SourcesManager {
         self.open_uri_with_priority(uri, true).await
     }
 
-    async fn open_uri_with_priority(&self, uri: &str, prefetch: bool) -> Result<Box<dyn SeekRead>> {
+    pub(crate) async fn open_uri_with_priority(
+        &self,
+        uri: &str,
+        prefetch: bool,
+    ) -> Result<Box<dyn SeekRead>> {
         if uri.starts_with("spotify:") {
-            let target = crate::spotify_match::playable_uri(self, uri).await?;
-            let opened = Box::pin(self.open_uri_with_priority(&target, prefetch)).await;
-            if opened.is_err() {
-                // the copy is gone (source removed, video deleted): look again next time
-                self.spotify_cache.lock().unwrap().remove(uri);
-            }
-            return opened;
+            // One search at a time (#832): the preparation of the next track
+            // and its playback never run two yt-dlp extractions together.
+            let _one_at_a_time = self.spotify_resolving.lock().await;
+            return Box::pin(crate::spotify_match::open(self, uri, prefetch)).await;
         }
         match resolve_uri(uri)? {
             UriRef::Src { source_id, path } => {

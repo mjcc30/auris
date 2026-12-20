@@ -83,6 +83,54 @@ async fn spotify_track_is_played_without_entering_the_library_582() {
     assert!(library.get_by_uri(TRACK).is_none());
 }
 
+#[tokio::test]
+async fn a_chosen_copy_is_kept_and_forgotten_832() {
+    let (base, _) = spawn_server("spotify-match").await;
+    let http = reqwest::Client::new();
+    let put = |chosen: &str| {
+        http.put(format!("{base}/api/spotify/match"))
+            .json(&serde_json::json!({"uri": TRACK, "chosen": chosen}))
+            .send()
+    };
+    // the copy must come from a configured source
+    let resp = put("src://yt/video/dQw4w9WgXcQ").await.unwrap();
+    assert_eq!(resp.status(), 400);
+    let resp = put("https://example.com/never.flac").await.unwrap();
+    assert_eq!(resp.status(), 200);
+    let body: serde_json::Value = resp.json().await.unwrap();
+    assert_eq!(body["chosen"], "https://example.com/never.flac", "{body}");
+    // an album is not a track
+    let resp = http
+        .put(format!("{base}/api/spotify/match"))
+        .json(&serde_json::json!({"uri": "spotify:album:4cOdK2wGLETKBW3PvgPWqT", "chosen": "https://example.com/a.flac"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 400);
+
+    let forget = || {
+        http.delete(format!("{base}/api/spotify/match"))
+            .query(&[("uri", TRACK)])
+            .send()
+    };
+    let body: serde_json::Value = forget().await.unwrap().json().await.unwrap();
+    assert_eq!(body["removed"], true, "{body}");
+    let body: serde_json::Value = forget().await.unwrap().json().await.unwrap();
+    assert_eq!(body["removed"], false, "{body}");
+}
+
+#[tokio::test]
+async fn candidates_refuse_what_is_not_a_track_832() {
+    let (base, _) = spawn_server("spotify-candidates").await;
+    let resp = reqwest::Client::new()
+        .get(format!("{base}/api/spotify/candidates"))
+        .query(&[("uri", "spotify:album:4cOdK2wGLETKBW3PvgPWqT")])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 400);
+}
+
 /// Live check: `cargo test -p auris-web --test api_spotify_links -- --ignored`.
 #[tokio::test]
 #[ignore = "network: open.spotify.com"]
