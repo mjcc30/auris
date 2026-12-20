@@ -82,6 +82,7 @@ function initialState() {
     output_backend: "mock",
     is_live: false,
     stream_title: null,
+    resolved: null,
   };
 }
 
@@ -257,6 +258,16 @@ function setCurrent(index) {
   state.duration_secs = state.current?.duration_secs ?? 0;
   state.current_format = state.current?.format ?? null;
   state.status = state.current ? "playing" : "stopped";
+  // #833 : copie résolue d'un titre Spotify — « chosen » si le test a mémorisé
+  // un choix via PUT /api/spotify/match, sinon « search ».
+  state.resolved = state.current?.uri.startsWith("spotify:")
+    ? {
+        uri: "src://mock-archive/file/KindOfBlue/01 - So What.mp3",
+        source_id: "mock-archive",
+        source_name: "Internet Archive",
+        origin: spotifyMatches.has(state.current.uri) ? "chosen" : "search",
+      }
+    : null;
   broadcast();
   return state;
 }

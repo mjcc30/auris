@@ -254,6 +254,9 @@ export const SEARCH_SOURCES_MOCK = [
   { name: "Ride The Lightning — Metallica (Qobuz)", uri: "src://mock-qobuz/albums/abc123", is_dir: true, size: null, format: null, is_audio: false },
   // #290 : entrée « Tidal » dans les résultats de recherche « Sources externes »
   { name: "Top — Tidal", uri: "src://mock-tidal/top", is_dir: true, size: null, format: null, is_audio: false },
+  // #833 : résultat Deezer avec meta (artiste/album/durée) et format « codec »
+  // connu sans ouvrir le flux (extrait mp3 30 s).
+  { name: "Never Gonna Give You Up — Rick Astley (Deezer)", uri: "src://mock-deezer/track/3135556", is_dir: false, size: null, format: { kind: "codec", codec: "mp3" }, is_audio: true, meta: { title: "Never Gonna Give You Up", artist: "Rick Astley", album: "Whenever You Need Somebody", duration_secs: 213, track_number: null, year: null, external_url: "https://www.deezer.com/track/3135556" } },
 ];
 
 // #755 : items archive.org avec année, collection, créateur et formats (filtres de recherche).
