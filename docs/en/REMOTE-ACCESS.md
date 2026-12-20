@@ -9,8 +9,9 @@ recommended one.
     Without an access token, the API answers **without authentication** to every
     device that can reach it, including every device of your tailnet. Configure
     one first: *Settings → System → Access token* (or `access_token` in the
-    `[settings.system]` section of `config.toml`). The *Remote access* page
-    shows a "to watch" notice as long as none is set.
+    `[settings.system]` section of `config.toml`). The *Settings → Remote
+    access* section shows a **To watch** notice, with a button that jumps to the
+    token setting, as long as none is set.
 
 ## 1. Tailscale (recommended)
 
@@ -46,18 +47,27 @@ serve` cannot give you an HTTPS address.
     If port 443 already serves something else on this machine, use `8443`
     (then `10000`): the address then ends with `:8443`.
 
-Auris shows the four possible states and the lines to copy, port included:
+Open **Settings → Remote access**. Auris shows a status badge, the three steps
+as a numbered list, and a **Copy** button next to each command, port included.
+A step is ticked once it is done on this machine. No button runs a command: you
+paste them in a terminal yourself. **Refresh** reads the state again after you
+ran a command.
 
-| State | Meaning | What to do |
+| Badge (state) | Meaning | What to do |
 |---|---|---|
-| `not_installed` | no `tailscale` binary found | step 1 |
-| `stopped` | installed, not connected | step 2 |
-| `not_published` | connected, nothing points to Auris | step 3 (443, or 8443 / 10000 when taken) |
-| `ready` | a `tailscale serve` handler points to Auris | open the address shown, from any device of your tailnet |
+| *Tailscale not installed* (`not_installed`) | no `tailscale` binary found | step 1 |
+| *Tailscale stopped* (`stopped`) | installed, not connected | step 2 |
+| *Not published yet* (`not_published`) | connected, nothing points to Auris | step 3 (443, or 8443 / 10000 when taken) |
+| *Ready* (`ready`) | a `tailscale serve` handler points to Auris | click the https address shown next to the badge, from any device of your tailnet |
 
 The same information is available at `GET /api/remote-access`
 ([API](API.md)). On Windows Auris also looks for the CLI in
 `C:\Program Files\Tailscale\`.
+
+The **Security** block of the section also holds the *HTTPS terminated by a
+proxy (Tailscale serve)* checkbox: it writes `system.behind_tls_proxy` (see the
+reverse proxy section below). Leave it unticked with Tailscale Serve, which
+already sends `X-Forwarded-Proto: https`.
 
 ### Serve, not Funnel
 
