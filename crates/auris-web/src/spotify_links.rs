@@ -1,11 +1,17 @@
 //! Spotify links (#582): `POST /api/spotify/resolve` reads a Spotify link and
 //! returns queue tracks. Library copies are used as is; the other tracks keep
 //! a `spotify:track:<id>` URI that the sources resolve when it is played.
+//! #832: `GET /api/spotify/candidates` lists the copies found for a track,
+//! `PUT`/`DELETE /api/spotify/match` keep or forget the one the user chose.
 
-use axum::{Json, Router, extract::State, routing::post};
+use axum::{
+    Json, Router,
+    extract::{Query, State},
+    routing::{get, post, put},
+};
 use serde::{Deserialize, Serialize};
 
-use auris_core::{AurisError, Track};
+use auris_core::{AurisError, MatchCandidate, MatchChoice, Track};
 use auris_sources::{spotify_link, spotify_match};
 
 use crate::{ApiResult, AppState, offload_io};
@@ -37,6 +43,40 @@ async fn post_resolve(
     }))
 }
 
+#[derive(Deserialize)]
+struct TrackQuery {
+    uri: String,
+}
+
+async fn get_candidates(
+    State(s): State<AppState>,
+    Query(q): Query<TrackQuery>,
+) -> ApiResult<Json<Vec<MatchCandidate>>> {
+    Ok(Json(spotify_match::candidates(&s.sources, &q.uri).await?))
+}
+
+async fn put_match(
+    State(s): State<AppState>,
+    Json(b): Json<MatchChoice>,
+) -> ApiResult<Json<MatchChoice>> {
+    spotify_match::remember_choice(&s.sources, &b.uri, &b.chosen)?;
+    Ok(Json(MatchChoice {
+        uri: b.uri,
+        chosen: b.chosen.trim().to_string(),
+    }))
+}
+
+async fn delete_match(
+    State(s): State<AppState>,
+    Query(q): Query<TrackQuery>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let removed = spotify_match::forget_choice(&s.sources, &q.uri)?;
+    Ok(Json(serde_json::json!({ "removed": removed })))
+}
+
 pub(crate) fn router() -> Router<AppState> {
-    Router::new().route("/api/spotify/resolve", post(post_resolve))
+    Router::new()
+        .route("/api/spotify/resolve", post(post_resolve))
+        .route("/api/spotify/candidates", get(get_candidates))
+        .route("/api/spotify/match", put(put_match).delete(delete_match))
 }
