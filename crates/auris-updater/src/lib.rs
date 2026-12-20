@@ -82,6 +82,8 @@ pub struct Updater {
     pub last_check: Arc<Mutex<Option<UpdateInfo>>>,
     /// Active channel, changeable at runtime from the UI (#309).
     channel: RwLock<UpdateChannel>,
+    /// Run just before a restart, which skips any orderly shutdown (#837).
+    before_restart: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>>,
 }
 
 impl Updater {
@@ -93,6 +95,7 @@ impl Updater {
             config,
             last_check: Arc::new(Mutex::new(None)),
             channel,
+            before_restart: std::sync::OnceLock::new(),
         }
     }
 

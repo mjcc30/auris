@@ -139,6 +139,8 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
     engine.apply_playback(&config.settings.playback);
     // CamillaDSP bridge (#82): probes the instance and delegates output if enabled.
     engine.apply_camilla(&config.settings.camilla);
+    // Queue kept across restarts and updates (#837): restored paused.
+    let queue_saver = auris_player::queue_store::restore(&engine, data_dir.join("queue.json"));
     // Hardware remote control (#43): GPIO buttons + IR receiver (lircd),
     // spawns one thread per interface configured in [settings.hardware].
     crate::remote::spawn(engine.as_ref().clone(), &config.settings.hardware);
@@ -183,6 +185,9 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
         current_git: env!("AURIS_GIT_DESCRIBE").into(),
     }));
     updater.spawn_background_check();
+    if let Some(q) = queue_saver.clone() {
+        updater.set_before_restart(move || q.save_now());
+    }
 
     // persist the update channel to config.toml on every change via the API (#309)
     let channel_sink_data_dir = data_dir.clone();
@@ -394,13 +399,30 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
     }
 
     let shutdown = async {
-        let _ = tokio::signal::ctrl_c().await;
-        tracing::info!("arrêt demandé (Ctrl-C)...");
+        let why = stop_requested().await;
+        tracing::info!("arrêt demandé ({why})...");
+        if let Some(q) = &queue_saver {
+            q.save_now();
+        }
     };
     tokio::select! {
         r = serve(state, addr) => r.context("serveur web"),
         _ = shutdown => { tracing::info!("au revoir"); Ok(()) }
     }
+}
+
+/// Waits for Ctrl-C, or SIGTERM on Unix (systemd stop, #837).
+pub(crate) async fn stop_requested() -> &'static str {
+    #[cfg(unix)]
+    if let Ok(mut term) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+    {
+        return tokio::select! {
+            _ = tokio::signal::ctrl_c() => "Ctrl-C",
+            _ = term.recv() => "SIGTERM",
+        };
+    }
+    let _ = tokio::signal::ctrl_c().await;
+    "Ctrl-C"
 }
 
 /// Persists the update channel into `<data_dir>/config.toml` (#309).
