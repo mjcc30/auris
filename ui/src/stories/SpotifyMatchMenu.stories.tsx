@@ -59,8 +59,16 @@ export const ChoisirUneCopie: Story = {
 
 /** Une copie déjà choisie : badge « choisie » + option « Oublier ce choix » (DELETE). */
 export const ChoixMemorise: Story = {
-  play: async ({ canvasElement }) => {
+  // The stub must be in place before the component mounts and fetches the
+  // candidates: a play() function runs after the first render (too late).
+  beforeEach: () => {
+    const previous = api.spotifyCandidates;
     api.spotifyCandidates = async () => CANDIDATES.map((c) => ({ ...c, chosen: c.uri === "src://yt/video/live1988" }));
+    return () => {
+      api.spotifyCandidates = previous;
+    };
+  },
+  play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await waitFor(() => expect(canvas.getByText(/choisie/i)).toBeInTheDocument());
     const forget = canvas.getByText(/Oublier ce choix/);

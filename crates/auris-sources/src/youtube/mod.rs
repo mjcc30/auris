@@ -45,8 +45,8 @@ const OPEN_PRINT_FMT: &str = "%(format_id)s|%(ext)s|%(url)s";
 const AUDIO_SELECTOR: &str = "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio";
 
 /// Translates the configured `quality` into a yt-dlp `-f` selector (#316):
-/// "auto"/empty -> [`AUDIO_SELECTOR`], a bare itag ("140", "251"…) ->
-/// `<itag>/` + [`AUDIO_SELECTOR`] (fallbacks if the preferred format is
+/// "auto"/empty -> `AUDIO_SELECTOR`, a bare itag ("140", "251"…) ->
+/// `<itag>/` + `AUDIO_SELECTOR` (fallbacks if the preferred format is
 /// unavailable), anything else is passed through as a raw yt-dlp selector.
 pub fn format_selector(quality: &str) -> String {
     let q = quality.trim();
