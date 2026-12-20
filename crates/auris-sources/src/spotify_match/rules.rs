@@ -138,6 +138,7 @@ pub(super) mod tests {
             album: None,
             duration_ms,
             uri: "spotify:track:x".into(),
+            year: None,
         }
     }
 

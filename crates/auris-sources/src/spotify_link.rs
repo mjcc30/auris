@@ -51,6 +51,8 @@ pub struct SpotifyTrack {
     pub album: Option<String>,
     pub duration_ms: u64,
     pub uri: String,
+    /// Release year from the embed's `releaseDate` (#833), when present.
+    pub year: Option<u32>,
 }
 
 /// A resolved link: the entity name and its tracks (one for a track link;
@@ -102,6 +104,20 @@ fn text(v: &Value, key: &str) -> String {
     v.get(key).and_then(Value::as_str).unwrap_or("").to_string()
 }
 
+/// Year of a `releaseDate` (#833): `{ "isoString": "1987-11-09T00:00:00Z" }`,
+/// a plain `"1987-11-09"` string or a bare number.
+fn release_year(v: Option<&Value>) -> Option<u32> {
+    let v = v?;
+    if let Some(y) = v.as_u64().and_then(|y| u32::try_from(y).ok()) {
+        return Some(y);
+    }
+    let s = v
+        .get("isoString")
+        .and_then(Value::as_str)
+        .or_else(|| v.as_str())?;
+    s.get(..4)?.parse().ok()
+}
+
 /// Reads the `__NEXT_DATA__` JSON of an embed page.
 pub fn parse_embed(html: &str) -> Result<SpotifyEntity> {
     let bad = |why: &str| AurisError::other(format!("page Spotify inattendue : {why}"));
@@ -135,9 +151,16 @@ pub fn parse_embed(html: &str) -> Result<SpotifyEntity> {
             album: None,
             duration_ms: entity.get("duration").and_then(Value::as_u64).unwrap_or(0),
             uri: text(entity, "uri"),
+            year: release_year(entity.get("releaseDate")),
         }]
     } else {
         let album = (kind == LinkKind::Album).then(|| name.clone());
+        // an album's release date applies to its tracks; a playlist's does not
+        let inherited_year = if kind == LinkKind::Album {
+            release_year(entity.get("releaseDate"))
+        } else {
+            None
+        };
         entity
             .get("trackList")
             .and_then(Value::as_array)
@@ -163,6 +186,7 @@ pub fn parse_embed(html: &str) -> Result<SpotifyEntity> {
                 album: album.clone(),
                 duration_ms: t.get("duration").and_then(Value::as_u64).unwrap_or(0),
                 uri: text(t, "uri"),
+                year: release_year(t.get("releaseDate")).or(inherited_year),
             })
             .collect()
     };
@@ -266,7 +290,8 @@ mod tests {
     fn reads_a_track_page() {
         let html = page(serde_json::json!({
             "type": "track", "name": "Never Gonna Give You Up", "uri": "spotify:track:t1",
-            "artists": [{"name": "Rick Astley"}, {"name": "Guest"}], "duration": 213560
+            "artists": [{"name": "Rick Astley"}, {"name": "Guest"}], "duration": 213560,
+            "releaseDate": {"isoString": "1987-11-09T00:00:00Z"}
         }));
         let e = parse_embed(&html).unwrap();
         assert_eq!(
@@ -281,6 +306,7 @@ mod tests {
                 album: None,
                 duration_ms: 213560,
                 uri: "spotify:track:t1".into(),
+                year: Some(1987),
             }]
         );
     }
@@ -288,7 +314,9 @@ mod tests {
     #[test]
     fn reads_album_and_playlist_track_lists() {
         let html = page(serde_json::json!({
-            "type": "album", "name": "Whenever You Need Somebody", "trackList": [
+            "type": "album", "name": "Whenever You Need Somebody",
+            "releaseDate": {"isoString": "1987-11-09T00:00:00Z"},
+            "trackList": [
                 {"uri": "spotify:track:a1", "title": "Never Gonna Give You Up",
                  "subtitle": "Rick Astley", "duration": 213573, "entityType": "track"}
             ]
@@ -299,6 +327,8 @@ mod tests {
             e.tracks[0].album.as_deref(),
             Some("Whenever You Need Somebody")
         );
+        // the album's release date applies to its tracks (#833)
+        assert_eq!(e.tracks[0].year, Some(1987));
 
         // playlists join the artists with ",<no-break space>" and may hold episodes
         let html = page(serde_json::json!({
@@ -313,6 +343,8 @@ mod tests {
         assert_eq!(e.tracks.len(), 1, "episodes are skipped");
         assert_eq!(e.tracks[0].artists, vec!["Don Toliver", "Tame Impala"]);
         assert_eq!(e.tracks[0].album, None);
+        // a playlist has no release date to inherit
+        assert_eq!(e.tracks[0].year, None);
     }
 
     #[test]

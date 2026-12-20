@@ -44,9 +44,13 @@ fn spotify_track(t: &SpotifyTrack) -> Track {
         q.artist = t.artists.join(", ");
         q.album_artist = first.clone();
     }
-    if let Some(album) = &t.album {
-        q.album = album.clone();
+    match &t.album {
+        Some(album) => q.album = album.clone(),
+        // unknown album stays empty rather than « Album inconnu » (#833):
+        // the UI hides it, and no album is ever invented
+        None => q.album = String::new(),
     }
+    q.year = t.year;
     q.duration_secs = (t.duration_ms > 0).then(|| t.duration_ms as f64 / 1000.0);
     q.external_url = t
         .uri
