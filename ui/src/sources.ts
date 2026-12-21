@@ -310,3 +310,9 @@ export function keepEditedFields(editing: Source | null, kind: string): Record<s
   if (!editing || editing.kind !== kind) return {};
   return Object.fromEntries(Object.entries(editing).filter(([k]) => !["id", "name", "enabled", "kind"].includes(k)));
 }
+
+/** #875 — the YouTube tab is only offered when yt-dlp is installed (or when
+ *  editing an existing YouTube source, whose tab must stay reachable). */
+export function showYoutubeTab(ytdlpInstalled: boolean, editingKind: string | null): boolean {
+  return ytdlpInstalled || editingKind === "youtube";
+}

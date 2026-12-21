@@ -31,11 +31,21 @@ export const buildScenarios = ({ BASE, OUT, post, openHome }) => ({
   // #316 (PR #327) — la modale YouTube propose un sélecteur de qualité (itag).
   316: async (page) => {
     await post("/api/__test/reset");
+    await post("/api/ytdlp/install", {});
     await post("/api/__test/mock-sources", { sources: [], health: {} });
     await page.goto(BASE + "/", { waitUntil: "networkidle" });
     await page.locator(".nav-item", { hasText: "Sources" }).click();
     await page.getByRole("button", { name: "Ajouter une source" }).click();
     await page.locator(".seg-btn", { hasText: "YouTube (yt-dlp)" }).click();
+    await page.waitForTimeout(400);
+  },
+  // #875 — yt-dlp absent: the Add-source modal offers no YouTube tab.
+  875: async (page) => {
+    await post("/api/__test/reset");
+    await post("/api/__test/mock-sources", { sources: [], health: {} });
+    await page.goto(BASE + "/", { waitUntil: "networkidle" });
+    await page.locator(".nav-item", { hasText: "Sources" }).click();
+    await page.getByRole("button", { name: "Ajouter une source" }).click();
     await page.waitForTimeout(400);
   },
   // #739 — editing a SMB source: the password field shows the masked secret
