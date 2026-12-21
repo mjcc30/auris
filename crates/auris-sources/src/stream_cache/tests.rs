@@ -414,3 +414,20 @@ fn download_priority_runs_one_download_at_a_time() {
     assert!(rx.recv_timeout(Duration::from_secs(5)).is_ok());
     waiter.join().unwrap();
 }
+
+#[test]
+fn downloads_go_on_after_a_panic_in_a_lock_holder_615() {
+    let priority = DownloadPriority::default();
+    std::thread::scope(|s| {
+        let holder = s.spawn(|| {
+            let _state = priority.state.lock().unwrap();
+            panic!("simulated poison");
+        });
+        assert!(holder.join().is_err());
+    });
+    assert!(priority.state.is_poisoned());
+
+    // the guard also locks when dropped
+    drop(priority.acquire(false));
+    drop(priority.acquire(true));
+}

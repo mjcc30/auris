@@ -14,7 +14,9 @@
 //! time.
 
 use async_trait::async_trait;
-use auris_core::{AudioFormat, AurisError, BrowseEntry, Codec, Result, Source, SourceKind};
+use auris_core::{
+    AudioFormat, AurisError, BrowseEntry, Codec, MutexExt, Result, Source, SourceKind,
+};
 use serde_json::Value;
 
 use crate::{SeekRead, SourceBackend, http::HttpSource, make_uri};
@@ -194,7 +196,7 @@ impl TidalClient {
     }
 
     fn bearer(&self) -> String {
-        format!("Bearer {}", self.token.lock().unwrap().trim())
+        format!("Bearer {}", self.token.lock_or_recover().trim())
     }
 
     /// Single authenticated GET (no retry). Empty token = source not
@@ -205,7 +207,7 @@ impl TidalClient {
         path: &str,
         params: &[(&str, String)],
     ) -> Result<(reqwest::StatusCode, Value)> {
-        if self.token.lock().unwrap().trim().is_empty() {
+        if self.token.lock_or_recover().trim().is_empty() {
             return Err(AurisError::other(
                 "tidal: source non connectée — lancez « Connecter » (flux OAuth, #290)",
             ));
@@ -298,34 +300,34 @@ impl TidalClient {
         )?;
         let merged = new.merged_with_refresh(&old);
         crate::oauth::save_session(&ctx.session_path, &merged)?;
-        *self.token.lock().unwrap() = merged.access_token.clone();
+        *self.token.lock_or_recover() = merged.access_token.clone();
         Ok(())
     }
 
     /// Cached `/sessions` answer: the v1 API has no `/users/me` (404).
     fn me(&self) -> Result<Value> {
-        if let Some(v) = self.me.lock().unwrap().clone() {
+        if let Some(v) = self.me.lock_or_recover().clone() {
             return Ok(v);
         }
         let body = self.get("/sessions", &[])?;
-        *self.me.lock().unwrap() = Some(body.clone());
+        *self.me.lock_or_recover() = Some(body.clone());
         Ok(body)
     }
 
     /// User id of the account (API `/sessions`, fallback claim `uid` of the JWT).
     fn user_id(&self) -> Result<String> {
-        if let Some(id) = self.user_id.lock().unwrap().clone() {
+        if let Some(id) = self.user_id.lock_or_recover().clone() {
             return Ok(id);
         }
         let api_res = self.me();
         if let Ok(body) = &api_res
             && let Some(id) = get_u64(body, "userId").map(|n| n.to_string())
         {
-            *self.user_id.lock().unwrap() = Some(id.clone());
+            *self.user_id.lock_or_recover() = Some(id.clone());
             return Ok(id);
         }
-        if let Some(id) = user_id_from_jwt(&self.token.lock().unwrap()) {
-            *self.user_id.lock().unwrap() = Some(id.clone());
+        if let Some(id) = user_id_from_jwt(&self.token.lock_or_recover()) {
+            *self.user_id.lock_or_recover() = Some(id.clone());
             return Ok(id);
         }
         // API error takes precedence (e.g. 401 token rejected), otherwise unreadable JWT.

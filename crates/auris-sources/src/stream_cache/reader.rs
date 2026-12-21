@@ -5,8 +5,10 @@ use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
+
+use auris_core::MutexExt;
 
 use crate::SeekRead;
 
@@ -32,12 +34,15 @@ pub(super) struct DownloadPriorityState {
 
 impl DownloadPriority {
     pub(super) fn acquire(&self, prefetch: bool) -> DownloadPriorityGuard<'_> {
-        let mut state = self.state.lock().unwrap();
+        let mut state = self.state.lock_or_recover();
         if !prefetch {
             state.playback_waiters += 1;
         }
         while state.busy || (prefetch && state.playback_waiters > 0) {
-            state = self.changed.wait(state).unwrap();
+            state = self
+                .changed
+                .wait(state)
+                .unwrap_or_else(PoisonError::into_inner);
         }
         if !prefetch {
             state.playback_waiters -= 1;
@@ -53,7 +58,7 @@ pub(super) struct DownloadPriorityGuard<'a> {
 
 impl Drop for DownloadPriorityGuard<'_> {
     fn drop(&mut self) {
-        let mut state = self.priority.state.lock().unwrap();
+        let mut state = self.priority.state.lock_or_recover();
         state.busy = false;
         self.priority.changed.notify_all();
     }
@@ -111,7 +116,7 @@ pub(super) enum ReaderInner {
 
 impl Shared {
     fn far_ahead(&self, position: u64) -> bool {
-        let state = self.state.lock().unwrap();
+        let state = self.state.lock_or_recover();
         !state.done && position > state.downloaded.saturating_add(DIRECT_READ_AHEAD)
     }
 }
@@ -205,7 +210,7 @@ impl Read for CacheReader {
                     return Ok(n);
                 }
                 let deadline = Instant::now() + READ_WAIT_TIMEOUT;
-                let mut state = shared.state.lock().unwrap();
+                let mut state = shared.state.lock_or_recover();
                 while self.position >= state.downloaded
                     && !state.done
                     && state.error.is_none()
@@ -220,7 +225,11 @@ impl Read for CacheReader {
                     }
                     // On timeout the loop re-checks the condition, then `remaining`
                     // is zero and the TimedOut error above is returned.
-                    state = shared.changed.wait_timeout(state, remaining).unwrap().0;
+                    state = shared
+                        .changed
+                        .wait_timeout(state, remaining)
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .0;
                 }
                 if let Some(cache_err) = state.cache_error.clone() {
                     let downloaded = state.downloaded;
@@ -234,7 +243,7 @@ impl Read for CacheReader {
                         switch_to_direct = Some(reader);
                         Ok(n)
                     } else if self.position < downloaded {
-                        let mut state = shared.state.lock().unwrap();
+                        let mut state = shared.state.lock_or_recover();
                         let available = (state.downloaded - self.position) as usize;
                         let n = available.min(out.len());
                         state.file.seek(SeekFrom::Start(self.position))?;
@@ -348,7 +357,7 @@ pub(super) fn download_to_cache(
             break;
         }
         let remaining = {
-            let state = shared.state.lock().unwrap();
+            let state = shared.state.lock_or_recover();
             state.size.saturating_sub(state.downloaded)
         };
         if remaining == 0 {
@@ -362,7 +371,7 @@ pub(super) fn download_to_cache(
                 break;
             }
             Ok(read) => {
-                let mut state = shared.state.lock().unwrap();
+                let mut state = shared.state.lock_or_recover();
                 let offset = state.downloaded;
                 if let Err(e) = state
                     .file
@@ -388,7 +397,7 @@ pub(super) fn download_to_cache(
     }
 
     {
-        let mut state = shared.state.lock().unwrap();
+        let mut state = shared.state.lock_or_recover();
         if failure.is_none() && cache_failure.is_none() && state.downloaded == state.size {
             if let Err(e) = state.file.sync_data() {
                 tracing::warn!(

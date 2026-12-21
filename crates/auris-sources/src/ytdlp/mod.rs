@@ -11,10 +11,10 @@
 //! reuse it (#832: auto-install at the first YouTube need).
 
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use auris_core::{AurisError, Result, verify_sha256};
+use auris_core::{AurisError, MutexExt, Result, verify_sha256};
 use serde::Serialize;
 
 /// GitHub API: latest yt-dlp release.
@@ -236,11 +236,6 @@ fn write_binary(data_dir: &Path, os: &str, bytes: &[u8]) -> Result<()> {
 /// would download the release again for every skipped track.
 pub const RETRY_COOLDOWN: Duration = Duration::from_secs(10 * 60);
 
-fn unpoisoned<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    // only plain state updates happen under these locks: a poisoned state is intact
-    m.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
 /// One-at-a-time auto-install state (#832).
 pub struct Installer {
     lock: Mutex<()>,
@@ -269,12 +264,12 @@ impl Installer {
         if managed_path(data_dir).is_file() {
             return Ok(());
         }
-        let _guard = unpoisoned(&self.lock);
+        let _guard = self.lock.lock_or_recover();
         // Installed from the settings or by a concurrent caller while waiting.
         if managed_path(data_dir).is_file() {
             return Ok(());
         }
-        if let Some(at) = *unpoisoned(&self.last_failure)
+        if let Some(at) = *self.last_failure.lock_or_recover()
             && at.elapsed() < self.cooldown
         {
             return Err(AurisError::other(format!(
@@ -286,7 +281,7 @@ impl Installer {
         match install(data_dir) {
             Ok(_) => Ok(()),
             Err(e) => {
-                *unpoisoned(&self.last_failure) = Some(Instant::now());
+                *self.last_failure.lock_or_recover() = Some(Instant::now());
                 Err(e)
             }
         }
