@@ -15,7 +15,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
-use auris_core::{AudioFormat, AurisError, Result};
+use auris_core::{AudioFormat, AurisError, MutexExt, Result};
 use auris_sources::SeekRead;
 
 use crate::decoder::{ChunkData, Decoder, OutputSpec, TrackMeta};
@@ -75,7 +75,7 @@ impl SharedReader {
         self.is_live
     }
     fn lock(&self) -> std::sync::MutexGuard<'_, Box<dyn SeekRead>> {
-        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+        self.inner.lock_or_recover()
     }
     pub fn rewind(&self) -> Result<()> {
         self.lock()
