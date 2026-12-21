@@ -504,4 +504,18 @@ export const buildScenarios = ({ BASE, OUT, post, openHome }) => ({
     }
     await open("not_published");
   },
+  // #872 — Spotify probe source (30 s previews via embed pages, no account).
+  // On main (before) the « Spotify (30 s) » tab does not exist in the add-source
+  // modal. On the branch (after): the tab is present with its description.
+  872: async (page) => {
+    await post("/api/__test/reset");
+    await post("/api/__test/mock-sources", { sources: [], health: {} });
+    await page.goto(BASE + "/", { waitUntil: "networkidle" });
+    await page.locator(".nav-item", { hasText: "Sources" }).click();
+    await page.getByRole("button", { name: "Ajouter une source" }).click();
+    const tab = page.locator(".seg-btn", { hasText: "Spotify (30 s)" });
+    if ((await tab.count()) === 0) return; // before: tab does not exist yet
+    await tab.click();
+    await page.waitForTimeout(400);
+  },
 });
