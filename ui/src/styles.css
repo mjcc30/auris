@@ -1117,6 +1117,8 @@ tr.link:hover { background: var(--hover, rgba(255,255,255,0.06)); }
 .np-credits td:first-child { color: var(--text-dim); width: 110px; padding-right: 8px; }
 /* links of the Now Playing panel (source site, MusicBrainz) follow the theme */
 .np-text a, .np-credits a { color: var(--accent); }
+/* #870 : brand icon inline in the copy link of the Infos panel */
+.np-text a .ico-svg { vertical-align: -2px; margin-right: 4px; }
 .np-muted { color: var(--text-dim); font-size: 13px; }
 
 .np-lyrics { display: flex; flex-direction: column; padding: 8px 0; }

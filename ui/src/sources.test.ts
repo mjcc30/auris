@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Source } from "./api";
-import { allSourcesEntries, albumFolderUri, autoListView, editorialRails, groupRootEntries, hasRemoteCovers, isScannableKind, keepEditedFields, kindBlurb, kindIconName, kindLabel, resolvedCopyLabel, sourceBadge, sourceCardSub, sourceIdFromUri, archiveItemId, isArchiveItemUri, STREAMING_KINDS} from "./sources";
+import { allSourcesEntries, albumFolderUri, autoListView, copyIconName, copyPageUrl, editorialRails, groupRootEntries, hasRemoteCovers, isScannableKind, keepEditedFields, kindBlurb, kindIconName, kindLabel, resolvedCopyLabel, sourceBadge, sourceCardSub, sourceIdFromUri, archiveItemId, isArchiveItemUri, STREAMING_KINDS} from "./sources";
 
 describe("kindIconName", () => {
   it("mappe les kinds connus vers une icône distincte (#767)", () => {
@@ -292,5 +292,51 @@ describe("resolvedCopyLabel", () => {
   it("copie choisie par l'utilisateur (#833)", () => {
     expect(resolvedCopyLabel({ source_name: "YouTube", origin: "chosen" }))
       .toBe("Spotify → YouTube (copie choisie)");
+  });
+});
+
+describe("copyPageUrl (#870 — page web de la copie jouée d'un titre Spotify)", () => {
+  it("YouTube : l'URI video/<id> devient l'URL watch", () => {
+    expect(copyPageUrl("src://yt/video/dQw4w9WgXcQ", "youtube"))
+      .toBe("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+    expect(copyPageUrl("src://yt/video/dQw4w9WgXcQ", undefined)).toBeNull();
+    expect(copyPageUrl("src://yt/search/never+gonna", "youtube")).toBeNull();
+  });
+
+  it("archive.org : file/<item>/<fichier> et item/<item> deviennent la page de l'item", () => {
+    expect(copyPageUrl("src://mock-archive/file/KindOfBlue/01 - So What.mp3", "archive"))
+      .toBe("https://archive.org/details/KindOfBlue");
+    expect(copyPageUrl("src://arc/item/KindOfBlue", "archive"))
+      .toBe("https://archive.org/details/KindOfBlue");
+    // identifiant percent-encodé dans l'URI : décodé puis ré-encodé pour l'URL
+    expect(copyPageUrl("src://arc/file/My%20Item/01.mp3", "archive"))
+      .toBe("https://archive.org/details/My%20Item");
+    expect(copyPageUrl("src://arc/popular", "archive")).toBeNull();
+  });
+
+  it("Qobuz et Tidal : track/<id> devient la page publique du titre", () => {
+    expect(copyPageUrl("src://q1/track/82425812", "qobuz"))
+      .toBe("https://open.qobuz.com/track/82425812");
+    expect(copyPageUrl("src://t1/track/150898918", "tidal"))
+      .toBe("https://tidal.com/track/150898918");
+    expect(copyPageUrl("src://t1/album/777", "tidal")).toBeNull();
+  });
+
+  it("null pour les kinds sans page publique ou les URI hors src://", () => {
+    expect(copyPageUrl("src://local1/a.flac", "local")).toBeNull();
+    expect(copyPageUrl("src://d1/track/12", "deezer")).toBeNull();
+    expect(copyPageUrl("https://radio.example/stream", "radio")).toBeNull();
+    expect(copyPageUrl("spotify:track:abc", "spotify")).toBeNull();
+  });
+});
+
+describe("copyIconName (#870 — icône de marque de la source de la copie)", () => {
+  it("YouTube a son icône de marque, les autres kinds leur icône de source", () => {
+    expect(copyIconName("youtube")).toBe("youtube");
+    expect(copyIconName("archive")).toBe("archive");
+    expect(copyIconName("qobuz")).toBe("qobuz");
+    expect(copyIconName("tidal")).toBe("tidal");
+    expect(copyIconName("local")).toBe("folder");
+    expect(copyIconName(undefined)).toBe("link");
   });
 });

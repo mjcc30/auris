@@ -154,6 +154,47 @@ export function resolvedCopyLabel(r: Pick<ResolvedSource, "source_name" | "origi
   return t("Spotify → {source} ({origin})", { source: r.source_name, origin });
 }
 
+/// Page web publique de la copie jouée d'un titre Spotify (#870) : l'URI
+/// `src://…` de la copie traduite en page de sa source (YouTube watch,
+/// item archive.org, titre Qobuz/Tidal — formats vérifiés sur le site le
+/// 2026-12-20). null quand le kind est inconnu, sans page publique, ou que
+/// l'URI n'est pas une `src://<source>/…`.
+export function copyPageUrl(uri: string, kind: string | null | undefined): string | null {
+  const rel = relPathFromUri(uri);
+  if (rel === null || !kind) return null;
+  const seg = (re: RegExp): string | null => {
+    const m = re.exec(rel);
+    return m ? encodeURIComponent(m[1]) : null;
+  };
+  switch (kind) {
+    case "youtube": {
+      const id = seg(/^video\/([^/?]+)/);
+      return id ? `https://www.youtube.com/watch?v=${id}` : null;
+    }
+    case "archive": {
+      const id = seg(/^(?:item|file)\/([^/?]+)/);
+      return id ? `https://archive.org/details/${id}` : null;
+    }
+    case "qobuz": {
+      const id = seg(/^track\/([^/?]+)/);
+      return id ? `https://open.qobuz.com/track/${id}` : null;
+    }
+    case "tidal": {
+      const id = seg(/^track\/([^/?]+)/);
+      return id ? `https://tidal.com/track/${id}` : null;
+    }
+    default:
+      return null;
+  }
+}
+
+/// Icône de marque de la source d'une copie (#870) : YouTube a son logo,
+/// les autres kinds reprennent leur icône de source.
+export function copyIconName(kind: string | null | undefined): string {
+  if (!kind) return "link";
+  return kind === "youtube" ? "youtube" : kindIconName(kind);
+}
+
 /// Sous-dossier des enregistrements radio dans une source locale (miroir de
 /// `RECORD_SUBDIR` dans crates/auris-web/src/recorder.rs).
 export const RECORD_SUBDIR = "Enregistrements radio";
