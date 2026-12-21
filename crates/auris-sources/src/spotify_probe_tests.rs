@@ -14,6 +14,7 @@ fn track(id: &str, preview: Option<&str>) -> SpotifyTrack {
         uri: format!("spotify:track:{id}"),
         year: Some(1987),
         audio_preview_url: preview.map(str::to_string),
+        cover_url: None,
     }
 }
 
@@ -115,6 +116,7 @@ fn track_entry_sans_uri_rejetee() {
         uri: String::new(),
         year: None,
         audio_preview_url: None,
+        cover_url: None,
     };
     assert!(track_entry("sp", &t).is_none());
 }
@@ -129,6 +131,7 @@ fn track_entry_multi_artistes_joints() {
         uri: format!("spotify:track:{ID}"),
         year: None,
         audio_preview_url: None,
+        cover_url: None,
     };
     let e = track_entry("sp", &t).unwrap();
     assert_eq!(e.name, "Don Toliver, Tame Impala — VOGUE");

@@ -527,4 +527,52 @@ export const buildScenarios = ({ BASE, OUT, post, openHome }) => ({
     await page.getByRole("button", { name: "Écouter les extraits 30 s" }).click();
     await page.waitForTimeout(800);
   },
+  // #870 — fixes UI du matching Spotify (retour de test mjcc30) : icône video
+  // redimensionnée, pochette Spotify propagée jusqu'à l'affichage, lien de la
+  // copie jouée et icône de marque dans le panneau Infos, bouton d'ouverture
+  // de chaque copie dans le menu « Choisir une autre vidéo ».
+  // Avant (main) : cover_url ignorée, pas de lien de copie ni de bouton
+  // d'ouverture — les attentes sont tolérantes, la capture « avant » montre
+  // l'ancien état. Captures : issue-870-infos.png (panneau Infos) puis
+  // issue-870.png (menu de matching ouvert, état final du runner).
+  870: async (page) => {
+    await post("/api/__test/reset");
+    await post("/api/__test/mock-sources", {
+      sources: [
+        { id: "mock-local", name: "Ma musique (PC)", enabled: true, kind: "local" },
+        { id: "yt", name: "YouTube", enabled: true, kind: "youtube" },
+        { id: "mock-archive", name: "Internet Archive", enabled: true, kind: "archive" },
+      ],
+      health: {},
+    });
+    // piste Spotify hors bibliothèque avec sa pochette distante (#870) ;
+    // le mock la résout vers une copie archive.org (state.resolved)
+    await post("/api/player/play", {
+      queue: [{
+        id: "sp870", title: "Never Gonna Give You Up", artist: "Rick Astley", album: "",
+        album_artist: "Rick Astley", duration_secs: 213, track_number: null, disc_number: null,
+        year: 1987, genre: null, uri: "spotify:track:4cOdK2wGLETKBW3PvgPWqT", source_id: "spotify",
+        format: null, size_bytes: null, has_cover: false,
+        cover_url: "/icon-192.png",
+        external_url: "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT",
+      }],
+      index: 0,
+    });
+    await page.goto(BASE + "/", { waitUntil: "networkidle" });
+    // panneau Infos : bloc « Source » avec le lien de la copie jouée (#870)
+    await page.locator("footer.player .cover").click();
+    await page.locator(".np-tab", { hasText: "Infos" }).click();
+    await page.locator(".np-panel a[title='Ouvrir la copie dans un onglet']").first()
+      .waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: join(OUT, "issue-870-infos.png") });
+    // menu « Choisir une autre vidéo » : bouton d'ouverture par copie (#870)
+    await page.locator(".np-close").click().catch(() => {});
+    await page.locator(".nav-item", { hasText: "File d'attente" }).click();
+    await page.locator('button[aria-label="Choisir une autre vidéo"]').first()
+      .click({ timeout: 5000 }).catch(() => {});
+    await page.locator(".ctx-menu .ctx-item", { hasText: "YouTube" }).first()
+      .waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
+    await page.waitForTimeout(500);
+  },
 });
