@@ -1,5 +1,12 @@
 # HANDOFF.md — recovery after session loss
 
+## 2026-12-21 (v79) — #912 git hooks: the secrets scan fails closed (Claude Code, Timon task)
+
+- **Cause**: `pre-commit` and `pre-push` wrote the matches to `/tmp`; when that failed, the `if` was false and the hook exited 0. On Windows, all running Git Bash processes share one `/tmp` mount, taken from the TEMP of the first one: with Timon that is one mission's temp folder, removed when that mission ends, hence the intermittent `could not find /tmp`.
+- **Fix**: no temp file any more (shell variables); a `git diff`/`git log` failure or a grep exit code other than 0/1 is refused with `the secrets scan could not run`. Patterns unchanged.
+- **Tests**: `tools/test_git_hooks.py` runs the real hooks through `git commit`/`git push` in a throwaway repository; `.githooks/` changes now select the tools tests (`tools/check.py`, `tools/ci-changed.sh`).
+- **Seen, not changed**: the hooks are tracked as mode 100644, so git ignores them on a Linux clone; `(?i)` is not supported by `grep -E`, so the generic `password = "…"` pattern only matches after a letter `i`; `pre-push` skips the history scan when `origin/main` does not exist.
+
 ## 2026-12-21 (v78) — #889 yt-dlp sur ARM 32 bits, #666 Deezer en entier par matching (Claude Code)
 
 - **#852** : PR #887 + #888 mergées par mjcc30, issue fermée (`status/done`).
