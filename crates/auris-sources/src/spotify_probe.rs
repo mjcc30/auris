@@ -7,7 +7,7 @@
 //!   link in Search, then the "30 s previews" button browses it here)
 //! - `track/<id>`: the single track (playable 30 s preview)
 //! - `album/<id>`: all album tracks
-//! - `playlist/<id>`: playlist tracks (50 max — embed hard cap)
+//! - `playlist/<id>`: all playlist tracks (web player API, #852)
 //! - `artist/<id>`: artist top tracks (10 max — embed hard cap)
 //! - Playback: `audioPreview.url` via the seekable HTTP reader, like
 //!   Deezer's `preview` field. A stale cached preview URL is evicted and
@@ -197,8 +197,8 @@ fn open_sync(
 /// view, which offers the "30 s previews" button on a pasted link.
 const ROOT_HELP: &str = "Collez un lien Spotify (piste, album, playlist ou artiste) dans la \
                          Recherche, puis cliquez « Écouter les extraits 30 s » pour le parcourir \
-                         ici — extraits 30 s, sans compte (#872). Limites : 50 pistes par \
-                         playlist, 10 titres par artiste.";
+                         ici — extraits 30 s, sans compte (#872). Limite : 10 titres par \
+                         artiste.";
 
 fn list_sync(
     src_id: &str,

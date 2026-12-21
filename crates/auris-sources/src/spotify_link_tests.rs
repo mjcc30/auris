@@ -160,6 +160,8 @@ fn reads_album_and_playlist_track_lists() {
     );
     // the album's release date applies to its tracks (#833)
     assert_eq!(e.tracks[0].year, Some(1987));
+    // and names the album in the header of its view (#852)
+    assert_eq!((e.year, e.artist.as_deref()), (Some(1987), None));
     // each track carries its own audioPreview (#872)
     assert_eq!(
         e.tracks[0].audio_preview_url.as_deref(),
@@ -187,6 +189,7 @@ fn reads_album_and_playlist_track_lists() {
     assert_eq!(e.tracks[0].album, None);
     // a playlist has no release date to inherit
     assert_eq!(e.tracks[0].year, None);
+    assert_eq!(e.year, None);
     assert_eq!(
         e.tracks[0].audio_preview_url.as_deref(),
         Some("https://p.scdn.co/mp3-preview/pl1")
@@ -219,8 +222,116 @@ fn embed_url_names_the_kind() {
 #[test]
 fn refused_page_is_an_error() {
     let html = page(serde_json::json!({"type": "track", "name": "x"}));
-    assert!(read_page("u", reqwest::StatusCode::OK, &html).is_ok());
-    assert!(read_page("u", reqwest::StatusCode::NOT_FOUND, &html).is_err());
+    assert!(read_page("u", reqwest::StatusCode::OK, html.clone()).is_ok());
+    assert!(read_page("u", reqwest::StatusCode::NOT_FOUND, html).is_err());
+}
+
+/// An embed page whose `__NEXT_DATA__` also carries the web player session,
+/// as measured on open.spotify.com/embed 2026-12-21 (#852).
+fn page_with_session(entity: serde_json::Value, token: Option<&str>) -> String {
+    let session = match token {
+        Some(t) => serde_json::json!({"accessToken": t, "isAnonymous": true}),
+        None => serde_json::json!({}),
+    };
+    let data = serde_json::json!({"props": {"pageProps": {"state": {
+        "settings": {"session": session}, "data": {"entity": entity}}}}});
+    format!("<html><script id=\"__NEXT_DATA__\" type=\"application/json\">{data}</script></html>")
+}
+
+fn album_embed(token: Option<&str>) -> String {
+    page_with_session(
+        serde_json::json!({"type": "album", "name": "Scorpion", "trackList": [
+            {"uri": "spotify:track:a1", "title": "T1", "subtitle": "Drake", "duration": 1,
+             "entityType": "track", "audioPreview": {"url": "https://p.scdn.co/mp3-preview/a1"}}
+        ]}),
+        token,
+    )
+}
+
+fn web_entity(kind: LinkKind) -> SpotifyEntity {
+    let track = |uri: &str| SpotifyTrack {
+        title: "T".into(),
+        artists: vec!["Drake".into()],
+        album: Some("Scorpion".into()),
+        duration_ms: 1,
+        uri: uri.into(),
+        year: None,
+        audio_preview_url: None,
+        cover_url: None,
+    };
+    SpotifyEntity {
+        kind,
+        name: "web".into(),
+        tracks: vec![track("spotify:track:a1"), track("spotify:track:a2")],
+        cover_url: None,
+        artist: None,
+        year: None,
+    }
+}
+
+#[test]
+fn reads_the_session_token_of_the_embed_page_852() {
+    // Nuclear's spotify-account-sync reads state.settings.session.accessToken
+    let html = album_embed(Some("BQ-anon"));
+    assert_eq!(
+        session_token(&next_data(&html).unwrap()).as_deref(),
+        Some("BQ-anon")
+    );
+    assert_eq!(session_token(&next_data(&album_embed(None)).unwrap()), None);
+    let empty = album_embed(Some(""));
+    assert_eq!(session_token(&next_data(&empty).unwrap()), None);
+}
+
+#[test]
+fn lists_use_the_web_api_with_the_embed_token_852() {
+    let album = link(LinkKind::Album).unwrap();
+    let e = fetch_with(
+        &album,
+        |_| Ok(album_embed(Some("BQ-anon"))),
+        |l, token| {
+            assert_eq!(token, "BQ-anon");
+            Ok(web_entity(l.kind))
+        },
+    )
+    .unwrap();
+    assert_eq!((e.name.as_str(), e.tracks.len()), ("web", 2));
+    // the 30 s previews of the embed page survive (the web API has none)
+    assert_eq!(
+        e.tracks[0].audio_preview_url.as_deref(),
+        Some("https://p.scdn.co/mp3-preview/a1")
+    );
+    assert_eq!(e.tracks[1].audio_preview_url, None);
+}
+
+#[test]
+fn the_embed_page_is_the_fallback_852() {
+    let album = link(LinkKind::Album).unwrap();
+    // web API refused: the embed page already read is used, no second download
+    let mut downloads = 0;
+    let e = fetch_with(
+        &album,
+        |_| {
+            downloads += 1;
+            Ok(album_embed(Some("BQ-anon")))
+        },
+        |_, _| Err(AurisError::other("HTTP 429")),
+    )
+    .unwrap();
+    assert_eq!(
+        (e.name.as_str(), e.tracks.len(), downloads),
+        ("Scorpion", 1, 1)
+    );
+    // no token on the page: the web API is not called
+    let e = fetch_with(&album, |_| Ok(album_embed(None)), |_, _| unreachable!()).unwrap();
+    assert_eq!(e.name, "Scorpion");
+    // a track keeps the embed page
+    let track = link(LinkKind::Track).unwrap();
+    let html = page_with_session(
+        serde_json::json!({"type": "track", "name": "x", "uri": "spotify:track:t1"}),
+        Some("BQ-anon"),
+    );
+    let e = fetch_with(&track, |_| Ok(html.clone()), |_, _| unreachable!()).unwrap();
+    assert_eq!(e.kind, LinkKind::Track);
 }
 
 /// Live check of the embed page format: `cargo test -p auris-sources -- --ignored spotify`.

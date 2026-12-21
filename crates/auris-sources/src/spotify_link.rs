@@ -1,6 +1,7 @@
 //! Spotify links (#582): parse `open.spotify.com/…` and `spotify:…` links and
-//! read their public metadata (titles, artists, durations) from the embed page
-//! `open.spotify.com/embed/<kind>/<id>`, without an account. No audio is read
+//! read their public metadata (titles, artists, durations) without an account:
+//! through the web player API (`spotify_web`, #832) for lists, from
+//! the embed page `open.spotify.com/embed/<kind>/<id>` otherwise. No audio is read
 //! from Spotify: the tracks are matched on the other sources afterwards.
 
 use auris_core::{AurisError, Result};
@@ -72,6 +73,11 @@ pub struct SpotifyEntity {
     /// Entity-level cover art URL (largest `visualIdentity.image` or
     /// `coverArt.sources` entry) — #872. Not per-track in lists.
     pub cover_url: Option<String>,
+    /// Who the header of the album view names (#852): the album's artists,
+    /// a playlist's owner; none for an artist (its name already is).
+    pub artist: Option<String>,
+    /// Release year of an album, for the header of its view (#852).
+    pub year: Option<u32>,
 }
 
 fn is_spotify_id(id: &str) -> bool {
@@ -116,7 +122,7 @@ fn text(v: &Value, key: &str) -> String {
 
 /// Year of a `releaseDate` (#833): `{ "isoString": "1987-11-09T00:00:00Z" }`,
 /// a plain `"1987-11-09"` string or a bare number.
-fn release_year(v: Option<&Value>) -> Option<u32> {
+pub(crate) fn release_year(v: Option<&Value>) -> Option<u32> {
     let v = v?;
     if let Some(y) = v.as_u64().and_then(|y| u32::try_from(y).ok()) {
         return Some(y);
@@ -179,9 +185,12 @@ fn cover_image(entity: &Value) -> Option<String> {
         .map(|(_, url)| url.to_string())
 }
 
-/// Reads the `__NEXT_DATA__` JSON of an embed page.
-pub fn parse_embed(html: &str) -> Result<SpotifyEntity> {
-    let bad = |why: &str| AurisError::other(format!("page Spotify inattendue : {why}"));
+fn bad(why: &str) -> AurisError {
+    AurisError::other(format!("page Spotify inattendue : {why}"))
+}
+
+/// The `__NEXT_DATA__` JSON of an embed page.
+fn next_data(html: &str) -> Result<Value> {
     let start = html
         .find("<script id=\"__NEXT_DATA__\"")
         .and_then(|i| html[i..].find('>').map(|j| i + j + 1))
@@ -189,8 +198,24 @@ pub fn parse_embed(html: &str) -> Result<SpotifyEntity> {
     let end = html[start..]
         .find("</script>")
         .ok_or_else(|| bad("script non fermé"))?;
-    let data: Value =
-        serde_json::from_str(&html[start..start + end]).map_err(|e| bad(&e.to_string()))?;
+    serde_json::from_str(&html[start..start + end]).map_err(|e| bad(&e.to_string()))
+}
+
+/// The anonymous web player token an embed page carries, read the way
+/// Nuclear's spotify-account-sync plugin does (#852).
+fn session_token(data: &Value) -> Option<String> {
+    data.pointer("/props/pageProps/state/settings/session/accessToken")
+        .and_then(Value::as_str)
+        .filter(|t| !t.is_empty())
+        .map(str::to_string)
+}
+
+/// Reads the `__NEXT_DATA__` JSON of an embed page.
+pub fn parse_embed(html: &str) -> Result<SpotifyEntity> {
+    read_entity(&next_data(html)?)
+}
+
+fn read_entity(data: &Value) -> Result<SpotifyEntity> {
     let entity = data
         .pointer("/props/pageProps/state/data/entity")
         .ok_or_else(|| bad("pas d'entité"))?;
@@ -267,6 +292,11 @@ pub fn parse_embed(html: &str) -> Result<SpotifyEntity> {
         name,
         tracks,
         cover_url: cover_image(entity).or_else(|| cover_url(entity)),
+        // the embed page names no album artist apart from its tracks'
+        artist: None,
+        year: (kind == LinkKind::Album)
+            .then(|| release_year(entity.get("releaseDate")))
+            .flatten(),
     })
 }
 
@@ -278,20 +308,59 @@ fn embed_url(link: &SpotifyLink) -> String {
     )
 }
 
-/// Reads a downloaded embed page: a refused link (private, removed) is an error.
-fn read_page(url: &str, status: reqwest::StatusCode, html: &str) -> Result<SpotifyEntity> {
+/// A downloaded embed page: a refused link (private, removed) is an error.
+fn read_page(url: &str, status: reqwest::StatusCode, html: String) -> Result<String> {
     if !status.is_success() {
         return Err(AurisError::other(format!(
             "spotify GET {url}: HTTP {status} (lien privé ou introuvable ?)"
         )));
     }
-    parse_embed(html)
+    Ok(html)
 }
 
-/// Downloads and reads the embed page of a link.
-// shortcut: the embed page lists at most 50 playlist tracks and an artist's
-// top 10; the official Web API (#582 step 4) lifts that limit.
+/// Reads a link the way Nuclear does (#852): one embed page gives the entity
+/// and an anonymous token; albums, playlists and artists are then read whole
+/// through the web player API, the embed page staying the fallback.
 pub fn fetch(link: &SpotifyLink) -> Result<SpotifyEntity> {
+    fetch_with(link, download_embed, crate::spotify_web::fetch)
+}
+
+fn fetch_with(
+    link: &SpotifyLink,
+    embed: impl FnOnce(&SpotifyLink) -> Result<String>,
+    web: impl FnOnce(&SpotifyLink, &str) -> Result<SpotifyEntity>,
+) -> Result<SpotifyEntity> {
+    let data = next_data(&embed(link)?)?;
+    let page = read_entity(&data)?;
+    let Some(token) = session_token(&data).filter(|_| link.kind != LinkKind::Track) else {
+        return Ok(page);
+    };
+    match web(link, &token) {
+        Ok(mut full) => {
+            // the web API has no 30 s previews: keep the embed page's (#872)
+            for t in full
+                .tracks
+                .iter_mut()
+                .filter(|t| t.audio_preview_url.is_none())
+            {
+                t.audio_preview_url = page
+                    .tracks
+                    .iter()
+                    .find(|p| p.uri == t.uri)
+                    .and_then(|p| p.audio_preview_url.clone());
+            }
+            Ok(full)
+        }
+        Err(e) => {
+            tracing::warn!("spotify web player API: {e}; embed page used instead");
+            Ok(page)
+        }
+    }
+}
+
+/// Downloads the embed page of a link: at most 100 playlist tracks and an
+/// artist's top 10 on their own.
+fn download_embed(link: &SpotifyLink) -> Result<String> {
     let url = embed_url(link);
     let resp = reqwest::blocking::Client::builder()
         .connect_timeout(std::time::Duration::from_secs(10))
@@ -310,7 +379,7 @@ pub fn fetch(link: &SpotifyLink) -> Result<SpotifyEntity> {
     let html = resp
         .text()
         .map_err(|e| AurisError::other(format!("spotify GET {url}: {e}")))?;
-    read_page(&url, status, &html)
+    read_page(&url, status, html)
 }
 
 #[cfg(test)]
