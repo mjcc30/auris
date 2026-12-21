@@ -12,7 +12,7 @@ mod remote;
 
 use std::io::Write;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use anyhow::Context as _;
 use clap::Parser;
@@ -32,14 +32,18 @@ impl Write for DualWriter {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
         let _ = std::io::stderr().write_all(buf);
         if let Some(f) = &self.file {
-            let _ = f.lock().unwrap().write_all(buf);
+            // not `lock_or_recover`: it logs, which would come back here and deadlock
+            let _ = f
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .write_all(buf);
         }
         Ok(buf.len())
     }
 
     fn flush(&mut self) -> std::io::Result<()> {
         if let Some(f) = &self.file {
-            f.lock().unwrap().flush()?;
+            f.lock().unwrap_or_else(PoisonError::into_inner).flush()?;
         }
         std::io::stderr().flush()
     }
@@ -147,5 +151,29 @@ async fn main() -> anyhow::Result<()> {
             })
             .await
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn log_file_is_still_written_after_a_panic_in_a_lock_holder_615() {
+        let path = std::env::temp_dir().join(format!("auris-log-615-{}.log", std::process::id()));
+        let file = Arc::new(Mutex::new(std::fs::File::create(&path).unwrap()));
+        let held = file.clone();
+        let holder = std::thread::spawn(move || {
+            let _guard = held.lock().unwrap();
+            panic!("simulated poison");
+        });
+        assert!(holder.join().is_err());
+        assert!(file.is_poisoned());
+
+        let mut writer = DualWriter { file: Some(file) };
+        writer.write_all(b"still logging").unwrap();
+        writer.flush().unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"still logging");
+        let _ = std::fs::remove_file(&path);
     }
 }
