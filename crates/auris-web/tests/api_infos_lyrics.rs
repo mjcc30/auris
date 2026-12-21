@@ -55,7 +55,8 @@ fn write_test_wav(path: &std::path::Path, secs: u32) {
 /// `wiki_calls` counts Wikipedia calls (to check the sled cache).
 fn fake_http(wiki_calls: Arc<AtomicUsize>) -> auris_web::ExtHttpGet {
     Arc::new(move |url: &str| {
-        if url.contains("lrclib.net/api/get") {
+        // like the real lrclib: `duration` must be between 1 and 3600
+        if url.contains("lrclib.net/api/get") && !url.ends_with("&duration=0") {
             return Some(
                 r#"{"syncedLyrics":"[00:01.00]Hello\n[00:05.50]World","plainLyrics":"Hello\nWorld"}"#
                     .to_string(),

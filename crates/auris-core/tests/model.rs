@@ -248,3 +248,19 @@ fn track_ai_flag_serde_optionnel() {
     let back: Track = serde_json::from_str(&serde_json::to_string(&t).unwrap()).unwrap();
     assert_eq!(back.ai_flag, None);
 }
+
+#[test]
+fn stream_title_keeps_raw_text_and_parsed_track_in_step_672() {
+    let mut st = auris_core::PlayerState::default();
+    st.set_stream_title(Some("Daft Punk - One More Time".into()));
+    let j = serde_json::to_value(&st).unwrap();
+    assert_eq!(j["stream_title"], "Daft Punk - One More Time");
+    assert_eq!(j["stream_track"]["artist"], "Daft Punk");
+    assert_eq!(j["stream_track"]["title"], "One More Time");
+
+    // the station then announces itself: the previous track must not linger
+    st.set_stream_title(Some("Radio Paradise".into()));
+    let j = serde_json::to_value(&st).unwrap();
+    assert_eq!(j["stream_title"], "Radio Paradise");
+    assert!(j.get("stream_track").is_none());
+}

@@ -20,7 +20,8 @@ fn pick(v: &serde_json::Value) -> Option<Hit> {
 }
 
 /// Looks lyrics up on lrclib.net: exact match (`/api/get`), then search.
-/// `album` and `duration` only sharpen the exact match (0 / empty = unknown).
+/// `album` and `duration` only sharpen the exact match; unknown ones (empty / 0)
+/// are left out, as lrclib answers 400 to `duration=0`.
 pub(crate) async fn find(
     s: &AppState,
     artist: &str,
@@ -28,13 +29,17 @@ pub(crate) async fn find(
     album: &str,
     duration: u64,
 ) -> Option<Hit> {
-    let url = format!(
-        "https://lrclib.net/api/get?artist_name={}&track_name={}&album_name={}&duration={}",
+    let mut url = format!(
+        "https://lrclib.net/api/get?artist_name={}&track_name={}",
         urlencode(artist),
-        urlencode(title),
-        urlencode(album),
-        duration
+        urlencode(title)
     );
+    if !album.is_empty() {
+        url += &format!("&album_name={}", urlencode(album));
+    }
+    if duration > 0 {
+        url += &format!("&duration={duration}");
+    }
     let hit = http_get_async(s, &url)
         .await
         .and_then(|body| serde_json::from_str::<serde_json::Value>(&body).ok())

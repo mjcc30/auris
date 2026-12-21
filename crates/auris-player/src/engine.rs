@@ -1729,7 +1729,8 @@ impl PlayerEngine {
         if st.is_live
             && let Some(c) = &st.current
         {
-            st.stream_title = auris_sources::radio_title(&c.uri);
+            let title = auris_sources::radio_title(&c.uri);
+            st.set_stream_title(title);
         }
         fill_resolved(&mut st, &self.resolved_lookup);
         st

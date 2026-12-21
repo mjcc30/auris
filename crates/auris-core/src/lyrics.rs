@@ -1,5 +1,7 @@
 //! Paroles synchronisees (format LRC) : parsing pur, sans I/O.
 
+use serde::{Deserialize, Serialize};
+
 /// Vrai si le texte ressemble a du LRC (`[mm:ss.xx] ...` en tete de ligne).
 pub fn looks_like_lrc(s: &str) -> bool {
     s.lines().any(|l| {
@@ -76,35 +78,25 @@ pub fn plain_text(raw: &str) -> String {
     }
 }
 
-/// Splits an ICY `StreamTitle` into `(artist, title)` (#672).
+/// Track announced by a live stream, parsed from its ICY `StreamTitle` (#672).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StreamTrack {
+    pub artist: String,
+    pub title: String,
+}
+
+/// Splits an ICY `StreamTitle` into artist and title (#672).
 ///
 /// Accepts `Artist - Title` with a hyphen, en dash or em dash (spaces around
 /// it, so `Jay-Z` and `AC/DC` survive). Returns `None` when there is no
 /// separator (a station promo or a bare title) or a side is empty.
-pub fn parse_icy_title(raw: &str) -> Option<(String, String)> {
-    let raw = raw.trim();
-    let mut best: Option<(usize, usize)> = None;
-    for (i, c) in raw.char_indices() {
-        if !matches!(c, '-' | '\u{2013}' | '\u{2014}') {
-            continue;
-        }
-        let before = raw[..i].chars().next_back();
-        let after = raw[i + c.len_utf8()..].chars().next();
-        if before.is_some_and(char::is_whitespace) && after.is_some_and(char::is_whitespace) {
-            best = Some((i, c.len_utf8()));
-            break;
-        }
-    }
-    let (i, len) = best?;
-    let artist = raw[..i].split_whitespace().collect::<Vec<_>>().join(" ");
-    let title = raw[i + len..]
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
-    if artist.is_empty() || title.is_empty() {
-        return None;
-    }
-    Some((artist, title))
+pub fn parse_icy_title(raw: &str) -> Option<StreamTrack> {
+    let words: Vec<&str> = raw.split_whitespace().collect();
+    let sep = words
+        .iter()
+        .position(|w| matches!(*w, "-" | "\u{2013}" | "\u{2014}"))?;
+    let (artist, title) = (words[..sep].join(" "), words[sep + 1..].join(" "));
+    (!artist.is_empty() && !title.is_empty()).then_some(StreamTrack { artist, title })
 }
 
 #[cfg(test)]
@@ -154,7 +146,10 @@ mod tests {
 
     #[test]
     fn parse_icy_title_separators_and_spaces() {
-        let want = Some(("Daft Punk".to_string(), "One More Time".to_string()));
+        let want = Some(StreamTrack {
+            artist: "Daft Punk".into(),
+            title: "One More Time".into(),
+        });
         assert_eq!(parse_icy_title("Daft Punk - One More Time"), want);
         assert_eq!(
             parse_icy_title("  Daft  Punk \u{2013} One More Time "),
@@ -167,7 +162,10 @@ mod tests {
     fn parse_icy_title_keeps_inner_hyphens_and_first_separator() {
         assert_eq!(
             parse_icy_title("Jay-Z - Run This Town - Remix"),
-            Some(("Jay-Z".to_string(), "Run This Town - Remix".to_string()))
+            Some(StreamTrack {
+                artist: "Jay-Z".into(),
+                title: "Run This Town - Remix".into(),
+            })
         );
     }
 
