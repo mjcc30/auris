@@ -1,9 +1,9 @@
 //! Poison-tolerant access to the std locks (#615).
 //!
 //! A panic while a `Mutex` or `RwLock` is held poisons it, and every later
-//! `.lock().unwrap()` panics too: one small bug freezes a whole feature until
-//! the restart. These helpers hand out the data anyway and clear the poison,
-//! so each incident is logged once.
+//! unwrapped access panics too: one small bug freezes a whole feature until the
+//! restart. These helpers hand out the data anyway and clear the poison, so
+//! each incident is logged once.
 //!
 //! Never call them from the real-time audio callback (they block, and the log
 //! allocates: use `try_lock`/`try_read` there), nor from a `tracing` writer
