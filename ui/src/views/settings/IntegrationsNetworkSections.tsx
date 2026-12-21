@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Icon } from "../../Icon";
 import { api, fmtBytes, type Settings, type ShareLink } from "../../api";
 import { SecretInput } from "../../components/SecretInput";
+import { StreamOrderList } from "../../components/StreamOrderList";
 import { Switch } from "../../components/Switch";
 import { t } from "../../i18n";
 import { NetInterfaces, SetRow, type SettingsSection, type ShowFn, type UpdateSettingsFn } from "./primitives";
@@ -283,6 +284,9 @@ export function useIntegrationsNetworkSections({
         ),
         <SetRow key="health" label={t("Vérification périodique des sources")} desc={t("Sonde de santé toutes les 30 min (latence + lecture d'un extrait), pastille dans la page Sources")}>
           <Switch checked={so.health_check} label={t("Vérification périodique des sources")} onChange={(v) => setSources("health_check", v)} />
+        </SetRow>,
+        <SetRow key="stream-order" label={t("Ordre de recherche des flux")} desc={t("Pour un titre distant (lien Spotify), les sources sont essayées dans cet ordre ; Deezer et SoundCloud (extraits de 30 s) sont ignorés")}>
+          <StreamOrderList order={so.stream_order} onChange={(o) => setSources("stream_order", o)} />
         </SetRow>,
       ].filter(Boolean) as React.ReactNode[],
     },

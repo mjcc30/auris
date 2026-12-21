@@ -662,4 +662,24 @@ export const buildScenarios = ({ BASE, OUT, post, openHome }) => ({
       .waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
     await page.waitForTimeout(500);
   },
+  // #844 — Réglages → Sources : ordre de recherche des flux (liste réordonnable).
+  // Avant (main) la ligne n'existe pas : la capture est centrée sur la ligne
+  // « Vérification périodique des sources ». Après : archive.org est remonté
+  // devant Tidal pour montrer le réordonnancement.
+  844: async (page) => {
+    await post("/api/__test/reset");
+    await page.goto(BASE + "/", { waitUntil: "networkidle" });
+    await page.locator(".nav-item", { hasText: "Réglages" }).first().click();
+    await page.locator(".topbar-title").first().waitFor({ state: "visible" });
+    const group = page.locator(".set-group", { has: page.locator(".set-group-title", { hasText: /^Sources$/ }) }).first();
+    if (!(await group.evaluate((el) => el.classList.contains("open")))) {
+      await group.locator(".set-group-head").first().click();
+    }
+    const up = page.getByRole("button", { name: "Monter archive.org" });
+    if (await up.count()) await up.click();
+    const row = page.locator(".set-row", { hasText: "Ordre de recherche des flux" });
+    const target = (await row.count()) ? row.first() : page.locator(".set-row", { hasText: "Vérification périodique des sources" }).first();
+    await target.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await page.waitForTimeout(600);
+  },
 });

@@ -42,7 +42,7 @@ const sampleSettings = {
   },
   system: { device_name: "Auris Test" },
   network: {},
-  sources: { metadata_discovery: true, health_check: false },
+  sources: { metadata_discovery: true, health_check: false, stream_order: ["qobuz", "tidal", "archive", "youtube"] },
   lastfm: {},
   listenbrainz: {},
   discord: {},
