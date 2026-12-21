@@ -96,12 +96,12 @@ In the "Choisir une autre vidéo" (choose another video) menu of a Spotify track
 
 | `duration_gap_secs` | Label |
 |---|---|
-| rounds to zero (`0`, `0.4`, `-0.4`) | `±0 s` |
-| positive (`17`, `16.6`) | `+17 s` |
-| negative (`-3`) | `-3 s` |
+| rounds to zero (`0`, `0.4`, `-0.4`) | `±0s` |
+| positive (`17`, `16.6`) | `+17s` |
+| negative (`-3`) | `-3s` |
 | `null`, `undefined`, `NaN`, infinite | none — the label is omitted |
 
-Conventions: the value is rounded with `Math.round` (nearest integer, halves toward +∞, so `16.6` → `+17 s` and `-0.4` → `±0 s`); the label is the sign (`+`, `-`, or `±` when the rounded value is zero), the rounded absolute value, one plain space (U+0020) and `s` — `±0 s`, `+17 s`, `-3 s`. Note: the server currently sends `duration_gap_secs` as the absolute value of the gap, so the labels seen in practice are `±0 s` and `+N s`; `-N s` is the form the display format defines for negative values.
+Conventions: the value is rounded with `Math.round` (nearest integer, halves toward +∞, so `16.6` → `+17s` and `-0.4` → `±0s`); the label is the sign (`+`, `-`, or `±` when the rounded value is zero) immediately followed by the rounded absolute value and `s`, with no space — `±0s`, `+17s`, `-3s`. Note: the server currently sends `duration_gap_secs` as the absolute value of the gap, so the labels seen in practice are `±0s` and `+Ns`; `-Ns` is the form the display format defines for negative values.
 
 ## Import / export & playlists
 
