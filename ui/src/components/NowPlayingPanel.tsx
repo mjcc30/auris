@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, fmtTime, type InfosResponse, type LyricsResponse, type ResolvedSource, type Source, type Track } from "../api";
+import { api, fmtTime, type InfosResponse, type LyricsResponse, type ResolvedSource, type Source, type StreamTrack, type Track } from "../api";
 import { Icon } from "../Icon";
 import { SmartImg } from "./SmartImg";
 import { Switch } from "./Switch";
@@ -8,16 +8,23 @@ import { fmtFormat, fmtPcmKbps, trackCover } from "../player";
 import { resolvedCopyLabel, copyIconName, copyPageUrl } from "../sources";
 import type { NpTab } from "../views/types";
 
-export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = false, streamTitle = null, karaoke = false, karaokeIntensity = 70, onKaraoke, onKaraokeIntensity, resolved = null }: {
+export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = false, streamTitle = null, streamTrack = null, karaoke = false, karaokeIntensity = 70, onKaraoke, onKaraokeIntensity, resolved = null, onSearch }: {
   track: Track; pos: number; tab: NpTab; setTab: (t: NpTab) => void; onClose: () => void;
   /** Flux live (webradio/podcast) : pas de paroles ni de fiche piste (#90). */
   isLive?: boolean; streamTitle?: string | null;
+  /** Artiste / titre du morceau annoncé par le flux (#672). */
+  streamTrack?: StreamTrack | null;
   /** Mode karaoké « Sing » (#119) : atténue la voix lead en DSP local. */
   karaoke?: boolean; karaokeIntensity?: number;
   onKaraoke?: (v: boolean) => void; onKaraokeIntensity?: (v: number) => void;
   /** Copie réellement jouée d'un titre `spotify:` (#833) — bloc « Source ». */
   resolved?: ResolvedSource | null;
+  /** « Rechercher dans Auris » : ouvre la recherche avec « artiste titre » (#672). */
+  onSearch?: (q: string) => void;
 }) {
+  const icy = isLive ? streamTrack : null;
+  const icyArtist = icy?.artist ?? null;
+  const icyTitle = icy?.title ?? null;
   const [lyrics, setLyrics] = useState<LyricsResponse | null>(null);
   const [lyricsErr, setLyricsErr] = useState<string | null>(null);
   const [infos, setInfos] = useState<InfosResponse | null>(null);
@@ -53,7 +60,15 @@ export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = fal
     setLyricsErr(null);
     setInfos(null);
     setInfosErr(null);
-    if (isLive) return;
+    if (isLive) {
+      // #672 : paroles de l'artiste/titre ICY courant, tant qu'il est connu.
+      if (!icyArtist || !icyTitle) return;
+      let live = true;
+      api.lyricsLookup(icyArtist, icyTitle)
+        .then((l) => { if (live) setLyrics(l); })
+        .catch((e) => { if (live) setLyricsErr(e instanceof Error ? e.message : String(e)); });
+      return () => { live = false; };
+    }
     let dead = false;
     api.lyrics(track.id)
       .then((l) => { if (!dead) setLyrics(l); })
@@ -62,17 +77,20 @@ export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = fal
       .then((i) => { if (!dead) setInfos(i); })
       .catch((e) => { if (!dead) setInfosErr(e instanceof Error ? e.message : String(e)); });
     return () => { dead = true; };
-  }, [track.id, isLive]);
+  }, [track.id, isLive, icyArtist, icyTitle]);
 
-  // Un flux live n'a pas d'onglet Paroles : on retombe sur l'onglet radio.
+  // Un flux live n'a l'onglet Paroles que tant qu'un titre ICY est connu (#672).
+  const liveLyrics = isLive && icy != null;
   useEffect(() => {
-    if (isLive && tab === "lyrics") setTab("cover");
-  }, [isLive, tab, setTab]);
+    if (isLive && !liveLyrics && tab === "lyrics") setTab("cover");
+  }, [isLive, liveLyrics, tab, setTab]);
 
   const synced = lyrics?.synced ?? [];
   // Dernière ligne dont le timestamp est <= la position courante.
+  // Sur un flux live, `pos` compte depuis la connexion et non depuis le début du
+  // morceau (#672) : aucune ligne active plutôt qu'une ligne fausse.
   let activeIdx = -1;
-  for (let i = 0; i < synced.length; i++) {
+  for (let i = 0; i < synced.length && !isLive; i++) {
     if (synced[i][0] <= pos + 0.05) activeIdx = i;
     else break;
   }
@@ -81,7 +99,7 @@ export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = fal
   }, [activeIdx]);
 
   const tabs: [NpTab, string][] = isLive
-    ? [["cover", t("Radio")], ["infos", t("Infos")]]
+    ? [["cover", t("Radio")], ["infos", t("Infos")], ...(liveLyrics ? [["lyrics", t("Paroles")] as [NpTab, string]] : [])]
     : [["cover", "Pochette"], ["infos", "Infos"], ["lyrics", "Paroles"]];
   // #833 : bloc « Source » indépendant des infos — rendu même sans infos,
   // avec la copie résolue d'un titre Spotify quand elle est connue.
@@ -128,9 +146,21 @@ export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = fal
             <div className="np-title">{track.title}</div>
             <div className="np-artist">{isLive ? t("Radio web") : track.artist}</div>
             <div className="np-album">{isLive ? track.uri : track.album}</div>
+            {icy && (
+              <div className="np-icy" data-testid="np-icy">
+                <div className="np-h">{t("En cours de lecture")}</div>
+                <div className="np-icy-title">{icy.title}</div>
+                <div className="np-icy-artist">{icy.artist}</div>
+                {onSearch && (
+                  <button type="button" className="btn" onClick={() => onSearch(`${icy.artist} ${icy.title}`)}>
+                    <Icon name="search" size={14} /> {t("Rechercher dans Auris")}
+                  </button>
+                )}
+              </div>
+            )}
             <div className="np-badges">
               {isLive && <span className="pill live">{t("EN DIRECT")}</span>}
-              {isLive && streamTitle && <span className="badge">{streamTitle}</span>}
+              {isLive && streamTitle && !icy && <span className="badge">{streamTitle}</span>}
               {track.format && <span className="badge">{fmtFormat(track.format)}</span>}
               {track.ai_flag === true && <span className="badge ai" title={t("Piste générée par IA (détection heuristique sur le titre)")}>IA</span>}
               {!isLive && track.year != null && <span className="badge">{track.year}</span>}
@@ -247,7 +277,7 @@ export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = fal
             {!infos && sourceBlock}
           </div>
         )}
-        {tab === "lyrics" && !isLive && (
+        {tab === "lyrics" && (!isLive || liveLyrics) && (
           <div className="np-lyrics">
             {!lyrics && !lyricsErr && <div className="np-muted">Chargement…</div>}
             {lyricsErr && <div className="np-muted">{lyricsErr}</div>}
@@ -262,7 +292,7 @@ export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = fal
               <p className="np-text">{lyrics.plain}</p>
             )}
             {lyrics && synced.length === 0 && !lyrics.plain && (
-              <div className="np-muted">Aucune parole trouvée pour cette piste.</div>
+              <div className="np-muted">{isLive ? t("Paroles introuvables pour ce titre.") : "Aucune parole trouvée pour cette piste."}</div>
             )}
             {lyrics && <div className="np-muted np-src">source : {lyrics.source === "tag" ? "tag embarqué" : lyrics.source === "lrclib" ? "lrclib.net" : "aucune"}</div>}
           </div>

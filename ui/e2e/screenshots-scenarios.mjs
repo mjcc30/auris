@@ -693,4 +693,14 @@ export const buildScenarios = ({ BASE, OUT, post, openHome }) => ({
     await target.evaluate((el) => el.scrollIntoView({ block: "center" }));
     await page.waitForTimeout(600);
   },
+  // #672 — Now playing on a live stream with an ICY title. Before (main) only a
+  // badge with the raw title; after: parsed artist/title and a search action.
+  672: async (page) => {
+    await post("/api/__test/reset");
+    await post("/api/__test/live", {});
+    await page.goto(BASE + "/", { waitUntil: "networkidle" });
+    await page.locator("footer.player .cover").click();
+    await page.locator(".np-panel").waitFor({ state: "visible" });
+    await page.waitForTimeout(500);
+  },
 });

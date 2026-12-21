@@ -83,6 +83,7 @@ function initialState() {
     output_backend: "mock",
     is_live: false,
     stream_title: null,
+    stream_track: null,
     resolved: null,
   };
 }
@@ -174,7 +175,7 @@ function genFlow(n) {
 
 let downloadsJobs = [];
 
-function goLive() {
+function goLive(overrides = {}) {
   Object.assign(state, {
     status: "playing",
     current: radioTrack,
@@ -185,6 +186,8 @@ function goLive() {
     current_format: null,
     is_live: true,
     stream_title: "Artiste Live — Morceau Live",
+    stream_track: { artist: "Artiste Live", title: "Morceau Live" },
+    ...overrides,
   });
   broadcast();
   return state;
@@ -1006,7 +1009,8 @@ async function handleApi(req, res, url) {
     const idx = firstId ? state.queue.findIndex((x) => x.id === firstId) : 0;
     return send(200, setCurrent(idx >= 0 ? idx : 0));
   }
-  if (req.method === "POST" && path === "/api/__test/live") return send(200, goLive());
+  // #672 : le corps surcharge l'état (autre titre ICY, position…)
+  if (req.method === "POST" && path === "/api/__test/live") return send(200, goLive(JSON.parse(body || "{}")));
   // #850 : force l'état Tailscale servi par /api/remote-access (e2e + captures)
   if (req.method === "POST" && path === "/api/__test/remote-access") {
     if (!REMOTE_STATES.includes(data?.state)) return send(400, { error: "state inconnu" });
@@ -1098,6 +1102,13 @@ async function handleApi(req, res, url) {
   if (req.method === "GET" && /^\/api\/library\/artist_info\/[^/]+$/.test(path)) {
     const id = decodeURIComponent(path.split("/")[5]);
     return send(200, { artist_id: id, name: "Artiste Test", mbid: null, mb: null, similar: [], discography: [], bio: null, bio_image: null, images: [], source: "mock" });
+  }
+  if (req.method === "GET" && path === "/api/lyrics/lookup") {
+    const q = new URL(req.url, "http://x").searchParams;
+    const hit = q.get("artist") === "Artiste Live" && q.get("title") === "Morceau Live";
+    return send(200, hit
+      ? { track_id: null, source: "lrclib", plain: "Première ligne\nDeuxième ligne", synced: [[1, "Première ligne"], [5, "Deuxième ligne"]] }
+      : { track_id: null, source: "none", plain: null, synced: [] });
   }
   if (req.method === "GET" && (/^\/api\/lyrics\/[^/]+$/.test(path) || /^\/api\/track_lyrics\/[^/]+$/.test(path))) {
     const id = decodeURIComponent(path.split("/").pop());
