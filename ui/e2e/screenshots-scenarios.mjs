@@ -413,6 +413,17 @@ export const buildScenarios = ({ BASE, OUT, post, openHome }) => ({
     await input.press("Enter");
     await page.waitForTimeout(600);
   },
+  // #852 — a Spotify album link in Search: before, a "Spotify · album <name>" title
+  // over the track table; after, the album view header (cover, artist · year · tracks).
+  852: async (page) => {
+    await post("/api/__test/reset");
+    await page.goto(BASE + "/", { waitUntil: "networkidle" });
+    await page.locator(".nav-item", { hasText: "Recherche" }).click();
+    const input = page.locator(".search-hero input");
+    await input.fill("https://open.spotify.com/album/4m2880jivSbbyEGAKfITCa");
+    await input.press("Enter");
+    await page.waitForTimeout(600);
+  },
   // #788 — Flow started from Home: before, a gold button with an "ON" pill
   // (a FLOW pill in the Queue); after, the same ghost toggle as "Mix auto", pressed.
   788: async (page) => {

@@ -1,7 +1,8 @@
 // #582: a Spotify link typed in the search bar is resolved, not searched.
 
 import { describe, expect, it } from "vitest";
-import { isSpotifyLink, isSpotifyTrackUri, spotifyTitle } from "./spotifyLink";
+import type { Track } from "./api";
+import { isSpotifyLink, isSpotifyTrackUri, spotifyHeaderLine, spotifyKind } from "./spotifyLink";
 
 describe("isSpotifyLink", () => {
   it("accepts web and URI links, with spaces around", () => {
@@ -16,10 +17,28 @@ describe("isSpotifyLink", () => {
   });
 });
 
-describe("spotifyTitle", () => {
-  it("names the type and the entity", () => {
-    expect(spotifyTitle("album", "Discovery")).toBe("Spotify · album Discovery");
-    expect(spotifyTitle("playlist", "Mix")).toBe("Spotify · liste de lecture Mix");
+describe("spotifyKind (#852)", () => {
+  it("labels the type above the name of the album view", () => {
+    expect(spotifyKind("album")).toBe("Spotify · album");
+    expect(spotifyKind("playlist")).toBe("Spotify · liste de lecture");
+  });
+});
+
+const track = (artist: string, duration_secs: number) => ({ artist, duration_secs }) as Track;
+
+describe("spotifyHeaderLine (#852)", () => {
+  it("names the artist, the year, the track count and the length", () => {
+    const tracks = [track("Drake", 200), track("Drake", 125)];
+    expect(spotifyHeaderLine({ kind: "album", artist: "Drake", year: 2018, tracks })).toBe("Drake · 2018 · 2 titres · 5:25");
+  });
+  it("falls back on the first track's artist for an album only", () => {
+    const tracks = [track("Rick Astley", 60)];
+    expect(spotifyHeaderLine({ kind: "album", tracks })).toBe("Rick Astley · 1 titre · 1:00");
+    // a playlist mixes artists: none is put forward
+    expect(spotifyHeaderLine({ kind: "playlist", artist: null, tracks })).toBe("1 titre · 1:00");
+  });
+  it("leaves out an unknown length", () => {
+    expect(spotifyHeaderLine({ kind: "playlist", artist: "Spotify", tracks: [] })).toBe("Spotify · 0 titres");
   });
 });
 

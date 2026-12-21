@@ -769,7 +769,7 @@
   "ALSA direct": "Direct ALSA",
   "DSD natif (DSD_U32_BE) vers le DAC, sans DoP": "Native DSD (DSD_U32_BE) to the DAC, no DoP",
   "DSD natif indisponible — repli DoP": "Native DSD unavailable — falling back to DoP",
-  "Spotify · {kind} {name}": "Spotify · {kind} {name}",
+  "Spotify · {kind}": "Spotify · {kind}",
   "liste de lecture": "playlist",
   "Collection :": "Collection:",
   "Toutes les collections": "All collections",

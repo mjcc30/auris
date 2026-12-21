@@ -49,7 +49,7 @@ test.describe("Double-clic = ajouter à la file (#832)", () => {
     const hero = page.locator(".search-hero input");
     await hero.fill("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M");
     await hero.press("Enter");
-    await expect(page.locator(".content h2", { hasText: "Spotify · liste de lecture Playlist Test" })).toBeVisible();
+    await expect(page.locator(".artist-head h1", { hasText: "Playlist Test" })).toBeVisible();
     await expect(page.locator("table.tracks tbody tr")).toHaveCount(2);
     const plays: string[] = [];
     page.on("request", (r) => {

@@ -18,7 +18,7 @@ test("un lien Spotify ouvre le parcours de la sonde et joue un extrait (#872)", 
   const hero = page.locator(".search-hero input");
   await hero.fill(PLAYLIST);
   await hero.press("Enter");
-  await expect(page.locator(".content h2", { hasText: "Spotify · liste de lecture Playlist Test" })).toBeVisible();
+  await expect(page.locator(".artist-head h1", { hasText: "Playlist Test" })).toBeVisible();
 
   // le bouton n'existe que parce que la sonde est configurée (probe_uri)
   const btn = page.getByRole("button", { name: "Écouter les extraits 30 s" });
@@ -44,7 +44,7 @@ test("sans source sonde, pas de bouton extraits (#872)", async ({ page }) => {
   const hero = page.locator(".search-hero input");
   await hero.fill(PLAYLIST);
   await hero.press("Enter");
-  await expect(page.locator(".content h2", { hasText: "Spotify · liste de lecture Playlist Test" })).toBeVisible();
+  await expect(page.locator(".artist-head h1", { hasText: "Playlist Test" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Écouter les extraits 30 s" })).toHaveCount(0);
 });
 

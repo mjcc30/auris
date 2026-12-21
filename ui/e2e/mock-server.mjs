@@ -587,7 +587,11 @@ async function handleApi(req, res, url) {
     const m = /^(?:https?:\/\/open\.spotify\.com\/(?:intl-[a-z-]+\/)?(?:embed\/)?|spotify:)(track|album|playlist|artist)[/:]([A-Za-z0-9]{22})/i.exec(String(data.url ?? "").trim());
     const probe = mockSources.find((s) => s.kind === "spotifyprobe" && s.enabled !== false);
     const probe_uri = m && probe ? `src://${probe.id}/${m[1].toLowerCase()}/${m[2]}` : null;
-    return send(200, { kind: "playlist", name: "Playlist Test", tracks: [tracks[0], fromSpotify], probe_uri });
+    // #852: the album view header (cover, artist, year), like spotify_links.rs LinkTracks
+    if (m && m[1].toLowerCase() === "album") {
+      return send(200, { kind: "album", name: "Album Test", artist: "Artiste Test", year: 1987, cover_url: "/api/library/cover/t1", tracks: [tracks[0], fromSpotify], probe_uri });
+    }
+    return send(200, { kind: "playlist", name: "Playlist Test", artist: "Spotify", cover_url: "/api/library/cover/t1", tracks: [tracks[0], fromSpotify], probe_uri });
   }
   // #832: copies of a Spotify track, and the local memory of the chosen one
   if (req.method === "GET" && path === "/api/spotify/candidates") {
