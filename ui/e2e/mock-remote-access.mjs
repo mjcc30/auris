@@ -30,3 +30,13 @@ export function remoteAccessBody(state, settings) {
   if (state === "ready") body.url = "https://auris-mock.tailnet-mock.ts.net";
   return body;
 }
+
+// #874 — Auris-managed Tailscale binary (status/install/up/serve), same
+// contract as crates/auris-sources/src/tailscale and the auris-web routes.
+export const TAILSCALE_LOGIN_URL = "https://login.tailscale.com/a/mock874";
+
+export function tailscaleStatusBody(installed) {
+  return installed
+    ? { installed: true, version: "1.106.7", path: "/data/auris/bin/tailscale", source: "data", managed_path: "/data/auris/bin/tailscale" }
+    : { installed: false, version: null, path: "tailscale", source: "path", managed_path: "/data/auris/bin/tailscale" };
+}

@@ -7,7 +7,7 @@ import type { AudioFormat, BrowseEntry, HistoryTrack, LiveClients, PlayerState, 
 // d'import existants (« from "../api" ») ne changent pas. Seuls les types
 // importés via « ../api » sont ré-exportés (knip).
 export type { AudioFormat, BrowseEntry, HistoryTrack, LiveClients, PlayerState, ResolvedSource, Track } from "./apiPlayer";
-import type { RemoteAccess } from "./remoteAccess";
+import type { RemoteAccess, TailscaleCommandResult, TailscaleInstallResult, TailscaleStatus } from "./remoteAccess";
 import type {
   SystemInfo,
   UpdateInfo,
@@ -1501,6 +1501,14 @@ export const api = {
   systemStorage: () => req<StorageInfo>("/api/system/storage"),
   /** Tailscale remote access, read-only (#850). */
   remoteAccess: () => req<RemoteAccess>("/api/remote-access"),
+  /** Auris-managed Tailscale binary (#874): status, install, up, serve. */
+  remoteAccessTailscaleStatus: () => req<TailscaleStatus>("/api/remote-access/tailscale/status"),
+  remoteAccessTailscaleInstall: () =>
+    req<TailscaleInstallResult>("/api/remote-access/tailscale/install", post({})),
+  remoteAccessTailscaleUp: () =>
+    req<TailscaleCommandResult>("/api/remote-access/tailscale/up", post({})),
+  remoteAccessTailscaleServe: () =>
+    req<TailscaleCommandResult>("/api/remote-access/tailscale/serve", post({})),
   systemLogs: async () => {
     const r = await http("/api/system/logs");
     if (!r.ok) {

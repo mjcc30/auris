@@ -1,6 +1,7 @@
 // Remote access through Tailscale (#850): types mirroring `GET /api/remote-access`
 // (crates/auris-core/src/remote_access.rs) and the pure helpers of the settings
-// section. Read-only: nothing here runs a command.
+// section. #874 adds the Auris-managed Tailscale binary (install / up / serve
+// actions triggered from the panel); the read-only status stays read-only.
 
 import { t } from "./i18n";
 
@@ -64,4 +65,52 @@ export function stepsProgress(commands: RemoteCommand[]): { done: number; total:
     total: commands.length,
     next: commands.find((c) => !c.done)?.id ?? null,
   };
+}
+
+/** Status of the Tailscale binary Auris can use — GET /api/remote-access/tailscale/status (#874). */
+export interface TailscaleStatus {
+  installed: boolean;
+  version: string | null;
+  /** Path actually used. */
+  path: string;
+  /** Origin: "data" (<data_dir>/bin, managed by Auris) or "path" (PATH). */
+  source: "data" | "path";
+  /** Path managed by Auris, where the install writes the binaries. */
+  managed_path: string;
+}
+
+/** Response of POST /api/remote-access/tailscale/install (#874). */
+export interface TailscaleInstallResult {
+  installed: boolean;
+  version?: string | null;
+  path?: string;
+  release?: string;
+  error?: string;
+}
+
+/** Response of the up / serve actions (#874). */
+export interface TailscaleCommandResult {
+  ok: boolean;
+  output: string;
+  /** Headless auth URL extracted from the output of `tailscale up`. */
+  login_url?: string;
+  error?: string;
+}
+
+/** Status line of the managed binary, worded like the yt-dlp settings row (#874). */
+export function managedStatusLine(s: TailscaleStatus): string {
+  if (s.installed && s.version) {
+    const origin = s.source === "data" ? t("géré par Auris") : "PATH";
+    return t("Installé — v{v} ({origin}) : {p}", { v: s.version, origin, p: s.path });
+  }
+  return t("Non trouvé (cherché : {p}) — « Installer Tailscale » l'installe dans {m}", {
+    p: s.path,
+    m: s.managed_path,
+  });
+}
+
+/** The up/serve actions need a Tailscale binary somewhere: the managed one
+ *  or any binary the read-only probe found (#874). */
+export function canRunActions(managed: TailscaleStatus | null, data: RemoteAccess | null): boolean {
+  return managed?.installed === true || (data !== null && data.state !== "not_installed");
 }

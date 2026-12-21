@@ -19,9 +19,15 @@ recommended one.
 *tailnet*) and `tailscale serve` publishes Auris over **HTTPS** to that network
 only, with a real certificate. Nothing is opened on the Internet.
 
-Auris **reads** the state of Tailscale and tells you what is missing, with the
-exact commands for your machine. It never runs `tailscale` with a write
-command: you run them yourself.
+Auris **reads** the state of Tailscale and tells you what is missing. Since
+#874 it can also do the setup for you from *Settings → Remote access*:
+**install the official static binaries** into its own bin directory
+(`<data_dir>/bin/`, downloaded from pkgs.tailscale.com with the published
+SHA256 verified first, after a consent popup), **connect the machine**
+(`tailscale up`, with the headless login URL shown in the UI) and **publish
+Auris** (`tailscale serve`). Each action runs only after your click; the
+manual commands below remain usable. The read-only status route
+(`GET /api/remote-access`) never runs a write command.
 
 ### Once, in the Tailscale admin console
 
@@ -31,7 +37,12 @@ serve` cannot give you an HTTPS address.
 
 ### On the machine that runs Auris
 
-1. **Install Tailscale**: <https://tailscale.com/download>
+Either let the panel do it (see below), or run the steps yourself:
+
+1. **Install Tailscale**: <https://tailscale.com/download> (or the
+   **Install Tailscale** button of the panel on Linux: Auris downloads the
+   official static tarball into `<data_dir>/bin/`; Windows and macOS have no
+   static tarball, install them manually)
 2. **Connect the machine to your tailnet**:
 
     ```bash
@@ -47,11 +58,25 @@ serve` cannot give you an HTTPS address.
     If port 443 already serves something else on this machine, use `8443`
     (then `10000`): the address then ends with `:8443`.
 
-Open **Settings → Remote access**. Auris shows a status badge, the three steps
-as a numbered list, and a **Copy** button next to each command, port included.
-A step is ticked once it is done on this machine. No button runs a command: you
-paste them in a terminal yourself. **Refresh** reads the state again after you
-ran a command.
+Open **Settings → Remote access**. Auris shows a status badge, the managed
+binary block (version and path, with an **Install Tailscale** button that asks
+for consent before downloading), the **Connect to the tailnet** and **Publish
+over HTTPS** buttons, and the three steps as a numbered list with a **Copy**
+button next to each command, port included. A step is ticked once it is done
+on this machine. **Refresh** reads the state again after an action.
+
+- **Install Tailscale** downloads the official static binaries (`tailscale`
+  and `tailscaled`) into `<data_dir>/bin/` — Linux only, SHA256 verified
+  against the `.sha256` published next to the tarball on pkgs.tailscale.com.
+- **Connect to the tailnet** runs `tailscale up`. On a headless server the
+  command prints a login URL: the panel shows it as a clickable link — open
+  it on any device, authenticate, then click **Refresh**. Note that
+  `tailscaled` must be running for `up`/`serve` to work (the tarball ships a
+  systemd unit; on a server without systemd, run `tailscaled` in userspace
+  mode yourself — Auris does not manage the daemon).
+- **Publish over HTTPS** runs `tailscale serve --bg --https=<port>
+  http://127.0.0.1:<auris_port>` on the first free HTTPS port (443, else 8443,
+  else 10000).
 
 | Badge (state) | Meaning | What to do |
 |---|---|---|

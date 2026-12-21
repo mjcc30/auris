@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import type { RemoteAccess } from "../../remoteAccess";
+import type { RemoteAccess, TailscaleStatus } from "../../remoteAccess";
 
 import { RemoteAccessPanel } from "./RemoteAccessCard";
 
@@ -20,8 +20,19 @@ const base: RemoteAccess = {
 const render = (data: RemoteAccess | null, extra: Partial<Parameters<typeof RemoteAccessPanel>[0]> = {}) =>
   renderToStaticMarkup(
     <RemoteAccessPanel data={data} error={null} busy={false} behindTlsProxy={false}
-      onRefresh={() => {}} onCopy={() => {}} onToggleProxy={() => {}} onOpenToken={() => {}} {...extra} />,
+      onRefresh={() => {}} onCopy={() => {}} onToggleProxy={() => {}} onOpenToken={() => {}}
+      managed={null} canAct={false} actionBusy="" loginUrl={null} actionOutput={null}
+      onInstall={() => {}} onUp={() => {}} onServe={() => {}} {...extra} />,
   );
+
+const managedInstalled: TailscaleStatus = {
+  installed: true, version: "1.106.7", path: "/data/auris/bin/tailscale",
+  source: "data", managed_path: "/data/auris/bin/tailscale",
+};
+const managedMissing: TailscaleStatus = {
+  installed: false, version: null, path: "tailscale",
+  source: "path", managed_path: "/data/auris/bin/tailscale",
+};
 
 describe("RemoteAccessPanel (#850)", () => {
   it("shows the not-installed state with the three steps to do", () => {
@@ -103,5 +114,56 @@ describe("RemoteAccessPanel (#850)", () => {
     expect(err).toContain("boom");
     expect(err).toContain("Actualiser");
     expect(render(base)).toContain("Actualiser");
+  });
+
+  it("shows the managed binary status and the install button (#874)", () => {
+    const html = render(base, { managed: managedMissing, canAct: false });
+    expect(html).toContain("Non trouvé (cherché : tailscale)");
+    expect(html).toContain("Installer Tailscale");
+    expect(html).toContain("/data/auris/bin/tailscale");
+  });
+
+  it("shows the installed version and path of the managed binary (#874)", () => {
+    const html = render(base, { managed: managedInstalled, canAct: true });
+    expect(html).toContain("Installé — v1.106.7 (géré par Auris) : /data/auris/bin/tailscale");
+  });
+
+  it("offers the up and serve actions when a binary answers (#874)", () => {
+    const html = render(base, { managed: managedInstalled, canAct: true });
+    expect(html).toContain("Connecter au tailnet");
+    expect(html).toContain("Publier en HTTPS");
+    // enabled: no disabled attribute on those buttons
+    const disabled = html.match(/<button[^>]*disabled[^>]*>/g) ?? [];
+    expect(disabled.length).toBe(0);
+  });
+
+  it("disables the up and serve actions without any binary (#874)", () => {
+    const html = render(base, { managed: managedMissing, canAct: false });
+    expect(html).toContain("Connecter au tailnet");
+    const buttons = html.match(/<button[^>]*>/g) ?? [];
+    const actionButtons = buttons.filter((b) => b.includes("disabled"));
+    expect(actionButtons.length).toBeGreaterThan(0);
+  });
+
+  it("shows the headless login URL as an https link after « up » (#874)", () => {
+    const html = render(base, {
+      managed: managedInstalled, canAct: true,
+      loginUrl: "https://login.tailscale.com/a/abc123",
+    });
+    expect(html).toContain('href="https://login.tailscale.com/a/abc123"');
+    expect(html).toContain('target="_blank"');
+    expect(html).toContain("Ouvrez cette URL");
+  });
+
+  it("never links a login URL that is not https (#874)", () => {
+    const html = render(base, {
+      managed: managedInstalled, canAct: true, loginUrl: "javascript:alert(1)",
+    });
+    expect(html).not.toContain("javascript:");
+  });
+
+  it("shows the output of a failed action (#874)", () => {
+    const html = render(base, { managed: managedInstalled, canAct: true, actionOutput: "boom" });
+    expect(html).toContain("boom");
   });
 });

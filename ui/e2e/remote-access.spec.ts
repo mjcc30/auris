@@ -85,3 +85,46 @@ test.describe("Réglages : Accès distant (#850)", () => {
     await expect(g.getByRole("button", { name: /Exécuter|Lancer|Run/ })).toHaveCount(0);
   });
 });
+
+test.describe("Réglages : Accès distant — installation Tailscale (#874)", () => {
+  test("le binaire géré affiche son statut et le bouton d'installation", async ({ page }) => {
+    const g = await openRemoteAccess(page, "not_installed");
+    await expect(g.locator(".ra-managed")).toContainText("Non trouvé (cherché : tailscale)");
+    await expect(g.getByRole("button", { name: "Installer Tailscale", exact: true })).toBeEnabled();
+    // no binary anywhere: the up/serve actions stay disabled
+    await expect(g.getByRole("button", { name: "Connecter au tailnet" })).toBeDisabled();
+    await expect(g.getByRole("button", { name: "Publier en HTTPS" })).toBeDisabled();
+  });
+
+  test("installer Tailscale demande consentement puis affiche la version", async ({ page }) => {
+    const g = await openRemoteAccess(page, "not_installed");
+    let dialogMessage = "";
+    page.once("dialog", async (d) => { dialogMessage = d.message(); await d.accept(); });
+    await g.getByRole("button", { name: "Installer Tailscale", exact: true }).click();
+    await expect.poll(() => dialogMessage).toContain("pkgs.tailscale.com");
+    await expect(g.locator(".ra-managed")).toContainText("Installé — v1.106.7 (géré par Auris)");
+  });
+
+  test("refuser le consentement n'installe rien", async ({ page }) => {
+    const g = await openRemoteAccess(page, "not_installed");
+    page.once("dialog", (d) => d.dismiss());
+    await g.getByRole("button", { name: "Installer Tailscale", exact: true }).click();
+    await page.waitForTimeout(300);
+    await expect(g.locator(".ra-managed")).toContainText("Non trouvé");
+  });
+
+  test("« Connecter au tailnet » affiche l'URL de login headless", async ({ page }) => {
+    const g = await openRemoteAccess(page, "stopped");
+    await g.getByRole("button", { name: "Connecter au tailnet" }).click();
+    const link = g.locator(".ra-login a");
+    await expect(link).toHaveAttribute("href", "https://login.tailscale.com/a/mock874");
+    await expect(link).toHaveAttribute("target", "_blank");
+  });
+
+  test("« Publier en HTTPS » publie Auris et rafraîchit l'état", async ({ page }) => {
+    const g = await openRemoteAccess(page, "not_published");
+    await g.getByRole("button", { name: "Publier en HTTPS" }).click();
+    await expect(g.getByRole("status")).toHaveText("Prêt");
+    await expect(g.locator("a.ra-url")).toHaveAttribute("href", "https://auris-mock.tailnet-mock.ts.net");
+  });
+});

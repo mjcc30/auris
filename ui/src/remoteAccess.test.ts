@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  canRunActions,
+  managedStatusLine,
   safeHttpsUrl,
   statePill,
   stateLabel,
   stepLabel,
   stepsProgress,
   type RemoteAccess,
+  type TailscaleStatus,
 } from "./remoteAccess";
 
 const cmds = (done: boolean[]): RemoteAccess["commands"] =>
@@ -49,5 +52,49 @@ describe("remoteAccess (#850)", () => {
     expect(stepsProgress(cmds([true, true, false]))).toEqual({ done: 2, total: 3, next: "serve" });
     expect(stepsProgress(cmds([true, true, true]))).toEqual({ done: 3, total: 3, next: null });
     expect(stepsProgress([])).toEqual({ done: 0, total: 0, next: null });
+  });
+});
+
+describe("managed Tailscale binary (#874)", () => {
+  const missing: TailscaleStatus = {
+    installed: false,
+    version: null,
+    path: "tailscale",
+    source: "path",
+    managed_path: "/data/auris/bin/tailscale",
+  };
+  const remote = (state: RemoteAccess["state"]): RemoteAccess => ({
+    state,
+    commands: cmds([false, false, false]),
+    https_port: 443,
+    auris_port: 3000,
+    security: { token_configured: true, behind_tls_proxy: false },
+  });
+
+  it("lines an installed Auris-managed binary like the yt-dlp row", () => {
+    expect(
+      managedStatusLine({ ...missing, installed: true, version: "1.106.7", path: "/data/auris/bin/tailscale", source: "data" }),
+    ).toBe("Installé — v1.106.7 (géré par Auris) : /data/auris/bin/tailscale");
+  });
+
+  it("lines an installed PATH binary", () => {
+    expect(managedStatusLine({ ...missing, installed: true, version: "1.106.7" })).toBe(
+      "Installé — v1.106.7 (PATH) : tailscale",
+    );
+  });
+
+  it("lines a missing binary with the managed destination", () => {
+    expect(managedStatusLine(missing)).toBe(
+      "Non trouvé (cherché : tailscale) — « Installer Tailscale » l'installe dans /data/auris/bin/tailscale",
+    );
+  });
+
+  it("allows the up/serve actions only when a binary answers somewhere", () => {
+    expect(canRunActions({ ...missing, installed: true }, null)).toBe(true);
+    expect(canRunActions(null, remote("stopped"))).toBe(true);
+    expect(canRunActions(null, remote("ready"))).toBe(true);
+    expect(canRunActions(null, remote("not_installed"))).toBe(false);
+    expect(canRunActions({ ...missing }, remote("not_installed"))).toBe(false);
+    expect(canRunActions(null, null)).toBe(false);
   });
 });
