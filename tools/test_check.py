@@ -33,6 +33,9 @@ class AreasTest(unittest.TestCase):
         # Same precedence as ci-changed.sh: the first matching case wins.
         self.assertEqual(check.areas(["tools/README.md"]), {"tools"})
 
+    def test_git_hooks_run_the_tools_tests(self):
+        self.assertEqual(check.areas([".githooks/pre-commit"]), {"tools"})
+
     def test_unrelated_paths(self):
         self.assertEqual(check.areas([".github/workflows/ci.yml", "packaging/deb/control", ""]), set())
 
