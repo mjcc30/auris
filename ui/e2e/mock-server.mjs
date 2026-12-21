@@ -413,9 +413,10 @@ async function handleApi(req, res, url) {
     return send(200, typeof v === "function" ? v() : v);
   }
   // #510 : pochette distante des entrées Qobuz (cover_url) — PNG 1px pour toute uri mock-qobuz
+  // #872 : idem pour la sonde Spotify (src://mock-sp/…)
   if (req.method === "GET" && path === "/api/browse/cover") {
     const coverUri = url.searchParams.get("uri") ?? "";
-    if (coverUri.startsWith("src://mock-qobuz/")) {
+    if (coverUri.startsWith("src://mock-qobuz/") || coverUri.startsWith("src://mock-sp/")) {
       res.writeHead(200, { "content-type": "image/png", "cache-control": "public, max-age=3600" });
       return res.end(PNG_1PX);
     }
@@ -570,7 +571,13 @@ async function handleApi(req, res, url) {
       return send(400, { error: `lien Spotify non reconnu : ${data.url}` });
     }
     const fromSpotify = { ...tracks[1], id: "sp1", uri: "spotify:track:4cOdK2wGLETKBW3PvgPWqT", source_id: "spotify", format: null };
-    return send(200, { kind: "playlist", name: "Playlist Test", tracks: [tracks[0], fromSpotify] });
+    // #872: when a Spotify probe source exists, the response also carries the
+    // browse URI of the same link on the probe (30 s previews), like the real
+    // server (auris-web spotify_links.rs probe_browse_uri).
+    const m = /^(?:https?:\/\/open\.spotify\.com\/(?:intl-[a-z-]+\/)?(?:embed\/)?|spotify:)(track|album|playlist|artist)[/:]([A-Za-z0-9]{22})/i.exec(String(data.url ?? "").trim());
+    const probe = mockSources.find((s) => s.kind === "spotifyprobe" && s.enabled !== false);
+    const probe_uri = m && probe ? `src://${probe.id}/${m[1].toLowerCase()}/${m[2]}` : null;
+    return send(200, { kind: "playlist", name: "Playlist Test", tracks: [tracks[0], fromSpotify], probe_uri });
   }
   // #832: copies of a Spotify track, and the local memory of the chosen one
   if (req.method === "GET" && path === "/api/spotify/candidates") {

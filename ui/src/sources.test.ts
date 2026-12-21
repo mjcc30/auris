@@ -114,7 +114,7 @@ describe("kindBlurb + sourceCardSub (#459 — sous-titre de carte source sans do
   });
 
   it("kindBlurb couvre tous les kinds connus et retombe sur le défaut", () => {
-    const kinds = ["local", "usb", "smb", "upnp", "radio", "http", "qobuz", "tidal", "linein", "archive", "deezer", "jamendo", "youtube"];
+    const kinds = ["local", "usb", "smb", "upnp", "radio", "http", "qobuz", "tidal", "linein", "archive", "deezer", "spotifyprobe", "jamendo", "youtube"];
     for (const k of kinds) expect(kindBlurb(k).length).toBeGreaterThan(3);
     expect(kindBlurb("kind_inconnu")).toBe(kindLabel("kind_inconnu"));
   });
@@ -133,7 +133,7 @@ describe("groupRootEntries (#430 sections « Parcourir » façon Nova)", () => {
   });
 
   it("classe tous les kinds cloud/streaming côté streaming", () => {
-    const kinds = ["radio", "http", "qobuz", "tidal", "deezer", "jamendo", "youtube", "archive"];
+    const kinds = ["radio", "http", "qobuz", "tidal", "deezer", "spotifyprobe", "jamendo", "youtube", "archive"];
     const sources = kinds.map((k, i) => mk(`s${i}`, k, k));
     const g = groupRootEntries(allSourcesEntries(sources, []), sources, []);
     expect(g.streaming).toHaveLength(kinds.length);
@@ -154,7 +154,7 @@ describe("isScannableKind (#463 scan réservé aux sources fichiers)", () => {
     for (const k of ["local", "usb", "smb", "upnp"]) expect(isScannableKind(k)).toBe(true);
   });
   it("exclut line-in et tous les kinds streaming", () => {
-    for (const k of ["linein", "radio", "http", "qobuz", "tidal", "deezer", "jamendo", "youtube", "archive", "inconnu", ""]) expect(isScannableKind(k)).toBe(false);
+    for (const k of ["linein", "radio", "http", "qobuz", "tidal", "deezer", "spotifyprobe", "jamendo", "youtube", "archive", "inconnu", ""]) expect(isScannableKind(k)).toBe(false);
   });
 });
 
@@ -280,6 +280,40 @@ describe("spotify (#737 — Spotify Connect dans Sources)", () => {
 
   it("sourceBadge résout le nom et l'icône d'une source spotify", () => {
     expect(sourceBadge("sp", [spotify])).toEqual({ id: "sp", name: "Spotify Connect", icon: "spotify" });
+  });
+});
+
+describe("spotifyprobe (#872 — sonde Spotify extraits 30 s)", () => {
+  const probe = { id: "spp", name: "Spotify (30 s)", enabled: true, kind: "spotifyprobe" } as unknown as Source;
+
+  it("icône, libellé et description du kind spotifyprobe", () => {
+    expect(kindIconName("spotifyprobe")).toBe("spotify");
+    expect(kindLabel("spotifyprobe")).toBe("Spotify (extraits 30 s)");
+    expect(kindBlurb("spotifyprobe")).toBe("Extraits 30 s — pages publiques Spotify, sans compte");
+  });
+
+  it("kind streaming, non scannable (pas de fichiers à indexer)", () => {
+    expect(STREAMING_KINDS.has("spotifyprobe")).toBe(true);
+    expect(isScannableKind("spotifyprobe")).toBe(false);
+    expect(hasRemoteCovers("spotifyprobe")).toBe(true);
+    expect(autoListView("spotifyprobe")).toBe(false);
+  });
+
+  it("sourceCardSub affiche la description quand le nom répète le libellé", () => {
+    expect(sourceCardSub({ name: "Spotify (extraits 30 s)", kind: "spotifyprobe" })).toBe(kindBlurb("spotifyprobe"));
+    expect(sourceCardSub({ name: "Ma sonde Spotify", kind: "spotifyprobe" })).toBe("Spotify (extraits 30 s)");
+  });
+
+  it("groupRootEntries range une source spotifyprobe active côté « Streaming & radios »", () => {
+    const entries = allSourcesEntries([probe], []);
+    expect(entries.map((e) => e.uri)).toEqual(["src://spp/"]);
+    const { music, streaming } = groupRootEntries(entries, [probe], []);
+    expect(streaming.map((e) => e.uri)).toEqual(["src://spp/"]);
+    expect(music).toHaveLength(0);
+  });
+
+  it("sourceBadge résout le nom et l'icône d'une source spotifyprobe", () => {
+    expect(sourceBadge("spp", [probe])).toEqual({ id: "spp", name: "Spotify (30 s)", icon: "spotify" });
   });
 });
 

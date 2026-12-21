@@ -193,6 +193,16 @@ export function SearchView({ sources, q0, nonce, playAll, playUri, act, say, ope
       {!loading && spotify && (
         <div>
           <h2>{spotifyTitle(spotify.kind, spotify.name)}</h2>
+          {/* #872 : la sonde Spotify (extraits 30 s) est joignable depuis ici —
+              probe_uri est renvoyé par /api/spotify/resolve quand une source
+              spotifyprobe active existe ; openItem l'ouvre dans Parcourir. */}
+          {spotify.probe_uri && (
+            <div className="search-filters">
+              <button className="btn ghost sm" onClick={() => spotify.probe_uri && openItem(spotify.probe_uri)}>
+                <Icon name="spotify" size={14} /> {t("Écouter les extraits 30 s")}
+              </button>
+            </div>
+          )}
           {spotify.tracks.length === 0
             ? <EmptyState icon="search" title={t("Aucun résultat pour « {q} »", { q: q.trim() })} desc={t("Essayez un autre mot-clé, un artiste ou une autre source.")} />
             : <TrackTable tracks={spotify.tracks} playAll={playAll} favs={favs} onToggleFav={onToggleFav} sources={sources} />}
