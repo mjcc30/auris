@@ -53,12 +53,11 @@ pub fn daemon_args(data_dir: &Path) -> Vec<String> {
     ]
 }
 
-/// `--socket <managed>` pair for the CLI invocations (#886).
+/// `--socket=<managed>` for the CLI invocations (#886). A global flag of the
+/// `tailscale` CLI: it must come BEFORE the subcommand (#893), and the single
+/// token keeps the path attached to its flag.
 fn socket_args_for(data_dir: &Path) -> Vec<String> {
-    vec![
-        "--socket".into(),
-        socket_path(data_dir).display().to_string(),
-    ]
+    vec![format!("--socket={}", socket_path(data_dir).display())]
 }
 
 /// Which daemon the CLI must talk to.
@@ -211,13 +210,13 @@ impl TailscaleDaemon {
 }
 
 /// True when a daemon answers `status --json` through one of the CLI
-/// candidates, with `socket` appended (empty = the default socket).
+/// candidates, with the global `socket` flag first (empty = default socket).
 async fn probe(cli: &[String], socket: &[String], timeout: Duration) -> bool {
     for bin in cli {
         let mut cmd = Command::new(bin);
-        cmd.arg("status")
+        cmd.args(socket)
+            .arg("status")
             .arg("--json")
-            .args(socket)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -295,8 +294,11 @@ async fn monitor(
 ) {
     let mut restarts = 0u32;
     loop {
+        let exit;
         tokio::select! {
-            _ = child.wait() => {}
+            status = child.wait() => {
+                exit = status.map_or_else(|e| format!("wait failed: {e}"), |s| s.to_string());
+            }
             _ = cmd.recv() => {
                 let _ = child.kill().await;
                 clear_monitor(&inner);
@@ -308,13 +310,15 @@ async fn monitor(
         inner.lock().unwrap().restarts = restarts;
         if restarts > max_restarts {
             tracing::error!(
-                "tailscaled exited {restarts} times, giving up until the next explicit start"
+                "tailscaled exited {restarts} times (last: {exit}), giving up until the next explicit start"
             );
             clear_monitor(&inner);
             return;
         }
         let delay = backoff(backoff_base, restarts);
-        tracing::warn!("tailscaled exited, restart {restarts}/{max_restarts} in {delay:?}");
+        tracing::warn!(
+            "tailscaled exited ({exit}), restart {restarts}/{max_restarts} in {delay:?}"
+        );
         tokio::select! {
             _ = tokio::time::sleep(delay) => {}
             _ = cmd.recv() => {
