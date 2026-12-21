@@ -2,7 +2,7 @@ import { Icon } from "../Icon";
 import { api, makeSource, type InputDevice, type MountInfo, type Source } from "../api";
 import { FsPicker } from "./FsPicker";
 import { t } from "../i18n";
-import { keepEditedFields, type SourceKindTab } from "../sources";
+import { keepEditedFields, showYoutubeTab, type SourceKindTab } from "../sources";
 import { slugify } from "../text";
 import { useEffect, useRef, useState } from "react";
 
@@ -49,6 +49,7 @@ export function SourceModal({ source, sources, onClose, refresh, say, onProbe }:
   const [detecting, setDetecting] = useState(false);
   const [inDevice, setInDevice] = useState(String((editing as Record<string, unknown> | null)?.device ?? ""));
   const [inDevices, setInDevices] = useState<InputDevice[]>([]);
+  const [ytdlpInstalled, setYtdlpInstalled] = useState(false); // #875 — YouTube tab needs yt-dlp
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fsOpen, setFsOpen] = useState(false); // explorateur de dossiers hôte (#151)
@@ -134,6 +135,10 @@ export function SourceModal({ source, sources, onClose, refresh, say, onProbe }:
   const kinds: [SourceKindTab, string][] = [["local", "Dossier local"], ["usb", "USB"], ["smb", "NAS (SMB/CIFS)"], ["radio", "Radio"], ["http", "URL HTTP"], ["upnp", "UPnP/DLNA"], ["qobuz", "Qobuz"], ["tidal", "Tidal"], ["linein", "Line-in"], ["archive", "Internet Archive"], ["deezer", "Deezer (30 s)"], ["spotifyprobe", "Spotify (30 s)"], ["jamendo", "Jamendo (CC)"], ["youtube", "YouTube (yt-dlp)"], ["spotify", "Spotify Connect"]];
 
   useEffect(() => {
+    api.ytdlpStatus().then((st) => setYtdlpInstalled(st.installed)).catch(() => {});
+  }, []);
+
+  useEffect(() => {
     if (tab === "linein") api.inputDevices().then(setInDevices).catch(() => {});
   }, [tab]);
 
@@ -152,7 +157,7 @@ export function SourceModal({ source, sources, onClose, refresh, say, onProbe }:
         </div>
 
         <div className="seg" ref={segRef}>
-          {kinds.map(([k, label]) => (
+          {kinds.filter(([k]) => k !== "youtube" || showYoutubeTab(ytdlpInstalled, editing?.kind ?? null)).map(([k, label]) => (
             <button key={k} className={`seg-btn ${tab === k ? "active" : ""}`} disabled={!!editing && editing.kind !== k} onClick={() => setTab(k)}>{label}</button>
           ))}
         </div>
@@ -214,7 +219,6 @@ export function SourceModal({ source, sources, onClose, refresh, say, onProbe }:
           )}
           {tab === "youtube" && (
             <>
-              <div className="span2 meta">Recherche YouTube et lecture audio via le binaire <code>yt-dlp</code> (env <code>AURIS_YTDLP</code> ou PATH, ou « Télécharger » dans Réglages) — contenu public sans compte Google. Les « vidéos » listées sont lues en audio (on extrait la piste sonore).</div>
               <label className="span2 chk"><input type="checkbox" checked={ytMusicOnly} onChange={(e) => setYtMusicOnly(e.target.checked)} /> Rechercher sur YouTube Music (pistes audio, sans les « Music Video »)</label>
               <label className="span2">Qualité audio (format yt-dlp)
                 <select value={ytQuality} onChange={(e) => setYtQuality(e.target.value)}>

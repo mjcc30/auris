@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Source } from "./api";
-import { allSourcesEntries, albumFolderUri, autoListView, copyIconName, copyPageUrl, editorialRails, groupRootEntries, hasRemoteCovers, isScannableKind, keepEditedFields, kindBlurb, kindIconName, kindLabel, resolvedCopyLabel, sourceBadge, sourceCardSub, sourceIdFromUri, archiveItemId, isArchiveItemUri, STREAMING_KINDS} from "./sources";
+import { allSourcesEntries, albumFolderUri, autoListView, copyIconName, copyPageUrl, editorialRails, groupRootEntries, hasRemoteCovers, isScannableKind, keepEditedFields, kindBlurb, kindIconName, kindLabel, resolvedCopyLabel, sourceBadge, showYoutubeTab, sourceCardSub, sourceIdFromUri, archiveItemId, isArchiveItemUri, STREAMING_KINDS} from "./sources";
 
 describe("kindIconName", () => {
   it("mappe les kinds connus vers une icône distincte (#767)", () => {
@@ -372,5 +372,16 @@ describe("copyIconName (#870 — icône de marque de la source de la copie)", ()
     expect(copyIconName("tidal")).toBe("tidal");
     expect(copyIconName("local")).toBe("folder");
     expect(copyIconName(undefined)).toBe("link");
+  });
+});
+
+describe("showYoutubeTab (#875)", () => {
+  it("hides the YouTube tab until yt-dlp is installed", () => {
+    expect(showYoutubeTab(false, null)).toBe(false);
+    expect(showYoutubeTab(false, "smb")).toBe(false);
+    expect(showYoutubeTab(true, null)).toBe(true);
+  });
+  it("keeps it when editing a YouTube source", () => {
+    expect(showYoutubeTab(false, "youtube")).toBe(true);
   });
 });

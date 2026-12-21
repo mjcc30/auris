@@ -166,6 +166,7 @@ test.describe("Sources — YouTube : qualité réglable (#316)", () => {
 
   test.beforeEach(async ({ page }) => {
     await page.request.post("/api/__test/reset");
+    await page.request.post("/api/ytdlp/install", { data: {} }); // #875 — YouTube tab needs yt-dlp
     await page.request.post("/api/__test/mock-sources", { data: { sources: [], health: {} } });
     await page.goto("/");
     await page.locator(".nav-item", { hasText: "Sources" }).click();
@@ -237,4 +238,14 @@ test.describe("Sources — réordonnancement drag & drop des lignes, sans flèch
     await expect(rows.nth(1).locator(".src-name")).toContainText("Alpha");
     await expect(rows.nth(2).locator(".src-name")).toContainText("Beta");
   });
+});
+
+test("Sources — l'onglet YouTube est masqué sans yt-dlp (#875)", async ({ page }) => {
+  await page.request.post("/api/__test/reset");
+  await page.request.post("/api/__test/mock-sources", { data: { sources: [], health: {} } });
+  await page.goto("/");
+  await page.locator(".nav-item", { hasText: "Sources" }).click();
+  await page.getByRole("button", { name: "Ajouter une source" }).click();
+  await expect(page.locator(".seg-btn", { hasText: "Jamendo" })).toBeVisible();
+  await expect(page.locator(".seg-btn", { hasText: "YouTube (yt-dlp)" })).toHaveCount(0);
 });
