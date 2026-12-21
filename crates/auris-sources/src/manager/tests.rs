@@ -280,4 +280,13 @@ fn resolved_copy_lit_la_memoire_des_correspondances_833() {
         .resolved_copy("https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT")
         .unwrap();
     assert_eq!(r.uri, "https://cdn.example.com/x.mp3");
+
+    // a Deezer track played from its full copy names it too (#666)
+    m.spotify_cache
+        .lock()
+        .unwrap()
+        .insert("src://dz/track/1".into(), "src://yt/video/full".into());
+    let r = m.resolved_copy("src://dz/track/1").unwrap();
+    assert_eq!(r.uri, "src://yt/video/full");
+    assert_eq!(r.origin, ResolvedOrigin::Search);
 }

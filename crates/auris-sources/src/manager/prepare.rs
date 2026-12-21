@@ -1,7 +1,7 @@
 //! Preparation of the next track (#832): what `open_uri` would resolve
 //! (Spotify copy, YouTube link) is resolved while the current track plays.
 
-use auris_core::{AurisError, Result};
+use auris_core::{AurisError, Result, SourceKind};
 
 use super::SourcesManager;
 use crate::{UriRef, resolve_uri};
@@ -13,6 +13,8 @@ impl SourcesManager {
     pub async fn prepare_uri(&self, uri: &str) -> Result<()> {
         let target = if uri.starts_with("spotify:") {
             self.spotify_target(uri).await?
+        } else if let Some(Ok(copy)) = self.deezer_target(uri).await {
+            copy
         } else {
             uri.to_string()
         };
@@ -33,6 +35,20 @@ impl SourcesManager {
     pub(super) async fn spotify_target(&self, uri: &str) -> Result<String> {
         let _one_at_a_time = self.spotify_resolving.lock().await;
         crate::spotify_match::playable_uri(self, uri).await
+    }
+
+    /// Full-length copy of a Deezer track (#666), one search at a time like
+    /// a Spotify track; `None` for any other URI.
+    pub(super) async fn deezer_target(&self, uri: &str) -> Option<Result<String>> {
+        let Ok(UriRef::Src { source_id, path }) = resolve_uri(uri) else {
+            return None;
+        };
+        let id = crate::deezer_match::track_id(&path)?;
+        if !matches!(self.get(&source_id)?.kind, SourceKind::Deezer) {
+            return None;
+        }
+        let _one_at_a_time = self.spotify_resolving.lock().await;
+        Some(crate::deezer_match::full_copy(self, uri, id).await)
     }
 }
 
@@ -106,6 +122,23 @@ mod tests {
         let (mgr, prepared) = manager_with_recorder();
         mgr.prepare_uri("src://rec/video/def").await.unwrap();
         assert_eq!(*prepared.lock().unwrap(), ["video/def"]);
+    }
+
+    #[tokio::test]
+    async fn a_deezer_track_prepares_its_full_copy_666() {
+        let (mgr, prepared) = manager_with_recorder();
+        mgr.sources.write().unwrap().push(Source {
+            id: "dz".into(),
+            name: "Deezer".into(),
+            kind: SourceKind::Deezer,
+            enabled: true,
+        });
+        mgr.spotify_cache
+            .lock()
+            .unwrap()
+            .insert("src://dz/track/1".into(), "src://rec/video/abc".into());
+        mgr.prepare_uri("src://dz/track/1").await.unwrap();
+        assert_eq!(*prepared.lock().unwrap(), ["video/abc"]);
     }
 
     #[tokio::test]

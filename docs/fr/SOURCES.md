@@ -84,14 +84,18 @@ Téléchargement : menu contextuel (clic droit) sur une piste → **Télécharge
 (copie vers le dossier « Téléchargements » d'une source locale, puis rescan) ou
 **Télécharger (ZIP)**.
 
-### Deezer — extraits 30 s, sans compte ni clé
+### Deezer — titres complets par correspondance, sans compte ni clé
 Onglet **Deezer (30 s)** : aucun champ. La racine = top du chart mondial ;
 la recherche se fait via la barre de recherche globale (résultats « Sources
-externes »). La lecture joue l'extrait MP3 de 30 s (`preview`) servi par
-l'API publique `api.deezer.com`. L'ajout peut sembler « long » : une sonde
-réseau est lancée immédiatement (pastille de santé), et la première lecture
-attend la réponse de l'API. Le titre affiché (« Artiste — Titre ») vient des
-métadonnées Deezer.
+externes »). La lecture cherche une copie complète du titre sur les sources
+de streaming, comme pour un titre Spotify (titre, artistes, durée ; ordre de
+*Sources → ordre de lecture*, #666), et joue l'extrait MP3 de 30 s
+(`preview`) de l'API publique `api.deezer.com` si aucune copie fiable n'est
+trouvée. Aucun DRM Deezer n'est contourné et aucun compte n'est requis.
+L'ajout peut sembler « long » : une sonde réseau est lancée immédiatement
+(pastille de santé), et la première lecture attend la réponse de l'API et la
+recherche. Le titre affiché (« Artiste — Titre ») vient des métadonnées
+Deezer.
 
 ### Jamendo (Creative Commons)
 Musique CC complète. Onglet **Jamendo (CC)** + un `client_id` gratuit : sur

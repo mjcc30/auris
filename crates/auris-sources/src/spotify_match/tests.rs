@@ -177,6 +177,29 @@ async fn playable_uri_is_cached_and_dropped_when_it_fails() {
     ));
 }
 
+#[tokio::test]
+async fn a_copy_found_earlier_skips_the_lookup_666() {
+    let m = SourcesManager::new(vec![]).unwrap();
+    let key = "src://dz/track/1";
+    m.spotify_cache
+        .lock()
+        .unwrap()
+        .insert(key.into(), "src://yt/video/a".into());
+    // the wanted track is never read: no network, no search
+    let unread = async { panic!("read although the copy is known") };
+    assert_eq!(
+        found_copy(&m, key, unread).await.unwrap(),
+        "src://yt/video/a"
+    );
+    // nothing known and no searchable source: the miss is the error
+    let rick = async { Ok(want(RICK, &["Rick Astley"], 0)) };
+    let err = found_copy(&m, "src://dz/track/2", rick).await.unwrap_err();
+    assert!(
+        err.to_string().contains("aucune source de recherche"),
+        "{err}"
+    );
+}
+
 /// In-memory stand-in for the library's `match_overrides` tree.
 #[derive(Default)]
 struct MemStore(std::sync::Mutex<std::collections::HashMap<String, String>>);

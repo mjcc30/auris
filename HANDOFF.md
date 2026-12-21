@@ -1,5 +1,13 @@
 # HANDOFF.md — recovery after session loss
 
+## 2026-12-21 (v78) — #889 yt-dlp sur ARM 32 bits, #666 Deezer en entier par matching (Claude Code)
+
+- **#852** : PR #887 + #888 mergées par mjcc30, issue fermée (`status/done`).
+- **#889** (PR #890, `fix/sources/ytdlp-armv7`) : yt-dlp ne publie plus de binaire `yt-dlp_linux_armv7l` nu (seulement un .zip) → l'installation auto (#832) échouait sur tout Pi armv7 et aucun titre Spotify/YouTube ne jouait. Correctif : la zipapp `yt-dlp` (python3 >= 3.10 du device). Mesuré sur Pi 4 Volumio : main = « asset introuvable », branche = installé en 3,1 s. Non traité (autre sujet) : `install.sh` télécharge `yt-dlp_linux_x86_64`, qui n'existe pas non plus (c'est `yt-dlp_linux`).
+- **#666** (PR #891, `feat/sources/deezer-full-666`) : un titre Deezer cherche une copie complète avec le moteur de #582 (`spotify_match::found_copy`, cache et verrou partagés), repli sur l'extrait 30 s. Refactor préalable : ouverture des URI déplacée dans `manager/open.rs` (mod.rs > 500 lignes). Mesuré sur le Pi (probe-stream) : avant 30 s d'audio, après 63,8 s/63,8 s mesurées, durée 222,9 s ; 1er son à 26 s (recherche archive.org d'abord, ordre #844).
+- **Mesurer sur le Pi** : un binaire construit dans WSL (Debian 13, glibc 2.41) ne tourne pas sous Raspbian 12 ; construire armv7 dans un conteneur `debian:bookworm` (Docker Desktop, cible `armv7-unknown-linux-gnueabihf`, `CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER=arm-linux-gnueabihf-gcc`). Depuis WSL, YouTube répond souvent « Sign in to confirm you're not a bot » alors que le Pi extrait normalement : mesurer la lecture YouTube sur le Pi.
+- **GitGuardian** : une fixture `"accessTokenExpirationTimestampMs": <nombre long>` déclenche « Generic High Entropy Secret » ; éviter ces fixtures.
+
 ## 2026-12-21 (v77) — #852 listes Spotify complètes + vue album, #833 déjà corrigée (Claude Code, branches feat/spotify-full-lists-852 puis feat/ui/spotify-album-view-852 empilée)
 
 - **#833** : rien à coder, le correctif est entier sur main via la PR #858 (f5536f8) ; l'issue reste ouverte faute de `Closes #833` → à fermer par mjcc30.

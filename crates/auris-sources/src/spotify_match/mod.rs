@@ -119,20 +119,31 @@ pub(crate) async fn playable_uri(manager: &SourcesManager, uri: &str) -> Result<
         tracing::info!("spotify: {key} -> {chosen} (copie choisie, aucune recherche)");
         return Ok(chosen);
     }
-    if let Some(hit) = manager.spotify_cache.lock().unwrap().get(&key) {
+    found_copy(manager, &key, spotify_track_info(&key)).await
+}
+
+/// Copy found on the sources for the track `key` (a Spotify or Deezer track,
+/// #666): the one found earlier in this process, else a search for `want`,
+/// which is only awaited (read over the network) when nothing is known.
+pub(crate) async fn found_copy(
+    manager: &SourcesManager,
+    key: &str,
+    want: impl std::future::Future<Output = Result<SpotifyTrack>>,
+) -> Result<String> {
+    if let Some(hit) = manager.spotify_cache.lock().unwrap().get(key) {
         return Ok(hit.clone());
     }
-    let want = spotify_track_info(&key).await?;
-    tracing::info!("spotify: recherche de « {} » ({key})", want.title);
+    let want = want.await?;
+    tracing::info!("matching: recherche de « {} » ({key})", want.title);
     let found = search::find(manager, &want)
         .await
         .map_err(|miss| AurisError::other(miss.message(&want.title)))?;
-    tracing::info!("spotify: {key} -> {found} (trouvé par recherche)");
+    tracing::info!("matching: {key} -> {found} (trouvé par recherche)");
     manager
         .spotify_cache
         .lock()
         .unwrap()
-        .insert(key, found.clone());
+        .insert(key.to_string(), found.clone());
     Ok(found)
 }
 
