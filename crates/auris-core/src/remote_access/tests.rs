@@ -280,6 +280,20 @@ fn command_result_omits_absent_optional_fields_874() {
 }
 
 #[test]
+fn free_https_port_skips_taken_ports_874() {
+    assert_eq!(free_https_port(None), 443);
+    assert_eq!(free_https_port(Some("not json")), 443);
+    assert_eq!(free_https_port(Some("{}")), 443);
+    let serve = serve_json(&[("box.example-tailnet.ts.net:443", "http://127.0.0.1:3000")]);
+    assert_eq!(free_https_port(Some(&serve)), 8443);
+    let serve = serve_json(&[
+        ("box.example-tailnet.ts.net:443", "http://127.0.0.1:3000"),
+        ("box.example-tailnet.ts.net:8443", "http://127.0.0.1:3001"),
+    ]);
+    assert_eq!(free_https_port(Some(&serve)), 10000);
+}
+
+#[test]
 fn security_is_passed_through_and_json_shape_is_stable() {
     let sec = RemoteSecurity {
         token_configured: true,

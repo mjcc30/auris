@@ -81,6 +81,7 @@ pub fn analyze(
     if status.get("BackendState").and_then(Value::as_str) != Some("Running") {
         return build(RemoteState::Stopped, None, 443, auris_port, security);
     }
+    let free_port = free_https_port(serve);
     let serve: Value = serve
         .and_then(|s| serde_json::from_str(s).ok())
         .unwrap_or(Value::Null);
@@ -92,13 +93,23 @@ pub fn analyze(
         };
         return build(RemoteState::Ready, Some(url), port, auris_port, security);
     }
+    build(RemoteState::NotPublished, None, free_port, auris_port, security)
+}
+
+/// First HTTPS port of `SERVE_HTTPS_PORTS` not already published, from the
+/// raw `tailscale serve status --json` output (absent or unparseable output
+/// means nothing is published yet, so 443). Used by `analyze` and by the
+/// `serve` action of #874.
+pub fn free_https_port(serve: Option<&str>) -> u16 {
+    let serve: Value = serve
+        .and_then(|s| serde_json::from_str(s).ok())
+        .unwrap_or(Value::Null);
     let used = used_ports(&serve);
-    let port = SERVE_HTTPS_PORTS
+    SERVE_HTTPS_PORTS
         .iter()
         .copied()
         .find(|p| !used.contains(p))
-        .unwrap_or(SERVE_HTTPS_PORTS[2]);
-    build(RemoteState::NotPublished, None, port, auris_port, security)
+        .unwrap_or(SERVE_HTTPS_PORTS[2])
 }
 
 fn build(
