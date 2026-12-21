@@ -30,7 +30,9 @@ pub fn asset_for_platform(os: &str, arch: &str) -> Option<&'static str> {
         ("macos", _) => Some("yt-dlp_macos"),
         ("linux", "x86_64") => Some("yt-dlp"),
         ("linux", "aarch64") => Some("yt-dlp_linux_aarch64"),
-        ("linux", "arm") => Some("yt-dlp_linux_armv7l"),
+        // #889: armv7l is only released as a .zip bundle now; the zipapp
+        // runs on the device's python3 (>= 3.10).
+        ("linux", "arm") => Some("yt-dlp"),
         _ => None,
     }
 }
