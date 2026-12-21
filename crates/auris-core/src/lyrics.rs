@@ -76,6 +76,34 @@ pub fn plain_text(raw: &str) -> String {
     }
 }
 
+/// Splits an ICY `StreamTitle` into `(artist, title)` (#672).
+///
+/// Accepts `Artist - Title` with a hyphen, en dash or em dash (spaces around
+/// it, so `Jay-Z` and `AC/DC` survive). Returns `None` when there is no
+/// separator (a station promo or a bare title) or a side is empty.
+pub fn parse_icy_title(raw: &str) -> Option<(String, String)> {
+    let raw = raw.trim();
+    let mut best: Option<(usize, usize)> = None;
+    for (i, c) in raw.char_indices() {
+        if !matches!(c, '-' | '\u{2013}' | '\u{2014}') {
+            continue;
+        }
+        let before = raw[..i].chars().next_back();
+        let after = raw[i + c.len_utf8()..].chars().next();
+        if before.is_some_and(char::is_whitespace) && after.is_some_and(char::is_whitespace) {
+            best = Some((i, c.len_utf8()));
+            break;
+        }
+    }
+    let (i, len) = best?;
+    let artist = raw[..i].split_whitespace().collect::<Vec<_>>().join(" ");
+    let title = raw[i + len..].split_whitespace().collect::<Vec<_>>().join(" ");
+    if artist.is_empty() || title.is_empty() {
+        return None;
+    }
+    Some((artist, title))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -119,5 +147,31 @@ mod tests {
         );
         assert_eq!(plain_text("parole simple\n"), "parole simple");
         assert!(!looks_like_lrc("parole simple"));
+    }
+
+    #[test]
+    fn parse_icy_title_separators_and_spaces() {
+        let want = Some(("Daft Punk".to_string(), "One More Time".to_string()));
+        assert_eq!(parse_icy_title("Daft Punk - One More Time"), want);
+        assert_eq!(parse_icy_title("  Daft  Punk \u{2013} One More Time "), want);
+        assert_eq!(parse_icy_title("Daft Punk \u{2014} One More Time"), want);
+    }
+
+    #[test]
+    fn parse_icy_title_keeps_inner_hyphens_and_first_separator() {
+        assert_eq!(
+            parse_icy_title("Jay-Z - Run This Town - Remix"),
+            Some(("Jay-Z".to_string(), "Run This Town - Remix".to_string()))
+        );
+    }
+
+    #[test]
+    fn parse_icy_title_without_artist_title_pair_is_none() {
+        assert_eq!(parse_icy_title("Radio Paradise"), None);
+        assert_eq!(parse_icy_title(""), None);
+        assert_eq!(parse_icy_title("   "), None);
+        assert_eq!(parse_icy_title("- Title"), None);
+        assert_eq!(parse_icy_title("Artist -"), None);
+        assert_eq!(parse_icy_title("Jay-Z"), None);
     }
 }
