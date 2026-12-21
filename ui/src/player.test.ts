@@ -141,4 +141,16 @@ describe("trackCover (#714)", () => {
     expect(trackCover({ id: "t2", uri: "src://q1/track/77", has_cover: false })).toBe("/api/browse/cover?uri=src%3A%2F%2Fq1%2Ftrack%2F77");
     expect(trackCover({ id: "t3", uri: "https://radio.example/stream", has_cover: false })).toBeNull();
   });
+
+  it("pochette distante portée par la piste elle-même (#870, liens Spotify)", () => {
+    // une piste spotify: n'a ni pochette embarquée ni route de source :
+    // seule l'URL lue sur open.spotify.com peut l'afficher
+    expect(trackCover({ id: "sp1", uri: "spotify:track:abc", has_cover: false, cover_url: "https://i.scdn.co/image/ab67616d0000b273" })).toBe("https://i.scdn.co/image/ab67616d0000b273");
+    // la cover_url passe avant la pochette embarquée et la route de source
+    expect(trackCover({ id: "t4", uri: "src://local1/a.flac", has_cover: true, cover_url: "https://i.scdn.co/image/x" })).toBe("https://i.scdn.co/image/x");
+    // absente ou vide : comportement inchangé
+    expect(trackCover({ id: "sp2", uri: "spotify:track:abc", has_cover: false })).toBeNull();
+    expect(trackCover({ id: "sp3", uri: "spotify:track:abc", has_cover: false, cover_url: null })).toBeNull();
+    expect(trackCover({ id: "sp4", uri: "spotify:track:abc", has_cover: false, cover_url: "" })).toBeNull();
+  });
 });

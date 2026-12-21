@@ -5,7 +5,7 @@ import { SmartImg } from "./SmartImg";
 import { Switch } from "./Switch";
 import { t } from "../i18n";
 import { fmtFormat, fmtPcmKbps, trackCover } from "../player";
-import { resolvedCopyLabel } from "../sources";
+import { resolvedCopyLabel, copyIconName, copyPageUrl } from "../sources";
 import type { NpTab } from "../views/types";
 
 export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = false, streamTitle = null, karaoke = false, karaokeIntensity = 70, onKaraoke, onKaraokeIntensity, resolved = null }: {
@@ -25,6 +25,10 @@ export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = fal
   const [sources, setSources] = useState<Source[]>([]);
   useEffect(() => { api.sources().then(setSources).catch(() => {}); }, []);
   const sourceName = sources.find((s) => s.id === track.source_id)?.name;
+  // #870 : page web de la copie réellement jouée (YouTube watch, item
+  // archive.org, titre Qobuz/Tidal) — le kind vient de la liste des sources.
+  const resolvedKind = resolved ? sources.find((s) => s.id === resolved.source_id)?.kind : undefined;
+  const copyUrl = resolved ? copyPageUrl(resolved.uri, resolvedKind) : null;
   const cover = trackCover(track);
   const activeRef = useRef<HTMLDivElement | null>(null);
   // #214 : vue plein écran « zen » de la pochette (double-clic sur la cover)
@@ -89,6 +93,13 @@ export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = fal
         {(resolved || sourceName) && track.external_url ? " · " : ""}
         {track.external_url && <a href={track.external_url} target="_blank" rel="noreferrer">{t("Ouvrir sur le site de la source")}</a>}
       </p>
+      {copyUrl && (
+        <p className="np-text" style={{ wordBreak: "break-all" }}>
+          <a href={copyUrl} target="_blank" rel="noreferrer" title={t("Ouvrir la copie dans un onglet")}>
+            <Icon name={copyIconName(resolvedKind)} size={14} /> {copyUrl}
+          </a>
+        </p>
+      )}
     </>
   ) : null;
   return (
