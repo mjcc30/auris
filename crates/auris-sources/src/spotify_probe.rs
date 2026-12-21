@@ -1,17 +1,20 @@
 //! Spotify probe source — #872: 30 s previews via the public embed pages
 //! (`open.spotify.com/embed/<kind>/<id>`), no account. Analogue of the
 //! Deezer probe (#85): browse a shared track/album/playlist/artist link,
-//! play the 30 s MP3 `audioPreview` (
-//! `https://p.scdn.co/mp3-preview/…`).
+//! play the 30 s MP3 `audioPreview` (`https://p.scdn.co/mp3-preview/…`).
 //!
-//! - Root: help entry (no discovery without an account — paste a
-//!   Spotify link in Search to resolve it, then browse here)
+//! - Root: help entry (no discovery without an account — paste a Spotify
+//!   link in Search, then the "30 s previews" button browses it here)
 //! - `track/<id>`: the single track (playable 30 s preview)
 //! - `album/<id>`: all album tracks
 //! - `playlist/<id>`: playlist tracks (50 max — embed hard cap)
 //! - `artist/<id>`: artist top tracks (10 max — embed hard cap)
 //! - Playback: `audioPreview.url` via the seekable HTTP reader, like
-//!   Deezer's `preview` field. No search, no full playback.
+//!   Deezer's `preview` field. A stale cached preview URL is evicted and
+//!   refetched once on open failure (review iter 2).
+//! - Covers: the entity cover (`visualIdentity`/`coverArt`) is cached per
+//!   browse path and served by `cover_url` (/api/browse/cover). No search,
+//!   no full playback.
 
 use async_trait::async_trait;
 use auris_core::{
@@ -23,6 +26,11 @@ use std::sync::{Arc, Mutex};
 use crate::http::HttpSource;
 use crate::spotify_link::{self, LinkKind, SpotifyEntity, SpotifyLink, SpotifyTrack};
 use crate::{SeekRead, SourceBackend, make_uri};
+
+/// Fetches an embed page (injectable for tests).
+type EmbedFetcher = Arc<dyn Fn(&SpotifyLink) -> Result<SpotifyEntity> + Send + Sync>;
+/// Opens a preview URL as a seekable stream (injectable for tests).
+type StreamOpener = Arc<dyn Fn(&str) -> Result<Box<dyn SeekRead>> + Send + Sync>;
 
 /// A path in the Spotify probe browse tree (#872).
 #[doc(hidden)]
@@ -56,6 +64,12 @@ pub fn parse_rel(rel: &str) -> ProbePath {
             }
         }
     }
+}
+
+/// Browse URI of a Spotify link on the probe source (#872): the Search view
+/// offers it so the 30 s previews of a pasted link are reachable.
+pub fn browse_uri(source_id: &str, link: &SpotifyLink) -> String {
+    make_uri(source_id, &format!("{}/{}", link.kind.path(), link.id))
 }
 
 /// Extract the Spotify ID from a `spotify:<kind>:<id>` URI.
@@ -93,32 +107,118 @@ fn track_entry(src_id: &str, t: &SpotifyTrack) -> Option<BrowseEntry> {
     })
 }
 
-/// Fetch an embed page and populate the preview cache (#872).
+/// Fetch an embed page and populate the preview + cover caches (#872).
 fn fetch_entity(
     link: &SpotifyLink,
-    cache: &Mutex<HashMap<String, String>>,
+    rel: &str,
+    previews: &Mutex<HashMap<String, String>>,
+    covers: &Mutex<HashMap<String, String>>,
+    fetch: &EmbedFetcher,
 ) -> Result<SpotifyEntity> {
-    let entity = spotify_link::fetch(link)?;
+    let entity = fetch(link)?;
     for t in &entity.tracks {
         if let (Some(tid), Some(url)) = (spotify_id_from_uri(&t.uri), t.audio_preview_url.as_ref())
         {
-            cache.lock().unwrap().insert(tid, url.clone());
+            previews.lock().unwrap().insert(tid, url.clone());
+        }
+    }
+    if let Some(cover) = entity.cover_url.clone() {
+        let mut covers = covers.lock().unwrap();
+        covers.insert(rel.to_string(), cover.clone());
+        // A track or album cover describes its tracks; a playlist or artist
+        // cover does not — those tracks are covered lazily, one embed page
+        // each, on the first cover request (#872).
+        if matches!(entity.kind, LinkKind::Track | LinkKind::Album) {
+            for t in &entity.tracks {
+                if let Some(tid) = spotify_id_from_uri(&t.uri) {
+                    covers.insert(format!("track/{tid}"), cover.clone());
+                }
+            }
         }
     }
     Ok(entity)
 }
 
+/// Preview URL of a track: the cache populated by `list`, else one embed
+/// fetch, cached (#872).
+fn preview_url_sync(
+    track_id: &str,
+    previews: &Mutex<HashMap<String, String>>,
+    fetch: &EmbedFetcher,
+) -> Result<String> {
+    if let Some(url) = previews.lock().unwrap().get(track_id) {
+        return Ok(url.clone());
+    }
+    let link = SpotifyLink {
+        kind: LinkKind::Track,
+        id: track_id.to_string(),
+    };
+    let entity = fetch(&link)?;
+    let url = entity
+        .tracks
+        .first()
+        .and_then(|t| t.audio_preview_url.clone())
+        .ok_or_else(|| {
+            AurisError::other("spotify probe: pas d'extrait (audioPreview) pour ce titre")
+        })?;
+    previews
+        .lock()
+        .unwrap()
+        .insert(track_id.to_string(), url.clone());
+    Ok(url)
+}
+
+/// Opens the 30 s preview of a track. On failure the cached URL is evicted
+/// and retried once with a fresh embed fetch — a stale URL (removed track,
+/// p.scdn.co rotation) must not fail every play for the life of the process
+/// (#872, review iter 2; pattern of spotify_match::open).
+fn open_sync(
+    track_id: &str,
+    previews: &Mutex<HashMap<String, String>>,
+    fetch: &EmbedFetcher,
+    open_url: &StreamOpener,
+) -> Result<Box<dyn SeekRead>> {
+    let url = preview_url_sync(track_id, previews, fetch)?;
+    match open_url(&url) {
+        Ok(stream) => Ok(stream),
+        Err(first) => {
+            previews.lock().unwrap().remove(track_id);
+            let fresh = preview_url_sync(track_id, previews, fetch)?;
+            open_url(&fresh).map_err(|e| {
+                AurisError::other(format!(
+                    "spotify probe: extrait illisible ({first} ; nouvelle URL : {e})"
+                ))
+            })
+        }
+    }
+}
+
+/// Help entry of the probe root (#872): the real entry point is the Search
+/// view, which offers the "30 s previews" button on a pasted link.
+const ROOT_HELP: &str = "Collez un lien Spotify (piste, album, playlist ou artiste) dans la \
+                         Recherche, puis cliquez « Écouter les extraits 30 s » pour le parcourir \
+                         ici — extraits 30 s, sans compte (#872). Limites : 50 pistes par \
+                         playlist, 10 titres par artiste.";
+
 fn list_sync(
     src_id: &str,
     rel_path: &str,
-    cache: &Mutex<HashMap<String, String>>,
+    previews: &Mutex<HashMap<String, String>>,
+    covers: &Mutex<HashMap<String, String>>,
+    fetch: &EmbedFetcher,
 ) -> Result<Vec<BrowseEntry>> {
-    match parse_rel(rel_path) {
+    let rel = rel_path.trim_matches('/');
+    let tracks_of = |link: SpotifyLink| -> Result<Vec<BrowseEntry>> {
+        let entity = fetch_entity(&link, rel, previews, covers, fetch)?;
+        Ok(entity
+            .tracks
+            .iter()
+            .filter_map(|t| track_entry(src_id, t))
+            .collect())
+    };
+    match parse_rel(rel) {
         ProbePath::Root => Ok(vec![BrowseEntry {
-            name: "Paste a Spotify link (track, album, playlist or artist) in Search to browse \
-                   this source — 30 s previews, no account (#872). Caps: 50 playlist tracks, \
-                   10 artist top tracks."
-                .to_string(),
+            name: ROOT_HELP.to_string(),
             uri: make_uri(src_id, ""),
             is_dir: false,
             size: None,
@@ -126,54 +226,22 @@ fn list_sync(
             is_audio: false,
             meta: None,
         }]),
-        ProbePath::Track(id) => {
-            let link = SpotifyLink {
-                kind: LinkKind::Track,
-                id,
-            };
-            let entity = fetch_entity(&link, cache)?;
-            Ok(entity
-                .tracks
-                .iter()
-                .filter_map(|t| track_entry(src_id, t))
-                .collect())
-        }
-        ProbePath::Album(id) => {
-            let link = SpotifyLink {
-                kind: LinkKind::Album,
-                id,
-            };
-            let entity = fetch_entity(&link, cache)?;
-            Ok(entity
-                .tracks
-                .iter()
-                .filter_map(|t| track_entry(src_id, t))
-                .collect())
-        }
-        ProbePath::Playlist(id) => {
-            let link = SpotifyLink {
-                kind: LinkKind::Playlist,
-                id,
-            };
-            let entity = fetch_entity(&link, cache)?;
-            Ok(entity
-                .tracks
-                .iter()
-                .filter_map(|t| track_entry(src_id, t))
-                .collect())
-        }
-        ProbePath::Artist(id) => {
-            let link = SpotifyLink {
-                kind: LinkKind::Artist,
-                id,
-            };
-            let entity = fetch_entity(&link, cache)?;
-            Ok(entity
-                .tracks
-                .iter()
-                .filter_map(|t| track_entry(src_id, t))
-                .collect())
-        }
+        ProbePath::Track(id) => tracks_of(SpotifyLink {
+            kind: LinkKind::Track,
+            id,
+        }),
+        ProbePath::Album(id) => tracks_of(SpotifyLink {
+            kind: LinkKind::Album,
+            id,
+        }),
+        ProbePath::Playlist(id) => tracks_of(SpotifyLink {
+            kind: LinkKind::Playlist,
+            id,
+        }),
+        ProbePath::Artist(id) => tracks_of(SpotifyLink {
+            kind: LinkKind::Artist,
+            id,
+        }),
         ProbePath::Unknown => Err(AurisError::other(format!(
             "chemin spotify probe inconnu: {rel_path}"
         ))),
@@ -183,9 +251,12 @@ fn list_sync(
 /// Spotify probe source: browse shared links + 30 s preview playback (#872).
 pub struct SpotifyProbeSource {
     source: Source,
-    http: HttpSource,
     /// Spotify track ID -> 30 s preview URL, populated by `list` (#872).
     preview_cache: Arc<Mutex<HashMap<String, String>>>,
+    /// Browse rel path -> cover URL, populated by `list` and `cover_url` (#872).
+    cover_cache: Arc<Mutex<HashMap<String, String>>>,
+    fetch: EmbedFetcher,
+    open_url: StreamOpener,
 }
 
 impl SpotifyProbeSource {
@@ -201,8 +272,12 @@ impl SpotifyProbeSource {
         })?;
         Ok(SpotifyProbeSource {
             source,
-            http,
             preview_cache: Arc::new(Mutex::new(HashMap::new())),
+            cover_cache: Arc::new(Mutex::new(HashMap::new())),
+            fetch: Arc::new(spotify_link::fetch),
+            open_url: Arc::new(move |url| {
+                http.open_url(url).map(|f| Box::new(f) as Box<dyn SeekRead>)
+            }),
         })
     }
 }
@@ -216,8 +291,10 @@ impl SourceBackend for SpotifyProbeSource {
     async fn list(&self, rel_path: &str) -> Result<Vec<BrowseEntry>> {
         let src_id = self.source.id.clone();
         let rel = rel_path.to_string();
-        let cache = self.preview_cache.clone();
-        tokio::task::spawn_blocking(move || list_sync(&src_id, &rel, &cache))
+        let previews = self.preview_cache.clone();
+        let covers = self.cover_cache.clone();
+        let fetch = self.fetch.clone();
+        tokio::task::spawn_blocking(move || list_sync(&src_id, &rel, &previews, &covers, &fetch))
             .await
             .map_err(|e| AurisError::other(format!("spotify probe list (join): {e}")))?
     }
@@ -228,36 +305,51 @@ impl SourceBackend for SpotifyProbeSource {
             .strip_prefix("track/")
             .ok_or_else(|| AurisError::InvalidUri(rel_path.to_string()))?
             .to_string();
-        // Preview URL from the cache (populated by `list`), else fetch the
-        // track's embed page (#872).
-        let cached = self.preview_cache.lock().unwrap().get(&track_id).cloned();
-        let preview_url = match cached {
-            Some(url) => url,
-            None => {
-                let link = SpotifyLink {
-                    kind: LinkKind::Track,
-                    id: track_id.clone(),
-                };
-                let entity = tokio::task::spawn_blocking(move || spotify_link::fetch(&link))
-                    .await
-                    .map_err(|e| AurisError::other(format!("spotify probe open (join): {e}")))??;
-                let url = entity
-                    .tracks
-                    .first()
-                    .and_then(|t| t.audio_preview_url.clone())
-                    .ok_or_else(|| {
-                        AurisError::other(
-                            "spotify probe: pas d'extrait (audioPreview) pour ce titre",
-                        )
-                    })?;
-                self.preview_cache
-                    .lock()
-                    .unwrap()
-                    .insert(track_id, url.clone());
-                url
-            }
+        let previews = self.preview_cache.clone();
+        let fetch = self.fetch.clone();
+        let open_url = self.open_url.clone();
+        tokio::task::spawn_blocking(move || open_sync(&track_id, &previews, &fetch, &open_url))
+            .await
+            .map_err(|e| AurisError::other(format!("spotify probe open (join): {e}")))?
+    }
+
+    /// Cover of a browse path (#872): served from the cache populated by
+    /// `list`; on a miss, one embed fetch (jamendo pattern #246) then cached.
+    /// Called by the blocking cover route (/api/browse/cover), never from
+    /// the real-time audio path.
+    fn cover_url(&self, rel_path: &str) -> Option<String> {
+        let rel = rel_path.trim_matches('/');
+        if let Some(url) = self.cover_cache.lock().unwrap().get(rel) {
+            return Some(url.clone());
+        }
+        let link = match parse_rel(rel) {
+            ProbePath::Track(id) => SpotifyLink {
+                kind: LinkKind::Track,
+                id,
+            },
+            ProbePath::Album(id) => SpotifyLink {
+                kind: LinkKind::Album,
+                id,
+            },
+            ProbePath::Playlist(id) => SpotifyLink {
+                kind: LinkKind::Playlist,
+                id,
+            },
+            ProbePath::Artist(id) => SpotifyLink {
+                kind: LinkKind::Artist,
+                id,
+            },
+            ProbePath::Root | ProbePath::Unknown => return None,
         };
-        Ok(Box::new(self.http.open_url(&preview_url)?))
+        fetch_entity(
+            &link,
+            rel,
+            &self.preview_cache,
+            &self.cover_cache,
+            &self.fetch,
+        )
+        .ok()
+        .and_then(|e| e.cover_url)
     }
 
     fn browse_keeps_non_audio(&self) -> bool {
@@ -267,125 +359,5 @@ impl SourceBackend for SpotifyProbeSource {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    const ID: &str = "4cOdK2wGLETKBW3PvgPWqT";
-
-    #[test]
-    fn parse_rel_routes_paths() {
-        assert_eq!(parse_rel(""), ProbePath::Root);
-        assert_eq!(parse_rel("/"), ProbePath::Root);
-        assert_eq!(parse_rel("track/abc"), ProbePath::Track("abc".to_string()));
-        assert_eq!(parse_rel("album/abc"), ProbePath::Album("abc".to_string()));
-        assert_eq!(
-            parse_rel("playlist/abc"),
-            ProbePath::Playlist("abc".to_string())
-        );
-        assert_eq!(
-            parse_rel("artist/abc"),
-            ProbePath::Artist("abc".to_string())
-        );
-        assert_eq!(parse_rel("unknown/abc"), ProbePath::Unknown);
-        // "track/" trims to "track" — no id, so unknown
-        assert_eq!(parse_rel("track/"), ProbePath::Unknown);
-    }
-
-    #[test]
-    fn track_entry_builds_playable_entry_872() {
-        let t = SpotifyTrack {
-            title: "Never Gonna Give You Up".into(),
-            artists: vec!["Rick Astley".into()],
-            album: Some("Whenever You Need Somebody".into()),
-            duration_ms: 213_560,
-            uri: format!("spotify:track:{ID}"),
-            year: Some(1987),
-            audio_preview_url: Some("https://p.scdn.co/mp3-preview/abc".into()),
-        };
-        let e = track_entry("sp", &t).unwrap();
-        assert!(e.is_audio);
-        assert!(!e.is_dir);
-        assert_eq!(e.name, "Rick Astley — Never Gonna Give You Up");
-        assert_eq!(e.uri, format!("src://sp/track/{ID}"));
-        assert_eq!(e.format, Some(AudioFormat::CodecOnly { codec: Codec::Mp3 }));
-        let m = e.meta.expect("meta filled (#833)");
-        assert_eq!(m.title, "Never Gonna Give You Up");
-        assert_eq!(m.artist, "Rick Astley");
-        assert_eq!(m.album, "Whenever You Need Somebody");
-        assert_eq!(m.duration_secs, Some(213.56));
-        assert_eq!(m.year, Some(1987));
-        assert_eq!(
-            m.external_url.as_deref(),
-            Some(format!("https://open.spotify.com/track/{ID}").as_str())
-        );
-    }
-
-    #[test]
-    fn track_entry_sans_uri_rejetee() {
-        let t = SpotifyTrack {
-            title: "x".into(),
-            artists: vec![],
-            album: None,
-            duration_ms: 0,
-            uri: String::new(),
-            year: None,
-            audio_preview_url: None,
-        };
-        assert!(track_entry("sp", &t).is_none());
-    }
-
-    #[test]
-    fn track_entry_multi_artistes_joints() {
-        let t = SpotifyTrack {
-            title: "VOGUE".into(),
-            artists: vec!["Don Toliver".into(), "Tame Impala".into()],
-            album: None,
-            duration_ms: 187_906,
-            uri: format!("spotify:track:{ID}"),
-            year: None,
-            audio_preview_url: None,
-        };
-        let e = track_entry("sp", &t).unwrap();
-        assert_eq!(e.name, "Don Toliver, Tame Impala — VOGUE");
-        let m = e.meta.unwrap();
-        assert_eq!(m.artist, "Don Toliver, Tame Impala");
-        assert_eq!(m.album, "");
-    }
-
-    #[test]
-    fn source_kind_serde() {
-        let src: Source = serde_json::from_str(
-            r#"{"id":"sp","name":"Spotify (30 s)","enabled":true,"kind":"spotifyprobe"}"#,
-        )
-        .unwrap();
-        assert!(matches!(src.kind, SourceKind::SpotifyProbe));
-        let s = serde_json::to_string(&src).unwrap();
-        assert!(s.contains(r#""kind":"spotifyprobe""#), "{s}");
-    }
-
-    #[test]
-    fn racine_ou_chemin_inconnu() {
-        let cache = Mutex::new(HashMap::new());
-        // Root returns the help entry without network
-        let entries = list_sync("sp", "", &cache).unwrap();
-        assert_eq!(entries.len(), 1);
-        assert!(!entries[0].is_audio);
-        assert!(!entries[0].is_dir);
-        // Unknown path is an error
-        assert!(list_sync("sp", "nimportequoi", &cache).is_err());
-    }
-
-    #[test]
-    fn spotify_id_from_uri_extrait_id() {
-        assert_eq!(
-            spotify_id_from_uri(&format!("spotify:track:{ID}")),
-            Some(ID.to_string())
-        );
-        assert_eq!(
-            spotify_id_from_uri(&format!("https://open.spotify.com/track/{ID}")),
-            Some(ID.to_string())
-        );
-        assert_eq!(spotify_id_from_uri("not-a-spotify-uri"), None);
-        assert_eq!(spotify_id_from_uri(""), None);
-    }
-}
+#[path = "spotify_probe_tests.rs"]
+mod tests;

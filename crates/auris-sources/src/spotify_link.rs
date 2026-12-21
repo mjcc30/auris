@@ -27,7 +27,7 @@ impl LinkKind {
         }
     }
 
-    fn path(self) -> &'static str {
+    pub(crate) fn path(self) -> &'static str {
         match self {
             Self::Track => "track",
             Self::Album => "album",
