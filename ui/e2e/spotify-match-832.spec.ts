@@ -41,7 +41,7 @@ test.describe("menu « Choisir une autre vidéo » (#832)", () => {
     await expect(menu.locator(".ctx-item", { hasText: "YouTube" })).toHaveCount(2);
     await expect(menu).toContainText("Never Gonna Give You Up (Official Video)");
     await expect(menu).toContainText("3:33");
-    await expect(menu).toContainText("+17 s");
+    await expect(menu).toContainText("+17s");
     // pas d'option « Oublier » tant qu'aucun choix n'est mémorisé
     await expect(menu.locator(".ctx-item", { hasText: "Oublier ce choix" })).toHaveCount(0);
 
