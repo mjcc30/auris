@@ -91,9 +91,10 @@ test.describe("Réglages : Accès distant — installation Tailscale (#874)", ()
     const g = await openRemoteAccess(page, "not_installed");
     await expect(g.locator(".ra-managed")).toContainText("Non trouvé (cherché : tailscale)");
     await expect(g.getByRole("button", { name: "Installer Tailscale", exact: true })).toBeEnabled();
-    // no binary anywhere: the up/serve actions stay disabled
-    await expect(g.getByRole("button", { name: "Connecter au tailnet" })).toBeDisabled();
-    await expect(g.getByRole("button", { name: "Publier en HTTPS" })).toBeDisabled();
+    // no binary anywhere: the single configure action stays disabled (#880)
+    await expect(g.getByRole("button", { name: "Configurer Tailscale" })).toBeDisabled();
+    await expect(g.getByRole("button", { name: "Connecter au tailnet" })).toHaveCount(0);
+    await expect(g.getByRole("button", { name: "Publier en HTTPS" })).toHaveCount(0);
   });
 
   test("installer Tailscale demande consentement puis affiche la version", async ({ page }) => {
@@ -113,18 +114,19 @@ test.describe("Réglages : Accès distant — installation Tailscale (#874)", ()
     await expect(g.locator(".ra-managed")).toContainText("Non trouvé");
   });
 
-  test("« Connecter au tailnet » affiche l'URL de login headless", async ({ page }) => {
+  test("« Configurer Tailscale » affiche l'URL de login headless (#880)", async ({ page }) => {
     const g = await openRemoteAccess(page, "stopped");
-    await g.getByRole("button", { name: "Connecter au tailnet" }).click();
+    await g.getByRole("button", { name: "Configurer Tailscale" }).click();
     const link = g.locator(".ra-login a");
     await expect(link).toHaveAttribute("href", "https://login.tailscale.com/a/mock874");
     await expect(link).toHaveAttribute("target", "_blank");
   });
 
-  test("« Publier en HTTPS » publie Auris et rafraîchit l'état", async ({ page }) => {
+  test("« Configurer Tailscale » enchaîne up puis serve et publie Auris (#880)", async ({ page }) => {
     const g = await openRemoteAccess(page, "not_published");
-    await g.getByRole("button", { name: "Publier en HTTPS" }).click();
+    await g.getByRole("button", { name: "Configurer Tailscale" }).click();
     await expect(g.getByRole("status")).toHaveText("Prêt");
     await expect(g.locator("a.ra-url")).toHaveAttribute("href", "https://auris-mock.tailnet-mock.ts.net");
+    await expect(g.getByRole("button", { name: "Tailscale configuré" })).toBeDisabled();
   });
 });

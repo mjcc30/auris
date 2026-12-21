@@ -109,6 +109,12 @@ export function managedStatusLine(s: TailscaleStatus): string {
   });
 }
 
+/** State shown by the badge (#880): the read-only probe only looks at PATH, so
+ *  a binary managed by Auris must not leave the badge on "not installed". */
+export function displayState(state: RemoteState, managed: TailscaleStatus | null): RemoteState {
+  return state === "not_installed" && managed?.installed === true ? "stopped" : state;
+}
+
 /** The up/serve actions need a Tailscale binary somewhere: the managed one
  *  or any binary the read-only probe found (#874). */
 export function canRunActions(managed: TailscaleStatus | null, data: RemoteAccess | null): boolean {
