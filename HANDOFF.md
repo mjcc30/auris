@@ -1,5 +1,13 @@
 # HANDOFF.md — recovery after session loss
 
+## 2026-12-21 (v79) — #615 poisoned locks outside auris-web (Claude Code, Timon job)
+
+- **Helper**: `auris-core/src/sync.rs` (`MutexExt::lock_or_recover`, `RwLockExt::read_or_recover` / `write_or_recover`): returns the data of a poisoned lock, clears the poison and logs one warning per incident with the caller's location. #614 (auris-web, 179 sites left) should use it.
+- **Do not use it** in the audio callback (`try_read`/`try_write` stay there) nor in a `tracing` writer: it logs with the guard held, so `DualWriter` (`auris/src/main.rs`) recovers inline.
+- **Condvar waits** return a poisoned guard too: `unwrap_or_else(PoisonError::into_inner)` in `live.rs` and `stream_cache/reader.rs`.
+- **Local verification**: `auris serve` exits when another Auris already answers on the port, and curl then talks to that one. Parallel tasks all default to 8799: pick another port and check the listening PID.
+- **cargo-mutants on D:**: `fs::tests::replaces_without_touching_the_old_file_597` fails when the temp dir is on D: ("Fonction incorrecte", OS error 1); it passes with the default temp dir.
+
 ## 2026-12-21 (v78) — #889 yt-dlp sur ARM 32 bits, #666 Deezer en entier par matching (Claude Code)
 
 - **#852** : PR #887 + #888 mergées par mjcc30, issue fermée (`status/done`).
