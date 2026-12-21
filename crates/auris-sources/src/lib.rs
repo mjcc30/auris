@@ -18,6 +18,7 @@ pub mod smb;
 pub mod spotify;
 pub mod spotify_link;
 pub mod spotify_match;
+pub mod spotify_probe;
 pub(crate) mod stream_cache;
 pub mod tailscale;
 pub mod tidal;

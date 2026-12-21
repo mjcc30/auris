@@ -21,11 +21,11 @@ function cand(chosen: boolean): MatchCandidate {
 
 describe("formatDurationGap (#832)", () => {
   it("affiche l'écart arrondi avec son signe", () => {
-    expect(formatDurationGap(17)).toBe("+17 s");
-    expect(formatDurationGap(16.6)).toBe("+17 s");
-    expect(formatDurationGap(-3)).toBe("-3 s");
-    expect(formatDurationGap(0)).toBe("±0 s");
-    expect(formatDurationGap(-0.4)).toBe("±0 s");
+    expect(formatDurationGap(17)).toBe("+17s");
+    expect(formatDurationGap(16.6)).toBe("+17s");
+    expect(formatDurationGap(-3)).toBe("-3s");
+    expect(formatDurationGap(0)).toBe("±0s");
+    expect(formatDurationGap(-0.4)).toBe("±0s");
   });
   it("renvoie une chaîne vide quand l'écart est inconnu", () => {
     expect(formatDurationGap(null)).toBe("");

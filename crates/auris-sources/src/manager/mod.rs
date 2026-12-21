@@ -147,6 +147,9 @@ impl SourcesManager {
             )?)),
             SourceKind::Archive => Ok(Arc::new(crate::archive::ArchiveSource::new(src.clone())?)), // #84
             SourceKind::Deezer => Ok(Arc::new(crate::deezer::DeezerSource::new(src.clone())?)), // #85
+            SourceKind::SpotifyProbe => Ok(Arc::new(
+                crate::spotify_probe::SpotifyProbeSource::new(src.clone())?,
+            )), // #872
             SourceKind::Jamendo { .. } => {
                 Ok(Arc::new(crate::jamendo::JamendoSource::new(src.clone())?))
             } // #86
@@ -401,6 +404,7 @@ impl SourcesManager {
                     Some(
                         SourceKind::Archive
                             | SourceKind::Deezer
+                            | SourceKind::SpotifyProbe
                             | SourceKind::Jamendo { .. }
                             | SourceKind::Qobuz { .. }
                             | SourceKind::Tidal { .. }

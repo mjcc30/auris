@@ -188,6 +188,7 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
       case "qobuz": return `${String(r.user ?? "")} · ${String(r.quality ?? "hires")}`;
       case "tidal": return String(r.quality ?? "lossless");
       case "linein": return r.device ? String(r.device) : "entrée par défaut";
+      case "spotifyprobe": return "extraits 30 s · sans compte";
       case "spotify": {
         // #737 — résumé de la carte Spotify : enceinte + débit + état librespot
         const parts: string[] = [];

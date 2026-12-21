@@ -27,7 +27,7 @@ impl LinkKind {
         }
     }
 
-    fn path(self) -> &'static str {
+    pub(crate) fn path(self) -> &'static str {
         match self {
             Self::Track => "track",
             Self::Album => "album",
@@ -53,6 +53,8 @@ pub struct SpotifyTrack {
     pub uri: String,
     /// Release year from the embed's `releaseDate` (#833), when present.
     pub year: Option<u32>,
+    /// 30 s MP3 preview URL (`audioPreview.url`, p.scdn.co) — #872.
+    pub audio_preview_url: Option<String>,
     /// Cover art read from the embed's `visualIdentity.image` (#870): the
     /// track's own for a track link, the album's inherited by its tracks.
     /// Absent for playlist/artist links — their entity image is not a track
@@ -67,6 +69,9 @@ pub struct SpotifyEntity {
     pub kind: LinkKind,
     pub name: String,
     pub tracks: Vec<SpotifyTrack>,
+    /// Entity-level cover art URL (largest `visualIdentity.image` or
+    /// `coverArt.sources` entry) — #872. Not per-track in lists.
+    pub cover_url: Option<String>,
 }
 
 fn is_spotify_id(id: &str) -> bool {
@@ -123,6 +128,37 @@ fn release_year(v: Option<&Value>) -> Option<u32> {
     s.get(..4)?.parse().ok()
 }
 
+/// 30 s MP3 preview URL from an `audioPreview` object (#872):
+/// `{ "url": "https://p.scdn.co/mp3-preview/…", "format": "MP3_96" }`.
+fn audio_preview_url(v: Option<&Value>) -> Option<String> {
+    v?.get("url")
+        .and_then(Value::as_str)
+        .filter(|u| !u.is_empty())
+        .map(str::to_string)
+}
+
+/// Largest cover art URL from `visualIdentity.image` (array of
+/// `{url, width, height}`) or `coverArt.sources` (#872).
+fn cover_url(entity: &Value) -> Option<String> {
+    let pick_largest = |key: &str| -> Option<String> {
+        entity
+            .get(key)
+            .and_then(|v| v.get("image").or_else(|| v.get("sources")))
+            .and_then(Value::as_array)
+            .and_then(|arr| {
+                arr.iter()
+                    .filter_map(|img| {
+                        let url = img.get("url")?.as_str()?;
+                        let w = img.get("width").and_then(Value::as_u64).unwrap_or(0);
+                        Some((w, url))
+                    })
+                    .max_by_key(|(w, _)| *w)
+                    .map(|(_, url)| url.to_string())
+            })
+    };
+    pick_largest("visualIdentity").or_else(|| pick_largest("coverArt"))
+}
+
 /// Cover art of an embed entity (#870): `visualIdentity.image` lists several
 /// sizes (64/300/640 px measured on the live page 2026-12-20) — the largest
 /// source wins. Only track and album entities call this: a playlist's or
@@ -177,6 +213,7 @@ pub fn parse_embed(html: &str) -> Result<SpotifyEntity> {
             duration_ms: entity.get("duration").and_then(Value::as_u64).unwrap_or(0),
             uri: text(entity, "uri"),
             year: release_year(entity.get("releaseDate")),
+            audio_preview_url: audio_preview_url(entity.get("audioPreview")),
             cover_url: cover_image(entity),
         }]
     } else {
@@ -220,11 +257,17 @@ pub fn parse_embed(html: &str) -> Result<SpotifyEntity> {
                 duration_ms: t.get("duration").and_then(Value::as_u64).unwrap_or(0),
                 uri: text(t, "uri"),
                 year: release_year(t.get("releaseDate")).or(inherited_year),
+                audio_preview_url: audio_preview_url(t.get("audioPreview")),
                 cover_url: inherited_cover.clone(),
             })
             .collect()
     };
-    Ok(SpotifyEntity { kind, name, tracks })
+    Ok(SpotifyEntity {
+        kind,
+        name,
+        tracks,
+        cover_url: cover_image(entity).or_else(|| cover_url(entity)),
+    })
 }
 
 fn embed_url(link: &SpotifyLink) -> String {
@@ -328,6 +371,7 @@ mod tests {
             "type": "track", "name": "Never Gonna Give You Up", "uri": "spotify:track:t1",
             "artists": [{"name": "Rick Astley"}, {"name": "Guest"}], "duration": 213560,
             "releaseDate": {"isoString": "1987-11-09T00:00:00Z"},
+            "audioPreview": {"url": "https://p.scdn.co/mp3-preview/abc123", "format": "MP3_96"},
             "visualIdentity": {"image": [
                 {"url": "https://img/64", "maxWidth": 64, "maxHeight": 64},
                 {"url": "https://img/640", "maxWidth": 640, "maxHeight": 640},
@@ -348,9 +392,12 @@ mod tests {
                 duration_ms: 213560,
                 uri: "spotify:track:t1".into(),
                 year: Some(1987),
+                audio_preview_url: Some("https://p.scdn.co/mp3-preview/abc123".into()),
                 cover_url: Some("https://img/640".into()),
             }]
         );
+        // the largest cover image is picked (#872)
+        assert_eq!(e.cover_url.as_deref(), Some("https://img/640"));
     }
 
     #[test]
@@ -416,9 +463,14 @@ mod tests {
         let html = page(serde_json::json!({
             "type": "album", "name": "Whenever You Need Somebody",
             "releaseDate": {"isoString": "1987-11-09T00:00:00Z"},
+            "coverArt": {"sources": [
+                {"url": "https://i.scdn.co/image/ab67616d0000b273aa", "width": 300, "height": 300},
+                {"url": "https://i.scdn.co/image/ab67616d0000b273bb", "width": 640, "height": 640}
+            ]},
             "trackList": [
                 {"uri": "spotify:track:a1", "title": "Never Gonna Give You Up",
-                 "subtitle": "Rick Astley", "duration": 213573, "entityType": "track"}
+                 "subtitle": "Rick Astley", "duration": 213573, "entityType": "track",
+                 "audioPreview": {"url": "https://p.scdn.co/mp3-preview/album1", "format": "MP3_96"}}
             ]
         }));
         let e = parse_embed(&html).unwrap();
@@ -429,12 +481,23 @@ mod tests {
         );
         // the album's release date applies to its tracks (#833)
         assert_eq!(e.tracks[0].year, Some(1987));
+        // each track carries its own audioPreview (#872)
+        assert_eq!(
+            e.tracks[0].audio_preview_url.as_deref(),
+            Some("https://p.scdn.co/mp3-preview/album1")
+        );
+        // coverArt.sources is used when visualIdentity is absent (#872)
+        assert_eq!(
+            e.cover_url.as_deref(),
+            Some("https://i.scdn.co/image/ab67616d0000b273bb")
+        );
 
         // playlists join the artists with ",<no-break space>" and may hold episodes
         let html = page(serde_json::json!({
             "type": "playlist", "name": "Top", "trackList": [
                 {"uri": "spotify:track:p1", "title": "VOGUE", "subtitle": "Don Toliver,\u{a0}Tame Impala",
-                 "duration": 187906, "entityType": "track"},
+                 "duration": 187906, "entityType": "track",
+                 "audioPreview": {"url": "https://p.scdn.co/mp3-preview/pl1", "format": "MP3_96"}},
                 {"uri": "spotify:episode:e1", "title": "Talk", "subtitle": "Host",
                  "duration": 1000, "entityType": "episode"}
             ]
@@ -445,6 +508,12 @@ mod tests {
         assert_eq!(e.tracks[0].album, None);
         // a playlist has no release date to inherit
         assert_eq!(e.tracks[0].year, None);
+        assert_eq!(
+            e.tracks[0].audio_preview_url.as_deref(),
+            Some("https://p.scdn.co/mp3-preview/pl1")
+        );
+        // no cover art in this minimal playlist page
+        assert_eq!(e.cover_url, None);
     }
 
     #[test]

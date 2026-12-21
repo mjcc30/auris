@@ -64,6 +64,20 @@ describe("SourceModal (#737 Spotify tab)", () => {
     expect(fields.bitrate).toBe(320);
     expect(fields.alsa_device).toBe("default");
   });
+
+  it("makeSource builds the spotifyprobe payload (#872)", () => {
+    const s = makeSource("spp", "Spotify (30 s)", "spotifyprobe", {});
+    expect(s.kind).toBe("spotifyprobe");
+    expect(s.enabled).toBe(true);
+  });
+
+  it("shows the spotifyprobe description on its tab (#872)", () => {
+    const probe = { id: "spp", name: "Spotify (30 s)", enabled: true, kind: "spotifyprobe" } as unknown as Source;
+    const html = renderToStaticMarkup(
+      <SourceModal source={probe} sources={[probe]} onClose={noop} refresh={refresh} say={noop} onProbe={noop} />,
+    );
+    expect(html).toContain("pages publiques open.spotify.com");
+  });
 });
 
 describe("formatTestResult (#538)", () => {

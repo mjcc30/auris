@@ -147,6 +147,12 @@ pub enum SourceKind {
     Archive,
     /// Deezer — 30 s previews via the public API (no key or account) — #85.
     Deezer,
+    /// Spotify public pages probe — 30 s previews via embed pages
+    /// (open.spotify.com/embed/...), no account — #872. Browse a shared
+    /// track/album/playlist/artist link; playback is the 30 s MP3
+    /// `audioPreview`. No search, no full playback (caps: 50 playlist
+    /// tracks, 10 artist top tracks).
+    SpotifyProbe,
     /// Jamendo — Creative Commons music, v3.0 API with a personal `client_id`
     /// (free registration on developer.jamendo.com). Without a `client_id`,
     /// the source stays disabled with a clear message — #86.
@@ -935,6 +941,7 @@ mod tests {
         assert!(!kind_of(serde_json::json!({"kind": "tidal"})).is_scannable());
         assert!(!kind_of(serde_json::json!({"kind": "archive"})).is_scannable());
         assert!(!kind_of(serde_json::json!({"kind": "deezer"})).is_scannable());
+        assert!(!kind_of(serde_json::json!({"kind": "spotifyprobe"})).is_scannable());
         assert!(!kind_of(serde_json::json!({"kind": "jamendo"})).is_scannable());
         assert!(!kind_of(serde_json::json!({"kind": "youtube"})).is_scannable());
     }

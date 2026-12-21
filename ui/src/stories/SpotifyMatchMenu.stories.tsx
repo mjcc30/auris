@@ -41,7 +41,7 @@ export const Copies: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await waitFor(() => expect(canvas.getByText(/Official Video/)).toBeInTheDocument());
-    await expect(canvas.getByText(/\+17 s/)).toBeInTheDocument();
+    await expect(canvas.getByText(/\+17s/)).toBeInTheDocument();
     // pas d'option « Oublier » tant qu'aucun choix n'est mémorisé
     expect(canvas.queryByText(/Oublier ce choix/)).not.toBeInTheDocument();
   },

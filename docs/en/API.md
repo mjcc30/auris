@@ -90,6 +90,19 @@ depth or channel count is invented (#780).
 | PUT | `/api/spotify/match` | `{uri, chosen}` → `{uri, chosen}`: plays `chosen` (a `src://…` URI of a configured source, or an `http(s)://` URL) for the Spotify track `uri` from now on (#832). Kept on this machine only (library tree `match_overrides`); playback then neither reads open.spotify.com nor searches. 400 if `uri` is not a track, `chosen` is a `spotify:` URI or its source does not exist |
 | DELETE | `/api/spotify/match?uri=spotify:track:<id>` | forgets the chosen copy → `{removed}` (`false` when there was none); the next play searches again (#832) |
 
+### Duration-gap labels on Spotify match candidates (#871)
+
+In the "Choisir une autre vidéo" (choose another video) menu of a Spotify track, each candidate copy is one line `source · title · duration · gap` (fields joined with ` · `, empty ones omitted). The gap label is formatted by `formatDurationGap` (`ui/src/spotifyMatch.ts`) from the candidate's `duration_gap_secs`:
+
+| `duration_gap_secs` | Label |
+|---|---|
+| rounds to zero (`0`, `0.4`, `-0.4`) | `±0s` |
+| positive (`17`, `16.6`) | `+17s` |
+| negative (`-3`) | `-3s` |
+| `null`, `undefined`, `NaN`, infinite | none — the label is omitted |
+
+Conventions: the value is rounded with `Math.round` (nearest integer, halves toward +∞, so `16.6` → `+17s` and `-0.4` → `±0s`); the label is the sign (`+`, `-`, or `±` when the rounded value is zero) immediately followed by the rounded absolute value and `s`, with no space — `±0s`, `+17s`, `-3s`. Note: the server currently sends `duration_gap_secs` as the absolute value of the gap, so the labels seen in practice are `±0s` and `+Ns`; `-Ns` is the form the display format defines for negative values.
+
 ## Import / export & playlists
 
 | Method | Route | Description |
