@@ -963,6 +963,8 @@ async function handleApi(req, res, url) {
   }
   // #874 : « tailscale up » headless — le mock renvoie l'URL de login
   if (req.method === "POST" && path === "/api/remote-access/tailscale/up") {
+    // #880 : une machine déjà authentifiée (not_published / ready) répond ok, sans URL
+    if (remoteState === "not_published" || remoteState === "ready") return send(200, { ok: true, output: "" });
     return send(200, { ok: false, output: `To authenticate, visit:\n\n\t${TAILSCALE_LOGIN_URL}\n`, login_url: TAILSCALE_LOGIN_URL });
   }
   // #874 : « tailscale serve » — le mock publie Auris (état ready)

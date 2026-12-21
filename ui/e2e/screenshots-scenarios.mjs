@@ -541,6 +541,46 @@ export const buildScenarios = ({ BASE, OUT, post, openHome }) => ({
     await page.waitForTimeout(400);
     await page.screenshot({ path: join(OUT, "issue-874-login.png") });
   },
+  // #880 — Réglages → Accès distant : un seul bouton « Configurer Tailscale »
+  // (up puis serve). Avant (base) : deux boutons « Connecter au tailnet » /
+  // « Publier en HTTPS » → issue-880-before.png. Après : bouton unique,
+  // issue-880-after.png (binaire installé), issue-880-login.png (URL de login
+  // headless affichée après le clic), issue-880-ready.png (machine déjà
+  // authentifiée : up puis serve enchaînés, état Prêt).
+  880: async (page) => {
+    const open = async (state) => {
+      await post("/api/__test/reset");
+      await post("/api/__test/remote-access", { state });
+      await page.goto(BASE + "/", { waitUntil: "networkidle" });
+      await page.locator(".nav-item", { hasText: "Réglages" }).click();
+      const group = page.locator(".set-group", { hasText: "Accès distant" });
+      await group.locator(".set-group-head").click();
+      await group.locator(".ra-managed").waitFor({ timeout: 5000 }).catch(() => {});
+      return group;
+    };
+    const shot = async (group, name) => {
+      await group.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: join(OUT, name) });
+    };
+    // managed binary installed through the panel, machine not yet on the tailnet
+    let group = await open("not_installed");
+    const install = group.getByRole("button", { name: "Installer Tailscale", exact: true });
+    if ((await install.count()) === 0) return;
+    page.once("dialog", (d) => d.accept());
+    await install.click();
+    await group.locator(".ra-managed", { hasText: "Installé" }).waitFor({ timeout: 5000 }).catch(() => {});
+    const legacy = group.getByRole("button", { name: "Connecter au tailnet" });
+    if ((await legacy.count()) > 0) { await shot(group, "issue-880-before.png"); return; }
+    await shot(group, "issue-880-after.png");
+    await group.getByRole("button", { name: "Configurer Tailscale" }).click();
+    await group.locator(".ra-login a").waitFor({ timeout: 5000 }).catch(() => {});
+    await shot(group, "issue-880-login.png");
+    group = await open("not_published");
+    await group.getByRole("button", { name: "Configurer Tailscale" }).click();
+    await group.getByRole("status", { hasText: "Prêt" }).waitFor({ timeout: 5000 }).catch(() => {});
+    await shot(group, "issue-880-ready.png");
+  },
   // #870 — fixes UI du matching Spotify (retour de test mjcc30) : icône video
   // redimensionnée, pochette Spotify propagée jusqu'à l'affichage, lien de la
   // copie jouée et icône de marque dans le panneau Infos, bouton d'ouverture

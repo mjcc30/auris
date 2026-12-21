@@ -6,6 +6,7 @@ import {
   canRunActions,
   managedStatusLine,
   safeHttpsUrl,
+  displayState,
   stateLabel,
   statePill,
   stepLabel,
@@ -30,10 +31,14 @@ async function copyText(text: string): Promise<boolean> {
   try { return document.execCommand("copy"); } catch { return false; } finally { document.body.removeChild(ta); }
 }
 
+/** Headless-login status poll (#880): every 3 s, at most 100 ticks (~5 min). */
+const LOGIN_POLL_MS = 3000;
+const LOGIN_POLL_MAX_TICKS = 100;
+
 /** Presentation only: state pill, managed binary block (#874), numbered steps
  *  with Copy, security block. The actions run on the server, triggered here. */
 export function RemoteAccessPanel({ data, error, busy, behindTlsProxy, onRefresh, onCopy, onToggleProxy, onOpenToken,
-  managed, canAct, actionBusy, loginUrl, actionOutput, onInstall, onUp, onServe }: {
+  managed, canAct, actionBusy, loginUrl, actionOutput, onInstall, onConfigure }: {
   data: RemoteAccess | null;
   error: string | null;
   busy: boolean;
@@ -47,25 +52,27 @@ export function RemoteAccessPanel({ data, error, busy, behindTlsProxy, onRefresh
   /** A Tailscale binary answers somewhere: the up/serve actions can run. */
   canAct: boolean;
   /** Action running right now ("" when idle). */
-  actionBusy: "" | "install" | "up" | "serve";
+  actionBusy: "" | "install" | "configure";
   /** Headless login URL returned by the `up` action. */
   loginUrl: string | null;
   /** Output of the last failed `up`/`serve` action. */
   actionOutput: string | null;
   onInstall: () => void;
-  onUp: () => void;
-  onServe: () => void;
+  /** Single flow: `tailscale up` then `tailscale serve` (#880). */
+  onConfigure: () => void;
 }) {
   const link = safeHttpsUrl(data?.url);
   const login = safeHttpsUrl(loginUrl);
   const acting = actionBusy !== "";
+  const shown = data ? displayState(data.state, managed) : null;
+  const configured = data?.state === "ready";
   return (
     <div className="remote-access">
       <p className="set-desc">
         {t("Ouvrir Auris depuis l'extérieur par Tailscale : HTTPS, réseau privé, rien n'est exposé sur Internet. Auris lit l'état de Tailscale et peut installer le binaire, connecter cette machine et publier Auris ; les commandes ci-dessous restent utilisables à la main.")}
       </p>
       <div className="ra-head">
-        {data && <span className={`pill ${statePill(data.state)}`} role="status">{stateLabel(data.state)}</span>}
+        {data && shown && <span className={`pill ${statePill(shown)}`} role="status">{stateLabel(shown)}</span>}
         {link && <a className="ra-url" href={link} target="_blank" rel="noopener noreferrer">{link}</a>}
         <button type="button" className="btn ghost sm ra-refresh" disabled={busy} onClick={onRefresh}>
           <Icon name="refresh" size={16} className={busy ? "spin" : ""} /> {t("Actualiser")}
@@ -86,17 +93,14 @@ export function RemoteAccessPanel({ data, error, busy, behindTlsProxy, onRefresh
       )}
       {managed && (
         <div className="ra-actions">
-          <button type="button" className="btn sm" disabled={acting || !canAct} onClick={onUp}>
-            {actionBusy === "up" ? "…" : t("Connecter au tailnet")}
-          </button>
-          <button type="button" className="btn sm" disabled={acting || !canAct} onClick={onServe}>
-            {actionBusy === "serve" ? "…" : t("Publier en HTTPS")}
+          <button type="button" className="btn primary" disabled={acting || !canAct || configured} onClick={onConfigure}>
+            {acting && actionBusy !== "install" ? "…" : configured ? t("Tailscale configuré") : t("Configurer Tailscale")}
           </button>
         </div>
       )}
       {login && (
         <div className="ra-login" role="note">
-          <p>{t("Ouvrez cette URL pour connecter cette machine, puis revenez ici et cliquez sur Actualiser :")}</p>
+          <p>{t("Ouvrez cette URL pour connecter cette machine : la publication HTTPS suivra automatiquement une fois la connexion faite.")}</p>
           <a className="ra-url" href={login} target="_blank" rel="noopener noreferrer">{login}</a>
         </div>
       )}
@@ -154,7 +158,7 @@ export function RemoteAccessCard({ settings, updateSettings, say, onOpenToken }:
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [managed, setManaged] = useState<TailscaleStatus | null>(null);
-  const [actionBusy, setActionBusy] = useState<"" | "install" | "up" | "serve">("");
+  const [actionBusy, setActionBusy] = useState<"" | "install" | "configure">("");
   const [loginUrl, setLoginUrl] = useState<string | null>(null);
   const [actionOutput, setActionOutput] = useState<string | null>(null);
   const load = useCallback(async () => {
@@ -185,33 +189,57 @@ export function RemoteAccessCard({ settings, updateSettings, say, onOpenToken }:
     finally { setActionBusy(""); }
   };
 
-  /** Runs `tailscale up`; on a headless server the login URL comes back and is shown (#874). */
-  const up = async () => {
-    setActionBusy("up");
+  /** `tailscale serve` step of the flow; true when Auris ends up published (#880). */
+  const publish = async (): Promise<boolean> => {
+    const r = await api.remoteAccessTailscaleServe();
+    if (r.ok) { say(t("Auris publié en HTTPS")); return true; }
+    setActionOutput(r.error ?? r.output ?? t("Échec de la publication HTTPS"));
+    return false;
+  };
+
+  /** One-click flow (#880): `tailscale up`, then `tailscale serve`.
+   *  Chosen chaining: serve runs right after an `up` that succeeds (already
+   *  authenticated). On a headless machine `up` returns a login URL: it is
+   *  shown, the status is polled, and serve starts as soon as the status
+   *  leaves "stopped". Clicking Configure again retries from the start, and
+   *  `up` / `serve` are idempotent, so an already configured step is a no-op. */
+  const configure = async () => {
+    setActionBusy("configure");
     setLoginUrl(null);
     setActionOutput(null);
     try {
       const r = await api.remoteAccessTailscaleUp();
-      if (r.login_url) setLoginUrl(r.login_url);
-      else if (r.ok) say(t("Machine connectée au tailnet"));
-      else setActionOutput(r.error ?? r.output ?? t("Échec de la connexion au tailnet"));
+      if (r.login_url) { setLoginUrl(r.login_url); await load(); return; }
+      if (!r.ok) { setActionOutput(r.error ?? r.output ?? t("Échec de la connexion au tailnet")); return; }
+      await publish();
       await load();
     } catch (e) { setActionOutput(e instanceof Error ? e.message : String(e)); }
     finally { setActionBusy(""); }
   };
 
-  /** Runs `tailscale serve --bg --https=<port> http://127.0.0.1:<auris>` (#874). */
-  const serve = async () => {
-    setActionBusy("serve");
-    setActionOutput(null);
-    try {
-      const r = await api.remoteAccessTailscaleServe();
-      if (r.ok) say(t("Auris publié en HTTPS"));
-      else setActionOutput(r.error ?? r.output ?? t("Échec de la publication HTTPS"));
-      await load();
-    } catch (e) { setActionOutput(e instanceof Error ? e.message : String(e)); }
-    finally { setActionBusy(""); }
-  };
+  // Waiting for the headless login: poll the status, then run serve once authenticated.
+  const waitingLogin = loginUrl !== null;
+  const state = data?.state;
+  useEffect(() => {
+    if (!waitingLogin) return;
+    if (state === "not_published" || state === "ready") {
+      setLoginUrl(null);
+      if (state === "not_published") {
+        setActionBusy("configure");
+        void publish().catch((e) => setActionOutput(e instanceof Error ? e.message : String(e)))
+          .then(() => load()).finally(() => setActionBusy(""));
+      }
+      return;
+    }
+    // Bounded: after ~5 min the poll stops; the login URL and Actualiser stay available.
+    let ticks = 0;
+    const id = window.setInterval(() => {
+      if (++ticks > LOGIN_POLL_MAX_TICKS) { window.clearInterval(id); return; }
+      void load();
+    }, LOGIN_POLL_MS);
+    return () => window.clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [waitingLogin, state, load]);
 
   const behind = settings.system.behind_tls_proxy === true;
   return (
@@ -225,6 +253,6 @@ export function RemoteAccessCard({ settings, updateSettings, say, onOpenToken }:
       onOpenToken={onOpenToken}
       managed={managed} canAct={canRunActions(managed, data)} actionBusy={actionBusy}
       loginUrl={loginUrl} actionOutput={actionOutput}
-      onInstall={() => { void install(); }} onUp={() => { void up(); }} onServe={() => { void serve(); }} />
+      onInstall={() => { void install(); }} onConfigure={() => { void configure(); }} />
   );
 }

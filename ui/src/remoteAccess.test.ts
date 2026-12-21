@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   canRunActions,
+  displayState,
   managedStatusLine,
   safeHttpsUrl,
   statePill,
@@ -96,5 +97,14 @@ describe("managed Tailscale binary (#874)", () => {
     expect(canRunActions(null, remote("not_installed"))).toBe(false);
     expect(canRunActions({ ...missing }, remote("not_installed"))).toBe(false);
     expect(canRunActions(null, null)).toBe(false);
+  });
+
+  it("badge follows the managed binary when the PATH probe finds none (#880)", () => {
+    const managedOk: TailscaleStatus = { ...missing, installed: true, source: "data" };
+    expect(displayState("not_installed", managedOk)).toBe("stopped");
+    expect(displayState("not_installed", missing)).toBe("not_installed");
+    expect(displayState("not_installed", null)).toBe("not_installed");
+    expect(displayState("ready", managedOk)).toBe("ready");
+    expect(displayState("not_published", null)).toBe("not_published");
   });
 });

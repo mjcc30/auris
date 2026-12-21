@@ -22,7 +22,7 @@ const render = (data: RemoteAccess | null, extra: Partial<Parameters<typeof Remo
     <RemoteAccessPanel data={data} error={null} busy={false} behindTlsProxy={false}
       onRefresh={() => {}} onCopy={() => {}} onToggleProxy={() => {}} onOpenToken={() => {}}
       managed={null} canAct={false} actionBusy="" loginUrl={null} actionOutput={null}
-      onInstall={() => {}} onUp={() => {}} onServe={() => {}} {...extra} />,
+      onInstall={() => {}} onConfigure={() => {}} {...extra} />,
   );
 
 const managedInstalled: TailscaleStatus = {
@@ -128,21 +128,45 @@ describe("RemoteAccessPanel (#850)", () => {
     expect(html).toContain("Installé — v1.106.7 (géré par Auris) : /data/auris/bin/tailscale");
   });
 
-  it("offers the up and serve actions when a binary answers (#874)", () => {
+  it("offers one primary Configure button and no granular buttons (#880)", () => {
     const html = render(base, { managed: managedInstalled, canAct: true });
-    expect(html).toContain("Connecter au tailnet");
-    expect(html).toContain("Publier en HTTPS");
-    // enabled: no disabled attribute on those buttons
+    expect(html).toContain("Configurer Tailscale");
+    expect(html).not.toContain("Connecter au tailnet");
+    expect(html).not.toContain("Publier en HTTPS");
+    expect(html).toContain("btn primary");
     const disabled = html.match(/<button[^>]*disabled[^>]*>/g) ?? [];
     expect(disabled.length).toBe(0);
+    // manual command lines stay as a documentary fallback
+    expect(html).toContain("tailscale up");
   });
 
-  it("disables the up and serve actions without any binary (#874)", () => {
+  it("places Configure after the Install button (#880)", () => {
+    const html = render(base, { managed: managedInstalled, canAct: true });
+    expect(html.indexOf("Installer Tailscale")).toBeLessThan(html.indexOf("Configurer Tailscale"));
+  });
+
+  it("disables Configure without any binary (#880)", () => {
     const html = render(base, { managed: managedMissing, canAct: false });
-    expect(html).toContain("Connecter au tailnet");
-    const buttons = html.match(/<button[^>]*>/g) ?? [];
-    const actionButtons = buttons.filter((b) => b.includes("disabled"));
-    expect(actionButtons.length).toBeGreaterThan(0);
+    const btn = html.split("<button").find((b) => b.includes("Configurer Tailscale"));
+    expect(btn).toContain("disabled");
+  });
+
+  it("disables Configure once Auris is published (#880)", () => {
+    const html = render({ ...base, state: "ready", url: "https://box.tail1234.ts.net" },
+      { managed: managedInstalled, canAct: true });
+    expect(html).toContain("Tailscale configuré");
+    expect(html).not.toContain("Configurer Tailscale");
+  });
+
+  it("badge follows the managed binary when PATH has none (#880)", () => {
+    const html = render(base, { managed: managedInstalled, canAct: true });
+    expect(html).not.toContain("Tailscale non installé");
+    expect(html).toContain("Tailscale arrêté");
+  });
+
+  it("tells that the flow waits for the login and continues by itself (#880)", () => {
+    const html = render(base, { managed: managedInstalled, canAct: true, loginUrl: "https://login.tailscale.com/a/x" });
+    expect(html).toContain("la publication HTTPS suivra automatiquement");
   });
 
   it("shows the headless login URL as an https link after « up » (#874)", () => {
