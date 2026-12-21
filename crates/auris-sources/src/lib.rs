@@ -19,6 +19,7 @@ pub mod spotify;
 pub mod spotify_link;
 pub mod spotify_match;
 pub(crate) mod stream_cache;
+pub mod tailscale;
 pub mod tidal;
 pub mod transfer;
 pub mod upnp;
