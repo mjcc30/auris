@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { api, fmtTime, type MatchCandidate, type Track } from "../api";
+import { api, fmtTime, type MatchCandidate, type Source, type Track } from "../api";
 import { Icon } from "../Icon";
 import { t } from "../i18n";
 import { formatDurationGap, hasChosenCopy } from "../spotifyMatch";
+import { copyIconName, copyPageUrl } from "../sources";
 import { ContextMenu } from "./ContextMenu";
 
 /// #832 : menu « Choisir une autre vidéo » d'un titre Spotify de la file.
@@ -17,6 +18,9 @@ export function SpotifyMatchMenu({ track, x, y, onClose, act }: {
 }) {
   const [candidates, setCandidates] = useState<MatchCandidate[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // #870 : kinds des sources, pour l'icône de marque et la page web de chaque copie
+  const [sources, setSources] = useState<Source[]>([]);
+  useEffect(() => { api.sources().then(setSources).catch(() => {}); }, []);
   useEffect(() => {
     let dead = false;
     api.spotifyCandidates(track.uri)
@@ -38,6 +42,9 @@ export function SpotifyMatchMenu({ track, x, y, onClose, act }: {
           c.duration_secs != null ? fmtTime(c.duration_secs) : "—",
           formatDurationGap(c.duration_gap_secs),
         ].filter(Boolean).join(" · ");
+        // #870 : page web de la copie (YouTube watch, item archive.org…)
+        const kind = sources.find((s) => s.id === c.source_id)?.kind;
+        const pageUrl = copyPageUrl(c.uri, kind);
         return (
           <div key={c.uri} className="ctx-item" style={{ whiteSpace: "nowrap" }} onClick={() => {
             act(() => api.spotifyMatch(track.uri, c.uri), t("Copie « {title} » mémorisée pour ce titre", { title: c.title }));
@@ -45,6 +52,13 @@ export function SpotifyMatchMenu({ track, x, y, onClose, act }: {
           }}>
             <Icon name="video" size={16} /> {meta}
             {c.chosen && <span className="badge" style={{ marginLeft: 6 }}>{t("choisie")}</span>}
+            {pageUrl && (
+              <button type="button" className="icon-btn" style={{ marginLeft: "auto" }}
+                title={t("Ouvrir la copie dans un onglet")} aria-label={t("Ouvrir la copie dans un onglet")}
+                onClick={(ev) => { ev.stopPropagation(); window.open(pageUrl, "_blank", "noopener"); }}>
+                <Icon name={copyIconName(kind)} size={16} />
+              </button>
+            )}
           </div>
         );
       })}

@@ -380,6 +380,7 @@ mod tests {
             mb_track_id: None,
             ai_flag: None,
             external_url: None,
+            cover_url: None,
             added_at: 0,
         }
     }

@@ -264,12 +264,18 @@ function setCurrent(index) {
   state.status = state.current ? "playing" : "stopped";
   // #833 : copie résolue d'un titre Spotify — « chosen » si le test a mémorisé
   // un choix via PUT /api/spotify/match, sinon « search ».
+  // #870 : l'URI jouée est celle du choix mémorisé (comme le vrai backend),
+  // sinon la copie archive.org par défaut du mock ; la source est résolue
+  // dans la liste des sources du test pour porter le bon nom.
+  const chosenCopy = spotifyMatches.get(state.current?.uri ?? "");
+  const copyUri = chosenCopy ?? "src://mock-archive/file/KindOfBlue/01 - So What.mp3";
+  const copySourceId = /^src:\/\/([^/]+)/.exec(copyUri)?.[1] ?? "mock-archive";
   state.resolved = state.current?.uri.startsWith("spotify:")
     ? {
-        uri: "src://mock-archive/file/KindOfBlue/01 - So What.mp3",
-        source_id: "mock-archive",
-        source_name: "Internet Archive",
-        origin: spotifyMatches.has(state.current.uri) ? "chosen" : "search",
+        uri: copyUri,
+        source_id: copySourceId,
+        source_name: mockSources.find((s) => s.id === copySourceId)?.name ?? copySourceId,
+        origin: chosenCopy ? "chosen" : "search",
       }
     : null;
   broadcast();

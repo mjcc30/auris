@@ -193,6 +193,11 @@ pub struct Track {
     /// Page of the track on its streaming service (#714).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub external_url: Option<String>,
+    /// Remote cover art carried by the track itself (#870): read from the
+    /// public open.spotify.com embed page for `spotify:` tracks. Absent for
+    /// library files, whose art is embedded or served by the library.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover_url: Option<String>,
     pub added_at: i64,
 }
 
@@ -254,6 +259,7 @@ impl Track {
             mb_track_id: None,
             ai_flag: None,
             external_url: None,
+            cover_url: None,
             added_at: now,
         }
     }
@@ -465,5 +471,22 @@ mod tests {
         let empty = Track::from_entry(entry(Some(EntryMeta::default())), "q1".into());
         assert_eq!(empty.title, "3. Miles Davis — So What (09:05)");
         assert_eq!(empty.album, "Album inconnu");
+    }
+
+    #[test]
+    fn cover_url_round_trips_and_old_json_still_loads_870() {
+        let mut t = Track::new("spotify:track:x".into(), "spotify".into());
+        t.cover_url = Some("https://img/640".into());
+        let json = serde_json::to_string(&t).unwrap();
+        assert!(json.contains(r#""cover_url":"https://img/640""#), "{json}");
+        let back: Track = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.cover_url.as_deref(), Some("https://img/640"));
+        // a track without a remote cover keeps the payload unchanged, and an
+        // index written before #870 (no cover_url key) still loads
+        let plain = Track::new("src://l/a.flac".into(), "l".into());
+        let old = serde_json::to_string(&plain).unwrap();
+        assert!(!old.contains("cover_url"), "{old}");
+        let back: Track = serde_json::from_str(&old).unwrap();
+        assert_eq!(back.cover_url, None);
     }
 }

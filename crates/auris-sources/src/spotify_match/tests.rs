@@ -91,6 +91,7 @@ fn queue_tracks_take_the_library_copy_or_wait_for_playback() {
                 uri: "spotify:track:4cOdK2wGLETKBW3PvgPWqT".into(),
                 album: Some("Hits".into()),
                 year: Some(1987),
+                cover_url: Some("https://img/640".into()),
                 ..want("Together Forever", &["Rick Astley", "Guest"], 205_500)
             },
             SpotifyTrack {
@@ -138,6 +139,11 @@ fn queue_tracks_take_the_library_copy_or_wait_for_playback() {
     assert_eq!(
         t.external_url.as_deref(),
         Some("https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT")
+    );
+    assert_eq!(
+        t.cover_url.as_deref(),
+        Some("https://img/640"),
+        "the cover read on open.spotify.com is kept (#870)"
     );
     let bare = spotify_track(&want("Bare", &[], 0));
     assert_eq!(
