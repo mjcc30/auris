@@ -123,10 +123,8 @@ fn asset_linux() {
         asset_for_platform("linux", "aarch64"),
         Some("yt-dlp_linux_aarch64")
     );
-    assert_eq!(
-        asset_for_platform("linux", "arm"),
-        Some("yt-dlp_linux_armv7l")
-    );
+    // #889: no bare armv7l binary any more (only a .zip bundle): the zipapp
+    assert_eq!(asset_for_platform("linux", "arm"), Some("yt-dlp"));
 }
 
 #[test]
