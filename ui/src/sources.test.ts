@@ -295,7 +295,7 @@ describe("spotifyprobe (#872 — sonde Spotify extraits 30 s)", () => {
   it("kind streaming, non scannable (pas de fichiers à indexer)", () => {
     expect(STREAMING_KINDS.has("spotifyprobe")).toBe(true);
     expect(isScannableKind("spotifyprobe")).toBe(false);
-    expect(hasRemoteCovers("spotifyprobe")).toBe(false);
+    expect(hasRemoteCovers("spotifyprobe")).toBe(true);
     expect(autoListView("spotifyprobe")).toBe(false);
   });
 

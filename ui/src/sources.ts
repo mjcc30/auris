@@ -218,7 +218,8 @@ export function albumFolderUri(uris: string[]): string | null {
 /// (`cover_url`, #246) — les lignes audio/articles peuvent alors afficher
 /// une vraie image au lieu de l'icône note (les sources fichiers locaux
 /// n'en ont pas : la pochette embarquée par piste serait trop coûteuse).
-export const REMOTE_COVER_KINDS: ReadonlySet<string> = new Set(["qobuz", "jamendo", "archive"]);
+/// #872 : la sonde Spotify sert la pochette de l'entité parsée des pages embed.
+export const REMOTE_COVER_KINDS: ReadonlySet<string> = new Set(["qobuz", "jamendo", "archive", "spotifyprobe"]);
 
 export function hasRemoteCovers(kind: string): boolean {
   return REMOTE_COVER_KINDS.has(kind);
