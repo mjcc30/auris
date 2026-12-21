@@ -13,6 +13,7 @@ pub mod remote_access;
 pub mod schedule;
 pub mod search_semantic;
 pub mod settings;
+mod sync;
 mod track;
 pub mod zip;
 
@@ -25,6 +26,7 @@ pub use matching::{MatchCandidate, MatchChoice, MatchOverrides};
 pub use model::*;
 pub use schedule::*;
 pub use settings::*;
+pub use sync::{MutexExt, RwLockExt};
 pub use track::*;
 pub use zip::{ZipWriter, read_zip};
 
