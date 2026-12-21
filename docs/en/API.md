@@ -257,8 +257,11 @@ track), album page, playlist detail; management in Settings > Sharing.
 ## Subsonic API (server, v1 read-only — #79)
 
 `GET|POST /rest/{method}[.view]` — JSON responses `{"subsonic-response": {"status":"ok","version":"1.16.1", …}}`
-(`f=json` parameter; application errors in HTTP 200 + `status:"failed"`). Authentication
-accepted but ignored in v1 (`u`/`p`/`t`+`s`). Methods: `ping`, `getLicense`,
+(`f=json` parameter; application errors in HTTP 200 + `status:"failed"`). Authentication:
+open when no access token is configured; otherwise the token is the password and any
+standard form is accepted — `p=<token>`, `p=enc:<hex of token>`, `t=md5(token + s)` with
+`s=<salt>` (token mode), `access_token=<token>` or `Authorization: Bearer <token>` (a raw `t=<token>` still works).
+Anything else answers error 40. Methods: `ping`, `getLicense`,
 `getMusicFolders`, `getScanStatus`, `getGenres`, `getArtists`, `getArtist`, `getAlbumList`,
 `getAlbumList2` (types `alphabeticalByName`, `alphabeticalByArtist`, `byGenre`, `recent`,
 `random`), `getAlbum`, `getSong`, `search3`, `getSongsByGenre`, `getPlaylists`, `getPlaylist`,

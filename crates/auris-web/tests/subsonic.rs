@@ -47,7 +47,7 @@ fn unique_tmp(tag: &str) -> std::path::PathBuf {
     std::env::temp_dir().join(format!("auris-{tag}-{}-{nanos}-{n}", std::process::id()))
 }
 
-async fn spawn_server() -> (String, std::path::PathBuf, Source) {
+async fn spawn_server(token: Option<&str>) -> (String, std::path::PathBuf, Source) {
     let root = unique_tmp("subsonic");
     let music = root.join("music");
     std::fs::create_dir_all(&music).unwrap();
@@ -67,6 +67,7 @@ async fn spawn_server() -> (String, std::path::PathBuf, Source) {
         ..Default::default()
     }));
     let state = AppState::new(engine, library, sources, updater, root.clone());
+    state.settings.write().unwrap().system.access_token = token.map(str::to_string);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
@@ -82,9 +83,85 @@ async fn rest(http: &reqwest::Client, base: &str, method: &str, extra: &str) -> 
     r.json().await.unwrap()
 }
 
+/// `/rest/ping` with the given credentials: `None` when accepted, otherwise
+/// the Subsonic error code.
+async fn ping_error(http: &reqwest::Client, base: &str, credentials: &str) -> Option<u64> {
+    let r = http
+        .get(format!("{base}/rest/ping.view?f=json&u=test{credentials}"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+    let r: serde_json::Value = r.json().await.unwrap();
+    let r = &r["subsonic-response"];
+    if r["status"] == "ok" {
+        return None;
+    }
+    Some(r["error"]["code"].as_u64().unwrap())
+}
+
+/// Password, salt and hash of the Subsonic API documentation:
+/// md5("sesame" + "c19b2d").
+const DOC_HASH: &str = "26719a1196d2a940705a59634eb18eab";
+
+#[tokio::test]
+async fn standard_credentials_with_a_configured_token() {
+    let (base, _root, _src) = spawn_server(Some("sesame")).await;
+    let http = reqwest::Client::new();
+    for accepted in [
+        format!("&t={DOC_HASH}&s=c19b2d"),
+        "&p=enc:736573616d65".to_string(),
+        "&p=enc%3A736573616d65".to_string(),
+        "&p=sesame".to_string(),
+        "&access_token=sesame".to_string(),
+    ] {
+        assert_eq!(
+            ping_error(&http, &base, &accepted).await,
+            None,
+            "{accepted}"
+        );
+    }
+    for refused in [
+        "&t=00000000000000000000000000000000&s=c19b2d".to_string(),
+        format!("&t={DOC_HASH}&s=other"),
+        format!("&t={DOC_HASH}"),
+        "&p=enc:6e6f7065".to_string(),
+        "&p=nope".to_string(),
+        String::new(),
+    ] {
+        assert_eq!(
+            ping_error(&http, &base, &refused).await,
+            Some(40),
+            "{refused}"
+        );
+    }
+
+    // same credentials in a form-urlencoded POST body
+    let r: serde_json::Value = http
+        .post(format!("{base}/rest/ping.view"))
+        .header("content-type", "application/x-www-form-urlencoded")
+        .body(format!("f=json&u=test&t={DOC_HASH}&s=c19b2d"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(r["subsonic-response"]["status"], "ok");
+}
+
+#[tokio::test]
+async fn any_credentials_without_a_configured_token() {
+    let (base, _root, _src) = spawn_server(None).await;
+    let http = reqwest::Client::new();
+    for credentials in ["", "&p=nope", "&t=nope&s=x", "&p=enc:zz"] {
+        assert_eq!(ping_error(&http, &base, credentials).await, None);
+    }
+}
+
 #[tokio::test]
 async fn subsonic_v1_lecture_seule() {
-    let (base, root, src) = spawn_server().await;
+    let (base, root, src) = spawn_server(None).await;
     let http = reqwest::Client::new();
 
     // scan the local source
