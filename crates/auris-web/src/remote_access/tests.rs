@@ -16,12 +16,12 @@ fn managed_binary_is_the_first_candidate() {
             .display()
             .to_string()
     );
-    assert_eq!(&c[1..], CANDIDATES);
+    assert_eq!(c[1], "tailscale");
 }
 
 #[tokio::test]
 async fn no_binary_anywhere_means_none() {
-    let (status, serve) = probe_with(|_, _| async { Run::NotFound }, &cands(&["a"])).await;
+    let (status, serve) = probe_with(|_, _| async { Run::NotFound }, &cands(&["a"]), &[]).await;
     assert_eq!((status, serve), (None, None));
 }
 
@@ -29,12 +29,13 @@ async fn no_binary_anywhere_means_none() {
 async fn falls_back_to_the_next_candidate() {
     let (status, serve) = probe_with(
         |bin, args| async move {
-            if bin != CANDIDATES[1] {
+            if bin != "b" {
                 return Run::NotFound;
             }
             Run::Out(if args[0] == "status" { RUNNING } else { "{}" }.into())
         },
-        &cands(&[CANDIDATES[0], CANDIDATES[1]]),
+        &cands(&["a", "b"]),
+        &[],
     )
     .await;
     assert_eq!(status.as_deref(), Some(RUNNING));
@@ -43,7 +44,7 @@ async fn falls_back_to_the_next_candidate() {
 
 #[tokio::test]
 async fn silent_binary_is_installed_but_down() {
-    let (status, serve) = probe_with(|_, _| async { Run::Silent }, &cands(&["a"])).await;
+    let (status, serve) = probe_with(|_, _| async { Run::Silent }, &cands(&["a"]), &[]).await;
     assert_eq!((status.as_deref(), serve), (Some(""), None));
 }
 
@@ -55,6 +56,7 @@ async fn serve_is_not_asked_when_not_connected() {
             Run::Out(r#"{"BackendState":"Stopped"}"#.into())
         },
         &cands(&["a"]),
+        &[],
     )
     .await;
     assert!(status.is_some());
@@ -71,6 +73,7 @@ async fn only_read_commands_are_ever_run() {
             Run::Out(RUNNING.into())
         },
         &cands(&["a"]),
+        &[],
     )
     .await;
     assert_eq!(
@@ -186,4 +189,51 @@ async fn action_is_none_when_the_binary_does_not_exist() {
     )
     .await;
     assert!(r.is_none());
+}
+
+#[test]
+fn with_socket_appends_the_managed_pair_886() {
+    assert_eq!(
+        with_socket(
+            vec!["up".into()],
+            &["--socket".into(), "/data/tailscale/tailscaled.sock".into()]
+        ),
+        vec!["up", "--socket", "/data/tailscale/tailscaled.sock"]
+    );
+    assert_eq!(with_socket(vec!["up".into()], &[]), vec!["up"]);
+}
+
+#[test]
+fn daemon_error_matches_the_ui_pattern_886() {
+    let r = daemon_error(&auris_core::AurisError::other("no tailscaled binary"));
+    assert!(!r.ok);
+    assert_eq!(r.error.as_deref(), Some("autre: no tailscaled binary"));
+    assert!(r.login_url.is_none());
+    assert!(r.output.is_empty());
+}
+
+#[tokio::test]
+async fn probe_passes_the_managed_socket_to_every_call_886() {
+    let sock = vec![
+        "--socket".to_string(),
+        "/data/tailscale/tailscaled.sock".to_string(),
+    ];
+    let seen = std::sync::Mutex::new(Vec::new());
+    let seen_ref = &seen;
+    probe_with(
+        |_, args| async move {
+            seen_ref.lock().unwrap().push(args.join(" "));
+            Run::Out(RUNNING.into())
+        },
+        &cands(&["a"]),
+        &sock,
+    )
+    .await;
+    assert_eq!(
+        *seen.lock().unwrap(),
+        vec![
+            "status --json --socket /data/tailscale/tailscaled.sock",
+            "serve status --json --socket /data/tailscale/tailscaled.sock",
+        ]
+    );
 }

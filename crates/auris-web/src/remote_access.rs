@@ -1,7 +1,8 @@
 //! Remote access over Tailscale (#850 read-only status, #874 managed
-//! install and user-triggered `up`/`serve` actions): the routes run the
-//! `tailscale` binary and hand the output to `auris_core::remote_access`.
-//! Also home of the Funnel guard. The download/install logic lives in
+//! install and user-triggered `up`/`serve` actions, #886 supervised rootless
+//! `tailscaled`): the routes run the `tailscale` binary and hand the output
+//! to `auris_core::remote_access`. Also home of the Funnel guard. The
+//! download/install logic and the daemon supervisor live in
 //! `auris_sources::tailscale`; this module is transport only.
 
 use std::future::Future;
@@ -26,14 +27,6 @@ use auris_core::remote_access::{
 };
 
 use crate::{AppState, auth};
-
-/// `tailscale` on the PATH first, then the default install locations
-/// (Windows and macOS do not always put the CLI on the PATH of a service).
-const CANDIDATES: [&str; 3] = [
-    "tailscale",
-    r"C:\Program Files\Tailscale\tailscale.exe",
-    "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
-];
 
 /// A slow or hung `tailscale` must not hang the settings page.
 const RUN_TIMEOUT: Duration = Duration::from_secs(3);
@@ -66,17 +59,11 @@ pub(crate) fn router() -> Router<AppState> {
         )
 }
 
-/// Candidate binaries, the Auris-managed one first (#874): a Tailscale
-/// installed from this panel is not on the PATH, so it must be probed
-/// before the system locations.
+/// Candidate CLI binaries, the Auris-managed one first (#874, #886): a
+/// Tailscale installed from this panel is not on the PATH, so it must be
+/// probed before the system locations.
 fn candidates(data_dir: &Path) -> Vec<String> {
-    let mut v = vec![
-        auris_sources::tailscale::managed_path(data_dir)
-            .display()
-            .to_string(),
-    ];
-    v.extend(CANDIDATES.iter().map(|s| s.to_string()));
-    v
+    auris_sources::tailscale::cli_candidates(data_dir)
 }
 
 /// Outcome of one read-only `tailscale` invocation.
@@ -88,9 +75,9 @@ enum Run {
     Out(String),
 }
 
-async fn run_tailscale(bin: String, args: &'static [&'static str]) -> Run {
+async fn run_tailscale(bin: String, args: Vec<String>) -> Run {
     let mut cmd = Command::new(&bin);
-    cmd.args(args)
+    cmd.args(&args)
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .kill_on_drop(true);
@@ -107,22 +94,48 @@ async fn run_tailscale(bin: String, args: &'static [&'static str]) -> Run {
     }
 }
 
+/// Appends the managed `--socket` pair to a CLI invocation (#886): probe,
+/// `up` and `serve` must all talk to the daemon Auris supervises.
+fn with_socket(mut args: Vec<String>, socket: &[String]) -> Vec<String> {
+    args.extend(socket.iter().cloned());
+    args
+}
+
 /// `(status, serve)` raw outputs for `analyze`: `status` is `None` only when no
-/// binary exists, `serve` is only asked when the node is connected.
-async fn probe_with<F, Fut>(run: F, candidates: &[String]) -> (Option<String>, Option<String>)
+/// binary exists, `serve` is only asked when the node is connected. Every
+/// call carries the managed `--socket` when the supervisor settled on the
+/// Auris-managed daemon (#886).
+async fn probe_with<F, Fut>(
+    run: F,
+    candidates: &[String],
+    socket: &[String],
+) -> (Option<String>, Option<String>)
 where
-    F: Fn(String, &'static [&'static str]) -> Fut,
+    F: Fn(String, Vec<String>) -> Fut,
     Fut: Future<Output = Run>,
 {
     for bin in candidates {
-        match run(bin.clone(), &["status", "--json"]).await {
+        match run(
+            bin.clone(),
+            with_socket(vec!["status".into(), "--json".into()], socket),
+        )
+        .await
+        {
             Run::NotFound => continue,
             Run::Silent => return (Some(String::new()), None),
             Run::Out(status) => {
                 let running = serde_json::from_str::<serde_json::Value>(&status)
                     .is_ok_and(|v| v["BackendState"] == "Running");
                 let serve = if running {
-                    match run(bin.clone(), &["serve", "status", "--json"]).await {
+                    match run(
+                        bin.clone(),
+                        with_socket(
+                            vec!["serve".into(), "status".into(), "--json".into()],
+                            socket,
+                        ),
+                    )
+                    .await
+                    {
                         Run::Out(o) => Some(o),
                         _ => None,
                     }
@@ -137,9 +150,9 @@ where
 }
 
 /// Output of a read-only command on the first candidate that starts.
-async fn read_first(candidates: &[String], args: &'static [&'static str]) -> Option<String> {
+async fn read_first(candidates: &[String], args: Vec<String>) -> Option<String> {
     for bin in candidates {
-        match run_tailscale(bin.clone(), args).await {
+        match run_tailscale(bin.clone(), args.clone()).await {
             Run::NotFound => continue,
             Run::Silent => return None,
             Run::Out(o) => return Some(o),
@@ -150,7 +163,8 @@ async fn read_first(candidates: &[String], args: &'static [&'static str]) -> Opt
 
 async fn get_remote_access(State(s): State<AppState>) -> Json<RemoteAccess> {
     let cands = candidates(&s.data_dir);
-    let (status, serve) = probe_with(run_tailscale, &cands).await;
+    let sock = s.tailscale.socket_args();
+    let (status, serve) = probe_with(run_tailscale, &cands, &sock).await;
     let auris_port = s.bound_addr.read().unwrap().map_or(3000, |a| a.port());
     let security = RemoteSecurity {
         token_configured: auth::configured_token(&s).is_some(),
@@ -297,26 +311,67 @@ fn serve_args(https_port: u16, auris_port: u16) -> Vec<String> {
     ]
 }
 
+/// Starts the supervised rootless `tailscaled` when no daemon answers
+/// (#886): on a headless server the configure flow needs it before `up`.
+async fn ensure_daemon(s: &AppState) -> auris_core::Result<()> {
+    let cli = candidates(&s.data_dir);
+    let daemon = auris_sources::tailscale::daemon_candidates(&s.data_dir);
+    s.tailscale.ensure_started(&cli, &daemon).await
+}
+
+/// Explicit error shaped for the UI when the daemon cannot start (#886).
+fn daemon_error(e: &auris_core::AurisError) -> TailscaleCommandResult {
+    TailscaleCommandResult {
+        ok: false,
+        output: String::new(),
+        login_url: None,
+        error: Some(e.to_string()),
+    }
+}
+
 /// Connects the machine to the tailnet (#874). On a headless server
 /// `tailscale up` prints a login URL: it is extracted from the output and
 /// shown in the UI so the user can authenticate from any device.
 async fn post_tailscale_up(State(s): State<AppState>) -> Json<TailscaleCommandResult> {
     let cands = candidates(&s.data_dir);
-    Json(action_with(run_action, &cands, vec!["up".into()], UP_TIMEOUT).await)
+    if let Err(e) = ensure_daemon(&s).await {
+        return Json(daemon_error(&e));
+    }
+    let sock = s.tailscale.socket_args();
+    Json(
+        action_with(
+            run_action,
+            &cands,
+            with_socket(vec!["up".into()], &sock),
+            UP_TIMEOUT,
+        )
+        .await,
+    )
 }
 
 /// Publishes Auris in HTTPS through Tailscale Serve (#874), on the first
 /// free HTTPS port (same choice as the read-only status).
 async fn post_tailscale_serve(State(s): State<AppState>) -> Json<TailscaleCommandResult> {
     let cands = candidates(&s.data_dir);
+    if let Err(e) = ensure_daemon(&s).await {
+        return Json(daemon_error(&e));
+    }
+    let sock = s.tailscale.socket_args();
     let auris_port = s.bound_addr.read().unwrap().map_or(3000, |a| a.port());
-    let serve_status = read_first(&cands, &["serve", "status", "--json"]).await;
+    let serve_status = read_first(
+        &cands,
+        with_socket(
+            vec!["serve".into(), "status".into(), "--json".into()],
+            &sock,
+        ),
+    )
+    .await;
     let https_port = free_https_port(serve_status.as_deref());
     Json(
         action_with(
             run_action,
             &cands,
-            serve_args(https_port, auris_port),
+            with_socket(serve_args(https_port, auris_port), &sock),
             SERVE_TIMEOUT,
         )
         .await,

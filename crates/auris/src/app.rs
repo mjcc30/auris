@@ -302,11 +302,25 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
         extract: std::sync::Arc::new(auris_web::extract::ExtractHub::default()),
         sessions: Arc::new(RwLock::new(std::collections::HashMap::new())),
         live: Default::default(),
+        tailscale: Arc::new(auris_sources::tailscale::daemon::TailscaleDaemon::new(
+            data_dir.clone(),
+        )),
     };
 
     let addr: SocketAddr = format!("{}:{}", config.host, config.port)
         .parse()
         .context("adresse d'écoute invalide (host:port)")?;
+
+    // Rootless tailscaled supervised by Auris (#886): restarted at boot when
+    // its managed state exists, unless a system daemon answers on the
+    // default socket (Auris never starts a second daemon then).
+    if auris_sources::tailscale::daemon::managed_state_exists(&data_dir) {
+        let cli = auris_sources::tailscale::cli_candidates(&data_dir);
+        let daemon = auris_sources::tailscale::daemon_candidates(&data_dir);
+        if let Err(e) = state.tailscale.ensure_started(&cli, &daemon).await {
+            tracing::warn!("managed tailscaled: start failed: {e}");
+        }
+    }
 
     // Spotify Connect: auto-start when an enabled source exists (#24, #737).
     // The configuration lives in the Sources since #737: reading
@@ -405,12 +419,15 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
         });
     }
 
-    let shutdown = async {
+    let tailscale = state.tailscale.clone();
+    let shutdown = async move {
         let why = stop_requested().await;
         tracing::info!("arrêt demandé ({why})...");
         if let Some(q) = &queue_saver {
             q.save_now();
         }
+        // The supervised rootless tailscaled stops with Auris (#886).
+        tailscale.stop().await;
     };
     tokio::select! {
         r = serve(state, addr) => r.context("serveur web"),

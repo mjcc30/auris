@@ -109,6 +109,10 @@ pub struct AppState {
     pub sessions: Arc<RwLock<HashMap<String, i64>>>,
     /// Devices with an open UI and the "Play here" target (#668).
     pub live: Arc<crate::live::LiveClients>,
+    /// Supervised rootless `tailscaled` (#886): started on demand before
+    /// `up`/`serve` and at boot when its managed state exists, stopped with
+    /// Auris. Tells every CLI invocation which socket to use.
+    pub tailscale: Arc<auris_sources::tailscale::daemon::TailscaleDaemon>,
 }
 
 /// Power action (restart / shut down the host machine).
@@ -175,6 +179,9 @@ impl AppState {
             extract: Arc::new(extract::ExtractHub::default()),
             sessions: Arc::new(RwLock::new(HashMap::new())),
             live: Arc::default(),
+            tailscale: Arc::new(auris_sources::tailscale::daemon::TailscaleDaemon::new(
+                data_dir.clone(),
+            )),
             data_dir,
             power_control: false,
             power_ops: None,
