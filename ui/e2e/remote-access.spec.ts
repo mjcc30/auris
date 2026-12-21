@@ -130,3 +130,39 @@ test.describe("Réglages : Accès distant — installation Tailscale (#874)", ()
     await expect(g.getByRole("button", { name: "Tailscale configuré" })).toBeDisabled();
   });
 });
+
+test.describe("Réglages : Accès distant — chaîne headless (#880)", () => {
+  test("l'URL de login est suivie du poll puis de serve automatique, une seule fois", async ({ page }) => {
+    const g = await openRemoteAccess(page, "stopped");
+    let serveCalls = 0;
+    page.on("request", (r) => { if (r.method() === "POST" && r.url().endsWith("/api/remote-access/tailscale/serve")) serveCalls++; });
+    await g.getByRole("button", { name: "Configurer Tailscale" }).click();
+    await expect(g.locator(".ra-login")).toBeVisible();
+    // the user finishes the login elsewhere: the next status poll sees the new state
+    await page.request.post("/api/__test/remote-access", { data: { state: "not_published" } });
+    await expect(g.getByRole("status")).toHaveText("Prêt", { timeout: 8000 });
+    await expect(g.locator(".ra-login")).toHaveCount(0);
+    await expect(g.getByRole("button", { name: "Tailscale configuré" })).toBeDisabled();
+    await page.waitForTimeout(3500); // a stray interval would poll again; serve must not rerun
+    expect(serveCalls).toBe(1);
+  });
+
+  test("le poll s'arrête après ~5 min mais l'URL et Actualiser restent disponibles", async ({ page }) => {
+    await page.clock.install();
+    const g = await openRemoteAccess(page, "stopped");
+    let polls = 0;
+    page.on("request", (r) => { if (r.method() === "GET" && r.url().endsWith("/api/remote-access")) polls++; });
+    await g.getByRole("button", { name: "Configurer Tailscale" }).click();
+    await expect(g.locator(".ra-login")).toBeVisible();
+    await page.clock.runFor(6 * 60 * 1000);
+    await page.waitForTimeout(300);
+    const after = polls;
+    expect(after).toBeLessThanOrEqual(101);
+    await page.clock.runFor(60 * 1000);
+    await page.waitForTimeout(300);
+    expect(polls).toBe(after);
+    await expect(g.locator(".ra-login a")).toBeVisible();
+    await g.getByRole("button", { name: "Actualiser" }).click();
+    await expect.poll(() => polls).toBe(after + 1);
+  });
+});

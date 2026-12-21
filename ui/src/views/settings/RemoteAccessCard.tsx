@@ -31,6 +31,10 @@ async function copyText(text: string): Promise<boolean> {
   try { return document.execCommand("copy"); } catch { return false; } finally { document.body.removeChild(ta); }
 }
 
+/** Headless-login status poll (#880): every 3 s, at most 100 ticks (~5 min). */
+const LOGIN_POLL_MS = 3000;
+const LOGIN_POLL_MAX_TICKS = 100;
+
 /** Presentation only: state pill, managed binary block (#874), numbered steps
  *  with Copy, security block. The actions run on the server, triggered here. */
 export function RemoteAccessPanel({ data, error, busy, behindTlsProxy, onRefresh, onCopy, onToggleProxy, onOpenToken,
@@ -227,7 +231,12 @@ export function RemoteAccessCard({ settings, updateSettings, say, onOpenToken }:
       }
       return;
     }
-    const id = window.setInterval(() => { void load(); }, 3000);
+    // Bounded: after ~5 min the poll stops; the login URL and Actualiser stay available.
+    let ticks = 0;
+    const id = window.setInterval(() => {
+      if (++ticks > LOGIN_POLL_MAX_TICKS) { window.clearInterval(id); return; }
+      void load();
+    }, LOGIN_POLL_MS);
     return () => window.clearInterval(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [waitingLogin, state, load]);
