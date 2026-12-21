@@ -99,6 +99,7 @@ fn queue_tracks_take_the_library_copy_or_wait_for_playback() {
                 ..want("No URI", &["X"], 0)
             },
         ],
+        cover_url: None,
     };
     let library = [
         copy("Rick Astley", "Together Forever (Live)", Some(205.0)),
