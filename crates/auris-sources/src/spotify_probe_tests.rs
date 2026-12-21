@@ -22,6 +22,8 @@ fn entity(kind: LinkKind, cover: Option<&str>, tracks: Vec<SpotifyTrack>) -> Spo
     SpotifyEntity {
         kind,
         name: "Entity".into(),
+        subtitle: None,
+        year: None,
         tracks,
         cover_url: cover.map(str::to_string),
     }

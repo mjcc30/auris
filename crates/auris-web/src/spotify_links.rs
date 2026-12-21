@@ -30,6 +30,32 @@ struct LinkTracks {
     /// previews), when one is configured and enabled (#872).
     #[serde(skip_serializing_if = "Option::is_none")]
     probe_uri: Option<String>,
+    /// Album view header (#852): cover, artist (album) or owner (playlist),
+    /// release year (album).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cover_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    subtitle: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    year: Option<u32>,
+}
+
+impl LinkTracks {
+    fn new(
+        entity: spotify_link::SpotifyEntity,
+        tracks: Vec<Track>,
+        probe_uri: Option<String>,
+    ) -> Self {
+        Self {
+            kind: entity.kind,
+            name: entity.name,
+            tracks,
+            probe_uri,
+            cover_url: entity.cover_url,
+            subtitle: entity.subtitle,
+            year: entity.year,
+        }
+    }
 }
 
 /// Browse URI of `link` on the first enabled Spotify probe source (#872):
@@ -49,14 +75,9 @@ async fn post_resolve(
     let link = spotify_link::parse_link(&b.url)
         .ok_or_else(|| AurisError::InvalidUri(format!("lien Spotify non reconnu : {}", b.url)))?;
     let probe_uri = probe_browse_uri(&s.sources.list(), &link);
-    let entity = offload_io(move || spotify_link::fetch(&link)).await?;
+    let entity = offload_io(move || spotify_link::fetch_header(&link)).await?;
     let tracks = spotify_match::queue_tracks(&entity, |q| s.library.search(q));
-    Ok(Json(LinkTracks {
-        kind: entity.kind,
-        name: entity.name,
-        tracks,
-        probe_uri,
-    }))
+    Ok(Json(LinkTracks::new(entity, tracks, probe_uri)))
 }
 
 #[derive(Deserialize)]
@@ -108,6 +129,34 @@ mod tests {
             kind,
             enabled,
         }
+    }
+
+    #[test]
+    fn link_tracks_carry_the_album_header_852() {
+        let entity = spotify_link::SpotifyEntity {
+            kind: spotify_link::LinkKind::Album,
+            name: "Scorpion".into(),
+            tracks: vec![],
+            cover_url: Some("https://i.scdn.co/image/x".into()),
+            subtitle: Some("Drake".into()),
+            year: Some(2018),
+        };
+        let json = serde_json::to_value(LinkTracks::new(entity, vec![], None)).unwrap();
+        assert_eq!(json["kind"], "album");
+        assert_eq!(json["subtitle"], "Drake");
+        assert_eq!(json["year"], 2018);
+        assert_eq!(json["cover_url"], "https://i.scdn.co/image/x");
+        // absent header fields are omitted, like probe_uri
+        let bare = spotify_link::SpotifyEntity {
+            kind: spotify_link::LinkKind::Artist,
+            name: "Drake".into(),
+            tracks: vec![],
+            cover_url: None,
+            subtitle: None,
+            year: None,
+        };
+        let json = serde_json::to_value(LinkTracks::new(bare, vec![], None)).unwrap();
+        assert!(json.get("year").is_none() && json.get("subtitle").is_none());
     }
 
     #[test]

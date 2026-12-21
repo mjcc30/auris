@@ -72,6 +72,39 @@ pub struct SpotifyEntity {
     /// Entity-level cover art URL (largest `visualIdentity.image` or
     /// `coverArt.sources` entry) — #872. Not per-track in lists.
     pub cover_url: Option<String>,
+    /// Header line (#852): the artist of an album, the owner of a playlist.
+    /// Absent for a track and for an artist (the embed says "Top tracks").
+    pub subtitle: Option<String>,
+    /// Release year of an album (#852), from the embed or the public page.
+    pub year: Option<u32>,
+}
+
+impl SpotifyEntity {
+    /// Sets the entity year, and the year of the tracks that have none, unless
+    /// one is already known (#852).
+    pub fn set_year(&mut self, year: u32) {
+        self.year.get_or_insert(year);
+        for t in &mut self.tracks {
+            t.year.get_or_insert(year);
+        }
+    }
+}
+
+/// Year read from the public page's `og:description`
+/// (`Drake · Album · 2018 · 25 songs`) — the album embed carries no
+/// `releaseDate` (measured 2026-12-21) — #852.
+pub(crate) fn og_year(html: &str) -> Option<u32> {
+    let i = html.find("property=\"og:description\"")?;
+    let tag_end = html[i..].find('>')? + i;
+    let content = html[i..tag_end].split("content=\"").nth(1)?;
+    content
+        .split('"')
+        .next()?
+        .split('·')
+        .map(str::trim)
+        .find(|part| part.len() == 4 && part.bytes().all(|b| b.is_ascii_digit()))?
+        .parse()
+        .ok()
 }
 
 fn is_spotify_id(id: &str) -> bool {
@@ -262,11 +295,19 @@ pub fn parse_embed(html: &str) -> Result<SpotifyEntity> {
             })
             .collect()
     };
+    let subtitle = matches!(kind, LinkKind::Album | LinkKind::Playlist)
+        .then(|| text(entity, "subtitle"))
+        .filter(|s| !s.is_empty());
+    let year = (kind == LinkKind::Album)
+        .then(|| release_year(entity.get("releaseDate")))
+        .flatten();
     Ok(SpotifyEntity {
         kind,
         name,
         tracks,
         cover_url: cover_image(entity).or_else(|| cover_url(entity)),
+        subtitle,
+        year,
     })
 }
 
@@ -289,10 +330,33 @@ fn read_page(url: &str, status: reqwest::StatusCode, html: &str) -> Result<Spoti
 }
 
 /// Downloads and reads the embed page of a link.
-// shortcut: the embed page lists at most 50 playlist tracks and an artist's
-// top 10; the official Web API (#582 step 4) lifts that limit.
+// Measured 2026-12-21: an album embed lists every track (25/25), a playlist 96
+// (no 50 cap), an artist only its top 10 — no anonymous way lifts that last cap.
 pub fn fetch(link: &SpotifyLink) -> Result<SpotifyEntity> {
     let url = embed_url(link);
+    let (status, html) = get_page(&url)?;
+    read_page(&url, status, &html)
+}
+
+/// Like [`fetch`], plus the album release year (#852): the album embed has no
+/// `releaseDate`, the public page's `og:description` does. Best effort — a
+/// failure there leaves the header without a year.
+pub fn fetch_header(link: &SpotifyLink) -> Result<SpotifyEntity> {
+    let mut entity = fetch(link)?;
+    if entity.kind == LinkKind::Album && entity.year.is_none() {
+        let url = format!("https://open.spotify.com/album/{}", link.id);
+        if let Some(year) = get_page(&url)
+            .ok()
+            .filter(|(status, _)| status.is_success())
+            .and_then(|(_, html)| og_year(&html))
+        {
+            entity.set_year(year);
+        }
+    }
+    Ok(entity)
+}
+
+fn get_page(url: &str) -> Result<(reqwest::StatusCode, String)> {
     let resp = reqwest::blocking::Client::builder()
         .connect_timeout(std::time::Duration::from_secs(10))
         .timeout(std::time::Duration::from_secs(30))
@@ -303,14 +367,14 @@ pub fn fetch(link: &SpotifyLink) -> Result<SpotifyEntity> {
         ))
         .build()
         .map_err(|e| AurisError::other(format!("client HTTP : {e}")))?
-        .get(&url)
+        .get(url)
         .send()
         .map_err(|e| AurisError::other(format!("spotify GET {url}: {e}")))?;
     let status = resp.status();
     let html = resp
         .text()
         .map_err(|e| AurisError::other(format!("spotify GET {url}: {e}")))?;
-    read_page(&url, status, &html)
+    Ok((status, html))
 }
 
 #[cfg(test)]

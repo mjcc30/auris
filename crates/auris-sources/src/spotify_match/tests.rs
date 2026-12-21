@@ -82,6 +82,8 @@ fn queue_tracks_take_the_library_copy_or_wait_for_playback() {
     let entity = SpotifyEntity {
         kind: LinkKind::Album,
         name: "Hits".into(),
+        subtitle: None,
+        year: None,
         tracks: vec![
             SpotifyTrack {
                 album: Some("Hits".into()),

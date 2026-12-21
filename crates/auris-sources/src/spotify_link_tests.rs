@@ -225,6 +225,67 @@ fn refused_page_is_an_error() {
 
 /// Live check of the embed page format: `cargo test -p auris-sources -- --ignored spotify`.
 #[test]
+fn album_header_carries_artist_and_year_852() {
+    let html = page(serde_json::json!({
+        "type": "album", "name": "Scorpion", "subtitle": "Drake",
+        "releaseDate": {"isoString": "2018-06-29T00:00:00Z"},
+        "trackList": []
+    }));
+    let e = parse_embed(&html).unwrap();
+    assert_eq!(e.subtitle.as_deref(), Some("Drake"));
+    assert_eq!(e.year, Some(2018));
+
+    // the live embed has `releaseDate: null` for albums: no year, no panic
+    let html = page(serde_json::json!({
+        "type": "album", "name": "Scorpion", "subtitle": "Drake",
+        "releaseDate": null, "trackList": []
+    }));
+    assert_eq!(parse_embed(&html).unwrap().year, None);
+}
+
+#[test]
+fn playlist_subtitle_is_the_owner_and_artist_subtitle_is_dropped_852() {
+    let html = page(serde_json::json!({
+        "type": "playlist", "name": "Top", "subtitle": "Spotify", "trackList": []
+    }));
+    assert_eq!(
+        parse_embed(&html).unwrap().subtitle.as_deref(),
+        Some("Spotify")
+    );
+    // an artist page's subtitle is the literal "Top tracks", not a name
+    let html = page(serde_json::json!({
+        "type": "artist", "name": "Drake", "subtitle": "Top tracks", "trackList": []
+    }));
+    assert_eq!(parse_embed(&html).unwrap().subtitle, None);
+}
+
+#[test]
+fn year_from_the_public_page_og_description_852() {
+    let html = r#"<head><meta property="og:description" content="Drake · Album · 2018 · 25 songs"/></head>"#;
+    assert_eq!(og_year(html), Some(2018));
+    assert_eq!(og_year("<head></head>"), None);
+    let no_year = r#"<meta property="og:description" content="Spotify · Playlist · 50 items"/>"#;
+    assert_eq!(og_year(no_year), None);
+}
+
+#[test]
+fn with_year_fills_the_entity_and_its_tracks_852() {
+    let html = page(serde_json::json!({
+        "type": "album", "name": "Scorpion", "releaseDate": null,
+        "trackList": [{"uri": "spotify:track:a1", "title": "Survival", "subtitle": "Drake",
+                       "duration": 1000, "entityType": "track"}]
+    }));
+    let mut e = parse_embed(&html).unwrap();
+    assert_eq!(e.year, None);
+    e.set_year(2018);
+    assert_eq!(e.year, Some(2018));
+    assert_eq!(e.tracks[0].year, Some(2018));
+    // a year already known (embed or per track) is kept
+    e.set_year(1999);
+    assert_eq!(e.year, Some(2018));
+}
+
+#[test]
 #[ignore = "network: open.spotify.com"]
 fn live_embed_page_still_parses() {
     let e = fetch(&parse_link(&format!("https://open.spotify.com/track/{ID}")).unwrap()).unwrap();
@@ -240,4 +301,15 @@ fn live_embed_page_still_parses() {
         "{:?}",
         e.tracks[0].cover_url
     );
+}
+
+#[test]
+#[ignore = "network: open.spotify.com"]
+fn live_album_header_852() {
+    let l = parse_link("https://open.spotify.com/album/1ATL5GLyefJaxhQzSPVrLX").unwrap();
+    let e = fetch_header(&l).unwrap();
+    assert_eq!(e.subtitle.as_deref(), Some("Drake"));
+    assert_eq!(e.year, Some(2018));
+    assert_eq!(e.tracks.len(), 25);
+    assert!(e.tracks.iter().all(|t| t.year == Some(2018)));
 }
