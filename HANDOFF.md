@@ -2,7 +2,7 @@
 
 ## 2026-12-21 (v79) — #672 ICY title and lyrics in Now playing (Timon, auris.coder, branch feat/radio-icy-lyrics-672)
 
-- **Done**: `auris_core::lyrics::parse_icy_title` splits `Artist - Title`; the player state exposes it as `stream_track`; `GET /api/lyrics/lookup?artist=&title=` (lrclib client extracted to `auris-web/src/lrclib.rs`); the Now playing panel shows artist and title, "Search in Auris", and the Lyrics tab while a track is known. No line is highlighted on a live stream: the position counts from the connection.
+- **Done**: `auris_core::lyrics::parse_icy_title` splits `Artist - Title`; the player state exposes it as `stream_track`; `GET /api/lyrics/lookup?artist=&title=` (lrclib client moved to `auris-sources/src/lrclib.rs`, with the HTTP GET injected; `auris-web/src/track_info.rs` keeps the transport); the Now playing panel shows artist and title, "Search in Auris", and the Lyrics tab while a track is known. No line is highlighted on a live stream: the position counts from the connection.
 - **Bug found by the real measurement, not by the mock**: only `GET /api/state` added the ICY title; the WebSocket events left it out, so the UI lost it at the first event. One `engine/snapshot.rs` function now builds the state everywhere.
 - **lrclib** answers 400 to `duration=0`: unknown album and duration are left out. `http_get` sends a User-Agent; the rest of #847 (429 shown as "no lyrics") is still open.
 - **Known limit**: a station that announces `Station - Programme` (NPO Radio 1) is read as artist and title.
