@@ -4,13 +4,13 @@
 
 import type { MatchCandidate } from "./api";
 
-/** Écart de durée affiché à côté de chaque copie : « +17 s », « -3 s », « ±0 s »,
- *  chaîne vide quand l'écart est inconnu. */
+/** Duration gap shown next to each copy: "+17s", "-3s", "±0s",
+ *  empty string when the gap is unknown. */
 export function formatDurationGap(gapSecs: number | null | undefined): string {
   if (gapSecs == null || !isFinite(gapSecs)) return "";
   const s = Math.round(gapSecs);
-  if (s === 0) return "±0 s";
-  return s > 0 ? `+${s} s` : `-${Math.abs(s)} s`;
+  if (s === 0) return "±0s";
+  return s > 0 ? `+${s}s` : `-${Math.abs(s)}s`;
 }
 
 /** Vrai si l'utilisateur a choisi une copie pour ce titre
