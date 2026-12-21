@@ -11,8 +11,8 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 
-use auris_core::{AurisError, MatchCandidate, MatchChoice, Track};
-use auris_sources::{spotify_link, spotify_match};
+use auris_core::{AurisError, MatchCandidate, MatchChoice, Source, SourceKind, Track};
+use auris_sources::{spotify_link, spotify_match, spotify_probe};
 
 use crate::{ApiResult, AppState, offload_io};
 
@@ -26,6 +26,20 @@ struct LinkTracks {
     kind: spotify_link::LinkKind,
     name: String,
     tracks: Vec<Track>,
+    /// Browse URI of the same link on the Spotify probe source (30 s
+    /// previews), when one is configured and enabled (#872).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    probe_uri: Option<String>,
+}
+
+/// Browse URI of `link` on the first enabled Spotify probe source (#872):
+/// the Search view offers it so the 30 s previews of a pasted link are
+/// reachable end to end.
+fn probe_browse_uri(sources: &[Source], link: &spotify_link::SpotifyLink) -> Option<String> {
+    sources
+        .iter()
+        .find(|s| s.enabled && matches!(s.kind, SourceKind::SpotifyProbe))
+        .map(|s| spotify_probe::browse_uri(&s.id, link))
 }
 
 async fn post_resolve(
@@ -34,12 +48,14 @@ async fn post_resolve(
 ) -> ApiResult<Json<LinkTracks>> {
     let link = spotify_link::parse_link(&b.url)
         .ok_or_else(|| AurisError::InvalidUri(format!("lien Spotify non reconnu : {}", b.url)))?;
+    let probe_uri = probe_browse_uri(&s.sources.list(), &link);
     let entity = offload_io(move || spotify_link::fetch(&link)).await?;
     let tracks = spotify_match::queue_tracks(&entity, |q| s.library.search(q));
     Ok(Json(LinkTracks {
         kind: entity.kind,
         name: entity.name,
         tracks,
+        probe_uri,
     }))
 }
 
@@ -79,4 +95,42 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/api/spotify/resolve", post(post_resolve))
         .route("/api/spotify/candidates", get(get_candidates))
         .route("/api/spotify/match", put(put_match).delete(delete_match))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn source(id: &str, kind: SourceKind, enabled: bool) -> Source {
+        Source {
+            id: id.into(),
+            name: id.into(),
+            kind,
+            enabled,
+        }
+    }
+
+    #[test]
+    fn probe_browse_uri_si_une_sonde_active_existe_872() {
+        let link =
+            spotify_link::parse_link("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M")
+                .unwrap();
+        let sources = vec![
+            source("dz", SourceKind::Deezer, true),
+            source("spp", SourceKind::SpotifyProbe, true),
+        ];
+        assert_eq!(
+            probe_browse_uri(&sources, &link).as_deref(),
+            Some("src://spp/playlist/37i9dQZF1DXcBWIGoYBM5M")
+        );
+        // a disabled probe is not offered
+        let sources = vec![source("spp", SourceKind::SpotifyProbe, false)];
+        assert_eq!(probe_browse_uri(&sources, &link), None);
+        // no probe source: nothing to offer
+        assert_eq!(probe_browse_uri(&[], &link), None);
+        assert_eq!(
+            probe_browse_uri(&[source("dz", SourceKind::Deezer, true)], &link),
+            None
+        );
+    }
 }
