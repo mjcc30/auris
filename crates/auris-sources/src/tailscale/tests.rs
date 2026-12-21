@@ -88,6 +88,17 @@ fn resolve_prefers_the_managed_binary_874() {
 }
 
 #[test]
+fn candidates_keep_the_managed_binary_first_886() {
+    let dir = temp_dir("candidates");
+    let cli = cli_candidates(&dir);
+    assert_eq!(cli[0], managed_path(&dir).display().to_string());
+    assert!(cli.iter().any(|c| c == "tailscale"), "{cli:?}");
+    let daemon = daemon_candidates(&dir);
+    assert_eq!(daemon[0], managed_daemon_path(&dir).display().to_string());
+    assert!(daemon.iter().any(|c| c == "tailscaled"), "{daemon:?}");
+}
+
+#[test]
 fn status_reports_the_managed_binary_874() {
     let dir = temp_dir("status");
     std::fs::create_dir_all(dir.join("bin")).unwrap();

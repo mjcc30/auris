@@ -12,6 +12,9 @@
 //!   SHA256 published next to the tarball before anything is written.
 //!   Only Linux ships static tarballs; other platforms must install
 //!   Tailscale manually.
+//! - `daemon` (#886) supervises a rootless `tailscaled` (userspace
+//!   networking, state and socket under `<data_dir>/tailscale`) so the
+//!   configure flow works on a headless server without a system daemon.
 
 use std::collections::HashMap;
 use std::io::Read;
@@ -223,6 +226,41 @@ pub fn install(data_dir: &Path) -> Result<TailscaleInstallReport> {
         &fetch,
     )
 }
+
+/// Path managed by Auris for the daemon of this host:
+/// `<data_dir>/bin/tailscaled[.exe]`.
+pub fn managed_daemon_path(data_dir: &Path) -> PathBuf {
+    managed_daemon_path_for(data_dir, std::env::consts::OS)
+}
+
+/// CLI candidates, the Auris-managed binary first (#874, #886): a Tailscale
+/// installed from the panel is not on the PATH, so it must come before the
+/// system locations.
+pub fn cli_candidates(data_dir: &Path) -> Vec<String> {
+    let mut v = vec![managed_path(data_dir).display().to_string()];
+    v.extend(CLI_CANDIDATES.iter().map(|s| s.to_string()));
+    v
+}
+
+/// `tailscaled` candidates, the Auris-managed binary first (#886).
+pub fn daemon_candidates(data_dir: &Path) -> Vec<String> {
+    let mut v = vec![managed_daemon_path(data_dir).display().to_string()];
+    v.extend(DAEMON_CANDIDATES.iter().map(|s| s.to_string()));
+    v
+}
+
+/// System CLI locations, after the managed binary (Windows and macOS do not
+/// always put the CLI on the PATH of a service).
+const CLI_CANDIDATES: [&str; 3] = [
+    "tailscale",
+    r"C:\Program Files\Tailscale\tailscale.exe",
+    "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
+];
+
+/// System daemon locations, after the managed binary.
+const DAEMON_CANDIDATES: [&str; 2] = ["tailscaled", r"C:\Program Files\Tailscale\tailscaled.exe"];
+
+pub mod daemon;
 
 #[cfg(test)]
 mod tests;
