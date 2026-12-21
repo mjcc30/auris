@@ -1,5 +1,13 @@
 # HANDOFF.md — recovery after session loss
 
+## 2026-12-21 (v79) — #899 styles.css split by responsibility (Claude Code, Timon task)
+
+- **Layout**: `ui/src/styles.css` is now an ordered list of `@import`s only; the rules live in 25 files under `ui/src/styles/` (largest: `responsive.css`, 188 lines). Each file is a contiguous slice of the old file, so the import order IS the old cascade: never reorder it. Put a new rule in the file of its responsibility; a new file needs its import (enforced by `ui/src/styles-split-899.test.ts`, 500 lines max).
+- **Tests reading the CSS** use `readStyles()` (`ui/src/styles/readStyles.ts`), never a file path.
+- **Rebasing a branch that edited styles.css** (e.g. #672, `.np-icy*`): take main's `styles.css`, then add the lines at the same place in the matching file (`now-playing.css` for #672).
+- **Proof**: the built `dist` is byte-identical to main (CSS 57,536 bytes), 180 captures with 0 differing pixel, e2e 259/259.
+- **Found, not fixed (for #909)**: `var(--panel)` is never defined (`browse.css`, `.scan-progress`); duplicated rules (`.chip-btn`, `.card`/`.cover` radius, `.controls .play`, `.adv` shared by two components). Screenshot scenario `874` still looks for the « Connecter au tailnet » button removed by #880.
+
 ## 2026-12-21 (v78) — #889 yt-dlp sur ARM 32 bits, #666 Deezer en entier par matching (Claude Code)
 
 - **#852** : PR #887 + #888 mergées par mjcc30, issue fermée (`status/done`).
