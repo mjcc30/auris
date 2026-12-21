@@ -10,6 +10,7 @@ pub mod jamendo;
 pub mod linein;
 pub mod live;
 pub mod local;
+pub mod lrclib;
 pub mod manager;
 pub mod oauth;
 pub mod qobuz;

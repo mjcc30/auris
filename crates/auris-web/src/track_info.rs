@@ -16,8 +16,10 @@ use axum::{
 use auris_core::{AurisError, Track, lyrics};
 use auris_player::{TrackMeta, probe_meta_with_path};
 
+use auris_sources::lrclib;
+
 use crate::util::urlencode;
-use crate::{ApiError, ApiResult, AppState, cover_url, http_get_async, lastfm, lrclib};
+use crate::{ApiError, ApiResult, AppState, cover_url, http_get, http_get_async, lastfm};
 
 /// Track for the info/lyrics routes: the library copy first, else the
 /// current or queued track of the engine with the same id (#833) — a track
@@ -110,8 +112,51 @@ pub(crate) async fn get_lyrics(
         .or(t.duration_secs)
         .map(|d| d.round() as u64)
         .unwrap_or(0);
-    let hit = lrclib::find(&s, &artist, &title, &album, duration).await;
-    Ok(Json(lrclib::response("track_id", track_id.into(), hit)))
+    let hit = lrclib_find(&s, artist, title, album, duration).await;
+    Ok(Json(lrclib_answer(track_id.into(), hit)))
+}
+
+/// Runs the blocking lrclib lookup off the tokio executor.
+async fn lrclib_find(
+    s: &AppState,
+    artist: String,
+    title: String,
+    album: String,
+    duration: u64,
+) -> Option<lrclib::Hit> {
+    let s = s.clone();
+    tokio::task::spawn_blocking(move || {
+        lrclib::find(|url| http_get(&s, url), &artist, &title, &album, duration)
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+/// JSON answer of the lyrics routes for an lrclib result (`None` = no lyrics).
+fn lrclib_answer(track_id: serde_json::Value, hit: Option<lrclib::Hit>) -> serde_json::Value {
+    let Some((synced_raw, plain_raw)) = hit else {
+        return serde_json::json!({
+            "track_id": track_id,
+            "source": "none",
+            "plain": serde_json::Value::Null,
+            "synced": Vec::<serde_json::Value>::new(),
+        });
+    };
+    let plain = plain_raw
+        .filter(|p| !p.trim().is_empty())
+        .or_else(|| synced_raw.as_deref().map(lyrics::plain_text))
+        .unwrap_or_default();
+    let synced = synced_raw
+        .as_deref()
+        .map(lyrics::parse_lrc)
+        .unwrap_or_default();
+    serde_json::json!({
+        "track_id": track_id,
+        "source": "lrclib",
+        "plain": plain,
+        "synced": synced,
+    })
 }
 
 /// Query of `GET /api/lyrics/lookup`.
@@ -134,9 +179,9 @@ pub(crate) async fn lookup_lyrics(
     let hit = if artist.is_empty() || title.is_empty() {
         None
     } else {
-        lrclib::find(&s, artist, title, "", 0).await
+        lrclib_find(&s, artist.into(), title.into(), String::new(), 0).await
     };
-    Json(lrclib::response("track_id", serde_json::Value::Null, hit))
+    Json(lrclib_answer(serde_json::Value::Null, hit))
 }
 
 /// GET /api/infos/{track_id} — current playback info: track metadata,
