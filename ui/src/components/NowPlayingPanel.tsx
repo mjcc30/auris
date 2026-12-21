@@ -12,14 +12,14 @@ export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = fal
   track: Track; pos: number; tab: NpTab; setTab: (t: NpTab) => void; onClose: () => void;
   /** Flux live (webradio/podcast) : pas de paroles ni de fiche piste (#90). */
   isLive?: boolean; streamTitle?: string | null;
-  /** Artiste / titre du morceau annoncé par le flux (#672). */
+  /** Artist / title of the track the stream announces (#672). */
   streamTrack?: StreamTrack | null;
   /** Mode karaoké « Sing » (#119) : atténue la voix lead en DSP local. */
   karaoke?: boolean; karaokeIntensity?: number;
   onKaraoke?: (v: boolean) => void; onKaraokeIntensity?: (v: number) => void;
   /** Copie réellement jouée d'un titre `spotify:` (#833) — bloc « Source ». */
   resolved?: ResolvedSource | null;
-  /** « Rechercher dans Auris » : ouvre la recherche avec « artiste titre » (#672). */
+  /** "Search in Auris": opens Search with "artist title" (#672). */
   onSearch?: (q: string) => void;
 }) {
   const icy = isLive ? streamTrack : null;
@@ -61,7 +61,7 @@ export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = fal
     setInfos(null);
     setInfosErr(null);
     if (isLive) {
-      // #672 : paroles de l'artiste/titre ICY courant, tant qu'il est connu.
+      // #672: lyrics of the current ICY artist/title, while it is known.
       if (!icyArtist || !icyTitle) return;
       let live = true;
       api.lyricsLookup(icyArtist, icyTitle)
@@ -79,7 +79,7 @@ export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = fal
     return () => { dead = true; };
   }, [track.id, isLive, icyArtist, icyTitle]);
 
-  // Un flux live n'a l'onglet Paroles que tant qu'un titre ICY est connu (#672).
+  // A live stream has the Lyrics tab only while an ICY title is known (#672).
   const liveLyrics = isLive && icy != null;
   useEffect(() => {
     if (isLive && !liveLyrics && tab === "lyrics") setTab("cover");
@@ -87,8 +87,8 @@ export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = fal
 
   const synced = lyrics?.synced ?? [];
   // Dernière ligne dont le timestamp est <= la position courante.
-  // Sur un flux live, `pos` compte depuis la connexion et non depuis le début du
-  // morceau (#672) : aucune ligne active plutôt qu'une ligne fausse.
+  // On a live stream `pos` counts from the connection, not from the start of the
+  // track (#672): no active line rather than a wrong one.
   let activeIdx = -1;
   for (let i = 0; i < synced.length && !isLive; i++) {
     if (synced[i][0] <= pos + 0.05) activeIdx = i;

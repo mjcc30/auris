@@ -1009,7 +1009,7 @@ async function handleApi(req, res, url) {
     const idx = firstId ? state.queue.findIndex((x) => x.id === firstId) : 0;
     return send(200, setCurrent(idx >= 0 ? idx : 0));
   }
-  // #672 : le corps surcharge l'état (autre titre ICY, position…)
+  // #672: the body overrides the state (another ICY title, position…)
   if (req.method === "POST" && path === "/api/__test/live") return send(200, goLive(JSON.parse(body || "{}")));
   // #850 : force l'état Tailscale servi par /api/remote-access (e2e + captures)
   if (req.method === "POST" && path === "/api/__test/remote-access") {
