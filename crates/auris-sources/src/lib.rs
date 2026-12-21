@@ -3,6 +3,7 @@
 pub mod archive;
 pub(crate) mod cache;
 pub mod deezer;
+mod deezer_match;
 pub mod http;
 pub mod http_raw;
 pub mod jamendo;

@@ -112,6 +112,11 @@ fn get_json(url: &str) -> Result<Value> {
     Ok(body)
 }
 
+/// `GET /track/<id>`: the tags and the `preview` of one track (#666).
+pub(crate) fn track_json(id: &str) -> Result<Value> {
+    get_json(&format!("{API}/track/{id}"))
+}
+
 fn tracks_of(body: &Value) -> Vec<Value> {
     // /search -> {"data": [...]} ; /chart/0/tracks -> {"data": [...]} ; /track/<id> has no data
     body.get("data")
@@ -356,7 +361,7 @@ impl SourceBackend for DeezerSource {
             .ok_or_else(|| AurisError::InvalidUri(rel_path.to_string()))?;
         let body = tokio::task::spawn_blocking({
             let id = track_id.to_string();
-            move || get_json(&format!("{API}/track/{id}"))
+            move || track_json(&id)
         })
         .await
         .map_err(|e| AurisError::other(format!("deezer open (join): {e}")))??;

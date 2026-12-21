@@ -82,13 +82,16 @@ the window → "External sources" results, or `search/<query>` path in Browse.
 Download: right-click menu on a track → **Download** (copies to the
 "Downloads" folder of a local source, then rescan) or **Download (ZIP)**.
 
-### Deezer — 30 s previews, no account or key
+### Deezer — full tracks by matching, no account or key
 **Deezer (30 s)** tab: no field. The root = worldwide top chart; search via
-the global search bar ("External sources" results). Playback plays the 30 s
-MP3 `preview` served by the public `api.deezer.com` API. Adding may seem
-"slow": a network probe runs immediately (health dot), and the first playback
-waits for the API response. The displayed title ("Artist — Title") comes from
-Deezer metadata.
+the global search bar ("External sources" results). Playback looks for a
+full-length copy of the track on the streaming sources, the same way as a
+Spotify track (title, artists, duration; order of *Sources → stream order*,
+#666), and plays the 30 s MP3 `preview` of the public `api.deezer.com` API
+when no reliable copy is found. No Deezer DRM is touched and no account is
+needed. Adding may seem "slow": a network probe runs immediately (health
+dot), and the first playback waits for the API response and the search. The
+displayed title ("Artist — Title") comes from Deezer metadata.
 
 ### Jamendo (Creative Commons)
 Full CC music. **Jamendo (CC)** tab + a free `client_id`: on
