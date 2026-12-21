@@ -3,7 +3,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use auris_core::{AurisError, Result, Source};
+use auris_core::{AurisError, MutexExt, Result, Source};
 use auris_sources::{SourcesManager, make_uri};
 use futures_util::StreamExt;
 
@@ -44,13 +44,13 @@ pub struct ScanStatus {
 
 impl Library {
     pub fn scan_status(&self) -> ScanStatus {
-        self.scan_status.lock().unwrap().clone()
+        self.scan_status.lock_or_recover().clone()
     }
 
     /// Launches a background scan for one source. Returns immediately.
     pub fn scan_source(&self, source_id: &str) -> Result<()> {
         {
-            let mut st = self.scan_status.lock().unwrap();
+            let mut st = self.scan_status.lock_or_recover();
             if st.running {
                 return Err(AurisError::Other("un scan est deja en cours".into()));
             }
@@ -71,7 +71,7 @@ impl Library {
         let status = self.scan_status.clone();
         let sid = source_id.to_string();
         let memo = self.memo.clone();
-        *memo.lock().unwrap() = Memos::default();
+        *memo.lock_or_recover() = Memos::default();
         std::thread::spawn(move || {
             let rt = match tokio::runtime::Builder::new_current_thread()
                 .enable_all()
@@ -79,10 +79,10 @@ impl Library {
             {
                 Ok(r) => r,
                 Err(e) => {
-                    status.lock().unwrap().last_error = Some(e.to_string());
-                    status.lock().unwrap().running = false;
-                    status.lock().unwrap().finished_at = Some(chrono::Utc::now().timestamp());
-                    *memo.lock().unwrap() = Memos::default();
+                    status.lock_or_recover().last_error = Some(e.to_string());
+                    status.lock_or_recover().running = false;
+                    status.lock_or_recover().finished_at = Some(chrono::Utc::now().timestamp());
+                    *memo.lock_or_recover() = Memos::default();
                     return;
                 }
             };
@@ -91,7 +91,7 @@ impl Library {
                 &status,
                 scan_source_blocking(db, sources, status.clone(), sid),
             );
-            *memo.lock().unwrap() = Memos::default();
+            *memo.lock_or_recover() = Memos::default();
         });
         Ok(())
     }
@@ -99,7 +99,7 @@ impl Library {
     /// Launches a scan of all active sources, chained one by one.
     pub fn scan_all(&self) -> Result<()> {
         {
-            let mut st = self.scan_status.lock().unwrap();
+            let mut st = self.scan_status.lock_or_recover();
             if st.running {
                 return Err(AurisError::Other("un scan est deja en cours".into()));
             }
@@ -126,7 +126,7 @@ impl Library {
         let mgr = self.sources.clone();
         let status = self.scan_status.clone();
         let memo = self.memo.clone();
-        *memo.lock().unwrap() = Memos::default();
+        *memo.lock_or_recover() = Memos::default();
         std::thread::spawn(move || {
             let rt = match tokio::runtime::Builder::new_current_thread()
                 .enable_all()
@@ -134,17 +134,17 @@ impl Library {
             {
                 Ok(r) => r,
                 Err(e) => {
-                    let mut st = status.lock().unwrap();
+                    let mut st = status.lock_or_recover();
                     st.last_error = Some(e.to_string());
                     st.running = false;
                     st.finished_at = Some(chrono::Utc::now().timestamp());
-                    *memo.lock().unwrap() = Memos::default();
+                    *memo.lock_or_recover() = Memos::default();
                     return;
                 }
             };
             for s in sources {
                 {
-                    let mut st = status.lock().unwrap();
+                    let mut st = status.lock_or_recover();
                     st.running = true;
                     st.source_id = Some(s.id.clone());
                     st.source_name = Some(s.name.clone());
@@ -155,10 +155,10 @@ impl Library {
                     scan_source_blocking(db.clone(), mgr.clone(), status.clone(), s.id.clone()),
                 );
             }
-            let mut st = status.lock().unwrap();
+            let mut st = status.lock_or_recover();
             st.running = false;
             st.finished_at = Some(chrono::Utc::now().timestamp());
-            *memo.lock().unwrap() = Memos::default();
+            *memo.lock_or_recover() = Memos::default();
         });
         Ok(())
     }
@@ -179,7 +179,7 @@ fn block_on_guarded(
             .or_else(|| p.downcast_ref::<String>().cloned())
             .unwrap_or_else(|| "unknown panic".into());
         tracing::error!("scan panicked: {msg}");
-        let mut st = status.lock().unwrap_or_else(|e| e.into_inner());
+        let mut st = status.lock_or_recover();
         st.running = false;
         st.phase = ScanPhase::Done;
         st.current = None;
@@ -208,7 +208,7 @@ async fn scan_source_blocking(
     source_id: String,
 ) {
     {
-        let mut st = status.lock().unwrap();
+        let mut st = status.lock_or_recover();
         st.phase = ScanPhase::Collect;
         st.total = 0;
         st.scanned = 0;
@@ -216,10 +216,10 @@ async fn scan_source_blocking(
     }
     let uris: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
     collect_audio(&sources, &source_id, "", 0, &uris, &status).await;
-    let uris = std::mem::take(&mut *uris.lock().unwrap());
+    let uris = std::mem::take(&mut *uris.lock_or_recover());
     let total = uris.len();
     {
-        let mut st = status.lock().unwrap();
+        let mut st = status.lock_or_recover();
         st.total = total;
         st.phase = ScanPhase::Probe;
     }
@@ -236,14 +236,14 @@ async fn scan_source_blocking(
             let sid = source_id.clone();
             async move {
                 {
-                    let st = status.lock().unwrap();
+                    let st = status.lock_or_recover();
                     if !st.running {
                         return; // cancelled
                     }
                 }
                 let n = scanned.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
                 {
-                    let mut st = status.lock().unwrap();
+                    let mut st = status.lock_or_recover();
                     st.scanned = n;
                     st.current = Some(uri.clone());
                 }
@@ -252,16 +252,16 @@ async fn scan_source_blocking(
                 }
                 if let Err(e) = probe_and_store(&db, &sources, &uri).await {
                     tracing::warn!("probe {uri}: {e}");
-                    let mut st = status.lock().unwrap();
+                    let mut st = status.lock_or_recover();
                     st.errors += 1;
                     st.last_error = Some(format!("{uri}: {e}"));
                 } else {
-                    status.lock().unwrap().added += 1;
+                    status.lock_or_recover().added += 1;
                 }
             }
         })
         .await;
-    let mut st = status.lock().unwrap();
+    let mut st = status.lock_or_recover();
     st.phase = ScanPhase::Done;
     st.current = None;
     st.running = false;
@@ -307,8 +307,8 @@ async fn collect_audio(
         } else if e.is_audio {
             let p = format!("{path}/{}", e.name);
             let p = p.trim_start_matches('/').to_string();
-            out.lock().unwrap().push(make_uri(source_id, &p));
-            status.lock().unwrap().total += 1;
+            out.lock_or_recover().push(make_uri(source_id, &p));
+            status.lock_or_recover().total += 1;
         }
     }
     futures_util::stream::iter(dirs)
@@ -378,6 +378,27 @@ mod tests {
         assert!(!st.running, "running stuck after panic: {st:?}");
         assert!(lib.scan_all().is_ok());
         let _ = wait_idle(&lib);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn library_still_answers_after_a_panic_in_a_lock_holder_615() {
+        let (root, lib, id) = lib_with_panicking_file();
+        let (memo, status) = (lib.memo.clone(), lib.scan_status.clone());
+        let holder = std::thread::spawn(move || {
+            let _memo = memo.lock().unwrap();
+            let _status = status.lock().unwrap();
+            panic!("simulated poison");
+        });
+        assert!(holder.join().is_err());
+        assert!(lib.memo.is_poisoned() && lib.scan_status.is_poisoned());
+
+        assert!(!lib.scan_status().running);
+        assert!(lib.tracks().is_empty());
+        assert!(lib.albums().is_empty());
+        lib.invalidate();
+        assert!(lib.scan_source(&id).is_ok());
+        assert!(!wait_idle(&lib).running);
         let _ = std::fs::remove_dir_all(&root);
     }
 }
