@@ -11,7 +11,8 @@ import { archiveItemId, sourceBadge, sourceIdFromUri } from "../sources";
 import { CATS, CAT_LABEL, catTotal, effectiveCat, filterFormat, groupEntriesBySource, sortBy, sourceRowLabel, toTriple, totalOf, trackFormats, type SearchCat, type SortKey } from "../searchSort";
 import { saveSearch, takeSearch } from "../searchResume";
 import { cl } from "../text";
-import { isSpotifyLink, spotifyTitle } from "../spotifyLink";
+import { isSpotifyLink } from "../spotifyLink";
+import { SpotifyHeader } from "../components/SpotifyHeader";
 import type { LibProps } from "./types";
 import { useEffect, useRef, useState } from "react";
 
@@ -192,17 +193,22 @@ export function SearchView({ sources, q0, nonce, playAll, playUri, act, say, ope
       {loading && <div className="empty">{t("Recherche…")}</div>}
       {!loading && spotify && (
         <div>
-          <h2>{spotifyTitle(spotify.kind, spotify.name)}</h2>
+          <SpotifyHeader res={spotify} />
           {/* #872 : la sonde Spotify (extraits 30 s) est joignable depuis ici —
               probe_uri est renvoyé par /api/spotify/resolve quand une source
               spotifyprobe active existe ; openItem l'ouvre dans Parcourir. */}
-          {spotify.probe_uri && (
-            <div className="search-filters">
+          <div className="search-filters">
+            {spotify.tracks.length > 0 && (
+              <button className="btn sm" onClick={() => playAll(spotify.tracks)}>
+                <Icon name="play" size={14} filled /> {t("Tout lire")}
+              </button>
+            )}
+            {spotify.probe_uri && (
               <button className="btn ghost sm" onClick={() => spotify.probe_uri && openItem(spotify.probe_uri)}>
                 <Icon name="spotify" size={14} /> {t("Écouter les extraits 30 s")}
               </button>
-            </div>
-          )}
+            )}
+          </div>
           {spotify.tracks.length === 0
             ? <EmptyState icon="search" title={t("Aucun résultat pour « {q} »", { q: q.trim() })} desc={t("Essayez un autre mot-clé, un artiste ou une autre source.")} />
             : <TrackTable tracks={spotify.tracks} playAll={playAll} favs={favs} onToggleFav={onToggleFav} sources={sources} />}

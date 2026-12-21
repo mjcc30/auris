@@ -209,7 +209,7 @@ export function SourceModal({ source, sources, onClose, refresh, say, onProbe }:
             <div className="span2 meta">Extraits 30 s via l'API publique Deezer — recherche et top du chart jouables directement, sans compte ni clé.</div>
           )}
           {tab === "spotifyprobe" && (
-            <div className="span2 meta">Extraits 30 s via les pages publiques open.spotify.com — collez un lien Spotify (piste, album, playlist ou artiste) dans la Recherche, puis cliquez « Écouter les extraits 30 s » dans les résultats pour l'ouvrir dans Parcourir et écouter les extraits, sans compte. Limites : 50 pistes par playlist, 10 titres par artiste. Pas de recherche ni de lecture complète.</div>
+            <div className="span2 meta">Extraits 30 s via les pages publiques open.spotify.com — collez un lien Spotify (piste, album, playlist ou artiste) dans la Recherche, puis cliquez « Écouter les extraits 30 s » dans les résultats pour l'ouvrir dans Parcourir et écouter les extraits, sans compte. Limite : 10 titres par artiste. Pas de recherche ni de lecture complète.</div>
           )}
           {tab === "jamendo" && (
             <>

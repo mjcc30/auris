@@ -8,6 +8,7 @@ import type { AudioFormat, BrowseEntry, HistoryTrack, LiveClients, PlayerState, 
 // importés via « ../api » sont ré-exportés (knip).
 export type { AudioFormat, BrowseEntry, HistoryTrack, LiveClients, PlayerState, ResolvedSource, Track } from "./apiPlayer";
 import type { RemoteAccess, TailscaleCommandResult, TailscaleInstallResult, TailscaleStatus } from "./remoteAccess";
+import type { SpotifyEntity } from "./spotifyLink";
 import type {
   SystemInfo,
   UpdateInfo,
@@ -1211,9 +1212,10 @@ export const api = {
   state: () => req<PlayerState>("/api/state"),
   play: (uri: string, title?: string) => req<PlayerState>("/api/player/play", post({ uri, ...(title ? { title } : {}) })),
   /** #582: reads a Spotify link into queue tracks (library copy or spotify:track:<id>).
-   *  #872: `probe_uri` = browse URI of the same link on the Spotify probe source (30 s previews), when configured. */
+   *  #872: `probe_uri` = browse URI of the same link on the Spotify probe source (30 s previews), when configured.
+   *  #852: `cover_url`, `artist`, `year` = header of the album view. */
   spotifyResolve: (url: string) =>
-    req<{ kind: "track" | "album" | "playlist" | "artist"; name: string; tracks: Track[]; probe_uri?: string | null }>("/api/spotify/resolve", post({ url: url.trim() })),
+    req<SpotifyEntity & { probe_uri?: string | null }>("/api/spotify/resolve", post({ url: url.trim() })),
   /** #832: copies of a Spotify track found on the sources (« Choisir une autre vidéo »). */
   spotifyCandidates: (uri: string) =>
     req<MatchCandidate[]>(`/api/spotify/candidates?uri=${encodeURIComponent(uri)}`),

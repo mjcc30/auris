@@ -325,8 +325,25 @@ test("un lien Spotify est résolu : titre « Spotify · … », pistes, lecture 
   const hero = page.locator(".search-hero input");
   await hero.fill("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M");
   await hero.press("Enter");
-  await expect(page.locator(".content h2", { hasText: "Spotify · liste de lecture Playlist Test" })).toBeVisible();
+  await expect(page.locator(".artist-head h1", { hasText: "Playlist Test" })).toBeVisible();
   await expect(page.locator("table.tracks tbody tr")).toHaveCount(2);
   await page.locator("table.tracks tbody tr").nth(0).click();
+  await expect.poll(async () => (await (await page.request.get("/api/state")).json()).queue.length).toBe(2);
+});
+
+// #852 — a Spotify album link opens the album view: cover, name, artist · year, and "Tout lire" queues every track.
+test("un lien d'album Spotify affiche la vue album et « Tout lire » met tout en file (#852)", async ({ page }) => {
+  await page.request.post("/api/__test/reset");
+  await page.goto("/");
+  await page.locator(".nav-item", { hasText: "Recherche" }).click();
+  const hero = page.locator(".search-hero input");
+  await hero.fill("https://open.spotify.com/album/4m2880jivSbbyEGAKfITCa");
+  await hero.press("Enter");
+  const head = page.locator(".artist-head");
+  await expect(head.locator("h1")).toHaveText("Album Test");
+  await expect(head).toContainText("Spotify · album");
+  await expect(head).toContainText("Artiste Test · 1987 · 2 titres");
+  await expect(head.locator(".cover img")).toBeVisible();
+  await page.getByRole("button", { name: "Tout lire" }).click();
   await expect.poll(async () => (await (await page.request.get("/api/state")).json()).queue.length).toBe(2);
 });
