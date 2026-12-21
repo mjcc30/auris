@@ -1,10 +1,16 @@
-/* #850 — Réglages → Accès distant (Tailscale), lecture seule. */
+/* #850 — Réglages → Accès distant (Tailscale), lecture seule. #874 : binaire géré par Auris. */
 .remote-access { display: flex; flex-direction: column; gap: 14px; padding: 6px 0; }
 .remote-access .set-desc { margin: 0; }
 .ra-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .ra-head .ra-refresh { margin-left: auto; }
 .ra-url { color: var(--accent-ink); font-weight: 600; overflow-wrap: anywhere; }
 .ra-error { color: #ff6b6b; font-size: 13px; }
+.ra-managed { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.ra-managed-status { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ra-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.ra-login { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.ra-login p { margin: 0; }
+.ra-output { margin: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); font-size: 12.5px; color: var(--text-dim); white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
 .ra-steps { list-style: decimal; margin: 0; padding: 0 0 0 22px; display: flex; flex-direction: column; gap: 10px; }
 .ra-steps li { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
 .ra-steps li::marker { color: var(--text-dim); font-weight: 700; }

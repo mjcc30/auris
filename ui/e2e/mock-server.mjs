@@ -8,7 +8,7 @@ import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
 import { ARCHIVE_FILTER_MOCK, BROWSE_MOCK, resetBrowseMock, SEARCH_ALBUMS_MOCK, SEARCH_ARTISTS_MOCK, SEARCH_PLAYLISTS_MOCK, SEARCH_RADIOS_MOCK, SEARCH_SOURCES_MOCK, SEARCH_TRACKS_MOCK } from "./mock-data.mjs";
-import { REMOTE_DEFAULT, REMOTE_STATES, remoteAccessBody } from "./mock-remote-access.mjs";
+import { REMOTE_DEFAULT, REMOTE_STATES, TAILSCALE_LOGIN_URL, remoteAccessBody, tailscaleStatusBody } from "./mock-remote-access.mjs";
 
 const DIST = fileURLToPath(new URL("../dist", import.meta.url));
 const PORT = Number(process.env.PORT || 4173);
@@ -144,6 +144,8 @@ let skips = {};
 // #200 : statut yt-dlp mock, basculé à « installé » par POST /api/ytdlp/install
 const ytdlpInit = () => ({ installed: false, version: null, path: "yt-dlp", source: "path", managed_path: "/data/auris/bin/yt-dlp" });
 let ytdlp = ytdlpInit();
+// #874 : binaire Tailscale géré par Auris, basculé à « installé » par POST /api/remote-access/tailscale/install
+let tsInstalled = false;
 let mockChannel = "stable"; // #309
 let mockUpdate = null; // #309 : payload GET /api/system/update forcé par un test
 function flowStatus() {
@@ -313,6 +315,8 @@ const GET_ROUTES = {
   "/api/auth/status": { required: false, authenticated: true },
   // #850: read-only Tailscale state, switchable with POST /api/__test/remote-access
   "/api/remote-access": () => remoteAccessBody(remoteState, settings),
+  // #874: Auris-managed Tailscale binary
+  "/api/remote-access/tailscale/status": () => tailscaleStatusBody(tsInstalled),
   "/api/state": () => state,
   // #794: a DSD track on a Linux DAC; dsd_mode follows the saved setting, native uses the ALSA "dsd-natif" backend
   "/api/signal-path": () => ({
@@ -959,8 +963,24 @@ async function handleApi(req, res, url) {
     ytdlp = { installed: true, version: "2026.01.01", path: "/data/auris/bin/yt-dlp", source: "data", managed_path: "/data/auris/bin/yt-dlp" };
     return send(200, { installed: true, version: "2026.01.01", path: "/data/auris/bin/yt-dlp", asset: "yt-dlp", release: "2026.01.01" });
   }
+  // #874 : installation du binaire Tailscale géré par Auris
+  if (req.method === "POST" && path === "/api/remote-access/tailscale/install") {
+    tsInstalled = true;
+    return send(200, { installed: true, version: "1.106.7", path: "/data/auris/bin/tailscale", release: "1.106.7" });
+  }
+  // #874 : « tailscale up » headless — le mock renvoie l'URL de login
+  if (req.method === "POST" && path === "/api/remote-access/tailscale/up") {
+    // #880 : une machine déjà authentifiée (not_published / ready) répond ok, sans URL
+    if (remoteState === "not_published" || remoteState === "ready") return send(200, { ok: true, output: "" });
+    return send(200, { ok: false, output: `To authenticate, visit:\n\n\t${TAILSCALE_LOGIN_URL}\n`, login_url: TAILSCALE_LOGIN_URL });
+  }
+  // #874 : « tailscale serve » — le mock publie Auris (état ready)
+  if (req.method === "POST" && path === "/api/remote-access/tailscale/serve") {
+    remoteState = "ready";
+    return send(200, { ok: true, output: "" });
+  }
   if (req.method === "GET" && path === "/api/__test/raw-settings") return send(200, settings);
-  if (req.method === "POST" && path === "/api/__test/reset") { settings.system.access_token = null; settings.system.behind_tls_proxy = false; settings.lastfm = {}; settings.listenbrainz = {}; settings.spotify = {}; state = initialState(); rec = { recording: false, url: null, started_at: null, elapsed_secs: 0, current_title: null, bytes_written: 0, files: [], output_dir: null, error: null }; recFiles = recFilesInit(); resetBrowseMock(); flow = { active: false, started_at: null, generated_at: null, count: 0, seed: null }; skips = {}; ytdlp = ytdlpInit(); mockChannel = "stable"; mockUpdate = null; mockSources = []; lastSourceWrite = null; mockHealth = []; mockScan = scanIdle(); mockScanPolls = 0; mockOauth = new Set(); mockOauthExpired = new Set(); mockPins = { albums: [], playlists: [], radios: [] }; mockPlaylists = []; installedPlugins = []; installedThemes = []; mockShares = []; remoteState = REMOTE_DEFAULT; btState = BT_IDLE; castState = CAST_IDLE; mockTarget = null; mrState = { self_id: "mock-self", self_name: "Auris Mock", peers: [], groups: [], clocks: [] }; broadcast(); return send(200, state); }
+  if (req.method === "POST" && path === "/api/__test/reset") { settings.system.access_token = null; settings.system.behind_tls_proxy = false; settings.lastfm = {}; settings.listenbrainz = {}; settings.spotify = {}; state = initialState(); rec = { recording: false, url: null, started_at: null, elapsed_secs: 0, current_title: null, bytes_written: 0, files: [], output_dir: null, error: null }; recFiles = recFilesInit(); resetBrowseMock(); flow = { active: false, started_at: null, generated_at: null, count: 0, seed: null }; skips = {}; ytdlp = ytdlpInit(); tsInstalled = false; mockChannel = "stable"; mockUpdate = null; mockSources = []; lastSourceWrite = null; mockHealth = []; mockScan = scanIdle(); mockScanPolls = 0; mockOauth = new Set(); mockOauthExpired = new Set(); mockPins = { albums: [], playlists: [], radios: [] }; mockPlaylists = []; installedPlugins = []; installedThemes = []; mockShares = []; remoteState = REMOTE_DEFAULT; btState = BT_IDLE; castState = CAST_IDLE; mockTarget = null; mrState = { self_id: "mock-self", self_name: "Auris Mock", peers: [], groups: [], clocks: [] }; broadcast(); return send(200, state); }
   if (req.method === "POST" && path === "/api/__test/set-update") {
     // #309 : force le payload de GET /api/system/update (ex. erreur de check)
     mockUpdate = data.update ?? null;

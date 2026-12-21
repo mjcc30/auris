@@ -166,6 +166,66 @@ async fn without_the_funnel_header_nothing_changes() {
 }
 
 #[tokio::test]
+async fn tailscale_action_routes_are_behind_auth_and_the_funnel_guard_874() {
+    // The four #874 routes, none of which may run without authentication.
+    const ROUTES: [(&str, &str); 4] = [
+        ("GET", "/api/remote-access/tailscale/status"),
+        ("POST", "/api/remote-access/tailscale/install"),
+        ("POST", "/api/remote-access/tailscale/up"),
+        ("POST", "/api/remote-access/tailscale/serve"),
+    ];
+    let (base, _s) = spawn_server(Some(TOKEN), false).await;
+    let http = reqwest::Client::new();
+    for (method, path) in ROUTES {
+        let req = if method == "GET" {
+            http.get(format!("{base}{path}"))
+        } else {
+            http.post(format!("{base}{path}"))
+        };
+        let resp = req.send().await.unwrap();
+        assert_eq!(resp.status(), 401, "{method} {path} without a token");
+        // Funnel requests get the bare 404 before auth, like every route.
+        let req = if method == "GET" {
+            http.get(format!("{base}{path}"))
+        } else {
+            http.post(format!("{base}{path}"))
+        };
+        let resp = req
+            .header("Tailscale-Funnel-Request", "?1")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), 404, "{method} {path} through Funnel");
+    }
+}
+
+#[tokio::test]
+async fn tailscale_status_keeps_its_shape_874() {
+    // Read-only probe of the machine running the tests: only the shape is
+    // pinned, never the installed state.
+    let (base, _s) = spawn_server(None, false).await;
+    let http = reqwest::Client::new();
+    let v: serde_json::Value = http
+        .get(format!("{base}/api/remote-access/tailscale/status"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(v["installed"].is_boolean(), "{v}");
+    assert!(v["path"].is_string(), "{v}");
+    assert!(v["managed_path"].is_string(), "{v}");
+    assert!(
+        ["data", "path"].contains(&v["source"].as_str().unwrap_or("")),
+        "{v}"
+    );
+    if v["installed"] == true {
+        assert!(v["version"].is_string(), "{v}");
+    }
+}
+
+#[tokio::test]
 async fn remote_access_reports_state_and_security() {
     let (base, state) = spawn_server(None, true).await;
     let port = state.bound_addr.read().unwrap().unwrap().port();

@@ -85,3 +85,84 @@ test.describe("Réglages : Accès distant (#850)", () => {
     await expect(g.getByRole("button", { name: /Exécuter|Lancer|Run/ })).toHaveCount(0);
   });
 });
+
+test.describe("Réglages : Accès distant — installation Tailscale (#874)", () => {
+  test("le binaire géré affiche son statut et le bouton d'installation", async ({ page }) => {
+    const g = await openRemoteAccess(page, "not_installed");
+    await expect(g.locator(".ra-managed")).toContainText("Non trouvé (cherché : tailscale)");
+    await expect(g.getByRole("button", { name: "Installer Tailscale", exact: true })).toBeEnabled();
+    // no binary anywhere: the single configure action stays disabled (#880)
+    await expect(g.getByRole("button", { name: "Configurer Tailscale" })).toBeDisabled();
+    await expect(g.getByRole("button", { name: "Connecter au tailnet" })).toHaveCount(0);
+    await expect(g.getByRole("button", { name: "Publier en HTTPS" })).toHaveCount(0);
+  });
+
+  test("installer Tailscale demande consentement puis affiche la version", async ({ page }) => {
+    const g = await openRemoteAccess(page, "not_installed");
+    let dialogMessage = "";
+    page.once("dialog", async (d) => { dialogMessage = d.message(); await d.accept(); });
+    await g.getByRole("button", { name: "Installer Tailscale", exact: true }).click();
+    await expect.poll(() => dialogMessage).toContain("pkgs.tailscale.com");
+    await expect(g.locator(".ra-managed")).toContainText("Installé — v1.106.7 (géré par Auris)");
+  });
+
+  test("refuser le consentement n'installe rien", async ({ page }) => {
+    const g = await openRemoteAccess(page, "not_installed");
+    page.once("dialog", (d) => d.dismiss());
+    await g.getByRole("button", { name: "Installer Tailscale", exact: true }).click();
+    await page.waitForTimeout(300);
+    await expect(g.locator(".ra-managed")).toContainText("Non trouvé");
+  });
+
+  test("« Configurer Tailscale » affiche l'URL de login headless (#880)", async ({ page }) => {
+    const g = await openRemoteAccess(page, "stopped");
+    await g.getByRole("button", { name: "Configurer Tailscale" }).click();
+    const link = g.locator(".ra-login a");
+    await expect(link).toHaveAttribute("href", "https://login.tailscale.com/a/mock874");
+    await expect(link).toHaveAttribute("target", "_blank");
+  });
+
+  test("« Configurer Tailscale » enchaîne up puis serve et publie Auris (#880)", async ({ page }) => {
+    const g = await openRemoteAccess(page, "not_published");
+    await g.getByRole("button", { name: "Configurer Tailscale" }).click();
+    await expect(g.getByRole("status")).toHaveText("Prêt");
+    await expect(g.locator("a.ra-url")).toHaveAttribute("href", "https://auris-mock.tailnet-mock.ts.net");
+    await expect(g.getByRole("button", { name: "Tailscale configuré" })).toBeDisabled();
+  });
+});
+
+test.describe("Réglages : Accès distant — chaîne headless (#880)", () => {
+  test("l'URL de login est suivie du poll puis de serve automatique, une seule fois", async ({ page }) => {
+    const g = await openRemoteAccess(page, "stopped");
+    let serveCalls = 0;
+    page.on("request", (r) => { if (r.method() === "POST" && r.url().endsWith("/api/remote-access/tailscale/serve")) serveCalls++; });
+    await g.getByRole("button", { name: "Configurer Tailscale" }).click();
+    await expect(g.locator(".ra-login")).toBeVisible();
+    // the user finishes the login elsewhere: the next status poll sees the new state
+    await page.request.post("/api/__test/remote-access", { data: { state: "not_published" } });
+    await expect(g.getByRole("status")).toHaveText("Prêt", { timeout: 8000 });
+    await expect(g.locator(".ra-login")).toHaveCount(0);
+    await expect(g.getByRole("button", { name: "Tailscale configuré" })).toBeDisabled();
+    await page.waitForTimeout(3500); // a stray interval would poll again; serve must not rerun
+    expect(serveCalls).toBe(1);
+  });
+
+  test("le poll s'arrête après ~5 min mais l'URL et Actualiser restent disponibles", async ({ page }) => {
+    await page.clock.install();
+    const g = await openRemoteAccess(page, "stopped");
+    let polls = 0;
+    page.on("request", (r) => { if (r.method() === "GET" && r.url().endsWith("/api/remote-access")) polls++; });
+    await g.getByRole("button", { name: "Configurer Tailscale" }).click();
+    await expect(g.locator(".ra-login")).toBeVisible();
+    await page.clock.runFor(6 * 60 * 1000);
+    await page.waitForTimeout(300);
+    const after = polls;
+    expect(after).toBeLessThanOrEqual(101);
+    await page.clock.runFor(60 * 1000);
+    await page.waitForTimeout(300);
+    expect(polls).toBe(after);
+    await expect(g.locator(".ra-login a")).toBeVisible();
+    await g.getByRole("button", { name: "Actualiser" }).click();
+    await expect.poll(() => polls).toBe(after + 1);
+  });
+});

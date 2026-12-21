@@ -81,6 +81,7 @@ pub fn analyze(
     if status.get("BackendState").and_then(Value::as_str) != Some("Running") {
         return build(RemoteState::Stopped, None, 443, auris_port, security);
     }
+    let free_port = free_https_port(serve);
     let serve: Value = serve
         .and_then(|s| serde_json::from_str(s).ok())
         .unwrap_or(Value::Null);
@@ -92,13 +93,29 @@ pub fn analyze(
         };
         return build(RemoteState::Ready, Some(url), port, auris_port, security);
     }
+    build(
+        RemoteState::NotPublished,
+        None,
+        free_port,
+        auris_port,
+        security,
+    )
+}
+
+/// First HTTPS port of `SERVE_HTTPS_PORTS` not already published, from the
+/// raw `tailscale serve status --json` output (absent or unparseable output
+/// means nothing is published yet, so 443). Used by `analyze` and by the
+/// `serve` action of #874.
+pub fn free_https_port(serve: Option<&str>) -> u16 {
+    let serve: Value = serve
+        .and_then(|s| serde_json::from_str(s).ok())
+        .unwrap_or(Value::Null);
     let used = used_ports(&serve);
-    let port = SERVE_HTTPS_PORTS
+    SERVE_HTTPS_PORTS
         .iter()
         .copied()
         .find(|p| !used.contains(p))
-        .unwrap_or(SERVE_HTTPS_PORTS[2]);
-    build(RemoteState::NotPublished, None, port, auris_port, security)
+        .unwrap_or(SERVE_HTTPS_PORTS[2])
 }
 
 fn build(
@@ -188,6 +205,135 @@ fn proxies_to_loopback(proxy: &str, port: u16) -> bool {
     };
     let host = host.trim_start_matches('[').trim_end_matches(']');
     matches!(host, "127.0.0.1" | "localhost" | "::1") && p.parse() == Ok(port)
+}
+
+// #874 — managed Tailscale install from the UI (same pattern as yt-dlp #200):
+// pure helpers and the models shared by auris-sources (logic) and auris-web
+// (transport). No I/O here.
+
+/// Base URL of the official stable static tarballs (#874).
+pub const PKGS_STABLE: &str = "https://pkgs.tailscale.com/stable/";
+
+/// Go-style arch of the static tarball for a Rust (OS, arch) pair.
+/// Only Linux ships static tarballs; Windows and macOS install through
+/// their own installers, so the managed install refuses them.
+pub fn tarball_arch(os: &str, arch: &str) -> Option<&'static str> {
+    if os != "linux" {
+        return None;
+    }
+    Some(match arch {
+        "x86_64" => "amd64",
+        "aarch64" => "arm64",
+        "arm" => "arm",
+        "x86" => "x86",
+        "powerpc64" => "ppc64le",
+        "s390x" => "s390x",
+        "riscv64" => "riscv64",
+        _ => return None,
+    })
+}
+
+/// File name of a stable static tarball, e.g. `tailscale_1.106.7_amd64.tgz`.
+pub fn tarball_name(version: &str, arch: &str) -> String {
+    format!("tailscale_{version}_{arch}.tgz")
+}
+
+/// Latest version announced by the stable listing page: the version of the
+/// first `tailscale_X.Y.Z_<arch>.tgz` link (the default page shows the
+/// latest release only).
+pub fn latest_version_from_listing(html: &str) -> Option<String> {
+    let mut rest = html;
+    while let Some(i) = rest.find("tailscale_") {
+        rest = &rest[i + "tailscale_".len()..];
+        if let Some(v) = version_prefix(rest) {
+            return Some(v);
+        }
+    }
+    None
+}
+
+/// `X.Y.Z_<arch>.tgz` at the start of `s` → the version `X.Y.Z`.
+fn version_prefix(s: &str) -> Option<String> {
+    let (version, after) = s.split_once('_')?;
+    let mut parts = version.split('.');
+    let valid = parts.clone().count() == 3
+        && parts.all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()));
+    if !valid {
+        return None;
+    }
+    let arch = after.split(".tgz").next()?;
+    (!arch.is_empty() && arch.chars().all(|c| c.is_ascii_alphanumeric()))
+        .then(|| version.to_string())
+}
+
+/// First 64-hex-digit token of a `.sha256` response (bare digest or a
+/// coreutils `<hex>  <name>` line).
+pub fn sha256_from_text(text: &str) -> Option<String> {
+    text.split_whitespace().find_map(|tok| {
+        (tok.len() == 64 && tok.chars().all(|c| c.is_ascii_hexdigit())).then(|| tok.to_string())
+    })
+}
+
+/// Login URL printed by `tailscale up` on a headless machine
+/// (`https://login.tailscale.com/a/...`), surrounded by whitespace,
+/// quotes or punctuation.
+pub fn login_url_from_output(output: &str) -> Option<String> {
+    output.split_whitespace().find_map(|tok| {
+        let tok = tok.trim_matches(|c| matches!(c, '"' | '\'' | '(' | ')' | '.' | ','));
+        tok.starts_with("https://login.tailscale.com/a/")
+            .then(|| tok.to_string())
+    })
+}
+
+/// Binary carried by a static tarball member path: `tailscale` or
+/// `tailscaled` (the systemd unit and docs are ignored).
+pub fn binary_member_name(path: &str) -> Option<&'static str> {
+    match path.rsplit('/').next()? {
+        "tailscale" => Some("tailscale"),
+        "tailscaled" => Some("tailscaled"),
+        _ => None,
+    }
+}
+
+/// Status of the Tailscale binary Auris can use (#874) — response of
+/// `GET /api/remote-access/tailscale/status`.
+#[derive(Debug, Clone, Serialize)]
+pub struct TailscaleStatus {
+    /// Binary found and `--version` answered.
+    pub installed: bool,
+    pub version: Option<String>,
+    /// Path actually used.
+    pub path: String,
+    /// Origin: "data" (`<data_dir>/bin`, managed by Auris) or "path" (PATH).
+    pub source: &'static str,
+    /// Path managed by Auris, where `install` writes the binaries.
+    pub managed_path: String,
+}
+
+/// Response of `POST /api/remote-access/tailscale/install` (#874).
+#[derive(Debug, Clone, Serialize)]
+pub struct TailscaleInstallReport {
+    pub installed: bool,
+    pub version: Option<String>,
+    pub path: String,
+    /// Stable release downloaded (e.g. "1.106.7").
+    pub release: String,
+}
+
+/// Response of the user-triggered `up` / `serve` actions (#874).
+#[derive(Debug, Clone, Serialize)]
+pub struct TailscaleCommandResult {
+    /// The command exited successfully.
+    pub ok: bool,
+    /// Combined stdout/stderr, shown in the UI when the command fails or
+    /// waits for authentication.
+    pub output: String,
+    /// Headless auth URL extracted from the output of `tailscale up`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub login_url: Option<String>,
+    /// Set when no Tailscale binary could be run at all.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 #[cfg(test)]

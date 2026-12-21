@@ -271,6 +271,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "smb2",
+ "tar",
  "tokio",
  "tracing",
  "url",
