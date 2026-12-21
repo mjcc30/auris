@@ -504,4 +504,41 @@ export const buildScenarios = ({ BASE, OUT, post, openHome }) => ({
     }
     await open("not_published");
   },
+  // #874 — Réglages → Accès distant : installation de Tailscale depuis l'UI.
+  // Sur main (avant) : pas de bloc « binaire géré », pas de bouton
+  // d'installation. Sur la branche (après) : issue-874-installed.png = binaire
+  // installé depuis le panneau (consentement accepté), issue-874-login.png =
+  // URL de login headless après « Connecter au tailnet » ; la capture finale
+  // issue-874.png montre ce dernier état.
+  874: async (page) => {
+    await post("/api/__test/reset");
+    await post("/api/__test/remote-access", { state: "not_installed" });
+    await page.goto(BASE + "/", { waitUntil: "networkidle" });
+    await page.locator(".nav-item", { hasText: "Réglages" }).click();
+    const group = page.locator(".set-group", { hasText: "Accès distant" });
+    if ((await group.count()) === 0) return; // before: section absent
+    await group.locator(".set-group-head").click();
+    // the managed block mounts once the status request answered
+    await group.locator(".ra-managed").waitFor({ timeout: 5000 }).catch(() => {});
+    const install = group.getByRole("button", { name: "Installer Tailscale", exact: true });
+    if ((await install.count()) === 0) return; // before: no managed install yet
+    // after: install from the panel (consent popup accepted)
+    page.once("dialog", (d) => d.accept());
+    await install.click();
+    await group.locator(".ra-managed", { hasText: "Installé" }).waitFor({ timeout: 5000 }).catch(() => {});
+    await group.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: join(OUT, "issue-874-installed.png") });
+    // headless flow: « Connecter au tailnet » shows the login URL
+    await page.reload({ waitUntil: "networkidle" });
+    await page.locator(".nav-item", { hasText: "Réglages" }).click();
+    const g2 = page.locator(".set-group", { hasText: "Accès distant" });
+    await g2.locator(".set-group-head").click();
+    await g2.locator(".ra-managed").waitFor({ timeout: 5000 }).catch(() => {});
+    await g2.getByRole("button", { name: "Connecter au tailnet" }).click();
+    await g2.locator(".ra-login a").waitFor({ timeout: 5000 }).catch(() => {});
+    await g2.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: join(OUT, "issue-874-login.png") });
+  },
 });
