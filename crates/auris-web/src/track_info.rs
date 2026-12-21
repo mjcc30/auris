@@ -17,7 +17,7 @@ use auris_core::{AurisError, Track, lyrics};
 use auris_player::{TrackMeta, probe_meta_with_path};
 
 use crate::util::urlencode;
-use crate::{ApiError, ApiResult, AppState, cover_url, http_get_async, lastfm};
+use crate::{ApiError, ApiResult, AppState, cover_url, http_get_async, lastfm, lrclib};
 
 /// Track for the info/lyrics routes: the library copy first, else the
 /// current or queued track of the engine with the same id (#833) — a track
@@ -110,66 +110,8 @@ pub(crate) async fn get_lyrics(
         .or(t.duration_secs)
         .map(|d| d.round() as u64)
         .unwrap_or(0);
-    // 1) lrclib exact match
-    let url = format!(
-        "https://lrclib.net/api/get?artist_name={}&track_name={}&album_name={}&duration={}",
-        urlencode(&artist),
-        urlencode(&title),
-        urlencode(&album),
-        duration
-    );
-    let pick = |v: &serde_json::Value| -> Option<(Option<String>, Option<String>)> {
-        let synced = v.get("syncedLyrics").and_then(|x| x.as_str());
-        let plain = v.get("plainLyrics").and_then(|x| x.as_str());
-        if synced.map(|x| !x.is_empty()).unwrap_or(false)
-            || plain.map(|x| !x.is_empty()).unwrap_or(false)
-        {
-            Some((
-                synced.filter(|x| !x.is_empty()).map(str::to_string),
-                plain.filter(|x| !x.is_empty()).map(str::to_string),
-            ))
-        } else {
-            None
-        }
-    };
-    let mut hit = http_get_async(&s, &url)
-        .await
-        .and_then(|body| serde_json::from_str::<serde_json::Value>(&body).ok())
-        .and_then(|v| pick(&v));
-    // 2) lrclib search
-    if hit.is_none() {
-        let url = format!(
-            "https://lrclib.net/api/search?track_name={}&artist_name={}",
-            urlencode(&title),
-            urlencode(&artist)
-        );
-        hit = http_get_async(&s, &url)
-            .await
-            .and_then(|body| serde_json::from_str::<Vec<serde_json::Value>>(&body).ok())
-            .and_then(|arr| arr.iter().find_map(pick));
-    }
-    let Some((synced_raw, plain_raw)) = hit else {
-        return Ok(Json(serde_json::json!({
-            "track_id": track_id,
-            "source": "none",
-            "plain": serde_json::Value::Null,
-            "synced": Vec::<serde_json::Value>::new(),
-        })));
-    };
-    let plain = plain_raw
-        .filter(|p| !p.trim().is_empty())
-        .or_else(|| synced_raw.as_deref().map(lyrics::plain_text))
-        .unwrap_or_default();
-    let synced = synced_raw
-        .as_deref()
-        .map(lyrics::parse_lrc)
-        .unwrap_or_default();
-    Ok(Json(serde_json::json!({
-        "track_id": track_id,
-        "source": "lrclib",
-        "plain": plain,
-        "synced": synced,
-    })))
+    let hit = lrclib::find(&s, &artist, &title, &album, duration).await;
+    Ok(Json(lrclib::response("track_id", track_id.into(), hit)))
 }
 
 /// GET /api/infos/{track_id} — current playback info: track metadata,

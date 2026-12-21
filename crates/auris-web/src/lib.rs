@@ -39,6 +39,7 @@ pub mod fs;
 mod lastfm;
 mod listenbrainz;
 pub mod live;
+mod lrclib;
 mod mix;
 pub mod mpd;
 mod multiroom;

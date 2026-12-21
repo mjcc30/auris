@@ -97,7 +97,10 @@ pub fn parse_icy_title(raw: &str) -> Option<(String, String)> {
     }
     let (i, len) = best?;
     let artist = raw[..i].split_whitespace().collect::<Vec<_>>().join(" ");
-    let title = raw[i + len..].split_whitespace().collect::<Vec<_>>().join(" ");
+    let title = raw[i + len..]
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
     if artist.is_empty() || title.is_empty() {
         return None;
     }
@@ -153,7 +156,10 @@ mod tests {
     fn parse_icy_title_separators_and_spaces() {
         let want = Some(("Daft Punk".to_string(), "One More Time".to_string()));
         assert_eq!(parse_icy_title("Daft Punk - One More Time"), want);
-        assert_eq!(parse_icy_title("  Daft  Punk \u{2013} One More Time "), want);
+        assert_eq!(
+            parse_icy_title("  Daft  Punk \u{2013} One More Time "),
+            want
+        );
         assert_eq!(parse_icy_title("Daft Punk \u{2014} One More Time"), want);
     }
 
