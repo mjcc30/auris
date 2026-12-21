@@ -700,7 +700,22 @@ export const buildScenarios = ({ BASE, OUT, post, openHome }) => ({
     await post("/api/__test/live", {});
     await page.goto(BASE + "/", { waitUntil: "networkidle" });
     await page.locator("footer.player .cover").click();
-    await page.locator(".np-panel").waitFor({ state: "visible" });
+    const panel = page.locator(".np-panel");
+    await panel.waitFor({ state: "visible" });
+    await page.waitForTimeout(500);
+    const lyrics = panel.locator(".np-tab", { hasText: "Paroles" });
+    if (await lyrics.count()) {
+      await lyrics.click();
+      await panel.locator(".np-lyrics .line").first().waitFor();
+      await page.waitForTimeout(500); // tab transition
+      await page.screenshot({ path: `${OUT}/issue-672-lyrics.png` });
+      await panel.locator(".np-tab", { hasText: "Radio" }).click();
+    }
+    const desktop = page.viewportSize();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: `${OUT}/issue-672-mobile.png` });
+    await page.setViewportSize(desktop);
     await page.waitForTimeout(500);
   },
 });
