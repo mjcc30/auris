@@ -1,12 +1,11 @@
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { readStyles } from "./styles/readStyles";
 
 // #436 — rangée d'icônes système en bas de la sidebar façon Nova.
 // Régression par lecture de styles.css (comportement couvert par
 // e2e/sysicons.spec.ts en navigateur réel).
 
-const css = readFileSync(fileURLToPath(new URL("./styles.css", import.meta.url)), "utf-8");
+const css = readStyles();
 
 describe("icônes système de la sidebar #436", () => {
   it(".sys-icons : rangée horizontale épinglée au-dessus du footer .sysinfo", () => {

@@ -1,14 +1,11 @@
-import { readFileSync } from "node:fs";
-
-import { fileURLToPath } from "node:url";
-
 import { describe, expect, it } from "vitest";
+import { readStyles } from "./styles/readStyles";
 
 // #507 — survol des cartes rondes (artistes, Accueil) aligné sur Bibliothèque
 // (.artist-card) : liseré doré (--accent) sur le rond, sans fond ni zoom.
 // Le comportement réel au survol est couvert par e2e/home.spec.ts (#507).
 
-const css = readFileSync(fileURLToPath(new URL("./styles.css", import.meta.url)), "utf-8");
+const css = readStyles();
 
 describe("survol des cartes rondes #507", () => {
 

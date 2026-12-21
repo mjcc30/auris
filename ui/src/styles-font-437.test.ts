@@ -1,11 +1,12 @@
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { readStyles } from "./styles/readStyles";
 
 // #437 — webfont Inter embarquée (woff2, subset latin) au lieu de dépendre
 // des polices système. Comportement réel couvert par e2e/font.spec.ts.
 
-const css = readFileSync(fileURLToPath(new URL("./styles.css", import.meta.url)), "utf-8");
+const css = readStyles();
 const pub = (rel: string) => fileURLToPath(new URL(`../public/${rel}`, import.meta.url));
 
 describe("webfont Inter embarquée #437", () => {

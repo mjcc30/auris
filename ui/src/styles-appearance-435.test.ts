@@ -1,12 +1,11 @@
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { readStyles } from "./styles/readStyles";
 
 // #435 — cartes à aperçu façon Nova (Apparence) + glow de pochette en fond.
 // Régression par lecture de styles.css (valeurs calculées couvertes par
 // e2e/appearance.spec.ts en navigateur réel).
 
-const css = readFileSync(fileURLToPath(new URL("./styles.css", import.meta.url)), "utf-8");
+const css = readStyles();
 
 describe("apparence en cartes #435", () => {
   it("grille de cartes .app-cards avec .app-card sélectionnable (bordure accent si active)", () => {

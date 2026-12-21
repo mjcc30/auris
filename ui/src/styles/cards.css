@@ -1,0 +1,154 @@
+/* ---------- Grilles & cartes ---------- */
+
+/* #469 : grille de tuiles plus dense (min 150px) — moins de tuiles « creuses » façon Nova */
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 16px; }
+.card {
+  position: relative;
+  background: transparent; /* #477 : tuile transparente au repos, façon Nova */
+  border-radius: var(--radius-lg);
+  padding: 8px 8px 12px; /* #477 : pochette insérée dans la carte (façon Nova), infos en dessous */
+  overflow: hidden;
+  cursor: pointer;
+  transition: transform var(--dur-med) var(--ease), box-shadow var(--dur-med) var(--ease), background var(--dur-fast) var(--ease);
+}
+.card-menu {
+  /* #467 : inset 12px — à 8px le bouton mordait le coin arrondi de la pochette */
+  position: absolute; top: 12px; right: 12px;
+  background: rgba(0, 0, 0, 0.55); border-radius: 8px;
+  opacity: 0; transition: opacity var(--dur-fast) var(--ease);
+}
+.card:hover .card-menu, .card-menu:focus-visible { opacity: 1; }
+.card:hover { background: var(--row-hover); } /* #477 : survol = fond subtil uniquement (Nova), la carte ne scale plus */
+.card.round:hover { background: transparent; } /* #507 : survol artiste = liseré doré sur le rond (comme Bibliothèque), pas de fond */
+.card:active { transform: scale(0.99); }
+.card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* #430 : tuile « Parcourir » façon Nova — grande icône blanche sur --surface-high */
+.tile-ico { color: var(--text); display: inline-flex; align-items: center; justify-content: center; }
+.cover {
+  aspect-ratio: 1; width: 100%;
+  background: var(--surface-high);
+  border-radius: var(--radius-xxl);
+  box-shadow: var(--shadow-cover);
+  display: flex; align-items: center; justify-content: center;
+  color: var(--text-dim);
+  margin-bottom: 10px;
+  overflow: hidden;
+  position: relative;
+}
+.cover img { width: 100%; height: 100%; object-fit: cover; }
+.cover .dot { position: absolute; top: 6px; right: 6px; }
+.card.src-tile .cover .dot { top: 12px; left: 12px; right: auto; } /* #467 : pastille haut gauche, hors du coin arrondi et du menu */
+
+/* Cœur de favori (#68) — en surimpression de la pochette ou en ligne (tableaux/h1). */
+.fav-heart {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 24px; height: 24px; padding: 0;
+  border: 0; border-radius: 50%;
+  background: rgba(0, 0, 0, 0.55); color: #fff;
+  cursor: pointer; opacity: 0.85;
+  transition: transform var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+.fav-heart:hover { transform: scale(1.12); opacity: 1; }
+.fav-heart.on { color: var(--accent-ink); opacity: 1; }
+.cover .fav-heart { position: absolute; top: 8px; right: 8px; }
+/* #559 : bouton « Parcourir » en bas à droite de la pochette */
+.cover .fav-heart.browse-btn { top: auto; bottom: 8px; }
+/* #559 : année cliquable sous la carte album -> ouvre l'album dans Parcourir */
+.year-link { color: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.year-link:hover { color: var(--accent-ink); }
+/* Badge format/qualité sur les tuiles audio (#168) */
+.cover .fmt-badge { position: absolute; left: 6px; bottom: 6px; background: rgba(0, 0, 0, 0.55); color: #fff; }
+/* #477 : card façon Nova — pochette insérée avec ses propres coins arrondis (plus de bloc à fleur) */
+.card .cover { border-radius: var(--radius-sm); box-shadow: none; }
+/* #477 : cœur sur la pochette révélé au survol comme Nova, toujours visible si actif */
+.card .cover .fav-heart { opacity: 0; }
+.card:hover .cover .fav-heart, .card:focus-within .cover .fav-heart,
+.card .cover .fav-heart:focus-visible, .card .cover .fav-heart.on { opacity: 1; }
+.card.round { padding: 12px; overflow: visible; }
+.card.round .s { display: inline-flex; align-items: center; gap: 6px; } /* #507 : cœur favori inline */
+.card.round .cover { border-radius: 50%; box-shadow: var(--shadow-cover);
+  border: 1px solid var(--border); transition: border-color var(--dur-fast) var(--ease); }
+.card.round:hover .cover, .card.round:focus-within .cover { border-color: var(--accent); } /* #507 : même survol que .artist-card (Bibliothèque) */
+.browse-row .fmt-badge { margin-right: 8px; vertical-align: middle; }
+h1 .fav-heart { vertical-align: middle; margin-left: 6px; }
+.card .t { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card .s { color: var(--text-dim); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Rangées horizontales façon Nova/Spotify (accueil) */
+.rail-sec { margin-top: 4px; }
+/* #430 : titres de section en capitales, espacement Nova */
+.rail-sec h2, .browse-sec h2 { text-transform: uppercase; letter-spacing: 0.08em; font-size: 13px; font-weight: 700; color: var(--text-dim); margin: 22px 0 10px; }
+.rail { display: flex; gap: 16px; overflow-x: auto; padding-bottom: 8px; scrollbar-width: thin; }
+.rail .card { flex: 0 0 180px; width: 180px; min-width: 0; }
+.rail .card .cover { min-width: 0; }
+.card.round .cover { border-radius: 50%; }
+.card .cover img { transition: transform var(--dur-med) var(--ease); }
+/* #477 : zoom de la pochette au survol de la carte (façon Nova) */
+.card:not(.src-tile):not(.round):hover .cover img { transform: scale(1.05); } /* #507 : plus de zoom sur les cartes rondes (artistes) */
+
+/* #459 : carte source façon Nova — carte transparente, cover pleine largeur à fleur,
+   sans ombre imbriquée (plus d'effet « div dans une div » au survol). */
+.card.src-tile { background: transparent; padding: 0; padding-bottom: 12px; } /* #467 : marge sous le texte, sinon le bord arrondi (overflow:hidden) rogne le sous-titre */
+.card.src-tile:hover { background: var(--row-hover); box-shadow: none; } /* #467 : survol plat façon Nova */
+.card.src-tile:active { background: transparent; box-shadow: none; }
+.card.src-tile .cover { box-shadow: none; border-radius: var(--radius-lg); margin-bottom: 8px; color: var(--text); }
+.card.src-tile .cover svg { width: 56px; height: 56px; }
+.card.src-tile .t { padding: 0 2px; }
+.card.src-tile .s { padding: 0 2px; }
+.card.src-tile .card-menu { top: 12px; right: 12px; } /* #467 */
+
+/* Chips de genres (page artiste) + bio */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.chip {
+  font-size: 12px; padding: 3px 10px; border-radius: 500px;
+  background: var(--surface-high); color: var(--text-dim);
+  border: 1px solid var(--border);
+}
+.chip-btn { cursor: pointer; font-family: inherit; }
+.chip-btn:hover:not(.active) { color: var(--text); }
+.chip-btn.active, .chip-btn.active:hover { background: transparent; border-color: var(--accent); color: var(--accent); }
+.bio { color: var(--text-dim); font-size: 14px; line-height: 1.6; max-width: 720px; white-space: pre-wrap; }
+
+.swatches { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.swatch {
+  width: 22px; height: 22px; border-radius: 50%; border: 2px solid transparent;
+  cursor: pointer; padding: 0; outline-offset: 2px;
+}
+.swatch.active { border-color: var(--text); }
+.swatch:hover { transform: scale(1.12); }
+
+/* #435 : cartes à aperçu façon Nova (Apparence : mode / packs / arrière-plan) */
+.app-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; }
+/* dans une rangée de réglages, la grille occupe toute la largeur */
+.set-row .app-cards, .set-row .set-cards-wrap { flex: 1 1 100%; min-width: 0; }
+.app-card {
+  display: flex; flex-direction: column; gap: 8px; padding: 10px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
+  cursor: pointer; color: var(--text); font: inherit; font-size: 13px; text-align: left;
+}
+.app-card:hover { border-color: var(--border-strong); }
+.app-card.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.app-preview { display: flex; gap: 4px; height: 64px; border-radius: var(--radius-sm); overflow: hidden; border: 1px solid var(--border); }
+.pv-rail { width: 18%; flex: none; }
+.pv-main { flex: 1; display: flex; flex-direction: column; gap: 4px; padding: 6px; min-width: 0; }
+.pv-block { height: 10px; border-radius: 3px; flex: none; }
+.pv-block.sm { width: 60%; }
+.pv-bar { height: 8px; border-radius: 3px; margin-top: auto; flex: none; }
+.app-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* #435 : arrière-plan dynamique « Pochette (glow) » — pochette floutée fixe derrière le contenu */
+.bg-glow {
+  position: fixed; inset: -12%; z-index: -1;
+  background-size: cover; background-position: center;
+  filter: blur(110px) saturate(1.15); opacity: 0.38; pointer-events: none;
+}
+
+.empty { color: var(--text-dim); padding: 32px 0; text-align: center; }
+
+/* #438 : états vides façon Nova (icône 48px dans un médaillon + titre + description + actions) */
+.empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 64px 24px; text-align: center; }
+.empty-ic { display: flex; align-items: center; justify-content: center; width: 72px; height: 72px; margin-bottom: 8px; border-radius: var(--radius-xxl); background: var(--surface-high); border: 1px solid var(--border); color: var(--text-dim); }
+.empty-ic svg { width: 48px; height: 48px; }
+.empty-title { color: var(--text); font-size: 17px; font-weight: 600; }
+.empty-desc { color: var(--text-dim); font-size: 14px; max-width: 420px; }
+.empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 12px; }

@@ -1,0 +1,47 @@
+/* ---------- Barre de lecture ---------- */
+
+.player {
+  height: var(--player-h); flex-shrink: 0;
+  background: var(--player-bg, #000000);
+  border-top: 1px solid var(--border);
+  display: flex; align-items: center; gap: 16px;
+  padding: 0 16px;
+}
+.now { width: 280px; flex-shrink: 0; display: flex; align-items: center; gap: 12px; min-width: 0; }
+.now .cover {
+  width: 56px; height: 56px; flex-shrink: 0;
+  margin: 0; border-radius: 6px;
+}
+.now .meta { min-width: 0; display: flex; flex-direction: column; }
+.now .title { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.now .artist { color: var(--text-dim); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.center { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; position: relative; z-index: 1; }
+.controls { display: flex; align-items: center; gap: 14px; }
+.controls button {
+  border: none; background: none; color: var(--text-dim);
+  display: inline-flex; align-items: center; justify-content: center;
+  padding: 4px; border-radius: 50%;
+  transition: color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+}
+.controls button:hover { color: var(--text); }
+.controls button.active { color: var(--accent-ink); }
+.controls .play {
+  width: 40px; height: 40px;
+  background: #ffffff; color: #000000;
+}
+.controls .play:hover { transform: scale(1.06); color: #000000; }
+.seek { display: flex; align-items: center; gap: 8px; width: 100%; max-width: 620px; }
+.seek span { color: var(--text-dim); font-size: 11px; min-width: 38px; text-align: center; font-variant-numeric: tabular-nums; }
+.seek input[type="range"] { flex: 1; height: 4px; }
+
+.right { display: flex; align-items: center; align-content: center; flex-wrap: wrap; gap: 4px 12px; flex: 0 1 auto; min-width: 280px; max-width: 400px; justify-content: flex-end; }
+.right select {
+  width: auto; max-width: 200px;
+  background: transparent; border: 1px solid transparent;
+  padding: 6px 8px; font-size: 12px; color: var(--text-dim);
+  border-radius: 6px;
+}
+.right select:hover { border-color: var(--border); color: var(--text); }
+.right input[type="range"] { width: 90px; }
+.vol { color: var(--text-dim); font-size: 12px; width: 26px; text-align: right; font-variant-numeric: tabular-nums; }
