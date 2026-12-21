@@ -159,6 +159,126 @@ fn plain_http_listener_is_not_ready() {
     assert_eq!(a.state, RemoteState::NotPublished);
 }
 
+// #874 — managed Tailscale install: pure helpers and shared models.
+
+#[test]
+fn tarball_arch_maps_linux_rust_targets_874() {
+    assert_eq!(tarball_arch("linux", "x86_64"), Some("amd64"));
+    assert_eq!(tarball_arch("linux", "aarch64"), Some("arm64"));
+    assert_eq!(tarball_arch("linux", "arm"), Some("arm"));
+    assert_eq!(tarball_arch("linux", "x86"), Some("x86"));
+    assert_eq!(tarball_arch("linux", "powerpc64"), Some("ppc64le"));
+    assert_eq!(tarball_arch("linux", "s390x"), Some("s390x"));
+    assert_eq!(tarball_arch("linux", "riscv64"), Some("riscv64"));
+    // No static tarball for these: the caller must fall back to manual install.
+    assert_eq!(tarball_arch("windows", "x86_64"), None);
+    assert_eq!(tarball_arch("macos", "aarch64"), None);
+    assert_eq!(tarball_arch("linux", "mips"), None);
+}
+
+#[test]
+fn tarball_name_formats_the_stable_file_874() {
+    assert_eq!(
+        tarball_name("1.106.7", "amd64"),
+        "tailscale_1.106.7_amd64.tgz"
+    );
+    assert_eq!(
+        tarball_name("1.106.7", "arm64"),
+        "tailscale_1.106.7_arm64.tgz"
+    );
+}
+
+#[test]
+fn latest_version_reads_the_stable_listing_874() {
+    let html = r#"<html><body>
+      <select name="v"><option value="latest" selected>latest</option>
+      <option value="1.106.7">1.106.7</option></select>
+      <ul><li><a href="tailscale_1.106.7_amd64.tgz">tailscale_1.106.7_amd64.tgz</a></li>
+      <li><a href="tailscale_1.106.7_arm64.tgz">tailscale_1.106.7_arm64.tgz</a></li></ul>
+      </body></html>"#;
+    assert_eq!(latest_version_from_listing(html).as_deref(), Some("1.106.7"));
+    assert_eq!(latest_version_from_listing("no tarballs here"), None);
+    assert_eq!(latest_version_from_listing(""), None);
+    // A malformed version prefix is skipped, not returned.
+    assert_eq!(
+        latest_version_from_listing("tailscale_1.106_amd64.tgz tailscale_2.0.1_arm64.tgz"),
+        Some("2.0.1".to_string())
+    );
+}
+
+#[test]
+fn sha256_text_accepts_bare_hex_and_coreutils_lines_874() {
+    let hex = "a".repeat(64);
+    assert_eq!(sha256_from_text(&hex), Some(hex.clone()));
+    assert_eq!(
+        sha256_from_text(&format!("{hex}  tailscale_1.106.7_amd64.tgz\n")),
+        Some(hex.clone())
+    );
+    assert_eq!(sha256_from_text(&format!("{hex} *tailscale.tgz")), Some(hex));
+    assert_eq!(sha256_from_text("xyz"), None);
+    assert_eq!(sha256_from_text(""), None);
+    assert_eq!(sha256_from_text(&"a".repeat(63)), None);
+}
+
+#[test]
+fn login_url_extracted_from_up_output_874() {
+    let out = "To authenticate, visit:\n\n\thttps://login.tailscale.com/a/abc123def456\n";
+    assert_eq!(
+        login_url_from_output(out).as_deref(),
+        Some("https://login.tailscale.com/a/abc123def456")
+    );
+    // Quoted or punctuated mentions still resolve to the bare URL.
+    assert_eq!(
+        login_url_from_output("open \"https://login.tailscale.com/a/xyz\". now").as_deref(),
+        Some("https://login.tailscale.com/a/xyz")
+    );
+    assert_eq!(login_url_from_output("tailscale up: already logged in"), None);
+    assert_eq!(login_url_from_output("https://example.com/a/abc"), None);
+    assert_eq!(login_url_from_output(""), None);
+}
+
+#[test]
+fn binary_member_name_matches_tar_entries_874() {
+    assert_eq!(
+        binary_member_name("tailscale_1.106.7_amd64/tailscale"),
+        Some("tailscale")
+    );
+    assert_eq!(
+        binary_member_name("tailscale_1.106.7_amd64/tailscaled"),
+        Some("tailscaled")
+    );
+    assert_eq!(binary_member_name("tailscale"), Some("tailscale"));
+    assert_eq!(
+        binary_member_name("tailscale_1.106.7_amd64/systemd/tailscaled.service"),
+        None
+    );
+    assert_eq!(binary_member_name("tailscale_1.106.7_amd64/"), None);
+}
+
+#[test]
+fn command_result_omits_absent_optional_fields_874() {
+    let r = TailscaleCommandResult {
+        ok: false,
+        output: "boom".into(),
+        login_url: None,
+        error: Some("no binary".into()),
+    };
+    let v = serde_json::to_value(&r).unwrap();
+    assert_eq!(v["ok"], false);
+    assert_eq!(v["output"], "boom");
+    assert!(v.get("login_url").is_none());
+    assert_eq!(v["error"], "no binary");
+    let r = TailscaleCommandResult {
+        ok: false,
+        output: String::new(),
+        login_url: Some("https://login.tailscale.com/a/abc".into()),
+        error: None,
+    };
+    let v = serde_json::to_value(&r).unwrap();
+    assert_eq!(v["login_url"], "https://login.tailscale.com/a/abc");
+    assert!(v.get("error").is_none());
+}
+
 #[test]
 fn security_is_passed_through_and_json_shape_is_stable() {
     let sec = RemoteSecurity {
