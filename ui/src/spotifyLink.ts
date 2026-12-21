@@ -2,6 +2,7 @@
 
 import { fmtTime, type Track } from "./api";
 import { t } from "./i18n";
+import { fmtPlaytime } from "./player";
 import { cl } from "./text";
 
 const LINK = /^(https?:\/\/)?open\.spotify\.com\/|^spotify:/i;
@@ -39,11 +40,13 @@ export interface SpotifyEntity {
 }
 
 /// Line under the name (#852): artist, year, track count, length. An album
-/// the answer names no artist for shows its first track's.
+/// the answer names no artist for shows its first track's. Past one hour the
+/// length reads h:mm:ss (a 150-track playlist, not "610:30").
 export function spotifyHeaderLine(e: Omit<SpotifyEntity, "name">): string {
   const artist = e.artist || (e.kind === "album" ? e.tracks[0]?.artist : "");
   const secs = e.tracks.reduce((sum, x) => sum + (x.duration_secs || 0), 0);
-  return [artist, e.year, cl(e.tracks.length, "titre", "titres"), secs > 0 ? fmtTime(secs) : ""]
+  const length = secs >= 3600 ? fmtPlaytime(secs) : secs > 0 ? fmtTime(secs) : "";
+  return [artist, e.year, cl(e.tracks.length, "titre", "titres"), length]
     .filter(Boolean)
     .join(" · ");
 }

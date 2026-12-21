@@ -37,6 +37,10 @@ describe("spotifyHeaderLine (#852)", () => {
     // a playlist mixes artists: none is put forward
     expect(spotifyHeaderLine({ kind: "playlist", artist: null, tracks })).toBe("1 titre · 1:00");
   });
+  it("counts hours past one hour, not 610 minutes", () => {
+    const tracks = [track("A", 36000), track("B", 630)];
+    expect(spotifyHeaderLine({ kind: "playlist", artist: "Spotify", tracks })).toBe("Spotify · 2 titres · 10:10:30");
+  });
   it("leaves out an unknown length", () => {
     expect(spotifyHeaderLine({ kind: "playlist", artist: "Spotify", tracks: [] })).toBe("Spotify · 0 titres");
   });
