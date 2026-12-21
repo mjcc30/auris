@@ -77,7 +77,8 @@ python3 tools/i18n-audit.py                             # every t("...") key mus
    (Claude Code: `Co-Authored-By: Claude <noreply@anthropic.com>`; other
    agents: their own name and no-reply address.) No session or task-id
    trailer. Checked by `cog check` in CI (cocogitto). Squash-merge on merge.
-4. **PR = one topic**, to `main`, referencing the issue (`Closes #NN`).
+4. **PR = one topic**, to `main`, referencing the issue (`Closes #NN` in the body) **and in the title** (suffix `(#NN)`, e.g. `feat(player): décodage DFF -> DoP (#582)`).
+   A title without the issue reference is sent back for a fix at review.
    Kanban ticket: `review` when the PR opens, `done` when merged.
 5. **Merge gate**: Never merge a PR while any check-run is red or pending — wait until the check-runs list is non-empty and every run is success/skipped. Only mjcc30 may merge a red PR, in extremely rare cases. **Any PR touching `ui/` additionally requires mjcc30's explicit approval after reviewing the real before/after screenshots in the PR body — even with all check-runs green. The agent never self-merges a UI PR.**
 
