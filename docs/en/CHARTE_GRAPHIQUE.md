@@ -94,7 +94,7 @@ Contrasts: `text`/`bg` = 19.4:1, `text-dim`/`bg` = 8.6:1, `accent`/`bg` = 8.9:1
 
 ## Files
 
-- CSS tokens: `ui/src/styles.css` `:root` (variables `--bg`, `--accent`...).
+- CSS tokens: `ui/src/styles/tokens.css` `:root` (variables `--bg`, `--accent`...).
 - Logo: `ui/public/favicon.svg` (favicon/PWA), `ui/public/mask-icon.svg`
   (Safari), `docs/assets/logo.png` (site/mkdocs), inline icon `harp` in
   `ui/src/Icon.tsx` (sidebar).

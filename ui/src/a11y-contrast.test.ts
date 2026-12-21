@@ -3,13 +3,14 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
+import { readStyles } from "./styles/readStyles";
 
 // Audit a11y #216 — contraste WCAG 2.1 AA mesuré sur chaque thème :
 // dark (:root de styles.css), light ([data-theme="light"]) et chaque pack
 // embarqué ui/public/themes/*.css (qui redéfinit :root par-dessus dark).
 // Texte normal >= 4.5:1, UI graphique (icônes, focus) >= 3:1.
 
-const css = readFileSync(fileURLToPath(new URL("./styles.css", import.meta.url)), "utf-8");
+const css = readStyles();
 const themesDir = new URL("../public/themes/", import.meta.url);
 
 type Theme = { name: string; vars: Record<string, string> };

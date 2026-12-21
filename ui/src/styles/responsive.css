@@ -1,0 +1,188 @@
+/* ---------- Bottom tab bar façon Nova (#428) ---------- */
+
+/* Cachée par défaut (desktop : le rail suffit) ; visible sous 880px, dans le flux
+   après la playerbar — le contenu scrolle au-dessus, rien ne se recouvre. */
+.tabbar { display: none; }
+
+@media (max-width: 879.98px) {
+  :root { --tabbar-h: calc(61px + env(safe-area-inset-bottom)); }
+  /* #433 : cibles tactiles 56px sur les contrôles primaires en mobile */
+  .btn { min-height: var(--tap-min); }
+  /* #435 : cartes à aperçu — au moins 2 colonnes même sur petit écran */
+  .app-cards { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); }
+  .tabbar {
+    display: flex; align-items: stretch; gap: 4px;
+    background: var(--surface); border-top: 1px solid var(--border);
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+  }
+  .tab-item {
+    flex: 1; min-height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 2px; background: none; border: 0; border-radius: 10px; cursor: pointer;
+    color: var(--text-dim); font-size: 11px; padding: 6px 2px;
+  }
+  .tab-item:active { background: var(--hover); }
+  .tab-item.active { color: var(--accent); }
+  .tab-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+}
+
+
+/* ---------- Responsive mobile-first ---------- */
+
+.nav-toggle { display: none; }
+
+.nav-backdrop { display: none; }
+
+
+
+@media (max-width: 1024px) {
+
+  .sidebar {
+
+    position: fixed; left: 0; top: 0; bottom: 0; z-index: 60;
+
+    width: min(300px, 84vw);
+
+    transform: translateX(-105%);
+
+    transition: transform var(--dur-med) var(--ease);
+
+    box-shadow: var(--shadow-modal);
+
+  }
+
+  .sidebar.open { transform: none; }
+
+  .nav-backdrop {
+
+    display: block; position: fixed; inset: 0; z-index: 55;
+
+    background: rgba(0, 0, 0, 0.6);
+
+  }
+
+  .nav-toggle { display: inline-flex; }
+
+  .content { padding: 0 16px 32px; }
+
+  .topbar { gap: 10px; padding: 12px 0 10px; }
+
+  .topbar-title { font-size: 19px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .topbar-search { width: auto; flex: 1; min-width: 0; }
+  .topbar-search:not(.open) { flex: 0 0 auto; }
+
+  h1 { font-size: 22px; }
+
+  .player .now { width: 220px; }
+
+}
+
+
+
+@media (max-width: 900px) {
+
+  .player .now { width: 140px; }
+
+  .player .controls .ctl-shuffle, .player .controls .ctl-repeat { display: none; }
+
+}
+
+
+
+@media (max-width: 880px) {
+  /* #440 : bottom sheet pleine largeur (audit Nova, Pixel 6 Pro) — le tiroir
+     droit laissait voir la liste derrière sur mobile */
+  .np-backdrop { display: block; position: fixed; inset: 0; z-index: 70; background: rgba(0, 0, 0, 0.5); }
+  .np-panel {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 71;
+    width: auto; max-height: 86vh; max-height: 86dvh;
+    border-left: none; border-top: 1px solid var(--border);
+    border-radius: 18px 18px 0 0;
+    box-shadow: var(--shadow-modal);
+  }
+  .np-handle {
+    display: flex; align-items: center; justify-content: center;
+    width: 100%; height: 22px; flex-shrink: 0; padding: 0;
+    border: none; background: none; cursor: pointer;
+  }
+  .np-handle span { display: block; width: 40px; height: 4px; border-radius: 999px; background: var(--border-strong); }
+  .np-handle:hover span { background: var(--text-dim); }
+}
+
+@media (max-width: 640px) {
+
+  :root { --player-h: 76px; --sidebar-w: 260px; }
+
+  .content { padding: 0 12px 28px; }
+
+  .grid { grid-template-columns: repeat(2, 1fr); gap: 12px; }
+
+  .artist-grid { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 16px 10px; }
+
+  .rail .card { flex-basis: 140px; width: 140px; }
+
+  h1 { font-size: 20px; margin: 12px 0 8px; }
+
+  h2 { font-size: 16px; margin: 20px 0 10px; }
+
+  .toolbar { flex-wrap: wrap; gap: 8px; }
+
+  .form-grid { grid-template-columns: 1fr; }
+
+  .out-grid { grid-template-columns: 1fr 1fr; }
+
+  .modal-bg { padding: 10px; }
+
+  .modal { padding: 18px; max-height: calc(100vh - 40px); }
+
+  /* tableaux : colonnes secondaires masquées */
+
+  .hide-sm { display: none; }
+
+  .tracks { font-size: 13px; }
+
+  .tracks td, .tracks th { padding: 8px 6px; }
+
+  /* #378 : à <=640px les icônes d'action restent sur une seule ligne et la
+     durée ne passe pas à la ligne (sinon la dernière colonne est tronquée) */
+  .tracks td:last-child { white-space: nowrap; }
+  .tracks .num-time { white-space: nowrap; }
+
+  /* #378 : lignes de Réglages empilées (label au-dessus du contrôle pleine largeur) */
+  .set-row { flex-direction: column; align-items: stretch; gap: 8px; }
+  .set-ctrl { width: 100%; flex-shrink: 1; }
+  .set-ctrl select, .set-ctrl input[type="text"] { flex: 1 1 auto; min-width: 0; width: auto; }
+
+  /* #378 : carte source en deux rangées (nom pleine largeur, puis badges/actions) */
+  .src-card { flex-wrap: wrap; gap: 10px 12px; padding: 12px 14px; }
+  .src-card .src-main { flex: 1 1 100%; order: -1; }
+
+  /* barre de lecture compacte */
+
+  .player { gap: 8px; padding: 0 10px; overflow: hidden; }
+
+  .now { width: auto; flex: 1; }
+
+  .now .cover { width: 44px; height: 44px; }
+
+  .now .artist { display: none; }
+
+  .right { width: auto; flex: 0 0 auto; gap: 4px; min-width: 0; }
+
+  .right > select, .right > input[type="range"], .right > .vol { display: none; }
+
+  /* badge « Signal path » : icône seule sur très petit écran (#190) */
+  .right .badge-btn { font-size: 0; gap: 0; }
+  .right .badge-btn svg { margin: 0; }
+
+  .controls { gap: 6px; }
+
+  .controls .play { width: 36px; height: 36px; }
+
+  /* #470 : à 412px la rangée seek tient dans le viewport — les libellés de temps
+     restent entiers (nowrap, non rognés) et c'est la barre qui rétrécit (#378). */
+  .seek { max-width: none; min-width: 0; overflow: visible; gap: 4px; }
+  .seek span { flex: 0 0 auto; min-width: 0; padding: 0 2px; font-size: 10px; white-space: nowrap; }
+  .seek input[type="range"] { flex: 1 1 auto; min-width: 0; }
+
+}
