@@ -142,6 +142,8 @@ async fn put_settings(
     }
     s.sources
         .set_stream_cache_enabled(new.playback.stream_cache_enabled);
+    s.sources
+        .set_stream_order(new.sources.effective_stream_order());
     // applied live to the engine (max volume, curve, bit-perfect mode)
     s.engine.apply_playback(&new.playback);
     if camilla_changed {

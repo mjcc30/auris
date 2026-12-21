@@ -6,8 +6,10 @@
 use serde::{Deserialize, Serialize};
 
 mod playback;
+mod sources;
 
 pub use playback::*;
+pub use sources::*;
 
 /// Built-in UI themes (reserved ids; any other id = a CSS theme pack
 /// served by `/api/packs/theme/{id}.css`, embedded or dropped into
@@ -112,25 +114,6 @@ impl Default for NetworkSettings {
         NetworkSettings {
             hostname: None,
             dlna_renderer: true,
-        }
-    }
-}
-
-/// Source settings (toggles of Nova's Sources page).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct SourcesSettings {
-    /// Metadata scan at indexing time (tags + covers).
-    pub metadata_discovery: bool,
-    /// Periodic health probe of active sources (#117), every 30 min.
-    pub health_check: bool,
-}
-
-impl Default for SourcesSettings {
-    fn default() -> Self {
-        SourcesSettings {
-            metadata_discovery: true,
-            health_check: false,
         }
     }
 }
@@ -519,6 +502,7 @@ impl Settings {
 
     /// Validation before persisting. Returns a clear error message (HTTP 400).
     pub fn validate(&self) -> Result<(), String> {
+        self.sources.validate()?;
         // Bluetooth preferred output (#34): empty, a MAC, or a name fragment.
         let pref = self.bluetooth.preferred.trim();
         if !pref.is_empty() {

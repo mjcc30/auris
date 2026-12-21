@@ -238,7 +238,7 @@ const settings = {
   appearance: { theme: "dark", accent: "#D4AF37", language: "fr", background: null, theme_settings: {}, text_scale: "default" },
   system: { device_name: "Auris Mock", behind_tls_proxy: false },
   network: {},
-  sources: { metadata_discovery: true, health_check: false },
+  sources: { metadata_discovery: true, health_check: false, stream_order: ["qobuz", "tidal", "archive", "youtube"] },
   lastfm: {},
   listenbrainz: {},
   discord: {},
