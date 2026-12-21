@@ -93,7 +93,13 @@ pub fn analyze(
         };
         return build(RemoteState::Ready, Some(url), port, auris_port, security);
     }
-    build(RemoteState::NotPublished, None, free_port, auris_port, security)
+    build(
+        RemoteState::NotPublished,
+        None,
+        free_port,
+        auris_port,
+        security,
+    )
 }
 
 /// First HTTPS port of `SERVE_HTTPS_PORTS` not already published, from the

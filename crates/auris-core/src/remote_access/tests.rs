@@ -196,7 +196,10 @@ fn latest_version_reads_the_stable_listing_874() {
       <ul><li><a href="tailscale_1.106.7_amd64.tgz">tailscale_1.106.7_amd64.tgz</a></li>
       <li><a href="tailscale_1.106.7_arm64.tgz">tailscale_1.106.7_arm64.tgz</a></li></ul>
       </body></html>"#;
-    assert_eq!(latest_version_from_listing(html).as_deref(), Some("1.106.7"));
+    assert_eq!(
+        latest_version_from_listing(html).as_deref(),
+        Some("1.106.7")
+    );
     assert_eq!(latest_version_from_listing("no tarballs here"), None);
     assert_eq!(latest_version_from_listing(""), None);
     // A malformed version prefix is skipped, not returned.
@@ -214,7 +217,10 @@ fn sha256_text_accepts_bare_hex_and_coreutils_lines_874() {
         sha256_from_text(&format!("{hex}  tailscale_1.106.7_amd64.tgz\n")),
         Some(hex.clone())
     );
-    assert_eq!(sha256_from_text(&format!("{hex} *tailscale.tgz")), Some(hex));
+    assert_eq!(
+        sha256_from_text(&format!("{hex} *tailscale.tgz")),
+        Some(hex)
+    );
     assert_eq!(sha256_from_text("xyz"), None);
     assert_eq!(sha256_from_text(""), None);
     assert_eq!(sha256_from_text(&"a".repeat(63)), None);
@@ -232,7 +238,10 @@ fn login_url_extracted_from_up_output_874() {
         login_url_from_output("open \"https://login.tailscale.com/a/xyz\". now").as_deref(),
         Some("https://login.tailscale.com/a/xyz")
     );
-    assert_eq!(login_url_from_output("tailscale up: already logged in"), None);
+    assert_eq!(
+        login_url_from_output("tailscale up: already logged in"),
+        None
+    );
     assert_eq!(login_url_from_output("https://example.com/a/abc"), None);
     assert_eq!(login_url_from_output(""), None);
 }

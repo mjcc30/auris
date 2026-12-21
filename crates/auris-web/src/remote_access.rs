@@ -432,7 +432,9 @@ mod tests {
                     None
                 } else {
                     Some(ActionRun {
-                        output: "To authenticate, visit:\n\n\thttps://login.tailscale.com/a/abc123\n".into(),
+                        output:
+                            "To authenticate, visit:\n\n\thttps://login.tailscale.com/a/abc123\n"
+                                .into(),
                         success: false,
                     })
                 }
@@ -496,14 +498,18 @@ mod tests {
     #[tokio::test]
     async fn action_reports_success_and_combined_output() {
         #[cfg(windows)]
-        let (bin, args): (String, Vec<String>) =
-            ("cmd".into(), vec!["/c".into(), "echo hello&& echo err 1>&2".into()]);
+        let (bin, args): (String, Vec<String>) = (
+            "cmd".into(),
+            vec!["/c".into(), "echo hello&& echo err 1>&2".into()],
+        );
         #[cfg(unix)]
         let (bin, args): (String, Vec<String>) = (
             "sh".into(),
             vec!["-c".into(), "echo hello; echo err 1>&2".into()],
         );
-        let r = run_action(bin, args, Duration::from_secs(10)).await.unwrap();
+        let r = run_action(bin, args, Duration::from_secs(10))
+            .await
+            .unwrap();
         assert!(r.success);
         assert!(r.output.contains("hello"), "{}", r.output);
         assert!(r.output.contains("err"), "{}", r.output);

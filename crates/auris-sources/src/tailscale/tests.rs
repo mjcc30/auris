@@ -68,7 +68,10 @@ fn managed_paths_point_into_the_data_bin_dir_874() {
         managed_daemon_path_for(&dir, "linux"),
         dir.join("bin").join("tailscaled")
     );
-    assert_eq!(managed_path(&dir), managed_path_for(&dir, std::env::consts::OS));
+    assert_eq!(
+        managed_path(&dir),
+        managed_path_for(&dir, std::env::consts::OS)
+    );
 }
 
 #[test]
@@ -112,17 +115,19 @@ fn install_with_downloads_verifies_and_extracts_874() {
         ),
     ]);
     let sums = format!("{}  tailscale_1.106.7_amd64.tgz\n", sha256_hex(&tgz));
-    let report =
-        install_with(&dir, "linux", "x86_64", &fetch_ok(tgz, sums, "1.106.7", "amd64")).unwrap();
+    let report = install_with(
+        &dir,
+        "linux",
+        "x86_64",
+        &fetch_ok(tgz, sums, "1.106.7", "amd64"),
+    )
+    .unwrap();
     assert_eq!(report.release, "1.106.7");
     assert_eq!(
         report.path,
         managed_path_for(&dir, "linux").display().to_string()
     );
-    assert_eq!(
-        std::fs::read(managed_path_for(&dir, "linux")).unwrap(),
-        cli
-    );
+    assert_eq!(std::fs::read(managed_path_for(&dir, "linux")).unwrap(), cli);
     assert_eq!(
         std::fs::read(managed_daemon_path_for(&dir, "linux")).unwrap(),
         daemon
@@ -138,13 +143,15 @@ fn install_with_without_daemon_member_still_installs_the_cli_874() {
     let cli = b"fake tailscale cli".to_vec();
     let tgz = make_tgz(&[("tailscale_1.106.7_amd64/tailscale", cli.as_slice())]);
     let sums = format!("{}  tailscale_1.106.7_amd64.tgz\n", sha256_hex(&tgz));
-    let report =
-        install_with(&dir, "linux", "x86_64", &fetch_ok(tgz, sums, "1.106.7", "amd64")).unwrap();
+    let report = install_with(
+        &dir,
+        "linux",
+        "x86_64",
+        &fetch_ok(tgz, sums, "1.106.7", "amd64"),
+    )
+    .unwrap();
     assert_eq!(report.release, "1.106.7");
-    assert_eq!(
-        std::fs::read(managed_path_for(&dir, "linux")).unwrap(),
-        cli
-    );
+    assert_eq!(std::fs::read(managed_path_for(&dir, "linux")).unwrap(), cli);
     assert!(!managed_daemon_path_for(&dir, "linux").exists());
 }
 
@@ -154,9 +161,14 @@ fn install_with_rejects_a_corrupted_download_874() {
     let tgz = make_tgz(&[("tailscale_1.106.7_amd64/tailscale", b"cli".as_slice())]);
     // The announced digest matches another content.
     let sums = format!("{}  tailscale_1.106.7_amd64.tgz\n", sha256_hex(b"other"));
-    let err = install_with(&dir, "linux", "x86_64", &fetch_ok(tgz, sums, "1.106.7", "amd64"))
-        .unwrap_err()
-        .to_string();
+    let err = install_with(
+        &dir,
+        "linux",
+        "x86_64",
+        &fetch_ok(tgz, sums, "1.106.7", "amd64"),
+    )
+    .unwrap_err()
+    .to_string();
     assert!(err.contains("sha256"), "{err}");
     assert!(
         !managed_path_for(&dir, "linux").exists(),
@@ -168,8 +180,14 @@ fn install_with_rejects_a_corrupted_download_874() {
 fn install_with_refuses_unsupported_platforms_874() {
     let dir = temp_dir("platform");
     let no_fetch = |_u: &str| -> Result<Vec<u8>> { panic!("fetch must not be called") };
-    for (os, arch) in [("windows", "x86_64"), ("macos", "aarch64"), ("linux", "mips")] {
-        let err = install_with(&dir, os, arch, &no_fetch).unwrap_err().to_string();
+    for (os, arch) in [
+        ("windows", "x86_64"),
+        ("macos", "aarch64"),
+        ("linux", "mips"),
+    ] {
+        let err = install_with(&dir, os, arch, &no_fetch)
+            .unwrap_err()
+            .to_string();
         assert!(err.contains("manually"), "{os}/{arch}: {err}");
         assert!(!managed_path_for(&dir, os).exists());
     }
@@ -180,9 +198,14 @@ fn install_with_requires_the_tailscale_member_874() {
     let dir = temp_dir("member");
     let tgz = make_tgz(&[("tailscale_1.106.7_amd64/tailscaled", b"daemon".as_slice())]);
     let sums = format!("{}  tailscale_1.106.7_amd64.tgz\n", sha256_hex(&tgz));
-    let err = install_with(&dir, "linux", "x86_64", &fetch_ok(tgz, sums, "1.106.7", "amd64"))
-        .unwrap_err()
-        .to_string();
+    let err = install_with(
+        &dir,
+        "linux",
+        "x86_64",
+        &fetch_ok(tgz, sums, "1.106.7", "amd64"),
+    )
+    .unwrap_err()
+    .to_string();
     assert!(err.contains("tailscale binary"), "{err}");
     assert!(!managed_path_for(&dir, "linux").exists());
 }

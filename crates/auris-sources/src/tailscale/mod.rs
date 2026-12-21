@@ -123,9 +123,9 @@ fn extract_binaries(tgz: &[u8]) -> Result<HashMap<&'static str, Vec<u8>>> {
 /// Atomic write of a binary: temporary file next to `dst` then rename,
 /// executable bit on unix.
 fn write_binary(dst: &Path, bytes: &[u8]) -> Result<()> {
-    let bin_dir = dst.parent().ok_or_else(|| {
-        AurisError::Storage(format!("no parent directory for {}", dst.display()))
-    })?;
+    let bin_dir = dst
+        .parent()
+        .ok_or_else(|| AurisError::Storage(format!("no parent directory for {}", dst.display())))?;
     std::fs::create_dir_all(bin_dir)
         .map_err(|e| AurisError::Storage(format!("creating {bin_dir:?}: {e}")))?;
     let name = dst
@@ -216,7 +216,12 @@ pub fn install(data_dir: &Path) -> Result<TailscaleInstallReport> {
             .map(|b| b.to_vec())
             .map_err(|e| AurisError::Network(format!("GET {url}: {e}")))
     };
-    install_with(data_dir, std::env::consts::OS, std::env::consts::ARCH, &fetch)
+    install_with(
+        data_dir,
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        &fetch,
+    )
 }
 
 #[cfg(test)]
