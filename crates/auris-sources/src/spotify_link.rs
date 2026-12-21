@@ -1,6 +1,7 @@
 //! Spotify links (#582): parse `open.spotify.com/…` and `spotify:…` links and
-//! read their public metadata (titles, artists, durations) from the embed page
-//! `open.spotify.com/embed/<kind>/<id>`, without an account. No audio is read
+//! read their public metadata (titles, artists, durations) without an account:
+//! through the web player API (`spotify_web`, #832) for lists, from
+//! the embed page `open.spotify.com/embed/<kind>/<id>` otherwise. No audio is read
 //! from Spotify: the tracks are matched on the other sources afterwards.
 
 use auris_core::{AurisError, Result};
@@ -72,6 +73,11 @@ pub struct SpotifyEntity {
     /// Entity-level cover art URL (largest `visualIdentity.image` or
     /// `coverArt.sources` entry) — #872. Not per-track in lists.
     pub cover_url: Option<String>,
+    /// Who the header of the album view names (#852): the album's artists,
+    /// a playlist's owner; none for an artist (its name already is).
+    pub artist: Option<String>,
+    /// Release year of an album, for the header of its view (#852).
+    pub year: Option<u32>,
 }
 
 fn is_spotify_id(id: &str) -> bool {
@@ -116,7 +122,7 @@ fn text(v: &Value, key: &str) -> String {
 
 /// Year of a `releaseDate` (#833): `{ "isoString": "1987-11-09T00:00:00Z" }`,
 /// a plain `"1987-11-09"` string or a bare number.
-fn release_year(v: Option<&Value>) -> Option<u32> {
+pub(crate) fn release_year(v: Option<&Value>) -> Option<u32> {
     let v = v?;
     if let Some(y) = v.as_u64().and_then(|y| u32::try_from(y).ok()) {
         return Some(y);
@@ -179,9 +185,12 @@ fn cover_image(entity: &Value) -> Option<String> {
         .map(|(_, url)| url.to_string())
 }
 
-/// Reads the `__NEXT_DATA__` JSON of an embed page.
-pub fn parse_embed(html: &str) -> Result<SpotifyEntity> {
-    let bad = |why: &str| AurisError::other(format!("page Spotify inattendue : {why}"));
+fn bad(why: &str) -> AurisError {
+    AurisError::other(format!("page Spotify inattendue : {why}"))
+}
+
+/// The `__NEXT_DATA__` JSON of an embed page.
+fn next_data(html: &str) -> Result<Value> {
     let start = html
         .find("<script id=\"__NEXT_DATA__\"")
         .and_then(|i| html[i..].find('>').map(|j| i + j + 1))
@@ -189,8 +198,24 @@ pub fn parse_embed(html: &str) -> Result<SpotifyEntity> {
     let end = html[start..]
         .find("</script>")
         .ok_or_else(|| bad("script non fermé"))?;
-    let data: Value =
-        serde_json::from_str(&html[start..start + end]).map_err(|e| bad(&e.to_string()))?;
+    serde_json::from_str(&html[start..start + end]).map_err(|e| bad(&e.to_string()))
+}
+
+/// The anonymous web player token an embed page carries, read the way
+/// Nuclear's spotify-account-sync plugin does (#852).
+fn session_token(data: &Value) -> Option<String> {
+    data.pointer("/props/pageProps/state/settings/session/accessToken")
+        .and_then(Value::as_str)
+        .filter(|t| !t.is_empty())
+        .map(str::to_string)
+}
+
+/// Reads the `__NEXT_DATA__` JSON of an embed page.
+pub fn parse_embed(html: &str) -> Result<SpotifyEntity> {
+    read_entity(&next_data(html)?)
+}
+
+fn read_entity(data: &Value) -> Result<SpotifyEntity> {
     let entity = data
         .pointer("/props/pageProps/state/data/entity")
         .ok_or_else(|| bad("pas d'entité"))?;
@@ -267,6 +292,11 @@ pub fn parse_embed(html: &str) -> Result<SpotifyEntity> {
         name,
         tracks,
         cover_url: cover_image(entity).or_else(|| cover_url(entity)),
+        // the embed page names no album artist apart from its tracks'
+        artist: None,
+        year: (kind == LinkKind::Album)
+            .then(|| release_year(entity.get("releaseDate")))
+            .flatten(),
     })
 }
 
@@ -278,20 +308,59 @@ fn embed_url(link: &SpotifyLink) -> String {
     )
 }
 
-/// Reads a downloaded embed page: a refused link (private, removed) is an error.
-fn read_page(url: &str, status: reqwest::StatusCode, html: &str) -> Result<SpotifyEntity> {
+/// A downloaded embed page: a refused link (private, removed) is an error.
+fn read_page(url: &str, status: reqwest::StatusCode, html: String) -> Result<String> {
     if !status.is_success() {
         return Err(AurisError::other(format!(
             "spotify GET {url}: HTTP {status} (lien privé ou introuvable ?)"
         )));
     }
-    parse_embed(html)
+    Ok(html)
 }
 
-/// Downloads and reads the embed page of a link.
-// shortcut: the embed page lists at most 50 playlist tracks and an artist's
-// top 10; the official Web API (#582 step 4) lifts that limit.
+/// Reads a link the way Nuclear does (#852): one embed page gives the entity
+/// and an anonymous token; albums, playlists and artists are then read whole
+/// through the web player API, the embed page staying the fallback.
 pub fn fetch(link: &SpotifyLink) -> Result<SpotifyEntity> {
+    fetch_with(link, download_embed, crate::spotify_web::fetch)
+}
+
+fn fetch_with(
+    link: &SpotifyLink,
+    embed: impl FnOnce(&SpotifyLink) -> Result<String>,
+    web: impl FnOnce(&SpotifyLink, &str) -> Result<SpotifyEntity>,
+) -> Result<SpotifyEntity> {
+    let data = next_data(&embed(link)?)?;
+    let page = read_entity(&data)?;
+    let Some(token) = session_token(&data).filter(|_| link.kind != LinkKind::Track) else {
+        return Ok(page);
+    };
+    match web(link, &token) {
+        Ok(mut full) => {
+            // the web API has no 30 s previews: keep the embed page's (#872)
+            for t in full
+                .tracks
+                .iter_mut()
+                .filter(|t| t.audio_preview_url.is_none())
+            {
+                t.audio_preview_url = page
+                    .tracks
+                    .iter()
+                    .find(|p| p.uri == t.uri)
+                    .and_then(|p| p.audio_preview_url.clone());
+            }
+            Ok(full)
+        }
+        Err(e) => {
+            tracing::warn!("spotify web player API: {e}; embed page used instead");
+            Ok(page)
+        }
+    }
+}
+
+/// Downloads the embed page of a link: at most 100 playlist tracks and an
+/// artist's top 10 on their own.
+fn download_embed(link: &SpotifyLink) -> Result<String> {
     let url = embed_url(link);
     let resp = reqwest::blocking::Client::builder()
         .connect_timeout(std::time::Duration::from_secs(10))
@@ -310,257 +379,9 @@ pub fn fetch(link: &SpotifyLink) -> Result<SpotifyEntity> {
     let html = resp
         .text()
         .map_err(|e| AurisError::other(format!("spotify GET {url}: {e}")))?;
-    read_page(&url, status, &html)
+    read_page(&url, status, html)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    const ID: &str = "4cOdK2wGLETKBW3PvgPWqT";
-
-    fn link(kind: LinkKind) -> Option<SpotifyLink> {
-        Some(SpotifyLink {
-            kind,
-            id: ID.into(),
-        })
-    }
-
-    #[test]
-    fn parses_web_links_and_uris() {
-        let url = format!("https://open.spotify.com/track/{ID}");
-        assert_eq!(parse_link(&url), link(LinkKind::Track));
-        let url = format!("https://open.spotify.com/intl-fr/album/{ID}?si=abc123");
-        assert_eq!(parse_link(&url), link(LinkKind::Album));
-        let url = format!("  https://open.spotify.com/embed/playlist/{ID}  ");
-        assert_eq!(parse_link(&url), link(LinkKind::Playlist));
-        assert_eq!(
-            parse_link(&format!("spotify:artist:{ID}")),
-            link(LinkKind::Artist)
-        );
-    }
-
-    #[test]
-    fn rejects_other_links() {
-        for bad in [
-            format!("https://example.com/track/{ID}"),
-            format!("https://open.spotify.com/show/{ID}"),
-            "https://open.spotify.com/track/too-short".to_string(),
-            "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPW-T".to_string(),
-            format!("spotify:track:{ID}:extra"),
-            format!("spotify:episode:{ID}"),
-            String::new(),
-        ] {
-            assert_eq!(parse_link(&bad), None, "{bad}");
-        }
-    }
-
-    fn page(entity: serde_json::Value) -> String {
-        let data =
-            serde_json::json!({"props": {"pageProps": {"state": {"data": {"entity": entity}}}}});
-        format!(
-            "<html><script id=\"__NEXT_DATA__\" type=\"application/json\">{data}</script></html>"
-        )
-    }
-
-    #[test]
-    fn reads_a_track_page() {
-        // visualIdentity.image measured on the live embed page 2026-12-20:
-        // 64/300/640 px sources, the largest wins (#870)
-        let html = page(serde_json::json!({
-            "type": "track", "name": "Never Gonna Give You Up", "uri": "spotify:track:t1",
-            "artists": [{"name": "Rick Astley"}, {"name": "Guest"}], "duration": 213560,
-            "releaseDate": {"isoString": "1987-11-09T00:00:00Z"},
-            "audioPreview": {"url": "https://p.scdn.co/mp3-preview/abc123", "format": "MP3_96"},
-            "visualIdentity": {"image": [
-                {"url": "https://img/64", "maxWidth": 64, "maxHeight": 64},
-                {"url": "https://img/640", "maxWidth": 640, "maxHeight": 640},
-                {"url": "https://img/300", "maxWidth": 300, "maxHeight": 300}
-            ]}
-        }));
-        let e = parse_embed(&html).unwrap();
-        assert_eq!(
-            (e.kind, e.name.as_str()),
-            (LinkKind::Track, "Never Gonna Give You Up")
-        );
-        assert_eq!(
-            e.tracks,
-            vec![SpotifyTrack {
-                title: "Never Gonna Give You Up".into(),
-                artists: vec!["Rick Astley".into(), "Guest".into()],
-                album: None,
-                duration_ms: 213560,
-                uri: "spotify:track:t1".into(),
-                year: Some(1987),
-                audio_preview_url: Some("https://p.scdn.co/mp3-preview/abc123".into()),
-                cover_url: Some("https://img/640".into()),
-            }]
-        );
-        // the largest cover image is picked (#872)
-        assert_eq!(e.cover_url.as_deref(), Some("https://img/640"));
-    }
-
-    #[test]
-    fn album_tracks_inherit_the_album_cover_870() {
-        // measured 2026-12-20: an album embed's trackList entries carry no
-        // image of their own; the album cover applies to every track
-        let html = page(serde_json::json!({
-            "type": "album", "name": "Whenever You Need Somebody",
-            "visualIdentity": {"image": [
-                {"url": "https://img/640", "maxWidth": 640, "maxHeight": 640}
-            ]},
-            "trackList": [
-                {"uri": "spotify:track:a1", "title": "T1", "subtitle": "Rick Astley",
-                 "duration": 213573, "entityType": "track"},
-                {"uri": "spotify:track:a2", "title": "T2", "subtitle": "Rick Astley",
-                 "duration": 200000, "entityType": "track"}
-            ]
-        }));
-        let e = parse_embed(&html).unwrap();
-        assert_eq!(e.tracks.len(), 2);
-        assert_eq!(e.tracks[0].cover_url.as_deref(), Some("https://img/640"));
-        assert_eq!(e.tracks[1].cover_url.as_deref(), Some("https://img/640"));
-    }
-
-    #[test]
-    fn playlist_tracks_get_no_cover_from_the_embed_870() {
-        // measured 2026-12-20: the embed playlist page carries only the
-        // playlist's own cover (coverArt / visualIdentity) — trackList entries
-        // have no image. Per-track covers live on the public web page (#872),
-        // so nothing is propagated here rather than the playlist cover.
-        let html = page(serde_json::json!({
-            "type": "playlist", "name": "Top",
-            "coverArt": {"sources": [{"url": "https://img/pl"}]},
-            "visualIdentity": {"image": [
-                {"url": "https://img/pl640", "maxWidth": 640, "maxHeight": 640}
-            ]},
-            "trackList": [
-                {"uri": "spotify:track:p1", "title": "VOGUE", "subtitle": "Don Toliver",
-                 "duration": 187906, "entityType": "track"}
-            ]
-        }));
-        let e = parse_embed(&html).unwrap();
-        assert_eq!(e.tracks[0].cover_url, None);
-    }
-
-    #[test]
-    fn no_visual_identity_means_no_cover_870() {
-        let html =
-            page(serde_json::json!({"type": "track", "name": "x", "uri": "spotify:track:t1"}));
-        let e = parse_embed(&html).unwrap();
-        assert_eq!(e.tracks[0].cover_url, None);
-        // an empty image list is not a cover either
-        let html = page(serde_json::json!({
-            "type": "track", "name": "x", "uri": "spotify:track:t1",
-            "visualIdentity": {"image": []}
-        }));
-        let e = parse_embed(&html).unwrap();
-        assert_eq!(e.tracks[0].cover_url, None);
-    }
-
-    #[test]
-    fn reads_album_and_playlist_track_lists() {
-        let html = page(serde_json::json!({
-            "type": "album", "name": "Whenever You Need Somebody",
-            "releaseDate": {"isoString": "1987-11-09T00:00:00Z"},
-            "coverArt": {"sources": [
-                {"url": "https://i.scdn.co/image/ab67616d0000b273aa", "width": 300, "height": 300},
-                {"url": "https://i.scdn.co/image/ab67616d0000b273bb", "width": 640, "height": 640}
-            ]},
-            "trackList": [
-                {"uri": "spotify:track:a1", "title": "Never Gonna Give You Up",
-                 "subtitle": "Rick Astley", "duration": 213573, "entityType": "track",
-                 "audioPreview": {"url": "https://p.scdn.co/mp3-preview/album1", "format": "MP3_96"}}
-            ]
-        }));
-        let e = parse_embed(&html).unwrap();
-        assert_eq!(e.kind, LinkKind::Album);
-        assert_eq!(
-            e.tracks[0].album.as_deref(),
-            Some("Whenever You Need Somebody")
-        );
-        // the album's release date applies to its tracks (#833)
-        assert_eq!(e.tracks[0].year, Some(1987));
-        // each track carries its own audioPreview (#872)
-        assert_eq!(
-            e.tracks[0].audio_preview_url.as_deref(),
-            Some("https://p.scdn.co/mp3-preview/album1")
-        );
-        // coverArt.sources is used when visualIdentity is absent (#872)
-        assert_eq!(
-            e.cover_url.as_deref(),
-            Some("https://i.scdn.co/image/ab67616d0000b273bb")
-        );
-
-        // playlists join the artists with ",<no-break space>" and may hold episodes
-        let html = page(serde_json::json!({
-            "type": "playlist", "name": "Top", "trackList": [
-                {"uri": "spotify:track:p1", "title": "VOGUE", "subtitle": "Don Toliver,\u{a0}Tame Impala",
-                 "duration": 187906, "entityType": "track",
-                 "audioPreview": {"url": "https://p.scdn.co/mp3-preview/pl1", "format": "MP3_96"}},
-                {"uri": "spotify:episode:e1", "title": "Talk", "subtitle": "Host",
-                 "duration": 1000, "entityType": "episode"}
-            ]
-        }));
-        let e = parse_embed(&html).unwrap();
-        assert_eq!(e.tracks.len(), 1, "episodes are skipped");
-        assert_eq!(e.tracks[0].artists, vec!["Don Toliver", "Tame Impala"]);
-        assert_eq!(e.tracks[0].album, None);
-        // a playlist has no release date to inherit
-        assert_eq!(e.tracks[0].year, None);
-        assert_eq!(
-            e.tracks[0].audio_preview_url.as_deref(),
-            Some("https://p.scdn.co/mp3-preview/pl1")
-        );
-        // no cover art in this minimal playlist page
-        assert_eq!(e.cover_url, None);
-    }
-
-    #[test]
-    fn unexpected_page_is_an_error() {
-        assert!(parse_embed("<html>no data</html>").is_err());
-        assert!(parse_embed(&page(serde_json::json!({"type": "show", "name": "x"}))).is_err());
-    }
-
-    #[test]
-    fn embed_url_names_the_kind() {
-        for (kind, path) in [
-            (LinkKind::Track, "track"),
-            (LinkKind::Album, "album"),
-            (LinkKind::Playlist, "playlist"),
-            (LinkKind::Artist, "artist"),
-        ] {
-            assert_eq!(
-                embed_url(&link(kind).unwrap()),
-                format!("https://open.spotify.com/embed/{path}/{ID}")
-            );
-        }
-    }
-
-    #[test]
-    fn refused_page_is_an_error() {
-        let html = page(serde_json::json!({"type": "track", "name": "x"}));
-        assert!(read_page("u", reqwest::StatusCode::OK, &html).is_ok());
-        assert!(read_page("u", reqwest::StatusCode::NOT_FOUND, &html).is_err());
-    }
-
-    /// Live check of the embed page format: `cargo test -p auris-sources -- --ignored spotify`.
-    #[test]
-    #[ignore = "network: open.spotify.com"]
-    fn live_embed_page_still_parses() {
-        let e =
-            fetch(&parse_link(&format!("https://open.spotify.com/track/{ID}")).unwrap()).unwrap();
-        assert_eq!(e.kind, LinkKind::Track);
-        assert_eq!(e.tracks[0].artists, vec!["Rick Astley"]);
-        assert!(e.tracks[0].duration_ms > 200_000);
-        // the public cover art is read from visualIdentity.image (#870)
-        assert!(
-            e.tracks[0]
-                .cover_url
-                .as_deref()
-                .is_some_and(|u| u.starts_with("https://") && u.contains("spotifycdn.com")),
-            "{:?}",
-            e.tracks[0].cover_url
-        );
-    }
-}
+#[path = "spotify_link_tests.rs"]
+mod tests;
