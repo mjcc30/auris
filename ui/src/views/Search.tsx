@@ -5,13 +5,14 @@ import { ArchiveFiltersModal } from "../components/ArchiveFiltersModal";
 import { EmptyState } from "../components/EmptyState";
 import { FavHeart } from "../components/FavHeart";
 import { SmartImg } from "../components/SmartImg";
+import { SpotifyHeader } from "../components/SpotifyHeader";
 import { TrackTable } from "../components/TrackTable";
 import { t } from "../i18n";
 import { archiveItemId, sourceBadge, sourceIdFromUri } from "../sources";
 import { CATS, CAT_LABEL, catTotal, effectiveCat, filterFormat, groupEntriesBySource, sortBy, sourceRowLabel, toTriple, totalOf, trackFormats, type SearchCat, type SortKey } from "../searchSort";
 import { saveSearch, takeSearch } from "../searchResume";
 import { cl } from "../text";
-import { isSpotifyLink, spotifyTitle } from "../spotifyLink";
+import { isSpotifyLink } from "../spotifyLink";
 import type { LibProps } from "./types";
 import { useEffect, useRef, useState } from "react";
 
@@ -192,17 +193,14 @@ export function SearchView({ sources, q0, nonce, playAll, playUri, act, say, ope
       {loading && <div className="empty">{t("Recherche…")}</div>}
       {!loading && spotify && (
         <div>
-          <h2>{spotifyTitle(spotify.kind, spotify.name)}</h2>
-          {/* #872 : la sonde Spotify (extraits 30 s) est joignable depuis ici —
-              probe_uri est renvoyé par /api/spotify/resolve quand une source
-              spotifyprobe active existe ; openItem l'ouvre dans Parcourir. */}
-          {spotify.probe_uri && (
-            <div className="search-filters">
-              <button className="btn ghost sm" onClick={() => spotify.probe_uri && openItem(spotify.probe_uri)}>
-                <Icon name="spotify" size={14} /> {t("Écouter les extraits 30 s")}
-              </button>
-            </div>
-          )}
+          {/* #852 : en-tête façon Spotify. #872 : la sonde (extraits 30 s) est
+              joignable depuis ici — probe_uri est renvoyé par /api/spotify/resolve
+              quand une source spotifyprobe active existe ; openItem l'ouvre dans Parcourir. */}
+          <SpotifyHeader
+            kind={spotify.kind} name={spotify.name} coverUrl={spotify.cover_url}
+            subtitle={spotify.subtitle} year={spotify.year} tracks={spotify.tracks} playAll={playAll}
+            onProbe={spotify.probe_uri ? () => spotify.probe_uri && openItem(spotify.probe_uri) : undefined}
+          />
           {spotify.tracks.length === 0
             ? <EmptyState icon="search" title={t("Aucun résultat pour « {q} »", { q: q.trim() })} desc={t("Essayez un autre mot-clé, un artiste ou une autre source.")} />
             : <TrackTable tracks={spotify.tracks} playAll={playAll} favs={favs} onToggleFav={onToggleFav} sources={sources} />}

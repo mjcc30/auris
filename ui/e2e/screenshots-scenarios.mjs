@@ -682,4 +682,19 @@ export const buildScenarios = ({ BASE, OUT, post, openHome }) => ({
     await target.evaluate((el) => el.scrollIntoView({ block: "center" }));
     await page.waitForTimeout(600);
   },
+
+  // #852 — vue album d'un lien Spotify : sur main (avant) un simple titre
+  // « Spotify · album … » au-dessus de la liste ; sur la branche (après) un
+  // en-tête avec pochette, artiste, année, nombre de titres et « Tout lire ».
+  852: async (page) => {
+    await post("/api/__test/reset");
+    await post("/api/__test/mock-sources", { sources: [{ id: "mock-sp", name: "Spotify (30 s)", kind: "spotifyprobe", enabled: true }], health: {} });
+    await page.goto(BASE + "/", { waitUntil: "networkidle" });
+    await page.locator(".nav-item", { hasText: "Recherche" }).click();
+    const hero = page.locator(".search-hero input");
+    await hero.fill("https://open.spotify.com/album/1ATL5GLyefJaxhQzSPVrLX");
+    await hero.press("Enter");
+    await page.locator(".content h2", { hasText: "Spotify ·" }).waitFor();
+    await page.waitForTimeout(600);
+  },
 });

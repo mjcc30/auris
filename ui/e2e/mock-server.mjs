@@ -587,6 +587,10 @@ async function handleApi(req, res, url) {
     const m = /^(?:https?:\/\/open\.spotify\.com\/(?:intl-[a-z-]+\/)?(?:embed\/)?|spotify:)(track|album|playlist|artist)[/:]([A-Za-z0-9]{22})/i.exec(String(data.url ?? "").trim());
     const probe = mockSources.find((s) => s.kind === "spotifyprobe" && s.enabled !== false);
     const probe_uri = m && probe ? `src://${probe.id}/${m[1].toLowerCase()}/${m[2]}` : null;
+    // #852: the album header (cover, artist, year) comes with the tracks.
+    if (m && m[1].toLowerCase() === "album") {
+      return send(200, { kind: "album", name: "Scorpion", subtitle: "Drake", year: 2018, cover_url: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='64' height='64'><rect width='64' height='64' fill='%23b3541e'/></svg>", tracks: [tracks[0], fromSpotify], probe_uri });
+    }
     return send(200, { kind: "playlist", name: "Playlist Test", tracks: [tracks[0], fromSpotify], probe_uri });
   }
   // #832: copies of a Spotify track, and the local memory of the chosen one

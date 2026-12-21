@@ -25,3 +25,12 @@ const KIND: Record<SpotifyKind, string> = {
 
 export const spotifyTitle = (kind: SpotifyKind, name: string) =>
   t("Spotify · {kind} {name}", { kind: t(KIND[kind]), name });
+
+/** #852 : ligne de méta de l'en-tête (artiste · année · N titres), sans les parties inconnues. */
+export const spotifyHeaderMeta = (
+  h: { subtitle?: string | null; year?: number | null },
+  count: number,
+): string =>
+  [h.subtitle, h.year, count > 0 ? t("{count} titres", { count }) : null]
+    .filter((x) => x !== null && x !== undefined && x !== "")
+    .join(" · ");

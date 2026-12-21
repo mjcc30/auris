@@ -1,0 +1,17 @@
+/* #852 : en-tête d'un lien Spotify (album / playlist / artiste) */
+.sp-head { display: flex; gap: 20px; align-items: flex-end; margin: 14px 0 18px; }
+.sp-cover {
+  width: 160px; height: 160px; flex: none;
+  background: var(--surface-high); color: var(--text-dim);
+  border-radius: var(--radius-xxl); box-shadow: var(--shadow-cover);
+  display: flex; align-items: center; justify-content: center; overflow: hidden;
+}
+.sp-cover img { width: 100%; height: 100%; object-fit: cover; }
+.sp-info { min-width: 0; }
+.sp-info h2 { margin: 0 0 6px; overflow-wrap: anywhere; }
+.sp-meta { margin: 0 0 14px; color: var(--text-dim); }
+.sp-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+@media (max-width: 600px) {
+  .sp-head { flex-direction: column; align-items: flex-start; }
+  .sp-cover { width: 120px; height: 120px; }
+}

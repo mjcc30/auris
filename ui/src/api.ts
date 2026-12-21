@@ -1213,7 +1213,9 @@ export const api = {
   /** #582: reads a Spotify link into queue tracks (library copy or spotify:track:<id>).
    *  #872: `probe_uri` = browse URI of the same link on the Spotify probe source (30 s previews), when configured. */
   spotifyResolve: (url: string) =>
-    req<{ kind: "track" | "album" | "playlist" | "artist"; name: string; tracks: Track[]; probe_uri?: string | null }>("/api/spotify/resolve", post({ url: url.trim() })),
+    req<{ kind: "track" | "album" | "playlist" | "artist"; name: string; tracks: Track[]; probe_uri?: string | null;
+      /** #852 : en-tête (pochette, artiste/propriétaire, année d'album). */
+      cover_url?: string | null; subtitle?: string | null; year?: number | null }>("/api/spotify/resolve", post({ url: url.trim() })),
   /** #832: copies of a Spotify track found on the sources (« Choisir une autre vidéo »). */
   spotifyCandidates: (uri: string) =>
     req<MatchCandidate[]>(`/api/spotify/candidates?uri=${encodeURIComponent(uri)}`),

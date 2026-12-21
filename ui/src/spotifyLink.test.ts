@@ -1,7 +1,7 @@
 // #582: a Spotify link typed in the search bar is resolved, not searched.
 
 import { describe, expect, it } from "vitest";
-import { isSpotifyLink, isSpotifyTrackUri, spotifyTitle } from "./spotifyLink";
+import { isSpotifyLink, isSpotifyTrackUri, spotifyHeaderMeta, spotifyTitle } from "./spotifyLink";
 
 describe("isSpotifyLink", () => {
   it("accepts web and URI links, with spaces around", () => {
@@ -39,5 +39,14 @@ describe("isSpotifyTrackUri (#832)", () => {
     expect(isSpotifyTrackUri("")).toBe(false);
     expect(isSpotifyTrackUri(null)).toBe(false);
     expect(isSpotifyTrackUri(undefined)).toBe(false);
+  });
+});
+
+describe("spotifyHeaderMeta (#852)", () => {
+  it("joins artist, year and track count, skipping what is unknown", () => {
+    expect(spotifyHeaderMeta({ subtitle: "Drake", year: 2018 }, 25)).toBe("Drake · 2018 · 25 titres");
+    expect(spotifyHeaderMeta({ subtitle: "Spotify" }, 96)).toBe("Spotify · 96 titres");
+    expect(spotifyHeaderMeta({}, 10)).toBe("10 titres");
+    expect(spotifyHeaderMeta({ subtitle: "Drake", year: null }, 0)).toBe("Drake");
   });
 });
