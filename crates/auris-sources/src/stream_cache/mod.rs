@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::SystemTime;
 
-use auris_core::{AurisError, Result};
+use auris_core::{AurisError, MutexExt, Result};
 use sha2::{Digest, Sha256};
 
 use crate::SeekRead;
@@ -329,8 +329,7 @@ impl StreamCache {
     fn mark_active(&self, path: &Path) {
         *self
             .active
-            .lock()
-            .unwrap()
+            .lock_or_recover()
             .entry(path.to_path_buf())
             .or_default() += 1;
     }
@@ -409,7 +408,7 @@ impl StreamCache {
     }
 
     fn is_active(&self, path: &Path) -> bool {
-        self.active.lock().unwrap().contains_key(path)
+        self.active.lock_or_recover().contains_key(path)
     }
 }
 
@@ -437,7 +436,7 @@ pub(super) fn purge_entry_files(audio_path: &Path) {
 }
 
 pub(super) fn release_active(active: &Mutex<HashMap<PathBuf, usize>>, path: &Path) {
-    let mut active = active.lock().unwrap();
+    let mut active = active.lock_or_recover();
     if let Some(count) = active.get_mut(path) {
         *count -= 1;
         if *count == 0 {
@@ -451,7 +450,7 @@ pub(super) fn enforce_quota(
     quota_bytes: u64,
     active: &Mutex<HashMap<PathBuf, usize>>,
 ) {
-    let _quota_guard = QUOTA_LOCK.lock().unwrap();
+    let _quota_guard = QUOTA_LOCK.lock_or_recover();
     let Ok(entries) = fs::read_dir(root) else {
         return;
     };
@@ -477,7 +476,7 @@ pub(super) fn enforce_quota(
         if total <= quota_bytes {
             break;
         }
-        if active.lock().unwrap().contains_key(&path) {
+        if active.lock_or_recover().contains_key(&path) {
             continue;
         }
         if fs::remove_file(&path).is_ok() {

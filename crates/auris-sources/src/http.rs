@@ -4,12 +4,12 @@
 use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
 use std::sync::mpsc::{Receiver, SyncSender};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use auris_core::{AurisError, BrowseEntry, Result, Source};
+use auris_core::{AurisError, BrowseEntry, MutexExt, Result, Source};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::{Semaphore, SemaphorePermit};
 
@@ -191,7 +191,7 @@ fn run_worker(mut rx: UnboundedReceiver<Job>) {
                                 origin: url,
                                 resolved,
                             };
-                            lock(&urls).insert(id, entry);
+                            urls.lock_or_recover().insert(id, entry);
                             (id, size)
                         });
                         let _ = tx.send(res);
@@ -203,7 +203,7 @@ fn run_worker(mut rx: UnboundedReceiver<Job>) {
                     len,
                     tx,
                 } => {
-                    let target = lock(&urls).get(&handle).cloned();
+                    let target = urls.lock_or_recover().get(&handle).cloned();
                     tokio::spawn(async move {
                         let _slot = slot(&slots).await;
                         let res = match target {
@@ -211,7 +211,7 @@ fn run_worker(mut rx: UnboundedReceiver<Job>) {
                             None => Err(AurisError::Network("handle http inconnu".into())),
                         };
                         let res = res.map(|(bytes, resolved)| {
-                            if let Some(t) = lock(&urls).get_mut(&handle) {
+                            if let Some(t) = urls.lock_or_recover().get_mut(&handle) {
                                 t.resolved = resolved;
                             }
                             bytes
@@ -220,7 +220,7 @@ fn run_worker(mut rx: UnboundedReceiver<Job>) {
                     });
                 }
                 Job::Close { handle } => {
-                    lock(&urls).remove(&handle);
+                    urls.lock_or_recover().remove(&handle);
                 }
             }
         }
@@ -236,11 +236,6 @@ struct Target {
 }
 
 type Urls = Arc<Mutex<HashMap<u64, Target>>>;
-
-fn lock(urls: &Urls) -> MutexGuard<'_, HashMap<u64, Target>> {
-    // Only plain map operations happen under this lock: a poisoned map is intact.
-    urls.lock().unwrap_or_else(PoisonError::into_inner)
-}
 
 /// One-byte GET of `url`: the file size (0 = live stream) and the URL after
 /// redirects.

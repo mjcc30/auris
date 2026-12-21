@@ -2,7 +2,7 @@
 
 use std::sync::Mutex;
 
-use auris_core::{AudioFormat, AurisError, Result};
+use auris_core::{AudioFormat, AurisError, MutexExt, Result};
 use md5::{Digest, Md5};
 use serde_json::Value;
 
@@ -153,14 +153,14 @@ impl QobuzClient {
 
     pub(super) fn ensure_session(&self) -> Result<(String, String)> {
         {
-            let guard = self.session.lock().unwrap();
+            let guard = self.session.lock_or_recover();
             if let Some(s) = guard.clone() {
                 // Preset token (#289): resolve the user id once via /user/get
                 // (needed by /favorite/get?user_id=...).
                 if self.preset_token && s.1.is_empty() {
                     drop(guard);
                     if let Ok(uid) = self.fetch_user_id(&s.0) {
-                        let mut guard = self.session.lock().unwrap();
+                        let mut guard = self.session.lock_or_recover();
                         if let Some(cur) = guard.clone() {
                             *guard = Some((cur.0, uid.clone()));
                         }
@@ -179,7 +179,7 @@ impl QobuzClient {
             ));
         }
         let s = self.login()?;
-        *self.session.lock().unwrap() = Some(s.clone());
+        *self.session.lock_or_recover() = Some(s.clone());
         Ok(s)
     }
 
@@ -216,7 +216,7 @@ impl QobuzClient {
                     ));
                 }
                 // Token rejected: invalidate it to force a re-login.
-                *self.session.lock().unwrap() = None;
+                *self.session.lock_or_recover() = None;
             }
             let (token, _) = self.ensure_session()?;
             let resp = self
@@ -256,7 +256,7 @@ impl QobuzClient {
         if !self.app_secret.is_empty() {
             return Ok((signer, self.app_secret.clone()));
         }
-        let mut pair = self.web_pair.lock().unwrap();
+        let mut pair = self.web_pair.lock_or_recover();
         if pair.is_none() {
             // A custom api_base (proxy, tests) serves the player pages too.
             let web_base = if self.api_base == DEFAULT_API_BASE {
@@ -293,7 +293,7 @@ impl QobuzClient {
         );
         if body.is_err() {
             // The player may have rotated its key: read it again next time.
-            *self.web_pair.lock().unwrap() = None;
+            *self.web_pair.lock_or_recover() = None;
         }
         let body = body?;
         let url = get_str(&body, "url")

@@ -13,7 +13,7 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use auris_core::{AurisError, Result};
+use auris_core::{AurisError, MutexExt, Result};
 use tokio::process::{Child, Command};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -115,7 +115,7 @@ impl TailscaleDaemon {
     }
 
     fn mode(&self) -> Mode {
-        self.inner.lock().unwrap().mode
+        self.inner.lock_or_recover().mode
     }
 
     /// `--socket <managed>` for every CLI invocation once the managed daemon
@@ -133,7 +133,7 @@ impl TailscaleDaemon {
     pub async fn ensure_started(&self, cli: &[String], daemon: &[String]) -> Result<()> {
         let _guard = self.op.lock().await;
         {
-            let g = self.inner.lock().unwrap();
+            let g = self.inner.lock_or_recover();
             if g.monitor.as_ref().is_some_and(|h| !h.is_finished()) {
                 // Running, or restarting after a crash: nothing to do.
                 return Ok(());
@@ -142,7 +142,7 @@ impl TailscaleDaemon {
         // A system daemon answering on the default socket wins: never start
         // a second daemon (#886). Re-probed on every call: it may come or go.
         if probe(cli, &[], PROBE_TIMEOUT).await {
-            self.inner.lock().unwrap().mode = Mode::Default;
+            self.inner.lock_or_recover().mode = Mode::Default;
             tracing::info!(
                 "tailscale: system daemon on the default socket, managed one not started"
             );
@@ -151,7 +151,7 @@ impl TailscaleDaemon {
         // A managed daemon already answers on our socket (orphan of a
         // previous Auris run, e.g. after an update restart): adopt it.
         if probe(cli, &socket_args_for(&self.data_dir), PROBE_TIMEOUT).await {
-            let mut g = self.inner.lock().unwrap();
+            let mut g = self.inner.lock_or_recover();
             g.mode = Mode::Managed;
             g.cmd = None;
             g.monitor = None;
@@ -183,7 +183,7 @@ impl TailscaleDaemon {
             )
             .await;
         });
-        let mut g = self.inner.lock().unwrap();
+        let mut g = self.inner.lock_or_recover();
         g.mode = Mode::Managed;
         g.cmd = Some(tx);
         g.monitor = Some(handle);
@@ -196,7 +196,7 @@ impl TailscaleDaemon {
     pub async fn stop(&self) {
         let _guard = self.op.lock().await;
         let (tx, handle) = {
-            let mut g = self.inner.lock().unwrap();
+            let mut g = self.inner.lock_or_recover();
             g.mode = Mode::Unsettled;
             (g.cmd.take(), g.monitor.take())
         };
@@ -276,7 +276,7 @@ fn backoff(base: Duration, restart: u32) -> Duration {
 
 /// Forgets the monitor handle and the stop channel; the mode is left as is.
 fn clear_monitor(inner: &Arc<Mutex<Inner>>) {
-    let mut g = inner.lock().unwrap();
+    let mut g = inner.lock_or_recover();
     g.cmd = None;
     g.monitor = None;
 }
@@ -307,7 +307,7 @@ async fn monitor(
             }
         }
         restarts += 1;
-        inner.lock().unwrap().restarts = restarts;
+        inner.lock_or_recover().restarts = restarts;
         if restarts > max_restarts {
             tracing::error!(
                 "tailscaled exited {restarts} times (last: {exit}), giving up until the next explicit start"

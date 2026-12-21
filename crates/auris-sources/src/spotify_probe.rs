@@ -18,7 +18,7 @@
 
 use async_trait::async_trait;
 use auris_core::{
-    AudioFormat, AurisError, BrowseEntry, Codec, EntryMeta, Result, Source, SourceKind,
+    AudioFormat, AurisError, BrowseEntry, Codec, EntryMeta, MutexExt, Result, Source, SourceKind,
 };
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -119,11 +119,11 @@ fn fetch_entity(
     for t in &entity.tracks {
         if let (Some(tid), Some(url)) = (spotify_id_from_uri(&t.uri), t.audio_preview_url.as_ref())
         {
-            previews.lock().unwrap().insert(tid, url.clone());
+            previews.lock_or_recover().insert(tid, url.clone());
         }
     }
     if let Some(cover) = entity.cover_url.clone() {
-        let mut covers = covers.lock().unwrap();
+        let mut covers = covers.lock_or_recover();
         covers.insert(rel.to_string(), cover.clone());
         // A track or album cover describes its tracks; a playlist or artist
         // cover does not — those tracks are covered lazily, one embed page
@@ -146,7 +146,7 @@ fn preview_url_sync(
     previews: &Mutex<HashMap<String, String>>,
     fetch: &EmbedFetcher,
 ) -> Result<String> {
-    if let Some(url) = previews.lock().unwrap().get(track_id) {
+    if let Some(url) = previews.lock_or_recover().get(track_id) {
         return Ok(url.clone());
     }
     let link = SpotifyLink {
@@ -162,8 +162,7 @@ fn preview_url_sync(
             AurisError::other("spotify probe: pas d'extrait (audioPreview) pour ce titre")
         })?;
     previews
-        .lock()
-        .unwrap()
+        .lock_or_recover()
         .insert(track_id.to_string(), url.clone());
     Ok(url)
 }
@@ -182,7 +181,7 @@ fn open_sync(
     match open_url(&url) {
         Ok(stream) => Ok(stream),
         Err(first) => {
-            previews.lock().unwrap().remove(track_id);
+            previews.lock_or_recover().remove(track_id);
             let fresh = preview_url_sync(track_id, previews, fetch)?;
             open_url(&fresh).map_err(|e| {
                 AurisError::other(format!(
@@ -319,7 +318,7 @@ impl SourceBackend for SpotifyProbeSource {
     /// the real-time audio path.
     fn cover_url(&self, rel_path: &str) -> Option<String> {
         let rel = rel_path.trim_matches('/');
-        if let Some(url) = self.cover_cache.lock().unwrap().get(rel) {
+        if let Some(url) = self.cover_cache.lock_or_recover().get(rel) {
             return Some(url.clone());
         }
         let link = match parse_rel(rel) {

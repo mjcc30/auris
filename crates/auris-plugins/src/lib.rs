@@ -16,7 +16,7 @@ use std::time::Duration;
 
 pub mod catalog;
 
-use auris_core::{AurisError, Result};
+use auris_core::{AurisError, MutexExt, Result};
 use serde::{Deserialize, Serialize};
 
 /// Max size of a JSON-RPC line read from a plugin (1 MB).
@@ -116,7 +116,7 @@ impl PluginHost {
     }
 
     fn save_state(&self) -> Result<()> {
-        let s = self.state.lock().unwrap();
+        let s = self.state.lock_or_recover();
         let txt =
             serde_json::to_string_pretty(&*s).map_err(|e| AurisError::other(e.to_string()))?;
         std::fs::write(&self.state_path, txt).map_err(|e| AurisError::other(e.to_string()))
@@ -137,8 +137,8 @@ impl PluginHost {
     /// Lists all installed plugins (with enabled/running/error state).
     pub fn list(&self) -> Vec<PluginInfo> {
         let mut out = Vec::new();
-        let state = self.state.lock().unwrap();
-        let running = self.running.lock().unwrap();
+        let state = self.state.lock_or_recover();
+        let running = self.running.lock_or_recover();
         let Ok(rd) = std::fs::read_dir(&self.plugins_dir) else {
             return out;
         };
@@ -215,7 +215,7 @@ impl PluginHost {
         let dir = self.find(id)?;
         std::fs::remove_dir_all(&dir)
             .map_err(|e| AurisError::other(format!("rm {}: {e}", dir.display())))?;
-        let mut st = self.state.lock().unwrap();
+        let mut st = self.state.lock_or_recover();
         st.disabled.retain(|d| d != id);
         st.errors.remove(id);
         drop(st);
@@ -225,7 +225,7 @@ impl PluginHost {
     pub fn set_enabled(&self, id: &str, enabled: bool) -> Result<PluginInfo> {
         self.find(id)?;
         {
-            let mut st = self.state.lock().unwrap();
+            let mut st = self.state.lock_or_recover();
             if enabled {
                 st.disabled.retain(|d| d != id);
             } else if !st.disabled.iter().any(|d| d == id) {
@@ -243,7 +243,7 @@ impl PluginHost {
     }
 
     fn stop(&self, id: &str) {
-        let mut running = self.running.lock().unwrap();
+        let mut running = self.running.lock_or_recover();
         if let Some(mut rp) = running.remove(id) {
             let _ = rp.child.kill();
             let _ = rp.child.wait();
@@ -271,7 +271,7 @@ impl PluginHost {
             .ok_or_else(|| AurisError::other(format!("plugin sans binaire: {id}")))?;
         let bin = PathBuf::from(&info.dir).join(&bin_rel);
 
-        let mut running = self.running.lock().unwrap();
+        let mut running = self.running.lock_or_recover();
         if !running.contains_key(id) {
             let rp = spawn_plugin(&bin)?;
             running.insert(id.to_string(), rp);
@@ -281,7 +281,7 @@ impl PluginHost {
         if res.is_err() {
             // process probably dead: remove it to restart clean
             running.remove(id);
-            let mut st = self.state.lock().unwrap();
+            let mut st = self.state.lock_or_recover();
             st.errors.insert(
                 id.to_string(),
                 res.as_ref()
@@ -474,5 +474,24 @@ bin = "demo-plugin"
         let h = PluginHost::new(&dir);
         assert!(h.list().is_empty());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn host_still_answers_after_a_panic_in_a_lock_holder_615() {
+        let dir = tempfile::tempdir().unwrap();
+        let h = PluginHost::new(dir.path());
+        std::thread::scope(|s| {
+            let holder = s.spawn(|| {
+                let _state = h.state.lock().unwrap();
+                let _running = h.running.lock().unwrap();
+                panic!("simulated poison");
+            });
+            assert!(holder.join().is_err());
+        });
+        assert!(h.state.is_poisoned() && h.running.is_poisoned());
+
+        assert!(h.list().is_empty());
+        assert!(h.set_enabled("unknown", true).is_err());
+        assert!(h.save_state().is_ok());
     }
 }

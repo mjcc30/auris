@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use auris_core::{AurisError, Result, SourceKind};
+use auris_core::{AurisError, MutexExt, Result, SourceKind};
 
 use super::SourcesManager;
 use crate::stream_cache::DirectOpener;
@@ -57,7 +57,7 @@ impl SourcesManager {
                 Ok(reader) => return Ok(reader),
                 Err(e) => {
                     // the copy is gone (video deleted): look again next time
-                    self.spotify_cache.lock().unwrap().remove(uri);
+                    self.spotify_cache.lock_or_recover().remove(uri);
                     tracing::warn!("deezer: copie {copy} illisible ({e}), extrait 30 s joué");
                 }
             },
