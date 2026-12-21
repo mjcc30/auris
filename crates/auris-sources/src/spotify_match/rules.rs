@@ -85,16 +85,18 @@ pub(super) fn accepts(want: &SpotifyTrack, copy: &Track) -> bool {
         && close
 }
 
-/// Order in which the sources are searched; `None` = not searched.
-/// Deezer is left out: it only plays 30 s previews.
-pub(super) fn rank(kind: &SourceKind) -> Option<u8> {
-    match kind {
-        SourceKind::Qobuz { .. } => Some(0),
-        SourceKind::Tidal { .. } => Some(1),
-        SourceKind::Archive => Some(2),
-        SourceKind::Youtube { .. } => Some(3),
-        _ => None,
-    }
+/// Position of a source kind in the search `order` (#844); `None` = not
+/// searched. Deezer and the other preview-only kinds are never listed: they
+/// only play 30 s previews.
+pub(super) fn rank(kind: &SourceKind, order: &[&str]) -> Option<usize> {
+    let id = match kind {
+        SourceKind::Qobuz { .. } => "qobuz",
+        SourceKind::Tidal { .. } => "tidal",
+        SourceKind::Archive => "archive",
+        SourceKind::Youtube { .. } => "youtube",
+        _ => return None,
+    };
+    order.iter().position(|k| *k == id)
 }
 
 /// Text to search for a track: its first artist and its bare title.
@@ -256,24 +258,32 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn sources_are_searched_by_quality() {
+    fn sources_are_searched_in_the_configured_order() {
         let kind = |v| serde_json::from_value::<SourceKind>(v).unwrap();
         let qobuz = kind(serde_json::json!({"kind": "qobuz", "user": "", "password": ""}));
         let tidal = kind(serde_json::json!({"kind": "tidal"}));
         let youtube = kind(serde_json::json!({"kind": "youtube"}));
+        let ranks = |order: &[&str]| {
+            [&qobuz, &tidal, &SourceKind::Archive, &youtube].map(|k| rank(k, order))
+        };
         assert_eq!(
-            [
-                rank(&qobuz),
-                rank(&tidal),
-                rank(&SourceKind::Archive),
-                rank(&youtube)
-            ],
+            ranks(&auris_core::STREAM_SOURCES),
             [Some(0), Some(1), Some(2), Some(3)],
-            "archive.org: lossless and free, before YouTube"
+            "default: archive.org, lossless and free, before YouTube"
+        );
+        assert_eq!(
+            ranks(&["archive", "youtube", "qobuz", "tidal"]),
+            [Some(2), Some(3), Some(0), Some(1)],
+            "a configured order wins"
         );
         let local = auris_core::Source::new_local("l", "/tmp").kind;
-        assert_eq!(rank(&local), None, "local sources are not searched");
-        assert_eq!(rank(&SourceKind::Deezer), None, "30 s previews");
-        assert_eq!(rank(&SourceKind::SpotifyProbe), None, "30 s previews");
+        let order = auris_core::STREAM_SOURCES;
+        assert_eq!(rank(&local, &order), None, "local sources are not searched");
+        assert_eq!(rank(&SourceKind::Deezer, &order), None, "30 s previews");
+        assert_eq!(
+            rank(&SourceKind::SpotifyProbe, &order),
+            None,
+            "30 s previews"
+        );
     }
 }

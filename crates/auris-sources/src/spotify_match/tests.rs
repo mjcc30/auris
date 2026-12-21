@@ -280,3 +280,22 @@ fn remember_needs_the_library_store_832() {
     assert!(remember_choice(&m, &key, "src://yt/video/a").is_err());
     assert!(forget_choice(&m, &key).is_err());
 }
+
+#[test]
+fn stream_order_changes_the_source_searched_first_844() {
+    let source = |id: &str, kind: &str| {
+        let mut s = local(id);
+        s.kind = serde_json::from_value(serde_json::json!({ "kind": kind })).unwrap();
+        s
+    };
+    let m = SourcesManager::new(vec![source("yt", "youtube"), source("ia", "archive")]).unwrap();
+    let ids = |m: &SourcesManager| -> Vec<String> {
+        search::ranked_sources(m)
+            .into_iter()
+            .map(|s| s.id)
+            .collect()
+    };
+    assert_eq!(ids(&m), ["ia", "yt"], "default: archive.org before YouTube");
+    m.set_stream_order(vec!["youtube", "archive", "qobuz", "tidal"]);
+    assert_eq!(ids(&m), ["yt", "ia"], "configured: YouTube first");
+}

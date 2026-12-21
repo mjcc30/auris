@@ -73,13 +73,14 @@ pub(super) fn open_error(target: &str, error: AurisError) -> AurisError {
     }
 }
 
-/// Enabled sources searched for a copy, best quality first.
-fn ranked_sources(manager: &SourcesManager) -> Vec<Source> {
-    let mut sources: Vec<(u8, Source)> = manager
+/// Enabled sources searched for a copy, in the configured order (#844).
+pub(super) fn ranked_sources(manager: &SourcesManager) -> Vec<Source> {
+    let order = manager.stream_order.read().unwrap().clone();
+    let mut sources: Vec<(usize, Source)> = manager
         .list()
         .into_iter()
         .filter(|s| s.enabled)
-        .filter_map(|s| rank(&s.kind).map(|r| (r, s)))
+        .filter_map(|s| rank(&s.kind, &order).map(|r| (r, s)))
         .collect();
     sources.sort_by_key(|(r, _)| *r); // stable: same kind keeps the configured order
     sources.into_iter().map(|(_, s)| s).collect()

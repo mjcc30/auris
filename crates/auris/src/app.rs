@@ -123,6 +123,7 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
         Some(data_dir.clone()),
     )?);
     sources.set_stream_cache_enabled(config.settings.playback.stream_cache_enabled);
+    sources.set_stream_order(config.settings.sources.effective_stream_order());
     tracing::info!("{} source(s) configurée(s)", sources.list().len());
 
     let library = Arc::new(Library::open(&data_dir, sources.clone())?);

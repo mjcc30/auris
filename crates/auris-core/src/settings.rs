@@ -502,6 +502,7 @@ impl Settings {
 
     /// Validation before persisting. Returns a clear error message (HTTP 400).
     pub fn validate(&self) -> Result<(), String> {
+        self.sources.validate()?;
         // Bluetooth preferred output (#34): empty, a MAC, or a name fragment.
         let pref = self.bluetooth.preferred.trim();
         if !pref.is_empty() {

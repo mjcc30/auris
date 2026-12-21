@@ -64,6 +64,8 @@ pub struct SourcesManager {
     /// reference: the library owns the store, so dropping it releases the
     /// sled lock and the data dir can be reopened.
     pub(crate) match_overrides: RwLock<Option<Weak<dyn MatchOverrides>>>,
+    /// Order of the kinds searched for a remote track (#844).
+    pub(crate) stream_order: RwLock<Vec<&'static str>>,
 }
 
 /// #737: at most one Spotify Connect source — the hub starts the first
@@ -109,6 +111,7 @@ impl SourcesManager {
             spotify_cache: std::sync::Mutex::new(HashMap::new()),
             spotify_resolving: tokio::sync::Mutex::new(()),
             match_overrides: RwLock::new(None),
+            stream_order: RwLock::new(auris_core::STREAM_SOURCES.to_vec()),
             data_dir,
         };
         // A legacy config may contain duplicate ids: the last occurrence wins.

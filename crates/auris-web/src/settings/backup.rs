@@ -133,6 +133,8 @@ fn restore_from_zip(s: &AppState, bytes: &[u8]) -> ApiResult<Json<serde_json::Va
                 // settings are applied in memory; config.toml persistence
                 // will follow via the next PUT /api/settings.
                 let st: Settings = serde_json::from_slice(data).map_err(jerr)?;
+                s.sources
+                    .set_stream_order(st.sources.effective_stream_order());
                 *s.settings.write().unwrap_or_else(|e| e.into_inner()) = st;
                 restored.insert("settings".into(), true.into());
             }
