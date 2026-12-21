@@ -10,7 +10,7 @@
 
 use axum::{
     Json,
-    extract::{Path, State},
+    extract::{Path, Query, State},
 };
 
 use auris_core::{AurisError, Track, lyrics};
@@ -112,6 +112,31 @@ pub(crate) async fn get_lyrics(
         .unwrap_or(0);
     let hit = lrclib::find(&s, &artist, &title, &album, duration).await;
     Ok(Json(lrclib::response("track_id", track_id.into(), hit)))
+}
+
+/// Query of `GET /api/lyrics/lookup`.
+#[derive(serde::Deserialize)]
+pub(crate) struct LookupQuery {
+    #[serde(default)]
+    artist: String,
+    #[serde(default)]
+    title: String,
+}
+
+/// GET /api/lyrics/lookup?artist=&title= — lyrics by artist and title, for a
+/// live stream whose ICY title is known (#672). Same shape as
+/// `/api/lyrics/{id}` with `track_id: null`; lrclib only, nothing is probed.
+pub(crate) async fn lookup_lyrics(
+    State(s): State<AppState>,
+    Query(q): Query<LookupQuery>,
+) -> Json<serde_json::Value> {
+    let (artist, title) = (q.artist.trim(), q.title.trim());
+    let hit = if artist.is_empty() || title.is_empty() {
+        None
+    } else {
+        lrclib::find(&s, artist, title, "", 0).await
+    };
+    Json(lrclib::response("track_id", serde_json::Value::Null, hit))
 }
 
 /// GET /api/infos/{track_id} — current playback info: track metadata,

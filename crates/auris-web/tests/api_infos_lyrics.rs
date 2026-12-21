@@ -318,3 +318,36 @@ async fn infos_et_paroles_d_une_piste_hors_bibliotheque_833() {
         .unwrap();
     assert_eq!(tracks.len(), 1);
 }
+
+#[tokio::test]
+async fn lyrics_lookup_by_artist_and_title_672() {
+    let (base, _src_id, _wiki) = spawn_server().await;
+    let http = reqwest::Client::new();
+    let l: serde_json::Value = http
+        .get(format!("{base}/api/lyrics/lookup"))
+        .query(&[("artist", "Daft Punk"), ("title", "One More Time")])
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(l["source"], "lrclib");
+    assert_eq!(l["plain"], "Hello\nWorld");
+    assert_eq!(l["synced"].as_array().unwrap().len(), 2);
+
+    // a blank artist or title never reaches lrclib: empty answer, not an error
+    let l: serde_json::Value = http
+        .get(format!("{base}/api/lyrics/lookup"))
+        .query(&[("artist", " "), ("title", "x")])
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(l["source"], "none");
+    assert!(l["synced"].as_array().unwrap().is_empty());
+}

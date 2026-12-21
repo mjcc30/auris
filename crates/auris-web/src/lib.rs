@@ -326,6 +326,7 @@ pub fn router(state: AppState) -> Router {
             "/api/library/album_image/{album_id}",
             get(artwork::get_album_image),
         )
+        .route("/api/lyrics/lookup", get(track_info::lookup_lyrics))
         .route("/api/lyrics/{track_id}", get(track_info::get_lyrics))
         // alias explicitly named in ticket #102
         .route("/api/track_lyrics/{track_id}", get(track_info::get_lyrics))
@@ -1255,6 +1256,7 @@ fn http_get(s: &AppState, url: &str) -> Option<String> {
     let url = url.to_string();
     std::thread::spawn(move || {
         reqwest::blocking::Client::builder()
+            .user_agent(concat!("Auris/", env!("CARGO_PKG_VERSION")))
             .timeout(std::time::Duration::from_secs(6))
             .build()
             .ok()?
