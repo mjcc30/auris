@@ -61,6 +61,18 @@ fn spotify_track(t: &SpotifyTrack) -> Track {
     q
 }
 
+impl SourcesManager {
+    /// Applies the search order of remote tracks (`sources.stream_order`, #844).
+    pub fn set_stream_order(&self, order: Vec<&'static str>) {
+        let mut current = self.stream_order.write().unwrap();
+        if *current != order {
+            *current = order;
+            // copies found under the old order are looked up again
+            self.spotify_cache.lock().unwrap().clear();
+        }
+    }
+}
+
 /// `spotify:track:<id>` of a Spotify track URI or link: the key of the caches.
 pub(crate) fn track_key(uri: &str) -> Result<String> {
     parse_link(uri)

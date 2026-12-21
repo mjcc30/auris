@@ -1528,3 +1528,8 @@ tr.link:hover { background: var(--hover, rgba(255,255,255,0.06)); }
 .cf-item.center img { width: 140px; height: 140px; }
 .cf-title { color: var(--text); font-size: 11px; font-weight: 600; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
 .cf-sub { text-align: center; font-size: 13px; color: var(--text-dim); min-height: 18px; }
+.stream-order { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; min-width: 220px; }
+.stream-order-item { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 8px; background: rgba(255, 255, 255, 0.05); }
+.stream-order-rank { width: 16px; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.stream-order-name { flex: 1; }
+.stream-order .icon-btn:disabled { opacity: 0.3; pointer-events: none; }

@@ -939,6 +939,8 @@ export interface SourcesSettings {
   metadata_discovery: boolean;
   /** Sonde périodique de santé des sources actives (#117). */
   health_check: boolean;
+  /** Ordre de recherche d'un titre distant, ex. lien Spotify (#844). */
+  stream_order: string[];
 }
 
 /** Résultat d'une sonde de santé d'une source (#117). */

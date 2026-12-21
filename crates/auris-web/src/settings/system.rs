@@ -201,6 +201,8 @@ pub(super) async fn post_reset(
     }
     s.sources
         .set_stream_cache_enabled(Settings::default().playback.stream_cache_enabled);
+    s.sources
+        .set_stream_order(Settings::default().sources.effective_stream_order());
     s.persist_settings();
     s.engine.apply_playback(&Settings::default().playback);
     Ok(Json(serde_json::json!({
