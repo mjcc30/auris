@@ -76,6 +76,7 @@ export function SourceModal({ source, sources, onClose, refresh, say, onProbe }:
       case "linein": return makeSource(id, name.trim(), "linein", { device: inDevice || null });
       case "archive": return makeSource(id, name.trim(), "archive", {});
       case "deezer": return makeSource(id, name.trim(), "deezer", {});
+      case "spotifyprobe": return makeSource(id, name.trim(), "spotifyprobe", {});
       case "jamendo": return makeSource(id, name.trim(), "jamendo", { client_id: clientId.trim() || null });
       case "youtube": return makeSource(id, name.trim(), "youtube", { quality: ytQuality, music_only: ytMusicOnly }); // #316
       case "spotify": return makeSource(id, name.trim(), "spotify", { // #737
@@ -130,7 +131,7 @@ export function SourceModal({ source, sources, onClose, refresh, say, onProbe }:
     finally { setDetecting(false); }
   };
 
-  const kinds: [SourceKindTab, string][] = [["local", "Dossier local"], ["usb", "USB"], ["smb", "NAS (SMB/CIFS)"], ["radio", "Radio"], ["http", "URL HTTP"], ["upnp", "UPnP/DLNA"], ["qobuz", "Qobuz"], ["tidal", "Tidal"], ["linein", "Line-in"], ["archive", "Internet Archive"], ["deezer", "Deezer (30 s)"], ["jamendo", "Jamendo (CC)"], ["youtube", "YouTube (yt-dlp)"], ["spotify", "Spotify Connect"]];
+  const kinds: [SourceKindTab, string][] = [["local", "Dossier local"], ["usb", "USB"], ["smb", "NAS (SMB/CIFS)"], ["radio", "Radio"], ["http", "URL HTTP"], ["upnp", "UPnP/DLNA"], ["qobuz", "Qobuz"], ["tidal", "Tidal"], ["linein", "Line-in"], ["archive", "Internet Archive"], ["deezer", "Deezer (30 s)"], ["spotifyprobe", "Spotify (30 s)"], ["jamendo", "Jamendo (CC)"], ["youtube", "YouTube (yt-dlp)"], ["spotify", "Spotify Connect"]];
 
   useEffect(() => {
     if (tab === "linein") api.inputDevices().then(setInDevices).catch(() => {});
@@ -201,6 +202,9 @@ export function SourceModal({ source, sources, onClose, refresh, say, onProbe }:
           )}
           {tab === "deezer" && (
             <div className="span2 meta">Extraits 30 s via l'API publique Deezer — recherche et top du chart jouables directement, sans compte ni clé.</div>
+          )}
+          {tab === "spotifyprobe" && (
+            <div className="span2 meta">Extraits 30 s via les pages publiques open.spotify.com — collez un lien Spotify (piste, album, playlist ou artiste) dans la Recherche pour le parcourir et écouter les extraits, sans compte. Limits: 50 pistes par playlist, 10 titres par artiste. Pas de recherche ni de lecture complète.</div>
           )}
           {tab === "jamendo" && (
             <>

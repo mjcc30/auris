@@ -139,6 +139,7 @@ pub(super) mod tests {
             duration_ms,
             uri: "spotify:track:x".into(),
             year: None,
+            audio_preview_url: None,
         }
     }
 
@@ -272,5 +273,6 @@ pub(super) mod tests {
         let local = auris_core::Source::new_local("l", "/tmp").kind;
         assert_eq!(rank(&local), None, "local sources are not searched");
         assert_eq!(rank(&SourceKind::Deezer), None, "30 s previews");
+        assert_eq!(rank(&SourceKind::SpotifyProbe), None, "30 s previews");
     }
 }

@@ -671,7 +671,7 @@ export interface MusicBrainzInfo {
 export function makeSource(
   id: string,
   name: string,
-  kind: "local" | "usb" | "smb" | "http" | "radio" | "upnp" | "qobuz" | "tidal" | "linein" | "archive" | "deezer" | "jamendo" | "youtube" | "spotify",
+  kind: "local" | "usb" | "smb" | "http" | "radio" | "upnp" | "qobuz" | "tidal" | "linein" | "archive" | "deezer" | "spotifyprobe" | "jamendo" | "youtube" | "spotify",
   fields: Record<string, unknown>,
 ): Source {
   return { id, name, enabled: true, kind, ...fields };

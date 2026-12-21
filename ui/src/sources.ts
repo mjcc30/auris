@@ -3,7 +3,7 @@
 import { t } from "./i18n";
 import type { BrowseEntry, ResolvedSource, Source, UpnpDevice } from "./api";
 
-export type SourceKindTab = "local" | "usb" | "smb" | "radio" | "http" | "upnp" | "qobuz" | "tidal" | "linein" | "archive" | "deezer" | "jamendo" | "youtube" | "spotify";
+export type SourceKindTab = "local" | "usb" | "smb" | "radio" | "http" | "upnp" | "qobuz" | "tidal" | "linein" | "archive" | "deezer" | "spotifyprobe" | "jamendo" | "youtube" | "spotify";
 export function kindIconName(kind: string): string {
   switch (kind) {
     case "usb": return "usb";
@@ -16,6 +16,7 @@ export function kindIconName(kind: string): string {
     case "linein": return "link";
     case "archive": return "archive";
     case "deezer": return "deezer";
+    case "spotifyprobe": return "spotify";
     case "jamendo": return "globe";
     case "youtube": return "play";
     case "spotify": return "spotify";
@@ -35,6 +36,7 @@ export function kindLabel(kind: string): string {
     case "linein": return "Line-in / optique / HDMI";
     case "archive": return "Internet Archive";
     case "deezer": return "Deezer (extraits 30 s)";
+    case "spotifyprobe": return "Spotify (extraits 30 s)";
     case "jamendo": return "Jamendo (Creative Commons)";
     case "youtube": return "YouTube (yt-dlp)";
     case "spotify": return "Spotify Connect";
@@ -58,6 +60,7 @@ export function kindBlurb(kind: string): string {
     case "linein": return "Entrée audio en direct";
     case "archive": return "Catalogue gratuit d'archive.org";
     case "deezer": return "Extraits 30 s — API publique Deezer";
+    case "spotifyprobe": return "Extraits 30 s — pages publiques Spotify, sans compte";
     case "jamendo": return "Musique Creative Commons";
     case "youtube": return "Lecture audio via yt-dlp";
     case "spotify": return "Auris apparaît comme enceinte dans l'app Spotify";
@@ -92,7 +95,7 @@ export function allSourcesEntries(sources: Source[], upnpDevs: UpnpDevice[]): Br
 /// découpée en sections façon Nova : « Ma musique » (local, USB, SMB, UPnP,
 /// line-in…) vs « Streaming & radios » (webradio, HTTP, Qobuz, Tidal…).
 export const STREAMING_KINDS: ReadonlySet<string> = new Set([
-  "radio", "http", "qobuz", "tidal", "deezer", "jamendo", "youtube", "archive", "spotify",
+  "radio", "http", "qobuz", "tidal", "deezer", "spotifyprobe", "jamendo", "youtube", "archive", "spotify",
 ]);
 
 /// #463 : kinds « fichiers » qu'on peut (re)scanner/réindexer — local, USB,
