@@ -506,10 +506,12 @@ export const buildScenarios = ({ BASE, OUT, post, openHome }) => ({
   },
   // #872 — Spotify probe source (30 s previews via embed pages, no account).
   // On main (before) the « Spotify (30 s) » tab does not exist in the add-source
-  // modal. On the branch (after): the tab is present with its description.
+  // modal. On the branch (after): the tab is present, and the real flow — paste
+  // a link in Search, « Écouter les extraits 30 s » opens the probe browse tree
+  // with its playable tracks and remote covers.
   872: async (page) => {
     await post("/api/__test/reset");
-    await post("/api/__test/mock-sources", { sources: [], health: {} });
+    await post("/api/__test/mock-sources", { sources: [{ id: "mock-sp", name: "Spotify (30 s)", kind: "spotifyprobe", enabled: true }], health: {} });
     await page.goto(BASE + "/", { waitUntil: "networkidle" });
     await page.locator(".nav-item", { hasText: "Sources" }).click();
     await page.getByRole("button", { name: "Ajouter une source" }).click();
@@ -517,5 +519,12 @@ export const buildScenarios = ({ BASE, OUT, post, openHome }) => ({
     if ((await tab.count()) === 0) return; // before: tab does not exist yet
     await tab.click();
     await page.waitForTimeout(400);
+    await page.locator(".modal-head .icon-btn").click();
+    await page.locator(".nav-item", { hasText: "Recherche" }).click();
+    const hero = page.locator(".search-hero input");
+    await hero.fill("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M");
+    await hero.press("Enter");
+    await page.getByRole("button", { name: "Écouter les extraits 30 s" }).click();
+    await page.waitForTimeout(800);
   },
 });
