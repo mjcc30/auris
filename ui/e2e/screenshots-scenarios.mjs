@@ -868,4 +868,67 @@ export const buildScenarios = ({ BASE, OUT, post, openHome }) => ({
     await openThemed(hasPack ? "timon" : "dark");
     await openAppearance();
   },
+  // #951 — the band behind the page title follows the theme: Home and Library, at
+  // the top and scrolled, in every built-in theme picked from the settings page.
+  // The player menu and the full-screen cover had the same kind of fixed ground.
+  951: async (page) => {
+    const shot = async (name) => {
+      await page.mouse.move(0, 0);
+      await page.waitForTimeout(700);
+      await page.screenshot({ path: join(OUT, `issue-951-${name}.png`), animations: "disabled" });
+    };
+    const go = async (label) => {
+      const burger = page.locator(".topbar .nav-toggle");
+      if (await burger.isVisible()) await burger.click();
+      await page.locator(".nav-item", { hasText: label }).first().click();
+    };
+    const scroll = (top) => page.locator(".content").evaluate((el, y) => el.scrollTo({ top: y, behavior: "instant" }), top);
+    const pick = async (label) => {
+      await go("Réglages");
+      const group = page.locator(".set-group", { hasText: "Apparence" });
+      await group.locator(".app-card").first().or(group.locator(".set-group-head")).first().waitFor();
+      if (!(await group.locator(".app-card").first().isVisible())) await group.locator(".set-group-head").click();
+      await group.locator(".app-card", { has: page.locator(".app-name", { hasText: new RegExp(`^${label}$`, "i") }) }).first().click();
+      await page.waitForTimeout(800); // saved, then the pack stylesheet loads
+    };
+    const themes = [["dark", "Sombre"], ["light", "Clair"], ["aurora", "aurora"], ["classipod", "classipod"], ["timon", "timon"], ["timon-light", "timon-light"]];
+    for (const [size, viewport] of [["desktop", { width: 1440, height: 800 }], ["mobile", { width: 390, height: 844 }]]) {
+      await page.setViewportSize(viewport);
+      await openHome(page);
+      await fetch(`${BASE}/api/settings`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ appearance: { theme: "dark", accent: "#D4AF37", language: "fr", background: null } }),
+      });
+      await page.reload({ waitUntil: "networkidle" });
+      for (const [theme, label] of themes) {
+        await pick(label);
+        for (const [view, title] of [["home", "Accueil"], ["library", "Bibliothèque"]]) {
+          await go(title);
+          await page.waitForLoadState("networkidle");
+          await scroll(0);
+          await shot(`${theme}-${size}-${view}-top`);
+          await scroll(260);
+          await shot(`${theme}-${size}-${view}-scrolled`);
+          await scroll(0);
+        }
+        await page.locator('footer.player button[aria-label^="Plus d\'options"]').click();
+        await shot(`${theme}-${size}-menu`);
+        await page.locator(".menu-overlay").click({ position: { x: 5, y: 5 } });
+        await page.locator("footer.player .cover[role='button']").click();
+        await page.locator(".np-panel .np-cover").dblclick();
+        await page.locator(".zen").waitFor();
+        await shot(`${theme}-${size}-full-cover`);
+        await page.keyboard.press("Escape");
+        await page.locator(".zen").waitFor({ state: "detached" });
+        await page.keyboard.press("Escape");
+        await page.locator(".np-panel").waitFor({ state: "detached" });
+      }
+    }
+    await page.setViewportSize({ width: 1440, height: 800 });
+    await openHome(page);
+    await pick("classipod");
+    await go("Accueil");
+    await scroll(260);
+  },
 });

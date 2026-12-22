@@ -78,7 +78,7 @@
   position: sticky; top: 0; z-index: 10;
   display: flex; align-items: center; justify-content: space-between; gap: 16px;
   padding: 16px 0 14px;
-  background: rgba(18, 18, 18, 0.92);
+  background: color-mix(in srgb, var(--bg) 92%, transparent); /* #951: from the theme, never a fixed color */
   backdrop-filter: blur(10px);
 }
 .topbar-title { font-size: 22px; font-weight: 800; letter-spacing: -0.02em; }

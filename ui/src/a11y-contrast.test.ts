@@ -13,7 +13,7 @@ import { readStyles } from "./styles/readStyles";
 const css = readStyles();
 const themesDir = new URL("../public/themes/", import.meta.url);
 
-type Theme = { name: string; vars: Record<string, string> };
+type Theme = { name: string; vars: Record<string, string>; pack?: string };
 
 function varBlock(body: string): Record<string, string> {
   const vars: Record<string, string> = {};
@@ -29,18 +29,17 @@ function rootVarsOf(cssText: string): Record<string, string> {
 function themesOf(): Theme[] {
   const base = rootVarsOf(css);
   const themes: Theme[] = [{ name: "dark (:root)", vars: { ...base } }];
-  const seen = new Set<string>();
+  // Every bare [data-theme="x"] block counts: the light one is not the only one of its theme (#951).
+  const attr: Record<string, Record<string, string>> = {};
   for (const m of css.matchAll(/\[data-theme="([^"]+)"\]\s*\{([^}]*)\}/g)) {
     const [, name, body] = m;
-    if (seen.has(name)) continue;
-    if (!/^\s*(--[\w-]+\s*:[^;}]*;?\s*)+$/.test(body)) continue; // bloc de vars uniquement
-    seen.add(name);
-    themes.push({ name, vars: { ...base, ...varBlock(body) } });
+    attr[name] = { ...attr[name], ...varBlock(body) };
   }
+  for (const [name, vars] of Object.entries(attr)) themes.push({ name, vars: { ...base, ...vars } });
   // packs de thèmes embarqués : :root du pack posé sur le :root de base
   for (const f of readdirSync(themesDir).filter((f) => f.endsWith(".css")).sort()) {
     const pack = readFileSync(fileURLToPath(new URL(f, themesDir)), "utf-8");
-    themes.push({ name: `pack ${f}`, vars: { ...base, ...rootVarsOf(pack) } });
+    themes.push({ name: `pack ${f}`, vars: { ...base, ...rootVarsOf(pack) }, pack });
   }
   return themes;
 }
@@ -68,6 +67,94 @@ function contrast(a: string, b: string): number {
 }
 
 const themes = themesOf();
+
+// #951: grounds painted by a rule of their own, not by a variable alone.
+type Rgba = [number, number, number, number];
+
+function colorOf(vars: Record<string, string>, value: string): Rgba {
+  const v = value.trim();
+  const ref = v.match(/^var\((--[\w-]+)\)$/);
+  if (ref) return colorOf(vars, vars[ref[1]] ?? "");
+  const hex = v.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+  if (hex) {
+    const h = hex[1].length === 3 ? hex[1].replace(/./g, "$&$&") : hex[1];
+    return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)).concat(1) as Rgba;
+  }
+  const rgba = v.match(/^rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)$/);
+  if (rgba) return rgba.slice(1).map(Number) as Rgba;
+  const mixed = v.match(/^color-mix\(in srgb,\s*(.+?)\s+([\d.]+)%,\s*transparent\)$/);
+  if (mixed) {
+    const [r, g, b, a] = colorOf(vars, mixed[1]);
+    return [r, g, b, (a * Number(mixed[2])) / 100];
+  }
+  throw new Error(`unsupported color: "${value}"`);
+}
+
+/** Background of `selector` in a theme: app rule, then the light rules, then the pack linked last. */
+function groundOf(t: Theme, selector: string): Rgba {
+  const lightPack = !!t.pack && /color-scheme:\s*light/.test(t.pack);
+  const declared = (sheet: string, wanted: string) => {
+    let value: string | undefined;
+    for (const rule of sheet.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      if (!rule[1].split(",").some((s) => s.trim() === wanted)) continue;
+      for (const d of rule[2].matchAll(/(?:^|;)\s*background(?:-color)?\s*:\s*([^;]+)/g)) value = d[1];
+    }
+    return value;
+  };
+  const value =
+    (lightPack ? declared(css, `[data-theme="dark"][data-scheme="light"] ${selector}`) : undefined) ??
+    (t.name === "light" ? declared(css, `[data-theme="light"] ${selector}`) : undefined) ??
+    (t.pack ? declared(t.pack, selector) : undefined) ??
+    declared(css, selector);
+  if (!value) throw new Error(`${t.name}: no background for ${selector}`);
+  return colorOf(t.vars, value);
+}
+
+/** Lowest contrast of a text color on a translucent ground, over the darkest and the lightest content. */
+function worstContrast(t: Theme, fg: string, [r, g, b, a]: Rgba): number {
+  const hex = (rgb: number[]) => "#" + rgb.map((c) => Math.round(c).toString(16).padStart(2, "0")).join("");
+  const text = hex(colorOf(t.vars, `var(${fg})`).slice(0, 3));
+  return Math.min(...[0, 255].map((under) => contrast(text, hex([r, g, b].map((c) => a * c + (1 - a) * under)))));
+}
+
+/** A community pack that only declares variables, light on the dark base. */
+const COMMUNITY_PACK = `:root { color-scheme: light; --bg: #f0fff4; --surface: #ffffff; --surface-high: #dcf5e3;
+  --text: #10261a; --text-dim: #3d5c49; }`;
+const groundThemes: Theme[] = [
+  ...themes,
+  { name: "community pack", vars: { ...rootVarsOf(css), ...rootVarsOf(COMMUNITY_PACK) }, pack: COMMUNITY_PACK },
+];
+
+describe("a11y #951: grounds follow the theme", () => {
+  const readable = (t: Theme, selector: string, texts: string[]) => {
+    for (const fg of texts) {
+      const r = worstContrast(t, fg, groundOf(t, selector));
+      expect.soft(r, `${t.name}: ${fg} on ${selector} = ${r.toFixed(2)} < 4.5`).toBeGreaterThanOrEqual(4.5);
+    }
+  };
+
+  it("the page title reaches 4.5:1 on its band, whatever scrolls under it", () => {
+    for (const t of groundThemes) readable(t, ".topbar", ["--text"]);
+  });
+
+  it("the text of the player menus reaches 4.5:1", () => {
+    for (const t of groundThemes) {
+      for (const menu of [".output-menu", ".more-menu"]) readable(t, menu, ["--text", "--text-dim"]);
+    }
+  });
+
+  // The built-in light theme is left out: #951 keeps the default themes as they were.
+  it("the full-screen cover is readable with every theme pack", () => {
+    for (const t of groundThemes.filter((t) => t.pack)) readable(t, ".zen", ["--text", "--text-dim"]);
+  });
+
+  it("keeps the exact grounds of the default themes", () => {
+    const grounds = (name: string) =>
+      [".topbar", ".output-menu", ".more-menu", ".zen"].map((s) => groundOf(themes.find((t) => t.name === name)!, s));
+    expect(grounds("dark (:root)")).toEqual([[18, 18, 18, 0.92], [24, 24, 24, 0.97], [24, 24, 24, 0.97], [0, 0, 0, 0.92]]);
+    expect(grounds("light")).toEqual([[245, 245, 245, 0.92], [255, 255, 255, 0.97], [255, 255, 255, 0.97], [0, 0, 0, 0.92]]);
+  });
+});
 
 // paires texte (seuil 4.5) : var couleur -> fonds possibles
 const TEXT_PAIRS: [string, string[]][] = [
