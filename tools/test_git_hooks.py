@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""The secrets scan of .githooks/pre-commit and pre-push fails closed (#912).
+
+Each test runs the real hook through git (commit or push) in a throwaway
+repository: a secret is refused, a clean change is accepted, and a scan that
+cannot run refuses the operation instead of letting it through.
+
+Run: python3 -m unittest discover -s tools -p 'test_*.py' -v
+"""
+
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+# Matches the AWS key pattern, never a real key. Split so that this file does
+# not trip the hooks itself.
+FAKE_SECRET = "AKIA" + "EXAMPLE" * 2 + "AA"
+
+# Stand-ins for grep, first on the PATH: all calls fail, or only the call that
+# looks for the patterns (`grep -nE`), as an unreadable input or a crash would.
+BROKEN_GREP = "#!/bin/sh\nexit 2\n"
+BROKEN_PATTERN_GREP = '#!/bin/sh\nif [ "$1" = "-nE" ]; then exit 2; fi\nPATH="${PATH#*:}" exec grep "$@"\n'
+
+
+class HookCase(unittest.TestCase):
+    hook = ""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.repo = self.tmp / "repo"
+        self.repo.mkdir()
+        hooks = self.tmp / "hooks"
+        hooks.mkdir()
+        shutil.copy(ROOT / ".githooks" / self.hook, hooks / self.hook)
+        (hooks / self.hook).chmod(0o755)
+        (self.tmp / "gitconfig").write_text(
+            "[user]\n\tname = Test\n\temail = test@example.com\n[init]\n\tdefaultBranch = main\n"
+            "[core]\n\tautocrlf = false\n",
+            encoding="utf-8",
+        )
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        self.env["GIT_CONFIG_GLOBAL"] = str(self.tmp / "gitconfig")
+        self.env["GIT_CONFIG_NOSYSTEM"] = "1"
+        self.git("init", "-q")
+        self.commit_file("README", "hello\n")
+        self.git("config", "core.hooksPath", hooks.as_posix())
+
+    def git(self, *args, check=True):
+        out = subprocess.run(
+            ["git", *args], cwd=self.repo, env=self.env, capture_output=True, text=True, encoding="utf-8", errors="replace"
+        )
+        if check and out.returncode != 0:
+            self.fail(f"git {' '.join(args)}: {out.stdout}{out.stderr}")
+        return out
+
+    def commit_file(self, name, text):
+        (self.repo / name).write_text(text, encoding="utf-8")
+        self.git("add", name)
+        self.git("commit", "-q", "--no-verify", "-m", "test: setup")
+
+    def break_temp_folder(self):
+        # Git Bash mounts /tmp from TMP/TEMP, but shares the mount between running
+        # processes: /tmp itself is missing only when no other Git Bash is alive.
+        # test_hook_writes_no_temp_file covers /tmp on every machine.
+        for name in ("TMPDIR", "TMP", "TEMP"):
+            self.env[name] = str(self.tmp / "missing")
+
+    def replace_grep(self, script):
+        fake = self.tmp / "bin"
+        fake.mkdir()
+        (fake / "grep").write_text(script, encoding="utf-8", newline="\n")
+        (fake / "grep").chmod(0o755)
+        # git puts its own folders first on the PATH: prepend from BASH_ENV,
+        # which bash reads before the hook.
+        rc = self.tmp / "bash_env"
+        rc.write_text(f'PATH="$(cd "{fake.as_posix()}" && pwd):$PATH"\n', encoding="utf-8", newline="\n")
+        self.env["BASH_ENV"] = rc.as_posix()
+
+    def assert_accepted(self, out):
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+
+    def assert_refused(self, out, message):
+        self.assertNotEqual(out.returncode, 0, "the hook let it through")
+        self.assertIn(message, out.stderr)
+
+    def test_hook_writes_no_temp_file(self):
+        # The only check of the /tmp cause that also works where /tmp is writable.
+        text = (ROOT / ".githooks" / self.hook).read_text(encoding="utf-8")
+        code = [line for line in text.splitlines() if not line.lstrip().startswith("#")]
+        self.assertEqual([line for line in code if "/tmp" in line or "mktemp" in line or "<<" in line], [])
+
+
+class PreCommitTest(HookCase):
+    hook = "pre-commit"
+
+    def commit(self, text):
+        (self.repo / "config.txt").write_text(text, encoding="utf-8")
+        self.git("add", "config.txt")
+        return self.git("commit", "-m", "test: change", check=False)
+
+    def test_secret_refused(self):
+        self.assert_refused(self.commit(f"key {FAKE_SECRET}\n"), "secret potentiel")
+
+    def test_clean_change_accepted(self):
+        self.assert_accepted(self.commit("nothing to hide\n"))
+
+    def test_commit_without_added_line_accepted(self):
+        self.git("rm", "-q", "README")
+        self.assert_accepted(self.git("commit", "-m", "test: remove", check=False))
+
+    def test_secret_refused_without_temp_folder(self):
+        self.break_temp_folder()
+        self.assert_refused(self.commit(f"key {FAKE_SECRET}\n"), "secret potentiel")
+
+    def test_clean_change_accepted_without_temp_folder(self):
+        self.break_temp_folder()
+        self.assert_accepted(self.commit("nothing to hide\n"))
+
+    def test_broken_grep_refused(self):
+        self.replace_grep(BROKEN_GREP)
+        self.assert_refused(self.commit("nothing to hide\n"), "secrets scan could not run")
+
+    def test_broken_pattern_scan_refused(self):
+        self.replace_grep(BROKEN_PATTERN_GREP)
+        self.assert_refused(self.commit("nothing to hide\n"), "secrets scan could not run")
+
+    def test_unreadable_diff_refused(self):
+        (self.repo / "config.txt").write_text("nothing to hide\n", encoding="utf-8")
+        self.git("add", "config.txt")
+        blob = self.git("rev-parse", ":config.txt").stdout.strip()
+        path = self.repo / ".git" / "objects" / blob[:2] / blob[2:]
+        path.chmod(0o644)
+        path.unlink()
+        (self.repo / "config.txt").unlink()  # git diff would read the same content from it
+        self.assert_refused(self.git("commit", "-m", "test: change", check=False), "secrets scan could not run")
+
+
+class PrePushTest(HookCase):
+    hook = "pre-push"
+
+    def setUp(self):
+        super().setUp()
+        self.git("init", "-q", "--bare", (self.tmp / "remote").as_posix())
+        self.git("remote", "add", "origin", (self.tmp / "remote").as_posix())
+        self.git("push", "-q", "--no-verify", "origin", "main")
+        self.git("checkout", "-q", "-b", "topic")
+
+    def push(self, text):
+        self.commit_file("config.txt", text)
+        return self.git("push", "origin", "topic", check=False)
+
+    def test_secret_refused(self):
+        self.assert_refused(self.push(f"key {FAKE_SECRET}\n"), "secret potentiel")
+
+    def test_clean_push_accepted(self):
+        self.assert_accepted(self.push("nothing to hide\n"))
+
+    def test_push_without_new_commit_accepted(self):
+        self.assert_accepted(self.git("push", "origin", "topic", check=False))
+
+    def test_secret_refused_without_temp_folder(self):
+        self.break_temp_folder()
+        self.assert_refused(self.push(f"key {FAKE_SECRET}\n"), "secret potentiel")
+
+    def test_broken_grep_refused(self):
+        self.replace_grep(BROKEN_GREP)
+        self.assert_refused(self.push("nothing to hide\n"), "secrets scan could not run")
+
+    def test_broken_pattern_scan_refused(self):
+        self.replace_grep(BROKEN_PATTERN_GREP)
+        self.assert_refused(self.push("nothing to hide\n"), "secrets scan could not run")
+
+
+del HookCase  # abstract: unittest would collect it and run it without a hook
+
+
+if __name__ == "__main__":
+    unittest.main()

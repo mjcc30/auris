@@ -54,7 +54,7 @@ def areas(files):
     for f in files:
         if f.startswith("crates/") or f in ("Cargo.toml", "Cargo.lock") or f.startswith("rust-toolchain") or f.endswith(".rs"):
             found.add("rust")
-        elif f.startswith("tools/"):
+        elif f.startswith(("tools/", ".githooks/")):
             found.add("tools")
         elif f.startswith("ui/"):
             found.add("ui")

@@ -40,20 +40,21 @@ async fn wait_until<F: Fn() -> bool>(f: F, timeout: Duration) -> bool {
 
 /// Fake `tailscale` CLI. `behavior`: "none" never answers, "default" answers
 /// JSON only WITHOUT `--socket` (a system daemon is up), "managed" answers
-/// JSON only WITH `--socket` (our managed daemon is already up).
+/// JSON only WITH `--socket=<path>` as the FIRST argument (a global flag
+/// of the real CLI: after the subcommand it is rejected, #893).
 fn write_fake_cli(path: &Path, behavior: &str) {
     #[cfg(windows)]
     let body = match behavior {
         "none" => "@echo off\r\nexit /b 1\r\n".to_string(),
         "default" => "@echo off\r\necho %* | findstr /C:\"--socket\" >nul\r\nif errorlevel 1 goto answer\r\nexit /b 1\r\n:answer\r\necho {\"BackendState\":\"Running\"}\r\n".to_string(),
-        "managed" => "@echo off\r\necho %* | findstr /C:\"--socket\" >nul\r\nif errorlevel 1 exit /b 1\r\necho {\"BackendState\":\"Running\"}\r\n".to_string(),
+        "managed" => "@echo off\r\nset a=%1\r\nif not \"%a:~0,9%\"==\"--socket=\" exit /b 1\r\necho {\"BackendState\":\"Running\"}\r\n".to_string(),
         other => panic!("unknown behavior {other}"),
     };
     #[cfg(unix)]
     let body = match behavior {
         "none" => "#!/bin/sh\nexit 1\n".to_string(),
-        "default" => "#!/bin/sh\ncase \" $* \" in *\" --socket \"*) exit 1 ;; *) echo '{\"BackendState\":\"Running\"}' ;; esac\n".to_string(),
-        "managed" => "#!/bin/sh\ncase \" $* \" in *\" --socket \"*) echo '{\"BackendState\":\"Running\"}' ;; *) exit 1 ;; esac\n".to_string(),
+        "default" => "#!/bin/sh\ncase \" $* \" in *\" --socket\"*) exit 1 ;; *) echo '{\"BackendState\":\"Running\"}' ;; esac\n".to_string(),
+        "managed" => "#!/bin/sh\ncase \"$1\" in --socket=*) echo '{\"BackendState\":\"Running\"}' ;; *) exit 1 ;; esac\n".to_string(),
         other => panic!("unknown behavior {other}"),
     };
     std::fs::write(path, body).unwrap();
@@ -65,7 +66,8 @@ fn write_fake_cli(path: &Path, behavior: &str) {
 }
 
 /// Fake `tailscaled`. Appends one line to `log` per spawn and optionally
-/// records its argv (one arg per line) in `argv_log`. `behavior`: "crash"
+/// records its argv (one arg per line) in `argv_log`, renamed into place once
+/// complete so a reader never sees a partial file (#915). `behavior`: "crash"
 /// exits at once, "alive" beats in `heartbeat` forever, "flaky" exits once
 /// (marker file) then beats forever.
 fn write_fake_daemon(
@@ -78,12 +80,12 @@ fn write_fake_daemon(
 ) {
     #[cfg(windows)]
     let argv_block = argv_log.map_or(String::new(), |p| {
-        format!(":argloop\r\nif \"%~1\"==\"\" goto argdone\r\necho %~1>>\"{}\"\r\nshift\r\ngoto argloop\r\n:argdone\r\n", p.display())
+        format!(":argloop\r\nif \"%~1\"==\"\" goto argdone\r\necho %~1>>\"{0}.tmp\"\r\nshift\r\ngoto argloop\r\n:argdone\r\nmove /y \"{0}.tmp\" \"{0}\" >nul\r\n", p.display())
     });
     #[cfg(unix)]
     let argv_block = argv_log.map_or(String::new(), |p| {
         format!(
-            "for a in \"$@\"; do echo \"$a\" >> \"{}\"; done\n",
+            "for a in \"$@\"; do echo \"$a\" >> \"{0}.tmp\"; done\nmv \"{0}.tmp\" \"{0}\"\n",
             p.display()
         )
     });
@@ -228,7 +230,7 @@ async fn managed_spawn_uses_the_fixed_argv_and_propagates_the_socket_886() {
     assert_eq!(d.mode(), Mode::Managed);
     assert_eq!(
         d.socket_args(),
-        vec!["--socket".to_string(), s(&socket_path(&dir))]
+        vec![format!("--socket={}", socket_path(&dir).display())]
     );
     // The fake daemon recorded its argv: fixed, rootless, no user input.
     assert!(
@@ -271,7 +273,7 @@ async fn an_already_running_managed_daemon_is_adopted_886() {
     assert_eq!(d.mode(), Mode::Managed);
     assert_eq!(
         d.socket_args(),
-        vec!["--socket".to_string(), s(&socket_path(&dir))]
+        vec![format!("--socket={}", socket_path(&dir).display())]
     );
     assert!(!log.exists(), "adopted, not respawned");
     d.stop().await;
