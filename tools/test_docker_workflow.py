@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for .github/workflows/docker.yml — manifest job (#524).
+"""Tests for the Docker image: docker.yml manifest job (#524), embedded UI (#947).
 
 The `manifest` job iterates over `steps.meta.outputs.tags`, which is a
 MULTILINE string (one `img:tag` per line, e.g. `edge` + `sha-xxxx`).
@@ -20,6 +20,8 @@ import shutil
 import subprocess
 import unittest
 from pathlib import Path
+
+import check
 
 ROOT = Path(__file__).resolve().parent.parent
 DOCKER_YML = ROOT / ".github" / "workflows" / "docker.yml"
@@ -93,6 +95,40 @@ class ManifestStepTest(unittest.TestCase):
         # both arch-suffixed sources must be referenced
         self.assertIn("-amd64", script)
         self.assertIn("-arm64", script)
+
+
+class ImageUiTest(unittest.TestCase):
+    """#947: the image must embed a UI built from its own sources, not the committed ui/dist."""
+
+    def setUp(self):
+        self.dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+        self.copies = [l.split() for l in self.dockerfile.splitlines() if l.startswith("COPY ")]
+
+    def test_ui_dist_comes_from_a_stage_that_builds_it(self):
+        dist = [c for c in self.copies if c[-1] == "ui/dist"]
+        self.assertEqual(len(dist), 1, "expected one COPY into ui/dist")
+        self.assertTrue(dist[0][1].startswith("--from="), f"ui/dist taken from the build context: {dist[0]}")
+        name = dist[0][1].removeprefix("--from=")
+        stage = re.search(rf"^FROM [^\n]*\bAS {name}\n(.*?)(?=^FROM |\Z)", self.dockerfile, re.M | re.S)
+        self.assertIsNotNone(stage, f"no stage named {name}")
+        self.assertIn("RUN npm ci", stage[1])
+        self.assertIn("RUN npm run build", stage[1])
+
+    def test_committed_bundle_is_not_in_the_build_context(self):
+        ignored = (ROOT / ".dockerignore").read_text(encoding="utf-8").split()
+        self.assertIn("ui/dist", ignored)
+
+    def test_node_major_matches_the_release_workflows(self):
+        image = re.findall(r"^FROM (?:--platform=\S+ )?node:(\d+)", self.dockerfile, re.M)
+        for name in ("nightly.yml", "release.yml"):
+            text = (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
+            self.assertEqual(set(image), set(re.findall(r"node-version: (\d+)", text)), name)
+
+    def test_image_files_run_these_tests(self):
+        changed = (ROOT / "tools" / "ci-changed.sh").read_text(encoding="utf-8")
+        for name in ("Dockerfile", ".dockerignore"):
+            self.assertEqual(check.areas([name]), {"tools"}, name)
+            self.assertRegex(changed, rf"(?m)^\s*[^#\n]*{re.escape(name)}[^\n]*\) tools=true")
 
 
 if __name__ == "__main__":

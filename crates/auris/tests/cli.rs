@@ -179,6 +179,40 @@ fn a_port_taken_by_another_auris_is_in_the_log_file_896() {
     assert!(log.contains(&port), "{log}");
 }
 
+/// Fake Auris with an access token: 401 everywhere but on the public route.
+fn protected_server() -> u16 {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let mut buf = [0u8; 2048];
+            let n = stream.read(&mut buf).unwrap_or(0);
+            let reply = if buf[..n].starts_with(b"GET /api/auth/status") {
+                "200 OK\r\n\r\n{\"required\":true,\"authenticated\":false}"
+            } else {
+                "401 Unauthorized\r\n\r\n{\"error\":\"auth required\"}"
+            };
+            let _ = write!(stream, "HTTP/1.0 {reply}");
+        }
+    });
+    port
+}
+
+#[test]
+fn serve_does_not_start_next_to_an_auris_with_a_token_931() {
+    let dir = Dir::new("token-931");
+    // no socket besides the web one, should the server start anyway
+    let config = "mpd_port = 0\nauto_update = false\n[settings.system]\naccess_token = \"t\"\n\
+                  [settings.network]\ndlna_renderer = false\n[settings.cast]\nenabled = false\n";
+    std::fs::write(dir.0.join("config.toml"), config).unwrap();
+    let port = protected_server().to_string();
+    let serve = ["serve", "--no-open", "--host", "127.0.0.1", "--port", &port];
+    let (code, text) = dir.auris(&serve);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains("déjà en cours"), "{text}");
+}
+
 /// Fake server that counts the stop requests it gets.
 fn stoppable_server() -> (u16, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
     use std::io::{Read, Write};

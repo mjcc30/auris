@@ -29,7 +29,8 @@ On macOS: `xcode-select --install` + rustup.
 ```bash
 git clone https://github.com/mjcc30/auris.git && cd auris
 
-# Embedded UI (ui/dist is committed, but rebuild it after changing ui/src)
+# Embedded UI: build it before cargo. The committed ui/dist is an old snapshot,
+# so without this step the binary embeds an outdated interface.
 cd ui && npm ci && npm run build && cd ..
 
 # Debug binary (fast, verbose logs)
@@ -68,7 +69,7 @@ CI job validates the build on every PR.
 ## 4. Reproducible build via Docker
 
 ```bash
-# local image (multi-stage: rust:1-bookworm -> debian:bookworm-slim)
+# local image (multi-stage: node:22 UI + rust:1-bookworm -> debian:bookworm-slim)
 # GIT_REV is embedded as an OCI label: you always know which commit you are testing
 docker build --build-arg GIT_REV=$(git rev-parse HEAD) -t auris:local .
 
@@ -97,8 +98,9 @@ To check the commit embedded in an image (local build with `GIT_REV`, or CI imag
 which receives `${{ github.sha }}`):
 `docker inspect <image> --format '{{index .Config.Labels "org.opencontainers.image.revision"}}'`
 — compare with `git rev-parse HEAD`. Local rebuilds are sped up by BuildKit caches
-(`/usr/local/cargo`, `/build/target`).
-Notes: `ui/dist` is committed so the Docker build needs no Node; `/dev/snd` gives
+(cargo registry and git).
+Notes: the image builds the web interface from `ui/` in a Node stage (the committed
+`ui/dist` is not used, no Node is needed on the host); `/dev/snd` gives
 access to the host DAC (bit-perfect ALSA) and is optional; `AURIS_AUTO_UPDATE=false`
 in the container (updates happen by recreating the container from the new image).
 

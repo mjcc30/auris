@@ -173,11 +173,13 @@ The CI `packaging-lint` job runs this script on every push/PR.
   - push to `main` → **`edge`** (latest main) + `sha` tag.
   To know which commit a container is running:
   `docker inspect ghcr.io/mjcc30/auris:edge --format '{{index .Config.Labels "org.opencontainers.image.revision"}}'`
-  (the sidebar also shows `v<version> · <commit>`, #192).
+  (the sidebar shows the version, #192; in the image its commit stamp reads
+  `unknown` because `.git` is not in the build context).
   The `Dockerfile`
-  is multi-stage (`rust:1-bookworm` → `debian:bookworm-slim`, `libasound2` +
-  `ffmpeg` at runtime); since the `ui/dist` UI is committed, no Node is required
-  in the build. `docker-compose.yml` (root) is the typical example (volume
+  is multi-stage (`node:22-bookworm-slim` builds the web interface from `ui/`,
+  `rust:1-bookworm` embeds it → `debian:bookworm-slim`, `libasound2` +
+  `ffmpeg` at runtime); the committed `ui/dist` is not used.
+  `docker-compose.yml` (root) is the typical example (volume
   `./data:/data`, music in `:ro`, `devices: [/dev/snd]`, port 3000).
 - **CasaOS**: `packaging/casaos/docker-compose.yml` is a custom CasaOS app
   (labels `x-casaos`: title/description/icon/port_map) that deploys the GHCR image.
