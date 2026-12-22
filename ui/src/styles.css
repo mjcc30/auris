@@ -7,7 +7,7 @@
 @import "./styles/controls.css"; /* buttons, segments, icon buttons */
 @import "./styles/cards.css"; /* grids, cards, rails, chips, empty states */
 @import "./styles/tables.css"; /* track tables, badges, pills */
-@import "./styles/notices.css"; /* update notice, connection lost, DoP banner */
+@import "./styles/notices.css"; /* update notice, connection lost, DoP banner, install line */
 @import "./styles/browse.css"; /* scan progress, toolbar, artist grid, breadcrumb, rows */
 @import "./styles/overlays.css"; /* context menu, modals and their forms */
 @import "./styles/sources.css"; /* source cards, switch */

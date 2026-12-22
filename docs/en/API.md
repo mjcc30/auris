@@ -142,6 +142,8 @@ from any other source. `src://` URIs accept percent-encoding
 | POST | `/api/system/reset` | factory reset: body `{"confirm":"RESET"}` (else 400) |
 | POST | `/api/system/reboot` | reboots the machine (`power_control`, on by default #534; 403 if explicitly `false`) |
 | POST | `/api/system/shutdown` | shuts the machine down (`power_control`, on by default #534; 403 if explicitly `false`) |
+| POST | `/api/server/stop` | stops the server process cleanly, see [Server control](#server-control-command-line-only) (#896) |
+| POST | `/api/server/reload` | reads `config.toml` again, see [Server control](#server-control-command-line-only) (#896) |
 | GET | `/api/remote-access` | Tailscale remote access, **read-only** (#850, [guide](REMOTE-ACCESS.md)): `{state, url?, commands[], https_port, auris_port, security}`. `state` is `not_installed` · `stopped` · `not_published` · `ready` (`url` only when ready); `commands` = `[{id: "install"\|"up"\|"serve", command, done}]` with the exact lines for this machine; `https_port` is 443, else 8443, else 10000 when taken; `security` = `{token_configured, behind_tls_proxy}`. This route only runs `tailscale status --json` and `tailscale serve status --json`, never a write command. Behind the access token like the rest of the API |
 | GET | `/api/remote-access/tailscale/status` | Status of the Tailscale binary Auris can use (#874): `{installed, version, path, source, managed_path}`; `source` is `data` (`<data_dir>/bin`, managed by Auris) or `path` (PATH). Read-only |
 | POST | `/api/remote-access/tailscale/install` | Downloads the official stable static tarball for the host platform (pkgs.tailscale.com, SHA256 verified against the published `.sha256`) into `<data_dir>/bin/` (#874): `{installed, version, path, release}`, or `{installed: false, error}`. Linux only (no static tarball for Windows/macOS). The UI asks for consent first |
@@ -152,6 +154,24 @@ A request carrying the `Tailscale-Funnel-Request` header (it came through
 Tailscale Funnel, i.e. from the public Internet) gets a bare `404` on every
 route, before authentication. Over HTTPS (`system.behind_tls_proxy` set, or
 `X-Forwarded-Proto: https`) the `auris_session` cookie is `Secure`.
+
+### Server control (command line only)
+
+Used by `auris stop`, `restart` and `reload` ([CLI reference](cli.md), #896).
+
+- `POST /api/server/stop` stops the server process, not the machine (that is
+  `/api/system/shutdown`). Reply, sent just before the stop:
+  `{"pid": 1234, "args": ["serve", "--no-open", …]}`, where `args` starts the
+  same server again.
+- `POST /api/server/reload` reads `config.toml` again without interrupting
+  playback. Reply: `{"applied": ["settings.playback.max_volume"],
+  "restart_required": ["port"]}`, keys only, never their values. `400 {"error"}`
+  when the file is missing or invalid: nothing changes.
+
+Both answer only to the same machine: `403` for a peer that is not a loopback
+address (including the machine's own network address), for a request with an
+`Origin`, `Sec-Fetch-Site` or forwarding header, and for a `Host` that is not a
+loopback address; `401` without the access token when one is set.
 
 ## Settings (menu "Settings" à la Volumio Nova)
 
@@ -255,7 +275,7 @@ Expired links are purged on read; the factory reset deletes them (stored in
 the library, sled tree `shares`). "Share" buttons: player bar (current
 track), album page, playlist detail; management in Settings > Sharing.
 
-## Subsonic API (server, v1 read-only — #79)
+## Subsonic API (server — #79, #103, #840)
 
 `GET|POST /rest/{method}[.view]` — JSON responses `{"subsonic-response": {"status":"ok","version":"1.16.1", …}}`
 (`f=json` parameter; application errors in HTTP 200 + `status:"failed"`). Authentication:
@@ -267,7 +287,16 @@ Anything else answers error 40. Methods: `ping`, `getLicense`,
 `getAlbumList2` (types `alphabeticalByName`, `alphabeticalByArtist`, `byGenre`, `recent`,
 `random`), `getAlbum`, `getSong`, `search3`, `getSongsByGenre`, `getPlaylists`, `getPlaylist`,
 `getNowPlaying`, `getCoverArt?id=<track_id>` (JPEG), `stream?id=<track_id>` (binary, `Range`
-supported → 206). Writing (scrobble, star, playlists) is refused in v1.
+supported → 206).
+
+Writes: `scrobble`; `star` / `unstar` (`id`, `albumId`, `artistId`, each repeatable);
+`createPlaylist` (`name`, repeated `songId`; with `playlistId` it replaces the content);
+`updatePlaylist` (`playlistId`, `name`, repeated `songIdToAdd` and `songIndexToRemove`, indexes
+before the change; `comment` and `public` are ignored); `deletePlaylist` (`id`). Favorites are
+listed by `getStarred` / `getStarred2` and carry `starred`, always `1970-01-01T00:00:00Z` because
+Auris does not store the date. For the favorite and playlist writes: 10 = missing parameter, 70 =
+unknown id (nothing is written), 50 = content of a smart playlist; `scrobble` answers 30 for an
+unknown id (with `submission=false`, the id is not looked up).
 
 ```bash
 curl 'localhost:3000/rest/ping.view?f=json&u=me&p=secret'

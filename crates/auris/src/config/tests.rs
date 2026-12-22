@@ -239,6 +239,7 @@ fn power_control_actif_par_defaut_534() {
 
 #[test]
 fn load_sans_fichier_et_env() {
+    let _env = TEST_ENV.write().unwrap_or_else(|e| e.into_inner());
     // single test: env vars are shared between parallel tests
     let dir = tmp("empty");
     let c = AppConfig::load(Some(dir.clone())).unwrap();

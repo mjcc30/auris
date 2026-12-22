@@ -13,6 +13,7 @@ import { SecretInput } from "../../components/SecretInput";
 import { UpdateModal } from "../../components/UpdateModal";
 import { t } from "../../i18n";
 import { bugReportUrl } from "../../text";
+import { InstallRow } from "./InstallRow";
 import { SetRow, type SettingsSection, type ShowFn, type UpdateSettingsFn } from "./primitives";
 
 export function useSystemSection({
@@ -151,6 +152,7 @@ export function useSystemSection({
           </button>
         </SetRow>
       ),
+      show("Installer l'app", "Ajouter Auris à l'écran d'accueil (PWA)") && <InstallRow key="install" say={say} />,
       show("Nom de l'appareil", "Nom affiché sur le réseau et dans l'interface") && (
         <SetRow key="devname" label="Nom de l'appareil" desc="Nom affiché sur le réseau (découverte LAN)">
           <input type="text" value={sy.device_name} style={{ width: 220 }}

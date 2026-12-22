@@ -314,3 +314,56 @@ fn manager_still_answers_after_a_panic_in_a_lock_holder_615() {
     m.remove("b").unwrap();
     assert_eq!(m.list().len(), 1);
 }
+
+#[test]
+fn replace_all_follows_the_new_list_and_keeps_unchanged_backends_896() {
+    let mgr = mgr_with(&["a", "b", "c"]);
+    let [a, b, c] = mgr.list().try_into().expect("three sources");
+    let kept = mgr.backend(&c.id).unwrap();
+
+    let mut renamed = a.clone();
+    renamed.name = "renamed".into();
+    let added = Source::new_local("d", "/tmp");
+    let new = vec![c.clone(), renamed.clone(), added.clone()];
+    let mut touched = mgr.replace_all(new.clone()).unwrap();
+    touched.sort();
+
+    let mut expected = vec![a.id.clone(), b.id.clone(), added.id.clone()];
+    expected.sort();
+    assert_eq!(touched, expected);
+    assert_eq!(mgr.list(), new);
+    assert!(mgr.backend(&b.id).is_none());
+    assert!(mgr.backend(&added.id).is_some());
+    assert_eq!(mgr.backend(&a.id).unwrap().source().name, "renamed");
+    assert!(Arc::ptr_eq(&kept, &mgr.backend(&c.id).unwrap()));
+    // the same list again changes nothing
+    assert!(mgr.replace_all(new).unwrap().is_empty());
+}
+
+#[test]
+fn replace_all_changes_nothing_when_a_source_is_rejected_896() {
+    let mgr = mgr_with(&["a"]);
+    let before = mgr.list();
+    let spotify = |id: &str| Source {
+        id: id.into(),
+        name: id.into(),
+        kind: SourceKind::Spotify {
+            device_name: String::new(),
+            username: "u".into(),
+            password: "p".into(),
+            credentials_path: String::new(),
+            bitrate: 320,
+            backend: String::new(),
+            alsa_device: "default".into(),
+            cache_dir: String::new(),
+        },
+        enabled: true,
+    };
+    // only one Spotify Connect source is supported (#737)
+    assert!(mgr.replace_all(vec![spotify("s1"), spotify("s2")]).is_err());
+    let missing = Source::new_local("missing", "/no/such/folder/896");
+    assert!(mgr.replace_all(vec![spotify("s1"), missing]).is_err());
+    assert_eq!(mgr.list(), before);
+    assert!(mgr.backend("s1").is_none());
+    assert!(mgr.backend(&before[0].id).is_some());
+}

@@ -96,8 +96,9 @@ kanban ticket with acceptance criteria (see [USER_STORIES.md](USER_STORIES.md)).
 
 ## Should have — v1.0.0 (stable)
 
-- [x] **Installable PWA**: manifest + offline service worker, "Install"
-      button (beforeinstallprompt), **Media Session** (metadata +
+- [x] **Installable PWA**: manifest + offline service worker, install offer
+      on phones (a line that can be closed, again in Settings > System) (#898),
+      **Media Session** (metadata +
       play/pause/next/prev/seek + position in the mobile OS controls) (#95)
 - [x] **Docker / CasaOS / Yunohost**: official GHCR image + `docker-compose.yml`
       provided (#109)

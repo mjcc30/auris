@@ -16,8 +16,10 @@ use super::{
     SUBSONIC_VERSION,
     albums::album_list,
     auth::credentials_ok,
+    playlists,
     reply::{fail, ok},
-    serialize::{album_json, artist_json, child, playlist_json},
+    serialize::{album_json, artist_json, child},
+    stars::{self, Stars},
     util::{get_usize, param, parse_range, urldecode},
 };
 use crate::{AppState, stream_track_bytes};
@@ -25,13 +27,12 @@ use crate::{AppState, stream_track_bytes};
 pub(super) async fn handle(
     State(s): State<AppState>,
     Path(method): Path<String>,
-    Query(query): Query<HashMap<String, String>>,
+    Query(mut pairs): Query<Vec<(String, String)>>,
     http_method: Method,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
     // merge query string + form-urlencoded body (POST)
-    let mut params = query;
     if http_method == Method::POST {
         let ct = headers
             .get(header::CONTENT_TYPE)
@@ -40,11 +41,13 @@ pub(super) async fn handle(
         if ct.starts_with("application/x-www-form-urlencoded") {
             for pair in String::from_utf8_lossy(&body).split('&') {
                 if let Some((k, v)) = pair.split_once('=') {
-                    params.insert(urldecode(k), urldecode(v));
+                    pairs.push((urldecode(k), urldecode(v)));
                 }
             }
         }
     }
+    // single-value view (the last value wins); `pairs` keeps the repeated ones
+    let params: HashMap<String, String> = pairs.iter().cloned().collect();
     // `/rest/ping.view` -> method "ping"
     let method = method.split('.').next().unwrap_or("").to_string();
     if param(&params, "f").map(|f| f != "json").unwrap_or(false) {
@@ -83,6 +86,7 @@ pub(super) async fn handle(
             ok(json!({ "genres": { "genre": genres } }))
         }
         "getArtists" => {
+            let stars = Stars::load(&lib);
             let artists = lib.artists();
             let mut by_index: HashMap<String, Vec<Value>> = HashMap::new();
             for a in &artists {
@@ -103,7 +107,10 @@ pub(super) async fn handle(
                 } else {
                     "#".into()
                 };
-                by_index.entry(key).or_default().push(artist_json(a, None));
+                by_index
+                    .entry(key)
+                    .or_default()
+                    .push(artist_json(a, None, &stars));
             }
             let mut index: Vec<Value> = by_index
                 .into_iter()
@@ -119,8 +126,9 @@ pub(super) async fn handle(
             let Some((a, albums)) = lib.artist(id) else {
                 return fail(30, "artiste introuvable");
             };
-            let albums: Vec<Value> = albums.iter().map(|a| album_json(a, None)).collect();
-            ok(json!({ "artist": artist_json(&a, Some(albums)) }))
+            let stars = Stars::load(&lib);
+            let albums: Vec<Value> = albums.iter().map(|a| album_json(a, None, &stars)).collect();
+            ok(json!({ "artist": artist_json(&a, Some(albums), &stars) }))
         }
         "getAlbumList" | "getAlbumList2" => album_list(&s, &params),
         "getAlbum" => {
@@ -130,14 +138,15 @@ pub(super) async fn handle(
             let Some((a, tracks)) = lib.album(id) else {
                 return fail(30, "album introuvable");
             };
-            let mut songs: Vec<Value> = tracks.iter().map(child).collect();
+            let stars = Stars::load(&lib);
+            let mut songs: Vec<Value> = tracks.iter().map(|t| child(t, &stars)).collect();
             songs.sort_by_key(|c| {
                 (
                     c["discNumber"].as_u64().unwrap_or(1),
                     c["track"].as_u64().unwrap_or(0),
                 )
             });
-            ok(json!({ "album": album_json(&a, Some(songs)) }))
+            ok(json!({ "album": album_json(&a, Some(songs), &stars) }))
         }
         "getSong" => {
             let Some(id) = param(&params, "id") else {
@@ -146,9 +155,11 @@ pub(super) async fn handle(
             let Some(t) = lib.track(id) else {
                 return fail(30, "piste introuvable");
             };
-            ok(json!({ "song": child(&t) }))
+            let stars = Stars::load(&lib);
+            ok(json!({ "song": child(&t, &stars) }))
         }
         "search3" => {
+            let stars = Stars::load(&lib);
             let q = param(&params, "query").unwrap_or("");
             let res = lib.search_grouped(q, None);
             let ac = get_usize(&params, "artistCount", 20);
@@ -156,13 +167,14 @@ pub(super) async fn handle(
             let sc = get_usize(&params, "songCount", 50);
             ok(json!({
                 "searchResult3": {
-                    "artist": res.artists.items.into_iter().take(ac).map(|a| artist_json(&a, None)).collect::<Vec<_>>(),
-                    "album": res.albums.items.into_iter().take(alc).map(|a| album_json(&a, None)).collect::<Vec<_>>(),
-                    "song": res.tracks.items.into_iter().take(sc).map(|t| child(&t)).collect::<Vec<_>>(),
+                    "artist": res.artists.items.into_iter().take(ac).map(|a| artist_json(&a, None, &stars)).collect::<Vec<_>>(),
+                    "album": res.albums.items.into_iter().take(alc).map(|a| album_json(&a, None, &stars)).collect::<Vec<_>>(),
+                    "song": res.tracks.items.into_iter().take(sc).map(|t| child(&t, &stars)).collect::<Vec<_>>(),
                 }
             }))
         }
         "getSongsByGenre" => {
+            let stars = Stars::load(&lib);
             let genre = param(&params, "genre").unwrap_or("");
             let offset = get_usize(&params, "offset", 0);
             let count = get_usize(&params, "count", 50);
@@ -171,28 +183,15 @@ pub(super) async fn handle(
                 .into_iter()
                 .skip(offset)
                 .take(count)
-                .map(|t| child(&t))
+                .map(|t| child(&t, &stars))
                 .collect();
             ok(json!({ "songsByGenre": { "song": songs } }))
         }
-        "getPlaylists" => {
-            let pls: Vec<Value> = lib
-                .playlists()
-                .iter()
-                .map(|p| playlist_json(p, None))
-                .collect();
-            ok(json!({ "playlists": { "playlist": pls } }))
-        }
-        "getPlaylist" => {
-            let Some(id) = param(&params, "id") else {
-                return fail(10, "paramètre id requis");
-            };
-            let Some((p, tracks)) = lib.playlist(id) else {
-                return fail(30, "playlist introuvable");
-            };
-            let entries: Vec<Value> = tracks.iter().map(child).collect();
-            ok(json!({ "playlist": playlist_json(&p, Some(entries)) }))
-        }
+        "getPlaylists" => playlists::list(&lib),
+        "getPlaylist" => playlists::get(&lib, &params),
+        "createPlaylist" => playlists::create(&lib, &params, &pairs),
+        "updatePlaylist" => playlists::update(&lib, &params, &pairs),
+        "deletePlaylist" => playlists::delete(&lib, &params),
         "getNowPlaying" => ok(json!({ "nowPlaying": { "entry": [] } })),
         // --- write #103 ---
         "scrobble" => {
@@ -212,31 +211,12 @@ pub(super) async fn handle(
             // submission=false = "now playing": acknowledged, nothing to do
             ok(json!({}))
         }
-        "star" => star(&s, &params, true),
-        "unstar" => star(&s, &params, false),
-        "getStarred2" => {
-            let f = lib.favorites();
-            let songs: Vec<Value> = f
-                .tracks
-                .iter()
-                .filter_map(|id| lib.track(id))
-                .map(|t| child(&t))
-                .collect();
-            let albums: Vec<Value> = f
-                .albums
-                .iter()
-                .filter_map(|id| lib.album(id).map(|(a, _)| a))
-                .map(|a| album_json(&a, None))
-                .collect();
-            let artists: Vec<Value> = f
-                .artists
-                .iter()
-                .filter_map(|id| lib.artist(id).map(|(a, _)| a))
-                .map(|a| artist_json(&a, None))
-                .collect();
-            ok(json!({ "starred2": { "artist": artists, "album": albums, "song": songs } }))
-        }
+        "star" => stars::star(&lib, &pairs, true),
+        "unstar" => stars::star(&lib, &pairs, false),
+        "getStarred" => stars::starred(&lib, "starred"),
+        "getStarred2" => stars::starred(&lib, "starred2"),
         "getRandomSongs" => {
+            let stars = Stars::load(&lib);
             let size = get_usize(&params, "size", 50);
             let genre = param(&params, "genre");
             let mut tracks = lib.tracks_filtered(genre, None);
@@ -249,7 +229,11 @@ pub(super) async fn handle(
                 }
                 h
             });
-            let songs: Vec<Value> = tracks.into_iter().take(size).map(|t| child(&t)).collect();
+            let songs: Vec<Value> = tracks
+                .into_iter()
+                .take(size)
+                .map(|t| child(&t, &stars))
+                .collect();
             ok(json!({ "randomSongs": { "song": songs } }))
         }
         "getCoverArt" => {
@@ -321,42 +305,4 @@ pub(super) async fn handle(
         }
         other => fail(0, &format!("méthode Subsonic non supportée en v1: {other}")),
     }
-}
-
-/// `star`/`unstar` (#103): sets/removes a favorite. `id` = track, or album via
-/// `albumId`, or artist via `artistId` (OpenSubsonic parameters).
-pub(super) fn star(s: &AppState, params: &HashMap<String, String>, on: bool) -> Response {
-    let lib = &s.library;
-    let (kind, id) = if let Some(id) = param(params, "albumId") {
-        (auris_core::FavKind::Album, id.to_string())
-    } else if let Some(id) = param(params, "artistId") {
-        (auris_core::FavKind::Artist, id.to_string())
-    } else if let Some(id) = param(params, "id") {
-        // id alone: track if known, otherwise album, otherwise artist
-        let kind = if lib.track(id).is_some() {
-            auris_core::FavKind::Track
-        } else if lib.album(id).is_some() {
-            auris_core::FavKind::Album
-        } else if lib.artist(id).is_some() {
-            auris_core::FavKind::Artist
-        } else {
-            return fail(30, "ressource introuvable");
-        };
-        (kind, id.to_string())
-    } else {
-        return fail(10, "paramètre id, albumId ou artistId requis");
-    };
-    let f = lib.favorites();
-    let list = match kind {
-        auris_core::FavKind::Track => &f.tracks,
-        auris_core::FavKind::Album => &f.albums,
-        auris_core::FavKind::Artist => &f.artists,
-    };
-    let present = list.iter().any(|x| x == &id);
-    if present != on
-        && let Err(e) = lib.toggle_favorite(kind, &id)
-    {
-        return fail(0, &format!("favori: {e}"));
-    }
-    ok(json!({}))
 }
