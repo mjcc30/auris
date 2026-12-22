@@ -7,7 +7,8 @@ use auris_core::{AurisError, MutexExt, Result, Source};
 use auris_sources::{SourcesManager, make_uri};
 use futures_util::StreamExt;
 
-use crate::{Library, Memos, probe_and_store};
+use crate::index::probe_and_store;
+use crate::{Library, Memos};
 
 /// Phase of an ongoing scan (#319).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, Default)]
