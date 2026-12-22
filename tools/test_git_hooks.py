@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""The secrets scan of .githooks/pre-commit and pre-push fails closed (#912).
+"""The secrets scan of .githooks/pre-commit and pre-push: what it refuses (#914), and that it
+fails closed (#912).
 
 Each test runs the real hook through git (commit or push) in a throwaway
 repository: a secret is refused, a clean change is accepted, and a scan that
@@ -20,10 +21,53 @@ ROOT = Path(__file__).resolve().parent.parent
 # not trip the hooks itself.
 FAKE_SECRET = "AKIA" + "EXAMPLE" * 2 + "AA"
 
+LATIN1_SECRET_LINE = f"cl\xe9 {FAKE_SECRET}\n".encode("latin-1")
+FAKE_VALUE = "abcdefghij" + "0123456789"
+
+# One line per alternative of the patterns, all obviously fake.
+TOKENS = {
+    "gitlab": "glpat-" + "a" * 20,
+    "github classic": "ghp_" + "a" * 30,
+    "github oauth": "gho_" + "a" * 30,
+    "github fine-grained": "github_pat_" + "a" * 30,
+    "aws": FAKE_SECRET,
+    "private key": "-----BEGIN RSA " + "PRIVATE KEY-----",
+    "10/8 address": "10." + "1.2.3",
+    "172.16/12 address": "172." + "16.2.3",
+    "192.168/16 address": "192." + "168.2.3",
+    "link-local address": "169." + "254.2.3",
+    "home folder": "/home/" + "someone/",
+}
+# The generic pattern, in pre-commit only.
+CREDENTIALS = {
+    "assignment": f'password = "{FAKE_VALUE}"',
+    "upper case yaml": f"PASSWORD: {FAKE_VALUE}",
+    "env file": f"api_key={FAKE_VALUE}",
+    "mixed case": f"let apiKey = '{FAKE_VALUE}';",
+    "json": f'{{"access_token": "{FAKE_VALUE}"}}',
+    "tab before the value": f"secret:\t{FAKE_VALUE}",
+    "query string": f'"http://localhost/api/state?access_token={FAKE_VALUE}"',
+    "shell argument": f"run -e TOKEN={FAKE_VALUE} image",
+}
+ORDINARY_CODE = """\
+token: String,
+token: CancellationToken,
+let token = generate_session_token();
+let password = settings.remote_access_password.clone();
+password: password_from_the_request,
+const secret = readSecretFromTheKeyring(name);
+"password": "short"
+auris ALL=(root) NOPASSWD: /usr/bin/systemctl reboot
+token_file = "/run/secrets/auris/token"
+secret: /run/secrets/auris/token
+akiaexampleexampleaa is not an upper case key
+"""
+
 # Stand-ins for grep, first on the PATH: all calls fail, or only the call that
-# looks for the patterns (`grep -nE`), as an unreadable input or a crash would.
+# looks for the patterns, known by its options, as a crash would.
 BROKEN_GREP = "#!/bin/sh\nexit 2\n"
-BROKEN_PATTERN_GREP = '#!/bin/sh\nif [ "$1" = "-nE" ]; then exit 2; fi\nPATH="${PATH#*:}" exec grep "$@"\n'
+BROKEN_PATTERN_GREP = '#!/bin/sh\nif [ "$1" = "-anE" ]; then exit 2; fi\nPATH="${PATH#*:}" exec grep "$@"\n'
+BROKEN_CREDENTIAL_GREP = BROKEN_PATTERN_GREP.replace("-anE", "-aniE")
 
 
 class HookCase(unittest.TestCase):
@@ -47,9 +91,15 @@ class HookCase(unittest.TestCase):
         self.env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
         self.env["GIT_CONFIG_GLOBAL"] = str(self.tmp / "gitconfig")
         self.env["GIT_CONFIG_NOSYSTEM"] = "1"
+        # In a UTF-8 locale grep calls a line with a latin-1 byte binary (#914).
+        self.env["LC_ALL"] = "C.UTF-8"
         self.git("init", "-q")
         self.commit_file("README", "hello\n")
         self.git("config", "core.hooksPath", hooks.as_posix())
+
+    def write(self, name, content):
+        data = content if isinstance(content, bytes) else content.encode("utf-8")
+        (self.repo / name).write_bytes(data)
 
     def git(self, *args, check=True):
         out = subprocess.run(
@@ -59,8 +109,8 @@ class HookCase(unittest.TestCase):
             self.fail(f"git {' '.join(args)}: {out.stdout}{out.stderr}")
         return out
 
-    def commit_file(self, name, text):
-        (self.repo / name).write_text(text, encoding="utf-8")
+    def commit_file(self, name, content):
+        self.write(name, content)
         self.git("add", name)
         self.git("commit", "-q", "--no-verify", "-m", "test: setup")
 
@@ -89,6 +139,16 @@ class HookCase(unittest.TestCase):
         self.assertNotEqual(out.returncode, 0, "the hook let it through")
         self.assertIn(message, out.stderr)
 
+    def add_script(self, name, output):
+        path = self.tmp / name
+        path.write_text(f"#!/bin/sh\necho {output}\n", encoding="utf-8", newline="\n")
+        path.chmod(0o755)
+        return path.as_posix()
+
+    def set_diff_driver(self, key, value):
+        self.commit_file(".gitattributes", "*.txt diff=custom\n")
+        self.git("config", f"diff.custom.{key}", value)
+
     def test_hook_writes_no_temp_file(self):
         # The only check of the /tmp cause that also works where /tmp is writable.
         text = (ROOT / ".githooks" / self.hook).read_text(encoding="utf-8")
@@ -99,8 +159,8 @@ class HookCase(unittest.TestCase):
 class PreCommitTest(HookCase):
     hook = "pre-commit"
 
-    def commit(self, text):
-        (self.repo / "config.txt").write_text(text, encoding="utf-8")
+    def commit(self, content):
+        self.write("config.txt", content)
         self.git("add", "config.txt")
         return self.git("commit", "-m", "test: change", check=False)
 
@@ -109,6 +169,68 @@ class PreCommitTest(HookCase):
 
     def test_clean_change_accepted(self):
         self.assert_accepted(self.commit("nothing to hide\n"))
+
+    def test_secret_on_a_latin1_line_refused(self):
+        self.assert_refused(self.commit(LATIN1_SECRET_LINE), "secret potentiel")
+
+    def test_latin1_line_without_secret_accepted(self):
+        self.assert_accepted(self.commit("d\xe9j\xe0 vu\n".encode("latin-1")))
+
+    def test_each_token_type_refused(self):
+        for name, line in {**TOKENS, **CREDENTIALS}.items():
+            with self.subTest(name):
+                self.assert_refused(self.commit(line + "\n"), "secret potentiel")
+
+    def test_ordinary_code_accepted(self):
+        self.assert_accepted(self.commit(ORDINARY_CODE))
+
+    # The user's git settings must not change the text that is scanned (#921).
+    def test_secret_refused_with_forced_colours(self):
+        for key in ("color.ui", "color.diff"):
+            with self.subTest(key):
+                self.git("config", key, "always")
+                self.assert_refused(self.commit(f"key {FAKE_SECRET}\n"), "secret potentiel")
+                self.git("config", "--unset", key)
+
+    def test_secret_refused_with_external_diff_config(self):
+        self.git("config", "diff.external", self.add_script("external", "replaced"))
+        self.assert_refused(self.commit(f"key {FAKE_SECRET}\n"), "secret potentiel")
+
+    def test_secret_refused_with_external_diff_variable(self):
+        self.env["GIT_EXTERNAL_DIFF"] = self.add_script("external", "replaced")
+        self.assert_refused(self.commit(f"key {FAKE_SECRET}\n"), "secret potentiel")
+
+    def test_secret_refused_with_diff_driver_command(self):
+        self.set_diff_driver("command", self.add_script("external", "replaced"))
+        self.assert_refused(self.commit(f"key {FAKE_SECRET}\n"), "secret potentiel")
+
+    def test_secret_refused_with_textconv(self):
+        self.set_diff_driver("textconv", self.add_script("textconv", "converted"))
+        self.assert_refused(self.commit(f"key {FAKE_SECRET}\n"), "secret potentiel")
+
+    def test_secret_refused_in_a_file_marked_binary(self):
+        self.commit_file(".gitattributes", "*.txt -diff\n")
+        self.assert_refused(self.commit(f"key {FAKE_SECRET}\n"), "secret potentiel")
+
+    def test_secret_refused_with_a_binary_diff_driver(self):
+        self.set_diff_driver("binary", "true")
+        self.assert_refused(self.commit(f"key {FAKE_SECRET}\n"), "secret potentiel")
+
+    def test_secret_refused_above_the_big_file_threshold(self):
+        self.git("config", "core.bigFileThreshold", "5")
+        self.assert_refused(self.commit(f"key {FAKE_SECRET}\n"), "secret potentiel")
+
+    def test_secret_in_a_utf16_file_refused(self):
+        for encoding in ("utf-16-le", "utf-16-be"):
+            with self.subTest(encoding):
+                text = f"\ufeffhello\nkey {FAKE_SECRET}\n"
+                self.assert_refused(self.commit(text.encode(encoding)), "secret potentiel")
+                self.git("reset", "-q", "--hard", "main")
+
+    def test_binary_file_without_secret_accepted(self):
+        out = self.commit(bytes(range(256)) * 64)
+        self.assert_accepted(out)
+        self.assertNotIn("null byte", out.stderr)
 
     def test_commit_without_added_line_accepted(self):
         self.git("rm", "-q", "README")
@@ -128,6 +250,10 @@ class PreCommitTest(HookCase):
 
     def test_broken_pattern_scan_refused(self):
         self.replace_grep(BROKEN_PATTERN_GREP)
+        self.assert_refused(self.commit("nothing to hide\n"), "secrets scan could not run")
+
+    def test_broken_credential_scan_refused(self):
+        self.replace_grep(BROKEN_CREDENTIAL_GREP)
         self.assert_refused(self.commit("nothing to hide\n"), "secrets scan could not run")
 
     def test_unreadable_diff_refused(self):
@@ -161,6 +287,51 @@ class PrePushTest(HookCase):
     def test_clean_push_accepted(self):
         self.assert_accepted(self.push("nothing to hide\n"))
 
+    def test_secret_on_a_latin1_line_refused(self):
+        self.assert_refused(self.push(LATIN1_SECRET_LINE), "secret potentiel")
+
+    def test_latin1_line_without_secret_accepted(self):
+        self.assert_accepted(self.push("d\xe9j\xe0 vu\n".encode("latin-1")))
+
+    def test_each_token_type_refused(self):
+        for name, line in TOKENS.items():
+            with self.subTest(name):
+                self.assert_refused(self.push(line + "\n"), "secret potentiel")
+                self.git("reset", "-q", "--hard", "main")
+
+    # The user's git settings must not change the text that is scanned (#921).
+    def test_secret_refused_with_forced_colours(self):
+        self.git("config", "color.ui", "always")
+        self.assert_refused(self.push(f"key {FAKE_SECRET}\n"), "secret potentiel")
+
+    def test_secret_refused_with_textconv(self):
+        self.set_diff_driver("textconv", self.add_script("textconv", "converted"))
+        self.assert_refused(self.push(f"key {FAKE_SECRET}\n"), "secret potentiel")
+
+    def test_secret_refused_in_a_file_marked_binary(self):
+        self.commit_file(".gitattributes", "*.txt -diff\n")
+        self.assert_refused(self.push(f"key {FAKE_SECRET}\n"), "secret potentiel")
+
+    def test_secret_refused_with_a_binary_diff_driver(self):
+        self.set_diff_driver("binary", "true")
+        self.assert_refused(self.push(f"key {FAKE_SECRET}\n"), "secret potentiel")
+
+    def test_secret_refused_above_the_big_file_threshold(self):
+        self.git("config", "core.bigFileThreshold", "5")
+        self.assert_refused(self.push(f"key {FAKE_SECRET}\n"), "secret potentiel")
+
+    def test_secret_in_a_utf16_file_refused(self):
+        for encoding in ("utf-16-le", "utf-16-be"):
+            with self.subTest(encoding):
+                text = f"\ufeffhello\nkey {FAKE_SECRET}\n"
+                self.assert_refused(self.push(text.encode(encoding)), "secret potentiel")
+                self.git("reset", "-q", "--hard", "main")
+
+    def test_binary_file_without_secret_accepted(self):
+        out = self.push(bytes(range(256)) * 64)
+        self.assert_accepted(out)
+        self.assertNotIn("null byte", out.stderr)
+
     def test_push_without_new_commit_accepted(self):
         self.assert_accepted(self.git("push", "origin", "topic", check=False))
 
@@ -175,6 +346,15 @@ class PrePushTest(HookCase):
     def test_broken_pattern_scan_refused(self):
         self.replace_grep(BROKEN_PATTERN_GREP)
         self.assert_refused(self.push("nothing to hide\n"), "secrets scan could not run")
+
+    def test_unreadable_history_refused(self):
+        self.commit_file("config.txt", "nothing to hide\n")
+        blob = self.git("rev-parse", "HEAD:config.txt").stdout.strip()
+        path = self.repo / ".git" / "objects" / blob[:2] / blob[2:]
+        path.chmod(0o644)
+        path.unlink()
+        (self.repo / "config.txt").unlink()  # git log could read the same content from it
+        self.assert_refused(self.git("push", "origin", "topic", check=False), "secrets scan could not run")
 
 
 del HookCase  # abstract: unittest would collect it and run it without a hook
