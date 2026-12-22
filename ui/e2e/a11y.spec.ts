@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 import { fileURLToPath } from "node:url";
 
 // #216 — audit accessibilité e2e : axe-core (WCAG 2.0/2.1 A + AA) sur les écrans
-// principaux × chaque thème (dark, light, aurora, classipod), parcours clavier
+// principaux × chaque thème (dark, light, theme packs), parcours clavier
 // seul avec focus visible, et rôles ARIA des contrôles custom (switch).
 // Objectif : 0 violation « serious » ou « critical ».
 
@@ -52,7 +52,8 @@ const ECRANS: Array<[string, string]> = [
 const BLUE = "#2f6fd0";
 const GOLD = "#D4AF37"; // default accent of a fresh install (#900)
 const THEMES: Array<[theme: string, accent: string]> = [
-  ["dark", GOLD], ["light", GOLD], ["light", BLUE], ["aurora", BLUE], ["classipod", BLUE], ["classipod", GOLD],
+  ["dark", GOLD], ["light", GOLD], ["light", BLUE], ["aurora", BLUE], ["aurora", GOLD], ["classipod", BLUE], ["classipod", GOLD],
+  ["timon", GOLD], ["timon-light", GOLD],
 ];
 
 async function setTheme(page: import("@playwright/test").Page, theme: string, accent: string) {
@@ -188,9 +189,11 @@ test.describe("accent per theme (#900)", () => {
     await page.goto("/");
   });
 
-  for (const accent of [GOLD, "#fff3a0", "#0000ff"]) {
-    test(`light, accent ${accent}: ring, tab, chip, icon and seek fill are readable`, async ({ page }) => {
-      await setTheme(page, "light", accent);
+  for (const [theme, accent] of [
+    ["light", GOLD], ["light", "#fff3a0"], ["light", "#0000ff"], ["timon", GOLD], ["timon-light", GOLD], ["timon-light", "#fff3a0"],
+  ]) {
+    test(`${theme}, accent ${accent}: ring, tab, chip, icon and seek fill are readable`, async ({ page }) => {
+      await setTheme(page, theme, accent);
 
       await page.keyboard.press("Tab");
       expect.soft(await worstContrast(page, ":focus-visible", "outline-color"), "focus ring").toBeGreaterThanOrEqual(3);

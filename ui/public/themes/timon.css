@@ -1,0 +1,36 @@
+/* "Timon" theme — built-in Auris theme pack (ui/public/themes/timon.css), #911.
+ *
+ * Warm night palette of Timon: violet-tinted surfaces, peach champagne accent.
+ * Light version: timon-light.css (a pack is one file with one color scheme).
+ */
+
+:root {
+  --bg: #1a171f;
+  --surface: #221e27;
+  --surface-high: #2f2a34;
+  --row-hover: #38323e;
+  --border: #413b48;
+  --border-strong: #544c5d;
+  --text: #f7efe7;
+  --text-dim: #bcaca4;
+  --accent: #f9bb91;
+  --accent-dark: #e5a77d;
+  --accent-ink: #f9bb91;
+  --on-accent: #000000;
+  --dsd: #ff6e6e;
+  --hires: #f3e5ab;
+  --error: #ff6e6e;
+  --player-bg: #0b090e;
+  --radius: 12px;
+  --radius-md: 12px;
+  --radius-xxl: 16px;
+  --shadow-cover: 0 24px 48px -16px hsl(266 40% 2% / 0.7);
+  --shadow-card: 0 6px 18px -6px hsl(266 40% 2% / 0.62), 0 2px 6px -2px hsl(266 40% 2% / 0.42);
+  --shadow-modal: 0 18px 44px -12px hsl(266 40% 2% / 0.78), 0 6px 14px -6px hsl(266 40% 2% / 0.5);
+}
+
+.sidebar { background: var(--player-bg); }
+.topbar { background: rgba(26, 23, 31, 0.92); }
+.output-menu, .more-menu { background: rgba(47, 42, 52, 0.97); }
+.np-cover.nocover { color: var(--on-accent); }
+.switch.on .knob { background: var(--on-accent); }

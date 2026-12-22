@@ -823,4 +823,49 @@ export const buildScenarios = ({ BASE, OUT, post, openHome }) => ({
     await openThemed("light", "#fff3a0");
     await openQueue();
   },
+  // #911 — Timon palette: the three views of the issue in the two built-in themes
+  // (must not change) and in the two packs, with the default gold saved.
+  // issue-911.png is the settings page with the pack selected.
+  911: async (page) => {
+    const hasPack = (await fetch(`${BASE}/api/packs/theme/timon.css`)).ok; // false on a build of main
+    const shot = async (name) => {
+      await page.waitForTimeout(500);
+      await page.screenshot({ path: join(OUT, `issue-911-${name}.png`) });
+    };
+    const openThemed = async (theme) => {
+      await openHome(page);
+      await fetch(`${BASE}/api/settings`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ appearance: { theme, accent: "#D4AF37", language: "fr", background: null } }),
+      });
+      await page.reload({ waitUntil: "networkidle" });
+    };
+    const openAppearance = async () => {
+      const burger = page.locator(".topbar .nav-toggle");
+      if (await burger.isVisible()) await burger.click();
+      await page.locator(".nav-item", { hasText: "Réglages" }).click();
+      const group = page.locator(".set-group", { hasText: "Apparence" });
+      await group.locator(".set-group-head").click();
+      await group.locator(".app-card.active").first().evaluate((el) => el.scrollIntoView({ block: "center" }));
+      await page.mouse.move(0, 0);
+    };
+    const desktop = { width: 1440, height: 900 };
+    for (const theme of ["dark", "light", ...(hasPack ? ["timon", "timon-light"] : [])]) {
+      for (const [size, viewport] of [["desktop", desktop], ["mobile", { width: 390, height: 844 }]]) {
+        await page.setViewportSize(viewport);
+        await openThemed(theme);
+        await shot(`${theme}-${size}-home`);
+        await page.locator("footer.player .cover[role='button']").click();
+        await page.locator(".np-panel .np-cover").waitFor();
+        await shot(`${theme}-${size}-now-playing`);
+        await page.keyboard.press("Escape");
+        await openAppearance();
+        await shot(`${theme}-${size}-settings`);
+      }
+    }
+    await page.setViewportSize(desktop);
+    await openThemed(hasPack ? "timon" : "dark");
+    await openAppearance();
+  },
 });

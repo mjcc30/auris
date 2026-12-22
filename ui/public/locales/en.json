@@ -433,6 +433,8 @@
   "Vérification périodique des sources": "Periodic source health check",
   "Sonde de santé toutes les 30 min (latence + lecture d'un extrait), pastille dans la page Sources": "Health probe every 30 min (latency + excerpt read), badge on the Sources page",
   "classipod": "Classipod",
+  "timon": "Timon",
+  "timon-light": "Timon Light",
   "Cover Flow": "Cover Flow",
   "Karaoké « Sing »": "Karaoke « Sing »",
   "Intensité karaoké": "Karaoke intensity",
