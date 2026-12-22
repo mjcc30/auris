@@ -9,7 +9,7 @@
 
 ## 2026-12-22 (v84) — #840 and #853 Subsonic writes: favorites and playlists (PR #927)
 
-- **Status**: PR #927 open, not merged; #840 and #853 stay open until then.
+- **Status**: merged (PR #927).
 - **Done**: multi-id `star`/`unstar`, the `starred` attribute, `getStarred`, `createPlaylist`/`updatePlaylist`/`deletePlaylist` (`auris-web/src/subsonic/stars.rs` and `playlists.rs`). Query parameters are read as pairs and decoded as UTF-8.
 - **Choices**: `starred` is the epoch because favorites have no date; `changed` is omitted.
 - **Known limit**: a song's `albumId`/`artistId` differ from the album and artist ids (#926).
