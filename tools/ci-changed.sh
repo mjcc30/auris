@@ -20,6 +20,7 @@ while IFS= read -r f; do
   case "$f" in
     crates/*|Cargo.toml|Cargo.lock|rust-toolchain*|*.rs) code=true ;;
     tools/*|.githooks/*) tools=true ;;   # hooks are tested by tools/test_git_hooks.py
+    Dockerfile|.dockerignore) tools=true ;;   # tested by tools/test_docker_workflow.py
     packaging/*) pkg=true ;;
     ui/*) ui=true ;;
     .github/workflows/*|.gitlab-ci.yml) ci=true ;;

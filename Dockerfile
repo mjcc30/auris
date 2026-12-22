@@ -5,7 +5,19 @@
 #     -v auris-data:/data -v /chemin/musique:/music:ro \
 #     --device /dev/snd ghcr.io/mjcc30/auris:latest
 #
-# L'UI (ui/dist) est commitée dans le dépôt : pas besoin de Node dans le build.
+# The web interface is built in the image (#947): the committed ui/dist is not used.
+
+# ---------- web interface ----------
+# Same Node major as nightly.yml / release.yml. The bundle does not depend on the
+# target, so this stage runs on the build platform (no emulation when cross-building).
+FROM --platform=$BUILDPLATFORM node:22-bookworm-slim AS ui
+WORKDIR /build/ui
+COPY ui/package.json ui/package-lock.json ./
+RUN npm ci
+COPY ui/index.html ui/tsconfig.json ui/vite.config.ts ./
+COPY ui/public public
+COPY ui/src src
+RUN npm run build
 
 # ---------- build ----------
 # GIT_REV identifie le commit embarque dans une image build localement :
@@ -19,7 +31,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /build
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
-COPY ui/dist ui/dist
+COPY --from=ui /build/ui/dist ui/dist
 # cache BuildKit : rebuilds locaux rapides (deps cargo conservees entre builds).
 # /usr/local/cargo lui-meme contient le toolchain : on ne monte que registry + git.
 # /build/target reste dans la layer (sinon un cache-hit du RUN ne restaure pas le

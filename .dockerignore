@@ -1,12 +1,8 @@
 .git
 target
 ui/node_modules
-ui/src
-ui/public
-ui/index.html
-ui/vite.config.ts
-ui/package*.json
-ui/tsconfig*.json
+ui/dist
+ui/e2e
 docs
 packaging
 tools
