@@ -27,6 +27,8 @@ export function Icon({ name, size = 24, filled = false, className = "" }: { name
     // #540 : coller un token de session (Qobuz/Tidal)
     key: (<><circle cx="8" cy="15.5" r="4.2" /><path d="m11.2 12.3 8.3-8.3M16.5 7l2.6 2.6M13.9 9.6l2.6 2.6" /></>),
     share: (<><circle cx="6" cy="12" r="2.6" /><circle cx="17.5" cy="5.5" r="2.6" /><circle cx="17.5" cy="18.5" r="2.6" /><path d="m8.4 10.7 6.8-4M8.4 13.3l6.8 4" /></>),
+    // iOS share button, as the install steps name it (#898).
+    "share-ios": (<><path d="M12 3v12M8 7l4-4 4 4" /><path d="M8 10H7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2h-1" /></>),
     play: <path d="M8 5.5v13l11-6.5z" fill="currentColor" stroke="none" />,
     pause: <path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor" stroke="none" />,
     next: (<><path d="M6 5.5v13l8.5-6.5z" fill="currentColor" stroke="none" /><rect x="15.5" y="5" width="2.6" height="14" rx="1" fill="currentColor" stroke="none" /></>),

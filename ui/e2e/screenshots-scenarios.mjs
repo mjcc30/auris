@@ -1,5 +1,7 @@
 import { join } from "node:path";
 
+import { devices } from "@playwright/test";
+
 // Scénarios par issue pour ui/e2e/screenshots.mjs (#322) : rejoués tels quels sur main
 // (avant) et sur la branche de la PR (après). Une entrée par issue visuelle.
 // `BASE`, `OUT`, `post` et `openHome` viennent de screenshots.mjs.
@@ -717,5 +719,57 @@ export const buildScenarios = ({ BASE, OUT, post, openHome }) => ({
     await page.screenshot({ path: `${OUT}/issue-672-mobile.png` });
     await page.setViewportSize(desktop);
     await page.waitForTimeout(500);
+  },
+  // #898 — PWA install offer. Before (main): a floating pill over the play button on
+  // Android and on a computer, nothing on iOS. After: one line under the header that
+  // can be closed, nothing on a computer, and an entry in Settings > System.
+  898: async (page) => {
+    await post("/api/__test/reset");
+    const phone = async (device) => {
+      const { defaultBrowserType: _engine, ...descriptor } = devices[device];
+      const ctx = await page.context().browser().newContext({ ...descriptor, viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
+      const p = await ctx.newPage();
+      await p.goto(BASE + "/", { waitUntil: "networkidle" });
+      return p;
+    };
+    // Chromium only fires it on a secure, installable page the user has engaged with.
+    const offer = (p) => p.evaluate(() => window.dispatchEvent(Object.assign(new Event("beforeinstallprompt", { cancelable: true }), {
+      prompt: async () => {}, userChoice: new Promise(() => {}),
+    })));
+    const snap = async (p, name) => {
+      await p.waitForTimeout(500);
+      await p.screenshot({ path: join(OUT, `issue-898-${name}.png`) });
+    };
+    const settings = async (p) => {
+      await p.evaluate(() => [...document.querySelectorAll(".nav-item")].find((el) => el.textContent.trim().startsWith("Réglages")).click());
+      const row = p.locator(".set-row", { hasText: "Installer l'app" });
+      const target = (await row.waitFor({ timeout: 2000 }).then(() => true, () => false)) ? row : p.locator(".set-row", { hasText: "Nom de l'appareil" });
+      await target.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    };
+    const close = async (p) => {
+      const x = p.locator(".install-line .icon-btn");
+      if (await x.count()) await x.click();
+    };
+
+    const android = await phone("Pixel 7");
+    await offer(android);
+    await snap(android, "android");
+    await close(android);
+    await snap(android, "android-closed");
+    await settings(android);
+    await snap(android, "android-settings");
+    await android.context().close();
+
+    const ios = await phone("iPhone 13");
+    await snap(ios, "ios");
+    await close(ios);
+    await settings(ios);
+    await snap(ios, "ios-settings");
+    await ios.context().close();
+
+    await page.goto(BASE + "/", { waitUntil: "networkidle" });
+    await offer(page);
+    await snap(page, "desktop");
+    await settings(page);
   },
 });
