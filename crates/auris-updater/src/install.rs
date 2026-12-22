@@ -347,6 +347,28 @@ mod tests {
         unsafe { std::env::remove_var("AURIS_NO_SELF_RESTART") };
     }
 
+    /// Runs `test` again from a copy of this test binary installed at `exe`,
+    /// with `var` set to its directory. `cp` makes the copy so that this process
+    /// never holds it open for writing: a child spawned by another test thread
+    /// would inherit that descriptor until it execs, and running the copy
+    /// meanwhile fails with "Text file busy" (#938).
+    #[cfg(target_os = "linux")]
+    fn run_from_copy(exe: &std::path::Path, var: &str, test: &str) {
+        let copied = std::process::Command::new("cp")
+            .arg(std::env::current_exe().unwrap())
+            .arg(exe)
+            .status()
+            .unwrap();
+        assert!(copied.success(), "cp: {copied}");
+        let out = std::process::Command::new(exe)
+            .args(["--exact", &format!("install::tests::{test}")])
+            .env(var, exe.parent().unwrap())
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success() && text.contains("1 passed"), "{text}");
+    }
+
     /// Runs itself again from a copy of the test binary, installed as `auris`
     /// in a temp dir: only a real process shows `/proc/self/exe` following a
     /// rename. Linux only: Windows locks a running executable differently.
@@ -372,17 +394,11 @@ mod tests {
         }
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().canonicalize().unwrap();
-        std::fs::copy(std::env::current_exe().unwrap(), root.join("auris")).unwrap();
-        let out = std::process::Command::new(root.join("auris"))
-            .args([
-                "--exact",
-                "install::tests::two_installs_without_restart_keep_the_same_target",
-            ])
-            .env(CHILD, &root)
-            .output()
-            .unwrap();
-        let text = String::from_utf8_lossy(&out.stdout);
-        assert!(out.status.success() && text.contains("1 passed"), "{text}");
+        run_from_copy(
+            &root.join("auris"),
+            CHILD,
+            "two_installs_without_restart_keep_the_same_target",
+        );
     }
 
     #[test]
@@ -432,18 +448,12 @@ mod tests {
         }
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().canonicalize().unwrap();
-        std::fs::copy(std::env::current_exe().unwrap(), root.join("auris.old")).unwrap();
         std::fs::write(root.join("auris"), "v2").unwrap();
-        let out = std::process::Command::new(root.join("auris.old"))
-            .args([
-                "--exact",
-                "install::tests::instance_running_from_backup_recovers_to_installed_binary",
-            ])
-            .env(CHILD, &root)
-            .output()
-            .unwrap();
-        let text = String::from_utf8_lossy(&out.stdout);
-        assert!(out.status.success() && text.contains("1 passed"), "{text}");
+        run_from_copy(
+            &root.join("auris.old"),
+            CHILD,
+            "instance_running_from_backup_recovers_to_installed_binary",
+        );
     }
 
     #[test]
