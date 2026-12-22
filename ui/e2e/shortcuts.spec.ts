@@ -63,26 +63,11 @@ test.describe("raccourcis clavier lecteur (#176)", () => {
     await test.step("Then un seek avant le début reste à 0", async () => {
       const s0 = await state(page);
       const before = s0.position_secs;
-      // attend que l'UI ait rendu la position serveur (le handler lit stateRef au keydown)
       await expect(page.locator('footer.player .seek input[type="range"]')).toHaveValue(String(before));
-      // si la touche est avalée ou calculée depuis un état périmé, on réappuie une fois
-      // (le handler met à jour stateRef de façon synchrone : le 2e appui repart de la bonne valeur)
-      const expected1 = Math.max(before - 10, 0);
       await page.keyboard.press("ArrowLeft");
-      try {
-        await expect.poll(() => state(page)).toMatchObject({ position_secs: expected1 });
-      } catch {
-        await page.keyboard.press("ArrowLeft");
-        await expect.poll(() => state(page)).toMatchObject({ position_secs: expected1 });
-      }
-      const expected2 = Math.max(before - 20, 0);
+      await expect.poll(() => state(page)).toMatchObject({ position_secs: Math.max(before - 10, 0) });
       await page.keyboard.press("ArrowLeft");
-      try {
-        await expect.poll(() => state(page)).toMatchObject({ position_secs: expected2 });
-      } catch {
-        await page.keyboard.press("ArrowLeft");
-        await expect.poll(() => state(page)).toMatchObject({ position_secs: expected2 });
-      }
+      await expect.poll(() => state(page)).toMatchObject({ position_secs: Math.max(before - 20, 0) });
     });
   });
 
@@ -114,6 +99,56 @@ test.describe("raccourcis clavier lecteur (#176)", () => {
     await test.step("When je réappuie sur M", async () => {
       await page.keyboard.press("M");
       await expect.poll(() => state(page)).toMatchObject({ muted: true });
+    });
+  });
+
+  test.describe("server states around a shortcut (#923)", () => {
+    // the service worker would bypass page.route
+    test.use({ serviceWorkers: "block" });
+
+    test("a state read before a shortcut and received after it changes nothing", async ({ page }) => {
+      let release = () => {};
+      const held = new Promise<void>((r) => { release = r; });
+      const reads: import("@playwright/test").Request[] = [];
+
+      await test.step("Given a state read answered before M but still on its way", async () => {
+        await page.goto("/");
+        await expect(page.locator("footer.player .vol")).toHaveText("80");
+        await page.route("**/api/state", async (route) => {
+          const response = await route.fetch();
+          if (reads.push(route.request()) === 1) await held;
+          await route.fulfill({ response });
+        });
+        await page.keyboard.press("ArrowUp");
+        await expect.poll(() => reads.length).toBe(1);
+      });
+
+      await test.step("When I press M, then the old state arrives", async () => {
+        await page.keyboard.press("m");
+        await expect.poll(() => state(page)).toMatchObject({ muted: true, volume: 85 });
+        // the read that follows M first, or it would hide the damage of the old one
+        await expect.poll(() => reads.length).toBe(2);
+        await (await reads[1].response())?.finished();
+        release();
+        await (await reads[0].response())?.finished();
+        await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      });
+
+      await test.step("Then the player is still muted and ↑ unmutes it", async () => {
+        await expect(page.locator("footer.player .vol")).toHaveText("0");
+        await page.keyboard.press("ArrowUp");
+        await expect.poll(() => state(page)).toMatchObject({ muted: false, volume: 90 });
+        await page.unrouteAll({ behavior: "ignoreErrors" }); // a read may still be in flight
+      });
+    });
+
+    test("a refused command ends on the server's value", async ({ page }) => {
+      await page.route("**/api/player/volume", (route) => route.fulfill({ status: 500, json: { error: "refused" } }));
+      await page.goto("/");
+      await expect(page.locator("footer.player .vol")).toHaveText("80");
+      await page.keyboard.press("ArrowUp");
+      await expect(page.locator(".toast")).toHaveText("refused");
+      await expect(page.locator("footer.player .vol")).toHaveText("80");
     });
   });
 
