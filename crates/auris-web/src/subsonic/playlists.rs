@@ -13,8 +13,7 @@ use serde_json::{Value, json};
 
 use super::{
     reply::{fail, ok},
-    serialize::{child, playlist_json},
-    stars::Stars,
+    serialize::{Entities, playlist_json},
     util::{param, param_all},
 };
 
@@ -58,9 +57,9 @@ fn with_entries(lib: &Library, id: &str) -> Response {
     let Some((p, tracks)) = lib.playlist(id) else {
         return not_found();
     };
-    let stars = Stars::load(lib);
+    let entities = Entities::load(lib);
     let mut v = playlist_json(&p, &tracks);
-    v["entry"] = tracks.iter().map(|t| child(t, &stars)).collect();
+    v["entry"] = tracks.iter().map(|t| entities.song(t)).collect();
     ok(json!({ "playlist": v }))
 }
 

@@ -38,16 +38,41 @@ pub(super) fn suffix(uri: &str) -> String {
         .to_ascii_lowercase()
 }
 
-pub(super) fn parse_range(range: &str, len: u64) -> Option<(u64, u64)> {
-    let range = range.strip_prefix("bytes=")?;
-    let (a, b) = range.split_once('-')?;
-    let start = a.parse::<u64>().ok()?;
-    let end = if b.is_empty() {
-        len.saturating_sub(1)
-    } else {
-        b.parse::<u64>().ok()?
+/// What a `Range` header selects in a file.
+#[derive(Debug, PartialEq)]
+pub(super) enum ByteRange {
+    /// The header is ignored: other unit, several ranges, invalid range.
+    Whole,
+    /// First and last byte: `first <= last < len`.
+    Part(u64, u64),
+    /// No byte of the file is in the range: 416.
+    Unsatisfiable,
+}
+
+/// Reads a `Range` header for a file of `len` bytes (RFC 9110, 14.1.2).
+pub(super) fn parse_range(range: &str, len: u64) -> ByteRange {
+    let Some((first, last)) = range.strip_prefix("bytes=").and_then(|r| r.split_once('-')) else {
+        return ByteRange::Whole;
     };
-    Some((start, end))
+    if first.is_empty() {
+        return match last.parse::<u64>() {
+            Ok(0) => ByteRange::Unsatisfiable,
+            // satisfiable on an empty file, but no `Content-Range` can say so
+            Ok(suffix) if len > 0 => ByteRange::Part(len.saturating_sub(suffix), len - 1),
+            _ => ByteRange::Whole,
+        };
+    }
+    let last = if last.is_empty() {
+        Ok(u64::MAX)
+    } else {
+        last.parse()
+    };
+    match (first.parse::<u64>(), last) {
+        (Ok(first), Ok(last)) if first > last => ByteRange::Whole,
+        (Ok(first), Ok(_)) if first >= len => ByteRange::Unsatisfiable,
+        (Ok(first), Ok(last)) => ByteRange::Part(first, last.min(len - 1)),
+        _ => ByteRange::Whole,
+    }
 }
 
 pub(super) fn urldecode(s: &str) -> String {
@@ -83,10 +108,30 @@ mod tests {
 
     #[test]
     fn range_bytes() {
-        assert_eq!(parse_range("bytes=0-99", 1000), Some((0, 99)));
-        assert_eq!(parse_range("bytes=500-", 1000), Some((500, 999)));
-        assert_eq!(parse_range("bytes=0-", 0), Some((0, 0)));
-        assert_eq!(parse_range("octets=0-1", 10), None);
+        use ByteRange::{Part, Unsatisfiable, Whole};
+        for (range, len, want) in [
+            ("bytes=0-99", 1000, Part(0, 99)),
+            ("bytes=500-", 1000, Part(500, 999)),
+            ("bytes=999-999", 1000, Part(999, 999)),
+            ("bytes=5-1000", 1000, Part(5, 999)),
+            ("bytes=1000-", 1000, Unsatisfiable),
+            ("bytes=1000-1001", 1000, Unsatisfiable),
+            ("bytes=-500", 1000, Part(500, 999)),
+            ("bytes=-2000", 1000, Part(0, 999)),
+            ("bytes=-0", 1000, Unsatisfiable),
+            // empty file (#854)
+            ("bytes=0-", 0, Unsatisfiable),
+            ("bytes=0-0", 0, Unsatisfiable),
+            ("bytes=-500", 0, Whole),
+            // ignored
+            ("bytes=5-2", 1000, Whole),
+            ("bytes=-", 1000, Whole),
+            ("bytes=a-5", 1000, Whole),
+            ("bytes=0-1,4-5", 1000, Whole),
+            ("octets=0-1", 1000, Whole),
+        ] {
+            assert_eq!(parse_range(range, len), want, "{range} of {len}");
+        }
     }
 
     #[test]
