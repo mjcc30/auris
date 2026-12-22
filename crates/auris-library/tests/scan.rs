@@ -103,7 +103,8 @@ async fn scan_index_recherche() {
     ));
 
     // from a track to the entries of its album and artist (#926)
-    assert_eq!(lib.album_id_of(&t).as_ref(), Some(&albums[0].id));
+    let album = lib.album_id_of(&t, &Default::default());
+    assert_eq!(album.as_ref(), Some(&albums[0].id));
     let artist = lib.artist_id_by_name(&t.artist.to_uppercase());
     assert_eq!(artist.as_ref(), Some(&artists[0].id));
     assert_eq!(lib.artist_id_by_name("nobody"), None);

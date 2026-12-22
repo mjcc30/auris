@@ -1,6 +1,7 @@
 //! Browsing the index: tracks, albums, artists, genre/decade facets and
 //! global stats, memoized for the UI.
 
+use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -146,8 +147,26 @@ impl Library {
 
     /// Id of the album of a track, as `album()` takes it. `None` when the index
     /// has no such album: track played outside a scan, streaming track (#926).
-    pub fn album_id_of(&self, t: &Track) -> Option<String> {
-        self.id_by_key(TREE_ALBUM_BY_KEY, &t.album_key)
+    ///
+    /// An album indexed before #559 is still under its old key. `by_title` then
+    /// holds the album ids by the key `album()` compares: share it between the
+    /// tracks of a list, it is filled once, at the first key not found.
+    pub fn album_id_of(
+        &self,
+        t: &Track,
+        by_title: &OnceCell<HashMap<String, String>>,
+    ) -> Option<String> {
+        self.id_by_key(TREE_ALBUM_BY_KEY, &t.album_key).or_else(|| {
+            let ids = by_title.get_or_init(|| {
+                let mut ids = HashMap::new();
+                for a in self.albums() {
+                    // several old entries can share a key (one per disc)
+                    ids.entry(album_key_of(&a)).or_insert(a.id);
+                }
+                ids
+            });
+            ids.get(&t.album_key).cloned()
+        })
     }
 
     /// Id of an artist, as `artist()` takes it. Only album artists have one.
@@ -381,4 +400,78 @@ fn genre_tags(t: &Track) -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::enc;
+    use auris_sources::SourcesManager;
+
+    fn track(album: &str) -> Track {
+        let mut t = Track::new(format!("src://s/{album}.mp3"), "s".into());
+        t.album_artist = "Alpha".into();
+        t.album = album.into();
+        t.finalize_keys();
+        t
+    }
+
+    /// Before #559 the key was the lowercase title. A rescan gives the tracks
+    /// the new key, not the entry of an album already indexed.
+    #[test]
+    fn a_track_finds_an_album_indexed_before_559() {
+        let root = std::env::temp_dir().join(format!("auris-old-key-{}", uuid::Uuid::new_v4()));
+        let sources = Arc::new(SourcesManager::new(Vec::new()).unwrap());
+        let lib = Library::open(&root, sources).unwrap();
+        for (id, title) in [
+            ("one", "One (Deluxe Edition)"),
+            ("two", "Two [Remastered]"),
+            ("live-1", "Live, Disc 1"),
+            ("live-2", "Live, Disc 2"),
+            ("apostrophe", "Don’t  Stop"),
+            ("plain", "Plain"),
+        ] {
+            let album = Album {
+                id: id.into(),
+                title: title.into(),
+                artist: "Alpha".into(),
+                year: None,
+                cover_track_id: None,
+                track_count: 1,
+                duration_secs: 0.0,
+                label: None,
+                publisher: None,
+                copyright: None,
+            };
+            let key = format!("alpha|{}", title.to_lowercase());
+            let id = id.to_string();
+            lib.tree(TREE_ALBUMS)
+                .insert(id.as_bytes(), enc(&album).unwrap())
+                .unwrap();
+            lib.tree(TREE_ALBUM_BY_KEY)
+                .insert(key.as_bytes(), enc(&id).unwrap())
+                .unwrap();
+            lib.upsert_track(&track(title)).unwrap();
+        }
+
+        let by_title = OnceCell::new();
+        for (title, want) in [
+            ("One (Deluxe Edition)", "one"),
+            ("Two [Remastered]", "two"),
+            // one album now: both discs lead to the same entry
+            ("Live, Disc 1", "live-1"),
+            ("Live, Disc 2", "live-1"),
+            ("Don’t  Stop", "apostrophe"),
+            ("Plain", "plain"),
+        ] {
+            let t = track(title);
+            let id = lib.album_id_of(&t, &by_title);
+            assert_eq!(id.as_deref(), Some(want), "{title}");
+            let (_, tracks) = lib.album(want).unwrap();
+            assert!(tracks.iter().any(|x| x.uri == t.uri), "{title}");
+        }
+        assert_eq!(lib.album_id_of(&track("Unknown (Live)"), &by_title), None);
+        drop(lib);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

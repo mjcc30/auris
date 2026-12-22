@@ -21,6 +21,8 @@ fn iso_date(timestamp: i64) -> String {
 pub(super) struct Entities<'a> {
     lib: &'a Library,
     stars: Stars,
+    /// Filled by the library if a song needs it, see `Library::album_id_of`.
+    album_ids: OnceCell<HashMap<String, String>>,
     /// Read at the first album: an answer without albums does not need it.
     album_dates: OnceCell<HashMap<String, i64>>,
 }
@@ -30,6 +32,7 @@ impl<'a> Entities<'a> {
         Self {
             lib,
             stars: Stars::load(lib),
+            album_ids: OnceCell::new(),
             album_dates: OnceCell::new(),
         }
     }
@@ -57,7 +60,7 @@ impl<'a> Entities<'a> {
             "coverArt": if t.has_cover { json!(t.id) } else { Value::Null },
             "created": iso_date(t.added_at),
         });
-        if let Some(id) = self.lib.album_id_of(t) {
+        if let Some(id) = self.lib.album_id_of(t, &self.album_ids) {
             v["parent"] = json!(id);
             v["albumId"] = json!(id);
         }
