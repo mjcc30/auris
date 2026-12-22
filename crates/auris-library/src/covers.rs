@@ -10,7 +10,7 @@ use std::time::Duration;
 use auris_core::{AurisError, MutexExt, Result, to_hex, write_atomic};
 use sha2::{Digest, Sha256};
 
-use crate::migrate::INDEX_DIR;
+use crate::migrate::{Counting, INDEX_DIR};
 use crate::{TREE_COVERS, se};
 
 pub(crate) const COVERS_DIR: &str = "library-covers";
@@ -31,6 +31,7 @@ pub(crate) struct CoverStore {
     inline: sled::Tree,
     /// Held from the file to its reference, so that `sweep` sees both or none.
     writing: Mutex<()>,
+    pub(crate) counting: Mutex<Counting>,
 }
 
 impl CoverStore {
@@ -44,6 +45,7 @@ impl CoverStore {
             refs: OnceLock::new(),
             inline: db.open_tree(TREE_COVERS).map_err(se)?,
             writing: Mutex::new(()),
+            counting: Mutex::default(),
         };
         // An index that still has its pictures may be on a full disk, and a
         // single write makes sled move whole segments: opening writes nothing.
@@ -186,7 +188,10 @@ pub(crate) fn flush(db: &sled::Db, index_dir: &Path, limit: Duration) -> Result<
 }
 
 /// Runs `f` in a thread, left behind if it takes longer than `limit`.
-fn within(limit: Duration, f: impl FnOnce() -> Result<()> + Send + 'static) -> Result<()> {
+pub(crate) fn within(
+    limit: Duration,
+    f: impl FnOnce() -> Result<()> + Send + 'static,
+) -> Result<()> {
     let (done, result) = mpsc::channel();
     std::thread::spawn(move || done.send(f()));
     result.recv_timeout(limit).unwrap_or_else(|_| {

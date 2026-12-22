@@ -133,7 +133,12 @@ impl Library {
     /// Puts the index on disk: call it before the process ends. Gives up after
     /// 5 s: Docker kills a container that takes 10 s to stop.
     pub fn flush(&self) -> Result<()> {
-        self.covers.flush(std::time::Duration::from_secs(5))
+        let limit = std::time::Duration::from_secs(5);
+        let covers = self.covers.clone();
+        covers::within(limit, move || {
+            migrate::stop_counting(&covers)?;
+            covers.flush(limit)
+        })
     }
 
     pub fn sources(&self) -> Arc<SourcesManager> {
