@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 use super::{
     SUBSONIC_VERSION,
     albums::album_list,
+    auth::credentials_ok,
     reply::{fail, ok},
     serialize::{album_json, artist_json, child, playlist_json},
     util::{get_usize, param, parse_range, urldecode},
@@ -52,23 +53,12 @@ pub(super) async fn handle(
     // auth (#103): configured access token -> must be presented (p/t/access_token
     // or Bearer), otherwise the API is open like the rest of the server (#97)
     if let Some(want) = crate::auth::configured_token(&s) {
-        let presented = param(&params, "p")
-            .or_else(|| param(&params, "t"))
-            .or_else(|| param(&params, "access_token"))
-            .map(str::to_string)
-            .or_else(|| {
-                headers
-                    .get(header::AUTHORIZATION)
-                    .and_then(|v| v.to_str().ok())
-                    .and_then(|v| v.strip_prefix("Bearer "))
-                    .map(str::to_string)
-            });
-        let ok = presented
-            .as_deref()
-            .map(|p| crate::auth::constant_time_eq(p, &want))
-            .unwrap_or(false);
-        if !ok {
-            return fail(40, "token d'accès requis (p=… ou t=… ou Bearer)");
+        let bearer = headers
+            .get(header::AUTHORIZATION)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.strip_prefix("Bearer "));
+        if !credentials_ok(&params, bearer, &want) {
+            return fail(40, "token d'accès requis (p=… ou t=…&s=… ou Bearer)");
         }
     }
     let lib = s.library.clone();

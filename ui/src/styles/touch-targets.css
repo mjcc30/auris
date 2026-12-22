@@ -1,0 +1,19 @@
+/* ---------- Accessibilite : cibles tactiles 44px (pointeurs tactiles, WCAG 2.5.8) ---------- */
+@media (pointer: coarse) {
+  .btn, .btn.sm { min-height: 44px; }
+  .icon-btn, .icon-btn-out { min-width: 44px; min-height: 44px; }
+  .nav-item { min-height: 44px; }
+  .chip-btn { min-height: 44px; padding: 0 16px; }
+  .ctx-item, .more-item, .out-tile { min-height: 44px; }
+  .src-item { min-height: 44px; }
+}
+
+/* ---------- Accessibilite #178 : cibles >= 56x56 px pour les controles frequents
+   de la barre de lecture (boutons, « ... », tuiles « Lire sur... ») — ecrans larges
+   uniquement, la barre compacte <= 640px garde des cibles reduites ---------- */
+@media (min-width: 641px) {
+  .controls button { min-width: 56px; min-height: 56px; }
+  .icon-btn-out { min-width: 56px; min-height: 56px; }
+  .out-tile { min-width: 56px; min-height: 56px; }
+  .more-item { min-height: 56px; }
+}

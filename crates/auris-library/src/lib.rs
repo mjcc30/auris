@@ -7,9 +7,9 @@ use std::sync::{Arc, Mutex};
 
 use auris_core::{
     Album, Artist, AurisError, DecadeFacet, FavKind, Favorites, GenreFacet, HistoryEntry,
-    LibraryStats, MatchOverrides, PinKind, Pins, Playlist, Result, SearchGroup, SearchResults,
-    ShareKind, ShareLink, SkipEntry, SmartField, SmartOp, SmartRule, SmartRules, SmartSort, Track,
-    fold,
+    LibraryStats, MatchOverrides, MutexExt, PinKind, Pins, Playlist, Result, SearchGroup,
+    SearchResults, ShareKind, ShareLink, SkipEntry, SmartField, SmartOp, SmartRule, SmartRules,
+    SmartSort, Track, fold,
 };
 use auris_player::probe_meta_with_path;
 use auris_sources::SourcesManager;
@@ -120,7 +120,7 @@ impl Library {
 
     /// Invalidates all memos (index mutation: upsert, scan, purge…).
     pub fn invalidate(&self) {
-        *self.memo.lock().unwrap() = Memos::default();
+        *self.memo.lock_or_recover() = Memos::default();
     }
 
     pub fn sources(&self) -> Arc<SourcesManager> {
@@ -146,7 +146,7 @@ impl Library {
 
     pub fn tracks(&self) -> Vec<Track> {
         {
-            let m = self.memo.lock().unwrap();
+            let m = self.memo.lock_or_recover();
             if let Some((at, v)) = &m.tracks
                 && at.elapsed() < TTL_TRACKS
             {
@@ -171,7 +171,7 @@ impl Library {
                 )
         });
         let arc = Arc::new(out);
-        self.memo.lock().unwrap().tracks = Some((std::time::Instant::now(), arc.clone()));
+        self.memo.lock_or_recover().tracks = Some((std::time::Instant::now(), arc.clone()));
         arc.as_ref().clone()
     }
 
@@ -369,7 +369,7 @@ impl Library {
 
     pub fn albums(&self) -> Vec<Album> {
         {
-            let m = self.memo.lock().unwrap();
+            let m = self.memo.lock_or_recover();
             if let Some((at, v)) = &m.albums
                 && at.elapsed() < TTL_ALBUMS
             {
@@ -389,7 +389,7 @@ impl Library {
                 .then(a.title.cmp(&b.title))
         });
         let arc = Arc::new(out);
-        self.memo.lock().unwrap().albums = Some((std::time::Instant::now(), arc.clone()));
+        self.memo.lock_or_recover().albums = Some((std::time::Instant::now(), arc.clone()));
         arc.as_ref().clone()
     }
 
@@ -406,7 +406,7 @@ impl Library {
 
     pub fn artists(&self) -> Vec<Artist> {
         {
-            let m = self.memo.lock().unwrap();
+            let m = self.memo.lock_or_recover();
             if let Some((at, v)) = &m.artists
                 && at.elapsed() < TTL_ARTISTS
             {
@@ -421,7 +421,7 @@ impl Library {
             .collect();
         out.sort_by_key(|a| a.name.to_lowercase());
         let arc = Arc::new(out);
-        self.memo.lock().unwrap().artists = Some((std::time::Instant::now(), arc.clone()));
+        self.memo.lock_or_recover().artists = Some((std::time::Instant::now(), arc.clone()));
         arc.as_ref().clone()
     }
 
@@ -485,7 +485,7 @@ impl Library {
     /// "Genre" facets aggregated from track tags (sorted by track count).
     pub fn genres(&self) -> Vec<GenreFacet> {
         {
-            let m = self.memo.lock().unwrap();
+            let m = self.memo.lock_or_recover();
             if let Some((at, v)) = &m.genres
                 && at.elapsed() < TTL_FACETS
             {
@@ -494,7 +494,7 @@ impl Library {
         }
         let out = self.genres_uncached();
         let arc = Arc::new(out);
-        self.memo.lock().unwrap().genres = Some((std::time::Instant::now(), arc.clone()));
+        self.memo.lock_or_recover().genres = Some((std::time::Instant::now(), arc.clone()));
         arc.as_ref().clone()
     }
 
@@ -538,7 +538,7 @@ impl Library {
     /// "Decade" facets aggregated from the track year (sorted from most recent to oldest).
     pub fn decades(&self) -> Vec<DecadeFacet> {
         {
-            let m = self.memo.lock().unwrap();
+            let m = self.memo.lock_or_recover();
             if let Some((at, v)) = &m.decades
                 && at.elapsed() < TTL_FACETS
             {
@@ -547,7 +547,7 @@ impl Library {
         }
         let out = self.decades_uncached();
         let arc = Arc::new(out);
-        self.memo.lock().unwrap().decades = Some((std::time::Instant::now(), arc.clone()));
+        self.memo.lock_or_recover().decades = Some((std::time::Instant::now(), arc.clone()));
         arc.as_ref().clone()
     }
 

@@ -219,7 +219,7 @@ Mandatory for every change. Baseline and targets: `AUDIT_REPORT.md`,
 ## Known gotchas (do not fall into them again)
 
 - **Mixed line endings**: several files are CRLF (`engine.rs`,
-  `settings.rs`, `styles.css`…). Do not rewrite a whole file in LF:
+  `settings.rs`, `ui/src/styles/*.css`…). Do not rewrite a whole file in LF:
   patch with Python `io.open(p, encoding="utf-8", newline="")` detecting
   `nl = "\r\n" if "\r\n" in s else "\n"`.
 - **`ui/dist` is tracked**: run `npm run build` before the e2e tests, then clean up

@@ -1,0 +1,46 @@
+/* ---------- Page Recherche dédiée (#429) ---------- */
+
+.search-hero { display: flex; align-items: center; gap: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 6px 10px; margin: 4px 0 10px; }
+/* #468 : focus = ring fin 2px avec offset sur le conteneur, bordure qui reste --border */
+.search-hero:focus-within { border-color: var(--border); outline: 2px solid var(--accent); outline-offset: 2px; }
+.search-hero input, .search-hero input:focus, .search-hero input:focus-visible {
+  flex: 1; min-width: 0; background: none; border: 0; outline: none; color: var(--text); font-size: 15px;
+}
+/* #477 : pas de double bordure — le focus se lit déjà sur le conteneur (:focus-within) */
+.search-hero input:focus-visible { outline: 0; }
+.search-hero input::placeholder { color: var(--text-dim); }
+/* revue !500 : loupe du hero = icône --accent seule, pas de bouton plein */
+.search-hero .search-go { width: 32px; height: 32px; flex-shrink: 0; color: var(--accent); }
+.search-hero .search-go:hover { background: var(--hover, rgba(255,255,255,0.06)); color: var(--accent); }
+.more-row { margin: 8px 0 18px; }
+
+/* Recherche v2 (#477) : chips de catégories avec compteurs + filtres + tri */
+.cat-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 10px; }
+.cat-chips .chip-btn { font-size: 13px; padding: 4px 12px; }
+.search-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0 0 12px; }
+.filter-label { flex-direction: row; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; white-space: nowrap; }
+.search-filters select {
+  background: var(--surface-high); color: var(--text);
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  padding: 5px 8px; font: inherit; font-size: 13px; cursor: pointer;
+}
+.search-filters select:hover { border-color: var(--accent); }
+.search-filters select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.result-count { margin-left: auto; font-size: 13px; color: var(--text-dim); }
+/* Search source indicator and per-source grouping (#767) */
+.src-badge {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 22px; height: 22px; margin-right: 6px; margin-top: -2px; vertical-align: middle;
+  border-radius: 6px; background: var(--surface-high); border: 1px solid var(--border);
+  color: var(--text-dim); flex-shrink: 0;
+}
+.tracks td > .ico-svg { vertical-align: -3px; }
+.tracks tbody tr:hover .src-badge { color: var(--text); border-color: var(--accent); }
+.source-group { margin: 8px 0 14px; }
+.source-group-head {
+  display: flex; align-items: center; gap: 7px;
+  margin: 10px 0 4px; font-size: 13px; font-weight: 600;
+  color: var(--text); letter-spacing: 0.01em;
+}
+.source-group-head .ico-svg { color: var(--accent); flex-shrink: 0; }
+.source-group-count { font-weight: 500; color: var(--text-dim); }

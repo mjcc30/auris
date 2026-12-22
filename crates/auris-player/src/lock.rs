@@ -1,19 +1,22 @@
-//! Poison-tolerant lock helpers (`#613`, same pattern as `ffmpeg::SharedReader`).
+//! Short names for the shared poison-tolerant locks (#613, #615).
 //!
-//! If a thread panics while holding a `RwLock` or `Mutex`, recovering the inner
-//! guard via `PoisonError::into_inner` keeps playback and state queries alive
-//! instead of cascading panics across every reader/writer.
+//! Not for the audio callback: it only uses `try_read`/`try_write`.
 
 use std::sync::{Mutex, MutexGuard, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
+use auris_core::{MutexExt, RwLockExt};
+
+#[track_caller]
 pub(crate) fn read<T>(lock: &RwLock<T>) -> RwLockReadGuard<'_, T> {
-    lock.read().unwrap_or_else(|e| e.into_inner())
+    lock.read_or_recover()
 }
 
+#[track_caller]
 pub(crate) fn write<T>(lock: &RwLock<T>) -> RwLockWriteGuard<'_, T> {
-    lock.write().unwrap_or_else(|e| e.into_inner())
+    lock.write_or_recover()
 }
 
+#[track_caller]
 pub(crate) fn lock<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
-    lock.lock().unwrap_or_else(|e| e.into_inner())
+    lock.lock_or_recover()
 }

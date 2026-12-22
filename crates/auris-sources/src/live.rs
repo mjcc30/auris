@@ -9,10 +9,10 @@
 use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Condvar, LazyLock, Mutex};
+use std::sync::{Condvar, LazyLock, Mutex, PoisonError};
 use std::time::Duration;
 
-use auris_core::{AurisError, Result};
+use auris_core::{AurisError, MutexExt, Result};
 
 /// Global registry URL -> current ICY title (`StreamTitle`).
 static RADIO_TITLES: LazyLock<Mutex<HashMap<String, String>>> =
@@ -20,11 +20,11 @@ static RADIO_TITLES: LazyLock<Mutex<HashMap<String, String>>> =
 
 /// Current ICY title of a radio (None if no metadata received).
 pub fn radio_title(url: &str) -> Option<String> {
-    RADIO_TITLES.lock().unwrap().get(url).cloned()
+    RADIO_TITLES.lock_or_recover().get(url).cloned()
 }
 
 fn set_radio_title(url: &str, title: Option<String>) {
-    let mut m = RADIO_TITLES.lock().unwrap();
+    let mut m = RADIO_TITLES.lock_or_recover();
     match title {
         Some(t) if !t.is_empty() => {
             m.insert(url.to_string(), t);
@@ -181,7 +181,7 @@ impl LiveRing {
 
     /// Appends audio bytes at the end of the buffer (trims if needed).
     pub fn push(&self, data: &[u8]) {
-        let mut sh = self.inner.shared.lock().unwrap();
+        let mut sh = self.inner.shared.lock_or_recover();
         sh.data.extend_from_slice(data);
         if sh.data.len() > CAP {
             let drop_n = sh.data.len() - KEEP;
@@ -195,7 +195,7 @@ impl LiveRing {
     /// Signals end of stream (with optional error) and wakes the reader.
     pub fn finish(&self, err: Option<String>) {
         {
-            let mut sh = self.inner.shared.lock().unwrap();
+            let mut sh = self.inner.shared.lock_or_recover();
             sh.err = err;
             sh.eof = true;
         }
@@ -246,7 +246,7 @@ impl Read for LiveStream {
         if out.is_empty() {
             return Ok(0);
         }
-        let mut sh = self.ring.inner.shared.lock().unwrap();
+        let mut sh = self.ring.inner.shared.lock_or_recover();
         loop {
             let avail_start = sh.base;
             let avail_end = sh.base + sh.data.len() as u64;
@@ -272,14 +272,19 @@ impl Read for LiveStream {
                 }
                 return Ok(0);
             }
-            sh = self.ring.inner.cond.wait(sh).unwrap();
+            sh = self
+                .ring
+                .inner
+                .cond
+                .wait(sh)
+                .unwrap_or_else(PoisonError::into_inner);
         }
     }
 }
 
 impl Seek for LiveStream {
     fn seek(&mut self, pos: SeekFrom) -> std::io::Result<u64> {
-        let sh = self.ring.inner.shared.lock().unwrap();
+        let sh = self.ring.inner.shared.lock_or_recover();
         let end = sh.base + sh.data.len() as u64;
         let target = match pos {
             SeekFrom::Start(p) => p as i128,
@@ -296,7 +301,7 @@ impl Seek for LiveStream {
             ));
         }
         let target = target as u64;
-        let sh = self.ring.inner.shared.lock().unwrap();
+        let sh = self.ring.inner.shared.lock_or_recover();
         if target < sh.base {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
@@ -399,6 +404,8 @@ pub fn open_live_offthread(url: &str) -> Result<LiveStream> {
         .map_err(|_| AurisError::Network("thread open live mort".into()))?
 }
 
+#[cfg(test)]
+mod poison_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

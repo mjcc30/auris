@@ -1,0 +1,48 @@
+/* Mode affichage plein écran « de loin » (#42) */
+.display { position: fixed; inset: 0; z-index: 100; background: var(--bg); display: flex; align-items: center; justify-content: center; gap: 64px; padding: 48px; overflow: hidden; }
+.display.nocursor, .display.nocursor * { cursor: none; }
+/* Ambient glow à la Volumio Nova (#427) : pochette floutée en arrière-plan + voile radial */
+.display-glow { position: absolute; inset: -12%; background-size: cover; background-position: center; filter: blur(110px) saturate(1.15); opacity: 0.38; pointer-events: none; }
+.display-veil { position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 42%, transparent 25%, var(--bg) 92%); pointer-events: none; }
+.display-cover, .display-info { position: relative; z-index: 1; }
+.display-cover { width: min(56vh, 42vw); height: min(56vh, 42vw); flex: none; display: flex; align-items: center; justify-content: center; background: var(--surface); border: 1px solid var(--border); border-radius: 24px; box-shadow: var(--shadow-cover); color: var(--text-dim); overflow: hidden; }
+.display-cover img { width: 100%; height: 100%; object-fit: cover; }
+.display-info { display: flex; flex-direction: column; gap: 10px; max-width: 48vw; min-width: 0; }
+.display-clock { font-size: clamp(64px, 12vh, 120px); font-weight: 700; line-height: 1; letter-spacing: -3px; font-variant-numeric: tabular-nums; }
+.display-date { color: var(--text-dim); font-size: 22px; text-transform: capitalize; }
+.display-title { font-size: clamp(28px, 5vh, 46px); font-weight: 700; margin-top: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.display-artist { font-size: clamp(18px, 3vh, 28px); color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.display-album { font-size: 18px; color: var(--text-dim); }
+.display-live { display: flex; align-items: center; gap: 10px; margin-top: 12px; font-size: 20px; }
+.display-seek { display: flex; align-items: center; gap: 14px; margin-top: 14px; font-size: 18px; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.display-seek input { flex: 1; }
+.display-controls { display: flex; align-items: center; gap: 16px; margin-top: 26px; }
+.display-controls button, .display-top button { background: var(--surface); border: 1px solid var(--border); color: var(--text); border-radius: 999px; width: 60px; height: 60px; display: flex; align-items: center; justify-content: center; }
+.display-controls button:hover, .display-top button:hover { border-color: var(--border-strong); background: var(--hover); }
+.display-controls button.big { width: 76px; height: 76px; background: var(--accent); color: #000; border: none; }
+/* #787: exit + options pinned to the corner, never pushed off-screen by the layout */
+.display-top { position: absolute; z-index: 2; top: calc(16px + env(safe-area-inset-top)); right: calc(16px + env(safe-area-inset-right)); display: flex; gap: 10px; }
+.display-top button { width: 48px; height: 48px; }
+.display-more svg { transform: rotate(90deg); }
+.display .more-menu { top: calc(76px + env(safe-area-inset-top)); bottom: auto; right: calc(16px + env(safe-area-inset-right)); width: 240px; }
+.display-vol-row { display: flex; align-items: center; justify-content: space-between; padding: 0 4px 4px; }
+/* #787: portrait tablet/phone, cover above the info so nothing is squeezed off-screen */
+@media (orientation: portrait) {
+  .display { flex-direction: column; gap: 28px; padding: 72px 24px 32px; }
+  .display-cover { width: min(34vh, 80vw); height: min(34vh, 80vw); }
+  .display-clock { font-size: clamp(48px, 9vh, 120px); }
+  .display-info { max-width: 100%; align-items: center; text-align: center; }
+  .display-title, .display-artist { max-width: 90vw; }
+  .display-seek { width: min(520px, 90vw); }
+}
+@media (orientation: portrait) and (max-height: 800px) {
+  .display { gap: 16px; padding: 72px 16px 16px; }
+  .display-cover { width: min(30vh, 70vw); height: min(30vh, 70vw); }
+  .display-clock { font-size: 48px; letter-spacing: -1px; }
+  .display-date, .display-album { display: none; }
+  .display-title { font-size: 24px; margin-top: 4px; }
+  .display-artist { font-size: 17px; }
+  .display-controls { margin-top: 12px; }
+}
+.display-controls button.big:hover { background: var(--accent); filter: brightness(1.1); }
+.display-vol { font-size: 24px; min-width: 60px; text-align: center; font-variant-numeric: tabular-nums; }
