@@ -1,6 +1,7 @@
 //! Types shared between all Auris components.
 
 mod browse;
+mod control;
 pub mod error;
 mod fold;
 mod fs;
@@ -18,6 +19,7 @@ mod track;
 pub mod zip;
 
 pub use browse::{BrowseEntry, EntryMeta};
+pub use control::{ReloadReport, StopReply};
 pub use error::{AurisError, Result};
 pub use fold::fold;
 pub use fs::write_atomic;

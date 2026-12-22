@@ -1,6 +1,5 @@
 //! Application wiring: config -> sources -> library -> engine -> web.
 
-use std::net::SocketAddr;
 use std::sync::{Arc, RwLock};
 
 use anyhow::{Context, Result};
@@ -16,6 +15,7 @@ use auris_core::RwLockExt;
 use crate::cli::ServeArgs;
 use crate::config::AppConfig;
 use crate::launch::{already_running, local_url, open_browser};
+use crate::reload::{Reloader, server_control};
 
 /// Starts the full server (blocks until Ctrl-C).
 /// Not mutation-tested: excluded in .cargo/mutants.toml (exclude_re) —
@@ -27,22 +27,8 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
     config.apply_env();
 
     // overrides: CLI > env > file
-    if let Some(p) = args.port {
-        config.port = p;
-    }
-    if let Some(h) = args.host {
-        config.host = h;
-    }
+    args.apply_to(&mut config);
     let override_device = args.device.clone();
-    if let Some(d) = args.device {
-        config.audio_device = Some(d);
-    }
-    if let Some(v) = args.volume {
-        config.volume = v.min(100);
-    }
-    if args.no_auto_update {
-        config.auto_update = false;
-    }
 
     // Single instance: if an Auris is already running on this port, we just open
     // the browser on it instead of starting a second server.
@@ -54,6 +40,8 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
         }
         return Ok(());
     }
+
+    let reloader = Arc::new(Reloader::new(args.clone(), config.clone()));
 
     let data_dir = config.resolve_data_dir();
     std::fs::create_dir_all(&data_dir).context("création du data-dir")?;
@@ -200,8 +188,10 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
 
     // persist the update channel to config.toml on every change via the API (#309)
     let channel_sink_data_dir = data_dir.clone();
+    let running = reloader.clone();
     let channel_sink = Arc::new(move |ch: String| {
         persist_update_channel(&channel_sink_data_dir, &ch);
+        running.note(|c| c.update_channel = ch);
     });
 
     // persist sources to config.toml on every change via the API
@@ -223,8 +213,10 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
     // persist the selected DAC + output mode to config.toml, so that
     // output does not follow the Windows default device after a restart
     let sink_data_dir3 = data_dir.clone();
+    let running = reloader.clone();
     let player_sink = Arc::new(
         move |device: Option<String>, mode: auris_core::OutputMode| {
+            running.note(|c| c.set_output(device.clone(), mode, override_device.as_deref()));
             if let Err(e) = AppConfig::update(&sink_data_dir3, |c| {
                 c.set_output(device, mode, override_device.as_deref())
             }) {
@@ -235,7 +227,9 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
 
     // persist exclusive mode (bit-perfect) to config.toml
     let sink_data_dir4 = data_dir.clone();
+    let running = reloader.clone();
     let exclusive_sink = Arc::new(move |on: bool| {
+        running.note(|c| c.audio_exclusive = on);
         if let Err(e) = AppConfig::update(&sink_data_dir4, |c| c.audio_exclusive = on) {
             tracing::warn!("persistance du mode exclusif: {e}");
         }
@@ -262,7 +256,11 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
         hub
     };
 
+    // stop and reload from the `auris` command line (#896)
+    let stop = Arc::new(tokio::sync::Notify::new());
+
     let state = AppState {
+        control: Some(server_control(reloader, stop.clone())),
         engine: engine.clone(),
         library,
         sources,
@@ -309,9 +307,7 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
         )),
     };
 
-    let addr: SocketAddr = format!("{}:{}", config.host, config.port)
-        .parse()
-        .context("adresse d'écoute invalide (host:port)")?;
+    let addr = config.listen_addr()?;
 
     // Rootless tailscaled supervised by Auris (#886): restarted at boot when
     // its managed state exists, unless a system daemon answers on the
@@ -423,7 +419,10 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
 
     let tailscale = state.tailscale.clone();
     let shutdown = async move {
-        let why = stop_requested().await;
+        let why = tokio::select! {
+            why = stop_requested() => why,
+            _ = stop.notified() => "auris stop",
+        };
         tracing::info!("arrêt demandé ({why})...");
         if let Some(q) = &queue_saver {
             q.save_now();
@@ -431,6 +430,8 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
         // The supervised rootless tailscaled stops with Auris (#886).
         tailscale.stop().await;
     };
+    // where `auris stop|reload|…` finds this server (#896)
+    let _listening = crate::control::Listening::record(&data_dir, addr);
     tokio::select! {
         r = serve(state, addr) => r.context("serveur web"),
         _ = shutdown => { tracing::info!("au revoir"); Ok(()) }

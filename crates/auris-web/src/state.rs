@@ -5,7 +5,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, RwLock};
 
-use auris_core::{AlarmState, OutputMode, Settings, Source};
+use auris_core::{AlarmState, OutputMode, ReloadReport, RwLockExt, Settings, Source, StopReply};
 use auris_library::Library;
 use auris_player::{AudioOutput, PlayerEngine};
 use auris_sources::SourcesManager;
@@ -24,6 +24,20 @@ pub type PlayerSink = Arc<dyn Fn(Option<String>, OutputMode) + Send + Sync>;
 
 /// Validated atomic config.toml restore sink (shared mutex with config sinks, #702).
 pub type ConfigRestoreSink = Arc<dyn Fn(&[u8]) -> Result<(), String> + Send + Sync>;
+
+/// Asks for an orderly stop of the server and returns at once (#896).
+pub type StopServer = Arc<dyn Fn() -> StopReply + Send + Sync>;
+
+/// Re-reads config.toml into the running state, without persisting it (#896).
+pub type ReloadConfig = Arc<dyn Fn(&AppState) -> Result<ReloadReport, String> + Send + Sync>;
+
+/// Control of the server process by the `auris` command line (#896). The
+/// binary owns the process and config.toml, so it provides both actions.
+#[derive(Clone)]
+pub struct ServerControl {
+    pub stop: StopServer,
+    pub reload: ReloadConfig,
+}
 
 /// Lists available audio devices (injectable for tests).
 pub type DeviceLister = Arc<dyn Fn() -> Vec<auris_core::AudioDeviceInfo> + Send + Sync>;
@@ -113,6 +127,8 @@ pub struct AppState {
     /// `up`/`serve` and at boot when its managed state exists, stopped with
     /// Auris. Tells every CLI invocation which socket to use.
     pub tailscale: Arc<auris_sources::tailscale::daemon::TailscaleDaemon>,
+    /// Stop and reload from the command line (#896). `None` = not available (tests).
+    pub control: Option<ServerControl>,
 }
 
 /// Power action (restart / shut down the host machine).
@@ -189,7 +205,42 @@ impl AppState {
             alarms: Arc::new(Mutex::new(AlarmState::default())),
             mb_cache: Arc::new(Mutex::new(None)),
             bound_addr: Arc::new(RwLock::new(None)),
+            control: None,
         }
+    }
+
+    /// Makes `new` the current settings and applies them live, without
+    /// persisting them. The caller has validated them.
+    pub fn apply_settings(&self, new: Settings) {
+        // the CamillaDSP bridge (#82) only changes if the section changed (otherwise we would
+        // re-probe the instance on every settings save)
+        let camilla_changed = {
+            let mut current = self.settings.write_or_recover();
+            let changed = current.camilla != new.camilla;
+            *current = new.clone();
+            changed
+        };
+        self.sources
+            .set_stream_cache_enabled(new.playback.stream_cache_enabled);
+        self.sources
+            .set_stream_order(new.sources.effective_stream_order());
+        // applied live to the engine (max volume, curve, bit-perfect mode)
+        self.engine.apply_playback(&new.playback);
+        if camilla_changed {
+            self.engine.apply_camilla(&new.camilla);
+        }
+        // the MusicBrainz cache depends on settings (api_url): invalidate it (#26)
+        lastfm::mb_cache_reset(self);
+    }
+
+    /// Replaces the source list without persisting it. Nothing changes when
+    /// one of the sources is rejected.
+    pub fn apply_sources(&self, new: Vec<Source>) -> auris_core::Result<()> {
+        // a changed address makes the previous health probe stale (#314)
+        for id in self.sources.replace_all(new)? {
+            self.health.forget(&id);
+        }
+        Ok(())
     }
 
     pub(crate) fn persist_sources(&self) {
