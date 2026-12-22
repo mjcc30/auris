@@ -4,6 +4,7 @@ import { api, dopCarrier, type AlarmsInfo, type AppearanceSettings, type AudioDe
 import { BrowserAudio } from "./browserAudio";
 import { withDevice } from "./device";
 import { isDemo } from "./demo";
+import { InstallLine } from "./components/InstallLine";
 import { NowPlayingPanel } from "./components/NowPlayingPanel";
 import { PlayerBar } from "./components/PlayerBar";
 import { PowerModal } from "./components/PowerModal";
@@ -43,11 +44,6 @@ const SettingsView = lazy(() => import("./views/Settings").then((m) => ({ defaul
 const DopBanner = lazy(() => import("./views/Settings").then((m) => ({ default: m.DopBanner })));
 
 
-/// Événement `beforeinstallprompt` (PWA installable, #95) — absent des lib DOM TS.
-interface BeforeInstallPromptEvent extends Event {
-  prompt(): Promise<void>;
-  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
-}
 /** Onglets du panneau lecture en cours (style Volumio: Pochette / Infos / Paroles). */
 
 
@@ -370,20 +366,6 @@ export default function App() {
     try { await fn(); if (okMsg) say(okMsg); await refresh(); }
     catch (e) { say(e instanceof Error ? e.message : String(e)); }
   }, [refresh, say]);
-
-  // PWA installable (#95) : bouton « Installer l'app » quand le navigateur émet
-  // beforeinstallprompt (manifest + service worker déjà en place, #107).
-  const [installEvt, setInstallEvt] = useState<BeforeInstallPromptEvent | null>(null);
-  useEffect(() => {
-    const h = (e: Event) => { e.preventDefault(); setInstallEvt(e as BeforeInstallPromptEvent); };
-    const done = () => setInstallEvt(null);
-    window.addEventListener("beforeinstallprompt", h);
-    window.addEventListener("appinstalled", done);
-    return () => {
-      window.removeEventListener("beforeinstallprompt", h);
-      window.removeEventListener("appinstalled", done);
-    };
-  }, []);
 
   // Media Session API — PWA installée / contrôles média du téléphone (#95) :
   // métadonnées du morceau + actions play/pause/précédent/suivant/seek.
@@ -715,6 +697,7 @@ export default function App() {
               </div>
             )}
           </div>
+          <InstallLine />
           <Suspense fallback={null}>
           {view === "home" && (
             <Home state={state} sources={sources} health={health} favs={favs} onToggleFav={toggleFav} playTrack={playTrack} playAll={playAll} openSource={openSource}
@@ -785,15 +768,6 @@ export default function App() {
           onClose={() => setUpdateNotice(null)}
           onInstalled={() => { void refresh(); }}
           say={say} />
-      )}
-      {installEvt && (
-        <button className="btn sm install-btn" onClick={async () => {
-          installEvt.prompt();
-          const choice = await installEvt.userChoice;
-          if (choice.outcome === "accepted") setInstallEvt(null);
-        }}>
-          <Icon name="download" size={16} /> {t("Installer l'app")}
-        </button>
       )}
       {toast && <div className="toast">{toast}</div>}
       {!online && <div className="offline-banner">{t("Hors-ligne — affichage du dernier état connu (PWA)")}</div>}
