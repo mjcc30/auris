@@ -131,5 +131,26 @@ class ImageUiTest(unittest.TestCase):
             self.assertRegex(changed, rf"(?m)^\s*[^#\n]*{re.escape(name)}[^\n]*\) tools=true")
 
 
+class ImageBinaryTest(unittest.TestCase):
+    """#952: the binary knows its commit, and that it runs from the image."""
+
+    def setUp(self):
+        dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+        self.stages = re.split(r"^FROM ", dockerfile, flags=re.M)
+
+    def test_git_rev_reaches_the_cargo_build(self):
+        builder = next(s for s in self.stages if "cargo build" in s)
+        declared = re.search(r"^ARG GIT_REV=unknown$", builder, re.M)
+        self.assertIsNotNone(declared, "the build scripts read GIT_REV")
+        self.assertLess(declared.start(), builder.index("cargo build"))
+        # later than apt-get: a new commit must not invalidate the dependency layer
+        self.assertGreater(declared.start(), builder.index("apt-get"))
+
+    def test_runtime_marks_the_container_image(self):
+        updater = (ROOT / "crates" / "auris-updater" / "src" / "image.rs").read_text(encoding="utf-8")
+        name = re.search(r'IMAGE_ENV: &str = "(\w+)"', updater)[1]
+        self.assertRegex(self.stages[-1], rf"\b{name}=1\b")
+
+
 if __name__ == "__main__":
     unittest.main()
