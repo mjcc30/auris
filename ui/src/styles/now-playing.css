@@ -84,6 +84,11 @@
 .np-artist { font-size: 15px; }
 .np-album { font-size: 13px; color: var(--text-dim); }
 .np-badges { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; margin-top: 10px; }
+/* #672 : artist / title parsed from the ICY title of a live stream */
+.np-icy { text-align: center; margin-top: 12px; }
+.np-icy .np-h { margin-top: 0; }
+.np-icy-title { font-size: 17px; font-weight: 700; }
+.np-icy-artist { font-size: 14px; color: var(--text-dim); margin-bottom: 8px; }
 
 .np-h {
   font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em;

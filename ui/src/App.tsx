@@ -759,7 +759,9 @@ export default function App() {
             onClose={() => setNpOpen(false)}
             isLive={state.is_live}
             streamTitle={state.stream_title}
+            streamTrack={state.stream_track}
             resolved={state.resolved}
+            onSearch={(q) => { setSearchQ(q); setSearchNonce((n) => n + 1); setNpOpen(false); setView("search"); }}
             karaoke={settings?.playback.karaoke ?? false}
             karaokeIntensity={settings?.playback.karaoke_intensity ?? 70}
             onKaraoke={(v) => updateSettings((s) => ({ ...s, playback: { ...s.playback, karaoke: v } }))}

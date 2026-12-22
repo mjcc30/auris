@@ -39,9 +39,13 @@ fn set_radio_title(url: &str, title: Option<String>) {
 pub fn parse_stream_title(meta: &[u8]) -> Option<String> {
     let s = String::from_utf8_lossy(meta);
     let start = s.find("StreamTitle='")? + "StreamTitle='".len();
-    let rest = &s[start..];
-    let end = rest.find('\'').unwrap_or(rest.len());
-    let title = rest[..end].trim_end_matches('\0').trim().to_string();
+    let rest = s[start..].trim_end_matches('\0');
+    // ICY does not escape quotes: only `';` ends the title, not an apostrophe in it.
+    let title = match rest.split_once("';") {
+        Some((title, _)) => title,
+        None => rest.strip_suffix('\'').unwrap_or(rest),
+    };
+    let title = title.trim().to_string();
     if title.is_empty() { None } else { Some(title) }
 }
 

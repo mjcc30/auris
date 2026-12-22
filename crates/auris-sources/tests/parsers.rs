@@ -50,6 +50,30 @@ fn parsers_ne_paniquent_pas_sur_utf8_tronque() {
     let _ = safe_rel(&nasty);
 }
 
+/// The title ends at `';`: an apostrophe inside it is part of the title (#672).
+#[test]
+fn stream_title_keeps_its_apostrophes() {
+    for (meta, title) in [
+        (
+            "StreamTitle='The Police - Don't Stand So Close To Me';StreamUrl='';",
+            "The Police - Don't Stand So Close To Me",
+        ),
+        (
+            "StreamTitle='Guns N' Roses - Paradise City';\0\0",
+            "Guns N' Roses - Paradise City",
+        ),
+        (
+            "StreamTitle='Dire Straits - Walkin'';",
+            "Dire Straits - Walkin'",
+        ),
+        // no final `;`: only the closing quote goes
+        ("StreamTitle='Guns N' Roses'\0\0", "Guns N' Roses"),
+        ("StreamTitle='Don't Stop", "Don't Stop"),
+    ] {
+        assert_eq!(parse_stream_title(meta.as_bytes()).as_deref(), Some(title));
+    }
+}
+
 #[test]
 fn url_parse_rejette_host_vide_et_port_invalide() {
     assert!(Url::parse("http://:80/").is_err());

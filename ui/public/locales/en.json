@@ -844,5 +844,8 @@
   "Auris publié en HTTPS": "Auris published over HTTPS",
   "Échec de la publication HTTPS": "HTTPS publication failed",
   "Ordre de recherche des flux": "Stream search order",
-  "Pour un titre distant (lien Spotify), les sources sont essayées dans cet ordre ; Deezer et SoundCloud (extraits de 30 s) sont ignorés": "For a remote track (Spotify link), sources are tried in this order; Deezer and SoundCloud (30 s previews) are skipped"
+  "Pour un titre distant (lien Spotify), les sources sont essayées dans cet ordre ; Deezer et SoundCloud (extraits de 30 s) sont ignorés": "For a remote track (Spotify link), sources are tried in this order; Deezer and SoundCloud (30 s previews) are skipped",
+  "Paroles": "Lyrics",
+  "Rechercher dans Auris": "Search in Auris",
+  "Paroles introuvables pour ce titre.": "No lyrics found for this title."
 }

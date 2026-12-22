@@ -7,7 +7,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import type { ResolvedSource, Track } from "../api";
+import type { ResolvedSource, StreamTrack, Track } from "../api";
 
 import { NowPlayingPanel } from "./NowPlayingPanel";
 
@@ -62,5 +62,29 @@ describe("NowPlayingPanel — bloc Source (#833)", () => {
     const local: Track = { ...spotifyTrack, uri: "auris://local/t1", source_id: "local", external_url: null };
     const html = renderPanel(local, null);
     expect(html).not.toContain("Ouvrir sur le site de la source");
+  });
+});
+
+describe("NowPlayingPanel — ICY title of a live stream (#672)", () => {
+  const radio: Track = { ...spotifyTrack, id: "radio-live", title: "Radio Test", artist: "", uri: "http://stream.radio.test/live", source_id: "radio" };
+  const live = (streamTitle: string | null, streamTrack: StreamTrack | null = null) =>
+    renderToStaticMarkup(
+      <NowPlayingPanel track={radio} pos={0} tab="cover" setTab={() => {}} onClose={() => {}}
+        isLive streamTitle={streamTitle} streamTrack={streamTrack} onSearch={() => {}} />,
+    );
+
+  it("shows artist, title, the search action and the lyrics tab", () => {
+    const html = live("Daft Punk - One More Time", { artist: "Daft Punk", title: "One More Time" });
+    expect(html).toContain("One More Time");
+    expect(html).toContain("Daft Punk");
+    expect(html).toContain("Rechercher dans Auris");
+    expect(html).toContain("Paroles");
+  });
+
+  it("keeps the badge and no lyrics tab for a title without separator", () => {
+    const html = live("Radio Paradise");
+    expect(html).not.toContain("np-icy");
+    expect(html).not.toContain("Paroles");
+    expect(html).toContain("Radio Paradise");
   });
 });
