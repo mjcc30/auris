@@ -2,11 +2,13 @@
 
 use serde_json::{Value, json};
 
-use super::util::suffix;
+use auris_core::FavKind;
 
-pub(super) fn child(t: &auris_core::Track) -> Value {
+use super::{stars::Stars, util::suffix};
+
+pub(super) fn child(t: &auris_core::Track, stars: &Stars) -> Value {
     let ext = suffix(&t.uri);
-    json!({
+    let mut v = json!({
         "id": t.id,
         "parent": t.album_key,
         "title": t.title,
@@ -27,13 +29,18 @@ pub(super) fn child(t: &auris_core::Track) -> Value {
         "artistId": t.artist_key,
         "coverArt": if t.has_cover { json!(t.id) } else { Value::Null },
         "created": t.added_at,
-    })
+    });
+    stars.mark(FavKind::Track, &t.id, &mut v);
+    v
 }
 
-pub(super) fn album_json(a: &auris_core::Album, songs: Option<Vec<Value>>) -> Value {
+pub(super) fn album_json(a: &auris_core::Album, songs: Option<Vec<Value>>, stars: &Stars) -> Value {
     let mut v = json!({
         "id": a.id,
         "name": a.title,
+        // required by `Child`, the type of the albums of getStarred
+        "title": a.title,
+        "isDir": true,
         "artist": a.artist,
         "artistId": a.artist.to_lowercase(),
         "coverArt": a.cover_track_id,
@@ -42,36 +49,41 @@ pub(super) fn album_json(a: &auris_core::Album, songs: Option<Vec<Value>>) -> Va
         "year": a.year.unwrap_or(0),
         "created": 0,
     });
+    stars.mark(FavKind::Album, &a.id, &mut v);
     if let Some(songs) = songs {
         v["song"] = json!(songs);
     }
     v
 }
 
-pub(super) fn artist_json(a: &auris_core::Artist, albums: Option<Vec<Value>>) -> Value {
+pub(super) fn artist_json(
+    a: &auris_core::Artist,
+    albums: Option<Vec<Value>>,
+    stars: &Stars,
+) -> Value {
     let mut v = json!({
         "id": a.id,
         "name": a.name,
         "albumCount": a.album_count,
     });
+    stars.mark(FavKind::Artist, &a.id, &mut v);
     if let Some(albums) = albums {
         v["album"] = json!(albums);
     }
     v
 }
 
-pub(super) fn playlist_json(p: &auris_core::Playlist, entries: Option<Vec<Value>>) -> Value {
-    let mut v = json!({
+/// `tracks`: the resolved content, as clients see it.
+pub(super) fn playlist_json(p: &auris_core::Playlist, tracks: &[auris_core::Track]) -> Value {
+    let duration: f64 = tracks.iter().filter_map(|t| t.duration_secs).sum();
+    let created = chrono::DateTime::from_timestamp(p.created_at, 0).unwrap_or_default();
+    json!({
         "id": p.id,
         "name": p.name,
-        "songCount": p.track_ids.len(),
-        "duration": 0,
+        "songCount": tracks.len(),
+        "duration": duration.round() as u64,
         "owner": "auris",
         "public": false,
-        "created": p.created_at,
-    });
-    if let Some(entries) = entries {
-        v["entry"] = json!(entries);
-    }
-    v
+        "created": created.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+    })
 }

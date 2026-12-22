@@ -288,7 +288,7 @@ async fn subsonic_v1_lecture_seule() {
     assert_eq!(&body[..], &expected[..100]);
 
     // unknown method -> failed code 0, HTTP 200
-    let r = rest(&http, &base, "createPlaylist", "&name=x").await;
+    let r = rest(&http, &base, "createUser", "&username=x").await;
     assert_eq!(r["subsonic-response"]["status"], "failed");
     assert_eq!(r["subsonic-response"]["error"]["code"], 0);
 
