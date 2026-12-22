@@ -90,6 +90,25 @@ test.describe("Apparence en cartes à aperçu (#435)", () => {
     });
   }
 
+  // #911 — a community pack may declare only part of the accent set.
+  test.describe("partial pack", () => {
+    test.use({ serviceWorkers: "block" }); // its fetches would bypass page.route
+    for (const [name, css, expected] of [
+      ["#rgb accent only", ":root { --accent: #06c; }", ["#0066cc", "#0052b8", "#0066cc", "#ffffff"]],
+      ["accent and ink only", ":root { --accent: #1e40af; --accent-ink: #93c5fd; }", ["#1e40af", "#0a2c9b", "#93c5fd", "#ffffff"]],
+    ] as const) {
+      test(`${name}: readable buttons, no gold hover`, async ({ page }) => {
+        await page.route("**/api/packs/theme/timon.css", (r) => r.fulfill({ contentType: "text/css", body: css }));
+        await page.request.put("/api/settings", { data: { appearance: { theme: "timon", accent: "#D4AF37" } } });
+        await page.reload();
+        await expect.poll(() => page.evaluate(() => {
+          const style = getComputedStyle(document.documentElement);
+          return ["--accent", "--accent-dark", "--accent-ink", "--on-accent"].map((v) => style.getPropertyValue(v).trim());
+        })).toEqual(expected);
+      });
+    }
+  });
+
   test("arrière-plan « Pochette (glow) » : persisté 'cover' + .bg-glow sur la pochette courante", async ({ page }) => {
     await openApparence(page);
 

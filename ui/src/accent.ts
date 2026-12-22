@@ -11,6 +11,9 @@ type AccentVars = Record<"--accent" | "--accent-dark" | "--accent-ink" | "--on-a
 /** Accent of a fresh install (auris-core settings, tokens.css). */
 export const DEFAULT_ACCENT = ACCENT_PRESETS[0];
 
+/** Accent set of tokens.css, which a pack that does not redefine it inherits. */
+export const BASE_SHEET = { accent: DEFAULT_ACCENT, ink: DEFAULT_ACCENT, hover: "#b59224", onAccent: "#121212" };
+
 /** Share of the accent in the background of the playing row (tables.css). */
 export const ROW_TINT = 0.14;
 
@@ -36,35 +39,54 @@ function darkenedFor(accent: string, grounds: string[], ratio: number): string {
   return color;
 }
 
+/** `#rgb` as `#rrggbb`, in lower case; any other syntax only in lower case. */
+const longHex = (color: string) => color.toLowerCase().replace(/^#(.)(.)(.)$/, "#$1$1$2$2$3$3");
+
+/** The hovered button, readable under `onAccent`: lighter when darker is not. */
+function hoverFor(color: string, onAccent: string): string {
+  const darker = shade(color, -20);
+  return contrastRatio(onAccent, darker) < TEXT_CONTRAST ? shade(color, 20) : darker;
+}
+
 /**
  * Accent variables for the saved accent and the real theme; `grounds` are the
  * background colors of that theme, `sheet` the accent its stylesheet declares.
  * The default gold gives way to that one (#911): `null` leaves the variable to
  * the stylesheet, theme-light.css or the pack.
  */
-export function accentVars(saved: string, scheme: AccentScheme, grounds: string[], sheet = { accent: DEFAULT_ACCENT, ink: DEFAULT_ACCENT }): AccentVars {
+export function accentVars(saved: string, scheme: AccentScheme, grounds: string[], sheet = BASE_SHEET): AccentVars {
   let accent = saved;
-  if (saved.toLowerCase() === DEFAULT_ACCENT && sheet.accent.toLowerCase() !== DEFAULT_ACCENT) {
-    if (sheet.ink !== sheet.accent || !/^#[0-9a-f]{6}$/i.test(sheet.accent)) {
-      return { "--accent": null, "--accent-dark": null, "--accent-ink": null, "--on-accent": null };
+  const own = longHex(sheet.accent);
+  const fromSheet = saved.toLowerCase() === DEFAULT_ACCENT && own !== DEFAULT_ACCENT;
+  if (fromSheet) {
+    const computable = /^#[0-9a-f]{6}$/.test(own);
+    if (!computable || longHex(sheet.ink) !== own) {
+      // A pack may declare its ink but not the button colors: the base ones belong to the gold.
+      // shortcut: they stay so for an rgb()/hsl() accent, which this file cannot compute on.
+      const onAccent = sheet.onAccent === BASE_SHEET.onAccent ? onAccentFor(own) : longHex(sheet.onAccent);
+      return {
+        "--accent": null,
+        "--accent-dark": computable && sheet.hover === BASE_SHEET.hover ? hoverFor(own, onAccent) : null,
+        "--accent-ink": null,
+        "--on-accent": computable && sheet.onAccent === BASE_SHEET.onAccent ? onAccent : null,
+      };
     }
-    accent = sheet.accent; // a pack that only declares --accent: derive the others from it
+    accent = own; // a pack that only declares --accent: derive the others from it
   }
   let color = accent;
   let ink = accent;
   if (scheme !== "dark") {
     // A pack may use `#rgb`, another color syntax or one dark surface: keep the usable light grounds.
     const usable = grounds
-      .map((g) => g.replace(/^#(.)(.)(.)$/, "#$1$1$2$2$3$3"))
+      .map(longHex)
       .filter((g) => luminance(g) > 0.4);
     const light = usable.length ? usable : ["#ffffff"];
     color = darkenedFor(accent, light, GRAPHIC_CONTRAST);
     ink = darkenedFor(color, light.map((g) => mix(color, g, ROW_TINT)), TEXT_CONTRAST);
   }
   const onAccent = onAccentFor(color);
-  let hover = shade(color, -20);
-  // an accent already darkened can get too dark for black text: hover lighter instead
-  if (scheme !== "dark" && contrastRatio(onAccent, hover) < TEXT_CONTRAST) hover = shade(color, 20);
+  // an accent picked by the user on a dark theme keeps the hover it always had
+  const hover = scheme !== "dark" || fromSheet ? hoverFor(color, onAccent) : shade(color, -20);
   return { "--accent": color, "--accent-dark": hover, "--accent-ink": ink, "--on-accent": onAccent };
 }
 
@@ -74,8 +96,9 @@ export function applyAccent(root: HTMLElement, accent: string, builtinLight: boo
   const read = (name: string) => style.getPropertyValue(name).trim();
   const light = builtinLight || style.colorScheme.includes("light");
   // the inline accent of the previous call would hide the one of the stylesheet
-  for (const name of ["--accent", "--accent-ink"]) root.style.removeProperty(name);
-  const vars = accentVars(accent, light ? "light" : "dark", GROUND_VARS.map(read), { accent: read("--accent"), ink: read("--accent-ink") });
+  for (const name of ["--accent", "--accent-dark", "--accent-ink", "--on-accent"]) root.style.removeProperty(name);
+  const sheet = { accent: read("--accent"), ink: read("--accent-ink"), hover: read("--accent-dark"), onAccent: read("--on-accent") };
+  const vars = accentVars(accent, light ? "light" : "dark", GROUND_VARS.map(read), sheet);
   // For the light rules of theme-light.css that a light pack needs too.
   root.dataset.scheme = light ? "light" : "dark";
   for (const [name, value] of Object.entries(vars)) root.style.setProperty(name, value);

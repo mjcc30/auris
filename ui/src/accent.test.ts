@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
-import { accentVars, DEFAULT_ACCENT, mix, ROW_TINT } from "./accent";
+import { accentVars, BASE_SHEET as BASE, DEFAULT_ACCENT, mix, ROW_TINT } from "./accent";
 import { MODE_PALETTES } from "./appearance";
 import { readStyles } from "./styles/readStyles";
 import { ACCENT_PRESETS, contrastRatio, shade } from "./text";
@@ -62,7 +62,7 @@ describe("accentVars, dark (#900): exactly what applyAppearance wrote before", (
 describe("accentVars, light theme (#900)", () => {
   it("the default gold leaves the values to theme-light.css, whatever its case", () => {
     const fromStylesheet = { "--accent": null, "--accent-dark": null, "--accent-ink": null, "--on-accent": null };
-    const sheet = { accent: light["--accent"], ink: light["--accent-ink"] };
+    const sheet = { accent: light["--accent"], ink: light["--accent-ink"], hover: light["--accent-dark"], onAccent: light["--on-accent"] };
     expect(accentVars("#D4AF37", "light", LIGHT, sheet)).toEqual(fromStylesheet);
     expect(accentVars("#d4af37", "light", LIGHT, sheet)).toEqual(fromStylesheet);
   });
@@ -109,7 +109,7 @@ describe("built-in theme packs (#911)", () => {
   it.each(["aurora", "classipod", "timon", "timon-light"])("%s: the default gold gives way to the accent of the pack, readable", (id) => {
     const v = packVars(id);
     const scheme = v["--bg"] > "#8" ? "light" : "dark";
-    const sheet = { accent: v["--accent"], ink: v["--accent-ink"] };
+    const sheet = { accent: v["--accent"], ink: v["--accent-ink"], hover: v["--accent-dark"], onAccent: v["--on-accent"] };
     for (const [name, value] of Object.entries(accentVars("#D4AF37", scheme, groundsOf(v), sheet))) {
       expect(value ?? v[name], name).toBe(v[name]);
     }
@@ -134,23 +134,50 @@ describe("built-in theme packs (#911)", () => {
   });
 
   it("a pack with only --accent gets its missing variables derived from it", () => {
-    const sheet = { accent: "#ffd600", ink: "#ffd600" };
+    const sheet = { ...BASE, accent: "#ffd600", ink: "#ffd600" };
     expect(accentVars("#d4af37", "light", CLASSIPOD, sheet)).toEqual(accentVars("#ffd600", "light", CLASSIPOD));
     expect(accentVars("#d4af37", "dark", ["#121212"], sheet)["--accent"]).toBe("#ffd600");
+  });
+
+  it.each(["dark", "light"] as const)("a #rgb pack accent counts as its long form, %s", (scheme) => {
+    const grounds = scheme === "dark" ? ["#121212"] : CLASSIPOD;
+    const short = accentVars("#d4af37", scheme, grounds, { ...BASE, accent: "#06C", ink: "#06C" });
+    expect(short).toEqual(accentVars("#d4af37", scheme, grounds, { ...BASE, accent: "#0066cc", ink: "#0066cc" }));
+    expect(short["--accent"]).toBe("#0066cc");
+    expect(contrastRatio(short["--on-accent"]!, "#0066cc")).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it.each(["#1e40af", "#06c", "#7c5cff", "#ffd600"])("a pack with %s and its own ink only: button colors derived, no gold hover", (accent) => {
+    const long = accent.length === 4 ? "#0066cc" : accent;
+    for (const scheme of ["dark", "light"] as const) {
+      const vars = accentVars("#d4af37", scheme, ["#121212"], { ...BASE, accent, ink: "#93c5fd" });
+      expect(vars).toMatchObject({ "--accent": null, "--accent-ink": null });
+      expect(contrastRatio(vars["--on-accent"]!, long)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(vars["--on-accent"]!, vars["--accent-dark"]!)).toBeGreaterThanOrEqual(4.5);
+      expect([shade(long, -20), shade(long, 20)]).toContain(vars["--accent-dark"]);
+    }
+  });
+
+  it("keeps the button color a pack declares, derives only the missing one", () => {
+    const sheet = { ...BASE, accent: "#1e40af", ink: "#93c5fd" };
+    expect(accentVars("#d4af37", "dark", ["#121212"], { ...sheet, hover: "#1b3a9e" })).toEqual({ ...FROM_STYLESHEET, "--on-accent": "#ffffff" });
+    expect(accentVars("#d4af37", "dark", ["#121212"], { ...sheet, onAccent: "#fff" })).toEqual({ ...FROM_STYLESHEET, "--accent-dark": shade("#1e40af", -20) });
   });
 
   it("a pack without an accent, or with one we cannot compute on, is left alone", () => {
     const gold = accentVars("#d4af37", "light", CLASSIPOD);
     expect(gold["--accent"]).not.toBeNull();
-    expect(accentVars("#d4af37", "light", CLASSIPOD, { accent: "#d4af37", ink: "#d4af37" })).toEqual(gold);
+    expect(accentVars("#d4af37", "light", CLASSIPOD, BASE)).toEqual(gold);
     const hsl = "hsl(24 90% 77%)";
-    expect(accentVars("#d4af37", "dark", ["#121212"], { accent: hsl, ink: hsl })).toEqual(FROM_STYLESHEET);
+    expect(accentVars("#d4af37", "dark", ["#121212"], { ...BASE, accent: hsl, ink: hsl })).toEqual(FROM_STYLESHEET);
   });
 });
 
 describe("values shared with the stylesheet", () => {
-  it("DEFAULT_ACCENT is --accent of tokens.css", () => {
-    expect(cssVars(":root")["--accent"]).toBe(DEFAULT_ACCENT);
+  it("BASE_SHEET is the accent set of tokens.css", () => {
+    const base = cssVars(":root");
+    expect(BASE).toEqual({ accent: base["--accent"], ink: base["--accent-ink"], hover: base["--accent-dark"], onAccent: base["--on-accent"] });
+    expect(BASE.accent).toBe(DEFAULT_ACCENT);
   });
 
   it("ROW_TINT is the tint of the playing row", () => {
