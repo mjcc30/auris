@@ -1,0 +1,40 @@
+/* ---------- Boutons & segments ---------- */
+
+.btn {
+  display: inline-flex; align-items: center; gap: 8px;
+  height: 40px; padding: 0 20px;
+  border-radius: var(--radius-lg); border: none;
+  background: var(--accent); color: var(--on-accent);
+  font-weight: 700; font-size: 14px;
+  transition: transform var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease);
+}
+.btn:hover { background: var(--accent-dark); transform: scale(1.03); }
+.btn:active { transform: scale(0.98); }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+.btn.ghost { background: transparent; border: 1px solid var(--border); color: var(--text); }
+.btn.ghost:hover { background: var(--surface-high); border-color: #4a4a4a; }
+.btn.sm { height: 32px; padding: 0 14px; font-size: 13px; }
+
+.seg { display: inline-flex; gap: 2px; background: var(--surface-high); border-radius: 500px; padding: 4px; }
+.modal .seg { display: flex; max-width: 100%; overflow-x: auto; scrollbar-width: thin; flex-wrap: nowrap; }
+.seg-btn {
+  border: none; background: none; color: var(--text-dim);
+  border-radius: 500px; padding: 6px 14px; font-size: 13px; font-weight: 600;
+  display: inline-flex; align-items: center; gap: 6px;
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+.seg-btn.icon { padding: 6px 8px; }
+.seg-btn:hover:not(:disabled) { color: var(--text); }
+/* #167 : état actif en accent (cohérence tokens, principe 10) plutôt qu'en blanc. */
+.seg-btn.active { background: var(--accent); color: var(--on-accent); }
+.seg-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+
+.icon-btn {
+  width: 44px; height: 44px; flex-shrink: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: none; border-radius: 50%;
+  background: none; color: var(--text-dim);
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+.icon-btn:hover { background: rgba(255, 255, 255, 0.1); color: var(--text); }
+.icon-btn.danger:hover { background: rgba(226, 33, 52, 0.15); color: var(--error); }

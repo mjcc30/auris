@@ -1,14 +1,11 @@
-import { readFileSync } from "node:fs";
-
-import { fileURLToPath } from "node:url";
-
 import { describe, expect, it } from "vitest";
+import { readStyles } from "./styles/readStyles";
 
 // #433 — design tokens façon Nova : échelle de rayons, ombres, cibles tactiles.
 // Régression par lecture de styles.css (les valeurs calculées sont couvertes
 // par e2e/tokens.spec.ts en navigateur réel).
 
-const css = readFileSync(fileURLToPath(new URL("./styles.css", import.meta.url)), "utf-8");
+const css = readStyles();
 
 describe("tokens forme #433 (échelle de rayons Nova + cibles tactiles)", () => {
 

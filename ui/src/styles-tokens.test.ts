@@ -1,11 +1,10 @@
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { readStyles } from "./styles/readStyles";
 
 // Audit motion #217 : les durées de transition passent par les tokens
 // --dur-fast (micro) / --dur-med (panneaux, modales, toasts), jamais en dur.
 
-const css = readFileSync(fileURLToPath(new URL("./styles.css", import.meta.url)), "utf-8");
+const css = readStyles();
 
 describe("tokens motion (#217)", () => {
   it("--dur-fast et --dur-med sont définis dans :root à côté de --ease", () => {

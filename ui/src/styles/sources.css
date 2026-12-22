@@ -1,0 +1,47 @@
+/* ---------- Vue Sources (style Nova) ---------- */
+
+.src-card {
+  display: flex; align-items: center; gap: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px 18px;
+  margin-bottom: 12px;
+  transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+}
+.src-card:hover { border-color: #3f3f3f; background: var(--surface-high); }
+.src-ico {
+  width: 44px; height: 44px; flex-shrink: 0;
+  border-radius: 10px;
+  background: var(--surface-high);
+  display: flex; align-items: center; justify-content: center;
+  color: var(--accent-ink);
+}
+.src-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.src-name { font-weight: 700; font-size: 15px; display: flex; align-items: center; gap: 10px; }
+.src-sum { color: var(--text-dim); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- Interrupteur (switch) ---------- */
+
+.switch {
+  position: relative;
+  width: 44px; height: 24px; flex-shrink: 0;
+  border-radius: 500px;
+  border: 1px solid var(--border);
+  background: var(--surface-high);
+  transition: background var(--dur-med) var(--ease), border-color var(--dur-med) var(--ease);
+  padding: 0;
+}
+.switch .knob {
+  position: absolute; top: 2px; left: 2px;
+  width: 18px; height: 18px; border-radius: 50%;
+  background: var(--text-dim);
+  transition: transform var(--dur-med) var(--ease), background var(--dur-med) var(--ease);
+}
+.switch.on { background: var(--accent); border-color: var(--accent); }
+.switch.on .knob { transform: translateX(20px); background: #ffffff; }
+/* #170 : source activée mais en panne — bordure d'erreur (la pastille HS est ailleurs). */
+.switch.down { border-color: var(--error); }
+.switch.down.on { background: var(--accent); }
+.switch.down .knob { background: var(--error); }
+.switch.down.on .knob { background: #ffffff; }

@@ -1,0 +1,32 @@
+/* enregistrement radio facon K7 (#101) */
+
+.rec-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #ff3b30; margin-right: 6px; animation: rec-blink 1.2s infinite; }
+
+.rec-active { color: #ff6b64; border-color: rgba(255, 59, 48, .5); }
+
+@keyframes rec-blink { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
+
+
+
+/* page artiste enrichie (#102) */
+
+.bio-row { display: flex; gap: 14px; align-items: flex-start; }
+
+.bio-img { width: 96px; height: 96px; object-fit: cover; border-radius: 10px; flex: 0 0 auto; }
+
+.gallery { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 6px; }
+
+.gallery img { height: 128px; width: auto; border-radius: 10px; flex: 0 0 auto; }
+
+.chip-btn { cursor: pointer; font: inherit; }
+
+.chip-btn:hover:not(.active) { color: var(--text); }
+
+.btn.active { border-color: var(--accent); color: var(--accent-ink); }
+.offline-banner { position: fixed; left: 50%; transform: translateX(-50%); bottom: 84px; z-index: 60; background: var(--surface-high); color: var(--text); border: 1px solid var(--accent); border-radius: 999px; padding: 6px 14px; font-size: 12px; }
+.stats-cols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+.stats-cols h3 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-dim); margin: 0 0 6px; }
+.stat-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; cursor: pointer; }
+.stat-row:hover { background: var(--hover); }
+.stat-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 760px) { .stats-cols { grid-template-columns: 1fr; } }

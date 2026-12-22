@@ -1,0 +1,12 @@
+/* ---------- Polish façon Volumio ---------- */
+
+.card { border-radius: var(--radius-lg); }
+
+.cover { border-radius: var(--radius-xxl); box-shadow: var(--shadow-cover); }
+@media (min-width: 1280px) { .card { border-radius: 24px; } }
+
+.controls .play { background: var(--accent); color: #000000; }
+
+.controls .play:hover { background: var(--accent-dark); color: #000000; }
+
+.grid { gap: 18px; }

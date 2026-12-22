@@ -1,13 +1,12 @@
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { readStyles } from "./styles/readStyles";
 
 // #438 — états vides façon Nova : .empty-state centré en colonne (icône 48px
 // dans un médaillon, titre, description atténuée, actions en rangée).
 // Les comportements (navigation, modale ouverte) sont couverts par
 // e2e/empty.spec.ts.
 
-const css = readFileSync(fileURLToPath(new URL("./styles.css", import.meta.url)), "utf-8");
+const css = readStyles();
 
 describe("états vides façon Nova #438", () => {
   it(".empty-state : colonne centrée, padding vertical généreux", () => {

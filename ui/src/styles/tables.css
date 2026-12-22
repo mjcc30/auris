@@ -1,0 +1,52 @@
+/* ---------- Tableaux de titres ---------- */
+
+.tracks { width: 100%; border-collapse: collapse; margin-top: 8px; }
+.tracks th {
+  text-align: left; color: var(--text-dim);
+  font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em;
+  padding: 8px 12px; border-bottom: 1px solid var(--border);
+}
+.tracks td { padding: 9px 12px; border-bottom: 1px solid var(--row-hover); font-size: 14px; }
+.tracks tbody tr { cursor: pointer; transition: background var(--dur-fast) var(--ease); }
+.tracks tbody tr:hover { background: var(--row-hover); }
+.tracks tr.playing td { color: var(--accent-ink); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.tracks tr.playing td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+.tracks tr.dragging { opacity: 0.45; }
+.src-card.dragging { opacity: 0.45; }
+.tracks .grip-col { width: 30px; }
+.tracks .grip-cell { width: 30px; padding-right: 0; }
+.grip { display: inline-flex; padding: 3px; border-radius: 6px; cursor: grab; color: var(--text-dim); }
+.grip:hover, .grip:focus-visible { color: var(--text); background: var(--hover); outline: none; }
+.grip:active { cursor: grabbing; }
+.tracks .q-actions { white-space: nowrap; text-align: right; }
+.tracks .q-actions .icon-btn { margin-left: 2px; }
+.tracks .num { color: var(--text-dim); width: 40px; font-variant-numeric: tabular-nums; }
+.num-time { font-variant-numeric: tabular-nums; color: var(--text-dim); white-space: nowrap; }
+
+.badge {
+  display: inline-block;
+  font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em;
+  background: var(--surface-high); color: var(--text-dim);
+  border-radius: 500px; padding: 3px 9px;
+  white-space: nowrap;
+}
+.pill {
+  font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em;
+  border-radius: 500px; padding: 4px 10px;
+  background: var(--surface-high); color: var(--text-dim);
+  white-space: nowrap;
+}
+.pill.ok { background: rgba(30, 215, 96, 0.15); color: var(--accent-ink); }
+.pill.warn { background: rgba(235, 160, 30, 0.18); color: #eba01e; }
+.pill.live { background: rgba(255, 90, 90, 0.16); color: #ff6b6b; }
+.pill.live::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #ff5252; margin-right: 6px; animation: live-pulse 1.4s ease-in-out infinite; }
+.pill.down { background: rgba(255, 90, 90, 0.16); color: #ff6b6b; }
+.pill.unknown { background: var(--surface-high); color: var(--text-dim); }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.spin { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.badge.ok { background: rgba(30, 215, 96, 0.16); color: var(--accent-ink); }
+.badge.live { background: rgba(255, 90, 90, 0.16); color: #ff6b6b; }
+.badge.ai { background: rgba(139, 92, 246, 0.18); color: #c4b5fd; }
+.badge.live::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #ff5252; margin-right: 6px; animation: live-pulse 1.4s ease-in-out infinite; }
+@keyframes live-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
