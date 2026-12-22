@@ -772,4 +772,51 @@ export const buildScenarios = ({ BASE, OUT, post, openHome }) => ({
     await snap(page, "desktop");
     await settings(page);
   },
+  // #900 — light theme with the default gold accent: before, the pale gold of the
+  // dark theme (chip, playing row, seek fill, tab, focus ring); after, the gold of
+  // theme-light.css. The dark captures must not change. One PNG per theme, width
+  // and view; issue-900.png is the light theme with a pale yellow custom accent.
+  900: async (page) => {
+    const appearance = (theme, accent) => fetch(`${BASE}/api/settings`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ appearance: { theme, accent, language: "fr", background: null } }),
+    });
+    const shot = async (name) => {
+      await page.waitForTimeout(500);
+      await page.screenshot({ path: join(OUT, `issue-900-${name}.png`) });
+    };
+    const openQueue = async () => {
+      await page.locator(".nav-item", { hasText: "File d'attente" }).click();
+      await page.locator("table.tracks tr.playing").first().waitFor();
+      await page.locator('footer.player input[type="range"][aria-label="Progression"]').fill("90");
+    };
+    for (const theme of ["light", "dark"]) {
+      await appearance(theme, "#D4AF37");
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await openHome(page);
+      await openQueue();
+      await shot(`${theme}-desktop-queue`);
+      await page.locator("footer.player .cover[role='button']").click();
+      await page.locator(".np-panel .np-cover").waitFor();
+      await shot(`${theme}-desktop-now-playing`);
+      await page.keyboard.press("Escape");
+      await page.locator(".nav-item", { hasText: "Recherche" }).first().click();
+      await page.locator(".search-hero input").fill("a");
+      await page.locator(".search-hero input").press("Enter");
+      await page.locator(".cat-chips .chip-btn.active").waitFor();
+      await page.keyboard.press("Tab"); // focus ring
+      await shot(`${theme}-desktop-search`);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await openHome(page);
+      await shot(`${theme}-mobile-home`);
+      await page.locator(".tab-item", { hasText: "File d'attente" }).click();
+      await page.locator("table.tracks tr.playing").first().waitFor();
+      await shot(`${theme}-mobile-queue`);
+    }
+    await appearance("light", "#fff3a0");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openHome(page);
+    await openQueue();
+  },
 });
