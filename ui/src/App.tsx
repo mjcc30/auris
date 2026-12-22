@@ -1,3 +1,4 @@
+import { applyAccent } from "./accent";
 import { isCoverBackground } from "./appearance";
 import { Icon } from "./Icon";
 import { api, dopCarrier, type AlarmsInfo, type AppearanceSettings, type AudioDevice, type AuthStatus, type DopStatus, type FavKind, type Favorites, type FlowStatus, type LibraryStats, type Packs, type PlayerState, type Playlist, type Settings, type Source, type SourceHealth, type SystemInfo, type Track, type UpdateInfo, type UpnpDevice } from "./api";
@@ -19,7 +20,6 @@ import { PlayerSync } from "./playerSync";
 import { clampedSeek, clampedVolume, isEditableTarget, playerShortcut } from "./shortcuts";
 import { autoMixUris, queueRemaining, shouldAutoMix } from "./queue";
 import { FLOW_TICK_MS, shouldRefreshFlow } from "./flow";
-import { onAccentFor, shade } from "./text";
 import { textScaleFactor } from "./textscale";
 import { themeSettingsVars } from "./themeCatalog";
 import { type NpTab, type View } from "./views/types";
@@ -75,18 +75,9 @@ function applyAppearance(a: AppearanceSettings) {
     }
     packLink.href = `/api/packs/theme/${encodeURIComponent(a.theme)}.css`;
   }
-  root.style.setProperty("--accent", effectiveAccent);
-  root.style.setProperty("--accent-dark", shade(effectiveAccent, -20));
-  // WCAG AA (#216) : ink des boutons = noir ou blanc selon l'accent (>= 4.5:1)
-  root.style.setProperty("--on-accent", onAccentFor(effectiveAccent));
-  // Contraste WCAG : en thème clair (pack « color-scheme: light » compris), la couleur
-  // d'accent sert aussi de texte (morceau en cours, badges…) — on la fonce pour passer 4.5:1.
-  const applyAccentInk = () => {
-    const light = theme === "light" || getComputedStyle(root).colorScheme.includes("light");
-    root.style.setProperty("--accent-ink", light ? shade(effectiveAccent, -110) : effectiveAccent);
-  };
-  if (packLink) packLink.onload = applyAccentInk; // re-jugé quand le pack est chargé
-  applyAccentInk();
+  const setAccent = () => applyAccent(root, effectiveAccent, theme === "light");
+  if (packLink) packLink.onload = setAccent; // the pack decides between light and dark (#900)
+  setAccent();
   const metaTc = document.querySelector('meta[name="theme-color"]');
   if (metaTc) metaTc.setAttribute("content", theme === "light" ? "#f5f5f5" : "#121212");
   if (a.background && !isCoverBackground(a.background)) {
