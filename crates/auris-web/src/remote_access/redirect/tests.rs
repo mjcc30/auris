@@ -70,6 +70,19 @@ async fn a_program_listening_on_the_port_is_seen_940() {
     assert!(!answers_locally(1).await);
 }
 
+#[test]
+fn only_a_missing_tailscale_ends_the_start_up_sync_940() {
+    assert!(nothing_to_wait_for(RemoteState::NotInstalled));
+    // connected, but `serve status` gave no answer: ask again too
+    for state in [
+        RemoteState::Stopped,
+        RemoteState::NotPublished,
+        RemoteState::Ready,
+    ] {
+        assert!(!nothing_to_wait_for(state), "{state:?}");
+    }
+}
+
 /// Commands `step` runs, with a managed socket.
 async fn commands_of(step: Step) -> Vec<String> {
     let seen = Mutex::new(Vec::new());
@@ -145,19 +158,20 @@ async fn unpublish_without_entry_or_without_cli_940() {
 }
 
 #[tokio::test]
-async fn the_start_up_sync_waits_for_tailscale_then_stops_940() {
+async fn the_start_up_sync_never_gives_up_on_tailscale_940() {
     let ms = Duration::from_millis;
-    for (succeeds_at, attempts) in [(1, 1), (3, 3), (99, 4)] {
+    // waits 1, 2, then 4 ms each time: the cap bounds the wait, not the tries
+    for (succeeds_at, waited) in [(1, 0), (3, 3), (12, 39)] {
         let n = AtomicU32::new(0);
         let start = std::time::Instant::now();
         let attempt = || {
             let done = n.fetch_add(1, Ordering::Relaxed) + 1 >= succeeds_at;
             async move { done }
         };
-        // waits 20, 40 and 80 ms at most
-        retry(attempt, ms(20), ms(80)).await;
-        assert_eq!(n.load(Ordering::Relaxed), attempts);
-        let waited = [0, 0, 60, 140][attempts as usize - 1];
+        retry(attempt, ms(1), ms(4)).await;
+        assert_eq!(n.load(Ordering::Relaxed), succeeds_at);
         assert!(start.elapsed() >= ms(waited), "{:?}", start.elapsed());
+        // without the cap, 12 attempts would wait 2047 ms
+        assert!(start.elapsed() < ms(1500), "{:?}", start.elapsed());
     }
 }

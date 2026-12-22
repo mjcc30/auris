@@ -111,7 +111,10 @@ tailscale serve --bg --http=80 http://127.0.0.1:3000/__tailscale-https
   do. It needs Tailscale 1.52 or later; with an older one HTTPS works as
   before, without the redirect.
 - The interface is never served over HTTP, the redirect only leads to the
-  published address, and port 80 is open to your tailnet only.
+  published address, and port 80 is open to your tailnet only. After a
+  start, `http://` answers 404 until Auris has read that address from
+  Tailscale; it keeps asking until Tailscale is connected, at least every 5
+  minutes.
 - Port 80 is left alone, with a line in the log, when another `tailscale serve`
   entry uses it or when another program of the machine listens on it (the web
   interface of a NAS for example): type `https://` in that case.

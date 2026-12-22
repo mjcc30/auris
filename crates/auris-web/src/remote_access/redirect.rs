@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use axum::{
     extract::{ConnectInfo, Request, State},
-    http::{HeaderMap, header},
+    http::{HeaderMap, StatusCode, header},
     middleware::Next,
     response::{IntoResponse, Redirect, Response},
 };
@@ -26,7 +26,8 @@ use super::{run_action, with_socket};
 use crate::AppState;
 
 /// First wait of the start-up sync when Tailscale is not connected yet, then
-/// doubled up to `LAST_RETRY` (about 8 minutes in total).
+/// doubled up to `LAST_RETRY`, then the same until it answers: a machine can
+/// join the tailnet long after Auris started.
 const FIRST_RETRY: Duration = Duration::from_secs(2);
 const LAST_RETRY: Duration = Duration::from_secs(256);
 
@@ -36,22 +37,24 @@ pub(crate) async fn https_redirect(
     req: Request,
     next: Next,
 ) -> Response {
-    if req.uri().path().starts_with(REDIRECT_PATH) {
-        let peer = req
-            .extensions()
-            .get::<ConnectInfo<SocketAddr>>()
-            .map(|c| c.0.ip());
-        let path = req.uri().path_and_query().map_or("", |p| p.as_str());
-        let to = s
-            .tailscale
-            .published_url()
-            .and_then(|url| location(&url, peer, req.headers(), path));
-        if let Some(to) = to {
-            // Temporary: a browser must not remember it once remote access is off.
-            return Redirect::temporary(&to).into_response();
-        }
+    if !req.uri().path().starts_with(REDIRECT_PATH) {
+        return next.run(req).await;
     }
-    next.run(req).await
+    let peer = req
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|c| c.0.ip());
+    let path = req.uri().path_and_query().map_or("", |p| p.as_str());
+    let to = s
+        .tailscale
+        .published_url()
+        .and_then(|url| location(&url, peer, req.headers(), path));
+    match to {
+        // Temporary: a browser must not remember it once remote access is off.
+        Some(to) => Redirect::temporary(&to).into_response(),
+        // Never the interface, e.g. while the published address is unknown.
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
 }
 
 /// `tailscale serve` connects from this machine, keeps the `Host` the browser
@@ -77,16 +80,16 @@ pub(crate) fn spawn_redirect_sync(s: AppState) {
     tokio::spawn(async move { retry(|| sync(&s), FIRST_RETRY, LAST_RETRY).await });
 }
 
-/// Runs `attempt` until it returns true, with a doubling wait up to `last`.
+/// Runs `attempt` until it returns true; the wait doubles up to `last`.
 async fn retry<F, Fut>(attempt: F, first: Duration, last: Duration)
 where
     F: Fn() -> Fut,
     Fut: Future<Output = bool>,
 {
     let mut wait = first;
-    while !attempt().await && wait <= last {
+    while !attempt().await {
         tokio::time::sleep(wait).await;
-        wait *= 2;
+        wait = (wait * 2).min(last);
     }
 }
 
@@ -95,7 +98,7 @@ where
 pub(super) async fn sync(s: &AppState) -> bool {
     let (access, serve) = read_state(s).await;
     let Some(serve) = serve else {
-        return access.state == RemoteState::NotInstalled;
+        return nothing_to_wait_for(access.state);
     };
     let port = auris_port(s);
     let step = next_step(
@@ -112,6 +115,12 @@ pub(super) async fn sync(s: &AppState) -> bool {
     )
     .await;
     true
+}
+
+/// A stopped Tailscale may be connected later, a missing one is installed from
+/// the settings, which publish and add the redirect themselves.
+fn nothing_to_wait_for(state: RemoteState) -> bool {
+    state == RemoteState::NotInstalled
 }
 
 /// A program of this machine listens on `port`. On port 80 (a NAS interface, a

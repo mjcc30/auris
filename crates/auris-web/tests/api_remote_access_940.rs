@@ -156,6 +156,11 @@ fn location(r: &Response) -> Option<&str> {
     r.headers().get("location").map(|v| v.to_str().unwrap())
 }
 
+/// The reserved path never falls back to the interface.
+fn assert_not_found(r: &Response, why: &str) {
+    assert_eq!((r.status().as_u16(), location(r)), (404, None), "{why}");
+}
+
 #[tokio::test]
 async fn publishing_adds_the_redirect_and_switching_off_removes_both() {
     if port_80_is_used_here() {
@@ -194,7 +199,7 @@ async fn publishing_adds_the_redirect_and_switching_off_removes_both() {
         ]
     );
     let r = s.through_tailscale("http", &format!("{REDIRECT}/")).await;
-    assert_eq!(location(&r), None, "switched off: no address to lead to");
+    assert_not_found(&r, "switched off: no address to lead to");
 }
 
 #[tokio::test]
@@ -205,14 +210,19 @@ async fn other_requests_are_answered_as_before() {
     let r = s.through_tailscale("https", "/api/state").await;
     assert_eq!(r.status(), 401);
     let r = s.through_tailscale("https", &format!("{REDIRECT}/")).await;
-    assert_eq!(location(&r), None);
+    assert_not_found(&r, "no loop");
     // LAN address, localhost and another reverse proxy
     let local = s.addr.to_string();
     for host in ["192.0.2.10:3000", "localhost:3000", &local, "music.example"] {
-        for path in ["/", "/api/auth/status", "/__tailscale-https/"] {
+        for path in ["/", "/api/auth/status"] {
             let r = s.send(Method::GET, path, &[("host", host)]).await;
             assert_eq!(location(&r), None, "{host} {path}");
             assert_eq!(r.status(), 200, "{host} {path}");
+        }
+        for path in ["", "/", "/assets/index.js", "/api/auth/status"] {
+            let path = format!("{REDIRECT}{path}");
+            let r = s.send(Method::GET, &path, &[("host", host)]).await;
+            assert_not_found(&r, &format!("{host} {path}"));
         }
         let r = s.send(Method::GET, "/api/state", &[("host", host)]).await;
         assert_eq!(r.status(), 401, "{host}");
@@ -246,7 +256,8 @@ async fn the_address_is_kept_while_tailscale_does_not_answer() {
     s.set_entry(80, &format!("{auris}{REDIRECT}"));
     let path = format!("{REDIRECT}/a");
     let want = format!("https://{HOST}/a");
-    assert_eq!(location(&s.through_tailscale("http", &path).await), None);
+    let r = s.through_tailscale("http", &path).await;
+    assert_not_found(&r, "address not known yet");
 
     let read = async || {
         let r = s.send(Method::GET, "/api/remote-access", &[]).await;
