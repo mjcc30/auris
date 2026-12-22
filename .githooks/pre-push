@@ -28,7 +28,9 @@ if [ -n "$RANGE" ]; then
   # LC_ALL=C and -a (#914): in a UTF-8 locale grep calls a line with a latin-1
   # byte binary and prints none of it. Not covered: a file git itself calls binary
   # (NUL byte in its first 8000, so UTF-16) has no text diff, so nothing to scan.
-  LOG=$(git log -p --no-color "$RANGE") || scan_failed "git log failed"
+  # --no-textconv (#921): a textconv filter replaces the lines to scan. git log
+  # never runs an external diff unless asked to.
+  LOG=$(git log -p --no-color --no-textconv "$RANGE") || scan_failed "git log failed"
   ADDED=$(printf '%s\n' "$LOG" | LC_ALL=C grep -aE "^\+")
   [ $? -le 1 ] || scan_failed "grep failed on the pushed history"
   MATCHES=$(printf '%s\n' "$ADDED" | LC_ALL=C grep -anE "$PATTERNS")

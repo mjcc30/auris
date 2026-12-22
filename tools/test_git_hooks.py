@@ -139,6 +139,16 @@ class HookCase(unittest.TestCase):
         self.assertNotEqual(out.returncode, 0, "the hook let it through")
         self.assertIn(message, out.stderr)
 
+    def add_script(self, name, output):
+        path = self.tmp / name
+        path.write_text(f"#!/bin/sh\necho {output}\n", encoding="utf-8", newline="\n")
+        path.chmod(0o755)
+        return path.as_posix()
+
+    def set_diff_driver(self, key, value):
+        self.commit_file(".gitattributes", "*.txt diff=custom\n")
+        self.git("config", f"diff.custom.{key}", value)
+
     def test_hook_writes_no_temp_file(self):
         # The only check of the /tmp cause that also works where /tmp is writable.
         text = (ROOT / ".githooks" / self.hook).read_text(encoding="utf-8")
@@ -173,6 +183,30 @@ class PreCommitTest(HookCase):
 
     def test_ordinary_code_accepted(self):
         self.assert_accepted(self.commit(ORDINARY_CODE))
+
+    # The user's git settings must not change the text that is scanned (#921).
+    def test_secret_refused_with_forced_colours(self):
+        for key in ("color.ui", "color.diff"):
+            with self.subTest(key):
+                self.git("config", key, "always")
+                self.assert_refused(self.commit(f"key {FAKE_SECRET}\n"), "secret potentiel")
+                self.git("config", "--unset", key)
+
+    def test_secret_refused_with_external_diff_config(self):
+        self.git("config", "diff.external", self.add_script("external", "replaced"))
+        self.assert_refused(self.commit(f"key {FAKE_SECRET}\n"), "secret potentiel")
+
+    def test_secret_refused_with_external_diff_variable(self):
+        self.env["GIT_EXTERNAL_DIFF"] = self.add_script("external", "replaced")
+        self.assert_refused(self.commit(f"key {FAKE_SECRET}\n"), "secret potentiel")
+
+    def test_secret_refused_with_diff_driver_command(self):
+        self.set_diff_driver("command", self.add_script("external", "replaced"))
+        self.assert_refused(self.commit(f"key {FAKE_SECRET}\n"), "secret potentiel")
+
+    def test_secret_refused_with_textconv(self):
+        self.set_diff_driver("textconv", self.add_script("textconv", "converted"))
+        self.assert_refused(self.commit(f"key {FAKE_SECRET}\n"), "secret potentiel")
 
     def test_commit_without_added_line_accepted(self):
         self.git("rm", "-q", "README")
@@ -240,6 +274,15 @@ class PrePushTest(HookCase):
             with self.subTest(name):
                 self.assert_refused(self.push(line + "\n"), "secret potentiel")
                 self.git("reset", "-q", "--hard", "main")
+
+    # The user's git settings must not change the text that is scanned (#921).
+    def test_secret_refused_with_forced_colours(self):
+        self.git("config", "color.ui", "always")
+        self.assert_refused(self.push(f"key {FAKE_SECRET}\n"), "secret potentiel")
+
+    def test_secret_refused_with_textconv(self):
+        self.set_diff_driver("textconv", self.add_script("textconv", "converted"))
+        self.assert_refused(self.push(f"key {FAKE_SECRET}\n"), "secret potentiel")
 
     def test_push_without_new_commit_accepted(self):
         self.assert_accepted(self.git("push", "origin", "topic", check=False))

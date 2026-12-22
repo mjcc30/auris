@@ -18,7 +18,9 @@ scan_failed() {
   echo "ERROR pre-commit: the secrets scan could not run ($1), commit refused." >&2
   exit 1
 }
-DIFF=$(git diff --cached --diff-filter=ACMR) || scan_failed "git diff failed"
+# The user's settings must not change the scanned text (#921): forced colours put
+# a code before the +, an external diff or a textconv filter replaces the lines.
+DIFF=$(git diff --cached --no-color --no-ext-diff --no-textconv --diff-filter=ACMR) || scan_failed "git diff failed"
 ADDED=$(printf '%s\n' "$DIFF" | LC_ALL=C grep -aE "^\+")
 [ $? -le 1 ] || scan_failed "grep failed on the staged diff"
 scan() { # $1: grep options, $2: pattern
