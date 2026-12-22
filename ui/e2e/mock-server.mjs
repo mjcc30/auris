@@ -229,6 +229,8 @@ function keepOptStr(next, prev) {
   return t === "" ? null : t;
 }
 
+const DEFAULT_APPEARANCE = Object.freeze({ theme: "dark", accent: "#D4AF37", language: "fr", background: null, theme_settings: {}, text_scale: "default" });
+
 const settings = {
   playback: {
     volume_curve: "logarithmic", max_volume: 100, volume_mode: "software",
@@ -238,7 +240,7 @@ const settings = {
     loudness: false, loudness_target_lufs: -14, skip_ai: false, on_unresolvable: "stop", karaoke: false, karaoke_intensity: 70,
     automix: false, automix_max_secs: 8,
   },
-  appearance: { theme: "dark", accent: "#D4AF37", language: "fr", background: null, theme_settings: {}, text_scale: "default" },
+  appearance: structuredClone(DEFAULT_APPEARANCE),
   system: { device_name: "Auris Mock", behind_tls_proxy: false },
   network: {},
   sources: { metadata_discovery: true, health_check: false, stream_order: ["qobuz", "tidal", "archive", "youtube"] },
@@ -987,7 +989,7 @@ async function handleApi(req, res, url) {
     return send(200, { ok: true, output: "" });
   }
   if (req.method === "GET" && path === "/api/__test/raw-settings") return send(200, settings);
-  if (req.method === "POST" && path === "/api/__test/reset") { settings.system.access_token = null; settings.system.behind_tls_proxy = false; settings.lastfm = {}; settings.listenbrainz = {}; settings.spotify = {}; state = initialState(); rec = { recording: false, url: null, started_at: null, elapsed_secs: 0, current_title: null, bytes_written: 0, files: [], output_dir: null, error: null }; recFiles = recFilesInit(); resetBrowseMock(); flow = { active: false, started_at: null, generated_at: null, count: 0, seed: null }; skips = {}; ytdlp = ytdlpInit(); tsInstalled = false; mockChannel = "stable"; mockUpdate = null; mockSources = []; lastSourceWrite = null; mockHealth = []; mockScan = scanIdle(); mockScanPolls = 0; mockOauth = new Set(); mockOauthExpired = new Set(); mockPins = { albums: [], playlists: [], radios: [] }; mockPlaylists = []; installedPlugins = []; installedThemes = []; mockShares = []; remoteState = REMOTE_DEFAULT; btState = BT_IDLE; castState = CAST_IDLE; mockTarget = null; mrState = { self_id: "mock-self", self_name: "Auris Mock", peers: [], groups: [], clocks: [] }; broadcast(); return send(200, state); }
+  if (req.method === "POST" && path === "/api/__test/reset") { settings.appearance = structuredClone(DEFAULT_APPEARANCE); settings.system.access_token = null; settings.system.behind_tls_proxy = false; settings.lastfm = {}; settings.listenbrainz = {}; settings.spotify = {}; state = initialState(); rec = { recording: false, url: null, started_at: null, elapsed_secs: 0, current_title: null, bytes_written: 0, files: [], output_dir: null, error: null }; recFiles = recFilesInit(); resetBrowseMock(); flow = { active: false, started_at: null, generated_at: null, count: 0, seed: null }; skips = {}; ytdlp = ytdlpInit(); tsInstalled = false; mockChannel = "stable"; mockUpdate = null; mockSources = []; lastSourceWrite = null; mockHealth = []; mockScan = scanIdle(); mockScanPolls = 0; mockOauth = new Set(); mockOauthExpired = new Set(); mockPins = { albums: [], playlists: [], radios: [] }; mockPlaylists = []; installedPlugins = []; installedThemes = []; mockShares = []; remoteState = REMOTE_DEFAULT; btState = BT_IDLE; castState = CAST_IDLE; mockTarget = null; mrState = { self_id: "mock-self", self_name: "Auris Mock", peers: [], groups: [], clocks: [] }; broadcast(); return send(200, state); }
   if (req.method === "POST" && path === "/api/__test/set-update") {
     // #309 : force le payload de GET /api/system/update (ex. erreur de check)
     mockUpdate = data.update ?? null;

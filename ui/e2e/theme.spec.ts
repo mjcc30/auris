@@ -17,8 +17,18 @@ test.describe("thème Classipod", () => {
     expect(theme.builtin).toBe(true);
   });
 
+  // #933: a theme left by a test must not reach the next spec
+  test("the mock reset restores the default appearance", async ({ page }) => {
+    await page.request.put("/api/settings", { data: { appearance: { theme: "classipod", accent: "#2f6fd0" } } });
+    await page.request.post("/api/__test/reset");
+    const settings = await (await page.request.get("/api/settings")).json();
+    expect(settings.appearance).toMatchObject({ theme: "dark", accent: "#D4AF37" });
+  });
+
   test("sélectionner le thème applique la feuille de pack et le Cover Flow sur l'accueil", async ({ page }) => {
     await test.step("Given le réglage apparence en thème sombre", async () => {
+      // without this wait the count below passes before the settings are applied
+      await page.waitForLoadState("networkidle");
       await expect(page.locator("link#auris-theme-pack")).toHaveCount(0);
     });
 

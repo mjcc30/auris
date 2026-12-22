@@ -791,10 +791,15 @@ export const buildScenarios = ({ BASE, OUT, post, openHome }) => ({
       await page.locator("table.tracks tr.playing").first().waitFor();
       await page.locator('footer.player input[type="range"][aria-label="Progression"]').fill("90");
     };
-    for (const theme of ["light", "dark"]) {
-      await appearance(theme, "#D4AF37");
-      await page.setViewportSize({ width: 1440, height: 900 });
+    // openHome resets the mock, appearance included: apply the theme after it.
+    const openThemed = async (theme, accent) => {
       await openHome(page);
+      await appearance(theme, accent);
+      await page.reload({ waitUntil: "networkidle" });
+    };
+    for (const theme of ["light", "dark"]) {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await openThemed(theme, "#D4AF37");
       await openQueue();
       await shot(`${theme}-desktop-queue`);
       await page.locator("footer.player .cover[role='button']").click();
@@ -808,15 +813,14 @@ export const buildScenarios = ({ BASE, OUT, post, openHome }) => ({
       await page.keyboard.press("Tab"); // focus ring
       await shot(`${theme}-desktop-search`);
       await page.setViewportSize({ width: 390, height: 844 });
-      await openHome(page);
+      await openThemed(theme, "#D4AF37");
       await shot(`${theme}-mobile-home`);
       await page.locator(".tab-item", { hasText: "File d'attente" }).click();
       await page.locator("table.tracks tr.playing").first().waitFor();
       await shot(`${theme}-mobile-queue`);
     }
-    await appearance("light", "#fff3a0");
     await page.setViewportSize({ width: 1440, height: 900 });
-    await openHome(page);
+    await openThemed("light", "#fff3a0");
     await openQueue();
   },
 });
