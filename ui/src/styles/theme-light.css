@@ -12,7 +12,7 @@
   --hover: rgba(0, 0, 0, 0.08);
   --accent: #7a5e14;
   --accent-dark: #63490e;
-  --accent-ink: var(--accent);
+  --accent-ink: var(--accent-dark); /* 4.5:1 also on the tinted playing row, hovered (#900) */
   --on-accent: #ffffff;
   --dsd: #e91429;
   --hires: #8a6d1f;
@@ -33,6 +33,10 @@
 [data-theme="light"] .topbar { background: rgba(245, 245, 245, 0.92); }
 [data-theme="light"] .switch { background: #c8c8c8; }
 [data-theme="light"] .switch.on { background: var(--accent); }
+/* #900 : data-scheme covers the light theme packs too (accent.ts). --accent is
+   only guaranteed 3:1 there: text, and icons on a hover ground, take the ink. */
+[data-scheme="light"] :is(.tab-item.active, .chip-btn.active, .chip-btn.active:hover, .sys-ic.active, .np-text a, .np-credits a) { color: var(--accent-ink); }
+[data-scheme="light"] :is(.controls .play, .controls .play:hover, .display-controls button.big, .np-cover.nocover) { color: var(--on-accent); }
 [data-theme="light"] .btn.ghost:hover { background: #e2e2e2; border-color: #c0c0c0; }
 [data-theme="light"] input[type="text"], [data-theme="light"] input[type="password"], [data-theme="light"] select {
   background: #ffffff; color: var(--text);

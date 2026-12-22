@@ -7,9 +7,6 @@ import { expect, test } from "@playwright/test";
 test.describe("états vides #438", () => {
   test.beforeEach(async ({ page }) => {
     await page.request.post("/api/__test/reset");
-    await page.request.put("/api/settings", {
-      data: { appearance: { theme: "dark", background: null, accent: "#D4AF37", language: "fr", theme_settings: {}, text_scale: "default" } },
-    });
     await page.goto("/");
   });
 
