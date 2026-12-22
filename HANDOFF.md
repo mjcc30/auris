@@ -4,6 +4,7 @@
 
 - **Done**: `auris_core::lyrics::parse_icy_title` splits `Artist - Title`; the player state exposes it as `stream_track`; `GET /api/lyrics/lookup?artist=&title=` (lrclib client moved to `auris-sources/src/lrclib.rs`, with the HTTP GET injected; `auris-web/src/track_info.rs` keeps the transport); the Now playing panel shows artist and title, "Search in Auris", and the Lyrics tab while a track is known. No line is highlighted on a live stream: the position counts from the connection.
 - **Bug found by the real measurement, not by the mock**: only `GET /api/state` added the ICY title; the WebSocket events left it out, so the UI lost it at the first event. One `engine/snapshot.rs` function now builds the state everywhere.
+- **Apostrophes**: `parse_stream_title` ended the title at the first quote (`Don't Stand So Close To Me` became `Don`); it now ends at `';`, since ICY does not escape quotes.
 - **lrclib** answers 400 to `duration=0`: unknown album and duration are left out. `http_get` sends a User-Agent; the rest of #847 (429 shown as "no lyrics") is still open.
 - **Known limit**: a station that announces `Station - Programme` (NPO Radio 1) is read as artist and title.
 - **auris-verify pitfall**: the skill's default port 8799 collides when two agents measure at once (one drove the other's instance), and a fresh instance binds MPD on 0.0.0.0:6600 whatever `--host` says: use your own port and set `mpd_port = 0` in the data dir's `config.toml`.
