@@ -18,9 +18,9 @@ use super::{
     auth::credentials_ok,
     playlists,
     reply::{fail, ok},
-    serialize::{album_json, artist_json, child},
-    stars::{self, Stars},
-    util::{get_usize, param, parse_range, urldecode},
+    serialize::Entities,
+    stars,
+    util::{ByteRange, get_usize, param, parse_range, urldecode},
 };
 use crate::{AppState, stream_track_bytes};
 
@@ -86,7 +86,7 @@ pub(super) async fn handle(
             ok(json!({ "genres": { "genre": genres } }))
         }
         "getArtists" => {
-            let stars = Stars::load(&lib);
+            let entities = Entities::load(&lib);
             let artists = lib.artists();
             let mut by_index: HashMap<String, Vec<Value>> = HashMap::new();
             for a in &artists {
@@ -110,7 +110,7 @@ pub(super) async fn handle(
                 by_index
                     .entry(key)
                     .or_default()
-                    .push(artist_json(a, None, &stars));
+                    .push(entities.artist(a, None));
             }
             let mut index: Vec<Value> = by_index
                 .into_iter()
@@ -124,42 +124,43 @@ pub(super) async fn handle(
                 return fail(10, "paramètre id requis");
             };
             let Some((a, albums)) = lib.artist(id) else {
-                return fail(30, "artiste introuvable");
+                return fail(70, "artiste introuvable");
             };
-            let stars = Stars::load(&lib);
-            let albums: Vec<Value> = albums.iter().map(|a| album_json(a, None, &stars)).collect();
-            ok(json!({ "artist": artist_json(&a, Some(albums), &stars) }))
+            let entities = Entities::load(&lib);
+            let albums: Vec<Value> = albums.iter().map(|a| entities.album(a, None)).collect();
+            ok(json!({ "artist": entities.artist(&a, Some(albums)) }))
         }
-        "getAlbumList" | "getAlbumList2" => album_list(&s, &params),
+        "getAlbumList" => album_list(&s, &params, "albumList"),
+        "getAlbumList2" => album_list(&s, &params, "albumList2"),
         "getAlbum" => {
             let Some(id) = param(&params, "id") else {
                 return fail(10, "paramètre id requis");
             };
             let Some((a, tracks)) = lib.album(id) else {
-                return fail(30, "album introuvable");
+                return fail(70, "album introuvable");
             };
-            let stars = Stars::load(&lib);
-            let mut songs: Vec<Value> = tracks.iter().map(|t| child(t, &stars)).collect();
+            let entities = Entities::load(&lib);
+            let mut songs: Vec<Value> = tracks.iter().map(|t| entities.song(t)).collect();
             songs.sort_by_key(|c| {
                 (
                     c["discNumber"].as_u64().unwrap_or(1),
                     c["track"].as_u64().unwrap_or(0),
                 )
             });
-            ok(json!({ "album": album_json(&a, Some(songs), &stars) }))
+            ok(json!({ "album": entities.album(&a, Some(songs)) }))
         }
         "getSong" => {
             let Some(id) = param(&params, "id") else {
                 return fail(10, "paramètre id requis");
             };
             let Some(t) = lib.track(id) else {
-                return fail(30, "piste introuvable");
+                return fail(70, "piste introuvable");
             };
-            let stars = Stars::load(&lib);
-            ok(json!({ "song": child(&t, &stars) }))
+            let entities = Entities::load(&lib);
+            ok(json!({ "song": entities.song(&t) }))
         }
         "search3" => {
-            let stars = Stars::load(&lib);
+            let entities = Entities::load(&lib);
             let q = param(&params, "query").unwrap_or("");
             let res = lib.search_grouped(q, None);
             let ac = get_usize(&params, "artistCount", 20);
@@ -167,14 +168,14 @@ pub(super) async fn handle(
             let sc = get_usize(&params, "songCount", 50);
             ok(json!({
                 "searchResult3": {
-                    "artist": res.artists.items.into_iter().take(ac).map(|a| artist_json(&a, None, &stars)).collect::<Vec<_>>(),
-                    "album": res.albums.items.into_iter().take(alc).map(|a| album_json(&a, None, &stars)).collect::<Vec<_>>(),
-                    "song": res.tracks.items.into_iter().take(sc).map(|t| child(&t, &stars)).collect::<Vec<_>>(),
+                    "artist": res.artists.items.into_iter().take(ac).map(|a| entities.artist(&a, None)).collect::<Vec<_>>(),
+                    "album": res.albums.items.into_iter().take(alc).map(|a| entities.album(&a, None)).collect::<Vec<_>>(),
+                    "song": res.tracks.items.into_iter().take(sc).map(|t| entities.song(&t)).collect::<Vec<_>>(),
                 }
             }))
         }
         "getSongsByGenre" => {
-            let stars = Stars::load(&lib);
+            let entities = Entities::load(&lib);
             let genre = param(&params, "genre").unwrap_or("");
             let offset = get_usize(&params, "offset", 0);
             let count = get_usize(&params, "count", 50);
@@ -183,7 +184,7 @@ pub(super) async fn handle(
                 .into_iter()
                 .skip(offset)
                 .take(count)
-                .map(|t| child(&t, &stars))
+                .map(|t| entities.song(&t))
                 .collect();
             ok(json!({ "songsByGenre": { "song": songs } }))
         }
@@ -198,15 +199,13 @@ pub(super) async fn handle(
             let Some(id) = param(&params, "id") else {
                 return fail(10, "paramètre id requis");
             };
+            if lib.track(id).is_none() {
+                return fail(70, "piste introuvable");
+            }
+            // effective scrobble: recorded in the playback history
             let submission = param(&params, "submission").unwrap_or("true") != "false";
-            if submission {
-                // effective scrobble: recorded in the playback history
-                if lib.track(id).is_none() {
-                    return fail(30, "piste introuvable");
-                }
-                if let Err(e) = lib.record_play(id) {
-                    return fail(0, &format!("scrobble: {e}"));
-                }
+            if submission && let Err(e) = lib.record_play(id) {
+                return fail(0, &format!("scrobble: {e}"));
             }
             // submission=false = "now playing": acknowledged, nothing to do
             ok(json!({}))
@@ -216,7 +215,7 @@ pub(super) async fn handle(
         "getStarred" => stars::starred(&lib, "starred"),
         "getStarred2" => stars::starred(&lib, "starred2"),
         "getRandomSongs" => {
-            let stars = Stars::load(&lib);
+            let entities = Entities::load(&lib);
             let size = get_usize(&params, "size", 50);
             let genre = param(&params, "genre");
             let mut tracks = lib.tracks_filtered(genre, None);
@@ -232,7 +231,7 @@ pub(super) async fn handle(
             let songs: Vec<Value> = tracks
                 .into_iter()
                 .take(size)
-                .map(|t| child(&t, &stars))
+                .map(|t| entities.song(&t))
                 .collect();
             ok(json!({ "randomSongs": { "song": songs } }))
         }
@@ -252,7 +251,7 @@ pub(super) async fn handle(
                     .into_response(),
                 None => (
                     StatusCode::NOT_FOUND,
-                    Json(json!({ "subsonic-response": { "status": "failed", "version": SUBSONIC_VERSION, "error": { "code": 30, "message": "pas de pochette" } } })),
+                    Json(json!({ "subsonic-response": { "status": "failed", "version": SUBSONIC_VERSION, "error": { "code": 70, "message": "pas de pochette" } } })),
                 )
                     .into_response(),
             }
@@ -262,41 +261,38 @@ pub(super) async fn handle(
                 return fail(10, "paramètre id requis");
             };
             let Some(t) = lib.track(id) else {
-                return fail(30, "piste introuvable");
+                return fail(70, "piste introuvable");
             };
             return match stream_track_bytes(&s, &t).await {
                 Ok(bytes) => {
                     let ct = crate::audio_content_type(&t.uri);
                     let len = bytes.len() as u64;
-                    if let Some(range) = headers.get(header::RANGE).and_then(|v| v.to_str().ok())
-                        && let Some((start, end)) = parse_range(range, len)
-                    {
-                        let end = end.min(len.saturating_sub(1));
-                        let start = start.min(end);
-                        let slice = bytes[start as usize..=(end as usize)].to_vec();
-                        return (
+                    let range = headers
+                        .get(header::RANGE)
+                        .and_then(|v| v.to_str().ok())
+                        .map_or(ByteRange::Whole, |r| parse_range(r, len));
+                    let (status, body, content_range) = match range {
+                        ByteRange::Whole => (StatusCode::OK, bytes, None),
+                        ByteRange::Part(first, last) => (
                             StatusCode::PARTIAL_CONTENT,
-                            [
-                                (header::CONTENT_TYPE, ct),
-                                (header::CONTENT_LENGTH, slice.len().to_string().as_str()),
-                                (
-                                    header::CONTENT_RANGE,
-                                    format!("bytes {start}-{end}/{len}").as_str(),
-                                ),
-                                (header::ACCEPT_RANGES, "bytes"),
-                            ],
-                            slice,
-                        )
-                            .into_response();
-                    }
+                            bytes[first as usize..=last as usize].to_vec(),
+                            Some(format!("bytes {first}-{last}/{len}")),
+                        ),
+                        ByteRange::Unsatisfiable => (
+                            StatusCode::RANGE_NOT_SATISFIABLE,
+                            Vec::new(),
+                            Some(format!("bytes */{len}")),
+                        ),
+                    };
                     (
-                        StatusCode::OK,
+                        status,
                         [
                             (header::CONTENT_TYPE, ct),
-                            (header::CONTENT_LENGTH, len.to_string().as_str()),
+                            (header::CONTENT_LENGTH, body.len().to_string().as_str()),
                             (header::ACCEPT_RANGES, "bytes"),
                         ],
-                        bytes,
+                        content_range.map(|v| [(header::CONTENT_RANGE, v)]),
+                        body,
                     )
                         .into_response()
                 }

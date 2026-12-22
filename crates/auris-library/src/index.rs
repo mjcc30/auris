@@ -141,6 +141,12 @@ pub(crate) async fn probe_and_store(
         .transpose()?;
     let is_new = existing.is_none();
     if let Some(id) = existing {
+        // a rescan keeps the date the track entered the library (#926)
+        if let Some(v) = tracks.get(id.as_bytes()).map_err(se)?
+            && let Ok(old) = dec::<Track>(&v)
+        {
+            t.added_at = old.added_at;
+        }
         t.id = id;
     }
 
