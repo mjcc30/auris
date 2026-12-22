@@ -103,7 +103,7 @@ impl Instance {
         Self::resolve(args, Vec::new())
     }
 
-    fn resolve(args: &InstanceArgs, units: Vec<Unit>) -> Self {
+    pub(super) fn resolve(args: &InstanceArgs, units: Vec<Unit>) -> Self {
         let unit = select(units, args);
         // a stopped service may stand next to a server started by hand
         let active = unit.as_ref().filter(|u| u.active);
@@ -139,6 +139,13 @@ impl Instance {
             unit,
             dir,
         }
+    }
+
+    /// The unit whose journal holds the log: a server started by hand next to
+    /// a stopped service writes to its file.
+    pub(super) fn journal(&self) -> Option<&Unit> {
+        let unit = self.unit.as_ref()?;
+        (unit.active || self.running().is_none()).then_some(unit)
     }
 
     pub(super) fn log_file(&self) -> PathBuf {

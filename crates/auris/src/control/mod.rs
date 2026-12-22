@@ -205,10 +205,7 @@ fn describe(report: &ReloadReport) -> String {
 }
 
 fn show_logs(instance: &Instance, lines: usize, follow: bool) -> Result<i32> {
-    // a server started by hand next to a stopped service writes to its file
-    if let Some(unit) = &instance.unit
-        && (unit.active || instance.running().is_none())
-    {
+    if let Some(unit) = instance.journal() {
         return process::run(&unit.journalctl(lines, follow));
     }
     let path = instance.log_file();
@@ -230,6 +227,30 @@ fn uptime(secs: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_service_that_keeps_crashing_does_not_run_896() {
+        let code = |state: &str| {
+            // nobody listens there any more
+            let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = Some(free.local_addr().unwrap().port());
+            drop(free);
+            let args = InstanceArgs {
+                port,
+                ..Default::default()
+            };
+            let unit = systemd::Unit {
+                scope: systemd::Scope::User,
+                active: true,
+                state: state.into(),
+                port,
+                data_dir: Some(std::env::temp_dir().join("auris-no-such-dir-896")),
+            };
+            status(&Instance::resolve(&args, vec![unit]))
+        };
+        assert_eq!(code("active"), 0);
+        assert_eq!(code("activating"), NOT_RUNNING);
+    }
 
     #[test]
     fn uptime_is_readable_896() {

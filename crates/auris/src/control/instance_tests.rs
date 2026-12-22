@@ -161,6 +161,7 @@ fn listening_everywhere_is_reached_on_loopback_896() {
     assert_eq!(ip("0.0.0.0"), "127.0.0.1");
     assert_eq!(ip("::"), "::1");
     assert_eq!(ip("192.0.2.7"), "192.0.2.7");
+    assert_eq!(ip("2001:db8::1"), "2001:db8::1");
 }
 
 #[test]
@@ -176,15 +177,17 @@ fn the_started_unit_wins_then_the_system_one_896() {
 
 #[test]
 fn a_service_on_another_port_or_data_dir_is_never_touched_896() {
-    let (own, other) = (Dir::new("own", ""), Dir::new("other", "port = 3000\n"));
+    // one `Dir` only: two in a thread would lock TEST_ENV twice, a deadlock
+    let other = Dir::new("other", "port = 3000\n");
+    let own = other.0.join("own");
     let service = Unit {
-        data_dir: Some(own.0.clone()),
+        data_dir: Some(own.clone()),
         ..unit(Scope::System, true, 3000)
     };
-    let selected = |port, data_dir: Option<&Dir>| {
+    let selected = |port, data_dir: Option<&PathBuf>| {
         let args = InstanceArgs {
             port,
-            data_dir: data_dir.map(|d| d.0.clone()),
+            data_dir: data_dir.cloned(),
             token: None,
         };
         select(vec![service.clone()], &args).is_some()
@@ -196,8 +199,8 @@ fn a_service_on_another_port_or_data_dir_is_never_touched_896() {
     assert!(selected(Some(3000), Some(&own)));
     assert!(!selected(Some(8799), Some(&own)));
     // same port, another directory
-    assert!(!selected(None, Some(&other)));
-    assert!(!selected(Some(3000), Some(&other)));
+    assert!(!selected(None, Some(&other.0)));
+    assert!(!selected(Some(3000), Some(&other.0)));
 
     let found = Instance::resolve(&other.args(), vec![service.clone()]);
     assert_eq!((found.unit, found.addrs), (None, vec![]));
@@ -290,8 +293,27 @@ fn a_server_that_wants_another_token_still_runs_896() {
     let running = at(auris, Some("good")).running().unwrap();
     assert_eq!(running.info.unwrap().version, "1");
 
-    let other = server(|_| "401 Unauthorized\r\n\r\n{}".into());
-    assert!(at(other, None).running().is_none());
+    for body in ["{}", "{\"required\":true}", "{\"authenticated\":true}"] {
+        let other = server(move |_| format!("401 Unauthorized\r\n\r\n{body}"));
+        assert!(at(other, None).running().is_none(), "{body}");
+    }
+}
+
+#[test]
+fn the_journal_is_the_one_of_the_server_that_ran_last_896() {
+    let running = server(|_| "200 OK\r\n\r\n{\"name\":\"Auris\"}".into());
+    let stopped = server(|_| "404 Not Found\r\n\r\n".into());
+    let journal = |addr, active| {
+        let mut instance = at(addr, None);
+        instance.unit = Some(unit(Scope::System, active, 3000));
+        instance.journal().is_some()
+    };
+    assert!(journal(running, true));
+    assert!(journal(stopped, true));
+    assert!(journal(stopped, false));
+    // started by hand next to the stopped service
+    assert!(!journal(running, false));
+    assert!(at(stopped, None).journal().is_none());
 }
 
 #[test]

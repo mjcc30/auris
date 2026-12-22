@@ -5,7 +5,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use auris_core::{ReloadReport, StopReply};
+use auris_core::{ReloadReport, Source, SourceHealth, StopReply};
 use auris_library::Library;
 use auris_player::PlayerEngine;
 use auris_sources::SourcesManager;
@@ -30,7 +30,7 @@ struct Fixture {
     reloads: Arc<AtomicUsize>,
 }
 
-async fn spawn(token: Option<&str>, peer: Peer, reload_error: Option<&'static str>) -> Fixture {
+fn app_state() -> AppState {
     static SEQ: AtomicUsize = AtomicUsize::new(0);
     let n = SEQ.fetch_add(1, Ordering::Relaxed);
     let root = std::env::temp_dir().join(format!("auris-ctl-{}-{n}", std::process::id()));
@@ -38,7 +38,11 @@ async fn spawn(token: Option<&str>, peer: Peer, reload_error: Option<&'static st
     let library = Arc::new(Library::open(&root.join("db"), sources.clone()).unwrap());
     let engine = PlayerEngine::start(sources.clone(), None, 80, false);
     let updater = Arc::new(Updater::new(UpdaterConfig::default()));
-    let mut state = AppState::new(engine, library, sources, updater, root);
+    AppState::new(engine, library, sources, updater, root)
+}
+
+async fn spawn(token: Option<&str>, peer: Peer, reload_error: Option<&'static str>) -> Fixture {
+    let mut state = app_state();
     state.settings.write().unwrap().system.access_token = token.map(str::to_string);
 
     let (stops, reloads) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
@@ -204,4 +208,45 @@ async fn a_get_never_controls_the_server_896() {
         assert_eq!(resp.status(), 405, "{route}");
     }
     assert_eq!(f.calls(), 0);
+}
+
+#[test]
+fn a_changed_source_loses_its_health_probe_896() {
+    let state = app_state();
+    let source = |id: &str, name: &str| Source {
+        id: id.into(),
+        ..Source::new_local(name, &std::env::temp_dir().to_string_lossy())
+    };
+    let (kept, old) = (source("kept", "kept"), source("changed", "old"));
+    state.apply_sources(vec![kept.clone(), old]).unwrap();
+    for id in ["kept", "changed"] {
+        state.health.record(SourceHealth {
+            source_id: id.into(),
+            ok: true,
+            latency_ms: None,
+            bytes_read: None,
+            detail: String::new(),
+            checked_at: 0,
+        });
+    }
+    let new = vec![kept, source("changed", "new")];
+    state.apply_sources(new.clone()).unwrap();
+    assert_eq!(state.sources.list(), new);
+    assert!(state.health.get("kept").is_some());
+    assert!(state.health.get("changed").is_none());
+}
+
+#[tokio::test]
+async fn a_server_without_control_says_so_896() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let app = router(app_state()).into_make_service_with_connect_info::<SocketAddr>();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    for route in ROUTES {
+        let url = format!("{base}{route}");
+        let resp = reqwest::Client::new().post(url).send().await.unwrap();
+        assert_eq!(resp.status(), 503, "{route}");
+        let body: serde_json::Value = resp.json().await.unwrap();
+        assert_eq!(body["error"], "server control is not available");
+    }
 }
