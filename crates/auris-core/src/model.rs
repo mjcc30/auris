@@ -56,7 +56,7 @@ pub struct DecadeFacet {
 }
 
 /// Kinds of music sources.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum SourceKind {
     /// Local directory (mounted folder, NTFS drive...).
@@ -256,7 +256,7 @@ impl SourceKind {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Source {
     pub id: String,
     pub name: String,
