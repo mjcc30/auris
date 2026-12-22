@@ -276,7 +276,7 @@ before the change; `comment` and `public` are ignored); `deletePlaylist` (`id`).
 listed by `getStarred` / `getStarred2` and carry `starred`, always `1970-01-01T00:00:00Z` because
 Auris does not store the date. For the favorite and playlist writes: 10 = missing parameter, 70 =
 unknown id (nothing is written), 50 = content of a smart playlist; `scrobble` answers 30 for an
-unknown id (not checked with `submission=false`).
+unknown id (with `submission=false`, the id is not looked up).
 
 ```bash
 curl 'localhost:3000/rest/ping.view?f=json&u=me&p=secret'
