@@ -22,7 +22,7 @@ use crate::reload::{Reloader, server_control};
 /// a blocking serve loop cannot be unit-tested.
 pub async fn run_serve(args: ServeArgs) -> Result<()> {
     // `file` is what may be written back; `config` is what runs (#598)
-    let file = AppConfig::load(args.data_dir.clone()).inspect_err(|e| tracing::error!("{e}"))?;
+    let file = AppConfig::load(args.data_dir.clone())?;
     let mut config = file.clone();
     config.apply_env();
 
@@ -35,6 +35,7 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
     let url = local_url(&config.host, config.port);
     if already_running(config.port) {
         println!("Auris est déjà en cours d'exécution : {url}");
+        tracing::warn!("another Auris server already answers on {url}: not started");
         if !args.no_open {
             open_browser(&url);
         }
@@ -43,6 +44,8 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
 
     let reloader = Arc::new(Reloader::new(args.clone(), config.clone()));
 
+    // before AURIS_DATA_DIR is set below
+    let start_dir = crate::config::start_dir(args.data_dir.clone());
     let data_dir = config.resolve_data_dir();
     std::fs::create_dir_all(&data_dir).context("création du data-dir")?;
     // Export the resolved data-dir (--data-dir or default) for the sub-crates that
@@ -431,7 +434,7 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
         tailscale.stop().await;
     };
     // where `auris stop|reload|…` finds this server (#896)
-    let _listening = crate::control::Listening::record(&data_dir, addr);
+    let _listening = crate::control::Listening::record(&start_dir, addr);
     tokio::select! {
         r = serve(state, addr) => r.context("serveur web"),
         _ = shutdown => { tracing::info!("au revoir"); Ok(()) }

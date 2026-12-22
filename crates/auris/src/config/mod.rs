@@ -125,6 +125,14 @@ impl AppConfig {
             .context("adresse d'écoute invalide (host:port)")
     }
 
+    /// What a file that parses may still get wrong (#896).
+    pub(crate) fn validate(&self) -> anyhow::Result<()> {
+        self.settings
+            .validate()
+            .map_err(|e| anyhow::anyhow!("config.toml invalide : {e}"))?;
+        self.listen_addr().map(|_| ())
+    }
+
     /// Reads `<data_dir>/config.toml` without writing anything, `None` if
     /// there is no such file.
     pub(crate) fn read(data_dir_override: Option<PathBuf>) -> anyhow::Result<Option<Self>> {

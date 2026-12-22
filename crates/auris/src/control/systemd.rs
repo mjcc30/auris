@@ -3,6 +3,8 @@
 use std::path::PathBuf;
 use std::process::Command;
 
+use crate::config::default_data_dir;
+
 const SERVICE: &str = "auris.service";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -104,6 +106,11 @@ impl Unit {
             Scope::User => "user",
         };
         format!("systemd {scope} unit {SERVICE}")
+    }
+
+    /// Directory of its config.toml.
+    pub(super) fn dir(&self) -> PathBuf {
+        self.data_dir.clone().unwrap_or_else(default_data_dir)
     }
 
     pub(super) fn systemctl(&self, verb: &str) -> Vec<String> {

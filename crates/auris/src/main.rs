@@ -101,7 +101,7 @@ async fn main() -> anyhow::Result<()> {
     init_logging(&cli);
 
     match cli.command {
-        Some(Command::Serve(args)) => app::run_serve(args).await,
+        Some(Command::Serve(args)) => serve(args).await,
         Some(Command::Control(command)) => std::process::exit(control::run(command)?),
         // Outside an async context: run_update uses reqwest::blocking (internal
         // runtime) — spawn_blocking avoids the panic "Cannot drop a runtime in a
@@ -133,8 +133,15 @@ async fn main() -> anyhow::Result<()> {
             );
             Ok(())
         }
-        None => app::run_serve(ServeArgs::default()).await,
+        None => serve(ServeArgs::default()).await,
     }
+}
+
+/// A detached server has no terminal: the log file must say why it stopped.
+async fn serve(args: ServeArgs) -> anyhow::Result<()> {
+    app::run_serve(args)
+        .await
+        .inspect_err(|e| tracing::error!("{e:#}"))
 }
 
 #[cfg(test)]

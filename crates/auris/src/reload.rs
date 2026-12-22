@@ -77,10 +77,7 @@ impl Reloader {
             new.data_dir = data_dir;
         }
         self.args.apply_to(&mut new);
-        new.settings
-            .validate()
-            .map_err(|e| format!("config.toml invalide : {e}"))?;
-        new.listen_addr().map_err(|e| format!("{e:#}"))?;
+        new.validate().map_err(|e| format!("{e:#}"))?;
 
         let mut running = self.running.lock_or_recover();
         let sources = state.sources.list();

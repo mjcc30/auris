@@ -126,7 +126,7 @@ fn stop(instance: &Instance) -> Result<i32> {
             stop_over_http(instance, r.addr)?;
             println!("auris stopped");
         }
-        None => println!("auris is not running"),
+        None => println!("{}", instance.not_running()),
     }
     Ok(0)
 }
@@ -138,6 +138,9 @@ fn restart(instance: &Instance, args: &InstanceArgs) -> Result<i32> {
     let Some(r) = instance.running() else {
         return start(instance, args);
     };
+    instance
+        .check_config(r.addr)
+        .context("not restarted, the server still runs")?;
     let stopped = stop_over_http(instance, r.addr)?;
     println!("auris stopped");
     launch(&stopped.args, &same_server(&stopped.args, args))
@@ -173,7 +176,7 @@ fn stop_over_http(instance: &Instance, addr: SocketAddr) -> Result<StopReply> {
 
 fn reload(instance: &Instance) -> Result<i32> {
     let Some(r) = instance.running() else {
-        eprintln!("auris is not running");
+        eprintln!("{}", instance.not_running());
         return Ok(NOT_RUNNING);
     };
     let body = instance
@@ -208,8 +211,8 @@ fn show_logs(instance: &Instance, lines: usize, follow: bool) -> Result<i32> {
     {
         return process::run(&unit.journalctl(lines, follow));
     }
-    let path = &instance.log_file;
-    logs::print(path, lines, follow, &mut std::io::stdout().lock())
+    let path = instance.log_file();
+    logs::print(&path, lines, follow, &mut std::io::stdout().lock())
         .with_context(|| format!("cannot read {}", path.display()))?;
     Ok(0)
 }

@@ -8,38 +8,50 @@ use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 
 use super::http::{self, Reply};
+use super::process;
 use super::systemd::{self, Unit};
 use crate::cli::InstanceArgs;
 use crate::config::{AppConfig, start_dir};
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Address of the running server, in its data directory: without it, a port
-/// just edited in config.toml would hide the server that has to reload it.
+/// Address and pid of the running server, next to its config.toml: without it,
+/// a port just edited there would hide the server that has to reload it.
 const ADDRESS_FILE: &str = "server.addr";
 
 /// Records the address of this server for as long as it runs.
-pub(crate) struct Listening(PathBuf);
+pub(crate) struct Listening {
+    path: PathBuf,
+    text: String,
+}
 
 impl Listening {
-    pub(crate) fn record(data_dir: &Path, addr: SocketAddr) -> Self {
-        let path = data_dir.join(ADDRESS_FILE);
+    pub(crate) fn record(dir: &Path, addr: SocketAddr) -> Self {
+        let path = dir.join(ADDRESS_FILE);
         let addr = SocketAddr::new(reachable(addr.ip()), addr.port());
-        if let Err(e) = std::fs::write(&path, addr.to_string()) {
+        let text = format!("{addr} {}", std::process::id());
+        if let Err(e) = std::fs::write(&path, &text) {
             tracing::warn!("{}: {e}", path.display());
         }
-        Listening(path)
+        Listening { path, text }
     }
 
-    fn read(data_dir: &Path) -> Option<SocketAddr> {
-        let text = std::fs::read_to_string(data_dir.join(ADDRESS_FILE)).ok()?;
-        text.trim().parse().ok()
+    /// `None` when the server that wrote it was killed: another one may have
+    /// taken its port since.
+    fn read(dir: &Path) -> Option<SocketAddr> {
+        let text = std::fs::read_to_string(dir.join(ADDRESS_FILE)).ok()?;
+        let (addr, pid) = text.trim().split_once(' ')?;
+        let addr = addr.parse().ok()?;
+        process::is_alive(pid.parse().ok()?).then_some(addr)
     }
 }
 
 impl Drop for Listening {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
+        // the next server may already have written its own
+        if std::fs::read_to_string(&self.path).is_ok_and(|t| t == self.text) {
+            let _ = std::fs::remove_file(&self.path);
+        }
     }
 }
 
@@ -77,7 +89,8 @@ pub(super) struct Instance {
     token: Option<String>,
     /// The service this server is, or would be started as.
     pub(super) unit: Option<Unit>,
-    pub(super) log_file: PathBuf,
+    /// Directory of its config.toml and logs.
+    dir: PathBuf,
 }
 
 impl Instance {
@@ -91,28 +104,30 @@ impl Instance {
     }
 
     fn resolve(args: &InstanceArgs, units: Vec<Unit>) -> Self {
-        let mut config = read_config(args.data_dir.clone());
-        config.apply_env();
-        let wanted = args
-            .port
-            .or_else(|| args.data_dir.is_some().then_some(config.port));
-        let unit = select(units, wanted);
-        let mut port = args.port;
+        let unit = select(units, args);
         // a stopped service may stand next to a server started by hand
-        if let Some(u) = unit.as_ref().filter(|u| u.active) {
-            config = read_config(u.data_dir.clone());
-            port = port.or(u.port);
+        let active = unit.as_ref().filter(|u| u.active);
+        let dir = active.map_or_else(|| start_dir(args.data_dir.clone()), Unit::dir);
+        let mut config = read_config(&dir);
+        if active.is_none() {
+            config.apply_env();
         }
-        let host = config.host.trim_matches(['[', ']']).parse();
-        let configured = SocketAddr::new(
-            reachable(host.unwrap_or(Ipv4Addr::UNSPECIFIED.into())),
-            port.unwrap_or(config.port),
-        );
-        let recorded = Listening::read(&config.resolve_data_dir())
-            .filter(|a| args.port.is_none_or(|p| p == a.port()));
-        let mut addrs: Vec<SocketAddr> = recorded.into_iter().collect();
-        if !addrs.contains(&configured) {
-            addrs.push(configured);
+        let mut addrs: Vec<SocketAddr> = Listening::read(&dir)
+            .filter(|a| args.port.is_none_or(|p| p == a.port()))
+            .into_iter()
+            .collect();
+        // --data-dir alone names one server: what answers on the configured
+        // port may be the one of another directory
+        if args.data_dir.is_none() || args.port.is_some() {
+            let host = config.host.trim_matches(['[', ']']).parse();
+            let port = args.port.or(active.and_then(|u| u.port));
+            let configured = SocketAddr::new(
+                reachable(host.unwrap_or(Ipv4Addr::UNSPECIFIED.into())),
+                port.unwrap_or(config.port),
+            );
+            if !addrs.contains(&configured) {
+                addrs.push(configured);
+            }
         }
         Instance {
             addrs,
@@ -122,7 +137,33 @@ impl Instance {
                 .or(config.settings.system.access_token)
                 .filter(|t| !t.trim().is_empty()),
             unit,
-            log_file: start_dir(args.data_dir.clone()).join("logs/auris.log"),
+            dir,
+        }
+    }
+
+    pub(super) fn log_file(&self) -> PathBuf {
+        self.dir.join("logs/auris.log")
+    }
+
+    /// What to tell when [`Self::running`] finds nothing.
+    pub(super) fn not_running(&self) -> String {
+        if self.addrs.is_empty() {
+            let dir = self.dir.display();
+            return format!("auris is not running: no server recorded in {dir}");
+        }
+        "auris is not running".into()
+    }
+
+    /// Fails when the server at `addr` could not start again on its
+    /// config.toml. One that runs on another directory is not checked: only
+    /// itself knows where its file is.
+    pub(super) fn check_config(&self, addr: SocketAddr) -> Result<()> {
+        if Listening::read(&self.dir) != Some(addr) {
+            return Ok(());
+        }
+        match AppConfig::read(Some(self.dir.clone()))? {
+            Some(config) => config.validate(),
+            None => Ok(()), // written again with the defaults
         }
     }
 
@@ -161,17 +202,23 @@ impl Instance {
     ) -> Result<serde_json::Value> {
         let reply = http::request(addr, "POST", path, self.token.as_deref(), timeout)
             .with_context(|| format!("no reply from http://{addr}{path}"))?;
-        accepted(reply)
+        accepted(reply, addr)
     }
 }
 
-fn accepted(reply: Reply) -> Result<serde_json::Value> {
+fn accepted(reply: Reply, addr: SocketAddr) -> Result<serde_json::Value> {
     let error = reply.body["error"].as_str().unwrap_or("no details");
     match reply.status {
         200 => Ok(reply.body),
         401 => bail!(
             "the server refused the access token: pass the one it runs with (--token or \
              AURIS_TOKEN), the previous one if it was just changed in config.toml"
+        ),
+        403 if !addr.ip().is_loopback() => bail!(
+            "the server listens on {} only, and takes this command on a loopback address: \
+             it has to listen on 127.0.0.1 or 0.0.0.0 (`host` in config.toml, --host or \
+             AURIS_HOST)",
+            addr.ip()
         ),
         404 | 405 => bail!("this server is too old for this command: restart it once by hand"),
         status => bail!("{error} (HTTP {status})"),
@@ -180,33 +227,38 @@ fn accepted(reply: Reply) -> Result<serde_json::Value> {
 
 /// config.toml, or the defaults when it cannot be read: the server may still
 /// be found, and says itself what is wrong with its file.
-fn read_config(data_dir: Option<PathBuf>) -> AppConfig {
-    let config = AppConfig::read(data_dir.clone()).unwrap_or_else(|e| {
+fn read_config(dir: &Path) -> AppConfig {
+    let config = AppConfig::read(Some(dir.to_path_buf())).unwrap_or_else(|e| {
         tracing::debug!("{e:#}");
         None
     });
-    config.unwrap_or_else(|| AppConfig {
-        location: data_dir,
-        ..Default::default()
-    })
+    config.unwrap_or_default()
 }
 
-/// The unit that serves port `wanted` (any when not asked for): a started one
-/// first, then the system one. A command aimed at another port must never act
-/// on the service.
-fn select(units: Vec<Unit>, wanted: Option<u16>) -> Option<Unit> {
+/// The unit `args` names (any when they name none): a started one first, then
+/// the system one. A command aimed at another port or data directory must
+/// never act on the service.
+fn select(units: Vec<Unit>, args: &InstanceArgs) -> Option<Unit> {
     let mut units: Vec<Unit> = units
         .into_iter()
         .filter(|u| {
-            let port = || {
-                u.port
-                    .unwrap_or_else(|| read_config(u.data_dir.clone()).port)
-            };
-            wanted.is_none_or(|w| w == port())
+            let port = || u.port.unwrap_or_else(|| read_config(&u.dir()).port);
+            args.data_dir.as_ref().is_none_or(|d| same_dir(d, &u.dir()))
+                && args.port.is_none_or(|p| p == port())
         })
         .collect();
     units.sort_by_key(|u| !u.active); // stable: keeps system before user
     units.into_iter().next()
+}
+
+/// `true` for two ways to write the same directory, which may not exist.
+fn same_dir(a: &Path, b: &Path) -> bool {
+    let full = |p: &Path| {
+        std::fs::canonicalize(p)
+            .or_else(|_| std::path::absolute(p))
+            .unwrap_or_else(|_| p.to_path_buf())
+    };
+    full(a) == full(b)
 }
 
 #[cfg(test)]

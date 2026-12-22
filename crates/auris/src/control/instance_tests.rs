@@ -71,7 +71,7 @@ fn at(addr: SocketAddr, token: Option<&str>) -> Instance {
         addrs: vec![addr],
         token: token.map(str::to_string),
         unit: None,
-        log_file: PathBuf::new(),
+        dir: PathBuf::new(),
     }
 }
 
@@ -81,10 +81,18 @@ fn port_and_token_come_from_config_toml_896() {
         "config",
         "port = 4010\nhost = \"0.0.0.0\"\n[settings.system]\naccess_token = \"from-file\"\n",
     );
-    let found = Instance::by_hand(&dir.args());
+    let service = Unit {
+        port: None,
+        data_dir: Some(dir.0.clone()),
+        ..unit(Scope::User, true, 0)
+    };
+    let found = Instance::resolve(&InstanceArgs::default(), vec![service]);
     assert_eq!(found.addrs, [addr("127.0.0.1:4010")]);
     assert_eq!(found.token.as_deref(), Some("from-file"));
-    assert_eq!(found.log_file, dir.0.join("logs/auris.log"));
+
+    let found = Instance::by_hand(&dir.args());
+    assert_eq!(found.token.as_deref(), Some("from-file"));
+    assert_eq!(found.log_file(), dir.0.join("logs/auris.log"));
 
     let found = Instance::by_hand(&InstanceArgs {
         port: Some(4011),
@@ -99,18 +107,44 @@ fn port_and_token_come_from_config_toml_896() {
 fn a_port_edited_in_config_toml_does_not_hide_the_server_896() {
     let dir = Dir::new("edited", "port = 4021\n");
     let recorded = Listening::record(&dir.0, addr("0.0.0.0:4020"));
-    let expected = [addr("127.0.0.1:4020"), addr("127.0.0.1:4021")];
-    assert_eq!(Instance::by_hand(&dir.args()).addrs, expected);
+    assert_eq!(
+        Instance::by_hand(&dir.args()).addrs,
+        [addr("127.0.0.1:4020")]
+    );
     // an explicit port is the only one looked at
     let found = Instance::by_hand(&InstanceArgs {
         port: Some(4022),
         ..dir.args()
     });
     assert_eq!(found.addrs, [addr("127.0.0.1:4022")]);
-    // forgotten when the server stops
+    // forgotten when the server stops: port 4021 may be the one of another
     drop(recorded);
     let found = Instance::by_hand(&dir.args());
-    assert_eq!(found.addrs, [addr("127.0.0.1:4021")]);
+    assert_eq!(found.addrs, []);
+    assert!(found.not_running().contains(&*dir.0.to_string_lossy()));
+}
+
+#[test]
+fn a_stopping_server_keeps_the_address_of_the_next_one_896() {
+    let dir = Dir::new("next", "");
+    let old = Listening::record(&dir.0, addr("127.0.0.1:4060"));
+    let next = Listening::record(&dir.0, addr("127.0.0.1:4061"));
+    drop(old);
+    assert_eq!(Listening::read(&dir.0), Some(addr("127.0.0.1:4061")));
+    drop(next);
+    assert_eq!(Listening::read(&dir.0), None);
+}
+
+#[test]
+fn the_address_left_by_a_killed_server_is_ignored_896() {
+    let dir = Dir::new("killed", "");
+    let write = |text: String| std::fs::write(dir.0.join(ADDRESS_FILE), text).unwrap();
+    write(format!("127.0.0.1:4070 {}", std::process::id()));
+    assert_eq!(Listening::read(&dir.0), Some(addr("127.0.0.1:4070")));
+    write(format!("127.0.0.1:4070 {}", u32::MAX));
+    assert_eq!(Listening::read(&dir.0), None);
+    write("127.0.0.1:4070".into());
+    assert_eq!(Listening::read(&dir.0), None);
 }
 
 #[test]
@@ -133,7 +167,7 @@ fn listening_everywhere_is_reached_on_loopback_896() {
 fn the_started_unit_wins_then_the_system_one_896() {
     let system = |active| unit(Scope::System, active, 3000);
     let user = |active| unit(Scope::User, active, 3000);
-    let scope = |units: Vec<Unit>| select(units, None).map(|u| u.scope);
+    let scope = |units: Vec<Unit>| select(units, &InstanceArgs::default()).map(|u| u.scope);
     assert_eq!(scope(vec![]), None);
     assert_eq!(scope(vec![system(true), user(true)]), Some(Scope::System));
     assert_eq!(scope(vec![system(false), user(true)]), Some(Scope::User));
@@ -141,16 +175,55 @@ fn the_started_unit_wins_then_the_system_one_896() {
 }
 
 #[test]
-fn a_service_on_another_port_is_never_touched_896() {
-    let units = || vec![unit(Scope::System, true, 3000)];
-    assert!(select(units(), Some(3000)).is_some());
-    assert!(select(units(), Some(8799)).is_none());
+fn a_service_on_another_port_or_data_dir_is_never_touched_896() {
+    let (own, other) = (Dir::new("own", ""), Dir::new("other", "port = 3000\n"));
+    let service = Unit {
+        data_dir: Some(own.0.clone()),
+        ..unit(Scope::System, true, 3000)
+    };
+    let selected = |port, data_dir: Option<&Dir>| {
+        let args = InstanceArgs {
+            port,
+            data_dir: data_dir.map(|d| d.0.clone()),
+            token: None,
+        };
+        select(vec![service.clone()], &args).is_some()
+    };
+    assert!(selected(None, None));
+    assert!(selected(Some(3000), None));
+    assert!(!selected(Some(8799), None));
+    assert!(selected(None, Some(&own)));
+    assert!(selected(Some(3000), Some(&own)));
+    assert!(!selected(Some(8799), Some(&own)));
+    // same port, another directory
+    assert!(!selected(None, Some(&other)));
+    assert!(!selected(Some(3000), Some(&other)));
 
-    // --data-dir alone names a server too
-    let dir = Dir::new("other", "port = 4040\n");
-    let found = Instance::resolve(&dir.args(), units());
-    assert_eq!(found.unit, None);
-    assert_eq!(found.addrs, [addr("127.0.0.1:4040")]);
+    let found = Instance::resolve(&other.args(), vec![service.clone()]);
+    assert_eq!((found.unit, found.addrs), (None, vec![]));
+}
+
+#[test]
+fn a_data_dir_is_recognised_however_it_is_written_896() {
+    let dir = Dir::new("written", "");
+    let logs = dir.0.join("logs");
+    std::fs::create_dir_all(&logs).unwrap();
+    assert!(same_dir(&dir.0, &logs.join("..")));
+    assert!(!same_dir(&dir.0, &logs));
+    // not created yet
+    let missing = dir.0.join("missing");
+    assert!(same_dir(&missing, &missing.join("")));
+    assert!(!same_dir(&missing, &dir.0.join("missing-too")));
+}
+
+#[test]
+fn a_unit_without_a_data_dir_uses_the_default_one_896() {
+    let service = unit(Scope::User, true, 3000);
+    let args = InstanceArgs {
+        data_dir: Some(crate::config::default_data_dir()),
+        ..Default::default()
+    };
+    assert!(select(vec![service], &args).is_some());
 }
 
 #[test]
@@ -176,6 +249,29 @@ fn a_started_service_gives_its_port_data_and_token_896() {
     let found = Instance::resolve(&args, vec![stopped]);
     assert!(found.unit.is_some() && found.active_unit().is_none());
     assert_ne!(found.token.as_deref(), Some("of-unit"));
+}
+
+#[test]
+fn a_server_out_of_reach_of_loopback_is_explained_896() {
+    let refused = |target: &str| {
+        let reply = Reply {
+            status: 403,
+            body: serde_json::json!({ "error": "only reachable from the machine" }),
+        };
+        accepted(reply, addr(target)).unwrap_err().to_string()
+    };
+    for target in ["192.0.2.7:3000", "[2001:db8::1]:3000"] {
+        let why = refused(target);
+        let ip = addr(target).ip().to_string();
+        assert!(why.contains(&format!("listens on {ip} only")), "{why}");
+        assert!(why.contains("127.0.0.1 or 0.0.0.0"), "{why}");
+    }
+    for target in ["127.0.0.1:3000", "[::1]:3000"] {
+        assert_eq!(
+            refused(target),
+            "only reachable from the machine (HTTP 403)"
+        );
+    }
 }
 
 #[test]

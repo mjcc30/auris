@@ -32,9 +32,11 @@ pub(super) fn spawn_detached(argv: &[String]) -> Result<Child> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        const DETACHED_PROCESS: u32 = 0x8;
+        // not DETACHED_PROCESS: with no console at all, each ffmpeg the server
+        // runs would open a window
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         const CREATE_NEW_PROCESS_GROUP: u32 = 0x200;
-        command.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
+        command.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
         keep_std_handles();
     }
     command.spawn().context("cannot start the server")
@@ -98,6 +100,27 @@ mod tests {
         child.wait().unwrap();
         drop(child);
         assert!(!is_alive(pid));
+    }
+
+    /// Run by the next test in a process started like the server.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "helper"]
+    fn helper_has_a_console_896() {
+        unsafe extern "system" {
+            fn GetConsoleCP() -> u32;
+        }
+        // SAFETY: no argument, returns 0 without a console.
+        assert_ne!(unsafe { GetConsoleCP() }, 0);
+    }
+
+    /// Without one, Windows opens a window for each ffmpeg the server runs.
+    #[cfg(windows)]
+    #[test]
+    fn a_detached_server_keeps_a_hidden_console_896() {
+        let helper = "control::process::tests::helper_has_a_console_896";
+        let argv = ["--exact", helper, "--ignored"].map(str::to_string);
+        assert!(spawn_detached(&argv).unwrap().wait().unwrap().success());
     }
 
     #[test]

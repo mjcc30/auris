@@ -122,6 +122,138 @@ fn start_does_nothing_when_the_server_runs_896() {
     assert!(text.contains("already running"), "{text}");
 }
 
+/// Data directory removed at the end of the test.
+struct Dir(std::path::PathBuf);
+
+impl Dir {
+    fn new(tag: &str) -> Self {
+        let name = format!("auris-cli-896-{tag}-{}", std::process::id());
+        let dir = std::env::temp_dir().join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        Dir(dir)
+    }
+
+    /// `auris <args> --data-dir <this>`, without the variables of the user.
+    fn auris(&self, args: &[&str]) -> (Option<i32>, String) {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_auris"));
+        for name in ["AURIS_PORT", "AURIS_HOST", "AURIS_TOKEN", "AURIS_DATA_DIR"] {
+            command.env_remove(name);
+        }
+        let out = command
+            .args(args)
+            .arg("--data-dir")
+            .arg(&self.0)
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout) + String::from_utf8_lossy(&out.stderr);
+        (out.status.code(), text.into_owned())
+    }
+}
+
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn a_startup_error_is_in_the_log_file_896() {
+    let dir = Dir::new("log");
+    // no socket is opened: the address is refused before
+    let port = free_port().to_string();
+    let serve = ["serve", "--no-open", "--no-auto-update", "--port", &port];
+    let (code, text) = dir.auris(&[&serve[..], &["--host", "not-an-address"]].concat());
+    assert_eq!(code, Some(1), "{text}");
+    let log = std::fs::read_to_string(dir.0.join("logs/auris.log")).unwrap();
+    assert!(log.contains("ERROR"), "{log}");
+    assert!(log.contains("adresse d'écoute invalide"), "{log}");
+}
+
+#[test]
+fn a_port_taken_by_another_auris_is_in_the_log_file_896() {
+    let dir = Dir::new("taken");
+    let port = fake_server("200 OK", r#"{"name":"Auris"}"#).to_string();
+    let (code, text) = dir.auris(&["serve", "--no-open", "--port", &port]);
+    assert_eq!(code, Some(0), "{text}");
+    let log = std::fs::read_to_string(dir.0.join("logs/auris.log")).unwrap();
+    assert!(log.contains(&port), "{log}");
+}
+
+/// Fake server that counts the stop requests it gets.
+fn stoppable_server() -> (u16, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    use std::io::{Read, Write};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let stops = std::sync::Arc::new(AtomicUsize::new(0));
+    let count = stops.clone();
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let mut buf = [0u8; 2048];
+            let n = stream.read(&mut buf).unwrap_or(0);
+            let body = if buf[..n].starts_with(b"POST /api/server/stop") {
+                count.fetch_add(1, Ordering::SeqCst);
+                r#"{"error":"stop refused"}"#
+            } else {
+                r#"{"name":"Auris","version":"9.9.9"}"#
+            };
+            let status = if body.contains("error") { 500 } else { 200 };
+            let _ = write!(stream, "HTTP/1.0 {status} x\r\n\r\n{body}");
+        }
+    });
+    (port, stops)
+}
+
+#[test]
+fn a_data_dir_without_a_server_stops_no_other_one_896() {
+    use std::sync::atomic::Ordering;
+    let dir = Dir::new("other");
+    let (port, stops) = stoppable_server();
+    // the port of this directory is used by the server of another one
+    std::fs::write(dir.0.join("config.toml"), format!("port = {port}\n")).unwrap();
+    let (code, text) = dir.auris(&["stop"]);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains("no server recorded in"), "{text}");
+    let (code, text) = dir.auris(&["reload"]);
+    assert_eq!(code, Some(3), "{text}");
+    assert!(text.contains("no server recorded in"), "{text}");
+    assert_eq!(dir.auris(&["status"]).0, Some(3));
+
+    // left behind by a server that was killed (no process has this id)
+    let stale = format!("127.0.0.1:{port} {}", u32::MAX);
+    std::fs::write(dir.0.join("server.addr"), stale).unwrap();
+    let (code, text) = dir.auris(&["stop"]);
+    assert_eq!(code, Some(0), "{text}");
+    assert_eq!(stops.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn restart_checks_config_toml_before_it_stops_the_server_896() {
+    use std::sync::atomic::Ordering;
+    let dir = Dir::new("check");
+    let (port, stops) = stoppable_server();
+    let recorded = format!("127.0.0.1:{port} {}", std::process::id());
+    std::fs::write(dir.0.join("server.addr"), recorded).unwrap();
+    let config = |text: &str| std::fs::write(dir.0.join("config.toml"), text).unwrap();
+    for (text, why) in [
+        ("port = 3000\nvolume = = 1\n", "ligne 2"),
+        ("host = \"not-an-address\"\n", "adresse d'écoute invalide"),
+    ] {
+        config(text);
+        let (code, text) = dir.auris(&["restart"]);
+        assert_eq!(code, Some(1), "{text}");
+        assert!(text.contains(why), "{text}");
+        assert!(text.contains("still runs"), "{text}");
+        assert_eq!(stops.load(Ordering::SeqCst), 0);
+    }
+    // a valid file lets the stop go
+    config("port = 3000\n");
+    let (code, text) = dir.auris(&["restart"]);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("stop refused"), "{text}");
+    assert_eq!(stops.load(Ordering::SeqCst), 1);
+}
+
 /// The whole life of a server started by hand. Linux only: a real server
 /// opens a multicast socket, for which the Windows firewall asks the user.
 #[cfg(target_os = "linux")]
