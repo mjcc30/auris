@@ -28,8 +28,10 @@ use crate::shuffle;
 mod failure;
 mod output_device;
 mod prepare;
+mod snapshot;
 mod worker;
 
+use snapshot::snapshot;
 pub use worker::WorkerMsg;
 use worker::*;
 
@@ -87,22 +89,6 @@ pub type LoudnessLookup = Arc<dyn Fn(&str) -> Option<f32> + Send + Sync>;
 /// web layer, which reads the match memory (chosen copy, then search
 /// cache): plain reads, no network — cheap enough for the 500 ms clock.
 pub type ResolvedLookup = Arc<dyn Fn(&str) -> Option<ResolvedSource> + Send + Sync>;
-
-/// Fills `st.resolved` when the current track is a `spotify:` URI (#833).
-/// The state events are serialized inside the engine thread (position
-/// clock and `publish`), so the fill lives here, like `loudness_lookup`.
-fn fill_resolved(st: &mut PlayerState, lookup: &RwLock<Option<ResolvedLookup>>) {
-    let Some(current) = &st.current else {
-        return;
-    };
-    if !current.uri.starts_with("spotify:") {
-        return;
-    }
-    let f = lock::read(lookup).clone();
-    if let Some(f) = f {
-        st.resolved = f(&current.uri);
-    }
-}
 
 struct Engine {
     sources: Arc<SourcesManager>,
@@ -228,8 +214,7 @@ impl Engine {
     }
 
     fn publish(&self) {
-        let mut st = lock::read(&self.state).clone();
-        fill_resolved(&mut st, &self.resolved_lookup);
+        let st = snapshot(&self.state, &self.resolved_lookup);
         let _ = self.events.send(WsEvent::state(&st));
     }
 
@@ -1607,8 +1592,7 @@ impl PlayerEngine {
                         }
                     }
                     if publish {
-                        let mut st = lock::read(&state).clone();
-                        fill_resolved(&mut st, &resolved_lookup);
+                        let st = snapshot(&state, &resolved_lookup);
                         let _ = events.send(WsEvent::state(&st));
                     }
                 }
@@ -1723,16 +1707,7 @@ impl PlayerEngine {
     }
 
     pub fn state(&self) -> PlayerState {
-        let mut st = lock::read(&self.state).clone();
-        // On a live stream, we inject the current ICY title (StreamTitle) read
-        // from the radio registry, updated in the background by the stream.
-        if st.is_live
-            && let Some(c) = &st.current
-        {
-            st.stream_title = auris_sources::radio_title(&c.uri);
-        }
-        fill_resolved(&mut st, &self.resolved_lookup);
-        st
+        snapshot(&self.state, &self.resolved_lookup)
     }
     pub fn play_uri(&self, uri: impl Into<String>) {
         self.send(Command::PlayUri(uri.into()));

@@ -1,5 +1,7 @@
 //! Paroles synchronisees (format LRC) : parsing pur, sans I/O.
 
+use serde::{Deserialize, Serialize};
+
 /// Vrai si le texte ressemble a du LRC (`[mm:ss.xx] ...` en tete de ligne).
 pub fn looks_like_lrc(s: &str) -> bool {
     s.lines().any(|l| {
@@ -76,6 +78,27 @@ pub fn plain_text(raw: &str) -> String {
     }
 }
 
+/// Track announced by a live stream, parsed from its ICY `StreamTitle` (#672).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StreamTrack {
+    pub artist: String,
+    pub title: String,
+}
+
+/// Splits an ICY `StreamTitle` into artist and title (#672).
+///
+/// Accepts `Artist - Title` with a hyphen, en dash or em dash (spaces around
+/// it, so `Jay-Z` and `AC/DC` survive). Returns `None` when there is no
+/// separator (a station promo or a bare title) or a side is empty.
+pub fn parse_icy_title(raw: &str) -> Option<StreamTrack> {
+    let words: Vec<&str> = raw.split_whitespace().collect();
+    let sep = words
+        .iter()
+        .position(|w| matches!(*w, "-" | "\u{2013}" | "\u{2014}"))?;
+    let (artist, title) = (words[..sep].join(" "), words[sep + 1..].join(" "));
+    (!artist.is_empty() && !title.is_empty()).then_some(StreamTrack { artist, title })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -119,5 +142,40 @@ mod tests {
         );
         assert_eq!(plain_text("parole simple\n"), "parole simple");
         assert!(!looks_like_lrc("parole simple"));
+    }
+
+    #[test]
+    fn parse_icy_title_separators_and_spaces() {
+        let want = Some(StreamTrack {
+            artist: "Daft Punk".into(),
+            title: "One More Time".into(),
+        });
+        assert_eq!(parse_icy_title("Daft Punk - One More Time"), want);
+        assert_eq!(
+            parse_icy_title("  Daft  Punk \u{2013} One More Time "),
+            want
+        );
+        assert_eq!(parse_icy_title("Daft Punk \u{2014} One More Time"), want);
+    }
+
+    #[test]
+    fn parse_icy_title_keeps_inner_hyphens_and_first_separator() {
+        assert_eq!(
+            parse_icy_title("Jay-Z - Run This Town - Remix"),
+            Some(StreamTrack {
+                artist: "Jay-Z".into(),
+                title: "Run This Town - Remix".into(),
+            })
+        );
+    }
+
+    #[test]
+    fn parse_icy_title_without_artist_title_pair_is_none() {
+        assert_eq!(parse_icy_title("Radio Paradise"), None);
+        assert_eq!(parse_icy_title(""), None);
+        assert_eq!(parse_icy_title("   "), None);
+        assert_eq!(parse_icy_title("- Title"), None);
+        assert_eq!(parse_icy_title("Artist -"), None);
+        assert_eq!(parse_icy_title("Jay-Z"), None);
     }
 }

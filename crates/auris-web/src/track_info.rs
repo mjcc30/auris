@@ -10,14 +10,16 @@
 
 use axum::{
     Json,
-    extract::{Path, State},
+    extract::{Path, Query, State},
 };
 
 use auris_core::{AurisError, Track, lyrics};
 use auris_player::{TrackMeta, probe_meta_with_path};
 
+use auris_sources::lrclib;
+
 use crate::util::urlencode;
-use crate::{ApiError, ApiResult, AppState, cover_url, http_get_async, lastfm};
+use crate::{ApiError, ApiResult, AppState, cover_url, http_get, http_get_async, lastfm};
 
 /// Track for the info/lyrics routes: the library copy first, else the
 /// current or queued track of the engine with the same id (#833) — a track
@@ -110,51 +112,36 @@ pub(crate) async fn get_lyrics(
         .or(t.duration_secs)
         .map(|d| d.round() as u64)
         .unwrap_or(0);
-    // 1) lrclib exact match
-    let url = format!(
-        "https://lrclib.net/api/get?artist_name={}&track_name={}&album_name={}&duration={}",
-        urlencode(&artist),
-        urlencode(&title),
-        urlencode(&album),
-        duration
-    );
-    let pick = |v: &serde_json::Value| -> Option<(Option<String>, Option<String>)> {
-        let synced = v.get("syncedLyrics").and_then(|x| x.as_str());
-        let plain = v.get("plainLyrics").and_then(|x| x.as_str());
-        if synced.map(|x| !x.is_empty()).unwrap_or(false)
-            || plain.map(|x| !x.is_empty()).unwrap_or(false)
-        {
-            Some((
-                synced.filter(|x| !x.is_empty()).map(str::to_string),
-                plain.filter(|x| !x.is_empty()).map(str::to_string),
-            ))
-        } else {
-            None
-        }
-    };
-    let mut hit = http_get_async(&s, &url)
-        .await
-        .and_then(|body| serde_json::from_str::<serde_json::Value>(&body).ok())
-        .and_then(|v| pick(&v));
-    // 2) lrclib search
-    if hit.is_none() {
-        let url = format!(
-            "https://lrclib.net/api/search?track_name={}&artist_name={}",
-            urlencode(&title),
-            urlencode(&artist)
-        );
-        hit = http_get_async(&s, &url)
-            .await
-            .and_then(|body| serde_json::from_str::<Vec<serde_json::Value>>(&body).ok())
-            .and_then(|arr| arr.iter().find_map(pick));
-    }
+    let hit = lrclib_find(&s, artist, title, album, duration).await;
+    Ok(Json(lrclib_answer(track_id.into(), hit)))
+}
+
+/// Runs the blocking lrclib lookup off the tokio executor.
+async fn lrclib_find(
+    s: &AppState,
+    artist: String,
+    title: String,
+    album: String,
+    duration: u64,
+) -> Option<lrclib::Hit> {
+    let s = s.clone();
+    tokio::task::spawn_blocking(move || {
+        lrclib::find(|url| http_get(&s, url), &artist, &title, &album, duration)
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+/// JSON answer of the lyrics routes for an lrclib result (`None` = no lyrics).
+fn lrclib_answer(track_id: serde_json::Value, hit: Option<lrclib::Hit>) -> serde_json::Value {
     let Some((synced_raw, plain_raw)) = hit else {
-        return Ok(Json(serde_json::json!({
+        return serde_json::json!({
             "track_id": track_id,
             "source": "none",
             "plain": serde_json::Value::Null,
             "synced": Vec::<serde_json::Value>::new(),
-        })));
+        });
     };
     let plain = plain_raw
         .filter(|p| !p.trim().is_empty())
@@ -164,12 +151,37 @@ pub(crate) async fn get_lyrics(
         .as_deref()
         .map(lyrics::parse_lrc)
         .unwrap_or_default();
-    Ok(Json(serde_json::json!({
+    serde_json::json!({
         "track_id": track_id,
         "source": "lrclib",
         "plain": plain,
         "synced": synced,
-    })))
+    })
+}
+
+/// Query of `GET /api/lyrics/lookup`.
+#[derive(serde::Deserialize)]
+pub(crate) struct LookupQuery {
+    #[serde(default)]
+    artist: String,
+    #[serde(default)]
+    title: String,
+}
+
+/// GET /api/lyrics/lookup?artist=&title= — lyrics by artist and title, for a
+/// live stream whose ICY title is known (#672). Same shape as
+/// `/api/lyrics/{id}` with `track_id: null`; lrclib only, nothing is probed.
+pub(crate) async fn lookup_lyrics(
+    State(s): State<AppState>,
+    Query(q): Query<LookupQuery>,
+) -> Json<serde_json::Value> {
+    let (artist, title) = (q.artist.trim(), q.title.trim());
+    let hit = if artist.is_empty() || title.is_empty() {
+        None
+    } else {
+        lrclib_find(&s, artist.into(), title.into(), String::new(), 0).await
+    };
+    Json(lrclib_answer(serde_json::Value::Null, hit))
 }
 
 /// GET /api/infos/{track_id} — current playback info: track metadata,

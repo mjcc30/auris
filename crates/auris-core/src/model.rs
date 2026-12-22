@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::lyrics::{StreamTrack, parse_icy_title};
 use crate::{AudioFormat, BrowseEntry, Track};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -670,6 +671,10 @@ pub struct PlayerState {
     /// Current track on a live stream (ICY `StreamTitle` metadata).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stream_title: Option<String>,
+    /// Artist and title parsed from `stream_title` (#672); absent when the
+    /// station sends no `Artist - Title` pair.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stream_track: Option<StreamTrack>,
     /// Copy actually played when the current track is a `spotify:` URI
     /// (#833), read from the match memory; absent for every other track.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -752,8 +757,17 @@ impl Default for PlayerState {
             output_backend: default_output_backend(),
             is_live: false,
             stream_title: None,
+            stream_track: None,
             resolved: None,
         }
+    }
+}
+
+impl PlayerState {
+    /// Sets the ICY title of a live stream and the track parsed from it (#672).
+    pub fn set_stream_title(&mut self, title: Option<String>) {
+        self.stream_track = title.as_deref().and_then(parse_icy_title);
+        self.stream_title = title;
     }
 }
 

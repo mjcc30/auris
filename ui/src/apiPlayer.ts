@@ -68,10 +68,16 @@ export interface PlayerState {
   is_live: boolean;
   /** Morceau en cours sur un flux live (métadonnées ICY StreamTitle). */
   stream_title: string | null;
+  /** Artist and title the server parsed from `stream_title` (#672); absent when
+   * the station sends no `Artist - Title` pair. */
+  stream_track?: StreamTrack | null;
   /** Copie réellement jouée d'un titre `spotify:` (#833) — absente pour toute
    * autre piste (la source est alors `current.source_id`). */
   resolved?: ResolvedSource | null;
 }
+
+/** Track announced by a live stream (#672). */
+export interface StreamTrack { artist: string; title: string }
 
 /** Origine de la copie jouée d'un titre Spotify (#833). */
 export type ResolvedOrigin = "search" | "chosen";

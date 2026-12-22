@@ -6,7 +6,7 @@ import type { AudioFormat, BrowseEntry, HistoryTrack, LiveClients, PlayerState, 
 // Ré-export des types du lecteur extraits dans apiPlayer.ts (#833) : les sites
 // d'import existants (« from "../api" ») ne changent pas. Seuls les types
 // importés via « ../api » sont ré-exportés (knip).
-export type { AudioFormat, BrowseEntry, HistoryTrack, LiveClients, PlayerState, ResolvedSource, Track } from "./apiPlayer";
+export type { AudioFormat, BrowseEntry, HistoryTrack, LiveClients, PlayerState, ResolvedSource, StreamTrack, Track } from "./apiPlayer";
 import type { RemoteAccess, TailscaleCommandResult, TailscaleInstallResult, TailscaleStatus } from "./remoteAccess";
 import type { SpotifyEntity } from "./spotifyLink";
 import type {
@@ -598,7 +598,8 @@ export interface ShareLink {
 
 /** Paroles d'une piste : tag embarqué ou lrclib.net. */
 export interface LyricsResponse {
-  track_id: string;
+  /** null for an artist/title lookup (#672). */
+  track_id: string | null;
   /** "tag" (USLT/LYRICS embarqué), "lrclib" (lrclib.net) ou "none". */
   source: "tag" | "lrclib" | "none" | string;
   /** Paroles en texte brut (null si aucune). */
@@ -1580,6 +1581,9 @@ export const api = {
   artistImageByNameUrl: (name: string) => imgUrl(`/api/artist_image/name/${encodeURIComponent(name)}`),
   artistInfo: (artistId: string) => req<ArtistInfo>(`/api/library/artist_info/${encodeURIComponent(artistId)}`),
   lyrics: (trackId: string) => req<LyricsResponse>(`/api/lyrics/${encodeURIComponent(trackId)}`),
+  /** Lyrics of a live stream's ICY title, by artist and title (#672). */
+  lyricsLookup: (artist: string, title: string) =>
+    req<LyricsResponse>(`/api/lyrics/lookup?artist=${encodeURIComponent(artist)}&title=${encodeURIComponent(title)}`),
   trackLyrics: (trackId: string) => req<LyricsResponse>(`/api/track_lyrics/${encodeURIComponent(trackId)}`),
   infos: (trackId: string) => req<InfosResponse>(`/api/infos/${encodeURIComponent(trackId)}`),
   /** Téléchargements hors-ligne (#116) : liste des jobs avec progression. */

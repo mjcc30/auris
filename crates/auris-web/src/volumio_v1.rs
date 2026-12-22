@@ -518,6 +518,7 @@ mod tests {
             output_backend: "cpal".into(),
             is_live: false,
             stream_title: None,
+            stream_track: None,
             resolved: None,
         };
         let v = state_v1(&st);
