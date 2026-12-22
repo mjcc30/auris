@@ -124,6 +124,10 @@ When `auris.service` is installed (system unit, or user unit in
 `sudo auris restart`. The service is left alone when `--port` or `--data-dir`
 names another server, even one with the same port in its `config.toml`.
 
+When the journal gives no line (empty, or closed to your user), `auris logs`
+reads `logs/auris.log` in the data directory of the unit instead, and fails when
+there is nothing there either.
+
 `status` and `reload` always talk to the server itself. The `config.toml` of a
 system service is only readable by its own user: if an access token is set, use
 `sudo auris reload`, or `AURIS_TOKEN`.

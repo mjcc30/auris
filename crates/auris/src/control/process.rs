@@ -14,6 +14,14 @@ pub(super) fn run(argv: &[String]) -> Result<i32> {
     Ok(status.code().unwrap_or(1))
 }
 
+/// `true` when `argv` runs and writes something on its standard output.
+pub(super) fn prints(argv: &[String]) -> bool {
+    Command::new(&argv[0])
+        .args(&argv[1..])
+        .output()
+        .is_ok_and(|o| !o.stdout.is_empty())
+}
+
 /// Starts this binary with `argv`, away from the terminal: closing it, or
 /// Ctrl-C in it, leaves the server running.
 pub(super) fn spawn_detached(argv: &[String]) -> Result<Child> {
@@ -130,5 +138,15 @@ mod tests {
         assert_eq!(run(&argv("--list")).unwrap(), 0);
         assert_ne!(run(&argv("--no-such-option")).unwrap(), 0);
         assert!(run(&["no-such-program-896".to_string()]).is_err());
+    }
+
+    #[test]
+    fn prints_only_counts_standard_output_941() {
+        let exe = std::env::current_exe().unwrap();
+        let argv = |arg: &str| vec![exe.to_string_lossy().into_owned(), arg.to_string()];
+        assert!(prints(&argv("--list")));
+        // says why on stderr, like journalctl without a journal
+        assert!(!prints(&argv("--no-such-option")));
+        assert!(!prints(&["no-such-program-941".to_string()]));
     }
 }
