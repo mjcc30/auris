@@ -66,7 +66,8 @@ fn write_fake_cli(path: &Path, behavior: &str) {
 }
 
 /// Fake `tailscaled`. Appends one line to `log` per spawn and optionally
-/// records its argv (one arg per line) in `argv_log`. `behavior`: "crash"
+/// records its argv (one arg per line) in `argv_log`, renamed into place once
+/// complete so a reader never sees a partial file (#915). `behavior`: "crash"
 /// exits at once, "alive" beats in `heartbeat` forever, "flaky" exits once
 /// (marker file) then beats forever.
 fn write_fake_daemon(
@@ -79,12 +80,12 @@ fn write_fake_daemon(
 ) {
     #[cfg(windows)]
     let argv_block = argv_log.map_or(String::new(), |p| {
-        format!(":argloop\r\nif \"%~1\"==\"\" goto argdone\r\necho %~1>>\"{}\"\r\nshift\r\ngoto argloop\r\n:argdone\r\n", p.display())
+        format!(":argloop\r\nif \"%~1\"==\"\" goto argdone\r\necho %~1>>\"{0}.tmp\"\r\nshift\r\ngoto argloop\r\n:argdone\r\nmove /y \"{0}.tmp\" \"{0}\" >nul\r\n", p.display())
     });
     #[cfg(unix)]
     let argv_block = argv_log.map_or(String::new(), |p| {
         format!(
-            "for a in \"$@\"; do echo \"$a\" >> \"{}\"; done\n",
+            "for a in \"$@\"; do echo \"$a\" >> \"{0}.tmp\"; done\nmv \"{0}.tmp\" \"{0}\"\n",
             p.display()
         )
     });
