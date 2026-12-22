@@ -1,13 +1,11 @@
 # HANDOFF.md — recovery after session loss
 
-## 2026-12-21 (v79) — #615 poisoned locks outside auris-web (Claude Code, Timon job)
+## 2026-12-21 (v79) — #912 git hooks: the secrets scan fails closed (Claude Code, Timon task)
 
-- **Helper**: `auris-core/src/sync.rs` (`MutexExt::lock_or_recover`, `RwLockExt::read_or_recover` / `write_or_recover`): returns the data of a poisoned lock, clears the poison and logs one warning per incident with the caller's location. #614 (auris-web, 179 sites left) should use it.
-- **Do not use it** in the audio callback (`try_read`/`try_write` stay there) nor in a `tracing` writer: it logs with the guard held, so `DualWriter` (`auris/src/main.rs`) recovers inline.
-- **Condvar waits** return a poisoned guard too: `unwrap_or_else(PoisonError::into_inner)` in `live.rs` and `stream_cache/reader.rs`.
-- **Local verification**: `auris serve` exits when another Auris already answers on the port, and curl then talks to that one. Parallel tasks all default to 8799: pick another port and check the listening PID.
-- **cargo-mutants on D:**: `fs::tests::replaces_without_touching_the_old_file_597` fails when the temp dir is on D: ("Fonction incorrecte", OS error 1); it passes with the default temp dir.
-- **Mutants differ per OS**: `PluginHost::stop -> ()` is caught on Windows (a running exe cannot be deleted) but survived on Linux. CI scores Linux, so check survivors in WSL.
+- **Cause**: `pre-commit` and `pre-push` wrote the matches to `/tmp`; when that failed, the `if` was false and the hook exited 0. On Windows, all running Git Bash processes share one `/tmp` mount, taken from the TEMP of the first one: with Timon that is one mission's temp folder, removed when that mission ends, hence the intermittent `could not find /tmp`.
+- **Fix**: no temp file any more (shell variables); a `git diff`/`git log` failure or a grep exit code other than 0/1 is refused with `the secrets scan could not run`. Patterns unchanged.
+- **Tests**: `tools/test_git_hooks.py` runs the real hooks through `git commit`/`git push` in a throwaway repository; `.githooks/` changes now select the tools tests (`tools/check.py`, `tools/ci-changed.sh`).
+- **Seen, not changed**: the hooks are tracked as mode 100644, so git ignores them on a Linux clone; `(?i)` is not supported by `grep -E`, so the generic `password = "…"` pattern only matches after a letter `i`; `pre-push` skips the history scan when `origin/main` does not exist.
 
 ## 2026-12-21 (v78) — #889 yt-dlp sur ARM 32 bits, #666 Deezer en entier par matching (Claude Code)
 
