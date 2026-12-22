@@ -255,7 +255,7 @@ Expired links are purged on read; the factory reset deletes them (stored in
 the library, sled tree `shares`). "Share" buttons: player bar (current
 track), album page, playlist detail; management in Settings > Sharing.
 
-## Subsonic API (server, v1 read-only — #79)
+## Subsonic API (server — #79, #103, #840)
 
 `GET|POST /rest/{method}[.view]` — JSON responses `{"subsonic-response": {"status":"ok","version":"1.16.1", …}}`
 (`f=json` parameter; application errors in HTTP 200 + `status:"failed"`). Authentication:
@@ -267,7 +267,16 @@ Anything else answers error 40. Methods: `ping`, `getLicense`,
 `getAlbumList2` (types `alphabeticalByName`, `alphabeticalByArtist`, `byGenre`, `recent`,
 `random`), `getAlbum`, `getSong`, `search3`, `getSongsByGenre`, `getPlaylists`, `getPlaylist`,
 `getNowPlaying`, `getCoverArt?id=<track_id>` (JPEG), `stream?id=<track_id>` (binary, `Range`
-supported → 206). Writing (scrobble, star, playlists) is refused in v1.
+supported → 206).
+
+Writes: `scrobble`; `star` / `unstar` (`id`, `albumId`, `artistId`, each repeatable);
+`createPlaylist` (`name`, repeated `songId`; with `playlistId` it replaces the content);
+`updatePlaylist` (`playlistId`, `name`, repeated `songIdToAdd` and `songIndexToRemove`, indexes
+before the change; `comment` and `public` are ignored); `deletePlaylist` (`id`). Favorites are
+listed by `getStarred` / `getStarred2` and carry `starred`, always `1970-01-01T00:00:00Z` because
+Auris does not store the date. For the favorite and playlist writes: 10 = missing parameter, 70 =
+unknown id (nothing is written), 50 = content of a smart playlist; `scrobble` answers 30 for an
+unknown id (with `submission=false`, the id is not looked up).
 
 ```bash
 curl 'localhost:3000/rest/ping.view?f=json&u=me&p=secret'

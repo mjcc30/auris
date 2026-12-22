@@ -1,5 +1,54 @@
 # HANDOFF.md — recovery after session loss
 
+## Next (2026-12-22)
+
+- #841 favorites and playlists accept remote tracks: library split in progress, then the remote tracks.
+- #896 (CLI to manage the running server) and #898 (PWA install offer covers the player bar), both claimed.
+- #922 + #924 (hooks, claimed), #923 (volume key after mute), #926 (Subsonic album and artist ids).
+- Then the UI series: #900, #911, #901 to #910.
+
+## 2026-12-22 (v84) — #840 and #853 Subsonic writes: favorites and playlists (PR #927)
+
+- **Status**: merged (PR #927).
+- **Done**: multi-id `star`/`unstar`, the `starred` attribute, `getStarred`, `createPlaylist`/`updatePlaylist`/`deletePlaylist` (`auris-web/src/subsonic/stars.rs` and `playlists.rs`). Query parameters are read as pairs and decoded as UTF-8.
+- **Choices**: `starred` is the epoch because favorites have no date; `changed` is omitted.
+- **Known limit**: a song's `albumId`/`artistId` differ from the album and artist ids (#926).
+
+## 2026-12-22 (v83) — #914 and #921 git hooks: the secrets scan reads every added line (PR #925, merged)
+
+- **Both hooks**: `LC_ALL=C grep -a`; the diff is read with `--text --no-color --no-textconv` (plus `--no-ext-diff` in `pre-commit`) and without NUL bytes, so user diff settings, binary attributes and UTF-16 no longer hide a secret.
+- **`pre-commit`**: a separate case-insensitive credential pass (quoted value, or bare value ending the word, never a path). It can refuse a fixture such as a quoted token of 16+ characters: build it from two pieces.
+- **Limits**: `pre-push` has no generic pattern; macOS not tested; merge resolutions and type changes: #924; accented names and the 5 MB check: #922.
+
+## 2026-12-21 (v82) — #672 ICY title and lyrics in Now playing (Timon, auris.coder, branch feat/radio-icy-lyrics-672)
+
+- **Status**: merged (PR #920), screenshots in the PR body.
+- **Done**: `auris_core::lyrics::parse_icy_title` splits `Artist - Title`; the player state exposes it as `stream_track`; `GET /api/lyrics/lookup?artist=&title=` (lrclib client moved to `auris-sources/src/lrclib.rs`, with the HTTP GET injected; `auris-web/src/track_info.rs` keeps the transport); the Now playing panel shows artist and title, "Search in Auris", and the Lyrics tab while a track is known. No line is highlighted on a live stream: the position counts from the connection.
+- **Bug found by the real measurement, not by the mock**: only `GET /api/state` added the ICY title; the WebSocket events left it out, so the UI lost it at the first event. One `engine/snapshot.rs` function now builds the state everywhere.
+- **Apostrophes**: `parse_stream_title` ended the title at the first quote (`Don't Stand So Close To Me` became `Don`); it now ends at `';`, since ICY does not escape quotes.
+- **lrclib** answers 400 to `duration=0`: unknown album and duration are left out. `http_get` sends a User-Agent; the rest of #847 (429 shown as "no lyrics") is still open.
+- **Known limit**: a station that announces `Station - Programme` (NPO Radio 1) is read as artist and title.
+- **auris-verify pitfall**: the skill's default port 8799 collides when two agents measure at once (one drove the other's instance), and a fresh instance binds MPD on 0.0.0.0:6600 whatever `--host` says: use your own port and set `mpd_port = 0` in the data dir's `config.toml`.
+
+## 2026-12-21 (v81) — #615 poisoned locks outside auris-web (Claude Code, Timon job)
+
+- **Status**: merged (PR #916).
+- **Helper**: `auris-core/src/sync.rs` (`MutexExt::lock_or_recover`, `RwLockExt::read_or_recover` / `write_or_recover`): returns the data of a poisoned lock, clears the poison and logs one warning per incident with the caller's location. #614 (auris-web, 179 sites left) should use it.
+- **Do not use it** in the audio callback (`try_read`/`try_write` stay there) nor in a `tracing` writer: it logs with the guard held, so `DualWriter` (`auris/src/main.rs`) recovers inline.
+- **Condvar waits** return a poisoned guard too: `unwrap_or_else(PoisonError::into_inner)` in `live.rs` and `stream_cache/reader.rs`.
+- **Local verification**: `auris serve` exits when another Auris already answers on the port, and curl then talks to that one. Parallel tasks all default to 8799: pick another port and check the listening PID.
+- **cargo-mutants**: `fs::tests::replaces_without_touching_the_old_file_597` fails when the temp dir is on a second drive ("Fonction incorrecte", OS error 1); it passes with the default temp dir.
+- **Mutants differ per OS**: `PluginHost::stop -> ()` is caught on Windows (a running exe cannot be deleted) but survived on Linux. CI scores Linux, so check survivors in WSL.
+
+## 2026-12-21 (v80) — #899 styles.css split by responsibility (Claude Code, Timon task)
+
+- **Status**: merged (PR #918).
+- **Layout**: `ui/src/styles.css` is now an ordered list of `@import`s only; the rules live in 25 files under `ui/src/styles/` (largest: `responsive.css`, 188 lines). Each file is a contiguous slice of the old file, so the import order IS the old cascade: never reorder it. Put a new rule in the file of its responsibility; a new file needs its import (enforced by `ui/src/styles-split-899.test.ts`, 500 lines max).
+- **Tests reading the CSS** use `readStyles()` (`ui/src/styles/readStyles.ts`), never a file path.
+- **Rebasing a branch that edited styles.css**: take main's `styles.css`, then add the lines at the same place in the matching file (e.g. `now-playing.css` for `.np-icy*`).
+- **Proof**: the built `dist` is byte-identical to main (CSS 57,536 bytes), 180 captures with 0 differing pixel, e2e 259/259.
+- **Found, not fixed (for #909)**: `var(--panel)` is never defined (`browse.css`, `.scan-progress`); duplicated rules (`.chip-btn`, `.card`/`.cover` radius, `.controls .play`, `.adv` shared by two components). Screenshot scenario `874` still looks for the « Connecter au tailnet » button removed by #880.
+
 ## 2026-12-21 (v79) — #912 git hooks: the secrets scan fails closed (Claude Code, Timon task)
 
 - **Cause**: `pre-commit` and `pre-push` wrote the matches to `/tmp`; when that failed, the `if` was false and the hook exited 0. On Windows, all running Git Bash processes share one `/tmp` mount, taken from the TEMP of the first one: with Timon that is one mission's temp folder, removed when that mission ends, hence the intermittent `could not find /tmp`.
