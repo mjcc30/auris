@@ -5,12 +5,26 @@ set -u
 
 PATTERNS='glpat-[A-Za-z0-9_\-]{20,}|ghp_[A-Za-z0-9]{30,}|gho_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|((10\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3})|(172\.(1[6-9]|2[0-9]|3[01])\.[0-9]{1,3}\.[0-9]{1,3})|(192\.168\.(0|[2-9]|[1-9][0-9])\.[0-9]{1,3})|(169\.254\.[0-9]{1,3}\.[0-9]{1,3})|(/home/[a-z][a-z0-9_-]*/))'
 
-# 1. Aucun fichier sensible déjà tracké
-if git ls-files | grep -nE '(^|/)(token\.txt|\.env|id_rsa.*|.*\.pem|.*\.key)$'; then
-  echo "ERREUR pre-push : fichier sensible tracké (voir liste ci-dessus)." >&2
-  echo "Le retirer : git rm --cached <fichier> + ajout dans .gitignore." >&2
+# Fail closed (#912): no temp file, and every step is checked. grep exits 0 on a
+# match, 1 without one; anything else means the scan did not run.
+scan_failed() {
+  echo "ERROR pre-push: the secrets scan could not run ($1), push refused." >&2
   exit 1
-fi
+}
+
+# 1. Aucun fichier sensible déjà tracké
+# -z: without it git quotes a name with an accent, a quote or a tab, and the
+# pattern no longer matches it (#922).
+TRACKED=$(set -o pipefail; git ls-files -z | LC_ALL=C tr '\000' '\n') || scan_failed "git ls-files failed"
+printf '%s\n' "$TRACKED" | LC_ALL=C grep -aE '(^|/)(token\.txt|\.env|id_rsa.*|.*\.pem|.*\.key)$'
+case $? in
+  0)
+    echo "ERREUR pre-push : fichier sensible tracké (voir liste ci-dessus)." >&2
+    echo "Le retirer : git rm --cached <fichier> + ajout dans .gitignore." >&2
+    exit 1 ;;
+  1) ;;
+  *) scan_failed "grep failed on the tracked names" ;;
+esac
 
 # 2. Scan des nouveaux commits poussés (diff merge-base..HEAD si branche feature)
 RANGE=""
@@ -19,12 +33,6 @@ if git rev-parse --verify -q origin/main > /dev/null 2>&1; then
   RANGE="$BASE..HEAD"
 fi
 if [ -n "$RANGE" ]; then
-  # Fail closed (#912): no temp file, and every step is checked. grep exits 0 on
-  # a match, 1 without one; anything else means the scan did not run.
-  scan_failed() {
-    echo "ERROR pre-push: the secrets scan could not run ($1), push refused." >&2
-    exit 1
-  }
   # LC_ALL=C and -a (#914): in a UTF-8 locale grep calls a line with a latin-1
   # byte binary and prints none of it.
   # The user's settings must not change the scanned text (#921): a textconv filter
