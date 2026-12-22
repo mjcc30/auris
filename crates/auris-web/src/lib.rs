@@ -72,7 +72,8 @@ use util::{html_escape, strip_ansi, zip_download_name};
 
 pub use multiroom::{MultiroomHub, peer_id};
 pub use state::{
-    AppState, ConfigRestoreSink, DeviceLister, ExtHttpGet, PlayerSink, PowerAction, SettingsSink,
+    AppState, ConfigRestoreSink, DeviceLister, ExtHttpGet, PlayerSink, PowerAction, ServerControl,
+    SettingsSink,
 };
 
 #[derive(RustEmbed)]
@@ -703,6 +704,8 @@ pub async fn serve(state: AppState, addr: SocketAddr) -> anyhow::Result<()> {
     // bind, to announce the right base URL
     multiroom::spawn_beacon(state_mr);
     tracing::info!("interface web: http://{addr}");
+    // the peer address is what the control routes decide on — #896
+    let app = app.into_make_service_with_connect_info::<SocketAddr>();
     axum::serve(listener, app).await?;
     Ok(())
 }

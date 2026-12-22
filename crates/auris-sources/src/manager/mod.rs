@@ -4,6 +4,7 @@ mod files;
 mod health;
 mod open;
 mod prepare;
+mod replace;
 mod upnp_servers;
 
 use std::collections::HashMap;
@@ -68,6 +69,19 @@ fn check_spotify_unique(sources: &[Source], new: &Source) -> Result<()> {
     Ok(())
 }
 
+/// A legacy config may contain duplicate ids: the last occurrence wins.
+fn last_wins(sources: Vec<Source>) -> Vec<Source> {
+    let mut dedup: Vec<Source> = Vec::new();
+    for s in sources {
+        if let Some(pos) = dedup.iter().position(|x| x.id == s.id) {
+            dedup[pos] = s;
+        } else {
+            dedup.push(s);
+        }
+    }
+    dedup
+}
+
 impl SourcesManager {
     pub fn new(sources: Vec<Source>) -> Result<Self> {
         Self::with_data_dir(sources, None)
@@ -97,16 +111,7 @@ impl SourcesManager {
             stream_order: RwLock::new(auris_core::STREAM_SOURCES.to_vec()),
             data_dir,
         };
-        // A legacy config may contain duplicate ids: the last occurrence wins.
-        let mut dedup: Vec<Source> = Vec::new();
-        for s in sources {
-            if let Some(pos) = dedup.iter().position(|x| x.id == s.id) {
-                dedup[pos] = s;
-            } else {
-                dedup.push(s);
-            }
-        }
-        for s in dedup {
+        for s in last_wins(sources) {
             mgr.add(s)?;
         }
         Ok(mgr)
@@ -282,11 +287,7 @@ impl SourcesManager {
 
     pub fn remove(&self, id: &str) -> Result<()> {
         self.backends.write_or_recover().remove(id);
-        // drop cached listings of this source (#248 browse cache)
-        let prefix = format!("src://{id}");
-        self.browse_cache
-            .lock_or_recover()
-            .retain(|uri, _| !uri.starts_with(&prefix));
+        self.forget_listings(id);
         let mut s = self.sources.write_or_recover();
         let before = s.len();
         s.retain(|x| x.id != id);
@@ -294,6 +295,14 @@ impl SourcesManager {
             return Err(AurisError::SourceNotFound(id.to_string()));
         }
         Ok(())
+    }
+
+    /// Drops the cached listings of a source (#248 browse cache).
+    fn forget_listings(&self, id: &str) {
+        let prefix = format!("src://{id}");
+        self.browse_cache
+            .lock_or_recover()
+            .retain(|uri, _| !uri.starts_with(&prefix));
     }
 
     /// Enables/disables a source (the backend stays instantiated).

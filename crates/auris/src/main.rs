@@ -7,11 +7,12 @@ mod app_tests;
 mod cli;
 mod commands;
 mod config;
+mod control;
 mod launch;
+mod reload;
 mod remote;
 
 use std::io::Write;
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use anyhow::Context as _;
@@ -61,28 +62,20 @@ impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for DualMake {
 
 /// Initializes tracing: always stderr, + `<data-dir>/logs/auris.log` in `serve` mode.
 fn init_logging(cli: &Cli) {
-    let filter = tracing_subscriber::EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| "info,auris=debug".into());
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| {
+        match &cli.command {
+            // their output is for the terminal
+            Some(Command::Control(_)) => "warn".into(),
+            _ => "info,auris=debug".into(),
+        }
+    });
     let serve_args = match &cli.command {
         Some(Command::Serve(a)) => Some(a.clone()),
-        None => Some(ServeArgs {
-            port: None,
-            host: None,
-            data_dir: None,
-            device: None,
-            volume: None,
-            no_auto_update: false,
-            no_open: false,
-        }),
+        None => Some(ServeArgs::default()),
         _ => None,
     };
     if let Some(args) = serve_args {
-        let data_dir = args
-            .data_dir
-            .clone()
-            .or_else(|| std::env::var("AURIS_DATA_DIR").ok().map(PathBuf::from))
-            .unwrap_or_else(config::default_data_dir);
-        let logs = data_dir.join("logs");
+        let logs = config::start_dir(args.data_dir).join("logs");
         if std::fs::create_dir_all(&logs).is_ok() {
             let file = std::fs::OpenOptions::new()
                 .create(true)
@@ -108,7 +101,8 @@ async fn main() -> anyhow::Result<()> {
     init_logging(&cli);
 
     match cli.command {
-        Some(Command::Serve(args)) => app::run_serve(args).await,
+        Some(Command::Serve(args)) => serve(args).await,
+        Some(Command::Control(command)) => std::process::exit(control::run(command)?),
         // Outside an async context: run_update uses reqwest::blocking (internal
         // runtime) — spawn_blocking avoids the panic "Cannot drop a runtime in a
         // context where blocking is not allowed" (#206).
@@ -139,19 +133,15 @@ async fn main() -> anyhow::Result<()> {
             );
             Ok(())
         }
-        None => {
-            app::run_serve(ServeArgs {
-                port: None,
-                host: None,
-                data_dir: None,
-                device: None,
-                volume: None,
-                no_auto_update: false,
-                no_open: false,
-            })
-            .await
-        }
+        None => serve(ServeArgs::default()).await,
     }
+}
+
+/// A detached server has no terminal: the log file must say why it stopped.
+async fn serve(args: ServeArgs) -> anyhow::Result<()> {
+    app::run_serve(args)
+        .await
+        .inspect_err(|e| tracing::error!("{e:#}"))
 }
 
 #[cfg(test)]

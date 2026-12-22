@@ -1,6 +1,7 @@
 //! Settings (Nova-style Settings menu) and system routes.
 
 mod backup;
+mod control;
 mod power;
 mod system;
 
@@ -13,10 +14,12 @@ use serde::Serialize;
 
 use auris_core::{AurisError, ModulesSettings, Settings};
 
-use crate::{ApiError, ApiResult, AppState, auth, lastfm};
+use crate::{ApiError, ApiResult, AppState, auth};
 
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
+        // the server process itself, for the command line — #896
+        .merge(control::router())
         // system
         .route("/api/system/info", get(system::get_system_info))
         .route(
@@ -133,24 +136,7 @@ async fn put_settings(
         ))));
     }
     new.system.device_name = new.system.device_name.trim().to_string();
-    // the CamillaDSP bridge (#82) only changes if the section changed (otherwise we would
-    // re-probe the instance on every settings save)
-    let camilla_changed = old.camilla != new.camilla;
-    {
-        let mut w = s.settings.write().unwrap();
-        *w = new.clone();
-    }
-    s.sources
-        .set_stream_cache_enabled(new.playback.stream_cache_enabled);
-    s.sources
-        .set_stream_order(new.sources.effective_stream_order());
-    // applied live to the engine (max volume, curve, bit-perfect mode)
-    s.engine.apply_playback(&new.playback);
-    if camilla_changed {
-        s.engine.apply_camilla(&new.camilla);
-    }
-    // the MusicBrainz cache depends on settings (api_url): invalidate it (#26)
-    lastfm::mb_cache_reset(&s);
+    s.apply_settings(new.clone());
     s.persist_settings();
     Ok(Json(auth::mask_secrets_out(new)))
 }

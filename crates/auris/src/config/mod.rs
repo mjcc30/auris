@@ -1,7 +1,9 @@
 //! Configuration: TOML file in the data-dir + env overrides (AURIS_*).
 
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
+use anyhow::Context as _;
 use auris_core::{MutexExt, OutputMode, Settings, Source};
 use serde::{Deserialize, Serialize};
 
@@ -72,6 +74,13 @@ pub fn default_data_dir() -> PathBuf {
         .join("auris")
 }
 
+/// Directory config.toml is read from at startup (--data-dir > env > default).
+pub(crate) fn start_dir(data_dir: Option<PathBuf>) -> PathBuf {
+    data_dir
+        .or_else(|| std::env::var_os("AURIS_DATA_DIR").map(PathBuf::from))
+        .unwrap_or_else(default_data_dir)
+}
+
 /// Serializes every read-modify-write and backup restore of `config.toml` (#599, #702).
 static CONFIG_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -109,11 +118,24 @@ impl AppConfig {
         })
     }
 
-    /// Loads `<data_dir>/config.toml`, or the defaults if there is none. This is
-    /// the copy that may be saved: see [`Self::apply_env`] for the running one.
-    /// A file that exists but cannot be read is an error, so that the defaults
-    /// never overwrite it (#598).
-    pub fn load(data_dir_override: Option<PathBuf>) -> anyhow::Result<Self> {
+    /// Address the web server listens on.
+    pub(crate) fn listen_addr(&self) -> anyhow::Result<SocketAddr> {
+        format!("{}:{}", self.host, self.port)
+            .parse()
+            .context("adresse d'écoute invalide (host:port)")
+    }
+
+    /// What a file that parses may still get wrong (#896).
+    pub(crate) fn validate(&self) -> anyhow::Result<()> {
+        self.settings
+            .validate()
+            .map_err(|e| anyhow::anyhow!("config.toml invalide : {e}"))?;
+        self.listen_addr().map(|_| ())
+    }
+
+    /// Reads `<data_dir>/config.toml` without writing anything, `None` if
+    /// there is no such file.
+    pub(crate) fn read(data_dir_override: Option<PathBuf>) -> anyhow::Result<Option<Self>> {
         let mut cfg = AppConfig {
             location: data_dir_override,
             ..Default::default()
@@ -128,13 +150,37 @@ impl AppConfig {
         };
         let content = match std::fs::read_to_string(&path) {
             Ok(content) => content,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(cfg),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(unreadable(e.to_string())),
         };
         let loaded = Self::parse_toml(&content).map_err(unreadable)?;
-        let mut cfg = AppConfig {
+        Ok(Some(AppConfig {
             location: cfg.location.take(),
             ..loaded
+        }))
+    }
+
+    /// Reads config.toml again for a running server (#896). A missing file is
+    /// an error: the defaults would drop every source.
+    pub(crate) fn reread(data_dir_override: Option<PathBuf>) -> anyhow::Result<Self> {
+        let path = start_dir(data_dir_override.clone()).join("config.toml");
+        let mut cfg = Self::read(data_dir_override)?
+            .with_context(|| format!("{} introuvable", path.display()))?;
+        // in memory only: the next `update` persists it under the lock
+        cfg.migrate_spotify_to_source();
+        Ok(cfg)
+    }
+
+    /// Loads `<data_dir>/config.toml`, or the defaults if there is none. This is
+    /// the copy that may be saved: see [`Self::apply_env`] for the running one.
+    /// A file that exists but cannot be read is an error, so that the defaults
+    /// never overwrite it (#598).
+    pub fn load(data_dir_override: Option<PathBuf>) -> anyhow::Result<Self> {
+        let Some(mut cfg) = Self::read(data_dir_override.clone())? else {
+            return Ok(AppConfig {
+                location: data_dir_override,
+                ..Default::default()
+            });
         };
         // #737: migrate a configured [settings.spotify] section into a Spotify
         // source, so Spotify Connect is configured in Sources like the other
@@ -414,6 +460,11 @@ fn merge_legacy_spotify(source: &mut Source, sp: &auris_core::SpotifySettings) {
         );
     }
 }
+
+/// The `AURIS_*` variables are shared by all the tests of this binary: held
+/// for writing by the one that sets them, for reading by those they would upset.
+#[cfg(test)]
+pub(crate) static TEST_ENV: std::sync::RwLock<()> = std::sync::RwLock::new(());
 
 #[cfg(test)]
 mod tests;
