@@ -10,15 +10,19 @@ PATTERNS='glpat-[A-Za-z0-9_\-]{20,}|ghp_[A-Za-z0-9]{30,}|gho_[A-Za-z0-9]{30,}|gi
 # starting with / is a path (`NOPASSWD: /usr/bin/…`), not a secret (#914).
 CREDENTIAL='(api[_-]?key|secret|passwd|password|token)["'"'"']?[[:space:]]*[:=][[:space:]]*(["'"'"'][A-Za-z0-9_+-][A-Za-z0-9_/+-]{15,}|[A-Za-z0-9_+-][A-Za-z0-9_/+-]{15,}([[:space:]"'"'"'&]|$))'
 # LC_ALL=C and -a (#914): in a UTF-8 locale grep calls a line with a latin-1 byte
-# binary and prints none of it. Not covered: a file git itself calls binary (NUL
-# byte in its first 8000, so UTF-16) has no text diff, hence nothing to scan.
+# binary and prints none of it.
 # Fail closed (#912): no temp file, and every step is checked. grep exits 0 on a
 # match, 1 without one; anything else means the scan did not run.
 scan_failed() {
   echo "ERROR pre-commit: the secrets scan could not run ($1), commit refused." >&2
   exit 1
 }
-DIFF=$(git diff --cached --diff-filter=ACMR) || scan_failed "git diff failed"
+# The user's settings must not change the scanned text (#921): forced colours put
+# a code before the +, an external diff or a textconv filter replaces the lines,
+# and a file git calls binary (attribute, driver, size, NUL byte) has none without
+# --text. Dropping the NUL bytes makes UTF-16 readable; pipefail keeps a git failure.
+DIFF=$(set -o pipefail; git diff --cached --text --no-color --no-ext-diff --no-textconv --diff-filter=ACMR |
+  LC_ALL=C tr -d '\000') || scan_failed "git diff failed"
 ADDED=$(printf '%s\n' "$DIFF" | LC_ALL=C grep -aE "^\+")
 [ $? -le 1 ] || scan_failed "grep failed on the staged diff"
 scan() { # $1: grep options, $2: pattern

@@ -26,9 +26,13 @@ if [ -n "$RANGE" ]; then
     exit 1
   }
   # LC_ALL=C and -a (#914): in a UTF-8 locale grep calls a line with a latin-1
-  # byte binary and prints none of it. Not covered: a file git itself calls binary
-  # (NUL byte in its first 8000, so UTF-16) has no text diff, so nothing to scan.
-  LOG=$(git log -p --no-color "$RANGE") || scan_failed "git log failed"
+  # byte binary and prints none of it.
+  # The user's settings must not change the scanned text (#921): a textconv filter
+  # replaces the lines, and a file git calls binary (attribute, driver, size, NUL
+  # byte) has none without --text. git log runs no external diff unless asked to.
+  # Dropping the NUL bytes makes UTF-16 readable; pipefail keeps a git failure.
+  LOG=$(set -o pipefail; git log -p --text --no-color --no-textconv "$RANGE" |
+    LC_ALL=C tr -d '\000') || scan_failed "git log failed"
   ADDED=$(printf '%s\n' "$LOG" | LC_ALL=C grep -aE "^\+")
   [ $? -le 1 ] || scan_failed "grep failed on the pushed history"
   MATCHES=$(printf '%s\n' "$ADDED" | LC_ALL=C grep -anE "$PATTERNS")
