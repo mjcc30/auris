@@ -19,7 +19,7 @@ while IFS= read -r f; do
   [ -z "$f" ] && continue
   case "$f" in
     crates/*|Cargo.toml|Cargo.lock|rust-toolchain*|*.rs) code=true ;;
-    tools/*) tools=true ;;
+    tools/*|.githooks/*) tools=true ;;   # hooks are tested by tools/test_git_hooks.py
     packaging/*) pkg=true ;;
     ui/*) ui=true ;;
     .github/workflows/*|.gitlab-ci.yml) ci=true ;;
