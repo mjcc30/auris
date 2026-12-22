@@ -15,6 +15,7 @@ import { TabBar } from "./components/TabBar";
 import { TrackMenu } from "./components/TrackTable";
 import { loadLocalePack, setLocale, t } from "./i18n";
 import { liveOverride, trackCover } from "./player";
+import { PlayerSync } from "./playerSync";
 import { clampedSeek, clampedVolume, isEditableTarget, playerShortcut } from "./shortcuts";
 import { autoMixUris, queueRemaining, shouldAutoMix } from "./queue";
 import { FLOW_TICK_MS, shouldRefreshFlow } from "./flow";
@@ -141,10 +142,8 @@ function LoginScreen({ onOk }: { onOk: () => void }) {
 export default function App() {
   const [view, setView] = useState<View>("home");
   const [state, setState] = useState<PlayerState | null>(null);
-  // Ref toujours à jour pour les raccourcis clavier (#176) : deux appuis rapides
-  // ne doivent pas repartir d'un état périmé.
-  const stateRef = useRef<PlayerState | null>(null);
-  stateRef.current = state;
+  // Every server state and optimistic change goes through it (#923): never call setState directly.
+  const [player] = useState(() => new PlayerSync(setState));
   const [sources, setSources] = useState<Source[]>([]);
   /** Dernières sondes de santé des sources (#117) — pastille de la sidebar (#144). */
   const [health, setHealth] = useState<Record<string, SourceHealth>>({});
@@ -213,21 +212,22 @@ export default function App() {
 
   const refresh = useCallback(async () => {
     try {
-      const [s, srcs, devs, sys, st, pk, fv, libStats, fl, hl] = await Promise.all([
-        api.state(), api.sources(), api.devices(), api.system(), api.settings(),
+      const applyState = player.startRead();
+      const [, srcs, devs, sys, st, pk, fv, libStats, fl, hl] = await Promise.all([
+        api.state().then(applyState), api.sources(), api.devices(), api.system(), api.settings(),
         api.packs().catch(() => null),
         api.favorites().catch(() => null),
         api.libraryStats().catch(() => null),
         api.flowStatus().catch(() => null),
         api.sourcesHealth().catch(() => null),
       ]);
-      setState(s); setSources(srcs); setDevices(devs); setSystem(sys); setSettings(st); setPacks(pk);
+      setSources(srcs); setDevices(devs); setSystem(sys); setSettings(st); setPacks(pk);
       if (hl) { const m: Record<string, SourceHealth> = {}; for (const h of hl) m[h.source_id] = h; setHealth(m); }
       if (fv) setFavs(fv);
       if (libStats) setStats(libStats);
       if (fl) setFlow(fl);
     } catch { /* backend indisponible pour l'instant */ }
-  }, []);
+  }, [player]);
 
   // Découverte SSDP UPnP en arrière-plan (ne bloque pas le premier rendu) — #11.
   const scanUpnp = useCallback(async (force = false) => {
@@ -253,16 +253,16 @@ export default function App() {
     if (ws) ws.onmessage = (e) => {
       try {
         const ev = JSON.parse(String(e.data));
-        if (ev?.type === "state" && ev.payload) setState(ev.payload as PlayerState);
+        if (ev?.type === "state" && ev.payload) player.onEvent(ev.payload as PlayerState);
         // messages du moteur (erreur flux audio, bascule de sortie, alarmes…): toast + refresh
         else if (ev?.type === "message" && ev.payload?.message) { say(String(ev.payload.message)); refresh(); }
         else if (ev?.type) refresh();
-        else setState(ev as PlayerState);
+        else player.onEvent(ev as PlayerState);
       } catch { refresh(); }
     };
     const iv = setInterval(refresh, 10000);
     return () => { disposed = true; ws?.close(); clearInterval(iv); };
-  }, [refresh, say, scanUpnp]);
+  }, [player, refresh, say, scanUpnp]);
 
   // Redémarrage du backend (#380) : tant que /api/state ne répond pas, on reste
   // sur l'overlay ; dès que le serveur est de retour, on recharge la page.
@@ -362,10 +362,13 @@ export default function App() {
     return () => { dead = true; clearInterval(iv); };
   }, [dsdCarrier]);
 
-  const act = useCallback(async (fn: () => Promise<unknown>, okMsg?: string) => {
-    try { await fn(); if (okMsg) say(okMsg); await refresh(); }
-    catch (e) { say(e instanceof Error ? e.message : String(e)); }
-  }, [refresh, say]);
+  // `optimistic`: values shown at once, until the server confirms or refuses the command (#923).
+  const act = useCallback(async (fn: () => Promise<unknown>, okMsg?: string, optimistic?: Partial<PlayerState>) => {
+    const settle = optimistic && player.optimistic(optimistic);
+    try { await fn(); settle?.(true); if (okMsg) say(okMsg); }
+    catch (e) { settle?.(false); say(e instanceof Error ? e.message : String(e)); if (!settle) return; }
+    await refresh();
+  }, [player, refresh, say]);
 
   // Media Session API — PWA installée / contrôles média du téléphone (#95) :
   // métadonnées du morceau + actions play/pause/précédent/suivant/seek.
@@ -610,36 +613,28 @@ export default function App() {
       }
       if (view === "display" || isEditableTarget(e.target)) return;
       const action = playerShortcut(e.key);
-      const st = stateRef.current;
+      // player.current already holds the previous shortcut's value, rendered or not.
+      const st = player.current;
       if (!action || !st) return;
       e.preventDefault();
-      // Mise à jour optimiste + synchrone de stateRef : deux raccourcis rapprochés
-      // s'enchaînent depuis la dernière valeur connue même si le re-render n'a pas eu lieu.
       if (action.type === "toggle-play") {
         const playing = st.status === "playing";
-        stateRef.current = { ...st, status: playing ? "paused" : "playing" };
-        setState((s) => (s ? { ...s, status: playing ? "paused" : "playing" } : s));
-        act(() => (playing ? api.pause() : api.resume()), playing ? t("Pause") : t("Lecture"));
+        act(() => (playing ? api.pause() : api.resume()), playing ? t("Pause") : t("Lecture"), { status: playing ? "paused" : "playing" });
       } else if (action.type === "seek") {
         if (st.is_live || st.duration_secs <= 0) return;
         const target = clampedSeek(st.position_secs, st.duration_secs, action.delta);
-        stateRef.current = { ...st, position_secs: target };
-        setState((s) => (s ? { ...s, position_secs: target } : s));
-        act(() => api.seek(target), `${action.delta > 0 ? "+" : "-"}${Math.abs(action.delta)} s`);
+        act(() => api.seek(target), `${action.delta > 0 ? "+" : "-"}${Math.abs(action.delta)} s`, { position_secs: target });
       } else if (action.type === "volume") {
         const v = clampedVolume(st.volume, st.max_volume, action.delta);
-        stateRef.current = { ...st, volume: v, muted: st.muted && v > 0 ? false : st.muted };
-        setState((s) => (s ? { ...s, volume: v, muted: st.muted && v > 0 ? false : s.muted } : s));
-        act(() => (st.muted && v > 0 ? api.mute(false).then(() => api.volume(v)) : api.volume(v)), `${t("Volume")} ${v} %`);
+        const unmute = st.muted && v > 0;
+        act(() => (unmute ? api.mute(false).then(() => api.volume(v)) : api.volume(v)), `${t("Volume")} ${v} %`, unmute ? { volume: v, muted: false } : { volume: v });
       } else if (action.type === "mute") {
-        stateRef.current = { ...st, muted: !st.muted };
-        setState((s) => (s ? { ...s, muted: !st.muted } : s));
-        act(() => api.mute(!st.muted), st.muted ? t("Son rétabli") : t("Muet"));
+        act(() => api.mute(!st.muted), st.muted ? t("Son rétabli") : t("Muet"), { muted: !st.muted });
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [view, act]);
+  }, [view, act, player]);
 
   // #177 : pendant la lecture, préfetch des chunks des vues probables
   // (file d'attente, sources, playlists, radios) pour une navigation instantanée.
