@@ -88,13 +88,18 @@ by systemd, by hand or at Windows startup. They must run on the same machine.
 
 | Option | Variable | Default |
 |---|---|---|
-| `--port` | `AURIS_PORT` | the port the server runs on, else `port` in `config.toml`, else `3000` |
+| `--port` | `AURIS_PORT` | the port the server runs on, else `port` in `config.toml`, else `3000`. Not with `--data-dir`, see below |
 | `--data-dir` | `AURIS_DATA_DIR` | OS data dir + `/auris` |
 | `--token` | `AURIS_TOKEN` | `access_token` in `config.toml` |
 
 With several servers on one machine, pass the `--port` or the `--data-dir` of
 the one you mean. `auris logs` reads a file of the data directory, so it needs
 `--data-dir` rather than `--port`.
+
+A running server writes its address in `server.addr`, in its data directory.
+With `--data-dir` and no `--port`, only that address is used: when no server
+runs on this directory, the commands say so and never act on another server
+that happens to use the same port.
 
 Prefer `AURIS_TOKEN` to `--token`: other users of the machine can see the
 options of a running command.
@@ -117,11 +122,23 @@ When `auris.service` is installed (system unit, or user unit in
 `systemctl --user`), `start`, `stop` and `restart` go through `systemctl`, and
 `logs` through `journalctl`. A system unit needs the usual rights:
 `sudo auris restart`. The service is left alone when `--port` or `--data-dir`
-names another server.
+names another server, even one with the same port in its `config.toml`.
 
 `status` and `reload` always talk to the server itself. The `config.toml` of a
 system service is only readable by its own user: if an access token is set, use
 `sudo auris reload`, or `AURIS_TOKEN`.
+
+### Restart without systemd
+
+- `auris restart` checks `config.toml` first: when it is invalid, the server
+  keeps running and the command says why. To check the file of a server that
+  does not use the default data directory, pass `--data-dir`, not `--port`.
+- The new server gets the options of the old one, but the environment of the
+  terminal `auris restart` is typed in. `AURIS_AUDIO_EXCLUSIVE`,
+  `AURIS_UPDATE_CHANNEL` and `AURIS_AUTO_UPDATE` are not passed on: when only the
+  old server had them, they are lost. Set them again in that terminal, or
+  better, set `audio_exclusive`, `update_channel` and `auto_update` in
+  `config.toml`.
 
 ### What `auris reload` applies
 
@@ -153,6 +170,12 @@ command line of the same machine. They refuse any other machine, web pages
 proxy on the same machine that adds no such header cannot be told apart from
 the command line: set an [access token](REMOTE-ACCESS.md) when Auris is behind
 one.
+
+The server must therefore listen on a loopback address: `127.0.0.1`, or
+`0.0.0.0` (the default) for every address. With `host` set to one address of the
+network, such as `192.168.1.10` or a Tailscale address, `auris status` works,
+but `reload` is refused, and so are `stop` and `restart` for a server without a
+systemd service. End such a server with Ctrl-C or by stopping its process.
 
 ## `auris version`
 
