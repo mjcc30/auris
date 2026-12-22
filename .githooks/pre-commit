@@ -21,7 +21,8 @@ scan_failed() {
 # a code before the +, an external diff or a textconv filter replaces the lines,
 # and a file git calls binary (attribute, driver, size, NUL byte) has none without
 # --text. Dropping the NUL bytes makes UTF-16 readable; pipefail keeps a git failure.
-DIFF=$(set -o pipefail; git diff --cached --text --no-color --no-ext-diff --no-textconv --diff-filter=ACMR |
+# T: a symlink replaced by a regular file adds all the lines of that file (#924).
+DIFF=$(set -o pipefail; git diff --cached --text --no-color --no-ext-diff --no-textconv --diff-filter=ACMRT |
   LC_ALL=C tr -d '\000') || scan_failed "git diff failed"
 ADDED=$(printf '%s\n' "$DIFF" | LC_ALL=C grep -aE "^\+")
 [ $? -le 1 ] || scan_failed "grep failed on the staged diff"
@@ -48,7 +49,7 @@ checks_failed() {
 }
 # -z: without it git quotes a name with an accent, a quote or a tab, and the
 # patterns no longer match it (#922).
-STAGED=$(set -o pipefail; git diff --cached --name-only --diff-filter=ACMR -z |
+STAGED=$(set -o pipefail; git diff --cached --name-only --diff-filter=ACMRT -z |
   LC_ALL=C tr '\000' '\n') || checks_failed "git diff failed"
 staged_match() { # $1: pattern; prints the staged names that match
   printf '%s\n' "$STAGED" | LC_ALL=C grep -aE "$1"
@@ -74,7 +75,7 @@ fi
 # In bytes of the staged blob: --numstat counts lines, and none for a binary file
 # (#922). One cat-file for all the files; a submodule (160000) has no blob here.
 BIG=$(set -o pipefail
-  git -c core.quotePath=false diff --cached --raw --no-abbrev --no-renames --diff-filter=ACM |
+  git -c core.quotePath=false diff --cached --raw --no-abbrev --no-renames --diff-filter=ACMT |
     LC_ALL=C awk '$2 != "160000" {blob = $4; sub(/^[^\t]*\t/, ""); print blob, $0}' |
     git cat-file --batch-check='%(objecttype) %(objectsize) %(rest)' |
     LC_ALL=C awk -v lim=5242880 '$1 != "blob" {exit 2} $2 > lim {sub(/^blob [0-9]* /, ""); print}'

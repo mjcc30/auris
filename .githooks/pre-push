@@ -39,8 +39,17 @@ if [ -n "$RANGE" ]; then
   # replaces the lines, and a file git calls binary (attribute, driver, size, NUL
   # byte) has none without --text. git log runs no external diff unless asked to.
   # Dropping the NUL bytes makes UTF-16 readable; pipefail keeps a git failure.
-  LOG=$(set -o pipefail; git log -p --text --no-color --no-textconv "$RANGE" |
-    LC_ALL=C tr -d '\000') || scan_failed "git log failed"
+  # Merges (#924): git log prints no patch for them by default. --remerge-diff (git
+  # 2.35) redoes the merge and compares it with the commit, so the only added lines
+  # are those of the resolution, not what main brought. A combined diff (--cc) would
+  # not do: it ignores --text. An octopus merge, which --remerge-diff skips, is
+  # compared with its first parent.
+  # shortcut: in an octopus merge, or a conflict on a file with NUL bytes, lines of
+  # main count as added; compare with every parent if that ever refuses a push.
+  log_patch() { git log -p --text --no-color --no-textconv "$@" "$RANGE"; }
+  LOG=$(set -o pipefail
+    { log_patch --remerge-diff --max-parents=2 && log_patch --diff-merges=first-parent --min-parents=3; } |
+      LC_ALL=C tr -d '\000') || scan_failed "git log failed"
   ADDED=$(printf '%s\n' "$LOG" | LC_ALL=C grep -aE "^\+")
   [ $? -le 1 ] || scan_failed "grep failed on the pushed history"
   MATCHES=$(printf '%s\n' "$ADDED" | LC_ALL=C grep -anE "$PATTERNS")

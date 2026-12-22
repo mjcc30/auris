@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The checks of .githooks/pre-commit and pre-push: the secrets scan (#914), the file
+"""The checks of .githooks/pre-commit and pre-push: the secrets scan (#914, #924), the file
 names and sizes (#922), and that they fail closed (#912).
 
 Each test runs the real hook through git (commit or push) in a throwaway
@@ -334,6 +334,26 @@ class PreCommitTest(HookCase):
         self.stage("module", mode="160000")
         self.assert_accepted(self.commit_staged())
 
+    # A tracked symlink replaced by a regular file has the status T (#924).
+    def replace_symlink(self, name, content):
+        self.stage(name, "target", mode="120000")
+        self.git("commit", "-q", "--no-verify", "-m", "test: setup")
+        self.stage(name, content)
+        self.assertEqual(self.git("diff", "--cached", "--name-status").stdout.split()[0], "T")
+        return self.commit_staged()
+
+    def test_secret_in_a_file_replacing_a_symlink_refused(self):
+        self.assert_refused(self.replace_symlink("link", f"key {FAKE_SECRET}\n"), "secret potentiel")
+
+    def test_forbidden_name_replacing_a_symlink_refused(self):
+        self.assert_refused(self.replace_symlink("cle.pem", "x\n"), "fichier sensible")
+
+    def test_big_file_replacing_a_symlink_refused(self):
+        self.assert_refused(self.replace_symlink("link", TEXT_AT_LIMIT + b"x"), "fichier > 5 Mo")
+
+    def test_clean_file_replacing_a_symlink_accepted(self):
+        self.assert_accepted(self.replace_symlink("link", "nothing to hide\n"))
+
     def test_broken_file_checks_refused(self):
         for option, action in (
             ("--name-only", "exit 3"),
@@ -438,6 +458,90 @@ class PrePushTest(HookCase):
         path.unlink()
         (self.repo / "config.txt").unlink()  # git log could read the same content from it
         self.assert_refused(self.git("push", "origin", "topic", check=False), "secrets scan could not run")
+
+    # A merge of main into the topic branch: only the lines of the resolution
+    # itself are new (#924).
+    def merge_main(self, resolution, main="main\n", topic="topic\n", name="config.txt"):
+        self.commit_file(name, topic)
+        self.git("checkout", "-q", "main")
+        self.commit_file(name, main)
+        self.git("push", "-q", "--no-verify", "origin", "main")
+        self.git("checkout", "-q", "topic")
+        self.assertNotEqual(self.git("merge", "main", check=False).returncode, 0, "no conflict to resolve")
+        self.commit_file(name, resolution)
+        self.assertEqual(len(self.git("log", "-1", "--format=%p").stdout.split()), 2)
+        return self.git("push", "origin", "topic", check=False)
+
+    def test_secret_added_in_a_merge_resolution_refused(self):
+        self.assert_refused(self.merge_main(f"topic\nmain\nkey {FAKE_SECRET}\n"), "secret potentiel")
+
+    def test_secret_in_a_merge_resolution_marked_binary_refused(self):
+        self.commit_file(".gitattributes", "*.txt -diff\n")
+        self.assert_refused(self.merge_main(f"topic\nmain\nkey {FAKE_SECRET}\n"), "secret potentiel")
+
+    def test_secret_in_a_utf16_merge_resolution_refused(self):
+        out = self.merge_main(
+            f"\ufefftopic\nkey {FAKE_SECRET}\n".encode("utf-16-le"),
+            main="\ufeffmain\n".encode("utf-16-le"),
+            topic="\ufefftopic\n".encode("utf-16-le"),
+        )
+        self.assert_refused(out, "secret potentiel")
+
+    def test_secret_from_the_topic_kept_by_a_merge_refused(self):
+        secret = f"key {FAKE_SECRET}\n"
+        self.assert_refused(self.merge_main("main\n" + secret, topic=secret), "secret potentiel")
+
+    def test_clean_merge_resolution_accepted(self):
+        self.assert_accepted(self.merge_main("topic\nmain\nboth\n"))
+
+    def test_line_of_main_kept_by_a_merge_accepted(self):
+        secret = f"key {FAKE_SECRET}\n"
+        self.assert_accepted(self.merge_main("topic\n" + secret, main=secret))
+
+    def test_line_of_main_next_to_a_change_accepted(self):
+        # A context line that starts with + is not an added line.
+        self.git("checkout", "-q", "main")
+        self.commit_file("sample.diff", f"+key {FAKE_SECRET}\nend\n")
+        self.git("push", "-q", "--no-verify", "origin", "main")
+        self.git("checkout", "-q", "topic")
+        self.git("merge", "-q", "main")
+        self.commit_file("sample.diff", f"+key {FAKE_SECRET}\nchanged\n")
+        self.assert_accepted(self.git("push", "origin", "topic", check=False))
+
+    def merge_branches(self, *names, extra):
+        # Merges without conflict, with a file that no parent has.
+        for name in names:
+            self.git("checkout", "-q", "-b", name, "main")
+            self.commit_file(name, name + "\n")
+        self.git("checkout", "-q", "topic")
+        self.commit_file("topic", "topic\n")
+        self.git("merge", "-q", "--no-commit", *names)
+        self.commit_file("extra", extra)
+        self.assertEqual(len(self.git("log", "-1", "--format=%p").stdout.split()), len(names) + 1)
+        return self.git("push", "origin", "topic", check=False)
+
+    def test_secret_added_in_a_merge_without_conflict_refused(self):
+        self.assert_refused(self.merge_branches("one", extra=f"key {FAKE_SECRET}\n"), "secret potentiel")
+
+    def test_secret_added_in_an_octopus_merge_refused(self):
+        self.assert_refused(self.merge_branches("one", "two", extra=f"key {FAKE_SECRET}\n"), "secret potentiel")
+
+    def test_clean_octopus_merge_accepted(self):
+        self.assert_accepted(self.merge_branches("one", "two", extra="nothing to hide\n"))
+
+    def test_unreadable_merge_resolution_refused(self):
+        self.merge_main("topic\nmain\nboth\n")
+        self.git("push", "-q", "--no-verify", "origin", ":topic")
+        blob = self.git("rev-parse", "HEAD:config.txt").stdout.strip()
+        path = self.repo / ".git" / "objects" / blob[:2] / blob[2:]
+        path.chmod(0o644)
+        path.unlink()
+        (self.repo / "config.txt").unlink()
+        self.assert_refused(self.git("push", "origin", "topic", check=False), "secrets scan could not run")
+
+    def test_broken_octopus_scan_refused(self):
+        self.break_git("--min-parents=3")
+        self.assert_refused(self.push("nothing to hide\n"), "secrets scan could not run")
 
     # The tracked names are read like in pre-commit (#922).
     def test_forbidden_tracked_name_refused(self):
