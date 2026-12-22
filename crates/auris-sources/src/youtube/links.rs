@@ -6,10 +6,10 @@
 //! track, then playback, repeat, seek back) reuses it.
 
 use std::collections::HashMap;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use auris_core::{AurisError, Result};
+use auris_core::{AurisError, MutexExt, Result};
 
 /// Life of a link that carries no `expire` parameter.
 pub(super) const DEFAULT_TTL: Duration = Duration::from_secs(5 * 3600);
@@ -57,11 +57,6 @@ pub(super) struct LinkCache {
     resolving: Mutex<()>,
 }
 
-fn unpoisoned<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    // only plain map operations happen under these locks: a poisoned map is intact
-    m.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
 impl LinkCache {
     /// The link of `key` still valid at `now`, else the one `resolve`
     /// returns (kept for later; a failure is not kept).
@@ -71,9 +66,9 @@ impl LinkCache {
         now: SystemTime,
         resolve: impl FnOnce() -> Result<String>,
     ) -> Result<String> {
-        let _resolving = unpoisoned(&self.resolving);
+        let _resolving = self.resolving.lock_or_recover();
         {
-            let mut links = unpoisoned(&self.links);
+            let mut links = self.links.lock_or_recover();
             match links.get(key) {
                 Some((url, until)) if now < *until => return Ok(url.clone()),
                 Some(_) => {
@@ -85,7 +80,7 @@ impl LinkCache {
         let url = resolve()?;
         let until = valid_until(&url, now);
         if now < until {
-            let mut links = unpoisoned(&self.links);
+            let mut links = self.links.lock_or_recover();
             links.retain(|_, (_, u)| now < *u);
             links.insert(key.to_string(), (url.clone(), until));
         }
@@ -94,7 +89,7 @@ impl LinkCache {
 
     /// Drops the link of `key` (refused with a 403).
     pub(super) fn forget(&self, key: &str) {
-        unpoisoned(&self.links).remove(key);
+        self.links.lock_or_recover().remove(key);
     }
 
     /// Opens the link of `key` (cached or resolved). Refused with a 403

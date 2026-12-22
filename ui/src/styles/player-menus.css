@@ -1,0 +1,66 @@
+/* ---------- « Jouer ici » : popup sortie façon Manifest ---------- */
+
+.player { position: relative; }
+.icon-btn-out {
+  display: flex; align-items: center; justify-content: center;
+  width: 36px; height: 36px; border-radius: 50%;
+  background: none; border: none; color: var(--text-dim); cursor: pointer;
+  transition: color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+}
+.icon-btn-out:hover { color: var(--text); background: var(--surface-high); }
+.icon-btn-out.active { color: var(--accent-ink); }
+.output-menu {
+  position: fixed; right: 16px; bottom: calc(var(--player-h) + var(--tabbar-h) + 12px); z-index: 60;
+  background: rgba(24, 24, 24, 0.97);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: var(--shadow-modal);
+  padding: 18px 20px;
+  width: 460px; max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - var(--player-h) - var(--tabbar-h) - 20px);
+  overflow-y: auto; overscroll-behavior: contain;
+  backdrop-filter: blur(12px);
+}
+[data-theme="light"] .output-menu { background: rgba(255, 255, 255, 0.97); }
+.out-title { font-size: 17px; font-weight: 700; margin-bottom: 14px; }
+.out-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.out-tile {
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+  padding: 16px 8px 12px;
+  background: var(--surface-high);
+  border: 2px solid transparent;
+  border-radius: 12px;
+  color: var(--text); font: inherit; font-size: 12.5px; font-weight: 600;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+.out-tile:hover { background: var(--border); }
+.out-tile.active { border-color: var(--accent); color: var(--accent-ink); }
+.out-tile svg { color: var(--text); }
+.out-tile.active svg { color: var(--accent-ink); }
+/* Menu « ⋯ » de la barre de lecture — cluster droit allégé (#171) */
+.more-menu {
+  position: fixed; right: 16px; bottom: calc(var(--player-h) + var(--tabbar-h) + 12px); z-index: 60;
+  background: rgba(24, 24, 24, 0.97);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: var(--shadow-modal);
+  padding: 12px; width: 300px; max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - var(--player-h) - var(--tabbar-h) - 20px);
+  overflow-y: auto; overscroll-behavior: contain;
+  backdrop-filter: blur(12px);
+  display: flex; flex-direction: column; gap: 2px;
+}
+.more-menu > * { flex-shrink: 0; }
+[data-theme="light"] .more-menu { background: rgba(255, 255, 255, 0.97); }
+.more-item {
+  display: flex; align-items: center; gap: 10px;
+  padding: 9px 10px; border: none; border-radius: 10px;
+  background: none; color: var(--text); font: inherit; font-size: 14px; cursor: pointer; text-align: left;
+}
+.more-item:hover { background: var(--surface-high); }
+.more-item svg { color: var(--text-dim); }
+.more-sep { height: 1px; background: var(--border); margin: 8px 4px; }
+.more-label { font-size: 12px; font-weight: 700; color: var(--text-dim); padding: 0 10px 4px; text-transform: uppercase; letter-spacing: 0.04em; }
+.more-device { display: flex; align-items: center; gap: 6px; padding: 0 4px 4px; }
+.more-device select { flex: 1; min-width: 0; }

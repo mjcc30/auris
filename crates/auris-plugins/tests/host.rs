@@ -79,10 +79,14 @@ fn install_list_call_test_enable_uninstall() {
             .running
     );
 
-    // disable -> call refused
+    // disable -> process stopped, call refused
     let info = host.set_enabled("mock", false).unwrap();
     assert!(!info.enabled);
+    assert!(!info.running);
     assert!(host.call("mock", "ping", serde_json::json!({})).is_err());
+
+    // the disabled state is on disk: a new host on the same folder sees it
+    assert!(!PluginHost::new(&data_dir).list()[0].enabled);
 
     // re-enable
     let info = host.set_enabled("mock", true).unwrap();

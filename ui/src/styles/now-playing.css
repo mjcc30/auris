@@ -1,0 +1,122 @@
+/* ---------- Panneau lecture en cours (Pochette / Infos / Paroles) ---------- */
+
+.now .cover { cursor: pointer; }
+.now .cover:hover { outline: 2px solid var(--border); }
+.now .cover.active { outline: 2px solid var(--accent); }
+
+.np-panel {
+  width: 380px; flex-shrink: 0;
+  border-left: 1px solid var(--border);
+  background: var(--surface);
+  display: flex; flex-direction: column;
+  min-height: 0;
+}
+
+/* #440 : à <880px le panneau devient une bottom sheet pleine largeur (voir le media query responsive) */
+.np-backdrop { display: none; }
+.np-handle { display: none; }
+.np-tabs {
+  display: flex; align-items: center; gap: 4px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.np-tab {
+  border: none; background: none; color: var(--text-dim);
+  font-size: 13px; font-weight: 600;
+  padding: 6px 12px; border-radius: 500px;
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+}
+.np-tab:hover { color: var(--text); }
+.np-tab.active { background: var(--surface-high); color: var(--text); }
+.np-close {
+  margin-left: auto;
+  border: none; background: none; color: var(--text-dim);
+  width: 30px; height: 30px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  cursor: pointer;
+}
+.np-close:hover { color: var(--text); background: var(--surface-high); }
+.np-body { flex: 1; overflow-y: auto; padding: 16px; min-height: 0; }
+
+.np-cover-wrap { display: flex; flex-direction: column; align-items: center; text-align: center; padding-top: 12px; }
+.np-cover {
+  width: min(100%, 260px); aspect-ratio: 1;
+  border-radius: var(--radius-xxl); overflow: hidden;
+  background: var(--surface-high);
+  display: flex; align-items: center; justify-content: center;
+  color: var(--text-dim);
+  box-shadow: var(--shadow-card);
+}
+.np-cover img { width: 100%; height: 100%; object-fit: cover; }
+.np-cover.radio { color: var(--accent-ink); }
+/* #214 : la pochette du panneau « Lecture en cours » est activable (plein écran zen) */
+.np-cover[role="button"] { cursor: zoom-in; }
+.np-cover[role="button"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+/* #214 : vue plein écran de la pochette (double-clic sur la cover, Échap/clic pour quitter) */
+.zen {
+  position: fixed; inset: 0; z-index: 90;
+  background: rgba(0, 0, 0, 0.92);
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 18px; padding: 24px; cursor: zoom-out;
+}
+.zen:focus-visible { outline: none; }
+.zen .zen-cover {
+  width: min(70vh, 86vw); aspect-ratio: 1; border-radius: 16px; overflow: hidden;
+  background: var(--surface-high); display: flex; align-items: center; justify-content: center;
+  box-shadow: var(--shadow-modal); flex-shrink: 0;
+}
+.zen .zen-cover img { width: 100%; height: 100%; object-fit: cover; }
+.zen .zen-meta { text-align: center; min-width: 0; max-width: 86vw; }
+.zen .zen-title { font-size: 22px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zen .zen-artist { color: var(--text-dim); font-size: 16px; margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zen .zen-album { color: var(--text-dim); font-size: 13px; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zen .zen-seek { width: min(560px, 80vw); }
+.zen .zen-seek input[type="range"] { width: 100%; }
+/* #169 : état sans pochette = dégradé accent + icône, plus d'espace mort */
+.np-cover.nocover {
+  background: linear-gradient(135deg, var(--accent) 0%, color-mix(in srgb, var(--accent) 40%, var(--surface-high)) 100%);
+  color: var(--accent-ink);
+}
+.np-title { font-size: 20px; font-weight: 700; margin-top: 14px; }
+.np-artist { font-size: 15px; }
+.np-album { font-size: 13px; color: var(--text-dim); }
+.np-badges { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; margin-top: 10px; }
+/* #672 : artist / title parsed from the ICY title of a live stream */
+.np-icy { text-align: center; margin-top: 12px; }
+.np-icy .np-h { margin-top: 0; }
+.np-icy-title { font-size: 17px; font-weight: 700; }
+.np-icy-artist { font-size: 14px; color: var(--text-dim); margin-bottom: 8px; }
+
+.np-h {
+  font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em;
+  color: var(--text-dim); margin: 18px 0 6px;
+}
+.np-h:first-child { margin-top: 0; }
+.np-text { font-size: 14px; line-height: 1.65; white-space: pre-wrap; margin: 0; }
+.np-credits { width: 100%; font-size: 13px; border-collapse: collapse; }
+.np-credits td { padding: 3px 0; vertical-align: top; }
+.np-credits td:first-child { color: var(--text-dim); width: 110px; padding-right: 8px; }
+/* links of the Now Playing panel (source site, MusicBrainz) follow the theme */
+.np-text a, .np-credits a { color: var(--accent); }
+/* #870 : brand icon inline in the copy link of the Infos panel */
+.np-text a .ico-svg { vertical-align: -2px; margin-right: 4px; }
+.np-muted { color: var(--text-dim); font-size: 13px; }
+
+.np-lyrics { display: flex; flex-direction: column; padding: 8px 0; }
+.np-lyrics .line {
+  font-size: 16px; line-height: 1.5; color: var(--text-dim);
+  padding: 4px 8px; border-radius: 6px;
+  transition: color var(--dur-med) var(--ease), background var(--dur-med) var(--ease);
+}
+.np-lyrics .line.active { color: var(--text); font-weight: 700; background: var(--surface-high); }
+.np-src { margin-top: 14px; font-size: 11px; }
+
+@media (max-width: 1100px) {
+  .np-panel { width: 300px; }
+  /* #368 : entre 641 et 1100px les badges du lecteur recouvraient les contrôles */
+  .player .right .badge:not(.badge-btn) { display: none; }
+  .player .right { min-width: 0; }
+}

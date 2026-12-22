@@ -1,8 +1,5 @@
-import { readFileSync } from "node:fs";
-
-import { fileURLToPath } from "node:url";
-
 import { describe, expect, it } from "vitest";
+import { readStyles } from "./styles/readStyles";
 
 // #440 — <880px le panneau « Lecture en cours » devient une bottom sheet
 // pleine largeur (position: fixed, bottom: 0, coins arrondis, handle de
@@ -10,7 +7,7 @@ import { describe, expect, it } from "vitest";
 // Les comportements (géométrie réelle au viewport) sont couverts par
 // e2e/np-sheet.spec.ts.
 
-const css = readFileSync(fileURLToPath(new URL("./styles.css", import.meta.url)), "utf-8");
+const css = readStyles();
 
 // Extrait le bloc @media (max-width: 880px) (accolade fermante en colonne 0).
 const m = css.match(/@media \(max-width: 880px\) \{([\s\S]*?)\n\}/);

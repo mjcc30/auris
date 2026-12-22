@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 
-use auris_core::{AurisError, BrowserFrame, Result};
+use auris_core::{AurisError, BrowserFrame, Result, RwLockExt};
 use cpal::traits::{DeviceTrait, StreamTrait};
 use cpal::{
     BufferSize, I24, SampleFormat, StreamConfig, SupportedBufferSize, SupportedStreamConfigRange,
@@ -51,8 +51,7 @@ impl AudioOutput {
     ) -> Result<()> {
         let was_paused = self.paused.swap(false, Ordering::Relaxed);
         if let Some(live) = &mut self.live {
-            eq.write()
-                .unwrap_or_else(|e| e.into_inner())
+            eq.write_or_recover()
                 .prepare_for_stream(spec.rate, spec.channels as usize);
             match live.feed(spec, self.dsd_native, cons) {
                 Ok(()) => return Ok(()),
@@ -73,8 +72,7 @@ impl AudioOutput {
         self.stop_drain();
         // Pre-build the EQ biquad chain off the audio thread for this stream's
         // sample rate and channel count (#605).
-        eq.write()
-            .unwrap_or_else(|e| e.into_inner())
+        eq.write_or_recover()
             .prepare_for_stream(spec.rate, spec.channels as usize);
         if let Some(pipe) = self.pipe.clone() {
             // CamillaDSP delegation in pipe mode (#82): raw f32le PCM -> FIFO.

@@ -1,13 +1,12 @@
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { readStyles } from "./styles/readStyles";
 
 // #434 — modales façon Nova : scrim rgba(8,8,7,.8) partagé, carte radius 24px
 // + --shadow-modal, pied de modale en colonne avec primaire pleine largeur en
 // bas, action destructrice en rouge. Les valeurs calculées en navigateur réel
 // sont couvertes par e2e/modals.spec.ts.
 
-const css = readFileSync(fileURLToPath(new URL("./styles.css", import.meta.url)), "utf-8");
+const css = readStyles();
 
 describe("modales façon Nova #434", () => {
   it("token --scrim défini (sombre rgba(8,8,7,.8), clair plus léger)", () => {

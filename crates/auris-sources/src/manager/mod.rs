@@ -11,8 +11,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, RwLock, Weak};
 
 use auris_core::{
-    AurisError, BrowseEntry, MatchOverrides, ResolvedOrigin, ResolvedSource, Result, Source,
-    SourceKind,
+    AurisError, BrowseEntry, MatchOverrides, MutexExt, ResolvedOrigin, ResolvedSource, Result,
+    RwLockExt, Source, SourceKind,
 };
 
 use crate::http::HttpSource;
@@ -149,19 +149,18 @@ impl SourcesManager {
     }
 
     pub fn list(&self) -> Vec<Source> {
-        self.sources.read().unwrap().clone()
+        self.sources.read_or_recover().clone()
     }
 
     /// Where the copies chosen for Spotify tracks are kept (#832). The
     /// manager only holds a weak reference: the library owns the store.
     pub fn set_match_overrides(&self, store: &Arc<dyn MatchOverrides>) {
-        *self.match_overrides.write().unwrap() = Some(Arc::downgrade(store));
+        *self.match_overrides.write_or_recover() = Some(Arc::downgrade(store));
     }
 
     pub fn get(&self, id: &str) -> Option<Source> {
         self.sources
-            .read()
-            .unwrap()
+            .read_or_recover()
             .iter()
             .find(|s| s.id == id)
             .cloned()
@@ -175,15 +174,14 @@ impl SourcesManager {
         let key = crate::spotify_match::track_key(uri).unwrap_or_else(|_| uri.to_string());
         let chosen = self
             .match_overrides
-            .read()
-            .unwrap()
+            .read_or_recover()
             .as_ref()
             .and_then(Weak::upgrade)
             .and_then(|o| o.get(&key));
         if let Some(chosen) = chosen {
             return Some(self.describe_resolved(&chosen, ResolvedOrigin::Chosen));
         }
-        let found = self.spotify_cache.lock().unwrap().get(&key).cloned()?;
+        let found = self.spotify_cache.lock_or_recover().get(&key).cloned()?;
         Some(self.describe_resolved(&found, ResolvedOrigin::Search))
     }
 
@@ -244,7 +242,7 @@ impl SourcesManager {
 
     pub fn add(&self, source: Source) -> Result<()> {
         {
-            let sources = self.sources.read().unwrap();
+            let sources = self.sources.read_or_recover();
             if sources.iter().any(|s| s.id == source.id) {
                 return Err(AurisError::other(format!(
                     "une source avec l'id '{}' existe déjà",
@@ -255,10 +253,9 @@ impl SourcesManager {
         }
         let backend = self.build_backend(&source)?;
         self.backends
-            .write()
-            .unwrap()
+            .write_or_recover()
             .insert(source.id.clone(), backend);
-        self.sources.write().unwrap().push(source);
+        self.sources.write_or_recover().push(source);
         Ok(())
     }
 
@@ -271,28 +268,26 @@ impl SourcesManager {
         // edit (invalid Spotify fields, second Spotify source) must not drop
         // the existing source (#737).
         {
-            let sources = self.sources.read().unwrap();
+            let sources = self.sources.read_or_recover();
             check_spotify_unique(&sources, &source)?;
         }
         let backend = self.build_backend(&source)?;
         self.remove(&source.id)?;
         self.backends
-            .write()
-            .unwrap()
+            .write_or_recover()
             .insert(source.id.clone(), backend);
-        self.sources.write().unwrap().push(source);
+        self.sources.write_or_recover().push(source);
         Ok(())
     }
 
     pub fn remove(&self, id: &str) -> Result<()> {
-        self.backends.write().unwrap().remove(id);
+        self.backends.write_or_recover().remove(id);
         // drop cached listings of this source (#248 browse cache)
         let prefix = format!("src://{id}");
         self.browse_cache
-            .lock()
-            .unwrap()
+            .lock_or_recover()
             .retain(|uri, _| !uri.starts_with(&prefix));
-        let mut s = self.sources.write().unwrap();
+        let mut s = self.sources.write_or_recover();
         let before = s.len();
         s.retain(|x| x.id != id);
         if s.len() == before {
@@ -303,7 +298,7 @@ impl SourcesManager {
 
     /// Enables/disables a source (the backend stays instantiated).
     pub fn set_enabled(&self, id: &str, enabled: bool) -> Result<()> {
-        let mut s = self.sources.write().unwrap();
+        let mut s = self.sources.write_or_recover();
         let src = s
             .iter_mut()
             .find(|x| x.id == id)
@@ -316,7 +311,7 @@ impl SourcesManager {
     /// The order serves as try priority when several sources are candidates (#117).
     /// No-op if the source is already at the top/bottom.
     pub fn move_source(&self, id: &str, dir: i32) -> Result<()> {
-        let mut s = self.sources.write().unwrap();
+        let mut s = self.sources.write_or_recover();
         let pos = s
             .iter()
             .position(|x| x.id == id)
@@ -333,7 +328,7 @@ impl SourcesManager {
     /// Moves a source to an absolute position in the order (drag & drop, #464).
     /// `to` is clamped to the last position; unknown id is an error.
     pub fn move_source_to(&self, id: &str, to: usize) -> Result<()> {
-        let mut s = self.sources.write().unwrap();
+        let mut s = self.sources.write_or_recover();
         let pos = s
             .iter()
             .position(|x| x.id == id)
@@ -345,7 +340,7 @@ impl SourcesManager {
     }
 
     pub fn backend(&self, id: &str) -> Option<Arc<dyn SourceBackend>> {
-        self.backends.read().unwrap().get(id).cloned()
+        self.backends.read_or_recover().get(id).cloned()
     }
 
     /// Searches all enabled sources that support it (Qobuz #25;
@@ -398,13 +393,13 @@ impl SourcesManager {
                     )
                 );
                 if cacheable {
-                    if let Some((t, entries)) = self.browse_cache.lock().unwrap().get(uri)
+                    if let Some((t, entries)) = self.browse_cache.lock_or_recover().get(uri)
                         && t.elapsed() < REMOTE_BROWSE_CACHE_TTL
                     {
                         return Ok(entries.clone());
                     }
                     let entries = b.list(&path).await?;
-                    self.browse_cache.lock().unwrap().insert(
+                    self.browse_cache.lock_or_recover().insert(
                         uri.to_string(),
                         (std::time::Instant::now(), entries.clone()),
                     );

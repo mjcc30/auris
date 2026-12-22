@@ -1,0 +1,49 @@
+/* ---------- Toast ---------- */
+
+.install-btn { position: fixed; right: 16px; bottom: calc(var(--player-h) + 12px); z-index: 70; box-shadow: var(--shadow-card); }
+.toast {
+  position: fixed;
+  right: 16px; bottom: calc(var(--player-h) + 16px);
+  z-index: 100;
+  background: var(--surface-high);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-modal);
+  padding: 12px 18px;
+  font-size: 14px;
+  max-width: 420px;
+  animation: toast-in var(--dur-med) var(--ease);
+}
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* ---------- Scrollbars (#207) — fines et aux couleurs du thème ---------- */
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--accent) 55%, transparent) transparent;
+}
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--accent) 55%, transparent);
+  border-radius: 8px;
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover { background: var(--accent); background-clip: content-box; }
+
+/* ---------- Accessibilité : mouvement réduit ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+  .card:hover { transform: none; }
+}

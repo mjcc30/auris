@@ -2,7 +2,9 @@
 //! miss kept so the error says what happened (#832): no copy at all, a source
 //! that failed, or YouTube's rate limit ("Sign in to confirm you're not a bot").
 
-use auris_core::{AurisError, BrowseEntry, MatchCandidate, Result, Source, SourceKind, Track};
+use auris_core::{
+    AurisError, BrowseEntry, MatchCandidate, Result, RwLockExt, Source, SourceKind, Track,
+};
 
 use super::rules::{accepts, archive_query, rank, search_query};
 use crate::SourcesManager;
@@ -75,7 +77,7 @@ pub(super) fn open_error(target: &str, error: AurisError) -> AurisError {
 
 /// Enabled sources searched for a copy, in the configured order (#844).
 pub(super) fn ranked_sources(manager: &SourcesManager) -> Vec<Source> {
-    let order = manager.stream_order.read().unwrap().clone();
+    let order = manager.stream_order.read_or_recover().clone();
     let mut sources: Vec<(usize, Source)> = manager
         .list()
         .into_iter()

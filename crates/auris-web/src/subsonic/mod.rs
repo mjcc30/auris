@@ -7,15 +7,16 @@
 //!   On application error, HTTP 200 + `status:"failed"` (Subsonic
 //!   convention). `stream` and `getCoverArt` answer in binary.
 //! - Authentication (#103): if `system.access_token` is configured (#97),
-//!   each call must present this token — as parameter `p`, `t` or
-//!   `access_token`, or as `Authorization: Bearer <token>` header (Navidrome
-//!   style: the token plays the role of the password, `u`/`s` are free).
+//!   each call must present this token as the password: `p=<token>`,
+//!   `p=enc:<hex>`, `t=md5(token + s)` with `s=<salt>`, `access_token`, or an
+//!   `Authorization: Bearer <token>` header (`u` is free).
 //!   Without a configured token, the API stays open like the rest of the server.
 //! - Write support: `scrobble` (playback history), `star`/`unstar`
 //!   (track/album/artist favorites), `getStarred2`, `getRandomSongs`.
 //!   The rest of the writes (createPlaylist…) answers `failed` code 0.
 
 mod albums;
+mod auth;
 mod handlers;
 mod reply;
 mod serialize;
