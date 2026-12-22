@@ -20,7 +20,7 @@ use super::{
     reply::{fail, ok},
     serialize::{album_json, artist_json, child},
     stars::{self, Stars},
-    util::{get_usize, param, parse_range, urldecode},
+    util::{ByteRange, get_usize, param, parse_range, urldecode},
 };
 use crate::{AppState, stream_track_bytes};
 
@@ -268,35 +268,32 @@ pub(super) async fn handle(
                 Ok(bytes) => {
                     let ct = crate::audio_content_type(&t.uri);
                     let len = bytes.len() as u64;
-                    if let Some(range) = headers.get(header::RANGE).and_then(|v| v.to_str().ok())
-                        && let Some((start, end)) = parse_range(range, len)
-                    {
-                        let end = end.min(len.saturating_sub(1));
-                        let start = start.min(end);
-                        let slice = bytes[start as usize..=(end as usize)].to_vec();
-                        return (
+                    let range = headers
+                        .get(header::RANGE)
+                        .and_then(|v| v.to_str().ok())
+                        .map_or(ByteRange::Whole, |r| parse_range(r, len));
+                    let (status, body, content_range) = match range {
+                        ByteRange::Whole => (StatusCode::OK, bytes, None),
+                        ByteRange::Part(first, last) => (
                             StatusCode::PARTIAL_CONTENT,
-                            [
-                                (header::CONTENT_TYPE, ct),
-                                (header::CONTENT_LENGTH, slice.len().to_string().as_str()),
-                                (
-                                    header::CONTENT_RANGE,
-                                    format!("bytes {start}-{end}/{len}").as_str(),
-                                ),
-                                (header::ACCEPT_RANGES, "bytes"),
-                            ],
-                            slice,
-                        )
-                            .into_response();
-                    }
+                            bytes[first as usize..=last as usize].to_vec(),
+                            Some(format!("bytes {first}-{last}/{len}")),
+                        ),
+                        ByteRange::Unsatisfiable => (
+                            StatusCode::RANGE_NOT_SATISFIABLE,
+                            Vec::new(),
+                            Some(format!("bytes */{len}")),
+                        ),
+                    };
                     (
-                        StatusCode::OK,
+                        status,
                         [
                             (header::CONTENT_TYPE, ct),
-                            (header::CONTENT_LENGTH, len.to_string().as_str()),
+                            (header::CONTENT_LENGTH, body.len().to_string().as_str()),
                             (header::ACCEPT_RANGES, "bytes"),
                         ],
-                        bytes,
+                        content_range.map(|v| [(header::CONTENT_RANGE, v)]),
+                        body,
                     )
                         .into_response()
                 }
