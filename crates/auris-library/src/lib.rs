@@ -91,7 +91,7 @@ fn se(e: sled::Error) -> AurisError {
 impl Library {
     /// Opens (or creates) the library in `data_dir/library`.
     pub fn open(data_dir: &Path, sources: Arc<SourcesManager>) -> Result<Self> {
-        let db = migrate::open_index(data_dir)?;
+        let db = migrate::open_index(data_dir, migrate::COPY_FREE_BYTES)?;
         for t in [
             TREE_TRACKS,
             TREE_BY_URI,
@@ -130,9 +130,10 @@ impl Library {
         *self.memo.lock_or_recover() = Memos::default();
     }
 
-    /// Puts the index on disk: call it before the process ends.
+    /// Puts the index on disk: call it before the process ends. Gives up after
+    /// 5 s: Docker kills a container that takes 10 s to stop.
     pub fn flush(&self) -> Result<()> {
-        self.covers.flush()
+        self.covers.flush(std::time::Duration::from_secs(5))
     }
 
     pub fn sources(&self) -> Arc<SourcesManager> {

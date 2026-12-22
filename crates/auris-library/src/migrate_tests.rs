@@ -64,6 +64,10 @@ fn old_index(tag: &str) -> Old {
     lib.bio_set("alpha", "A band.").unwrap();
     lib.loudness_set(&ids[0].1, -14.0).unwrap();
     drop(lib);
+    // unknown to an older Auris
+    let db = retry(|| open_db(&root.join(INDEX_DIR))).unwrap();
+    assert!(db.drop_tree("cover_refs").unwrap());
+    drop(db);
     store_as_before_935(&root, &ids);
     Old { root, playlist }
 }
@@ -74,7 +78,11 @@ impl Old {
     }
 
     fn store(&self) -> CoverStore {
-        let db = retry(|| open_index(&self.root)).unwrap();
+        self.store_with(0)
+    }
+
+    fn store_with(&self, needed: u64) -> CoverStore {
+        let db = retry(|| open_index(&self.root, needed)).unwrap();
         CoverStore::open(&self.root, &db).unwrap()
     }
 
@@ -314,6 +322,71 @@ fn a_full_disk_stops_the_migration_until_the_next_start_935() {
     drop(store);
     std::fs::remove_file(&covers).unwrap();
     old.assert_migrates();
+}
+
+#[test]
+fn a_nearly_full_disk_does_not_start_the_migration_935() {
+    let old = old_index("no-room");
+    // left by a kill during an earlier copy
+    std::fs::create_dir_all(old.dir(COPY_DIR)).unwrap();
+    let store = old.store_with(u64::MAX);
+    assert!(!old.dir(COPY_DIR).exists());
+    assert!(!old.dir(OLD_DIR).exists());
+    let by_uri = store.db.open_tree("by_uri").unwrap();
+    for n in 0..TRACKS {
+        let id = crate::dec::<String>(&by_uri.get(uri(n)).unwrap().unwrap()).unwrap();
+        assert!(store.get(&id).as_deref() == Some(&picture(n)[..]), "{n}");
+    }
+    // one write is enough for sled to move its segments and fill the disk
+    let refs = || store.db.tree_names().iter().any(|t| t == b"cover_refs");
+    assert!(!refs());
+    let id = crate::dec::<String>(&by_uri.get(uri(0)).unwrap().unwrap()).unwrap();
+    store.forget(&id).unwrap();
+    assert!(!store.has(&id) && !refs());
+    store.put(&id, &picture(0)).unwrap();
+    assert!(store.get(&id).as_deref() == Some(&picture(0)[..]));
+    drop((by_uri, store));
+    old.assert_migrates();
+}
+
+#[test]
+fn a_disk_that_fills_up_stops_the_migration_before_a_batch_935() {
+    let old = old_index("room-lost");
+    let store = old.store();
+    assert!(move_batch(&old.dir(OLD_DIR), &store, COVER_BYTES).unwrap());
+    let moved = || store.db.open_tree("cover_refs").unwrap().len();
+    let before = moved();
+    let err = move_batch(&old.dir(OLD_DIR), &store, usize::MAX).unwrap_err();
+    assert!(err.to_string().contains("free some space"), "{err}");
+    assert_eq!(moved(), before);
+    let progress = store.db.open_tree(TREE_MIGRATION).unwrap();
+    assert_eq!(progress.get(TRIES).unwrap(), None, "not a death");
+    drop((progress, store));
+    old.assert_migrates();
+}
+
+#[test]
+fn room_is_enough_from_the_exact_size_935() {
+    assert!(room(Some(9), 10).is_err());
+    assert!(room(Some(10), 10).is_ok());
+    // a file system that does not tell must not block the migration for ever
+    assert!(room(None, 10).is_ok());
+}
+
+/// sled stores a value of this size in a file of its own.
+#[test]
+fn a_long_value_is_copied_with_the_index_935() {
+    let old = old_index("long");
+    let long = "A band. ".repeat(40_000);
+    let db = retry(|| open_db(&old.dir(INDEX_DIR))).unwrap();
+    let bios = db.open_tree("bios").unwrap();
+    bios.insert("beta", long.as_bytes()).unwrap();
+    drop((bios, db));
+    let lib = library(&old.root);
+    old.wait_moved();
+    let blobs = std::fs::read_dir(old.dir(INDEX_DIR).join("blobs")).unwrap();
+    assert_eq!(blobs.count(), 1);
+    assert!(lib.bio_get("beta").as_deref() == Some(&long[..]));
 }
 
 #[test]

@@ -18,7 +18,7 @@ use std::time::Duration;
 
 use auris_core::{AurisError, Result};
 
-use crate::covers::{CoverStore, flush};
+use crate::covers::{CoverStore, FLUSH_LIMIT, flush};
 use crate::{TREE_COVERS, TREE_TRACKS, se};
 
 pub(crate) const INDEX_DIR: &str = "library";
@@ -40,6 +40,9 @@ const MAX_TRIES: u8 = 5;
 const BATCH_BYTES: usize = 64_000_000;
 /// Enough for the index; pictures are not in it any more.
 const CACHE_BYTES: u64 = 64_000_000;
+/// Free disk space without which the migration does not start: sled cannot open
+/// an index on a full disk, so filling it would stop the server at every start.
+pub(crate) const COPY_FREE_BYTES: u64 = 256_000_000;
 
 fn open_db(path: &Path) -> sled::Result<sled::Db> {
     sled::Config::new()
@@ -59,8 +62,21 @@ fn retry<T, E>(mut f: impl FnMut() -> std::result::Result<T, E>) -> std::result:
     f()
 }
 
-/// Opens the index of `data_dir`, without its pictures if it had some.
-pub(crate) fn open_index(data_dir: &Path) -> Result<sled::Db> {
+/// An error if the disk has less than `needed` free bytes, `None` if unknown.
+fn room(free: Option<u64>, needed: u64) -> Result<()> {
+    match free {
+        Some(free) if free < needed => Err(AurisError::other(format!(
+            "{} MB free on the disk, {} MB needed: free some space",
+            free / 1_000_000,
+            needed / 1_000_000
+        ))),
+        _ => Ok(()),
+    }
+}
+
+/// Opens the index of `data_dir`, without its pictures if it had some and the
+/// disk has `needed` free bytes.
+pub(crate) fn open_index(data_dir: &Path, needed: u64) -> Result<sled::Db> {
     let [index, copy, old] = [INDEX_DIR, COPY_DIR, OLD_DIR].map(|d| data_dir.join(d));
     if !index.exists() && old.exists() {
         // stopped between the two renames, so the copy is complete
@@ -73,7 +89,9 @@ pub(crate) fn open_index(data_dir: &Path) -> Result<sled::Db> {
         return Ok(db);
     }
     tracing::info!("library: moving the covers out of the index (once, #935)");
-    if let Err(e) = copy_index(&db, &copy) {
+    let copied =
+        room(fs2::available_space(data_dir).ok(), needed).and_then(|()| copy_index(&db, &copy));
+    if let Err(e) = copied {
         tracing::warn!("library: covers stay in the index until the next start: {e}");
         let _ = std::fs::remove_dir_all(&copy);
         return Ok(db);
@@ -81,11 +99,17 @@ pub(crate) fn open_index(data_dir: &Path) -> Result<sled::Db> {
     drop(db);
     let swapped = retry(|| std::fs::rename(&index, &old)).and_then(|()| {
         std::fs::rename(&copy, &index).inspect_err(|_| {
-            let _ = std::fs::rename(&old, &index);
+            let _ = retry(|| std::fs::rename(&old, &index));
         })
     });
     if let Err(e) = swapped {
         tracing::warn!("library: covers stay in the index until the next start: {e}");
+    }
+    if !index.exists() {
+        // sled would create an empty one, and `library-old` would be deleted
+        return Err(AurisError::other(
+            "library: the index could not be put back, start Auris again",
+        ));
     }
     retry(|| open_db(&index)).map_err(se)
 }
@@ -106,7 +130,13 @@ fn copy_index(from: &sled::Db, copy: &Path) -> Result<()> {
             dest.insert(key, value).map_err(se)?;
         }
     }
-    flush(&to, copy)
+    flush(&to, copy, FLUSH_LIMIT)?;
+    // sled never syncs these: the values too large for its main file
+    for blob in std::fs::read_dir(copy.join("blobs"))? {
+        let file = std::fs::OpenOptions::new().write(true).open(blob?.path())?;
+        file.sync_all()?;
+    }
+    Ok(())
 }
 
 /// Step 2 in the background, if there is a `library-old`. Stops when the
@@ -120,8 +150,9 @@ pub(crate) fn spawn(data_dir: &Path, covers: &Arc<CoverStore>) {
     std::thread::spawn(move || {
         if let Err(e) = move_covers(&old, &covers) {
             tracing::warn!(
-                "library: moving the covers stopped, next try at the next start. If it \
-                 stops again, scan the library to get them back and delete {}: {e}",
+                "library: moving the covers stopped: {e}. Next try at the next start. If \
+                 it stops again with enough free space, scan the library to get them back \
+                 and delete {}",
                 old.display()
             );
         }
@@ -147,6 +178,9 @@ fn move_batch(old: &Path, covers: &CoverStore, max_bytes: usize) -> Result<bool>
     if progress.contains_key(DONE).map_err(se)? {
         return Ok(false);
     }
+    // the pictures of a batch, and as much left for the index and the rest
+    let needed = (max_bytes as u64).saturating_mul(2);
+    room(fs2::available_space(old).ok(), needed)?;
     start_try(&progress)?;
     let moved = copy_batch(old, covers, &progress, max_bytes);
     // still set only if the process died on the way

@@ -263,3 +263,16 @@ fn a_flush_puts_the_index_on_disk_935() {
     drop(lib);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// A factory reset deletes the folder while the server runs.
+#[test]
+fn a_cover_is_stored_after_a_factory_reset_935() {
+    let root = tmp("reset");
+    std::fs::create_dir_all(root.join("music")).unwrap();
+    let lib = open(&root);
+    std::fs::remove_dir_all(root.join("db/library-covers")).unwrap();
+    lib.put_cover("t", &picture(1)).unwrap();
+    assert!(lib.cover("t").as_deref() == Some(&picture(1)[..]));
+    drop(lib);
+    let _ = std::fs::remove_dir_all(&root);
+}
