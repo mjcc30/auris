@@ -34,8 +34,8 @@ test.describe("Apparence en cartes à aperçu (#435)", () => {
 
     const themeRow = page.locator(".set-row", { has: page.locator(".set-label", { hasText: /^Thème$/ }) });
     const cards = themeRow.locator(".app-card");
-    // 3 modes intégrés + aurora + classipod (mock)
-    await expect(cards).toHaveCount(5);
+    // 3 modes intégrés + aurora, classipod, timon, timon-light (mock)
+    await expect(cards).toHaveCount(7);
     // la carte active a la bordure accent
     await expect(cards.filter({ hasText: "Sombre" })).toHaveClass(/active/);
 
@@ -49,6 +49,46 @@ test.describe("Apparence en cartes à aperçu (#435)", () => {
     const pvMain = cards.filter({ hasText: "aurora" }).locator(".pv-main");
     expect(await pvMain.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgb(11, 16, 32)");
   });
+
+  // #911 — the packs bring their own accent while the saved one is the default gold.
+  for (const pack of [
+    { id: "timon", bg: "rgb(26, 23, 31)", surface: "rgb(34, 30, 39)", accent: "rgb(249, 187, 145)" },
+    { id: "timon-light", bg: "rgb(243, 238, 232)", surface: "rgb(251, 249, 247)", accent: "rgb(180, 104, 63)" },
+  ]) {
+    test(`${pack.id}: own preview, own accent over the default gold, chosen accent wins, back to gold`, async ({ page }) => {
+      const root = () => page.evaluate(() => {
+        const probe = document.body.appendChild(document.createElement("i"));
+        probe.style.color = "var(--accent)";
+        const colors = [getComputedStyle(document.body).backgroundColor, getComputedStyle(probe).color];
+        probe.remove();
+        return colors;
+      });
+      const GOLD = ["rgb(18, 18, 18)", "rgb(212, 175, 55)"];
+      await openApparence(page);
+      await expect.poll(root).toEqual(GOLD);
+
+      const card = page.locator(".app-card").filter({ has: page.getByText(pack.id, { exact: true }) });
+      const color = (sel: string) => card.locator(sel).evaluate((el) => getComputedStyle(el).backgroundColor);
+      await expect.poll(() => color(".pv-main")).toBe(pack.bg);
+      expect(await color(".pv-rail")).toBe(pack.surface);
+      expect(await color(".pv-block >> nth=0")).toBe(pack.accent);
+
+      await card.click();
+      await expect(card).toHaveClass(/active/);
+      await expect.poll(root).toEqual([pack.bg, pack.accent]);
+      expect(await appearance(page)).toMatchObject({ theme: pack.id, accent: "#D4AF37" });
+      await page.reload();
+      await expect.poll(root).toEqual([pack.bg, pack.accent]);
+
+      await openApparence(page);
+      await page.locator('.swatch[title="#aa00ff"]').click();
+      await expect.poll(root).toEqual([pack.bg, "rgb(170, 0, 255)"]);
+      await page.locator('.swatch[title="#d4af37"]').click();
+      await expect.poll(root).toEqual([pack.bg, pack.accent]);
+      await page.locator(".app-card", { hasText: "Sombre" }).click();
+      await expect.poll(root).toEqual(GOLD);
+    });
+  }
 
   test("arrière-plan « Pochette (glow) » : persisté 'cover' + .bg-glow sur la pochette courante", async ({ page }) => {
     await openApparence(page);

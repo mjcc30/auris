@@ -3,8 +3,8 @@
 
 import { ACCENT_PRESETS, contrastRatio, luminance, onAccentFor, shade } from "./text";
 
-/** "light" is the built-in theme; "light-pack" a theme pack declaring `color-scheme: light`. */
-export type AccentScheme = "dark" | "light" | "light-pack";
+/** Of the built-in theme, or of the theme pack (`color-scheme: light`). */
+type AccentScheme = "dark" | "light";
 
 type AccentVars = Record<"--accent" | "--accent-dark" | "--accent-ink" | "--on-accent", string | null>;
 
@@ -37,13 +37,18 @@ function darkenedFor(accent: string, grounds: string[], ratio: number): string {
 }
 
 /**
- * Accent variables for the chosen accent and the real theme; `grounds` are the
- * background colors of that theme. `null` leaves the variable to the stylesheet:
- * theme-light.css holds the light version of the default gold.
+ * Accent variables for the saved accent and the real theme; `grounds` are the
+ * background colors of that theme, `sheet` the accent its stylesheet declares.
+ * The default gold gives way to that one (#911): `null` leaves the variable to
+ * the stylesheet, theme-light.css or the pack.
  */
-export function accentVars(accent: string, scheme: AccentScheme, grounds: string[]): AccentVars {
-  if (scheme === "light" && accent.toLowerCase() === DEFAULT_ACCENT) {
-    return { "--accent": null, "--accent-dark": null, "--accent-ink": null, "--on-accent": null };
+export function accentVars(saved: string, scheme: AccentScheme, grounds: string[], sheet = { accent: DEFAULT_ACCENT, ink: DEFAULT_ACCENT }): AccentVars {
+  let accent = saved;
+  if (saved.toLowerCase() === DEFAULT_ACCENT && sheet.accent.toLowerCase() !== DEFAULT_ACCENT) {
+    if (sheet.ink !== sheet.accent || !/^#[0-9a-f]{6}$/i.test(sheet.accent)) {
+      return { "--accent": null, "--accent-dark": null, "--accent-ink": null, "--on-accent": null };
+    }
+    accent = sheet.accent; // a pack that only declares --accent: derive the others from it
   }
   let color = accent;
   let ink = accent;
@@ -66,10 +71,12 @@ export function accentVars(accent: string, scheme: AccentScheme, grounds: string
 /** Writes the accent variables on `root`, whose theme (attribute, pack stylesheet) is already set. */
 export function applyAccent(root: HTMLElement, accent: string, builtinLight: boolean): void {
   const style = getComputedStyle(root);
+  const read = (name: string) => style.getPropertyValue(name).trim();
   const light = builtinLight || style.colorScheme.includes("light");
-  const scheme = builtinLight ? "light" : light ? "light-pack" : "dark";
-  const grounds = GROUND_VARS.map((name) => style.getPropertyValue(name).trim());
+  // the inline accent of the previous call would hide the one of the stylesheet
+  for (const name of ["--accent", "--accent-ink"]) root.style.removeProperty(name);
+  const vars = accentVars(accent, light ? "light" : "dark", GROUND_VARS.map(read), { accent: read("--accent"), ink: read("--accent-ink") });
   // For the light rules of theme-light.css that a light pack needs too.
   root.dataset.scheme = light ? "light" : "dark";
-  for (const [name, value] of Object.entries(accentVars(accent, scheme, grounds))) root.style.setProperty(name, value);
+  for (const [name, value] of Object.entries(vars)) root.style.setProperty(name, value);
 }
