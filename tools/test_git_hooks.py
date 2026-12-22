@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The secrets scan of .githooks/pre-commit and pre-push: what it refuses (#914), and that it
-fails closed (#912).
+"""The checks of .githooks/pre-commit and pre-push: the secrets scan (#914, #924), the file
+names and sizes (#922), and that they fail closed (#912).
 
 Each test runs the real hook through git (commit or push) in a throwaway
 repository: a secret is refused, a clean change is accepted, and a scan that
@@ -68,6 +68,14 @@ akiaexampleexampleaa is not an upper case key
 BROKEN_GREP = "#!/bin/sh\nexit 2\n"
 BROKEN_PATTERN_GREP = '#!/bin/sh\nif [ "$1" = "-anE" ]; then exit 2; fi\nPATH="${PATH#*:}" exec grep "$@"\n'
 BROKEN_CREDENTIAL_GREP = BROKEN_PATTERN_GREP.replace("-anE", "-aniE")
+BROKEN_NAME_GREP = '#!/bin/sh\ncase "$*" in *id_rsa*) exit 2 ;; esac\nPATH="${PATH#*:}" exec grep "$@"\n'
+# A stand-in for git that runs ACTION for the calls whose arguments contain OPTION.
+FAKE_GIT = '#!/bin/sh\ncase " $* " in *" OPTION "*) ACTION ;; esac\nPATH="${PATH#*:}" exec git "$@"\n'
+
+SIZE_LIMIT = 5 * 1024 * 1024
+# Few lines and exactly the limit: the size counts, not the number of lines (#922).
+BINARY_AT_LIMIT = bytes(range(256)) * (SIZE_LIMIT // 256)
+TEXT_AT_LIMIT = (b"x" * 1023 + b"\n") * (SIZE_LIMIT // 1024)
 
 
 class HookCase(unittest.TestCase):
@@ -85,7 +93,7 @@ class HookCase(unittest.TestCase):
         (hooks / self.hook).chmod(0o755)
         (self.tmp / "gitconfig").write_text(
             "[user]\n\tname = Test\n\temail = test@example.com\n[init]\n\tdefaultBranch = main\n"
-            "[core]\n\tautocrlf = false\n",
+            "[core]\n\tautocrlf = false\n\tprotectNTFS = false\n",
             encoding="utf-8",
         )
         self.env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
@@ -121,11 +129,27 @@ class HookCase(unittest.TestCase):
         for name in ("TMPDIR", "TMP", "TEMP"):
             self.env[name] = str(self.tmp / "missing")
 
+    def stage(self, name, content="x\n", mode="100644"):
+        # Straight into the index: Windows cannot create every name, nor a symlink.
+        if mode == "160000":
+            blob = "1" * 40
+        else:
+            source = self.tmp / "blob"
+            source.write_bytes(content if isinstance(content, bytes) else content.encode("utf-8"))
+            blob = self.git("hash-object", "-w", "--no-filters", source.as_posix()).stdout.strip()
+        self.git("update-index", "--add", "--cacheinfo", f"{mode},{blob},{name}")
+
+    def break_git(self, option, action="exit 3"):
+        self.replace_tool("git", FAKE_GIT.replace("OPTION", option).replace("ACTION", action))
+
     def replace_grep(self, script):
+        self.replace_tool("grep", script)
+
+    def replace_tool(self, name, script):
         fake = self.tmp / "bin"
-        fake.mkdir()
-        (fake / "grep").write_text(script, encoding="utf-8", newline="\n")
-        (fake / "grep").chmod(0o755)
+        fake.mkdir(exist_ok=True)
+        (fake / name).write_text(script, encoding="utf-8", newline="\n")
+        (fake / name).chmod(0o755)
         # git puts its own folders first on the PATH: prepend from BASH_ENV,
         # which bash reads before the hook.
         rc = self.tmp / "bash_env"
@@ -266,6 +290,85 @@ class PreCommitTest(HookCase):
         (self.repo / "config.txt").unlink()  # git diff would read the same content from it
         self.assert_refused(self.git("commit", "-m", "test: change", check=False), "secrets scan could not run")
 
+    def commit_staged(self):
+        return self.git("commit", "-m", "test: change", check=False)
+
+    def assert_staged_refused(self, name, message, content="x\n"):
+        self.stage(name, content)
+        self.assert_refused(self.commit_staged(), message)
+        self.git("reset", "-q")
+
+    # git quotes an unusual name, which hid it from the name checks (#922).
+    def test_forbidden_name_refused(self):
+        for name in ("cle.pem", "cl\xe9.pem", "my key.pem", 'a"b.pem', "sub dir/it's.key", "tab\there.pem"):
+            with self.subTest(name):
+                self.assert_staged_refused(name, "fichier sensible")
+
+    def test_built_asset_refused(self):
+        for name in ("app.js", "\xe9t\xe9.js", "my app.js", 'a"b.js'):
+            with self.subTest(name):
+                self.assert_staged_refused(f"ui/dist/assets/{name}", "ui/dist/assets/ est stag")
+
+    def test_unusual_harmless_name_accepted(self):
+        for name in ("cl\xe9.txt", "my key.pem.md", 'a"b.txt', "docs/ui/dist/assets/\xe9.js"):
+            self.stage(name)
+        self.assert_accepted(self.commit_staged())
+
+    # The limit is in bytes of the staged blob, not in lines (#922).
+    def test_file_over_the_size_limit_refused(self):
+        for name, content in {"big.bin": BINARY_AT_LIMIT, "big.txt": TEXT_AT_LIMIT, "gros \xe9t\xe9.txt": TEXT_AT_LIMIT}.items():
+            with self.subTest(name):
+                self.assert_staged_refused(name, "fichier > 5 Mo", content + b"x")
+
+    def test_file_at_the_size_limit_accepted(self):
+        self.stage("big.bin", BINARY_AT_LIMIT)
+        self.stage("big.txt", TEXT_AT_LIMIT)
+        self.assert_accepted(self.commit_staged())
+
+    def test_renamed_file_over_the_size_limit_refused(self):
+        self.commit_file("big.txt", TEXT_AT_LIMIT + b"x")
+        self.git("mv", "big.txt", "moved.txt")
+        self.assert_refused(self.commit_staged(), "fichier > 5 Mo")
+
+    def test_submodule_accepted(self):
+        self.stage("module", mode="160000")
+        self.assert_accepted(self.commit_staged())
+
+    # A tracked symlink replaced by a regular file has the status T (#924).
+    def replace_symlink(self, name, content):
+        self.stage(name, "target", mode="120000")
+        self.git("commit", "-q", "--no-verify", "-m", "test: setup")
+        self.stage(name, content)
+        self.assertEqual(self.git("diff", "--cached", "--name-status").stdout.split()[0], "T")
+        return self.commit_staged()
+
+    def test_secret_in_a_file_replacing_a_symlink_refused(self):
+        self.assert_refused(self.replace_symlink("link", f"key {FAKE_SECRET}\n"), "secret potentiel")
+
+    def test_forbidden_name_replacing_a_symlink_refused(self):
+        self.assert_refused(self.replace_symlink("cle.pem", "x\n"), "fichier sensible")
+
+    def test_big_file_replacing_a_symlink_refused(self):
+        self.assert_refused(self.replace_symlink("link", TEXT_AT_LIMIT + b"x"), "fichier > 5 Mo")
+
+    def test_clean_file_replacing_a_symlink_accepted(self):
+        self.assert_accepted(self.replace_symlink("link", "nothing to hide\n"))
+
+    def test_broken_file_checks_refused(self):
+        for option, action in (
+            ("--name-only", "exit 3"),
+            ("--raw", "exit 3"),
+            ("cat-file", "exit 3"),
+            ("cat-file", "cat > /dev/null; echo 1234 missing; exit 0"),
+        ):
+            with self.subTest(option, action=action):
+                self.break_git(option, action)
+                self.assert_refused(self.commit("nothing to hide\n"), "could not run")
+
+    def test_broken_name_scan_refused(self):
+        self.replace_grep(BROKEN_NAME_GREP)
+        self.assert_refused(self.commit("nothing to hide\n"), "could not run")
+
 
 class PrePushTest(HookCase):
     hook = "pre-push"
@@ -355,6 +458,103 @@ class PrePushTest(HookCase):
         path.unlink()
         (self.repo / "config.txt").unlink()  # git log could read the same content from it
         self.assert_refused(self.git("push", "origin", "topic", check=False), "secrets scan could not run")
+
+    # A merge of main into the topic branch: only the lines of the resolution
+    # itself are new (#924).
+    def merge_main(self, resolution, main="main\n", topic="topic\n", name="config.txt"):
+        self.commit_file(name, topic)
+        self.git("checkout", "-q", "main")
+        self.commit_file(name, main)
+        self.git("push", "-q", "--no-verify", "origin", "main")
+        self.git("checkout", "-q", "topic")
+        self.assertNotEqual(self.git("merge", "main", check=False).returncode, 0, "no conflict to resolve")
+        self.commit_file(name, resolution)
+        self.assertEqual(len(self.git("log", "-1", "--format=%p").stdout.split()), 2)
+        return self.git("push", "origin", "topic", check=False)
+
+    def test_secret_added_in_a_merge_resolution_refused(self):
+        self.assert_refused(self.merge_main(f"topic\nmain\nkey {FAKE_SECRET}\n"), "secret potentiel")
+
+    def test_secret_in_a_merge_resolution_marked_binary_refused(self):
+        self.commit_file(".gitattributes", "*.txt -diff\n")
+        self.assert_refused(self.merge_main(f"topic\nmain\nkey {FAKE_SECRET}\n"), "secret potentiel")
+
+    def test_secret_in_a_utf16_merge_resolution_refused(self):
+        out = self.merge_main(
+            f"\ufefftopic\nkey {FAKE_SECRET}\n".encode("utf-16-le"),
+            main="\ufeffmain\n".encode("utf-16-le"),
+            topic="\ufefftopic\n".encode("utf-16-le"),
+        )
+        self.assert_refused(out, "secret potentiel")
+
+    def test_secret_from_the_topic_kept_by_a_merge_refused(self):
+        secret = f"key {FAKE_SECRET}\n"
+        self.assert_refused(self.merge_main("main\n" + secret, topic=secret), "secret potentiel")
+
+    def test_clean_merge_resolution_accepted(self):
+        self.assert_accepted(self.merge_main("topic\nmain\nboth\n"))
+
+    def test_line_of_main_kept_by_a_merge_accepted(self):
+        secret = f"key {FAKE_SECRET}\n"
+        self.assert_accepted(self.merge_main("topic\n" + secret, main=secret))
+
+    def test_line_of_main_next_to_a_change_accepted(self):
+        # A context line that starts with + is not an added line.
+        self.git("checkout", "-q", "main")
+        self.commit_file("sample.diff", f"+key {FAKE_SECRET}\nend\n")
+        self.git("push", "-q", "--no-verify", "origin", "main")
+        self.git("checkout", "-q", "topic")
+        self.git("merge", "-q", "main")
+        self.commit_file("sample.diff", f"+key {FAKE_SECRET}\nchanged\n")
+        self.assert_accepted(self.git("push", "origin", "topic", check=False))
+
+    def merge_branches(self, *names, extra):
+        # Merges without conflict, with a file that no parent has.
+        for name in names:
+            self.git("checkout", "-q", "-b", name, "main")
+            self.commit_file(name, name + "\n")
+        self.git("checkout", "-q", "topic")
+        self.commit_file("topic", "topic\n")
+        self.git("merge", "-q", "--no-commit", *names)
+        self.commit_file("extra", extra)
+        self.assertEqual(len(self.git("log", "-1", "--format=%p").stdout.split()), len(names) + 1)
+        return self.git("push", "origin", "topic", check=False)
+
+    def test_secret_added_in_a_merge_without_conflict_refused(self):
+        self.assert_refused(self.merge_branches("one", extra=f"key {FAKE_SECRET}\n"), "secret potentiel")
+
+    def test_secret_added_in_an_octopus_merge_refused(self):
+        self.assert_refused(self.merge_branches("one", "two", extra=f"key {FAKE_SECRET}\n"), "secret potentiel")
+
+    def test_clean_octopus_merge_accepted(self):
+        self.assert_accepted(self.merge_branches("one", "two", extra="nothing to hide\n"))
+
+    def test_unreadable_merge_resolution_refused(self):
+        self.merge_main("topic\nmain\nboth\n")
+        self.git("push", "-q", "--no-verify", "origin", ":topic")
+        blob = self.git("rev-parse", "HEAD:config.txt").stdout.strip()
+        path = self.repo / ".git" / "objects" / blob[:2] / blob[2:]
+        path.chmod(0o644)
+        path.unlink()
+        (self.repo / "config.txt").unlink()
+        self.assert_refused(self.git("push", "origin", "topic", check=False), "secrets scan could not run")
+
+    def test_broken_octopus_scan_refused(self):
+        self.break_git("--min-parents=3")
+        self.assert_refused(self.push("nothing to hide\n"), "secrets scan could not run")
+
+    # The tracked names are read like in pre-commit (#922).
+    def test_forbidden_tracked_name_refused(self):
+        for name in ("cle.pem", "cl\xe9.pem", 'a"b.pem', "my key.pem"):
+            with self.subTest(name):
+                self.stage(name)
+                self.git("commit", "-q", "--no-verify", "-m", "test: setup")
+                self.assert_refused(self.git("push", "origin", "topic", check=False), "fichier sensible")
+                self.git("reset", "-q", "--hard", "main")
+
+    def test_broken_tracked_names_refused(self):
+        self.break_git("ls-files")
+        self.assert_refused(self.push("nothing to hide\n"), "could not run")
 
 
 del HookCase  # abstract: unittest would collect it and run it without a hook
