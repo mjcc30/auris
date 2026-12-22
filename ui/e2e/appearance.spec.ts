@@ -18,13 +18,6 @@ async function openApparence(p: import("@playwright/test").Page) {
   await expect(group).toHaveClass(/open/);
 }
 
-async function resetAppearance(page: import("@playwright/test").Page) {
-  // le mock ne reset pas settings : on pose un état connu (anti-fuite entre specs)
-  await page.request.put("/api/settings", {
-    data: { appearance: { theme: "dark", background: null, accent: "#D4AF37", language: "fr", theme_settings: {}, text_scale: "default" } },
-  });
-}
-
 async function appearance(page: import("@playwright/test").Page) {
   const s = await page.request.get("/api/settings").then((r) => r.json());
   return s.appearance as { theme: string; background: string | null };
@@ -34,7 +27,6 @@ test.describe("Apparence en cartes à aperçu (#435)", () => {
   test.beforeEach(async ({ page }) => {
     await page.request.post("/api/__test/reset");
     await page.goto("/");
-    await resetAppearance(page);
   });
 
   test("cartes mode (Clair/Sombre/Système) + packs, sélection persistée via API", async ({ page }) => {

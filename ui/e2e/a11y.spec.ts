@@ -188,11 +188,6 @@ test.describe("accent per theme (#900)", () => {
     await page.goto("/");
   });
 
-  // the mock's reset keeps the appearance settings
-  test.afterAll(async ({ request }) => {
-    await request.put("/api/settings", { data: { appearance: { theme: "dark", accent: GOLD, language: "fr", background: null } } });
-  });
-
   for (const accent of [GOLD, "#fff3a0", "#0000ff"]) {
     test(`light, accent ${accent}: ring, tab, chip, icon and seek fill are readable`, async ({ page }) => {
       await setTheme(page, "light", accent);
