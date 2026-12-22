@@ -102,7 +102,16 @@ async fn scan_index_recherche() {
         auris_core::AudioFormat::Pcm { .. }
     ));
 
-    // idempotent re-scan: no duplicates
+    // from a track to the entries of its album and artist (#926)
+    assert_eq!(lib.album_id_of(&t).as_ref(), Some(&albums[0].id));
+    let artist = lib.artist_id_by_name(&t.artist.to_uppercase());
+    assert_eq!(artist.as_ref(), Some(&artists[0].id));
+    assert_eq!(lib.artist_id_by_name("nobody"), None);
+
+    // idempotent re-scan: no duplicates, the first date is kept (#926)
+    let mut old = t.clone();
+    old.added_at = 1_000;
+    lib.upsert_track(&old).unwrap();
     lib.scan_source(&src.id).unwrap();
     for _ in 0..200 {
         if !lib.scan_status().running {
@@ -111,6 +120,11 @@ async fn scan_index_recherche() {
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
     assert_eq!(lib.track_count(), 2, "le re-scan ne doit pas doublonner");
+    let rescanned = lib.get_by_uri(&uri).unwrap();
+    assert_eq!((rescanned.id, rescanned.added_at), (t.id, 1_000));
+    // the oldest track dates the album
+    let dates: Vec<_> = lib.album_dates().into_iter().collect();
+    assert_eq!(dates, [(t.album_key, 1_000)]);
 
     let _ = std::fs::remove_dir_all(&root);
 }

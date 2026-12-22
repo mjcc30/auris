@@ -7,7 +7,10 @@ use std::sync::Arc;
 use auris_core::{Album, Artist, DecadeFacet, GenreFacet, LibraryStats, MutexExt, Track, fold};
 
 use crate::index::album_key_of;
-use crate::{Library, TREE_ALBUMS, TREE_ARTISTS, TREE_BY_URI, TREE_TRACKS, dec};
+use crate::{
+    Library, TREE_ALBUM_BY_KEY, TREE_ALBUMS, TREE_ARTIST_BY_KEY, TREE_ARTISTS, TREE_BY_URI,
+    TREE_TRACKS, dec,
+};
 
 const TTL_TRACKS: std::time::Duration = std::time::Duration::from_secs(10);
 const TTL_ALBUMS: std::time::Duration = std::time::Duration::from_secs(30);
@@ -29,12 +32,17 @@ impl Library {
     }
 
     pub fn tracks(&self) -> Vec<Track> {
+        self.shared_tracks().as_ref().clone()
+    }
+
+    /// The list of `tracks()` without the copy, to read it once.
+    fn shared_tracks(&self) -> Arc<Vec<Track>> {
         {
             let m = self.memo.lock_or_recover();
             if let Some((at, v)) = &m.tracks
                 && at.elapsed() < TTL_TRACKS
             {
-                return v.as_ref().clone();
+                return v.clone();
             }
         }
         let tree = self.tree(TREE_TRACKS);
@@ -56,7 +64,7 @@ impl Library {
         });
         let arc = Arc::new(out);
         self.memo.lock_or_recover().tracks = Some((std::time::Instant::now(), arc.clone()));
-        arc.as_ref().clone()
+        arc
     }
 
     /// Track page (genre/decade filters + q substring on title/artist/album),
@@ -134,6 +142,36 @@ impl Library {
             .filter(|t| t.album_key == album_key_of(&album))
             .collect();
         Some((album, tracks))
+    }
+
+    /// Id of the album of a track, as `album()` takes it. `None` when the index
+    /// has no such album: track played outside a scan, streaming track (#926).
+    pub fn album_id_of(&self, t: &Track) -> Option<String> {
+        self.id_by_key(TREE_ALBUM_BY_KEY, &t.album_key)
+    }
+
+    /// Id of an artist, as `artist()` takes it. Only album artists have one.
+    pub fn artist_id_by_name(&self, name: &str) -> Option<String> {
+        self.id_by_key(TREE_ARTIST_BY_KEY, &name.to_lowercase())
+    }
+
+    fn id_by_key(&self, tree: &str, key: &str) -> Option<String> {
+        dec(&self.tree(tree).get(key.as_bytes()).ok()??).ok()
+    }
+
+    /// Date each album entered the library, by album key: the oldest
+    /// `added_at` of its tracks. One pass over the index, for a whole list.
+    pub fn album_dates(&self) -> HashMap<String, i64> {
+        let mut dates: HashMap<String, i64> = HashMap::new();
+        for t in self.shared_tracks().iter() {
+            match dates.get_mut(&t.album_key) {
+                Some(date) => *date = t.added_at.min(*date),
+                None => {
+                    dates.insert(t.album_key.clone(), t.added_at);
+                }
+            }
+        }
+        dates
     }
 
     pub fn artists(&self) -> Vec<Artist> {

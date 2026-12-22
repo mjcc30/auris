@@ -7,8 +7,7 @@ use serde_json::{Value, json};
 
 use super::{
     reply::ok,
-    serialize::album_json,
-    stars::Stars,
+    serialize::Entities,
     util::{get_usize, param},
 };
 use crate::AppState;
@@ -62,32 +61,25 @@ pub(super) fn sort_albums(
     albums
 }
 
-pub(super) fn album_list(s: &AppState, params: &HashMap<String, String>) -> Response {
-    let r#type = param(params, "type").unwrap_or("alphabeticalByName");
-    let stars = Stars::load(&s.library);
-    if r#type == "starred" {
+/// `getAlbumList` (`key` = `albumList`) and `getAlbumList2` (`albumList2`):
+/// same data.
+pub(super) fn album_list(s: &AppState, params: &HashMap<String, String>, key: &str) -> Response {
+    let albums = match param(params, "type").unwrap_or("alphabeticalByName") {
         // favorites (#103): starred albums via star/getStarred2
-        let albums: Vec<Value> = s
-            .library
-            .favorite_albums()
-            .iter()
-            .map(|a| album_json(a, None, &stars))
-            .collect();
-        return ok(json!({ "albumList2": { "album": albums } }));
-    }
-    if r#type == "frequent" {
-        return ok(json!({ "albumList2": { "album": [] } }));
-    }
-    let offset = get_usize(params, "offset", 0);
-    let size = get_usize(params, "size", 500);
-    let genre = param(params, "genre");
-    let mut albums = s.library.albums();
-    albums = sort_albums(albums, r#type, genre, &s.library);
-    let albums: Vec<Value> = albums
+        "starred" => s.library.favorite_albums(),
+        "frequent" => Vec::new(),
+        r#type => sort_albums(
+            s.library.albums(),
+            r#type,
+            param(params, "genre"),
+            &s.library,
+        )
         .into_iter()
-        .skip(offset)
-        .take(size)
-        .map(|a| album_json(&a, None, &stars))
-        .collect();
-    ok(json!({ "albumList2": { "album": albums } }))
+        .skip(get_usize(params, "offset", 0))
+        .take(get_usize(params, "size", 500))
+        .collect(),
+    };
+    let entities = Entities::load(&s.library);
+    let albums: Vec<Value> = albums.iter().map(|a| entities.album(a, None)).collect();
+    ok(json!({ key: { "album": albums } }))
 }
