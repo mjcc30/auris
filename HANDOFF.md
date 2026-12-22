@@ -7,6 +7,7 @@
 - **Condvar waits** return a poisoned guard too: `unwrap_or_else(PoisonError::into_inner)` in `live.rs` and `stream_cache/reader.rs`.
 - **Local verification**: `auris serve` exits when another Auris already answers on the port, and curl then talks to that one. Parallel tasks all default to 8799: pick another port and check the listening PID.
 - **cargo-mutants on D:**: `fs::tests::replaces_without_touching_the_old_file_597` fails when the temp dir is on D: ("Fonction incorrecte", OS error 1); it passes with the default temp dir.
+- **Mutants differ per OS**: `PluginHost::stop -> ()` is caught on Windows (a running exe cannot be deleted) but survived on Linux. CI scores Linux, so check survivors in WSL.
 
 ## 2026-12-21 (v78) — #889 yt-dlp sur ARM 32 bits, #666 Deezer en entier par matching (Claude Code)
 
