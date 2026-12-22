@@ -25,7 +25,9 @@ Auris **reads** the state of Tailscale and tells you what is missing. Since
 (`<data_dir>/bin/`, downloaded from pkgs.tailscale.com with the published
 SHA256 verified first, after a consent popup), **connect the machine**
 (`tailscale up`, with the headless login URL shown in the UI) and **publish
-Auris** (`tailscale serve`). Each action runs only after your click; the
+Auris** (`tailscale serve`). Each action runs only after your click, except
+the [redirect from port 80](#the-name-typed-without-https), kept in line with
+the publication when Auris starts; the
 manual commands below remain usable. The read-only status route
 (`GET /api/remote-access`) never runs a write command.
 
@@ -76,7 +78,7 @@ on this machine. **Refresh** reads the state again after an action.
   mode yourself — Auris does not manage the daemon).
 - **Publish over HTTPS** runs `tailscale serve --bg --https=<port>
   http://127.0.0.1:<auris_port>` on the first free HTTPS port (443, else 8443,
-  else 10000).
+  else 10000), then adds the redirect from port 80 (next section).
 
 | Badge (state) | Meaning | What to do |
 |---|---|---|
@@ -93,6 +95,47 @@ The **Security** block of the section also holds the *HTTPS terminated by a
 proxy (Tailscale serve)* checkbox: it writes `system.behind_tls_proxy` (see the
 reverse proxy section below). Leave it unticked with Tailscale Serve, which
 already sends `X-Forwarded-Proto: https`.
+
+### The name typed without https
+
+A browser that is given `<name>.ts.net` alone may try plain HTTP first. Auris
+therefore also publishes port 80 of the Tailscale name, only to **redirect** to
+the HTTPS address, same path and query (#940):
+
+```bash
+tailscale serve --bg --http=80 http://127.0.0.1:3000/__tailscale-https
+```
+
+- Auris runs this command itself after **Publish over HTTPS**, and when it
+  starts if it is already published: an existing installation has nothing to
+  do. It needs Tailscale 1.52 or later; with an older one HTTPS works as
+  before, without the redirect.
+- The interface is never served over HTTP, the redirect only leads to the
+  published address, and port 80 is open to your tailnet only.
+- Port 80 is left alone, with a line in the log, when another `tailscale serve`
+  entry uses it or when another program of the machine listens on it (the web
+  interface of a NAS for example): type `https://` in that case.
+
+### Switch remote access off
+
+`DELETE /api/remote-access/tailscale/serve` removes the HTTPS entry and the
+redirect, and no entry that Auris did not create (the settings page has no
+button for it yet):
+
+```bash
+curl -X DELETE -H "Authorization: Bearer <access token>" \
+  http://127.0.0.1:3000/api/remote-access/tailscale/serve
+```
+
+By hand, with the HTTPS port in use:
+
+```bash
+tailscale serve --http=80 --set-path=/ off
+tailscale serve --https=443 --set-path=/ off
+```
+
+If only the HTTPS entry is removed by hand, Auris removes the redirect at its
+next start.
 
 ### Serve, not Funnel
 
