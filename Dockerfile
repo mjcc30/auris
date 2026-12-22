@@ -24,7 +24,6 @@ RUN npm run build
 #   docker build --build-arg GIT_REV=$(git rev-parse HEAD) -t auris:local .
 ARG GIT_REV=unknown
 FROM rust:1-bookworm AS builder
-ARG GIT_REV=unknown
 RUN apt-get update && apt-get install -y --no-install-recommends \
       libasound2-dev libssl-dev pkg-config \
     && rm -rf /var/lib/apt/lists/*
@@ -32,6 +31,9 @@ WORKDIR /build
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
 COPY --from=ui /build/ui/dist ui/dist
+# .git is not in the build context: the build scripts take the commit from
+# GIT_REV (#952). Declared here so a new commit keeps the dependency layer.
+ARG GIT_REV=unknown
 # cache BuildKit : rebuilds locaux rapides (deps cargo conservees entre builds).
 # /usr/local/cargo lui-meme contient le toolchain : on ne monte que registry + git.
 # /build/target reste dans la layer (sinon un cache-hit du RUN ne restaure pas le
@@ -51,10 +53,12 @@ ARG GIT_REV=unknown
 LABEL org.opencontainers.image.revision="${GIT_REV}" \
       org.opencontainers.image.source="https://github.com/mjcc30/auris"
 
+# AURIS_CONTAINER_IMAGE: no in-place update, stable releases only (#952).
 ENV AURIS_DATA_DIR=/data \
     AURIS_HOST=0.0.0.0 \
     AURIS_PORT=3000 \
-    AURIS_AUTO_UPDATE=false
+    AURIS_AUTO_UPDATE=false \
+    AURIS_CONTAINER_IMAGE=1
 EXPOSE 3000
 VOLUME ["/data"]
 # /dev/snd est monté au lancement (--device /dev/snd ou devices: [/dev/snd])

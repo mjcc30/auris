@@ -3,6 +3,8 @@
 
 use std::process::Command;
 
+include!("../auris-web/build_stamp.rs");
+
 fn git(args: &[&str]) -> Option<String> {
     let out = Command::new("git").args(args).output().ok()?;
     if !out.status.success() {
@@ -13,8 +15,14 @@ fn git(args: &[&str]) -> Option<String> {
 }
 
 fn main() {
-    let describe =
-        git(&["describe", "--tags", "--always", "--dirty"]).unwrap_or_else(|| "unknown".into());
+    // Declaring a trigger drops cargo's default one (any file of the package),
+    // so that one is declared too.
+    println!("cargo:rerun-if-changed=.");
+    println!("cargo:rerun-if-changed=../auris-web/build_stamp.rs");
+    println!("cargo:rerun-if-env-changed=GIT_REV");
+    let describe = commit_stamp(std::env::var("GIT_REV").ok().as_deref(), || {
+        git(&["describe", "--tags", "--always", "--dirty"])
+    });
     println!("cargo:rustc-env=AURIS_GIT_DESCRIBE={describe}");
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
