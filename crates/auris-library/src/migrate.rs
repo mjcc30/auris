@@ -16,7 +16,7 @@ use std::path::Path;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use auris_core::{AurisError, Result};
+use auris_core::{AurisError, MutexExt, Result};
 
 use crate::covers::{CoverStore, FLUSH_LIMIT, flush};
 use crate::{TREE_COVERS, TREE_TRACKS, se};
@@ -42,7 +42,8 @@ const BATCH_BYTES: usize = 64_000_000;
 const CACHE_BYTES: u64 = 64_000_000;
 /// Free disk space without which the migration does not start: sled cannot open
 /// an index on a full disk, so filling it would stop the server at every start.
-pub(crate) const COPY_FREE_BYTES: u64 = 256_000_000;
+/// A library of 16,000 tracks needs about 370 MB.
+pub(crate) const COPY_FREE_BYTES: u64 = 512_000_000;
 
 fn open_db(path: &Path) -> sled::Result<sled::Db> {
     sled::Config::new()
@@ -174,31 +175,77 @@ fn move_covers(old: &Path, covers: &Weak<CoverStore>) -> Result<()> {
 
 /// Moves about `max_bytes` of pictures; `false` when none is left.
 fn move_batch(old: &Path, covers: &CoverStore, max_bytes: usize) -> Result<bool> {
-    let progress = covers.db.open_tree(TREE_MIGRATION).map_err(se)?;
-    if progress.contains_key(DONE).map_err(se)? {
+    let open = || covers.db.open_tree(TREE_MIGRATION).map_err(se);
+    let started = covers.db.tree_names().iter().any(|t| *t == TREE_MIGRATION);
+    if started && open()?.contains_key(DONE).map_err(se)? {
         return Ok(false);
     }
-    // the pictures of a batch, and as much left for the index and the rest
+    // the pictures of a batch, and as much left for the index and the rest;
+    // before any write, creating the tree included: on a full disk, one is
+    // enough for sled to destroy the index
     let needed = (max_bytes as u64).saturating_mul(2);
     room(fs2::available_space(old).ok(), needed)?;
-    start_try(&progress)?;
+    let progress = open()?;
+    start_try(covers, &progress)?;
     let moved = copy_batch(old, covers, &progress, max_bytes);
-    // still set only if the process died on the way
-    progress.remove(TRIES).map_err(se)?;
-    progress.flush().map_err(se)?;
+    end_try(covers, &progress)?;
     moved
 }
 
+/// Whether the batch in progress is in `TRIES`.
+#[derive(Default, PartialEq)]
+pub(crate) enum Counting {
+    #[default]
+    Idle,
+    Counted,
+    /// The server stops: no batch counts any more.
+    Stopped,
+}
+
 /// Counts a batch before it starts: a death leaves the count.
-fn start_try(progress: &sled::Tree) -> Result<()> {
+fn start_try(covers: &CoverStore, progress: &sled::Tree) -> Result<()> {
     let tries = progress.get(TRIES).map_err(se)?.map_or(0, |v| v[0]);
     if tries >= MAX_TRIES {
         return Err(AurisError::other(format!(
             "Auris died {tries} times while reading it"
         )));
     }
-    progress.insert(TRIES, &[tries + 1]).map_err(se)?;
+    {
+        let mut counting = covers.counting.lock_or_recover();
+        if *counting == Counting::Stopped {
+            return Ok(());
+        }
+        progress.insert(TRIES, &[tries + 1]).map_err(se)?;
+        *counting = Counting::Counted;
+    }
     progress.flush().map_err(se)?;
+    Ok(())
+}
+
+/// `TRIES` is still set only if the process died on the way.
+fn end_try(covers: &CoverStore, progress: &sled::Tree) -> Result<()> {
+    {
+        let mut counting = covers.counting.lock_or_recover();
+        progress.remove(TRIES).map_err(se)?;
+        if *counting == Counting::Counted {
+            *counting = Counting::Idle;
+        }
+    }
+    progress.flush().map_err(se)?;
+    Ok(())
+}
+
+/// A normal stop is not a death: takes the batch in progress out of the count,
+/// and only that one. The caller flushes.
+pub(crate) fn stop_counting(covers: &CoverStore) -> Result<()> {
+    let mut counting = covers.counting.lock_or_recover();
+    if std::mem::replace(&mut *counting, Counting::Stopped) == Counting::Counted {
+        let progress = covers.db.open_tree(TREE_MIGRATION).map_err(se)?;
+        let tries = progress.get(TRIES).map_err(se)?.map_or(0, |v| v[0]);
+        progress
+            .insert(TRIES, &[tries.saturating_sub(1)])
+            .map_err(se)?;
+    }
     Ok(())
 }
 

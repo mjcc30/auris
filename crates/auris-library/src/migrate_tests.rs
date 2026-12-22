@@ -299,16 +299,69 @@ fn an_old_index_that_kills_the_server_is_left_alone_935() {
     let store = old.store();
     let progress = store.db.open_tree(TREE_MIGRATION).unwrap();
     for _ in 1..MAX_TRIES {
-        start_try(&progress).unwrap();
+        start_try(&store, &progress).unwrap();
     }
     assert!(move_batch(&old.dir(OLD_DIR), &store, COVER_BYTES).unwrap());
     assert_eq!(progress.get(TRIES).unwrap(), None, "a batch that ends");
+    // no batch is running: a stop leaves the deaths of earlier starts
+    progress.insert(TRIES, &[2]).unwrap();
+    stop_counting(&store).unwrap();
+    assert_eq!(progress.get(TRIES).unwrap().unwrap(), [2]);
+    drop((progress, store));
 
-    for _ in 0..MAX_TRIES {
-        start_try(&progress).unwrap();
+    let store = old.store();
+    let progress = store.db.open_tree(TREE_MIGRATION).unwrap();
+    for _ in 2..MAX_TRIES {
+        start_try(&store, &progress).unwrap();
     }
     assert!(move_batch(&old.dir(OLD_DIR), &store, COVER_BYTES).is_err());
     assert!(old.dir(OLD_DIR).exists());
+}
+
+/// Leaves in the middle of a batch; the deaths counted at the next start.
+fn leave_during_a_batch(old: &Old, stop: bool) -> u8 {
+    let store = old.store();
+    let progress = store.db.open_tree(TREE_MIGRATION).unwrap();
+    start_try(&store, &progress).unwrap();
+    if stop {
+        stop_counting(&store).unwrap();
+        // the thread goes on until the process ends
+        start_try(&store, &progress).unwrap();
+    }
+    drop((progress, store));
+    let store = old.store();
+    let progress = store.db.open_tree(TREE_MIGRATION).unwrap();
+    progress.get(TRIES).unwrap().map_or(0, |v| v[0])
+}
+
+#[test]
+fn a_normal_stop_during_a_batch_is_not_a_death_935() {
+    let old = old_index("stop");
+    for _ in 0..=MAX_TRIES {
+        assert_eq!(leave_during_a_batch(&old, true), 0);
+    }
+    assert_eq!(leave_during_a_batch(&old, false), 1);
+    assert_eq!(leave_during_a_batch(&old, true), 1, "a death still counts");
+    for deaths in 2..=MAX_TRIES {
+        assert_eq!(leave_during_a_batch(&old, false), deaths);
+    }
+    // given up: a stop must not let the deaths start again
+    let store = old.store();
+    assert!(move_batch(&old.dir(OLD_DIR), &store, COVER_BYTES).is_err());
+    stop_counting(&store).unwrap();
+    assert!(move_batch(&old.dir(OLD_DIR), &store, COVER_BYTES).is_err());
+}
+
+#[test]
+fn the_flush_of_a_normal_stop_uncounts_the_batch_935() {
+    let old = old_index("stop-flush");
+    old.assert_migrates();
+    let lib = library(&old.root);
+    let progress = lib.db.open_tree(TREE_MIGRATION).unwrap();
+    start_try(&lib.covers, &progress).unwrap();
+    assert_eq!(progress.get(TRIES).unwrap().unwrap(), [1]);
+    lib.flush().unwrap();
+    assert_eq!(progress.get(TRIES).unwrap().unwrap(), [0]);
 }
 
 #[test]
@@ -363,6 +416,30 @@ fn a_disk_that_fills_up_stops_the_migration_before_a_batch_935() {
     assert_eq!(progress.get(TRIES).unwrap(), None, "not a death");
     drop((progress, store));
     old.assert_migrates();
+}
+
+/// Any write of sled can destroy the index of a full disk.
+#[test]
+fn a_batch_without_room_writes_nothing_935() {
+    let old = old_index("room-first");
+    let store = old.store();
+    let started = || store.db.tree_names().iter().any(|t| *t == TREE_MIGRATION);
+    assert!(move_batch(&old.dir(OLD_DIR), &store, usize::MAX).is_err());
+    stop_counting(&store).unwrap();
+    assert!(!started());
+
+    // all moved: deleting `library-old` is what gives the room back
+    while move_batch(&old.dir(OLD_DIR), &store, COVER_BYTES).unwrap() {}
+    assert!(!move_batch(&old.dir(OLD_DIR), &store, usize::MAX).unwrap());
+}
+
+/// With less room than its 370 MB, a library of 16,000 tracks would start the
+/// move, then pause and hide the covers not moved yet.
+#[test]
+fn a_large_library_has_room_for_the_whole_move_935() {
+    let err = room(Some(400_000_000), COPY_FREE_BYTES).unwrap_err();
+    assert!(err.to_string().contains("512 MB needed"), "{err}");
+    assert!(room(Some(512_000_000), COPY_FREE_BYTES).is_ok());
 }
 
 #[test]
