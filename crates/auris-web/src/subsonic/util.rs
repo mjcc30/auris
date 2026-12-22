@@ -9,6 +9,17 @@ pub(super) fn param<'a>(params: &'a HashMap<String, String>, key: &str) -> Optio
         .filter(|s| !s.is_empty())
 }
 
+/// Every non-empty value of a repeated parameter, in request order.
+pub(super) fn param_all<'a>(
+    pairs: &'a [(String, String)],
+    key: &'a str,
+) -> impl Iterator<Item = &'a str> {
+    pairs
+        .iter()
+        .filter(move |(k, v)| k == key && !v.is_empty())
+        .map(|(_, v)| v.as_str())
+}
+
 pub(super) fn get_usize(params: &HashMap<String, String>, key: &str, default: usize) -> usize {
     param(params, key)
         .and_then(|v| v.parse().ok())
@@ -40,30 +51,30 @@ pub(super) fn parse_range(range: &str, len: u64) -> Option<(u64, u64)> {
 }
 
 pub(super) fn urldecode(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
+    let mut out = Vec::with_capacity(s.len());
     let bytes = s.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
         match bytes[i] {
             b'+' => {
-                out.push(' ');
+                out.push(b' ');
                 i += 1;
             }
             b'%' if i + 2 < bytes.len() => {
                 let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or("");
                 match u8::from_str_radix(hex, 16) {
-                    Ok(h) => out.push(h as char),
-                    Err(_) => out.push('%'),
+                    Ok(h) => out.push(h),
+                    Err(_) => out.push(b'%'),
                 }
                 i += 3;
             }
             c => {
-                out.push(c as char);
+                out.push(c);
                 i += 1;
             }
         }
     }
-    out
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 #[cfg(test)]
@@ -82,5 +93,6 @@ mod tests {
     fn urldecode_utile() {
         assert_eq!(urldecode("a+b%20c"), "a b c");
         assert_eq!(urldecode("100%25"), "100%");
+        assert_eq!(urldecode("%C3%89t%C3%A9"), "Été");
     }
 }

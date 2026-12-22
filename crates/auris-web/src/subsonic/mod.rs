@@ -12,14 +12,17 @@
 //!   `Authorization: Bearer <token>` header (`u` is free).
 //!   Without a configured token, the API stays open like the rest of the server.
 //! - Write support: `scrobble` (playback history), `star`/`unstar`
-//!   (track/album/artist favorites), `getStarred2`, `getRandomSongs`.
-//!   The rest of the writes (createPlaylist…) answers `failed` code 0.
+//!   (track/album/artist favorites, repeated ids), `createPlaylist`,
+//!   `updatePlaylist`, `deletePlaylist` (#840).
+//!   Any other method answers `failed` code 0.
 
 mod albums;
 mod auth;
 mod handlers;
+mod playlists;
 mod reply;
 mod serialize;
+mod stars;
 mod util;
 
 use axum::{Router, routing::get};
