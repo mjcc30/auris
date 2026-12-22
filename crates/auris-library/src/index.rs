@@ -7,9 +7,10 @@ use auris_core::{Album, Artist, AurisError, Result, Track};
 use auris_player::probe_meta_with_path;
 use auris_sources::SourcesManager;
 
+use crate::covers::CoverStore;
 use crate::{
     Library, TREE_ALBUM_BY_KEY, TREE_ALBUMS, TREE_ARTIST_BY_KEY, TREE_ARTISTS, TREE_BY_URI,
-    TREE_COVERS, TREE_TRACKS, dec, enc, se,
+    TREE_TRACKS, dec, enc, se,
 };
 
 impl Library {
@@ -24,6 +25,26 @@ impl Library {
             .map_err(se)?;
         self.invalidate();
         Ok(())
+    }
+
+    /// Deletes all tracks of a source, and the covers only they used.
+    pub fn purge_source(&self, source_id: &str) -> Result<usize> {
+        let mut gone = Vec::new();
+        for (_, v) in self.tree(TREE_TRACKS).iter().flatten() {
+            if let Ok(t) = dec::<Track>(&v)
+                && t.source_id == source_id
+            {
+                gone.push((t.id, t.uri));
+            }
+        }
+        for (id, uri) in &gone {
+            self.tree(TREE_TRACKS).remove(id).map_err(se)?;
+            self.tree(TREE_BY_URI).remove(uri).map_err(se)?;
+            self.covers.forget(id)?;
+        }
+        self.covers.settle()?;
+        self.invalidate();
+        Ok(gone.len())
     }
 }
 
@@ -48,7 +69,7 @@ fn merge_album_credits(a: &mut Album, t: &Track) {
 
 /// Probes a file and records it in the index.
 pub(crate) async fn probe_and_store(
-    db: &sled::Db,
+    covers: &CoverStore,
     sources: &Arc<SourcesManager>,
     uri: &str,
 ) -> Result<()> {
@@ -111,14 +132,12 @@ pub(crate) async fn probe_and_store(
     };
     t.finalize_keys();
 
+    let db = &covers.db;
     let tracks = db
         .open_tree(TREE_TRACKS)
         .map_err(|e| AurisError::Storage(e.to_string()))?;
     let by_uri = db
         .open_tree(TREE_BY_URI)
-        .map_err(|e| AurisError::Storage(e.to_string()))?;
-    let covers = db
-        .open_tree(TREE_COVERS)
         .map_err(|e| AurisError::Storage(e.to_string()))?;
     let albums = db
         .open_tree(TREE_ALBUMS)
@@ -220,16 +239,11 @@ pub(crate) async fn probe_and_store(
         }
         if let Some(v) = artists.get(artist_id.as_bytes()).map_err(se)? {
             let mut a: Artist = dec(&v)?;
-            // count of distinct albums of the artist
-            let n = album_by_key
-                .iter()
-                .filter_map(|r| r.ok())
-                .filter(|(k, _)| {
-                    // album key starting with "<artist_key>|"
-                    k.starts_with(format!("{}|", t.artist_key).as_bytes())
-                })
+            // the album keys of an artist start with "<artist_key>|"
+            a.album_count = album_by_key
+                .scan_prefix(format!("{}|", t.artist_key))
+                .flatten()
                 .count();
-            a.album_count = n;
             if a.cover_track_id.is_none() && t.has_cover {
                 a.cover_track_id = Some(t.id.clone());
             }
@@ -237,45 +251,15 @@ pub(crate) async fn probe_and_store(
         }
     } // end if is_new
 
-    if let Some(c) = &meta.cover {
-        covers.insert(t.id.as_bytes(), c.clone()).map_err(se)?;
-    }
     by_uri.insert(uri.as_bytes(), enc(&t.id)?).map_err(se)?;
     tracks.insert(t.id.as_bytes(), enc(&t)?).map_err(se)?;
+    // last: a full disk costs the picture, not the track
+    match &meta.cover {
+        Some(c) => covers.put(&t.id, c)?,
+        None => covers.forget(&t.id)?,
+    }
     let _ = rel;
     Ok(())
-}
-
-/// Deletes all tracks of a source (clean rescan).
-pub fn purge_source(db: &sled::Db, source_id: &str) -> Result<usize> {
-    let tracks = db
-        .open_tree(TREE_TRACKS)
-        .map_err(|e| AurisError::Storage(e.to_string()))?;
-    let by_uri = db
-        .open_tree(TREE_BY_URI)
-        .map_err(|e| AurisError::Storage(e.to_string()))?;
-    let covers = db
-        .open_tree(TREE_COVERS)
-        .map_err(|e| AurisError::Storage(e.to_string()))?;
-    let mut ids: Vec<String> = Vec::new();
-    let mut uris: Vec<Vec<u8>> = Vec::new();
-    for (_, v) in tracks.iter().flatten() {
-        if let Ok(t) = dec::<Track>(&v)
-            && t.source_id == source_id
-        {
-            ids.push(t.id.clone());
-            uris.push(t.uri.clone().into_bytes());
-        }
-    }
-    let n = ids.len();
-    for id in &ids {
-        tracks.remove(id.as_bytes()).map_err(se)?;
-        covers.remove(id.as_bytes()).map_err(se)?;
-    }
-    for u in &uris {
-        by_uri.remove(u).map_err(se)?;
-    }
-    Ok(n)
 }
 
 #[cfg(test)]

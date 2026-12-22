@@ -12,22 +12,32 @@ use auris_sources::SourcesManager;
 
 mod browse;
 mod caches;
+mod covers;
 mod favorites;
 mod history;
 mod index;
 mod match_overrides;
+mod migrate;
 mod playlists;
 mod scan;
 mod search;
 mod shares;
 mod smart;
-pub use index::purge_source;
 pub use scan::{ScanPhase, ScanStatus};
 pub use search::SEARCH_CAP;
 pub use smart::eval_smart_tracks;
 
+/// What the library writes in the data directory, for a factory reset.
+pub const DATA_DIRS: [&str; 4] = [
+    migrate::INDEX_DIR,
+    migrate::COPY_DIR,
+    migrate::OLD_DIR,
+    covers::COVERS_DIR,
+];
+
 const TREE_TRACKS: &str = "tracks";
 const TREE_BY_URI: &str = "by_uri";
+/// Pictures stored by an Auris older than #935, see `covers`.
 const TREE_COVERS: &str = "covers";
 const TREE_ALBUMS: &str = "albums";
 const TREE_ALBUM_BY_KEY: &str = "album_by_key";
@@ -58,6 +68,7 @@ struct Memos {
 
 pub struct Library {
     db: sled::Db,
+    covers: Arc<covers::CoverStore>,
     sources: Arc<SourcesManager>,
     scan_status: Arc<Mutex<ScanStatus>>,
     memo: Arc<Mutex<Memos>>,
@@ -80,12 +91,10 @@ fn se(e: sled::Error) -> AurisError {
 impl Library {
     /// Opens (or creates) the library in `data_dir/library`.
     pub fn open(data_dir: &Path, sources: Arc<SourcesManager>) -> Result<Self> {
-        let path = data_dir.join("library");
-        let db = sled::open(path).map_err(|e| AurisError::Storage(e.to_string()))?;
+        let db = migrate::open_index(data_dir)?;
         for t in [
             TREE_TRACKS,
             TREE_BY_URI,
-            TREE_COVERS,
             TREE_ALBUMS,
             TREE_ALBUM_BY_KEY,
             TREE_ARTISTS,
@@ -104,8 +113,11 @@ impl Library {
         let store: Arc<dyn MatchOverrides> =
             Arc::new(match_overrides::SledMatchOverrides::open(&db)?);
         sources.set_match_overrides(&store);
+        let covers = Arc::new(covers::CoverStore::open(data_dir, &db)?);
+        migrate::spawn(data_dir, &covers);
         Ok(Library {
             db,
+            covers,
             sources,
             scan_status: Arc::new(Mutex::new(ScanStatus::default())),
             memo: Arc::new(Mutex::new(Memos::default())),
@@ -116,6 +128,11 @@ impl Library {
     /// Invalidates all memos (index mutation: upsert, scan, purge…).
     pub fn invalidate(&self) {
         *self.memo.lock_or_recover() = Memos::default();
+    }
+
+    /// Puts the index on disk: call it before the process ends.
+    pub fn flush(&self) -> Result<()> {
+        self.covers.flush()
     }
 
     pub fn sources(&self) -> Arc<SourcesManager> {

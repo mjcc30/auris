@@ -174,7 +174,7 @@ pub(super) struct ResetBody {
     confirm: String,
 }
 
-/// Factory reset: deletes the library (sled tracks + playlists),
+/// Factory reset: deletes the library (sled tracks + playlists, covers),
 /// resets sources and settings to zero. The network config (port/host) is
 /// kept. A restart is recommended afterwards.
 pub(super) async fn post_reset(
@@ -186,10 +186,11 @@ pub(super) async fn post_reset(
             "confirmation requise: envoyer {\"confirm\": \"RESET\"}",
         )));
     }
-    let lib = s.data_dir.join("library");
-    if lib.exists() {
-        std::fs::remove_dir_all(&lib)
-            .map_err(|e| ApiError(AurisError::other(format!("reset: {e}"))))?;
+    for dir in auris_library::DATA_DIRS.map(|d| s.data_dir.join(d)) {
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir)
+                .map_err(|e| ApiError(AurisError::other(format!("reset: {e}"))))?;
+        }
     }
     // sources emptied + default settings, persisted via the sinks
     if let Some(sink) = &s.sources_sink {

@@ -185,8 +185,21 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
         current_git: env!("AURIS_GIT_DESCRIBE").into(),
     }));
     updater.spawn_background_check();
-    if let Some(q) = queue_saver.clone() {
-        updater.set_before_restart(move || q.save_now());
+    // before the process ends: an orderly stop, or a restart after an update
+    let save_state = {
+        let (queue, library) = (queue_saver, library.clone());
+        Arc::new(move || {
+            if let Some(q) = &queue {
+                q.save_now();
+            }
+            if let Err(e) = library.flush() {
+                tracing::warn!("library not flushed: {e}");
+            }
+        })
+    };
+    {
+        let save = save_state.clone();
+        updater.set_before_restart(move || save());
     }
 
     // persist the update channel to config.toml on every change via the API (#309)
@@ -427,9 +440,7 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
             _ = stop.notified() => "auris stop",
         };
         tracing::info!("arrêt demandé ({why})...");
-        if let Some(q) = &queue_saver {
-            q.save_now();
-        }
+        save_state();
         // The supervised rootless tailscaled stops with Auris (#886).
         tailscale.stop().await;
     };
