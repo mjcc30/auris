@@ -99,7 +99,7 @@ describe("StreamCacheRow & SettingsView (#578)", () => {
   });
 
   it("renders SettingsView loading and populated states", () => {
-    vi.stubGlobal("window", { location: { origin: "http://localhost:3000" } });
+    vi.stubGlobal("window", { location: { origin: "http://localhost:3000" }, matchMedia: () => ({ matches: false }) });
     const emptyHtml = renderToStaticMarkup(
       <SettingsView
         settings={null}

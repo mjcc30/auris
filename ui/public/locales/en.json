@@ -405,7 +405,7 @@
   "valeur…": "value…",
   "{count} artiste": "{count} artist",
   "{count} artistes": "{count} artists",
-  "Installer l'app": "Install app",
+  "Installer l'app": "Install the app",
   "Téléchargements": "Downloads",
   "Télécharger hors-ligne": "Download for offline",
   "Téléchargement lancé : « {title} »": "Download started: \"{title}\"",
@@ -847,5 +847,12 @@
   "Pour un titre distant (lien Spotify), les sources sont essayées dans cet ordre ; Deezer et SoundCloud (extraits de 30 s) sont ignorés": "For a remote track (Spotify link), sources are tried in this order; Deezer and SoundCloud (30 s previews) are skipped",
   "Paroles": "Lyrics",
   "Rechercher dans Auris": "Search in Auris",
-  "Paroles introuvables pour ce titre.": "No lyrics found for this title."
+  "Paroles introuvables pour ce titre.": "No lyrics found for this title.",
+  "Ajoutez Auris à votre écran d'accueil.": "Add Auris to your home screen.",
+  "Pour installer Auris, touchez {icon} Partager, puis « Sur l'écran d'accueil ».": "To install Auris, tap {icon} Share, then “Add to Home Screen”.",
+  "Auris s'ouvre dans sa propre fenêtre, sans la barre du navigateur.": "Auris opens in its own window, without the browser bar.",
+  "Ouvrez le menu du navigateur, puis « Ajouter à l'écran d'accueil ».": "Open the browser menu, then “Add to Home screen”.",
+  "Sur un téléphone, ouvrez Auris dans le navigateur pour l'ajouter à l'écran d'accueil.": "On a phone, open Auris in the browser to add it to the home screen.",
+  "Proposer à nouveau": "Offer again",
+  "Auris proposera de nouveau l'installation en haut de l'écran.": "Auris will offer the installation again at the top of the screen."
 }

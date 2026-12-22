@@ -13,7 +13,7 @@ export type SettingsSection = {
   rows: React.ReactNode[];
 };
 
-export function SetRow({ label, desc, id, children }: { label: string; desc?: string; id?: string; children: React.ReactNode }) {
+export function SetRow({ label, desc, id, children }: { label: string; desc?: React.ReactNode; id?: string; children: React.ReactNode }) {
   const labelId = useId();
   const ctrlRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
