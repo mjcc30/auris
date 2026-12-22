@@ -35,11 +35,6 @@ body {
   background: linear-gradient(180deg, rgba(19, 26, 48, 0.96), rgba(11, 16, 32, 0.96));
 }
 
-.topbar {
-  background: rgba(11, 16, 32, 0.85);
-  backdrop-filter: blur(10px);
-}
-
 .card:hover {
   box-shadow: 0 8px 28px rgba(124, 92, 255, 0.25);
 }
