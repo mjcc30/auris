@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use super::{
     reply::ok,
     serialize::album_json,
+    stars::Stars,
     util::{get_usize, param},
 };
 use crate::AppState;
@@ -63,13 +64,14 @@ pub(super) fn sort_albums(
 
 pub(super) fn album_list(s: &AppState, params: &HashMap<String, String>) -> Response {
     let r#type = param(params, "type").unwrap_or("alphabeticalByName");
+    let stars = Stars::load(&s.library);
     if r#type == "starred" {
         // favorites (#103): starred albums via star/getStarred2
         let albums: Vec<Value> = s
             .library
             .favorite_albums()
             .iter()
-            .map(|a| album_json(a, None))
+            .map(|a| album_json(a, None, &stars))
             .collect();
         return ok(json!({ "albumList2": { "album": albums } }));
     }
@@ -85,7 +87,7 @@ pub(super) fn album_list(s: &AppState, params: &HashMap<String, String>) -> Resp
         .into_iter()
         .skip(offset)
         .take(size)
-        .map(|a| album_json(&a, None))
+        .map(|a| album_json(&a, None, &stars))
         .collect();
     ok(json!({ "albumList2": { "album": albums } }))
 }
