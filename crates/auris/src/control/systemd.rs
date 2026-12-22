@@ -118,12 +118,25 @@ impl Unit {
     }
 
     pub(super) fn journalctl(&self, lines: usize, follow: bool) -> Vec<String> {
+        // `--user -u` only reads the per-user journal, which a volatile journald
+        // (Raspberry Pi OS) does not keep; `--user-unit` finds the lines in any
+        let unit = match self.scope {
+            Scope::System => "-u",
+            Scope::User => "--user-unit",
+        };
         let lines = lines.to_string();
-        let mut rest = vec!["-u", SERVICE, "-n", &lines, "--no-pager"];
+        let mut argv = vec!["journalctl", unit, SERVICE, "-n", &lines, "--no-pager"];
         if follow {
-            rest.push("-f");
+            argv.push("-f");
         }
-        argv("journalctl", self.scope, &rest)
+        argv.into_iter().map(str::to_string).collect()
+    }
+
+    /// Prints a line only when the journal has one that we may read.
+    pub(super) fn journal_probe(&self) -> Vec<String> {
+        let mut argv = self.journalctl(1, false);
+        argv.push("-q".into()); // else "-- No entries --"
+        argv
     }
 }
 
@@ -193,9 +206,18 @@ mod tests {
             line(system.journalctl(20, false)),
             "journalctl -u auris.service -n 20 --no-pager"
         );
+        // not `--user`: with a volatile journal there is no per-user one (#941)
         assert_eq!(
             line(user.journalctl(5, true)),
-            "journalctl --user -u auris.service -n 5 --no-pager -f"
+            "journalctl --user-unit auris.service -n 5 --no-pager -f"
+        );
+        assert_eq!(
+            line(system.journal_probe()),
+            "journalctl -u auris.service -n 1 --no-pager -q"
+        );
+        assert_eq!(
+            line(user.journal_probe()),
+            "journalctl --user-unit auris.service -n 1 --no-pager -q"
         );
         assert_eq!(
             line(show_argv(Scope::User)),

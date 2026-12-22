@@ -8,6 +8,7 @@ use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 
 use super::http::{self, Reply};
+use super::logs;
 use super::process;
 use super::systemd::{self, Unit};
 use crate::cli::InstanceArgs;
@@ -149,7 +150,7 @@ impl Instance {
     }
 
     pub(super) fn log_file(&self) -> PathBuf {
-        self.dir.join("logs/auris.log")
+        logs::path_in(&self.dir)
     }
 
     /// What to tell when [`Self::running`] finds nothing.
