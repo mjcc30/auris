@@ -2,10 +2,55 @@
 
 ## Next (2026-12-22)
 
-- #841 favorites and playlists accept remote tracks: library split in progress, then the remote tracks.
-- #896 (CLI to manage the running server) and #898 (PWA install offer covers the player bar), both claimed.
-- #922 + #924 (hooks, claimed), #923 (volume key after mute), #926 (Subsonic album and artist ids).
-- Then the UI series: #900, #911, #901 to #910.
+- #935 (the first scan exhausts memory on a small NAS): in progress.
+- Then #939 (a track played before the first scan never gets its album) and #943 (albums look empty after upgrading from v0.8.0 until a rescan).
+- In progress: #931 (second instance not detected when a token is set), #911 (Timon palette).
+- Then the UI series #901 to #910.
+- Still open: #841, part 2 (remote tracks in favorites and playlists).
+- #947: the Docker image ships the web interface of 2026-11-28 (`ui/dist` is committed, the `Dockerfile` copies it, `docker.yml` does not build the UI).
+
+## 2026-12-22 (v93) — #941 `auris logs` with a volatile journal (PR #946, merged)
+
+- A user unit is read with `journalctl --user-unit auris.service`; if the journal has no line, the log file in the data dir is shown, with a note.
+- **Limits**: reading the system journal needs the `adm` or `systemd-journal` group, else the file is used; an installed system unit was not tried (user unit tried on a real Raspberry Pi).
+
+## 2026-12-22 (v92) — #926 and #854 Subsonic ids, dates, errors, Range (PR #945, merged)
+
+- Song and album ids resolve with `getAlbum`/`getArtist` (`auris-web/src/subsonic/serialize.rs`); albums indexed before #559 are found through a map built at most once per answer. A rescan keeps `added_at`. A `Range` on an empty file stopped the release server: `parse_range` now returns Whole, Part or Unsatisfiable.
+- **Limits**: #939 and #943; no real Subsonic client tried.
+
+## 2026-12-22 (v91) — #900 and #933 light theme accent (PR #944, merged)
+
+- `ui/src/accent.ts` is the only writer of `--accent*`; use `--accent` for graphics and `--accent-ink` for text. The default light gold comes from `theme-light.css`; `data-scheme="light"` also covers light packs.
+- The e2e reset now restores the appearance, so a theme no longer leaks between specs.
+- **Limits**: not tried on Firefox, Safari or a real phone.
+
+## 2026-12-22 (v90) — #938 flaky updater test (PR #942, merged)
+
+- The test copies its own binary without holding it open for writing (`Text file busy` on Linux). Tests only.
+
+## 2026-12-22 (v89) — #923 optimistic player state (PR #937, merged)
+
+- `ui/src/playerSync.ts` owns the player state: use `onEvent`, `startRead` or `act`, never set it directly.
+- **Limit**: seek, pause and resume are answered before the engine applies them; closing this needs a revision number in the server state.
+
+## 2026-12-22 (v88) — #896 manage the running server from the CLI (PR #936, merged)
+
+- `auris status|start|stop|restart|reload|logs`: systemd unit if there is one, else loopback-only HTTP routes. `server.addr` next to `config.toml` names the running server. A config key read only at startup must stay out of `applies_live` (`crates/auris/src/reload.rs`). Tests reading `AURIS_*` take `config::TEST_ENV`, once per thread.
+- **Limits**: system unit not exercised for real; `AURIS_DATA_DIR` wins over `serve --data-dir` for the data.
+
+## 2026-12-22 (v87) — #922 and #924 git hooks (PR #932, merged)
+
+- Names are read with `-z`, the 5 MB limit is the size of the staged blob, type changes are checked, and `pre-push` scans merge resolutions with `--remerge-diff` (git >= 2.35, else the push is refused).
+
+## 2026-12-22 (v86) — #898 PWA install offer (PR #930, merged)
+
+- A dismissable line under the header (`ui/src/pwaInstall.ts`, `InstallLine.tsx`), also in Settings > System (`settings/InstallRow.tsx`). Tests that stub `window` and render Settings must provide `matchMedia`.
+- **Limit**: not tried on a real phone.
+
+## 2026-12-22 (v85) — #841 part 1, `auris-library` split (PR #929, merged)
+
+- Pure move: `lib.rs` keeps `Library`, open, trees, memos and encoding; the rest is in private modules. Public paths, sled trees and keys unchanged.
 
 ## 2026-12-22 (v84) — #840 and #853 Subsonic writes: favorites and playlists (PR #927)
 
