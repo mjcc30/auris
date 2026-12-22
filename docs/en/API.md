@@ -76,7 +76,7 @@ depth or channel count is invented (#780).
 | Method | Route | Description |
 |---|---|---|
 | GET | `/api/sources` | configured sources |
-| POST | `/api/sources` | adds a source (unique id required, else 400) |
+| POST | `/api/sources` | adds a source (`id`, `name`, `enabled` and `kind` required, else 422; an `id` already used → 400) |
 | DELETE | `/api/sources/{id}` | deletes |
 | PATCH | `/api/sources/{id}` | `{enabled}` enables/disables (persisted) |
 | PUT | `/api/sources/{id}` | replaces the source (body = full source, identical `id` required, else 400; persisted) |
@@ -119,11 +119,11 @@ Conventions: the value is rounded with `Math.round` (nearest integer, halves tow
 Creating an SMB source:
 
 ```json
-{ "name": "NAS", "kind": "smb", "host": "192.168.1.10", "share": "music",
-  "user": "...", "password": "...", "base_path": "" }
+{ "id": "nas", "name": "NAS", "kind": "smb", "host": "192.168.1.10", "share": "music",
+  "user": "...", "password": "...", "base_path": "", "enabled": true }
 ```
 
-(`kind`: `local` `{path}` (folder, e.g. a mounted NTFS drive), `usb` `{path}` (removable stick/disk, writable), `smb` `{host,share,user,password,base_path?}` (NAS, writable), `radio` `{url}` (stream), `http` `{base_url?}`, `upnp` `{url}`.
+(`kind`: `local` `{path}` (folder, e.g. a mounted NTFS drive), `usb` `{path}` (removable stick/disk, writable), `smb` `{host,share,user,password,base_path}` (NAS, writable), `radio` `{url}` (stream), `http` `{base_url?}`, `upnp` `{url}`.
 The `local`, `usb` and `smb` sources are **writable**: you can copy to them
 from any other source. `src://` URIs accept percent-encoding
 (`%20`) or raw spaces in the path.)
@@ -287,7 +287,15 @@ Anything else answers error 40. Methods: `ping`, `getLicense`,
 `getAlbumList2` (types `alphabeticalByName`, `alphabeticalByArtist`, `byGenre`, `recent`,
 `random`), `getAlbum`, `getSong`, `search3`, `getSongsByGenre`, `getPlaylists`, `getPlaylist`,
 `getNowPlaying`, `getCoverArt?id=<track_id>` (JPEG), `stream?id=<track_id>` (binary, `Range`
-supported → 206).
+supported, `bytes=-N` included → 206; 416 with `Content-Range: bytes */<size>` when the range is
+outside the file; an invalid or multiple range is ignored).
+
+`getAlbumList` answers under `albumList`, `getAlbumList2` under `albumList2`. The `albumId`,
+`parent` and `artistId` of a song and the `artistId` of an album are ids that `getAlbum` /
+`getArtist` accept; they are absent when the library has no such entry (track played outside a
+scan, artist who is never an album artist). `created` is an ISO 8601 date: when the track was
+first indexed (a rescan keeps it), and for an album the date of its earliest indexed track (absent
+when no track matches the album).
 
 Writes: `scrobble`; `star` / `unstar` (`id`, `albumId`, `artistId`, each repeatable);
 `createPlaylist` (`name`, repeated `songId`; with `playlistId` it replaces the content);
@@ -295,8 +303,8 @@ Writes: `scrobble`; `star` / `unstar` (`id`, `albumId`, `artistId`, each repeata
 before the change; `comment` and `public` are ignored); `deletePlaylist` (`id`). Favorites are
 listed by `getStarred` / `getStarred2` and carry `starred`, always `1970-01-01T00:00:00Z` because
 Auris does not store the date. For the favorite and playlist writes: 10 = missing parameter, 70 =
-unknown id (nothing is written), 50 = content of a smart playlist; `scrobble` answers 30 for an
-unknown id (with `submission=false`, the id is not looked up).
+unknown id (nothing is written), 50 = content of a smart playlist; every method answers 70 for an
+unknown id, `scrobble` included, even with `submission=false`.
 
 ```bash
 curl 'localhost:3000/rest/ping.view?f=json&u=me&p=secret'
@@ -349,5 +357,5 @@ curl -X POST localhost:3000/api/player/volume -d '{"volume": 65}' -H 'Content-Ty
 
 # add a NAS
 curl -X POST localhost:3000/api/sources -H 'Content-Type: application/json' -d \
-  '{"name":"NAS","kind":"smb","host":"192.168.1.10","share":"music","user":"u","password":"p","base_path":""}'
+  '{"id":"nas","name":"NAS","kind":"smb","host":"192.168.1.10","share":"music","user":"u","password":"p","base_path":"","enabled":true}'
 ```
