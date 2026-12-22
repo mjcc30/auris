@@ -50,3 +50,16 @@
   font-size: 13px;
 }
 .dop-banner .dop-text { color: var(--text); line-height: 1.35; }
+
+/* PWA install line (#898): in the page flow under the header, phones only. */
+.install-line {
+  display: flex; align-items: center; gap: 8px;
+  margin-bottom: 14px; padding: 4px 4px 4px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-size: 14px;
+}
+.install-line p { flex: 1; min-width: 0; margin: 0; line-height: 1.4; }
+.install-line .btn { flex-shrink: 0; }
+.install-share { vertical-align: -3px; }
