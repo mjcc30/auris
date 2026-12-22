@@ -11,6 +11,8 @@ use auris_sources::SourcesManager;
 use auris_updater::{Updater, UpdaterConfig};
 use auris_web::{AppState, serve};
 
+use auris_core::RwLockExt;
+
 use crate::cli::ServeArgs;
 use crate::config::AppConfig;
 use crate::launch::{already_running, local_url, open_browser};
@@ -152,7 +154,7 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
         let st = settings.clone();
         engine.set_loudness_lookup(Some(Arc::new(move |uri: &str| {
             let (on, target) = {
-                let g = st.read().unwrap();
+                let g = st.read_or_recover();
                 (g.playback.loudness, g.playback.loudness_target_lufs)
             };
             if !on {
@@ -327,7 +329,7 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
     // `settings.spotify.enabled` here would never fire, the migration resets
     // that section.
     if auris_web::spotify::enabled_spotify_settings(&state.sources.list()).is_some() {
-        *state.bound_addr.write().unwrap() = Some(addr);
+        *state.bound_addr.write_or_recover() = Some(addr);
         let st = state.clone();
         tokio::spawn(async move {
             if let Err(e) = st.spotify.start(&st).await {
@@ -338,7 +340,7 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
 
     // Bluetooth output: auto-connect trusted devices if enabled (#34, Linux/BlueZ)
     {
-        let bt_cfg = state.settings.read().unwrap().bluetooth.clone();
+        let bt_cfg = state.settings.read_or_recover().bluetooth.clone();
         if bt_cfg.enabled && bt_cfg.auto_connect {
             let st = state.clone();
             tokio::spawn(async move {
@@ -356,7 +358,7 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
         tokio::spawn(async move {
             loop {
                 tokio::time::sleep(std::time::Duration::from_secs(60)).await;
-                if !st.settings.read().unwrap().sources.health_check {
+                if !st.settings.read_or_recover().sources.health_check {
                     continue;
                 }
                 let sources = st.sources.clone();

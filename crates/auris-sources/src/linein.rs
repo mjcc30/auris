@@ -12,7 +12,7 @@ use std::io::{Read, Seek, SeekFrom};
 use std::sync::{LazyLock, Mutex};
 
 use async_trait::async_trait;
-use auris_core::{AudioFormat, AurisError, BrowseEntry, Result, Source, SourceKind};
+use auris_core::{AudioFormat, AurisError, BrowseEntry, MutexExt, Result, Source, SourceKind};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
 use crate::live::{LiveRing, LiveStream};
@@ -218,8 +218,7 @@ impl SourceBackend for LineInSource {
             .map_err(|e| AurisError::other(format!("démarrage capture: {e}")))?;
         // keep the stream alive, replacing any previous capture
         STREAMS
-            .lock()
-            .unwrap()
+            .lock_or_recover()
             .insert(self.source.id.clone(), stream);
         let tag = make_uri(&self.source.id, LIVE_PATH);
         Ok(Box::new(LineInStream {

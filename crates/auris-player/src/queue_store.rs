@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use auris_core::{PlayStatus, PlayerState, RepeatMode, Track, json_store};
+use auris_core::{MutexExt, PlayStatus, PlayerState, RepeatMode, Track, json_store};
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast::error::RecvError;
 
@@ -155,7 +155,7 @@ impl QueueSaver {
     pub fn save_now(&self) {
         let st = self.engine.state();
         let saved = SavedQueue::from_state(&st, self.engine.shuffle_order_parts());
-        let _guard = self.writing.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = self.writing.lock_or_recover();
         if let Err(e) = json_store::save(&self.path, &saved) {
             tracing::warn!("sauvegarde de la file d'attente: {e}");
         }

@@ -290,3 +290,27 @@ fn resolved_copy_lit_la_memoire_des_correspondances_833() {
     assert_eq!(r.uri, "src://yt/video/full");
     assert_eq!(r.origin, ResolvedOrigin::Search);
 }
+
+#[test]
+fn manager_still_answers_after_a_panic_in_a_lock_holder_615() {
+    let m = mgr_with(&["a", "b"]);
+    std::thread::scope(|s| {
+        let holder = s.spawn(|| {
+            let _sources = m.sources.write().unwrap();
+            let _backends = m.backends.write().unwrap();
+            let _overrides = m.match_overrides.write().unwrap();
+            let _browse = m.browse_cache.lock().unwrap();
+            let _spotify = m.spotify_cache.lock().unwrap();
+            panic!("simulated poison");
+        });
+        assert!(holder.join().is_err());
+    });
+    assert!(m.sources.is_poisoned() && m.backends.is_poisoned());
+
+    assert_eq!(m.list().len(), 2);
+    assert!(m.get("a").is_some());
+    assert!(m.resolved_copy("spotify:track:x").is_none());
+    m.set_enabled("a", false).unwrap();
+    m.remove("b").unwrap();
+    assert_eq!(m.list().len(), 1);
+}

@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use auris_core::{OutputMode, Settings, Source};
+use auris_core::{MutexExt, OutputMode, Settings, Source};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -210,7 +210,7 @@ impl AppConfig {
     /// persistence sinks via a shared mutex (#599).
     /// Nothing is written when the file cannot be read.
     pub fn update(data_dir: &Path, change: impl FnOnce(&mut Self)) -> anyhow::Result<()> {
-        let _guard = CONFIG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = CONFIG_LOCK.lock_or_recover();
         let mut cfg = Self::load(Some(data_dir.to_path_buf()))?;
         change(&mut cfg);
         // not `save()`: the file's own `data_dir` must not redirect the write
@@ -224,7 +224,7 @@ impl AppConfig {
         let content = std::str::from_utf8(bytes)
             .map_err(|e| anyhow::anyhow!("config.toml non UTF-8 : {e}"))?;
         Self::parse_toml(content).map_err(|why| anyhow::anyhow!("config.toml invalide : {why}"))?;
-        let _guard = CONFIG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = CONFIG_LOCK.lock_or_recover();
         std::fs::create_dir_all(data_dir)?;
         let dst = data_dir.join("config.toml");
         if dst.exists() {

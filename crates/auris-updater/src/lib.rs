@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use auris_core::UpdateInfo;
+use auris_core::{MutexExt, RwLockExt, UpdateInfo};
 
 /// Canal de mise a jour (#201).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -101,13 +101,13 @@ impl Updater {
 
     /// Active update channel.
     pub fn channel(&self) -> UpdateChannel {
-        *self.channel.read().unwrap()
+        *self.channel.read_or_recover()
     }
 
     /// Sets the channel at runtime and clears the last check (#309).
     pub fn set_channel(&self, ch: UpdateChannel) {
-        *self.channel.write().unwrap() = ch;
-        *self.last_check.lock().unwrap() = None;
+        *self.channel.write_or_recover() = ch;
+        *self.last_check.lock_or_recover() = None;
     }
 
     /// Check that never fails: an error becomes a well-formed `UpdateInfo`
@@ -221,7 +221,7 @@ impl Updater {
             UpdateChannel::Stable => self.check_stable()?,
             UpdateChannel::Nightly => self.check_nightly()?,
         };
-        *self.last_check.lock().unwrap() = Some(info.clone());
+        *self.last_check.lock_or_recover() = Some(info.clone());
         Ok(info)
     }
 
@@ -277,7 +277,7 @@ impl Updater {
     }
 
     pub fn last_check(&self) -> Option<UpdateInfo> {
-        self.last_check.lock().unwrap().clone()
+        self.last_check.lock_or_recover().clone()
     }
 
     /// Telecharge et applique la mise a jour (remplace le binaire courant).
@@ -287,7 +287,7 @@ impl Updater {
             UpdateChannel::Stable => self.update_stable()?,
             UpdateChannel::Nightly => self.update_nightly()?,
         };
-        *self.last_check.lock().unwrap() = Some(info.clone());
+        *self.last_check.lock_or_recover() = Some(info.clone());
         Ok(info)
     }
 
@@ -469,5 +469,21 @@ mod tests {
         assert_eq!(UpdateChannel::parse(""), UpdateChannel::Nightly);
         assert_eq!(UpdateChannel::parse("zzz"), UpdateChannel::Nightly);
         assert_eq!(UpdateChannel::Nightly.as_str(), "nightly");
+    }
+
+    #[test]
+    fn updater_still_answers_after_a_panic_in_a_lock_holder_615() {
+        let u = Updater::new(UpdaterConfig::default());
+        std::thread::scope(|s| {
+            let holder = s.spawn(|| {
+                let _channel = u.channel.write().unwrap();
+                let _last = u.last_check.lock().unwrap();
+                panic!("simulated poison");
+            });
+            assert!(holder.join().is_err());
+        });
+        assert_eq!(u.channel(), UpdateChannel::Nightly);
+        u.set_channel(UpdateChannel::Stable);
+        assert_eq!(u.channel(), UpdateChannel::Stable);
     }
 }

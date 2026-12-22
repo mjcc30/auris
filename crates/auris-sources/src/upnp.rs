@@ -7,7 +7,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
-use auris_core::{AurisError, BrowseEntry, Result, Source, SourceKind};
+use auris_core::{AurisError, BrowseEntry, MutexExt, Result, Source, SourceKind};
 
 use crate::http::HttpSource;
 use crate::http_raw::{Url, http_get, http_post};
@@ -473,7 +473,7 @@ impl UpnpSource {
 
     /// UPnP device (cached; re-downloaded if the cache is empty).
     fn device(&self) -> Result<UpnpDevice> {
-        if let Some(d) = &*self.dev.lock().unwrap() {
+        if let Some(d) = &*self.dev.lock_or_recover() {
             return Ok(d.clone());
         }
         self.refresh()
@@ -482,7 +482,7 @@ impl UpnpSource {
     /// Re-downloads the description document and refreshes the cache.
     pub fn refresh(&self) -> Result<UpnpDevice> {
         let d = fetch_device(self.url.trim())?;
-        *self.dev.lock().unwrap() = Some(d.clone());
+        *self.dev.lock_or_recover() = Some(d.clone());
         Ok(d)
     }
 

@@ -1,6 +1,6 @@
 //! UPnP media servers seen from the manager: cached discovery, browse and stat.
 
-use auris_core::{AurisError, BrowseEntry, Result};
+use auris_core::{AurisError, BrowseEntry, MutexExt, Result};
 
 use super::SourcesManager;
 use crate::upnp::{self, UpnpDevice};
@@ -14,7 +14,7 @@ impl SourcesManager {
     /// (`UPNP_CACHE_TTL`) to avoid re-sending M-SEARCH on every browse.
     pub fn discover_upnp(&self) -> Vec<UpnpDevice> {
         {
-            let cache = self.upnp_cache.lock().unwrap();
+            let cache = self.upnp_cache.lock_or_recover();
             if let Some((t, devs)) = &*cache
                 && t.elapsed() < UPNP_CACHE_TTL
             {
@@ -27,7 +27,7 @@ impl SourcesManager {
     /// Forces a fresh SSDP discovery and updates the cache.
     pub fn refresh_upnp(&self) -> Vec<UpnpDevice> {
         let devs = upnp::discover(std::time::Duration::from_secs(2));
-        *self.upnp_cache.lock().unwrap() = Some((std::time::Instant::now(), devs.clone()));
+        *self.upnp_cache.lock_or_recover() = Some((std::time::Instant::now(), devs.clone()));
         devs
     }
 

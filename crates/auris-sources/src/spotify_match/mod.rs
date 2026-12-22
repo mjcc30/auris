@@ -14,7 +14,7 @@ mod tests;
 
 use std::sync::{Arc, Weak};
 
-use auris_core::{AurisError, MatchCandidate, MatchOverrides, Result, Track};
+use auris_core::{AurisError, MatchCandidate, MatchOverrides, MutexExt, Result, RwLockExt, Track};
 
 use crate::spotify_link::{LinkKind, SpotifyEntity, SpotifyTrack, fetch, parse_link};
 use crate::{SeekRead, SourcesManager, UriRef, resolve_uri};
@@ -64,11 +64,11 @@ fn spotify_track(t: &SpotifyTrack) -> Track {
 impl SourcesManager {
     /// Applies the search order of remote tracks (`sources.stream_order`, #844).
     pub fn set_stream_order(&self, order: Vec<&'static str>) {
-        let mut current = self.stream_order.write().unwrap();
+        let mut current = self.stream_order.write_or_recover();
         if *current != order {
             *current = order;
             // copies found under the old order are looked up again
-            self.spotify_cache.lock().unwrap().clear();
+            self.spotify_cache.lock_or_recover().clear();
         }
     }
 }
@@ -84,8 +84,7 @@ pub(crate) fn track_key(uri: &str) -> Result<String> {
 fn overrides(manager: &SourcesManager) -> Option<Arc<dyn MatchOverrides>> {
     manager
         .match_overrides
-        .read()
-        .unwrap()
+        .read_or_recover()
         .as_ref()
         .and_then(Weak::upgrade)
 }
@@ -130,7 +129,7 @@ pub(crate) async fn found_copy(
     key: &str,
     want: impl std::future::Future<Output = Result<SpotifyTrack>>,
 ) -> Result<String> {
-    if let Some(hit) = manager.spotify_cache.lock().unwrap().get(key) {
+    if let Some(hit) = manager.spotify_cache.lock_or_recover().get(key) {
         return Ok(hit.clone());
     }
     let want = want.await?;
@@ -141,8 +140,7 @@ pub(crate) async fn found_copy(
     tracing::info!("matching: {key} -> {found} (trouvé par recherche)");
     manager
         .spotify_cache
-        .lock()
-        .unwrap()
+        .lock_or_recover()
         .insert(key.to_string(), found.clone());
     Ok(found)
 }
@@ -160,7 +158,7 @@ pub(crate) async fn open(
         .map_err(|e| {
             // the copy is gone (source removed, video deleted): look again next time
             if let Ok(key) = track_key(uri) {
-                manager.spotify_cache.lock().unwrap().remove(&key);
+                manager.spotify_cache.lock_or_recover().remove(&key);
             }
             search::open_error(&target, e)
         })
@@ -194,7 +192,7 @@ pub fn remember_choice(manager: &SourcesManager, uri: &str, chosen: &str) -> Res
         return Err(AurisError::SourceNotFound(source_id));
     }
     store(manager)?.set(&key, chosen)?;
-    manager.spotify_cache.lock().unwrap().remove(&key);
+    manager.spotify_cache.lock_or_recover().remove(&key);
     tracing::info!("spotify: copie choisie pour {key} : {chosen}");
     Ok(())
 }
@@ -203,6 +201,6 @@ pub fn remember_choice(manager: &SourcesManager, uri: &str, chosen: &str) -> Res
 pub fn forget_choice(manager: &SourcesManager, uri: &str) -> Result<bool> {
     let key = track_key(uri)?;
     let gone = store(manager)?.remove(&key)?;
-    manager.spotify_cache.lock().unwrap().remove(&key);
+    manager.spotify_cache.lock_or_recover().remove(&key);
     Ok(gone)
 }
