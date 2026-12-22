@@ -181,24 +181,9 @@ impl Instance {
 
     /// The server, if it answers.
     pub(super) fn running(&self) -> Option<Running> {
-        self.addrs.iter().find_map(|addr| self.probe(*addr))
-    }
-
-    fn probe(&self, addr: SocketAddr) -> Option<Running> {
-        let get = |path, token| http::request(addr, "GET", path, token, PROBE_TIMEOUT).ok();
-        let reply = get("/api/system/info", self.token.as_deref())?;
-        if reply.status == 401 {
-            // public route: tells Auris from another program that wants a login
-            let auth = get("/api/auth/status", None)?;
-            let auris =
-                auth.body["required"].is_boolean() && auth.body["authenticated"].is_boolean();
-            return auris.then_some(Running { addr, info: None });
-        }
-        let info: Info = serde_json::from_value(reply.body).ok()?;
-        (info.name == "Auris").then_some(Running {
-            addr,
-            info: Some(info),
-        })
+        self.addrs
+            .iter()
+            .find_map(|addr| probe(*addr, self.token.as_deref()))
     }
 
     /// Sends a control request and returns the JSON body of its reply.
@@ -212,6 +197,29 @@ impl Instance {
             .with_context(|| format!("no reply from http://{addr}{path}"))?;
         accepted(reply, addr)
     }
+}
+
+/// `true` when an Auris answers at `addr`, protected or not. No token is sent:
+/// what listens there may be another program.
+pub(crate) fn is_auris(addr: SocketAddr) -> bool {
+    probe(addr, None).is_some()
+}
+
+/// The server at `addr`, if it is an Auris.
+fn probe(addr: SocketAddr, token: Option<&str>) -> Option<Running> {
+    let get = |path, token| http::request(addr, "GET", path, token, PROBE_TIMEOUT).ok();
+    let reply = get("/api/system/info", token)?;
+    if reply.status == 401 {
+        // public route: tells Auris from another program that wants a login
+        let auth = get("/api/auth/status", None)?;
+        let auris = auth.body["required"].is_boolean() && auth.body["authenticated"].is_boolean();
+        return auris.then_some(Running { addr, info: None });
+    }
+    let info: Info = serde_json::from_value(reply.body).ok()?;
+    (info.name == "Auris").then_some(Running {
+        addr,
+        info: Some(info),
+    })
 }
 
 fn accepted(reply: Reply, addr: SocketAddr) -> Result<serde_json::Value> {

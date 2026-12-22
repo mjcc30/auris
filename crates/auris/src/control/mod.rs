@@ -21,7 +21,7 @@ use clap::Parser as _;
 use crate::cli::{Cli, Command, ControlCommand, InstanceArgs};
 use instance::{Instance, Running};
 
-pub(crate) use instance::Listening;
+pub(crate) use instance::{Listening, is_auris};
 
 const NOT_RUNNING: i32 = 3;
 /// A server opens its library before it answers: slow on a Pi's SD card.
