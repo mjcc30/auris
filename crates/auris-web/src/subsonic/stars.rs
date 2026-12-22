@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use super::{
     reply::{fail, ok},
-    serialize::{album_json, artist_json, child},
+    serialize::Entities,
 };
 
 /// Value of `starred`. The API wants a date, the favorites store keeps none:
@@ -105,21 +105,21 @@ pub(super) fn star(lib: &Library, pairs: &[(String, String)], on: bool) -> Respo
 
 /// `getStarred` (`key` = `starred`) and `getStarred2` (`starred2`): same data.
 pub(super) fn starred(lib: &Library, key: &str) -> Response {
-    let stars = Stars::load(lib);
+    let entities = Entities::load(lib);
     let songs: Vec<Value> = lib
         .favorite_tracks()
         .iter()
-        .map(|t| child(t, &stars))
+        .map(|t| entities.song(t))
         .collect();
     let albums: Vec<Value> = lib
         .favorite_albums()
         .iter()
-        .map(|a| album_json(a, None, &stars))
+        .map(|a| entities.album(a, None))
         .collect();
     let artists: Vec<Value> = lib
         .favorite_artists()
         .iter()
-        .map(|a| artist_json(a, None, &stars))
+        .map(|a| entities.artist(a, None))
         .collect();
     ok(json!({ key: { "artist": artists, "album": albums, "song": songs } }))
 }

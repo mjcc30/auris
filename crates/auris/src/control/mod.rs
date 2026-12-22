@@ -11,6 +11,7 @@ mod process;
 mod systemd;
 
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
@@ -205,13 +206,38 @@ fn describe(report: &ReloadReport) -> String {
 }
 
 fn show_logs(instance: &Instance, lines: usize, follow: bool) -> Result<i32> {
-    if let Some(unit) = instance.journal() {
-        return process::run(&unit.journalctl(lines, follow));
-    }
-    let path = instance.log_file();
+    let path = match instance.journal() {
+        Some(unit) if process::prints(&unit.journal_probe()) => {
+            return process::run(&unit.journalctl(lines, follow));
+        }
+        Some(unit) => {
+            let path = file_instead(unit)?;
+            eprintln!("no line in the journal, reading {}", path.display());
+            path
+        }
+        None => instance.log_file(),
+    };
     logs::print(&path, lines, follow, &mut std::io::stdout().lock())
         .with_context(|| format!("cannot read {}", path.display()))?;
     Ok(0)
+}
+
+/// The log file to print when the journal of `unit` gives no line: it may be
+/// empty, or closed to this user.
+fn file_instead(unit: &systemd::Unit) -> Result<PathBuf> {
+    let path = logs::path_in(&unit.dir());
+    let hint = match unit.scope {
+        systemd::Scope::System => " (try `sudo auris logs`)",
+        systemd::Scope::User => "",
+    };
+    let nothing = format!("no line in the journal of {}", unit.label());
+    let size = std::fs::metadata(&path)
+        .with_context(|| format!("{nothing}, and cannot read {}{hint}", path.display()))?
+        .len();
+    if size == 0 {
+        bail!("{nothing}, and {} is empty{hint}", path.display());
+    }
+    Ok(path)
 }
 
 fn uptime(secs: i64) -> String {
@@ -250,6 +276,32 @@ mod tests {
         };
         assert_eq!(code("active"), 0);
         assert_eq!(code("activating"), NOT_RUNNING);
+    }
+
+    #[test]
+    fn a_silent_journal_gives_way_to_the_log_file_of_the_unit_941() {
+        let dir = std::env::temp_dir().join(format!("auris-logs-941-{}", std::process::id()));
+        let unit = systemd::Unit {
+            scope: systemd::Scope::User,
+            active: true,
+            state: "active".into(),
+            port: None,
+            data_dir: Some(dir.clone()),
+        };
+        let log = dir.join("logs/auris.log");
+        std::fs::create_dir_all(dir.join("logs")).unwrap();
+        let why = || format!("{:#}", file_instead(&unit).unwrap_err());
+        let missing = why();
+        std::fs::write(&log, "").unwrap();
+        let empty = why();
+        std::fs::write(&log, "line\n").unwrap();
+        let found = file_instead(&unit);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(found.unwrap(), log);
+        for message in [missing, empty] {
+            assert!(message.contains(&unit.label()), "{message}");
+            assert!(message.contains(&log.display().to_string()), "{message}");
+        }
     }
 
     #[test]

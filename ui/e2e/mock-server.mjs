@@ -357,6 +357,8 @@ const GET_ROUTES = {
       { id: "system", name: "Système", builtin: true, preview: false, has_settings: false },
       { id: "aurora", name: "aurora", builtin: true, preview: false, has_settings: false },
       { id: "classipod", name: "Classipod", builtin: true, preview: false, has_settings: false },
+      { id: "timon", name: "timon", builtin: true, preview: false, has_settings: false },
+      { id: "timon-light", name: "timon-light", builtin: true, preview: false, has_settings: false },
       ...installedThemes,
     ],
     locales: [

@@ -1,0 +1,42 @@
+/* "Timon Light" theme — built-in Auris theme pack (ui/public/themes/timon-light.css), #911.
+ *
+ * Light version of timon.css: warm beige surfaces, copper apricot accent.
+ * --accent is for graphics (3:1), --accent-ink for text (4.5:1).
+ */
+
+:root {
+  color-scheme: light;
+  --scrim: rgba(8, 8, 7, 0.45);
+  --bg: #f3eee8;
+  --surface: #fbf9f7;
+  --surface-high: #eae2d9;
+  --row-hover: #e7e0d8;
+  --hover: rgba(37, 29, 31, 0.08);
+  --border: #dbd0c5;
+  --border-strong: #c6b8a9;
+  --text: #251d1f;
+  --text-dim: #544945;
+  --accent: #b4683f;
+  --accent-dark: #c87c53;
+  --accent-ink: #8a421c;
+  --on-accent: #000000;
+  --dsd: #a81c2a;
+  --hires: #6b4f10;
+  --error: #a81c2a;
+  --player-bg: #e7e0d8;
+  --radius: 12px;
+  --radius-md: 12px;
+  --radius-xxl: 16px;
+  --shadow-cover: 0 24px 48px -16px hsl(15 30% 20% / 0.3);
+  --shadow-card: 0 6px 18px -6px hsl(15 30% 20% / 0.14), 0 2px 6px -2px hsl(15 30% 20% / 0.08);
+  --shadow-modal: 0 18px 44px -12px hsl(15 30% 20% / 0.2), 0 6px 14px -6px hsl(15 30% 20% / 0.12);
+}
+
+/* A pack sits on the dark base: these rules hard-code dark or white-alpha colors. */
+.sidebar { background: var(--player-bg); }
+.topbar { background: rgba(243, 238, 232, 0.92); }
+.output-menu, .more-menu { background: rgba(251, 249, 247, 0.97); }
+.nav-item:hover, .src-item:hover, .icon-btn:hover, .crumb-btn:hover { background: var(--hover); }
+.nav-item.active { background: rgba(37, 29, 31, 0.12); }
+.switch:not(.on) { background: var(--border-strong); }
+.btn.ghost:hover, .src-card:hover { border-color: var(--border-strong); }
