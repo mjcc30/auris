@@ -208,6 +208,30 @@ class PreCommitTest(HookCase):
         self.set_diff_driver("textconv", self.add_script("textconv", "converted"))
         self.assert_refused(self.commit(f"key {FAKE_SECRET}\n"), "secret potentiel")
 
+    def test_secret_refused_in_a_file_marked_binary(self):
+        self.commit_file(".gitattributes", "*.txt -diff\n")
+        self.assert_refused(self.commit(f"key {FAKE_SECRET}\n"), "secret potentiel")
+
+    def test_secret_refused_with_a_binary_diff_driver(self):
+        self.set_diff_driver("binary", "true")
+        self.assert_refused(self.commit(f"key {FAKE_SECRET}\n"), "secret potentiel")
+
+    def test_secret_refused_above_the_big_file_threshold(self):
+        self.git("config", "core.bigFileThreshold", "5")
+        self.assert_refused(self.commit(f"key {FAKE_SECRET}\n"), "secret potentiel")
+
+    def test_secret_in_a_utf16_file_refused(self):
+        for encoding in ("utf-16-le", "utf-16-be"):
+            with self.subTest(encoding):
+                text = f"\ufeffhello\nkey {FAKE_SECRET}\n"
+                self.assert_refused(self.commit(text.encode(encoding)), "secret potentiel")
+                self.git("reset", "-q", "--hard", "main")
+
+    def test_binary_file_without_secret_accepted(self):
+        out = self.commit(bytes(range(256)) * 64)
+        self.assert_accepted(out)
+        self.assertNotIn("null byte", out.stderr)
+
     def test_commit_without_added_line_accepted(self):
         self.git("rm", "-q", "README")
         self.assert_accepted(self.git("commit", "-m", "test: remove", check=False))
@@ -284,6 +308,30 @@ class PrePushTest(HookCase):
         self.set_diff_driver("textconv", self.add_script("textconv", "converted"))
         self.assert_refused(self.push(f"key {FAKE_SECRET}\n"), "secret potentiel")
 
+    def test_secret_refused_in_a_file_marked_binary(self):
+        self.commit_file(".gitattributes", "*.txt -diff\n")
+        self.assert_refused(self.push(f"key {FAKE_SECRET}\n"), "secret potentiel")
+
+    def test_secret_refused_with_a_binary_diff_driver(self):
+        self.set_diff_driver("binary", "true")
+        self.assert_refused(self.push(f"key {FAKE_SECRET}\n"), "secret potentiel")
+
+    def test_secret_refused_above_the_big_file_threshold(self):
+        self.git("config", "core.bigFileThreshold", "5")
+        self.assert_refused(self.push(f"key {FAKE_SECRET}\n"), "secret potentiel")
+
+    def test_secret_in_a_utf16_file_refused(self):
+        for encoding in ("utf-16-le", "utf-16-be"):
+            with self.subTest(encoding):
+                text = f"\ufeffhello\nkey {FAKE_SECRET}\n"
+                self.assert_refused(self.push(text.encode(encoding)), "secret potentiel")
+                self.git("reset", "-q", "--hard", "main")
+
+    def test_binary_file_without_secret_accepted(self):
+        out = self.push(bytes(range(256)) * 64)
+        self.assert_accepted(out)
+        self.assertNotIn("null byte", out.stderr)
+
     def test_push_without_new_commit_accepted(self):
         self.assert_accepted(self.git("push", "origin", "topic", check=False))
 
@@ -298,6 +346,15 @@ class PrePushTest(HookCase):
     def test_broken_pattern_scan_refused(self):
         self.replace_grep(BROKEN_PATTERN_GREP)
         self.assert_refused(self.push("nothing to hide\n"), "secrets scan could not run")
+
+    def test_unreadable_history_refused(self):
+        self.commit_file("config.txt", "nothing to hide\n")
+        blob = self.git("rev-parse", "HEAD:config.txt").stdout.strip()
+        path = self.repo / ".git" / "objects" / blob[:2] / blob[2:]
+        path.chmod(0o644)
+        path.unlink()
+        (self.repo / "config.txt").unlink()  # git log could read the same content from it
+        self.assert_refused(self.git("push", "origin", "topic", check=False), "secrets scan could not run")
 
 
 del HookCase  # abstract: unittest would collect it and run it without a hook
