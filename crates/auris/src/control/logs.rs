@@ -1,12 +1,17 @@
-//! Tail of the log file of a server started by hand.
+//! Tail of the log file of the data directory.
 
 use std::fs::File;
 use std::io::{ErrorKind, Read, Result, Seek, SeekFrom, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 const BLOCK: u64 = 64 * 1024;
 const POLL: Duration = Duration::from_millis(500);
+
+/// The log file of the server whose data directory is `dir`.
+pub(super) fn path_in(dir: &Path) -> PathBuf {
+    dir.join("logs/auris.log")
+}
 
 /// Prints the last `lines` lines of `path`, then the new ones when `follow`.
 pub(super) fn print(path: &Path, lines: usize, follow: bool, out: &mut impl Write) -> Result<()> {
