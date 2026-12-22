@@ -94,11 +94,11 @@ async fn run_tailscale(bin: String, args: Vec<String>) -> Run {
     }
 }
 
-/// Appends the managed `--socket` pair to a CLI invocation (#886): probe,
-/// `up` and `serve` must all talk to the daemon Auris supervises.
-fn with_socket(mut args: Vec<String>, socket: &[String]) -> Vec<String> {
-    args.extend(socket.iter().cloned());
-    args
+/// Prepends the managed `--socket=<path>` to a CLI invocation (#886): probe,
+/// `up` and `serve` must all talk to the daemon Auris supervises. It is a
+/// global flag of the CLI, so it goes before the subcommand (#893).
+fn with_socket(args: Vec<String>, socket: &[String]) -> Vec<String> {
+    socket.iter().cloned().chain(args).collect()
 }
 
 /// `(status, serve)` raw outputs for `analyze`: `status` is `None` only when no

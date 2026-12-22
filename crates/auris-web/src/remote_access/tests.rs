@@ -192,13 +192,13 @@ async fn action_is_none_when_the_binary_does_not_exist() {
 }
 
 #[test]
-fn with_socket_appends_the_managed_pair_886() {
+fn with_socket_prepends_the_global_flag_893() {
     assert_eq!(
         with_socket(
             vec!["up".into()],
-            &["--socket".into(), "/data/tailscale/tailscaled.sock".into()]
+            &["--socket=/data/tailscale/tailscaled.sock".into()]
         ),
-        vec!["up", "--socket", "/data/tailscale/tailscaled.sock"]
+        vec!["--socket=/data/tailscale/tailscaled.sock", "up"]
     );
     assert_eq!(with_socket(vec!["up".into()], &[]), vec!["up"]);
 }
@@ -214,10 +214,7 @@ fn daemon_error_matches_the_ui_pattern_886() {
 
 #[tokio::test]
 async fn probe_passes_the_managed_socket_to_every_call_886() {
-    let sock = vec![
-        "--socket".to_string(),
-        "/data/tailscale/tailscaled.sock".to_string(),
-    ];
+    let sock = vec!["--socket=/data/tailscale/tailscaled.sock".to_string()];
     let seen = std::sync::Mutex::new(Vec::new());
     let seen_ref = &seen;
     probe_with(
@@ -232,8 +229,8 @@ async fn probe_passes_the_managed_socket_to_every_call_886() {
     assert_eq!(
         *seen.lock().unwrap(),
         vec![
-            "status --json --socket /data/tailscale/tailscaled.sock",
-            "serve status --json --socket /data/tailscale/tailscaled.sock",
+            "--socket=/data/tailscale/tailscaled.sock status --json",
+            "--socket=/data/tailscale/tailscaled.sock serve status --json",
         ]
     );
 }

@@ -1,14 +1,11 @@
 # HANDOFF.md — recovery after session loss
 
-## 2026-12-21 (v79) — #672 ICY title and lyrics in Now playing (Timon, auris.coder, branch feat/radio-icy-lyrics-672)
+## 2026-12-21 (v79) — #912 git hooks: the secrets scan fails closed (Claude Code, Timon task)
 
-- **Done**: `auris_core::lyrics::parse_icy_title` splits `Artist - Title`; the player state exposes it as `stream_track`; `GET /api/lyrics/lookup?artist=&title=` (lrclib client moved to `auris-sources/src/lrclib.rs`, with the HTTP GET injected; `auris-web/src/track_info.rs` keeps the transport); the Now playing panel shows artist and title, "Search in Auris", and the Lyrics tab while a track is known. No line is highlighted on a live stream: the position counts from the connection.
-- **Bug found by the real measurement, not by the mock**: only `GET /api/state` added the ICY title; the WebSocket events left it out, so the UI lost it at the first event. One `engine/snapshot.rs` function now builds the state everywhere.
-- **Apostrophes**: `parse_stream_title` ended the title at the first quote (`Don't Stand So Close To Me` became `Don`); it now ends at `';`, since ICY does not escape quotes.
-- **lrclib** answers 400 to `duration=0`: unknown album and duration are left out. `http_get` sends a User-Agent; the rest of #847 (429 shown as "no lyrics") is still open.
-- **Known limit**: a station that announces `Station - Programme` (NPO Radio 1) is read as artist and title.
-- **auris-verify pitfall**: the skill's default port 8799 collides when two agents measure at once (one drove the other's instance), and a fresh instance binds MPD on 0.0.0.0:6600 whatever `--host` says: use your own port and set `mpd_port = 0` in the data dir's `config.toml`.
-- **Left**: publish the before/after screenshots, mjcc30's approval of the UI PR.
+- **Cause**: `pre-commit` and `pre-push` wrote the matches to `/tmp`; when that failed, the `if` was false and the hook exited 0. On Windows, all running Git Bash processes share one `/tmp` mount, taken from the TEMP of the first one: with Timon that is one mission's temp folder, removed when that mission ends, hence the intermittent `could not find /tmp`.
+- **Fix**: no temp file any more (shell variables); a `git diff`/`git log` failure or a grep exit code other than 0/1 is refused with `the secrets scan could not run`. Patterns unchanged.
+- **Tests**: `tools/test_git_hooks.py` runs the real hooks through `git commit`/`git push` in a throwaway repository; `.githooks/` changes now select the tools tests (`tools/check.py`, `tools/ci-changed.sh`).
+- **Seen, not changed**: the hooks are tracked as mode 100644, so git ignores them on a Linux clone; `(?i)` is not supported by `grep -E`, so the generic `password = "…"` pattern only matches after a letter `i`; `pre-push` skips the history scan when `origin/main` does not exist.
 
 ## 2026-12-21 (v78) — #889 yt-dlp sur ARM 32 bits, #666 Deezer en entier par matching (Claude Code)
 
