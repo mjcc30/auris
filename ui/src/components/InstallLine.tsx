@@ -22,7 +22,7 @@ export function useInstall() {
 /** iOS has no install prompt: say which buttons to tap. */
 export function IosInstallSteps() {
   const [before, after] = t("Pour installer Auris, touchez {icon} Partager, puis « Sur l'écran d'accueil ».").split("{icon}");
-  return <>{before}<Icon name="share" size={16} className="install-share" />{after}</>;
+  return <>{before}<Icon name="share-ios" size={16} className="install-share" />{after}</>;
 }
 
 export function AddToHomeButton() {
