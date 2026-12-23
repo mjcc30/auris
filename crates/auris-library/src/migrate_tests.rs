@@ -83,6 +83,7 @@ impl Old {
 
     fn store_with(&self, needed: u64) -> CoverStore {
         let db = retry(|| open_index(&self.root, needed)).unwrap();
+        let db = crate::disk::Index::new(db, Box::new(|| None));
         CoverStore::open(&self.root, &db).unwrap()
     }
 
@@ -131,7 +132,9 @@ fn an_old_index_is_migrated_whole_935() {
     old.assert_migrates();
     let index: u64 = std::fs::read_dir(old.dir(INDEX_DIR))
         .unwrap()
-        .map(|e| e.unwrap().metadata().unwrap().len())
+        .map(|e| e.unwrap())
+        .filter(|e| e.file_name() != crate::disk::RESERVE)
+        .map(|e| e.metadata().unwrap().len())
         .sum();
     assert!(index < COVER_BYTES as u64 * 10, "{index} bytes");
     assert_eq!(

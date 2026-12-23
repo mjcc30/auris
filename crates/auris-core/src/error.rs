@@ -26,6 +26,9 @@ pub enum AurisError {
     Network(String),
     #[error("erreur de stockage: {0}")]
     Storage(String),
+    /// Nothing was written, the message is meant for the user (#956).
+    #[error("{0}")]
+    DiskFull(String),
     #[error("erreur de mise a jour: {0}")]
     Update(String),
     #[error("io: {0}")]

@@ -90,11 +90,11 @@ impl std::fmt::Display for ApiError {
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let msg = self.0.to_string();
-        (
-            StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({ "error": msg })),
-        )
-            .into_response()
+        let status = match self.0 {
+            AurisError::DiskFull(_) => StatusCode::INSUFFICIENT_STORAGE,
+            _ => StatusCode::BAD_REQUEST,
+        };
+        (status, Json(serde_json::json!({ "error": msg }))).into_response()
     }
 }
 impl From<AurisError> for ApiError {
@@ -636,6 +636,8 @@ pub async fn serve(state: AppState, addr: SocketAddr) -> anyhow::Result<()> {
                         if cur != last {
                             if let Some(id) = &cur
                                 && let Err(e) = library.record_play(id)
+                                // said once in the log, by the library
+                                && !matches!(e, AurisError::DiskFull(_))
                             {
                                 tracing::warn!("historique: {e}");
                             }
@@ -2280,6 +2282,25 @@ mod tests {
             is_audio: false,
             meta: None,
         }
+    }
+
+    #[tokio::test]
+    async fn a_full_disk_answers_507_with_its_message_956() {
+        let answer = |e| async {
+            let r = ApiError(e).into_response();
+            let status = r.status();
+            let body = axum::body::to_bytes(r.into_body(), 1000).await.unwrap();
+            (status, String::from_utf8(body.to_vec()).unwrap())
+        };
+        assert_eq!(
+            answer(AurisError::DiskFull("Free some space.".into())).await,
+            (
+                StatusCode::INSUFFICIENT_STORAGE,
+                r#"{"error":"Free some space."}"#.to_string()
+            )
+        );
+        let (status, _) = answer(AurisError::Storage("x".into())).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
     }
 
     #[test]
