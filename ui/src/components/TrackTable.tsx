@@ -5,6 +5,7 @@ import { Icon } from "../Icon";
 import { t } from "../i18n";
 import { fmtAlbum, fmtFormat } from "../player";
 import { sourceBadge } from "../sources";
+import { titleCellClass } from "../text";
 import { ContextMenu } from "./ContextMenu";
 import { FavHeart } from "./FavHeart";
 
@@ -20,8 +21,8 @@ export function TrackTable({ tracks, current, playAll, albumCover, favs, onToggl
   if (tracks.length === 0) return <div className="empty">Aucun titre.</div>;
   const showSrc = (sources?.length ?? 0) > 1;
   return (
-    <table className="tracks">
-      <thead><tr><th>#</th><th>Titre</th><th className="hide-sm">Artiste</th><th className="hide-sm">Album</th><th className="hide-sm">Format</th><th>Durée</th><th><span className="sr-only">{t("Options")}</span></th></tr></thead>
+    <div className="tracks-box"><table className="tracks">
+      <thead><tr><th>#</th><th>Titre</th><th className="hide-sm">Artiste</th><th className="hide-sm col-album">Album</th><th className="hide-sm col-format">Format</th><th>Durée</th><th><span className="sr-only">{t("Options")}</span></th></tr></thead>
       <tbody>
         {tracks.map((tr, i) => {
           const badge = showSrc ? sourceBadge(tr.source_id, sources!) : null;
@@ -31,10 +32,12 @@ export function TrackTable({ tracks, current, playAll, albumCover, favs, onToggl
             onClick={() => gate.schedule(() => playAll(tracks.slice(i)))}
             onDoubleClick={() => gate.doubleClick(() => window.dispatchEvent(new CustomEvent("auris:queue-add", { detail: { uri: tr.uri, title: tr.title } })))}>
             <td className="num">{albumCover && i === 0 ? <img src={albumCover} alt="" style={{ width: 28, height: 28, borderRadius: 4, verticalAlign: "middle" }} /> : i + 1}</td>
-            <td>{badge && <span className="src-badge" role="img" title={badgeLabel} aria-label={badgeLabel}><Icon name={badge.icon} size={14} /></span>}{tr.title}{tr.ai_flag === true && <span className="badge ai" style={{ marginLeft: 6 }} title={t("Piste générée par IA (détection heuristique sur le titre)")}>IA</span>}</td><td className="hide-sm">{tr.artist}</td><td className="hide-sm">{fmtAlbum(tr.album)}</td>
-            <td className="hide-sm">{tr.format ? <span className="badge">{fmtFormat(tr.format)}</span> : "—"}</td>
+            <td className={titleCellClass(tr.title)}><span className="cell-line">{badge && <span className="src-badge" role="img" title={badgeLabel} aria-label={badgeLabel}><Icon name={badge.icon} size={14} /></span>}<span className="cell-name" title={tr.title}>{tr.title}</span>{tr.ai_flag === true && <span className="badge ai" style={{ marginLeft: 6 }} title={t("Piste générée par IA (détection heuristique sur le titre)")}>IA</span>}</span></td>
+            <td className="hide-sm cell-text" title={tr.artist || undefined}>{tr.artist}</td>
+            <td className="hide-sm cell-text col-album" title={tr.album || undefined}>{fmtAlbum(tr.album)}</td>
+            <td className="hide-sm col-format">{tr.format ? <span className="badge">{fmtFormat(tr.format)}</span> : "—"}</td>
             <td className="num-time">{tr.duration_secs != null ? fmtTime(tr.duration_secs) : "—"}</td>
-            <td className="num" onDoubleClick={(e) => e.stopPropagation()}>
+            <td className="row-actions" onDoubleClick={(e) => e.stopPropagation()}>
               {onMove && (
                 <>
                   <button className="icon-btn" title={t("Monter")} disabled={i === 0}
@@ -71,7 +74,7 @@ export function TrackTable({ tracks, current, playAll, albumCover, favs, onToggl
           );
         })}
       </tbody>
-    </table>
+    </table></div>
   );
 }
 
