@@ -3,7 +3,22 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  # #988: proves the packages before a tag; the `release` job stays out of it.
+  # Only the folders these jobs read: the rest of packaging/ is not built here.
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/release.yml
+      - packaging/flatpak/**
+      - packaging/rpm/**
+      - packaging/windows/**
   workflow_dispatch:
+
+# A newer push replaces the run of its pull request. A tag run is alone in its
+# group: nothing cancels it, nor waits for its approval.
+concurrency:
+  group: release-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # #593 : read-only by default; only the publishing job, gated by the
 # `release` environment (required reviewer), may write.
@@ -11,10 +26,39 @@ permissions:
   contents: read
 
 jobs:
+  version:
+    # on version tags and pull requests — never on branch pushes/dispatches (#163, #988)
+    if: ${{ github.event_name == 'pull_request' || startsWith(github.ref, 'refs/tags/v') }}
+    name: Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+      # The packages carry the version of the code: on a pull request the ref is
+      # `<n>/merge`. A tag that says something else stops here, before the builds.
+      - name: version of the packages
+        id: version
+        shell: bash
+        run: |
+          version="$(grep -m1 '^version = ' crates/auris/Cargo.toml | cut -d'"' -f2)"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::tag $GITHUB_REF_NAME, but crates/auris/Cargo.toml is at $version"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      # Fails without a section for this version. The summary shows the notes to
+      # whoever approves the release.
+      - name: release notes
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: python3 tools/release_notes.py "$VERSION" >> "$GITHUB_STEP_SUMMARY"
+
   ui:
-    # releases only on version tags — never on branch pushes/dispatches (#163)
-    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    # on version tags and pull requests — never on branch pushes/dispatches (#163, #988)
+    if: ${{ github.event_name == 'pull_request' || startsWith(github.ref, 'refs/tags/v') }}
     name: Build UI
+    needs: version
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -30,8 +74,8 @@ jobs:
           path: ui/dist
 
   build:
-    # releases only on version tags — never on branch pushes/dispatches (#163)
-    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    # on version tags and pull requests — never on branch pushes/dispatches (#163, #988)
+    if: ${{ github.event_name == 'pull_request' || startsWith(github.ref, 'refs/tags/v') }}
     name: Build ${{ matrix.target }}
     needs: ui
     strategy:
@@ -168,10 +212,10 @@ jobs:
           path: checksums-${{ matrix.target }}.txt
 
   deb:
-    # releases only on version tags — never on branch pushes/dispatches (#163)
-    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    # on version tags and pull requests — never on branch pushes/dispatches (#163, #988)
+    if: ${{ github.event_name == 'pull_request' || startsWith(github.ref, 'refs/tags/v') }}
     name: Package .deb (${{ matrix.arch }})
-    needs: build
+    needs: [version, build]
     strategy:
       fail-fast: false
       matrix:
@@ -189,7 +233,7 @@ jobs:
           path: pkg
       - name: construit le .deb
         env:
-          VERSION: ${{ github.ref_name }}
+          VERSION: v${{ needs.version.outputs.version }}
         run: |
           set -euo pipefail
           V="${VERSION#v}"
@@ -287,6 +331,24 @@ jobs:
           dpkg-deb --root-owner-group --build "$root" "$out"
           sha256sum "$out" >> "$out.sha256"
           echo "built $out"
+      - name: open the .deb
+        env:
+          VERSION: v${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          V="${VERSION#v}"
+          deb="auris_${V}-1_${{ matrix.arch }}.deb"
+          diff <(printf 'Package: auris\nVersion: %s-1\nArchitecture: ${{ matrix.arch }}\n' "$V") \
+            <(dpkg-deb -f "$deb" Package Version Architecture)
+          dpkg-deb -c "$deb" | grep ' \./usr/local/bin/auris$'
+          # The runner is amd64: it installs that one, dependencies included.
+          if [ "${{ matrix.arch }}" = amd64 ]; then
+            # The unused preinstalled Microsoft apt repo can answer 403 and fail `apt-get update`.
+            sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*
+            sudo apt-get update
+            sudo apt-get install -y "./$deb"
+            /usr/local/bin/auris version | grep -F "auris $V ("
+          fi
       - uses: actions/upload-artifact@v6
         with:
           name: deb-${{ matrix.arch }}
@@ -295,10 +357,10 @@ jobs:
             auris_*.deb.sha256
 
   rpm:
-    # releases only on version tags — never on branch pushes/dispatches (#163)
-    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    # on version tags and pull requests — never on branch pushes/dispatches (#163, #988)
+    if: ${{ github.event_name == 'pull_request' || startsWith(github.ref, 'refs/tags/v') }}
     name: Package .rpm (${{ matrix.arch }})
-    needs: build
+    needs: [version, build]
     strategy:
       fail-fast: false
       matrix:
@@ -316,7 +378,7 @@ jobs:
           path: pkg
       - name: construit le .rpm
         env:
-          VERSION: ${{ github.ref_name }}
+          VERSION: v${{ needs.version.outputs.version }}
         run: |
           set -euo pipefail
           V="${VERSION#v}"
@@ -335,6 +397,23 @@ jobs:
           cp "$out" .
           sha256sum "$(basename "$out")" > "$(basename "$out").sha256"
           echo "built $(basename "$out")"
+      - name: open the .rpm
+        env:
+          VERSION: v${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          V="${VERSION#v}"
+          rpm="auris-$V-1.${{ matrix.arch }}.rpm"
+          diff <(echo "auris $V-1 ${{ matrix.arch }}") \
+            <(rpm -qp --qf '%{NAME} %{VERSION}-%{RELEASE} %{ARCH}\n' "$rpm")
+          rpm -qpl "$rpm" | grep -Fx /usr/local/bin/auris
+          # The runner is x86_64 without dnf: that one is unpacked and its program run.
+          if [ "${{ matrix.arch }}" = x86_64 ]; then
+            sudo apt-get install -y cpio libasound2-dev
+            mkdir opened
+            rpm2cpio "$rpm" | (cd opened && cpio -idm)
+            opened/usr/local/bin/auris version | grep -F "auris $V ("
+          fi
       - uses: actions/upload-artifact@v6
         with:
           name: rpm-${{ matrix.arch }}
@@ -344,10 +423,10 @@ jobs:
           if-no-files-found: error
 
   installer-win:
-    # releases only on version tags — never on branch pushes/dispatches (#163)
-    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    # on version tags and pull requests — never on branch pushes/dispatches (#163, #988)
+    if: ${{ github.event_name == 'pull_request' || startsWith(github.ref, 'refs/tags/v') }}
     name: Installeur Windows (.exe, Inno Setup)
-    needs: build
+    needs: [version, build]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v6
@@ -363,7 +442,7 @@ jobs:
           Get-ChildItem app/auris.exe
       - name: compile l'installeur
         env:
-          VERSION: ${{ github.ref_name }}
+          VERSION: v${{ needs.version.outputs.version }}
         shell: pwsh
         run: |
           python3 packaging/windows/update-iss.py "$env:VERSION"
@@ -371,6 +450,22 @@ jobs:
           # /O: without it the installer goes to packaging\windows\Output.
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /Q /O"$PWD" /DAppDir="$PWD\app" packaging\windows\auris.iss
           Get-Item auris-setup-x64.exe
+      - name: open the installer
+        # A window nobody can answer would hold the runner for hours.
+        timeout-minutes: 5
+        env:
+          VERSION: v${{ needs.version.outputs.version }}
+        shell: pwsh
+        run: |
+          $version = $env:VERSION.TrimStart("v")
+          $dir = "$env:RUNNER_TEMP\auris"
+          $setup = Start-Process .\auris-setup-x64.exe "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$dir`"" -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "the installer ended with code $($setup.ExitCode)" }
+          $entry = Get-ItemProperty "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*_is1" | Where-Object DisplayName -eq "Auris"
+          if ($entry.DisplayVersion -ne $version) { throw "installed version: '$($entry.DisplayVersion)', expected $version" }
+          $answer = "$(& "$dir\auris.exe" version)"
+          if (-not $answer.StartsWith("auris $version (")) { throw "auris version: '$answer'" }
+          $answer
       - name: checksum
         # bash like the build job: pwsh ends the line with CRLF, and sha256sum adds a `*`.
         shell: bash
@@ -385,10 +480,10 @@ jobs:
           path: checksums-installer-win.txt
 
   flatpak:
-    # releases only on version tags — never on branch pushes/dispatches (#163)
-    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    # on version tags and pull requests — never on branch pushes/dispatches (#163, #988)
+    if: ${{ github.event_name == 'pull_request' || startsWith(github.ref, 'refs/tags/v') }}
     name: Bundle Flatpak (x86_64)
-    needs: build
+    needs: [version, build]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -410,7 +505,7 @@ jobs:
           flatpak install --user -y flathub org.freedesktop.Platform//24.08 org.freedesktop.Sdk//24.08
       - name: construit le bundle
         env:
-          VERSION: ${{ github.ref_name }}
+          VERSION: v${{ needs.version.outputs.version }}
         run: |
           python3 packaging/flatpak/update-flatpak.py "$VERSION" --local
           cd packaging/flatpak
@@ -419,6 +514,15 @@ jobs:
           cd - >/dev/null
           mv packaging/flatpak/auris.flatpak .
           sha256sum auris.flatpak > auris.flatpak.sha256
+      - name: open the bundle
+        env:
+          VERSION: v${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          V="${VERSION#v}"
+          flatpak install --user -y --bundle auris.flatpak
+          flatpak info --user audio.auris.Auris | grep -E "Version: $V\$"
+          flatpak run --user audio.auris.Auris version | grep -F "auris $V ("
       - uses: actions/upload-artifact@v6
         with:
           name: flatpak-x64
@@ -427,10 +531,10 @@ jobs:
             auris.flatpak.sha256
 
   release:
-    # releases only on version tags — never on branch pushes/dispatches (#163)
+    # Publishing only on version tags, never on a pull request (#988) or a branch (#163).
     if: ${{ startsWith(github.ref, 'refs/tags/v') }}
     name: Publie la release GitHub
-    needs: [build, deb, rpm, installer-win, flatpak]
+    needs: [version, build, deb, rpm, installer-win, flatpak]
     runs-on: ubuntu-latest
     # #593 : human approval before publishing
     environment: release
@@ -496,7 +600,11 @@ jobs:
             gpg --batch --yes --pinentry-mode loopback --passphrase "$GPG_PASSPHRASE" \
               --detach-sign --armor "$f"
           done
+      - name: release notes
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: python3 tools/release_notes.py "$VERSION" > notes.md
       - uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3
         with:
           files: artifacts/*
-          generate_release_notes: true
+          body_path: notes.md
