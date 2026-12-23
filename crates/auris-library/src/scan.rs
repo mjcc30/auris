@@ -9,7 +9,7 @@ use futures_util::StreamExt;
 
 use crate::covers::CoverStore;
 use crate::index::probe_and_store;
-use crate::{Library, Memos, groups};
+use crate::{Library, Memos, groups, se};
 
 /// Phase of an ongoing scan (#319).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, Default)]
@@ -51,6 +51,7 @@ impl Library {
 
     /// Launches a background scan for one source. Returns immediately.
     pub fn scan_source(&self, source_id: &str) -> Result<()> {
+        self.db.check().map_err(se)?;
         {
             let mut st = self.scan_status.lock_or_recover();
             if st.running {
@@ -100,6 +101,7 @@ impl Library {
 
     /// Launches a scan of all active sources, chained one by one.
     pub fn scan_all(&self) -> Result<()> {
+        self.db.check().map_err(se)?;
         {
             let mut st = self.scan_status.lock_or_recover();
             if st.running {
@@ -252,13 +254,25 @@ async fn scan_source_blocking(
                 if n.is_multiple_of(25) {
                     tracing::info!("scan {sid}: {n}/{total}");
                 }
-                if let Err(e) = probe_and_store(&covers, &sources, &uri).await {
-                    tracing::warn!("probe {uri}: {e}");
-                    let mut st = status.lock_or_recover();
-                    st.errors += 1;
-                    st.last_error = Some(format!("{uri}: {e}"));
-                } else {
-                    status.lock_or_recover().added += 1;
+                // before the file is read: a full disk refuses all that follow
+                let stored = match covers.db.check() {
+                    Ok(()) => probe_and_store(&covers, &sources, &uri).await,
+                    Err(e) => Err(se(e)),
+                };
+                let mut st = status.lock_or_recover();
+                match stored {
+                    Ok(()) => st.added += 1,
+                    Err(e) => {
+                        st.errors += 1;
+                        st.last_error = Some(match e {
+                            // said once in the log, by the index
+                            AurisError::DiskFull(e) => e,
+                            e => {
+                                tracing::warn!("probe {uri}: {e}");
+                                format!("{uri}: {e}")
+                            }
+                        });
+                    }
                 }
             }
         })

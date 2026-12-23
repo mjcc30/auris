@@ -4,14 +4,15 @@
 
 use auris_core::{MatchOverrides, Result};
 
+use crate::disk::{Index, Tree};
 use crate::se;
 
 pub(crate) const TREE_MATCH_OVERRIDES: &str = "match_overrides";
 
-pub(crate) struct SledMatchOverrides(sled::Tree);
+pub(crate) struct SledMatchOverrides(Tree);
 
 impl SledMatchOverrides {
-    pub(crate) fn open(db: &sled::Db) -> Result<Self> {
+    pub(crate) fn open(db: &Index) -> Result<Self> {
         db.open_tree(TREE_MATCH_OVERRIDES).map(Self).map_err(se)
     }
 }
@@ -44,6 +45,7 @@ mod tests {
     #[test]
     fn a_choice_is_kept_replaced_and_forgotten_832() {
         let db = sled::Config::new().temporary(true).open().unwrap();
+        let db = Index::new(db, Box::new(|| None));
         let store = SledMatchOverrides::open(&db).unwrap();
         assert_eq!(store.get(KEY), None);
         store.set(KEY, "src://yt/video/a").unwrap();
@@ -65,13 +67,13 @@ mod tests {
                 .as_nanos()
         ));
         {
-            let db = sled::open(&dir).unwrap();
+            let db = Index::new(sled::open(&dir).unwrap(), Box::new(|| None));
             SledMatchOverrides::open(&db)
                 .unwrap()
                 .set(KEY, "src://ar/file/x/y.flac")
                 .unwrap();
         }
-        let db = sled::open(&dir).unwrap();
+        let db = Index::new(sled::open(&dir).unwrap(), Box::new(|| None));
         let store = SledMatchOverrides::open(&db).unwrap();
         assert_eq!(store.get(KEY).as_deref(), Some("src://ar/file/x/y.flac"));
         drop(store);
