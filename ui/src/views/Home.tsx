@@ -9,6 +9,7 @@ import { FavHeart } from "../components/FavHeart";
 import { SmartImg } from "../components/SmartImg";
 import { TrackTable } from "../components/TrackTable";
 import { t } from "../i18n";
+import { nowPlaying, playingProps, playingRow, type NowPlaying } from "../nowPlaying";
 import { editorialRails, kindIconName, sourceCardSub } from "../sources";
 
 import { dotClassOf, dotTitleOf } from "../sourcehealth";
@@ -66,7 +67,7 @@ function EditorialRails({ sources, onOpen }: { sources: Source[]; onOpen: (uri: 
 
 /// Stats d'écoute (#108) : top titres / artistes / albums sur la période choisie,
 /// calculés depuis l'historique d'écoute (`GET /api/listens/stats`).
-function ListenStats({ playTrack }: { playTrack: (t: Track) => void }) {
+function ListenStats({ playTrack, current }: { playTrack: (t: Track) => void; current: NowPlaying | null }) {
   const [period, setPeriod] = useState<"7d" | "30d" | "all">("30d");
   const [stats, setStats] = useState<ListenStats | null>(null);
   useEffect(() => {
@@ -75,6 +76,7 @@ function ListenStats({ playTrack }: { playTrack: (t: Track) => void }) {
     return () => { dead = true; };
   }, [period]);
   if (!stats || stats.total === 0) return null;
+  const playing = playingRow(stats.top_tracks.map((tr) => tr.uri), current);
   return (
     <section className="rail-sec">
       <h2 style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
@@ -88,8 +90,8 @@ function ListenStats({ playTrack }: { playTrack: (t: Track) => void }) {
       <div className="stats-cols">
         <div>
           <h3>{t("Top titres")}</h3>
-          {stats.top_tracks.map((tr) => (
-            <div key={tr.id} className="stat-row" onClick={() => playTrack(tr)} title={t("Lire maintenant")}>
+          {stats.top_tracks.map((tr, i) => (
+            <div key={tr.id} {...playingProps(i === playing, "stat-row")} onClick={() => playTrack(tr)} title={t("Lire maintenant")}>
               <span className="stat-name">{tr.title}<span className="dim"> — {tr.artist}</span></span>
               <span className="badge">{cl(tr.count, "écoute", "écoutes")}</span>
             </div>
@@ -144,6 +146,7 @@ export function Home({ state, sources, health, favs, onToggleFav, playTrack, pla
       <FacetView
         facet={facet}
         playAll={playAll}
+        current={nowPlaying(state)}
         favs={favs}
         onToggleFav={onToggleFav}
         onBack={() => setFacet(null)}
@@ -222,7 +225,7 @@ export function Home({ state, sources, health, favs, onToggleFav, playTrack, pla
           ))}
         </Rail>
       )}
-      <ListenStats playTrack={playTrack} />
+      <ListenStats playTrack={playTrack} current={nowPlaying(state)} />
       {favAlbums.length > 0 && (
         <Rail title={t("Favoris")}>
           {favAlbums.slice(0, 14).map((a) => (
@@ -283,13 +286,13 @@ export function Home({ state, sources, health, favs, onToggleFav, playTrack, pla
         </Rail>
       )}
       <h2>{t("Titres récents")}</h2>
-      <TrackTable tracks={tracks ?? []} loading={tracks === null} current={state?.current?.id} favs={favs} onToggleFav={onToggleFav} playAll={playAll} />
+      <TrackTable tracks={tracks ?? []} loading={tracks === null} current={nowPlaying(state)} favs={favs} onToggleFav={onToggleFav} playAll={playAll} />
     </div>
   );
 }
 
 /// Vue d'une facette (genre ou décennie) : en-tête + albums concernés + titres.
-export function FacetView({ facet, playAll, favs, onToggleFav, onBack, onOpenAlbum }: { facet: Facet; playAll: (t: Track[]) => void; onBack: () => void; onOpenAlbum: (a: { id: string; title: string; artist: string }) => void } & LibProps) {
+export function FacetView({ facet, playAll, current, favs, onToggleFav, onBack, onOpenAlbum }: { facet: Facet; playAll: (t: Track[]) => void; current?: NowPlaying | null; onBack: () => void; onOpenAlbum: (a: { id: string; title: string; artist: string }) => void } & LibProps) {
   const [tracks, setTracks] = useState<Track[] | null>(null);
   const [albums, setAlbums] = useState<Album[]>([]);
   const title = facet.kind === "genre" ? facet.name : t("Années {y}", { y: facet.decade });
@@ -333,7 +336,7 @@ export function FacetView({ facet, playAll, favs, onToggleFav, onBack, onOpenAlb
         </>
       )}
       <h2>{t("Titres")}</h2>
-      {tracks === null ? <div className="empty">{t("Chargement…")}</div> : <TrackTable tracks={tracks} playAll={playAll} favs={favs} onToggleFav={onToggleFav} />}
+      {tracks === null ? <div className="empty">{t("Chargement…")}</div> : <TrackTable tracks={tracks} current={current} playAll={playAll} favs={favs} onToggleFav={onToggleFav} />}
     </div>
   );
 }

@@ -1,30 +1,24 @@
 import { Icon } from "../Icon";
 import { api, fmtBytes, type BrowseEntry, type CopyReport, type Playlist, type Source, type SourceHealth, type UpnpDevice } from "../api";
 import { ArchiveItemActions } from "../components/ArchiveItemActions";
+import { BrowseCard, BrowseRow, isZipEntry } from "../components/BrowseItems";
 import { ContextMenu } from "../components/ContextMenu";
-import { t } from "../i18n";
-import { fmtFormat } from "../player";
+import { localeDict, t } from "../i18n";
+import { playingRow, type NowPlaying } from "../nowPlaying";
 import { dotClassOf } from "../sourcehealth";
 import { breadcrumbCrumbs, crumbDepth, pushCrumbSeg } from "../breadcrumb";
 import { allSourcesEntries, archiveItemId, autoListView, groupRootEntries, hasRemoteCovers, isArchiveItemUri, isRecordingUri, isScannableKind, kindIconName, kindLabel, sourceCardSub, sourceIdFromUri } from "../sources";
 import { withFormatQuery } from "../searchSort";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 
 type MenuState = { x: number; y: number; entry: BrowseEntry } | null;
-
-/// Pochette d'un dossier (Parcourir): image du dossier (cover.jpg...) ou
-/// pochette embarquee du premier fichier audio; repli sur l'icone si 404.
-export function CoverImg({ uri, icon, size = 44 }: { uri: string; icon: string; size?: number }) {
-  const [err, setErr] = useState(false);
-  if (err) return <Icon name={icon} size={size} />;
-  return <img src={`/api/browse/cover?uri=${encodeURIComponent(uri)}`} alt="" loading="lazy" onError={() => setErr(true)} />;
-}
 
 /// Un segment de chemin de parcours : on navigue par URI (les object_id UPnP
 /// contiennent des '/', on ne peut pas reconstruire l'URI depuis les noms).
 type BrowseSeg = { name: string; uri: string };
 
-export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, act, say, browseTarget, onBrowseTargetDone, onBack }: { sources: Source[]; src: string | null; upnpDevs: UpnpDevice[]; health: Record<string, SourceHealth>; onPickSource: (id: string | null) => void; playUri: (u: string, title?: string) => void; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void; browseTarget?: string | null; onBrowseTargetDone?: () => void; onBack?: () => void }) {
+export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, act, say, browseTarget, onBrowseTargetDone, onBack, current }: { sources: Source[]; src: string | null; upnpDevs: UpnpDevice[]; health: Record<string, SourceHealth>; onPickSource: (id: string | null) => void; playUri: (u: string, title?: string) => void; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void; browseTarget?: string | null; onBrowseTargetDone?: () => void; onBack?: () => void; current?: NowPlaying | null }) {
+  const handlers = useRef<{ open: (e: BrowseEntry) => void; menu: (ev: MouseEvent, e: BrowseEntry) => void }>(null!);
   const [path, setPath] = useState<BrowseSeg[]>([]);
   const [entries, setEntries] = useState<BrowseEntry[]>([]);
   const [loading, setLoading] = useState(false);
@@ -133,7 +127,7 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
     else if (e.is_audio) playUri(e.uri, e.name);
   };
 
-  const openMenu = (e: React.MouseEvent, entry: BrowseEntry) => {
+  const openMenu = (e: MouseEvent, entry: BrowseEntry) => {
     e.preventDefault();
     e.stopPropagation();
     setMenu({ x: e.clientX, y: e.clientY, entry });
@@ -171,9 +165,6 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
 
   // #184/#208 : supprime un fichier d'une source locale/USB (les enregistrements
   // radio vivent sous « Enregistrements radio/ », mais tout fichier local est supprimable).
-  // #152 : une archive .zip contenant de l'audio est un dossier virtuel.
-  const isZipEntry = (e: BrowseEntry) => e.is_dir && /\.zip$/i.test(e.name);
-
   // #152 : « Extraire ici… » décompresse l'archive à côté du .zip.
   const extractArchive = async (entry: BrowseEntry) => {
     if (!id || extracting) return;
@@ -202,29 +193,13 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
     }, recording ? t("Enregistrement supprimé") : t("Fichier supprimé"));
   };
 
-  // #430 : tuile Nova — grande icône blanche centrée sur fond --surface-high.
-  const cardEl = (e: BrowseEntry) => (
-    <div key={e.uri} className={`card${allRoot ? " src-tile" : ""}`} onClick={() => openEntry(e)}
-      onContextMenu={(ev) => openMenu(ev, e)}>
-      <div className="cover">
-        {allRoot ? (
-          <>
-            <span className="tile-ico"><Icon name={iconFor(e)} size={32} /></span>
-            {dotFor(e) && <span className={`dot ${dotFor(e)}`} />}
-          </>
-        ) : e.is_dir ? <CoverImg uri={e.uri} icon="folder" size={32} /> : (
-          <>
-            {/* #510 : pochette distante aussi pour les pistes/articles (Qobuz…), repli icône */}
-            {remoteCovers ? <CoverImg uri={e.uri} icon="note" size={32} /> : <span className="tile-ico"><Icon name="note" size={32} /></span>}
-            {e.is_audio && e.format && <span className="badge fmt-badge">{fmtFormat(e.format)}</span>}
-          </>
-        )}
-      </div>
-      <div className="t">{e.name}</div>
-      <div className="s">{allRoot ? labelFor(e) : e.is_dir ? (isZipEntry(e) ? "ZIP" : t("dossier")) : e.is_audio ? `audio${e.size ? ` · ${fmtBytes(e.size)}` : ""}` : t("Article")}</div>
-      <button className="icon-btn card-menu" title="Options" onClick={(ev) => openMenu(ev, e)}><Icon name="dots" size={18} /></button>
-    </div>
-  );
+  handlers.current = { open: openEntry, menu: openMenu };
+  const playing = entries[playingRow(entries.map((e) => e.uri), current)];
+  const itemProps = (e: BrowseEntry) => ({
+    entry: e, playing: e === playing, allRoot, remoteCovers, handlers, locale: localeDict(),
+    icon: allRoot ? iconFor(e) : "", dot: dotFor(e), label: allRoot ? labelFor(e) : "",
+  });
+  const cardEl = (e: BrowseEntry) => <BrowseCard key={e.uri} {...itemProps(e)} />;
 
   return (
     <div>
@@ -301,21 +276,7 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
       {!loading && grid && !allRoot && (
         <div className="grid">{entries.map(cardEl)}</div>
       )}
-      {!loading && !grid && entries.map((e) => (
-        <div key={e.uri} className="browse-row" onClick={() => openEntry(e)} onContextMenu={(ev) => openMenu(ev, e)}>
-          <span className="row-ico">{allRoot ? <Icon name={iconFor(e)} size={20} /> : e.is_dir ? <CoverImg uri={e.uri} icon="folder" size={20} /> : remoteCovers ? <CoverImg uri={e.uri} icon="note" size={20} /> : <Icon name="note" size={20} />}</span>
-          <span className="name">{e.name}</span>
-          <span className="meta">{allRoot ? labelFor(e) : (
-            <>
-              {e.is_dir && isZipEntry(e) && <span className="badge fmt-badge">ZIP</span>}
-              {e.is_audio && e.format && <span className="badge fmt-badge">{fmtFormat(e.format)}</span>}
-              {e.size ? fmtBytes(e.size) : ""}
-            </>
-          )}</span>
-          {dotFor(e) && <span className={`dot ${dotFor(e)}`} />}
-          <button className="icon-btn" onClick={(ev) => openMenu(ev, e)}><Icon name="dots" size={18} /></button>
-        </div>
-      ))}
+      {!loading && !grid && entries.map((e) => <BrowseRow key={e.uri} {...itemProps(e)} />)}
       {!loading && entries.length === 0 && <div className="empty">{allRoot ? "Aucune source configurée — ajoutez-en une dans « Sources & réglages »." : t("Dossier vide.")}</div>}
 
       {menu && (

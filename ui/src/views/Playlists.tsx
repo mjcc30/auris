@@ -3,10 +3,11 @@ import { api, type Playlist, type PlaylistDetail, type SmartField, type SmartOp,
 import { EmptyState } from "../components/EmptyState";
 import { TrackTable } from "../components/TrackTable";
 import { t } from "../i18n";
+import { type NowPlaying } from "../nowPlaying";
 import { SMART_FIELDS, SMART_NUMERIC, SMART_OPS, smartRulesSummary } from "../smart";
 import { useCallback, useEffect, useState } from "react";
 
-export function Playlists({ act, say, playAll }: { act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void; playAll: (t: Track[]) => void }) {
+export function Playlists({ act, say, playAll, current }: { act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void; playAll: (t: Track[]) => void; current?: NowPlaying | null }) {
   const [pls, setPls] = useState<Playlist[]>([]);
   const [detail, setDetail] = useState<PlaylistDetail | null>(null);
   const [modal, setModal] = useState<null | { mode: "new" } | { mode: "smart" } | { mode: "edit"; playlist: Playlist }>(null);
@@ -38,7 +39,7 @@ export function Playlists({ act, say, playAll }: { act: (fn: () => Promise<unkno
         </div>
         <h1>{detail.playlist.name} {detail.playlist.rules && <span className="badge"><Icon name="sparkles" size={11} /> SMART</span>}</h1>
         {detail.playlist.rules && <p className="dim">{smartRulesSummary(detail.playlist.rules)}</p>}
-        <TrackTable tracks={detail.tracks} playAll={playAll}
+        <TrackTable tracks={detail.tracks} current={current} playAll={playAll}
           onMove={detail.playlist.rules ? undefined : (from, to) => {
             const arr = [...detail.tracks];
             const [m] = arr.splice(from, 1);
