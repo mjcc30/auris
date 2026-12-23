@@ -358,8 +358,8 @@ fn tag(tags: &HashMap<String, String>, keys: &[&str]) -> Option<String> {
 
 fn meta_from_probe(info: &ProbeInfo) -> TrackMeta {
     let t = &info.tags;
-    let year =
-        tag(t, &["date", "year"]).and_then(|d| d.get(..4).and_then(|y| y.parse::<u32>().ok()));
+    // "wm/year": the WMA attribute Windows writes, which ffprobe does not rename
+    let year = crate::year::year_in(t, &["date", "year", "wm/year"]);
     let track_number = tag(t, &["track", "tracknumber"]).and_then(|v| {
         v.split('/')
             .next()
