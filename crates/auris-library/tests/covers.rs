@@ -2,17 +2,13 @@
 //! with its last track, and an index that is on disk when the scan ends.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
-use auris_core::Source;
 use auris_library::Library;
-use auris_sources::SourcesManager;
+
+mod common;
+use common::{open, scan, tmp, write_mp3};
 
 const COVER_BYTES: usize = 150_000;
-
-fn tmp(tag: &str) -> PathBuf {
-    std::env::temp_dir().join(format!("auris-covers-{tag}-{}", uuid::Uuid::new_v4()))
-}
 
 /// A picture of the size seen in real libraries, different for each seed.
 fn picture(seed: u32) -> Vec<u8> {
@@ -27,65 +23,16 @@ fn picture(seed: u32) -> Vec<u8> {
     .collect()
 }
 
-fn id3_frame(id: &[u8; 4], body: &[u8]) -> Vec<u8> {
-    let mut out = id.to_vec();
-    out.extend((body.len() as u32).to_be_bytes());
-    out.extend([0, 0]);
-    out.extend(body);
-    out
-}
-
-/// A short silent MP3 with ID3v2.3 tags and, if given, an embedded picture.
-fn write_mp3(path: &Path, album: &str, title: &str, cover: Option<&[u8]>) {
-    let text = |id, v: &str| id3_frame(id, &[&[0u8][..], v.as_bytes()].concat());
-    let mut frames = [
-        text(b"TIT2", title),
-        text(b"TPE1", "Alpha"),
-        text(b"TALB", album),
-    ]
-    .concat();
-    if let Some(c) = cover {
-        let body = [&b"\0image/jpeg\0\x03\0"[..], c].concat();
-        frames.extend(id3_frame(b"APIC", &body));
-    }
-    let n = frames.len() as u32;
-    let mut out = b"ID3\x03\0\0".to_vec();
-    out.extend([21, 14, 7, 0].map(|shift| ((n >> shift) & 0x7f) as u8));
-    out.extend(frames);
-    for _ in 0..20 {
-        out.extend([0xFF, 0xFB, 0x90, 0x00]);
-        out.extend([0u8; 413]);
-    }
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, out).unwrap();
-}
-
-fn open(root: &Path) -> Library {
-    let src = Source {
-        id: "s".into(),
-        ..Source::new_local("music", root.join("music").to_str().unwrap())
-    };
-    let sources = Arc::new(SourcesManager::new(vec![src]).unwrap());
-    Library::open(&root.join("db"), sources).unwrap()
-}
-
-fn scan(lib: &Library) {
-    lib.scan_source("s").unwrap();
-    for _ in 0..1200 {
-        let st = lib.scan_status();
-        if !st.running {
-            assert_eq!(st.errors, 0, "{:?}", st.last_error);
-            return;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(25));
-    }
-    panic!("scan still running");
-}
-
 fn album(root: &Path, n: u32, tracks: u32, cover: Option<&[u8]>) {
     for t in 0..tracks {
         let path = root.join(format!("music/a{n}/t{t}.mp3"));
-        write_mp3(&path, &format!("Album {n}"), &format!("Track {t}"), cover);
+        write_mp3(
+            &path,
+            "Alpha",
+            &format!("Album {n}"),
+            &format!("Track {t}"),
+            cover,
+        );
     }
 }
 
@@ -158,6 +105,7 @@ fn a_picture_leaves_with_its_last_track_935() {
     // one track has a new picture: the other still needs the old one
     write_mp3(
         &root.join("music/a1/t0.mp3"),
+        "Alpha",
         "Album 1",
         "Track 0",
         Some(&new),
@@ -168,7 +116,13 @@ fn a_picture_leaves_with_its_last_track_935() {
     assert_eq!(cover_files(&root).len(), 2);
 
     // the other has none any more: nothing needs the old one
-    write_mp3(&root.join("music/a1/t1.mp3"), "Album 1", "Track 1", None);
+    write_mp3(
+        &root.join("music/a1/t1.mp3"),
+        "Alpha",
+        "Album 1",
+        "Track 1",
+        None,
+    );
     scan(&lib);
     assert!(lib.cover(&first).unwrap() == new);
     assert!(!lib.has_cover_stored(&second));

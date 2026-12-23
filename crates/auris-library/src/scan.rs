@@ -9,7 +9,7 @@ use futures_util::StreamExt;
 
 use crate::covers::CoverStore;
 use crate::index::probe_and_store;
-use crate::{Library, Memos};
+use crate::{Library, Memos, groups};
 
 /// Phase of an ongoing scan (#319).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, Default)]
@@ -263,10 +263,11 @@ async fn scan_source_blocking(
             }
         })
         .await;
-    let settled = covers.settle();
+    // both, even if the first fails
+    let settled = groups::regroup(&covers, 0).and(covers.settle());
     let mut st = status.lock_or_recover();
     if let Err(e) = settled {
-        tracing::warn!("scan {source_id}: index not on disk yet: {e}");
+        tracing::warn!("scan {source_id}: not finished: {e}");
         st.last_error = Some(e.to_string());
     }
     st.phase = ScanPhase::Done;

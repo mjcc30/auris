@@ -3,14 +3,14 @@
 
 use std::sync::Arc;
 
-use auris_core::{Album, Artist, AurisError, Result, Track};
+use auris_core::{Album, Artist, AurisError, MutexExt, Result, Track};
 use auris_player::probe_meta_with_path;
 use auris_sources::SourcesManager;
 
 use crate::covers::CoverStore;
 use crate::{
     Library, TREE_ALBUM_BY_KEY, TREE_ALBUMS, TREE_ARTIST_BY_KEY, TREE_ARTISTS, TREE_BY_URI,
-    TREE_TRACKS, dec, enc, se,
+    TREE_TRACKS, dec, enc, groups, se,
 };
 
 impl Library {
@@ -42,6 +42,7 @@ impl Library {
             self.tree(TREE_BY_URI).remove(uri).map_err(se)?;
             self.covers.forget(id)?;
         }
+        groups::regroup(&self.covers, 0)?;
         self.covers.settle()?;
         self.invalidate();
         Ok(gone.len())
@@ -55,7 +56,7 @@ pub(crate) fn album_key_of(a: &Album) -> String {
 
 /// Fills album credits (label/publisher/copyright) from a track (#73):
 /// the first value found wins.
-fn merge_album_credits(a: &mut Album, t: &Track) {
+pub(crate) fn merge_album_credits(a: &mut Album, t: &Track) {
     if a.label.is_none() {
         a.label = t.label.clone();
     }
@@ -152,6 +153,8 @@ pub(crate) async fn probe_and_store(
         .open_tree(TREE_ARTIST_BY_KEY)
         .map_err(|e| AurisError::Storage(e.to_string()))?;
 
+    // no regrouping between the entries of a new album and its first track
+    let _grouping = covers.grouping.lock_or_recover();
     // idempotent: an already indexed URI reuses its id (no duplicate on re-scan)
     let existing: Option<String> = by_uri
         .get(uri.as_bytes())
