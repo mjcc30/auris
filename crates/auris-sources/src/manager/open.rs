@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use auris_core::{AurisError, MutexExt, Result, SourceKind};
+use auris_core::{MutexExt, Result, SourceKind};
 
 use super::SourcesManager;
 use crate::stream_cache::DirectOpener;
@@ -68,9 +68,7 @@ impl SourcesManager {
         }
         match resolve_uri(uri)? {
             UriRef::Src { source_id, path } => {
-                let b = self
-                    .backend(&source_id)
-                    .ok_or_else(|| AurisError::SourceNotFound(source_id.clone()))?;
+                let b = self.require_backend(&source_id)?;
                 let is_archive = matches!(
                     self.get(&source_id).map(|source| source.kind),
                     Some(SourceKind::Archive)
@@ -112,7 +110,7 @@ mod tests {
     use std::sync::Mutex;
 
     use async_trait::async_trait;
-    use auris_core::{BrowseEntry, Source};
+    use auris_core::{AurisError, BrowseEntry, Source};
 
     use super::*;
     use crate::SourceBackend;
