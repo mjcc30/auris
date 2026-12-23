@@ -25,11 +25,32 @@ impl Drop for Fixture {
     }
 }
 
+/// A few silent samples that symphonia decodes alone: CI has no ffmpeg.
+fn silent_wav() -> Vec<u8> {
+    const DATA: u32 = 16;
+    [
+        &b"RIFF"[..],
+        &(36 + DATA).to_le_bytes(),
+        b"WAVEfmt ",
+        &16u32.to_le_bytes(),
+        &1u16.to_le_bytes(),      // PCM
+        &1u16.to_le_bytes(),      // mono
+        &8000u32.to_le_bytes(),   // sample rate
+        &16_000u32.to_le_bytes(), // bytes per second
+        &2u16.to_le_bytes(),      // bytes per frame
+        &16u16.to_le_bytes(),     // bits per sample
+        b"data",
+        &DATA.to_le_bytes(),
+        &[0; DATA as usize],
+    ]
+    .concat()
+}
+
 fn fixture() -> Fixture {
     let root = std::env::temp_dir().join(format!("auris-disk-{}", uuid::Uuid::new_v4()));
     let music = root.join("music");
     std::fs::create_dir_all(&music).unwrap();
-    std::fs::write(music.join("a.flac"), b"not audio").unwrap();
+    std::fs::write(music.join("a.wav"), silent_wav()).unwrap();
     let source = Source::new_local("s", music.to_str().unwrap());
     Fixture {
         root,
@@ -240,7 +261,7 @@ fn a_disk_that_fills_up_during_a_scan_says_so_956() {
     left.store(1000, Ordering::SeqCst);
     lib.scan_source(&source).unwrap();
     let st = wait_scan(&lib);
-    assert_eq!((st.added, st.errors), (1, 0));
+    assert_eq!((st.added, st.errors), (1, 0), "{:?}", st.last_error);
 }
 
 #[test]
