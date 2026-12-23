@@ -36,8 +36,15 @@ class AreasTest(unittest.TestCase):
     def test_git_hooks_run_the_tools_tests(self):
         self.assertEqual(check.areas([".githooks/pre-commit"]), {"tools"})
 
+    def test_workflows_run_the_tools_tests(self):
+        # tools/test_*.py guard the workflows: a PR changing only one must run them.
+        changed = (check.ROOT / "tools" / "ci-changed.sh").read_text(encoding="utf-8")
+        self.assertRegex(changed, r"(?m)^\s*\.github/workflows/\*\|\.gitlab-ci\.yml\) ci=true; tools=true")
+        for f in [".github/workflows/release.yml", ".gitlab-ci.yml"]:
+            self.assertEqual(check.areas([f]), {"tools"}, f)
+
     def test_unrelated_paths(self):
-        self.assertEqual(check.areas([".github/workflows/ci.yml", "packaging/deb/control", ""]), set())
+        self.assertEqual(check.areas(["packaging/deb/control", ""]), set())
 
 
 class PlanTest(unittest.TestCase):
