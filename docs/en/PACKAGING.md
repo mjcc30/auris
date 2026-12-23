@@ -20,9 +20,15 @@ release binaries (assets `auris-<target>`):
 
 ## Release cycle
 
-1. Push a `vX.Y.Z` tag → `release.yml` builds the binaries (Linux gnu x86_64/aarch64,
-   macOS arm64, Windows x64), the `.deb`/`.rpm` packages, and `checksums.txt` ;
+1. Push a `vX.Y.Z` tag → `release.yml` builds the binaries (Linux gnu x86_64/aarch64/armv7,
+   macOS arm64, Windows x64), the packages (`.deb`, `.rpm`, Windows installer, flatpak)
+   and `checksums.txt`, then waits for the approval of the `release` environment ;
    `docker.yml` publishes the `ghcr.io/mjcc30/auris` image (amd64 + arm64) in parallel.
+   The run stops before the builds when the tag is not the version of
+   `crates/auris/Cargo.toml`, or when [CHANGELOG.md](CHANGELOG.md) has no `## X.Y.Z`
+   section: that section is the text of the release page and of the update window.
+   A pull request that touches `release.yml` or the `flatpak`, `rpm` or `windows` folder of
+   `packaging/` builds and opens the same packages, and publishes nothing (#988).
 2. `image.yml` (manual or weekly) builds the disk images and attaches them to the release.
 3. Update the external package managers:
 

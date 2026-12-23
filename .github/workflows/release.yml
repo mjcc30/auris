@@ -47,6 +47,12 @@ jobs:
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+      # Fails without a section for this version. The summary shows the notes to
+      # whoever approves the release.
+      - name: release notes
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: python3 tools/release_notes.py "$VERSION" >> "$GITHUB_STEP_SUMMARY"
 
   ui:
     # on version tags and pull requests — never on branch pushes/dispatches (#163, #988)
@@ -528,7 +534,7 @@ jobs:
     # Publishing only on version tags, never on a pull request (#988) or a branch (#163).
     if: ${{ startsWith(github.ref, 'refs/tags/v') }}
     name: Publie la release GitHub
-    needs: [build, deb, rpm, installer-win, flatpak]
+    needs: [version, build, deb, rpm, installer-win, flatpak]
     runs-on: ubuntu-latest
     # #593 : human approval before publishing
     environment: release
@@ -594,7 +600,11 @@ jobs:
             gpg --batch --yes --pinentry-mode loopback --passphrase "$GPG_PASSPHRASE" \
               --detach-sign --armor "$f"
           done
+      - name: release notes
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: python3 tools/release_notes.py "$VERSION" > notes.md
       - uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3
         with:
           files: artifacts/*
-          generate_release_notes: true
+          body_path: notes.md
