@@ -27,6 +27,7 @@ mod stall;
 mod track_meta;
 pub mod wasapi_dop;
 pub mod wasapi_exclusive;
+mod year;
 
 pub use camilla::{
     OutputChoice as CamillaOutputChoice, probe as camilla_probe,
