@@ -67,7 +67,10 @@ async fn a_program_listening_on_the_port_is_seen_940() {
     let port = listener.local_addr().unwrap().port();
     assert!(answers_locally(port).await);
     // a port just freed could be taken again by another test
+    let start = std::time::Instant::now();
     assert!(!answers_locally(1).await);
+    // Windows takes 2 s to refuse a connection: the wait is bounded (#963)
+    assert!(start.elapsed() < Duration::from_secs(1));
 }
 
 #[test]

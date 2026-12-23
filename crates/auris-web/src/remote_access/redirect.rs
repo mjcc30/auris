@@ -123,12 +123,16 @@ fn nothing_to_wait_for(state: RemoteState) -> bool {
     state == RemoteState::NotInstalled
 }
 
-/// A program of this machine listens on `port`. On port 80 (a NAS interface, a
-/// web server), a `serve` entry would hide it over the tailnet.
-async fn answers_locally(port: u16) -> bool {
+/// The system itself accepts a loopback connection, at once even when the
+/// program is busy. Only Windows reaches this limit: it takes 2 s to refuse.
+const LOCAL_CHECK_TIMEOUT: Duration = Duration::from_millis(200);
+
+/// A program of this machine listens on `port` (a NAS interface, a web
+/// server): a `serve` entry would hide it over the tailnet (#940, #963).
+pub(super) async fn answers_locally(port: u16) -> bool {
     let connect = tokio::net::TcpStream::connect(("127.0.0.1", port));
     matches!(
-        tokio::time::timeout(Duration::from_millis(500), connect).await,
+        tokio::time::timeout(LOCAL_CHECK_TIMEOUT, connect).await,
         Ok(Ok(_))
     )
 }

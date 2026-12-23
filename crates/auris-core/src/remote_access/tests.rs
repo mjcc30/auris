@@ -26,6 +26,17 @@ fn serve_json(entries: &[(&str, &str)]) -> String {
     )
 }
 
+/// `analyze` on a machine where no local program uses an HTTPS port.
+fn analyze(
+    status: Option<&str>,
+    serve: Option<&str>,
+    port: u16,
+    sec: RemoteSecurity,
+) -> RemoteAccess {
+    let https_port = free_https_ports(serve).first().copied();
+    super::analyze(status, serve, port, sec, https_port)
+}
+
 fn ids(a: &RemoteAccess) -> Vec<(&str, bool)> {
     a.commands.iter().map(|c| (&*c.id, c.done)).collect()
 }
@@ -65,7 +76,7 @@ fn connected_without_serve_is_not_published() {
         let a = analyze(Some(RUNNING), serve, 8080, SEC);
         assert_eq!(a.state, RemoteState::NotPublished, "{serve:?}");
         assert_eq!(a.url, None);
-        assert_eq!(a.https_port, 443);
+        assert_eq!(a.https_port, Some(443));
         assert_eq!(ids(&a), [("install", true), ("up", true), ("serve", false)]);
     }
 }
@@ -75,7 +86,7 @@ fn port_443_taken_by_another_service_proposes_8443() {
     let serve = serve_json(&[("box.example-tailnet.ts.net:443", "http://127.0.0.1:3000")]);
     let a = analyze(Some(RUNNING), Some(&serve), 8080, SEC);
     assert_eq!(a.state, RemoteState::NotPublished);
-    assert_eq!(a.https_port, 8443);
+    assert_eq!(a.https_port, Some(8443));
     assert_eq!(
         a.commands[2].command,
         "tailscale serve --bg --https=8443 http://127.0.0.1:8080"
@@ -90,7 +101,7 @@ fn ports_443_and_8443_taken_proposes_10000() {
     ]);
     let a = analyze(Some(RUNNING), Some(&serve), 8080, SEC);
     assert_eq!(a.state, RemoteState::NotPublished);
-    assert_eq!(a.https_port, 10000);
+    assert_eq!(a.https_port, Some(10000));
 }
 
 #[test]
@@ -99,7 +110,7 @@ fn handler_pointing_to_auris_is_ready_on_443() {
     let a = analyze(Some(RUNNING), Some(&serve), 8080, SEC);
     assert_eq!(a.state, RemoteState::Ready);
     assert_eq!(a.url.as_deref(), Some("https://box.example-tailnet.ts.net"));
-    assert_eq!(a.https_port, 443);
+    assert_eq!(a.https_port, Some(443));
     assert_eq!(ids(&a), [("install", true), ("up", true), ("serve", true)]);
 }
 
@@ -115,7 +126,7 @@ fn ready_on_8443_keeps_the_port_in_the_url() {
         a.url.as_deref(),
         Some("https://box.example-tailnet.ts.net:8443")
     );
-    assert_eq!(a.https_port, 8443);
+    assert_eq!(a.https_port, Some(8443));
     assert_eq!(
         a.commands[2].command,
         "tailscale serve --bg --https=8443 http://127.0.0.1:8080"
@@ -289,17 +300,74 @@ fn command_result_omits_absent_optional_fields_874() {
 }
 
 #[test]
-fn free_https_port_skips_taken_ports_874() {
-    assert_eq!(free_https_port(None), 443);
-    assert_eq!(free_https_port(Some("not json")), 443);
-    assert_eq!(free_https_port(Some("{}")), 443);
+fn free_https_ports_skip_taken_ports_874() {
+    for serve in [None, Some("not json"), Some("{}")] {
+        assert_eq!(free_https_ports(serve), [443, 8443, 10000], "{serve:?}");
+    }
     let serve = serve_json(&[("box.example-tailnet.ts.net:443", "http://127.0.0.1:3000")]);
-    assert_eq!(free_https_port(Some(&serve)), 8443);
+    assert_eq!(free_https_ports(Some(&serve)), [8443, 10000]);
     let serve = serve_json(&[
         ("box.example-tailnet.ts.net:443", "http://127.0.0.1:3000"),
         ("box.example-tailnet.ts.net:8443", "http://127.0.0.1:3001"),
+        ("box.example-tailnet.ts.net:10000", "http://127.0.0.1:3002"),
     ]);
-    assert_eq!(free_https_port(Some(&serve)), 10000);
+    assert!(free_https_ports(Some(&serve)).is_empty());
+}
+
+// #963 — a local program keeps its port.
+
+#[test]
+fn the_shown_command_follows_the_chosen_port_963() {
+    for (status, state) in [
+        (None, RemoteState::NotInstalled),
+        (Some(STOPPED), RemoteState::Stopped),
+        (Some(RUNNING), RemoteState::NotPublished),
+    ] {
+        let a = super::analyze(status, None, 8080, SEC, Some(8443));
+        assert_eq!((a.state, a.https_port), (state, Some(8443)));
+        assert_eq!(
+            a.commands[2].command,
+            "tailscale serve --bg --https=8443 http://127.0.0.1:8080"
+        );
+    }
+}
+
+#[test]
+fn no_free_port_shows_no_command_to_run_963() {
+    let a = super::analyze(Some(RUNNING), None, 8080, SEC, None);
+    assert_eq!(a.state, RemoteState::NotPublished);
+    // a shell comment: harmless when it is copied and pasted
+    assert_eq!(a.commands[2].command, format!("# {NO_FREE_HTTPS_PORT}"));
+    for port in SERVE_HTTPS_PORTS {
+        assert!(NO_FREE_HTTPS_PORT.contains(&port.to_string()), "{port}");
+    }
+    let v = serde_json::to_value(&a).unwrap();
+    assert!(v.get("https_port").is_none());
+}
+
+#[test]
+fn a_published_auris_shows_its_own_port_963() {
+    let serve = serve_json(&[("box.example-tailnet.ts.net:443", "http://127.0.0.1:8080")]);
+    for chosen in [None, Some(8443)] {
+        let a = super::analyze(Some(RUNNING), Some(&serve), 8080, SEC, chosen);
+        assert_eq!(a.https_port, Some(443));
+        assert_eq!(a.url.as_deref(), Some("https://box.example-tailnet.ts.net"));
+    }
+}
+
+#[test]
+fn the_port_of_a_published_auris_is_known_963() {
+    let on = |port: u16, proxy: &str| {
+        let serve = serve_json(&[(&format!("box.example-tailnet.ts.net:{port}"), proxy)]);
+        published_https_port(Some(&serve), 8080)
+    };
+    assert_eq!(on(443, "http://127.0.0.1:8080"), Some(443));
+    assert_eq!(on(8443, "http://localhost:8080"), Some(8443));
+    assert_eq!(on(443, "http://127.0.0.1:3000"), None);
+    assert_eq!(published_https_port(None, 8080), None);
+    // publishing again on this port would replace the owner's `/`
+    let owner = r#"{"TCP":{"443":{"HTTPS":true}},"Web":{"box.example-tailnet.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:3000"},"/music":{"Proxy":"http://127.0.0.1:8080"}}}}}"#;
+    assert_eq!(published_https_port(Some(owner), 8080), None);
 }
 
 #[test]
