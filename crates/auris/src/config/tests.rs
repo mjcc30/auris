@@ -17,7 +17,7 @@ fn defauts_sains() {
     assert!(c.auto_update);
     assert_eq!(c.repo_owner, "mjcc30");
     assert_eq!(c.repo_name, "auris");
-    assert_eq!(c.update_channel, "nightly");
+    // the channel: `channel_tests`
     assert!(c.sources.is_empty());
 }
 

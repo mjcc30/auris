@@ -28,7 +28,8 @@ pub struct AppConfig {
     pub auto_update: bool,
     pub repo_owner: String,
     pub repo_name: String,
-    /// Update channel (#201): "nightly" (rolling prerelease, default) or "stable" (v* tags).
+    /// Update channel (#201): "nightly" (rolling prerelease) or "stable" (v* tags).
+    /// The default depends on the build (#971).
     pub update_channel: String,
     /// Configured music sources (local, SMB, ...).
     pub sources: Vec<Source>,
@@ -57,7 +58,7 @@ impl Default for AppConfig {
             auto_update: true,
             repo_owner: "mjcc30".into(),
             repo_name: "auris".into(),
-            update_channel: "nightly".into(),
+            update_channel: auris_updater::UpdateChannel::default().as_str().into(),
             sources: Vec::new(),
             settings: Settings::default(),
             power_control: true, // #534: on by default, `power_control = false` opts out
@@ -466,5 +467,7 @@ fn merge_legacy_spotify(source: &mut Source, sp: &auris_core::SpotifySettings) {
 #[cfg(test)]
 pub(crate) static TEST_ENV: std::sync::RwLock<()> = std::sync::RwLock::new(());
 
+#[cfg(test)]
+mod channel_tests;
 #[cfg(test)]
 mod tests;

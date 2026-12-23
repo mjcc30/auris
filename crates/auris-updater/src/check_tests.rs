@@ -71,6 +71,58 @@ fn a_describe_stamp_is_compared_on_its_commit_957() {
 }
 
 #[test]
+fn a_named_channel_wins_over_the_default_of_the_build_971() {
+    for default in [UpdateChannel::Stable, UpdateChannel::Nightly] {
+        let parse = |s| UpdateChannel::parse_or(s, default);
+        assert_eq!(parse("nightly"), UpdateChannel::Nightly);
+        assert_eq!(parse("stable"), UpdateChannel::Stable);
+        assert_eq!(parse("zzz"), default);
+    }
+}
+
+#[test]
+fn only_a_build_given_stable_follows_it_by_default_971() {
+    let of = UpdateChannel::of_build;
+    assert_eq!(of(Some("stable")), UpdateChannel::Stable);
+    for other in [None, Some(""), Some("nightly")] {
+        assert_eq!(of(other), UpdateChannel::Nightly, "{other:?}");
+    }
+}
+
+#[test]
+fn a_nightly_older_than_the_build_is_not_offered_971() {
+    const DATED: &str = r#"{"tag_name":"nightly","published_at":"2026-12-01T22:35:24Z",
+        "body":"commit: 5ce37b62aaaabbbbccccddddeeeeffff00001111 1798000000\n\nNotes"}"#;
+    let offered = |release, git, commit_unix| {
+        let (api, _) = fake_github::serve("tags/nightly", "200 OK", release);
+        let mut u = updater(git, 1_900_000_000, api);
+        u.config.commit_unix = commit_unix;
+        let info = u.check().unwrap();
+        assert_eq!(info.error, None);
+        assert_eq!(info.latest_version, "nightly-5ce37b62");
+        info.update_available
+    };
+    let (before, same, after) = (1_797_999_999, 1_798_000_000, 1_798_000_001);
+    assert!(!offered(DATED, "fd85eb8", Some(after)));
+    // #380: a local build is still offered a newer nightly.
+    assert!(offered(DATED, "fd85eb8-dirty", Some(before)));
+    assert!(offered(DATED, "fd85eb8", Some(same)));
+    assert!(!offered(DATED, "5ce37b6", Some(same)));
+    // One of the two dates is missing: the commits alone decide.
+    assert!(offered(DATED, "fd85eb8", None));
+    assert!(offered(OLD_NIGHTLY, "fd85eb8", Some(after)));
+    assert!(!offered(OLD_NIGHTLY, "5ce37b6", Some(after)));
+}
+
+#[test]
+fn the_date_of_the_nightly_commit_stays_out_of_the_notes_971() {
+    assert_eq!(
+        Updater::release_notes(Some("commit: 5ce37b62 1798000000\n\n- a fix")).as_deref(),
+        Some("- a fix")
+    );
+}
+
+#[test]
 fn no_published_stable_release_is_not_an_error_957() {
     let (api, _) = fake_github::serve("latest", "404 Not Found", "{}");
     let u = updater("5ce37b6", 0, api);

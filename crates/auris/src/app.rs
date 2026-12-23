@@ -183,6 +183,7 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
         build_unix: env!("AURIS_BUILD_UNIX").parse().unwrap_or(0),
         // #380: nightly sha comparison against the rolling release label.
         current_git: env!("AURIS_GIT_DESCRIBE").into(),
+        commit_unix: env!("AURIS_COMMIT_UNIX").parse().ok(),
     }));
     updater.spawn_background_check();
     // before the process ends: an orderly stop, or a restart after an update

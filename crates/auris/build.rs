@@ -24,6 +24,9 @@ fn main() {
         git(&["describe", "--tags", "--always", "--dirty"])
     });
     println!("cargo:rustc-env=AURIS_GIT_DESCRIBE={describe}");
+    // Date of the commit, empty without a git checkout (#971).
+    let commit_unix = git(&["show", "-s", "--format=%ct", "HEAD"]).unwrap_or_default();
+    println!("cargo:rustc-env=AURIS_COMMIT_UNIX={commit_unix}");
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
