@@ -77,6 +77,13 @@ fn exe_is_dev_build(path: &std::path::Path) -> bool {
     path.components().any(|c| c.as_os_str() == "target")
 }
 
+/// Whether `auris update` has something to install. An `Ok` check with `error`
+/// set means the build cannot be compared with the nightly (#957): the owner
+/// asked for the update, so it is installed.
+fn owner_install_wanted(info: &auris_core::UpdateInfo) -> bool {
+    info.update_available || info.error.is_some()
+}
+
 /// Checks and applies an update.
 pub fn run_update(auto: bool) -> Result<()> {
     // Channel + current build read from config.toml / env, like the server (#201).
@@ -100,10 +107,15 @@ pub fn run_update(auto: bool) -> Result<()> {
         info.latest_version,
         if info.update_available {
             "mise à jour disponible"
+        } else if info.error.is_some() {
+            "comparaison impossible"
         } else {
             "à jour"
         }
     );
+    if let Some(why) = &info.error {
+        println!("{why}");
+    }
     if let Some(url) = &info.release_url {
         println!("release: {url}");
     }
@@ -117,11 +129,11 @@ pub fn run_update(auto: bool) -> Result<()> {
         );
         return Ok(());
     }
-    if info.update_available && !auto {
+    if owner_install_wanted(&info) && !auto {
         println!("Lancement avec --auto pour appliquer la mise à jour.");
         return Ok(());
     }
-    if info.update_available {
+    if owner_install_wanted(&info) {
         let res = updater.update().context("application de la mise à jour")?;
         println!(
             "→ {} (redémarrez Auris pour utiliser la nouvelle version)",
@@ -134,6 +146,17 @@ pub fn run_update(auto: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn auris_update_still_installs_on_a_build_that_cannot_be_compared_957() {
+        let mut info = auris_core::UpdateInfo::errored("0.9.0", "nightly", "cannot be compared");
+        info.latest_version = "nightly-5ce37b62".into();
+        assert!(owner_install_wanted(&info));
+        info.error = None;
+        assert!(!owner_install_wanted(&info));
+        info.update_available = true;
+        assert!(owner_install_wanted(&info));
+    }
 
     #[test]
     fn exe_is_dev_build_detecte_le_dossier_target() {
