@@ -7,6 +7,7 @@ use auris_core::{AurisError, MutexExt, Result, Source};
 use auris_sources::{SourcesManager, make_uri};
 use futures_util::StreamExt;
 
+use crate::covers::CoverStore;
 use crate::index::probe_and_store;
 use crate::{Library, Memos};
 
@@ -67,7 +68,7 @@ impl Library {
             st.phase = ScanPhase::Collect;
             st.current = None;
         }
-        let db = self.db.clone();
+        let covers = self.covers.clone();
         let sources = self.sources.clone();
         let status = self.scan_status.clone();
         let sid = source_id.to_string();
@@ -90,7 +91,7 @@ impl Library {
             block_on_guarded(
                 &rt,
                 &status,
-                scan_source_blocking(db, sources, status.clone(), sid),
+                scan_source_blocking(covers, sources, status.clone(), sid),
             );
             *memo.lock_or_recover() = Memos::default();
         });
@@ -123,7 +124,7 @@ impl Library {
             // #463 : streaming kinds and the live input have no files to index
             .filter(|s| s.enabled && s.kind.is_scannable())
             .collect();
-        let db = self.db.clone();
+        let covers = self.covers.clone();
         let mgr = self.sources.clone();
         let status = self.scan_status.clone();
         let memo = self.memo.clone();
@@ -153,7 +154,7 @@ impl Library {
                 block_on_guarded(
                     &rt,
                     &status,
-                    scan_source_blocking(db.clone(), mgr.clone(), status.clone(), s.id.clone()),
+                    scan_source_blocking(covers.clone(), mgr.clone(), status.clone(), s.id.clone()),
                 );
             }
             let mut st = status.lock_or_recover();
@@ -203,7 +204,7 @@ const COLLECT_CONCURRENCY: usize = 8;
 
 /// Blocking scan of a source: recursive walk + probe of each audio file.
 async fn scan_source_blocking(
-    db: sled::Db,
+    covers: Arc<CoverStore>,
     sources: Arc<SourcesManager>,
     status: Arc<Mutex<ScanStatus>>,
     source_id: String,
@@ -230,7 +231,7 @@ async fn scan_source_blocking(
     let scanned = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     futures_util::stream::iter(uris)
         .for_each_concurrent(workers, |uri| {
-            let db = db.clone();
+            let covers = covers.clone();
             let sources = sources.clone();
             let status = status.clone();
             let scanned = scanned.clone();
@@ -251,7 +252,7 @@ async fn scan_source_blocking(
                 if n.is_multiple_of(25) {
                     tracing::info!("scan {sid}: {n}/{total}");
                 }
-                if let Err(e) = probe_and_store(&db, &sources, &uri).await {
+                if let Err(e) = probe_and_store(&covers, &sources, &uri).await {
                     tracing::warn!("probe {uri}: {e}");
                     let mut st = status.lock_or_recover();
                     st.errors += 1;
@@ -262,7 +263,12 @@ async fn scan_source_blocking(
             }
         })
         .await;
+    let settled = covers.settle();
     let mut st = status.lock_or_recover();
+    if let Err(e) = settled {
+        tracing::warn!("scan {source_id}: index not on disk yet: {e}");
+        st.last_error = Some(e.to_string());
+    }
     st.phase = ScanPhase::Done;
     st.current = None;
     st.running = false;

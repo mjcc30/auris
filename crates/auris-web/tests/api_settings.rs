@@ -266,6 +266,7 @@ async fn reset_exige_confirmation_puis_vide_la_bibliotheque() {
         .unwrap();
     assert_eq!(r.status(), 400);
     assert!(f.root.join("library").exists());
+    assert!(f.root.join("library-covers").exists());
 
     let r = http
         .post(format!("{}/api/system/reset", f.base))
@@ -280,6 +281,7 @@ async fn reset_exige_confirmation_puis_vide_la_bibliotheque() {
         !f.root.join("library").exists(),
         "la bibliothèque doit être supprimée"
     );
+    assert!(!f.root.join("library-covers").exists());
 }
 
 #[tokio::test]

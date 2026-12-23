@@ -3,7 +3,8 @@
 //! `tailscaled`): the routes run the `tailscale` binary and hand the output
 //! to `auris_core::remote_access`. Also home of the Funnel guard. The
 //! download/install logic and the daemon supervisor live in
-//! `auris_sources::tailscale`; this module is transport only.
+//! `auris_sources::tailscale`; this module is transport only. `redirect`
+//! keeps port 80 of the Tailscale name leading to the HTTPS address (#940).
 
 use std::future::Future;
 use std::path::Path;
@@ -23,10 +24,13 @@ use tokio::process::Command;
 
 use auris_core::remote_access::{
     RemoteAccess, RemoteSecurity, TailscaleCommandResult, TailscaleStatus, analyze,
-    free_https_port, login_url_from_output,
+    auris_serve_flags, free_https_port, login_url_from_output,
 };
 
 use crate::{AppState, auth};
+
+mod redirect;
+pub(crate) use redirect::{https_redirect, spawn_redirect_sync};
 
 /// A slow or hung `tailscale` must not hang the settings page.
 const RUN_TIMEOUT: Duration = Duration::from_secs(3);
@@ -55,7 +59,7 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/api/remote-access/tailscale/up", post(post_tailscale_up))
         .route(
             "/api/remote-access/tailscale/serve",
-            post(post_tailscale_serve),
+            post(post_tailscale_serve).delete(delete_tailscale_serve),
         )
 }
 
@@ -161,21 +165,30 @@ async fn read_first(candidates: &[String], args: Vec<String>) -> Option<String> 
     None
 }
 
-async fn get_remote_access(State(s): State<AppState>) -> Json<RemoteAccess> {
+fn auris_port(s: &AppState) -> u16 {
+    s.bound_addr.read().unwrap().map_or(3000, |a| a.port())
+}
+
+/// Reads the state of Tailscale, with the raw `serve` configuration. The
+/// published address is remembered for the port 80 redirect (#940).
+async fn read_state(s: &AppState) -> (RemoteAccess, Option<String>) {
     let cands = candidates(&s.data_dir);
     let sock = s.tailscale.socket_args();
     let (status, serve) = probe_with(run_tailscale, &cands, &sock).await;
-    let auris_port = s.bound_addr.read().unwrap().map_or(3000, |a| a.port());
     let security = RemoteSecurity {
-        token_configured: auth::configured_token(&s).is_some(),
+        token_configured: auth::configured_token(s).is_some(),
         behind_tls_proxy: s.settings.read().unwrap().system.behind_tls_proxy,
     };
-    Json(analyze(
-        status.as_deref(),
-        serve.as_deref(),
-        auris_port,
-        security,
-    ))
+    let access = analyze(status.as_deref(), serve.as_deref(), auris_port(s), security);
+    // No answer is not "nothing published": keep the last address then.
+    if serve.is_some() {
+        s.tailscale.set_published_url(access.url.clone());
+    }
+    (access, serve)
+}
+
+async fn get_remote_access(State(s): State<AppState>) -> Json<RemoteAccess> {
+    Json(read_state(&s).await.0)
 }
 
 /// Status of the Tailscale binary Auris can use (#874).
@@ -357,25 +370,45 @@ async fn post_tailscale_serve(State(s): State<AppState>) -> Json<TailscaleComman
         return Json(daemon_error(&e));
     }
     let sock = s.tailscale.socket_args();
-    let auris_port = s.bound_addr.read().unwrap().map_or(3000, |a| a.port());
-    let serve_status = read_first(
+    let https_port = free_https_port(read_serve(&cands, &sock).await.as_deref());
+    let result = action_with(
+        run_action,
         &cands,
-        with_socket(
-            vec!["serve".into(), "status".into(), "--json".into()],
-            &sock,
-        ),
+        with_socket(serve_args(https_port, auris_port(&s)), &sock),
+        SERVE_TIMEOUT,
     )
     .await;
-    let https_port = free_https_port(serve_status.as_deref());
-    Json(
-        action_with(
-            run_action,
-            &cands,
-            with_socket(serve_args(https_port, auris_port), &sock),
-            SERVE_TIMEOUT,
-        )
-        .await,
-    )
+    if result.ok {
+        redirect::sync(&s).await;
+    }
+    Json(result)
+}
+
+/// Raw `tailscale serve status --json`.
+async fn read_serve(cands: &[String], sock: &[String]) -> Option<String> {
+    let args = vec!["serve".into(), "status".into(), "--json".into()];
+    read_first(cands, with_socket(args, sock)).await
+}
+
+/// Switches remote access off (#940): removes the HTTPS entry and the port 80
+/// redirect, never an entry Auris did not create.
+async fn delete_tailscale_serve(State(s): State<AppState>) -> Json<TailscaleCommandResult> {
+    let cands = candidates(&s.data_dir);
+    if let Err(e) = ensure_daemon(&s).await {
+        return Json(daemon_error(&e));
+    }
+    let sock = s.tailscale.socket_args();
+    let Some(serve) = read_serve(&cands, &sock).await else {
+        return Json(daemon_error(&auris_core::AurisError::other(
+            "the tailscale serve configuration could not be read",
+        )));
+    };
+    let flags = auris_serve_flags(Some(&serve), auris_port(&s));
+    let result = redirect::unpublish(run_action, &cands, &sock, flags).await;
+    if result.ok {
+        s.tailscale.set_published_url(None);
+    }
+    Json(result)
 }
 
 /// Serve yes, Funnel no (#850): a request that Tailscale relays from the

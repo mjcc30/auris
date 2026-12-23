@@ -7,9 +7,14 @@
 //!   (release roulante prerelease `nightly`, comparaison par date de publication
 //!   contre le build courant).
 
+#[cfg(test)]
+mod check_tests;
+#[cfg(test)]
+mod fake_github;
 mod image;
 mod install;
 mod nightly;
+mod stable;
 mod verify;
 
 pub use install::RestartMode;
@@ -234,57 +239,6 @@ impl Updater {
         Ok(info)
     }
 
-    /// Canal stable : derniere release `v*` (semver) via l'API GitHub (#425).
-    fn check_stable(&self) -> Result<UpdateInfo> {
-        let rel = self.fetch_release("latest")?;
-        let latest_version = rel["tag_name"].as_str().unwrap_or_default().to_string();
-        let notes = Self::release_notes(rel["body"].as_str());
-        let cur = self.config.current_version.clone();
-        let available = semver::Version::parse(latest_version.trim_start_matches('v'))
-            .ok()
-            .zip(semver::Version::parse(cur.trim_start_matches('v')).ok())
-            .map(|(l, c)| l > c)
-            .unwrap_or(false);
-        Ok(UpdateInfo {
-            current_version: cur,
-            latest_version,
-            update_available: available,
-            release_url: Some(self.release_page_url()),
-            checked_at: chrono::Utc::now().timestamp(),
-            channel: self.channel().as_str().to_string(),
-            error: None,
-            notes,
-            published_at: Self::release_published_at(&rel),
-        })
-    }
-
-    /// Canal nightly (#201) : dispo si la release `nightly` a ete publiee apres le
-    /// build courant, ou si son commit (sha8 du label) differe du binaire courant
-    /// (#380: a local "dirty" build newer than the published release must still
-    /// offer the update).
-    fn check_nightly(&self) -> Result<UpdateInfo> {
-        let rel = self.fetch_release("nightly")?;
-        let published_unix = Self::nightly_published_unix(&rel);
-        let label = Self::nightly_label(&rel);
-        let available = Self::nightly_update_available(
-            published_unix,
-            self.config.build_unix,
-            &label,
-            &self.config.current_git,
-        );
-        Ok(UpdateInfo {
-            current_version: self.config.current_version.clone(),
-            latest_version: label,
-            update_available: available,
-            release_url: Some(self.release_tag_url("nightly")),
-            checked_at: chrono::Utc::now().timestamp(),
-            channel: self.channel().as_str().to_string(),
-            error: None,
-            notes: Self::release_notes(rel["body"].as_str()),
-            published_at: Self::release_published_at(&rel),
-        })
-    }
-
     pub fn last_check(&self) -> Option<UpdateInfo> {
         self.last_check.lock_or_recover().clone()
     }
@@ -432,19 +386,24 @@ impl Updater {
         std::thread::spawn(move || {
             loop {
                 std::thread::sleep(Duration::from_secs(6 * 3600));
-                match updater.check() {
-                    Ok(i) if i.update_available => {
-                        tracing::info!(
-                            "mise a jour disponible: {} -> {}",
-                            i.current_version,
-                            i.latest_version
-                        )
-                    }
-                    Ok(_) => {}
-                    Err(e) => tracing::warn!("check mise a jour: {e}"),
-                }
+                updater.background_check();
             }
         });
+    }
+
+    /// One periodic check: the same decision as a manual one. It only logs.
+    fn background_check(&self) {
+        match self.check() {
+            Ok(i) if i.update_available => {
+                tracing::info!(
+                    "mise a jour disponible: {} -> {}",
+                    i.current_version,
+                    i.latest_version
+                )
+            }
+            Ok(_) => {}
+            Err(e) => tracing::warn!("check mise a jour: {e}"),
+        }
     }
 }
 

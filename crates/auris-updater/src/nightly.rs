@@ -1,7 +1,23 @@
 //! Nightly channel (#201): label and availability of the rolling `nightly`
 //! release, compared with the current build by date and commit sha.
 
+use anyhow::Result;
+use auris_core::UpdateInfo;
+
 use crate::Updater;
+
+/// Why a build whose stamp names no commit gets no nightly offer (#957).
+const UNKNOWN_COMMIT: &str = "the commit of this build is unknown, so it cannot be compared \
+with the nightly (`auris update` installs the nightly anyway)";
+
+/// Commit of a build stamp: `<sha>` or `<tag>-<n>-g<sha>`, with or without
+/// `-dirty`. None when the stamp names no commit (`unknown`, empty, a bare tag).
+fn stamp_commit(stamp: &str) -> Option<&str> {
+    let stamp = stamp.trim();
+    let stamp = stamp.strip_suffix("-dirty").unwrap_or(stamp);
+    let sha = stamp.rsplit_once("-g").map_or(stamp, |(_, sha)| sha);
+    (sha.len() >= 7 && sha.bytes().all(|b| b.is_ascii_hexdigit())).then_some(sha)
+}
 
 /// Parse une date ISO 8601 / RFC 3339 (ex. « 2026-12-01T04:00:00Z ») en timestamp Unix.
 fn parse_iso8601(s: &str) -> Option<i64> {
@@ -63,35 +79,58 @@ impl Updater {
 
     /// Nightly channel availability (#380): true when the rolling release was
     /// published after the current build, OR when the label's commit sha8
-    /// (`nightly-<sha8>`) differs from the current binary's git sha (a `-dirty`
-    /// suffix is ignored). Pure function so it can be unit-tested without network.
+    /// (`nightly-<sha8>`) differs from the commit of the current build. Always
+    /// false when the build stamp names no commit (#957). Pure function so it
+    /// can be unit-tested without network.
     pub fn nightly_update_available(
         published_unix: i64,
         build_unix: i64,
         label: &str,
         current_git: &str,
     ) -> bool {
+        let Some(current) = stamp_commit(current_git) else {
+            return false;
+        };
         if published_unix > 0 && published_unix > build_unix {
             return true;
         }
         let label_sha = label
             .strip_prefix("nightly-")
             .map(|s| s.get(..8).unwrap_or(s));
-        let cur_raw = current_git.split('-').next().unwrap_or("");
-        let cur_sha = if cur_raw.is_empty() {
-            None
-        } else {
-            Some(cur_raw)
-        };
-        match (label_sha, cur_sha) {
-            (Some(l), Some(c)) => {
-                // `git describe --always` may abbreviate to 7 chars while the
-                // label carries 8: compare on the common prefix (#411).
-                let n = l.len().min(c.len());
-                l[..n] != c[..n]
-            }
-            _ => false,
-        }
+        label_sha.is_some_and(|l| {
+            // `git describe --always` may abbreviate to 7 chars while the
+            // label carries 8: compare on the common prefix (#411).
+            let n = l.len().min(current.len());
+            l[..n] != current[..n]
+        })
+    }
+
+    /// Nightly channel (#201): available when the `nightly` release was published
+    /// after this build, or when its commit differs from this binary's (#380: a
+    /// local "dirty" build newer than the published release must still offer the
+    /// update). A build that cannot be compared says so in `error`.
+    pub(crate) fn check_nightly(&self) -> Result<UpdateInfo> {
+        let rel = self.fetch_release("nightly")?;
+        let published_unix = Self::nightly_published_unix(&rel);
+        let label = Self::nightly_label(&rel);
+        let available = Self::nightly_update_available(
+            published_unix,
+            self.config.build_unix,
+            &label,
+            &self.config.current_git,
+        );
+        let unknown = stamp_commit(&self.config.current_git).is_none();
+        Ok(UpdateInfo {
+            current_version: self.config.current_version.clone(),
+            latest_version: label,
+            update_available: available,
+            release_url: Some(self.release_tag_url("nightly")),
+            checked_at: chrono::Utc::now().timestamp(),
+            channel: self.channel().as_str().to_string(),
+            error: unknown.then(|| UNKNOWN_COMMIT.to_string()),
+            notes: Self::release_notes(rel["body"].as_str()),
+            published_at: Self::release_published_at(&rel),
+        })
     }
 }
 

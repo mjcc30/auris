@@ -85,6 +85,9 @@ pub struct TailscaleDaemon {
     /// Serializes `ensure_started` / `stop` so two concurrent requests can
     /// never spawn two daemons.
     op: Arc<tokio::sync::Mutex<()>>,
+    /// HTTPS address `tailscale serve` publishes Auris at, as last read: the
+    /// port 80 redirect needs it on each request (#940).
+    published: Mutex<Option<String>>,
     max_restarts: u32,
     backoff_base: Duration,
 }
@@ -100,6 +103,7 @@ impl TailscaleDaemon {
                 restarts: 0,
             })),
             op: Arc::new(tokio::sync::Mutex::new(())),
+            published: Mutex::new(None),
             max_restarts: MAX_RESTARTS,
             backoff_base: BACKOFF_BASE,
         }
@@ -112,6 +116,15 @@ impl TailscaleDaemon {
             backoff_base,
             ..Self::new(data_dir)
         }
+    }
+
+    /// Address last given to [`Self::set_published_url`] (#940).
+    pub fn published_url(&self) -> Option<String> {
+        self.published.lock_or_recover().clone()
+    }
+
+    pub fn set_published_url(&self, url: Option<String>) {
+        *self.published.lock_or_recover() = url;
     }
 
     fn mode(&self) -> Mode {

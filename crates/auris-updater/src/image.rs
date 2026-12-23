@@ -5,7 +5,7 @@
 use anyhow::Result;
 use auris_core::UpdateInfo;
 
-use crate::{UpdateChannel, Updater};
+use crate::Updater;
 
 /// Set to `1` by the Dockerfile. Explicit on purpose: a binary someone installed
 /// in a container of their own keeps updating itself.
@@ -28,74 +28,28 @@ impl Updater {
         Ok(())
     }
 
-    /// Stable check of an image: no published release is not an error, and a
-    /// newer one says how a container is updated.
+    /// Stable check of an image: a newer release says how a container is
+    /// updated.
     pub(crate) fn check_image(&self) -> Result<UpdateInfo> {
-        match self.check_stable() {
-            Ok(mut info) => {
-                info.latest_version = info.latest_version.trim_start_matches('v').to_string();
-                if info.update_available {
-                    info.notes = Some(match info.notes {
-                        Some(notes) => format!("{HOW_TO_UPDATE}\n\n{notes}"),
-                        None => HOW_TO_UPDATE.to_string(),
-                    });
-                }
-                Ok(info)
-            }
-            // GitHub answers 404 while no stable release is published.
-            Err(e) if is_not_found(&e) => Ok(UpdateInfo {
-                current_version: self.config.current_version.clone(),
-                latest_version: self.config.current_version.clone(),
-                update_available: false,
-                release_url: None,
-                checked_at: chrono::Utc::now().timestamp(),
-                channel: UpdateChannel::Stable.as_str().to_string(),
-                error: None,
-                notes: None,
-                published_at: None,
-            }),
-            Err(e) => Err(e),
+        let mut info = self.check_stable()?;
+        info.latest_version = info.latest_version.trim_start_matches('v').to_string();
+        if info.update_available {
+            info.notes = Some(match info.notes {
+                Some(notes) => format!("{HOW_TO_UPDATE}\n\n{notes}"),
+                None => HOW_TO_UPDATE.to_string(),
+            });
         }
+        Ok(info)
     }
-}
-
-fn is_not_found(e: &anyhow::Error) -> bool {
-    e.downcast_ref::<reqwest::Error>()
-        .and_then(reqwest::Error::status)
-        == Some(reqwest::StatusCode::NOT_FOUND)
 }
 
 #[cfg(test)]
 mod tests {
-    use std::io::{Read, Write};
-    use std::net::TcpListener;
-
     use super::*;
-    use crate::UpdaterConfig;
+    use crate::{UpdateChannel, UpdaterConfig, fake_github};
 
-    /// Stands for the GitHub API: it answers for the latest release only.
     fn github(status: &'static str, body: &'static str) -> String {
-        let server = TcpListener::bind("127.0.0.1:0").unwrap();
-        let base = format!("http://{}", server.local_addr().unwrap());
-        std::thread::spawn(move || {
-            for mut stream in server.incoming().flatten() {
-                let mut request = [0u8; 4096];
-                let _ = stream.read(&mut request);
-                let latest = b"GET /repos/mjcc30/auris/releases/latest ";
-                let status = if request.starts_with(latest) {
-                    status
-                } else {
-                    "400 Bad Request"
-                };
-                let _ = write!(
-                    stream,
-                    "HTTP/1.1 {status}\r\ncontent-type: application/json\r\n\
-                     content-length: {}\r\nconnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-            }
-        });
-        base
+        fake_github::serve("latest", status, body).0
     }
 
     /// Version 0.9.0 on the default (nightly) channel.
@@ -163,9 +117,5 @@ mod tests {
     fn a_failing_check_stays_an_error() {
         let info = updater(true, github("500 Internal Server Error", "{}")).check_lenient();
         assert!(info.error.is_some());
-        // Outside the image a missing release is reported, as before.
-        let u = updater(false, github("404 Not Found", "{}"));
-        u.set_channel(UpdateChannel::Stable);
-        assert!(u.check_lenient().error.is_some());
     }
 }
