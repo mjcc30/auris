@@ -15,6 +15,7 @@ mod image;
 mod install;
 mod nightly;
 mod stable;
+mod target;
 mod verify;
 
 pub use install::RestartMode;
@@ -162,17 +163,6 @@ impl Updater {
                 format!("{e:#}"),
             ),
         }
-    }
-
-    fn target() -> String {
-        let arch = std::env::consts::ARCH;
-        let os = match std::env::consts::OS {
-            "linux" => "unknown-linux-gnu",
-            "macos" => "apple-darwin",
-            "windows" => "pc-windows-msvc",
-            other => other,
-        };
-        format!("{arch}-{os}")
     }
 
     fn release_page_url(&self) -> String {
