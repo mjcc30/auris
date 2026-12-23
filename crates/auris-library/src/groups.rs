@@ -5,15 +5,15 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
-use auris_core::{Album, Artist, MutexExt, Result, Track};
+use auris_core::{Album, Artist, Favorites, MutexExt, Pins, Result, ShareKind, ShareLink, Track};
 use sled::{Batch, Tree};
 
 use crate::covers::CoverStore;
 use crate::index::{album_key_of, merge_album_credits};
 use crate::migrate::{COPY_FREE_BYTES, room};
 use crate::{
-    Memos, TREE_ALBUM_BY_KEY, TREE_ALBUMS, TREE_ARTIST_BY_KEY, TREE_ARTISTS, TREE_TRACKS, dec, enc,
-    se,
+    Memos, TREE_ALBUM_BY_KEY, TREE_ALBUMS, TREE_ARTIST_BY_KEY, TREE_ARTISTS, TREE_FAVS, TREE_PINS,
+    TREE_SHARES, TREE_TRACKS, dec, enc, se,
 };
 
 /// Repairs the entries of an existing library in the background: a scan can
@@ -64,7 +64,7 @@ pub(crate) fn regroup(store: &CoverStore, needed: u64) -> Result<usize> {
         albums.entry(&t.album_key).or_default().push(t);
         artists.entry(&t.artist_key).or_default().push(t);
     }
-    let [album_entries, album_keys] = plan(
+    let ([album_entries, album_keys], moved) = plan(
         store,
         [TREE_ALBUMS, TREE_ALBUM_BY_KEY],
         &albums,
@@ -74,7 +74,8 @@ pub(crate) fn regroup(store: &CoverStore, needed: u64) -> Result<usize> {
         },
         album_key_of,
     )?;
-    let [artist_entries, artist_keys] = plan(
+    // the key of an artist never changed: none is replaced by another
+    let ([artist_entries, artist_keys], _) = plan(
         store,
         [TREE_ARTISTS, TREE_ARTIST_BY_KEY],
         &artists,
@@ -85,7 +86,23 @@ pub(crate) fn regroup(store: &CoverStore, needed: u64) -> Result<usize> {
         |a| a.name.to_lowercase(),
     )?;
 
-    let changes = [album_entries, album_keys, artist_entries, artist_keys];
+    let changes = [
+        // first: once an entry is gone, nothing tells which one replaced it
+        rewrite(store, TREE_FAVS, |f: &mut Favorites| {
+            follow(&mut f.albums, &moved)
+        })?,
+        rewrite(store, TREE_PINS, |p: &mut Pins| {
+            follow(&mut p.albums, &moved)
+        })?,
+        rewrite(store, TREE_SHARES, |s: &mut ShareLink| {
+            let new = moved.get(&s.id).filter(|_| s.kind == ShareKind::Album);
+            new.map(|id| s.id.clone_from(id)).is_some()
+        })?,
+        album_entries,
+        album_keys,
+        artist_entries,
+        artist_keys,
+    ];
     let count = changes.iter().map(|c| c.count).sum();
     if count > 0 {
         room(store.free_bytes(), needed)?;
@@ -105,6 +122,43 @@ struct Changes {
     count: usize,
 }
 
+/// Id of a removed entry -> id of the one that has its tracks now.
+type Moved = HashMap<String, String>;
+
+/// Replaces the ids of `moved` in a list, each kept once. False if none is there.
+fn follow(ids: &mut Vec<String>, moved: &Moved) -> bool {
+    if !ids.iter().any(|id| moved.contains_key(id)) {
+        return false;
+    }
+    let mut seen = HashSet::new();
+    *ids = std::mem::take(ids)
+        .into_iter()
+        .map(|id| moved.get(&id).cloned().unwrap_or(id))
+        .filter(|id| seen.insert(id.clone()))
+        .collect();
+    true
+}
+
+/// What to write for the records of a tree that `edit` changes.
+fn rewrite<T: serde::Serialize + serde::de::DeserializeOwned>(
+    store: &CoverStore,
+    tree: &str,
+    edit: impl Fn(&mut T) -> bool,
+) -> Result<Changes> {
+    let tree = store.db.open_tree(tree).map_err(se)?;
+    let (mut batch, mut count) = (Batch::default(), 0);
+    for entry in &tree {
+        let (key, v) = entry.map_err(se)?;
+        if let Ok(mut record) = dec::<T>(&v)
+            && edit(&mut record)
+        {
+            batch.insert(key, enc(&record)?);
+            count += 1;
+        }
+    }
+    Ok(Changes { tree, batch, count })
+}
+
 /// What to write so that the first tree has one entry per group, and the second
 /// one its id by key. `make` gives the entry of a group from the stored one.
 fn plan<T: serde::Serialize + serde::de::DeserializeOwned>(
@@ -113,11 +167,11 @@ fn plan<T: serde::Serialize + serde::de::DeserializeOwned>(
     groups: &Groups,
     make: impl Fn(Option<T>, &[&Track]) -> (String, T),
     key_of: impl Fn(&T) -> String,
-) -> Result<[Changes; 2]> {
+) -> Result<([Changes; 2], Moved)> {
     let [by_id, by_key] = trees.map(|t| store.db.open_tree(t).map_err(se));
     let (by_id, by_key) = (by_id?, by_key?);
     // an entry whose key no track has any more can be the one of a group under
-    // the key of an older Auris (#559): its id is in the favorites
+    // the key of an older Auris (#559)
     let (mut own, mut left) = (HashMap::new(), HashMap::new());
     for entry in &by_key {
         let (key, id) = entry.map_err(se)?;
@@ -139,7 +193,19 @@ fn plan<T: serde::Serialize + serde::de::DeserializeOwned>(
         ids.insert(key.as_bytes().to_vec(), enc(&id)?);
         entries.insert(id.into_bytes(), enc(&new)?);
     }
-    Ok([changes(by_id, entries)?, changes(by_key, ids)?])
+    let mut moved = Moved::new();
+    for entry in &by_id {
+        let (id, v) = entry.map_err(se)?;
+        if entries.contains_key(&id[..]) {
+            continue;
+        }
+        if let Ok(old) = dec::<T>(&v)
+            && let Some(new) = ids.get(key_of(&old).as_bytes())
+        {
+            moved.insert(String::from_utf8_lossy(&id).into_owned(), dec(new)?);
+        }
+    }
+    Ok(([changes(by_id, entries)?, changes(by_key, ids)?], moved))
 }
 
 /// What to write so that `tree` holds `wanted` and nothing else.

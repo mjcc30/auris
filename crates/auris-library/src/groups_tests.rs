@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use auris_core::{FavKind, PinKind, ShareKind};
 use auris_sources::SourcesManager;
 
 use super::*;
@@ -101,6 +102,64 @@ fn an_album_under_an_older_key_keeps_its_id_939() {
     let want = ("live-1".to_string(), "Live (CD 1)".to_string(), 2);
     assert_eq!(f.albums(), [want]);
     assert_eq!(f.lib.stats().albums, 1);
+}
+
+/// A file added to an album since #559 made a second entry, under the new key:
+/// the user's choices are on the first one.
+#[test]
+fn a_replaced_album_leaves_its_favorite_pin_and_link_to_the_other_939() {
+    let f = fixture();
+    f.entry("alpha|one (deluxe edition)", "old", "One (Deluxe Edition)");
+    f.entry("alpha|one deluxe edition", "new", "One (Deluxe Edition)");
+    f.entry("alpha|gone", "gone", "Gone");
+    f.track("1", "One (Deluxe Edition)", |_| {});
+    f.track("2", "Two", |_| {});
+    for id in ["gone", "old", "other"] {
+        f.lib.toggle_favorite(FavKind::Album, id).unwrap();
+        f.lib.toggle_pin(PinKind::Album, id).unwrap();
+    }
+    f.lib.toggle_favorite(FavKind::Track, "old").unwrap();
+    let link = |kind| f.lib.create_share(kind, "old", "x", None).unwrap().token;
+    let (album, track) = (link(ShareKind::Album), link(ShareKind::Track));
+
+    // a full disk: nothing moves
+    regroup(&f.lib.covers, u64::MAX).unwrap_err();
+    assert_eq!(f.lib.favorites().albums, ["gone", "old", "other"]);
+
+    f.regroup();
+    // an album without tracks has no other one to go to
+    assert_eq!(f.lib.favorites().albums, ["gone", "new", "other"]);
+    assert_eq!(f.lib.pins().albums, ["gone", "new", "other"]);
+    assert_eq!(f.lib.favorite_albums()[0].id, "new");
+    assert_eq!(f.lib.pinned_albums()[0].id, "new");
+    assert_eq!(f.lib.share(&album).unwrap().id, "new");
+    // the id of a track, even if it is the same
+    assert_eq!(f.lib.favorites().tracks, ["old"]);
+    assert_eq!(f.lib.share(&track).unwrap().id, "old");
+}
+
+/// Discs that become one album: whichever has the favorite, it stays, once.
+#[test]
+fn a_favorite_on_any_disc_stays_939() {
+    for favorites in [&["live-2"][..], &["live-3", "live-1", "live-2"]] {
+        let f = fixture();
+        for n in 1..=3 {
+            let title = format!("Live (CD {n})");
+            let key = format!("alpha|live (cd {n})");
+            f.entry(&key, &format!("live-{n}"), &title);
+            f.track(&n.to_string(), &title, |t| t.disc_number = Some(n));
+        }
+        for id in favorites {
+            f.lib.toggle_favorite(FavKind::Album, id).unwrap();
+            f.lib.toggle_pin(PinKind::Album, id).unwrap();
+        }
+        // the favorites, the pins, 3 albums, 4 keys, the artist and its key
+        assert_eq!(f.regroup(), 11);
+        assert_eq!(f.albums().len(), 1);
+        assert_eq!(f.lib.favorites().albums, ["live-1"]);
+        assert_eq!(f.lib.pins().albums, ["live-1"]);
+        assert_eq!(f.lib.favorite_albums()[0].track_count, 3);
+    }
 }
 
 /// Not scanned since #559: the tracks still have the older key.
