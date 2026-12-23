@@ -109,7 +109,7 @@ Detailed comparison and FAQ ("alternative to Volumio", "self-hosted music server
 |---|---|---|
 | Raspberry Pi 4/5 (64-bit) | `aarch64-unknown-linux-gnu` | ✅ CI |
 | Linux x86_64 | `x86_64-unknown-linux-gnu` | ✅ CI |
-| macOS Intel / Apple Silicon | `x86_64-apple-darwin`, `aarch64-apple-darwin` | ✅ CI |
+| macOS Apple Silicon | `aarch64-apple-darwin` | ✅ CI |
 | Windows x86_64 | `x86_64-pc-windows-msvc` | ✅ CI |
 
 ## Architecture
