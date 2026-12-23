@@ -292,7 +292,7 @@ impl Library {
         let mut album_keys: HashMap<String, std::collections::HashSet<String>> = HashMap::new();
         for t in self.tracks() {
             for g in genre_tags(&t) {
-                let key = g.to_lowercase();
+                let key = genre_key(&g);
                 let e = by_key.entry(key.clone()).or_insert_with(|| GenreFacet {
                     name: g,
                     track_count: 0,
@@ -374,11 +374,13 @@ impl Library {
 
     /// Tracks filtered by genre (case-insensitive) and/or decade (e.g. 1990).
     pub fn tracks_filtered(&self, genre: Option<&str>, decade: Option<u32>) -> Vec<Track> {
+        let genre = genre.map(genre_key);
         self.tracks()
             .into_iter()
             .filter(|t| {
                 genre
-                    .map(|g| genre_tags(t).iter().any(|x| x.eq_ignore_ascii_case(g)))
+                    .as_ref()
+                    .map(|g| genre_tags(t).iter().any(|x| genre_key(x) == *g))
                     .unwrap_or(true)
                     && decade
                         .map(|d| t.year.map(|y| y / 10 * 10 == d).unwrap_or(false))
@@ -386,6 +388,12 @@ impl Library {
             })
             .collect()
     }
+}
+
+/// What makes two spellings one genre, on its card as in its view: the case,
+/// accented letters included (#1017). Accents themselves still count.
+fn genre_key(genre: &str) -> String {
+    genre.to_lowercase()
 }
 
 /// Splits a genre tag into facets (separator `;`), trimmed and non-empty.
