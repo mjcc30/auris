@@ -1,11 +1,12 @@
-import { applyAccent } from "./accent";
 import { isCoverBackground } from "./appearance";
+import { applyAppearance } from "./applyAppearance";
 import { Icon } from "./Icon";
-import { api, dopCarrier, type AlarmsInfo, type AppearanceSettings, type AudioDevice, type AuthStatus, type DopStatus, type FavKind, type Favorites, type FlowStatus, type LibraryStats, type Packs, type PlayerState, type Playlist, type Settings, type Source, type SourceHealth, type SystemInfo, type Track, type UpdateInfo, type UpnpDevice } from "./api";
+import { api, dopCarrier, type AlarmsInfo, type AudioDevice, type AuthStatus, type DopStatus, type FavKind, type Favorites, type FlowStatus, type LibraryStats, type Packs, type PlayerState, type Playlist, type Settings, type Source, type SourceHealth, type SystemInfo, type Track, type UpdateInfo, type UpnpDevice } from "./api";
 import { BrowserAudio } from "./browserAudio";
 import { withDevice } from "./device";
 import { isDemo } from "./demo";
 import { InstallLine } from "./components/InstallLine";
+import { LoginScreen } from "./components/LoginScreen";
 import { NowPlayingPanel } from "./components/NowPlayingPanel";
 import { PlayerBar } from "./components/PlayerBar";
 import { PowerModal } from "./components/PowerModal";
@@ -20,8 +21,6 @@ import { PlayerSync } from "./playerSync";
 import { clampedSeek, clampedVolume, isEditableTarget, playerShortcut } from "./shortcuts";
 import { autoMixUris, queueRemaining, shouldAutoMix } from "./queue";
 import { FLOW_TICK_MS, shouldRefreshFlow } from "./flow";
-import { textScaleFactor } from "./textscale";
-import { themeSettingsVars } from "./themeCatalog";
 import { type NpTab, type View } from "./views/types";
 import { useDisplayHash, useSearchReturn } from "./useNavHistory";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
@@ -48,87 +47,6 @@ const DopBanner = lazy(() => import("./views/Settings").then((m) => ({ default: 
 /** Onglets du panneau lecture en cours (style Volumio: Pochette / Infos / Paroles). */
 
 
-
-function applyAppearance(a: AppearanceSettings) {
-  const root = document.documentElement;
-  // réglages du pack de thème actif (#155) : --ts-<clé>, et accent du pack prioritaire
-  const { vars: tsVars, effectiveAccent } = themeSettingsVars(a.theme_settings ?? {}, a.accent);
-  for (const [k, v] of Object.entries(tsVars)) root.style.setProperty(k, v);
-  // #178 : taille du texte -> --text-scale sur <html> (consommée par `html { zoom: var(--text-scale) }`)
-  root.style.setProperty("--text-scale", String(textScaleFactor(a.text_scale)));
-  const theme = a.theme === "system"
-    ? (window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark")
-    : a.theme;
-  let packLink: HTMLLinkElement | null = null;
-  if (theme === "dark" || theme === "light") {
-    root.dataset.theme = theme;
-    document.getElementById("auris-theme-pack")?.remove();
-  } else {
-    // pack de thème : base sombre, le CSS du pack écrase les variables
-    root.dataset.theme = "dark";
-    packLink = document.getElementById("auris-theme-pack") as HTMLLinkElement | null;
-    if (!packLink) {
-      packLink = document.createElement("link");
-      packLink.id = "auris-theme-pack";
-      packLink.rel = "stylesheet";
-      document.head.appendChild(packLink);
-    }
-    packLink.href = `/api/packs/theme/${encodeURIComponent(a.theme)}.css`;
-  }
-  const setAccent = () => applyAccent(root, effectiveAccent, theme === "light");
-  if (packLink) packLink.onload = setAccent; // the pack decides between light and dark (#900)
-  setAccent();
-  const metaTc = document.querySelector('meta[name="theme-color"]');
-  if (metaTc) metaTc.setAttribute("content", theme === "light" ? "#f5f5f5" : "#121212");
-  if (a.background && !isCoverBackground(a.background)) {
-    document.body.style.backgroundImage = `linear-gradient(rgba(0,0,0,0.55), rgba(0,0,0,0.8)), url("${a.background}")`;
-    document.body.style.backgroundSize = "cover";
-    document.body.style.backgroundAttachment = "fixed";
-  } else {
-    // « Pochette (glow) » (#435) : le fond est rendu par la div .bg-glow floutée
-    document.body.style.backgroundImage = "";
-    document.body.style.backgroundSize = "";
-    document.body.style.backgroundAttachment = "";
-  }
-}
-
-/** Écran de connexion quand un token d'accès est configuré (#97). */
-function LoginScreen({ onOk }: { onOk: () => void }) {
-  const [token, setToken] = useState("");
-  const [err, setErr] = useState("");
-  const [busy, setBusy] = useState(false);
-  const submit = async () => {
-    if (!token.trim() || busy) return;
-    setBusy(true);
-    setErr("");
-    try {
-      await api.authLogin(token.trim());
-      onOk();
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
-      setBusy(false);
-    }
-  };
-  return (
-    <div className="modal-bg">
-      <div className="modal" style={{ width: 380 }} onClick={(e) => e.stopPropagation()}>
-        <div className="modal-head">
-          <h2><Icon name="wave" size={22} /> auris</h2>
-        </div>
-        <p className="dim">{t("Cette instance est protégée par un token d'accès.")}</p>
-        <label>{t("Token d'accès")}
-          <input type="password" value={token} autoFocus autoComplete="current-password"
-            onChange={(e) => setToken(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && submit()} />
-        </label>
-        {err && <p className="dim" style={{ color: "#ff6b6b" }}>{err}</p>}
-        <div className="modal-foot">
-          <button className="btn" disabled={busy || !token.trim()} onClick={submit}>{busy ? "…" : t("Se connecter")}</button>
-        </div>
-      </div>
-    </div>
-  );
-}
 
 export default function App() {
   const [view, setView] = useState<View>("home");
