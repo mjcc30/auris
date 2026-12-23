@@ -1,6 +1,7 @@
 use super::tests::{entry_path, read_all, test_dir};
 use super::*;
 use std::io::{Cursor, Read, Seek, SeekFrom, Write};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 /// The purge runs when the last `Arc<Shared>` drops, often the download
@@ -21,6 +22,7 @@ struct DiskFailingSink {
     fail_write_after: Option<u64>,
     fail_sync: bool,
     fail_read: bool,
+    sync_reached: mpsc::Sender<()>,
 }
 
 impl Read for DiskFailingSink {
@@ -60,6 +62,7 @@ impl Seek for DiskFailingSink {
 
 impl super::reader::CacheSink for DiskFailingSink {
     fn sync_data(&self) -> std::io::Result<()> {
+        let _ = self.sync_reached.send(());
         if self.fail_sync {
             Err(std::io::Error::other("sync I/O error"))
         } else {
@@ -92,12 +95,14 @@ fn cache_failure_purges_partial_files_from_disk_722() {
             .write(true)
             .open(&audio_path)
             .unwrap();
+        let (sync_reached, sync_seen) = mpsc::channel();
         let sink = DiskFailingSink {
             file,
             written: 0,
             fail_write_after,
             fail_sync,
             fail_read,
+            sync_reached,
         };
         let direct_body = body.clone();
         let direct: DirectOpener =
@@ -112,7 +117,9 @@ fn cache_failure_purges_partial_files_from_disk_722() {
             )
             .unwrap();
         if fail_sync {
-            std::thread::sleep(Duration::from_millis(50));
+            // The writer keeps the state lock from the sync until the failure
+            // is recorded, so a read issued after this signal sees it.
+            sync_seen.recv_timeout(Duration::from_secs(5)).unwrap();
         }
 
         // Read past the 64 KiB boundary while keeping `reader` alive (long track still playing):
@@ -121,16 +128,17 @@ fn cache_failure_purges_partial_files_from_disk_722() {
         reader.read_exact(&mut first_half).unwrap();
         assert_eq!(&first_half[..], &body[..96 * 1024]);
 
+        // The purge removes the three files one by one: wait for each of them.
         assert!(
             wait_until_gone(&audio_path),
             "{key}: partial .audio must be purged on cache failure while playing"
         );
         assert!(
-            !access_path.exists(),
+            wait_until_gone(&access_path),
             "{key}: .access must be purged on cache failure"
         );
         assert!(
-            !complete_path.exists(),
+            wait_until_gone(&complete_path),
             "{key}: stale .complete must be purged on cache failure"
         );
         assert_eq!(cache.info().unwrap().bytes, 0);
