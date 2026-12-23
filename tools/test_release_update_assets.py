@@ -42,6 +42,25 @@ class ReleaseUpdateAssetsTest(unittest.TestCase):
         # both archives reach the release and the installer job
         self.assertIn("path: auris-${{ matrix.target }}.*", build)
 
+    def test_stable_release_build_is_given_its_commit(self):
+        """#965: a tag checkout describes itself as the bare tag, which names no
+        commit, so the build could never be compared with a nightly."""
+        steps = re.split(r"^      - ", jobs_of("release.yml")["build"], flags=re.M)
+        builds = [i for i, s in enumerate(steps) if "cargo build" in s]
+        self.assertEqual(len(builds), 1, "release.yml: expected one build step")
+        # HEAD is the compiled commit; an annotated tag has its own object sha.
+        # Two lines, so that a failing git stops the job.
+        given = re.compile(r'rev="\$\(git rev-parse HEAD\)"\n\s+echo "GIT_REV=\$rev" >> "\$GITHUB_ENV"')
+        stamps = [i for i, s in enumerate(steps) if given.search(s)]
+        self.assertEqual(len(stamps), 1, "release.yml: GIT_REV is not set from the checked out commit")
+        self.assertLess(stamps[0], builds[0])
+        step = steps[stamps[0]]
+        self.assertNotIn("if:", step, "every target needs its commit")
+        self.assertIn("shell: bash", step, "the Windows runner defaults to pwsh")
+        for crate in ("auris", "auris-web"):
+            script = (WORKFLOWS.parent.parent / "crates" / crate / "build.rs").read_text(encoding="utf-8")
+            self.assertIn('env::var("GIT_REV")', script, crate)
+
     def test_stable_release_publishes_per_target_checksums(self):
         release = jobs_of("release.yml")["release"]
         self.assertRegex(release, r"cp checksums/\* artifacts/")

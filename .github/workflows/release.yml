@@ -125,6 +125,13 @@ jobs:
           else
             sudo apt-get install -y libasound2-dev pkg-config libssl-dev
           fi
+      # #965: a tag checkout describes itself as the bare tag, which names no
+      # commit. HEAD is what gets compiled, never the object of an annotated tag.
+      - name: commit of the build
+        shell: bash
+        run: |
+          rev="$(git rev-parse HEAD)"
+          echo "GIT_REV=$rev" >> "$GITHUB_ENV"
       - name: build release
         run: cargo build --release --target ${{ matrix.target }} -p auris
       - name: package

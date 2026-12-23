@@ -23,7 +23,7 @@ while IFS= read -r f; do
     Dockerfile|.dockerignore) tools=true ;;   # tested by tools/test_docker_workflow.py
     packaging/*) pkg=true ;;
     ui/*) ui=true ;;
-    .github/workflows/*|.gitlab-ci.yml) ci=true ;;
+    .github/workflows/*|.gitlab-ci.yml) ci=true; tools=true ;;   # guarded by tools/test_*.py
     docs/*|mkdocs.yml|*.md) docs=true ;;
   esac
 done <<< "$FILES"
