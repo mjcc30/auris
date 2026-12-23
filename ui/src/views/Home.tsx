@@ -16,7 +16,7 @@ import { dotClassOf, dotTitleOf } from "../sourcehealth";
 import { cl } from "../text";
 import { trackCover } from "../player";
 import { type Facet, type LibProps, type View } from "./types";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 
 /// Une rangée horizontale de grandes cartes (façon Nova/Spotify).
 export function Rail({ title, children }: { title: string; children: React.ReactNode }) {
@@ -141,6 +141,24 @@ export function Home({ state, sources, health, favs, onToggleFav, playTrack, pla
     api.history(14).then(setHistory).catch(() => {});
   }, []);
 
+  // Albums du Cover Flow (#118) : albums écoutés récemment, sinon albums récents.
+  // Above the facet return: no hook may follow an early return (#986).
+  const flowItems: CoverFlowItem[] = useMemo(() => {
+    const fromHistory = uniqueAlbums(history).map((a) => ({
+      id: a.key,
+      title: a.title,
+      sub: a.artist,
+      img: a.trackId && history.find((x) => x.id === a.trackId)?.has_cover ? api.coverUrl(a.trackId) : null,
+    }));
+    const base = fromHistory.length > 0 ? fromHistory : albums.slice(0, 14).map((a) => ({
+      id: a.id,
+      title: a.title,
+      sub: `${a.artist}${a.year ? ` · ${a.year}` : ""}`,
+      img: a.cover_track_id ? api.coverUrl(a.cover_track_id) : api.albumImageUrl(a.id),
+    }));
+    return base.slice(0, 20);
+  }, [history, albums]);
+
   if (facet) {
     return (
       <FacetView
@@ -157,23 +175,6 @@ export function Home({ state, sources, health, favs, onToggleFav, playTrack, pla
 
   const favAlbums = albums.filter((a) => favs.albums.includes(a.id));
   const favArtists = artists.filter((a) => favs.artists.includes(a.id));
-
-  // Albums du Cover Flow (#118) : albums écoutés récemment, sinon albums récents.
-  const flowItems: CoverFlowItem[] = useMemo(() => {
-    const fromHistory = uniqueAlbums(history).map((a) => ({
-      id: a.key,
-      title: a.title,
-      sub: a.artist,
-      img: a.trackId && history.find((x) => x.id === a.trackId)?.has_cover ? api.coverUrl(a.trackId) : null,
-    }));
-    const base = fromHistory.length > 0 ? fromHistory : albums.slice(0, 14).map((a) => ({
-      id: a.id,
-      title: a.title,
-      sub: `${a.artist}${a.year ? ` · ${a.year}` : ""}`,
-      img: a.cover_track_id ? api.coverUrl(a.cover_track_id) : api.albumImageUrl(a.id),
-    }));
-    return base.slice(0, 20);
-  }, [history, albums]);
 
   return (
     <div>
@@ -295,11 +296,16 @@ export function Home({ state, sources, health, favs, onToggleFav, playTrack, pla
 export function FacetView({ facet, playAll, current, favs, onToggleFav, onBack, onOpenAlbum }: { facet: Facet; playAll: (t: Track[]) => void; current?: NowPlaying | null; onBack: () => void; onOpenAlbum: (a: { id: string; title: string; artist: string }) => void } & LibProps) {
   const [tracks, setTracks] = useState<Track[] | null>(null);
   const [albums, setAlbums] = useState<Album[]>([]);
+  const [error, setError] = useState<string | null>(null);
   const title = facet.kind === "genre" ? facet.name : t("Années {y}", { y: facet.decade });
+  // The view opens at its top, not where the home page was scrolled: a list
+  // served by the cache comes too fast for the short loading view to reset it.
+  useLayoutEffect(() => { document.querySelector(".content")?.scrollTo(0, 0); }, [facet]);
   useEffect(() => {
     setTracks(null);
+    setError(null);
     api.tracks(facet.kind === "genre" ? facet.name : undefined, facet.kind === "decade" ? facet.decade : undefined)
-      .then(setTracks).catch(() => setTracks([]));
+      .then(setTracks).catch((e) => setError(e instanceof Error ? e.message : String(e)));
     api.albums().then(setAlbums).catch(() => {});
   }, [facet]);
   const keys = new Set((tracks ?? []).map((t) => `${t.album_artist}|${t.album}`.toLowerCase()));
@@ -316,7 +322,7 @@ export function FacetView({ facet, playAll, current, favs, onToggleFav, onBack, 
         <div>
           <div className="s" style={{ textTransform: "uppercase", letterSpacing: 1 }}>{facet.kind === "genre" ? t("Genre") : t("Décennie")}</div>
           <h1 style={{ margin: "4px 0" }}>{title}</h1>
-          <div className="s">{cl(facetAlbums.length, "album", "albums")} · {cl(tracks?.length ?? 0, "titre", "titres")}</div>
+          {!error && <div className="s">{cl(facetAlbums.length, "album", "albums")} · {cl(tracks?.length ?? 0, "titre", "titres")}</div>}
         </div>
       </div>
       {facetAlbums.length > 0 && (
@@ -336,7 +342,7 @@ export function FacetView({ facet, playAll, current, favs, onToggleFav, onBack, 
         </>
       )}
       <h2>{t("Titres")}</h2>
-      {tracks === null ? <div className="empty">{t("Chargement…")}</div> : <TrackTable tracks={tracks} current={current} playAll={playAll} favs={favs} onToggleFav={onToggleFav} />}
+      {error ? <div className="empty">{t("Impossible de charger les titres : {e}", { e: error })}</div> : tracks === null ? <div className="empty">{t("Chargement…")}</div> : <TrackTable tracks={tracks} current={current} playAll={playAll} favs={favs} onToggleFav={onToggleFav} />}
     </div>
   );
 }
