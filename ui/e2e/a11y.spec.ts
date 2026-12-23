@@ -221,7 +221,8 @@ test.describe("accent per theme (#900)", () => {
     await setTheme(page, "dark", GOLD);
     expect(await accentVarsOf(page)).toEqual(gold);
     await setTheme(page, "dark", "#0000ff");
-    expect(await accentVarsOf(page)).toEqual(["#0000ff", "#0000eb", "#0000ff", "#ffffff"]);
+    // only the ink changes, for an accent too dark to be read as text (#901)
+    expect(await accentVarsOf(page)).toEqual(["#0000ff", "#0000eb", "#8080ff", "#ffffff"]);
   });
 
   test("system follows the OS live: light values in light, dark values in dark", async ({ page }) => {
