@@ -5,22 +5,52 @@ use std::path::{Path, PathBuf};
 use super::DOWNLOADS_SUBDIR;
 use crate::AppState;
 
-/// "Downloads" root: first active local source + subfolder.
-pub fn local_downloads_root(s: &AppState) -> Option<PathBuf> {
+/// Music folder downloads go to: the first active local or USB source. A
+/// missing one is refused at write time, never skipped for the next source.
+pub(super) fn music_folder(s: &AppState) -> Option<PathBuf> {
     s.sources.list().iter().find_map(|src| {
         if !src.enabled {
             return None;
         }
         match &src.kind {
-            auris_core::SourceKind::Local { path } => {
-                Some(PathBuf::from(path).join(DOWNLOADS_SUBDIR))
-            }
-            auris_core::SourceKind::Usb { path } => {
-                Some(PathBuf::from(path).join(DOWNLOADS_SUBDIR))
+            auris_core::SourceKind::Local { path } | auris_core::SourceKind::Usb { path } => {
+                Some(PathBuf::from(path))
             }
             _ => None,
         }
     })
+}
+
+/// "Downloads" root: first active local source + subfolder.
+pub fn local_downloads_root(s: &AppState) -> Option<PathBuf> {
+    music_folder(s).map(|folder| folder.join(DOWNLOADS_SUBDIR))
+}
+
+/// Refuses to write when the folder of a music source is missing: the disk is
+/// away, and creating it would send the files to the system disk (#1010). An
+/// empty mount point cannot be told apart and is accepted.
+pub(crate) fn require_folder(folder: &Path) -> Result<(), String> {
+    if folder.is_dir() {
+        return Ok(());
+    }
+    Err(format!(
+        "Folder not found: {}. Nothing was written: plug in the disk or mount the NAS, \
+         then try again.",
+        folder.display()
+    ))
+}
+
+/// Creates the folder `name` inside `folder` if needed, never `folder` itself.
+pub(crate) fn create_below(folder: &Path, name: &str) -> Result<PathBuf, String> {
+    let dir = folder.join(name);
+    // `create_dir` creates no parent, even if the disk goes away right now
+    if let Err(e) = std::fs::create_dir(&dir)
+        && !dir.is_dir()
+    {
+        require_folder(folder)?;
+        return Err(format!("mkdir {}: {e}", dir.display()));
+    }
+    Ok(dir)
 }
 
 /// Builds a safe file name from metadata + uri extension.
