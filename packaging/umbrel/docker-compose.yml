@@ -9,8 +9,6 @@ services:
   auris:
     image: ghcr.io/mjcc30/auris:0.9.1
     restart: unless-stopped
-    # Measured peak: 60 MB for a first scan of 16,800 tracks, 122 MB playing with the covers shown.
-    mem_limit: 512m
     init: true
     ports:
       - "${APP_PORT}:3000"

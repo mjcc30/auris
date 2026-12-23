@@ -5,8 +5,7 @@ CasaOS **custom app**.
 
 > **Warning:** use Auris 0.9.1 or later. In older images, the first scan of a
 > large library with embedded covers can use 2 GB of memory or more
-> ([#935](https://github.com/mjcc30/auris/issues/935)), and the 512 MB limit of
-> this file would stop them.
+> ([#935](https://github.com/mjcc30/auris/issues/935)).
 
 ## Before you install
 

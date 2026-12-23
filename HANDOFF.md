@@ -6,6 +6,7 @@
 - After the publication: run the brew, winget and flatpak `update-*.py` scripts of `docs/en/PACKAGING.md` (not `update-nix.py`: its patterns no longer match `flake.nix`, so it would pair the stable hashes with the nightly address), and correct the pages that still announce the first stable release for v1.0.0 (`docs/en/howto-updates.md`, `docs/en/ROADMAP.md`).
 - Done: #902, #939, #956, #963, #965, #971 and #862 (entries below), #901 (PR #964) and #957 (PR #966).
 - Then: the UI series #903 to #910, #943 (albums look empty after upgrading from v0.8.0 until a rescan), #973, #974, #975, #976, #978, #955, #958 and #959.
+- In progress: #990. `/rest/stream`, `/rest/download` and the share links load the whole file in memory (`stream_track_bytes`), about twice its size when a Subsonic app sends `Range`: 652 MB for a 322 MB file. The compose files get no memory limit before this is fixed: under 512 MB the container was killed (322 MB file without swap, 622 MB file with 512 MB of swap). A first scan (60 MB for 16,802 tracks) and playback with the covers (122 MB) stay far below.
 - Still open: #841, part 2 (remote tracks in favorites and playlists).
 - #934 waits for the CasaOS guide to be followed on a real CasaOS.
 
