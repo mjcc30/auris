@@ -2,12 +2,55 @@
 
 ## Next (2026-12-23)
 
-- Done: #931, #911, #947, #952, #951, #935 and #940 (entries below).
-- In progress: #939 (a track played before the first scan never gets its album), #957 (a build without a known commit is always offered the nightly, PR #966), #901 (gold outlined buttons, PR #964).
-- Then #943 (albums look empty after upgrading from v0.8.0 until a rescan), #956 (one write on a nearly full disk can destroy the index), the UI series #902 to #910, #955, #958 and #959.
+- Release 0.9.1: the version, the notes (`docs/en/CHANGELOG.md`) and the packaging jobs are ready. The owner sets the tag `v0.9.1` on the merge commit and approves the `release` environment. No stable release is on GitHub yet: the v0.9.0 run stopped in its packaging jobs because the tag had been removed. Those jobs could not have passed anyway (flatpak, rpm, Windows .zip and installer, fixed before 0.9.1 and replayed in containers; the Windows runner itself was not tried).
+- After the publication: run the brew, winget and flatpak `update-*.py` scripts of `docs/en/PACKAGING.md` (not `update-nix.py`: its patterns no longer match `flake.nix`, so it would pair the stable hashes with the nightly address), and correct the pages that still announce the first stable release for v1.0.0 (`docs/en/howto-updates.md`, `docs/en/ROADMAP.md`).
+- Done: #902, #939, #956, #963, #965, #971 and #862 (entries below), #901 (PR #964) and #957 (PR #966).
+- Then: the UI series #903 to #910, #943 (albums look empty after upgrading from v0.8.0 until a rescan), #973, #974, #975, #976, #978, #955, #958 and #959.
+- In progress: #990. `/rest/stream`, `/rest/download` and the share links load the whole file in memory (`stream_track_bytes`), about twice its size when a Subsonic app sends `Range`: 652 MB for a 322 MB file. The compose files get no memory limit before this is fixed: under 512 MB the container was killed (322 MB file without swap, 622 MB file with 512 MB of swap). A first scan (60 MB for 16,802 tracks) and playback with the covers (122 MB) stay far below.
 - Still open: #841, part 2 (remote tracks in favorites and playlists).
-- #934 stays open until the CasaOS guide is followed on a real CasaOS.
-- Release: no stable release is published on GitHub. The v0.9.0 run built the binaries of its five targets on 2026-12-19, then its packaging jobs failed because the tag had been removed from GitHub by the owner; the Docker image `latest` of that day exists and holds an old interface.
+- #934 waits for the CasaOS guide to be followed on a real CasaOS.
+
+## 2026-12-23 (v107) — #862 stream cache purge test (PR #981, merged)
+
+- The test waits for each of the three files of a cache entry, and a signal replaces its 50 ms sleep. Tests only.
+- **Measured**: 200 runs of 200 pass with 48 processes at once; with temporary pauses in the purge, the old test fails and the new one passes.
+- **Limit**: how often the old test failed without the pauses was not measured.
+
+## 2026-12-23 (v106) — #971 stable channel by default (PR #979, merged)
+
+- A binary built by `release.yml` follows the stable channel when `config.toml` names none (`AURIS_DEFAULT_CHANNEL`, read at compile time); a named channel is always kept. A nightly whose commit is older than the running build is not offered: `nightly.yml` publishes `commit: <sha> <unix date>`, keep it on one line.
+- **Checked** on a real Raspberry Pi with a separate instance: no channel gives stable, nightly stays nightly.
+- **Limits**: works from the first nightly published with the date; the new step of `release.yml` has not run on GitHub; several tests fail when compiled as stable (#978).
+
+## 2026-12-23 (v105) — #956 library kept on a nearly full disk (PR #977, merged)
+
+- Under 64 MB free, the library refuses changes (HTTP 507, `AurisError::DiskFull`); it warns in the log under 128 MB and recovers without a restart. Every tree goes through `auris-library/src/disk.rs`: open it with `Index::open_tree`, and wrap there any new writing method of `sled::Tree`. A start removes the `snap.*.generating` files and can use the 2 MB of `library/reserve`.
+- **Measured** on a real Raspberry Pi 64-bit, copy of its library on a disk limited in size: after five favorites on a full disk the old version never started again; the new one refuses them and starts with everything in place.
+- **Limits**: the test disks were in memory, not a full SD card or NAS disk; if the disk is completely full at the first start after the update, the next start can fail until space is freed; the interface shows neither a stopped scan nor the early warning (#975).
+- **Test pitfall**: ffprobe accepts a fake sound file on a developer machine, and CI has no ffprobe. Use a real WAV.
+
+## 2026-12-23 (v104) — #902 track row actions on one line (PR #980, merged)
+
+- The actions have their own cell class; above 640 px, title, artist and album end with an ellipsis; a container query hides Format under 900 px of table width and Album under 700 px. On phones only words of 16 characters or more are broken (`titleCellClass`).
+- **Measured** on a real isolated server with generated tracks: rows 175-303 px to 63-65 px from 700 to 2560 px, no button cut off.
+- **Limits**: not tried on a real phone or tablet, Safari or Firefox; the Downloads view has the same defect (#973); the home page moves while it loads (#974).
+
+## 2026-12-23 (v103) — #963 port 443 used by a local program (PR #972, merged)
+
+- Auris publishes on 443, else 8443, else 10000, after a local check of 200 ms at most. With the three taken it publishes nothing and says why.
+- **Measured** on a real Raspberry Pi with a real Tailscale: the old version hid a program on 8443; the new one publishes on 10000 and the other program still answers.
+- **Limits**: a program listening on another address than `127.0.0.1` is not seen; Tailscale as a system service and macOS not tried; follow-ups in #958.
+
+## 2026-12-23 (v102) — #965 commit of the binaries built from a tag (PR #970, merged)
+
+- `release.yml` gives the build `GIT_REV` from `git rev-parse HEAD`; before, a tag build did not know its commit.
+- **Limit**: never run on GitHub (it needs a tag).
+
+## 2026-12-23 (v101) — #939 albums of tracks already indexed (PR #969, merged)
+
+- `regroup` (`auris-library/src/groups.rs`) makes the album and artist entries match the tracks, at the end of a scan and once at start; favorites, pins and share links follow a merged album.
+- **Measured** on a copy of the library of a real Raspberry Pi 64-bit (16,622 tracks): albums 1,170 to 1,289, artists 722 to 805, first answer 0.6 to 0.9 s, peak memory 68 to 85 MB.
+- **Limits**: a track just played has no album until the next scan or start; #943 is not solved.
 
 ## 2026-12-23 (v100) — #940 the Tailscale name typed without https (PR #962, merged)
 

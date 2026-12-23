@@ -59,11 +59,11 @@ Windows: download `auris-x86_64-pc-windows-msvc.zip` from the [releases](https:/
 ### Which version is running? How do I update?
 
 Every build embeds a **stamp** (git commit + build date), shown at the bottom
-of the UI sidebar (`v0.9.0 · v0.8.0-12-g970d363`) — so it shows up in your
+of the UI sidebar (`v0.9.1 · 7f978fb`) — so it shows up in your
 screenshots, and on hover (title) with the exact date. Three ways to read it:
 
 ```bash
-auris version                          # e.g.: auris 0.9.0 (v0.8.0-12-g970d363, build 2026-11-30 21:05 UTC)
+auris version                          # e.g.: auris 0.9.1 (7f978fb, build 2026-12-23 13:05 UTC)
 curl -s http://127.0.0.1:3000/api/system/info   # JSON: version, git, build_time, os, arch…
 # or simply: hover over the bottom of the sidebar in the UI
 ```
@@ -109,7 +109,7 @@ Detailed comparison and FAQ ("alternative to Volumio", "self-hosted music server
 |---|---|---|
 | Raspberry Pi 4/5 (64-bit) | `aarch64-unknown-linux-gnu` | ✅ CI |
 | Linux x86_64 | `x86_64-unknown-linux-gnu` | ✅ CI |
-| macOS Intel / Apple Silicon | `x86_64-apple-darwin`, `aarch64-apple-darwin` | ✅ CI |
+| macOS Apple Silicon | `aarch64-apple-darwin` | ✅ CI |
 | Windows x86_64 | `x86_64-pc-windows-msvc` | ✅ CI |
 
 ## Architecture
