@@ -8,8 +8,8 @@
 //!
 //! Jobs are persisted in `<data-dir>/downloads.json` and resumed on
 //! restart (an `active` job falls back to `queued`, the `.part` file is
-//! resumed in append mode). One download at a time, progress via polling
-//! via `GET /api/downloads`.
+//! written again from the start). One download at a time, progress via
+//! polling via `GET /api/downloads`.
 
 use serde::{Deserialize, Serialize};
 

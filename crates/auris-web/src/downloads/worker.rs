@@ -125,18 +125,10 @@ fn copy_job(
             j.total_bytes = total;
         }
     }
-    let mut out = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&part)
-        .map_err(|e| format!("open part: {e}"))?;
-    let mut done = out.metadata().map(|m| m.len()).unwrap_or(0);
-    {
-        let mut s = hub.state.lock().unwrap();
-        if let Some(j) = s.jobs.iter_mut().find(|j| j.id == id) {
-            j.done_bytes = done;
-        }
-    }
+    // the reader starts at the first byte: a partial file left by a pause, a
+    // restart or an error is written again, not appended to
+    let mut out = std::fs::File::create(&part).map_err(|e| format!("open part: {e}"))?;
+    let mut done = 0u64;
     let mut buf = vec![0u8; CHUNK];
     let mut last_save = Instant::now();
     loop {
@@ -263,6 +255,20 @@ mod tests {
         );
         assert!(res.unwrap_err().contains("2 Go"));
         assert!(!dir.join(".id.part").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // The reader starts at the first byte again: keeping the partial file
+    // would write its bytes twice.
+    #[test]
+    fn a_partial_file_is_written_again_from_the_start() {
+        let dir = std::env::temp_dir().join(format!("auris-dl-part-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(".id.part"), [1; 5]).unwrap();
+        let hub = DownloadsHub::new(&dir);
+        let mut stream = std::io::repeat(0).take(16);
+        let path = copy_job(&mut stream, &hub, "id", &dir, "a.mp3", None, 1 << 20).unwrap();
+        assert_eq!(std::fs::read(path).unwrap(), [0; 16]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
