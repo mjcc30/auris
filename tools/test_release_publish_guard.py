@@ -57,7 +57,10 @@ class ReleasePublishGuardTest(unittest.TestCase):
 
     def test_a_pull_request_builds_the_packages_and_publishes_nothing(self):
         """#988: release.yml also runs on a pull request, from a fork included."""
-        head, jobs = split_workflow((WORKFLOWS / "release.yml").read_text(encoding="utf-8"))
+        workflow = (WORKFLOWS / "release.yml").read_text(encoding="utf-8")
+        head, jobs = split_workflow(workflow)
+        # The whole file but the publishing job: a workflow-level `env` reaches every job.
+        self.assertNotRegex(workflow.replace(jobs["release"], ""), r"(?i)\bsecrets\b|github\.token|GITHUB_TOKEN")
         # pull_request gives a fork a read-only token and no secret; pull_request_target does not.
         self.assertRegex(head, r"\n  pull_request:\n")
         self.assertNotIn("pull_request_target", head)
@@ -70,8 +73,7 @@ class ReleasePublishGuardTest(unittest.TestCase):
         for job, found in conditions.items():
             self.assertEqual(found, [f"github.event_name == 'pull_request' || {tag}"], job)
             text = jobs[job]
-            self.assertNotRegex(text, r"secrets\.|secrets\[|github\.token|GITHUB_TOKEN", job)
-            self.assertNotRegex(text, r"^    (permissions|environment):", job)
+            self.assertNotRegex(text, r"(?m)^    (permissions|environment):", job)
             self.assertNotRegex(text, r"\bgh (release|api)\b|docker (login|push)|git push|curl ", job)
             # Artifacts of the run are the only thing these actions can write.
             allowed = {"checkout", "setup-node", "download-artifact", "upload-artifact", "rust-toolchain"}
