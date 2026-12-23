@@ -7,6 +7,7 @@
 //!   (release roulante prerelease `nightly`, comparaison par date de publication
 //!   contre le build courant).
 
+mod image;
 mod install;
 mod nightly;
 mod verify;
@@ -84,6 +85,10 @@ pub struct Updater {
     channel: RwLock<UpdateChannel>,
     /// Run just before a restart, which skips any orderly shutdown (#837).
     before_restart: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>>,
+    /// Run from the container image (#952), see `image`.
+    from_image: bool,
+    /// GitHub API root, replaced by tests.
+    api_base: String,
 }
 
 impl Updater {
@@ -96,11 +101,16 @@ impl Updater {
             last_check: Arc::new(Mutex::new(None)),
             channel,
             before_restart: std::sync::OnceLock::new(),
+            from_image: image::from_env(),
+            api_base: "https://api.github.com".into(),
         }
     }
 
-    /// Active update channel.
+    /// Active update channel: an image only follows stable releases (#952).
     pub fn channel(&self) -> UpdateChannel {
+        if self.from_image {
+            return UpdateChannel::Stable;
+        }
         *self.channel.read_or_recover()
     }
 
@@ -160,17 +170,15 @@ impl Updater {
     /// (derniere release stable `v*`). Remplace self_update (#425 : sa pile
     /// reqwest 0.13 tirait aws-lc-rs/fs_extra, Scorecard 2.9).
     fn fetch_release(&self, tag: &str) -> Result<serde_json::Value> {
-        let url = if tag == "latest" {
-            format!(
-                "https://api.github.com/repos/{}/{}/releases/latest",
-                self.config.repo_owner, self.config.repo_name
-            )
+        let path = if tag == "latest" {
+            tag.to_string()
         } else {
-            format!(
-                "https://api.github.com/repos/{}/{}/releases/tags/{tag}",
-                self.config.repo_owner, self.config.repo_name
-            )
+            format!("tags/{tag}")
         };
+        let url = format!(
+            "{}/repos/{}/{}/releases/{path}",
+            self.api_base, self.config.repo_owner, self.config.repo_name
+        );
         let rel: serde_json::Value = self
             .http_client(Duration::from_secs(30))?
             .get(&url)
@@ -218,6 +226,7 @@ impl Updater {
     /// Interroge GitHub: une mise a jour est-elle disponible ?
     pub fn check(&self) -> Result<UpdateInfo> {
         let info = match self.channel() {
+            UpdateChannel::Stable if self.from_image => self.check_image()?,
             UpdateChannel::Stable => self.check_stable()?,
             UpdateChannel::Nightly => self.check_nightly()?,
         };
@@ -283,6 +292,7 @@ impl Updater {
     /// Telecharge et applique la mise a jour (remplace le binaire courant).
     /// Necessite les droits d'ecriture sur le binaire; redemarrage requis ensuite.
     pub fn update(&self) -> Result<UpdateInfo> {
+        self.ensure_self_update()?;
         let info = match self.channel() {
             UpdateChannel::Stable => self.update_stable()?,
             UpdateChannel::Nightly => self.update_nightly()?,

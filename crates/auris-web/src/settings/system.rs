@@ -99,7 +99,8 @@ pub(super) async fn post_update_channel(
     if let Some(sink) = &s.channel_sink {
         sink(ch.as_str().to_string());
     }
-    Json(serde_json::json!({ "ok": true, "channel": ch.as_str() }))
+    // The channel in use: an image stays on stable whatever was chosen (#952).
+    Json(serde_json::json!({ "ok": true, "channel": s.updater.channel().as_str() }))
 }
 
 /// POST /api/system/update/restart — restart the auris service after an

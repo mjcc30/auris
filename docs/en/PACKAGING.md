@@ -171,10 +171,18 @@ The CI `packaging-lint` job runs this script on every push/PR.
 - **Docker image**: `docker.yml` builds and pushes `ghcr.io/mjcc30/auris`:
   - `v*.*.*` tag / published release → semver tags + **`latest`** (stable) ;
   - push to `main` → **`edge`** (latest main) + `sha` tag.
-  To know which commit a container is running:
-  `docker inspect ghcr.io/mjcc30/auris:edge --format '{{index .Config.Labels "org.opencontainers.image.revision"}}'`
-  (the sidebar shows the version, #192; in the image its commit stamp reads
-  `unknown` because `.git` is not in the build context).
+  The sidebar shows the version and the commit of the running container (#192);
+  the same commit, in full, is on the image:
+  `docker inspect ghcr.io/mjcc30/auris:edge --format '{{index .Config.Labels "org.opencontainers.image.revision"}}'`.
+  `.git` is not in the build context, so the commit comes from the `GIT_REV`
+  build argument: `docker build --build-arg GIT_REV=$(git rev-parse HEAD) .`
+  (without it the stamp reads `unknown`).
+  **Updating a container** means pulling the new image and recreating it:
+  `docker compose pull && docker compose up -d`. The image sets
+  `AURIS_CONTAINER_IMAGE=1`, which refuses the in-place install (the new binary
+  would be lost at the next recreation) and checks stable releases only, never
+  the nightly channel; when a newer stable release exists, its notes start with
+  this instruction.
   The `Dockerfile`
   is multi-stage (`node:22-bookworm-slim` builds the web interface from `ui/`,
   `rust:1-bookworm` embeds it → `debian:bookworm-slim`, `libasound2` +
