@@ -2,7 +2,7 @@
 
 use auris_core::{AurisError, Result};
 
-use crate::{Library, TREE_BIOS, TREE_COVERS, TREE_LUFS, dec, enc, se};
+use crate::{Library, TREE_BIOS, TREE_LUFS, dec, enc, se};
 
 impl Library {
     /// Cached biography for an artist key (None = not cached).
@@ -46,27 +46,18 @@ impl Library {
     }
 
     pub fn cover(&self, track_id: &str) -> Option<Vec<u8>> {
-        self.tree(TREE_COVERS)
-            .get(track_id.as_bytes())
-            .ok()?
-            .map(|v| v.to_vec())
+        self.covers.get(track_id)
     }
 
     /// Whether a cover image is actually stored for this track (#372):
-    /// key-existence check on the covers tree, without loading the bytes.
+    /// existence check, without loading the bytes.
     pub fn has_cover_stored(&self, track_id: &str) -> bool {
-        self.tree(TREE_COVERS)
-            .get(track_id.as_bytes())
-            .map(|v| v.is_some())
-            .unwrap_or(false)
+        self.covers.has(track_id)
     }
 
     /// Stores (or replaces) the cover image of a track.
     pub fn put_cover(&self, track_id: &str, bytes: &[u8]) -> Result<()> {
-        self.tree(TREE_COVERS)
-            .insert(track_id.as_bytes(), bytes)
-            .map_err(se)?;
-        Ok(())
+        self.covers.put(track_id, bytes)
     }
 }
 
