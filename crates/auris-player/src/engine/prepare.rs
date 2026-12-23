@@ -6,8 +6,6 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
-use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
 
 use auris_core::PlayStatus;
 use auris_sources::SourcesManager;
@@ -26,34 +24,17 @@ pub(in crate::engine) enum PrepareMsg {
 pub(in crate::engine) struct PrepareHandle {
     msg_rx: mpsc::Receiver<PrepareMsg>,
     cancel: Arc<AtomicBool>,
-    join: Option<JoinHandle<()>>,
 }
 
-/// Max time `PrepareHandle::stop` waits for the task to exit before
-/// detaching it: a preparation blocked in a long yt-dlp extraction must not
-/// freeze the engine thread (same reasoning as `WorkerHandle::stop`, #770).
-const STOP_JOIN_TIMEOUT: Duration = Duration::from_millis(3000);
-
 impl PrepareHandle {
-    fn stop(mut self) {
+    /// Asks the task to give up and returns at once (#860). The engine
+    /// thread never waits for it: a preparation blocked in a yt-dlp
+    /// extraction or a Spotify search is not interruptible, and waiting
+    /// for it froze Next/Stop for up to 3 s. The task is best-effort: it
+    /// sees `cancel` before its next search or extraction (#869) and its
+    /// result goes to a dropped channel.
+    fn stop(self) {
         self.cancel.store(true, Ordering::SeqCst);
-        if let Some(j) = self.join.take() {
-            let deadline = Instant::now() + STOP_JOIN_TIMEOUT;
-            loop {
-                if j.is_finished() {
-                    let _ = j.join();
-                    return;
-                }
-                if Instant::now() >= deadline {
-                    tracing::warn!(
-                        "prepare did not exit within {:?}: detached (blocked extraction?)",
-                        STOP_JOIN_TIMEOUT
-                    );
-                    return;
-                }
-                std::thread::sleep(Duration::from_millis(10));
-            }
-        }
     }
 }
 
@@ -63,7 +44,8 @@ fn spawn_prepare(sources: Arc<SourcesManager>, uri: String) -> PrepareHandle {
     let (msg_tx, msg_rx) = mpsc::channel();
     let cancel = Arc::new(AtomicBool::new(false));
     let cancel2 = cancel.clone();
-    let join = std::thread::spawn(move || {
+    // Detached on purpose (#860): `PrepareHandle::stop` never joins.
+    std::thread::spawn(move || {
         let rt = match tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -72,10 +54,7 @@ fn spawn_prepare(sources: Arc<SourcesManager>, uri: String) -> PrepareHandle {
             Err(_) => return,
         };
         rt.block_on(async {
-            if cancel2.load(Ordering::SeqCst) {
-                return;
-            }
-            match sources.prepare_uri(&uri).await {
+            match sources.prepare_uri(&uri, cancel2).await {
                 Ok(()) => {
                     let _ = msg_tx.send(PrepareMsg::Done(uri));
                 }
@@ -85,11 +64,7 @@ fn spawn_prepare(sources: Arc<SourcesManager>, uri: String) -> PrepareHandle {
             }
         });
     });
-    PrepareHandle {
-        msg_rx,
-        cancel,
-        join: Some(join),
-    }
+    PrepareHandle { msg_rx, cancel }
 }
 
 impl Engine {
@@ -167,10 +142,22 @@ impl Engine {
         }
         self.prepare_done_uri = None;
     }
+
+    /// `clear_prepare` when `opening` starts. If it is the track under
+    /// preparation, the preparation goes on: the open waits for it and
+    /// reuses what it found (#869).
+    pub(super) fn clear_prepare_for(&mut self, opening: &str) {
+        if self.prepare_done_uri.as_deref() == Some(opening) {
+            self.prepare_next = None; // dropped without setting `cancel`
+        }
+        self.clear_prepare();
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::time::{Duration, Instant};
+
     use auris_core::{PlayStatus, Track};
 
     use super::super::WorkerMsg;
@@ -295,6 +282,36 @@ mod tests {
         }
     }
 
+    /// Whether starting `opening` cancels a running preparation of NEXT.
+    fn cancelled_by_opening(opening: &str) -> bool {
+        let mut engine = playing_engine();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let (_msg_tx, msg_rx) = mpsc::channel();
+        engine.prepare_next = Some(PrepareHandle {
+            msg_rx,
+            cancel: cancel.clone(),
+        });
+        engine.prepare_done_uri = Some(NEXT.into());
+        engine.start_track(opening.into(), None);
+        assert!(engine.prepare_next.is_none());
+        assert!(engine.prepare_done_uri.is_none());
+        let cancelled = cancel.load(Ordering::SeqCst);
+        cleanup(engine);
+        cancelled
+    }
+
+    /// The usual Next opens the track under preparation: cancelling it would
+    /// run the same searches a second time.
+    #[test]
+    fn opening_the_track_under_preparation_lets_it_end_869() {
+        assert!(!cancelled_by_opening(NEXT));
+    }
+
+    #[test]
+    fn opening_another_track_cancels_the_preparation_869() {
+        assert!(cancelled_by_opening(CURRENT));
+    }
+
     #[test]
     fn stop_playback_clears_prepare_state_832() {
         let mut engine = playing_engine();
@@ -329,6 +346,43 @@ mod tests {
         // Best-effort: the URI stays marked, no retry loop every tick.
         engine.maybe_prepare_next();
         assert!(engine.prepare_next.is_none());
+        cleanup(engine);
+    }
+
+    /// Handle of a preparation stuck in a blocking extraction (a yt-dlp
+    /// process that does not return) until `release` is set.
+    fn blocked_handle(release: Arc<AtomicBool>) -> PrepareHandle {
+        let (_msg_tx, msg_rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            while !release.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        });
+        PrepareHandle {
+            msg_rx,
+            cancel: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    /// #860: Next/Stop on the engine thread must not wait for a preparation
+    /// stuck in a blocking extraction: `clear_prepare` used to wait up to
+    /// 3 s for the task to exit, freezing the command loop.
+    #[test]
+    fn clear_prepare_does_not_wait_for_a_blocked_preparation_860() {
+        let release = Arc::new(AtomicBool::new(false));
+        let mut engine = playing_engine();
+        engine.prepare_next = Some(blocked_handle(release.clone()));
+        engine.prepare_done_uri = Some(NEXT.into());
+        let t0 = Instant::now();
+        engine.clear_prepare();
+        let waited = t0.elapsed();
+        release.store(true, Ordering::SeqCst);
+        assert!(engine.prepare_next.is_none());
+        assert!(engine.prepare_done_uri.is_none());
+        assert!(
+            waited < Duration::from_millis(50),
+            "clear_prepare blocked the engine thread for {waited:?}"
+        );
         cleanup(engine);
     }
 

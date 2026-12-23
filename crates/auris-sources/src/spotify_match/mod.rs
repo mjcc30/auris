@@ -16,6 +16,7 @@ use std::sync::{Arc, Weak};
 
 use auris_core::{AurisError, MatchCandidate, MatchOverrides, MutexExt, Result, RwLockExt, Track};
 
+use crate::manager::prepare::{cancel_flag, check_wanted};
 use crate::spotify_link::{LinkKind, SpotifyEntity, SpotifyTrack, fetch, parse_link};
 use crate::{SeekRead, SourcesManager, UriRef, resolve_uri};
 use rules::{accepts, search_query};
@@ -132,6 +133,7 @@ pub(crate) async fn found_copy(
     if let Some(hit) = manager.spotify_cache.lock_or_recover().get(key) {
         return Ok(hit.clone());
     }
+    check_wanted(&cancel_flag())?;
     let want = want.await?;
     tracing::info!("matching: recherche de « {} » ({key})", want.title);
     let found = search::find(manager, &want)

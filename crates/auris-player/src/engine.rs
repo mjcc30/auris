@@ -238,7 +238,7 @@ impl Engine {
         self.preload_dropped_uri = None;
         self.opened = false;
         self.pending_skip = None;
-        self.clear_prepare();
+        self.clear_prepare_for(&uri);
         {
             let mut st = lock::write(&self.state);
             st.is_live = false;

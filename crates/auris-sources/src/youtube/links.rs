@@ -116,14 +116,47 @@ impl LinkCache {
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, mpsc};
     use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
     use auris_core::AurisError;
 
     use super::*;
+    use crate::SourceBackend;
+    use crate::manager::prepare::CANCELLED;
+    use crate::youtube::YoutubeSource;
 
     fn at(secs: u64) -> SystemTime {
         UNIX_EPOCH + Duration::from_secs(secs)
+    }
+
+    #[tokio::test]
+    async fn cancelled_behind_another_extraction_never_extracts_869() {
+        let source = r#"{"id":"y","name":"YouTube","enabled":true,"kind":"youtube"}"#;
+        let youtube = YoutubeSource::new(serde_json::from_str(source).unwrap()).unwrap();
+        let links = youtube.links.clone();
+        let (started_tx, started_rx) = mpsc::channel();
+        let (end_tx, end_rx) = mpsc::channel::<()>();
+        let running = std::thread::spawn(move || {
+            links.get_or_resolve("running", SystemTime::now(), || {
+                started_tx.send(()).unwrap();
+                end_rx.recv().unwrap();
+                Ok(LINK.to_string())
+            })
+        });
+        started_rx.recv().unwrap();
+
+        let flag = Arc::new(AtomicBool::new(false));
+        // a mix is refused where the extraction would start: no yt-dlp runs
+        let queued = CANCELLED.scope(flag.clone(), youtube.prepare("video/RDmix"));
+        let (result, ()) = tokio::join!(queued, async {
+            flag.store(true, Ordering::SeqCst);
+            end_tx.send(()).unwrap();
+        });
+        let error = result.unwrap_err().to_string();
+        assert!(error.contains("annulée"), "{error}");
+        running.join().unwrap().unwrap();
     }
 
     const LINK: &str =
