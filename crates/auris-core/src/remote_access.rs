@@ -15,6 +15,9 @@ pub use http_redirect::{
 /// HTTPS ports `tailscale serve` accepts, in order of preference.
 pub const SERVE_HTTPS_PORTS: [u16; 3] = [443, 8443, 10000];
 
+/// Shown instead of the `serve` command, and returned by the action (#963).
+pub const NO_FREE_HTTPS_PORT: &str = "ports 443, 8443 and 10000 are all used by other programs of this machine: free one of them, then try again";
+
 /// Where the user stands on the way to an HTTPS address for Auris.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -58,8 +61,10 @@ pub struct RemoteAccess {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
     pub commands: Vec<RemoteCommand>,
-    /// HTTPS port of the `tailscale serve` command (443, else 8443, 10000).
-    pub https_port: u16,
+    /// HTTPS port of the `tailscale serve` command (443, else 8443, 10000);
+    /// absent when all three are taken.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub https_port: Option<u16>,
     pub auris_port: u16,
     pub security: RemoteSecurity,
 }
@@ -73,49 +78,53 @@ const DOWNLOAD_URL: &str = "https://tailscale.com/download";
 ///   (daemon not running).
 /// * `serve`: output of `tailscale serve status --json`; `None` or empty when
 ///   nothing is published or the command failed.
+/// * `https_port`: port to publish on, `None` when all are taken. Unused once
+///   Auris is published: its own port is shown.
 pub fn analyze(
     status: Option<&str>,
     serve: Option<&str>,
     auris_port: u16,
     security: RemoteSecurity,
+    https_port: Option<u16>,
 ) -> RemoteAccess {
+    let missing = |state| build(state, None, https_port, auris_port, security);
     let Some(status) = status else {
-        return build(RemoteState::NotInstalled, None, 443, auris_port, security);
+        return missing(RemoteState::NotInstalled);
     };
     let status: Value = serde_json::from_str(status).unwrap_or(Value::Null);
     if status.get("BackendState").and_then(Value::as_str) != Some("Running") {
-        return build(RemoteState::Stopped, None, 443, auris_port, security);
+        return missing(RemoteState::Stopped);
     }
-    let free_port = free_https_port(serve);
     let serve = parse_serve(serve);
-    if let Some((host, port)) = auris_publication(&serve, auris_port) {
+    if let Some(Publication { host, port, .. }) = publications(&serve, auris_port).next() {
         let url = if port == 443 {
             format!("https://{host}")
         } else {
             format!("https://{host}:{port}")
         };
-        return build(RemoteState::Ready, Some(url), port, auris_port, security);
+        let (state, port) = (RemoteState::Ready, Some(port));
+        return build(state, Some(url), port, auris_port, security);
     }
-    build(
-        RemoteState::NotPublished,
-        None,
-        free_port,
-        auris_port,
-        security,
-    )
+    missing(RemoteState::NotPublished)
 }
 
-/// First HTTPS port of `SERVE_HTTPS_PORTS` not already published, from the
-/// raw `tailscale serve status --json` output (absent or unparseable output
-/// means nothing is published yet, so 443). Used by `analyze` and by the
-/// `serve` action of #874.
-pub fn free_https_port(serve: Option<&str>) -> u16 {
+/// Ports of `SERVE_HTTPS_PORTS` without a `tailscale serve` entry, best first,
+/// from the raw `tailscale serve status --json` output (absent or unparseable
+/// output means nothing is published yet). A program of the machine may still
+/// listen on them: the caller checks (#963).
+pub fn free_https_ports(serve: Option<&str>) -> Vec<u16> {
     let used = used_ports(&parse_serve(serve));
-    SERVE_HTTPS_PORTS
-        .iter()
-        .copied()
-        .find(|p| !used.contains(p))
-        .unwrap_or(SERVE_HTTPS_PORTS[2])
+    let mut ports = SERVE_HTTPS_PORTS.to_vec();
+    ports.retain(|p| !used.contains(p));
+    ports
+}
+
+/// Port whose `/` already leads to Auris: publishing again keeps it (#963).
+pub fn published_https_port(serve: Option<&str>, auris_port: u16) -> Option<u16> {
+    let serve = parse_serve(serve);
+    publications(&serve, auris_port)
+        .find(|p| p.at_root)
+        .map(|p| p.port)
 }
 
 /// Absent or unparseable output reads as an empty configuration.
@@ -128,7 +137,7 @@ fn parse_serve(serve: Option<&str>) -> Value {
 fn build(
     state: RemoteState,
     url: Option<String>,
-    https_port: u16,
+    https_port: Option<u16>,
     auris_port: u16,
     security: RemoteSecurity,
 ) -> RemoteAccess {
@@ -139,17 +148,17 @@ fn build(
     };
     let installed = state != RemoteState::NotInstalled;
     let running = matches!(state, RemoteState::NotPublished | RemoteState::Ready);
+    let serve = https_port.map_or_else(
+        || format!("# {NO_FREE_HTTPS_PORT}"),
+        |p| format!("tailscale serve --bg --https={p} http://127.0.0.1:{auris_port}"),
+    );
     RemoteAccess {
         state,
         url,
         commands: vec![
             step("install", DOWNLOAD_URL.into(), installed),
             step("up", "tailscale up".into(), running),
-            step(
-                "serve",
-                format!("tailscale serve --bg --https={https_port} http://127.0.0.1:{auris_port}"),
-                state == RemoteState::Ready,
-            ),
+            step("serve", serve, state == RemoteState::Ready),
         ],
         https_port,
         auris_port,
@@ -157,23 +166,34 @@ fn build(
     }
 }
 
-/// Host and HTTPS port of the first `Web` entry whose handler proxies to Auris.
-fn auris_publication(serve: &Value, auris_port: u16) -> Option<(String, u16)> {
-    let web = serve.get("Web")?.as_object()?;
-    web.iter().find_map(|(key, entry)| {
+/// A `Web` entry with a handler that proxies to Auris over HTTPS.
+struct Publication<'a> {
+    host: &'a str,
+    port: u16,
+    /// The handler is the one of `/`.
+    at_root: bool,
+}
+
+fn publications(serve: &Value, auris_port: u16) -> impl Iterator<Item = Publication<'_>> {
+    let web = serve.get("Web").and_then(Value::as_object);
+    web.into_iter().flatten().filter_map(move |(key, entry)| {
         let (host, port) = split_host_port(key)?;
-        let to_auris = entry
-            .get("Handlers")?
-            .as_object()?
-            .values()
-            .filter_map(|h| h.get("Proxy")?.as_str())
-            .any(|p| proxies_to_loopback(p, auris_port));
+        let handlers = entry.get("Handlers")?.as_object()?;
+        let to_auris = |h: &Value| {
+            h.get("Proxy")
+                .and_then(Value::as_str)
+                .is_some_and(|p| proxies_to_loopback(p, auris_port))
+        };
         // A listener declared without HTTPS in `TCP` serves plain HTTP: not ready.
         let tls = serve
             .get("TCP")
             .and_then(|t| t.get(port.to_string()))
             .is_none_or(|t| t.get("HTTPS").and_then(Value::as_bool) == Some(true));
-        (to_auris && tls).then(|| (host.to_string(), port))
+        (tls && handlers.values().any(to_auris)).then(|| Publication {
+            host,
+            port,
+            at_root: handlers.get("/").is_some_and(to_auris),
+        })
     })
 }
 
