@@ -58,7 +58,8 @@ Either let the panel do it (see below), or run the steps yourself:
     ```
 
     If port 443 already serves something else on this machine, use `8443`
-    (then `10000`): the address then ends with `:8443`.
+    (then `10000`): the address then ends with `:8443`. The command shown in
+    the settings already has the right port.
 
 Open **Settings → Remote access**. Auris shows a status badge, the managed
 binary block (version and path, with an **Install Tailscale** button that asks
@@ -78,7 +79,25 @@ on this machine. **Refresh** reads the state again after an action.
   mode yourself — Auris does not manage the daemon).
 - **Publish over HTTPS** runs `tailscale serve --bg --https=<port>
   http://127.0.0.1:<auris_port>` on the first free HTTPS port (443, else 8443,
-  else 10000), then adds the redirect from port 80 (next section).
+  else 10000), then adds the redirect from port 80
+  ([below](#the-name-typed-without-https)).
+
+#### Which port Auris takes
+
+A port is free when no `tailscale serve` entry uses it **and** no program of
+the machine answers on it at `127.0.0.1` (#963): the web interface of a NAS or
+a reverse proxy on 443 keeps its port on the Tailscale name, and Auris takes
+8443.
+
+- Once published, Auris keeps its port, even if another program starts on it
+  later. To move it, [switch remote access off](#switch-remote-access-off),
+  then publish again.
+- When the three ports are taken nothing is published, and the settings say so
+  instead of showing a command.
+- A program that listens only on another address of the machine, not on
+  `127.0.0.1`, is not seen. Check the port yourself in that case.
+
+#### States
 
 | Badge (state) | Meaning | What to do |
 |---|---|---|

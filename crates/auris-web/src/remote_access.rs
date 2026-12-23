@@ -23,13 +23,14 @@ use tokio::io::AsyncReadExt;
 use tokio::process::Command;
 
 use auris_core::remote_access::{
-    RemoteAccess, RemoteSecurity, TailscaleCommandResult, TailscaleStatus, analyze,
-    auris_serve_flags, free_https_port, login_url_from_output,
+    NO_FREE_HTTPS_PORT, RemoteAccess, RemoteSecurity, TailscaleCommandResult, TailscaleStatus,
+    analyze, auris_serve_flags, free_https_ports, login_url_from_output, published_https_port,
 };
 
 use crate::{AppState, auth};
 
 mod redirect;
+use redirect::answers_locally;
 pub(crate) use redirect::{https_redirect, spawn_redirect_sync};
 
 /// A slow or hung `tailscale` must not hang the settings page.
@@ -179,7 +180,15 @@ async fn read_state(s: &AppState) -> (RemoteAccess, Option<String>) {
         token_configured: auth::configured_token(s).is_some(),
         behind_tls_proxy: s.settings.read().unwrap().system.behind_tls_proxy,
     };
-    let access = analyze(status.as_deref(), serve.as_deref(), auris_port(s), security);
+    let port = auris_port(s);
+    let https_port = choose_https_port(serve.as_deref(), port, answers_locally).await;
+    let access = analyze(
+        status.as_deref(),
+        serve.as_deref(),
+        port,
+        security,
+        https_port,
+    );
     // No answer is not "nothing published": keep the last address then.
     if serve.is_some() {
         s.tailscale.set_published_url(access.url.clone());
@@ -314,6 +323,45 @@ where
     }
 }
 
+/// HTTPS port to publish Auris on: the one it already has, else the first one
+/// free of a `tailscale serve` entry and of a program of this machine, which
+/// the entry would hide over the tailnet (#963). A published Auris is not
+/// checked: Tailscale's own listener may be what answers.
+async fn choose_https_port<F, Fut>(serve: Option<&str>, auris_port: u16, answers: F) -> Option<u16>
+where
+    F: Fn(u16) -> Fut,
+    Fut: Future<Output = bool>,
+{
+    if let Some(port) = published_https_port(serve, auris_port) {
+        return Some(port);
+    }
+    for port in free_https_ports(serve) {
+        if !answers(port).await {
+            return Some(port);
+        }
+    }
+    None
+}
+
+/// Runs the `serve` action on the chosen port, nothing when there is none.
+async fn publish<F, Fut>(
+    run: F,
+    cands: &[String],
+    sock: &[String],
+    https_port: Option<u16>,
+    auris_port: u16,
+) -> TailscaleCommandResult
+where
+    F: Fn(String, Vec<String>, Duration) -> Fut,
+    Fut: Future<Output = Option<ActionRun>>,
+{
+    let Some(https_port) = https_port else {
+        return failure(NO_FREE_HTTPS_PORT.into());
+    };
+    let args = with_socket(serve_args(https_port, auris_port), sock);
+    action_with(run, cands, args, SERVE_TIMEOUT).await
+}
+
 /// Arguments of the `serve` action for the given HTTPS and Auris ports.
 fn serve_args(https_port: u16, auris_port: u16) -> Vec<String> {
     vec![
@@ -334,11 +382,16 @@ async fn ensure_daemon(s: &AppState) -> auris_core::Result<()> {
 
 /// Explicit error shaped for the UI when the daemon cannot start (#886).
 fn daemon_error(e: &auris_core::AurisError) -> TailscaleCommandResult {
+    failure(e.to_string())
+}
+
+/// Nothing was run, `error` says why.
+fn failure(error: String) -> TailscaleCommandResult {
     TailscaleCommandResult {
         ok: false,
         output: String::new(),
         login_url: None,
-        error: Some(e.to_string()),
+        error: Some(error),
     }
 }
 
@@ -362,22 +415,18 @@ async fn post_tailscale_up(State(s): State<AppState>) -> Json<TailscaleCommandRe
     )
 }
 
-/// Publishes Auris in HTTPS through Tailscale Serve (#874), on the first
-/// free HTTPS port (same choice as the read-only status).
+/// Publishes Auris in HTTPS through Tailscale Serve (#874), on the port of
+/// `choose_https_port` (same choice as the read-only status).
 async fn post_tailscale_serve(State(s): State<AppState>) -> Json<TailscaleCommandResult> {
     let cands = candidates(&s.data_dir);
     if let Err(e) = ensure_daemon(&s).await {
         return Json(daemon_error(&e));
     }
     let sock = s.tailscale.socket_args();
-    let https_port = free_https_port(read_serve(&cands, &sock).await.as_deref());
-    let result = action_with(
-        run_action,
-        &cands,
-        with_socket(serve_args(https_port, auris_port(&s)), &sock),
-        SERVE_TIMEOUT,
-    )
-    .await;
+    let port = auris_port(&s);
+    let serve = read_serve(&cands, &sock).await;
+    let https_port = choose_https_port(serve.as_deref(), port, answers_locally).await;
+    let result = publish(run_action, &cands, &sock, https_port, port).await;
     if result.ok {
         redirect::sync(&s).await;
     }

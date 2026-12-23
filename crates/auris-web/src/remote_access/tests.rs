@@ -234,3 +234,71 @@ async fn probe_passes_the_managed_socket_to_every_call_886() {
         ]
     );
 }
+
+/// Port chosen when the programs of the machine listen on `local`.
+async fn chosen(serve: Option<&str>, local: &[u16]) -> Option<u16> {
+    choose_https_port(serve, 3000, |p| std::future::ready(local.contains(&p))).await
+}
+
+#[tokio::test]
+async fn a_local_program_keeps_its_port_963() {
+    assert_eq!(chosen(None, &[]).await, Some(443));
+    assert_eq!(chosen(None, &[443]).await, Some(8443));
+    assert_eq!(chosen(None, &[443, 8443]).await, Some(10000));
+    assert_eq!(chosen(None, &[8443, 10000]).await, Some(443));
+    assert_eq!(chosen(None, &[443, 8443, 10000]).await, None);
+    // a serve entry of the owner on 443, a program on 8443
+    let owner = r#"{"TCP":{"443":{"HTTPS":true}}}"#;
+    assert_eq!(chosen(Some(owner), &[8443]).await, Some(10000));
+    assert_eq!(chosen(Some(owner), &[8443, 10000]).await, None);
+}
+
+#[tokio::test]
+async fn a_published_auris_is_not_moved_963() {
+    for port in [443, 8443] {
+        let serve = format!(
+            r#"{{"TCP":{{"{port}":{{"HTTPS":true}}}},"Web":{{"box.example-tailnet.ts.net:{port}":{{"Handlers":{{"/":{{"Proxy":"http://127.0.0.1:3000"}}}}}}}}}}"#
+        );
+        // its own entry may be what answers: the ports are not even tried
+        let got = choose_https_port(Some(&serve), 3000, |p| async move {
+            panic!("port {p} was tried")
+        })
+        .await;
+        assert_eq!(got, Some(port));
+    }
+}
+
+/// Commands `publish` runs for the chosen port, with its result.
+async fn published(https_port: Option<u16>) -> (Vec<String>, TailscaleCommandResult) {
+    let seen = std::sync::Mutex::new(Vec::new());
+    let r = publish(
+        |_, args, _| {
+            seen.lock().unwrap().push(args.join(" "));
+            std::future::ready(Some(ActionRun {
+                output: String::new(),
+                success: true,
+            }))
+        },
+        &cands(&["ts"]),
+        &["--socket=/d/s".into()],
+        https_port,
+        3000,
+    )
+    .await;
+    (seen.into_inner().unwrap(), r)
+}
+
+#[tokio::test]
+async fn nothing_is_published_without_a_free_port_963() {
+    let (commands, r) = published(None).await;
+    assert!(commands.is_empty(), "{commands:?}");
+    assert!(!r.ok);
+    assert_eq!(r.error.as_deref(), Some(NO_FREE_HTTPS_PORT));
+
+    let (commands, r) = published(Some(8443)).await;
+    assert_eq!(
+        commands,
+        ["--socket=/d/s serve --bg --https=8443 http://127.0.0.1:3000"]
+    );
+    assert!(r.ok && r.error.is_none());
+}
