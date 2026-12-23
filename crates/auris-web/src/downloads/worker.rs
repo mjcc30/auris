@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use super::paths::safe_join;
-use super::{DownloadJob, DownloadsHub, JobStatus, local_downloads_root};
+use super::paths::{music_folder, safe_join};
+use super::{DOWNLOADS_SUBDIR, DownloadJob, DownloadsHub, JobStatus, create_below, require_folder};
 use crate::AppState;
 
 /// Copy block size.
@@ -36,7 +36,7 @@ pub fn spawn_worker(state: AppState, hub: Arc<DownloadsHub>) {
                 j.status = JobStatus::Active;
                 j.error = None;
             });
-            let Some(root) = local_downloads_root(&state) else {
+            let Some(folder) = music_folder(&state) else {
                 hub.update(&job.id, |j| {
                     j.status = JobStatus::Error;
                     j.error = Some(
@@ -46,16 +46,16 @@ pub fn spawn_worker(state: AppState, hub: Arc<DownloadsHub>) {
                 });
                 continue;
             };
-            run_job(&state, &hub, &job, &root).await;
+            run_job(&state, &hub, &job, &folder).await;
         }
     });
 }
 
-async fn run_job(state: &AppState, hub: &Arc<DownloadsHub>, job: &DownloadJob, root: &Path) {
+async fn run_job(state: &AppState, hub: &Arc<DownloadsHub>, job: &DownloadJob, folder: &Path) {
     let id = job.id.clone();
     let uri = job.uri.clone();
     let file_name = job.file_name.clone();
-    let root = root.to_path_buf();
+    let dest = folder.to_path_buf();
     let mut reader = match state.sources.open_uri(&uri).await {
         Ok(r) => r,
         Err(e) => {
@@ -74,7 +74,7 @@ async fn run_job(state: &AppState, hub: &Arc<DownloadsHub>, job: &DownloadJob, r
             &mut reader,
             &hub2,
             &id_c,
-            &root,
+            &dest,
             &file_name,
             total,
             MAX_BYTES,
@@ -91,6 +91,8 @@ async fn run_job(state: &AppState, hub: &Arc<DownloadsHub>, job: &DownloadJob, r
         }
         Ok(Err(e)) => {
             if e != "annulé" && e != "pause" {
+                // if the disk went away during the copy, say so
+                let e = require_folder(folder).err().unwrap_or(e);
                 tracing::warn!("téléchargement {id} en erreur: {e}");
                 hub.update(&id, |j| {
                     j.status = JobStatus::Error;
@@ -107,17 +109,18 @@ async fn run_job(state: &AppState, hub: &Arc<DownloadsHub>, job: &DownloadJob, r
     }
 }
 
-/// Blocking copy of one job into `root`, through a `.part` file.
+/// Blocking copy of one job into the downloads folder of `folder`, through a
+/// `.part` file.
 fn copy_job(
     reader: &mut dyn Read,
     hub: &DownloadsHub,
     id: &str,
-    root: &Path,
+    folder: &Path,
     file_name: &str,
     total: Option<u64>,
     max_bytes: u64,
 ) -> Result<PathBuf, String> {
-    std::fs::create_dir_all(root).map_err(|e| format!("mkdir: {e}"))?;
+    let root = &create_below(folder, DOWNLOADS_SUBDIR)?;
     let part = safe_join(root, &format!(".{id}.part")).ok_or("id de job invalide")?;
     {
         let mut s = hub.state.lock().unwrap();
@@ -125,18 +128,10 @@ fn copy_job(
             j.total_bytes = total;
         }
     }
-    let mut out = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&part)
-        .map_err(|e| format!("open part: {e}"))?;
-    let mut done = out.metadata().map(|m| m.len()).unwrap_or(0);
-    {
-        let mut s = hub.state.lock().unwrap();
-        if let Some(j) = s.jobs.iter_mut().find(|j| j.id == id) {
-            j.done_bytes = done;
-        }
-    }
+    // the reader starts at the first byte: a partial file left by a pause, a
+    // restart or an error is written again, not appended to
+    let mut out = std::fs::File::create(&part).map_err(|e| format!("open part: {e}"))?;
+    let mut done = 0u64;
     let mut buf = vec![0u8; CHUNK];
     let mut last_save = Instant::now();
     loop {
@@ -230,11 +225,13 @@ mod tests {
     fn copy(len: u64) -> (Result<PathBuf, String>, usize) {
         let dir = std::env::temp_dir().join(format!("auris-dl-cap-{}", uuid::Uuid::new_v4()));
         let root = dir.join("root");
-        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::create_dir_all(&root).unwrap();
         let hub = DownloadsHub::new(&dir);
         let mut stream = std::io::repeat(0).take(len);
         let res = copy_job(&mut stream, &hub, "id", &root, "a.mp3", None, 1 << 20);
-        let files = std::fs::read_dir(&root).unwrap().count();
+        let files = std::fs::read_dir(root.join(DOWNLOADS_SUBDIR))
+            .unwrap()
+            .count();
         let _ = std::fs::remove_dir_all(&dir);
         (res, files)
     }
@@ -262,7 +259,21 @@ mod tests {
             1 << 20,
         );
         assert!(res.unwrap_err().contains("2 Go"));
-        assert!(!dir.join(".id.part").exists());
+        assert!(!dir.join(DOWNLOADS_SUBDIR).join(".id.part").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // The reader starts at the first byte again: keeping the partial file
+    // would write its bytes twice.
+    #[test]
+    fn a_partial_file_is_written_again_from_the_start() {
+        let dir = std::env::temp_dir().join(format!("auris-dl-part-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(dir.join(DOWNLOADS_SUBDIR)).unwrap();
+        std::fs::write(dir.join(DOWNLOADS_SUBDIR).join(".id.part"), [1; 5]).unwrap();
+        let hub = DownloadsHub::new(&dir);
+        let mut stream = std::io::repeat(0).take(16);
+        let path = copy_job(&mut stream, &hub, "id", &dir, "a.mp3", None, 1 << 20).unwrap();
+        assert_eq!(std::fs::read(path).unwrap(), [0; 16]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
