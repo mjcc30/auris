@@ -23,6 +23,10 @@ SCRIPT = (ROOT / "install.sh").read_text(encoding="utf-8")
 WORKFLOWS = ("nightly.yml", "release.yml")
 TARGET = "${{ matrix.target }}"
 BASH = shutil.which("bash")
+# The bash.exe of System32 or WindowsApps starts WSL: it runs in another
+# system, which does not see the fake tools. Count it as no bash at all.
+if BASH and Path(BASH).parent.name.lower() in ("system32", "windowsapps"):
+    BASH = None
 RELEASES = "https://github.com/mjcc30/auris/releases"
 
 
