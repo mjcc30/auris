@@ -212,15 +212,21 @@ jobs:
             minisign -V -P "$pub" -m "$f" > /dev/null
           done
           ls artifacts/*.minisig
+      # #971: the updater offers no nightly older than the running build.
+      - name: date of the commit
+        id: commit
+        run: |
+          date="$(git show -s --format=%ct HEAD)"
+          echo "date=$date" >> "$GITHUB_OUTPUT"
       - uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3
         with:
           tag_name: nightly
           name: Auris nightly ${{ github.sha }}
           prerelease: true
           fail_on_unmatched_files: false
-          # le body sert à l'updater (#201) : « commit: <sha> » pour le label nightly-<sha8>
+          # The updater reads the first line (#201, #971): « commit: <sha> <unix date> ».
           body: |
-            commit: ${{ github.sha }}
+            commit: ${{ github.sha }} ${{ steps.commit.outputs.date }}
 
             Build nightly automatique de `main` (binaires seuls, sans paquets .deb/.rpm/.flatpak).
             Canal « nightly » d'Auris avant la v1.0.0 — activer avec `update_channel = "nightly"` dans config.toml.

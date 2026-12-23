@@ -133,6 +133,9 @@ jobs:
           rev="$(git rev-parse HEAD)"
           echo "GIT_REV=$rev" >> "$GITHUB_ENV"
       - name: build release
+        env:
+          # #971: a stable build follows the stable channel unless config.toml names one.
+          AURIS_DEFAULT_CHANNEL: stable
         run: cargo build --release --target ${{ matrix.target }} -p auris
       - name: package
         shell: bash

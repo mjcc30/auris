@@ -98,6 +98,7 @@ pub fn run_update(auto: bool) -> Result<()> {
         channel: auris_updater::UpdateChannel::parse(&config.update_channel),
         build_unix: env!("AURIS_BUILD_UNIX").parse().unwrap_or(0),
         current_git: env!("AURIS_GIT_DESCRIBE").into(),
+        commit_unix: env!("AURIS_COMMIT_UNIX").parse().ok(),
     });
     let info = updater.check().context("vérification des mises à jour")?;
     println!(
