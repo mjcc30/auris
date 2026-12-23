@@ -7,6 +7,7 @@ import { Icon } from "../Icon";
 import { t } from "../i18n";
 import { playFromIndex } from "../queue";
 import { isSpotifyTrackUri } from "../spotifyLink";
+import { titleCellClass } from "../text";
 import type { View } from "./types";
 
 export function Queue({ state, act, say, playAll, autoMix, onToggleAutoMix, flowActive = false, onStopFlow, onNavigate }: { state: PlayerState | null; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void; playAll: (t: Track[]) => void; autoMix: boolean; onToggleAutoMix: () => void; /** Flow actif (#120) : bouton à bascule, comme l'accueil (#788). */ flowActive?: boolean; onStopFlow: () => void; /** Navigation inter-vues (état vide #438). */ onNavigate?: (v: View) => void }) {
@@ -39,8 +40,8 @@ export function Queue({ state, act, say, playAll, autoMix, onToggleAutoMix, flow
       </div>
       {queue.length === 0 && <EmptyState icon="queue" title={t("La file d'attente est vide.")} desc={t("Ajoutez des morceaux depuis la bibliothèque, Parcourir ou une recherche.")} actions={onNavigate && <button className="btn" onClick={() => onNavigate("browse")}><Icon name="folder" size={16} /> {t("Parcourir")}</button>} />}
       {queue.length > 0 && (
-        <table className="tracks">
-          <thead><tr><th className="grip-col"></th><th>#</th><th>Titre</th><th className="hide-sm">Artiste</th><th className="hide-sm">Album</th><th>Durée</th><th></th></tr></thead>
+        <div className="tracks-box"><table className="tracks">
+          <thead><tr><th className="grip-col"></th><th>#</th><th>Titre</th><th className="hide-sm">Artiste</th><th className="hide-sm col-album">Album</th><th>Durée</th><th></th></tr></thead>
           <tbody>
             {queue.map((row, i) => (
               <tr key={`${row.id}-${i}`} className={`${idx === i ? "playing" : ""}${dragIdx === i ? " dragging" : ""}`} onClick={() => playAll(playFromIndex(queue, i))}
@@ -53,7 +54,9 @@ export function Queue({ state, act, say, playAll, autoMix, onToggleAutoMix, flow
                   onKeyDown={(e) => { if (e.key === "ArrowUp" && i > 0) { e.preventDefault(); act(() => api.moveQueueItem(i, i - 1)); } else if (e.key === "ArrowDown" && i < queue.length - 1) { e.preventDefault(); act(() => api.moveQueueItem(i, i + 1)); } }}
                 ><Icon name="grip" size={16} /></span></td>
                 <td className="num">{idx === i ? <Icon name="play" size={12} filled /> : i + 1}</td>
-                <td>{row.title}{row.ai_flag === true && <span className="badge ai" style={{ marginLeft: 6 }} title={t("Piste générée par IA (détection heuristique sur le titre)")}>IA</span>}{idx === i && state?.is_live && <span className="pill live" style={{ marginLeft: 8 }}>{t("EN DIRECT")}</span>}</td><td className="hide-sm">{row.artist}</td><td className="hide-sm">{row.album}</td>
+                <td className={titleCellClass(row.title)}><span className="cell-line"><span className="cell-name" title={idx === i && state?.is_live ? undefined : row.title}>{row.title}</span>{row.ai_flag === true && <span className="badge ai" style={{ marginLeft: 6 }} title={t("Piste générée par IA (détection heuristique sur le titre)")}>IA</span>}{idx === i && state?.is_live && <span className="pill live" style={{ marginLeft: 8 }}>{t("EN DIRECT")}</span>}</span></td>
+                <td className="hide-sm cell-text" title={row.artist || undefined}>{row.artist}</td>
+                <td className="hide-sm cell-text col-album" title={row.album || undefined}>{row.album}</td>
                 <td className="num-time">{row.duration_secs != null ? fmtTime(row.duration_secs) : "—"}</td>
                 <td className="q-actions">
                   {isSpotifyTrackUri(row.uri) && (
@@ -69,7 +72,7 @@ export function Queue({ state, act, say, playAll, autoMix, onToggleAutoMix, flow
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       )}
       {matchMenu && (
         <SpotifyMatchMenu track={matchMenu.track} x={matchMenu.x} y={matchMenu.y} onClose={() => setMatchMenu(null)} act={act} />
