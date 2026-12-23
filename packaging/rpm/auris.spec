@@ -7,7 +7,7 @@
 #   python3 packaging/rpm/update-spec.py vX.Y.Z
 #   rpmbuild -bb ~/rpmbuild/SPECS/auris.spec
 Name:           auris
-Version:        0.8.0
+Version:        0.9.1
 Release:        1%{?dist}
 Summary:        Lecteur audiophile style Volumio
 License:        AGPL-3.0-only

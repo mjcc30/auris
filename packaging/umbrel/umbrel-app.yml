@@ -6,7 +6,7 @@ manifestVersion: 1
 id: auris
 category: music
 name: Auris
-version: "0.8.0"
+version: "0.9.1"
 tagline: "Your music, your server, bit-perfect."
 description: >-
   Lecteur de musique auto-hébergé : bibliothèque locale indexée, sources NAS

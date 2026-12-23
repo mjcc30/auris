@@ -7,7 +7,7 @@
 #   puis ouvrir http://localhost:3000
 services:
   auris:
-    image: ghcr.io/mjcc30/auris:0.8.0
+    image: ghcr.io/mjcc30/auris:0.9.1
     restart: unless-stopped
     init: true
     ports:
