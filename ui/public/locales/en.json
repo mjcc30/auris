@@ -617,6 +617,7 @@
   "Impossible de charger l'état multiroom : {e}": "Unable to load multiroom state: {e}",
   "Impossible de charger les plugins : {e}": "Unable to load plugins: {e}",
   "Impossible de charger l'album : {e}": "Unable to load album: {e}",
+  "Impossible de charger les titres : {e}": "Unable to load tracks: {e}",
   "Recharger les infos système et vérifier les mises à jour": "Reload system info and check for updates",
   "Mise à jour Auris": "Auris update",
   "Vérifier les mises à jour": "Check for updates",
