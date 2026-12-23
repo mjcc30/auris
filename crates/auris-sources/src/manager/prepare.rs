@@ -1,7 +1,7 @@
 //! Preparation of the next track (#832): what `open_uri` would resolve
 //! (Spotify copy, YouTube link) is resolved while the current track plays.
 
-use auris_core::{AurisError, Result, SourceKind};
+use auris_core::{Result, SourceKind};
 
 use super::SourcesManager;
 use crate::{UriRef, resolve_uri};
@@ -20,10 +20,7 @@ impl SourcesManager {
         };
         match resolve_uri(&target)? {
             UriRef::Src { source_id, path } => {
-                let backend = self
-                    .backend(&source_id)
-                    .ok_or(AurisError::SourceNotFound(source_id))?;
-                backend.prepare(&path).await
+                self.require_backend(&source_id)?.prepare(&path).await
             }
             UriRef::Http(_) => Ok(()),
         }

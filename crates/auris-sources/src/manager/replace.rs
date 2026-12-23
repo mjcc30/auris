@@ -23,12 +23,13 @@ impl SourcesManager {
                 .map(|s| s.id)
                 .filter(|id| !new.iter().any(|s| s.id == *id)),
         );
+        // the list first, for `require_backend`
+        *self.sources.write_or_recover() = new;
         {
             let mut backends = self.backends.write_or_recover();
             backends.retain(|id, _| !touched.contains(id));
             backends.extend(built);
         }
-        *self.sources.write_or_recover() = new;
         for id in &touched {
             self.forget_listings(id);
         }
