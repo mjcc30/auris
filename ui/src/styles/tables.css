@@ -11,6 +11,12 @@
 .tracks tbody tr:hover { background: var(--row-hover); }
 .tracks tr.playing td { color: var(--accent-ink); background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .tracks tr.playing td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+/* #903: the same colour, ground and left bar in the block lists, hovered too
+   (the ":hover" selectors beat each list's and each pack's hover). */
+.browse-row.playing, .browse-row.playing:hover,
+.card.playing, .card.playing:hover,
+.stat-row.playing, .stat-row.playing:hover { color: var(--accent-ink); background: color-mix(in srgb, var(--accent) 14%, transparent); box-shadow: inset 3px 0 0 var(--accent); }
+.browse-row.playing .meta, .card.playing .s, .stat-row.playing .dim { color: var(--accent-ink); }
 .tracks tr.dragging { opacity: 0.45; }
 .src-card.dragging { opacity: 0.45; }
 .tracks .grip-col { width: 30px; }

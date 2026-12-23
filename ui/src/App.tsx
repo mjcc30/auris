@@ -16,6 +16,7 @@ import { SearchView } from "./views/Search";
 import { TabBar } from "./components/TabBar";
 import { TrackMenu } from "./components/TrackTable";
 import { loadLocalePack, setLocale, t } from "./i18n";
+import { nowPlaying } from "./nowPlaying";
 import { liveOverride, trackCover } from "./player";
 import { PlayerSync } from "./playerSync";
 import { clampedSeek, clampedVolume, isEditableTarget, playerShortcut } from "./shortcuts";
@@ -567,6 +568,7 @@ export default function App() {
     return <LoginScreen onOk={() => { setAuth({ required: true, authenticated: true }); location.reload(); }} />;
   }
 
+  const playing = nowPlaying(state); // #903: the row the track lists mark
   return (
     <div className="app">
       {coverGlowUrl && <div className="bg-glow" style={{ backgroundImage: `url("${coverGlowUrl}")` }} aria-hidden="true" />}
@@ -610,26 +612,26 @@ export default function App() {
               coverFlow={appearance?.theme === "classipod"} flowActive={flow?.active ?? false} onStopFlow={stopFlow} onNavigate={(v) => setView(v)} />
           )}
           {view === "library" && (
-            <Library playTrack={playTrack} playAll={playAll} playUri={playUri} openSource={openSource} say={say} refresh={refresh} searchNonce={searchNonce} searchQ={searchQ} onClearSearch={() => setSearchQ("")} searchSource={searchSource}
+            <Library current={playing} playTrack={playTrack} playAll={playAll} playUri={playUri} openSource={openSource} say={say} refresh={refresh} searchNonce={searchNonce} searchQ={searchQ} onClearSearch={() => setSearchQ("")} searchSource={searchSource}
               favs={favs} onToggleFav={toggleFav}
               pendingArtist={pendingArtist} onPendingArtistDone={() => setPendingArtist(null)}
               pendingAlbum={pendingAlbum} onPendingAlbumDone={() => setPendingAlbum(null)} />
           )}
           {view === "favorites" && (
-            <FavoritesView playAll={playAll} favs={favs} onToggleFav={toggleFav}
+            <FavoritesView current={playing} playAll={playAll} favs={favs} onToggleFav={toggleFav}
               openAlbum={(a) => { setPendingAlbum(a); setPendingArtist(null); setView("library"); }}
               openArtist={(a) => { setPendingArtist(a); setPendingAlbum(null); setView("library"); }}
               openSource={openSource} say={say} />
           )}
-          {view === "browse" && <Browse sources={sources} src={browseSrc} upnpDevs={upnpDevs} health={health} onPickSource={(sid) => setBrowseSrc(sid)} playUri={playUri} act={act} say={say}
+          {view === "browse" && <Browse current={playing} sources={sources} src={browseSrc} upnpDevs={upnpDevs} health={health} onPickSource={(sid) => setBrowseSrc(sid)} playUri={playUri} act={act} say={say}
             browseTarget={browseTarget} onBrowseTargetDone={() => setBrowseTarget(null)} onBack={searchReturn.fromSearch ? searchReturn.back : undefined} />}
-          {view === "search" && <SearchView sources={sources} q0={searchQ} nonce={searchNonce} playAll={playAll} playUri={playUri} act={act} say={say}
+          {view === "search" && <SearchView current={playing} sources={sources} q0={searchQ} nonce={searchNonce} playAll={playAll} playUri={playUri} act={act} say={say}
             openAlbum={(a) => { setPendingAlbum(a); setPendingArtist(null); setView("library"); }}
             openArtist={(a) => { setPendingArtist(a); setPendingAlbum(null); setView("library"); }}
             openSource={(u) => { openSource(u); searchReturn.opened(); }} favs={favs} onToggleFav={toggleFav} />}
           {view === "radios" && <Radios state={state} act={act} say={say} />}
           {view === "queue" && <Queue state={state} act={act} say={say} playAll={playAll} autoMix={autoMix} onToggleAutoMix={toggleAutoMix} flowActive={flow?.active ?? false} onStopFlow={stopFlow} onNavigate={(v) => setView(v)} />}
-          {view === "playlists" && <Playlists act={act} say={say} playAll={playAll} />}
+          {view === "playlists" && <Playlists current={playing} act={act} say={say} playAll={playAll} />}
           {view === "sources" && <Sources sources={sources} refresh={refresh} say={say} />}
           {view === "multiroom" && <MultiroomView state={state} act={act} say={say} />}
           {view === "plugins" && <PluginsView act={act} say={say} settings={settings} updateSettings={updateSettings} />}

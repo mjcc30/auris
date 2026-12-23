@@ -4,6 +4,7 @@ import { BrowseBtn, FavHeart } from "../components/FavHeart";
 import { SmartImg } from "../components/SmartImg";
 import { TrackTable } from "../components/TrackTable";
 import { t } from "../i18n";
+import { playingProps, playingRow, type NowPlaying } from "../nowPlaying";
 import { albumFolderUri, archiveItemId } from "../sources";
 import { cl } from "../text";
 import { AlbumView } from "./library/AlbumView";
@@ -24,7 +25,7 @@ export async function openAlbumInBrowse(id: string, openSource: (target: string)
   }
 }
 
-export function Library({ playTrack, playAll, playUri, openSource, say, searchNonce, searchQ, onClearSearch, searchSource, pendingArtist, onPendingArtistDone, pendingAlbum, onPendingAlbumDone, favs, onToggleFav }: { playTrack: (t: Track) => void; playAll: (t: Track[]) => void; playUri: (u: string, title?: string) => void; openSource: (id: string) => void; say: (m: string) => void; refresh: () => Promise<void>; searchNonce: number; searchQ: string; onClearSearch: () => void; searchSource?: string; pendingArtist: { id: string; name: string } | null; onPendingArtistDone: () => void; pendingAlbum: { id: string; title: string; artist: string } | null; onPendingAlbumDone: () => void } & LibProps) {
+export function Library({ playTrack, playAll, playUri, openSource, say, searchNonce, searchQ, onClearSearch, searchSource, pendingArtist, onPendingArtistDone, pendingAlbum, onPendingAlbumDone, favs, onToggleFav, current }: { current?: NowPlaying | null; playTrack: (t: Track) => void; playAll: (t: Track[]) => void; playUri: (u: string, title?: string) => void; openSource: (id: string) => void; say: (m: string) => void; refresh: () => Promise<void>; searchNonce: number; searchQ: string; onClearSearch: () => void; searchSource?: string; pendingArtist: { id: string; name: string } | null; onPendingArtistDone: () => void; pendingAlbum: { id: string; title: string; artist: string } | null; onPendingAlbumDone: () => void } & LibProps) {
   const [tab, setTab] = useState<"tracks" | "albums" | "artists">("tracks");
   // Onglet Titres paginé (#89) : on ne charge jamais les 16 k pistes d'un coup.
   const [tracks, setTracks] = useState<Track[] | null>(null);
@@ -115,10 +116,10 @@ export function Library({ playTrack, playAll, playUri, openSource, say, searchNo
   // #559 : bouton « Parcourir » des cartes album -> vue Parcourir sur le dossier de l'album.
   const browseAlbum = useCallback((id: string) => { void openAlbumInBrowse(id, openSource, say); }, [openSource, say]);
   if (albumDetail) {
-    return <AlbumView id={albumDetail.id} title={albumDetail.title} artist={albumDetail.artist} playAll={playAll} playTrack={playTrack} say={say} favs={favs} onToggleFav={onToggleFav} onBrowseAlbum={browseAlbum} onBack={() => setAlbumDetail(null)} />;
+    return <AlbumView id={albumDetail.id} title={albumDetail.title} artist={albumDetail.artist} current={current} playAll={playAll} playTrack={playTrack} say={say} favs={favs} onToggleFav={onToggleFav} onBrowseAlbum={browseAlbum} onBack={() => setAlbumDetail(null)} />;
   }
   if (artistDetail) {
-    return <ArtistView id={artistDetail.id} name={artistDetail.name} playAll={playAll} favs={favs} onToggleFav={onToggleFav} onBrowseAlbum={browseAlbum} onBack={() => setArtistDetail(null)} onOpenAlbum={(a) => setAlbumDetail(a)} />;
+    return <ArtistView id={artistDetail.id} name={artistDetail.name} current={current} playAll={playAll} favs={favs} onToggleFav={onToggleFav} onBrowseAlbum={browseAlbum} onBack={() => setArtistDetail(null)} onOpenAlbum={(a) => setAlbumDetail(a)} />;
   }
   if (plDetail) {
     return (
@@ -129,7 +130,7 @@ export function Library({ playTrack, playAll, playUri, openSource, say, searchNo
           <button className="btn sm" disabled={!plDetail.tracks.length} onClick={() => playAll(plDetail.tracks)}><Icon name="play" size={14} filled /> {t("Tout lire")}</button>
         </div>
         <h1>{plDetail.playlist.name}</h1>
-        <TrackTable tracks={plDetail.tracks} playAll={playAll} favs={favs} onToggleFav={onToggleFav} />
+        <TrackTable tracks={plDetail.tracks} current={current} playAll={playAll} favs={favs} onToggleFav={onToggleFav} />
       </div>
     );
   }
@@ -206,8 +207,8 @@ export function Library({ playTrack, playAll, playUri, openSource, say, searchNo
             <>
               <h2>{t("Radios")} ({results.radios.total})</h2>
               <table className="tracks"><tbody>
-                {results.radios.items.map((r) => (
-                  <tr key={r.id} className="link" onClick={() => api.playRadio(r.id).catch(() => {})}>
+                {results.radios.items.map((r, i, list) => (
+                  <tr key={r.id} {...playingProps(i === playingRow(list.map((x) => x.url), current), "link")} onClick={() => api.playRadio(r.id).catch(() => {})}>
                     <td><Icon name="radio" size={16} /> {r.name}</td>
                     <td className="meta">{r.origin === "favorite" ? t("Favori") : r.origin === "builtin" ? t("Intégrée") : t("Source")}</td>
                   </tr>
@@ -219,8 +220,8 @@ export function Library({ playTrack, playAll, playUri, openSource, say, searchNo
             <>
               <h2>{t("Sources externes")} ({results.sources.total})</h2>
               <table className="tracks"><tbody>
-                {results.sources.items.map((e) => (
-                  <tr key={e.uri} className="link" onClick={() => e.is_audio ? playUri(e.uri, e.name) : openSource(e.uri)}>
+                {results.sources.items.map((e, i, list) => (
+                  <tr key={e.uri} {...playingProps(i === playingRow(list.map((x) => x.uri), current), "link")} onClick={() => e.is_audio ? playUri(e.uri, e.name) : openSource(e.uri)}>
                     <td><Icon name={e.is_dir ? "folder" : "note"} size={16} /> {e.name}</td>
                     <td className="meta">{e.is_dir ? "" : e.format?.kind === "pcm" ? `${e.format.bits} bits / ${Math.round((e.format.sample_rate ?? 0) / 1000)} kHz` : t("Piste")}</td>
                     <td>{archiveItemId(e.uri) && (
@@ -234,7 +235,7 @@ export function Library({ playTrack, playAll, playUri, openSource, say, searchNo
           {(kind === "all" || kind === "tracks") && results.tracks.items.length > 0 && (
             <>
               <h2>{t("Titres")} ({results.tracks.total})</h2>
-              <TrackTable tracks={results.tracks.items} playAll={playAll} favs={favs} onToggleFav={onToggleFav} />
+              <TrackTable tracks={results.tracks.items} current={current} playAll={playAll} favs={favs} onToggleFav={onToggleFav} />
             </>
           )}
         </div>
@@ -252,7 +253,7 @@ export function Library({ playTrack, playAll, playUri, openSource, say, searchNo
       </div>
       {tab === "tracks" && (
         <>
-          <TrackTable tracks={tracks ?? []} loading={tracks === null} playAll={playAll} favs={favs} onToggleFav={onToggleFav} />
+          <TrackTable tracks={tracks ?? []} loading={tracks === null} current={current} playAll={playAll} favs={favs} onToggleFav={onToggleFav} />
           {tracks !== null && tracks.length < tracksTotal && (
             <div className="see-more">
               <button className="btn ghost" disabled={tracksLoading} onClick={() => loadTracksPage(tracks.length)}>
@@ -298,7 +299,7 @@ export function Library({ playTrack, playAll, playUri, openSource, say, searchNo
 
 
 /// Vue Favoris (#68) : albums, artistes et titres aimés, résolus côté serveur.
-export function FavoritesView({ playAll, favs, onToggleFav, openAlbum, openArtist, openSource, say }: { playAll: (t: Track[]) => void; openAlbum: (a: { id: string; title: string; artist: string }) => void; openArtist: (a: { id: string; name: string }) => void; openSource: (target: string) => void; say: (m: string) => void } & LibProps) {
+export function FavoritesView({ playAll, favs, onToggleFav, openAlbum, openArtist, openSource, say, current }: { current?: NowPlaying | null; playAll: (t: Track[]) => void; openAlbum: (a: { id: string; title: string; artist: string }) => void; openArtist: (a: { id: string; name: string }) => void; openSource: (target: string) => void; say: (m: string) => void } & LibProps) {
   const [data, setData] = useState<FavoritesResolved | null>(null);
   // #559 : bouton « Parcourir » des cartes album favoris.
   const browseAlbum = (id: string) => { void openAlbumInBrowse(id, openSource, say); };
@@ -344,7 +345,7 @@ export function FavoritesView({ playAll, favs, onToggleFav, openAlbum, openArtis
           {data.tracks.length > 0 && (
             <>
               <h2>{t("Titres")} ({data.tracks.length})</h2>
-              <TrackTable tracks={data.tracks} favs={favs} onToggleFav={onToggleFav} playAll={playAll} />
+              <TrackTable tracks={data.tracks} current={current} favs={favs} onToggleFav={onToggleFav} playAll={playAll} />
             </>
           )}
         </>

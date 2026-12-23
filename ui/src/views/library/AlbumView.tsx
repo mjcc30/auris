@@ -3,10 +3,11 @@ import { api, type Album, type Track } from "../../api";
 import { FavHeart } from "../../components/FavHeart";
 import { TrackTable } from "../../components/TrackTable";
 import { t } from "../../i18n";
+import { playingProps, playingRow, type NowPlaying } from "../../nowPlaying";
 import { type LibProps } from "../types";
 import { useCallback, useEffect, useState } from "react";
 
-export function AlbumView({ id, title, artist, playAll, playTrack, say, favs, onToggleFav, onBack, onBrowseAlbum }: { id: string; title: string; artist: string; playAll: (t: Track[]) => void; playTrack: (t: Track) => void; say: (m: string) => void; onBack: () => void; onBrowseAlbum: (id: string) => void } & LibProps) {
+export function AlbumView({ id, title, artist, current, playAll, playTrack, say, favs, onToggleFav, onBack, onBrowseAlbum }: { id: string; title: string; artist: string; current?: NowPlaying | null; playAll: (t: Track[]) => void; playTrack: (t: Track) => void; say: (m: string) => void; onBack: () => void; onBrowseAlbum: (id: string) => void } & LibProps) {
   const [tracks, setTracks] = useState<Track[]>([]);
   const [cover, setCover] = useState<string | null>(null);
   const [album, setAlbum] = useState<Album | null>(null);
@@ -26,6 +27,8 @@ export function AlbumView({ id, title, artist, playAll, playTrack, say, favs, on
     } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
   }, [id]);
   useEffect(() => { void load(); }, [load]);
+  const credits = tracks.filter((tr) => tr.composer || tr.producer || tr.isrc);
+  const playingCredit = playingRow(credits.map((tr) => tr.uri), current);
   return (
     <div>
       <div className="toolbar">
@@ -70,15 +73,15 @@ export function AlbumView({ id, title, artist, playAll, playTrack, say, favs, on
             <p>{t("Impossible de charger l'album : {e}", { e: err })}</p>
             <button className="btn" onClick={load}><Icon name="refresh" size={16} /> {t("Réessayer")}</button>
           </div>)
-        : <TrackTable tracks={tracks} playAll={playAll} favs={favs} onToggleFav={onToggleFav} albumCover={cover ?? api.albumImageUrl(id)} />}
-      {tracks.some((t) => t.composer || t.producer || t.isrc) && (
+        : <TrackTable tracks={tracks} current={current} playAll={playAll} favs={favs} onToggleFav={onToggleFav} albumCover={cover ?? api.albumImageUrl(id)} />}
+      {credits.length > 0 && (
         <>
           <h2>{t("Crédits")}</h2>
           <table className="tracks">
             <thead><tr><th>#</th><th>{t("Titre")}</th><th>{t("Compositeur")}</th><th>{t("Producteur")}</th><th>ISRC</th></tr></thead>
             <tbody>
-              {tracks.filter((t) => t.composer || t.producer || t.isrc).map((t) => (
-                <tr key={t.id} className="link" onClick={() => playTrack(t)}>
+              {credits.map((t, i) => (
+                <tr key={t.id} {...playingProps(i === playingCredit, "link")} onClick={() => playTrack(t)}>
                   <td className="meta">{t.track_number ?? ""}</td>
                   <td>{t.title}</td>
                   <td>{t.composer ?? ""}</td>

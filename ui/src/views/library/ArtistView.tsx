@@ -4,11 +4,12 @@ import { BrowseBtn, FavHeart } from "../../components/FavHeart";
 import { SmartImg } from "../../components/SmartImg";
 import { TrackTable } from "../../components/TrackTable";
 import { t } from "../../i18n";
+import { type NowPlaying } from "../../nowPlaying";
 import { cl } from "../../text";
 import { type LibProps } from "../types";
 import { useEffect, useState } from "react";
 
-export function ArtistView({ id, name, playAll, favs, onToggleFav, onBack, onOpenAlbum, onBrowseAlbum }: { id: string; name: string; playAll: (t: Track[]) => void; onBack: () => void; onOpenAlbum: (a: { id: string; title: string; artist: string }) => void; onBrowseAlbum: (id: string) => void } & LibProps) {
+export function ArtistView({ id, name, current, playAll, favs, onToggleFav, onBack, onOpenAlbum, onBrowseAlbum }: { id: string; name: string; current?: NowPlaying | null; playAll: (t: Track[]) => void; onBack: () => void; onOpenAlbum: (a: { id: string; title: string; artist: string }) => void; onBrowseAlbum: (id: string) => void } & LibProps) {
   const [detail, setDetail] = useState<ArtistDetail | null>(null);
   const [info, setInfo] = useState<ArtistInfo | null>(null);
   useEffect(() => {
@@ -132,7 +133,7 @@ export function ArtistView({ id, name, playAll, favs, onToggleFav, onBack, onOpe
         </>
       )}
       <h2>{t("Titres")}</h2>
-      <TrackTable tracks={tracks} playAll={playAll} favs={favs} onToggleFav={onToggleFav} />
+      <TrackTable tracks={tracks} current={current} playAll={playAll} favs={favs} onToggleFav={onToggleFav} />
     </div>
   );
 }
