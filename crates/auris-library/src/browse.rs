@@ -146,7 +146,7 @@ impl Library {
     }
 
     /// Id of the album of a track, as `album()` takes it. `None` when the index
-    /// has no such album: track played outside a scan, streaming track (#926).
+    /// has no such album yet: track played since the last scan or start (#926).
     ///
     /// An album indexed before #559 is still under its old key. `by_title` then
     /// holds the album ids by the key `album()` compares: share it between the

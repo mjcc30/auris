@@ -32,6 +32,8 @@ pub(crate) struct CoverStore {
     /// Held from the file to its reference, so that `sweep` sees both or none.
     writing: Mutex<()>,
     pub(crate) counting: Mutex<Counting>,
+    /// Held while the albums and artists of a track change, see `groups`.
+    pub(crate) grouping: Mutex<()>,
 }
 
 impl CoverStore {
@@ -46,6 +48,7 @@ impl CoverStore {
             inline: db.open_tree(TREE_COVERS).map_err(se)?,
             writing: Mutex::new(()),
             counting: Mutex::default(),
+            grouping: Mutex::new(()),
         };
         // An index that still has its pictures may be on a full disk, and a
         // single write makes sled move whole segments: opening writes nothing.
@@ -143,6 +146,11 @@ impl CoverStore {
     pub(crate) fn settle(&self) -> Result<()> {
         self.flush(FLUSH_LIMIT)?;
         self.sweep()
+    }
+
+    /// Free space of the disk that holds the index, `None` if unknown.
+    pub(crate) fn free_bytes(&self) -> Option<u64> {
+        fs2::available_space(&self.index_dir).ok()
     }
 
     /// Puts the whole index on disk.

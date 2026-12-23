@@ -14,6 +14,7 @@ mod browse;
 mod caches;
 mod covers;
 mod favorites;
+mod groups;
 mod history;
 mod index;
 mod match_overrides;
@@ -115,12 +116,14 @@ impl Library {
         sources.set_match_overrides(&store);
         let covers = Arc::new(covers::CoverStore::open(data_dir, &db)?);
         migrate::spawn(data_dir, &covers);
+        let memo = Arc::new(Mutex::new(Memos::default()));
+        groups::spawn(&covers, &memo)?;
         Ok(Library {
             db,
             covers,
             sources,
             scan_status: Arc::new(Mutex::new(ScanStatus::default())),
-            memo: Arc::new(Mutex::new(Memos::default())),
+            memo,
             _match_overrides: store,
         })
     }
