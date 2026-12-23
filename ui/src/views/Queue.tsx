@@ -5,6 +5,7 @@ import { FlowButton } from "../components/FlowButton";
 import { SpotifyMatchMenu } from "../components/SpotifyMatchMenu";
 import { Icon } from "../Icon";
 import { t } from "../i18n";
+import { playingProps } from "../nowPlaying";
 import { playFromIndex } from "../queue";
 import { isSpotifyTrackUri } from "../spotifyLink";
 import { titleCellClass } from "../text";
@@ -12,7 +13,8 @@ import type { View } from "./types";
 
 export function Queue({ state, act, say, playAll, autoMix, onToggleAutoMix, flowActive = false, onStopFlow, onNavigate }: { state: PlayerState | null; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void; playAll: (t: Track[]) => void; autoMix: boolean; onToggleAutoMix: () => void; /** Flow actif (#120) : bouton à bascule, comme l'accueil (#788). */ flowActive?: boolean; onStopFlow: () => void; /** Navigation inter-vues (état vide #438). */ onNavigate?: (v: View) => void }) {
   const queue = state?.queue ?? [];
-  const idx = state?.queue_index ?? null;
+  // Nothing is highlighted while stopped (#903).
+  const idx = state && state.status !== "stopped" ? state.queue_index : null;
   const [saving, setSaving] = useState(false);
   const [dragIdx, setDragIdx] = useState<number | null>(null);
   // #832 : menu « Choisir une autre vidéo » d'un titre Spotify de la file.
@@ -44,7 +46,7 @@ export function Queue({ state, act, say, playAll, autoMix, onToggleAutoMix, flow
           <thead><tr><th className="grip-col"></th><th>#</th><th>Titre</th><th className="hide-sm">Artiste</th><th className="hide-sm col-album">Album</th><th>Durée</th><th></th></tr></thead>
           <tbody>
             {queue.map((row, i) => (
-              <tr key={`${row.id}-${i}`} className={`${idx === i ? "playing" : ""}${dragIdx === i ? " dragging" : ""}`} onClick={() => playAll(playFromIndex(queue, i))}
+              <tr key={`${row.id}-${i}`} {...playingProps(idx === i, dragIdx === i ? "dragging" : "")} onClick={() => playAll(playFromIndex(queue, i))}
                 onDragOver={(e) => { if (dragIdx !== null && dragIdx !== i) e.preventDefault(); }}
                 onDrop={(e) => { e.preventDefault(); const from = dragIdx ?? Number(e.dataTransfer.getData("text/plain")); if (Number.isInteger(from) && from !== i && from >= 0 && from < queue.length) act(() => api.moveQueueItem(from, i)); setDragIdx(null); }}
                 title={idx === i && state?.is_live ? t("Flux live : la radio remplace la file d'attente (1 entrée) — « Ajouter à la file » existe dans le menu ⋮ de la radio") : undefined}>

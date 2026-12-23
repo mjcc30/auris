@@ -15,6 +15,11 @@ export function setLocale(pack?: Dict): void {
   overlay = pack ?? {};
 }
 
+/** The active pack: a memoized component takes it as a prop to follow a language change. */
+export function localeDict(): Dict {
+  return overlay;
+}
+
 /** Traduit `key` (texte FR) avec des paramètres `{nom}` optionnels. */
 export function t(key: string, params?: Record<string, string | number>): string {
   let s = overlay[key] ?? key;

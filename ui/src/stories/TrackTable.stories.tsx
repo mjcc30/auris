@@ -17,7 +17,7 @@ const meta = {
   parameters: { layout: "fullscreen" },
   args: {
     tracks,
-    current: "t2",
+    current: { uri: "local://music/metallica/rtl.flac", queue: [], index: null },
     playAll: fn(),
   },
 } satisfies Meta<typeof TrackTable>;
