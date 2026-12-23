@@ -104,12 +104,16 @@ if [ "$MODE" = "system" ]; then
   if [ "${#missing[@]}" -gt 0 ] || [ "$alsa_missing" -eq 1 ]; then
     log "Installation des paquets nécessaires…"
     # `curl ... | sudo bash`: apt-get must not read the script from stdin.
-    apt-get update -qq </dev/null
+    # One broken repository fails the update: `apt-get install` is the judge.
+    apt-get update -qq </dev/null || log "ATTENTION : apt-get update a échoué (dépôt cassé ou injoignable ?). On continue avec les listes disponibles."
     if [ "$alsa_missing" -eq 1 ]; then
       # renamed in Debian 13 and Ubuntu 24.04
-      if apt-cache show libasound2t64 >/dev/null 2>&1; then missing+=(libasound2t64); else missing+=(libasound2); fi
+      if apt-cache show libasound2t64 >/dev/null 2>&1; then alsa=libasound2t64; else alsa=libasound2; fi
+      apt-get install -y -qq "$alsa" </dev/null || die "Bibliothèque ALSA ($alsa) impossible à installer : réparez apt (sudo apt-get update), puis relancez."
     fi
-    apt-get install -y -qq "${missing[@]}" </dev/null
+    for package in "${missing[@]}"; do
+      apt-get install -y -qq "$package" </dev/null || log "ATTENTION : $package non installé (sudo apt install $package). ffmpeg décode les formats hors symphonia, python3 fait tourner yt-dlp (YouTube)."
+    done
   fi
 else
   [ "$alsa_missing" -eq 0 ] || die "Bibliothèque ALSA absente : installez-la (sudo apt install libasound2t64, ou libasound2 avant Debian 13 / Ubuntu 24.04) puis relancez."
