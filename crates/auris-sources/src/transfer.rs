@@ -42,9 +42,7 @@ pub async fn copy_uri(sources: &SourcesManager, from: &str, to_dir: &str) -> Res
             "source et destination identiques".into(),
         ));
     }
-    let dst_backend = sources
-        .backend(&dst_id)
-        .ok_or_else(|| AurisError::SourceNotFound(dst_id.clone()))?;
+    let dst_backend = sources.require_backend(&dst_id)?;
     if !dst_backend.writable() {
         return Err(AurisError::other(format!(
             "la source destination '{dst_id}' est en lecture seule"
