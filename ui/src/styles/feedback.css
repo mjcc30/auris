@@ -45,4 +45,5 @@
     transition-duration: 0.01ms !important;
   }
   .card:hover { transform: none; }
+  .btn:hover, .btn:active { transform: none; }
 }
