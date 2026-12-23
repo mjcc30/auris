@@ -46,6 +46,16 @@ fn version_key(v: &str) -> Option<VersionKey> {
     Some((base, 1, stamp.parse().ok()?))
 }
 
+/// Words of the `commit: <sha> <unix date>` line that nightly.yml writes in the
+/// release body. A nightly published before #971 has no date.
+fn commit_line(rel: &serde_json::Value) -> impl Iterator<Item = &str> {
+    rel["body"]
+        .as_str()
+        .and_then(|b| b.lines().find_map(|l| l.strip_prefix("commit: ")))
+        .unwrap_or("")
+        .split_whitespace()
+}
+
 impl Updater {
     /// Base-aware nightly comparison (#530): true when `candidate` is strictly
     /// newer than `current`. A nightly beats the same base's release, a higher
@@ -55,13 +65,9 @@ impl Updater {
         matches!((version_key(candidate), version_key(current)), (Some(a), Some(b)) if a > b)
     }
 
-    /// Label `nightly-<sha8>` from the release body (`commit: <sha>`).
+    /// Label `nightly-<sha8>` from the release body (see [`commit_line`]).
     pub(crate) fn nightly_label(rel: &serde_json::Value) -> String {
-        let sha = rel["body"]
-            .as_str()
-            .and_then(|b| b.lines().find_map(|l| l.strip_prefix("commit: ")))
-            .unwrap_or("")
-            .trim();
+        let sha = commit_line(rel).next().unwrap_or("");
         if sha.len() >= 8 {
             format!("nightly-{}", &sha[..8])
         } else {
@@ -108,17 +114,23 @@ impl Updater {
     /// Nightly channel (#201): available when the `nightly` release was published
     /// after this build, or when its commit differs from this binary's (#380: a
     /// local "dirty" build newer than the published release must still offer the
-    /// update). A build that cannot be compared says so in `error`.
+    /// update). Never when its commit is older than this binary's (#971), if both
+    /// dates are known. A build that cannot be compared says so in `error`.
     pub(crate) fn check_nightly(&self) -> Result<UpdateInfo> {
         let rel = self.fetch_release("nightly")?;
         let published_unix = Self::nightly_published_unix(&rel);
         let label = Self::nightly_label(&rel);
-        let available = Self::nightly_update_available(
-            published_unix,
-            self.config.build_unix,
-            &label,
-            &self.config.current_git,
-        );
+        let nightly_unix = commit_line(&rel).nth(1).and_then(|d| d.parse::<i64>().ok());
+        let older = nightly_unix
+            .zip(self.config.commit_unix)
+            .is_some_and(|(nightly, current)| nightly < current);
+        let available = !older
+            && Self::nightly_update_available(
+                published_unix,
+                self.config.build_unix,
+                &label,
+                &self.config.current_git,
+            );
         let unknown = stamp_commit(&self.config.current_git).is_none();
         Ok(UpdateInfo {
             current_version: self.config.current_version.clone(),

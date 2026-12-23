@@ -42,11 +42,32 @@ impl UpdateChannel {
         }
     }
 
+    /// An unknown name means the default of this build.
     pub fn parse(s: &str) -> Self {
+        Self::parse_or(s, Self::default())
+    }
+
+    fn parse_or(s: &str, default: Self) -> Self {
         match s.trim().to_ascii_lowercase().as_str() {
             "stable" => UpdateChannel::Stable,
+            "nightly" => UpdateChannel::Nightly,
+            _ => default,
+        }
+    }
+
+    fn of_build(given: Option<&str>) -> Self {
+        match given {
+            Some("stable") => UpdateChannel::Stable,
             _ => UpdateChannel::Nightly,
         }
+    }
+}
+
+/// Channel of an install that names none: stable for a binary built by
+/// release.yml, which sets the variable, nightly for any other (#971).
+impl Default for UpdateChannel {
+    fn default() -> Self {
+        Self::of_build(option_env!("AURIS_DEFAULT_CHANNEL"))
     }
 }
 
@@ -58,13 +79,16 @@ pub struct UpdaterConfig {
     pub current_version: String,
     /// Active la verification periodique en arriere-plan.
     pub auto_check: bool,
-    /// Update channel (#201): nightly (default, rolling prerelease) or stable (v* tags).
+    /// Update channel (#201): nightly (rolling prerelease) or stable (v* tags).
     pub channel: UpdateChannel,
     /// Build Unix (secondes) du binaire courant — comparaison du canal nightly.
     pub build_unix: i64,
     /// Git describe of the current binary (AURIS_GIT_DESCRIBE, may end in
     /// `-dirty`) — nightly commit-sha comparison (#380).
     pub current_git: String,
+    /// Date (Unix) of the commit of the current binary, `None` when the build
+    /// had no git checkout: no nightly older than it is offered (#971).
+    pub commit_unix: Option<i64>,
 }
 
 impl Default for UpdaterConfig {
@@ -75,9 +99,10 @@ impl Default for UpdaterConfig {
             bin_name: "auris".into(),
             current_version: env!("CARGO_PKG_VERSION").into(),
             auto_check: true,
-            channel: UpdateChannel::Nightly,
+            channel: UpdateChannel::default(),
             build_unix: 0,
             current_git: String::new(),
+            commit_unix: None,
         }
     }
 }
@@ -435,8 +460,8 @@ mod tests {
         assert_eq!(UpdateChannel::parse("nightly"), UpdateChannel::Nightly);
         assert_eq!(UpdateChannel::parse(" Nightly "), UpdateChannel::Nightly);
         assert_eq!(UpdateChannel::parse("stable"), UpdateChannel::Stable);
-        assert_eq!(UpdateChannel::parse(""), UpdateChannel::Nightly);
-        assert_eq!(UpdateChannel::parse("zzz"), UpdateChannel::Nightly);
+        assert_eq!(UpdateChannel::parse(""), UpdateChannel::default());
+        assert_eq!(UpdateChannel::parse("zzz"), UpdateChannel::default());
         assert_eq!(UpdateChannel::Nightly.as_str(), "nightly");
     }
 

@@ -4,12 +4,20 @@
 
 | Channel | What it is | Where |
 |---|---|---|
-| `nightly` (default) | Rolling prerelease rebuilt every night from `main` | GitHub release tagged `nightly` |
+| `nightly` | Rolling prerelease rebuilt every night from `main` | GitHub release tagged `nightly` |
 | `stable` | Semver `v*` releases | GitHub releases (published from v1.0.0 — #285) |
 
+An install follows the channel named in its `config.toml`. Without one, a stable
+build (made from a `v*` tag) follows `stable`, and any other build (nightly, or
+compiled by you) follows `nightly` (#971). The first start of a new install and
+every setting saved from the UI write the channel in use to `config.toml`; from
+then on it stays the same, whichever build you install.
+
 Until v1.0.0, only `nightly` is published. The `nightly` tag is **replaced** at
-each build; the UI compares the first 8 chars of the commit sha to detect a new
-build (e.g. `nightly-7fef8411`).
+each build. A nightly is offered when its commit differs from the one of the
+installed build (e.g. `nightly-7fef8411`), but never when that commit is older
+(#971). A nightly published before this rule does not give the date of its
+commit, so it can still be offered to a newer build.
 
 Every build is published only after a maintainer approves the run: the
 publishing job runs in the `release` GitHub environment, which has a required
@@ -66,9 +74,11 @@ The full CLI reference (with real captured output) is on the
 
 ## Automatic updates
 
-`auto_update = true` (default) in `<data-dir>/config.toml`: on startup Auris
-checks GitHub and can apply the update with no interaction. Disable with
-`--no-auto-update` or `AURIS_AUTO_UPDATE=false`.
+Auris never installs an update by itself. With `auto_update = true` (default) in
+`<data-dir>/config.toml`, the server checks GitHub every 6 hours and only writes
+a line to its log when an update is available. You install it from the web UI or
+with `auris update`. Turn this check off with `--no-auto-update` or
+`AURIS_AUTO_UPDATE=false`; the web UI still checks when you open it.
 
 ## Switching channel in config.toml
 
