@@ -144,7 +144,9 @@ jobs:
         run: |
           tgz="auris-${{ matrix.target }}.tar.gz"
           if [[ "${{ matrix.asset }}" == *.zip ]]; then
-            7z a ${{ matrix.asset }} target/${{ matrix.target }}/release/auris.exe
+            # From its folder: 7z stores the path it is given, and the installer job
+            # reads auris.exe at the root of the archive.
+            (cd target/${{ matrix.target }}/release && 7z a "$OLDPWD/${{ matrix.asset }}" auris.exe)
             tar -czf "$tgz" -C target/${{ matrix.target }}/release auris.exe
           else
             tar -czf "$tgz" -C target/${{ matrix.target }}/release auris
@@ -328,7 +330,7 @@ jobs:
           cp packaging/rpm/auris.service "$top/SOURCES/"
           python3 packaging/rpm/update-spec.py "$VERSION"
           cp packaging/rpm/auris.spec "$top/SPECS/"
-          rpmbuild -bb --define "_topdir $top" "$top/SPECS/auris.spec"
+          rpmbuild -bb --target ${{ matrix.arch }} --define "_topdir $top" "$top/SPECS/auris.spec"
           out="$top/RPMS/${{ matrix.arch }}/auris-$V-1.${{ matrix.arch }}.rpm"
           cp "$out" .
           sha256sum "$(basename "$out")" > "$(basename "$out").sha256"
@@ -337,8 +339,9 @@ jobs:
         with:
           name: rpm-${{ matrix.arch }}
           path: |
-            auris_*.rpm
-            auris_*.rpm.sha256
+            auris-*.rpm
+            auris-*.rpm.sha256
+          if-no-files-found: error
 
   installer-win:
     # releases only on version tags — never on branch pushes/dispatches (#163)
@@ -358,17 +361,20 @@ jobs:
           New-Item -ItemType Directory -Force app | Out-Null
           Expand-Archive pkg/*.zip -DestinationPath app -Force
           Get-ChildItem app/auris.exe
-      - name: installe Inno Setup
-        run: choco install innosetup --version=6.3.3 -y
       - name: compile l'installeur
         env:
           VERSION: ${{ github.ref_name }}
         shell: pwsh
         run: |
           python3 packaging/windows/update-iss.py "$env:VERSION"
-          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /Q /DAppDir="$PWD\app" packaging\windows\auris.iss
+          # Inno Setup 6 comes with the runner image: choco refuses an older version.
+          # /O: without it the installer goes to packaging\windows\Output.
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /Q /O"$PWD" /DAppDir="$PWD\app" packaging\windows\auris.iss
           Get-Item auris-setup-x64.exe
-          sha256sum auris-setup-x64.exe > checksums-installer-win.txt
+      - name: checksum
+        # bash like the build job: pwsh ends the line with CRLF, and sha256sum adds a `*`.
+        shell: bash
+        run: sha256sum auris-setup-x64.exe | sed 's/ \*/  /' > checksums-installer-win.txt
       - uses: actions/upload-artifact@v6
         with:
           name: installer-win
@@ -386,6 +392,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+      # The release is not published yet: the bundle takes the archive of this run.
+      - uses: actions/download-artifact@v7
+        with:
+          name: auris-x86_64-unknown-linux-gnu.tar.gz
+          path: packaging/flatpak
       - name: installe flatpak-builder
         run: |
           # The unused preinstalled Microsoft apt repo can answer 403 and fail `apt-get update`.
@@ -394,19 +405,20 @@ jobs:
           sudo apt-get install -y flatpak flatpak-builder
       - name: runtimes Freedesktop
         run: |
-          flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
-          flatpak install -y flathub org.freedesktop.Platform//24.08 org.freedesktop.Sdk//24.08
+          # --user: the runner account may not change the system-wide installation.
+          flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y flathub org.freedesktop.Platform//24.08 org.freedesktop.Sdk//24.08
       - name: construit le bundle
         env:
           VERSION: ${{ github.ref_name }}
         run: |
-          python3 packaging/flatpak/update-flatpak.py "$VERSION"
+          python3 packaging/flatpak/update-flatpak.py "$VERSION" --local
           cd packaging/flatpak
-          flatpak-builder --force-clean --disable-rofiles-fuse --repo="$PWD/repo" build audio.auris.Auris.yml
+          flatpak-builder --user --force-clean --disable-rofiles-fuse --repo="$PWD/repo" build audio.auris.Auris.yml
           flatpak build-bundle repo "$PWD/auris.flatpak" audio.auris.Auris
           cd - >/dev/null
-          sha256sum packaging/flatpak/auris.flatpak > auris.flatpak.sha256
           mv packaging/flatpak/auris.flatpak .
+          sha256sum auris.flatpak > auris.flatpak.sha256
       - uses: actions/upload-artifact@v6
         with:
           name: flatpak-x64
