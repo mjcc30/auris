@@ -931,4 +931,69 @@ export const buildScenarios = ({ BASE, OUT, post, openHome }) => ({
     await go("Accueil");
     await scroll(260);
   },
+  // #901 — outlined primary buttons: Home without a source, Remote access, Sources
+  // and the Add-source modal (disabled, then hovered once it is filled), in the two
+  // built-in themes at both sizes, then Sources on desktop with every theme pack.
+  // issue-901.png is Sources in the dark theme.
+  901: async (page) => {
+    const shot = async (name) => {
+      await page.waitForTimeout(500);
+      await page.screenshot({ path: join(OUT, `issue-901-${name}.png`), animations: "disabled" });
+    };
+    const setTheme = async (theme) => {
+      await fetch(`${BASE}/api/settings`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ appearance: { theme, accent: "#D4AF37", language: "fr", background: null } }),
+      });
+      await page.reload({ waitUntil: "networkidle" });
+    };
+    const go = async (label) => {
+      const burger = page.locator(".topbar .nav-toggle");
+      if (await burger.isVisible()) await burger.click();
+      await page.locator(".nav-item", { hasText: label }).first().click();
+      await page.mouse.move(0, 0);
+      await page.waitForLoadState("networkidle");
+    };
+    const add = page.getByRole("button", { name: "Ajouter une source" }).first();
+    const desktop = { width: 1440, height: 900 };
+    for (const [size, viewport] of [["desktop", desktop], ["mobile", { width: 390, height: 844 }]]) {
+      await page.setViewportSize(viewport);
+      for (const theme of ["dark", "light"]) {
+        await post("/api/__test/reset");
+        await page.goto(BASE + "/", { waitUntil: "networkidle" });
+        await setTheme(theme);
+        await add.evaluate((el) => el.scrollIntoView({ block: "center" })).catch(() => {}); // a server with sources has none
+        await shot(`${theme}-${size}-home`);
+        await go("Réglages");
+        const group = page.locator(".set-group", { hasText: "Accès distant" });
+        await group.locator(".set-group-head").click();
+        await group.locator(".ra-steps").waitFor();
+        await group.evaluate((el) => el.scrollIntoView({ block: "start" }));
+        await shot(`${theme}-${size}-remote-access`);
+        await openHome(page);
+        await setTheme(theme);
+        await go("Sources");
+        await shot(`${theme}-${size}-sources`);
+        await add.click();
+        const modal = page.locator(".modal");
+        const save = modal.locator(".modal-foot .btn:not(.ghost)");
+        await save.scrollIntoViewIfNeeded();
+        await page.mouse.move(0, 0);
+        await shot(`${theme}-${size}-modal-disabled`);
+        for (const input of await modal.locator('input[type="text"]').all()) await input.fill("192.0.2.10");
+        await save.scrollIntoViewIfNeeded();
+        await save.hover();
+        await shot(`${theme}-${size}-modal-hover`);
+        await page.keyboard.press("Escape");
+      }
+    }
+    await page.setViewportSize(desktop);
+    for (const theme of ["aurora", "classipod", "timon", "timon-light", "dark"]) {
+      await openHome(page);
+      await setTheme(theme);
+      await go("Sources");
+      await shot(`${theme}-desktop-sources`);
+    }
+  },
 });

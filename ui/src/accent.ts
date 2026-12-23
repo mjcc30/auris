@@ -14,7 +14,7 @@ export const DEFAULT_ACCENT = ACCENT_PRESETS[0];
 /** Accent set of tokens.css, which a pack that does not redefine it inherits. */
 export const BASE_SHEET = { accent: DEFAULT_ACCENT, ink: DEFAULT_ACCENT, hover: "#b59224", onAccent: "#121212" };
 
-/** Share of the accent in the background of the playing row (tables.css). */
+/** Share of the accent in the background of the playing row (tables.css) and of a hovered button (controls.css). */
 export const ROW_TINT = 0.14;
 
 // WCAG 2.1 AA: icons, borders and focus ring / text.
@@ -37,6 +37,14 @@ function darkenedFor(accent: string, grounds: string[], ratio: number): string {
   let color = accent;
   for (let n = 1; n <= 255 && grounds.some((g) => contrastRatio(color, g) < ratio); n++) color = shade(accent, -n);
   return color;
+}
+
+/** The accent, lightened step by step until it reads as text on every ground, plain or tinted with it. */
+function lightenedInk(accent: string, plain: string[]): string {
+  const grounds = plain.flatMap((g) => [g, mix(accent, g, ROW_TINT)]);
+  let ink = accent;
+  for (let n = 1; n <= 255 && grounds.some((g) => contrastRatio(ink, g) < TEXT_CONTRAST); n++) ink = shade(accent, n);
+  return ink;
 }
 
 /** `#rgb` as `#rrggbb`, in lower case; any other syntax only in lower case. */
@@ -83,6 +91,10 @@ export function accentVars(saved: string, scheme: AccentScheme, grounds: string[
     const light = usable.length ? usable : ["#ffffff"];
     color = darkenedFor(accent, light, GRAPHIC_CONTRAST);
     ink = darkenedFor(color, light.map((g) => mix(color, g, ROW_TINT)), TEXT_CONTRAST);
+  } else {
+    // #901: the text of a button. White reads at 4.5:1 up to this luminance; skip the lighter grounds.
+    const usable = grounds.map(longHex).filter((g) => /^#[0-9a-f]{6}$/.test(g) && luminance(g) < 0.18);
+    ink = lightenedInk(accent, usable.length ? usable : ["#121212"]);
   }
   const onAccent = onAccentFor(color);
   // an accent picked by the user on a dark theme keeps the hover it always had

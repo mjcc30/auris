@@ -3,14 +3,19 @@
 .btn {
   display: inline-flex; align-items: center; gap: 8px;
   height: 40px; padding: 0 20px;
-  border-radius: var(--radius-lg); border: none;
-  background: var(--accent); color: var(--on-accent);
+  border-radius: var(--radius-lg); border: 1px solid var(--accent-ink);
+  background: var(--btn-ground, transparent); color: var(--accent-ink);
   font-weight: 700; font-size: 14px;
   transition: transform var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease);
 }
-.btn:hover { background: var(--accent-dark); transform: scale(1.03); }
+.btn:hover { transform: scale(1.03); }
 .btn:active { transform: scale(0.98); }
-.btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+/* #901: the tint accent.ts computes --accent-ink for. No specificity, so .ghost and .danger win. */
+.btn:where(:is(:hover, :active):not(:disabled)) { background: color-mix(in srgb, var(--accent) 14%, var(--btn-ground, transparent)); }
+.btn:disabled { opacity: 0.7; border-color: var(--border-strong); cursor: not-allowed; transform: none; }
+.btn:is(.ghost, .danger):disabled { opacity: 0.5; }
+/* #901: gold text cannot be read on any picture, so a wallpaper gets a ground under the button. */
+body:is([style*="url("], :has(.bg-glow)) { --btn-ground: var(--bg); }
 .btn.ghost { background: transparent; border: 1px solid var(--border); color: var(--text); }
 .btn.ghost:hover { background: var(--surface-high); border-color: #4a4a4a; }
 .btn.sm { height: 32px; padding: 0 14px; font-size: 13px; }

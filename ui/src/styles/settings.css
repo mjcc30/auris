@@ -58,7 +58,7 @@
 .range-ctrl input[type="range"] { width: 160px; }
 /* #461 : fond assombri dérivé de --error -> contraste >= 4.5 avec texte blanc,
    même quand --on-accent est posé inline (#fff) par une accentuation custom. */
-.btn.danger { background: color-mix(in srgb, var(--error) 75%, #000); color: #fff; }
+.btn.danger { background: color-mix(in srgb, var(--error) 75%, #000); border-color: transparent; color: #fff; }
 .btn.danger:hover { background: color-mix(in srgb, var(--error) 60%, #000); }
 .logs {
   max-height: 60vh; overflow: auto;

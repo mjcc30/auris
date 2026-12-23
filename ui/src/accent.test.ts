@@ -21,6 +21,8 @@ function cssVars(selector: string, sheet = css): Record<string, string> {
 const light = cssVars('[data-theme="light"]');
 const LIGHT = [light["--bg"], light["--surface"], light["--surface-high"], light["--row-hover"]];
 const CLASSIPOD = ["#cfd3d9", "#eceef1", "#ffffff", "#e2e6eb"];
+const DARK = ["#121212", "#181818", "#282828", "#1f1f1f"];
+const AURORA = ["#0b1020", "#131a30", "#1d2745", "#1f1f1f"];
 const PALE_YELLOW = "#fff3a0";
 const SATURATED_BLUE = "#0000ff";
 const CUSTOM = [...ACCENT_PRESETS.filter((c) => c !== DEFAULT_ACCENT), PALE_YELLOW, SATURATED_BLUE, "#2f6fd0"];
@@ -38,24 +40,41 @@ function expectReadable(vars: Record<string, string | null>, grounds: string[], 
 }
 
 describe("accentVars, dark (#900): exactly what applyAppearance wrote before", () => {
-  // Literal values recorded from main before the change.
+  // Literal values recorded from main before the change; the last column is the
+  // ink of an accent too dark to be read as button text (#901), else the accent.
   it.each([
     ["#D4AF37", "#c09b23", "#000000"],
     ["#d4af37", "#c09b23", "#000000"],
     ["#51b289", "#3d9e75", "#000000"],
     ["#ff8800", "#eb7400", "#000000"],
-    ["#ff4d4d", "#eb3939", "#000000"],
-    ["#2979ff", "#1565eb", "#000000"],
-    ["#aa00ff", "#9600eb", "#ffffff"],
+    ["#ff4d4d", "#eb3939", "#000000", "#ff6b6b"],
+    ["#2979ff", "#1565eb", "#000000", "#4c9cff"],
+    ["#aa00ff", "#9600eb", "#ffffff", "#ec42ff"],
     ["#00bfa5", "#00ab91", "#000000"],
     ["#ffd600", "#ebc200", "#000000"],
     ["#f5f5f5", "#e1e1e1", "#000000"],
     ["#fff3a0", "#ebdf8c", "#000000"],
-    ["#0000ff", "#0000eb", "#ffffff"],
-  ])("%s", (accent, dark, on) => {
+    ["#0000ff", "#0000eb", "#ffffff", "#8080ff"],
+  ])("%s", (accent, dark, on, ink = accent) => {
     expect(accentVars(accent, "dark", ["#121212", "#181818", "#282828"])).toEqual({
-      "--accent": accent, "--accent-dark": dark, "--accent-ink": accent, "--on-accent": on,
+      "--accent": accent, "--accent-dark": dark, "--accent-ink": ink, "--on-accent": on,
     });
+  });
+
+  it.each([DEFAULT_ACCENT, ...CUSTOM])("%s: the ink is readable on dark grounds, tinted or not (#901)", (accent) => {
+    for (const grounds of [DARK, AURORA]) {
+      const ink = accentVars(accent, "dark", grounds)["--accent-ink"]!;
+      for (const g of grounds) {
+        expect(contrastRatio(ink, g), `${ink} on ${g}`).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio(ink, mix(accent, g, ROW_TINT)), `${ink} on tinted ${g}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
+  it("reads #rgb grounds and skips those it cannot use (other syntax, light surface)", () => {
+    const expected = accentVars("#aa00ff", "dark", ["#111111"]);
+    expect(accentVars("#aa00ff", "dark", ["#111", "", "rgb(1 2 3)", "#f0f0f0"])).toEqual(expected);
+    expect(accentVars("#aa00ff", "dark", [])["--accent-ink"]).not.toBe("#aa00ff");
   });
 });
 
