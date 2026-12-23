@@ -15,6 +15,18 @@ Every build is published only after a maintainer approves the run: the
 publishing job runs in the `release` GitHub environment, which has a required
 reviewer (#593). A merge on `main` therefore never reaches installs on its own.
 
+## First start after the cover change (#935)
+
+After the update that contains
+[#935](https://github.com/mjcc30/auris/issues/935), the first start moves the
+covers out of the library index, once, in the background. On a Raspberry Pi with
+16,600 tracks on an SD card it took about 7 minutes and wrote 9.4 GB; the first
+answer came after 14 seconds, and some covers may be missing until the move
+ends. It needs 512 MB of free disk space: with less, nothing is moved, the
+covers are still shown and Auris tries again at the next start. Going back to an
+older version keeps tracks, playlists and favorites, but loses the covers until
+a scan.
+
 ## From the web UI
 
 1. Open **Settings → System**. The **Update** row shows the installed
