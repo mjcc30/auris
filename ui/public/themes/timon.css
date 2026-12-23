@@ -30,7 +30,6 @@
 }
 
 .sidebar { background: var(--player-bg); }
-.topbar { background: rgba(26, 23, 31, 0.92); }
 .output-menu, .more-menu { background: rgba(47, 42, 52, 0.97); }
 .np-cover.nocover { color: var(--on-accent); }
 .switch.on .knob { background: var(--on-accent); }

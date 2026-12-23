@@ -30,13 +30,14 @@
 [data-theme="light"] .nav-item.active { background: rgba(0, 0, 0, 0.1); }
 [data-theme="light"] .src-item:hover { background: rgba(0, 0, 0, 0.05); }
 [data-theme="light"] .src-item.active { background: rgba(0, 0, 0, 0.08); }
-[data-theme="light"] .topbar { background: rgba(245, 245, 245, 0.92); }
 [data-theme="light"] .switch { background: #c8c8c8; }
 [data-theme="light"] .switch.on { background: var(--accent); }
 /* #900 : data-scheme covers the light theme packs too (accent.ts). --accent is
    only guaranteed 3:1 there: text, and icons on a hover ground, take the ink. */
 [data-scheme="light"] :is(.tab-item.active, .chip-btn.active, .chip-btn.active:hover, .sys-ic.active, .np-text a, .np-credits a) { color: var(--accent-ink); }
 [data-scheme="light"] :is(.controls .play, .controls .play:hover, .display-controls button.big, .np-cover.nocover) { color: var(--on-accent); }
+/* #951: a light pack's dark text cannot be read on the black full-screen cover. */
+[data-theme="dark"][data-scheme="light"] .zen { background: color-mix(in srgb, var(--bg) 96%, transparent); }
 [data-theme="light"] .btn.ghost:hover { background: #e2e2e2; border-color: #c0c0c0; }
 [data-theme="light"] input[type="text"], [data-theme="light"] input[type="password"], [data-theme="light"] select {
   background: #ffffff; color: var(--text);

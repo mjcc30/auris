@@ -34,8 +34,6 @@
 
 /* A pack sits on the dark base: these rules hard-code dark or white-alpha colors. */
 .sidebar { background: var(--player-bg); }
-.topbar { background: rgba(243, 238, 232, 0.92); }
-.output-menu, .more-menu { background: rgba(251, 249, 247, 0.97); }
 .nav-item:hover, .src-item:hover, .icon-btn:hover, .crumb-btn:hover { background: var(--hover); }
 .nav-item.active { background: rgba(37, 29, 31, 0.12); }
 .switch:not(.on) { background: var(--border-strong); }
