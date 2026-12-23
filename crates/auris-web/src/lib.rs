@@ -585,6 +585,11 @@ pub fn router(state: AppState) -> Router {
         .merge(subsonic::router())
         .route("/", get(index_html))
         .route("/{*path}", get(static_asset))
+        // port 80 of the Tailscale name leads to HTTPS, before any auth — #940
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            remote_access::https_redirect,
+        ))
         // Serve yes, Funnel no: outermost layer, before any auth — #850
         .layer(axum::middleware::from_fn(remote_access::funnel_guard))
         .with_state(state)
@@ -702,7 +707,8 @@ pub async fn serve(state: AppState, addr: SocketAddr) -> anyhow::Result<()> {
     *state_mr.bound_addr.write().unwrap() = Some(bound);
     // multicast beacon for multiroom peer discovery (#23) — after the
     // bind, to announce the right base URL
-    multiroom::spawn_beacon(state_mr);
+    multiroom::spawn_beacon(state_mr.clone());
+    remote_access::spawn_redirect_sync(state_mr);
     tracing::info!("interface web: http://{addr}");
     // the peer address is what the control routes decide on — #896
     let app = app.into_make_service_with_connect_info::<SocketAddr>();

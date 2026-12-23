@@ -436,3 +436,14 @@ async fn no_daemon_binary_returns_an_explicit_error_886() {
     assert!(d.socket_args().is_empty());
     std::fs::remove_dir_all(&dir).ok();
 }
+
+#[test]
+fn the_published_address_is_remembered_and_forgotten_940() {
+    let d = TailscaleDaemon::new(temp_dir("published"));
+    assert_eq!(d.published_url(), None);
+    let url = Some("https://box.example-tailnet.ts.net".to_string());
+    d.set_published_url(url.clone());
+    assert_eq!(d.published_url(), url);
+    d.set_published_url(None);
+    assert_eq!(d.published_url(), None);
+}

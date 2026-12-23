@@ -7,6 +7,11 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+mod http_redirect;
+pub use http_redirect::{
+    HttpPort, REDIRECT_PATH, auris_serve_flags, http_port, redirect_location, redirect_target,
+};
+
 /// HTTPS ports `tailscale serve` accepts, in order of preference.
 pub const SERVE_HTTPS_PORTS: [u16; 3] = [443, 8443, 10000];
 
@@ -82,9 +87,7 @@ pub fn analyze(
         return build(RemoteState::Stopped, None, 443, auris_port, security);
     }
     let free_port = free_https_port(serve);
-    let serve: Value = serve
-        .and_then(|s| serde_json::from_str(s).ok())
-        .unwrap_or(Value::Null);
+    let serve = parse_serve(serve);
     if let Some((host, port)) = auris_publication(&serve, auris_port) {
         let url = if port == 443 {
             format!("https://{host}")
@@ -107,15 +110,19 @@ pub fn analyze(
 /// means nothing is published yet, so 443). Used by `analyze` and by the
 /// `serve` action of #874.
 pub fn free_https_port(serve: Option<&str>) -> u16 {
-    let serve: Value = serve
-        .and_then(|s| serde_json::from_str(s).ok())
-        .unwrap_or(Value::Null);
-    let used = used_ports(&serve);
+    let used = used_ports(&parse_serve(serve));
     SERVE_HTTPS_PORTS
         .iter()
         .copied()
         .find(|p| !used.contains(p))
         .unwrap_or(SERVE_HTTPS_PORTS[2])
+}
+
+/// Absent or unparseable output reads as an empty configuration.
+fn parse_serve(serve: Option<&str>) -> Value {
+    serve
+        .and_then(|s| serde_json::from_str(s).ok())
+        .unwrap_or(Value::Null)
 }
 
 fn build(
