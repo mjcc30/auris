@@ -24,22 +24,22 @@ function renderRows(tracks: Track[]): string {
 describe("TrackTable — album et format (#833)", () => {
   it("album vide → « — » dans la cellule album", () => {
     const html = renderRows([{ ...base, album: "" }]);
-    expect(html).toContain('<td class="hide-sm">Artiste</td><td class="hide-sm">—</td>');
+    expect(html).toContain('title="Artiste">Artiste</td><td class="hide-sm cell-text col-album">—</td>');
   });
 
   it("album « Album inconnu » → « — »", () => {
     const html = renderRows([{ ...base, album: "Album inconnu" }]);
-    expect(html).toContain('<td class="hide-sm">Artiste</td><td class="hide-sm">—</td>');
+    expect(html).toContain('title="Artiste">Artiste</td><td class="hide-sm cell-text col-album" title="Album inconnu">—</td>');
   });
 
   it("album connu inchangé", () => {
     const html = renderRows([{ ...base, album: "Blue" }]);
-    expect(html).toContain('<td class="hide-sm">Artiste</td><td class="hide-sm">Blue</td>');
+    expect(html).toContain('title="Artiste">Artiste</td><td class="hide-sm cell-text col-album" title="Blue">Blue</td>');
   });
 
   it("format absent → « — » au lieu d'un badge vide", () => {
     const html = renderRows([{ ...base, album: "Blue", format: null }]);
-    expect(html).toContain('<td class="hide-sm">Blue</td><td class="hide-sm">—</td>');
+    expect(html).toContain('title="Blue">Blue</td><td class="hide-sm col-format">—</td>');
     expect(html).not.toContain('<span class="badge"></span>');
   });
 

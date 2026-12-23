@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import { ACCENT_PRESETS, bugReportUrl, cl, contrastRatio, luminance, onAccentFor, shade, slugify } from "./text";
+import { ACCENT_PRESETS, bugReportUrl, cl, contrastRatio, luminance, onAccentFor, shade, slugify, titleCellClass } from "./text";
+
+describe("titleCellClass (#902)", () => {
+  it("lets only a title with an unbroken word break inside it", () => {
+    expect(titleCellClass("Another fairly long title, with ordinary words")).toBe("cell-title");
+    expect(titleCellClass("01_artist_-_untagged_file_name.flac")).toBe("cell-title long-word");
+    expect(titleCellClass(`Fifteen ${"a".repeat(15)}`)).toBe("cell-title");
+    expect(titleCellClass(`Sixteen ${"a".repeat(16)}`)).toBe("cell-title long-word");
+  });
+});
 
 describe("slugify", () => {
   it("normalise un nom de source en identifiant", () => {

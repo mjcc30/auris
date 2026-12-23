@@ -8,6 +8,8 @@
   :root { --tabbar-h: calc(61px + env(safe-area-inset-bottom)); }
   /* #433 : cibles tactiles 56px sur les contrôles primaires en mobile */
   .btn { min-height: var(--tap-min); }
+  /* #902: an album's toolbar was 23px wider than a 700px screen */
+  .toolbar { flex-wrap: wrap; }
   /* #435 : cartes à aperçu — au moins 2 colonnes même sur petit écran */
   .app-cards { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); }
   .tabbar {

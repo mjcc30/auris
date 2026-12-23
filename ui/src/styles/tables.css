@@ -23,6 +23,26 @@
 .tracks .num { color: var(--text-dim); width: 40px; font-variant-numeric: tabular-nums; }
 .num-time { font-variant-numeric: tabular-nums; color: var(--text-dim); white-space: nowrap; }
 
+/* #902: the actions stay on one line, and a long text never pushes them out.
+   Phones keep their wrapping titles and only break an unbroken long word;
+   above 640px a row is one line. */
+.tracks-box { container-type: inline-size; margin-top: 8px; }
+.tracks-box > .tracks { margin-top: 0; }
+.tracks .row-actions { width: 1px; white-space: nowrap; }
+.tracks .cell-title.long-word { overflow-wrap: anywhere; }
+@media (min-width: 641px) {
+  .tracks .cell-title, .tracks .cell-text { max-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tracks .cell-title { width: 40%; }
+  .tracks .cell-text { width: 20%; }
+  .cell-line { display: flex; align-items: center; }
+  .cell-line > * { flex-shrink: 0; }
+  .cell-line > .cell-name { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+}
+/* A narrow table (tablet, side bar, open panel) drops secondary columns so
+   that the title stays readable next to the actions. */
+@container (max-width: 900px) { .tracks .col-format { display: none; } }
+@container (max-width: 700px) { .tracks .col-album { display: none; } }
+
 .badge {
   display: inline-block;
   font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em;

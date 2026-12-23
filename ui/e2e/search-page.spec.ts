@@ -289,7 +289,7 @@ test.describe("Recherche multi-sources — regroupement et icône par source (#7
 
     // TrackTable rows also display distinct source icons with title + aria-label
     await expect(page.locator(".content h2", { hasText: "Titres (2)" })).toBeVisible();
-    const trackRows = page.locator(".content h2", { hasText: "Titres (2)" }).locator("+ table.tracks tbody tr");
+    const trackRows = page.locator(".content h2", { hasText: "Titres (2)" }).locator("+ .tracks-box tbody tr");
     await expect(trackRows).toHaveCount(2);
     await expect(trackRows.nth(0).locator(".src-badge")).toHaveAttribute("title", "Ma musique (PC)");
     await expect(trackRows.nth(0).locator(".src-badge")).toHaveAttribute("aria-label", "Ma musique (PC)");

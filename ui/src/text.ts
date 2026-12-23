@@ -12,6 +12,13 @@ export function slugify(s: string): string {
     .replace(/^-+|-+$/g, "") || "source";
 }
 
+/// Class of a track table's title cell (#902). A word of 16 characters or more
+/// is wider than the column a phone leaves to titles: only then may it break,
+/// since allowing it everywhere would reflow ordinary titles.
+export function titleCellClass(title: string): string {
+  return /\S{16}/.test(title) ? "cell-title long-word" : "cell-title";
+}
+
 /// Compte traduit avec singulier/pluriel : cl(1, "titre", "titres") → « 1 titre ».
 export function cl(n: number, one: string, many: string): string {
   return t(`{count} ${n === 1 ? one : many}`, { count: n });
