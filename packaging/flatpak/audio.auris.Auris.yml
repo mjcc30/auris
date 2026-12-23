@@ -11,7 +11,6 @@ command: auris
 finish-args:
   - --share=network
   - --share=ipc
-  - --socket=pipewire
   - --socket=pulseaudio
   - --talk-name=org.freedesktop.Notifications
   - --filesystem=/mnt/nas/musique:ro
@@ -22,17 +21,18 @@ modules:
     buildsystem: simple
     build-commands:
       - install -Dm755 auris /app/bin/auris
-      - install -Dm644 /app/share/metainfo/audio.auris.Auris.metainfo.xml /app/share/metainfo/audio.auris.Auris.metainfo.xml 2>/dev/null || true
+      - install -Dm644 audio.auris.Auris.metainfo.xml -t /app/share/metainfo
+      - install -Dm644 audio.auris.Auris.desktop -t /app/share/applications
+      - install -Dm644 auris.svg /app/share/icons/hicolor/scalable/apps/audio.auris.Auris.svg
     sources:
       - type: archive
+        # the archive holds the bare binary, without a top-level folder
+        strip-components: 0
         url: https://github.com/mjcc30/auris/releases/download/v0.8.0/auris-x86_64-unknown-linux-gnu.tar.gz
         sha256: cdf11327a588de4bfdf59243067499116c4b15a71b3421deab40a244537abe0e
       - type: file
         path: audio.auris.Auris.metainfo.xml
-        dest: /app/share/metainfo
       - type: file
         path: audio.auris.Auris.desktop
-        dest: /app/share/applications
       - type: file
         path: auris.svg
-        dest: /app/share/icons/hicolor/scalable/apps

@@ -3,11 +3,9 @@
 Auris ships as an official Docker image (`ghcr.io/mjcc30/auris`), installed as a
 CasaOS **custom app**.
 
-> **Warning:** the fix of [#935](https://github.com/mjcc30/auris/issues/935) is
-> not released yet: the published `latest` image is still the old one, and its
-> first scan of a large library with embedded covers can use about 2 GB of
-> memory. Until the next release, do not install it on a small NAS that already
-> runs many services.
+> **Warning:** use Auris 0.9.1 or later. In older images, the first scan of a
+> large library with embedded covers can use 2 GB of memory or more
+> ([#935](https://github.com/mjcc30/auris/issues/935)).
 
 ## Before you install
 
@@ -39,11 +37,10 @@ interface is in French by default; the labels below are quoted as shown.
    (local folder).
 2. Type a name, set **Chemin du dossier** (folder path) to `/music`, then click
    **Ajouter la source**.
-3. Scan it with the **Scanner cette source** button on the source card. The
-   published `latest` image still holds an older interface
-   ([#947](https://github.com/mjcc30/auris/issues/947), fixed in the next
-   release) whose card has no such button: there, open **Bibliothèque**
-   (library) and click **Scanner la source**.
+3. Scan it with the **Scanner cette source** button on the source card. Images
+   before 0.9.1 hold an older interface
+   ([#947](https://github.com/mjcc30/auris/issues/947)) whose card has no such
+   button: there, open **Bibliothèque** (library) and click **Scanner la source**.
 
 Your tracks then appear in **Bibliothèque**.
 

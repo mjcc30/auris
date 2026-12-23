@@ -6,8 +6,10 @@
 #   cp packaging/rpm/auris.service ~/rpmbuild/SOURCES/
 #   python3 packaging/rpm/update-spec.py vX.Y.Z
 #   rpmbuild -bb ~/rpmbuild/SPECS/auris.spec
+# The binary is packaged as published; the host's strip cannot read an aarch64 one.
+%global __strip /bin/true
 Name:           auris
-Version:        0.8.0
+Version:        0.9.1
 Release:        1%{?dist}
 Summary:        Lecteur audiophile style Volumio
 License:        AGPL-3.0-only
@@ -24,7 +26,8 @@ en DoP, radios internet, sources NAS/UPnP/YouTube/Jamendo, multiroom, plugins
 communautaires. Interface web embarquee sur http://<hote>:3000/.
 
 %prep
-%setup -q
+# -c: the archive holds the bare binary, without a top-level folder.
+%setup -q -c
 
 %build
 # Binaire deja compile (asset de release GitHub).

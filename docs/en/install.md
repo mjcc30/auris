@@ -1,6 +1,6 @@
 # Install Auris
 
-> **Release channel (#285):** until v1.0.0, the only published release is the rolling **`nightly`** prerelease (rebuilt every night from `main`). Stable packages (.deb/.rpm/.flatpak/disk images) will be published again with v1.0.0.
+> **Release channel (#285):** stable packages (.deb/.rpm/.flatpak/installer) are published from v0.9.1 on. `install.sh` still installs the rolling **`nightly`** prerelease, rebuilt every night from `main`.
 
 ## User install (default, no root) — cross-platform
 
@@ -140,7 +140,7 @@ the `auris` user, the data-dir `/var/lib/auris` and the systemd unit
 ## .deb package (Debian / Ubuntu / Raspberry Pi OS)
 
 ```bash
-V=v1.0.0   # stable packages (.deb/.rpm/.flatpak/images) are published from v1.0.0 (#285) — until then: install.sh or the nightly binaries
+V=v0.9.1
 curl -fsSLO "https://github.com/mjcc30/auris/releases/download/$V/auris_${V#v}-1_amd64.deb"   # or _arm64.deb
 sudo apt install ./auris_*-1_amd64.deb
 # the auris.service unit is enabled and started automatically
@@ -152,7 +152,7 @@ Removal: `sudo apt purge auris`.
 ## .rpm package (Fedora / RHEL / openSUSE)
 
 ```bash
-V=v1.0.0
+V=v0.9.1
 curl -fsSLO "https://github.com/mjcc30/auris/releases/download/$V/auris-${V#v}-1.x86_64.rpm"  # or .aarch64.rpm
 sudo dnf install ./auris-*-1.x86_64.rpm
 ```
@@ -182,8 +182,8 @@ Download `auris-setup-x64.exe` from the [releases](https://github.com/mjcc30/aur
 ## Flatpak (Linux x86_64)
 
 ```bash
-# signed bundle from the release:
-curl -fsSLO https://github.com/mjcc30/auris/releases/download/v1.0.0/auris.flatpak
+# bundle from the release:
+curl -fsSLO https://github.com/mjcc30/auris/releases/download/v0.9.1/auris.flatpak
 flatpak install --user auris.flatpak
 flatpak run audio.auris.Auris serve --port 3000
 # or via Flathub once the package is submitted: flatpak install flathub audio.auris.Auris
@@ -197,8 +197,8 @@ nix run 'github:mjcc30/auris/nix-nightly?dir=packaging/nix#auris' -- serve --por
 ```
 
 The flake packages the release binary for your platform
-(`packaging/nix/flake.nix`, validated in CI by `nix build`). Before v1.0.0 the
-only published channel is `nightly`, whose binary changes on every build: the
+(`packaging/nix/flake.nix`, validated in CI by `nix build`). It follows the
+`nightly` channel for now, whose binary changes on every build: the
 nightly job re-pins its hashes on the rolling `nix-nightly` branch, so install
 from that branch rather than `main`.
 
@@ -217,11 +217,13 @@ xz -dkc auris-rpi-vX.Y.Z.img.xz | sudo dd of=/dev/sdX bs=4M status=progress conv
 ## Standalone binaries (Linux / macOS / Windows)
 
 Download your platform's asset from the
-[`nightly` prerelease](https://github.com/mjcc30/auris/releases/tag/nightly) (only release published until v1.0.0, #285):
+[latest stable release](https://github.com/mjcc30/auris/releases/latest) or from the
+[`nightly` prerelease](https://github.com/mjcc30/auris/releases/tag/nightly):
 
 - `auris-x86_64-unknown-linux-gnu.tar.gz`
 - `auris-aarch64-unknown-linux-gnu.tar.gz` (Raspberry Pi 4/5 64-bit)
-- `auris-x86_64-apple-darwin.tar.gz` / `auris-aarch64-apple-darwin.tar.gz`
+- `auris-armv7-unknown-linux-gnueabihf.tar.gz` (32-bit ARM)
+- `auris-aarch64-apple-darwin.tar.gz` (Apple Silicon; no Intel build)
 - `auris-x86_64-pc-windows-msvc.tar.gz` (tagged releases also ship a `.zip`)
 
 Verify integrity with the per-target checksum file published next to the asset, e.g. `checksums-x86_64-unknown-linux-gnu.txt` (`sha256sum -c`).

@@ -3,7 +3,7 @@
 ;   iscc /DAppDir=<dir contenant auris.exe> packaging\windows\auris.iss
 ; La version est réécrite par packaging/windows/update-iss.py à chaque release.
 #define MyAppName "Auris"
-#define MyAppVersion "0.8.0"
+#define MyAppVersion "0.9.1"
 #define MyAppPublisher "mjcc30"
 #define MyAppURL "https://auris.audio"
 #define MyAppExeName "auris.exe"
