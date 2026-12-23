@@ -135,8 +135,9 @@ from any other source. `src://` URIs accept percent-encoding
 | GET | `/api/audio/devices` | DACs detected on **all** audio hosts (WASAPI/ALSA/CoreAudio…), deduplicated: a DAC hot-plugged appears without restarting (capabilities, rates, `is_default`, `is_bluetooth` #34) |
 | POST | `/api/audio/device` | `{name?}` selects the DAC — name validated against the real list (400 + list of names if unknown), switches playback to `local` mode and **persists** `audio_device` + `output_mode` in `config.toml` (`null` = OS default output) |
 | GET | `/api/system/info` | version, OS, uptime, counts |
-| GET | `/api/system/update` | last update check (`?refresh=true` forces a fresh GitHub check, #402) |
-| POST | `/api/system/update` | applies the update (restart required) |
+| GET | `/api/system/update` | last update check (`?refresh=true` forces a fresh GitHub check, #402). In the Docker image (#952) `channel` is always `stable`; no published stable release is not an error (`update_available: false`), and the `notes` of a newer one start with how to update the container |
+| POST | `/api/system/update` | applies the update: `{updated: true, info, restart_required: true}`, or `{updated: false, error}`. In the Docker image the in-place install is refused this way: pull the new image and recreate the container (#952) |
+| POST | `/api/system/update/channel` | `{channel}` (`stable` or `nightly`): switches the channel and saves it to `config.toml` (#309): `{ok, channel}`, where `channel` is the one in use, always `stable` in the Docker image |
 | GET | `/api/system/storage` | data-dir disk usage (`used/total/free_bytes`) |
 | GET | `/api/system/logs` | last 400 log lines (raw text, ANSI stripped) |
 | POST | `/api/system/reset` | factory reset: body `{"confirm":"RESET"}` (else 400) |
@@ -148,7 +149,8 @@ from any other source. `src://` URIs accept percent-encoding
 | GET | `/api/remote-access/tailscale/status` | Status of the Tailscale binary Auris can use (#874): `{installed, version, path, source, managed_path}`; `source` is `data` (`<data_dir>/bin`, managed by Auris) or `path` (PATH). Read-only |
 | POST | `/api/remote-access/tailscale/install` | Downloads the official stable static tarball for the host platform (pkgs.tailscale.com, SHA256 verified against the published `.sha256`) into `<data_dir>/bin/` (#874): `{installed, version, path, release}`, or `{installed: false, error}`. Linux only (no static tarball for Windows/macOS). The UI asks for consent first |
 | POST | `/api/remote-access/tailscale/up` | Runs `tailscale up` on the first binary found (managed, then PATH, then the default install locations), bounded wait (#874): `{ok, output, login_url?, error?}`. On a headless server `login_url` is the `https://login.tailscale.com/a/...` address to open to authenticate; `output` keeps whatever the command printed before the timeout |
-| POST | `/api/remote-access/tailscale/serve` | Runs `tailscale serve --bg --https=<port> http://127.0.0.1:<auris_port>` on the first free HTTPS port (#874): `{ok, output, error?}` |
+| POST | `/api/remote-access/tailscale/serve` | Runs `tailscale serve --bg --https=<port> http://127.0.0.1:<auris_port>` on the first free HTTPS port (#874): `{ok, output, error?}`. On success it also publishes port 80 as a [redirect to HTTPS](REMOTE-ACCESS.md#the-name-typed-without-https), unless that port is already used (#940) |
+| DELETE | `/api/remote-access/tailscale/serve` | Switches remote access off (#940): removes the port 80 redirect and the HTTPS entries that lead to this Auris, no other: `{ok, output, error?}`; nothing to remove is `ok`. `ok` is false with `error` when the `tailscale serve` configuration cannot be read |
 
 A request carrying the `Tailscale-Funnel-Request` header (it came through
 Tailscale Funnel, i.e. from the public Internet) gets a bare `404` on every

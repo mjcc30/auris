@@ -1,13 +1,55 @@
 # HANDOFF.md — recovery after session loss
 
-## Next (2026-12-22)
+## Next (2026-12-23)
 
-- #935 (the first scan exhausts memory on a small NAS): in progress.
-- Then #939 (a track played before the first scan never gets its album) and #943 (albums look empty after upgrading from v0.8.0 until a rescan).
-- In progress: #931 (second instance not detected when a token is set), #911 (Timon palette).
-- Then the UI series #901 to #910.
+- Done: #931, #911, #947, #952, #951, #935 and #940 (entries below).
+- In progress: #939 (a track played before the first scan never gets its album), #957 (a build without a known commit is always offered the nightly, PR #966), #901 (gold outlined buttons, PR #964).
+- Then #943 (albums look empty after upgrading from v0.8.0 until a rescan), #956 (one write on a nearly full disk can destroy the index), the UI series #902 to #910, #955, #958 and #959.
 - Still open: #841, part 2 (remote tracks in favorites and playlists).
-- #947: the Docker image ships the web interface of 2026-11-28 (`ui/dist` is committed, the `Dockerfile` copies it, `docker.yml` does not build the UI).
+- #934 stays open until the CasaOS guide is followed on a real CasaOS.
+- Release: no stable release is published on GitHub. The v0.9.0 run built the binaries of its five targets on 2026-12-19, then its packaging jobs failed because the tag had been removed from GitHub by the owner; the Docker image `latest` of that day exists and holds an old interface.
+
+## 2026-12-23 (v100) — #940 the Tailscale name typed without https (PR #962, merged)
+
+- Auris also publishes port 80 of the Tailscale name towards the reserved path `/__tailscale-https`, which answers a 307 to the HTTPS address read from Tailscale (never from `Host`), or a 404; the interface is never served over HTTP. An installation that already has remote access gets it at the next start. New route `DELETE /api/remote-access/tailscale/serve` removes both entries.
+- **Measured** on a real Raspberry Pi with a real Tailscale: the port 80 entry was added at start, the HTTPS entry unchanged, and the name opened with `http://` from the owner's device (before: connection impossible).
+- **Limits**: after a late Tailscale connection the redirect can take about 4 min 16 s; the `DELETE` route was not called on the real machine; no switch-off or copy button yet (#958); if Auris itself listens on port 80 there is no redirect (read in the code, not tried).
+
+## 2026-12-23 (v99) — #935 covers stored once, outside the index (PR #961, merged)
+
+- Each distinct picture is one file in `library-covers/`; the library is flushed at the end of a scan and at shutdown. An existing library is converted in the background at the first start; it needs 512 MB free, and gives up after five crashes in the same step.
+- **Measured**: copy of a real library (16,622 tracks, Linux x86_64): disk 2,939 MB to 194 MB, memory after showing 4,000 covers 1,728 MB to 91 MB. First scan of 16,008 generated tracks: peak memory 2,427 MB to 44 MB. On a Raspberry Pi (arm64, a copy of the library on the SD card): conversion 6 min 36 s, 9.4 GB written, peak 329 MB, first answer after 14.4 s.
+- **Limits**: a real power cut was not measured; an older version keeps everything but the covers, until a scan; one write on an almost full disk can destroy the index, already true before (#956).
+
+## 2026-12-23 (v98) — #951 page title readable with every theme pack (PR #954, merged)
+
+- The title band and the menus take their colour from the theme; the full-screen cover has a light ground with the light packs.
+- **Measured** on a real isolated server, contrast with Classipod: page title 1.09:1 to 9.33:1, menu title 1.01 to 13.47, full-screen cover title 1.10 to 10.24.
+- **Limits**: the full-screen cover title is still invisible in the default light theme (#955); with a light pack written by a user, the side bar and the player stay black if the pack does not set them; not tried on a real phone, Safari or Firefox.
+
+## 2026-12-23 (v97) — #952 commit and update notice in the Docker image (PR #960, merged)
+
+- The build scripts take the commit from `GIT_REV`, else from git. The image sets `AURIS_CONTAINER_IMAGE=1`: the in-place install is refused and only stable releases are offered.
+- **Measured** on a real amd64 container: the commit is shown instead of `unknown`, the nightly is no longer offered, the install route answers with the refusal.
+- **Limits**: the notice of a newer stable release still shows the install button (#959); outside Docker, a build without a known commit is still offered the nightly (#957); `edge` users are not told about new builds of `main`; arm64 image and NAS not tried.
+
+## 2026-12-22 (v96) — #947 web interface built inside the Docker image (PR #953, merged)
+
+- The `Dockerfile` builds the UI in its own Node stage; before, it copied the committed `ui/dist`, so `edge` and `latest` both held the interface of 2026-11-28.
+- **Measured** on a real amd64 container: same 16 files as a separate build of `ui/`, the scan button is there (3 of 3 tracks found), image 797.3 MB to 798.4 MB.
+- **Limits**: `latest` stays outdated until the next release; arm64 image, docker compose and sound output from the container not tried.
+
+## 2026-12-22 (v95) — #911 Timon palette (PR #950, merged)
+
+- Two cards in Settings > Appearance, Timon (dark) and Timon Light; gold stays the default. A pack now shows its own accent while the saved accent is the default gold, so Aurora becomes violet and Classipod blue.
+- **Measured**: default dark and light themes unchanged to the pixel on Home and Now playing; main text at least 10.89:1 in the new packs; checked on a real isolated server in Chromium and WebKit.
+- **Limits**: the accent row still marks the gold swatch with a pack; the French cards show the raw names `timon` and `timon-light`; the browser bar stays dark with Timon Light; not tried on a real phone, Safari or Firefox.
+
+## 2026-12-22 (v94) — #931 second instance detected when a token is set (PR #948, merged)
+
+- The start-up reuses the probe of `auris stop`/`status` (`control::is_auris`); no token is sent to the program on the port.
+- **Measured** with two `auris serve` on one data dir, Windows and WSL: with a token, the second one now exits 0 ("already running") instead of 1 on the library lock.
+- **Limits**: a program that accepts the connection but never answers delays the start by about 5 s (0.8 s before); a protected Auris with another data dir on the same port is reported as already running; not tried on macOS or a Raspberry Pi.
 
 ## 2026-12-22 (v93) — #941 `auris logs` with a volatile journal (PR #946, merged)
 
