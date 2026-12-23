@@ -31,7 +31,7 @@ impl PrepareHandle {
     /// thread never waits for it: a preparation blocked in a yt-dlp
     /// extraction or a Spotify search is not interruptible, and waiting
     /// for it froze Next/Stop for up to 3 s. The task is best-effort: it
-    /// finishes on its own (or sees `cancel` before it starts) and its
+    /// sees `cancel` before its next search or extraction (#869) and its
     /// result goes to a dropped channel.
     fn stop(self) {
         self.cancel.store(true, Ordering::SeqCst);
@@ -54,10 +54,7 @@ fn spawn_prepare(sources: Arc<SourcesManager>, uri: String) -> PrepareHandle {
             Err(_) => return,
         };
         rt.block_on(async {
-            if cancel2.load(Ordering::SeqCst) {
-                return;
-            }
-            match sources.prepare_uri(&uri).await {
+            match sources.prepare_uri(&uri, cancel2).await {
                 Ok(()) => {
                     let _ = msg_tx.send(PrepareMsg::Done(uri));
                 }
@@ -144,6 +141,16 @@ impl Engine {
             h.stop();
         }
         self.prepare_done_uri = None;
+    }
+
+    /// `clear_prepare` when `opening` starts. If it is the track under
+    /// preparation, the preparation goes on: the open waits for it and
+    /// reuses what it found (#869).
+    pub(super) fn clear_prepare_for(&mut self, opening: &str) {
+        if self.prepare_done_uri.as_deref() == Some(opening) {
+            self.prepare_next = None; // dropped without setting `cancel`
+        }
+        self.clear_prepare();
     }
 }
 
@@ -273,6 +280,36 @@ mod tests {
         if let Some(m) = engine.mixer.take() {
             m.stop();
         }
+    }
+
+    /// Whether starting `opening` cancels a running preparation of NEXT.
+    fn cancelled_by_opening(opening: &str) -> bool {
+        let mut engine = playing_engine();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let (_msg_tx, msg_rx) = mpsc::channel();
+        engine.prepare_next = Some(PrepareHandle {
+            msg_rx,
+            cancel: cancel.clone(),
+        });
+        engine.prepare_done_uri = Some(NEXT.into());
+        engine.start_track(opening.into(), None);
+        assert!(engine.prepare_next.is_none());
+        assert!(engine.prepare_done_uri.is_none());
+        let cancelled = cancel.load(Ordering::SeqCst);
+        cleanup(engine);
+        cancelled
+    }
+
+    /// The usual Next opens the track under preparation: cancelling it would
+    /// run the same searches a second time.
+    #[test]
+    fn opening_the_track_under_preparation_lets_it_end_869() {
+        assert!(!cancelled_by_opening(NEXT));
+    }
+
+    #[test]
+    fn opening_another_track_cancels_the_preparation_869() {
+        assert!(cancelled_by_opening(CURRENT));
     }
 
     #[test]
