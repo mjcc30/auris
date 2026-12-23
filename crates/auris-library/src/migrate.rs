@@ -19,6 +19,7 @@ use std::time::Duration;
 use auris_core::{AurisError, MutexExt, Result};
 
 use crate::covers::{CoverStore, FLUSH_LIMIT, flush};
+use crate::disk::{Tree, open_db};
 use crate::{TREE_COVERS, TREE_TRACKS, se};
 
 pub(crate) const INDEX_DIR: &str = "library";
@@ -38,19 +39,10 @@ const DONE: &str = "done";
 const MAX_TRIES: u8 = 5;
 /// Picture bytes read per batch: what sled holds in memory at once.
 const BATCH_BYTES: usize = 64_000_000;
-/// Enough for the index; pictures are not in it any more.
-const CACHE_BYTES: u64 = 64_000_000;
 /// Free disk space without which the migration does not start: sled cannot open
 /// an index on a full disk, so filling it would stop the server at every start.
 /// A library of 16,000 tracks needs about 370 MB.
 pub(crate) const COPY_FREE_BYTES: u64 = 512_000_000;
-
-fn open_db(path: &Path) -> sled::Result<sled::Db> {
-    sled::Config::new()
-        .path(path)
-        .cache_capacity(CACHE_BYTES)
-        .open()
-}
 
 /// sled releases its files a moment after the last handle is dropped.
 fn retry<T, E>(mut f: impl FnMut() -> std::result::Result<T, E>) -> std::result::Result<T, E> {
@@ -203,7 +195,7 @@ pub(crate) enum Counting {
 }
 
 /// Counts a batch before it starts: a death leaves the count.
-fn start_try(covers: &CoverStore, progress: &sled::Tree) -> Result<()> {
+fn start_try(covers: &CoverStore, progress: &Tree) -> Result<()> {
     let tries = progress.get(TRIES).map_err(se)?.map_or(0, |v| v[0]);
     if tries >= MAX_TRIES {
         return Err(AurisError::other(format!(
@@ -223,7 +215,7 @@ fn start_try(covers: &CoverStore, progress: &sled::Tree) -> Result<()> {
 }
 
 /// `TRIES` is still set only if the process died on the way.
-fn end_try(covers: &CoverStore, progress: &sled::Tree) -> Result<()> {
+fn end_try(covers: &CoverStore, progress: &Tree) -> Result<()> {
     {
         let mut counting = covers.counting.lock_or_recover();
         progress.remove(TRIES).map_err(se)?;
@@ -249,12 +241,7 @@ pub(crate) fn stop_counting(covers: &CoverStore) -> Result<()> {
     Ok(())
 }
 
-fn copy_batch(
-    old: &Path,
-    covers: &CoverStore,
-    progress: &sled::Tree,
-    max_bytes: usize,
-) -> Result<bool> {
+fn copy_batch(old: &Path, covers: &CoverStore, progress: &Tree, max_bytes: usize) -> Result<bool> {
     let from = retry(|| open_db(old)).map_err(se)?;
     let pictures = from.open_tree(TREE_COVERS).map_err(se)?;
     let tracks = covers.db.open_tree(TREE_TRACKS).map_err(se)?;

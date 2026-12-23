@@ -10,6 +10,7 @@ use std::time::Duration;
 use auris_core::{AurisError, MutexExt, Result, to_hex, write_atomic};
 use sha2::{Digest, Sha256};
 
+use crate::disk::{Index, Tree};
 use crate::migrate::{Counting, INDEX_DIR};
 use crate::{TREE_COVERS, se};
 
@@ -21,14 +22,14 @@ const TREE_COVER_REFS: &str = "cover_refs";
 pub(crate) const FLUSH_LIMIT: Duration = Duration::from_secs(60);
 
 pub(crate) struct CoverStore {
-    pub(crate) db: sled::Db,
+    pub(crate) db: Index,
     index_dir: PathBuf,
     dir: PathBuf,
     /// Created by the first write, see `open`.
-    refs: OnceLock<sled::Tree>,
+    refs: OnceLock<Tree>,
     /// Pictures an older Auris stored in the index. Empty, unless they could
     /// not be moved out (see `migrate`).
-    inline: sled::Tree,
+    inline: Tree,
     /// Held from the file to its reference, so that `sweep` sees both or none.
     writing: Mutex<()>,
     pub(crate) counting: Mutex<Counting>,
@@ -37,7 +38,7 @@ pub(crate) struct CoverStore {
 }
 
 impl CoverStore {
-    pub(crate) fn open(data_dir: &Path, db: &sled::Db) -> Result<Self> {
+    pub(crate) fn open(data_dir: &Path, db: &Index) -> Result<Self> {
         let dir = data_dir.join(COVERS_DIR);
         std::fs::create_dir_all(&dir)?;
         let store = CoverStore {
@@ -62,7 +63,7 @@ impl CoverStore {
         Ok(store)
     }
 
-    fn refs(&self) -> Result<&sled::Tree> {
+    fn refs(&self) -> Result<&Tree> {
         if let Some(refs) = self.refs.get() {
             return Ok(refs);
         }
@@ -118,6 +119,8 @@ impl CoverStore {
     }
 
     fn store(&self, track_id: &[u8], bytes: &[u8]) -> Result<()> {
+        // before the file: it takes room too
+        self.db.check().map_err(se)?;
         let digest = Sha256::digest(bytes);
         let path = self.file(&digest);
         // the length: a power cut can leave a truncated file
@@ -146,11 +149,6 @@ impl CoverStore {
     pub(crate) fn settle(&self) -> Result<()> {
         self.flush(FLUSH_LIMIT)?;
         self.sweep()
-    }
-
-    /// Free space of the disk that holds the index, `None` if unknown.
-    pub(crate) fn free_bytes(&self) -> Option<u64> {
-        fs2::available_space(&self.index_dir).ok()
     }
 
     /// Puts the whole index on disk.

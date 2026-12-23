@@ -13,6 +13,7 @@ use auris_sources::SourcesManager;
 mod browse;
 mod caches;
 mod covers;
+mod disk;
 mod favorites;
 mod groups;
 mod history;
@@ -68,7 +69,7 @@ struct Memos {
 }
 
 pub struct Library {
-    db: sled::Db,
+    db: disk::Index,
     covers: Arc<covers::CoverStore>,
     sources: Arc<SourcesManager>,
     scan_status: Arc<Mutex<ScanStatus>>,
@@ -86,13 +87,30 @@ fn dec<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T> {
 }
 /// Conversion of sled errors into AurisError.
 fn se(e: sled::Error) -> AurisError {
-    AurisError::Storage(e.to_string())
+    match e {
+        sled::Error::Io(e) if e.kind() == std::io::ErrorKind::StorageFull => {
+            AurisError::DiskFull(e.to_string())
+        }
+        e => AurisError::Storage(e.to_string()),
+    }
 }
 
 impl Library {
     /// Opens (or creates) the library in `data_dir/library`.
     pub fn open(data_dir: &Path, sources: Arc<SourcesManager>) -> Result<Self> {
+        let dir = data_dir.join(migrate::INDEX_DIR);
+        let free = Box::new(move || fs2::available_space(&dir).ok());
+        Self::open_on(data_dir, sources, free)
+    }
+
+    fn open_on(
+        data_dir: &Path,
+        sources: Arc<SourcesManager>,
+        free: disk::FreeBytes,
+    ) -> Result<Self> {
         let db = migrate::open_index(data_dir, migrate::COPY_FREE_BYTES)?;
+        let db = disk::Index::new(db, free);
+        db.keep_reserve(&data_dir.join(migrate::INDEX_DIR));
         for t in [
             TREE_TRACKS,
             TREE_BY_URI,
@@ -107,9 +125,9 @@ impl Library {
             TREE_HISTORY,
             TREE_SKIPS,
             TREE_PINS,
+            TREE_LUFS,
         ] {
-            db.open_tree(t)
-                .map_err(|e| AurisError::Storage(e.to_string()))?;
+            db.open_tree(t).map_err(se)?;
         }
         let store: Arc<dyn MatchOverrides> =
             Arc::new(match_overrides::SledMatchOverrides::open(&db)?);
@@ -139,8 +157,8 @@ impl Library {
         let limit = std::time::Duration::from_secs(5);
         let covers = self.covers.clone();
         covers::within(limit, move || {
-            migrate::stop_counting(&covers)?;
-            covers.flush(limit)
+            // both, even if the first is refused
+            migrate::stop_counting(&covers).and(covers.flush(limit))
         })
     }
 
@@ -148,7 +166,7 @@ impl Library {
         self.sources.clone()
     }
 
-    fn tree(&self, name: &str) -> sled::Tree {
+    fn tree(&self, name: &str) -> disk::Tree {
         self.db.open_tree(name).expect("tree sled ouverte a l'init")
     }
 }

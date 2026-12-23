@@ -6,9 +6,10 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use auris_core::{Album, Artist, Favorites, MutexExt, Pins, Result, ShareKind, ShareLink, Track};
-use sled::{Batch, Tree};
+use sled::Batch;
 
 use crate::covers::CoverStore;
+use crate::disk::Tree;
 use crate::index::{album_key_of, merge_album_credits};
 use crate::migrate::{COPY_FREE_BYTES, room};
 use crate::{
@@ -105,7 +106,7 @@ pub(crate) fn regroup(store: &CoverStore, needed: u64) -> Result<usize> {
     ];
     let count = changes.iter().map(|c| c.count).sum();
     if count > 0 {
-        room(store.free_bytes(), needed)?;
+        room(store.db.free_bytes(), needed)?;
         for c in changes {
             c.tree.apply_batch(c.batch).map_err(se)?;
         }
