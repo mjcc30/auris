@@ -151,10 +151,17 @@ fn nightly_available_when_build_unix_unknown() {
         1_800_000_000,
         0,
         "nightly-7fef8411",
-        ""
+        "7fef8411"
     ));
     assert!(!Updater::nightly_update_available(
         0,
+        0,
+        "nightly-7fef8411",
+        "7fef8411"
+    ));
+    // #957: without a commit, the publication date alone offers nothing.
+    assert!(!Updater::nightly_update_available(
+        1_800_000_000,
         0,
         "nightly-7fef8411",
         ""
