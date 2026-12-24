@@ -1,10 +1,17 @@
 //! Test helper: what the current thread logs (#1039).
 
 use std::io::Write;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use auris_core::MutexExt;
-use tracing::subscriber::DefaultGuard;
+use tracing::Dispatch;
+use tracing::subscriber::{DefaultGuard, NoSubscriber};
+
+/// A second subscriber, kept for the whole process. With a single one, tracing
+/// asks only the thread that reaches a log line first whether it is wanted: a
+/// neighbour test without a subscriber then turns that line off for every
+/// thread, and a `TestLog` misses it. With two, tracing asks all of them.
+static SECOND: LazyLock<Dispatch> = LazyLock::new(|| Dispatch::new(NoSubscriber::default()));
 
 /// Keeps the log of this thread until it is dropped.
 pub(crate) struct TestLog {
@@ -27,6 +34,7 @@ impl Write for Sink {
 
 impl TestLog {
     pub(crate) fn start() -> Self {
+        LazyLock::force(&SECOND);
         let text = Sink::default();
         let writer = text.clone();
         let log = tracing_subscriber::fmt()
