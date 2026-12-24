@@ -20,7 +20,7 @@ export function peek<T>(key: string): T | null {
 }
 
 /** Same JSON value. Stops at the first difference, unlike comparing two texts. */
-function same(a: unknown, b: unknown): boolean {
+export function same(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (typeof a !== "object" || typeof b !== "object" || !a || !b || Array.isArray(a) !== Array.isArray(b)) return false;
   const keys = Object.keys(a);
@@ -81,9 +81,17 @@ export function clearCache(): void {
 /** A request whose answer is kept in memory under `key`. */
 export type Query<A extends unknown[], T> = ((...args: A) => Promise<T>) & { key: (...args: A) => string };
 
-export function query<A extends unknown[], T>(key: (...args: A) => string, ttlMs: number | ((...args: A) => number), load: (...args: A) => Promise<T>): Query<A, T> {
+/** `changed` is told when an answer is not the one in memory, to forget what was made from the old
+ * one. Not after a bust: whoever made the change has already forgotten it. */
+export function query<A extends unknown[], T>(key: (...args: A) => string, ttlMs: number | ((...args: A) => number), load: (...args: A) => Promise<T>, changed?: (before: T, now: T) => void): Query<A, T> {
+  const ask = async (...args: A): Promise<T> => {
+    const now = await load(...args);
+    const before = changed && peek<T>(key(...args));
+    if (before && !same(before, now)) changed(before, now);
+    return now;
+  };
   return Object.assign(
-    (...args: A) => cached(key(...args), typeof ttlMs === "number" ? ttlMs : ttlMs(...args), () => load(...args)),
+    (...args: A) => cached(key(...args), typeof ttlMs === "number" ? ttlMs : ttlMs(...args), () => ask(...args)),
     { key },
   );
 }

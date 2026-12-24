@@ -48,6 +48,9 @@ export function Library({ playTrack, playAll, playUri, openSource, say, searchNo
   // Asked by the home page: opened at the first drawing, without the lists behind.
   const [albumDetail, setAlbumDetail] = useState(pendingAlbum);
   const [artistDetail, setArtistDetail] = useState(pendingArtist);
+  // Left by Back or by the menu, an artist opens at its top next time; not while one of its albums is open.
+  const artistId = artistDetail?.id;
+  useEffect(() => (artistId === undefined ? undefined : () => forgetPlace(`artist/${artistId}`)), [artistId]);
   const TRACKS_PAGE = 200;
   const loadMoreTitles = () => {
     setTracksLoading(true);
@@ -110,7 +113,7 @@ export function Library({ playTrack, playAll, playUri, openSource, say, searchNo
     return <AlbumView id={albumDetail.id} title={albumDetail.title} artist={albumDetail.artist} current={current} playAll={playAll} playTrack={playTrack} say={say} favs={favs} onToggleFav={onToggleFav} onBrowseAlbum={browseAlbum} onBack={() => setAlbumDetail(null)} />;
   }
   if (artistDetail) {
-    return <ArtistView id={artistDetail.id} name={artistDetail.name} current={current} playAll={playAll} favs={favs} onToggleFav={onToggleFav} onBrowseAlbum={browseAlbum} onBack={() => { forgetPlace(`artist/${artistDetail.id}`); setArtistDetail(null); }} onOpenAlbum={(a) => setAlbumDetail(a)} />;
+    return <ArtistView id={artistDetail.id} name={artistDetail.name} current={current} playAll={playAll} favs={favs} onToggleFav={onToggleFav} onBrowseAlbum={browseAlbum} onBack={() => setArtistDetail(null)} onOpenAlbum={(a) => setAlbumDetail(a)} />;
   }
   if (plDetail) {
     return (
@@ -291,12 +294,11 @@ export function Library({ playTrack, playAll, playUri, openSource, say, searchNo
 
 /// Vue Favoris (#68) : albums, artistes et titres aimés, résolus côté serveur.
 export function FavoritesView({ playAll, favs, onToggleFav, openAlbum, openArtist, openSource, say, current }: { current?: NowPlaying | null; playAll: (t: Track[]) => void; openAlbum: (a: { id: string; title: string; artist: string }) => void; openArtist: (a: { id: string; name: string }) => void; openSource: (target: string) => void; say: (m: string) => void } & LibProps) {
-  const { data: resolved, error, reload } = useCached(api.favoritesResolved);
+  const { data: resolved, error } = useCached(api.favoritesResolved);
   const data = resolved ?? (error ? { tracks: [], albums: [], artists: [] } : null);
   usePlace("favorites", data !== null);
   // #559 : bouton « Parcourir » des cartes album favoris.
   const browseAlbum = (id: string) => { void openAlbumInBrowse(id, openSource, say); };
-  useEffect(reload, [favs, reload]); // changed on another device
   const empty = !data || (data.tracks.length === 0 && data.albums.length === 0 && data.artists.length === 0);
   return (
     <div>

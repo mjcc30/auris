@@ -474,7 +474,8 @@ export default function App() {
   }, [act]);
   // #186 : accepte un id de source (« nas ») ou un URI complet (« src://nas/dossier/… »)
   const openSource = (target: string) => {
-    forgetPlace("browse"); // opened, not come back to: at its root
+    forgetPlace("browse"); // opened, not come back to: at its root, and at its top
+    forgetPlace(`browse/${target.startsWith("src://") ? target : `src://${target}/`}`);
     if (target.startsWith("src://")) {
       const rest = target.slice("src://".length);
       const slash = rest.indexOf("/");
@@ -484,7 +485,7 @@ export default function App() {
     setView("browse");
   };
   // Ouvre un serveur UPnP découvert à la racine de son ContentDirectory — #11.
-  const openUpnp = (location: string) => { forgetPlace("browse"); setBrowseSrc(`upnp://${location}/0`); setView("browse"); };
+  const openUpnp = (location: string) => { const root = `upnp://${location}/0`; forgetPlace("browse"); forgetPlace(`browse/${root}`); setBrowseSrc(root); setView("browse"); };
   // Recherche unique dans la topbar, contextuelle (#99) : live sur Bibliothèque et
   // Réglages, sinon (Entrée) bascule sur Bibliothèque avec la requête.
   // #186 : lancée depuis Parcourir avec une source sélectionnée -> recherche scopée à cette source.

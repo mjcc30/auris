@@ -141,6 +141,46 @@ describe("a change made by the user", () => {
   });
 });
 
+describe("a change made on another device", () => {
+  /** Reads `ask` twice, `then` being the second answer; gives the pages forgotten. */
+  async function readAgain(ask: () => Promise<unknown>, first: unknown, then: unknown) {
+    vi.useFakeTimers();
+    reply = () => ({ body: first });
+    await ask();
+    for (const p of all) if (peek(pages[p]) === null) remember(pages[p], p);
+    vi.advanceTimersByTime(20_000);
+    reply = () => ({ body: then });
+    await ask();
+    return forgotten();
+  }
+  const favs = (...tracks: string[]) => ({ tracks, albums: [], artists: [] });
+
+  it("other favourites forget what was resolved from the old ones", async () => {
+    expect(await readAgain(() => api.favorites(), favs("a"), favs("a", "b"))).toEqual(["favoritesResolved"]);
+  });
+
+  it("the same favourites forget nothing", async () => {
+    expect(await readAgain(() => api.favorites(), favs("a"), favs("a"))).toEqual([]);
+  });
+
+  it.each([
+    ["changed", [{ id: "s", path: "/new" }, { id: "other" }]],
+    ["removed", [{ id: "other" }]],
+  ])("a source %s forgets its folders, not those of the others", async (_what, then) => {
+    expect(await readAgain(() => api.sources(), [{ id: "s", path: "/old" }, { id: "other" }], then)).toEqual(["folder"]);
+  });
+
+  it("favourites read after a heart put here do not forget twice", async () => {
+    reply = () => ({ body: favs("a") });
+    await api.favorites();
+    await api.toggleFavorite("track", "b");
+    remember(pages.favoritesResolved, "new");
+    reply = () => ({ body: favs("a", "b") });
+    await api.favorites();
+    expect(peek(pages.favoritesResolved)).toBe("new");
+  });
+});
+
 describe("another user or language", () => {
   it("an answer 401 empties the memory", async () => {
     visitAll();

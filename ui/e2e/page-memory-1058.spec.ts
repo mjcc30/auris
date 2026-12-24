@@ -152,6 +152,108 @@ test("a source opened again from the menu opens at its root", async ({ page }) =
   expect(asked).toEqual(["src://s/", "src://s/deep/", "src://b/"]); // the root of s was in memory
 });
 
+/** Scrolls the page shown to 400. */
+async function scrolled(page: Page) {
+  const content = page.locator("main.content");
+  await content.evaluate((el) => { el.scrollTop = 400; });
+  await expect.poll(() => content.evaluate((el) => el.scrollTop)).toBe(400);
+  await page.waitForTimeout(100); // the scroll event
+}
+const top = (page: Page) => page.locator("main.content").evaluate((el) => el.scrollTop);
+
+test("a source opened again from the menu opens at its top", async ({ page }) => {
+  const server = await slowServer(page);
+  server.delay = 50;
+  await page.request.post("/api/__test/mock-sources", { data: { sources: ["s", "b"].map((id) => ({ id, name: `Source ${id}`, enabled: true, kind: "local" })), health: {} } });
+  await page.goto("/");
+  const content = page.locator("main.content");
+  await page.locator(".src-item", { hasText: "Source s" }).click();
+  await expect(content).toContainText("Dossier 119");
+  await scrolled(page);
+  await page.locator(".src-item", { hasText: "Source b" }).click();
+  await expect(page.locator(".src-item.active")).toContainText("Source b");
+  await expect(content).toContainText("Dossier 119");
+  await page.locator(".src-item", { hasText: "Source s" }).click();
+  await expect(page.locator(".src-item.active")).toContainText("Source s");
+  await expect(content).toContainText("Dossier 119");
+  expect(await top(page)).toBe(0);
+});
+
+test("an artist opens at its top, and is where it was left after one of its albums", async ({ page }) => {
+  const server = await slowServer(page);
+  server.delay = 50;
+  server.answers["/api/library/artists/ar1"] = { artist: { id: "ar1", name: "Artiste 1", album_count: 1 }, tracks: many(80, track), albums: [albums[0]], genres: [], year_min: null, year_max: null };
+  server.answers["/api/library/albums/a0"] = { album: albums[0], tracks: many(3, track) };
+  await page.goto("/");
+  const content = page.locator("main.content");
+  const openArtist = async () => {
+    await nav(page, "Bibliothèque").click();
+    await page.locator(".seg-btn", { hasText: "Artistes" }).click();
+    await content.locator(".artist-card", { hasText: "Artiste 1" }).first().click();
+    await expect(content).toContainText("Titre 79");
+  };
+  await openArtist();
+  await scrolled(page);
+  await content.locator(".card", { hasText: "Album 0" }).first().evaluate((card) => (card as HTMLElement).click());
+  await expect(content).not.toContainText("Titre 79");
+  await content.getByRole("button", { name: "Retour" }).click();
+  await expect(content).toContainText("Titre 79");
+  expect(await top(page)).toBe(400);
+
+  await nav(page, "File d'attente").click();
+  await expect(content).not.toContainText("Titre 79"); // hidden, not left, until the code of the queue is there
+  await openArtist();
+  expect(await top(page)).toBe(0);
+});
+
+/** Opens a page 9 s after the application: App.tsx reads its answers again 11 s later, when the page is less than 15 s old. */
+async function openedJustBefore(page: Page, open: () => Promise<void>) {
+  await page.clock.install();
+  const server = await slowServer(page);
+  server.delay = 0;
+  server.answers["/api/favorites"] = { tracks: ["t0"], albums: [], artists: [] };
+  server.answers["/api/favorites/resolved"] = { tracks: [track(0)], albums: [], artists: [] };
+  await page.goto("/");
+  await expect(page.locator(".src-item")).toContainText("Ma source");
+  await page.clock.runFor(9000);
+  await open();
+  return { server, asked: (path: string) => server.log.filter((l) => l === `start ${path}`).length };
+}
+
+test("a favourite added on another device appears on the open page", async ({ page }) => {
+  const content = page.locator("main.content");
+  const { server, asked } = await openedJustBefore(page, () => nav(page, "Favoris").click());
+  await expect(content).toContainText("Titres (1)"); // the home page has no such heading
+  expect([asked("/api/favorites"), asked("/api/favorites/resolved")]).toEqual([1, 1]);
+  server.answers["/api/favorites"] = { tracks: ["t0", "t1"], albums: [], artists: [] };
+  server.answers["/api/favorites/resolved"] = { tracks: [track(0), track(1)], albums: [], artists: [] };
+  await page.clock.runFor(12_000);
+  await expect(content).toContainText("Titres (2)");
+  expect([asked("/api/favorites"), asked("/api/favorites/resolved")]).toEqual([2, 2]);
+});
+
+test("a favourite removed on this device makes one request of each", async ({ page }) => {
+  const content = page.locator("main.content");
+  const { server, asked } = await openedJustBefore(page, () => nav(page, "Favoris").click());
+  await expect(content).toContainText("Titres (1)");
+  server.answers["/api/favorites"] = { tracks: [], albums: [], artists: [] };
+  server.answers["/api/favorites/resolved"] = { tracks: [], albums: [], artists: [] };
+  await content.locator("tr", { hasText: "Titre 0" }).locator(".fav-heart").click();
+  await expect(content).not.toContainText("Titre 0");
+  await page.clock.runFor(3000);
+  expect([asked("/api/favorites"), asked("/api/favorites/resolved")]).toEqual([2, 2]);
+});
+
+test("a source changed on another device refreshes its open folder", async ({ page }) => {
+  const content = page.locator("main.content");
+  const { server } = await openedJustBefore(page, () => page.locator(".src-item", { hasText: "Ma source" }).click());
+  await expect(content).toContainText("Dossier 119");
+  server.answers["/api/browse"] = [{ ...folder[0], name: "Nouveau dossier" }];
+  await page.request.post("/api/__test/mock-sources", { data: { sources: [{ id: "s", name: "Ma source", enabled: true, kind: "local", path: "/elsewhere" }], health: {} } });
+  await page.clock.runFor(12_000);
+  await expect(content).toContainText("Nouveau dossier");
+});
+
 test("what changed on the server meanwhile appears by itself", async ({ page }) => {
   await page.clock.install();
   const server = await slowServer(page);
