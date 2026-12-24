@@ -37,6 +37,7 @@ pub mod extract;
 mod flow;
 pub mod fs;
 mod lastfm;
+mod list_body;
 mod listenbrainz;
 pub mod live;
 mod mix;
@@ -237,7 +238,7 @@ pub fn router(state: AppState) -> Router {
         )
         // player
         .route("/api/state", get(state_feed::get_state))
-        .route("/api/player/play", post(play::post_play))
+        .route("/api/player/play", list_body::route(post(play::post_play)))
         .route(
             "/api/player/pause",
             post(|State(s): State<AppState>| async move {
@@ -284,7 +285,10 @@ pub fn router(state: AppState) -> Router {
         .route("/api/queue", get(get_queue).post(post_queue))
         .route("/api/queue/add", post(play::post_queue_add))
         .route("/api/queue/add-next", post(play::post_queue_add_next))
-        .route("/api/queue/append", post(post_queue_append))
+        .route(
+            "/api/queue/append",
+            list_body::route(post(post_queue_append)),
+        )
         .route("/api/queue/move", post(post_queue_move))
         .route(
             "/api/queue/clear",
