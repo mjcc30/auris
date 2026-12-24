@@ -1,6 +1,7 @@
 // Requests to the server: fetch, errors, bodies. Taken out of api.ts (#1023).
 
 import { demoFetch, isDemo } from "./demo";
+import { clearCache } from "./pageCache";
 
 /** Real fetch, or answers replayed from the demo manifest in a VITE_DEMO=1 build (#480). */
 export async function http(path: string, init?: RequestInit): Promise<Response> {
@@ -19,10 +20,11 @@ export async function errMsg(r: Response): Promise<string> {
 async function accepted(path: string, init?: RequestInit): Promise<Response> {
   const r = await http(path, init);
   if (r.status === 401 && !path.startsWith("/api/auth/")) {
-    // access token required (#97): the app shows the login screen
+    // access token required (#97): the app shows the login screen, and keeps nothing of the last user
+    clearCache();
     window.dispatchEvent(new CustomEvent("auris:unauthorized"));
   }
-  if (!r.ok) throw new Error(await errMsg(r));
+  if (!r.ok) throw Object.assign(new Error(await errMsg(r)), { status: r.status });
   return r;
 }
 
