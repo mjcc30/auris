@@ -1,16 +1,20 @@
 import { Icon } from "../Icon";
-import { api, type ScanStatus, type Source, type SourceHealth, type SpotStatus } from "../api";
+import { api, type ScanStatus, type Source, type SpotStatus } from "../api";
 import { Switch } from "../components/Switch";
 import { t } from "../i18n";
 import { isScannableKind, kindIconName, kindLabel } from "../sources";
 import { scanPct, scanPhaseKind } from "../scanProgress";
+import { useCached } from "../pageCache";
 import { labelOf, statusOf } from "../sourcehealth";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { usePlace } from "../usePlace";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SourceModal, formatTestResult } from "../components/SourceModal";
 
 export function Sources({ sources, refresh, say }: { sources: Source[]; refresh: () => Promise<void>; say: (m: string) => void }) {
   const [modal, setModal] = useState<null | { mode: "add" } | { mode: "edit"; source: Source }>(null);
-  const [health, setHealth] = useState<Record<string, SourceHealth>>({});
+  const probes = useCached(api.sourcesHealth).data;
+  const health = useMemo(() => Object.fromEntries((probes ?? []).map((h) => [h.source_id, h])), [probes]);
+  usePlace("sources");
   const [probing, setProbing] = useState<string | null>(null);
   const [oauth, setOauth] = useState<Record<string, { connected: boolean; pending: boolean; expired?: boolean | null; canRefresh?: boolean | null }>>({});
   // #290 : popup bloquée (about:blank) -> modale avec l'URL d'autorisation à copier
@@ -22,16 +26,6 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
   // #737 — état Spotify Connect (librespot) pour les cartes source Spotify
   const [spotifyStatus, setSpotifyStatus] = useState<SpotStatus | null>(null);
   const [spotifyBusy, setSpotifyBusy] = useState(false);
-
-  useEffect(() => {
-    api.sourcesHealth()
-      .then((list) => {
-        const m: Record<string, SourceHealth> = {};
-        for (const h of list) m[h.source_id] = h;
-        setHealth(m);
-      })
-      .catch(() => {});
-  }, []);
 
   // État de connexion des sources Tidal (#290) et Qobuz (#289) : rechargé à chaque changement de liste.
   const loadOauth = async (list: Source[]) => {
@@ -106,8 +100,7 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
   const probe = async (id: string) => {
     setProbing(id);
     try {
-      const h = await api.probeSource(id);
-      setHealth((prev) => ({ ...prev, [id]: h }));
+      await api.probeSource(id);
     } catch (e) {
       say(String(e));
     } finally {

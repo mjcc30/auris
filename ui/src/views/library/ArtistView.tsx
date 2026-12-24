@@ -1,21 +1,19 @@
 import { Icon } from "../../Icon";
-import { api, fmtTime, type ArtistDetail, type ArtistInfo, type Track } from "../../api";
+import { api, fmtTime, type Track } from "../../api";
 import { BrowseBtn, FavHeart } from "../../components/FavHeart";
 import { SmartImg } from "../../components/SmartImg";
 import { TrackTable } from "../../components/TrackTable";
 import { t } from "../../i18n";
 import { type NowPlaying } from "../../nowPlaying";
+import { useCached } from "../../pageCache";
 import { cl } from "../../text";
+import { usePlace } from "../../usePlace";
 import { type LibProps } from "../types";
-import { useEffect, useState } from "react";
 
 export function ArtistView({ id, name, current, playAll, favs, onToggleFav, onBack, onOpenAlbum, onBrowseAlbum }: { id: string; name: string; current?: NowPlaying | null; playAll: (t: Track[]) => void; onBack: () => void; onOpenAlbum: (a: { id: string; title: string; artist: string }) => void; onBrowseAlbum: (id: string) => void } & LibProps) {
-  const [detail, setDetail] = useState<ArtistDetail | null>(null);
-  const [info, setInfo] = useState<ArtistInfo | null>(null);
-  useEffect(() => {
-    api.artist(id).then(setDetail).catch(() => {});
-    api.artistInfo(id).then(setInfo).catch(() => {});
-  }, [id]);
+  const { data: detail } = useCached(api.artist, id);
+  const { data: info } = useCached(api.artistInfo, id);
+  usePlace(`artist/${id}`, detail !== null);
   const tracks = detail?.tracks ?? [];
   const albums = detail?.albums ?? [];
   const genres = detail?.genres ?? [];

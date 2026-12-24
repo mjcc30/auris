@@ -1,32 +1,20 @@
 import { Icon } from "../../Icon";
-import { api, type Album, type Track } from "../../api";
+import { api, type Track } from "../../api";
 import { FavHeart } from "../../components/FavHeart";
 import { TrackTable } from "../../components/TrackTable";
 import { t } from "../../i18n";
 import { playingProps, playingRow, type NowPlaying } from "../../nowPlaying";
+import { useCached } from "../../pageCache";
+import { usePlace } from "../../usePlace";
 import { type LibProps } from "../types";
-import { useCallback, useEffect, useState } from "react";
 
 export function AlbumView({ id, title, artist, current, playAll, playTrack, say, favs, onToggleFav, onBack, onBrowseAlbum }: { id: string; title: string; artist: string; current?: NowPlaying | null; playAll: (t: Track[]) => void; playTrack: (t: Track) => void; say: (m: string) => void; onBack: () => void; onBrowseAlbum: (id: string) => void } & LibProps) {
-  const [tracks, setTracks] = useState<Track[]>([]);
-  const [cover, setCover] = useState<string | null>(null);
-  const [album, setAlbum] = useState<Album | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  const load = useCallback(async () => {
-    try {
-      const r = await fetch(`/api/library/albums/${encodeURIComponent(id)}`);
-      if (!r.ok) {
-        const j = await r.json().catch(() => null);
-        throw new Error(j?.error ?? `HTTP ${r.status}`);
-      }
-      const j = await r.json();
-      setTracks(j.tracks ?? []);
-      setCover(j.cover_url ?? null);
-      setAlbum(j.album ?? null);
-      setErr(null);
-    } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
-  }, [id]);
-  useEffect(() => { void load(); }, [load]);
+  const { data, error, reload } = useCached(api.album, id);
+  usePlace("");
+  const tracks = data?.tracks ?? [];
+  const cover = data?.cover_url ?? null;
+  const album = data?.album ?? null;
+  const err = data ? null : error;
   const credits = tracks.filter((tr) => tr.composer || tr.producer || tr.isrc);
   const playingCredit = playingRow(credits.map((tr) => tr.uri), current);
   return (
@@ -71,7 +59,7 @@ export function AlbumView({ id, title, artist, current, playAll, playTrack, say,
       {err
         ? (<div className="empty">
             <p>{t("Impossible de charger l'album : {e}", { e: err })}</p>
-            <button className="btn" onClick={load}><Icon name="refresh" size={16} /> {t("Réessayer")}</button>
+            <button className="btn" onClick={reload}><Icon name="refresh" size={16} /> {t("Réessayer")}</button>
           </div>)
         : <TrackTable tracks={tracks} current={current} playAll={playAll} favs={favs} onToggleFav={onToggleFav} albumCover={cover ?? api.albumImageUrl(id)} />}
       {credits.length > 0 && (
