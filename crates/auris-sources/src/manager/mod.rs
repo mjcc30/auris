@@ -440,8 +440,8 @@ impl SourcesManager {
         if uri.starts_with("upnp://") {
             return self.stat_upnp(uri);
         }
-        let (source_id, path) =
-            crate::parse_src_uri(uri).ok_or_else(|| AurisError::InvalidUri(uri.into()))?;
+        let (source_id, path) = crate::parse_src_uri(uri)
+            .ok_or_else(|| AurisError::InvalidUri(auris_core::public_link(uri)))?;
         let src = self
             .get(&source_id)
             .ok_or_else(|| AurisError::SourceNotFound(source_id.clone()))?;
@@ -470,10 +470,10 @@ impl SourcesManager {
             None => (String::new(), rel.to_string()),
         };
         let entries = self.browse(&crate::make_uri(&source_id, &dir)).await?;
-        entries
-            .into_iter()
-            .find(|e| e.name == name)
-            .ok_or_else(|| AurisError::InvalidUri(format!("entree introuvable: {uri}")))
+        entries.into_iter().find(|e| e.name == name).ok_or_else(|| {
+            let uri = auris_core::public_link(uri);
+            AurisError::InvalidUri(format!("entree introuvable: {uri}"))
+        })
     }
 }
 

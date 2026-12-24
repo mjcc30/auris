@@ -205,7 +205,7 @@ pub fn install(data_dir: &Path) -> Result<InstallReport> {
             .and_then(|r| r.error_for_status())
             .and_then(|r| r.bytes())
             .map(|b| b.to_vec())
-            .map_err(|e| AurisError::Network(format!("GET {url}: {e}")))
+            .map_err(|e| AurisError::Network(crate::get_error(url, e)))
     };
     install_with(data_dir, &fetch)
 }

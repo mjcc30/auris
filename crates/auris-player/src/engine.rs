@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use auris_core::{
     BrowserFrame, CamillaSettings, CamillaStatus, OutputMode, PlayStatus, PlaybackSettings,
-    PlayerState, RepeatMode, ResolvedSource, Track, VolumeCurve, VolumeMode, WsEvent,
+    PlayerState, RepeatMode, ResolvedSource, Track, VolumeCurve, VolumeMode, WsEvent, public_link,
 };
 use auris_sources::SourcesManager;
 use tokio::sync::broadcast;
@@ -1066,7 +1066,7 @@ impl Engine {
             WorkerMsg::Bpm(bpm) => {
                 if let Some(b) = bpm {
                     let uri = self.pending_uri.clone().unwrap_or_default();
-                    tracing::debug!("engine: BPM {b:.1} pour {uri}");
+                    tracing::debug!("engine: BPM {b:.1} pour {}", public_link(&uri));
                     lock::lock(&self.bpm).insert(uri, b);
                 }
             }
@@ -1139,7 +1139,10 @@ impl Engine {
         {
             return;
         }
-        tracing::debug!("engine: préchargement piste suivante #{idx} ({uri})");
+        tracing::debug!(
+            "engine: préchargement piste suivante #{idx} ({})",
+            public_link(&uri)
+        );
         let (msg_rx, cmd_tx, join) = spawn_worker(
             self.sources.clone(),
             uri.clone(),
