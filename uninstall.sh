@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Auris — désinstallation (Raspberry Pi OS / Debian / Ubuntu).
-# Usage:
-#   bash uninstall.sh [--purge]            # install utilisateur (#422) : ~/.local/bin + ~/.local/share/auris
-#   sudo bash uninstall.sh --system [--purge]   # install système : /usr/local/bin + /var/lib/auris
+# Usage (without --user or --system, the account that runs the script decides):
+#   sudo bash uninstall.sh [--system] [--purge]   # system install: /usr/local/bin + /var/lib/auris
+#   bash uninstall.sh [--user] [--purge]          # user install (#422): ~/.local/bin + ~/.local/share/auris
+# The data is kept unless --purge is given.
 set -euo pipefail
 
 BIN_NAME="auris"
@@ -10,7 +11,7 @@ BIN_NAME="auris"
 log() { printf '\033[1;32m[auris]\033[0m %s\n' "$*"; }
 die() { printf '\033[1;31m[auris] ERREUR:\033[0m %s\n' "$*" >&2; exit 1; }
 
-MODE="user"
+MODE=""
 PURGE=0
 for a in "$@"; do
   case "$a" in
@@ -20,6 +21,16 @@ for a in "$@"; do
     *) printf 'usage: uninstall.sh [--user|--system] [--purge]\n' >&2; exit 64 ;;
   esac
 done
+
+if [ -z "$MODE" ]; then
+  if [ "$(id -u)" -eq 0 ]; then
+    MODE="system"
+    log "Désinstallation système (--system), car lancée en root. Pour une installation utilisateur : relancez sans sudo (--user)."
+  else
+    MODE="user"
+    log "Désinstallation pour votre compte seulement (--user), car lancée sans root. Pour une installation système : relancez avec sudo (--system)."
+  fi
+fi
 
 if [ "$MODE" = "system" ]; then
   [ "$(id -u)" -eq 0 ] || die "La désinstallation --system doit être exécutée en root (sudo)."

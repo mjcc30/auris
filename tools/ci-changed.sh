@@ -21,6 +21,7 @@ while IFS= read -r f; do
     crates/*|Cargo.toml|Cargo.lock|rust-toolchain*|*.rs) code=true ;;
     tools/*|.githooks/*) tools=true ;;   # hooks are tested by tools/test_git_hooks.py
     Dockerfile|.dockerignore) tools=true ;;   # tested by tools/test_docker_workflow.py
+    install.sh|uninstall.sh|.github/projections/*) tools=true ;;   # tested by tools/test_*.py
     packaging/*) pkg=true ;;
     ui/*) ui=true ;;
     .github/workflows/*|.gitlab-ci.yml) ci=true; tools=true ;;   # guarded by tools/test_*.py

@@ -1,4 +1,5 @@
-import { memo, useEffect, useRef, type RefObject } from "react";
+import { memo, useEffect, useRef, useState, type RefObject } from "react";
+import { flushSync } from "react-dom";
 import { api, fmtTime, type FavKind, type Favorites, type Playlist, type Source, type Track } from "../api";
 import { createClickGate, type ClickGate } from "../clickGate";
 import { Icon } from "../Icon";
@@ -10,14 +11,48 @@ import { titleCellClass } from "../text";
 import { ContextMenu } from "./ContextMenu";
 import { FavHeart } from "./FavHeart";
 
-type TableProps = { tracks: Track[]; current?: NowPlaying | null; playAll: (t: Track[]) => void; albumCover?: string | null; favs?: Favorites; onToggleFav?: (kind: FavKind, id: string) => void; loading?: boolean; onMove?: (from: number, to: number) => void; sources?: Source[] };
+type TableProps = { tracks: Track[]; current?: NowPlaying | null; playAll: (t: Track[]) => void; albumCover?: string | null; favs?: Favorites; onToggleFav?: (kind: FavKind, id: string) => void; loading?: boolean; onMove?: (from: number, to: number) => void; sources?: Source[];
+  /** The view already loads `tracks` by pages: draw them all. */
+  paged?: boolean };
+
+// #1015: a long list is drawn in parts, or it freezes a phone. `tracks` stays
+// the whole list: playing, moving and the playing mark work on all of it.
+const FIRST_ROWS = 200;
+/** A press doubles the rows drawn, up to this many more. */
+const MAX_STEP = 1000;
+
+/** Whether most of the rows drawn are still there: a track moved, added or removed. */
+function sameList(before: Track[], after: Track[], limit: number): boolean {
+  const ids = new Set(after.map((tr) => tr.id));
+  const drawn = before.slice(0, limit);
+  return drawn.length > 0 && drawn.filter((tr) => ids.has(tr.id)).length * 2 >= drawn.length;
+}
 
 export function TrackTable(props: TableProps) {
-  const { tracks, current, albumCover, favs, onToggleFav, loading, onMove, sources } = props;
+  const { tracks, current, albumCover, favs, onToggleFav, loading, onMove, sources, paged } = props;
+  const [page, setPage] = useState({ tracks, limit: FIRST_ROWS });
+  if (page.tracks !== tracks) setPage({ tracks, limit: sameList(page.tracks, tracks, page.limit) ? page.limit : FIRST_ROWS });
+  const shown = paged ? tracks.length : Math.min(page.limit, tracks.length);
+  const body = useRef<HTMLTableSectionElement>(null);
+  const showMore = (button: HTMLButtonElement) => {
+    const limit = shown + Math.min(shown, MAX_STEP);
+    // The last press removes the button: its focus goes to the row now in its place.
+    const refocus = limit >= tracks.length && button === document.activeElement;
+    // WebKit moves the scroll back when the button goes: put it back.
+    const scroller = button.closest(".content");
+    const top = scroller?.scrollTop ?? 0;
+    flushSync(() => setPage({ tracks, limit }));
+    if (scroller) scroller.scrollTop = top;
+    if (refocus) body.current?.rows[shown]?.querySelector<HTMLElement>("button:not(:disabled)")?.focus({ preventScroll: true });
+  };
   // #903: the rows are memoized, so that position updates do not redraw them;
   // their handlers read the latest props here.
   const table = useRef(props);
-  table.current = props;
+  table.current = { ...props, onMove: onMove && ((from, to) => {
+    // A track moved past the last drawn row stays in view.
+    if (to >= shown) setPage({ tracks, limit: to + 1 });
+    onMove(from, to);
+  }) };
   // #832 : arbitrage simple/double clic. Le double-clic AJOUTE le titre à la
   // file (event « auris:queue-add » traité par App) sans écraser la file ;
   // le simple clic garde « lire à partir de ce titre ».
@@ -34,8 +69,8 @@ export function TrackTable(props: TableProps) {
   return (
     <div className="tracks-box"><table className="tracks">
       <thead><tr><th>#</th><th>Titre</th><th className="hide-sm">Artiste</th><th className="hide-sm col-album">Album</th><th className="hide-sm col-format">Format</th><th>Durée</th><th><span className="sr-only">{t("Options")}</span></th></tr></thead>
-      <tbody>
-        {tracks.map((tr, i) => {
+      <tbody ref={body}>
+        {tracks.slice(0, shown).map((tr, i) => {
           const badge = showSrc ? sourceBadge(tr.source_id, sources!) : null;
           const badgeLabel = badge ? (badge.id === "local" && !sources!.some((s) => s.id === "local") ? t("Dossier local") : badge.name) : "";
           const n = seen.get(tr.id) ?? 0;
@@ -47,7 +82,15 @@ export function TrackTable(props: TableProps) {
           );
         })}
       </tbody>
-    </table></div>
+    </table>
+      {shown < tracks.length && (
+        <div className="see-more">
+          <button className="btn ghost" onClick={(e) => showMore(e.currentTarget)}>
+            {t("Voir plus ({n} restantes)", { n: tracks.length - shown })}
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
 

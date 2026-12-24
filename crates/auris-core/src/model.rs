@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::lyrics::{StreamTrack, parse_icy_title};
-use crate::{AudioFormat, BrowseEntry, Track};
+use crate::{AudioFormat, BrowseEntry, Queue, Track};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Album {
@@ -648,7 +648,7 @@ pub struct PlayerState {
     pub muted: bool,
     pub repeat: RepeatMode,
     pub shuffle: bool,
-    pub queue: Vec<Track>,
+    pub queue: Queue,
     pub queue_index: Option<usize>,
     pub audio_device: Option<String>,
     pub current_format: Option<AudioFormat>,
@@ -747,7 +747,7 @@ impl Default for PlayerState {
             muted: false,
             repeat: RepeatMode::Off,
             shuffle: false,
-            queue: Vec::new(),
+            queue: Queue::default(),
             queue_index: None,
             audio_device: None,
             current_format: None,
@@ -768,35 +768,6 @@ impl PlayerState {
     pub fn set_stream_title(&mut self, title: Option<String>) {
         self.stream_track = title.as_deref().and_then(parse_icy_title);
         self.stream_title = title;
-    }
-}
-
-/// Real-time events pushed over the WebSocket.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct WsEvent {
-    #[serde(rename = "type")]
-    pub kind: String,
-    pub payload: serde_json::Value,
-}
-
-impl WsEvent {
-    pub fn state(state: &PlayerState) -> Self {
-        WsEvent {
-            kind: "state".into(),
-            payload: serde_json::to_value(state).unwrap_or_default(),
-        }
-    }
-    pub fn queue(queue: &[Track]) -> Self {
-        WsEvent {
-            kind: "queue".into(),
-            payload: serde_json::to_value(queue).unwrap_or_default(),
-        }
-    }
-    pub fn message(kind: &str, msg: &str) -> Self {
-        WsEvent {
-            kind: kind.into(),
-            payload: serde_json::json!({ "message": msg }),
-        }
     }
 }
 

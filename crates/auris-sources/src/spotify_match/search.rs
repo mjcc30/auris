@@ -8,6 +8,7 @@ use auris_core::{
 
 use super::rules::{accepts, archive_query, rank, search_query};
 use crate::SourcesManager;
+use crate::manager::prepare::{cancel_flag, check_wanted};
 use crate::spotify_link::SpotifyTrack;
 
 /// Most copies offered by `GET /api/spotify/candidates`.
@@ -130,8 +131,13 @@ pub(super) async fn find(
     want: &SpotifyTrack,
 ) -> std::result::Result<String, Miss> {
     let mut miss = Miss::default();
+    let cancelled = cancel_flag();
     for source in ranked_sources(manager) {
         miss.searched.push(source.name.clone());
+        if let Err(e) = check_wanted(&cancelled) {
+            miss.failures.push((source.name, e.to_string()));
+            break;
+        }
         match search_source(manager, &source, want).await {
             Ok(entries) => {
                 if let Some(uri) = pick(want, &source.id, entries) {

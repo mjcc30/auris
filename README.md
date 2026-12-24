@@ -28,7 +28,7 @@ A cross-platform audiophile music player in a **single Rust binary** — the Vol
 ## Quick start
 
 ```bash
-# Raspberry Pi / Linux / macOS — one-line install:
+# Raspberry Pi / Linux — one-line install:
 curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | sudo bash
 
 # then open from any device on the network:
