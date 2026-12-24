@@ -330,13 +330,7 @@ impl SourceBackend for YoutubeSource {
 #[cfg(test)]
 mod tests {
     use super::*;
-    /// Edition 2024: `std::env::set_var`/`remove_var` are unsafe.
-    pub(super) fn env_set(k: &str, v: &str) {
-        unsafe { std::env::set_var(k, v) }
-    }
-    pub(super) fn env_remove(k: &str) {
-        unsafe { std::env::remove_var(k) }
-    }
+    use crate::test_env::TestEnv;
 
     #[test]
     fn format_selector_audio_only_832() {
@@ -398,23 +392,30 @@ mod tests {
 
     #[test]
     fn binaire_absent_message_clair() {
+        let mut env = TestEnv::lock();
         // force a nonexistent path
-        env_set("AURIS_YTDLP", "/chemin/inexistant/yt-dlp-xyz");
+        env.set("AURIS_YTDLP", "/chemin/inexistant/yt-dlp-xyz");
         let err = run_ytdlp(&["--version"]).unwrap_err().to_string();
-        env_remove("AURIS_YTDLP");
         assert!(err.contains("yt-dlp introuvable"), "{err}");
         assert!(err.contains("AURIS_YTDLP"), "{err}");
     }
 
     /// Writes a fake yt-dlp script answering any invocation with a marker line.
+    /// On Unix a child writes it: a program started meanwhile by another test
+    /// would inherit the file open for writing, and running the script then
+    /// fails with "Text file busy" (#938).
     fn write_fake_ytdlp(path: &std::path::Path) {
         #[cfg(windows)]
         std::fs::write(path, "@echo off\r\necho FAKE-YTDLP %*\r\n").unwrap();
         #[cfg(unix)]
         {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::write(path, "#!/bin/sh\necho FAKE-YTDLP \"$@\"\n").unwrap();
-            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let write = r##"printf '#!/bin/sh\necho FAKE-YTDLP "$@"\n' > "$0" && chmod 755 "$0""##;
+            let written = std::process::Command::new("/bin/sh")
+                .args(["-c", write])
+                .arg(path)
+                .status()
+                .unwrap();
+            assert!(written.success(), "{written}");
         }
     }
 
