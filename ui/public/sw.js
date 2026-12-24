@@ -137,7 +137,8 @@ self.addEventListener("fetch", (e) => {
       (async () => {
         try {
           const r = await fetch(e.request);
-          if (r.ok) {
+          // no-store: a state without its queue (#1023), the last whole one stays the offline copy
+          if (r.ok && !(r.headers.get("cache-control") || "").includes("no-store")) {
             const clone = r.clone();
             caches.open(API).then((c) => c.put(e.request, clone));
           }

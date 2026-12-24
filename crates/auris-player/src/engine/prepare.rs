@@ -253,7 +253,8 @@ mod tests {
             st.queue = vec![
                 Track::new(CURRENT.into(), "current".into()),
                 Track::new(NEXT.into(), "next".into()),
-            ];
+            ]
+            .into();
             st.queue_index = Some(0);
             st.repeat = auris_core::RepeatMode::One;
         }
@@ -404,7 +405,8 @@ mod tests {
                 Track::new(CURRENT.into(), "current".into()),
                 Track::new(NEXT.into(), "next".into()),
                 Track::new(THIRD.into(), "third".into()),
-            ];
+            ]
+            .into();
             st.queue_index = Some(0);
         }
         // A plays: B is prepared in the background and the preparation

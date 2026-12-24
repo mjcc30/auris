@@ -127,14 +127,8 @@ impl ShuffleOrder {
         }
     }
 
-    /// Appended track (enqueue): joins the end of the cycle, unheard.
-    pub(crate) fn on_append(&mut self, new_idx: usize, current: Option<usize>) {
-        self.order.push(new_idx);
-        self.fix_cursor(current);
-    }
-
-    /// Tracks inserted at queue position `at` ("play next"): the indices
-    /// shift, the new tracks join the end of the cycle, unheard.
+    /// Tracks inserted at queue position `at` (its end for an addition): the
+    /// indices shift, the new tracks join the end of the cycle, unheard.
     pub(crate) fn on_insert(&mut self, at: usize, count: usize, current: Option<usize>) {
         for v in &mut self.order {
             if *v >= at {
@@ -250,7 +244,7 @@ mod tests {
         let a = o.advance(RepeatMode::Off, &mut r).unwrap();
         let b = o.advance(RepeatMode::Off, &mut r).unwrap();
         // enqueue: the new track joins the cycle, unheard
-        o.on_append(4, Some(b));
+        o.on_insert(4, 1, Some(b));
         let mut rest = vec![];
         while let Some(j) = o.advance(RepeatMode::Off, &mut r) {
             rest.push(j);

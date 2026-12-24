@@ -4,7 +4,7 @@ import type { PlayerState } from "./apiPlayer";
 import { OPTIMISTIC_MAX_MS, PlayerSync } from "./playerSync";
 
 const server = (over: Partial<PlayerState> = {}) =>
-  ({ status: "playing", position_secs: 12, volume: 80, muted: false, ...over }) as PlayerState;
+  ({ status: "playing", position_secs: 12, volume: 80, muted: false, queue: [], ...over }) as PlayerState;
 
 describe("PlayerSync (#923)", () => {
   let shown: PlayerState | null;
@@ -91,6 +91,73 @@ describe("PlayerSync (#923)", () => {
     sync.optimistic({ volume: 85 });
     sync.optimistic({ volume: sync.current!.volume + 5 });
     expect(sync.current).toMatchObject({ volume: 90 });
+  });
+
+  describe("queue sent only when it changes (#1023)", () => {
+    const tracks = (...ids: string[]) => ids.map((id) => ({ id, uri: id })) as PlayerState["queue"];
+    const light = (rev: number, over: Partial<PlayerState> = {}) => {
+      const { queue: _, ...rest } = server(over);
+      return { ...rest, queue_rev: rev, ...(over.queue ? { queue: over.queue } : {}) };
+    };
+    const ids = () => shown!.queue.map((x) => x.id);
+
+    it("keeps the queue it holds, the same object, when a state comes without it", () => {
+      expect(sync.onEvent(light(7, { queue: tracks("a", "b") }))).toBe(true);
+      const held = shown!.queue;
+      expect(sync.queueRev).toBe(7);
+      expect(sync.onEvent(light(7, { position_secs: 13 }))).toBe(true);
+      expect(shown).toMatchObject({ position_secs: 13 });
+      expect(shown!.queue).toBe(held);
+    });
+
+    it("replaces the queue when a state brings another one", () => {
+      sync.onEvent(light(7, { queue: tracks("a", "b") }));
+      sync.onEvent(light(8, { queue: tracks("b"), queue_index: 0 }));
+      expect(ids()).toEqual(["b"]);
+      expect(sync.queueRev).toBe(8);
+    });
+
+    it("tells once that the queue of an event is missing, and takes it from the read", () => {
+      sync.onEvent(light(7, { queue: tracks("a", "b") }));
+      expect(sync.onEvent(light(8))).toBe(false); // the message with queue 8 was lost
+      expect(sync.queueRev).toBe(7); // so that the read asks for it
+      const read = sync.startRead();
+      expect(sync.onEvent(light(8, { position_secs: 14 }))).toBe(true); // already being read
+      read(light(8, { queue: tracks("c"), position_secs: 13 }));
+      expect(ids()).toEqual(["c"]);
+      expect(shown).toMatchObject({ position_secs: 14 }); // the event is newer than the read
+    });
+
+    it("a late read does not bring an older queue back", () => {
+      const read = sync.startRead();
+      sync.onEvent(light(8, { queue: tracks("b") }));
+      read(light(7, { queue: tracks("a", "b") }));
+      expect(ids()).toEqual(["b"]);
+      expect(sync.queueRev).toBe(8);
+    });
+
+    it("a read without the queue confirms a command and keeps the queue", () => {
+      sync.onEvent(light(7, { queue: tracks("a") }));
+      sync.optimistic({ muted: true })(true);
+      sync.startRead()(light(7, { muted: true }));
+      expect(shown).toMatchObject({ muted: true });
+      expect(ids()).toEqual(["a"]);
+    });
+
+    it("an older server sends the whole state each time", () => {
+      sync.onEvent(server({ queue: tracks("a") }));
+      sync.onEvent(server({ queue: tracks("a", "b") }));
+      expect(ids()).toEqual(["a", "b"]);
+      expect(sync.queueRev).toBe(0); // nothing to name: always ask for all
+      sync.startRead()(server({ queue: tracks("c") }));
+      expect(ids()).toEqual(["c"]);
+    });
+
+    it("shows an empty queue when the only state known has none (offline copy)", () => {
+      const cold = new PlayerSync((s) => { shown = s; });
+      cold.startRead()(light(7));
+      expect(ids()).toEqual([]);
+    });
   });
 
   it("stays empty until the server has answered once", () => {

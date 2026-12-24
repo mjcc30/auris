@@ -53,17 +53,15 @@ describe("api cast — #28", () => {
     expect(calls[1].body).toEqual({ host: "192.168.1.50" });
   });
 
-  it("POST connect/disconnect/output/stop : body {id} quand requis, PlayerState pour output/stop", async () => {
+  it("POST connect/disconnect/output/stop : body {id} quand requis, sans lire la réponse pour output/stop", async () => {
     const calls = stubFetch({ status: "playing" } as PlayerState);
     await api.castConnect("manual:192.168.1.50:8009");
     expect(calls[0]).toMatchObject({ url: "/api/cast/connect", method: "POST", body: { id: "manual:192.168.1.50:8009" } });
     await api.castDisconnect();
     expect(calls[1]).toMatchObject({ url: "/api/cast/disconnect", method: "POST", body: {} });
-    const st = await api.castOutput("manual:192.168.1.50:8009");
+    await api.castOutput("manual:192.168.1.50:8009");
     expect(calls[2]).toMatchObject({ url: "/api/cast/output", method: "POST", body: { id: "manual:192.168.1.50:8009" } });
-    expect(st).toEqual({ status: "playing" });
-    const st2 = await api.castStop();
+    await api.castStop();
     expect(calls[3]).toMatchObject({ url: "/api/cast/stop", method: "POST", body: {} });
-    expect(st2).toEqual({ status: "playing" });
   });
 });

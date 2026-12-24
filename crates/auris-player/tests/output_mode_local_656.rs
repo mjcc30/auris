@@ -5,7 +5,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use auris_core::{OutputMode, PlayStatus, PlayerState, Source, Track};
+use auris_core::{OutputMode, PlayStatus, PlayerState, Source, Track, WsEvent};
 use auris_player::PlayerEngine;
 use auris_sources::SourcesManager;
 
@@ -69,7 +69,7 @@ fn back_to_local_reopens_the_dac_instead_of_staying_on_the_browser_656() {
             outcome = Some("reopened");
         }
         while let Ok(ev) = events.try_recv() {
-            if ev.kind == "error" {
+            if matches!(ev, WsEvent::Message { kind, .. } if kind == "error") {
                 outcome = Some("reported");
             }
         }
