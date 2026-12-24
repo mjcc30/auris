@@ -253,7 +253,7 @@ export function Library({ playTrack, playAll, playUri, openSource, say, searchNo
       </div>
       {tab === "tracks" && (
         <>
-          <TrackTable tracks={tracks ?? []} loading={tracks === null} current={current} playAll={playAll} favs={favs} onToggleFav={onToggleFav} />
+          <TrackTable tracks={tracks ?? []} paged loading={tracks === null} current={current} playAll={playAll} favs={favs} onToggleFav={onToggleFav} />
           {tracks !== null && tracks.length < tracksTotal && (
             <div className="see-more">
               <button className="btn ghost" disabled={tracksLoading} onClick={() => loadTracksPage(tracks.length)}>
