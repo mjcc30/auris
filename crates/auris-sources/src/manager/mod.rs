@@ -470,10 +470,10 @@ impl SourcesManager {
             None => (String::new(), rel.to_string()),
         };
         let entries = self.browse(&crate::make_uri(&source_id, &dir)).await?;
-        entries
-            .into_iter()
-            .find(|e| e.name == name)
-            .ok_or_else(|| AurisError::InvalidUri(format!("entree introuvable: {uri}")))
+        entries.into_iter().find(|e| e.name == name).ok_or_else(|| {
+            let uri = auris_core::public_link(uri);
+            AurisError::InvalidUri(format!("entree introuvable: {uri}"))
+        })
     }
 }
 

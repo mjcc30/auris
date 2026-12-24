@@ -131,12 +131,12 @@ fn spawn_ytdlp(cmd: &str, args: &[&str]) -> std::io::Result<std::process::Output
         .output()
 }
 
-/// First line of what yt-dlp wrote on stderr. A stream link quoted there loses
-/// its query, which holds the listener's address (#1039).
+/// First line of what yt-dlp wrote on stderr. A link quoted there loses its
+/// private parts: a stream link holds the listener's address (#1039).
 fn first_line(stderr: &str) -> String {
     let line = stderr.lines().next().unwrap_or("");
     let words = line.split(' ').map(|w| {
-        if w.contains('=') {
+        if w.contains('=') || w.contains("://") {
             public_link(w)
         } else {
             w.to_string()
@@ -356,6 +356,10 @@ mod tests {
         assert_eq!(
             first_line("ERROR: [youtube] id: https://cdn/play?ip=1&sig=S refused?\nmore"),
             "ERROR: [youtube] id: https://cdn/play refused?"
+        );
+        assert_eq!(
+            first_line("ERROR: 'https://m.googlevideo.com/api/ip/198.51.100.7/a' refused"),
+            "ERROR: 'https://m.googlevideo.com/api/… refused"
         );
     }
 

@@ -108,8 +108,10 @@ fn fetch_device(location: &str) -> Result<UpnpDevice> {
         }
         rest = &rest[pos + 8..];
     }
-    let control = control
-        .ok_or_else(|| AurisError::Network(format!("UPnP {location}: pas de ContentDirectory")))?;
+    let control = control.ok_or_else(|| {
+        let location = auris_core::public_link(location);
+        AurisError::Network(format!("UPnP {location}: pas de ContentDirectory"))
+    })?;
     let control_abs = absolutize(&base, &control);
     Ok(UpnpDevice {
         friendly_name: friendly,

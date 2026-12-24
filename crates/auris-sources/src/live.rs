@@ -267,7 +267,7 @@ impl Read for LiveStream {
                 if let Some(e) = &sh.err {
                     return Err(std::io::Error::other(format!(
                         "flux live {}: {e}",
-                        self.url
+                        auris_core::public_link(&self.url)
                     )));
                 }
                 return Ok(0);

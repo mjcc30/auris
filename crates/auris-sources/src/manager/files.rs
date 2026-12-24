@@ -72,7 +72,10 @@ impl SourcesManager {
                     .map(ziparch::is_supported_archive)
                     .unwrap_or(false)
             })
-            .ok_or_else(|| AurisError::other(format!("archive .zip introuvable pour {uri}")))?;
+            .ok_or_else(|| {
+                let uri = auris_core::public_link(uri);
+                AurisError::other(format!("archive .zip introuvable pour {uri}"))
+            })?;
         let stem = arc
             .file_stem()
             .map(|s| s.to_string_lossy().to_string())

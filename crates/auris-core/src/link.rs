@@ -3,7 +3,9 @@
 /// `link` without its private parts: user and password, query and fragment.
 /// The query of a stream link can hold the listener's address or a signature,
 /// and people paste their log in bug reports. Every link goes through here
-/// before it is written; the scheme, the host and the path stay.
+/// before it is written; the scheme, the host and the path stay (of the path
+/// of a googlevideo.com link, the first segment). Only for texts: such a link
+/// cannot be opened again.
 ///
 /// A `src://` address is a file path, where `?` and `#` are plain characters:
 /// only a web link inside it is shortened.
@@ -29,7 +31,20 @@ pub fn public_link(link: &str) -> String {
     if port.is_some_and(|(_, p)| !p.bytes().all(|b| b.is_ascii_digit())) {
         return format!("{before}{scheme}://…");
     }
+    // The live and manifest links of YouTube hold the listener's address and
+    // the signature in their path.
+    if is_googlevideo(host)
+        && let Some(end) = path.get(1..).and_then(|p| p.find('/'))
+    {
+        return format!("{before}{scheme}://{host}{}/…", &path[..=end]);
+    }
     format!("{before}{scheme}://{host}{path}")
+}
+
+/// Whether `host` (with its port) is `googlevideo.com` or under it.
+fn is_googlevideo(host: &str) -> bool {
+    let name = host.split(':').next().unwrap_or("").to_ascii_lowercase();
+    name == "googlevideo.com" || name.ends_with(".googlevideo.com")
 }
 
 #[cfg(test)]
@@ -60,6 +75,42 @@ mod tests {
             ("http://bob:p?w@h/a", "http://…"),
             ("http://bob:p#w@h/a", "http://…"),
             ("http://bob:p/w@h/a", "http://…"),
+        ] {
+            assert_eq!(public_link(link), shown);
+        }
+    }
+
+    #[test]
+    fn the_path_of_a_youtube_stream_is_shortened() {
+        for (link, shown) in [
+            (
+                "https://manifest.googlevideo.com/api/manifest/hls_playlist/expire/1/ip/198.51.100.7/sig/S/file/index.m3u8",
+                "https://manifest.googlevideo.com/api/…",
+            ),
+            (
+                "https://bob:pw@RR1.GoogleVideo.COM:443/videoplayback/ip/198.51.100.7?sig=S",
+                "https://RR1.GoogleVideo.COM:443/videoplayback/…",
+            ),
+            ("https://googlevideo.com/a/b", "https://googlevideo.com/a/…"),
+            (
+                "src://web/https://m.googlevideo.com/api/ip/198.51.100.7",
+                "src://web/https://m.googlevideo.com/api/…",
+            ),
+            // one segment: nothing private in it
+            (
+                "https://r1.googlevideo.com/videoplayback?ip=198.51.100.7",
+                "https://r1.googlevideo.com/videoplayback",
+            ),
+            ("https://r1.googlevideo.com", "https://r1.googlevideo.com"),
+            // other hosts keep their path
+            (
+                "https://notgooglevideo.com/a/b",
+                "https://notgooglevideo.com/a/b",
+            ),
+            (
+                "https://googlevideo.com.example.org/a/b",
+                "https://googlevideo.com.example.org/a/b",
+            ),
         ] {
             assert_eq!(public_link(link), shown);
         }

@@ -5,7 +5,7 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, LazyLock, Mutex};
 
-use auris_core::Source;
+use auris_core::{Source, SourceKind};
 use auris_sources::SourcesManager;
 
 const SIZE: usize = 100_000;
@@ -58,6 +58,8 @@ fn answer(mut sock: TcpStream) {
         ("403 Forbidden\r\nContent-Length: 0".to_string(), 0)
     } else if path.starts_with("/500") {
         ("500 Oops\r\nContent-Length: 0".to_string(), 0)
+    } else if path.starts_with("/xml") {
+        ("200 OK\r\nContent-Length: 0".to_string(), 0)
     } else {
         let len = end - start + 1;
         (
@@ -173,6 +175,58 @@ async fn a_failed_radio_or_playlist_keeps_the_link_private() {
             assert!(e.contains(&format!("http://{host}{path}")), "{e}");
         }
     }
+}
+
+#[tokio::test]
+async fn a_radio_cut_while_it_plays_keeps_its_link_private() {
+    let host = failing_server();
+    let url = format!("http://bob:PASSMARK@{host}/cut-live{ASKED}");
+    let read = tokio::task::spawn_blocking(move || {
+        let mut live = auris_sources::open_live(&url).unwrap();
+        live.read_to_end(&mut Vec::new()).unwrap_err().to_string()
+    });
+    let e = read.await.unwrap();
+    assert_public("the error", &e);
+    assert!(e.contains(&format!("http://{host}/cut-live")), "{e}");
+}
+
+/// Sources of the user: a plain web one and a UPnP server.
+#[tokio::test]
+async fn a_link_not_found_in_a_source_is_kept_private() {
+    LazyLock::force(&LOG);
+    let host = failing_server();
+    let source = |id: &str, kind| Source {
+        id: id.into(),
+        name: id.into(),
+        kind,
+        enabled: true,
+    };
+    let manager = SourcesManager::new(vec![
+        source("web", SourceKind::Http { base_url: None }),
+        source(
+            "nas",
+            SourceKind::Upnp {
+                url: format!("http://{host}/xml{ASKED}"),
+            },
+        ),
+    ])
+    .unwrap();
+    let link = format!("src://web/http://bob:PASSMARK@{host}/gone.zip{ASKED}");
+    let shown = format!("src://web/http://{host}/gone.zip");
+    let stat = manager.stat(&link).await.unwrap_err();
+    let extract = manager.extract_archive(&link, Arc::new(|_, _| ())).await;
+    let upnp = manager.browse("src://nas/").await.unwrap_err();
+    for (e, shown) in [
+        (stat, shown.clone()),
+        (extract.err().unwrap(), shown),
+        (upnp, format!("http://{host}/xml: pas de ContentDirectory")),
+    ] {
+        let e = e.to_string();
+        assert_public("the error", &e);
+        assert!(e.contains(&shown), "no {shown} in: {e}");
+    }
+    let refused = auris_sources::spotify_match::remember_choice(&manager, &link, "x");
+    assert_public("the error", &refused.unwrap_err().to_string());
 }
 
 /// The address of a source that cannot be loaded is logged at start.

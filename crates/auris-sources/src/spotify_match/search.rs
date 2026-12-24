@@ -67,6 +67,7 @@ pub(super) fn is_rate_limited(error: &str) -> bool {
 /// searching again would not help.
 pub(super) fn open_error(target: &str, error: AurisError) -> AurisError {
     if is_rate_limited(&error.to_string()) {
+        let target = auris_core::public_link(target);
         AurisError::other(format!(
             "copie trouvée ({target}), mais YouTube limite les requêtes \
              (bot-check « Sign in to confirm you're not a bot ») ; réessayez dans quelques minutes"
@@ -286,6 +287,16 @@ mod tests {
         assert!(msg.contains("YouTube limite les requêtes"), "{msg}");
         let gone = open_error("src://gone/x", AurisError::SourceNotFound("gone".into()));
         assert!(matches!(gone, AurisError::SourceNotFound(_)));
+    }
+
+    #[test]
+    fn a_throttled_open_keeps_the_link_private_1039() {
+        let throttled = AurisError::Network("GET http://h/a: HTTP 429 Too Many Requests".into());
+        let e = open_error("http://bob:PASSMARK@h/a.flac?sig=SECRETMARK", throttled);
+        let msg = e.to_string();
+        assert!(msg.contains("copie trouvée (http://h/a.flac)"), "{msg}");
+        assert!(msg.contains("YouTube limite les requêtes"), "{msg}");
+        assert!(!msg.contains("MARK"), "{msg}");
     }
 
     fn entry(name: &str, secs: Option<f64>) -> BrowseEntry {

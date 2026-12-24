@@ -93,7 +93,7 @@ impl DownloadsHub {
         }) {
             return Err(AurisError::other(format!(
                 "ce morceau est déjà en file de téléchargement ou téléchargé ({})",
-                job.uri
+                auris_core::public_link(&job.uri)
             )));
         }
         s.jobs.push(job.clone());
@@ -227,6 +227,12 @@ mod tests {
         hub.enqueue(mk("http://x/1.mp3")).unwrap();
         // duplicate same uri -> error
         assert!(hub.enqueue(mk("http://x/1.mp3")).is_err());
+        // the refusal names the link without its private parts (#1039)
+        let link = "http://bob:PASSMARK@x/3.mp3?sig=SECRETMARK";
+        let j3 = hub.enqueue(mk(link)).unwrap();
+        let refused = hub.enqueue(mk(link)).unwrap_err().to_string();
+        assert!(refused.contains("(http://x/3.mp3)"), "{refused}");
+        hub.remove(&j3.id).unwrap();
         // different uri -> ok
         let j2 = hub.enqueue(mk("http://x/2.mp3")).unwrap();
         assert_eq!(hub.list().len(), 2);
