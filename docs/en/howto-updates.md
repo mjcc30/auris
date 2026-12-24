@@ -5,7 +5,7 @@
 | Channel | What it is | Where |
 |---|---|---|
 | `nightly` | Rolling prerelease rebuilt every night from `main` | GitHub release tagged `nightly` |
-| `stable` | Semver `v*` releases | GitHub releases (published from v1.0.0 — #285) |
+| `stable` | Semver `v*` releases | GitHub releases (published from v0.9.1 on, #285) |
 
 An install follows the channel named in its `config.toml`. Without one, a stable
 build (made from a `v*` tag) follows `stable`, and any other build (nightly, or
@@ -13,7 +13,7 @@ compiled by you) follows `nightly` (#971). The first start of a new install and
 every setting saved from the UI write the channel in use to `config.toml`; from
 then on it stays the same, whichever build you install.
 
-Until v1.0.0, only `nightly` is published. The `nightly` tag is **replaced** at
+The `stable` channel starts with v0.9.1. The `nightly` tag is **replaced** at
 each build. A nightly is offered when its commit differs from the one of the
 installed build (e.g. `nightly-7fef8411`), but never when that commit is older
 (#971). A nightly published before this rule does not give the date of its

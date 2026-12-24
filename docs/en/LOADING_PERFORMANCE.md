@@ -10,6 +10,9 @@ Tracked in GitHub backlog:
 - **#585** — Lot 2: Backend latency improvements (`search_sources` parallelism, `?source=` short-circuit, browse dedup, HTTP cache/compression)
 - **#586** — Lot 3: Frontend perceived speed (CSS skeleton loaders, 150 ms anti-flash delay, `AbortController`, SWR, optimistic UI)
 
+Sections 1 and 2 describe the state at the time of the audit. What 0.9.1 changed
+since then is in [section 4](#4-what-changed-in-091).
+
 ---
 
 ## 1. Current State & Identified Bottlenecks
@@ -81,3 +84,80 @@ Respecting the first-screen bundle budget (`< 250 kB` gzip, `#177`) and `UX/UI/D
 - **No silent errors**: slow-source timeouts must degrade gracefully per source (log + clear partial indicator if needed) without breaking local playback or library access.
 - **Bundle & UX/UI/DX ratchets**: zero third-party skeleton/animation libraries; verified against `tools/bundle-budget.py`, `tools/uxdx_score.py`, `tools/i18n-audit.py`, and Playwright before/after screenshots.
 - **Testing**: deterministic unit tests (parallel timing bounds in `auris-sources`, middleware metrics in `auris-web`, Vitest coverage for `useDelayedLoading`, `AbortController`, and SWR).
+
+---
+
+## 4. What changed in 0.9.1
+
+Every figure comes from the pull request named above it. Unless said otherwise the
+server is a Raspberry Pi (arm64) with a copy of a real library: 16,622 tracks, 1,289
+albums, 805 artists. "Phone" is a phone-sized window on a PC; the Android phone is an
+emulator with the real Chrome. No physical phone and no Safari on an Apple device
+were tried.
+
+### Long lists drawn in parts (#1030)
+
+The shared track table draws 200 rows, then a "See more" button. Opening a genre of
+3,588 tracks, median of 3 runs:
+
+| Browser | Before | After |
+|---|---|---|
+| Chrome on the Android phone | 9.01 s | 1.53 s |
+| Chromium, phone | 1.28 s | 0.29 s |
+| WebKit, phone | 2.89 s | 0.74 s |
+| Firefox, phone | 3.27 s | 0.57 s |
+
+Limits: a genre view still draws all its album cards at once, and the queue still
+draws every row (#1046).
+
+### The queue is no longer sent with every state (#1051)
+
+The page asks for the [light state](API.md#light-state-queue_rev) and receives the
+queue only when it changed.
+
+| Queue | Measure | Before | After |
+|---|---|---|---|
+| 16,000 tracks | server memory at start | 218 MiB | 39 MiB |
+| 16,000 tracks | one ordinary `/ws` client, 10 s | 969 MiB, 26.5 s of CPU | 65 MiB, 1.1 s of CPU |
+| 16,000 tracks | add 1,000 tracks | 6.0 s | 0.7 s |
+| 3,000 tracks | data received by the open page, sound included | 3,680 KiB/s | 349 KiB/s |
+| 3,000 tracks | press on Next until the title changes, Chromium, phone | 321 ms | 56 ms |
+| 3,000 tracks | same, WebKit / Firefox, phone | 389 / 359 ms | 173 / 134 ms |
+
+### Only the pictures near the screen (#1064)
+
+`LazyImg` gives a picture its address when it comes within 600 px of the visible part
+of the page. Pictures asked during the 3 s after the first opening, phone:
+
+| List | Browser | Before | After |
+|---|---|---|---|
+| Albums | WebKit | 1,356 | 14 |
+| Artists | WebKit | 801 | 21 |
+| Albums | Chromium | 18 | 14 |
+| Artists | Chromium | 40 | 21 |
+| Albums / Artists | Firefox | 14 / 21 | 14 / 21 |
+
+Cost: in WebKit, after a fast scroll, the covers of the screen are complete after
+255 ms instead of 66 ms. Limits: the radio and podcast pages still load all their
+pictures at once, and covers have no cache header (#1060).
+
+### Visited pages show at once (#1067)
+
+`pageCache.ts` keeps the last 50 answers, draws from memory first, asks again when the
+answer is too old, and draws again only if it differs. This is the stale-while-revalidate
+part of Lot 3, folders of a source included. Time before the content shows when coming
+back to a page, measured with #1064 in the same build:
+
+| Page | Chromium, desktop | Weak 4G, phone | WebKit, phone |
+|---|---|---|---|
+| Home | 566 → 15 ms | 2,902 → 29 ms | 720 → 58 ms |
+| Albums | 262 → 23 ms | 431 → 37 ms | 1,293 → 40 ms |
+| Artists | 391 → 42 ms | 246 → 53 ms | 661 → 58 ms |
+| Playlists | 111 → 20 ms | 1,480 → 9 ms | not measured |
+| Favourites | 70 → 7 ms | 1,380 → 6 ms | not measured |
+
+With both changes, the same tour of pages made twice receives 5 MiB instead of 225 in
+WebKit (phone), and 4 MiB instead of 152 in Chromium (desktop) (figures of #1064).
+The memory of the page holds 11 MiB of data after visiting everything. Limits: the
+titles list takes 99 to 157 ms, above the 100 ms aimed at, and the server does not yet
+say when the library changes, so old answers are still asked again (#1060).
