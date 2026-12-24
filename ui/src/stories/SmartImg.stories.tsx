@@ -15,7 +15,8 @@ export const PochetteLocale: Story = {
   play: async ({ canvasElement }) => {
     const img = canvasElement.querySelector("img");
     await expect(img).not.toBeNull();
-    await expect(img).toHaveAttribute("src", "/icon-192.png");
+    // The address comes once the picture is seen near the screen (#1059).
+    await waitFor(() => expect(img).toHaveAttribute("src", "/icon-192.png"));
   },
 };
 
