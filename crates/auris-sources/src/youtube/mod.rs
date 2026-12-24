@@ -33,6 +33,7 @@ use listing::list_sync;
 pub(crate) use listing::search_sync;
 pub use listing::{encode_query, parse_line, root_target, search_target};
 
+use crate::manager::prepare::{cancel_flag, check_wanted};
 use crate::{SeekRead, SourceBackend, http::HttpSource};
 
 const WATCH: &str = "https://www.youtube.com/watch?v=";
@@ -292,9 +293,12 @@ impl SourceBackend for YoutubeSource {
         let video_id = video_id_of(rel_path)?;
         let links = self.links.clone();
         let selector = format_selector(&self.quality);
+        let cancelled = cancel_flag();
         tokio::task::spawn_blocking(move || {
             links
                 .get_or_resolve(&video_id, std::time::SystemTime::now(), || {
+                    // may have waited behind another extraction (#869)
+                    check_wanted(&cancelled)?;
                     resolve_link(&video_id, &selector)
                 })
                 .map(drop)
