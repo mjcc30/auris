@@ -88,6 +88,8 @@ impl Server {
             ..Default::default()
         }));
         let state = AppState::new(engine, library.clone(), sources, updater, root);
+        // the infos route would ask the real service
+        state.settings.write().unwrap().musicbrainz.enabled = false;
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         tokio::spawn(async move {
@@ -312,6 +314,46 @@ async fn created_is_the_first_date_in_the_library_926() {
         let r = s.ok(method, &params).await;
         let created = r.pointer(pointer).map(|a| &a["created"]);
         assert_eq!(created, Some(&json!("2020-09-13T12:26:40Z")), "{method}");
+    }
+}
+
+/// v0.8.0 kept the title as it is in the key of an album.
+#[tokio::test]
+async fn an_index_of_v0_8_0_shows_its_albums_943() {
+    let s = Server::start().await;
+    for mut t in s.library.tracks() {
+        if t.album == "One" {
+            t.album = "One (Deluxe Edition)".into();
+        }
+        let names = (t.album_artist.to_lowercase(), t.album.to_lowercase());
+        t.album_key = format!("{}|{}", names.0, names.1);
+        s.library.upsert_track(&t).unwrap();
+        // the infos route must not ask Wikipedia
+        s.library.bio_set(&t.artist_key, "Bio").unwrap();
+    }
+    // no track of this source: only makes the entries, as a start does
+    s.library.purge_source("none").unwrap();
+
+    let r = s.ok("getAlbumList2", &[]).await;
+    let albums = list(&r, "/albumList2/album");
+    // two discs, two entries until a scan
+    assert_eq!(albums.len(), 4);
+    for album in albums {
+        assert!(album["created"].is_string(), "{album}");
+        let id = album["id"].as_str().unwrap();
+        let r = s.ok("getAlbum", &[("id", id)]).await;
+        assert_eq!(list(&r, "/album/song").len(), 2, "{album}");
+    }
+    for old_key in [true, false] {
+        let mut t = s.track("One 1");
+        if !old_key {
+            t.finalize_keys();
+            s.library.upsert_track(&t).unwrap();
+        }
+        let r = s.http.get(format!("{}/api/infos/{}", s.base, t.id)).send();
+        let infos: Value = r.await.unwrap().json().await.unwrap();
+        let title = &infos["album_info"]["title"];
+        assert_eq!(title, "One (Deluxe Edition)", "{old_key}");
     }
 }
 

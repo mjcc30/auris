@@ -228,7 +228,7 @@ fn reload_leaves_the_player_alone_896() {
     engine.set_muted(true);
     let player = || {
         let s = engine.state();
-        let uris: Vec<String> = s.queue.into_iter().map(|t| t.uri).collect();
+        let uris: Vec<String> = s.queue.iter().map(|t| t.uri.clone()).collect();
         (s.status, uris, s.queue_index, s.volume, s.muted)
     };
     let before = player();

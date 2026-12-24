@@ -233,10 +233,10 @@ pub(crate) async fn get_infos(
         })));
     }
     let meta = probe_track_meta(&s, &t).await?;
-    let album =
-        s.library.albums().into_iter().find(|a| {
-            format!("{}|{}", a.artist.to_lowercase(), a.title.to_lowercase()) == t.album_key
-        });
+    let album = s
+        .library
+        .album_id_of(&t, &Default::default())
+        .and_then(|id| s.library.albums().into_iter().find(|a| a.id == id));
     let artist_name = meta
         .album_artist
         .clone()

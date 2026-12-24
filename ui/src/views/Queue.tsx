@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import { api, fmtTime, type PlayerState, type Track } from "../api";
 import { EmptyState } from "../components/EmptyState";
 import { FlowButton } from "../components/FlowButton";
@@ -11,7 +11,15 @@ import { isSpotifyTrackUri } from "../spotifyLink";
 import { titleCellClass } from "../text";
 import type { View } from "./types";
 
-export function Queue({ state, act, say, playAll, autoMix, onToggleAutoMix, flowActive = false, onStopFlow, onNavigate }: { state: PlayerState | null; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void; playAll: (t: Track[]) => void; autoMix: boolean; onToggleAutoMix: () => void; /** Flow actif (#120) : bouton à bascule, comme l'accueil (#788). */ flowActive?: boolean; onStopFlow: () => void; /** Navigation inter-vues (état vide #438). */ onNavigate?: (v: View) => void }) {
+type QueueProps = { state: PlayerState | null; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void; playAll: (t: Track[]) => void; autoMix: boolean; onToggleAutoMix: () => void; /** Flow actif (#120) : bouton à bascule, comme l'accueil (#788). */ flowActive?: boolean; onStopFlow: () => void; /** Navigation inter-vues (état vide #438). */ onNavigate?: (v: View) => void };
+
+/** The clock moves twice a second: thousands of rows are drawn again only when they change (#1023).
+ * The callbacks are left out: they do the same thing at every render. */
+const sameRows = (a: QueueProps, b: QueueProps) =>
+  a.state?.queue === b.state?.queue && a.state?.queue_index === b.state?.queue_index && a.state?.status === b.state?.status
+  && a.state?.is_live === b.state?.is_live && a.autoMix === b.autoMix && a.flowActive === b.flowActive;
+
+export const Queue = memo(function Queue({ state, act, say, playAll, autoMix, onToggleAutoMix, flowActive = false, onStopFlow, onNavigate }: QueueProps) {
   const queue = state?.queue ?? [];
   // Nothing is highlighted while stopped (#903).
   const idx = state && state.status !== "stopped" ? state.queue_index : null;
@@ -81,6 +89,4 @@ export function Queue({ state, act, say, playAll, autoMix, onToggleAutoMix, flow
       )}
     </div>
   );
-}
-
-
+}, sameRows);

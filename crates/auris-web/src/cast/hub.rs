@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 
-use auris_core::{BrowserFrame, OutputMode, PlayStatus, PlayerState};
+use auris_core::{BrowserFrame, OutputMode, PlayStatus, PlayerState, WsEvent};
 
 use crate::{ApiResult, AppState};
 
@@ -371,11 +371,7 @@ impl CastHub {
         tokio::spawn(async move {
             loop {
                 match ev.recv().await {
-                    Ok(ev) if ev.kind == "state" => {
-                        let Ok(st) = serde_json::from_value::<PlayerState>(ev.payload.clone())
-                        else {
-                            continue;
-                        };
+                    Ok(WsEvent::State(st)) => {
                         if st.output_mode != OutputMode::Cast {
                             continue;
                         }

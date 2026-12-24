@@ -1,6 +1,6 @@
 # Installer Auris
 
-> **Canal de release (#285) :** jusqu'à la v1.0.0, seule la prerelease roulante **`nightly`** est publiée (rebuild chaque nuit depuis `main`). Les paquets stables (.deb/.rpm/.flatpak/images disque) seront republiés avec la v1.0.0.
+> **Canal de release (#285) :** les paquets stables (.deb/.rpm/.flatpak/installeur) sont publiés à partir de la v0.9.1. `install.sh` installe la dernière version stable. Il installe la prerelease roulante **`nightly`**, rebuild chaque nuit depuis `main`, avec `--nightly` ou tant qu'aucune version stable n'existe.
 
 ## Installation utilisateur (par défaut, sans root) — multi-plateforme
 
@@ -13,7 +13,7 @@ le PID est conservé) puis efface l'ancien binaire `auris.old`. Plus besoin du h
 ```bash
 curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | bash
 # mode system historique (root, /usr/local/bin, service system) :
-curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | sudo bash -- --system
+curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | sudo bash -s -- --system
 ```
 
 | Plateforme | Binaire | Données | Service auto | Mise à jour |
@@ -132,13 +132,13 @@ Voir `packaging/yunohost/README.md` (mise à jour des sha256 à chaque release).
 ## Raspberry Pi (clé en main)
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | sudo bash -s -- --system
 # puis : http://raspberrypi.local:3000
 ```
 
 Le script installe le dernier build **`nightly`** (binaire `aarch64`) dans `/usr/local/bin/auris`, crée
 l'utilisateur `auris`, le data-dir `/var/lib/auris` et l'unité systemd
-`auris.service` (démarrage auto au boot). Désinstallation : `sudo bash uninstall.sh`.
+`auris.service` (démarrage auto au boot). Désinstallation : `sudo bash uninstall.sh --system`.
 
 ## Paquet .deb (Debian / Ubuntu / Raspberry Pi OS)
 

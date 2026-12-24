@@ -7,7 +7,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 
-use auris_core::PlayStatus;
+use auris_core::{PlayStatus, public_link};
 use auris_sources::SourcesManager;
 
 use super::{Engine, lock};
@@ -114,7 +114,10 @@ impl Engine {
             self.prepare_done_uri = Some(uri);
             return;
         }
-        tracing::debug!("engine: préparation piste suivante #{idx} ({uri})");
+        tracing::debug!(
+            "engine: préparation piste suivante #{idx} ({})",
+            public_link(&uri)
+        );
         self.prepare_done_uri = Some(uri.clone());
         self.prepare_next = Some(spawn_prepare(self.sources.clone(), uri));
     }
@@ -122,11 +125,11 @@ impl Engine {
     fn handle_prepare_msg(&mut self, msg: PrepareMsg) {
         match msg {
             PrepareMsg::Done(uri) => {
-                tracing::debug!("engine: piste suivante prête ({uri})");
+                tracing::debug!("engine: piste suivante prête ({})", public_link(&uri));
             }
             PrepareMsg::Failed(uri) => {
                 // Best-effort: the open at transition time will resolve again.
-                tracing::debug!("engine: préparation de {uri} échouée");
+                tracing::debug!("engine: préparation de {} échouée", public_link(&uri));
             }
         }
         if let Some(h) = self.prepare_next.take() {
@@ -253,7 +256,8 @@ mod tests {
             st.queue = vec![
                 Track::new(CURRENT.into(), "current".into()),
                 Track::new(NEXT.into(), "next".into()),
-            ];
+            ]
+            .into();
             st.queue_index = Some(0);
             st.repeat = auris_core::RepeatMode::One;
         }
@@ -404,7 +408,8 @@ mod tests {
                 Track::new(CURRENT.into(), "current".into()),
                 Track::new(NEXT.into(), "next".into()),
                 Track::new(THIRD.into(), "third".into()),
-            ];
+            ]
+            .into();
             st.queue_index = Some(0);
         }
         // A plays: B is prepared in the background and the preparation

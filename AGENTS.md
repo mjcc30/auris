@@ -88,7 +88,9 @@ python3 tools/i18n-audit.py                             # every t("...") key mus
    provided when feasible. The human review (Nielsen heuristics per modified
    view + SUS) follows `docs/en/UI-DOD.md` (#482): an unjustified
    severity-4 violation blocks the PR — it is documented in the PR body,
-   never scored in CI.
+   never scored in CI. **Every change**, visual or not, is tested before and
+   after on all the machines available before its PR is presented as ready:
+   see the `auris-verify` skill.
 7. **Front quality is ratcheted** (#479): the `uxdx-score` CI job computes a
    0-100 UX/UI/DX score (formula + inputs in `docs/en/UXDX-SCORE.md`) and
    fails if it drops below `tools/uxdx-baseline.json`. After an accepted
@@ -154,7 +156,8 @@ Timon's CLI is the shared inbox:
 the file). Read the one that matches the task:
 
 - `auris-verify`: reproduce a bug and prove a fix on an isolated release
-  instance; `tools/probe-stream.mjs` measures what a listener hears.
+  instance, then on every real machine available;
+  `tools/probe-stream.mjs` measures what a listener hears.
 - `auris-projections`: which code map to read before coding, and what a
   branch changed in the maps before the PR.
 

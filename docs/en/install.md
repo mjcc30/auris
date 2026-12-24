@@ -1,6 +1,6 @@
 # Install Auris
 
-> **Release channel (#285):** stable packages (.deb/.rpm/.flatpak/installer) are published from v0.9.1 on. `install.sh` still installs the rolling **`nightly`** prerelease, rebuilt every night from `main`.
+> **Release channel (#285):** stable packages (.deb/.rpm/.flatpak/installer) are published from v0.9.1 on. `install.sh` installs the latest stable release. It installs the rolling **`nightly`** prerelease, rebuilt every night from `main`, with `--nightly` or while no stable release exists.
 
 ## User install (default, no root) — cross-platform
 
@@ -13,7 +13,7 @@ the sudoers rule are no longer needed (they remain for `--system` mode only).
 ```bash
 curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | bash
 # historical system mode (root, /usr/local/bin, system service):
-curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | sudo bash -- --system
+curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | sudo bash -s -- --system
 ```
 
 | Platform | Binary | Data | Autostart | Update |
@@ -129,13 +129,13 @@ See `packaging/yunohost/README.md` (sha256 to update at each release).
 ## Raspberry Pi (turnkey)
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | sudo bash -s -- --system
 # then: http://raspberrypi.local:3000
 ```
 
 The script installs the latest **`nightly`** build (the `aarch64` binary) into `/usr/local/bin/auris`, creates
 the `auris` user, the data-dir `/var/lib/auris` and the systemd unit
-`auris.service` (auto-start at boot). Uninstall: `sudo bash uninstall.sh`.
+`auris.service` (auto-start at boot). Uninstall: `sudo bash uninstall.sh --system`.
 
 ## .deb package (Debian / Ubuntu / Raspberry Pi OS)
 

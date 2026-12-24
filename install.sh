@@ -2,13 +2,14 @@
 # Auris — installation Linux (Raspberry Pi OS / Debian / Ubuntu, x86_64, aarch64 ou armv7).
 # Installs the latest stable release; --nightly asks for the nightly build.
 #
-# Usage:
+# Usage (without --user or --system, the account that runs the script decides):
+#   curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | sudo bash
+#       -> system install, same as `sudo bash install.sh --system`:
+#          /usr/local/bin/auris + systemd service + sudoers helper
+#          (see docs/en/PACKAGING.md, #422)
 #   curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | bash
-#       -> install UTILISATEUR par défaut, sans root (#422) :
-#          ~/.local/bin/auris + service systemd --user (~/.config/systemd/user/auris.service)
-#   sudo bash install.sh --system
-#       -> install système : /usr/local/bin/auris + service systemd + helper sudoers
-#          (voir docs/PACKAGING.md, verrouillé #422)
+#       -> user install, same as `bash install.sh --user`, no root needed (#422):
+#          ~/.local/bin/auris + systemd --user service (~/.config/systemd/user/auris.service)
 set -euo pipefail
 
 REPO="mjcc30/auris"
@@ -18,7 +19,7 @@ PORT="${AURIS_PORT:-3000}"
 log() { printf '\033[1;32m[auris]\033[0m %s\n' "$*"; }
 die() { printf '\033[1;31m[auris] ERREUR:\033[0m %s\n' "$*" >&2; exit 1; }
 
-MODE="user"
+MODE=""
 CHANNEL="stable"
 for a in "$@"; do
   case "$a" in
@@ -28,6 +29,16 @@ for a in "$@"; do
     *) printf 'usage: install.sh [--user|--system] [--nightly]\n' >&2; exit 64 ;;
   esac
 done
+
+if [ -z "$MODE" ]; then
+  if [ "$(id -u)" -eq 0 ]; then
+    MODE="system"
+    log "Installation système (--system), car lancée en root. Pour un seul utilisateur : relancez sans sudo (--user)."
+  else
+    MODE="user"
+    log "Installation pour votre compte seulement (--user), car lancée sans root. Pour toute la machine : relancez avec sudo (--system)."
+  fi
+fi
 
 if [ "$MODE" = "system" ]; then
   [ "$(id -u)" -eq 0 ] || die "L'install --system doit être exécutée en root (sudo)."
