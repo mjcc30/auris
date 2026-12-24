@@ -86,11 +86,8 @@ fn failing_server() -> String {
     addr.to_string()
 }
 
-/// Address where nobody listens.
-fn closed_port() -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    listener.local_addr().unwrap().to_string()
-}
+/// Always refuses: port 1 is never given to a `bind(…:0)` of another test.
+const REFUSED: &str = "127.0.0.1:1";
 
 fn assert_public(what: &str, text: &str) {
     for mark in PRIVATE {
@@ -121,7 +118,7 @@ async fn error_of(uri: &str) -> String {
 
 #[tokio::test]
 async fn a_failed_open_keeps_the_link_private() {
-    let (server, closed) = (failing_server(), closed_port());
+    let (server, closed) = (failing_server(), REFUSED.to_string());
     for (host, path, why) in [
         (&server, "/403-open", "HTTP 403"),
         (&server, "/500-open", "HTTP 500"),
@@ -158,7 +155,7 @@ async fn a_failed_read_keeps_the_link_private() {
 
 #[tokio::test]
 async fn a_failed_radio_or_playlist_keeps_the_link_private() {
-    let (server, closed) = (failing_server(), closed_port());
+    let (server, closed) = (failing_server(), REFUSED.to_string());
     let manager = SourcesManager::new(vec![]).unwrap();
     for (host, path) in [
         (&server, "/403-live.m3u"),

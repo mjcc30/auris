@@ -65,11 +65,8 @@ fn server() -> String {
     addr.to_string()
 }
 
-/// Address where nobody listens.
-fn closed_port() -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    listener.local_addr().unwrap().to_string()
-}
+/// Always refuses: port 1 is never given to a `bind(…:0)` of another test.
+const REFUSED: &str = "127.0.0.1:1";
 
 fn tmp(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("auris-{tag}-{}", uuid::Uuid::new_v4()));
@@ -89,7 +86,7 @@ fn assert_public(text: &str, link: &str) {
 fn a_failed_recording_keeps_the_link_private() {
     LazyLock::force(&LOG);
     let dir = tmp("rec-private");
-    for host in [server(), closed_port()] {
+    for host in [server(), REFUSED.to_string()] {
         let link = format!("http://{host}/radio");
         let hub = RecorderHub::new();
         hub.start(&format!("http://bob:PASSMARK@{host}/radio{QUERY}"), &dir)
@@ -147,7 +144,7 @@ async fn error_of(req: reqwest::RequestBuilder) -> String {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_failed_podcast_backup_or_download_keeps_the_link_private() {
-    let (server, closed) = (server(), closed_port());
+    let (server, closed) = (server(), REFUSED.to_string());
     let track = format!("http://bob:PASSMARK@{closed}/played.mp3{QUERY}");
     let (base, root) = app(&track).await;
     let http = reqwest::Client::new();
