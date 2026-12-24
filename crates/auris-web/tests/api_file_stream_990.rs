@@ -42,6 +42,13 @@ struct Server {
     http: reqwest::Client,
 }
 
+impl Drop for Server {
+    /// The music files are large: they do not stay in the temporary folder.
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.music);
+    }
+}
+
 /// The server runs on its own single-threaded runtime: anything that blocks
 /// its only async thread blocks every request.
 fn spawn_server(extra: Vec<Source>) -> Server {
@@ -339,6 +346,51 @@ async fn a_file_that_never_opens_does_not_stall_the_server() {
     assert!(answered.is_ok(), "the server stopped answering");
     writer.join().unwrap();
     let _ = stuck.await;
+}
+
+/// Some servers answer `200` and the whole file to any request: only a read
+/// from the start of the file works there.
+#[tokio::test]
+async fn a_server_that_ignores_range_still_gives_parts() {
+    // past the read-ahead of the HTTP reader, so a late range is checked too
+    let data = pattern(3 * LEN);
+    let origin = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/a.wav", origin.local_addr().unwrap());
+    let body = data.clone();
+    std::thread::spawn(move || {
+        for connection in origin.incoming() {
+            let Ok(mut connection) = connection else {
+                break;
+            };
+            let body = body.clone();
+            std::thread::spawn(move || {
+                let mut request = [0; 4096];
+                let _ = connection.read(&mut request);
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = connection.write_all(head.as_bytes());
+                let _ = connection.write_all(&body);
+            });
+        }
+    });
+    let s = spawn_server(Vec::new());
+    let url = s.rest("stream", &s.track(&url));
+    let r = s.get(&url, None).await;
+    assert_eq!(r.status(), 200);
+    assert!(r.bytes().await.unwrap() == data, "wrong bytes");
+    let len = data.len();
+    expect_part(&s, &url, &data, "bytes=100-199", 100..200).await;
+    expect_part(
+        &s,
+        &url,
+        &data,
+        "bytes=2000000-2000099",
+        2_000_000..2_000_100,
+    )
+    .await;
+    expect_part(&s, &url, &data, "bytes=-100", len - 100..len).await;
 }
 
 /// A radio has no end: it is relayed as it comes, without a length.

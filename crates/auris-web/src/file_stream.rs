@@ -94,7 +94,19 @@ impl TrackFile {
             if left.is_some() {
                 reader.seek(SeekFrom::Start(first))?;
             }
-            let head = read_piece(&mut *reader, &mut left)?;
+            let head = match read_piece(&mut *reader, &mut left) {
+                // an HTTP server that ignores `Range` only answers a read from
+                // the start, which then holds its whole file: skip up to `first`
+                Err(e) if first > 0 => {
+                    reader.seek(SeekFrom::Start(0))?;
+                    let mut before = io::Read::take(&mut reader, first);
+                    if io::copy(&mut before, &mut io::sink())? < first {
+                        return Err(e.into());
+                    }
+                    read_piece(&mut *reader, &mut left)?
+                }
+                head => head?,
+            };
             Ok((head, reader, left))
         })
         .await?;
