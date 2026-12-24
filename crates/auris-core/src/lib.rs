@@ -3,6 +3,7 @@
 mod browse;
 mod control;
 pub mod error;
+mod event;
 mod fold;
 mod fs;
 mod hash;
@@ -21,6 +22,7 @@ pub mod zip;
 pub use browse::{BrowseEntry, EntryMeta};
 pub use control::{ReloadReport, StopReply};
 pub use error::{AurisError, Result};
+pub use event::WsEvent;
 pub use fold::fold;
 pub use fs::write_atomic;
 pub use hash::{to_hex, verify_sha256};
