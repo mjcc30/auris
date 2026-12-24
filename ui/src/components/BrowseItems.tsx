@@ -6,13 +6,14 @@ import { Icon } from "../Icon";
 import { t, type Dict } from "../i18n";
 import { playingProps } from "../nowPlaying";
 import { fmtFormat } from "../player";
+import { LazyImg } from "./SmartImg";
 
 /// Pochette d'un dossier (Parcourir): image du dossier (cover.jpg...) ou
 /// pochette embarquee du premier fichier audio; repli sur l'icone si 404.
 function CoverImg({ uri, icon, size }: { uri: string; icon: string; size: number }) {
   const [err, setErr] = useState(false);
   if (err) return <Icon name={icon} size={size} />;
-  return <img src={`/api/browse/cover?uri=${encodeURIComponent(uri)}`} alt="" loading="lazy" onError={() => setErr(true)} />;
+  return <LazyImg src={`/api/browse/cover?uri=${encodeURIComponent(uri)}`} alt="" onError={() => setErr(true)} />;
 }
 
 // #152 : une archive .zip contenant de l'audio est un dossier virtuel.
