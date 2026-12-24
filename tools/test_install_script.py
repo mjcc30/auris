@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""install.sh downloads only what the release workflows publish (#982).
+"""install.sh downloads only what the release workflows publish (#982), and
+without an option the account that runs it decides the mode (#1041).
 
 The script stopped half-way on x86_64: it asked for a yt-dlp file that is not
 published. It also refused armv7l, although an armv7 archive is published.
 
-Stdlib only (CI `tools-tests` job runs bare `python3 -m unittest`). The script
-itself is never run here: it installs on the machine that runs it. Some of its
-blocks are run in bash, with a PATH that holds fake tools only.
+Stdlib only (CI `tools-tests` job runs bare `python3 -m unittest`). install.sh
+is never run whole here: it installs on the machine that runs it. Some of its
+blocks, and uninstall.sh, are run in bash, with a PATH that holds fake tools
+only.
 """
 
 import re
@@ -20,6 +22,7 @@ from test_release_publish_guard import split_workflow
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = (ROOT / "install.sh").read_text(encoding="utf-8")
+UNINSTALL = (ROOT / "uninstall.sh").read_text(encoding="utf-8")
 WORKFLOWS = ("nightly.yml", "release.yml")
 TARGET = "${{ matrix.target }}"
 BASH = shutil.which("bash")
@@ -36,15 +39,19 @@ def block(start, end):
 
 
 def run_block(body, fakes, args=()):
-    """Run `body` after the script's own options and helpers. PATH holds the
-    fake tools only. Returns the result and the calls they logged."""
-    preamble = block("set -euo pipefail", "if ")
+    """Run `body` after the script's own options and helpers."""
+    return run_bash(f'{block("set -euo pipefail", "if ")}\n{body}', fakes, args)
+
+
+def run_bash(body, fakes, args=()):
+    """Run `body` with a PATH that holds the fake tools only. Returns the
+    result and the calls they logged."""
     with tempfile.TemporaryDirectory() as tmp:
         for name, code in fakes.items():
             fake = Path(tmp, name)
             fake.write_text(f"#!/bin/sh\n{code}\n", encoding="utf-8", newline="\n")
             fake.chmod(0o755)
-        script = f'PATH="$PWD"\n{preamble}\n{body}\necho reached-the-end\n'
+        script = f'PATH="$PWD"\n{body}\necho reached-the-end\n'
         result = subprocess.run(
             [BASH, "-s", "--", *args],
             input=script.encode(),
@@ -109,6 +116,106 @@ class InstallScriptTest(unittest.TestCase):
         for target in accepted_targets().values():
             arch = "arm" if target.startswith("armv7") else target.split("-")[0]
             self.assertIn(f'("linux", "{arch}") => Some(', source, target)
+
+
+def fake_id(uid):
+    """`id -u` gives `uid`; any other question is about a user that exists."""
+    return f'[ "$1" != -u ] || echo {uid}'
+
+
+@unittest.skipUnless(BASH, "bash is absent")
+class InstallModeTest(unittest.TestCase):
+    """`curl ... | sudo bash`, the published command, gives no option (#1041)."""
+
+    def mode(self, uid, *args):
+        body = block("set -euo pipefail", "# --- Detection") + 'echo "$MODE in $INSTALL_DIR"'
+        code, output, _ = run_bash(body, {"id": fake_id(uid)}, args)
+        return code, output
+
+    def test_root_without_an_option_does_the_system_install(self):
+        code, output = self.mode(0)
+        self.assertEqual(code, 0, output)
+        self.assertIn("system in /usr/local/bin\n", output)
+        self.assertRegex(output, r"\[auris\].*--system.*--user")
+
+    def test_user_without_an_option_does_the_user_install(self):
+        code, output = self.mode(1000)
+        self.assertEqual(code, 0, output)
+        self.assertRegex(output, r"user in .*/\.local/bin\n")
+        self.assertRegex(output, r"\[auris\].*--user.*--system")
+
+    def test_the_channel_does_not_change_the_mode(self):
+        code, output = self.mode(0, "--nightly")
+        self.assertEqual(code, 0, output)
+        self.assertIn("system in /usr/local/bin\n", output)
+
+    def test_an_explicit_mode_is_obeyed_without_a_word(self):
+        for uid, option in ((0, "--system"), (1000, "--user")):
+            with self.subTest(option=option):
+                code, output = self.mode(uid, option)
+                self.assertEqual(code, 0, output)
+                self.assertIn(f"{option[2:]} in ", output)
+                self.assertNotIn("[auris]", output)
+
+    def test_an_explicit_mode_of_the_other_account_is_refused(self):
+        for uid, option in ((0, "--user"), (1000, "--system")):
+            with self.subTest(option=option):
+                code, output = self.mode(uid, option)
+                self.assertEqual(code, 1, output)
+                self.assertIn("ERREUR", output)
+                self.assertNotIn("reached-the-end", output)
+
+
+@unittest.skipUnless(BASH, "bash is absent")
+class UninstallTest(unittest.TestCase):
+    """The whole script runs: `rm`, `userdel` and `systemctl` only log."""
+
+    def uninstall(self, uid, *args):
+        fakes = {name: f'echo "{name} $*" >> calls' for name in ("rm", "userdel", "systemctl")}
+        return run_bash(UNINSTALL, {"id": fake_id(uid), **fakes}, args)
+
+    def test_root_without_an_option_removes_the_system_install(self):
+        code, output, calls = self.uninstall(0)
+        self.assertEqual(code, 0, output)
+        self.assertRegex(output, r"\[auris\].*--system.*--user")
+        self.assertIn("systemctl stop auris.service", calls)
+        self.assertIn("/var/lib/auris", output)
+
+    def test_the_data_goes_with_purge_only(self):
+        for args in ((), ("--system",)):
+            with self.subTest(args=args):
+                _, output, calls = self.uninstall(0, *args)
+                self.assertNotIn("rm -rf /var/lib/auris", calls, output)
+                self.assertNotIn("userdel auris", calls, output)
+                _, output, calls = self.uninstall(0, *args, "--purge")
+                self.assertIn("rm -rf /var/lib/auris", calls, output)
+                self.assertIn("userdel auris", calls, output)
+
+    def test_user_without_an_option_removes_the_user_install(self):
+        code, output, calls = self.uninstall(1000)
+        self.assertEqual(code, 0, output)
+        self.assertRegex(output, r"\[auris\].*--user.*--system")
+        self.assertIn("systemctl --user stop auris.service", calls)
+        self.assertRegex(output, r"/\.local/share/auris ")
+
+    def test_an_explicit_mode_is_obeyed_without_a_word(self):
+        for uid, option, stop in (
+            (0, "--system", "systemctl stop auris.service"),
+            (0, "--user", "systemctl --user stop auris.service"),
+            (1000, "--user", "systemctl --user stop auris.service"),
+        ):
+            with self.subTest(uid=uid, option=option):
+                code, output, calls = self.uninstall(uid, option)
+                self.assertEqual(code, 0, output)
+                self.assertIn(stop, calls)
+                self.assertNotIn("--system", output)
+                self.assertNotIn("--user", output)
+
+    def test_system_is_refused_without_root(self):
+        code, output, calls = self.uninstall(1000, "--system")
+        self.assertEqual(code, 1, output)
+        self.assertIn("ERREUR", output)
+        self.assertEqual(calls, [])
 
 
 @unittest.skipUnless(BASH, "bash is absent")

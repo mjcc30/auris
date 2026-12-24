@@ -3,7 +3,7 @@
 mod files;
 mod health;
 mod open;
-mod prepare;
+pub(crate) mod prepare;
 mod replace;
 mod unavailable;
 mod upnp_servers;

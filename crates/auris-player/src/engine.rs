@@ -25,6 +25,7 @@ use crate::mixer::{MixerCmd, MixerHandle, spawn_mixer};
 use crate::output::{AudioOutput, Cons};
 use crate::shuffle;
 
+mod enqueue;
 mod failure;
 mod output_device;
 mod prepare;
@@ -43,9 +44,8 @@ const CHUNK_FRAMES: usize = 8192;
 pub enum Command {
     PlayUri(String),
     PlayQueue(Vec<Track>, usize),
-    Enqueue(Box<Track>),
-    /// Inserts tracks right after the current track ("Play next").
-    EnqueueNext,
+    /// Tracks were added to the queue.
+    Enqueued,
     Pause,
     Resume,
     Stop,
@@ -215,7 +215,11 @@ impl Engine {
 
     fn publish(&self) {
         let st = snapshot(&self.state, &self.resolved_lookup);
-        let _ = self.events.send(WsEvent::state(&st));
+        let _ = self.events.send(WsEvent::state(st));
+    }
+
+    fn publish_queue(&self) {
+        let _ = self.events.send(WsEvent::Queue);
     }
 
     fn publish_msg(&self, kind: &str, msg: &str) {
@@ -238,7 +242,7 @@ impl Engine {
         self.preload_dropped_uri = None;
         self.opened = false;
         self.pending_skip = None;
-        self.clear_prepare();
+        self.clear_prepare_for(&uri);
         {
             let mut st = lock::write(&self.state);
             st.is_live = false;
@@ -335,7 +339,7 @@ impl Engine {
                 let t = crate::track_meta::track_from_uri(&uri, &TrackMeta::default(), None);
                 {
                     let mut st = lock::write(&self.state);
-                    st.queue = vec![t.clone()];
+                    st.queue = vec![t.clone()].into();
                     st.queue_index = Some(0);
                     // #770: same as play_queue_index — show the requested
                     // track now, not the previous one frozen until Ready.
@@ -353,7 +357,7 @@ impl Engine {
             Command::PlayQueue(tracks, idx) => {
                 {
                     let mut st = lock::write(&self.state);
-                    st.queue = tracks;
+                    st.queue = tracks.into();
                     st.queue_index = Some(idx.min(st.queue.len().saturating_sub(1)));
                     // a new queue: fresh shuffle cycle (#838).
                     // Lock ordering: state → shuffle_order (#838 iter 3).
@@ -364,23 +368,15 @@ impl Engine {
             Command::PlayQueueIndex(idx) => {
                 self.play_queue_index(idx);
             }
-            Command::Enqueue(_t) => {
-                // the state is already updated synchronously by PlayerEngine::enqueue;
-                // we only publish the WebSocket event.
-                let q = lock::read(&self.state).queue.clone();
-                let _ = self.events.send(WsEvent::queue(&q));
-            }
-            Command::EnqueueNext => {
+            Command::Enqueued => {
                 // the state is already updated synchronously by
-                // PlayerEngine::enqueue_next; we only publish the WebSocket event.
-                let q = lock::read(&self.state).queue.clone();
-                let _ = self.events.send(WsEvent::queue(&q));
+                // PlayerEngine::insert; we only publish the WebSocket event.
+                self.publish_queue();
             }
             Command::Pause => self.pause(),
             Command::Resume => self.resume(),
             Command::QueueRestored => {
-                let q = lock::read(&self.state).queue.clone();
-                let _ = self.events.send(WsEvent::queue(&q));
+                self.publish_queue();
                 self.publish();
             }
             Command::Stop => self.stop_playback(),
@@ -517,26 +513,25 @@ impl Engine {
             }
             Command::ClearQueue => {
                 self.stop_playback();
-                let q = {
+                {
                     let mut st = lock::write(&self.state);
-                    st.queue.clear();
+                    st.queue.empty();
                     // Lock ordering: state → shuffle_order (#838 iter 3).
                     *lock::write(&self.shuffle_order) = None;
-                    st.queue.clone()
-                };
-                let _ = self.events.send(WsEvent::queue(&q));
+                }
+                self.publish_queue();
             }
             Command::ReplaceUpcoming(tracks) => {
-                let q = {
+                {
                     let mut st = lock::write(&self.state);
                     let kept = match st.queue_index {
                         Some(idx) if idx < st.queue.len() => {
-                            let head: Vec<Track> = st.queue[..=idx].to_vec();
-                            st.queue = head.into_iter().chain(tracks).collect();
+                            st.queue.truncate(idx + 1);
+                            st.queue.extend(tracks);
                             Some(idx)
                         }
                         _ => {
-                            st.queue = tracks;
+                            st.queue = tracks.into();
                             st.queue_index = Some(0);
                             None
                         }
@@ -556,12 +551,11 @@ impl Engine {
                         }
                         None => *guard = None,
                     }
-                    st.queue.clone()
-                };
-                let _ = self.events.send(WsEvent::queue(&q));
+                }
+                self.publish_queue();
             }
             Command::RemoveQueueItem(i) => {
-                let q = {
+                {
                     let mut st = lock::write(&self.state);
                     if i < st.queue.len() {
                         st.queue.remove(i);
@@ -578,13 +572,12 @@ impl Engine {
                     if let Some(o) = lock::write(&self.shuffle_order).as_mut() {
                         o.on_remove(i, st.queue_index);
                     }
-                    st.queue.clone()
-                };
-                let _ = self.events.send(WsEvent::queue(&q));
+                }
+                self.publish_queue();
                 self.publish();
             }
             Command::MoveQueueItem { from, to } => {
-                let q = {
+                {
                     let mut st = lock::write(&self.state);
                     let mut moved = false;
                     if from < st.queue.len() && to < st.queue.len() && from != to {
@@ -608,9 +601,8 @@ impl Engine {
                     if moved && let Some(o) = lock::write(&self.shuffle_order).as_mut() {
                         o.on_move(from, to, st.queue_index);
                     }
-                    st.queue.clone()
-                };
-                let _ = self.events.send(WsEvent::queue(&q));
+                }
+                self.publish_queue();
                 self.publish();
             }
             Command::SelectDevice(name) => {
@@ -1593,7 +1585,7 @@ impl PlayerEngine {
                     }
                     if publish {
                         let st = snapshot(&state, &resolved_lookup);
-                        let _ = events.send(WsEvent::state(&st));
+                        let _ = events.send(WsEvent::state(st));
                     }
                 }
             });
@@ -1714,52 +1706,6 @@ impl PlayerEngine {
     }
     pub fn play_queue(&self, tracks: Vec<Track>, index: usize) {
         self.send(Command::PlayQueue(tracks, index));
-    }
-    pub fn enqueue(&self, t: Track) {
-        // synchronous state update (like set_volume): the POST /api/queue/append
-        // returns an up-to-date state without waiting for the engine thread to process the
-        // command (otherwise the response may miss the just-added tracks).
-        // Lock ordering: state → shuffle_order (#838 iter 3): the cycle
-        // adjustment happens inside the state critical section so an
-        // interleaved engine-thread removal cannot corrupt the permutation.
-        {
-            let mut st = lock::write(&self.state);
-            st.queue.push(t.clone());
-            let new_idx = st.queue.len() - 1;
-            // the shuffle cycle takes the new track, unheard (#838)
-            if let Some(o) = lock::write(&self.shuffle_order).as_mut() {
-                o.on_append(new_idx, st.queue_index);
-            }
-        }
-        self.send(Command::Enqueue(Box::new(t)));
-    }
-    /// "Play next": inserts the tracks right after the current track.
-    pub fn enqueue_next(&self, tracks: Vec<Track>) {
-        // synchronous state update (like enqueue): a caller reading
-        // state().queue right after (e.g. POST /api/queue/add-next) must see
-        // the tracks without waiting for the engine thread to process the
-        // command, otherwise the HTTP response races the engine thread.
-        // Lock ordering: state → shuffle_order (#838 iter 3), same reason as
-        // enqueue.
-        if !tracks.is_empty() {
-            let (pos, n) = {
-                let mut st = lock::write(&self.state);
-                // insertion right after the current track (start if nothing is playing)
-                let pos = st
-                    .queue_index
-                    .map(|i| (i + 1).min(st.queue.len()))
-                    .unwrap_or(0);
-                let n = tracks.len();
-                st.queue.splice(pos..pos, tracks);
-                // the shuffle cycle shifts and takes the new tracks, unheard (#838)
-                if let Some(o) = lock::write(&self.shuffle_order).as_mut() {
-                    o.on_insert(pos, n, st.queue_index);
-                }
-                (pos, n)
-            };
-            tracing::debug!("engine: {n} piste(s) inseree(s) en position {pos}");
-        }
-        self.send(Command::EnqueueNext);
     }
     pub fn pause(&self) {
         self.send(Command::Pause);

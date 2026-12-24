@@ -230,12 +230,11 @@ fn changes(tree: Tree, mut wanted: HashMap<Vec<u8>, Vec<u8>>) -> Result<Changes>
 
 fn album_of(old: Option<Album>, tracks: &[&Track]) -> Album {
     let id = old.as_ref().map_or_else(new_id, |a| a.id.clone());
-    // the names of the entry are those of one of its tracks, unless their tags
-    // changed since
+    // the names and the year of the entry are those of its tracks, unless their
+    // tags changed since; a filled year can be that of another spelling
     let current = |a: &Album| {
-        tracks
-            .iter()
-            .any(|t| (&t.album, &t.album_artist, t.year) == (&a.title, &a.artist, a.year))
+        let names = |t: &&Track| (&t.album, &t.album_artist) == (&a.title, &a.artist);
+        tracks.iter().any(names) && tracks.iter().any(|t| t.year == a.year)
     };
     let mut a = old.filter(current).unwrap_or_else(|| Album {
         id,
@@ -249,6 +248,8 @@ fn album_of(old: Option<Album>, tracks: &[&Track]) -> Album {
         publisher: None,
         copyright: None,
     });
+    // the first track may have no date while others have one (#1021)
+    a.year = a.year.or_else(|| year_of(tracks));
     a.track_count = tracks.len();
     a.duration_secs = tracks.iter().filter_map(|t| t.duration_secs).sum();
     a.cover_track_id = cover_of(a.cover_track_id, tracks);
@@ -256,6 +257,16 @@ fn album_of(old: Option<Album>, tracks: &[&Track]) -> Album {
         merge_album_credits(&mut a, t);
     }
     a
+}
+
+/// The most frequent year of the dated tracks, on a tie the most recent.
+fn year_of(tracks: &[&Track]) -> Option<u32> {
+    let mut counts = HashMap::new();
+    for year in tracks.iter().filter_map(|t| t.year) {
+        *counts.entry(year).or_insert(0usize) += 1;
+    }
+    let best = counts.into_iter().max_by_key(|&(year, n)| (n, year));
+    best.map(|(year, _)| year)
 }
 
 fn artist_of(old: Option<Artist>, tracks: &[&Track]) -> Artist {

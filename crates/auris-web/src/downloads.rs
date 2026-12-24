@@ -8,8 +8,8 @@
 //!
 //! Jobs are persisted in `<data-dir>/downloads.json` and resumed on
 //! restart (an `active` job falls back to `queued`, the `.part` file is
-//! resumed in append mode). One download at a time, progress via polling
-//! via `GET /api/downloads`.
+//! written again from the start). One download at a time, progress via
+//! polling via `GET /api/downloads`.
 
 use serde::{Deserialize, Serialize};
 
@@ -22,6 +22,7 @@ pub use api::{
     ActionBody, EnqueueBody, delete_job, get_list, job_from_track, post_action, post_enqueue,
 };
 pub use hub::DownloadsHub;
+pub(crate) use paths::{create_below, require_folder};
 pub use paths::{local_downloads_root, sanitize_file_name};
 pub use worker::spawn_worker;
 

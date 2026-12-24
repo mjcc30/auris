@@ -446,8 +446,8 @@ pub fn apply_raw_tag(meta: &mut TrackMeta, key: &str, value: &str) {
         "DISCNUMBER" | "TPOS" | "DISC" => {
             meta.disc_number = value.split('/').next().and_then(|s| s.trim().parse().ok());
         }
-        "DATE" | "YEAR" | "TDRC" | "TYER" => {
-            meta.year = value.chars().take(4).collect::<String>().parse().ok();
+        "DATE" | "YEAR" | "TDRC" | "TYER" | "\u{a9}DAY" => {
+            meta.year = crate::year::year_of(value).or(meta.year);
         }
         "GENRE" | "TCON" => {
             meta.genre.get_or_insert(value.to_string());

@@ -54,6 +54,37 @@ impl LocalSource {
         Ok(self.root.join(rel))
     }
 
+    /// A missing root means the disk is unplugged or the share not mounted. An
+    /// empty mount point cannot be told apart and is accepted.
+    fn require_root(&self) -> Result<()> {
+        if self.root.is_dir() {
+            return Ok(());
+        }
+        Err(AurisError::other(format!(
+            "Folder not found: {}. Nothing was written: plug in the disk or mount the NAS, \
+             then try again.",
+            self.root.display()
+        )))
+    }
+
+    /// Creates the missing folders of `dir` below the root, never the root or
+    /// its parents: that would write to the system disk (#1020).
+    fn create_below_root(&self, dir: &Path) -> Result<()> {
+        self.require_root()?;
+        let mut path = self.root.clone();
+        for part in dir.strip_prefix(&self.root).into_iter().flatten() {
+            path.push(part);
+            // `create_dir` creates no parent, even if the root goes away right now
+            if let Err(e) = fs::create_dir(&path)
+                && !path.is_dir()
+            {
+                self.require_root()?;
+                return Err(AurisError::other(format!("mkdir {}: {e}", path.display())));
+            }
+        }
+        Ok(())
+    }
+
     /// Splits `rel` into (archive file, inner member path) when `rel` points
     /// inside a supported archive (#152): the longest prefix that is an
     /// existing .zip file. Empty `inner` = the archive root itself.
@@ -142,10 +173,7 @@ impl SourceBackend for LocalSource {
     }
 
     async fn mkdir_p(&self, rel_path: &str) -> Result<()> {
-        let dir = self.abs(rel_path)?;
-        fs::create_dir_all(&dir)
-            .map_err(|e| AurisError::other(format!("mkdir {}: {e}", dir.display())))?;
-        Ok(())
+        self.create_below_root(&self.abs(rel_path)?)
     }
 
     async fn put(
@@ -156,8 +184,7 @@ impl SourceBackend for LocalSource {
     ) -> Result<u64> {
         let path = self.abs(rel_path)?;
         if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)
-                .map_err(|e| AurisError::other(format!("mkdir {}: {e}", parent.display())))?;
+            self.create_below_root(parent)?;
         }
         let mut out = File::create(&path)
             .map_err(|e| AurisError::other(format!("creation {}: {e}", path.display())))?;

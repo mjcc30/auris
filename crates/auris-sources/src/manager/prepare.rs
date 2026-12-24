@@ -1,16 +1,44 @@
 //! Preparation of the next track (#832): what `open_uri` would resolve
 //! (Spotify copy, YouTube link) is resolved while the current track plays.
 
-use auris_core::{Result, SourceKind};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use auris_core::{AurisError, Result, SourceKind};
 
 use super::SourcesManager;
 use crate::{UriRef, resolve_uri};
 
+tokio::task_local! {
+    /// Cancel flag of the preparation this task runs (#869). Playback and
+    /// browsing share the same searches and never set it.
+    pub(crate) static CANCELLED: Arc<AtomicBool>;
+}
+
+/// The cancel flag of this task, for work moved to another thread.
+pub(crate) fn cancel_flag() -> Arc<AtomicBool> {
+    CANCELLED.try_with(Arc::clone).unwrap_or_default()
+}
+
+/// Called before each costly step: an error once the preparation is cancelled.
+pub(crate) fn check_wanted(cancelled: &AtomicBool) -> Result<()> {
+    if cancelled.load(Ordering::SeqCst) {
+        return Err(AurisError::other("préparation annulée"));
+    }
+    Ok(())
+}
+
 impl SourcesManager {
     /// Resolves ahead what opening `uri` needs, without opening it: the
     /// copy of a Spotify track, the link of a YouTube video. Opening it
-    /// later finds them in the caches, with no extraction.
-    pub async fn prepare_uri(&self, uri: &str) -> Result<()> {
+    /// later finds them in the caches, with no extraction. Once `cancelled`
+    /// is set, no new search or extraction starts (#869); the running one
+    /// ends and its result is kept, the track may be opened next.
+    pub async fn prepare_uri(&self, uri: &str, cancelled: Arc<AtomicBool>) -> Result<()> {
+        CANCELLED.scope(cancelled, self.prepare_steps(uri)).await
+    }
+
+    async fn prepare_steps(&self, uri: &str) -> Result<()> {
         let target = if uri.starts_with("spotify:") {
             self.spotify_target(uri).await?
         } else if let Some(Ok(copy)) = self.deezer_target(uri).await {
@@ -20,6 +48,7 @@ impl SourcesManager {
         };
         match resolve_uri(&target)? {
             UriRef::Src { source_id, path } => {
+                check_wanted(&cancel_flag())?;
                 self.require_backend(&source_id)?.prepare(&path).await
             }
             UriRef::Http(_) => Ok(()),
@@ -51,15 +80,17 @@ impl SourcesManager {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{Arc, Mutex};
+    use std::sync::Mutex;
 
     use async_trait::async_trait;
-    use auris_core::{BrowseEntry, Result, Source, SourceKind};
+    use auris_core::{BrowseEntry, Source};
 
-    use super::super::SourcesManager;
+    use super::*;
+    use crate::spotify_link::SpotifyTrack;
+    use crate::spotify_match::found_copy;
     use crate::{SeekRead, SourceBackend};
 
-    /// Backend that records what it was asked to prepare.
+    /// Backend that records what it was asked to prepare or search.
     struct Recorder {
         source: Source,
         prepared: Arc<Mutex<Vec<String>>>,
@@ -79,6 +110,13 @@ mod tests {
         async fn prepare(&self, rel_path: &str) -> Result<()> {
             self.prepared.lock().unwrap().push(rel_path.to_string());
             Ok(())
+        }
+        async fn search(&self, query: &str) -> Result<Vec<BrowseEntry>> {
+            self.prepared
+                .lock()
+                .unwrap()
+                .push(format!("search {query}"));
+            Ok(vec![])
         }
     }
 
@@ -110,14 +148,16 @@ mod tests {
             .lock()
             .unwrap()
             .insert(key.into(), "src://rec/video/abc".into());
-        mgr.prepare_uri(key).await.unwrap();
+        mgr.prepare_uri(key, Arc::default()).await.unwrap();
         assert_eq!(*prepared.lock().unwrap(), ["video/abc"]);
     }
 
     #[tokio::test]
     async fn a_source_track_is_prepared_by_its_backend_832() {
         let (mgr, prepared) = manager_with_recorder();
-        mgr.prepare_uri("src://rec/video/def").await.unwrap();
+        mgr.prepare_uri("src://rec/video/def", Arc::default())
+            .await
+            .unwrap();
         assert_eq!(*prepared.lock().unwrap(), ["video/def"]);
     }
 
@@ -134,15 +174,92 @@ mod tests {
             .lock()
             .unwrap()
             .insert("src://dz/track/1".into(), "src://rec/video/abc".into());
-        mgr.prepare_uri("src://dz/track/1").await.unwrap();
+        mgr.prepare_uri("src://dz/track/1", Arc::default())
+            .await
+            .unwrap();
         assert_eq!(*prepared.lock().unwrap(), ["video/abc"]);
     }
 
     #[tokio::test]
     async fn nothing_to_prepare_for_a_plain_url_832() {
         let (mgr, prepared) = manager_with_recorder();
-        mgr.prepare_uri("https://example.org/a.flac").await.unwrap();
+        mgr.prepare_uri("https://example.org/a.flac", Arc::default())
+            .await
+            .unwrap();
         assert!(prepared.lock().unwrap().is_empty());
-        assert!(mgr.prepare_uri("src://missing/a.flac").await.is_err());
+        assert!(
+            mgr.prepare_uri("src://missing/a.flac", Arc::default())
+                .await
+                .is_err()
+        );
+    }
+
+    fn cancelled(value: bool) -> Arc<AtomicBool> {
+        Arc::new(AtomicBool::new(value))
+    }
+
+    fn wanted_track() -> SpotifyTrack {
+        SpotifyTrack {
+            title: "Title".into(),
+            artists: vec!["Artist".into()],
+            album: None,
+            duration_ms: 0,
+            uri: "src://dz/track/1".into(),
+            year: None,
+            audio_preview_url: None,
+            cover_url: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn cancelled_behind_another_search_prepares_nothing_869() {
+        let (mgr, prepared) = manager_with_recorder();
+        let key = "spotify:track:0123456789abcdefghijkl";
+        // the copy is known: a missing check shows without any network call
+        mgr.spotify_cache
+            .lock()
+            .unwrap()
+            .insert(key.into(), "src://rec/video/abc".into());
+        let flag = cancelled(false);
+        let running_search = mgr.spotify_resolving.lock().await;
+        let (result, ()) = tokio::join!(mgr.prepare_uri(key, flag.clone()), async {
+            flag.store(true, Ordering::SeqCst);
+            drop(running_search);
+        });
+        assert!(result.is_err());
+        assert!(prepared.lock().unwrap().is_empty());
+        assert!(mgr.spotify_resolving.try_lock().is_ok(), "lock released");
+    }
+
+    #[tokio::test]
+    async fn cancelled_before_its_search_reads_nothing_869() {
+        let (mgr, _) = manager_with_recorder();
+        let unread = async { panic!("the track is read although cancelled") };
+        let copy = found_copy(&mgr, "src://dz/track/1", unread);
+        assert!(CANCELLED.scope(cancelled(true), copy).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn cancelled_while_the_track_is_read_searches_no_source_869() {
+        let (mgr, prepared) = manager_with_recorder();
+        mgr.sources.write().unwrap().push(Source {
+            id: "rec".into(),
+            name: "rec".into(),
+            kind: serde_json::from_str(r#"{"kind":"qobuz","user":"","password":""}"#).unwrap(),
+            enabled: true,
+        });
+        let flag = cancelled(false);
+        let read = async {
+            flag.store(true, Ordering::SeqCst);
+            Ok(wanted_track())
+        };
+        let copy = found_copy(&mgr, "src://dz/track/1", read);
+        assert!(CANCELLED.scope(flag.clone(), copy).await.is_err());
+        assert!(prepared.lock().unwrap().is_empty());
+
+        // playback has no flag: the same search runs
+        let copy = found_copy(&mgr, "src://dz/track/1", async { Ok(wanted_track()) });
+        assert!(copy.await.is_err(), "the recorder finds nothing");
+        assert_eq!(*prepared.lock().unwrap(), ["search Artist title"]);
     }
 }

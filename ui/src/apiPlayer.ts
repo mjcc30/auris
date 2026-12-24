@@ -76,6 +76,11 @@ export interface PlayerState {
   resolved?: ResolvedSource | null;
 }
 
+/** The state as the server sends it to this page (#1023): `queue` is left out when
+ * it is the one the page said it holds, named by `queue_rev`. A server older than
+ * that sends the whole state, without `queue_rev`. */
+export type ServerState = Omit<PlayerState, "queue"> & { queue?: Track[]; queue_rev?: number };
+
 /** Track announced by a live stream (#672). */
 export interface StreamTrack { artist: string; title: string }
 

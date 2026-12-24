@@ -425,6 +425,7 @@ async function handleApi(req, res, url) {
     res.writeHead(code, { "content-type": "application/json" });
     res.end(JSON.stringify(body));
   };
+  if (path === "/api/state" && req.headers["x-queue-rev"]) return send(200, lightState(Number(req.headers["x-queue-rev"])));
   if (req.method === "GET" && GET_ROUTES[path] !== undefined) {
     const v = GET_ROUTES[path];
     return send(200, typeof v === "function" ? v() : v);
@@ -1289,12 +1290,27 @@ const server = createServer(async (req, res) => {
 });
 
 const wss = new WebSocketServer({ server, path: "/ws" });
-function broadcast() {
-  const msg = JSON.stringify({ type: "state", payload: state });
-  for (const client of wss.clients) if (client.readyState === 1) client.send(msg);
+// #1023: a client that says which queue it holds gets the queue only when it is another one.
+let queueRev = 1;
+let queueSeen = "";
+function lightState(held) {
+  const seen = JSON.stringify(state.queue);
+  if (seen !== queueSeen) { queueSeen = seen; queueRev += 1; }
+  const { queue, ...rest } = state;
+  return { ...rest, queue_rev: queueRev, ...(held === queueRev ? {} : { queue }) };
 }
-wss.on("connection", (ws) => {
-  ws.send(JSON.stringify({ type: "state", payload: state }));
+function push(client) {
+  const payload = client.held === null ? state : lightState(client.held);
+  if (client.held !== null) client.held = payload.queue_rev;
+  client.send(JSON.stringify({ type: "state", payload }));
+}
+function broadcast() {
+  for (const client of wss.clients) if (client.readyState === 1) push(client);
+}
+wss.on("connection", (ws, req) => {
+  const held = new URL(req.url, "http://localhost").searchParams.get("queue_rev");
+  ws.held = held === null ? null : Number(held);
+  push(ws);
 });
 
 server.listen(PORT, "127.0.0.1", () => {
