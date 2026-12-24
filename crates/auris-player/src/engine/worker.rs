@@ -139,7 +139,10 @@ pub(in crate::engine) fn spawn_worker(
         }) {
             Ok(r) => r,
             Err(e) => {
-                let _ = msg_tx.send(WorkerMsg::Error(format!("ouverture {uri}: {e}")));
+                let _ = msg_tx.send(WorkerMsg::Error(format!(
+                    "ouverture {}: {e}",
+                    auris_core::public_link(&uri)
+                )));
                 return;
             }
         };
@@ -158,7 +161,10 @@ pub(in crate::engine) fn spawn_worker(
             match open_decoder_with_path(reader, &ext, TrackMeta::default(), local_path) {
                 Ok(d) => d,
                 Err(e) => {
-                    let _ = msg_tx.send(WorkerMsg::Error(format!("decode {uri}: {e}")));
+                    let _ = msg_tx.send(WorkerMsg::Error(format!(
+                        "decode {}: {e}",
+                        auris_core::public_link(&uri)
+                    )));
                     return;
                 }
             };

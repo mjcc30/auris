@@ -267,7 +267,7 @@ impl Read for LiveStream {
                 if let Some(e) = &sh.err {
                     return Err(std::io::Error::other(format!(
                         "flux live {}: {e}",
-                        self.url
+                        auris_core::public_link(&self.url)
                     )));
                 }
                 return Ok(0);
@@ -339,10 +339,10 @@ pub fn open_live(url: &str) -> Result<LiveStream> {
         .get(url)
         .header("Icy-MetaData", "1")
         .send()
-        .map_err(|e| AurisError::Network(format!("GET {url}: {e}")))?;
+        .map_err(|e| AurisError::Network(crate::get_error(url, e)))?;
     let status = resp.status();
     if !status.is_success() {
-        return Err(AurisError::Network(format!("GET {url}: HTTP {status}")));
+        return Err(AurisError::Network(crate::status_error(url, status)));
     }
     let metaint = resp
         .headers()
@@ -353,7 +353,7 @@ pub fn open_live(url: &str) -> Result<LiveStream> {
     let inner2 = ring.clone();
     let url2 = url.to_string();
     std::thread::Builder::new()
-        .name(format!("auris-live-{}", &url2[..url2.len().min(48)]))
+        .name("auris-live".into())
         .spawn(move || {
             let mut parser = IcyParser::new(metaint);
             let mut resp = resp;

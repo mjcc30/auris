@@ -17,7 +17,7 @@ impl RadioSource {
             _ => return Err(AurisError::other("source non radio")),
         };
         if !(url.starts_with("http://") || url.starts_with("https://")) {
-            return Err(AurisError::InvalidUri(url));
+            return Err(AurisError::InvalidUri(auris_core::public_link(&url)));
         }
         Ok(RadioSource { source, url })
     }

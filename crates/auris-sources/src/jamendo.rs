@@ -104,14 +104,15 @@ fn get_json(client_id: &str, url: &str) -> Result<Value> {
     let resp = http()
         .get(&url)
         .send()
-        .map_err(|e| AurisError::other(format!("jamendo GET {url}: {e}")))?;
+        .map_err(|e| AurisError::other(format!("jamendo {}", crate::get_error(&url, e))))?;
     let status = resp.status();
     let body: Value = resp
         .json()
-        .map_err(|e| AurisError::other(format!("jamendo GET {url} (json): {e}")))?;
+        .map_err(|e| AurisError::other(format!("jamendo (json) {}", crate::get_error(&url, e))))?;
     if !status.is_success() {
         return Err(AurisError::other(format!(
-            "jamendo GET {url}: HTTP {status} {}",
+            "jamendo GET {}: HTTP {status} {}",
+            auris_core::public_link(&url),
             body.get("error").and_then(|m| m.as_str()).unwrap_or("")
         )));
     }
@@ -119,7 +120,10 @@ fn get_json(client_id: &str, url: &str) -> Result<Value> {
     // `error` field: without this check a bad client_id silently returns an
     // empty result list and open() would play the wrong track (#318).
     if let Some(err) = api_error(&body) {
-        return Err(AurisError::other(format!("jamendo GET {url}: {err}")));
+        return Err(AurisError::other(format!(
+            "jamendo GET {}: {err}",
+            auris_core::public_link(&url)
+        )));
     }
     Ok(body)
 }

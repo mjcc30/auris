@@ -107,15 +107,15 @@ fn http_get(url: &str, ua: &str) -> auris_core::Result<String> {
     let resp = client
         .get(url)
         .send()
-        .map_err(|e| AurisError::other(format!("GET {url}: {e}")))?;
+        .map_err(|e| AurisError::other(auris_sources::get_error(url, e)))?;
     if !resp.status().is_success() {
-        return Err(AurisError::other(format!(
-            "GET {url}: HTTP {}",
-            resp.status()
+        return Err(AurisError::other(auris_sources::status_error(
+            url,
+            resp.status(),
         )));
     }
     resp.text()
-        .map_err(|e| AurisError::other(format!("GET {url}: {e}")))
+        .map_err(|e| AurisError::other(auris_sources::get_error(url, e)))
 }
 
 /// GET with memory cache (TTL in seconds).

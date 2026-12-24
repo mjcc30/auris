@@ -95,14 +95,15 @@ fn get_json(url: &str) -> Result<Value> {
     let resp = http()
         .get(url)
         .send()
-        .map_err(|e| AurisError::other(format!("deezer GET {url}: {e}")))?;
+        .map_err(|e| AurisError::other(format!("deezer {}", crate::get_error(url, e))))?;
     let status = resp.status();
     let body: Value = resp
         .json()
-        .map_err(|e| AurisError::other(format!("deezer GET {url} (json): {e}")))?;
+        .map_err(|e| AurisError::other(format!("deezer (json) {}", crate::get_error(url, e))))?;
     if !status.is_success() {
         return Err(AurisError::other(format!(
-            "deezer GET {url}: HTTP {status} {}",
+            "deezer GET {}: HTTP {status} {}",
+            auris_core::public_link(url),
             body.get("error")
                 .and_then(|e| e.get("message"))
                 .and_then(|m| m.as_str())
