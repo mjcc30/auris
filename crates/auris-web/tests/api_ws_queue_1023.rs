@@ -249,6 +249,63 @@ async fn the_state_route_leaves_out_a_queue_the_client_holds_1023() {
     assert_eq!(uris(&changed["queue"]).len(), 5);
 }
 
+/// Tracks added by one request are one edit. One edit per track copied the
+/// whole queue each time a reader still held it.
+#[tokio::test]
+async fn one_request_adds_all_its_tracks_in_one_edit_1023() {
+    let f = spawn("batch", 2).await;
+    let music = f.root.join("music");
+    std::fs::create_dir_all(music.join("empty")).unwrap();
+    for i in 0..30 {
+        std::fs::write(music.join(format!("{i:02}.flac")), b"").unwrap();
+    }
+    let post = async |route: &str, body: Value| -> Value {
+        let url = format!("http://{}{route}", f.addr);
+        let r = reqwest::Client::new().post(url).json(&body).send().await;
+        r.unwrap().error_for_status().unwrap().json().await.unwrap()
+    };
+    let source = serde_json::json!({
+        "id": "disk", "name": "Disk", "kind": "local", "enabled": true,
+        "path": music.to_str().unwrap(),
+    });
+    post("/api/sources", source).await;
+    let mut ws = connect(&f, "").await;
+    while next(&mut ws).await.is_some() {}
+
+    let mut expected = uris(&rest(&f, None).await.json::<Value>().await.unwrap()["queue"]);
+    let listed: Vec<String> = (100..140).map(|i| track(i).uri).collect();
+    let added = post(
+        "/api/queue/append",
+        serde_json::json!({ "uris": listed.clone() }),
+    )
+    .await;
+    expected.extend(listed);
+    assert_eq!(added["added"], 40);
+    assert_eq!(uris(&added["state"]["queue"]), expected);
+    let m = next(&mut ws).await.unwrap();
+    assert_eq!(
+        (&m["type"], uris(&m["payload"])),
+        (&"queue".into(), expected.clone())
+    );
+    assert_eq!(next(&mut ws).await, None, "one message for 40 tracks");
+
+    let folder = |uri: &str| serde_json::json!({ "uri": uri });
+    let st = post("/api/queue/add", folder("src://disk/")).await;
+    expected.extend((0..30).map(|i| format!("src://disk/{i:02}.flac")));
+    assert_eq!(uris(&st["queue"]), expected);
+    let m = next(&mut ws).await.unwrap();
+    assert_eq!(
+        (&m["type"], uris(&m["payload"])),
+        (&"queue".into(), expected.clone())
+    );
+    assert_eq!(next(&mut ws).await, None, "one message for a folder");
+
+    // nothing to add: not an edit
+    post("/api/queue/add", folder("src://disk/empty")).await;
+    post("/api/queue/append", serde_json::json!({ "uris": [""] })).await;
+    assert_eq!(next(&mut ws).await, None);
+}
+
 /// 300 edits while a client does not read: more than the channel keeps, and
 /// each of them a different queue. It must end on the right one.
 #[tokio::test]

@@ -779,16 +779,26 @@ async fn post_queue_append(
     State(s): State<AppState>,
     Json(b): Json<QueueAppendBody>,
 ) -> ApiResult<Json<serde_json::Value>> {
-    let mut added = 0usize;
+    let mut tracks = Vec::new();
+    let mut failed = None;
     for (i, uri) in b.uris.iter().enumerate() {
         if uri.trim().is_empty() {
             continue;
         }
         let title = b.titles.get(i).cloned().flatten();
-        for t in resolve_uri_tracks(&s, uri, &title).await? {
-            s.engine.enqueue(t);
-            added += 1;
+        match resolve_uri_tracks(&s, uri, &title).await {
+            Ok(found) => tracks.extend(found),
+            Err(e) => {
+                failed = Some(e);
+                break;
+            }
         }
+    }
+    let added = tracks.len();
+    // one edit for all; what was found before a failure is still added
+    s.engine.enqueue_all(tracks);
+    if let Some(e) = failed {
+        return Err(e);
     }
     Ok(Json(serde_json::json!({
         "added": added,

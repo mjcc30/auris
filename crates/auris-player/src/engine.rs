@@ -44,9 +44,8 @@ const CHUNK_FRAMES: usize = 8192;
 pub enum Command {
     PlayUri(String),
     PlayQueue(Vec<Track>, usize),
-    Enqueue(Box<Track>),
-    /// Inserts tracks right after the current track ("Play next").
-    EnqueueNext,
+    /// Tracks were added to the queue.
+    Enqueued,
     Pause,
     Resume,
     Stop,
@@ -369,14 +368,9 @@ impl Engine {
             Command::PlayQueueIndex(idx) => {
                 self.play_queue_index(idx);
             }
-            Command::Enqueue(_t) => {
-                // the state is already updated synchronously by PlayerEngine::enqueue;
-                // we only publish the WebSocket event.
-                self.publish_queue();
-            }
-            Command::EnqueueNext => {
+            Command::Enqueued => {
                 // the state is already updated synchronously by
-                // PlayerEngine::enqueue_next; we only publish the WebSocket event.
+                // PlayerEngine::insert; we only publish the WebSocket event.
                 self.publish_queue();
             }
             Command::Pause => self.pause(),
