@@ -1,6 +1,7 @@
 // Client API Auris + types miroirs du backend Rust.
 
-import { demoFetch, isDemo } from "./demo";
+import { del, errMsg, http, patchReq, post, postText, put, req } from "./apiHttp";
+import { isDemo } from "./demo";
 import type { AudioFormat, BrowseEntry, HistoryTrack, LiveClients, PlayerState, Track } from "./apiPlayer";
 
 // Ré-export des types du lecteur extraits dans apiPlayer.ts (#833) : les sites
@@ -32,11 +33,6 @@ export type {
   NetInterface,
   StorageInfo,
 } from "./apiSystem";
-
-/** fetch réseau réel, ou réponses rejouées du manifest démo en build VITE_DEMO=1 (#480). */
-export async function http(path: string, init?: RequestInit): Promise<Response> {
-  return isDemo() ? demoFetch(path, init) : fetch(path, init);
-}
 
 /** En mode démo (#480), les URL d'images (utilisées en <img src>, hors fetch)
  *  pointent vers le PNG placeholder statique __demo__/cover.png. */
@@ -1150,34 +1146,6 @@ export function bustCache(...prefixes: string[]): void {
   }
 }
 
-async function errMsg(r: Response): Promise<string> {
-  let msg = `HTTP ${r.status}`;
-  try {
-    const j = await r.json();
-    if (j.error) msg = j.error;
-  } catch { /* garde le status */ }
-  return msg;
-}
-
-async function req<T>(path: string, init?: RequestInit): Promise<T> {
-  const r = await http(path, init);
-  if (r.status === 401 && !path.startsWith("/api/auth/")) {
-    // token d'accès requis (#97) : l'app affiche l'écran de connexion
-    window.dispatchEvent(new CustomEvent("auris:unauthorized"));
-  }
-  if (!r.ok) {
-    let msg = `HTTP ${r.status}`;
-    try {
-      const j = await r.json();
-      if (j.error) msg = j.error;
-    } catch { /* garde le status */ }
-    throw new Error(msg);
-  }
-  if (r.status === 204) return null as T;
-  const txt = await r.text();
-  return (txt ? JSON.parse(txt) : null) as T;
-}
-
 export interface AuthStatus {
   required: boolean;
   authenticated: boolean;
@@ -1593,38 +1561,6 @@ export const api = {
     req<{ ok: boolean; job: DownloadJob | null }>(`/api/downloads/${encodeURIComponent(id)}/action`, post({ action })),
   downloadDelete: (id: string) => req<{ ok: boolean }>(`/api/downloads/${encodeURIComponent(id)}`, del()),
 };
-
-function post(body: unknown): RequestInit {
-  return {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  };
-}
-
-function postText(body: string, contentType: string): RequestInit {
-  return { method: "POST", headers: { "Content-Type": contentType }, body };
-}
-
-function patchReq(body: unknown): RequestInit {
-  return {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  };
-}
-
-function del(): RequestInit {
-  return { method: "DELETE" };
-}
-
-function put(body: unknown): RequestInit {
-  return {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  };
-}
 
 export function fmtTime(secs: number): string {
   if (!isFinite(secs) || secs < 0) secs = 0;

@@ -1,0 +1,68 @@
+// Requests to the server: fetch, errors, bodies. Taken out of api.ts (#1023).
+
+import { demoFetch, isDemo } from "./demo";
+
+/** Real fetch, or answers replayed from the demo manifest in a VITE_DEMO=1 build (#480). */
+export async function http(path: string, init?: RequestInit): Promise<Response> {
+  return isDemo() ? demoFetch(path, init) : fetch(path, init);
+}
+
+export async function errMsg(r: Response): Promise<string> {
+  let msg = `HTTP ${r.status}`;
+  try {
+    const j = await r.json();
+    if (j.error) msg = j.error;
+  } catch { /* keep the status */ }
+  return msg;
+}
+
+export async function req<T>(path: string, init?: RequestInit): Promise<T> {
+  const r = await http(path, init);
+  if (r.status === 401 && !path.startsWith("/api/auth/")) {
+    // access token required (#97): the app shows the login screen
+    window.dispatchEvent(new CustomEvent("auris:unauthorized"));
+  }
+  if (!r.ok) {
+    let msg = `HTTP ${r.status}`;
+    try {
+      const j = await r.json();
+      if (j.error) msg = j.error;
+    } catch { /* keep the status */ }
+    throw new Error(msg);
+  }
+  if (r.status === 204) return null as T;
+  const txt = await r.text();
+  return (txt ? JSON.parse(txt) : null) as T;
+}
+
+export function post(body: unknown): RequestInit {
+  return {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  };
+}
+
+export function postText(body: string, contentType: string): RequestInit {
+  return { method: "POST", headers: { "Content-Type": contentType }, body };
+}
+
+export function patchReq(body: unknown): RequestInit {
+  return {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  };
+}
+
+export function del(): RequestInit {
+  return { method: "DELETE" };
+}
+
+export function put(body: unknown): RequestInit {
+  return {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  };
+}
