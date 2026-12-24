@@ -11,7 +11,8 @@
 /// only a web link inside it is shortened.
 pub fn public_link(link: &str) -> String {
     let start = if link.starts_with("src://") {
-        match link.find("http://").or_else(|| link.find("https://")) {
+        let web = ["http://", "https://"].iter().filter_map(|s| link.find(s));
+        match web.min() {
             Some(i) => i,
             None => return link.to_string(),
         }
@@ -135,5 +136,18 @@ mod tests {
             public_link("src://web/http://bob:pw@h/a?sig=S"),
             "src://web/http://h/a"
         );
+        // the first link counts, whatever its scheme
+        for (link, shown) in [
+            (
+                "src://web/https://cdn.example/a.mp3?sig=S&next=http://other.example/x",
+                "src://web/https://cdn.example/a.mp3",
+            ),
+            (
+                "src://web/http://cdn.example/a.mp3?sig=S&next=https://other.example/x",
+                "src://web/http://cdn.example/a.mp3",
+            ),
+        ] {
+            assert_eq!(public_link(link), shown);
+        }
     }
 }
