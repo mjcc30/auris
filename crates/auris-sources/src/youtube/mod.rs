@@ -401,14 +401,21 @@ mod tests {
     }
 
     /// Writes a fake yt-dlp script answering any invocation with a marker line.
+    /// On Unix a child writes it: a program started meanwhile by another test
+    /// would inherit the file open for writing, and running the script then
+    /// fails with "Text file busy" (#938).
     fn write_fake_ytdlp(path: &std::path::Path) {
         #[cfg(windows)]
         std::fs::write(path, "@echo off\r\necho FAKE-YTDLP %*\r\n").unwrap();
         #[cfg(unix)]
         {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::write(path, "#!/bin/sh\necho FAKE-YTDLP \"$@\"\n").unwrap();
-            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let write = r##"printf '#!/bin/sh\necho FAKE-YTDLP "$@"\n' > "$0" && chmod 755 "$0""##;
+            let written = std::process::Command::new("/bin/sh")
+                .args(["-c", write])
+                .arg(path)
+                .status()
+                .unwrap();
+            assert!(written.success(), "{written}");
         }
     }
 
