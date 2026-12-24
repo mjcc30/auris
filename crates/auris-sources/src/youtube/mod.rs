@@ -330,13 +330,7 @@ impl SourceBackend for YoutubeSource {
 #[cfg(test)]
 mod tests {
     use super::*;
-    /// Edition 2024: `std::env::set_var`/`remove_var` are unsafe.
-    pub(super) fn env_set(k: &str, v: &str) {
-        unsafe { std::env::set_var(k, v) }
-    }
-    pub(super) fn env_remove(k: &str) {
-        unsafe { std::env::remove_var(k) }
-    }
+    use crate::test_env::TestEnv;
 
     #[test]
     fn format_selector_audio_only_832() {
@@ -398,10 +392,10 @@ mod tests {
 
     #[test]
     fn binaire_absent_message_clair() {
+        let mut env = TestEnv::lock();
         // force a nonexistent path
-        env_set("AURIS_YTDLP", "/chemin/inexistant/yt-dlp-xyz");
+        env.set("AURIS_YTDLP", "/chemin/inexistant/yt-dlp-xyz");
         let err = run_ytdlp(&["--version"]).unwrap_err().to_string();
-        env_remove("AURIS_YTDLP");
         assert!(err.contains("yt-dlp introuvable"), "{err}");
         assert!(err.contains("AURIS_YTDLP"), "{err}");
     }

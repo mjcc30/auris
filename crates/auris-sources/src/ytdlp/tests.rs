@@ -150,6 +150,7 @@ fn managed_path_se_termine_par_bin() {
 fn status_sans_binaire() {
     // Without AURIS_YTDLP and without a managed binary, "yt-dlp" from the PATH may exist
     // on the CI machine: we just check the contract coherence.
+    let _env = crate::test_env::TestEnv::lock();
     let st = status(Path::new("/tmp/auris-inexistant-zzz"));
     assert_eq!(
         st.source == "data",
