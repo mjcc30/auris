@@ -24,7 +24,7 @@ async function accepted(path: string, init?: RequestInit): Promise<Response> {
     clearCache();
     window.dispatchEvent(new CustomEvent("auris:unauthorized"));
   }
-  if (!r.ok) throw new Error(await errMsg(r));
+  if (!r.ok) throw Object.assign(new Error(await errMsg(r)), { status: r.status });
   return r;
 }
 

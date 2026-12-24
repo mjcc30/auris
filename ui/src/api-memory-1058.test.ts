@@ -108,6 +108,27 @@ describe("a change made by the user", () => {
     expect(asked).not.toHaveBeenCalled();
   });
 
+  it("a recording that ends starts a scan: its end forgets the library", async () => {
+    vi.useFakeTimers();
+    await api.recordStop();
+    visitAll(); // read while the scan goes on
+    reply = () => ({ body: { running: false } });
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(forgotten().sort()).toEqual([...library].sort());
+  });
+
+  it("a scan is followed through an error, not once the access is refused", async () => {
+    vi.useFakeTimers();
+    await api.scan("s");
+    asked.mockClear();
+    reply = () => ({ status: 500, body: {} });
+    await vi.advanceTimersByTimeAsync(9000);
+    expect(asked).toHaveBeenCalledTimes(3);
+    reply = () => ({ status: 401, body: {} });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(asked).toHaveBeenCalledTimes(4);
+  });
+
   it("an account connected in another tab forgets its source", async () => {
     visitAll();
     await api.oauthStart("s");

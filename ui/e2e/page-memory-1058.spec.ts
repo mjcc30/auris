@@ -130,6 +130,28 @@ test("a folder of 4,000 files comes back on the same files, then whole", async (
   expect(await seen()).toEqual(left);
 });
 
+test("a source opened again from the menu opens at its root", async ({ page }) => {
+  await slowServer(page);
+  await page.request.post("/api/__test/mock-sources", { data: { sources: ["s", "b"].map((id) => ({ id, name: `Source ${id}`, enabled: true, kind: "local" })), health: {} } });
+  const asked: string[] = [];
+  await page.route("**/api/browse?**", (r) => {
+    const uri = new URL(r.request().url()).searchParams.get("uri")!;
+    asked.push(uri);
+    return r.fulfill({ json: [{ ...folder[0], name: `Dans ${uri}`, uri: `${uri}deep/` }] });
+  });
+  await page.goto("/");
+  const content = page.locator("main.content");
+  await page.locator(".src-item", { hasText: "Source s" }).click();
+  await content.locator(".card", { hasText: "Dans src://s/" }).click();
+  await expect(content).toContainText("Dans src://s/deep/");
+  await page.locator(".src-item", { hasText: "Source b" }).click();
+  await expect(content).toContainText("Dans src://b/");
+  await page.locator(".src-item", { hasText: "Source s" }).click();
+  await expect(content).toContainText("Dans src://s/");
+  await expect(content).not.toContainText("Dans src://s/deep/");
+  expect(asked).toEqual(["src://s/", "src://s/deep/", "src://b/"]); // the root of s was in memory
+});
+
 test("what changed on the server meanwhile appears by itself", async ({ page }) => {
   await page.clock.install();
   const server = await slowServer(page);

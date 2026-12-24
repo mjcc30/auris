@@ -19,14 +19,14 @@ type MenuState = { x: number; y: number; entry: BrowseEntry } | null;
 /// contiennent des '/', on ne peut pas reconstruire l'URI depuis les noms).
 type BrowseSeg = { name: string; uri: string };
 
-const NO_PATH: BrowseSeg[] = [];
 const NO_ENTRIES: BrowseEntry[] = [];
 
 export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, act, say, browseTarget, onBrowseTargetDone, onBack, current }: { sources: Source[]; src: string | null; upnpDevs: UpnpDevice[]; health: Record<string, SourceHealth>; onPickSource: (id: string | null) => void; playUri: (u: string, title?: string) => void; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void; browseTarget?: string | null; onBrowseTargetDone?: () => void; onBack?: () => void; current?: NowPlaying | null }) {
   const handlers = useRef<{ open: (e: BrowseEntry) => void; menu: (ev: MouseEvent, e: BrowseEntry) => void }>(null!);
-  // The folder open in a source; another source opens at its root.
+  // The folder open in a source; another source opens at its root, and so does this one after it.
   const [place, setPlace] = useKept<{ src: string | null; path: BrowseSeg[] }>("browse", { src, path: [] });
-  const path = place.src === src ? place.path : NO_PATH;
+  if (place.src !== src) setPlace({ src, path: [] });
+  const path = place.path;
   const setPath = (next: BrowseSeg[]) => setPlace({ src, path: next });
   // #510 : pour les sources streaming à pochettes distantes (qobuz, jamendo),
   // un dossier 100 % audio (playlist, album) s'affiche par défaut en liste

@@ -1149,11 +1149,12 @@ function followLanguage(s: Settings): Settings {
 const connecting = new Set<string>();
 
 let scanTimer: ReturnType<typeof setTimeout> | undefined;
-/** The scan goes on when its page is left: follows it, to forget the old library at its end. */
+/** The scan goes on when its page is left: follows it, to forget the old library at its end.
+ * Not once the access is refused: the memory is already empty, and each answer 401 asks for the login. */
 function followScan(running: boolean): void {
   if (!running && scanTimer !== undefined) bustLibrary();
   clearTimeout(scanTimer);
-  scanTimer = running ? setTimeout(() => { api.scanStatus().catch(() => followScan(true)); }, 3000) : undefined;
+  scanTimer = running ? setTimeout(() => { api.scanStatus().catch((e: { status?: number }) => { if (e.status !== 401) followScan(true); }); }, 3000) : undefined;
 }
 
 export interface AuthStatus {
@@ -1351,7 +1352,7 @@ export const api = {
   // enregistrement radio (#101)
   recordStatus: () => req<RecordStatus>("/api/radio/record/status"),
   recordStart: (url: string) => req<RecordStatus>("/api/radio/record/start", post({ url })),
-  recordStop: () => req<RecordStatus>("/api/radio/record/stop", post({})).then((r) => { bustCache("browse/"); return r; }),
+  recordStop: () => req<RecordStatus>("/api/radio/record/stop", post({})).then((r) => { bustCache("browse/"); followScan(true); return r; }), // the server scans again
   /** Supprime un fichier d'enregistrement radio (#184). */
   deleteRecording: (uri: string) => req<{ removed: string }>(`/api/radio/record/file?uri=${encodeURIComponent(uri)}`, del()).then((r) => { bustCache("browse/"); return r; }),
   /** Supprime un fichier quelconque d'une source locale/USB (#208). */
