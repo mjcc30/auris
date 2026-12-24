@@ -28,7 +28,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use auris_core::{AurisError, BrowseEntry, Result, Source, SourceKind};
 
-use links::LinkCache;
+use links::{LinkCache, open_whole};
 use listing::list_sync;
 pub(crate) use listing::search_sync;
 pub use listing::{encode_query, parse_line, root_target, search_target};
@@ -281,7 +281,7 @@ impl SourceBackend for YoutubeSource {
             links.open_link(
                 &video_id,
                 || resolve_link(&video_id, &selector),
-                |url| http.open_url(url),
+                |url| open_whole(&http, url),
             )
         })
         .await
