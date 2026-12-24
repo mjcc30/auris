@@ -2,6 +2,7 @@ import { Icon } from "../Icon";
 import { ContextMenu } from "../components/ContextMenu";
 import { api, fmtTime, type DirCountry, type DirSection, type DirStation, type DirTag, type PlayerState, type PodcastEpisode, type PodcastFeed, type PodcastShow, type RadioEntry, type RadioList } from "../api";
 import { t } from "../i18n";
+import { nowPlaying, playingProps } from "../nowPlaying";
 import { useCallback, useEffect, useState } from "react";
 
 type MenuTarget =
@@ -137,11 +138,14 @@ export function Radios({ state, act, say }: { state: PlayerState | null; act: (f
   };
   const closeMenu = () => setMenu(null);
 
-  const row = (r: RadioEntry) => {
-    const current = state?.current?.uri === r.url;
+  // #903: nothing while stopped; a list may repeat a stream, one row is marked.
+  const playing = nowPlaying(state);
+
+  const row = (r: RadioEntry, i: number, list: RadioEntry[]) => {
+    const current = playing?.uri === r.url;
     const liveTitle = current && state?.is_live ? state.stream_title : null;
     return (
-      <div key={r.id} className={`browse-row ${current ? "playing" : ""}`} onClick={() => play(r)}
+      <div key={r.id} {...playingProps(current && list.findIndex((x) => x.url === r.url) === i, "browse-row")} onClick={() => play(r)}
         onContextMenu={(ev) => openMenu(ev, { kind: "entry", entry: r })} title={r.url}>
         <span className="row-ico"><Icon name="radio" size={20} /></span>
         <span className="name">{r.name}</span>
@@ -151,8 +155,8 @@ export function Radios({ state, act, say }: { state: PlayerState | null; act: (f
     );
   };
 
-  const stationRow = (st: DirStation) => {
-    const current = state?.current?.uri === st.url;
+  const stationRow = (st: DirStation, i: number, list: DirStation[]) => {
+    const current = playing?.uri === st.url;
     const liveTitle = current && state?.is_live ? state.stream_title : null;
     const parts = [
       st.codec ? `${st.codec.toUpperCase()}${st.bitrate > 0 ? ` ${st.bitrate}k` : ""}` : "",
@@ -161,7 +165,7 @@ export function Radios({ state, act, say }: { state: PlayerState | null; act: (f
     ].filter(Boolean);
     const favBroken = st.favicon !== "" && brokenFav.has(st.favicon);
     return (
-      <div key={st.id || st.url} className={`browse-row ${current ? "playing" : ""}`} onClick={() => playStation(st)}
+      <div key={st.id || st.url} {...playingProps(current && list.findIndex((x) => x.url === st.url) === i, "browse-row")} onClick={() => playStation(st)}
         onContextMenu={(ev) => openMenu(ev, { kind: "station", station: st })} title={st.url}>
         <span className="row-ico">
           {st.favicon && !favBroken
@@ -225,11 +229,11 @@ export function Radios({ state, act, say }: { state: PlayerState | null; act: (f
     </div>
   );
 
-  const episodeRow = (ep: PodcastEpisode, show: string) => {
-    const current = state?.current?.uri === ep.url;
+  const episodeRow = (ep: PodcastEpisode, show: string, i: number, list: PodcastEpisode[]) => {
+    const current = playing?.uri === ep.url;
     const dur = ep.duration_secs ? fmtTime(ep.duration_secs) : "";
     return (
-      <div key={ep.id} className={`browse-row ${current ? "playing" : ""}`} onClick={() => playEpisode(ep, show)} title={ep.url}>
+      <div key={ep.id} {...playingProps(current && list.findIndex((x) => x.url === ep.url) === i, "browse-row")} onClick={() => playEpisode(ep, show)} title={ep.url}>
         <span className="row-ico">
           {ep.image ? <img src={ep.image} alt="" style={{ width: 20, height: 20, borderRadius: 4, objectFit: "cover" }} /> : <Icon name="play" size={20} />}
         </span>
@@ -276,7 +280,7 @@ export function Radios({ state, act, say }: { state: PlayerState | null; act: (f
         {feed.artwork && <img src={feed.artwork} alt="" style={{ width: 72, height: 72, borderRadius: 8, objectFit: "cover", margin: "4px" }} />}
         {feed.episodes.length === 0
           ? <div className="empty">{t("Aucun épisode dans ce flux.")}</div>
-          : feed.episodes.map((ep) => episodeRow(ep, feed.title))}
+          : feed.episodes.map((ep, i, list) => episodeRow(ep, feed.title, i, list))}
       </>
     );
   };

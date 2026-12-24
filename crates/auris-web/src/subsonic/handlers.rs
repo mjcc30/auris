@@ -22,7 +22,44 @@ use super::{
     stars,
     util::{ByteRange, get_usize, param, parse_range, urldecode},
 };
-use crate::{AppState, stream_track_bytes};
+use crate::{ApiResult, AppState, file_stream};
+use auris_core::Track;
+
+/// `stream` and `download`: the file of the track, or the part `range` asks.
+async fn track_response(s: &AppState, t: &Track, range: Option<&str>) -> ApiResult<Response> {
+    let file = file_stream::open(s, t).await?;
+    let content_type = [(header::CONTENT_TYPE, crate::audio_content_type(&t.uri))];
+    let Some(len) = file.len else {
+        return Ok((content_type, file.body(0, None).await?).into_response());
+    };
+    let range = range.map_or(ByteRange::Whole, |r| parse_range(r, len));
+    let (status, first, count, content_range) = match range {
+        ByteRange::Whole => (StatusCode::OK, 0, len, None),
+        ByteRange::Part(first, last) => (
+            StatusCode::PARTIAL_CONTENT,
+            first,
+            last - first + 1,
+            Some(format!("bytes {first}-{last}/{len}")),
+        ),
+        ByteRange::Unsatisfiable => (
+            StatusCode::RANGE_NOT_SATISFIABLE,
+            0,
+            0,
+            Some(format!("bytes */{len}")),
+        ),
+    };
+    Ok((
+        status,
+        content_type,
+        [
+            (header::CONTENT_LENGTH, count.to_string()),
+            (header::ACCEPT_RANGES, "bytes".to_string()),
+        ],
+        content_range.map(|v| [(header::CONTENT_RANGE, v)]),
+        file.body(first, Some(count)).await?,
+    )
+        .into_response())
+}
 
 pub(super) async fn handle(
     State(s): State<AppState>,
@@ -263,40 +300,10 @@ pub(super) async fn handle(
             let Some(t) = lib.track(id) else {
                 return fail(70, "piste introuvable");
             };
-            return match stream_track_bytes(&s, &t).await {
-                Ok(bytes) => {
-                    let ct = crate::audio_content_type(&t.uri);
-                    let len = bytes.len() as u64;
-                    let range = headers
-                        .get(header::RANGE)
-                        .and_then(|v| v.to_str().ok())
-                        .map_or(ByteRange::Whole, |r| parse_range(r, len));
-                    let (status, body, content_range) = match range {
-                        ByteRange::Whole => (StatusCode::OK, bytes, None),
-                        ByteRange::Part(first, last) => (
-                            StatusCode::PARTIAL_CONTENT,
-                            bytes[first as usize..=last as usize].to_vec(),
-                            Some(format!("bytes {first}-{last}/{len}")),
-                        ),
-                        ByteRange::Unsatisfiable => (
-                            StatusCode::RANGE_NOT_SATISFIABLE,
-                            Vec::new(),
-                            Some(format!("bytes */{len}")),
-                        ),
-                    };
-                    (
-                        status,
-                        [
-                            (header::CONTENT_TYPE, ct),
-                            (header::CONTENT_LENGTH, body.len().to_string().as_str()),
-                            (header::ACCEPT_RANGES, "bytes"),
-                        ],
-                        content_range.map(|v| [(header::CONTENT_RANGE, v)]),
-                        body,
-                    )
-                        .into_response()
-                }
-                Err(e) => fail(70, &format!("lecture impossible: {e}")),
+            let range = headers.get(header::RANGE).and_then(|v| v.to_str().ok());
+            return match track_response(&s, &t, range).await {
+                Ok(response) => response,
+                Err(e) => fail(70, &format!("lecture impossible: {}", e.0)),
             };
         }
         other => fail(0, &format!("méthode Subsonic non supportée en v1: {other}")),

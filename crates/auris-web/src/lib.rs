@@ -34,9 +34,11 @@ mod discord;
 mod dlna_renderer;
 pub mod downloads;
 pub mod extract;
+mod file_stream;
 mod flow;
 pub mod fs;
 mod lastfm;
+mod list_body;
 mod listenbrainz;
 pub mod live;
 mod mix;
@@ -60,6 +62,7 @@ mod source_routes;
 pub mod spotify;
 mod spotify_links;
 mod state;
+mod state_feed;
 pub mod subsonic;
 mod track_info;
 mod util;
@@ -221,7 +224,7 @@ pub fn router(state: AppState) -> Router {
         handle.spawn(async move {
             loop {
                 match events.recv().await {
-                    Ok(_) => socketio::broadcast_state(&st),
+                    Ok(_) => st.socketio.broadcast_state(),
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
                     Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                 }
@@ -235,8 +238,8 @@ pub fn router(state: AppState) -> Router {
             get(socketio::socketio_get).post(socketio::socketio_post),
         )
         // player
-        .route("/api/state", get(get_state))
-        .route("/api/player/play", post(play::post_play))
+        .route("/api/state", get(state_feed::get_state))
+        .route("/api/player/play", list_body::route(post(play::post_play)))
         .route(
             "/api/player/pause",
             post(|State(s): State<AppState>| async move {
@@ -283,7 +286,10 @@ pub fn router(state: AppState) -> Router {
         .route("/api/queue", get(get_queue).post(post_queue))
         .route("/api/queue/add", post(play::post_queue_add))
         .route("/api/queue/add-next", post(play::post_queue_add_next))
-        .route("/api/queue/append", post(post_queue_append))
+        .route(
+            "/api/queue/append",
+            list_body::route(post(post_queue_append)),
+        )
         .route("/api/queue/move", post(post_queue_move))
         .route(
             "/api/queue/clear",
@@ -626,13 +632,8 @@ pub async fn serve(state: AppState, addr: SocketAddr) -> anyhow::Result<()> {
             let mut last: Option<String> = None;
             loop {
                 match events.recv().await {
-                    Ok(ev) if ev.kind == "state" => {
-                        let cur = ev
-                            .payload
-                            .get("current")
-                            .and_then(|c| c.get("id"))
-                            .and_then(|i| i.as_str())
-                            .map(|s| s.to_string());
+                    Ok(WsEvent::State(st)) => {
+                        let cur = st.current.as_ref().map(|t| t.id.clone());
                         if cur != last {
                             if let Some(id) = &cur
                                 && let Err(e) = library.record_play(id)
@@ -691,7 +692,7 @@ pub async fn serve(state: AppState, addr: SocketAddr) -> anyhow::Result<()> {
                             PlayStatus::Paused => state.engine.resume(),
                             PlayStatus::Stopped if !st.queue.is_empty() => {
                                 let idx = st.queue_index.unwrap_or(0).min(st.queue.len() - 1);
-                                state.engine.play_queue(st.queue.clone(), idx);
+                                state.engine.play_queue(st.queue.to_vec(), idx);
                             }
                             _ => {}
                         }
@@ -719,10 +720,6 @@ pub async fn serve(state: AppState, addr: SocketAddr) -> anyhow::Result<()> {
 }
 
 // ---------- handlers ----------
-
-async fn get_state(State(s): State<AppState>) -> Json<auris_core::PlayerState> {
-    Json(s.engine.state())
-}
 
 async fn post_seek(
     State(s): State<AppState>,
@@ -760,7 +757,7 @@ async fn post_shuffle(
     Json(s.engine.state())
 }
 
-async fn get_queue(State(s): State<AppState>) -> Json<Vec<Track>> {
+async fn get_queue(State(s): State<AppState>) -> Json<auris_core::Queue> {
     Json(s.engine.state().queue)
 }
 async fn post_queue(
@@ -787,16 +784,26 @@ async fn post_queue_append(
     State(s): State<AppState>,
     Json(b): Json<QueueAppendBody>,
 ) -> ApiResult<Json<serde_json::Value>> {
-    let mut added = 0usize;
+    let mut tracks = Vec::new();
+    let mut failed = None;
     for (i, uri) in b.uris.iter().enumerate() {
         if uri.trim().is_empty() {
             continue;
         }
         let title = b.titles.get(i).cloned().flatten();
-        for t in resolve_uri_tracks(&s, uri, &title).await? {
-            s.engine.enqueue(t);
-            added += 1;
+        match resolve_uri_tracks(&s, uri, &title).await {
+            Ok(found) => tracks.extend(found),
+            Err(e) => {
+                failed = Some(e);
+                break;
+            }
         }
+    }
+    let added = tracks.len();
+    // one edit for all; what was found before a failure is still added
+    s.engine.enqueue_all(tracks);
+    if let Some(e) = failed {
+        return Err(e);
     }
     Ok(Json(serde_json::json!({
         "added": added,
@@ -1709,7 +1716,7 @@ async fn post_playlist(
     } else {
         // saving the queue: out-of-scan tracks are indexed there
         let queue = s.engine.state().queue;
-        for t in &queue {
+        for t in queue.iter() {
             s.library.upsert_track(t)?;
         }
         queue.iter().map(|t| t.id.clone()).collect()
@@ -1892,25 +1899,19 @@ async fn public_share(State(s): State<AppState>, Path(token): Path<String>) -> R
     }
 }
 
-/// Reads a track's audio file into memory (reasonably sized tracks).
-pub(crate) async fn stream_track_bytes(s: &AppState, t: &Track) -> Result<Vec<u8>, AurisError> {
-    let mut reader = s.sources.open_uri(&t.uri).await?;
-    let mut buf = Vec::new();
-    std::io::Read::read_to_end(&mut reader, &mut buf).map_err(AurisError::Io)?;
-    Ok(buf)
-}
-
-fn stream_response(uri: &str, bytes: Vec<u8>) -> Response {
-    let ct = audio_content_type(uri);
-    (
-        StatusCode::OK,
-        [
-            (header::CONTENT_TYPE, ct),
-            (header::CONTENT_LENGTH, bytes.len().to_string().as_str()),
-        ],
-        bytes,
-    )
-        .into_response()
+/// The whole file of a shared track: share links take no range.
+async fn stream_response(s: &AppState, t: &Track) -> Response {
+    let answer = async {
+        let file = file_stream::open(s, t).await?;
+        let len = file.len;
+        let body = file.body(0, len).await?;
+        Ok::<_, ApiError>((
+            [(header::CONTENT_TYPE, audio_content_type(&t.uri))],
+            len.map(|len| [(header::CONTENT_LENGTH, len.to_string())]),
+            body,
+        ))
+    };
+    answer.await.into_response()
 }
 
 /// Audio stream of a "track" link: `/share/<token>/stream`.
@@ -1927,10 +1928,7 @@ async fn share_stream(State(s): State<AppState>, Path(token): Path<String>) -> R
     let Some(t) = s.library.track(&share.id) else {
         return share_not_found(&token);
     };
-    match stream_track_bytes(&s, &t).await {
-        Ok(bytes) => stream_response(&t.uri, bytes),
-        Err(e) => ApiError(e).into_response(),
-    }
+    stream_response(&s, &t).await
 }
 
 /// Audio stream of a track of an "album"/"playlist" link: `/share/<token>/stream/<track_id>`.
@@ -1960,10 +1958,7 @@ async fn share_stream_track(
         )
             .into_response();
     };
-    match stream_track_bytes(&s, &t).await {
-        Ok(bytes) => stream_response(&t.uri, bytes),
-        Err(e) => ApiError(e).into_response(),
-    }
+    stream_response(&s, &t).await
 }
 
 /// Nova-style public mini-page (dark, green accent) for a share link.

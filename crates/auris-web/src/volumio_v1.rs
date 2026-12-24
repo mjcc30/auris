@@ -503,7 +503,7 @@ mod tests {
             muted: false,
             repeat: RepeatMode::All,
             shuffle: false,
-            queue: vec![track()],
+            queue: vec![track()].into(),
             queue_index: Some(0),
             audio_device: Some("DAC".into()),
             current_format: Some(AudioFormat::Pcm {

@@ -80,9 +80,10 @@ describe("render smoke (#28 coverage)", () => {
 
   it("TrackTable renders rows and marks the current track", () => {
     const html = renderToStaticMarkup(
-      <TrackTable tracks={[track]} current={"t1"} playAll={() => {}}
+      <TrackTable tracks={[track]} current={{ uri: track.uri, queue: [track], index: 0 }} playAll={() => {}}
         favs={{ tracks: ["t1"], albums: [], artists: [] }} />,
     );
+    expect(html).toContain('class="playing"');
     expect(html).toContain("Titre");
     expect(html).toContain("Artiste");
   });

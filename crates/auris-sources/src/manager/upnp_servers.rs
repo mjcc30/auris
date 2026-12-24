@@ -54,12 +54,17 @@ impl SourcesManager {
                 break;
             }
         }
-        let (loc, object_id) =
-            upnp::parse_upnp_uri(uri).ok_or_else(|| AurisError::InvalidUri(uri.into()))?;
+        let (loc, object_id) = upnp::parse_upnp_uri(uri)
+            .ok_or_else(|| AurisError::InvalidUri(auris_core::public_link(uri)))?;
         let dev = devs
             .into_iter()
             .find(|d| d.location == loc)
-            .ok_or_else(|| AurisError::Network(format!("serveur UPnP introuvable: {loc}")))?;
+            .ok_or_else(|| {
+                AurisError::Network(format!(
+                    "serveur UPnP introuvable: {}",
+                    auris_core::public_link(&loc)
+                ))
+            })?;
         Ok((dev, object_id))
     }
 

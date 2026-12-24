@@ -26,7 +26,7 @@ Lecteur audiophile cross-plateforme en **un seul binaire Rust** — l'esprit Vol
 ## Démarrage rapide
 
 ```bash
-# Raspberry Pi / Linux / macOS — installation en une ligne :
+# Raspberry Pi / Linux — installation en une ligne :
 curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | sudo bash
 
 # puis ouvrir depuis n'importe quel appareil du réseau :

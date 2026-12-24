@@ -181,9 +181,8 @@ pub(crate) async fn post_queue_add(
     State(s): State<AppState>,
     Json(b): Json<QueueAddBody>,
 ) -> ApiResult<Json<auris_core::PlayerState>> {
-    for t in player_tracks(&s, &b.uri, &b.title).await? {
-        s.engine.enqueue(t);
-    }
+    s.engine
+        .enqueue_all(player_tracks(&s, &b.uri, &b.title).await?);
     Ok(Json(s.engine.state()))
 }
 

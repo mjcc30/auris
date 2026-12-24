@@ -193,8 +193,8 @@ fn an_entry_takes_the_names_its_tracks_have_now_939() {
     f.regroup();
     let a = f.lib.albums().remove(0);
     assert_eq!((&a.id[..], &a.title[..], a.track_count), ("one", "One", 2));
-    // those of the first track
-    assert_eq!((a.year, a.label.as_deref()), (None, Some("New")));
+    // those of the first track, and the year of the only dated one (#1021)
+    assert_eq!((a.year, a.label.as_deref()), (Some(1999), Some("New")));
     assert_eq!(a.duration_secs, 120.0);
 
     // still those of a track: nothing changes, whichever comes first
@@ -218,6 +218,69 @@ fn an_entry_takes_the_names_its_tracks_have_now_939() {
     let artist = f.lib.artists().remove(0);
     assert_eq!((artist.id, &artist.name[..]), (id, "ALPHA"));
     assert_eq!(f.lib.albums()[0].artist, "ALPHA");
+}
+
+/// Year of the only album, with tracks that have `years` in this order.
+fn year_with(f: &Fixture, years: &[Option<u32>]) -> Option<u32> {
+    for (n, year) in years.iter().enumerate() {
+        f.track(&n.to_string(), "One", |t| {
+            t.track_number = Some(n as u32);
+            t.year = *year;
+        });
+    }
+    f.regroup();
+    assert_eq!(f.albums().len(), 1);
+    f.lib.albums()[0].year
+}
+
+#[test]
+fn a_new_album_takes_the_year_of_its_dated_tracks_1021() {
+    let (a, b) = (Some(1999), Some(2019));
+    for (years, want) in [
+        (&[None, b, b][..], b),
+        // the most frequent, else the most recent, whatever the order
+        (&[None, a, a, b], a),
+        (&[None, b, a, a], a),
+        (&[None, a, b], b),
+        (&[None, b, a], b),
+        (&[None, None], None),
+        // the first track has one: as before
+        (&[a, None, b, b], a),
+    ] {
+        assert_eq!(year_with(&fixture(), years), want, "{years:?}");
+    }
+}
+
+#[test]
+fn an_album_without_year_gets_one_and_keeps_its_id_1021() {
+    let f = fixture();
+    f.entry("alpha|one", "one", "One");
+    let (a, b) = (Some(1999), Some(2019));
+    assert_eq!(year_with(&f, &[None, None, None]), None);
+    assert_eq!(year_with(&f, &[None, b, b]), b);
+    // it has a year now: kept while a track has it
+    assert_eq!(year_with(&f, &[None, b, a, a]), b);
+    // no track has it any more
+    assert_eq!(year_with(&f, &[None, a, a, a]), a);
+    assert_eq!(year_with(&f, &[None; 4]), None);
+    assert_eq!(f.albums()[0].0, "one");
+}
+
+/// The year comes from a track that spells the title in another way: the next
+/// update must not take the entry for a stale one.
+#[test]
+fn a_filled_year_does_not_change_the_names_1021() {
+    let f = fixture();
+    f.entry("alpha|one", "one", "One");
+    f.track("0", "ONE", |t| t.year = Some(2019));
+    f.track("1", "One", |_| {});
+    f.regroup();
+    let a = f.lib.albums().remove(0);
+    assert_eq!(
+        (&a.id[..], &a.title[..], a.year),
+        ("one", "One", Some(2019))
+    );
+    assert_eq!(a.label.as_deref(), Some("Kept"));
 }
 
 #[test]

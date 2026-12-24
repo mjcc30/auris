@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use auris_core::{Album, Artist, DecadeFacet, GenreFacet, LibraryStats, MutexExt, Track, fold};
 
-use crate::index::album_key_of;
+use crate::index::{album_dates_of, album_key_of, album_key_of_track};
 use crate::{
     Library, TREE_ALBUM_BY_KEY, TREE_ALBUMS, TREE_ARTIST_BY_KEY, TREE_ARTISTS, TREE_BY_URI,
     TREE_TRACKS, dec,
@@ -137,11 +137,15 @@ impl Library {
     pub fn album(&self, album_id: &str) -> Option<(Album, Vec<Track>)> {
         let albums = self.tree(TREE_ALBUMS);
         let album: Album = dec(&albums.get(album_id.as_bytes()).ok()??).ok()?;
-        let tracks = self
-            .tracks()
-            .into_iter()
-            .filter(|t| t.album_key == album_key_of(&album))
+        let key = album_key_of(&album);
+        let mut tracks: Vec<Track> = self
+            .shared_tracks()
+            .iter()
+            .filter(|t| album_key_of_track(t) == key)
+            .cloned()
             .collect();
+        // `tracks()` puts the stored key first: tracks can have different ones
+        tracks.sort_by_key(|t| (t.disc_number.unwrap_or(0), t.track_number.unwrap_or(0)));
         Some((album, tracks))
     }
 
@@ -165,7 +169,7 @@ impl Library {
                 }
                 ids
             });
-            ids.get(&t.album_key).cloned()
+            ids.get(&album_key_of_track(t)).cloned()
         })
     }
 
@@ -181,16 +185,7 @@ impl Library {
     /// Date each album entered the library, by album key: the oldest
     /// `added_at` of its tracks. One pass over the index, for a whole list.
     pub fn album_dates(&self) -> HashMap<String, i64> {
-        let mut dates: HashMap<String, i64> = HashMap::new();
-        for t in self.shared_tracks().iter() {
-            match dates.get_mut(&t.album_key) {
-                Some(date) => *date = t.added_at.min(*date),
-                None => {
-                    dates.insert(t.album_key.clone(), t.added_at);
-                }
-            }
-        }
-        dates
+        album_dates_of(self.shared_tracks().iter())
     }
 
     pub fn artists(&self) -> Vec<Artist> {
@@ -292,7 +287,7 @@ impl Library {
         let mut album_keys: HashMap<String, std::collections::HashSet<String>> = HashMap::new();
         for t in self.tracks() {
             for g in genre_tags(&t) {
-                let key = g.to_lowercase();
+                let key = genre_key(&g);
                 let e = by_key.entry(key.clone()).or_insert_with(|| GenreFacet {
                     name: g,
                     track_count: 0,
@@ -374,11 +369,13 @@ impl Library {
 
     /// Tracks filtered by genre (case-insensitive) and/or decade (e.g. 1990).
     pub fn tracks_filtered(&self, genre: Option<&str>, decade: Option<u32>) -> Vec<Track> {
+        let genre = genre.map(genre_key);
         self.tracks()
             .into_iter()
             .filter(|t| {
                 genre
-                    .map(|g| genre_tags(t).iter().any(|x| x.eq_ignore_ascii_case(g)))
+                    .as_ref()
+                    .map(|g| genre_tags(t).iter().any(|x| genre_key(x) == *g))
                     .unwrap_or(true)
                     && decade
                         .map(|d| t.year.map(|y| y / 10 * 10 == d).unwrap_or(false))
@@ -386,6 +383,12 @@ impl Library {
             })
             .collect()
     }
+}
+
+/// What makes two spellings one genre, on its card as in its view: the case,
+/// accented letters included (#1017). Accents themselves still count.
+fn genre_key(genre: &str) -> String {
+    genre.to_lowercase()
 }
 
 /// Splits a genre tag into facets (separator `;`), trimmed and non-empty.

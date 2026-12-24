@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use auris_core::{AurisError, MutexExt, Result, SourceKind};
+use auris_core::{MutexExt, Result, SourceKind};
 
 use super::SourcesManager;
 use crate::stream_cache::DirectOpener;
@@ -58,6 +58,7 @@ impl SourcesManager {
                 Err(e) => {
                     // the copy is gone (video deleted): look again next time
                     self.spotify_cache.lock_or_recover().remove(uri);
+                    let copy = auris_core::public_link(&copy);
                     tracing::warn!("deezer: copie {copy} illisible ({e}), extrait 30 s joué");
                 }
             },
@@ -68,9 +69,7 @@ impl SourcesManager {
         }
         match resolve_uri(uri)? {
             UriRef::Src { source_id, path } => {
-                let b = self
-                    .backend(&source_id)
-                    .ok_or_else(|| AurisError::SourceNotFound(source_id.clone()))?;
+                let b = self.require_backend(&source_id)?;
                 let is_archive = matches!(
                     self.get(&source_id).map(|source| source.kind),
                     Some(SourceKind::Archive)
@@ -112,7 +111,7 @@ mod tests {
     use std::sync::Mutex;
 
     use async_trait::async_trait;
-    use auris_core::{BrowseEntry, Source};
+    use auris_core::{AurisError, BrowseEntry, Source};
 
     use super::*;
     use crate::SourceBackend;
@@ -200,6 +199,24 @@ mod tests {
         assert_eq!(*opened.lock().unwrap(), ["video/a", "track/1"]);
         // the copy is looked up again next time
         assert!(m.spotify_cache.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_unreadable_copy_is_logged_without_its_private_parts_1039() {
+        let (m, _) = manager(false);
+        let copy = "src://yt/http://bob:PASSMARK@h/a.flac?sig=SECRETMARK";
+        m.spotify_cache
+            .lock()
+            .unwrap()
+            .insert("src://dz/track/1".into(), copy.into());
+        let log = crate::test_log::TestLog::start();
+        assert_eq!(read_all(&m, "src://dz/track/1").await, "preview");
+        let log = log.text();
+        assert!(
+            log.contains("copie src://yt/http://h/a.flac illisible"),
+            "{log}"
+        );
+        assert!(!log.contains("MARK"), "{log}");
     }
 
     #[tokio::test]

@@ -5,7 +5,7 @@ use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::time::Duration;
 
-use auris_core::{AurisError, Result};
+use auris_core::{AurisError, Result, public_link};
 
 #[derive(Debug, Clone)]
 pub struct Url {
@@ -18,7 +18,7 @@ impl Url {
     pub fn parse(raw: &str) -> Result<Url> {
         let rest = raw
             .strip_prefix("http://")
-            .ok_or_else(|| AurisError::InvalidUri(raw.to_string()))?;
+            .ok_or_else(|| AurisError::InvalidUri(public_link(raw)))?;
         let (authority, path) = match rest.find('/') {
             Some(i) => (&rest[..i], &rest[i..]),
             None => (rest, "/"),
@@ -27,12 +27,12 @@ impl Url {
             Some((h, p)) => (
                 h.to_string(),
                 p.parse::<u16>()
-                    .map_err(|_| AurisError::InvalidUri(raw.into()))?,
+                    .map_err(|_| AurisError::InvalidUri(public_link(raw)))?,
             ),
             None => (authority.to_string(), 80),
         };
         if host.is_empty() || port == 0 {
-            return Err(AurisError::InvalidUri(raw.to_string()));
+            return Err(AurisError::InvalidUri(public_link(raw)));
         }
         Ok(Url {
             host,

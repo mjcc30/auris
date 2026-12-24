@@ -9,13 +9,14 @@ import { FavHeart } from "../components/FavHeart";
 import { SmartImg } from "../components/SmartImg";
 import { TrackTable } from "../components/TrackTable";
 import { t } from "../i18n";
+import { nowPlaying, playingProps, playingRow, type NowPlaying } from "../nowPlaying";
 import { editorialRails, kindIconName, sourceCardSub } from "../sources";
 
 import { dotClassOf, dotTitleOf } from "../sourcehealth";
 import { cl } from "../text";
 import { trackCover } from "../player";
 import { type Facet, type LibProps, type View } from "./types";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 
 /// Une rangée horizontale de grandes cartes (façon Nova/Spotify).
 export function Rail({ title, children }: { title: string; children: React.ReactNode }) {
@@ -66,7 +67,7 @@ function EditorialRails({ sources, onOpen }: { sources: Source[]; onOpen: (uri: 
 
 /// Stats d'écoute (#108) : top titres / artistes / albums sur la période choisie,
 /// calculés depuis l'historique d'écoute (`GET /api/listens/stats`).
-function ListenStats({ playTrack }: { playTrack: (t: Track) => void }) {
+function ListenStats({ playTrack, current }: { playTrack: (t: Track) => void; current: NowPlaying | null }) {
   const [period, setPeriod] = useState<"7d" | "30d" | "all">("30d");
   const [stats, setStats] = useState<ListenStats | null>(null);
   useEffect(() => {
@@ -75,6 +76,7 @@ function ListenStats({ playTrack }: { playTrack: (t: Track) => void }) {
     return () => { dead = true; };
   }, [period]);
   if (!stats || stats.total === 0) return null;
+  const playing = playingRow(stats.top_tracks.map((tr) => tr.uri), current);
   return (
     <section className="rail-sec">
       <h2 style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
@@ -88,8 +90,8 @@ function ListenStats({ playTrack }: { playTrack: (t: Track) => void }) {
       <div className="stats-cols">
         <div>
           <h3>{t("Top titres")}</h3>
-          {stats.top_tracks.map((tr) => (
-            <div key={tr.id} className="stat-row" onClick={() => playTrack(tr)} title={t("Lire maintenant")}>
+          {stats.top_tracks.map((tr, i) => (
+            <div key={tr.id} {...playingProps(i === playing, "stat-row")} onClick={() => playTrack(tr)} title={t("Lire maintenant")}>
               <span className="stat-name">{tr.title}<span className="dim"> — {tr.artist}</span></span>
               <span className="badge">{cl(tr.count, "écoute", "écoutes")}</span>
             </div>
@@ -139,23 +141,8 @@ export function Home({ state, sources, health, favs, onToggleFav, playTrack, pla
     api.history(14).then(setHistory).catch(() => {});
   }, []);
 
-  if (facet) {
-    return (
-      <FacetView
-        facet={facet}
-        playAll={playAll}
-        favs={favs}
-        onToggleFav={onToggleFav}
-        onBack={() => setFacet(null)}
-        onOpenAlbum={openAlbum}
-      />
-    );
-  }
-
-  const favAlbums = albums.filter((a) => favs.albums.includes(a.id));
-  const favArtists = artists.filter((a) => favs.artists.includes(a.id));
-
   // Albums du Cover Flow (#118) : albums écoutés récemment, sinon albums récents.
+  // Above the facet return: no hook may follow an early return (#986).
   const flowItems: CoverFlowItem[] = useMemo(() => {
     const fromHistory = uniqueAlbums(history).map((a) => ({
       id: a.key,
@@ -171,6 +158,23 @@ export function Home({ state, sources, health, favs, onToggleFav, playTrack, pla
     }));
     return base.slice(0, 20);
   }, [history, albums]);
+
+  if (facet) {
+    return (
+      <FacetView
+        facet={facet}
+        playAll={playAll}
+        current={nowPlaying(state)}
+        favs={favs}
+        onToggleFav={onToggleFav}
+        onBack={() => setFacet(null)}
+        onOpenAlbum={openAlbum}
+      />
+    );
+  }
+
+  const favAlbums = albums.filter((a) => favs.albums.includes(a.id));
+  const favArtists = artists.filter((a) => favs.artists.includes(a.id));
 
   return (
     <div>
@@ -222,7 +226,7 @@ export function Home({ state, sources, health, favs, onToggleFav, playTrack, pla
           ))}
         </Rail>
       )}
-      <ListenStats playTrack={playTrack} />
+      <ListenStats playTrack={playTrack} current={nowPlaying(state)} />
       {favAlbums.length > 0 && (
         <Rail title={t("Favoris")}>
           {favAlbums.slice(0, 14).map((a) => (
@@ -283,20 +287,25 @@ export function Home({ state, sources, health, favs, onToggleFav, playTrack, pla
         </Rail>
       )}
       <h2>{t("Titres récents")}</h2>
-      <TrackTable tracks={tracks ?? []} loading={tracks === null} current={state?.current?.id} favs={favs} onToggleFav={onToggleFav} playAll={playAll} />
+      <TrackTable tracks={tracks ?? []} loading={tracks === null} current={nowPlaying(state)} favs={favs} onToggleFav={onToggleFav} playAll={playAll} />
     </div>
   );
 }
 
 /// Vue d'une facette (genre ou décennie) : en-tête + albums concernés + titres.
-export function FacetView({ facet, playAll, favs, onToggleFav, onBack, onOpenAlbum }: { facet: Facet; playAll: (t: Track[]) => void; onBack: () => void; onOpenAlbum: (a: { id: string; title: string; artist: string }) => void } & LibProps) {
+export function FacetView({ facet, playAll, current, favs, onToggleFav, onBack, onOpenAlbum }: { facet: Facet; playAll: (t: Track[]) => void; current?: NowPlaying | null; onBack: () => void; onOpenAlbum: (a: { id: string; title: string; artist: string }) => void } & LibProps) {
   const [tracks, setTracks] = useState<Track[] | null>(null);
   const [albums, setAlbums] = useState<Album[]>([]);
+  const [error, setError] = useState<string | null>(null);
   const title = facet.kind === "genre" ? facet.name : t("Années {y}", { y: facet.decade });
+  // The view opens at its top, not where the home page was scrolled: a list
+  // served by the cache comes too fast for the short loading view to reset it.
+  useLayoutEffect(() => { document.querySelector(".content")?.scrollTo(0, 0); }, [facet]);
   useEffect(() => {
     setTracks(null);
+    setError(null);
     api.tracks(facet.kind === "genre" ? facet.name : undefined, facet.kind === "decade" ? facet.decade : undefined)
-      .then(setTracks).catch(() => setTracks([]));
+      .then(setTracks).catch((e) => setError(e instanceof Error ? e.message : String(e)));
     api.albums().then(setAlbums).catch(() => {});
   }, [facet]);
   const keys = new Set((tracks ?? []).map((t) => `${t.album_artist}|${t.album}`.toLowerCase()));
@@ -313,7 +322,7 @@ export function FacetView({ facet, playAll, favs, onToggleFav, onBack, onOpenAlb
         <div>
           <div className="s" style={{ textTransform: "uppercase", letterSpacing: 1 }}>{facet.kind === "genre" ? t("Genre") : t("Décennie")}</div>
           <h1 style={{ margin: "4px 0" }}>{title}</h1>
-          <div className="s">{cl(facetAlbums.length, "album", "albums")} · {cl(tracks?.length ?? 0, "titre", "titres")}</div>
+          {!error && <div className="s">{cl(facetAlbums.length, "album", "albums")} · {cl(tracks?.length ?? 0, "titre", "titres")}</div>}
         </div>
       </div>
       {facetAlbums.length > 0 && (
@@ -333,7 +342,7 @@ export function FacetView({ facet, playAll, favs, onToggleFav, onBack, onOpenAlb
         </>
       )}
       <h2>{t("Titres")}</h2>
-      {tracks === null ? <div className="empty">{t("Chargement…")}</div> : <TrackTable tracks={tracks} playAll={playAll} favs={favs} onToggleFav={onToggleFav} />}
+      {error ? <div className="empty">{t("Impossible de charger les titres : {e}", { e: error })}</div> : tracks === null ? <div className="empty">{t("Chargement…")}</div> : <TrackTable tracks={tracks} current={current} playAll={playAll} favs={favs} onToggleFav={onToggleFav} />}
     </div>
   );
 }

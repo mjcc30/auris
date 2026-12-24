@@ -8,6 +8,8 @@
 #   rpmbuild -bb ~/rpmbuild/SPECS/auris.spec
 # The binary is packaged as published; the host's strip cannot read an aarch64 one.
 %global __strip /bin/true
+# rpm 6 builds a debug package by default and fails on an empty one.
+%global debug_package %{nil}
 Name:           auris
 Version:        0.9.1
 Release:        1%{?dist}

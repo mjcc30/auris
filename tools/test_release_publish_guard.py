@@ -55,6 +55,36 @@ class ReleasePublishGuardTest(unittest.TestCase):
                 if job not in publishers:
                     self.assertNotRegex(text, r":\s*write", f"{name}:{job} must stay read-only")
 
+    def test_a_pull_request_builds_the_packages_and_publishes_nothing(self):
+        """#988: release.yml also runs on a pull request, from a fork included."""
+        workflow = (WORKFLOWS / "release.yml").read_text(encoding="utf-8")
+        head, jobs = split_workflow(workflow)
+        # The whole file but the publishing job: a workflow-level `env` reaches every job.
+        self.assertNotRegex(workflow.replace(jobs["release"], ""), r"(?i)\bsecrets\b|github\.token|GITHUB_TOKEN")
+        # pull_request gives a fork a read-only token and no secret; pull_request_target does not.
+        self.assertRegex(head, r"\n  pull_request:\n")
+        self.assertNotIn("pull_request_target", head)
+        self.assertRegex(head, r"\npermissions:\n  contents: read\n$")
+
+        tag = "startsWith(github.ref, 'refs/tags/v')"
+        conditions = {j: re.findall(r"^    if: \$\{\{ (.+) \}\}$", t, flags=re.M) for j, t in jobs.items()}
+        self.assertEqual(conditions.pop("release"), [tag])
+        self.assertEqual(sorted(conditions), ["build", "deb", "flatpak", "installer-win", "rpm", "ui", "version"])
+        for job, found in conditions.items():
+            self.assertEqual(found, [f"github.event_name == 'pull_request' || {tag}"], job)
+            text = jobs[job]
+            self.assertNotRegex(text, r"(?m)^    (permissions|environment):", job)
+            self.assertNotRegex(text, r"\bgh (release|api)\b|docker (login|push)|git push|curl ", job)
+            # Artifacts of the run are the only thing these actions can write.
+            allowed = {"checkout", "setup-node", "download-artifact", "upload-artifact", "rust-toolchain"}
+            self.assertLessEqual({u.split("/")[1] for u in re.findall(r"uses: ([^@\s]+)@", text)}, allowed, job)
+
+    def test_a_newer_push_cancels_a_pull_request_run_and_never_a_tag_run(self):
+        head, _ = split_workflow((WORKFLOWS / "release.yml").read_text(encoding="utf-8"))
+        # The run id is unique: a tag run shares its group with no other run.
+        self.assertIn("  group: release-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}\n", head)
+        self.assertIn("  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n", head)
+
     def test_split_workflow_finds_jobs_and_header(self):
         head, jobs = split_workflow(
             "on: push\npermissions:\n  contents: read\n\njobs:\n  a:\n    runs-on: x\n  b:\n    steps: []\n"

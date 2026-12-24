@@ -14,8 +14,11 @@ mod tests;
 
 use std::sync::{Arc, Weak};
 
-use auris_core::{AurisError, MatchCandidate, MatchOverrides, MutexExt, Result, RwLockExt, Track};
+use auris_core::{
+    AurisError, MatchCandidate, MatchOverrides, MutexExt, Result, RwLockExt, Track, public_link,
+};
 
+use crate::manager::prepare::{cancel_flag, check_wanted};
 use crate::spotify_link::{LinkKind, SpotifyEntity, SpotifyTrack, fetch, parse_link};
 use crate::{SeekRead, SourcesManager, UriRef, resolve_uri};
 use rules::{accepts, search_query};
@@ -78,7 +81,7 @@ pub(crate) fn track_key(uri: &str) -> Result<String> {
     parse_link(uri)
         .filter(|l| l.kind == LinkKind::Track)
         .map(|l| format!("spotify:track:{}", l.id))
-        .ok_or_else(|| AurisError::InvalidUri(uri.to_string()))
+        .ok_or_else(|| AurisError::InvalidUri(public_link(uri)))
 }
 
 fn overrides(manager: &SourcesManager) -> Option<Arc<dyn MatchOverrides>> {
@@ -115,7 +118,8 @@ async fn spotify_track_info(key: &str) -> Result<SpotifyTrack> {
 pub(crate) async fn playable_uri(manager: &SourcesManager, uri: &str) -> Result<String> {
     let key = track_key(uri)?;
     if let Some(chosen) = overrides(manager).and_then(|o| o.get(&key)) {
-        tracing::info!("spotify: {key} -> {chosen} (copie choisie, aucune recherche)");
+        let shown = public_link(&chosen);
+        tracing::info!("spotify: {key} -> {shown} (copie choisie, aucune recherche)");
         return Ok(chosen);
     }
     found_copy(manager, &key, spotify_track_info(&key)).await
@@ -132,12 +136,14 @@ pub(crate) async fn found_copy(
     if let Some(hit) = manager.spotify_cache.lock_or_recover().get(key) {
         return Ok(hit.clone());
     }
+    check_wanted(&cancel_flag())?;
     let want = want.await?;
     tracing::info!("matching: recherche de « {} » ({key})", want.title);
     let found = search::find(manager, &want)
         .await
         .map_err(|miss| AurisError::other(miss.message(&want.title)))?;
-    tracing::info!("matching: {key} -> {found} (trouvé par recherche)");
+    let shown = public_link(&found);
+    tracing::info!("matching: {key} -> {shown} (trouvé par recherche)");
     manager
         .spotify_cache
         .lock_or_recover()
@@ -193,7 +199,8 @@ pub fn remember_choice(manager: &SourcesManager, uri: &str, chosen: &str) -> Res
     }
     store(manager)?.set(&key, chosen)?;
     manager.spotify_cache.lock_or_recover().remove(&key);
-    tracing::info!("spotify: copie choisie pour {key} : {chosen}");
+    let shown = public_link(chosen);
+    tracing::info!("spotify: copie choisie pour {key} : {shown}");
     Ok(())
 }
 

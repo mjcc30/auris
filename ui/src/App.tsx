@@ -1,11 +1,12 @@
-import { applyAccent } from "./accent";
 import { isCoverBackground } from "./appearance";
+import { applyAppearance } from "./applyAppearance";
 import { Icon } from "./Icon";
-import { api, dopCarrier, type AlarmsInfo, type AppearanceSettings, type AudioDevice, type AuthStatus, type DopStatus, type FavKind, type Favorites, type FlowStatus, type LibraryStats, type Packs, type PlayerState, type Playlist, type Settings, type Source, type SourceHealth, type SystemInfo, type Track, type UpdateInfo, type UpnpDevice } from "./api";
+import { api, dopCarrier, type AlarmsInfo, type AudioDevice, type AuthStatus, type DopStatus, type FavKind, type Favorites, type FlowStatus, type LibraryStats, type Packs, type PlayerState, type Playlist, type ServerState, type Settings, type Source, type SourceHealth, type SystemInfo, type Track, type UpdateInfo, type UpnpDevice } from "./api";
 import { BrowserAudio } from "./browserAudio";
 import { withDevice } from "./device";
 import { isDemo } from "./demo";
 import { InstallLine } from "./components/InstallLine";
+import { LoginScreen } from "./components/LoginScreen";
 import { NowPlayingPanel } from "./components/NowPlayingPanel";
 import { PlayerBar } from "./components/PlayerBar";
 import { PowerModal } from "./components/PowerModal";
@@ -15,13 +16,12 @@ import { SearchView } from "./views/Search";
 import { TabBar } from "./components/TabBar";
 import { TrackMenu } from "./components/TrackTable";
 import { loadLocalePack, setLocale, t } from "./i18n";
+import { nowPlaying } from "./nowPlaying";
 import { liveOverride, trackCover } from "./player";
 import { PlayerSync } from "./playerSync";
 import { clampedSeek, clampedVolume, isEditableTarget, playerShortcut } from "./shortcuts";
 import { autoMixUris, queueRemaining, shouldAutoMix } from "./queue";
 import { FLOW_TICK_MS, shouldRefreshFlow } from "./flow";
-import { textScaleFactor } from "./textscale";
-import { themeSettingsVars } from "./themeCatalog";
 import { type NpTab, type View } from "./views/types";
 import { useDisplayHash, useSearchReturn } from "./useNavHistory";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
@@ -49,87 +49,6 @@ const DopBanner = lazy(() => import("./views/Settings").then((m) => ({ default: 
 
 
 
-function applyAppearance(a: AppearanceSettings) {
-  const root = document.documentElement;
-  // réglages du pack de thème actif (#155) : --ts-<clé>, et accent du pack prioritaire
-  const { vars: tsVars, effectiveAccent } = themeSettingsVars(a.theme_settings ?? {}, a.accent);
-  for (const [k, v] of Object.entries(tsVars)) root.style.setProperty(k, v);
-  // #178 : taille du texte -> --text-scale sur <html> (consommée par `html { zoom: var(--text-scale) }`)
-  root.style.setProperty("--text-scale", String(textScaleFactor(a.text_scale)));
-  const theme = a.theme === "system"
-    ? (window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark")
-    : a.theme;
-  let packLink: HTMLLinkElement | null = null;
-  if (theme === "dark" || theme === "light") {
-    root.dataset.theme = theme;
-    document.getElementById("auris-theme-pack")?.remove();
-  } else {
-    // pack de thème : base sombre, le CSS du pack écrase les variables
-    root.dataset.theme = "dark";
-    packLink = document.getElementById("auris-theme-pack") as HTMLLinkElement | null;
-    if (!packLink) {
-      packLink = document.createElement("link");
-      packLink.id = "auris-theme-pack";
-      packLink.rel = "stylesheet";
-      document.head.appendChild(packLink);
-    }
-    packLink.href = `/api/packs/theme/${encodeURIComponent(a.theme)}.css`;
-  }
-  const setAccent = () => applyAccent(root, effectiveAccent, theme === "light");
-  if (packLink) packLink.onload = setAccent; // the pack decides between light and dark (#900)
-  setAccent();
-  const metaTc = document.querySelector('meta[name="theme-color"]');
-  if (metaTc) metaTc.setAttribute("content", theme === "light" ? "#f5f5f5" : "#121212");
-  if (a.background && !isCoverBackground(a.background)) {
-    document.body.style.backgroundImage = `linear-gradient(rgba(0,0,0,0.55), rgba(0,0,0,0.8)), url("${a.background}")`;
-    document.body.style.backgroundSize = "cover";
-    document.body.style.backgroundAttachment = "fixed";
-  } else {
-    // « Pochette (glow) » (#435) : le fond est rendu par la div .bg-glow floutée
-    document.body.style.backgroundImage = "";
-    document.body.style.backgroundSize = "";
-    document.body.style.backgroundAttachment = "";
-  }
-}
-
-/** Écran de connexion quand un token d'accès est configuré (#97). */
-function LoginScreen({ onOk }: { onOk: () => void }) {
-  const [token, setToken] = useState("");
-  const [err, setErr] = useState("");
-  const [busy, setBusy] = useState(false);
-  const submit = async () => {
-    if (!token.trim() || busy) return;
-    setBusy(true);
-    setErr("");
-    try {
-      await api.authLogin(token.trim());
-      onOk();
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
-      setBusy(false);
-    }
-  };
-  return (
-    <div className="modal-bg">
-      <div className="modal" style={{ width: 380 }} onClick={(e) => e.stopPropagation()}>
-        <div className="modal-head">
-          <h2><Icon name="wave" size={22} /> auris</h2>
-        </div>
-        <p className="dim">{t("Cette instance est protégée par un token d'accès.")}</p>
-        <label>{t("Token d'accès")}
-          <input type="password" value={token} autoFocus autoComplete="current-password"
-            onChange={(e) => setToken(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && submit()} />
-        </label>
-        {err && <p className="dim" style={{ color: "#ff6b6b" }}>{err}</p>}
-        <div className="modal-foot">
-          <button className="btn" disabled={busy || !token.trim()} onClick={submit}>{busy ? "…" : t("Se connecter")}</button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 export default function App() {
   const [view, setView] = useState<View>("home");
   const [state, setState] = useState<PlayerState | null>(null);
@@ -146,7 +65,7 @@ export default function App() {
   const [packs, setPacks] = useState<Packs | null>(null);
   const [favs, setFavs] = useState<Favorites>({ tracks: [], albums: [], artists: [] });
   const [stats, setStats] = useState<LibraryStats | null>(null);
-  const [, setLocaleTick] = useState(0);
+  const [localeTick, setLocaleTick] = useState(0);
   const [alarms, setAlarms] = useState<AlarmsInfo | null>(null);
   const [browseSrc, setBrowseSrc] = useState<string | null>(null);
   // #186 : cible de navigation précise dans Parcourir (ex. dossier d'un résultat de recherche)
@@ -203,9 +122,8 @@ export default function App() {
 
   const refresh = useCallback(async () => {
     try {
-      const applyState = player.startRead();
       const [, srcs, devs, sys, st, pk, fv, libStats, fl, hl] = await Promise.all([
-        api.state().then(applyState), api.sources(), api.devices(), api.system(), api.settings(),
+        player.read(api.state), api.sources(), api.devices(), api.system(), api.settings(),
         api.packs().catch(() => null),
         api.favorites().catch(() => null),
         api.libraryStats().catch(() => null),
@@ -236,7 +154,7 @@ export default function App() {
     refresh();
     scanUpnp();
     // #480 : en mode démo (preview Pages sans backend), pas de WebSocket.
-    const ws = isDemo() ? null : new WebSocket(withDevice(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`));
+    const ws = isDemo() ? null : new WebSocket(withDevice(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`) + `&queue_rev=${player.queueRev}`);
     let disposed = false;
     if (ws) ws.onclose = () => { if (!disposed) setConnLost(true); };
     // Les événements « state » (horloge de position toutes les 500 ms) mettent à jour
@@ -244,7 +162,7 @@ export default function App() {
     if (ws) ws.onmessage = (e) => {
       try {
         const ev = JSON.parse(String(e.data));
-        if (ev?.type === "state" && ev.payload) player.onEvent(ev.payload as PlayerState);
+        if (ev?.type === "state" && ev.payload) { if (!player.onEvent(ev.payload as ServerState)) player.read(api.state).catch(() => {}); }
         // messages du moteur (erreur flux audio, bascule de sortie, alarmes…): toast + refresh
         else if (ev?.type === "message" && ev.payload?.message) { say(String(ev.payload.message)); refresh(); }
         else if (ev?.type) refresh();
@@ -649,6 +567,7 @@ export default function App() {
     return <LoginScreen onOk={() => { setAuth({ required: true, authenticated: true }); location.reload(); }} />;
   }
 
+  const playing = nowPlaying(state); // #903: the row the track lists mark
   return (
     <div className="app">
       {coverGlowUrl && <div className="bg-glow" style={{ backgroundImage: `url("${coverGlowUrl}")` }} aria-hidden="true" />}
@@ -692,26 +611,26 @@ export default function App() {
               coverFlow={appearance?.theme === "classipod"} flowActive={flow?.active ?? false} onStopFlow={stopFlow} onNavigate={(v) => setView(v)} />
           )}
           {view === "library" && (
-            <Library playTrack={playTrack} playAll={playAll} playUri={playUri} openSource={openSource} say={say} refresh={refresh} searchNonce={searchNonce} searchQ={searchQ} onClearSearch={() => setSearchQ("")} searchSource={searchSource}
+            <Library current={playing} playTrack={playTrack} playAll={playAll} playUri={playUri} openSource={openSource} say={say} refresh={refresh} searchNonce={searchNonce} searchQ={searchQ} onClearSearch={() => setSearchQ("")} searchSource={searchSource}
               favs={favs} onToggleFav={toggleFav}
               pendingArtist={pendingArtist} onPendingArtistDone={() => setPendingArtist(null)}
               pendingAlbum={pendingAlbum} onPendingAlbumDone={() => setPendingAlbum(null)} />
           )}
           {view === "favorites" && (
-            <FavoritesView playAll={playAll} favs={favs} onToggleFav={toggleFav}
+            <FavoritesView current={playing} playAll={playAll} favs={favs} onToggleFav={toggleFav}
               openAlbum={(a) => { setPendingAlbum(a); setPendingArtist(null); setView("library"); }}
               openArtist={(a) => { setPendingArtist(a); setPendingAlbum(null); setView("library"); }}
               openSource={openSource} say={say} />
           )}
-          {view === "browse" && <Browse sources={sources} src={browseSrc} upnpDevs={upnpDevs} health={health} onPickSource={(sid) => setBrowseSrc(sid)} playUri={playUri} act={act} say={say}
+          {view === "browse" && <Browse current={playing} sources={sources} src={browseSrc} upnpDevs={upnpDevs} health={health} onPickSource={(sid) => setBrowseSrc(sid)} playUri={playUri} act={act} say={say}
             browseTarget={browseTarget} onBrowseTargetDone={() => setBrowseTarget(null)} onBack={searchReturn.fromSearch ? searchReturn.back : undefined} />}
-          {view === "search" && <SearchView sources={sources} q0={searchQ} nonce={searchNonce} playAll={playAll} playUri={playUri} act={act} say={say}
+          {view === "search" && <SearchView current={playing} sources={sources} q0={searchQ} nonce={searchNonce} playAll={playAll} playUri={playUri} act={act} say={say}
             openAlbum={(a) => { setPendingAlbum(a); setPendingArtist(null); setView("library"); }}
             openArtist={(a) => { setPendingArtist(a); setPendingAlbum(null); setView("library"); }}
             openSource={(u) => { openSource(u); searchReturn.opened(); }} favs={favs} onToggleFav={toggleFav} />}
           {view === "radios" && <Radios state={state} act={act} say={say} />}
-          {view === "queue" && <Queue state={state} act={act} say={say} playAll={playAll} autoMix={autoMix} onToggleAutoMix={toggleAutoMix} flowActive={flow?.active ?? false} onStopFlow={stopFlow} onNavigate={(v) => setView(v)} />}
-          {view === "playlists" && <Playlists act={act} say={say} playAll={playAll} />}
+          {view === "queue" && <Queue key={localeTick} state={state} act={act} say={say} playAll={playAll} autoMix={autoMix} onToggleAutoMix={toggleAutoMix} flowActive={flow?.active ?? false} onStopFlow={stopFlow} onNavigate={(v) => setView(v)} />}
+          {view === "playlists" && <Playlists current={playing} act={act} say={say} playAll={playAll} />}
           {view === "sources" && <Sources sources={sources} refresh={refresh} say={say} />}
           {view === "multiroom" && <MultiroomView state={state} act={act} say={say} />}
           {view === "plugins" && <PluginsView act={act} say={say} settings={settings} updateSettings={updateSettings} />}

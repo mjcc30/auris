@@ -7,6 +7,7 @@ import { FavHeart } from "../components/FavHeart";
 import { SmartImg } from "../components/SmartImg";
 import { TrackTable } from "../components/TrackTable";
 import { t } from "../i18n";
+import { playingProps, playingRow, type NowPlaying } from "../nowPlaying";
 import { archiveItemId, sourceBadge, sourceIdFromUri } from "../sources";
 import { CATS, CAT_LABEL, catTotal, effectiveCat, filterFormat, groupEntriesBySource, sortBy, sourceRowLabel, toTriple, totalOf, trackFormats, type SearchCat, type SortKey } from "../searchSort";
 import { saveSearch, takeSearch } from "../searchResume";
@@ -23,10 +24,11 @@ import { useEffect, useRef, useState } from "react";
 
 const CAP = 5;
 
-export function SearchView({ sources, q0, nonce, playAll, playUri, act, say, openAlbum, openArtist, openSource, favs, onToggleFav }: {
+export function SearchView({ sources, q0, nonce, current, playAll, playUri, act, say, openAlbum, openArtist, openSource, favs, onToggleFav }: {
   sources: Source[];
   q0: string;
   nonce: number;
+  current?: NowPlaying | null;
   playAll: (ts: Track[]) => void;
   playUri: (u: string, title?: string) => void;
   act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>;
@@ -144,13 +146,14 @@ export function SearchView({ sources, q0, nonce, playAll, playUri, act, say, ope
     );
   };
 
-  const renderSourceRow = (e: BrowseEntry) => {
+  const renderSourceRow = (e: BrowseEntry, i: number, list: BrowseEntry[]) => {
+    const playing = i === playingRow(list.map((x) => x.uri), current);
     const badge = sourceBadge(sourceIdFromUri(e.uri), sources);
     const label = badge ? (badge.id === "local" && !sources.some((s) => s.id === "local") ? t("Dossier local") : badge.name) : "";
     // #833 : artiste/album/durée depuis les meta de la source quand présents.
     const row = sourceRowLabel(e);
     return (
-      <tr key={e.uri} className="link" onClick={() => e.is_audio ? playUri(e.uri, e.name) : openItem(e.uri)}>
+      <tr key={e.uri} {...playingProps(playing, "link")} onClick={() => e.is_audio ? playUri(e.uri, e.name) : openItem(e.uri)}>
         <td>
           {badge && <span className="src-badge" role="img" title={label} aria-label={label}><Icon name={badge.icon} size={14} /></span>}
           <Icon name={e.is_dir ? "folder" : "note"} size={16} /> {row.title}
@@ -211,7 +214,7 @@ export function SearchView({ sources, q0, nonce, playAll, playUri, act, say, ope
           </div>
           {spotify.tracks.length === 0
             ? <EmptyState icon="search" title={t("Aucun résultat pour « {q} »", { q: q.trim() })} desc={t("Essayez un autre mot-clé, un artiste ou une autre source.")} />
-            : <TrackTable tracks={spotify.tracks} playAll={playAll} favs={favs} onToggleFav={onToggleFav} sources={sources} />}
+            : <TrackTable tracks={spotify.tracks} current={current} playAll={playAll} favs={favs} onToggleFav={onToggleFav} sources={sources} />}
         </div>
       )}
       {!loading && results && total === 0 && <EmptyState icon="search" title={t("Aucun résultat pour « {q} »", { q: q.trim() })} desc={t("Essayez un autre mot-clé, un artiste ou une autre source.")} />}
@@ -292,8 +295,8 @@ export function SearchView({ sources, q0, nonce, playAll, playUri, act, say, ope
             <>
               <h2>{t("Radios")} ({results.radios.total})</h2>
               <table className="tracks"><tbody>
-                {sortedRadios.slice(0, expanded.radios ? undefined : CAP).map((r) => (
-                  <tr key={r.id} className="link" onClick={() => api.playRadio(r.id).catch(() => {})}>
+                {sortedRadios.slice(0, expanded.radios ? undefined : CAP).map((r, i) => (
+                  <tr key={r.id} {...playingProps(i === playingRow(sortedRadios.map((x) => x.url), current), "link")} onClick={() => api.playRadio(r.id).catch(() => {})}>
                     <td><Icon name="radio" size={16} /> {r.name}</td>
                     <td className="meta">{r.origin === "favorite" ? t("Favori") : r.origin === "builtin" ? t("Intégrée") : t("Source")}</td>
                   </tr>
@@ -336,7 +339,7 @@ export function SearchView({ sources, q0, nonce, playAll, playUri, act, say, ope
           {show("tracks") && results.tracks.items.length > 0 && (
             <>
               <h2>{t("Titres")} ({results.tracks.total})</h2>
-              <TrackTable tracks={sortedTracks.slice(0, expanded.tracks ? undefined : CAP)} playAll={playAll} favs={favs} onToggleFav={onToggleFav} sources={sources} />
+              <TrackTable tracks={sortedTracks.slice(0, expanded.tracks ? undefined : CAP)} current={current} playAll={playAll} favs={favs} onToggleFav={onToggleFav} sources={sources} />
               {moreBtn("tracks", sortedTracks.length, results.tracks.total)}
             </>
           )}

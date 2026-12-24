@@ -7,7 +7,7 @@ import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
-import { ARCHIVE_FILTER_MOCK, BROWSE_MOCK, resetBrowseMock, SEARCH_ALBUMS_MOCK, SEARCH_ARTISTS_MOCK, SEARCH_PLAYLISTS_MOCK, SEARCH_RADIOS_MOCK, SEARCH_SOURCES_MOCK, SEARCH_TRACKS_MOCK } from "./mock-data.mjs";
+import { ARCHIVE_FILTER_MOCK, bigLibrary, BROWSE_MOCK, resetBrowseMock, SEARCH_ALBUMS_MOCK, SEARCH_ARTISTS_MOCK, SEARCH_PLAYLISTS_MOCK, SEARCH_RADIOS_MOCK, SEARCH_SOURCES_MOCK, SEARCH_TRACKS_MOCK } from "./mock-data.mjs";
 import { REMOTE_DEFAULT, REMOTE_STATES, TAILSCALE_LOGIN_URL, remoteAccessBody, tailscaleStatusBody } from "./mock-remote-access.mjs";
 
 const DIST = fileURLToPath(new URL("../dist", import.meta.url));
@@ -90,6 +90,7 @@ function initialState() {
 
 let state = initialState();
 let mockSources = [];
+let mockLibrary = null; // #1059: { artists, albums }, set by POST /api/__test/mock-library
 
 // #371 : données par défaut pour les routes ajoutées au mock (filet de sécurité
 // check-mock-routes.mjs : 100 % des routes /api/* du backend ont un handler).
@@ -372,8 +373,8 @@ const GET_ROUTES = {
   "/api/pins": () => mockPins,
   "/api/pins/resolved": () => resolvedPins(),
   "/api/upnp/discover": [],
-  "/api/library/albums": albums,
-  "/api/library/artists": [],
+  "/api/library/albums": () => mockLibrary?.albums ?? albums,
+  "/api/library/artists": () => mockLibrary?.artists ?? [],
   "/api/library/tracks": tracks,
   "/api/library/history": [],
   "/api/playlists": () => mockPlaylists,
@@ -425,6 +426,7 @@ async function handleApi(req, res, url) {
     res.writeHead(code, { "content-type": "application/json" });
     res.end(JSON.stringify(body));
   };
+  if (path === "/api/state" && req.headers["x-queue-rev"]) return send(200, lightState(Number(req.headers["x-queue-rev"])));
   if (req.method === "GET" && GET_ROUTES[path] !== undefined) {
     const v = GET_ROUTES[path];
     return send(200, typeof v === "function" ? v() : v);
@@ -991,7 +993,9 @@ async function handleApi(req, res, url) {
     return send(200, { ok: true, output: "" });
   }
   if (req.method === "GET" && path === "/api/__test/raw-settings") return send(200, settings);
-  if (req.method === "POST" && path === "/api/__test/reset") { settings.appearance = structuredClone(DEFAULT_APPEARANCE); settings.system.access_token = null; settings.system.behind_tls_proxy = false; settings.lastfm = {}; settings.listenbrainz = {}; settings.spotify = {}; state = initialState(); rec = { recording: false, url: null, started_at: null, elapsed_secs: 0, current_title: null, bytes_written: 0, files: [], output_dir: null, error: null }; recFiles = recFilesInit(); resetBrowseMock(); flow = { active: false, started_at: null, generated_at: null, count: 0, seed: null }; skips = {}; ytdlp = ytdlpInit(); tsInstalled = false; mockChannel = "stable"; mockUpdate = null; mockSources = []; lastSourceWrite = null; mockHealth = []; mockScan = scanIdle(); mockScanPolls = 0; mockOauth = new Set(); mockOauthExpired = new Set(); mockPins = { albums: [], playlists: [], radios: [] }; mockPlaylists = []; installedPlugins = []; installedThemes = []; mockShares = []; remoteState = REMOTE_DEFAULT; btState = BT_IDLE; castState = CAST_IDLE; mockTarget = null; mrState = { self_id: "mock-self", self_name: "Auris Mock", peers: [], groups: [], clocks: [] }; broadcast(); return send(200, state); }
+  if (req.method === "POST" && path === "/api/__test/reset") { settings.appearance = structuredClone(DEFAULT_APPEARANCE); settings.system.access_token = null; settings.system.behind_tls_proxy = false; settings.lastfm = {}; settings.listenbrainz = {}; settings.spotify = {}; state = initialState(); rec = { recording: false, url: null, started_at: null, elapsed_secs: 0, current_title: null, bytes_written: 0, files: [], output_dir: null, error: null }; recFiles = recFilesInit(); resetBrowseMock(); flow = { active: false, started_at: null, generated_at: null, count: 0, seed: null }; skips = {}; ytdlp = ytdlpInit(); tsInstalled = false; mockChannel = "stable"; mockUpdate = null; mockSources = []; mockLibrary = null; lastSourceWrite = null; mockHealth = []; mockScan = scanIdle(); mockScanPolls = 0; mockOauth = new Set(); mockOauthExpired = new Set(); mockPins = { albums: [], playlists: [], radios: [] }; mockPlaylists = []; installedPlugins = []; installedThemes = []; mockShares = []; remoteState = REMOTE_DEFAULT; btState = BT_IDLE; castState = CAST_IDLE; mockTarget = null; mrState = { self_id: "mock-self", self_name: "Auris Mock", peers: [], groups: [], clocks: [] }; broadcast(); return send(200, state); }
+  // #1059: { artists: 805, albums: 1289 } fills the library with that many entries
+  if (req.method === "POST" && path === "/api/__test/mock-library") { mockLibrary = bigLibrary(data); return send(200, { ok: true }); }
   if (req.method === "POST" && path === "/api/__test/set-update") {
     // #309 : force le payload de GET /api/system/update (ex. erreur de check)
     mockUpdate = data.update ?? null;
@@ -1084,7 +1088,10 @@ async function handleApi(req, res, url) {
     return res.end("[mock] auris démarré\n[mock] aucune erreur\n");
   }
   if (req.method === "GET" && (path.startsWith("/api/library/cover/") || path.startsWith("/api/library/album_image/") || path.startsWith("/api/library/artist_image/") || path.startsWith("/api/artist_image/name/"))) {
-    res.writeHead(200, { "content-type": "image/png", "cache-control": "public, max-age=3600" });
+    if (path.endsWith("/nocover")) { res.writeHead(204); return res.end(); }
+    if (path.endsWith("/noimage")) return send(404, { error: "pas d'image externe" });
+    // Like get_cover: embedded covers carry no cache header (#1059).
+    res.writeHead(200, { "content-type": "image/png", ...(path.startsWith("/api/library/cover/") ? {} : { "cache-control": "public, max-age=3600" }) });
     return res.end(PNG_1PX);
   }
   if (req.method === "GET" && /^\/api\/library\/tracks\/[^/]+$/.test(path)) {
@@ -1289,12 +1296,27 @@ const server = createServer(async (req, res) => {
 });
 
 const wss = new WebSocketServer({ server, path: "/ws" });
-function broadcast() {
-  const msg = JSON.stringify({ type: "state", payload: state });
-  for (const client of wss.clients) if (client.readyState === 1) client.send(msg);
+// #1023: a client that says which queue it holds gets the queue only when it is another one.
+let queueRev = 1;
+let queueSeen = "";
+function lightState(held) {
+  const seen = JSON.stringify(state.queue);
+  if (seen !== queueSeen) { queueSeen = seen; queueRev += 1; }
+  const { queue, ...rest } = state;
+  return { ...rest, queue_rev: queueRev, ...(held === queueRev ? {} : { queue }) };
 }
-wss.on("connection", (ws) => {
-  ws.send(JSON.stringify({ type: "state", payload: state }));
+function push(client) {
+  const payload = client.held === null ? state : lightState(client.held);
+  if (client.held !== null) client.held = payload.queue_rev;
+  client.send(JSON.stringify({ type: "state", payload }));
+}
+function broadcast() {
+  for (const client of wss.clients) if (client.readyState === 1) push(client);
+}
+wss.on("connection", (ws, req) => {
+  const held = new URL(req.url, "http://localhost").searchParams.get("queue_rev");
+  ws.held = held === null ? null : Number(held);
+  push(ws);
 });
 
 server.listen(PORT, "127.0.0.1", () => {

@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use auris_core::AurisError;
+use auris_core::{AurisError, public_link};
 use auris_sources::live::IcyParser;
 use axum::{
     Json,
@@ -25,6 +25,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::downloads::create_below;
 use crate::{ApiError, ApiResult, AppState};
 
 /// Subfolder (in the local source) where recordings land.
@@ -108,14 +109,13 @@ impl RecorderHub {
         }
     }
 
-    /// Starts recording the `url` stream into `output_dir` (dedicated thread,
-    /// immediate return — the initial HTTP request happens in the thread).
-    pub fn start(&self, url: &str, output_dir: &Path) -> Result<RecordStatus, AurisError> {
+    /// Starts recording the `url` stream below `folder`, a music source (dedicated
+    /// thread, immediate return — the initial HTTP request happens in the thread).
+    pub fn start(&self, url: &str, folder: &Path) -> Result<RecordStatus, AurisError> {
         if !auris_sources::is_http_uri(url) {
-            return Err(AurisError::InvalidUri(url.to_string()));
+            return Err(AurisError::InvalidUri(public_link(url)));
         }
-        fs::create_dir_all(output_dir)
-            .map_err(|e| AurisError::other(format!("création {}: {e}", output_dir.display())))?;
+        let output_dir = &create_below(folder, RECORD_SUBDIR).map_err(AurisError::Storage)?;
         let mut inner = self.inner.lock().unwrap();
         if inner.is_some() {
             return Err(AurisError::Other(
@@ -207,7 +207,7 @@ impl SegmentFile {
 fn record_stream(url: &str, out_dir: &Path, stop: &AtomicBool, shared: &Arc<Mutex<Shared>>) {
     if let Err(e) = try_record_stream(url, out_dir, stop, shared) {
         shared.lock().unwrap().error = Some(e.to_string());
-        tracing::warn!("enregistrement radio {url}: {e}");
+        tracing::warn!("enregistrement radio {}: {e}", public_link(url));
     }
 }
 
@@ -232,10 +232,12 @@ fn try_record_stream(
         .get(url)
         .header("Icy-MetaData", "1")
         .send()
-        .map_err(|e| AurisError::Network(format!("GET {url}: {e}")))?;
+        .map_err(|e| AurisError::Network(auris_sources::get_error(url, e)))?;
     let status = resp.status();
     if !status.is_success() {
-        return Err(AurisError::Network(format!("GET {url}: HTTP {status}")));
+        return Err(AurisError::Network(auris_sources::status_error(
+            url, status,
+        )));
     }
     let headers = resp.headers().clone();
     let ext = ext_from_content_type(headers.get("content-type").and_then(|v| v.to_str().ok()));
@@ -250,10 +252,7 @@ fn try_record_stream(
         .map(sanitize_filename)
     {
         Some(name) if !name.is_empty() => {
-            let d = out_dir.join(name);
-            fs::create_dir_all(&d)
-                .map_err(|e| AurisError::other(format!("création {}: {e}", d.display())))?;
-            d
+            create_below(out_dir, &name).map_err(AurisError::Storage)?
         }
         _ => out_dir.to_path_buf(),
     };
@@ -318,7 +317,10 @@ fn try_record_stream(
                 if stop.load(Ordering::SeqCst) {
                     break;
                 }
-                return Err(AurisError::Network(format!("lecture flux {url}: {e}")));
+                return Err(AurisError::Network(format!(
+                    "lecture flux {}: {e}",
+                    public_link(url)
+                )));
             }
         }
     }
@@ -463,7 +465,7 @@ pub async fn post_start(
                 .into(),
         )
     })?;
-    let st = s.recorder.start(&b.url, &root.join(RECORD_SUBDIR))?;
+    let st = s.recorder.start(&b.url, &root)?;
     Ok(Json(st))
 }
 
@@ -789,6 +791,7 @@ mod tests {
         // double start: we simulate an ongoing session via a bogus stream
         // (valid start but connection impossible -> thread dies quickly)
         let hub2 = RecorderHub::new();
+        fs::create_dir_all(&dir).unwrap();
         let r = hub2.start("http://127.0.0.1:1/x", &dir);
         assert!(r.is_ok()); // the thread fails in the background, the session exists
         assert!(hub2.start("http://127.0.0.1:1/y", &dir).is_err()); // already in progress
@@ -869,6 +872,7 @@ mod tests {
         let (url, server) = spawn_fake_icy();
         let dir = std::env::temp_dir().join(format!("auris-rec-e2e-{}", uuid::Uuid::new_v4()));
         let hub = RecorderHub::new();
+        fs::create_dir_all(&dir).unwrap();
         let st = hub.start(&url, &dir).unwrap();
         assert!(st.recording);
         // waits for the end of the stream (the thread ends by itself)
@@ -913,7 +917,7 @@ mod tests {
             st.files
         );
         // icy-name subfolder + non-empty audio content
-        let sub = dir.join("TestRadio");
+        let sub = dir.join(RECORD_SUBDIR).join("TestRadio");
         assert!(sub.is_dir());
         for f in &st.files {
             let p = sub.join(f);

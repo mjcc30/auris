@@ -1,18 +1,28 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import { api, fmtTime, type PlayerState, type Track } from "../api";
 import { EmptyState } from "../components/EmptyState";
 import { FlowButton } from "../components/FlowButton";
 import { SpotifyMatchMenu } from "../components/SpotifyMatchMenu";
 import { Icon } from "../Icon";
 import { t } from "../i18n";
+import { playingProps } from "../nowPlaying";
 import { playFromIndex } from "../queue";
 import { isSpotifyTrackUri } from "../spotifyLink";
 import { titleCellClass } from "../text";
 import type { View } from "./types";
 
-export function Queue({ state, act, say, playAll, autoMix, onToggleAutoMix, flowActive = false, onStopFlow, onNavigate }: { state: PlayerState | null; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void; playAll: (t: Track[]) => void; autoMix: boolean; onToggleAutoMix: () => void; /** Flow actif (#120) : bouton à bascule, comme l'accueil (#788). */ flowActive?: boolean; onStopFlow: () => void; /** Navigation inter-vues (état vide #438). */ onNavigate?: (v: View) => void }) {
+type QueueProps = { state: PlayerState | null; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void; playAll: (t: Track[]) => void; autoMix: boolean; onToggleAutoMix: () => void; /** Flow actif (#120) : bouton à bascule, comme l'accueil (#788). */ flowActive?: boolean; onStopFlow: () => void; /** Navigation inter-vues (état vide #438). */ onNavigate?: (v: View) => void };
+
+/** The clock moves twice a second: thousands of rows are drawn again only when they change (#1023).
+ * The callbacks are left out: they do the same thing at every render. */
+const sameRows = (a: QueueProps, b: QueueProps) =>
+  a.state?.queue === b.state?.queue && a.state?.queue_index === b.state?.queue_index && a.state?.status === b.state?.status
+  && a.state?.is_live === b.state?.is_live && a.autoMix === b.autoMix && a.flowActive === b.flowActive;
+
+export const Queue = memo(function Queue({ state, act, say, playAll, autoMix, onToggleAutoMix, flowActive = false, onStopFlow, onNavigate }: QueueProps) {
   const queue = state?.queue ?? [];
-  const idx = state?.queue_index ?? null;
+  // Nothing is highlighted while stopped (#903).
+  const idx = state && state.status !== "stopped" ? state.queue_index : null;
   const [saving, setSaving] = useState(false);
   const [dragIdx, setDragIdx] = useState<number | null>(null);
   // #832 : menu « Choisir une autre vidéo » d'un titre Spotify de la file.
@@ -44,7 +54,7 @@ export function Queue({ state, act, say, playAll, autoMix, onToggleAutoMix, flow
           <thead><tr><th className="grip-col"></th><th>#</th><th>Titre</th><th className="hide-sm">Artiste</th><th className="hide-sm col-album">Album</th><th>Durée</th><th></th></tr></thead>
           <tbody>
             {queue.map((row, i) => (
-              <tr key={`${row.id}-${i}`} className={`${idx === i ? "playing" : ""}${dragIdx === i ? " dragging" : ""}`} onClick={() => playAll(playFromIndex(queue, i))}
+              <tr key={`${row.id}-${i}`} {...playingProps(idx === i, dragIdx === i ? "dragging" : "")} onClick={() => playAll(playFromIndex(queue, i))}
                 onDragOver={(e) => { if (dragIdx !== null && dragIdx !== i) e.preventDefault(); }}
                 onDrop={(e) => { e.preventDefault(); const from = dragIdx ?? Number(e.dataTransfer.getData("text/plain")); if (Number.isInteger(from) && from !== i && from >= 0 && from < queue.length) act(() => api.moveQueueItem(from, i)); setDragIdx(null); }}
                 title={idx === i && state?.is_live ? t("Flux live : la radio remplace la file d'attente (1 entrée) — « Ajouter à la file » existe dans le menu ⋮ de la radio") : undefined}>
@@ -79,6 +89,4 @@ export function Queue({ state, act, say, playAll, autoMix, onToggleAutoMix, flow
       )}
     </div>
   );
-}
-
-
+}, sameRows);

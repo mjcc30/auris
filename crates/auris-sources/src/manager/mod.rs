@@ -3,8 +3,9 @@
 mod files;
 mod health;
 mod open;
-mod prepare;
+pub(crate) mod prepare;
 mod replace;
+mod unavailable;
 mod upnp_servers;
 
 use std::collections::HashMap;
@@ -112,7 +113,7 @@ impl SourcesManager {
             data_dir,
         };
         for s in last_wins(sources) {
-            mgr.add(s)?;
+            mgr.declare(s);
         }
         Ok(mgr)
     }
@@ -286,14 +287,17 @@ impl SourcesManager {
     }
 
     pub fn remove(&self, id: &str) -> Result<()> {
+        {
+            let mut s = self.sources.write_or_recover();
+            let before = s.len();
+            s.retain(|x| x.id != id);
+            if s.len() == before {
+                return Err(AurisError::SourceNotFound(id.to_string()));
+            }
+        }
+        // after the list: `require_backend` keeps no backend of a source gone from it
         self.backends.write_or_recover().remove(id);
         self.forget_listings(id);
-        let mut s = self.sources.write_or_recover();
-        let before = s.len();
-        s.retain(|x| x.id != id);
-        if s.len() == before {
-            return Err(AurisError::SourceNotFound(id.to_string()));
-        }
         Ok(())
     }
 
@@ -348,10 +352,6 @@ impl SourcesManager {
         Ok(())
     }
 
-    pub fn backend(&self, id: &str) -> Option<Arc<dyn SourceBackend>> {
-        self.backends.read_or_recover().get(id).cloned()
-    }
-
     /// Searches all enabled sources that support it (Qobuz #25;
     /// other backends return an empty list via the trait default).
     /// A failing source is skipped (no global error).
@@ -383,9 +383,7 @@ impl SourcesManager {
         }
         match resolve_uri(uri)? {
             UriRef::Src { source_id, path } => {
-                let b = self
-                    .backend(&source_id)
-                    .ok_or_else(|| AurisError::SourceNotFound(source_id.clone()))?;
+                let b = self.require_backend(&source_id)?;
                 // Remote catalogs (Deezer, Jamendo, Archive, Qobuz, Tidal, YouTube)
                 // are cached briefly: local/USB/SMB/HTTP stay uncached so file
                 // changes are visible immediately (#248).
@@ -442,8 +440,8 @@ impl SourcesManager {
         if uri.starts_with("upnp://") {
             return self.stat_upnp(uri);
         }
-        let (source_id, path) =
-            crate::parse_src_uri(uri).ok_or_else(|| AurisError::InvalidUri(uri.into()))?;
+        let (source_id, path) = crate::parse_src_uri(uri)
+            .ok_or_else(|| AurisError::InvalidUri(auris_core::public_link(uri)))?;
         let src = self
             .get(&source_id)
             .ok_or_else(|| AurisError::SourceNotFound(source_id.clone()))?;
@@ -472,10 +470,10 @@ impl SourcesManager {
             None => (String::new(), rel.to_string()),
         };
         let entries = self.browse(&crate::make_uri(&source_id, &dir)).await?;
-        entries
-            .into_iter()
-            .find(|e| e.name == name)
-            .ok_or_else(|| AurisError::InvalidUri(format!("entree introuvable: {uri}")))
+        entries.into_iter().find(|e| e.name == name).ok_or_else(|| {
+            let uri = auris_core::public_link(uri);
+            AurisError::InvalidUri(format!("entree introuvable: {uri}"))
+        })
     }
 }
 

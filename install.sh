@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
-# Auris — installation Linux (Raspberry Pi OS / Debian / Ubuntu, aarch64 ou x86_64).
+# Auris — installation Linux (Raspberry Pi OS / Debian / Ubuntu, x86_64, aarch64 ou armv7).
+# Installs the latest stable release; --nightly asks for the nightly build.
 #
-# Usage:
+# Usage (without --user or --system, the account that runs the script decides):
+#   curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | sudo bash
+#       -> system install, same as `sudo bash install.sh --system`:
+#          /usr/local/bin/auris + systemd service + sudoers helper
+#          (see docs/en/PACKAGING.md, #422)
 #   curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | bash
-#       -> install UTILISATEUR par défaut, sans root (#422) :
-#          ~/.local/bin/auris + service systemd --user (~/.config/systemd/user/auris.service)
-#   sudo bash install.sh --system
-#       -> install système : /usr/local/bin/auris + service systemd + helper sudoers
-#          (voir docs/PACKAGING.md, verrouillé #422)
+#       -> user install, same as `bash install.sh --user`, no root needed (#422):
+#          ~/.local/bin/auris + systemd --user service (~/.config/systemd/user/auris.service)
 set -euo pipefail
 
 REPO="mjcc30/auris"
@@ -17,14 +19,26 @@ PORT="${AURIS_PORT:-3000}"
 log() { printf '\033[1;32m[auris]\033[0m %s\n' "$*"; }
 die() { printf '\033[1;31m[auris] ERREUR:\033[0m %s\n' "$*" >&2; exit 1; }
 
-MODE="user"
+MODE=""
+CHANNEL="stable"
 for a in "$@"; do
   case "$a" in
-    --user)   MODE="user" ;;
-    --system) MODE="system" ;;
-    *) printf 'usage: install.sh [--user|--system]\n' >&2; exit 64 ;;
+    --user)    MODE="user" ;;
+    --system)  MODE="system" ;;
+    --nightly) CHANNEL="nightly" ;;
+    *) printf 'usage: install.sh [--user|--system] [--nightly]\n' >&2; exit 64 ;;
   esac
 done
+
+if [ -z "$MODE" ]; then
+  if [ "$(id -u)" -eq 0 ]; then
+    MODE="system"
+    log "Installation système (--system), car lancée en root. Pour un seul utilisateur : relancez sans sudo (--user)."
+  else
+    MODE="user"
+    log "Installation pour votre compte seulement (--user), car lancée sans root. Pour toute la machine : relancez avec sudo (--system)."
+  fi
+fi
 
 if [ "$MODE" = "system" ]; then
   [ "$(id -u)" -eq 0 ] || die "L'install --system doit être exécutée en root (sudo)."
@@ -44,18 +58,33 @@ fi
 
 # --- Detection de l'architecture ----------------------------------------------
 arch="$(uname -m)"
+# Raspberry Pi OS 32-bit runs a 64-bit kernel: the build must match userland.
+if [ "$arch" = "aarch64" ] && [ "$(getconf LONG_BIT)" = "32" ]; then
+  arch="armv7l"
+fi
 
 case "$arch" in
   aarch64|arm64) asset_arch="aarch64-unknown-linux-gnu" ;;
   x86_64|amd64)  asset_arch="x86_64-unknown-linux-gnu" ;;
-  *) die "Architecture non supportée: $arch (attendu : aarch64 ou x86_64)." ;;
+  armv7l|armv8l) asset_arch="armv7-unknown-linux-gnueabihf" ;;
+  *) die "Architecture non supportée: $arch (attendu : x86_64, aarch64 ou armv7l)." ;;
 esac
 
-# --- Release « nightly » (seul canal publie avant la v1.0.0, #285) ------------
-# La prerelease roulante `nightly` est rebuild chaque nuit depuis main ; les
-# releases stables v* (et les paquets .deb/.rpm/.flatpak/images) reviendront
-# avec la v1.0.0.
+# --- Release --------------------------------------------------------------------
+# The latest stable release; the rolling `nightly` prerelease with --nightly or
+# while no stable release exists. GitHub says which by redirecting
+# releases/latest to a tag, or to the release list when there is none. Any other
+# answer stops the script: a network failure is not "no stable release".
 version="nightly"
+if [ "$CHANNEL" = "stable" ]; then
+  latest="$(curl -sS -H "User-Agent: auris-install" -o /dev/null -w '%{http_code} %{redirect_url}' "https://github.com/$REPO/releases/latest")" \
+    || die "GitHub injoignable : dernière version stable inconnue. Réessayez (ou --nightly)."
+  case "$latest" in
+    "302 https://github.com/$REPO/releases/tag/"*) version="${latest##*/}" ;;
+    "302 https://github.com/$REPO/releases") log "Aucune version stable publiée : installation de la nightly." ;;
+    *) die "Réponse inattendue de GitHub pour la dernière version stable ($latest). Réessayez (ou --nightly)." ;;
+  esac
+fi
 asset="$BIN_NAME-$asset_arch.tar.gz"
 base="https://github.com/$REPO/releases/download/$version"
 log "Téléchargement de $asset (release $version)…"
@@ -69,6 +98,39 @@ tmpbin="$(mktemp -d)"
 tar -xzf "$tmp" -C "$tmpbin" || die "Archive $asset illisible."
 chmod 755 "$tmpbin/$BIN_NAME"
 
+# --- System packages ------------------------------------------------------------
+# The binary links ALSA (libasound); ffmpeg decodes what symphonia does not. The
+# yt-dlp that Auris fetches at the first YouTube use needs python3, except on
+# aarch64.
+missing=()
+command -v ffmpeg >/dev/null 2>&1 || missing+=(ffmpeg)
+if [ "$asset_arch" != "aarch64-unknown-linux-gnu" ] && ! command -v python3 >/dev/null 2>&1; then
+  missing+=(python3)
+fi
+alsa_missing=0
+case "$(ldd "$tmpbin/$BIN_NAME" 2>/dev/null)" in
+  *"libasound.so.2 => not found"*) alsa_missing=1 ;;
+esac
+if [ "$MODE" = "system" ]; then
+  if [ "${#missing[@]}" -gt 0 ] || [ "$alsa_missing" -eq 1 ]; then
+    log "Installation des paquets nécessaires…"
+    # `curl ... | sudo bash`: apt-get must not read the script from stdin.
+    # One broken repository fails the update: `apt-get install` is the judge.
+    apt-get update -qq </dev/null || log "ATTENTION : apt-get update a échoué (dépôt cassé ou injoignable ?). On continue avec les listes disponibles."
+    if [ "$alsa_missing" -eq 1 ]; then
+      # renamed in Debian 13 and Ubuntu 24.04
+      if apt-cache show libasound2t64 >/dev/null 2>&1; then alsa=libasound2t64; else alsa=libasound2; fi
+      apt-get install -y -qq "$alsa" </dev/null || die "Bibliothèque ALSA ($alsa) impossible à installer : réparez apt (sudo apt-get update), puis relancez."
+    fi
+    for package in "${missing[@]}"; do
+      apt-get install -y -qq "$package" </dev/null || log "ATTENTION : $package non installé (sudo apt install $package). ffmpeg décode les formats hors symphonia, python3 fait tourner yt-dlp (YouTube)."
+    done
+  fi
+else
+  [ "$alsa_missing" -eq 0 ] || die "Bibliothèque ALSA absente : installez-la (sudo apt install libasound2t64, ou libasound2 avant Debian 13 / Ubuntu 24.04) puis relancez."
+  [ "${#missing[@]}" -eq 0 ] || log "ATTENTION : absent(s) : ${missing[*]} (sudo apt install ${missing[*]}). ffmpeg décode les formats hors symphonia, python3 fait tourner yt-dlp (YouTube)."
+fi
+
 # --- Installation du binaire ---------------------------------------------------
 mkdir -p "$INSTALL_DIR"
 log "Installation dans $INSTALL_DIR/$BIN_NAME…"
@@ -76,29 +138,14 @@ install -m 755 "$tmpbin/$BIN_NAME" "$INSTALL_DIR/$BIN_NAME"
 rm -rf "$tmp" "$tmpbin"
 "$INSTALL_DIR/$BIN_NAME" version
 
-# --- ffmpeg (repli de décodage pour Opus/WMA/APE/TTA...) -----------------------
-if ! command -v ffmpeg >/dev/null 2>&1; then
-  if [ "$MODE" = "system" ]; then
-    log "Installation de ffmpeg (repli pour les formats hors symphonia)…"
-    apt-get update -qq && apt-get install -y -qq ffmpeg
-  else
-    log "ATTENTION : ffmpeg absent — installez-le (ex. apt install ffmpeg) pour les formats hors symphonia."
-  fi
-fi
-
-# --- yt-dlp (source YouTube : recherche + lecture audio, #87) ------------------
-if ! command -v yt-dlp >/dev/null 2>&1; then
-  log "Installation de yt-dlp dans $INSTALL_DIR…"
-  curl -fsSL -o "$INSTALL_DIR/yt-dlp" https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux_$([ "$asset_arch" = "aarch64-unknown-linux-gnu" ] && echo aarch64 || echo x86_64)
-  chmod 755 "$INSTALL_DIR/yt-dlp"
-fi
-
 # --- Répertoires + utilisateur (système uniquement) ------------------------------
 if [ "$MODE" = "system" ]; then
   if ! id "$USER_NAME" >/dev/null 2>&1; then
     log "Création de l'utilisateur système $USER_NAME…"
     useradd --system --home "$DATA_DIR" --shell /usr/sbin/nologin "$USER_NAME"
   fi
+  # The sound devices belong to root:audio.
+  if getent group audio >/dev/null; then usermod -aG audio "$USER_NAME"; fi
 fi
 mkdir -p "$DATA_DIR"
 [ "$MODE" = "system" ] && chown -R "$USER_NAME:$USER_NAME" "$DATA_DIR"
@@ -111,6 +158,18 @@ if [ -f "$DATA_DIR/config.toml" ]; then
   log "Config existante conservée (sauvegarde config.toml.bak-*)."
 else
   log "Écriture de $DATA_DIR/config.toml…"
+  # Auris does not start with a local source whose folder is missing.
+  nas_source=""
+  if [ -d /mnt/nas/musique ]; then
+    nas_source='
+[[sources]]
+id = "nas"
+name = "NAS"
+enabled = true
+kind = "local"
+path = "/mnt/nas/musique"
+'
+  fi
   cat > "$DATA_DIR/config.toml" <<EOF
 # Configuration Auris — voir https://auris.audio/docs/SPECIFICATIONS
 host = "0.0.0.0"
@@ -119,14 +178,7 @@ volume = 80
 auto_update = true
 repo_owner = "mjcc30"
 repo_name = "auris"
-
-[[sources]]
-id = "nas"
-name = "NAS"
-enabled = true
-kind = "local"
-path = "/mnt/nas/musique"
-
+${nas_source}
 # Sources gratuites intégrées (v0.8) — zéro compte requis.
 [[sources]]
 id = "archive"
@@ -144,9 +196,13 @@ EOF
   chmod 640 "$DATA_DIR/config.toml"
 fi
 
-# Avertissement si le point de montage NAS n'existe pas (la source « nas » restera vide).
+# A kept config may still name the missing folder.
 if [ ! -d /mnt/nas/musique ]; then
-  log "ATTENTION: /mnt/nas/musique n'existe pas — montez votre NAS (fstab/cifs) ou éditez $DATA_DIR/config.toml."
+  if grep -qF '"/mnt/nas/musique"' "$DATA_DIR/config.toml"; then
+    log "ATTENTION: /mnt/nas/musique n'existe pas et $DATA_DIR/config.toml le déclare : Auris ne démarrera pas sans lui (montez-le, ou retirez la source « nas »)."
+  else
+    log "Pas de /mnt/nas/musique : ajoutez votre dossier de musique depuis l'interface web (Sources)."
+  fi
 fi
 
 # --- Service --------------------------------------------------------------------
@@ -207,7 +263,7 @@ sleep 2
 if $SYSTEMCTL --no-pager --quiet is-active auris.service 2>/dev/null; then
   log "Service auris actif."
 else
-  log "ATTENTION: le service ne répond pas encore. En install --user sur machine headless, activez le linger une fois en root : sudo loginctl enable-linger $USER"
+  log "ATTENTION: le service ne répond pas encore. En install --user sur machine headless, activez le linger une fois en root : sudo loginctl enable-linger $(id -un)"
   log "Sinon lancez manuellement : $INSTALL_DIR/$BIN_NAME serve --data-dir $DATA_DIR"
 fi
 

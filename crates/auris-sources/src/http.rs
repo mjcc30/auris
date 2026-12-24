@@ -9,11 +9,11 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use auris_core::{AurisError, BrowseEntry, MutexExt, Result, Source};
+use auris_core::{AurisError, BrowseEntry, MutexExt, Result, Source, public_link};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::{Semaphore, SemaphorePermit};
 
-use crate::{SeekRead, SourceBackend};
+use crate::{SeekRead, SourceBackend, get_error, status_error};
 
 mod playlist;
 #[cfg(test)]
@@ -22,6 +22,9 @@ use playlist::fetch_text;
 pub use playlist::{is_playlist_url, parse_m3u};
 
 const CHUNK: u64 = 1024 * 1024; // read-ahead 1 MB
+/// What `HttpFile::check_end` reads: the tags at the end of a file (ID3v1 and
+/// APEv2), which the decoder asks for first.
+const TAIL: u64 = 160;
 /// Browser-like User-Agent: some CDNs (googlevideo/YouTube #316, cf. the ffmpeg
 /// fallback in auris-player) reject the default reqwest UA.
 pub(crate) const BROWSER_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
@@ -245,10 +248,10 @@ async fn probe(client: &reqwest::Client, url: &str) -> Result<(u64, String)> {
         .header(reqwest::header::RANGE, "bytes=0-0")
         .send()
         .await
-        .map_err(|e| AurisError::Network(format!("GET {url}: {e}")))?;
+        .map_err(|e| AurisError::Network(get_error(url, e)))?;
     let status = resp.status();
     if !range_status_ok(status, 0) {
-        return Err(AurisError::Network(format!("GET {url}: HTTP {status}")));
+        return Err(AurisError::Network(status_error(url, status)));
     }
     let headers = resp.headers();
     let range_total = headers
@@ -289,6 +292,7 @@ async fn read_range(
     let mut url = target.resolved.as_str();
     let mut attempt = 1;
     loop {
+        let link = public_link(url);
         let res = async {
             let resp = client
                 .get(url)
@@ -299,19 +303,19 @@ async fn read_range(
                 .timeout(READ_ATTEMPT_TIMEOUT)
                 .send()
                 .await
-                .map_err(|e| (true, format!("GET {url}: {e}")))?;
+                .map_err(|e| (true, get_error(url, e)))?;
             let status = resp.status();
             if !range_status_ok(status, offset) {
                 return Err((
                     false,
-                    format!("GET {url}: HTTP {status} pour offset {offset} (Range ignore)"),
+                    format!("GET {link}: HTTP {status} pour offset {offset} (Range ignore)"),
                 ));
             }
             let served = resp.url().to_string();
             let bytes = resp
                 .bytes()
                 .await
-                .map_err(|e| (true, format!("body {url}: {e}")))?;
+                .map_err(|e| (true, format!("body {link}: {}", e.without_url())))?;
             Ok((bytes.to_vec(), served))
         }
         .await;
@@ -355,6 +359,19 @@ impl HttpFile {
     /// the URL directly instead of the pipe, e.g. HLS radio #245).
     pub fn url(&self) -> &str {
         &self.url
+    }
+
+    /// Reads the end of the file: a server may serve its start and refuse the
+    /// rest (#1035). Kept as the read-ahead, so the decoder, which starts
+    /// there, sends no other request. Nothing to check when the size is unknown.
+    pub(crate) fn check_end(&mut self) -> Result<()> {
+        if self.size == 0 {
+            return Ok(());
+        }
+        let start = self.size.saturating_sub(TAIL);
+        self.buf = self.worker.read_at(self.handle, start, self.size - start)?;
+        self.buf_start = start;
+        Ok(())
     }
 
     fn fill(&mut self) -> std::io::Result<()> {
