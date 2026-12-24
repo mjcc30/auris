@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use auris_core::{Album, Artist, DecadeFacet, GenreFacet, LibraryStats, MutexExt, Track, fold};
 
-use crate::index::album_key_of;
+use crate::index::{album_dates_of, album_key_of, album_key_of_track};
 use crate::{
     Library, TREE_ALBUM_BY_KEY, TREE_ALBUMS, TREE_ARTIST_BY_KEY, TREE_ARTISTS, TREE_BY_URI,
     TREE_TRACKS, dec,
@@ -137,11 +137,15 @@ impl Library {
     pub fn album(&self, album_id: &str) -> Option<(Album, Vec<Track>)> {
         let albums = self.tree(TREE_ALBUMS);
         let album: Album = dec(&albums.get(album_id.as_bytes()).ok()??).ok()?;
-        let tracks = self
-            .tracks()
-            .into_iter()
-            .filter(|t| t.album_key == album_key_of(&album))
+        let key = album_key_of(&album);
+        let mut tracks: Vec<Track> = self
+            .shared_tracks()
+            .iter()
+            .filter(|t| album_key_of_track(t) == key)
+            .cloned()
             .collect();
+        // `tracks()` puts the stored key first: tracks can have different ones
+        tracks.sort_by_key(|t| (t.disc_number.unwrap_or(0), t.track_number.unwrap_or(0)));
         Some((album, tracks))
     }
 
@@ -165,7 +169,7 @@ impl Library {
                 }
                 ids
             });
-            ids.get(&t.album_key).cloned()
+            ids.get(&album_key_of_track(t)).cloned()
         })
     }
 
@@ -181,16 +185,7 @@ impl Library {
     /// Date each album entered the library, by album key: the oldest
     /// `added_at` of its tracks. One pass over the index, for a whole list.
     pub fn album_dates(&self) -> HashMap<String, i64> {
-        let mut dates: HashMap<String, i64> = HashMap::new();
-        for t in self.shared_tracks().iter() {
-            match dates.get_mut(&t.album_key) {
-                Some(date) => *date = t.added_at.min(*date),
-                None => {
-                    dates.insert(t.album_key.clone(), t.added_at);
-                }
-            }
-        }
-        dates
+        album_dates_of(self.shared_tracks().iter())
     }
 
     pub fn artists(&self) -> Vec<Artist> {
