@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use auris_core::{Album, Artist, Playlist, SearchGroup, SearchResults, Track, fold};
 
 use crate::Library;
-use crate::index::album_key_of;
+use crate::index::{album_dates_of, album_key_of};
 
 impl Library {
     pub fn search(&self, q: &str) -> Vec<Track> {
@@ -59,11 +59,7 @@ impl Library {
         let tracks: Vec<Track> = scored.into_iter().map(|(_, t)| t).collect();
 
         // Keys of the albums/artists present in the filtered source (all tracks).
-        let src_album_keys: std::collections::HashSet<&str> = all
-            .iter()
-            .filter(|t| src.map(|s| t.source_id == s).unwrap_or(true))
-            .map(|t| t.album_key.as_str())
-            .collect();
+        let src_album_keys = src.map(|s| album_dates_of(all.iter().filter(|t| t.source_id == s)));
         let src_artist_keys: std::collections::HashSet<&str> = all
             .iter()
             .filter(|t| src.map(|s| t.source_id == s).unwrap_or(true))
@@ -72,7 +68,10 @@ impl Library {
         let mut albums: Vec<(f64, Album)> = self
             .albums()
             .into_iter()
-            .filter(|a| src.is_none() || src_album_keys.contains(album_key_of(a).as_str()))
+            .filter(|a| {
+                let keys = src_album_keys.as_ref();
+                keys.is_none_or(|keys| keys.contains_key(&album_key_of(a)))
+            })
             .map(|a| {
                 let s = auris_core::search_semantic::score_fields(
                     &terms,

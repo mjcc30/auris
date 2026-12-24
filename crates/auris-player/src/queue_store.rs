@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use auris_core::{MutexExt, PlayStatus, PlayerState, RepeatMode, Track, json_store};
+use auris_core::{MutexExt, PlayStatus, PlayerState, Queue, RepeatMode, WsEvent, json_store};
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast::error::RecvError;
 
@@ -19,7 +19,7 @@ use crate::shuffle::ShuffleOrder;
 /// Content of `queue.json`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SavedQueue {
-    pub tracks: Vec<Track>,
+    pub tracks: Queue,
     pub index: Option<usize>,
     pub position_secs: f64,
     pub shuffle: bool,
@@ -33,7 +33,7 @@ pub struct SavedQueue {
 impl Default for SavedQueue {
     fn default() -> Self {
         SavedQueue {
-            tracks: Vec::new(),
+            tracks: Queue::default(),
             index: None,
             position_secs: 0.0,
             shuffle: false,
@@ -87,7 +87,9 @@ impl SavedQueue {
 /// What a state event is compared on to decide a write.
 #[derive(Debug, Clone, PartialEq)]
 struct Mark {
-    uris: Vec<String>,
+    /// Number of the queue: comparing thousands of URIs twice a second is not
+    /// needed (#1023).
+    queue: u64,
     index: Option<usize>,
     shuffle: bool,
     repeat: RepeatMode,
@@ -99,7 +101,7 @@ struct Mark {
 impl Mark {
     fn of(st: &PlayerState, shuffle_order: Option<(Vec<usize>, usize)>) -> Self {
         Mark {
-            uris: st.queue.iter().map(|t| t.uri.clone()).collect(),
+            queue: st.queue.rev(),
             index: st.queue_index,
             shuffle: st.shuffle,
             repeat: st.repeat,
@@ -118,14 +120,14 @@ const SEEK_JUMP_SECS: f64 = 2.0;
 /// The position moving with the clock while playing is not.
 fn needs_write(prev: &Mark, cur: &Mark, elapsed_secs: f64) -> bool {
     if (
-        &prev.uris,
+        prev.queue,
         prev.index,
         prev.shuffle,
         prev.repeat,
         prev.status,
         &prev.shuffle_order,
     ) != (
-        &cur.uris,
+        cur.queue,
         cur.index,
         cur.shuffle,
         cur.repeat,
@@ -175,7 +177,7 @@ impl QueueSaver {
                 let mut prev: Option<(Mark, Instant)> = None;
                 loop {
                     match rx.blocking_recv() {
-                        Ok(ev) if ev.kind != "state" && ev.kind != "queue" => continue,
+                        Ok(WsEvent::Message { .. }) => continue,
                         Ok(_) | Err(RecvError::Lagged(_)) => {}
                         Err(RecvError::Closed) => return,
                     }
@@ -215,6 +217,7 @@ pub fn restore(engine: &PlayerEngine, path: PathBuf) -> Option<QueueSaver> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use auris_core::Track;
 
     fn temp_dir(tag: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("auris-queue-{tag}-{}", std::process::id()));
@@ -223,7 +226,7 @@ mod tests {
         d
     }
 
-    fn ten_tracks() -> Vec<Track> {
+    fn ten_tracks() -> Queue {
         (0..10)
             .map(|i| Track {
                 title: format!("t{i}"),
@@ -322,7 +325,11 @@ mod tests {
             position_secs: pos,
             ..paused_state()
         };
-        Mark::of(&st, None)
+        // the same queue in every mark: each fixture builds a new one
+        Mark {
+            queue: 1,
+            ..Mark::of(&st, None)
+        }
     }
 
     #[test]
@@ -358,7 +365,7 @@ mod tests {
             f(&mut m);
             m
         };
-        assert!(needs_write(&prev, &with(&|m| m.uris.truncate(3)), 0.5));
+        assert!(needs_write(&prev, &with(&|m| m.queue += 1), 0.5));
         assert!(needs_write(&prev, &with(&|m| m.index = Some(5)), 0.5));
         assert!(needs_write(&prev, &with(&|m| m.shuffle = false), 0.5));
         assert!(needs_write(

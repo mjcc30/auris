@@ -41,7 +41,8 @@ pub(super) fn preload_test_engine(next_uri: &str) -> Engine {
         st.queue = vec![
             Track::new("src://local/current.wav".into(), "current".into()),
             Track::new(next_uri.into(), "next".into()),
-        ];
+        ]
+        .into();
         st.queue_index = Some(0);
     }
     // Mixer past the preload threshold: duration 10 s, gapless (xf=0),
@@ -555,7 +556,7 @@ fn play_queue_index_shows_requested_track_before_ready_770() {
     current.title = "Joni Mitchell - Blue".into();
     {
         let mut st = lock::write(&engine.state);
-        st.queue = vec![current.clone(), radio.clone()];
+        st.queue = vec![current.clone(), radio.clone()].into();
         st.queue_index = Some(0);
         st.current = Some(current);
         st.status = PlayStatus::Playing;

@@ -6,7 +6,7 @@ use std::net::TcpListener;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use auris_core::Track;
+use auris_core::{Track, WsEvent};
 use auris_player::PlayerEngine;
 use auris_sources::SourcesManager;
 
@@ -19,7 +19,7 @@ fn message_for(uri: &str) -> String {
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
         match events.try_recv() {
-            Ok(e) if e.kind == "error" => return e.payload["message"].to_string(),
+            Ok(WsEvent::Message { kind, message }) if kind == "error" => return message,
             Ok(_) => {}
             Err(_) => std::thread::sleep(Duration::from_millis(20)),
         }

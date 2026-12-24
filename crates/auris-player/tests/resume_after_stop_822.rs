@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use auris_core::{BrowserFrame, OutputMode, PlayStatus, Source, Track};
+use auris_core::{BrowserFrame, OutputMode, PlayStatus, Source, Track, WsEvent};
 use auris_player::PlayerEngine;
 use auris_sources::SourcesManager;
 
@@ -88,10 +88,9 @@ fn play_or_pause_with_nothing_loaded_stays_stopped_822() {
         command(&engine);
         // only the engine thread publishes this state, after the command
         engine.set_volume(volume);
-        let handled = format!("\"volume\":{volume}");
         wait("the engine does not answer", || {
             std::iter::from_fn(|| events.try_recv().ok())
-                .any(|e| serde_json::to_string(&e).unwrap().contains(&handled))
+                .any(|e| matches!(e, WsEvent::State(st) if st.volume == volume))
         });
         assert_eq!(engine.state().status, PlayStatus::Stopped);
     }
