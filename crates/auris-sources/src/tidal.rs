@@ -219,11 +219,11 @@ impl TidalClient {
             .header("Authorization", self.bearer())
             .query(params)
             .send()
-            .map_err(|e| AurisError::other(format!("tidal {path}: {e}")))?;
+            .map_err(|e| AurisError::other(format!("tidal {path}: {}", e.without_url())))?;
         let status = resp.status();
         let body: Value = resp
             .json()
-            .map_err(|e| AurisError::other(format!("tidal {path} (json): {e}")))?;
+            .map_err(|e| AurisError::other(format!("tidal {path} (json): {}", e.without_url())))?;
         Ok((status, body))
     }
 

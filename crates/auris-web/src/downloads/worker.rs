@@ -61,7 +61,7 @@ async fn run_job(state: &AppState, hub: &Arc<DownloadsHub>, job: &DownloadJob, f
         Err(e) => {
             hub.update(&id, |j| {
                 j.status = JobStatus::Error;
-                j.error = Some(format!("open {uri}: {e}"));
+                j.error = Some(format!("open {}: {e}", auris_core::public_link(&uri)));
             });
             return;
         }

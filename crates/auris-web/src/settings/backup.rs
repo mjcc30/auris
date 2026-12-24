@@ -184,9 +184,15 @@ fn webdav_put(
     if let (Some(u), Some(p)) = (user, password) {
         req = req.basic_auth(u, Some(p));
     }
-    let r = req.send().map_err(|e| e.to_string())?;
+    let r = req
+        .send()
+        .map_err(|e| format!("PUT {}: {}", auris_core::public_link(url), e.without_url()))?;
     if !r.status().is_success() {
-        return Err(format!("PUT {url} -> {}", r.status()));
+        return Err(format!(
+            "PUT {} -> {}",
+            auris_core::public_link(url),
+            r.status()
+        ));
     }
     Ok(())
 }
@@ -207,11 +213,17 @@ fn webdav_get(
     if let (Some(u), Some(p)) = (user, password) {
         req = req.basic_auth(u, Some(p));
     }
-    let r = req.send().map_err(|e| e.to_string())?;
+    let r = req.send().map_err(|e| auris_sources::get_error(url, e))?;
     if !r.status().is_success() {
-        return Err(format!("GET {url} -> {}", r.status()));
+        return Err(format!(
+            "GET {} -> {}",
+            auris_core::public_link(url),
+            r.status()
+        ));
     }
-    r.bytes().map(|b| b.to_vec()).map_err(|e| e.to_string())
+    r.bytes()
+        .map(|b| b.to_vec())
+        .map_err(|e| auris_sources::get_error(url, e))
 }
 
 /// `POST /api/settings/backup/webdav` — pushes the backup to a WebDAV folder.

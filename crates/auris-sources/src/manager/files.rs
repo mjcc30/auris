@@ -36,7 +36,7 @@ impl SourcesManager {
                     }
                 }
                 Err(err) => {
-                    tracing::warn!("walk_all {u}: {err}");
+                    tracing::warn!("walk_all {}: {err}", auris_core::public_link(&u));
                 }
             }
         }
@@ -59,8 +59,8 @@ impl SourcesManager {
         uri: &str,
         on_progress: Arc<dyn Fn(u64, u64) + Send + Sync>,
     ) -> Result<ziparch::ExtractReport> {
-        let (source_id, path) =
-            crate::parse_src_uri(uri).ok_or_else(|| AurisError::InvalidUri(uri.into()))?;
+        let (source_id, path) = crate::parse_src_uri(uri)
+            .ok_or_else(|| AurisError::InvalidUri(auris_core::public_link(uri)))?;
         let backend = self
             .backend(&source_id)
             .ok_or_else(|| AurisError::SourceNotFound(source_id.clone()))?;

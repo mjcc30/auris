@@ -26,7 +26,7 @@ mod listing;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use auris_core::{AurisError, BrowseEntry, Result, Source, SourceKind};
+use auris_core::{AurisError, BrowseEntry, Result, Source, SourceKind, public_link};
 
 use links::{LinkCache, open_whole};
 use listing::list_sync;
@@ -131,6 +131,21 @@ fn spawn_ytdlp(cmd: &str, args: &[&str]) -> std::io::Result<std::process::Output
         .output()
 }
 
+/// First line of what yt-dlp wrote on stderr. A stream link quoted there loses
+/// its query, which holds the listener's address (#1039).
+fn first_line(stderr: &str) -> String {
+    let line = stderr.lines().next().unwrap_or("");
+    let words = line.split(' ').map(|w| {
+        if w.contains('=') {
+            public_link(w)
+        } else {
+            w.to_string()
+        }
+    });
+    let line = words.collect::<Vec<_>>().join(" ");
+    line.chars().take(200).collect()
+}
+
 fn run_ytdlp(args: &[&str]) -> Result<String> {
     // #832: without a user-pinned binary (AURIS_YTDLP), a missing yt-dlp
     // triggers the managed auto-install; the track waits inside `ensure`.
@@ -172,12 +187,7 @@ fn run_ytdlp_inner(
             "yt-dlp {:?} a échoué ({}): {}",
             args.last().copied().unwrap_or(""),
             out.status,
-            msg.lines()
-                .next()
-                .unwrap_or("")
-                .chars()
-                .take(200)
-                .collect::<String>()
+            first_line(&msg)
         )));
     }
     Ok(String::from_utf8_lossy(&out.stdout).to_string())
@@ -339,6 +349,14 @@ mod tests {
         );
         assert_eq!(format_selector("251"), format!("251/{AUDIO_SELECTOR}"));
         assert_eq!(format_selector("bestaudio[ext=m4a]"), "bestaudio[ext=m4a]");
+    }
+
+    #[test]
+    fn a_ytdlp_error_keeps_the_stream_link_private_1039() {
+        assert_eq!(
+            first_line("ERROR: [youtube] id: https://cdn/play?ip=1&sig=S refused?\nmore"),
+            "ERROR: [youtube] id: https://cdn/play refused?"
+        );
     }
 
     #[test]
