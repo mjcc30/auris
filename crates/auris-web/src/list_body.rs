@@ -1,12 +1,12 @@
-//! Request bodies that carry a whole track list (#1016): "play all" sends
-//! every track of the list, far past axum's 2 MB default.
+//! Request bodies that carry a whole track list (#1016): playing a list, or
+//! adding it to the queue, sends all of it, far past axum's 2 MB default.
 //!
 //! Only the routes wrapped by [`route`] take such a body. The access token is
 //! checked by an outer layer, before any of it is read.
 
 use axum::{
     Json,
-    body::{Body, HttpBody},
+    body::Body,
     extract::{DefaultBodyLimit, Request},
     http::StatusCode,
     middleware::{self, Next},
@@ -33,8 +33,8 @@ pub(crate) fn route(route: MethodRouter<AppState>) -> MethodRouter<AppState> {
 /// the answer: a body over the limit is read to its end before the refusal.
 async fn limit(req: Request, next: Next) -> Response {
     let (head, body) = req.into_parts();
-    let announced = body.size_hint().exact().unwrap_or(0);
-    let mut list = Vec::with_capacity(announced.min(MAX_LIST_BODY as u64) as usize);
+    // grows with what arrives: an announced length alone takes no memory
+    let mut list = Vec::new();
     let mut size = 0;
     let mut chunks = body.into_data_stream();
     while size <= MAX_DRAINED

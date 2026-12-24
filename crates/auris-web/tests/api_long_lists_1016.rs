@@ -1,5 +1,5 @@
-//! #1016: `POST /api/player/play` takes a whole track list and accepts 32 MiB;
-//! every other route keeps axum's 2 MB.
+//! #1016: the routes that take a whole track list, to play it or to add it to
+//! the queue, accept 32 MiB; every other route keeps axum's 2 MB.
 
 use std::sync::Arc;
 
@@ -12,6 +12,8 @@ use auris_web::{AppState, router};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 const MIB: usize = 1024 * 1024;
+
+const LIST_ROUTES: [&str; 2] = ["/api/player/play", "/api/queue/append"];
 
 fn unique_tmp() -> std::path::PathBuf {
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -103,26 +105,45 @@ async fn play_takes_a_list_far_over_2_mb_1016() {
     assert_eq!(len, 1_000);
 }
 
+/// Addresses and titles, as the interface sends them.
 #[tokio::test]
-async fn play_refuses_more_than_32_mib_with_a_message_1016() {
+async fn append_takes_a_list_far_over_2_mb_1016() {
     let base = spawn_server(None).await;
+    let uris: Vec<String> = (0..500)
+        .map(|i| format!("src://local1/{i:05}.flac"))
+        .collect();
+    let titles = vec!["Symphonie en ré mineur, adagio. ".repeat(480); uris.len()];
+    let body = serde_json::json!({ "uris": uris, "titles": titles }).to_string();
+    assert!(body.len() > 7 * MIB, "body is {} bytes", body.len());
 
-    let res = post(&base, "/api/player/play", padded(32 * MIB)).await;
+    let res = post(&base, "/api/queue/append", body).await;
 
-    assert_eq!(res.status(), 413);
-    let body: serde_json::Value = res.json().await.unwrap();
-    assert_eq!(
-        body["error"],
-        "track list too long: a request is limited to 32 MiB"
-    );
+    assert_eq!(res.status(), 200);
+    let url = format!("{base}/api/queue");
+    let queue: Vec<Track> = reqwest::get(url).await.unwrap().json().await.unwrap();
+    let queued: Vec<String> = queue.into_iter().map(|t| t.uri).collect();
+    assert_eq!(queued, uris);
 }
 
-/// `queue/append` adds its tracks one by one, each publishing the whole
-/// queue: it must not take a longer list before that changes.
+#[tokio::test]
+async fn more_than_32_mib_is_refused_with_a_message_1016() {
+    let base = spawn_server(None).await;
+    for path in LIST_ROUTES {
+        let res = post(&base, path, padded(32 * MIB)).await;
+
+        assert_eq!(res.status(), 413, "{path}");
+        let body: serde_json::Value = res.json().await.unwrap();
+        assert_eq!(
+            body["error"], "track list too long: a request is limited to 32 MiB",
+            "{path}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn other_routes_keep_the_2_mb_limit_1016() {
     let base = spawn_server(None).await;
-    for path in ["/api/playlists", "/api/queue/append", "/api/queue"] {
+    for path in ["/api/playlists", "/api/queue/add", "/api/queue"] {
         let res = post(&base, path, padded(2 * MIB)).await;
         assert_eq!(res.status(), 413, "{path}");
     }
@@ -134,21 +155,23 @@ async fn other_routes_keep_the_2_mb_limit_1016() {
 async fn an_unknown_caller_is_refused_before_its_body_is_read_1016() {
     let base = spawn_server(Some("motdepasse-solide-1")).await;
     let addr = base.strip_prefix("http://").unwrap();
-    let mut socket = tokio::net::TcpStream::connect(addr).await.unwrap();
-    let head = format!(
-        "POST /api/player/play HTTP/1.1\r\nHost: {addr}\r\n\
-         Content-Type: application/json\r\nContent-Length: 30000000\r\n\r\n"
-    );
-    socket.write_all(head.as_bytes()).await.unwrap();
+    for path in LIST_ROUTES {
+        let mut socket = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let head = format!(
+            "POST {path} HTTP/1.1\r\nHost: {addr}\r\n\
+             Content-Type: application/json\r\nContent-Length: 30000000\r\n\r\n"
+        );
+        socket.write_all(head.as_bytes()).await.unwrap();
 
-    let mut answer = [0u8; 12];
-    tokio::time::timeout(
-        std::time::Duration::from_secs(10),
-        socket.read_exact(&mut answer),
-    )
-    .await
-    .expect("no answer before the body")
-    .unwrap();
+        let mut answer = [0u8; 12];
+        tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            socket.read_exact(&mut answer),
+        )
+        .await
+        .expect("no answer before the body")
+        .unwrap();
 
-    assert_eq!(&answer, b"HTTP/1.1 401");
+        assert_eq!(&answer, b"HTTP/1.1 401", "{path}");
+    }
 }
