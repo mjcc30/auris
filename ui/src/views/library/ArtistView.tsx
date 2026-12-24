@@ -82,7 +82,7 @@ export function ArtistView({ id, name, current, playAll, favs, onToggleFav, onBa
       {images.length > 0 && (
         <>
           <h2>{t("Galerie")}</h2>
-          <div className="gallery">{images.map((src, i) => <img key={i} src={src} alt="" loading="lazy" />)}</div>
+          <div className="gallery">{images.map((src, i) => <img key={i} loading="lazy" src={src} alt="" />)}</div>
         </>
       )}
       {similar.length > 0 && (
