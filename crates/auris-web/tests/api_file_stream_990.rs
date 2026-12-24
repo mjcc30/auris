@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use auris_core::{ShareKind, Source, Track};
+use auris_core::{MatchOverrides, ShareKind, Source, Track};
 use auris_library::Library;
 use auris_player::PlayerEngine;
 use auris_sources::SourcesManager;
@@ -39,6 +39,7 @@ struct Server {
     base: String,
     music: PathBuf,
     library: Arc<Library>,
+    sources: Arc<SourcesManager>,
     http: reqwest::Client,
 }
 
@@ -70,7 +71,7 @@ fn spawn_server(extra: Vec<Source>) -> Server {
         auto_check: false,
         ..Default::default()
     }));
-    let state = AppState::new(engine, library.clone(), sources, updater, root);
+    let state = AppState::new(engine, library.clone(), sources.clone(), updater, root);
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     let addr = listener.local_addr().unwrap();
@@ -88,6 +89,7 @@ fn spawn_server(extra: Vec<Source>) -> Server {
         base: format!("http://{addr}"),
         music,
         library,
+        sources,
         http: reqwest::Client::builder()
             .timeout(Duration::from_secs(60))
             .build()
@@ -346,6 +348,74 @@ async fn a_file_that_never_opens_does_not_stall_the_server() {
     assert!(answered.is_ok(), "the server stopped answering");
     writer.join().unwrap();
     let _ = stuck.await;
+}
+
+/// Match memory that knows the copy of two Spotify tracks, so that opening
+/// them reads nothing on the internet.
+struct Chosen([(&'static str, &'static str); 2]);
+
+impl MatchOverrides for Chosen {
+    fn get(&self, key: &str) -> Option<String> {
+        let chosen = self.0.iter().find(|(track, _)| *track == key);
+        chosen.map(|(_, copy)| copy.to_string())
+    }
+    fn set(&self, _key: &str, _chosen: &str) -> auris_core::Result<()> {
+        Ok(())
+    }
+    fn remove(&self, _key: &str) -> auris_core::Result<bool> {
+        Ok(false)
+    }
+}
+
+/// One Spotify track is opened at a time (#832): an app that skips a track
+/// still being opened must not make the next one wait for it.
+#[tokio::test]
+async fn a_client_that_leaves_stops_the_opening_of_its_track() {
+    const SLOW: &str = "spotify:track:0000000000000000000000";
+    const NEXT: &str = "spotify:track:1111111111111111111111";
+    // a Qobuz that takes the login and never answers it
+    let qobuz = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let api = format!("http://{}", qobuz.local_addr().unwrap());
+    let (asked, login) = tokio::sync::oneshot::channel();
+    std::thread::spawn(move || {
+        let connection = qobuz.accept();
+        let _ = asked.send(());
+        // held open until the test process ends
+        std::thread::park();
+        drop(connection);
+    });
+    let kind = serde_json::json!({
+        "kind": "qobuz", "user": "u", "password": "p",
+        "app_id": "1", "app_secret": "s", "api_base": api,
+    });
+    let source = Source {
+        id: "qz".into(),
+        name: "Qobuz".into(),
+        kind: serde_json::from_value(kind).unwrap(),
+        enabled: true,
+    };
+    let s = spawn_server(vec![source]);
+    let chosen: Arc<dyn MatchOverrides> = Arc::new(Chosen([
+        (SLOW, "src://qz/track/1"),
+        (NEXT, "src://local1/next.wav"),
+    ]));
+    // after `Library::open`, which installs its own
+    s.sources.set_match_overrides(&chosen);
+    std::fs::write(s.music.join("next.wav"), pattern(1000)).unwrap();
+
+    let slow = s.rest("stream", &s.track(SLOW));
+    let http = s.http.clone();
+    let skipped = tokio::spawn(async move { http.get(slow).send().await });
+    login.await.unwrap();
+    // the app leaves: its connection closes with the request
+    skipped.abort();
+
+    let url = s.rest("stream", &s.track(NEXT));
+    // shorter than the 30 s the Qobuz client waits for its answer
+    let next = tokio::time::timeout(Duration::from_secs(10), s.get(&url, None)).await;
+    let next = next.expect("the next track waits for the one the client left");
+    assert_eq!(next.status(), 200);
+    assert!(next.bytes().await.unwrap() == pattern(1000), "wrong bytes");
 }
 
 /// Some servers answer `200` and the whole file to any request: only a read
