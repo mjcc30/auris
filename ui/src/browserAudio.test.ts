@@ -1,5 +1,5 @@
 // #321 — unit tests for the pure WebAudio scheduling helper nextStartTime.
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { BrowserAudio, nextStartTime } from "./browserAudio";
 
 describe("nextStartTime (#321 zen/calm glitches)", () => {
@@ -86,6 +86,7 @@ describe("sound planned by BrowserAudio (#1061)", () => {
       rate = sample_rate;
       inner.onMessage({ data: JSON.stringify({ type: "audio_spec", sample_rate, channels: 1 }) });
     };
+    const flush = () => inner.onMessage({ data: '{"type":"audio_flush"}' });
     const pcm = () => inner.onMessage({ data: new Float32Array(rate * PIECE).buffer });
     /** `secs` of a network that gives each piece on time. */
     const steady = (secs: number) => {
@@ -97,7 +98,7 @@ describe("sound planned by BrowserAudio (#1061)", () => {
       for (let i = 0; i < Math.round(secs / PIECE); i++) pcm();
     };
     spec();
-    return { ba, ctx, spec, pcm, steady, cut };
+    return { ba, ctx, spec, flush, pcm, steady, cut };
   }
 
   it("never plays the late sound over the sound already planned", () => {
@@ -152,35 +153,64 @@ describe("sound planned by BrowserAudio (#1061)", () => {
     expect(ctx.pieces.every((p) => Math.abs(p.end - p.at - PIECE) < 1e-6)).toBe(true);
   });
 
-  it("drops the planned sound of the previous track on Next or a new sample rate", () => {
-    for (const rate of [RATE, RATE * 2]) {
-      const { ctx, spec, pcm, steady, cut } = player();
+  it("silences what is planned on a flush, and the next piece starts at once", () => {
+    for (const rate of [undefined, RATE, RATE * 2]) { // seek or resume, then another track
+      const { ctx, flush, spec, pcm, steady, cut } = player();
       steady(5); cut(2);
-      spec(rate);
+      expect(ctx.lead()).toBeGreaterThan(1.5);
+      flush();
       expect(ctx.lead()).toBeCloseTo(0);
+      if (rate) spec(rate);
       pcm();
       expect(ctx.overlap()).toBeCloseTo(0);
       expect(ctx.lead()).toBeLessThan(0.2);
     }
   });
 
-  it("drops the planned sound on Pause, and keeps the short delay when the server catches up on Resume", () => {
-    const { ba, ctx, steady, cut } = player();
-    const mediaSession = { playbackState: "playing" };
-    vi.stubGlobal("navigator", { mediaSession });
-    const check = () => (ba as unknown as { checkPlaying(): void }).checkPlaying();
-    try {
-      steady(5); cut(2); check();
-      expect(ctx.lead()).toBeGreaterThan(1.5);
-      mediaSession.playbackState = "paused";
-      check();
-      expect(ctx.lead()).toBeCloseTo(0);
-      cut(8); // the server sends at once the 8 s of the pause
-      expect(ctx.lead()).toBeLessThanOrEqual(0.5 + PIECE);
-      expect(ctx.overlap()).toBeCloseTo(0);
-    } finally {
-      vi.unstubAllGlobals();
+  it("keeps the short delay when the server catches up after a pause", () => {
+    const { ctx, flush, steady, cut } = player();
+    steady(5); cut(2);
+    flush();
+    cut(8); // the server sends at once the 8 s of the pause
+    expect(ctx.lead()).toBeLessThanOrEqual(0.5 + PIECE);
+    expect(ctx.overlap()).toBeCloseTo(0);
+  });
+
+  it("plays the end of a track, then the next one, at the same rate or another", () => {
+    for (const rate of [RATE, RATE * 2]) {
+      for (const secs of [0, 2]) { // usual delay, then the reserve left by a cut
+        const { ctx, spec, pcm, steady, cut } = player();
+        steady(5); cut(secs);
+        const silence = ctx.silence();
+        const planned = ctx.lead();
+        spec(rate);
+        expect(ctx.lead()).toBeCloseTo(planned);
+        pcm();
+        expect(ctx.lead()).toBeCloseTo(planned + PIECE);
+        steady(5);
+        expect(ctx.overlap()).toBeCloseTo(0);
+        expect(ctx.silence()).toBeCloseTo(silence);
+      }
     }
+  });
+
+  it("loses nothing of the next track when its start comes at once", () => {
+    const { ctx, spec, pcm } = player();
+    for (let i = 0; i < 4; i++) pcm();
+    const planned = ctx.lead();
+    spec();
+    for (let i = 0; i < 4; i++) pcm();
+    expect(ctx.lead()).toBeCloseTo(planned + 4 * PIECE);
+    expect(ctx.overlap()).toBeCloseTo(0);
+  });
+
+  it("starts the next track with the short delay after a slow opening", () => {
+    const { ctx, spec, pcm, steady } = player();
+    steady(5);
+    ctx.currentTime += 3; // not a network cut
+    spec();
+    for (let i = 0; i < 20; i++) pcm();
+    expect(ctx.lead()).toBeLessThanOrEqual(0.5 + PIECE);
   });
 
   it("starts without delay after a gesture that came late", () => {
@@ -198,184 +228,6 @@ describe("sound planned by BrowserAudio (#1061)", () => {
     steady(5); cut(2);
     ba.stop();
     expect(ctx.lead()).toBeCloseTo(0);
-  });
-
-  /** A started player, and the media session App.tsx writes the position to. */
-  function listening() {
-    const p = player();
-    const given: number[] = [];
-    const setPositionState = (s: { position: number }) => { given.push(s.position); };
-    const mediaSession = { playbackState: "playing", metadata: { title: "A", album: "" }, setPositionState };
-    vi.stubGlobal("navigator", { userAgent: "", mediaSession });
-    vi.stubGlobal("location", { protocol: "http:", host: "127.0.0.1" });
-    vi.stubGlobal("WebSocket", class { close() {} });
-    vi.useFakeTimers({ toFake: ["performance", "setInterval", "clearInterval"] });
-    p.ba.start();
-    const position = (position: number, duration = 600) => mediaSession.setPositionState({ duration, position } as never);
-    /** One second of playback, then the new position. */
-    const second = (at: number) => { p.steady(1); vi.advanceTimersByTime(1000); position(at); };
-    const done = () => { p.ba.stop(); vi.useRealTimers(); vi.unstubAllGlobals(); };
-    return { ...p, mediaSession, setPositionState, given, position, second, done };
-  }
-
-  it("drops the planned sound on a seek, forward or back", () => {
-    for (const to of [300, 3]) {
-      const { ctx, given, position, second, cut, done } = listening();
-      try {
-        second(100); second(101); cut(2);
-        position(102);
-        expect(ctx.lead()).toBeGreaterThan(1.5);
-        position(to);
-        expect(ctx.lead(), `seek to ${to}`).toBeCloseTo(0);
-        expect(given).toEqual([100, 101, 102, to]); // the session still gets every position
-      } finally {
-        done();
-      }
-    }
-  });
-
-  it("keeps the planned sound while the position only follows playback", () => {
-    const { ctx, position, second, steady, cut, mediaSession, done } = listening();
-    try {
-      second(100); cut(2);
-      // the states held by the network, all at once after it
-      vi.advanceTimersByTime(2000);
-      position(101); position(102); position(103);
-      steady(1); vi.advanceTimersByTime(9000); position(104); // a page too busy to report them
-      // the next track of a gapless transition: the end of this one is still to be heard
-      mediaSession.metadata = { title: "B", album: "" };
-      position(0);
-      position(0.5, 200);
-      expect(ctx.lead()).toBeGreaterThan(1.5);
-    } finally {
-      done();
-    }
-  });
-
-  describe("end of a track", () => {
-    const LEAD = 0.45; // 4 pieces, 50 ms after the first one came
-    const DURATION = 100;
-
-    /** Plays until `at` of a 100 s track, with the usual sound planned ahead. */
-    function playedTo(at: number) {
-      const l = listening();
-      for (let i = 0; i < 4; i++) l.pcm();
-      l.position(at - 1, DURATION);
-      l.steady(1); vi.advanceTimersByTime(1000); l.position(at, DURATION);
-      expect(l.ctx.lead()).toBeCloseTo(LEAD);
-      const status = (playbackState: string) => {
-        l.mediaSession.playbackState = playbackState;
-        vi.advanceTimersByTime(100);
-      };
-      const nextTrack = () => {
-        l.mediaSession.metadata = { title: "B", album: "" };
-        l.position(0, 200);
-      };
-      return { ...l, status, nextTrack };
-    }
-
-    it("plays the end of the last track of the queue", () => {
-      const { ctx, status, done } = playedTo(99.6);
-      try {
-        status("none");
-        expect(ctx.lead()).toBeCloseTo(LEAD);
-      } finally { done(); }
-    });
-
-    it("plays the end of a track, then the next one, whichever message comes first", () => {
-      for (const stateFirst of [true, false]) {
-        for (const rate of [RATE, RATE * 2]) {
-          const { ctx, spec, steady, nextTrack, done } = playedTo(99.6);
-          try {
-            const planned = ctx.lead();
-            if (stateFirst) nextTrack();
-            spec(rate);
-            if (!stateFirst) nextTrack();
-            expect(ctx.lead()).toBeCloseTo(planned);
-            steady(5);
-            expect(ctx.overlap()).toBeCloseTo(0);
-            expect(ctx.silence()).toBeCloseTo(0);
-          } finally { done(); }
-        }
-      }
-    });
-
-    it("loses nothing of the next track when its start comes at once", () => {
-      const { ctx, spec, pcm, nextTrack, done } = playedTo(99.6);
-      try {
-        nextTrack(); spec();
-        for (let i = 0; i < 4; i++) pcm();
-        expect(ctx.lead()).toBeCloseTo(LEAD + 4 * PIECE);
-        expect(ctx.overlap()).toBeCloseTo(0);
-      } finally { done(); }
-    });
-
-    it("plays the end of a track repeated alone", () => {
-      const { ctx, spec, steady, position, done } = playedTo(99.6);
-      try {
-        position(0, DURATION);
-        spec();
-        expect(ctx.lead()).toBeCloseTo(LEAD);
-        steady(5);
-        expect(ctx.overlap()).toBeCloseTo(0);
-        expect(ctx.silence()).toBeCloseTo(0);
-      } finally { done(); }
-    });
-
-    it("knows the end from the clock when the last positions came late", () => {
-      const { ctx, status, done } = playedTo(97);
-      try {
-        vi.advanceTimersByTime(2900);
-        status("none");
-        expect(ctx.lead()).toBeCloseTo(LEAD);
-      } finally { done(); }
-    });
-
-    it("still drops it on Pause", () => {
-      const { ctx, status, done } = playedTo(99.6);
-      try {
-        status("paused");
-        expect(ctx.lead()).toBeCloseTo(0);
-      } finally { done(); }
-    });
-
-    it("still drops the planned sound on Stop and Next before the end", () => {
-      for (const action of ["stop", "next", "next, spec first"]) {
-        const { ctx, spec, status, nextTrack, done } = playedTo(50);
-        try {
-          if (action === "stop") status("none");
-          if (action === "next") nextTrack();
-          if (action !== "stop") spec();
-          expect(ctx.lead(), action).toBeCloseTo(0);
-        } finally { done(); }
-      }
-    });
-
-    it("does not take an older track for the one that plays", () => {
-      // a radio gives no position: the last one known is the end of the track before
-      const { ctx, spec, steady, status, done } = playedTo(99.6);
-      try {
-        spec(); steady(20); vi.advanceTimersByTime(20000);
-        status("none");
-        expect(ctx.lead()).toBeCloseTo(0);
-      } finally { done(); }
-    });
-
-    it("starts the next track with the short delay after a slow opening", () => {
-      const { ctx, spec, pcm, nextTrack, done } = playedTo(99.6);
-      try {
-        nextTrack(); ctx.currentTime += 3; // not a network cut
-        spec();
-        for (let i = 0; i < 20; i++) pcm();
-        expect(ctx.lead()).toBeLessThanOrEqual(0.5 + PIECE);
-      } finally { done(); }
-    });
-  });
-
-  it("gives the media session back on Stop", () => {
-    const { mediaSession, setPositionState, done } = listening();
-    done();
-    expect(mediaSession.setPositionState).toBe(setPositionState);
   });
 });
 

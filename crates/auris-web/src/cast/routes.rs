@@ -138,8 +138,9 @@ pub async fn get_stream(State(s): State<AppState>) -> Response {
                         rx,
                     ));
                 }
-                // format change: the reload watcher re-LOADs with the new content type
-                Ok(BrowserFrame::Spec { .. }) => continue,
+                // format change: the reload watcher re-LOADs with the new content type;
+                // a Cast receiver has no way to drop the sound it holds
+                Ok(BrowserFrame::Spec { .. } | BrowserFrame::Flush) => continue,
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
                 Err(tokio::sync::broadcast::error::RecvError::Closed) => return None,
             }
