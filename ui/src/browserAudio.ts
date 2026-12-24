@@ -33,6 +33,8 @@ const CALM_SECS = 30;
 const CATCH_UP = 1.005;
 /** A position this far ahead of where playback would be is a seek (#1061), in seconds. */
 const SEEK_JUMP = 2;
+/** This close to its duration, a track that stops has ended by itself (#1061), in seconds. */
+const END_SECS = 1.5;
 
 export class BrowserAudio {
   private ws: WebSocket | null = null;
@@ -43,6 +45,8 @@ export class BrowserAudio {
   private watch: ReturnType<typeof setInterval> | undefined;
   private wasPlaying = false;
   private unwatchSeek = () => {};
+  private last = { track: "", position: 0, duration: 0, at: 0 }; // last position given by App.tsx
+  private tail = 0; // nextTime when the page learned that a track ended by itself
   // Smallest reserve seen by a piece on arrival: in this calm period, in the one before.
   private low = Infinity;
   private lastLow = 0;
@@ -89,9 +93,23 @@ export class BrowserAudio {
   // Pause and Stop send nothing on /ws/audio, so they look like a network cut:
   // App.tsx gives the player status to the browser, read it there (#1061).
   private checkPlaying(): void {
-    const playing = navigator.mediaSession?.playbackState === "playing";
-    if (this.wasPlaying && !playing) this.dropPlanned();
+    const status = navigator.mediaSession?.playbackState;
+    const playing = status === "playing";
+    // end of the queue: the last sound planned is still to be heard
+    const ended = status === "none" && this.ending();
+    if (this.wasPlaying && !playing && !ended) this.dropPlanned();
     this.wasPlaying = playing;
+  }
+
+  /**
+   * The server is ahead of the sound: when a track ends by itself, its end is still planned here.
+   * Past the longest reserve nothing of it is left, and the last position may be an older track's
+   * (a radio gives none).
+   */
+  private ending(): boolean {
+    const { position, duration, at } = this.last;
+    const left = duration - position - (performance.now() / 1000 - at);
+    return duration > 0 && left < END_SECS && left > -MAX_LEAD_AFTER_CUT;
   }
 
   // A seek sends nothing on /ws/audio either. App.tsx writes each new position into the media
@@ -100,17 +118,20 @@ export class BrowserAudio {
     const session = navigator.mediaSession;
     const write = session?.setPositionState;
     if (!write) return;
-    let last = { track: "", position: 0, at: 0 };
     session.setPositionState = (state) => {
       write.call(session, state);
-      // on another track, the end of the previous one is still to be heard (gapless)
-      const track = `${session.metadata?.title}\n${session.metadata?.album}\n${state?.duration}`;
+      const { last } = this;
+      const duration = state?.duration ?? 0;
+      const track = `${session.metadata?.title}\n${session.metadata?.album}\n${duration}`;
       const position = state?.position ?? 0;
       const at = performance.now() / 1000;
       const moved = position - last.position;
+      const same = track === last.track;
+      // another track, or the same one repeated: the end of the previous one is still to be heard
+      if (this.ending() && (!same || (moved < -1 && position < END_SECS))) this.tail = this.nextTime;
       // states held by the network arrive together: behind the clock, never back
-      if (track === last.track && (moved < -1 || moved > at - last.at + SEEK_JUMP)) this.dropPlanned();
-      last = { track, position, at };
+      else if (same && (moved < -1 || moved > at - last.at + SEEK_JUMP)) this.dropPlanned();
+      this.last = { track, position, duration, at };
     };
     this.unwatchSeek = () => { session.setPositionState = write; };
   }
@@ -129,7 +150,8 @@ export class BrowserAudio {
       this.ctx = null;
     }
     this.planned.clear();
-    this.nextTime = 0;
+    this.nextTime = this.tail = 0;
+    this.last.duration = 0; // no position known
     this.low = Infinity;
     this.lastLow = this.lowSince = 0; // the clock of the next context starts at 0
   }
@@ -150,7 +172,7 @@ export class BrowserAudio {
         if (m.type === "audio_spec") {
           this.rate = m.sample_rate ?? 44100;
           this.channels = m.channels ?? 2;
-          this.dropPlanned(); // new track or format: the previous one must not go on under it
+          this.newStream();
         }
         // audio_mode / audio_lag : informatifs, rien à faire
       } catch { /* trame ignorée */ }
@@ -158,6 +180,16 @@ export class BrowserAudio {
     }
     const samples = new Float32Array(e.data as ArrayBuffer);
     if (samples.length > 0) this.play(samples);
+  }
+
+  /** New track or format: it follows the end of a track that ended by itself, and replaces any other. */
+  private newStream(): void {
+    const left = this.nextTime - (this.ctx?.currentTime ?? 0);
+    // the state that names the new track comes before or after this message
+    const ended = this.nextTime === this.tail || this.ending();
+    if (left <= 0 || !ended) return this.dropPlanned();
+    // its first pieces come in a burst: room for them after that end
+    this.maxLead = Math.max(this.maxLead, Math.min(left + MAX_LEAD, MAX_LEAD_AFTER_CUT));
   }
 
   private play(samples: Float32Array): void {

@@ -81,8 +81,12 @@ describe("sound planned by BrowserAudio (#1061)", () => {
     const inner = ba as unknown as { ctx: FakeClock; running: boolean; onMessage(e: { data: unknown }): void };
     inner.ctx = ctx;
     inner.running = true;
-    const spec = (sample_rate = RATE) => inner.onMessage({ data: JSON.stringify({ type: "audio_spec", sample_rate, channels: 1 }) });
-    const pcm = () => inner.onMessage({ data: new Float32Array(RATE * PIECE).buffer });
+    let rate = RATE;
+    const spec = (sample_rate = RATE) => {
+      rate = sample_rate;
+      inner.onMessage({ data: JSON.stringify({ type: "audio_spec", sample_rate, channels: 1 }) });
+    };
+    const pcm = () => inner.onMessage({ data: new Float32Array(rate * PIECE).buffer });
     /** `secs` of a network that gives each piece on time. */
     const steady = (secs: number) => {
       for (let i = 0; i < Math.round(secs / PIECE); i++) { pcm(); ctx.currentTime += PIECE; }
@@ -246,6 +250,126 @@ describe("sound planned by BrowserAudio (#1061)", () => {
     } finally {
       done();
     }
+  });
+
+  describe("end of a track", () => {
+    const LEAD = 0.45; // 4 pieces, 50 ms after the first one came
+    const DURATION = 100;
+
+    /** Plays until `at` of a 100 s track, with the usual sound planned ahead. */
+    function playedTo(at: number) {
+      const l = listening();
+      for (let i = 0; i < 4; i++) l.pcm();
+      l.position(at - 1, DURATION);
+      l.steady(1); vi.advanceTimersByTime(1000); l.position(at, DURATION);
+      expect(l.ctx.lead()).toBeCloseTo(LEAD);
+      const status = (playbackState: string) => {
+        l.mediaSession.playbackState = playbackState;
+        vi.advanceTimersByTime(100);
+      };
+      const nextTrack = () => {
+        l.mediaSession.metadata = { title: "B", album: "" };
+        l.position(0, 200);
+      };
+      return { ...l, status, nextTrack };
+    }
+
+    it("plays the end of the last track of the queue", () => {
+      const { ctx, status, done } = playedTo(99.6);
+      try {
+        status("none");
+        expect(ctx.lead()).toBeCloseTo(LEAD);
+      } finally { done(); }
+    });
+
+    it("plays the end of a track, then the next one, whichever message comes first", () => {
+      for (const stateFirst of [true, false]) {
+        for (const rate of [RATE, RATE * 2]) {
+          const { ctx, spec, steady, nextTrack, done } = playedTo(99.6);
+          try {
+            const planned = ctx.lead();
+            if (stateFirst) nextTrack();
+            spec(rate);
+            if (!stateFirst) nextTrack();
+            expect(ctx.lead()).toBeCloseTo(planned);
+            steady(5);
+            expect(ctx.overlap()).toBeCloseTo(0);
+            expect(ctx.silence()).toBeCloseTo(0);
+          } finally { done(); }
+        }
+      }
+    });
+
+    it("loses nothing of the next track when its start comes at once", () => {
+      const { ctx, spec, pcm, nextTrack, done } = playedTo(99.6);
+      try {
+        nextTrack(); spec();
+        for (let i = 0; i < 4; i++) pcm();
+        expect(ctx.lead()).toBeCloseTo(LEAD + 4 * PIECE);
+        expect(ctx.overlap()).toBeCloseTo(0);
+      } finally { done(); }
+    });
+
+    it("plays the end of a track repeated alone", () => {
+      const { ctx, spec, steady, position, done } = playedTo(99.6);
+      try {
+        position(0, DURATION);
+        spec();
+        expect(ctx.lead()).toBeCloseTo(LEAD);
+        steady(5);
+        expect(ctx.overlap()).toBeCloseTo(0);
+        expect(ctx.silence()).toBeCloseTo(0);
+      } finally { done(); }
+    });
+
+    it("knows the end from the clock when the last positions came late", () => {
+      const { ctx, status, done } = playedTo(97);
+      try {
+        vi.advanceTimersByTime(2900);
+        status("none");
+        expect(ctx.lead()).toBeCloseTo(LEAD);
+      } finally { done(); }
+    });
+
+    it("still drops it on Pause", () => {
+      const { ctx, status, done } = playedTo(99.6);
+      try {
+        status("paused");
+        expect(ctx.lead()).toBeCloseTo(0);
+      } finally { done(); }
+    });
+
+    it("still drops the planned sound on Stop and Next before the end", () => {
+      for (const action of ["stop", "next", "next, spec first"]) {
+        const { ctx, spec, status, nextTrack, done } = playedTo(50);
+        try {
+          if (action === "stop") status("none");
+          if (action === "next") nextTrack();
+          if (action !== "stop") spec();
+          expect(ctx.lead(), action).toBeCloseTo(0);
+        } finally { done(); }
+      }
+    });
+
+    it("does not take an older track for the one that plays", () => {
+      // a radio gives no position: the last one known is the end of the track before
+      const { ctx, spec, steady, status, done } = playedTo(99.6);
+      try {
+        spec(); steady(20); vi.advanceTimersByTime(20000);
+        status("none");
+        expect(ctx.lead()).toBeCloseTo(0);
+      } finally { done(); }
+    });
+
+    it("starts the next track with the short delay after a slow opening", () => {
+      const { ctx, spec, pcm, nextTrack, done } = playedTo(99.6);
+      try {
+        nextTrack(); ctx.currentTime += 3; // not a network cut
+        spec();
+        for (let i = 0; i < 20; i++) pcm();
+        expect(ctx.lead()).toBeLessThanOrEqual(0.5 + PIECE);
+      } finally { done(); }
+    });
   });
 
   it("gives the media session back on Stop", () => {
