@@ -22,6 +22,9 @@ use playlist::fetch_text;
 pub use playlist::{is_playlist_url, parse_m3u};
 
 const CHUNK: u64 = 1024 * 1024; // read-ahead 1 MB
+/// What `HttpFile::check_end` reads: the tags at the end of a file (ID3v1 and
+/// APEv2), which the decoder asks for first.
+const TAIL: u64 = 160;
 /// Browser-like User-Agent: some CDNs (googlevideo/YouTube #316, cf. the ffmpeg
 /// fallback in auris-player) reject the default reqwest UA.
 pub(crate) const BROWSER_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
@@ -355,6 +358,19 @@ impl HttpFile {
     /// the URL directly instead of the pipe, e.g. HLS radio #245).
     pub fn url(&self) -> &str {
         &self.url
+    }
+
+    /// Reads the end of the file: a server may serve its start and refuse the
+    /// rest (#1035). Kept as the read-ahead, so the decoder, which starts
+    /// there, sends no other request. Nothing to check when the size is unknown.
+    pub(crate) fn check_end(&mut self) -> Result<()> {
+        if self.size == 0 {
+            return Ok(());
+        }
+        let start = self.size.saturating_sub(TAIL);
+        self.buf = self.worker.read_at(self.handle, start, self.size - start)?;
+        self.buf_start = start;
+        Ok(())
     }
 
     fn fill(&mut self) -> std::io::Result<()> {
