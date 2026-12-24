@@ -7,6 +7,7 @@ use std::io::{self, Seek, SeekFrom};
 use axum::body::{Body, Bytes};
 use futures_util::{StreamExt, stream};
 use tokio::runtime::Handle;
+use tokio::sync::oneshot;
 
 use auris_core::{AurisError, Track};
 use auris_sources::ziparch::ZipMemberReader;
@@ -27,10 +28,23 @@ pub(crate) async fn open(s: &AppState, t: &Track) -> ApiResult<TrackFile> {
     let sources = s.sources.clone();
     let uri = t.uri.clone();
     let runtime = Handle::current();
+    // The sender goes with this future when the client leaves. The opening is
+    // then dropped too: one Spotify track is searched at a time (#832), and the
+    // next one must not wait for a track nobody listens to any more.
+    let (_waiting, left) = oneshot::channel::<()>();
     offload_io(move || {
-        let mut reader = runtime.block_on(sources.open_uri(&uri))?;
-        let len = runtime.block_on(length(&sources, &uri, &mut reader))?;
-        Ok(TrackFile { reader, len })
+        runtime.block_on(async {
+            let opening = async {
+                let mut reader = sources.open_uri(&uri).await?;
+                let len = length(&sources, &uri, &mut reader).await?;
+                Ok(TrackFile { reader, len })
+            };
+            tokio::select! {
+                biased;
+                _ = left => Err(AurisError::other("client parti avant l'ouverture")),
+                file = opening => file,
+            }
+        })
     })
     .await
 }
