@@ -61,8 +61,9 @@ pub async fn get_feed(
 }
 
 fn parse_feed(feed_url: &str, body: &str) -> ApiResult<PodcastFeed> {
-    let channel = rss::Channel::read_from(body.as_bytes())
-        .map_err(|e| AurisError::other(format!("RSS {feed_url}: {e}")))?;
+    let channel = rss::Channel::read_from(body.as_bytes()).map_err(|e| {
+        AurisError::other(format!("RSS {}: {e}", auris_core::public_link(feed_url)))
+    })?;
     let itunes_ch = channel.itunes_ext();
     let artwork = channel
         .image()

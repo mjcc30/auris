@@ -227,11 +227,11 @@ impl QobuzClient {
                 .header("X-User-Auth-Token", &token)
                 .query(params)
                 .send()
-                .map_err(|e| AurisError::other(format!("qobuz {path}: {e}")))?;
+                .map_err(|e| AurisError::other(format!("qobuz {path}: {}", e.without_url())))?;
             let status = resp.status();
-            let body: Value = resp
-                .json()
-                .map_err(|e| AurisError::other(format!("qobuz {path} (json): {e}")))?;
+            let body: Value = resp.json().map_err(|e| {
+                AurisError::other(format!("qobuz {path} (json): {}", e.without_url()))
+            })?;
             if status == 401 || status == 403 {
                 last_err = format!("auth refusée (HTTP {status})");
                 continue;

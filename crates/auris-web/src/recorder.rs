@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use auris_core::AurisError;
+use auris_core::{AurisError, public_link};
 use auris_sources::live::IcyParser;
 use axum::{
     Json,
@@ -113,7 +113,7 @@ impl RecorderHub {
     /// thread, immediate return — the initial HTTP request happens in the thread).
     pub fn start(&self, url: &str, folder: &Path) -> Result<RecordStatus, AurisError> {
         if !auris_sources::is_http_uri(url) {
-            return Err(AurisError::InvalidUri(url.to_string()));
+            return Err(AurisError::InvalidUri(public_link(url)));
         }
         let output_dir = &create_below(folder, RECORD_SUBDIR).map_err(AurisError::Storage)?;
         let mut inner = self.inner.lock().unwrap();
@@ -207,7 +207,7 @@ impl SegmentFile {
 fn record_stream(url: &str, out_dir: &Path, stop: &AtomicBool, shared: &Arc<Mutex<Shared>>) {
     if let Err(e) = try_record_stream(url, out_dir, stop, shared) {
         shared.lock().unwrap().error = Some(e.to_string());
-        tracing::warn!("enregistrement radio {url}: {e}");
+        tracing::warn!("enregistrement radio {}: {e}", public_link(url));
     }
 }
 
@@ -232,10 +232,12 @@ fn try_record_stream(
         .get(url)
         .header("Icy-MetaData", "1")
         .send()
-        .map_err(|e| AurisError::Network(format!("GET {url}: {e}")))?;
+        .map_err(|e| AurisError::Network(auris_sources::get_error(url, e)))?;
     let status = resp.status();
     if !status.is_success() {
-        return Err(AurisError::Network(format!("GET {url}: HTTP {status}")));
+        return Err(AurisError::Network(auris_sources::status_error(
+            url, status,
+        )));
     }
     let headers = resp.headers().clone();
     let ext = ext_from_content_type(headers.get("content-type").and_then(|v| v.to_str().ok()));
@@ -315,7 +317,10 @@ fn try_record_stream(
                 if stop.load(Ordering::SeqCst) {
                     break;
                 }
-                return Err(AurisError::Network(format!("lecture flux {url}: {e}")));
+                return Err(AurisError::Network(format!(
+                    "lecture flux {}: {e}",
+                    public_link(url)
+                )));
             }
         }
     }

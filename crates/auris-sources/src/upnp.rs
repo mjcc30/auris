@@ -79,7 +79,8 @@ fn fetch_device(location: &str) -> Result<UpnpDevice> {
     let resp = http_get(location, &[], None, Duration::from_secs(5))?;
     if resp.status != 200 {
         return Err(AurisError::Network(format!(
-            "UPnP {location}: HTTP {}",
+            "UPnP {}: HTTP {}",
+            auris_core::public_link(location),
             resp.status
         )));
     }
@@ -107,8 +108,10 @@ fn fetch_device(location: &str) -> Result<UpnpDevice> {
         }
         rest = &rest[pos + 8..];
     }
-    let control = control
-        .ok_or_else(|| AurisError::Network(format!("UPnP {location}: pas de ContentDirectory")))?;
+    let control = control.ok_or_else(|| {
+        let location = auris_core::public_link(location);
+        AurisError::Network(format!("UPnP {location}: pas de ContentDirectory"))
+    })?;
     let control_abs = absolutize(&base, &control);
     Ok(UpnpDevice {
         friendly_name: friendly,
@@ -521,7 +524,7 @@ impl SourceBackend for UpnpSource {
         if f.size() == 0 {
             return Err(AurisError::other(format!(
                 "UPnP: taille inconnue pour {}",
-                entry.uri
+                auris_core::public_link(&entry.uri)
             )));
         }
         Ok(Box::new(f))

@@ -197,15 +197,16 @@ fn get_json(url: &str) -> Result<Value> {
     let resp = http()
         .get(url)
         .send()
-        .map_err(|e| AurisError::other(format!("archive.org GET {url}: {e}")))?;
+        .map_err(|e| AurisError::other(format!("archive.org {}", crate::get_error(url, e))))?;
     let status = resp.status();
     if !status.is_success() {
         return Err(AurisError::other(format!(
-            "archive.org GET {url}: HTTP {status}"
+            "archive.org {}",
+            crate::status_error(url, status)
         )));
     }
     resp.json()
-        .map_err(|e| AurisError::other(format!("archive.org GET {url} (json): {e}")))
+        .map_err(|e| AurisError::other(format!("archive.org (json) {}", crate::get_error(url, e))))
 }
 
 /// Does `name` match a `?format=` filter (`flac`, `mp3`, `dsf-dff`, …)?

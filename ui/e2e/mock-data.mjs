@@ -276,3 +276,13 @@ export const ARCHIVE_FILTER_MOCK = [
   { name: "Kind of Blue — Miles Davis (1959 · hifidelity)", year: 1959, collection: "hifidelity", creator: "Miles Davis", formats: ["flac"], downloads: 500, id: "kob" },
   { name: "Early Blues 78s — Various (1928 · 78rpm)", year: 1928, collection: "78rpm", creator: "Various", formats: ["mp3"], downloads: 100, id: "blues78" },
 ];
+
+// #1059: a library of many artists and albums, to count the pictures a list asks.
+// Near the end, one entry has no embedded cover and one has no picture at all.
+const paddedNumber = (i) => String(i).padStart(4, "0");
+const bigCover = (i) => (i === 700 ? null : i === 701 ? "nocover" : `big-${i}`);
+const bigId = (i) => (i === 701 ? "noimage" : `big-${i}`);
+export const bigLibrary = ({ artists, albums }) => ({
+  artists: Array.from({ length: artists }, (_, i) => ({ id: bigId(i), name: `Artist ${paddedNumber(i)}`, album_count: 1, cover_track_id: bigCover(i) })),
+  albums: Array.from({ length: albums }, (_, i) => ({ id: bigId(i), title: `Album ${paddedNumber(i)}`, artist: `Artist ${paddedNumber(i % artists)}`, year: null, cover_track_id: bigCover(i), track_count: 1, duration_secs: 60 })),
+});

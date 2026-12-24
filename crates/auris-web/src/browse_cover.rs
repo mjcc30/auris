@@ -145,10 +145,9 @@ async fn browse_cover(
             .timeout(std::time::Duration::from_secs(10))
             .build()
             .unwrap_or_else(|_| reqwest::blocking::Client::new());
-        let resp = client
-            .get(&url)
-            .send()
-            .map_err(|e| auris_core::AurisError::Network(format!("cover GET {url}: {e}")))?;
+        let resp = client.get(&url).send().map_err(|e| {
+            auris_core::AurisError::Network(format!("cover {}", auris_sources::get_error(&url, e)))
+        })?;
         if !resp.status().is_success() {
             return Ok(None);
         }
@@ -158,9 +157,9 @@ async fn browse_cover(
             .and_then(|v| v.to_str().ok())
             .unwrap_or("")
             .to_string();
-        let buf = resp
-            .bytes()
-            .map_err(|e| auris_core::AurisError::Network(format!("cover GET {url}: {e}")))?;
+        let buf = resp.bytes().map_err(|e| {
+            auris_core::AurisError::Network(format!("cover {}", auris_sources::get_error(&url, e)))
+        })?;
         let ct = if ct_hdr.starts_with("image/") {
             // keep only the static mime part
             match ct_hdr.split(';').next().unwrap_or("").trim() {

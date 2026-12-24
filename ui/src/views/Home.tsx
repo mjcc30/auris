@@ -1,5 +1,5 @@
 import { Icon } from "../Icon";
-import { api, type Album, type Artist, type BrowseEntry, type Facets, type HistoryTrack, type ListenStats, type PlayerState, type Source, type SourceHealth, type Track } from "../api";
+import { api, type Album, type HistoryTrack, type PlayerState, type Source, type SourceHealth, type Track } from "../api";
 import { CoverFlow, type CoverFlowItem } from "../components/CoverFlow";
 import { FlowButton } from "../components/FlowButton";
 import { uniqueAlbums } from "../coverflow";
@@ -15,8 +15,10 @@ import { editorialRails, kindIconName, sourceCardSub } from "../sources";
 import { dotClassOf, dotTitleOf } from "../sourcehealth";
 import { cl } from "../text";
 import { trackCover } from "../player";
+import { useCached } from "../pageCache";
+import { usePlace } from "../usePlace";
 import { type Facet, type LibProps, type View } from "./types";
-import { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
 /// Une rangée horizontale de grandes cartes (façon Nova/Spotify).
 export function Rail({ title, children }: { title: string; children: React.ReactNode }) {
@@ -33,35 +35,27 @@ export function Rail({ title, children }: { title: string; children: React.React
 /// façon play.qobuz.com). Un clic ouvre la section dans Parcourir.
 function EditorialRails({ sources, onOpen }: { sources: Source[]; onOpen: (uri: string) => void }) {
   const rails = useMemo(() => editorialRails(sources), [sources]);
-  const [byUri, setByUri] = useState<Record<string, BrowseEntry[]>>({});
-  useEffect(() => {
-    let dead = false;
-    setByUri({});
-    for (const r of rails) {
-      api.browse(r.uri)
-        .then((es) => { if (!dead) setByUri((m) => ({ ...m, [r.uri]: es })); })
-        .catch(() => { if (!dead) setByUri((m) => ({ ...m, [r.uri]: [] })); });
-    }
-    return () => { dead = true; };
-  }, [rails]);
-  if (rails.length === 0) return null;
   const multi = new Set(rails.map((r) => r.source.id)).size > 1;
   return (
     <>
-      {rails.map((r) => {
-        const items = byUri[r.uri];
-        if (!items || items.length === 0) return null;
-        return (
-          <Rail key={r.uri} title={multi ? `${r.source.name} — ${t(r.label)}` : t(r.label)}>
-            {items.slice(0, 14).map((e) => (
-              <FacetCard key={e.uri} coverUrl={`/api/browse/cover?uri=${encodeURIComponent(e.uri)}`} icon={e.is_dir ? "folder" : "note"} title={e.name}
-                sub={e.is_dir ? t("Dossier") : t("Article")}
-                onClick={() => onOpen(e.uri)} />
-            ))}
-          </Rail>
-        );
-      })}
+      {rails.map((r) => (
+        <EditorialRail key={r.uri} uri={r.uri} title={multi ? `${r.source.name} — ${t(r.label)}` : t(r.label)} onOpen={onOpen} />
+      ))}
     </>
+  );
+}
+
+function EditorialRail({ uri, title, onOpen }: { uri: string; title: string; onOpen: (uri: string) => void }) {
+  const { data: items } = useCached(api.browse, uri);
+  if (!items || items.length === 0) return null;
+  return (
+    <Rail title={title}>
+      {items.slice(0, 14).map((e) => (
+        <FacetCard key={e.uri} coverUrl={`/api/browse/cover?uri=${encodeURIComponent(e.uri)}`} icon={e.is_dir ? "folder" : "note"} title={e.name}
+          sub={e.is_dir ? t("Dossier") : t("Article")}
+          onClick={() => onOpen(e.uri)} />
+      ))}
+    </Rail>
   );
 }
 
@@ -69,12 +63,11 @@ function EditorialRails({ sources, onOpen }: { sources: Source[]; onOpen: (uri: 
 /// calculés depuis l'historique d'écoute (`GET /api/listens/stats`).
 function ListenStats({ playTrack, current }: { playTrack: (t: Track) => void; current: NowPlaying | null }) {
   const [period, setPeriod] = useState<"7d" | "30d" | "all">("30d");
-  const [stats, setStats] = useState<ListenStats | null>(null);
-  useEffect(() => {
-    let dead = false;
-    api.listenStats(period, 8).then((s) => { if (!dead) setStats(s); }).catch(() => {});
-    return () => { dead = true; };
-  }, [period]);
+  const { data } = useCached(api.listenStats, period, 8);
+  // Another period: the last one stays until the answer, or its buttons would go.
+  const last = useRef(data);
+  if (data) last.current = data;
+  const stats = last.current;
   if (!stats || stats.total === 0) return null;
   const playing = playingRow(stats.top_tracks.map((tr) => tr.uri), current);
   return (
@@ -120,26 +113,18 @@ function ListenStats({ playTrack, current }: { playTrack: (t: Track) => void; cu
   );
 }
 
-/// Bouton cœur de favori (#68) : `on` = rempli. Le clic ne propage pas (cartes/ lignes cliquables).
-
-
-
-
+// The same empty list at each drawing: Cover Flow is built from them.
+const NO_ALBUMS: Album[] = [];
+const NO_HISTORY: HistoryTrack[] = [];
 
 export function Home({ state, sources, health, favs, onToggleFav, playTrack, playAll, openSource, openArtist, openAlbum, coverFlow = false, flowActive = false, onStopFlow, onNavigate }: { state: PlayerState | null; sources: Source[]; /** Santé par source (pastille sur les cartes « Vos sources », #172). */ health: Record<string, SourceHealth>; playTrack: (t: Track) => void; playAll: (t: Track[]) => void; openSource: (id: string) => void; openArtist: (a: { id: string; name: string }) => void; openAlbum: (a: { id: string; title: string; artist: string }) => void; /** Cover Flow façon iPod sur l'accueil (thème « classipod », #118). */ coverFlow?: boolean; /** Flow actif (#120) : bouton à bascule (#788). */ flowActive?: boolean; onStopFlow: () => void; /** Navigation inter-vues (état vide #438). */ onNavigate: (v: View) => void } & LibProps) {
-  const [albums, setAlbums] = useState<Album[]>([]);
-  const [tracks, setTracks] = useState<Track[] | null>(null);
-  const [artists, setArtists] = useState<Artist[]>([]);
-  const [facets, setFacets] = useState<Facets | null>(null);
-  const [history, setHistory] = useState<HistoryTrack[]>([]);
+  const albums = useCached(api.albums).data ?? NO_ALBUMS;
+  const tracks = useCached(api.tracksPage, { limit: 20 }).data?.items ?? null;
+  const artists = useCached(api.artists).data ?? [];
+  const { data: facets } = useCached(api.facets);
+  const history = useCached(api.history, 14).data ?? NO_HISTORY;
   const [facet, setFacet] = useState<Facet | null>(null);
-  useEffect(() => {
-    api.albums().then(setAlbums).catch(() => {});
-    api.tracksPage({ limit: 20 }).then((r) => setTracks(r.items)).catch(() => {});
-    api.artists().then(setArtists).catch(() => {});
-    api.facets().then(setFacets).catch(() => {});
-    api.history(14).then(setHistory).catch(() => {});
-  }, []);
+  usePlace(facet ? "" : "home", facet !== null || tracks !== null);
 
   // Albums du Cover Flow (#118) : albums écoutés récemment, sinon albums récents.
   // Above the facet return: no hook may follow an early return (#986).
@@ -294,20 +279,10 @@ export function Home({ state, sources, health, favs, onToggleFav, playTrack, pla
 
 /// Vue d'une facette (genre ou décennie) : en-tête + albums concernés + titres.
 export function FacetView({ facet, playAll, current, favs, onToggleFav, onBack, onOpenAlbum }: { facet: Facet; playAll: (t: Track[]) => void; current?: NowPlaying | null; onBack: () => void; onOpenAlbum: (a: { id: string; title: string; artist: string }) => void } & LibProps) {
-  const [tracks, setTracks] = useState<Track[] | null>(null);
-  const [albums, setAlbums] = useState<Album[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  const { data: tracks, error: failed } = useCached(api.tracks, facet.kind === "genre" ? facet.name : undefined, facet.kind === "decade" ? facet.decade : undefined);
+  const albums = useCached(api.albums).data ?? NO_ALBUMS;
+  const error = tracks ? null : failed;
   const title = facet.kind === "genre" ? facet.name : t("Années {y}", { y: facet.decade });
-  // The view opens at its top, not where the home page was scrolled: a list
-  // served by the cache comes too fast for the short loading view to reset it.
-  useLayoutEffect(() => { document.querySelector(".content")?.scrollTo(0, 0); }, [facet]);
-  useEffect(() => {
-    setTracks(null);
-    setError(null);
-    api.tracks(facet.kind === "genre" ? facet.name : undefined, facet.kind === "decade" ? facet.decade : undefined)
-      .then(setTracks).catch((e) => setError(e instanceof Error ? e.message : String(e)));
-    api.albums().then(setAlbums).catch(() => {});
-  }, [facet]);
   const keys = new Set((tracks ?? []).map((t) => `${t.album_artist}|${t.album}`.toLowerCase()));
   const facetAlbums = albums.filter((a) => keys.has(`${a.artist}|${a.title}`.toLowerCase()));
   const coverTrack = (tracks ?? []).find((t) => t.has_cover);

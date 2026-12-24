@@ -1,9 +1,11 @@
 import { Icon } from "../Icon";
 import { ContextMenu } from "../components/ContextMenu";
-import { api, fmtTime, type DirCountry, type DirSection, type DirStation, type DirTag, type PlayerState, type PodcastEpisode, type PodcastFeed, type PodcastShow, type RadioEntry, type RadioList } from "../api";
+import { api, fmtTime, type DirCountry, type DirSection, type DirStation, type DirTag, type PlayerState, type PodcastEpisode, type PodcastShow, type RadioEntry } from "../api";
 import { t } from "../i18n";
 import { nowPlaying, playingProps } from "../nowPlaying";
-import { useCallback, useEffect, useState } from "react";
+import { query, useCached, useSayError } from "../pageCache";
+import { forgetPlace, useKept, usePlace } from "../usePlace";
+import { useState } from "react";
 
 type MenuTarget =
   | { kind: "entry"; entry: RadioEntry }
@@ -12,108 +14,50 @@ type RadioMenuState = { x: number; y: number; target: MenuTarget } | null;
 
 type DirData = DirTag[] | DirCountry[] | DirStation[] | DirSection[];
 
-// ---------- Plugins communautaires (#8) ----------
+/** Sections read from the radio directory: the others come from Auris itself. */
+const isDirectory = (view: string) => !["root", "fav", "builtin", "sources", "podcasts"].includes(view) && !view.startsWith("podshow:");
 
+/** A section of the radio directory, an outside service. */
+const stationsOf = query((view: string) => `stations/${view}`, 300_000, (view): Promise<DirData> => {
+  if (view === "selection") return api.radiosSelection();
+  if (view === "genres") return api.radiosDirGenres();
+  if (view === "countries") return api.radiosDirCountries();
+  if (view === "top500") return api.radiosDirStations("top", "", 500);
+  const [kind, ...value] = view.split(":"); // top, popular, local:FR, genre:rock, country:FR, search:name
+  return api.radiosDirStations(kind === "local" ? "country" : kind, value.join(":"));
+});
 
 export function Radios({ state, act, say }: { state: PlayerState | null; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void }) {
-  const [list, setList] = useState<RadioList | null>(null);
+  const radios = useCached(api.radios);
+  const list = radios.data;
   const [menu, setMenu] = useState<RadioMenuState>(null);
-  const [view, setView] = useState("root");
-  const [dir, setDir] = useState<{ view: string; data: DirData } | null>(null);
-  const [dirLoading, setDirLoading] = useState(false);
+  const [view, keepView] = useKept("radios.view", "root");
+  /** Opens a section at its top; the way back finds the tiles where they were. */
+  const setView = (next: string) => { if (next !== "root") forgetPlace(`radios/${next}`); keepView(next); };
+  const directory = useCached(isDirectory(view) ? stationsOf : null, view);
   const [showAdd, setShowAdd] = useState(false);
   const [name, setName] = useState("");
   const [url, setUrl] = useState("");
   const [adding, setAdding] = useState(false);
   const [brokenFav, setBrokenFav] = useState<Set<string>>(new Set());
   // podcasts (#81)
-  const [podQuery, setPodQuery] = useState("");
-  const [podSearch, setPodSearch] = useState("");
-  const [podResults, setPodResults] = useState<PodcastShow[] | null>(null);
-  const [podSubs, setPodSubs] = useState<PodcastShow[]>([]);
-  const [podFeed, setPodFeed] = useState<{ url: string; data: PodcastFeed } | null>(null);
-  const [podLoading, setPodLoading] = useState(false);
-
-  const reloadSubs = useCallback(async () => {
-    try { setPodSubs(await api.podcastSubscriptions()); }
-    catch (e) { say(e instanceof Error ? e.message : String(e)); }
-  }, [say]);
-
-  // recherche de podcasts (#81) — lancée quand on ouvre la vue ou on soumet
-  useEffect(() => {
-    if (view !== "podcasts") return;
-    reloadSubs();
-    let cancelled = false;
-    setPodLoading(true);
-    const run = async () => {
-      try {
-        const res = await api.podcasts(podSearch, 30);
-        if (!cancelled) setPodResults(res);
-      } catch (e) {
-        if (!cancelled) say(e instanceof Error ? e.message : String(e));
-      } finally {
-        if (!cancelled) setPodLoading(false);
-      }
-    };
-    run();
-    return () => { cancelled = true; };
-  }, [view, podSearch, say]);
-
-  // chargement du flux RSS d'une émission (#81)
-  useEffect(() => {
-    if (!view.startsWith("podshow:")) return;
-    const feedUrl = decodeURIComponent(view.slice(8));
-    let cancelled = false;
-    setPodLoading(true);
-    api.podcastFeed(feedUrl)
-      .then((data) => { if (!cancelled) setPodFeed({ url: feedUrl, data }); })
-      .catch((e) => { if (!cancelled) say(e instanceof Error ? e.message : String(e)); })
-      .finally(() => { if (!cancelled) setPodLoading(false); });
-    return () => { cancelled = true; };
-  }, [view, say]);
-
-  const reload = useCallback(async () => {
-    try { setList(await api.radios()); }
-    catch (e) { say(e instanceof Error ? e.message : String(e)); }
-  }, [say]);
-
-  useEffect(() => { reload(); }, [reload]);
-
-  // chargement de la sous-vue annuaire (top/popular/genres/pays/recherche…)
-  useEffect(() => {
-    if (view === "root" || view === "fav" || view === "builtin" || view === "sources" || view === "podcasts" || view.startsWith("podshow:")) return;
-    let cancelled = false;
-    setDirLoading(true);
-    const load = async () => {
-      try {
-        let data: DirData;
-        if (view === "selection") data = await api.radiosSelection();
-        else if (view === "genres") data = await api.radiosDirGenres();
-        else if (view === "countries") data = await api.radiosDirCountries();
-        else if (view === "top") data = await api.radiosDirStations("top");
-        else if (view === "top500") data = await api.radiosDirStations("top", "", 500);
-        else if (view === "popular") data = await api.radiosDirStations("popular");
-        else if (view.startsWith("local:")) data = await api.radiosDirStations("country", view.slice(6));
-        else if (view.startsWith("genre:")) data = await api.radiosDirStations("genre", view.slice(6));
-        else if (view.startsWith("country:")) data = await api.radiosDirStations("country", view.slice(8));
-        else if (view.startsWith("search:")) data = await api.radiosDirStations("search", view.slice(7));
-        else return;
-        if (!cancelled) setDir({ view, data });
-      } catch (e) {
-        if (!cancelled) say(e instanceof Error ? e.message : String(e));
-      } finally {
-        if (!cancelled) setDirLoading(false);
-      }
-    };
-    load();
-    return () => { cancelled = true; };
-  }, [view, say]);
+  const [podSearch, setPodSearch] = useKept("podcasts.search", "");
+  const [podQuery, setPodQuery] = useState(podSearch);
+  const found = useCached(view === "podcasts" && podSearch ? api.podcasts : null, podSearch);
+  const subs = useCached(view === "podcasts" ? api.podcastSubscriptions : null);
+  const isSubscribed = (s: PodcastShow) => subs.data?.some((x) => x.feed_url === s.feed_url) ?? s.subscribed;
+  const feedUrl = view.startsWith("podshow:") ? decodeURIComponent(view.slice(8)) : null;
+  const feed = useCached(feedUrl === null ? null : api.podcastFeed, feedUrl ?? "");
+  // The page shown and its data
+  const shown = view === "podcasts" ? (podSearch ? found : subs) : feedUrl !== null ? feed : isDirectory(view) ? directory : radios;
+  useSayError(say, radios, shown);
+  usePlace(`radios/${view}`, shown.data !== null);
 
   const submit = async () => {
     if (!name.trim() || !url.trim() || adding) return;
     setAdding(true);
     try {
-      setList(await api.addRadio(name.trim(), url.trim()));
+      await api.addRadio(name.trim(), url.trim());
       say(`Radio « ${name.trim()} » ajoutée aux favoris`);
       setName(""); setUrl(""); setShowAdd(false);
     } catch (e) { say(e instanceof Error ? e.message : String(e)); }
@@ -127,10 +71,10 @@ export function Radios({ state, act, say }: { state: PlayerState | null; act: (f
   const playTarget = (t: MenuTarget) => (t.kind === "entry" ? play(t.entry) : playStation(t.station));
   const isFavUrl = (u: string) => list?.favorites.some((f) => f.url === u) ?? false;
   const addFav = async (t: MenuTarget) => {
-    try { setList(await api.addRadio(targetName(t), targetUrl(t))); say(`« ${targetName(t)} » ajouté aux favoris`); }
+    try { await api.addRadio(targetName(t), targetUrl(t)); say(`« ${targetName(t)} » ajouté aux favoris`); }
     catch (e) { say(e instanceof Error ? e.message : String(e)); }
   };
-  const delFav = (r: RadioEntry) => act(async () => { setList(await api.deleteRadio(r.id)); }, `« ${r.name} » retirée des favoris`);
+  const delFav = (r: RadioEntry) => act(() => api.deleteRadio(r.id),`« ${r.name} » retirée des favoris`);
 
   const openMenu = (e: React.MouseEvent, target: MenuTarget) => {
     e.preventDefault(); e.stopPropagation();
@@ -200,15 +144,13 @@ export function Radios({ state, act, say }: { state: PlayerState | null; act: (f
 
   const subscribe = async (s: PodcastShow) => {
     try {
-      setPodSubs(await api.podcastSubscribe({ feed_url: s.feed_url, title: s.title, artwork: s.artwork, author: s.author }));
-      setPodResults((rs) => rs?.map((x) => (x.feed_url === s.feed_url ? { ...x, subscribed: true } : x)) ?? rs);
+      await api.podcastSubscribe({ feed_url: s.feed_url, title: s.title, artwork: s.artwork, author: s.author });
       say(t("« {title} » ajouté aux abonnements", { title: s.title }));
     } catch (e) { say(e instanceof Error ? e.message : String(e)); }
   };
   const unsubscribe = async (s: PodcastShow) => {
     try {
-      setPodSubs(await api.podcastUnsubscribe(s.id));
-      setPodResults((rs) => rs?.map((x) => (x.feed_url === s.feed_url ? { ...x, subscribed: false } : x)) ?? rs);
+      await api.podcastUnsubscribe(s.id);
       say(t("« {title} » retiré des abonnements", { title: s.title }));
     } catch (e) { say(e instanceof Error ? e.message : String(e)); }
   };
@@ -222,9 +164,9 @@ export function Radios({ state, act, say }: { state: PlayerState | null; act: (f
       </span>
       <span className="name">{s.title}</span>
       <span className="meta">{s.author}</span>
-      <button className="icon-btn" title={s.subscribed ? t("Se désabonner") : t("S'abonner")}
-        onClick={(ev) => { ev.stopPropagation(); s.subscribed ? unsubscribe(s) : subscribe(s); }}>
-        <Icon name="heart" size={18} filled={s.subscribed} />
+      <button className="icon-btn" title={isSubscribed(s) ? t("Se désabonner") : t("S'abonner")}
+        onClick={(ev) => { ev.stopPropagation(); isSubscribed(s) ? unsubscribe(s) : subscribe(s); }}>
+        <Icon name="heart" size={18} filled={isSubscribed(s)} />
       </button>
     </div>
   );
@@ -256,31 +198,31 @@ export function Radios({ state, act, say }: { state: PlayerState | null; act: (f
         />
         <button className="icon-btn" type="submit" title={t("Rechercher")}><Icon name="search" size={18} /></button>
       </form>
-      {podLoading && <div className="empty">{t("Chargement…")}</div>}
-      {!podLoading && podSearch === "" && podSubs.length > 0 && (
+      {!shown.data && !shown.error && <div className="empty">{t("Chargement…")}</div>}
+      {podSearch === "" && !!subs.data?.length && (
         <>
           <h3 style={{ margin: "14px 4px 6px" }}>{t("Mes abonnements")}</h3>
-          {podSubs.map(showRow)}
+          {subs.data.map(showRow)}
         </>
       )}
-      {!podLoading && podSearch !== "" && podResults !== null && (
-        podResults.length ? podResults.map(showRow) : <div className="empty">{t("Aucun podcast trouvé.")}</div>
+      {podSearch !== "" && found.data && (
+        found.data.length ? found.data.map(showRow) : <div className="empty">{t("Aucun podcast trouvé.")}</div>
       )}
-      {!podLoading && podSearch === "" && podSubs.length === 0 && (
+      {podSearch === "" && (subs.data ? subs.data.length === 0 : subs.error) && (
         <div className="empty">{t("Recherchez un podcast ou collez un flux RSS via « S'abonner » sur une émission.")}</div>
       )}
     </>
   );
 
   const podshowView = () => {
-    const feed = podFeed && podFeed.url === decodeURIComponent(view.slice(8)) ? podFeed.data : null;
-    if (podLoading || !feed) return <div className="empty">{t("Chargement du flux…")}</div>;
+    const { data } = feed;
+    if (!data) return <div className="empty">{t("Chargement du flux…")}</div>;
     return (
       <>
-        {feed.artwork && <img src={feed.artwork} alt="" style={{ width: 72, height: 72, borderRadius: 8, objectFit: "cover", margin: "4px" }} />}
-        {feed.episodes.length === 0
+        {data.artwork && <img src={data.artwork} alt="" style={{ width: 72, height: 72, borderRadius: 8, objectFit: "cover", margin: "4px" }} />}
+        {data.episodes.length === 0
           ? <div className="empty">{t("Aucun épisode dans ce flux.")}</div>
-          : feed.episodes.map((ep, i, list) => episodeRow(ep, feed.title, i, list))}
+          : data.episodes.map((ep, i, list) => episodeRow(ep, data.title, i, list))}
       </>
     );
   };
@@ -300,7 +242,7 @@ export function Radios({ state, act, say }: { state: PlayerState | null; act: (f
     if (view.startsWith("country:")) return t("Pays : {name}", { name: view.slice(8) });
     if (view.startsWith("search:")) return t("Recherche : {q}", { q: view.slice(7) });
     if (view === "podcasts") return t("Podcasts");
-    if (view.startsWith("podshow:")) return podFeed?.url === decodeURIComponent(view.slice(8)) ? podFeed.data.title : t("Podcast");
+    if (view.startsWith("podshow:")) return feed.data?.title ?? t("Podcast");
     return t("Radios");
   };
 
@@ -368,9 +310,8 @@ export function Radios({ state, act, say }: { state: PlayerState | null; act: (f
     if (view === "podcasts") return podcastsView();
     if (view.startsWith("podshow:")) return podshowView();
 
-    // ne rend les données de l'annuaire que si elles correspondent à la vue courante
-    const data = dir && dir.view === view ? dir.data : null;
-    if (dirLoading || !data) return <div className="empty">{t("Chargement de l'annuaire…")}</div>;
+    const { data } = directory;
+    if (!data) return <div className="empty">{t("Chargement de l'annuaire…")}</div>;
     if (view === "selection") {
       const sections = data as DirSection[];
       return (

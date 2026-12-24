@@ -18,12 +18,14 @@ import { TrackMenu } from "./components/TrackTable";
 import { loadLocalePack, setLocale, t } from "./i18n";
 import { nowPlaying } from "./nowPlaying";
 import { liveOverride, trackCover } from "./player";
+import { preload } from "./pageCache";
 import { PlayerSync } from "./playerSync";
 import { clampedSeek, clampedVolume, isEditableTarget, playerShortcut } from "./shortcuts";
 import { autoMixUris, queueRemaining, shouldAutoMix } from "./queue";
 import { FLOW_TICK_MS, shouldRefreshFlow } from "./flow";
 import { type NpTab, type View } from "./views/types";
 import { useDisplayHash, useSearchReturn } from "./useNavHistory";
+import { forgetPlace } from "./usePlace";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 
 // #177 : vues en chunks séparés (React.lazy) — le premier écran ne charge que
@@ -472,6 +474,8 @@ export default function App() {
   }, [act]);
   // #186 : accepte un id de source (« nas ») ou un URI complet (« src://nas/dossier/… »)
   const openSource = (target: string) => {
+    forgetPlace("browse"); // opened, not come back to: at its root, and at its top
+    forgetPlace(`browse/${target.startsWith("src://") ? target : `src://${target}/`}`);
     if (target.startsWith("src://")) {
       const rest = target.slice("src://".length);
       const slash = rest.indexOf("/");
@@ -481,7 +485,7 @@ export default function App() {
     setView("browse");
   };
   // Ouvre un serveur UPnP découvert à la racine de son ContentDirectory — #11.
-  const openUpnp = (location: string) => { setBrowseSrc(`upnp://${location}/0`); setView("browse"); };
+  const openUpnp = (location: string) => { const root = `upnp://${location}/0`; forgetPlace("browse"); forgetPlace(`browse/${root}`); setBrowseSrc(root); setView("browse"); };
   // Recherche unique dans la topbar, contextuelle (#99) : live sur Bibliothèque et
   // Réglages, sinon (Entrée) bascule sur Bibliothèque avec la requête.
   // #186 : lancée depuis Parcourir avec une source sélectionnée -> recherche scopée à cette source.
@@ -557,6 +561,18 @@ export default function App() {
     }, 3000);
     return () => window.clearTimeout(id);
   }, [state?.status]);
+
+  // #1058: once the first page has its data (`system` comes with it), the usual pages are
+  // loaded in the background. Never an outside source: slow calls, and a limited quota.
+  const canPreload = system !== null && auth !== null && (!auth.required || auth.authenticated);
+  useEffect(() => {
+    if (!canPreload) return;
+    preload([
+      () => import("./views/Library"), api.titles, api.albums, api.artists,
+      () => import("./views/Playlists"), api.playlists,
+      () => import("./views/Radios"), api.radios,
+    ]).catch(() => { /* each page asks again when it is opened */ });
+  }, [canPreload]);
 
   if (view === "display") {
     return <Suspense fallback={null}><DisplayView state={state} act={act} onExit={() => setView("home")} /></Suspense>;

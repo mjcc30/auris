@@ -16,6 +16,7 @@ pub mod oauth;
 pub mod qobuz;
 pub mod radio;
 mod redirect;
+mod request_error;
 pub mod smb;
 pub mod spotify;
 pub mod spotify_link;
@@ -24,6 +25,8 @@ pub mod spotify_probe;
 mod spotify_web;
 pub(crate) mod stream_cache;
 pub mod tailscale;
+#[cfg(test)]
+mod test_log;
 pub mod tidal;
 pub mod transfer;
 pub mod upnp;
@@ -35,6 +38,7 @@ pub mod ziparch;
 pub use live::{LiveStream, open_live, radio_title};
 pub use manager::SourcesManager;
 pub use redirect::redirect_policy;
+pub use request_error::{get_error, status_error};
 pub use transfer::CopyReport;
 pub use usb::{MountInfo, discover_removable};
 
@@ -131,7 +135,9 @@ pub fn resolve_uri(uri: &str) -> Result<UriRef> {
     if is_http_uri(uri) {
         return Ok(UriRef::Http(uri.to_string()));
     }
-    Err(auris_core::AurisError::InvalidUri(uri.to_string()))
+    Err(auris_core::AurisError::InvalidUri(auris_core::public_link(
+        uri,
+    )))
 }
 
 /// Backend of a source: listing + opening + (optional) writing.

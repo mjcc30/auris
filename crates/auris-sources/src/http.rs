@@ -9,11 +9,11 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use auris_core::{AurisError, BrowseEntry, MutexExt, Result, Source};
+use auris_core::{AurisError, BrowseEntry, MutexExt, Result, Source, public_link};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::{Semaphore, SemaphorePermit};
 
-use crate::{SeekRead, SourceBackend};
+use crate::{SeekRead, SourceBackend, get_error, status_error};
 
 mod playlist;
 #[cfg(test)]
@@ -248,10 +248,10 @@ async fn probe(client: &reqwest::Client, url: &str) -> Result<(u64, String)> {
         .header(reqwest::header::RANGE, "bytes=0-0")
         .send()
         .await
-        .map_err(|e| AurisError::Network(format!("GET {url}: {e}")))?;
+        .map_err(|e| AurisError::Network(get_error(url, e)))?;
     let status = resp.status();
     if !range_status_ok(status, 0) {
-        return Err(AurisError::Network(format!("GET {url}: HTTP {status}")));
+        return Err(AurisError::Network(status_error(url, status)));
     }
     let headers = resp.headers();
     let range_total = headers
@@ -292,6 +292,7 @@ async fn read_range(
     let mut url = target.resolved.as_str();
     let mut attempt = 1;
     loop {
+        let link = public_link(url);
         let res = async {
             let resp = client
                 .get(url)
@@ -302,19 +303,19 @@ async fn read_range(
                 .timeout(READ_ATTEMPT_TIMEOUT)
                 .send()
                 .await
-                .map_err(|e| (true, format!("GET {url}: {e}")))?;
+                .map_err(|e| (true, get_error(url, e)))?;
             let status = resp.status();
             if !range_status_ok(status, offset) {
                 return Err((
                     false,
-                    format!("GET {url}: HTTP {status} pour offset {offset} (Range ignore)"),
+                    format!("GET {link}: HTTP {status} pour offset {offset} (Range ignore)"),
                 ));
             }
             let served = resp.url().to_string();
             let bytes = resp
                 .bytes()
                 .await
-                .map_err(|e| (true, format!("body {url}: {e}")))?;
+                .map_err(|e| (true, format!("body {link}: {}", e.without_url())))?;
             Ok((bytes.to_vec(), served))
         }
         .await;

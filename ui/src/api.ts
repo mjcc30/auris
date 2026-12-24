@@ -3,6 +3,9 @@
 import { command, del, errMsg, http, patchReq, post, postText, put, req } from "./apiHttp";
 import { isDemo } from "./demo";
 import type { AudioFormat, BrowseEntry, HistoryTrack, LiveClients, PlayerState, ServerState, Track } from "./apiPlayer";
+import { moreTitles, titles, tracksPage } from "./apiTitles";
+import { bustCache, clearCache, peek, query, remember, same } from "./pageCache";
+import { isScannableKind } from "./sources";
 
 // Ré-export des types du lecteur extraits dans apiPlayer.ts (#833) : les sites
 // d'import existants (« from "../api" ») ne changent pas. Seuls les types
@@ -1118,32 +1121,45 @@ export interface BackupPushReport {
   bytes: number;
 }
 
-// ---------- Cache client des GET idempotents ----------
-// La navigation entre vues démonte/remonte les composants : sans cache, chaque retour
-// sur Bibliothèque/Radios re-télécharge tout (16 k pistes…). TTL court + dédup in-flight.
-const getCache = new Map<string, { at: number; data: unknown }>();
-const inflight = new Map<string, Promise<unknown>>();
+// ---------- Answers kept in memory (#1058, pageCache.ts) ----------
 
-function cached<T>(key: string, ttlMs: number, fn: () => Promise<T>): Promise<T> {
-  const c = getCache.get(key);
-  if (c && Date.now() - c.at < ttlMs) return Promise.resolve(c.data as T);
-  const inf = inflight.get(key);
-  if (inf) return inf as Promise<T>;
-  const p = fn()
-    .then((d) => {
-      getCache.set(key, { at: Date.now(), data: d });
-      return d;
-    })
-    .finally(() => inflight.delete(key));
-  inflight.set(key, p);
-  return p;
+/** Pages of an outside service: slow, and its quota is limited. */
+const OUTSIDE_MS = 300_000;
+
+/** What comes from the library: a scan changes all of it. */
+const bustLibrary = () => bustCache("tracks", "album", "artist", "facets", "stats", "history", "listens", "playlist", "favsResolved", "pinsResolved");
+
+const bustSource = (id: string) => bustCache("sources", "radios", `browse/src://${id}/`);
+
+/** The folders of the sources changed or removed, here or on another device. */
+function bustFolders(before: Source[], now: Source[]): void {
+  for (const s of before) if (!same(s, now.find((n) => n.id === s.id))) bustCache(`browse/src://${s.id}/`);
 }
 
-/** Invalide les entrées de cache dont la clé commence par l'un des préfixes donnés. */
-export function bustCache(...prefixes: string[]): void {
-  for (const k of [...getCache.keys()]) {
-    if (prefixes.some((p) => k.startsWith(p))) getCache.delete(k);
-  }
+const browseTtl = (uri: string): number => {
+  const source = peek<Source[]>("sources")?.find((s) => uri.startsWith(`src://${s.id}/`));
+  return source && !isScannableKind(source.kind) ? OUTSIDE_MS : 15000;
+};
+
+let language: string | undefined;
+/** The answers of an outside service follow the language: changed here or on another device, forget them. */
+function followLanguage(s: Settings): Settings {
+  const now = s.appearance?.language;
+  if (language !== undefined && now !== language) clearCache();
+  language = now;
+  return s;
+}
+
+/** Sources whose account is being connected in another tab. */
+const connecting = new Set<string>();
+
+let scanTimer: ReturnType<typeof setTimeout> | undefined;
+/** The scan goes on when its page is left: follows it, to forget the old library at its end.
+ * Not once the access is refused: the memory is already empty, and each answer 401 asks for the login. */
+function followScan(running: boolean): void {
+  if (!running && scanTimer !== undefined) bustLibrary();
+  clearTimeout(scanTimer);
+  scanTimer = running ? setTimeout(() => { api.scanStatus().catch((e: { status?: number }) => { if (e.status !== 401) followScan(true); }); }, 3000) : undefined;
 }
 
 export interface AuthStatus {
@@ -1177,7 +1193,7 @@ export const api = {
   /** Token d'accès configuré ? (#97) — public, sert d'écran de connexion. */
   authStatus: () => req<AuthStatus>("/api/auth/status"),
   authLogin: (token: string) => req<{ ok: boolean; required: boolean }>("/api/auth/login", post({ token })),
-  authLogout: () => req<{ ok: boolean }>("/api/auth/logout", post({})),
+  authLogout: () => req<{ ok: boolean }>("/api/auth/logout", post({})).then((r) => { clearCache(); return r; }),
   /** With the queue only if it is not the one numbered `queueRev` (#1023). */
   state: (queueRev: number) => req<ServerState>("/api/state", { headers: { "x-queue-rev": String(queueRev) } }),
   play: (uri: string, title?: string) => command("/api/player/play", post({ uri, ...(title ? { title } : {}) })),
@@ -1228,95 +1244,91 @@ export const api = {
   queueAppend: (uris: string[], titles?: (string | null)[]) => command("/api/queue/append", post({ uris, ...(titles ? { titles } : {}) })),
   removeQueueItem: (index: number) => command(`/api/queue/${index}`, del()),
   moveQueueItem: (from: number, to: number) => command("/api/queue/move", post({ from, to })),
-  tracks: (genre?: string, decade?: number) => {
+  tracks: query((genre?: string, decade?: number) => `tracks?${genre ?? ""}&${decade ?? ""}`, 15000, (genre?: string, decade?: number) => {
     const p = new URLSearchParams();
     if (genre) p.set("genre", genre);
     if (decade != null) p.set("decade", String(decade));
     const qs = p.toString();
-    const key = `tracks${qs ? `?${qs}` : ""}`;
-    return cached<Track[]>(key, 15000, () => req<Track[]>(`/api/library/tracks${qs ? `?${qs}` : ""}`));
-  },
-  /** Page paginée de pistes (#89) : `{total, items}` — jamais mise en cache. */
-  tracksPage: (o: { limit?: number; offset?: number; q?: string; genre?: string; decade?: number }) => {
-    const p = new URLSearchParams();
-    p.set("limit", String(o.limit ?? 200));
-    p.set("offset", String(o.offset ?? 0));
-    if (o.q) p.set("q", o.q);
-    if (o.genre) p.set("genre", o.genre);
-    if (o.decade != null) p.set("decade", String(o.decade));
-    return req<{ total: number; items: Track[] }>(`/api/library/tracks/page?${p}`);
-  },
+    return req<Track[]>(`/api/library/tracks${qs ? `?${qs}` : ""}`);
+  }),
+  tracksPage, titles, moreTitles,
   track: (id: string) => req<Track>(`/api/library/tracks/${encodeURIComponent(id)}`),
-  facets: () => cached<Facets>("facets", 30000, () => req<Facets>("/api/library/facets")),
-  libraryStats: () => cached<LibraryStats>("stats", 15000, () => req<LibraryStats>("/api/library/stats")),
-  history: (limit = 50) => cached<HistoryTrack[]>(`history?${limit}`, 15000, () => req<HistoryTrack[]>(`/api/library/history?limit=${limit}`)),
-  pins: () => cached<Pins>("pins", 15000, () => req<Pins>("/api/pins")),
-  pinsResolved: () => cached<PinsResolved>("pinsResolved", 15000, () => req<PinsResolved>("/api/pins/resolved")),
+  facets: query(() => "facets", 30000, () => req<Facets>("/api/library/facets")),
+  libraryStats: query(() => "stats", 15000, () => req<LibraryStats>("/api/library/stats")),
+  history: query((limit: number) => `history?${limit}`, 15000, (limit) => req<HistoryTrack[]>(`/api/library/history?limit=${limit}`)),
+  pins: query(() => "pins", 15000, () => req<Pins>("/api/pins")),
+  pinsResolved: query(() => "pinsResolved", 15000, () => req<PinsResolved>("/api/pins/resolved")),
   togglePin: (kind: PinKind, id: string) =>
     req<{ kind: PinKind; id: string; pinned: boolean }>("/api/pins/toggle", post({ kind, id }))
       .then((r) => { bustCache("pins"); return r; }),
-  favorites: () => cached<Favorites>("favs", 15000, () => req<Favorites>("/api/favorites")),
-  favoritesResolved: () => cached<FavoritesResolved>("favsResolved", 15000, () => req<FavoritesResolved>("/api/favorites/resolved")),
+  favorites: query(() => "favs", 15000, () => req<Favorites>("/api/favorites"), () => bustCache("favsResolved")),
+  favoritesResolved: query(() => "favsResolved", 15000, () => req<FavoritesResolved>("/api/favorites/resolved")),
   toggleFavorite: (kind: FavKind, id: string) =>
     req<{ kind: FavKind; id: string; favorited: boolean }>("/api/favorites/toggle", post({ kind, id }))
       .then((r) => { bustCache("favs"); return r; }),
-  albums: () => cached<Album[]>("albums", 20000, () => req<Album[]>("/api/library/albums")),
-  album: (id: string) => req<AlbumDetail>(`/api/library/albums/${encodeURIComponent(id)}`),
-  artists: () => cached<Artist[]>("artists", 20000, () => req<Artist[]>("/api/library/artists")),
-  artist: (id: string) => req<ArtistDetail>(`/api/library/artists/${encodeURIComponent(id)}`),
+  albums: query(() => "albums", 20000, () => req<Album[]>("/api/library/albums")),
+  album: query((id: string) => `album/${id}`, 20000, (id) => req<AlbumDetail>(`/api/library/albums/${encodeURIComponent(id)}`)),
+  artists: query(() => "artists", 20000, () => req<Artist[]>("/api/library/artists")),
+  artist: query((id: string) => `artist/${id}`, 20000, (id) => req<ArtistDetail>(`/api/library/artists/${encodeURIComponent(id)}`)),
   search: (q: string, source?: string, filters: Record<string, string> = {}) =>
     req<SearchResults>(
       `/api/library/search?q=${encodeURIComponent(q)}${source ? `&source=${encodeURIComponent(source)}` : ""}${Object.entries(filters).map(([k, v]) => `&${k}=${encodeURIComponent(v)}`).join("")}`
     ),
   scan: (sourceId: string) =>
     req<unknown>("/api/library/scan", post({ source_id: sourceId }))
-      .then((r) => { bustCache("tracks", "albums", "artists", "facets", "stats", "history"); return r; }),
-  scanStatus: () => req<ScanStatus>("/api/library/scan/status"),
-  sources: () => cached<Source[]>("sources", 15000, () => req<Source[]>("/api/sources")),
-  addSource: (s: Source) => req<Source>("/api/sources", post(s)).then((r) => { bustCache("sources"); return r; }),
-  deleteSource: (id: string) => req<unknown>(`/api/sources/${encodeURIComponent(id)}`, del()).then((r) => { bustCache("sources"); return r; }),
+      .then((r) => { bustLibrary(); bustCache(`browse/src://${sourceId}/`); followScan(true); return r; }),
+  scanStatus: () => req<ScanStatus>("/api/library/scan/status").then((r) => { followScan(r.running); return r; }),
+  sources: query(() => "sources", 15000, () => req<Source[]>("/api/sources"), bustFolders),
+  addSource: (s: Source) => req<Source>("/api/sources", post(s)).then((r) => { bustSource(s.id); return r; }),
+  deleteSource: (id: string) => req<unknown>(`/api/sources/${encodeURIComponent(id)}`, del()).then((r) => { bustSource(id); return r; }),
   toggleSource: (id: string, enabled: boolean) =>
     req<unknown>(`/api/sources/${encodeURIComponent(id)}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ enabled }),
-    }).then((r) => { bustCache("sources"); return r; }),
+    }).then((r) => { bustSource(id); return r; }),
   updateSource: (id: string, s: Source) =>
     req<Source>(`/api/sources/${encodeURIComponent(id)}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ...s, id }),
-    }).then((r) => { bustCache("sources"); return r; }),
-  sourcesHealth: () => req<SourceHealth[]>("/api/sources/health"),
+    }).then((r) => { bustSource(id); return r; }),
+  sourcesHealth: query(() => "sourcesHealth", 5000, () => req<SourceHealth[]>("/api/sources/health")),
   probeSource: (id: string) =>
-    req<SourceHealth>(`/api/sources/${encodeURIComponent(id)}/probe`, post({})),
+    req<SourceHealth>(`/api/sources/${encodeURIComponent(id)}/probe`, post({})).then(async (h) => {
+      const list = await api.sourcesHealth().catch(() => null);
+      if (list) remember("sourcesHealth", [...list.filter((x) => x.source_id !== id), h]);
+      return h;
+    }),
   /** Déplace la source à l'index `to` (drag & drop des lignes, #464). */
   moveSourceTo: (id: string, to: number) =>
     req<{ id: string; order: string[] }>(`/api/sources/${encodeURIComponent(id)}/move`, post({ to }))
-      .then((r) => { bustCache("sources"); return r; }),
+      .then((r) => { bustCache("sources", "radios"); return r; }),
   /** Démarre le flux OAuth PKCE d'une source (Tidal #290) : renvoie l'URL d'autorisation à ouvrir.
    *  #507 : clés camelCase comme le backend (StartResponse serde camelCase) — du snake_case donnait undefined → about:blank. */
   oauthStart: (id: string) =>
-    req<{ authorizeUrl: string; redirectUri: string; port: number }>(`/api/sources/${encodeURIComponent(id)}/oauth/start`, post({})),
+    req<{ authorizeUrl: string; redirectUri: string; port: number }>(`/api/sources/${encodeURIComponent(id)}/oauth/start`, post({})).then((r) => { connecting.add(id); return r; }),
   oauthStatus: (id: string) =>
-    req<{ connected: boolean; expiresAt: number | null; expired: boolean | null; canRefresh: boolean | null; pending: boolean }>(`/api/sources/${encodeURIComponent(id)}/oauth/status`),
+    req<{ connected: boolean; expiresAt: number | null; expired: boolean | null; canRefresh: boolean | null; pending: boolean }>(`/api/sources/${encodeURIComponent(id)}/oauth/status`)
+      // A connection in progress just ended: the folders seen without the account are not right.
+      .then((r) => { if (r.connected && connecting.delete(id)) bustSource(id); return r; }),
   oauthLogout: (id: string) =>
-    req<{ connected: boolean }>(`/api/sources/${encodeURIComponent(id)}/oauth/logout`, post({})),
+    req<{ connected: boolean }>(`/api/sources/${encodeURIComponent(id)}/oauth/logout`, post({})).then((r) => { bustSource(id); return r; }),
   /** Colle un token de session (Qobuz userAuthToken #289, Tidal accessToken/refreshToken #540) : validé puis stocké en local 0600. */
   oauthToken: (id: string, body: { userAuthToken?: string; accessToken?: string; refreshToken?: string; appId?: string; appSecret?: string }) =>
-    req<{ connected: boolean; user: string | null }>(`/api/sources/${encodeURIComponent(id)}/oauth/token`, post(body)),
+    req<{ connected: boolean; user: string | null }>(`/api/sources/${encodeURIComponent(id)}/oauth/token`, post(body)).then((r) => { bustSource(id); return r; }),
   /** #538 — sonde de lecture d'une source : l'URL signée est résolue côté serveur et jamais renvoyée. */
   testSourcePlayback: (id: string, body: { trackId?: string } = {}) =>
     req<{ ok: boolean; track_id: string; track: string | null; format: unknown; url_ok: boolean }>(`/api/sources/${encodeURIComponent(id)}/test-playback`, post(body)),
-  browse: (uri: string) => req<BrowseEntry[]>(`/api/browse?uri=${encodeURIComponent(uri)}`),
+  browse: query((uri: string) => `browse/${uri}`, browseTtl, (uri) => req<BrowseEntry[]>(`/api/browse?uri=${encodeURIComponent(uri)}`)),
   /** Liste les sous-dossiers d'un chemin hôte (path vide = racines) (#151). */
   fsBrowse: (path: string) => req<FsBrowse>(`/api/fs/browse?path=${encodeURIComponent(path)}`),
   /** Extrait une archive .zip d'une source locale/USB à côté du .zip (#152). */
   extractSource: (id: string, uri: string) =>
-    req<ExtractReport>(`/api/sources/${encodeURIComponent(id)}/extract`, post({ uri })),
+    req<ExtractReport>(`/api/sources/${encodeURIComponent(id)}/extract`, post({ uri })).then((r) => { bustCache("browse/"); return r; }),
   extractStatus: (id: string) =>
     req<ExtractProgress | null>(`/api/sources/${encodeURIComponent(id)}/extract/status`),
-  radios: () => cached<RadioList>("radios", 15000, () => req<RadioList>("/api/radios")),
+  radios: query(() => "radios", 15000, () => req<RadioList>("/api/radios")),
   multiroomState: () => req<MultiroomState>("/api/multiroom/state"),
   mrCreateGroup: (name: string) => req<MrGroup>("/api/multiroom/groups", post({ name })),
   mrDeleteGroup: (id: string) => req<{ removed: boolean }>(`/api/multiroom/groups/${encodeURIComponent(id)}`, del()),
@@ -1345,39 +1357,41 @@ export const api = {
   // enregistrement radio (#101)
   recordStatus: () => req<RecordStatus>("/api/radio/record/status"),
   recordStart: (url: string) => req<RecordStatus>("/api/radio/record/start", post({ url })),
-  recordStop: () => req<RecordStatus>("/api/radio/record/stop", post({})),
+  recordStop: () => req<RecordStatus>("/api/radio/record/stop", post({})).then((r) => { bustCache("browse/"); followScan(true); return r; }), // the server scans again
   /** Supprime un fichier d'enregistrement radio (#184). */
-  deleteRecording: (uri: string) => req<{ removed: string }>(`/api/radio/record/file?uri=${encodeURIComponent(uri)}`, del()),
+  deleteRecording: (uri: string) => req<{ removed: string }>(`/api/radio/record/file?uri=${encodeURIComponent(uri)}`, del()).then((r) => { bustCache("browse/"); return r; }),
   /** Supprime un fichier quelconque d'une source locale/USB (#208). */
-  deleteFile: (uri: string) => req<{ removed: string }>(`/api/browse/file?uri=${encodeURIComponent(uri)}`, del()),
-  /** Podcasts (#81) : q vide = abonnements, sinon recherche iTunes. */
-  podcasts: (q = "", limit = 30) => req<PodcastShow[]>(`/api/podcasts?q=${encodeURIComponent(q)}&limit=${limit}`),
-  podcastFeed: (url: string) => req<PodcastFeed>(`/api/podcasts/feed?url=${encodeURIComponent(url)}`),
-  podcastSubscriptions: () => req<PodcastShow[]>("/api/podcasts/subscriptions"),
+  deleteFile: (uri: string) => req<{ removed: string }>(`/api/browse/file?uri=${encodeURIComponent(uri)}`, del()).then((r) => { bustCache("browse/"); return r; }),
+  /** Podcasts (#81) : recherche iTunes. */
+  podcasts: query((q: string) => `podcasts?${q}`, OUTSIDE_MS, (q) => req<PodcastShow[]>(`/api/podcasts?q=${encodeURIComponent(q)}&limit=30`)),
+  podcastFeed: query((url: string) => `podcastFeed?${url}`, OUTSIDE_MS, (url) => req<PodcastFeed>(`/api/podcasts/feed?url=${encodeURIComponent(url)}`)),
+  podcastSubscriptions: query(() => "podcastSubscriptions", 15000, () => req<PodcastShow[]>("/api/podcasts/subscriptions")),
   podcastSubscribe: (s: { feed_url: string; title: string; artwork: string; author: string }) =>
-    req<PodcastShow[]>("/api/podcasts/subscribe", post(s)),
-  podcastUnsubscribe: (id: string) => req<PodcastShow[]>(`/api/podcasts/subscriptions/${encodeURIComponent(id)}`, del()),
+    req<PodcastShow[]>("/api/podcasts/subscribe", post(s)).then((r) => { bustCache("podcastSubscriptions"); return r; }),
+  podcastUnsubscribe: (id: string) =>
+    req<PodcastShow[]>(`/api/podcasts/subscriptions/${encodeURIComponent(id)}`, del()).then((r) => { bustCache("podcastSubscriptions"); return r; }),
   playPodcastEpisode: (e: { url: string; title: string; show: string; duration_secs?: number | null }) =>
     command("/api/podcasts/play", post(e)),
   browseTree: (uri: string) => req<BrowseEntry[]>(`/api/browse/tree?uri=${encodeURIComponent(uri)}`),
   usbDevices: () => req<MountInfo[]>("/api/usb/devices"),
   /** Découverte SSDP des serveurs UPnP/DLNA du LAN (cache 30 s côté serveur). */
   upnpDiscover: (force?: boolean) => req<UpnpDevice[]>(`/api/upnp/discover${force ? "?force=true" : ""}`),
-  copy: (from: string, to: string) => req<CopyReport>("/api/transfer/copy", post({ from, to })),
+  copy: (from: string, to: string) => req<CopyReport>("/api/transfer/copy", post({ from, to })).then((r) => { bustCache("browse/"); return r; }),
   exportUrl: (uri: string, name?: string) =>
     `/api/export?uri=${encodeURIComponent(uri)}${name ? `&name=${encodeURIComponent(name)}` : ""}`,
   albumExportUrl: (albumId: string) => `/api/library/albums/${encodeURIComponent(albumId)}/export`,
-  playlists: () => cached<Playlist[]>("playlists", 15000, () => req<Playlist[]>("/api/playlists")),
+  playlists: query(() => "playlists", 15000, () => req<Playlist[]>("/api/playlists")),
   addPlaylist: (name: string, trackIds?: string[], uri?: string, rules?: SmartRules) =>
     req<Playlist>("/api/playlists", post({ name, track_ids: trackIds, uri, rules: rules ?? null })).then((r) => { bustCache("playlists"); return r; }),
   updatePlaylist: (id: string, patch: { name?: string; rules?: SmartRules | null; track_ids?: string[] }) =>
-    req<Playlist>(`/api/playlists/${encodeURIComponent(id)}`, patchReq(patch)).then((r) => { bustCache("playlists"); return r; }),
-  playlist: (id: string) => req<PlaylistDetail>(`/api/playlists/${encodeURIComponent(id)}`),
+    req<Playlist>(`/api/playlists/${encodeURIComponent(id)}`, patchReq(patch)).then((r) => { bustCache("playlists", `playlist/${id}`, "pinsResolved"); return r; }),
+  playlist: query((id: string) => `playlist/${id}`, 15000, (id) => req<PlaylistDetail>(`/api/playlists/${encodeURIComponent(id)}`)),
   deletePlaylist: (id: string) =>
-    req<unknown>(`/api/playlists/${encodeURIComponent(id)}`, del()).then((r) => { bustCache("playlists"); return r; }),
+    req<unknown>(`/api/playlists/${encodeURIComponent(id)}`, del()).then((r) => { bustCache("playlists", `playlist/${id}`, "pins"); return r; }),
   playPlaylist: (id: string) => command(`/api/playlists/${encodeURIComponent(id)}/play`, post({})),
   playlistAdd: (id: string, uri: string) =>
-    req<{ playlist: Playlist; added: number }>(`/api/playlists/${encodeURIComponent(id)}/add`, post({ uri })),
+    req<{ playlist: Playlist; added: number }>(`/api/playlists/${encodeURIComponent(id)}/add`, post({ uri }))
+      .then((r) => { bustCache("playlists", `playlist/${id}`, "pinsResolved"); return r; }),
   listShares: () => req<ShareLink[]>("/api/shares"),
   createShare: (kind: ShareLink["kind"], id: string, expires_in_secs?: number) =>
     req<ShareLink>("/api/shares", post({ kind, id, expires_in_secs })),
@@ -1402,7 +1416,7 @@ export const api = {
   updateRestart: () => req<{ ok: boolean; message: string }>("/api/system/update/restart", post({})),
   ytdlpStatus: () => req<YtdlpStatus>("/api/ytdlp/status"),
   ytdlpInstall: () => req<YtdlpInstallResult>("/api/ytdlp/install", post({})),
-  settings: () => req<Settings>("/api/settings"),
+  settings: () => req<Settings>("/api/settings").then(followLanguage),
   signalPath: () => req<SignalPath>("/api/signal-path"),
   netInterfaces: () => req<NetInterface[]>("/api/network/interfaces"),
   netInterfaceAction: (name: string, action: "up" | "down") =>
@@ -1469,7 +1483,7 @@ export const api = {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(s),
-    }),
+    }).then(followLanguage),
   streamCache: () => req<StreamCacheInfo>("/api/stream-cache"),
   clearStreamCache: () =>
     req<StreamCacheInfo>("/api/stream-cache", { ...del(), body: undefined }),
@@ -1493,7 +1507,7 @@ export const api = {
     }
     return r.text();
   },
-  systemReset: () => req<unknown>("/api/system/reset", post({ confirm: "RESET" })),
+  systemReset: () => req<unknown>("/api/system/reset", post({ confirm: "RESET" })).then((r) => { clearCache(); return r; }),
   backup: async (): Promise<Blob> => {
     const r = await http("/api/settings/backup");
     if (!r.ok) throw new Error(await errMsg(r));
@@ -1506,17 +1520,18 @@ export const api = {
       body: file,
     });
     if (!r.ok) throw new Error(await errMsg(r));
+    clearCache();
     return r.json();
   },
   backupWebdav: (p: WebdavTarget) => req<BackupPushReport>("/api/settings/backup/webdav", post(p)),
-  restoreWebdav: (p: WebdavTarget) => req<BackupRestoreReport>("/api/settings/restore/webdav", post(p)),
+  restoreWebdav: (p: WebdavTarget) => req<BackupRestoreReport>("/api/settings/restore/webdav", post(p)).then((r) => { clearCache(); return r; }),
   lastfmTest: () => req<{ ok: boolean; name: string | null; playcount: unknown; url: string | null }>("/api/lastfm/test", post({})),
   lastfmToken: () => req<{ token: string; auth_url: string }>("/api/lastfm/token", post({})),
   lastfmSession: (token: string) => req<{ session_key: string; name: string }>("/api/lastfm/session", post({ token })),
   listenbrainzTest: () => req<{ ok: boolean; user: string | null }>("/api/listenbrainz/test", post({})),
   discordTest: () => req<{ ok: boolean; detail: string | null }>("/api/discord/test", post({})),
-  listenStats: (period: "7d" | "30d" | "365d" | "all", limit = 10) =>
-    req<ListenStats>(`/api/listens/stats?period=${period}&limit=${limit}`),
+  listenStats: query((period: "7d" | "30d" | "365d" | "all", limit: number) => `listens?${period}&${limit}`, 15000,
+    (period, limit) => req<ListenStats>(`/api/listens/stats?period=${period}&limit=${limit}`)),
   reboot: () => req<unknown>("/api/system/reboot", post({})),
   shutdown: () => req<unknown>("/api/system/shutdown", post({})),
   ripStatus: () => req<RipStatus>("/api/ripcd/status"),
@@ -1548,7 +1563,7 @@ export const api = {
   albumImageUrl: (albumId: string) => imgUrl(`/api/library/album_image/${encodeURIComponent(albumId)}`),
   artistImageUrl: (artistId: string) => imgUrl(`/api/library/artist_image/${encodeURIComponent(artistId)}`),
   artistImageByNameUrl: (name: string) => imgUrl(`/api/artist_image/name/${encodeURIComponent(name)}`),
-  artistInfo: (artistId: string) => req<ArtistInfo>(`/api/library/artist_info/${encodeURIComponent(artistId)}`),
+  artistInfo: query((id: string) => `artistInfo/${id}`, OUTSIDE_MS, (id) => req<ArtistInfo>(`/api/library/artist_info/${encodeURIComponent(id)}`)),
   lyrics: (trackId: string) => req<LyricsResponse>(`/api/lyrics/${encodeURIComponent(trackId)}`),
   /** Lyrics of a live stream's ICY title, by artist and title (#672). */
   lyricsLookup: (artist: string, title: string) =>
