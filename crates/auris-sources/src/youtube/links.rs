@@ -11,6 +11,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use auris_core::{AurisError, MutexExt, Result};
 
+use crate::http::{HttpFile, HttpSource};
+
 /// Life of a link that carries no `expire` parameter.
 pub(super) const DEFAULT_TTL: Duration = Duration::from_secs(5 * 3600);
 
@@ -45,6 +47,26 @@ pub(super) fn valid_until(url: &str, now: SystemTime) -> SystemTime {
 /// The opening of a link was refused with HTTP 403: expired or revoked.
 pub(super) fn is_forbidden(err: &AurisError) -> bool {
     matches!(err, AurisError::Network(msg) if msg.contains("HTTP 403"))
+}
+
+/// Opens a link that is served to its end. YouTube sometimes serves only the
+/// start of the file, and answers 403 beyond, for as long as the link lives
+/// (#1035): the 403 is returned here, as for a link refused at once. Any other
+/// failure at the end is left to the decoder.
+pub(super) fn open_whole(http: &HttpSource, url: &str) -> Result<HttpFile> {
+    let mut file = http.open_url(url)?;
+    match file.check_end() {
+        Err(e) if is_forbidden(&e) => Err(e),
+        _ => Ok(file),
+    }
+}
+
+/// Final refusal, for the user: no link in it, it holds the public IP address.
+fn refused() -> AurisError {
+    AurisError::Network(
+        "YouTube refuse ce titre (HTTP 403), même avec un nouveau lien : réessayez plus tard"
+            .into(),
+    )
 }
 
 /// Links by video id, with their end of validity.
@@ -87,13 +109,19 @@ impl LinkCache {
         Ok(url)
     }
 
-    /// Drops the link of `key` (refused with a 403).
-    pub(super) fn forget(&self, key: &str) {
-        self.links.lock_or_recover().remove(key);
+    /// Drops the link `url` of `key` (refused with a 403), but not the one
+    /// another opening of the same track has already put in its place.
+    pub(super) fn forget(&self, key: &str, url: &str) {
+        let mut links = self.links.lock_or_recover();
+        if links.get(key).is_some_and(|(kept, _)| kept == url) {
+            links.remove(key);
+        }
     }
 
     /// Opens the link of `key` (cached or resolved). Refused with a 403
-    /// (expired or revoked): one new resolution, never more.
+    /// (expired, revoked, or served only in part): one new resolution, never
+    /// more. A second refusal is an error: a track cut after a minute would
+    /// look like a track that ended.
     pub(super) fn open_link<T>(
         &self,
         key: &str,
@@ -104,9 +132,9 @@ impl LinkCache {
         match open(&url) {
             Err(e) if is_forbidden(&e) => {
                 tracing::warn!("youtube: lien refusé (403) pour {key}, nouvelle résolution");
-                self.forget(key);
+                self.forget(key, &url);
                 let url = self.get_or_resolve(key, SystemTime::now(), &resolve)?;
-                open(&url)
+                open(&url).map_err(|e| if is_forbidden(&e) { refused() } else { e })
             }
             other => other,
         }
@@ -225,11 +253,23 @@ mod tests {
             .get_or_resolve("v", at(1_800_018_000), resolve)
             .unwrap();
         assert_eq!(calls.get(), 2, "expired link");
-        cache.forget("v");
+        cache.forget("v", LINK);
         cache
             .get_or_resolve("v", at(1_800_000_000), resolve)
             .unwrap();
         assert_eq!(calls.get(), 3, "forgotten link");
+    }
+
+    #[test]
+    fn a_late_refusal_keeps_the_link_that_replaced_it_1035() {
+        // two openings of the same refused link: the first has replaced it
+        let cache = LinkCache::default();
+        let now = at(1_800_000_000);
+        let resolve = || Ok(LINK.to_string());
+        cache.get_or_resolve("v", now, resolve).unwrap();
+        cache.forget("v", "https://x/the-refused-link");
+        let again = || panic!("a third extraction");
+        assert_eq!(cache.get_or_resolve("v", now, again).unwrap(), LINK);
     }
 
     #[test]
