@@ -615,8 +615,8 @@ test.describe("Parcourir — filtre de format d'un item archive.org (#552)", () 
       await expect(rows.filter({ hasText: ".dsf" })).toHaveCount(1);
       expect(decodeURIComponent(lastBrowse)).toContain("format=dsf-dff");
       await chips.filter({ hasText: "Tous formats" }).click();
-      await expect(rows).toHaveCount(4);
-      expect(decodeURIComponent(lastBrowse)).not.toContain("format=");
+      await expect(rows).toHaveCount(4); // already seen: from memory (#1058)
+      await expect(chips.filter({ hasText: "Tous formats" })).toHaveClass(/active/);
     });
   });
 });

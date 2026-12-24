@@ -8,8 +8,10 @@ import { playingRow, type NowPlaying } from "../nowPlaying";
 import { dotClassOf } from "../sourcehealth";
 import { breadcrumbCrumbs, crumbDepth, pushCrumbSeg } from "../breadcrumb";
 import { allSourcesEntries, archiveItemId, autoListView, groupRootEntries, hasRemoteCovers, isArchiveItemUri, isRecordingUri, isScannableKind, kindIconName, kindLabel, sourceCardSub, sourceIdFromUri } from "../sources";
+import { useCached, useSayError } from "../pageCache";
 import { withFormatQuery } from "../searchSort";
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { forgetPlace, LongList, useKept, usePlace } from "../usePlace";
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 
 type MenuState = { x: number; y: number; entry: BrowseEntry } | null;
 
@@ -17,26 +19,26 @@ type MenuState = { x: number; y: number; entry: BrowseEntry } | null;
 /// contiennent des '/', on ne peut pas reconstruire l'URI depuis les noms).
 type BrowseSeg = { name: string; uri: string };
 
+const NO_PATH: BrowseSeg[] = [];
+const NO_ENTRIES: BrowseEntry[] = [];
+
 export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, act, say, browseTarget, onBrowseTargetDone, onBack, current }: { sources: Source[]; src: string | null; upnpDevs: UpnpDevice[]; health: Record<string, SourceHealth>; onPickSource: (id: string | null) => void; playUri: (u: string, title?: string) => void; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void; browseTarget?: string | null; onBrowseTargetDone?: () => void; onBack?: () => void; current?: NowPlaying | null }) {
   const handlers = useRef<{ open: (e: BrowseEntry) => void; menu: (ev: MouseEvent, e: BrowseEntry) => void }>(null!);
-  const [path, setPath] = useState<BrowseSeg[]>([]);
-  const [entries, setEntries] = useState<BrowseEntry[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [grid, setGrid] = useState(true);
+  // The folder open in a source; another source opens at its root.
+  const [place, setPlace] = useKept<{ src: string | null; path: BrowseSeg[] }>("browse", { src, path: [] });
+  const path = place.src === src ? place.path : NO_PATH;
+  const setPath = (next: BrowseSeg[]) => setPlace({ src, path: next });
   // #510 : pour les sources streaming à pochettes distantes (qobuz, jamendo),
   // un dossier 100 % audio (playlist, album) s'affiche par défaut en liste
   // comme play.qobuz.com ; dès que l'utilisateur touche au sélecteur, son
   // choix est conservé.
-  const gridTouched = useRef(false);
-  const toggleGrid = (g: boolean) => { gridTouched.current = true; setGrid(g); };
+  const [gridChoice, setGridChoice] = useKept<boolean | null>("browse.grid", null);
   const [menu, setMenu] = useState<MenuState>(null);
   const [menuSub, setMenuSub] = useState<null | "playlists">(null);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [copyTarget, setCopyTarget] = useState<BrowseEntry | null>(null);
   // #152 : extraction d'une archive .zip en cours.
   const [extracting, setExtracting] = useState(false);
-  // #184 : bump pour recharger la liste après suppression d'un enregistrement.
-  const [refresh, setRefresh] = useState(0);
   // #160 : aucune source sélectionnée -> racine « Toutes les sources »
   const allRoot = src === null;
   const id = src;
@@ -51,7 +53,14 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
   const isItemDir = !allRoot && srcKind === "archive" && isArchiveItemUri(rawUri);
   const curUri = isItemDir && fmt ? withFormatQuery(rawUri, fmt) : rawUri;
 
-  useEffect(() => { setPath([]); setFmt(""); }, [id]);
+  // racine « Toutes les sources » : liste client, pas d'appel API
+  const rootEntries = useMemo(() => allSourcesEntries(sources, upnpDevs), [sources, upnpDevs]);
+  const folder = useCached(rootUri ? api.browse : null, curUri);
+  useSayError(say, folder);
+  const entries = allRoot ? rootEntries : folder.data ?? NO_ENTRIES;
+  const loading = !!rootUri && !folder.data && !folder.error;
+  const pageOf = (uri: string) => `browse/${uri}`;
+  usePlace(pageOf(curUri), !loading);
   // #671: Back returns to where Browse was opened from (search), else goes up one level.
   const entryDepth = useRef(0);
   const goBack = onBack && path.length <= entryDepth.current ? onBack
@@ -84,25 +93,12 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
   useEffect(() => {
     setMenu(null);
     setMenuSub(null);
-    if (allRoot) {
-      // racine « Toutes les sources » : liste client, pas d'appel API
-      setEntries(allSourcesEntries(sources, upnpDevs));
-      setLoading(false);
-      return;
-    }
-    if (!rootUri) return;
-    setLoading(true);
-    api.browse(curUri).then(setEntries).catch((e) => say(e instanceof Error ? e.message : String(e))).finally(() => setLoading(false));
-  }, [id, curUri, allRoot, sources, upnpDevs, say, refresh]);
+  }, [id, curUri]);
 
   // #510 : vue liste automatique pour les dossiers 100 % pistes/articles des
   // sources autoListView (qobuz, jamendo) — comme la page playlist de play.qobuz.com.
-  // (calculé depuis les props : ce hook est avant le return anticipé)
   const autoList = sources.some((s2) => s2.id === id && autoListView(s2.kind));
-  useEffect(() => {
-    if (gridTouched.current || !autoList) return;
-    setGrid(!(entries.length > 0 && entries.every((e) => !e.is_dir)));
-  }, [entries, autoList]);
+  const grid = gridChoice ?? !(autoList && entries.length > 0 && entries.every((e) => !e.is_dir));
 
   if (!allRoot && !rootUri) return <div className="empty">Aucune source configurée — ajoutez-en une dans « Sources &amp; réglages ».</div>;
   const source = sources.find((s) => s.id === id);
@@ -121,9 +117,10 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
 
   // Un clic simple ouvre un dossier ou lance un fichier audio (plus de double clic).
   const openEntry = (e: BrowseEntry) => {
+    if (e.is_dir) forgetPlace(pageOf(e.uri)); // opened, not come back to: at its top
     if (allRoot) { const sid = sourceIdFromUri(e.uri); if (sid) onPickSource(sid); return; }
     // #507 : setPath fonctionnel + dédup par uri — recliquer une card pendant le chargement n'empile plus le fil d'Ariane
-    if (e.is_dir) setPath((p) => pushCrumbSeg(p, { name: e.name, uri: e.uri }));
+    if (e.is_dir) setPlace((p) => ({ src, path: pushCrumbSeg(p.src === src ? p.path : [], { name: e.name, uri: e.uri }) }));
     else if (e.is_audio) playUri(e.uri, e.name);
   };
 
@@ -172,7 +169,6 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
     try {
       const rep = await api.extractSource(id, entry.uri);
       say(t("Archive extraite : {n} fichiers vers {dest}", { n: rep.files, dest: rep.dest }));
-      setRefresh((r) => r + 1);
     } catch (e) {
       say(e instanceof Error ? e.message : String(e));
     } finally {
@@ -187,10 +183,7 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
       ? t("Supprimer « {name} » de vos enregistrements radio ?", { name: entry.name })
       : t("Supprimer définitivement « {name} » ?", { name: entry.name });
     if (!window.confirm(msg)) return;
-    act(async () => {
-      await api.deleteFile(entry.uri);
-      setRefresh((n) => n + 1);
-    }, recording ? t("Enregistrement supprimé") : t("Fichier supprimé"));
+    act(() => api.deleteFile(entry.uri), recording ? t("Enregistrement supprimé") : t("Fichier supprimé"));
   };
 
   handlers.current = { open: openEntry, menu: openMenu };
@@ -244,8 +237,8 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
           </>
         )}
         <div className="seg">
-          <button className={`seg-btn icon ${grid ? "active" : ""}`} onClick={() => toggleGrid(true)} title="Grille"><Icon name="grid" size={16} /></button>
-          <button className={`seg-btn icon ${!grid ? "active" : ""}`} onClick={() => toggleGrid(false)} title="Liste"><Icon name="list" size={16} /></button>
+          <button className={`seg-btn icon ${grid ? "active" : ""}`} onClick={() => setGridChoice(true)} title="Grille"><Icon name="grid" size={16} /></button>
+          <button className={`seg-btn icon ${!grid ? "active" : ""}`} onClick={() => setGridChoice(false)} title="Liste"><Icon name="list" size={16} /></button>
         </div>
       </div>
       <h1><Icon name={allRoot ? "server" : source ? kindIconName(source.kind) : "server"} size={28} /> {rootName}</h1>
@@ -274,9 +267,9 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
         </>
       )}
       {!loading && grid && !allRoot && (
-        <div className="grid">{entries.map(cardEl)}</div>
+        <LongList key={curUri} page={pageOf(curUri)} items={entries} className="grid">{cardEl}</LongList>
       )}
-      {!loading && !grid && entries.map((e) => <BrowseRow key={e.uri} {...itemProps(e)} />)}
+      {!loading && !grid && <LongList key={curUri} page={pageOf(curUri)} items={entries}>{(e) => <BrowseRow key={e.uri} {...itemProps(e)} />}</LongList>}
       {!loading && entries.length === 0 && <div className="empty">{allRoot ? "Aucune source configurée — ajoutez-en une dans « Sources & réglages »." : t("Dossier vide.")}</div>}
 
       {menu && (
