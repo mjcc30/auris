@@ -14,7 +14,7 @@ use serde::Deserialize;
 
 use auris_core::{AurisError, OutputMode};
 
-use crate::{ApiResult, AppState, WsEvent};
+use crate::{ApiResult, AppState, state_feed::Feed};
 
 // ---------- devices with an open UI (#668) ----------
 
@@ -83,6 +83,8 @@ fn clean_name(name: Option<&str>) -> String {
 pub(crate) struct ClientQuery {
     client: Option<String>,
     name: Option<String>,
+    /// Asks `/ws` for the light form: number of the queue already held (#1023).
+    queue_rev: Option<u64>,
 }
 
 /// `GET /api/player/clients`: devices with an open UI and the "Play here" target.
@@ -204,30 +206,30 @@ pub(crate) async fn ws_handler(
         if let Some((id, name)) = &device {
             s.live.join(id, name);
         }
-        handle_ws(socket, s.clone()).await;
+        handle_ws(socket, &s, q.queue_rev).await;
         if let Some((id, _)) = &device {
             s.live.leave(id);
         }
     })
 }
 
-async fn handle_ws(socket: axum::extract::ws::WebSocket, s: AppState) {
+async fn handle_ws(socket: axum::extract::ws::WebSocket, s: &AppState, held: Option<u64>) {
     let (mut tx, mut rx) = socket.split();
     let mut events = s.engine.events.subscribe();
     // send the current state immediately
-    let initial = WsEvent::state(&s.engine.state());
+    let mut feed = Feed::new(s.engine.clone(), held);
+    let initial = feed.hello();
     let _ = tx
-        .send(axum::extract::ws::Message::Text(
-            serde_json::to_string(&initial).unwrap_or_default().into(),
-        ))
+        .send(axum::extract::ws::Message::Text(initial.into()))
         .await;
     let send_task = tokio::spawn(async move {
         loop {
             match events.recv().await {
                 Ok(ev) => {
-                    let msg = axum::extract::ws::Message::Text(
-                        serde_json::to_string(&ev).unwrap_or_default().into(),
-                    );
+                    let Some(msg) = feed.message(&ev) else {
+                        continue;
+                    };
+                    let msg = axum::extract::ws::Message::Text(msg.into());
                     if tx.send(msg).await.is_err() {
                         break;
                     }

@@ -419,7 +419,8 @@ mod tests {
                 auris_core::Track::new("src://nas/a.flac".into(), "nas".into()),
                 b,
                 auris_core::Track::new("src://nas/c.flac".into(), "nas".into()),
-            ];
+            ]
+            .into();
             st.queue_index = Some(0);
             st.shuffle = false;
             st.repeat = RepeatMode::Off;

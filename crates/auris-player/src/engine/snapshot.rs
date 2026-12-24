@@ -37,7 +37,7 @@ mod tests {
     use std::net::TcpListener;
     use std::time::{Duration, Instant};
 
-    use auris_core::Track;
+    use auris_core::{Track, WsEvent};
 
     use super::super::{lock, tests::preload_test_engine};
 
@@ -78,9 +78,17 @@ mod tests {
         }
         let mut events = engine.events.subscribe();
         engine.publish();
-        let payload = events.try_recv().unwrap().payload;
-        assert_eq!(payload["stream_title"], "Daft Punk - One More Time");
-        assert_eq!(payload["stream_track"]["artist"], "Daft Punk");
-        assert_eq!(payload["stream_track"]["title"], "One More Time");
+        let WsEvent::State(st) = events.try_recv().unwrap() else {
+            panic!("not a state")
+        };
+        assert_eq!(
+            st.stream_title.as_deref(),
+            Some("Daft Punk - One More Time")
+        );
+        let track = st.stream_track.as_ref().unwrap();
+        assert_eq!(
+            (track.artist.as_str(), track.title.as_str()),
+            ("Daft Punk", "One More Time")
+        );
     }
 }
