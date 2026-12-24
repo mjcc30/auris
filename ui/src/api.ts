@@ -4,7 +4,7 @@ import { command, del, errMsg, http, patchReq, post, postText, put, req } from "
 import { isDemo } from "./demo";
 import type { AudioFormat, BrowseEntry, HistoryTrack, LiveClients, PlayerState, ServerState, Track } from "./apiPlayer";
 import { moreTitles, titles, tracksPage } from "./apiTitles";
-import { bustCache, clearCache, peek, query, remember } from "./pageCache";
+import { bustCache, clearCache, peek, query, remember, same } from "./pageCache";
 import { isScannableKind } from "./sources";
 
 // Ré-export des types du lecteur extraits dans apiPlayer.ts (#833) : les sites
@@ -1131,6 +1131,11 @@ const bustLibrary = () => bustCache("tracks", "album", "artist", "facets", "stat
 
 const bustSource = (id: string) => bustCache("sources", "radios", `browse/src://${id}/`);
 
+/** The folders of the sources changed or removed, here or on another device. */
+function bustFolders(before: Source[], now: Source[]): void {
+  for (const s of before) if (!same(s, now.find((n) => n.id === s.id))) bustCache(`browse/src://${s.id}/`);
+}
+
 const browseTtl = (uri: string): number => {
   const source = peek<Source[]>("sources")?.find((s) => uri.startsWith(`src://${s.id}/`));
   return source && !isScannableKind(source.kind) ? OUTSIDE_MS : 15000;
@@ -1256,7 +1261,7 @@ export const api = {
   togglePin: (kind: PinKind, id: string) =>
     req<{ kind: PinKind; id: string; pinned: boolean }>("/api/pins/toggle", post({ kind, id }))
       .then((r) => { bustCache("pins"); return r; }),
-  favorites: query(() => "favs", 15000, () => req<Favorites>("/api/favorites")),
+  favorites: query(() => "favs", 15000, () => req<Favorites>("/api/favorites"), () => bustCache("favsResolved")),
   favoritesResolved: query(() => "favsResolved", 15000, () => req<FavoritesResolved>("/api/favorites/resolved")),
   toggleFavorite: (kind: FavKind, id: string) =>
     req<{ kind: FavKind; id: string; favorited: boolean }>("/api/favorites/toggle", post({ kind, id }))
@@ -1273,7 +1278,7 @@ export const api = {
     req<unknown>("/api/library/scan", post({ source_id: sourceId }))
       .then((r) => { bustLibrary(); bustCache(`browse/src://${sourceId}/`); followScan(true); return r; }),
   scanStatus: () => req<ScanStatus>("/api/library/scan/status").then((r) => { followScan(r.running); return r; }),
-  sources: query(() => "sources", 15000, () => req<Source[]>("/api/sources")),
+  sources: query(() => "sources", 15000, () => req<Source[]>("/api/sources"), bustFolders),
   addSource: (s: Source) => req<Source>("/api/sources", post(s)).then((r) => { bustSource(s.id); return r; }),
   deleteSource: (id: string) => req<unknown>(`/api/sources/${encodeURIComponent(id)}`, del()).then((r) => { bustSource(id); return r; }),
   toggleSource: (id: string, enabled: boolean) =>
