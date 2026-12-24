@@ -1,13 +1,13 @@
 // Client API Auris + types miroirs du backend Rust.
 
-import { del, errMsg, http, patchReq, post, postText, put, req } from "./apiHttp";
+import { command, del, errMsg, http, patchReq, post, postText, put, req } from "./apiHttp";
 import { isDemo } from "./demo";
-import type { AudioFormat, BrowseEntry, HistoryTrack, LiveClients, PlayerState, Track } from "./apiPlayer";
+import type { AudioFormat, BrowseEntry, HistoryTrack, LiveClients, PlayerState, ServerState, Track } from "./apiPlayer";
 
 // Ré-export des types du lecteur extraits dans apiPlayer.ts (#833) : les sites
 // d'import existants (« from "../api" ») ne changent pas. Seuls les types
 // importés via « ../api » sont ré-exportés (knip).
-export type { AudioFormat, BrowseEntry, HistoryTrack, LiveClients, PlayerState, ResolvedSource, StreamTrack, Track } from "./apiPlayer";
+export type { AudioFormat, BrowseEntry, HistoryTrack, LiveClients, PlayerState, ResolvedSource, ServerState, StreamTrack, Track } from "./apiPlayer";
 import type { RemoteAccess, TailscaleCommandResult, TailscaleInstallResult, TailscaleStatus } from "./remoteAccess";
 import type { SpotifyEntity } from "./spotifyLink";
 import type {
@@ -1178,8 +1178,9 @@ export const api = {
   authStatus: () => req<AuthStatus>("/api/auth/status"),
   authLogin: (token: string) => req<{ ok: boolean; required: boolean }>("/api/auth/login", post({ token })),
   authLogout: () => req<{ ok: boolean }>("/api/auth/logout", post({})),
-  state: () => req<PlayerState>("/api/state"),
-  play: (uri: string, title?: string) => req<PlayerState>("/api/player/play", post({ uri, ...(title ? { title } : {}) })),
+  /** With the queue only if it is not the one numbered `queueRev` (#1023). */
+  state: (queueRev: number) => req<ServerState>("/api/state", { headers: { "x-queue-rev": String(queueRev) } }),
+  play: (uri: string, title?: string) => command("/api/player/play", post({ uri, ...(title ? { title } : {}) })),
   /** #582: reads a Spotify link into queue tracks (library copy or spotify:track:<id>).
    *  #872: `probe_uri` = browse URI of the same link on the Spotify probe source (30 s previews), when configured.
    *  #852: `cover_url`, `artist`, `year` = header of the album view. */
@@ -1194,9 +1195,9 @@ export const api = {
   /** #832: forget the chosen copy (« Oublier ce choix »). */
   spotifyForgetMatch: (uri: string) =>
     req<{ removed: boolean }>(`/api/spotify/match?uri=${encodeURIComponent(uri)}`, del()),
-  playTrack: (trackId: string) => req<PlayerState>("/api/player/play", post({ track_id: trackId })),
+  playTrack: (trackId: string) => command("/api/player/play", post({ track_id: trackId })),
   playQueue: (tracks: Track[], index = 0) =>
-    req<PlayerState>("/api/player/play", post({ queue: tracks, index })),
+    command("/api/player/play", post({ queue: tracks, index })),
   /** Instant Mix (#105) : file de titres similaires depuis un morceau/album/artiste. */
   mix: (kind: "track" | "album" | "artist", id: string, limit?: number) =>
     req<MixResult>("/api/mix", post({ kind, id, limit: limit ?? null })),
@@ -1207,26 +1208,26 @@ export const api = {
   flowStop: () => req<FlowStatus>("/api/flow/stop", post({})),
   /** Re-génère la suite de la file Flow si actif et en lecture (refresh horaire). */
   flowRefresh: () => req<FlowStatus>("/api/flow/refresh", post({})),
-  pause: () => req<PlayerState>("/api/player/pause", post({})),
-  resume: () => req<PlayerState>("/api/player/resume", post({})),
-  stop: () => req<PlayerState>("/api/player/stop", post({})),
-  next: () => req<PlayerState>("/api/player/next", post({})),
-  prev: () => req<PlayerState>("/api/player/prev", post({})),
-  seek: (secs: number) => req<PlayerState>("/api/player/seek", post({ secs })),
-  volume: (volume: number) => req<PlayerState>("/api/player/volume", post({ volume })),
-  mute: (muted: boolean) => req<PlayerState>("/api/player/mute", post({ muted })),
-  repeat: (mode: PlayerState["repeat"]) => req<PlayerState>("/api/player/repeat", post({ mode })),
+  pause: () => command("/api/player/pause", post({})),
+  resume: () => command("/api/player/resume", post({})),
+  stop: () => command("/api/player/stop", post({})),
+  next: () => command("/api/player/next", post({})),
+  prev: () => command("/api/player/prev", post({})),
+  seek: (secs: number) => command("/api/player/seek", post({ secs })),
+  volume: (volume: number) => command("/api/player/volume", post({ volume })),
+  mute: (muted: boolean) => command("/api/player/mute", post({ muted })),
+  repeat: (mode: PlayerState["repeat"]) => command("/api/player/repeat", post({ mode })),
   /** `client`: the open UI that plays (#668); absent, every browser plays. */
-  setOutput: (mode: PlayerState["output_mode"], client?: string) => req<PlayerState>("/api/player/output", post({ mode, ...(client ? { client } : {}) })),
+  setOutput: (mode: PlayerState["output_mode"], client?: string) => command("/api/player/output", post({ mode, ...(client ? { client } : {}) })),
   liveClients: () => req<LiveClients>("/api/player/clients"),
-  shuffle: (enabled: boolean) => req<PlayerState>("/api/player/shuffle", post({ enabled })),
+  shuffle: (enabled: boolean) => command("/api/player/shuffle", post({ enabled })),
   queue: () => req<Track[]>("/api/queue"),
-  clearQueue: () => req<unknown>("/api/queue/clear", post({})),
-  queueAdd: (uri: string, title?: string) => req<PlayerState>("/api/queue/add", post({ uri, ...(title ? { title } : {}) })),
-  queueAddNext: (uri: string, title?: string) => req<PlayerState>("/api/queue/add-next", post({ uri, ...(title ? { title } : {}) })),
-  queueAppend: (uris: string[], titles?: (string | null)[]) => req<{ added: number; state: PlayerState }>("/api/queue/append", post({ uris, ...(titles ? { titles } : {}) })),
-  removeQueueItem: (index: number) => req<PlayerState>(`/api/queue/${index}`, del()),
-  moveQueueItem: (from: number, to: number) => req<PlayerState>("/api/queue/move", post({ from, to })),
+  clearQueue: () => command("/api/queue/clear", post({})),
+  queueAdd: (uri: string, title?: string) => command("/api/queue/add", post({ uri, ...(title ? { title } : {}) })),
+  queueAddNext: (uri: string, title?: string) => command("/api/queue/add-next", post({ uri, ...(title ? { title } : {}) })),
+  queueAppend: (uris: string[], titles?: (string | null)[]) => command("/api/queue/append", post({ uris, ...(titles ? { titles } : {}) })),
+  removeQueueItem: (index: number) => command(`/api/queue/${index}`, del()),
+  moveQueueItem: (from: number, to: number) => command("/api/queue/move", post({ from, to })),
   tracks: (genre?: string, decade?: number) => {
     const p = new URLSearchParams();
     if (genre) p.set("genre", genre);
@@ -1332,8 +1333,8 @@ export const api = {
     req<RadioList>("/api/radios", post({ name, url })).then((r) => { bustCache("radios"); return r; }),
   deleteRadio: (id: string) =>
     req<RadioList>(`/api/radios/${encodeURIComponent(id)}`, del()).then((r) => { bustCache("radios"); return r; }),
-  playRadio: (id: string) => req<PlayerState>(`/api/radios/${encodeURIComponent(id)}/play`, post({})),
-  playRadioUrl: (name: string, url: string) => req<PlayerState>("/api/radios/play-url", post({ name, url })),
+  playRadio: (id: string) => command(`/api/radios/${encodeURIComponent(id)}/play`, post({})),
+  playRadioUrl: (name: string, url: string) => command("/api/radios/play-url", post({ name, url })),
   radiosDirGenres: () => req<DirTag[]>("/api/radios/dir/genres"),
   radiosDirCountries: () => req<DirCountry[]>("/api/radios/dir/countries"),
   radiosDirStations: (kind: string, value = "", limit = 100) =>
@@ -1357,7 +1358,7 @@ export const api = {
     req<PodcastShow[]>("/api/podcasts/subscribe", post(s)),
   podcastUnsubscribe: (id: string) => req<PodcastShow[]>(`/api/podcasts/subscriptions/${encodeURIComponent(id)}`, del()),
   playPodcastEpisode: (e: { url: string; title: string; show: string; duration_secs?: number | null }) =>
-    req<PlayerState>("/api/podcasts/play", post(e)),
+    command("/api/podcasts/play", post(e)),
   browseTree: (uri: string) => req<BrowseEntry[]>(`/api/browse/tree?uri=${encodeURIComponent(uri)}`),
   usbDevices: () => req<MountInfo[]>("/api/usb/devices"),
   /** Découverte SSDP des serveurs UPnP/DLNA du LAN (cache 30 s côté serveur). */
@@ -1374,7 +1375,7 @@ export const api = {
   playlist: (id: string) => req<PlaylistDetail>(`/api/playlists/${encodeURIComponent(id)}`),
   deletePlaylist: (id: string) =>
     req<unknown>(`/api/playlists/${encodeURIComponent(id)}`, del()).then((r) => { bustCache("playlists"); return r; }),
-  playPlaylist: (id: string) => req<PlayerState>(`/api/playlists/${encodeURIComponent(id)}/play`, post({})),
+  playPlaylist: (id: string) => command(`/api/playlists/${encodeURIComponent(id)}/play`, post({})),
   playlistAdd: (id: string, uri: string) =>
     req<{ playlist: Playlist; added: number }>(`/api/playlists/${encodeURIComponent(id)}/add`, post({ uri })),
   listShares: () => req<ShareLink[]>("/api/shares"),
@@ -1383,7 +1384,7 @@ export const api = {
   deleteShare: (token: string) => req<{ ok: boolean }>(`/api/shares/${encodeURIComponent(token)}`, del()),
   shareUrl: (token: string) => `${location.origin}/share/${token}`,
   devices: () => req<AudioDevice[]>("/api/audio/devices"),
-  selectDevice: (name: string | null) => req<PlayerState>("/api/audio/device", post({ name })),
+  selectDevice: (name: string | null) => command("/api/audio/device", post({ name })),
   dopStatus: () => req<DopStatus>("/api/audio/dop-status"),
   inputDevices: () => req<InputDevice[]>("/api/audio/input-devices"),
   dopSetup: (rate: number, device?: string | null) =>
@@ -1533,7 +1534,7 @@ export const api = {
   bluetoothDisconnect: (mac: string) => req<BtStatus>("/api/bluetooth/disconnect", post({ mac })),
   bluetoothTrust: (mac: string, trusted: boolean) => req<BtStatus>("/api/bluetooth/trust", post({ mac, trusted })),
   bluetoothRemove: (mac: string) => req<BtStatus>("/api/bluetooth/remove", post({ mac })),
-  bluetoothOutput: (mac: string) => req<PlayerState>("/api/bluetooth/output", post({ mac })),
+  bluetoothOutput: (mac: string) => command("/api/bluetooth/output", post({ mac })),
   /** Chromecast (CastV2) — #28. */
   castDevices: () => req<CastStatus>("/api/cast/devices"),
   castScan: (on: boolean) => req<CastStatus>("/api/cast/scan", post({ on })),
@@ -1541,8 +1542,8 @@ export const api = {
     req<CastStatus>("/api/cast/add", post({ host, ...(name ? { name } : {}), ...(port ? { port } : {}) })),
   castConnect: (id: string) => req<CastStatus>("/api/cast/connect", post({ id })),
   castDisconnect: () => req<CastStatus>("/api/cast/disconnect", post({})),
-  castOutput: (id: string) => req<PlayerState>("/api/cast/output", post({ id })),
-  castStop: () => req<PlayerState>("/api/cast/stop", post({})),
+  castOutput: (id: string) => command("/api/cast/output", post({ id })),
+  castStop: () => command("/api/cast/stop", post({})),
   coverUrl: (trackId: string) => imgUrl(`/api/library/cover/${encodeURIComponent(trackId)}`),
   albumImageUrl: (albumId: string) => imgUrl(`/api/library/album_image/${encodeURIComponent(albumId)}`),
   artistImageUrl: (artistId: string) => imgUrl(`/api/library/artist_image/${encodeURIComponent(artistId)}`),

@@ -81,3 +81,16 @@ describe("Queue (#432 réordonnancement façon Nova)", () => {
     expect((html.match(/class="playing"/g) || []).length).toBe(1);
   });
 });
+
+describe("Queue drawn again only when its rows change (#1023)", () => {
+  const props = (over: Partial<PlayerState>) => ({ state: { ...held, ...over }, autoMix: false }) as never;
+  const held = state();
+  const same = (Queue as unknown as { compare: (a: never, b: never) => boolean }).compare;
+
+  it("not for the clock, the volume or a state with the same queue", () => {
+    expect(same(props({}), props({ position_secs: 99, volume: 3 }))).toBe(true);
+  });
+
+  it.each<Partial<PlayerState>>([{ queue: [track(2)] }, { queue_index: 2 }, { status: "stopped" }, { is_live: true }])(
+    "for %o", (change) => expect(same(props({}), props(change))).toBe(false));
+});

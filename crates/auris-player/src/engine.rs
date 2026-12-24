@@ -215,7 +215,11 @@ impl Engine {
 
     fn publish(&self) {
         let st = snapshot(&self.state, &self.resolved_lookup);
-        let _ = self.events.send(WsEvent::state(&st));
+        let _ = self.events.send(WsEvent::state(st));
+    }
+
+    fn publish_queue(&self) {
+        let _ = self.events.send(WsEvent::Queue);
     }
 
     fn publish_msg(&self, kind: &str, msg: &str) {
@@ -335,7 +339,7 @@ impl Engine {
                 let t = crate::track_meta::track_from_uri(&uri, &TrackMeta::default(), None);
                 {
                     let mut st = lock::write(&self.state);
-                    st.queue = vec![t.clone()];
+                    st.queue = vec![t.clone()].into();
                     st.queue_index = Some(0);
                     // #770: same as play_queue_index — show the requested
                     // track now, not the previous one frozen until Ready.
@@ -353,7 +357,7 @@ impl Engine {
             Command::PlayQueue(tracks, idx) => {
                 {
                     let mut st = lock::write(&self.state);
-                    st.queue = tracks;
+                    st.queue = tracks.into();
                     st.queue_index = Some(idx.min(st.queue.len().saturating_sub(1)));
                     // a new queue: fresh shuffle cycle (#838).
                     // Lock ordering: state → shuffle_order (#838 iter 3).
@@ -367,20 +371,17 @@ impl Engine {
             Command::Enqueue(_t) => {
                 // the state is already updated synchronously by PlayerEngine::enqueue;
                 // we only publish the WebSocket event.
-                let q = lock::read(&self.state).queue.clone();
-                let _ = self.events.send(WsEvent::queue(&q));
+                self.publish_queue();
             }
             Command::EnqueueNext => {
                 // the state is already updated synchronously by
                 // PlayerEngine::enqueue_next; we only publish the WebSocket event.
-                let q = lock::read(&self.state).queue.clone();
-                let _ = self.events.send(WsEvent::queue(&q));
+                self.publish_queue();
             }
             Command::Pause => self.pause(),
             Command::Resume => self.resume(),
             Command::QueueRestored => {
-                let q = lock::read(&self.state).queue.clone();
-                let _ = self.events.send(WsEvent::queue(&q));
+                self.publish_queue();
                 self.publish();
             }
             Command::Stop => self.stop_playback(),
@@ -517,26 +518,25 @@ impl Engine {
             }
             Command::ClearQueue => {
                 self.stop_playback();
-                let q = {
+                {
                     let mut st = lock::write(&self.state);
-                    st.queue.clear();
+                    st.queue.empty();
                     // Lock ordering: state → shuffle_order (#838 iter 3).
                     *lock::write(&self.shuffle_order) = None;
-                    st.queue.clone()
-                };
-                let _ = self.events.send(WsEvent::queue(&q));
+                }
+                self.publish_queue();
             }
             Command::ReplaceUpcoming(tracks) => {
-                let q = {
+                {
                     let mut st = lock::write(&self.state);
                     let kept = match st.queue_index {
                         Some(idx) if idx < st.queue.len() => {
-                            let head: Vec<Track> = st.queue[..=idx].to_vec();
-                            st.queue = head.into_iter().chain(tracks).collect();
+                            st.queue.truncate(idx + 1);
+                            st.queue.extend(tracks);
                             Some(idx)
                         }
                         _ => {
-                            st.queue = tracks;
+                            st.queue = tracks.into();
                             st.queue_index = Some(0);
                             None
                         }
@@ -556,12 +556,11 @@ impl Engine {
                         }
                         None => *guard = None,
                     }
-                    st.queue.clone()
-                };
-                let _ = self.events.send(WsEvent::queue(&q));
+                }
+                self.publish_queue();
             }
             Command::RemoveQueueItem(i) => {
-                let q = {
+                {
                     let mut st = lock::write(&self.state);
                     if i < st.queue.len() {
                         st.queue.remove(i);
@@ -578,13 +577,12 @@ impl Engine {
                     if let Some(o) = lock::write(&self.shuffle_order).as_mut() {
                         o.on_remove(i, st.queue_index);
                     }
-                    st.queue.clone()
-                };
-                let _ = self.events.send(WsEvent::queue(&q));
+                }
+                self.publish_queue();
                 self.publish();
             }
             Command::MoveQueueItem { from, to } => {
-                let q = {
+                {
                     let mut st = lock::write(&self.state);
                     let mut moved = false;
                     if from < st.queue.len() && to < st.queue.len() && from != to {
@@ -608,9 +606,8 @@ impl Engine {
                     if moved && let Some(o) = lock::write(&self.shuffle_order).as_mut() {
                         o.on_move(from, to, st.queue_index);
                     }
-                    st.queue.clone()
-                };
-                let _ = self.events.send(WsEvent::queue(&q));
+                }
+                self.publish_queue();
                 self.publish();
             }
             Command::SelectDevice(name) => {
@@ -1593,7 +1590,7 @@ impl PlayerEngine {
                     }
                     if publish {
                         let st = snapshot(&state, &resolved_lookup);
-                        let _ = events.send(WsEvent::state(&st));
+                        let _ = events.send(WsEvent::state(st));
                     }
                 }
             });

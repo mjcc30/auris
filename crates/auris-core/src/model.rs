@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::lyrics::{StreamTrack, parse_icy_title};
-use crate::{AudioFormat, BrowseEntry, Track};
+use crate::{AudioFormat, BrowseEntry, Queue, Track};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Album {
@@ -648,7 +648,7 @@ pub struct PlayerState {
     pub muted: bool,
     pub repeat: RepeatMode,
     pub shuffle: bool,
-    pub queue: Vec<Track>,
+    pub queue: Queue,
     pub queue_index: Option<usize>,
     pub audio_device: Option<String>,
     pub current_format: Option<AudioFormat>,
@@ -747,7 +747,7 @@ impl Default for PlayerState {
             muted: false,
             repeat: RepeatMode::Off,
             shuffle: false,
-            queue: Vec::new(),
+            queue: Queue::default(),
             queue_index: None,
             audio_device: None,
             current_format: None,

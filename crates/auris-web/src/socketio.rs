@@ -10,6 +10,7 @@
 //! pong ("3"). Polling packets are prefixed `len:` and separated by \x1e.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use axum::{
@@ -23,16 +24,67 @@ type Request = axum::extract::Request;
 use tokio::sync::mpsc;
 
 use auris_core::RepeatMode;
+use auris_player::PlayerEngine;
 
 use crate::AppState;
 
 mod payload;
 use payload::{decode_payload, encode_payload};
 
+/// `pushState` or `pushQueue` of a session. One at most waits, and its text is
+/// made when it leaves: a client that does not read must not pile up whole
+/// queues (#1023).
+struct Push {
+    name: &'static str,
+    waiting: AtomicBool,
+}
+
+impl Push {
+    fn new(name: &'static str) -> Arc<Self> {
+        let waiting = AtomicBool::new(false);
+        Arc::new(Push { name, waiting })
+    }
+}
+
+enum Packet {
+    Text(String),
+    Push(Arc<Push>),
+}
+
+impl Packet {
+    fn text(self, engine: &PlayerEngine) -> String {
+        let push = match self {
+            Packet::Text(t) => return t,
+            Packet::Push(p) => p,
+        };
+        // before the read: a change that comes next pushes again
+        push.waiting.store(false, Ordering::SeqCst);
+        let st = engine.state();
+        let json = if push.name == "pushQueue" {
+            serde_json::to_string(&(push.name, st.queue))
+        } else {
+            serde_json::to_string(&(push.name, st))
+        };
+        format!("42{}", json.unwrap_or_default())
+    }
+}
+
 struct Session {
-    tx: mpsc::Sender<String>,
+    tx: mpsc::Sender<Packet>,
     /// Receiver of outgoing packets, "borrowed" for the duration of a long-poll.
-    rx: Mutex<Option<mpsc::Receiver<String>>>,
+    rx: Mutex<Option<mpsc::Receiver<Packet>>>,
+    state: Arc<Push>,
+    queue: Arc<Push>,
+}
+
+impl Session {
+    fn push(&self, p: &Arc<Push>) {
+        if !p.waiting.swap(true, Ordering::SeqCst)
+            && self.tx.try_send(Packet::Push(p.clone())).is_err()
+        {
+            p.waiting.store(false, Ordering::SeqCst);
+        }
+    }
 }
 
 /// Engine.IO session hub (#45).
@@ -49,12 +101,14 @@ impl SocketIoHub {
     /// Opens a session; returns the sid.
     pub fn open(&self) -> String {
         let sid = format!("{:016x}{:016x}", rand_u64(), rand_u64());
-        let (tx, rx) = mpsc::channel::<String>(256);
+        let (tx, rx) = mpsc::channel(256);
         self.sessions.lock().unwrap().insert(
             sid.clone(),
             Session {
                 tx,
                 rx: Mutex::new(Some(rx)),
+                state: Push::new("pushState"),
+                queue: Push::new("pushQueue"),
             },
         );
         sid
@@ -67,14 +121,33 @@ impl SocketIoHub {
     /// Sends a raw EIO packet to a session (noop if the session is closed).
     pub fn send(&self, sid: &str, packet: &str) {
         if let Some(sess) = self.sessions.lock().unwrap().get(sid) {
-            let _ = sess.tx.try_send(packet.to_string());
+            let _ = sess.tx.try_send(Packet::Text(packet.to_string()));
         }
     }
 
-    /// Broadcasts a packet to all sessions (pushState, pushQueue…).
+    /// Broadcasts a packet to all sessions (extraction progress).
     pub fn broadcast(&self, packet: &str) {
         for sess in self.sessions.lock().unwrap().values() {
-            let _ = sess.tx.try_send(packet.to_string());
+            let _ = sess.tx.try_send(Packet::Text(packet.to_string()));
+        }
+    }
+
+    /// `pushState` to every session, on each engine event.
+    pub(crate) fn broadcast_state(&self) {
+        for sess in self.sessions.lock().unwrap().values() {
+            sess.push(&sess.state);
+        }
+    }
+
+    fn push_state(&self, sid: &str) {
+        if let Some(sess) = self.sessions.lock().unwrap().get(sid) {
+            sess.push(&sess.state);
+        }
+    }
+
+    fn push_queue(&self, sid: &str) {
+        if let Some(sess) = self.sessions.lock().unwrap().get(sid) {
+            sess.push(&sess.queue);
         }
     }
 
@@ -83,7 +156,7 @@ impl SocketIoHub {
     }
 
     /// Borrows a session's receiver for a long-poll, restores it afterwards.
-    async fn poll(&self, sid: &str, wait: std::time::Duration) -> Vec<String> {
+    async fn poll(&self, sid: &str, wait: std::time::Duration) -> Vec<Packet> {
         let rx = self
             .sessions
             .lock()
@@ -91,7 +164,7 @@ impl SocketIoHub {
             .get(sid)
             .and_then(|s| s.rx.lock().unwrap().take());
         let Some(mut rx) = rx else {
-            return vec!["6".to_string()]; // noop
+            return vec![Packet::Text("6".into())]; // noop
         };
         let mut packets = Vec::new();
         if let Ok(Some(p)) = tokio::time::timeout(wait, rx.recv()).await {
@@ -104,7 +177,7 @@ impl SocketIoHub {
             *sess.rx.lock().unwrap() = Some(rx);
         }
         if packets.is_empty() {
-            packets.push("6".to_string()); // noop
+            packets.push(Packet::Text("6".into())); // noop
         }
         packets
     }
@@ -163,8 +236,8 @@ pub async fn socketio_get(State(s): State<AppState>, req: Request) -> Response {
             // socket.io 2.x: the server proactively connects the '/' namespace
             s.socketio
                 .send(&sid, &format!("40{}", serde_json::json!({ "sid": sid })));
-            push_state(&s, &sid);
-            push_queue(&s, &sid);
+            s.socketio.push_state(&sid);
+            s.socketio.push_queue(&sid);
             payload_response(vec![format!("0{}", open)])
         }
         Some(sid) => {
@@ -172,7 +245,7 @@ pub async fn socketio_get(State(s): State<AppState>, req: Request) -> Response {
                 .socketio
                 .poll(sid, std::time::Duration::from_millis(PING_INTERVAL_MS))
                 .await;
-            payload_response(packets)
+            payload_response(packets.into_iter().map(|p| p.text(&s.engine)).collect())
         }
     }
 }
@@ -224,8 +297,8 @@ fn handle_sio_packet(s: &AppState, sid: &str, packet: &str) {
         "0" => {
             s.socketio
                 .send(sid, &format!("40{}", serde_json::json!({ "sid": sid })));
-            push_state(s, sid);
-            push_queue(s, sid);
+            s.socketio.push_state(sid);
+            s.socketio.push_queue(sid);
         }
         "1" => s.socketio.close(sid),
         "2" => {
@@ -239,39 +312,12 @@ fn handle_sio_packet(s: &AppState, sid: &str, packet: &str) {
     }
 }
 
-fn push_state(s: &AppState, sid: &str) {
-    if let Ok(json) = serde_json::to_value(s.engine.state()) {
-        s.socketio.send(
-            sid,
-            &format!("42{}", serde_json::json!(["pushState", json])),
-        );
-    }
-}
-
-fn push_queue(s: &AppState, sid: &str) {
-    let q = s.engine.state().queue;
-    if let Ok(json) = serde_json::to_value(&q) {
-        s.socketio.send(
-            sid,
-            &format!("42{}", serde_json::json!(["pushQueue", json])),
-        );
-    }
-}
-
-/// Broadcasts pushState to all sessions (called on each engine event).
-pub fn broadcast_state(s: &AppState) {
-    if let Ok(json) = serde_json::to_value(s.engine.state()) {
-        s.socketio
-            .broadcast(&format!("42{}", serde_json::json!(["pushState", json])));
-    }
-}
-
 /// Volumio-style socket.io commands (v1.7) -> engine.
 fn dispatch(s: &AppState, sid: &str, name: &str, args: &[serde_json::Value]) {
     let e = &s.engine;
     match name {
-        "getState" => push_state(s, sid),
-        "getQueue" => push_queue(s, sid),
+        "getState" => s.socketio.push_state(sid),
+        "getQueue" => s.socketio.push_queue(sid),
         "play" => {
             if let Some(uri) = args
                 .first()
@@ -362,8 +408,8 @@ async fn ws_session(socket: axum::extract::ws::WebSocket, s: AppState, q: HashMa
     // socket.io connect + current state
     s.socketio
         .send(&sid, &format!("40{}", serde_json::json!({ "sid": sid })));
-    push_state(&s, &sid);
-    push_queue(&s, &sid);
+    s.socketio.push_state(&sid);
+    s.socketio.push_queue(&sid);
 
     // pumps the session's outgoing packets to the ws
     let out = {
@@ -376,10 +422,11 @@ async fn ws_session(socket: axum::extract::ws::WebSocket, s: AppState, q: HashMa
     let Some(mut out_rx) = out else {
         return;
     };
+    let engine = s.engine.clone();
     let send_task = tokio::spawn(async move {
         while let Some(p) = out_rx.recv().await {
             if tx
-                .send(axum::extract::ws::Message::Text(p.into()))
+                .send(axum::extract::ws::Message::Text(p.text(&engine).into()))
                 .await
                 .is_err()
             {
@@ -416,6 +463,12 @@ mod tests {
         assert_eq!(hub.session_count(), 1);
         hub.send(&sid, "3");
         hub.broadcast("42[]");
+        // one state waits at most, whatever the number of events (#1023)
+        for _ in 0..300 {
+            hub.broadcast_state();
+        }
+        let waiting = hub.sessions.lock().unwrap()[&sid].tx.clone();
+        assert_eq!(waiting.max_capacity() - waiting.capacity(), 3);
         hub.close(&sid);
         assert_eq!(hub.session_count(), 0);
     }

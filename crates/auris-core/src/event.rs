@@ -1,34 +1,34 @@
-//! Real-time events pushed over the WebSocket.
+//! Real-time events of the player.
 
-use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 
-use crate::{PlayerState, Track};
+use crate::PlayerState;
 
-/// Real-time events pushed over the WebSocket.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct WsEvent {
-    #[serde(rename = "type")]
-    pub kind: String,
-    pub payload: serde_json::Value,
+/// What the player tells its listeners. An event can wait long in the channel,
+/// behind a client that does not read: it never holds the tracks of the queue,
+/// each listener takes them from the player when it needs them (#1023).
+#[derive(Debug, Clone)]
+pub enum WsEvent {
+    /// The state changed, or its clock moved. Its `queue` has the number of the
+    /// queue of that moment ([`crate::Queue::rev`]) and no tracks.
+    State(Arc<PlayerState>),
+    /// The queue was edited.
+    Queue,
+    Message {
+        kind: String,
+        message: String,
+    },
 }
 
 impl WsEvent {
-    pub fn state(state: &PlayerState) -> Self {
-        WsEvent {
-            kind: "state".into(),
-            payload: serde_json::to_value(state).unwrap_or_default(),
-        }
+    pub fn state(mut state: PlayerState) -> Self {
+        state.queue = state.queue.name_only();
+        WsEvent::State(Arc::new(state))
     }
-    pub fn queue(queue: &[Track]) -> Self {
-        WsEvent {
-            kind: "queue".into(),
-            payload: serde_json::to_value(queue).unwrap_or_default(),
-        }
-    }
-    pub fn message(kind: &str, msg: &str) -> Self {
-        WsEvent {
+    pub fn message(kind: &str, message: &str) -> Self {
+        WsEvent::Message {
             kind: kind.into(),
-            payload: serde_json::json!({ "message": msg }),
+            message: message.into(),
         }
     }
 }

@@ -16,20 +16,25 @@ export async function errMsg(r: Response): Promise<string> {
   return msg;
 }
 
-export async function req<T>(path: string, init?: RequestInit): Promise<T> {
+async function accepted(path: string, init?: RequestInit): Promise<Response> {
   const r = await http(path, init);
   if (r.status === 401 && !path.startsWith("/api/auth/")) {
     // access token required (#97): the app shows the login screen
     window.dispatchEvent(new CustomEvent("auris:unauthorized"));
   }
-  if (!r.ok) {
-    let msg = `HTTP ${r.status}`;
-    try {
-      const j = await r.json();
-      if (j.error) msg = j.error;
-    } catch { /* keep the status */ }
-    throw new Error(msg);
-  }
+  if (!r.ok) throw new Error(await errMsg(r));
+  return r;
+}
+
+/** Player command: its answer is the whole state, queue included, and nobody reads it, so
+ * the download stops there (#1023). The change comes by the WebSocket and the next read. */
+export async function command(path: string, init: RequestInit): Promise<void> {
+  const r = await accepted(path, init);
+  r.body?.cancel().catch(() => { /* already received */ });
+}
+
+export async function req<T>(path: string, init?: RequestInit): Promise<T> {
+  const r = await accepted(path, init);
   if (r.status === 204) return null as T;
   const txt = await r.text();
   return (txt ? JSON.parse(txt) : null) as T;

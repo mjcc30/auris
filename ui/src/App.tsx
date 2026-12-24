@@ -1,7 +1,7 @@
 import { isCoverBackground } from "./appearance";
 import { applyAppearance } from "./applyAppearance";
 import { Icon } from "./Icon";
-import { api, dopCarrier, type AlarmsInfo, type AudioDevice, type AuthStatus, type DopStatus, type FavKind, type Favorites, type FlowStatus, type LibraryStats, type Packs, type PlayerState, type Playlist, type Settings, type Source, type SourceHealth, type SystemInfo, type Track, type UpdateInfo, type UpnpDevice } from "./api";
+import { api, dopCarrier, type AlarmsInfo, type AudioDevice, type AuthStatus, type DopStatus, type FavKind, type Favorites, type FlowStatus, type LibraryStats, type Packs, type PlayerState, type Playlist, type ServerState, type Settings, type Source, type SourceHealth, type SystemInfo, type Track, type UpdateInfo, type UpnpDevice } from "./api";
 import { BrowserAudio } from "./browserAudio";
 import { withDevice } from "./device";
 import { isDemo } from "./demo";
@@ -65,7 +65,7 @@ export default function App() {
   const [packs, setPacks] = useState<Packs | null>(null);
   const [favs, setFavs] = useState<Favorites>({ tracks: [], albums: [], artists: [] });
   const [stats, setStats] = useState<LibraryStats | null>(null);
-  const [, setLocaleTick] = useState(0);
+  const [localeTick, setLocaleTick] = useState(0);
   const [alarms, setAlarms] = useState<AlarmsInfo | null>(null);
   const [browseSrc, setBrowseSrc] = useState<string | null>(null);
   // #186 : cible de navigation précise dans Parcourir (ex. dossier d'un résultat de recherche)
@@ -122,9 +122,8 @@ export default function App() {
 
   const refresh = useCallback(async () => {
     try {
-      const applyState = player.startRead();
       const [, srcs, devs, sys, st, pk, fv, libStats, fl, hl] = await Promise.all([
-        api.state().then(applyState), api.sources(), api.devices(), api.system(), api.settings(),
+        player.read(api.state), api.sources(), api.devices(), api.system(), api.settings(),
         api.packs().catch(() => null),
         api.favorites().catch(() => null),
         api.libraryStats().catch(() => null),
@@ -155,7 +154,7 @@ export default function App() {
     refresh();
     scanUpnp();
     // #480 : en mode démo (preview Pages sans backend), pas de WebSocket.
-    const ws = isDemo() ? null : new WebSocket(withDevice(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`));
+    const ws = isDemo() ? null : new WebSocket(withDevice(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`) + `&queue_rev=${player.queueRev}`);
     let disposed = false;
     if (ws) ws.onclose = () => { if (!disposed) setConnLost(true); };
     // Les événements « state » (horloge de position toutes les 500 ms) mettent à jour
@@ -163,7 +162,7 @@ export default function App() {
     if (ws) ws.onmessage = (e) => {
       try {
         const ev = JSON.parse(String(e.data));
-        if (ev?.type === "state" && ev.payload) player.onEvent(ev.payload as PlayerState);
+        if (ev?.type === "state" && ev.payload) { if (!player.onEvent(ev.payload as ServerState)) player.read(api.state).catch(() => {}); }
         // messages du moteur (erreur flux audio, bascule de sortie, alarmes…): toast + refresh
         else if (ev?.type === "message" && ev.payload?.message) { say(String(ev.payload.message)); refresh(); }
         else if (ev?.type) refresh();
@@ -630,7 +629,7 @@ export default function App() {
             openArtist={(a) => { setPendingArtist(a); setPendingAlbum(null); setView("library"); }}
             openSource={(u) => { openSource(u); searchReturn.opened(); }} favs={favs} onToggleFav={toggleFav} />}
           {view === "radios" && <Radios state={state} act={act} say={say} />}
-          {view === "queue" && <Queue state={state} act={act} say={say} playAll={playAll} autoMix={autoMix} onToggleAutoMix={toggleAutoMix} flowActive={flow?.active ?? false} onStopFlow={stopFlow} onNavigate={(v) => setView(v)} />}
+          {view === "queue" && <Queue key={localeTick} state={state} act={act} say={say} playAll={playAll} autoMix={autoMix} onToggleAutoMix={toggleAutoMix} flowActive={flow?.active ?? false} onStopFlow={stopFlow} onNavigate={(v) => setView(v)} />}
           {view === "playlists" && <Playlists current={playing} act={act} say={say} playAll={playAll} />}
           {view === "sources" && <Sources sources={sources} refresh={refresh} say={say} />}
           {view === "multiroom" && <MultiroomView state={state} act={act} say={say} />}

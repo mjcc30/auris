@@ -60,6 +60,7 @@ mod source_routes;
 pub mod spotify;
 mod spotify_links;
 mod state;
+mod state_feed;
 pub mod subsonic;
 mod track_info;
 mod util;
@@ -221,7 +222,7 @@ pub fn router(state: AppState) -> Router {
         handle.spawn(async move {
             loop {
                 match events.recv().await {
-                    Ok(_) => socketio::broadcast_state(&st),
+                    Ok(_) => st.socketio.broadcast_state(),
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
                     Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                 }
@@ -235,7 +236,7 @@ pub fn router(state: AppState) -> Router {
             get(socketio::socketio_get).post(socketio::socketio_post),
         )
         // player
-        .route("/api/state", get(get_state))
+        .route("/api/state", get(state_feed::get_state))
         .route("/api/player/play", post(play::post_play))
         .route(
             "/api/player/pause",
@@ -626,13 +627,8 @@ pub async fn serve(state: AppState, addr: SocketAddr) -> anyhow::Result<()> {
             let mut last: Option<String> = None;
             loop {
                 match events.recv().await {
-                    Ok(ev) if ev.kind == "state" => {
-                        let cur = ev
-                            .payload
-                            .get("current")
-                            .and_then(|c| c.get("id"))
-                            .and_then(|i| i.as_str())
-                            .map(|s| s.to_string());
+                    Ok(WsEvent::State(st)) => {
+                        let cur = st.current.as_ref().map(|t| t.id.clone());
                         if cur != last {
                             if let Some(id) = &cur
                                 && let Err(e) = library.record_play(id)
@@ -691,7 +687,7 @@ pub async fn serve(state: AppState, addr: SocketAddr) -> anyhow::Result<()> {
                             PlayStatus::Paused => state.engine.resume(),
                             PlayStatus::Stopped if !st.queue.is_empty() => {
                                 let idx = st.queue_index.unwrap_or(0).min(st.queue.len() - 1);
-                                state.engine.play_queue(st.queue.clone(), idx);
+                                state.engine.play_queue(st.queue.to_vec(), idx);
                             }
                             _ => {}
                         }
@@ -719,10 +715,6 @@ pub async fn serve(state: AppState, addr: SocketAddr) -> anyhow::Result<()> {
 }
 
 // ---------- handlers ----------
-
-async fn get_state(State(s): State<AppState>) -> Json<auris_core::PlayerState> {
-    Json(s.engine.state())
-}
 
 async fn post_seek(
     State(s): State<AppState>,
@@ -760,7 +752,7 @@ async fn post_shuffle(
     Json(s.engine.state())
 }
 
-async fn get_queue(State(s): State<AppState>) -> Json<Vec<Track>> {
+async fn get_queue(State(s): State<AppState>) -> Json<auris_core::Queue> {
     Json(s.engine.state().queue)
 }
 async fn post_queue(
@@ -1709,7 +1701,7 @@ async fn post_playlist(
     } else {
         // saving the queue: out-of-scan tracks are indexed there
         let queue = s.engine.state().queue;
-        for t in &queue {
+        for t in queue.iter() {
             s.library.upsert_track(t)?;
         }
         queue.iter().map(|t| t.id.clone()).collect()
