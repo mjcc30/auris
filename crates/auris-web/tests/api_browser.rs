@@ -302,3 +302,41 @@ async fn ws_audio_ne_joue_que_sur_l_appareil_cible_668() {
         .unwrap();
     assert_eq!(next_pcm(&mut tab_a).await.map(|b| b.len()), Some(8));
 }
+
+/// Whether an `audio_flush` message comes within 300 ms.
+async fn flushed(
+    ws: &mut tokio_tungstenite::WebSocketStream<
+        tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+    >,
+) -> bool {
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_millis(300);
+    while let Ok(Some(Ok(msg))) = tokio::time::timeout_at(deadline, ws.next()).await {
+        if msg.to_text().ok() == Some(r#"{"type":"audio_flush"}"#) {
+            return true;
+        }
+    }
+    false
+}
+
+#[tokio::test]
+async fn only_the_playing_device_is_told_to_drop_its_sound_1061() {
+    let f = spawn().await;
+    let http = reqwest::Client::new();
+    let mut tabs = Vec::new();
+    for id in ["tab-a", "tab-b"] {
+        let url = format!("{}/ws/audio?client={id}", f.ws_base);
+        tabs.push(tokio_tungstenite::connect_async(url).await.unwrap().0);
+    }
+    http.post(format!("{}/api/player/output", f.base))
+        .json(&serde_json::json!({ "mode": "browser", "client": "tab-b" }))
+        .send()
+        .await
+        .unwrap();
+    // the subscription runs just after the upgrade: its hello tells it is there
+    for ws in &mut tabs {
+        ws.next().await.unwrap().unwrap();
+    }
+    f.engine.browser_tx.send(BrowserFrame::Flush).unwrap();
+    assert!(!flushed(&mut tabs[0]).await, "tab-a does not play");
+    assert!(flushed(&mut tabs[1]).await, "tab-b plays");
+}

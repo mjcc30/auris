@@ -8,6 +8,7 @@ mod fold;
 mod fs;
 mod hash;
 pub mod json_store;
+mod link;
 pub mod lyrics;
 mod matching;
 pub mod model;
@@ -27,6 +28,7 @@ pub use event::WsEvent;
 pub use fold::fold;
 pub use fs::write_atomic;
 pub use hash::{to_hex, verify_sha256};
+pub use link::public_link;
 pub use matching::{MatchCandidate, MatchChoice, MatchOverrides};
 pub use model::*;
 pub use queue::Queue;
@@ -46,10 +48,10 @@ pub use zip::{ZipWriter, read_zip};
 pub fn check_fetch_url(url: &str) -> Result<&str> {
     let lower = url.to_ascii_lowercase();
     let Some(scheme_end) = lower.find("://") else {
-        return Err(AurisError::InvalidUri(url.to_string()));
+        return Err(AurisError::InvalidUri(public_link(url)));
     };
     if !lower.starts_with("http://") && !lower.starts_with("https://") {
-        return Err(AurisError::InvalidUri(url.to_string()));
+        return Err(AurisError::InvalidUri(public_link(url)));
     }
     let authority = lower[scheme_end + 3..].split('/').next().unwrap_or("");
     // host = after any userinfo, before any port

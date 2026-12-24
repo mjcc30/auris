@@ -1,33 +1,36 @@
 import { Icon } from "../Icon";
-import { api, type Playlist, type PlaylistDetail, type SmartField, type SmartOp, type SmartRule, type SmartRules, type Track } from "../api";
+import { api, type Playlist, type SmartField, type SmartOp, type SmartRule, type SmartRules, type Track } from "../api";
 import { EmptyState } from "../components/EmptyState";
 import { TrackTable } from "../components/TrackTable";
 import { t } from "../i18n";
 import { type NowPlaying } from "../nowPlaying";
+import { useCached, useSayError } from "../pageCache";
 import { SMART_FIELDS, SMART_NUMERIC, SMART_OPS, smartRulesSummary } from "../smart";
-import { useCallback, useEffect, useState } from "react";
+import { usePlace } from "../usePlace";
+import { useEffect, useState } from "react";
 
 export function Playlists({ act, say, playAll, current }: { act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void; playAll: (t: Track[]) => void; current?: NowPlaying | null }) {
-  const [pls, setPls] = useState<Playlist[]>([]);
-  const [detail, setDetail] = useState<PlaylistDetail | null>(null);
+  const pls = useCached(api.playlists).data ?? [];
+  const [open, setOpen] = useState<string | null>(null);
+  const opened = useCached(open === null ? null : api.playlist, open ?? "");
+  // The list stays until the playlist is there, as for one that cannot be opened.
+  const detail = opened.data;
+  useSayError(say, opened);
+  useEffect(() => { if (opened.error && !opened.data) setOpen(null); }, [opened.error, opened.data]);
+  usePlace(detail ? "" : "playlists", pls.length > 0);
   const [modal, setModal] = useState<null | { mode: "new" } | { mode: "smart" } | { mode: "edit"; playlist: Playlist }>(null);
-  const load = useCallback(() => { api.playlists().then(setPls).catch(() => {}); }, []);
-  useEffect(() => { load(); }, [load]);
-  useEffect(() => {
-    if (detail) api.playlist(detail.playlist.id).then(setDetail).catch(() => {});
-  }, [detail?.playlist.id]);
 
   if (detail) {
     return (
       <div>
         <div className="toolbar">
-          <button className="btn ghost sm" onClick={() => { setDetail(null); load(); }}><Icon name="back" size={16} /> Retour</button>
+          <button className="btn ghost sm" onClick={() => setOpen(null)}><Icon name="back" size={16} /> Retour</button>
           <div className="spacer" />
           <button className="btn sm" onClick={() => act(() => api.playPlaylist(detail.playlist.id))}><Icon name="play" size={14} filled /> Lire</button>
           {detail.playlist.rules && (
             <button className="btn ghost sm" onClick={() => setModal({ mode: "edit", playlist: detail.playlist })}><Icon name="edit" size={16} /> Modifier les règles</button>
           )}
-          <button className="btn ghost sm" onClick={() => act(async () => { await api.deletePlaylist(detail.playlist.id); setDetail(null); load(); }, "Liste supprimée")}><Icon name="trash" size={16} /> Supprimer</button>
+          <button className="btn ghost sm" onClick={() => act(async () => { await api.deletePlaylist(detail.playlist.id); setOpen(null); }, "Liste supprimée")}><Icon name="trash" size={16} /> Supprimer</button>
           <button className="btn ghost sm" onClick={async () => {
             try {
               const sh = await api.createShare("playlist", detail.playlist.id);
@@ -46,10 +49,10 @@ export function Playlists({ act, say, playAll, current }: { act: (fn: () => Prom
             arr.splice(to, 0, m);
             act(async () => {
               await api.updatePlaylist(detail.playlist.id, { track_ids: arr.map((x) => x.id) });
-              setDetail(await api.playlist(detail.playlist.id));
+              await api.playlist(detail.playlist.id);
             });
           }} />
-        {modal && <PlaylistModal mode={modal.mode} playlist={modal.mode === "edit" ? modal.playlist : null} onClose={() => setModal(null)} onSaved={() => { load(); api.playlist(detail.playlist.id).then(setDetail).catch(() => {}); }} say={say} />}
+        {modal && <PlaylistModal mode={modal.mode} playlist={modal.mode === "edit" ? modal.playlist : null} onClose={() => setModal(null)} say={say} />}
       </div>
     );
   }
@@ -63,20 +66,20 @@ export function Playlists({ act, say, playAll, current }: { act: (fn: () => Prom
       {pls.length === 0 && <EmptyState icon="playlist" title={t("Aucune liste")} desc={t("Aucune liste — enregistrez la file d'attente pour en créer une.")} actions={<button className="btn" onClick={() => setModal({ mode: "new" })}><Icon name="plus" size={16} /> {t("Nouvelle liste")}</button>} />}
       <div className="grid">
         {pls.map((p) => (
-          <div key={p.id} className="card" onClick={() => api.playlist(p.id).then(setDetail).catch((e) => say(String(e)))}>
+          <div key={p.id} className="card" onClick={() => setOpen(p.id)}>
             <div className="cover"><Icon name={p.rules ? "sparkles" : "playlist"} size={44} /></div>
             <div className="t">{p.name} {p.rules && <span className="badge"><Icon name="sparkles" size={10} /> SMART</span>}</div>
             <div className="s">{p.track_count ?? p.track_ids.length} titre(s)</div>
           </div>
         ))}
       </div>
-      {modal && <PlaylistModal mode={modal.mode} playlist={modal.mode === "edit" ? modal.playlist : null} onClose={() => setModal(null)} onSaved={load} say={say} />}
+      {modal && <PlaylistModal mode={modal.mode} playlist={modal.mode === "edit" ? modal.playlist : null} onClose={() => setModal(null)} say={say} />}
     </div>
   );
 }
 
 /** Modale de création/édition de liste : statique ("new") ou smart (#98, "smart"/"edit"). */
-export function PlaylistModal({ mode, playlist, onClose, onSaved, say }: { mode: "new" | "smart" | "edit"; playlist: Playlist | null; onClose: () => void; onSaved: () => void; say: (m: string) => void }) {
+export function PlaylistModal({ mode, playlist, onClose, say }: { mode: "new" | "smart" | "edit"; playlist: Playlist | null; onClose: () => void; say: (m: string) => void }) {
   const isSmart = mode !== "new";
   const initialRules = playlist?.rules ?? null;
   const [name, setName] = useState(playlist?.name ?? "");
@@ -114,7 +117,6 @@ export function PlaylistModal({ mode, playlist, onClose, onSaved, say }: { mode:
         else await api.addPlaylist(name.trim(), undefined, undefined, sr);
         say(playlist ? t("Smart playlist modifiée") : t("Smart playlist créée"));
       }
-      onSaved();
       onClose();
     } catch (e) { say(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(false); }

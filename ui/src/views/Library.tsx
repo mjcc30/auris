@@ -1,12 +1,14 @@
 import { Icon } from "../Icon";
-import { api, fmtTime, type Album, type Artist, type FavoritesResolved, type PlaylistDetail, type SearchResults, type Source, type Track } from "../api";
+import { api, fmtTime, type PlaylistDetail, type SearchResults, type Track } from "../api";
 import { BrowseBtn, FavHeart } from "../components/FavHeart";
 import { SmartImg } from "../components/SmartImg";
 import { TrackTable } from "../components/TrackTable";
 import { t } from "../i18n";
 import { playingProps, playingRow, type NowPlaying } from "../nowPlaying";
+import { useCached } from "../pageCache";
 import { albumFolderUri, archiveItemId } from "../sources";
 import { cl } from "../text";
+import { forgetPlace, LongList, useKept, usePlace } from "../usePlace";
 import { AlbumView } from "./library/AlbumView";
 import { ArtistView } from "./library/ArtistView";
 import { type LibProps } from "./types";
@@ -26,13 +28,14 @@ export async function openAlbumInBrowse(id: string, openSource: (target: string)
 }
 
 export function Library({ playTrack, playAll, playUri, openSource, say, searchNonce, searchQ, onClearSearch, searchSource, pendingArtist, onPendingArtistDone, pendingAlbum, onPendingAlbumDone, favs, onToggleFav, current }: { current?: NowPlaying | null; playTrack: (t: Track) => void; playAll: (t: Track[]) => void; playUri: (u: string, title?: string) => void; openSource: (id: string) => void; say: (m: string) => void; refresh: () => Promise<void>; searchNonce: number; searchQ: string; onClearSearch: () => void; searchSource?: string; pendingArtist: { id: string; name: string } | null; onPendingArtistDone: () => void; pendingAlbum: { id: string; title: string; artist: string } | null; onPendingAlbumDone: () => void } & LibProps) {
-  const [tab, setTab] = useState<"tracks" | "albums" | "artists">("tracks");
+  const [tab, setTab] = useKept<"tracks" | "albums" | "artists">("library.tab", "tracks");
   // Onglet Titres paginé (#89) : on ne charge jamais les 16 k pistes d'un coup.
-  const [tracks, setTracks] = useState<Track[] | null>(null);
-  const [tracksTotal, setTracksTotal] = useState(0);
+  const titles = useCached(api.titles);
+  const tracks = titles.data?.items ?? null;
+  const tracksTotal = titles.data?.total ?? 0;
   const [tracksLoading, setTracksLoading] = useState(false);
-  const [albums, setAlbums] = useState<Album[] | null>(null);
-  const [artists, setArtists] = useState<Artist[] | null>(null);
+  const { data: albums } = useCached(api.albums);
+  const { data: artists } = useCached(api.artists);
   const [q, setQ] = useState("");
   const [searching, setSearching] = useState(false);
   const [results, setResults] = useState<SearchResults | null>(null);
@@ -40,21 +43,21 @@ export function Library({ playTrack, playAll, playUri, openSource, say, searchNo
   const [srcFilter, setSrcFilter] = useState("");
   // Chip de format archive.org (#150) : ajouté à la requête comme `format:xxx`.
   const [fmt, setFmt] = useState("");
-  const [sources, setSources] = useState<Source[]>([]);
+  const sources = useCached(api.sources).data ?? [];
   const [plDetail, setPlDetail] = useState<PlaylistDetail | null>(null);
-  const [albumDetail, setAlbumDetail] = useState<{ id: string; title: string; artist: string } | null>(null);
-  const [artistDetail, setArtistDetail] = useState<{ id: string; name: string } | null>(null);
+  // Asked by the home page: opened at the first drawing, without the lists behind.
+  const [albumDetail, setAlbumDetail] = useState(pendingAlbum);
+  const [artistDetail, setArtistDetail] = useState(pendingArtist);
+  // Left by Back or by the menu, an artist opens at its top next time; not while one of its albums is open.
+  const artistId = artistDetail?.id;
+  useEffect(() => (artistId === undefined ? undefined : () => forgetPlace(`artist/${artistId}`)), [artistId]);
   const TRACKS_PAGE = 200;
-  const loadTracksPage = (offset: number) => {
+  const loadMoreTitles = () => {
     setTracksLoading(true);
-    api.tracksPage({ limit: TRACKS_PAGE, offset })
-      .then((r) => {
-        setTracks((prev) => (offset === 0 ? r.items : [...(prev ?? []), ...r.items]));
-        setTracksTotal(r.total);
-      })
-      .catch(() => {})
-      .finally(() => setTracksLoading(false));
+    api.moreTitles().catch(() => {}).finally(() => setTracksLoading(false));
   };
+  usePlace(albumDetail || artistDetail ? null : plDetail ? "" : searching ? `library/search/${q}` : `library/${tab}`,
+    plDetail ? true : searching ? results !== null : { tracks, albums, artists }[tab] !== null);
   // Ouverture demandée depuis l'accueil (carte artiste/album) : on ouvre la vue correspondante.
   useEffect(() => {
     if (pendingArtist) { setArtistDetail(pendingArtist); setAlbumDetail(null); onPendingArtistDone(); }
@@ -62,13 +65,6 @@ export function Library({ playTrack, playAll, playUri, openSource, say, searchNo
   useEffect(() => {
     if (pendingAlbum) { setAlbumDetail(pendingAlbum); setArtistDetail(null); onPendingAlbumDone(); }
   }, [pendingAlbum, onPendingAlbumDone]);
-  useEffect(() => {
-    loadTracksPage(0);
-    api.albums().then(setAlbums).catch(() => {});
-    api.artists().then(setArtists).catch(() => {});
-    api.sources().then(setSources).catch(() => {});
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
   // #186 : recherche lancée depuis Parcourir avec une source sélectionnée -> filtre posé
   useEffect(() => {
     if (searchSource) setSrcFilter(searchSource);
@@ -78,7 +74,6 @@ export function Library({ playTrack, playAll, playUri, openSource, say, searchNo
     if (!query.trim()) {
       setSearching(false);
       setResults(null);
-      loadTracksPage(0);
       return;
     }
     setSearching(true);
@@ -111,7 +106,6 @@ export function Library({ playTrack, playAll, playUri, openSource, say, searchNo
     setResults(null);
     setQ("");
     onClearSearch();
-    loadTracksPage(0);
   };
   // #559 : bouton « Parcourir » des cartes album -> vue Parcourir sur le dossier de l'album.
   const browseAlbum = useCallback((id: string) => { void openAlbumInBrowse(id, openSource, say); }, [openSource, say]);
@@ -256,7 +250,7 @@ export function Library({ playTrack, playAll, playUri, openSource, say, searchNo
           <TrackTable tracks={tracks ?? []} paged loading={tracks === null} current={current} playAll={playAll} favs={favs} onToggleFav={onToggleFav} />
           {tracks !== null && tracks.length < tracksTotal && (
             <div className="see-more">
-              <button className="btn ghost" disabled={tracksLoading} onClick={() => loadTracksPage(tracks.length)}>
+              <button className="btn ghost" disabled={tracksLoading} onClick={loadMoreTitles}>
                 {tracksLoading ? t("Chargement…") : t("Voir plus ({n} restantes)", { n: tracksTotal - tracks.length })}
               </button>
             </div>
@@ -267,8 +261,8 @@ export function Library({ playTrack, playAll, playUri, openSource, say, searchNo
         </>
       )}
       {tab === "albums" && (albums === null ? <div className="empty">{t("Chargement…")}</div> : (
-        <div className="grid">
-          {albums.map((a) => (
+        <LongList page="library/albums" items={albums} className="grid">
+          {(a) => (
             <div key={a.id} className="card" onClick={() => setAlbumDetail({ id: a.id, title: a.title, artist: a.artist })}>
               <div className="cover"><SmartImg local={a.cover_track_id ? api.coverUrl(a.cover_track_id) : null} fallback={api.albumImageUrl(a.id)} icon="note" />
                 <FavHeart on={favs.albums.includes(a.id)} onToggle={() => onToggleFav("album", a.id)} />
@@ -277,19 +271,19 @@ export function Library({ playTrack, playAll, playUri, openSource, say, searchNo
               <div className="t">{a.title}</div>
               <div className="s">{a.artist} · {a.track_count} titres · {fmtTime(a.duration_secs)}</div>
             </div>
-          ))}
-        </div>
+          )}
+        </LongList>
       ))}
       {tab === "artists" && (artists === null ? <div className="empty">{t("Chargement…")}</div> : (
-        <div className="artist-grid">
-          {artists.map((a) => (
+        <LongList page="library/artists" items={artists} className="artist-grid">
+          {(a) => (
             <div key={a.id} className="artist-card" onClick={() => setArtistDetail({ id: a.id, name: a.name })}>
               <div className="artist-cover"><SmartImg local={a.cover_track_id ? api.coverUrl(a.cover_track_id) : null} fallback={api.artistImageUrl(a.id)} icon="user" size={52} /></div>
               <div className="artist-name" title={a.name}>{a.name}</div>
               <div className="artist-sub"><FavHeart on={favs.artists.includes(a.id)} onToggle={() => onToggleFav("artist", a.id)} /> {cl(a.album_count, "album", "albums")}</div>
             </div>
-          ))}
-        </div>
+          )}
+        </LongList>
       ))}
         </>
       )}
@@ -300,10 +294,11 @@ export function Library({ playTrack, playAll, playUri, openSource, say, searchNo
 
 /// Vue Favoris (#68) : albums, artistes et titres aimés, résolus côté serveur.
 export function FavoritesView({ playAll, favs, onToggleFav, openAlbum, openArtist, openSource, say, current }: { current?: NowPlaying | null; playAll: (t: Track[]) => void; openAlbum: (a: { id: string; title: string; artist: string }) => void; openArtist: (a: { id: string; name: string }) => void; openSource: (target: string) => void; say: (m: string) => void } & LibProps) {
-  const [data, setData] = useState<FavoritesResolved | null>(null);
+  const { data: resolved, error } = useCached(api.favoritesResolved);
+  const data = resolved ?? (error ? { tracks: [], albums: [], artists: [] } : null);
+  usePlace("favorites", data !== null);
   // #559 : bouton « Parcourir » des cartes album favoris.
   const browseAlbum = (id: string) => { void openAlbumInBrowse(id, openSource, say); };
-  useEffect(() => { api.favoritesResolved().then(setData).catch(() => setData({ tracks: [], albums: [], artists: [] })); }, [favs]);
   const empty = !data || (data.tracks.length === 0 && data.albums.length === 0 && data.artists.length === 0);
   return (
     <div>

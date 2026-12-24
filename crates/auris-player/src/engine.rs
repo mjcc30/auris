@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use auris_core::{
     BrowserFrame, CamillaSettings, CamillaStatus, OutputMode, PlayStatus, PlaybackSettings,
-    PlayerState, RepeatMode, ResolvedSource, Track, VolumeCurve, VolumeMode, WsEvent,
+    PlayerState, RepeatMode, ResolvedSource, Track, VolumeCurve, VolumeMode, WsEvent, public_link,
 };
 use auris_sources::SourcesManager;
 use tokio::sync::broadcast;
@@ -27,6 +27,7 @@ use crate::shuffle;
 
 mod enqueue;
 mod failure;
+mod flush;
 mod output_device;
 mod prepare;
 mod snapshot;
@@ -414,6 +415,7 @@ impl Engine {
                 // generation bump: the chunks still buffered (old generation)
                 // are purged by the mixer and the callback
                 self.generation.fetch_add(1, Ordering::SeqCst);
+                self.flush_browser();
                 if let Some(w) = &self.worker {
                     let _ = w.cmd_tx.send(WorkerCmd::Seek(secs));
                 }
@@ -1066,7 +1068,7 @@ impl Engine {
             WorkerMsg::Bpm(bpm) => {
                 if let Some(b) = bpm {
                     let uri = self.pending_uri.clone().unwrap_or_default();
-                    tracing::debug!("engine: BPM {b:.1} pour {uri}");
+                    tracing::debug!("engine: BPM {b:.1} pour {}", public_link(&uri));
                     lock::lock(&self.bpm).insert(uri, b);
                 }
             }
@@ -1139,7 +1141,10 @@ impl Engine {
         {
             return;
         }
-        tracing::debug!("engine: préchargement piste suivante #{idx} ({uri})");
+        tracing::debug!(
+            "engine: préchargement piste suivante #{idx} ({})",
+            public_link(&uri)
+        );
         let (msg_rx, cmd_tx, join) = spawn_worker(
             self.sources.clone(),
             uri.clone(),
@@ -1441,7 +1446,7 @@ impl Engine {
     fn run(mut self) {
         loop {
             match self.cmd_rx.recv_timeout(Duration::from_millis(200)) {
-                Ok(cmd) => self.handle_command(cmd),
+                Ok(cmd) => self.run_command(cmd),
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
             }

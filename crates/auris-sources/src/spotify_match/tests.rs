@@ -298,6 +298,21 @@ fn remember_checks_the_track_and_the_copy_832() {
     assert_eq!(store.get(&key), None);
 }
 
+/// The link is played and remembered whole, but never logged whole.
+#[tokio::test]
+async fn the_chosen_link_is_logged_without_its_private_parts_1039() {
+    let (m, store) = manager_with_store(vec![]);
+    let key = format!("spotify:track:{ID}");
+    let link = "http://bob:PASSMARK@h/a.flac?sig=SECRETMARK";
+    let log = crate::test_log::TestLog::start();
+    remember_choice(&m, &key, link).unwrap();
+    assert_eq!(playable_uri(&m, &key).await.unwrap(), link);
+    assert_eq!(store.get(&key).as_deref(), Some(link));
+    let log = log.text();
+    assert_eq!(log.matches("http://h/a.flac").count(), 2, "{log}");
+    assert!(!log.contains("MARK"), "{log}");
+}
+
 #[test]
 fn remember_needs_the_library_store_832() {
     let m = SourcesManager::new(vec![local("yt")]).unwrap();

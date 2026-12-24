@@ -60,17 +60,14 @@ pub(super) async fn fetch_text(url: &str) -> Result<String> {
         .get(url)
         .send()
         .await
-        .map_err(|e| AurisError::Network(format!("GET {url}: {e}")))?;
+        .map_err(|e| AurisError::Network(crate::get_error(url, e)))?;
     if !resp.status().is_success() {
-        return Err(AurisError::Network(format!(
-            "GET {url}: HTTP {}",
-            resp.status()
-        )));
+        return Err(AurisError::Network(crate::status_error(url, resp.status())));
     }
     let bytes = resp
         .bytes()
         .await
-        .map_err(|e| AurisError::Network(e.to_string()))?;
+        .map_err(|e| AurisError::Network(crate::get_error(url, e)))?;
     Ok(String::from_utf8_lossy(&bytes).to_string())
 }
 

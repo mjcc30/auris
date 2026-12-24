@@ -635,6 +635,8 @@ pub enum BrowserFrame {
     Spec { rate: u32, channels: u16 },
     /// Interleaved f32 samples, post-gain (the UI volume is applied server-side).
     Pcm(std::sync::Arc<[f32]>),
+    /// The user cut the sound: what was sent before and is not heard yet must be silenced (#1061).
+    Flush,
 }
 
 /// Full player state, sent as-is to the UI (REST + WebSocket).
