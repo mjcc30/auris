@@ -419,8 +419,10 @@ mod tests {
         engine.handle_prepare_msg(PrepareMsg::Done(NEXT.into()));
         assert!(engine.prepare_next.is_none());
 
-        // End of A: B was preloaded (gapless, same format), its Ready
-        // promotes it to the current track WITHOUT start_track.
+        // End of A: B was preloaded (crossfade, same format), its Ready
+        // promotes it to the current track WITHOUT start_track. Gapless takes
+        // the same path (`become_current`) once B is heard.
+        engine.crossfade_ms.store(1_000, Ordering::SeqCst);
         engine.maybe_preload();
         assert!(engine.pending_next.is_some());
         let (_prod, cons) = make_ring(2);

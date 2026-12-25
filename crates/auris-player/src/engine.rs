@@ -28,6 +28,7 @@ use crate::shuffle;
 mod enqueue;
 mod failure;
 mod flush;
+mod gapless;
 mod output_device;
 mod preload;
 mod prepare;
@@ -131,6 +132,9 @@ struct Engine {
     pending_eot: bool,
     /// Next track preloaded, waiting for promotion.
     pending_next: Option<PendingNext>,
+    /// Jumps sent to the worker of the current track and not done yet: until
+    /// then, what it says of its end is about the old position.
+    seeks_pending: u32,
     cur_spec: Option<OutputSpec>,
     pending_uri: Option<String>,
     seek_after_ready: Option<f64>,
@@ -239,6 +243,7 @@ impl Engine {
         self.generation.fetch_add(1, Ordering::SeqCst);
         self.frames_out.store(0, Ordering::SeqCst);
         self.seek_after_ready = seek_after;
+        self.seeks_pending = 0;
         self.pending_uri = Some(uri.clone());
         self.pending_eot = false;
         self.preload_dropped_uri = None;
@@ -263,10 +268,10 @@ impl Engine {
             .as_ref()
             .and_then(|f| f(&uri))
             .unwrap_or(1.0);
-        let (msg_rx, cmd_tx, join) = spawn_worker(
+        let worker = spawn_worker(
             self.sources.clone(),
             uri,
-            self.generation.clone(),
+            self.generation.load(Ordering::SeqCst),
             false,
             self.dsd_pcm(),
         );
@@ -276,12 +281,8 @@ impl Engine {
         } else {
             gain
         };
-        let _ = cmd_tx.send(WorkerCmd::SetGain(gain));
-        self.worker = Some(WorkerHandle {
-            msg_rx,
-            cmd_tx,
-            join: Some(join),
-        });
+        let _ = worker.cmd_tx.send(WorkerCmd::SetGain(gain));
+        self.worker = Some(worker);
     }
 
     fn stop_playback(&mut self) {
@@ -394,37 +395,7 @@ impl Engine {
                     self.play_queue_index(i);
                 }
             }
-            Command::Seek(secs) => {
-                // a live stream has no fixed position: seek ignored
-                if lock::read(&self.state).is_live {
-                    return;
-                }
-                let dur = lock::read(&self.state).duration_secs;
-                let secs = secs.max(0.0).min(if dur > 0.0 { dur } else { f64::MAX });
-                // preload in progress: we cancel it (the seek breaks the crossfade)
-                if let Some(p) = self.pending_next.take() {
-                    p.worker.stop();
-                }
-                self.pending_eot = false;
-                let rate = self.cur_rate.load(Ordering::SeqCst).max(1);
-                if let Some(m) = &self.mixer {
-                    let _ = m.cmd_tx.send(MixerCmd::CancelCrossfade);
-                    let _ = m
-                        .cmd_tx
-                        .send(MixerCmd::SetCount((secs * rate as f64) as u64));
-                }
-                // generation bump: the chunks still buffered (old generation)
-                // are purged by the mixer and the callback
-                self.generation.fetch_add(1, Ordering::SeqCst);
-                self.flush_browser();
-                if let Some(w) = &self.worker {
-                    let _ = w.cmd_tx.send(WorkerCmd::Seek(secs));
-                }
-                self.frames_out
-                    .store((secs * rate as f64) as u64, Ordering::SeqCst);
-                lock::write(&self.state).position_secs = secs;
-                self.publish();
-            }
+            Command::Seek(secs) => self.seek(secs),
             Command::SetVolume(v) => {
                 let max = self.max_volume.load(Ordering::SeqCst).max(1);
                 let v = v.min(max);
@@ -924,7 +895,7 @@ impl Engine {
                     RING_CHUNKS,
                     self.frames_out.clone(),
                 );
-                let _ = mixer.cmd_tx.send(MixerCmd::SetSource {
+                mixer.send(MixerCmd::SetSource {
                     cons,
                     channels: spec.channels as usize,
                     rate: spec.rate,
@@ -1049,23 +1020,21 @@ impl Engine {
                     };
                     st.output_backend = out.backend().to_string();
                 }
-                if let Some(s) = self.seek_after_ready.take() {
-                    if let Some(w) = &self.worker {
-                        let _ = w.cmd_tx.send(WorkerCmd::Seek(s));
-                    }
-                    let rate = spec.rate.max(1) as f64;
-                    self.frames_out.store((s * rate) as u64, Ordering::SeqCst);
-                    lock::write(&self.state).position_secs = s;
+                // what was decoded so far is the start of the track: purged. A live
+                // stream has no fixed position
+                let live = lock::read(&self.state).is_live;
+                let from = self.seek_after_ready.take();
+                if let Some(s) = from.filter(|s| *s > 0.0 && !live) {
+                    self.jump(s, false);
                 }
                 self.publish();
             }
-            WorkerMsg::Seeked(secs) => {
-                let rate = self.cur_rate.load(Ordering::SeqCst).max(1);
-                self.frames_out
-                    .store((secs * rate as f64) as u64, Ordering::SeqCst);
-                lock::write(&self.state).position_secs = secs;
+            WorkerMsg::Seeked(_) => {
+                // the counters moved when the jump was asked for
+                self.seeks_pending = self.seeks_pending.saturating_sub(1);
                 self.publish();
             }
+            WorkerMsg::EndOfTrack if self.seeks_pending > 0 => {} // before the jump
             WorkerMsg::Bpm(bpm) => {
                 if let Some(b) = bpm {
                     let uri = self.pending_uri.clone().unwrap_or_default();
@@ -1085,13 +1054,15 @@ impl Engine {
                 // before transitioning, otherwise we would cut the end of the track.
                 self.pending_eot = true;
             }
+            // the next track follows by itself in the mixer
+            WorkerMsg::Error(e) if self.next_is_queued() => self.publish_msg("error", &e),
             WorkerMsg::Error(e) => self.on_track_error(&e, std::time::Instant::now()),
         }
     }
 
     fn run(mut self) {
         loop {
-            match self.cmd_rx.recv_timeout(Duration::from_millis(200)) {
+            match self.cmd_rx.recv_timeout(self.tick()) {
                 Ok(cmd) => self.run_command(cmd),
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -1102,7 +1073,8 @@ impl Engine {
                     msgs.push((false, m));
                 }
             }
-            if let Some(p) = &self.pending_next {
+            // once queued, it speaks when it is the current track
+            if let Some(p) = self.pending_next.as_ref().filter(|p| p.queued.is_none()) {
                 while let Ok(m) = p.worker.msg_rx.try_recv() {
                     msgs.push((true, m));
                 }
@@ -1115,9 +1087,10 @@ impl Engine {
                 }
             }
             self.maybe_finalize_pending();
+            self.follow_queued();
             // EndOfTrack pending: we transition only when the
             // output ring is actually drained (track played to the very end).
-            if self.pending_eot {
+            if self.pending_eot && !self.next_is_queued() {
                 let drained = self
                     .mixer
                     .as_ref()
@@ -1224,11 +1197,13 @@ impl PlayerEngine {
             std::thread::spawn(move || {
                 loop {
                     std::thread::sleep(Duration::from_millis(500));
-                    let rate = cur_rate.load(Ordering::SeqCst).max(1) as f64;
-                    let pos = frames_out.load(Ordering::SeqCst) as f64 / rate;
                     let mut publish = false;
                     {
                         let mut st = lock::write(&state);
+                        // read under the lock: never the position of one track
+                        // on the title of another
+                        let rate = cur_rate.load(Ordering::SeqCst).max(1) as f64;
+                        let pos = frames_out.load(Ordering::SeqCst) as f64 / rate;
                         if st.status == PlayStatus::Playing {
                             st.position_secs = pos;
                             publish = true;
@@ -1268,6 +1243,7 @@ impl PlayerEngine {
             worker: None,
             mixer: None,
             pending_next: None,
+            seeks_pending: 0,
             pending_eot: false,
             cur_spec: None,
             pending_uri: None,

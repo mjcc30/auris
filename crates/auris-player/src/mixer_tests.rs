@@ -219,3 +219,105 @@ fn start_crossfade_sans_source_branche_b_direct() {
     assert_eq!(v, vec![0.3; 2]);
     handle.stop();
 }
+
+/// Current track of 2 chunks and next track of 1, played without a fade.
+fn play_next(handover: &Arc<Handover>) -> (MixerHandle, Cons, Prod, Prod) {
+    let generation = Arc::new(AtomicU64::new(1));
+    let (handle, cons_out) = spawn_mixer(generation, 16, Arc::new(AtomicU64::new(0)));
+    let (mut prod_a, cons_a) = make_ring(16);
+    let (mut prod_b, cons_b) = make_ring(16);
+    prod_a.try_push(f32_chunk(1, vec![0.1; 4])).unwrap();
+    prod_a.try_push(f32_chunk(1, vec![0.2; 2])).unwrap();
+    prod_b.try_push(f32_chunk(1, vec![0.9; 4])).unwrap();
+    handle.send(MixerCmd::SetSource {
+        cons: cons_a,
+        channels: 2,
+        rate: 44100,
+    });
+    handle.send(MixerCmd::PlayNext {
+        cons: cons_b,
+        channels: 2,
+        handover: handover.clone(),
+    });
+    (handle, cons_out, prod_a, prod_b)
+}
+
+fn wait_until(what: &str, done: impl Fn() -> bool) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while !done() {
+        assert!(std::time::Instant::now() < deadline, "{what}");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+#[test]
+fn the_next_track_starts_after_the_last_frame_of_the_current_one_1074() {
+    let ended = Arc::new(AtomicBool::new(true));
+    let handover = Handover::new(ended);
+    let (handle, mut out, _a, _b) = play_next(&handover);
+    let heard: Vec<_> = (0..3).map(|_| pop_f32(&mut out).1).collect();
+    assert_eq!(heard, [vec![0.1; 4], vec![0.2; 2], vec![0.9; 4]]);
+    assert_eq!(handover.taken_at(), Some(3));
+    assert_eq!(handle.position(), Some(5), "the counter goes on");
+    handle.stop();
+}
+
+/// A decoder that crashed says nothing, but its side of the ring is gone.
+#[test]
+fn the_next_track_starts_when_the_decoder_is_gone_1074() {
+    let handover = Handover::new(Arc::default());
+    let (handle, mut out, a, _b) = play_next(&handover);
+    assert_eq!(pop_f32(&mut out).1, [0.1; 4]);
+    assert_eq!(pop_f32(&mut out).1, [0.2; 2]);
+    assert_eq!(handover.taken_at(), None, "the current track is not over");
+    drop(a);
+    assert_eq!(pop_f32(&mut out).1, [0.9; 4]);
+    handle.stop();
+}
+
+#[test]
+fn a_track_already_sent_gives_way_to_the_one_before_it_1074() {
+    let handover = Handover::new(Arc::new(AtomicBool::new(true)));
+    let (handle, mut out, mut a, _b) = play_next(&handover);
+    wait_until("never taken", || handover.taken_at().is_some());
+    assert!(!handover.cancel(), "too late");
+    handle.send(MixerCmd::BackToCurrent);
+    wait_until("not applied", || handle.position().is_some());
+    while out.try_pop().is_some() {}
+    a.try_push(f32_chunk(1, vec![0.3; 2])).unwrap();
+    assert_eq!(pop_f32(&mut out).1, [0.3; 2]);
+    handle.stop();
+}
+
+/// The engine read the counter of the track that ends as the one of the track
+/// that starts, and skipped it (#1062).
+#[test]
+fn the_position_is_unknown_until_the_fade_is_over_1062() {
+    let generation = Arc::new(AtomicU64::new(1));
+    let (handle, mut out) = spawn_mixer(generation, 16, Arc::new(AtomicU64::new(0)));
+    let (mut a, cons) = make_ring(16);
+    let (mut b, cons_b) = make_ring(16);
+    handle.send(MixerCmd::SetSource {
+        cons,
+        channels: 1,
+        rate: 44100,
+    });
+    a.try_push(f32_chunk(1, vec![0.5; 8])).unwrap();
+    assert_eq!(pop_f32(&mut out).1.len(), 8);
+    assert_eq!(handle.position(), Some(8));
+    handle.send(MixerCmd::StartCrossfade {
+        cons_b,
+        xf_frames: 4,
+        channels: 1,
+        gen_a: 1,
+        gen_b: 1,
+        start_at: 8,
+    });
+    assert_eq!(handle.position(), None);
+    b.try_push(f32_chunk(1, vec![0.5; 2])).unwrap();
+    assert_eq!(pop_f32(&mut out).1.len(), 2);
+    assert_eq!(handle.position(), None, "halfway through the fade");
+    b.try_push(f32_chunk(1, vec![0.5; 2])).unwrap();
+    wait_until("the fade never ended", || handle.position() == Some(4));
+    handle.stop();
+}

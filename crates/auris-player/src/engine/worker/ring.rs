@@ -1,8 +1,7 @@
 //! Ring-side helpers of the decode worker: blocking push, commands carried
 //! across a full ring, automix hold, and the pre-roll `Ready` gate.
 
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, mpsc};
+use std::sync::mpsc;
 use std::time::Duration;
 
 use ringbuf::traits::{Observer, Producer};
@@ -40,18 +39,21 @@ pub(in crate::engine) fn push_blocking(
     }
 }
 
-/// Applies a command that arrived while the ring was full (#561) — a seek
-/// right after play must reach the decoder, not be dropped. Returns false on Stop.
-pub(in crate::engine) fn apply_carried_cmd(
+/// Applies a command, also one that arrived while the ring was full (#561) — a
+/// seek right after play must reach the decoder, not be dropped. Returns false
+/// on Stop.
+pub(in crate::engine) fn apply_cmd(
     cmd: WorkerCmd,
     decoder: &mut dyn Decoder,
     msg_tx: &mpsc::Sender<WorkerMsg>,
     gain: &mut f32,
     automix: &mut bool,
+    generation: &mut u64,
 ) -> bool {
     match cmd {
         WorkerCmd::Stop => false,
-        WorkerCmd::Seek(s) => {
+        WorkerCmd::Seek(s, g) => {
+            *generation = g;
             if let Err(e) = decoder.seek(s) {
                 let _ = msg_tx.send(WorkerMsg::Error(format!("seek: {e}")));
             }
@@ -98,7 +100,7 @@ pub(in crate::engine) fn flush_hold(
     stretch: &mut Option<crate::automix::WsolaStream>,
     prod: &mut Prod,
     cmd_rx: &mpsc::Receiver<WorkerCmd>,
-    generation: &Arc<AtomicU64>,
+    generation: u64,
     carried: &mut Option<WorkerCmd>,
     ready: &mut ReadyGate,
 ) -> bool {
@@ -111,14 +113,11 @@ pub(in crate::engine) fn flush_hold(
                     continue;
                 }
                 Chunk {
-                    generation: generation.load(Ordering::SeqCst),
+                    generation,
                     data: crate::decoder::ChunkData::F32(out),
                 }
             }
-            (_, data) => Chunk {
-                generation: generation.load(Ordering::SeqCst),
-                data,
-            },
+            (_, data) => Chunk { generation, data },
         };
         if !ready.before_push(prod) || !push_blocking(prod, chunk, cmd_rx, carried) {
             return false;

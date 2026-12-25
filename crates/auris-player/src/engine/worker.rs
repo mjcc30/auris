@@ -3,7 +3,7 @@
 
 mod ring;
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -19,7 +19,8 @@ use super::{CHUNK_FRAMES, RING_CHUNKS};
 pub(in crate::engine) use ring::*;
 
 pub(in crate::engine) enum WorkerCmd {
-    Seek(f64),
+    /// Position in seconds, and generation of the chunks decoded from there.
+    Seek(f64, u64),
     /// Loudness normalization gain applied to PCM samples (1.0 = neutral).
     SetGain(f32),
     /// Automix (#121): holds the decoded chunks until the BPM then the
@@ -50,6 +51,9 @@ pub(in crate::engine) struct WorkerHandle {
     pub(in crate::engine) msg_rx: mpsc::Receiver<WorkerMsg>,
     pub(in crate::engine) cmd_tx: mpsc::Sender<WorkerCmd>,
     pub(in crate::engine) join: Option<JoinHandle<()>>,
+    /// The last frame is in the ring, or the decoder failed: nothing more comes
+    /// until a seek.
+    pub(in crate::engine) ended: Arc<AtomicBool>,
 }
 
 /// Next track preloaded (crossfade / gapless), waiting for promotion.
@@ -59,6 +63,8 @@ pub(in crate::engine) struct PendingNext {
     pub(in crate::engine) uri: String,
     /// Automix (#121): `Ready` payload set aside while waiting for B's BPM.
     pub(in crate::engine) ready: Option<Box<PendingReady>>,
+    /// Gapless (#1074): given to the mixer, not heard yet.
+    pub(in crate::engine) queued: Option<super::gapless::Queued>,
 }
 
 /// `WorkerMsg::Ready` payload of a preloaded track, waiting for promotion.
@@ -104,22 +110,24 @@ impl WorkerHandle {
 }
 
 /// Starts the decode worker for a track. The chunks pushed by the worker
-/// are tagged with the *current* generation (read at each push): a seek
-/// that bumps the generation thus purges the old chunks still in the ring.
+/// carry `generation`, then the one of each seek it applied: a seek that
+/// bumps the generation purges every chunk decoded before it.
+///
+/// The worker lives until `Stop`, past its last frame: a jump back is still
+/// possible while the end of the track is heard (#1074).
 pub(in crate::engine) fn spawn_worker(
     sources: Arc<SourcesManager>,
     uri: String,
-    generation: Arc<AtomicU64>,
+    mut generation: u64,
     prefetch: bool,
     dsd_pcm: bool,
-) -> (
-    mpsc::Receiver<WorkerMsg>,
-    mpsc::Sender<WorkerCmd>,
-    JoinHandle<()>,
-) {
+) -> WorkerHandle {
     let (msg_tx, msg_rx) = mpsc::channel();
     let (cmd_tx, cmd_rx) = mpsc::channel();
+    let ended = Arc::new(AtomicBool::new(false));
+    let ended_flag = ended.clone();
     let handle = std::thread::spawn(move || {
+        let ended = ended_flag;
         let rt = match tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -192,20 +200,29 @@ pub(in crate::engine) fn spawn_worker(
         let mut bpm_sent = false;
         let mut hold: Vec<Chunk> = Vec::new();
         let mut stretch: Option<crate::automix::WsolaStream> = None;
+        // Applies a command (a macro: it borrows most of the state of the loop).
+        macro_rules! apply {
+            ($cmd:expr) => {
+                if !apply_cmd(
+                    $cmd,
+                    decoder.as_mut(),
+                    &msg_tx,
+                    &mut gain,
+                    &mut automix,
+                    &mut generation,
+                ) {
+                    return;
+                }
+            };
+        }
         loop {
             match cmd_rx.try_recv() {
-                Ok(WorkerCmd::Seek(s)) => {
-                    if let Err(e) = decoder.seek(s) {
-                        let _ = msg_tx.send(WorkerMsg::Error(format!("seek: {e}")));
-                    }
-                    let _ = msg_tx.send(WorkerMsg::Seeked(s));
-                }
-                Ok(WorkerCmd::SetGain(g)) => gain = g,
-                Ok(WorkerCmd::SetAutomix) => automix = true,
-                Ok(WorkerCmd::SetTempoRatio(_)) => {} // consumed in wait_tempo_ratio
-                Ok(WorkerCmd::Stop) | Err(mpsc::TryRecvError::Disconnected) => break,
+                Ok(cmd) => apply!(cmd), // SetTempoRatio: consumed in wait_tempo_ratio
+                Err(mpsc::TryRecvError::Disconnected) => return,
                 Err(mpsc::TryRecvError::Empty) => {}
             }
+            let here = generation;
+            let mut told = false; // the engine knows that the track is over
             match decoder.next_chunk(CHUNK_FRAMES) {
                 Ok(Some(mut data)) => {
                     // mono accumulation for BPM estimation (single send)
@@ -238,22 +255,14 @@ pub(in crate::engine) fn spawn_worker(
                                     &mut stretch,
                                     &mut prod,
                                     &cmd_rx,
-                                    &generation,
+                                    generation,
                                     &mut carried,
                                     &mut ready,
                                 ) {
                                     return;
                                 }
-                                if let Some(c) = carried
-                                    && !apply_carried_cmd(
-                                        c,
-                                        decoder.as_mut(),
-                                        &msg_tx,
-                                        &mut gain,
-                                        &mut automix,
-                                    )
-                                {
-                                    return;
+                                if let Some(c) = carried {
+                                    apply!(c);
                                 }
                             }
                         }
@@ -268,10 +277,7 @@ pub(in crate::engine) fn spawn_worker(
                     }
                     if automix && !bpm_sent {
                         // hold: nothing is pushed before the BPM + tempo_ratio
-                        hold.push(Chunk {
-                            generation: generation.load(Ordering::SeqCst),
-                            data,
-                        });
+                        hold.push(Chunk { generation, data });
                         continue;
                     }
                     let chunk = match (stretch.as_mut(), data) {
@@ -282,12 +288,12 @@ pub(in crate::engine) fn spawn_worker(
                                 continue;
                             }
                             Chunk {
-                                generation: generation.load(Ordering::SeqCst),
+                                generation: here,
                                 data: crate::decoder::ChunkData::F32(out),
                             }
                         }
                         (_, data) => Chunk {
-                            generation: generation.load(Ordering::SeqCst),
+                            generation: here,
                             data,
                         },
                     };
@@ -300,11 +306,10 @@ pub(in crate::engine) fn spawn_worker(
                     if !ready.poll(pushed_frames, false) {
                         return;
                     }
-                    if let Some(c) = carried
-                        && !apply_carried_cmd(c, decoder.as_mut(), &msg_tx, &mut gain, &mut automix)
-                    {
-                        return;
+                    if let Some(c) = carried {
+                        apply!(c);
                     }
+                    continue;
                 }
                 Ok(None) => {
                     // track shorter than the analysis window: we still send
@@ -329,22 +334,14 @@ pub(in crate::engine) fn spawn_worker(
                                 &mut stretch,
                                 &mut prod,
                                 &cmd_rx,
-                                &generation,
+                                generation,
                                 &mut carried,
                                 &mut ready,
                             ) {
                                 return;
                             }
-                            if let Some(c) = carried
-                                && !apply_carried_cmd(
-                                    c,
-                                    decoder.as_mut(),
-                                    &msg_tx,
-                                    &mut gain,
-                                    &mut automix,
-                                )
-                            {
-                                return;
+                            if let Some(c) = carried {
+                                apply!(c);
                             }
                         }
                     }
@@ -361,7 +358,7 @@ pub(in crate::engine) fn spawn_worker(
                                 || !push_blocking(
                                     &mut prod,
                                     Chunk {
-                                        generation: generation.load(Ordering::SeqCst),
+                                        generation,
                                         data: crate::decoder::ChunkData::F32(out),
                                     },
                                     &cmd_rx,
@@ -370,50 +367,53 @@ pub(in crate::engine) fn spawn_worker(
                             {
                                 return;
                             }
-                            if let Some(c) = carried
-                                && !apply_carried_cmd(
-                                    c,
-                                    decoder.as_mut(),
-                                    &msg_tx,
-                                    &mut gain,
-                                    &mut automix,
-                                )
-                            {
-                                return;
+                            if let Some(c) = carried {
+                                apply!(c);
                             }
                         }
                     }
                     if !ready.poll(pushed_frames, true) {
                         return;
                     }
-                    // End of decode: we wait for the audio callback to have emptied
-                    // the ring before signaling EndOfTrack, otherwise the engine
-                    // would stop playback while sound is still buffered.
-                    loop {
-                        match cmd_rx.try_recv() {
-                            Ok(WorkerCmd::Stop) | Err(mpsc::TryRecvError::Disconnected) => return,
-                            Ok(_) => {}
-                            Err(mpsc::TryRecvError::Empty) => {}
-                        }
-                        if prod.is_empty() {
-                            break;
-                        }
-                        std::thread::sleep(Duration::from_millis(10));
-                    }
-                    tracing::debug!(
-                        "worker: EOF decode apres {pushed_frames} trames; occupied={} empty={}",
-                        prod.occupied_len(),
-                        prod.is_empty()
-                    );
-                    let _ = msg_tx.send(WorkerMsg::EndOfTrack);
-                    break;
+                    tracing::debug!("worker: EOF decode apres {pushed_frames} trames");
                 }
                 Err(e) => {
+                    ended.store(true, Ordering::SeqCst);
                     let _ = msg_tx.send(WorkerMsg::Error(e.to_string()));
-                    break;
+                    told = true;
+                }
+            }
+            // Over, unless a seek came while the last chunks were pushed. We wait
+            // for the ring to be empty before signaling EndOfTrack, otherwise the
+            // engine would stop playback while sound is still buffered; then for
+            // a jump back.
+            while generation == here {
+                ended.store(true, Ordering::SeqCst);
+                let cmd = if told {
+                    cmd_rx.recv().map_err(mpsc::RecvTimeoutError::from)
+                } else {
+                    cmd_rx.recv_timeout(Duration::from_millis(10))
+                };
+                match cmd {
+                    Ok(cmd) => {
+                        // cleared before `Seeked` tells the engine
+                        ended.store(false, Ordering::SeqCst);
+                        apply!(cmd);
+                    }
+                    Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                    Err(mpsc::RecvTimeoutError::Timeout) if prod.is_empty() => {
+                        let _ = msg_tx.send(WorkerMsg::EndOfTrack);
+                        told = true;
+                    }
+                    Err(mpsc::RecvTimeoutError::Timeout) => {}
                 }
             }
         }
     });
-    (msg_rx, cmd_tx, handle)
+    WorkerHandle {
+        msg_rx,
+        cmd_tx,
+        join: Some(handle),
+        ended,
+    }
 }

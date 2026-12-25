@@ -12,18 +12,20 @@ impl Engine {
         // Automix (#121): preload threshold based on the max automix crossfade.
         let am = self.automix_on.load(Ordering::SeqCst);
         let gapless = self.gapless.load(Ordering::SeqCst);
-        let xf_ms = if am {
-            self.automix_max_ms.load(Ordering::SeqCst)
-        } else {
-            self.crossfade_ms.load(Ordering::SeqCst)
-        };
+        let xf_ms = self.fade_ms();
         if !gapless && xf_ms == 0 {
             return;
         }
         if lock::read(&self.state).status != PlayStatus::Playing {
             return;
         }
-        let Some(mixer) = &self.mixer else { return };
+        // a decoder that has not jumped yet may still say that it ended
+        if self.seeks_pending > 0 {
+            return;
+        }
+        let Some(position) = self.mixer.as_ref().and_then(|m| m.position()) else {
+            return;
+        };
         let rate = self.cur_rate.load(Ordering::SeqCst).max(1);
         let dur = lock::read(&self.state).duration_secs;
         if dur <= 0.0 {
@@ -33,19 +35,16 @@ impl Engine {
         let xf_frames = (xf_ms as f64 / 1000.0) * rate as f64;
         // open/decode margin for the next track
         let threshold = total - xf_frames - rate as f64;
-        if (mixer.frames_pushed.load(Ordering::SeqCst) as f64) < threshold {
+        // the track can end before the length it announced (#1074)
+        let over = self.pending_eot && xf_ms == 0;
+        if (position as f64) < threshold && !over {
             return;
         }
         // peek only: the shuffle cursor must not move before the track
         // actually starts (#838)
-        let Some(idx) = self.peek_next_index() else {
+        let Some((idx, uri)) = self.peek_following() else {
             return;
         };
-        let uri = lock::read(&self.state)
-            .queue
-            .get(idx)
-            .map(|t| t.uri.clone());
-        let Some(uri) = uri else { return };
         // #796: don't retry a preload that was already dropped for this track.
         if self.preload_dropped_uri.as_deref() == Some(uri.as_str()) {
             return;
@@ -60,10 +59,10 @@ impl Engine {
             "engine: préchargement piste suivante #{idx} ({})",
             public_link(&uri)
         );
-        let (msg_rx, cmd_tx, join) = spawn_worker(
+        let worker = spawn_worker(
             self.sources.clone(),
             uri.clone(),
-            self.generation.clone(),
+            self.generation.load(Ordering::SeqCst),
             true,
             self.dsd_pcm(),
         );
@@ -77,20 +76,17 @@ impl Engine {
         } else {
             gain
         };
-        let _ = cmd_tx.send(WorkerCmd::SetGain(gain));
-        if am {
+        let _ = worker.cmd_tx.send(WorkerCmd::SetGain(gain));
+        if am && xf_ms > 0 {
             // the worker will hold its chunks until the BPM then the tempo_ratio
-            let _ = cmd_tx.send(WorkerCmd::SetAutomix);
+            let _ = worker.cmd_tx.send(WorkerCmd::SetAutomix);
         }
         self.pending_next = Some(PendingNext {
-            worker: WorkerHandle {
-                msg_rx,
-                cmd_tx,
-                join: Some(join),
-            },
+            worker,
             index: idx,
             uri,
             ready: None,
+            queued: None,
         });
     }
 
@@ -109,7 +105,9 @@ impl Engine {
         {
             return;
         }
-        let Some(mixer) = &self.mixer else { return };
+        let Some(position) = self.mixer.as_ref().and_then(|m| m.position()) else {
+            return;
+        };
         let rate = self.cur_rate.load(Ordering::SeqCst).max(1);
         let dur = lock::read(&self.state).duration_secs;
         if dur <= 0.0 {
@@ -118,7 +116,7 @@ impl Engine {
         let xf_ms = self.automix_max_ms.load(Ordering::SeqCst);
         let xf_frames = (xf_ms as f64 / 1000.0) * rate as f64;
         let start = (dur * rate as f64 - xf_frames).max(0.0) as u64;
-        if mixer.frames_pushed.load(Ordering::SeqCst) >= start {
+        if position >= start {
             self.finalize_pending();
         }
     }
@@ -139,11 +137,7 @@ impl Engine {
         };
         let ready = p.ready.take().unwrap();
         let am = self.automix_on.load(Ordering::SeqCst);
-        let mut xf_ms = if am {
-            self.automix_max_ms.load(Ordering::SeqCst)
-        } else {
-            self.crossfade_ms.load(Ordering::SeqCst)
-        };
+        let mut xf_ms = self.fade_ms();
         let mut tempo_ratio = 1.0f64;
         if am && xf_ms > 0 {
             let uri_a = self.pending_uri.clone().unwrap_or_default();
@@ -180,11 +174,7 @@ impl Engine {
                 };
                 let cur = self.cur_spec;
                 let am = self.automix_on.load(Ordering::SeqCst);
-                let xf_ms = if am {
-                    self.automix_max_ms.load(Ordering::SeqCst)
-                } else {
-                    self.crossfade_ms.load(Ordering::SeqCst)
-                };
+                let xf_ms = self.fade_ms();
                 let format_compat = cur
                     .map(|c| {
                         c.rate == spec.rate
@@ -267,8 +257,9 @@ impl Engine {
     }
 
     /// Promotes the preloaded track B: starts the crossfade (`xf_ms`) towards it and
-    /// updates the state. Called directly (outside automix) or via
-    /// finalize_pending (automix #121, beat-matched plan known).
+    /// updates the state, or lets it wait for the end of A (gapless, `xf_ms` = 0).
+    /// Called directly (outside automix) or via finalize_pending (automix #121,
+    /// beat-matched plan known).
     pub(super) fn promote_pending(
         &mut self,
         p: PendingNext,
@@ -278,83 +269,103 @@ impl Engine {
         cons: Cons,
         xf_ms: u64,
     ) {
+        if xf_ms == 0 {
+            self.queue_next(p, spec, meta, duration, cons);
+            return;
+        }
+        // starts the crossfade. NO generation bump here: the content
+        // already buffered in the output ring (end of A) stays valid.
+        // The mixer distinguishes A and B via gen_a/gen_b; it is the bump at
+        // seek (or at the next start_track) that will purge the old chunks.
+        let gen_cur = self.generation.load(Ordering::SeqCst);
+        let rate = spec.rate.max(1);
+        let xf_frames = ((xf_ms as f64 / 1000.0) * rate as f64) as usize;
+        let dur_a = lock::read(&self.state).duration_secs;
+        let start_at = ((dur_a * rate as f64).max(0.0) - xf_frames as f64).max(0.0) as u64;
+        tracing::debug!(
+            "engine: crossfade {xf_ms} ms vers #{} (start_at={start_at}, xf_frames={xf_frames})",
+            p.index
+        );
+        if let Some(m) = &self.mixer {
+            m.send(MixerCmd::StartCrossfade {
+                cons_b: cons,
+                xf_frames,
+                channels: spec.channels as usize,
+                gen_a: gen_cur,
+                gen_b: gen_cur,
+                start_at,
+            });
+        }
+        self.become_current(p, spec, meta, duration, None);
+    }
+
+    /// The track opened ahead becomes the current one. `heard_from` = frame of
+    /// the track that ends where this one starts, when the counters went on from
+    /// one to the other (gapless); a crossfade restarts them.
+    pub(super) fn become_current(
+        &mut self,
+        p: PendingNext,
+        spec: OutputSpec,
+        meta: Box<TrackMeta>,
+        duration: Option<f64>,
+        heard_from: Option<u64>,
+    ) {
         self.preload_dropped_uri = None;
         // #832: B becomes the current track WITHOUT start_track, so the
         // prepare state must be re-armed here — otherwise prepare_done_uri
         // still holds B's URI and maybe_prepare_next returns early during
         // the whole playback of B: the next track is never prepared
-        // (extractions back at preload time). Also covers finalize_pending,
-        // which delegates here.
+        // (extractions back at preload time).
         self.clear_prepare();
         self.opened = true; // B reached Ready before its promotion
+        self.seeks_pending = 0; // B never jumped
+        // A is stopped (the mixer drains what remains of A for the crossfade)
+        if let Some(w) = self.worker.take() {
+            w.stop();
+        }
+        self.worker = Some(p.worker);
+        let uri = p.uri.clone();
+        self.pending_uri = Some(uri.clone());
+        let idx = p.index;
+        let queued = lock::read(&self.state).queue.get(idx).cloned();
+        let mut track =
+            queued.unwrap_or_else(|| crate::track_meta::track_from_uri(&uri, &meta, duration));
+        if track.duration_secs.is_none() {
+            track.duration_secs = duration.or(meta.duration_secs);
+        }
+        if meta.format.is_some() {
+            track.format = meta.format;
+        }
+        self.cur_spec = Some(spec);
+        self.cur_rate.store(spec.rate as u64, Ordering::SeqCst);
         {
-            // starts the crossfade. NO generation bump here: the content
-            // already buffered in the output ring (end of A) stays valid.
-            // The mixer distinguishes A and B via gen_a/gen_b; it is the bump at
-            // seek (or at the next start_track) that will purge the old chunks.
-            let gen_cur = self.generation.load(Ordering::SeqCst);
-            let gen_a = gen_cur;
-            let gen_b = gen_cur;
-            let rate = spec.rate.max(1);
-            let xf_frames = ((xf_ms as f64 / 1000.0) * rate as f64) as usize;
-            let dur_a = lock::read(&self.state).duration_secs;
-            let start_at = ((dur_a * rate as f64).max(0.0) - xf_frames as f64).max(0.0) as u64;
-            tracing::debug!(
-                "engine: crossfade {xf_ms} ms vers #{} (start_at={start_at}, xf_frames={xf_frames})",
-                p.index
-            );
-            if let Some(m) = &self.mixer {
-                let _ = m.cmd_tx.send(MixerCmd::StartCrossfade {
-                    cons_b: cons,
-                    xf_frames,
-                    channels: spec.channels as usize,
-                    gen_a,
-                    gen_b,
-                    start_at,
-                });
-            }
-            // promotion: B becomes the current track of the main worker,
-            // A is stopped (the mixer drains what remains of A for the crossfade)
-            if let Some(w) = self.worker.take() {
-                w.stop();
-            }
-            self.worker = Some(p.worker);
-            let uri = p.uri.clone();
-            self.pending_uri = Some(uri.clone());
-            let idx = p.index;
-            let queued = lock::read(&self.state).queue.get(idx).cloned();
-            let mut track =
-                queued.unwrap_or_else(|| crate::track_meta::track_from_uri(&uri, &meta, duration));
-            if track.duration_secs.is_none() {
-                track.duration_secs = duration.or(meta.duration_secs);
-            }
-            if meta.format.is_some() {
-                track.format = meta.format;
-            }
-            self.cur_spec = Some(spec);
-            self.cur_rate.store(spec.rate as u64, Ordering::SeqCst);
+            let mut st = lock::write(&self.state);
             // the UI restarts at 0 on the new track (like Spotify at
             // crossfade start); the audio, for its part, stays continuous
-            self.frames_out.store(0, Ordering::SeqCst);
-            {
-                let mut st = lock::write(&self.state);
-                st.queue_index = Some(idx);
-                st.current = Some(track);
-                st.duration_secs = duration.unwrap_or(0.0);
-                st.is_live = duration.is_none() && meta.duration_secs.is_none();
-                st.stream_title = None;
-                st.position_secs = 0.0;
-                st.status = PlayStatus::Playing;
-                // stream without tags (line-in #75, raw stream): the
-                // decoder spec is authoritative for the format actually played
-                st.current_format = meta
-                    .format
-                    .or_else(|| Some(crate::spec_format::spec_format(spec)));
+            match heard_from {
+                Some(at) => {
+                    self.frames_out.fetch_sub(at, Ordering::SeqCst);
+                    if let Some(m) = &self.mixer {
+                        m.frames_pushed.fetch_sub(at, Ordering::SeqCst);
+                    }
+                }
+                None => self.frames_out.store(0, Ordering::SeqCst),
             }
-            // the promoted track becomes the current step of the shuffle
-            // cycle (#838)
-            self.sync_shuffle_cursor(idx);
-            self.publish();
+            st.queue_index = Some(idx);
+            st.current = Some(track);
+            st.duration_secs = duration.unwrap_or(0.0);
+            st.is_live = duration.is_none() && meta.duration_secs.is_none();
+            st.stream_title = None;
+            st.position_secs = 0.0;
+            // stream without tags (line-in #75, raw stream): the
+            // decoder spec is authoritative for the format actually played
+            st.current_format = meta
+                .format
+                .or_else(|| Some(crate::spec_format::spec_format(spec)));
         }
+        // the promoted track becomes the current step of the shuffle
+        // cycle (#838)
+        self.sync_shuffle_cursor(idx);
+        self.publish();
     }
 }
