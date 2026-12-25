@@ -112,7 +112,7 @@ draws every row (#1046).
 
 ### The queue is no longer sent with every state (#1051)
 
-The page asks for the [light state](API.md#light-state-queue_rev) and receives the
+The page asks for the [light state](API.md#websocket-ws) and receives the
 queue only when it changed.
 
 | Queue | Measure | Before | After |

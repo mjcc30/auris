@@ -6,7 +6,7 @@ This page compares **Auris** with Volumio, moOde, Navidrome and Roon, without be
 
 > TL;DR — **Auris** targets the same use as Volumio (Raspberry Pi + DAC + web
 > interface from the phone) but as a **single native Rust binary**, 100 % open source (AGPL v3),
-> with **bit-perfect output up to DSD256** and **automatic updates**.
+> with **bit-perfect output up to DSD256** and **updates you install when you choose**.
 
 ## Comparison table
 
@@ -20,7 +20,7 @@ This page compares **Auris** with Volumio, moOde, Navidrome and Roon, without be
 | Bit-perfect USB DAC output | ✅ PCM up to DXD, **DSD256 via DoP** | ✅ (DSD via DoP depending on version) | ✅ native DSD | ⚠️ via Subsonic clients | ✅ (Roon Ready / RAAT) |
 | Modern web interface (Spotify-like) | ✅ embedded, mobile responsive | ✅ | ✅ (MPD web) | ✅ | ✅ (official app) |
 | **Native mobile clients** | ✅ via **OpenSubsonic API** (Symfonium, DSub, play:Sub…) | ⚠️ paid MyVolumio app / plugins | ⚠️ generic MPD clients | ✅ **native OpenSubsonic** | ✅ official app included |
-| Automatic update | ✅ from GitHub releases | ⚠️ manual / cloud | ⚠️ manual | ✅ Watchtower | ✅ |
+| Automatic update | ⚠️ checks, you install | ⚠️ manual / cloud | ⚠️ manual | ✅ Watchtower | ✅ |
 | Multi-room (multiroom) | ✅ native | ✅ (partly paid) | ❌ | ⚠️ via clients | ✅ zones |
 | Web radio recording | ✅ (auto split by track) | ❌ | ❌ | ❌ | ❌ |
 | Lyrics (LRCLIB) + MusicBrainz metadata | ✅ | ⚠️ plugins | ❌ | ⚠️ via plugins | ✅ (paid) |
@@ -49,7 +49,7 @@ This page compares **Auris** with Volumio, moOde, Navidrome and Roon, without be
 ## Auris in 30 seconds
 
 ```bash
-# Raspberry Pi / Linux / macOS — one-line install:
+# Raspberry Pi / Linux, one-line install:
 curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | sudo bash
 # then open from any device on the network:
 http://<machine-ip>:3000
@@ -59,7 +59,7 @@ http://<machine-ip>:3000
 - Point it at your **NAS** (SMB/CIFS, UPnP/DLNA) or a local folder: the library scans itself.
 - **Bit-perfect**: no resampling; DSD64–DSD256 in DoP to your USB DAC.
 - Embedded **Spotify-like** web interface, controllable from phone, tablet or PC.
-- **Automatic updates** from GitHub releases.
+- **Update notice** from GitHub releases: Auris never installs an update by itself.
 - **OpenSubsonic** API (`/rest/…`) to plug in the existing mobile apps.
 
 ## Frequently asked questions (FAQ)

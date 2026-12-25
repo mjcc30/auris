@@ -7,7 +7,7 @@
 ### Before you update
 
 - The first start moves the covers of an existing library out of its index, once, in the background. This needs 512 MB of free disk space; with less, covers still show and Auris tries again at the next start. On a Raspberry Pi with 16,622 tracks it took 6 min 36 s and wrote 9.4 GB (#961).
-- No scan is needed to keep your library: missing albums and artists are repaired at the first start (#969), and the albums of a 0.8.0 library show their tracks at once (#1048). Press "Scan this source" once on each source to gain two things: the tags of DSF and DFF files (#831), and the year of tracks whose date starts with the day, such as `24-05-2019` (#1025).
+- No scan is needed to keep your library: missing albums and artists are repaired at the first start (#969), and the albums of a 0.8.0 library show their tracks at once (#1048). Press "Scan this source" once on each source to gain two things: the tags of DSF and DFF files (#831), and the year of tracks whose date starts with the day, such as `24-05-2019`, and of M4A and WMA dates (#1025).
 - Changing the library (favorites, playlists, scans) now needs 64 MB of free disk space. Below that, Auris refuses the change with a message, and playback goes on. A completely full disk at the first start can still prevent the next one, until you free some space (#977).
 - An install that names no update channel now follows the stable one. A channel already saved in your settings is kept, nightly included (#979).
 - `install.sh` now installs the latest stable release. To stay on the nightly when you run it again, add `--nightly` (#1013).
@@ -34,7 +34,7 @@
 
 - Large libraries use far less memory and disk: 1,728 MB to 91 MB of memory after showing 4,000 covers, 2,939 MB to 194 MB of disk, on a copy of a real library (#961).
 - A long queue no longer fills the memory. On a Raspberry Pi with 16,000 tracks in the queue: 218 to 39 MiB at start, and 6.0 to 0.7 s to add 1,000 tracks. With 3,000 tracks, the title follows a press on Next in 56 ms instead of 321 (Chromium, phone width) (#1051).
-- Files sent to Subsonic apps and share links are no longer loaded whole: 324 to 18 MiB for one app that asks for a part of a 153 MiB file, on a Raspberry Pi (#1071).
+- Files sent to Subsonic apps and share links are no longer loaded whole: 324 to 18 MiB for one app that asks for a part of a 153 MiB file, on a Raspberry Pi. A file from a web server that ignores `Range` is still kept in memory (#1071).
 - Long track lists open by parts, with a button for the rest: a genre of 3,588 tracks takes 1.5 s instead of 9.0 s in Chrome on an emulated Android phone (#1030).
 - The Artists and Albums lists ask only for the pictures near the screen: 14 instead of 1,356 for 1,289 albums in WebKit, the engine of Safari (#1064). Not tried on an iPhone or an iPad.
 - Stop, or Pause right after Next, answers at once while the next track is being prepared: 3.0 to 0.1 s on a Raspberry Pi (#1026).
@@ -52,7 +52,8 @@ Playback:
 - "Play all" works on very long lists: more than about 4,000 tracks were refused. A real library of 16,622 tracks now starts in 1.0 s on a Raspberry Pi (#1057).
 - YouTube tracks that did not start because their link was served only in part now start with a new link, about 2 s later on an umbrelOS machine (#1038).
 - Spotify playlists no longer skip track after track when YouTube refuses (#851, not measured on a real playlist). YouTube playback installs on 32-bit ARM (#890).
-<!-- gapless: #1074 -->
+- Every track now plays to its end, and the next one follows at once. 4 tracks of 10 s: 37.8 s before and 40.0 s now on the USB DAC of a Raspberry Pi, 28.9 s before and 40.0 s now with "Play here" (#1074). A jump close to the end no longer skips the next track (#1062).
+- With a crossfade of 3 s, 3 tracks of 10 s last 24.1 s as expected (17.0 s before, on Windows), and a track shorter than the fade no longer blocks the list (#1074). Known limit: with a crossfade, the next title still shows about 3 s too early (#1078).
 
 Library and files:
 

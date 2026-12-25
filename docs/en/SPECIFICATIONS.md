@@ -14,7 +14,7 @@ that reads music from a NAS and delivers it bit-perfect to a DAC (PCM up to
 |---|---|---|---|
 | Raspberry Pi 4/5 64-bit | `aarch64-unknown-linux-gnu` | Raspberry Pi OS 12 (Debian 12) | ubuntu + cross arm64 (libasound2-dev:arm64) |
 | Linux x86_64 | `x86_64-unknown-linux-gnu` | Debian 12 / Ubuntu 22.04 | ubuntu-latest |
-| macOS | `x86_64-apple-darwin`, `aarch64-apple-darwin` | macOS 13 Ventura | macos-14, macos-15 |
+| macOS | `aarch64-apple-darwin` | macOS 13 Ventura | macos-latest |
 | Windows x86_64 | `x86_64-pc-windows-msvc` | Windows 10 1809+ | windows-latest |
 
 Build constraint: **100 % Rust, no compiled C dependency** (no crate with
@@ -34,7 +34,7 @@ crates/auris-sources  backends: local, SMB2/3, HTTP(S) range, UPnP/DLNA
 crates/auris-player   decoding + playback engine + audio output (cpal)
 crates/auris-library  embedded index (sled), scan, search
 crates/auris-web      REST API v1 + WebSocket + embedded UI
-crates/auris-updater  GitHub self-update (self_update)
+crates/auris-updater  GitHub self-update
 ```
 
 Threads: command engine (1 thread) + per-track decoding worker (1 thread)
@@ -105,12 +105,12 @@ file (local/SMB/HTTP/UPnP) -> SeekRead -> decoder -> ringbuf -> cpal callback ->
   `Origin` whose host is neither `Host` nor `X-Forwarded-Host` gets a 403
   on the protected API, token or not (#589).
 
-## 8. Automatic update
+## 8. Updates
 
-- GitHub releases `v*` of the `mjcc30/auris` repo, assets `auris-<target>.tar.gz` (+ `.zip` Windows) + `checksums.txt` (SHA-256).
-- `self_update` (GitHub backend, native TLS): check every 6 h in the
-  background, application via `POST /api/system/update`, manual restart
-  (v1.1: automatic restart via the systemd service).
+- GitHub releases `v*` of the `mjcc30/auris` repo, assets `auris-<target>.tar.gz` (+ `.zip` Windows) + `checksums-<target>.txt` (SHA-256).
+- Check every 6 h in the background. Auris never installs an update by itself:
+  you install it from the web UI or with `auris update`, see
+  [Updates](howto-updates.md).
 
 ## 9. Community plugins
 
