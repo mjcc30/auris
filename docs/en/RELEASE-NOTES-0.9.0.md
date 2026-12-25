@@ -123,6 +123,6 @@ with 113 issues. These notes are curated; the full list is linked at the end.
 - **Web API**: a request whose `Origin` differs from the `Host` is now refused
   (#589); secrets are no longer returned by `GET /api/settings` (#590).
 - **MPD**: when an access token is set, MPD clients must send it (#602).
-- No `v0.9.x` tag exists: v0.9.0 is the beta; v1.0.0 follows final verification.
+- v0.9.0 is the beta, `v0.9.x` versions fix it; v1.0.0 follows final verification.
 
 Full list: [v0.8.0...v0.9.0](https://github.com/mjcc30/auris/compare/v0.8.0...v0.9.0).

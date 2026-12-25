@@ -1,14 +1,19 @@
 # HANDOFF.md — recovery after session loss
 
-## Next (2026-12-23)
+## Next (2026-12-25)
 
-- Release 0.9.1: the version, the notes (`docs/en/CHANGELOG.md`) and the packaging jobs are ready. The owner sets the tag `v0.9.1` on the merge commit and approves the `release` environment. No stable release is on GitHub yet: the v0.9.0 run stopped in its packaging jobs because the tag had been removed. Those jobs could not have passed anyway (flatpak, rpm, Windows .zip and installer, fixed before 0.9.1 and replayed in containers; the Windows runner itself was not tried).
-- After the publication: run the brew, winget and flatpak `update-*.py` scripts of `docs/en/PACKAGING.md` (not `update-nix.py`: its patterns no longer match `flake.nix`, so it would pair the stable hashes with the nightly address), and correct the pages that still announce the first stable release for v1.0.0 (`docs/en/howto-updates.md`, `docs/en/ROADMAP.md`).
-- Done: #902, #939, #956, #963, #965, #971 and #862 (entries below), #901 (PR #964) and #957 (PR #966).
-- Then: the UI series #903 to #910, #943 (albums look empty after upgrading from v0.8.0 until a rescan), #973, #974, #975, #976, #978, #955, #958 and #959.
-- In progress: #990. `/rest/stream`, `/rest/download` and the share links load the whole file in memory (`stream_track_bytes`), about twice its size when a Subsonic app sends `Range`: 652 MB for a 322 MB file. The compose files get no memory limit before this is fixed: under 512 MB the container was killed (322 MB file without swap, 622 MB file with 512 MB of swap). A first scan (60 MB for 16,802 tracks) and playback with the covers (122 MB) stay far below.
+- Before the tag `v0.9.1`: merge #1071 (files streamed piece by piece, #990), #1073 (pause with "Play here", #1072) and #1075 (two moments of a track at once, #1061), whose effects are already in the notes and in `docs/en/API.md`; fix #1074 (gapless drops the end of each track) and replace the line `<!-- gapless: #1074 -->` of `docs/en/CHANGELOG.md`. If one of them is left out, take its lines out too.
+- Then the owner sets the tag on the merge commit and approves the `release` environment. No stable release is on GitHub yet.
+- After the publication: run the brew, winget and flatpak `update-*.py` scripts of `docs/en/PACKAGING.md` (not `update-nix.py`: its patterns no longer match `flake.nix`, so it would pair the stable hashes with the nightly address). The Homebrew tap and the winget package do not exist yet: once they do, remove "Not available yet" from the two install pages. The disk images need a manual run of `image.yml` with the version.
+- Also open: #1069 (tests only, #1053).
+- Then: the UI series #904 to #910, #955, #958, #959, #973 to #976, #978, #984 (system installs cannot update themselves), #1011, #1014, #1031, #1060, #1062 and #1066.
 - Still open: #841, part 2 (remote tracks in favorites and playlists).
 - #934 waits for the CasaOS guide to be followed on a real CasaOS.
+
+## 2026-12-25 (v108) — 0.9.1 notes and guides (#1076)
+
+- **Merged since the notes of #999**: #1004, #1005, #1006, #1012, #1013, #1019, #1024 to #1027, #1030, #1032, #1034, #1038, #1043, #1044, #1048, #1050, #1051, #1054, #1056, #1057, #1064, #1065 and #1067. Causes, measurements and limits are in each PR body; the user-visible part is in `docs/en/CHANGELOG.md`.
+- **Docs**: install pages, roadmaps, update and beta pages now say that stable releases start with v0.9.1; `docs/en/API.md` describes the light state (`queue_rev`), `audio_flush`, the 32 MiB lists and the answers of `/rest/stream`. `docs/fr/API.md` does not have these yet.
 
 ## 2026-12-23 (v107) — #862 stream cache purge test (PR #981, merged)
 

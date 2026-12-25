@@ -37,13 +37,14 @@ UI, Rust SDK + Python/Go examples.
 
 ## v1.0.0 — Stable (2027-04-30)
 
-Auto-update, turnkey install (install.sh RPi/systemd, brew, winget),
+Self-update from the web UI, turnkey install (install.sh RPi/systemd, brew, winget),
 showcase site + doc on GitHub Pages (auris.audio domain), optional access
 token, fr/en i18n, audited AA accessibility.
-Also the "should fix" findings of the 2026-12-15 audit (`PONYTAIL_AUDIT.md`,
-#608-#624: Subsonic auth, live-stream downloads, multiroom probes, scan
-panics, poisoned locks, unused dependencies, `auris-web` split) and the first
-`v*` release, so the `stable` update channel has something to follow.
+Also what is left of the "should fix" findings of the 2026-12-15 audit
+(`PONYTAIL_AUDIT.md`): poisoned locks in `auris-web` (#612, #614), the split of
+`auris-web` (#619-#623) and unused `pub` items (#624). #608-#611, #613 and
+#615-#618 are done. Published `v*` releases and the `stable` update channel do
+not wait for 1.0: they come with [v0.9.1](#v091-fixes-and-stable-channel).
 *Exit: public 1.0, announcements, official packages.*
 
 ## v0.5.0 — Settings à la Nova (2027-06-30)
@@ -105,9 +106,10 @@ integrations with a user account:
 
 ## v0.9.0 — Safe beta: security, data, real-time audio (tagged)
 
-**Versioning policy**: no `v0.9.x` tag is cut — **v0.9.0 is the beta
+**Versioning policy**: **v0.9.0 is the beta
 release** (GitHub milestone "v0.9.0 - Beta sûre") that ships the security,
-data-loss and real-time audio fixes of the 2026-12-15 audit;
+data-loss and real-time audio fixes of the 2026-12-15 audit; `v0.9.x` versions
+such as v0.9.1 fix it;
 **v1.0.0 is reserved for final verification after beta testing** (tag cut
 only when everything is validated).
 
@@ -130,7 +132,7 @@ Shipped in this beta:
 - **YouTube source via yt-dlp** (#87) `kind = "youtube"`: trends + `ytsearch:`
   search + `bestaudio` playback, without a Google account (public content).
   `yt-dlp` binary resolved via `AURIS_YTDLP` then PATH; clear message if
-  missing. Auto-added enabled; installed by `install.sh` on Linux.
+  missing. Auto-added enabled; Auris fetches `yt-dlp` at the first YouTube use.
 - **Volumio socket.io API v1.7.4** (#45): Engine.IO v3 EIO=3 compatibility (polling +
   websocket) — getState/getQueue/play/seek/setVolume/repeat/shuffle/queue… and push
   `pushState`/`pushQueue`; verified live.
@@ -173,6 +175,14 @@ in this order:
 Features left in the former "all remaining backlog" milestone moved to v1.1-v1.3
 below. #28 is closed (Chromecast shipped in !532, AirPlay/RAAT in #533).
 See the chronological history at the top of this page for what has already shipped.
+
+## v0.9.1 — Fixes and stable channel
+
+Fixes on top of the beta, listed in the [changelog](CHANGELOG.md). It brings back
+GitHub releases with packages (`.deb`, `.rpm`, Flatpak, Windows installer,
+standalone binaries), which the `stable` update channel follows. The releases
+v0.6.0 to v0.8.0 were withdrawn on 2026-12-06 (#285), and v0.9.0 was only
+published as a Docker image.
 
 ## Post-v1.0.0 — roadmap (2027 H2)
 

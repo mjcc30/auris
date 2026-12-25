@@ -6,7 +6,7 @@ Cette page compare **Auris** à Volumio, moOde, Navidrome et Roon, sans langue d
 
 > TL;DR — **Auris** vise le même usage que Volumio (Raspberry Pi + DAC + interface web
 > depuis le téléphone) mais en **un seul binaire Rust natif**, 100 % open source (AGPL v3),
-> avec sortie **bit-perfect jusqu'au DSD256** et **mise à jour automatique**.
+> avec sortie **bit-perfect jusqu'au DSD256** et des **mises à jour que vous installez quand vous voulez**.
 
 ## Tableau comparatif
 
@@ -20,7 +20,7 @@ Cette page compare **Auris** à Volumio, moOde, Navidrome et Roon, sans langue d
 | Sortie bit-perfect DAC USB | ✅ PCM jusqu'au DXD, **DSD256 via DoP** | ✅ (DSD via DoP selon version) | ✅ DSD natif | ⚠️ via clients Subsonic | ✅ (Roon Ready / RAAT) |
 | Interface web moderne (style Spotify) | ✅ embarquée, responsive mobile | ✅ | ✅ (MPD web) | ✅ | ✅ (app officielle) |
 | **Clients mobiles natifs** | ✅ via API **OpenSubsonic** (Symfonium, DSub, play:Sub…) | ⚠️ app MyVolumio payante / plugins | ⚠️ clients MPD génériques | ✅ **OpenSubsonic natif** | ✅ app officielle incluse |
-| Mise à jour automatique | ✅ depuis les releases GitHub | ⚠️ manuelle / cloud | ⚠️ manuelle | ✅ Watchtower | ✅ |
+| Mise à jour automatique | ⚠️ vérifie, vous installez | ⚠️ manuelle / cloud | ⚠️ manuelle | ✅ Watchtower | ✅ |
 | Multi-room (multiroom) | ✅ natif | ✅ (payant en partie) | ❌ | ⚠️ via clients | ✅ zones |
 | Enregistrement des radios web | ✅ (découpe auto par morceau) | ❌ | ❌ | ❌ | ❌ |
 | Paroles (LRCLIB) + métadonnées MusicBrainz | ✅ | ⚠️ plugins | ❌ | ⚠️ via plugins | ✅ (payant) |
@@ -49,7 +49,7 @@ Cette page compare **Auris** à Volumio, moOde, Navidrome et Roon, sans langue d
 ## Auris en 30 secondes
 
 ```bash
-# Raspberry Pi / Linux / macOS — installation en une ligne :
+# Raspberry Pi / Linux, installation en une ligne :
 curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | sudo bash
 # puis ouvrir depuis n'importe quel appareil du réseau :
 http://<ip-de-la-machine>:3000
@@ -59,7 +59,7 @@ http://<ip-de-la-machine>:3000
 - Pointez vers votre **NAS** (SMB/CIFS, UPnP/DLNA) ou un dossier local : la bibliothèque se scanne toute seule.
 - **Bit-perfect** : aucun ré-échantillonnage ; DSD64–DSD256 en DoP vers votre DAC USB.
 - Interface web **style Spotify** embarquée, pilotable depuis téléphone, tablette ou PC.
-- **Mise à jour automatique** depuis les releases GitHub.
+- **Avis de mise à jour** depuis les releases GitHub : Auris n'installe jamais une mise à jour tout seul.
 - API **OpenSubsonic** (`/rest/…`) pour brancher les apps mobiles existantes.
 
 ## Questions fréquentes (FAQ)

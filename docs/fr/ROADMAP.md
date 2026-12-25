@@ -37,14 +37,15 @@ SDK Rust + exemples Python/Go.
 
 ## v1.0.0 — Stable (30/04/2027)
 
-Mise à jour auto, install clé en main (install.sh RPi/systemd, brew, winget),
-site vitrine + doc sur GitHub Pages (domaine auris.audio), token d'accès optionnel,
-i18n fr/en, accessibilité AA auditée.
-Aussi les « should fix » de l'audit du 15/12/2026 (`PONYTAIL_AUDIT.md`,
-#608-#624 : auth Subsonic, téléchargement de flux en direct, sondes multiroom,
-paniques de scan, verrous empoisonnés, dépendances inutiles, découpe
-d'`auris-web`) et la première release `v*`, pour que le canal de mise à jour
-`stable` ait quelque chose à suivre.
+Mise à jour depuis l'interface web, install clé en main (install.sh RPi/systemd, brew,
+winget), site vitrine + doc sur GitHub Pages (domaine auris.audio), token d'accès
+optionnel, i18n fr/en, accessibilité AA auditée.
+Aussi ce qui reste des « should fix » de l'audit du 15/12/2026
+(`PONYTAIL_AUDIT.md`) : verrous empoisonnés dans `auris-web` (#612, #614), découpe
+d'`auris-web` (#619-#623) et éléments `pub` inutilisés (#624). #608-#611, #613 et
+#615-#618 sont faits. Les releases `v*` publiées et le canal de mise à jour
+`stable` n'attendent pas la 1.0 : ils arrivent avec la
+[v0.9.1](#v091-correctifs-et-canal-stable).
 *Sortie : 1.0 publique, annonces, paquets officiels.*
 
 ## v0.5.0 — Réglages façon Nova (30/06/2027)
@@ -106,9 +107,10 @@ ouverts ou des intégrations communautaires avec compte utilisateur :
 
 ## v0.9.0 — Beta sûre : sécurité, données, audio temps réel (taguée)
 
-**Politique de version** : aucun tag `v0.9.x` n'est posé — la **v0.9.0 est la release
+**Politique de version** : la **v0.9.0 est la release
 beta** (milestone GitHub « v0.9.0 - Beta sûre ») qui embarque les correctifs de
-sécurité, de perte de données et d'audio temps réel de l'audit du 15/12/2026 ;
+sécurité, de perte de données et d'audio temps réel de l'audit du 15/12/2026 ; les
+versions `v0.9.x`, comme la v0.9.1, la corrigent ;
 la **v1.0.0 est réservée à la vérification finale après les tests beta** (tag posé
 uniquement quand tout est validé).
 
@@ -131,7 +133,7 @@ Livré dans cette beta :
 - **Source YouTube via yt-dlp** (#87) `kind = "youtube"` : tendances + recherche
   `ytsearch:` + lecture audio `bestaudio`, sans compte Google (contenu public).
   Binaire `yt-dlp` résolu via `AURIS_YTDLP` puis le PATH ; message clair s'il
-  manque. Auto-ajoutée activée ; installée par `install.sh` sur Linux.
+  manque. Auto-ajoutée activée ; Auris récupère `yt-dlp` à la première utilisation de YouTube.
 - **API socket.io Volumio v1.7.4** (#45) : compat Engine.IO v3 EIO=3 (polling +
   websocket) — getState/getQueue/play/seek/setVolume/repeat/shuffle/queue… et push
   `pushState`/`pushQueue` ; vérifiée en live.
@@ -177,6 +179,14 @@ Les fonctionnalités de l'ancien milestone « tout le backlog restant » passent
 en v1.1-v1.3 ci-dessous. #28 est fermée (Chromecast livré dans !532,
 AirPlay/RAAT dans #533).
 Voir l'historique chronologique en haut de cette page pour ce qui est déjà livré.
+
+## v0.9.1 — Correctifs et canal stable
+
+Des correctifs sur la beta, listés dans le [journal des versions](CHANGELOG.md) (en
+anglais). Elle ramène les releases GitHub avec leurs paquets (`.deb`, `.rpm`, Flatpak,
+installeur Windows, binaires seuls), que suit le canal de mise à jour `stable`. Les
+releases v0.6.0 à v0.8.0 ont été retirées le 06/12/2026 (#285), et la v0.9.0 n'a été
+publiée qu'en image Docker.
 
 ## Post-v1.0.0 — feuille de route (2027 S2)
 

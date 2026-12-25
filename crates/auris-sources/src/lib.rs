@@ -26,6 +26,8 @@ mod spotify_web;
 pub(crate) mod stream_cache;
 pub mod tailscale;
 #[cfg(test)]
+mod test_env;
+#[cfg(test)]
 mod test_log;
 pub mod tidal;
 pub mod transfer;

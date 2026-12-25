@@ -5,7 +5,7 @@ release binaries (assets `auris-<target>`):
 
 | Method | File / location | Built by |
 |---|---|---|
-| One-liner script (RPi/Linux/macOS) | `install.sh` / `uninstall.sh` (repo root) | — (downloads the release) |
+| One-liner script (RPi/Linux) | `install.sh` / `uninstall.sh` (repo root) | — (downloads the release) |
 | `.deb` package (amd64, arm64) | `deb` job of `.github/workflows/release.yml` | CI |
 | `.rpm` package (x86_64, aarch64) | `packaging/rpm/auris.spec` + `rpm` job | CI (`rpmbuild`) |
 | Windows `.exe` installer (x64) | `packaging/windows/auris.iss` + `installer-win` job | CI (Inno Setup) |
@@ -29,7 +29,8 @@ release binaries (assets `auris-<target>`):
    section: that section is the text of the release page and of the update window.
    A pull request that touches `release.yml` or the `flatpak`, `rpm` or `windows` folder of
    `packaging/` builds and opens the same packages, and publishes nothing (#988).
-2. `image.yml` (manual or weekly) builds the disk images and attaches them to the release.
+2. `image.yml` builds the disk images. Only a manual run, with the version, attaches them to
+   the release; the weekly run keeps them as workflow artifacts.
 3. Update the external package managers:
 
 ```bash
@@ -78,17 +79,17 @@ self-update, and a failed check is displayed as a clear message (never
 “vundefined”).
 
 
-### User installs (default, cross-platform) — part B of #422
+### User installs (Linux) — part B of #422
 
-By default, `install.sh` installs **without root** into the user's profile
-(`~/.local/bin/auris`, `~/.local/share/auris`, `systemctl --user` unit ; Windows:
-`%USERPROFILE%` + per-user scheduled task ; macOS: LaunchAgent) — see
+Run without root, `install.sh` installs into the user's profile
+(`~/.local/bin/auris`, `~/.local/share/auris`, `systemctl --user` unit) — see
 [install.md](install.md). In this mode, **no helper and no sudoers rule are needed**:
 the updater replaces the binary itself (re-exec, PID kept, `auris.old` backup then
 cleanup), verifies the minisign signature (nightly channel, see below) and the
 sha256 against `checksums-<triple>.txt` before installing
 (rustls TLS, no bundled OpenSSL) and restores the backup on failure. The `--system`
-(root) mode remains available and uses the locked-down helper above.
+(root) mode needs the locked-down helper above, which the script does not install.
+That helper reads the checksums of the `nightly` release unless `TAG` says otherwise (#984).
 
 
 ## Power control from the UI (system installs) (#771)
