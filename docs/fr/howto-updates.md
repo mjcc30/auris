@@ -57,7 +57,7 @@ auris version    # ex. auris 0.9.0 (nightly-164-g9910b0d, build 2026-12-09 14:18
 La référence CLI complète (avec sorties réellement capturées) est sur la page
 [Référence CLI](cli.md).
 
-## Mises à jour automatiques
+## Vérification des mises à jour
 
 Auris n'installe jamais une mise à jour tout seul. Avec `auto_update = true` (défaut)
 dans `<data-dir>/config.toml`, le serveur interroge GitHub toutes les 6 heures et écrit
