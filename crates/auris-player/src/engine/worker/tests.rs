@@ -187,7 +187,7 @@ fn a_jump_drops_what_automix_still_held_1074() {
     let sources = Arc::new(SourcesManager::new(vec![source]).unwrap());
 
     let worker = spawn_worker(sources, uri, 0, true, false);
-    // both wait for the decoder: the jump comes after a first held chunk
+    // one command is read per chunk: the jump comes after a first held chunk
     worker.cmd_tx.send(WorkerCmd::SetAutomix).unwrap();
     worker.cmd_tx.send(WorkerCmd::Seek(1.0, 1)).unwrap();
     let next = || worker.msg_rx.recv_timeout(Duration::from_secs(10));
@@ -207,6 +207,10 @@ fn a_jump_drops_what_automix_still_held_1074() {
         // read first: the end is only told once the ring is empty
         let msg = worker.msg_rx.try_recv();
         while let Some(c) = cons.try_pop() {
+            // pushed before SetAutomix was read: the engine drops it after the jump
+            if c.generation != 1 {
+                continue;
+            }
             let ChunkData::F32(v) = c.data else {
                 panic!("PCM expected")
             };
