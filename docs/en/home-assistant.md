@@ -1,8 +1,9 @@
 # Home Assistant & Music Assistant (#110)
 
 Auris exposes an **MPD server** (line protocol, `TCP 0.0.0.0:6600` by default,
-config `mpd_port` / `AURIS_MPD_PORT`, `0` = disabled). Home Assistant and Music
-Assistant natively consume this protocol: no extension to install on the Auris side, just enable the port and declare the server on the client.
+config `mpd_port` / `AURIS_MPD_PORT`), switched on or off in **Settings → Music apps**.
+Home Assistant and Music Assistant natively consume this protocol: no extension to install on
+the Auris side, just leave the server on and declare it on the client.
 
 ## Home Assistant (built-in MPD integration)
 
@@ -65,5 +66,5 @@ printf 'status\ncurrentsong\noutputs\n' | nc <auris-ip> 6600
 
 - `ACK [5@0] {command}` = unknown command (update Auris).
 - `ACK [50@0]` = unknown index/id in the queue.
-- If HA sees nothing: check that `mpd_port` is not `0`, and that the
-  firewall allows 6600 between HA and Auris.
+- If HA sees nothing: check in **Settings → Music apps** that the MPD server is on and that no
+  other program holds its port, and that the firewall allows 6600 between HA and Auris.

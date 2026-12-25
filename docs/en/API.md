@@ -219,6 +219,7 @@ loopback address; `401` without the access token when one is set.
 | PUT | `/api/settings` | replaces the settings (validated, 400 if invalid), hot-applied to the engine |
 | GET | `/api/stream-cache` | remote-stream cache state: `{enabled, bytes, files, quota_bytes}` |
 | DELETE | `/api/stream-cache` | clears inactive cached streams and returns the updated state |
+| GET | `/api/music-apps` | what an app on another device needs (#1087): `{lan_address, web_port, mpd: {port, listening, error}}`; `error` is `port_in_use`, `unavailable` or `null` |
 
 Sections: `playback` (volume curve, `max_volume`, `volume_mode` software/disabled,
 gapless, `stream_cache_enabled` (progressive Internet Archive audio cache, enabled
@@ -228,7 +229,9 @@ by default, 2 GiB LRU quota), resampling, `dsd_mode`, `sleep_timer` in minutes (
 `appearance` (dark/light/system theme, `accent` `#RRGGBB`, `background`),
 `home` (`quick_actions`: up to 3 pinned home quick actions, encoded
 `source:<id>` / `radio:<id>` / `folder:<src-uri>`),
-`system` (`device_name`, `timezone`), `network` (`hostname`),
+`system` (`device_name`, `timezone`), `network` (`hostname`, and one switch for each
+server other apps connect to: `subsonic_server`, `mpd_server`, `dlna_renderer`, all on
+by default, #1087),
 `sources` (`metadata_discovery`),
 `bluetooth` (`enabled`, `auto_connect` of trusted devices at startup,
 `preferred`: MAC `AA:BB:CC:DD:EE:FF` or name fragment, #34). `PlayerState` also exposes `max_volume` and
@@ -342,6 +345,10 @@ standard form is accepted — `p=<token>`, `p=enc:<hex of token>`, `t=md5(token 
 `s=<salt>` (token mode), `access_token=<token>` or `Authorization: Bearer <token>` (a raw `t=<token>` still works).
 Anything else answers error 40. `getOpenSubsonicExtensions` needs no credentials.
 
+Switched off (`network.subsonic_server`, #1087), every `/rest` call, `getOpenSubsonicExtensions`
+included, is refused before anything is read or written: HTTP 200, `status:"failed"`, error 0
+`The Subsonic API is switched off on this server`, in the requested format.
+
 ### Methods
 
 | Domain | Methods |
@@ -440,7 +447,7 @@ curl -o track.flac 'localhost:3000/rest/stream.view?f=json&id=<track_id>'
 
 ## MPD server (line protocol, dedicated port — #80)
 
-`TCP 0.0.0.0:6600` (config `mpd_port`, `0` = disabled) — subset of the
+`TCP 0.0.0.0:6600` (switch `network.mpd_server`, port `mpd_port` in `config.toml`) — subset of the
 MPD 0.24 protocol for third-party clients (Cantata, Mpdroid, MALP, mconnectHD…): greeting
 `OK MPD 0.24.0`, one command per line (64 KiB max per line, oversized lines close the connection), `key: value` pairs terminated
 by `OK` (or `ACK [code@0] {cmd} msg`). When `system.access_token` is configured,
@@ -453,6 +460,12 @@ each TCP connection must authenticate with `password <token>` before running any
 `listplaylist`, `listplaylistinfo`, `load`, `lsinfo`, `list`, `find`, `search`,
 `outputs`, `enableoutput`, `disableoutput`, `toggleoutput`, `idle`, `noidle`
 (`idle` replies `OK` without push in v1). See [Home Assistant & Music Assistant](home-assistant.md).
+
+**Switch and port** (#1087). The switch acts without a restart: off closes the port and ends the
+open connections, on opens it again. `mpd_port = 0` still means off; switching MPD on then writes
+`6600`. Switching it off keeps the port in `config.toml`, so a version older than the switch opens
+it again. A changed port number takes effect at the next start. When another program holds the
+port, `GET /api/music-apps` and Settings say so: free it, then switch MPD off and on.
 
 ```bash
 printf 'status\nplaylistinfo\nplay 0\n' | nc <ip> 6600
