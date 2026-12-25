@@ -5,9 +5,11 @@
 
 use serde::{Deserialize, Serialize};
 
+mod network;
 mod playback;
 mod sources;
 
+pub use network::*;
 pub use playback::*;
 pub use sources::*;
 
@@ -94,26 +96,6 @@ impl Default for SystemSettings {
             timezone: None,
             access_token: None,
             behind_tls_proxy: false,
-        }
-    }
-}
-
-/// Network settings (info + hostname + DLNA speaker).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct NetworkSettings {
-    /// Desired hostname (applied on a best-effort basis per OS, Linux only).
-    pub hostname: Option<String>,
-    /// DLNA speaker (UPnP MediaRenderer): Auris advertises an AVTransport +
-    /// RenderingControl over SSDP to receive pushed content (#35).
-    pub dlna_renderer: bool,
-}
-
-impl Default for NetworkSettings {
-    fn default() -> Self {
-        NetworkSettings {
-            hostname: None,
-            dlna_renderer: true,
         }
     }
 }
