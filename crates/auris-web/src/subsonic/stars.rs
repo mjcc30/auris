@@ -80,7 +80,7 @@ fn is_favorite(f: &Favorites, kind: FavKind, id: &str) -> bool {
 fn in_library(lib: &Library, kind: FavKind, id: &str) -> bool {
     match kind {
         FavKind::Track => lib.track(id).is_some(),
-        FavKind::Album => lib.album(id).is_some(),
+        FavKind::Album => lib.album_entry(id).is_some(),
         FavKind::Artist => lib.artist(id).is_some(),
     }
 }
