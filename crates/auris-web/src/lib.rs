@@ -34,6 +34,7 @@ mod discord;
 mod dlna_renderer;
 pub mod downloads;
 pub mod extract;
+mod file_stream;
 mod flow;
 pub mod fs;
 mod lastfm;
@@ -1898,25 +1899,19 @@ async fn public_share(State(s): State<AppState>, Path(token): Path<String>) -> R
     }
 }
 
-/// Reads a track's audio file into memory (reasonably sized tracks).
-pub(crate) async fn stream_track_bytes(s: &AppState, t: &Track) -> Result<Vec<u8>, AurisError> {
-    let mut reader = s.sources.open_uri(&t.uri).await?;
-    let mut buf = Vec::new();
-    std::io::Read::read_to_end(&mut reader, &mut buf).map_err(AurisError::Io)?;
-    Ok(buf)
-}
-
-fn stream_response(uri: &str, bytes: Vec<u8>) -> Response {
-    let ct = audio_content_type(uri);
-    (
-        StatusCode::OK,
-        [
-            (header::CONTENT_TYPE, ct),
-            (header::CONTENT_LENGTH, bytes.len().to_string().as_str()),
-        ],
-        bytes,
-    )
-        .into_response()
+/// The whole file of a shared track: share links take no range.
+async fn stream_response(s: &AppState, t: &Track) -> Response {
+    let answer = async {
+        let file = file_stream::open(s, t).await?;
+        let len = file.len;
+        let body = file.body(0, len).await?;
+        Ok::<_, ApiError>((
+            [(header::CONTENT_TYPE, audio_content_type(&t.uri))],
+            len.map(|len| [(header::CONTENT_LENGTH, len.to_string())]),
+            body,
+        ))
+    };
+    answer.await.into_response()
 }
 
 /// Audio stream of a "track" link: `/share/<token>/stream`.
@@ -1933,10 +1928,7 @@ async fn share_stream(State(s): State<AppState>, Path(token): Path<String>) -> R
     let Some(t) = s.library.track(&share.id) else {
         return share_not_found(&token);
     };
-    match stream_track_bytes(&s, &t).await {
-        Ok(bytes) => stream_response(&t.uri, bytes),
-        Err(e) => ApiError(e).into_response(),
-    }
+    stream_response(&s, &t).await
 }
 
 /// Audio stream of a track of an "album"/"playlist" link: `/share/<token>/stream/<track_id>`.
@@ -1966,10 +1958,7 @@ async fn share_stream_track(
         )
             .into_response();
     };
-    match stream_track_bytes(&s, &t).await {
-        Ok(bytes) => stream_response(&t.uri, bytes),
-        Err(e) => ApiError(e).into_response(),
-    }
+    stream_response(&s, &t).await
 }
 
 /// Nova-style public mini-page (dark, green accent) for a share link.
