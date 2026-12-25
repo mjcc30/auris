@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 use auris_core::{AurisError, BrowserFrame, Result};
 use ringbuf::traits::Consumer;
@@ -13,6 +14,43 @@ use crate::decoder::{ChunkData, OutputSpec};
 use crate::dsp::dsp_sample;
 use crate::eq::EqConfig;
 use crate::karaoke::KaraokeCfg;
+
+/// Longest lateness the browser stream catches up (busy machine). Beyond it,
+/// nothing was playing (pause, slow source): the sound goes on in real time,
+/// else the browser gets all the missed time at once (#1072).
+const MAX_CATCH_UP: Duration = Duration::from_millis(250);
+
+/// Real-time pace of the browser stream.
+struct SendClock {
+    start: Instant,
+    sent: u64,
+    rate: u32,
+}
+
+impl SendClock {
+    fn new(rate: u32, now: Instant) -> Self {
+        Self {
+            start: now,
+            sent: 0,
+            rate,
+        }
+    }
+
+    /// When the sound sent so far ends.
+    fn end(&self) -> Instant {
+        self.start + Duration::from_secs_f64(self.sent as f64 / f64::from(self.rate))
+    }
+
+    /// Counts `frames` sent at `now`; returns the time to wait before the next ones.
+    fn sent(&mut self, frames: u64, now: Instant) -> Duration {
+        let late = now.saturating_duration_since(self.end());
+        if late > MAX_CATCH_UP {
+            self.start += late;
+        }
+        self.sent += frames;
+        self.end().saturating_duration_since(now)
+    }
+}
 
 impl AudioOutput {
     /// "Browser only" stream: a thread drains the ring at real-time rate,
@@ -46,9 +84,8 @@ impl AudioOutput {
         let handle = std::thread::Builder::new()
             .name("auris-browser".into())
             .spawn(move || {
-                let start = std::time::Instant::now();
+                let mut clock = SendClock::new(rate, Instant::now());
                 let mut render_state = RenderState::new();
-                let mut sent: u64 = 0;
                 loop {
                     if stop2.load(Ordering::Relaxed) {
                         break;
@@ -88,13 +125,7 @@ impl AudioOutput {
                                 });
                             }
                             // ChunkData::I24Dop: consumed without forwarding.
-                            sent += frames;
-                            let target = start
-                                + std::time::Duration::from_secs_f64(sent as f64 / rate as f64);
-                            let now = std::time::Instant::now();
-                            if target > now {
-                                std::thread::sleep(target - now);
-                            }
+                            std::thread::sleep(clock.sent(frames, Instant::now()));
                         }
                         Some(_) => continue, // generation perimee (seek)
                         None => std::thread::sleep(std::time::Duration::from_millis(5)),
@@ -236,6 +267,10 @@ impl AudioOutput {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "browser_pace_tests.rs"]
+mod browser_pace_tests;
 
 #[cfg(test)]
 mod tests {
