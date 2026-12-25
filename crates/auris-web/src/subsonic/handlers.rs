@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 
+use auris_core::RwLockExt;
 use axum::{
     body::Bytes,
     extract::{Path, Query, State},
@@ -69,6 +70,10 @@ pub(super) async fn handle(
         Ok(format) => format,
         Err(refusal) => return *refusal,
     };
+    // #1087: switched off, every method stops here, the public one included
+    if !s.settings.read_or_recover().network.subsonic_server {
+        return fail(0, "The Subsonic API is switched off on this server").render(&format);
+    }
     // any web page can load a script from here: only a token keeps it out (#589)
     if matches!(format, Format::Jsonp(_)) && crate::auth::configured_token(&s).is_none() {
         return fail(0, "JSONP needs an access token on this server").render(&Format::Json);

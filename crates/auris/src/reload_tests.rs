@@ -114,6 +114,8 @@ fn live_keys_are_applied_and_the_others_named_896() {
     assert_eq!(
         applied,
         strings([
+            // `mpd_port = 0` switches MPD off at once (#1087)
+            "settings.network.mpd_server",
             "settings.playback.max_volume",
             "settings.system.device_name",
             "update_channel"

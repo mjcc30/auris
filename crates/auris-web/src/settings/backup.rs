@@ -85,7 +85,8 @@ fn build_backup_zip(s: &AppState) -> ApiResult<Vec<u8>> {
 }
 
 /// Validates and atomically restores `config.toml`, aborting if `.bak` fails (#702).
-fn restore_config_file(s: &AppState, data: &[u8]) -> ApiResult<()> {
+/// `true` when the restored file switches MPD off by its port.
+fn restore_config_file(s: &AppState, data: &[u8]) -> ApiResult<bool> {
     if let Some(sink) = &s.config_restore_sink {
         return sink(data)
             .map_err(|e| AurisError::other(format!("config.toml invalide: {e}")).into());
@@ -102,7 +103,8 @@ fn restore_config_file(s: &AppState, data: &[u8]) -> ApiResult<()> {
     }
     auris_core::write_atomic(&dst, data)
         .map_err(|e| AurisError::other(format!("ecriture config.toml: {e}")))?;
-    Ok(())
+    // only the binary reads config.toml: it provides the sink above
+    Ok(false)
 }
 
 /// Restores a backup ZIP produced by [`build_backup_zip`].
@@ -112,9 +114,10 @@ fn restore_from_zip(s: &AppState, bytes: &[u8]) -> ApiResult<Json<serde_json::Va
     let jerr = |e: serde_json::Error| AurisError::other(format!("json: {e}"));
     let mut restored = serde_json::Map::new();
     let mut config_restored = false;
+    let mut mpd_off_by_port = false;
     // Validate and restore config.toml first so a bad config never leaves partial data.
     if let Some((_, data)) = entries.iter().find(|(n, _)| n == "config.toml") {
-        restore_config_file(s, data)?;
+        mpd_off_by_port = restore_config_file(s, data)?;
         config_restored = true;
     }
     for (name, data) in &entries {
@@ -172,6 +175,13 @@ fn restore_from_zip(s: &AppState, bytes: &[u8]) -> ApiResult<Json<serde_json::Va
             _ => {}
         }
     }
+    // a backup made before the switch holds `mpd_port = 0` and no setting for it
+    let mpd_server = {
+        let mut settings = s.settings.write().unwrap_or_else(|e| e.into_inner());
+        settings.network.mpd_server &= !mpd_off_by_port;
+        settings.network.mpd_server
+    };
+    s.apply_mpd(mpd_server);
     Ok(Json(serde_json::json!({
         "files": n_files,
         "restored": restored,

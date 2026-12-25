@@ -1,7 +1,7 @@
 //! MPD server (Music Player Daemon), v1 subset (#80): dedicated TCP port
-//! (config `mpd_port`, default 6600, 0 = disabled), line-by-line protocol
-//! MPD 0.24 style — so third-party MPD clients (Cantata, Mpdroid, mconnectHD,
-//! MALP…) drive Auris.
+//! (config `mpd_port`, default 6600; switched by `settings.network.mpd_server`
+//! or `mpd_port = 0`), line-by-line protocol MPD 0.24 style — so third-party
+//! MPD clients (Cantata, Mpdroid, mconnectHD, MALP…) drive Auris.
 //!
 //! - Connection: `OK MPD 0.24.0` greeting, then one command per line;
 //!   response = `key: value` pairs terminated by `OK`, or `ACK [code@0] {cmd} msg`.
@@ -15,30 +15,17 @@
 mod commands;
 mod format;
 mod playback;
+mod server;
+
+pub use server::MpdServer;
 
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::net::TcpListener;
 
 use crate::AppState;
 
 const MPD_VERSION: &str = "0.24.0";
 /// Maximum bytes accepted for a single MPD command line (64 KiB).
 const MAX_LINE_BYTES: usize = 64 * 1024;
-
-/// Starts the MPD listening loop on `addr` (blocks until process shutdown).
-pub async fn serve(state: AppState, addr: std::net::SocketAddr) -> anyhow::Result<()> {
-    let listener = TcpListener::bind(addr).await?;
-    tracing::info!("serveur MPD: {addr}");
-    loop {
-        let (sock, peer) = listener.accept().await?;
-        let st = state.clone();
-        tokio::spawn(async move {
-            if let Err(e) = handle_conn(sock, st).await {
-                tracing::debug!("mpd {peer}: {e}");
-            }
-        });
-    }
-}
 
 async fn handle_conn(sock: tokio::net::TcpStream, state: AppState) -> anyhow::Result<()> {
     let (rd, mut wr) = sock.into_split();

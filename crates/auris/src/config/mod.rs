@@ -4,7 +4,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 use anyhow::Context as _;
-use auris_core::{MutexExt, OutputMode, Settings, Source};
+use auris_core::{DEFAULT_MPD_PORT, MutexExt, OutputMode, Settings, Source};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -37,7 +37,8 @@ pub struct AppConfig {
     pub settings: Settings,
     /// Allow rebooting/shutting down the machine from the UI (POST /api/system/reboot|shutdown).
     pub power_control: bool,
-    /// MPD server port (third-party clients: Cantata, Mpdroid, MALP…). 0 = disabled.
+    /// MPD server port (third-party clients: Cantata, Mpdroid, MALP…).
+    /// 0 = disabled; the switch itself is `settings.network.mpd_server` (#1087).
     pub mpd_port: u16,
     /// Directory the config was loaded from. Never written to the file, unlike
     /// `data_dir`, so --data-dir stays an override.
@@ -62,7 +63,7 @@ impl Default for AppConfig {
             sources: Vec::new(),
             settings: Settings::default(),
             power_control: true, // #534: on by default, `power_control = false` opts out
-            mpd_port: 6600,
+            mpd_port: DEFAULT_MPD_PORT,
             location: None,
         }
     }
@@ -154,7 +155,9 @@ impl AppConfig {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(unreadable(e.to_string())),
         };
-        let loaded = Self::parse_toml(&content).map_err(unreadable)?;
+        let mut loaded = Self::parse_toml(&content).map_err(unreadable)?;
+        // #1087: `mpd_port = 0` was the only way to switch MPD off, and still does
+        loaded.settings.network.mpd_server &= loaded.mpd_port != 0;
         Ok(Some(AppConfig {
             location: cfg.location.take(),
             ..loaded
@@ -264,13 +267,28 @@ impl AppConfig {
         Ok(cfg.save_to(data_dir)?)
     }
 
+    /// Records the settings the API changed. MPD switched on while `mpd_port`
+    /// is 0 gets the default port, or the next start would switch it off again.
+    pub(crate) fn set_settings(&mut self, settings: &Settings) {
+        self.settings = settings.clone();
+        self.give_mpd_a_port(settings);
+    }
+
+    pub(crate) fn give_mpd_a_port(&mut self, settings: &Settings) {
+        if settings.network.mpd_server && self.mpd_port == 0 {
+            self.mpd_port = DEFAULT_MPD_PORT;
+        }
+    }
+
     /// Validates raw `config.toml` bytes from a backup, copies the existing file
     /// to `config.toml.bak` (aborting on failure), and writes atomically under
-    /// the same mutex as [`Self::update`] (#702).
-    pub fn restore_toml(data_dir: &Path, bytes: &[u8]) -> anyhow::Result<()> {
+    /// the same mutex as [`Self::update`] (#702). `true` when the restored file
+    /// switches MPD off with `mpd_port = 0`.
+    pub fn restore_toml(data_dir: &Path, bytes: &[u8]) -> anyhow::Result<bool> {
         let content = std::str::from_utf8(bytes)
             .map_err(|e| anyhow::anyhow!("config.toml non UTF-8 : {e}"))?;
-        Self::parse_toml(content).map_err(|why| anyhow::anyhow!("config.toml invalide : {why}"))?;
+        let restored = Self::parse_toml(content)
+            .map_err(|why| anyhow::anyhow!("config.toml invalide : {why}"))?;
         let _guard = CONFIG_LOCK.lock_or_recover();
         std::fs::create_dir_all(data_dir)?;
         let dst = data_dir.join("config.toml");
@@ -279,7 +297,7 @@ impl AppConfig {
                 .map_err(|e| anyhow::anyhow!("copie config.toml.bak : {e}"))?;
         }
         auris_core::write_atomic(&dst, bytes)?;
-        Ok(())
+        Ok(restored.mpd_port == 0)
     }
 
     /// Records the audio output, unless the device is the CLI/env override.
@@ -469,5 +487,7 @@ pub(crate) static TEST_ENV: std::sync::RwLock<()> = std::sync::RwLock::new(());
 
 #[cfg(test)]
 mod channel_tests;
+#[cfg(test)]
+mod mpd_tests;
 #[cfg(test)]
 mod tests;

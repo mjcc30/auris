@@ -238,18 +238,7 @@ async fn mpd_socket_tcp_greeting_et_ok() {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     let (state, _root, _src) = spawn_state().await;
 
-    // free ephemeral port
-    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = l.local_addr().unwrap().port();
-    drop(l);
-
-    let st = state.clone();
-    tokio::spawn(async move {
-        mpd::serve(st, (std::net::Ipv4Addr::LOCALHOST, port).into())
-            .await
-            .unwrap()
-    });
-    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    let port = start_mpd_server(&state).await;
 
     let sock = tokio::net::TcpStream::connect(("127.0.0.1", port))
         .await
@@ -416,13 +405,10 @@ async fn start_mpd_server(state: &AppState) -> u16 {
     let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = l.local_addr().unwrap().port();
     drop(l);
-    let st = state.clone();
-    tokio::spawn(async move {
-        mpd::serve(st, (std::net::Ipv4Addr::LOCALHOST, port).into())
-            .await
-            .unwrap()
-    });
-    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    state
+        .mpd
+        .listen_on((std::net::Ipv4Addr::LOCALHOST, port).into());
+    state.apply_mpd(true);
     port
 }
 

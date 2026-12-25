@@ -12,7 +12,7 @@ use axum::{
 };
 use serde::Serialize;
 
-use auris_core::{AurisError, ModulesSettings, Settings};
+use auris_core::{AurisError, ModulesSettings, MusicApps, Settings};
 
 use crate::{ApiError, ApiResult, AppState, auth};
 
@@ -46,6 +46,7 @@ pub(crate) fn router() -> Router<AppState> {
             get(get_stream_cache).delete(delete_stream_cache),
         )
         .route("/api/settings/modules", put(put_modules))
+        .route("/api/music-apps", get(get_music_apps))
         // config backup / restore (#40)
         .route("/api/settings/backup", get(backup::get_backup))
         .route("/api/settings/restore", post(backup::post_restore))
@@ -91,6 +92,14 @@ async fn delete_stream_cache(State(s): State<AppState>) -> ApiResult<Json<Stream
 async fn get_settings(State(s): State<AppState>) -> Json<Settings> {
     // secrets are never exposed in clear text (#97, #590)
     Json(auth::mask_secrets_out(s.settings.read().unwrap().clone()))
+}
+
+/// `GET /api/music-apps` (#1087): what the switches alone do not say.
+async fn get_music_apps(State(s): State<AppState>) -> Json<MusicApps> {
+    Json(MusicApps {
+        lan_address: crate::dlna_renderer::local_ip(),
+        mpd: s.mpd.status(),
+    })
 }
 
 /// Alarm state (sleep timer / wake-up) for the UI.
