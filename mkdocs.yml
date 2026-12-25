@@ -1,5 +1,5 @@
 site_name: Auris
-site_description: Audiophile cross-platform player in a single Rust binary — NAS, DAC up to DSD256, Spotify-style web UI, automatic updates.
+site_description: Audiophile cross-platform player in a single Rust binary — NAS, DAC up to DSD256, Spotify-style web UI, built-in updates.
 site_author: Auris contributors
 repo_url: https://github.com/mjcc30/auris
 repo_name: mjcc30/auris
@@ -47,10 +47,10 @@ plugins:
         - locale: en
           name: English
           default: true
-          site_description: Audiophile cross-platform player in a single Rust binary — NAS, DAC up to DSD256, Spotify-style web UI, automatic updates.
+          site_description: Audiophile cross-platform player in a single Rust binary — NAS, DAC up to DSD256, Spotify-style web UI, built-in updates.
         - locale: fr
           name: Français
-          site_description: Lecteur audiophile cross-plateforme en un seul binaire Rust — NAS, DAC jusqu'au DSD256, interface web style Spotify, mise à jour automatique.
+          site_description: Lecteur audiophile cross-plateforme en un seul binaire Rust — NAS, DAC jusqu'au DSD256, interface web style Spotify, mises à jour intégrées.
           nav_translations:
             Home: Accueil
             Tutorials: Tutoriels

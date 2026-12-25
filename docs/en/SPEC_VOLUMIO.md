@@ -8,7 +8,7 @@ Analysis of the features, specs and docs of **Volumio 4** (latest version: **4.2
 
 | Domain | Volumio 4.245 | Auris | Status / ticket |
 |---|---|---|---|
-| **System** | Debian Bookworm, recent kernel, OTA, logs | Single cross-platform Rust binary, **auto-update done** | Done (#7) |
+| **System** | Debian Bookworm, recent kernel, OTA, logs | Single cross-platform Rust binary, **built-in updates done** | Done (#7) |
 | **Playback** | Bit-perfect, gapless, recent MPD (large libraries) | Gapless + bit-perfect playback done | Done |
 | **DSD** | DoP up to DSD256, **Direct DSD up to DSD512** on compatible DACs | DSD64–256 via DoP done, native DSD (ASIO/ALSA DSD) planned v1.1 | Partial (#6 in progress) |
 | **Resampling / DSP** | Resampling (soxr), EQ, crossfade, room correction via plugins (FusionDsp) | **10-band EQ done**; soxr resampling planned v0.5; crossfade/loudness/IR not done | Backlog #37 |
