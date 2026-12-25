@@ -7,11 +7,14 @@ use std::sync::Arc;
 
 use auris_core::{Album, Artist, DecadeFacet, GenreFacet, LibraryStats, MutexExt, Track, fold};
 
-use crate::index::{album_dates_of, album_key_of, album_key_of_track};
+use crate::index::{album_key_of, album_key_of_track};
 use crate::{
     Library, TREE_ALBUM_BY_KEY, TREE_ALBUMS, TREE_ARTIST_BY_KEY, TREE_ARTISTS, TREE_BY_URI,
     TREE_TRACKS, dec,
 };
+
+mod lists;
+pub(crate) use lists::page;
 
 const TTL_TRACKS: std::time::Duration = std::time::Duration::from_secs(10);
 const TTL_ALBUMS: std::time::Duration = std::time::Duration::from_secs(30);
@@ -37,7 +40,7 @@ impl Library {
     }
 
     /// The list of `tracks()` without the copy, to read it once.
-    fn shared_tracks(&self) -> Arc<Vec<Track>> {
+    pub(crate) fn shared_tracks(&self) -> Arc<Vec<Track>> {
         {
             let m = self.memo.lock_or_recover();
             if let Some((at, v)) = &m.tracks
@@ -109,12 +112,17 @@ impl Library {
     }
 
     pub fn albums(&self) -> Vec<Album> {
+        self.shared_albums().as_ref().clone()
+    }
+
+    /// The list of `albums()` without the copy.
+    pub(crate) fn shared_albums(&self) -> Arc<Vec<Album>> {
         {
             let m = self.memo.lock_or_recover();
             if let Some((at, v)) = &m.albums
                 && at.elapsed() < TTL_ALBUMS
             {
-                return v.as_ref().clone();
+                return v.clone();
             }
         }
         let tree = self.tree(TREE_ALBUMS);
@@ -131,7 +139,7 @@ impl Library {
         });
         let arc = Arc::new(out);
         self.memo.lock_or_recover().albums = Some((std::time::Instant::now(), arc.clone()));
-        arc.as_ref().clone()
+        arc
     }
 
     pub fn album(&self, album_id: &str) -> Option<(Album, Vec<Track>)> {
@@ -182,19 +190,18 @@ impl Library {
         dec(&self.tree(tree).get(key.as_bytes()).ok()??).ok()
     }
 
-    /// Date each album entered the library, by album key: the oldest
-    /// `added_at` of its tracks. One pass over the index, for a whole list.
-    pub fn album_dates(&self) -> HashMap<String, i64> {
-        album_dates_of(self.shared_tracks().iter())
+    pub fn artists(&self) -> Vec<Artist> {
+        self.shared_artists().as_ref().clone()
     }
 
-    pub fn artists(&self) -> Vec<Artist> {
+    /// The list of `artists()` without the copy.
+    pub(crate) fn shared_artists(&self) -> Arc<Vec<Artist>> {
         {
             let m = self.memo.lock_or_recover();
             if let Some((at, v)) = &m.artists
                 && at.elapsed() < TTL_ARTISTS
             {
-                return v.as_ref().clone();
+                return v.clone();
             }
         }
         let tree = self.tree(TREE_ARTISTS);
@@ -206,7 +213,7 @@ impl Library {
         out.sort_by_key(|a| a.name.to_lowercase());
         let arc = Arc::new(out);
         self.memo.lock_or_recover().artists = Some((std::time::Instant::now(), arc.clone()));
-        arc.as_ref().clone()
+        arc
     }
 
     /// Global stats computed from the tracks (deduplicated keys) — #74.
@@ -370,17 +377,15 @@ impl Library {
     /// Tracks filtered by genre (case-insensitive) and/or decade (e.g. 1990).
     pub fn tracks_filtered(&self, genre: Option<&str>, decade: Option<u32>) -> Vec<Track> {
         let genre = genre.map(genre_key);
-        self.tracks()
-            .into_iter()
+        self.shared_tracks()
+            .iter()
             .filter(|t| {
-                genre
-                    .as_ref()
-                    .map(|g| genre_tags(t).iter().any(|x| genre_key(x) == *g))
-                    .unwrap_or(true)
+                genre.as_ref().is_none_or(|g| has_genre(t, g))
                     && decade
                         .map(|d| t.year.map(|y| y / 10 * 10 == d).unwrap_or(false))
                         .unwrap_or(true)
             })
+            .cloned()
             .collect()
     }
 }
@@ -389,6 +394,11 @@ impl Library {
 /// accented letters included (#1017). Accents themselves still count.
 fn genre_key(genre: &str) -> String {
     genre.to_lowercase()
+}
+
+/// Whether one of the genres of a track has this `genre_key`.
+fn has_genre(t: &Track, key: &str) -> bool {
+    genre_tags(t).iter().any(|g| genre_key(g) == key)
 }
 
 /// Splits a genre tag into facets (separator `;`), trimmed and non-empty.

@@ -121,8 +121,8 @@ fn a_queued_track_finds_its_album_after_the_scan_943() {
 #[test]
 fn an_album_has_the_date_of_its_first_track_943() {
     let f = index(|_| true);
-    let dates = f.lib.album_dates();
-    assert_eq!(dates.len(), 5);
+    let facts = f.lib.album_facts();
+    assert_eq!(facts.len(), 5);
     for (title, want) in [
         ("One (Deluxe Edition)", 1_000),
         ("Two [Remastered]", 1_002),
@@ -131,8 +131,8 @@ fn an_album_has_the_date_of_its_first_track_943() {
         ("Don’t  Stop", 1_007),
         ("Plain", 1_008),
     ] {
-        let date = dates.get(&Track::album_key_for("Alpha", title));
-        assert_eq!(date, Some(&want), "{title}");
+        let facts = &facts[&Track::album_key_for("Alpha", title)];
+        assert_eq!(facts.added_at, want, "{title}");
     }
 }
 

@@ -30,6 +30,7 @@ impl Library {
             name: name.to_string(),
             track_ids,
             created_at: chrono::Utc::now().timestamp(),
+            changed_at: None,
             rules: None,
         };
         self.tree(TREE_PLAYLISTS)
@@ -51,6 +52,7 @@ impl Library {
                 p.track_ids.push(tid);
             }
         }
+        p.changed_at = Some(chrono::Utc::now().timestamp());
         self.tree(TREE_PLAYLISTS)
             .insert(p.id.as_bytes(), enc(&p)?)
             .map_err(se)?;
@@ -121,6 +123,7 @@ impl Library {
         {
             p.track_ids = ids;
         }
+        p.changed_at = Some(chrono::Utc::now().timestamp());
         self.tree(TREE_PLAYLISTS)
             .insert(p.id.as_bytes(), enc(&p)?)
             .map_err(se)?;

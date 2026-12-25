@@ -131,6 +131,8 @@ async fn add_to_playlist_ajoute_sans_doublon() {
         .unwrap()
         .unwrap();
     assert_eq!(p2.track_ids, vec![ids[0].clone(), ids[1].clone()]);
+    // an app that copied the playlist sees that it changed (#1086)
+    assert!(p.changed_at.is_none() && p2.changed_at.is_some());
 
     // the playlist persists with the 2 resolved tracks
     let (p3, t3) = lib.playlist(&p.id).unwrap();
@@ -174,6 +176,7 @@ async fn update_playlist_reordonne_les_pistes() {
         .update_playlist(&p.id, None, None, Some(rev.clone()))
         .unwrap()
         .unwrap();
+    assert!(p2.changed_at.is_some());
     assert_eq!(p2.track_ids, rev);
 
     // persistence + resolution in the new order

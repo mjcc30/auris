@@ -383,6 +383,10 @@ pub struct Playlist {
     pub name: String,
     pub track_ids: Vec<String>,
     pub created_at: i64,
+    /// Last change of the name, the tracks or the rules; absent from older
+    /// playlists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changed_at: Option<i64>,
     /// Smart playlist rules (#98): when present, `track_ids` is ignored at
     /// playback and the list is evaluated dynamically against the library.
     /// `default` for older sled playlists.
