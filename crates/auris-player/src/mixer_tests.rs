@@ -1,5 +1,7 @@
 //! Mixer tests: forwarding, crossfade, counters.
 
+use std::f64::consts::FRAC_PI_2;
+
 use super::*;
 use crate::output::make_ring;
 use ringbuf::traits::Consumer;

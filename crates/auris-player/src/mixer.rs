@@ -15,7 +15,6 @@
 //!   pushed into the output ring: this is the "source position" used
 //!   by the engine to trigger the preload at `duration - crossfade`.
 
-use std::f64::consts::FRAC_PI_2;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, mpsc};
 use std::thread::JoinHandle;
@@ -26,7 +25,9 @@ use ringbuf::traits::{Consumer, Observer, Producer};
 use crate::decoder::{Chunk, ChunkData};
 use crate::output::{Cons, Prod, make_ring};
 
+mod fade;
 mod handover;
+use fade::Xf;
 pub use handover::Handover;
 
 /// Commands sent to the mixer thread.
@@ -66,17 +67,6 @@ pub enum MixerCmd {
     /// Re-aligns the pushed-frames counter (after a seek, in source frames).
     SetCount(u64),
     Stop,
-}
-
-struct Xf {
-    cons_b: Cons,
-    xf_frames: usize,
-    channels: usize,
-    done: usize,
-    gen_a: u64,
-    gen_b: u64,
-    /// Position (frames pushed) from which the fade starts.
-    start_at: u64,
 }
 
 /// Track waiting for the end of the current source.
@@ -206,7 +196,8 @@ fn run(
     let mut received = 0u64;
     // partially consumed F32 stash: (interleaved samples, offset)
     let mut stash_a: Option<(Vec<f32>, usize)> = None;
-    let mut stash_b: Option<(Vec<f32>, usize)> = None;
+    // chunk of B about to be mixed
+    let mut stash_b: Option<Vec<f32>> = None;
 
     'outer: loop {
         // drains the pending commands
@@ -344,7 +335,7 @@ fn run(
                         generation: cg,
                         data: ChunkData::F32(v),
                     }) if cg == x.gen_b || cg == generation.load(Ordering::SeqCst) => {
-                        stash_b = Some((v, 0));
+                        stash_b = Some(v);
                     }
                     Some(Chunk {
                         data: ChunkData::I24Dop(_),
@@ -379,43 +370,8 @@ fn run(
                 }
             }
             // mixes the whole chunk B with the equal-power curve
-            let channels = x.channels;
-            let (bv, boff) = stash_b.as_mut().unwrap();
-            let n = bv.len();
-            let mut out = Vec::with_capacity(n);
-            let mut i = *boff;
-            while i < n {
-                let t = (x.done as f64 / x.xf_frames as f64).min(1.0);
-                let wa = (t * FRAC_PI_2).cos() as f32;
-                let wb = (t * FRAC_PI_2).sin() as f32;
-                let b = bv[i];
-                let a = match stash_a.as_mut() {
-                    Some((av, ao)) if *ao < av.len() => {
-                        let v = av[*ao];
-                        *ao += 1;
-                        Some(v)
-                    }
-                    _ => None,
-                };
-                // if A runs out mid-fade, B goes to full power
-                out.push(match a {
-                    Some(av) => av * wa + b * wb,
-                    None => b,
-                });
-                i += 1;
-                if i % channels == 0 {
-                    x.done += 1;
-                }
-            }
-            *boff = n;
-            stash_b = None;
-            // stash_a fully consumed -> we set it back to None so that the
-            // next round re-pops one from source A (otherwise A would
-            // only contribute on its first chunk).
-            if matches!(&stash_a, Some((av, ao)) if *ao >= av.len()) {
-                stash_a = None;
-            }
-            let pushed_frames = (n / channels) as u64;
+            let out = x.mix(&mut stash_a, &stash_b.take().unwrap());
+            let pushed_frames = (out.len() / x.channels) as u64;
             frames.fetch_add(pushed_frames, Ordering::SeqCst);
             let gnow = generation.load(Ordering::SeqCst);
             if !push_chunk(
