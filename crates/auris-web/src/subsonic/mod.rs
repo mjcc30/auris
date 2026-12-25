@@ -18,11 +18,14 @@
 
 mod albums;
 mod auth;
+mod browse;
 mod handlers;
+mod media;
 mod playlists;
 mod reply;
 mod serialize;
 mod stars;
+mod system;
 mod util;
 
 use axum::{Router, routing::get};

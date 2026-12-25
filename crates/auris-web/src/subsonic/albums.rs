@@ -6,14 +6,23 @@ use axum::response::Response;
 use serde_json::{Value, json};
 
 use super::{
+    handlers::Call,
     reply::ok,
     serialize::Entities,
     util::{get_usize, param},
 };
 use crate::AppState;
 
+pub(super) fn answer(call: &Call) -> Option<Response> {
+    Some(match call.method {
+        "getAlbumList" => album_list(call.state, call.params, "albumList"),
+        "getAlbumList2" => album_list(call.state, call.params, "albumList2"),
+        _ => return None,
+    })
+}
+
 /// Sorts albums according to the `type` of getAlbumList/getAlbumList2.
-pub(super) fn sort_albums(
+fn sort_albums(
     mut albums: Vec<auris_core::Album>,
     r#type: &str,
     genre: Option<&str>,
@@ -63,7 +72,7 @@ pub(super) fn sort_albums(
 
 /// `getAlbumList` (`key` = `albumList`) and `getAlbumList2` (`albumList2`):
 /// same data.
-pub(super) fn album_list(s: &AppState, params: &HashMap<String, String>, key: &str) -> Response {
+fn album_list(s: &AppState, params: &HashMap<String, String>, key: &str) -> Response {
     let albums = match param(params, "type").unwrap_or("alphabeticalByName") {
         // favorites (#103): starred albums via star/getStarred2
         "starred" => s.library.favorite_albums(),

@@ -12,10 +12,23 @@ use axum::response::Response;
 use serde_json::{Value, json};
 
 use super::{
+    handlers::Call,
     reply::{fail, ok},
     serialize::{Entities, playlist_json},
     util::{param, param_all},
 };
+
+pub(super) fn answer(call: &Call) -> Option<Response> {
+    let (lib, params) = (&call.state.library, call.params);
+    Some(match call.method {
+        "getPlaylists" => list(lib),
+        "getPlaylist" => get(lib, params),
+        "createPlaylist" => create(lib, params, call.pairs),
+        "updatePlaylist" => update(lib, params, call.pairs),
+        "deletePlaylist" => delete(lib, params),
+        _ => return None,
+    })
+}
 
 fn not_found() -> Response {
     fail(70, "playlist introuvable")
@@ -43,7 +56,7 @@ fn known_songs(
         .collect()
 }
 
-pub(super) fn list(lib: &Library) -> Response {
+fn list(lib: &Library) -> Response {
     let playlists: Vec<Value> = lib
         .playlists()
         .iter()
@@ -63,7 +76,7 @@ fn with_entries(lib: &Library, id: &str) -> Response {
     ok(json!({ "playlist": v }))
 }
 
-pub(super) fn get(lib: &Library, params: &HashMap<String, String>) -> Response {
+fn get(lib: &Library, params: &HashMap<String, String>) -> Response {
     match param(params, "id") {
         Some(id) => with_entries(lib, id),
         None => fail(10, "paramètre id requis"),
@@ -72,11 +85,7 @@ pub(super) fn get(lib: &Library, params: &HashMap<String, String>) -> Response {
 
 /// `createPlaylist`: a new playlist from `name`, or, with `playlistId`, the
 /// whole content replaced by the `songId` list (and renamed if `name` is set).
-pub(super) fn create(
-    lib: &Library,
-    params: &HashMap<String, String>,
-    pairs: &[(String, String)],
-) -> Response {
+fn create(lib: &Library, params: &HashMap<String, String>, pairs: &[(String, String)]) -> Response {
     let name = param(params, "name").filter(|n| !n.trim().is_empty());
     let id = param(params, "playlistId");
     if id.is_none() && name.is_none() {
@@ -108,11 +117,7 @@ pub(super) fn create(
 
 /// `updatePlaylist`: `name`, repeated `songIdToAdd` (appended) and repeated
 /// `songIndexToRemove`, whose indexes refer to the list before the change.
-pub(super) fn update(
-    lib: &Library,
-    params: &HashMap<String, String>,
-    pairs: &[(String, String)],
-) -> Response {
+fn update(lib: &Library, params: &HashMap<String, String>, pairs: &[(String, String)]) -> Response {
     let Some(id) = param(params, "playlistId") else {
         return fail(10, "paramètre playlistId requis");
     };
@@ -159,7 +164,7 @@ pub(super) fn update(
     }
 }
 
-pub(super) fn delete(lib: &Library, params: &HashMap<String, String>) -> Response {
+fn delete(lib: &Library, params: &HashMap<String, String>) -> Response {
     let Some(id) = param(params, "id") else {
         return fail(10, "paramètre id requis");
     };

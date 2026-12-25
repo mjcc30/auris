@@ -1,64 +1,36 @@
-//! Request handler: authentication, parameter merging and method dispatch
-//! for every `/rest/{method}` call (#79 + #103).
+//! Request handler: parameter merging, authentication and dispatch of every
+//! `/rest/{method}` call (#79 + #103). The methods live in one module per
+//! domain, each answering its own names.
 
 use std::collections::HashMap;
 
 use axum::{
-    Json,
     body::Bytes,
     extract::{Path, Query, State},
-    http::{HeaderMap, Method, StatusCode, header},
-    response::{IntoResponse, Response},
+    http::{HeaderMap, Method, header},
+    response::Response,
 };
-use serde_json::{Value, json};
 
 use super::{
-    SUBSONIC_VERSION,
-    albums::album_list,
+    albums,
     auth::credentials_ok,
-    playlists,
-    reply::{fail, ok},
-    serialize::Entities,
-    stars,
-    util::{ByteRange, get_usize, param, parse_range, urldecode},
+    browse, media, playlists,
+    reply::fail,
+    stars, system,
+    util::{param, urldecode},
 };
-use crate::{ApiResult, AppState, file_stream};
-use auris_core::Track;
+use crate::AppState;
 
-/// `stream` and `download`: the file of the track, or the part `range` asks.
-async fn track_response(s: &AppState, t: &Track, range: Option<&str>) -> ApiResult<Response> {
-    let file = file_stream::open(s, t).await?;
-    let content_type = [(header::CONTENT_TYPE, crate::audio_content_type(&t.uri))];
-    let Some(len) = file.len else {
-        return Ok((content_type, file.body(0, None).await?).into_response());
-    };
-    let range = range.map_or(ByteRange::Whole, |r| parse_range(r, len));
-    let (status, first, count, content_range) = match range {
-        ByteRange::Whole => (StatusCode::OK, 0, len, None),
-        ByteRange::Part(first, last) => (
-            StatusCode::PARTIAL_CONTENT,
-            first,
-            last - first + 1,
-            Some(format!("bytes {first}-{last}/{len}")),
-        ),
-        ByteRange::Unsatisfiable => (
-            StatusCode::RANGE_NOT_SATISFIABLE,
-            0,
-            0,
-            Some(format!("bytes */{len}")),
-        ),
-    };
-    Ok((
-        status,
-        content_type,
-        [
-            (header::CONTENT_LENGTH, count.to_string()),
-            (header::ACCEPT_RANGES, "bytes".to_string()),
-        ],
-        content_range.map(|v| [(header::CONTENT_RANGE, v)]),
-        file.body(first, Some(count)).await?,
-    )
-        .into_response())
+/// One authenticated call, as the domain modules see it.
+pub(super) struct Call<'a> {
+    pub(super) state: &'a AppState,
+    /// Without its `.view` suffix.
+    pub(super) method: &'a str,
+    /// Single-value view (the last value wins).
+    pub(super) params: &'a HashMap<String, String>,
+    /// Every parameter in request order, repeated ones included.
+    pub(super) pairs: &'a [(String, String)],
+    pub(super) headers: &'a HeaderMap,
 }
 
 pub(super) async fn handle(
@@ -83,10 +55,9 @@ pub(super) async fn handle(
             }
         }
     }
-    // single-value view (the last value wins); `pairs` keeps the repeated ones
     let params: HashMap<String, String> = pairs.iter().cloned().collect();
     // `/rest/ping.view` -> method "ping"
-    let method = method.split('.').next().unwrap_or("").to_string();
+    let method = method.split('.').next().unwrap_or("");
     if param(&params, "f").map(|f| f != "json").unwrap_or(false) {
         return fail(0, "seul f=json est supporté");
     }
@@ -101,211 +72,30 @@ pub(super) async fn handle(
             return fail(40, "token d'accès requis (p=… ou t=…&s=… ou Bearer)");
         }
     }
-    let lib = s.library.clone();
-    match method.as_str() {
-        "ping" => ok(json!({})),
-        "getLicense" => ok(json!({ "license": { "valid": true, "email": "auris@localhost" } })),
-        "getMusicFolders" => ok(json!({
-            "musicFolders": { "musicFolder": [ { "id": 0, "name": "Bibliothèque" } ] }
-        })),
-        "getScanStatus" => {
-            let st = lib.scan_status();
-            ok(json!({
-                "scanStatus": { "scanning": st.running, "count": lib.track_count() }
-            }))
-        }
-        "getGenres" => {
-            let genres: Vec<Value> = lib
-                .genres()
-                .iter()
-                .map(|g| json!({ "value": g.name, "albumCount": g.album_count, "songCount": g.track_count }))
-                .collect();
-            ok(json!({ "genres": { "genre": genres } }))
-        }
-        "getArtists" => {
-            let entities = Entities::load(&lib);
-            let artists = lib.artists();
-            let mut by_index: HashMap<String, Vec<Value>> = HashMap::new();
-            for a in &artists {
-                let c = a
-                    .name
-                    .trim_start()
-                    .chars()
-                    .next()
-                    .map(|c| c.to_ascii_uppercase().to_string())
-                    .unwrap_or_else(|| "#".into());
-                let key = if c
-                    .chars()
-                    .next()
-                    .map(|c| c.is_ascii_alphabetic())
-                    .unwrap_or(false)
-                {
-                    c
-                } else {
-                    "#".into()
-                };
-                by_index
-                    .entry(key)
-                    .or_default()
-                    .push(entities.artist(a, None));
-            }
-            let mut index: Vec<Value> = by_index
-                .into_iter()
-                .map(|(name, artist)| json!({ "name": name, "artist": artist }))
-                .collect();
-            index.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
-            ok(json!({ "artists": { "ignoredArticles": "", "index": index } }))
-        }
-        "getArtist" => {
-            let Some(id) = param(&params, "id") else {
-                return fail(10, "paramètre id requis");
-            };
-            let Some((a, albums)) = lib.artist(id) else {
-                return fail(70, "artiste introuvable");
-            };
-            let entities = Entities::load(&lib);
-            let albums: Vec<Value> = albums.iter().map(|a| entities.album(a, None)).collect();
-            ok(json!({ "artist": entities.artist(&a, Some(albums)) }))
-        }
-        "getAlbumList" => album_list(&s, &params, "albumList"),
-        "getAlbumList2" => album_list(&s, &params, "albumList2"),
-        "getAlbum" => {
-            let Some(id) = param(&params, "id") else {
-                return fail(10, "paramètre id requis");
-            };
-            let Some((a, tracks)) = lib.album(id) else {
-                return fail(70, "album introuvable");
-            };
-            let entities = Entities::load(&lib);
-            let mut songs: Vec<Value> = tracks.iter().map(|t| entities.song(t)).collect();
-            songs.sort_by_key(|c| {
-                (
-                    c["discNumber"].as_u64().unwrap_or(1),
-                    c["track"].as_u64().unwrap_or(0),
-                )
-            });
-            ok(json!({ "album": entities.album(&a, Some(songs)) }))
-        }
-        "getSong" => {
-            let Some(id) = param(&params, "id") else {
-                return fail(10, "paramètre id requis");
-            };
-            let Some(t) = lib.track(id) else {
-                return fail(70, "piste introuvable");
-            };
-            let entities = Entities::load(&lib);
-            ok(json!({ "song": entities.song(&t) }))
-        }
-        "search3" => {
-            let entities = Entities::load(&lib);
-            let q = param(&params, "query").unwrap_or("");
-            let res = lib.search_grouped(q, None);
-            let ac = get_usize(&params, "artistCount", 20);
-            let alc = get_usize(&params, "albumCount", 20);
-            let sc = get_usize(&params, "songCount", 50);
-            ok(json!({
-                "searchResult3": {
-                    "artist": res.artists.items.into_iter().take(ac).map(|a| entities.artist(&a, None)).collect::<Vec<_>>(),
-                    "album": res.albums.items.into_iter().take(alc).map(|a| entities.album(&a, None)).collect::<Vec<_>>(),
-                    "song": res.tracks.items.into_iter().take(sc).map(|t| entities.song(&t)).collect::<Vec<_>>(),
-                }
-            }))
-        }
-        "getSongsByGenre" => {
-            let entities = Entities::load(&lib);
-            let genre = param(&params, "genre").unwrap_or("");
-            let offset = get_usize(&params, "offset", 0);
-            let count = get_usize(&params, "count", 50);
-            let tracks = lib.tracks_filtered(Some(genre), None);
-            let songs: Vec<Value> = tracks
-                .into_iter()
-                .skip(offset)
-                .take(count)
-                .map(|t| entities.song(&t))
-                .collect();
-            ok(json!({ "songsByGenre": { "song": songs } }))
-        }
-        "getPlaylists" => playlists::list(&lib),
-        "getPlaylist" => playlists::get(&lib, &params),
-        "createPlaylist" => playlists::create(&lib, &params, &pairs),
-        "updatePlaylist" => playlists::update(&lib, &params, &pairs),
-        "deletePlaylist" => playlists::delete(&lib, &params),
-        "getNowPlaying" => ok(json!({ "nowPlaying": { "entry": [] } })),
-        // --- write #103 ---
-        "scrobble" => {
-            let Some(id) = param(&params, "id") else {
-                return fail(10, "paramètre id requis");
-            };
-            if lib.track(id).is_none() {
-                return fail(70, "piste introuvable");
-            }
-            // effective scrobble: recorded in the playback history
-            let submission = param(&params, "submission").unwrap_or("true") != "false";
-            if submission && let Err(e) = lib.record_play(id) {
-                return fail(0, &format!("scrobble: {e}"));
-            }
-            // submission=false = "now playing": acknowledged, nothing to do
-            ok(json!({}))
-        }
-        "star" => stars::star(&lib, &pairs, true),
-        "unstar" => stars::star(&lib, &pairs, false),
-        "getStarred" => stars::starred(&lib, "starred"),
-        "getStarred2" => stars::starred(&lib, "starred2"),
-        "getRandomSongs" => {
-            let entities = Entities::load(&lib);
-            let size = get_usize(&params, "size", 50);
-            let genre = param(&params, "genre");
-            let mut tracks = lib.tracks_filtered(genre, None);
-            // pseudo-random draw (seed = time) enough for a client
-            let seed = chrono::Utc::now().timestamp() as u64;
-            tracks.sort_by_key(|t| {
-                let mut h = seed;
-                for b in t.id.bytes() {
-                    h = h.wrapping_mul(31).wrapping_add(b as u64);
-                }
-                h
-            });
-            let songs: Vec<Value> = tracks
-                .into_iter()
-                .take(size)
-                .map(|t| entities.song(&t))
-                .collect();
-            ok(json!({ "randomSongs": { "song": songs } }))
-        }
-        "getCoverArt" => {
-            let Some(id) = param(&params, "id") else {
-                return fail(10, "paramètre id requis");
-            };
-            match lib.cover(id) {
-                Some(bytes) => (
-                    StatusCode::OK,
-                    [
-                        (header::CONTENT_TYPE, "image/jpeg"),
-                        (header::CONTENT_LENGTH, bytes.len().to_string().as_str()),
-                    ],
-                    bytes,
-                )
-                    .into_response(),
-                None => (
-                    StatusCode::NOT_FOUND,
-                    Json(json!({ "subsonic-response": { "status": "failed", "version": SUBSONIC_VERSION, "error": { "code": 70, "message": "pas de pochette" } } })),
-                )
-                    .into_response(),
-            }
-        }
-        "stream" | "download" => {
-            let Some(id) = param(&params, "id") else {
-                return fail(10, "paramètre id requis");
-            };
-            let Some(t) = lib.track(id) else {
-                return fail(70, "piste introuvable");
-            };
-            let range = headers.get(header::RANGE).and_then(|v| v.to_str().ok());
-            return match track_response(&s, &t, range).await {
-                Ok(response) => response,
-                Err(e) => fail(70, &format!("lecture impossible: {}", e.0)),
-            };
-        }
-        other => fail(0, &format!("méthode Subsonic non supportée en v1: {other}")),
+    dispatch(&Call {
+        state: &s,
+        method,
+        params: &params,
+        pairs: &pairs,
+        headers: &headers,
+    })
+    .await
+}
+
+/// The first module that knows the method answers.
+async fn dispatch(call: &Call<'_>) -> Response {
+    let answer = system::answer(call)
+        .or_else(|| browse::answer(call))
+        .or_else(|| albums::answer(call))
+        .or_else(|| playlists::answer(call))
+        .or_else(|| stars::answer(call));
+    match answer {
+        Some(answer) => answer,
+        None => media::answer(call).await.unwrap_or_else(|| {
+            fail(
+                0,
+                &format!("méthode Subsonic non supportée en v1: {}", call.method),
+            )
+        }),
     }
 }
