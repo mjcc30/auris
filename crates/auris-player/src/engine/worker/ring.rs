@@ -27,6 +27,8 @@ pub(in crate::engine) fn push_blocking(
                 chunk = c;
                 match cmd_rx.try_recv() {
                     Ok(WorkerCmd::Stop) | Err(mpsc::TryRecvError::Disconnected) => return false,
+                    // too late to stretch, and no jump: the chunk stays
+                    Ok(WorkerCmd::SetTempoRatio(_)) => {}
                     Ok(other) => {
                         *carried = Some(other);
                         return true;
@@ -73,28 +75,27 @@ pub(in crate::engine) fn apply_cmd(
 }
 
 /// Waits for the engine's tempo_ratio after sending the BPM (automix, #121).
-/// Ok(Some(r)) = ratio received, Ok(None) = timeout, Err = Stop/disconnect.
+/// Ok(Some(r)) = ratio received, Ok(None) = no ratio, Err = Stop/disconnect.
+/// Another command ends the wait: it is handed back via `carried` (a jump lost
+/// here left the engine waiting for it, silent for good, #1074).
 pub(in crate::engine) fn wait_tempo_ratio(
     cmd_rx: &mpsc::Receiver<WorkerCmd>,
     wait: Duration,
+    carried: &mut Option<WorkerCmd>,
 ) -> Result<Option<f64>, ()> {
-    let deadline = std::time::Instant::now() + wait;
-    loop {
-        let now = std::time::Instant::now();
-        if now >= deadline {
-            return Ok(None);
+    match cmd_rx.recv_timeout(wait) {
+        Ok(WorkerCmd::SetTempoRatio(r)) => Ok(Some(r)),
+        Ok(WorkerCmd::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => Err(()),
+        Ok(other) => {
+            *carried = Some(other);
+            Ok(None)
         }
-        match cmd_rx.recv_timeout(deadline - now) {
-            Ok(WorkerCmd::SetTempoRatio(r)) => return Ok(Some(r)),
-            Ok(WorkerCmd::Stop) => return Err(()),
-            Ok(_) => {}
-            Err(mpsc::RecvTimeoutError::Timeout) => return Ok(None),
-            Err(mpsc::RecvTimeoutError::Disconnected) => return Err(()),
-        }
+        Err(mpsc::RecvTimeoutError::Timeout) => Ok(None),
     }
 }
 
 /// Flushes the held chunks into the ring, through the stretcher if active.
+/// Stops at a command to apply: what is left comes before the jump.
 pub(in crate::engine) fn flush_hold(
     hold: &mut Vec<Chunk>,
     stretch: &mut Option<crate::automix::WsolaStream>,
@@ -105,6 +106,9 @@ pub(in crate::engine) fn flush_hold(
     ready: &mut ReadyGate,
 ) -> bool {
     for chunk in hold.drain(..) {
+        if carried.is_some() {
+            break;
+        }
         let chunk = match (stretch.as_mut(), chunk.data) {
             (Some(st), crate::decoder::ChunkData::F32(v)) => {
                 st.push(&v);

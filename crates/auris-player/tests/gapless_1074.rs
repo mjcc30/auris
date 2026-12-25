@@ -466,6 +466,23 @@ fn a_crossfade_with_a_short_track_goes_on_to_the_end_1074() {
     });
 }
 
+/// Automix: a jump lost in the worker's wait for a tempo left silence for good.
+#[test]
+fn two_jumps_in_a_short_automix_track_do_not_freeze_the_list_1074() {
+    let mut p = Player::new(&[8.0, 8.0]);
+    p.engine.apply_playback(&PlaybackSettings {
+        automix: true,
+        automix_max_secs: 2,
+        ..Default::default()
+    });
+    p.play();
+    p.wait_for(1, frames(4.0));
+    p.engine.seek(1.0);
+    std::thread::sleep(Duration::from_millis(500));
+    p.engine.seek(2.0);
+    p.wait_for_the_end();
+}
+
 /// The fade goes from the end of a track to the start of the next one, and no
 /// track of the list is left out.
 #[test]

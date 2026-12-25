@@ -2,6 +2,8 @@
 //! reports to the engine (`WorkerMsg`).
 
 mod ring;
+#[cfg(test)]
+mod tests;
 mod until_end;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -200,9 +202,13 @@ pub(in crate::engine) fn spawn_worker(
         let mut stretch: Option<crate::automix::WsolaStream> = None;
         // Applies a command (a macro: it borrows most of the state of the loop).
         macro_rules! apply {
-            ($cmd:expr) => {
+            ($cmd:expr) => {{
+                let cmd = $cmd;
+                if matches!(cmd, WorkerCmd::Seek(..)) {
+                    hold.clear(); // decoded before the jump
+                }
                 if !apply_cmd(
-                    $cmd,
+                    cmd,
                     &mut decoder,
                     &msg_tx,
                     &mut gain,
@@ -211,7 +217,7 @@ pub(in crate::engine) fn spawn_worker(
                 ) {
                     return;
                 }
-            };
+            }};
         }
         loop {
             match cmd_rx.try_recv() {
@@ -238,7 +244,12 @@ pub(in crate::engine) fn spawn_worker(
                             if automix {
                                 // We block the ring until the engine has
                                 // sent back the tempo_ratio: all of B will be stretched.
-                                match wait_tempo_ratio(&cmd_rx, Duration::from_secs(5)) {
+                                let mut carried = None;
+                                match wait_tempo_ratio(
+                                    &cmd_rx,
+                                    Duration::from_secs(5),
+                                    &mut carried,
+                                ) {
                                     Ok(Some(r)) => {
                                         if (r - 1.0).abs() > 1e-9 {
                                             stretch = Some(crate::automix::WsolaStream::new(r));
@@ -247,7 +258,6 @@ pub(in crate::engine) fn spawn_worker(
                                     Ok(None) => {}
                                     Err(()) => return,
                                 }
-                                let mut carried = None;
                                 if !flush_hold(
                                     &mut hold,
                                     &mut stretch,
@@ -316,8 +326,10 @@ pub(in crate::engine) fn spawn_worker(
                     if !bpm_sent {
                         let bpm = crate::automix::estimate_bpm(&bpm_buf, spec.rate);
                         let _ = msg_tx.send(WorkerMsg::Bpm(bpm));
+                        bpm_sent = true; // nothing to hold after a jump
                         if automix {
-                            match wait_tempo_ratio(&cmd_rx, Duration::from_secs(2)) {
+                            let mut carried = None;
+                            match wait_tempo_ratio(&cmd_rx, Duration::from_secs(2), &mut carried) {
                                 Ok(Some(r)) => {
                                     if (r - 1.0).abs() > 1e-9 {
                                         stretch = Some(crate::automix::WsolaStream::new(r));
@@ -326,7 +338,6 @@ pub(in crate::engine) fn spawn_worker(
                                 Ok(None) => {}
                                 Err(()) => return,
                             }
-                            let mut carried = None;
                             if !flush_hold(
                                 &mut hold,
                                 &mut stretch,
