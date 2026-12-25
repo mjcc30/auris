@@ -1,12 +1,12 @@
 # Install Auris
 
-> **Release channel (#285):** stable packages (.deb/.rpm/.flatpak/installer) are published from v0.9.1 on. `install.sh` installs the latest stable release. It installs the rolling **`nightly`** prerelease, rebuilt every night from `main`, with `--nightly` or while no stable release exists.
+> **Release channel (#285):** the `.deb`, `.rpm` and flatpak packages come with v0.9.1, the first stable release; the nightly holds none. The [Windows installer](#windows-installer-exe-inno-setup) is already in the nightly. `install.sh` installs the latest stable release. It installs the rolling **`nightly`** prerelease, rebuilt every night from `main`, with `--nightly` or while no stable release exists.
 
 ## Install script (Linux)
 
 `install.sh` knows the Linux builds only: x86_64, aarch64 and 32-bit ARM (armv7).
-On Windows and macOS, use the [Windows installer](#windows-installer-exe-inno-setup)
-or a [standalone binary](#standalone-binaries-linux-macos-windows).
+On Windows, use the [Windows installer](#windows-installer-exe-inno-setup); on macOS, a
+[standalone binary](#standalone-binaries-linux-macos-windows).
 The Homebrew and winget packages are not published yet.
 
 ```bash
@@ -165,6 +165,8 @@ systemd unit `auris.service` (auto-start at boot). To remove it, see
 
 ## .deb package (Debian / Ubuntu / Raspberry Pi OS)
 
+Comes with v0.9.1.
+
 ```bash
 V=v0.9.1
 curl -fsSLO "https://github.com/mjcc30/auris/releases/download/$V/auris_${V#v}-1_amd64.deb"   # or _arm64.deb
@@ -178,6 +180,8 @@ deletes `/var/lib/auris` and the `auris` user.
 
 ## .rpm package (Fedora / RHEL / openSUSE)
 
+Comes with v0.9.1.
+
 ```bash
 V=v0.9.1
 curl -fsSLO "https://github.com/mjcc30/auris/releases/download/$V/auris-${V#v}-1.x86_64.rpm"  # or .aarch64.rpm
@@ -186,12 +190,27 @@ sudo dnf install ./auris-*-1.x86_64.rpm
 
 ## Windows installer (.exe, Inno Setup)
 
-Download `auris-setup-x64.exe` from the [releases](https://github.com/mjcc30/auris/releases)
-(check it with `checksums-installer-win.txt`, published next to it) and run it: it installs Auris into
-`C:\Program Files\Auris`, creates shortcuts and can start Auris at login
-(web UI http://localhost:3000).
+1. Download **[auris-setup-x64.exe](https://github.com/mjcc30/auris/releases/download/nightly/auris-setup-x64.exe)**.
+   If your browser holds the download back, choose to keep the file.
+2. Double-click it. If a blue window says "Windows protected your PC", click
+   **More info**, then **Run anyway** (the installer is not signed). Answer **Yes**
+   when Windows asks to allow changes.
+3. Click **Next** until **Install**, then **Finish**: Auris opens in your browser.
+   If Windows asks about the network, click **Allow**.
+
+A black window opens with Auris: leave it open, closing it stops Auris. Later, open
+Auris from the Start menu. Auris also starts with Windows, unless you untick that box
+during the installation. To update, close that window, then download and run the
+installer again.
+
+Optional check: compare the SHA-256 of the file with
+[checksums-installer-win.txt](https://github.com/mjcc30/auris/releases/download/nightly/checksums-installer-win.txt).
+This download is the current development build; from v0.9.1, the installer is also on the
+[latest stable release](https://github.com/mjcc30/auris/releases/latest).
 
 ## Flatpak (Linux x86_64)
+
+Comes with v0.9.1.
 
 ```bash
 # bundle from the release:
@@ -232,7 +251,8 @@ xz -dkc auris-rpi-vX.Y.Z.img.xz | sudo dd of=/dev/sdX bs=4M status=progress conv
 
 ## Standalone binaries (Linux / macOS / Windows)
 
-Download your platform's asset from the
+For advanced users; on Windows, the [installer](#windows-installer-exe-inno-setup) is
+the simple way. Download your platform's asset from the
 [latest stable release](https://github.com/mjcc30/auris/releases/latest) or from the
 [`nightly` prerelease](https://github.com/mjcc30/auris/releases/tag/nightly):
 
@@ -240,7 +260,7 @@ Download your platform's asset from the
 - `auris-aarch64-unknown-linux-gnu.tar.gz` (Raspberry Pi 4/5 64-bit)
 - `auris-armv7-unknown-linux-gnueabihf.tar.gz` (32-bit ARM)
 - `auris-aarch64-apple-darwin.tar.gz` (Apple Silicon; no Intel build)
-- `auris-x86_64-pc-windows-msvc.tar.gz` (tagged releases also ship a `.zip`)
+- `auris-x86_64-pc-windows-msvc.tar.gz` (stable releases, from v0.9.1, also ship a `.zip`)
 
 Verify integrity with the per-target checksum file published next to the asset, e.g. `checksums-x86_64-unknown-linux-gnu.txt` (`sha256sum -c`).
 

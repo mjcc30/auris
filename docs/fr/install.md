@@ -1,12 +1,12 @@
 # Installer Auris
 
-> **Canal de release (#285) :** les paquets stables (.deb/.rpm/.flatpak/installeur) sont publiés à partir de la v0.9.1. `install.sh` installe la dernière version stable. Il installe la prerelease roulante **`nightly`**, rebuild chaque nuit depuis `main`, avec `--nightly` ou tant qu'aucune version stable n'existe.
+> **Canal de release (#285) :** les paquets `.deb`, `.rpm` et flatpak arrivent avec la v0.9.1, la première version stable ; la nightly n'en contient aucun. L'[installeur Windows](#installeur-windows-exe-inno-setup) est déjà dans la nightly. `install.sh` installe la dernière version stable. Il installe la prerelease roulante **`nightly`**, rebuild chaque nuit depuis `main`, avec `--nightly` ou tant qu'aucune version stable n'existe.
 
 ## Script d'installation (Linux)
 
 `install.sh` ne connaît que les binaires Linux : x86_64, aarch64 et ARM 32 bits (armv7).
-Sous Windows et macOS, utilisez l'[installeur Windows](#installeur-windows-exe-inno-setup)
-ou un [binaire seul](#binaires-seuls-linux-macos-windows).
+Sous Windows, utilisez l'[installeur Windows](#installeur-windows-exe-inno-setup) ; sous
+macOS, un [binaire seul](#binaires-seuls-linux-macos-windows).
 Les paquets Homebrew et winget ne sont pas encore publiés.
 
 ```bash
@@ -167,6 +167,8 @@ retirer, voir [Désinstaller](#desinstaller).
 
 ## Paquet .deb (Debian / Ubuntu / Raspberry Pi OS)
 
+Arrive avec la v0.9.1.
+
 ```bash
 V=v0.9.1
 curl -fsSLO "https://github.com/mjcc30/auris/releases/download/$V/auris_${V#v}-1_amd64.deb"   # ou _arm64.deb
@@ -180,6 +182,8 @@ aussi `/var/lib/auris` et l'utilisateur `auris`.
 
 ## Paquet .rpm (Fedora / RHEL / openSUSE)
 
+Arrive avec la v0.9.1.
+
 ```bash
 V=v0.9.1
 curl -fsSLO "https://github.com/mjcc30/auris/releases/download/$V/auris-${V#v}-1.x86_64.rpm"  # ou .aarch64.rpm
@@ -188,12 +192,29 @@ sudo dnf install ./auris-*-1.x86_64.rpm
 
 ## Installeur Windows (.exe, Inno Setup)
 
-Téléchargez `auris-setup-x64.exe` dans les [releases](https://github.com/mjcc30/auris/releases)
-(vérifiez-le avec `checksums-installer-win.txt`, publié à côté) et lancez-le : il installe Auris dans
-`C:\Program Files\Auris`, crée les raccourcis et peut démarrer Auris au login
-(interface web http://localhost:3000).
+1. Téléchargez **[auris-setup-x64.exe](https://github.com/mjcc30/auris/releases/download/nightly/auris-setup-x64.exe)**.
+   Si le navigateur retient le téléchargement, choisissez de conserver le fichier.
+2. Double-cliquez dessus. Si une fenêtre bleue indique « Windows a protégé votre
+   ordinateur », cliquez sur **Informations complémentaires**, puis **Exécuter quand
+   même** (l'installeur n'est pas signé). Répondez **Oui** quand Windows demande
+   d'autoriser des modifications.
+3. Cliquez sur **Suivant** jusqu'à **Installer**, puis **Terminer** : Auris s'ouvre dans
+   votre navigateur. Si Windows pose une question sur le réseau, cliquez sur **Autoriser**.
+
+Une fenêtre noire s'ouvre avec Auris : laissez-la ouverte, la fermer arrête Auris.
+Ensuite, ouvrez Auris depuis le menu Démarrer. Auris démarre aussi avec Windows, sauf si
+vous décochez cette case pendant l'installation. Pour mettre à jour, fermez cette
+fenêtre, puis téléchargez et relancez l'installeur.
+
+Vérification facultative : comparez l'empreinte SHA-256 du fichier avec
+[checksums-installer-win.txt](https://github.com/mjcc30/auris/releases/download/nightly/checksums-installer-win.txt).
+Ce téléchargement est la version de développement du moment ; à partir de la v0.9.1,
+l'installeur est aussi sur la
+[dernière version stable](https://github.com/mjcc30/auris/releases/latest).
 
 ## Flatpak (Linux x86_64)
+
+Arrive avec la v0.9.1.
 
 ```bash
 # bundle de la release :
@@ -235,7 +256,9 @@ xz -dkc auris-rpi-vX.Y.Z.img.xz | sudo dd of=/dev/sdX bs=4M status=progress conv
 
 ## Binaires seuls (Linux / macOS / Windows)
 
-Téléchargez l'asset de votre plateforme dans la
+Pour les utilisateurs avancés ; sous Windows,
+l'[installeur](#installeur-windows-exe-inno-setup) est la voie simple. Téléchargez
+l'asset de votre plateforme dans la
 [dernière version stable](https://github.com/mjcc30/auris/releases/latest) ou dans la
 [prerelease `nightly`](https://github.com/mjcc30/auris/releases/tag/nightly) :
 
@@ -243,7 +266,7 @@ Téléchargez l'asset de votre plateforme dans la
 - `auris-aarch64-unknown-linux-gnu.tar.gz` (Raspberry Pi 4/5 64 bits)
 - `auris-armv7-unknown-linux-gnueabihf.tar.gz` (ARM 32 bits)
 - `auris-aarch64-apple-darwin.tar.gz` (Apple Silicon ; pas de build Intel)
-- `auris-x86_64-pc-windows-msvc.tar.gz` (les releases taguées ont aussi un `.zip`)
+- `auris-x86_64-pc-windows-msvc.tar.gz` (les versions stables, à partir de la v0.9.1, ont aussi un `.zip`)
 
 Vérifiez l'intégrité avec le fichier de checksum par cible publié à côté de l'asset, ex. `checksums-x86_64-unknown-linux-gnu.txt` (`sha256sum -c`).
 
