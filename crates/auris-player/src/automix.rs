@@ -135,25 +135,40 @@ fn hann(i: usize, win: usize) -> f32 {
     0.5 * (1.0 - (2.0 * std::f32::consts::PI * i as f32 / win as f32).cos())
 }
 
-/// Streaming pitch-preserving time-stretcher (OLA of non-resampled
-/// windows). `ratio > 1` = longer output (tempo slowed down).
+/// Streaming pitch-preserving time-stretcher (OLA of non-resampled windows)
+/// over interleaved samples. `ratio > 1` = longer output (tempo slowed down).
+/// Windows, hops and positions count whole frames: a channel never lands on
+/// another one, and no chunk ends in the middle of a frame (#1080).
 pub struct WsolaStream {
+    ratio: f64,
+    channels: usize,
+    /// Window, hops and read position, in frames.
     win: usize,
     hop_in: usize,
     hop_out_f: f64,
     in_pos: usize,
     input: Vec<f32>,
     out: Vec<f32>,
+    /// Samples of `out` already pulled.
     out_read: usize,
+    /// Output frame where the next window goes, counted from the start of the
+    /// stream: what is before it is final.
     out_write_f: f64,
+    /// Output frames dropped from the front of `out`.
+    out_start: usize,
+    /// Samples pushed and pulled: they give the length of the end.
+    pushed: usize,
+    pulled: usize,
 }
 
 impl WsolaStream {
-    pub fn new(ratio: f64) -> Self {
+    pub fn new(ratio: f64, channels: usize) -> Self {
         let ratio = ratio.clamp(0.5, 2.0);
         let win = 2048;
         let hop_in = win / 2;
         WsolaStream {
+            ratio,
+            channels: channels.max(1),
             win,
             hop_in,
             hop_out_f: hop_in as f64 * ratio,
@@ -162,22 +177,52 @@ impl WsolaStream {
             out: Vec::new(),
             out_read: 0,
             out_write_f: 0.0,
+            out_start: 0,
+            pushed: 0,
+            pulled: 0,
         }
     }
 
     pub fn push(&mut self, samples: &[f32]) {
+        self.pushed += samples.len();
         self.input.extend_from_slice(samples);
+    }
+
+    /// No more input: the rest can be pulled, up to the length of all that was
+    /// pushed, stretched.
+    pub fn finish(&mut self) {
+        let ch = self.channels;
+        let total = ((self.pushed / ch) as f64 * self.ratio) as usize * ch;
+        // two windows of silence bring the last input frames out
+        self.input.resize(self.input.len() + 2 * self.win * ch, 0.0);
+        self.produce();
+        self.out
+            .truncate(self.out_read + total.saturating_sub(self.pulled));
+    }
+
+    /// Drops all that is held (it comes from before a jump); the tempo stays.
+    pub fn reset(&mut self) {
+        *self = Self::new(self.ratio, self.channels);
     }
 
     /// Produces the OLA output as long as a full window is available.
     fn produce(&mut self) {
-        while self.in_pos + self.win <= self.input.len() {
-            let base = self.out_write_f as usize;
-            if self.out.len() < base + self.win {
-                self.out.resize(base + self.win, 0.0);
+        let ch = self.channels;
+        while (self.in_pos + self.win) * ch <= self.input.len() {
+            let base = self.out_write_f as usize - self.out_start;
+            let end = (base + self.win) * ch;
+            if self.out.len() < end {
+                self.out.resize(end, 0.0);
             }
-            for i in 0..self.win {
-                self.out[base + i] += self.input[self.in_pos + i] * hann(i, self.win);
+            let window = &self.input[self.in_pos * ch..(self.in_pos + self.win) * ch];
+            let frames = self.out[base * ch..end]
+                .chunks_exact_mut(ch)
+                .zip(window.chunks_exact(ch));
+            for (i, (out, frame)) in frames.enumerate() {
+                let gain = hann(i, self.win);
+                for (o, s) in out.iter_mut().zip(frame) {
+                    *o += s * gain;
+                }
             }
             self.out_write_f += self.hop_out_f;
             self.in_pos += self.hop_in;
@@ -185,52 +230,45 @@ impl WsolaStream {
         // periodic compaction
         if self.out_read > (1 << 16) {
             self.out.drain(..self.out_read);
-            self.out_write_f -= self.out_read as f64;
+            self.out_start += self.out_read / ch;
             self.out_read = 0;
             if self.in_pos > (1 << 16) {
-                self.input.drain(..self.in_pos - self.win);
+                self.input.drain(..(self.in_pos - self.win) * ch);
                 self.in_pos = self.win;
             }
         }
     }
 
-    /// Returns up to `n` output samples (may be fewer if not
+    /// Returns up to `n` output samples, in whole frames (may be fewer if not
     /// enough input is buffered).
     pub fn pull(&mut self, n: usize) -> Vec<f32> {
         self.produce();
-        let avail = self.out.len().saturating_sub(self.out_read);
-        let k = avail.min(n);
+        let ch = self.channels;
+        // the next window still adds to what comes after `out_write_f`
+        let finished = self.out_write_f as usize - self.out_start;
+        let ready = self.out.len().min(finished * ch);
+        let k = ready.saturating_sub(self.out_read).min(n) / ch * ch;
         let out: Vec<f32> = self.out[self.out_read..self.out_read + k].to_vec();
         self.out_read += k;
+        self.pulled += k;
         out
     }
 }
 
-/// Offline time-stretch of a full buffer (test + pre-computation).
-pub fn wsola_stretch(input: &[f32], ratio: f64) -> Vec<f32> {
+/// Offline time-stretch of a full interleaved buffer (test + pre-computation).
+pub fn wsola_stretch(input: &[f32], ratio: f64, channels: usize) -> Vec<f32> {
     if (ratio - 1.0).abs() < 1e-9 {
         return input.to_vec();
     }
-    let mut s = WsolaStream::new(ratio);
+    let mut s = WsolaStream::new(ratio, channels);
     s.push(input);
-    // end pad to flush the last windows
-    let pad = s.win * 2;
-    s.push(&vec![0.0f32; pad]);
-    let mut out = Vec::new();
-    loop {
-        let c = s.pull(4096);
-        if c.is_empty() {
-            break;
-        }
-        out.extend_from_slice(&c);
-    }
-    // trims to the target duration (the end pad and the OLA latency exceed it)
-    let target = (input.len() as f64 * ratio) as usize;
-    if out.len() > target {
-        out.truncate(target);
-    }
-    out
+    s.finish();
+    s.pull(usize::MAX)
 }
+
+#[cfg(test)]
+#[path = "automix_tests.rs"]
+mod frame_tests;
 
 #[cfg(test)]
 mod tests {
@@ -330,7 +368,7 @@ mod tests {
         let rate = 44100;
         let s = sine(rate, 440.0, 2.0);
         for ratio in [1.05, 0.95] {
-            let out = wsola_stretch(&s, ratio);
+            let out = wsola_stretch(&s, ratio, 1);
             // expected duration = duration * ratio (± 2 %)
             let expected = s.len() as f64 * ratio;
             assert!(
@@ -352,7 +390,7 @@ mod tests {
     #[test]
     fn stream_ratio_1_identique() {
         let s = sine(44100, 440.0, 0.5);
-        let out = wsola_stretch(&s, 1.0);
+        let out = wsola_stretch(&s, 1.0, 1);
         assert_eq!(out.len(), s.len());
         assert_eq!(out, s);
     }
