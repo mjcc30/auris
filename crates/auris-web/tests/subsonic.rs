@@ -291,15 +291,4 @@ async fn subsonic_v1_lecture_seule() {
     let r = rest(&http, &base, "createUser", "&username=x").await;
     assert_eq!(r["subsonic-response"]["status"], "failed");
     assert_eq!(r["subsonic-response"]["error"]["code"], 0);
-
-    // f=xml -> clean refusal
-    let r: serde_json::Value = http
-        .get(format!("{base}/rest/ping.view?f=xml"))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
-    assert_eq!(r["subsonic-response"]["status"], "failed");
 }

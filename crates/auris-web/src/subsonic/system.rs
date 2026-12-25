@@ -1,12 +1,15 @@
 //! The server itself: `ping`, `getLicense`, `getMusicFolders`,
-//! `getScanStatus`.
+//! `getScanStatus`, `getUser`, `getOpenSubsonicExtensions`.
 
-use axum::response::Response;
-use serde_json::json;
+use serde_json::{Value, json};
 
-use super::{handlers::Call, reply::ok};
+use super::{
+    handlers::{Call, EXTENSIONS},
+    reply::{Reply, missing, ok},
+    util::param,
+};
 
-pub(super) fn answer(call: &Call) -> Option<Response> {
+pub(super) fn answer(call: &Call) -> Option<Reply> {
     let lib = &call.state.library;
     Some(match call.method {
         "ping" => ok(json!({})),
@@ -20,6 +23,41 @@ pub(super) fn answer(call: &Call) -> Option<Response> {
                 "scanStatus": { "scanning": st.running, "count": lib.track_count() }
             }))
         }
+        "getUser" => user(call),
+        "getOpenSubsonicExtensions" => {
+            let extensions: Vec<Value> = EXTENSIONS
+                .iter()
+                .copied()
+                .flatten()
+                .map(|(name, versions)| json!({ "name": name, "versions": versions }))
+                .collect();
+            ok(json!({ "openSubsonicExtensions": extensions }))
+        }
         _ => return None,
     })
+}
+
+/// Auris has no accounts: any name is the one user. A role is true when a
+/// method of this API does it.
+fn user(call: &Call) -> Reply {
+    let Some(name) = param(call.params, "username").or(param(call.params, "u")) else {
+        return missing("username");
+    };
+    ok(json!({ "user": {
+        "username": name,
+        "folder": [0],
+        "scrobblingEnabled": true,
+        "downloadRole": true,
+        "playlistRole": true,
+        "coverArtRole": true,
+        "streamRole": true,
+        "adminRole": false,
+        "settingsRole": false,
+        "uploadRole": false,
+        "commentRole": false,
+        "podcastRole": false,
+        "jukeboxRole": false,
+        "shareRole": false,
+        "videoConversionRole": false,
+    } }))
 }

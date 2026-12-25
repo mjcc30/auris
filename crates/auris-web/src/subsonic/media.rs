@@ -6,21 +6,22 @@ use std::collections::HashMap;
 use auris_core::Track;
 use auris_library::Library;
 use axum::{
-    Json,
     http::{StatusCode, header},
     response::{IntoResponse, Response},
 };
 use serde_json::json;
 
 use super::{
-    SUBSONIC_VERSION,
-    handlers::Call,
-    reply::{fail, ok},
+    handlers::{Call, Extension},
+    reply::{Reply, fail, missing, not_saved, ok},
     util::{ByteRange, param, parse_range},
 };
 use crate::{ApiResult, AppState, file_stream};
 
-pub(super) async fn answer(call: &Call<'_>) -> Option<Response> {
+/// OpenSubsonic extensions of these methods: none, files are sent as they are.
+pub(super) const EXTENSIONS: &[Extension] = &[];
+
+pub(super) async fn answer(call: &Call<'_>) -> Option<Reply> {
     let (lib, params) = (&call.state.library, call.params);
     Some(match call.method {
         "getNowPlaying" => ok(json!({ "nowPlaying": { "entry": [] } })),
@@ -31,58 +32,63 @@ pub(super) async fn answer(call: &Call<'_>) -> Option<Response> {
     })
 }
 
-fn scrobble(lib: &Library, params: &HashMap<String, String>) -> Response {
+fn scrobble(lib: &Library, params: &HashMap<String, String>) -> Reply {
     let Some(id) = param(params, "id") else {
-        return fail(10, "paramètre id requis");
+        return missing("id");
     };
     if lib.track(id).is_none() {
-        return fail(70, "piste introuvable");
+        return fail(70, "Song not found");
     }
     // effective scrobble: recorded in the playback history
     let submission = param(params, "submission").unwrap_or("true") != "false";
     if submission && let Err(e) = lib.record_play(id) {
-        return fail(0, &format!("scrobble: {e}"));
+        return not_saved(&e);
     }
     // submission=false = "now playing": acknowledged, nothing to do
     ok(json!({}))
 }
 
-fn cover_art(lib: &Library, params: &HashMap<String, String>) -> Response {
+fn cover_art(lib: &Library, params: &HashMap<String, String>) -> Reply {
     let Some(id) = param(params, "id") else {
-        return fail(10, "paramètre id requis");
+        return missing("id");
     };
     match lib.cover(id) {
-        Some(bytes) => (
-            StatusCode::OK,
-            [
-                (header::CONTENT_TYPE, "image/jpeg"),
-                (header::CONTENT_LENGTH, bytes.len().to_string().as_str()),
-            ],
-            bytes,
-        )
-            .into_response(),
-        None => (
-            StatusCode::NOT_FOUND,
-            Json(json!({ "subsonic-response": { "status": "failed", "version": SUBSONIC_VERSION, "error": { "code": 70, "message": "pas de pochette" } } })),
-        )
-            .into_response(),
+        Some(bytes) => Reply::Binary(
+            (
+                StatusCode::OK,
+                [
+                    (header::CONTENT_TYPE, "image/jpeg"),
+                    (header::CONTENT_LENGTH, bytes.len().to_string().as_str()),
+                ],
+                bytes,
+            )
+                .into_response(),
+        ),
+        None => Reply::Failed {
+            status: StatusCode::NOT_FOUND,
+            code: 70,
+            message: "Cover art not found".into(),
+        },
     }
 }
 
-async fn stream(call: &Call<'_>) -> Response {
+async fn stream(call: &Call<'_>) -> Reply {
     let Some(id) = param(call.params, "id") else {
-        return fail(10, "paramètre id requis");
+        return missing("id");
     };
     let Some(t) = call.state.library.track(id) else {
-        return fail(70, "piste introuvable");
+        return fail(70, "Song not found");
     };
     let range = call
         .headers
         .get(header::RANGE)
         .and_then(|v| v.to_str().ok());
     match track_response(call.state, &t, range).await {
-        Ok(response) => response,
-        Err(e) => fail(70, &format!("lecture impossible: {}", e.0)),
+        Ok(response) => Reply::Binary(response),
+        Err(e) => {
+            tracing::warn!("subsonic: cannot open {}: {e}", t.uri);
+            fail(70, "Cannot open the song")
+        }
     }
 }
 

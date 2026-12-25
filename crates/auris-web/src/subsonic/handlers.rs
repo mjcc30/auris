@@ -15,11 +15,17 @@ use super::{
     albums,
     auth::credentials_ok,
     browse, media, playlists,
-    reply::fail,
+    reply::{Format, Reply, fail},
     stars, system,
-    util::{param, urldecode},
+    util::urldecode,
 };
 use crate::AppState;
+
+/// Name and versions of an OpenSubsonic extension.
+pub(super) type Extension = (&'static str, &'static [u32]);
+
+/// Extensions of every domain. `formPost` is the form reading of `handle`.
+pub(super) const EXTENSIONS: [&[Extension]; 2] = [&[("formPost", &[1])], media::EXTENSIONS];
 
 /// One authenticated call, as the domain modules see it.
 pub(super) struct Call<'a> {
@@ -58,32 +64,49 @@ pub(super) async fn handle(
     let params: HashMap<String, String> = pairs.iter().cloned().collect();
     // `/rest/ping.view` -> method "ping"
     let method = method.split('.').next().unwrap_or("");
-    if param(&params, "f").map(|f| f != "json").unwrap_or(false) {
-        return fail(0, "seul f=json est supporté");
+    let format = match Format::requested(&params) {
+        Ok(format) => format,
+        Err(refusal) => return *refusal,
+    };
+    let reply = if authorized(&s, method, &params, &headers) {
+        dispatch(&Call {
+            state: &s,
+            method,
+            params: &params,
+            pairs: &pairs,
+            headers: &headers,
+        })
+        .await
+    } else {
+        fail(40, "Wrong username or password")
+    };
+    reply.render(&format)
+}
+
+/// Configured access token (#103) -> must be presented (p/t/access_token or
+/// Bearer), otherwise the API is open like the rest of the server (#97).
+fn authorized(
+    s: &AppState,
+    method: &str,
+    params: &HashMap<String, String>,
+    headers: &HeaderMap,
+) -> bool {
+    // OpenSubsonic: a client reads it before it knows how to authenticate
+    if method == "getOpenSubsonicExtensions" {
+        return true;
     }
-    // auth (#103): configured access token -> must be presented (p/t/access_token
-    // or Bearer), otherwise the API is open like the rest of the server (#97)
-    if let Some(want) = crate::auth::configured_token(&s) {
-        let bearer = headers
-            .get(header::AUTHORIZATION)
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.strip_prefix("Bearer "));
-        if !credentials_ok(&params, bearer, &want) {
-            return fail(40, "token d'accès requis (p=… ou t=…&s=… ou Bearer)");
-        }
-    }
-    dispatch(&Call {
-        state: &s,
-        method,
-        params: &params,
-        pairs: &pairs,
-        headers: &headers,
-    })
-    .await
+    let Some(want) = crate::auth::configured_token(s) else {
+        return true;
+    };
+    let bearer = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "));
+    credentials_ok(params, bearer, &want)
 }
 
 /// The first module that knows the method answers.
-async fn dispatch(call: &Call<'_>) -> Response {
+async fn dispatch(call: &Call<'_>) -> Reply {
     let answer = system::answer(call)
         .or_else(|| browse::answer(call))
         .or_else(|| albums::answer(call))
@@ -91,11 +114,8 @@ async fn dispatch(call: &Call<'_>) -> Response {
         .or_else(|| stars::answer(call));
     match answer {
         Some(answer) => answer,
-        None => media::answer(call).await.unwrap_or_else(|| {
-            fail(
-                0,
-                &format!("méthode Subsonic non supportée en v1: {}", call.method),
-            )
-        }),
+        None => media::answer(call)
+            .await
+            .unwrap_or_else(|| fail(0, &format!("Unknown method: {}", call.method))),
     }
 }

@@ -4,17 +4,16 @@
 use std::collections::HashMap;
 
 use auris_library::Library;
-use axum::response::Response;
 use serde_json::{Value, json};
 
 use super::{
     handlers::Call,
-    reply::{fail, ok},
+    reply::{Reply, fail, missing, ok},
     serialize::Entities,
     util::{get_usize, param},
 };
 
-pub(super) fn answer(call: &Call) -> Option<Response> {
+pub(super) fn answer(call: &Call) -> Option<Reply> {
     let (lib, params) = (&call.state.library, call.params);
     Some(match call.method {
         "getGenres" => genres(lib),
@@ -29,7 +28,7 @@ pub(super) fn answer(call: &Call) -> Option<Response> {
     })
 }
 
-fn genres(lib: &Library) -> Response {
+fn genres(lib: &Library) -> Reply {
     let genres: Vec<Value> = lib
         .genres()
         .iter()
@@ -40,7 +39,7 @@ fn genres(lib: &Library) -> Response {
     ok(json!({ "genres": { "genre": genres } }))
 }
 
-fn artists(lib: &Library) -> Response {
+fn artists(lib: &Library) -> Reply {
     let entities = Entities::load(lib);
     let artists = lib.artists();
     let mut by_index: HashMap<String, Vec<Value>> = HashMap::new();
@@ -75,24 +74,24 @@ fn artists(lib: &Library) -> Response {
     ok(json!({ "artists": { "ignoredArticles": "", "index": index } }))
 }
 
-fn artist(lib: &Library, params: &HashMap<String, String>) -> Response {
+fn artist(lib: &Library, params: &HashMap<String, String>) -> Reply {
     let Some(id) = param(params, "id") else {
-        return fail(10, "paramètre id requis");
+        return missing("id");
     };
     let Some((a, albums)) = lib.artist(id) else {
-        return fail(70, "artiste introuvable");
+        return fail(70, "Artist not found");
     };
     let entities = Entities::load(lib);
     let albums: Vec<Value> = albums.iter().map(|a| entities.album(a, None)).collect();
     ok(json!({ "artist": entities.artist(&a, Some(albums)) }))
 }
 
-fn album(lib: &Library, params: &HashMap<String, String>) -> Response {
+fn album(lib: &Library, params: &HashMap<String, String>) -> Reply {
     let Some(id) = param(params, "id") else {
-        return fail(10, "paramètre id requis");
+        return missing("id");
     };
     let Some((a, tracks)) = lib.album(id) else {
-        return fail(70, "album introuvable");
+        return fail(70, "Album not found");
     };
     let entities = Entities::load(lib);
     let mut songs: Vec<Value> = tracks.iter().map(|t| entities.song(t)).collect();
@@ -105,18 +104,18 @@ fn album(lib: &Library, params: &HashMap<String, String>) -> Response {
     ok(json!({ "album": entities.album(&a, Some(songs)) }))
 }
 
-fn song(lib: &Library, params: &HashMap<String, String>) -> Response {
+fn song(lib: &Library, params: &HashMap<String, String>) -> Reply {
     let Some(id) = param(params, "id") else {
-        return fail(10, "paramètre id requis");
+        return missing("id");
     };
     let Some(t) = lib.track(id) else {
-        return fail(70, "piste introuvable");
+        return fail(70, "Song not found");
     };
     let entities = Entities::load(lib);
     ok(json!({ "song": entities.song(&t) }))
 }
 
-fn search3(lib: &Library, params: &HashMap<String, String>) -> Response {
+fn search3(lib: &Library, params: &HashMap<String, String>) -> Reply {
     let entities = Entities::load(lib);
     let q = param(params, "query").unwrap_or("");
     let res = lib.search_grouped(q, None);
@@ -132,7 +131,7 @@ fn search3(lib: &Library, params: &HashMap<String, String>) -> Response {
     }))
 }
 
-fn songs_by_genre(lib: &Library, params: &HashMap<String, String>) -> Response {
+fn songs_by_genre(lib: &Library, params: &HashMap<String, String>) -> Reply {
     let entities = Entities::load(lib);
     let genre = param(params, "genre").unwrap_or("");
     let offset = get_usize(params, "offset", 0);
@@ -147,7 +146,7 @@ fn songs_by_genre(lib: &Library, params: &HashMap<String, String>) -> Response {
     ok(json!({ "songsByGenre": { "song": songs } }))
 }
 
-fn random_songs(lib: &Library, params: &HashMap<String, String>) -> Response {
+fn random_songs(lib: &Library, params: &HashMap<String, String>) -> Reply {
     let entities = Entities::load(lib);
     let size = get_usize(params, "size", 50);
     let genre = param(params, "genre");
