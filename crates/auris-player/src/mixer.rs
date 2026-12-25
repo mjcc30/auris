@@ -9,11 +9,12 @@
 //!   A and the start of track B with an *equal-power* curve
 //!   (`cos`/`sin`), frame by frame, and pushes the mix into the output ring
 //!   with the current generation (the audio callback sees no seam).
+//! - Gapless mode: [`MixerCmd::PlayNext`] leaves the next track waiting until
+//!   the current one is really over, whatever length it announced (#1074).
 //! - [`MixerHandle::frames_pushed`] counts the frames of the current source
 //!   pushed into the output ring: this is the "source position" used
 //!   by the engine to trigger the preload at `duration - crossfade`.
 
-use std::f64::consts::FRAC_PI_2;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, mpsc};
 use std::thread::JoinHandle;
@@ -23,6 +24,11 @@ use ringbuf::traits::{Consumer, Observer, Producer};
 
 use crate::decoder::{Chunk, ChunkData};
 use crate::output::{Cons, Prod, make_ring};
+
+mod fade;
+mod handover;
+use fade::Xf;
+pub use handover::Handover;
 
 /// Commands sent to the mixer thread.
 pub enum MixerCmd {
@@ -45,7 +51,19 @@ pub enum MixerCmd {
         gen_a: u64,
         gen_b: u64,
         start_at: u64,
+        /// The decoder of B pushed its last frame.
+        b_ended: Arc<AtomicBool>,
     },
+    /// Gapless: this track starts at the frame that follows the last one of
+    /// the current source. The counter goes on: `Handover` says where it starts.
+    PlayNext {
+        cons: Cons,
+        channels: usize,
+        handover: Arc<Handover>,
+    },
+    /// The track taken by the last `PlayNext` is not wanted any more: back to
+    /// the one before it.
+    BackToCurrent,
     /// Cancels an ongoing crossfade: we switch back to source B alone.
     CancelCrossfade,
     /// Re-aligns the pushed-frames counter (after a seek, in source frames).
@@ -53,20 +71,19 @@ pub enum MixerCmd {
     Stop,
 }
 
-struct Xf {
-    cons_b: Cons,
-    xf_frames: usize,
+/// Track waiting for the end of the current source.
+struct Next {
+    cons: Cons,
     channels: usize,
-    done: usize,
-    gen_a: u64,
-    gen_b: u64,
-    /// Position (frames pushed) from which the fade starts.
-    start_at: u64,
+    handover: Arc<Handover>,
 }
 
 /// Handle of the mixer thread.
 pub struct MixerHandle {
-    pub cmd_tx: mpsc::Sender<MixerCmd>,
+    cmd_tx: mpsc::Sender<MixerCmd>,
+    /// Commands sent, and commands whose effect shows in `frames_pushed`.
+    sent: AtomicU64,
+    applied: Arc<AtomicU64>,
     /// Frames of the current source pushed into the output ring.
     pub frames_pushed: Arc<AtomicU64>,
     /// True when everything has been pushed AND consumed by the callback (real
@@ -78,6 +95,20 @@ pub struct MixerHandle {
 }
 
 impl MixerHandle {
+    pub fn send(&self, cmd: MixerCmd) {
+        self.sent.fetch_add(1, Ordering::SeqCst);
+        let _ = self.cmd_tx.send(cmd);
+    }
+
+    /// Frames of the current track sent to the output. `None` while the counter
+    /// is still the one of the previous track or of the place left by a jump:
+    /// read too early, it made the engine skip a whole track (#1062, #1074).
+    pub fn position(&self) -> Option<u64> {
+        let sent = self.sent.load(Ordering::SeqCst);
+        (self.applied.load(Ordering::SeqCst) >= sent)
+            .then(|| self.frames_pushed.load(Ordering::SeqCst))
+    }
+
     pub fn stop(mut self) {
         self.stop_flag.store(true, Ordering::SeqCst);
         let _ = self.cmd_tx.send(MixerCmd::Stop);
@@ -108,13 +139,17 @@ pub fn spawn_mixer(
     let sf = stop_flag.clone();
     let drained = Arc::new(AtomicBool::new(true));
     let dr = drained.clone();
+    let applied = Arc::new(AtomicU64::new(0));
+    let ap = applied.clone();
     let join = std::thread::Builder::new()
         .name("auris-mixer".into())
-        .spawn(move || run(cmd_rx, prod, g, fp, fo, sf, dr))
+        .spawn(move || run(cmd_rx, prod, g, fp, fo, sf, dr, ap))
         .expect("spawn mixer");
     (
         MixerHandle {
             cmd_tx,
+            sent: AtomicU64::new(0),
+            applied,
             frames_pushed,
             drained,
             stop_flag,
@@ -142,6 +177,7 @@ fn push_chunk(prod: &mut Prod, stop: &AtomicBool, mut chunk: Chunk) -> bool {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run(
     cmd_rx: mpsc::Receiver<MixerCmd>,
     mut prod: Prod,
@@ -150,19 +186,27 @@ fn run(
     frames_out: Arc<AtomicU64>,
     stop: Arc<AtomicBool>,
     drained: Arc<AtomicBool>,
+    applied: Arc<AtomicU64>,
 ) {
     let mut src: Option<Cons> = None;
     let mut src_channels = 1usize;
     let mut pace_margin: u64 = 2 * 48000;
     let mut xf: Option<Xf> = None;
+    let mut next: Option<Next> = None;
+    // source replaced by the last `PlayNext`, for `BackToCurrent`
+    let mut before: Option<(Cons, usize)> = None;
+    let mut received = 0u64;
     // partially consumed F32 stash: (interleaved samples, offset)
     let mut stash_a: Option<(Vec<f32>, usize)> = None;
-    let mut stash_b: Option<(Vec<f32>, usize)> = None;
+    // chunk of B about to be mixed
+    let mut stash_b: Option<Vec<f32>> = None;
 
     'outer: loop {
         // drains the pending commands
         loop {
-            match cmd_rx.try_recv() {
+            let cmd = cmd_rx.try_recv();
+            received += u64::from(cmd.is_ok());
+            match cmd {
                 Ok(MixerCmd::SetSource {
                     cons,
                     channels,
@@ -172,6 +216,8 @@ fn run(
                     src_channels = channels.max(1);
                     pace_margin = 2 * rate.max(1) as u64;
                     xf = None;
+                    next = None;
+                    before = None;
                     stash_a = None;
                     stash_b = None;
                     frames.store(0, Ordering::SeqCst);
@@ -183,7 +229,11 @@ fn run(
                     gen_a,
                     gen_b,
                     start_at,
+                    b_ended,
                 }) => {
+                    // one still there was given up by the engine
+                    next = None;
+                    before = None;
                     if xf_frames == 0 || src.is_none() {
                         // gapless without fade: B becomes the source directly
                         src = Some(cons_b);
@@ -201,6 +251,7 @@ fn run(
                             gen_a,
                             gen_b,
                             start_at,
+                            b_ended,
                         });
                         stash_b = None;
                         tracing::debug!(
@@ -208,6 +259,23 @@ fn run(
                             frames.load(Ordering::SeqCst),
                             generation.load(Ordering::SeqCst)
                         );
+                    }
+                }
+                Ok(MixerCmd::PlayNext {
+                    cons,
+                    channels,
+                    handover,
+                }) => {
+                    next = Some(Next {
+                        cons,
+                        channels: channels.max(1),
+                        handover,
+                    });
+                }
+                Ok(MixerCmd::BackToCurrent) => {
+                    if let Some((cons, channels)) = before.take() {
+                        src = Some(cons);
+                        src_channels = channels;
                     }
                 }
                 Ok(MixerCmd::CancelCrossfade) => {
@@ -223,11 +291,26 @@ fn run(
                 Err(mpsc::TryRecvError::Empty) => break,
             }
         }
+        if let Some(x) = xf.take_if(|x| x.done >= x.xf_frames) {
+            // fade finished: B becomes the main source, the counter
+            // restarts at the current position in B (the xf_frames mixed)
+            src = Some(x.cons_b);
+            src_channels = x.channels;
+            stash_a = None;
+            frames.store(x.xf_frames as u64, Ordering::SeqCst);
+            tracing::debug!(
+                "mixer: fondu termine, B devient la source (frames={})",
+                x.xf_frames
+            );
+        }
+        // until a fade is over, the counter is the one of the track that ends
+        applied.store(received - u64::from(xf.is_some()), Ordering::SeqCst);
 
         // Real end of playback: nothing left to push (source empty, no
         // fade, no stash) and the output ring is empty (all consumed
         // by the callback). Set back to false at each push below.
         let is_drained = xf.is_none()
+            && next.is_none()
             && stash_a.is_none()
             && stash_b.is_none()
             && prod.is_empty()
@@ -239,6 +322,8 @@ fn run(
             // Before start_at, we forward A as-is (B is only pre-decoded).
             if frames.load(Ordering::SeqCst) < x.start_at {
                 if let Some(cons) = src.as_mut() {
+                    // read before the ring, like every end of track below
+                    let a_over = !cons.write_is_held();
                     match cons.try_pop() {
                         Some(chunk)
                             if chunk.generation == x.gen_a
@@ -257,6 +342,8 @@ fn run(
                             }
                         }
                         Some(_) => {} // stale generation: dropped
+                        // A is shorter than announced: B starts now
+                        None if a_over => x.start_at = 0,
                         None => std::thread::sleep(Duration::from_millis(1)),
                     }
                 } else {
@@ -266,12 +353,13 @@ fn run(
             }
             // A chunk of B is needed to move forward (A stays buffered otherwise).
             if stash_b.is_none() {
+                let b_over = x.b_ended.load(Ordering::SeqCst) || !x.cons_b.write_is_held();
                 match x.cons_b.try_pop() {
                     Some(Chunk {
                         generation: cg,
                         data: ChunkData::F32(v),
                     }) if cg == x.gen_b || cg == generation.load(Ordering::SeqCst) => {
-                        stash_b = Some((v, 0));
+                        stash_b = Some(v);
                     }
                     Some(Chunk {
                         data: ChunkData::I24Dop(_),
@@ -285,7 +373,12 @@ fn run(
                         stash_a = None;
                         continue;
                     }
-                    Some(_) => {} // stale generation: dropped
+                    Some(_) => continue, // stale generation: dropped
+                    // B is shorter than the fade: it ends here
+                    None if b_over => {
+                        x.xf_frames = x.done;
+                        continue;
+                    }
                     None => {
                         std::thread::sleep(Duration::from_millis(1));
                         continue;
@@ -306,43 +399,8 @@ fn run(
                 }
             }
             // mixes the whole chunk B with the equal-power curve
-            let channels = x.channels;
-            let (bv, boff) = stash_b.as_mut().unwrap();
-            let n = bv.len();
-            let mut out = Vec::with_capacity(n);
-            let mut i = *boff;
-            while i < n {
-                let t = (x.done as f64 / x.xf_frames as f64).min(1.0);
-                let wa = (t * FRAC_PI_2).cos() as f32;
-                let wb = (t * FRAC_PI_2).sin() as f32;
-                let b = bv[i];
-                let a = match stash_a.as_mut() {
-                    Some((av, ao)) if *ao < av.len() => {
-                        let v = av[*ao];
-                        *ao += 1;
-                        Some(v)
-                    }
-                    _ => None,
-                };
-                // if A runs out mid-fade, B goes to full power
-                out.push(match a {
-                    Some(av) => av * wa + b * wb,
-                    None => b,
-                });
-                i += 1;
-                if i % channels == 0 {
-                    x.done += 1;
-                }
-            }
-            *boff = n;
-            stash_b = None;
-            // stash_a fully consumed -> we set it back to None so that the
-            // next round re-pops one from source A (otherwise A would
-            // only contribute on its first chunk).
-            if matches!(&stash_a, Some((av, ao)) if *ao >= av.len()) {
-                stash_a = None;
-            }
-            let pushed_frames = (n / channels) as u64;
+            let out = x.mix(&mut stash_a, &stash_b.take().unwrap());
+            let pushed_frames = (out.len() / x.channels) as u64;
             frames.fetch_add(pushed_frames, Ordering::SeqCst);
             let gnow = generation.load(Ordering::SeqCst);
             if !push_chunk(
@@ -354,19 +412,6 @@ fn run(
                 },
             ) {
                 break 'outer;
-            }
-            if x.done >= x.xf_frames {
-                // fade finished: B becomes the main source, the counter
-                // restarts at the current position in B (the xf_frames mixed)
-                let x = xf.take().unwrap();
-                src = Some(x.cons_b);
-                src_channels = x.channels;
-                stash_a = None;
-                frames.store(x.xf_frames as u64, Ordering::SeqCst);
-                tracing::debug!(
-                    "mixer: fondu termine, B devient la source (frames={})",
-                    x.xf_frames
-                );
             }
         } else if let Some(cons) = src.as_mut() {
             // --- normal mode: forward ---
@@ -381,6 +426,11 @@ fn run(
                 std::thread::sleep(Duration::from_millis(2));
                 continue;
             }
+            // Read before the ring: a decoder that ended pushes nothing more. One
+            // that failed ended too, or left its side of the ring.
+            let over = next
+                .as_ref()
+                .is_some_and(|n| n.handover.current_ended() || !cons.write_is_held());
             match cons.try_pop() {
                 Some(chunk) => {
                     let g = generation.load(Ordering::SeqCst);
@@ -393,6 +443,14 @@ fn run(
                     }
                     // otherwise: stale generation (seek / track change) -> dropped
                 }
+                None if over => {
+                    if let Some(n) = next.take()
+                        && n.handover.take(frames.load(Ordering::SeqCst))
+                    {
+                        before = src.replace(n.cons).map(|cons| (cons, src_channels));
+                        src_channels = n.channels;
+                    }
+                }
                 None => std::thread::sleep(Duration::from_millis(1)),
             }
         } else {
@@ -402,229 +460,5 @@ fn run(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::output::make_ring;
-    use ringbuf::traits::Consumer;
-
-    fn f32_chunk(generation: u64, v: Vec<f32>) -> Chunk {
-        Chunk {
-            generation,
-            data: ChunkData::F32(v),
-        }
-    }
-
-    fn pop_f32(cons: &mut Cons) -> (u64, Vec<f32>) {
-        for _ in 0..200 {
-            if let Some(Chunk {
-                generation,
-                data: ChunkData::F32(v),
-            }) = cons.try_pop()
-            {
-                return (generation, v);
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        panic!("aucun chunk reçu sur l'anneau de sortie");
-    }
-
-    #[test]
-    fn crossfade_mix_equal_power_puis_b_seul() {
-        let generation = Arc::new(AtomicU64::new(1));
-        let (handle, mut cons_out) =
-            spawn_mixer(generation.clone(), 16, Arc::new(AtomicU64::new(0)));
-        let (mut prod_a, cons_a) = make_ring(16);
-        let (mut prod_b, cons_b) = make_ring(16);
-
-        handle
-            .cmd_tx
-            .send(MixerCmd::SetSource {
-                cons: cons_a,
-                channels: 1,
-                rate: 44100,
-            })
-            .unwrap();
-        // the engine bumps the generation at fade start
-        generation.store(2, Ordering::SeqCst);
-        handle
-            .cmd_tx
-            .send(MixerCmd::StartCrossfade {
-                cons_b,
-                xf_frames: 4,
-                channels: 1,
-                gen_a: 1,
-                gen_b: 2,
-                start_at: 0,
-            })
-            .unwrap();
-        prod_a.try_push(f32_chunk(1, vec![0.5; 8])).unwrap();
-        prod_b.try_push(f32_chunk(2, vec![-0.5; 8])).unwrap();
-
-        let (g, v) = pop_f32(&mut cons_out);
-        assert_eq!(g, 2);
-        assert_eq!(v.len(), 8);
-        let wa = |t: f64| (t * FRAC_PI_2).cos() as f32;
-        let wb = |t: f64| (t * FRAC_PI_2).sin() as f32;
-        for (i, s) in v.iter().enumerate() {
-            let t = (i as f64 / 4.0).min(1.0);
-            let expected = 0.5 * wa(t) + (-0.5) * wb(t);
-            assert!(
-                (*s - expected).abs() < 1e-6,
-                "frame {i}: attendu {expected}, reçu {s}",
-            );
-        }
-        // the fade is finished (done=8 >= xf_frames=4): B alone, counter = xf_frames
-        assert_eq!(handle.frames_pushed.load(Ordering::SeqCst), 4);
-        handle.stop();
-    }
-
-    #[test]
-    fn normal_forward_et_purge_generation_perimee() {
-        let generation = Arc::new(AtomicU64::new(1));
-        let (handle, mut cons_out) =
-            spawn_mixer(generation.clone(), 16, Arc::new(AtomicU64::new(0)));
-        let (mut prod_a, cons_a) = make_ring(16);
-        handle
-            .cmd_tx
-            .send(MixerCmd::SetSource {
-                cons: cons_a,
-                channels: 2,
-                rate: 44100,
-            })
-            .unwrap();
-
-        prod_a.try_push(f32_chunk(1, vec![0.1; 4])).unwrap(); // 2 stereo frames, current generation
-        let (g, v) = pop_f32(&mut cons_out);
-        assert_eq!(g, 1);
-        assert_eq!(v, vec![0.1; 4]);
-        assert_eq!(handle.frames_pushed.load(Ordering::SeqCst), 2);
-
-        // seek: the engine bumps the generation -> the old chunks are dropped
-        generation.store(2, Ordering::SeqCst);
-        prod_a.try_push(f32_chunk(1, vec![9.0; 4])).unwrap(); // stale
-        prod_a.try_push(f32_chunk(2, vec![0.2; 4])).unwrap(); // new
-        let (g, v) = pop_f32(&mut cons_out);
-        assert_eq!(g, 2);
-        assert_eq!(v, vec![0.2; 4]);
-        assert_eq!(handle.frames_pushed.load(Ordering::SeqCst), 4);
-        handle.stop();
-    }
-
-    #[test]
-    fn set_count_recale_le_compteur() {
-        let generation = Arc::new(AtomicU64::new(1));
-        let (handle, _cons_out) = spawn_mixer(generation, 8, Arc::new(AtomicU64::new(0)));
-        handle.cmd_tx.send(MixerCmd::SetCount(44100 * 30)).unwrap();
-        // The mixer thread applies commands asynchronously: wait for the
-        // counter with a deadline instead of a fixed wall-clock sleep, which
-        // flaked when the thread was descheduled under CI load (#812).
-        let deadline = std::time::Instant::now() + Duration::from_secs(5);
-        while handle.frames_pushed.load(Ordering::SeqCst) != 44100 * 30 {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "SetCount never applied by the mixer thread"
-            );
-            std::thread::sleep(Duration::from_millis(1));
-        }
-        handle.stop();
-    }
-
-    #[test]
-    fn cancel_crossfade_repasse_sur_b_sans_mixer() {
-        let generation = Arc::new(AtomicU64::new(1));
-        let (handle, mut cons_out) =
-            spawn_mixer(generation.clone(), 16, Arc::new(AtomicU64::new(0)));
-        let (_prod_a, cons_a) = make_ring(16);
-        let (mut prod_b, cons_b) = make_ring(16);
-        handle
-            .cmd_tx
-            .send(MixerCmd::SetSource {
-                cons: cons_a,
-                channels: 1,
-                rate: 44100,
-            })
-            .unwrap();
-        generation.store(2, Ordering::SeqCst);
-        handle
-            .cmd_tx
-            .send(MixerCmd::StartCrossfade {
-                cons_b,
-                xf_frames: 100,
-                channels: 1,
-                gen_a: 1,
-                gen_b: 2,
-                start_at: 0,
-            })
-            .unwrap();
-        handle.cmd_tx.send(MixerCmd::CancelCrossfade).unwrap();
-        prod_b.try_push(f32_chunk(2, vec![0.7; 4])).unwrap();
-        let (g, v) = pop_f32(&mut cons_out);
-        assert_eq!(g, 2);
-        assert_eq!(v, vec![0.7; 4]); // B as-is, no fade
-        handle.stop();
-    }
-
-    #[test]
-    fn crossfade_attend_start_at_avant_de_mixer() {
-        let generation = Arc::new(AtomicU64::new(1));
-        let (handle, mut cons_out) =
-            spawn_mixer(generation.clone(), 16, Arc::new(AtomicU64::new(0)));
-        let (mut prod_a, cons_a) = make_ring(16);
-        let (mut prod_b, cons_b) = make_ring(16);
-        handle
-            .cmd_tx
-            .send(MixerCmd::SetSource {
-                cons: cons_a,
-                channels: 1,
-                rate: 44100,
-            })
-            .unwrap();
-        generation.store(2, Ordering::SeqCst);
-        // fade of 4 frames starting at frame 8: A first forwarded pure
-        handle
-            .cmd_tx
-            .send(MixerCmd::StartCrossfade {
-                cons_b,
-                xf_frames: 4,
-                channels: 1,
-                gen_a: 1,
-                gen_b: 2,
-                start_at: 8,
-            })
-            .unwrap();
-        prod_a.try_push(f32_chunk(1, vec![0.5; 8])).unwrap();
-        prod_b.try_push(f32_chunk(2, vec![-0.5; 8])).unwrap();
-
-        let (g, v) = pop_f32(&mut cons_out);
-        assert_eq!(g, 2); // re-tagged current generation
-        assert_eq!(v, vec![0.5; 8]); // A as-is before start_at
-        let (g, v) = pop_f32(&mut cons_out);
-        assert_eq!(g, 2);
-        assert_eq!(v.len(), 8); // then the mix
-        handle.stop();
-    }
-
-    #[test]
-    fn start_crossfade_sans_source_branche_b_direct() {
-        let generation = Arc::new(AtomicU64::new(5));
-        let (handle, mut cons_out) =
-            spawn_mixer(generation.clone(), 16, Arc::new(AtomicU64::new(0)));
-        let (mut prod_b, cons_b) = make_ring(16);
-        handle
-            .cmd_tx
-            .send(MixerCmd::StartCrossfade {
-                cons_b,
-                xf_frames: 10,
-                channels: 1,
-                gen_a: 4,
-                gen_b: 5,
-                start_at: 0,
-            })
-            .unwrap();
-        prod_b.try_push(f32_chunk(5, vec![0.3; 2])).unwrap();
-        let (g, v) = pop_f32(&mut cons_out);
-        assert_eq!(g, 5);
-        assert_eq!(v, vec![0.3; 2]);
-        handle.stop();
-    }
-}
+#[path = "mixer_tests.rs"]
+mod tests;
