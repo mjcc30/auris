@@ -210,6 +210,25 @@ async fn the_original_is_sent_unless_a_conversion_is_needed() {
     assert!(r.bytes().await.unwrap() == bytes);
 }
 
+/// Apps send both: an app that cannot read FLAC asks for MP3, whatever the
+/// bit rate of the file.
+#[tokio::test]
+async fn an_asked_format_is_honoured_under_the_bit_rate_limit() {
+    if !have_ffmpeg() {
+        return;
+    }
+    let _shared = shared().await;
+    let s = Server::start().await;
+    // silence: a FLAC of a few kb/s
+    let path = s.root.join("music/quiet.flac");
+    make(&path, "anullsrc=r=44100:d=12", &[]);
+    let id = s.track("src://local1/quiet.flac", 12.0);
+    let query = "&format=mp3&maxBitRate=192";
+    about(s.expect_converted(&id, query, "mp3").await, 12.0);
+    let bytes = std::fs::read(path).unwrap();
+    s.expect_original(&id, "&maxBitRate=192", &bytes).await;
+}
+
 /// The picture of an MP3 is not sound: it does not count in the bit rate.
 #[tokio::test]
 async fn a_large_cover_does_not_make_a_file_too_big() {

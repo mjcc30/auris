@@ -128,11 +128,10 @@ impl Conversion {
             ) => codec.name().to_string(),
             _ => suffix(&t.uri),
         });
-        let fits = match limit {
-            // 5 %: the container and the tags are not sound
-            Some(limit) => kbps.is_some_and(|kbps| kbps <= limit.saturating_add(limit / 20)),
-            None => format == own,
-        };
+        let same_format = format.is_none_or(|f| Some(f) == own);
+        // 5 %: the container and the tags are not sound
+        let under_limit = limit.is_none_or(|l| kbps.is_some_and(|k| k <= l.saturating_add(l / 20)));
+        let fits = same_format && under_limit;
         let offset = number("timeOffset").unwrap_or(0);
         if fits && offset == 0 {
             return None;
@@ -195,16 +194,18 @@ impl Conversion {
             },
             None => serve(s, t, file, &mut server).await.ok()?,
         };
-        let child = Command::new(ffmpeg)
+        let mut command = Command::new(ffmpeg);
+        command
             .args(self.args(input))
             // it would send the requests for this machine to the proxy
             .env_remove("http_proxy")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
-            .kill_on_drop(true)
-            .spawn();
-        let mut child = match child {
+            .kill_on_drop(true);
+        #[cfg(windows)]
+        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        let mut child = match command.spawn() {
             Ok(child) => child,
             Err(e) => {
                 tracing::warn!("subsonic: cannot start ffmpeg: {e}");
@@ -324,8 +325,9 @@ mod tests {
             (&[("format", "mp3")], mp3, None),
             (&[("format", "wma")], mp3, None),
             (&[("timeOffset", "10")], flac, Some(900)),
-            // the limit is respected: nothing to convert
-            (&[("format", "opus"), ("maxBitRate", "320")], mp3, Some(128)),
+            // the limit is respected and no other format is asked
+            (&[("format", "mp3"), ("maxBitRate", "320")], mp3, Some(128)),
+            (&[("maxBitRate", "320")], flac, Some(122)),
         ] {
             assert_eq!(asked(query, uri, kbps), None, "{query:?}");
         }
@@ -342,6 +344,19 @@ mod tests {
                 "src://s/a.opus",
                 Some(160),
                 ("opus", 96, 0),
+            ),
+            // under the limit, but not the asked format
+            (
+                &[("format", "opus"), ("maxBitRate", "320")],
+                mp3,
+                Some(128),
+                ("opus", 320, 0),
+            ),
+            (
+                &[("format", "mp3"), ("maxBitRate", "192")],
+                flac,
+                Some(122),
+                ("mp3", 192, 0),
             ),
             (&[("maxBitRate", "1")], flac, Some(900), ("mp3", 32, 0)),
             (&[("maxBitRate", "899")], flac, Some(999), ("mp3", 320, 0)),
