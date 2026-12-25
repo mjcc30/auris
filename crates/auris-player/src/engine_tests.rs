@@ -76,6 +76,7 @@ pub(super) fn preload_test_engine(next_uri: &str) -> Engine {
         mixer: Some(mixer),
         pending_eot: false,
         pending_next: None,
+        seeks_pending: 0,
         cur_spec: Some(OutputSpec {
             rate: 44_100,
             channels: 2,
@@ -356,8 +357,12 @@ fn worker_announces_ready_then_decodes_a_local_track_to_the_end() {
     let uri = format!("src://{}/a.wav", source.id);
     let sources = Arc::new(SourcesManager::new(vec![source]).unwrap());
 
-    let (msg_rx, cmd_tx, join) =
-        spawn_worker(sources, uri, Arc::new(AtomicU64::new(0)), false, false);
+    let WorkerHandle {
+        msg_rx,
+        cmd_tx,
+        join,
+        ..
+    } = spawn_worker(sources, uri, 0, false, false);
     let mut cons = match msg_rx.recv_timeout(Duration::from_secs(10)) {
         Ok(WorkerMsg::Ready { spec, cons, .. }) => {
             assert_eq!(spec.rate, 8_000);
@@ -387,7 +392,7 @@ fn worker_announces_ready_then_decodes_a_local_track_to_the_end() {
         }
     }
     drop(cmd_tx);
-    join.join().unwrap();
+    join.unwrap().join().unwrap();
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -448,10 +453,10 @@ fn push_blocking_carries_cmd_when_ring_full_561() {
     assert!(n >= 1, "ring should hold at least one chunk");
     // a Seek arriving while blocked must be carried, not swallowed
     let (tx, rx) = mpsc::channel();
-    tx.send(WorkerCmd::Seek(42.5)).unwrap();
+    tx.send(WorkerCmd::Seek(42.5, 1)).unwrap();
     let mut carried = None;
     assert!(push_blocking(&mut prod, test_chunk(), &rx, &mut carried));
-    assert!(matches!(carried, Some(WorkerCmd::Seek(s)) if (s - 42.5).abs() < 1e-9));
+    assert!(matches!(carried, Some(WorkerCmd::Seek(s, 1)) if (s - 42.5).abs() < 1e-9));
     // a Stop arriving while blocked stops the worker
     let (tx2, rx2) = mpsc::channel();
     tx2.send(WorkerCmd::Stop).unwrap();
@@ -501,6 +506,7 @@ fn stop_detaches_a_worker_blocked_in_io_770() {
         msg_rx,
         cmd_tx,
         join: Some(join),
+        ended: Arc::default(),
     };
     let start = std::time::Instant::now();
     handle.stop();
@@ -531,6 +537,7 @@ fn stop_joins_a_responsive_worker_770() {
         msg_rx,
         cmd_tx,
         join: Some(join),
+        ended: Arc::default(),
     };
     let start = std::time::Instant::now();
     handle.stop();
