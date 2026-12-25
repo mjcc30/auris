@@ -5,13 +5,24 @@ use std::collections::HashSet;
 
 use auris_core::{FavKind, Favorites};
 use auris_library::Library;
-use axum::response::Response;
 use serde_json::{Value, json};
 
 use super::{
-    reply::{fail, ok},
+    handlers::Call,
+    reply::{Reply, fail, missing, not_saved, ok},
     serialize::Entities,
 };
+
+pub(super) fn answer(call: &Call) -> Option<Reply> {
+    let lib = &call.state.library;
+    Some(match call.method {
+        "star" => star(lib, call.pairs, true),
+        "unstar" => star(lib, call.pairs, false),
+        "getStarred" => starred(lib, "starred"),
+        "getStarred2" => starred(lib, "starred2"),
+        _ => return None,
+    })
+}
 
 /// Value of `starred`. The API wants a date, the favorites store keeps none:
 /// the Unix epoch stands for "starred, date unknown". Clients test the
@@ -69,7 +80,7 @@ fn in_library(lib: &Library, kind: FavKind, id: &str) -> bool {
 /// `star`/`unstar`: sets/removes every `id` (track, otherwise album, otherwise
 /// artist), `albumId` and `artistId` of the request. An unknown id fails the
 /// whole request before anything is written.
-pub(super) fn star(lib: &Library, pairs: &[(String, String)], on: bool) -> Response {
+fn star(lib: &Library, pairs: &[(String, String)], on: bool) -> Reply {
     let favorites = lib.favorites();
     let mut targets = Vec::new();
     for (key, id) in pairs.iter().filter(|(_, id)| !id.is_empty()) {
@@ -85,26 +96,26 @@ pub(super) fn star(lib: &Library, pairs: &[(String, String)], on: bool) -> Respo
             .copied()
             .find(|k| in_library(lib, *k, id) || is_favorite(&favorites, *k, id))
         else {
-            return fail(70, &format!("ressource introuvable: {id}"));
+            return fail(70, &format!("Not found: {id}"));
         };
         targets.push((kind, id));
     }
     if targets.is_empty() {
-        return fail(10, "paramètre id, albumId ou artistId requis");
+        return missing("id, albumId or artistId");
     }
     for (kind, id) in targets {
         // read again each time: a repeated id must not toggle back
         if is_favorite(&lib.favorites(), kind, id) != on
             && let Err(e) = lib.toggle_favorite(kind, id)
         {
-            return fail(0, &format!("favori: {e}"));
+            return not_saved(&e);
         }
     }
     ok(json!({}))
 }
 
 /// `getStarred` (`key` = `starred`) and `getStarred2` (`starred2`): same data.
-pub(super) fn starred(lib: &Library, key: &str) -> Response {
+fn starred(lib: &Library, key: &str) -> Reply {
     let entities = Entities::load(lib);
     let songs: Vec<Value> = lib
         .favorite_tracks()

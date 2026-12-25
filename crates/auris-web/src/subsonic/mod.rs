@@ -3,14 +3,18 @@
 //! Subsonic clients (DSub, Ultrasonic, Symfonium, play:Sub…) connect
 //! to Auris as to a personal server.
 //!
-//! - JSON responses only (`f=json`, default): `{"subsonic-response": {…}}`.
-//!   On application error, HTTP 200 + `status:"failed"` (Subsonic
-//!   convention). `stream` and `getCoverArt` answer in binary.
+//! - Answers in XML (default), `f=json` or `f=jsonp` + `callback`, in the
+//!   OpenSubsonic envelope (#1086). On application error, HTTP 200 +
+//!   `status:"failed"` (Subsonic convention); a missing cover is a 404.
+//!   `stream` and `getCoverArt` answer in binary.
 //! - Authentication (#103): if `system.access_token` is configured (#97),
 //!   each call must present this token as the password: `p=<token>`,
 //!   `p=enc:<hex>`, `t=md5(token + s)` with `s=<salt>`, `access_token`, or an
 //!   `Authorization: Bearer <token>` header (`u` is free).
 //!   Without a configured token, the API stays open like the rest of the server.
+//!   `getOpenSubsonicExtensions` is always public, as OpenSubsonic requires.
+//!   JSONP is refused without a configured token: any web page can load a
+//!   script, so it would read the library.
 //! - Write support: `scrobble` (playback history), `star`/`unstar`
 //!   (track/album/artist favorites, repeated ids), `createPlaylist`,
 //!   `updatePlaylist`, `deletePlaylist` (#840).
@@ -18,12 +22,16 @@
 
 mod albums;
 mod auth;
+mod browse;
 mod handlers;
+mod media;
 mod playlists;
 mod reply;
 mod serialize;
 mod stars;
+mod system;
 mod util;
+mod xml;
 
 use axum::{Router, routing::get};
 

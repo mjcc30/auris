@@ -8,25 +8,34 @@
 use std::collections::{HashMap, HashSet};
 
 use auris_library::Library;
-use axum::response::Response;
 use serde_json::{Value, json};
 
 use super::{
-    reply::{fail, ok},
+    handlers::Call,
+    reply::{Reply, fail, missing, not_saved, ok},
     serialize::{Entities, playlist_json},
     util::{param, param_all},
 };
 
-fn not_found() -> Response {
-    fail(70, "playlist introuvable")
+pub(super) fn answer(call: &Call) -> Option<Reply> {
+    let (lib, params) = (&call.state.library, call.params);
+    Some(match call.method {
+        "getPlaylists" => list(lib),
+        "getPlaylist" => get(lib, params),
+        "createPlaylist" => create(lib, params, call.pairs),
+        "updatePlaylist" => update(lib, params, call.pairs),
+        "deletePlaylist" => delete(lib, params),
+        _ => return None,
+    })
+}
+
+fn not_found() -> Reply {
+    fail(70, "Playlist not found")
 }
 
 /// The content of a smart playlist (#98) comes from its rules.
-fn smart_read_only() -> Response {
-    fail(
-        50,
-        "le contenu d'une playlist intelligente vient de ses règles",
-    )
+fn smart_read_only() -> Reply {
+    fail(50, "The content of a smart playlist comes from its rules")
 }
 
 /// Values of a repeated song parameter; the error names the first unknown id.
@@ -38,12 +47,12 @@ fn known_songs(
     param_all(pairs, key)
         .map(|id| match lib.track(id) {
             Some(_) => Ok(id.to_string()),
-            None => Err(format!("piste introuvable: {id}")),
+            None => Err(format!("Song not found: {id}")),
         })
         .collect()
 }
 
-pub(super) fn list(lib: &Library) -> Response {
+fn list(lib: &Library) -> Reply {
     let playlists: Vec<Value> = lib
         .playlists()
         .iter()
@@ -53,7 +62,7 @@ pub(super) fn list(lib: &Library) -> Response {
     ok(json!({ "playlists": { "playlist": playlists } }))
 }
 
-fn with_entries(lib: &Library, id: &str) -> Response {
+fn with_entries(lib: &Library, id: &str) -> Reply {
     let Some((p, tracks)) = lib.playlist(id) else {
         return not_found();
     };
@@ -63,24 +72,20 @@ fn with_entries(lib: &Library, id: &str) -> Response {
     ok(json!({ "playlist": v }))
 }
 
-pub(super) fn get(lib: &Library, params: &HashMap<String, String>) -> Response {
+fn get(lib: &Library, params: &HashMap<String, String>) -> Reply {
     match param(params, "id") {
         Some(id) => with_entries(lib, id),
-        None => fail(10, "paramètre id requis"),
+        None => missing("id"),
     }
 }
 
 /// `createPlaylist`: a new playlist from `name`, or, with `playlistId`, the
 /// whole content replaced by the `songId` list (and renamed if `name` is set).
-pub(super) fn create(
-    lib: &Library,
-    params: &HashMap<String, String>,
-    pairs: &[(String, String)],
-) -> Response {
+fn create(lib: &Library, params: &HashMap<String, String>, pairs: &[(String, String)]) -> Reply {
     let name = param(params, "name").filter(|n| !n.trim().is_empty());
     let id = param(params, "playlistId");
     if id.is_none() && name.is_none() {
-        return fail(10, "paramètre name ou playlistId requis");
+        return missing("name or playlistId");
     }
     if let Some(id) = id {
         match lib.playlist(id) {
@@ -102,19 +107,15 @@ pub(super) fn create(
     match written {
         Ok(Some(p)) => with_entries(lib, &p.id),
         Ok(None) => not_found(),
-        Err(e) => fail(0, &format!("playlist: {e}")),
+        Err(e) => not_saved(&e),
     }
 }
 
 /// `updatePlaylist`: `name`, repeated `songIdToAdd` (appended) and repeated
 /// `songIndexToRemove`, whose indexes refer to the list before the change.
-pub(super) fn update(
-    lib: &Library,
-    params: &HashMap<String, String>,
-    pairs: &[(String, String)],
-) -> Response {
+fn update(lib: &Library, params: &HashMap<String, String>, pairs: &[(String, String)]) -> Reply {
     let Some(id) = param(params, "playlistId") else {
-        return fail(10, "paramètre playlistId requis");
+        return missing("playlistId");
     };
     let Some((p, tracks)) = lib.playlist(id) else {
         return not_found();
@@ -126,10 +127,10 @@ pub(super) fn update(
     let mut removed = HashSet::new();
     for raw in param_all(pairs, "songIndexToRemove") {
         let Ok(index) = raw.parse::<usize>() else {
-            return fail(0, &format!("songIndexToRemove invalide: {raw}"));
+            return fail(0, &format!("Invalid songIndexToRemove: {raw}"));
         };
         if index >= tracks.len() {
-            return fail(70, &format!("aucune piste à l'index {index}"));
+            return fail(70, &format!("No song at index {index}"));
         }
         removed.insert(index);
     }
@@ -155,17 +156,17 @@ pub(super) fn update(
     match lib.update_playlist(id, param(params, "name"), None, content) {
         Ok(Some(_)) => ok(json!({})),
         Ok(None) => not_found(),
-        Err(e) => fail(0, &format!("playlist: {e}")),
+        Err(e) => not_saved(&e),
     }
 }
 
-pub(super) fn delete(lib: &Library, params: &HashMap<String, String>) -> Response {
+fn delete(lib: &Library, params: &HashMap<String, String>) -> Reply {
     let Some(id) = param(params, "id") else {
-        return fail(10, "paramètre id requis");
+        return missing("id");
     };
     match lib.delete_playlist(id) {
         Ok(true) => ok(json!({})),
         Ok(false) => not_found(),
-        Err(e) => fail(0, &format!("playlist: {e}")),
+        Err(e) => not_saved(&e),
     }
 }
