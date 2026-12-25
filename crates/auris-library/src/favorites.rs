@@ -72,7 +72,7 @@ impl Library {
         self.favorites()
             .albums
             .iter()
-            .filter_map(|id| self.album(id).map(|(a, _)| a))
+            .filter_map(|id| self.album_entry(id))
             .collect()
     }
 
@@ -138,7 +138,7 @@ impl Library {
         self.pins()
             .albums
             .iter()
-            .filter_map(|id| self.album(id).map(|(a, _)| a))
+            .filter_map(|id| self.album_entry(id))
             .collect()
     }
 

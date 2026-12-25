@@ -20,13 +20,17 @@
 //! - Write support: `scrobble` (playback history), `star`/`unstar`
 //!   (track/album/artist favorites, repeated ids), `createPlaylist`,
 //!   `updatePlaylist`, `deletePlaylist` (#840), `savePlayQueue` (the queue of
-//!   the apps, never the one Auris plays), `startScan`.
+//!   the apps, never the one Auris plays), `startScan`, `setRating`,
+//!   `createBookmark`, `deleteBookmark` (#1086).
 //!   Any other method answers `failed` code 0.
 
 mod albums;
 mod auth;
+mod bookmarks;
 mod browse;
 mod handlers;
+mod info;
+mod lyrics;
 mod media;
 mod play_queue;
 mod playlists;

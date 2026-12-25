@@ -14,7 +14,7 @@ use axum::{
 use super::{
     albums,
     auth::credentials_ok,
-    browse, media, play_queue, playlists,
+    bookmarks, browse, info, lyrics, media, play_queue, playlists,
     reply::{Format, Reply, fail},
     stars, system,
     util::urldecode,
@@ -25,7 +25,8 @@ use crate::AppState;
 pub(super) type Extension = (&'static str, &'static [u32]);
 
 /// Extensions of every domain. `formPost` is the form reading of `handle`.
-pub(super) const EXTENSIONS: [&[Extension]; 2] = [&[("formPost", &[1])], media::EXTENSIONS];
+pub(super) const EXTENSIONS: [&[Extension]; 3] =
+    [&[("formPost", &[1])], media::EXTENSIONS, lyrics::EXTENSIONS];
 
 /// One authenticated call, as the domain modules see it.
 pub(super) struct Call<'a> {
@@ -116,11 +117,17 @@ async fn dispatch(call: &Call<'_>) -> Reply {
         .or_else(|| albums::answer(call))
         .or_else(|| playlists::answer(call))
         .or_else(|| stars::answer(call))
-        .or_else(|| play_queue::answer(call));
-    match answer {
-        Some(answer) => answer,
-        None => media::answer(call)
-            .await
-            .unwrap_or_else(|| fail(0, &format!("Unknown method: {}", call.method))),
+        .or_else(|| play_queue::answer(call))
+        .or_else(|| lyrics::answer(call))
+        .or_else(|| bookmarks::answer(call));
+    if let Some(answer) = answer {
+        return answer;
     }
+    // the modules that wait for something
+    if let Some(answer) = info::answer(call).await {
+        return answer;
+    }
+    media::answer(call)
+        .await
+        .unwrap_or_else(|| fail(0, &format!("Unknown method: {}", call.method)))
 }

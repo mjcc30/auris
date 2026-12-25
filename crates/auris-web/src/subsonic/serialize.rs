@@ -14,7 +14,7 @@ use auris_library::Library;
 use super::{stars::Stars, util::suffix};
 
 /// ISO 8601 date of a Unix timestamp, as the API wants them.
-fn iso_date(timestamp: i64) -> String {
+pub(super) fn iso_date(timestamp: i64) -> String {
     chrono::DateTime::from_timestamp(timestamp, 0)
         .unwrap_or_default()
         .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)

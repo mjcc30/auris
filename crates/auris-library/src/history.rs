@@ -1,6 +1,8 @@
 //! Listening log: playback history and skips, both capped.
 
-use auris_core::{HistoryEntry, MutexExt, Result, SkipEntry, Track};
+use std::collections::{HashMap, HashSet};
+
+use auris_core::{HistoryEntry, MutexExt, Result, SkipEntry, Track, fold};
 
 use crate::{Library, TREE_HISTORY, TREE_SKIPS, dec, enc, se};
 
@@ -34,28 +36,35 @@ impl Library {
     pub fn record_plays(&self, plays: &[(&str, Option<i64>)]) -> Result<()> {
         let _writing = self.history_writing.lock_or_recover();
         let mut h = self.history_entries();
-        let mut new = false;
+        let before = h.len();
+        // sorted once at the end: a request can bring thousands of plays
+        let mut latest = h.last().map(|e| (e.track_id.clone(), e.played_at));
+        let mut seen: HashSet<(String, i64)> = h
+            .iter()
+            .map(|e| (e.track_id.clone(), e.played_at))
+            .collect();
         for (track_id, at) in plays {
-            let known = match at {
-                // same track chained (clock tick): don't duplicate
-                None => h.last().is_some_and(|e| e.track_id == *track_id),
-                Some(at) => h
-                    .iter()
-                    .any(|e| e.track_id == *track_id && e.played_at == *at),
-            };
-            if known {
+            // same track chained (clock tick): don't duplicate
+            if at.is_none() && latest.as_ref().is_some_and(|(id, _)| id == track_id) {
                 continue;
             }
+            let track_id = track_id.to_string();
+            let played_at = at.unwrap_or_else(|| chrono::Utc::now().timestamp());
+            if !seen.insert((track_id.clone(), played_at)) && at.is_some() {
+                continue;
+            }
+            if latest.as_ref().is_none_or(|(_, last)| *last <= played_at) {
+                latest = Some((track_id.clone(), played_at));
+            }
             h.push(HistoryEntry {
-                track_id: track_id.to_string(),
-                played_at: at.unwrap_or_else(|| chrono::Utc::now().timestamp()),
+                track_id,
+                played_at,
             });
-            h.sort_by_key(|e| e.played_at);
-            new = true;
         }
-        if !new {
+        if h.len() == before {
             return Ok(());
         }
+        h.sort_by_key(|e| e.played_at);
         if h.len() > HISTORY_CAP {
             h.drain(..h.len() - HISTORY_CAP);
         }
@@ -78,6 +87,33 @@ impl Library {
         self.history(limit)
             .into_iter()
             .filter_map(|e| self.track(&e.track_id).map(|t| (t, e.played_at)))
+            .collect()
+    }
+
+    /// Songs of an artist that were played or rated: the most played first, as
+    /// counted in the history, then the best rated (#1086).
+    pub fn top_tracks(&self, artist: &str, count: usize) -> Vec<Track> {
+        let artist = fold(artist);
+        let mut plays: HashMap<String, usize> = HashMap::new();
+        for e in self.history_entries() {
+            *plays.entry(e.track_id).or_default() += 1;
+        }
+        let ratings = self.ratings();
+        let tracks = self.shared_tracks();
+        let mut top: Vec<(usize, u8, &Track)> = tracks
+            .iter()
+            .filter_map(|t| {
+                let plays = plays.get(&t.id).copied().unwrap_or(0);
+                let rating = ratings.get(&t.id).copied().unwrap_or(0);
+                let known = plays > 0 || rating > 0;
+                (known && (fold(&t.artist) == artist || fold(&t.album_artist) == artist))
+                    .then_some((plays, rating, t))
+            })
+            .collect();
+        top.sort_by(|a, b| (b.0, b.1, &a.2.title).cmp(&(a.0, a.1, &b.2.title)));
+        top.into_iter()
+            .take(count)
+            .map(|(.., t)| t.clone())
             .collect()
     }
 

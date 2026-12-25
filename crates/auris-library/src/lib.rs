@@ -11,6 +11,7 @@ use auris_core::{
 use auris_sources::SourcesManager;
 
 mod app_queue;
+mod bookmarks;
 mod browse;
 mod caches;
 mod covers;
@@ -22,6 +23,7 @@ mod index;
 mod match_overrides;
 mod migrate;
 mod playlists;
+mod ratings;
 mod scan;
 mod search;
 mod shares;
@@ -58,6 +60,9 @@ const TREE_PINS: &str = "pins";
 const TREE_LUFS: &str = "lufs";
 /// Play queue saved by the Subsonic apps (#1086).
 const TREE_APP_QUEUE: &str = "app_queue";
+/// Ratings and bookmarks of the Subsonic apps (#1086).
+const TREE_RATINGS: &str = "ratings";
+const TREE_BOOKMARKS: &str = "bookmarks";
 
 /// Memoization of aggregated lists: avoids re-reading/sorting/decoding the whole index
 /// sled on every UI request (16k tracks = several tens of ms, felt as
@@ -133,6 +138,8 @@ impl Library {
             TREE_PINS,
             TREE_LUFS,
             TREE_APP_QUEUE,
+            TREE_RATINGS,
+            TREE_BOOKMARKS,
         ] {
             db.open_tree(t).map_err(se)?;
         }
