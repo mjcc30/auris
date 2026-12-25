@@ -1,0 +1,238 @@
+//! Gapless change of track (#1074): the next track waits in the mixer until the
+//! current one is over, and becomes the current one when the listener reaches
+//! it. Jumps live here too: they must come back from a next track already sent.
+
+use super::*;
+use crate::mixer::Handover;
+
+/// What the state will show once the next track is heard.
+pub(in crate::engine) struct Queued {
+    handover: Arc<Handover>,
+    spec: OutputSpec,
+    meta: Box<TrackMeta>,
+    duration: Option<f64>,
+}
+
+/// Longest wait of the engine loop between two polls.
+const TICK: Duration = Duration::from_millis(200);
+
+impl Engine {
+    /// Crossfade asked for, in ms (0 = none).
+    pub(super) fn fade_ms(&self) -> u64 {
+        if self.automix_on.load(Ordering::SeqCst) {
+            self.automix_max_ms.load(Ordering::SeqCst)
+        } else {
+            self.crossfade_ms.load(Ordering::SeqCst)
+        }
+    }
+
+    /// Track that follows by itself, without moving the shuffle cycle. Gapless
+    /// repeats a track alone; a crossfade goes to the next one, as before.
+    pub(super) fn peek_following(&mut self) -> Option<(usize, String)> {
+        let repeated = {
+            let st = lock::read(&self.state);
+            (st.repeat == RepeatMode::One && self.fade_ms() == 0).then_some(st.queue_index)
+        };
+        let index = match repeated {
+            Some(index) => index,
+            None => self.peek_next_index(),
+        }?;
+        let st = lock::read(&self.state);
+        st.queue.get(index).map(|t| (index, t.uri.clone()))
+    }
+
+    /// The next track is opened: the mixer starts it after the last frame of the
+    /// current one. Nothing changes for the listener yet.
+    pub(super) fn queue_next(
+        &mut self,
+        mut p: PendingNext,
+        spec: OutputSpec,
+        meta: Box<TrackMeta>,
+        duration: Option<f64>,
+        cons: Cons,
+    ) {
+        let (Some(mixer), Some(worker)) = (&self.mixer, &self.worker) else {
+            p.worker.stop();
+            return;
+        };
+        tracing::debug!("engine: #{} follows without a gap", p.index);
+        let handover = Handover::new(worker.ended.clone());
+        mixer.send(MixerCmd::PlayNext {
+            cons,
+            channels: spec.channels as usize,
+            handover: handover.clone(),
+        });
+        p.queued = Some(Queued {
+            handover,
+            spec,
+            meta,
+            duration,
+        });
+        self.pending_next = Some(p);
+        // the current track failed near its end: this one follows it
+        self.pending_skip = None;
+    }
+
+    pub(super) fn next_is_queued(&self) -> bool {
+        self.queued().is_some()
+    }
+
+    /// The current track is over: true when the next one must be started from
+    /// here. One still opening follows by itself: giving it up only to open it
+    /// again made the silence longer.
+    pub(super) fn must_advance(&mut self) -> bool {
+        if !self.pending_eot
+            || self.next_is_queued()
+            || lock::read(&self.state).status == PlayStatus::Paused
+        {
+            return false;
+        }
+        let following = self.peek_following();
+        let opening = self.fade_ms() == 0
+            && self
+                .pending_next
+                .as_ref()
+                .is_some_and(|p| following.is_some_and(|(_, uri)| uri == p.uri));
+        !opening
+            && self
+                .mixer
+                .as_ref()
+                .is_none_or(|m| m.drained.load(Ordering::SeqCst))
+    }
+
+    fn queued(&self) -> Option<&Queued> {
+        self.pending_next.as_ref().and_then(|p| p.queued.as_ref())
+    }
+
+    /// Follows the track that waits: drops it if the list changed, shows it once
+    /// it is heard.
+    pub(super) fn follow_queued(&mut self) {
+        if !self.next_is_queued() {
+            return;
+        }
+        let following = self.peek_following();
+        let heard = self.frames_out.load(Ordering::SeqCst);
+        let Some(p) = &mut self.pending_next else {
+            return;
+        };
+        let taken = p.queued.as_ref().and_then(|q| q.handover.taken_at());
+        match following {
+            Some((index, uri)) if uri == p.uri => p.index = index,
+            _ => {
+                let past_the_end = taken.is_some_and(|at| heard >= at);
+                if past_the_end {
+                    self.advance_after_eot();
+                } else if self.drop_next() {
+                    // The start of the other track is already on its way to the
+                    // output: the end of this one is sent again without it.
+                    let rate = self.cur_rate.load(Ordering::SeqCst).max(1);
+                    self.jump(heard as f64 / rate as f64, false);
+                }
+                return;
+            }
+        }
+        let Some(at) = taken else { return };
+        // one that gives no sound at all must not wait to be heard
+        let silent = p.worker.ended.load(Ordering::SeqCst);
+        if heard > at || (heard == at && silent) {
+            self.show_queued(at);
+        }
+    }
+
+    /// The listener is `at` frames after the start of the track that ends: the
+    /// next one becomes the current track.
+    fn show_queued(&mut self, at: u64) {
+        let Some(mut p) = self.pending_next.take() else {
+            return;
+        };
+        let Some(q) = p.queued.take() else { return };
+        self.become_current(p, q.spec, q.meta, q.duration, Some(at));
+    }
+
+    /// Gives up the next track, whether it is still opening, waiting or already
+    /// sent. True = already sent: the caller must jump, to remove its sound.
+    pub(super) fn drop_next(&mut self) -> bool {
+        let Some(p) = self.pending_next.take() else {
+            return false;
+        };
+        let sent = p.queued.as_ref().is_some_and(|q| !q.handover.cancel());
+        if sent && let Some(m) = &self.mixer {
+            m.send(MixerCmd::BackToCurrent);
+        }
+        p.worker.stop();
+        sent
+    }
+
+    /// Jump asked by the listener.
+    pub(super) fn seek(&mut self, secs: f64) {
+        // a live stream has no fixed position: seek ignored
+        let (live, dur) = {
+            let st = lock::read(&self.state);
+            (st.is_live, st.duration_secs)
+        };
+        if live {
+            return;
+        }
+        let secs = secs.max(0.0).min(if dur > 0.0 { dur } else { f64::MAX });
+        // the jump breaks the change of track being prepared
+        self.drop_next();
+        self.jump(secs, true);
+        self.publish();
+    }
+
+    /// Moves the current track to `secs`. `flush` = silence what the page of
+    /// "Play here" still holds: not when the sound goes on from where it is.
+    pub(super) fn jump(&mut self, secs: f64, flush: bool) {
+        self.pending_eot = false;
+        let rate = self.cur_rate.load(Ordering::SeqCst).max(1);
+        let frames = (secs * rate as f64) as u64;
+        if let Some(m) = &self.mixer {
+            m.send(MixerCmd::CancelCrossfade);
+            // the chunks still buffered (old generation) are purged by the mixer
+            // and the callback
+            self.generation.fetch_add(1, Ordering::SeqCst);
+        } else {
+            // not opened yet: the track will start from there
+            self.seek_after_ready = Some(secs);
+        }
+        if flush {
+            self.flush_browser();
+        }
+        {
+            let mut st = lock::write(&self.state);
+            self.frames_out.store(frames, Ordering::SeqCst);
+            st.position_secs = secs;
+        }
+        if let Some(m) = &self.mixer {
+            m.send(MixerCmd::SetCount(frames));
+            // last: every counter is right before the first new frame
+            self.seek_worker(secs);
+        }
+    }
+
+    /// Sends the decoder to `secs`; its `Seeked` ends the wait.
+    pub(super) fn seek_worker(&mut self, secs: f64) {
+        if let Some(w) = &self.worker {
+            let generation = self.generation.load(Ordering::SeqCst);
+            let _ = w.cmd_tx.send(WorkerCmd::Seek(secs, generation));
+            self.seeks_pending += 1;
+        }
+    }
+
+    /// Wait before the next poll: until the queued track is heard, if it is near.
+    pub(super) fn tick(&self) -> Duration {
+        let Some(at) = self.queued().and_then(|q| q.handover.taken_at()) else {
+            return TICK;
+        };
+        if lock::read(&self.state).status != PlayStatus::Playing {
+            return TICK;
+        }
+        let rate = self.cur_rate.load(Ordering::SeqCst).max(1);
+        let left = at.saturating_sub(self.frames_out.load(Ordering::SeqCst));
+        Duration::from_millis(left * 1000 / rate).clamp(Duration::from_millis(10), TICK)
+    }
+}
+
+#[cfg(test)]
+#[path = "gapless_tests.rs"]
+mod tests;

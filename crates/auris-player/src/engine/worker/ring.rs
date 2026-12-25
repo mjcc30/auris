@@ -1,13 +1,12 @@
 //! Ring-side helpers of the decode worker: blocking push, commands carried
 //! across a full ring, automix hold, and the pre-roll `Ready` gate.
 
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, mpsc};
+use std::sync::mpsc;
 use std::time::Duration;
 
 use ringbuf::traits::{Observer, Producer};
 
-use super::{WorkerCmd, WorkerMsg};
+use super::{UntilEnd, WorkerCmd, WorkerMsg};
 use crate::decoder::{Chunk, Decoder, OutputSpec, TrackMeta};
 use crate::output::{Cons, Prod};
 
@@ -28,6 +27,8 @@ pub(in crate::engine) fn push_blocking(
                 chunk = c;
                 match cmd_rx.try_recv() {
                     Ok(WorkerCmd::Stop) | Err(mpsc::TryRecvError::Disconnected) => return false,
+                    // too late to stretch, and no jump: the chunk stays
+                    Ok(WorkerCmd::SetTempoRatio(_)) => {}
                     Ok(other) => {
                         *carried = Some(other);
                         return true;
@@ -40,18 +41,21 @@ pub(in crate::engine) fn push_blocking(
     }
 }
 
-/// Applies a command that arrived while the ring was full (#561) — a seek
-/// right after play must reach the decoder, not be dropped. Returns false on Stop.
-pub(in crate::engine) fn apply_carried_cmd(
+/// Applies a command, also one that arrived while the ring was full (#561) — a
+/// seek right after play must reach the decoder, not be dropped. Returns false
+/// on Stop.
+pub(in crate::engine) fn apply_cmd(
     cmd: WorkerCmd,
-    decoder: &mut dyn Decoder,
+    decoder: &mut UntilEnd<impl Fn() -> auris_core::Result<Box<dyn Decoder>>>,
     msg_tx: &mpsc::Sender<WorkerMsg>,
     gain: &mut f32,
     automix: &mut bool,
+    generation: &mut u64,
 ) -> bool {
     match cmd {
         WorkerCmd::Stop => false,
-        WorkerCmd::Seek(s) => {
+        WorkerCmd::Seek(s, g) => {
+            *generation = g;
             if let Err(e) = decoder.seek(s) {
                 let _ = msg_tx.send(WorkerMsg::Error(format!("seek: {e}")));
             }
@@ -71,38 +75,40 @@ pub(in crate::engine) fn apply_carried_cmd(
 }
 
 /// Waits for the engine's tempo_ratio after sending the BPM (automix, #121).
-/// Ok(Some(r)) = ratio received, Ok(None) = timeout, Err = Stop/disconnect.
+/// Ok(Some(r)) = ratio received, Ok(None) = no ratio, Err = Stop/disconnect.
+/// Another command ends the wait: it is handed back via `carried` (a jump lost
+/// here left the engine waiting for it, silent for good, #1074).
 pub(in crate::engine) fn wait_tempo_ratio(
     cmd_rx: &mpsc::Receiver<WorkerCmd>,
     wait: Duration,
+    carried: &mut Option<WorkerCmd>,
 ) -> Result<Option<f64>, ()> {
-    let deadline = std::time::Instant::now() + wait;
-    loop {
-        let now = std::time::Instant::now();
-        if now >= deadline {
-            return Ok(None);
+    match cmd_rx.recv_timeout(wait) {
+        Ok(WorkerCmd::SetTempoRatio(r)) => Ok(Some(r)),
+        Ok(WorkerCmd::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => Err(()),
+        Ok(other) => {
+            *carried = Some(other);
+            Ok(None)
         }
-        match cmd_rx.recv_timeout(deadline - now) {
-            Ok(WorkerCmd::SetTempoRatio(r)) => return Ok(Some(r)),
-            Ok(WorkerCmd::Stop) => return Err(()),
-            Ok(_) => {}
-            Err(mpsc::RecvTimeoutError::Timeout) => return Ok(None),
-            Err(mpsc::RecvTimeoutError::Disconnected) => return Err(()),
-        }
+        Err(mpsc::RecvTimeoutError::Timeout) => Ok(None),
     }
 }
 
 /// Flushes the held chunks into the ring, through the stretcher if active.
+/// Stops at a command to apply: what is left comes before the jump.
 pub(in crate::engine) fn flush_hold(
     hold: &mut Vec<Chunk>,
     stretch: &mut Option<crate::automix::WsolaStream>,
     prod: &mut Prod,
     cmd_rx: &mpsc::Receiver<WorkerCmd>,
-    generation: &Arc<AtomicU64>,
+    generation: u64,
     carried: &mut Option<WorkerCmd>,
     ready: &mut ReadyGate,
 ) -> bool {
     for chunk in hold.drain(..) {
+        if carried.is_some() {
+            break;
+        }
         let chunk = match (stretch.as_mut(), chunk.data) {
             (Some(st), crate::decoder::ChunkData::F32(v)) => {
                 st.push(&v);
@@ -111,14 +117,11 @@ pub(in crate::engine) fn flush_hold(
                     continue;
                 }
                 Chunk {
-                    generation: generation.load(Ordering::SeqCst),
+                    generation,
                     data: crate::decoder::ChunkData::F32(out),
                 }
             }
-            (_, data) => Chunk {
-                generation: generation.load(Ordering::SeqCst),
-                data,
-            },
+            (_, data) => Chunk { generation, data },
         };
         if !ready.before_push(prod) || !push_blocking(prod, chunk, cmd_rx, carried) {
             return false;
