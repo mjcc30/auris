@@ -178,6 +178,7 @@ fn a_full_disk_refuses_every_change_and_still_reads_956() {
             ),
             ("unshare", lib.delete_share(&link.token).map(drop)),
             ("history", lib.record_play("t1")),
+            ("app queue", lib.set_app_queue(None)),
             ("skip", lib.record_skip("t1")),
             ("bio", lib.bio_set("alpha", "A band.")),
             ("loudness", lib.loudness_set("t1", -14.0)),

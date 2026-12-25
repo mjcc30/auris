@@ -1,5 +1,6 @@
 //! Types shared between all Auris components.
 
+mod app_queue;
 mod browse;
 mod control;
 pub mod error;
@@ -21,6 +22,7 @@ mod sync;
 mod track;
 pub mod zip;
 
+pub use app_queue::AppQueue;
 pub use browse::{BrowseEntry, EntryMeta};
 pub use control::{ReloadReport, StopReply};
 pub use error::{AurisError, Result};

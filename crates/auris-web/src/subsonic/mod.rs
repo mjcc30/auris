@@ -15,9 +15,12 @@
 //!   `getOpenSubsonicExtensions` is always public, as OpenSubsonic requires.
 //!   JSONP is refused without a configured token: any web page can load a
 //!   script, so it would read the library.
+//! - `stream` sends the file, or converts it with ffmpeg when `format`,
+//!   `maxBitRate` or `timeOffset` ask for it (#1086); `download` never does.
 //! - Write support: `scrobble` (playback history), `star`/`unstar`
 //!   (track/album/artist favorites, repeated ids), `createPlaylist`,
-//!   `updatePlaylist`, `deletePlaylist` (#840).
+//!   `updatePlaylist`, `deletePlaylist` (#840), `savePlayQueue` (the queue of
+//!   the apps, never the one Auris plays), `startScan`.
 //!   Any other method answers `failed` code 0.
 
 mod albums;
@@ -25,11 +28,13 @@ mod auth;
 mod browse;
 mod handlers;
 mod media;
+mod play_queue;
 mod playlists;
 mod reply;
 mod serialize;
 mod stars;
 mod system;
+mod transcode;
 mod util;
 mod xml;
 

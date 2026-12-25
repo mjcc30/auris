@@ -1,6 +1,6 @@
 //! Listening log: playback history and skips, both capped.
 
-use auris_core::{HistoryEntry, Result, SkipEntry, Track};
+use auris_core::{HistoryEntry, MutexExt, Result, SkipEntry, Track};
 
 use crate::{Library, TREE_HISTORY, TREE_SKIPS, dec, enc, se};
 
@@ -25,14 +25,37 @@ impl Library {
 
     /// Records the start of a play (consecutive dedup, capped at HISTORY_CAP).
     pub fn record_play(&self, track_id: &str) -> Result<()> {
+        self.record_plays(&[(track_id, None)])
+    }
+
+    /// `record_play` for several tracks, each with the Unix timestamp of its
+    /// play, or `None` for now. A play sent late (an app that was offline,
+    /// #1086) takes its place in the history; the same one twice counts once.
+    pub fn record_plays(&self, plays: &[(&str, Option<i64>)]) -> Result<()> {
+        let _writing = self.history_writing.lock_or_recover();
         let mut h = self.history_entries();
-        if h.last().map(|e| e.track_id.as_str()) == Some(track_id) {
-            return Ok(()); // same track chained (clock tick): don't duplicate
+        let mut new = false;
+        for (track_id, at) in plays {
+            let known = match at {
+                // same track chained (clock tick): don't duplicate
+                None => h.last().is_some_and(|e| e.track_id == *track_id),
+                Some(at) => h
+                    .iter()
+                    .any(|e| e.track_id == *track_id && e.played_at == *at),
+            };
+            if known {
+                continue;
+            }
+            h.push(HistoryEntry {
+                track_id: track_id.to_string(),
+                played_at: at.unwrap_or_else(|| chrono::Utc::now().timestamp()),
+            });
+            h.sort_by_key(|e| e.played_at);
+            new = true;
         }
-        h.push(HistoryEntry {
-            track_id: track_id.to_string(),
-            played_at: chrono::Utc::now().timestamp(),
-        });
+        if !new {
+            return Ok(());
+        }
         if h.len() > HISTORY_CAP {
             h.drain(..h.len() - HISTORY_CAP);
         }
@@ -58,10 +81,15 @@ impl Library {
             .collect()
     }
 
-    /// Replaces the playback history (backup restore).
+    /// Replaces the playback history (backup restore) by one in the order of
+    /// `history`: most recent first.
     pub fn restore_history(&self, h: &[HistoryEntry]) -> Result<()> {
+        let _writing = self.history_writing.lock_or_recover();
+        let mut h = h.to_vec();
+        h.reverse();
+        h.sort_by_key(|e| e.played_at);
         self.tree(TREE_HISTORY)
-            .insert(HISTORY_KEY, enc(&h.to_vec())?)
+            .insert(HISTORY_KEY, enc(&h)?)
             .map_err(se)?;
         Ok(())
     }

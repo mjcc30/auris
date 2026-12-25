@@ -4,7 +4,8 @@ use axum::{Json, body::Bytes, extract::State, response::Response};
 use serde::Deserialize;
 
 use auris_core::{
-    AurisError, Favorites, HistoryEntry, Pins, Playlist, Settings, ShareLink, ZipWriter, read_zip,
+    AppQueue, AurisError, Favorites, HistoryEntry, Pins, Playlist, Settings, ShareLink, ZipWriter,
+    read_zip,
 };
 
 use crate::{ApiResult, AppState, zip_response};
@@ -23,7 +24,7 @@ pub(super) struct WebdavBody {
 }
 
 /// Builds the backup ZIP: manifest + config.toml + user data
-/// (favorites, pins, playlists, history, shares, settings).
+/// (favorites, pins, playlists, history, shares, queue of the apps, settings).
 /// The library index (sled `tracks`/`albums`...) is NOT included:
 /// it is rebuilt by a scan.
 fn build_backup_zip(s: &AppState) -> ApiResult<Vec<u8>> {
@@ -33,7 +34,7 @@ fn build_backup_zip(s: &AppState) -> ApiResult<Vec<u8>> {
         "app": "auris",
         "version": env!("CARGO_PKG_VERSION"),
         "created_at": chrono::Utc::now().timestamp(),
-        "includes": ["config.toml", "favorites", "pins", "playlists", "history", "shares", "settings"],
+        "includes": ["config.toml", "favorites", "pins", "playlists", "history", "shares", "app_queue", "settings"],
     });
     z.add_file("manifest.json", manifest.to_string().as_bytes());
     if let Ok(cfg) = std::fs::read(s.data_dir.join("config.toml")) {
@@ -59,6 +60,10 @@ fn build_backup_zip(s: &AppState) -> ApiResult<Vec<u8>> {
     z.add_file(
         "data/shares.json",
         &serde_json::to_vec(&lib.shares()).map_err(jerr)?,
+    );
+    z.add_file(
+        "data/app_queue.json",
+        &serde_json::to_vec(&lib.app_queue()).map_err(jerr)?,
     );
     let settings = s.settings.read().unwrap_or_else(|e| e.into_inner()).clone();
     z.add_file(
@@ -128,6 +133,11 @@ fn restore_from_zip(s: &AppState, bytes: &[u8]) -> ApiResult<Json<serde_json::Va
                 let ss: Vec<ShareLink> = serde_json::from_slice(data).map_err(jerr)?;
                 s.library.restore_shares(&ss)?;
                 restored.insert("shares".into(), ss.len().into());
+            }
+            "data/app_queue.json" => {
+                let queue: Option<AppQueue> = serde_json::from_slice(data).map_err(jerr)?;
+                s.library.set_app_queue(queue.as_ref())?;
+                restored.insert("app_queue".into(), true.into());
             }
             "data/settings.json" => {
                 // settings are applied in memory; config.toml persistence

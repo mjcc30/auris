@@ -14,7 +14,7 @@ use axum::{
 use super::{
     albums,
     auth::credentials_ok,
-    browse, media, playlists,
+    browse, media, play_queue, playlists,
     reply::{Format, Reply, fail},
     stars, system,
     util::urldecode,
@@ -115,7 +115,8 @@ async fn dispatch(call: &Call<'_>) -> Reply {
         .or_else(|| browse::answer(call))
         .or_else(|| albums::answer(call))
         .or_else(|| playlists::answer(call))
-        .or_else(|| stars::answer(call));
+        .or_else(|| stars::answer(call))
+        .or_else(|| play_queue::answer(call));
     match answer {
         Some(answer) => answer,
         None => media::answer(call)

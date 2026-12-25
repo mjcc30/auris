@@ -140,6 +140,7 @@ async fn backup_restore_roundtrip_zip_local() {
         "data/playlists.json",
         "data/history.json",
         "data/shares.json",
+        "data/app_queue.json",
         "data/settings.json",
     ] {
         assert!(
@@ -168,7 +169,7 @@ async fn backup_restore_roundtrip_zip_local() {
         .json()
         .await
         .unwrap();
-    assert_eq!(r["files"].as_u64().unwrap(), 8);
+    assert_eq!(r["files"].as_u64().unwrap(), 9);
     assert_eq!(r["restored"]["favorites"], true);
     assert_eq!(r["restored"]["playlists"], 1);
     assert_eq!(r["restored"]["history"], 1);

@@ -10,6 +10,7 @@ use auris_core::{
 };
 use auris_sources::SourcesManager;
 
+mod app_queue;
 mod browse;
 mod caches;
 mod covers;
@@ -55,6 +56,8 @@ const TREE_SKIPS: &str = "skips";
 const TREE_PINS: &str = "pins";
 /// Integrated loudness (LUFS) measured per track, cached (#37).
 const TREE_LUFS: &str = "lufs";
+/// Play queue saved by the Subsonic apps (#1086).
+const TREE_APP_QUEUE: &str = "app_queue";
 
 /// Memoization of aggregated lists: avoids re-reading/sorting/decoding the whole index
 /// sled on every UI request (16k tracks = several tens of ms, felt as
@@ -74,6 +77,9 @@ pub struct Library {
     sources: Arc<SourcesManager>,
     scan_status: Arc<Mutex<ScanStatus>>,
     memo: Arc<Mutex<Memos>>,
+    /// Held from the reading of the history to its writing: an app back online
+    /// sends its plays all at once.
+    history_writing: Mutex<()>,
     /// Owns the `match_overrides` store handed (weakly) to the sources (#832):
     /// dropping the library releases the sled lock on the data dir.
     _match_overrides: Arc<dyn MatchOverrides>,
@@ -126,6 +132,7 @@ impl Library {
             TREE_SKIPS,
             TREE_PINS,
             TREE_LUFS,
+            TREE_APP_QUEUE,
         ] {
             db.open_tree(t).map_err(se)?;
         }
@@ -142,6 +149,7 @@ impl Library {
             sources,
             scan_status: Arc::new(Mutex::new(ScanStatus::default())),
             memo,
+            history_writing: Mutex::new(()),
             _match_overrides: store,
         })
     }
@@ -160,6 +168,16 @@ impl Library {
             // both, even if the first is refused
             migrate::stop_counting(&covers).and(covers.flush(limit))
         })
+    }
+
+    /// Track whose picture stands for an album or an artist. Only reads their
+    /// entry: a sync asks for hundreds of them.
+    pub fn cover_track_id(&self, album_or_artist_id: &str) -> Option<String> {
+        let entry = |tree| self.tree(tree).get(album_or_artist_id).ok().flatten();
+        if let Some(album) = entry(TREE_ALBUMS) {
+            return dec::<Album>(&album).ok()?.cover_track_id;
+        }
+        dec::<Artist>(&entry(TREE_ARTISTS)?).ok()?.cover_track_id
     }
 
     pub fn sources(&self) -> Arc<SourcesManager> {
