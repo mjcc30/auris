@@ -35,8 +35,13 @@ impl Engine {
         let xf_frames = (xf_ms as f64 / 1000.0) * rate as f64;
         // open/decode margin for the next track
         let threshold = total - xf_frames - rate as f64;
-        // the track can end before the length it announced (#1074)
-        let over = self.pending_eot && xf_ms == 0;
+        // the track can end before the length it announced: what is already sent
+        // covers the opening of the next one (#1074)
+        let ended = self
+            .worker
+            .as_ref()
+            .is_some_and(|w| w.ended.load(Ordering::SeqCst));
+        let over = ended && self.pending_skip.is_none() && xf_ms == 0;
         if (position as f64) < threshold && !over {
             return;
         }

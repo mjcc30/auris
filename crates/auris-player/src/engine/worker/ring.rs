@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use ringbuf::traits::{Observer, Producer};
 
-use super::{WorkerCmd, WorkerMsg};
+use super::{UntilEnd, WorkerCmd, WorkerMsg};
 use crate::decoder::{Chunk, Decoder, OutputSpec, TrackMeta};
 use crate::output::{Cons, Prod};
 
@@ -44,7 +44,7 @@ pub(in crate::engine) fn push_blocking(
 /// on Stop.
 pub(in crate::engine) fn apply_cmd(
     cmd: WorkerCmd,
-    decoder: &mut dyn Decoder,
+    decoder: &mut UntilEnd<impl Fn() -> auris_core::Result<Box<dyn Decoder>>>,
     msg_tx: &mpsc::Sender<WorkerMsg>,
     gain: &mut f32,
     automix: &mut bool,

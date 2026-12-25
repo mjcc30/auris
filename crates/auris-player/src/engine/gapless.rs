@@ -77,6 +77,29 @@ impl Engine {
         self.queued().is_some()
     }
 
+    /// The current track is over: true when the next one must be started from
+    /// here. One still opening follows by itself: giving it up only to open it
+    /// again made the silence longer.
+    pub(super) fn must_advance(&mut self) -> bool {
+        if !self.pending_eot
+            || self.next_is_queued()
+            || lock::read(&self.state).status == PlayStatus::Paused
+        {
+            return false;
+        }
+        let following = self.peek_following();
+        let opening = self.fade_ms() == 0
+            && self
+                .pending_next
+                .as_ref()
+                .is_some_and(|p| following.is_some_and(|(_, uri)| uri == p.uri));
+        !opening
+            && self
+                .mixer
+                .as_ref()
+                .is_none_or(|m| m.drained.load(Ordering::SeqCst))
+    }
+
     fn queued(&self) -> Option<&Queued> {
         self.pending_next.as_ref().and_then(|p| p.queued.as_ref())
     }

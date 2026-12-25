@@ -1090,16 +1090,9 @@ impl Engine {
             self.follow_queued();
             // EndOfTrack pending: we transition only when the
             // output ring is actually drained (track played to the very end).
-            if self.pending_eot && !self.next_is_queued() {
-                let drained = self
-                    .mixer
-                    .as_ref()
-                    .map(|m| m.drained.load(Ordering::SeqCst))
-                    .unwrap_or(true);
-                if drained {
-                    self.pending_eot = false;
-                    self.advance_after_eot();
-                }
+            if self.must_advance() {
+                self.pending_eot = false;
+                self.advance_after_eot();
             }
             self.maybe_recover_exclusive();
             self.watch_home_device();

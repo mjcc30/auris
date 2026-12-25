@@ -2,12 +2,14 @@
 //! reports to the engine (`WorkerMsg`).
 
 mod ring;
+mod until_end;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+use auris_core::AurisError;
 use auris_sources::SourcesManager;
 use ringbuf::traits::Observer;
 
@@ -17,6 +19,7 @@ use crate::output::{Cons, Prod, make_ring};
 use super::{CHUNK_FRAMES, RING_CHUNKS};
 
 pub(in crate::engine) use ring::*;
+use until_end::UntilEnd;
 
 pub(in crate::engine) enum WorkerCmd {
     /// Position in seconds, and generation of the chunks decoded from there.
@@ -138,47 +141,41 @@ pub(in crate::engine) fn spawn_worker(
                 return;
             }
         };
-        let reader = match rt.block_on(async {
-            if prefetch {
-                sources.open_uri_prefetch(&uri).await
-            } else {
-                sources.open_uri(&uri).await
+        let open = |prefetch: bool| -> Result<Box<dyn Decoder>, String> {
+            let link = auris_core::public_link(&uri);
+            let reader = rt
+                .block_on(async {
+                    if prefetch {
+                        sources.open_uri_prefetch(&uri).await
+                    } else {
+                        sources.open_uri(&uri).await
+                    }
+                })
+                .map_err(|e| format!("ouverture {link}: {e}"))?;
+            let ext = uri
+                .rsplit('.')
+                .next()
+                .unwrap_or("")
+                .split(['?', '#'])
+                .next()
+                .unwrap_or("");
+            // Local path if the source is a local/USB mount: the ffmpeg fallback
+            // then seeks natively in the container instead of re-decoding (#54).
+            let local_path = sources.local_path_for_uri(&uri);
+            let decoder = open_decoder_with_path(reader, ext, TrackMeta::default(), local_path)
+                .map_err(|e| format!("decode {link}: {e}"))?;
+            if dsd_pcm && decoder.spec().is_dsd_dop {
+                return Ok(Box::new(crate::dsd_pcm::DsdPcmDecoder::new(decoder)));
             }
-        }) {
-            Ok(r) => r,
+            Ok(decoder)
+        };
+        let decoder = match open(prefetch) {
+            Ok(d) => d,
             Err(e) => {
-                let _ = msg_tx.send(WorkerMsg::Error(format!(
-                    "ouverture {}: {e}",
-                    auris_core::public_link(&uri)
-                )));
+                let _ = msg_tx.send(WorkerMsg::Error(e));
                 return;
             }
         };
-        let ext = uri
-            .rsplit('.')
-            .next()
-            .unwrap_or("")
-            .split(['?', '#'])
-            .next()
-            .unwrap_or("")
-            .to_string();
-        // Local path if the source is a local/USB mount: the ffmpeg fallback
-        // then seeks natively in the container instead of re-decoding (#54).
-        let local_path = sources.local_path_for_uri(&uri);
-        let mut decoder: Box<dyn Decoder> =
-            match open_decoder_with_path(reader, &ext, TrackMeta::default(), local_path) {
-                Ok(d) => d,
-                Err(e) => {
-                    let _ = msg_tx.send(WorkerMsg::Error(format!(
-                        "decode {}: {e}",
-                        auris_core::public_link(&uri)
-                    )));
-                    return;
-                }
-            };
-        if dsd_pcm && decoder.spec().is_dsd_dop {
-            decoder = Box::new(crate::dsd_pcm::DsdPcmDecoder::new(decoder));
-        }
         let spec = decoder.spec();
         let (mut prod, cons): (Prod, Cons) = make_ring(RING_CHUNKS);
         let mut ready = ReadyGate {
@@ -191,6 +188,7 @@ pub(in crate::engine) fn spawn_worker(
         if !ready.poll(0, false) {
             return;
         }
+        let mut decoder = UntilEnd::new(decoder, || open(false).map_err(AurisError::other));
         let mut pushed_frames = 0usize;
         let mut gain: f32 = 1.0;
         // Automix (#121): on-board BPM detection + tempo-stretch of the stream.
@@ -205,7 +203,7 @@ pub(in crate::engine) fn spawn_worker(
             ($cmd:expr) => {
                 if !apply_cmd(
                     $cmd,
-                    decoder.as_mut(),
+                    &mut decoder,
                     &msg_tx,
                     &mut gain,
                     &mut automix,

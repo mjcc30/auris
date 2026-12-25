@@ -245,6 +245,50 @@ fn an_end_told_before_a_jump_is_ignored_1062() {
     assert!(s.engine.pending_eot);
 }
 
+/// After a jump, the sound can end seconds before the announced length: what is
+/// left in the ring hides the opening of the next track.
+#[test]
+fn the_next_track_opens_as_soon_as_the_decoder_ended_1074() {
+    let mut s = Scene::new();
+    s.current.push(0.1);
+    Scene::until("never sent", || {
+        s.engine.mixer.as_ref().unwrap().position() == Some(2)
+    });
+    s.engine.maybe_preload();
+    assert!(s.engine.pending_next.is_none(), "far from the end");
+    s.current.ended.store(true, Ordering::SeqCst);
+    // a track that failed is followed after the wait of #832
+    s.engine.pending_skip = Some(Instant::now());
+    s.engine.maybe_preload();
+    assert!(s.engine.pending_next.is_none(), "failed, not over");
+    s.engine.pending_skip = None;
+    s.engine.maybe_preload();
+    assert!(s.engine.pending_next.is_some());
+}
+
+/// The engine closed a next track nearly opened, to open it again.
+#[test]
+fn a_next_track_still_opening_is_waited_for_1074() {
+    let mut s = Scene::new();
+    s.engine.handle_worker_msg(WorkerMsg::EndOfTrack);
+    assert!(s.engine.must_advance(), "nothing is being opened");
+    let (_next, worker, _cons) = Decoder::new();
+    s.engine.pending_next = Some(PendingNext {
+        worker,
+        index: 1,
+        uri: NEXT.into(),
+        ready: None,
+        queued: None,
+    });
+    assert!(!s.engine.must_advance());
+    // it fails to open: the usual way takes over
+    s.engine.handle_pending_msg(WorkerMsg::Error("gone".into()));
+    assert!(s.engine.must_advance());
+    // never while paused
+    lock::write(&s.engine.state).status = PlayStatus::Paused;
+    assert!(!s.engine.must_advance());
+}
+
 /// The end of the first track, told before the fade starts, is not the one of
 /// the next track.
 #[test]
