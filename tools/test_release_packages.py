@@ -15,6 +15,7 @@ Since #988 a pull request that touches them runs these jobs too.
 Stdlib only (CI `tools-tests` job runs bare `python3 -m unittest`).
 """
 
+import importlib.util
 import re
 import shutil
 import subprocess
@@ -26,6 +27,13 @@ from test_release_publish_guard import split_workflow
 
 ROOT = Path(__file__).resolve().parent.parent
 JOBS = split_workflow((ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8"))[1]
+NIGHTLY = split_workflow((ROOT / ".github/workflows/nightly.yml").read_text(encoding="utf-8"))[1]
+SCRIPT_PATH = ROOT / "packaging/windows/build-installer.ps1"
+SCRIPT = SCRIPT_PATH.read_text(encoding="utf-8") if SCRIPT_PATH.exists() else ""
+ISS = (ROOT / "packaging/windows/auris.iss").read_text(encoding="utf-8")
+_spec = importlib.util.spec_from_file_location("packaging_lint", ROOT / "packaging/lint.py")
+lint = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(lint)
 
 
 class ReleasePackagesTest(unittest.TestCase):
@@ -70,13 +78,14 @@ class ReleasePackagesTest(unittest.TestCase):
             self.assertEqual(set(given), {"v${{ needs.version.outputs.version }}"}, job)
 
     def test_every_package_is_opened_before_it_is_uploaded(self):
-        for job in ("deb", "rpm", "installer-win", "flatpak"):
+        # installer-win opens its package in build-installer.ps1, checked below.
+        for job in ("deb", "rpm", "flatpak"):
             steps = re.split(r"^      - ", JOBS[job], flags=re.M)
             opened = [i for i, s in enumerate(steps) if s.startswith("name: open the ")]
             uploads = [i for i, s in enumerate(steps) if "actions/upload-artifact" in s]
             self.assertEqual(len(opened), 1, job)
             self.assertLess(opened[0], uploads[0], job)
-            self.assertRegex(steps[opened[0]], r"auris(\.exe\"|\.Auris)? version\b", job)
+            self.assertRegex(steps[opened[0]], r"auris(\.Auris)? version\b", job)
 
     @unittest.skipUnless(shutil.which("bash"), "bash not available")
     def test_a_tag_that_is_not_the_version_of_the_code_stops_before_the_builds(self):
@@ -110,15 +119,61 @@ class ReleasePackagesTest(unittest.TestCase):
         self.assertIn("Get-ChildItem app/auris.exe", JOBS["installer-win"])
 
     def test_windows_installer_checksum_is_a_plain_line(self):
-        steps = re.split(r"^      - ", JOBS["installer-win"], flags=re.M)
-        step = next(s for s in steps if "sha256sum auris-setup-x64.exe" in s)
-        self.assertIn("shell: bash", step)
-        self.assertIn("sed 's/ \\*/  /'", step)
+        """No `*` and an LF ending: Get-FileHash and WriteAllText add neither."""
+        self.assertIn('WriteAllText("$PWD\\checksums-installer-win.txt", "$hash  auris-setup-x64.exe`n")', SCRIPT)
+        self.assertIn(".Hash.ToLower()", SCRIPT)
 
     def test_windows_installer_is_written_where_it_is_read(self):
-        job = JOBS["installer-win"]
-        self.assertRegex(job, r'ISCC\.exe" .*/O"\$PWD" ')
-        self.assertNotIn("choco install", job)
+        self.assertRegex(SCRIPT, r'ISCC\.exe" .*/O"\$PWD" ')
+        self.assertNotIn("choco install", SCRIPT)
+
+    def test_windows_installer_is_opened_before_its_checksum(self):
+        order = [SCRIPT.index(t) for t in ("ISCC.exe", "Start-Process", "DisplayVersion", "auris.exe\" version", "Get-FileHash")]
+        self.assertEqual(order, sorted(order))
+
+    def test_windows_installer_script_only_runs_on_a_ci_runner(self):
+        """It writes in the registry: never on a developer's machine."""
+        guard = SCRIPT.index("if (-not $env:RUNNER_TEMP) { throw")
+        self.assertLess(guard, SCRIPT.index("ISCC.exe"))
+
+    def test_windows_installer_starts_auris_unless_silent(self):
+        """#1088: a double-click and "Next" must end on the page of Auris; CI installs silently."""
+        run = ISS.split("\n[Run]\n")[1]
+        self.assertIn("Flags: nowait postinstall skipifsilent\n", run)
+        self.assertNotIn("unchecked", run)
+
+    def test_windows_installer_texts_are_translated(self):
+        """French and English: a literal text would show in one language to everyone."""
+        texts = re.findall(r'Description: ("[^"]*")', ISS)
+        self.assertEqual(len(texts), 3)
+        for text in texts:
+            self.assertTrue(text.startswith('"{cm:'), text)
+        self.assertIn('Name: "{group}\\{cm:UninstallProgram,Auris}"', ISS)
+
+    def test_stable_and_nightly_share_the_installer_script(self):
+        """#1088: the nightly had no installer, its steps lived in release.yml only."""
+        for job in (JOBS["installer-win"], NIGHTLY["build"]):
+            steps = re.split(r"^      - ", job, flags=re.M)
+            run = [i for i, s in enumerate(steps) if "./packaging/windows/build-installer.ps1 " in s]
+            uploads = [i for i, s in enumerate(steps) if "actions/upload-artifact" in s]
+            self.assertEqual(len(run), 1)
+            self.assertLess(run[0], uploads[0])
+            # A window nobody can answer would hold the runner for hours.
+            self.assertIn("timeout-minutes: 5\n", steps[run[0]])
+            self.assertNotIn("continue-on-error", job)
+
+    def test_nightly_publishes_the_installer_of_the_windows_leg(self):
+        build = NIGHTLY["build"]
+        self.assertRegex(build, r"if: contains\(matrix\.target, 'windows'\)\n(?:        .*\n)*?.*build-installer\.ps1")
+        for name in ("auris-setup-x64.exe", "checksums-installer-win.txt"):
+            self.assertIn(f"\n            {name}\n", build + "\n")
+
+    @unittest.skipUnless(importlib.util.find_spec("yaml"), "PyYAML not available")
+    def test_lint_finds_a_link_to_a_file_the_nightly_does_not_publish(self):
+        workflow = (ROOT / ".github/workflows/nightly.yml").read_text(encoding="utf-8")
+        base = "https://github.com/mjcc30/auris/releases/download/nightly/"
+        page = f"[a]({base}auris-setup-x64.exe), {base}auris-x86_64-pc-windows-msvc.zip."
+        self.assertEqual(lint.unpublished_nightly_links(workflow, page), ["auris-x86_64-pc-windows-msvc.zip"])
 
 
 if __name__ == "__main__":

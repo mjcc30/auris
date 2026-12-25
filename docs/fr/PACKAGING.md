@@ -8,7 +8,7 @@ binaires de release (assets `auris-<target>`) :
 | Script one-liner (RPi/Linux) | `install.sh` / `uninstall.sh` (racine) | — (télécharge la release) |
 | Paquet `.deb` (amd64, arm64) | job `deb` de `.github/workflows/release.yml` | CI |
 | Paquet `.rpm` (x86_64, aarch64) | `packaging/rpm/auris.spec` + job `rpm` | CI (`rpmbuild`) |
-| Installeur Windows `.exe` (x64) | `packaging/windows/auris.iss` + job `installer-win` | CI (Inno Setup) |
+| Installeur Windows `.exe` (x64) | `packaging/windows/auris.iss` + `build-installer.ps1` : job `installer-win` (stable), jambe Windows de `nightly.yml` | CI (Inno Setup) |
 | Formule Homebrew (macOS arm64) | `packaging/brew/auris.rb` | manuel / tap `mjcc30/homebrew-auris` |
 | Manifeste winget (Windows x64) | `packaging/winget/mjcc30.Auris.yaml` | PR vers `microsoft/winget-pkgs` |
 | Bundle Flatpak (x86_64) | `packaging/flatpak/audio.auris.Auris.yml` + job `flatpak` | CI (`flatpak-builder`) ; Flathub via PR dédié |
@@ -41,6 +41,14 @@ python3 packaging/nix/update-nix.py vX.Y.Z          # idem pour le flake Nix (3 
      `packaging/brew/auris.rb` dans `Formula/auris.rb` du tap.
    - winget : PR sur `microsoft/winget-pkgs`, branche `mjcc30.Auris-<version>`, fichier dans
      `manifests/m/mjcc30/Auris/<version>/mjcc30.Auris.yaml`, validé avec `winget validate`.
+
+## Installeur Windows dans la nightly (#1088)
+
+La jambe Windows de `nightly.yml` lance `packaging/windows/build-installer.ps1`, le script
+d'`installer-win` : il compile l'installeur, l'installe en silence sur le runner, vérifie le
+programme installé et écrit `checksums-installer-win.txt`. S'il échoue, la jambe échoue et
+aucune nightly n'est publiée. L'installeur n'est pas signé : minisign ne couvre que les
+archives `.tar.gz` que lit l'updater.
 
 ## Mise à jour depuis l'interface (installations système) (#309)
 

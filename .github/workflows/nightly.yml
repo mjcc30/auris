@@ -1,14 +1,19 @@
 name: Nightly
 
-# #201 — release roulante « nightly » (prerelease) avant la v1.0.0, sur le même
-# modèle que android-bridge-domyos500B : un seul tag `nightly`, remis à jour en
-# place à chaque build (softprops/action-gh-release écrase les assets de même nom).
+# #201: rolling "nightly" release (prerelease) before v1.0.0, on the same model as
+# android-bridge-domyos500B: a single `nightly` tag, updated in place at each build
+# (softprops/action-gh-release overwrites the assets of the same name).
 #
-# Déclenchement : push sur main (hors docs/nix, #382) + cron 1×/nuit + manuel
-# (workflow_dispatch). Le tag `nightly` ne matche pas le filtre `tags: ["v*"]`
-# de release.yml : aucun build en cascade.
+# Published: one `auris-<target>.tar.gz` per target with its checksum and minisig
+# signature, and for Windows the installer with its checksum (#1088), built by
+# packaging/windows/build-installer.ps1 as in release.yml. The installer is not
+# signed: the updater only reads the .tar.gz files.
 #
-# Le canal stable reste les tags `v*` (`/releases/latest` ignore les prereleases).
+# Triggers: push to main (except docs/nix only, #382), nightly cron and manual run
+# (workflow_dispatch). The `nightly` tag does not match the `tags: ["v*"]` filter
+# of release.yml: no cascading build.
+#
+# The stable channel stays the `v*` tags (`/releases/latest` ignores prereleases).
 
 on:
   push:
@@ -150,12 +155,24 @@ jobs:
           fi
           # sed drops the `*` of sha256sum's binary mode on Windows (#738).
           sha256sum "$asset" | sed 's/ \*/  /' > "checksums-${{ matrix.target }}.txt"
+      # #1088: the same script as release.yml. A failure fails the leg, so nothing is published.
+      - name: Windows installer
+        if: contains(matrix.target, 'windows')
+        # A window nobody can answer would hold the runner for hours.
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path crates/auris/Cargo.toml -Pattern '^version = "(.+)"')[0].Matches.Groups[1].Value
+          ./packaging/windows/build-installer.ps1 -Version $version -AppDir target/${{ matrix.target }}/release
+      # The installer and its checksum only exist on the Windows leg.
       - uses: actions/upload-artifact@v6
         with:
           name: nightly-${{ matrix.target }}
           path: |
             auris-${{ matrix.target }}.tar.gz
             checksums-${{ matrix.target }}.txt
+            auris-setup-x64.exe
+            checksums-installer-win.txt
 
   release:
     name: Publie la release nightly
@@ -228,8 +245,8 @@ jobs:
           body: |
             commit: ${{ github.sha }} ${{ steps.commit.outputs.date }}
 
-            Build nightly automatique de `main` (binaires seuls, sans paquets .deb/.rpm/.flatpak).
-            Canal « nightly » d'Auris avant la v1.0.0 — activer avec `update_channel = "nightly"` dans config.toml.
+            Automatic nightly build of `main`: binaries and the Windows installer `auris-setup-x64.exe` (not signed). The .deb, .rpm and flatpak packages come with the stable releases, from v0.9.1.
+            Auris "nightly" channel before v1.0.0: enable it with `update_channel = "nightly"` in config.toml.
           files: artifacts/*
       # #649 : main is protected; the pinned flake lives on the rolling nix-nightly branch.
       - name: Re-épingle le paquet nix sur le canal nightly (branche nix-nightly)
