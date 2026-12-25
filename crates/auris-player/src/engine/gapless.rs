@@ -123,7 +123,6 @@ impl Engine {
             return;
         };
         let Some(q) = p.queued.take() else { return };
-        self.pending_eot = false; // it was about the other track
         self.become_current(p, q.spec, q.meta, q.duration, Some(at));
     }
 

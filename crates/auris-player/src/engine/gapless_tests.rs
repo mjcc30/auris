@@ -245,6 +245,18 @@ fn an_end_told_before_a_jump_is_ignored_1062() {
     assert!(s.engine.pending_eot);
 }
 
+/// The end of the first track, told before the fade starts, is not the one of
+/// the next track.
+#[test]
+fn a_fade_forgets_the_end_of_the_track_before_1074() {
+    let mut s = Scene::new();
+    s.engine.crossfade_ms.store(1_000, Ordering::SeqCst);
+    s.engine.handle_worker_msg(WorkerMsg::EndOfTrack);
+    let _next = s.ready();
+    assert_eq!(s.shown(), Some(1));
+    assert!(!s.engine.pending_eot);
+}
+
 #[test]
 fn the_next_track_removed_from_the_list_never_plays_1074() {
     let mut s = Scene::new();

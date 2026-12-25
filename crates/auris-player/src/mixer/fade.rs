@@ -1,6 +1,8 @@
 //! Crossfade under way: the end of track A over the start of track B.
 
 use std::f64::consts::FRAC_PI_2;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 use crate::output::Cons;
 
@@ -13,6 +15,8 @@ pub(super) struct Xf {
     pub(super) gen_b: u64,
     /// Position (frames pushed) from which the fade starts.
     pub(super) start_at: u64,
+    /// The decoder of B pushed its last frame.
+    pub(super) b_ended: Arc<AtomicBool>,
 }
 
 impl Xf {

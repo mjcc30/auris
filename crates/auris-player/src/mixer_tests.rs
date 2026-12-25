@@ -53,6 +53,7 @@ fn crossfade_mix_equal_power_puis_b_seul() {
             gen_a: 1,
             gen_b: 2,
             start_at: 0,
+            b_ended: Arc::default(),
         })
         .unwrap();
     prod_a.try_push(f32_chunk(1, vec![0.5; 8])).unwrap();
@@ -72,7 +73,9 @@ fn crossfade_mix_equal_power_puis_b_seul() {
         );
     }
     // the fade is finished (done=8 >= xf_frames=4): B alone, counter = xf_frames
-    assert_eq!(handle.frames_pushed.load(Ordering::SeqCst), 4);
+    wait_until("the counter of the new track", || {
+        handle.frames_pushed.load(Ordering::SeqCst) == 4
+    });
     handle.stop();
 }
 
@@ -150,6 +153,7 @@ fn cancel_crossfade_repasse_sur_b_sans_mixer() {
             gen_a: 1,
             gen_b: 2,
             start_at: 0,
+            b_ended: Arc::default(),
         })
         .unwrap();
     handle.cmd_tx.send(MixerCmd::CancelCrossfade).unwrap();
@@ -185,6 +189,7 @@ fn crossfade_attend_start_at_avant_de_mixer() {
             gen_a: 1,
             gen_b: 2,
             start_at: 8,
+            b_ended: Arc::default(),
         })
         .unwrap();
     prod_a.try_push(f32_chunk(1, vec![0.5; 8])).unwrap();
@@ -213,6 +218,7 @@ fn start_crossfade_sans_source_branche_b_direct() {
             gen_a: 4,
             gen_b: 5,
             start_at: 0,
+            b_ended: Arc::default(),
         })
         .unwrap();
     prod_b.try_push(f32_chunk(5, vec![0.3; 2])).unwrap();
@@ -314,6 +320,7 @@ fn the_position_is_unknown_until_the_fade_is_over_1062() {
         gen_a: 1,
         gen_b: 1,
         start_at: 8,
+        b_ended: Arc::default(),
     });
     assert_eq!(handle.position(), None);
     b.try_push(f32_chunk(1, vec![0.5; 2])).unwrap();
@@ -321,5 +328,78 @@ fn the_position_is_unknown_until_the_fade_is_over_1062() {
     assert_eq!(handle.position(), None, "halfway through the fade");
     b.try_push(f32_chunk(1, vec![0.5; 2])).unwrap();
     wait_until("the fade never ended", || handle.position() == Some(4));
+    handle.stop();
+}
+
+/// Fade of 4 frames from `a`, already in its ring, to a track given by the test.
+fn fade(start_at: u64) -> (MixerHandle, Cons, Prod, Prod, Arc<AtomicBool>) {
+    let generation = Arc::new(AtomicU64::new(1));
+    let (handle, out) = spawn_mixer(generation, 16, Arc::new(AtomicU64::new(0)));
+    let (mut a, cons) = make_ring(16);
+    let (b, cons_b) = make_ring(16);
+    a.try_push(f32_chunk(1, vec![0.5; 2])).unwrap();
+    let b_ended = Arc::<AtomicBool>::default();
+    handle.send(MixerCmd::SetSource {
+        cons,
+        channels: 1,
+        rate: 44100,
+    });
+    handle.send(MixerCmd::StartCrossfade {
+        cons_b,
+        xf_frames: 4,
+        channels: 1,
+        gen_a: 1,
+        gen_b: 1,
+        start_at,
+        b_ended: b_ended.clone(),
+    });
+    (handle, out, a, b, b_ended)
+}
+
+/// The mixer waited for frames that never come: the list stopped there.
+#[test]
+fn a_track_shorter_than_the_fade_ends_it_1074() {
+    let (handle, mut out, _a, mut b, b_ended) = fade(0);
+    b.try_push(f32_chunk(1, vec![0.5; 2])).unwrap();
+    assert_eq!(pop_f32(&mut out).1.len(), 2);
+    std::thread::sleep(Duration::from_millis(20));
+    assert_eq!(handle.position(), None, "a slow track is waited for");
+    b_ended.store(true, Ordering::SeqCst);
+    wait_until("the fade never ended", || handle.position() == Some(2));
+    wait_until("never drained", || handle.drained.load(Ordering::SeqCst));
+    handle.stop();
+}
+
+/// The track that ends is shorter than announced: the fade cannot wait for it.
+#[test]
+fn a_track_that_ends_before_the_fade_gives_way_1074() {
+    let (handle, mut out, a, mut b, _b_ended) = fade(100);
+    b.try_push(f32_chunk(1, vec![0.9; 4])).unwrap();
+    assert_eq!(pop_f32(&mut out).1, [0.5; 2]);
+    drop(a);
+    assert_eq!(pop_f32(&mut out).1, [0.9; 4], "alone, at full level");
+    wait_until("the fade never ended", || handle.position() == Some(4));
+    handle.stop();
+}
+
+#[test]
+fn a_track_given_up_does_not_outlive_a_fade_1074() {
+    let handover = Handover::new(Arc::default());
+    let (handle, mut out, _a, _b) = play_next(&handover);
+    assert!(handover.cancel());
+    let (mut c, cons_b) = make_ring(16);
+    c.try_push(f32_chunk(1, vec![0.7; 4])).unwrap();
+    handle.send(MixerCmd::StartCrossfade {
+        cons_b,
+        xf_frames: 2,
+        channels: 2,
+        gen_a: 1,
+        gen_b: 1,
+        start_at: 0,
+        b_ended: Arc::default(),
+    });
+    wait_until("the fade never ended", || handle.position() == Some(2));
+    while out.try_pop().is_some() {}
+    wait_until("never drained", || handle.drained.load(Ordering::SeqCst));
     handle.stop();
 }

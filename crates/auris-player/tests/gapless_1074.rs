@@ -126,7 +126,9 @@ impl Player {
     fn wait(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
         let deadline = Instant::now() + Duration::from_secs(40);
         while !done(self) {
-            assert!(Instant::now() < deadline, "{what}: {:?}", self.runs);
+            // a fade makes a run of every mixed frame: only the first ones help
+            let runs = &self.runs[..self.runs.len().min(20)];
+            assert!(Instant::now() < deadline, "{what}: {runs:?}");
             std::thread::sleep(Duration::from_millis(5));
             self.read();
         }
@@ -425,15 +427,51 @@ fn the_end_of_the_list_stops_after_the_last_frame_1074() {
     assert_eq!(p.runs, [whole(0, 3.0), whole(1, 3.0)]);
 }
 
+fn crossfade(p: &Player, secs: f64) {
+    p.engine.apply_playback(&PlaybackSettings {
+        crossfade_secs: secs,
+        ..Default::default()
+    });
+}
+
+/// A track shorter than the fade, or than announced, froze the list for good.
+#[test]
+fn a_crossfade_with_a_short_track_goes_on_to_the_end_1074() {
+    let s = |secs: f64| (frames(secs), frames(secs));
+    let lists = [
+        // a track alone until the fade, then the next one: 5 + 2 + 5
+        (
+            "short in the middle",
+            vec![s(8.0), s(2.0), s(5.0)],
+            3.0,
+            12.0,
+        ),
+        ("short at the end", vec![s(8.0), s(2.0)], 3.0, 7.0),
+        (
+            "shorter than announced",
+            vec![(frames(4.5), frames(6.0)), s(4.0), s(4.0)],
+            1.0,
+            11.5,
+        ),
+    ];
+    at_once(lists, |(name, lengths, fade, lasts)| {
+        let mut p = Player::with_lengths(&lengths);
+        crossfade(&p, fade);
+        p.play();
+        p.wait_for_the_end();
+        // a fade starts on a packet: 1152 frames in a WAV file
+        let heard: u32 = p.runs.iter().map(|r| r.last - r.first + 1).sum();
+        let gap = heard.abs_diff(frames(lasts));
+        assert!(gap <= 2 * 1152, "{name}: {heard} frames for {lasts} s");
+    });
+}
+
 /// The fade goes from the end of a track to the start of the next one, and no
 /// track of the list is left out.
 #[test]
 fn a_crossfade_plays_every_track_of_the_list_1062() {
     let mut p = Player::new(&[5.0, 5.0, 5.0]);
-    p.engine.apply_playback(&PlaybackSettings {
-        crossfade_secs: 1.0,
-        ..Default::default()
-    });
+    crossfade(&p, 1.0);
     p.play();
     p.wait_for_the_end();
     // what is heard alone, between two fades

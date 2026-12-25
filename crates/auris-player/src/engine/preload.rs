@@ -294,6 +294,7 @@ impl Engine {
                 gen_a: gen_cur,
                 gen_b: gen_cur,
                 start_at,
+                b_ended: p.worker.ended.clone(),
             });
         }
         self.become_current(p, spec, meta, duration, None);
@@ -311,6 +312,7 @@ impl Engine {
         heard_from: Option<u64>,
     ) {
         self.preload_dropped_uri = None;
+        self.pending_eot = false; // it was about the other track
         // #832: B becomes the current track WITHOUT start_track, so the
         // prepare state must be re-armed here — otherwise prepare_done_uri
         // still holds B's URI and maybe_prepare_next returns early during

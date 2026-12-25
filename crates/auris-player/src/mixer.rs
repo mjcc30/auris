@@ -51,6 +51,8 @@ pub enum MixerCmd {
         gen_a: u64,
         gen_b: u64,
         start_at: u64,
+        /// The decoder of B pushed its last frame.
+        b_ended: Arc<AtomicBool>,
     },
     /// Gapless: this track starts at the frame that follows the last one of
     /// the current source. The counter goes on: `Handover` says where it starts.
@@ -227,7 +229,11 @@ fn run(
                     gen_a,
                     gen_b,
                     start_at,
+                    b_ended,
                 }) => {
+                    // one still there was given up by the engine
+                    next = None;
+                    before = None;
                     if xf_frames == 0 || src.is_none() {
                         // gapless without fade: B becomes the source directly
                         src = Some(cons_b);
@@ -245,6 +251,7 @@ fn run(
                             gen_a,
                             gen_b,
                             start_at,
+                            b_ended,
                         });
                         stash_b = None;
                         tracing::debug!(
@@ -284,6 +291,18 @@ fn run(
                 Err(mpsc::TryRecvError::Empty) => break,
             }
         }
+        if let Some(x) = xf.take_if(|x| x.done >= x.xf_frames) {
+            // fade finished: B becomes the main source, the counter
+            // restarts at the current position in B (the xf_frames mixed)
+            src = Some(x.cons_b);
+            src_channels = x.channels;
+            stash_a = None;
+            frames.store(x.xf_frames as u64, Ordering::SeqCst);
+            tracing::debug!(
+                "mixer: fondu termine, B devient la source (frames={})",
+                x.xf_frames
+            );
+        }
         // until a fade is over, the counter is the one of the track that ends
         applied.store(received - u64::from(xf.is_some()), Ordering::SeqCst);
 
@@ -303,6 +322,8 @@ fn run(
             // Before start_at, we forward A as-is (B is only pre-decoded).
             if frames.load(Ordering::SeqCst) < x.start_at {
                 if let Some(cons) = src.as_mut() {
+                    // read before the ring, like every end of track below
+                    let a_over = !cons.write_is_held();
                     match cons.try_pop() {
                         Some(chunk)
                             if chunk.generation == x.gen_a
@@ -321,6 +342,8 @@ fn run(
                             }
                         }
                         Some(_) => {} // stale generation: dropped
+                        // A is shorter than announced: B starts now
+                        None if a_over => x.start_at = 0,
                         None => std::thread::sleep(Duration::from_millis(1)),
                     }
                 } else {
@@ -330,6 +353,7 @@ fn run(
             }
             // A chunk of B is needed to move forward (A stays buffered otherwise).
             if stash_b.is_none() {
+                let b_over = x.b_ended.load(Ordering::SeqCst) || !x.cons_b.write_is_held();
                 match x.cons_b.try_pop() {
                     Some(Chunk {
                         generation: cg,
@@ -349,7 +373,12 @@ fn run(
                         stash_a = None;
                         continue;
                     }
-                    Some(_) => {} // stale generation: dropped
+                    Some(_) => continue, // stale generation: dropped
+                    // B is shorter than the fade: it ends here
+                    None if b_over => {
+                        x.xf_frames = x.done;
+                        continue;
+                    }
                     None => {
                         std::thread::sleep(Duration::from_millis(1));
                         continue;
@@ -383,19 +412,6 @@ fn run(
                 },
             ) {
                 break 'outer;
-            }
-            if x.done >= x.xf_frames {
-                // fade finished: B becomes the main source, the counter
-                // restarts at the current position in B (the xf_frames mixed)
-                let x = xf.take().unwrap();
-                src = Some(x.cons_b);
-                src_channels = x.channels;
-                stash_a = None;
-                frames.store(x.xf_frames as u64, Ordering::SeqCst);
-                tracing::debug!(
-                    "mixer: fondu termine, B devient la source (frames={})",
-                    x.xf_frames
-                );
             }
         } else if let Some(cons) = src.as_mut() {
             // --- normal mode: forward ---
