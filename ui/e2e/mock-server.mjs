@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
 import { ARCHIVE_FILTER_MOCK, bigLibrary, BROWSE_MOCK, resetBrowseMock, SEARCH_ALBUMS_MOCK, SEARCH_ARTISTS_MOCK, SEARCH_PLAYLISTS_MOCK, SEARCH_RADIOS_MOCK, SEARCH_SOURCES_MOCK, SEARCH_TRACKS_MOCK } from "./mock-data.mjs";
 import { REMOTE_DEFAULT, REMOTE_STATES, TAILSCALE_LOGIN_URL, remoteAccessBody, tailscaleStatusBody } from "./mock-remote-access.mjs";
+import { NETWORK_DEFAULT, musicAppsBody } from "./mock-music-apps.mjs";
 
 const DIST = fileURLToPath(new URL("../dist", import.meta.url));
 const PORT = Number(process.env.PORT || 4173);
@@ -98,6 +99,7 @@ const DIR_STATION_MOCK = { id: "radio-live", name: "Radio Test", url: "http://st
 const RIP_IDLE = { whipper_available: false, whipper_version: "", phase: "idle", device: null, progress: 0, current_track: 0, total_tracks: 0, toc: [], output_dir: null, log: [], error: null };
 const BT_IDLE = { available: false, version: "", management: "none", os: "linux", adapter_on: false, scanning: false, devices: [], found: [], bt_outputs: [], log: [], error: null };
 let remoteState = REMOTE_DEFAULT; // #850 : surchargeable via POST /api/__test/remote-access
+let mpdError = null; // #1087: POST /api/__test/music-apps
 let btState = BT_IDLE; // #34 : surchargeable via POST /api/__test/mock-bluetooth
 const CAST_IDLE = { available: true, scanning: false, devices: [], active: null, log: [], error: null };
 let castState = CAST_IDLE;
@@ -243,7 +245,7 @@ const settings = {
   },
   appearance: structuredClone(DEFAULT_APPEARANCE),
   system: { device_name: "Auris Mock", behind_tls_proxy: false },
-  network: {},
+  network: { ...NETWORK_DEFAULT },
   sources: { metadata_discovery: true, health_check: false, stream_order: ["qobuz", "tidal", "archive", "youtube"] },
   lastfm: {},
   listenbrainz: {},
@@ -321,6 +323,7 @@ const GET_ROUTES = {
   "/api/auth/status": { required: false, authenticated: true },
   // #850: read-only Tailscale state, switchable with POST /api/__test/remote-access
   "/api/remote-access": () => remoteAccessBody(remoteState, settings),
+  "/api/music-apps": () => musicAppsBody(settings.network, mpdError),
   // #874: Auris-managed Tailscale binary
   "/api/remote-access/tailscale/status": () => tailscaleStatusBody(tsInstalled),
   "/api/state": () => state,
@@ -993,7 +996,7 @@ async function handleApi(req, res, url) {
     return send(200, { ok: true, output: "" });
   }
   if (req.method === "GET" && path === "/api/__test/raw-settings") return send(200, settings);
-  if (req.method === "POST" && path === "/api/__test/reset") { settings.appearance = structuredClone(DEFAULT_APPEARANCE); settings.system.access_token = null; settings.system.behind_tls_proxy = false; settings.lastfm = {}; settings.listenbrainz = {}; settings.spotify = {}; state = initialState(); rec = { recording: false, url: null, started_at: null, elapsed_secs: 0, current_title: null, bytes_written: 0, files: [], output_dir: null, error: null }; recFiles = recFilesInit(); resetBrowseMock(); flow = { active: false, started_at: null, generated_at: null, count: 0, seed: null }; skips = {}; ytdlp = ytdlpInit(); tsInstalled = false; mockChannel = "stable"; mockUpdate = null; mockSources = []; mockLibrary = null; lastSourceWrite = null; mockHealth = []; mockScan = scanIdle(); mockScanPolls = 0; mockOauth = new Set(); mockOauthExpired = new Set(); mockPins = { albums: [], playlists: [], radios: [] }; mockPlaylists = []; installedPlugins = []; installedThemes = []; mockShares = []; remoteState = REMOTE_DEFAULT; btState = BT_IDLE; castState = CAST_IDLE; mockTarget = null; mrState = { self_id: "mock-self", self_name: "Auris Mock", peers: [], groups: [], clocks: [] }; broadcast(); return send(200, state); }
+  if (req.method === "POST" && path === "/api/__test/reset") { settings.appearance = structuredClone(DEFAULT_APPEARANCE); settings.system.access_token = null; settings.system.behind_tls_proxy = false; settings.lastfm = {}; settings.listenbrainz = {}; settings.spotify = {}; settings.network = { ...NETWORK_DEFAULT }; mpdError = null; state = initialState(); rec = { recording: false, url: null, started_at: null, elapsed_secs: 0, current_title: null, bytes_written: 0, files: [], output_dir: null, error: null }; recFiles = recFilesInit(); resetBrowseMock(); flow = { active: false, started_at: null, generated_at: null, count: 0, seed: null }; skips = {}; ytdlp = ytdlpInit(); tsInstalled = false; mockChannel = "stable"; mockUpdate = null; mockSources = []; mockLibrary = null; lastSourceWrite = null; mockHealth = []; mockScan = scanIdle(); mockScanPolls = 0; mockOauth = new Set(); mockOauthExpired = new Set(); mockPins = { albums: [], playlists: [], radios: [] }; mockPlaylists = []; installedPlugins = []; installedThemes = []; mockShares = []; remoteState = REMOTE_DEFAULT; btState = BT_IDLE; castState = CAST_IDLE; mockTarget = null; mrState = { self_id: "mock-self", self_name: "Auris Mock", peers: [], groups: [], clocks: [] }; broadcast(); return send(200, state); }
   // #1059: { artists: 805, albums: 1289 } fills the library with that many entries
   if (req.method === "POST" && path === "/api/__test/mock-library") { mockLibrary = bigLibrary(data); return send(200, { ok: true }); }
   if (req.method === "POST" && path === "/api/__test/set-update") {
@@ -1024,6 +1027,12 @@ async function handleApi(req, res, url) {
     if (!REMOTE_STATES.includes(data?.state)) return send(400, { error: "state inconnu" });
     remoteState = data.state;
     return send(200, remoteAccessBody(remoteState, settings));
+  }
+  // #1087: the MPD port taken by another program, and the switches back on
+  if (req.method === "POST" && path === "/api/__test/music-apps") {
+    settings.network = { ...NETWORK_DEFAULT };
+    mpdError = data?.mpd_error ?? null;
+    return send(200, musicAppsBody(settings.network, mpdError));
   }
   // #34 : surcharge le statut Bluetooth (screenshots avant/apres)
   if (req.method === "POST" && path === "/api/__test/mock-bluetooth") { btState = { ...BT_IDLE, ...JSON.parse(body || "{}") }; return send(200, btState); }

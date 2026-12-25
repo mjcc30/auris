@@ -1,0 +1,15 @@
+/* #1087: Settings > Music apps. */
+.music-apps .set-main { flex: 1; }
+.ma-value { display: flex; align-items: center; flex-wrap: wrap; gap: 0 10px; margin-top: 6px; }
+.ma-copy { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.ma-copy code { min-width: 0; color: var(--text); font-size: 13px; overflow-wrap: anywhere; user-select: all; }
+.ma-copy .icon-btn { flex: none; }
+.ma-value-label { min-width: 56px; }
+.ma-error { display: block; margin-top: 8px; padding: 8px 12px; border: 1px solid rgba(235, 160, 30, 0.6); border-radius: 10px; background: rgba(235, 160, 30, 0.1); color: var(--text); }
+.ma-warn { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin: 14px 0; padding: 12px 14px; border: 1px solid rgba(235, 160, 30, 0.6); border-radius: 10px; background: rgba(235, 160, 30, 0.1); font-size: 13px; }
+.ma-warn p { margin: 0; color: var(--text-dim); }
+@media (max-width: 640px) {
+  /* a switch is small enough to stay beside the name of its server */
+  .music-apps .set-row:has(.switch) { flex-direction: row; align-items: flex-start; }
+  .music-apps .set-row:has(.switch) .set-ctrl { width: auto; flex-shrink: 0; }
+}

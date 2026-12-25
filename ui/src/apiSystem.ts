@@ -74,6 +74,10 @@ export interface SystemSettings {
 export interface NetworkSettings {
   hostname: string | null;
   dlna_renderer: boolean;
+  /** Subsonic API (`/rest`) for third-party apps (#1087). */
+  subsonic_server: boolean;
+  /** MPD server, on the port `mpd_port` of config.toml (#1087). */
+  mpd_server: boolean;
 }
 
 /** Interface réseau système (#44). */

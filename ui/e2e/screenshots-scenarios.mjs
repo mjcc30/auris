@@ -2,6 +2,8 @@ import { join } from "node:path";
 
 import { devices } from "@playwright/test";
 
+import { musicAppsScenario } from "./screenshots-music-apps.mjs";
+
 // Scénarios par issue pour ui/e2e/screenshots.mjs (#322) : rejoués tels quels sur main
 // (avant) et sur la branche de la PR (après). Une entrée par issue visuelle.
 // `BASE`, `OUT`, `post` et `openHome` viennent de screenshots.mjs.
@@ -10,6 +12,8 @@ import { devices } from "@playwright/test";
 // sur la branche de la PR (après) — la différence entre les deux captures
 // montre que l'issue est résolue. Ajouter un entry par nouvelle issue visuelle.
 export const buildScenarios = ({ BASE, OUT, post, openHome }) => ({
+  // #1087: one "Music apps" section instead of "Share" and "Network".
+  1087: musicAppsScenario({ BASE, OUT, post }),
   // #314 (PR #325) — éditer une source SMB re-sonde : la pastille HS doit repasser verte.
   314: async (page) => {
     await post("/api/__test/reset");

@@ -12,7 +12,7 @@ use axum::{
 };
 use serde::Serialize;
 
-use auris_core::{AurisError, ModulesSettings, MusicApps, Settings};
+use auris_core::{AurisError, ModulesSettings, MusicApps, RwLockExt, Settings};
 
 use crate::{ApiError, ApiResult, AppState, auth};
 
@@ -96,8 +96,14 @@ async fn get_settings(State(s): State<AppState>) -> Json<Settings> {
 
 /// `GET /api/music-apps` (#1087): what the switches alone do not say.
 async fn get_music_apps(State(s): State<AppState>) -> Json<MusicApps> {
+    let bound = *s.bound_addr.read_or_recover();
+    let lan_address = match bound {
+        Some(a) if !a.ip().is_unspecified() => a.ip().to_string(),
+        _ => crate::dlna_renderer::local_ip(),
+    };
     Json(MusicApps {
-        lan_address: crate::dlna_renderer::local_ip(),
+        lan_address,
+        web_port: bound.map_or(3000, |a| a.port()),
         mpd: s.mpd.status(),
     })
 }

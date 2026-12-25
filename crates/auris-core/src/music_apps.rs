@@ -39,6 +39,8 @@ pub struct MusicApps {
     /// Address of the server on the local network, for a browser that reached
     /// Auris through a loopback address.
     pub lan_address: String,
+    /// Port the web server listens on, whatever a proxy shows the browser.
+    pub web_port: u16,
     pub mpd: MpdStatus,
 }
 
