@@ -61,6 +61,15 @@ pub fn parse_lrc(text: &str) -> Vec<(f64, String)> {
     out
 }
 
+/// An ID tag of an LRC file on its own line (`[ti:...]`, `[offset:...]`): a
+/// lowercase key, so a section marker like `[Verse 1: Bob]` stays.
+fn is_id_tag(line: &str) -> bool {
+    line.strip_prefix('[')
+        .and_then(|l| l.strip_suffix(']'))
+        .and_then(|l| l.split_once(':'))
+        .is_some_and(|(key, _)| !key.is_empty() && key.bytes().all(|b| b.is_ascii_lowercase()))
+}
+
 /// Texte brut des paroles : LRC depouille de ses balises, sinon le texte tel quel.
 pub fn plain_text(raw: &str) -> String {
     if looks_like_lrc(raw) {
@@ -68,7 +77,7 @@ pub fn plain_text(raw: &str) -> String {
         for line in raw.lines() {
             let (_, rest) = split_line(line);
             let t = rest.trim();
-            if !t.is_empty() {
+            if !t.is_empty() && !is_id_tag(t) {
                 lines.push(t.to_string());
             }
         }
@@ -139,6 +148,11 @@ mod tests {
         assert_eq!(
             plain_text("[00:01.00]Hello\n[00:05.50]World\n"),
             "Hello\nWorld"
+        );
+        // ID tags of the file are not lyrics, a section marker is
+        assert_eq!(
+            plain_text("[ti:One]\n[ar:AC/DC]\n[offset:+20]\n[Verse 1: Bob]\n[00:01.00]Hello"),
+            "[Verse 1: Bob]\nHello"
         );
         assert_eq!(plain_text("parole simple\n"), "parole simple");
         assert!(!looks_like_lrc("parole simple"));
