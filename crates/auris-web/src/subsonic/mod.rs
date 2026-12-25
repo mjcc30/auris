@@ -13,6 +13,8 @@
 //!   `Authorization: Bearer <token>` header (`u` is free).
 //!   Without a configured token, the API stays open like the rest of the server.
 //!   `getOpenSubsonicExtensions` is always public, as OpenSubsonic requires.
+//!   JSONP is refused without a configured token: any web page can load a
+//!   script, so it would read the library.
 //! - Write support: `scrobble` (playback history), `star`/`unstar`
 //!   (track/album/artist favorites, repeated ids), `createPlaylist`,
 //!   `updatePlaylist`, `deletePlaylist` (#840).

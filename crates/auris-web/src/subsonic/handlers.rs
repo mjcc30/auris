@@ -68,6 +68,10 @@ pub(super) async fn handle(
         Ok(format) => format,
         Err(refusal) => return *refusal,
     };
+    // any web page can load a script from here: only a token keeps it out (#589)
+    if matches!(format, Format::Jsonp(_)) && crate::auth::configured_token(&s).is_none() {
+        return fail(0, "JSONP needs an access token on this server").render(&Format::Json);
+    }
     let reply = if authorized(&s, method, &params, &headers) {
         dispatch(&Call {
             state: &s,

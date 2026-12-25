@@ -143,14 +143,44 @@ async fn the_envelope_names_the_server() {
 
 #[tokio::test]
 async fn jsonp_calls_the_callback() {
-    let s = Server::start(None).await;
-    let json = s.get("ping", &[("f", "json")]).await.body;
+    let s = Server::start(Some("sesame")).await;
+    let login = ("p", "sesame");
+    let json = s.get("ping", &[login, ("f", "json")]).await.body;
     for callback in ["cb", "jQuery123_456", "_x", "$"] {
         let a = s
-            .get("ping", &[("f", "jsonp"), ("callback", callback)])
+            .get("ping", &[login, ("f", "jsonp"), ("callback", callback)])
             .await;
         assert_eq!((a.status, a.content_type.as_str()), (200, JSONP));
         assert_eq!(a.body, format!("{callback}({json});"));
+    }
+}
+
+/// Any web page can load a script from the server: without a token to present,
+/// it would read the library (#589).
+#[tokio::test]
+async fn jsonp_is_refused_without_an_access_token() {
+    for token in [None, Some(" ")] {
+        let s = Server::start(token).await;
+        let jsonp = [("f", "jsonp"), ("callback", "cb")];
+        for (method, params) in [
+            ("search3", &[("query", "")][..]),
+            ("getPlaylists", &[]),
+            ("createPlaylist", &[("name", "a")]),
+            ("stream", &[("id", s.track.as_str())]),
+        ] {
+            let a = s.get(method, &[params, &jsonp].concat()).await;
+            assert_eq!((a.status, a.content_type.as_str()), (200, JSON));
+            assert!(!a.body.contains("cb"), "{method}: {}", a.body);
+            let v: Value = serde_json::from_str(&a.body).unwrap();
+            let error = json!({
+                "code": 0,
+                "message": "JSONP needs an access token on this server",
+            });
+            assert_eq!(v["subsonic-response"]["error"], error, "{method}");
+        }
+        // refused before the call, not after
+        let playlists = s.json("getPlaylists", &[]).await["playlists"].clone();
+        assert_eq!(playlists["playlist"], json!([]));
     }
 }
 
@@ -229,7 +259,7 @@ async fn a_user_can_do_what_the_api_offers() {
             "scrobblingEnabled": true,
             "downloadRole": true,
             "playlistRole": true,
-            "coverArtRole": true,
+            "coverArtRole": false,
             "streamRole": true,
             "adminRole": false,
             "settingsRole": false,
@@ -252,7 +282,8 @@ async fn a_user_can_do_what_the_api_offers() {
 
 #[tokio::test]
 async fn binary_methods_fail_in_the_requested_format() {
-    let s = Server::start(None).await;
+    let s = Server::start(Some("sesame")).await;
+    let login = ("p", "sesame");
     for (method, id, status, code, message) in [
         ("stream", "nope", 200, 70, "Song not found"),
         ("download", "nope", 200, 70, "Song not found"),
@@ -268,18 +299,21 @@ async fn binary_methods_fail_in_the_requested_format() {
         ),
     ] {
         let error = format!("<error code=\"{code}\" message=\"{message}\"></error>");
-        let a = s.get(method, &[("id", id)]).await;
+        let a = s.get(method, &[login, ("id", id)]).await;
         assert_eq!((a.status, a.content_type.as_str()), (status, XML));
         assert_eq!(a.body, document("failed", &error), "{method} {id}");
 
-        let a = s.get(method, &[("id", id), ("f", "json")]).await;
+        let a = s.get(method, &[login, ("id", id), ("f", "json")]).await;
         assert_eq!((a.status, a.content_type.as_str()), (status, JSON));
         let v: Value = serde_json::from_str(&a.body).unwrap();
         let error = json!({ "code": code, "message": message });
         assert_eq!(v["subsonic-response"]["error"], error, "{method} {id}");
 
         let a = s
-            .get(method, &[("id", id), ("f", "jsonp"), ("callback", "cb")])
+            .get(
+                method,
+                &[login, ("id", id), ("f", "jsonp"), ("callback", "cb")],
+            )
             .await;
         assert_eq!((a.status, a.content_type.as_str()), (status, JSONP));
         assert!(a.body.starts_with("cb({"), "{}", a.body);
