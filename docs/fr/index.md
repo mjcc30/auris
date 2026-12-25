@@ -34,7 +34,7 @@ altération — jusqu'au **DSD256**.
 - **Bit-perfect** : aucun ré-échantillonnage, DSD64–256 via DoP jusqu'au DAC.
 - **Interface web style Spotify**, embarquée dans le binaire, pilotable depuis
   n'importe quel écran du réseau.
-- **Mise à jour automatique** depuis les releases GitHub.
+- **Avis de mise à jour** depuis les releases GitHub : Auris n'installe jamais une mise à jour tout seul.
 - **AGPL v3** : le code reste libre, les plugins communautaires inclus.
 
 ## Installation en une ligne

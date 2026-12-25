@@ -13,7 +13,7 @@ A cross-platform audiophile music player in a **single Rust binary** — the Vol
 - Music hosted on a **NAS** (SMB/CIFS, UPnP/DLNA, HTTP) or locally
 - **Bit-perfect** output to a USB DAC, from PCM up to **DSD256** (via DoP)
 - Controllable from any browser (phone, tablet, PC) with a **Spotify-like** interface
-- **Automatic updates** from GitHub releases
+- **Update notice** from GitHub releases: Auris never installs an update by itself
 - Turnkey: **Raspberry Pi**, Linux, macOS, Windows — a single file to run
 
 ![Auris web interface — home](docs/assets/screenshot-home.png)
@@ -44,8 +44,9 @@ docker run -d --name auris -p 3000:3000 \
 ```
 
 Other methods: `.deb` / `.rpm` package, Windows installer `auris-setup-x64.exe`,
-`brew install mjcc30/auris`, `winget install mjcc30.Auris`, flatpak, `nix run …#auris`,
-or a ready-to-flash disk image (PC x86_64 / Raspberry Pi) — see [docs/en/install.md](docs/en/install.md).
+flatpak bundle, `nix run …#auris`, or a ready-to-flash disk image (PC x86_64 /
+Raspberry Pi), see [docs/en/install.md](docs/en/install.md).
+The Homebrew and winget packages are not published yet.
 
 From source:
 
@@ -97,7 +98,7 @@ lsof -ti :3000 | xargs -r kill
 | Bit-perfect DAC | ✅ PCM DXD, **DSD256 (DoP)** | ✅ | ✅ | ⚠️ | ✅ |
 | Mobile web interface | ✅ Spotify-like | ✅ | ✅ | ✅ | ✅ |
 | Native mobile apps | ✅ via **OpenSubsonic API** | ⚠️ paid | ⚠️ | ✅ | ✅ |
-| Automatic update | ✅ | ⚠️ | ⚠️ | ✅ | ✅ |
+| Automatic update | ⚠️ checks, you install | ⚠️ | ⚠️ | ✅ | ✅ |
 | Web radio recording | ✅ (auto split) | ❌ | ❌ | ❌ | ❌ |
 
 Detailed comparison and FAQ ("alternative to Volumio", "self-hosted music server"):

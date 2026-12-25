@@ -7,6 +7,7 @@
 `install.sh` ne connaît que les binaires Linux : x86_64, aarch64 et ARM 32 bits (armv7).
 Sous Windows et macOS, utilisez l'[installeur Windows](#installeur-windows-exe-inno-setup)
 ou un [binaire seul](#binaires-seuls-linux-macos-windows).
+Les paquets Homebrew et winget ne sont pas encore publiés.
 
 ```bash
 # pour votre compte seulement, sans root :
@@ -160,7 +161,7 @@ curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | sudo
 Le script installe la dernière version stable (la nightly avec `--nightly`, ou tant
 qu'aucune version stable n'existe) dans `/usr/local/bin/auris` : le binaire `aarch64` sur
 un système 64 bits, le binaire `armv7` sur un système 32 bits. Il installe les paquets
-manquants (ALSA, ffmpeg, python3), et crée l'utilisateur `auris`, le data-dir
+manquants (ALSA et ffmpeg, plus python3 sur un système 32 bits seulement), et crée l'utilisateur `auris`, le data-dir
 `/var/lib/auris` et l'unité systemd `auris.service` (démarrage auto au boot). Pour le
 retirer, voir [Désinstaller](#desinstaller).
 
@@ -185,27 +186,6 @@ curl -fsSLO "https://github.com/mjcc30/auris/releases/download/$V/auris-${V#v}-1
 sudo dnf install ./auris-*-1.x86_64.rpm
 ```
 
-## Homebrew (macOS Apple Silicon)
-
-Pas encore disponible : le tap `mjcc30/auris` n'est pas publié. D'ici là, utilisez le
-[binaire seul](#binaires-seuls-linux-macos-windows).
-
-```bash
-brew tap mjcc30/auris
-brew install auris
-brew services start auris    # service launchd, http://localhost:3000
-```
-
-## winget (Windows 10/11)
-
-Pas encore disponible : le paquet n'est pas dans le dépôt winget. D'ici là, utilisez
-l'installeur ci-dessous.
-
-```powershell
-winget install mjcc30.Auris
-auris serve --port 3000    # ou via le menu Démarrer
-```
-
 ## Installeur Windows (.exe, Inno Setup)
 
 Téléchargez `auris-setup-x64.exe` dans les [releases](https://github.com/mjcc30/auris/releases)
@@ -220,7 +200,6 @@ Téléchargez `auris-setup-x64.exe` dans les [releases](https://github.com/mjcc3
 curl -fsSLO https://github.com/mjcc30/auris/releases/download/v0.9.1/auris.flatpak
 flatpak install --user auris.flatpak
 flatpak run audio.auris.Auris serve --port 3000
-# ou via Flathub quand le paquet y sera soumis : flatpak install flathub audio.auris.Auris
 ```
 
 ## Nix (Linux x86_64/aarch64, macOS arm64)

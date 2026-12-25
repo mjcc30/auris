@@ -31,7 +31,7 @@ reaches your DAC exactly as stored, unaltered — up to **DSD256**.
 - **Bit-perfect**: no resampling, DSD64–256 via DoP straight to the DAC.
 - **Spotify-style web UI**, embedded in the binary, controllable from any
   screen on the network.
-- **Automatic updates** from GitHub releases.
+- **Update notice** from GitHub releases: Auris never installs an update by itself.
 - **AGPL v3**: the code stays free, community plugins included.
 
 ## One-line install
