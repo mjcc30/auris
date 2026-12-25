@@ -13,6 +13,8 @@ Vérifie, sans les construire :
     Dockerfile multi-stage, manifest.toml schéma v2, scripts Yunohost en bash -n
   - docs/install.md mentionne chaque méthode (script, .deb, .rpm, brew, winget,
     image, docker, casaos, yunohost)
+  - README and install pages: every `releases/download/nightly/auris-…` link
+    names a file nightly.yml publishes
 
 Usage : python3 packaging/lint.py   (exit 1 si au moins une erreur)
 """
@@ -289,6 +291,38 @@ def check_docs() -> None:
         ok("docs/en/install.md: all install methods documented")
 
 
+def unpublished_nightly_links(nightly_yml: str, page: str) -> list[str]:
+    """`auris-…` files `page` links under the nightly that nightly.yml does not publish (#1088)."""
+    import yaml
+
+    build = yaml.safe_load(nightly_yml)["jobs"]["build"]
+    paths = [
+        line
+        for step in build["steps"]
+        if step.get("uses", "").startswith("actions/upload-artifact")
+        for line in step["with"]["path"].splitlines()
+    ]
+    targets = [m["target"] for m in build["strategy"]["matrix"]["include"]]
+    published = {p.replace("${{ matrix.target }}", t) for p in paths for t in targets}
+    # The publishing job signs the archives.
+    published |= {f"{p}.minisig" for p in published if p.endswith(".tar.gz")}
+    linked = re.findall(r"releases/download/nightly/(auris-[\w.-]*\w)", page)
+    return [name for name in linked if name not in published]
+
+
+def check_nightly_links() -> None:
+    workflow = (ROOT / ".github/workflows/nightly.yml").read_text(encoding="utf-8")
+    missing = [
+        (page, name)
+        for page in ("README.md", "docs/fr/README.md", "docs/en/install.md", "docs/fr/install.md")
+        for name in unpublished_nightly_links(workflow, (ROOT / page).read_text(encoding="utf-8"))
+    ]
+    for page, name in missing:
+        err(f"{page}: links {name} under the nightly release, nightly.yml does not publish it")
+    if not missing:
+        ok("nightly download links: all published by nightly.yml")
+
+
 def main() -> int:
     bash_files = ["install.sh", "uninstall.sh", "packaging/image/build-image.sh"]
     ynh_scripts = ROOT / "packaging/yunohost/scripts"
@@ -309,6 +343,7 @@ def main() -> int:
     check_workflows()
     check_docker()
     check_docs()
+    check_nightly_links()
     if errors:
         print(f"\n{len(errors)} erreur(s)")
         return 1

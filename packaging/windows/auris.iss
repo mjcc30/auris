@@ -1,5 +1,5 @@
 ; Installeur Inno Setup pour Auris (Windows x64).
-; Compilé en CI (job installer-win de release.yml) :
+; Built in CI by build-installer.ps1 (release.yml and nightly.yml):
 ;   iscc /DAppDir=<dir contenant auris.exe> packaging\windows\auris.iss
 ; La version est réécrite par packaging/windows/update-iss.py à chaque release.
 #define MyAppName "Auris"
@@ -39,14 +39,14 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
-Name: "autostart"; Description: "Démarrer Auris au login (interface web http://localhost:3000)"; Flags: checkedonce
+Name: "autostart"; Description: "{cm:AutoStartProgram,Auris}"; Flags: checkedonce
 
 [Files]
 Source: "{#AppDir}\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\Auris"; Filename: "{app}\{#MyAppExeName}"
-Name: "{group}\Désinstaller Auris"; Filename: "{uninstallexe}"
+Name: "{group}\{cm:UninstallProgram,Auris}"; Filename: "{uninstallexe}"
 Name: "{commondesktop}\Auris"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Registry]
@@ -56,4 +56,4 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Parameters: "serve --port 3000"; \
-  Description: "Lancer Auris maintenant"; Flags: nowait postinstall skipifsilent unchecked
+  Description: "{cm:LaunchProgram,Auris}"; Flags: nowait postinstall skipifsilent
