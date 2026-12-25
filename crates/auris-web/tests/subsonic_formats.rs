@@ -220,8 +220,10 @@ async fn extensions_are_public_and_nothing_else_is() {
     let s = Server::start(Some("sesame")).await;
     // a stream only starts in the middle with ffmpeg, which CI does not have
     let converts = auris_player::ffmpeg::ffmpeg_disponible();
-    let names = ["formPost", "transcodeOffset"];
-    let names = &names[..if converts { 2 } else { 1 }];
+    let mut names = vec!["formPost", "songLyrics"];
+    if converts {
+        names.insert(1, "transcodeOffset");
+    }
     let extension = |name: &&str| json!({ "name": name, "versions": [1] });
     let extensions: Vec<Value> = names.iter().map(extension).collect();
     let r = s.json("getOpenSubsonicExtensions", &[]).await;
@@ -272,7 +274,7 @@ async fn a_user_can_do_what_the_api_offers() {
             "adminRole": true,
             "settingsRole": false,
             "uploadRole": false,
-            "commentRole": false,
+            "commentRole": true,
             "podcastRole": false,
             "jukeboxRole": false,
             "shareRole": false,

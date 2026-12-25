@@ -89,6 +89,37 @@ fn the_queue_of_the_apps_survives_a_restart() {
 }
 
 #[test]
+fn ratings_and_bookmarks_survive_a_restart_and_are_restored() {
+    let root = tmp("marks");
+    std::fs::create_dir_all(root.join("music")).unwrap();
+    let lib = open(&root);
+    lib.set_rating("a", 9).unwrap();
+    lib.set_rating("b", 2).unwrap();
+    lib.set_rating("b", 0).unwrap();
+    lib.set_rating("none", 0).unwrap();
+    lib.set_bookmark("a", 10, "x").unwrap();
+    let first = lib.bookmarks()[0].clone();
+    lib.set_bookmark("a", 20, "").unwrap();
+    drop(lib);
+    let lib = open(&root);
+    assert_eq!(lib.ratings(), [("a".to_string(), 5)].into());
+    let saved = lib.bookmarks();
+    assert_eq!((saved.len(), saved[0].position_ms), (1, 20));
+    assert_eq!(saved[0].created_at, first.created_at);
+    lib.delete_bookmark("none").unwrap();
+
+    // a restore replaces what is there
+    lib.restore_ratings(&[("c".to_string(), 1)].into()).unwrap();
+    lib.restore_bookmarks(std::slice::from_ref(&first)).unwrap();
+    assert_eq!(lib.ratings(), [("c".to_string(), 1)].into());
+    assert_eq!(lib.bookmarks(), std::slice::from_ref(&first));
+    lib.restore_bookmarks(&[]).unwrap();
+    assert!(lib.bookmarks().is_empty());
+    drop(lib);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
 fn an_album_and_its_artist_name_the_track_of_their_cover() {
     let root = tmp("cover-id");
     let music = root.join("music");

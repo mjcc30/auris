@@ -170,12 +170,21 @@ pub fn rank_tracks(tracks: Vec<Track>, seed: &MixSeed, limit: usize) -> Vec<Trac
         .collect()
 }
 
-/// Builds the mix: (ranked tracks, similar artists, seed name).
+/// The similar artists already looked up, without asking again.
+pub(crate) fn cached_similar(artist_name: &str) -> Vec<String> {
+    let cache = similar_cache().lock().unwrap_or_else(|e| e.into_inner());
+    let found = cache.get(&artist_name.trim().to_lowercase());
+    found.map(|(_, names)| names.clone()).unwrap_or_default()
+}
+
+/// Builds the mix: (ranked tracks, similar artists, seed name). `lookup` allows
+/// asking MusicBrainz for similar artists.
 pub async fn build_mix(
     s: &AppState,
     kind: &str,
     id: &str,
     limit: usize,
+    lookup: bool,
 ) -> ApiResult<(Vec<Track>, Vec<String>, String)> {
     let lib = &s.library;
     // (display name, display artist, artist key, seed album, genres, track to exclude)
@@ -239,7 +248,11 @@ pub async fn build_mix(
             .into());
         }
     };
-    let similar = similar_artist_names(s, &artist_display).await;
+    let similar = if lookup {
+        similar_artist_names(s, &artist_display).await
+    } else {
+        Vec::new()
+    };
     let seed = MixSeed {
         name: seed_name.clone(),
         artist_key,
@@ -274,7 +287,7 @@ pub async fn post_mix(
     Json(body): Json<MixBody>,
 ) -> ApiResult<Json<Value>> {
     let limit = body.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, 500);
-    let (tracks, similar, seed_name) = build_mix(&s, &body.kind, &body.id, limit).await?;
+    let (tracks, similar, seed_name) = build_mix(&s, &body.kind, &body.id, limit, true).await?;
     Ok(Json(json!({
         "kind": body.kind,
         "seed": seed_name,

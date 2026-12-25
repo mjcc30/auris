@@ -28,6 +28,18 @@ impl Library {
             .collect()
     }
 
+    /// A track with lyrics in its tags, by title and, unless empty, artist.
+    pub fn track_with_lyrics(&self, artist: &str, title: &str) -> Option<Track> {
+        let (artist, title) = (fold(artist), fold(title));
+        let tracks = self.shared_tracks();
+        let found = tracks.iter().find(|t| {
+            t.lyrics.as_deref().is_some_and(|l| !l.trim().is_empty())
+                && fold(&t.title) == title
+                && (artist.is_empty() || fold(&t.artist) == artist)
+        });
+        found.cloned()
+    }
+
     /// Search grouped by type, Nova-style (#71): tracks, albums, artists, playlists.
     /// `source_id` restricts the search to one source (albums/artists/playlists filtered
     /// accordingly). Each group is capped at `SEARCH_CAP` items, `total` keeps the

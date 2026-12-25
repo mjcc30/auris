@@ -119,6 +119,7 @@ fn a_replaced_album_leaves_its_favorite_pin_and_link_to_the_other_939() {
         f.lib.toggle_pin(PinKind::Album, id).unwrap();
     }
     f.lib.toggle_favorite(FavKind::Track, "old").unwrap();
+    f.lib.set_rating("old", 4).unwrap();
     let link = |kind| f.lib.create_share(kind, "old", "x", None).unwrap().token;
     let (album, track) = (link(ShareKind::Album), link(ShareKind::Track));
 
@@ -132,6 +133,7 @@ fn a_replaced_album_leaves_its_favorite_pin_and_link_to_the_other_939() {
     assert_eq!(f.lib.pins().albums, ["gone", "new", "other"]);
     assert_eq!(f.lib.favorite_albums()[0].id, "new");
     assert_eq!(f.lib.pinned_albums()[0].id, "new");
+    assert_eq!(f.lib.ratings(), [("new".to_string(), 4)].into());
     assert_eq!(f.lib.share(&album).unwrap().id, "new");
     // the id of a track, even if it is the same
     assert_eq!(f.lib.favorites().tracks, ["old"]);

@@ -1,7 +1,8 @@
 //! Favorites (#103, #840): `star`/`unstar`, `getStarred`/`getStarred2` and the
-//! `starred` attribute of songs, albums and artists.
+//! `starred` attribute of songs, albums and artists. Ratings (#1086):
+//! `setRating` and `userRating`.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use auris_core::{AlbumList, FavKind, Favorites};
 use auris_library::Library;
@@ -11,6 +12,7 @@ use super::{
     handlers::Call,
     reply::{Reply, fail, missing, not_saved, ok},
     serialize::{AlbumShape, Entities},
+    util::param,
 };
 
 pub(super) fn answer(call: &Call) -> Option<Reply> {
@@ -20,6 +22,7 @@ pub(super) fn answer(call: &Call) -> Option<Reply> {
         "unstar" => star(lib, call.pairs, false),
         "getStarred" => starred(lib, "starred", Entities::album_folder),
         "getStarred2" => starred(lib, "starred2", Entities::album_entry),
+        "setRating" => set_rating(lib, call),
         _ => return None,
     })
 }
@@ -29,11 +32,12 @@ pub(super) fn answer(call: &Call) -> Option<Reply> {
 /// presence of the attribute, and typed ones still parse a valid date.
 const STARRED_DATE_UNKNOWN: &str = "1970-01-01T00:00:00Z";
 
-/// Snapshot of the favorites, for the serializers.
+/// Snapshot of the favorites and ratings, for the serializers.
 pub(super) struct Stars {
     tracks: HashSet<String>,
     albums: HashSet<String>,
     artists: HashSet<String>,
+    ratings: BTreeMap<String, u8>,
 }
 
 impl Stars {
@@ -43,12 +47,16 @@ impl Stars {
             tracks: f.tracks.into_iter().collect(),
             albums: f.albums.into_iter().collect(),
             artists: f.artists.into_iter().collect(),
+            ratings: lib.ratings(),
         }
     }
 
-    /// Adds `starred` to a serialized entity when it is a favorite; the
-    /// attribute is absent otherwise.
+    /// Adds `starred` to a serialized entity when it is a favorite, and
+    /// `userRating` when it is rated; both are absent otherwise.
     pub(super) fn mark(&self, kind: FavKind, id: &str, entity: &mut Value) {
+        if let Some(rating) = self.ratings.get(id) {
+            entity["userRating"] = json!(rating);
+        }
         let set = match kind {
             FavKind::Track => &self.tracks,
             FavKind::Album => &self.albums,
@@ -112,6 +120,28 @@ fn star(lib: &Library, pairs: &[(String, String)], on: bool) -> Reply {
         }
     }
     ok(json!({}))
+}
+
+/// `setRating`: `rating` from 1 to 5, 0 removes it.
+fn set_rating(lib: &Library, call: &Call) -> Reply {
+    let Some(id) = param(call.params, "id") else {
+        return missing("id");
+    };
+    let Some(rating) = param(call.params, "rating") else {
+        return missing("rating");
+    };
+    let Some(rating) = rating.parse::<u8>().ok().filter(|r| *r <= 5) else {
+        return fail(0, "rating must be 0 to 5");
+    };
+    let kinds = [FavKind::Track, FavKind::Album, FavKind::Artist];
+    // the rating of what left the library can still be removed
+    if !kinds.into_iter().any(|k| in_library(lib, k, id)) && !lib.ratings().contains_key(id) {
+        return fail(70, &format!("Not found: {id}"));
+    }
+    match lib.set_rating(id, rating) {
+        Ok(()) => ok(json!({})),
+        Err(e) => not_saved(&e),
+    }
 }
 
 /// `getStarred` (`key` = `starred`) and `getStarred2` (`starred2`): same data,

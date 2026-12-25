@@ -1,5 +1,8 @@
 //! The server itself: `ping`, `getLicense`, `getMusicFolders`,
-//! `getScanStatus`, `startScan`, `getUser`, `getOpenSubsonicExtensions`.
+//! `getScanStatus`, `startScan`, `getUser`, `getOpenSubsonicExtensions`, and
+//! `getInternetRadioStations`.
+
+use std::collections::HashSet;
 
 use auris_library::Library;
 use serde_json::{Value, json};
@@ -11,6 +14,7 @@ use super::{
     transcode,
     util::param,
 };
+use crate::radios;
 
 pub(super) fn answer(call: &Call) -> Option<Reply> {
     let lib = &call.state.library;
@@ -24,6 +28,7 @@ pub(super) fn answer(call: &Call) -> Option<Reply> {
         "startScan" => start_scan(lib),
         "getUser" => user(call),
         "getOpenSubsonicExtensions" => extensions(),
+        "getInternetRadioStations" => radios(call),
         _ => return None,
     })
 }
@@ -56,6 +61,22 @@ fn scan_status(lib: &Library) -> Reply {
     } }))
 }
 
+/// The radios of Auris, read only: favorites first, then those built in and
+/// those of the sources. An address listed twice is shown once.
+fn radios(call: &Call) -> Reply {
+    let list = radios::list_radios(call.state);
+    let mut seen = HashSet::new();
+    let stations: Vec<Value> = list
+        .favorites
+        .into_iter()
+        .chain(list.builtin)
+        .chain(list.sources)
+        .filter(|r| seen.insert(r.url.clone()))
+        .map(|r| json!({ "id": r.id, "name": r.name, "streamUrl": r.url }))
+        .collect();
+    ok(json!({ "internetRadioStations": { "internetRadioStation": stations } }))
+}
+
 /// Auris has no accounts: any name is the one user. A role is true when a
 /// method of this API does it: `adminRole` for `startScan`, that the other
 /// servers keep for the administrator.
@@ -74,7 +95,8 @@ fn user(call: &Call) -> Reply {
         "adminRole": true,
         "settingsRole": false,
         "uploadRole": false,
-        "commentRole": false,
+        // "comments and ratings"
+        "commentRole": true,
         "podcastRole": false,
         "jukeboxRole": false,
         "shareRole": false,

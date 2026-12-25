@@ -1,6 +1,8 @@
 //! Listening log: playback history and skips, both capped.
 
-use auris_core::{HistoryEntry, MutexExt, Result, SkipEntry, Track};
+use std::collections::HashMap;
+
+use auris_core::{HistoryEntry, MutexExt, Result, SkipEntry, Track, fold};
 
 use crate::{Library, TREE_HISTORY, TREE_SKIPS, dec, enc, se};
 
@@ -78,6 +80,33 @@ impl Library {
         self.history(limit)
             .into_iter()
             .filter_map(|e| self.track(&e.track_id).map(|t| (t, e.played_at)))
+            .collect()
+    }
+
+    /// Songs of an artist that were played or rated: the most played first, as
+    /// counted in the history, then the best rated (#1086).
+    pub fn top_tracks(&self, artist: &str, count: usize) -> Vec<Track> {
+        let artist = fold(artist);
+        let mut plays: HashMap<String, usize> = HashMap::new();
+        for e in self.history_entries() {
+            *plays.entry(e.track_id).or_default() += 1;
+        }
+        let ratings = self.ratings();
+        let tracks = self.shared_tracks();
+        let mut top: Vec<(usize, u8, &Track)> = tracks
+            .iter()
+            .filter_map(|t| {
+                let plays = plays.get(&t.id).copied().unwrap_or(0);
+                let rating = ratings.get(&t.id).copied().unwrap_or(0);
+                let known = plays > 0 || rating > 0;
+                (known && (fold(&t.artist) == artist || fold(&t.album_artist) == artist))
+                    .then_some((plays, rating, t))
+            })
+            .collect();
+        top.sort_by(|a, b| (b.0, b.1, &a.2.title).cmp(&(a.0, a.1, &b.2.title)));
+        top.into_iter()
+            .take(count)
+            .map(|(.., t)| t.clone())
             .collect()
     }
 

@@ -107,6 +107,8 @@ async fn backup_restore_roundtrip_zip_local() {
         .create_playlist("Ma liste", vec![tid.clone()])
         .unwrap();
     lib_a.record_play(&tid).unwrap();
+    lib_a.set_rating(&tid, 4).unwrap();
+    lib_a.set_bookmark(&tid, 1_000, "here").unwrap();
     let share = lib_a
         .create_share(ShareKind::Track, &tid, "Airbag", None)
         .unwrap();
@@ -141,6 +143,8 @@ async fn backup_restore_roundtrip_zip_local() {
         "data/history.json",
         "data/shares.json",
         "data/app_queue.json",
+        "data/ratings.json",
+        "data/bookmarks.json",
         "data/settings.json",
     ] {
         assert!(
@@ -169,7 +173,9 @@ async fn backup_restore_roundtrip_zip_local() {
         .json()
         .await
         .unwrap();
-    assert_eq!(r["files"].as_u64().unwrap(), 9);
+    assert_eq!(r["files"].as_u64().unwrap(), 11);
+    assert_eq!(lib_b.ratings(), lib_a.ratings());
+    assert_eq!(lib_b.bookmarks(), lib_a.bookmarks());
     assert_eq!(r["restored"]["favorites"], true);
     assert_eq!(r["restored"]["playlists"], 1);
     assert_eq!(r["restored"]["history"], 1);

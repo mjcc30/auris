@@ -2,6 +2,7 @@
 
 mod album_list;
 mod app_queue;
+mod bookmark;
 mod browse;
 mod control;
 pub mod error;
@@ -26,6 +27,7 @@ pub mod zip;
 
 pub use album_list::{AlbumFacts, AlbumList};
 pub use app_queue::AppQueue;
+pub use bookmark::Bookmark;
 pub use browse::{BrowseEntry, EntryMeta};
 pub use control::{ReloadReport, StopReply};
 pub use error::{AurisError, Result};

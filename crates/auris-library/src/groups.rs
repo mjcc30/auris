@@ -14,7 +14,7 @@ use crate::index::{album_key_of, merge_album_credits};
 use crate::migrate::{COPY_FREE_BYTES, room};
 use crate::{
     Memos, TREE_ALBUM_BY_KEY, TREE_ALBUMS, TREE_ARTIST_BY_KEY, TREE_ARTISTS, TREE_FAVS, TREE_PINS,
-    TREE_SHARES, TREE_TRACKS, dec, enc, se,
+    TREE_RATINGS, TREE_SHARES, TREE_TRACKS, dec, enc, se,
 };
 
 /// Repairs the entries of an existing library in the background: a scan can
@@ -99,6 +99,7 @@ pub(crate) fn regroup(store: &CoverStore, needed: u64) -> Result<usize> {
             let new = moved.get(&s.id).filter(|_| s.kind == ShareKind::Album);
             new.map(|id| s.id.clone_from(id)).is_some()
         })?,
+        rekey(store, TREE_RATINGS, &moved)?,
         album_entries,
         album_keys,
         artist_entries,
@@ -138,6 +139,25 @@ fn follow(ids: &mut Vec<String>, moved: &Moved) -> bool {
         .filter(|id| seen.insert(id.clone()))
         .collect();
     true
+}
+
+/// What to write for a tree whose keys are ids, to move the records of `moved`
+/// ids; the record the new id already has wins.
+fn rekey(store: &CoverStore, tree: &str, moved: &Moved) -> Result<Changes> {
+    let tree = store.db.open_tree(tree).map_err(se)?;
+    let (mut batch, mut count) = (Batch::default(), 0);
+    let mut taken = HashSet::new();
+    for (old, new) in moved {
+        let Some(record) = tree.get(old).map_err(se)? else {
+            continue;
+        };
+        if !tree.contains_key(new).map_err(se)? && taken.insert(new) {
+            batch.insert(new.as_bytes(), record);
+        }
+        batch.remove(old.as_bytes());
+        count += 1;
+    }
+    Ok(Changes { tree, batch, count })
 }
 
 /// What to write for the records of a tree that `edit` changes.
