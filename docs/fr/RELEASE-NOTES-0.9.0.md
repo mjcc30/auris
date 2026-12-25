@@ -138,7 +138,7 @@ choisies à la main ; la liste complète est liée à la fin.
   refusée (#589) ; `GET /api/settings` ne renvoie plus les secrets (#590).
 - **MPD** : quand un token d'accès est défini, les clients MPD doivent
   l'envoyer (#602).
-- Aucun tag `v0.9.x` : la v0.9.0 est la beta ; la v1.0.0 suit la vérification
-  finale.
+- La v0.9.0 est la beta, les versions `v0.9.x` la corrigent ; la v1.0.0 suit la
+  vérification finale.
 
 Liste complète : [v0.8.0...v0.9.0](https://github.com/mjcc30/auris/compare/v0.8.0...v0.9.0).

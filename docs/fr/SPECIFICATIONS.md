@@ -14,7 +14,7 @@ qui lit la musique d'un NAS et la délivre bit-perfect à un DAC (PCM jusqu'à
 |---|---|---|---|
 | Raspberry Pi 4/5 64 bits | `aarch64-unknown-linux-gnu` | Raspberry Pi OS 12 (Debian 12) | ubuntu + cross arm64 (libasound2-dev:arm64) |
 | Linux x86_64 | `x86_64-unknown-linux-gnu` | Debian 12 / Ubuntu 22.04 | ubuntu-latest |
-| macOS | `x86_64-apple-darwin`, `aarch64-apple-darwin` | macOS 13 Ventura | macos-14, macos-15 |
+| macOS | `aarch64-apple-darwin` | macOS 13 Ventura | macos-latest |
 | Windows x86_64 | `x86_64-pc-windows-msvc` | Windows 10 1809+ | windows-latest |
 
 Contrainte de build : **100 % Rust, aucune dépendance C** (pas de crate avec
@@ -34,7 +34,7 @@ crates/auris-sources  backends: local, SMB2/3, HTTP(S) range, UPnP/DLNA
 crates/auris-player   décodage + moteur de lecture + sortie audio (cpal)
 crates/auris-library  index embarqué (sled), scan, recherche
 crates/auris-web      API REST v1 + WebSocket + UI embarquée
-crates/auris-updater  self-update GitHub (self_update)
+crates/auris-updater  self-update GitHub
 ```
 
 Threads : moteur de commandes (1 thread) + worker de décodage par piste (1 thread)
@@ -105,12 +105,12 @@ fichier (local/SMB/HTTP/UPnP) -> SeekRead -> décodeur -> ringbuf -> callback cp
   l'`Origin` ne correspond ni à `Host` ni à `X-Forwarded-Host` reçoit un 403
   sur l'API protégée, jeton configuré ou non (#589).
 
-## 8. Mise à jour automatique
+## 8. Mises à jour
 
-- Releases GitHub `v*` du repo `mjcc30/auris`, assets `auris-<target>.tar.gz` (+ `.zip` Windows) + `checksums.txt` (SHA-256).
-- `self_update` (backend GitHub, TLS native) : vérification toutes les 6 h en
-  arrière-plan, application via `POST /api/system/update`, redémarrage manuel
-  (v1.1 : redémarrage automatique via service systemd).
+- Releases GitHub `v*` du repo `mjcc30/auris`, assets `auris-<target>.tar.gz` (+ `.zip` Windows) + `checksums-<target>.txt` (SHA-256).
+- Vérification toutes les 6 h en arrière-plan. Auris n'installe jamais une mise à
+  jour tout seul : vous l'installez depuis l'interface web ou avec `auris update`,
+  voir [Mises à jour](howto-updates.md).
 
 ## 9. Plugins communautaires
 

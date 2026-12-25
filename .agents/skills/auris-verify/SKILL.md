@@ -30,7 +30,8 @@ mkdir -p "$D"
 CARGO_TARGET_DIR="$T/target" cargo build --release -p auris
 # --host does not cover MPD, DLNA and Cast: switch them off before the first start.
 # Auris then finds a config.toml and adds NO default source: see section 2.
-printf 'mpd_port = 0\n[settings.network]\ndlna_renderer = false\n[settings.cast]\nenabled = false\n' > "$D/config.toml"
+# Without `volume`, a fresh instance starts at 80: too loud for a real output.
+printf 'mpd_port = 0\nvolume = 10\n[settings.network]\ndlna_renderer = false\n[settings.cast]\nenabled = false\n' > "$D/config.toml"
 "$T/target/release/auris" serve --no-open --no-auto-update --port 8799 --host 127.0.0.1 --data-dir "$D" &
 AURIS_PID=$!
 until curl -sf http://127.0.0.1:8799/api/system/info >/dev/null; do sleep 1; done
@@ -96,6 +97,8 @@ Safety:
 - Run a temporary binary from its own folder, with its own data folder, the
   `config.toml` and the flags of section 1, the sources of section 2, and its
   own port on 127.0.0.1 (SSH tunnel for a browser).
+- Before playing on a real output, check that `volume` in `/api/state` is the low
+  value of that `config.toml`: a fresh instance without it starts at 80.
 - Whatever the settings, the DLNA discovery socket (UDP 1900) and the multiroom
   beacon (UDP 3011) stay open: the temporary instance can show up as a peer of
   the Auris in service. Keep the run short and stop it as soon as it is measured.
@@ -107,8 +110,9 @@ Safety:
 
 Traps:
 
-- A source whose folder is missing when the server starts is refused at once:
-  to test a folder that disappears, take it away after the start.
+- Adding a source by hand is refused while its folder is missing. A server that
+  starts without the folder of a declared source keeps the source and uses it once
+  the folder is back (#1012); a version before #1012 does not start.
 - A mock of yt-dlp hides real failures: #1035 was found only with real links.
 
 ## 5. Stop and report

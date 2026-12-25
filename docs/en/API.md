@@ -9,8 +9,8 @@ another origin (`Origin` host other than `Host` / `X-Forwarded-Host`) get a
 
 | Method | Route | Body | Description |
 |---|---|---|---|
-| GET | `/api/state` | — | full player state (`PlayerState`) |
-| POST | `/api/player/play` | `{uri}` or `{track_id}` or `{queue:[Track], index}` | play |
+| GET | `/api/state` | — | full player state (`PlayerState`); shorter with the `x-queue-rev` header, see [Light state](#light-state-queue_rev) |
+| POST | `/api/player/play` | `{uri}` or `{track_id}` or `{queue:[Track], index}` | play; up to 32 MiB, see [Long track lists](#long-track-lists) |
 | POST | `/api/player/pause` · `/resume` · `/stop` · `/next` · `/prev` | — | controls |
 | POST | `/api/player/seek` | `{secs: number}` | position |
 | POST | `/api/player/volume` | `{volume: 0-100}` | volume |
@@ -42,6 +42,41 @@ when the source knows the codec but not the stream parameters without opening
 (a Deezer 30 s excerpt, an archive.org file judged by its extension) — no rate,
 depth or channel count is invented (#780).
 
+### Light state (`queue_rev`)
+
+The state repeats the whole queue, which is heavy when it is long. A client can
+say which queue it already holds, and gets the tracks only when they changed
+(#1023):
+
+- WebSocket: connect to `/ws?queue_rev=N`;
+- REST: send the header `x-queue-rev: N` with `GET /api/state`.
+
+`N` is the last `queue_rev` received, or `0` for a client that holds no queue.
+The answer is a `PlayerState` with one more field, `queue_rev`, the number of the
+present queue. `queue` is left out when that number is `N`: keep the tracks you
+have. When `queue` is there, replace your tracks and remember the new number.
+
+- The number changes at each edit of the queue. Compare it for equality only. It
+  is not reused after a restart of the server, so a client can send its last one
+  when it reconnects.
+- On `/ws`, the server remembers what it has sent on this connection. A light
+  client never receives the `queue` message: a change of the queue comes as a
+  `state` message that holds `queue`.
+- An answer of `GET /api/state` without `queue` carries `Cache-Control: no-store`.
+- Without the parameter or the header (or with a header that is not a number),
+  nothing changes: the whole state, without `queue_rev`.
+
+```bash
+curl -s localhost:3000/api/state -H 'x-queue-rev: 0'
+```
+
+### Long track lists
+
+`POST /api/player/play` and `POST /api/queue/append` accept a body of up to
+32 MiB (#1016): the 16,622 tracks of a real library take 10.8 MiB. Above it, the
+answer is `413` with `{"error": "track list too long: a request is limited to 32
+MiB"}`. The other routes that read JSON keep a limit of 2 MB.
+
 ## Queue
 
 | Method | Route | Description |
@@ -49,6 +84,7 @@ depth or channel count is invented (#780).
 | GET | `/api/queue` | the queue |
 | POST | `/api/queue` | adds a `Track` |
 | POST | `/api/queue/add` | `{uri}` adds a file **or a whole folder** (`src://id/...`) |
+| POST | `/api/queue/append` | `{uris: [...], titles?: [...]}` adds several files or folders at the end in one edit → `{added, state}`; `titles` follows the order of `uris`; up to 32 MiB, see [Long track lists](#long-track-lists) |
 | POST | `/api/queue/move` | `{from, to}` reorders (400 if out of bounds); `queue_index` follows the current track |
 | DELETE | `/api/queue/{index}` | removes |
 | POST | `/api/queue/clear` | clears (and stops) |
@@ -234,9 +270,27 @@ system sound server: a connected A2DP device is a cpal device named
 |---|---|---|
 | POST | `/api/player/output` | `{ "mode": "local" \| "browser" \| "cast", "client"?: "<id>" }` — "Play here": the current browser becomes the audio output; the mode is **persistent** (`output_mode` in `config.toml`). With `client` (#668), only that open UI gets the `/ws/audio` stream (target not persisted) |
 | GET | `/api/player/clients` | `{ "clients": [{ "id", "name" }], "target": "<id>" \| null }` — devices with an open UI (`/ws?client=<id>&name=<name>`) and the "Play here" target (#668) |
-| WS | `/ws/audio` | binary stream: `audio_spec` text frame (JSON) then interleaved f32 LE PCM, post-gain (UI volume active) |
+| WS | `/ws/audio` | binary stream: `audio_spec` text frame (JSON) then interleaved f32 LE PCM, post-gain (UI volume active); text messages below. `/ws/audio?client=<id>` says which device listens |
 
 `PlayerState.output_mode` = `"local"`, `"browser"` or `"cast"`.
+
+Text messages of `/ws/audio`:
+
+| Message | Meaning |
+|---|---|
+| `{"type":"audio_mode","mode":"browser","status":"playing"}` | output mode and player status, once, on connection |
+| `{"type":"audio_spec","sample_rate":44100,"channels":2}` | format of the PCM that follows: on connection when it is known, then each time a stream starts |
+| `{"type":"audio_flush"}` | drop the sound received and not played yet (#1061) |
+| `{"type":"audio_lag","skipped":12}` | the client reads too slowly: 12 pieces were skipped |
+
+`audio_flush` is sent when a command cuts the sound: stop, pause, jump, next,
+previous, another track or list, clearing the queue, a change of output during a
+track. It is **not** sent when a track ends by itself, at the end of the queue,
+when a source fails, on resume, on a change of volume, for a pause when nothing
+plays, or for a jump on a live radio: what the client still holds must then be
+heard. Only the "Play here" target receives it, or every client of `/ws/audio`
+when there is no target; the Cast stream ignores it. A client that plays ahead
+and ignores this message keeps playing old sound after a Stop or a Next.
 
 ## Chromecast (CastV2) output (#28)
 
@@ -270,7 +324,7 @@ to the Default Media Receiver (`CC1AD845`); a format change re-LOADs the stream.
 | DELETE | `/api/shares/{token}` | revokes the link (404 if unknown) |
 | GET | `/api/public/shares/{token}` | public JSON: metadata + tracks with `stream_url` |
 | GET | `/share/{token}` | public mini HTML page à la Nova (built-in audio player, track list) |
-| GET | `/share/{token}/stream` | audio stream of a "track" link (Content-Type per extension) |
+| GET | `/share/{token}/stream` | audio stream of a "track" link (Content-Type per extension): always `200` with the whole file, sent piece by piece (#990); `Range` is ignored (#1066) |
 | GET | `/share/{token}/stream/{track_id}` | stream of a track from an "album"/"playlist" link (404 if out of share) |
 
 Expired links are purged on read; the factory reset deletes them (stored in
@@ -288,9 +342,22 @@ Anything else answers error 40. Methods: `ping`, `getLicense`,
 `getMusicFolders`, `getScanStatus`, `getGenres`, `getArtists`, `getArtist`, `getAlbumList`,
 `getAlbumList2` (types `alphabeticalByName`, `alphabeticalByArtist`, `byGenre`, `recent`,
 `random`), `getAlbum`, `getSong`, `search3`, `getSongsByGenre`, `getPlaylists`, `getPlaylist`,
-`getNowPlaying`, `getCoverArt?id=<track_id>` (JPEG), `stream?id=<track_id>` (binary, `Range`
-supported, `bytes=-N` included → 206; 416 with `Content-Range: bytes */<size>` when the range is
-outside the file; an invalid or multiple range is ignored).
+`getNowPlaying`, `getCoverArt?id=<track_id>` (JPEG), `stream?id=<track_id>` and
+`download?id=<track_id>` (binary, see below).
+
+`stream` and `download` give the same answer: the file as it is, without conversion, sent piece by
+piece (#990).
+
+| Request | Answer |
+|---|---|
+| no `Range`, or an invalid or multiple one (ignored) | `200`, the whole file, `Content-Length`, `Accept-Ranges: bytes` |
+| `Range: bytes=0-99`, `bytes=100-` or `bytes=-100` | `206`, that part, `Content-Range: bytes <first>-<last>/<size>`, `Content-Length` of the part |
+| range outside the file | `416`, empty, `Content-Range: bytes */<size>` |
+| radio or line input: no end | `200` without `Content-Length` nor `Accept-Ranges`, `Range` ignored, until the client leaves |
+| unknown track, or a file that cannot be opened | error 70 in the JSON envelope |
+
+A file cut while it is being sent ends the connection with an error: the client must not take what it
+received for the whole file.
 
 `getAlbumList` answers under `albumList`, `getAlbumList2` under `albumList2`. The `albumId`,
 `parent` and `artistId` of a song and the `artistId` of an album are ids that `getAlbum` /
@@ -347,6 +414,10 @@ then on every change:
 {"type": "error",  "payload": {"message": "..."}}
 {"type": "scan",   "payload": { /* ScanStatus */ }}
 ```
+
+With `/ws?queue_rev=N`, the client receives the queue only when it changed, inside
+the `state` message: see [Light state](#light-state-queue_rev). Adding a list or a
+folder is one edit: one `queue` message, not one per track (#1023).
 
 ## Examples
 

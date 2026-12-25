@@ -2,30 +2,53 @@
 
 > **Release channel (#285):** stable packages (.deb/.rpm/.flatpak/installer) are published from v0.9.1 on. `install.sh` installs the latest stable release. It installs the rolling **`nightly`** prerelease, rebuilt every night from `main`, with `--nightly` or while no stable release exists.
 
-## User install (default, no root) — cross-platform
+## Install script (Linux)
 
-Since part B of #422, `install.sh` installs **without administrator privileges**
-into the current user's profile, and the nightly update runs **without `sudo`**:
-the binary replaces itself (the kernel replaces the running process, the PID is
-kept) then deletes the old `auris.old` binary. The `auris-self-install` helper and
-the sudoers rule are no longer needed (they remain for `--system` mode only).
+`install.sh` knows the Linux builds only: x86_64, aarch64 and 32-bit ARM (armv7).
+On Windows and macOS, use the [Windows installer](#windows-installer-exe-inno-setup)
+or a [standalone binary](#standalone-binaries-linux-macos-windows).
+The Homebrew and winget packages are not published yet.
 
 ```bash
+# for your account only, no root:
 curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | bash
-# historical system mode (root, /usr/local/bin, system service):
+# for the whole machine, as root:
 curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | sudo bash -s -- --system
 ```
 
-| Platform | Binary | Data | Autostart | Update |
-|---|---|---|---|---|
-| Linux (x86_64/aarch64) | `~/.local/bin/auris` | `~/.local/share/auris` | `systemctl --user` (unit `~/.config/systemd/user/auris.service`, linger recommended on headless) | automatic, no sudo |
-| Windows 10/11 | `%USERPROFILE%\.local\bin\auris.exe` | `%APPDATA%\Auris` | per-user scheduled task at login | automatic, no admin |
-| macOS (arm64) | `~/.local/bin/auris` (or `~/Applications`) | `~/Library/Application Support/Auris` | LaunchAgent `~/Library/LaunchAgents/audio.auris.auris.plist` | automatic, no admin |
+Without `--user` or `--system`, the account that runs the script decides: root does
+the system install, any other account the user install (#1041).
 
-Uninstall: `bash uninstall.sh --user` (or `--system` / `--purge` depending on the
-install mode). Updates verify the SHA-256 checksum of the downloaded binary against
-the official `checksums-<triple>.txt` before installing anything, and restore the old
-binary (`auris.old`) on failure.
+| Mode | Binary | Data | Service | Update |
+|---|---|---|---|---|
+| `--user` | `~/.local/bin/auris` | `~/.local/share/auris` | `systemctl --user` (unit `~/.config/systemd/user/auris.service`, linger recommended on headless) | from the web UI or with `auris update`, no `sudo` |
+| `--system` | `/usr/local/bin/auris` | `/var/lib/auris` | `auris.service`, runs as the `auris` user, starts at boot | run the install command again: your `config.toml` is kept, with a dated copy |
+
+In a user install the binary replaces itself (#422): it checks the SHA-256 of the
+download against the official `checksums-<triple>.txt`, restores the old binary
+(`auris.old`) on failure, and deletes `auris.old` at the next start. A system
+install cannot do this by itself: the script does not install the
+[privileged helper](PACKAGING.md#self-update-from-the-settings-ui-system-installs-309),
+see #984.
+
+### Uninstall
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/mjcc30/auris/main/uninstall.sh
+bash uninstall.sh          # user install
+sudo bash uninstall.sh     # system install
+```
+
+The script removes the service and the binary, and keeps your data. With
+`--purge` it also deletes, without asking:
+
+- system install: the whole `/var/lib/auris` folder (settings, library index,
+  covers, playlists, favorites, and any other file you put there) and the
+  `auris` user;
+- user install: the whole `~/.local/share/auris` folder.
+
+Your music folders elsewhere are not touched. Copy the data folder first if you
+may want it back.
 
 ## First launch — 3 steps (tutorial)
 
@@ -133,9 +156,12 @@ curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | sudo
 # then: http://raspberrypi.local:3000
 ```
 
-The script installs the latest **`nightly`** build (the `aarch64` binary) into `/usr/local/bin/auris`, creates
-the `auris` user, the data-dir `/var/lib/auris` and the systemd unit
-`auris.service` (auto-start at boot). Uninstall: `sudo bash uninstall.sh --system`.
+The script installs the latest stable release (the nightly with `--nightly`, or while no
+stable release exists) into `/usr/local/bin/auris`: the `aarch64` binary on a 64-bit
+system, the `armv7` one on a 32-bit system. It installs the missing packages (ALSA and
+ffmpeg, plus python3 on a 32-bit system only), and creates the `auris` user, the data-dir `/var/lib/auris` and the
+systemd unit `auris.service` (auto-start at boot). To remove it, see
+[Uninstall](#uninstall).
 
 ## .deb package (Debian / Ubuntu / Raspberry Pi OS)
 
@@ -147,7 +173,8 @@ sudo apt install ./auris_*-1_amd64.deb
 ```
 
 Verify integrity with the `.sha256` file published next to the package.
-Removal: `sudo apt purge auris`.
+Removal: `sudo apt remove auris` keeps your data; `sudo apt purge auris` also
+deletes `/var/lib/auris` and the `auris` user.
 
 ## .rpm package (Fedora / RHEL / openSUSE)
 
@@ -157,25 +184,10 @@ curl -fsSLO "https://github.com/mjcc30/auris/releases/download/$V/auris-${V#v}-1
 sudo dnf install ./auris-*-1.x86_64.rpm
 ```
 
-## Homebrew (macOS Apple Silicon)
-
-```bash
-brew tap mjcc30/auris
-brew install auris
-brew services start auris    # launchd service, http://localhost:3000
-```
-
-## winget (Windows 10/11)
-
-```powershell
-winget install mjcc30.Auris
-auris serve --port 3000    # or via the Start menu
-```
-
 ## Windows installer (.exe, Inno Setup)
 
 Download `auris-setup-x64.exe` from the [releases](https://github.com/mjcc30/auris/releases)
-(check with the neighbouring `.sha256`) and run it: it installs Auris into
+(check it with `checksums-installer-win.txt`, published next to it) and run it: it installs Auris into
 `C:\Program Files\Auris`, creates shortcuts and can start Auris at login
 (web UI http://localhost:3000).
 
@@ -186,7 +198,6 @@ Download `auris-setup-x64.exe` from the [releases](https://github.com/mjcc30/aur
 curl -fsSLO https://github.com/mjcc30/auris/releases/download/v0.9.1/auris.flatpak
 flatpak install --user auris.flatpak
 flatpak run audio.auris.Auris serve --port 3000
-# or via Flathub once the package is submitted: flatpak install flathub audio.auris.Auris
 ```
 
 ## Nix (Linux x86_64/aarch64, macOS arm64)
@@ -208,6 +219,11 @@ From the [releases](https://github.com/mjcc30/auris/releases), download:
 
 - `auris-pc-vX.Y.Z.img.xz` — x86_64 PC (embedded Debian stable, BIOS/UEFI bootable)
 - `auris-rpi-vX.Y.Z.img.xz` — Raspberry Pi 4/5 (Raspberry Pi OS Lite arm64, ssh enabled on first boot)
+
+The images are built on request, not with each release: a version may have none. The
+[`nightly` prerelease](https://github.com/mjcc30/auris/releases/tag/nightly) holds
+`auris-pc-nightly.img.xz` and `auris-rpi-nightly.img.xz`, which can be older than the
+binaries next to them. The `.img.sha256` file is the checksum of the unpacked `.img`.
 
 ```bash
 xz -dkc auris-rpi-vX.Y.Z.img.xz | sudo dd of=/dev/sdX bs=4M status=progress conv=fsync

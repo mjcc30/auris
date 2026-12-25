@@ -102,9 +102,9 @@ kanban ticket with acceptance criteria (see [USER_STORIES.md](USER_STORIES.md)).
       play/pause/next/prev/seek + position in the mobile OS controls) (#95)
 - [x] **Docker / CasaOS / Yunohost**: official GHCR image + `docker-compose.yml`
       provided (#109)
-- [x] Automatic update (check + button + SHA-256 checksums) (#7)
-- [x] Turnkey install: `install.sh` Raspberry Pi + systemd unit,
-      macOS packages (brew) and Windows (winget) — public repos
+- [x] Update check and install button, SHA-256 checksums (#7)
+- [x] Turnkey install: `install.sh` Raspberry Pi + systemd unit. The Homebrew
+      and winget packages are not published yet
 - [x] Showcase site + documentation (GitHub Pages, auris.audio domain) (#10)
 - [x] Optional token authentication on the API, Navidrome-style (#97)
 - [x] Full fr/en i18n + community language packs (#96, #112)

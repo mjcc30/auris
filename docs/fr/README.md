@@ -11,7 +11,7 @@ Lecteur audiophile cross-plateforme en **un seul binaire Rust** — l'esprit Vol
 - Musique hébergée sur un **NAS** (SMB/CIFS, UPnP/DLNA, HTTP) ou en local
 - Sortie **bit-perfect** vers un DAC USB, du PCM jusqu'au **DSD256** (via DoP)
 - Pilotable depuis n'importe quel navigateur (téléphone, tablette, PC) avec une interface **style Spotify**
-- **Mise à jour automatique** depuis les releases GitHub
+- **Avis de mise à jour** depuis les releases GitHub : Auris n'installe jamais une mise à jour tout seul
 - Clé en main : **Raspberry Pi**, Linux, macOS, Windows — un seul fichier à lancer
 
 ![Interface web Auris — accueil](../assets/screenshot-home.png)
@@ -34,8 +34,9 @@ http://<ip-de-la-machine>:3000
 ```
 
 Autres méthodes : paquet `.deb` / `.rpm`, installeur Windows `auris-setup-x64.exe`,
-`brew install mjcc30/auris`, `winget install mjcc30.Auris`, flatpak, `nix run …#auris`,
-ou image disque prête à flasher (PC x86_64 / Raspberry Pi) — voir [docs/install.md](../en/install.md).
+bundle flatpak, `nix run …#auris`, ou image disque prête à flasher (PC x86_64 /
+Raspberry Pi), voir [docs/fr/install.md](install.md).
+Les paquets Homebrew et winget ne sont pas encore publiés.
 
 Depuis les sources :
 
@@ -87,7 +88,7 @@ lsof -ti :3000 | xargs -r kill
 | DAC bit-perfect | ✅ PCM DXD, **DSD256 (DoP)** | ✅ | ✅ | ⚠️ | ✅ |
 | Interface web mobile | ✅ style Spotify | ✅ | ✅ | ✅ | ✅ |
 | Apps mobiles natives | ✅ via **API OpenSubsonic** | ⚠️ payant | ⚠️ | ✅ | ✅ |
-| Mise à jour auto | ✅ | ⚠️ | ⚠️ | ✅ | ✅ |
+| Mise à jour auto | ⚠️ vérifie, vous installez | ⚠️ | ⚠️ | ✅ | ✅ |
 | Enregistrement radios web | ✅ (découpe auto) | ❌ | ❌ | ❌ | ❌ |
 
 Comparatif détaillé et FAQ (« alternative à Volumio », « serveur musique auto-hébergé ») :
@@ -99,7 +100,7 @@ Comparatif détaillé et FAQ (« alternative à Volumio », « serveur musique a
 |---|---|---|
 | Raspberry Pi 4/5 (64 bits) | `aarch64-unknown-linux-gnu` | ✅ CI |
 | Linux x86_64 | `x86_64-unknown-linux-gnu` | ✅ CI |
-| macOS Intel / Apple Silicon | `x86_64-apple-darwin`, `aarch64-apple-darwin` | ✅ CI |
+| macOS Apple Silicon | `aarch64-apple-darwin` | ✅ CI |
 | Windows x86_64 | `x86_64-pc-windows-msvc` | ✅ CI |
 
 ## Architecture
