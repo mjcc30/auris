@@ -4,12 +4,16 @@
 
 | Canal | Définition | Où |
 |---|---|---|
-| `nightly` (défaut) | Prerelease roulante rebuildée chaque nuit depuis `main` | Release GitHub taguée `nightly` |
-| `stable` | Releases semver `v*` | Releases GitHub (publiées à partir de la v1.0.0 — #285) |
+| `nightly` | Prerelease roulante rebuildée chaque nuit depuis `main` | Release GitHub taguée `nightly` |
+| `stable` | Releases semver `v*` | Releases GitHub (publiées à partir de la v0.9.1, #285) |
 
-Jusqu'à la v1.0.0, seul `nightly` est publié. Le tag `nightly` est **remplacé**
-à chaque build ; l'UI compare les 8 premiers caractères du sha du commit pour
-détecter un nouveau build (ex. `nightly-7fef8411`).
+Une installation suit le canal écrit dans son `config.toml`. Sans canal écrit, un
+build stable (fait depuis un tag `v*`) suit `stable`, et tout autre build (nightly,
+ou compilé par vous) suit `nightly` (#971).
+
+Le canal `stable` commence avec la v0.9.1. Le tag `nightly` est **remplacé**
+à chaque build. Une nightly est proposée quand son commit diffère de celui du build
+installé (ex. `nightly-7fef8411`), mais jamais quand ce commit est plus ancien (#971).
 
 Chaque build n'est publié qu'après l'approbation du run par un mainteneur : le
 job de publication tourne dans l'environment GitHub `release`, qui exige un
@@ -55,9 +59,12 @@ La référence CLI complète (avec sorties réellement capturées) est sur la pa
 
 ## Mises à jour automatiques
 
-`auto_update = true` (défaut) dans `<data-dir>/config.toml` : au démarrage,
-Auris interroge GitHub et peut appliquer la mise à jour sans interaction.
-Désactivez avec `--no-auto-update` ou `AURIS_AUTO_UPDATE=false`.
+Auris n'installe jamais une mise à jour tout seul. Avec `auto_update = true` (défaut)
+dans `<data-dir>/config.toml`, le serveur interroge GitHub toutes les 6 heures et écrit
+seulement une ligne dans son journal quand une mise à jour existe. Vous l'installez
+depuis l'interface web ou avec `auris update`. Désactivez cette vérification avec
+`--no-auto-update` ou `AURIS_AUTO_UPDATE=false` ; l'interface web vérifie quand même à
+son ouverture.
 
 ## Changer de canal dans config.toml
 

@@ -5,7 +5,7 @@ binaires de release (assets `auris-<target>`) :
 
 | Méthode | Fichier / emplacement | Construit par |
 | --- | --- | --- |
-| Script one-liner (RPi/Linux/macOS) | `install.sh` / `uninstall.sh` (racine) | — (télécharge la release) |
+| Script one-liner (RPi/Linux) | `install.sh` / `uninstall.sh` (racine) | — (télécharge la release) |
 | Paquet `.deb` (amd64, arm64) | job `deb` de `.github/workflows/release.yml` | CI |
 | Paquet `.rpm` (x86_64, aarch64) | `packaging/rpm/auris.spec` + job `rpm` | CI (`rpmbuild`) |
 | Installeur Windows `.exe` (x64) | `packaging/windows/auris.iss` + job `installer-win` | CI (Inno Setup) |
@@ -23,7 +23,8 @@ binaires de release (assets `auris-<target>`) :
 1. Pousser un tag `vX.Y.Z` → `release.yml` build les binaires (Linux gnu x86_64/aarch64,
    macOS arm64, Windows x64), les paquets `.deb`/`.rpm`, et `checksums.txt` ;
    `docker.yml` publie en parallèle l'image `ghcr.io/mjcc30/auris` (amd64 + arm64).
-2. `image.yml` (manuel ou hebdo) construit les images disque et les attache à la release.
+2. `image.yml` construit les images disque. Seul un lancement manuel, avec la version, les
+   attache à la release ; le lancement hebdomadaire les garde en artefacts du workflow.
 3. Mettre à jour les gestionnaires de paquets externes :
 
 ```bash
@@ -73,17 +74,17 @@ refusé (exit 64). Sans l'helper, les installs utilisateur gardent l'auto-mise �
 jour directe, et un check en échec s'affiche comme un message clair (jamais
 « vundefined »).
 
-### Installations utilisateur (par défaut, multi-plateformes) — partie B de #422
+### Installations utilisateur (Linux) — partie B de #422
 
-Par défaut, `install.sh` s'installe **sans root** dans le profil de l'utilisateur
-(`~/.local/bin/auris`, `~/.local/share/auris`, unité `systemctl --user` ; Windows :
-`%USERPROFILE%` + tâche planifiée utilisateur ; macOS : LaunchAgent) — voir
+Lancé sans root, `install.sh` s'installe dans le profil de l'utilisateur
+(`~/.local/bin/auris`, `~/.local/share/auris`, unité `systemctl --user`) — voir
 [install.md](install.md). Dans ce mode, **aucun helper ni sudoers n'est requis** :
 l'updater remplace le binaire lui-même (re-exec, PID conservé, backup `auris.old`
 puis nettoyage), vérifie la signature minisign (canal nightly, voir plus bas) et le
 sha256 contre `checksums-<triple>.txt` avant installation
 (TLS rustls, aucun OpenSSL embarqué) et restaure le backup en cas d'échec. Le mode
-`--system` (root) reste disponible et utilise le helper verrouillé ci-dessus.
+`--system` (root) a besoin du helper verrouillé ci-dessus, que le script n'installe pas.
+Ce helper lit les checksums de la release `nightly` sauf si `TAG` dit autre chose (#984).
 
 ## Alimentation depuis l'interface (installations système) (#771)
 

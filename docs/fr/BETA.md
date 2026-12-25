@@ -4,19 +4,19 @@ Auris est en bêta (v0.9.x) : le cœur est assez stable pour une écoute quotidi
 
 ## 1. Installer une build bêta
 
-Jusqu'à la v1.0.0, la seule release publiée est la prerelease **`nightly`**, reconstruite chaque nuit depuis `main` (#201, #285) :
+Les versions stables sont publiées à partir de la v0.9.1. Pour tester la suite, prenez la prerelease **`nightly`**, reconstruite chaque nuit depuis `main` (#201, #285) :
 
 - **Installation en une ligne** (Linux, Raspberry Pi inclus — voir [Installer](install.md)) :
 
   ```bash
-  curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | sudo bash
+  curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | sudo bash -s -- --nightly
   ```
 
-- **Docker** (serveur / NAS) : `ghcr.io/mjcc30/auris:nightly` — voir [Installer → Docker](install.md).
+- **Docker** (serveur / NAS) : `ghcr.io/mjcc30/auris:edge`, le dernier `main` — voir [Installer → Docker](install.md).
 - **Binaires standalone** (Linux / macOS / Windows) et sommes de contrôle : assets de la release [`nightly`](https://github.com/mjcc30/auris/releases/tag/nightly).
 
 !!! warning "Nightly = cible mouvante"
-    Une nightly peut régresser. Auris se met à jour automatiquement depuis les releases GitHub ; pour figer une version, désactivez la mise à jour auto (`auto_update = false` dans `config.toml`, ou le bascule dans Réglages → Système) et réinstallez l'asset exact voulu.
+    Une nightly peut régresser. Auris n'installe jamais une mise à jour tout seul : vous restez sur votre version tant que vous ne la mettez pas à jour, voir [Mises à jour](howto-updates.md).
 
 Vérifiez quelle build tourne : **Réglages → Système** (version + hash git), ou `auris --version`.
 
