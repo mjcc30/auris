@@ -51,6 +51,22 @@ impl<R: SeekRead> MediaSource for MsWrapper<R> {
     }
 }
 
+/// Bit depth written in the ALAC decoder configuration (#1089): no container
+/// gives it (MP4 gives none, CAF gives 0).
+fn alac_depth(mut config: &[u8]) -> Option<u8> {
+    // QuickTime may put a `frma` and an `alac` atom header before it.
+    for atom in [b"frma", b"alac"] {
+        if config.get(4..8) == Some(&atom[..]) {
+            config = config.get(12..)?;
+        }
+    }
+    // frame length (4 bytes), compatible version (1 byte), bit depth (1 byte)
+    config
+        .get(5)
+        .copied()
+        .filter(|bits| (1..=32).contains(bits))
+}
+
 /// Symphonia PCM decoder.
 pub(super) struct PcmDecoder {
     format: Box<dyn FormatReader>,
@@ -104,7 +120,14 @@ impl PcmDecoder {
             .duration
             .and_then(|d| track.time_base.and_then(|tb| tb.calc_duration(d)))
             .map(|t| t.as_nanos() as f64 / 1e9);
-        let bits = codec_params.bits_per_sample.unwrap_or(16) as u8;
+        let alac = codec_params.codec == symphonia::core::codecs::audio::well_known::CODEC_ID_ALAC;
+        let bits = codec_params
+            .extra_data
+            .as_deref()
+            .filter(|_| alac)
+            .and_then(alac_depth)
+            .or(codec_params.bits_per_sample.map(|b| b as u8))
+            .unwrap_or(16);
         let format_info = AudioFormat::Pcm {
             sample_rate: rate,
             bits,
@@ -240,6 +263,22 @@ fn packet_error(e: SymError) -> Result<Option<ChunkData>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_alac_depth_is_read_with_or_without_atom_headers_1089() {
+        // 4096 frames per packet, version 0, 24 bits, then the rest of the 24 bytes
+        let mut config = vec![0, 0, 16, 0, 0, 24];
+        config.resize(24, 0);
+        assert_eq!(alac_depth(&config), Some(24));
+        let mut wrapped = b"\0\0\0\x0cfrmaalac\0\0\0\x24alac\0\0\0\0".to_vec();
+        wrapped.extend_from_slice(&config);
+        assert_eq!(alac_depth(&wrapped), Some(24));
+        // too short or impossible: nothing is made up
+        assert_eq!(alac_depth(&config[..5]), None);
+        assert_eq!(alac_depth(&wrapped[..10]), None);
+        config[5] = 0;
+        assert_eq!(alac_depth(&config), None);
+    }
 
     #[test]
     fn erreur_io_reseau_est_fatale_mais_pas_l_eof() {
