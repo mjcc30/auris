@@ -27,6 +27,7 @@ use crate::shuffle;
 
 mod enqueue;
 mod failure;
+mod flush;
 mod output_device;
 mod prepare;
 mod snapshot;
@@ -414,6 +415,7 @@ impl Engine {
                 // generation bump: the chunks still buffered (old generation)
                 // are purged by the mixer and the callback
                 self.generation.fetch_add(1, Ordering::SeqCst);
+                self.flush_browser();
                 if let Some(w) = &self.worker {
                     let _ = w.cmd_tx.send(WorkerCmd::Seek(secs));
                 }
@@ -1444,7 +1446,7 @@ impl Engine {
     fn run(mut self) {
         loop {
             match self.cmd_rx.recv_timeout(Duration::from_millis(200)) {
-                Ok(cmd) => self.handle_command(cmd),
+                Ok(cmd) => self.run_command(cmd),
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
             }

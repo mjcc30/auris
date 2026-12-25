@@ -163,7 +163,13 @@ async fn handle_ws_audio(socket: axum::extract::ws::WebSocket, s: AppState, me: 
                         break;
                     }
                 }
-                Ok(auris_core::BrowserFrame::Pcm(_)) if !live.plays(me.as_deref()) => {}
+                Ok(_) if !live.plays(me.as_deref()) => {}
+                Ok(auris_core::BrowserFrame::Flush) => {
+                    let m = r#"{"type":"audio_flush"}"#;
+                    if tx.send(Message::Text(m.into())).await.is_err() {
+                        break;
+                    }
+                }
                 Ok(auris_core::BrowserFrame::Pcm(samples)) => {
                     let mut bytes = Vec::with_capacity(samples.len() * 4);
                     for s in samples.iter() {
