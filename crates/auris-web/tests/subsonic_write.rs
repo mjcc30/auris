@@ -265,7 +265,7 @@ async fn starred_attribute_present_only_on_favorites() {
 }
 
 #[tokio::test]
-async fn get_starred_equals_get_starred2() {
+async fn get_starred_has_the_content_of_get_starred2() {
     let s = Server::start(None).await;
     s.ok(
         "star",
@@ -279,9 +279,9 @@ async fn get_starred_equals_get_starred2() {
     .await;
     let v1 = s.ok("getStarred", &[]).await["starred"].clone();
     let v2 = s.ok("getStarred2", &[]).await["starred2"].clone();
-    assert_eq!(v1, v2);
+    assert_eq!((&v1["song"], &v1["artist"]), (&v2["song"], &v2["artist"]));
     assert_eq!(ids(&v1["song"]), [&*s.tracks[0], &*s.tracks[2]]);
-    assert_eq!(ids(&v1["album"]), [&*s.album]);
+    assert_eq!([ids(&v1["album"]), ids(&v2["album"])], [[&*s.album]; 2]);
     assert_eq!(ids(&v1["artist"]), [&*s.artist]);
     for kind in ["song", "album", "artist"] {
         assert!(v1[kind][0]["starred"].is_string(), "{kind}");

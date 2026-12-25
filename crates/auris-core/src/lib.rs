@@ -1,5 +1,6 @@
 //! Types shared between all Auris components.
 
+mod album_list;
 mod app_queue;
 mod browse;
 mod control;
@@ -13,6 +14,7 @@ mod link;
 pub mod lyrics;
 mod matching;
 pub mod model;
+mod playlist;
 mod queue;
 pub mod remote_access;
 pub mod schedule;
@@ -22,6 +24,7 @@ mod sync;
 mod track;
 pub mod zip;
 
+pub use album_list::{AlbumFacts, AlbumList};
 pub use app_queue::AppQueue;
 pub use browse::{BrowseEntry, EntryMeta};
 pub use control::{ReloadReport, StopReply};
@@ -33,6 +36,7 @@ pub use hash::{to_hex, verify_sha256};
 pub use link::public_link;
 pub use matching::{MatchCandidate, MatchChoice, MatchOverrides};
 pub use model::*;
+pub use playlist::{Playlist, SmartField, SmartOp, SmartRule, SmartRules, SmartSort};
 pub use queue::Queue;
 pub use schedule::*;
 pub use settings::*;

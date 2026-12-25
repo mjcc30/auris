@@ -3,14 +3,14 @@
 
 use std::collections::HashSet;
 
-use auris_core::{FavKind, Favorites};
+use auris_core::{AlbumList, FavKind, Favorites};
 use auris_library::Library;
 use serde_json::{Value, json};
 
 use super::{
     handlers::Call,
     reply::{Reply, fail, missing, not_saved, ok},
-    serialize::Entities,
+    serialize::{AlbumShape, Entities},
 };
 
 pub(super) fn answer(call: &Call) -> Option<Reply> {
@@ -18,8 +18,8 @@ pub(super) fn answer(call: &Call) -> Option<Reply> {
     Some(match call.method {
         "star" => star(lib, call.pairs, true),
         "unstar" => star(lib, call.pairs, false),
-        "getStarred" => starred(lib, "starred"),
-        "getStarred2" => starred(lib, "starred2"),
+        "getStarred" => starred(lib, "starred", Entities::album_folder),
+        "getStarred2" => starred(lib, "starred2", Entities::album_entry),
         _ => return None,
     })
 }
@@ -114,8 +114,9 @@ fn star(lib: &Library, pairs: &[(String, String)], on: bool) -> Reply {
     ok(json!({}))
 }
 
-/// `getStarred` (`key` = `starred`) and `getStarred2` (`starred2`): same data.
-fn starred(lib: &Library, key: &str) -> Reply {
+/// `getStarred` (`key` = `starred`) and `getStarred2` (`starred2`): same data,
+/// except the shape of the albums.
+fn starred<'a>(lib: &'a Library, key: &str, shape: AlbumShape<'a>) -> Reply {
     let entities = Entities::load(lib);
     let songs: Vec<Value> = lib
         .favorite_tracks()
@@ -123,9 +124,9 @@ fn starred(lib: &Library, key: &str) -> Reply {
         .map(|t| entities.song(t))
         .collect();
     let albums: Vec<Value> = lib
-        .favorite_albums()
+        .album_list(AlbumList::Starred, 0, usize::MAX)
         .iter()
-        .map(|a| entities.album(a, None))
+        .map(|a| shape(&entities, a))
         .collect();
     let artists: Vec<Value> = lib
         .favorite_artists()

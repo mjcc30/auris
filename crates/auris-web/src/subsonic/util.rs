@@ -27,6 +27,16 @@ pub(super) fn get_usize(params: &HashMap<String, String>, key: &str, default: us
         .min(10_000)
 }
 
+/// Without the limit of `get_usize`: past it, every page would be the same one
+/// and the app would never see the end of the library.
+pub(super) fn get_offset(params: &HashMap<String, String>, key: &str) -> usize {
+    param(params, key).and_then(|v| v.parse().ok()).unwrap_or(0)
+}
+
+pub(super) fn year(params: &HashMap<String, String>, key: &str) -> Option<u32> {
+    param(params, key)?.parse().ok()
+}
+
 /// File extension of a `src://…` or http(s) URI, lowercase.
 pub(super) fn suffix(uri: &str) -> String {
     uri.rsplit(['/', '?', '#'])
@@ -105,6 +115,15 @@ pub(super) fn urldecode(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A library of 16,000 songs is read past the limit of the counts.
+    #[test]
+    fn an_offset_has_no_limit() {
+        let params = HashMap::from([("n".to_string(), "15000".to_string())]);
+        assert_eq!(get_usize(&params, "n", 0), 10_000);
+        assert_eq!(get_offset(&params, "n"), 15_000);
+        assert_eq!(get_offset(&params, "other"), 0);
+    }
 
     #[test]
     fn range_bytes() {
