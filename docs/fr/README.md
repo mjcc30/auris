@@ -33,7 +33,8 @@ Lecteur audiophile cross-plateforme en **un seul binaire Rust** — l'esprit Vol
    ordinateur », cliquez sur **Informations complémentaires**, puis **Exécuter quand
    même** (l'installeur n'est pas signé). Répondez **Oui** quand Windows demande
    d'autoriser des modifications.
-3. Cliquez sur **Suivant** jusqu'à **Installer**, puis **Terminer** : Auris s'ouvre dans
+3. Choisissez la langue et cliquez sur **OK**.
+   Cliquez sur **Suivant** jusqu'à **Installer**, puis **Terminer** : Auris s'ouvre dans
    votre navigateur. Si Windows pose une question sur le réseau, cliquez sur **Autoriser**.
 
 Une fenêtre noire s'ouvre avec Auris : laissez-la ouverte, la fermer arrête Auris.

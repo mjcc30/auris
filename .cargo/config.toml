@@ -1,0 +1,5 @@
+# #1088: link the C runtime into auris.exe: a new Windows has no VCRUNTIME140.dll and the
+# installer copies the program only. packaging/windows/build-installer.ps1 checks it.
+# A RUSTFLAGS variable replaces these flags: keep it out of the Windows release builds.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

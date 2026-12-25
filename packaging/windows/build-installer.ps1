@@ -11,6 +11,12 @@ if (-not $env:RUNNER_TEMP) { throw "build-installer.ps1 installs what it builds:
 $Version = $Version.TrimStart("v")
 $AppDir = (Resolve-Path $AppDir).Path
 
+# #1088: a new Windows has no Visual C++ runtime and the installer copies auris.exe only, so it
+# must import none of its DLLs (.cargo/config.toml). Opening the installed program cannot tell:
+# the runner has them. Imported DLL names are plain text in the executable.
+$exe = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$AppDir\auris.exe"))
+if ($exe -match '(vcruntime|msvcp)\d\w*\.dll') { throw "auris.exe needs $($Matches[0]), which a new Windows does not have" }
+
 python3 packaging/windows/update-iss.py $Version
 if ($LASTEXITCODE -ne 0) { throw "update-iss.py ended with code $LASTEXITCODE" }
 # Inno Setup 6 comes with the runner image: choco refuses an older version.

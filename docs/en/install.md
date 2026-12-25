@@ -195,7 +195,8 @@ sudo dnf install ./auris-*-1.x86_64.rpm
 2. Double-click it. If a blue window says "Windows protected your PC", click
    **More info**, then **Run anyway** (the installer is not signed). Answer **Yes**
    when Windows asks to allow changes.
-3. Click **Next** until **Install**, then **Finish**: Auris opens in your browser.
+3. Choose your language and click **OK**.
+   Click **Next** until **Install**, then **Finish**: Auris opens in your browser.
    If Windows asks about the network, click **Allow**.
 
 A black window opens with Auris: leave it open, closing it stops Auris. Later, open
