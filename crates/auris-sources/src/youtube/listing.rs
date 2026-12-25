@@ -167,7 +167,7 @@ pub(super) fn list_sync(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::youtube::tests::{env_remove, env_set};
+    use crate::test_env::TestEnv;
 
     #[test]
     fn parse_ligne_complete() {
@@ -228,10 +228,9 @@ mod tests {
     #[test]
     fn search_fails_without_ytdlp() {
         assert!(search_sync("yt", "  ", false).unwrap().is_empty());
-        env_set("AURIS_YTDLP", "/chemin/inexistant/yt-dlp-xyz");
-        let res = search_sync("yt", "lofi", false);
-        env_remove("AURIS_YTDLP");
-        assert!(res.is_err());
+        let mut env = TestEnv::lock();
+        env.set("AURIS_YTDLP", "/chemin/inexistant/yt-dlp-xyz");
+        assert!(search_sync("yt", "lofi", false).is_err());
     }
 
     #[test]
@@ -241,8 +240,9 @@ mod tests {
 
     #[test]
     fn root_target_defaut_et_env() {
+        let mut env = TestEnv::lock();
         // default: ytsearch fallback (#247), not the dead /feed/trending URL
-        env_remove("AURIS_YT_ROOT");
+        env.remove("AURIS_YT_ROOT");
         // music_only (default, #316): YouTube Music search, audio tracks only
         let t = root_target(true);
         assert!(t.starts_with("https://music.youtube.com/search?q="), "{t}");
@@ -252,23 +252,22 @@ mod tests {
         assert!(t.starts_with("ytsearch"), "{t}");
         assert!(!t.contains("feed/trending"), "{t}");
         // override via env
-        env_set("AURIS_YT_ROOT", "https://www.youtube.com/@LofiGirl");
+        env.set("AURIS_YT_ROOT", "https://www.youtube.com/@LofiGirl");
         assert_eq!(root_target(true), "https://www.youtube.com/@LofiGirl");
         assert_eq!(root_target(false), "https://www.youtube.com/@LofiGirl");
-        env_set("AURIS_YT_ROOT", "   ");
+        env.set("AURIS_YT_ROOT", "   ");
         assert!(root_target(false).starts_with("ytsearch"));
-        env_remove("AURIS_YT_ROOT");
     }
 
     #[test]
     fn racine_erreur_mentionne_la_cible() {
+        let mut env = TestEnv::lock();
         // force a missing binary so the root browse fails fast
-        env_set("AURIS_YTDLP", "/chemin/inexistant/yt-dlp-xyz");
+        env.set("AURIS_YTDLP", "/chemin/inexistant/yt-dlp-xyz");
         let err = list_sync("yt", "", true).unwrap_err().to_string();
         assert!(err.contains("music.youtube.com"), "{err}");
         assert!(err.contains("AURIS_YT_ROOT"), "{err}");
         let err = list_sync("yt", "", false).unwrap_err().to_string();
-        env_remove("AURIS_YTDLP");
         assert!(err.contains("ytsearch"), "{err}");
         assert!(err.contains("AURIS_YT_ROOT"), "{err}");
     }

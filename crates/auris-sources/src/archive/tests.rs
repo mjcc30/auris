@@ -1,15 +1,11 @@
 use super::search::{archive_id_from_query, build_queries};
 use super::*;
+use crate::test_env::TestEnv;
 use serde_json::json;
 
 fn kob() -> meta::ItemInfo {
     meta::ItemInfo::from_metadata("KindOfBlue", &json!({"creator": "Miles Davis"}))
 }
-
-/// Tests that mutate the environment (`AURIS_DATA_DIR`,
-/// `AURIS_ARCHIVE_API`) take this lock: cargo runs them in parallel threads
-/// and `std::env` has no scoped variant.
-static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[test]
 fn item_dir_nomme_avec_createur() {
@@ -121,17 +117,16 @@ fn pct_encode() {
 
 #[test]
 fn api_base_surchargeable_769() {
-    // Edition 2024: set_var is unsafe (see youtube.rs).
-    let _guard = ENV_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let mut env = TestEnv::lock();
     // no override: the real archive.org
     assert_eq!(api_base(), API);
     // an override redirects the API (local mock in the integration test)
-    unsafe { std::env::set_var("AURIS_ARCHIVE_API", "http://127.0.0.1:9") };
+    env.set("AURIS_ARCHIVE_API", "http://127.0.0.1:9");
     assert_eq!(api_base(), "http://127.0.0.1:9");
     // an empty override is ignored
-    unsafe { std::env::set_var("AURIS_ARCHIVE_API", "") };
+    env.set("AURIS_ARCHIVE_API", "");
     assert_eq!(api_base(), API);
-    unsafe { std::env::remove_var("AURIS_ARCHIVE_API") };
+    env.remove("AURIS_ARCHIVE_API");
     assert_eq!(api_base(), API);
 }
 
@@ -149,7 +144,7 @@ fn source_kind_serde() {
 fn cover_url_item() {
     // api_base() reads `AURIS_ARCHIVE_API`: serialize with the tests that
     // override environment variables (#769).
-    let _guard = ENV_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let _env = TestEnv::lock();
     let src: Source =
         serde_json::from_str(r#"{"id":"ar","name":"Archive","enabled":true,"kind":"archive"}"#)
             .unwrap();
@@ -279,13 +274,11 @@ fn should_invalidate_cache_551() {
 
 #[test]
 fn invalidate_item_cache_supprime_le_fichier_551() {
-    // Edition 2024: set_var is unsafe (see youtube.rs).
-    let _guard = ENV_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let mut env = TestEnv::lock();
     let dir = std::env::temp_dir().join(format!("auris-cache-inv-{}-551", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let old = std::env::var_os("AURIS_DATA_DIR");
-    unsafe { std::env::set_var("AURIS_DATA_DIR", &dir) };
+    env.set("AURIS_DATA_DIR", &dir);
     let p = cache_path("ItemMort").expect("cache_path with AURIS_DATA_DIR");
     std::fs::create_dir_all(p.parent().unwrap()).unwrap();
     std::fs::write(&p, "{}").unwrap();
@@ -294,10 +287,6 @@ fn invalidate_item_cache_supprime_le_fichier_551() {
     assert!(!p.exists(), "cache file must be removed");
     // idempotent: no panic when the file is already gone
     invalidate_item_cache("ItemMort");
-    match old {
-        Some(v) => unsafe { std::env::set_var("AURIS_DATA_DIR", v) },
-        None => unsafe { std::env::remove_var("AURIS_DATA_DIR") },
-    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -352,12 +341,11 @@ fn stat_file_renvoie_les_tags_769() {
     // single archive.org track lost the tags of #664 and the source link.
     // The item's metadata cache is pre-populated: stat resolves the file
     // from it, without any network call.
-    let _guard = ENV_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let mut env = TestEnv::lock();
     let dir = std::env::temp_dir().join(format!("auris-stat-file-{}-769", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let old = std::env::var_os("AURIS_DATA_DIR");
-    unsafe { std::env::set_var("AURIS_DATA_DIR", &dir) };
+    env.set("AURIS_DATA_DIR", &dir);
     let p = cache_path("joni-blue").expect("cache_path with AURIS_DATA_DIR");
     std::fs::create_dir_all(p.parent().unwrap()).unwrap();
     std::fs::write(&p, ITEM_META_769).unwrap();
@@ -397,10 +385,6 @@ fn stat_file_renvoie_les_tags_769() {
             .is_none()
     );
 
-    match old {
-        Some(v) => unsafe { std::env::set_var("AURIS_DATA_DIR", v) },
-        None => unsafe { std::env::remove_var("AURIS_DATA_DIR") },
-    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 
