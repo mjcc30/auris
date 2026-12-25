@@ -26,6 +26,12 @@ pub fn content_type_for_image(name: &str, bytes: &[u8]) -> &'static str {
     if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
         return "image/webp";
     }
+    if bytes.starts_with(b"GIF8") {
+        return "image/gif";
+    }
+    if bytes.starts_with(b"BM") {
+        return "image/bmp";
+    }
     match name
         .rsplit('.')
         .next()

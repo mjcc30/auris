@@ -218,15 +218,23 @@ async fn an_unknown_format_is_refused_in_xml() {
 #[tokio::test]
 async fn extensions_are_public_and_nothing_else_is() {
     let s = Server::start(Some("sesame")).await;
-    let extensions = json!([{ "name": "formPost", "versions": [1] }]);
+    // a stream only starts in the middle with ffmpeg, which CI does not have
+    let converts = auris_player::ffmpeg::ffmpeg_disponible();
+    let names = ["formPost", "transcodeOffset"];
+    let names = &names[..if converts { 2 } else { 1 }];
+    let extension = |name: &&str| json!({ "name": name, "versions": [1] });
+    let extensions: Vec<Value> = names.iter().map(extension).collect();
     let r = s.json("getOpenSubsonicExtensions", &[]).await;
-    assert_eq!(r["openSubsonicExtensions"], extensions);
+    assert_eq!(r["openSubsonicExtensions"], json!(extensions));
     let a = s.get("getOpenSubsonicExtensions", &[]).await;
-    let xml = "<openSubsonicExtensions name=\"formPost\"><versions>1</versions>";
-    assert_eq!(
-        a.body,
-        document("ok", &format!("{xml}</openSubsonicExtensions>"))
-    );
+    let element = |name: &&str| {
+        format!(
+            "<openSubsonicExtensions name=\"{name}\"><versions>1</versions>\
+             </openSubsonicExtensions>"
+        )
+    };
+    let xml: String = names.iter().map(element).collect();
+    assert_eq!(a.body, document("ok", &xml));
     for method in ["ping", "getUser", "getMusicFolders", "stream", "nope"] {
         let a = s.get(method, &[("p", "wrong"), ("u", "me")]).await;
         let error = "<error code=\"40\" message=\"Wrong username or password\"></error>";
@@ -259,9 +267,9 @@ async fn a_user_can_do_what_the_api_offers() {
             "scrobblingEnabled": true,
             "downloadRole": true,
             "playlistRole": true,
-            "coverArtRole": false,
+            "coverArtRole": true,
             "streamRole": true,
-            "adminRole": false,
+            "adminRole": true,
             "settingsRole": false,
             "uploadRole": false,
             "commentRole": false,
