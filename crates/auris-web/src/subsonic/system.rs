@@ -90,7 +90,7 @@ fn user(call: &Call) -> Reply {
         "scrobblingEnabled": true,
         "downloadRole": true,
         "playlistRole": true,
-        "coverArtRole": true,
+        "coverArtRole": false,
         "streamRole": true,
         "adminRole": true,
         "settingsRole": false,

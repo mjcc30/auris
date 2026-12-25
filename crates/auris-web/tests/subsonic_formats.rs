@@ -269,7 +269,7 @@ async fn a_user_can_do_what_the_api_offers() {
             "scrobblingEnabled": true,
             "downloadRole": true,
             "playlistRole": true,
-            "coverArtRole": true,
+            "coverArtRole": false,
             "streamRole": true,
             "adminRole": true,
             "settingsRole": false,

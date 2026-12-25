@@ -124,9 +124,10 @@ async fn stream(call: &Call<'_>) -> Reply {
         if call.method == "stream"
             && let Some(ffmpeg) = transcode::ffmpeg()
         {
+            // only a bit rate limit needs it, and it reads the whole cover
             let cover = || s.library.cover(&t.id).map_or(0, |c| c.len());
-            let kbps = file
-                .len
+            let kbps = param(params, "maxBitRate")
+                .and(file.len)
                 .and_then(|len| transcode::sound_kbps(&t, len, cover()));
             if let Some(conversion) = Conversion::asked(params, &t, kbps) {
                 let offset = conversion.offset;

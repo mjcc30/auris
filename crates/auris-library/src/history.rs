@@ -1,6 +1,6 @@
 //! Listening log: playback history and skips, both capped.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use auris_core::{HistoryEntry, MutexExt, Result, SkipEntry, Track, fold};
 
@@ -36,28 +36,35 @@ impl Library {
     pub fn record_plays(&self, plays: &[(&str, Option<i64>)]) -> Result<()> {
         let _writing = self.history_writing.lock_or_recover();
         let mut h = self.history_entries();
-        let mut new = false;
+        let before = h.len();
+        // sorted once at the end: a request can bring thousands of plays
+        let mut latest = h.last().map(|e| (e.track_id.clone(), e.played_at));
+        let mut seen: HashSet<(String, i64)> = h
+            .iter()
+            .map(|e| (e.track_id.clone(), e.played_at))
+            .collect();
         for (track_id, at) in plays {
-            let known = match at {
-                // same track chained (clock tick): don't duplicate
-                None => h.last().is_some_and(|e| e.track_id == *track_id),
-                Some(at) => h
-                    .iter()
-                    .any(|e| e.track_id == *track_id && e.played_at == *at),
-            };
-            if known {
+            // same track chained (clock tick): don't duplicate
+            if at.is_none() && latest.as_ref().is_some_and(|(id, _)| id == track_id) {
                 continue;
             }
+            let track_id = track_id.to_string();
+            let played_at = at.unwrap_or_else(|| chrono::Utc::now().timestamp());
+            if !seen.insert((track_id.clone(), played_at)) && at.is_some() {
+                continue;
+            }
+            if latest.as_ref().is_none_or(|(_, last)| *last <= played_at) {
+                latest = Some((track_id.clone(), played_at));
+            }
             h.push(HistoryEntry {
-                track_id: track_id.to_string(),
-                played_at: at.unwrap_or_else(|| chrono::Utc::now().timestamp()),
+                track_id,
+                played_at,
             });
-            h.sort_by_key(|e| e.played_at);
-            new = true;
         }
-        if !new {
+        if h.len() == before {
             return Ok(());
         }
+        h.sort_by_key(|e| e.played_at);
         if h.len() > HISTORY_CAP {
             h.drain(..h.len() - HISTORY_CAP);
         }

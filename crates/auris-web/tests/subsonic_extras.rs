@@ -329,6 +329,7 @@ async fn a_rating_is_sent_back_and_zero_removes_it() {
 
     let user = s.ok("getUser", &[("username", "me")]).await;
     assert_eq!(user["user"]["commentRole"], true);
+    assert_eq!(user["user"]["coverArtRole"], false);
 }
 
 #[tokio::test]
