@@ -26,14 +26,17 @@ export function appHost(pageHost: string, lanAddress: string | undefined): strin
   return isLoopback(pageHost) && lanAddress ? lanAddress : pageHost;
 }
 
+/** An IPv6 address goes between brackets in a URL; `location.hostname` already has them. */
+const urlHost = (host: string) => (host.includes(":") && !host.startsWith("[") ? `[${host}]` : host);
+
 /** Server address for a Subsonic app, which adds `/rest` itself. */
 export function subsonicUrl(page: PageAddress, lanAddress: string | undefined): string {
-  return `${page.protocol}//${appHost(page.hostname, lanAddress)}${page.port ? `:${page.port}` : ""}`;
+  return `${page.protocol}//${urlHost(appHost(page.hostname, lanAddress))}${page.port ? `:${page.port}` : ""}`;
 }
 
 /** Description of the DLNA speaker, always plain HTTP on the local network. */
 export function dlnaUrl(lanAddress: string, webPort: number): string {
-  return `http://${lanAddress}:${webPort}/dlna/desc.xml`;
+  return `http://${urlHost(lanAddress)}:${webPort}/dlna/desc.xml`;
 }
 
 /** The settings only hold the mask of a token, never the token. */
