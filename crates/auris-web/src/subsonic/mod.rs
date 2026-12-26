@@ -14,7 +14,8 @@
 //!   Without a configured token, the API stays open like the rest of the server.
 //!   `getOpenSubsonicExtensions` is always public, as OpenSubsonic requires.
 //!   JSONP is refused without a configured token: any web page can load a
-//!   script, so it would read the library.
+//!   script, so it would read the library. So is a request of a page of
+//!   another site, as in the REST API (#589); apps are not web pages.
 //! - `stream` sends the file, or converts it with ffmpeg when `format`,
 //!   `maxBitRate` or `timeOffset` ask for it (#1086); `download` never does.
 //! - Write support: `scrobble` (playback history), `star`/`unstar`
@@ -32,6 +33,7 @@ mod handlers;
 mod info;
 mod lyrics;
 mod media;
+mod places;
 mod play_queue;
 mod playlists;
 mod reply;

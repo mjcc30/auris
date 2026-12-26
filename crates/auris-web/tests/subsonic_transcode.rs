@@ -294,6 +294,25 @@ async fn a_remote_file_is_converted_too() {
     s.expect_original(&id, "&format=raw", &bytes).await;
 }
 
+fn is_mp3(r: &reqwest::Response) -> bool {
+    header(r, "content-type").as_deref() == Some("audio/mpeg")
+}
+
+/// Starts conversions that nobody reads, until there is no place left.
+async fn take_every_place(s: &Server, id: &str, query: &str) -> Vec<reqwest::Response> {
+    let mut listeners = Vec::new();
+    loop {
+        assert!(listeners.len() < 9, "no limit");
+        let r = s.stream(id, query).await;
+        assert_eq!(r.status(), 200);
+        if !is_mp3(&r) {
+            assert!(listeners.len() >= 2);
+            return listeners;
+        }
+        listeners.push(r);
+    }
+}
+
 /// Above the limit a client gets the original, and a client that leaves gives
 /// its place back.
 #[tokio::test]
@@ -308,25 +327,46 @@ async fn conversions_at_once_are_limited() {
     make(&path, "anullsrc=r=44100:d=5000", &[]);
     let id = s.track("src://local1/long.flac", 5_000.0);
     let query = "&format=mp3";
-    let file = std::fs::metadata(&path).unwrap().len();
-    let mut listeners = Vec::new();
-    let refused = loop {
-        assert!(listeners.len() < 9, "no limit");
-        let r = s.stream(&id, query).await;
-        assert_eq!(r.status(), 200);
-        if header(&r, "content-type").as_deref() != Some("audio/mpeg") {
-            break r;
-        }
-        listeners.push(r);
-    };
-    assert!(listeners.len() >= 2);
-    assert_eq!(header(&refused, "content-length"), Some(file.to_string()));
-    // from the middle, the original would be the wrong music
-    let r = s.stream(&id, "&format=mp3&timeOffset=60").await;
-    assert_eq!(r.status(), 503);
-
-    drop(listeners);
+    let places = take_every_place(&s, &id, query).await.len();
     tokio::time::sleep(Duration::from_secs(1)).await;
-    let r = s.stream(&id, query).await;
-    assert_eq!(header(&r, "content-type").as_deref(), Some("audio/mpeg"));
+
+    let mut listeners = Vec::new();
+    for _ in 0..places {
+        let r = s.stream(&id, query).await;
+        assert!(is_mp3(&r), "a client that left kept its place");
+        listeners.push(r);
+    }
+    let (whole, middle) = tokio::join!(
+        s.stream(&id, query),
+        // the original would be the wrong music
+        s.stream(&id, "&format=mp3&timeOffset=60"),
+    );
+    let file = std::fs::metadata(&path).unwrap().len();
+    assert_eq!(header(&whole, "content-length"), Some(file.to_string()));
+    assert_eq!(middle.status(), 503);
+}
+
+/// The ffmpeg of a client on pause works no more: another client takes the
+/// place, and the song goes on where it was when the first one reads again.
+#[tokio::test]
+async fn a_client_on_pause_lends_its_place() {
+    if !have_ffmpeg() {
+        return;
+    }
+    let _alone = CONVERSIONS.write().await;
+    let s = Server::start().await;
+    // 24 MB once converted: more than the sockets hold
+    let path = s.root.join("music/long.flac");
+    make(&path, "anullsrc=r=44100:d=600", &[]);
+    let id = s.track("src://local1/long.flac", 600.0);
+    let query = "&format=mp3&maxBitRate=320";
+    let mut paused = take_every_place(&s, &id, query).await;
+    tokio::time::sleep(Duration::from_secs(8)).await;
+
+    let playing = s.stream(&id, query).await;
+    assert!(is_mp3(&playing), "no place while the others are on pause");
+    let whole = playing.bytes().await.unwrap();
+    assert!(whole.len() > 23_000_000, "{}", whole.len());
+    let resumed = paused.remove(0).bytes().await.unwrap();
+    assert!(resumed == whole, "{} of {}", resumed.len(), whole.len());
 }
