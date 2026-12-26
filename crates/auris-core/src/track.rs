@@ -1,6 +1,6 @@
 //! Tracks and their audio format.
 
-use crate::BrowseEntry;
+use crate::{BrowseEntry, ReplayGain};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -198,6 +198,8 @@ pub struct Track {
     /// library files, whose art is embedded or served by the library.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cover_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replay_gain: Option<ReplayGain>,
     pub added_at: i64,
 }
 
@@ -260,6 +262,7 @@ impl Track {
             ai_flag: None,
             external_url: None,
             cover_url: None,
+            replay_gain: None,
             added_at: now,
         }
     }

@@ -121,6 +121,8 @@ fn parse_probe(v: &serde_json::Value) -> Result<ProbeInfo> {
     }
     let tags = format
         .get("tags")
+        // Ogg (Opus) has its tags on the stream
+        .or_else(|| stream0?.get("tags"))
         .and_then(|t| t.as_object())
         .map(|o| {
             o.iter()
@@ -163,6 +165,10 @@ pub(super) fn meta_from_probe(info: &ProbeInfo) -> TrackMeta {
             .next()
             .and_then(|n| n.trim().parse::<u32>().ok())
     });
+    let mut replay_gain = None;
+    for (key, value) in t {
+        crate::replay_gain::read(&mut replay_gain, key, value);
+    }
     TrackMeta {
         title: tag(t, &["title"]),
         artist: tag(t, &["artist"]),
@@ -202,6 +208,7 @@ pub(super) fn meta_from_probe(info: &ProbeInfo) -> TrackMeta {
             t,
             &["musicbrainz_releasegroupid", "musicbrainz release group id"],
         ),
+        replay_gain,
     }
 }
 
@@ -283,4 +290,40 @@ pub fn ffmpeg_probe(src: SharedReader) -> Result<(TrackMeta, OutputSpec, Option<
         }
     };
     Ok((meta_from_probe(&info), spec, duration))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// `format`: the container, which has no `tags` key if it has no tags.
+    fn meta(format: serde_json::Value, stream: serde_json::Value) -> TrackMeta {
+        let v = json!({
+            "format": format,
+            "streams": [
+                { "codec_type": "video", "tags": { "title": "Cover" } },
+                { "codec_type": "audio", "tags": stream },
+            ],
+        });
+        meta_from_probe(&parse_probe(&v).unwrap())
+    }
+
+    #[test]
+    fn opus_has_its_tags_on_the_stream_1090() {
+        let tags = json!({ "title": "Gain", "R128_TRACK_GAIN": "-1280" });
+        let m = meta(json!({ "format_name": "ogg" }), tags);
+        assert_eq!(m.title.as_deref(), Some("Gain"));
+        assert_eq!(m.replay_gain.unwrap().track_gain, Some(0.0));
+    }
+
+    #[test]
+    fn the_tags_of_the_container_come_first() {
+        let m = meta(
+            json!({ "tags": { "title": "Song" } }),
+            json!({ "title": "Stereo" }),
+        );
+        assert_eq!(m.title.as_deref(), Some("Song"));
+        assert_eq!(m.replay_gain, None);
+    }
 }
