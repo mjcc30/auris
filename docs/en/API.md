@@ -515,7 +515,7 @@ any command other than `password` or `close`, also inside a list of commands (`A
 - **Queue**: `Id` is a number that an entry keeps while it is in the queue; `playlist` in `status`
   is another number after each change, and `plchanges` answers the whole queue when it differs.
 - **Playlists** are those of the web page and of Subsonic. When several have the same name, the
-  oldest keeps it and the others are shown as `Name (2)`, `Name (3)`. A new name has no `/`; one given in the web page may.
+  oldest keeps it and the others are shown as `Name (2)`, `Name (3)`. A new name has no `/`; one given in the web page may, and is shown with `∕` (U+2215) instead.
   The songs of a smart playlist cannot be edited (`ACK [4@0]`), but it can be renamed and removed.
   A song that is not in the library (a radio, a file not scanned yet) enters it when it is saved in a
   playlist, as from the web page.
