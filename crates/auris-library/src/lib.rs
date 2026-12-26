@@ -14,6 +14,7 @@ mod app_queue;
 mod bookmarks;
 mod browse;
 mod caches;
+mod changes;
 mod covers;
 mod disk;
 mod favorites;
@@ -28,6 +29,7 @@ mod scan;
 mod search;
 mod shares;
 mod smart;
+pub use changes::LibraryChanges;
 pub use scan::{ScanPhase, ScanStatus};
 pub use search::SEARCH_CAP;
 pub use smart::eval_smart_tracks;
@@ -85,6 +87,7 @@ pub struct Library {
     /// Held from the reading of the history to its writing: an app back online
     /// sends its plays all at once.
     history_writing: Mutex<()>,
+    changes: changes::Changes,
     /// Owns the `match_overrides` store handed (weakly) to the sources (#832):
     /// dropping the library releases the sled lock on the data dir.
     _match_overrides: Arc<dyn MatchOverrides>,
@@ -157,6 +160,7 @@ impl Library {
             scan_status: Arc::new(Mutex::new(ScanStatus::default())),
             memo,
             history_writing: Mutex::new(()),
+            changes: Default::default(),
             _match_overrides: store,
         })
     }

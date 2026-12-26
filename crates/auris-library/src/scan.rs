@@ -75,6 +75,8 @@ impl Library {
         let sid = source_id.to_string();
         let memo = self.memo.clone();
         *memo.lock_or_recover() = Memos::default();
+        let changes = self.changes.clone();
+        changes.scan_started();
         std::thread::spawn(move || {
             let rt = match tokio::runtime::Builder::new_current_thread()
                 .enable_all()
@@ -82,6 +84,7 @@ impl Library {
             {
                 Ok(r) => r,
                 Err(e) => {
+                    changes.scan_ended();
                     status.lock_or_recover().last_error = Some(e.to_string());
                     status.lock_or_recover().running = false;
                     status.lock_or_recover().finished_at = Some(chrono::Utc::now().timestamp());
@@ -95,6 +98,7 @@ impl Library {
                 scan_source_blocking(covers, sources, status.clone(), sid),
             );
             *memo.lock_or_recover() = Memos::default();
+            changes.scan_ended();
         });
         Ok(())
     }
@@ -131,6 +135,8 @@ impl Library {
         let status = self.scan_status.clone();
         let memo = self.memo.clone();
         *memo.lock_or_recover() = Memos::default();
+        let changes = self.changes.clone();
+        changes.scan_started();
         std::thread::spawn(move || {
             let rt = match tokio::runtime::Builder::new_current_thread()
                 .enable_all()
@@ -138,6 +144,7 @@ impl Library {
             {
                 Ok(r) => r,
                 Err(e) => {
+                    changes.scan_ended();
                     let mut st = status.lock_or_recover();
                     st.last_error = Some(e.to_string());
                     st.running = false;
@@ -163,6 +170,8 @@ impl Library {
             st.running = false;
             st.finished_at = Some(chrono::Utc::now().timestamp());
             *memo.lock_or_recover() = Memos::default();
+            drop(st);
+            changes.scan_ended();
         });
         Ok(())
     }

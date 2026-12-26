@@ -40,7 +40,7 @@ impl Library {
     }
 
     /// The list of `tracks()` without the copy, to read it once.
-    pub(crate) fn shared_tracks(&self) -> Arc<Vec<Track>> {
+    pub fn shared_tracks(&self) -> Arc<Vec<Track>> {
         {
             let m = self.memo.lock_or_recover();
             if let Some((at, v)) = &m.tracks

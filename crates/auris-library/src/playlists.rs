@@ -33,10 +33,16 @@ impl Library {
             changed_at: None,
             rules: None,
         };
-        self.tree(TREE_PLAYLISTS)
-            .insert(p.id.as_bytes(), enc(&p)?)
-            .map_err(se)?;
+        self.store_playlist(&p)?;
         Ok(p)
+    }
+
+    fn store_playlist(&self, p: &Playlist) -> Result<()> {
+        self.tree(TREE_PLAYLISTS)
+            .insert(p.id.as_bytes(), enc(p)?)
+            .map_err(se)?;
+        self.changes.playlists();
+        Ok(())
     }
 
     /// Adds tracks to an existing playlist (duplicate IDs are
@@ -53,9 +59,7 @@ impl Library {
             }
         }
         p.changed_at = Some(chrono::Utc::now().timestamp());
-        self.tree(TREE_PLAYLISTS)
-            .insert(p.id.as_bytes(), enc(&p)?)
-            .map_err(se)?;
+        self.store_playlist(&p)?;
         Ok(Some(p))
     }
 
@@ -75,20 +79,22 @@ impl Library {
     }
 
     pub fn delete_playlist(&self, id: &str) -> Result<bool> {
-        Ok(self
+        let found = self
             .tree(TREE_PLAYLISTS)
             .remove(id.as_bytes())
             .map_err(se)?
-            .is_some())
+            .is_some();
+        if found {
+            self.changes.playlists();
+        }
+        Ok(found)
     }
 
     /// Creates a smart playlist (#98): dynamic list evaluated on each read.
     pub fn create_smart_playlist(&self, name: &str, rules: SmartRules) -> Result<Playlist> {
         let mut p = self.create_playlist(name, Vec::new())?;
         p.rules = Some(rules);
-        self.tree(TREE_PLAYLISTS)
-            .insert(p.id.as_bytes(), enc(&p)?)
-            .map_err(se)?;
+        self.store_playlist(&p)?;
         Ok(p)
     }
 
@@ -124,9 +130,7 @@ impl Library {
             p.track_ids = ids;
         }
         p.changed_at = Some(chrono::Utc::now().timestamp());
-        self.tree(TREE_PLAYLISTS)
-            .insert(p.id.as_bytes(), enc(&p)?)
-            .map_err(se)?;
+        self.store_playlist(&p)?;
         Ok(Some(p))
     }
 
@@ -139,9 +143,7 @@ impl Library {
     /// Adds/replaces playlists (backup restore).
     pub fn restore_playlists(&self, ps: &[Playlist]) -> Result<()> {
         for p in ps {
-            self.tree(TREE_PLAYLISTS)
-                .insert(p.id.as_bytes(), enc(p)?)
-                .map_err(se)?;
+            self.store_playlist(p)?;
         }
         Ok(())
     }
