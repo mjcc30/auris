@@ -120,11 +120,11 @@ voir les [notes de version 0.9.0](RELEASE-NOTES-0.9.0.md).
 Livré dans cette beta :
 
 - **API Subsonic serveur v1 lecture seule** (#79) sur `/rest/*` : ping, artists,
-  albums, search3, playlists, coverArt, stream (Range/206) — DSub, Ultrasonic,
-  Strawberry… se connectent à Auris comme à un serveur perso.
+  albums, search3, playlists, coverArt, stream (Range/206). Depuis la v0.9.1, essayée avec
+  Symfonium, Tempus, Chora et Outro ; les autres apps devraient fonctionner, non essayé.
 - **Serveur MPD v1** (#80) sur port TCP dédié (`mpd_port`, défaut 6600) : ~40 commandes
-  (play/pause/stop/seek/setvol/playlistinfo/add/lsinfo/search/outputs…) — Cantata,
-  Mpdroid, MALP, mconnectHD… pilotent Auris.
+  (play/pause/stop/seek/setvol/playlistinfo/add/lsinfo/search/outputs…). Depuis la v0.9.1,
+  essayé avec M.A.L.P. ; les autres apps devraient fonctionner, non essayé.
 - **Source Jamendo** (#86) `kind = "jamendo"` : musique Creative Commons en lecture
   complète via l'API v3.0 (`client_id` perso gratuit, developer.jamendo.com) —
   recherche + populaires du mois ; sans `client_id` la source reste désactivée
