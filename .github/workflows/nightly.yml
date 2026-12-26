@@ -159,7 +159,7 @@ jobs:
       - name: Windows installer
         if: contains(matrix.target, 'windows')
         # A window nobody can answer would hold the runner for hours.
-        timeout-minutes: 5
+        timeout-minutes: 10
         shell: pwsh
         run: |
           $version = (Select-String -Path crates/auris/Cargo.toml -Pattern '^version = "(.+)"')[0].Matches.Groups[1].Value
