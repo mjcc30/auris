@@ -32,6 +32,7 @@ mod gapless;
 mod output_device;
 mod preload;
 mod prepare;
+mod queue_edit;
 mod snapshot;
 mod worker;
 
@@ -485,100 +486,10 @@ impl Engine {
                 }
                 self.publish();
             }
-            Command::ClearQueue => {
-                self.stop_playback();
-                {
-                    let mut st = lock::write(&self.state);
-                    st.queue.empty();
-                    // Lock ordering: state → shuffle_order (#838 iter 3).
-                    *lock::write(&self.shuffle_order) = None;
-                }
-                self.publish_queue();
-            }
-            Command::ReplaceUpcoming(tracks) => {
-                {
-                    let mut st = lock::write(&self.state);
-                    let kept = match st.queue_index {
-                        Some(idx) if idx < st.queue.len() => {
-                            st.queue.truncate(idx + 1);
-                            st.queue.extend(tracks);
-                            Some(idx)
-                        }
-                        _ => {
-                            st.queue = tracks.into();
-                            st.queue_index = Some(0);
-                            None
-                        }
-                    };
-                    let new_len = st.queue.len();
-                    // the shuffle cycle keeps the tracks still in the kept head
-                    // and appends the new ones (#838); a wholesale replacement
-                    // starts a fresh cycle. Lock ordering: state → shuffle_order
-                    // (#838 iter 3): the order lock is taken inside the state
-                    // critical section so queue+order stay atomic.
-                    let mut guard = lock::write(&self.shuffle_order);
-                    match kept {
-                        Some(idx) => {
-                            if let Some(o) = guard.as_mut() {
-                                o.on_replace_upcoming(idx, new_len);
-                            }
-                        }
-                        None => *guard = None,
-                    }
-                }
-                self.publish_queue();
-            }
-            Command::RemoveQueueItem(i) => {
-                {
-                    let mut st = lock::write(&self.state);
-                    if i < st.queue.len() {
-                        st.queue.remove(i);
-                        if let Some(qi) = st.queue_index {
-                            if qi == i {
-                                st.queue_index = None;
-                            } else if qi > i {
-                                st.queue_index = Some(qi - 1);
-                            }
-                        }
-                    }
-                    // the cycle drops the removed track, later indices shift
-                    // (#838). Lock ordering: state → shuffle_order (#838 iter 3).
-                    if let Some(o) = lock::write(&self.shuffle_order).as_mut() {
-                        o.on_remove(i, st.queue_index);
-                    }
-                }
-                self.publish_queue();
-                self.publish();
-            }
-            Command::MoveQueueItem { from, to } => {
-                {
-                    let mut st = lock::write(&self.state);
-                    let mut moved = false;
-                    if from < st.queue.len() && to < st.queue.len() && from != to {
-                        let t = st.queue.remove(from);
-                        st.queue.insert(to, t);
-                        if let Some(qi) = st.queue_index {
-                            st.queue_index = Some(if qi == from {
-                                to
-                            } else if from < qi && to >= qi {
-                                qi - 1
-                            } else if from > qi && to <= qi {
-                                qi + 1
-                            } else {
-                                qi
-                            });
-                        }
-                        moved = true;
-                    }
-                    // the cycle remaps the queue indices, positions stay (#838).
-                    // Lock ordering: state → shuffle_order (#838 iter 3).
-                    if moved && let Some(o) = lock::write(&self.shuffle_order).as_mut() {
-                        o.on_move(from, to, st.queue_index);
-                    }
-                }
-                self.publish_queue();
-                self.publish();
-            }
+            Command::ClearQueue => self.clear_queue(),
+            Command::ReplaceUpcoming(tracks) => self.replace_upcoming(tracks),
+            Command::RemoveQueueItem(i) => self.remove_queue_item(i),
+            Command::MoveQueueItem { from, to } => self.move_queue_item(from, to),
             Command::SelectDevice(name) => {
                 match AudioOutput::new(name.as_deref()) {
                     Ok(out) => {
