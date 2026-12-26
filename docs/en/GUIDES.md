@@ -116,8 +116,8 @@ by default, with the address to copy:
 
 | Server | Apps, for example | What to type in the app |
 |---|---|---|
-| Subsonic API | Symfonium | the address shown (without `/rest`), any user name, the access token as the password |
-| MPD server | MPDroid, M.A.L.P. | the host and port shown, the access token as the password |
+| Subsonic API | Symfonium, Tempus, Chora, Outro | the address shown (without `/rest`), any user name, the access token as the password |
+| MPD server | M.A.L.P. and the other MPD apps | the host and port shown, the access token as the password |
 | DLNA speaker | an app that casts to UPnP/DLNA speakers | nothing: choose the device in the app. The access token does not protect it |
 
 Without an access token, any device on the network can use these servers: the section warns
