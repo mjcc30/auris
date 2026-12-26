@@ -18,6 +18,7 @@ die()  { printf '\033[1;31m[image] ERREUR:\033[0m %s\n' "$*" >&2; exit 1; }
 TYPE="${1:-}"; VERSION="${2:-}"; OUT="${3:-}"
 [ -n "$TYPE" ] && [ -n "$VERSION" ] || die "usage: $0 <pc|rpi> <version|latest> [sortie.img]"
 REPO="mjcc30/auris"
+PACKAGING="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="${OUT:-auris-$TYPE-$VERSION.img}"
 WORK="$(mktemp -d /tmp/auris-image.XXXXXX)"
 trap 'umount_quiet' EXIT
@@ -95,6 +96,7 @@ Wants=network-online.target
 Type=simple
 User=auris
 Group=auris
+SupplementaryGroups=audio
 ExecStart=/usr/local/bin/auris serve --data-dir /var/lib/auris
 Restart=on-failure
 RestartSec=5
@@ -135,6 +137,11 @@ write_power_sudoers() { # $1=chroot prefix — allows User=auris to reboot/power
   mkdir -p "$1/etc/sudoers.d"
   printf 'auris ALL=(root) NOPASSWD: /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff\n' > "$1/etc/sudoers.d/auris-power"
   chmod 440 "$1/etc/sudoers.d/auris-power"
+}
+
+install_self_update() { # $1=chroot prefix — self-update from the web page (#984); a nightly has no .deb to bring it
+  install -D -m 755 "$PACKAGING/auris-self-install" "$1/usr/local/sbin/auris-self-install"
+  install -D -m 440 "$PACKAGING/auris-self-install.sudoers" "$1/etc/sudoers.d/auris-self-install"
 }
 
 # ---------------------------------------------------------------------------
@@ -222,6 +229,7 @@ CHROOT
 
   write_default_config "$WORK/mnt"
   write_power_sudoers "$WORK/mnt"
+  install_self_update "$WORK/mnt"
 
   umount "$WORK/mnt/dev" "$WORK/mnt/proc" "$WORK/mnt/sys"
   umount "$WORK/mnt"
@@ -288,6 +296,7 @@ build_rpi() {
 
   write_default_config "$WORK/mnt"
   write_power_sudoers "$WORK/mnt"
+  install_self_update "$WORK/mnt"
 
   umount "$WORK/mnt/boot/firmware" "$WORK/mnt"
   kpartx -d "$LOOP"; losetup -d "$LOOP"; LOOP=""

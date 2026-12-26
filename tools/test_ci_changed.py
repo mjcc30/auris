@@ -60,6 +60,8 @@ class CiChangedTest(unittest.TestCase):
         cases = {
             "install.sh": {"tools"},
             "uninstall.sh": {"tools"},
+            "packaging/auris-self-install": {"pkg", "tools"},
+            "packaging/rpm/auris.spec": {"pkg"},
             ".github/projections/auris-api-surface/extract.py": {"tools"},
             "README.md": {"docs"},
             "crates/auris-core/src/lib.rs": {"code"},

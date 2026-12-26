@@ -256,6 +256,36 @@ if [ "$MODE" = "system" ] && [ -d /etc/sudoers.d ]; then
   chmod 440 /etc/sudoers.d/auris-power
 fi
 
+# --- Self-update from the web page (system install, #984) -------------------------
+# The service may not replace its own program: a root helper does it, after its
+# own check of the official checksum (docs/en/PACKAGING.md).
+# Piped (`curl ... | bash`), the script has no folder: never use the current one.
+packaging=""
+if [ -n "${BASH_SOURCE[0]:-}" ]; then packaging="$(dirname "${BASH_SOURCE[0]}")/packaging"; fi
+# Next to a script saved in /tmp, `packaging` may be another user's, and root
+# would install their sudoers rule: use it only with the owner of the script.
+if [ "$(stat -c %u "$packaging" 2>/dev/null || echo none)" != "$(stat -c %u "${BASH_SOURCE[0]:-}" 2>/dev/null)" ]; then packaging=""; fi
+install_self_update() { # $1 = temporary folder
+  local f
+  for f in auris-self-install auris-self-install.sudoers; do
+    if [ -n "$packaging" ] && [ -f "$packaging/$f" ]; then
+      cp "$packaging/$f" "$1/$f" || return 1
+    else
+      curl -fsSL -H "User-Agent: auris-install" -o "$1/$f" "https://raw.githubusercontent.com/$REPO/main/packaging/$f" || return 1
+    fi
+  done
+  # A broken rule can lock sudo for everyone.
+  if command -v visudo >/dev/null 2>&1; then visudo -cqf "$1/auris-self-install.sudoers" || return 1; fi
+  install -D -m 755 "$1/auris-self-install" /usr/local/sbin/auris-self-install \
+    && install -D -m 440 "$1/auris-self-install.sudoers" /etc/sudoers.d/auris-self-install
+}
+if [ "$MODE" = "system" ]; then
+  tmphelper="$(mktemp -d)"
+  install_self_update "$tmphelper" \
+    || log "ATTENTION : mise à jour depuis l'interface web non installée. Pour mettre à jour Auris, relancez ce script."
+  rm -rf "$tmphelper"
+fi
+
 $SYSTEMCTL daemon-reload
 $SYSTEMCTL enable auris.service
 $SYSTEMCTL restart auris.service

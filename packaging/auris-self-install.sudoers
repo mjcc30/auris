@@ -1,0 +1,3 @@
+# Installed as /etc/sudoers.d/auris-self-install (root:root, mode 440).
+# "" means "no argument": without it, any argument would be accepted (#422).
+auris ALL=(root) NOPASSWD: /usr/local/sbin/auris-self-install "", /usr/local/sbin/auris-self-install --restart

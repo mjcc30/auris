@@ -172,7 +172,7 @@ from any other source. `src://` URIs accept percent-encoding
 | POST | `/api/audio/device` | `{name?}` selects the DAC — name validated against the real list (400 + list of names if unknown), switches playback to `local` mode and **persists** `audio_device` + `output_mode` in `config.toml` (`null` = OS default output) |
 | GET | `/api/system/info` | version, OS, uptime, counts |
 | GET | `/api/system/update` | last update check (`?refresh=true` forces a fresh GitHub check, #402). In the Docker image (#952) `channel` is always `stable`; no published stable release is not an error (`update_available: false`), and the `notes` of a newer one start with how to update the container |
-| POST | `/api/system/update` | applies the update: `{updated: true, info, restart_required: true}`, or `{updated: false, error}`. In the Docker image the in-place install is refused this way: pull the new image and recreate the container (#952) |
+| POST | `/api/system/update` | applies the update: `{updated: true, info, restart_required: true}`, or `{updated: false, error}`. In the Docker image the in-place install is refused this way: pull the new image and recreate the container (#952). So is an install that can neither write the folder of its program nor use the root helper: `error`, and the `notes` of a newer release, say how to update by hand (#984) |
 | POST | `/api/system/update/channel` | `{channel}` (`stable` or `nightly`): switches the channel and saves it to `config.toml` (#309): `{ok, channel}`, where `channel` is the one in use, always `stable` in the Docker image |
 | GET | `/api/system/storage` | data-dir disk usage (`used/total/free_bytes`) |
 | GET | `/api/system/logs` | last 400 log lines (raw text, ANSI stripped) |

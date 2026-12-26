@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- System installs on Linux (`.deb`, `.rpm`, `install.sh --system`, disk images) update from **Settings → System**, on the stable and on the nightly channel, and "Restart Auris" no longer reports a failure (#984). **A system install of 0.9.1 or older must be updated by hand once**: install the new package, or run `install.sh` again. It needs `sudo` and `curl`, which the packages recommend.
+- An install that cannot update itself (Windows after the installer, a Linux system without `sudo`) says how to update instead of failing with a technical message, and downloads nothing (#984).
+- The `.deb`, the `.rpm` and the disk images can open the sound card: their service was not in the `audio` group. Installing the new package repairs an existing install (#1105).
+- `apt remove` stops Auris, which kept running on port 3000, and `dnf remove` keeps your settings, library and playlists in `/var/lib/auris`. **The 0.9.1 `.rpm` still deletes them when you remove it**: install the new one over it (#1105).
+- `apt purge`, `dnf remove` and `uninstall.sh --purge` no longer delete an `auris` account that was there before Auris (#1105).
+
 ## 0.9.1
 
 0.9.0 was only published as a Docker image: its [own notes](RELEASE-NOTES-0.9.0.md) apply to this version too.

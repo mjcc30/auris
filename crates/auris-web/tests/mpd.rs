@@ -343,17 +343,6 @@ async fn mpd_seekcur_toggleoutput_move() {
     let (_, ok) = cmd(&state, "moveid nope 0").await;
     assert!(!ok, "moveid inconnu doit echouer");
 
-    // seekcur: absolute, relative +/- (without a DAC in CI the position does not move,
-    // we validate the return code)
-    let (_, ok) = cmd(&state, "play 0").await;
-    assert!(ok);
-    for c in ["seekcur 1.0", "seekcur +0.5", "seekcur -0.5"] {
-        let (_, ok) = cmd(&state, c).await;
-        assert!(ok, "{c} doit reussir");
-    }
-    let (_, ok) = cmd(&state, "seekcur abc").await;
-    assert!(!ok, "seekcur non numerique doit echouer");
-
     // toggleoutput: switches local <-> browser
     assert!(matches!(
         state.engine.state().output_mode,
@@ -371,6 +360,16 @@ async fn mpd_seekcur_toggleoutput_move() {
     let i1 = out.find("outputid: 1").unwrap();
     assert!(out[i0..i1].contains("outputenabled: 0"), "{out}");
     assert!(out[i1..].contains("outputenabled: 1"), "{out}");
+    // seekcur: absolute, +, -. In the browser, which opens no sound card: without
+    // one the local stream fails, which stops the engine some time after `play`.
+    for c in ["play 0", "seekcur 1.0", "seekcur +0.5", "seekcur -0.5"] {
+        let (_, ok) = cmd(&state, c).await;
+        assert!(ok, "{c} doit reussir");
+    }
+    let (_, ok) = cmd(&state, "seekcur abc").await;
+    assert!(!ok, "seekcur non numerique doit echouer");
+    let (_, ok) = cmd(&state, "stop").await;
+    assert!(ok);
     let (_, ok) = cmd(&state, "toggleoutput 9").await;
     assert!(!ok, "outputid inconnu doit echouer");
     let (_, ok) = cmd(&state, "toggleoutput 1").await;

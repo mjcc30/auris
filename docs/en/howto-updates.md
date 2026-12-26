@@ -62,6 +62,12 @@ a scan.
 
    ![Connection lost overlay](../assets/screenshot-conn-lost.png)
 
+System installs (`.deb`, `.rpm`, `install.sh --system`, disk images) update this way
+after 0.9.1. **A system install of 0.9.1 or older must be updated by hand once**: install
+the new package, or run `install.sh` again (#984). When an install cannot update itself
+(on Windows after the installer, or without `sudo`), the release notes start with what
+to do, and nothing is downloaded.
+
 ## From the CLI
 
 ```bash

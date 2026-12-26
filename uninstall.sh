@@ -65,14 +65,20 @@ if [ -f "$INSTALL_DIR/$BIN_NAME" ]; then
   rm -f "$INSTALL_DIR/$BIN_NAME"
   log "Binaire supprimé."
 fi
-if [ "$MODE" = "system" ] && [ -f /etc/sudoers.d/auris-power ]; then
-  rm -f /etc/sudoers.d/auris-power
+# The previous program, kept by an update from the web page.
+rm -f "$INSTALL_DIR/$BIN_NAME.old"
+if [ "$MODE" = "system" ]; then
+  rm -f /etc/sudoers.d/auris-power /etc/sudoers.d/auris-self-install /usr/local/sbin/auris-self-install
 fi
 if [ "$MODE" = "system" ] && id "$USER_NAME" >/dev/null 2>&1; then
   if [ "$PURGE" -eq 1 ]; then
-    userdel "$USER_NAME" 2>/dev/null || true
+    # Only the account made by install.sh: another home means someone's own (#1105).
+    case "$(getent passwd "$USER_NAME")" in
+      *:"$DATA_DIR":*) userdel "$USER_NAME" 2>/dev/null && log "Utilisateur $USER_NAME supprimé." || true ;;
+      *) log "Utilisateur $USER_NAME conservé : il n'a pas été créé par Auris." ;;
+    esac
     rm -rf "$DATA_DIR"
-    log "Utilisateur et données ($DATA_DIR) supprimés (--purge)."
+    log "Données ($DATA_DIR) supprimées (--purge)."
   else
     log "Utilisateur $USER_NAME conservé ; données conservées dans $DATA_DIR (réinstallez pour les réutiliser, ou --purge pour tout supprimer)."
   fi

@@ -3,7 +3,7 @@
 # Construction manuelle :
 #   mkdir -p ~/rpmbuild/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
 #   cp auris-x86_64-unknown-linux-gnu.tar.gz ~/rpmbuild/SOURCES/auris-<ver>.tar.gz
-#   cp packaging/rpm/auris.service ~/rpmbuild/SOURCES/
+#   cp packaging/rpm/auris.service packaging/auris-self-install* ~/rpmbuild/SOURCES/
 #   python3 packaging/rpm/update-spec.py vX.Y.Z
 #   rpmbuild -bb ~/rpmbuild/SPECS/auris.spec
 # The binary is packaged as published; the host's strip cannot read an aarch64 one.
@@ -20,6 +20,9 @@ Source0:        %{name}-%{version}.tar.gz
 
 Requires:       alsa-lib
 Recommends:     ffmpeg
+# Self-update from the web page (#984).
+Recommends:     sudo
+Recommends:     curl
 
 %description
 Auris est un lecteur audiophile open source (AGPL-3.0) en un seul binaire Rust :
@@ -41,10 +44,15 @@ mkdir -p %{buildroot}/usr/local/bin \
          %{buildroot}/var/lib/auris
 install -m 755 auris %{buildroot}/usr/local/bin/auris
 install -m 644 %{_sourcedir}/auris.service %{buildroot}/etc/systemd/system/auris.service
+install -D -m 755 %{_sourcedir}/auris-self-install %{buildroot}/usr/local/sbin/auris-self-install
+install -D -m 440 %{_sourcedir}/auris-self-install.sudoers %{buildroot}/etc/sudoers.d/auris-self-install
 
 %files
 /usr/local/bin/auris
 /etc/systemd/system/auris.service
+# Owned by root whoever builds the package: sudo refuses them otherwise.
+%attr(755,root,root) /usr/local/sbin/auris-self-install
+%attr(440,root,root) /etc/sudoers.d/auris-self-install
 %dir /var/lib/auris
 
 %post
@@ -90,6 +98,8 @@ fi
 systemctl daemon-reload || true
 if [ "$1" = "0" ]; then
   rm -f /etc/sudoers.d/auris-power
-  userdel auris || true
-  rm -rf /var/lib/auris
+  # Written by auris-self-install, unknown to rpm.
+  rm -f /usr/local/bin/auris.old
+  # The account stays, as Fedora asks: it still owns the data (#1105).
+  echo "Auris: your settings, library and playlists stay in /var/lib/auris. To delete them: sudo rm -rf /var/lib/auris"
 fi

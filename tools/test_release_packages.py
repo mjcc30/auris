@@ -23,10 +23,11 @@ import textwrap
 import unittest
 from pathlib import Path
 
+from test_install_script import BASH, run_bash
 from test_release_publish_guard import split_workflow
 
 ROOT = Path(__file__).resolve().parent.parent
-JOBS = split_workflow((ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8"))[1]
+JOBS =split_workflow((ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8"))[1]
 NIGHTLY = split_workflow((ROOT / ".github/workflows/nightly.yml").read_text(encoding="utf-8"))[1]
 SCRIPT_PATH = ROOT / "packaging/windows/build-installer.ps1"
 SCRIPT = SCRIPT_PATH.read_text(encoding="utf-8") if SCRIPT_PATH.exists() else ""
@@ -63,6 +64,45 @@ class ReleasePackagesTest(unittest.TestCase):
         spec = (ROOT / "packaging/rpm/auris.spec").read_text(encoding="utf-8")
         self.assertRegex(spec, r"(?m)^%setup -q -c$")
         self.assertRegex(spec, r"(?m)^%global __strip /bin/true$")
+
+    def test_packages_bring_the_self_update_helper(self):
+        """#984: as files of the package; a script guarded by "if sudoers.d exists" missed them."""
+        spec = (ROOT / "packaging/rpm/auris.spec").read_text(encoding="utf-8")
+        image = (ROOT / "packaging/image/build-image.sh").read_text(encoding="utf-8")
+        helper, rule = "/usr/local/sbin/auris-self-install", "/etc/sudoers.d/auris-self-install"
+        self.assertIn(f'install -D -m 755 packaging/auris-self-install "$root{helper}"', JOBS["deb"])
+        self.assertIn(f'install -D -m 440 packaging/auris-self-install.sudoers "$root{rule}"', JOBS["deb"])
+        self.assertIn("\n          Recommends: sudo, curl\n", JOBS["deb"])
+        self.assertIn(f"\n%attr(755,root,root) {helper}\n%attr(440,root,root) {rule}\n", spec)
+        for package in ("sudo", "curl"):
+            self.assertRegex(spec, rf"(?m)^Recommends: +{package}$")
+        self.assertEqual(len(re.findall(r'(?m)^  install_self_update "\$WORK/mnt"$', image)), 2)
+
+    def test_removing_a_package_removes_the_program_the_helper_kept(self):
+        spec = (ROOT / "packaging/rpm/auris.spec").read_text(encoding="utf-8")
+        for text in (spec.split("%postun")[1], JOBS["deb"].split("DEBIAN/postrm")[1]):
+            self.assertIn("rm -f /usr/local/bin/auris.old\n", text)
+
+    def test_the_service_may_run_the_helper_with_its_arguments_only(self):
+        """The .deb is installed on the runner: sudo itself answers."""
+        opened = JOBS["deb"].split("name: open the .deb")[1]
+        for line in ('sudo -u auris sudo -n -l "$helper"\n', 'if sudo -u auris sudo -n -l "$helper" --other; then\n'):
+            self.assertIn(line, opened)
+
+    def test_the_service_may_open_the_sound_devices(self):
+        """#1105: they belong to root:audio. The three copies of the unit are the same."""
+        unit = (ROOT / "packaging/rpm/auris.service").read_text(encoding="utf-8")
+        image = (ROOT / "packaging/image/build-image.sh").read_text(encoding="utf-8")
+        self.assertIn("\nUser=auris\nGroup=auris\nSupplementaryGroups=audio\n", unit)
+        self.assertEqual(unit, deb_file("etc/systemd/system/auris.service"))
+        self.assertEqual(unit, re.search(r"<<'UNIT'\n(.*?)^UNIT$", image, flags=re.M | re.S).group(1))
+
+    def test_the_installed_deb_has_sound_and_stops_when_removed(self):
+        """#1105: on the runner, with the real service."""
+        opened = JOBS["deb"].split("name: open the .deb")[1]
+        steps = ("getent group audio", "/proc/$pid/status", "sudo apt-get remove -y auris\n", "if pgrep -x auris; then\n")
+        order = [opened.index(step) for step in steps]
+        self.assertEqual(order, sorted(order))
 
     def test_rpm_builds_no_debug_package(self):
         """#988: rpm 6 (Ubuntu 26.04, ubuntu-latest) adds one, empty here, and fails on it."""
@@ -215,6 +255,61 @@ class ReleasePackagesTest(unittest.TestCase):
         base = "https://github.com/mjcc30/auris/releases/download/nightly/"
         page = f"[a]({base}auris-setup-x64.exe), {base}auris-x86_64-pc-windows-msvc.zip."
         self.assertEqual(lint.unpublished_nightly_links(workflow, page), ["auris-x86_64-pc-windows-msvc.zip"])
+
+
+def deb_file(path):
+    """A file the `deb` job writes from a heredoc."""
+    return textwrap.dedent(re.search(rf"\"\$root/{path}\" <<'EOF'\n(.*?)^          EOF$", JOBS["deb"], flags=re.M | re.S).group(1))
+
+
+def rpm_script(name):
+    spec = (ROOT / "packaging/rpm/auris.spec").read_text(encoding="utf-8")
+    return re.search(rf"^%{name}\n(.*?)(?=^%|\Z)", spec, flags=re.M | re.S).group(1)
+
+
+@unittest.skipUnless(BASH, "bash is absent")
+class PackageRemovalTest(unittest.TestCase):
+    """#1105: the scripts of the packages run, with commands that only log."""
+
+    STOP = ["systemctl stop auris.service", "systemctl disable auris.service"]
+    DATA = "rm -rf /var/lib/auris"
+
+    def calls(self, script, *args, home="/var/lib/auris"):
+        fakes = {name: f'echo "{name} $*" >> calls' for name in ("rm", "userdel", "systemctl")}
+        fakes["getent"] = f'[ "$*" = "passwd auris" ] && echo "auris:x:999:999::{home}:/bin/sh"'
+        code, output, calls = run_bash(script, fakes, args)
+        self.assertEqual(code, 0, output)
+        return output, calls
+
+    def test_the_service_stops_before_a_removal_and_not_before_an_update(self):
+        for script, removal, update in (
+            (deb_file("DEBIAN/prerm"), ("remove",), ("upgrade", "0.9.2-1")),
+            (rpm_script("preun"), ("0",), ("1",)),
+        ):
+            with self.subTest(removal=removal):
+                self.assertEqual(self.calls(script, *removal)[1], self.STOP)
+                self.assertEqual(self.calls(script, *update)[1], [])
+
+    def test_a_removal_keeps_the_data_and_the_account(self):
+        for script, removal, update in (
+            (deb_file("DEBIAN/postrm"), "remove", "upgrade"),
+            (rpm_script("postun"), "0", "1"),
+        ):
+            with self.subTest(removal=removal):
+                output, calls = self.calls(script, removal)
+                self.assertIn("rm -f /etc/sudoers.d/auris-power", calls)
+                self.assertNotIn(self.DATA, calls)
+                self.assertNotIn("userdel auris", calls)
+                self.assertEqual(self.calls(script, update)[1], ["systemctl daemon-reload"])
+        self.assertIn("/var/lib/auris", output)  # the .rpm has no purge: it says where the data is
+
+    def test_a_purge_deletes_only_the_account_of_the_package(self):
+        script = deb_file("DEBIAN/postrm")
+        for home, deleted in (("/var/lib/auris", True), ("/home/auris", False)):
+            with self.subTest(home=home):
+                _, calls = self.calls(script, "purge", home=home)
+                self.assertEqual("userdel auris" in calls, deleted)
+                self.assertIn(self.DATA, calls)
 
 
 if __name__ == "__main__":
