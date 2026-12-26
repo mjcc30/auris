@@ -16,6 +16,8 @@
 - **Measured** against a real MPD 0.24.4 on the same files: 82 of 122 commands differed, 22 now, 13 of them for part 2 (editing of playlists, covers). 16,000 tracks on a PC: `listallinfo` 84 ms (6.25 MB), albums by artist 10 ms, `find` of an album 1 ms; 50 clients in `idle` cost no measurable CPU.
 - **Pitfall**: an app that sees one MusicBrainz tag in `tagtypes` groups by others; a tag name of MPD must never be refused.
 - **Pitfall**: let go of `engine.state()` before an edit of the queue: held, it makes the edit copy every track. 1000 `add` in one list on 16,000 tracks (what M.A.L.P. sends for an artist): 3.1 s before, 15 ms now.
+- **Pitfall**: `list` refuses a tag named twice (`Conflicting group`, as MPD): each repeat doubled the rows of a track with two genres, and one line of 30 groups used up the memory.
+- **Known limit**: the play queue has no maximum length (MPD has `max_playlist_length`), neither for the web page nor for MPD.
 - `Library::scan_source` itself refuses a source without files (#463), for the web page and for MPD.
 - **Still to try**: M.A.L.P. itself, the Raspberry Pi. Then part 2, on the same branch.
 - **To decide**: `single 1` of an app without `repeat` stops after every track, and the web page does not show it (its repeat button ends it).

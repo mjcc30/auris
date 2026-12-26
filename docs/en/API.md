@@ -473,7 +473,7 @@ any command other than `password` or `close`, also inside a list of commands (`A
 - **Filters**: `TYPE VALUE` pairs, or `((Album == "x") AND (!(Artist contains "y")))` with `==`,
   `!=`, `contains`, `starts_with`, their `!` form and their `_cs` / `_ci` form, and `any`, `file`,
   `base`, `added-since`; then `sort [-]TYPE`, `window START:END` and `group TYPE` (`list` and
-  `count`). `find` is exact, `search` ignores case and accents.
+  `count`; `list` refuses a tag named twice, as MPD). `find` is exact, `search` ignores case and accents.
 - **Folders** are one tree, `<name of the source>/<path>`, of the tracks of the library: a name
   given by any answer can be sent back. The addresses `src://<id>/<path>` are still accepted.
 - **`idle`** answers when something changes: `database`, `update`, `stored_playlist`, `playlist`,

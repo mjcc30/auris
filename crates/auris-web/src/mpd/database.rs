@@ -95,10 +95,14 @@ pub(super) fn list(ctx: &mut Ctx<'_>, args: &[String]) -> CmdResult {
         }
         rest => filter::parse(rest, &ctx.roots, false)?,
     };
-    let all = ctx.state.library.shared_tracks();
-    let found = all.iter().filter(|t| query.filter.matches(t, &ctx.roots));
     // as MPD: the last group asked is the outermost
     let columns: Vec<NamedTag> = query.group.iter().rev().copied().chain([tag]).collect();
+    // each repeat would multiply the rows of a track with several genres
+    if (1..columns.len()).any(|i| columns[..i].contains(&columns[i])) {
+        return Err(bad("Conflicting group"));
+    }
+    let all = ctx.state.library.shared_tracks();
+    let found = all.iter().filter(|t| query.filter.matches(t, &ctx.roots));
     let tags: Vec<Option<Tag>> = columns.iter().map(|c| c.tag).collect();
     let mut last: Vec<String> = Vec::new();
     for row in distinct_values(found, &tags) {
