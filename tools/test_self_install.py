@@ -13,6 +13,7 @@ Stdlib only (CI `tools-tests` job runs bare `python3 -m unittest`).
 
 import hashlib
 import io
+import os
 import re
 import shutil
 import subprocess
@@ -64,6 +65,7 @@ class SelfInstallTest(unittest.TestCase):
             "curl",
             # Only as the first argument does -q ignore the caller's .curlrc.
             '[ "$1" = -q ] || { echo "curl: reads .curlrc" >&2; exit 2; }\n'
+            '[ -z "${CURL_CA_BUNDLE-}${SSL_CERT_FILE-}${SSL_CERT_DIR-}" ] || { echo "curl: other CA" >&2; exit 2; }\n'
             'for url in "$@"; do :; done\n'
             'echo "$url" >> asked\n'
             'name=$(echo "$url" | tr ":/" "__")\n'
@@ -81,7 +83,7 @@ class SelfInstallTest(unittest.TestCase):
         line = f"{hashlib.sha256(data).hexdigest()}  auris-{triple}.tar.gz\n"
         (self.dir / "sums" / name).write_text(line, encoding="utf-8", newline="\n")
 
-    def run_helper(self, *args, conf=""):
+    def run_helper(self, *args, conf="", env=None):
         """Runs the helper in the temporary folder, which holds all it touches."""
         (self.dir / "update.conf").write_text(
             f'PATH="$PWD/bin:/usr/bin:/bin"\nSTAGING=staged.tar.gz\nTARGET=auris\n{conf}\n',
@@ -92,7 +94,8 @@ class SelfInstallTest(unittest.TestCase):
         self.assertEqual(source.count("CONF=/etc/auris/update.conf\n"), 1)
         source = source.replace("CONF=/etc/auris/update.conf\n", "CONF=./update.conf\n")
         (self.dir / "helper").write_text(source, encoding="utf-8", newline="\n")
-        result = subprocess.run([SH, "helper", *args], cwd=self.dir, capture_output=True, timeout=60)
+        env = {**os.environ, **(env or {})}
+        result = subprocess.run([SH, "helper", *args], cwd=self.dir, env=env, capture_output=True, timeout=60)
         return result.returncode, (result.stdout + result.stderr).decode(errors="replace")
 
     def lines(self, name):
@@ -161,6 +164,20 @@ class SelfInstallTest(unittest.TestCase):
         self.assertIsNotNone(unset)
         self.assertLessEqual({"REPO", "TAG", "TARGET", "STAGING", "SERVICE", "TRIPLE"}, set(unset.group(1).split()))
         self.assertLess(unset.start(), source.index('. "$CONF"'))
+
+    def test_the_environment_does_not_change_tar_nor_the_certificates(self):
+        """TAR_OPTIONS can run a command as root, another CA can vouch for false checksums (#1105)."""
+        self.staged.write_bytes(archive(b"stable"))
+        self.publish(STABLE, self.staged.read_bytes())
+        for name, value in (
+            ("TAR_OPTIONS", "--exclude=auris"),
+            ("CURL_CA_BUNDLE", "evil.pem"),
+            ("SSL_CERT_FILE", "evil.pem"),
+            ("SSL_CERT_DIR", "evil"),
+        ):
+            with self.subTest(name):
+                code, output = self.run_helper(env={name: value})
+                self.assertEqual(code, 0, output)
 
     def test_any_argument_but_restart_is_refused(self):
         self.staged.write_bytes(archive(b"stable"))

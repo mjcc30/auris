@@ -67,6 +67,29 @@ own `HKCU` may not be the one of the person who installs. The installer and the 
 run `auris stop` first, then end what is left of the installed programs. A silent installation
 does not start Auris again.
 
+## System service: account, sound and removal (#1105)
+
+The `.deb`, the `.rpm` and the disk images run Auris as `auris`, a system account they
+create with `/var/lib/auris` as its home, unless an account of that name exists.
+
+- **Sound**: `/dev/snd` belongs to `root:audio`. The unit gives the group to the service
+  (`SupplementaryGroups=audio`), not to the account, so an update also repairs an older
+  install. The unit exists three times and a test keeps the copies identical:
+  `packaging/rpm/auris.service`, the `deb` job and `packaging/image/build-image.sh`.
+  `install.sh` has its own unit and adds the account to the group instead.
+- **Removal**:
+
+| | Service | Data in `/var/lib/auris` | Account `auris` |
+|---|---|---|---|
+| `apt remove` | stopped, disabled | kept | kept |
+| `apt purge` | stopped, disabled | deleted | deleted if its home is `/var/lib/auris` |
+| `dnf remove` | stopped, disabled | kept, its place is printed | kept |
+| `uninstall.sh` | stopped, disabled | kept | kept |
+| `uninstall.sh --purge` | stopped, disabled | deleted | deleted if its home is `/var/lib/auris` |
+
+An account with another home was there before Auris and may be someone's login: nothing
+deletes it. Both sudoers files go with every removal.
+
 ## Self-update from the Settings UI (system installs) (#309)
 
 Settings → System lets the user check, install and restart Auris in one click.

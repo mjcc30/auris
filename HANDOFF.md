@@ -10,6 +10,13 @@
 - Still open: #841, part 2 (remote tracks in favorites and playlists).
 - #934 waits for the CasaOS guide to be followed on a real CasaOS.
 
+## 2026-12-26 — #1105 sound and removal of the packages (goes into PR #1103)
+
+- The unit of the `.deb`, the `.rpm` and the disk images has `SupplementaryGroups=audio`; what each removal keeps is in `docs/en/PACKAGING.md`. An `auris` account is deleted only when its home is `/var/lib/auris`.
+- **Measured** in containers with systemd (Debian 13, Fedora 43), from the published 0.9.1: the service opens a `root:audio` device, an update keeps it running and enabled with its settings, a removal leaves no process.
+- **Pitfall**: systemd refuses to start a unit whose group is missing. `audio` exists on Debian, Ubuntu, Fedora, AlmaLinux and openSUSE once systemd is there.
+- **Still to try**: the Raspberry Pi with its DAC, a disk image.
+
 ## 2026-12-26 — #984 system installs update from the web page (branch, no PR yet)
 
 - The root helper `packaging/auris-self-install` and its sudoers rule (`.sudoers`, one copy of each) come with the `.deb`, the `.rpm`, `install.sh --system` and the disk images. `Updater::install_mode` alone decides: folder writable, or helper accepted by `sudo -n -l`, or by hand (`by_hand.rs`, which also holds the container image).

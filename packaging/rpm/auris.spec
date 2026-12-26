@@ -100,6 +100,6 @@ if [ "$1" = "0" ]; then
   rm -f /etc/sudoers.d/auris-power
   # Written by auris-self-install, unknown to rpm.
   rm -f /usr/local/bin/auris.old
-  userdel auris || true
-  rm -rf /var/lib/auris
+  # The account stays, as Fedora asks: it still owns the data (#1105).
+  echo "Auris: your settings, library and playlists stay in /var/lib/auris. To delete them: sudo rm -rf /var/lib/auris"
 fi

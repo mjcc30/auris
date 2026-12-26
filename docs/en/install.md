@@ -47,7 +47,8 @@ The script removes the service and the binary, and keeps your data. With
 
 - system install: the whole `/var/lib/auris` folder (settings, library index,
   covers, playlists, favorites, and any other file you put there) and the
-  `auris` user;
+  `auris` user, unless that account was there before Auris (its home is another
+  folder);
 - user install: the whole `~/.local/share/auris` folder.
 
 Your music folders elsewhere are not touched. Copy the data folder first if you
@@ -178,8 +179,9 @@ sudo apt install ./auris_*-1_amd64.deb
 ```
 
 Verify integrity with the `.sha256` file published next to the package.
-Removal: `sudo apt remove auris` keeps your data; `sudo apt purge auris` also
-deletes `/var/lib/auris` and the `auris` user.
+Removal: `sudo apt remove auris` stops Auris and keeps your data; `sudo apt purge auris`
+also deletes `/var/lib/auris` and the `auris` user, unless that account was there before
+Auris (its home is another folder).
 
 ## .rpm package (Fedora / RHEL / openSUSE)
 
@@ -190,6 +192,10 @@ V=v0.9.1
 curl -fsSLO "https://github.com/mjcc30/auris/releases/download/$V/auris-${V#v}-1.x86_64.rpm"  # or .aarch64.rpm
 sudo dnf install ./auris-*-1.x86_64.rpm
 ```
+
+Removal: `sudo dnf remove auris` stops Auris and keeps your data and the `auris` user.
+To delete the data too: `sudo rm -rf /var/lib/auris`. **The 0.9.1 package deletes
+`/var/lib/auris` when you remove it**: install the newer package over it, or copy the folder first.
 
 ## Windows installer (.exe, Inno Setup)
 

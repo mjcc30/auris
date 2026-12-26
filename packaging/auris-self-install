@@ -18,6 +18,7 @@ set -eu
 
 # The caller chooses nothing, even where sudo keeps its environment.
 unset REPO TAG TARGET STAGING SERVICE TRIPLE
+unset TAR_OPTIONS CURL_CA_BUNDLE SSL_CERT_FILE SSL_CERT_DIR
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 CONF=/etc/auris/update.conf
 if [ -r "$CONF" ]; then . "$CONF"; fi
