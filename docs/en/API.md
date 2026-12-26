@@ -349,6 +349,21 @@ Switched off (`network.subsonic_server`, #1087), every `/rest` call, `getOpenSub
 included, is refused before anything is read or written: HTTP 200, `status:"failed"`, error 0
 `The Subsonic API is switched off on this server`, in the requested format.
 
+### Web pages of other sites
+
+Without an access token, anyone on the network can call this API, and so could a page of any site
+open in a browser at home. Auris therefore refuses, with a 403 and error 50, a request whose
+`Origin` is another host (the rule of the REST API, #589) and one that carries
+`Sec-Fetch-Site: cross-site` (a picture or a link of that page: a GET without `Origin`). Native apps
+send neither.
+
+- **Not covered**: browsers send `Sec-Fetch-Site` only over HTTPS and to `localhost`. On a plain
+  `http://` address of the local network, a picture whose address is `/rest/deletePlaylist?id=…`
+  comes without any of these headers, and Auris cannot tell it from an app. The page cannot read the
+  answer, but the call is made. **Set an access token**: a page does not know it.
+- With an access token, the token alone decides, wherever the request comes from. A desktop app that
+  is a web page inside, and sends its own `Origin`, needs one.
+
 ### Methods
 
 | Domain | Methods |
@@ -395,6 +410,19 @@ ignored.
 - `getInternetRadioStations` lists the radios of Auris (favorites, built-in, radio sources), read
   only.
 
+### ReplayGain, size and bit rate
+
+Each song has `replayGain` with those of `trackGain`, `albumGain` (dB), `trackPeak` and `albumPeak`
+that the tags of the file have; it is empty without them. The `R128_*` gains of Opus are sent at the
+level of ReplayGain (+5 dB). The tags of DSD files are not read for it. These values are for the
+apps: the player of Auris does not use them.
+
+`size` is in bytes. `bitRate` is an average, the size divided by the length: a large picture in the
+file raises it.
+
+These values are read by a scan. After an update from a version without them, scan the library once
+(`startScan`, or the scan button of the web interface): a normal scan reads every file again.
+
 ### Streams and covers
 
 `getCoverArt` takes a song, album or artist id and sends the picture as stored, with its real type.
@@ -405,6 +433,11 @@ a limit the file already respects, keeps the original. A converted stream has no
 and ignores `Range`. The server converts at most one song per processor core but one (2 to 8 at
 once); a client waits 5 s for a place, then gets the original (503 with `timeOffset`). Without
 ffmpeg, the original is sent.
+
+A client that reads nothing for 10 s (an app on pause) gives its place to others. When it reads
+again, it gets the rest of its song, after waiting for a free place if there is none. At most 8
+clients can be on pause, for one hour each; past that, the longest pause ends and the connection is
+cut with an error: the app has to ask for the song again.
 
 The original file:
 
@@ -430,8 +463,8 @@ Writes: `scrobble` (several `id`, each with its `time` in milliseconds; a play s
 place in the history); `savePlayQueue` (the queue of the apps, never the one Auris plays);
 `star` / `unstar` (`id`, `albumId`, `artistId`, each repeatable);
 `createPlaylist` (`name`, repeated `songId`; with `playlistId` it replaces the content);
-`updatePlaylist` (`playlistId`, `name`, repeated `songIdToAdd` and `songIndexToRemove`, indexes
-before the change; `comment` and `public` are ignored); `deletePlaylist` (`id`). Favorites are
+`updatePlaylist` (`playlistId`, `name`, repeated `songIdToAdd` and `songIndexToRemove`, indexes in
+the list as the server has it before the change; `comment` and `public` are ignored); `deletePlaylist` (`id`). Favorites are
 listed by `getStarred` / `getStarred2` and carry `starred`, always `1970-01-01T00:00:00Z` because
 Auris does not store the date. For the favorite and playlist writes: 10 = missing parameter, 70 =
 unknown id (nothing is written), 50 = content of a smart playlist; every method answers 70 for an

@@ -120,6 +120,24 @@ fn ratings_and_bookmarks_survive_a_restart_and_are_restored() {
 }
 
 #[test]
+fn an_album_entry_is_the_one_of_the_album_without_its_tracks() {
+    let root = tmp("album-entry");
+    write_mp3(&root.join("music/1.mp3"), "Alpha", "First", "One", None);
+    let lib = open(&root);
+    scan(&lib);
+    let id = lib.albums()[0].id.clone();
+    let entry = lib.album_entry(&id).unwrap();
+    assert_eq!(
+        (entry.artist.as_str(), entry.title.as_str()),
+        ("Alpha", "First")
+    );
+    assert_eq!(entry.id, lib.album(&id).unwrap().0.id);
+    assert!(lib.album_entry("none").is_none());
+    drop(lib);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
 fn an_album_and_its_artist_name_the_track_of_their_cover() {
     let root = tmp("cover-id");
     let music = root.join("music");

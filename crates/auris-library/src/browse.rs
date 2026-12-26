@@ -142,9 +142,14 @@ impl Library {
         arc
     }
 
-    pub fn album(&self, album_id: &str) -> Option<(Album, Vec<Track>)> {
+    /// The album without its tracks: `album()` reads them all to find its own.
+    pub fn album_entry(&self, album_id: &str) -> Option<Album> {
         let albums = self.tree(TREE_ALBUMS);
-        let album: Album = dec(&albums.get(album_id.as_bytes()).ok()??).ok()?;
+        dec(&albums.get(album_id.as_bytes()).ok()??).ok()
+    }
+
+    pub fn album(&self, album_id: &str) -> Option<(Album, Vec<Track>)> {
+        let album = self.album_entry(album_id)?;
         let key = album_key_of(&album);
         let mut tracks: Vec<Track> = self
             .shared_tracks()

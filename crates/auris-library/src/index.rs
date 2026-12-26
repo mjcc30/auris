@@ -101,6 +101,8 @@ pub(crate) async fn probe_and_store(
     covers: &CoverStore,
     sources: &Arc<SourcesManager>,
     uri: &str,
+    // in bytes, from the listing of its folder
+    size: Option<u64>,
 ) -> Result<()> {
     #[cfg(test)]
     if uri.contains("PANIC") {
@@ -144,6 +146,7 @@ pub(crate) async fn probe_and_store(
     // not from the tagged metadata.
     t.duration_secs = meta.duration_secs.or(dur);
     t.format = meta.format;
+    t.size_bytes = size;
     t.has_cover = meta.has_cover;
     // extended credits (#73)
     t.composer = meta.composer.clone();
@@ -154,6 +157,7 @@ pub(crate) async fn probe_and_store(
     t.copyright = meta.copyright.clone();
     t.lyrics = meta.lyrics.clone();
     t.mb_track_id = meta.mb_track_id.clone();
+    t.replay_gain = meta.replay_gain;
     // AI badge (#122): conservative heuristic on the title
     t.ai_flag = if auris_core::detect_ai_title(&t.title) {
         Some(true)

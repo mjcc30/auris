@@ -25,6 +25,13 @@ describe("music apps addresses (#1087)", () => {
     expect(dlnaUrl("192.0.2.20", 3000)).toBe("http://192.0.2.20:3000/dlna/desc.xml");
   });
 
+  it("brackets an IPv6 address of the server in a URL, not in the host field", () => {
+    expect(dlnaUrl("fd00::20", 3000)).toBe("http://[fd00::20]:3000/dlna/desc.xml");
+    expect(subsonicUrl(at("[::1]"), "::1")).toBe("http://[::1]:3000");
+    expect(subsonicUrl(at("[fd00::20]"), "192.0.2.20")).toBe("http://[fd00::20]:3000");
+    expect(appHost("localhost", "fd00::20")).toBe("fd00::20");
+  });
+
   it("reads a masked token as set, an empty one as none", () => {
     expect(hasToken("********")).toBe(true);
     for (const none of [null, undefined, "", "  "]) expect(hasToken(none)).toBe(false);

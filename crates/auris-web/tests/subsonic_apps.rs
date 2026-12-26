@@ -233,19 +233,59 @@ async fn a_time_belongs_to_the_id_of_the_same_rank() {
 }
 
 #[tokio::test]
-async fn absurd_times_are_refused_and_write_nothing() {
+async fn a_time_that_is_not_a_date_counts_the_play_now() {
     let s = Server::start().await;
-    let [a, b] = ["a", "b"].map(|t| s.track(t));
     let in_two_days = (chrono::Utc::now().timestamp_millis() + 2 * 86_400_000).to_string();
-    for time in [
+    let wrong = [
         "0",
+        "4027", // the position in the song
         "-5",
-        "abc",
         "1700000000", // seconds
         "99999999999999999999",
-        "9223372036854775807",
         &in_two_days,
-    ] {
+    ];
+    let ids: Vec<String> = (0..=wrong.len())
+        .map(|n| s.track(&format!("t{n}")))
+        .collect();
+    // the last pair is a real date: it keeps it
+    let mut params: Vec<(&str, &str)> = ids.iter().map(|id| ("id", id.as_str())).collect();
+    params.extend(wrong.map(|time| ("time", time)));
+    params.push(("time", "1700000100000"));
+    let before = chrono::Utc::now().timestamp();
+    s.ok("scrobble", &params).await;
+    let h = s.history();
+    assert_eq!(h.len(), ids.len());
+    assert_eq!(h[0], (ids[wrong.len()].clone(), 1_700_000_100));
+    let now = before..=chrono::Utc::now().timestamp();
+    assert!(h[1..].iter().all(|e| now.contains(&e.1)), "{h:?}");
+
+    // a phone a little ahead of the server
+    let soon = (chrono::Utc::now().timestamp_millis() + 3_600_000).to_string();
+    let a = s.track("soon");
+    s.ok("scrobble", &[("id", &a), ("time", &soon)]).await;
+    let at = s.history().into_iter().find(|e| e.0 == a).unwrap().1;
+    assert!(at <= chrono::Utc::now().timestamp());
+}
+
+#[tokio::test]
+async fn an_app_that_sends_the_position_has_its_plays_counted() {
+    let s = Server::start().await;
+    let a = s.track("a");
+    s.ok("scrobble", &[("id", &a), ("time", "1700000100000")])
+        .await;
+    let start = [("id", a.as_str()), ("time", "0"), ("submission", "false")];
+    s.ok("scrobble", &start).await;
+    assert_eq!(s.history().len(), 1);
+    // the same song again: another play, not a duplicate of the last one
+    s.ok("scrobble", &[("id", &a), ("time", "4027")]).await;
+    assert_eq!(s.history().len(), 2);
+}
+
+#[tokio::test]
+async fn a_time_that_is_not_a_number_writes_nothing() {
+    let s = Server::start().await;
+    let [a, b] = ["a", "b"].map(|t| s.track(t));
+    for time in ["abc", "1e12", "1700000100000.5", "-"] {
         let code = s
             .error(
                 "scrobble",
@@ -260,11 +300,6 @@ async fn absurd_times_are_refused_and_write_nothing() {
         assert_eq!(code, 0, "{time}");
     }
     assert!(s.history().is_empty());
-
-    // a phone a little ahead of the server
-    let soon = (chrono::Utc::now().timestamp_millis() + 3_600_000).to_string();
-    s.ok("scrobble", &[("id", &a), ("time", &soon)]).await;
-    assert!(s.history()[0].1 <= chrono::Utc::now().timestamp());
 }
 
 #[tokio::test]

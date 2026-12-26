@@ -27,8 +27,9 @@
 
 - Branch `feat/music-apps-settings`, on top of the Subsonic branch of #1086: its PR opens after that one is merged, and needs the owner's approval of the screenshots.
 - `settings.network.subsonic_server` and `mpd_server`; the MPD port stays in `mpd_port` (`0` still means off). A version older than the switches opens MPD again, even switched off.
-- **Still to try**: Symfonium, a real MPD app, the real machines, a real phone and Safari.
-- **Noticed, not changed**: a second settings switch clicked before the first save answers undoes it (`updateSettings` in `ui/src/App.tsx`).
+- The Subsonic fixes of `feat/opensubsonic-apps` (bd8c7ae2, PR #1097) are merged in. The card names the apps tried: Symfonium, Tempus, Chora, Outro, M.A.L.P. An IPv6 server address is bracketed in the URLs shown.
+- **Still to try** with the switches: a real Subsonic app, a real MPD app, the real machines, a real phone and Safari.
+- **Noticed, not changed**: a second settings switch clicked before the first save answers undoes it (`updateSettings` in `ui/src/App.tsx`); the SSDP address built in `crates/auris-web/src/lib.rs` has no brackets on IPv6; `--host ::1` is refused, `--host [::1]` works.
 
 ## 2026-12-25 (v108) — 0.9.1 notes and guides (#1076)
 
