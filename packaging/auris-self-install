@@ -69,7 +69,8 @@ known=""
 from=""
 for release in $releases; do
     url="https://github.com/${REPO}/releases/${release}/checksums-${TRIPLE}.txt"
-    expected=$(curl -fsSL --connect-timeout 10 --max-time 60 -A auris-self-install "$url" | awk -v a="$ASSET" '$2 == a {print $1}')
+    # -q comes first: the caller's .curlrc must not redirect this download.
+    expected=$(curl -q -fsSL --connect-timeout 10 --max-time 60 -A auris-self-install "$url" | awk -v a="$ASSET" '$2 == a {print $1}')
     [ -n "$expected" ] || continue
     known=1
     if [ "$actual" = "$expected" ]; then from=$release; break; fi

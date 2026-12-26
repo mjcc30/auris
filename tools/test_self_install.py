@@ -62,6 +62,8 @@ class SelfInstallTest(unittest.TestCase):
         # The last argument is the address; its answer is a file of `sums`.
         self.fake(
             "curl",
+            # Only as the first argument does -q ignore the caller's .curlrc.
+            '[ "$1" = -q ] || { echo "curl: reads .curlrc" >&2; exit 2; }\n'
             'for url in "$@"; do :; done\n'
             'echo "$url" >> asked\n'
             'name=$(echo "$url" | tr ":/" "__")\n'
