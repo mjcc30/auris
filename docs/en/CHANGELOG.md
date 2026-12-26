@@ -53,7 +53,9 @@ Playback:
 - YouTube tracks that did not start because their link was served only in part now start with a new link, about 2 s later on an umbrelOS machine (#1038).
 - Spotify playlists no longer skip track after track when YouTube refuses (#851, not measured on a real playlist). YouTube playback installs on 32-bit ARM (#890).
 - Every track now plays to its end, and the next one follows at once. 4 tracks of 10 s: 37.8 s before and 40.0 s now on the USB DAC of a Raspberry Pi, 28.9 s before and 40.0 s now with "Play here" (#1074). A jump close to the end no longer skips the next track (#1062).
-- With a crossfade of 3 s, 3 tracks of 10 s last 24.1 s as expected (17.0 s before, on Windows), and a track shorter than the fade no longer blocks the list (#1074). Known limit: with a crossfade, the next title still shows about 3 s too early (#1078).
+- With a crossfade of 3 s, 3 tracks of 10 s last 24.1 s as expected (17.0 s before, on Windows), and a track shorter than the fade no longer blocks the list (#1074).
+- Automix: playback on a sound card no longer stops for good after a change of track, and a track keeps its left and right sides (#1080). 3 tracks of 16 s stopped 2.8 s into the third one before, and play to the end now, on the USB DAC of a Raspberry Pi and on a USB sound card on Windows. "Play here" no longer skips most of the second track. Automix is off by default.
+- Known limits of the crossfade, which is off by default: the next title shows about 3 s too early (#1078), a fade longer than about 2 s is cut (#1081), and the next track can burst to full volume during the fade when the two files have different formats (#1084).
 
 Library and files:
 

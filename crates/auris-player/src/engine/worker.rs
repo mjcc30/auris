@@ -206,6 +206,9 @@ pub(in crate::engine) fn spawn_worker(
                 let cmd = $cmd;
                 if matches!(cmd, WorkerCmd::Seek(..)) {
                     hold.clear(); // decoded before the jump
+                    if let Some(st) = stretch.as_mut() {
+                        st.reset(); // so is what it holds (#1080)
+                    }
                 }
                 if !apply_cmd(
                     cmd,
@@ -252,7 +255,10 @@ pub(in crate::engine) fn spawn_worker(
                                 ) {
                                     Ok(Some(r)) => {
                                         if (r - 1.0).abs() > 1e-9 {
-                                            stretch = Some(crate::automix::WsolaStream::new(r));
+                                            stretch = Some(crate::automix::WsolaStream::new(
+                                                r,
+                                                spec.channels as usize,
+                                            ));
                                         }
                                     }
                                     Ok(None) => {}
@@ -332,7 +338,10 @@ pub(in crate::engine) fn spawn_worker(
                             match wait_tempo_ratio(&cmd_rx, Duration::from_secs(2), &mut carried) {
                                 Ok(Some(r)) => {
                                     if (r - 1.0).abs() > 1e-9 {
-                                        stretch = Some(crate::automix::WsolaStream::new(r));
+                                        stretch = Some(crate::automix::WsolaStream::new(
+                                            r,
+                                            spec.channels as usize,
+                                        ));
                                     }
                                 }
                                 Ok(None) => {}
@@ -354,31 +363,32 @@ pub(in crate::engine) fn spawn_worker(
                             }
                         }
                     }
-                    // drains the stretcher (silence pad) to flush the OLA queue
+                    // drains the stretcher to flush the OLA queue (a jump
+                    // empties it and ends the loop)
                     if let Some(st) = stretch.as_mut() {
-                        st.push(&vec![0.0f32; 4096]);
-                        loop {
-                            let out = st.pull(CHUNK_FRAMES * 4);
-                            if out.is_empty() {
-                                break;
-                            }
-                            let mut carried = None;
-                            if !ready.before_push(&prod)
-                                || !push_blocking(
-                                    &mut prod,
-                                    Chunk {
-                                        generation,
-                                        data: crate::decoder::ChunkData::F32(out),
-                                    },
-                                    &cmd_rx,
-                                    &mut carried,
-                                )
-                            {
-                                return;
-                            }
-                            if let Some(c) = carried {
-                                apply!(c);
-                            }
+                        st.finish();
+                    }
+                    while let Some(out) = stretch
+                        .as_mut()
+                        .map(|st| st.pull(CHUNK_FRAMES * 4))
+                        .filter(|out| !out.is_empty())
+                    {
+                        let mut carried = None;
+                        if !ready.before_push(&prod)
+                            || !push_blocking(
+                                &mut prod,
+                                Chunk {
+                                    generation,
+                                    data: crate::decoder::ChunkData::F32(out),
+                                },
+                                &cmd_rx,
+                                &mut carried,
+                            )
+                        {
+                            return;
+                        }
+                        if let Some(c) = carried {
+                            apply!(c);
                         }
                     }
                     if !ready.poll(pushed_frames, true) {

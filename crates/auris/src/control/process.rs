@@ -26,9 +26,23 @@ pub(super) fn prints(argv: &[String]) -> bool {
 /// Ctrl-C in it, leaves the server running.
 pub(super) fn spawn_detached(argv: &[String]) -> Result<Child> {
     let exe = std::env::current_exe().context("cannot find the auris binary")?;
-    let mut command = Command::new(exe);
+    detached(Command::new(exe).args(argv))
+        .spawn()
+        .context("cannot start the server")
+}
+
+/// Opens `url` in the browser of the user.
+pub(super) fn open_page(url: &str) -> Result<()> {
+    let (program, args) = crate::launch::browser_cmd(url);
+    detached(Command::new(program).args(args))
+        .spawn()
+        .context("cannot open the browser")?;
+    Ok(())
+}
+
+/// `command` without the terminal, nor the pipes, of this process.
+fn detached(command: &mut Command) -> &mut Command {
     command
-        .args(argv)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -47,7 +61,7 @@ pub(super) fn spawn_detached(argv: &[String]) -> Result<Child> {
         command.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
         keep_std_handles();
     }
-    command.spawn().context("cannot start the server")
+    command
 }
 
 /// Windows children inherit every inheritable handle: with `auris start | more`
