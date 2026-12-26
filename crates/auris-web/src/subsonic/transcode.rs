@@ -6,26 +6,25 @@ use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::{Arc, LazyLock, Mutex};
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
 
 use auris_core::{AudioFormat, MutexExt, Track};
 use axum::{
     Router,
-    body::{Body, Bytes},
+    body::Body,
     http::{HeaderMap, header},
     response::{IntoResponse, Response},
     routing::get,
 };
-use futures_util::stream;
 use tokio::io::AsyncReadExt;
 use tokio::net::TcpListener;
 use tokio::process::Command;
-use tokio::sync::{Semaphore, mpsc};
+use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 
 use super::{
     media::file_response,
+    places::{self, PLACES},
     util::{param, suffix},
 };
 use crate::{AppState, file_stream, file_stream::TrackFile};
@@ -68,15 +67,6 @@ const FORMATS: [Format; 3] = [
 const KBPS: [u32; 14] = [
     32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320,
 ];
-
-/// Conversions at once. Each one keeps a core busy, in bursts: one core is left
-/// for the playback, so 3 on a Raspberry Pi.
-static SLOTS: LazyLock<Arc<Semaphore>> = LazyLock::new(|| {
-    let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
-    Arc::new(Semaphore::new((cores - 1).clamp(2, 8)))
-});
-/// How long a client waits for one of them.
-const SLOT_WAIT: Duration = Duration::from_secs(5);
 
 /// What a listener holds of the converted stream: up to 4 pieces.
 const PIECE: usize = 64 * 1024;
@@ -181,8 +171,7 @@ impl Conversion {
         t: &Track,
         file: TrackFile,
     ) -> Option<Response> {
-        let slot = SLOTS.clone().acquire_owned();
-        let Ok(Ok(slot)) = tokio::time::timeout(SLOT_WAIT, slot).await else {
+        let Some(place) = PLACES.enter().await else {
             tracing::warn!("subsonic: too many conversions at once");
             return None;
         };
@@ -213,10 +202,10 @@ impl Conversion {
             }
         };
         let mut out = child.stdout.take()?;
-        let (tx, mut rx) = mpsc::channel::<io::Result<Bytes>>(2);
+        let (tx, mut rx) = mpsc::channel(2);
         tokio::spawn(async move {
-            // both last as long as the process
-            let _held = (slot, server);
+            // `server` lasts as long as the process
+            let mut place = Some(place);
             loop {
                 let mut piece = Vec::with_capacity(PIECE);
                 let read = tokio::select! {
@@ -224,35 +213,32 @@ impl Conversion {
                     () = tx.closed() => break,
                     read = out.read_buf(&mut piece) => read,
                 };
-                let piece = match read {
-                    Ok(0) => match child.wait().await {
-                        Ok(status) if status.success() => break,
-                        // ending here would pass a cut stream off as a whole one
-                        status => Err(io::Error::other(format!("ffmpeg: {status:?}"))),
-                    },
-                    read => read.map(|_| piece.into()),
+                let end = match read {
+                    Ok(0) => child.wait().await,
+                    Ok(_) if PLACES.deliver(&tx, &mut place, piece.into()).await => continue,
+                    Ok(_) => break,
+                    Err(e) => Err(e),
                 };
-                let last = piece.is_err();
-                if tx.send(piece).await.is_err() || last {
-                    break;
+                match end {
+                    Ok(status) if status.success() => {
+                        // nothing works any more, however long the client takes
+                        drop((place, server));
+                        let _ = tx.send(None).await;
+                    }
+                    // the client gets an error: the end was not sent
+                    end => tracing::warn!("subsonic: conversion cut: {end:?}"),
                 }
+                break;
             }
             // also waits for its end: no zombie
             let _ = child.kill().await;
         });
-        let Some(Ok(first)) = rx.recv().await else {
+        let Some(Some(first)) = rx.recv().await else {
             tracing::warn!("subsonic: ffmpeg cannot convert {}", t.id);
             return None;
         };
-        let rest = stream::unfold((Some(first), rx), |(first, mut rx)| async move {
-            let piece = match first {
-                Some(first) => Ok(first),
-                None => rx.recv().await?,
-            };
-            Some((piece, (None, rx)))
-        });
         let content_type = [(header::CONTENT_TYPE, self.format.content_type)];
-        Some((content_type, Body::from_stream(rest)).into_response())
+        Some((content_type, Body::from_stream(places::body(first, rx))).into_response())
     }
 }
 

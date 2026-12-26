@@ -78,9 +78,9 @@ impl Server {
         assert_eq!(status.errors, 0, "{:?}", status.last_error);
     }
 
-    async fn get(&self, method: &str, id: &str, format: &str) -> String {
-        let url = format!("{}/rest/{method}?u=test&f={format}&id={id}", self.base);
-        reqwest::get(url).await.unwrap().text().await.unwrap()
+    async fn get_song(&self, id: &str, format: &str) -> reqwest::Response {
+        let url = format!("{}/rest/getSong?u=test&f={format}&id={id}", self.base);
+        reqwest::get(url).await.unwrap()
     }
 
     /// `getSong` of a file.
@@ -90,7 +90,7 @@ impl Server {
             .get_by_uri(&format!("src://s/{file}"))
             .unwrap()
             .id;
-        let answer: Value = serde_json::from_str(&self.get("getSong", &id, "json").await).unwrap();
+        let answer: Value = self.get_song(&id, "json").await.json().await.unwrap();
         answer["subsonic-response"]["song"].clone()
     }
 }
@@ -169,7 +169,7 @@ async fn a_scan_completes_a_track_of_an_older_index() {
 async fn in_xml_the_gains_are_a_child_element() {
     let s = Server::start(&["gain.flac"]).await;
     let id = s.library.tracks()[0].id.clone();
-    let xml = s.get("getSong", &id, "xml").await;
+    let xml = s.get_song(&id, "xml").await.text().await.unwrap();
     let want = "<replayGain albumGain=\"1.5\" albumPeak=\"1.012345\" trackGain=\"-7.32\" \
                 trackPeak=\"0.988547\"></replayGain>";
     assert!(xml.contains(want), "{xml}");

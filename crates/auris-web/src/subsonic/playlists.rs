@@ -117,9 +117,6 @@ fn update(lib: &Library, params: &HashMap<String, String>, pairs: &[(String, Str
     let Some(id) = param(params, "playlistId") else {
         return missing("playlistId");
     };
-    let Some((p, tracks)) = lib.playlist(id) else {
-        return not_found();
-    };
     let added = match known_songs(lib, pairs, "songIdToAdd") {
         Ok(songs) => songs,
         Err(unknown) => return fail(70, &unknown),
@@ -129,34 +126,35 @@ fn update(lib: &Library, params: &HashMap<String, String>, pairs: &[(String, Str
         let Ok(index) = raw.parse::<usize>() else {
             return fail(0, &format!("Invalid songIndexToRemove: {raw}"));
         };
-        if index >= tracks.len() {
-            return fail(70, &format!("No song at index {index}"));
-        }
         removed.insert(index);
     }
-    let content = if added.is_empty() && removed.is_empty() {
-        None
-    } else if p.rules.is_some() {
-        return smart_read_only();
-    } else {
+    let written = lib.edit_playlist(id, param(params, "name"), |p| {
+        if added.is_empty() && removed.is_empty() {
+            return Ok(());
+        }
+        if p.rules.is_some() {
+            return Err(Box::new(smart_read_only()));
+        }
         // clients only see the tracks still in the library: the others have
         // no index, and stay
         let mut index = 0;
-        let mut ids = p.track_ids;
-        ids.retain(|tid| {
+        p.track_ids.retain(|tid| {
             if lib.track(tid).is_none() {
                 return true;
             }
             index += 1;
             !removed.contains(&(index - 1))
         });
-        ids.extend(added);
-        Some(ids)
-    };
-    match lib.update_playlist(id, param(params, "name"), None, content) {
+        if let Some(last) = removed.iter().max().filter(|last| **last >= index) {
+            return Err(Box::new(fail(70, &format!("No song at index {last}"))));
+        }
+        p.track_ids.extend(added);
+        Ok(())
+    });
+    match written {
         Ok(Some(_)) => ok(json!({})),
         Ok(None) => not_found(),
-        Err(e) => not_saved(&e),
+        Err(refusal) => *refusal,
     }
 }
 
