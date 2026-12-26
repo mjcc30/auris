@@ -9,6 +9,7 @@ on:
     branches: [main]
     paths:
       - .github/workflows/release.yml
+      - packaging/auris-self-install*
       - packaging/flatpak/**
       - packaging/rpm/**
       - packaging/windows/**
@@ -242,6 +243,10 @@ jobs:
           mkdir -p "$root/DEBIAN" "$root/usr/local/bin" "$root/etc/systemd/system" "$root/var/lib/auris"
           tar -xzf pkg/*.tar.gz -C "$root/usr/local/bin"
           chmod 755 "$root/usr/local/bin/auris"
+          # #984: plain files of the package, not configuration: gone with it,
+          # and there even when sudo is installed later.
+          install -D -m 755 packaging/auris-self-install "$root/usr/local/sbin/auris-self-install"
+          install -D -m 440 packaging/auris-self-install.sudoers "$root/etc/sudoers.d/auris-self-install"
           cat > "$root/DEBIAN/control" <<EOF
           Package: auris
           Version: ${V}-1
@@ -250,6 +255,7 @@ jobs:
           Architecture: ${{ matrix.arch }}
           Maintainer: mjcc30 <mjcc30@users.noreply.github.com>
           Depends: libasound2, ffmpeg
+          Recommends: sudo, curl
           Homepage: https://auris.audio
           Description: Auris — lecteur audiophile style Volumio
            Binaire unique Rust : bibliothèque musicale, lecture gapless/DoP,
@@ -297,6 +303,10 @@ jobs:
           cat > "$root/DEBIAN/postrm" <<'EOF'
           #!/bin/sh
           set -e
+          if [ "$1" = "remove" ] || [ "$1" = "purge" ]; then
+            # Written by auris-self-install, unknown to dpkg.
+            rm -f /usr/local/bin/auris.old
+          fi
           if [ "$1" = "purge" ]; then
             systemctl stop auris.service || true
             systemctl disable auris.service || true
@@ -341,6 +351,8 @@ jobs:
           diff <(printf 'Package: auris\nVersion: %s-1\nArchitecture: ${{ matrix.arch }}\n' "$V") \
             <(dpkg-deb -f "$deb" Package Version Architecture)
           dpkg-deb -c "$deb" | grep ' \./usr/local/bin/auris$'
+          dpkg-deb -c "$deb" | grep '^-rwxr-xr-x root/root .* \./usr/local/sbin/auris-self-install$'
+          dpkg-deb -c "$deb" | grep '^-r--r----- root/root .* \./etc/sudoers\.d/auris-self-install$'
           # The runner is amd64: it installs that one, dependencies included.
           if [ "${{ matrix.arch }}" = amd64 ]; then
             # The unused preinstalled Microsoft apt repo can answer 403 and fail `apt-get update`.
@@ -348,6 +360,15 @@ jobs:
             sudo apt-get update
             sudo apt-get install -y "./$deb"
             /usr/local/bin/auris version | grep -F "auris $V ("
+            # #984: the service may run the helper, with these arguments only.
+            sudo visudo -c
+            helper=/usr/local/sbin/auris-self-install
+            sudo -u auris sudo -n -l "$helper"
+            sudo -u auris sudo -n -l "$helper" --restart
+            if sudo -u auris sudo -n -l "$helper" --other; then
+              echo "::error::the sudoers rule accepts any argument"
+              exit 1
+            fi
           fi
       - uses: actions/upload-artifact@v6
         with:
@@ -389,7 +410,7 @@ jobs:
           top="$HOME/rpmbuild"
           mkdir -p "$top"/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
           cp pkg/*.tar.gz "$top/SOURCES/auris-$V.tar.gz"
-          cp packaging/rpm/auris.service "$top/SOURCES/"
+          cp packaging/rpm/auris.service packaging/auris-self-install packaging/auris-self-install.sudoers "$top/SOURCES/"
           python3 packaging/rpm/update-spec.py "$VERSION"
           cp packaging/rpm/auris.spec "$top/SPECS/"
           rpmbuild -bb --target ${{ matrix.arch }} --define "_topdir $top" "$top/SPECS/auris.spec"
@@ -407,6 +428,9 @@ jobs:
           diff <(echo "auris $V-1 ${{ matrix.arch }}") \
             <(rpm -qp --qf '%{NAME} %{VERSION}-%{RELEASE} %{ARCH}\n' "$rpm")
           rpm -qpl "$rpm" | grep -Fx /usr/local/bin/auris
+          files="$(rpm -qp --qf '[%{FILEMODES:perms} %{FILEUSERNAME} %{FILEGROUPNAME} %{FILENAMES}\n]' "$rpm")"
+          grep -Fx -e '-rwxr-xr-x root root /usr/local/sbin/auris-self-install' <<<"$files"
+          grep -Fx -e '-r--r----- root root /etc/sudoers.d/auris-self-install' <<<"$files"
           # The runner is x86_64 without dnf: that one is unpacked and its program run.
           if [ "${{ matrix.arch }}" = x86_64 ]; then
             sudo apt-get install -y cpio libasound2-dev
