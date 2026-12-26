@@ -40,7 +40,8 @@ fn position(word: &str, current: Option<usize>, len: usize) -> CmdResult<usize> 
         let (current, n) = relative(n)?;
         current
             .ok_or_else(|| bad("No current song"))?
-            .saturating_add(n + 1)
+            .saturating_add(n)
+            .saturating_add(1)
     } else if let Some(n) = word.strip_prefix('-') {
         let (current, n) = relative(n)?;
         let current = current.ok_or_else(|| bad("No current song"))?;
@@ -298,5 +299,6 @@ mod tests {
         assert_eq!(position("-0", Some(1), 3), Ok(1));
         assert!(position("-2", Some(1), 3).is_err());
         assert!(position("+0", None, 3).is_err());
+        assert!(position(&format!("+{}", usize::MAX), Some(1), 3).is_err());
     }
 }
