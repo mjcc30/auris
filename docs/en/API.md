@@ -331,22 +331,108 @@ Expired links are purged on read; the factory reset deletes them (stored in
 the library, sled tree `shares`). "Share" buttons: player bar (current
 track), album page, playlist detail; management in Settings > Sharing.
 
-## Subsonic API (server — #79, #103, #840)
+## Subsonic API (server — #79, #103, #840, #1086)
 
-`GET|POST /rest/{method}[.view]` — JSON responses `{"subsonic-response": {"status":"ok","version":"1.16.1", …}}`
-(`f=json` parameter; application errors in HTTP 200 + `status:"failed"`). Authentication:
+`GET|POST /rest/{method}[.view]`, protocol 1.16.1 with the OpenSubsonic envelope
+(`type: "auris"`). Answers are XML by default, JSON with `f=json`, JSONP with `f=jsonp` and
+`callback` (only on a server with an access token); a `POST` may send its parameters as a form.
+Application errors are HTTP 200 with `status:"failed"`; a missing cover is a 404. Authentication:
 open when no access token is configured; otherwise the token is the password and any
 standard form is accepted — `p=<token>`, `p=enc:<hex of token>`, `t=md5(token + s)` with
 `s=<salt>` (token mode), `access_token=<token>` or `Authorization: Bearer <token>` (a raw `t=<token>` still works).
-Anything else answers error 40. Methods: `ping`, `getLicense`,
-`getMusicFolders`, `getScanStatus`, `getGenres`, `getArtists`, `getArtist`, `getAlbumList`,
-`getAlbumList2` (types `alphabeticalByName`, `alphabeticalByArtist`, `byGenre`, `recent`,
-`random`), `getAlbum`, `getSong`, `search3`, `getSongsByGenre`, `getPlaylists`, `getPlaylist`,
-`getNowPlaying`, `getCoverArt?id=<track_id>` (JPEG), `stream?id=<track_id>` and
-`download?id=<track_id>` (binary, see below).
+Anything else answers error 40. `getOpenSubsonicExtensions` needs no credentials.
 
-`stream` and `download` give the same answer: the file as it is, without conversion, sent piece by
-piece (#990).
+### Web pages of other sites
+
+Without an access token, anyone on the network can call this API, and so could a page of any site
+open in a browser at home. Auris therefore refuses, with a 403 and error 50, a request whose
+`Origin` is another host (the rule of the REST API, #589) and one that carries
+`Sec-Fetch-Site: cross-site` (a picture or a link of that page: a GET without `Origin`). Native apps
+send neither.
+
+- **Not covered**: browsers send `Sec-Fetch-Site` only over HTTPS and to `localhost`. On a plain
+  `http://` address of the local network, a picture whose address is `/rest/deletePlaylist?id=…`
+  comes without any of these headers, and Auris cannot tell it from an app. The page cannot read the
+  answer, but the call is made. **Set an access token**: a page does not know it.
+- With an access token, the token alone decides, wherever the request comes from. A desktop app that
+  is a web page inside, and sends its own `Origin`, needs one.
+
+### Methods
+
+| Domain | Methods |
+|---|---|
+| Server | `ping`, `getLicense`, `getMusicFolders` (one folder), `getScanStatus`, `startScan`, `getUser`, `getOpenSubsonicExtensions` |
+| Browsing | `getGenres`, `getArtists`, `getArtist`, `getAlbum`, `getSong`, `getIndexes`, `getMusicDirectory`, `getSongsByGenre`, `getRandomSongs` |
+| Lists and search | `getAlbumList`, `getAlbumList2`, `search2`, `search3`, `getSimilarSongs`, `getSimilarSongs2`, `getTopSongs` |
+| Information | `getArtistInfo`, `getArtistInfo2`, `getAlbumInfo`, `getAlbumInfo2`, `getLyrics`, `getLyricsBySongId` |
+| Media | `stream`, `download`, `getCoverArt`, `scrobble`, `getNowPlaying` (always empty), `getInternetRadioStations` |
+| Kept by the user | `star`, `unstar`, `getStarred`, `getStarred2`, `setRating`, `getBookmarks`, `createBookmark`, `deleteBookmark`, `getPlaylists`, `getPlaylist`, `createPlaylist`, `updatePlaylist`, `deletePlaylist`, `savePlayQueue`, `getPlayQueue` |
+
+Extensions: `formPost`, `songLyrics` version 1, and `transcodeOffset` when ffmpeg is installed.
+
+**Not supported** (error 0 `Unknown method`): podcasts, shares, jukebox, videos and HLS, chat,
+avatars, user management (`getUsers`, `createUser`, …; Auris has no accounts), changing radios or
+cover art, `tokenInfo`, and the methods of the `playbackReport`, `transcoding`, `indexBasedQueue`,
+`topSongsByArtistId` and `apiKeyAuthentication` extensions.
+
+**Partial**: `getAlbumList` has no `highest` list (it answers the albums by name); `recent` and
+`frequent` count the last 500 plays; `songLyrics` version 2 (words, translations) is not offered,
+`enhanced=true` gets the answer of version 1; `getCoverArt` ignores `size`; `ifModifiedSince` is
+ignored.
+
+### Lyrics, information, similar and top songs
+
+- Lyrics are those of the tags, as indexed by the last scan: nothing is asked to lyrics services.
+  LRC text gives synchronised lines (`start` in milliseconds). Without lyrics the list is empty.
+- `getArtistInfo(2)` and `getAlbumInfo(2)` answer at once from what Auris already knows (biography,
+  MusicBrainz id, picture found by the web interface, similar artists of a recent mix): an app can
+  ask them for the whole library. An empty answer is normal. Pictures are public addresses, and
+  only sent while `metadata_discovery` is on.
+- `getSimilarSongs(2)` is the instant mix of Auris, from a song, album or artist: songs of the
+  library only. MusicBrainz is asked for similar artists when it and `metadata_discovery` are on.
+- `getTopSongs` lists the songs of the artist that were played (in the last 500 plays) or rated,
+  the most played first.
+
+### Ratings, bookmarks, radios
+
+- `setRating` takes a song, album or artist id and `rating` 0 to 5 (0 removes it); it comes back
+  as `userRating`.
+- One bookmark per song; `deleteBookmark` answers ok when there is none.
+- Ratings, bookmarks and the queue of the apps are part of the backup, the restore and the factory
+  reset.
+- `getInternetRadioStations` lists the radios of Auris (favorites, built-in, radio sources), read
+  only.
+
+### ReplayGain, size and bit rate
+
+Each song has `replayGain` with those of `trackGain`, `albumGain` (dB), `trackPeak` and `albumPeak`
+that the tags of the file have; it is empty without them. The `R128_*` gains of Opus are sent at the
+level of ReplayGain (+5 dB). The tags of DSD files are not read for it. These values are for the
+apps: the player of Auris does not use them.
+
+`size` is in bytes. `bitRate` is an average, the size divided by the length: a large picture in the
+file raises it.
+
+These values are read by a scan. After an update from a version without them, scan the library once
+(`startScan`, or the scan button of the web interface): a normal scan reads every file again.
+
+### Streams and covers
+
+`getCoverArt` takes a song, album or artist id and sends the picture as stored, with its real type.
+
+`download` always sends the file as it is. So does `stream`, piece by piece (#990), unless `format`
+(`mp3`, `opus`, `aac`), `maxBitRate` or `timeOffset` ask for a conversion by ffmpeg; `format=raw`, or
+a limit the file already respects, keeps the original. A converted stream has no `Content-Length`
+and ignores `Range`. The server converts at most one song per processor core but one (2 to 8 at
+once); a client waits 5 s for a place, then gets the original (503 with `timeOffset`). Without
+ffmpeg, the original is sent.
+
+A client that reads nothing for 10 s (an app on pause) gives its place to others. When it reads
+again, it gets the rest of its song, after waiting for a free place if there is none. At most 8
+clients can be on pause, for one hour each; past that, the longest pause ends and the connection is
+cut with an error: the app has to ask for the song again.
+
+The original file:
 
 | Request | Answer |
 |---|---|
@@ -366,10 +452,12 @@ scan, artist who is never an album artist). `created` is an ISO 8601 date: when 
 first indexed (a rescan keeps it), and for an album the date of its earliest indexed track (absent
 when no track matches the album).
 
-Writes: `scrobble`; `star` / `unstar` (`id`, `albumId`, `artistId`, each repeatable);
+Writes: `scrobble` (several `id`, each with its `time` in milliseconds; a play sent late takes its
+place in the history); `savePlayQueue` (the queue of the apps, never the one Auris plays);
+`star` / `unstar` (`id`, `albumId`, `artistId`, each repeatable);
 `createPlaylist` (`name`, repeated `songId`; with `playlistId` it replaces the content);
-`updatePlaylist` (`playlistId`, `name`, repeated `songIdToAdd` and `songIndexToRemove`, indexes
-before the change; `comment` and `public` are ignored); `deletePlaylist` (`id`). Favorites are
+`updatePlaylist` (`playlistId`, `name`, repeated `songIdToAdd` and `songIndexToRemove`, indexes in
+the list as the server has it before the change; `comment` and `public` are ignored); `deletePlaylist` (`id`). Favorites are
 listed by `getStarred` / `getStarred2` and carry `starred`, always `1970-01-01T00:00:00Z` because
 Auris does not store the date. For the favorite and playlist writes: 10 = missing parameter, 70 =
 unknown id (nothing is written), 50 = content of a smart playlist; every method answers 70 for an

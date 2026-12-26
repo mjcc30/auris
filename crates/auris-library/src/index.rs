@@ -1,7 +1,6 @@
 //! Writing the index: probing a file, storing its track and the album/artist
 //! aggregates, purging a source.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use auris_core::{Album, Artist, AurisError, MutexExt, Result, Track};
@@ -61,23 +60,10 @@ pub(crate) fn album_key_of_track(t: &Track) -> String {
     Track::album_key_for(&t.album_artist, &t.album)
 }
 
-/// Oldest `added_at` of the tracks of each album, by the key of
-/// `album_key_of_track`.
-pub(crate) fn album_dates_of<'a>(tracks: impl Iterator<Item = &'a Track>) -> HashMap<String, i64> {
-    let mut dates = HashMap::new();
-    let mut tracks = tracks.peekable();
-    while let Some(t) = tracks.next() {
-        let mut first = t.added_at;
-        // the key is slow to compute: once for the tracks of an album that
-        // follow each other, as they do in `tracks()`
-        let same = |n: &&Track| n.album == t.album && n.album_artist == t.album_artist;
-        while let Some(next) = tracks.next_if(same) {
-            first = next.added_at.min(first);
-        }
-        let date = dates.entry(album_key_of_track(t)).or_insert(first);
-        *date = first.min(*date);
-    }
-    dates
+/// Whether two tracks have the same `album_key_of_track`, without computing
+/// it: it is slow. Tracks of one album follow each other in `tracks()`.
+pub(crate) fn same_album(a: &Track, b: &Track) -> bool {
+    a.album == b.album && a.album_artist == b.album_artist
 }
 
 /// Fills album credits (label/publisher/copyright) from a track (#73):
@@ -105,6 +91,8 @@ pub(crate) async fn probe_and_store(
     covers: &CoverStore,
     sources: &Arc<SourcesManager>,
     uri: &str,
+    // in bytes, from the listing of its folder
+    size: Option<u64>,
 ) -> Result<()> {
     #[cfg(test)]
     if uri.contains("PANIC") {
@@ -139,6 +127,7 @@ pub(crate) async fn probe_and_store(
     // not from the tagged metadata.
     t.duration_secs = meta.duration_secs.or(dur);
     t.format = meta.format;
+    t.size_bytes = size;
     t.has_cover = meta.has_cover;
     // extended credits (#73)
     t.composer = meta.composer.clone();
@@ -149,6 +138,7 @@ pub(crate) async fn probe_and_store(
     t.copyright = meta.copyright.clone();
     t.lyrics = meta.lyrics.clone();
     t.mb_track_id = meta.mb_track_id.clone();
+    t.replay_gain = meta.replay_gain;
     // AI badge (#122): conservative heuristic on the title
     t.ai_flag = if auris_core::detect_ai_title(&t.title) {
         Some(true)

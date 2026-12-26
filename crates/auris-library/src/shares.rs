@@ -1,6 +1,6 @@
 //! Public share links: creation, lookup with expiry, revocation.
 
-use auris_core::{Result, ShareKind, ShareLink};
+use auris_core::{MutexExt, Result, ShareKind, ShareLink};
 
 use crate::{Library, TREE_SHARES, dec, enc, se};
 
@@ -56,6 +56,8 @@ impl Library {
 
     /// Revokes a share link. Returns true if it existed.
     pub fn delete_share(&self, token: &str) -> Result<bool> {
+        // `regroup` must not write a revoked link again
+        let _keeping = self.covers.keeping.lock_or_recover();
         Ok(self
             .tree(TREE_SHARES)
             .remove(token.as_bytes())
@@ -65,6 +67,7 @@ impl Library {
 
     /// Adds/replaces share links (backup restore).
     pub fn restore_shares(&self, ss: &[ShareLink]) -> Result<()> {
+        let _keeping = self.covers.keeping.lock_or_recover();
         for s in ss {
             self.tree(TREE_SHARES)
                 .insert(s.token.as_bytes(), enc(s)?)

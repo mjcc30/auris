@@ -124,6 +124,19 @@ async fn fetch_parse(url: &str, f: impl FnOnce(&Value) -> Option<String>) -> Opt
     f(&body)
 }
 
+/// Picture of an artist already found, without asking again.
+pub(crate) fn cached_artist_image(name: &str) -> Option<String> {
+    let cache = cache().lock().ok()?;
+    cache.get(&format!("artist:{}", norm(name))).cloned()?
+}
+
+/// Same, for an album.
+pub(crate) fn cached_album_image(title: &str, artist: &str) -> Option<String> {
+    let cache = cache().lock().ok()?;
+    let key = format!("album:{}|{}", norm(title), norm(artist));
+    cache.get(&key).cloned()?
+}
+
 /// Artist image by name (memory cache, negative included).
 pub async fn artist_image_url(name: &str) -> Option<String> {
     let key = format!("artist:{}", norm(name));

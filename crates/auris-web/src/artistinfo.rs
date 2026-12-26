@@ -42,6 +42,13 @@ fn norm(s: &str) -> String {
         .join(" ")
 }
 
+/// MusicBrainz id of an artist already looked up, without asking again.
+pub(crate) fn cached_mbid(name: &str) -> Option<String> {
+    let cache = cache().lock().unwrap_or_else(|e| e.into_inner());
+    let mbid = &cache.get(&norm(name))?.1["mbid"];
+    mbid.as_str().map(str::to_string)
+}
+
 /// GET /api/library/artist_info/{artist_id}
 pub async fn get_artist_info(
     State(s): State<AppState>,

@@ -1,85 +1,54 @@
-//! `getAlbumList`/`getAlbumList2`: album list sorting and paging.
+//! `getAlbumList`/`getAlbumList2`: the parameters of `Library::album_list`.
 
 use std::collections::HashMap;
 
-use axum::response::Response;
+use auris_core::AlbumList;
+use auris_library::Library;
 use serde_json::{Value, json};
 
 use super::{
-    reply::ok,
-    serialize::Entities,
-    util::{get_usize, param},
+    handlers::Call,
+    reply::{Reply, missing, ok},
+    serialize::{AlbumShape, Entities},
+    util::{get_offset, get_usize, param, year},
 };
-use crate::AppState;
 
-/// Sorts albums according to the `type` of getAlbumList/getAlbumList2.
-pub(super) fn sort_albums(
-    mut albums: Vec<auris_core::Album>,
-    r#type: &str,
-    genre: Option<&str>,
-    lib: &auris_library::Library,
-) -> Vec<auris_core::Album> {
-    match r#type {
-        "alphabeticalByArtist" => albums.sort_by(|a, b| {
-            a.artist
-                .to_lowercase()
-                .cmp(&b.artist.to_lowercase())
-                .then(a.title.to_lowercase().cmp(&b.title.to_lowercase()))
-        }),
-        "byGenre" => {
-            if let Some(g) = genre {
-                let g = g.to_lowercase();
-                albums.retain(|a| {
-                    lib.album(&a.id)
-                        .map(|(_, ts)| {
-                            ts.iter().any(|t| {
-                                t.genre.as_deref().map(|x| x.to_lowercase()) == Some(g.clone())
-                            })
-                        })
-                        .unwrap_or(false)
-                });
-            }
-            albums.sort_by_key(|a| a.title.to_lowercase());
-        }
-        "recent" | "byYear" => {
-            albums.sort_by(|a, b| b.year.cmp(&a.year).then(a.title.cmp(&b.title)))
-        }
-        "random" => {
-            // simple deterministic draw by id to stay reproducible
-            albums.sort_by(|a, b| {
-                let ha =
-                    a.id.bytes()
-                        .fold(0u64, |acc, b| acc.wrapping_mul(31).wrapping_add(b as u64));
-                let hb =
-                    b.id.bytes()
-                        .fold(0u64, |acc, b| acc.wrapping_mul(31).wrapping_add(b as u64));
-                ha.cmp(&hb)
-            });
-        }
-        _ => albums.sort_by_key(|a| a.title.to_lowercase()), // alphabeticalByName + default
-    }
-    albums
+pub(super) fn answer(call: &Call) -> Option<Reply> {
+    let (lib, params) = (&call.state.library, call.params);
+    Some(match call.method {
+        "getAlbumList" => album_list(lib, params, "albumList", Entities::album_folder),
+        "getAlbumList2" => album_list(lib, params, "albumList2", Entities::album_entry),
+        _ => return None,
+    })
 }
 
-/// `getAlbumList` (`key` = `albumList`) and `getAlbumList2` (`albumList2`):
-/// same data.
-pub(super) fn album_list(s: &AppState, params: &HashMap<String, String>, key: &str) -> Response {
-    let albums = match param(params, "type").unwrap_or("alphabeticalByName") {
-        // favorites (#103): starred albums via star/getStarred2
-        "starred" => s.library.favorite_albums(),
-        "frequent" => Vec::new(),
-        r#type => sort_albums(
-            s.library.albums(),
-            r#type,
-            param(params, "genre"),
-            &s.library,
-        )
-        .into_iter()
-        .skip(get_usize(params, "offset", 0))
-        .take(get_usize(params, "size", 500))
-        .collect(),
+fn album_list<'a>(
+    lib: &'a Library,
+    params: &HashMap<String, String>,
+    key: &str,
+    shape: AlbumShape<'a>,
+) -> Reply {
+    let list = match param(params, "type").unwrap_or_default() {
+        "alphabeticalByArtist" => AlbumList::ByArtist,
+        "newest" => AlbumList::Newest,
+        "recent" => AlbumList::Recent,
+        "frequent" => AlbumList::Frequent,
+        "random" => AlbumList::Random,
+        "starred" => AlbumList::Starred,
+        "byYear" => match (year(params, "fromYear"), year(params, "toYear")) {
+            (Some(from), Some(to)) => AlbumList::ByYear(from, to),
+            (None, _) => return missing("fromYear"),
+            (_, None) => return missing("toYear"),
+        },
+        "byGenre" => match param(params, "genre") {
+            Some(genre) => AlbumList::ByGenre(genre),
+            None => return missing("genre"),
+        },
+        _ => AlbumList::ByName, // alphabeticalByName + default
     };
-    let entities = Entities::load(&s.library);
-    let albums: Vec<Value> = albums.iter().map(|a| entities.album(a, None)).collect();
+    let (offset, size) = (get_offset(params, "offset"), get_usize(params, "size", 500));
+    let entities = Entities::load(lib);
+    let albums = lib.album_list(list, offset, size);
+    let albums: Vec<Value> = albums.iter().map(|a| shape(&entities, a)).collect();
     ok(json!({ key: { "album": albums } }))
 }

@@ -124,8 +124,9 @@ async fn scan_index_recherche() {
     let rescanned = lib.get_by_uri(&uri).unwrap();
     assert_eq!((rescanned.id, rescanned.added_at), (t.id, 1_000));
     // the oldest track dates the album
-    let dates: Vec<_> = lib.album_dates().into_iter().collect();
-    assert_eq!(dates, [(t.album_key, 1_000)]);
+    let albums = lib.album_facts();
+    assert_eq!(albums.len(), 1);
+    assert_eq!(albums[&t.album_key].added_at, 1_000);
 
     let _ = std::fs::remove_dir_all(&root);
 }

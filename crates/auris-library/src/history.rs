@@ -1,6 +1,8 @@
 //! Listening log: playback history and skips, both capped.
 
-use auris_core::{HistoryEntry, Result, SkipEntry, Track};
+use std::collections::{HashMap, HashSet};
+
+use auris_core::{HistoryEntry, MutexExt, Result, SkipEntry, Track, fold};
 
 use crate::{Library, TREE_HISTORY, TREE_SKIPS, dec, enc, se};
 
@@ -25,14 +27,44 @@ impl Library {
 
     /// Records the start of a play (consecutive dedup, capped at HISTORY_CAP).
     pub fn record_play(&self, track_id: &str) -> Result<()> {
+        self.record_plays(&[(track_id, None)])
+    }
+
+    /// `record_play` for several tracks, each with the Unix timestamp of its
+    /// play, or `None` for now. A play sent late (an app that was offline,
+    /// #1086) takes its place in the history; the same one twice counts once.
+    pub fn record_plays(&self, plays: &[(&str, Option<i64>)]) -> Result<()> {
+        let _writing = self.history_writing.lock_or_recover();
         let mut h = self.history_entries();
-        if h.last().map(|e| e.track_id.as_str()) == Some(track_id) {
-            return Ok(()); // same track chained (clock tick): don't duplicate
+        let before = h.len();
+        // sorted once at the end: a request can bring thousands of plays
+        let mut latest = h.last().map(|e| (e.track_id.clone(), e.played_at));
+        let mut seen: HashSet<(String, i64)> = h
+            .iter()
+            .map(|e| (e.track_id.clone(), e.played_at))
+            .collect();
+        for (track_id, at) in plays {
+            // same track chained (clock tick): don't duplicate
+            if at.is_none() && latest.as_ref().is_some_and(|(id, _)| id == track_id) {
+                continue;
+            }
+            let track_id = track_id.to_string();
+            let played_at = at.unwrap_or_else(|| chrono::Utc::now().timestamp());
+            if !seen.insert((track_id.clone(), played_at)) && at.is_some() {
+                continue;
+            }
+            if latest.as_ref().is_none_or(|(_, last)| *last <= played_at) {
+                latest = Some((track_id.clone(), played_at));
+            }
+            h.push(HistoryEntry {
+                track_id,
+                played_at,
+            });
         }
-        h.push(HistoryEntry {
-            track_id: track_id.to_string(),
-            played_at: chrono::Utc::now().timestamp(),
-        });
+        if h.len() == before {
+            return Ok(());
+        }
+        h.sort_by_key(|e| e.played_at);
         if h.len() > HISTORY_CAP {
             h.drain(..h.len() - HISTORY_CAP);
         }
@@ -58,10 +90,42 @@ impl Library {
             .collect()
     }
 
-    /// Replaces the playback history (backup restore).
+    /// Songs of an artist that were played or rated: the most played first, as
+    /// counted in the history, then the best rated (#1086).
+    pub fn top_tracks(&self, artist: &str, count: usize) -> Vec<Track> {
+        let artist = fold(artist);
+        let mut plays: HashMap<String, usize> = HashMap::new();
+        for e in self.history_entries() {
+            *plays.entry(e.track_id).or_default() += 1;
+        }
+        let ratings = self.ratings();
+        let tracks = self.shared_tracks();
+        let mut top: Vec<(usize, u8, &Track)> = tracks
+            .iter()
+            .filter_map(|t| {
+                let plays = plays.get(&t.id).copied().unwrap_or(0);
+                let rating = ratings.get(&t.id).copied().unwrap_or(0);
+                let known = plays > 0 || rating > 0;
+                (known && (fold(&t.artist) == artist || fold(&t.album_artist) == artist))
+                    .then_some((plays, rating, t))
+            })
+            .collect();
+        top.sort_by(|a, b| (b.0, b.1, &a.2.title).cmp(&(a.0, a.1, &b.2.title)));
+        top.into_iter()
+            .take(count)
+            .map(|(.., t)| t.clone())
+            .collect()
+    }
+
+    /// Replaces the playback history (backup restore) by one in the order of
+    /// `history`: most recent first.
     pub fn restore_history(&self, h: &[HistoryEntry]) -> Result<()> {
+        let _writing = self.history_writing.lock_or_recover();
+        let mut h = h.to_vec();
+        h.reverse();
+        h.sort_by_key(|e| e.played_at);
         self.tree(TREE_HISTORY)
-            .insert(HISTORY_KEY, enc(&h.to_vec())?)
+            .insert(HISTORY_KEY, enc(&h)?)
             .map_err(se)?;
         Ok(())
     }
@@ -79,6 +143,7 @@ impl Library {
 
     /// Records a manual skip on a track (Flow #120), capped at SKIPS_CAP.
     pub fn record_skip(&self, track_id: &str) -> Result<()> {
+        let _writing = self.history_writing.lock_or_recover();
         let mut sk = self.skip_entries();
         sk.push(SkipEntry {
             track_id: track_id.to_string(),
