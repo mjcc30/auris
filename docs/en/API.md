@@ -461,7 +461,7 @@ any command other than `password` or `close`, also inside a list of commands (`A
 | Connection | `password`, `ping`, `close`, `commands`, `notcommands`, `command_list_begin`, `command_list_ok_begin`, `command_list_end`, `idle`, `noidle`, `tagtypes` (`all`, `clear`, `enable`, `disable`, `reset`, `available`), `protocol`, `binarylimit` |
 | Playback | `play`, `playid`, `pause`, `stop`, `next`, `previous`, `seek`, `seekid`, `seekcur` (`+5` / `-5` from where the song is), `setvol`, `volume`, `getvol`, `repeat`, `random`, `single` (`oneshot` too), `crossfade` (12 s at most), `replay_gain_mode` (`off` and `track`: the loudness setting), `replay_gain_status`, `status`, `currentsong`, `stats`, `clearerror` |
 | Queue | `add`, `addid`, `clear`, `delete`, `deleteid`, `move`, `moveid`, `swap`, `swapid`, `shuffle`, `playlistinfo`, `playlistid`, `playlistfind`, `playlistsearch`, `plchanges`, `plchangesposid`; ranges `START:END` where MPD takes them |
-| Library | `find`, `search`, `findadd`, `searchadd`, `count`, `searchcount`, `list`, `lsinfo`, `listall`, `listallinfo`, `listfiles`, `update` and `rescan` (both start the scan of Auris, of one source or of all) |
+| Library | `find`, `search`, `findadd`, `searchadd`, `count`, `searchcount`, `list`, `lsinfo`, `listall`, `listallinfo`, `listfiles`, `update` and `rescan` (both start the scan of Auris, of one source or of all; a source without files, such as a radio or a streaming service, is refused) |
 | Playlists | `listplaylists`, `listplaylist`, `listplaylistinfo`, `load` |
 | Outputs and others | `outputs`, `enableoutput`, `disableoutput`, `toggleoutput`, `decoders`, `urlhandlers`, `channels`, `listpartitions`, `partition default`, `listmounts` |
 
@@ -482,7 +482,8 @@ any command other than `password` or `close`, also inside a list of commands (`A
   is another number after each change, and `plchanges` answers the whole queue when it differs.
 - **Limits**: 64 KiB for a line, 2 MiB or 16,384 commands for a list, 100 clients at once: past one
   of them the connection closes. A client that neither waits in `idle` nor sends anything for
-  60 seconds is disconnected.
+  60 seconds is disconnected. As in MPD, a line that does not start with a lowercase letter (an
+  HTTP request from a web page) closes the connection.
 
 **What does not work**
 

@@ -146,6 +146,11 @@ impl Conn {
     async fn serve(&mut self) -> io::Result<()> {
         self.send(&format!("OK MPD {MPD_VERSION}\n")).await?;
         while let Some(line) = self.line().await? {
+            // as MPD: no command starts like this, but a request that a web page
+            // makes a browser send does, and its body could hold commands
+            if line.starts_with(|c: char| !c.is_ascii_lowercase()) {
+                break;
+            }
             let open = match first_word(&line).as_str() {
                 // MPD says nothing outside `idle`: the wait it ends is over
                 "" | "noidle" => true,

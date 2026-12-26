@@ -173,6 +173,16 @@ async fn errors_are_in_english_with_the_codes_of_mpd_1096() {
     }
 }
 
+/// What a web page can make a browser send to the port.
+#[tokio::test]
+async fn an_http_request_runs_nothing_1096() {
+    let server = server();
+    let mut c = server.client().await;
+    c.send("POST / HTTP/1.1\r\nHost: x\r\n\r\nsetvol 10").await;
+    while c.line().await.is_some() {}
+    assert_eq!(server.state.engine.state().volume, 50);
+}
+
 #[tokio::test]
 async fn close_answers_nothing_1096() {
     let server = server();
