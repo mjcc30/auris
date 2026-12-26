@@ -1,7 +1,7 @@
 # Home Assistant & Music Assistant (#110)
 
 Auris exposes an **MPD server** (line protocol, `TCP 0.0.0.0:6600` by default,
-config `mpd_port` / `AURIS_MPD_PORT`), switched on or off in **Settings → Music apps**.
+`mpd_port` in `config.toml`), switched on or off in **Settings → Music apps**.
 Home Assistant and Music Assistant natively consume this protocol: no extension to install on
 the Auris side, just leave the server on and declare it on the client.
 

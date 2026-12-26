@@ -463,7 +463,8 @@ each TCP connection must authenticate with `password <token>` before running any
 
 **Switch and port** (#1087). The switch acts without a restart: off closes the port and ends the
 open connections, on opens it again. `mpd_port = 0` still means off; switching MPD on then writes
-`6600`. Switching it off keeps the port in `config.toml`, so a version older than the switch opens
+`6600`. Written by hand, `0` waits for the next start or `auris reload`, and saving another
+setting leaves it alone. Switching MPD off keeps the port in `config.toml`, so a version older than the switch opens
 it again. A changed port number takes effect at the next start. When another program holds the
 port, `GET /api/music-apps` and Settings say so: free it, then switch MPD off and on.
 
