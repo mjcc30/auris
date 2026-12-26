@@ -3,7 +3,7 @@
 use auris_core::{AurisError, Result, Track};
 
 use crate::covers::CoverPart;
-use crate::{Library, TREE_ALBUM_BY_KEY, TREE_BIOS, TREE_LUFS, dec, enc, se};
+use crate::{Library, TREE_BIOS, TREE_LUFS, dec, enc, se};
 
 impl Library {
     /// Cached biography for an artist key (None = not cached).
@@ -57,7 +57,7 @@ impl Library {
             if t.album == "Album inconnu" {
                 return None;
             }
-            let album = self.id_by_key(TREE_ALBUM_BY_KEY, &t.album_key)?;
+            let album = self.album_id_of(t, &Default::default())?;
             let id = self.cover_track_id(&album)?;
             self.covers.part(&id, offset, most)
         })
