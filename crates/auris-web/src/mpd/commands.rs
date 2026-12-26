@@ -1,295 +1,313 @@
-//! MPD command dispatch for session metadata, library, sources, and outputs.
+//! The commands: which exist, their arguments, and the small answers.
 
-use auris_core::{OutputMode, Track};
+use auris_core::{AUDIO_EXTENSIONS, Roots, Tag};
 
-use super::format::{CmdResult, arg, err, esc, song_lines, status_lines, uptime};
-use super::playback::dispatch_playback;
+use super::database::{self, Listing};
+use super::format::{Reply, TagMask, status, tag_by_name, tag_name};
+use super::protocol::{CmdResult, Code, ack, bad, number};
+use super::{playback, playlists, queue};
 use crate::AppState;
 
+/// Any number of arguments.
+const MANY: usize = usize::MAX;
+
+/// Every command Auris answers, with the least and most arguments it takes.
+/// `command_list_*` and `noidle` are part of the connection.
+const COMMANDS: &[(&str, usize, usize)] = &[
+    ("add", 1, 2),
+    ("addid", 1, 2),
+    ("binarylimit", 1, 1),
+    ("channels", 0, 0),
+    ("clear", 0, 0),
+    ("clearerror", 0, 0),
+    ("close", 0, MANY),
+    ("commands", 0, 0),
+    ("consume", 1, 1),
+    ("count", 1, MANY),
+    ("crossfade", 1, 1),
+    ("currentsong", 0, 0),
+    ("decoders", 0, 0),
+    ("delete", 1, 1),
+    ("deleteid", 1, 1),
+    ("disableoutput", 1, 1),
+    ("enableoutput", 1, 1),
+    ("find", 1, MANY),
+    ("findadd", 1, MANY),
+    ("getvol", 0, 0),
+    ("idle", 0, MANY),
+    ("list", 1, MANY),
+    ("listall", 0, 1),
+    ("listallinfo", 0, 1),
+    ("listfiles", 0, 1),
+    ("listmounts", 0, 0),
+    ("listpartitions", 0, 0),
+    ("listplaylist", 1, 2),
+    ("listplaylistinfo", 1, 2),
+    ("listplaylists", 0, 0),
+    ("load", 1, 3),
+    ("lsinfo", 0, 1),
+    ("move", 2, 2),
+    ("moveid", 2, 2),
+    ("next", 0, 0),
+    ("notcommands", 0, 0),
+    ("outputs", 0, 0),
+    ("partition", 1, 1),
+    ("password", 1, 1),
+    ("pause", 0, 1),
+    ("ping", 0, 0),
+    ("play", 0, 1),
+    ("playid", 0, 1),
+    ("playlistfind", 1, MANY),
+    ("playlistid", 0, 1),
+    ("playlistinfo", 0, 1),
+    ("playlistsearch", 1, MANY),
+    ("plchanges", 1, 2),
+    ("plchangesposid", 1, 2),
+    ("previous", 0, 0),
+    ("protocol", 0, MANY),
+    ("random", 1, 1),
+    ("repeat", 1, 1),
+    ("replay_gain_mode", 1, 1),
+    ("replay_gain_status", 0, 0),
+    ("rescan", 0, 1),
+    ("search", 1, MANY),
+    ("searchadd", 1, MANY),
+    ("searchcount", 1, MANY),
+    ("seek", 2, 2),
+    ("seekcur", 1, 1),
+    ("seekid", 2, 2),
+    ("setvol", 1, 1),
+    ("shuffle", 0, 1),
+    ("single", 1, 1),
+    ("stats", 0, 0),
+    ("status", 0, 0),
+    ("stop", 0, 0),
+    ("swap", 2, 2),
+    ("swapid", 2, 2),
+    ("tagtypes", 0, MANY),
+    ("toggleoutput", 1, 1),
+    ("update", 0, 1),
+    ("urlhandlers", 0, 0),
+    ("volume", 1, 1),
+];
+
+/// What one command works with.
+pub(super) struct Ctx<'a> {
+    pub state: &'a AppState,
+    /// The top folders of the sources as they are now.
+    pub roots: Roots,
+    /// The tags this client wants in songs.
+    pub tags: TagMask,
+    pub out: &'a mut Reply,
+}
+
+/// Runs one command. `tags` belongs to the connection, `password`, `idle` and
+/// `close` are handled there.
 pub(super) async fn dispatch(
     state: &AppState,
-    cmd: &str,
+    tags: &mut TagMask,
+    command: &str,
     args: &[String],
-    out: &mut String,
+    out: &mut Reply,
 ) -> CmdResult {
-    if let Some(res) = dispatch_playback(state, cmd, args, out) {
-        return res;
+    // an old name of `previous`
+    let command = match command {
+        "prev" => "previous",
+        command => command,
+    };
+    let Some(&(_, least, most)) = COMMANDS.iter().find(|c| c.0 == command) else {
+        return Err(ack(Code::Unknown, format!("unknown command \"{command}\"")));
+    };
+    if !(least..=most).contains(&args.len()) {
+        let message = format!("wrong number of arguments for \"{command}\"");
+        return Err(bad(message));
     }
-    let eng = &state.engine;
-    match cmd {
-        "ping" | "noidle" | "close" | "notcommands" | "urlhandlers" => Ok(()),
+    if command == "tagtypes" {
+        return tag_types(tags, args, out);
+    }
+    let ctx = &mut Ctx {
+        state,
+        roots: Roots::new(&state.sources.list()),
+        tags: *tags,
+        out,
+    };
+    match command {
+        "ping" | "clearerror" | "notcommands" | "channels" | "close" | "idle" => Ok(()),
         "commands" => {
-            for c in COMMANDS {
-                out.push_str(&format!("command: {c}\n"));
-            }
-            Ok(())
-        }
-        "tagtypes" => {
-            for t in ["Artist", "Album", "Title", "Track", "Genre", "Date"] {
-                out.push_str(&format!("tagtype: {t}\n"));
-            }
+            COMMANDS.iter().for_each(|c| ctx.out.pair("command", c.0));
             Ok(())
         }
         "status" => {
-            status_lines(state, out);
+            status(state, ctx.out);
             Ok(())
         }
+        "stats" => stats(ctx),
         "currentsong" => {
-            let st = eng.state();
-            if let (Some(i), Some(t)) = (
-                st.queue_index,
-                st.current
-                    .as_ref()
-                    .or(st.queue.get(st.queue_index.unwrap_or(0))),
-            ) {
-                song_lines(t, i, out);
-            }
+            queue::current_song(ctx);
             Ok(())
         }
-        "stats" => {
-            let st = state.library.stats();
-            out.push_str(&format!("artists: {}\n", st.artists));
-            out.push_str(&format!("albums: {}\n", st.albums));
-            out.push_str(&format!("songs: {}\n", st.tracks));
-            out.push_str(&format!("uptime: {}\n", uptime(state)));
-            out.push_str(&format!("playtime: {}\n", st.playtime_secs.round() as u64));
-            out.push_str(&format!(
-                "db_playtime: {}\n",
-                st.playtime_secs.round() as u64
-            ));
-            Ok(())
+
+        "play" => playback::play(ctx, args).await,
+        "playid" => playback::play_id(ctx, args).await,
+        "pause" => playback::pause(ctx, args).await,
+        "stop" | "next" | "previous" => playback::transport(ctx, command).await,
+        "seek" => playback::seek(ctx, args).await,
+        "seekid" => playback::seek_id(ctx, args).await,
+        "seekcur" => playback::seek_current(ctx, args).await,
+        "setvol" => playback::set_volume(ctx, args).await,
+        "volume" => playback::change_volume(ctx, args).await,
+        "getvol" => playback::get_volume(ctx),
+        "repeat" => playback::repeat(ctx, args),
+        "single" => playback::single(ctx, args),
+        "random" => playback::random(ctx, args),
+        "consume" => playback::consume(args),
+        "crossfade" => playback::crossfade(ctx, args).await,
+        "replay_gain_mode" => playback::set_replay_gain(ctx, args).await,
+        "replay_gain_status" => playback::replay_gain_status(ctx),
+        "outputs" => playback::outputs(ctx),
+        "enableoutput" | "disableoutput" | "toggleoutput" => {
+            playback::output(ctx, command, args).await
         }
+
+        "clear" => queue::clear(ctx).await,
+        "add" | "addid" => queue::add(ctx, args, command == "addid").await,
+        "delete" => queue::delete(ctx, args).await,
+        "deleteid" => queue::delete_id(ctx, args).await,
+        "move" => queue::move_entries(ctx, args).await,
+        "moveid" => queue::move_id(ctx, args).await,
+        "swap" => {
+            let (a, b) = (number(&args[0])?, number(&args[1])?);
+            queue::swap(ctx, a, b).await
+        }
+        "swapid" => {
+            let a = queue::position_of(ctx, &args[0])?;
+            let b = queue::position_of(ctx, &args[1])?;
+            queue::swap(ctx, a, b).await
+        }
+        "shuffle" => queue::shuffle(ctx, args).await,
+        "playlistinfo" => queue::playlist_info(ctx, args),
+        "playlistid" => queue::playlist_id(ctx, args),
+        "plchanges" | "plchangesposid" => queue::changes(ctx, args, command == "plchangesposid"),
+        "playlistfind" | "playlistsearch" => queue::find(ctx, args, command == "playlistsearch"),
+
+        "find" | "search" => database::find(ctx, args, command == "search"),
+        "findadd" | "searchadd" => database::find_add(ctx, args, command == "searchadd"),
+        "count" | "searchcount" => database::count(ctx, args, command == "searchcount"),
+        "list" => database::list(ctx, args),
+        "lsinfo" => database::folder(ctx, args, Listing::Info),
+        "listall" => database::folder(ctx, args, Listing::All),
+        "listallinfo" => database::folder(ctx, args, Listing::AllInfo),
+        "listfiles" => database::folder(ctx, args, Listing::Files),
+        "update" | "rescan" => database::update(ctx, args),
+
         "listplaylists" => {
-            for p in state.library.playlists() {
-                out.push_str(&format!("playlist: {}\n", esc(&p.name)));
+            playlists::list(ctx);
+            Ok(())
+        }
+        "listplaylist" => playlists::list_songs(ctx, args, false),
+        "listplaylistinfo" => playlists::list_songs(ctx, args, true),
+        "load" => playlists::load(ctx, args),
+
+        "protocol" => protocol(args),
+        // for the answers in binary, which Auris does not give yet
+        "binarylimit" => match number::<usize>(&args[0])? {
+            64.. => Ok(()),
+            _ => Err(bad("Value too small")),
+        },
+        "urlhandlers" => {
+            for handler in ["http://", "https://"] {
+                ctx.out.pair("handler", handler);
             }
             Ok(())
         }
-        "listplaylist" => {
-            let name = arg(args, 0)?;
-            let pls = state.library.playlists();
-            let Some(p) = pls.into_iter().find(|p| p.name == name) else {
-                return Err(err(50, "playlist inconnue"));
-            };
-            for id in &p.track_ids {
-                if let Some(t) = state.library.track(id) {
-                    out.push_str(&format!("file: {}\n", esc(&t.uri)));
-                }
-            }
-            Ok(())
-        }
-        "listplaylistinfo" => {
-            let name = arg(args, 0)?;
-            let pls = state.library.playlists();
-            let Some(p) = pls.into_iter().find(|p| p.name == name) else {
-                return Err(err(50, "playlist inconnue"));
-            };
-            let mut pos = 0;
-            for id in &p.track_ids {
-                if let Some(t) = state.library.track(id) {
-                    song_lines(&t, pos, out);
-                    pos += 1;
-                }
-            }
-            Ok(())
-        }
-        "load" => {
-            let name = arg(args, 0)?;
-            let pls = state.library.playlists();
-            let Some(p) = pls.into_iter().find(|p| p.name == name) else {
-                return Err(err(50, "playlist inconnue"));
-            };
-            let tracks: Vec<Track> = p
-                .track_ids
+        "decoders" => {
+            ctx.out.pair("plugin", "symphonia");
+            AUDIO_EXTENSIONS
                 .iter()
-                .filter_map(|id| state.library.track(id))
-                .collect();
-            if tracks.is_empty() {
-                return Err(err(50, "playlist vide"));
-            }
-            eng.clear_queue();
-            eng.play_queue(tracks, 0);
-            Ok(())
-        }
-        "lsinfo" => {
-            let uri = args.first().map(String::as_str).unwrap_or("");
-            if uri.is_empty() {
-                for s in state.sources.list() {
-                    out.push_str(&format!("directory: {}\n", esc(&s.name)));
-                }
-            } else {
-                let entries = state
-                    .sources
-                    .browse(uri)
-                    .await
-                    .map_err(|e| err(50, format!("browse: {e}")))?;
-                for e in entries {
-                    if e.is_dir {
-                        out.push_str(&format!("directory: {}\n", esc(&e.name)));
-                    } else if e.is_audio {
-                        let t = Track::new(e.uri.clone(), String::new());
-                        song_lines(&t, 0, out);
-                    }
-                }
+                .for_each(|e| ctx.out.pair("suffix", e));
+            for mime in [
+                "audio/flac",
+                "audio/mpeg",
+                "audio/mp4",
+                "audio/ogg",
+                "audio/wav",
+            ] {
+                ctx.out.pair("mime_type", mime);
             }
             Ok(())
         }
-        "list" => {
-            let what = arg(args, 0)?.to_lowercase();
-            match what.as_str() {
-                "artist" => {
-                    for a in state.library.artists() {
-                        out.push_str(&format!("Artist: {}\n", esc(&a.name)));
-                    }
-                }
-                "album" => {
-                    for a in state.library.albums() {
-                        out.push_str(&format!("Album: {}\n", esc(&a.title)));
-                    }
-                }
-                "genre" => {
-                    for g in state.library.genres() {
-                        out.push_str(&format!("Genre: {}\n", esc(&g.name)));
-                    }
-                }
-                _ => return Err(err(2, "type list non supporté (artist|album|genre)")),
-            }
+        "listpartitions" => {
+            ctx.out.pair("partition", "default");
             Ok(())
         }
-        "find" | "search" => {
-            // find <type> <value…>; search = partial match (like find in v1)
-            let what = arg(args, 0)?.to_lowercase();
-            let query = args.get(1..).map(|a| a.join(" ")).unwrap_or_default();
-            let res = state.library.search_grouped(&query, None);
-            match what.as_str() {
-                "artist" => {
-                    for a in res.artists.items {
-                        out.push_str(&format!("Artist: {}\n", esc(&a.name)));
-                    }
-                }
-                "album" => {
-                    for a in res.albums.items {
-                        out.push_str(&format!("Album: {}\n", esc(&a.title)));
-                    }
-                }
-                "title" | "filename" | "file" => {
-                    for t in res.tracks.items {
-                        song_lines(&t, 0, out);
-                    }
-                }
-                _ => return Err(err(2, "type find non supporté (artist|album|title)")),
-            }
+        "partition" => match args[0].as_str() {
+            "default" => Ok(()),
+            _ => Err(ack(Code::NoExist, "partition does not exist")),
+        },
+        "listmounts" => {
+            ctx.out.pair("mount", "");
             Ok(())
         }
-        "outputs" => {
-            let st = eng.state();
-            out.push_str("outputid: 0\noutputname: DAC (local)\n");
-            out.push_str(&format!(
-                "outputenabled: {}\n",
-                u8::from(st.output_mode == OutputMode::Local)
-            ));
-            out.push_str("outputid: 1\noutputname: Navigateur (Jouer ici)\n");
-            out.push_str(&format!(
-                "outputenabled: {}\n",
-                u8::from(st.output_mode == OutputMode::Browser)
-            ));
-            out.push_str("outputid: 2\noutputname: Cast (Chromecast)\n");
-            out.push_str(&format!(
-                "outputenabled: {}\n",
-                u8::from(st.output_mode == OutputMode::Cast)
-            ));
-            Ok(())
-        }
-        "enableoutput" => {
-            let id: u32 = arg(args, 0)?
-                .parse()
-                .map_err(|_| err(2, "outputid attendu"))?;
-            eng.set_output_mode(match id {
-                0 => OutputMode::Local,
-                1 => OutputMode::Browser,
-                2 => OutputMode::Cast,
-                _ => return Err(err(50, "outputid inconnu")),
-            });
-            Ok(())
-        }
-        "disableoutput" => Ok(()),
-        "toggleoutput" => {
-            let id: u32 = arg(args, 0)?
-                .parse()
-                .map_err(|_| err(2, "outputid attendu"))?;
-            let target = match id {
-                0 => OutputMode::Local,
-                1 => OutputMode::Browser,
-                2 => OutputMode::Cast,
-                _ => return Err(err(50, "outputid inconnu")),
-            };
-            let st = eng.state();
-            // toggle: enable the requested output; if already on it, fall
-            // back to local (and local toggles to the browser)
-            let next = if st.output_mode == target {
-                match target {
-                    OutputMode::Local => OutputMode::Browser,
-                    _ => OutputMode::Local,
-                }
-            } else {
-                target
-            };
-            eng.set_output_mode(next);
-            Ok(())
-        }
-        "idle" => Ok(()), // v1: no push notification
-        other => Err(err(5, format!("commande inconnue \"{other}\""))),
+        // `password` without a connection to remember it
+        _ => Ok(()),
     }
 }
 
-pub(super) const COMMANDS: &[&str] = &[
-    "password",
-    "ping",
-    "close",
-    "commands",
-    "notcommands",
-    "tagtypes",
-    "urlhandlers",
-    "status",
-    "currentsong",
-    "stats",
-    "play",
-    "playid",
-    "pause",
-    "stop",
-    "next",
-    "previous",
-    "seek",
-    "seekid",
-    "seekcur",
-    "setvol",
-    "volume",
-    "repeat",
-    "random",
-    "single",
-    "consume",
-    "clear",
-    "add",
-    "addid",
-    "delete",
-    "deleteid",
-    "move",
-    "moveid",
-    "playlistinfo",
-    "plchanges",
-    "plchangesposid",
-    "listplaylists",
-    "listplaylist",
-    "listplaylistinfo",
-    "load",
-    "lsinfo",
-    "list",
-    "find",
-    "search",
-    "outputs",
-    "enableoutput",
-    "disableoutput",
-    "toggleoutput",
-    "idle",
-    "noidle",
-];
+fn stats(ctx: &mut Ctx<'_>) -> CmdResult {
+    let library = &ctx.state.library;
+    let st = library.stats();
+    let added = library.shared_tracks().iter().map(|t| t.added_at).max();
+    let updated = library.scan_status().finished_at.max(added);
+    let uptime = chrono::Utc::now().timestamp() - ctx.state.started_at;
+    let playtime = st.playtime_secs.round() as u64;
+    ctx.out.pair("artists", st.artists);
+    ctx.out.pair("albums", st.albums);
+    ctx.out.pair("songs", st.tracks);
+    ctx.out.pair("uptime", uptime.max(0));
+    ctx.out.pair("db_playtime", playtime);
+    ctx.out.pair("db_update", updated.unwrap_or(0));
+    ctx.out.pair("playtime", playtime);
+    Ok(())
+}
+
+/// Auris has no protocol feature to switch.
+fn protocol(args: &[String]) -> CmdResult {
+    match args.first().map(String::as_str) {
+        None | Some("available" | "all" | "clear") => Ok(()),
+        Some("enable" | "disable") if args.len() > 1 => Err(bad("Unknown protocol feature")),
+        _ => Err(bad("Unknown sub command")),
+    }
+}
+
+/// `tagtypes [all | clear | enable TAG… | disable TAG… | reset TAG… | available]`
+fn tag_types(mask: &mut TagMask, args: &[String], out: &mut Reply) -> CmdResult {
+    let named = |names: &[String]| -> CmdResult<Vec<Tag>> {
+        if names.is_empty() {
+            return Err(bad("Not enough arguments"));
+        }
+        let tag = |n: &String| tag_by_name(n).ok_or_else(|| bad("Unknown tag type"));
+        names.iter().map(tag).collect()
+    };
+    let list = |out: &mut Reply, mask: TagMask| {
+        for tag in Tag::ALL.into_iter().filter(|&t| mask.has(t)) {
+            out.pair("tagtype", tag_name(tag));
+        }
+    };
+    match args.first().map(String::as_str) {
+        None => list(out, *mask),
+        Some("available") => list(out, TagMask::default()),
+        Some("all") => *mask = TagMask::default(),
+        Some("clear") => *mask = TagMask::none(),
+        Some(sub @ ("enable" | "disable")) => {
+            let on = sub == "enable";
+            named(&args[1..])?.into_iter().for_each(|t| mask.set(t, on));
+        }
+        Some("reset") => {
+            let wanted = named(&args[1..])?;
+            *mask = TagMask::none();
+            wanted.into_iter().for_each(|t| mask.set(t, true));
+        }
+        Some(_) => return Err(bad("Unknown sub command")),
+    }
+    Ok(())
+}

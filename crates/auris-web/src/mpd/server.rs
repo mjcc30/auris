@@ -6,11 +6,16 @@ use std::task::Poll;
 use std::time::Duration;
 
 use auris_core::{DEFAULT_MPD_PORT, MpdError, MpdStatus, MutexExt};
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpSocket};
+use tokio::sync::watch;
 use tokio::task::{JoinHandle, JoinSet};
 
-use super::handle_conn;
+use super::conn::serve;
+use super::idle::{Counters, Follower};
 use crate::AppState;
+
+/// Connections at once, as MPD by default. One more is closed without a word.
+const MAX_CLIENTS: usize = 100;
 
 /// The MPD server. It opens nothing until it was given an address.
 #[derive(Default)]
@@ -69,7 +74,8 @@ impl AppState {
             Ok(listener) => {
                 tracing::info!("MPD server: {addr}");
                 let listener = Arc::new(Mutex::new(Some(listener)));
-                let accept = tokio::spawn(accept_loop(listener.clone(), self.clone()));
+                let follower = Follower::new(self);
+                let accept = tokio::spawn(accept_loop(listener.clone(), self.clone(), follower));
                 server.running = Some(Running { listener, accept });
                 server.error = None;
             }
@@ -83,12 +89,24 @@ impl AppState {
 
 /// Bound before returning, so that a taken port is known to the caller.
 fn bind(addr: SocketAddr) -> std::io::Result<TcpListener> {
-    let listener = std::net::TcpListener::bind(addr)?;
-    listener.set_nonblocking(true)?;
-    TcpListener::from_std(listener)
+    let socket = match addr {
+        SocketAddr::V4(_) => TcpSocket::new_v4()?,
+        SocketAddr::V6(_) => TcpSocket::new_v6()?,
+    };
+    // as the standard library: on Windows it would share a taken port
+    #[cfg(not(windows))]
+    socket.set_reuseaddr(true)?;
+    // the connections inherit it: a phone that left while it waited is noticed
+    socket.set_keepalive(true)?;
+    socket.bind(addr)?;
+    socket.listen(128)
 }
 
-async fn accept_loop(listener: Slot, state: AppState) {
+async fn accept_loop(listener: Slot, state: AppState, follower: Follower) {
+    let (counters, told) = watch::channel(Counters::default());
+    // apart from the clients: it ends with this task too
+    let mut following = JoinSet::new();
+    following.spawn(follower.run(state.clone(), counters));
     let mut clients = JoinSet::new();
     loop {
         let accepted = std::future::poll_fn(|cx| match &*listener.lock_or_recover() {
@@ -96,11 +114,16 @@ async fn accept_loop(listener: Slot, state: AppState) {
             None => Poll::Ready(None),
         })
         .await;
+        // forget the connections that ended
+        while clients.try_join_next().is_some() {}
         match accepted {
+            Some(Ok((_, peer))) if clients.len() >= MAX_CLIENTS => {
+                tracing::warn!("MPD server: {peer} refused, {MAX_CLIENTS} clients already");
+            }
             Some(Ok((sock, peer))) => {
-                let state = state.clone();
+                let (state, told) = (state.clone(), told.clone());
                 clients.spawn(async move {
-                    if let Err(e) = handle_conn(sock, state).await {
+                    if let Err(e) = serve(sock, state, told).await {
                         tracing::debug!("mpd {peer}: {e}");
                     }
                 });
@@ -111,7 +134,5 @@ async fn accept_loop(listener: Slot, state: AppState) {
             }
             None => return,
         }
-        // forget the connections that ended
-        while clients.try_join_next().is_some() {}
     }
 }

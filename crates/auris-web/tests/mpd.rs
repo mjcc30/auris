@@ -1,4 +1,4 @@
-//! Integration test of the MPD v1 server (#80): line-by-line protocol on
+//! Integration test of the MPD server (#80): line-by-line protocol on
 //! a dedicated TCP port, driven here via `dispatch_for_test` + a real TCP socket.
 
 use std::sync::Arc;
@@ -113,16 +113,16 @@ async fn mpd_protocole_et_commandes() {
     assert!(out.contains("volume: 80"), "{out}");
 
     // add x2 -> playlistinfo
-    let (out, ok) = cmd(&state, "add \"src://local1/t1.wav\"").await;
+    let (out, ok) = cmd(&state, "add \"local1/t1.wav\"").await;
     assert!(ok, "{out}");
-    let (out, ok) = cmd(&state, "addid \"src://local1/t2.wav\"").await;
+    let (out, ok) = cmd(&state, "addid \"local1/t2.wav\"").await;
     assert!(ok, "{out}");
     assert!(out.contains("Id: "), "addid doit renvoyer un Id: {out}");
     wait_queue(&state, 2).await;
 
     let (out, ok) = cmd(&state, "playlistinfo").await;
     assert!(ok);
-    assert_eq!(out.matches("file: src://local1/t").count(), 2, "{out}");
+    assert_eq!(out.matches("file: local1/t").count(), 2, "{out}");
     assert!(out.contains("Pos: 0"), "{out}");
     assert!(out.contains("Pos: 1"), "{out}");
 
@@ -154,7 +154,7 @@ async fn mpd_protocole_et_commandes() {
     // currentsong
     let (out, ok) = cmd(&state, "currentsong").await;
     assert!(ok);
-    assert!(out.contains("file: src://local1/t1.wav"), "{out}");
+    assert!(out.contains("file: local1/t1.wav"), "{out}");
 
     // pause / stop / next / previous / clear
     for c in ["pause 1", "pause 0", "next", "previous", "seek 0 0.5"] {
@@ -220,7 +220,6 @@ outputname: Cast (Chromecast)
         "urlhandlers",
         "stats",
         "idle",
-        "noidle",
     ] {
         let (_, ok) = cmd(&state, c).await;
         assert!(ok, "{c} doit reussir");
@@ -272,23 +271,14 @@ async fn mpd_socket_tcp_greeting_et_ok() {
             break l;
         }
     };
-    assert!(ack.contains("{foobar}"), "{ack}");
+    assert_eq!(ack, r#"ACK [5@0] {} unknown command "foobar""#);
 
     // ping -> OK ; close -> disconnect
     wr.write_all(b"ping\n").await.unwrap();
     let l = lines.next_line().await.unwrap().unwrap();
     assert_eq!(l, "OK");
     wr.write_all(b"close\n").await.unwrap();
-    // close answers OK then cuts the connection
-    let mut saw_ok = false;
-    for _ in 0..5 {
-        match lines.next_line().await.unwrap() {
-            None => break,
-            Some(l) if l == "OK" => saw_ok = true,
-            Some(_) => {}
-        }
-    }
-    assert!(saw_ok, "close doit repondre OK avant de couper");
+    // as MPD, close answers nothing
     assert!(
         lines.next_line().await.unwrap().is_none(),
         "close doit terminer la connexion"
@@ -302,9 +292,9 @@ async fn mpd_seekcur_toggleoutput_move() {
     let (state, _root, src) = spawn_state().await;
     scan(&state, &src).await;
 
-    let (_, ok) = cmd(&state, "add \"src://local1/t1.wav\"").await;
+    let (_, ok) = cmd(&state, "add \"local1/t1.wav\"").await;
     assert!(ok);
-    let (out, ok) = cmd(&state, "addid \"src://local1/t2.wav\"").await;
+    let (out, ok) = cmd(&state, "addid \"local1/t2.wav\"").await;
     assert!(ok);
     let id_t2 = out
         .lines()
@@ -493,7 +483,6 @@ async fn mpd_token_exige_password_avant_commande() {
         "second connection must require password: {reply2}"
     );
     wr2.write_all(b"close\n").await.unwrap();
-    assert_eq!(lines2.next_line().await.unwrap().unwrap(), "OK");
     assert!(lines2.next_line().await.unwrap().is_none());
 }
 

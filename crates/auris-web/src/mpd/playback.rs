@@ -1,289 +1,288 @@
-//! Playback, volume, mode, and queue manipulation MPD commands.
+//! Playback, volume, modes and outputs.
 
-use auris_core::{PlayStatus, RepeatMode, Track};
+use auris_core::{OutputMode, PlayStatus, PlayerState, RepeatMode, StopAfter};
 
-use super::format::{CmdResult, arg, arg_usize, err, song_lines};
-use crate::AppState;
+use super::commands::Ctx;
+use super::protocol::{CmdResult, Code, ack, bad, number, seconds, switch};
+use super::queue::position_of;
 
-pub(super) fn dispatch_playback(
-    state: &AppState,
-    cmd: &str,
-    args: &[String],
-    out: &mut String,
-) -> Option<CmdResult> {
-    let eng = &state.engine;
-    Some(match cmd {
-        "play" => {
-            let st = eng.state();
-            match args.first() {
-                Some(pos) => {
-                    let i = match pos.parse::<usize>() {
-                        Ok(i) => i,
-                        Err(_) => return Some(Err(err(2, "position entière attendue"))),
-                    };
-                    if i >= st.queue.len() {
-                        return Some(Err(err(50, "pas de chanson à cette position")));
-                    }
-                    eng.play_queue_index(i);
-                }
-                None => {
-                    if st.status != PlayStatus::Playing {
-                        eng.resume();
-                    } else if let Some(i) = st.queue_index {
-                        eng.play_queue_index(i);
-                    }
-                }
+fn state(ctx: &Ctx<'_>) -> PlayerState {
+    ctx.state.engine.state()
+}
+
+async fn settled(ctx: &Ctx<'_>) {
+    ctx.state.engine.settled().await;
+}
+
+/// The song at `index`, or what `play` alone does: go on.
+async fn start(ctx: &Ctx<'_>, index: Option<usize>) {
+    let eng = &ctx.state.engine;
+    match index {
+        Some(i) => eng.play_queue_index(i),
+        None if state(ctx).status != PlayStatus::Playing => eng.resume(),
+        None => {}
+    }
+    settled(ctx).await;
+}
+
+/// `play [POS]`; -1 is no position.
+pub(super) async fn play(ctx: &mut Ctx<'_>, args: &[String]) -> CmdResult {
+    let index = match args.first().map(String::as_str) {
+        None | Some("-1") => None,
+        Some(word) => {
+            let i: usize = number(word)?;
+            if i >= state(ctx).queue.len() {
+                return Err(bad("Bad song index"));
             }
-            Ok(())
+            Some(i)
         }
-        "playid" => {
-            let id = match arg(args, 0) {
-                Ok(v) => v,
-                Err(e) => return Some(Err(e)),
-            };
-            let st = eng.state();
-            let Some(i) = st.queue.iter().position(|t| t.id == id) else {
-                return Some(Err(err(50, "pas de chanson avec cet id")));
-            };
-            eng.play_queue_index(i);
-            Ok(())
-        }
-        "pause" => {
-            let st = eng.state();
-            let on = match args.first().map(String::as_str) {
-                None => st.status != PlayStatus::Paused, // toggle
-                Some("1") | Some("true") => true,
-                Some("0") | Some("false") => false,
-                _ => return Some(Err(err(2, "0 ou 1 attendu"))),
-            };
-            if on {
-                eng.pause();
-            } else {
-                eng.resume();
-            }
-            Ok(())
-        }
-        "stop" => {
-            eng.stop();
-            Ok(())
-        }
-        "next" => {
-            eng.next();
-            Ok(())
-        }
-        "previous" | "prev" => {
-            eng.prev();
-            Ok(())
-        }
-        "seek" => seek_pos(eng, args),
-        "seekid" => seek_id(eng, args),
-        "seekcur" => seek_cur(eng, args),
-        "setvol" | "volume" => set_vol(eng, args),
-        "repeat" => match arg(args, 0) {
-            Ok("1") => {
-                eng.set_repeat(RepeatMode::All);
-                Ok(())
-            }
-            Ok("0") => {
-                eng.set_repeat(RepeatMode::Off);
-                Ok(())
-            }
-            Ok(_) => Err(err(2, "0 ou 1 attendu")),
-            Err(e) => Err(e),
+    };
+    start(ctx, index).await;
+    Ok(())
+}
+
+pub(super) async fn play_id(ctx: &mut Ctx<'_>, args: &[String]) -> CmdResult {
+    let index = match args.first().map(String::as_str) {
+        None | Some("-1") => None,
+        Some(id) => Some(position_of(ctx, id)?),
+    };
+    start(ctx, index).await;
+    Ok(())
+}
+
+pub(super) async fn pause(ctx: &mut Ctx<'_>, args: &[String]) -> CmdResult {
+    let on = match args.first() {
+        Some(word) => switch(word)?,
+        None => state(ctx).status != PlayStatus::Paused,
+    };
+    match on {
+        true => ctx.state.engine.pause(),
+        false => ctx.state.engine.resume(),
+    }
+    settled(ctx).await;
+    Ok(())
+}
+
+pub(super) async fn transport(ctx: &mut Ctx<'_>, command: &str) -> CmdResult {
+    let eng = &ctx.state.engine;
+    match command {
+        "stop" => eng.stop(),
+        "next" => eng.next(),
+        _ => eng.prev(),
+    }
+    settled(ctx).await;
+    Ok(())
+}
+
+/// Jumps in the song at `index`, started when it is not the current one.
+async fn seek_in(ctx: &Ctx<'_>, index: usize, secs: f64) {
+    if state(ctx).queue_index != Some(index) {
+        ctx.state.engine.play_queue_index(index);
+    }
+    ctx.state.engine.seek(secs);
+    settled(ctx).await;
+}
+
+pub(super) async fn seek(ctx: &mut Ctx<'_>, args: &[String]) -> CmdResult {
+    let index: usize = number(&args[0])?;
+    let secs = seconds(&args[1])?;
+    if index >= state(ctx).queue.len() {
+        return Err(bad("Bad song index"));
+    }
+    seek_in(ctx, index, secs).await;
+    Ok(())
+}
+
+pub(super) async fn seek_id(ctx: &mut Ctx<'_>, args: &[String]) -> CmdResult {
+    let index = position_of(ctx, &args[0])?;
+    let secs = seconds(&args[1])?;
+    seek_in(ctx, index, secs).await;
+    Ok(())
+}
+
+/// `seekcur TIME`; with a sign, from where the song is.
+pub(super) async fn seek_current(ctx: &mut Ctx<'_>, args: &[String]) -> CmdResult {
+    let word = args[0].as_str();
+    let secs = seconds(word)?;
+    let st = state(ctx);
+    if st.status == PlayStatus::Stopped {
+        return Err(ack(Code::PlayerSync, "Not playing"));
+    }
+    let secs = match word.starts_with(['+', '-']) {
+        true => st.position_secs + secs,
+        false => secs,
+    };
+    ctx.state.engine.seek(secs.max(0.0));
+    settled(ctx).await;
+    Ok(())
+}
+
+pub(super) async fn set_volume(ctx: &mut Ctx<'_>, args: &[String]) -> CmdResult {
+    let volume: i64 = number(&args[0])?;
+    if !(0..=100).contains(&volume) {
+        return Err(bad("Invalid volume value"));
+    }
+    ctx.state.engine.set_volume(volume as u8);
+    settled(ctx).await;
+    Ok(())
+}
+
+/// `volume CHANGE`: up or down from where it is.
+pub(super) async fn change_volume(ctx: &mut Ctx<'_>, args: &[String]) -> CmdResult {
+    let change: i64 = number(&args[0])?;
+    if !(-100..=100).contains(&change) {
+        return Err(bad("Invalid volume value"));
+    }
+    let volume = (i64::from(state(ctx).volume) + change).clamp(0, 100);
+    ctx.state.engine.set_volume(volume as u8);
+    settled(ctx).await;
+    Ok(())
+}
+
+pub(super) fn get_volume(ctx: &mut Ctx<'_>) -> CmdResult {
+    let volume = state(ctx).volume;
+    ctx.out.pair("volume", volume);
+    Ok(())
+}
+
+/// The `single` mode of MPD.
+#[derive(Clone, Copy)]
+enum Single {
+    Off,
+    On,
+    Oneshot,
+}
+
+fn modes(st: &PlayerState) -> (bool, Single) {
+    let single = match (st.repeat, st.stop_after) {
+        (RepeatMode::One, _) | (_, StopAfter::Always) => Single::On,
+        (_, StopAfter::Once) => Single::Oneshot,
+        _ => Single::Off,
+    };
+    (st.repeat != RepeatMode::Off, single)
+}
+
+/// Auris has one repeat mode and a stop after the song: MPD has two switches.
+fn set_modes(ctx: &Ctx<'_>, repeat: bool, single: Single) {
+    let (repeat, stop) = match (repeat, single) {
+        (false, Single::Off) => (RepeatMode::Off, StopAfter::No),
+        (true, Single::Off) => (RepeatMode::All, StopAfter::No),
+        (true, Single::On) => (RepeatMode::One, StopAfter::No),
+        (false, Single::On) => (RepeatMode::Off, StopAfter::Always),
+        (false, Single::Oneshot) => (RepeatMode::Off, StopAfter::Once),
+        (true, Single::Oneshot) => (RepeatMode::All, StopAfter::Once),
+    };
+    ctx.state.engine.set_repeat_and_stop(repeat, stop);
+}
+
+pub(super) fn repeat(ctx: &mut Ctx<'_>, args: &[String]) -> CmdResult {
+    let on = switch(&args[0])?;
+    let (_, single) = modes(&state(ctx));
+    set_modes(ctx, on, single);
+    Ok(())
+}
+
+pub(super) fn single(ctx: &mut Ctx<'_>, args: &[String]) -> CmdResult {
+    let single = match args[0].as_str() {
+        "oneshot" => Single::Oneshot,
+        word => match switch(word)? {
+            true => Single::On,
+            false => Single::Off,
         },
-        "single" => match arg(args, 0) {
-            Ok("1") => {
-                eng.set_repeat(RepeatMode::One);
-                Ok(())
-            }
-            Ok("0") => {
-                eng.set_repeat(RepeatMode::Off);
-                Ok(())
-            }
-            Ok(_) => Err(err(2, "0 ou 1 attendu")),
-            Err(e) => Err(e),
+    };
+    let (repeat, _) = modes(&state(ctx));
+    set_modes(ctx, repeat, single);
+    Ok(())
+}
+
+pub(super) fn random(ctx: &mut Ctx<'_>, args: &[String]) -> CmdResult {
+    ctx.state.engine.set_shuffle(switch(&args[0])?);
+    Ok(())
+}
+
+/// Auris keeps what it played: only "off" can be asked.
+pub(super) fn consume(args: &[String]) -> CmdResult {
+    match args[0].as_str() {
+        "0" => Ok(()),
+        _ => Err(bad("Auris has no consume mode")),
+    }
+}
+
+/// Changes a playback setting as the web page does, and keeps it.
+async fn change_setting(ctx: &Ctx<'_>, change: impl FnOnce(&mut auris_core::PlaybackSettings)) {
+    use auris_core::RwLockExt;
+    let playback = {
+        let mut settings = ctx.state.settings.write_or_recover();
+        change(&mut settings.playback);
+        settings.playback.clone()
+    };
+    ctx.state.engine.apply_playback(&playback);
+    ctx.state.persist_settings();
+    settled(ctx).await;
+}
+
+pub(super) async fn crossfade(ctx: &mut Ctx<'_>, args: &[String]) -> CmdResult {
+    let secs: u32 = number(&args[0])?;
+    if secs > 12 {
+        return Err(bad("Auris crossfades 12 seconds at most"));
+    }
+    change_setting(ctx, |p| p.crossfade_secs = f64::from(secs)).await;
+    Ok(())
+}
+
+/// The loudness normalization of Auris is a gain per track.
+pub(super) async fn set_replay_gain(ctx: &mut Ctx<'_>, args: &[String]) -> CmdResult {
+    let on = match args[0].as_str() {
+        "off" => false,
+        "track" => true,
+        _ => return Err(bad("Auris only knows the replay gain modes off and track")),
+    };
+    change_setting(ctx, |p| p.loudness = on).await;
+    Ok(())
+}
+
+pub(super) fn replay_gain_status(ctx: &mut Ctx<'_>) -> CmdResult {
+    use auris_core::RwLockExt;
+    let on = ctx.state.settings.read_or_recover().playback.loudness;
+    let mode = if on { "track" } else { "off" };
+    ctx.out.pair("replay_gain_mode", mode);
+    Ok(())
+}
+
+const OUTPUTS: [(OutputMode, &str); 3] = [
+    (OutputMode::Local, "DAC (local)"),
+    (OutputMode::Browser, "Navigateur (Jouer ici)"),
+    (OutputMode::Cast, "Cast (Chromecast)"),
+];
+
+pub(super) fn outputs(ctx: &mut Ctx<'_>) -> CmdResult {
+    let current = state(ctx).output_mode;
+    for (id, (mode, name)) in OUTPUTS.iter().enumerate() {
+        ctx.out.pair("outputid", id);
+        ctx.out.pair("outputname", name);
+        ctx.out.pair("plugin", mode.as_str());
+        ctx.out.pair("outputenabled", u8::from(*mode == current));
+    }
+    Ok(())
+}
+
+/// `enableoutput`, `toggleoutput` and `disableoutput`. One output is always
+/// active, so disabling does nothing.
+pub(super) async fn output(ctx: &mut Ctx<'_>, command: &str, args: &[String]) -> CmdResult {
+    let id: usize = number(&args[0])?;
+    let Some(&(target, _)) = OUTPUTS.get(id) else {
+        return Err(ack(Code::NoExist, "No such audio output"));
+    };
+    let next = match command {
+        "disableoutput" => return Ok(()),
+        // already on it: back to the DAC, and from the DAC to the browser
+        "toggleoutput" if state(ctx).output_mode == target => match target {
+            OutputMode::Local => OutputMode::Browser,
+            _ => OutputMode::Local,
         },
-        "random" => match arg(args, 0) {
-            Ok("1") => {
-                eng.set_shuffle(true);
-                Ok(())
-            }
-            Ok("0") => {
-                eng.set_shuffle(false);
-                Ok(())
-            }
-            Ok(_) => Err(err(2, "0 ou 1 attendu")),
-            Err(e) => Err(e),
-        },
-        "consume" => Ok(()), // mode not handled in v1, accepted
-        "clear" => {
-            eng.clear_queue();
-            Ok(())
-        }
-        "add" | "addid" => add_track(eng, cmd, args, out),
-        "delete" => delete_pos(eng, args),
-        "deleteid" => delete_id(eng, args),
-        "move" => move_pos(eng, args),
-        "moveid" => move_id(eng, args),
-        "playlistinfo" => {
-            let st = eng.state();
-            let range = args.first().map(String::as_str);
-            for (i, t) in st.queue.iter().enumerate() {
-                if let Some(r) = range {
-                    // MPD range form "start:end" (end excluded, -1 = end)
-                    if let Some((a, b)) = r.split_once(':') {
-                        let a: i64 = a.parse().unwrap_or(0);
-                        let b: i64 = b.parse().unwrap_or(-1);
-                        let (a, b) = (
-                            a.max(0) as usize,
-                            if b < 0 { st.queue.len() } else { b as usize },
-                        );
-                        if i < a || i >= b {
-                            continue;
-                        }
-                    } else if let Ok(a) = r.parse::<usize>()
-                        && i != a
-                    {
-                        continue;
-                    }
-                }
-                song_lines(t, i, out);
-            }
-            Ok(())
-        }
-        "plchanges" | "plchangesposid" => {
-            let st = eng.state();
-            for (i, t) in st.queue.iter().enumerate() {
-                song_lines(t, i, out);
-            }
-            Ok(())
-        }
-        _ => return None,
-    })
-}
-
-fn seek_pos(eng: &auris_player::PlayerEngine, args: &[String]) -> CmdResult {
-    let pos = arg_usize(args, 0)?;
-    let secs: f64 = arg(args, 1)?
-        .parse()
-        .map_err(|_| err(2, "position en secondes attendue"))?;
-    let st = eng.state();
-    if pos >= st.queue.len() {
-        return Err(err(50, "pas de chanson à cette position"));
-    }
-    eng.play_queue_index(pos);
-    eng.seek(secs);
-    Ok(())
-}
-
-fn seek_id(eng: &auris_player::PlayerEngine, args: &[String]) -> CmdResult {
-    let id = arg(args, 0)?;
-    let secs: f64 = arg(args, 1)?
-        .parse()
-        .map_err(|_| err(2, "position en secondes attendue"))?;
-    let st = eng.state();
-    let Some(i) = st.queue.iter().position(|t| t.id == id) else {
-        return Err(err(50, "pas de chanson avec cet id"));
+        _ => target,
     };
-    eng.play_queue_index(i);
-    eng.seek(secs);
-    Ok(())
-}
-
-fn seek_cur(eng: &auris_player::PlayerEngine, args: &[String]) -> CmdResult {
-    // seekcur <seconds>; "+"/"-" prefix = relative to the current
-    // position (used notably by Music Assistant).
-    let raw = arg(args, 0)?;
-    let parsed = |s: &str| s.parse::<f64>().map_err(|_| err(2, "secondes attendues"));
-    let st = eng.state();
-    let secs = if let Some(r) = raw.strip_prefix('+') {
-        st.position_secs + parsed(r)?
-    } else if let Some(r) = raw.strip_prefix('-') {
-        st.position_secs - parsed(r)?
-    } else {
-        parsed(raw)?
-    };
-    let max = if st.duration_secs > 0.0 {
-        st.duration_secs
-    } else {
-        f64::MAX
-    };
-    eng.seek(secs.clamp(0.0, max));
-    Ok(())
-}
-
-fn set_vol(eng: &auris_player::PlayerEngine, args: &[String]) -> CmdResult {
-    let v: i64 = arg(args, 0)?
-        .parse()
-        .map_err(|_| err(2, "volume 0-100 attendu"))?;
-    if !(0..=100).contains(&v) {
-        return Err(err(2, "volume 0-100 attendu"));
-    }
-    eng.set_volume(v as u8);
-    Ok(())
-}
-
-fn add_track(
-    eng: &auris_player::PlayerEngine,
-    cmd: &str,
-    args: &[String],
-    out: &mut String,
-) -> CmdResult {
-    let uri = arg(args, 0)?;
-    let src_id = uri
-        .strip_prefix("src://")
-        .and_then(|r| r.split('/').next())
-        .unwrap_or("")
-        .to_string();
-    let t = Track::new(uri.to_string(), src_id);
-    if cmd == "addid" {
-        out.push_str(&format!("Id: {}\n", t.id));
-    }
-    eng.enqueue(t);
-    Ok(())
-}
-
-fn delete_pos(eng: &auris_player::PlayerEngine, args: &[String]) -> CmdResult {
-    let pos = arg_usize(args, 0)?;
-    let st = eng.state();
-    if pos >= st.queue.len() {
-        return Err(err(50, "index hors file"));
-    }
-    eng.remove_queue_item(pos);
-    Ok(())
-}
-
-fn delete_id(eng: &auris_player::PlayerEngine, args: &[String]) -> CmdResult {
-    let id = arg(args, 0)?;
-    let st = eng.state();
-    let Some(i) = st.queue.iter().position(|t| t.id == id) else {
-        return Err(err(50, "id inconnu"));
-    };
-    eng.remove_queue_item(i);
-    Ok(())
-}
-
-fn move_pos(eng: &auris_player::PlayerEngine, args: &[String]) -> CmdResult {
-    let from = arg_usize(args, 0)?;
-    let to = arg_usize(args, 1)?;
-    let st = eng.state();
-    if from >= st.queue.len() || to >= st.queue.len() {
-        return Err(err(50, "index hors file"));
-    }
-    eng.move_queue_item(from, to);
-    Ok(())
-}
-
-fn move_id(eng: &auris_player::PlayerEngine, args: &[String]) -> CmdResult {
-    let id = arg(args, 0)?;
-    let to = arg_usize(args, 1)?;
-    let st = eng.state();
-    let Some(from) = st.queue.iter().position(|t| t.id == id) else {
-        return Err(err(50, "id inconnu"));
-    };
-    if to >= st.queue.len() {
-        return Err(err(50, "index hors file"));
-    }
-    eng.move_queue_item(from, to);
+    ctx.state.engine.set_output_mode(next);
+    settled(ctx).await;
     Ok(())
 }

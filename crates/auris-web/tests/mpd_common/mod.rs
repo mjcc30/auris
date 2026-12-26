@@ -1,0 +1,241 @@
+//! A MPD server over TCP on a small library, and a client of it (#1096).
+
+#![allow(dead_code)] // each test binary uses its own part
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use auris_core::{AudioFormat, Source, Track};
+use auris_library::Library;
+use auris_player::PlayerEngine;
+use auris_sources::SourcesManager;
+use auris_updater::{Updater, UpdaterConfig};
+use auris_web::AppState;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
+use tokio::net::TcpStream;
+use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
+
+pub struct Server {
+    pub state: AppState,
+    pub port: u16,
+    /// Folder of the source called "Music".
+    pub music: std::path::PathBuf,
+    pub source_id: String,
+    root: std::path::PathBuf,
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        self.state.apply_mpd(false);
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+fn unique_tmp() -> std::path::PathBuf {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    let n = SEQ.fetch_add(1, Ordering::Relaxed);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    std::env::temp_dir().join(format!("auris-mpd-{}-{nanos}-{n}", std::process::id()))
+}
+
+/// A server on an empty library.
+pub fn server() -> Server {
+    let root = unique_tmp();
+    let music = root.join("music");
+    std::fs::create_dir_all(&music).unwrap();
+    let source = Source::new_local("Music", music.to_str().unwrap());
+    let source_id = source.id.clone();
+    let sources = Arc::new(SourcesManager::new(vec![source]).unwrap());
+    let library = Arc::new(Library::open(&root.join("db"), sources.clone()).unwrap());
+    let engine = PlayerEngine::start(sources.clone(), None, 50, false);
+    let updater = Arc::new(Updater::new(UpdaterConfig {
+        repo_owner: "mjcc30".into(),
+        repo_name: "auris".into(),
+        bin_name: "auris".into(),
+        current_version: "0.1.0".into(),
+        auto_check: false,
+        ..Default::default()
+    }));
+    let state = AppState::new(engine, library, sources, updater, root.clone());
+    let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = free.local_addr().unwrap().port();
+    drop(free);
+    state
+        .mpd
+        .listen_on((std::net::Ipv4Addr::LOCALHOST, port).into());
+    state.apply_mpd(true);
+    Server {
+        state,
+        port,
+        music,
+        source_id,
+        root,
+    }
+}
+
+impl Server {
+    /// A track of the library, at `path` in the source.
+    pub fn track(&self, path: &str) -> Track {
+        let id = &self.source_id;
+        let mut t = Track::new(format!("src://{id}/{path}"), id.clone());
+        t.duration_secs = Some(20.0);
+        t.format = Some(AudioFormat::Pcm {
+            sample_rate: 44100,
+            bits: 16,
+            channels: 2,
+            codec: None,
+        });
+        t.added_at = 1_700_000_000;
+        t
+    }
+
+    pub fn add_to_library(&self, mut t: Track) {
+        t.finalize_keys();
+        self.state.library.upsert_track(&t).unwrap();
+    }
+
+    fn tagged(&self, path: &str, artist: &str, album: &str, title: &str, number: u32) -> Track {
+        let mut t = self.track(path);
+        t.artist = artist.into();
+        t.album_artist = artist.into();
+        t.album = album.into();
+        t.title = title.into();
+        t.track_number = Some(number);
+        t
+    }
+
+    /// Two artists, three albums, five tracks, one of them beside a folder.
+    pub fn fill(&self) {
+        let mut t = self.tagged(
+            "Alpha/First Light/01 Song 1.flac",
+            "Alpha",
+            "First Light",
+            "Song 1",
+            1,
+        );
+        t.year = Some(1999);
+        t.genre = Some("Rock".into());
+        t.disc_number = Some(1);
+        self.add_to_library(t);
+        let mut t = self.tagged(
+            "Alpha/First Light/02 Song 2.flac",
+            "Alpha",
+            "First Light",
+            "Song 2",
+            2,
+        );
+        t.year = Some(1999);
+        t.genre = Some("Rock".into());
+        t.disc_number = Some(1);
+        self.add_to_library(t);
+        let mut t = self.tagged(
+            "Alpha/Second Wind/01 Song 3.flac",
+            "Alpha",
+            "Second Wind",
+            "Song 3",
+            1,
+        );
+        t.year = Some(2000);
+        t.genre = Some("Rock; Pop".into());
+        self.add_to_library(t);
+        let t = self.tagged(
+            r#"Zed/Say Yes/01 Quote.flac"#,
+            "Zed",
+            r#"Say "Yes" \ No"#,
+            "Two\nLines",
+            1,
+        );
+        self.add_to_library(t);
+        let t = self.tagged("Zed/loose.flac", "Zed", "Loose", "Loose Song", 7);
+        self.add_to_library(t);
+    }
+
+    pub async fn client(&self) -> Client {
+        Client::connect(self.port).await
+    }
+}
+
+pub struct Client {
+    lines: Lines<BufReader<OwnedReadHalf>>,
+    wr: OwnedWriteHalf,
+}
+
+impl Client {
+    pub async fn connect(port: u16) -> Self {
+        let sock = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        let (rd, wr) = sock.into_split();
+        let lines = BufReader::new(rd).lines();
+        let mut c = Client { lines, wr };
+        let hello = c.line().await.expect("greeting");
+        assert!(hello.starts_with("OK MPD "), "{hello}");
+        c
+    }
+
+    pub async fn send(&mut self, text: &str) {
+        let text = format!("{text}\n");
+        self.wr.write_all(text.as_bytes()).await.unwrap();
+    }
+
+    /// Next line, `None` when the server closed the connection.
+    pub async fn line(&mut self) -> Option<String> {
+        let next = tokio::time::timeout(Duration::from_secs(5), self.lines.next_line());
+        next.await.expect("no answer in 5 s").ok().flatten()
+    }
+
+    /// Whether nothing comes for this long.
+    pub async fn silent(&mut self, ms: u64) -> bool {
+        let next = tokio::time::timeout(Duration::from_millis(ms), self.lines.next_line());
+        next.await.is_err()
+    }
+
+    /// Lines up to the `OK` or `ACK` that ends an answer, which is the last.
+    pub async fn answer(&mut self) -> Vec<String> {
+        let mut out = Vec::new();
+        loop {
+            let line = self.line().await.expect("connection closed");
+            let end = line == "OK" || line.starts_with("ACK ");
+            out.push(line);
+            if end {
+                return out;
+            }
+        }
+    }
+
+    pub async fn run(&mut self, command: &str) -> Vec<String> {
+        self.send(command).await;
+        self.answer().await
+    }
+
+    /// The lines of an answer that must be `OK`.
+    pub async fn ok(&mut self, command: &str) -> Vec<String> {
+        let mut out = self.run(command).await;
+        assert_eq!(out.pop().as_deref(), Some("OK"), "{command}: {out:?}");
+        out
+    }
+
+    /// The `ACK` line of a command that must be refused.
+    pub async fn ack(&mut self, command: &str) -> String {
+        let out = self.run(command).await;
+        let last = out.last().cloned().unwrap_or_default();
+        assert!(last.starts_with("ACK "), "{command}: {out:?}");
+        last
+    }
+
+    /// Values of `key` in the answer to `command`.
+    pub async fn values(&mut self, command: &str, key: &str) -> Vec<String> {
+        values(&self.ok(command).await, key)
+    }
+}
+
+pub fn values(lines: &[String], key: &str) -> Vec<String> {
+    let prefix = format!("{key}: ");
+    lines
+        .iter()
+        .filter_map(|l| l.strip_prefix(&prefix))
+        .map(str::to_string)
+        .collect()
+}
