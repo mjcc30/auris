@@ -1,6 +1,6 @@
 //! Moving through the queue, pause and resume.
 
-use auris_core::{PlayStatus, RepeatMode};
+use auris_core::{PlayStatus, RepeatMode, StopAfter};
 
 use super::{Engine, lock};
 use crate::{queue, shuffle};
@@ -35,13 +35,22 @@ impl Engine {
     /// Transition after EndOfTrack actually consumed (output ring
     /// drained): repeat one, next track, or stop.
     pub(super) fn advance_after_eot(&mut self) {
+        let stop = self.stops_after_this();
         // the track ended before B's preload was ready:
         // we drop the crossfade, normal transition
         if let Some(p) = self.pending_next.take() {
             p.worker.stop();
         }
         let repeat = lock::read(&self.state).repeat;
-        if repeat == RepeatMode::One {
+        if stop {
+            {
+                let mut st = lock::write(&self.state);
+                if st.stop_after == StopAfter::Once {
+                    st.stop_after = StopAfter::No;
+                }
+            }
+            self.stop_playback();
+        } else if repeat == RepeatMode::One {
             let uri = lock::read(&self.state)
                 .current
                 .as_ref()
@@ -54,6 +63,13 @@ impl Engine {
         } else {
             self.stop_playback();
         }
+    }
+
+    /// Nothing follows the current track by itself (#1096). A track repeated
+    /// alone goes on.
+    pub(super) fn stops_after_this(&self) -> bool {
+        let st = lock::read(&self.state);
+        st.stop_after != StopAfter::No && st.repeat != RepeatMode::One
     }
 
     /// Creates the shuffle cycle order on first use (#838): a fresh
@@ -444,7 +460,9 @@ mod tests {
         }
         // remove an unheard track through the real command path
         let unheard = (0..6).find(|&j| !played.contains(&j)).unwrap();
-        e.handle_command(super::super::Command::RemoveQueueItem(unheard));
+        e.handle_command(super::super::Command::RemoveQueueItems(
+            unheard..unheard + 1,
+        ));
         // finishing the cycle: no heard track replayed, each remaining once
         let remap = |j: usize| if j > unheard { j - 1 } else { j };
         let mut rest = vec![];

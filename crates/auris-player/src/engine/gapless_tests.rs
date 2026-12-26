@@ -307,7 +307,7 @@ fn the_next_track_removed_from_the_list_never_plays_1074() {
     s.current.push(0.1);
     let mut next = s.ready();
     next.push(0.9);
-    s.engine.handle_command(Command::RemoveQueueItem(1));
+    s.engine.handle_command(Command::RemoveQueueItems(1..2));
     s.engine.follow_queued();
     assert!(s.engine.pending_next.is_none());
     s.current.push(0.2);

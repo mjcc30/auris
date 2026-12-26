@@ -4,13 +4,15 @@
 mod transport;
 
 use std::collections::HashMap;
+use std::ops::Range;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock, mpsc};
 use std::time::Duration;
 
 use auris_core::{
     BrowserFrame, CamillaSettings, CamillaStatus, OutputMode, PlayStatus, PlaybackSettings,
-    PlayerState, RepeatMode, ResolvedSource, Track, VolumeCurve, VolumeMode, WsEvent, public_link,
+    PlayerState, RepeatMode, ResolvedSource, StopAfter, Track, VolumeCurve, VolumeMode, WsEvent,
+    public_link,
 };
 use auris_sources::SourcesManager;
 use tokio::sync::broadcast;
@@ -36,6 +38,7 @@ mod queue_edit;
 mod snapshot;
 mod worker;
 
+pub use queue_edit::Reorder;
 use snapshot::snapshot;
 pub use worker::WorkerMsg;
 use worker::*;
@@ -58,17 +61,13 @@ pub enum Command {
     Seek(f64),
     SetVolume(u8),
     SetMuted(bool),
-    SetRepeat(RepeatMode),
+    SetRepeat(RepeatMode, StopAfter),
     SetShuffle(bool),
     ClearQueue,
     /// Replaces the queue AFTER the current track, keeping it (Flow #120).
     ReplaceUpcoming(Vec<Track>),
-    RemoveQueueItem(usize),
-    /// Moves the track `from` to position `to` in the queue (MPD `move`).
-    MoveQueueItem {
-        from: usize,
-        to: usize,
-    },
+    RemoveQueueItems(Range<usize>),
+    ReorderQueue(Reorder),
     /// Plays the track at the given index of the queue (exposed for socket.io #45).
     PlayQueueIndex(usize),
     SelectDevice(Option<String>),
@@ -84,6 +83,8 @@ pub enum Command {
     SetExclusive(bool),
     /// The queue saved before a restart is back (#837): publishes it.
     QueueRestored,
+    /// Answers once the commands sent before it are done.
+    Settled(tokio::sync::oneshot::Sender<()>),
 }
 
 /// Callback uri -> loudness normalization gain (None = no gain).
@@ -383,6 +384,9 @@ impl Engine {
                 self.publish_queue();
                 self.publish();
             }
+            Command::Settled(done) => {
+                let _ = done.send(());
+            }
             Command::Stop => self.stop_playback(),
             Command::Next => {
                 if let Some(i) = self.next_index() {
@@ -470,8 +474,12 @@ impl Engine {
                 lock::write(&self.state).muted = m;
                 self.publish();
             }
-            Command::SetRepeat(r) => {
-                lock::write(&self.state).repeat = r;
+            Command::SetRepeat(repeat, stop_after) => {
+                {
+                    let mut st = lock::write(&self.state);
+                    st.repeat = repeat;
+                    st.stop_after = stop_after;
+                }
                 self.publish();
             }
             Command::SetShuffle(s) => {
@@ -488,8 +496,8 @@ impl Engine {
             }
             Command::ClearQueue => self.clear_queue(),
             Command::ReplaceUpcoming(tracks) => self.replace_upcoming(tracks),
-            Command::RemoveQueueItem(i) => self.remove_queue_item(i),
-            Command::MoveQueueItem { from, to } => self.move_queue_item(from, to),
+            Command::RemoveQueueItems(range) => self.remove_queue_items(range),
+            Command::ReorderQueue(how) => self.reorder_queue(how),
             Command::SelectDevice(name) => {
                 match AudioOutput::new(name.as_deref()) {
                     Ok(out) => {
@@ -1302,8 +1310,16 @@ impl PlayerEngine {
         self.send(Command::SetMuted(m));
     }
     pub fn set_repeat(&self, r: RepeatMode) {
-        lock::write(&self.state).repeat = r;
-        self.send(Command::SetRepeat(r));
+        self.set_repeat_and_stop(r, StopAfter::No);
+    }
+    /// Same as `set_repeat`, and whether playback stops after the track (#1096).
+    pub fn set_repeat_and_stop(&self, repeat: RepeatMode, stop_after: StopAfter) {
+        {
+            let mut st = lock::write(&self.state);
+            st.repeat = repeat;
+            st.stop_after = stop_after;
+        }
+        self.send(Command::SetRepeat(repeat, stop_after));
     }
     pub fn set_shuffle(&self, s: bool) {
         lock::write(&self.state).shuffle = s;
@@ -1315,13 +1331,6 @@ impl PlayerEngine {
     /// Replaces the queue after the current track (Flow #120).
     pub fn replace_upcoming(&self, tracks: Vec<Track>) {
         self.send(Command::ReplaceUpcoming(tracks));
-    }
-    pub fn remove_queue_item(&self, i: usize) {
-        self.send(Command::RemoveQueueItem(i));
-    }
-    /// Moves the track `from` to position `to` in the queue.
-    pub fn move_queue_item(&self, from: usize, to: usize) {
-        self.send(Command::MoveQueueItem { from, to });
     }
     /// Plays the track at index `idx` of the queue.
     pub fn play_queue_index(&self, idx: usize) {

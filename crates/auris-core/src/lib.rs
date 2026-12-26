@@ -41,7 +41,7 @@ pub use matching::{MatchCandidate, MatchChoice, MatchOverrides};
 pub use model::*;
 pub use music_apps::{DEFAULT_MPD_PORT, MpdError, MpdStatus, MusicApps};
 pub use playlist::{Playlist, SmartField, SmartOp, SmartRule, SmartRules, SmartSort};
-pub use queue::Queue;
+pub use queue::{Queue, StopAfter};
 pub use schedule::*;
 pub use settings::*;
 pub use sync::{MutexExt, RwLockExt};

@@ -6,6 +6,8 @@
 //! permutation in place so already-heard tracks are not replayed. Pure type:
 //! computed on the engine thread, never in the audio callback.
 
+use std::ops::Range;
+
 use auris_core::RepeatMode;
 
 /// Light pseudo-random generator (xorshift64), avoids a rand dependency.
@@ -139,31 +141,26 @@ impl ShuffleOrder {
         self.fix_cursor(current);
     }
 
-    /// Removed track: leaves the cycle, later indices shift down.
-    pub(crate) fn on_remove(&mut self, at: usize, current: Option<usize>) {
-        if let Some(pos) = self.order.iter().position(|&v| v == at) {
-            self.order.remove(pos);
-        }
+    /// Removed tracks: they leave the cycle, later indices shift down.
+    pub(crate) fn on_remove(&mut self, gone: Range<usize>, current: Option<usize>) {
+        self.order.retain(|v| !gone.contains(v));
         for v in &mut self.order {
-            if *v > at {
-                *v -= 1;
+            if *v >= gone.end {
+                *v -= gone.len();
             }
         }
         self.fix_cursor(current);
     }
 
-    /// Moved track: the queue indices are remapped, cycle positions stay.
-    pub(crate) fn on_move(&mut self, from: usize, to: usize, current: Option<usize>) {
+    /// Tracks in another order (see `Queue::reorder`): the queue indices are
+    /// remapped, cycle positions stay.
+    pub(crate) fn on_reorder(&mut self, order: &[usize], current: Option<usize>) {
+        let mut place = vec![0; order.len()];
+        for (new, &old) in order.iter().enumerate() {
+            place[old] = new;
+        }
         for v in &mut self.order {
-            *v = if *v == from {
-                to
-            } else if from < to && *v > from && *v <= to {
-                *v - 1
-            } else if from > to && *v >= to && *v < from {
-                *v + 1
-            } else {
-                *v
-            };
+            *v = place[*v];
         }
         self.fix_cursor(current);
     }
@@ -185,7 +182,7 @@ impl ShuffleOrder {
 }
 
 /// In-place Fisher-Yates shuffle.
-fn fisher_yates(order: &mut [usize], rng: &mut XorShift) {
+pub(crate) fn fisher_yates(order: &mut [usize], rng: &mut XorShift) {
     for i in (1..order.len()).rev() {
         let j = (rng.next() as usize) % (i + 1);
         order.swap(i, j);
@@ -284,7 +281,7 @@ mod tests {
         let unheard = (0..5).find(|&j| j != 0 && j != a && j != b).unwrap();
         // the engine passes the post-removal queue index of the current track
         let remap = |j: usize| if j > unheard { j - 1 } else { j };
-        o.on_remove(unheard, Some(remap(b)));
+        o.on_remove(unheard..unheard + 1, Some(remap(b)));
         let (order, cursor) = o.parts();
         // still a permutation of the remaining queue indices
         let mut sorted = order.clone();
@@ -316,7 +313,7 @@ mod tests {
         } else {
             a
         };
-        o.on_move(1, 3, Some(current));
+        o.on_reorder(&[0, 2, 3, 1, 4], Some(current));
         let (order, cursor) = o.parts();
         let mut sorted = order.clone();
         sorted.sort();
