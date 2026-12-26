@@ -19,7 +19,7 @@ Cette page compare **Auris** à Volumio, moOde, Navidrome et Roon, sans langue d
 | NAS : SMB/CIFS, UPnP/DLNA, HTTP | ✅ natif | ✅ | ✅ | ✅ (via Subsonic) | ⚠️ via autres |
 | Sortie bit-perfect DAC USB | ✅ PCM jusqu'au DXD, **DSD256 via DoP** | ✅ (DSD via DoP selon version) | ✅ DSD natif | ⚠️ via clients Subsonic | ✅ (Roon Ready / RAAT) |
 | Interface web moderne (style Spotify) | ✅ embarquée, responsive mobile | ✅ | ✅ (MPD web) | ✅ | ✅ (app officielle) |
-| **Clients mobiles natifs** | ✅ via API **OpenSubsonic** (Symfonium, DSub, play:Sub…) | ⚠️ app MyVolumio payante / plugins | ⚠️ clients MPD génériques | ✅ **OpenSubsonic natif** | ✅ app officielle incluse |
+| **Clients mobiles natifs** | ✅ via API **OpenSubsonic** (essayées : Symfonium, Tempus, Chora, Outro) | ⚠️ app MyVolumio payante / plugins | ⚠️ clients MPD génériques | ✅ **OpenSubsonic natif** | ✅ app officielle incluse |
 | Mise à jour automatique | ⚠️ vérifie, vous installez | ⚠️ manuelle / cloud | ⚠️ manuelle | ✅ Watchtower | ✅ |
 | Multi-room (multiroom) | ✅ natif | ✅ (payant en partie) | ❌ | ⚠️ via clients | ✅ zones |
 | Enregistrement des radios web | ✅ (découpe auto par morceau) | ❌ | ❌ | ❌ | ❌ |
@@ -28,7 +28,7 @@ Cette page compare **Auris** à Volumio, moOde, Navidrome et Roon, sans langue d
 | PWA installable / hors-ligne | ✅ | ❌ | ❌ | ❌ | ✅ app |
 | Docker / CasaOS / Yunohost | ✅ (image officielle) | ⚠️ image officielle | ❌ | ✅ | ❌ |
 | Boutons GPIO + télécommande IR (Raspberry Pi) | ✅ natif (`[settings.hardware]`) | ⚠️ plugin payant/premium | ❌ | ❌ | ❌ |
-| Serveur MPD (Home Assistant, Music Assistant) | ✅ natif (port 6600) | ✅ MPD interne | ✅ MPD interne | ❌ | ❌ |
+| Serveur MPD | ✅ natif (port 6600, essayé avec M.A.L.P.) | ✅ MPD interne | ✅ MPD interne | ❌ | ❌ |
 | Auto-hébergé, zéro cloud obligatoire | ✅ | ⚠️ compte MyVolumio poussé | ✅ | ✅ | ❌ (compte Roon requis) |
 
 ## Quand choisir quoi ?
@@ -40,7 +40,7 @@ Cette page compare **Auris** à Volumio, moOde, Navidrome et Roon, sans langue d
   rendu audio (MPD). → Moins « serveur » : pas d'API moderne pour apps mobiles, pas de multi-room natif.
 - **Navidrome** : la référence du **serveur de musique auto-hébergé** avec clients Subsonic.
   → Auris expose justement une **API OpenSubsonic compatible** : les mêmes apps mobiles
-  (Symfonium, play:Sub, DSub, Ultrasonic) se connectent directement à Auris.
+  (essayées : Symfonium, Tempus, Chora, Outro ; les autres devraient fonctionner, non essayé) se connectent directement à Auris.
 - **Roon** : l'expérience la plus léchée du marché (métadonnées, Roon Radio, multi-room),
   mais **payante et propriétaire**, avec compte cloud obligatoire.
   → Auris en reprend gratuitement les idées fortes : page artiste enrichie (MusicBrainz,
@@ -68,8 +68,8 @@ http://<ip-de-la-machine>:3000
 Oui : 100 % gratuit et open source (AGPL v3), sans compte cloud ni version payante,
 légèrement plus sobre qu'une image OS complète.
 
-**Puis-je utiliser mes apps Subsonic (Symfonium, DSub…) avec Auris ?**
-Oui : Auris implémente l'API OpenSubsonic (`/rest/ping`, `getArtists`, `getAlbumList2`,
+**Puis-je utiliser mes apps Subsonic (Symfonium, Tempus…) avec Auris ?**
+Oui (essayées : Symfonium, Tempus, Chora, Outro ; les autres apps devraient fonctionner, non essayé) : Auris implémente l'API OpenSubsonic (`/rest/ping`, `getArtists`, `getAlbumList2`,
 `search3`, `stream`, `getCoverArt`, `star`, `scrobble`…). Indiquez l'URL du serveur et,
 si elle est configurée, le token d'accès dans les réglages.
 

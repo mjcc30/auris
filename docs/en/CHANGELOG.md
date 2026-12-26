@@ -7,7 +7,8 @@
 ### Before you update
 
 - The first start moves the covers of an existing library out of its index, once, in the background. This needs 512 MB of free disk space; with less, covers still show and Auris tries again at the next start. On a Raspberry Pi with 16,622 tracks it took 6 min 36 s and wrote 9.4 GB (#961).
-- No scan is needed to keep your library: missing albums and artists are repaired at the first start (#969), and the albums of a 0.8.0 library show their tracks at once (#1048). Press "Scan this source" once on each source to gain two things: the tags of DSF and DFF files (#831), and the year of tracks whose date starts with the day, such as `24-05-2019`, and of M4A and WMA dates (#1025).
+- No scan is needed to keep your library: missing albums and artists are repaired at the first start (#969), and the albums of a 0.8.0 library show their tracks at once (#1048). Press "Scan this source" once on each source to gain two things: the tags of DSF and DFF files (#831), and the year of tracks whose date starts with the day, such as `24-05-2019`, and of M4A and WMA dates (#1025). A scan also adds ReplayGain for Subsonic apps and reads the titles of Opus files (#1097).
+- The Subsonic, MPD and DLNA settings are kept: with `mpd_port = 0`, MPD stays off until you switch it on in **Settings → Music apps**. An older version opens MPD again even if you switched it off there (#1100).
 - Changing the library (favorites, playlists, scans) now needs 64 MB of free disk space. Below that, Auris refuses the change with a message, and playback goes on. A completely full disk at the first start can still prevent the next one, until you free some space (#977).
 - An install that names no update channel now follows the stable one. A channel already saved in your settings is kept, nightly included (#979).
 - `install.sh` now installs the latest stable release. To stay on the nightly when you run it again, add `--nightly` (#1013).
@@ -26,7 +27,9 @@
 - Deezer tracks play in full when a matching copy is found, else the 30-second preview; the first sound can take about 26 s (#891).
 - Choose the order in which streaming sources are searched (#883). This order was not measured on a real Spotify link.
 - Web radios that send the song title show artist, title and lyrics (#920).
-- Subsonic apps can star several items and manage playlists (#927). No real app was tried.
+- Subsonic apps work much as with Navidrome: playlists, favorites, ratings, lyrics, bookmarks, a shared play queue, instant mixes and conversion to MP3, Opus or AAC with ffmpeg (#927, #1097). Methods that fail, out of 48 compared: 24 before, 5 now; on a Raspberry Pi an app reads all 16,632 songs in 2.5 s instead of never finishing. Tried with Symfonium 16.0.0, Tempus 4.35.0, Chora 1.32 and Outro 1.4.6; other apps should work, not tried. Mobile network, Android Auto, casting and a USB DAC on the phone were not tried.
+- MPD apps: an album no longer opens empty in M.A.L.P.; search, folders, queue, playlists (the same as in the web page and Subsonic) and covers work, and the access token is the MPD password (#1096). Of 122 commands compared with MPD 0.24.4, 82 answered differently before, 7 now, on purpose or for what Auris does not do (consume mode, priorities, mixramp, bitrate in the status). Tried with M.A.L.P. 1.4.0 on an emulated Android phone and a Raspberry Pi; ncmpcpp, Cantata and other MPD apps were not tried.
+- **Settings → Music apps** switches Subsonic, MPD and the DLNA speaker on or off without a restart, and shows the address to type (#1100). The access token does not protect the DLNA speaker.
 - `auris status`, `start`, `stop`, `restart`, `reload` and `logs` manage the running server (#936).
 - Two new themes, Timon and Timon Light (#950), and gold outlined buttons (#964). Not tried on a real phone.
 
@@ -48,6 +51,7 @@ Playback:
 - Fewer clicks from the DAC between tracks, on pause and on stop, on Linux (#818) and with DSD (#827); a change of sample rate can still click. The DSD part had not been listened to on a real DAC when it was merged.
 - A USB DAC switched off and on again is picked up by itself (#817) and is listed once (#825).
 - DFF files open with left and right in place (#819, no real DFF file was played), and DSF and DFF tags are read (#831, #835).
+- 24-bit ALAC files play and show in 24 bits: in exclusive mode on Windows the sound card was opened in 16 bits (#1093). Tracks already in the library are read again once, without a scan. A 24-bit track that follows a 16-bit one with gapless or crossfade still plays in 16 bits there (#1094).
 - Play works again after a stop (#824), and quick keyboard shortcuts are no longer undone (#937).
 - "Play all" works on very long lists: more than about 4,000 tracks were refused. A real library of 16,622 tracks now starts in 1.0 s on a Raspberry Pi (#1057).
 - YouTube tracks that did not start because their link was served only in part now start with a new link, about 2 s later on an umbrelOS machine (#1038).
@@ -69,11 +73,13 @@ Library and files:
 Interface, apps and network:
 
 - Track rows keep their buttons on one line on a computer (#980), the light theme is readable (#944, #954), and the install offer no longer covers the player on a phone (#930). Not tried on a real phone.
-- Subsonic apps can sign in when an access token is set (#913) and open the album or artist of a song (#945, no real app tried).
+- Subsonic apps can sign in when an access token is set (#913) and open the album or artist of a song (#945).
+- Favorites and playlist changes sent at the same time are no longer lost, from the web page too: of 40 favorites sent at once, 9 to 20 were kept, now all 40 (#1097).
 - Remote access works when the address is typed without `https://` (#962) and leaves port 443 to a program already using it (#972).
 - Error messages and the log no longer show the password or the private part of a stream link (#1056). A secret written in the path of a link, as some private podcasts do, stays visible.
 
 Install:
 
+- Windows gets an installer that works, `auris-setup-x64.exe`: no black window, no Visual C++ runtime needed, start at sign-in for every account (#1091), the Auris icon, and "Quit Auris" renamed "Stop Auris" (#1099). It is not signed; the SmartScreen warning, a real sign-in and a PC with two accounts were not tried. To update an install in Program Files, run the new installer.
 - `install.sh` works on a clean Debian 12 or 13 and Ubuntu 24.04 and accepts 32-bit ARM (#1013), and `sudo bash` alone does the system install (#1043). Tried in containers and on a throwaway Debian 13, with ARM emulated; not on a real Raspberry Pi.
 - The Docker image holds the current web interface (#953). The arm64 image was not tried.
