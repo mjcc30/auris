@@ -388,6 +388,19 @@ ignored.
 - `getInternetRadioStations` lists the radios of Auris (favorites, built-in, radio sources), read
   only.
 
+### ReplayGain, size and bit rate
+
+Each song has `replayGain` with those of `trackGain`, `albumGain` (dB), `trackPeak` and `albumPeak`
+that the tags of the file have; it is empty without them. The `R128_*` gains of Opus are sent at the
+level of ReplayGain (+5 dB). The tags of DSD files are not read for it. These values are for the
+apps: the player of Auris does not use them.
+
+`size` is in bytes. `bitRate` is an average, the size divided by the length: a large picture in the
+file raises it.
+
+These values are read by a scan. After an update from a version without them, scan the library once
+(`startScan`, or the scan button of the web interface): a normal scan reads every file again.
+
 ### Streams and covers
 
 `getCoverArt` takes a song, album or artist id and sends the picture as stored, with its real type.
