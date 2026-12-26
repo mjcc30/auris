@@ -86,6 +86,7 @@ pub struct TrackMeta {
     pub mb_artist_id: Option<String>,
     pub mb_album_id: Option<String>,
     pub mb_release_group_id: Option<String>,
+    pub replay_gain: Option<auris_core::ReplayGain>,
 }
 
 /// Stream decoder.
@@ -392,11 +393,15 @@ fn packet_error(e: SymError) -> Result<Option<ChunkData>> {
 pub fn read_metadata(format: &mut dyn FormatReader) -> TrackMeta {
     let mut meta = TrackMeta::default();
     let mut md = format.metadata();
-    while !md.is_latest() {
-        md.pop();
+    while let Some(other) = md.pop() {
+        // mp3gain writes its gains in an APE tag, next to the ID3 one
+        for tag in &other.media.tags {
+            crate::replay_gain::read_tag(&mut meta.replay_gain, tag);
+        }
     }
     if let Some(rev) = md.current() {
         for tag in &rev.media.tags {
+            crate::replay_gain::read_tag(&mut meta.replay_gain, tag);
             let value = tag.raw.value.to_string();
             match &tag.std {
                 Some(StandardTag::TrackTitle(v)) => meta.title = Some(v.to_string()),

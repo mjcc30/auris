@@ -44,6 +44,19 @@ fn unique_tmp(tag: &str) -> std::path::PathBuf {
     std::env::temp_dir().join(format!("auris-{tag}-{}-{nanos}-{n}", std::process::id()))
 }
 
+#[test]
+fn a_source_without_files_is_never_scanned_463() {
+    let root = unique_tmp("libnoscan");
+    let radio = Source::new_radio("FIP", "http://radio.invalid/live");
+    let mgr = Arc::new(SourcesManager::new(vec![radio.clone()]).unwrap());
+    let lib = Library::open(&root.join("db"), mgr).unwrap();
+
+    assert!(lib.scan_source(&radio.id).is_err());
+    assert_eq!(lib.changes().borrow().scans, 0, "no scan started");
+    assert!(!lib.scan_status().running);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 #[tokio::test]
 async fn scan_index_recherche() {
     let root = unique_tmp("libscan");

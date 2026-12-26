@@ -40,7 +40,7 @@ impl Library {
     }
 
     /// The list of `tracks()` without the copy, to read it once.
-    pub(crate) fn shared_tracks(&self) -> Arc<Vec<Track>> {
+    pub fn shared_tracks(&self) -> Arc<Vec<Track>> {
         {
             let m = self.memo.lock_or_recover();
             if let Some((at, v)) = &m.tracks
@@ -142,9 +142,14 @@ impl Library {
         arc
     }
 
-    pub fn album(&self, album_id: &str) -> Option<(Album, Vec<Track>)> {
+    /// The album without its tracks: `album()` reads them all to find its own.
+    pub fn album_entry(&self, album_id: &str) -> Option<Album> {
         let albums = self.tree(TREE_ALBUMS);
-        let album: Album = dec(&albums.get(album_id.as_bytes()).ok()??).ok()?;
+        dec(&albums.get(album_id.as_bytes()).ok()??).ok()
+    }
+
+    pub fn album(&self, album_id: &str) -> Option<(Album, Vec<Track>)> {
+        let album = self.album_entry(album_id)?;
         let key = album_key_of(&album);
         let mut tracks: Vec<Track> = self
             .shared_tracks()
@@ -186,7 +191,7 @@ impl Library {
         self.id_by_key(TREE_ARTIST_BY_KEY, &name.to_lowercase())
     }
 
-    fn id_by_key(&self, tree: &str, key: &str) -> Option<String> {
+    pub(crate) fn id_by_key(&self, tree: &str, key: &str) -> Option<String> {
         dec(&self.tree(tree).get(key.as_bytes()).ok()??).ok()
     }
 

@@ -21,6 +21,7 @@ pub mod mixer;
 pub mod output;
 pub mod queue;
 pub mod queue_store;
+mod replay_gain;
 pub(crate) mod shuffle;
 mod spec_format;
 mod stall;
@@ -39,7 +40,7 @@ pub use decoder::{
     Chunk, ChunkData, Decoder, OutputSpec, TrackMeta, open_decoder, open_decoder_with_path,
     probe_meta, probe_meta_with_path,
 };
-pub use engine::{Command, PlayerEngine, WorkerMsg};
+pub use engine::{Command, PlayerEngine, Reorder, WorkerMsg};
 pub use eq::{Biquad, EqBandParams, EqChain, EqConfig, EqProcessor};
 pub use ffmpeg::SharedReader;
 pub use karaoke::{KaraokeCfg, karaoke_pair, reduce_vocals};

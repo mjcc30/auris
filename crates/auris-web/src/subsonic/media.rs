@@ -41,12 +41,17 @@ const FIRST_PLAY: i64 = 946_684_800;
 /// time.
 const CLOCK_AHEAD: i64 = 86_400;
 
-/// Unix timestamp of a `time` in milliseconds; `None` if it makes no sense.
+/// Unix timestamp of a `time` in milliseconds; `None` if it is not a whole
+/// number. One that makes no sense as a date is `now`: some apps send the
+/// position in the song (#1086).
 fn play_time(time: &str, now: i64) -> Option<i64> {
-    let at = time.parse::<i64>().ok()?.div_euclid(1000);
-    (FIRST_PLAY..=now + CLOCK_AHEAD)
-        .contains(&at)
-        .then_some(at.min(now))
+    let at = time.parse::<i128>().ok()?.div_euclid(1000);
+    let dates = i128::from(FIRST_PLAY)..=i128::from(now + CLOCK_AHEAD);
+    Some(if dates.contains(&at) {
+        now.min(at as i64)
+    } else {
+        now
+    })
 }
 
 /// Several `id`, each with the `time` of the same rank; without one: now.
@@ -204,18 +209,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_sensible_times_are_plays() {
+    fn a_time_that_is_not_a_date_is_now() {
         let now = 1_700_000_000;
         for (time, want) in [
             ("946684800000", Some(FIRST_PLAY)),
-            ("946684799999", None),
+            ("946684799999", Some(now)),
             ("1699999999999", Some(1_699_999_999)),
             ("1700000000000", Some(now)),
             // ahead of the server: now at most
             ("1700086400999", Some(now)),
-            ("1700086401000", None),
-            ("1700000000", None),
-            ("-1", None),
+            ("1700086401000", Some(now)),
+            ("1700000000", Some(now)),
+            ("-1", Some(now)),
             ("", None),
             ("1e12", None),
         ] {

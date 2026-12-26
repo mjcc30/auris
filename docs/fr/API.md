@@ -236,9 +236,12 @@ chaque connexion TCP doit s'authentifier avec `password <token>` avant toute com
 `seekcur` (`+5`/`-5` relatifs — Home Assistant / Music Assistant, #110), `setvol`,
 `volume`, `repeat`, `random`, `single`, `consume`, `clear`, `add`, `addid`,
 `delete`, `deleteid`, `move`, `moveid`, `playlistinfo`, `plchanges`, `listplaylists`,
-`listplaylist`, `listplaylistinfo`, `load`, `lsinfo`, `list`, `find`, `search`,
+`listplaylist`, `listplaylistinfo`, `playlistlength`, `load`, `save`, `rm`, `rename`,
+`playlistadd`, `searchaddpl`, `playlistdelete`, `playlistmove`, `playlistclear`,
+`albumart`, `readpicture`, `binarylimit`, `lsinfo`, `list`, `find`, `search`,
 `outputs`, `enableoutput`, `disableoutput`, `toggleoutput`, `idle`, `noidle`
-(`idle` répond `OK` sans push en v1). Voir [Home Assistant & Music Assistant](home-assistant.md).
+(`idle` attend un changement). La liste complète et les limites sont dans la
+[version anglaise](../en/API.md). Voir [Home Assistant & Music Assistant](home-assistant.md).
 
 ```bash
 printf 'status\nplaylistinfo\nplay 0\n' | nc <ip> 6600

@@ -143,6 +143,7 @@ impl Library {
 
     /// Records a manual skip on a track (Flow #120), capped at SKIPS_CAP.
     pub fn record_skip(&self, track_id: &str) -> Result<()> {
+        let _writing = self.history_writing.lock_or_recover();
         let mut sk = self.skip_entries();
         sk.push(SkipEntry {
             track_id: track_id.to_string(),

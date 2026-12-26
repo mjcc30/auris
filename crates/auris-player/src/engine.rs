@@ -4,13 +4,15 @@
 mod transport;
 
 use std::collections::HashMap;
+use std::ops::Range;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock, mpsc};
 use std::time::Duration;
 
 use auris_core::{
     BrowserFrame, CamillaSettings, CamillaStatus, OutputMode, PlayStatus, PlaybackSettings,
-    PlayerState, RepeatMode, ResolvedSource, Track, VolumeCurve, VolumeMode, WsEvent, public_link,
+    PlayerState, RepeatMode, ResolvedSource, StopAfter, Track, VolumeCurve, VolumeMode, WsEvent,
+    public_link,
 };
 use auris_sources::SourcesManager;
 use tokio::sync::broadcast;
@@ -32,9 +34,11 @@ mod gapless;
 mod output_device;
 mod preload;
 mod prepare;
+mod queue_edit;
 mod snapshot;
 mod worker;
 
+pub use queue_edit::Reorder;
 use snapshot::snapshot;
 pub use worker::WorkerMsg;
 use worker::*;
@@ -57,17 +61,13 @@ pub enum Command {
     Seek(f64),
     SetVolume(u8),
     SetMuted(bool),
-    SetRepeat(RepeatMode),
+    SetRepeat(RepeatMode, StopAfter),
     SetShuffle(bool),
     ClearQueue,
     /// Replaces the queue AFTER the current track, keeping it (Flow #120).
     ReplaceUpcoming(Vec<Track>),
-    RemoveQueueItem(usize),
-    /// Moves the track `from` to position `to` in the queue (MPD `move`).
-    MoveQueueItem {
-        from: usize,
-        to: usize,
-    },
+    RemoveQueueItems(Range<usize>),
+    ReorderQueue(Reorder),
     /// Plays the track at the given index of the queue (exposed for socket.io #45).
     PlayQueueIndex(usize),
     SelectDevice(Option<String>),
@@ -83,6 +83,8 @@ pub enum Command {
     SetExclusive(bool),
     /// The queue saved before a restart is back (#837): publishes it.
     QueueRestored,
+    /// Answers once the commands sent before it are done.
+    Settled(tokio::sync::oneshot::Sender<()>),
 }
 
 /// Callback uri -> loudness normalization gain (None = no gain).
@@ -382,6 +384,9 @@ impl Engine {
                 self.publish_queue();
                 self.publish();
             }
+            Command::Settled(done) => {
+                let _ = done.send(());
+            }
             Command::Stop => self.stop_playback(),
             Command::Next => {
                 if let Some(i) = self.next_index() {
@@ -469,8 +474,12 @@ impl Engine {
                 lock::write(&self.state).muted = m;
                 self.publish();
             }
-            Command::SetRepeat(r) => {
-                lock::write(&self.state).repeat = r;
+            Command::SetRepeat(repeat, stop_after) => {
+                {
+                    let mut st = lock::write(&self.state);
+                    st.repeat = repeat;
+                    st.stop_after = stop_after;
+                }
                 self.publish();
             }
             Command::SetShuffle(s) => {
@@ -485,100 +494,10 @@ impl Engine {
                 }
                 self.publish();
             }
-            Command::ClearQueue => {
-                self.stop_playback();
-                {
-                    let mut st = lock::write(&self.state);
-                    st.queue.empty();
-                    // Lock ordering: state → shuffle_order (#838 iter 3).
-                    *lock::write(&self.shuffle_order) = None;
-                }
-                self.publish_queue();
-            }
-            Command::ReplaceUpcoming(tracks) => {
-                {
-                    let mut st = lock::write(&self.state);
-                    let kept = match st.queue_index {
-                        Some(idx) if idx < st.queue.len() => {
-                            st.queue.truncate(idx + 1);
-                            st.queue.extend(tracks);
-                            Some(idx)
-                        }
-                        _ => {
-                            st.queue = tracks.into();
-                            st.queue_index = Some(0);
-                            None
-                        }
-                    };
-                    let new_len = st.queue.len();
-                    // the shuffle cycle keeps the tracks still in the kept head
-                    // and appends the new ones (#838); a wholesale replacement
-                    // starts a fresh cycle. Lock ordering: state → shuffle_order
-                    // (#838 iter 3): the order lock is taken inside the state
-                    // critical section so queue+order stay atomic.
-                    let mut guard = lock::write(&self.shuffle_order);
-                    match kept {
-                        Some(idx) => {
-                            if let Some(o) = guard.as_mut() {
-                                o.on_replace_upcoming(idx, new_len);
-                            }
-                        }
-                        None => *guard = None,
-                    }
-                }
-                self.publish_queue();
-            }
-            Command::RemoveQueueItem(i) => {
-                {
-                    let mut st = lock::write(&self.state);
-                    if i < st.queue.len() {
-                        st.queue.remove(i);
-                        if let Some(qi) = st.queue_index {
-                            if qi == i {
-                                st.queue_index = None;
-                            } else if qi > i {
-                                st.queue_index = Some(qi - 1);
-                            }
-                        }
-                    }
-                    // the cycle drops the removed track, later indices shift
-                    // (#838). Lock ordering: state → shuffle_order (#838 iter 3).
-                    if let Some(o) = lock::write(&self.shuffle_order).as_mut() {
-                        o.on_remove(i, st.queue_index);
-                    }
-                }
-                self.publish_queue();
-                self.publish();
-            }
-            Command::MoveQueueItem { from, to } => {
-                {
-                    let mut st = lock::write(&self.state);
-                    let mut moved = false;
-                    if from < st.queue.len() && to < st.queue.len() && from != to {
-                        let t = st.queue.remove(from);
-                        st.queue.insert(to, t);
-                        if let Some(qi) = st.queue_index {
-                            st.queue_index = Some(if qi == from {
-                                to
-                            } else if from < qi && to >= qi {
-                                qi - 1
-                            } else if from > qi && to <= qi {
-                                qi + 1
-                            } else {
-                                qi
-                            });
-                        }
-                        moved = true;
-                    }
-                    // the cycle remaps the queue indices, positions stay (#838).
-                    // Lock ordering: state → shuffle_order (#838 iter 3).
-                    if moved && let Some(o) = lock::write(&self.shuffle_order).as_mut() {
-                        o.on_move(from, to, st.queue_index);
-                    }
-                }
-                self.publish_queue();
-                self.publish();
-            }
+            Command::ClearQueue => self.clear_queue(),
+            Command::ReplaceUpcoming(tracks) => self.replace_upcoming(tracks),
+            Command::RemoveQueueItems(range) => self.remove_queue_items(range),
+            Command::ReorderQueue(how) => self.reorder_queue(how),
             Command::SelectDevice(name) => {
                 match AudioOutput::new(name.as_deref()) {
                     Ok(out) => {
@@ -1126,6 +1045,7 @@ pub struct PlayerEngine {
     /// true = DSP delegated to CamillaDSP (internal EQ/loudness short-circuited).
     dsp_external: Arc<AtomicBool>,
     dac_shared: Arc<AtomicBool>,
+    generation: Arc<AtomicU64>,
     /// Shuffle cycle order (#838), shared with the engine thread.
     /// Lock ordering: `state` first, `shuffle_order` inside its critical
     /// section (#838 iter 3) — see the `Engine` field doc.
@@ -1221,7 +1141,7 @@ impl PlayerEngine {
             vol_mode,
             muted,
             frames_out,
-            generation,
+            generation: generation.clone(),
             cur_rate,
             exclusive: exclusive.clone(),
             output: None,
@@ -1287,6 +1207,7 @@ impl PlayerEngine {
             camilla_status,
             dsp_external,
             dac_shared,
+            generation,
             shuffle_order,
         })
     }
@@ -1357,9 +1278,6 @@ impl PlayerEngine {
     pub fn prev(&self) {
         self.send(Command::Prev);
     }
-    pub fn seek(&self, secs: f64) {
-        self.send(Command::Seek(secs));
-    }
     /// Applies the playback settings (max volume, curve, bit-perfect mode) hot.
     pub fn apply_playback(&self, p: &PlaybackSettings) {
         self.send(Command::ApplyPlayback(Box::new(p.clone())));
@@ -1391,8 +1309,16 @@ impl PlayerEngine {
         self.send(Command::SetMuted(m));
     }
     pub fn set_repeat(&self, r: RepeatMode) {
-        lock::write(&self.state).repeat = r;
-        self.send(Command::SetRepeat(r));
+        self.set_repeat_and_stop(r, StopAfter::No);
+    }
+    /// Same as `set_repeat`, and whether playback stops after the track (#1096).
+    pub fn set_repeat_and_stop(&self, repeat: RepeatMode, stop_after: StopAfter) {
+        {
+            let mut st = lock::write(&self.state);
+            st.repeat = repeat;
+            st.stop_after = stop_after;
+        }
+        self.send(Command::SetRepeat(repeat, stop_after));
     }
     pub fn set_shuffle(&self, s: bool) {
         lock::write(&self.state).shuffle = s;
@@ -1404,13 +1330,6 @@ impl PlayerEngine {
     /// Replaces the queue after the current track (Flow #120).
     pub fn replace_upcoming(&self, tracks: Vec<Track>) {
         self.send(Command::ReplaceUpcoming(tracks));
-    }
-    pub fn remove_queue_item(&self, i: usize) {
-        self.send(Command::RemoveQueueItem(i));
-    }
-    /// Moves the track `from` to position `to` in the queue.
-    pub fn move_queue_item(&self, from: usize, to: usize) {
-        self.send(Command::MoveQueueItem { from, to });
     }
     /// Plays the track at index `idx` of the queue.
     pub fn play_queue_index(&self, idx: usize) {

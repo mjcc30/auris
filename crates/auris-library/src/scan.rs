@@ -50,7 +50,17 @@ impl Library {
     }
 
     /// Launches a background scan for one source. Returns immediately.
+    /// Refuses a source without files (streaming, live input): its walk would
+    /// go through a whole online catalogue (#463).
     pub fn scan_source(&self, source_id: &str) -> Result<()> {
+        if let Some(s) = self.sources.get(source_id)
+            && !s.kind.is_scannable()
+        {
+            return Err(AurisError::other(format!(
+                "la source « {} » n'est pas scannable (pas une source de fichiers)",
+                s.name
+            )));
+        }
         self.db.check().map_err(se)?;
         {
             let mut st = self.scan_status.lock_or_recover();
@@ -75,6 +85,8 @@ impl Library {
         let sid = source_id.to_string();
         let memo = self.memo.clone();
         *memo.lock_or_recover() = Memos::default();
+        let changes = self.changes.clone();
+        changes.scan_started();
         std::thread::spawn(move || {
             let rt = match tokio::runtime::Builder::new_current_thread()
                 .enable_all()
@@ -82,6 +94,7 @@ impl Library {
             {
                 Ok(r) => r,
                 Err(e) => {
+                    changes.scan_ended();
                     status.lock_or_recover().last_error = Some(e.to_string());
                     status.lock_or_recover().running = false;
                     status.lock_or_recover().finished_at = Some(chrono::Utc::now().timestamp());
@@ -95,6 +108,7 @@ impl Library {
                 scan_source_blocking(covers, sources, status.clone(), sid),
             );
             *memo.lock_or_recover() = Memos::default();
+            changes.scan_ended();
         });
         Ok(())
     }
@@ -131,6 +145,8 @@ impl Library {
         let status = self.scan_status.clone();
         let memo = self.memo.clone();
         *memo.lock_or_recover() = Memos::default();
+        let changes = self.changes.clone();
+        changes.scan_started();
         std::thread::spawn(move || {
             let rt = match tokio::runtime::Builder::new_current_thread()
                 .enable_all()
@@ -138,6 +154,7 @@ impl Library {
             {
                 Ok(r) => r,
                 Err(e) => {
+                    changes.scan_ended();
                     let mut st = status.lock_or_recover();
                     st.last_error = Some(e.to_string());
                     st.running = false;
@@ -163,6 +180,8 @@ impl Library {
             st.running = false;
             st.finished_at = Some(chrono::Utc::now().timestamp());
             *memo.lock_or_recover() = Memos::default();
+            drop(st);
+            changes.scan_ended();
         });
         Ok(())
     }
@@ -218,10 +237,10 @@ async fn scan_source_blocking(
         st.scanned = 0;
         st.current = None;
     }
-    let uris: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
-    collect_audio(&sources, &source_id, "", 0, &uris, &status).await;
-    let uris = std::mem::take(&mut *uris.lock_or_recover());
-    let total = uris.len();
+    let files: Arc<Mutex<Vec<AudioFile>>> = Arc::new(Mutex::new(Vec::new()));
+    collect_audio(&sources, &source_id, "", 0, &files, &status).await;
+    let files = std::mem::take(&mut *files.lock_or_recover());
+    let total = files.len();
     {
         let mut st = status.lock_or_recover();
         st.total = total;
@@ -231,8 +250,8 @@ async fn scan_source_blocking(
     // workers speed up large libraries a lot. Counts stay exact via an atomic.
     let workers = probe_workers();
     let scanned = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    futures_util::stream::iter(uris)
-        .for_each_concurrent(workers, |uri| {
+    futures_util::stream::iter(files)
+        .for_each_concurrent(workers, |(uri, size)| {
             let covers = covers.clone();
             let sources = sources.clone();
             let status = status.clone();
@@ -256,7 +275,7 @@ async fn scan_source_blocking(
                 }
                 // before the file is read: a full disk refuses all that follow
                 let stored = match covers.db.check() {
-                    Ok(()) => probe_and_store(&covers, &sources, &uri).await,
+                    Ok(()) => probe_and_store(&covers, &sources, &uri, size).await,
                     Err(e) => Err(se(e)),
                 };
                 let mut st = status.lock_or_recover();
@@ -295,7 +314,10 @@ async fn scan_source_blocking(
     );
 }
 
-/// Recursive walk of a source, collects the URIs of audio files.
+/// URI and size in bytes of a file.
+type AudioFile = (String, Option<u64>);
+
+/// Recursive walk of a source, collects its audio files.
 /// Subdirectories are walked concurrently and `total` grows as files are
 /// discovered, so the UI can show live progress during this phase (#319).
 async fn collect_audio(
@@ -303,7 +325,7 @@ async fn collect_audio(
     source_id: &str,
     path: &str,
     depth: usize,
-    out: &Arc<Mutex<Vec<String>>>,
+    out: &Arc<Mutex<Vec<AudioFile>>>,
     status: &Arc<Mutex<ScanStatus>>,
 ) {
     if depth > 12 {
@@ -329,7 +351,8 @@ async fn collect_audio(
         } else if e.is_audio {
             let p = format!("{path}/{}", e.name);
             let p = p.trim_start_matches('/').to_string();
-            out.lock_or_recover().push(make_uri(source_id, &p));
+            out.lock_or_recover()
+                .push((make_uri(source_id, &p), e.size));
             status.lock_or_recover().total += 1;
         }
     }

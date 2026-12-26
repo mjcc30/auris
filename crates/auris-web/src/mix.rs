@@ -331,7 +331,9 @@ mod tests {
             ai_flag: None,
             external_url: None,
             cover_url: None,
+            replay_gain: None,
             added_at: 0,
+            modified_at: None,
         }
     }
 

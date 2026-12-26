@@ -87,6 +87,7 @@ pub(crate) fn regroup(store: &CoverStore, needed: u64) -> Result<usize> {
         |a| a.name.to_lowercase(),
     )?;
 
+    let _keeping = store.keeping.lock_or_recover();
     let changes = [
         // first: once an entry is gone, nothing tells which one replaced it
         rewrite(store, TREE_FAVS, |f: &mut Favorites| {

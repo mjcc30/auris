@@ -21,7 +21,10 @@ describe("Settings > Music apps (#1087)", () => {
     expect(html).toContain(">6601<");
     expect(html).toContain("http://192.0.2.20:3000/dlna/desc.xml");
     expect(html).toContain("Salon");
-    for (const app of ["Symfonium", "MPDroid", "M.A.L.P.", "BubbleUPnP"]) expect(html).toContain(app);
+    for (const app of ["Symfonium, Tempus, Chora, Outro", "M.A.L.P. et les autres apps MPD", "BubbleUPnP"]) {
+      expect(html).toContain(app);
+    }
+    expect(html).not.toMatch(/DSub|Ultrasonic|Strawberry|MPDroid|Cantata/);
     expect(html).not.toContain("lecture seule");
   });
 

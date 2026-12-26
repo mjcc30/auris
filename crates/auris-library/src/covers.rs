@@ -3,6 +3,7 @@
 //! sled keeps every large value it has read or written in memory (#935).
 
 use std::collections::HashSet;
+use std::io::{self, Cursor, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock, mpsc};
 use std::time::Duration;
@@ -21,6 +22,32 @@ const TREE_COVER_REFS: &str = "cover_refs";
 /// Time left to the disk at the end of a scan or of a copy.
 pub(crate) const FLUSH_LIMIT: Duration = Duration::from_secs(60);
 
+/// A part of a picture, for who sends it piece by piece.
+pub struct CoverPart {
+    /// Of the whole picture, in bytes.
+    pub size: u64,
+    /// Its first bytes, which tell its format.
+    pub head: Vec<u8>,
+    pub bytes: Vec<u8>,
+}
+
+impl CoverPart {
+    fn read(mut picture: impl Read + Seek, offset: u64, most: usize) -> io::Result<Self> {
+        let size = picture.seek(SeekFrom::End(0))?;
+        let mut bytes_at = |at: u64, most: usize| {
+            let mut bytes = Vec::new();
+            picture.seek(SeekFrom::Start(at.min(size)))?;
+            picture.by_ref().take(most as u64).read_to_end(&mut bytes)?;
+            io::Result::Ok(bytes)
+        };
+        Ok(CoverPart {
+            size,
+            head: bytes_at(0, 16)?,
+            bytes: bytes_at(offset, most)?,
+        })
+    }
+}
+
 pub(crate) struct CoverStore {
     pub(crate) db: Index,
     index_dir: PathBuf,
@@ -35,6 +62,11 @@ pub(crate) struct CoverStore {
     pub(crate) counting: Mutex<Counting>,
     /// Held while the albums and artists of a track change, see `groups`.
     pub(crate) grouping: Mutex<()>,
+    /// Held from the reading of what the user keeps (favorites, pins, playlists,
+    /// ratings, share links) to its writing: apps send one request per selected
+    /// song, all at once (#1086). `regroup` takes it after `grouping`; nothing
+    /// takes them the other way round.
+    pub(crate) keeping: Mutex<()>,
 }
 
 impl CoverStore {
@@ -50,6 +82,7 @@ impl CoverStore {
             writing: Mutex::new(()),
             counting: Mutex::default(),
             grouping: Mutex::new(()),
+            keeping: Mutex::new(()),
         };
         // An index that still has its pictures may be on a full disk, and a
         // single write makes sled move whole segments: opening writes nothing.
@@ -86,12 +119,30 @@ impl CoverStore {
         let path = self.file(&digest);
         let bytes = std::fs::read(&path).ok()?;
         if Sha256::digest(&bytes)[..] != digest[..] {
-            tracing::warn!("damaged cover {}: removed", path.display());
-            // the next scan writes it again
-            let _ = std::fs::remove_file(&path);
+            remove_damaged(&path);
             return None;
         }
         Some(bytes)
+    }
+
+    /// `most` bytes of the picture from `offset`, without the rest in memory. The
+    /// first part checks the whole file, as `get` does.
+    pub(crate) fn part(&self, track_id: &str, offset: u64, most: usize) -> Option<CoverPart> {
+        let Some(digest) = self.digest(track_id.as_bytes()).ok()? else {
+            let bytes = self.inline.get(track_id).ok()??;
+            return CoverPart::read(Cursor::new(bytes), offset, most).ok();
+        };
+        let path = self.file(&digest);
+        let mut file = std::fs::File::open(&path).ok()?;
+        if offset == 0 {
+            let mut found = Sha256::new();
+            io::copy(&mut file, &mut found).ok()?;
+            if found.finalize()[..] != digest[..] {
+                remove_damaged(&path);
+                return None;
+            }
+        }
+        CoverPart::read(file, offset, most).ok()
     }
 
     /// Whether `get` has a picture to read, without reading it.
@@ -179,6 +230,12 @@ impl CoverStore {
         }
         Ok(())
     }
+}
+
+/// The next scan writes it again.
+fn remove_damaged(path: &Path) {
+    tracing::warn!("damaged cover {}: removed", path.display());
+    let _ = std::fs::remove_file(path);
 }
 
 /// `Db::flush` alone does not survive a power cut on Linux: sled 0.34 only

@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::lyrics::{StreamTrack, parse_icy_title};
-use crate::{AudioFormat, BrowseEntry, Playlist, Queue, Track};
+use crate::{AudioFormat, BrowseEntry, Playlist, Queue, StopAfter, Track};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Album {
@@ -570,6 +570,9 @@ pub struct PlayerState {
     pub volume: u8,
     pub muted: bool,
     pub repeat: RepeatMode,
+    /// Left out of the JSON while playback goes on after each track.
+    #[serde(default, skip_serializing_if = "StopAfter::is_no")]
+    pub stop_after: StopAfter,
     pub shuffle: bool,
     pub queue: Queue,
     pub queue_index: Option<usize>,
@@ -669,6 +672,7 @@ impl Default for PlayerState {
             volume: 80,
             muted: false,
             repeat: RepeatMode::Off,
+            stop_after: StopAfter::No,
             shuffle: false,
             queue: Queue::default(),
             queue_index: None,

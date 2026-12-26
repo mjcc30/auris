@@ -76,6 +76,22 @@ async fn spawn_server() -> (String, std::path::PathBuf, Source) {
 }
 
 #[tokio::test]
+async fn scanning_a_source_without_files_is_a_bad_request_463() {
+    let (base, root, _) = spawn_server().await;
+    let http = reqwest::Client::new();
+    let radio = Source::new_radio("FIP", "http://radio.invalid/live");
+    let added = http.post(format!("{base}/api/sources")).json(&radio);
+    assert!(added.send().await.unwrap().status().is_success());
+
+    for id in [radio.id.as_str(), "nope"] {
+        let body = serde_json::json!({ "source_id": id });
+        let scan = http.post(format!("{base}/api/library/scan")).json(&body);
+        assert_eq!(scan.send().await.unwrap().status(), 400, "{id}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
 async fn edit_source_invalide_la_sonde_et_la_relance() {
     let (base, root, src) = spawn_server().await;
     let id = src.id.clone();

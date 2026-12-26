@@ -349,6 +349,21 @@ Switched off (`network.subsonic_server`, #1087), every `/rest` call, `getOpenSub
 included, is refused before anything is read or written: HTTP 200, `status:"failed"`, error 0
 `The Subsonic API is switched off on this server`, in the requested format.
 
+### Web pages of other sites
+
+Without an access token, anyone on the network can call this API, and so could a page of any site
+open in a browser at home. Auris therefore refuses, with a 403 and error 50, a request whose
+`Origin` is another host (the rule of the REST API, #589) and one that carries
+`Sec-Fetch-Site: cross-site` (a picture or a link of that page: a GET without `Origin`). Native apps
+send neither.
+
+- **Not covered**: browsers send `Sec-Fetch-Site` only over HTTPS and to `localhost`. On a plain
+  `http://` address of the local network, a picture whose address is `/rest/deletePlaylist?id=…`
+  comes without any of these headers, and Auris cannot tell it from an app. The page cannot read the
+  answer, but the call is made. **Set an access token**: a page does not know it.
+- With an access token, the token alone decides, wherever the request comes from. A desktop app that
+  is a web page inside, and sends its own `Origin`, needs one.
+
 ### Methods
 
 | Domain | Methods |
@@ -395,6 +410,19 @@ ignored.
 - `getInternetRadioStations` lists the radios of Auris (favorites, built-in, radio sources), read
   only.
 
+### ReplayGain, size and bit rate
+
+Each song has `replayGain` with those of `trackGain`, `albumGain` (dB), `trackPeak` and `albumPeak`
+that the tags of the file have; it is empty without them. The `R128_*` gains of Opus are sent at the
+level of ReplayGain (+5 dB). The tags of DSD files are not read for it. These values are for the
+apps: the player of Auris does not use them.
+
+`size` is in bytes. `bitRate` is an average, the size divided by the length: a large picture in the
+file raises it.
+
+These values are read by a scan. After an update from a version without them, scan the library once
+(`startScan`, or the scan button of the web interface): a normal scan reads every file again.
+
 ### Streams and covers
 
 `getCoverArt` takes a song, album or artist id and sends the picture as stored, with its real type.
@@ -405,6 +433,11 @@ a limit the file already respects, keeps the original. A converted stream has no
 and ignores `Range`. The server converts at most one song per processor core but one (2 to 8 at
 once); a client waits 5 s for a place, then gets the original (503 with `timeOffset`). Without
 ffmpeg, the original is sent.
+
+A client that reads nothing for 10 s (an app on pause) gives its place to others. When it reads
+again, it gets the rest of its song, after waiting for a free place if there is none. At most 8
+clients can be on pause, for one hour each; past that, the longest pause ends and the connection is
+cut with an error: the app has to ask for the song again.
 
 The original file:
 
@@ -430,8 +463,8 @@ Writes: `scrobble` (several `id`, each with its `time` in milliseconds; a play s
 place in the history); `savePlayQueue` (the queue of the apps, never the one Auris plays);
 `star` / `unstar` (`id`, `albumId`, `artistId`, each repeatable);
 `createPlaylist` (`name`, repeated `songId`; with `playlistId` it replaces the content);
-`updatePlaylist` (`playlistId`, `name`, repeated `songIdToAdd` and `songIndexToRemove`, indexes
-before the change; `comment` and `public` are ignored); `deletePlaylist` (`id`). Favorites are
+`updatePlaylist` (`playlistId`, `name`, repeated `songIdToAdd` and `songIndexToRemove`, indexes in
+the list as the server has it before the change; `comment` and `public` are ignored); `deletePlaylist` (`id`). Favorites are
 listed by `getStarred` / `getStarred2` and carry `starred`, always `1970-01-01T00:00:00Z` because
 Auris does not store the date. For the favorite and playlist writes: 10 = missing parameter, 70 =
 unknown id (nothing is written), 50 = content of a smart playlist; every method answers 70 for an
@@ -447,19 +480,60 @@ curl -o track.flac 'localhost:3000/rest/stream.view?f=json&id=<track_id>'
 
 ## MPD server (line protocol, dedicated port — #80)
 
-`TCP 0.0.0.0:6600` (switch `network.mpd_server`, port `mpd_port` in `config.toml`) — subset of the
-MPD 0.24 protocol for third-party clients (Cantata, Mpdroid, MALP, mconnectHD…): greeting
-`OK MPD 0.24.0`, one command per line (64 KiB max per line, oversized lines close the connection), `key: value` pairs terminated
-by `OK` (or `ACK [code@0] {cmd} msg`). When `system.access_token` is configured,
-each TCP connection must authenticate with `password <token>` before running any command other than `password` or `close` (`ACK [4@0]` before auth, `ACK [3@0]` on wrong password). Commands: `password`, `ping`, `close`, `commands`,
-`notcommands`, `tagtypes`, `urlhandlers`, `status`, `currentsong`, `stats`,
-`play [pos]`, `playid`, `pause [0|1]`, `stop`, `next`, `previous`, `seek`, `seekid`,
-`seekcur` (`+5`/`-5` relative — Home Assistant / Music Assistant, #110), `setvol`,
-`volume`, `repeat`, `random`, `single`, `consume`, `clear`, `add`, `addid`,
-`delete`, `deleteid`, `move`, `moveid`, `playlistinfo`, `plchanges`, `listplaylists`,
-`listplaylist`, `listplaylistinfo`, `load`, `lsinfo`, `list`, `find`, `search`,
-`outputs`, `enableoutput`, `disableoutput`, `toggleoutput`, `idle`, `noidle`
-(`idle` replies `OK` without push in v1). See [Home Assistant & Music Assistant](home-assistant.md).
+`TCP 0.0.0.0:6600` (switch `network.mpd_server`, port `mpd_port` in `config.toml`): the
+[protocol](https://mpd.readthedocs.io/en/stable/protocol.html) of MPD 0.24 for apps such as
+M.A.L.P. or Cantata, and for [Home Assistant & Music Assistant](home-assistant.md).
+When `system.access_token` is configured, each connection must send `password <token>` before
+any command other than `password` or `close`, also inside a list of commands (`ACK [4@0]` before,
+`ACK [3@0]` on a wrong password).
+
+**What works** (#1096)
+
+| Topic | Commands |
+|---|---|
+| Connection | `password`, `ping`, `close`, `commands`, `notcommands`, `command_list_begin`, `command_list_ok_begin`, `command_list_end`, `idle`, `noidle`, `tagtypes` (`all`, `clear`, `enable`, `disable`, `reset`, `available`), `protocol` |
+| Playback | `play`, `playid`, `pause`, `stop`, `next`, `previous`, `seek`, `seekid`, `seekcur` (`+5` / `-5` from where the song is), `setvol`, `volume`, `getvol`, `repeat`, `random`, `single` (`oneshot` too), `crossfade` (12 s at most), `replay_gain_mode` (`off` and `track`: the loudness setting), `replay_gain_status`, `status`, `currentsong`, `stats`, `clearerror` |
+| Queue | `add`, `addid`, `clear`, `delete`, `deleteid`, `move`, `moveid`, `swap`, `swapid`, `shuffle`, `playlistinfo`, `playlistid`, `playlistfind`, `playlistsearch`, `plchanges`, `plchangesposid`; ranges `START:END` where MPD takes them |
+| Library | `find`, `search`, `findadd`, `searchadd`, `count`, `searchcount`, `list`, `lsinfo`, `listall`, `listallinfo`, `listfiles`, `update` and `rescan` (both start the scan of Auris, of one source or of all; a source without files, such as a radio or a streaming service, is refused) |
+| Playlists | `listplaylists`, `listplaylist`, `listplaylistinfo`, `playlistlength`, `load`, `save` (`create`, `append`, `replace`), `rm`, `rename`, `playlistadd`, `searchaddpl`, `playlistdelete`, `playlistmove`, `playlistclear`; ranges and positions where MPD takes them |
+| Covers | `albumart`, `readpicture`, `binarylimit` |
+| Outputs and others | `outputs`, `enableoutput`, `disableoutput`, `toggleoutput`, `decoders`, `urlhandlers`, `channels`, `listpartitions`, `partition default`, `listmounts` |
+
+- **Songs**: `file`, `Last-Modified`, `Added`, `Format`, `Artist`, `AlbumArtist`, `Album`, `Title`,
+  `Track`, `Disc`, `Date`, `Genre` (one line each), `Composer`, `Label`, `MUSICBRAINZ_TRACKID`, `Time`
+  and `duration`, where Auris knows them. Values are never escaped; a line break becomes a space.
+  `Last-Modified` appears after the next scan of a library indexed by an older version. The other
+  tags of MPD can be asked for: `ArtistSort` and the like read the plain name, the rest is empty.
+- **Filters**: `TYPE VALUE` pairs, or `((Album == "x") AND (!(Artist contains "y")))` with `==`,
+  `!=`, `contains`, `starts_with`, their `!` form and their `_cs` / `_ci` form, and `any`, `file`,
+  `base`, `added-since`; then `sort [-]TYPE`, `window START:END` and `group TYPE` (`list` and
+  `count`; `list` refuses a tag named twice, as MPD). `find` is exact, `search` ignores case and accents.
+- **Folders** are one tree, `<name of the source>/<path>`, of the tracks of the library: a name
+  given by any answer can be sent back. The addresses `src://<id>/<path>` are still accepted.
+- **`idle`** answers when something changes: `database`, `update`, `stored_playlist`, `playlist`,
+  `player`, `mixer`, `output`, `options`. What changes between two `idle` is told by the next one.
+- **Queue**: `Id` is a number that an entry keeps while it is in the queue; `playlist` in `status`
+  is another number after each change, and `plchanges` answers the whole queue when it differs.
+- **Playlists** are those of the web page and of Subsonic. When several have the same name, the
+  oldest keeps it and the others are shown as `Name (2)`, `Name (3)`. A new name has no `/`; one given in the web page may.
+  The songs of a smart playlist cannot be edited (`ACK [4@0]`), but it can be renamed and removed.
+  A song that is not in the library (a radio, a file not scanned yet) enters it when it is saved in a
+  playlist, as from the web page.
+- **Covers**: both commands send the picture that Auris found in the file, else the one of its
+  album. A piece has 8,192 bytes, or what `binarylimit` allows, 256 KiB at most. Nothing is looked for on the network.
+- **Limits**: 64 KiB for a line, 2 MiB or 16,384 commands for a list, 100 clients at once: past one
+  of them the connection closes. A client that neither waits in `idle` nor sends anything for
+  60 seconds is disconnected. As in MPD, a line that does not start with a lowercase letter (an
+  HTTP request from a web page) closes the connection.
+
+**What does not work**
+
+- A picture that is only a file beside the songs (`cover.jpg`) is not sent.
+- `=~` (regular expressions) and `modified-since` in filters; `prio`, `rangeid`, `addtagid`, `mixrampdb`,
+  `mixrampdelay`, stickers, messages between clients, mounts, partitions other than `default`.
+- `consume 1` is refused: Auris keeps what it played.
+- `status` has no `bitrate`, and folders have no `Last-Modified`.
+- A track without tags is `Artiste inconnu` / `Album inconnu` where MPD gives no tag.
 
 **Switch and port** (#1087). The switch acts without a restart: off closes the port and ends the
 open connections, on opens it again. `mpd_port = 0` still means off; switching MPD on then writes
