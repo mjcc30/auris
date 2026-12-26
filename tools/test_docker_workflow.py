@@ -147,7 +147,7 @@ class ImageBinaryTest(unittest.TestCase):
         self.assertGreater(declared.start(), builder.index("apt-get"))
 
     def test_runtime_marks_the_container_image(self):
-        updater = (ROOT / "crates" / "auris-updater" / "src" / "image.rs").read_text(encoding="utf-8")
+        updater = (ROOT / "crates" / "auris-updater" / "src" / "by_hand.rs").read_text(encoding="utf-8")
         name = re.search(r'IMAGE_ENV: &str = "(\w+)"', updater)[1]
         self.assertRegex(self.stages[-1], rf"\b{name}=1\b")
 

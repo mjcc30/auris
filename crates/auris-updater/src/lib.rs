@@ -7,24 +7,23 @@
 //!   (release roulante prerelease `nightly`, comparaison par date de publication
 //!   contre le build courant).
 
+mod by_hand;
 #[cfg(test)]
 mod check_tests;
 #[cfg(test)]
 mod fake_github;
-mod image;
 mod install;
 mod nightly;
 mod stable;
 mod target;
 mod verify;
 
-pub use install::RestartMode;
-
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
 use auris_core::{MutexExt, RwLockExt, UpdateInfo};
+use install::InstallMode;
 
 /// Canal de mise a jour (#201).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -116,8 +115,10 @@ pub struct Updater {
     channel: RwLock<UpdateChannel>,
     /// Run just before a restart, which skips any orderly shutdown (#837).
     before_restart: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>>,
-    /// Run from the container image (#952), see `image`.
+    /// Run from the container image (#952), see `by_hand`.
     from_image: bool,
+    /// Folder of the program, which an update must be able to write (#984).
+    program_dir: Option<std::path::PathBuf>,
     /// GitHub API root, replaced by tests.
     api_base: String,
 }
@@ -126,13 +127,14 @@ impl Updater {
     pub fn new(config: UpdaterConfig) -> Self {
         let channel = RwLock::new(config.channel);
         // Capture the binary path before any install renames it.
-        let _ = install::exe_path();
+        let exe = install::exe_path().ok();
         Updater {
             config,
             last_check: Arc::new(Mutex::new(None)),
             channel,
             before_restart: std::sync::OnceLock::new(),
-            from_image: image::from_env(),
+            from_image: by_hand::from_env(),
+            program_dir: exe.and_then(|exe| exe.parent()).map(Into::into),
             api_base: "https://api.github.com".into(),
         }
     }
@@ -245,11 +247,14 @@ impl Updater {
 
     /// Interroge GitHub: une mise a jour est-elle disponible ?
     pub fn check(&self) -> Result<UpdateInfo> {
-        let info = match self.channel() {
-            UpdateChannel::Stable if self.from_image => self.check_image()?,
+        let mut info = match self.channel() {
             UpdateChannel::Stable => self.check_stable()?,
             UpdateChannel::Nightly => self.check_nightly()?,
         };
+        if self.from_image {
+            info.latest_version = info.latest_version.trim_start_matches('v').to_string();
+        }
+        self.say_how_to_update(&mut info);
         *self.last_check.lock_or_recover() = Some(info.clone());
         Ok(info)
     }
@@ -259,7 +264,8 @@ impl Updater {
     }
 
     /// Telecharge et applique la mise a jour (remplace le binaire courant).
-    /// Necessite les droits d'ecriture sur le binaire; redemarrage requis ensuite.
+    /// Refused first when this install cannot update itself (see `by_hand`);
+    /// a restart is needed afterwards.
     pub fn update(&self) -> Result<UpdateInfo> {
         self.ensure_self_update()?;
         let info = match self.channel() {
@@ -372,7 +378,11 @@ impl Updater {
         anyhow::ensure!(new_exe.is_file(), "binaire {bin_name} absent de l'archive");
 
         // Replace the current exe (privileged helper when root-owned, #309/#422).
-        Self::install_binary(&new_exe, &archive).context("installation du nouveau binaire")?;
+        match self.install_mode() {
+            Some(InstallMode::Helper) => Self::self_install(&archive),
+            _ => Self::install_binary(&new_exe),
+        }
+        .context("installation du nouveau binaire")?;
         let _ = std::fs::remove_dir_all(&tmp);
 
         tracing::info!("mise a jour appliquee: {latest_version}");
