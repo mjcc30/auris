@@ -8,10 +8,10 @@ use std::{cell::OnceCell, collections::HashMap};
 
 use serde_json::{Value, json};
 
-use auris_core::{Album, AlbumFacts, Artist, AudioFormat, Codec, FavKind, Track};
+use auris_core::{Album, AlbumFacts, Artist, AudioFormat, Codec, FavKind, ReplayGain, Track};
 use auris_library::Library;
 
-use super::{stars::Stars, util::suffix};
+use super::{stars::Stars, transcode::sound_kbps, util::suffix};
 
 /// ISO 8601 date of a Unix timestamp, as the API wants them.
 pub(super) fn iso_date(timestamp: i64) -> String {
@@ -30,6 +30,16 @@ fn put(entity: &mut Value, key: &str, value: Option<impl Into<Value>>) {
 /// `[{ "name": … }]`, the shape of genres and record labels.
 fn names<'a>(names: impl IntoIterator<Item = &'a str>) -> Value {
     names.into_iter().map(|n| json!({ "name": n })).collect()
+}
+
+/// Only what the tags say. Always sent, even empty: the specification asks it.
+fn replay_gain(gains: &ReplayGain) -> Value {
+    let mut v = json!({});
+    put(&mut v, "trackGain", gains.track_gain);
+    put(&mut v, "albumGain", gains.album_gain);
+    put(&mut v, "trackPeak", gains.track_peak);
+    put(&mut v, "albumPeak", gains.album_peak);
+    v
 }
 
 /// Bits per sample. The index also has one for MP3, AAC…, which have none:
@@ -107,6 +117,7 @@ impl<'a> Entities<'a> {
             "albumArtists": credit(&album_artist_id, &t.album_artist),
             "displayAlbumArtist": t.album_artist,
             "displayComposer": t.composer.as_deref().unwrap_or_default(),
+            "replayGain": replay_gain(&t.replay_gain.unwrap_or_default()),
         });
         put(&mut v, "track", t.track_number);
         put(&mut v, "discNumber", t.disc_number);
@@ -114,6 +125,9 @@ impl<'a> Entities<'a> {
         put(&mut v, "genre", t.genre.as_deref());
         put(&mut v, "duration", t.duration_secs.map(whole_seconds));
         put(&mut v, "size", t.size_bytes);
+        // the picture is counted too: its size would cost a disk access per song
+        let kbps = t.size_bytes.and_then(|len| sound_kbps(t, len, 0));
+        put(&mut v, "bitRate", kbps);
         put(&mut v, "coverArt", t.has_cover.then_some(&*t.id));
         put(&mut v, "artistId", artist_id);
         if let Some(id) = self.lib.album_id_of(t, &self.album_ids) {

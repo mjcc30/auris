@@ -65,7 +65,7 @@ export function MusicAppsPanel({ apps, page, token, deviceName, switches, onSwit
       )}
       <SetRow label={subsonic} desc={
         <>
-          {t("Pour Symfonium, DSub, Ultrasonic, Strawberry…")}
+          {t("Pour Symfonium, Tempus, Chora, Outro…")}
           <Value label={t("Adresse")} value={subsonicUrl(page, apps?.lan_address)} server={subsonic} onCopy={onCopy} />
         </>
       }>
@@ -73,7 +73,7 @@ export function MusicAppsPanel({ apps, page, token, deviceName, switches, onSwit
       </SetRow>
       <SetRow label={mpd} desc={
         <>
-          {t("Pour MPDroid, M.A.L.P., Cantata…")}
+          {t("Pour M.A.L.P. et les autres apps MPD")}
           <Value label={t("Adresse")} value={appHost(page.hostname, apps?.lan_address)} server={mpd} onCopy={onCopy} />
           {apps && <Value label={t("Port")} value={String(apps.mpd.port)} server={mpd} onCopy={onCopy} />}
           {mpdError && <span className="ma-error" role="alert">{mpdError}</span>}

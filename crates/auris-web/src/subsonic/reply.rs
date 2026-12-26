@@ -54,6 +54,13 @@ pub(super) fn not_saved(e: &AurisError) -> Reply {
     }
 }
 
+/// For a change that can also be refused by the library.
+impl From<AurisError> for Box<Reply> {
+    fn from(e: AurisError) -> Self {
+        Box::new(not_saved(&e))
+    }
+}
+
 /// `f`: XML when absent, as the protocol says.
 pub(super) enum Format {
     Xml,

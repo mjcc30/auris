@@ -35,6 +35,11 @@ pub(crate) struct CoverStore {
     pub(crate) counting: Mutex<Counting>,
     /// Held while the albums and artists of a track change, see `groups`.
     pub(crate) grouping: Mutex<()>,
+    /// Held from the reading of what the user keeps (favorites, pins, playlists,
+    /// ratings, share links) to its writing: apps send one request per selected
+    /// song, all at once (#1086). `regroup` takes it after `grouping`; nothing
+    /// takes them the other way round.
+    pub(crate) keeping: Mutex<()>,
 }
 
 impl CoverStore {
@@ -50,6 +55,7 @@ impl CoverStore {
             writing: Mutex::new(()),
             counting: Mutex::default(),
             grouping: Mutex::new(()),
+            keeping: Mutex::new(()),
         };
         // An index that still has its pictures may be on a full disk, and a
         // single write makes sled move whole segments: opening writes nothing.

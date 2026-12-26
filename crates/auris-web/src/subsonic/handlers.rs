@@ -8,7 +8,7 @@ use auris_core::RwLockExt;
 use axum::{
     body::Bytes,
     extract::{Path, Query, State},
-    http::{HeaderMap, Method, header},
+    http::{HeaderMap, Method, StatusCode, header},
     response::Response,
 };
 
@@ -74,9 +74,21 @@ pub(super) async fn handle(
     if !s.settings.read_or_recover().network.subsonic_server {
         return fail(0, "The Subsonic API is switched off on this server").render(&format);
     }
-    // any web page can load a script from here: only a token keeps it out (#589)
-    if matches!(format, Format::Jsonp(_)) && crate::auth::configured_token(&s).is_none() {
-        return fail(0, "JSONP needs an access token on this server").render(&Format::Json);
+    // a page of another site must not use the browser of someone at home (#589):
+    // it does not know a token, so only a server without one has to refuse it
+    if crate::auth::configured_token(&s).is_none() {
+        // any page can load a script from here
+        if matches!(format, Format::Jsonp(_)) {
+            return fail(0, "JSONP needs an access token on this server").render(&Format::Json);
+        }
+        if foreign(&headers) {
+            let refusal = Reply::Failed {
+                status: StatusCode::FORBIDDEN,
+                code: 50,
+                message: "Origin not allowed".into(),
+            };
+            return refusal.render(&format);
+        }
     }
     let reply = if authorized(&s, method, &params, &headers) {
         dispatch(&Call {
@@ -91,6 +103,15 @@ pub(super) async fn handle(
         fail(40, "Wrong username or password")
     };
     reply.render(&format)
+}
+
+/// Sent by a page of another site. Every method answers a GET, and the GET of a
+/// picture or a link has no `Origin`, only `Sec-Fetch-Site`.
+fn foreign(headers: &HeaderMap) -> bool {
+    !crate::auth::same_origin(headers)
+        || headers
+            .get("sec-fetch-site")
+            .is_some_and(|site| site == "cross-site")
 }
 
 /// Configured access token (#103) -> must be presented (p/t/access_token or

@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use auris_core::Result;
+use auris_core::{MutexExt, Result};
 
 use crate::{Library, TREE_RATINGS, se};
 
@@ -18,6 +18,8 @@ impl Library {
 
     /// 0 removes the rating.
     pub fn set_rating(&self, id: &str, rating: u8) -> Result<()> {
+        // each rating is a record of its own: only `regroup` could undo this one
+        let _keeping = self.covers.keeping.lock_or_recover();
         let tree = self.tree(TREE_RATINGS);
         match rating {
             // nothing to remove: no write, a full disk must not refuse it

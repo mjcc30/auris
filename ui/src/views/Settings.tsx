@@ -59,7 +59,7 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, sy
       icon: "cast",
       title: t("Applications musicales"),
       rows: [
-        show(t("Applications musicales"), "Subsonic Symfonium DSub MPD MPDroid M.A.L.P. DLNA UPnP BubbleUPnP port jeton token") && (
+        show(t("Applications musicales"), "Subsonic Symfonium Tempus Chora Outro DSub MPD MPDroid M.A.L.P. DLNA UPnP BubbleUPnP port jeton token") && (
           <MusicAppsCard key="music-apps" settings={settings} updateSettings={updateSettings} say={say} onOpenToken={openToken} />
         ),
       ],
