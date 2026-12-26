@@ -88,6 +88,51 @@ async fn a_file_added_by_its_address_keeps_its_tags_1096() {
 }
 
 #[tokio::test]
+async fn an_edit_does_not_copy_the_tracks_of_the_queue_1096() {
+    let server = server();
+    server.fill();
+    let mut c = server.client().await;
+    c.ok("add Music").await;
+    // a track that is moved keeps the text it holds, a copy has its own
+    let held = || {
+        let queue = server.state.engine.state().queue;
+        let mut at: Vec<_> = queue.iter().map(|t| t.uri.as_ptr() as usize).collect();
+        at.sort_unstable();
+        at
+    };
+    for command in [format!("add \"{S1}\""), "move 0 2".into()] {
+        // another reader may hold the queue at that moment: not each time
+        let mut kept = false;
+        for _ in 0..10 {
+            let before = held();
+            c.ok(&command).await;
+            let after = held();
+            kept |= before.iter().all(|at| after.contains(at));
+        }
+        assert!(kept, "{command} copies the queue");
+    }
+}
+
+#[tokio::test]
+async fn a_missing_file_is_refused_and_not_recorded_1096() {
+    let server = server();
+    server.fill();
+    std::fs::write(server.music.join("new.flac"), b"x").unwrap();
+    let mut c = server.client().await;
+    let id = &server.source_id;
+
+    for gone in [format!("src://{id}/gone.flac"), "Music/gone.flac".into()] {
+        let ack = c.ack(&format!("add \"{gone}\"")).await;
+        assert_eq!(ack, "ACK [50@0] {add} No such directory");
+    }
+    assert_eq!(server.state.library.track_count(), 5);
+    assert!(files(&mut c).await.is_empty());
+    // a file not scanned yet is there
+    c.ok(&format!("add \"src://{id}/new.flac\"")).await;
+    assert_eq!(files(&mut c).await, ["Music/new.flac"]);
+}
+
+#[tokio::test]
 async fn ranges_swap_and_shuffle_edit_the_queue_1096() {
     let server = server();
     server.fill();

@@ -190,6 +190,8 @@ impl Conn {
         }
         let mut out = Reply::default();
         for (rank, line) in commands.iter().enumerate() {
+            // a long list leaves room for the web page and the other clients
+            tokio::task::yield_now().await;
             let done = match first_word(line).as_str() {
                 "close" => return Ok(false),
                 word @ ("idle" | "noidle" | "command_list_begin" | "command_list_ok_begin") => {

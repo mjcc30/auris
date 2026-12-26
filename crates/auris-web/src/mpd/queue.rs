@@ -25,6 +25,13 @@ pub(super) async fn clear(ctx: &mut Ctx<'_>) -> CmdResult {
     Ok(())
 }
 
+/// Place of the current song and length of the queue. The state is let go: an
+/// edit copies every track of a queue that someone still holds.
+fn place_and_len(ctx: &Ctx<'_>) -> (Option<usize>, usize) {
+    let st = ctx.state.engine.state();
+    (st.queue_index, st.queue.len())
+}
+
 /// A place in a queue of `len`: a number, or `+N` after and `-N` before the
 /// current song (`current`). At most `len`.
 fn position(word: &str, current: Option<usize>, len: usize) -> CmdResult<usize> {
@@ -65,15 +72,22 @@ async fn resolve(ctx: &Ctx<'_>, uri: &str) -> CmdResult<(Vec<Track>, bool)> {
         return Ok((vec![track], true));
     }
     let path = place(uri, &ctx.roots);
+    // apps add an album as one `add` per file: no walk through the library then
+    let file = ctx.roots.uri(&path).unwrap_or_else(|| path.clone());
+    if let Some(track) = state.library.get_by_uri(&file) {
+        return Ok((vec![track], true));
+    }
     let all = state.library.shared_tracks();
     let found = database::under(&all, &ctx.roots, &path);
     if !found.is_empty() {
-        let one = found.len() == 1 && ctx.roots.path(&found[0].uri) == path.as_str();
-        return Ok((found.into_iter().cloned().collect(), one));
+        return Ok((found.into_iter().cloned().collect(), false));
     }
     let unknown = || ack(Code::NoExist, "No such directory");
-    // an address in a source is taken as it is: not every source can look it up
-    let trusted = uri.starts_with("src://") && path != uri;
+    // an address in a streaming source is taken as it is: not every one can
+    // look it up
+    let source = ctx.roots.source_of(&path);
+    let source = source.and_then(|id| state.sources.get(id));
+    let trusted = uri.starts_with("src://") && source.is_some_and(|s| !s.kind.is_scannable());
     let uri = match uri.starts_with("src://") {
         true => uri.to_string(),
         false => ctx.roots.uri(&path).ok_or_else(unknown)?,
@@ -100,9 +114,11 @@ pub(super) async fn add(ctx: &mut Ctx<'_>, args: &[String], with_id: bool) -> Cm
         return Err(no_song());
     }
     let eng = &ctx.state.engine;
-    let st = eng.state();
     let at = match args.get(1) {
-        Some(word) => position(word, st.queue_index, st.queue.len())?,
+        Some(word) => {
+            let (current, len) = place_and_len(ctx);
+            position(word, current, len)?
+        }
         None => usize::MAX,
     };
     let first = eng.enqueue_at(at, tracks);
@@ -144,11 +160,10 @@ async fn reorder(ctx: &Ctx<'_>, how: Reorder) {
 
 /// Moves the entries of `range` so that the first one comes at `to`.
 async fn move_range(ctx: &Ctx<'_>, range: Range<usize>, to: &str) -> CmdResult {
-    let st = ctx.state.engine.state();
-    let left = st.queue.len() - range.len();
+    let (current, len) = place_and_len(ctx);
+    let left = len.checked_sub(range.len()).ok_or_else(bad_index)?;
     // `+N` and `-N` count from the current song, which must stay where it is
-    let current = st
-        .queue_index
+    let current = current
         .filter(|i| !range.contains(i))
         .map(|i| match i >= range.end {
             true => i - range.len(),
