@@ -43,6 +43,10 @@ class AreasTest(unittest.TestCase):
         for f in [".github/workflows/release.yml", ".gitlab-ci.yml"]:
             self.assertEqual(check.areas([f]), {"tools"}, f)
 
+    def test_install_scripts_run_the_tools_tests(self):
+        for f in ["install.sh", "uninstall.sh", "packaging/auris-self-install", "packaging/auris-self-install.sudoers"]:
+            self.assertEqual(check.areas([f]), {"tools"}, f)
+
     def test_unrelated_paths(self):
         self.assertEqual(check.areas(["packaging/deb/control", ""]), set())
 

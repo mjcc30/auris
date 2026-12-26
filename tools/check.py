@@ -54,7 +54,7 @@ def areas(files):
     for f in files:
         if f.startswith("crates/") or f in ("Cargo.toml", "Cargo.lock") or f.startswith("rust-toolchain") or f.endswith(".rs"):
             found.add("rust")
-        elif f.startswith(("tools/", ".githooks/", ".github/workflows/")) or f in ("Dockerfile", ".dockerignore", ".gitlab-ci.yml"):
+        elif f.startswith(("tools/", ".githooks/", ".github/workflows/", "packaging/auris-self-install")) or f in ("Dockerfile", ".dockerignore", ".gitlab-ci.yml", "install.sh", "uninstall.sh"):
             found.add("tools")
         elif f.startswith("ui/"):
             found.add("ui")
