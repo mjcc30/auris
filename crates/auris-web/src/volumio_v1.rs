@@ -502,6 +502,7 @@ mod tests {
             volume: 80,
             muted: false,
             repeat: RepeatMode::All,
+            stop_after: Default::default(),
             shuffle: false,
             queue: vec![track()].into(),
             queue_index: Some(0),

@@ -1045,6 +1045,7 @@ pub struct PlayerEngine {
     /// true = DSP delegated to CamillaDSP (internal EQ/loudness short-circuited).
     dsp_external: Arc<AtomicBool>,
     dac_shared: Arc<AtomicBool>,
+    generation: Arc<AtomicU64>,
     /// Shuffle cycle order (#838), shared with the engine thread.
     /// Lock ordering: `state` first, `shuffle_order` inside its critical
     /// section (#838 iter 3) — see the `Engine` field doc.
@@ -1140,7 +1141,7 @@ impl PlayerEngine {
             vol_mode,
             muted,
             frames_out,
-            generation,
+            generation: generation.clone(),
             cur_rate,
             exclusive: exclusive.clone(),
             output: None,
@@ -1206,6 +1207,7 @@ impl PlayerEngine {
             camilla_status,
             dsp_external,
             dac_shared,
+            generation,
             shuffle_order,
         })
     }
@@ -1275,9 +1277,6 @@ impl PlayerEngine {
     }
     pub fn prev(&self) {
         self.send(Command::Prev);
-    }
-    pub fn seek(&self, secs: f64) {
-        self.send(Command::Seek(secs));
     }
     /// Applies the playback settings (max volume, curve, bit-perfect mode) hot.
     pub fn apply_playback(&self, p: &PlaybackSettings) {

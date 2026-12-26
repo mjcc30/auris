@@ -236,6 +236,18 @@ impl Engine {
     }
 }
 
+impl PlayerEngine {
+    pub fn seek(&self, secs: f64) {
+        self.send(Command::Seek(secs));
+    }
+
+    /// Grows each time the sound leaves its course: another track, a jump, a
+    /// stop. Tells a seek from the clock that goes on (#1096).
+    pub fn jumps(&self) -> u64 {
+        self.generation.load(Ordering::SeqCst)
+    }
+}
+
 #[cfg(test)]
 #[path = "gapless_tests.rs"]
 mod tests;
