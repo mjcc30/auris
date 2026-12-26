@@ -36,9 +36,9 @@ pub fn open_browser(url: &str) {
     let _ = std::process::Command::new(prog).args(args).spawn();
 }
 
-/// Contents of the autostart .vbs (hidden window).
+/// Contents of the autostart .vbs: no window, and no page at each sign-in.
 pub fn vbs_content(exe: &str) -> String {
-    format!("CreateObject(\"Wscript.Shell\").Run \"\"\"{exe}\"\" serve\", 0, False\r\n")
+    format!("CreateObject(\"Wscript.Shell\").Run \"\"\"{exe}\"\" start\", 0, False\r\n")
 }
 
 /// PowerShell script creating the Desktop shortcut (.lnk).
@@ -170,7 +170,7 @@ mod tests {
     fn vbs_et_lnk_contiennent_le_chemin_exe() {
         let vbs = vbs_content("C:\\apps\\auris.exe");
         assert!(vbs.contains("C:\\apps\\auris.exe"));
-        assert!(vbs.contains("serve"));
+        assert!(vbs.contains("start\", 0,"));
         let ps = ps_lnk_script("C:\\apps\\auris.exe", "C:\\Users\\x\\Desktop\\Auris.lnk");
         assert!(ps.contains("TargetPath = 'C:\\apps\\auris.exe'"));
         assert!(ps.contains("Auris.lnk"));

@@ -95,6 +95,88 @@ fn write_ramp(path: &std::path::Path, frames: i16) {
     std::fs::write(path, v).unwrap();
 }
 
+/// Stereo 16-bit WAV at 8 kHz: a positive level up to `turn`, negative after.
+fn write_two_levels(path: &std::path::Path, turn: u32, frames: u32) {
+    let data_len = frames * 4;
+    let mut v = Vec::new();
+    v.extend_from_slice(b"RIFF");
+    v.extend_from_slice(&(36 + data_len).to_le_bytes());
+    v.extend_from_slice(b"WAVEfmt ");
+    v.extend_from_slice(&16u32.to_le_bytes());
+    v.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    v.extend_from_slice(&2u16.to_le_bytes());
+    v.extend_from_slice(&8_000u32.to_le_bytes());
+    v.extend_from_slice(&32_000u32.to_le_bytes());
+    v.extend_from_slice(&4u16.to_le_bytes());
+    v.extend_from_slice(&16u16.to_le_bytes());
+    v.extend_from_slice(b"data");
+    v.extend_from_slice(&data_len.to_le_bytes());
+    for i in 0..frames {
+        let level: i16 = if i < turn { 16_384 } else { -16_384 };
+        v.extend_from_slice(&level.to_le_bytes());
+        v.extend_from_slice(&level.to_le_bytes());
+    }
+    std::fs::write(path, v).unwrap();
+}
+
+#[test]
+fn a_jump_drops_what_the_stretcher_held_and_keeps_the_tempo_1080() {
+    let dir = std::env::temp_dir().join(format!("auris-stretch-1080-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // 30 s; the level turns at 22 s, past what automix analyses
+    write_two_levels(&dir.join("a.wav"), 176_000, 240_000);
+    let source = auris_core::Source::new_local("local", dir.to_str().unwrap());
+    let uri = format!("src://{}/a.wav", source.id);
+    let sources = Arc::new(SourcesManager::new(vec![source]).unwrap());
+
+    let worker = spawn_worker(sources, uri, 0, true, false);
+    worker.cmd_tx.send(WorkerCmd::SetAutomix).unwrap();
+    let next = || worker.msg_rx.recv_timeout(Duration::from_secs(20));
+    let mut cons = None;
+    loop {
+        match next().expect("no BPM") {
+            WorkerMsg::Ready { cons: c, .. } => cons = Some(c),
+            WorkerMsg::Bpm(_) => break,
+            _ => {}
+        }
+    }
+    worker.cmd_tx.send(WorkerCmd::SetTempoRatio(1.05)).unwrap();
+    let mut cons = cons.expect("no ring");
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    // a full ring: the stretcher holds sound from before the jump
+    while !cons.is_full() {
+        assert!(std::time::Instant::now() < deadline, "ring never filled");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    worker.cmd_tx.send(WorkerCmd::Seek(25.0, 1)).unwrap();
+    let mut frames = 0;
+    loop {
+        // read first: the end is only told once the ring is empty
+        let msg = worker.msg_rx.try_recv();
+        while let Some(c) = cons.try_pop() {
+            if c.generation != 1 {
+                continue;
+            }
+            let ChunkData::F32(v) = c.data else {
+                panic!("PCM expected")
+            };
+            assert_eq!(v.len() % 2, 0, "half a frame");
+            let old = v.iter().position(|&s| s > 0.0);
+            assert_eq!(old, None, "sound from before the jump, {frames} frames in");
+            frames += v.len() / 2;
+        }
+        if matches!(msg, Ok(WorkerMsg::EndOfTrack)) {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "no end");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // 5 s are left, plus at most the packet the jump landed in, all at 1.05
+    assert!((42_000..=43_210).contains(&frames), "{frames} frames");
+    worker.stop();
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 fn a_jump_drops_what_automix_still_held_1074() {
     let dir = std::env::temp_dir().join(format!("auris-hold-1074-{}", std::process::id()));
@@ -105,7 +187,7 @@ fn a_jump_drops_what_automix_still_held_1074() {
     let sources = Arc::new(SourcesManager::new(vec![source]).unwrap());
 
     let worker = spawn_worker(sources, uri, 0, true, false);
-    // both wait for the decoder: the jump comes after a first held chunk
+    // one command is read per chunk: the jump comes after a first held chunk
     worker.cmd_tx.send(WorkerCmd::SetAutomix).unwrap();
     worker.cmd_tx.send(WorkerCmd::Seek(1.0, 1)).unwrap();
     let next = || worker.msg_rx.recv_timeout(Duration::from_secs(10));
@@ -125,6 +207,10 @@ fn a_jump_drops_what_automix_still_held_1074() {
         // read first: the end is only told once the ring is empty
         let msg = worker.msg_rx.try_recv();
         while let Some(c) = cons.try_pop() {
+            // pushed before SetAutomix was read: the engine drops it after the jump
+            if c.generation != 1 {
+                continue;
+            }
             let ChunkData::F32(v) = c.data else {
                 panic!("PCM expected")
             };
