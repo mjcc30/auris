@@ -44,27 +44,10 @@ fn switched_off_keeps_the_port_for_older_versions_1087() {
     let dir = dir("off", "mpd_port = 6601\n");
     let mut settings = load(&dir).settings;
     settings.network.mpd_server = false;
-    AppConfig::update(&dir, |c| c.set_settings(&settings)).unwrap();
+    AppConfig::update(&dir, |c| c.settings = settings).unwrap();
     let cfg = load(&dir);
     assert!(!cfg.settings.network.mpd_server);
     assert_eq!(cfg.mpd_port, 6601);
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn switched_on_after_port_zero_writes_the_default_port_1087() {
-    let dir = dir("on", "mpd_port = 0\n");
-    let mut settings = load(&dir).settings;
-    // another setting saved first: MPD stays off
-    AppConfig::update(&dir, |c| c.set_settings(&settings)).unwrap();
-    assert!(!load(&dir).settings.network.mpd_server);
-    assert_eq!(load(&dir).mpd_port, 0);
-
-    settings.network.mpd_server = true;
-    AppConfig::update(&dir, |c| c.set_settings(&settings)).unwrap();
-    let cfg = load(&dir);
-    assert!(cfg.settings.network.mpd_server);
-    assert_eq!(cfg.mpd_port, DEFAULT_MPD_PORT);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -223,8 +223,7 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
     let sink_data_dir2 = data_dir.clone();
     let running = reloader.clone();
     let settings_sink = Arc::new(move |st: &auris_core::Settings| {
-        running.note(|c| c.give_mpd_a_port(st));
-        if let Err(e) = AppConfig::update(&sink_data_dir2, |c| c.set_settings(st)) {
+        if let Err(e) = running.save_settings(&sink_data_dir2, st) {
             tracing::warn!("persistance des réglages: {e}");
         }
     });
@@ -256,8 +255,11 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
 
     // validate and atomically restore config.toml from a backup ZIP under the shared lock (#702)
     let sink_data_dir5 = data_dir.clone();
+    let running = reloader.clone();
     let config_restore_sink = Arc::new(move |bytes: &[u8]| {
-        AppConfig::restore_toml(&sink_data_dir5, bytes).map_err(|e| format!("{e:#}"))
+        running
+            .restore_config(&sink_data_dir5, bytes)
+            .map_err(|e| format!("{e:#}"))
     });
 
     // after a successful CD rip, rescan the library (#27)

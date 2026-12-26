@@ -267,15 +267,10 @@ impl AppConfig {
         Ok(cfg.save_to(data_dir)?)
     }
 
-    /// Records the settings the API changed. MPD switched on while `mpd_port`
-    /// is 0 gets the default port, or the next start would switch it off again.
-    pub(crate) fn set_settings(&mut self, settings: &Settings) {
-        self.settings = settings.clone();
-        self.give_mpd_a_port(settings);
-    }
-
-    pub(crate) fn give_mpd_a_port(&mut self, settings: &Settings) {
-        if settings.network.mpd_server && self.mpd_port == 0 {
+    /// MPD was just switched on: with `mpd_port = 0`, the next start would
+    /// switch it off again.
+    pub(crate) fn give_mpd_a_port(&mut self) {
+        if self.mpd_port == 0 {
             self.mpd_port = DEFAULT_MPD_PORT;
         }
     }
