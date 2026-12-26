@@ -103,7 +103,8 @@ file (local/SMB/HTTP/UPnP) -> SeekRead -> decoder -> ringbuf -> cpal callback ->
   restrictable via `--host`) ; v1.1 = optional token.
 - No CORS: the UI is served from the same origin. A request carrying an
   `Origin` whose host is neither `Host` nor `X-Forwarded-Host` gets a 403
-  on the protected API, token or not (#589).
+  on the protected API, token or not (#589), and on the Subsonic API when no
+  token is set (#1086).
 
 ## 8. Updates
 

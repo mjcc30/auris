@@ -82,8 +82,8 @@ pub struct Library {
     sources: Arc<SourcesManager>,
     scan_status: Arc<Mutex<ScanStatus>>,
     memo: Arc<Mutex<Memos>>,
-    /// Held from the reading of the history to its writing: an app back online
-    /// sends its plays all at once.
+    /// Held from the reading of the history, or of the skips, to its writing: an
+    /// app back online sends its plays all at once.
     history_writing: Mutex<()>,
     /// Owns the `match_overrides` store handed (weakly) to the sources (#832):
     /// dropping the library releases the sled lock on the data dir.

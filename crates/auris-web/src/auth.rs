@@ -133,8 +133,8 @@ fn presented_token(s: &AppState, req: &Request) -> bool {
 /// WebSocket). Without it (curl, native apps, navigations) the request passes;
 /// with it, its host must be ours: `Host`, or `X-Forwarded-Host` behind a
 /// reverse proxy (a cross-site page cannot set that header without a preflight).
-fn same_origin(req: &Request) -> bool {
-    let Some(origin) = req.headers().get(header::ORIGIN) else {
+pub(crate) fn same_origin(headers: &HeaderMap) -> bool {
+    let Some(origin) = headers.get(header::ORIGIN) else {
         return true;
     };
     let Some(origin_host) = origin
@@ -147,13 +147,13 @@ fn same_origin(req: &Request) -> bool {
     };
     [header::HOST, HeaderName::from_static("x-forwarded-host")]
         .iter()
-        .filter_map(|h| req.headers().get(h)?.to_str().ok())
+        .filter_map(|h| headers.get(h)?.to_str().ok())
         .any(|host| host.eq_ignore_ascii_case(origin_host))
 }
 
 /// Middleware: 401 JSON if a token is configured and the request is not authenticated.
 pub async fn require_auth(State(s): State<AppState>, req: Request, next: Next) -> Response {
-    if !same_origin(&req) {
+    if !same_origin(req.headers()) {
         return (
             StatusCode::FORBIDDEN,
             Json(serde_json::json!({ "error": "origin not allowed" })),

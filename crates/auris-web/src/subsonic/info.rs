@@ -42,17 +42,14 @@ fn artist_of(lib: &Library, id: &str) -> Option<Artist> {
     let by_name = |name: &str| lib.artist(&lib.artist_id_by_name(name)?);
     let found = lib
         .artist(id)
-        .or_else(|| by_name(&lib.album(id)?.0.artist))
+        .or_else(|| by_name(&lib.album_entry(id)?.artist))
         .or_else(|| by_name(&lib.track(id)?.album_artist));
     found.map(|(artist, _)| artist)
 }
 
 fn album_of(lib: &Library, id: &str) -> Option<Album> {
-    let of_song = || {
-        let album = lib.album_id_of(&lib.track(id)?, &Default::default())?;
-        lib.album(&album)
-    };
-    lib.album(id).or_else(of_song).map(|(album, _)| album)
+    lib.album_entry(id)
+        .or_else(|| lib.album_entry(&lib.album_id_of(&lib.track(id)?, &Default::default())?))
 }
 
 fn pictures(info: &mut Value, url: Option<String>) {
@@ -122,7 +119,7 @@ async fn similar(call: &Call<'_>, key: &str) -> Reply {
     };
     let kind = if lib.track(id).is_some() {
         "track"
-    } else if lib.album(id).is_some() {
+    } else if lib.album_entry(id).is_some() {
         "album"
     } else if lib.artist(id).is_some() {
         "artist"
