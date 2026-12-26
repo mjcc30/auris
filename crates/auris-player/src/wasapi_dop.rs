@@ -508,7 +508,7 @@ mod imp {
             .args([
                 "-NoProfile",
                 "-Command",
-                "Start-Process -Verb RunAs -FilePath powershell.exe -ArgumentList '-NoProfile','-Command','Restart-Service Audiosrv -Force'",
+                "Start-Process -Verb RunAs -WindowStyle Hidden -FilePath powershell.exe -ArgumentList '-NoProfile','-Command','Restart-Service Audiosrv -Force'",
             ])
             .spawn()
             .map(|_| {

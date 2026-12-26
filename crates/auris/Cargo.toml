@@ -5,6 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 description = "Auris: lecteur audiophile cross-plateforme en Rust (style Volumio), pilotable via interface web"
+default-run = "auris"
 
 [[bin]]
 name = "auris"

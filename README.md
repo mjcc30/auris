@@ -27,6 +27,28 @@ A cross-platform audiophile music player in a **single Rust binary** — the Vol
 
 ## Quick start
 
+### Windows
+
+1. Download **[auris-setup-x64.exe](https://github.com/mjcc30/auris/releases/download/nightly/auris-setup-x64.exe)**.
+   If your browser holds the download back, choose to keep the file.
+2. Double-click it. If a blue window says "Windows protected your PC", click
+   **More info**, then **Run anyway** (the installer is not signed). Answer **Yes**
+   when Windows asks to allow changes.
+3. Choose your language and click **OK**.
+   Click **Next** until **Install**, then **Finish**: Auris opens in your browser.
+   If Windows asks about the network, click **Allow**.
+
+Auris runs without a window: closing the page does not stop Auris. To open the page
+again, choose **Auris** in the Start menu; to stop Auris, choose **Quit Auris**. To
+update, download and run the installer again.
+
+Optional check: compare the SHA-256 of the file with
+[checksums-installer-win.txt](https://github.com/mjcc30/auris/releases/download/nightly/checksums-installer-win.txt).
+This download is the current development build; from v0.9.1, the installer is also on the
+[latest stable release](https://github.com/mjcc30/auris/releases/latest).
+
+### Raspberry Pi / Linux
+
 ```bash
 # Raspberry Pi / Linux — one-line install:
 curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | sudo bash
@@ -43,10 +65,10 @@ docker run -d --name auris -p 3000:3000 \
   ghcr.io/mjcc30/auris:latest
 ```
 
-Other methods: `.deb` / `.rpm` package, Windows installer `auris-setup-x64.exe`,
-flatpak bundle, `nix run …#auris`, or a ready-to-flash disk image (PC x86_64 /
-Raspberry Pi), see [docs/en/install.md](docs/en/install.md).
-The Homebrew and winget packages are not published yet.
+Other methods: `.deb` / `.rpm` package, flatpak bundle, `nix run …#auris`, or a
+ready-to-flash disk image (PC x86_64 / Raspberry Pi), see
+[docs/en/install.md](docs/en/install.md). The `.deb`, `.rpm` and flatpak packages come
+with v0.9.1. The Homebrew and winget packages are not published yet.
 
 From source:
 
@@ -54,8 +76,6 @@ From source:
 git clone https://github.com/mjcc30/auris.git && cd auris
 cargo run -- serve --port 3000
 ```
-
-Windows: download `auris-x86_64-pc-windows-msvc.zip` from the [releases](https://github.com/mjcc30/auris/releases), unzip, run `auris.exe serve`.
 
 ### Which version is running? How do I update?
 
