@@ -20,15 +20,15 @@
       assets = {
         x86_64-linux = {
           file = "auris-x86_64-unknown-linux-gnu.tar.gz";
-          sha256 = "03b069c18608c3fde281ee77d26c062cd29a39817f1f121b058fec1258e26669";
+          sha256 = "28cd60d056b486c386e3dadd7003c8983bb226b4083c5daacbe018c65512fd24";
         };
         aarch64-linux = {
           file = "auris-aarch64-unknown-linux-gnu.tar.gz";
-          sha256 = "90b92ee7089a2b41069c52fd9b15e00028a5591ee44c194d4b7dd119849d7c60";
+          sha256 = "95b035be1933fed1697f56057d54df78d133198365502286a446ed05c53beaaa";
         };
         aarch64-darwin = {
           file = "auris-aarch64-apple-darwin.tar.gz";
-          sha256 = "c15a9ea5c17dee9a920daa7cdc9883a465c2916beff925169ad47ea500a419df";
+          sha256 = "fa680345aeb03410acf9b70d96b5277368c5b13faa4ed4919f9a4d1902ce183d";
         };
       };
       systems = builtins.attrNames assets;
