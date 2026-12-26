@@ -106,20 +106,15 @@ fn star(lib: &Library, pairs: &[(String, String)], on: bool) -> Reply {
         else {
             return fail(70, &format!("Not found: {id}"));
         };
-        targets.push((kind, id));
+        targets.push((kind, id.as_str()));
     }
     if targets.is_empty() {
         return missing("id, albumId or artistId");
     }
-    for (kind, id) in targets {
-        // read again each time: a repeated id must not toggle back
-        if is_favorite(&lib.favorites(), kind, id) != on
-            && let Err(e) = lib.toggle_favorite(kind, id)
-        {
-            return not_saved(&e);
-        }
+    match lib.set_favorites(&targets, on) {
+        Ok(()) => ok(json!({})),
+        Err(e) => not_saved(&e),
     }
-    ok(json!({}))
 }
 
 /// `setRating`: `rating` from 1 to 5, 0 removes it.

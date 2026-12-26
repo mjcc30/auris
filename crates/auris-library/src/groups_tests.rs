@@ -140,6 +140,39 @@ fn a_replaced_album_leaves_its_favorite_pin_and_link_to_the_other_939() {
     assert_eq!(f.lib.share(&track).unwrap().id, "old");
 }
 
+/// The favorites and pins changed while a scan moves those of an album stay.
+#[test]
+fn a_repair_keeps_what_the_user_changes_meanwhile_1086() {
+    const CHANGES: usize = 1000;
+    let f = fixture();
+    f.entry("alpha|one deluxe edition", "new", "One (Deluxe Edition)");
+    f.track("1", "One (Deluxe Edition)", |_| {});
+    f.lib
+        .set_favorites(&[(FavKind::Album, "new")], true)
+        .unwrap();
+    std::thread::scope(|scope| {
+        let user = scope.spawn(|| {
+            for n in 0..CHANGES {
+                let id = format!("id{n}");
+                f.lib.toggle_favorite(FavKind::Track, &id).unwrap();
+                f.lib.toggle_pin(PinKind::Radio, &id).unwrap();
+            }
+        });
+        while !user.is_finished() {
+            f.entry("alpha|one (deluxe edition)", "old", "One (Deluxe Edition)");
+            f.lib
+                .set_favorites(&[(FavKind::Album, "old")], true)
+                .unwrap();
+            f.lib.toggle_pin(PinKind::Album, "old").unwrap();
+            regroup(&f.lib.covers, 0).unwrap();
+        }
+    });
+    assert_eq!(f.lib.favorites().tracks.len(), CHANGES);
+    assert_eq!(f.lib.pins().radios.len(), CHANGES);
+    assert_eq!(f.lib.favorites().albums, ["new"]);
+    assert_eq!(f.lib.pins().albums, ["new"]);
+}
+
 /// Discs that become one album: whichever has the favorite, it stays, once.
 #[test]
 fn a_favorite_on_any_disc_stays_939() {
