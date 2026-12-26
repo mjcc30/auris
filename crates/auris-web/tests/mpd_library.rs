@@ -207,28 +207,6 @@ async fn list_filters_and_groups_as_mpd_does_1096() {
     assert!(ack.starts_with("ACK [2@0] {list}"), "{ack}");
 }
 
-/// Each repeat would multiply the rows of a song with two genres.
-#[tokio::test]
-async fn a_repeated_group_is_refused_1096() {
-    let server = server();
-    server.fill();
-    let mut c = server.client().await;
-
-    for command in [
-        "list genre group genre",
-        "list title group genre group Genre",
-        "list title group album group date group album",
-        "list album group musicbrainz_albumid group musicbrainz_albumid",
-    ] {
-        assert_eq!(
-            c.ack(command).await,
-            "ACK [2@0] {list} Conflicting group",
-            "{command}"
-        );
-    }
-    assert!(!c.ok("list title group genre group album").await.is_empty());
-}
-
 /// What M.A.L.P. asks as soon as it sees a MusicBrainz tag.
 #[tokio::test]
 async fn a_tag_of_mpd_that_no_song_has_is_empty_and_not_refused_1096() {

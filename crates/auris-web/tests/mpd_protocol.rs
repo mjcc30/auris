@@ -190,3 +190,25 @@ async fn close_answers_nothing_1096() {
     c.send("close").await;
     assert_eq!(c.line().await, None);
 }
+
+/// Each repeat would multiply the rows of a song with two genres.
+#[tokio::test]
+async fn a_repeated_group_is_refused_1096() {
+    let server = server();
+    server.fill();
+    let mut c = server.client().await;
+
+    for command in [
+        "list genre group genre",
+        "list title group genre group Genre",
+        "list title group album group date group album",
+        "list album group musicbrainz_albumid group musicbrainz_albumid",
+    ] {
+        assert_eq!(
+            c.ack(command).await,
+            "ACK [2@0] {list} Conflicting group",
+            "{command}"
+        );
+    }
+    assert!(!c.ok("list title group genre group album").await.is_empty());
+}

@@ -131,3 +131,41 @@ async fn switching_mpd_off_ends_a_waiting_client_1096() {
     server.state.apply_mpd(false);
     assert_eq!(c.line().await, None);
 }
+
+/// The lock and the signal come from two branches: neither may lose the other.
+#[tokio::test(flavor = "multi_thread")]
+async fn additions_made_together_are_all_kept_and_told_1096() {
+    let server = server();
+    let lib = server.state.library.clone();
+    let id = lib.create_playlist("Mine", Vec::new()).unwrap().id;
+    let mut c = server.client().await;
+
+    c.send("idle stored_playlist").await;
+    assert!(c.silent(300).await);
+    let adding: Vec<_> = (0..8)
+        .map(|thread| {
+            let (lib, id) = (lib.clone(), id.clone());
+            tokio::task::spawn_blocking(move || {
+                for n in 0..5 {
+                    let song = vec![format!("{thread}-{n}")];
+                    lib.add_to_playlist(&id, song).unwrap();
+                }
+            })
+        })
+        .collect();
+    for a in adding {
+        a.await.unwrap();
+    }
+    assert_eq!(changed(&mut c).await, ["stored_playlist"]);
+    assert_eq!(lib.playlist(&id).unwrap().0.track_ids.len(), 40);
+
+    // every write tells once, whatever it is
+    let mut told = lib.changes();
+    let before = told.borrow_and_update().playlists;
+    let stored = lib.playlists();
+    lib.update_playlist(&id, Some("New"), None, None).unwrap();
+    lib.restore_playlists(&stored).unwrap();
+    assert!(lib.delete_playlist(&id).unwrap());
+    assert!(!lib.delete_playlist(&id).unwrap());
+    assert_eq!(told.borrow_and_update().playlists, before + 3);
+}
