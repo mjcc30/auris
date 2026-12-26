@@ -334,6 +334,7 @@ class SelfUpdateTest(unittest.TestCase):
         tools = {
             "mktemp": "echo tmp",
             "dirname": "echo .",
+            "stat": "echo 1000",
             **{name: f'echo "{name} $*" >> calls' for name in ("rm", "cp", "curl", "visudo", "install")},
             **fakes,
         }
@@ -362,6 +363,17 @@ class SelfUpdateTest(unittest.TestCase):
         self.assertIn("cp ./packaging/auris-self-install tmp/auris-self-install", calls)
         self.assertIn(self.HELPER, calls)
         self.assertIn(self.RULE, calls)
+
+    def test_a_folder_of_another_owner_is_not_used(self):
+        """In /tmp, another user can put a `packaging` next to the script."""
+        other = 'case "$*" in "-c %u ./packaging") echo 1001 ;; "-c %u ./install.sh") echo 0 ;; *) exit 1 ;; esac'
+        for name, stat in (("another owner", other), ("owners unknown", "exit 1")):
+            with self.subTest(name):
+                code, output, calls = self.install(checkout=True, stat=stat)
+                self.assertEqual(code, 0, output)
+                self.assertEqual(len([c for c in calls if c.startswith("curl ")]), 2)
+                self.assertFalse([c for c in calls if c.startswith("cp ")])
+                self.assertIn(self.RULE, calls)
 
     def test_a_failure_is_only_a_warning(self):
         for broken in ("curl", "visudo", "install"):

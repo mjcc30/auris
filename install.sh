@@ -262,6 +262,9 @@ fi
 # Piped (`curl ... | bash`), the script has no folder: never use the current one.
 packaging=""
 if [ -n "${BASH_SOURCE[0]:-}" ]; then packaging="$(dirname "${BASH_SOURCE[0]}")/packaging"; fi
+# Next to a script saved in /tmp, `packaging` may be another user's, and root
+# would install their sudoers rule: use it only with the owner of the script.
+if [ "$(stat -c %u "$packaging" 2>/dev/null || echo none)" != "$(stat -c %u "${BASH_SOURCE[0]:-}" 2>/dev/null)" ]; then packaging=""; fi
 install_self_update() { # $1 = temporary folder
   local f
   for f in auris-self-install auris-self-install.sudoers; do
