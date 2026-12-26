@@ -177,15 +177,20 @@ pub(super) fn update(ctx: &mut Ctx<'_>, args: &[String]) -> CmdResult {
     let path = args.first().map_or(String::new(), |p| place(p, &ctx.roots));
     let source = match path.as_str() {
         "" => None,
-        path => match ctx.roots.source_of(path) {
-            Some(id) => Some(id.to_string()),
-            None => return Err(ack(Code::NoExist, "No such directory")),
-        },
+        path => {
+            let source = ctx.roots.source_of(path);
+            let source = source.and_then(|id| ctx.state.sources.get(id));
+            Some(source.ok_or_else(|| ack(Code::NoExist, "No such directory"))?)
+        }
     };
+    // the library refuses it too, but in the language of the web page
+    if source.as_ref().is_some_and(|s| !s.kind.is_scannable()) {
+        return Err(ack(Code::NoExist, "Nothing to scan"));
+    }
     // a scan that already runs is the answer
     if !library.scan_status().running {
         let started = match source {
-            Some(id) => library.scan_source(&id),
+            Some(source) => library.scan_source(&source.id),
             None => library.scan_all(),
         };
         if let Err(e) = started

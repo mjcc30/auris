@@ -369,6 +369,19 @@ async fn every_name_of_a_folder_list_can_be_sent_back_1096() {
 }
 
 #[tokio::test]
+async fn an_update_never_scans_a_source_without_files_1096() {
+    let server = server();
+    let radio = auris_core::Source::new_radio("FIP", "http://radio.invalid/live");
+    server.state.sources.add(radio).unwrap();
+    let mut c = server.client().await;
+    for command in ["update", "rescan"] {
+        let ack = c.ack(&format!("{command} FIP")).await;
+        assert_eq!(ack, format!("ACK [50@0] {{{command}}} Nothing to scan"));
+    }
+    assert_eq!(server.state.library.changes().borrow().scans, 0);
+}
+
+#[tokio::test]
 async fn the_small_questions_of_apps_are_answered_1096() {
     let server = server();
     let mut c = server.client().await;

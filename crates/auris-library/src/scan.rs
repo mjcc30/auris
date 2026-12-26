@@ -50,7 +50,17 @@ impl Library {
     }
 
     /// Launches a background scan for one source. Returns immediately.
+    /// Refuses a source without files (streaming, live input): its walk would
+    /// go through a whole online catalogue (#463).
     pub fn scan_source(&self, source_id: &str) -> Result<()> {
+        if let Some(s) = self.sources.get(source_id)
+            && !s.kind.is_scannable()
+        {
+            return Err(AurisError::other(format!(
+                "la source « {} » n'est pas scannable (pas une source de fichiers)",
+                s.name
+            )));
+        }
         self.db.check().map_err(se)?;
         {
             let mut st = self.scan_status.lock_or_recover();

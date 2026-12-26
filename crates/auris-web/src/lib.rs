@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use auris_core::{
     Alarm, AurisError, BrowseEntry, FavKind, Favorites, LibraryStats, OutputMode, PinKind, Pins,
     PlayStatus, Playlist, RadioEntry, RepeatMode, SearchGroup, SearchResults, ShareKind, ShareLink,
-    SmartRules, Source, Track, WsEvent, ZipWriter, search_semantic,
+    SmartRules, Track, WsEvent, ZipWriter, search_semantic,
 };
 use auris_player::{wasapi_dop, wasapi_exclusive};
 use auris_sources::{SourcesManager, UriRef, discover_removable, resolve_uri};
@@ -1299,30 +1299,15 @@ async fn http_get_async(s: &AppState, url: &str) -> Option<String> {
         .flatten()
 }
 
-/// #463 — only file-based sources can be (re)scanned; streaming kinds and
-/// the live input have no local files to index. Rejected as a 400.
-fn ensure_scannable_source(s: &Source) -> ApiResult<()> {
-    if s.kind.is_scannable() {
-        Ok(())
-    } else {
-        Err(ApiError(AurisError::other(format!(
-            "la source « {} » n'est pas scannable (pas une source de fichiers)",
-            s.name
-        ))))
-    }
-}
-
 async fn post_scan(
     State(s): State<AppState>,
     Json(b): Json<ScanBody>,
 ) -> ApiResult<Json<serde_json::Value>> {
     match b.source_id {
         Some(id) => {
-            let src = s
-                .sources
-                .get(&id)
-                .ok_or_else(|| ApiError(AurisError::SourceNotFound(id.clone())))?;
-            ensure_scannable_source(&src)?;
+            if s.sources.get(&id).is_none() {
+                return Err(ApiError(AurisError::SourceNotFound(id)));
+            }
             s.library.scan_source(&id)?;
         }
         None => s.library.scan_all()?,
@@ -2320,25 +2305,5 @@ mod tests {
         assert_eq!(out.len(), 1);
         // unknown source: nothing
         assert!(sources_group_filtered(items, Some("nas")).is_empty());
-    }
-
-    #[test]
-    fn ensure_scannable_source_463() {
-        let local = Source::new_local("musique", "/music");
-        assert!(ensure_scannable_source(&local).is_ok());
-        let usb = Source::new_usb("cle", "/media/usb");
-        assert!(ensure_scannable_source(&usb).is_ok());
-        let upnp = Source::new_upnp("ds", "http://nas:8200/");
-        assert!(ensure_scannable_source(&upnp).is_ok());
-        // streaming / live kinds are rejected with a 400 ApiError
-        let radio = Source::new_radio("FIP", "http://x");
-        assert!(ensure_scannable_source(&radio).is_err());
-        let linein = Source {
-            id: "l".into(),
-            name: "line".into(),
-            kind: auris_core::SourceKind::LineIn { device: None },
-            enabled: true,
-        };
-        assert!(ensure_scannable_source(&linein).is_err());
     }
 }
