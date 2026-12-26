@@ -15,7 +15,10 @@
 - On top of the #1087 branch. The MPD folder only translates: tags, filters, orders and the tree of folders are in `auris-core` (`track_filter.rs`, `track_query.rs`, `tree.rs`), the changes of the library in `auris-library/src/changes.rs`. What works and what does not: the MPD part of `docs/en/API.md`.
 - **Measured** against a real MPD 0.24.4 on the same files: 82 of 122 commands differed, 22 now, 13 of them for part 2 (editing of playlists, covers). 16,000 tracks on a PC: `listallinfo` 84 ms (6.25 MB), albums by artist 10 ms, `find` of an album 1 ms; 50 clients in `idle` cost no measurable CPU.
 - **Pitfall**: an app that sees one MusicBrainz tag in `tagtypes` groups by others; a tag name of MPD must never be refused.
+- **Pitfall**: let go of `engine.state()` before an edit of the queue: held, it makes the edit copy every track. 1000 `add` in one list on 16,000 tracks (what M.A.L.P. sends for an artist): 3.1 s before, 15 ms now.
+- `Library::scan_source` itself refuses a source without files (#463), for the web page and for MPD.
 - **Still to try**: M.A.L.P. itself, the Raspberry Pi. Then part 2, on the same branch.
+- **To decide**: `single 1` of an app without `repeat` stops after every track, and the web page does not show it (its repeat button ends it).
 - **Changed for the apps**: `consume 1` is now refused (it was accepted and did nothing), `close` answers nothing, songs are named `<source>/<path>` instead of `src://…` (still accepted).
 
 ## 2026-12-26 — #1087 switches for Subsonic, MPD and DLNA (branch, no PR yet)
