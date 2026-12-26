@@ -5,7 +5,7 @@ use auris_core::{AUDIO_EXTENSIONS, Roots, Tag};
 use super::database::{self, Listing};
 use super::format::{Reply, TagMask, status, tag_by_name, tag_name};
 use super::protocol::{CmdResult, Code, ack, bad, number};
-use super::{playback, playlists, queue};
+use super::{covers, playback, playlists, queue};
 use crate::AppState;
 
 /// Any number of arguments.
@@ -16,6 +16,7 @@ const MANY: usize = usize::MAX;
 const COMMANDS: &[(&str, usize, usize)] = &[
     ("add", 1, 2),
     ("addid", 1, 2),
+    ("albumart", 2, 2),
     ("binarylimit", 1, 1),
     ("channels", 0, 0),
     ("clear", 0, 0),
@@ -57,21 +58,31 @@ const COMMANDS: &[(&str, usize, usize)] = &[
     ("ping", 0, 0),
     ("play", 0, 1),
     ("playid", 0, 1),
+    ("playlistadd", 2, 3),
+    ("playlistclear", 1, 1),
+    ("playlistdelete", 2, 2),
     ("playlistfind", 1, MANY),
     ("playlistid", 0, 1),
     ("playlistinfo", 0, 1),
+    ("playlistlength", 1, 1),
+    ("playlistmove", 3, 3),
     ("playlistsearch", 1, MANY),
     ("plchanges", 1, 2),
     ("plchangesposid", 1, 2),
     ("previous", 0, 0),
     ("protocol", 0, MANY),
     ("random", 1, 1),
+    ("readpicture", 2, 2),
+    ("rename", 2, 2),
     ("repeat", 1, 1),
     ("replay_gain_mode", 1, 1),
     ("replay_gain_status", 0, 0),
     ("rescan", 0, 1),
+    ("rm", 1, 1),
+    ("save", 1, 2),
     ("search", 1, MANY),
     ("searchadd", 1, MANY),
+    ("searchaddpl", 2, MANY),
     ("searchcount", 1, MANY),
     ("seek", 2, 2),
     ("seekcur", 1, 1),
@@ -91,21 +102,40 @@ const COMMANDS: &[(&str, usize, usize)] = &[
     ("volume", 1, 1),
 ];
 
+/// What a client chose for its answers.
+pub(super) struct Choices {
+    /// The tags it wants in songs.
+    tags: TagMask,
+    /// Most bytes of a picture in one answer.
+    binary_limit: usize,
+}
+
+impl Default for Choices {
+    fn default() -> Self {
+        Choices {
+            tags: TagMask::default(),
+            // as MPD
+            binary_limit: 8192,
+        }
+    }
+}
+
 /// What one command works with.
 pub(super) struct Ctx<'a> {
     pub state: &'a AppState,
     /// The top folders of the sources as they are now.
     pub roots: Roots,
-    /// The tags this client wants in songs.
+    /// See `Choices`.
     pub tags: TagMask,
+    pub binary_limit: usize,
     pub out: &'a mut Reply,
 }
 
-/// Runs one command. `tags` belongs to the connection, `password`, `idle` and
+/// Runs one command. `choices` belongs to the connection, `password`, `idle` and
 /// `close` are handled there.
 pub(super) async fn dispatch(
     state: &AppState,
-    tags: &mut TagMask,
+    choices: &mut Choices,
     command: &str,
     args: &[String],
     out: &mut Reply,
@@ -123,12 +153,13 @@ pub(super) async fn dispatch(
         return Err(bad(message));
     }
     if command == "tagtypes" {
-        return tag_types(tags, args, out);
+        return tag_types(&mut choices.tags, args, out);
     }
     let ctx = &mut Ctx {
         state,
         roots: Roots::new(&state.sources.list()),
-        tags: *tags,
+        tags: choices.tags,
+        binary_limit: choices.binary_limit,
         out,
     };
     match command {
@@ -206,13 +237,26 @@ pub(super) async fn dispatch(
         }
         "listplaylist" => playlists::list_songs(ctx, args, false),
         "listplaylistinfo" => playlists::list_songs(ctx, args, true),
+        "playlistlength" => playlists::length(ctx, args),
         "load" => playlists::load(ctx, args),
+        "save" => playlists::save(ctx, args),
+        "rm" => playlists::remove(ctx, args),
+        "rename" => playlists::rename(ctx, args),
+        "playlistadd" => playlists::add(ctx, args).await,
+        "searchaddpl" => playlists::search_add(ctx, args),
+        "playlistdelete" => playlists::delete(ctx, args),
+        "playlistmove" => playlists::move_songs(ctx, args),
+        "playlistclear" => playlists::clear(ctx, args),
 
         "protocol" => protocol(args),
-        // for the answers in binary, which Auris does not give yet
-        "binarylimit" => match number::<usize>(&args[0])? {
-            64.. => Ok(()),
-            _ => Err(bad("Value too small")),
+        "albumart" => covers::picture(ctx, args, false).await,
+        "readpicture" => covers::picture(ctx, args, true).await,
+        "binarylimit" => match number(&args[0])? {
+            0..64 => Err(bad("Value too small")),
+            limit => {
+                choices.binary_limit = limit;
+                Ok(())
+            }
         },
         "urlhandlers" => {
             for handler in ["http://", "https://"] {

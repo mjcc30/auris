@@ -35,16 +35,16 @@ fn place_and_len(ctx: &Ctx<'_>) -> (Option<usize>, usize) {
 /// A place in a queue of `len`: a number, or `+N` after and `-N` before the
 /// current song (`current`). At most `len`.
 fn position(word: &str, current: Option<usize>, len: usize) -> CmdResult<usize> {
-    let relative = |n: &str| Ok::<_, super::protocol::Ack>((current, number::<usize>(n)?));
+    let relative = |n: &str| {
+        let n: usize = number(n)?;
+        let current = current.ok_or_else(|| ack(Code::PlayerSync, "No current song"))?;
+        CmdResult::Ok((current, n))
+    };
     let at = if let Some(n) = word.strip_prefix('+') {
         let (current, n) = relative(n)?;
-        current
-            .ok_or_else(|| bad("No current song"))?
-            .saturating_add(n)
-            .saturating_add(1)
+        current.saturating_add(n).saturating_add(1)
     } else if let Some(n) = word.strip_prefix('-') {
         let (current, n) = relative(n)?;
-        let current = current.ok_or_else(|| bad("No current song"))?;
         current.checked_sub(n).ok_or_else(bad_index)?
     } else {
         number(word)?
@@ -55,9 +55,18 @@ fn position(word: &str, current: Option<usize>, len: usize) -> CmdResult<usize> 
     Ok(at)
 }
 
+/// Where new songs go in the queue: at the position asked, else at the end.
+pub(super) fn place_for(ctx: &Ctx<'_>, word: Option<&String>) -> CmdResult<usize> {
+    let Some(word) = word else {
+        return Ok(usize::MAX);
+    };
+    let (current, len) = place_and_len(ctx);
+    position(word, current, len)
+}
+
 /// What a client names by an address: a web address as it is, a file or a folder
 /// of the library, or what a source has without a scan. Whether it is one file.
-async fn resolve(ctx: &Ctx<'_>, uri: &str) -> CmdResult<(Vec<Track>, bool)> {
+pub(super) async fn resolve(ctx: &Ctx<'_>, uri: &str) -> CmdResult<(Vec<Track>, bool)> {
     let state = ctx.state;
     if auris_sources::is_http_uri(uri) || uri.starts_with("spotify:") {
         let track = state.library.get_by_uri(uri).unwrap_or_else(|| {
@@ -114,15 +123,8 @@ pub(super) async fn add(ctx: &mut Ctx<'_>, args: &[String], with_id: bool) -> Cm
     if with_id && !one {
         return Err(no_song());
     }
-    let eng = &ctx.state.engine;
-    let at = match args.get(1) {
-        Some(word) => {
-            let (current, len) = place_and_len(ctx);
-            position(word, current, len)?
-        }
-        None => usize::MAX,
-    };
-    let first = eng.enqueue_at(at, tracks);
+    let at = place_for(ctx, args.get(1))?;
+    let first = ctx.state.engine.enqueue_at(at, tracks);
     if let (true, Some(id)) = (with_id, first) {
         ctx.out.pair("Id", id);
     }

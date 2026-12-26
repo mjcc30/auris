@@ -8,6 +8,7 @@
 
 mod commands;
 mod conn;
+mod covers;
 mod database;
 mod filter;
 mod format;
@@ -30,10 +31,10 @@ pub async fn dispatch_for_test(state: &AppState, line: &str) -> (String, bool) {
     let mut out = format::Reply::default();
     let done = match protocol::split_line(line) {
         Ok((command, args)) => {
-            let mut tags = format::TagMask::default();
-            commands::dispatch(state, &mut tags, &command, &args, &mut out).await
+            let mut choices = commands::Choices::default();
+            commands::dispatch(state, &mut choices, &command, &args, &mut out).await
         }
         Err(e) => Err(e),
     };
-    (out.0, done.is_ok())
+    (String::from_utf8_lossy(&out.0).into_owned(), done.is_ok())
 }

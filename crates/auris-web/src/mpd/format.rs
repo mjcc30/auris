@@ -1,7 +1,8 @@
 //! Answers in the form of MPD: songs, names of the tags, dates and status.
 //! Values go as they are, a line break becomes a space.
 
-use std::fmt::{Display, Write};
+use std::fmt::Display;
+use std::io::Write;
 
 use auris_core::{AudioFormat, PlayStatus, RepeatMode, Roots, StopAfter, Tag, Track};
 
@@ -95,11 +96,23 @@ impl TagMask {
     }
 }
 
-/// The answer of a command, line by line.
+/// The answer of a command, line by line; a picture is not text.
 #[derive(Default)]
-pub(super) struct Reply(pub String);
+pub(super) struct Reply(pub Vec<u8>);
 
 impl Reply {
+    /// Text as it is, its line break included.
+    pub(super) fn raw(&mut self, text: &str) {
+        self.0.extend_from_slice(text.as_bytes());
+    }
+
+    /// Bytes, after a line that tells how many.
+    pub(super) fn binary(&mut self, bytes: &[u8]) {
+        self.pair("binary", bytes.len());
+        self.0.extend_from_slice(bytes);
+        self.raw("\n");
+    }
+
     /// `key: value`.
     pub(super) fn pair(&mut self, key: &str, value: impl Display) {
         let _ = writeln!(self.0, "{key}: {value}");
@@ -278,9 +291,10 @@ mod tests {
         });
         let mut out = Reply::default();
         out.song(&t, &Roots::default(), TagMask::default());
-        assert!(out.0.contains("Title: a  b\n"), "{}", out.0);
-        assert!(out.0.contains("Format: dsd64:2\n"), "{}", out.0);
-        assert!(out.0.contains("Added: 1970-01-01T00:00:00Z\n"), "{}", out.0);
+        let out = String::from_utf8(out.0).unwrap();
+        assert!(out.contains("Title: a  b\n"), "{out}");
+        assert!(out.contains("Format: dsd64:2\n"), "{out}");
+        assert!(out.contains("Added: 1970-01-01T00:00:00Z\n"), "{out}");
         assert_eq!(version(u64::MAX), 0x7fff_ffff);
     }
 }

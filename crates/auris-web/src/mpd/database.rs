@@ -33,7 +33,7 @@ pub(super) fn windowed<T>(
 }
 
 /// The matches of a query, sorted as asked (else as the tree) and cut.
-fn select<'a>(tracks: &'a [Track], roots: &Roots, query: &Query) -> Vec<&'a Track> {
+pub(super) fn select<'a>(tracks: &'a [Track], roots: &Roots, query: &Query) -> Vec<&'a Track> {
     let matches = tracks.iter().filter(|t| query.filter.matches(t, roots));
     let mut found: Vec<&Track> = matches.collect();
     found.sort_by_cached_key(|t| tree_key(&roots.path(&t.uri)));

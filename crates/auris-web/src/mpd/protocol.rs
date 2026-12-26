@@ -14,6 +14,7 @@ pub(super) enum Code {
     NoExist = 50,
     System = 52,
     PlayerSync = 55,
+    Exist = 56,
 }
 
 /// A refused command.

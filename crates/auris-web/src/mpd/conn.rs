@@ -11,8 +11,8 @@ use tokio::sync::watch;
 use tokio::time::timeout;
 
 use super::MPD_VERSION;
-use super::commands::dispatch;
-use super::format::{Reply, TagMask};
+use super::commands::{Choices, dispatch};
+use super::format::Reply;
 use super::idle::{Counters, SUBSYSTEMS};
 use super::protocol::{Ack, CmdResult, Code, ack, bad, split_line};
 use crate::AppState;
@@ -65,7 +65,7 @@ impl Lines {
 struct Session {
     state: AppState,
     authenticated: bool,
-    tags: TagMask,
+    choices: Choices,
 }
 
 impl Session {
@@ -101,7 +101,7 @@ impl Session {
         let done = match command.as_str() {
             "password" => self.password(&args),
             _ => match self.may(&command) {
-                Ok(()) => dispatch(&self.state, &mut self.tags, &command, &args, out).await,
+                Ok(()) => dispatch(&self.state, &mut self.choices, &command, &args, out).await,
                 refused => refused,
             },
         };
@@ -124,9 +124,9 @@ struct Conn {
 }
 
 impl Conn {
-    async fn send(&mut self, text: &str) -> io::Result<()> {
+    async fn send(&mut self, answer: impl AsRef<[u8]>) -> io::Result<()> {
         // by pieces: a large answer on a slow network is not a silent client
-        for piece in text.as_bytes().chunks(PIECE_BYTES) {
+        for piece in answer.as_ref().chunks(PIECE_BYTES) {
             match timeout(PATIENCE, self.socket.write_all(piece)).await {
                 Ok(written) => written?,
                 Err(_) => return Err(io::ErrorKind::TimedOut.into()),
@@ -161,8 +161,8 @@ impl Conn {
                 _ => {
                     let mut out = Reply::default();
                     match self.session.run(&line, &mut out).await {
-                        Ok(()) => out.0.push_str("OK\n"),
-                        Err((e, command)) => out.0.push_str(&e.line(0, &command)),
+                        Ok(()) => out.raw("OK\n"),
+                        Err((e, command)) => out.raw(&e.line(0, &command)),
                     }
                     self.send(&out.0).await?;
                     true
@@ -205,19 +205,19 @@ impl Conn {
                 _ => self.session.run(line, &mut out).await,
             };
             if let Err((e, command)) = done {
-                out.0.push_str(&e.line(rank, &command));
+                out.raw(&e.line(rank, &command));
                 self.send(&out.0).await?;
                 return Ok(true);
             }
             if each_ok {
-                out.0.push_str("list_OK\n");
+                out.raw("list_OK\n");
             }
             if out.0.len() >= PIECE_BYTES {
                 self.send(&out.0).await?;
                 out.0.clear();
             }
         }
-        out.0.push_str("OK\n");
+        out.raw("OK\n");
         self.send(&out.0).await?;
         Ok(true)
     }
@@ -246,7 +246,7 @@ impl Conn {
                 }
             }
             if !out.0.is_empty() {
-                out.0.push_str("OK\n");
+                out.raw("OK\n");
                 self.send(&out.0).await?;
                 return Ok(true);
             }
@@ -307,7 +307,7 @@ pub(super) async fn serve(
         session: Session {
             state,
             authenticated: false,
-            tags: TagMask::default(),
+            choices: Choices::default(),
         },
         counters,
         told,

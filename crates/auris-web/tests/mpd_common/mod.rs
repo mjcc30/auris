@@ -11,7 +11,7 @@ use auris_player::PlayerEngine;
 use auris_sources::SourcesManager;
 use auris_updater::{Updater, UpdaterConfig};
 use auris_web::AppState;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::net::TcpStream;
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 
@@ -223,6 +223,25 @@ impl Client {
         let last = out.last().cloned().unwrap_or_default();
         assert!(last.starts_with("ACK "), "{command}: {out:?}");
         last
+    }
+
+    /// The lines of an answer that must be `OK`, and the bytes in it.
+    pub async fn binary(&mut self, command: &str) -> (Vec<String>, Vec<u8>) {
+        self.send(command).await;
+        let (mut out, mut bytes) = (Vec::new(), Vec::new());
+        loop {
+            let line = self.line().await.expect("connection closed");
+            if let Some(n) = line.strip_prefix("binary: ") {
+                bytes = vec![0; n.parse::<usize>().unwrap() + 1];
+                self.lines.get_mut().read_exact(&mut bytes).await.unwrap();
+                assert_eq!(bytes.pop(), Some(b'\n'));
+            }
+            if line == "OK" {
+                return (out, bytes);
+            }
+            assert!(!line.starts_with("ACK "), "{command}: {line}");
+            out.push(line);
+        }
     }
 
     /// Values of `key` in the answer to `command`.
