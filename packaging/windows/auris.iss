@@ -7,6 +7,8 @@
 #define MyAppPublisher "mjcc30"
 #define MyAppURL "https://auris.audio"
 #define MyAppExeName "auris.exe"
+#define MyLauncherName "auris-launcher.exe"
+#define RunKey "Software\Microsoft\Windows\CurrentVersion\Run"
 #ifndef AppDir
   #define AppDir "."
 #endif
@@ -37,23 +39,76 @@ UninstallDisplayName={#MyAppName}
 Name: "french"; MessagesFile: "compiler:Languages\French.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
+[CustomMessages]
+french.QuitAuris=Quitter Auris
+english.QuitAuris=Quit Auris
+
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 Name: "autostart"; Description: "{cm:AutoStartProgram,Auris}"; Flags: checkedonce
 
 [Files]
 Source: "{#AppDir}\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#AppDir}\{#MyLauncherName}"; DestDir: "{app}"; Flags: ignoreversion
 
+; auris.exe opens a console window; the launcher runs it without one (#1092). Alone, it
+; starts Auris if needed and opens its page.
 [Icons]
-Name: "{group}\Auris"; Filename: "{app}\{#MyAppExeName}"
+Name: "{group}\Auris"; Filename: "{app}\{#MyLauncherName}"
+Name: "{group}\{cm:QuitAuris}"; Filename: "{app}\{#MyLauncherName}"; Parameters: "stop"
 Name: "{group}\{cm:UninstallProgram,Auris}"; Filename: "{uninstallexe}"
-Name: "{commondesktop}\Auris"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+Name: "{commondesktop}\Auris"; Filename: "{app}\{#MyLauncherName}"; Tasks: desktopicon
 
+; For all accounts (#1092): HKCU is the account whose password was typed, not always the one
+; of the person who installs, and the uninstaller could not clean the others.
 [Registry]
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; \
-  ValueName: "Auris"; ValueData: """{app}\{#MyAppExeName}"" serve --port 3000"; \
-  Flags: uninsdeletevalue; Tasks: autostart
+Root: HKLM; Subkey: "{#RunKey}"; ValueType: string; ValueName: "Auris"; \
+  ValueData: """{app}\{#MyLauncherName}"" start"; Flags: uninsdeletevalue; Tasks: autostart
+Root: HKLM; Subkey: "{#RunKey}"; ValueType: none; ValueName: "Auris"; Flags: deletevalue; \
+  Tasks: not autostart
+; The entry of the installers before #1092.
+Root: HKCU; Subkey: "{#RunKey}"; ValueType: none; ValueName: "Auris"; Flags: deletevalue
 
+; postinstall: as the person who installs, not as administrator.
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Parameters: "serve --port 3000"; \
+Filename: "{app}\{#MyLauncherName}"; \
   Description: "{cm:LaunchProgram,Auris}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+// Ends an Auris that runs without a window, before its files are replaced or removed.
+procedure StopAuris(Installing: Boolean);
+var
+  Exe, Folder: String;
+  Code: Integer;
+begin
+  Exe := ExpandConstant('{app}\{#MyAppExeName}');
+  if not FileExists(Exe) then
+    Exit;
+  // Clean stop. It reads the port and the access token in the settings of the account that
+  // runs it: the one of the person who installs. The uninstaller only knows its own.
+  if Installing then
+    ExecAsOriginalUser(Exe, 'stop', '', SW_HIDE, ewWaitUntilTerminated, Code)
+  else
+    Exec(Exe, 'stop', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  // What it could not stop, from this folder only.
+  Folder := ExpandConstant('{app}');
+  StringChangeEx(Folder, '''', '''''', True);
+  Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+    '-NoProfile -NonInteractive -Command "Get-Process auris, auris-launcher -ErrorAction SilentlyContinue' +
+    ' | Where-Object { $_.Path -and (Split-Path $_.Path) -eq ''' + Folder + ''' }' +
+    ' | Stop-Process -Force -PassThru | Wait-Process -Timeout 10"',
+    '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;
+
+// Called before Setup looks for files in use.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  StopAuris(True);
+  Result := '';
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usUninstall then
+    StopAuris(False);
+end;

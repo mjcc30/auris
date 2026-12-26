@@ -78,7 +78,7 @@ by systemd, by hand or at Windows startup. They must run on the same machine.
 | Command | What it does |
 |---|---|
 | `auris status` | Running or stopped, version, uptime, address and port, service |
-| `auris start` | Starts the installed service; without one, starts `auris serve` detached from the terminal. Does nothing when the server already runs |
+| `auris start [--open]` | Starts the installed service; without one, starts `auris serve` detached from the terminal. Does nothing when the server already runs; `--open` opens its page in the browser either way |
 | `auris stop` | Stops the server cleanly: the queue is saved, the managed `tailscaled` is stopped |
 | `auris restart` | Stops the server, then starts it again. A server started by hand gets the options it was started with |
 | `auris reload` | Reads `config.toml` again without restarting: playback goes on |

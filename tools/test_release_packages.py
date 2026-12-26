@@ -112,11 +112,11 @@ class ReleasePackagesTest(unittest.TestCase):
                 self.assertEqual(proc.returncode == 0, passes, proc)
                 self.assertEqual(b"version=1.2.3\n" in proc.stdout, passes, proc)
 
-    def test_windows_zip_holds_the_bare_program(self):
+    def test_windows_zip_holds_the_bare_programs(self):
         lines = [l for l in JOBS["build"].splitlines() if re.search(r"\b7z a\b", l)]
         self.assertEqual(len(lines), 1)
-        self.assertRegex(lines[0], r'\(cd target/\S+ \S+ \}\}/release && 7z a "\$OLDPWD/.+" auris\.exe\)$')
-        self.assertIn("Get-ChildItem app/auris.exe", JOBS["installer-win"])
+        self.assertRegex(lines[0], r'\(cd target/\S+ \S+ \}\}/release && 7z a "\$OLDPWD/.+" auris\.exe auris-launcher\.exe\)$')
+        self.assertIn("Get-ChildItem app/auris.exe, app/auris-launcher.exe", JOBS["installer-win"])
 
     def test_windows_installer_checksum_is_a_plain_line(self):
         """No `*` and an LF ending: Get-FileHash and WriteAllText add neither."""
@@ -149,6 +149,29 @@ class ReleasePackagesTest(unittest.TestCase):
         for text in texts:
             self.assertTrue(text.startswith('"{cm:'), text)
         self.assertIn('Name: "{group}\\{cm:UninstallProgram,Auris}"', ISS)
+        self.assertIn('Name: "{group}\\{cm:QuitAuris}"', ISS)
+        for language in ("french", "english"):
+            self.assertRegex(ISS, rf"(?m)^{language}\.QuitAuris=\S")
+
+    def test_windows_installer_opens_no_console_window(self):
+        """#1092: everything a person can click, and the start at login, goes through the launcher."""
+        programs = re.findall(r'^Name: .*?Filename: "([^"]+)"', ISS, flags=re.M)
+        programs += re.findall(r'^Filename: "([^"]+)"', ISS, flags=re.M)
+        self.assertEqual(len(programs), 5)
+        self.assertEqual(set(programs), {"{app}\\{#MyLauncherName}", "{uninstallexe}"})
+        self.assertIn('ValueData: """{app}\\{#MyLauncherName}"" start"; Flags: uninsdeletevalue', ISS)
+
+    def test_windows_start_at_login_is_not_for_the_administrator_only(self):
+        """#1092: HKCU is the account whose password was typed; only its old entry is removed there."""
+        for line in ISS.splitlines():
+            if line.startswith("Root: HKCU"):
+                self.assertTrue(line.endswith("ValueType: none; ValueName: \"Auris\"; Flags: deletevalue"), line)
+        self.assertRegex(ISS, r'(?m)^Root: HKLM; .*ValueType: string; ValueName: "Auris"')
+
+    def test_windows_installer_script_checks_both_programs(self):
+        self.assertIn('foreach ($name in "auris.exe", "auris-launcher.exe")', SCRIPT)
+        # #1092: `-Wait` also waits for the server the launcher leaves behind.
+        self.assertNotRegex(SCRIPT, r"Start-Process .*-Wait\b")
 
     def test_stable_and_nightly_share_the_installer_script(self):
         """#1088: the nightly had no installer, its steps lived in release.yml only."""
@@ -159,7 +182,7 @@ class ReleasePackagesTest(unittest.TestCase):
             self.assertEqual(len(run), 1)
             self.assertLess(run[0], uploads[0])
             # A window nobody can answer would hold the runner for hours.
-            self.assertIn("timeout-minutes: 5\n", steps[run[0]])
+            self.assertIn("timeout-minutes: 10\n", steps[run[0]])
             self.assertNotIn("continue-on-error", job)
 
     def test_nightly_publishes_the_installer_of_the_windows_leg(self):

@@ -37,9 +37,9 @@ Lecteur audiophile cross-plateforme en **un seul binaire Rust** — l'esprit Vol
    Cliquez sur **Suivant** jusqu'à **Installer**, puis **Terminer** : Auris s'ouvre dans
    votre navigateur. Si Windows pose une question sur le réseau, cliquez sur **Autoriser**.
 
-Une fenêtre noire s'ouvre avec Auris : laissez-la ouverte, la fermer arrête Auris.
-Ensuite, ouvrez Auris depuis le menu Démarrer. Pour mettre à jour, fermez cette fenêtre,
-puis téléchargez et relancez l'installeur.
+Auris fonctionne sans fenêtre : fermer la page n'arrête pas Auris. Pour rouvrir la
+page, choisissez **Auris** dans le menu Démarrer ; pour arrêter Auris, choisissez
+**Quitter Auris**. Pour mettre à jour, téléchargez et relancez l'installeur.
 
 Vérification facultative : comparez l'empreinte SHA-256 du fichier avec
 [checksums-installer-win.txt](https://github.com/mjcc30/auris/releases/download/nightly/checksums-installer-win.txt).

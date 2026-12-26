@@ -49,7 +49,13 @@ pub enum ControlCommand {
     /// Show whether the server runs (exit code 0) or is stopped (3).
     Status(InstanceArgs),
     /// Start the installed service, or a detached server when there is none.
-    Start(InstanceArgs),
+    Start {
+        #[command(flatten)]
+        instance: InstanceArgs,
+        /// Open the page of the server in the browser, also when it already runs.
+        #[arg(long)]
+        open: bool,
+    },
     /// Stop the server cleanly.
     Stop(InstanceArgs),
     /// Stop the server, then start it again.
@@ -181,7 +187,7 @@ mod tests {
             let args = match parse(&line) {
                 Command::Control(
                     ControlCommand::Status(a)
-                    | ControlCommand::Start(a)
+                    | ControlCommand::Start { instance: a, .. }
                     | ControlCommand::Stop(a)
                     | ControlCommand::Restart(a)
                     | ControlCommand::Reload(a),
@@ -192,6 +198,23 @@ mod tests {
             assert_eq!(args.data_dir, Some("d".into()), "{name}");
             assert_eq!(args.token.as_deref(), Some("t"), "{name}");
         }
+    }
+
+    /// The installer, the start at login and `auris-launcher` run these: an
+    /// update from the web page replaces `auris.exe` only.
+    #[test]
+    fn commands_of_the_windows_launcher_1092() {
+        let _env = env();
+        let opens = |line: &[&str]| match parse(line) {
+            Command::Control(ControlCommand::Start { open, .. }) => open,
+            _ => panic!("not start"),
+        };
+        assert!(opens(&["start", "--open"]));
+        assert!(!opens(&["start"]));
+        assert!(matches!(
+            parse(&["stop"]),
+            Command::Control(ControlCommand::Stop(_))
+        ));
     }
 
     #[test]
