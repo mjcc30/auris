@@ -6,9 +6,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{Tag, Track, fold};
 
-/// The values of the tag, "" for a track without it.
-fn values_or_empty(tag: Tag, t: &Track) -> Vec<Cow<'_, str>> {
-    let values = tag.values(t);
+/// The values of the tag, "" for a track without it. `None`: a tag that no
+/// track has.
+fn values_or_empty(tag: Option<Tag>, t: &Track) -> Vec<Cow<'_, str>> {
+    let values = tag.map_or(Vec::new(), |tag| tag.values(t));
     if values.is_empty() {
         vec![Cow::Borrowed("")]
     } else {
@@ -16,17 +17,16 @@ fn values_or_empty(tag: Tag, t: &Track) -> Vec<Cow<'_, str>> {
     }
 }
 
-/// The values of `tag` under each value of the `groups`, outermost first, once
-/// each and sorted. A row has the value of each group, then that of the tag.
+/// The values of the last of `columns` under each value of those before it, the
+/// outermost first, once each and sorted. A row has a value for each column.
 pub fn distinct_values<'a>(
     tracks: impl IntoIterator<Item = &'a Track>,
-    tag: Tag,
-    groups: &[Tag],
+    columns: &[Option<Tag>],
 ) -> BTreeSet<Vec<String>> {
     let mut rows = BTreeSet::new();
     for t in tracks {
-        let mut of_track: Vec<Vec<String>> = vec![Vec::with_capacity(groups.len() + 1)];
-        for &column in groups.iter().chain([&tag]) {
+        let mut of_track: Vec<Vec<String>> = vec![Vec::with_capacity(columns.len())];
+        for &column in columns {
             let values = values_or_empty(column, t);
             of_track = of_track
                 .iter()
@@ -67,7 +67,7 @@ pub fn totals<'a>(tracks: impl IntoIterator<Item = &'a Track>) -> Totals {
 /// Totals for each value of the tag; a track with two values counts in both.
 pub fn totals_by<'a>(
     tracks: impl IntoIterator<Item = &'a Track>,
-    group: Tag,
+    group: Option<Tag>,
 ) -> BTreeMap<String, Totals> {
     let mut groups: BTreeMap<String, Totals> = BTreeMap::new();
     for t in tracks {
@@ -137,17 +137,18 @@ mod tests {
     #[test]
     fn each_value_comes_once_under_its_groups_1096() {
         let t = tracks();
-        let rows = |tag, groups: &[Tag]| -> Vec<Vec<String>> {
-            distinct_values(&t, tag, groups).into_iter().collect()
+        let rows = |columns: &[Tag]| -> Vec<Vec<String>> {
+            let columns: Vec<_> = columns.iter().copied().map(Some).collect();
+            distinct_values(&t, &columns).into_iter().collect()
         };
-        assert_eq!(rows(Tag::Artist, &[]), [["A"], ["b"]]);
-        assert_eq!(rows(Tag::Genre, &[]), [[""], ["Pop"], ["Rock"]]);
+        assert_eq!(rows(&[Tag::Artist]), [["A"], ["b"]]);
+        assert_eq!(rows(&[Tag::Genre]), [[""], ["Pop"], ["Rock"]]);
         assert_eq!(
-            rows(Tag::Artist, &[Tag::Date]),
+            rows(&[Tag::Date, Tag::Artist]),
             [["", "b"], ["2000", "A"], ["2000", "b"]]
         );
         assert_eq!(
-            rows(Tag::Artist, &[Tag::Genre, Tag::Date])[1],
+            rows(&[Tag::Genre, Tag::Date, Tag::Artist])[1],
             ["Pop", "2000", "b"]
         );
     }
@@ -157,7 +158,7 @@ mod tests {
         let t = tracks();
         let of = |songs, seconds| Totals { songs, seconds };
         assert_eq!(totals(&t), of(3, 30.0));
-        let genres: Vec<(String, Totals)> = totals_by(&t, Tag::Genre).into_iter().collect();
+        let genres: Vec<(String, Totals)> = totals_by(&t, Some(Tag::Genre)).into_iter().collect();
         assert_eq!(
             genres,
             [

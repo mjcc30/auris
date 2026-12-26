@@ -24,10 +24,50 @@ pub(super) fn tag_name(tag: Tag) -> &'static str {
     }
 }
 
-pub(super) fn tag_by_name(name: &str) -> Option<Tag> {
-    Tag::ALL
-        .into_iter()
-        .find(|&t| tag_name(t).eq_ignore_ascii_case(name))
+/// The other tags of MPD, with the one that stands for it: MPD does so for the
+/// names to sort by. The rest are known, but no song of Auris has them.
+const OTHER_TAGS: [(&str, Option<Tag>); 24] = [
+    ("ArtistSort", Some(Tag::Artist)),
+    ("AlbumArtistSort", Some(Tag::AlbumArtist)),
+    ("AlbumSort", Some(Tag::Album)),
+    ("TitleSort", Some(Tag::Title)),
+    ("ComposerSort", Some(Tag::Composer)),
+    ("Name", None),
+    ("Mood", None),
+    ("OriginalDate", None),
+    ("Performer", None),
+    ("Conductor", None),
+    ("Work", None),
+    ("Movement", None),
+    ("MovementNumber", None),
+    ("ShowMovement", None),
+    ("Ensemble", None),
+    ("Location", None),
+    ("Grouping", None),
+    ("Comment", None),
+    ("MUSICBRAINZ_ARTISTID", None),
+    ("MUSICBRAINZ_ALBUMID", None),
+    ("MUSICBRAINZ_ALBUMARTISTID", None),
+    ("MUSICBRAINZ_RELEASETRACKID", None),
+    ("MUSICBRAINZ_WORKID", None),
+    ("MUSICBRAINZ_RELEASEGROUPID", None),
+];
+
+/// A tag as a client names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct NamedTag {
+    pub name: &'static str,
+    /// Where its values are, `None` when no song has it.
+    pub tag: Option<Tag>,
+}
+
+/// `None` for a word that is no tag of MPD.
+pub(super) fn tag_by_name(name: &str) -> Option<NamedTag> {
+    let known = Tag::ALL.into_iter().map(|t| (tag_name(t), Some(t)));
+    known
+        .chain(OTHER_TAGS)
+        .find(|(n, _)| n.eq_ignore_ascii_case(name))
+        .map(|(name, tag)| NamedTag { name, tag })
 }
 
 /// The tags a client wants in the songs it gets: all until it says otherwise.
@@ -208,10 +248,13 @@ mod tests {
     #[test]
     fn tag_names_are_read_back_without_case_1096() {
         for tag in Tag::ALL {
-            assert_eq!(tag_by_name(tag_name(tag)), Some(tag));
-            assert_eq!(tag_by_name(&tag_name(tag).to_uppercase()), Some(tag));
+            let (name, tag) = (tag_name(tag), Some(tag));
+            assert_eq!(tag_by_name(name), Some(NamedTag { name, tag }));
+            assert_eq!(tag_by_name(&name.to_uppercase()).unwrap().tag, tag);
         }
-        assert_eq!(tag_by_name("performer"), None);
+        let performer = tag_by_name("performer").unwrap();
+        assert_eq!((performer.name, performer.tag), ("Performer", None));
+        assert_eq!(tag_by_name("foo"), None);
     }
 
     #[test]

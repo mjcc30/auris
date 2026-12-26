@@ -285,8 +285,13 @@ fn tag_types(mask: &mut TagMask, args: &[String], out: &mut Reply) -> CmdResult 
         if names.is_empty() {
             return Err(bad("Not enough arguments"));
         }
-        let tag = |n: &String| tag_by_name(n).ok_or_else(|| bad("Unknown tag type"));
-        names.iter().map(tag).collect()
+        let mut tags = Vec::new();
+        for name in names {
+            let named = tag_by_name(name).ok_or_else(|| bad("Unknown tag type"))?;
+            // a tag that Auris does not have changes nothing
+            tags.extend(named.tag.filter(|&t| tag_name(t) == named.name));
+        }
+        Ok(tags)
     };
     let list = |out: &mut Reply, mask: TagMask| {
         for tag in Tag::ALL.into_iter().filter(|&t| mask.has(t)) {

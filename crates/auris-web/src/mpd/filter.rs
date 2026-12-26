@@ -4,9 +4,9 @@
 use std::iter::Peekable;
 use std::str::Chars;
 
-use auris_core::{Compare, Field, Roots, Tag, TrackFilter, TrackOrder};
+use auris_core::{Compare, Field, Roots, TrackFilter, TrackOrder};
 
-use super::format::tag_by_name;
+use super::format::{NamedTag, tag_by_name};
 use super::protocol::{CmdResult, bad, number, range};
 
 /// Beyond this depth an expression is refused: each level is a call.
@@ -19,7 +19,7 @@ pub(super) struct Query {
     pub sort: Option<(TrackOrder, bool)>,
     pub window: Option<std::ops::Range<usize>>,
     /// Tags to group by, in the order they were asked.
-    pub group: Vec<Tag>,
+    pub group: Vec<NamedTag>,
 }
 
 /// `folded`: case and accents do not count, and a pair matches a part of the
@@ -42,7 +42,7 @@ pub(super) fn parse(args: &[String], roots: &Roots, folded: bool) -> CmdResult<Q
             return Err(bad("Incorrect number of filter arguments"));
         };
         match arg.to_ascii_lowercase().as_str() {
-            "sort" => query.sort = Some(order(value)?),
+            "sort" => query.sort = order(value)?,
             "window" => query.window = Some(range(value)?),
             "group" => query
                 .group
@@ -60,17 +60,21 @@ pub(super) fn parse(args: &[String], roots: &Roots, folded: bool) -> CmdResult<Q
     Ok(query)
 }
 
-fn order(word: &str) -> CmdResult<(TrackOrder, bool)> {
+/// `None` by a tag that no song has: all are equal.
+fn order(word: &str) -> CmdResult<Option<(TrackOrder, bool)>> {
     let (name, descending) = match word.strip_prefix('-') {
         Some(name) => (name, true),
         None => (word, false),
     };
     let order = match name.to_ascii_lowercase().as_str() {
-        "added" => TrackOrder::Added,
-        "last-modified" => TrackOrder::Modified,
-        _ => TrackOrder::Tag(tag_by_name(name).ok_or_else(|| bad("Unknown sort tag"))?),
+        "added" => Some(TrackOrder::Added),
+        "last-modified" => Some(TrackOrder::Modified),
+        _ => {
+            let named = tag_by_name(name).ok_or_else(|| bad("Unknown sort tag"))?;
+            named.tag.map(TrackOrder::Tag)
+        }
     };
-    Ok((order, descending))
+    Ok(order.map(|order| (order, descending)))
 }
 
 /// One condition: `word` is what it looks at.
@@ -86,7 +90,15 @@ fn condition(
         "added-since" => return Ok(TrackFilter::AddedSince(time(value)?)),
         "any" => Field::Any,
         "file" | "filename" => Field::File,
-        word => Field::Tag(tag_by_name(word).ok_or_else(|| bad("Unknown filter type"))?),
+        word => match tag_by_name(word)
+            .ok_or_else(|| bad("Unknown filter type"))?
+            .tag
+        {
+            Some(tag) => Field::Tag(tag),
+            // empty for every song
+            None if value.is_empty() => return Ok(TrackFilter::All(Vec::new())),
+            None => return Ok(TrackFilter::Not(Box::new(TrackFilter::All(Vec::new())))),
+        },
     };
     let value = match field {
         Field::File if compare == Compare::Equals => place(value, roots),
@@ -246,7 +258,7 @@ impl Parser<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use auris_core::Track;
+    use auris_core::{Tag, Track};
 
     fn args(words: &[&str]) -> Vec<String> {
         words.iter().map(|w| w.to_string()).collect()
@@ -295,7 +307,7 @@ mod tests {
         let q = parse(&words, &Roots::default(), false).unwrap();
         assert_eq!(q.sort, Some((TrackOrder::Tag(Tag::Track), true)));
         assert_eq!(q.window, Some(2..5));
-        assert_eq!(q.group, [Tag::Date]);
+        assert_eq!(q.group, [tag_by_name("Date").unwrap()]);
     }
 
     #[test]
@@ -303,7 +315,7 @@ mod tests {
         let roots = Roots::default();
         let refused = |w: &[&str]| parse(&args(w), &roots, false).unwrap_err().message;
         assert_eq!(refused(&["album"]), "Incorrect number of filter arguments");
-        assert_eq!(refused(&["mood", "x"]), "Unknown filter type");
+        assert_eq!(refused(&["foo", "x"]), "Unknown filter type");
         assert_eq!(refused(&[r#"(album = "x")"#]), "Unknown filter operator");
         assert_eq!(refused(&[r#"(album == "x""#]), "')' expected");
         assert_eq!(

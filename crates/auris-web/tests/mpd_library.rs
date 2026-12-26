@@ -207,6 +207,54 @@ async fn list_filters_and_groups_as_mpd_does_1096() {
     assert!(ack.starts_with("ACK [2@0] {list}"), "{ack}");
 }
 
+/// What M.A.L.P. asks as soon as it sees a MusicBrainz tag.
+#[tokio::test]
+async fn a_tag_of_mpd_that_no_song_has_is_empty_and_not_refused_1096() {
+    let server = server();
+    server.fill();
+    let mut c = server.client().await;
+
+    assert_eq!(
+        c.ok("list album albumartist Alpha group albumartist group musicbrainz_albumid group date")
+            .await,
+        [
+            "Date: 1999",
+            "MUSICBRAINZ_ALBUMID: ",
+            "AlbumArtist: Alpha",
+            "Album: First Light",
+            "Date: 2000",
+            "MUSICBRAINZ_ALBUMID: ",
+            "AlbumArtist: Alpha",
+            "Album: Second Wind",
+        ]
+    );
+    assert_eq!(
+        c.ok("list artist group MUSICBRAINZ_ARTISTID").await,
+        ["MUSICBRAINZ_ARTISTID: ", "Artist: Alpha", "Artist: Zed"]
+    );
+    assert_eq!(c.ok("list performer").await, ["Performer: "]);
+    assert!(c.ok("find performer x").await.is_empty());
+    assert_eq!(c.values("find performer \"\"", "file").await.len(), 5);
+    assert_eq!(
+        c.ok("count group performer").await,
+        ["Performer: ", "songs: 5", "playtime: 100"]
+    );
+    c.ok("find artist Alpha sort Performer").await;
+    // without a name to sort by, the name itself
+    assert_eq!(
+        c.ok("list albumartistsort").await,
+        ["AlbumArtistSort: Alpha", "AlbumArtistSort: Zed"]
+    );
+    assert_eq!(
+        c.values("find artistsort Zed", "file").await,
+        [LOOSE, QUOTE]
+    );
+    // asking for it brings no other tag
+    c.ok("tagtypes clear").await;
+    c.ok("tagtypes enable Performer ArtistSort").await;
+    assert!(c.ok("tagtypes").await.is_empty());
+}
+
 #[tokio::test]
 async fn count_adds_up_songs_and_time_1096() {
     let server = server();

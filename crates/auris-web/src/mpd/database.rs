@@ -7,7 +7,7 @@ use auris_core::{
 
 use super::commands::Ctx;
 use super::filter::{self, Query, place};
-use super::format::{Reply, tag_by_name, tag_name};
+use super::format::{NamedTag, Reply, tag_by_name};
 use super::protocol::{CmdResult, Code, ack, bad};
 
 /// The tracks in `folder`, in the order of the tree.
@@ -74,8 +74,8 @@ pub(super) fn count(ctx: &mut Ctx<'_>, args: &[String], folded: bool) -> CmdResu
     };
     match query.group.first() {
         Some(&group) => {
-            for (value, sum) in totals_by(found, group) {
-                ctx.out.text(tag_name(group), &value);
+            for (value, sum) in totals_by(found, group.tag) {
+                ctx.out.text(group.name, &value);
                 add(ctx.out, sum);
             }
         }
@@ -90,7 +90,7 @@ pub(super) fn list(ctx: &mut Ctx<'_>, args: &[String]) -> CmdResult {
     let rest = &args[1..];
     // the old form `list album ARTIST`
     let query = match rest {
-        [artist] if tag == Tag::Album && !artist.starts_with('(') => {
+        [artist] if tag.tag == Some(Tag::Album) && !artist.starts_with('(') => {
             filter::parse(&["artist".into(), artist.clone()], &ctx.roots, false)?
         }
         rest => filter::parse(rest, &ctx.roots, false)?,
@@ -98,14 +98,14 @@ pub(super) fn list(ctx: &mut Ctx<'_>, args: &[String]) -> CmdResult {
     let all = ctx.state.library.shared_tracks();
     let found = all.iter().filter(|t| query.filter.matches(t, &ctx.roots));
     // as MPD: the last group asked is the outermost
-    let groups: Vec<Tag> = query.group.iter().rev().copied().collect();
+    let columns: Vec<NamedTag> = query.group.iter().rev().copied().chain([tag]).collect();
+    let tags: Vec<Option<Tag>> = columns.iter().map(|c| c.tag).collect();
     let mut last: Vec<String> = Vec::new();
-    for row in distinct_values(found, tag, &groups) {
+    for row in distinct_values(found, &tags) {
         // a value of a group is said again only when it changes
         let same = row.iter().zip(&last).take_while(|(a, b)| a == b).count();
-        let columns = groups.iter().chain([&tag]).zip(&row);
-        for (&column, value) in columns.skip(same) {
-            ctx.out.text(tag_name(column), value);
+        for (column, value) in columns.iter().zip(&row).skip(same) {
+            ctx.out.text(column.name, value);
         }
         last = row;
     }
