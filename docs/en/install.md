@@ -200,7 +200,7 @@ sudo dnf install ./auris-*-1.x86_64.rpm
    If Windows asks about the network, click **Allow**.
 
 Auris runs without a window: closing the page does not stop Auris. To open the page
-again, choose **Auris** in the Start menu; to stop Auris, choose **Quit Auris**. To
+again, choose **Auris** in the Start menu; to stop Auris, choose **Stop Auris**. To
 update, download and run the installer again: it stops Auris by itself.
 
 Auris also starts with Windows, without opening the page, unless you untick that box

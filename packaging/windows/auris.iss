@@ -32,7 +32,9 @@ SolidCompression=yes
 WizardStyle=modern
 PrivilegesRequired=admin
 OutputBaseFilename=auris-setup-x64
-UninstallDisplayIcon={app}\{#MyAppExeName}
+; Made from the tile of ui/public/icon-512.png: favicon.ico stops at 48 pixels (#1098).
+SetupIconFile=auris.ico
+UninstallDisplayIcon={app}\auris.ico
 UninstallDisplayName={#MyAppName}
 
 [Languages]
@@ -40,8 +42,8 @@ Name: "french"; MessagesFile: "compiler:Languages\French.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [CustomMessages]
-french.QuitAuris=Quitter Auris
-english.QuitAuris=Quit Auris
+french.StopAuris=Arrêter Auris
+english.StopAuris=Stop Auris
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
@@ -50,14 +52,20 @@ Name: "autostart"; Description: "{cm:AutoStartProgram,Auris}"; Flags: checkedonc
 [Files]
 Source: "{#AppDir}\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#AppDir}\{#MyLauncherName}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "auris.ico"; DestDir: "{app}"; Flags: ignoreversion
+
+; The names of "Stop Auris" before #1098, in both languages.
+[InstallDelete]
+Type: files; Name: "{group}\Quit Auris.lnk"
+Type: files; Name: "{group}\Quitter Auris.lnk"
 
 ; auris.exe opens a console window; the launcher runs it without one (#1092). Alone, it
 ; starts Auris if needed and opens its page.
 [Icons]
-Name: "{group}\Auris"; Filename: "{app}\{#MyLauncherName}"
-Name: "{group}\{cm:QuitAuris}"; Filename: "{app}\{#MyLauncherName}"; Parameters: "stop"
-Name: "{group}\{cm:UninstallProgram,Auris}"; Filename: "{uninstallexe}"
-Name: "{commondesktop}\Auris"; Filename: "{app}\{#MyLauncherName}"; Tasks: desktopicon
+Name: "{group}\Auris"; Filename: "{app}\{#MyLauncherName}"; IconFilename: "{app}\auris.ico"
+Name: "{group}\{cm:StopAuris}"; Filename: "{app}\{#MyLauncherName}"; IconFilename: "{app}\auris.ico"; Parameters: "stop"
+Name: "{group}\{cm:UninstallProgram,Auris}"; Filename: "{uninstallexe}"; IconFilename: "{app}\auris.ico"
+Name: "{commondesktop}\Auris"; Filename: "{app}\{#MyLauncherName}"; IconFilename: "{app}\auris.ico"; Tasks: desktopicon
 
 ; For all accounts (#1092): HKCU is the account whose password was typed, not always the one
 ; of the person who installs, and the uninstaller could not clean the others.

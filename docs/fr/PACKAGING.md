@@ -53,7 +53,7 @@ archives `.tar.gz` que lit l'updater.
 L'installeur copie deux programmes (#1092). `auris.exe` est un programme de console. Les
 raccourcis et le démarrage avec Windows utilisent `auris-launcher.exe`, qui lance `auris.exe`
 sans fenêtre et affiche un message en cas d'échec : seul, il lance `auris start --open` ;
-« Quitter Auris » lance `auris stop`. Le `.zip` contient les deux, le `.tar.gz` de l'updater
+« Arrêter Auris » lance `auris stop`. Le `.zip` contient les deux, le `.tar.gz` de l'updater
 seulement `auris.exe` : gardez ces commandes, un ancien launcher s'en sert après une mise à
 jour depuis la page web.
 

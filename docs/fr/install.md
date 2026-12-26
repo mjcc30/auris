@@ -204,7 +204,7 @@ sudo dnf install ./auris-*-1.x86_64.rpm
 
 Auris fonctionne sans fenêtre : fermer la page n'arrête pas Auris. Pour rouvrir la
 page, choisissez **Auris** dans le menu Démarrer ; pour arrêter Auris, choisissez
-**Quitter Auris**. Pour mettre à jour, téléchargez et relancez l'installeur : il arrête
+**Arrêter Auris**. Pour mettre à jour, téléchargez et relancez l'installeur : il arrête
 Auris lui-même.
 
 Auris démarre aussi avec Windows, sans ouvrir la page, sauf si vous décochez cette case
