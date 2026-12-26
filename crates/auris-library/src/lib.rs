@@ -30,6 +30,7 @@ mod search;
 mod shares;
 mod smart;
 pub use changes::LibraryChanges;
+pub use covers::CoverPart;
 pub use scan::{ScanPhase, ScanStatus};
 pub use search::SEARCH_CAP;
 pub use smart::eval_smart_tracks;

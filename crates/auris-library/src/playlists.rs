@@ -1,9 +1,12 @@
 //! Stored playlists, static and smart (the rules are evaluated in `smart`).
 
+use std::collections::HashSet;
+use std::ops::Range;
+
 use auris_core::{AurisError, MutexExt, Playlist, Result, SmartRules, Track};
 
 use crate::smart::eval_smart_tracks;
-use crate::{Library, TREE_PLAYLISTS, dec, enc, se};
+use crate::{Library, TREE_PLAYLISTS, TREE_TRACKS, dec, enc, se};
 
 fn valid_name(name: &str) -> Result<String> {
     match name.trim() {
@@ -28,9 +31,24 @@ impl Library {
 
     /// Creates a playlist. Unknown IDs are filtered out on read.
     pub fn create_playlist(&self, name: &str, track_ids: Vec<String>) -> Result<Playlist> {
+        let _keeping = self.covers.keeping.lock_or_recover();
         self.new_playlist(name, track_ids, None)
     }
 
+    /// `create_playlist`, or `None` when a playlist already has this name.
+    pub fn create_playlist_if_new(
+        &self,
+        name: &str,
+        track_ids: Vec<String>,
+    ) -> Result<Option<Playlist>> {
+        let _keeping = self.covers.keeping.lock_or_recover();
+        if self.playlists().iter().any(|p| p.name == name.trim()) {
+            return Ok(None);
+        }
+        self.new_playlist(name, track_ids, None).map(Some)
+    }
+
+    /// Call it with `keeping` held.
     fn new_playlist(
         &self,
         name: &str,
@@ -45,7 +63,6 @@ impl Library {
             changed_at: None,
             rules,
         };
-        let _keeping = self.covers.keeping.lock_or_recover();
         self.store_playlist(&p)?;
         Ok(p)
     }
@@ -95,6 +112,47 @@ impl Library {
         })
     }
 
+    pub fn has_track(&self, id: &str) -> bool {
+        let known = self.tree(TREE_TRACKS).contains_key(id.as_bytes());
+        known.unwrap_or(false)
+    }
+
+    /// Where the songs that `playlist()` shows are in `track_ids`. A track that
+    /// left the library is not shown: it has no place for a client, and stays.
+    fn places(&self, p: &Playlist) -> Vec<usize> {
+        let ids = p.track_ids.iter().enumerate();
+        ids.filter(|(_, id)| self.has_track(id))
+            .map(|(i, _)| i)
+            .collect()
+    }
+
+    /// Number of songs of a static playlist, for an edit by places.
+    pub fn song_count(&self, p: &Playlist) -> usize {
+        self.places(p).len()
+    }
+
+    /// Puts tracks before the song at place `at`, or at the end.
+    pub fn insert_songs(&self, p: &mut Playlist, at: usize, track_ids: Vec<String>) {
+        let end = p.track_ids.len();
+        let at = self.places(p).get(at).copied().unwrap_or(end);
+        p.track_ids.splice(at..at, track_ids);
+    }
+
+    /// Takes the songs at the places `range` out of a playlist.
+    pub fn take_songs(&self, p: &mut Playlist, range: Range<usize>) -> Vec<String> {
+        let places = self.places(p).into_iter();
+        let wanted: HashSet<usize> = places.take(range.end).skip(range.start).collect();
+        let (mut taken, mut kept) = (Vec::new(), Vec::new());
+        for (i, id) in std::mem::take(&mut p.track_ids).into_iter().enumerate() {
+            match wanted.contains(&i) {
+                true => taken.push(id),
+                false => kept.push(id),
+            }
+        }
+        p.track_ids = kept;
+        taken
+    }
+
     /// Playlist + its resolved tracks. For a smart playlist (#98), the tracks
     /// are evaluated dynamically from the rules; otherwise static IDs.
     pub fn playlist(&self, id: &str) -> Option<(Playlist, Vec<Track>)> {
@@ -126,6 +184,7 @@ impl Library {
 
     /// Creates a smart playlist (#98): dynamic list evaluated on each read.
     pub fn create_smart_playlist(&self, name: &str, rules: SmartRules) -> Result<Playlist> {
+        let _keeping = self.covers.keeping.lock_or_recover();
         self.new_playlist(name, Vec::new(), Some(rules))
     }
 

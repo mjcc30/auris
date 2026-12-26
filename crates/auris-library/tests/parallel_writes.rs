@@ -3,8 +3,9 @@
 
 use std::collections::HashSet;
 use std::sync::Barrier;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
-use auris_core::{FavKind, PinKind};
+use auris_core::{FavKind, PinKind, Playlist, Track};
 use auris_library::Library;
 
 #[allow(dead_code)] // nothing to scan here
@@ -89,6 +90,49 @@ fn a_playlist_changed_together_keeps_everything() {
             (p.name.as_str(), distinct(&p.track_ids)),
             ("New", ALL / 5 * 4)
         );
+    });
+}
+
+/// Apps that know a playlist by its name create it with the first song (#1096).
+#[test]
+fn a_name_created_together_is_one_playlist() {
+    with_library("par-create", |lib| {
+        let made = AtomicUsize::new(0);
+        together(|_| {
+            if lib
+                .create_playlist_if_new(" Mix ", vec![])
+                .unwrap()
+                .is_some()
+            {
+                made.fetch_add(1, Ordering::Relaxed);
+            }
+        });
+        assert_eq!((made.into_inner(), lib.playlists().len()), (1, 1));
+    });
+}
+
+/// Clients count the songs they see, not those that left the library (#1096).
+#[test]
+fn songs_are_edited_by_the_places_a_client_sees() {
+    with_library("places", |lib| {
+        for id in ["a", "b", "c"] {
+            let mut t = Track::new(format!("src://s/{id}.mp3"), "s".into());
+            t.id = id.into();
+            lib.upsert_track(&t).unwrap();
+        }
+        let ids = |s: &str| s.chars().map(String::from).collect::<Vec<_>>();
+        let mut p = lib.create_playlist("Mix", ids("-a-b-")).unwrap();
+        let now = |p: &Playlist| p.track_ids.concat();
+
+        assert_eq!(lib.song_count(&p), 2);
+        lib.insert_songs(&mut p, 1, ids("c"));
+        assert_eq!(now(&p), "-a-cb-");
+        lib.insert_songs(&mut p, 3, ids("a"));
+        assert_eq!(now(&p), "-a-cb-a");
+        assert_eq!(lib.take_songs(&mut p, 1..3), ids("cb"));
+        assert_eq!(now(&p), "-a--a");
+        assert!(lib.take_songs(&mut p, 2..9).is_empty());
+        assert_eq!(now(&p), "-a--a");
     });
 }
 

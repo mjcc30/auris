@@ -191,7 +191,7 @@ impl Library {
         self.id_by_key(TREE_ARTIST_BY_KEY, &name.to_lowercase())
     }
 
-    fn id_by_key(&self, tree: &str, key: &str) -> Option<String> {
+    pub(crate) fn id_by_key(&self, tree: &str, key: &str) -> Option<String> {
         dec(&self.tree(tree).get(key.as_bytes()).ok()??).ok()
     }
 
