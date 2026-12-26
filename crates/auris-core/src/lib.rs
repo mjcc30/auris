@@ -25,6 +25,9 @@ pub mod search_semantic;
 pub mod settings;
 mod sync;
 mod track;
+mod track_filter;
+mod track_query;
+mod tree;
 pub mod zip;
 
 pub use album_list::{AlbumFacts, AlbumList};
@@ -42,12 +45,15 @@ pub use matching::{MatchCandidate, MatchChoice, MatchOverrides};
 pub use model::*;
 pub use music_apps::{DEFAULT_MPD_PORT, MpdError, MpdStatus, MusicApps};
 pub use playlist::{Playlist, SmartField, SmartOp, SmartRule, SmartRules, SmartSort};
-pub use queue::Queue;
+pub use queue::{Queue, StopAfter};
 pub use replay_gain::ReplayGain;
 pub use schedule::*;
 pub use settings::*;
 pub use sync::{MutexExt, RwLockExt};
 pub use track::*;
+pub use track_filter::{Compare, Field, Tag, TrackFilter};
+pub use track_query::{Totals, TrackOrder, distinct_values, sort_tracks, totals, totals_by};
+pub use tree::{Node, Roots, is_under, tree_key, walk};
 pub use zip::{ZipWriter, read_zip};
 
 /// Minimal SSRF guard for user-supplied URLs (streams, radios,

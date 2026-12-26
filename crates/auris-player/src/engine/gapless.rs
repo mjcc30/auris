@@ -29,6 +29,9 @@ impl Engine {
     /// Track that follows by itself, without moving the shuffle cycle. Gapless
     /// repeats a track alone; a crossfade goes to the next one, as before.
     pub(super) fn peek_following(&mut self) -> Option<(usize, String)> {
+        if self.stops_after_this() {
+            return None;
+        }
         let repeated = {
             let st = lock::read(&self.state);
             (st.repeat == RepeatMode::One && self.fade_ms() == 0).then_some(st.queue_index)
@@ -230,6 +233,18 @@ impl Engine {
         let rate = self.cur_rate.load(Ordering::SeqCst).max(1);
         let left = at.saturating_sub(self.frames_out.load(Ordering::SeqCst));
         Duration::from_millis(left * 1000 / rate).clamp(Duration::from_millis(10), TICK)
+    }
+}
+
+impl PlayerEngine {
+    pub fn seek(&self, secs: f64) {
+        self.send(Command::Seek(secs));
+    }
+
+    /// Grows each time the sound leaves its course: another track, a jump, a
+    /// stop. Tells a seek from the clock that goes on (#1096).
+    pub fn jumps(&self) -> u64 {
+        self.generation.load(Ordering::SeqCst)
     }
 }
 

@@ -10,6 +10,29 @@
 - Still open: #841, part 2 (remote tracks in favorites and playlists).
 - #934 waits for the CasaOS guide to be followed on a real CasaOS.
 
+## 2026-12-26 — #1096 MPD apps, part 2 of 2: playlists and covers (branch, no PR yet)
+
+- The branch now holds part 1, the Subsonic fixes of PR #1097 and the settings of #1087. In `auris-library/src/playlists.rs` every write of a playlist holds the `keeping` lock and tells the MPD clients once, after it: keep both in a later merge (`additions_made_together_are_all_kept_and_told_1096`).
+- An MPD app knows a playlist by its name: `create_playlist_if_new` for a new one, `Name (2)` for a second one of the same name. Places count the songs a client sees: a track that left the library has none and stays (`insert_songs`, `take_songs`).
+- `Library::cover_part` reads one piece of a picture from its file, nothing is kept between two pieces; the first one checks the whole file.
+- **Measured** on a PC with a release build: 7 of the 122 commands still differ from a real MPD 0.24.4 (`mixrampdb`, `prio`, `consume 1`, `bitrate`, `Last-Modified` of folders for two of them, and `albumart`, which Auris answers where MPD wants a `cover.jpg`). A picture of 3 MB: 88 ms in pieces of 8 KiB, 11 ms in pieces of 256 KiB; 20 clients at once 391 ms and 4 MB more memory; 70 clients that never read their answers 22 MB more. `listplaylists` with 200 playlists: under 1 ms.
+- **Pitfall**: one playlist name with a `/` keeps the whole playlist page of M.A.L.P. empty: MPD apps see `∕` (U+2215) instead (`named` in `mpd/playlists.rs`). `main` is merged in up to #1100.
+- **Known limit**: like the queue, a playlist has no maximum length. The one-time repair of ALAC depths (#1089) does not tell the MPD clients that wait.
+- **Still to try**: M.A.L.P. with covers and playlists, the Raspberry Pi and the other real machines.
+
+## 2026-12-26 — #1096 MPD apps, part 1 of 2 (branch, no PR yet)
+
+- On top of the #1087 branch. The MPD folder only translates: tags, filters, orders and the tree of folders are in `auris-core` (`track_filter.rs`, `track_query.rs`, `tree.rs`), the changes of the library in `auris-library/src/changes.rs`. What works and what does not: the MPD part of `docs/en/API.md`.
+- **Measured** against a real MPD 0.24.4 on the same files: 82 of 122 commands differed, 22 now, 13 of them for part 2 (editing of playlists, covers). 16,000 tracks on a PC: `listallinfo` 84 ms (6.25 MB), albums by artist 10 ms, `find` of an album 1 ms; 50 clients in `idle` cost no measurable CPU.
+- **Pitfall**: an app that sees one MusicBrainz tag in `tagtypes` groups by others; a tag name of MPD must never be refused.
+- **Pitfall**: let go of `engine.state()` before an edit of the queue: held, it makes the edit copy every track. 1000 `add` in one list on 16,000 tracks (what M.A.L.P. sends for an artist): 3.1 s before, 15 ms now.
+- **Pitfall**: `list` refuses a tag named twice (`Conflicting group`, as MPD): each repeat doubled the rows of a track with two genres, and one line of 30 groups used up the memory.
+- **Known limit**: the play queue has no maximum length (MPD has `max_playlist_length`), neither for the web page nor for MPD.
+- `Library::scan_source` itself refuses a source without files (#463), for the web page and for MPD.
+- **Tried** with M.A.L.P. on a virtual Pixel and on the Raspberry Pi with its USB DAC: albums, artists, folders, search, playback and `single oneshot` work.
+- **To decide**: `single 1` of an app without `repeat` stops after every track, and the web page does not show it (its repeat button ends it).
+- **Changed for the apps**: `consume 1` is now refused (it was accepted and did nothing), `close` answers nothing, songs are named `<source>/<path>` instead of `src://…` (still accepted).
+
 ## 2026-12-26 — #1087 switches for Subsonic, MPD and DLNA (branch, no PR yet)
 
 - Branch `feat/music-apps-settings`, on top of the Subsonic branch of #1086: its PR opens after that one is merged, and needs the owner's approval of the screenshots.

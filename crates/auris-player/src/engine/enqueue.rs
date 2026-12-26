@@ -13,7 +13,6 @@ impl PlayerEngine {
     pub fn enqueue_all(&self, tracks: Vec<Track>) {
         if !tracks.is_empty() {
             self.insert(tracks, |st| st.queue.len());
-            self.send(Command::Enqueued);
         }
     }
     /// "Play next": inserts the tracks right after the current track.
@@ -24,7 +23,11 @@ impl PlayerEngine {
                 st.queue_index.map_or(0, |i| (i + 1).min(st.queue.len()))
             });
         }
-        self.send(Command::Enqueued);
+    }
+    /// Inserts the tracks at `at`, at the end if it is past it. Returns the
+    /// number of the first new entry (`Queue::ids`), `None` without tracks.
+    pub fn enqueue_at(&self, at: usize, tracks: Vec<Track>) -> Option<u32> {
+        self.insert(tracks, |_| at)
     }
 
     /// Synchronous state update (like set_volume): a caller reading the state
@@ -33,16 +36,20 @@ impl PlayerEngine {
     /// Lock ordering: state → shuffle_order (#838 iter 3): the cycle
     /// adjustment happens inside the state critical section so an
     /// interleaved engine-thread removal cannot corrupt the permutation.
-    fn insert(&self, tracks: Vec<Track>, at: impl FnOnce(&PlayerState) -> usize) {
+    fn insert(&self, tracks: Vec<Track>, at: impl FnOnce(&PlayerState) -> usize) -> Option<u32> {
         let n = tracks.len();
         let mut st = lock::write(&self.state);
-        let pos = at(&st);
-        st.queue.splice(pos..pos, tracks);
+        let pos = at(&st).min(st.queue.len());
+        let first = st.queue.insert(pos, tracks);
+        // the track that plays may be pushed further
+        st.queue_index = st.queue_index.map(|i| if i >= pos { i + n } else { i });
         // the shuffle cycle shifts and takes the new tracks, unheard (#838)
         if let Some(o) = lock::write(&self.shuffle_order).as_mut() {
             o.on_insert(pos, n, st.queue_index);
         }
         drop(st);
         tracing::debug!("engine: {n} piste(s) inseree(s) en position {pos}");
+        self.send(Command::Enqueued);
+        first
     }
 }

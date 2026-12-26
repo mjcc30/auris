@@ -333,6 +333,7 @@ mod tests {
             cover_url: None,
             replay_gain: None,
             added_at: 0,
+            modified_at: None,
         }
     }
 

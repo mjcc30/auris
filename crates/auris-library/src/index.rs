@@ -20,10 +20,16 @@ impl Library {
         self.tree(TREE_TRACKS)
             .insert(t.id.as_bytes(), enc(t)?)
             .map_err(se)?;
-        self.tree(TREE_BY_URI)
+        let known = self
+            .tree(TREE_BY_URI)
             .insert(t.uri.as_bytes(), enc(&t.id)?)
-            .map_err(se)?;
+            .map_err(se)?
+            .is_some();
         self.invalidate();
+        // a track played again is no news for the apps
+        if !known {
+            self.changes.database();
+        }
         Ok(())
     }
 
@@ -45,6 +51,9 @@ impl Library {
         groups::regroup(&self.covers, 0)?;
         self.covers.settle()?;
         self.invalidate();
+        if !gone.is_empty() {
+            self.changes.database();
+        }
         Ok(gone.len())
     }
 }
@@ -80,6 +89,13 @@ pub(crate) fn merge_album_credits(a: &mut Album, t: &Track) {
     }
 }
 
+/// Date of the last change of a file, in Unix seconds.
+fn file_date(path: &std::path::Path) -> Option<i64> {
+    let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok()?;
+    let since = modified.duration_since(std::time::UNIX_EPOCH).ok()?;
+    i64::try_from(since.as_secs()).ok()
+}
+
 /// Extension of a URI, without its query and fragment.
 pub(crate) fn extension_of(uri: &str) -> &str {
     let last = uri.rsplit('.').next().unwrap_or("");
@@ -101,6 +117,7 @@ pub(crate) async fn probe_and_store(
     let reader = sources.open_uri(uri).await?;
     // Local path if available: ffprobe probes the file directly (#54).
     let local_path = sources.local_path_for_uri(uri);
+    let modified_at = local_path.as_deref().and_then(file_date);
     let (meta, _spec, dur) = probe_meta_with_path(reader, extension_of(uri), local_path)?;
     let (source_id, rel) =
         auris_sources::parse_src_uri(uri).ok_or_else(|| AurisError::InvalidUri(uri.into()))?;
@@ -145,6 +162,7 @@ pub(crate) async fn probe_and_store(
     } else {
         None
     };
+    t.modified_at = modified_at;
     t.finalize_keys();
 
     let db = &covers.db;

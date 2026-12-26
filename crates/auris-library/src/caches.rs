@@ -1,7 +1,8 @@
 //! Data cached next to the index: artist biographies, track loudness, covers.
 
-use auris_core::{AurisError, Result};
+use auris_core::{AurisError, Result, Track};
 
+use crate::covers::CoverPart;
 use crate::{Library, TREE_BIOS, TREE_LUFS, dec, enc, se};
 
 impl Library {
@@ -47,6 +48,19 @@ impl Library {
 
     pub fn cover(&self, track_id: &str) -> Option<Vec<u8>> {
         self.covers.get(track_id)
+    }
+
+    /// A part of the picture of a track or, when it has none, of its album.
+    pub fn cover_part(&self, t: &Track, offset: u64, most: usize) -> Option<CoverPart> {
+        self.covers.part(&t.id, offset, most).or_else(|| {
+            // the tracks without tags are no album
+            if t.album == "Album inconnu" {
+                return None;
+            }
+            let album = self.album_id_of(t, &Default::default())?;
+            let id = self.cover_track_id(&album)?;
+            self.covers.part(&id, offset, most)
+        })
     }
 
     /// Whether a cover image is actually stored for this track (#372):

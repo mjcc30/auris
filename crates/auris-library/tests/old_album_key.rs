@@ -108,6 +108,26 @@ fn a_track_leads_to_an_album_that_has_it_943() {
     }
 }
 
+/// The other views show the picture of the album for it (#1096).
+#[test]
+fn a_track_without_picture_has_the_one_of_its_album_1096() {
+    let f = index(|_| true);
+    f.lib.put_cover("0", b"picture").unwrap();
+    f.lib
+        .upsert_track(&Track {
+            has_cover: true,
+            ..track(0, true)
+        })
+        .unwrap();
+    // makes the entries again, with the picture
+    f.lib.purge_source("none").unwrap();
+    // the queue can hold another key than the index
+    for old_key in [true, false] {
+        let part = f.lib.cover_part(&track(1, old_key), 0, 100);
+        assert_eq!(part.expect("a picture").bytes, b"picture", "{old_key}");
+    }
+}
+
 #[test]
 fn a_queued_track_finds_its_album_after_the_scan_943() {
     let f = index(|_| false);

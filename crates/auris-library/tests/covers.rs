@@ -171,6 +171,50 @@ fn a_damaged_or_missing_picture_is_no_cover_until_the_next_scan_935() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// What an app downloads piece by piece (#1096).
+#[test]
+fn a_part_of_a_picture_is_the_one_of_the_track_or_of_its_album_1096() {
+    let root = tmp("part");
+    let (p, other) = (picture(5), picture(6));
+    let mp3 = |file: &str, album: &str, cover: Option<&[u8]>| {
+        let path = root.join("music").join(file);
+        write_mp3(&path, "Alpha", album, file, cover);
+    };
+    mp3("own.mp3", "Album", Some(&p));
+    mp3("none.mp3", "Album", None);
+    mp3("alone.mp3", "Other", None);
+    // tracks without tags are not one album
+    mp3("untagged-1.mp3", "Album inconnu", Some(&other));
+    mp3("untagged-2.mp3", "Album inconnu", None);
+    let lib = open(&root);
+    scan(&lib);
+    let part = |file: &str, offset, most| {
+        let t = lib.get_by_uri(&format!("src://s/{file}")).unwrap();
+        lib.cover_part(&t, offset, most)
+    };
+
+    for file in ["own.mp3", "none.mp3"] {
+        let first = part(file, 0, 100).unwrap();
+        assert_eq!(first.size, COVER_BYTES as u64);
+        assert!(first.bytes == p[..100] && first.head == p[..16], "{file}");
+        let last = part(file, COVER_BYTES as u64 - 10, 100).unwrap();
+        assert!(last.bytes == p[COVER_BYTES - 10..] && last.head == p[..16]);
+        assert!(part(file, u64::MAX, 100).unwrap().bytes.is_empty());
+    }
+    assert!(part("untagged-1.mp3", 0, 9).unwrap().bytes == other[..9]);
+    assert!(part("untagged-2.mp3", 0, 9).is_none());
+    assert!(part("alone.mp3", 0, 9).is_none());
+
+    // damaged: known from the first part, and removed for the next scan
+    for file in cover_files(&root) {
+        std::fs::write(file, &p[..500]).unwrap();
+    }
+    assert!(part("own.mp3", 0, 100).is_none());
+    assert_eq!(cover_files(&root).len(), 1);
+    drop(lib);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 const DYING_CHILD: &str = "AURIS_TEST_DYING_CHILD";
 
 /// Runs the calling test again in a child that aborts after `f`, as a power cut
