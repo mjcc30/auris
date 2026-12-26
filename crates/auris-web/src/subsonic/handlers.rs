@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 
+use auris_core::RwLockExt;
 use axum::{
     body::Bytes,
     extract::{Path, Query, State},
@@ -69,6 +70,10 @@ pub(super) async fn handle(
         Ok(format) => format,
         Err(refusal) => return *refusal,
     };
+    // #1087: switched off, every method stops here, the public one included
+    if !s.settings.read_or_recover().network.subsonic_server {
+        return fail(0, "The Subsonic API is switched off on this server").render(&format);
+    }
     // a page of another site must not use the browser of someone at home (#589):
     // it does not know a token, so only a server without one has to refuse it
     if crate::auth::configured_token(&s).is_none() {

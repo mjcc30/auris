@@ -6,6 +6,7 @@ import { useAppearancePacksSections } from "./settings/AppearancePacksSections";
 import { BluetoothCard } from "./settings/BluetoothCard";
 import { CamillaCard, DopWindowsCard, RipCdCard } from "./settings/DeviceCards";
 import { ActiveSharesCard, useIntegrationsNetworkSections } from "./settings/IntegrationsNetworkSections";
+import { MusicAppsCard } from "./settings/MusicAppsCard";
 import { usePlaybackEqualizerSections } from "./settings/PlaybackEqualizerSections";
 import { RemoteAccessCard } from "./settings/RemoteAccessCard";
 import { useSystemSection } from "./settings/SystemSection";
@@ -54,6 +55,15 @@ export function SettingsView({ settings, updateSettings, say, refresh, packs, sy
     ...playbackEq,
     ...appearancePacks,
     ...integrations.sections,
+    {
+      icon: "cast",
+      title: t("Applications musicales"),
+      rows: [
+        show(t("Applications musicales"), "Subsonic Symfonium Tempus Chora Outro DSub MPD MPDroid M.A.L.P. DLNA UPnP BubbleUPnP port jeton token") && (
+          <MusicAppsCard key="music-apps" settings={settings} updateSettings={updateSettings} say={say} onOpenToken={openToken} />
+        ),
+      ],
+    },
     {
       icon: "globe",
       title: t("Accès distant"),

@@ -207,6 +207,7 @@ pub(super) async fn post_reset(
         .set_stream_order(Settings::default().sources.effective_stream_order());
     s.persist_settings();
     s.engine.apply_playback(&Settings::default().playback);
+    s.apply_mpd(Settings::default().network.mpd_server);
     Ok(Json(serde_json::json!({
         "ok": true,
         "restart_recommended": true,

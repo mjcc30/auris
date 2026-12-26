@@ -12,8 +12,8 @@ use auris_sources::SourcesManager;
 use auris_updater::Updater;
 
 use crate::{
-    bluetooth, cast, downloads, extract, flow, lastfm, multiroom, oauth, recorder, ripcd, socketio,
-    source_health, spotify,
+    bluetooth, cast, downloads, extract, flow, lastfm, mpd, multiroom, oauth, recorder, ripcd,
+    socketio, source_health, spotify,
 };
 
 /// Settings persistence sink (config.toml).
@@ -23,7 +23,8 @@ pub type SettingsSink = Arc<dyn Fn(&Settings) + Send + Sync>;
 pub type PlayerSink = Arc<dyn Fn(Option<String>, OutputMode) + Send + Sync>;
 
 /// Validated atomic config.toml restore sink (shared mutex with config sinks, #702).
-pub type ConfigRestoreSink = Arc<dyn Fn(&[u8]) -> Result<(), String> + Send + Sync>;
+/// `Ok(true)` when the restored file switches MPD off by its port (#1087).
+pub type ConfigRestoreSink = Arc<dyn Fn(&[u8]) -> Result<bool, String> + Send + Sync>;
 
 /// Asks for an orderly stop of the server and returns at once (#896).
 pub type StopServer = Arc<dyn Fn() -> StopReply + Send + Sync>;
@@ -109,6 +110,8 @@ pub struct AppState {
     pub health: Arc<source_health::HealthHub>,
     /// Active Flow state (#120): infinite queue + local taste profile.
     pub flow: Arc<flow::FlowHub>,
+    /// MPD listener, switched live (#1087).
+    pub mpd: Arc<mpd::MpdServer>,
     /// Spotify Connect via librespot (#24).
     pub spotify: Arc<spotify::SpotHub>,
     /// Bluetooth output (BlueZ bluetoothctl on Linux) — #34.
@@ -188,6 +191,7 @@ impl AppState {
             downloads: Arc::new(downloads::DownloadsHub::new(&data_dir)),
             health: Arc::new(source_health::HealthHub::new(&data_dir)),
             flow: Arc::new(Mutex::new(None)),
+            mpd: Arc::default(),
             spotify: spotify::SpotHub::new(),
             bt: bluetooth::BluetoothHub::new(),
             cast: Arc::new(cast::CastHub::new(engine)),
@@ -229,6 +233,7 @@ impl AppState {
         if camilla_changed {
             self.engine.apply_camilla(&new.camilla);
         }
+        self.apply_mpd(new.network.mpd_server);
         // the MusicBrainz cache depends on settings (api_url): invalidate it (#26)
         lastfm::mb_cache_reset(self);
     }

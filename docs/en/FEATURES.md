@@ -68,9 +68,11 @@ kanban ticket with acceptance criteria (see [USER_STORIES.md](USER_STORIES.md)).
       `/share/<token>/stream[/<track_id>]`, public JSON `/api/public/shares/<token>`,
       revocation (`DELETE /api/shares/<token>`), optional expiration; "Share"
       buttons: player bar / album / playlist + list in Settings > Sharing
-- [x] **MPD server** (`TCP 0.0.0.0:6600`, `mpd_port`, `0` = off): Home Assistant
+- [x] **MPD server** (`TCP 0.0.0.0:6600`, `mpd_port`): Home Assistant
       (MPD integration) and Music Assistant (provider) as native clients —
       see [home-assistant.md](home-assistant.md) (#110)
+- [x] **Music apps settings**: Subsonic, MPD and DLNA switched on or off without a restart,
+      with the address to copy — see [GUIDES.md](GUIDES.md) (#1087)
 - [x] **Hardware remote control**: GPIO buttons (Raspberry Pi, gpiochip) and
       IR receiver (lircd) mapped to playback/volume — `[settings.hardware]`,
       see [hardware.md](hardware.md) (#43)

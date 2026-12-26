@@ -221,8 +221,9 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
 
     // persist settings to config.toml on every change via the API
     let sink_data_dir2 = data_dir.clone();
+    let running = reloader.clone();
     let settings_sink = Arc::new(move |st: &auris_core::Settings| {
-        if let Err(e) = AppConfig::update(&sink_data_dir2, |c| c.settings = st.clone()) {
+        if let Err(e) = running.save_settings(&sink_data_dir2, st) {
             tracing::warn!("persistance des réglages: {e}");
         }
     });
@@ -254,8 +255,11 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
 
     // validate and atomically restore config.toml from a backup ZIP under the shared lock (#702)
     let sink_data_dir5 = data_dir.clone();
+    let running = reloader.clone();
     let config_restore_sink = Arc::new(move |bytes: &[u8]| {
-        AppConfig::restore_toml(&sink_data_dir5, bytes).map_err(|e| format!("{e:#}"))
+        running
+            .restore_config(&sink_data_dir5, bytes)
+            .map_err(|e| format!("{e:#}"))
     });
 
     // after a successful CD rip, rescan the library (#27)
@@ -312,6 +316,7 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
         downloads: Arc::new(auris_web::downloads::DownloadsHub::new(&data_dir)),
         health: Arc::new(auris_web::source_health::HealthHub::new(&data_dir)),
         flow: Arc::new(std::sync::Mutex::new(None)),
+        mpd: Default::default(),
         spotify: auris_web::spotify::SpotHub::new(),
         bt: auris_web::bluetooth::BluetoothHub::new(),
         cast: std::sync::Arc::new(auris_web::cast::CastHub::new(engine)),
@@ -421,18 +426,16 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
         });
     }
 
-    // MPD server (third-party clients, #80): dedicated TCP port, 0 = disabled.
-    if config.mpd_port > 0 {
-        let st = state.clone();
-        let mpd_port = config.mpd_port;
-        tokio::spawn(async move {
-            if let Err(e) =
-                auris_web::mpd::serve(st, (std::net::Ipv4Addr::UNSPECIFIED, mpd_port).into()).await
-            {
-                tracing::warn!("serveur MPD: {e}");
-            }
-        });
-    }
+    // MPD server (third-party clients, #80): dedicated TCP port, opened and
+    // closed by its switch (#1087).
+    let mpd_port = match config.mpd_port {
+        0 => auris_core::DEFAULT_MPD_PORT,
+        port => port,
+    };
+    state
+        .mpd
+        .listen_on((std::net::Ipv4Addr::UNSPECIFIED, mpd_port).into());
+    state.apply_mpd(config.settings.network.mpd_server);
 
     let tailscale = state.tailscale.clone();
     let shutdown = async move {

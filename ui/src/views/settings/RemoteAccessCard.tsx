@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Icon } from "../../Icon";
 import { api, type Settings } from "../../api";
+import { copyText } from "../../clipboard";
 import { t } from "../../i18n";
 import {
   canRunActions,
@@ -15,21 +16,6 @@ import {
 } from "../../remoteAccess";
 import type { UpdateSettingsFn } from "./primitives";
 import "../../remote-access.css";
-
-/** Copies text; falls back to a hidden textarea where `navigator.clipboard` is missing (plain HTTP on the LAN). */
-async function copyText(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard) { await navigator.clipboard.writeText(text); return true; }
-  } catch { /* fall through to the legacy path */ }
-  const ta = document.createElement("textarea");
-  ta.value = text;
-  ta.setAttribute("readonly", "");
-  ta.style.position = "fixed";
-  ta.style.opacity = "0";
-  document.body.appendChild(ta);
-  ta.select();
-  try { return document.execCommand("copy"); } catch { return false; } finally { document.body.removeChild(ta); }
-}
 
 /** Headless-login status poll (#880): every 3 s, at most 100 ticks (~5 min). */
 const LOGIN_POLL_MS = 3000;

@@ -18,6 +18,8 @@
 //!   another site, as in the REST API (#589); apps are not web pages.
 //! - `stream` sends the file, or converts it with ffmpeg when `format`,
 //!   `maxBitRate` or `timeOffset` ask for it (#1086); `download` never does.
+//! - Switched off (`settings.network.subsonic_server`, #1087), every call is
+//!   refused before anything is read or written.
 //! - Write support: `scrobble` (playback history), `star`/`unstar`
 //!   (track/album/artist favorites, repeated ids), `createPlaylist`,
 //!   `updatePlaylist`, `deletePlaylist` (#840), `savePlayQueue` (the queue of
