@@ -199,10 +199,14 @@ sudo dnf install ./auris-*-1.x86_64.rpm
    Click **Next** until **Install**, then **Finish**: Auris opens in your browser.
    If Windows asks about the network, click **Allow**.
 
-A black window opens with Auris: leave it open, closing it stops Auris. Later, open
-Auris from the Start menu. Auris also starts with Windows, unless you untick that box
-during the installation. To update, close that window, then download and run the
-installer again.
+Auris runs without a window: closing the page does not stop Auris. To open the page
+again, choose **Auris** in the Start menu; to stop Auris, choose **Quit Auris**. To
+update, download and run the installer again: it stops Auris by itself.
+
+Auris also starts with Windows, without opening the page, unless you untick that box
+during the installation. On a PC with several accounts, it starts for each person who
+signs in, with their own music and settings. While one account is still signed in with
+Auris running, the others open that same Auris.
 
 Optional check: compare the SHA-256 of the file with
 [checksums-installer-win.txt](https://github.com/mjcc30/auris/releases/download/nightly/checksums-installer-win.txt).

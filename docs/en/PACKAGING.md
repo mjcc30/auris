@@ -56,6 +56,17 @@ installed program and writes `checksums-installer-win.txt`. When it fails, the l
 no nightly is published. The installer is not signed: minisign covers only the `.tar.gz`
 archives the updater reads.
 
+The installer copies two programs (#1092). `auris.exe` is a console program. The shortcuts
+and the start at login use `auris-launcher.exe`, which runs `auris.exe` without a window and
+shows a message when it fails: alone, it runs `auris start --open`; "Quit Auris" runs
+`auris stop`. The `.zip` holds both, the `.tar.gz` of the updater only `auris.exe`: keep these
+commands working, an older launcher uses them after an update from the web page.
+
+The start at login is in `HKLM`, for all accounts: the installer runs as administrator, whose
+own `HKCU` may not be the one of the person who installs. The installer and the uninstaller
+run `auris stop` first, then end what is left of the installed programs. A silent installation
+does not start Auris again.
+
 ## Self-update from the Settings UI (system installs) (#309)
 
 Settings → System lets the user check, install and restart Auris in one click.

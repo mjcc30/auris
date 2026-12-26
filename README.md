@@ -38,9 +38,9 @@ A cross-platform audiophile music player in a **single Rust binary** — the Vol
    Click **Next** until **Install**, then **Finish**: Auris opens in your browser.
    If Windows asks about the network, click **Allow**.
 
-A black window opens with Auris: leave it open, closing it stops Auris. Later, open
-Auris from the Start menu. To update, close that window, then download and run the
-installer again.
+Auris runs without a window: closing the page does not stop Auris. To open the page
+again, choose **Auris** in the Start menu; to stop Auris, choose **Quit Auris**. To
+update, download and run the installer again.
 
 Optional check: compare the SHA-256 of the file with
 [checksums-installer-win.txt](https://github.com/mjcc30/auris/releases/download/nightly/checksums-installer-win.txt).

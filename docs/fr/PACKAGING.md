@@ -50,6 +50,18 @@ programme installé et écrit `checksums-installer-win.txt`. S'il échoue, la ja
 aucune nightly n'est publiée. L'installeur n'est pas signé : minisign ne couvre que les
 archives `.tar.gz` que lit l'updater.
 
+L'installeur copie deux programmes (#1092). `auris.exe` est un programme de console. Les
+raccourcis et le démarrage avec Windows utilisent `auris-launcher.exe`, qui lance `auris.exe`
+sans fenêtre et affiche un message en cas d'échec : seul, il lance `auris start --open` ;
+« Quitter Auris » lance `auris stop`. Le `.zip` contient les deux, le `.tar.gz` de l'updater
+seulement `auris.exe` : gardez ces commandes, un ancien launcher s'en sert après une mise à
+jour depuis la page web.
+
+Le démarrage avec Windows est dans `HKLM`, pour tous les comptes : l'installeur tourne en
+administrateur, dont le `HKCU` n'est pas toujours celui de la personne qui installe.
+L'installeur et le désinstalleur lancent d'abord `auris stop`, puis terminent ce qui reste des
+programmes installés. Une installation silencieuse ne relance pas Auris.
+
 ## Mise à jour depuis l'interface (installations système) (#309)
 
 Réglages → Système permet de vérifier, installer et redémarrer Auris en un clic.
