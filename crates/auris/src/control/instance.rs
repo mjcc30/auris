@@ -1,6 +1,6 @@
 //! Which server a command talks to: address, access token, service, log file.
 
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -184,6 +184,17 @@ impl Instance {
         self.addrs
             .iter()
             .find_map(|addr| probe(*addr, self.token.as_deref()))
+    }
+
+    /// The port to start on, when something listens there. Ask only once
+    /// [`Self::running`] found no Auris. On Windows the server would start all
+    /// the same, next to a program on 127.0.0.1 that gets all its requests.
+    pub(super) fn port_in_use(&self) -> Option<u16> {
+        let addr = self.addrs.last()?;
+        // this machine answers at once; a closed port can take Windows 2 s
+        TcpStream::connect_timeout(addr, Duration::from_millis(200))
+            .is_ok()
+            .then_some(addr.port())
     }
 
     /// Sends a control request and returns the JSON body of its reply.

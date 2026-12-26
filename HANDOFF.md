@@ -16,7 +16,8 @@
 - An MPD app knows a playlist by its name: `create_playlist_if_new` for a new one, `Name (2)` for a second one of the same name. Places count the songs a client sees: a track that left the library has none and stays (`insert_songs`, `take_songs`).
 - `Library::cover_part` reads one piece of a picture from its file, nothing is kept between two pieces; the first one checks the whole file.
 - **Measured** on a PC with a release build: 7 of the 122 commands still differ from a real MPD 0.24.4 (`mixrampdb`, `prio`, `consume 1`, `bitrate`, `Last-Modified` of folders for two of them, and `albumart`, which Auris answers where MPD wants a `cover.jpg`). A picture of 3 MB: 88 ms in pieces of 8 KiB, 11 ms in pieces of 256 KiB; 20 clients at once 391 ms and 4 MB more memory; 70 clients that never read their answers 22 MB more. `listplaylists` with 200 playlists: under 1 ms.
-- **Known limit**: like the queue, a playlist has no maximum length.
+- **Pitfall**: one playlist name with a `/` keeps the whole playlist page of M.A.L.P. empty: MPD apps see `∕` (U+2215) instead (`named` in `mpd/playlists.rs`). `main` is merged in up to #1100.
+- **Known limit**: like the queue, a playlist has no maximum length. The one-time repair of ALAC depths (#1089) does not tell the MPD clients that wait.
 - **Still to try**: M.A.L.P. with covers and playlists, the Raspberry Pi and the other real machines.
 
 ## 2026-12-26 — #1096 MPD apps, part 1 of 2 (branch, no PR yet)

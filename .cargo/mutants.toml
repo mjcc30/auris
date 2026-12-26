@@ -24,10 +24,12 @@ skip_calls = [
     "Vec::with_capacity",
 ]
 
-# Never mutate integration tests or the binary entrypoint.
+# Never mutate integration tests, the binary entrypoint or the Windows launcher
+# (its system calls are not compiled where the mutants run).
 exclude_globs = [
     "crates/*/tests/**",
     "crates/auris/src/main.rs",
+    "crates/auris/src/bin/**",
 ]
 
 # run_serve is a blocking serve loop: its whole-body FnValue mutant

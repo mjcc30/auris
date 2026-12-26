@@ -25,6 +25,30 @@ Lecteur audiophile cross-plateforme en **un seul binaire Rust** — l'esprit Vol
 
 ## Démarrage rapide
 
+### Windows
+
+1. Téléchargez **[auris-setup-x64.exe](https://github.com/mjcc30/auris/releases/download/nightly/auris-setup-x64.exe)**.
+   Si le navigateur retient le téléchargement, choisissez de conserver le fichier.
+2. Double-cliquez dessus. Si une fenêtre bleue indique « Windows a protégé votre
+   ordinateur », cliquez sur **Informations complémentaires**, puis **Exécuter quand
+   même** (l'installeur n'est pas signé). Répondez **Oui** quand Windows demande
+   d'autoriser des modifications.
+3. Choisissez la langue et cliquez sur **OK**.
+   Cliquez sur **Suivant** jusqu'à **Installer**, puis **Terminer** : Auris s'ouvre dans
+   votre navigateur. Si Windows pose une question sur le réseau, cliquez sur **Autoriser**.
+
+Auris fonctionne sans fenêtre : fermer la page n'arrête pas Auris. Pour rouvrir la
+page, choisissez **Auris** dans le menu Démarrer ; pour arrêter Auris, choisissez
+**Arrêter Auris**. Pour mettre à jour, téléchargez et relancez l'installeur.
+
+Vérification facultative : comparez l'empreinte SHA-256 du fichier avec
+[checksums-installer-win.txt](https://github.com/mjcc30/auris/releases/download/nightly/checksums-installer-win.txt).
+Ce téléchargement est la version de développement du moment ; à partir de la v0.9.1,
+l'installeur est aussi sur la
+[dernière version stable](https://github.com/mjcc30/auris/releases/latest).
+
+### Raspberry Pi / Linux
+
 ```bash
 # Raspberry Pi / Linux — installation en une ligne :
 curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | sudo bash
@@ -33,10 +57,10 @@ curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | sudo
 http://<ip-de-la-machine>:3000
 ```
 
-Autres méthodes : paquet `.deb` / `.rpm`, installeur Windows `auris-setup-x64.exe`,
-bundle flatpak, `nix run …#auris`, ou image disque prête à flasher (PC x86_64 /
-Raspberry Pi), voir [docs/fr/install.md](install.md).
-Les paquets Homebrew et winget ne sont pas encore publiés.
+Autres méthodes : paquet `.deb` / `.rpm`, bundle flatpak, `nix run …#auris`, ou image
+disque prête à flasher (PC x86_64 / Raspberry Pi), voir
+[docs/fr/install.md](install.md). Les paquets `.deb`, `.rpm` et flatpak arrivent avec la
+v0.9.1. Les paquets Homebrew et winget ne sont pas encore publiés.
 
 Depuis les sources :
 
@@ -44,8 +68,6 @@ Depuis les sources :
 git clone https://github.com/mjcc30/auris.git && cd auris
 cargo run -- serve --port 3000
 ```
-
-Windows : téléchargez `auris-x86_64-pc-windows-msvc.zip` dans les [releases](https://github.com/mjcc30/auris/releases), dézippez, lancez `auris.exe serve`.
 
 ### Quelle version tourne ? Comment mettre à jour ?
 

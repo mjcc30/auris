@@ -24,13 +24,14 @@ fn taken() -> Ack {
 
 /// The playlists by name, with the name the apps see. MPD only knows them by
 /// name and Auris can have several of one name: a number tells them apart, the
-/// oldest has none.
+/// oldest has none. MPD has no `/` in a name: M.A.L.P. takes it for a folder and
+/// then shows no playlist at all, so they see U+2215, which looks the same.
 fn named(ctx: &Ctx<'_>) -> Vec<(String, Playlist)> {
     let mut used = HashSet::new();
     let mut all: Vec<(String, Playlist)> = Vec::new();
     // the newest comes first
     for p in ctx.state.library.playlists().into_iter().rev() {
-        let name = p.name.replace(['\n', '\r'], " ");
+        let name = p.name.replace(['\n', '\r'], " ").replace('/', "\u{2215}");
         let mut shown = name.clone();
         let mut n = 1;
         while !used.insert(shown.clone()) {
@@ -46,8 +47,11 @@ fn named(ctx: &Ctx<'_>) -> Vec<(String, Playlist)> {
 fn find(ctx: &Ctx<'_>, name: &str) -> Option<Playlist> {
     // Auris stores names without the spaces around them
     let name = name.trim();
+    // no shown name has a `/`: with one, it is the name in the web page
+    let real = name.contains('/');
     let mut all = named(ctx).into_iter();
-    all.find(|(shown, _)| shown == name).map(|(_, p)| p)
+    all.find(|(shown, p)| if real { &p.name } else { shown } == name)
+        .map(|(_, p)| p)
 }
 
 /// A name that MPD accepts for a new playlist.

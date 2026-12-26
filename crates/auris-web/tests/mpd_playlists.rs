@@ -220,19 +220,50 @@ async fn playlists_of_the_web_page_are_told_apart_1096() {
     };
     library.restore_playlists(&[older]).unwrap();
     library.create_playlist("Mix", ids.clone()).unwrap();
-    library.create_playlist("AC/DC", ids[..1].to_vec()).unwrap();
+    library.create_playlist("AC∕DC", ids[..2].to_vec()).unwrap();
+    let slash = library.create_playlist("AC/DC", ids[..1].to_vec()).unwrap();
+    let newer = auris_core::Playlist {
+        created_at: slash.created_at + 10,
+        ..slash
+    };
+    library.restore_playlists(&[newer]).unwrap();
     let mut c = server.client().await;
 
-    assert_eq!(names(&mut c).await, ["AC/DC", "Mix", "Mix (2)"]);
+    // an app takes a `/` for a folder, and then shows no playlist at all
+    let shown = ["AC∕DC", "AC∕DC (2)", "Mix", "Mix (2)"];
+    assert_eq!(names(&mut c).await, shown);
+    assert_eq!(c.values("lsinfo", "playlist").await, shown);
+    assert_eq!(songs(&mut c, "AC∕DC").await.len(), 2);
+    assert_eq!(songs(&mut c, "AC∕DC (2)").await.len(), 1);
     assert!(songs(&mut c, "Mix").await.is_empty());
     assert_eq!(songs(&mut c, "Mix (2)").await.len(), 5);
     let ack = c.ack("save \"Mix (2)\"").await;
     assert!(ack.starts_with("ACK [56@0]"), "{ack}");
     c.ok("rm \"Mix (2)\"").await;
     assert!(library.playlist(&first.id).is_some());
+    // the real name still leads to its own playlist
     assert_eq!(songs(&mut c, "AC/DC").await.len(), 1);
     c.ok("rename AC/DC ACDC").await;
-    assert_eq!(names(&mut c).await, ["ACDC", "Mix"]);
+    assert_eq!(names(&mut c).await, ["ACDC", "AC∕DC", "Mix"]);
+    assert_eq!(songs(&mut c, "AC∕DC").await.len(), 2);
+}
+
+/// M.A.L.P. overwrites a playlist with `rm` then `save`, by the name it shows.
+#[tokio::test]
+async fn a_playlist_with_a_slash_is_overwritten_by_its_shown_name_1096() {
+    let server = filled();
+    let library = &server.state.library;
+    library.create_playlist("AC/DC été", vec![]).unwrap();
+    let mut c = server.client().await;
+    c.ok(&format!("add \"{S1}\"")).await;
+
+    let ack = c.ack("save \"AC∕DC été\"").await;
+    assert_eq!(ack, "ACK [56@0] {save} Playlist already exists");
+    c.ok("rm \"AC∕DC été\"").await;
+    c.ok("save \"AC∕DC été\"").await;
+    assert_eq!(names(&mut c).await, ["AC∕DC été"]);
+    assert_eq!(songs(&mut c, "AC∕DC été").await, [S1]);
+    assert_eq!(library.playlists().len(), 1);
 }
 
 #[tokio::test]

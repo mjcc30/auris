@@ -16,6 +16,7 @@ mod browse;
 mod caches;
 mod changes;
 mod covers;
+mod depths;
 mod disk;
 mod favorites;
 mod groups;
@@ -154,6 +155,7 @@ impl Library {
         migrate::spawn(data_dir, &covers);
         let memo = Arc::new(Mutex::new(Memos::default()));
         groups::spawn(&covers, &memo)?;
+        depths::spawn(&covers, &sources, &memo);
         Ok(Library {
             db,
             covers,

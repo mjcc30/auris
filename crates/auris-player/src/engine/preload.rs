@@ -153,9 +153,10 @@ impl Engine {
             if let Some(a) = ba {
                 let plan = crate::automix::plan_crossfade(a, bb.unwrap_or(a), xf_ms);
                 tracing::debug!(
-                    "engine: plan automix bpm_a={a:.1} bpm_b={:?} -> xf={} ms ratio={tempo_ratio:.4}",
+                    "engine: plan automix bpm_a={a:.1} bpm_b={:?} -> xf={} ms ratio={:.4}",
                     bb,
                     plan.xf_ms,
+                    plan.tempo_ratio,
                 );
                 xf_ms = plan.xf_ms;
                 tempo_ratio = plan.tempo_ratio;
