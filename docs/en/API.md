@@ -491,11 +491,12 @@ any command other than `password` or `close`, also inside a list of commands (`A
 
 | Topic | Commands |
 |---|---|
-| Connection | `password`, `ping`, `close`, `commands`, `notcommands`, `command_list_begin`, `command_list_ok_begin`, `command_list_end`, `idle`, `noidle`, `tagtypes` (`all`, `clear`, `enable`, `disable`, `reset`, `available`), `protocol`, `binarylimit` |
+| Connection | `password`, `ping`, `close`, `commands`, `notcommands`, `command_list_begin`, `command_list_ok_begin`, `command_list_end`, `idle`, `noidle`, `tagtypes` (`all`, `clear`, `enable`, `disable`, `reset`, `available`), `protocol` |
 | Playback | `play`, `playid`, `pause`, `stop`, `next`, `previous`, `seek`, `seekid`, `seekcur` (`+5` / `-5` from where the song is), `setvol`, `volume`, `getvol`, `repeat`, `random`, `single` (`oneshot` too), `crossfade` (12 s at most), `replay_gain_mode` (`off` and `track`: the loudness setting), `replay_gain_status`, `status`, `currentsong`, `stats`, `clearerror` |
 | Queue | `add`, `addid`, `clear`, `delete`, `deleteid`, `move`, `moveid`, `swap`, `swapid`, `shuffle`, `playlistinfo`, `playlistid`, `playlistfind`, `playlistsearch`, `plchanges`, `plchangesposid`; ranges `START:END` where MPD takes them |
 | Library | `find`, `search`, `findadd`, `searchadd`, `count`, `searchcount`, `list`, `lsinfo`, `listall`, `listallinfo`, `listfiles`, `update` and `rescan` (both start the scan of Auris, of one source or of all; a source without files, such as a radio or a streaming service, is refused) |
-| Playlists | `listplaylists`, `listplaylist`, `listplaylistinfo`, `load` |
+| Playlists | `listplaylists`, `listplaylist`, `listplaylistinfo`, `playlistlength`, `load`, `save` (`create`, `append`, `replace`), `rm`, `rename`, `playlistadd`, `searchaddpl`, `playlistdelete`, `playlistmove`, `playlistclear`; ranges and positions where MPD takes them |
+| Covers | `albumart`, `readpicture`, `binarylimit` |
 | Outputs and others | `outputs`, `enableoutput`, `disableoutput`, `toggleoutput`, `decoders`, `urlhandlers`, `channels`, `listpartitions`, `partition default`, `listmounts` |
 
 - **Songs**: `file`, `Last-Modified`, `Added`, `Format`, `Artist`, `AlbumArtist`, `Album`, `Title`,
@@ -513,6 +514,13 @@ any command other than `password` or `close`, also inside a list of commands (`A
   `player`, `mixer`, `output`, `options`. What changes between two `idle` is told by the next one.
 - **Queue**: `Id` is a number that an entry keeps while it is in the queue; `playlist` in `status`
   is another number after each change, and `plchanges` answers the whole queue when it differs.
+- **Playlists** are those of the web page and of Subsonic. When several have the same name, the
+  oldest keeps it and the others are shown as `Name (2)`, `Name (3)`. A new name has no `/`; one given in the web page may.
+  The songs of a smart playlist cannot be edited (`ACK [4@0]`), but it can be renamed and removed.
+  A song that is not in the library (a radio, a file not scanned yet) enters it when it is saved in a
+  playlist, as from the web page.
+- **Covers**: both commands send the picture that Auris found in the file, else the one of its
+  album. A piece has 8,192 bytes, or what `binarylimit` allows, 256 KiB at most. Nothing is looked for on the network.
 - **Limits**: 64 KiB for a line, 2 MiB or 16,384 commands for a list, 100 clients at once: past one
   of them the connection closes. A client that neither waits in `idle` nor sends anything for
   60 seconds is disconnected. As in MPD, a line that does not start with a lowercase letter (an
@@ -520,8 +528,7 @@ any command other than `password` or `close`, also inside a list of commands (`A
 
 **What does not work**
 
-- Editing the stored playlists (`save`, `rm`, `rename`, `playlistadd`, `playlistdelete`,
-  `playlistmove`, `playlistclear`) and covers (`albumart`, `readpicture`).
+- A picture that is only a file beside the songs (`cover.jpg`) is not sent.
 - `=~` (regular expressions) and `modified-since` in filters; `prio`, `rangeid`, `addtagid`, `mixrampdb`,
   `mixrampdelay`, stickers, messages between clients, mounts, partitions other than `default`.
 - `consume 1` is refused: Auris keeps what it played.
