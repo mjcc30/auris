@@ -119,11 +119,11 @@ only when everything is validated).
 Shipped in this beta:
 
 - **Subsonic server API v1 read-only** (#79) on `/rest/*`: ping, artists,
-  albums, search3, playlists, coverArt, stream (Range/206) — DSub, Ultrasonic,
-  Strawberry… connect to Auris like to a personal server.
+  albums, search3, playlists, coverArt, stream (Range/206). Since v0.9.1, tried with
+  Symfonium, Tempus, Chora and Outro; other apps should work, not tried.
 - **MPD server v1** (#80) on a dedicated TCP port (`mpd_port`, default 6600): ~40 commands
-  (play/pause/stop/seek/setvol/playlistinfo/add/lsinfo/search/outputs…) — Cantata,
-  Mpdroid, MALP, mconnectHD… drive Auris.
+  (play/pause/stop/seek/setvol/playlistinfo/add/lsinfo/search/outputs…). Since v0.9.1,
+  tried with M.A.L.P.; other apps should work, not tried.
 - **Jamendo source** (#86) `kind = "jamendo"`: full Creative Commons music via the
   v3.0 API (`client_id` free, developer.jamendo.com) —
   search + tracks of the month; without `client_id` the source stays disabled
