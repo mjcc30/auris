@@ -189,8 +189,8 @@ jobs:
           tgz="auris-${{ matrix.target }}.tar.gz"
           if [[ "${{ matrix.asset }}" == *.zip ]]; then
             # From its folder: 7z stores the path it is given, and the installer job
-            # reads auris.exe at the root of the archive.
-            (cd target/${{ matrix.target }}/release && 7z a "$OLDPWD/${{ matrix.asset }}" auris.exe)
+            # reads both programs at the root of the archive.
+            (cd target/${{ matrix.target }}/release && 7z a "$OLDPWD/${{ matrix.asset }}" auris.exe auris-launcher.exe)
             tar -czf "$tgz" -C target/${{ matrix.target }}/release auris.exe
           else
             tar -czf "$tgz" -C target/${{ matrix.target }}/release auris
@@ -439,37 +439,15 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force app | Out-Null
           Expand-Archive pkg/*.zip -DestinationPath app -Force
-          Get-ChildItem app/auris.exe
-      - name: compile l'installeur
-        env:
-          VERSION: v${{ needs.version.outputs.version }}
-        shell: pwsh
-        run: |
-          python3 packaging/windows/update-iss.py "$env:VERSION"
-          # Inno Setup 6 comes with the runner image: choco refuses an older version.
-          # /O: without it the installer goes to packaging\windows\Output.
-          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /Q /O"$PWD" /DAppDir="$PWD\app" packaging\windows\auris.iss
-          Get-Item auris-setup-x64.exe
-      - name: open the installer
+          Get-ChildItem app/auris.exe, app/auris-launcher.exe
+      # Compiles, installs silently, checks the installed program, writes the checksum.
+      - name: build and open the installer
         # A window nobody can answer would hold the runner for hours.
-        timeout-minutes: 5
+        timeout-minutes: 10
         env:
           VERSION: v${{ needs.version.outputs.version }}
         shell: pwsh
-        run: |
-          $version = $env:VERSION.TrimStart("v")
-          $dir = "$env:RUNNER_TEMP\auris"
-          $setup = Start-Process .\auris-setup-x64.exe "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$dir`"" -Wait -PassThru
-          if ($setup.ExitCode -ne 0) { throw "the installer ended with code $($setup.ExitCode)" }
-          $entry = Get-ItemProperty "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*_is1" | Where-Object DisplayName -eq "Auris"
-          if ($entry.DisplayVersion -ne $version) { throw "installed version: '$($entry.DisplayVersion)', expected $version" }
-          $answer = "$(& "$dir\auris.exe" version)"
-          if (-not $answer.StartsWith("auris $version (")) { throw "auris version: '$answer'" }
-          $answer
-      - name: checksum
-        # bash like the build job: pwsh ends the line with CRLF, and sha256sum adds a `*`.
-        shell: bash
-        run: sha256sum auris-setup-x64.exe | sed 's/ \*/  /' > checksums-installer-win.txt
+        run: ./packaging/windows/build-installer.ps1 -Version $env:VERSION -AppDir app
       - uses: actions/upload-artifact@v6
         with:
           name: installer-win

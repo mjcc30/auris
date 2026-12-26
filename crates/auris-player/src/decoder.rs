@@ -1,20 +1,15 @@
 //! Decoders: PCM via symphonia (FLAC, WAV, AIFF, ALAC, MP3, AAC, MP4, OGG...)
 //! and DSD via the dsd module (DSF/DFF -> DoP). The engine consumes `Chunk`s.
 
-use std::io::{Read, Seek, SeekFrom};
-
-use auris_core::{AudioFormat, AurisError, Codec, Result};
+use auris_core::{AudioFormat, AurisError, Result};
 use auris_sources::SeekRead;
-use symphonia::core::codecs::audio::{AudioDecoder as SymDecoder, AudioDecoderOptions};
-use symphonia::core::codecs::registry::CodecRegistry;
-use symphonia::core::errors::Error as SymError;
-use symphonia::core::formats::probe::{Hint, Probe};
-use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo, TrackType};
-use symphonia::core::io::{MediaSource, MediaSourceStream};
-use symphonia::core::meta::{MetadataOptions, StandardTag};
-use symphonia::core::units::Time;
+use symphonia::core::formats::FormatReader;
+use symphonia::core::meta::StandardTag;
 
 use crate::dsd::DsdDecoder;
+
+mod pcm;
+use pcm::PcmDecoder;
 
 /// Data of a decoded audio block.
 #[derive(Debug)]
@@ -99,42 +94,6 @@ pub trait Decoder: Send {
     fn seek(&mut self, secs: f64) -> Result<()>;
 }
 
-/// Adapter SeekRead -> symphonia MediaSource.
-struct MsWrapper<R: SeekRead> {
-    inner: R,
-    byte_len: Option<u64>,
-}
-
-impl<R: SeekRead> MsWrapper<R> {
-    fn new(mut inner: R) -> Self {
-        // Stream size via seek end (some demuxers, e.g. CAF, need it).
-        let byte_len = inner
-            .seek(SeekFrom::End(0))
-            .ok()
-            .filter(|&end| inner.seek(SeekFrom::Start(0)).ok() == Some(0) && end > 0);
-        MsWrapper { inner, byte_len }
-    }
-}
-
-impl<R: SeekRead> Read for MsWrapper<R> {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        self.inner.read(buf)
-    }
-}
-impl<R: SeekRead> Seek for MsWrapper<R> {
-    fn seek(&mut self, pos: SeekFrom) -> std::io::Result<u64> {
-        self.inner.seek(pos)
-    }
-}
-impl<R: SeekRead> MediaSource for MsWrapper<R> {
-    fn is_seekable(&self) -> bool {
-        true
-    }
-    fn byte_len(&self) -> Option<u64> {
-        self.byte_len
-    }
-}
-
 /// Raw f32le interleaved PCM decoder, no container (line-in capture #75).
 /// Infinite stream: `duration_secs` = None → the engine switches to "live" mode.
 pub struct RawF32Decoder {
@@ -200,192 +159,6 @@ impl Decoder for RawF32Decoder {
     fn seek(&mut self, _secs: f64) -> Result<()> {
         // live stream: the seek has no effect (the UI disables it in live mode)
         Ok(())
-    }
-}
-
-/// Symphonia PCM decoder.
-pub struct PcmDecoder {
-    format: Box<dyn FormatReader>,
-    decoder: Box<dyn SymDecoder>,
-    track_id: u32,
-    spec: OutputSpec,
-    duration: Option<f64>,
-    meta: TrackMeta,
-}
-
-impl PcmDecoder {
-    pub fn new(reader: Box<dyn SeekRead>, ext: &str) -> Result<Self> {
-        let mss = MediaSourceStream::new(Box::new(MsWrapper::new(reader)), Default::default());
-        let mut hint = Hint::new();
-        if !ext.is_empty() {
-            hint.with_extension(ext);
-        }
-        let fmt_opts: FormatOptions = Default::default();
-        let meta_opts: MetadataOptions = Default::default();
-        // Custom registries: symphonia default formats/codecs + WavPack (.wv),
-        // missing from symphonia 0.6's "all-*" features (external crate compatible 0.6).
-        let mut probe = Probe::default();
-        symphonia::default::register_enabled_formats(&mut probe);
-        probe.register_format::<symphonia_codec_wavpack::WavPackReader>();
-        let mut codecs = CodecRegistry::default();
-        symphonia::default::register_enabled_codecs(&mut codecs);
-        codecs.register_audio_decoder::<symphonia_codec_wavpack::WavPackDecoder>();
-        let mut format = probe
-            .probe(&hint, mss, fmt_opts, meta_opts)
-            .map_err(|e| AurisError::UnsupportedFormat(format!("{e}")))?;
-        let track = format
-            .default_track(TrackType::Audio)
-            .ok_or_else(|| AurisError::UnsupportedFormat("pas de piste audio".into()))?;
-        let dec_opts: AudioDecoderOptions = Default::default();
-        let codec_params = track
-            .codec_params
-            .as_ref()
-            .and_then(|c| c.audio())
-            .ok_or_else(|| AurisError::UnsupportedFormat("codec sans parametres audio".into()))?;
-        let decoder = codecs
-            .make_audio_decoder(codec_params, &dec_opts)
-            .map_err(|e| AurisError::UnsupportedFormat(format!("codec non supporte: {e}")))?;
-        let track_id = track.id;
-        let rate = codec_params.sample_rate.unwrap_or(44100);
-        let channels = codec_params
-            .channels
-            .as_ref()
-            .map(|c| c.count() as u8)
-            .unwrap_or(2);
-        let duration = track
-            .duration
-            .and_then(|d| track.time_base.and_then(|tb| tb.calc_duration(d)))
-            .map(|t| t.as_nanos() as f64 / 1e9);
-        let bits = codec_params.bits_per_sample.unwrap_or(16) as u8;
-        let format_info = AudioFormat::Pcm {
-            sample_rate: rate,
-            bits,
-            channels,
-            // .m4a/.mp4 hold AAC or ALAC: the codec id decides.
-            codec: Codec::from_extension(ext).or(match codec_params.codec {
-                symphonia::core::codecs::audio::well_known::CODEC_ID_ALAC => Some(Codec::Alac),
-                symphonia::core::codecs::audio::well_known::CODEC_ID_AAC => Some(Codec::Aac),
-                _ => None,
-            }),
-        };
-        let mut meta = read_metadata(format.as_mut());
-        meta.duration_secs = meta.duration_secs.or(duration);
-        meta.format = Some(format_info);
-        Ok(PcmDecoder {
-            format,
-            decoder,
-            track_id,
-            spec: OutputSpec {
-                rate,
-                channels,
-                bits,
-                is_dsd_dop: false,
-            },
-            duration,
-            meta,
-        })
-    }
-}
-
-impl Decoder for PcmDecoder {
-    fn spec(&self) -> OutputSpec {
-        self.spec
-    }
-    fn duration_secs(&self) -> Option<f64> {
-        self.duration
-    }
-    fn meta(&self) -> &TrackMeta {
-        &self.meta
-    }
-
-    fn next_chunk(&mut self, max_frames: usize) -> Result<Option<ChunkData>> {
-        let channels = self.spec.channels as usize;
-        loop {
-            match self.format.next_packet() {
-                Ok(Some(packet)) => {
-                    if packet.track_id != self.track_id {
-                        continue;
-                    }
-                    match self.decoder.decode(&packet) {
-                        Ok(buf) => {
-                            let n = buf.samples_interleaved();
-                            if n == 0 {
-                                continue;
-                            }
-                            let mut v = vec![0f32; n];
-                            buf.copy_to_slice_interleaved(&mut v);
-                            // Caps the chunk size
-                            let max_samples = max_frames.max(1) * channels;
-                            if v.len() > max_samples {
-                                v.truncate(max_samples);
-                            }
-                            // updates the spec if the decoder changes rate/channels
-                            let spec = buf.spec();
-                            if spec.rate() != self.spec.rate
-                                || spec.channels().count() as u8 != self.spec.channels
-                            {
-                                self.spec.rate = spec.rate();
-                                self.spec.channels = spec.channels().count() as u8;
-                            }
-                            return Ok(Some(ChunkData::F32(v)));
-                        }
-                        Err(SymError::DecodeError(m)) => {
-                            tracing::debug!("pcm: decode error: {m}");
-                            continue;
-                        }
-                        Err(SymError::ResetRequired) => {
-                            self.decoder.reset();
-                            continue;
-                        }
-                        Err(e) => return Err(AurisError::Decode(e.to_string())),
-                    }
-                }
-                Ok(None) => {
-                    tracing::debug!("pcm: next_packet -> None (fin de conteneur)");
-                    return Ok(None);
-                }
-                Err(SymError::ResetRequired) => {
-                    self.decoder.reset();
-                    continue;
-                }
-                Err(e) => return packet_error(e),
-            }
-        }
-    }
-
-    fn seek(&mut self, secs: f64) -> Result<()> {
-        let time = Time::try_from_secs_f64(secs)
-            .ok_or_else(|| AurisError::Decode("seek hors limites".into()))?;
-        self.format
-            .seek(
-                SeekMode::Coarse,
-                SeekTo::Time {
-                    time,
-                    track_id: Some(self.track_id),
-                },
-            )
-            .map_err(|e| AurisError::Decode(format!("seek: {e}")))?;
-        self.decoder.reset();
-        Ok(())
-    }
-}
-
-/// Turns a symphonia packet error into a chunk result. An I/O error
-/// of the stream (NAS off, cable pulled, SMB/HTTP timeout...) is fatal and
-/// propagates to the engine (error message + fallback) instead of ending the track
-/// in silence — except the unexpected EOF, which is a normal container end.
-/// Other demux errors (corrupt packet...) mark the end of the
-/// track as before.
-fn packet_error(e: SymError) -> Result<Option<ChunkData>> {
-    match e {
-        SymError::IoError(io) if io.kind() != std::io::ErrorKind::UnexpectedEof => {
-            tracing::warn!("pcm: erreur de lecture du flux: {io}");
-            Err(AurisError::Decode(format!("lecture du flux: {io}")))
-        }
-        other => {
-            tracing::debug!("pcm: next_packet erreur: {other}");
-            Ok(None)
-        }
     }
 }
 
@@ -665,28 +438,6 @@ mod tests {
         assert_eq!(m.isrc.as_deref(), Some("DEUM71800001"));
         assert_eq!(m.copyright.as_deref(), Some("© 2018"));
         assert_eq!(m.label.as_deref(), Some("DG"));
-    }
-
-    #[test]
-    fn erreur_io_reseau_est_fatale_mais_pas_l_eof() {
-        // NAS unreachable during playback -> the error propagates (no
-        // silent end of track that would make it look like the song is over).
-        let e = SymError::IoError(std::io::Error::new(
-            std::io::ErrorKind::TimedOut,
-            "NAS injoignable",
-        ));
-        assert!(packet_error(e).is_err());
-        // unexpected EOF = normal container end.
-        let e = SymError::IoError(std::io::Error::new(
-            std::io::ErrorKind::UnexpectedEof,
-            "eof",
-        ));
-        assert!(matches!(packet_error(e), Ok(None)));
-        // corrupt packet = end of track, as before.
-        assert!(matches!(
-            packet_error(SymError::DecodeError("corrompu")),
-            Ok(None)
-        ));
     }
 
     #[test]

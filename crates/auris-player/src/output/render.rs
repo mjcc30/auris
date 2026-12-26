@@ -278,7 +278,9 @@ pub(crate) fn render_samples<T: WriteOut>(
                     *off += src_ch;
                     frames_written += 1;
                 }
-                *off >= v.len()
+                // half a frame left at the end is dropped: waiting for it
+                // would loop for ever (#1080)
+                *off / src_ch >= frames
             }
             Some(Stash::Dop(v, off)) => {
                 let frames = v.len() / src_ch;
@@ -300,7 +302,7 @@ pub(crate) fn render_samples<T: WriteOut>(
                     *off += src_ch;
                     frames_written += 1;
                 }
-                *off >= v.len()
+                *off / src_ch >= frames
             }
             None => true,
         };
@@ -465,3 +467,7 @@ mod declick_tests;
 #[cfg(test)]
 #[path = "dop_gap_tests.rs"]
 mod dop_gap_tests;
+
+#[cfg(test)]
+#[path = "render_frame_tests.rs"]
+mod render_frame_tests;

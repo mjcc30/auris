@@ -96,6 +96,12 @@ fn file_date(path: &std::path::Path) -> Option<i64> {
     i64::try_from(since.as_secs()).ok()
 }
 
+/// Extension of a URI, without its query and fragment.
+pub(crate) fn extension_of(uri: &str) -> &str {
+    let last = uri.rsplit('.').next().unwrap_or("");
+    last.split(['?', '#']).next().unwrap_or("")
+}
+
 /// Probes a file and records it in the index.
 pub(crate) async fn probe_and_store(
     covers: &CoverStore,
@@ -109,18 +115,10 @@ pub(crate) async fn probe_and_store(
         panic!("simulated probe panic");
     }
     let reader = sources.open_uri(uri).await?;
-    let ext = uri
-        .rsplit('.')
-        .next()
-        .unwrap_or("")
-        .split(['?', '#'])
-        .next()
-        .unwrap_or("")
-        .to_string();
     // Local path if available: ffprobe probes the file directly (#54).
     let local_path = sources.local_path_for_uri(uri);
     let modified_at = local_path.as_deref().and_then(file_date);
-    let (meta, _spec, dur) = probe_meta_with_path(reader, &ext, local_path)?;
+    let (meta, _spec, dur) = probe_meta_with_path(reader, extension_of(uri), local_path)?;
     let (source_id, rel) =
         auris_sources::parse_src_uri(uri).ok_or_else(|| AurisError::InvalidUri(uri.into()))?;
     let mut t = Track::new(uri.to_string(), source_id);
