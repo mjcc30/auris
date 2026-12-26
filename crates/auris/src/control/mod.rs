@@ -35,7 +35,13 @@ const POLL: Duration = Duration::from_millis(200);
 pub(crate) fn run(command: ControlCommand) -> Result<i32> {
     match command {
         ControlCommand::Status(args) => Ok(status(&Instance::find(&args))),
-        ControlCommand::Start(args) => start(&Instance::find(&args), &args),
+        ControlCommand::Start { instance, open } => {
+            let code = start(&Instance::find(&instance), &instance)?;
+            if open && code == 0 {
+                open_page(&instance)?;
+            }
+            Ok(code)
+        }
         ControlCommand::Stop(args) => stop(&Instance::find(&args)),
         ControlCommand::Restart(args) => restart(&Instance::find(&args), &args),
         ControlCommand::Reload(args) => reload(&Instance::find(&args)),
@@ -87,6 +93,11 @@ fn start(instance: &Instance, args: &InstanceArgs) -> Result<i32> {
     if let Some(unit) = &instance.unit {
         return process::run(&unit.systemctl("start"));
     }
+    if let Some(port) = instance.port_in_use() {
+        bail!(
+            "port {port} is used by another program: close it, or set another `port` in config.toml"
+        );
+    }
     let mut argv = vec!["serve".to_string(), "--no-open".into()];
     if let Some(p) = args.port {
         argv.extend(["--port".into(), p.to_string()]);
@@ -97,8 +108,25 @@ fn start(instance: &Instance, args: &InstanceArgs) -> Result<i32> {
     launch(&argv, args)
 }
 
+/// Opens the page of the server once it answers: one just started by
+/// systemctl may not yet.
+fn open_page(args: &InstanceArgs) -> Result<()> {
+    let deadline = Instant::now() + START_TIMEOUT;
+    loop {
+        if let Some(r) = Instance::find(args).running() {
+            return process::open_page(&format!("http://{}/", r.addr));
+        }
+        if Instant::now() > deadline {
+            bail!("the server does not answer yet: see `auris logs`");
+        }
+        std::thread::sleep(POLL);
+    }
+}
+
 /// Starts a detached server and waits until it answers.
 fn launch(argv: &[String], args: &InstanceArgs) -> Result<i32> {
+    // the message box of `auris-launcher` shows it to someone without a terminal
+    let log = || Instance::by_hand(args).log_file().display().to_string();
     let mut child = process::spawn_detached(argv)?;
     let deadline = Instant::now() + START_TIMEOUT;
     while Instant::now() < deadline {
@@ -108,13 +136,14 @@ fn launch(argv: &[String], args: &InstanceArgs) -> Result<i32> {
             return Ok(0);
         }
         if let Some(status) = child.try_wait()? {
-            bail!("the server stopped at startup ({status}): see `auris logs`");
+            bail!("the server stopped at startup ({status}): see {}", log());
         }
         std::thread::sleep(POLL);
     }
     bail!(
-        "the server (pid {}) does not answer yet: see `auris logs`",
-        child.id()
+        "the server (pid {}) does not answer yet: see {}",
+        child.id(),
+        log()
     )
 }
 
