@@ -2,10 +2,11 @@
 //! compared with what runs; what can change live is applied, the rest is named.
 
 use std::collections::BTreeSet;
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use auris_core::{MutexExt, ReloadReport, RwLockExt, Source, StopReply};
+use auris_core::{MutexExt, ReloadReport, RwLockExt, Settings, Source, StopReply};
 use auris_web::{AppState, ServerControl};
 use toml::{Table, Value};
 
@@ -19,7 +20,8 @@ const REPLY_DELAY: Duration = Duration::from_millis(100);
 pub(crate) struct Reloader {
     args: ServeArgs,
     /// Settings and sources live in [`AppState`]: theirs here are the ones of
-    /// the startup.
+    /// the startup, except `network.mpd_server`, which follows the switch.
+    /// Never held while waiting for the settings: a save holds them.
     running: Mutex<AppConfig>,
     /// `AURIS_DATA_DIR` was set by the user, and wins over the file.
     data_dir_from_env: bool,
@@ -66,6 +68,35 @@ impl Reloader {
         change(&mut self.running.lock_or_recover());
     }
 
+    /// Persists the settings the API changed. Only switching MPD on replaces
+    /// `mpd_port = 0`: written by hand and not loaded yet, it must survive the
+    /// other settings (#1087).
+    pub(crate) fn save_settings(&self, dir: &Path, settings: &Settings) -> anyhow::Result<()> {
+        let mut running = self.running.lock_or_recover();
+        let mpd = settings.network.mpd_server;
+        let switched_on = mpd && !running.settings.network.mpd_server;
+        AppConfig::update(dir, |c| {
+            c.settings = settings.clone();
+            if switched_on {
+                c.give_mpd_a_port();
+            }
+        })?;
+        running.settings.network.mpd_server = mpd;
+        if switched_on {
+            running.give_mpd_a_port();
+        }
+        Ok(())
+    }
+
+    /// See [`AppConfig::restore_toml`].
+    pub(crate) fn restore_config(&self, dir: &Path, bytes: &[u8]) -> anyhow::Result<bool> {
+        let mpd_off = AppConfig::restore_toml(dir, bytes)?;
+        if mpd_off {
+            self.note(|c| c.settings.network.mpd_server = false);
+        }
+        Ok(mpd_off)
+    }
+
     /// Nothing is applied when config.toml is missing, unreadable or invalid.
     /// config.toml is never written: the user is editing it.
     fn reload(&self, state: &AppState) -> Result<ReloadReport, String> {
@@ -79,7 +110,7 @@ impl Reloader {
         self.args.apply_to(&mut new);
         new.validate().map_err(|e| format!("{e:#}"))?;
 
-        let mut running = self.running.lock_or_recover();
+        let running = self.running.lock_or_recover().clone();
         let sources = state.sources.list();
         let settings = state.settings.read_or_recover().clone();
         let mut live = running.clone();
@@ -105,14 +136,18 @@ impl Reloader {
                 .apply_sources(new.sources)
                 .map_err(|e| format!("sources : {e}"))?;
         }
+        let mpd_server = new.settings.network.mpd_server;
         if settings != new.settings {
             state.apply_settings(new.settings);
         }
         if running.update_channel != new.update_channel {
             let channel = auris_updater::UpdateChannel::parse(&new.update_channel);
             state.updater.set_channel(channel);
-            running.update_channel = new.update_channel;
         }
+        self.note(|c| {
+            c.settings.network.mpd_server = mpd_server;
+            c.update_channel = new.update_channel;
+        });
         tracing::info!(
             "config.toml reloaded: applied {:?}, restart required for {:?}",
             report.applied,

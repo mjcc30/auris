@@ -261,11 +261,6 @@ export function useIntegrationsNetworkSections({
               onChange={(e) => setNetwork("hostname", e.target.value.trim() || null)} />
           </SetRow>
         ),
-        show("Enceinte DLNA", "MediaRenderer UPnP AVTransport BubbleUPnP Hi-Fi Cast diffuser") && (
-          <SetRow key="dlna" label="Enceinte DLNA" desc="Auris apparaît comme enceinte DLNA (AVTransport + volume) dans BubbleUPnP, Hi-Fi Cast… pour recevoir de la musique poussée depuis un autre appareil">
-            <Switch checked={nw.dlna_renderer} label="DLNA" onChange={(v) => setNetwork("dlna_renderer", v)} />
-          </SetRow>
-        ),
         show("Interfaces réseau", "État Ethernet/Wi-Fi, route par défaut, activer/désactiver") && (
           <SetRow key="netif" label="Interfaces réseau" desc="État des interfaces (Ethernet + Wi-Fi peuvent être actives en même temps) — activer/désactiver exige les droits root/administrateur">
             <NetInterfaces say={say} />
@@ -297,16 +292,6 @@ export function useIntegrationsNetworkSections({
         show("Liens de partage", "URL publiques /share/<token> pour écouter une piste, un album ou une playlist depuis un autre appareil") && (
           <SetRow key="shares" label="Liens de partage" desc={shares.length ? `${shares.length} lien(s) actif(s)` : "aucun lien actif"}>
             <button className="btn ghost sm" onClick={loadShares}><Icon name="refresh" size={16} /> Actualiser</button>
-          </SetRow>
-        ),
-        show("API Subsonic", "Serveur compatible Subsonic (lecture seule) pour clients tiers : DSub, Ultrasonic, Strawberry…") && (
-          <SetRow key="subsonic" label="API Subsonic" desc="Serveur compatible Subsonic (lecture seule) pour clients tiers : DSub, Ultrasonic, Strawberry…">
-            <code>{window.location.origin}/rest</code>
-          </SetRow>
-        ),
-        show("Serveur MPD", "Protocole MPD sur port 6600 pour clients tiers : Cantata, Mpdroid, MALP, mconnectHD…") && (
-          <SetRow key="mpd" label="Serveur MPD" desc="Protocole MPD (Music Player Daemon) pour clients tiers : Cantata, Mpdroid, MALP, mconnectHD…">
-            <code>{window.location.hostname}:6600</code>
           </SetRow>
         ),
       ].filter(Boolean) as React.ReactNode[],

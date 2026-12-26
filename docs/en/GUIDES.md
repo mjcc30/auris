@@ -109,6 +109,29 @@ Screenshot: [screenshot-multiroom.png](../assets/screenshot-multiroom.png).
 
 **What to observe**: the DLNA server's containers appear like any other source (ContentDirectory browsing), with the health dot on the Sources view. Screenshot: [screenshot-sources.png](../assets/screenshot-sources.png).
 
+## Music apps: Subsonic, MPD, DLNA (#1087)
+
+**Where**: **Settings → Music apps**. One switch for each server other apps connect to, all on
+by default, with the address to copy:
+
+| Server | Apps, for example | What to type in the app |
+|---|---|---|
+| Subsonic API | Symfonium | the address shown (without `/rest`), any user name, the access token as the password |
+| MPD server | MPDroid, M.A.L.P. | the host and port shown, the access token as the password |
+| DLNA speaker | an app that casts to UPnP/DLNA speakers | nothing: choose the device in the app. The access token does not protect it |
+
+Without an access token, any device on the network can use these servers: the section warns
+about it and leads to the setting.
+
+**Test step by step**:
+1. Connect Symfonium and an MPD app with the values shown.
+2. Switch Subsonic off: the app reports that the server refuses it. Switch it on again.
+3. Switch MPD off: the MPD app loses its connection. Switch it on: it connects again.
+
+**What to observe**: nothing needs a restart. If another program holds the MPD port, the
+section says so. See [the Subsonic API](API.md#subsonic-api-server--79-103-840-1086) and
+[the MPD server](API.md#mpd-server-line-protocol-dedicated-port--80).
+
 ## CamillaDSP bridge — convolution / room correction (#82)
 
 **Where**: **Settings → CamillaDSP — convolution / room correction**.

@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use auris_core::Track;
+use auris_core::{DEFAULT_MPD_PORT, Track};
 use auris_library::Library;
 use auris_player::PlayerEngine;
 use auris_sources::SourcesManager;
@@ -114,6 +114,8 @@ fn live_keys_are_applied_and_the_others_named_896() {
     assert_eq!(
         applied,
         strings([
+            // `mpd_port = 0` switches MPD off at once (#1087)
+            "settings.network.mpd_server",
             "settings.playback.max_volume",
             "settings.system.device_name",
             "update_channel"
@@ -280,6 +282,89 @@ fn what_the_api_changed_live_is_not_a_change_896() {
     f.edit(change);
     f.reloader.note(change);
     assert_eq!(f.reload().unwrap(), (vec![], vec![]));
+}
+
+/// What `PUT /api/settings` does: the memory first, then the file.
+fn save(f: &Fixture, change: impl FnOnce(&mut Settings)) {
+    let mut settings = f.state.settings.read().unwrap().clone();
+    change(&mut settings);
+    f.state.apply_settings(settings.clone());
+    f.reloader.save_settings(&f.dir, &settings).unwrap();
+}
+
+/// `mpd_port` and the MPD switch, as the next start would read them.
+fn next_start(f: &Fixture) -> (u16, bool) {
+    let cfg = AppConfig::load(Some(f.dir.clone())).unwrap();
+    (cfg.mpd_port, cfg.settings.network.mpd_server)
+}
+
+#[test]
+fn a_port_zero_written_by_hand_survives_another_setting_1087() {
+    let f = Fixture::new(ServeArgs::default());
+    f.write("mpd_port = 0\n");
+    for volume in [60, 70] {
+        save(&f, |s| s.playback.max_volume = volume);
+        assert_eq!(next_start(&f), (0, false));
+    }
+    // switched off and on in the UI: that is a request to have it back
+    save(&f, |s| s.network.mpd_server = false);
+    save(&f, |s| s.network.mpd_server = true);
+    assert_eq!(next_start(&f), (DEFAULT_MPD_PORT, true));
+}
+
+#[test]
+fn mpd_switched_on_after_port_zero_survives_a_restart_1087() {
+    let started = |f: &Fixture| {
+        f.write("mpd_port = 0\n");
+        let config = AppConfig::load(Some(f.dir.clone())).unwrap();
+        f.state.apply_settings(config.settings.clone());
+        f.reloader.note(|c| *c = config);
+    };
+    let reloaded = |f: &Fixture| {
+        f.write("mpd_port = 0\n");
+        f.reload().unwrap();
+    };
+    let restored = |f: &Fixture| {
+        assert!(
+            f.reloader
+                .restore_config(&f.dir, b"mpd_port = 0\n")
+                .unwrap()
+        );
+        // done by the restore route
+        f.state.settings.write().unwrap().network.mpd_server = false;
+    };
+    let cases = [
+        ("start", &started as &dyn Fn(&Fixture)),
+        ("reload", &reloaded),
+        ("restore", &restored),
+    ];
+    for (name, port_zero) in cases {
+        let f = Fixture::new(ServeArgs::default());
+        port_zero(&f);
+        save(&f, |s| s.playback.max_volume = 60);
+        assert_eq!(next_start(&f), (0, false), "{name}");
+        save(&f, |s| s.network.mpd_server = true);
+        assert_eq!(next_start(&f), (DEFAULT_MPD_PORT, true), "{name}");
+    }
+}
+
+/// The settings stay locked while they are saved: a reload that waits for them
+/// must not hold what the save needs.
+#[test]
+fn a_reload_and_a_save_do_not_block_each_other_1087() {
+    let f = Fixture::new(ServeArgs::default());
+    f.edit(|c| c.settings.playback.max_volume = 60);
+    let (reloader, dir, state) = (&f.reloader, &f.dir, f.state.clone());
+    let saved = std::thread::scope(|s| {
+        let settings = f.state.settings.read().unwrap();
+        s.spawn(move || reloader.reload(&state).unwrap());
+        std::thread::sleep(Duration::from_millis(300)); // now waits for the settings
+        let (tx, rx) = std::sync::mpsc::channel();
+        let copy = settings.clone();
+        s.spawn(move || tx.send(reloader.save_settings(dir, &copy).is_ok()));
+        rx.recv_timeout(Duration::from_secs(5))
+    });
+    assert_eq!(saved, Ok(true));
 }
 
 #[tokio::test]

@@ -445,7 +445,7 @@ async fn restore_uses_config_restore_sink_and_propagates_rejection_702() {
     state.config_restore_sink = Some(Arc::new(move |bytes: &[u8]| {
         seen2.lock().unwrap().push(bytes.to_vec());
         if bytes.starts_with(b"port = ") {
-            Ok(())
+            Ok(false)
         } else {
             Err("TOML invalide".into())
         }

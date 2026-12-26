@@ -10,6 +10,13 @@
 - Still open: #841, part 2 (remote tracks in favorites and playlists).
 - #934 waits for the CasaOS guide to be followed on a real CasaOS.
 
+## 2026-12-26 — #1087 switches for Subsonic, MPD and DLNA (branch, no PR yet)
+
+- Branch `feat/music-apps-settings`, on top of the Subsonic branch of #1086: its PR opens after that one is merged, and needs the owner's approval of the screenshots.
+- `settings.network.subsonic_server` and `mpd_server`; the MPD port stays in `mpd_port` (`0` still means off). A version older than the switches opens MPD again, even switched off.
+- **Still to try**: Symfonium, a real MPD app, the real machines, a real phone and Safari.
+- **Noticed, not changed**: a second settings switch clicked before the first save answers undoes it (`updateSettings` in `ui/src/App.tsx`).
+
 ## 2026-12-25 (v108) — 0.9.1 notes and guides (#1076)
 
 - **Merged since the notes of #999**: #1004, #1005, #1006, #1012, #1013, #1019, #1024 to #1027, #1030, #1032, #1034, #1038, #1043, #1044, #1048, #1050, #1051, #1054, #1056, #1057, #1064, #1065 and #1067. Causes, measurements and limits are in each PR body; the user-visible part is in `docs/en/CHANGELOG.md`.
