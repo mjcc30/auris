@@ -149,9 +149,27 @@ class ReleasePackagesTest(unittest.TestCase):
         for text in texts:
             self.assertTrue(text.startswith('"{cm:'), text)
         self.assertIn('Name: "{group}\\{cm:UninstallProgram,Auris}"', ISS)
-        self.assertIn('Name: "{group}\\{cm:QuitAuris}"', ISS)
+        self.assertIn('Name: "{group}\\{cm:StopAuris}"', ISS)
         for language in ("french", "english"):
-            self.assertRegex(ISS, rf"(?m)^{language}\.QuitAuris=\S")
+            self.assertRegex(ISS, rf"(?m)^{language}\.StopAuris=\S")
+
+    def test_windows_installer_shows_the_auris_icon(self):
+        """#1098: the installer, each shortcut and the list of installed programs."""
+        icon = (ROOT / "packaging/windows/auris.ico").read_bytes()
+        # Width of each image; 0 means 256.
+        self.assertEqual([icon[6 + 16 * i] for i in range(icon[4])], [16, 32, 48, 0])
+        self.assertIn("\nSetupIconFile=auris.ico\n", ISS)
+        self.assertIn("\nUninstallDisplayIcon={app}\\auris.ico\n", ISS)
+        self.assertIn('\nSource: "auris.ico"; DestDir: "{app}"', ISS)
+        shortcuts = re.findall(r'^Name: .*; Filename: .*', ISS, flags=re.M)
+        self.assertEqual(len(shortcuts), 4)
+        for line in shortcuts:
+            self.assertIn('; IconFilename: "{app}\\auris.ico"', line)
+
+    def test_windows_installer_removes_the_old_stop_shortcut(self):
+        """#1098: in both languages, an update can be installed in the other one."""
+        for name in ("Quit Auris", "Quitter Auris"):
+            self.assertIn(f'\nType: files; Name: "{{group}}\\{name}.lnk"\n', ISS)
 
     def test_windows_installer_opens_no_console_window(self):
         """#1092: everything a person can click, and the start at login, goes through the launcher."""

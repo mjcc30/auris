@@ -58,7 +58,7 @@ archives the updater reads.
 
 The installer copies two programs (#1092). `auris.exe` is a console program. The shortcuts
 and the start at login use `auris-launcher.exe`, which runs `auris.exe` without a window and
-shows a message when it fails: alone, it runs `auris start --open`; "Quit Auris" runs
+shows a message when it fails: alone, it runs `auris start --open`; "Stop Auris" runs
 `auris stop`. The `.zip` holds both, the `.tar.gz` of the updater only `auris.exe`: keep these
 commands working, an older launcher uses them after an update from the web page.
 

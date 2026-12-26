@@ -62,14 +62,22 @@ $answer = "$(& "$dir\auris.exe" version)"
 if (-not $answer.StartsWith("auris $Version (")) { throw "auris version: '$answer'" }
 $answer
 
-# #1092: no console window, a quiet start at login, an entry to quit.
+# #1092: no console window, a quiet start at login, an entry to stop.
 if (Get-Startup HKCU) { throw "the old start at login is still there: $(Get-Startup HKCU)" }
 if ((Get-Startup HKLM) -ne "`"$launcher`" start") { throw "start at login: '$(Get-Startup HKLM)'" }
 $shell = New-Object -ComObject WScript.Shell
-$links = Get-ChildItem "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Auris\*.lnk" |
+$menu = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Auris"
+$links = Get-ChildItem "$menu\*.lnk" |
     ForEach-Object { $shell.CreateShortcut($_.FullName) } | Where-Object TargetPath -eq $launcher
 $arguments = ($links | ForEach-Object { "[$($_.Arguments)]" } | Sort-Object) -join " "
 if ($arguments -ne "[] [stop]") { throw "arguments of the shortcuts to the launcher: $arguments" }
+
+# #1098: a clear name and the icon of Auris.
+if (-not (Test-Path "$menu\Stop Auris.lnk")) { throw "no 'Stop Auris' in the Start menu: $((Get-ChildItem $menu).Name)" }
+foreach ($icon in @($links.IconLocation) + $entry.DisplayIcon) {
+    $file = $icon -replace ',\d+$'
+    if ($file -notlike "*.ico" -or -not (Test-Path $file)) { throw "not the icon of Auris: '$icon'" }
+}
 
 # The start at login. A console window belongs to the program in it, or to its host.
 $consoles = "auris", "conhost", "OpenConsole", "WindowsTerminal"
@@ -80,11 +88,13 @@ if ($windows) { throw "Auris opened a window: $($windows.Name)" }
 $page = Invoke-WebRequest http://127.0.0.1:3000/ -TimeoutSec 10
 if ($page.StatusCode -ne 200) { throw "the page of Auris answers $($page.StatusCode)" }
 
-# A new version over a running Auris.
+# A new version over a running Auris, with the shortcuts of the installers before #1098.
+foreach ($old in "Quit Auris", "Quitter Auris") { Copy-Item "$menu\Stop Auris.lnk" "$menu\$old.lnk" }
 Invoke-Program .\auris-setup-x64.exe "$silent /DIR=`"$dir`""
 Assert-Stopped 1
+if (Test-Path "$menu\Quit*.lnk") { throw "old shortcuts left: $((Get-ChildItem "$menu\Quit*.lnk").Name)" }
 
-# "Quit Auris" in the Start menu.
+# "Stop Auris" in the Start menu.
 Invoke-Program $launcher "start"
 Invoke-Program $launcher "stop"
 Assert-Stopped 2

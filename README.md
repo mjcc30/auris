@@ -39,7 +39,7 @@ A cross-platform audiophile music player in a **single Rust binary** — the Vol
    If Windows asks about the network, click **Allow**.
 
 Auris runs without a window: closing the page does not stop Auris. To open the page
-again, choose **Auris** in the Start menu; to stop Auris, choose **Quit Auris**. To
+again, choose **Auris** in the Start menu; to stop Auris, choose **Stop Auris**. To
 update, download and run the installer again.
 
 Optional check: compare the SHA-256 of the file with

@@ -39,7 +39,7 @@ Lecteur audiophile cross-plateforme en **un seul binaire Rust** — l'esprit Vol
 
 Auris fonctionne sans fenêtre : fermer la page n'arrête pas Auris. Pour rouvrir la
 page, choisissez **Auris** dans le menu Démarrer ; pour arrêter Auris, choisissez
-**Quitter Auris**. Pour mettre à jour, téléchargez et relancez l'installeur.
+**Arrêter Auris**. Pour mettre à jour, téléchargez et relancez l'installeur.
 
 Vérification facultative : comparez l'empreinte SHA-256 du fichier avec
 [checksums-installer-win.txt](https://github.com/mjcc30/auris/releases/download/nightly/checksums-installer-win.txt).
