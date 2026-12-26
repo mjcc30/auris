@@ -22,14 +22,17 @@ the system install, any other account the user install (#1041).
 | Mode | Binary | Data | Service | Update |
 |---|---|---|---|---|
 | `--user` | `~/.local/bin/auris` | `~/.local/share/auris` | `systemctl --user` (unit `~/.config/systemd/user/auris.service`, linger recommended on headless) | from the web UI or with `auris update`, no `sudo` |
-| `--system` | `/usr/local/bin/auris` | `/var/lib/auris` | `auris.service`, runs as the `auris` user, starts at boot | run the install command again: your `config.toml` is kept, with a dated copy |
+| `--system` | `/usr/local/bin/auris` | `/var/lib/auris` | `auris.service`, runs as the `auris` user, starts at boot | from the web UI (needs `sudo` and `curl`), or run the install command again: your `config.toml` is kept, with a dated copy |
 
 In a user install the binary replaces itself (#422): it checks the SHA-256 of the
 download against the official `checksums-<triple>.txt`, restores the old binary
-(`auris.old`) on failure, and deletes `auris.old` at the next start. A system
-install cannot do this by itself: the script does not install the
-[privileged helper](PACKAGING.md#self-update-from-the-settings-ui-system-installs-309),
-see #984.
+(`auris.old`) on failure, and deletes `auris.old` at the next start. In a system
+install, a [root helper](PACKAGING.md#self-update-from-the-settings-ui-system-installs-309)
+does it after its own check. The script, the `.deb`, the `.rpm` and the disk images
+install this helper.
+
+**A system install of 0.9.1 or older has no helper: update it by hand once**, with the
+new package or by running the script again (#984).
 
 ### Uninstall
 
@@ -201,7 +204,8 @@ sudo dnf install ./auris-*-1.x86_64.rpm
 
 Auris runs without a window: closing the page does not stop Auris. To open the page
 again, choose **Auris** in the Start menu; to stop Auris, choose **Stop Auris**. To
-update, download and run the installer again: it stops Auris by itself.
+update, download and run the installer again: it stops Auris by itself. The update
+button of the page cannot do it, and tells you the same.
 
 Auris also starts with Windows, without opening the page, unless you untick that box
 during the installation. On a PC with several accounts, it starts for each person who

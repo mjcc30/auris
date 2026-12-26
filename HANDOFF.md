@@ -6,9 +6,17 @@
 - Then the owner sets the tag on the merge commit and approves the `release` environment. No stable release is on GitHub yet.
 - After the publication: run the brew, winget and flatpak `update-*.py` scripts of `docs/en/PACKAGING.md` (not `update-nix.py`: its patterns no longer match `flake.nix`, so it would pair the stable hashes with the nightly address). The Homebrew tap and the winget package do not exist yet: once they do, remove "Not available yet" from the two install pages. The disk images need a manual run of `image.yml` with the version.
 - Also open: #1069 (tests only, #1053).
-- Then: the UI series #904 to #910, #955, #958, #959, #973 to #976, #978, #984 (system installs cannot update themselves), #1011, #1014, #1031, #1060, #1062 and #1066.
+- Then: the UI series #904 to #910, #955, #958, #959, #973 to #976, #978, #1011, #1014, #1031, #1060, #1062 and #1066.
 - Still open: #841, part 2 (remote tracks in favorites and playlists).
 - #934 waits for the CasaOS guide to be followed on a real CasaOS.
+
+## 2026-12-26 — #984 system installs update from the web page (branch, no PR yet)
+
+- The root helper `packaging/auris-self-install` and its sudoers rule (`.sudoers`, one copy of each) come with the `.deb`, the `.rpm`, `install.sh --system` and the disk images. `Updater::install_mode` alone decides: folder writable, or helper accepted by `sudo -n -l`, or by hand (`by_hand.rs`, which also holds the container image).
+- **Pitfall**: `systemctl --no-block restart` from the service still fails (15 of 15): systemd stops sudo and the helper with the service before they answer. The helper uses `systemd-run --on-active=1` (15 of 15 succeed).
+- **Pitfall**: the two files are not configuration files of the packages, on purpose: `apt remove` must take the sudoers rule away.
+- **Known limits**: a system install of 0.9.1 or older is updated by hand once. A restart by re-exec closes the connection without an answer, as before.
+- **Still to try**: the real Raspberry Pi, a 32-bit system, a disk image, the Windows installer.
 
 ## 2026-12-26 — #1096 MPD apps, part 2 of 2: playlists and covers (branch, no PR yet)
 
