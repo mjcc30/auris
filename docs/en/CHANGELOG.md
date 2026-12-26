@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- System installs on Linux (`.deb`, `.rpm`, `install.sh --system`, disk images) update from **Settings → System**, on the stable and on the nightly channel, and "Restart Auris" no longer reports a failure (#984). **A system install of 0.9.1 or older must be updated by hand once**: install the new package, or run `install.sh` again. It needs `sudo` and `curl`, which the packages recommend.
+- An install that cannot update itself (Windows after the installer, a Linux system without `sudo`) says how to update instead of failing with a technical message, and downloads nothing (#984).
+
 ## 0.9.1
 
 0.9.0 was only published as a Docker image: its [own notes](RELEASE-NOTES-0.9.0.md) apply to this version too.

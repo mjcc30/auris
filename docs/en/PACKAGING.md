@@ -70,33 +70,49 @@ does not start Auris again.
 ## Self-update from the Settings UI (system installs) (#309)
 
 Settings → System lets the user check, install and restart Auris in one click.
-When the binary is root-owned (`.deb`/`.rpm`/manual install in `/usr/local/bin`),
-the service user cannot replace it directly: install the privileged helper once:
+In a system install the program belongs to root, so the service (user `auris`)
+cannot replace it: a root helper does. The `.deb`, the `.rpm`, `install.sh --system`
+and the disk images install it, with nothing to do by hand (#984):
 
-```bash
-sudo install -m 755 packaging/auris-self-install /usr/local/sbin/auris-self-install
-sudo sh -c 'echo "auris ALL=(root) NOPASSWD: /usr/local/sbin/auris-self-install \"\", /usr/local/sbin/auris-self-install --restart" > /etc/sudoers.d/auris-self-install'
-sudo chmod 440 /etc/sudoers.d/auris-self-install
-sudo visudo -c   # validate the sudoers syntax
-```
+| File of the repository | Installed as | Mode |
+|---|---|---|
+| `packaging/auris-self-install` | `/usr/local/sbin/auris-self-install` | root, 755 |
+| `packaging/auris-self-install.sudoers` | `/etc/sudoers.d/auris-self-install` | root, 440 |
 
-**Exact arguments are mandatory (#422)**: `""` = no argument, plus `--restart`.
-Without them, the rule lets the `auris` user pass any arguments to the helper —
-and the old helper copied `$1` to `$2` as root without verification (trivial root
-privesc for any process compromised under `auris`).
+It needs `sudo` and `curl`, which the packages recommend. The rule is there even when
+`sudo` comes later. Removing the package, or running `uninstall.sh`, removes both files.
 
-With this locked-down rule, the updater stages the downloaded archive at a fixed
-path (`/var/lib/auris/update/auris-nightly.tar.gz`) then calls
-`sudo -n /usr/local/sbin/auris-self-install` with **no argument**: the helper
-re-downloads the official release checksums over HTTPS, verifies the staged
-archive sha256, refuses on mismatch, then installs to the fixed target
-(`/usr/local/bin/auris` by default; overridable via the root-owned
-`/etc/auris/update.conf`) keeping a `.old` backup. “Restart Auris” runs
-`sudo -n /usr/local/sbin/auris-self-install --restart`. Any other argument is
-rejected (exit 64). Without the helper, user-level installs keep the direct
-self-update, and a failed check is displayed as a clear message (never
-“vundefined”).
+**0.9.1 and older do not have the helper**: update such a system install by hand once
+(new `.deb` or `.rpm`, or `install.sh` again). The next updates work from the web page.
 
+**Exact arguments are mandatory (#422)**: in the rule, `""` means no argument, and the
+only other call allowed is `--restart`. Without them, the rule would accept any argument.
+The helper answers any other one with exit code 64.
+
+What happens during an update:
+
+1. The updater downloads the archive, checks it, and puts it at a fixed path,
+   `/var/lib/auris/update/auris-nightly.tar.gz` (the name is the same for a stable release).
+2. It calls `sudo -n /usr/local/sbin/auris-self-install`. The helper copies the archive to
+   a folder of root, because the service can change the first one at any time.
+3. The helper downloads the official checksums over HTTPS and compares its copy with the
+   latest stable release, then with the nightly. The service cannot tell it which one to
+   expect. Any other archive is refused.
+4. It installs that copy as `/usr/local/bin/auris` and keeps the previous program as
+   `auris.old`.
+
+"Restart Auris" runs `sudo -n /usr/local/sbin/auris-self-install --restart`. The restart
+starts one second later from a systemd unit of its own: done by the helper itself, it
+would stop the helper before Auris can answer.
+
+`/etc/auris/update.conf`, a shell file of root, is optional. `TAG` accepts one release
+only: `TAG=nightly`, or a version such as `TAG=v0.9.1`, which also refuses the later ones.
+`TARGET` is the program to replace, `SERVICE` the unit to restart.
+
+An install that can neither write the folder of its program nor use the helper refuses the
+update before any download, and the notes of an available update start with what to do. This
+is the case of a system install without `sudo`, and of Windows in `C:\Program Files`: run
+the new `auris-setup-x64.exe` there. "Restart Auris" still works: Auris starts itself again.
 
 ### User installs (Linux) — part B of #422
 
@@ -106,9 +122,7 @@ Run without root, `install.sh` installs into the user's profile
 the updater replaces the binary itself (re-exec, PID kept, `auris.old` backup then
 cleanup), verifies the minisign signature (nightly channel, see below) and the
 sha256 against `checksums-<triple>.txt` before installing
-(rustls TLS, no bundled OpenSSL) and restores the backup on failure. The `--system`
-(root) mode needs the locked-down helper above, which the script does not install.
-That helper reads the checksums of the `nightly` release unless `TAG` says otherwise (#984).
+(rustls TLS, no bundled OpenSSL) and restores the backup on failure.
 
 
 ## Power control from the UI (system installs) (#771)

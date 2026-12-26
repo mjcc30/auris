@@ -65,8 +65,10 @@ if [ -f "$INSTALL_DIR/$BIN_NAME" ]; then
   rm -f "$INSTALL_DIR/$BIN_NAME"
   log "Binaire supprimé."
 fi
-if [ "$MODE" = "system" ] && [ -f /etc/sudoers.d/auris-power ]; then
-  rm -f /etc/sudoers.d/auris-power
+# The previous program, kept by an update from the web page.
+rm -f "$INSTALL_DIR/$BIN_NAME.old"
+if [ "$MODE" = "system" ]; then
+  rm -f /etc/sudoers.d/auris-power /etc/sudoers.d/auris-self-install /usr/local/sbin/auris-self-install
 fi
 if [ "$MODE" = "system" ] && id "$USER_NAME" >/dev/null 2>&1; then
   if [ "$PURGE" -eq 1 ]; then

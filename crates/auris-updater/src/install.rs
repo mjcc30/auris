@@ -30,12 +30,39 @@ fn installed_path(exe: std::path::PathBuf) -> std::path::PathBuf {
     exe
 }
 
-/// How to restart after an update: privileged helper (system install,
-/// #309/#422) or re-exec self (user install, cross-platform, #422).
+/// How this install replaces and restarts its program.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RestartMode {
+pub(crate) enum InstallMode {
+    /// The folder of the program is writable: rename + copy, then re-exec self
+    /// (cross-platform, no service manager needed, #422).
+    Direct,
+    /// The root helper of a system install (#309/#422).
     Helper,
-    SelfExec,
+}
+
+/// A real write: permission bits say nothing of Windows ACLs, read-only mounts
+/// or the capabilities of the account.
+fn folder_writable(dir: &std::path::Path) -> bool {
+    let probe = dir.join(format!(".auris-write-test-{}", std::process::id()));
+    let written = std::fs::write(&probe, b"").is_ok();
+    let _ = std::fs::remove_file(&probe);
+    written
+}
+
+/// Asks sudo itself: the helper alone, without sudo or its rule, is no use.
+#[cfg(unix)]
+fn helper_allowed() -> bool {
+    std::path::Path::new(Updater::SELF_INSTALL_HELPER).exists()
+        && std::process::Command::new("sudo")
+            .args(["-n", "-l", Updater::SELF_INSTALL_HELPER])
+            .output()
+            .is_ok_and(|out| out.status.success())
+}
+
+/// The helper is for Linux services: nothing of it may run on Windows.
+#[cfg(not(unix))]
+fn helper_allowed() -> bool {
+    false
 }
 
 impl Updater {
@@ -74,23 +101,28 @@ impl Updater {
         v
     }
 
-    /// Replaces the current exe with `new_exe` (`.old` backup + copy). On
-    /// PermissionDenied (root-owned binary, system install), stages the release
-    /// `archive` to the fixed staging path and delegates to the privileged
-    /// helper via `sudo -n` (#309, locked down #422: the helper verifies the
-    /// sha256 root-side, no caller-chosen paths).
-    pub(crate) fn install_binary(
-        new_exe: &std::path::Path,
-        archive: &std::path::Path,
-    ) -> Result<()> {
-        Self::install_at(exe_path()?, new_exe, archive)
+    /// Can this install update itself, and how? `None`: only by hand (#984).
+    /// Asked at each use: sudo or the package can come later.
+    pub(crate) fn install_mode(&self) -> Option<InstallMode> {
+        let writable = self.program_dir.as_deref().is_some_and(folder_writable);
+        Self::install_mode_for(writable, helper_allowed)
     }
 
-    fn install_at(
-        current: &std::path::Path,
-        new_exe: &std::path::Path,
-        archive: &std::path::Path,
-    ) -> Result<()> {
+    /// Pure core of [`Self::install_mode`], unit-tested.
+    fn install_mode_for(writable: bool, helper_allowed: fn() -> bool) -> Option<InstallMode> {
+        if writable {
+            Some(InstallMode::Direct)
+        } else {
+            helper_allowed().then_some(InstallMode::Helper)
+        }
+    }
+
+    /// Replaces the current exe with `new_exe` (`.old` backup + copy).
+    pub(crate) fn install_binary(new_exe: &std::path::Path) -> Result<()> {
+        Self::install_at(exe_path()?, new_exe)
+    }
+
+    fn install_at(current: &std::path::Path, new_exe: &std::path::Path) -> Result<()> {
         let old = current.with_extension("old");
         // The backup is removed below: it must never be the target itself.
         anyhow::ensure!(
@@ -101,17 +133,9 @@ impl Updater {
         if old.exists() {
             let _ = std::fs::remove_file(&old);
         }
-        if let Err(e) = std::fs::rename(current, &old) {
-            if e.kind() == std::io::ErrorKind::PermissionDenied {
-                return Self::self_install(archive);
-            }
-            return Err(e).context("renommage de l'ancien binaire");
-        }
+        std::fs::rename(current, &old).context("renommage de l'ancien binaire")?;
         if let Err(e) = std::fs::copy(new_exe, current) {
             let _ = std::fs::rename(&old, current);
-            if e.kind() == std::io::ErrorKind::PermissionDenied {
-                return Self::self_install(archive);
-            }
             return Err(e).context("copie du nouveau binaire");
         }
         #[cfg(unix)]
@@ -123,29 +147,11 @@ impl Updater {
         Ok(())
     }
 
-    /// Actionable hint when `sudo -n <helper>` fails because the NOPASSWD sudoers
-    /// rule is missing or the helper is not installed (#419). Pure: unit-tested.
-    fn sudo_hint(stderr: &str) -> Option<String> {
-        let s = stderr.to_lowercase();
-        let sudo_blocked = s.contains("password is required")
-            || s.contains("no tty present")
-            || s.contains("lecture du mot de passe");
-        let helper_missing = s.contains("command not found") && s.contains("auris-self-install");
-        if sudo_blocked || helper_missing {
-            Some(format!(
-                "install the sudoers rule \"<user> ALL=(root) NOPASSWD: {h} \"\", {h} --restart\" into /etc/sudoers.d/auris-self-install (exact args only, #422 — a rule without args lets the service user install any file as root; see docs/PACKAGING.md), or run the auris service as root",
-                h = Self::SELF_INSTALL_HELPER
-            ))
-        } else {
-            None
-        }
-    }
-
     /// Stages the downloaded release `archive` to the fixed staging path, then
     /// runs the privileged helper (`sudo -n <helper>`, no args — #422). The
     /// helper verifies the archive sha256 against the official release
     /// checksums and installs it over the fixed target itself.
-    fn self_install(archive: &std::path::Path) -> Result<()> {
+    pub(crate) fn self_install(archive: &std::path::Path) -> Result<()> {
         let staging = Self::staging_archive();
         if let Some(dir) = staging.parent() {
             std::fs::create_dir_all(dir).context("creation du dossier de staging")?;
@@ -158,25 +164,11 @@ impl Updater {
             .context("lancement du helper privilegie")?;
         anyhow::ensure!(
             out.status.success(),
-            "helper privilegie en echec: {}{}",
-            String::from_utf8_lossy(&out.stderr).trim(),
-            Self::sudo_hint(&String::from_utf8_lossy(&out.stderr))
-                .map(|h| format!(" — {h}"))
-                .unwrap_or_default()
+            "helper privilegie en echec: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
         );
         tracing::info!("binaire installe via {}", Self::SELF_INSTALL_HELPER);
         Ok(())
-    }
-
-    /// Picks the restart strategy: privileged helper (system install,
-    /// #309/#422) or re-exec self (user install, cross-platform, #422).
-    /// Pure: unit-tested.
-    fn restart_mode(helper_exists: bool) -> RestartMode {
-        if helper_exists {
-            RestartMode::Helper
-        } else {
-            RestartMode::SelfExec
-        }
     }
 
     /// Tests set this env var so `restart_self` refuses to run: exec-ing the
@@ -253,14 +245,14 @@ impl Updater {
         }
     }
 
-    /// Restarts after an update (#309/#422): via the privileged helper when
-    /// installed (system install), else re-exec self — cross-platform, works
+    /// Restarts after an update (#309/#422): via the privileged helper when it
+    /// is allowed (system install), else re-exec self — cross-platform, works
     /// for user installs on Linux/Windows/macOS without any service manager.
     pub fn restart_service(&self) -> Result<String> {
         self.run_before_restart();
         let service = self.config.bin_name.clone();
-        match Self::restart_mode(std::path::Path::new(Self::SELF_INSTALL_HELPER).exists()) {
-            RestartMode::Helper => {
+        match self.install_mode() {
+            Some(InstallMode::Helper) => {
                 let argv = Self::restart_argv();
                 let out = std::process::Command::new(&argv[0])
                     .args(&argv[1..])
@@ -268,15 +260,12 @@ impl Updater {
                     .context("lancement du helper privilegie")?;
                 anyhow::ensure!(
                     out.status.success(),
-                    "redemarrage en echec: {}{}",
-                    String::from_utf8_lossy(&out.stderr).trim(),
-                    Self::sudo_hint(&String::from_utf8_lossy(&out.stderr))
-                        .map(|h| format!(" — {h}"))
-                        .unwrap_or_default()
+                    "redemarrage en echec: {}",
+                    String::from_utf8_lossy(&out.stderr).trim()
                 );
                 Ok(format!("service {service} redemarre"))
             }
-            RestartMode::SelfExec => {
+            _ => {
                 Self::restart_self().context("redemarrage (re-exec)")?;
                 Ok(format!("processus {service} redemarre (re-exec)"))
             }
@@ -289,39 +278,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sudo_hint_password_required_419() {
-        // #419: sudo -n without a NOPASSWD sudoers rule -> actionable hint
-        let h = Updater::sudo_hint("sudo: a password is required").unwrap();
-        assert!(h.contains("NOPASSWD"), "{h}");
-        assert!(h.contains(Updater::SELF_INSTALL_HELPER), "{h}");
-        assert!(h.contains("/etc/sudoers.d/"), "{h}");
-        // #422: the rule must pin the exact args ("" and --restart), otherwise
-        // the helper accepts user-controlled paths = root privesc.
-        assert!(h.contains("--restart"), "{h}");
-        let h =
-            Updater::sudo_hint("sudo: no tty present and no askpass program specified").unwrap();
-        assert!(h.contains("NOPASSWD"), "{h}");
+    fn the_helper_is_used_only_when_needed_and_allowed_984() {
+        let mode = Updater::install_mode_for;
+        assert_eq!(
+            mode(true, || panic!("not asked")),
+            Some(InstallMode::Direct)
+        );
+        assert_eq!(mode(false, || true), Some(InstallMode::Helper));
+        // By hand, and a restart that re-execs even if the helper file is there.
+        assert_eq!(mode(false, || false), None);
     }
 
     #[test]
-    fn sudo_hint_helper_missing_419() {
-        // helper not installed: sudo reports "command not found"
-        let h = Updater::sudo_hint("sudo: /usr/local/sbin/auris-self-install: command not found")
-            .unwrap();
-        assert!(h.contains("auris-self-install"), "{h}");
-        assert!(h.contains("PACKAGING"), "{h}");
-    }
-
-    #[test]
-    fn sudo_hint_other_errors_untouched() {
-        assert!(Updater::sudo_hint("helper privilegie en echec: permission denied").is_none());
-        assert!(Updater::sudo_hint("").is_none());
-    }
-
-    #[test]
-    fn restart_mode_helper_vs_self_exec_422() {
-        assert_eq!(Updater::restart_mode(true), RestartMode::Helper);
-        assert_eq!(Updater::restart_mode(false), RestartMode::SelfExec);
+    fn a_folder_is_writable_when_a_file_can_be_written_984() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(folder_writable(dir.path()));
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+        assert!(!folder_writable(&dir.path().join("missing")));
     }
 
     #[test]
@@ -382,7 +355,7 @@ mod tests {
             for version in ["v1", "v2"] {
                 let new_exe = dir.join("new");
                 std::fs::write(&new_exe, version).unwrap();
-                Updater::install_binary(&new_exe, &new_exe).unwrap();
+                Updater::install_binary(&new_exe).unwrap();
                 assert_eq!(std::fs::read_to_string(&target).unwrap(), version);
             }
             // The restart re-execs this path, never the `.old` backup.
@@ -420,7 +393,7 @@ mod tests {
         let exe = dir.path().join("auris");
         std::fs::write(&exe, b"v1").unwrap();
         let missing = dir.path().join("missing");
-        assert!(Updater::install_at(&exe, &missing, &missing).is_err());
+        assert!(Updater::install_at(&exe, &missing).is_err());
         assert_eq!(std::fs::read(&exe).unwrap(), b"v1");
     }
 
@@ -440,7 +413,7 @@ mod tests {
             assert_eq!(exe_path().unwrap(), target);
             let new_exe = dir.join("new");
             std::fs::write(&new_exe, "v3").unwrap();
-            Updater::install_binary(&new_exe, &new_exe).unwrap();
+            Updater::install_binary(&new_exe).unwrap();
             assert_eq!(std::fs::read_to_string(&target).unwrap(), "v3");
             assert!(Updater::cleanup_old_binary());
             assert!(target.exists());
@@ -461,7 +434,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let exe = dir.path().join("auris.old");
         std::fs::write(&exe, b"running").unwrap();
-        assert!(Updater::install_at(&exe, &exe, &exe).is_err());
+        assert!(Updater::install_at(&exe, &exe).is_err());
         assert!(!Updater::cleanup_old_binary_at(&exe));
         assert!(exe.exists());
     }

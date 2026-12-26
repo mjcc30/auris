@@ -64,6 +64,30 @@ class ReleasePackagesTest(unittest.TestCase):
         self.assertRegex(spec, r"(?m)^%setup -q -c$")
         self.assertRegex(spec, r"(?m)^%global __strip /bin/true$")
 
+    def test_packages_bring_the_self_update_helper(self):
+        """#984: as files of the package; a script guarded by "if sudoers.d exists" missed them."""
+        spec = (ROOT / "packaging/rpm/auris.spec").read_text(encoding="utf-8")
+        image = (ROOT / "packaging/image/build-image.sh").read_text(encoding="utf-8")
+        helper, rule = "/usr/local/sbin/auris-self-install", "/etc/sudoers.d/auris-self-install"
+        self.assertIn(f'install -D -m 755 packaging/auris-self-install "$root{helper}"', JOBS["deb"])
+        self.assertIn(f'install -D -m 440 packaging/auris-self-install.sudoers "$root{rule}"', JOBS["deb"])
+        self.assertIn("\n          Recommends: sudo, curl\n", JOBS["deb"])
+        self.assertIn(f"\n%attr(755,root,root) {helper}\n%attr(440,root,root) {rule}\n", spec)
+        for package in ("sudo", "curl"):
+            self.assertRegex(spec, rf"(?m)^Recommends: +{package}$")
+        self.assertEqual(len(re.findall(r'(?m)^  install_self_update "\$WORK/mnt"$', image)), 2)
+
+    def test_removing_a_package_removes_the_program_the_helper_kept(self):
+        spec = (ROOT / "packaging/rpm/auris.spec").read_text(encoding="utf-8")
+        for text in (spec.split("%postun")[1], JOBS["deb"].split("DEBIAN/postrm")[1]):
+            self.assertIn("rm -f /usr/local/bin/auris.old\n", text)
+
+    def test_the_service_may_run_the_helper_with_its_arguments_only(self):
+        """The .deb is installed on the runner: sudo itself answers."""
+        opened = JOBS["deb"].split("name: open the .deb")[1]
+        for line in ('sudo -u auris sudo -n -l "$helper"\n', 'if sudo -u auris sudo -n -l "$helper" --other; then\n'):
+            self.assertIn(line, opened)
+
     def test_rpm_builds_no_debug_package(self):
         """#988: rpm 6 (Ubuntu 26.04, ubuntu-latest) adds one, empty here, and fails on it."""
         spec = (ROOT / "packaging/rpm/auris.spec").read_text(encoding="utf-8")

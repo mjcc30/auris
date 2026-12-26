@@ -191,6 +191,15 @@ class UninstallTest(unittest.TestCase):
                 self.assertIn("rm -rf /var/lib/auris", calls, output)
                 self.assertIn("userdel auris", calls, output)
 
+    def test_the_self_update_helper_goes_with_the_system_install(self):
+        """#984: its sudoers rule and the program it kept, too."""
+        _, output, calls = self.uninstall(0)
+        removed = {word for call in calls if call.startswith("rm -f ") for word in call.split()[2:]}
+        helper = {"/usr/local/sbin/auris-self-install", "/etc/sudoers.d/auris-self-install"}
+        self.assertLessEqual(helper | {"/usr/local/bin/auris.old"}, removed, output)
+        _, output, calls = self.uninstall(1000)
+        self.assertFalse([call for call in calls if "self-install" in call], output)
+
     def test_user_without_an_option_removes_the_user_install(self):
         code, output, calls = self.uninstall(1000)
         self.assertEqual(code, 0, output)
@@ -312,6 +321,72 @@ class SystemPackagesTest(unittest.TestCase):
                 self.assertEqual(code, 0, output)
                 self.assertEqual(set(installed), {"libasound2t64", other})
                 self.assertRegex(output, f"ATTENTION.*{broken}")
+
+
+@unittest.skipUnless(BASH, "bash is absent")
+class SelfUpdateTest(unittest.TestCase):
+    """`--system` brings the root helper of the self-update (#984)."""
+
+    HELPER = "install -D -m 755 tmp/auris-self-install /usr/local/sbin/auris-self-install"
+    RULE = "install -D -m 440 tmp/auris-self-install.sudoers /etc/sudoers.d/auris-self-install"
+
+    def install(self, mode="system", checkout=False, **fakes):
+        tools = {
+            "mktemp": "echo tmp",
+            "dirname": "echo .",
+            "stat": "echo 1000",
+            **{name: f'echo "{name} $*" >> calls' for name in ("rm", "cp", "curl", "visudo", "install")},
+            **fakes,
+        }
+        part = block("# --- Self-update from the web page .*", r"\$SYSTEMCTL daemon-reload")
+        # The folder is there in both cases: a piped script must not read it.
+        body = f"MODE={mode}\n/usr/bin/mkdir -p packaging\n"
+        body += "for f in auris-self-install auris-self-install.sudoers; do : > packaging/$f; done\n"
+        if checkout:
+            part = f"/usr/bin/cat > install.sh <<'END'\n{part}\nEND\n. ./install.sh\n"
+        return run_block(body + part, tools)
+
+    def test_piped_it_downloads_both_files_from_the_main_branch(self):
+        code, output, calls = self.install()
+        self.assertEqual(code, 0, output)
+        main = "https://raw.githubusercontent.com/mjcc30/auris/main/packaging/auris-self-install"
+        self.assertEqual([c.split()[-1] for c in calls if c.startswith("curl ")], [main, f"{main}.sudoers"])
+        self.assertFalse([c for c in calls if c.startswith("cp ")])
+        self.assertLess(calls.index("visudo -cqf tmp/auris-self-install.sudoers"), calls.index(self.RULE))
+        self.assertIn(self.HELPER, calls)
+        self.assertNotIn("ATTENTION", output)
+
+    def test_a_checkout_uses_its_own_files(self):
+        code, output, calls = self.install(checkout=True)
+        self.assertEqual(code, 0, output)
+        self.assertFalse([c for c in calls if c.startswith("curl ")])
+        self.assertIn("cp ./packaging/auris-self-install tmp/auris-self-install", calls)
+        self.assertIn(self.HELPER, calls)
+        self.assertIn(self.RULE, calls)
+
+    def test_a_folder_of_another_owner_is_not_used(self):
+        """In /tmp, another user can put a `packaging` next to the script."""
+        other = 'case "$*" in "-c %u ./packaging") echo 1001 ;; "-c %u ./install.sh") echo 0 ;; *) exit 1 ;; esac'
+        for name, stat in (("another owner", other), ("owners unknown", "exit 1")):
+            with self.subTest(name):
+                code, output, calls = self.install(checkout=True, stat=stat)
+                self.assertEqual(code, 0, output)
+                self.assertEqual(len([c for c in calls if c.startswith("curl ")]), 2)
+                self.assertFalse([c for c in calls if c.startswith("cp ")])
+                self.assertIn(self.RULE, calls)
+
+    def test_a_failure_is_only_a_warning(self):
+        for broken in ("curl", "visudo", "install"):
+            with self.subTest(broken=broken):
+                code, output, calls = self.install(**{broken: "exit 1"})
+                self.assertEqual(code, 0, output)
+                self.assertIn("reached-the-end", output)
+                self.assertRegex(output, "ATTENTION.*relancez ce script")
+                self.assertNotIn(self.RULE, calls)
+
+    def test_a_user_install_needs_none_of_it(self):
+        code, output, calls = self.install(mode="user")
+        self.assertEqual((code, calls), (0, []), output)
 
 
 if __name__ == "__main__":
