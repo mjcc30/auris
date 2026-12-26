@@ -8,6 +8,7 @@ Wants=network-online.target
 Type=simple
 User=auris
 Group=auris
+SupplementaryGroups=audio
 ExecStart=/usr/local/bin/auris serve --data-dir /var/lib/auris
 Restart=on-failure
 RestartSec=5

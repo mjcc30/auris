@@ -300,18 +300,29 @@ jobs:
           echo "Auris installé — interface web: http://$(hostname -I | awk '{print $1}'):3000/"
           EOF
           chmod 755 "$root/DEBIAN/postinst"
+          # Not on an upgrade: the new postinst restarts the service.
+          cat > "$root/DEBIAN/prerm" <<'EOF'
+          #!/bin/sh
+          set -e
+          if [ "$1" = "remove" ]; then
+            systemctl stop auris.service || true
+            systemctl disable auris.service || true
+          fi
+          EOF
+          chmod 755 "$root/DEBIAN/prerm"
           cat > "$root/DEBIAN/postrm" <<'EOF'
           #!/bin/sh
           set -e
           if [ "$1" = "remove" ] || [ "$1" = "purge" ]; then
             # Written by auris-self-install, unknown to dpkg.
             rm -f /usr/local/bin/auris.old
+            rm -f /etc/sudoers.d/auris-power
           fi
           if [ "$1" = "purge" ]; then
-            systemctl stop auris.service || true
-            systemctl disable auris.service || true
-            rm -f /etc/sudoers.d/auris-power
-            userdel auris || true
+            # Only the account made by postinst: another home means someone's own (#1105).
+            case "$(getent passwd auris)" in
+              *:/var/lib/auris:*) userdel auris || true ;;
+            esac
             rm -rf /var/lib/auris
           fi
           systemctl daemon-reload || true
@@ -328,6 +339,7 @@ jobs:
           Type=simple
           User=auris
           Group=auris
+          SupplementaryGroups=audio
           ExecStart=/usr/local/bin/auris serve --data-dir /var/lib/auris
           Restart=on-failure
           RestartSec=5
@@ -367,6 +379,15 @@ jobs:
             sudo -u auris sudo -n -l "$helper" --restart
             if sudo -u auris sudo -n -l "$helper" --other; then
               echo "::error::the sudoers rule accepts any argument"
+              exit 1
+            fi
+            # #1105: the service may open the sound devices, and stops with its package.
+            gid="$(getent group audio | cut -d: -f3)"
+            pid="$(systemctl show -p MainPID --value auris)"
+            grep "^Groups:.*\b$gid\b" "/proc/$pid/status"
+            sudo apt-get remove -y auris
+            if pgrep -x auris; then
+              echo "::error::Auris still runs after its removal"
               exit 1
             fi
           fi

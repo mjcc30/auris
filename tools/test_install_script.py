@@ -170,8 +170,9 @@ class InstallModeTest(unittest.TestCase):
 class UninstallTest(unittest.TestCase):
     """The whole script runs: `rm`, `userdel` and `systemctl` only log."""
 
-    def uninstall(self, uid, *args):
+    def uninstall(self, uid, *args, home="/var/lib/auris"):
         fakes = {name: f'echo "{name} $*" >> calls' for name in ("rm", "userdel", "systemctl")}
+        fakes["getent"] = f'[ "$*" = "passwd auris" ] && echo "auris:x:999:999::{home}:/bin/sh"'
         return run_bash(UNINSTALL, {"id": fake_id(uid), **fakes}, args)
 
     def test_root_without_an_option_removes_the_system_install(self):
@@ -190,6 +191,13 @@ class UninstallTest(unittest.TestCase):
                 _, output, calls = self.uninstall(0, *args, "--purge")
                 self.assertIn("rm -rf /var/lib/auris", calls, output)
                 self.assertIn("userdel auris", calls, output)
+
+    def test_an_account_that_was_there_before_stays(self):
+        """#1105: its home is not the data folder, it can be someone's login."""
+        code, output, calls = self.uninstall(0, "--purge", home="/home/auris")
+        self.assertEqual(code, 0, output)
+        self.assertNotIn("userdel auris", calls, output)
+        self.assertIn("rm -rf /var/lib/auris", calls, output)
 
     def test_the_self_update_helper_goes_with_the_system_install(self):
         """#984: its sudoers rule and the program it kept, too."""
