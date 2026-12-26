@@ -199,6 +199,9 @@ pub struct Track {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cover_url: Option<String>,
     pub added_at: i64,
+    /// Date of the file, when the scan could read it (#1096).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modified_at: Option<i64>,
 }
 
 /// "AI upload" heuristic on the title (#122): explicit markers
@@ -261,6 +264,7 @@ impl Track {
             external_url: None,
             cover_url: None,
             added_at: now,
+            modified_at: None,
         }
     }
 

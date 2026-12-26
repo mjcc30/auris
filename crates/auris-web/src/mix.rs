@@ -332,6 +332,7 @@ mod tests {
             external_url: None,
             cover_url: None,
             added_at: 0,
+            modified_at: None,
         }
     }
 
