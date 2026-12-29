@@ -80,6 +80,20 @@ impl Engine {
         }
     }
 
+    /// Label of the remote (non-DAC) output: `cast:<name>` when casting
+    /// (#28), the browser label otherwise.
+    pub(super) fn remote_output_label(&self) -> String {
+        let st = lock::read(&self.state);
+        if st.output_mode == OutputMode::Cast {
+            st.audio_device
+                .clone()
+                .filter(|d| d.starts_with("cast:"))
+                .unwrap_or_else(|| "Cast".to_string())
+        } else {
+            "Navigateur (Jouer ici)".to_string()
+        }
+    }
+
     /// Adopts a new audio output: remembers the device, switches to
     /// local mode, and replays the current track at its position (hot DAC
     /// change, like SelectDevice).
