@@ -7,13 +7,12 @@ use std::net::SocketAddr;
 
 use axum::{
     Json, Router,
-    extract::{Path, State},
+    extract::Path,
     http::{StatusCode, Uri, header},
     response::{IntoResponse, Response},
     routing::{delete, get, post},
 };
 use rust_embed::RustEmbed;
-use serde::Deserialize;
 
 use auris_core::{Alarm, AurisError, PlayStatus, WsEvent};
 
@@ -54,6 +53,7 @@ mod radios;
 pub mod recorder;
 mod remote_access;
 pub mod ripcd;
+mod scrobble_routes;
 mod search_routes;
 mod settings;
 mod share_routes;
@@ -282,11 +282,6 @@ pub fn router(state: AppState) -> Router {
         // yt-dlp (YouTube source #87): status + install from settings (#200)
         .route("/api/ytdlp/status", get(ytdlp::get_status))
         .route("/api/ytdlp/install", post(ytdlp::post_install))
-        .route("/api/lastfm/test", post(post_lastfm_test))
-        .route("/api/lastfm/token", post(post_lastfm_token))
-        .route("/api/lastfm/session", post(post_lastfm_session))
-        .route("/api/listenbrainz/test", post(post_listenbrainz_test))
-        .route("/api/discord/test", post(post_discord_test))
         // multiroom / grouping — #23
         // network interfaces (#44)
         .route(
@@ -355,6 +350,8 @@ pub fn router(state: AppState) -> Router {
         .merge(source_routes::router())
         // ZIP exports — #623
         .merge(export_routes::router())
+        // Last.fm, ListenBrainz and Discord — #623
+        .merge(scrobble_routes::router())
         // settings and system — #620
         .merge(settings::router())
         // Volumio-style v1 REST compatibility (third-party clients) — #76
@@ -542,93 +539,6 @@ async fn http_get_async(s: &AppState, url: &str) -> Option<String> {
         .await
         .ok()
         .flatten()
-}
-
-// ---------- Last.fm / MusicBrainz (#26) ----------
-
-fn lastfm_client_or_err(s: &AppState, need_session: bool) -> ApiResult<lastfm::LastfmClient> {
-    let cfg = lastfm::lastfm_cfg(s);
-    if cfg.api_key.trim().is_empty() || cfg.shared_secret.trim().is_empty() {
-        return Err(AurisError::other(
-            "Last.fm non configuré : api_key + shared_secret requis (Réglages → Last.fm)"
-                .to_string(),
-        )
-        .into());
-    }
-    if need_session && cfg.session_key.trim().is_empty() {
-        return Err(AurisError::other(
-            "Last.fm : aucune session — faites « 1. Autoriser » puis « 2. Finaliser la session »"
-                .to_string(),
-        )
-        .into());
-    }
-    Ok(lastfm::LastfmClient::new(cfg))
-}
-
-/// `POST /api/lastfm/test` — checks the config via `user.getInfo`.
-async fn post_lastfm_test(State(s): State<AppState>) -> ApiResult<Json<serde_json::Value>> {
-    let c = lastfm_client_or_err(&s, true)?;
-    let v = c.user_info().await.map_err(AurisError::other)?;
-    let user = v.get("user").cloned().unwrap_or(serde_json::Value::Null);
-    Ok(Json(serde_json::json!({
-        "ok": true,
-        "name": user.get("name").cloned().unwrap_or(serde_json::Value::Null),
-        "playcount": user.get("playcount").cloned().unwrap_or(serde_json::Value::Null),
-        "url": user.get("url").cloned().unwrap_or(serde_json::Value::Null),
-    })))
-}
-
-/// `POST /api/listenbrainz/test` — validates the configured ListenBrainz token (#108).
-async fn post_listenbrainz_test(State(s): State<AppState>) -> ApiResult<Json<serde_json::Value>> {
-    let cfg = listenbrainz::lb_cfg(&s);
-    if cfg.user_token.trim().is_empty() {
-        return Err(ApiError::from(AurisError::other(
-            "ListenBrainz non configuré : user_token requis (Réglages → ListenBrainz)",
-        )));
-    }
-    let c = listenbrainz::ListenBrainzClient::new(&cfg);
-    let user = c.validate_token().await.map_err(AurisError::other)?;
-    Ok(Json(serde_json::json!({ "ok": true, "user": user })))
-}
-
-/// POST /api/discord/test — Discord IPC handshake with the configured client_id (#115).
-async fn post_discord_test(State(s): State<AppState>) -> ApiResult<Json<serde_json::Value>> {
-    let cfg = discord::discord_cfg(&s);
-    let r = discord::test(&cfg).await.map_err(AurisError::other)?;
-    Ok(Json(r))
-}
-
-/// `POST /api/lastfm/token` — starts the authorization flow (auth.getToken).
-/// Response: `{token, auth_url}` to open in a browser.
-async fn post_lastfm_token(State(s): State<AppState>) -> ApiResult<Json<serde_json::Value>> {
-    let c = lastfm_client_or_err(&s, false)?;
-    let token = c.auth_get_token().await.map_err(AurisError::other)?;
-    Ok(Json(serde_json::json!({
-        "token": token,
-        "auth_url": c.auth_url(&token),
-    })))
-}
-
-#[derive(Deserialize)]
-struct LastfmSessionBody {
-    token: String,
-}
-
-/// `POST /api/lastfm/session` — exchanges an authorized token for a session
-/// (`auth.getSession`). The UI then stores `session_key` in settings.
-async fn post_lastfm_session(
-    State(s): State<AppState>,
-    Json(body): Json<LastfmSessionBody>,
-) -> ApiResult<Json<serde_json::Value>> {
-    let c = lastfm_client_or_err(&s, false)?;
-    let (key, name) = c
-        .auth_get_session(&body.token)
-        .await
-        .map_err(AurisError::other)?;
-    Ok(Json(serde_json::json!({
-        "session_key": key,
-        "name": name,
-    })))
 }
 
 // ---------- embedded UI ----------
