@@ -196,10 +196,6 @@ fn run(
     // source replaced by the last `PlayNext`, for `BackToCurrent`
     let mut before: Option<(Cons, usize)> = None;
     let mut received = 0u64;
-    // partially consumed F32 stash: (interleaved samples, offset)
-    let mut stash_a: Option<(Vec<f32>, usize)> = None;
-    // chunk of B about to be mixed
-    let mut stash_b: Option<Vec<f32>> = None;
 
     'outer: loop {
         // drains the pending commands
@@ -218,8 +214,6 @@ fn run(
                     xf = None;
                     next = None;
                     before = None;
-                    stash_a = None;
-                    stash_b = None;
                     frames.store(0, Ordering::SeqCst);
                 }
                 Ok(MixerCmd::StartCrossfade {
@@ -239,8 +233,6 @@ fn run(
                         src = Some(cons_b);
                         src_channels = channels.max(1);
                         xf = None;
-                        stash_a = None;
-                        stash_b = None;
                         frames.store(0, Ordering::SeqCst);
                     } else {
                         xf = Some(Xf {
@@ -252,8 +244,9 @@ fn run(
                             gen_b,
                             start_at,
                             b_ended,
+                            a: Vec::new(),
+                            b: None,
                         });
-                        stash_b = None;
                         tracing::debug!(
                             "mixer: StartCrossfade recu (frames={}, start_at={start_at}, xf_frames={xf_frames}, generation={})",
                             frames.load(Ordering::SeqCst),
@@ -282,8 +275,6 @@ fn run(
                     if let Some(x) = xf.take() {
                         src = Some(x.cons_b);
                         src_channels = x.channels;
-                        stash_a = None;
-                        stash_b = None;
                     }
                 }
                 Ok(MixerCmd::SetCount(n)) => frames.store(n, Ordering::SeqCst),
@@ -296,7 +287,6 @@ fn run(
             // restarts at the current position in B (the xf_frames mixed)
             src = Some(x.cons_b);
             src_channels = x.channels;
-            stash_a = None;
             frames.store(x.xf_frames as u64, Ordering::SeqCst);
             tracing::debug!(
                 "mixer: fondu termine, B devient la source (frames={})",
@@ -307,12 +297,10 @@ fn run(
         applied.store(received - u64::from(xf.is_some()), Ordering::SeqCst);
 
         // Real end of playback: nothing left to push (source empty, no
-        // fade, no stash) and the output ring is empty (all consumed
+        // fade) and the output ring is empty (all consumed
         // by the callback). Set back to false at each push below.
         let is_drained = xf.is_none()
             && next.is_none()
-            && stash_a.is_none()
-            && stash_b.is_none()
             && prod.is_empty()
             && src.as_ref().map(|c| c.is_empty()).unwrap_or(true);
         drained.store(is_drained, Ordering::SeqCst);
@@ -352,14 +340,14 @@ fn run(
                 continue;
             }
             // A chunk of B is needed to move forward (A stays buffered otherwise).
-            if stash_b.is_none() {
+            if x.b.is_none() {
                 let b_over = x.b_ended.load(Ordering::SeqCst) || !x.cons_b.write_is_held();
                 match x.cons_b.try_pop() {
                     Some(Chunk {
                         generation: cg,
                         data: ChunkData::F32(v),
                     }) if cg == x.gen_b || cg == generation.load(Ordering::SeqCst) => {
-                        stash_b = Some(v);
+                        x.b = Some(v);
                     }
                     Some(Chunk {
                         data: ChunkData::I24Dop(_),
@@ -370,7 +358,6 @@ fn run(
                         let x = xf.take().unwrap();
                         src = Some(x.cons_b);
                         src_channels = x.channels;
-                        stash_a = None;
                         continue;
                     }
                     Some(_) => continue, // stale generation: dropped
@@ -385,21 +372,18 @@ fn run(
                     }
                 }
             }
-            // A remaining (optional)
-            if stash_a.is_none()
-                && let Some(cons) = src.as_mut()
-            {
-                match cons.try_pop() {
+            // as many frames of A, whatever the size of its chunks
+            while x.wants_a() {
+                match src.as_mut().and_then(|cons| cons.try_pop()) {
                     Some(Chunk {
                         generation: cg,
                         data: ChunkData::F32(v),
-                    }) if cg == x.gen_a => stash_a = Some((v, 0)),
+                    }) if cg == x.gen_a => x.a.extend(v),
                     Some(_) => {} // dropped
-                    None => {}
+                    None => break,
                 }
             }
-            // mixes the whole chunk B with the equal-power curve
-            let out = x.mix(&mut stash_a, &stash_b.take().unwrap());
+            let out = x.mix();
             let pushed_frames = (out.len() / x.channels) as u64;
             frames.fetch_add(pushed_frames, Ordering::SeqCst);
             let gnow = generation.load(Ordering::SeqCst);
@@ -462,3 +446,7 @@ fn run(
 #[cfg(test)]
 #[path = "mixer_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "mixer/fade_tests.rs"]
+mod fade_tests;
