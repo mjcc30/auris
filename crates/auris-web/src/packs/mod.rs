@@ -25,7 +25,7 @@ use axum::{
 use serde::{Deserialize, Serialize};
 
 use crate::{ApiError, ApiResult, AppState, page_routes::UiAssets};
-use auris_core::AurisError;
+use auris_core::{AurisError, RwLockExt};
 
 mod routes;
 pub(crate) use routes::router;
@@ -532,7 +532,7 @@ pub struct ThemeCatalogResponse {
 }
 
 fn theme_catalog_manager(s: &AppState) -> (catalog::ThemeCatalogManager, String) {
-    let url = s.settings.read().unwrap().themes.registry_url.clone();
+    let url = s.settings.read_or_recover().themes.registry_url.clone();
     let cache_path = s.data_dir.join("theme-catalog.json");
     let mgr = match &s.theme_fetch {
         Some(f) => catalog::ThemeCatalogManager::with_fetch(cache_path, url.clone(), f.clone()),
@@ -590,7 +590,7 @@ pub async fn post_install_theme_from_catalog(
     .await?;
     // activate the theme + persist (one-click install/activate)
     {
-        let mut w = s.settings.write().unwrap();
+        let mut w = s.settings.write_or_recover();
         w.appearance.theme = install.id.clone();
         if let Err(e) = w.validate() {
             return Err(ApiError(AurisError::other(format!(

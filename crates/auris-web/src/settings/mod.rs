@@ -12,7 +12,7 @@ use axum::{
 };
 use serde::Serialize;
 
-use auris_core::{AurisError, ModulesSettings, MusicApps, RwLockExt, Settings};
+use auris_core::{AurisError, ModulesSettings, MusicApps, MutexExt, RwLockExt, Settings};
 
 use crate::{ApiError, ApiResult, AppState, auth};
 
@@ -91,7 +91,7 @@ async fn delete_stream_cache(State(s): State<AppState>) -> ApiResult<Json<Stream
 
 async fn get_settings(State(s): State<AppState>) -> Json<Settings> {
     // secrets are never exposed in clear text (#97, #590)
-    Json(auth::mask_secrets_out(s.settings.read().unwrap().clone()))
+    Json(auth::mask_secrets_out(s.settings.read_or_recover().clone()))
 }
 
 /// `GET /api/music-apps` (#1087): what the switches alone do not say.
@@ -121,14 +121,13 @@ struct AlarmsInfo {
 
 async fn get_alarms(State(s): State<AppState>) -> Json<AlarmsInfo> {
     let (timer, wake) = {
-        let r = s.settings.read().unwrap();
+        let r = s.settings.read_or_recover();
         (r.playback.sleep_timer, r.playback.wake_time.clone())
     };
     let now = chrono::Utc::now().timestamp();
     let remaining = s
         .alarms
-        .lock()
-        .unwrap()
+        .lock_or_recover()
         .sleep_deadline()
         .map(|d| (d - now).max(0));
     Json(AlarmsInfo {
@@ -143,7 +142,7 @@ async fn put_settings(
     Json(new): Json<Settings>,
 ) -> ApiResult<Json<Settings>> {
     // secrets (#97, #590): "********" = unchanged, "" = removal
-    let old = s.settings.read().unwrap().clone();
+    let old = s.settings.read_or_recover().clone();
     let mut new = auth::normalize_secrets_in(new, &old);
     if let Err(e) = new.validate() {
         return Err(ApiError(AurisError::other(format!(
@@ -164,7 +163,7 @@ async fn put_modules(
     Json(new): Json<ModulesSettings>,
 ) -> ApiResult<Json<ModulesSettings>> {
     {
-        let mut w = s.settings.write().unwrap();
+        let mut w = s.settings.write_or_recover();
         w.modules = new.clone();
         if let Err(e) = w.validate() {
             return Err(ApiError(AurisError::other(format!(

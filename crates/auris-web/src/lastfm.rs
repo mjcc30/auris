@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use auris_core::{LastfmSettings, MusicBrainzSettings, PlayStatus, Track};
+use auris_core::{LastfmSettings, MusicBrainzSettings, MutexExt, PlayStatus, RwLockExt, Track};
 use serde_json::{Value, json};
 
 use crate::AppState;
@@ -256,7 +256,7 @@ impl MbClient {
 
     async fn get(&self, url: &str) -> Result<Value, String> {
         let wait = {
-            let mut last = self.last_req.lock().unwrap();
+            let mut last = self.last_req.lock_or_recover();
             let wait = MB_MIN_INTERVAL.saturating_sub(last.elapsed());
             *last = Instant::now();
             wait
@@ -445,7 +445,7 @@ impl MbCache {
     /// artist+title, otherwise `null`. Result cached 10 min.
     pub async fn ficha(&self, t: &Track) -> Value {
         let now = chrono::Utc::now().timestamp();
-        if let Some((ts, v)) = self.map.lock().unwrap().get(&t.id)
+        if let Some((ts, v)) = self.map.lock_or_recover().get(&t.id)
             && now - *ts < MB_CACHE_TTL_SECS
         {
             return v.clone();
@@ -472,8 +472,7 @@ impl MbCache {
         };
         let sum = MbClient::summarize(&raw);
         self.map
-            .lock()
-            .unwrap()
+            .lock_or_recover()
             .insert(t.id.clone(), (now, sum.clone()));
         sum
     }
@@ -500,7 +499,7 @@ pub fn spawn_scrobbler(state: AppState) {
         loop {
             ticker.tick().await;
             let (lf_cfg, lf_on, lb_cfg, lb_on) = {
-                let s = state.settings.read().unwrap();
+                let s = state.settings.read_or_recover();
                 (
                     s.lastfm.clone(),
                     s.lastfm.enabled,
@@ -591,22 +590,22 @@ pub fn spawn_scrobbler(state: AppState) {
 
 /// Extracts the current Last.fm settings (for the handlers).
 pub fn lastfm_cfg(s: &AppState) -> LastfmSettings {
-    s.settings.read().unwrap().lastfm.clone()
+    s.settings.read_or_recover().lastfm.clone()
 }
 
 /// Is MusicBrainz enabled?
 pub fn mb_enabled(s: &AppState) -> bool {
-    s.settings.read().unwrap().musicbrainz.enabled
+    s.settings.read_or_recover().musicbrainz.enabled
 }
 
 /// Current MusicBrainz config.
 pub fn mb_cfg(s: &AppState) -> MusicBrainzSettings {
-    s.settings.read().unwrap().musicbrainz.clone()
+    s.settings.read_or_recover().musicbrainz.clone()
 }
 
 /// Builds (or updates) the state's MusicBrainz cache.
 pub fn mb_cache(s: &AppState) -> Arc<MbCache> {
-    let mut guard = s.mb_cache.lock().unwrap();
+    let mut guard = s.mb_cache.lock_or_recover();
     if guard.is_none() {
         *guard = Some(Arc::new(MbCache::new(&mb_cfg(s))));
     }
@@ -615,7 +614,7 @@ pub fn mb_cache(s: &AppState) -> Arc<MbCache> {
 
 /// Invalidates the MusicBrainz cache (e.g. after a URL change in settings).
 pub fn mb_cache_reset(s: &AppState) {
-    *s.mb_cache.lock().unwrap() = None;
+    *s.mb_cache.lock_or_recover() = None;
 }
 
 #[cfg(test)]

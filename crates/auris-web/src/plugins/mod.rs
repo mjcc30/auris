@@ -4,6 +4,7 @@
 
 use std::sync::Arc;
 
+use auris_core::RwLockExt;
 use axum::{
     Json, Router,
     extract::{Path, Query, State},
@@ -133,7 +134,7 @@ pub struct CatalogResponse {
 }
 
 fn registry_url(s: &AppState) -> String {
-    s.settings.read().unwrap().plugins.registry_url.clone()
+    s.settings.read_or_recover().plugins.registry_url.clone()
 }
 
 fn catalog_manager(s: &AppState) -> (CatalogManager, String) {

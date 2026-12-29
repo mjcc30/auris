@@ -11,6 +11,7 @@
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 
+use auris_core::MutexExt;
 use axum::{Json, extract::State};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, BufReader};
@@ -105,11 +106,11 @@ impl RipCdHub {
     }
 
     pub fn set_on_finished(&self, f: impl Fn(bool) + Send + Sync + 'static) {
-        *self.on_finished.lock().unwrap() = Some(Box::new(f));
+        *self.on_finished.lock_or_recover() = Some(Box::new(f));
     }
 
     pub fn status(&self) -> RipStatus {
-        let inner = self.inner.lock().unwrap();
+        let inner = self.inner.lock_or_recover();
         match &inner.status {
             Some(s) => s.clone(),
             None => {
@@ -120,7 +121,7 @@ impl RipCdHub {
     }
 
     fn with_status<R>(&self, f: impl FnOnce(&mut RipStatus) -> R) -> R {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = self.inner.lock_or_recover();
         if inner.status.is_none() {
             let (ok, ver) = probe_whipper(&self.bin);
             inner.status = Some(RipStatus::idle(ok, ver));
@@ -130,7 +131,11 @@ impl RipCdHub {
 
     fn busy(&self) -> bool {
         matches!(
-            self.inner.lock().unwrap().status.as_ref().map(|s| s.phase),
+            self.inner
+                .lock_or_recover()
+                .status
+                .as_ref()
+                .map(|s| s.phase),
             Some(RipPhase::Ripping) | Some(RipPhase::Info)
         )
     }
@@ -232,11 +237,11 @@ impl RipCdHub {
         // shared handle to be able to kill the process from stop()
         let child = Arc::new(tokio::sync::Mutex::new(child));
         {
-            let mut inner = self.inner.lock().unwrap();
+            let mut inner = self.inner.lock_or_recover();
             inner.child = Some(child.clone());
         }
         let hub = self.clone();
-        let on_finished = self.on_finished.lock().unwrap().take();
+        let on_finished = self.on_finished.lock_or_recover().take();
         tokio::spawn(async move {
             let mut readers = Vec::new();
             if let Some(o) = stdout {
@@ -276,7 +281,7 @@ impl RipCdHub {
                 }
             });
             {
-                let mut inner = hub.inner.lock().unwrap();
+                let mut inner = hub.inner.lock_or_recover();
                 inner.child = None;
             }
             if let Some(f) = on_finished {
@@ -290,7 +295,7 @@ impl RipCdHub {
     /// Stops the current rip (kills the whipper process).
     pub async fn stop(&self) -> ApiResult<RipStatus> {
         let child = {
-            let mut inner = self.inner.lock().unwrap();
+            let mut inner = self.inner.lock_or_recover();
             inner.child.take()
         };
         if let Some(c) = child {
