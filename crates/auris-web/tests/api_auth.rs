@@ -279,3 +279,48 @@ async fn meme_origine_ou_sans_origine_acceptee() {
         .unwrap();
     assert_eq!(resp.status(), 200);
 }
+
+#[tokio::test]
+async fn player_queue_and_output_routes_need_the_token_621() {
+    let (base, _state) = spawn_server(Some("motdepasse-solide-1")).await;
+    let http = reqwest::Client::new();
+    for route in [
+        "GET /api/state",
+        "POST /api/player/play",
+        "POST /api/player/pause",
+        "POST /api/player/resume",
+        "POST /api/player/stop",
+        "POST /api/player/next",
+        "POST /api/player/prev",
+        "POST /api/player/seek",
+        "POST /api/player/volume",
+        "POST /api/player/mute",
+        "POST /api/player/repeat",
+        "POST /api/player/shuffle",
+        "POST /api/player/output",
+        "GET /api/player/clients",
+        "GET /api/queue",
+        "POST /api/queue",
+        "POST /api/queue/add",
+        "POST /api/queue/add-next",
+        "POST /api/queue/append",
+        "POST /api/queue/move",
+        "POST /api/queue/clear",
+        "DELETE /api/queue/0",
+        "GET /api/audio/devices",
+        "GET /api/audio/input-devices",
+        "POST /api/audio/device",
+        "GET /api/audio/dop-status",
+        "POST /api/audio/exclusive",
+        "POST /api/audio/dop-setup",
+        "POST /api/audio/restart-audio",
+    ] {
+        let (method, path) = route.split_once(' ').unwrap();
+        let resp = http
+            .request(method.parse().unwrap(), format!("{base}{path}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), 401, "{route}");
+    }
+}

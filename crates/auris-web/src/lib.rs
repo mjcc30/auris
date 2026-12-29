@@ -13,14 +13,13 @@ use axum::{
     routing::{delete, get, post},
 };
 use rust_embed::RustEmbed;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 use auris_core::{
-    Alarm, AurisError, BrowseEntry, FavKind, Favorites, LibraryStats, OutputMode, PinKind, Pins,
-    PlayStatus, Playlist, RadioEntry, RepeatMode, SearchGroup, SearchResults, ShareKind, ShareLink,
-    SmartRules, Track, WsEvent, ZipWriter, search_semantic,
+    Alarm, AurisError, BrowseEntry, FavKind, Favorites, LibraryStats, PinKind, Pins, PlayStatus,
+    Playlist, RadioEntry, SearchGroup, SearchResults, ShareKind, ShareLink, SmartRules, Track,
+    WsEvent, ZipWriter, search_semantic,
 };
-use auris_player::{wasapi_dop, wasapi_exclusive};
 use auris_sources::{SourcesManager, UriRef, discover_removable, resolve_uri};
 
 mod artistinfo;
@@ -46,8 +45,10 @@ pub mod mpd;
 mod multiroom;
 mod network;
 pub mod oauth;
+mod output_routes;
 mod packs;
 mod play;
+mod player_routes;
 mod plugins;
 mod podcasts;
 mod radios;
@@ -127,38 +128,8 @@ where
 // ---------- payloads ----------
 
 #[derive(Deserialize)]
-struct SeekBody {
-    secs: f64,
-}
-
-#[derive(Deserialize)]
-struct VolumeBody {
-    volume: u8,
-}
-
-#[derive(Deserialize)]
-struct MuteBody {
-    muted: bool,
-}
-
-#[derive(Deserialize)]
-struct RepeatBody {
-    mode: RepeatMode,
-}
-
-#[derive(Deserialize)]
-struct ShuffleBody {
-    enabled: bool,
-}
-
-#[derive(Deserialize)]
 struct ScanBody {
     source_id: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct DeviceBody {
-    name: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -207,13 +178,6 @@ struct ToggleBody {
     enabled: bool,
 }
 
-/// Reorder the queue (#432): move the item at `from` to position `to`.
-#[derive(Deserialize)]
-struct QueueMoveBody {
-    from: usize,
-    to: usize,
-}
-
 // ---------- routes ----------
 
 pub fn router(state: AppState) -> Router {
@@ -237,68 +201,6 @@ pub fn router(state: AppState) -> Router {
             "/socket.io/",
             get(socketio::socketio_get).post(socketio::socketio_post),
         )
-        // player
-        .route("/api/state", get(state_feed::get_state))
-        .route("/api/player/play", list_body::route(post(play::post_play)))
-        .route(
-            "/api/player/pause",
-            post(|State(s): State<AppState>| async move {
-                s.engine.pause();
-                Json(s.engine.state())
-            }),
-        )
-        .route(
-            "/api/player/resume",
-            post(|State(s): State<AppState>| async move {
-                s.engine.resume();
-                Json(s.engine.state())
-            }),
-        )
-        .route(
-            "/api/player/stop",
-            post(|State(s): State<AppState>| async move {
-                s.engine.stop();
-                Json(s.engine.state())
-            }),
-        )
-        .route(
-            "/api/player/next",
-            post(|State(s): State<AppState>| async move {
-                // Flow #120: a manual "next" before 90% of the track = penalized skip.
-                flow::record_manual_skip(&s);
-                s.engine.next();
-                Json(s.engine.state())
-            }),
-        )
-        .route(
-            "/api/player/prev",
-            post(|State(s): State<AppState>| async move {
-                s.engine.prev();
-                Json(s.engine.state())
-            }),
-        )
-        .route("/api/player/seek", post(post_seek))
-        .route("/api/player/volume", post(post_volume))
-        .route("/api/player/mute", post(post_mute))
-        .route("/api/player/repeat", post(post_repeat))
-        .route("/api/player/shuffle", post(post_shuffle))
-        // queue
-        .route("/api/queue", get(get_queue).post(post_queue))
-        .route("/api/queue/add", post(play::post_queue_add))
-        .route("/api/queue/add-next", post(play::post_queue_add_next))
-        .route(
-            "/api/queue/append",
-            list_body::route(post(post_queue_append)),
-        )
-        .route("/api/queue/move", post(post_queue_move))
-        .route(
-            "/api/queue/clear",
-            post(|State(s): State<AppState>| async move {
-                s.engine.clear_queue();
-                Json(s.engine.state())
-            }),
-        )
-        .route("/api/queue/{index}", delete(delete_queue_item))
         // library
         .route("/api/library/tracks", get(get_tracks))
         .route("/api/library/tracks/page", get(get_tracks_page))
@@ -487,15 +389,6 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/playlists/{id}/play", post(post_playlist_play))
         .route("/api/playlists/{id}/add", post(post_playlist_add))
-        // audio
-        .route("/api/audio/devices", get(get_devices))
-        // audio inputs (line-in #75): available capture devices
-        .route("/api/audio/input-devices", get(get_input_devices))
-        .route("/api/audio/device", post(post_device))
-        .route("/api/audio/dop-status", get(get_dop_status))
-        .route("/api/audio/exclusive", post(post_exclusive))
-        .route("/api/audio/dop-setup", post(post_dop_setup))
-        .route("/api/audio/restart-audio", post(post_restart_audio))
         // yt-dlp (YouTube source #87): status + install from settings (#200)
         .route("/api/ytdlp/status", get(ytdlp::get_status))
         .route("/api/ytdlp/install", post(ytdlp::post_install))
@@ -545,9 +438,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/multiroom/receive", post(multiroom::post_receive))
         // websocket
         .route("/ws", get(live::ws_handler))
-        .route("/ws/audio", get(live::ws_audio_handler))
-        .route("/api/player/output", post(live::post_output))
-        .route("/api/player/clients", get(live::get_clients));
+        .route("/ws/audio", get(live::ws_audio_handler));
 
     // Public routes even when an access token is configured (#97):
     // authentication, share links (token in the URL) and the DLNA speaker
@@ -567,6 +458,9 @@ pub fn router(state: AppState) -> Router {
     // The rest of the API is protected by the access token if configured (#97).
     let protected = Router::new()
         .merge(api)
+        // player, queue and audio outputs — #621
+        .merge(player_routes::router())
+        .merge(output_routes::router())
         // settings and system — #620
         .merge(settings::router())
         // Volumio-style v1 REST compatibility (third-party clients) — #76
@@ -720,118 +614,6 @@ pub async fn serve(state: AppState, addr: SocketAddr) -> anyhow::Result<()> {
 }
 
 // ---------- handlers ----------
-
-async fn post_seek(
-    State(s): State<AppState>,
-    Json(b): Json<SeekBody>,
-) -> Json<auris_core::PlayerState> {
-    s.engine.seek(b.secs);
-    Json(s.engine.state())
-}
-async fn post_volume(
-    State(s): State<AppState>,
-    Json(b): Json<VolumeBody>,
-) -> Json<auris_core::PlayerState> {
-    s.engine.set_volume(b.volume);
-    Json(s.engine.state())
-}
-async fn post_mute(
-    State(s): State<AppState>,
-    Json(b): Json<MuteBody>,
-) -> Json<auris_core::PlayerState> {
-    s.engine.set_muted(b.muted);
-    Json(s.engine.state())
-}
-async fn post_repeat(
-    State(s): State<AppState>,
-    Json(b): Json<RepeatBody>,
-) -> Json<auris_core::PlayerState> {
-    s.engine.set_repeat(b.mode);
-    Json(s.engine.state())
-}
-async fn post_shuffle(
-    State(s): State<AppState>,
-    Json(b): Json<ShuffleBody>,
-) -> Json<auris_core::PlayerState> {
-    s.engine.set_shuffle(b.enabled);
-    Json(s.engine.state())
-}
-
-async fn get_queue(State(s): State<AppState>) -> Json<auris_core::Queue> {
-    Json(s.engine.state().queue)
-}
-async fn post_queue(
-    State(s): State<AppState>,
-    Json(t): Json<Track>,
-) -> ApiResult<Json<auris_core::PlayerState>> {
-    s.engine.enqueue(t);
-    Ok(Json(s.engine.state()))
-}
-
-#[derive(Deserialize)]
-struct QueueAppendBody {
-    uris: Vec<String>,
-    /// Display titles aligned with `uris` (#145); absent = fallback to the URI.
-    #[serde(default)]
-    titles: Vec<Option<String>>,
-}
-
-/// Adds several URIs at the end of the queue in one call (#106 auto "play next":
-/// the auto mix feeds the queue without N requests). Each URI is resolved like
-/// `POST /api/queue/add` (folder -> recursive, file -> track, upsert
-/// library if out of scan).
-async fn post_queue_append(
-    State(s): State<AppState>,
-    Json(b): Json<QueueAppendBody>,
-) -> ApiResult<Json<serde_json::Value>> {
-    let mut tracks = Vec::new();
-    let mut failed = None;
-    for (i, uri) in b.uris.iter().enumerate() {
-        if uri.trim().is_empty() {
-            continue;
-        }
-        let title = b.titles.get(i).cloned().flatten();
-        match resolve_uri_tracks(&s, uri, &title).await {
-            Ok(found) => tracks.extend(found),
-            Err(e) => {
-                failed = Some(e);
-                break;
-            }
-        }
-    }
-    let added = tracks.len();
-    // one edit for all; what was found before a failure is still added
-    s.engine.enqueue_all(tracks);
-    if let Some(e) = failed {
-        return Err(e);
-    }
-    Ok(Json(serde_json::json!({
-        "added": added,
-        "state": s.engine.state(),
-    })))
-}
-
-async fn delete_queue_item(
-    State(s): State<AppState>,
-    Path(i): Path<usize>,
-) -> Json<auris_core::PlayerState> {
-    s.engine.remove_queue_item(i);
-    Json(s.engine.state())
-}
-
-async fn post_queue_move(
-    State(s): State<AppState>,
-    Json(b): Json<QueueMoveBody>,
-) -> ApiResult<Json<auris_core::PlayerState>> {
-    let len = s.engine.state().queue.len();
-    if b.from >= len || b.to >= len {
-        return Err(ApiError(auris_core::AurisError::other(format!(
-            "queue move: index hors limites (file de {len} titres)"
-        ))));
-    }
-    s.engine.move_queue_item(b.from, b.to);
-    Ok(Json(s.engine.state()))
-}
 
 async fn get_tracks(
     State(s): State<AppState>,
@@ -2044,164 +1826,6 @@ async fn post_playlist_add(
         "playlist": p,
         "added": ids.len(),
     })))
-}
-
-async fn get_devices(State(s): State<AppState>) -> Json<Vec<auris_core::AudioDeviceInfo>> {
-    Json(s.list_devices())
-}
-
-/// Available audio (capture) inputs — line-in source #75.
-async fn get_input_devices() -> Json<serde_json::Value> {
-    Json(serde_json::json!(
-        auris_sources::linein::input_devices()
-            .into_iter()
-            .map(|(name, is_default)| serde_json::json!({ "name": name, "is_default": is_default }))
-            .collect::<Vec<_>>()
-    ))
-}
-async fn post_device(
-    State(s): State<AppState>,
-    Json(b): Json<DeviceBody>,
-) -> ApiResult<Json<auris_core::PlayerState>> {
-    // Validates the name against the real device list: an unknown name
-    // (unplugged DAC, typo) -> 400 with the list of known names.
-    let resolved = auris_player::resolve_device_name(&s.list_devices(), b.name.as_deref())
-        .map_err(ApiError)?;
-    s.engine.select_device(resolved.clone());
-    // Choosing a DAC = local playback on it; we persist it for the next
-    // startup (otherwise the output would follow the Windows default on restart).
-    s.persist_player(resolved, OutputMode::Local);
-    Ok(Json(s.engine.state()))
-}
-
-// ---------- DoP / WASAPI (Windows): DAC status + setting from the UI ----------
-
-#[derive(Serialize)]
-struct DopDeviceStatus {
-    name: String,
-    /// Live endpoint mix format (what the engine currently delivers).
-    mix: Option<wasapi_dop::MixFormat>,
-    /// Persisted Default Format (registry): will be adopted on next
-    /// DAC replug / audio service restart.
-    default_format: Option<wasapi_dop::MixFormat>,
-}
-
-#[derive(Serialize)]
-struct DopStatus {
-    windows: bool,
-    current_device: Option<String>,
-    devices: Vec<DopDeviceStatus>,
-    /// Does the current device accept at least one WASAPI exclusive format?
-    exclusive_supported: bool,
-    /// Requested exclusive mode (config) — applied to the next stream.
-    exclusive_enabled: bool,
-}
-
-async fn get_dop_status(State(s): State<AppState>) -> Json<DopStatus> {
-    let current_device = s.engine.state().audio_device;
-    let devices = wasapi_dop::all_mix_formats()
-        .into_iter()
-        .map(|(name, mix)| DopDeviceStatus {
-            default_format: wasapi_dop::device_default_format(Some(&name)),
-            mix: Some(mix),
-            name,
-        })
-        .collect();
-    let exclusive_supported = wasapi_exclusive::probe_any(current_device.as_deref());
-    let exclusive_enabled = s.engine.exclusive_enabled();
-    Json(DopStatus {
-        windows: cfg!(target_os = "windows"),
-        current_device,
-        devices,
-        exclusive_supported,
-        exclusive_enabled,
-    })
-}
-
-#[derive(Deserialize)]
-struct DopSetupBody {
-    device: Option<String>,
-    rate: u32,
-}
-
-#[derive(Serialize)]
-struct DopSetupResp {
-    ok: bool,
-    applied: bool,
-    rate: u32,
-    device: Option<String>,
-    mix: Option<wasapi_dop::MixFormat>,
-    message: String,
-}
-
-#[derive(Deserialize)]
-struct ExclusiveBody {
-    enabled: bool,
-}
-
-/// Enables/disables WASAPI exclusive mode (bit-perfect) and persists it.
-async fn post_exclusive(
-    State(s): State<AppState>,
-    Json(b): Json<ExclusiveBody>,
-) -> ApiResult<Json<serde_json::Value>> {
-    s.engine.set_exclusive(b.enabled);
-    if let Some(sink) = &s.exclusive_sink {
-        sink(b.enabled);
-    }
-    Ok(Json(
-        serde_json::json!({ "ok": true, "enabled": b.enabled }),
-    ))
-}
-
-async fn post_dop_setup(
-    State(s): State<AppState>,
-    Json(b): Json<DopSetupBody>,
-) -> Json<DopSetupResp> {
-    let device = b.device.or_else(|| s.engine.state().audio_device);
-    let name = device.as_deref();
-    match wasapi_dop::ensure_dop_carrier(name, b.rate) {
-        Ok(applied) => {
-            let mix = wasapi_dop::device_mix_format(name);
-            let message = if applied {
-                format!(
-                    "Default Format écrit en 24 bits / {} Hz — rebranchez le DAC USB ou redémarrez le service Audio Windows pour l'appliquer.",
-                    b.rate
-                )
-            } else {
-                format!(
-                    "Default Format déjà en 24 bits / {} Hz (mix actuel : {}).",
-                    b.rate,
-                    mix.map(|m| m.to_string())
-                        .unwrap_or_else(|| "inconnu".into())
-                )
-            };
-            Json(DopSetupResp {
-                ok: true,
-                applied,
-                rate: b.rate,
-                device,
-                mix,
-                message,
-            })
-        }
-        Err(e) => Json(DopSetupResp {
-            ok: false,
-            applied: false,
-            rate: b.rate,
-            device,
-            mix: None,
-            message: e,
-        }),
-    }
-}
-
-/// Restarts the Windows Audio service elevated (UAC) to apply
-/// the persisted Default Format immediately, without replugging the DAC.
-async fn post_restart_audio() -> Json<serde_json::Value> {
-    match wasapi_dop::restart_audio_service() {
-        Ok(message) => Json(serde_json::json!({ "ok": true, "message": message })),
-        Err(e) => Json(serde_json::json!({ "ok": false, "message": e })),
-    }
 }
 
 // ---------- embedded UI ----------
