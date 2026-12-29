@@ -1,6 +1,7 @@
 //! Next track opened ahead of time, and its promotion (gapless, crossfade, automix).
 
 use super::*;
+use crate::mixer::Handover;
 
 impl Engine {
     /// Preloads the next track when the source position reaches
@@ -285,14 +286,18 @@ impl Engine {
         // seek (or at the next start_track) that will purge the old chunks.
         let gen_cur = self.generation.load(Ordering::SeqCst);
         let rate = spec.rate.max(1);
-        let xf_frames = ((xf_ms as f64 / 1000.0) * rate as f64) as usize;
-        let dur_a = lock::read(&self.state).duration_secs;
-        let start_at = ((dur_a * rate as f64).max(0.0) - xf_frames as f64).max(0.0) as u64;
+        // a track shorter than the fade fades from its start to its end
+        let total = (lock::read(&self.state).duration_secs * rate as f64) as usize;
+        let xf_frames = (((xf_ms as f64 / 1000.0) * rate as f64) as usize).min(total);
+        let start_at = (total - xf_frames) as u64;
         tracing::debug!(
             "engine: crossfade {xf_ms} ms vers #{} (start_at={start_at}, xf_frames={xf_frames})",
             p.index
         );
         if let Some(m) = &self.mixer {
+            if let Some(w) = &self.worker {
+                m.send(MixerCmd::Handover(Handover::new(w.ended.clone())));
+            }
             m.send(MixerCmd::StartCrossfade {
                 cons_b: cons,
                 xf_frames,
@@ -304,6 +309,24 @@ impl Engine {
             });
         }
         self.become_current(p, spec, meta, duration, None);
+    }
+
+    /// Stops the decoder of the track before this one once the mixer needs it no
+    /// more: at once without a fade, at the end of the fade otherwise. Stopped
+    /// earlier, it left only what its ring held (#1081).
+    pub(super) fn release_faded(&mut self) {
+        let fading = self.mixer.as_ref().is_some_and(|m| m.position().is_none());
+        if !fading {
+            self.stop_faded();
+        }
+    }
+
+    /// Does not wait for that decoder: in the middle of a slow download, it would
+    /// hold a jump or a stop for seconds.
+    pub(super) fn stop_faded(&mut self) {
+        if let Some(w) = self.fading.take() {
+            let _ = w.cmd_tx.send(WorkerCmd::Stop);
+        }
     }
 
     /// The track opened ahead becomes the current one. `heard_from` = frame of
@@ -327,11 +350,9 @@ impl Engine {
         self.clear_prepare();
         self.opened = true; // B reached Ready before its promotion
         self.seeks_pending = 0; // B never jumped
-        // A is stopped (the mixer drains what remains of A for the crossfade)
-        if let Some(w) = self.worker.take() {
-            w.stop();
-        }
-        self.worker = Some(p.worker);
+        self.stop_faded();
+        self.fading = self.worker.replace(p.worker);
+        self.release_faded();
         let uri = p.uri.clone();
         self.pending_uri = Some(uri.clone());
         let idx = p.index;
@@ -377,3 +398,7 @@ impl Engine {
         self.publish();
     }
 }
+
+#[cfg(test)]
+#[path = "fade_tests.rs"]
+mod fade_tests;

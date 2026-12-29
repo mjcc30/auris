@@ -140,6 +140,8 @@ struct Engine {
     pending_eot: bool,
     /// Next track preloaded, waiting for promotion.
     pending_next: Option<PendingNext>,
+    /// First track of the crossfade under way: its end is still being mixed.
+    fading: Option<WorkerHandle>,
     /// Jumps sent to the worker of the current track and not done yet: until
     /// then, what it says of its end is about the old position.
     seeks_pending: u32,
@@ -269,6 +271,7 @@ impl Engine {
         if let Some(m) = self.mixer.take() {
             m.stop();
         }
+        self.stop_faded();
         if let Some(w) = self.worker.take() {
             w.stop();
         }
@@ -304,6 +307,7 @@ impl Engine {
         if let Some(m) = self.mixer.take() {
             m.stop();
         }
+        self.stop_faded();
         if let Some(w) = self.worker.take() {
             w.stop();
         }
@@ -372,6 +376,7 @@ impl Engine {
             }
             self.maybe_finalize_pending();
             self.follow_queued();
+            self.release_faded();
             // EndOfTrack pending: we transition only when the
             // output ring is actually drained (track played to the very end).
             if self.must_advance() {

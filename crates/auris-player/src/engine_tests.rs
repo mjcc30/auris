@@ -74,6 +74,7 @@ pub(super) fn preload_test_engine(next_uri: &str) -> Engine {
         mixer: Some(mixer),
         pending_eot: false,
         pending_next: None,
+        fading: None,
         seeks_pending: 0,
         cur_spec: Some(OutputSpec {
             rate: 44_100,

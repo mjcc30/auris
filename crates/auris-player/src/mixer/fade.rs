@@ -4,6 +4,7 @@ use std::f64::consts::FRAC_PI_2;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
+use super::Handover;
 use crate::output::Cons;
 
 pub(super) struct Xf {
@@ -17,6 +18,8 @@ pub(super) struct Xf {
     pub(super) start_at: u64,
     /// The decoder of B pushed its last frame.
     pub(super) b_ended: Arc<AtomicBool>,
+    /// Says that the decoder of A ended.
+    pub(super) handover: Option<Arc<Handover>>,
     /// Samples of A taken from its ring and not mixed yet: the chunks of the
     /// two tracks have different sizes (#1084).
     pub(super) a: Vec<f32>,
@@ -25,6 +28,10 @@ pub(super) struct Xf {
 }
 
 impl Xf {
+    pub(super) fn a_ended(&self) -> bool {
+        self.handover.as_ref().is_some_and(|h| h.current_ended())
+    }
+
     /// Samples of A still missing to mix the chunk of B.
     pub(super) fn wants_a(&self) -> bool {
         self.b.as_ref().is_some_and(|b| self.a.len() < b.len())

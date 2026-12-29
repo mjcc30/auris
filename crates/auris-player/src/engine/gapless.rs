@@ -187,6 +187,7 @@ impl Engine {
     /// "Play here" still holds: not when the sound goes on from where it is.
     pub(super) fn jump(&mut self, secs: f64, flush: bool) {
         self.pending_eot = false;
+        self.stop_faded(); // the mixer drops its end
         let rate = self.cur_rate.load(Ordering::SeqCst).max(1);
         let frames = (secs * rate as f64) as u64;
         if let Some(m) = &self.mixer {

@@ -54,6 +54,10 @@ pub enum MixerCmd {
         /// The decoder of B pushed its last frame.
         b_ended: Arc<AtomicBool>,
     },
+    /// Sent before a `StartCrossfade`: the mixer waits for the frames of the
+    /// current source until its decoder ended. Without it, what its ring holds
+    /// is all that is left of it.
+    Handover(Arc<Handover>),
     /// Gapless: this track starts at the frame that follows the last one of
     /// the current source. The counter goes on: `Handover` says where it starts.
     PlayNext {
@@ -193,6 +197,8 @@ fn run(
     let mut pace_margin: u64 = 2 * 48000;
     let mut xf: Option<Xf> = None;
     let mut next: Option<Next> = None;
+    // for the `StartCrossfade` that follows
+    let mut handover: Option<Arc<Handover>> = None;
     // source replaced by the last `PlayNext`, for `BackToCurrent`
     let mut before: Option<(Cons, usize)> = None;
     let mut received = 0u64;
@@ -216,6 +222,7 @@ fn run(
                     before = None;
                     frames.store(0, Ordering::SeqCst);
                 }
+                Ok(MixerCmd::Handover(h)) => handover = Some(h),
                 Ok(MixerCmd::StartCrossfade {
                     cons_b,
                     xf_frames,
@@ -244,6 +251,7 @@ fn run(
                             gen_b,
                             start_at,
                             b_ended,
+                            handover: handover.take(),
                             a: Vec::new(),
                             b: None,
                         });
@@ -311,7 +319,7 @@ fn run(
             if frames.load(Ordering::SeqCst) < x.start_at {
                 if let Some(cons) = src.as_mut() {
                     // read before the ring, like every end of track below
-                    let a_over = !cons.write_is_held();
+                    let a_over = x.a_ended() || !cons.write_is_held();
                     match cons.try_pop() {
                         Some(chunk)
                             if chunk.generation == x.gen_a
@@ -374,13 +382,20 @@ fn run(
             }
             // as many frames of A, whatever the size of its chunks
             while x.wants_a() {
+                let a_over = x.a_ended()
+                    || x.handover.is_none()
+                    || src.as_ref().is_none_or(|cons| !cons.write_is_held());
                 match src.as_mut().and_then(|cons| cons.try_pop()) {
                     Some(Chunk {
                         generation: cg,
                         data: ChunkData::F32(v),
                     }) if cg == x.gen_a => x.a.extend(v),
                     Some(_) => {} // dropped
-                    None => break,
+                    None if a_over => break,
+                    None => {
+                        std::thread::sleep(Duration::from_millis(1));
+                        continue 'outer;
+                    }
                 }
             }
             let out = x.mix();

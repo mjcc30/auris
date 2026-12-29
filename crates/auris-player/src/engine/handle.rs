@@ -156,6 +156,7 @@ impl PlayerEngine {
             worker: None,
             mixer: None,
             pending_next: None,
+            fading: None,
             seeks_pending: 0,
             pending_eot: false,
             cur_spec: None,
