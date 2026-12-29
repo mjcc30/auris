@@ -402,3 +402,90 @@ async fn a_public_share_answers_without_the_token_622() {
         assert!(resp.text().await.unwrap().contains(body), "{path}");
     }
 }
+
+#[tokio::test]
+async fn the_last_routes_of_lib_rs_need_the_token_623() {
+    let (base, _state) = spawn_server(Some("motdepasse-solide-1")).await;
+    let http = reqwest::Client::new();
+    for route in [
+        "POST /api/plugins/install",
+        "POST /api/plugins/x/install-from-catalog",
+        "GET /api/plugins",
+        "GET /api/plugins/catalog",
+        "POST /api/plugins/x/enable",
+        "POST /api/plugins/x/disable",
+        "POST /api/plugins/x/call",
+        "POST /api/plugins/x/test",
+        "DELETE /api/plugins/x",
+        "GET /api/fs/browse",
+        "GET /api/browse",
+        "GET /api/browse/tree",
+        "GET /api/browse/cover",
+        "DELETE /api/browse/file",
+        "GET /api/sources",
+        "POST /api/sources",
+        "PUT /api/sources/x",
+        "PATCH /api/sources/x",
+        "DELETE /api/sources/x",
+        "GET /api/sources/health",
+        "POST /api/sources/x/probe",
+        "POST /api/sources/x/test-playback",
+        "POST /api/sources/x/move",
+        "POST /api/sources/x/extract",
+        "GET /api/sources/x/extract/status",
+        "POST /api/sources/x/oauth/start",
+        "GET /api/sources/x/oauth/status",
+        "POST /api/sources/x/oauth/logout",
+        "POST /api/sources/x/oauth/token",
+        "GET /api/upnp/discover",
+        "GET /api/usb/devices",
+        "POST /api/transfer/copy",
+        "GET /api/export",
+        "GET /api/library/albums/x/export",
+        "POST /api/lastfm/test",
+        "POST /api/lastfm/token",
+        "POST /api/lastfm/session",
+        "POST /api/listenbrainz/test",
+        "POST /api/discord/test",
+        "GET /api/radios",
+        "GET /api/podcasts",
+        "GET /api/downloads",
+        "GET /api/radio/record/status",
+        "GET /api/ripcd/status",
+        "GET /api/bluetooth/status",
+        "GET /api/cast/devices",
+        "GET /api/packs",
+        "GET /api/themes/catalog",
+        "GET /api/ytdlp/status",
+        "GET /api/network/interfaces",
+        "GET /api/flow",
+        "POST /api/mix",
+        "GET /api/infos/x",
+        "GET /api/lyrics/x",
+        "GET /api/library/artist_info/x",
+        "GET /api/library/artist_image/x",
+        "GET /socket.io/",
+        "POST /socket.io/",
+        "GET /ws",
+        "GET /ws/audio",
+    ] {
+        let (method, path) = route.split_once(' ').unwrap();
+        let resp = http
+            .request(method.parse().unwrap(), format!("{base}{path}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), 401, "{route}");
+    }
+    // the page, the DLNA speaker and the Cast stream answer anyone
+    for path in [
+        "/",
+        "/index.html",
+        "/dlna/desc.xml",
+        "/dlna/scpd/AVTransport.xml",
+        "/cast/stream",
+    ] {
+        let resp = http.get(format!("{base}{path}")).send().await.unwrap();
+        assert_eq!(resp.status(), 200, "{path}");
+    }
+}
