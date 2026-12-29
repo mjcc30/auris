@@ -7,7 +7,7 @@ use std::net::SocketAddr;
 
 use axum::{
     Json, Router,
-    extract::{Path, Query, State},
+    extract::{Path, State},
     http::{StatusCode, Uri, header},
     response::{IntoResponse, Response},
     routing::{delete, get, post},
@@ -15,8 +15,7 @@ use axum::{
 use rust_embed::RustEmbed;
 use serde::Deserialize;
 
-use auris_core::{Alarm, AurisError, PlayStatus, WsEvent, ZipWriter};
-use auris_sources::SourcesManager;
+use auris_core::{Alarm, AurisError, PlayStatus, WsEvent};
 
 mod artistinfo;
 mod artwork;
@@ -28,6 +27,7 @@ pub mod cast;
 mod discord;
 mod dlna_renderer;
 pub mod downloads;
+mod export_routes;
 pub mod extract;
 mod favorite_routes;
 mod file_stream;
@@ -72,7 +72,7 @@ mod volumio_v1;
 mod ytdlp;
 
 pub(crate) use util::audio_content_type;
-use util::{strip_ansi, zip_download_name};
+use util::strip_ansi;
 
 pub use multiroom::{MultiroomHub, peer_id};
 pub use state::{
@@ -123,14 +123,6 @@ where
             "tâche d'IO interrompue: {e}"
         )))),
     }
-}
-
-// ---------- payloads ----------
-
-#[derive(Deserialize)]
-struct ExportQuery {
-    uri: String,
-    name: Option<String>,
 }
 
 // ---------- routes ----------
@@ -287,9 +279,6 @@ pub fn router(state: AppState) -> Router {
             "/api/themes/{id}/install-from-catalog",
             post(packs::post_install_theme_from_catalog),
         )
-        // import / export
-        .route("/api/export", get(get_export))
-        .route("/api/library/albums/{id}/export", get(get_album_export))
         // yt-dlp (YouTube source #87): status + install from settings (#200)
         .route("/api/ytdlp/status", get(ytdlp::get_status))
         .route("/api/ytdlp/install", post(ytdlp::post_install))
@@ -364,6 +353,8 @@ pub fn router(state: AppState) -> Router {
         .merge(share_routes::protected_router())
         // sources, browsing and copies — #623
         .merge(source_routes::router())
+        // ZIP exports — #623
+        .merge(export_routes::router())
         // settings and system — #620
         .merge(settings::router())
         // Volumio-style v1 REST compatibility (third-party clients) — #76
@@ -553,65 +544,6 @@ async fn http_get_async(s: &AppState, url: &str) -> Option<String> {
         .flatten()
 }
 
-/// Builds the ZIP archive (stored) of a source URI: file or folder.
-async fn build_zip_from_uri(sources: &SourcesManager, uri: &str) -> ApiResult<Vec<u8>> {
-    let entry = sources.stat(uri).await?;
-    let mut z = ZipWriter::new();
-    if entry.is_dir {
-        // prefix to strip for internal names: src://<id>/<dir_rel>/
-        let (src_id, dir_rel) = auris_sources::parse_src_uri(uri)
-            .ok_or_else(|| AurisError::InvalidUri(uri.to_string()))?;
-        let prefix = format!("src://{}/{}/", src_id, dir_rel.trim_matches('/'));
-        let files = sources.walk_all(uri).await?;
-        for f in files {
-            let rel = f.uri.strip_prefix(&prefix).unwrap_or(&f.uri);
-            let name = format!("{}/{}", entry.name, rel);
-            let reader = sources.open_uri(&f.uri).await?;
-            z.add_stream(&name, reader, f.size)
-                .map_err(AurisError::Io)?;
-        }
-    } else {
-        let reader = sources.open_uri(uri).await?;
-        z.add_stream(&entry.name, reader, entry.size)
-            .map_err(AurisError::Io)?;
-    }
-    Ok(z.finish())
-}
-
-fn zip_response(bytes: Vec<u8>, name: &str) -> Response {
-    (
-        StatusCode::OK,
-        [
-            (header::CONTENT_TYPE, "application/zip"),
-            (
-                header::CONTENT_DISPOSITION,
-                format!("attachment; filename=\"{name}\"").as_str(),
-            ),
-        ],
-        bytes,
-    )
-        .into_response()
-}
-
-/// ZIP export of a file or folder from a source (download).
-async fn get_export(
-    State(s): State<AppState>,
-    Query(q): Query<ExportQuery>,
-) -> ApiResult<Response> {
-    let bytes = build_zip_from_uri(&s.sources, &q.uri).await?;
-    let base = s
-        .sources
-        .stat(&q.uri)
-        .await
-        .map(|e| e.name)
-        .unwrap_or_else(|_| "export".into());
-    let name = q
-        .name
-        .map(|n| format!("{n}.zip"))
-        .unwrap_or_else(|| zip_download_name(&base));
-    Ok(zip_response(bytes, &name))
-}
-
 // ---------- Last.fm / MusicBrainz (#26) ----------
 
 fn lastfm_client_or_err(s: &AppState, need_session: bool) -> ApiResult<lastfm::LastfmClient> {
@@ -697,27 +629,6 @@ async fn post_lastfm_session(
         "session_key": key,
         "name": name,
     })))
-}
-
-/// ZIP export of a library album (all its tracks).
-async fn get_album_export(
-    State(s): State<AppState>,
-    Path(id): Path<String>,
-) -> ApiResult<Response> {
-    let (album, tracks) = s
-        .library
-        .album(&id)
-        .ok_or_else(|| AurisError::AlbumNotFound(id.clone()))?;
-    let mut z = ZipWriter::new();
-    for t in &tracks {
-        let file_name = t.uri.rsplit('/').next().unwrap_or(&t.uri).to_string();
-        let name = format!("{} - {}/{}", album.artist, album.title, file_name);
-        let reader = s.sources.open_uri(&t.uri).await?;
-        z.add_stream(&name, reader, t.size_bytes)
-            .map_err(AurisError::Io)?;
-    }
-    let name = zip_download_name(&format!("{} - {}", album.artist, album.title));
-    Ok(zip_response(z.finish(), &name))
 }
 
 // ---------- embedded UI ----------
