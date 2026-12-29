@@ -137,11 +137,19 @@ async fn switching_mpd_off_ends_a_waiting_client_1096() {
 async fn additions_made_together_are_all_kept_and_told_1096() {
     let server = server();
     let lib = server.state.library.clone();
-    let id = lib.create_playlist("Mine", Vec::new()).unwrap().id;
     let mut c = server.client().await;
+    // a change of the library made before the server follows it is not told: a
+    // volume always is, and shows that it does
+    c.ok("setvol 10").await;
+    c.send("idle mixer").await;
+    assert_eq!(changed(&mut c).await, ["mixer"]);
 
+    // told before the silence: it can be counted late on a busy machine (#1115)
+    let id = lib.create_playlist("Mine", Vec::new()).unwrap().id;
     c.send("idle stored_playlist").await;
-    assert!(c.silent(300).await);
+    assert_eq!(changed(&mut c).await, ["stored_playlist"]);
+    c.send("idle stored_playlist").await;
+    assert!(c.silent(300).await, "told twice");
     let adding: Vec<_> = (0..8)
         .map(|thread| {
             let (lib, id) = (lib.clone(), id.clone());
