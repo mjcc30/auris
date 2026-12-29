@@ -16,8 +16,7 @@ use rust_embed::RustEmbed;
 use serde::Deserialize;
 
 use auris_core::{
-    Alarm, AurisError, BrowseEntry, PlayStatus, Playlist, ShareKind, ShareLink, SmartRules, Track,
-    WsEvent, ZipWriter,
+    Alarm, AurisError, BrowseEntry, PlayStatus, ShareKind, ShareLink, Track, WsEvent, ZipWriter,
 };
 use auris_sources::{SourcesManager, UriRef, discover_removable, resolve_uri};
 
@@ -50,6 +49,7 @@ mod output_routes;
 mod packs;
 mod play;
 mod player_routes;
+mod playlist_routes;
 mod plugins;
 mod podcasts;
 mod radios;
@@ -73,7 +73,6 @@ mod volumio_v1;
 mod ytdlp;
 
 use library_routes::cover_url;
-use play::{QueueAddBody, resolve_uri_tracks};
 pub(crate) use util::audio_content_type;
 use util::{html_escape, strip_ansi, zip_download_name};
 
@@ -147,28 +146,6 @@ struct CopyBody {
 struct ExportQuery {
     uri: String,
     name: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct PlaylistBody {
-    name: String,
-    /// If absent: the current queue is saved.
-    track_ids: Option<Vec<String>>,
-    /// If set: the playlist is created from this URI (file or
-    /// folder, browsed recursively) — used from Browse.
-    uri: Option<String>,
-    /// If set: smart playlist (#98) — the list is evaluated dynamically
-    /// against the library on each playback.
-    rules: Option<SmartRules>,
-}
-
-#[derive(Deserialize)]
-struct PlaylistPatchBody {
-    name: Option<String>,
-    /// `Some(Some(r))` = rules, `Some(None)` = back to static, absent = unchanged.
-    rules: Option<Option<SmartRules>>,
-    /// Reordering (#106): new track order (static list only).
-    track_ids: Option<Vec<String>>,
 }
 
 #[derive(Deserialize)]
@@ -355,16 +332,6 @@ pub fn router(state: AppState) -> Router {
         .route("/api/transfer/copy", post(post_copy))
         .route("/api/export", get(get_export))
         .route("/api/library/albums/{id}/export", get(get_album_export))
-        // playlists
-        .route("/api/playlists", get(get_playlists).post(post_playlist))
-        .route(
-            "/api/playlists/{id}",
-            get(get_playlist)
-                .delete(delete_playlist)
-                .patch(patch_playlist),
-        )
-        .route("/api/playlists/{id}/play", post(post_playlist_play))
-        .route("/api/playlists/{id}/add", post(post_playlist_add))
         // yt-dlp (YouTube source #87): status + install from settings (#200)
         .route("/api/ytdlp/status", get(ytdlp::get_status))
         .route("/api/ytdlp/install", post(ytdlp::post_install))
@@ -440,6 +407,7 @@ pub fn router(state: AppState) -> Router {
         .merge(library_routes::router())
         .merge(search_routes::router())
         .merge(favorite_routes::router())
+        .merge(playlist_routes::router())
         // settings and system — #620
         .merge(settings::router())
         // Volumio-style v1 REST compatibility (third-party clients) — #76
@@ -880,90 +848,6 @@ async fn get_album_export(
     Ok(zip_response(z.finish(), &name))
 }
 
-// ---------- playlists ----------
-
-async fn get_playlists(State(s): State<AppState>) -> Json<Vec<serde_json::Value>> {
-    // Enriched with `track_count`: for a smart playlist (#98), the count is
-    // the dynamically evaluated one (otherwise `track_ids.len()`).
-    let mut out = Vec::new();
-    for p in s.library.playlists() {
-        let mut v = serde_json::to_value(&p).unwrap_or_default();
-        if let Some(obj) = v.as_object_mut() {
-            let n = match &p.rules {
-                Some(r) => s.library.eval_smart(r).len(),
-                None => p.track_ids.len(),
-            };
-            obj.insert("track_count".into(), n.into());
-        }
-        out.push(v);
-    }
-    Json(out)
-}
-
-async fn post_playlist(
-    State(s): State<AppState>,
-    Json(b): Json<PlaylistBody>,
-) -> ApiResult<Json<Playlist>> {
-    if let Some(rules) = b.rules {
-        let p = s.library.create_smart_playlist(&b.name, rules)?;
-        return Ok(Json(p));
-    }
-    let ids = if let Some(uri) = b.uri {
-        // creation from Browse: file or folder (recursive)
-        resolve_uri_tracks(&s, &uri, &None)
-            .await?
-            .iter()
-            .map(|t| t.id.clone())
-            .collect()
-    } else if let Some(ids) = b.track_ids {
-        ids
-    } else {
-        // saving the queue: out-of-scan tracks are indexed there
-        let queue = s.engine.state().queue;
-        for t in queue.iter() {
-            s.library.upsert_track(t)?;
-        }
-        queue.iter().map(|t| t.id.clone()).collect()
-    };
-    let p = s.library.create_playlist(&b.name, ids)?;
-    Ok(Json(p))
-}
-
-async fn get_playlist(
-    State(s): State<AppState>,
-    Path(id): Path<String>,
-) -> ApiResult<Json<serde_json::Value>> {
-    let (p, tracks) = s
-        .library
-        .playlist(&id)
-        .ok_or_else(|| AurisError::other(format!("playlist introuvable: {id}")))?;
-    Ok(Json(serde_json::json!({ "playlist": p, "tracks": tracks })))
-}
-
-async fn delete_playlist(
-    State(s): State<AppState>,
-    Path(id): Path<String>,
-) -> ApiResult<Json<serde_json::Value>> {
-    if !s.library.delete_playlist(&id)? {
-        return Err(AurisError::other(format!("playlist introuvable: {id}")).into());
-    }
-    Ok(Json(serde_json::json!({ "removed": id })))
-}
-
-/// `PATCH /api/playlists/{id}` — renames and/or replaces the rules of a smart
-/// playlist (#98). `rules: null` switches the list back to static.
-async fn patch_playlist(
-    State(s): State<AppState>,
-    Path(id): Path<String>,
-    Json(b): Json<PlaylistPatchBody>,
-) -> ApiResult<Json<Playlist>> {
-    let p = s
-        .library
-        .update_playlist(&id, b.name.as_deref(), b.rules, b.track_ids)?
-        .ok_or_else(|| AurisError::other(format!("playlist introuvable: {id}")))?;
-    Ok(Json(p))
-}
-
 // ---------- share links (v0.6) ----------
 
 #[derive(Deserialize)]
@@ -1227,42 +1111,6 @@ footer{{margin-top:16px;color:#888;font-size:12px;text-align:center}}
 </style></head><body><main class=\"card\">{cover}<h1>{title}</h1><div class=\"kind\">{kind_label} partagée avec Auris</div>{player}<footer>Partagé depuis Auris — lecteur audiophile open source (AGPL-3.0)</footer></main></body></html>"
     );
     html_response(html.into_bytes())
-}
-
-async fn post_playlist_play(
-    State(s): State<AppState>,
-    Path(id): Path<String>,
-) -> ApiResult<Json<auris_core::PlayerState>> {
-    let (_, tracks) = s
-        .library
-        .playlist(&id)
-        .ok_or_else(|| AurisError::other(format!("playlist introuvable: {id}")))?;
-    if tracks.is_empty() {
-        return Err(AurisError::other("playlist vide".to_string()).into());
-    }
-    s.engine.play_queue(tracks, 0);
-    Ok(Json(s.engine.state()))
-}
-
-/// Adds a URI (file or folder, played recursively) to a playlist.
-async fn post_playlist_add(
-    State(s): State<AppState>,
-    Path(id): Path<String>,
-    Json(b): Json<QueueAddBody>,
-) -> ApiResult<Json<serde_json::Value>> {
-    // Resolves the uri into tracks: folder -> all its audio files (recursive),
-    // file -> the track (created/recorded if out of scan).
-    let tracks = resolve_uri_tracks(&s, &b.uri, &b.title).await?;
-    let ids = tracks.iter().map(|t| t.id.clone()).collect::<Vec<_>>();
-    let p = s
-        .library
-        .add_to_playlist(&id, ids.clone())
-        .map_err(ApiError)?
-        .ok_or_else(|| AurisError::other(format!("playlist introuvable: {id}")))?;
-    Ok(Json(serde_json::json!({
-        "playlist": p,
-        "added": ids.len(),
-    })))
 }
 
 // ---------- embedded UI ----------
