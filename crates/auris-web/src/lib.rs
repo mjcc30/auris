@@ -17,8 +17,7 @@ use serde::Deserialize;
 
 use auris_core::{
     Alarm, AurisError, BrowseEntry, FavKind, Favorites, PinKind, Pins, PlayStatus, Playlist,
-    RadioEntry, SearchGroup, SearchResults, ShareKind, ShareLink, SmartRules, Track, WsEvent,
-    ZipWriter, search_semantic,
+    ShareKind, ShareLink, SmartRules, Track, WsEvent, ZipWriter,
 };
 use auris_sources::{SourcesManager, UriRef, discover_removable, resolve_uri};
 
@@ -56,6 +55,7 @@ mod radios;
 pub mod recorder;
 mod remote_access;
 pub mod ripcd;
+mod search_routes;
 mod settings;
 pub mod signal_path;
 pub mod socketio;
@@ -206,7 +206,6 @@ pub fn router(state: AppState) -> Router {
         .route("/api/pins", get(get_pins))
         .route("/api/pins/toggle", post(post_pin_toggle))
         .route("/api/pins/resolved", get(get_pins_resolved))
-        .route("/api/library/search", get(get_search))
         .route(
             "/api/library/artist_image/{artist_id}",
             get(artwork::get_artist_image),
@@ -446,6 +445,7 @@ pub fn router(state: AppState) -> Router {
         .merge(output_routes::router())
         // library, search, favorites, playlists and private shares — #622
         .merge(library_routes::router())
+        .merge(search_routes::router())
         // settings and system — #620
         .merge(settings::router())
         // Volumio-style v1 REST compatibility (third-party clients) — #76
@@ -722,90 +722,6 @@ async fn get_pins_resolved(State(s): State<AppState>) -> Json<serde_json::Value>
         "playlists": playlists,
         "radios": radios,
     }))
-}
-/// Filters the "external sources" group by source (#186): keeps only
-/// entries whose URI is `src://<source_id>/...` (non-`src://` URIs — e.g.
-/// `upnp://` — are excluded when a filter is requested).
-fn sources_group_filtered(
-    items: Vec<auris_core::BrowseEntry>,
-    source: Option<&str>,
-) -> Vec<auris_core::BrowseEntry> {
-    match source.map(str::trim).filter(|s| !s.is_empty()) {
-        Some(sid) => items
-            .into_iter()
-            .filter(|e| {
-                auris_sources::parse_src_uri(&e.uri)
-                    .map(|(id, _)| id == sid)
-                    .unwrap_or(false)
-            })
-            .collect(),
-        None => items,
-    }
-}
-
-async fn get_search(
-    State(s): State<AppState>,
-    Query(q): Query<std::collections::HashMap<String, String>>,
-) -> Json<SearchResults> {
-    let query = q.get("q").cloned().unwrap_or_default();
-    let source = q.get("source").map(String::as_str);
-    let mut res = s.library.search_grouped(&query, source);
-    // Radio group (#38): favorites + built-in + radio sources, scored like the rest.
-    let terms = search_semantic::query_terms(&query);
-    let rl = radios::list_radios(&s);
-    let mut scored: Vec<(f64, RadioEntry)> = rl
-        .favorites
-        .into_iter()
-        .chain(rl.builtin)
-        .chain(rl.sources)
-        .map(|r| {
-            let sc = search_semantic::score_fields(&terms, &[(&r.name, 3.0)]);
-            (sc, r)
-        })
-        .filter(|(sc, _)| *sc > 0.0 || terms.is_empty()) // q empty = all
-        .collect();
-    scored.sort_by(|a, b| {
-        b.0.partial_cmp(&a.0)
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| a.1.name.to_lowercase().cmp(&b.1.name.to_lowercase()))
-    });
-    let total = scored.len();
-    res.radios = SearchGroup {
-        total,
-        items: scored
-            .into_iter()
-            .take(auris_library::SEARCH_CAP)
-            .map(|(_, r)| r)
-            .collect(),
-    };
-    // External sources group (Qobuz #25): search delegated to the backends
-    // that support it (the others return an empty list). #186: filtered
-    // by source if `source=` is present.
-    // archive.org filters (#755): validated by the source, ignored by the others.
-    let filters: Vec<(String, String)> = [
-        "collection",
-        "year_from",
-        "year_to",
-        "creator",
-        "format",
-        "sort",
-    ]
-    .iter()
-    .filter_map(|k| q.get(*k).map(|v| (k.to_string(), v.clone())))
-    .collect();
-    let src_items = sources_group_filtered(
-        s.sources.search_sources_filtered(&query, &filters).await,
-        source,
-    );
-    let total = src_items.len();
-    res.sources = SearchGroup {
-        total,
-        items: src_items
-            .into_iter()
-            .take(auris_library::SEARCH_CAP)
-            .collect(),
-    };
-    Json(res)
 }
 
 /// Blocking HTTP GET (6 s max) via the injected fetcher, or reqwest by default.
@@ -1617,18 +1533,6 @@ fn html_response(bytes: Vec<u8>) -> Response {
 mod tests {
     use super::*;
 
-    fn entry(uri: &str) -> auris_core::BrowseEntry {
-        auris_core::BrowseEntry {
-            name: "x".into(),
-            uri: uri.into(),
-            is_dir: true,
-            size: None,
-            format: None,
-            is_audio: false,
-            meta: None,
-        }
-    }
-
     #[tokio::test]
     async fn a_full_disk_answers_507_with_its_message_956() {
         let answer = |e| async {
@@ -1646,29 +1550,5 @@ mod tests {
         );
         let (status, _) = answer(AurisError::Storage("x".into())).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
-    }
-
-    #[test]
-    fn sources_group_filtre_par_source_186() {
-        let items = vec![
-            entry("src://archive/Metallica/Ride"),
-            entry("src://qobuz/track/123"),
-            entry("upnp://192.168.1.5:8200/0/1"),
-        ];
-        // no filter: everything passes
-        assert_eq!(sources_group_filtered(items.clone(), None).len(), 3);
-        assert_eq!(sources_group_filtered(items.clone(), Some("")).len(), 3);
-        // with filter: only the targeted source (non-src:// URIs excluded)
-        let out = sources_group_filtered(items.clone(), Some("archive"));
-        assert_eq!(out.len(), 1);
-        assert_eq!(out[0].uri, "src://archive/Metallica/Ride");
-        // percent-encoding decoded at parse time: same source
-        let out = sources_group_filtered(
-            vec![entry("src://archive/Metallica%20Ride")],
-            Some("archive"),
-        );
-        assert_eq!(out.len(), 1);
-        // unknown source: nothing
-        assert!(sources_group_filtered(items, Some("nas")).is_empty());
     }
 }
