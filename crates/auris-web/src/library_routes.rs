@@ -249,7 +249,11 @@ pub(crate) fn cover_url(s: &AppState, cover_track_id: Option<&String>) -> Option
 }
 
 async fn get_cover(State(s): State<AppState>, Path(track_id): Path<String>) -> Response {
-    match s.library.cover(&track_id) {
+    cover_response(&s, &track_id)
+}
+
+pub(crate) fn cover_response(s: &AppState, track_id: &str) -> Response {
+    match s.library.cover(track_id) {
         Some(bytes) => (
             StatusCode::OK,
             [(header::CONTENT_TYPE, "image/jpeg")],

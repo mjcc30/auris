@@ -12,7 +12,7 @@ use serde::Deserialize;
 use auris_core::{AurisError, ShareKind, ShareLink, Track};
 
 use crate::{
-    ApiError, ApiResult, AppState, audio_content_type, file_stream, library_routes::cover_url,
+    ApiError, ApiResult, AppState, audio_content_type, file_stream, library_routes::cover_response,
     page_routes::html_response, util::html_escape,
 };
 
@@ -30,6 +30,7 @@ pub(crate) fn public_router() -> Router<AppState> {
         .route("/share/{token}", get(share_page))
         .route("/share/{token}/stream", get(share_stream))
         .route("/share/{token}/stream/{track_id}", get(share_stream_track))
+        .route("/share/{token}/cover/{track_id}", get(share_cover))
 }
 
 #[derive(Deserialize)]
@@ -125,6 +126,32 @@ fn share_tracks(s: &AppState, share: &ShareLink) -> Result<Vec<Track>, AurisErro
     }
 }
 
+/// The track of a link that has this id, `None` when the link does not share it.
+fn shared_track(
+    s: &AppState,
+    share: &ShareLink,
+    track_id: &str,
+) -> Result<Option<Track>, AurisError> {
+    let tracks = share_tracks(s, share)?;
+    Ok(tracks.into_iter().find(|t| t.id == track_id))
+}
+
+fn not_in_share() -> Response {
+    (
+        StatusCode::NOT_FOUND,
+        Json(serde_json::json!({ "error": "piste hors du partage" })),
+    )
+        .into_response()
+}
+
+/// Address of a stored cover under the link: the one of the library needs the
+/// access token (#1111).
+fn share_cover_url(s: &AppState, share: &ShareLink, track_id: &str) -> Option<String> {
+    s.library
+        .has_cover_stored(track_id)
+        .then(|| format!("/share/{}/cover/{track_id}", share.token))
+}
+
 fn stream_url(share: &ShareLink, track_id: &str) -> String {
     match share.kind {
         ShareKind::Track => format!("/share/{}/stream", share.token),
@@ -143,7 +170,7 @@ fn share_payload(s: &AppState, share: &ShareLink) -> Result<serde_json::Value, A
                 "artist": t.artist,
                 "album": t.album,
                 "duration_secs": t.duration_secs,
-                "cover_url": cover_url(s, t.has_cover.then_some(&t.id)),
+                "cover_url": t.has_cover.then(|| share_cover_url(s, share, &t.id)).flatten(),
                 "stream_url": stream_url(share, &t.id),
             })
         })
@@ -153,7 +180,10 @@ fn share_payload(s: &AppState, share: &ShareLink) -> Result<serde_json::Value, A
         "title": share.title,
         "created_at": share.created_at,
         "expires_at": share.expires_at,
-        "cover_url": cover_url(s, tracks.iter().find(|t| t.has_cover).map(|t| &t.id)),
+        "cover_url": tracks
+            .iter()
+            .find(|t| t.has_cover)
+            .and_then(|t| share_cover_url(s, share, &t.id)),
         "tracks": items,
     }))
 }
@@ -211,24 +241,33 @@ async fn share_stream_track(
     };
     // a "track" link is only served by /share/<token>/stream
     if share.kind == ShareKind::Track {
-        return (
-            StatusCode::NOT_FOUND,
-            Json(serde_json::json!({ "error": "piste hors du partage" })),
-        )
-            .into_response();
+        return not_in_share();
     }
-    let tracks = match share_tracks(&s, &share) {
-        Ok(t) => t,
-        Err(e) => return ApiError(e).into_response(),
+    match shared_track(&s, &share, &track_id) {
+        Ok(Some(t)) => stream_response(&s, &t).await,
+        Ok(None) => not_in_share(),
+        Err(e) => ApiError(e).into_response(),
+    }
+}
+
+/// Cover of a track of a link of any kind: `/share/<token>/cover/<track_id>`.
+/// Never kept by a browser or a proxy: a copy would outlive a revoked link.
+async fn share_cover(
+    State(s): State<AppState>,
+    Path((token, track_id)): Path<(String, String)>,
+) -> Response {
+    let Some(share) = s.library.share(&token) else {
+        return share_not_found(&token);
     };
-    let Some(t) = tracks.into_iter().find(|t| t.id == track_id) else {
-        return (
-            StatusCode::NOT_FOUND,
-            Json(serde_json::json!({ "error": "piste hors du partage" })),
+    match shared_track(&s, &share, &track_id) {
+        Ok(Some(t)) => (
+            [(header::CACHE_CONTROL, "no-store")],
+            cover_response(&s, &t.id),
         )
-            .into_response();
-    };
-    stream_response(&s, &t).await
+            .into_response(),
+        Ok(None) => not_in_share(),
+        Err(e) => ApiError(e).into_response(),
+    }
 }
 
 /// Nova-style public mini-page (dark, green accent) for a share link.
