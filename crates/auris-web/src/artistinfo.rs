@@ -15,14 +15,19 @@ use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
 use axum::{
-    Json,
+    Json, Router,
     extract::{Path, State},
+    routing::get,
 };
 use serde_json::{Value, json};
 
 use auris_core::AurisError;
 
 use crate::{ApiResult, AppState, lastfm};
+
+pub(crate) fn router() -> Router<AppState> {
+    Router::new().route("/api/library/artist_info/{artist_id}", get(get_artist_info))
+}
 
 const TTL_SECS: i64 = 600;
 /// Number of CAA covers offered in the gallery.
@@ -172,7 +177,7 @@ async fn wikipedia_summary(s: &AppState, name: &str) -> Option<(String, Option<S
     let enc = lastfm::urlencode(name);
     for lang in ["fr", "en"] {
         let url = format!("https://{lang}.wikipedia.org/api/rest_v1/page/summary/{enc}");
-        if let Some(body) = crate::http_get_async(s, &url).await
+        if let Some(body) = crate::util::http_get_async(s, &url).await
             && let Ok(v) = serde_json::from_str::<Value>(&body)
         {
             let text = v

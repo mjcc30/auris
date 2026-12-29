@@ -5,8 +5,9 @@
 use std::sync::Arc;
 
 use axum::{
-    Json,
+    Json, Router,
     extract::{Path, Query, State},
+    routing::{delete, get, post},
 };
 use serde::{Deserialize, Serialize};
 
@@ -16,6 +17,22 @@ use auris_plugins::{
 };
 
 use crate::{ApiResult, AppState, offload_io};
+
+pub(crate) fn router() -> Router<AppState> {
+    Router::new()
+        .route("/api/plugins", get(get_plugins))
+        .route("/api/plugins/install", post(post_install))
+        .route("/api/plugins/catalog", get(get_catalog))
+        .route(
+            "/api/plugins/{id}/install-from-catalog",
+            post(post_install_from_catalog),
+        )
+        .route("/api/plugins/{id}/enable", post(post_enable))
+        .route("/api/plugins/{id}/disable", post(post_disable))
+        .route("/api/plugins/{id}", delete(delete_plugin))
+        .route("/api/plugins/{id}/call", post(post_call))
+        .route("/api/plugins/{id}/test", post(post_test))
+}
 
 fn host(s: &AppState) -> Arc<PluginHost> {
     s.plugins.clone()

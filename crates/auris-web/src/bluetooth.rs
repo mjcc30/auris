@@ -25,6 +25,9 @@ use auris_core::{AudioDeviceInfo, OutputMode, PlayerState};
 
 use crate::{ApiResult, AppState};
 
+mod routes;
+pub(crate) use routes::router;
+
 fn err(msg: impl Into<String>) -> crate::ApiError {
     crate::ApiError(auris_core::AurisError::other(msg.into()))
 }

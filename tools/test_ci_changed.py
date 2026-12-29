@@ -65,6 +65,9 @@ class CiChangedTest(unittest.TestCase):
             ".github/projections/auris-api-surface/extract.py": {"tools"},
             "README.md": {"docs"},
             "crates/auris-core/src/lib.rs": {"code"},
+            # a new route needs a mock: tools/test_check_mock_routes.py (#623)
+            "crates/auris-web/src/fs/mod.rs": {"code", "tools"},
+            "crates/auris-web/tests/api_fs.rs": {"code"},
         }
         for name, expected in cases.items():
             self.git("update-ref", "refs/remotes/origin/main", "HEAD")

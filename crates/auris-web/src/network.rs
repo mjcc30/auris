@@ -9,12 +9,19 @@
 use std::path::Path;
 use std::process::Command;
 
-use axum::{Json, extract::State};
+use axum::{Json, Router, extract::State, routing::get};
 use serde::{Deserialize, Serialize};
 
 use auris_core::AurisError;
 
 use crate::{ApiResult, AppState};
+
+pub(crate) fn router() -> Router<AppState> {
+    Router::new().route(
+        "/api/network/interfaces",
+        get(get_interfaces).post(post_interface),
+    )
+}
 
 /// A network interface as seen by the system.
 #[derive(Debug, Clone, Serialize, Deserialize)]

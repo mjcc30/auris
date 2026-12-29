@@ -14,13 +14,17 @@
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
-use axum::{Json, extract::State};
+use axum::{Json, Router, extract::State, routing::post};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use auris_core::{AurisError, Track};
 
 use crate::{ApiResult, AppState, artistinfo, lastfm};
+
+pub(crate) fn router() -> Router<AppState> {
+    Router::new().route("/api/mix", post(post_mix))
+}
 
 const TTL_SECS: i64 = 600;
 const DEFAULT_LIMIT: usize = 50;

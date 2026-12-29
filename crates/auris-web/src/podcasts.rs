@@ -17,8 +17,9 @@ use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use axum::{
-    Json,
+    Json, Router,
     extract::{Path as AxumPath, Query, State},
+    routing::{delete, get, post},
 };
 use serde::{Deserialize, Serialize};
 
@@ -29,6 +30,19 @@ use crate::{ApiResult, AppState};
 mod feed;
 
 pub use feed::*;
+
+pub(crate) fn router() -> Router<AppState> {
+    Router::new()
+        .route("/api/podcasts", get(get_podcasts))
+        .route("/api/podcasts/feed", get(get_feed))
+        .route("/api/podcasts/subscriptions", get(get_subscriptions))
+        .route("/api/podcasts/subscribe", post(post_subscribe))
+        .route(
+            "/api/podcasts/subscriptions/{id}",
+            delete(delete_subscription),
+        )
+        .route("/api/podcasts/play", post(post_play))
+}
 
 /// A podcast show (iTunes search result or subscription).
 #[derive(Debug, Clone, Serialize, Deserialize)]
