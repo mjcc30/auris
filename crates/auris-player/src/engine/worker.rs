@@ -1,6 +1,8 @@
 //! Per-track decode worker: opens the URI, decodes into the ring and
 //! reports to the engine (`WorkerMsg`).
 
+#[cfg(test)]
+mod ready_tests;
 mod ring;
 #[cfg(test)]
 mod tests;

@@ -8,6 +8,7 @@ use ringbuf::traits::{Consumer, Producer};
 use super::super::tests::preload_test_engine;
 use super::*;
 use crate::decoder::{Chunk, ChunkData};
+use crate::mixer::spawn_mixer;
 use crate::output::{Prod, make_ring};
 
 const NEXT: &str = "src://local/next.wav";
