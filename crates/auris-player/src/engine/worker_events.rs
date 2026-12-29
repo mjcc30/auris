@@ -186,7 +186,7 @@ impl Engine {
                     return;
                 }
                 self.dsd_pcm_fallback = false;
-                let out = self.output.as_mut().unwrap();
+                let out = self.output.as_ref().unwrap();
                 self.cur_spec = Some(spec);
                 self.cur_rate.store(spec.rate as u64, Ordering::SeqCst);
                 *lock::write(&self.browser_spec) = Some((spec.rate, u16::from(spec.channels)));
@@ -210,11 +210,12 @@ impl Engine {
                         .or_else(|| Some(crate::spec_format::spec_format(spec)));
                     // Without a local device ("Play here" only), we keep the
                     // chosen device name rather than "Browser".
-                    st.audio_device = if out.has_device() {
+                    let device = if out.has_device() {
                         Some(out.name().to_string())
                     } else {
                         self.device_name.clone()
                     };
+                    self.show_device(&mut st, device);
                     st.output_backend = out.backend().to_string();
                 }
                 // what was decoded so far is the start of the track: purged. A live

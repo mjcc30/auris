@@ -5,13 +5,13 @@ mod transport;
 
 use std::collections::HashMap;
 use std::ops::Range;
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock, mpsc};
 use std::time::Duration;
 
 use auris_core::{
     BrowserFrame, CamillaSettings, CamillaStatus, OutputMode, PlayStatus, PlaybackSettings,
-    PlayerState, RepeatMode, ResolvedSource, StopAfter, Track, WsEvent, public_link,
+    PlayerState, RepeatMode, ResolvedSource, Track, WsEvent, public_link,
 };
 use auris_sources::SourcesManager;
 use tokio::sync::broadcast;
@@ -62,9 +62,9 @@ pub enum Command {
     Next,
     Prev,
     Seek(f64),
-    SetVolume(u8),
-    SetMuted(bool),
-    SetRepeat(RepeatMode, StopAfter),
+    /// The volume, the mute or the repeat changed in the state: applies them
+    /// and publishes.
+    SettingChanged,
     SetShuffle(bool),
     ClearQueue,
     /// Replaces the queue AFTER the current track, keeping it (Flow #120).
@@ -122,6 +122,9 @@ struct Engine {
     stall: crate::stall::StallWatchdog,
     /// 0 = local DAC, 1 = "Play here" (browser).
     out_mode: Arc<AtomicU8>,
+    /// Outputs asked for through the public handle, already in the state, whose
+    /// command is still to come (#1113).
+    outputs_asked: Arc<AtomicU32>,
     /// Exclusive WASAPI mode requested (Windows, bit-perfect).
     exclusive: Arc<AtomicBool>,
     browser_tx: broadcast::Sender<BrowserFrame>,
