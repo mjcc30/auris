@@ -9,7 +9,20 @@
 - Then: the UI series #904 to #910, #955, #958, #959, #973 to #976, #978, #1011, #1014, #1031, #1060, #1062 and #1066.
 - Still open: #841, part 2 (remote tracks in favorites and playlists).
 - #934 waits for the CasaOS guide to be followed on a real CasaOS.
-- Open follow-ups: #1110, #1111 and #1113 (bugs, in progress); #1108 and #1115 (flaky tests, in review).
+- Open follow-ups: #1110 (web page control to make a smart playlist a normal one; the server part is done), #1112 (lost tracks), #1117 (Automix jump), #1118 (MPD start), #1121 (flaky MPD tests).
+
+## 2026-12-29: four fixes after the split (#1108, #1110, #1111, #1113, #1115)
+
+- **Player settings** (#1120, #1113): the caller alone writes a setting in the state (`PlayerEngine::change`, `engine/handle.rs`), the engine thread never writes it again. A new setter goes through it.
+- **Output**: the engine may still change the output by itself. It checks `outputs_asked` first and uses `show_device`.
+- **Settings, measured** on four real machines: 186 old values seen in about 188,000 reads before, 0 after.
+- **Shared page cover** (#1123, #1111): public address `/share/{token}/cover/{track_id}`, with the check of the stream route (`shared_track`) and `no-store`. `/api/library/cover/{id}` stays behind the token.
+- **Pitfall**: an unknown address under `/share/` (without a dot) answers 200 with the page of the app. A test must check the content type, not only the status.
+- **Pitfall**: Playwright's WebKit on Windows freezes on the shared page: use the Linux image.
+- **Smart playlist, server part** (#1122, #1110): `"rules": null` removes the rules, absent keeps them. A playlist created smart is then empty unless `track_ids` is sent too.
+- **Pitfall**: serde reads `null` and an absent field in the same way: an `Option<Option<T>>` needs its own reader (`null_is_given` in `playlist_routes.rs`).
+- **Tests only** (#1119, #1108, #1115). An unread Subsonic conversion lends its place after 10 s: a test that fills the places asks for them all at once. In a multi-thread MPD test, a library change made before the client connects can still be told after it.
+- **Not tried**: a real Chromecast or MPD app, a DAC unplugged while it plays, a shared page through Tailscale, Safari on an iPhone.
 
 ## 2026-12-29: engine, Tidal and web server split (#864, #619)
 
@@ -23,7 +36,7 @@
 - **Pitfall**: `source_routes.rs` is 480 lines: split it before you add to it.
 - **Mock gate**: `tools/backend-routes.mjs` reads the routes of all of `auris-web` for `tools/check-mock-routes.mjs` and `ui/e2e/record-mock.mjs`. 31 routes have no mock, listed in `WITHOUT_MOCK`; that list may only shrink. A change under `crates/auris-web/src/` runs the tools tests in CI (`tools/ci-changed.sh`).
 - **Still in `lib.rs`**: the multiroom and Spotify Connect routes, because #991 works on them.
-- **Known flake**: the conversion limit tests of `tests/subsonic_transcode.rs` fail at random under load (#1108). Run that file alone to tell.
+- **Flake, fixed** (#1119): the conversion limit tests of `tests/subsonic_transcode.rs` failed at random under load (#1108).
 - **Not tried** (#1109, #1116): turning the DAC off and on; DoP on Windows with the split version (covered on the Pi); a Chromecast, a DLNA app or a Bluetooth speaker; reading a CD; a successful Last.fm or ListenBrainz login. Tidal (#1114): no real account. The real-machine results are in the PR bodies.
 
 ## 2026-12-26 — #1105 sound and removal of the packages (goes into PR #1103)
