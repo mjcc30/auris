@@ -18,8 +18,9 @@ use auris_player::{TrackMeta, probe_meta_with_path};
 
 use auris_sources::lrclib;
 
+use crate::library_routes::cover_url;
 use crate::util::urlencode;
-use crate::{ApiError, ApiResult, AppState, cover_url, http_get, http_get_async, lastfm};
+use crate::{ApiError, ApiResult, AppState, http_get, http_get_async, lastfm};
 
 /// Track for the info/lyrics routes: the library copy first, else the
 /// current or queued track of the engine with the same id (#833) — a track
