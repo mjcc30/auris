@@ -5,33 +5,24 @@
 //
 // Usage : node e2e/record-mock.mjs --dist dist [--port 4199]
 //   1. spawne e2e/mock-server.mjs, réinitialise l'état (reset + sources démo)
-//   2. photographie toutes les routes /api/* de crates/auris-web/src/lib.rs
+//   2. photographie toutes les routes /api/* de crates/auris-web/src (tools/backend-routes.mjs)
 //      (GET d'abord, puis mutations avec body "{}"), sauf les routes binaires
 //      (pochettes/logs/backup : servies en placeholder PNG par demo.ts)
 //   3. ajoute des recherches démo (/api/library/search?q=metallica, donna, vide)
 //   4. écrit dist/__demo__/manifest.json + dist/__demo__/<METHOD>_<path>.json
 //
-// Les fonctions pures (backendRoutes, samplePath, recordFileName, isBinaryPath)
+// Les fonctions pures (samplePath, recordFileName, isBinaryPath)
 // sont exportées et testées par ui/tests/record-mock.test.mjs.
 
 import { spawn } from "node:child_process";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { readBackendRoutes } from "../../tools/backend-routes.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const ROOT = join(HERE, "..", "..");
 
 // --- fonctions pures (testées) ---
-
-/** Parse les routes déclarées dans lib.rs : [{method, path}] (comme check-mock-routes). */
-export function backendRoutes(libSource) {
-  const routes = [];
-  const routeRe = /\.route\(\s*"([^"]+)"\s*,\s*(get|post|put|delete|patch)\s*\(/g;
-  let m;
-  while ((m = routeRe.exec(libSource))) routes.push({ method: m[2].toUpperCase(), path: m[1] });
-  return routes;
-}
 
 /** Remplace les {param} d'un template de route par des id réels du mock.
  *  L'indice se lit sur le chemin complet (ex. /api/library/albums/{id} -> albumId). */
@@ -143,8 +134,7 @@ async function main() {
       sourceId: "mock-local",
     };
 
-    const lib = await readFile(join(ROOT, "crates", "auris-web", "src", "lib.rs"), "utf8");
-    const routes = backendRoutes(lib).filter((r) => r.path.startsWith("/api/"));
+    const routes = readBackendRoutes().filter((r) => r.path.startsWith("/api/"));
 
     const manifest = {};
     await mkdir(outDir, { recursive: true });
@@ -155,6 +145,7 @@ async function main() {
       if (manifest[key]) return;
       const res = await fetch(`${base}${path}`, init);
       const contentType = res.headers.get("content-type") ?? "";
+      if (method !== "GET" && !res.ok) return; // no mock, or "{}" refused: demo.ts answers 200 {}
       const body = await res.text();
       if (contentType.includes("json") || !contentType) {
         const file = recordFileName(method, path);
