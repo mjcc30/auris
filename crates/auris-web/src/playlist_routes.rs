@@ -5,7 +5,7 @@ use axum::{
     extract::{Path, State},
     routing::{get, post},
 };
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 
 use auris_core::{AurisError, Playlist, SmartRules};
 
@@ -44,9 +44,16 @@ struct PlaylistBody {
 struct PlaylistPatchBody {
     name: Option<String>,
     /// `Some(Some(r))` = rules, `Some(None)` = back to static, absent = unchanged.
+    #[serde(default, deserialize_with = "null_is_given")]
     rules: Option<Option<SmartRules>>,
     /// Reordering (#106): new track order (static list only).
     track_ids: Option<Vec<String>>,
+}
+
+/// Reads `null` as `Some(None)`: serde alone reads it as `None`, like an
+/// absent field (#1110).
+fn null_is_given<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Option<SmartRules>>, D::Error> {
+    Option::deserialize(d).map(Some)
 }
 
 async fn get_playlists(State(s): State<AppState>) -> Json<Vec<serde_json::Value>> {
