@@ -11,6 +11,13 @@ use crate::eq::EqBandParams;
 use crate::output::AudioOutput;
 
 impl Engine {
+    /// Gives the volume and the mute of the state to the audio callback.
+    fn apply_volume(&self) {
+        let st = lock::read(&self.state);
+        self.volume.store(st.volume, Ordering::SeqCst);
+        self.muted.store(st.muted, Ordering::SeqCst);
+    }
+
     pub(super) fn handle_command(&mut self, cmd: Command) {
         match cmd {
             Command::PlayUri(uri) => {
@@ -74,11 +81,8 @@ impl Engine {
                 }
             }
             Command::Seek(secs) => self.seek(secs),
-            Command::SetVolume(v) => {
-                let max = self.max_volume.load(Ordering::SeqCst).max(1);
-                let v = v.min(max);
-                self.volume.store(v, Ordering::SeqCst);
-                lock::write(&self.state).volume = v;
+            Command::SettingChanged => {
+                self.apply_volume();
                 self.publish();
             }
             Command::ApplyPlayback(p) => {
@@ -100,17 +104,7 @@ impl Engine {
                     },
                     Ordering::SeqCst,
                 );
-                let mut st = lock::write(&self.state);
-                st.max_volume = p.max_volume;
-                st.volume_mode = match p.volume_mode {
-                    VolumeMode::Disabled => "disabled".into(),
-                    VolumeMode::Software => "software".into(),
-                };
-                // re-clamps the current volume to the new max
-                let v = st.volume.min(p.max_volume.max(1));
-                st.volume = v;
-                drop(st);
-                self.volume.store(v, Ordering::SeqCst);
+                self.apply_volume();
                 self.crossfade_ms.store(
                     (p.crossfade_secs.clamp(0.0, 12.0) * 1000.0) as u64,
                     Ordering::SeqCst,
@@ -142,28 +136,12 @@ impl Engine {
                 self.apply_camilla(*c);
                 self.publish();
             }
-            Command::SetMuted(m) => {
-                self.muted.store(m, Ordering::SeqCst);
-                lock::write(&self.state).muted = m;
-                self.publish();
-            }
-            Command::SetRepeat(repeat, stop_after) => {
-                {
-                    let mut st = lock::write(&self.state);
-                    st.repeat = repeat;
-                    st.stop_after = stop_after;
-                }
-                self.publish();
-            }
             Command::SetShuffle(s) => {
-                {
-                    let mut st = lock::write(&self.state);
-                    st.shuffle = s;
-                    if !s {
-                        // leaving shuffle: the cycle order is dropped (#838).
-                        // Lock ordering: state → shuffle_order (#838 iter 3).
-                        *lock::write(&self.shuffle_order) = None;
-                    }
+                if !s {
+                    // leaving shuffle: the cycle order is dropped (#838), here
+                    // and not by the caller, who could take it away from a
+                    // change of track that is reading it
+                    *lock::write(&self.shuffle_order) = None;
                 }
                 self.publish();
             }
@@ -187,6 +165,7 @@ impl Engine {
                 self.publish();
             }
             Command::SetOutputMode(m) => {
+                self.outputs_asked.fetch_sub(1, Ordering::SeqCst);
                 self.out_mode.store(
                     if matches!(m, OutputMode::Browser | OutputMode::Cast) {
                         1
@@ -195,7 +174,6 @@ impl Engine {
                     },
                     Ordering::SeqCst,
                 );
-                lock::write(&self.state).output_mode = m;
                 // #656: a browser-only output has no DAC; going back to Local
                 // must reopen one, or the PCM keeps going to the browser.
                 if m == OutputMode::Local
@@ -215,6 +193,7 @@ impl Engine {
                 self.publish();
             }
             Command::SetCastOutput(name) => {
+                self.outputs_asked.fetch_sub(1, Ordering::SeqCst);
                 // Hot switch to a Chromecast (#28): the DAC is muted and the
                 // PCM goes to /cast/stream (same path as "Play here"), the
                 // current track is replayed at its position like a DAC change.
@@ -228,13 +207,9 @@ impl Engine {
                     .current
                     .as_ref()
                     .map(|t| t.uri.clone());
-                {
-                    let mut st = lock::write(&self.state);
-                    st.output_mode = OutputMode::Cast;
-                    st.audio_device = label.clone();
-                }
+                self.show_device(&mut lock::write(&self.state), label.clone());
+                let out = AudioOutput::browser_only(label.as_deref().unwrap_or("Cast"));
                 self.device_name = label;
-                let out = AudioOutput::browser_only(&self.remote_output_label());
                 if let Some(uri) = uri {
                     if lock::read(&self.state).status != PlayStatus::Stopped {
                         self.output = Some(out);
@@ -248,7 +223,6 @@ impl Engine {
                 self.publish();
             }
             Command::SetExclusive(on) => {
-                self.exclusive.store(on, Ordering::SeqCst);
                 if let Some(out) = &mut self.output {
                     out.set_exclusive(on);
                 }

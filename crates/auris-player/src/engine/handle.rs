@@ -2,13 +2,13 @@
 //! its state.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock, mpsc};
 use std::time::Duration;
 
 use auris_core::{
     BrowserFrame, CamillaSettings, CamillaStatus, OutputMode, PlayStatus, PlaybackSettings,
-    PlayerState, RepeatMode, StopAfter, Track, WsEvent,
+    PlayerState, RepeatMode, StopAfter, Track, VolumeMode, WsEvent,
 };
 use auris_sources::SourcesManager;
 use tokio::sync::broadcast;
@@ -37,6 +37,7 @@ pub struct PlayerEngine {
     pub browser_tx: broadcast::Sender<BrowserFrame>,
     pub(super) browser_spec: Arc<RwLock<Option<(u32, u16)>>>,
     exclusive: Arc<AtomicBool>,
+    outputs_asked: Arc<AtomicU32>,
     /// Last probed CamillaDSP status (#82) — exposed to the web layer.
     pub(super) camilla_status: Arc<RwLock<CamillaStatus>>,
     /// true = DSP delegated to CamillaDSP (internal EQ/loudness short-circuited).
@@ -82,6 +83,7 @@ impl PlayerEngine {
         let cur_rate = Arc::new(AtomicU64::new(44100));
         let (browser_tx, _) = broadcast::channel::<BrowserFrame>(128);
         let out_mode = Arc::new(AtomicU8::new(0));
+        let outputs_asked = Arc::new(AtomicU32::new(0));
         let exclusive = Arc::new(AtomicBool::new(exclusive));
         let browser_spec = Arc::new(RwLock::new(None::<(u32, u16)>));
         let eq = Arc::new(RwLock::new(EqConfig::default()));
@@ -146,6 +148,7 @@ impl PlayerEngine {
             exclusive_recover_at: None,
             stall: crate::stall::StallWatchdog::new(std::time::Instant::now()),
             out_mode: out_mode.clone(),
+            outputs_asked: outputs_asked.clone(),
             browser_tx: browser_tx.clone(),
             browser_spec: browser_spec.clone(),
             eq,
@@ -198,6 +201,7 @@ impl PlayerEngine {
             browser_tx,
             browser_spec,
             exclusive,
+            outputs_asked,
             loudness_lookup,
             resolved_lookup,
             bpm,
@@ -234,6 +238,16 @@ impl PlayerEngine {
 
     pub(super) fn send(&self, cmd: Command) {
         let _ = self.cmd_tx.send(cmd);
+    }
+
+    /// Changes a setting: the state is written here and only here, and the
+    /// engine thread applies what it finds there. Written again when `cmd` is
+    /// handled, an old value came back over a newer one (#1113).
+    /// `cmd` leaves under the lock: the commands follow the order of the writes.
+    fn change(&self, write: impl FnOnce(&mut PlayerState), cmd: Command) {
+        let mut st = lock::write(&self.state);
+        write(&mut st);
+        self.send(cmd);
     }
 
     pub fn state(&self) -> PlayerState {
@@ -277,7 +291,18 @@ impl PlayerEngine {
     }
     /// Applies the playback settings (max volume, curve, bit-perfect mode) hot.
     pub fn apply_playback(&self, p: &PlaybackSettings) {
-        self.send(Command::ApplyPlayback(Box::new(p.clone())));
+        self.change(
+            |st| {
+                st.max_volume = p.max_volume;
+                st.volume_mode = match p.volume_mode {
+                    VolumeMode::Disabled => "disabled".into(),
+                    VolumeMode::Software => "software".into(),
+                };
+                // the current volume stays under the new maximum
+                st.volume = st.volume.min(p.max_volume.max(1));
+            },
+            Command::ApplyPlayback(Box::new(p.clone())),
+        );
     }
 
     /// Applies the CamillaDSP bridge settings (#82) to the engine (probe +
@@ -297,29 +322,29 @@ impl PlayerEngine {
     }
 
     pub fn set_volume(&self, v: u8) {
-        // synchronous state update: the POST /api/player/volume returns the up-to-date state
-        lock::write(&self.state).volume = v.min(100);
-        self.send(Command::SetVolume(v));
+        self.change(
+            |st| st.volume = v.min(st.max_volume.clamp(1, 100)),
+            Command::SettingChanged,
+        );
     }
     pub fn set_muted(&self, m: bool) {
-        lock::write(&self.state).muted = m;
-        self.send(Command::SetMuted(m));
+        self.change(|st| st.muted = m, Command::SettingChanged);
     }
     pub fn set_repeat(&self, r: RepeatMode) {
         self.set_repeat_and_stop(r, StopAfter::No);
     }
     /// Same as `set_repeat`, and whether playback stops after the track (#1096).
     pub fn set_repeat_and_stop(&self, repeat: RepeatMode, stop_after: StopAfter) {
-        {
-            let mut st = lock::write(&self.state);
-            st.repeat = repeat;
-            st.stop_after = stop_after;
-        }
-        self.send(Command::SetRepeat(repeat, stop_after));
+        self.change(
+            |st| {
+                st.repeat = repeat;
+                st.stop_after = stop_after;
+            },
+            Command::SettingChanged,
+        );
     }
     pub fn set_shuffle(&self, s: bool) {
-        lock::write(&self.state).shuffle = s;
-        self.send(Command::SetShuffle(s));
+        self.change(|st| st.shuffle = s, Command::SetShuffle(s));
     }
     pub fn clear_queue(&self) {
         self.send(Command::ClearQueue);
@@ -337,32 +362,45 @@ impl PlayerEngine {
     }
     /// Enables/disables exclusive WASAPI mode (Windows, bit-perfect).
     pub fn set_exclusive(&self, on: bool) {
-        self.send(Command::SetExclusive(on));
+        self.change(
+            |_| self.exclusive.store(on, Ordering::SeqCst),
+            Command::SetExclusive(on),
+        );
     }
     pub fn exclusive_enabled(&self) -> bool {
         self.exclusive.load(Ordering::SeqCst)
     }
     /// Switches the active output: local DAC or browser ("Play here").
     pub fn set_output_mode(&self, m: OutputMode) {
-        lock::write(&self.state).output_mode = m;
-        self.send(Command::SetOutputMode(m));
+        self.change(
+            |st| {
+                st.output_mode = m;
+                self.outputs_asked.fetch_add(1, Ordering::SeqCst);
+            },
+            Command::SetOutputMode(m),
+        );
     }
     /// Switches the output to a Chromecast named `name` (#28); `None` keeps the
     /// persisted `cast:` device label.
     pub fn set_cast_output(&self, name: Option<String>) {
-        {
-            let mut st = lock::write(&self.state);
-            if let Some(n) = &name {
-                st.audio_device = Some(format!("cast:{n}"));
-            }
-            // synchronous like set_output_mode: the API returns engine.state()
-            // right after this call, the engine task applies the command later
-            st.output_mode = OutputMode::Cast;
-        }
-        self.send(Command::SetCastOutput(name));
+        let device = name.as_ref().map(|n| format!("cast:{n}"));
+        self.change(
+            |st| {
+                if device.is_some() {
+                    st.audio_device = device;
+                }
+                st.output_mode = OutputMode::Cast;
+                self.outputs_asked.fetch_add(1, Ordering::SeqCst);
+            },
+            Command::SetCastOutput(name),
+        );
     }
     /// Spec of the current browser stream (rate, channels), if a track is playing.
     pub fn browser_spec(&self) -> Option<(u32, u16)> {
         *lock::read(&self.browser_spec)
     }
 }
+
+#[cfg(test)]
+#[path = "handle_tests.rs"]
+mod tests;
