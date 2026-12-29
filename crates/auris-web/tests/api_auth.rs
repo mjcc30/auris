@@ -324,3 +324,81 @@ async fn player_queue_and_output_routes_need_the_token_621() {
         assert_eq!(resp.status(), 401, "{route}");
     }
 }
+
+#[tokio::test]
+async fn library_playlist_and_private_share_routes_need_the_token_622() {
+    let (base, _state) = spawn_server(Some("motdepasse-solide-1")).await;
+    let http = reqwest::Client::new();
+    for route in [
+        "GET /api/library/tracks",
+        "GET /api/library/tracks/page",
+        "GET /api/library/tracks/x",
+        "GET /api/library/facets",
+        "GET /api/library/stats",
+        "GET /api/library/loudness/x",
+        "POST /api/library/loudness/scan",
+        "GET /api/library/albums",
+        "GET /api/library/albums/x",
+        "GET /api/library/artists",
+        "GET /api/library/artists/x",
+        "GET /api/library/cover/x",
+        "POST /api/library/scan",
+        "GET /api/library/scan/status",
+        "GET /api/library/search",
+        "GET /api/library/history",
+        "GET /api/listens/stats",
+        "GET /api/favorites",
+        "POST /api/favorites/toggle",
+        "GET /api/favorites/resolved",
+        "GET /api/pins",
+        "POST /api/pins/toggle",
+        "GET /api/pins/resolved",
+        "GET /api/playlists",
+        "POST /api/playlists",
+        "GET /api/playlists/x",
+        "PATCH /api/playlists/x",
+        "DELETE /api/playlists/x",
+        "POST /api/playlists/x/play",
+        "POST /api/playlists/x/add",
+        "GET /api/shares",
+        "POST /api/shares",
+        "DELETE /api/shares/x",
+    ] {
+        let (method, path) = route.split_once(' ').unwrap();
+        let resp = http
+            .request(method.parse().unwrap(), format!("{base}{path}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), 401, "{route}");
+    }
+}
+
+#[tokio::test]
+async fn a_public_share_answers_without_the_token_622() {
+    let (base, state) = spawn_server(Some("motdepasse-solide-1")).await;
+    std::fs::write(state.data_dir.join("music/song.wav"), b"sound").unwrap();
+    let source = state.sources.list().remove(0).id;
+    let track = auris_core::Track::new(format!("src://{source}/song.wav"), source);
+    let lib = &state.library;
+    lib.upsert_track(&track).unwrap();
+    let list = lib
+        .create_playlist("Mine", vec![track.id.clone()])
+        .unwrap()
+        .id;
+    let share = |kind, id: &str| lib.create_share(kind, id, "Shared", None).unwrap().token;
+    let one = share(auris_core::ShareKind::Track, &track.id);
+    let many = share(auris_core::ShareKind::Playlist, &list);
+
+    let http = reqwest::Client::new();
+    for (path, body) in [
+        (format!("/api/public/shares/{one}"), "song.wav"),
+        (format!("/share/{one}"), "Shared"),
+        (format!("/share/{one}/stream"), "sound"),
+        (format!("/share/{many}/stream/{}", track.id), "sound"),
+    ] {
+        let resp = http.get(format!("{base}{path}")).send().await.unwrap();
+        assert_eq!(resp.status(), 200, "{path}");
+        assert!(resp.text().await.unwrap().contains(body), "{path}");
+    }
+}

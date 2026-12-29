@@ -15,11 +15,7 @@ use axum::{
 use rust_embed::RustEmbed;
 use serde::Deserialize;
 
-use auris_core::{
-    Alarm, AurisError, BrowseEntry, FavKind, Favorites, LibraryStats, PinKind, Pins, PlayStatus,
-    Playlist, RadioEntry, SearchGroup, SearchResults, ShareKind, ShareLink, SmartRules, Track,
-    WsEvent, ZipWriter, search_semantic,
-};
+use auris_core::{Alarm, AurisError, BrowseEntry, PlayStatus, WsEvent, ZipWriter};
 use auris_sources::{SourcesManager, UriRef, discover_removable, resolve_uri};
 
 mod artistinfo;
@@ -33,10 +29,12 @@ mod discord;
 mod dlna_renderer;
 pub mod downloads;
 pub mod extract;
+mod favorite_routes;
 mod file_stream;
 mod flow;
 pub mod fs;
 mod lastfm;
+mod library_routes;
 mod list_body;
 mod listenbrainz;
 pub mod live;
@@ -49,13 +47,16 @@ mod output_routes;
 mod packs;
 mod play;
 mod player_routes;
+mod playlist_routes;
 mod plugins;
 mod podcasts;
 mod radios;
 pub mod recorder;
 mod remote_access;
 pub mod ripcd;
+mod search_routes;
 mod settings;
+mod share_routes;
 pub mod signal_path;
 pub mod socketio;
 pub mod source_health;
@@ -70,9 +71,8 @@ mod util;
 mod volumio_v1;
 mod ytdlp;
 
-use play::{QueueAddBody, resolve_uri_tracks};
 pub(crate) use util::audio_content_type;
-use util::{html_escape, strip_ansi, zip_download_name};
+use util::{strip_ansi, zip_download_name};
 
 pub use multiroom::{MultiroomHub, peer_id};
 pub use state::{
@@ -128,11 +128,6 @@ where
 // ---------- payloads ----------
 
 #[derive(Deserialize)]
-struct ScanBody {
-    source_id: Option<String>,
-}
-
-#[derive(Deserialize)]
 pub(crate) struct BrowseQuery {
     pub(crate) uri: String,
 }
@@ -149,28 +144,6 @@ struct CopyBody {
 struct ExportQuery {
     uri: String,
     name: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct PlaylistBody {
-    name: String,
-    /// If absent: the current queue is saved.
-    track_ids: Option<Vec<String>>,
-    /// If set: the playlist is created from this URI (file or
-    /// folder, browsed recursively) — used from Browse.
-    uri: Option<String>,
-    /// If set: smart playlist (#98) — the list is evaluated dynamically
-    /// against the library on each playback.
-    rules: Option<SmartRules>,
-}
-
-#[derive(Deserialize)]
-struct PlaylistPatchBody {
-    name: Option<String>,
-    /// `Some(Some(r))` = rules, `Some(None)` = back to static, absent = unchanged.
-    rules: Option<Option<SmartRules>>,
-    /// Reordering (#106): new track order (static list only).
-    track_ids: Option<Vec<String>>,
 }
 
 #[derive(Deserialize)]
@@ -202,26 +175,6 @@ pub fn router(state: AppState) -> Router {
             get(socketio::socketio_get).post(socketio::socketio_post),
         )
         // library
-        .route("/api/library/tracks", get(get_tracks))
-        .route("/api/library/tracks/page", get(get_tracks_page))
-        .route("/api/library/tracks/{id}", get(get_track))
-        .route("/api/library/facets", get(get_facets))
-        .route("/api/library/stats", get(get_library_stats))
-        .route("/api/library/history", get(get_history))
-        .route("/api/library/loudness/scan", post(post_loudness_scan))
-        .route("/api/library/loudness/{id}", get(get_loudness))
-        .route("/api/favorites", get(get_favorites))
-        .route("/api/favorites/toggle", post(post_favorite_toggle))
-        .route("/api/favorites/resolved", get(get_favorites_resolved))
-        .route("/api/pins", get(get_pins))
-        .route("/api/pins/toggle", post(post_pin_toggle))
-        .route("/api/pins/resolved", get(get_pins_resolved))
-        .route("/api/library/albums", get(get_albums))
-        .route("/api/library/albums/{id}", get(get_album))
-        .route("/api/library/artists", get(get_artists))
-        .route("/api/library/artists/{id}", get(get_artist))
-        .route("/api/library/search", get(get_search))
-        .route("/api/library/cover/{track_id}", get(get_cover))
         .route(
             "/api/library/artist_image/{artist_id}",
             get(artwork::get_artist_image),
@@ -243,8 +196,6 @@ pub fn router(state: AppState) -> Router {
             get(artistinfo::get_artist_info),
         )
         .route("/api/infos/{track_id}", get(track_info::get_infos))
-        .route("/api/library/scan", post(post_scan))
-        .route("/api/library/scan/status", get(get_scan_status))
         // sources
         .route(
             "/api/sources",
@@ -379,16 +330,6 @@ pub fn router(state: AppState) -> Router {
         .route("/api/transfer/copy", post(post_copy))
         .route("/api/export", get(get_export))
         .route("/api/library/albums/{id}/export", get(get_album_export))
-        // playlists
-        .route("/api/playlists", get(get_playlists).post(post_playlist))
-        .route(
-            "/api/playlists/{id}",
-            get(get_playlist)
-                .delete(delete_playlist)
-                .patch(patch_playlist),
-        )
-        .route("/api/playlists/{id}/play", post(post_playlist_play))
-        .route("/api/playlists/{id}/add", post(post_playlist_add))
         // yt-dlp (YouTube source #87): status + install from settings (#200)
         .route("/api/ytdlp/status", get(ytdlp::get_status))
         .route("/api/ytdlp/install", post(ytdlp::post_install))
@@ -397,9 +338,6 @@ pub fn router(state: AppState) -> Router {
         .route("/api/lastfm/session", post(post_lastfm_session))
         .route("/api/listenbrainz/test", post(post_listenbrainz_test))
         .route("/api/discord/test", post(post_discord_test))
-        .route("/api/listens/stats", get(get_listen_stats))
-        .route("/api/shares", get(get_shares).post(post_share))
-        .route("/api/shares/{token}", delete(delete_share))
         // multiroom / grouping — #23
         // network interfaces (#44)
         .route(
@@ -444,10 +382,7 @@ pub fn router(state: AppState) -> Router {
     // authentication, share links (token in the URL) and the DLNA speaker
     // (UPnP has no standard auth mechanism).
     let public = auth::router()
-        .route("/api/public/shares/{token}", get(public_share))
-        .route("/share/{token}", get(share_page))
-        .route("/share/{token}/stream", get(share_stream))
-        .route("/share/{token}/stream/{track_id}", get(share_stream_track))
+        .merge(share_routes::public_router())
         .route("/dlna/desc.xml", get(dlna_renderer::get_desc))
         .route("/dlna/scpd/{name}", get(dlna_renderer::get_scpd))
         .route("/dlna/avtransport", post(dlna_renderer::post_avtransport))
@@ -461,6 +396,12 @@ pub fn router(state: AppState) -> Router {
         // player, queue and audio outputs — #621
         .merge(player_routes::router())
         .merge(output_routes::router())
+        // library, search, favorites, playlists and private shares — #622
+        .merge(library_routes::router())
+        .merge(search_routes::router())
+        .merge(favorite_routes::router())
+        .merge(playlist_routes::router())
+        .merge(share_routes::protected_router())
         // settings and system — #620
         .merge(settings::router())
         // Volumio-style v1 REST compatibility (third-party clients) — #76
@@ -615,437 +556,6 @@ pub async fn serve(state: AppState, addr: SocketAddr) -> anyhow::Result<()> {
 
 // ---------- handlers ----------
 
-async fn get_tracks(
-    State(s): State<AppState>,
-    Query(q): Query<std::collections::HashMap<String, String>>,
-) -> Json<Vec<Track>> {
-    let genre = q.get("genre").map(|s| s.as_str());
-    let decade = q.get("decade").and_then(|d| d.parse::<u32>().ok());
-    // Lightweight list: embedded lyrics stay on the individual route (#73).
-    let mut tracks = s.library.tracks_filtered(genre, decade);
-    for t in &mut tracks {
-        t.lyrics = None;
-    }
-    Json(tracks)
-}
-
-/// `GET /api/library/tracks/page?limit&offset&q&genre&decade` — track page with total
-/// (`{total, items}`), for a smooth Tracks tab even with tens of thousands of
-/// tracks (#89). Embedded lyrics are removed from the list.
-async fn get_tracks_page(
-    State(s): State<AppState>,
-    Query(q): Query<std::collections::HashMap<String, String>>,
-) -> Json<serde_json::Value> {
-    let limit = q
-        .get("limit")
-        .and_then(|l| l.parse::<usize>().ok())
-        .unwrap_or(200)
-        .clamp(1, 1000);
-    let offset = q
-        .get("offset")
-        .and_then(|o| o.parse::<usize>().ok())
-        .unwrap_or(0);
-    let genre = q.get("genre").map(|s| s.as_str());
-    let decade = q.get("decade").and_then(|d| d.parse::<u32>().ok());
-    let query = q.get("q").map(|s| s.as_str());
-    let (total, mut items) = s.library.tracks_page(genre, decade, query, limit, offset);
-    for t in &mut items {
-        t.lyrics = None;
-    }
-    Json(serde_json::json!({ "total": total, "items": items }))
-}
-
-/// `GET /api/library/tracks/{id}` — full track, extended credits and embedded lyrics included (#73).
-async fn get_track(State(s): State<AppState>, Path(id): Path<String>) -> ApiResult<Json<Track>> {
-    let t = s
-        .library
-        .track(&id)
-        .ok_or_else(|| AurisError::TrackNotFound(id.clone()))?;
-    Ok(Json(t))
-}
-
-/// `GET /api/library/facets` — genre/decade facets for the Nova-style home.
-async fn get_facets(State(s): State<AppState>) -> Json<serde_json::Value> {
-    let genres: Vec<serde_json::Value> = s
-        .library
-        .genres()
-        .into_iter()
-        .map(|g| {
-            serde_json::json!({
-                "name": g.name,
-                "track_count": g.track_count,
-                "album_count": g.album_count,
-                "cover_url": cover_url(&s, g.cover_track_id.as_ref()),
-            })
-        })
-        .collect();
-    let decades: Vec<serde_json::Value> = s
-        .library
-        .decades()
-        .into_iter()
-        .map(|d| {
-            serde_json::json!({
-                "decade": d.decade,
-                "track_count": d.track_count,
-                "album_count": d.album_count,
-                "cover_url": cover_url(&s, d.cover_track_id.as_ref()),
-            })
-        })
-        .collect();
-    Json(serde_json::json!({ "genres": genres, "decades": decades }))
-}
-
-/// `GET /api/library/stats` — global index counters (Volumio `collectionstats` equivalent, #74).
-async fn get_library_stats(State(s): State<AppState>) -> Json<LibraryStats> {
-    Json(s.library.stats())
-}
-
-/// `GET /api/library/loudness/{id}` — integrated loudness (LUFS) in cache for a
-/// track (null if not measured) — #37.
-async fn get_loudness(
-    State(s): State<AppState>,
-    Path(id): Path<String>,
-) -> Json<serde_json::Value> {
-    Json(serde_json::json!({
-        "track_id": id,
-        "lufs": s.library.loudness_get(&id),
-        "cached_count": s.library.loudness_count(),
-    }))
-}
-
-/// `POST /api/library/loudness/scan` — starts the R128 analysis of the whole
-/// library in the background (full decode of local files) and
-/// caches the LUFS of each track. Returns the counters immediately.
-async fn post_loudness_scan(State(s): State<AppState>) -> ApiResult<Json<serde_json::Value>> {
-    let lib = s.library.clone();
-    let sources = s.sources.clone();
-    std::thread::spawn(move || {
-        let tracks = lib.tracks();
-        let mut ok = 0usize;
-        let mut failed = 0usize;
-        for t in &tracks {
-            let Some(path) = sources.local_path_for_uri(&t.uri) else {
-                failed += 1;
-                continue;
-            };
-            match auris_player::loudness::analyze_file(&path) {
-                Ok(lufs) if lufs.is_finite() => {
-                    if lib.loudness_set(&t.id, lufs).is_ok() {
-                        ok += 1;
-                    } else {
-                        failed += 1;
-                    }
-                }
-                _ => failed += 1,
-            }
-        }
-        tracing::info!("loudness scan terminé: {ok} pistes analysées, {failed} sans mesure");
-    });
-    Ok(Json(serde_json::json!({
-        "started": true,
-        "total": s.library.track_count(),
-        "cached": s.library.loudness_count(),
-    })))
-}
-
-/// `GET /api/library/history?limit=50` — recently played tracks (most recent first),
-/// each with `last_played` (Unix timestamp) — #69.
-async fn get_history(
-    State(s): State<AppState>,
-    Query(q): Query<std::collections::HashMap<String, String>>,
-) -> Json<Vec<serde_json::Value>> {
-    let limit = q
-        .get("limit")
-        .and_then(|l| l.parse::<usize>().ok())
-        .unwrap_or(50)
-        .clamp(1, 500);
-    let out = s
-        .library
-        .history_tracks(limit)
-        .into_iter()
-        .map(|(t, played_at)| {
-            let mut v = serde_json::to_value(&t).unwrap_or_default();
-            if let Some(m) = v.as_object_mut() {
-                m.insert("last_played".into(), played_at.into());
-            }
-            v
-        })
-        .collect();
-    Json(out)
-}
-
-/// `GET /api/favorites` — favorite IDs (tracks / albums / artists).
-async fn get_favorites(State(s): State<AppState>) -> Json<Favorites> {
-    Json(s.library.favorites())
-}
-
-#[derive(Deserialize)]
-struct FavToggleBody {
-    kind: FavKind,
-    id: String,
-}
-
-/// `POST /api/favorites/toggle` — toggles a favorite, returns the new state.
-async fn post_favorite_toggle(
-    State(s): State<AppState>,
-    Json(b): Json<FavToggleBody>,
-) -> ApiResult<Json<serde_json::Value>> {
-    let favorited = s.library.toggle_favorite(b.kind, &b.id)?;
-    Ok(Json(serde_json::json!({
-        "kind": b.kind,
-        "id": b.id,
-        "favorited": favorited,
-    })))
-}
-
-/// `GET /api/favorites/resolved` — favorites resolved to full objects (for the Favorites view).
-async fn get_favorites_resolved(State(s): State<AppState>) -> Json<serde_json::Value> {
-    let tracks = s.library.favorite_tracks();
-    let albums: Vec<serde_json::Value> = s
-        .library
-        .favorite_albums()
-        .into_iter()
-        .map(|a| {
-            let mut v = serde_json::to_value(&a).unwrap_or_default();
-            if let Some(u) = cover_url(&s, a.cover_track_id.as_ref()) {
-                v["cover_url"] = serde_json::Value::String(u);
-            }
-            v
-        })
-        .collect();
-    let artists = s.library.favorite_artists();
-    Json(serde_json::json!({
-        "tracks": tracks,
-        "albums": albums,
-        "artists": artists,
-    }))
-}
-
-/// `GET /api/pins` — pinned IDs (albums / playlists / radios), #70.
-async fn get_pins(State(s): State<AppState>) -> Json<Pins> {
-    Json(s.library.pins())
-}
-
-#[derive(Deserialize)]
-struct PinToggleBody {
-    kind: PinKind,
-    id: String,
-}
-
-/// `POST /api/pins/toggle` — toggles a pin, returns the new state.
-async fn post_pin_toggle(
-    State(s): State<AppState>,
-    Json(body): Json<PinToggleBody>,
-) -> ApiResult<Json<serde_json::Value>> {
-    if body.id.trim().is_empty() {
-        return Err(AurisError::other("id vide".to_string()).into());
-    }
-    let on = s.library.toggle_pin(body.kind, &body.id)?;
-    Ok(Json(serde_json::json!({
-        "kind": body.kind,
-        "id": body.id,
-        "pinned": on,
-    })))
-}
-
-/// `GET /api/pins/resolved` — resolved pins: albums (with cover_url) and full
-/// playlists, radios as raw IDs/URLs (resolved client-side in the radio list).
-async fn get_pins_resolved(State(s): State<AppState>) -> Json<serde_json::Value> {
-    let albums: Vec<serde_json::Value> = s
-        .library
-        .pinned_albums()
-        .into_iter()
-        .map(|a| {
-            let mut v = serde_json::to_value(&a).unwrap_or_default();
-            if let Some(u) = cover_url(&s, a.cover_track_id.as_ref()) {
-                v["cover_url"] = serde_json::Value::String(u);
-            }
-            v
-        })
-        .collect();
-    let playlists = s.library.pinned_playlists();
-    let radios = s.library.pins().radios;
-    Json(serde_json::json!({
-        "albums": albums,
-        "playlists": playlists,
-        "radios": radios,
-    }))
-}
-async fn get_albums(State(s): State<AppState>) -> Json<serde_json::Value> {
-    let albums = s.library.albums();
-    let with_covers: Vec<serde_json::Value> = albums
-        .into_iter()
-        .map(|a| {
-            let mut v = serde_json::to_value(&a).unwrap_or_default();
-            if let Some(u) = cover_url(&s, a.cover_track_id.as_ref()) {
-                v["cover_url"] = serde_json::Value::String(u);
-            }
-            v
-        })
-        .collect();
-    Json(serde_json::Value::Array(with_covers))
-}
-async fn get_album(
-    State(s): State<AppState>,
-    Path(id): Path<String>,
-) -> ApiResult<Json<serde_json::Value>> {
-    let (album, tracks) = s
-        .library
-        .album(&id)
-        .ok_or_else(|| AurisError::AlbumNotFound(id.clone()))?;
-    Ok(Json(serde_json::json!({
-        "album": album,
-        "tracks": tracks,
-        "cover_url": cover_url(&s, album.cover_track_id.as_ref()),
-    })))
-}
-async fn get_artists(State(s): State<AppState>) -> Json<Vec<auris_core::Artist>> {
-    Json(s.library.artists())
-}
-async fn get_artist(
-    State(s): State<AppState>,
-    Path(id): Path<String>,
-) -> ApiResult<Json<serde_json::Value>> {
-    let (artist, albums) = s
-        .library
-        .artist(&id)
-        .ok_or_else(|| AurisError::ArtistNotFound(id.clone()))?;
-    let tracks = s.library.artist_tracks(&id).unwrap_or_default();
-    // Enrichments for the artist page: genres, year range, total duration, cached bio.
-    let mut genres: Vec<String> = tracks
-        .iter()
-        .filter_map(|t| t.genre.clone())
-        .flat_map(|g| {
-            g.split(';')
-                .map(|s| s.trim().to_string())
-                .collect::<Vec<_>>()
-        })
-        .filter(|g| !g.is_empty())
-        .collect();
-    genres.sort();
-    genres.dedup();
-    let years: Vec<u32> = tracks.iter().filter_map(|t| t.year).collect();
-    let duration_secs: f64 = tracks.iter().filter_map(|t| t.duration_secs).sum();
-    let bio = s.library.bio_get(&artist.name.to_lowercase());
-    Ok(Json(serde_json::json!({
-        "artist": artist,
-        "albums": albums,
-        "tracks": tracks,
-        "genres": genres,
-        "year_min": years.iter().min().copied(),
-        "year_max": years.iter().max().copied(),
-        "duration_secs": duration_secs,
-        "bio": bio,
-        "cover_url": cover_url(&s, albums.iter().find_map(|a| a.cover_track_id.as_ref())),
-    })))
-}
-/// Filters the "external sources" group by source (#186): keeps only
-/// entries whose URI is `src://<source_id>/...` (non-`src://` URIs — e.g.
-/// `upnp://` — are excluded when a filter is requested).
-fn sources_group_filtered(
-    items: Vec<auris_core::BrowseEntry>,
-    source: Option<&str>,
-) -> Vec<auris_core::BrowseEntry> {
-    match source.map(str::trim).filter(|s| !s.is_empty()) {
-        Some(sid) => items
-            .into_iter()
-            .filter(|e| {
-                auris_sources::parse_src_uri(&e.uri)
-                    .map(|(id, _)| id == sid)
-                    .unwrap_or(false)
-            })
-            .collect(),
-        None => items,
-    }
-}
-
-async fn get_search(
-    State(s): State<AppState>,
-    Query(q): Query<std::collections::HashMap<String, String>>,
-) -> Json<SearchResults> {
-    let query = q.get("q").cloned().unwrap_or_default();
-    let source = q.get("source").map(String::as_str);
-    let mut res = s.library.search_grouped(&query, source);
-    // Radio group (#38): favorites + built-in + radio sources, scored like the rest.
-    let terms = search_semantic::query_terms(&query);
-    let rl = radios::list_radios(&s);
-    let mut scored: Vec<(f64, RadioEntry)> = rl
-        .favorites
-        .into_iter()
-        .chain(rl.builtin)
-        .chain(rl.sources)
-        .map(|r| {
-            let sc = search_semantic::score_fields(&terms, &[(&r.name, 3.0)]);
-            (sc, r)
-        })
-        .filter(|(sc, _)| *sc > 0.0 || terms.is_empty()) // q empty = all
-        .collect();
-    scored.sort_by(|a, b| {
-        b.0.partial_cmp(&a.0)
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| a.1.name.to_lowercase().cmp(&b.1.name.to_lowercase()))
-    });
-    let total = scored.len();
-    res.radios = SearchGroup {
-        total,
-        items: scored
-            .into_iter()
-            .take(auris_library::SEARCH_CAP)
-            .map(|(_, r)| r)
-            .collect(),
-    };
-    // External sources group (Qobuz #25): search delegated to the backends
-    // that support it (the others return an empty list). #186: filtered
-    // by source if `source=` is present.
-    // archive.org filters (#755): validated by the source, ignored by the others.
-    let filters: Vec<(String, String)> = [
-        "collection",
-        "year_from",
-        "year_to",
-        "creator",
-        "format",
-        "sort",
-    ]
-    .iter()
-    .filter_map(|k| q.get(*k).map(|v| (k.to_string(), v.clone())))
-    .collect();
-    let src_items = sources_group_filtered(
-        s.sources.search_sources_filtered(&query, &filters).await,
-        source,
-    );
-    let total = src_items.len();
-    res.sources = SearchGroup {
-        total,
-        items: src_items
-            .into_iter()
-            .take(auris_library::SEARCH_CAP)
-            .collect(),
-    };
-    Json(res)
-}
-/// `cover_url` for a `cover_track_id`, only when the cover is actually stored
-/// (#372): clients probe `/api/library/cover/{id}` as soon as the URL is set,
-/// so an unguarded URL means one 404 per cover in the browser console.
-fn cover_url(s: &AppState, cover_track_id: Option<&String>) -> Option<String> {
-    let id = cover_track_id?;
-    s.library
-        .has_cover_stored(id)
-        .then(|| format!("/api/library/cover/{id}"))
-}
-
-async fn get_cover(State(s): State<AppState>, Path(track_id): Path<String>) -> Response {
-    match s.library.cover(&track_id) {
-        Some(bytes) => (
-            StatusCode::OK,
-            [(header::CONTENT_TYPE, "image/jpeg")],
-            bytes,
-        )
-            .into_response(),
-        // No stored art: 204 instead of 404, no console noise for probing clients (#372).
-        None => StatusCode::NO_CONTENT.into_response(),
-    }
-}
-
 /// Blocking HTTP GET (6 s max) via the injected fetcher, or reqwest by default.
 /// Returns the body if the response is 2xx, otherwise None.
 fn http_get(s: &AppState, url: &str) -> Option<String> {
@@ -1079,27 +589,6 @@ async fn http_get_async(s: &AppState, url: &str) -> Option<String> {
         .await
         .ok()
         .flatten()
-}
-
-async fn post_scan(
-    State(s): State<AppState>,
-    Json(b): Json<ScanBody>,
-) -> ApiResult<Json<serde_json::Value>> {
-    match b.source_id {
-        Some(id) => {
-            if s.sources.get(&id).is_none() {
-                return Err(ApiError(AurisError::SourceNotFound(id)));
-            }
-            s.library.scan_source(&id)?;
-        }
-        None => s.library.scan_all()?,
-    }
-    Ok(Json(
-        serde_json::to_value(s.library.scan_status()).unwrap_or_default(),
-    ))
-}
-async fn get_scan_status(State(s): State<AppState>) -> Json<serde_json::Value> {
-    Json(serde_json::to_value(s.library.scan_status()).unwrap_or_default())
 }
 
 async fn get_browse(
@@ -1299,96 +788,6 @@ async fn post_discord_test(State(s): State<AppState>) -> ApiResult<Json<serde_js
     Ok(Json(r))
 }
 
-/// `GET /api/listens/stats?period=7d|30d|365d|all&limit=10` — top listens
-/// (tracks / artists / albums) computed from the playback history (#108).
-async fn get_listen_stats(
-    State(s): State<AppState>,
-    Query(q): Query<std::collections::HashMap<String, String>>,
-) -> Json<serde_json::Value> {
-    let span_secs: Option<i64> = match q.get("period").map(|p| p.as_str()).unwrap_or("30d") {
-        "7d" => Some(7 * 86_400),
-        "30d" => Some(30 * 86_400),
-        "365d" => Some(365 * 86_400),
-        _ => None, // "all"
-    };
-    let limit = q
-        .get("limit")
-        .and_then(|l| l.parse::<usize>().ok())
-        .unwrap_or(10)
-        .clamp(1, 50);
-    let cutoff = span_secs.map(|sp| chrono::Utc::now().timestamp() - sp);
-    let hist = s.library.history_tracks(1000);
-
-    let mut track_counts: std::collections::BTreeMap<String, (usize, &Track)> =
-        std::collections::BTreeMap::new();
-    let mut artist_counts: std::collections::BTreeMap<String, usize> =
-        std::collections::BTreeMap::new();
-    let mut album_counts: std::collections::BTreeMap<(String, String), usize> =
-        std::collections::BTreeMap::new();
-    for (t, at) in &hist {
-        if let Some(c) = cutoff
-            && *at < c
-        {
-            continue;
-        }
-        track_counts
-            .entry(t.id.clone())
-            .and_modify(|(n, _)| *n += 1)
-            .or_insert((1, t));
-        if !t.artist.is_empty() {
-            *artist_counts.entry(t.artist.clone()).or_insert(0) += 1;
-        }
-        if !t.album.is_empty() {
-            *album_counts
-                .entry((t.album.clone(), t.artist.clone()))
-                .or_insert(0) += 1;
-        }
-    }
-
-    let mut top_tracks: Vec<serde_json::Value> = {
-        let mut v: Vec<_> = track_counts.into_iter().collect();
-        v.sort_by_key(|(_, (n, _))| std::cmp::Reverse(*n));
-        v.into_iter()
-            .take(limit)
-            .map(|(id, (count, t))| {
-                let mut m = serde_json::to_value(t).unwrap_or_default();
-                if let Some(o) = m.as_object_mut() {
-                    o.insert("count".into(), count.into());
-                    o.insert("id".into(), id.into());
-                }
-                m
-            })
-            .collect()
-    };
-    let _ = &mut top_tracks;
-    let top_artists: Vec<serde_json::Value> = {
-        let mut v: Vec<_> = artist_counts.into_iter().collect();
-        v.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
-        v.into_iter()
-            .take(limit)
-            .map(|(name, count)| serde_json::json!({ "name": name, "count": count }))
-            .collect()
-    };
-    let top_albums: Vec<serde_json::Value> = {
-        let mut v: Vec<_> = album_counts.into_iter().collect();
-        v.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
-        v.into_iter()
-            .take(limit)
-            .map(|((title, artist), count)| {
-                serde_json::json!({ "title": title, "artist": artist, "count": count })
-            })
-            .collect()
-    };
-
-    Json(serde_json::json!({
-        "period": q.get("period").cloned().unwrap_or_else(|| "30d".into()),
-        "total": hist.len(),
-        "top_tracks": top_tracks,
-        "top_artists": top_artists,
-        "top_albums": top_albums,
-    }))
-}
-
 /// `POST /api/lastfm/token` — starts the authorization flow (auth.getToken).
 /// Response: `{token, auth_url}` to open in a browser.
 async fn post_lastfm_token(State(s): State<AppState>) -> ApiResult<Json<serde_json::Value>> {
@@ -1443,391 +842,6 @@ async fn get_album_export(
     Ok(zip_response(z.finish(), &name))
 }
 
-// ---------- playlists ----------
-
-async fn get_playlists(State(s): State<AppState>) -> Json<Vec<serde_json::Value>> {
-    // Enriched with `track_count`: for a smart playlist (#98), the count is
-    // the dynamically evaluated one (otherwise `track_ids.len()`).
-    let mut out = Vec::new();
-    for p in s.library.playlists() {
-        let mut v = serde_json::to_value(&p).unwrap_or_default();
-        if let Some(obj) = v.as_object_mut() {
-            let n = match &p.rules {
-                Some(r) => s.library.eval_smart(r).len(),
-                None => p.track_ids.len(),
-            };
-            obj.insert("track_count".into(), n.into());
-        }
-        out.push(v);
-    }
-    Json(out)
-}
-
-async fn post_playlist(
-    State(s): State<AppState>,
-    Json(b): Json<PlaylistBody>,
-) -> ApiResult<Json<Playlist>> {
-    if let Some(rules) = b.rules {
-        let p = s.library.create_smart_playlist(&b.name, rules)?;
-        return Ok(Json(p));
-    }
-    let ids = if let Some(uri) = b.uri {
-        // creation from Browse: file or folder (recursive)
-        resolve_uri_tracks(&s, &uri, &None)
-            .await?
-            .iter()
-            .map(|t| t.id.clone())
-            .collect()
-    } else if let Some(ids) = b.track_ids {
-        ids
-    } else {
-        // saving the queue: out-of-scan tracks are indexed there
-        let queue = s.engine.state().queue;
-        for t in queue.iter() {
-            s.library.upsert_track(t)?;
-        }
-        queue.iter().map(|t| t.id.clone()).collect()
-    };
-    let p = s.library.create_playlist(&b.name, ids)?;
-    Ok(Json(p))
-}
-
-async fn get_playlist(
-    State(s): State<AppState>,
-    Path(id): Path<String>,
-) -> ApiResult<Json<serde_json::Value>> {
-    let (p, tracks) = s
-        .library
-        .playlist(&id)
-        .ok_or_else(|| AurisError::other(format!("playlist introuvable: {id}")))?;
-    Ok(Json(serde_json::json!({ "playlist": p, "tracks": tracks })))
-}
-
-async fn delete_playlist(
-    State(s): State<AppState>,
-    Path(id): Path<String>,
-) -> ApiResult<Json<serde_json::Value>> {
-    if !s.library.delete_playlist(&id)? {
-        return Err(AurisError::other(format!("playlist introuvable: {id}")).into());
-    }
-    Ok(Json(serde_json::json!({ "removed": id })))
-}
-
-/// `PATCH /api/playlists/{id}` — renames and/or replaces the rules of a smart
-/// playlist (#98). `rules: null` switches the list back to static.
-async fn patch_playlist(
-    State(s): State<AppState>,
-    Path(id): Path<String>,
-    Json(b): Json<PlaylistPatchBody>,
-) -> ApiResult<Json<Playlist>> {
-    let p = s
-        .library
-        .update_playlist(&id, b.name.as_deref(), b.rules, b.track_ids)?
-        .ok_or_else(|| AurisError::other(format!("playlist introuvable: {id}")))?;
-    Ok(Json(p))
-}
-
-// ---------- share links (v0.6) ----------
-
-#[derive(Deserialize)]
-struct ShareBody {
-    kind: ShareKind,
-    /// ID of the resource (track / album / playlist).
-    id: String,
-    /// Seconds before expiration; absent = permanent.
-    expires_in_secs: Option<i64>,
-}
-
-fn share_json(s: &ShareLink) -> serde_json::Value {
-    let mut v = serde_json::to_value(s).unwrap_or_default();
-    v["url"] = serde_json::json!(format!("/share/{}", s.token));
-    v
-}
-
-fn share_not_found(token: &str) -> Response {
-    (
-        StatusCode::NOT_FOUND,
-        Json(serde_json::json!({ "error": format!("lien de partage introuvable ou expire: {token}") })),
-    )
-        .into_response()
-}
-
-async fn get_shares(State(s): State<AppState>) -> Json<Vec<serde_json::Value>> {
-    Json(s.library.shares().iter().map(share_json).collect())
-}
-
-async fn post_share(
-    State(s): State<AppState>,
-    Json(b): Json<ShareBody>,
-) -> ApiResult<(StatusCode, Json<serde_json::Value>)> {
-    // the resource must exist; its title is frozen in the link
-    let title = match b.kind {
-        ShareKind::Track => {
-            s.library
-                .track(&b.id)
-                .ok_or_else(|| AurisError::TrackNotFound(b.id.clone()))?
-                .title
-        }
-        ShareKind::Album => {
-            s.library
-                .album(&b.id)
-                .ok_or_else(|| AurisError::AlbumNotFound(b.id.clone()))?
-                .0
-                .title
-        }
-        ShareKind::Playlist => {
-            s.library
-                .playlist(&b.id)
-                .ok_or_else(|| AurisError::other(format!("playlist introuvable: {}", b.id)))?
-                .0
-                .name
-        }
-    };
-    let share = s
-        .library
-        .create_share(b.kind, &b.id, &title, b.expires_in_secs)?;
-    Ok((StatusCode::CREATED, Json(share_json(&share))))
-}
-
-async fn delete_share(State(s): State<AppState>, Path(token): Path<String>) -> Response {
-    match s.library.delete_share(&token) {
-        Ok(true) => (
-            StatusCode::OK,
-            Json(serde_json::json!({ "ok": true, "removed": token })),
-        )
-            .into_response(),
-        Ok(false) => share_not_found(&token),
-        Err(e) => ApiError(e).into_response(),
-    }
-}
-
-/// Resolved tracks of a link (single track, album or playlist).
-fn share_tracks(s: &AppState, share: &ShareLink) -> Result<Vec<Track>, AurisError> {
-    match share.kind {
-        ShareKind::Track => {
-            Ok(vec![s.library.track(&share.id).ok_or_else(|| {
-                AurisError::TrackNotFound(share.id.clone())
-            })?])
-        }
-        ShareKind::Album => Ok(s
-            .library
-            .album(&share.id)
-            .ok_or_else(|| AurisError::AlbumNotFound(share.id.clone()))?
-            .1),
-        ShareKind::Playlist => Ok(s
-            .library
-            .playlist(&share.id)
-            .ok_or_else(|| AurisError::other(format!("playlist introuvable: {}", share.id)))?
-            .1),
-    }
-}
-
-fn stream_url(share: &ShareLink, track_id: &str) -> String {
-    match share.kind {
-        ShareKind::Track => format!("/share/{}/stream", share.token),
-        _ => format!("/share/{}/stream/{}", share.token, track_id),
-    }
-}
-
-fn share_payload(s: &AppState, share: &ShareLink) -> Result<serde_json::Value, AurisError> {
-    let tracks = share_tracks(s, share)?;
-    let items: Vec<serde_json::Value> = tracks
-        .iter()
-        .map(|t| {
-            serde_json::json!({
-                "id": t.id,
-                "title": t.title,
-                "artist": t.artist,
-                "album": t.album,
-                "duration_secs": t.duration_secs,
-                "cover_url": cover_url(s, t.has_cover.then_some(&t.id)),
-                "stream_url": stream_url(share, &t.id),
-            })
-        })
-        .collect();
-    Ok(serde_json::json!({
-        "kind": share.kind,
-        "title": share.title,
-        "created_at": share.created_at,
-        "expires_at": share.expires_at,
-        "cover_url": cover_url(s, tracks.iter().find(|t| t.has_cover).map(|t| &t.id)),
-        "tracks": items,
-    }))
-}
-
-/// Public JSON of a share link (no authentication, like the HTML page).
-async fn public_share(State(s): State<AppState>, Path(token): Path<String>) -> Response {
-    let Some(share) = s.library.share(&token) else {
-        return share_not_found(&token);
-    };
-    match share_payload(&s, &share) {
-        Ok(v) => Json(v).into_response(),
-        Err(e) => ApiError(e).into_response(),
-    }
-}
-
-/// The whole file of a shared track: share links take no range.
-async fn stream_response(s: &AppState, t: &Track) -> Response {
-    let answer = async {
-        let file = file_stream::open(s, t).await?;
-        let len = file.len;
-        let body = file.body(0, len).await?;
-        Ok::<_, ApiError>((
-            [(header::CONTENT_TYPE, audio_content_type(&t.uri))],
-            len.map(|len| [(header::CONTENT_LENGTH, len.to_string())]),
-            body,
-        ))
-    };
-    answer.await.into_response()
-}
-
-/// Audio stream of a "track" link: `/share/<token>/stream`.
-async fn share_stream(State(s): State<AppState>, Path(token): Path<String>) -> Response {
-    let Some(share) = s.library.share(&token) else {
-        return share_not_found(&token);
-    };
-    if share.kind != ShareKind::Track {
-        return ApiError(AurisError::other(
-            "ce lien ne partage pas une piste seule".to_string(),
-        ))
-        .into_response();
-    }
-    let Some(t) = s.library.track(&share.id) else {
-        return share_not_found(&token);
-    };
-    stream_response(&s, &t).await
-}
-
-/// Audio stream of a track of an "album"/"playlist" link: `/share/<token>/stream/<track_id>`.
-async fn share_stream_track(
-    State(s): State<AppState>,
-    Path((token, track_id)): Path<(String, String)>,
-) -> Response {
-    let Some(share) = s.library.share(&token) else {
-        return share_not_found(&token);
-    };
-    // a "track" link is only served by /share/<token>/stream
-    if share.kind == ShareKind::Track {
-        return (
-            StatusCode::NOT_FOUND,
-            Json(serde_json::json!({ "error": "piste hors du partage" })),
-        )
-            .into_response();
-    }
-    let tracks = match share_tracks(&s, &share) {
-        Ok(t) => t,
-        Err(e) => return ApiError(e).into_response(),
-    };
-    let Some(t) = tracks.into_iter().find(|t| t.id == track_id) else {
-        return (
-            StatusCode::NOT_FOUND,
-            Json(serde_json::json!({ "error": "piste hors du partage" })),
-        )
-            .into_response();
-    };
-    stream_response(&s, &t).await
-}
-
-/// Nova-style public mini-page (dark, green accent) for a share link.
-async fn share_page(State(s): State<AppState>, Path(token): Path<String>) -> Response {
-    let Some(share) = s.library.share(&token) else {
-        return share_not_found(&token);
-    };
-    let payload = match share_payload(&s, &share) {
-        Ok(v) => v,
-        Err(e) => return ApiError(e).into_response(),
-    };
-    let title = html_escape(&share.title);
-    let kind_label = match share.kind {
-        ShareKind::Track => "Piste",
-        ShareKind::Album => "Album",
-        ShareKind::Playlist => "Playlist",
-    };
-    let cover = payload["cover_url"]
-        .as_str()
-        .map(|c| format!("<img class=\"cover\" src=\"{}\" alt=\"\">", html_escape(c)))
-        .unwrap_or_default();
-    let player = if share.kind == ShareKind::Track {
-        let src = format!("/share/{}/stream", share.token);
-        format!("<audio controls preload=\"none\" src=\"{src}\"></audio>")
-    } else {
-        let items: String = payload["tracks"]
-            .as_array()
-            .map(|arr| {
-                arr.iter()
-                    .enumerate()
-                    .map(|(i, t)| {
-                        format!(
-                            "<li><button data-src=\"{}\">{}. {} — {}</button></li>",
-                            html_escape(t["stream_url"].as_str().unwrap_or("")),
-                            i + 1,
-                            html_escape(t["title"].as_str().unwrap_or("?")),
-                            html_escape(t["artist"].as_str().unwrap_or("?")),
-                        )
-                    })
-                    .collect::<Vec<_>>()
-                    .join("")
-            })
-            .unwrap_or_default();
-        format!(
-            "<audio controls preload=\"none\" id=\"a\"></audio><ol class=\"tracks\">{items}</ol>
-<script>var a=document.getElementById('a');document.querySelectorAll('.tracks button').forEach(function(b){{b.onclick=function(){{a.src=b.dataset.src;a.play();}};}});</script>"
-        )
-    };
-    let html = format!(
-        "<!doctype html><html lang=\"fr\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>{title} — Auris</title><style>
-body{{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0a0a0a;color:#f5f5f5;font-family:-apple-system,'Segoe UI',Roboto,sans-serif}}
-.card{{background:#161616;border:1px solid #262626;border-radius:16px;padding:32px;max-width:520px;width:92%;box-shadow:0 12px 40px rgba(0,0,0,.5)}}
-.cover{{width:100%;border-radius:12px;margin-bottom:16px}}
-h1{{font-size:22px;margin:0 0 4px}}
-.kind{{color:#D4AF37;font-size:12px;text-transform:uppercase;letter-spacing:.12em;margin-bottom:16px}}
-audio{{width:100%;margin:8px 0 16px}}
-ol.tracks{{margin:0;padding-left:0;list-style:none;max-height:300px;overflow:auto}}
-ol.tracks li{{margin:2px 0}}
-ol.tracks button{{width:100%;text-align:left;background:#1f1f1f;color:#f5f5f5;border:1px solid #2a2a2a;border-radius:8px;padding:10px 12px;cursor:pointer;font-size:14px}}
-ol.tracks button:hover{{border-color:#D4AF37}}
-footer{{margin-top:16px;color:#888;font-size:12px;text-align:center}}
-</style></head><body><main class=\"card\">{cover}<h1>{title}</h1><div class=\"kind\">{kind_label} partagée avec Auris</div>{player}<footer>Partagé depuis Auris — lecteur audiophile open source (AGPL-3.0)</footer></main></body></html>"
-    );
-    html_response(html.into_bytes())
-}
-
-async fn post_playlist_play(
-    State(s): State<AppState>,
-    Path(id): Path<String>,
-) -> ApiResult<Json<auris_core::PlayerState>> {
-    let (_, tracks) = s
-        .library
-        .playlist(&id)
-        .ok_or_else(|| AurisError::other(format!("playlist introuvable: {id}")))?;
-    if tracks.is_empty() {
-        return Err(AurisError::other("playlist vide".to_string()).into());
-    }
-    s.engine.play_queue(tracks, 0);
-    Ok(Json(s.engine.state()))
-}
-
-/// Adds a URI (file or folder, played recursively) to a playlist.
-async fn post_playlist_add(
-    State(s): State<AppState>,
-    Path(id): Path<String>,
-    Json(b): Json<QueueAddBody>,
-) -> ApiResult<Json<serde_json::Value>> {
-    // Resolves the uri into tracks: folder -> all its audio files (recursive),
-    // file -> the track (created/recorded if out of scan).
-    let tracks = resolve_uri_tracks(&s, &b.uri, &b.title).await?;
-    let ids = tracks.iter().map(|t| t.id.clone()).collect::<Vec<_>>();
-    let p = s
-        .library
-        .add_to_playlist(&id, ids.clone())
-        .map_err(ApiError)?
-        .ok_or_else(|| AurisError::other(format!("playlist introuvable: {id}")))?;
-    Ok(Json(serde_json::json!({
-        "playlist": p,
-        "added": ids.len(),
-    })))
-}
-
 // ---------- embedded UI ----------
 
 async fn index_html() -> Response {
@@ -1876,18 +890,6 @@ fn html_response(bytes: Vec<u8>) -> Response {
 mod tests {
     use super::*;
 
-    fn entry(uri: &str) -> auris_core::BrowseEntry {
-        auris_core::BrowseEntry {
-            name: "x".into(),
-            uri: uri.into(),
-            is_dir: true,
-            size: None,
-            format: None,
-            is_audio: false,
-            meta: None,
-        }
-    }
-
     #[tokio::test]
     async fn a_full_disk_answers_507_with_its_message_956() {
         let answer = |e| async {
@@ -1905,29 +907,5 @@ mod tests {
         );
         let (status, _) = answer(AurisError::Storage("x".into())).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
-    }
-
-    #[test]
-    fn sources_group_filtre_par_source_186() {
-        let items = vec![
-            entry("src://archive/Metallica/Ride"),
-            entry("src://qobuz/track/123"),
-            entry("upnp://192.168.1.5:8200/0/1"),
-        ];
-        // no filter: everything passes
-        assert_eq!(sources_group_filtered(items.clone(), None).len(), 3);
-        assert_eq!(sources_group_filtered(items.clone(), Some("")).len(), 3);
-        // with filter: only the targeted source (non-src:// URIs excluded)
-        let out = sources_group_filtered(items.clone(), Some("archive"));
-        assert_eq!(out.len(), 1);
-        assert_eq!(out[0].uri, "src://archive/Metallica/Ride");
-        // percent-encoding decoded at parse time: same source
-        let out = sources_group_filtered(
-            vec![entry("src://archive/Metallica%20Ride")],
-            Some("archive"),
-        );
-        assert_eq!(out.len(), 1);
-        // unknown source: nothing
-        assert!(sources_group_filtered(items, Some("nas")).is_empty());
     }
 }
