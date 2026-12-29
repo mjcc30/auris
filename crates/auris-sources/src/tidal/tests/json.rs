@@ -1,6 +1,6 @@
 //! Base64 and session token readers.
 
-use super::*;
+use super::super::json::{b64_decode, user_id_from_jwt};
 
 #[test]
 fn b64_roundtrip() {

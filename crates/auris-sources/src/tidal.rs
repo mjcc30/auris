@@ -13,124 +13,18 @@
 //! are addressed as `src://<id>/track/<track_id>` and resolved at playback
 //! time.
 
+mod json;
+mod quality;
+
 use async_trait::async_trait;
-use auris_core::{
-    AudioFormat, AurisError, BrowseEntry, Codec, MutexExt, Result, Source, SourceKind,
-};
+use auris_core::{AudioFormat, AurisError, BrowseEntry, MutexExt, Result, Source, SourceKind};
 use serde_json::Value;
 
 use crate::{SeekRead, SourceBackend, http::HttpSource, make_uri};
+use json::*;
+use quality::*;
 
 pub const DEFAULT_API_BASE: &str = "https://api.tidal.com/v1";
-
-/// Tidal quality requested according to the setting.
-fn playback_quality(quality: &str) -> &'static str {
-    match quality.to_lowercase().as_str() {
-        "low" => "LOW",
-        "high" => "HIGH",
-        "hires" | "auto" => "HI_RES_LOSSLESS",
-        _ => "LOSSLESS",
-    }
-}
-
-/// `immersiveaudio=false` asks Tidal for the plain stereo stream: without it,
-/// playbackinfopostpaywall returns the Dolby Atmos stream at *every* quality
-/// for tracks that have one. Only "auto" (best available) keeps Atmos when
-/// available — #290.
-fn immersive_audio_param(quality: &str) -> Option<(&'static str, &'static str)> {
-    match quality.to_lowercase().as_str() {
-        "auto" | "" => None,
-        _ => Some(("immersiveaudio", "false")),
-    }
-}
-
-/// Approximate audio format according to the Tidal quality.
-fn format_for_quality(sound_quality: &str) -> AudioFormat {
-    match sound_quality {
-        // LOW / HIGH are AAC (64 / 320 kbps) — decoded to 44,1 kHz PCM.
-        "LOW" | "HIGH" => AudioFormat::Pcm {
-            sample_rate: 44100,
-            bits: 16,
-            channels: 2,
-            codec: Some(Codec::Aac),
-        },
-        "LOSSLESS" => AudioFormat::Pcm {
-            sample_rate: 44100,
-            bits: 16,
-            channels: 2,
-            codec: Some(Codec::Flac),
-        },
-        // HI_RES / HI_RES_LOSSLESS: FLAC 24-bit up to 192 kHz (MQA included).
-        _ => AudioFormat::Pcm {
-            sample_rate: 192000,
-            bits: 24,
-            channels: 2,
-            codec: Some(Codec::Flac),
-        },
-    }
-}
-
-/// Minimal base64 decoder (standard + URL-safe alphabet, optional padding).
-fn b64_decode(s: &str) -> Option<Vec<u8>> {
-    let mut table = [255u8; 256];
-    for (i, b) in b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-        .iter()
-        .enumerate()
-    {
-        table[*b as usize] = i as u8;
-    }
-    table[b'-' as usize] = 62;
-    table[b'_' as usize] = 63;
-    let bytes: Vec<u8> = s.bytes().filter(|b| !b" \r\n\t=\r".contains(b)).collect();
-    let mut out = Vec::with_capacity(bytes.len() * 3 / 4);
-    let mut acc: u32 = 0;
-    let mut nbits = 0;
-    for b in bytes {
-        let v = table[b as usize];
-        if v == 255 {
-            return None;
-        }
-        acc = (acc << 6) | v as u32;
-        nbits += 6;
-        if nbits >= 8 {
-            nbits -= 8;
-            out.push((acc >> nbits) as u8);
-        }
-    }
-    Some(out)
-}
-
-/// Extracts the user id from a Tidal session JWT (payload, claim `uid` of
-/// tidal.com tokens, `userId` or `user.id`) — fallback if `/sessions` does not answer.
-fn user_id_from_jwt(token: &str) -> Option<String> {
-    let payload = token.split('.').nth(1)?;
-    let bytes = b64_decode(payload)?;
-    let v: Value = serde_json::from_slice(&bytes).ok()?;
-    v.get("uid")
-        .or_else(|| v.get("userId"))
-        .and_then(|x| x.as_u64().map(|n| n.to_string()))
-        .or_else(|| {
-            v.get("user")
-                .and_then(|u| u.get("id"))
-                .and_then(|x| x.as_u64().map(|n| n.to_string()))
-        })
-}
-
-fn get_str(v: &Value, key: &str) -> Option<String> {
-    v.get(key).and_then(|x| {
-        x.as_str()
-            .map(|s| s.to_string())
-            .or_else(|| x.as_u64().map(|n| n.to_string()))
-    })
-}
-
-fn get_u64(v: &Value, key: &str) -> Option<u64> {
-    v.get(key).and_then(|x| x.as_u64())
-}
-
-fn get_f64(v: &Value, key: &str) -> Option<f64> {
-    v.get(key).and_then(|x| x.as_f64())
-}
 
 /// Uniform HTTP error for a Tidal API call.
 fn http_err(path: &str, status: reqwest::StatusCode, body: &Value) -> AurisError {
@@ -141,11 +35,6 @@ fn http_err(path: &str, status: reqwest::StatusCode, body: &Value) -> AurisError
             .or_else(|| body.get("message").and_then(|m| m.as_str()))
             .unwrap_or("")
     ))
-}
-
-/// Tidal track (possibly wrapped in `item`, e.g. playlists/albums).
-fn unwrap_item(t: &Value) -> &Value {
-    t.get("item").filter(|i| i.is_object()).unwrap_or(t)
 }
 
 /// Refresh context of the OAuth session (#290): where the session file lives
