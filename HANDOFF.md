@@ -9,6 +9,22 @@
 - Then: the UI series #904 to #910, #955, #958, #959, #973 to #976, #978, #1011, #1014, #1031, #1060, #1062 and #1066.
 - Still open: #841, part 2 (remote tracks in favorites and playlists).
 - #934 waits for the CasaOS guide to be followed on a real CasaOS.
+- Open follow-ups: #1110, #1111 and #1113 (bugs, in progress); #1108 and #1115 (flaky tests, in review).
+
+## 2026-12-29: engine, Tidal and web server split (#864, #619)
+
+- **Engine** (#1109): `engine.rs` keeps the `Command` enum, the `Engine` struct and the run loop (394 lines). `engine/commands.rs` runs the commands, `engine/worker_events.rs` the worker messages, `engine/camilla.rs` CamillaDSP, `engine/handle.rs` the public `PlayerEngine`.
+- **Engine, measured**: a pure move. The gapless PCM hash is the same before and after on four machines. The 2 s crossfade hash varies between runs on `main` too (three values in five runs): do not compare it.
+- **Crossfade bugs, still open** (the split does not fix them): the code of #1078 and #1081 is in `engine/preload.rs` (`become_current`) and `engine/gapless.rs` (`follow_queued`); that of #1082 in `engine/worker/ring.rs`, `engine/preload.rs` and `engine/worker/until_end.rs`; that of #1084 in `mixer/fade.rs` (`Xf::mix`).
+- **Tidal** (#1114): `tidal.rs` keeps `TidalSource` (167 lines). The rest is in `tidal/` (`client`, `quality`, `json`, `entries`, `listing`, `tests/`), laid out like `qobuz/`. `get_u64`, `get_f64` and `dir` are duplicated with `qobuz/entries.rs`.
+- **Web server** (#1116, closes #619 to #623): `lib.rs` is 383 lines: the module list, the router assembly, `serve()` and the error types. Each module declares its routes in its own `router()`, mostly merged under `protected`.
+- **Public routes** (no access token): the routers merged in `public` in `lib.rs` (auth, share links, DLNA renderer, Cast stream), plus Subsonic (its own login) and the web page. Anything added to those is open to anyone. `share_routes.rs` has `public_router()` and `protected_router()`; the tests of `tests/api_auth.rs` fail if they are swapped.
+- **New route**: put it in the `router()` of its subject. A module over 500 lines keeps its routes in a `routes.rs` of its folder (for example `recorder` or `packs`).
+- **Pitfall**: `source_routes.rs` is 480 lines: split it before you add to it.
+- **Mock gate**: `tools/backend-routes.mjs` reads the routes of all of `auris-web` for `tools/check-mock-routes.mjs` and `ui/e2e/record-mock.mjs`. 31 routes have no mock, listed in `WITHOUT_MOCK`; that list may only shrink. A change under `crates/auris-web/src/` runs the tools tests in CI (`tools/ci-changed.sh`).
+- **Still in `lib.rs`**: the multiroom and Spotify Connect routes, because #991 works on them.
+- **Known flake**: the conversion limit tests of `tests/subsonic_transcode.rs` fail at random under load (#1108). Run that file alone to tell.
+- **Not tried** (#1109, #1116): turning the DAC off and on; DoP on Windows with the split version (covered on the Pi); a Chromecast, a DLNA app or a Bluetooth speaker; reading a CD; a successful Last.fm or ListenBrainz login. Tidal (#1114): no real account. The real-machine results are in the PR bodies.
 
 ## 2026-12-26 — #1105 sound and removal of the packages (goes into PR #1103)
 
