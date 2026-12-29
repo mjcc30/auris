@@ -9,7 +9,7 @@
 //! - **Never starts by itself**: only via `POST /api/flow` (Flow button).
 //!
 //! A skip is recorded when "next" is requested manually before 90% of
-//! the track (see the `/api/player/next` handler in `lib.rs`).
+//! the track (see the `/api/player/next` handler in `player_routes.rs`).
 
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Mutex;
