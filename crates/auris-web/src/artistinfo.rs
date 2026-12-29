@@ -172,7 +172,7 @@ async fn wikipedia_summary(s: &AppState, name: &str) -> Option<(String, Option<S
     let enc = lastfm::urlencode(name);
     for lang in ["fr", "en"] {
         let url = format!("https://{lang}.wikipedia.org/api/rest_v1/page/summary/{enc}");
-        if let Some(body) = crate::http_get_async(s, &url).await
+        if let Some(body) = crate::util::http_get_async(s, &url).await
             && let Ok(v) = serde_json::from_str::<Value>(&body)
         {
             let text = v

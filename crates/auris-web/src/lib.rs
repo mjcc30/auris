@@ -70,8 +70,8 @@ mod util;
 mod volumio_v1;
 mod ytdlp;
 
-pub(crate) use util::audio_content_type;
 use util::strip_ansi;
+pub(crate) use util::{audio_content_type, offload_io};
 
 pub use multiroom::{MultiroomHub, peer_id};
 pub use state::{
@@ -102,23 +102,6 @@ impl From<AurisError> for ApiError {
     }
 }
 pub(crate) type ApiResult<T> = Result<T, ApiError>;
-
-/// Runs a blocking IO operation (disk/network listing of sources,
-/// embedded cover probe...) on tokio's blocking thread pool
-/// instead of an async worker: the web UI stays responsive while browsing
-/// folders, even on a slow SMB source.
-pub(crate) async fn offload_io<T, F>(f: F) -> ApiResult<T>
-where
-    T: Send + 'static,
-    F: FnOnce() -> auris_core::Result<T> + Send + 'static,
-{
-    match tokio::task::spawn_blocking(f).await {
-        Ok(r) => r.map_err(ApiError::from),
-        Err(e) => Err(ApiError(auris_core::AurisError::other(format!(
-            "tâche d'IO interrompue: {e}"
-        )))),
-    }
-}
 
 // ---------- routes ----------
 
@@ -497,43 +480,6 @@ pub async fn serve(state: AppState, addr: SocketAddr) -> anyhow::Result<()> {
     let app = app.into_make_service_with_connect_info::<SocketAddr>();
     axum::serve(listener, app).await?;
     Ok(())
-}
-
-// ---------- handlers ----------
-
-/// Blocking HTTP GET (6 s max) via the injected fetcher, or reqwest by default.
-/// Returns the body if the response is 2xx, otherwise None.
-fn http_get(s: &AppState, url: &str) -> Option<String> {
-    if let Some(f) = &s.ext_http {
-        return f(url);
-    }
-    let url = url.to_string();
-    std::thread::spawn(move || {
-        reqwest::blocking::Client::builder()
-            .user_agent(concat!("Auris/", env!("CARGO_PKG_VERSION")))
-            .timeout(std::time::Duration::from_secs(6))
-            .build()
-            .ok()?
-            .get(&url)
-            .send()
-            .ok()?
-            .error_for_status()
-            .ok()?
-            .text()
-            .ok()
-    })
-    .join()
-    .ok()?
-}
-
-/// Async version of `http_get` (does not block the tokio executor).
-async fn http_get_async(s: &AppState, url: &str) -> Option<String> {
-    let s = s.clone();
-    let url = url.to_string();
-    tokio::task::spawn_blocking(move || http_get(&s, &url))
-        .await
-        .ok()
-        .flatten()
 }
 
 #[cfg(test)]
