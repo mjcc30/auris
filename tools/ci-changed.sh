@@ -18,6 +18,7 @@ code=false; ui=false; docs=false; ci=false; tools=false; pkg=false
 while IFS= read -r f; do
   [ -z "$f" ] && continue
   case "$f" in
+    crates/auris-web/src/*) code=true; tools=true ;;   # routes checked by tools/test_check_mock_routes.py
     crates/*|Cargo.toml|Cargo.lock|rust-toolchain*|*.rs) code=true ;;
     tools/*|.githooks/*) tools=true ;;   # hooks are tested by tools/test_git_hooks.py
     Dockerfile|.dockerignore) tools=true ;;   # tested by tools/test_docker_workflow.py
