@@ -24,7 +24,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::{ApiError, ApiResult, AppState, UiAssets};
+use crate::{ApiError, ApiResult, AppState, page_routes::UiAssets};
 use auris_core::AurisError;
 
 /// Pack entry exposed to the UI.

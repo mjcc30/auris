@@ -7,12 +7,10 @@ use std::net::SocketAddr;
 
 use axum::{
     Json, Router,
-    extract::Path,
-    http::{StatusCode, Uri, header},
+    http::StatusCode,
     response::{IntoResponse, Response},
     routing::{delete, get, post},
 };
-use rust_embed::RustEmbed;
 
 use auris_core::{Alarm, AurisError, PlayStatus, WsEvent};
 
@@ -44,6 +42,7 @@ mod network;
 pub mod oauth;
 mod output_routes;
 mod packs;
+mod page_routes;
 mod play;
 mod player_routes;
 mod playlist_routes;
@@ -79,10 +78,6 @@ pub use state::{
     AppState, ConfigRestoreSink, DeviceLister, ExtHttpGet, PlayerSink, PowerAction, ServerControl,
     SettingsSink,
 };
-
-#[derive(RustEmbed)]
-#[folder = "../../ui/dist/"]
-struct UiAssets;
 
 /// API error -> JSON {"error": ...}.
 pub struct ApiError(pub(crate) AurisError);
@@ -374,8 +369,8 @@ pub fn router(state: AppState) -> Router {
         .merge(protected)
         // Subsonic has its own auth (u/t/salt, Navidrome style)
         .merge(subsonic::router())
-        .route("/", get(index_html))
-        .route("/{*path}", get(static_asset))
+        // the web page and its files — #623
+        .merge(page_routes::router())
         // port 80 of the Tailscale name leads to HTTPS, before any auth — #940
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
@@ -539,50 +534,6 @@ async fn http_get_async(s: &AppState, url: &str) -> Option<String> {
         .await
         .ok()
         .flatten()
-}
-
-// ---------- embedded UI ----------
-
-async fn index_html() -> Response {
-    match UiAssets::get("index.html") {
-        Some(f) => html_response(f.data.into_owned()),
-        None => (
-            StatusCode::OK,
-            [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
-            "<html><body><h1>Auris</h1><p>UI non compilee: lancez <code>npm run build</code> dans ui/ puis recompilez.</p></body></html>",
-        )
-            .into_response(),
-    }
-}
-
-async fn static_asset(Path(path): Path<String>, uri: Uri) -> Response {
-    let p = path.trim_start_matches('/');
-    if let Some(f) = UiAssets::get(p) {
-        let mime = mime_guess::from_path(p).first_or_octet_stream().to_string();
-        return (
-            StatusCode::OK,
-            [(header::CONTENT_TYPE, mime.as_str())],
-            f.data.into_owned(),
-        )
-            .into_response();
-    }
-    // fallback SPA
-    if !p.contains('.')
-        && let Some(f) = UiAssets::get("index.html")
-    {
-        return html_response(f.data.into_owned());
-    }
-    let _ = uri;
-    (StatusCode::NOT_FOUND, "not found").into_response()
-}
-
-fn html_response(bytes: Vec<u8>) -> Response {
-    (
-        StatusCode::OK,
-        [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
-        bytes,
-    )
-        .into_response()
 }
 
 #[cfg(test)]
