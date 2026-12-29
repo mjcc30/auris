@@ -12,8 +12,8 @@ use serde::Deserialize;
 use auris_core::{AurisError, ShareKind, ShareLink, Track};
 
 use crate::{
-    ApiError, ApiResult, AppState, audio_content_type, file_stream, html_response,
-    library_routes::cover_url, util::html_escape,
+    ApiError, ApiResult, AppState, audio_content_type, file_stream, library_routes::cover_url,
+    page_routes::html_response, util::html_escape,
 };
 
 /// Create, list and revoke links: behind the access token.

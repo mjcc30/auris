@@ -28,6 +28,9 @@ use serde::{Deserialize, Serialize};
 use crate::downloads::create_below;
 use crate::{ApiError, ApiResult, AppState};
 
+mod routes;
+pub(crate) use routes::router;
+
 /// Subfolder (in the local source) where recordings land.
 pub const RECORD_SUBDIR: &str = "Enregistrements radio";
 

@@ -2,9 +2,19 @@
 //! The logic lives in `auris_sources::ytdlp`, shared with the YouTube source
 //! (#832: auto-install at the first YouTube need); this module is transport only.
 
-use axum::{Json, extract::State};
+use axum::{
+    Json, Router,
+    extract::State,
+    routing::{get, post},
+};
 
 use crate::AppState;
+
+pub(crate) fn router() -> Router<AppState> {
+    Router::new()
+        .route("/api/ytdlp/status", get(get_status))
+        .route("/api/ytdlp/install", post(post_install))
+}
 
 pub async fn get_status(State(s): State<AppState>) -> Json<auris_sources::ytdlp::StatusReport> {
     let dd = s.data_dir.clone();

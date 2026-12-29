@@ -18,6 +18,9 @@ use tokio::process::Command;
 
 use crate::{ApiResult, AppState};
 
+mod routes;
+pub(crate) use routes::router;
+
 const LOG_TAIL: usize = 200;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

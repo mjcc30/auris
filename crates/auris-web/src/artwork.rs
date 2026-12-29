@@ -7,10 +7,11 @@
 //! negatives, so the API is not spammed on every grid render.
 
 use axum::{
-    Json,
+    Json, Router,
     extract::{Path, State},
     http::StatusCode,
     response::{IntoResponse, Redirect, Response},
+    routing::get,
 };
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -18,6 +19,19 @@ use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use crate::AppState;
+
+pub(crate) fn router() -> Router<AppState> {
+    Router::new()
+        .route(
+            "/api/library/artist_image/{artist_id}",
+            get(get_artist_image),
+        )
+        .route(
+            "/api/artist_image/name/{name}",
+            get(get_artist_image_by_name),
+        )
+        .route("/api/library/album_image/{album_id}", get(get_album_image))
+}
 
 static CACHE: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
 

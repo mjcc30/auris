@@ -25,6 +25,9 @@ use axum::{
 
 use crate::AppState;
 
+mod routes;
+pub(crate) use routes::router;
+
 const SSDP_MULTICAST: Ipv4Addr = Ipv4Addr::new(239, 255, 255, 250);
 const SSDP_PORT: u16 = 1900;
 const DEVICE_TYPE: &str = "urn:schemas-upnp-org:device:MediaRenderer:1";

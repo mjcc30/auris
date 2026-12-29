@@ -1,10 +1,11 @@
 //! HTTP API handlers for `/api/cast/*` and `/cast/stream`.
 
-use axum::Json;
 use axum::body::{Body, Bytes};
 use axum::extract::State;
 use axum::http::header;
 use axum::response::Response;
+use axum::routing::{get, post};
+use axum::{Json, Router};
 use serde::Deserialize;
 
 use auris_core::{BrowserFrame, PlayerState};
@@ -14,6 +15,22 @@ use crate::{ApiError, ApiResult, AppState};
 use super::hub::CastStatus;
 use super::mdns::CastDevice;
 use super::protocol::{CAST_PORT, f32_to_s16_le, l16_content_type};
+
+pub(crate) fn protected_router() -> Router<AppState> {
+    Router::new()
+        .route("/api/cast/devices", get(get_devices))
+        .route("/api/cast/scan", post(post_scan))
+        .route("/api/cast/add", post(post_add))
+        .route("/api/cast/connect", post(post_connect))
+        .route("/api/cast/disconnect", post(post_disconnect))
+        .route("/api/cast/output", post(post_output))
+        .route("/api/cast/stop", post(post_stop))
+}
+
+/// The live PCM stream (#28): the Cast receiver sends no credentials.
+pub(crate) fn public_router() -> Router<AppState> {
+    Router::new().route("/cast/stream", get(get_stream))
+}
 
 pub(crate) fn api_err(msg: impl Into<String>) -> ApiError {
     ApiError(auris_core::AurisError::other(msg.into()))

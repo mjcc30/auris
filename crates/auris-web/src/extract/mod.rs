@@ -6,12 +6,19 @@
 use std::sync::{Arc, Mutex};
 
 use axum::{
-    Json,
+    Json, Router,
     extract::{Path, State},
+    routing::{get, post},
 };
 use serde::{Deserialize, Serialize};
 
 use crate::{ApiResult, AppState, offload_io};
+
+pub(crate) fn router() -> Router<AppState> {
+    Router::new()
+        .route("/api/sources/{id}/extract", post(post_extract)) // #152 ZIP extract
+        .route("/api/sources/{id}/extract/status", get(get_extract_status))
+}
 
 /// Progress of a running (or last) extraction. One at a time: the hub holds
 /// the latest state.

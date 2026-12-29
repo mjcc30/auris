@@ -7,16 +7,12 @@ use std::net::SocketAddr;
 
 use axum::{
     Json, Router,
-    extract::{Path, Query, State},
-    http::{StatusCode, Uri, header},
+    http::StatusCode,
     response::{IntoResponse, Response},
     routing::{delete, get, post},
 };
-use rust_embed::RustEmbed;
-use serde::Deserialize;
 
-use auris_core::{Alarm, AurisError, BrowseEntry, PlayStatus, WsEvent, ZipWriter};
-use auris_sources::{SourcesManager, UriRef, discover_removable, resolve_uri};
+use auris_core::{Alarm, AurisError, PlayStatus, WsEvent};
 
 mod artistinfo;
 mod artwork;
@@ -28,6 +24,7 @@ pub mod cast;
 mod discord;
 mod dlna_renderer;
 pub mod downloads;
+mod export_routes;
 pub mod extract;
 mod favorite_routes;
 mod file_stream;
@@ -45,6 +42,7 @@ mod network;
 pub mod oauth;
 mod output_routes;
 mod packs;
+mod page_routes;
 mod play;
 mod player_routes;
 mod playlist_routes;
@@ -54,6 +52,7 @@ mod radios;
 pub mod recorder;
 mod remote_access;
 pub mod ripcd;
+mod scrobble_routes;
 mod search_routes;
 mod settings;
 mod share_routes;
@@ -71,18 +70,14 @@ mod util;
 mod volumio_v1;
 mod ytdlp;
 
-pub(crate) use util::audio_content_type;
-use util::{strip_ansi, zip_download_name};
+use util::strip_ansi;
+pub(crate) use util::{audio_content_type, offload_io};
 
 pub use multiroom::{MultiroomHub, peer_id};
 pub use state::{
     AppState, ConfigRestoreSink, DeviceLister, ExtHttpGet, PlayerSink, PowerAction, ServerControl,
     SettingsSink,
 };
-
-#[derive(RustEmbed)]
-#[folder = "../../ui/dist/"]
-struct UiAssets;
 
 /// API error -> JSON {"error": ...}.
 pub struct ApiError(pub(crate) AurisError);
@@ -108,49 +103,6 @@ impl From<AurisError> for ApiError {
 }
 pub(crate) type ApiResult<T> = Result<T, ApiError>;
 
-/// Runs a blocking IO operation (disk/network listing of sources,
-/// embedded cover probe...) on tokio's blocking thread pool
-/// instead of an async worker: the web UI stays responsive while browsing
-/// folders, even on a slow SMB source.
-pub(crate) async fn offload_io<T, F>(f: F) -> ApiResult<T>
-where
-    T: Send + 'static,
-    F: FnOnce() -> auris_core::Result<T> + Send + 'static,
-{
-    match tokio::task::spawn_blocking(f).await {
-        Ok(r) => r.map_err(ApiError::from),
-        Err(e) => Err(ApiError(auris_core::AurisError::other(format!(
-            "tâche d'IO interrompue: {e}"
-        )))),
-    }
-}
-
-// ---------- payloads ----------
-
-#[derive(Deserialize)]
-pub(crate) struct BrowseQuery {
-    pub(crate) uri: String,
-}
-
-#[derive(Deserialize)]
-struct CopyBody {
-    /// URI of the file or folder to copy: `src://<id>/<path>`.
-    from: String,
-    /// Destination folder URI: `src://<id>/<path>`.
-    to: String,
-}
-
-#[derive(Deserialize)]
-struct ExportQuery {
-    uri: String,
-    name: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct ToggleBody {
-    enabled: bool,
-}
-
 // ---------- routes ----------
 
 pub fn router(state: AppState) -> Router {
@@ -169,194 +121,12 @@ pub fn router(state: AppState) -> Router {
         });
     }
     let api = Router::new()
-        // socket.io compatibility (Volumio mobile clients) — #45
-        .route(
-            "/socket.io/",
-            get(socketio::socketio_get).post(socketio::socketio_post),
-        )
-        // library
-        .route(
-            "/api/library/artist_image/{artist_id}",
-            get(artwork::get_artist_image),
-        )
-        .route(
-            "/api/artist_image/name/{name}",
-            get(artwork::get_artist_image_by_name),
-        )
-        .route(
-            "/api/library/album_image/{album_id}",
-            get(artwork::get_album_image),
-        )
-        .route("/api/lyrics/lookup", get(track_info::lookup_lyrics))
-        .route("/api/lyrics/{track_id}", get(track_info::get_lyrics))
-        // alias explicitly named in ticket #102
-        .route("/api/track_lyrics/{track_id}", get(track_info::get_lyrics))
-        .route(
-            "/api/library/artist_info/{artist_id}",
-            get(artistinfo::get_artist_info),
-        )
-        .route("/api/infos/{track_id}", get(track_info::get_infos))
-        // sources
-        .route(
-            "/api/sources",
-            get(source_routes::get_sources).post(source_routes::post_source),
-        )
-        .route(
-            "/api/sources/{id}",
-            delete(source_routes::delete_source)
-                .patch(source_routes::patch_source)
-                .put(source_routes::put_source),
-        )
-        .route("/api/sources/health", get(source_routes::get_source_health))
-        .route("/api/sources/{id}/probe", post(source_routes::probe_source))
-        .route(
-            "/api/sources/{id}/test-playback",
-            post(source_routes::test_playback),
-        )
-        .route("/api/sources/{id}/move", post(source_routes::move_source))
-        .route("/api/sources/{id}/oauth/start", post(oauth::start_oauth))
-        .route("/api/sources/{id}/extract", post(extract::post_extract)) // #152 ZIP extract
-        .route(
-            "/api/sources/{id}/extract/status",
-            get(extract::get_extract_status),
-        )
-        .route("/api/sources/{id}/oauth/status", get(oauth::oauth_status))
-        .route("/api/sources/{id}/oauth/logout", post(oauth::oauth_logout))
-        .route("/api/sources/{id}/oauth/token", post(oauth::save_token))
-        .route("/api/browse", get(get_browse))
-        .route("/api/fs/browse", get(fs::get_fs_browse)) // #151 host folder picker
-        .route("/api/browse/tree", get(get_browse_tree))
-        .route("/api/browse/cover", get(browse_cover::get_browse_cover))
-        .route("/api/browse/file", delete(recorder::delete_local_file))
-        // web radios
-        .route(
-            "/api/radios",
-            get(radios::get_radios).post(radios::post_radio),
-        )
-        .route("/api/radios/dir/genres", get(radios::get_dir_genres))
-        .route("/api/radios/dir/countries", get(radios::get_dir_countries))
-        .route("/api/radios/dir/stations", get(radios::get_dir_stations))
-        .route("/api/radios/selection", get(radios::get_selection))
-        .route("/api/radios/artist", get(radios::get_artist_radio))
-        .route("/api/radios/artist-radio", post(radios::post_artist_radio))
-        // Instant Mix (#105)
-        .route("/api/mix", post(mix::post_mix))
-        // Flow (#120): infinite personal mix that learns from skips
-        .route("/api/flow", get(flow::get_flow).post(flow::post_flow))
-        .route("/api/flow/stop", post(flow::post_flow_stop))
-        .route("/api/flow/refresh", post(flow::post_flow_refresh))
-        .route("/api/radios/play-url", post(radios::post_play_url))
-        // podcasts (#81)
-        .route("/api/podcasts", get(podcasts::get_podcasts))
-        .route("/api/podcasts/feed", get(podcasts::get_feed))
-        .route(
-            "/api/podcasts/subscriptions",
-            get(podcasts::get_subscriptions),
-        )
-        .route("/api/podcasts/subscribe", post(podcasts::post_subscribe))
-        .route(
-            "/api/podcasts/subscriptions/{id}",
-            delete(podcasts::delete_subscription),
-        )
-        .route("/api/podcasts/play", post(podcasts::post_play))
-        // rip CD (whipper) — #27
-        .route("/api/ripcd/status", get(ripcd::get_status))
-        .route("/api/ripcd/info", post(ripcd::post_info))
-        .route("/api/ripcd/rip", post(ripcd::post_rip))
-        .route("/api/ripcd/stop", post(ripcd::post_stop))
-        .route("/api/ripcd/eject", post(ripcd::post_eject))
         // Spotify Connect (librespot) — #24
         .route("/api/spotify/status", get(spotify::get_status))
         .route("/api/spotify/start", post(spotify::post_start))
         .route("/api/spotify/stop", post(spotify::post_stop))
         .route("/api/spotify/event", post(spotify::post_event))
-        // Bluetooth output (BlueZ) — #34
-        .route("/api/bluetooth/status", get(bluetooth::get_status))
-        .route("/api/bluetooth/scan", post(bluetooth::post_scan))
-        .route("/api/bluetooth/pair", post(bluetooth::post_pair))
-        .route("/api/bluetooth/connect", post(bluetooth::post_connect))
-        .route(
-            "/api/bluetooth/disconnect",
-            post(bluetooth::post_disconnect),
-        )
-        .route("/api/bluetooth/trust", post(bluetooth::post_trust))
-        .route("/api/bluetooth/remove", post(bluetooth::post_remove))
-        .route("/api/bluetooth/output", post(bluetooth::post_output))
-        // Chromecast (CastV2) output — #28
-        .route("/api/cast/devices", get(cast::get_devices))
-        .route("/api/cast/scan", post(cast::post_scan))
-        .route("/api/cast/add", post(cast::post_add))
-        .route("/api/cast/connect", post(cast::post_connect))
-        .route("/api/cast/disconnect", post(cast::post_disconnect))
-        .route("/api/cast/output", post(cast::post_output))
-        .route("/api/cast/stop", post(cast::post_stop))
-        .route("/api/radios/{id}", delete(radios::delete_radio))
-        .route("/api/radios/{id}/play", post(radios::post_radio_play))
-        // radio recording "old-school style" (#101)
-        .route(
-            "/api/downloads",
-            get(downloads::get_list).post(downloads::post_enqueue),
-        )
-        .route("/api/downloads/{id}", delete(downloads::delete_job))
-        .route("/api/downloads/{id}/action", post(downloads::post_action))
-        .route("/api/radio/record/status", get(recorder::get_status))
-        .route("/api/radio/record/start", post(recorder::post_start))
-        .route("/api/radio/record/stop", post(recorder::post_stop))
-        .route("/api/radio/record/file", delete(recorder::delete_file))
-        // UI packs (CSS themes + languages), embedded or community
-        .route("/api/packs", get(packs::get_packs))
-        .route(
-            "/api/packs/theme/{file}",
-            get(packs::get_theme_css)
-                .post(packs::post_theme)
-                .delete(packs::delete_theme),
-        )
-        .route(
-            "/api/packs/locale/{file}",
-            get(packs::get_locale_json)
-                .post(packs::post_locale)
-                .delete(packs::delete_locale),
-        )
-        .route("/api/packs/theme-asset/{file}", get(packs::get_theme_asset))
-        // community theme catalog (#155)
-        .route("/api/themes/catalog", get(packs::get_theme_catalog))
-        .route(
-            "/api/themes/{id}/install-from-catalog",
-            post(packs::post_install_theme_from_catalog),
-        )
-        .route("/api/upnp/discover", get(get_upnp_discover))
-        .route("/api/usb/devices", get(get_usb_devices))
-        // import / export
-        .route("/api/transfer/copy", post(post_copy))
-        .route("/api/export", get(get_export))
-        .route("/api/library/albums/{id}/export", get(get_album_export))
-        // yt-dlp (YouTube source #87): status + install from settings (#200)
-        .route("/api/ytdlp/status", get(ytdlp::get_status))
-        .route("/api/ytdlp/install", post(ytdlp::post_install))
-        .route("/api/lastfm/test", post(post_lastfm_test))
-        .route("/api/lastfm/token", post(post_lastfm_token))
-        .route("/api/lastfm/session", post(post_lastfm_session))
-        .route("/api/listenbrainz/test", post(post_listenbrainz_test))
-        .route("/api/discord/test", post(post_discord_test))
         // multiroom / grouping — #23
-        // network interfaces (#44)
-        .route(
-            "/api/network/interfaces",
-            get(network::get_interfaces).post(network::post_interface),
-        )
-        // community plugins (#8)
-        .route("/api/plugins", get(plugins::get_plugins))
-        .route("/api/plugins/install", post(plugins::post_install))
-        .route("/api/plugins/catalog", get(plugins::get_catalog))
-        .route(
-            "/api/plugins/{id}/install-from-catalog",
-            post(plugins::post_install_from_catalog),
-        )
-        .route("/api/plugins/{id}/enable", post(plugins::post_enable))
-        .route("/api/plugins/{id}/disable", post(plugins::post_disable))
-        .route("/api/plugins/{id}", delete(plugins::delete_plugin))
-        .route("/api/plugins/{id}/call", post(plugins::post_call))
-        .route("/api/plugins/{id}/test", post(plugins::post_test))
         .route("/api/multiroom/state", get(multiroom::get_state))
         .route("/api/multiroom/clock", get(multiroom::get_clock))
         .route("/api/multiroom/groups", post(multiroom::post_group))
@@ -373,22 +143,16 @@ pub fn router(state: AppState) -> Router {
         .route("/api/multiroom/stop", post(multiroom::post_stop))
         .route("/api/multiroom/seek", post(multiroom::post_seek))
         .route("/api/multiroom/volume", post(multiroom::post_volume))
-        .route("/api/multiroom/receive", post(multiroom::post_receive))
-        // websocket
-        .route("/ws", get(live::ws_handler))
-        .route("/ws/audio", get(live::ws_audio_handler));
+        .route("/api/multiroom/receive", post(multiroom::post_receive));
 
     // Public routes even when an access token is configured (#97):
     // authentication, share links (token in the URL) and the DLNA speaker
     // (UPnP has no standard auth mechanism).
     let public = auth::router()
         .merge(share_routes::public_router())
-        .route("/dlna/desc.xml", get(dlna_renderer::get_desc))
-        .route("/dlna/scpd/{name}", get(dlna_renderer::get_scpd))
-        .route("/dlna/avtransport", post(dlna_renderer::post_avtransport))
-        .route("/dlna/rendering", post(dlna_renderer::post_rendering))
+        .merge(dlna_renderer::router())
         // live PCM stream fetched by the Cast receiver (#28) — public like DLNA
-        .route("/cast/stream", get(cast::get_stream));
+        .merge(cast::public_router());
 
     // The rest of the API is protected by the access token if configured (#97).
     let protected = Router::new()
@@ -402,6 +166,46 @@ pub fn router(state: AppState) -> Router {
         .merge(favorite_routes::router())
         .merge(playlist_routes::router())
         .merge(share_routes::protected_router())
+        // images, lyrics and details of tracks, albums and artists
+        .merge(artwork::router())
+        .merge(track_info::router())
+        .merge(artistinfo::router())
+        // sources, browsing and copies — #623
+        .merge(source_routes::router())
+        .merge(browse_cover::router())
+        .merge(fs::router())
+        .merge(oauth::router())
+        .merge(extract::router())
+        .merge(ytdlp::router())
+        // ZIP exports and offline downloads (#116)
+        .merge(export_routes::router())
+        .merge(downloads::router())
+        // web radios, their recording "old-school style" (#101) and podcasts (#81)
+        .merge(radios::router())
+        .merge(recorder::router())
+        .merge(podcasts::router())
+        // Instant Mix (#105)
+        .merge(mix::router())
+        // Flow (#120): infinite personal mix that learns from skips
+        .merge(flow::router())
+        // rip CD (whipper) — #27
+        .merge(ripcd::router())
+        // Bluetooth output (BlueZ) — #34
+        .merge(bluetooth::router())
+        // Chromecast (CastV2) output — #28
+        .merge(cast::protected_router())
+        // Last.fm, ListenBrainz and Discord — #623
+        .merge(scrobble_routes::router())
+        // UI packs (CSS themes + languages), embedded or community
+        .merge(packs::router())
+        // community plugins (#8)
+        .merge(plugins::router())
+        // network interfaces (#44)
+        .merge(network::router())
+        // socket.io compatibility (Volumio mobile clients) — #45
+        .merge(socketio::router())
+        // websocket
+        .merge(live::router())
         // settings and system — #620
         .merge(settings::router())
         // Volumio-style v1 REST compatibility (third-party clients) — #76
@@ -424,8 +228,8 @@ pub fn router(state: AppState) -> Router {
         .merge(protected)
         // Subsonic has its own auth (u/t/salt, Navidrome style)
         .merge(subsonic::router())
-        .route("/", get(index_html))
-        .route("/{*path}", get(static_asset))
+        // the web page and its files — #623
+        .merge(page_routes::router())
         // port 80 of the Tailscale name leads to HTTPS, before any auth — #940
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
@@ -552,338 +356,6 @@ pub async fn serve(state: AppState, addr: SocketAddr) -> anyhow::Result<()> {
     let app = app.into_make_service_with_connect_info::<SocketAddr>();
     axum::serve(listener, app).await?;
     Ok(())
-}
-
-// ---------- handlers ----------
-
-/// Blocking HTTP GET (6 s max) via the injected fetcher, or reqwest by default.
-/// Returns the body if the response is 2xx, otherwise None.
-fn http_get(s: &AppState, url: &str) -> Option<String> {
-    if let Some(f) = &s.ext_http {
-        return f(url);
-    }
-    let url = url.to_string();
-    std::thread::spawn(move || {
-        reqwest::blocking::Client::builder()
-            .user_agent(concat!("Auris/", env!("CARGO_PKG_VERSION")))
-            .timeout(std::time::Duration::from_secs(6))
-            .build()
-            .ok()?
-            .get(&url)
-            .send()
-            .ok()?
-            .error_for_status()
-            .ok()?
-            .text()
-            .ok()
-    })
-    .join()
-    .ok()?
-}
-
-/// Async version of `http_get` (does not block the tokio executor).
-async fn http_get_async(s: &AppState, url: &str) -> Option<String> {
-    let s = s.clone();
-    let url = url.to_string();
-    tokio::task::spawn_blocking(move || http_get(&s, &url))
-        .await
-        .ok()
-        .flatten()
-}
-
-async fn get_browse(
-    State(s): State<AppState>,
-    Query(q): Query<BrowseQuery>,
-) -> ApiResult<Json<Vec<auris_core::BrowseEntry>>> {
-    let sources = s.sources.clone();
-    let uri = q.uri.clone();
-    // Unless the source opts in (Qobuz magazine articles #510: shown, not
-    // playable), browse only shows folders and audio files (the other
-    // files stay accessible via ZIP export / copy, which go through
-    // walk_all and are not filtered here).
-    let keeps_non_audio = match resolve_uri(&uri) {
-        Ok(UriRef::Src { source_id, .. }) => sources
-            .backend(&source_id)
-            .map(|b| b.browse_keeps_non_audio())
-            .unwrap_or(false),
-        _ => false,
-    };
-    let handle = tokio::runtime::Handle::current();
-    let mut entries = offload_io(move || handle.block_on(sources.browse(&uri))).await?;
-    if !keeps_non_audio {
-        entries.retain(|e| e.is_dir || e.is_audio);
-    }
-    Ok(Json(entries))
-}
-
-/// Recursive walk: all audio files under a folder (or the file
-/// itself if the URI points to an audio file).
-async fn get_browse_tree(
-    State(s): State<AppState>,
-    Query(q): Query<BrowseQuery>,
-) -> ApiResult<Json<Vec<BrowseEntry>>> {
-    let sources = s.sources.clone();
-    let uri = q.uri.clone();
-    let handle = tokio::runtime::Handle::current();
-    let out = offload_io(move || {
-        handle.block_on(async {
-            let entry = sources.stat(&uri).await?;
-            if entry.is_dir {
-                sources.walk_audio(&uri).await
-            } else if entry.is_audio {
-                Ok(vec![entry])
-            } else {
-                Ok(Vec::new())
-            }
-        })
-    })
-    .await?;
-    Ok(Json(out))
-}
-
-#[derive(serde::Deserialize)]
-struct UpnpDiscoverQuery {
-    force: Option<bool>,
-}
-
-async fn get_upnp_discover(
-    State(s): State<AppState>,
-    Query(q): Query<UpnpDiscoverQuery>,
-) -> Json<serde_json::Value> {
-    // force=1: new SSDP discovery (UI "refresh" button);
-    // otherwise the manager cache (TTL 30 s) is used.
-    let devs = if q.force.unwrap_or(false) {
-        s.sources.refresh_upnp()
-    } else {
-        s.sources.discover_upnp()
-    };
-    Json(serde_json::to_value(devs).unwrap_or_default())
-}
-
-/// Removable disks (USB) detected by the OS.
-async fn get_usb_devices() -> Json<serde_json::Value> {
-    Json(serde_json::to_value(discover_removable()).unwrap_or_default())
-}
-
-/// Copy (import) of a file/folder from one source to a folder of
-/// another source (e.g. NAS -> USB stick).
-async fn post_copy(
-    State(s): State<AppState>,
-    Json(b): Json<CopyBody>,
-) -> ApiResult<Json<serde_json::Value>> {
-    let report = s.sources.copy(&b.from, &b.to).await?;
-    Ok(Json(serde_json::to_value(report).unwrap_or_default()))
-}
-
-/// Builds the ZIP archive (stored) of a source URI: file or folder.
-async fn build_zip_from_uri(sources: &SourcesManager, uri: &str) -> ApiResult<Vec<u8>> {
-    let entry = sources.stat(uri).await?;
-    let mut z = ZipWriter::new();
-    if entry.is_dir {
-        // prefix to strip for internal names: src://<id>/<dir_rel>/
-        let (src_id, dir_rel) = auris_sources::parse_src_uri(uri)
-            .ok_or_else(|| AurisError::InvalidUri(uri.to_string()))?;
-        let prefix = format!("src://{}/{}/", src_id, dir_rel.trim_matches('/'));
-        let files = sources.walk_all(uri).await?;
-        for f in files {
-            let rel = f.uri.strip_prefix(&prefix).unwrap_or(&f.uri);
-            let name = format!("{}/{}", entry.name, rel);
-            let reader = sources.open_uri(&f.uri).await?;
-            z.add_stream(&name, reader, f.size)
-                .map_err(AurisError::Io)?;
-        }
-    } else {
-        let reader = sources.open_uri(uri).await?;
-        z.add_stream(&entry.name, reader, entry.size)
-            .map_err(AurisError::Io)?;
-    }
-    Ok(z.finish())
-}
-
-fn zip_response(bytes: Vec<u8>, name: &str) -> Response {
-    (
-        StatusCode::OK,
-        [
-            (header::CONTENT_TYPE, "application/zip"),
-            (
-                header::CONTENT_DISPOSITION,
-                format!("attachment; filename=\"{name}\"").as_str(),
-            ),
-        ],
-        bytes,
-    )
-        .into_response()
-}
-
-/// ZIP export of a file or folder from a source (download).
-async fn get_export(
-    State(s): State<AppState>,
-    Query(q): Query<ExportQuery>,
-) -> ApiResult<Response> {
-    let bytes = build_zip_from_uri(&s.sources, &q.uri).await?;
-    let base = s
-        .sources
-        .stat(&q.uri)
-        .await
-        .map(|e| e.name)
-        .unwrap_or_else(|_| "export".into());
-    let name = q
-        .name
-        .map(|n| format!("{n}.zip"))
-        .unwrap_or_else(|| zip_download_name(&base));
-    Ok(zip_response(bytes, &name))
-}
-
-// ---------- Last.fm / MusicBrainz (#26) ----------
-
-fn lastfm_client_or_err(s: &AppState, need_session: bool) -> ApiResult<lastfm::LastfmClient> {
-    let cfg = lastfm::lastfm_cfg(s);
-    if cfg.api_key.trim().is_empty() || cfg.shared_secret.trim().is_empty() {
-        return Err(AurisError::other(
-            "Last.fm non configuré : api_key + shared_secret requis (Réglages → Last.fm)"
-                .to_string(),
-        )
-        .into());
-    }
-    if need_session && cfg.session_key.trim().is_empty() {
-        return Err(AurisError::other(
-            "Last.fm : aucune session — faites « 1. Autoriser » puis « 2. Finaliser la session »"
-                .to_string(),
-        )
-        .into());
-    }
-    Ok(lastfm::LastfmClient::new(cfg))
-}
-
-/// `POST /api/lastfm/test` — checks the config via `user.getInfo`.
-async fn post_lastfm_test(State(s): State<AppState>) -> ApiResult<Json<serde_json::Value>> {
-    let c = lastfm_client_or_err(&s, true)?;
-    let v = c.user_info().await.map_err(AurisError::other)?;
-    let user = v.get("user").cloned().unwrap_or(serde_json::Value::Null);
-    Ok(Json(serde_json::json!({
-        "ok": true,
-        "name": user.get("name").cloned().unwrap_or(serde_json::Value::Null),
-        "playcount": user.get("playcount").cloned().unwrap_or(serde_json::Value::Null),
-        "url": user.get("url").cloned().unwrap_or(serde_json::Value::Null),
-    })))
-}
-
-/// `POST /api/listenbrainz/test` — validates the configured ListenBrainz token (#108).
-async fn post_listenbrainz_test(State(s): State<AppState>) -> ApiResult<Json<serde_json::Value>> {
-    let cfg = listenbrainz::lb_cfg(&s);
-    if cfg.user_token.trim().is_empty() {
-        return Err(ApiError::from(AurisError::other(
-            "ListenBrainz non configuré : user_token requis (Réglages → ListenBrainz)",
-        )));
-    }
-    let c = listenbrainz::ListenBrainzClient::new(&cfg);
-    let user = c.validate_token().await.map_err(AurisError::other)?;
-    Ok(Json(serde_json::json!({ "ok": true, "user": user })))
-}
-
-/// POST /api/discord/test — Discord IPC handshake with the configured client_id (#115).
-async fn post_discord_test(State(s): State<AppState>) -> ApiResult<Json<serde_json::Value>> {
-    let cfg = discord::discord_cfg(&s);
-    let r = discord::test(&cfg).await.map_err(AurisError::other)?;
-    Ok(Json(r))
-}
-
-/// `POST /api/lastfm/token` — starts the authorization flow (auth.getToken).
-/// Response: `{token, auth_url}` to open in a browser.
-async fn post_lastfm_token(State(s): State<AppState>) -> ApiResult<Json<serde_json::Value>> {
-    let c = lastfm_client_or_err(&s, false)?;
-    let token = c.auth_get_token().await.map_err(AurisError::other)?;
-    Ok(Json(serde_json::json!({
-        "token": token,
-        "auth_url": c.auth_url(&token),
-    })))
-}
-
-#[derive(Deserialize)]
-struct LastfmSessionBody {
-    token: String,
-}
-
-/// `POST /api/lastfm/session` — exchanges an authorized token for a session
-/// (`auth.getSession`). The UI then stores `session_key` in settings.
-async fn post_lastfm_session(
-    State(s): State<AppState>,
-    Json(body): Json<LastfmSessionBody>,
-) -> ApiResult<Json<serde_json::Value>> {
-    let c = lastfm_client_or_err(&s, false)?;
-    let (key, name) = c
-        .auth_get_session(&body.token)
-        .await
-        .map_err(AurisError::other)?;
-    Ok(Json(serde_json::json!({
-        "session_key": key,
-        "name": name,
-    })))
-}
-
-/// ZIP export of a library album (all its tracks).
-async fn get_album_export(
-    State(s): State<AppState>,
-    Path(id): Path<String>,
-) -> ApiResult<Response> {
-    let (album, tracks) = s
-        .library
-        .album(&id)
-        .ok_or_else(|| AurisError::AlbumNotFound(id.clone()))?;
-    let mut z = ZipWriter::new();
-    for t in &tracks {
-        let file_name = t.uri.rsplit('/').next().unwrap_or(&t.uri).to_string();
-        let name = format!("{} - {}/{}", album.artist, album.title, file_name);
-        let reader = s.sources.open_uri(&t.uri).await?;
-        z.add_stream(&name, reader, t.size_bytes)
-            .map_err(AurisError::Io)?;
-    }
-    let name = zip_download_name(&format!("{} - {}", album.artist, album.title));
-    Ok(zip_response(z.finish(), &name))
-}
-
-// ---------- embedded UI ----------
-
-async fn index_html() -> Response {
-    match UiAssets::get("index.html") {
-        Some(f) => html_response(f.data.into_owned()),
-        None => (
-            StatusCode::OK,
-            [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
-            "<html><body><h1>Auris</h1><p>UI non compilee: lancez <code>npm run build</code> dans ui/ puis recompilez.</p></body></html>",
-        )
-            .into_response(),
-    }
-}
-
-async fn static_asset(Path(path): Path<String>, uri: Uri) -> Response {
-    let p = path.trim_start_matches('/');
-    if let Some(f) = UiAssets::get(p) {
-        let mime = mime_guess::from_path(p).first_or_octet_stream().to_string();
-        return (
-            StatusCode::OK,
-            [(header::CONTENT_TYPE, mime.as_str())],
-            f.data.into_owned(),
-        )
-            .into_response();
-    }
-    // fallback SPA
-    if !p.contains('.')
-        && let Some(f) = UiAssets::get("index.html")
-    {
-        return html_response(f.data.into_owned());
-    }
-    let _ = uri;
-    (StatusCode::NOT_FOUND, "not found").into_response()
-}
-
-fn html_response(bytes: Vec<u8>) -> Response {
-    (
-        StatusCode::OK,
-        [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
-        bytes,
-    )
-        .into_response()
 }
 
 #[cfg(test)]
