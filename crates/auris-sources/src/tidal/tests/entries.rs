@@ -1,5 +1,7 @@
 //! Mapping of the Tidal JSON into browse entries.
 
+use super::super::entries::*;
+use super::super::json::get_u64;
 use super::*;
 
 #[test]

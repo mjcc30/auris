@@ -1,5 +1,6 @@
 //! Quality setting -> request parameters and formats.
 
+use super::super::quality::*;
 use super::*;
 
 #[test]

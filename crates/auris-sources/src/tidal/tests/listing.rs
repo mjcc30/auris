@@ -1,5 +1,6 @@
 //! Browse paths against a mock server.
 
+use super::super::listing::V2_HOME_FEED_PATH;
 use super::*;
 
 #[test]

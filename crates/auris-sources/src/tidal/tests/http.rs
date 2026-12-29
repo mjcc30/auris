@@ -1,5 +1,6 @@
 //! TidalClient behaviour against minimal mock servers.
 
+use super::super::json::get_u64;
 use super::*;
 
 /// Minimal std HTTP server with two endpoints: the API answers 401 once

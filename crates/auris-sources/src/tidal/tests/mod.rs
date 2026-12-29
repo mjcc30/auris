@@ -8,7 +8,7 @@ mod quality;
 mod source;
 
 use super::*;
-use serde_json::json;
+use serde_json::{Value, json};
 
 fn client() -> TidalClient {
     TidalClient::new("http://localhost", "tok", "SID", "hires")
