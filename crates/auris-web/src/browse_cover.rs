@@ -4,13 +4,18 @@ use std::io::Read as _;
 
 use auris_core::{AurisError, BrowseEntry};
 use auris_sources::{SourcesManager, UriRef, resolve_uri};
-use axum::Json;
 use axum::extract::{Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use axum::{Json, Router};
 
 use crate::util::content_type_for_image;
 use crate::{AppState, offload_io, source_routes::BrowseQuery};
+
+pub(crate) fn router() -> Router<AppState> {
+    Router::new().route("/api/browse/cover", get(get_browse_cover))
+}
 
 /// Recognized image extensions for a folder cover.
 const COVER_EXTS: [&str; 4] = ["jpg", "jpeg", "png", "webp"];

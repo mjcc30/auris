@@ -5,9 +5,10 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use axum::{
-    Json,
+    Json, Router,
     extract::{Query, State, WebSocketUpgrade},
     response::Response,
+    routing::get,
 };
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
@@ -15,6 +16,12 @@ use serde::Deserialize;
 use auris_core::{AurisError, OutputMode};
 
 use crate::{ApiResult, AppState, state_feed::Feed};
+
+pub(crate) fn router() -> Router<AppState> {
+    Router::new()
+        .route("/ws", get(ws_handler))
+        .route("/ws/audio", get(ws_audio_handler))
+}
 
 // ---------- devices with an open UI (#668) ----------
 

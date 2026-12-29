@@ -15,14 +15,19 @@ use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
 use axum::{
-    Json,
+    Json, Router,
     extract::{Path, State},
+    routing::get,
 };
 use serde_json::{Value, json};
 
 use auris_core::AurisError;
 
 use crate::{ApiResult, AppState, lastfm};
+
+pub(crate) fn router() -> Router<AppState> {
+    Router::new().route("/api/library/artist_info/{artist_id}", get(get_artist_info))
+}
 
 const TTL_SECS: i64 = 600;
 /// Number of CAA covers offered in the gallery.

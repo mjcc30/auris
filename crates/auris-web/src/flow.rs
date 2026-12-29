@@ -14,7 +14,11 @@
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Mutex;
 
-use axum::{Json, extract::State};
+use axum::{
+    Json, Router,
+    extract::State,
+    routing::{get, post},
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -23,6 +27,13 @@ use auris_library::Library;
 
 use crate::mix::{MixSeed, hash, score_track, split_genres};
 use crate::{ApiResult, AppState};
+
+pub(crate) fn router() -> Router<AppState> {
+    Router::new()
+        .route("/api/flow", get(get_flow).post(post_flow))
+        .route("/api/flow/stop", post(post_flow_stop))
+        .route("/api/flow/refresh", post(post_flow_refresh))
+}
 
 /// A manual "next" before this fraction of the track counts as a skip.
 pub const SKIP_FRACTION: f64 = 0.9;

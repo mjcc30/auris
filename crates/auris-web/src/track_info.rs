@@ -9,8 +9,9 @@
 //! searching, never writing to the library.
 
 use axum::{
-    Json,
+    Json, Router,
     extract::{Path, Query, State},
+    routing::get,
 };
 
 use auris_core::{AurisError, Track, lyrics};
@@ -21,6 +22,15 @@ use auris_sources::lrclib;
 use crate::library_routes::cover_url;
 use crate::util::{http_get, http_get_async, urlencode};
 use crate::{ApiError, ApiResult, AppState, lastfm};
+
+pub(crate) fn router() -> Router<AppState> {
+    Router::new()
+        .route("/api/lyrics/lookup", get(lookup_lyrics))
+        .route("/api/lyrics/{track_id}", get(get_lyrics))
+        // alias explicitly named in ticket #102
+        .route("/api/track_lyrics/{track_id}", get(get_lyrics))
+        .route("/api/infos/{track_id}", get(get_infos))
+}
 
 /// Track for the info/lyrics routes: the library copy first, else the
 /// current or queued track of the engine with the same id (#833) — a track

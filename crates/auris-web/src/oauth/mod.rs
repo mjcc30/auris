@@ -18,12 +18,21 @@ use std::time::Duration;
 use auris_core::{AurisError, Source, SourceKind};
 use auris_sources::oauth as flow;
 use axum::{
-    Json,
+    Json, Router,
     extract::{Path, State},
+    routing::{get, post},
 };
 use serde::Serialize;
 
 use crate::{ApiResult, AppState};
+
+pub(crate) fn router() -> Router<AppState> {
+    Router::new()
+        .route("/api/sources/{id}/oauth/start", post(start_oauth))
+        .route("/api/sources/{id}/oauth/status", get(oauth_status))
+        .route("/api/sources/{id}/oauth/logout", post(oauth_logout))
+        .route("/api/sources/{id}/oauth/token", post(save_token))
+}
 
 /// How long the loopback listener waits for the browser redirect.
 const CALLBACK_TIMEOUT: Duration = Duration::from_secs(10 * 60);

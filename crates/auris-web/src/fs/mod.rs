@@ -7,12 +7,17 @@
 use std::path::{Path, PathBuf};
 
 use axum::{
-    Json,
+    Json, Router,
     extract::{Query, State},
+    routing::get,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::{ApiResult, AppState};
+
+pub(crate) fn router() -> Router<AppState> {
+    Router::new().route("/api/fs/browse", get(get_fs_browse)) // #151 host folder picker
+}
 
 /// Maximum number of sub-directories returned by one call (#151).
 pub const MAX_DIRS: usize = 500;

@@ -14,10 +14,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use axum::{
+    Router,
     body::Bytes,
     extract::{FromRequestParts, Query, State},
     http::{StatusCode, header},
     response::{IntoResponse, Response},
+    routing::get,
 };
 
 type Request = axum::extract::Request;
@@ -30,6 +32,10 @@ use crate::AppState;
 
 mod payload;
 use payload::{decode_payload, encode_payload};
+
+pub(crate) fn router() -> Router<AppState> {
+    Router::new().route("/socket.io/", get(socketio_get).post(socketio_post))
+}
 
 /// `pushState` or `pushQueue` of a session. One at most waits, and its text is
 /// made when it leaves: a client that does not read must not pile up whole

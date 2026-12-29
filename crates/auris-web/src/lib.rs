@@ -121,164 +121,12 @@ pub fn router(state: AppState) -> Router {
         });
     }
     let api = Router::new()
-        // socket.io compatibility (Volumio mobile clients) — #45
-        .route(
-            "/socket.io/",
-            get(socketio::socketio_get).post(socketio::socketio_post),
-        )
-        // library
-        .route(
-            "/api/library/artist_image/{artist_id}",
-            get(artwork::get_artist_image),
-        )
-        .route(
-            "/api/artist_image/name/{name}",
-            get(artwork::get_artist_image_by_name),
-        )
-        .route(
-            "/api/library/album_image/{album_id}",
-            get(artwork::get_album_image),
-        )
-        .route("/api/lyrics/lookup", get(track_info::lookup_lyrics))
-        .route("/api/lyrics/{track_id}", get(track_info::get_lyrics))
-        // alias explicitly named in ticket #102
-        .route("/api/track_lyrics/{track_id}", get(track_info::get_lyrics))
-        .route(
-            "/api/library/artist_info/{artist_id}",
-            get(artistinfo::get_artist_info),
-        )
-        .route("/api/infos/{track_id}", get(track_info::get_infos))
-        // sources
-        .route("/api/sources/{id}/oauth/start", post(oauth::start_oauth))
-        .route("/api/sources/{id}/extract", post(extract::post_extract)) // #152 ZIP extract
-        .route(
-            "/api/sources/{id}/extract/status",
-            get(extract::get_extract_status),
-        )
-        .route("/api/sources/{id}/oauth/status", get(oauth::oauth_status))
-        .route("/api/sources/{id}/oauth/logout", post(oauth::oauth_logout))
-        .route("/api/sources/{id}/oauth/token", post(oauth::save_token))
-        .route("/api/fs/browse", get(fs::get_fs_browse)) // #151 host folder picker
-        .route("/api/browse/cover", get(browse_cover::get_browse_cover))
-        .route("/api/browse/file", delete(recorder::delete_local_file))
-        // web radios
-        .route(
-            "/api/radios",
-            get(radios::get_radios).post(radios::post_radio),
-        )
-        .route("/api/radios/dir/genres", get(radios::get_dir_genres))
-        .route("/api/radios/dir/countries", get(radios::get_dir_countries))
-        .route("/api/radios/dir/stations", get(radios::get_dir_stations))
-        .route("/api/radios/selection", get(radios::get_selection))
-        .route("/api/radios/artist", get(radios::get_artist_radio))
-        .route("/api/radios/artist-radio", post(radios::post_artist_radio))
-        // Instant Mix (#105)
-        .route("/api/mix", post(mix::post_mix))
-        // Flow (#120): infinite personal mix that learns from skips
-        .route("/api/flow", get(flow::get_flow).post(flow::post_flow))
-        .route("/api/flow/stop", post(flow::post_flow_stop))
-        .route("/api/flow/refresh", post(flow::post_flow_refresh))
-        .route("/api/radios/play-url", post(radios::post_play_url))
-        // podcasts (#81)
-        .route("/api/podcasts", get(podcasts::get_podcasts))
-        .route("/api/podcasts/feed", get(podcasts::get_feed))
-        .route(
-            "/api/podcasts/subscriptions",
-            get(podcasts::get_subscriptions),
-        )
-        .route("/api/podcasts/subscribe", post(podcasts::post_subscribe))
-        .route(
-            "/api/podcasts/subscriptions/{id}",
-            delete(podcasts::delete_subscription),
-        )
-        .route("/api/podcasts/play", post(podcasts::post_play))
-        // rip CD (whipper) — #27
-        .route("/api/ripcd/status", get(ripcd::get_status))
-        .route("/api/ripcd/info", post(ripcd::post_info))
-        .route("/api/ripcd/rip", post(ripcd::post_rip))
-        .route("/api/ripcd/stop", post(ripcd::post_stop))
-        .route("/api/ripcd/eject", post(ripcd::post_eject))
         // Spotify Connect (librespot) — #24
         .route("/api/spotify/status", get(spotify::get_status))
         .route("/api/spotify/start", post(spotify::post_start))
         .route("/api/spotify/stop", post(spotify::post_stop))
         .route("/api/spotify/event", post(spotify::post_event))
-        // Bluetooth output (BlueZ) — #34
-        .route("/api/bluetooth/status", get(bluetooth::get_status))
-        .route("/api/bluetooth/scan", post(bluetooth::post_scan))
-        .route("/api/bluetooth/pair", post(bluetooth::post_pair))
-        .route("/api/bluetooth/connect", post(bluetooth::post_connect))
-        .route(
-            "/api/bluetooth/disconnect",
-            post(bluetooth::post_disconnect),
-        )
-        .route("/api/bluetooth/trust", post(bluetooth::post_trust))
-        .route("/api/bluetooth/remove", post(bluetooth::post_remove))
-        .route("/api/bluetooth/output", post(bluetooth::post_output))
-        // Chromecast (CastV2) output — #28
-        .route("/api/cast/devices", get(cast::get_devices))
-        .route("/api/cast/scan", post(cast::post_scan))
-        .route("/api/cast/add", post(cast::post_add))
-        .route("/api/cast/connect", post(cast::post_connect))
-        .route("/api/cast/disconnect", post(cast::post_disconnect))
-        .route("/api/cast/output", post(cast::post_output))
-        .route("/api/cast/stop", post(cast::post_stop))
-        .route("/api/radios/{id}", delete(radios::delete_radio))
-        .route("/api/radios/{id}/play", post(radios::post_radio_play))
-        // radio recording "old-school style" (#101)
-        .route(
-            "/api/downloads",
-            get(downloads::get_list).post(downloads::post_enqueue),
-        )
-        .route("/api/downloads/{id}", delete(downloads::delete_job))
-        .route("/api/downloads/{id}/action", post(downloads::post_action))
-        .route("/api/radio/record/status", get(recorder::get_status))
-        .route("/api/radio/record/start", post(recorder::post_start))
-        .route("/api/radio/record/stop", post(recorder::post_stop))
-        .route("/api/radio/record/file", delete(recorder::delete_file))
-        // UI packs (CSS themes + languages), embedded or community
-        .route("/api/packs", get(packs::get_packs))
-        .route(
-            "/api/packs/theme/{file}",
-            get(packs::get_theme_css)
-                .post(packs::post_theme)
-                .delete(packs::delete_theme),
-        )
-        .route(
-            "/api/packs/locale/{file}",
-            get(packs::get_locale_json)
-                .post(packs::post_locale)
-                .delete(packs::delete_locale),
-        )
-        .route("/api/packs/theme-asset/{file}", get(packs::get_theme_asset))
-        // community theme catalog (#155)
-        .route("/api/themes/catalog", get(packs::get_theme_catalog))
-        .route(
-            "/api/themes/{id}/install-from-catalog",
-            post(packs::post_install_theme_from_catalog),
-        )
-        // yt-dlp (YouTube source #87): status + install from settings (#200)
-        .route("/api/ytdlp/status", get(ytdlp::get_status))
-        .route("/api/ytdlp/install", post(ytdlp::post_install))
         // multiroom / grouping — #23
-        // network interfaces (#44)
-        .route(
-            "/api/network/interfaces",
-            get(network::get_interfaces).post(network::post_interface),
-        )
-        // community plugins (#8)
-        .route("/api/plugins", get(plugins::get_plugins))
-        .route("/api/plugins/install", post(plugins::post_install))
-        .route("/api/plugins/catalog", get(plugins::get_catalog))
-        .route(
-            "/api/plugins/{id}/install-from-catalog",
-            post(plugins::post_install_from_catalog),
-        )
-        .route("/api/plugins/{id}/enable", post(plugins::post_enable))
-        .route("/api/plugins/{id}/disable", post(plugins::post_disable))
-        .route("/api/plugins/{id}", delete(plugins::delete_plugin))
-        .route("/api/plugins/{id}/call", post(plugins::post_call))
-        .route("/api/plugins/{id}/test", post(plugins::post_test))
         .route("/api/multiroom/state", get(multiroom::get_state))
         .route("/api/multiroom/clock", get(multiroom::get_clock))
         .route("/api/multiroom/groups", post(multiroom::post_group))
@@ -295,22 +143,16 @@ pub fn router(state: AppState) -> Router {
         .route("/api/multiroom/stop", post(multiroom::post_stop))
         .route("/api/multiroom/seek", post(multiroom::post_seek))
         .route("/api/multiroom/volume", post(multiroom::post_volume))
-        .route("/api/multiroom/receive", post(multiroom::post_receive))
-        // websocket
-        .route("/ws", get(live::ws_handler))
-        .route("/ws/audio", get(live::ws_audio_handler));
+        .route("/api/multiroom/receive", post(multiroom::post_receive));
 
     // Public routes even when an access token is configured (#97):
     // authentication, share links (token in the URL) and the DLNA speaker
     // (UPnP has no standard auth mechanism).
     let public = auth::router()
         .merge(share_routes::public_router())
-        .route("/dlna/desc.xml", get(dlna_renderer::get_desc))
-        .route("/dlna/scpd/{name}", get(dlna_renderer::get_scpd))
-        .route("/dlna/avtransport", post(dlna_renderer::post_avtransport))
-        .route("/dlna/rendering", post(dlna_renderer::post_rendering))
+        .merge(dlna_renderer::router())
         // live PCM stream fetched by the Cast receiver (#28) — public like DLNA
-        .route("/cast/stream", get(cast::get_stream));
+        .merge(cast::public_router());
 
     // The rest of the API is protected by the access token if configured (#97).
     let protected = Router::new()
@@ -324,12 +166,46 @@ pub fn router(state: AppState) -> Router {
         .merge(favorite_routes::router())
         .merge(playlist_routes::router())
         .merge(share_routes::protected_router())
+        // images, lyrics and details of tracks, albums and artists
+        .merge(artwork::router())
+        .merge(track_info::router())
+        .merge(artistinfo::router())
         // sources, browsing and copies — #623
         .merge(source_routes::router())
-        // ZIP exports — #623
+        .merge(browse_cover::router())
+        .merge(fs::router())
+        .merge(oauth::router())
+        .merge(extract::router())
+        .merge(ytdlp::router())
+        // ZIP exports and offline downloads (#116)
         .merge(export_routes::router())
+        .merge(downloads::router())
+        // web radios, their recording "old-school style" (#101) and podcasts (#81)
+        .merge(radios::router())
+        .merge(recorder::router())
+        .merge(podcasts::router())
+        // Instant Mix (#105)
+        .merge(mix::router())
+        // Flow (#120): infinite personal mix that learns from skips
+        .merge(flow::router())
+        // rip CD (whipper) — #27
+        .merge(ripcd::router())
+        // Bluetooth output (BlueZ) — #34
+        .merge(bluetooth::router())
+        // Chromecast (CastV2) output — #28
+        .merge(cast::protected_router())
         // Last.fm, ListenBrainz and Discord — #623
         .merge(scrobble_routes::router())
+        // UI packs (CSS themes + languages), embedded or community
+        .merge(packs::router())
+        // community plugins (#8)
+        .merge(plugins::router())
+        // network interfaces (#44)
+        .merge(network::router())
+        // socket.io compatibility (Volumio mobile clients) — #45
+        .merge(socketio::router())
+        // websocket
+        .merge(live::router())
         // settings and system — #620
         .merge(settings::router())
         // Volumio-style v1 REST compatibility (third-party clients) — #76
