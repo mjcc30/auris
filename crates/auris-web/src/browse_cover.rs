@@ -10,7 +10,7 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 
 use crate::util::content_type_for_image;
-use crate::{AppState, BrowseQuery, offload_io};
+use crate::{AppState, offload_io, source_routes::BrowseQuery};
 
 /// Recognized image extensions for a folder cover.
 const COVER_EXTS: [&str; 4] = ["jpg", "jpeg", "png", "webp"];

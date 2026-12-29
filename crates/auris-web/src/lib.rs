@@ -15,8 +15,8 @@ use axum::{
 use rust_embed::RustEmbed;
 use serde::Deserialize;
 
-use auris_core::{Alarm, AurisError, BrowseEntry, PlayStatus, WsEvent, ZipWriter};
-use auris_sources::{SourcesManager, UriRef, discover_removable, resolve_uri};
+use auris_core::{Alarm, AurisError, PlayStatus, WsEvent, ZipWriter};
+use auris_sources::SourcesManager;
 
 mod artistinfo;
 mod artwork;
@@ -128,27 +128,9 @@ where
 // ---------- payloads ----------
 
 #[derive(Deserialize)]
-pub(crate) struct BrowseQuery {
-    pub(crate) uri: String,
-}
-
-#[derive(Deserialize)]
-struct CopyBody {
-    /// URI of the file or folder to copy: `src://<id>/<path>`.
-    from: String,
-    /// Destination folder URI: `src://<id>/<path>`.
-    to: String,
-}
-
-#[derive(Deserialize)]
 struct ExportQuery {
     uri: String,
     name: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct ToggleBody {
-    enabled: bool,
 }
 
 // ---------- routes ----------
@@ -197,23 +179,6 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/infos/{track_id}", get(track_info::get_infos))
         // sources
-        .route(
-            "/api/sources",
-            get(source_routes::get_sources).post(source_routes::post_source),
-        )
-        .route(
-            "/api/sources/{id}",
-            delete(source_routes::delete_source)
-                .patch(source_routes::patch_source)
-                .put(source_routes::put_source),
-        )
-        .route("/api/sources/health", get(source_routes::get_source_health))
-        .route("/api/sources/{id}/probe", post(source_routes::probe_source))
-        .route(
-            "/api/sources/{id}/test-playback",
-            post(source_routes::test_playback),
-        )
-        .route("/api/sources/{id}/move", post(source_routes::move_source))
         .route("/api/sources/{id}/oauth/start", post(oauth::start_oauth))
         .route("/api/sources/{id}/extract", post(extract::post_extract)) // #152 ZIP extract
         .route(
@@ -223,9 +188,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/sources/{id}/oauth/status", get(oauth::oauth_status))
         .route("/api/sources/{id}/oauth/logout", post(oauth::oauth_logout))
         .route("/api/sources/{id}/oauth/token", post(oauth::save_token))
-        .route("/api/browse", get(get_browse))
         .route("/api/fs/browse", get(fs::get_fs_browse)) // #151 host folder picker
-        .route("/api/browse/tree", get(get_browse_tree))
         .route("/api/browse/cover", get(browse_cover::get_browse_cover))
         .route("/api/browse/file", delete(recorder::delete_local_file))
         // web radios
@@ -324,10 +287,7 @@ pub fn router(state: AppState) -> Router {
             "/api/themes/{id}/install-from-catalog",
             post(packs::post_install_theme_from_catalog),
         )
-        .route("/api/upnp/discover", get(get_upnp_discover))
-        .route("/api/usb/devices", get(get_usb_devices))
         // import / export
-        .route("/api/transfer/copy", post(post_copy))
         .route("/api/export", get(get_export))
         .route("/api/library/albums/{id}/export", get(get_album_export))
         // yt-dlp (YouTube source #87): status + install from settings (#200)
@@ -402,6 +362,8 @@ pub fn router(state: AppState) -> Router {
         .merge(favorite_routes::router())
         .merge(playlist_routes::router())
         .merge(share_routes::protected_router())
+        // sources, browsing and copies — #623
+        .merge(source_routes::router())
         // settings and system — #620
         .merge(settings::router())
         // Volumio-style v1 REST compatibility (third-party clients) — #76
@@ -589,90 +551,6 @@ async fn http_get_async(s: &AppState, url: &str) -> Option<String> {
         .await
         .ok()
         .flatten()
-}
-
-async fn get_browse(
-    State(s): State<AppState>,
-    Query(q): Query<BrowseQuery>,
-) -> ApiResult<Json<Vec<auris_core::BrowseEntry>>> {
-    let sources = s.sources.clone();
-    let uri = q.uri.clone();
-    // Unless the source opts in (Qobuz magazine articles #510: shown, not
-    // playable), browse only shows folders and audio files (the other
-    // files stay accessible via ZIP export / copy, which go through
-    // walk_all and are not filtered here).
-    let keeps_non_audio = match resolve_uri(&uri) {
-        Ok(UriRef::Src { source_id, .. }) => sources
-            .backend(&source_id)
-            .map(|b| b.browse_keeps_non_audio())
-            .unwrap_or(false),
-        _ => false,
-    };
-    let handle = tokio::runtime::Handle::current();
-    let mut entries = offload_io(move || handle.block_on(sources.browse(&uri))).await?;
-    if !keeps_non_audio {
-        entries.retain(|e| e.is_dir || e.is_audio);
-    }
-    Ok(Json(entries))
-}
-
-/// Recursive walk: all audio files under a folder (or the file
-/// itself if the URI points to an audio file).
-async fn get_browse_tree(
-    State(s): State<AppState>,
-    Query(q): Query<BrowseQuery>,
-) -> ApiResult<Json<Vec<BrowseEntry>>> {
-    let sources = s.sources.clone();
-    let uri = q.uri.clone();
-    let handle = tokio::runtime::Handle::current();
-    let out = offload_io(move || {
-        handle.block_on(async {
-            let entry = sources.stat(&uri).await?;
-            if entry.is_dir {
-                sources.walk_audio(&uri).await
-            } else if entry.is_audio {
-                Ok(vec![entry])
-            } else {
-                Ok(Vec::new())
-            }
-        })
-    })
-    .await?;
-    Ok(Json(out))
-}
-
-#[derive(serde::Deserialize)]
-struct UpnpDiscoverQuery {
-    force: Option<bool>,
-}
-
-async fn get_upnp_discover(
-    State(s): State<AppState>,
-    Query(q): Query<UpnpDiscoverQuery>,
-) -> Json<serde_json::Value> {
-    // force=1: new SSDP discovery (UI "refresh" button);
-    // otherwise the manager cache (TTL 30 s) is used.
-    let devs = if q.force.unwrap_or(false) {
-        s.sources.refresh_upnp()
-    } else {
-        s.sources.discover_upnp()
-    };
-    Json(serde_json::to_value(devs).unwrap_or_default())
-}
-
-/// Removable disks (USB) detected by the OS.
-async fn get_usb_devices() -> Json<serde_json::Value> {
-    Json(serde_json::to_value(discover_removable()).unwrap_or_default())
-}
-
-/// Copy (import) of a file/folder from one source to a folder of
-/// another source (e.g. NAS -> USB stick).
-async fn post_copy(
-    State(s): State<AppState>,
-    Json(b): Json<CopyBody>,
-) -> ApiResult<Json<serde_json::Value>> {
-    let report = s.sources.copy(&b.from, &b.to).await?;
-    Ok(Json(serde_json::to_value(report).unwrap_or_default()))
 }
 
 /// Builds the ZIP archive (stored) of a source URI: file or folder.
