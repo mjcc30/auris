@@ -118,27 +118,26 @@ pub(super) fn discover_section(
         .collect())
 }
 
-/// Editorial playlists (`discover/playlists`, optionally filtered by
-/// `tag_slug`), with `playlist/getFeatured` fallback (#510).
+/// Editorial playlists (`discover/playlists`, optionally of one tag), with
+/// `playlist/getFeatured` fallback (#510). Both filter with `tags`, as the web
+/// player does (#1152).
 pub(super) fn editorial_playlists(
     client: &QobuzClient,
     src_id: &str,
-    tag_slug: Option<&str>,
+    tag: Option<&str>,
 ) -> Result<Vec<BrowseEntry>> {
+    let tags = tag.map(|slug| ("tags", slug.to_string()));
     let mut params = vec![("limit", "50".into()), ("offset", "0".into())];
-    if let Some(slug) = tag_slug {
-        params.push(("tag_slug", slug.to_string()));
-    }
+    params.extend(tags.clone());
     if let Ok(body) = client.get("/discover/playlists", &params) {
         return Ok(items_of(&body, "playlists")
             .into_iter()
             .filter_map(|p| playlist_dir(src_id, p, true))
             .collect());
     }
-    let body = client.get(
-        "/playlist/getFeatured",
-        &[("type", "editor-picks".into()), ("limit", "50".into())],
-    )?;
+    let mut params = vec![("type", "editor-picks".into()), ("limit", "50".into())];
+    params.extend(tags);
+    let body = client.get("/playlist/getFeatured", &params)?;
     Ok(items_of(&body, "playlists")
         .into_iter()
         .filter_map(|p| playlist_dir(src_id, p, true))
@@ -285,20 +284,7 @@ pub(super) fn list_sync(
         "discover/playlists" => editorial_playlists(client, src_id, None),
         "discover/tags" => {
             let body = client.get("/playlist/getTags", &[("limit", "200".into())])?;
-            Ok(body
-                .get("tags")
-                .and_then(|t| t.as_array())
-                .map(|tags| {
-                    tags.iter()
-                        .filter(|t| {
-                            t.get("is_discover")
-                                .and_then(|d| d.as_bool())
-                                .unwrap_or(false)
-                        })
-                        .filter_map(|t| tag_dir(src_id, t))
-                        .collect()
-                })
-                .unwrap_or_default())
+            Ok(discover_tags(src_id, &body))
         }
         "magazine" => Ok(vec![
             dir(src_id, "magazine/stories", "Stories"),
