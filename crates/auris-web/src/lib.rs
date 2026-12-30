@@ -12,7 +12,7 @@ use axum::{
     routing::{delete, get, post},
 };
 
-use auris_core::{Alarm, AurisError, PlayStatus, WsEvent};
+use auris_core::{Alarm, AurisError, MutexExt, PlayStatus, RwLockExt, WsEvent};
 
 mod artistinfo;
 mod artwork;
@@ -304,11 +304,11 @@ pub async fn serve(state: AppState, addr: SocketAddr) -> anyhow::Result<()> {
             let now = chrono::Utc::now().timestamp();
             let offset = chrono::Local::now().offset().local_minus_utc();
             let (sleep, wake) = {
-                let r = state.settings.read().unwrap();
+                let r = state.settings.read_or_recover();
                 (r.playback.sleep_timer, r.playback.wake_time.clone())
             };
             let events = {
-                let mut a = state.alarms.lock().unwrap();
+                let mut a = state.alarms.lock_or_recover();
                 auris_core::tick(now, offset, sleep, wake.as_deref(), &mut a)
             };
             for ev in events {
@@ -346,7 +346,7 @@ pub async fn serve(state: AppState, addr: SocketAddr) -> anyhow::Result<()> {
     });
     let listener = tokio::net::TcpListener::bind(addr).await?;
     let bound = listener.local_addr().unwrap_or(addr);
-    *state_mr.bound_addr.write().unwrap() = Some(bound);
+    *state_mr.bound_addr.write_or_recover() = Some(bound);
     // multicast beacon for multiroom peer discovery (#23) — after the
     // bind, to announce the right base URL
     multiroom::spawn_beacon(state_mr.clone());

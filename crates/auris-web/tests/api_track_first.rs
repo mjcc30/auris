@@ -59,6 +59,59 @@ async fn spawn_server() -> (String, Arc<Library>) {
     (format!("http://{addr}"), library)
 }
 
+/// `rules` in a PATCH: an object replaces the rules, absent keeps them, `null`
+/// makes the playlist a normal one again (#1110).
+#[tokio::test]
+async fn a_smart_playlist_goes_back_to_a_normal_one_1110() {
+    let (base, library) = spawn_server().await;
+    let t1 = make_track("a/1.wav", "Artist A", "One");
+    let t2 = make_track("b/2.wav", "Artist B", "Two");
+    library.upsert_track(&t1).unwrap();
+    library.upsert_track(&t2).unwrap();
+    let by = |artist: &str| {
+        serde_json::json!({
+            "match_all": true,
+            "rules": [{ "field": "artist", "op": "eq", "value": artist }],
+        })
+    };
+    let rules: auris_core::SmartRules = serde_json::from_value(by("Artist A")).unwrap();
+    let pid = library.create_smart_playlist("Smart", rules).unwrap().id;
+
+    // What a client reads after the PATCH, not only what the PATCH answers.
+    let patch = async |body: serde_json::Value| -> serde_json::Value {
+        let http = reqwest::Client::new();
+        let url = format!("{base}/api/playlists/{pid}");
+        let r = http.patch(&url).json(&body).send().await.unwrap();
+        assert_eq!(r.status(), 200, "{body}");
+        http.get(&url).send().await.unwrap().json().await.unwrap()
+    };
+    let songs = |d: &serde_json::Value| -> Vec<String> {
+        let tracks = d["tracks"].as_array().unwrap().iter();
+        tracks
+            .map(|t| t["id"].as_str().unwrap().to_string())
+            .collect()
+    };
+
+    let d = patch(serde_json::json!({ "rules": by("Artist B") })).await;
+    assert_eq!(d["playlist"]["rules"], by("Artist B"));
+    assert_eq!(songs(&d), [t2.id.as_str()]);
+
+    let d = patch(serde_json::json!({ "name": "Renamed" })).await;
+    assert_eq!(d["playlist"]["name"], "Renamed");
+    assert_eq!(d["playlist"]["rules"], by("Artist B"));
+
+    // The songs found by the rules leave with them.
+    let d = patch(serde_json::json!({ "rules": null })).await;
+    assert!(d["playlist"].get("rules").is_none(), "{d}");
+    assert!(songs(&d).is_empty(), "{d}");
+
+    // The same request can name the songs to keep.
+    patch(serde_json::json!({ "rules": by("Artist A") })).await;
+    let d = patch(serde_json::json!({ "rules": null, "track_ids": [t1.id] })).await;
+    assert!(d["playlist"].get("rules").is_none(), "{d}");
+    assert_eq!(songs(&d), [t1.id.as_str()]);
+}
+
 #[tokio::test]
 async fn queue_append_playlist_reorder_et_add_par_uri() {
     let (base, library) = spawn_server().await;

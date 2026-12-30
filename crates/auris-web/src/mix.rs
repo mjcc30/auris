@@ -18,7 +18,7 @@ use axum::{Json, Router, extract::State, routing::post};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use auris_core::{AurisError, Track};
+use auris_core::{AurisError, MutexExt, Track};
 
 use crate::{ApiResult, AppState, artistinfo, lastfm};
 
@@ -65,15 +65,15 @@ pub async fn similar_artist_names(s: &AppState, artist_name: &str) -> Vec<String
     }
     let key = artist_name.trim().to_lowercase();
     let now = chrono::Utc::now().timestamp();
-    if let Some((ts, v)) = similar_cache().lock().unwrap().get(&key)
+    if let Some((ts, v)) = similar_cache().lock_or_recover().get(&key)
         && now - *ts < TTL_SECS
     {
         return v.clone();
     }
     let out = fetch_similar(s, artist_name).await;
-    if let Ok(mut m) = similar_cache().lock() {
-        m.insert(key, (now, out.clone()));
-    }
+    similar_cache()
+        .lock_or_recover()
+        .insert(key, (now, out.clone()));
     out
 }
 

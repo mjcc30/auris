@@ -256,7 +256,7 @@ impl AppState {
 
     pub(crate) fn persist_settings(&self) {
         if let Some(sink) = &self.settings_sink {
-            sink(&self.settings.read().unwrap());
+            sink(&self.settings.read_or_recover());
         }
     }
 

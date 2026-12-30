@@ -4,7 +4,7 @@
 use std::fmt::Display;
 use std::io::Write;
 
-use auris_core::{AudioFormat, PlayStatus, RepeatMode, Roots, StopAfter, Tag, Track};
+use auris_core::{AudioFormat, PlayStatus, RepeatMode, Roots, RwLockExt, StopAfter, Tag, Track};
 
 use crate::AppState;
 
@@ -206,11 +206,7 @@ pub(super) fn status(state: &AppState, out: &mut Reply) {
     };
     out.pair("state", playing);
     out.pair("lastloadedplaylist", "");
-    let crossfade = state
-        .settings
-        .read()
-        .map(|s| s.playback.crossfade_secs)
-        .unwrap_or(0.0);
+    let crossfade = state.settings.read_or_recover().playback.crossfade_secs;
     if crossfade > 0.0 {
         out.pair("xfade", crossfade.round() as u32);
     }

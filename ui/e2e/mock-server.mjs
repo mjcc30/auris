@@ -1147,7 +1147,20 @@ async function handleApi(req, res, url) {
   if (req.method === "GET" && /^\/api\/playlists\/[^/]+$/.test(path)) {
     const id = decodeURIComponent(path.split("/")[3]);
     const p = mockPlaylists.find((x) => x.id === id);
-    return p ? send(200, p) : send(404, { error: `playlist inconnue: ${id}` });
+    if (!p) return send(404, { error: `playlist inconnue: ${id}` });
+    // #1110: a smart playlist finds every song, in reverse, and holds none of its own
+    const songs = p.rules ? [...tracks].reverse() : p.track_ids.map((tid) => tracks.find((x) => x.id === tid)).filter(Boolean);
+    return send(200, { playlist: p, tracks: songs });
+  }
+  if (req.method === "POST" && path === "/api/playlists") {
+    const p = { id: `pl${mockPlaylists.length + 1}`, name: data.name, track_ids: data.track_ids ?? [], created_at: 1, rules: data.rules ?? null };
+    mockPlaylists.push(p);
+    return send(200, p);
+  }
+  if (req.method === "PATCH" && /^\/api\/playlists\/[^/]+$/.test(path)) {
+    const p = mockPlaylists.find((x) => x.id === decodeURIComponent(path.split("/")[3]));
+    if (!p) return send(404, { error: "playlist introuvable" });
+    return send(200, Object.assign(p, data));
   }
   if (req.method === "GET" && /^\/api\/packs\/locale\/[^/]+$/.test(path)) return send(200, {});
   if (req.method === "GET" && /^\/api\/packs\/theme-asset\/[^/]+$/.test(path)) return send(404, { error: "asset de thème inconnu (mock)" });
