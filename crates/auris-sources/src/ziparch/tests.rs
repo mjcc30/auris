@@ -258,6 +258,32 @@ fn extraction_creates_nothing_once_the_archive_is_gone_1031() {
     fs::remove_dir_all(&dir).ok();
 }
 
+/// The archive cannot be read to its end: the track extracted before stays, and
+/// there is no half file, under any name.
+#[test]
+fn extraction_cut_midway_leaves_no_half_file_1011() {
+    let (dir, music) = disk_with_archive("cut");
+    let zip = music.join("album.zip");
+    let mut bytes = fs::read(&zip).unwrap();
+    // in the compressed data of the second member, the last one
+    let at = bytes.len() - 60_000;
+    bytes[at..at + 2_000].fill(0xFF);
+    fs::write(&zip, bytes).unwrap();
+    let cd2 = music.join("album/CD2");
+    for old in [None, Some("the old one")] {
+        if let Some(old) = old {
+            fs::write(cd2.join("02.dsf"), old).unwrap();
+        }
+        extract_archive(&zip, &music.join("album"), |_, _| {}).unwrap_err();
+        let left = fs::read_dir(&cd2).unwrap().count();
+        assert_eq!(left, usize::from(old.is_some()));
+        let kept = fs::read_to_string(cd2.join("02.dsf")).ok();
+        assert_eq!(kept.as_deref(), old);
+        assert!(music.join("album/01.dsf").exists());
+    }
+    fs::remove_dir_all(&dir).ok();
+}
+
 #[test]
 fn extraction_never_creates_the_folder_of_its_destination_1031() {
     let (dir, music) = disk_with_archive("no-folder");

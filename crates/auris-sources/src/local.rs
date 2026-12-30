@@ -9,6 +9,7 @@ use async_trait::async_trait;
 use auris_core::{AurisError, BrowseEntry, Result, Source, create_below, is_audio_file};
 
 use crate::folder::{Call, Folder, FolderFile};
+use crate::new_file::NewFile;
 use crate::ziparch;
 use crate::{SeekRead, SourceBackend, entry_is_dir, make_uri, on_folder};
 
@@ -195,12 +196,12 @@ impl Files {
         Ok(out)
     }
 
-    fn create(&self, rel_path: &str) -> Result<File> {
+    fn create(&self, rel_path: &str) -> Result<NewFile> {
         let path = self.abs(rel_path)?;
         if let Some(parent) = path.parent() {
             self.create_below_root(parent)?;
         }
-        File::create(&path)
+        NewFile::create(&path)
             .map_err(|e| AurisError::other(format!("creation {}: {e}", path.display())))
     }
 
@@ -313,11 +314,16 @@ impl SourceBackend for LocalSource {
         mut reader: Box<dyn Read + Send>,
         _size: Option<u64>,
     ) -> Result<u64> {
-        let mut out = self
+        let mut new = self
             .run(rel_path, |files, rel, _| files.create(rel))
             .await?;
-        std::io::copy(&mut reader, &mut out)
-            .map_err(|e| AurisError::other(format!("ecriture {rel_path}: {e}")))
+        // here, not in a call: writing or flushing a big file takes its time
+        let copied =
+            std::io::copy(&mut reader, &mut new.file).and_then(|n| new.file.sync_all().map(|()| n));
+        // a copy that failed is removed by the same call
+        let done = move |_: &Call| copied.and_then(|n| new.finish().map(|()| n));
+        let done = self.folder.call(done).await?;
+        done.map_err(|e| AurisError::other(format!("ecriture {rel_path}: {e}")))
     }
 
     async fn list(&self, rel_path: &str) -> Result<Vec<BrowseEntry>> {

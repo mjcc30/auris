@@ -13,6 +13,7 @@ pub mod live;
 pub mod local;
 pub mod lrclib;
 pub mod manager;
+mod new_file;
 pub mod oauth;
 pub mod qobuz;
 pub mod radio;

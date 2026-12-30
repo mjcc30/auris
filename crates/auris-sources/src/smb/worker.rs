@@ -11,6 +11,7 @@ use auris_core::{AurisError, Result};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use super::join_path;
+use crate::new_file::hidden_name;
 
 /// TCP/SMB connection timeout (the NAS does not answer: off, asleep...).
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -247,7 +248,9 @@ fn run_worker(
             }
         };
         let mut readers: HashMap<u64, smb2::client::stream::FileReader> = HashMap::new();
-        let mut writers: HashMap<u64, smb2::client::stream::FileWriter> = HashMap::new();
+        // with the hidden name the file has while it is written, then its own
+        let mut writers: HashMap<u64, (smb2::client::stream::FileWriter, String, String)> =
+            HashMap::new();
         let mut next_id: u64 = 1;
         while let Some(job) = next_job(&mut rx).await {
             match job {
@@ -310,17 +313,19 @@ fn run_worker(
                 }
                 Job::OpenWrite { path, tx } => {
                     let full = join_path(base_path, &path);
+                    let dir = full.rsplit_once('/').map_or("", |(dir, _)| dir);
+                    let hidden = join_path(dir, &hidden_name());
                     let res = io(IO_TIMEOUT, format!("open_write {full}"), async {
                         let conn = client.connection_for(&tree)?;
                         let w = smb2::client::stream::open_file_writer(
                             Arc::new(tree.clone()),
                             conn,
-                            &full,
+                            &hidden,
                         )
                         .await?;
                         let id = next_id;
                         next_id += 1;
-                        writers.insert(id, w);
+                        writers.insert(id, (w, hidden, full.clone()));
                         Ok::<u64, smb2::Error>(id)
                     })
                     .await;
@@ -328,7 +333,7 @@ fn run_worker(
                 }
                 Job::WriteChunk { handle, data, tx } => {
                     let res = match writers.get_mut(&handle) {
-                        Some(w) => {
+                        Some((w, ..)) => {
                             io(IO_TIMEOUT, "write_chunk".to_string(), w.write_chunk(&data)).await
                         }
                         None => Err(AurisError::Network("handle smb write inconnu".into())),
@@ -336,14 +341,35 @@ fn run_worker(
                     let _ = tx.send(res);
                 }
                 Job::FinishWrite { handle, tx } => {
-                    let res = match writers.remove(&handle) {
-                        Some(w) => io(IO_TIMEOUT, "finish_write".to_string(), w.finish()).await,
-                        None => Err(AurisError::Network("handle smb write inconnu".into())),
+                    let Some((w, hidden, full)) = writers.remove(&handle) else {
+                        let unknown = "handle smb write inconnu".into();
+                        let _ = tx.send(Err(AurisError::Network(unknown)));
+                        continue;
                     };
+                    let res = io(IO_TIMEOUT, "finish_write".to_string(), async {
+                        let size = w.finish().await?;
+                        // in one step: the old file is never missing (#1011)
+                        let over = smb2::RenameOptions::new().replace_if_exists(true);
+                        client.rename_with(&tree, &hidden, &full, over).await?;
+                        Ok(size)
+                    })
+                    .await;
+                    let failed = res.is_err();
                     let _ = tx.send(res);
+                    if failed {
+                        let gone = client.delete_file(&tree, &hidden);
+                        let _ = io(IO_TIMEOUT, format!("delete {hidden}"), gone).await;
+                    }
                 }
                 Job::CloseWrite { handle } => {
-                    writers.remove(&handle);
+                    if let Some((w, hidden, _)) = writers.remove(&handle) {
+                        let _ = io(IO_TIMEOUT, format!("delete {hidden}"), async {
+                            // closed first: an open file may not be deleted
+                            w.abort().await?;
+                            client.delete_file(&tree, &hidden).await
+                        })
+                        .await;
+                    }
                 }
                 Job::Mkdir { path, tx } => {
                     let full = join_path(base_path, &path);
