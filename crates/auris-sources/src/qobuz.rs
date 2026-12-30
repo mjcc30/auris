@@ -129,18 +129,14 @@ impl SourceBackend for QobuzSource {
         let client = self.client.clone();
         let src_id = self.source.id.clone();
         let rel = rel_path.to_string();
-        tokio::task::spawn_blocking(move || list_sync(&client, &src_id, &rel))
-            .await
-            .map_err(|e| AurisError::other(format!("qobuz list (join): {e}")))?
+        crate::blocking(move || list_sync(&client, &src_id, &rel)).await?
     }
 
     async fn stat(&self, rel_path: &str) -> Result<Option<BrowseEntry>> {
         let client = self.client.clone();
         let src_id = self.source.id.clone();
         let rel = rel_path.to_string();
-        tokio::task::spawn_blocking(move || stat_sync(&client, &src_id, &rel))
-            .await
-            .map_err(|e| AurisError::other(format!("qobuz stat (join): {e}")))?
+        crate::blocking(move || stat_sync(&client, &src_id, &rel)).await?
     }
 
     async fn open(&self, rel_path: &str) -> Result<Box<dyn SeekRead>> {
@@ -150,9 +146,7 @@ impl SourceBackend for QobuzSource {
             .ok_or_else(|| AurisError::InvalidUri(rel_path.to_string()))?
             .to_string();
         let client = self.client.clone();
-        let url = tokio::task::spawn_blocking(move || client.track_url(&track_id).map(|(u, _)| u))
-            .await
-            .map_err(|e| AurisError::other(format!("qobuz open (join): {e}")))??;
+        let url = crate::blocking(move || client.track_url(&track_id).map(|(u, _)| u)).await??;
         Ok(Box::new(self.http.open_url(&url)?))
     }
 
@@ -160,9 +154,7 @@ impl SourceBackend for QobuzSource {
         let client = self.client.clone();
         let src_id = self.source.id.clone();
         let q = query.to_string();
-        tokio::task::spawn_blocking(move || search_sync(&client, &src_id, &q))
-            .await
-            .map_err(|e| AurisError::other(format!("qobuz search (join): {e}")))?
+        crate::blocking(move || search_sync(&client, &src_id, &q)).await?
     }
 
     /// #538 — resolve a signed stream URL for one track (signed
@@ -171,9 +163,7 @@ impl SourceBackend for QobuzSource {
     async fn test_track(&self, track_id: &str) -> Result<(String, Option<AudioFormat>)> {
         let client = self.client.clone();
         let tid = track_id.to_string();
-        tokio::task::spawn_blocking(move || client.track_url(&tid))
-            .await
-            .map_err(|e| AurisError::other(format!("qobuz test_track (join): {e}")))?
+        crate::blocking(move || client.track_url(&tid)).await?
     }
 
     /// Cover of an album/track/artist/playlist/label/award/story entry

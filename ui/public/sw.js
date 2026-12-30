@@ -58,11 +58,41 @@ function apiCacheable(url) {
 
 async function putBounded(cacheName, request, response) {
   const c = await caches.open(cacheName);
-  const keys = await c.keys();
+  // replacing a kept track evicts nothing
+  const keys = (await c.match(request)) ? [] : await c.keys();
   while (keys.length >= AUDIO_MAX_ENTRIES) {
     await c.delete(keys.shift());
   }
   await c.put(request, response);
+}
+
+// The copy to keep for offline replay, or null. A media element asks a Range and the
+// Cache API refuses a 206: one covering the whole file is kept as a 200 (#1066).
+function wholeCopy(r) {
+  if (r.status === 206) {
+    const m = /^bytes 0-(\d+)\/(\d+)$/.exec(r.headers.get("content-range") || "");
+    if (!m || Number(m[1]) + 1 !== Number(m[2]) || Number(m[2]) > AUDIO_MAX_BYTES) return null;
+    const headers = new Headers(r.headers);
+    headers.delete("content-range");
+    return new Response(r.clone().body, { status: 200, headers });
+  }
+  if (!r.ok || Number(r.headers.get("content-length") || 0) > AUDIO_MAX_BYTES) return null;
+  return r.clone();
+}
+
+// The kept copy, cut to the Range a media element also asks offline: WebKit does not
+// play a 200 answered to a range request (#1066).
+async function ranged(hit, range) {
+  const m = /^bytes=(\d+)-(\d*)$/.exec(range || "");
+  if (!m) return hit;
+  const blob = await hit.blob();
+  const from = Number(m[1]);
+  const to = Math.min(Number(m[2] || blob.size - 1), blob.size - 1);
+  if (from > to) return new Response(null, { status: 416, headers: { "content-range": `bytes */${blob.size}` } });
+  const headers = new Headers(hit.headers);
+  headers.set("content-range", `bytes ${from}-${to}/${blob.size}`);
+  headers.set("content-length", String(to - from + 1));
+  return new Response(blob.slice(from, to + 1), { status: 206, headers });
 }
 
 self.addEventListener("fetch", (e) => {
@@ -114,16 +144,12 @@ self.addEventListener("fetch", (e) => {
       (async () => {
         try {
           const r = await fetch(e.request);
-          if (r.ok) {
-            const len = Number(r.headers.get("content-length") || 0);
-            if (len === 0 || len <= AUDIO_MAX_BYTES) {
-              e.waitUntil(putBounded(AUDIO, e.request, r.clone()));
-            }
-          }
+          const copy = wholeCopy(r);
+          if (copy) e.waitUntil(putBounded(AUDIO, e.request, copy));
           return r;
         } catch (err) {
           const hit = await caches.match(e.request, { cacheName: AUDIO });
-          if (hit) return hit;
+          if (hit) return ranged(hit, e.request.headers.get("range"));
           throw err;
         }
       })()

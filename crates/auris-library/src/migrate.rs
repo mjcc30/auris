@@ -16,7 +16,7 @@ use std::path::Path;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use auris_core::{AurisError, MutexExt, Result};
+use auris_core::{AurisError, MutexExt, Result, contain};
 
 use crate::covers::{CoverStore, FLUSH_LIMIT, flush};
 use crate::disk::{Tree, open_db};
@@ -141,7 +141,8 @@ pub(crate) fn spawn(data_dir: &Path, covers: &Arc<CoverStore>) {
     }
     let covers = Arc::downgrade(covers);
     std::thread::spawn(move || {
-        if let Err(e) = move_covers(&old, &covers) {
+        // runs at each start: a panic that stopped Auris would come back (#1129)
+        if let Err(e) = contain(|| move_covers(&old, &covers)).unwrap_or_else(Err) {
             tracing::warn!(
                 "library: moving the covers stopped: {e}. Next try at the next start. If \
                  it stops again with enough free space, scan the library to get them back \

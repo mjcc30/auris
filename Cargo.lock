@@ -304,6 +304,7 @@ name = "auris-web"
 version = "0.9.1"
 dependencies = [
  "anyhow",
+ "async-trait",
  "auris-core",
  "auris-library",
  "auris-player",

@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use super::*;
 
 fn temp_dir(tag: &str) -> PathBuf {
@@ -9,30 +11,87 @@ fn sha256_hex(bytes: &[u8]) -> String {
     auris_core::to_hex(&sha2::Sha256::digest(bytes))
 }
 
-fn release_json(asset: &str) -> Vec<u8> {
-    serde_json::to_vec(&serde_json::json!({
-        "tag_name": "2026.01.01",
-        "assets": [
-            { "name": asset, "browser_download_url": "https://example.test/asset" },
-            { "name": "SHA2-256SUMS", "browser_download_url": "https://example.test/sums" }
-        ]
-    }))
-    .unwrap()
-}
-
-/// Fetch double answering the release API, the asset and the sums.
-fn fetch_ok(asset: &str, binary: &[u8], sums: String) -> impl Fn(&str) -> Result<Vec<u8>> {
-    let binary = binary.to_vec();
-    move |url: &str| match url {
-        RELEASE_API => Ok(release_json(asset)),
-        "https://example.test/asset" => Ok(binary.clone()),
-        "https://example.test/sums" => Ok(sums.clone().into_bytes()),
-        other => Err(AurisError::other(format!("URL inattendue: {other}"))),
-    }
-}
-
 fn platform_asset() -> &'static str {
     asset_for_platform(std::env::consts::OS, std::env::consts::ARCH).unwrap()
+}
+
+/// A release of the fake GitHub: its tag and its downloadable files.
+type Release = (&'static str, Vec<(&'static str, Vec<u8>)>);
+
+/// A release holding `binary` and a `SHA2-256SUMS` announcing `summed`.
+fn release(tag: &'static str, binary: &[u8], summed: &[u8]) -> Release {
+    let asset = platform_asset();
+    let sums = format!("{}  {asset}\n", sha256_hex(summed)).into_bytes();
+    (tag, vec![(asset, binary.to_vec()), ("SHA2-256SUMS", sums)])
+}
+
+/// A GitHub on 127.0.0.1 whose API refuses (#1077). The next release of
+/// `releases` becomes the latest one after each file served. Returns the
+/// release pages' URL and the paths requested.
+fn fake_github(releases: Vec<Release>) -> (String, Arc<Mutex<Vec<String>>>) {
+    use std::io::{BufRead, BufReader, Write};
+    const PAGES: &str = "/yt-dlp/yt-dlp/releases";
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let url = format!("{base}{PAGES}");
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let seen = requests.clone();
+    std::thread::spawn(move || {
+        let mut served = 0;
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut lines = BufReader::new(&stream).lines().map(|l| l.unwrap());
+            let request = lines.next().unwrap_or_default();
+            lines.take_while(|l| !l.is_empty()).for_each(drop);
+            let (method, rest) = request.split_once(' ').unwrap_or_default();
+            let path = rest.split(' ').next().unwrap_or_default();
+            seen.lock().unwrap().push(path.to_string());
+
+            let latest = releases.get(served.min(releases.len().saturating_sub(1)));
+            let page = path.strip_prefix(PAGES).unwrap_or_default();
+            let (mut status, mut location, mut body) = ("404 Not Found", None, &[][..]);
+            if path.starts_with("/repos/") {
+                status = "403 Forbidden";
+            } else if page == "/latest" {
+                status = "302 Found";
+                location = Some(latest.map_or(url.clone(), |r| format!("{url}/tag/{}", r.0)));
+            } else if let Some(file) = page.strip_prefix("/latest/download/") {
+                status = "302 Found";
+                location = latest.map(|r| format!("{url}/download/{}/{file}", r.0));
+            } else if page.starts_with("/tag/") || page.is_empty() {
+                status = "200 OK";
+            } else if let Some((_, bytes)) = releases
+                .iter()
+                .flat_map(|r| {
+                    r.1.iter()
+                        .map(move |f| (format!("/download/{}/{}", r.0, f.0), &f.1))
+                })
+                .find(|(p, _)| p == page)
+            {
+                (status, body) = ("200 OK", bytes);
+                served += 1;
+            }
+            let location = location.map_or(String::new(), |l| format!("Location: {l}\r\n"));
+            let head = format!(
+                "HTTP/1.1 {status}\r\n{location}Content-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            let body = if method == "HEAD" { &[][..] } else { body };
+            let _ = stream.write_all(head.as_bytes());
+            let _ = stream.write_all(body);
+        }
+    });
+    (format!("{base}{PAGES}"), requests)
+}
+
+/// The install is refused with `reason` in the message and writes nothing.
+fn assert_refused(tag: &str, releases: Vec<Release>, reason: &str) {
+    let dir = temp_dir(tag);
+    let (url, _) = fake_github(releases);
+    let err = install_from(&dir, &url).unwrap_err().to_string();
+    assert!(err.contains(reason), "{err}");
+    assert!(!managed_path(&dir).exists(), "nothing is written");
 }
 
 #[test]
@@ -49,59 +108,54 @@ fn expected_sha256_trouve_l_empreinte_de_l_asset_832() {
 }
 
 #[test]
-fn install_with_verifie_le_sha256_puis_ecrit_le_binaire_832() {
+fn installs_when_the_api_refuses_1077() {
     let dir = temp_dir("ok");
-    let asset = platform_asset();
     let binary: &[u8] = b"fake yt-dlp binary";
-    let sums = format!("{}  {asset}\n", sha256_hex(binary));
-    let report = install_with(&dir, &fetch_ok(asset, binary, sums)).unwrap();
+    let (url, requests) = fake_github(vec![release("2026.01.01", binary, binary)]);
+    let report = install_from(&dir, &url).unwrap();
     assert_eq!(report.release, "2026.01.01");
-    assert_eq!(report.asset, asset);
+    assert_eq!(report.asset, platform_asset());
     assert_eq!(std::fs::read(managed_path(&dir)).unwrap(), binary);
     let tmp = dir
         .join("bin")
         .join(format!(".{}.tmp", bin_name(std::env::consts::OS)));
-    assert!(!tmp.exists(), "pas de fichier temporaire résiduel");
+    assert!(!tmp.exists(), "no temporary file left");
+    let requests = requests.lock().unwrap();
+    assert!(!requests.iter().any(|p| p.starts_with("/repos/")));
 }
 
 #[test]
-fn install_with_rejette_un_telechargement_corrompu_832() {
-    let dir = temp_dir("corrupt");
-    let asset = platform_asset();
-    // the sums announce another content than the downloaded bytes
-    let sums = format!("{}  {asset}\n", sha256_hex(b"autre contenu"));
-    let err = install_with(&dir, &fetch_ok(asset, b"fake yt-dlp binary", sums))
-        .unwrap_err()
-        .to_string();
-    assert!(err.contains("sha256"), "{err}");
-    assert!(!managed_path(&dir).exists(), "rien n'est écrit");
+fn takes_both_files_from_one_release_1077() {
+    // a new release appears right after the first file is served
+    let dir = temp_dir("moving");
+    let (url, _) = fake_github(vec![
+        release("2026.01.01", b"old yt-dlp", b"old yt-dlp"),
+        release("2026.02.02", b"new yt-dlp", b"new yt-dlp"),
+    ]);
+    let report = install_from(&dir, &url).unwrap();
+    assert_eq!(report.release, "2026.01.01");
+    assert_eq!(std::fs::read(managed_path(&dir)).unwrap(), b"old yt-dlp");
 }
 
 #[test]
-fn install_with_exige_l_empreinte_dans_les_sums_832() {
-    let dir = temp_dir("nosums");
-    let asset = platform_asset();
-    let sums = format!("{}  autre-asset\n", sha256_hex(b"x"));
-    let err = install_with(&dir, &fetch_ok(asset, b"fake", sums))
-        .unwrap_err()
-        .to_string();
-    assert!(err.contains("SHA2-256SUMS"), "{err}");
-    assert!(!managed_path(&dir).exists());
+fn refuses_a_wrong_checksum_1077() {
+    let releases = vec![release("2026.01.01", b"fake yt-dlp", b"something else")];
+    assert_refused("corrupt", releases, "sha256");
 }
 
 #[test]
-fn install_with_propage_un_echec_de_telechargement_832() {
-    let dir = temp_dir("fail");
+fn refuses_a_release_without_the_checksum_1077() {
     let asset = platform_asset();
-    let fetch = |url: &str| -> Result<Vec<u8>> {
-        match url {
-            RELEASE_API => Ok(release_json(asset)),
-            _ => Err(AurisError::Network("réseau coupé".into())),
-        }
-    };
-    let err = install_with(&dir, &fetch).unwrap_err().to_string();
-    assert!(err.contains("réseau coupé"), "{err}");
-    assert!(!managed_path(&dir).exists());
+    let sums = format!("{}  other-asset\n", sha256_hex(b"x")).into_bytes();
+    let unlisted = vec![(asset, b"x".to_vec()), ("SHA2-256SUMS", sums)];
+    assert_refused("unlisted", vec![("2026.01.01", unlisted)], "SHA2-256SUMS");
+    let no_sums = vec![(asset, b"x".to_vec())];
+    assert_refused("nosums", vec![("2026.01.01", no_sums)], "404");
+}
+
+#[test]
+fn refuses_when_no_release_is_announced_1077() {
+    assert_refused("noversion", Vec::new(), "version");
 }
 
 #[test]
@@ -238,7 +292,7 @@ fn ensure_signale_un_echec_puis_temporise_avant_de_reessayer_832() {
 #[test]
 fn ensure_ne_lance_qu_une_installation_a_la_fois_832() {
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::{Arc, mpsc};
+    use std::sync::mpsc;
 
     let dir = temp_dir("serial");
     let installer = Arc::new(Installer::new(Duration::from_secs(600)));

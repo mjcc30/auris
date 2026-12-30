@@ -5,7 +5,7 @@
 
 use std::sync::{Arc, Mutex, Weak};
 
-use auris_core::{AudioFormat, Codec, MutexExt, Result, Track};
+use auris_core::{AudioFormat, Codec, MutexExt, Result, Track, contain_async};
 use auris_player::probe_meta_with_path;
 use auris_sources::SourcesManager;
 use sled::{Batch, IVec};
@@ -153,9 +153,11 @@ async fn read(covers: &Weak<CoverStore>, sources: &SourcesManager) -> Result<usi
             source.is_some_and(|s| s.kind.is_scannable())
         });
         let format = match file {
-            Some(t) => match probe(sources, &t.uri).await {
-                Some(format) => Some(format),
-                None => continue,
+            // runs at each start: a file whose tags make the decoder panic
+            // must not stop Auris each time (#1129)
+            Some(t) => match contain_async(probe(sources, &t.uri)).await {
+                Ok(Some(format)) => Some(format),
+                _ => continue,
             },
             None => None,
         };

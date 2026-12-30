@@ -164,8 +164,8 @@ async fn stream(call: &Call<'_>) -> Reply {
     })
 }
 
-/// The file of a track, or the part `headers` ask.
-pub(super) async fn file_response(
+/// The file of a track, or the part `headers` ask. The share links answer it too.
+pub(crate) async fn file_response(
     t: &Track,
     file: TrackFile,
     headers: &HeaderMap,

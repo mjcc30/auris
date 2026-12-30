@@ -97,6 +97,7 @@ fn init_logging(cli: &Cli) {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    auris_core::abort_on_panic();
     let cli = Cli::parse();
     init_logging(&cli);
 

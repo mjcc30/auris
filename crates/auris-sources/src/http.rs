@@ -9,7 +9,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use auris_core::{AurisError, BrowseEntry, MutexExt, Result, Source, public_link};
+use auris_core::{AurisError, BrowseEntry, MutexExt, Result, Source, contain_async, public_link};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::{Semaphore, SemaphorePermit};
 
@@ -181,15 +181,15 @@ fn run_worker(mut rx: UnboundedReceiver<Job>) {
         // 1 MB block (#682). The queue must be async: a blocking `recv` on
         // this current_thread runtime would never let the tasks progress.
         while let Some(job) = rx.recv().await {
-            let (client, urls) = (client.clone(), urls.clone());
-            let slots = slots.clone();
+            let (client, urls, slots) = (client.clone(), urls.clone(), slots.clone());
             match job {
                 Job::Open { url, tx } => {
                     let id = next_id;
                     next_id += 1;
                     tokio::spawn(async move {
                         let _slot = slot(&slots).await;
-                        let res = probe(&client, &url).await.map(|(size, resolved)| {
+                        let res = contain_async(probe(&client, &url)).await;
+                        let res = res.unwrap_or_else(Err).map(|(size, resolved)| {
                             let entry = Target {
                                 origin: url,
                                 resolved,
@@ -209,11 +209,12 @@ fn run_worker(mut rx: UnboundedReceiver<Job>) {
                     let target = urls.lock_or_recover().get(&handle).cloned();
                     tokio::spawn(async move {
                         let _slot = slot(&slots).await;
-                        let res = match target {
-                            Some(t) => read_range(&client, &t, offset, len).await,
-                            None => Err(AurisError::Network("handle http inconnu".into())),
+                        let read = async {
+                            let unknown = || AurisError::Network("handle http inconnu".into());
+                            read_range(&client, &target.ok_or_else(unknown)?, offset, len).await
                         };
-                        let res = res.map(|(bytes, resolved)| {
+                        let res = contain_async(read).await;
+                        let res = res.unwrap_or_else(Err).map(|(bytes, resolved)| {
                             if let Some(t) = urls.lock_or_recover().get_mut(&handle) {
                                 t.resolved = resolved;
                             }
@@ -222,9 +223,7 @@ fn run_worker(mut rx: UnboundedReceiver<Job>) {
                         let _ = tx.send(res);
                     });
                 }
-                Job::Close { handle } => {
-                    urls.lock_or_recover().remove(&handle);
-                }
+                Job::Close { handle } => drop(urls.lock_or_recover().remove(&handle)),
             }
         }
     });
