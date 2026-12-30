@@ -236,9 +236,10 @@ that one route and nothing else.
 - `POST /api/spotify/event`, called by the script that librespot runs, with a key made at each
   start of Auris and given to librespot in its environment.
 
-What the signature does not do: it does not hide the request, which goes over plain HTTP, and a
-device that imitates a group member can try passwords at home on the signatures it gets. Choose a
-long random token.
+What the signature does not do: it does not hide the request, which goes over plain HTTP. A device
+of the network that imitates a group member can pass a command on to the real one, once, unchanged
+and within 10 seconds, and can try passwords at home on the signatures it gets. Choose a long
+random token.
 
 ## Settings (menu "Settings" à la Volumio Nova)
 
