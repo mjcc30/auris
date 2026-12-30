@@ -9,7 +9,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 
-use auris_core::{CamillaSettings, CamillaStatus};
+use auris_core::{CamillaSettings, CamillaStatus, RwLockExt};
 use auris_player::camilla_probe;
 
 use crate::{ApiError, ApiResult, AppState};
@@ -30,7 +30,7 @@ pub struct CamillaStatusResponse {
 }
 
 fn current_response(s: &AppState, live: Option<CamillaStatus>) -> CamillaStatusResponse {
-    let settings = s.settings.read().unwrap().camilla.clone();
+    let settings = s.settings.read_or_recover().camilla.clone();
     CamillaStatusResponse {
         engine: s.engine.camilla_status(),
         delegated: s.engine.dsp_external(),
@@ -42,8 +42,8 @@ fn current_response(s: &AppState, live: Option<CamillaStatus>) -> CamillaStatusR
 
 /// `GET /api/camilla/status` — live probe + status applied by the engine.
 async fn get_status(State(s): State<AppState>) -> Json<CamillaStatusResponse> {
-    let url = s.settings.read().unwrap().camilla.ws_url.clone();
-    let enabled = s.settings.read().unwrap().camilla.enabled;
+    let url = s.settings.read_or_recover().camilla.ws_url.clone();
+    let enabled = s.settings.read_or_recover().camilla.enabled;
     let live = if enabled {
         Some(camilla_probe(url.trim()).await)
     } else {
@@ -70,7 +70,7 @@ async fn post_profile(
         )));
     }
     {
-        let mut w = s.settings.write().unwrap();
+        let mut w = s.settings.write_or_recover();
         w.camilla.profile = Some(name);
         if let Err(e) = w.validate() {
             return Err(ApiError(auris_core::AurisError::other(format!(
@@ -80,7 +80,7 @@ async fn post_profile(
     }
     s.persist_settings();
     // reapply the bridge (probe + SetConfigName + routing)
-    let c = s.settings.read().unwrap().camilla.clone();
+    let c = s.settings.read_or_recover().camilla.clone();
     s.engine.apply_camilla(&c);
     // wait for the engine to have processed the command (probe + SetConfigName), ~3 s max
     let want = c.profile.clone();
@@ -102,7 +102,7 @@ async fn post_profile(
 /// `POST /api/camilla/refresh` — re-probe the instance and reapply the bridge
 /// (useful after a CamillaDSP restart).
 async fn post_refresh(State(s): State<AppState>) -> Json<CamillaStatusResponse> {
-    let c = s.settings.read().unwrap().camilla.clone();
+    let c = s.settings.read_or_recover().camilla.clone();
     s.engine.apply_camilla(&c);
     let live = if c.enabled {
         Some(camilla_probe(c.ws_url.trim()).await)

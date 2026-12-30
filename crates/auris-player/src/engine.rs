@@ -5,39 +5,42 @@ mod transport;
 
 use std::collections::HashMap;
 use std::ops::Range;
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock, mpsc};
 use std::time::Duration;
 
 use auris_core::{
     BrowserFrame, CamillaSettings, CamillaStatus, OutputMode, PlayStatus, PlaybackSettings,
-    PlayerState, RepeatMode, ResolvedSource, StopAfter, Track, VolumeCurve, VolumeMode, WsEvent,
-    public_link,
+    PlayerState, RepeatMode, ResolvedSource, Track, WsEvent, public_link,
 };
 use auris_sources::SourcesManager;
 use tokio::sync::broadcast;
 
-use crate::camilla::{self, OutputChoice};
 use crate::decoder::{OutputSpec, TrackMeta};
 use crate::device_watch::{DeviceChange, DeviceWatch};
-use crate::eq::{EqBandParams, EqConfig};
+use crate::eq::EqConfig;
 use crate::karaoke::KaraokeCfg;
 use crate::lock;
-use crate::mixer::{MixerCmd, MixerHandle, spawn_mixer};
-use crate::output::{AudioOutput, Cons};
+use crate::mixer::{MixerCmd, MixerHandle};
+use crate::output::AudioOutput;
 use crate::shuffle;
 
+mod camilla;
+mod commands;
 mod enqueue;
 mod failure;
 mod flush;
 mod gapless;
+mod handle;
 mod output_device;
 mod preload;
 mod prepare;
 mod queue_edit;
 mod snapshot;
 mod worker;
+mod worker_events;
 
+pub use handle::PlayerEngine;
 pub use queue_edit::Reorder;
 use snapshot::snapshot;
 pub use worker::WorkerMsg;
@@ -59,9 +62,9 @@ pub enum Command {
     Next,
     Prev,
     Seek(f64),
-    SetVolume(u8),
-    SetMuted(bool),
-    SetRepeat(RepeatMode, StopAfter),
+    /// The volume, the mute or the repeat changed in the state: applies them
+    /// and publishes.
+    SettingChanged,
     SetShuffle(bool),
     ClearQueue,
     /// Replaces the queue AFTER the current track, keeping it (Flow #120).
@@ -119,6 +122,9 @@ struct Engine {
     stall: crate::stall::StallWatchdog,
     /// 0 = local DAC, 1 = "Play here" (browser).
     out_mode: Arc<AtomicU8>,
+    /// Outputs asked for through the public handle, already in the state, whose
+    /// command is still to come (#1113).
+    outputs_asked: Arc<AtomicU32>,
     /// Exclusive WASAPI mode requested (Windows, bit-perfect).
     exclusive: Arc<AtomicBool>,
     browser_tx: broadcast::Sender<BrowserFrame>,
@@ -134,6 +140,10 @@ struct Engine {
     pending_eot: bool,
     /// Next track preloaded, waiting for promotion.
     pending_next: Option<PendingNext>,
+    /// Length of the current track once stretched by automix, for a length of 1.
+    tempo: f64,
+    /// First track of the crossfade under way: its end is still being mixed.
+    fading: Option<WorkerHandle>,
     /// Jumps sent to the worker of the current track and not done yet: until
     /// then, what it says of its end is about the old position.
     seeks_pending: u32,
@@ -246,6 +256,7 @@ impl Engine {
         self.frames_out.store(0, Ordering::SeqCst);
         self.seek_after_ready = seek_after;
         self.seeks_pending = 0;
+        self.tempo = 1.0;
         self.pending_uri = Some(uri.clone());
         self.pending_eot = false;
         self.preload_dropped_uri = None;
@@ -263,6 +274,7 @@ impl Engine {
         if let Some(m) = self.mixer.take() {
             m.stop();
         }
+        self.stop_faded();
         if let Some(w) = self.worker.take() {
             w.stop();
         }
@@ -298,6 +310,7 @@ impl Engine {
         if let Some(m) = self.mixer.take() {
             m.stop();
         }
+        self.stop_faded();
         if let Some(w) = self.worker.take() {
             w.stop();
         }
@@ -338,644 +351,20 @@ impl Engine {
         }
     }
 
-    fn handle_command(&mut self, cmd: Command) {
-        match cmd {
-            Command::PlayUri(uri) => {
-                let t = crate::track_meta::track_from_uri(&uri, &TrackMeta::default(), None);
-                {
-                    let mut st = lock::write(&self.state);
-                    st.queue = vec![t.clone()].into();
-                    st.queue_index = Some(0);
-                    // #770: same as play_queue_index — show the requested
-                    // track now, not the previous one frozen until Ready.
-                    st.current = Some(t.clone());
-                    st.position_secs = 0.0;
-                    st.duration_secs = t.duration_secs.unwrap_or(0.0);
-                    // a single-track queue: fresh shuffle cycle (#838).
-                    // Lock ordering: state → shuffle_order (#838 iter 3).
-                    *lock::write(&self.shuffle_order) = None;
-                }
-                self.start_track(uri, None);
-                self.set_status(PlayStatus::Playing);
-                self.publish();
-            }
-            Command::PlayQueue(tracks, idx) => {
-                {
-                    let mut st = lock::write(&self.state);
-                    st.queue = tracks.into();
-                    st.queue_index = Some(idx.min(st.queue.len().saturating_sub(1)));
-                    // a new queue: fresh shuffle cycle (#838).
-                    // Lock ordering: state → shuffle_order (#838 iter 3).
-                    *lock::write(&self.shuffle_order) = None;
-                }
-                self.play_queue_index(idx);
-            }
-            Command::PlayQueueIndex(idx) => {
-                self.play_queue_index(idx);
-            }
-            Command::Enqueued => {
-                // the state is already updated synchronously by
-                // PlayerEngine::insert; we only publish the WebSocket event.
-                self.publish_queue();
-            }
-            Command::Pause => self.pause(),
-            Command::Resume => self.resume(),
-            Command::QueueRestored => {
-                self.publish_queue();
-                self.publish();
-            }
-            Command::Settled(done) => {
-                let _ = done.send(());
-            }
-            Command::Stop => self.stop_playback(),
-            Command::Next => {
-                if let Some(i) = self.next_index() {
-                    self.play_queue_index(i);
-                } else {
-                    self.stop_playback();
-                }
-            }
-            Command::Prev => {
-                if let Some(i) = self.prev_index() {
-                    self.play_queue_index(i);
-                }
-            }
-            Command::Seek(secs) => self.seek(secs),
-            Command::SetVolume(v) => {
-                let max = self.max_volume.load(Ordering::SeqCst).max(1);
-                let v = v.min(max);
-                self.volume.store(v, Ordering::SeqCst);
-                lock::write(&self.state).volume = v;
-                self.publish();
-            }
-            Command::ApplyPlayback(p) => {
-                self.playback = p.as_ref().clone();
-                self.max_volume.store(p.max_volume.max(1), Ordering::SeqCst);
-                self.curve.store(
-                    if p.volume_curve == VolumeCurve::Linear {
-                        1
-                    } else {
-                        0
-                    },
-                    Ordering::SeqCst,
-                );
-                self.vol_mode.store(
-                    if p.volume_mode == VolumeMode::Disabled {
-                        1
-                    } else {
-                        0
-                    },
-                    Ordering::SeqCst,
-                );
-                let mut st = lock::write(&self.state);
-                st.max_volume = p.max_volume;
-                st.volume_mode = match p.volume_mode {
-                    VolumeMode::Disabled => "disabled".into(),
-                    VolumeMode::Software => "software".into(),
-                };
-                // re-clamps the current volume to the new max
-                let v = st.volume.min(p.max_volume.max(1));
-                st.volume = v;
-                drop(st);
-                self.volume.store(v, Ordering::SeqCst);
-                self.crossfade_ms.store(
-                    (p.crossfade_secs.clamp(0.0, 12.0) * 1000.0) as u64,
-                    Ordering::SeqCst,
-                );
-                self.automix_on.store(p.automix, Ordering::SeqCst);
-                self.automix_max_ms
-                    .store((p.automix_max_secs.min(12) as u64) * 1000, Ordering::SeqCst);
-                self.gapless.store(p.gapless, Ordering::SeqCst);
-                // Parametric EQ: hot update (version bump -> chain rebuilt).
-                // Short-circuited if the DSP is delegated to CamillaDSP (#82).
-                let dsp_ext = self.dsp_external.load(Ordering::SeqCst);
-                {
-                    let mut k = lock::write(&self.karaoke);
-                    k.enabled = p.karaoke && !dsp_ext;
-                    k.intensity = p.karaoke_intensity;
-                }
-                let bands =
-                    p.eq.bands
-                        .iter()
-                        .map(|b| EqBandParams {
-                            freq_hz: b.freq_hz,
-                            gain_db: b.gain_db,
-                        })
-                        .collect();
-                lock::write(&self.eq).set_params(p.eq.enabled && !dsp_ext, bands);
-                self.publish();
-            }
-            Command::ApplyCamilla(c) => {
-                self.apply_camilla(*c);
-                self.publish();
-            }
-            Command::SetMuted(m) => {
-                self.muted.store(m, Ordering::SeqCst);
-                lock::write(&self.state).muted = m;
-                self.publish();
-            }
-            Command::SetRepeat(repeat, stop_after) => {
-                {
-                    let mut st = lock::write(&self.state);
-                    st.repeat = repeat;
-                    st.stop_after = stop_after;
-                }
-                self.publish();
-            }
-            Command::SetShuffle(s) => {
-                {
-                    let mut st = lock::write(&self.state);
-                    st.shuffle = s;
-                    if !s {
-                        // leaving shuffle: the cycle order is dropped (#838).
-                        // Lock ordering: state → shuffle_order (#838 iter 3).
-                        *lock::write(&self.shuffle_order) = None;
-                    }
-                }
-                self.publish();
-            }
-            Command::ClearQueue => self.clear_queue(),
-            Command::ReplaceUpcoming(tracks) => self.replace_upcoming(tracks),
-            Command::RemoveQueueItems(range) => self.remove_queue_items(range),
-            Command::ReorderQueue(how) => self.reorder_queue(how),
-            Command::SelectDevice(name) => {
-                match AudioOutput::new(name.as_deref()) {
-                    Ok(out) => {
-                        // manual choice of a DAC: we leave the
-                        // CamillaDSP delegation (#82) and we remember this DAC as "home"
-                        self.dsp_external.store(false, Ordering::SeqCst);
-                        self.home_device = name.clone();
-                        self.device_watch = DeviceWatch::default();
-                        self.home_is_back = false;
-                        self.adopt_output(out, name);
-                    }
-                    Err(e) => self.publish_msg("error", &format!("peripherique audio: {e}")),
-                }
-                self.publish();
-            }
-            Command::SetOutputMode(m) => {
-                self.out_mode.store(
-                    if matches!(m, OutputMode::Browser | OutputMode::Cast) {
-                        1
-                    } else {
-                        0
-                    },
-                    Ordering::SeqCst,
-                );
-                lock::write(&self.state).output_mode = m;
-                // #656: a browser-only output has no DAC; going back to Local
-                // must reopen one, or the PCM keeps going to the browser.
-                if m == OutputMode::Local
-                    && !self.dsp_external.load(Ordering::SeqCst)
-                    && self.output.as_ref().is_some_and(|o| !o.has_device())
-                {
-                    let home = self
-                        .home_device
-                        .clone()
-                        .or_else(|| self.device_name.clone())
-                        .filter(|d| !d.starts_with("cast:"));
-                    match AudioOutput::new(home.as_deref()) {
-                        Ok(out) => self.adopt_output(out, home),
-                        Err(e) => self.publish_msg("error", &format!("peripherique audio: {e}")),
-                    }
-                }
-                self.publish();
-            }
-            Command::SetCastOutput(name) => {
-                // Hot switch to a Chromecast (#28): the DAC is muted and the
-                // PCM goes to /cast/stream (same path as "Play here"), the
-                // current track is replayed at its position like a DAC change.
-                self.out_mode.store(1, Ordering::SeqCst);
-                let label = name
-                    .as_deref()
-                    .map(|n| format!("cast:{n}"))
-                    .or_else(|| self.device_name.clone().filter(|d| d.starts_with("cast:")));
-                let pos = lock::read(&self.state).position_secs;
-                let uri = lock::read(&self.state)
-                    .current
-                    .as_ref()
-                    .map(|t| t.uri.clone());
-                {
-                    let mut st = lock::write(&self.state);
-                    st.output_mode = OutputMode::Cast;
-                    st.audio_device = label.clone();
-                }
-                self.device_name = label;
-                let out = AudioOutput::browser_only(&self.remote_output_label());
-                if let Some(uri) = uri {
-                    if lock::read(&self.state).status != PlayStatus::Stopped {
-                        self.output = Some(out);
-                        self.start_track(uri, Some(pos));
-                    } else {
-                        self.output = Some(out);
-                    }
-                } else {
-                    self.output = Some(out);
-                }
-                self.publish();
-            }
-            Command::SetExclusive(on) => {
-                self.exclusive.store(on, Ordering::SeqCst);
-                if let Some(out) = &mut self.output {
-                    out.set_exclusive(on);
-                }
-                self.publish();
-            }
+    fn read_workers(&mut self) {
+        let msgs: Vec<_> = self
+            .worker
+            .iter()
+            .flat_map(|w| w.msg_rx.try_iter())
+            .collect();
+        for m in msgs {
+            self.handle_worker_msg(m);
         }
-    }
-
-    /// Label of the remote (non-DAC) output: `cast:<name>` when casting
-    /// (#28), the browser label otherwise.
-    fn remote_output_label(&self) -> String {
-        let st = lock::read(&self.state);
-        if st.output_mode == OutputMode::Cast {
-            st.audio_device
-                .clone()
-                .filter(|d| d.starts_with("cast:"))
-                .unwrap_or_else(|| "Cast".to_string())
-        } else {
-            "Navigateur (Jouer ici)".to_string()
-        }
-    }
-
-    /// Applies the CamillaDSP bridge settings (#82): probes the instance over
-    /// websocket, activates the requested profile, then delegates the output (loopback /
-    /// pipe) or falls back to the internal DSP with a warning.
-    fn apply_camilla(&mut self, c: CamillaSettings) {
-        let was_delegated = self.dsp_external.load(Ordering::SeqCst);
-        let mut status = if c.enabled && c.mode != auris_core::CamillaMode::Websocket {
-            camilla::probe_blocking(c.ws_url.trim())
-        } else if c.enabled {
-            // websocket mode: still probe for the status / profile
-            camilla::probe_blocking(c.ws_url.trim())
-        } else {
-            CamillaStatus::default()
-        };
-        // Select the requested profile when the instance is reachable.
-        if c.enabled
-            && status.reachable
-            && let Some(p) = c
-                .profile
-                .as_deref()
-                .map(str::trim)
-                .filter(|p| !p.is_empty())
+        // one at a time: once queued, it speaks when it is the current track
+        while let Some(p) = self.pending_next.as_ref().filter(|p| p.queued.is_none())
+            && let Ok(m) = p.worker.msg_rx.try_recv()
         {
-            match camilla::select_profile_blocking(c.ws_url.trim(), p) {
-                Ok(()) => {
-                    self.publish_msg("info", &format!("CamillaDSP: profil « {p} » activé"));
-                    status.active_profile = Some(p.to_string());
-                }
-                Err(e) => self.publish_msg(
-                    "warning",
-                    &format!("CamillaDSP: profil « {p} » non appliqué: {e}"),
-                ),
-            }
-        }
-        let reachable = status.reachable;
-        let choice = camilla::resolve_output(&c, reachable);
-        let mut delegated = false;
-        let mut note: Option<String> = None;
-        match &choice {
-            OutputChoice::Delegate { target } => {
-                if !was_delegated {
-                    self.home_device = self.device_name.clone();
-                }
-                let out = if c.mode == auris_core::CamillaMode::Pipe {
-                    Ok(AudioOutput::pipe(target))
-                } else {
-                    AudioOutput::new(Some(target))
-                };
-                match out {
-                    Ok(o) => {
-                        delegated = true;
-                        self.dsp_external.store(true, Ordering::SeqCst);
-                        self.adopt_output(o, Some(target.clone()));
-                        note = Some(format!("CamillaDSP: sortie déléguée vers « {target} »"));
-                    }
-                    Err(e) => {
-                        note = Some(format!(
-                            "CamillaDSP: périphérique de capture « {target} » indisponible ({e}) — repli DSP interne"
-                        ));
-                        self.fallback_internal(&mut status);
-                    }
-                }
-            }
-            OutputChoice::Internal => {
-                if c.enabled && !reachable && c.mode != auris_core::CamillaMode::Websocket {
-                    let why = status
-                        .error
-                        .clone()
-                        .unwrap_or_else(|| "instance injoignable".into());
-                    if c.fallback_internal {
-                        note = Some(format!(
-                            "CamillaDSP injoignable ({why}) — repli sur le DSP interne"
-                        ));
-                    } else {
-                        note = Some(format!(
-                            "CamillaDSP injoignable ({why}) et repli interne désactivé — lecture sur la sortie courante sans DSP externe"
-                        ));
-                    }
-                }
-                if was_delegated {
-                    // back to the internal DSP: we return to the "home" device
-                    self.dsp_external.store(false, Ordering::SeqCst);
-                    match AudioOutput::new(self.home_device.as_deref()) {
-                        Ok(o) => self.adopt_output(o, self.home_device.clone()),
-                        Err(e) => self.publish_msg(
-                            "warning",
-                            &format!("retour sortie « {:?} » impossible: {e}", self.home_device),
-                        ),
-                    }
-                }
-            }
-        }
-        if let Some(n) = &note {
-            let kind = if n.contains("indisponible") || n.contains("injoignable") {
-                "warning"
-            } else {
-                "info"
-            };
-            self.publish_msg(kind, n);
-        }
-        // reapply the internal EQ if we leave the delegation
-        if was_delegated && !delegated {
-            let dsp_ext = self.dsp_external.load(Ordering::SeqCst);
-            lock::write(&self.karaoke).enabled = self.playback.karaoke && !dsp_ext;
-            let bands = self
-                .playback
-                .eq
-                .bands
-                .iter()
-                .map(|b| EqBandParams {
-                    freq_hz: b.freq_hz,
-                    gain_db: b.gain_db,
-                })
-                .collect();
-            lock::write(&self.eq).set_params(self.playback.eq.enabled, bands);
-        }
-        self.camilla = c;
-        status.reachable = reachable;
-        *lock::write(&self.camilla_status) = status;
-    }
-
-    /// Fallback to the internal DSP: local DSP reactivated, "home" output.
-    fn fallback_internal(&mut self, status: &mut CamillaStatus) {
-        self.dsp_external.store(false, Ordering::SeqCst);
-        lock::write(&self.karaoke).enabled = self.playback.karaoke;
-        if let Ok(o) = AudioOutput::new(self.home_device.as_deref()) {
-            self.adopt_output(o, self.home_device.clone());
-        }
-        lock::write(&self.eq).set_enabled(self.playback.eq.enabled);
-        status
-            .error
-            .get_or_insert_with(|| "repli DSP interne".into());
-    }
-
-    fn handle_worker_msg(&mut self, msg: WorkerMsg) {
-        match msg {
-            WorkerMsg::Ready {
-                spec,
-                meta,
-                duration,
-                cons,
-            } => {
-                let uri = self.pending_uri.clone().unwrap_or_default();
-                // decode started fine: forget previous open/decode failures (#550)
-                self.error_streak.clear();
-                self.opened = true;
-                // If the track comes from the queue (play_queue / playTrack), we
-                // keep its real Track (library id) instead of
-                // resynthesizing one with a random id — otherwise "Share" on the
-                // current track returns "track not found".
-                let queued = {
-                    let st = lock::read(&self.state);
-                    st.queue_index
-                        .and_then(|i| st.queue.get(i))
-                        .filter(|t| t.uri == uri)
-                        .cloned()
-                };
-                let mut track = queued
-                    .unwrap_or_else(|| crate::track_meta::track_from_uri(&uri, &meta, duration));
-                if track.duration_secs.is_none() {
-                    track.duration_secs = duration.or(meta.duration_secs);
-                }
-                if meta.format.is_some() {
-                    track.format = meta.format;
-                }
-                if self.output.is_none() {
-                    if self.out_mode.load(Ordering::SeqCst) == 1 {
-                        // "Play here": the browser IS the output (DAC muted).
-                        // We don't open a local device — otherwise an
-                        // enumerated but unusable device (headless CI, WSL without a
-                        // sound card) would make the stream and playback fail.
-                        self.output = Some(AudioOutput::browser_only(&self.remote_output_label()));
-                    } else {
-                        match AudioOutput::new(self.device_name.as_deref()) {
-                            Ok(mut o) => {
-                                o.set_exclusive(self.exclusive.load(Ordering::SeqCst));
-                                self.device_name = Some(o.name().to_string());
-                                self.output = Some(o);
-                            }
-                            Err(e) => {
-                                {
-                                    // chosen DAC unavailable at startup (unplugged):
-                                    // we fall back to the OS default output with a
-                                    // published warning, rather than staying silent.
-                                    match AudioOutput::new(None) {
-                                        Ok(mut o) => {
-                                            o.set_exclusive(self.exclusive.load(Ordering::SeqCst));
-                                            self.publish_msg(
-                                                "warning",
-                                                &format!(
-                                                "sortie audio: {e} — bascule sur « {} » (defaut)",
-                                                o.name()
-                                            ),
-                                            );
-                                            self.device_name = Some(o.name().to_string());
-                                            self.output = Some(o);
-                                        }
-                                        Err(e2) => {
-                                            self.publish_msg(
-                                                "error",
-                                                &format!("sortie audio: {e} / defaut: {e2}"),
-                                            );
-                                            return;
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                // Bridge worker -> mixer -> callback: the mixer handles the crossfade
-                // to the next track in the same output ring.
-                let (mixer, cons_out) = spawn_mixer(
-                    self.generation.clone(),
-                    RING_CHUNKS,
-                    self.frames_out.clone(),
-                );
-                mixer.send(MixerCmd::SetSource {
-                    cons,
-                    channels: spec.channels as usize,
-                    rate: spec.rate,
-                });
-                self.mixer = Some(mixer);
-                let build_res = {
-                    let out = self.output.as_mut().unwrap();
-                    out.set_dsd_native(self.playback.dsd_mode == auris_core::DsdMode::Native);
-                    out.build_stream(
-                        &spec,
-                        cons_out,
-                        self.volume.clone(),
-                        self.muted.clone(),
-                        self.frames_out.clone(),
-                        self.generation.clone(),
-                        self.max_volume.clone(),
-                        self.curve.clone(),
-                        self.vol_mode.clone(),
-                        self.out_mode.clone(),
-                        self.browser_tx.clone(),
-                        self.eq.clone(),
-                        self.karaoke.clone(),
-                    )
-                };
-                if let Some(n) = self.output.as_mut().and_then(AudioOutput::take_notice) {
-                    self.publish_msg("warning", &n);
-                }
-                if let Err(e) = build_res {
-                    // A stream that won't open must not leave the UI on a
-                    // phantom "playing" at position 0: we go back to Stopped and
-                    // we publish the error. For a .dsf, we add the DoP hint if
-                    // the WASAPI mix format is incompatible with the carrier.
-                    let mut msg = format!("flux audio: {e}");
-                    if spec.is_dsd_dop {
-                        let mix = crate::wasapi_dop::device_mix_format(self.device_name.as_deref());
-                        if let Some(hint) = crate::wasapi_dop::dop_mismatch_hint(mix, spec.rate) {
-                            msg.push_str(&format!(" — {hint}"));
-                        }
-                        // DoP refused too (DSD512 is past every DoP carrier): same
-                        // track, same DAC, converted to PCM (#756)
-                        if !self.dsd_pcm_fallback {
-                            self.dsd_pcm_fallback = true;
-                            self.publish_msg("warning", &format!("{msg} — repli DSD vers PCM"));
-                            let seek = self.seek_after_ready;
-                            self.start_track(uri, seek);
-                            return;
-                        }
-                    }
-                    // If a specific device was selected and refuses the stream
-                    // (e.g. "Not allowed" in Windows sound settings, or DAC
-                    // unplugged), we relaunch the track on the OS default output
-                    // with a warning, rather than staying silent.
-                    let cur_name = self
-                        .output
-                        .as_ref()
-                        .map(|o| o.name().to_string())
-                        .unwrap_or_default();
-                    let local_device = self.out_mode.load(Ordering::SeqCst) == 0
-                        && self
-                            .output
-                            .as_ref()
-                            .map(|o| o.has_device())
-                            .unwrap_or(false);
-                    if local_device
-                        && !cur_name.is_empty()
-                        && let Ok(mut o) = AudioOutput::new(None)
-                    {
-                        o.set_exclusive(self.exclusive.load(Ordering::SeqCst));
-                        let def = o.name().to_string();
-                        if def != cur_name {
-                            self.publish_msg(
-                                "warning",
-                                &format!(
-                                    "{msg} — bascule sur « {def} » (sortie par défaut de l'OS)"
-                                ),
-                            );
-                            self.device_name = Some(def);
-                            self.output = Some(o);
-                            let seek = self.seek_after_ready;
-                            self.start_track(uri, seek);
-                            return;
-                        }
-                    }
-                    self.publish_msg("error", &msg);
-                    {
-                        let mut st = lock::write(&self.state);
-                        st.status = PlayStatus::Stopped;
-                        st.position_secs = 0.0;
-                    }
-                    self.publish();
-                    return;
-                }
-                self.dsd_pcm_fallback = false;
-                let out = self.output.as_mut().unwrap();
-                self.cur_spec = Some(spec);
-                self.cur_rate.store(spec.rate as u64, Ordering::SeqCst);
-                *lock::write(&self.browser_spec) = Some((spec.rate, u16::from(spec.channels)));
-                let _ = self.browser_tx.send(BrowserFrame::Spec {
-                    rate: spec.rate,
-                    channels: u16::from(spec.channels),
-                });
-                {
-                    let mut st = lock::write(&self.state);
-                    st.current = Some(track);
-                    st.duration_secs = duration.unwrap_or(0.0);
-                    // unknown duration = live stream (webradio): infinite playback
-                    st.is_live = duration.is_none() && meta.duration_secs.is_none();
-                    st.stream_title = None;
-                    st.position_secs = 0.0;
-                    st.status = PlayStatus::Playing;
-                    // stream without tags (line-in #75, raw stream): the
-                    // decoder spec is authoritative for the format actually played
-                    st.current_format = meta
-                        .format
-                        .or_else(|| Some(crate::spec_format::spec_format(spec)));
-                    // Without a local device ("Play here" only), we keep the
-                    // chosen device name rather than "Browser".
-                    st.audio_device = if out.has_device() {
-                        Some(out.name().to_string())
-                    } else {
-                        self.device_name.clone()
-                    };
-                    st.output_backend = out.backend().to_string();
-                }
-                // what was decoded so far is the start of the track: purged. A live
-                // stream has no fixed position
-                let live = lock::read(&self.state).is_live;
-                let from = self.seek_after_ready.take();
-                if let Some(s) = from.filter(|s| *s > 0.0 && !live) {
-                    self.jump(s, false);
-                }
-                self.publish();
-            }
-            WorkerMsg::Seeked(_) => {
-                // the counters moved when the jump was asked for
-                self.seeks_pending = self.seeks_pending.saturating_sub(1);
-                self.publish();
-            }
-            WorkerMsg::EndOfTrack if self.seeks_pending > 0 => {} // before the jump
-            WorkerMsg::Bpm(bpm) => {
-                if let Some(b) = bpm {
-                    let uri = self.pending_uri.clone().unwrap_or_default();
-                    tracing::debug!("engine: BPM {b:.1} pour {}", public_link(&uri));
-                    lock::lock(&self.bpm).insert(uri, b);
-                }
-            }
-            WorkerMsg::EndOfTrack => {
-                tracing::debug!(
-                    "engine: EndOfTrack recu, frames_out={} pos={:.2} — attente drain anneau de sortie",
-                    self.frames_out.load(Ordering::SeqCst),
-                    lock::read(&self.state).position_secs
-                );
-                // The worker signals EOF when ITS ring is empty, but the
-                // mixer may have buffered the rest in the output ring:
-                // we wait for it to be actually consumed (drained)
-                // before transitioning, otherwise we would cut the end of the track.
-                self.pending_eot = true;
-            }
-            // the next track follows by itself in the mixer
-            WorkerMsg::Error(e) if self.next_is_queued() => self.publish_msg("error", &e),
-            WorkerMsg::Error(e) => self.on_track_error(&e, std::time::Instant::now()),
+            self.handle_pending_msg(m);
         }
     }
 
@@ -986,27 +375,10 @@ impl Engine {
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
             }
-            let mut msgs: Vec<(bool, WorkerMsg)> = Vec::new();
-            if let Some(w) = &self.worker {
-                while let Ok(m) = w.msg_rx.try_recv() {
-                    msgs.push((false, m));
-                }
-            }
-            // once queued, it speaks when it is the current track
-            if let Some(p) = self.pending_next.as_ref().filter(|p| p.queued.is_none()) {
-                while let Ok(m) = p.worker.msg_rx.try_recv() {
-                    msgs.push((true, m));
-                }
-            }
-            for (pending, m) in msgs {
-                if pending {
-                    self.handle_pending_msg(m);
-                } else {
-                    self.handle_worker_msg(m);
-                }
-            }
+            self.read_workers();
             self.maybe_finalize_pending();
             self.follow_queued();
+            self.release_faded();
             // EndOfTrack pending: we transition only when the
             // output ring is actually drained (track played to the very end).
             if self.must_advance() {
@@ -1020,353 +392,6 @@ impl Engine {
             self.maybe_preload();
             self.maybe_prepare_next();
         }
-    }
-}
-
-/// Public handle to the playback engine.
-/// Cloneable: each clone shares the same engine (commands + state) —
-/// used by the hardware workers (GPIO/IR, #43).
-#[derive(Clone)]
-pub struct PlayerEngine {
-    cmd_tx: mpsc::Sender<Command>,
-    state: Arc<RwLock<PlayerState>>,
-    loudness_lookup: Arc<RwLock<Option<LoudnessLookup>>>,
-    resolved_lookup: Arc<RwLock<Option<ResolvedLookup>>>,
-    /// Estimated BPM per uri (automix #121), filled in by the workers.
-    bpm: Arc<Mutex<HashMap<String, f64>>>,
-    /// Real-time event channel (WebSocket).
-    pub events: broadcast::Sender<WsEvent>,
-    /// Channel of the "Play here" stream (PCM f32 to /ws/audio).
-    pub browser_tx: broadcast::Sender<BrowserFrame>,
-    browser_spec: Arc<RwLock<Option<(u32, u16)>>>,
-    exclusive: Arc<AtomicBool>,
-    /// Last probed CamillaDSP status (#82) — exposed to the web layer.
-    camilla_status: Arc<RwLock<CamillaStatus>>,
-    /// true = DSP delegated to CamillaDSP (internal EQ/loudness short-circuited).
-    dsp_external: Arc<AtomicBool>,
-    dac_shared: Arc<AtomicBool>,
-    generation: Arc<AtomicU64>,
-    /// Shuffle cycle order (#838), shared with the engine thread.
-    /// Lock ordering: `state` first, `shuffle_order` inside its critical
-    /// section (#838 iter 3) — see the `Engine` field doc.
-    shuffle_order: Arc<RwLock<Option<shuffle::ShuffleOrder>>>,
-}
-
-impl PlayerEngine {
-    /// Releases the DAC on every stop while another program (Spotify Connect)
-    /// also plays on it.
-    pub fn set_dac_shared(&self, on: bool) {
-        self.dac_shared.store(on, Ordering::SeqCst);
-        // already stopped: the DAC is still held open, release it now
-        if on && lock::read(&self.state).status == PlayStatus::Stopped {
-            self.stop();
-        }
-    }
-
-    /// Starts the engine (dedicated thread + position clock).
-    pub fn start(
-        sources: Arc<SourcesManager>,
-        device: Option<String>,
-        initial_volume: u8,
-        exclusive: bool,
-    ) -> Arc<Self> {
-        let (cmd_tx, cmd_rx) = mpsc::channel();
-        let (events, _) = broadcast::channel::<WsEvent>(256);
-        let state = Arc::new(RwLock::new(PlayerState::default()));
-        lock::write(&state).volume = initial_volume.min(100);
-        lock::write(&state).audio_device = device.clone();
-        let volume = Arc::new(AtomicU8::new(initial_volume.min(100)));
-        let max_volume = Arc::new(AtomicU8::new(100));
-        let curve = Arc::new(AtomicU8::new(0)); // logarithmic by default
-        let vol_mode = Arc::new(AtomicU8::new(0)); // software by default
-        let muted = Arc::new(AtomicBool::new(false));
-        let frames_out = Arc::new(AtomicU64::new(0));
-        let generation = Arc::new(AtomicU64::new(0));
-        let cur_rate = Arc::new(AtomicU64::new(44100));
-        let (browser_tx, _) = broadcast::channel::<BrowserFrame>(128);
-        let out_mode = Arc::new(AtomicU8::new(0));
-        let exclusive = Arc::new(AtomicBool::new(exclusive));
-        let browser_spec = Arc::new(RwLock::new(None::<(u32, u16)>));
-        let eq = Arc::new(RwLock::new(EqConfig::default()));
-        let karaoke = Arc::new(RwLock::new(KaraokeCfg::default()));
-        let crossfade_ms = Arc::new(AtomicU64::new(0));
-        let gapless = Arc::new(AtomicBool::new(true));
-        let loudness_lookup: Arc<RwLock<Option<LoudnessLookup>>> = Arc::new(RwLock::new(None));
-        let resolved_lookup: Arc<RwLock<Option<ResolvedLookup>>> = Arc::new(RwLock::new(None));
-        let bpm: Arc<Mutex<HashMap<String, f64>>> = Arc::new(Mutex::new(HashMap::new()));
-        let camilla_status: Arc<RwLock<CamillaStatus>> =
-            Arc::new(RwLock::new(CamillaStatus::default()));
-        let dsp_external = Arc::new(AtomicBool::new(false));
-        let dac_shared = Arc::new(AtomicBool::new(false));
-        let shuffle_order = Arc::new(RwLock::new(None::<shuffle::ShuffleOrder>));
-
-        // position clock: 2x / second
-        {
-            let state = state.clone();
-            let frames_out = frames_out.clone();
-            let cur_rate = cur_rate.clone();
-            let events = events.clone();
-            let resolved_lookup = resolved_lookup.clone();
-            std::thread::spawn(move || {
-                loop {
-                    std::thread::sleep(Duration::from_millis(500));
-                    let mut publish = false;
-                    {
-                        let mut st = lock::write(&state);
-                        // read under the lock: never the position of one track
-                        // on the title of another
-                        let rate = cur_rate.load(Ordering::SeqCst).max(1) as f64;
-                        let pos = frames_out.load(Ordering::SeqCst) as f64 / rate;
-                        if st.status == PlayStatus::Playing {
-                            st.position_secs = pos;
-                            publish = true;
-                        }
-                    }
-                    if publish {
-                        let st = snapshot(&state, &resolved_lookup);
-                        let _ = events.send(WsEvent::state(st));
-                    }
-                }
-            });
-        }
-
-        let engine = Engine {
-            sources,
-            cmd_rx,
-            state: state.clone(),
-            events: events.clone(),
-            volume,
-            max_volume,
-            curve,
-            vol_mode,
-            muted,
-            frames_out,
-            generation: generation.clone(),
-            cur_rate,
-            exclusive: exclusive.clone(),
-            output: None,
-            device_name: device.clone(),
-            exclusive_recover_at: None,
-            stall: crate::stall::StallWatchdog::new(std::time::Instant::now()),
-            out_mode: out_mode.clone(),
-            browser_tx: browser_tx.clone(),
-            browser_spec: browser_spec.clone(),
-            eq,
-            karaoke,
-            worker: None,
-            mixer: None,
-            pending_next: None,
-            seeks_pending: 0,
-            pending_eot: false,
-            cur_spec: None,
-            pending_uri: None,
-            seek_after_ready: None,
-            crossfade_ms,
-            automix_on: Arc::new(AtomicBool::new(false)),
-            automix_max_ms: Arc::new(AtomicU64::new(8_000)),
-            bpm: bpm.clone(),
-            error_streak: Vec::new(),
-            preload_dropped_uri: None,
-            opened: false,
-            pending_skip: None,
-            prepare_next: None,
-            prepare_done_uri: None,
-            gapless,
-            loudness_lookup: loudness_lookup.clone(),
-            resolved_lookup: resolved_lookup.clone(),
-            camilla: CamillaSettings::default(),
-            camilla_status: camilla_status.clone(),
-            dsp_external: dsp_external.clone(),
-            home_device: device,
-            device_watch: DeviceWatch::default(),
-            dac_shared: dac_shared.clone(),
-            home_is_back: false,
-            playback: PlaybackSettings::default(),
-            dsd_pcm_fallback: false,
-            rng: shuffle::XorShift(
-                0x9E3779B97F4A7C15
-                    ^ std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .map(|d| d.as_nanos() as u64)
-                        .unwrap_or(1),
-            ),
-            shuffle_order: shuffle_order.clone(),
-        };
-        std::thread::spawn(move || engine.run());
-
-        Arc::new(PlayerEngine {
-            cmd_tx,
-            state,
-            events,
-            browser_tx,
-            browser_spec,
-            exclusive,
-            loudness_lookup,
-            resolved_lookup,
-            bpm,
-            camilla_status,
-            dsp_external,
-            dac_shared,
-            generation,
-            shuffle_order,
-        })
-    }
-
-    /// Installs the loudness gain lookup (uri -> linear gain); called by
-    /// the web layer which knows the library and the settings (#37).
-    pub fn set_loudness_lookup(&self, f: Option<LoudnessLookup>) {
-        *lock::write(&self.loudness_lookup) = f;
-    }
-
-    /// Installs the resolved-copy lookup (#833); called by the web layer
-    /// which knows the sources and the match memory.
-    pub fn set_resolved_lookup(&self, f: Option<ResolvedLookup>) {
-        *lock::write(&self.resolved_lookup) = f;
-    }
-
-    /// Loudness gain (linear) of the given URI's stream, if measured and enabled (#77).
-    pub fn loudness_gain(&self, uri: &str) -> Option<f32> {
-        let lk = lock::read(&self.loudness_lookup);
-        lk.as_ref().and_then(|f| f(uri))
-    }
-
-    /// Estimated BPM of the track (worker's on-board analysis, automix #121).
-    pub fn bpm_of(&self, uri: &str) -> Option<f64> {
-        lock::lock(&self.bpm).get(uri).copied()
-    }
-
-    fn send(&self, cmd: Command) {
-        let _ = self.cmd_tx.send(cmd);
-    }
-
-    pub fn state(&self) -> PlayerState {
-        snapshot(&self.state, &self.resolved_lookup)
-    }
-    pub fn play_uri(&self, uri: impl Into<String>) {
-        self.send(Command::PlayUri(uri.into()));
-    }
-    pub fn play_queue(&self, tracks: Vec<Track>, index: usize) {
-        self.send(Command::PlayQueue(tracks, index));
-    }
-    pub fn pause(&self) {
-        self.send(Command::Pause);
-    }
-    pub fn resume(&self) {
-        self.send(Command::Resume);
-    }
-    /// Puts back a saved queue, paused at its position (#837).
-    pub fn restore_queue(&self, saved: crate::queue_store::SavedQueue) {
-        // synchronous (like enqueue): whoever reads the state next sees it.
-        // Lock ordering: state → shuffle_order (#838 iter 3).
-        {
-            let mut st = lock::write(&self.state);
-            let order = saved.apply_to(&mut st);
-            *lock::write(&self.shuffle_order) = order;
-        }
-        self.send(Command::QueueRestored);
-    }
-    /// Persisted form of the shuffle cycle order (#838), for queue.json.
-    pub(crate) fn shuffle_order_parts(&self) -> Option<(Vec<usize>, usize)> {
-        lock::read(&self.shuffle_order).as_ref().map(|o| o.parts())
-    }
-    pub fn stop(&self) {
-        self.send(Command::Stop);
-    }
-    pub fn next(&self) {
-        self.send(Command::Next);
-    }
-    pub fn prev(&self) {
-        self.send(Command::Prev);
-    }
-    /// Applies the playback settings (max volume, curve, bit-perfect mode) hot.
-    pub fn apply_playback(&self, p: &PlaybackSettings) {
-        self.send(Command::ApplyPlayback(Box::new(p.clone())));
-    }
-
-    /// Applies the CamillaDSP bridge settings (#82) to the engine (probe +
-    /// output routing, blocking ~3 s max if the instance does not respond).
-    pub fn apply_camilla(&self, c: &CamillaSettings) {
-        self.send(Command::ApplyCamilla(Box::new(c.clone())));
-    }
-
-    /// Last CamillaDSP status probed by the engine (#82).
-    pub fn camilla_status(&self) -> CamillaStatus {
-        lock::read(&self.camilla_status).clone()
-    }
-
-    /// true = DSP processing is delegated to CamillaDSP (#82).
-    pub fn dsp_external(&self) -> bool {
-        self.dsp_external.load(Ordering::SeqCst)
-    }
-
-    pub fn set_volume(&self, v: u8) {
-        // synchronous state update: the POST /api/player/volume returns the up-to-date state
-        lock::write(&self.state).volume = v.min(100);
-        self.send(Command::SetVolume(v));
-    }
-    pub fn set_muted(&self, m: bool) {
-        lock::write(&self.state).muted = m;
-        self.send(Command::SetMuted(m));
-    }
-    pub fn set_repeat(&self, r: RepeatMode) {
-        self.set_repeat_and_stop(r, StopAfter::No);
-    }
-    /// Same as `set_repeat`, and whether playback stops after the track (#1096).
-    pub fn set_repeat_and_stop(&self, repeat: RepeatMode, stop_after: StopAfter) {
-        {
-            let mut st = lock::write(&self.state);
-            st.repeat = repeat;
-            st.stop_after = stop_after;
-        }
-        self.send(Command::SetRepeat(repeat, stop_after));
-    }
-    pub fn set_shuffle(&self, s: bool) {
-        lock::write(&self.state).shuffle = s;
-        self.send(Command::SetShuffle(s));
-    }
-    pub fn clear_queue(&self) {
-        self.send(Command::ClearQueue);
-    }
-    /// Replaces the queue after the current track (Flow #120).
-    pub fn replace_upcoming(&self, tracks: Vec<Track>) {
-        self.send(Command::ReplaceUpcoming(tracks));
-    }
-    /// Plays the track at index `idx` of the queue.
-    pub fn play_queue_index(&self, idx: usize) {
-        self.send(Command::PlayQueueIndex(idx));
-    }
-    pub fn select_device(&self, name: Option<String>) {
-        self.send(Command::SelectDevice(name));
-    }
-    /// Enables/disables exclusive WASAPI mode (Windows, bit-perfect).
-    pub fn set_exclusive(&self, on: bool) {
-        self.send(Command::SetExclusive(on));
-    }
-    pub fn exclusive_enabled(&self) -> bool {
-        self.exclusive.load(Ordering::SeqCst)
-    }
-    /// Switches the active output: local DAC or browser ("Play here").
-    pub fn set_output_mode(&self, m: OutputMode) {
-        lock::write(&self.state).output_mode = m;
-        self.send(Command::SetOutputMode(m));
-    }
-    /// Switches the output to a Chromecast named `name` (#28); `None` keeps the
-    /// persisted `cast:` device label.
-    pub fn set_cast_output(&self, name: Option<String>) {
-        {
-            let mut st = lock::write(&self.state);
-            if let Some(n) = &name {
-                st.audio_device = Some(format!("cast:{n}"));
-            }
-            // synchronous like set_output_mode: the API returns engine.state()
-            // right after this call, the engine task applies the command later
-            st.output_mode = OutputMode::Cast;
-        }
-        self.send(Command::SetCastOutput(name));
-    }
-    /// Spec of the current browser stream (rate, channels), if a track is playing.
-    pub fn browser_spec(&self) -> Option<(u32, u16)> {
-        *lock::read(&self.browser_spec)
     }
 }
 

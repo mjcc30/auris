@@ -279,3 +279,213 @@ async fn meme_origine_ou_sans_origine_acceptee() {
         .unwrap();
     assert_eq!(resp.status(), 200);
 }
+
+#[tokio::test]
+async fn player_queue_and_output_routes_need_the_token_621() {
+    let (base, _state) = spawn_server(Some("motdepasse-solide-1")).await;
+    let http = reqwest::Client::new();
+    for route in [
+        "GET /api/state",
+        "POST /api/player/play",
+        "POST /api/player/pause",
+        "POST /api/player/resume",
+        "POST /api/player/stop",
+        "POST /api/player/next",
+        "POST /api/player/prev",
+        "POST /api/player/seek",
+        "POST /api/player/volume",
+        "POST /api/player/mute",
+        "POST /api/player/repeat",
+        "POST /api/player/shuffle",
+        "POST /api/player/output",
+        "GET /api/player/clients",
+        "GET /api/queue",
+        "POST /api/queue",
+        "POST /api/queue/add",
+        "POST /api/queue/add-next",
+        "POST /api/queue/append",
+        "POST /api/queue/move",
+        "POST /api/queue/clear",
+        "DELETE /api/queue/0",
+        "GET /api/audio/devices",
+        "GET /api/audio/input-devices",
+        "POST /api/audio/device",
+        "GET /api/audio/dop-status",
+        "POST /api/audio/exclusive",
+        "POST /api/audio/dop-setup",
+        "POST /api/audio/restart-audio",
+    ] {
+        let (method, path) = route.split_once(' ').unwrap();
+        let resp = http
+            .request(method.parse().unwrap(), format!("{base}{path}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), 401, "{route}");
+    }
+}
+
+#[tokio::test]
+async fn library_playlist_and_private_share_routes_need_the_token_622() {
+    let (base, _state) = spawn_server(Some("motdepasse-solide-1")).await;
+    let http = reqwest::Client::new();
+    for route in [
+        "GET /api/library/tracks",
+        "GET /api/library/tracks/page",
+        "GET /api/library/tracks/x",
+        "GET /api/library/facets",
+        "GET /api/library/stats",
+        "GET /api/library/loudness/x",
+        "POST /api/library/loudness/scan",
+        "GET /api/library/albums",
+        "GET /api/library/albums/x",
+        "GET /api/library/artists",
+        "GET /api/library/artists/x",
+        "GET /api/library/cover/x",
+        "POST /api/library/scan",
+        "GET /api/library/scan/status",
+        "GET /api/library/search",
+        "GET /api/library/history",
+        "GET /api/listens/stats",
+        "GET /api/favorites",
+        "POST /api/favorites/toggle",
+        "GET /api/favorites/resolved",
+        "GET /api/pins",
+        "POST /api/pins/toggle",
+        "GET /api/pins/resolved",
+        "GET /api/playlists",
+        "POST /api/playlists",
+        "GET /api/playlists/x",
+        "PATCH /api/playlists/x",
+        "DELETE /api/playlists/x",
+        "POST /api/playlists/x/play",
+        "POST /api/playlists/x/add",
+        "GET /api/shares",
+        "POST /api/shares",
+        "DELETE /api/shares/x",
+    ] {
+        let (method, path) = route.split_once(' ').unwrap();
+        let resp = http
+            .request(method.parse().unwrap(), format!("{base}{path}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), 401, "{route}");
+    }
+}
+
+#[tokio::test]
+async fn a_public_share_answers_without_the_token_622() {
+    let (base, state) = spawn_server(Some("motdepasse-solide-1")).await;
+    std::fs::write(state.data_dir.join("music/song.wav"), b"sound").unwrap();
+    let source = state.sources.list().remove(0).id;
+    let track = auris_core::Track::new(format!("src://{source}/song.wav"), source);
+    let lib = &state.library;
+    lib.upsert_track(&track).unwrap();
+    let list = lib
+        .create_playlist("Mine", vec![track.id.clone()])
+        .unwrap()
+        .id;
+    let share = |kind, id: &str| lib.create_share(kind, id, "Shared", None).unwrap().token;
+    let one = share(auris_core::ShareKind::Track, &track.id);
+    let many = share(auris_core::ShareKind::Playlist, &list);
+
+    let http = reqwest::Client::new();
+    for (path, body) in [
+        (format!("/api/public/shares/{one}"), "song.wav"),
+        (format!("/share/{one}"), "Shared"),
+        (format!("/share/{one}/stream"), "sound"),
+        (format!("/share/{many}/stream/{}", track.id), "sound"),
+    ] {
+        let resp = http.get(format!("{base}{path}")).send().await.unwrap();
+        assert_eq!(resp.status(), 200, "{path}");
+        assert!(resp.text().await.unwrap().contains(body), "{path}");
+    }
+}
+
+#[tokio::test]
+async fn the_last_routes_of_lib_rs_need_the_token_623() {
+    let (base, _state) = spawn_server(Some("motdepasse-solide-1")).await;
+    let http = reqwest::Client::new();
+    for route in [
+        "POST /api/plugins/install",
+        "POST /api/plugins/x/install-from-catalog",
+        "GET /api/plugins",
+        "GET /api/plugins/catalog",
+        "POST /api/plugins/x/enable",
+        "POST /api/plugins/x/disable",
+        "POST /api/plugins/x/call",
+        "POST /api/plugins/x/test",
+        "DELETE /api/plugins/x",
+        "GET /api/fs/browse",
+        "GET /api/browse",
+        "GET /api/browse/tree",
+        "GET /api/browse/cover",
+        "DELETE /api/browse/file",
+        "GET /api/sources",
+        "POST /api/sources",
+        "PUT /api/sources/x",
+        "PATCH /api/sources/x",
+        "DELETE /api/sources/x",
+        "GET /api/sources/health",
+        "POST /api/sources/x/probe",
+        "POST /api/sources/x/test-playback",
+        "POST /api/sources/x/move",
+        "POST /api/sources/x/extract",
+        "GET /api/sources/x/extract/status",
+        "POST /api/sources/x/oauth/start",
+        "GET /api/sources/x/oauth/status",
+        "POST /api/sources/x/oauth/logout",
+        "POST /api/sources/x/oauth/token",
+        "GET /api/upnp/discover",
+        "GET /api/usb/devices",
+        "POST /api/transfer/copy",
+        "GET /api/export",
+        "GET /api/library/albums/x/export",
+        "POST /api/lastfm/test",
+        "POST /api/lastfm/token",
+        "POST /api/lastfm/session",
+        "POST /api/listenbrainz/test",
+        "POST /api/discord/test",
+        "GET /api/radios",
+        "GET /api/podcasts",
+        "GET /api/downloads",
+        "GET /api/radio/record/status",
+        "GET /api/ripcd/status",
+        "GET /api/bluetooth/status",
+        "GET /api/cast/devices",
+        "GET /api/packs",
+        "GET /api/themes/catalog",
+        "GET /api/ytdlp/status",
+        "GET /api/network/interfaces",
+        "GET /api/flow",
+        "POST /api/mix",
+        "GET /api/infos/x",
+        "GET /api/lyrics/x",
+        "GET /api/library/artist_info/x",
+        "GET /api/library/artist_image/x",
+        "GET /socket.io/",
+        "POST /socket.io/",
+        "GET /ws",
+        "GET /ws/audio",
+    ] {
+        let (method, path) = route.split_once(' ').unwrap();
+        let resp = http
+            .request(method.parse().unwrap(), format!("{base}{path}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), 401, "{route}");
+    }
+    // the page, the DLNA speaker and the Cast stream answer anyone
+    for path in [
+        "/",
+        "/index.html",
+        "/dlna/desc.xml",
+        "/dlna/scpd/AVTransport.xml",
+        "/cast/stream",
+    ] {
+        let resp = http.get(format!("{base}{path}")).send().await.unwrap();
+        assert_eq!(resp.status(), 200, "{path}");
+    }
+}

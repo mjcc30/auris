@@ -56,19 +56,50 @@ fn ok_opener() -> StreamOpener {
 fn parse_rel_routes_paths() {
     assert_eq!(parse_rel(""), ProbePath::Root);
     assert_eq!(parse_rel("/"), ProbePath::Root);
-    assert_eq!(parse_rel("track/abc"), ProbePath::Track("abc".to_string()));
-    assert_eq!(parse_rel("album/abc"), ProbePath::Album("abc".to_string()));
-    assert_eq!(
-        parse_rel("playlist/abc"),
-        ProbePath::Playlist("abc".to_string())
-    );
-    assert_eq!(
-        parse_rel("artist/abc"),
-        ProbePath::Artist("abc".to_string())
-    );
-    assert_eq!(parse_rel("unknown/abc"), ProbePath::Unknown);
+    let id = || ID.to_string();
+    for (path, want) in [
+        ("track", ProbePath::Track(id())),
+        ("album", ProbePath::Album(id())),
+        ("playlist", ProbePath::Playlist(id())),
+        ("artist", ProbePath::Artist(id())),
+        ("unknown", ProbePath::Unknown),
+    ] {
+        assert_eq!(parse_rel(&format!("{path}/{ID}")), want, "{path}");
+    }
     // "track/" trims to "track" — no id, so unknown
     assert_eq!(parse_rel("track/"), ProbePath::Unknown);
+}
+
+/// The id is put into the address of the embed page as it is (#881).
+#[test]
+fn only_a_spotify_id_reaches_the_embed_address_881() {
+    let fetch: EmbedFetcher = Arc::new(|l| panic!("fetched {}", l.id));
+    let s = source(fetch, failing_opener());
+    for rel in [
+        "track/abc".to_string(),
+        "track/../../search".to_string(),
+        format!("album/{ID}?si=1"),
+        format!("playlist/{ID}/extra"),
+        "artist/4cOdK2wGLETKBW3PvgPW-T".to_string(),
+    ] {
+        assert_eq!(parse_rel(&rel), ProbePath::Unknown, "{rel}");
+        assert_eq!(s.cover_url(&rel), None, "{rel}");
+        let listed = list_sync("sp", &rel, &s.preview_cache, &s.cover_cache, &s.fetch);
+        assert!(listed.is_err(), "{rel}");
+    }
+}
+
+/// Playing a path goes to the same address as listing it.
+#[tokio::test]
+async fn open_refuses_what_is_not_a_track_id_881() {
+    let fetch: EmbedFetcher = Arc::new(|l| panic!("fetched {}", l.id));
+    let s = source(fetch, failing_opener());
+    for rel in ["track/../../search", "track/abc", &format!("album/{ID}")] {
+        assert!(
+            matches!(s.open(rel).await, Err(AurisError::InvalidUri(_))),
+            "{rel}"
+        );
+    }
 }
 
 #[test]

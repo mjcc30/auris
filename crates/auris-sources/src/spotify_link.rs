@@ -80,7 +80,7 @@ pub struct SpotifyEntity {
     pub year: Option<u32>,
 }
 
-fn is_spotify_id(id: &str) -> bool {
+pub(crate) fn is_spotify_id(id: &str) -> bool {
     id.len() == 22 && id.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 

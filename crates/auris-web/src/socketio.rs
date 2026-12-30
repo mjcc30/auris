@@ -14,22 +14,28 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use axum::{
+    Router,
     body::Bytes,
     extract::{FromRequestParts, Query, State},
     http::{StatusCode, header},
     response::{IntoResponse, Response},
+    routing::get,
 };
 
 type Request = axum::extract::Request;
 use tokio::sync::mpsc;
 
-use auris_core::RepeatMode;
+use auris_core::{MutexExt, RepeatMode};
 use auris_player::PlayerEngine;
 
 use crate::AppState;
 
 mod payload;
 use payload::{decode_payload, encode_payload};
+
+pub(crate) fn router() -> Router<AppState> {
+    Router::new().route("/socket.io/", get(socketio_get).post(socketio_post))
+}
 
 /// `pushState` or `pushQueue` of a session. One at most waits, and its text is
 /// made when it leaves: a client that does not read must not pile up whole
@@ -102,7 +108,7 @@ impl SocketIoHub {
     pub fn open(&self) -> String {
         let sid = format!("{:016x}{:016x}", rand_u64(), rand_u64());
         let (tx, rx) = mpsc::channel(256);
-        self.sessions.lock().unwrap().insert(
+        self.sessions.lock_or_recover().insert(
             sid.clone(),
             Session {
                 tx,
@@ -115,54 +121,53 @@ impl SocketIoHub {
     }
 
     pub fn close(&self, sid: &str) {
-        self.sessions.lock().unwrap().remove(sid);
+        self.sessions.lock_or_recover().remove(sid);
     }
 
     /// Sends a raw EIO packet to a session (noop if the session is closed).
     pub fn send(&self, sid: &str, packet: &str) {
-        if let Some(sess) = self.sessions.lock().unwrap().get(sid) {
+        if let Some(sess) = self.sessions.lock_or_recover().get(sid) {
             let _ = sess.tx.try_send(Packet::Text(packet.to_string()));
         }
     }
 
     /// Broadcasts a packet to all sessions (extraction progress).
     pub fn broadcast(&self, packet: &str) {
-        for sess in self.sessions.lock().unwrap().values() {
+        for sess in self.sessions.lock_or_recover().values() {
             let _ = sess.tx.try_send(Packet::Text(packet.to_string()));
         }
     }
 
     /// `pushState` to every session, on each engine event.
     pub(crate) fn broadcast_state(&self) {
-        for sess in self.sessions.lock().unwrap().values() {
+        for sess in self.sessions.lock_or_recover().values() {
             sess.push(&sess.state);
         }
     }
 
     fn push_state(&self, sid: &str) {
-        if let Some(sess) = self.sessions.lock().unwrap().get(sid) {
+        if let Some(sess) = self.sessions.lock_or_recover().get(sid) {
             sess.push(&sess.state);
         }
     }
 
     fn push_queue(&self, sid: &str) {
-        if let Some(sess) = self.sessions.lock().unwrap().get(sid) {
+        if let Some(sess) = self.sessions.lock_or_recover().get(sid) {
             sess.push(&sess.queue);
         }
     }
 
     pub fn session_count(&self) -> usize {
-        self.sessions.lock().unwrap().len()
+        self.sessions.lock_or_recover().len()
     }
 
     /// Borrows a session's receiver for a long-poll, restores it afterwards.
     async fn poll(&self, sid: &str, wait: std::time::Duration) -> Vec<Packet> {
         let rx = self
             .sessions
-            .lock()
-            .unwrap()
+            .lock_or_recover()
             .get(sid)
-            .and_then(|s| s.rx.lock().unwrap().take());
+            .and_then(|s| s.rx.lock_or_recover().take());
         let Some(mut rx) = rx else {
             return vec![Packet::Text("6".into())]; // noop
         };
@@ -173,8 +178,8 @@ impl SocketIoHub {
         while let Ok(p) = rx.try_recv() {
             packets.push(p);
         }
-        if let Some(sess) = self.sessions.lock().unwrap().get(sid) {
-            *sess.rx.lock().unwrap() = Some(rx);
+        if let Some(sess) = self.sessions.lock_or_recover().get(sid) {
+            *sess.rx.lock_or_recover() = Some(rx);
         }
         if packets.is_empty() {
             packets.push(Packet::Text("6".into())); // noop
@@ -413,9 +418,9 @@ async fn ws_session(socket: axum::extract::ws::WebSocket, s: AppState, q: HashMa
 
     // pumps the session's outgoing packets to the ws
     let out = {
-        let mut sessions = s.socketio.sessions.lock().unwrap();
+        let mut sessions = s.socketio.sessions.lock_or_recover();
         match sessions.get_mut(&sid) {
-            Some(sess) => sess.rx.lock().unwrap().take(),
+            Some(sess) => sess.rx.lock_or_recover().take(),
             None => None,
         }
     };

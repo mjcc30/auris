@@ -1,5 +1,5 @@
 // Tests unitaires (node:test) des fonctions pures de e2e/record-mock.mjs (#480) :
-// parsing des routes du backend, échantillonnage des {param}, nommage des
+// échantillonnage des {param}, nommage des
 // fichiers d'enregistrement, détection des routes binaires.
 // Lancés par `npm run test:scripts`.
 
@@ -7,34 +7,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  backendRoutes,
   samplePath,
   recordFileName,
   routeKey,
   isBinaryPath,
   EXTRA_GETS,
 } from "../e2e/record-mock.mjs";
-
-const LIB_SAMPLE = `
-  .route("/api/state", get(state))
-  .route("/api/library/albums/{id}", get(album))
-  .route("/api/library/cover/{track_id}", get(cover))
-  .route("/api/player/play", post(play))
-  .route("/api/settings", put(settings))
-  .route("/api/thing/{id}", delete(rm))
-`;
-
-test("backendRoutes parse method + path des routes /api/*", () => {
-  const routes = backendRoutes(LIB_SAMPLE);
-  assert.deepEqual(routes.map((r) => `${r.method} ${r.path}`), [
-    "GET /api/state",
-    "GET /api/library/albums/{id}",
-    "GET /api/library/cover/{track_id}",
-    "POST /api/player/play",
-    "PUT /api/settings",
-    "DELETE /api/thing/{id}",
-  ]);
-});
 
 test("samplePath remplace les {param} par les id du contexte", () => {
   const ctx = { albumId: "sa1", trackId: "s2", playlistId: "p1", sourceId: "mock-local" };

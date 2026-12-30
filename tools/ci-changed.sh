@@ -18,11 +18,13 @@ code=false; ui=false; docs=false; ci=false; tools=false; pkg=false
 while IFS= read -r f; do
   [ -z "$f" ] && continue
   case "$f" in
+    crates/auris-web/src/*) code=true; tools=true ;;   # routes checked by tools/test_check_mock_routes.py
     crates/*|Cargo.toml|Cargo.lock|rust-toolchain*|*.rs) code=true ;;
     tools/*|.githooks/*) tools=true ;;   # hooks are tested by tools/test_git_hooks.py
     Dockerfile|.dockerignore) tools=true ;;   # tested by tools/test_docker_workflow.py
     install.sh|uninstall.sh|.github/projections/*) tools=true ;;   # tested by tools/test_*.py
     packaging/auris-self-install*) pkg=true; tools=true ;;   # tested by tools/test_self_install.py
+    packaging/nix/*) pkg=true; tools=true ;;   # tested by tools/test_nix_update.py
     packaging/*) pkg=true ;;
     ui/*) ui=true ;;
     .github/workflows/*|.gitlab-ci.yml) ci=true; tools=true ;;   # guarded by tools/test_*.py

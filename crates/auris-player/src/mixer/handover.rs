@@ -1,6 +1,6 @@
-//! Gapless change of track (#1074), shared by the engine, which prepares the
-//! next track, and the mixer, which starts it at the frame that follows the
-//! last one of the current track.
+//! Change of track, shared by the engine, which prepares the next track, and
+//! the mixer, which starts it: at the frame that follows the last one of the
+//! current track (gapless, #1074), or with the fade (#1078).
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};

@@ -1,6 +1,6 @@
-// check-mock-routes.mjs — filet de sécurité #371 : échoue si une route déclarée
-// dans crates/auris-web/src/lib.rs n'a pas de handler correspondant dans
-// ui/e2e/mock-server.mjs (le mock e2e doit couvrir 100 % des routes du backend).
+// check-mock-routes.mjs — safety net #371: fails when a route declared in
+// crates/auris-web/src (any production file, see backend-routes.mjs) has no
+// handler in ui/e2e/mock-server.mjs (the e2e mock covers 100% of the routes).
 //
 // Usage : node tools/check-mock-routes.mjs   (exit 1 + liste si des routes manquent)
 // Lancé automatiquement avant `npm run test:e2e` (pretest:e2e dans ui/package.json).
@@ -8,16 +8,53 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
+import { readBackendRoutes } from "./backend-routes.mjs";
 
 const ROOT = join(fileURLToPath(new URL(".", import.meta.url)), "..");
-const LIB = readFileSync(join(ROOT, "crates/auris-web/src/lib.rs"), "utf8");
 const MOCK = readFileSync(join(ROOT, "ui/e2e/mock-server.mjs"), "utf8");
 
-// --- 1. Routes du backend : .route("/api/...", get|post|put|delete|patch(...)) ---
-const backend = [];
-const routeRe = /\.route\(\s*"([^"]+)"\s*,\s*(get|post|put|delete|patch)\s*\(/g;
+// Routes without a mock when the check started to read the whole crate (#621).
+// This list only shrinks: an entry whose route is mocked or gone fails the
+// check, and a new route gets a handler in the mock, never a line here.
+const WITHOUT_MOCK = new Set([
+  // modules the check did not read, called by the UI
+  "POST /api/auth/login",
+  "POST /api/auth/logout",
+  "GET /api/camilla/status",
+  "POST /api/camilla/profile",
+  "POST /api/camilla/refresh",
+  // second method of a chain (`get(a).post(b)`) the check did not read
+  "POST /api/queue",
+  "PATCH /api/sources/{id}",
+  "POST /api/radios",
+  "POST /api/packs/theme/{file}",
+  "DELETE /api/packs/theme/{file}",
+  "POST /api/packs/locale/{file}",
+  "DELETE /api/packs/locale/{file}",
+  "DELETE /api/playlists/{id}",
+  "POST /api/shares",
+  "POST /api/network/interfaces",
+  "DELETE /api/remote-access/tailscale/serve",
+  // command line of the server, never called by the UI
+  "POST /api/server/stop",
+  "POST /api/server/reload",
+  // Volumio v1 compatibility, for other apps, never called by the UI
+  "GET /api/v1/ping",
+  "GET /api/v1/getState",
+  "GET /api/v1/getQueue",
+  "GET /api/v1/commands",
+  "POST /api/v1/commands",
+  "GET /api/v1/replaceAndPlay",
+  "POST /api/v1/replaceAndPlay",
+  "GET /api/v1/addToQueue",
+  "GET /api/v1/getBrowseSources",
+  "GET /api/v1/browse",
+  "GET /api/v1/search",
+]);
+
+// --- 1. Backend routes ---
+const backend = readBackendRoutes();
 let m;
-while ((m = routeRe.exec(LIB))) backend.push({ method: m[2].toUpperCase(), path: m[1] });
 
 // --- 2. Handlers du mock ---
 const mock = []; // { method, test: (samplePath) => bool, label }
@@ -70,6 +107,7 @@ function regexTest(literal) {
 //     le statique dist et socket.io sont hors périmètre du mock API) ---
 const apiRoutes = backend.filter((r) => r.path.startsWith("/api/"));
 const missing = [];
+const stale = new Set(WITHOUT_MOCK);
 const seen = new Set();
 for (const r of apiRoutes) {
   const key = `${r.method} ${r.path}`;
@@ -78,13 +116,17 @@ for (const r of apiRoutes) {
   const s = sample(r.path);
   const covered = mock.some((h) => h.method === r.method && h.test(s));
   // un handler de méthode différente ne compte pas, sauf GET_ROUTES qui est GET-only
-  if (!covered) missing.push(r);
+  if (covered) continue;
+  if (WITHOUT_MOCK.has(key)) stale.delete(key);
+  else missing.push(r);
 }
 
-console.log(`check-mock-routes: ${backend.length} routes backend dont ${apiRoutes.length} /api/* (${seen.size} uniques), ${mock.length} handlers mock, ${missing.length} manquantes`);
+console.log(`check-mock-routes: ${backend.length} routes backend dont ${apiRoutes.length} /api/* (${seen.size} uniques), ${mock.length} handlers mock, ${WITHOUT_MOCK.size} sans mock connues, ${missing.length} manquantes`);
 for (const r of missing) console.log(`  MANQUE: ${r.method} ${r.path}`);
+for (const key of stale) console.log(`  À RETIRER de WITHOUT_MOCK (mock présent ou route disparue) : ${key}`);
 if (missing.length) {
   console.error(`check-mock-routes: ÉCHEC — ${missing.length} route(s) sans handler mock (voir ui/e2e/mock-server.mjs)`);
   process.exit(1);
 }
+if (stale.size) process.exit(1);
 console.log("check-mock-routes: OK");

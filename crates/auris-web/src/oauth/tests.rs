@@ -192,6 +192,96 @@ async fn cancel_stops_pending_flow_and_frees_its_port() {
     hub.cancel("t1").await; // no flow: no-op
 }
 
+// #614 — a panic with the pending flows held must not block « Connecter »
+// until the restart, and the flow it left can still be stopped.
+#[tokio::test]
+async fn a_panic_does_not_block_the_next_sign_in() {
+    let hub = OAuthHub::new();
+    let flow = tokio::spawn(std::future::pending::<()>());
+    let stopped = flow.abort_handle();
+    let held = hub.clone();
+    let bug = tokio::spawn(async move {
+        let mut pending = held.pending.lock().unwrap();
+        pending.insert("t1".into(), flow);
+        panic!("simulated bug");
+    });
+    assert!(bug.await.unwrap_err().is_panic());
+    assert!(hub.pending.is_poisoned());
+
+    hub.cancel("t1").await;
+    assert!(stopped.is_finished());
+    assert!(!hub.pending.is_poisoned());
+}
+
+// #614 — signing out while the browser is still on the provider's page: the
+// redirect that arrives afterwards must not store a session.
+#[tokio::test]
+async fn signing_out_stops_a_sign_in_in_progress() {
+    // The provider's token endpoint, played locally.
+    let fake = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", fake.local_addr().unwrap());
+    let provider = Router::new().route(
+        "/token",
+        post(|| async {
+            Json(serde_json::json!({
+                "access_token": "AT",
+                "token_type": "Bearer",
+                "expires_in": 3600,
+            }))
+        }),
+    );
+    tokio::spawn(async move { axum::serve(fake, provider).await.unwrap() });
+
+    let mut src = tidal_source_full(
+        Some("CID"),
+        Some(&base),
+        Some(&format!("{base}/token")),
+        None,
+        Some(0), // any free port
+        None,
+    );
+    if let SourceKind::Tidal { api_base, .. } = &mut src.kind {
+        *api_base = Some(base.clone());
+    }
+    let dir = std::env::temp_dir().join(format!("auris-oauth-logout-{}", std::process::id()));
+    let sources = Arc::new(auris_sources::SourcesManager::new(vec![src]).unwrap());
+    let library = auris_library::Library::open(&dir.join("db"), sources.clone()).unwrap();
+    let state = AppState::new(
+        auris_player::PlayerEngine::start(sources.clone(), None, 80, false),
+        Arc::new(library),
+        sources,
+        Arc::new(auris_updater::Updater::new(Default::default())),
+        dir.clone(),
+    );
+
+    let Ok(Json(start)) = start_flow(state.clone(), "t1".into(), Ipv4Addr::LOCALHOST.into()).await
+    else {
+        panic!("the sign-in did not start");
+    };
+    let flow = state.oauth.pending.lock().unwrap()["t1"].abort_handle();
+    assert!(
+        oauth_logout(State(state.clone()), Path("t1".into()))
+            .await
+            .is_ok()
+    );
+
+    // The person finishes in the browser; refused once the flow is stopped.
+    let nonce = start.authorize_url.split("state=").nth(1).unwrap();
+    let nonce = nonce.split('&').next().unwrap();
+    let _ = reqwest::get(format!("{}?code=abc&state={nonce}", start.redirect_uri)).await;
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !flow.is_finished() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the sign-in never ended");
+
+    let stored = flow::session_path(&dir, "t1").unwrap().exists();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(!stored, "a session was stored after the sign-out");
+}
+
 // #507 — contract lock: the UI reads `authorizeUrl` / `redirectUri` (camelCase,
 // see ui/src/api.ts oauthStart). A snake_case regression here made « Connecter »
 // open about:blank (window.open(undefined)) against the real backend.

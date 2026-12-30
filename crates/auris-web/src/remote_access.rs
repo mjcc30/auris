@@ -11,6 +11,7 @@ use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 
+use auris_core::RwLockExt;
 use axum::{
     Json, Router,
     extract::{Request, State},
@@ -167,7 +168,7 @@ async fn read_first(candidates: &[String], args: Vec<String>) -> Option<String> 
 }
 
 fn auris_port(s: &AppState) -> u16 {
-    s.bound_addr.read().unwrap().map_or(3000, |a| a.port())
+    s.bound_addr.read_or_recover().map_or(3000, |a| a.port())
 }
 
 /// Reads the state of Tailscale, with the raw `serve` configuration. The
@@ -178,7 +179,7 @@ async fn read_state(s: &AppState) -> (RemoteAccess, Option<String>) {
     let (status, serve) = probe_with(run_tailscale, &cands, &sock).await;
     let security = RemoteSecurity {
         token_configured: auth::configured_token(s).is_some(),
-        behind_tls_proxy: s.settings.read().unwrap().system.behind_tls_proxy,
+        behind_tls_proxy: s.settings.read_or_recover().system.behind_tls_proxy,
     };
     let port = auris_port(s);
     let https_port = choose_https_port(serve.as_deref(), port, answers_locally).await;

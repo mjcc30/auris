@@ -18,6 +18,7 @@ mod hub;
 mod paths;
 mod worker;
 
+pub(crate) use api::router;
 pub use api::{
     ActionBody, EnqueueBody, delete_job, get_list, job_from_track, post_action, post_enqueue,
 };

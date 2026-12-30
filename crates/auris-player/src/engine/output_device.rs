@@ -80,6 +80,28 @@ impl Engine {
         }
     }
 
+    /// Label of the remote (non-DAC) output: `cast:<name>` when casting
+    /// (#28), the browser label otherwise.
+    pub(super) fn remote_output_label(&self) -> String {
+        let st = lock::read(&self.state);
+        if st.output_mode == OutputMode::Cast {
+            st.audio_device
+                .clone()
+                .filter(|d| d.starts_with("cast:"))
+                .unwrap_or_else(|| "Cast".to_string())
+        } else {
+            "Navigateur (Jouer ici)".to_string()
+        }
+    }
+
+    /// Shows the device the engine is on, unless a Cast asked for since is
+    /// already shown (#1113).
+    pub(super) fn show_device(&self, st: &mut PlayerState, device: Option<String>) {
+        if st.output_mode != OutputMode::Cast || self.outputs_asked.load(Ordering::SeqCst) == 0 {
+            st.audio_device = device;
+        }
+    }
+
     /// Adopts a new audio output: remembers the device, switches to
     /// local mode, and replays the current track at its position (hot DAC
     /// change, like SelectDevice).
@@ -93,10 +115,13 @@ impl Engine {
         self.device_name = requested.or_else(|| Some(out.name().to_string()));
         {
             let mut st = lock::write(&self.state);
-            st.audio_device = self.device_name.clone();
+            self.show_device(&mut st, self.device_name.clone());
             // Choosing a DAC = play on it locally, even if
-            // the "Play here" mode was active.
-            st.output_mode = OutputMode::Local;
+            // the "Play here" mode was active. An output asked for since is
+            // already in the state, and its command follows (#1113).
+            if self.outputs_asked.load(Ordering::SeqCst) == 0 {
+                st.output_mode = OutputMode::Local;
+            }
         }
         self.out_mode.store(0, Ordering::SeqCst);
         if let Some(uri) = uri {

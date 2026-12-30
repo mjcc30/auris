@@ -36,7 +36,12 @@ impl<F: Fn() -> Result<Box<dyn Decoder>>> UntilEnd<F> {
             Some(decoder) => decoder,
             closed => closed.insert((self.reopen)()?),
         };
-        decoder.seek(secs)
+        let done = decoder.seek(secs);
+        if done.is_err() {
+            // it stayed where it was: at the start when just opened again (#1082)
+            self.decoder = None;
+        }
+        done
     }
 }
 
@@ -115,5 +120,45 @@ mod tests {
         assert!(matches!(decoder.next_chunk(1), Ok(None)));
         assert!(decoder.seek(0.0).is_err());
         assert!(matches!(decoder.next_chunk(1), Ok(None)));
+    }
+
+    /// ALAC and OGG refuse a jump to the very end of a file, WavPack one past
+    /// the end of a file cut short, and stay where they were: at the start when
+    /// just opened again.
+    #[test]
+    fn a_refused_jump_plays_nothing_1082() {
+        struct Refuses(OneChunk);
+        impl Decoder for Refuses {
+            fn spec(&self) -> OutputSpec {
+                unreachable!()
+            }
+            fn duration_secs(&self) -> Option<f64> {
+                unreachable!()
+            }
+            fn meta(&self) -> &TrackMeta {
+                unreachable!()
+            }
+            fn next_chunk(&mut self, max: usize) -> Result<Option<ChunkData>> {
+                self.0.next_chunk(max)
+            }
+            fn seek(&mut self, _: f64) -> Result<()> {
+                Err(AurisError::other("out of range"))
+            }
+        }
+        let new = || -> Box<dyn Decoder> {
+            Box::new(Refuses(OneChunk {
+                _open: Arc::default(),
+                left: 1,
+                fails: false,
+            }))
+        };
+        for read_first in [false, true] {
+            let mut decoder = UntilEnd::new(new(), || Ok(new()));
+            if read_first {
+                while let Ok(Some(_)) = decoder.next_chunk(1) {}
+            }
+            assert!(decoder.seek(9.0).is_err());
+            assert!(matches!(decoder.next_chunk(1), Ok(None)), "{read_first}");
+        }
     }
 }

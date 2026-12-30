@@ -1,5 +1,7 @@
-//! Pure helpers used by the HTTP handlers: encoding, content-types,
-//! HTML escaping and download naming.
+//! Helpers used by the HTTP handlers: encoding, content-types, HTML escaping,
+//! download naming, blocking IO off the async workers and outgoing GETs.
+
+use crate::{ApiError, ApiResult, AppState};
 
 /// Minimal percent-encoding for query parameters.
 pub fn urlencode(s: &str) -> String {
@@ -110,6 +112,58 @@ pub fn strip_ansi(s: &str) -> String {
         }
     }
     out
+}
+
+/// Runs a blocking IO operation (disk/network listing of sources,
+/// embedded cover probe...) on tokio's blocking thread pool
+/// instead of an async worker: the web UI stays responsive while browsing
+/// folders, even on a slow SMB source.
+pub(crate) async fn offload_io<T, F>(f: F) -> ApiResult<T>
+where
+    T: Send + 'static,
+    F: FnOnce() -> auris_core::Result<T> + Send + 'static,
+{
+    match tokio::task::spawn_blocking(f).await {
+        Ok(r) => r.map_err(ApiError::from),
+        Err(e) => Err(ApiError(auris_core::AurisError::other(format!(
+            "tâche d'IO interrompue: {e}"
+        )))),
+    }
+}
+
+/// Blocking HTTP GET (6 s max) via the injected fetcher, or reqwest by default.
+/// Returns the body if the response is 2xx, otherwise None.
+pub(crate) fn http_get(s: &AppState, url: &str) -> Option<String> {
+    if let Some(f) = &s.ext_http {
+        return f(url);
+    }
+    let url = url.to_string();
+    std::thread::spawn(move || {
+        reqwest::blocking::Client::builder()
+            .user_agent(concat!("Auris/", env!("CARGO_PKG_VERSION")))
+            .timeout(std::time::Duration::from_secs(6))
+            .build()
+            .ok()?
+            .get(&url)
+            .send()
+            .ok()?
+            .error_for_status()
+            .ok()?
+            .text()
+            .ok()
+    })
+    .join()
+    .ok()?
+}
+
+/// Async version of `http_get` (does not block the tokio executor).
+pub(crate) async fn http_get_async(s: &AppState, url: &str) -> Option<String> {
+    let s = s.clone();
+    let url = url.to_string();
+    tokio::task::spawn_blocking(move || http_get(&s, &url))
+        .await
+        .ok()
+        .flatten()
 }
 
 #[cfg(test)]

@@ -42,6 +42,16 @@ curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | sudo
 
 Then open **http://<machine-ip>:3000**.
 
+It installs the latest stable release. To follow the nightly, use this command
+instead, also each time you run it again:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | sudo bash -s -- --nightly
+```
+
+For your account only, without root, see
+[Install](install.md#install-script-linux).
+
 ## Links
 
 - [Source code](https://github.com/mjcc30/auris) · [Releases](https://github.com/mjcc30/auris/releases)

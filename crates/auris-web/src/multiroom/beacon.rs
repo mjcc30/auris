@@ -4,6 +4,7 @@ use std::net::{SocketAddr, UdpSocket};
 
 use super::sync::estimate_clock;
 use super::*;
+use auris_core::RwLockExt;
 
 /// Starts the beacon loop (send every 20 s + receive beacons from
 /// other instances, on its own thread) and the clock loop.
@@ -30,14 +31,12 @@ async fn clock_loop(state: AppState) {
 fn self_base(state: &AppState) -> String {
     let port = state
         .bound_addr
-        .read()
-        .unwrap()
+        .read_or_recover()
         .map(|a| a.port())
         .unwrap_or(3000);
     let ip = state
         .bound_addr
-        .read()
-        .unwrap()
+        .read_or_recover()
         .map(|a| a.ip())
         .filter(|ip| !ip.is_unspecified())
         .map(|ip| ip.to_string())
