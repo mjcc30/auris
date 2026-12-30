@@ -27,7 +27,7 @@ use serde_json::{Value, json};
 
 use auris_core::{BrowseEntry, PlayStatus, Track};
 
-use crate::{ApiResult, AppState, offload_io};
+use crate::{ApiResult, AppState, offload_io, util::volumio_track_type};
 
 /// Waits until the engine state satisfies `pred` (playback starts
 /// asynchronously: without waiting, a client reading the response right away would
@@ -63,10 +63,7 @@ fn track_v1(t: &Track) -> Value {
         "discNumber": t.disc_number,
         "year": t.year,
         "genre": t.genre,
-        "trackType": match t.format {
-            Some(auris_core::AudioFormat::Dsd { .. }) => "dsd",
-            _ => "pcm",
-        },
+        "trackType": t.format.map_or("pcm", volumio_track_type),
         "samplerate": t.format.and_then(|f| match f {
             auris_core::AudioFormat::Pcm { sample_rate, .. } => Some(sample_rate.to_string()),
             auris_core::AudioFormat::Dsd { sample_rate, .. } => Some(sample_rate.to_string()),
@@ -112,10 +109,7 @@ fn state_v1(s: &auris_core::PlayerState) -> Value {
             .unwrap_or_default(),
         "uri": cur.map(|t| t.uri.clone()).unwrap_or_default(),
         "service": "auris",
-        "trackType": fmt.map(|f| match f {
-            auris_core::AudioFormat::Dsd { .. } => "dsd",
-            _ => "pcm",
-        }).unwrap_or(""),
+        "trackType": fmt.map_or("", volumio_track_type),
         "samplerate": fmt
             .and_then(|f| match f {
                 auris_core::AudioFormat::Pcm { sample_rate, .. } => Some(sample_rate),
@@ -511,7 +505,7 @@ mod tests {
                 sample_rate: 192000,
                 bits: 24,
                 channels: 2,
-                codec: None,
+                codec: Some(auris_core::Codec::Flac),
             }),
             max_volume: 100,
             volume_mode: "software".into(),
@@ -531,6 +525,16 @@ mod tests {
         assert_eq!(v["bitdepth"], "24");
         assert_eq!(v["repeat"], 1);
         assert_eq!(v["albumart"], "/api/library/cover/t1");
+        assert_eq!(v["trackType"], "flac");
+    }
+
+    #[test]
+    fn a_known_codec_names_the_track_type_855() {
+        let mut t = track();
+        assert_eq!(track_v1(&t)["trackType"], "pcm");
+        let codec = auris_core::Codec::Mp3;
+        t.format = Some(AudioFormat::CodecOnly { codec });
+        assert_eq!(track_v1(&t)["trackType"], "mp3");
     }
 
     #[test]

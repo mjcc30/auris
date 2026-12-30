@@ -34,7 +34,8 @@ struct Fixture {
 async fn spawn(token: Option<&str>) -> Fixture {
     let root = unique_tmp("sharecover");
     std::fs::create_dir_all(root.join("music")).unwrap();
-    let src = Source::new_local("local1", root.join("music").to_str().unwrap());
+    let mut src = Source::new_local("local1", root.join("music").to_str().unwrap());
+    src.id = "local1".into(); // the URIs of the tracks name it
     let sources = Arc::new(SourcesManager::new(vec![src]).unwrap());
     let open = || Library::open(&root.join("db"), sources.clone()).unwrap();
     let lib = open();
@@ -46,6 +47,7 @@ async fn spawn(token: Option<&str>) -> Fixture {
         t.title = format!("Track {name}");
         t.has_cover = true;
         t.finalize_keys();
+        std::fs::write(root.join(format!("music/{name}.flac")), b"0123456789").unwrap();
         lib.upsert_track(&t).unwrap();
         lib.put_cover(&t.id, format!("cover of {name}").as_bytes())
             .unwrap();
@@ -205,6 +207,49 @@ async fn a_track_taken_out_of_a_shared_playlist_loses_its_cover() {
         .update_playlist(&list, None, None, Some(vec![f.one.id.clone()]))
         .unwrap();
     assert_eq!(f.get(&cover).await.status(), 404);
+}
+
+/// The streams of a link take a `Range` (#1066), which opens no more than the
+/// link does.
+#[tokio::test]
+async fn a_range_of_a_shared_stream_opens_no_more_than_the_link() {
+    let f = spawn(Some(TOKEN)).await;
+    let id = &f.one.id;
+    let range = async |path: &str, range: &str, funnel: bool| {
+        let mut r = reqwest::Client::new()
+            .get(format!("{}{path}", f.base))
+            .header("range", range);
+        if funnel {
+            r = r.header("Tailscale-Funnel-Request", "?1");
+        }
+        r.send().await.unwrap()
+    };
+    for (kind, token) in f.links() {
+        let url = match kind {
+            ShareKind::Track => format!("/share/{token}/stream"),
+            _ => format!("/share/{token}/stream/{id}"),
+        };
+        let r = range(&url, "bytes=-1", false).await;
+        assert_eq!(r.status(), 206, "{kind:?}");
+        assert_eq!(r.headers()["content-range"], "bytes 9-9/10", "{kind:?}");
+        assert_eq!(r.text().await.unwrap(), "9", "{kind:?}");
+        let r = range(&url, "bytes=10-", false).await;
+        assert_eq!(r.status(), 416, "{kind:?}");
+        assert_eq!(r.headers()["content-range"], "bytes */10", "{kind:?}");
+
+        let other = format!("/share/{token}/stream/{}", f.two.id);
+        assert_eq!(range(&other, "bytes=0-", false).await.status(), 404);
+        assert_eq!(range(&url, "bytes=0-", true).await.status(), 404);
+    }
+    let revoked = f.share(ShareKind::Track, id, None);
+    assert!(f.lib.delete_share(&revoked).unwrap());
+    let expired = f.share(ShareKind::Track, id, Some(-1));
+    for token in [revoked.as_str(), expired.as_str(), "0000"] {
+        for url in ["/stream".to_string(), format!("/stream/{id}")] {
+            let r = range(&format!("/share/{token}{url}"), "bytes=0-", false).await;
+            assert_eq!(r.status(), 404, "{token} {url}");
+        }
+    }
 }
 
 #[tokio::test]

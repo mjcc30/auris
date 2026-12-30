@@ -6,7 +6,7 @@
 use axum::{Json, Router, extract::State, routing::get};
 use serde::Serialize;
 
-use auris_core::{AudioFormat, DsdMode, EqBand, OutputMode, VolumeCurve, VolumeMode};
+use auris_core::{AudioFormat, DsdMode, EqBand, OutputMode, RwLockExt, VolumeCurve, VolumeMode};
 
 use crate::AppState;
 
@@ -52,7 +52,7 @@ pub struct SignalPath {
 
 async fn get_signal_path(State(s): State<AppState>) -> Json<SignalPath> {
     let st = s.engine.state();
-    let pb = s.settings.read().unwrap().playback.clone();
+    let pb = s.settings.read_or_recover().playback.clone();
     let cur = st.current;
     let uri = cur.as_ref().map(|t| t.uri.clone()).unwrap_or_default();
     let service = match auris_sources::resolve_uri(&uri) {
