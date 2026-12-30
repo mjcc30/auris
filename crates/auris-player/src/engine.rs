@@ -351,6 +351,23 @@ impl Engine {
         }
     }
 
+    fn read_workers(&mut self) {
+        let msgs: Vec<_> = self
+            .worker
+            .iter()
+            .flat_map(|w| w.msg_rx.try_iter())
+            .collect();
+        for m in msgs {
+            self.handle_worker_msg(m);
+        }
+        // one at a time: once queued, it speaks when it is the current track
+        while let Some(p) = self.pending_next.as_ref().filter(|p| p.queued.is_none())
+            && let Ok(m) = p.worker.msg_rx.try_recv()
+        {
+            self.handle_pending_msg(m);
+        }
+    }
+
     fn run(mut self) {
         loop {
             match self.cmd_rx.recv_timeout(self.tick()) {
@@ -358,25 +375,7 @@ impl Engine {
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
             }
-            let mut msgs: Vec<(bool, WorkerMsg)> = Vec::new();
-            if let Some(w) = &self.worker {
-                while let Ok(m) = w.msg_rx.try_recv() {
-                    msgs.push((false, m));
-                }
-            }
-            // once queued, it speaks when it is the current track
-            if let Some(p) = self.pending_next.as_ref().filter(|p| p.queued.is_none()) {
-                while let Ok(m) = p.worker.msg_rx.try_recv() {
-                    msgs.push((true, m));
-                }
-            }
-            for (pending, m) in msgs {
-                if pending {
-                    self.handle_pending_msg(m);
-                } else {
-                    self.handle_worker_msg(m);
-                }
-            }
+            self.read_workers();
             self.maybe_finalize_pending();
             self.follow_queued();
             self.release_faded();

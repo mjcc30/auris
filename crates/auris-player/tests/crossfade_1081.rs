@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
-use auris_core::{BrowserFrame, OutputMode, PlaybackSettings, Source, Track};
+use auris_core::{BrowserFrame, OutputMode, PlaybackSettings, RepeatMode, Source, Track};
 use auris_player::PlayerEngine;
 use auris_sources::SourcesManager;
 use tokio::sync::broadcast::{Receiver, error::TryRecvError};
@@ -218,4 +218,30 @@ fn a_late_fade_ends_with_the_first_track_1078() {
         .unwrap();
     assert!(step < 0.001, "the next track jumps by {step} at frame {at}");
     assert!(p.heard[end][1] > 0.999 && p.heard[end][0] < 0.001);
+}
+
+/// "Repeat one" with a fade went on to the next track of the list.
+#[test]
+fn a_track_repeated_alone_loops_without_a_fade_1082() {
+    let automix = PlaybackSettings {
+        automix: true,
+        automix_max_secs: 2,
+        ..Default::default()
+    };
+    // asked at the start, then once the next track waits for its turn
+    let cases = [
+        (crossfade(2.0), 0.0),
+        (automix.clone(), 0.0),
+        (crossfade(2.0), 1.0),
+        (automix, 1.0),
+    ];
+    at_once(cases, |(settings, asked)| {
+        let mut p = Player::play(44_100, &[4.0, 4.0], &settings);
+        p.wait("no sound", |p| p.heard.len() as f64 >= asked * 44_100.0);
+        p.engine.set_repeat(RepeatMode::One);
+        p.wait("three turns", |p| p.heard.len() > 12 * 44_100);
+        let at = p.heard.iter().position(|&[l, r]| l < 0.999 || r != 0.0);
+        assert_eq!(at, None, "not the first track alone, at full level");
+        assert_eq!(p.engine.state().queue_index, Some(0));
+    });
 }
