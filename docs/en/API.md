@@ -212,6 +212,25 @@ address (including the machine's own network address), for a request with an
 `Origin`, `Sec-Fetch-Site` or forwarding header, and for a `Host` that is not a
 loopback address; `401` without the access token when one is set.
 
+### Calls between two Auris (#991)
+
+With an access token, three routes also accept a caller that does not send it. The proof opens
+that one route and nothing else.
+
+- `GET /api/multiroom/clock` and `POST /api/multiroom/receive`, called by another Auris of a
+  multiroom group. The `401` carries `WWW-Authenticate: Auris-Peer <challenge>`. The caller sends
+  the same request again with `Authorization: Auris-Peer <challenge> <signature>`: an HMAC-SHA256,
+  with a key made from its own access token (PBKDF2), of the `self_id` of the device it calls, the
+  method, the path, the challenge and the body. A challenge works once, for 10 seconds on the clock
+  of the device that made it, so the clocks of the two devices may differ. The token itself is
+  never sent. Without a token on the called device, nothing is asked.
+- `POST /api/spotify/event`, called by the script that librespot runs, with a key made at each
+  start of Auris and given to librespot in its environment.
+
+What the signature does not do: it does not hide the request, which goes over plain HTTP, and a
+device that imitates a group member can try passwords at home on the signatures it gets. Choose a
+long random token.
+
 ## Settings (menu "Settings" à la Volumio Nova)
 
 | Method | Route | Description |
