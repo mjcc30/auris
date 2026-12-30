@@ -86,12 +86,11 @@ impl SourcesManager {
             .ok_or_else(|| AurisError::other("archive sans dossier parent"))?;
         let arc2 = arc.clone();
         let dest2 = dest.clone();
-        tokio::task::spawn_blocking(move || {
+        crate::blocking(move || {
             ziparch::extract_archive(&arc2, &dest2, |done, total| on_progress(done, total))
                 .map_err(AurisError::other)
         })
-        .await
-        .map_err(|e| AurisError::other(format!("extract join: {e}")))?
+        .await?
     }
 
     /// Lists the sources we can copy to (writable).

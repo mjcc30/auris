@@ -204,7 +204,7 @@ async fn get_remote_access(State(s): State<AppState>) -> Json<RemoteAccess> {
 /// Status of the Tailscale binary Auris can use (#874).
 async fn get_tailscale_status(State(s): State<AppState>) -> Json<TailscaleStatus> {
     let dd = s.data_dir.clone();
-    let res = tokio::task::spawn_blocking(move || auris_sources::tailscale::status(&dd)).await;
+    let res = auris_sources::blocking(move || auris_sources::tailscale::status(&dd)).await;
     Json(res.unwrap_or_else(|_| auris_sources::tailscale::status(&s.data_dir)))
 }
 
@@ -212,7 +212,7 @@ async fn get_tailscale_status(State(s): State<AppState>) -> Json<TailscaleStatus
 /// Auris-managed bin dir (#874). The UI asks for consent before calling.
 async fn post_tailscale_install(State(s): State<AppState>) -> Json<serde_json::Value> {
     let dd = s.data_dir.clone();
-    let res = tokio::task::spawn_blocking(move || auris_sources::tailscale::install(&dd)).await;
+    let res = auris_sources::blocking(move || auris_sources::tailscale::install(&dd)).await;
     match res {
         Ok(Ok(i)) => Json(serde_json::to_value(i).unwrap_or_default()),
         Ok(Err(e)) => Json(serde_json::json!({ "installed": false, "error": e.to_string() })),

@@ -35,6 +35,9 @@ pub enum AurisError {
     Io(#[from] std::io::Error),
     #[error("json: {0}")]
     Json(#[from] serde_json::Error),
+    /// A contained panic (#1129): its details are only in the log.
+    #[error("internal error, see the log of the server")]
+    Internal,
     #[error("autre: {0}")]
     Other(String),
 }
