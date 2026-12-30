@@ -71,10 +71,12 @@ pub fn setup_dop_format(rate: u32, device: Option<String>) -> Result<()> {
     Ok(())
 }
 
-/// `true` if the current binary is a development build (`…/target/debug/…`),
-/// which a GitHub release must never auto-replace (#206).
+/// `true` for a binary run from a Cargo build folder, which a GitHub release must
+/// never auto-replace (#206). Cargo keeps a `.cargo-lock` beside what it builds,
+/// whatever the target folder is named (#976); no package or installer ships one.
 fn exe_is_dev_build(path: &std::path::Path) -> bool {
-    path.components().any(|c| c.as_os_str() == "target")
+    path.parent()
+        .is_some_and(|dir| dir.join(".cargo-lock").is_file())
 }
 
 /// Whether `auris update` has something to install. An `Ok` check with `error`
@@ -160,17 +162,46 @@ mod tests {
     }
 
     #[test]
-    fn exe_is_dev_build_detecte_le_dossier_target() {
-        // "/" separators are valid on Windows and Unix ("\" is not on Unix)
-        assert!(exe_is_dev_build(std::path::Path::new(
-            "C:/Users/x/repo/target/debug/auris.exe"
-        )));
-        assert!(exe_is_dev_build(std::path::Path::new(
-            "/opt/repo/target/release/auris"
-        )));
-        assert!(!exe_is_dev_build(std::path::Path::new(
-            "C:/Program Files/Auris/auris.exe"
-        )));
-        assert!(!exe_is_dev_build(std::path::Path::new("/usr/bin/auris")));
+    fn a_build_is_told_from_an_install_whatever_the_folder_976() {
+        let dir = std::env::temp_dir().join(format!("auris-976-{}", std::process::id()));
+        let program = |folder: &str, beside: &[&str]| {
+            let folder = dir.join(folder);
+            std::fs::create_dir_all(&folder).unwrap();
+            for name in beside {
+                std::fs::write(folder.join(name), "").unwrap();
+            }
+            folder.join("auris")
+        };
+        for folder in [
+            "target-976/debug",
+            "cache/armv7-unknown-linux-gnueabihf/release",
+        ] {
+            assert!(
+                exe_is_dev_build(&program(folder, &[".cargo-lock"])),
+                "{folder}"
+            );
+        }
+        for (folder, beside) in [
+            // .deb, .rpm, install.sh, disk images, Docker image
+            ("usr/local/bin", &["auris.old"][..]),
+            // Windows installer
+            ("Program Files/Auris", &["auris-launcher.exe", "auris.ico"]),
+            // portable archive, unpacked in a folder that happens to be named `target`
+            ("target/portable", &["auris-launcher.exe"]),
+        ] {
+            assert!(!exe_is_dev_build(&program(folder, beside)), "{folder}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_build_folder_of_this_cargo_is_recognised_976() {
+        // The real layout: the test itself runs from somewhere below a profile folder.
+        let test = std::env::current_exe().unwrap();
+        let profile = test
+            .ancestors()
+            .find(|d| d.join(".cargo-lock").is_file())
+            .expect("Cargo locks the folder of a profile");
+        assert!(exe_is_dev_build(&profile.join("auris")));
     }
 }
