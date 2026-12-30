@@ -27,7 +27,7 @@ mod peer_auth;
 mod sync;
 
 pub use beacon::spawn_beacon;
-pub use handlers::*;
+pub(crate) use handlers::router;
 pub(crate) use peer_auth::require_peer;
 
 const MCAST: Ipv4Addr = Ipv4Addr::new(239, 255, 255, 251);

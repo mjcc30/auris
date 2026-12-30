@@ -44,14 +44,14 @@ pub(super) fn write_event_script(data_dir: &Path, port: u16) -> ApiResult<PathBu
 }
 
 #[derive(Deserialize)]
-pub struct SpotEvent {
+pub(super) struct SpotEvent {
     event: Option<String>,
     track_id: Option<String>,
     position_ms: Option<String>,
 }
 
 /// Webhook called by the librespot `--onevent` script on each event.
-pub async fn post_event(
+pub(super) async fn post_event(
     State(s): State<AppState>,
     body: Option<Json<SpotEvent>>,
 ) -> ApiResult<Json<SpotStatus>> {

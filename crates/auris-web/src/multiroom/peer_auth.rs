@@ -12,6 +12,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use auris_core::MutexExt;
 use axum::{
     body::{Body, to_bytes},
     extract::Request,
@@ -74,7 +75,10 @@ impl PeerAuth {
         let date = Duration::from_millis(date);
         let now = self.started.elapsed();
         let fresh = |date: Duration| now.saturating_sub(date) <= CHALLENGE_TTL;
-        let mut used = self.used.lock().unwrap();
+        // after a panic the list may miss one: nothing is accepted any more
+        let Ok(mut used) = self.used.lock() else {
+            return false;
+        };
         used.retain(|_, date| fresh(*date));
         fresh(date) && used.insert(challenge.to_string(), date).is_none()
     }
@@ -83,7 +87,7 @@ impl PeerAuth {
     /// the signature cannot have it accepted elsewhere.
     fn sign(&self, token: &str, peer: &str, request: [&[u8]; 3], challenge: &str) -> String {
         let key = {
-            let mut kept = self.key.lock().unwrap();
+            let mut kept = self.key.lock_or_recover();
             match &*kept {
                 Some((of, key)) if of == token => *key,
                 _ => {
@@ -177,6 +181,16 @@ mod tests {
         assert!(!a.spend(&second), "too old");
         assert!(a.spend(&a.challenge()));
         assert_eq!(a.used.lock().unwrap().len(), 1, "old ones are forgotten");
+
+        let next = a.challenge();
+        let held = std::thread::scope(|s| {
+            let hold = || {
+                let _held = a.used.lock().unwrap();
+                panic!("simulated poison");
+            };
+            s.spawn(hold).join()
+        });
+        assert!(held.is_err() && !a.spend(&next), "refused when in doubt");
     }
 
     #[test]

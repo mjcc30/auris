@@ -15,20 +15,24 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use axum::{Json, extract::State, http::HeaderMap};
+use axum::{
+    Json, Router,
+    extract::State,
+    http::HeaderMap,
+    routing::{get, post},
+};
 use serde::Serialize;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 
-use auris_core::SpotifySettings;
+use auris_core::{MutexExt, RwLockExt, SpotifySettings};
 
 use crate::{ApiResult, AppState};
 
 mod event;
 mod librespot;
 
-pub use event::post_event;
-use event::{EVENT_KEY_ENV, EVENT_KEY_HEADER, write_event_script};
+use event::{EVENT_KEY_ENV, EVENT_KEY_HEADER, post_event, write_event_script};
 use librespot::{build_args, default_backend, device_name, probe_librespot};
 
 const LOG_TAIL: usize = 200;
@@ -124,7 +128,7 @@ impl SpotHub {
     }
 
     pub fn status(&self) -> SpotStatus {
-        let inner = self.inner.lock().unwrap();
+        let inner = self.inner.lock_or_recover();
         match &inner.status {
             Some(s) => s.clone(),
             None => {
@@ -135,7 +139,7 @@ impl SpotHub {
     }
 
     fn with_status<R>(&self, f: impl FnOnce(&mut SpotStatus) -> R) -> R {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = self.inner.lock_or_recover();
         if inner.status.is_none() {
             let (ok, ver) = probe_librespot(&self.bin);
             inner.status = Some(SpotStatus::idle(ok, ver));
@@ -146,7 +150,7 @@ impl SpotHub {
     /// Starts librespot with the Spotify source configuration (#737).
     pub async fn start(self: &Arc<Self>, s: &AppState) -> ApiResult<SpotStatus> {
         {
-            let inner = self.inner.lock().unwrap();
+            let inner = self.inner.lock_or_recover();
             if let Some(st) = &inner.status
                 && st.running
             {
@@ -185,12 +189,11 @@ impl SpotHub {
         }
         let port = s
             .bound_addr
-            .read()
-            .unwrap()
+            .read_or_recover()
             .map(|a| a.port())
             .unwrap_or(3000);
         let script = write_event_script(&s.data_dir, port)?;
-        let fallback_name = s.settings.read().unwrap().system.device_name.clone();
+        let fallback_name = s.settings.read_or_recover().system.device_name.clone();
         let args = build_args(&cfg, &s.data_dir, &script, &fallback_name);
 
         let mut cmd = Command::new(&self.bin);
@@ -222,7 +225,7 @@ impl SpotHub {
             push_log(&mut st.log, format!("args: {}", args.join(" ")));
         });
         {
-            self.inner.lock().unwrap().child = Some(child.clone());
+            self.inner.lock_or_recover().child = Some(child.clone());
         }
         let hub = self.clone();
         tokio::spawn(async move {
@@ -233,7 +236,7 @@ impl SpotHub {
 
     /// Stops librespot (kills the process).
     pub async fn stop(&self) -> ApiResult<SpotStatus> {
-        let child = { self.inner.lock().unwrap().child.take() };
+        let child = { self.inner.lock_or_recover().child.take() };
         if let Some(c) = child {
             let mut c = c.lock().await;
             let _ = c.kill().await;
@@ -300,7 +303,7 @@ impl SpotHub {
                 }
             }
         }
-        self.inner.lock().unwrap().child = None;
+        self.inner.lock_or_recover().child = None;
         for t in tasks {
             let _ = t.await;
         }
@@ -334,16 +337,25 @@ fn push_log(log: &mut Vec<String>, line: String) {
 
 // ---------- handlers axum ----------
 
-pub async fn get_status(State(s): State<AppState>) -> Json<SpotStatus> {
+/// `event` is called by the script of librespot: see [`SpotHub::sent_event`].
+pub(crate) fn router() -> Router<AppState> {
+    Router::new()
+        .route("/api/spotify/status", get(get_status))
+        .route("/api/spotify/start", post(post_start))
+        .route("/api/spotify/stop", post(post_stop))
+        .route("/api/spotify/event", post(post_event))
+}
+
+async fn get_status(State(s): State<AppState>) -> Json<SpotStatus> {
     Json(s.spotify.status())
 }
 
-pub async fn post_start(State(s): State<AppState>) -> ApiResult<Json<SpotStatus>> {
+async fn post_start(State(s): State<AppState>) -> ApiResult<Json<SpotStatus>> {
     let st = s.spotify.start(&s).await?;
     Ok(Json(st))
 }
 
-pub async fn post_stop(State(s): State<AppState>) -> ApiResult<Json<SpotStatus>> {
+async fn post_stop(State(s): State<AppState>) -> ApiResult<Json<SpotStatus>> {
     let st = s.spotify.stop().await?;
     s.engine.set_dac_shared(false);
     Ok(Json(st))

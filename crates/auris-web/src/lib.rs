@@ -9,7 +9,6 @@ use axum::{
     Json, Router,
     http::StatusCode,
     response::{IntoResponse, Response},
-    routing::{delete, get, post},
 };
 
 use auris_core::{Alarm, AurisError, MutexExt, PlayStatus, RwLockExt, WsEvent};
@@ -120,31 +119,6 @@ pub fn router(state: AppState) -> Router {
             }
         });
     }
-    let api = Router::new()
-        // Spotify Connect (librespot) — #24
-        .route("/api/spotify/status", get(spotify::get_status))
-        .route("/api/spotify/start", post(spotify::post_start))
-        .route("/api/spotify/stop", post(spotify::post_stop))
-        .route("/api/spotify/event", post(spotify::post_event))
-        // multiroom / grouping — #23
-        .route("/api/multiroom/state", get(multiroom::get_state))
-        .route("/api/multiroom/clock", get(multiroom::get_clock))
-        .route("/api/multiroom/groups", post(multiroom::post_group))
-        .route(
-            "/api/multiroom/groups/{id}",
-            delete(multiroom::delete_group),
-        )
-        .route(
-            "/api/multiroom/groups/{id}/members",
-            post(multiroom::post_member),
-        )
-        .route("/api/multiroom/play", post(multiroom::post_play))
-        .route("/api/multiroom/pause", post(multiroom::post_pause))
-        .route("/api/multiroom/stop", post(multiroom::post_stop))
-        .route("/api/multiroom/seek", post(multiroom::post_seek))
-        .route("/api/multiroom/volume", post(multiroom::post_volume))
-        .route("/api/multiroom/receive", post(multiroom::post_receive));
-
     // Public routes even when an access token is configured (#97):
     // authentication, share links (token in the URL) and the DLNA speaker
     // (UPnP has no standard auth mechanism).
@@ -156,7 +130,10 @@ pub fn router(state: AppState) -> Router {
 
     // The rest of the API is protected by the access token if configured (#97).
     let protected = Router::new()
-        .merge(api)
+        // Spotify Connect (librespot) — #24
+        .merge(spotify::router())
+        // multiroom / grouping — #23
+        .merge(multiroom::router())
         // player, queue and audio outputs — #621
         .merge(player_routes::router())
         .merge(output_routes::router())
