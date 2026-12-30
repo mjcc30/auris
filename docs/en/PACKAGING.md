@@ -22,9 +22,11 @@ release binaries (assets `auris-<target>`):
 
 1. Push a `vX.Y.Z` tag → `release.yml` builds the binaries (Linux gnu x86_64/aarch64/armv7,
    macOS arm64, Windows x64), the packages (`.deb`, `.rpm`, Windows installer, flatpak)
-   and `checksums.txt`, then waits for the approval of the `release` environment ;
-   `docker.yml` publishes the `ghcr.io/mjcc30/auris` image (amd64 + arm64) in parallel.
-   The run stops before the builds when the tag is not the version of
+   and `checksums.txt`, then waits for the approval of the `release` environment.
+   `docker.yml` builds the `ghcr.io/mjcc30/auris` image (amd64 + arm64) in parallel and
+   waits for its own approval: approve `release.yml` first, then `docker.yml` once the
+   GitHub release exists (#985).
+   The `release.yml` run stops before the builds when the tag is not the version of
    `crates/auris/Cargo.toml`, or when [CHANGELOG.md](CHANGELOG.md) has no `## X.Y.Z`
    section: that section is the text of the release page and of the update window.
    A pull request that touches `release.yml` or the `flatpak`, `rpm` or `windows` folder of
@@ -232,8 +234,11 @@ The CI `packaging-lint` job runs this script on every push/PR.
 ## Docker, CasaOS & Yunohost
 
 - **Docker image**: `docker.yml` builds and pushes `ghcr.io/mjcc30/auris`:
-  - `v*.*.*` tag / published release → semver tags + **`latest`** (stable) ;
-  - push to `main` → **`edge`** (latest main) + `sha` tag.
+  - `v*.*.*` tag / published release → semver tags + **`latest`** (stable), only
+    after the approval of the `release` environment and if the GitHub release exists
+    (#985). Until then the images are only tagged `staging-vX.Y.Z-<arch>`. If the
+    approval came too early, re-run the failed jobs once the release is published;
+  - push to `main` → **`edge`** (latest main) + `sha` tag, without approval.
   The sidebar shows the version and the commit of the running container (#192);
   the same commit, in full, is on the image:
   `docker inspect ghcr.io/mjcc30/auris:edge --format '{{index .Config.Labels "org.opencontainers.image.revision"}}'`.

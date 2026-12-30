@@ -24,6 +24,7 @@ while IFS= read -r f; do
     Dockerfile|.dockerignore) tools=true ;;   # tested by tools/test_docker_workflow.py
     install.sh|uninstall.sh|.github/projections/*) tools=true ;;   # tested by tools/test_*.py
     packaging/auris-self-install*) pkg=true; tools=true ;;   # tested by tools/test_self_install.py
+    packaging/nix/*) pkg=true; tools=true ;;   # tested by tools/test_nix_update.py
     packaging/*) pkg=true ;;
     ui/*) ui=true ;;
     .github/workflows/*|.gitlab-ci.yml) ci=true; tools=true ;;   # guarded by tools/test_*.py

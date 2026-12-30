@@ -37,10 +37,14 @@ reaches your DAC exactly as stored, unaltered — up to **DSD256**.
 ## One-line install
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | sudo bash -s -- --system
 ```
 
 Then open **http://<machine-ip>:3000**.
+
+It installs the latest stable release. To follow the nightly, add `--nightly` after
+`--system`, also each time you run it again. For your account only, without root, see
+[Install](install.md#install-script-linux).
 
 ## Links
 
