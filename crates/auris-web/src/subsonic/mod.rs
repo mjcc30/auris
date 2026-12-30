@@ -50,6 +50,8 @@ use axum::{Router, routing::get};
 
 use crate::AppState;
 
+pub(crate) use media::file_response;
+
 pub(super) const SUBSONIC_VERSION: &str = "1.16.1";
 
 pub fn router() -> Router<AppState> {
