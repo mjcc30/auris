@@ -421,6 +421,26 @@ pub(in crate::engine) fn spawn_worker(
                     tracing::debug!("worker: EOF decode apres {pushed_frames} trames");
                 }
                 Err(e) => {
+                    // the fade may have begun without the analysis: what is held
+                    // is all the sound this track will ever give (#1150)
+                    let mut carried = None;
+                    if !flush_hold(
+                        &mut hold,
+                        &mut stretch,
+                        &mut prod,
+                        &cmd_rx,
+                        generation,
+                        &mut carried,
+                        &mut ready,
+                    ) {
+                        return;
+                    }
+                    if let Some(c) = carried {
+                        apply!(c);
+                    }
+                    if generation != here {
+                        continue; // the failure comes from before the jump
+                    }
                     ended.store(true, Ordering::SeqCst);
                     let _ = msg_tx.send(WorkerMsg::Error(e.to_string()));
                     told = true;

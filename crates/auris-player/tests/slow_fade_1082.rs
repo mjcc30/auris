@@ -275,6 +275,33 @@ fn a_next_track_that_breaks_does_not_stop_the_list_1082() {
     });
 }
 
+/// The fade starts while the second piece is awaited, which then never comes.
+/// The first one, 6 s held for the analysis of automix, was thrown away: silence
+/// from the end of the first track to the third one.
+#[test]
+fn what_automix_held_is_heard_when_the_track_breaks_1150() {
+    let broken = |from| {
+        if (PIECE..=5 * PIECE).contains(&from) {
+            std::thread::sleep(Duration::from_secs(3)); // refused, but late
+            return None;
+        }
+        at_once_answered(from)
+    };
+    let mut p = Player::play(
+        44_100,
+        &automix(),
+        vec![
+            (6, Box::new(at_once_answered)),
+            (40, Box::new(broken)),
+            (4, Box::new(at_once_answered)),
+        ],
+    );
+    p.silence_until("stuck", |p| {
+        p.hears(1) || p.engine.state().queue_index == Some(2)
+    });
+    assert!(p.hears(1), "nothing heard of the track that breaks");
+}
+
 /// The next track opens after the end of the first one. The engine gave it up
 /// then, to open it a second time.
 #[test]
