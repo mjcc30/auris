@@ -307,11 +307,9 @@ impl Engine {
         }
     }
 
-    /// Does not wait for that decoder: in the middle of a slow download, it would
-    /// hold a jump or a stop for seconds.
     pub(super) fn stop_faded(&mut self) {
         if let Some(w) = self.fading.take() {
-            let _ = w.cmd_tx.send(WorkerCmd::Stop);
+            w.leave();
         }
     }
 

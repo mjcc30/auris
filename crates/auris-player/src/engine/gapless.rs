@@ -196,7 +196,7 @@ impl Engine {
             sent = !q.handover.cancel();
             m.send(MixerCmd::BackToCurrent);
         }
-        p.worker.stop();
+        p.worker.leave();
         sent
     }
 

@@ -87,10 +87,17 @@ pub(in crate::engine) struct PendingReady {
 /// Max time `WorkerHandle::stop` waits for the worker to exit before
 /// detaching it (#770): a worker blocked in a long I/O read (network
 /// stream, slow disk) must not freeze the engine thread in `join()`
-/// indefinitely — no command would be processed and no error surfaced.
-pub(in crate::engine) const STOP_JOIN_TIMEOUT: Duration = Duration::from_millis(3000);
+/// indefinitely — no command would be processed and no error surfaced. One that
+/// decodes, or reads a sound card, answers well before.
+pub(in crate::engine) const STOP_JOIN_TIMEOUT: Duration = Duration::from_millis(300);
 
 impl WorkerHandle {
+    /// Stops the decoder without waiting for it: in the middle of a slow
+    /// download, it would hold a jump for seconds.
+    pub(in crate::engine) fn leave(self) {
+        let _ = self.cmd_tx.send(WorkerCmd::Stop);
+    }
+
     pub(in crate::engine) fn stop(mut self) {
         let _ = self.cmd_tx.send(WorkerCmd::Stop);
         if let Some(j) = self.join.take() {

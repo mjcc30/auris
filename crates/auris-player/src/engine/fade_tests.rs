@@ -417,3 +417,35 @@ fn a_failure_told_with_the_opening_waits_for_its_turn_1082() {
     s.engine.read_workers();
     assert!(s.engine.pending_skip.is_some(), "its failure is lost");
 }
+
+/// The next track is in the middle of a slow download.
+#[test]
+fn nobody_waits_for_the_next_track_given_up_1078() {
+    for cmd in [Command::Seek(1.0), Command::RemoveQueueItems(1..2)] {
+        let mut s = Scene::new();
+        let slow = std::thread::spawn(|| std::thread::sleep(Duration::from_secs(2)));
+        s.engine.pending_next.as_mut().unwrap().worker.join = Some(slow);
+        let name = format!("{cmd:?}");
+        let asked = Instant::now();
+        s.engine.run_command(cmd);
+        s.engine.follow_queued();
+        assert!(asked.elapsed() < Duration::from_secs(1), "{name} is late");
+        assert!(s.engine.pending_next.is_none(), "{name}");
+        assert!(s.next.stopped(), "{name}");
+    }
+}
+
+/// The decoder of the current track is in the middle of a slow download.
+#[test]
+fn stop_and_next_do_not_wait_for_a_slow_download_1078() {
+    for cmd in [Command::Stop, Command::Next] {
+        let mut s = Scene::new();
+        let slow = std::thread::spawn(|| std::thread::sleep(Duration::from_secs(2)));
+        s.engine.worker.as_mut().unwrap().join = Some(slow);
+        let name = format!("{cmd:?}");
+        let asked = Instant::now();
+        s.engine.run_command(cmd);
+        assert!(asked.elapsed() < Duration::from_secs(1), "{name} is late");
+        assert!(s.first.stopped(), "{name}");
+    }
+}
