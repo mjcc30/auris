@@ -17,8 +17,9 @@ use std::time::{Duration, Instant};
 use auris_core::{AurisError, MutexExt, Result, verify_sha256};
 use serde::Serialize;
 
-/// GitHub API: latest yt-dlp release.
-const RELEASE_API: &str = "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest";
+/// yt-dlp release pages. Not the REST API: it refuses an address past 60
+/// requests an hour, while these links keep answering (#1077).
+const RELEASES: &str = "https://github.com/yt-dlp/yt-dlp/releases";
 /// Checksums asset published with every release.
 const SUMS_ASSET: &str = "SHA2-256SUMS";
 const UA: &str = concat!("auris/", env!("CARGO_PKG_VERSION"));
@@ -131,23 +132,15 @@ pub fn expected_sha256(sums: &str, asset: &str) -> Option<String> {
     })
 }
 
-/// `browser_download_url` of the asset `name` in a release document.
-fn download_url(rel: &serde_json::Value, name: &str, tag: &str) -> Result<String> {
-    rel["assets"]
-        .as_array()
-        .and_then(|a| a.iter().find(|x| x["name"].as_str() == Some(name)))
-        .and_then(|x| x["browser_download_url"].as_str())
-        .map(str::to_string)
-        .ok_or_else(|| AurisError::other(format!("asset {name} introuvable dans la release {tag}")))
+/// Downloads the latest yt-dlp release into `<data_dir>/bin/` (HTTP).
+pub fn install(data_dir: &Path) -> Result<InstallReport> {
+    install_from(data_dir, RELEASES)
 }
 
-/// Downloads the latest yt-dlp release into `<data_dir>/bin/` through
-/// `fetch` (injected in tests: no network). The asset SHA256 is verified
-/// against the release's `SHA2-256SUMS` before anything is written (#832).
-pub fn install_with(
-    data_dir: &Path,
-    fetch: &dyn Fn(&str) -> Result<Vec<u8>>,
-) -> Result<InstallReport> {
+/// `install` from the release pages at `releases` (a local server in tests).
+/// The latest tag is resolved once, so the binary and `SHA2-256SUMS` come from
+/// the same release. The SHA256 is verified before anything is written (#832).
+fn install_from(data_dir: &Path, releases: &str) -> Result<InstallReport> {
     let os = std::env::consts::OS;
     let arch = std::env::consts::ARCH;
     let asset = asset_for_platform(os, arch).ok_or_else(|| {
@@ -157,15 +150,40 @@ pub fn install_with(
         ))
     })?;
 
-    // Latest release via the GitHub API (resolves the tag + asset URLs).
-    let rel: serde_json::Value = serde_json::from_slice(&fetch(RELEASE_API)?)
-        .map_err(|e| AurisError::other(format!("lecture de la release: {e}")))?;
-    let tag = rel["tag_name"].as_str().unwrap_or("").to_string();
-    let asset_url = download_url(&rel, asset, &tag)?;
-    let sums_url = download_url(&rel, SUMS_ASSET, &tag)?;
+    let client = reqwest::blocking::Client::builder()
+        .user_agent(UA)
+        .timeout(Duration::from_secs(120))
+        .build()
+        .map_err(|e| AurisError::other(format!("création du client HTTP: {e}")))?;
+    let send = |request: reqwest::blocking::RequestBuilder, url: &str| {
+        request
+            .send()
+            .and_then(|r| r.error_for_status())
+            .map_err(|e| AurisError::Network(crate::get_error(url, e)))
+    };
 
-    let bytes = fetch(&asset_url)?;
-    let sums = fetch(&sums_url)?;
+    // "<releases>/latest" redirects to "<releases>/tag/<tag>".
+    let latest = format!("{releases}/latest");
+    let page = send(client.head(&latest), &latest)?;
+    let tag = page
+        .url()
+        .as_str()
+        .strip_prefix(&format!("{releases}/tag/"))
+        .filter(|t| !t.is_empty() && !t.contains(['/', '?', '#']))
+        .ok_or_else(|| {
+            AurisError::other(format!("no latest yt-dlp version announced at {latest}"))
+        })?
+        .to_string();
+
+    let download = |name: &str| -> Result<Vec<u8>> {
+        let url = format!("{releases}/download/{tag}/{name}");
+        send(client.get(&url), &url)?
+            .bytes()
+            .map(|b| b.to_vec())
+            .map_err(|e| AurisError::Network(crate::get_error(&url, e)))
+    };
+    let bytes = download(asset)?;
+    let sums = download(SUMS_ASSET)?;
     let sums = String::from_utf8_lossy(&sums);
     let expected = expected_sha256(&sums, asset).ok_or_else(|| {
         AurisError::other(format!(
@@ -189,25 +207,6 @@ pub fn install_with(
         asset: asset.to_string(),
         release: tag,
     })
-}
-
-/// Downloads the latest yt-dlp release into `<data_dir>/bin/` (HTTP).
-pub fn install(data_dir: &Path) -> Result<InstallReport> {
-    let client = reqwest::blocking::Client::builder()
-        .user_agent(UA)
-        .timeout(Duration::from_secs(120))
-        .build()
-        .map_err(|e| AurisError::other(format!("création du client HTTP: {e}")))?;
-    let fetch = |url: &str| -> Result<Vec<u8>> {
-        client
-            .get(url)
-            .send()
-            .and_then(|r| r.error_for_status())
-            .and_then(|r| r.bytes())
-            .map(|b| b.to_vec())
-            .map_err(|e| AurisError::Network(crate::get_error(url, e)))
-    };
-    install_with(data_dir, &fetch)
 }
 
 /// Atomic write of the binary into `<data_dir>/bin/`: temporary file then

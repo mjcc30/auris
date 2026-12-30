@@ -57,6 +57,34 @@ fn reading_past_a_failed_download_reports_end_of_stream() {
     let _ = fs::remove_dir_all(dir);
 }
 
+struct PanickingSource(Cursor<Vec<u8>>);
+
+impl Read for PanickingSource {
+    fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+        panic!("simulated bug in a source")
+    }
+}
+
+impl Seek for PanickingSource {
+    fn seek(&mut self, position: SeekFrom) -> std::io::Result<u64> {
+        self.0.seek(position)
+    }
+}
+
+/// Without it the player waits for ever, and the next downloads too.
+#[test]
+fn a_panic_of_the_source_is_an_error_for_the_reader_1129() {
+    let dir = test_dir();
+    let cache = StreamCache::with_limit(dir.clone(), 1024 * 1024);
+    for key in ["archive://item/one", "archive://item/two"] {
+        let source = PanickingSource(Cursor::new(vec![7; 100]));
+        let mut reader = cache.open(key, Box::new(source), false).unwrap();
+        let err = reader.read(&mut [0; 4]).unwrap_err();
+        assert!(err.to_string().contains("internal error"), "{err}");
+    }
+    let _ = fs::remove_dir_all(dir);
+}
+
 #[test]
 fn seeking_far_ahead_reads_directly_instead_of_waiting_for_the_download() {
     let dir = test_dir();

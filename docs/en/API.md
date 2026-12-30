@@ -89,6 +89,15 @@ MiB"}`. The other routes that read JSON keep a limit of 2 MB.
 | DELETE | `/api/queue/{index}` | removes |
 | POST | `/api/queue/clear` | clears (and stops) |
 
+A folder given to `/api/player/play`, `/api/queue/add` or `/api/queue/add-next`
+becomes its tracks, never one entry of the queue. Local, USB, SMB, UPnP and
+archive.org folders are walked with their sub-folders. A folder of an online
+service (Qobuz, Tidal, Deezer, Jamendo, YouTube, Spotify), and an archive.org
+page of items, gives its own tracks only, in the order of its list. A folder
+without such a track, or a service that does not answer, is refused (`400`, a
+sentence in `error`) and the queue stays as it is. An empty local or network
+folder is refused by `play` and adds nothing with the two others.
+
 ## Library
 
 | Method | Route | Description |

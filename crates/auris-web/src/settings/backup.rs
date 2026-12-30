@@ -287,9 +287,8 @@ pub(super) async fn post_backup_webdav(
     let url = format!("{}/{}", b.url.trim_end_matches('/'), name);
     let (user, password) = (b.user.clone(), b.password.clone());
     let pushed = url.clone();
-    tokio::task::spawn_blocking(move || webdav_put(&url, bytes, &user, &password))
-        .await
-        .map_err(|e| AurisError::other(format!("join webdav: {e}")))?
+    auris_sources::blocking(move || webdav_put(&url, bytes, &user, &password))
+        .await?
         .map_err(AurisError::other)?;
     Ok(Json(serde_json::json!({"pushed": pushed, "bytes": len})))
 }
@@ -305,9 +304,8 @@ pub(super) async fn post_restore_webdav(
     }
     let (user, password) = (b.user.clone(), b.password.clone());
     let url = b.url.clone();
-    let bytes = tokio::task::spawn_blocking(move || webdav_get(&url, &user, &password))
-        .await
-        .map_err(|e| AurisError::other(format!("join webdav: {e}")))?
+    let bytes = auris_sources::blocking(move || webdav_get(&url, &user, &password))
+        .await?
         .map_err(AurisError::other)?;
     restore_from_zip(&s, &bytes)
 }

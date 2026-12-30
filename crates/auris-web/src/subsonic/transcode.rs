@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 
-use auris_core::{AudioFormat, MutexExt, Track};
+use auris_core::{AudioFormat, MutexExt, Track, contain_async};
 use axum::{
     Router,
     body::Body,
@@ -203,7 +203,8 @@ impl Conversion {
         };
         let mut out = child.stdout.take()?;
         let (tx, mut rx) = mpsc::channel(2);
-        tokio::spawn(async move {
+        // after a panic the client gets an error: the end was not sent (#1129)
+        tokio::spawn(contain_async(async move {
             // `server` lasts as long as the process
             let mut place = Some(place);
             loop {
@@ -232,7 +233,7 @@ impl Conversion {
             }
             // also waits for its end: no zombie
             let _ = child.kill().await;
-        });
+        }));
         let Some(Some(first)) = rx.recv().await else {
             tracing::warn!("subsonic: ffmpeg cannot convert {}", t.id);
             return None;
@@ -275,6 +276,7 @@ async fn serve(
             file_response(&t, file, &headers).await
         }),
     );
+    let app = app.layer(axum::middleware::from_fn(crate::contain::request));
     server.spawn(async move {
         let _ = axum::serve(listener, app).await;
     });
