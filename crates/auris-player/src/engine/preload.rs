@@ -122,13 +122,14 @@ impl Engine {
         let xf_frames = (xf_ms as f64 / 1000.0) * rate as f64;
         let start = (dur * rate as f64 - xf_frames).max(0.0) as u64;
         if position >= start {
-            self.finalize_pending();
+            self.finalize_pending(false);
         }
     }
 
     /// Automix (#121): computes the beat-matched plan (BPM of A and of B),
-    /// sends the tempo_ratio to B's worker then promotes B.
-    pub(super) fn finalize_pending(&mut self) {
+    /// sends the tempo_ratio to B's worker then promotes B. `analysed` = B's
+    /// worker sent its BPM and waits for the ratio: earlier, it ignores it.
+    pub(super) fn finalize_pending(&mut self, analysed: bool) {
         if !self
             .pending_next
             .as_ref()
@@ -148,7 +149,10 @@ impl Engine {
             let uri_a = self.pending_uri.clone().unwrap_or_default();
             let (ba, bb) = {
                 let m = lock::lock(&self.bpm);
-                (m.get(&uri_a).copied(), m.get(&p.uri).copied())
+                (
+                    m.get(&uri_a).copied(),
+                    m.get(&p.uri).copied().filter(|_| analysed),
+                )
             };
             if let Some(a) = ba {
                 let plan = crate::automix::plan_crossfade(a, bb.unwrap_or(a), xf_ms);
@@ -163,7 +167,7 @@ impl Engine {
             }
         }
         let _ = p.worker.cmd_tx.send(WorkerCmd::SetTempoRatio(tempo_ratio));
-        self.promote_pending(p, ready.spec, ready.meta, ready.duration, ready.cons, xf_ms);
+        self.promote_pending(p, *ready, xf_ms, tempo_ratio);
     }
 
     /// Messages from the preloaded track's worker (B).
@@ -209,20 +213,21 @@ impl Engine {
                     p.worker.stop();
                     return;
                 }
+                let ready = PendingReady {
+                    spec,
+                    meta,
+                    duration,
+                    cons,
+                };
                 if am && xf_ms > 0 {
                     // Automix (#121): the Ready is set aside while waiting for
                     // B's BPM; finalize_pending() will do the promotion
                     // (maybe_finalize_pending() as a timing guard).
-                    p.ready = Some(Box::new(PendingReady {
-                        spec,
-                        meta,
-                        duration,
-                        cons,
-                    }));
+                    p.ready = Some(Box::new(ready));
                     self.pending_next = Some(p);
                     return;
                 }
-                self.promote_pending(p, spec, meta, duration, cons, xf_ms);
+                self.promote_pending(p, ready, xf_ms, 1.0);
             }
             WorkerMsg::Bpm(bpm) => {
                 if let Some(p) = &self.pending_next
@@ -236,7 +241,7 @@ impl Engine {
                     .map(|p| p.ready.is_some())
                     .unwrap_or(false)
                 {
-                    self.finalize_pending();
+                    self.finalize_pending(true);
                 }
             }
             WorkerMsg::Seeked(_) => {}
@@ -248,7 +253,7 @@ impl Engine {
                     .unwrap_or(false)
                 {
                     // B ready but BPM not received: crossfade with what we know
-                    self.finalize_pending();
+                    self.finalize_pending(false);
                 } else if let Some(p) = self.pending_next.take() {
                     // Preload failed before Ready: remember the URI so
                     // maybe_preload doesn't retry it every tick (#796).
@@ -262,59 +267,66 @@ impl Engine {
         }
     }
 
-    /// Promotes the preloaded track B: starts the crossfade (`xf_ms`) towards it and
-    /// updates the state, or lets it wait for the end of A (gapless, `xf_ms` = 0).
+    /// Gives the preloaded track B to the mixer, which starts it at the end of A,
+    /// or `xf_ms` before with a fade. `tempo` = ratio of the stretch of B.
     /// Called directly (outside automix) or via finalize_pending (automix #121,
     /// beat-matched plan known).
     pub(super) fn promote_pending(
         &mut self,
         p: PendingNext,
-        spec: OutputSpec,
-        meta: Box<TrackMeta>,
-        duration: Option<f64>,
-        cons: Cons,
+        ready: PendingReady,
         xf_ms: u64,
+        tempo: f64,
     ) {
-        if xf_ms == 0 {
-            self.queue_next(p, spec, meta, duration, cons);
+        let heard_to_its_end = self.pending_eot
+            && self
+                .mixer
+                .as_ref()
+                .is_some_and(|m| m.drained.load(Ordering::SeqCst));
+        if xf_ms == 0 || !(self.worker.is_none() || heard_to_its_end) {
+            self.queue_next(p, ready, xf_ms, tempo);
             return;
         }
-        // starts the crossfade. NO generation bump here: the content
-        // already buffered in the output ring (end of A) stays valid.
-        // The mixer distinguishes A and B via gen_a/gen_b; it is the bump at
-        // seek (or at the next start_track) that will purge the old chunks.
-        let gen_cur = self.generation.load(Ordering::SeqCst);
-        let rate = spec.rate.max(1);
-        let xf_frames = ((xf_ms as f64 / 1000.0) * rate as f64) as usize;
-        let dur_a = lock::read(&self.state).duration_secs;
-        let start_at = ((dur_a * rate as f64).max(0.0) - xf_frames as f64).max(0.0) as u64;
-        tracing::debug!(
-            "engine: crossfade {xf_ms} ms vers #{} (start_at={start_at}, xf_frames={xf_frames})",
-            p.index
-        );
+        // nothing left to fade: B starts now, alone
+        let (cons, spec) = (ready.cons, ready.spec);
+        self.become_current(p, spec, ready.meta, ready.duration, tempo, None);
         if let Some(m) = &self.mixer {
-            m.send(MixerCmd::StartCrossfade {
-                cons_b: cons,
-                xf_frames,
+            m.send(MixerCmd::SetSource {
+                cons,
                 channels: spec.channels as usize,
-                gen_a: gen_cur,
-                gen_b: gen_cur,
-                start_at,
-                b_ended: p.worker.ended.clone(),
+                rate: spec.rate,
             });
         }
-        self.become_current(p, spec, meta, duration, None);
+    }
+
+    /// Stops the decoder of the track before this one once the mixer needs it no
+    /// more: at once without a fade, at the end of the fade otherwise. Stopped
+    /// earlier, it left only what its ring held (#1081).
+    pub(super) fn release_faded(&mut self) {
+        let fading = self.mixer.as_ref().is_some_and(|m| m.position().is_none());
+        if !fading {
+            self.stop_faded();
+        }
+    }
+
+    /// Does not wait for that decoder: in the middle of a slow download, it would
+    /// hold a jump or a stop for seconds.
+    pub(super) fn stop_faded(&mut self) {
+        if let Some(w) = self.fading.take() {
+            let _ = w.cmd_tx.send(WorkerCmd::Stop);
+        }
     }
 
     /// The track opened ahead becomes the current one. `heard_from` = frame of
     /// the track that ends where this one starts, when the counters went on from
-    /// one to the other (gapless); a crossfade restarts them.
+    /// one to the other; `None` restarts them.
     pub(super) fn become_current(
         &mut self,
         p: PendingNext,
         spec: OutputSpec,
         meta: Box<TrackMeta>,
         duration: Option<f64>,
+        tempo: f64,
         heard_from: Option<u64>,
     ) {
         self.preload_dropped_uri = None;
@@ -327,11 +339,10 @@ impl Engine {
         self.clear_prepare();
         self.opened = true; // B reached Ready before its promotion
         self.seeks_pending = 0; // B never jumped
-        // A is stopped (the mixer drains what remains of A for the crossfade)
-        if let Some(w) = self.worker.take() {
-            w.stop();
-        }
-        self.worker = Some(p.worker);
+        self.stop_faded();
+        self.fading = self.worker.replace(p.worker);
+        self.release_faded();
+        self.tempo = tempo;
         let uri = p.uri.clone();
         self.pending_uri = Some(uri.clone());
         let idx = p.index;
@@ -361,7 +372,8 @@ impl Engine {
             }
             st.queue_index = Some(idx);
             st.current = Some(track);
-            st.duration_secs = duration.unwrap_or(0.0);
+            // as long as it is heard: the position counts the stretched sound
+            st.duration_secs = duration.unwrap_or(0.0) * tempo;
             st.is_live = duration.is_none() && meta.duration_secs.is_none();
             st.stream_title = None;
             st.position_secs = 0.0;
@@ -377,3 +389,7 @@ impl Engine {
         self.publish();
     }
 }
+
+#[cfg(test)]
+#[path = "fade_tests.rs"]
+mod fade_tests;
