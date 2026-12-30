@@ -151,7 +151,17 @@ pub(crate) fn same_origin(headers: &HeaderMap) -> bool {
         .any(|host| host.eq_ignore_ascii_case(origin_host))
 }
 
+pub(crate) fn unauthorized() -> Response {
+    (
+        StatusCode::UNAUTHORIZED,
+        Json(serde_json::json!({ "error": "auth required" })),
+    )
+        .into_response()
+}
+
 /// Middleware: 401 JSON if a token is configured and the request is not authenticated.
+/// The calls Auris makes itself do not have the token: each has its own proof,
+/// which opens its own route and nothing else (#991).
 pub async fn require_auth(State(s): State<AppState>, req: Request, next: Next) -> Response {
     if !same_origin(req.headers()) {
         return (
@@ -161,13 +171,16 @@ pub async fn require_auth(State(s): State<AppState>, req: Request, next: Next) -
             .into_response();
     }
     if presented_token(&s, &req) {
-        next.run(req).await
-    } else {
-        (
-            StatusCode::UNAUTHORIZED,
-            Json(serde_json::json!({ "error": "auth required" })),
-        )
-            .into_response()
+        return next.run(req).await;
+    }
+    match (req.method().as_str(), req.uri().path()) {
+        ("POST", "/api/spotify/event") if s.spotify.sent_event(req.headers()) => {
+            next.run(req).await
+        }
+        ("GET", "/api/multiroom/clock") | ("POST", "/api/multiroom/receive") => {
+            crate::multiroom::require_peer(&s, req, next).await
+        }
+        _ => unauthorized(),
     }
 }
 

@@ -15,7 +15,7 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use axum::{Json, extract::State};
+use axum::{Json, extract::State, http::HeaderMap};
 use serde::Serialize;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
@@ -28,7 +28,7 @@ mod event;
 mod librespot;
 
 pub use event::post_event;
-use event::write_event_script;
+use event::{EVENT_KEY_ENV, EVENT_KEY_HEADER, write_event_script};
 use librespot::{build_args, default_backend, device_name, probe_librespot};
 
 const LOG_TAIL: usize = 200;
@@ -97,6 +97,9 @@ pub struct SpotHub {
     inner: Mutex<Inner>,
     /// librespot binary name/path (env `AURIS_LIBRESPOT_BIN` or "librespot").
     bin: String,
+    /// Opens `POST /api/spotify/event` to the script of librespot when an
+    /// access token is set (#991). New at each start of Auris, never written.
+    event_key: String,
 }
 
 impl SpotHub {
@@ -108,7 +111,16 @@ impl SpotHub {
         Arc::new(SpotHub {
             inner: Mutex::new(Inner::default()),
             bin,
+            event_key: uuid::Uuid::new_v4().simple().to_string(),
         })
+    }
+
+    /// The request carries the key that only librespot was given.
+    pub(crate) fn sent_event(&self, headers: &HeaderMap) -> bool {
+        headers
+            .get(EVENT_KEY_HEADER)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|key| crate::auth::constant_time_eq(key, &self.event_key))
     }
 
     pub fn status(&self) -> SpotStatus {
@@ -183,6 +195,7 @@ impl SpotHub {
 
         let mut cmd = Command::new(&self.bin);
         cmd.args(&args)
+            .env(EVENT_KEY_ENV, &self.event_key)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);

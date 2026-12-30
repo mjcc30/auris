@@ -23,10 +23,12 @@ use auris_core::json_store;
 
 mod beacon;
 mod handlers;
+mod peer_auth;
 mod sync;
 
 pub use beacon::spawn_beacon;
 pub use handlers::*;
+pub(crate) use peer_auth::require_peer;
 
 const MCAST: Ipv4Addr = Ipv4Addr::new(239, 255, 255, 251);
 const MCAST_PORT: u16 = 3011;
@@ -97,7 +99,6 @@ pub struct MultiroomState {
     pub clocks: Vec<PeerClockInfo>,
 }
 
-#[derive(Debug, Default)]
 pub struct MultiroomHub {
     pub self_id: String,
     pub peers: Mutex<HashMap<String, (PeerInfo, Instant)>>,
@@ -106,6 +107,8 @@ pub struct MultiroomHub {
     groups: Mutex<Vec<Group>>,
     /// Measured clock offsets (#94), refreshed by the beacon.
     pub clocks: Mutex<HashMap<String, PeerClock>>,
+    /// Proof of the access token between two Auris (#991).
+    auth: peer_auth::PeerAuth,
 }
 
 impl MultiroomHub {
@@ -121,6 +124,7 @@ impl MultiroomHub {
             groups_path,
             groups: Mutex::new(groups),
             clocks: Mutex::new(HashMap::new()),
+            auth: peer_auth::PeerAuth::new(),
         }
     }
 

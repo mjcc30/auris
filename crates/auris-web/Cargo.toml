@@ -29,6 +29,8 @@ reqwest = { workspace = true, features = ["blocking", "json"] }
 zip = { version = "9.9", default-features = false, features = ["deflate"] }
 rss.workspace = true
 md-5.workspace = true
+# hmac and sha2 come with it: the proof between two Auris (#991)
+pbkdf2 = { version = "0.13", features = ["sha2"] }
 mime_guess = "2"
 rustls.workspace = true
 tokio-rustls.workspace = true
