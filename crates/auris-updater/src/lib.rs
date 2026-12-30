@@ -467,7 +467,10 @@ mod tests {
 
     #[test]
     fn updater_still_answers_after_a_panic_in_a_lock_holder_615() {
-        let u = Updater::new(UpdaterConfig::default());
+        let u = Updater::new(UpdaterConfig {
+            channel: UpdateChannel::Nightly,
+            ..Default::default()
+        });
         std::thread::scope(|s| {
             let holder = s.spawn(|| {
                 let _channel = u.channel.write().unwrap();
