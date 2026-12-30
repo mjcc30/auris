@@ -1,6 +1,7 @@
-//! Gapless change of track (#1074): the next track waits in the mixer until the
-//! current one is over, and becomes the current one when the listener reaches
-//! it. Jumps live here too: they must come back from a next track already sent.
+//! Change of track without a gap (#1074) or with a fade (#1078): the next track
+//! waits in the mixer until the current one is over, or fades out, and becomes
+//! the current one when the listener reaches it. Jumps live here too: they must
+//! come back from a next track already sent.
 
 use super::*;
 use crate::mixer::Handover;
@@ -11,30 +12,34 @@ pub(in crate::engine) struct Queued {
     spec: OutputSpec,
     meta: Box<TrackMeta>,
     duration: Option<f64>,
+    /// The end of the current track is mixed with the start of this one.
+    fades: bool,
+    tempo: f64,
 }
 
 /// Longest wait of the engine loop between two polls.
 const TICK: Duration = Duration::from_millis(200);
 
 impl Engine {
-    /// Crossfade asked for, in ms (0 = none).
+    /// Crossfade asked for, in ms (0 = none). A track repeated alone has none.
     pub(super) fn fade_ms(&self) -> u64 {
-        if self.automix_on.load(Ordering::SeqCst) {
+        if lock::read(&self.state).repeat == RepeatMode::One {
+            0
+        } else if self.automix_on.load(Ordering::SeqCst) {
             self.automix_max_ms.load(Ordering::SeqCst)
         } else {
             self.crossfade_ms.load(Ordering::SeqCst)
         }
     }
 
-    /// Track that follows by itself, without moving the shuffle cycle. Gapless
-    /// repeats a track alone; a crossfade goes to the next one, as before.
+    /// Track that follows by itself, without moving the shuffle cycle.
     pub(super) fn peek_following(&mut self) -> Option<(usize, String)> {
         if self.stops_after_this() {
             return None;
         }
         let repeated = {
             let st = lock::read(&self.state);
-            (st.repeat == RepeatMode::One && self.fade_ms() == 0).then_some(st.queue_index)
+            (st.repeat == RepeatMode::One).then_some(st.queue_index)
         };
         let index = match repeated {
             Some(index) => index,
@@ -45,31 +50,58 @@ impl Engine {
     }
 
     /// The next track is opened: the mixer starts it after the last frame of the
-    /// current one. Nothing changes for the listener yet.
+    /// current one, or `xf_ms` before it. Nothing changes for the listener yet.
     pub(super) fn queue_next(
         &mut self,
         mut p: PendingNext,
-        spec: OutputSpec,
-        meta: Box<TrackMeta>,
-        duration: Option<f64>,
-        cons: Cons,
+        ready: PendingReady,
+        xf_ms: u64,
+        tempo: f64,
     ) {
         let (Some(mixer), Some(worker)) = (&self.mixer, &self.worker) else {
             p.worker.stop();
             return;
         };
-        tracing::debug!("engine: #{} follows without a gap", p.index);
-        let handover = Handover::new(worker.ended.clone());
-        mixer.send(MixerCmd::PlayNext {
+        let PendingReady {
+            spec,
+            meta,
+            duration,
             cons,
-            channels: spec.channels as usize,
-            handover: handover.clone(),
-        });
+        } = ready;
+        tracing::debug!("engine: #{} follows, fade of {xf_ms} ms", p.index);
+        let handover = Handover::new(worker.ended.clone());
+        let channels = spec.channels as usize;
+        if xf_ms == 0 {
+            mixer.send(MixerCmd::PlayNext {
+                cons,
+                channels,
+                handover: handover.clone(),
+            });
+        } else {
+            let rate = f64::from(spec.rate);
+            // a track shorter than the fade fades from its start to its end
+            let total = (lock::read(&self.state).duration_secs * rate) as usize;
+            let xf_frames = ((xf_ms as f64 / 1000.0 * rate) as usize).min(total);
+            // no bump: the end of the current track, already sent, stays valid
+            let generation = self.generation.load(Ordering::SeqCst);
+            mixer.send(MixerCmd::Handover(handover.clone()));
+            mixer.send(MixerCmd::StartCrossfade {
+                cons_b: cons,
+                xf_frames,
+                channels,
+                gen_a: generation,
+                gen_b: generation,
+                start_at: (total - xf_frames) as u64,
+                b_ended: p.worker.ended.clone(),
+            });
+        }
         p.queued = Some(Queued {
             handover,
             spec,
             meta,
             duration,
+            fades: xf_ms > 0,
+            tempo,
         });
         self.pending_next = Some(p);
         // the current track failed near its end: this one follows it
@@ -91,11 +123,10 @@ impl Engine {
             return false;
         }
         let following = self.peek_following();
-        let opening = self.fade_ms() == 0
-            && self
-                .pending_next
-                .as_ref()
-                .is_some_and(|p| following.is_some_and(|(_, uri)| uri == p.uri));
+        let opening = self
+            .pending_next
+            .as_ref()
+            .is_some_and(|p| following.is_some_and(|(_, uri)| uri == p.uri));
         !opening
             && self
                 .mixer
@@ -119,10 +150,12 @@ impl Engine {
             return;
         };
         let taken = p.queued.as_ref().and_then(|q| q.handover.taken_at());
+        let fades = p.queued.as_ref().is_some_and(|q| q.fades);
         match following {
             Some((index, uri)) if uri == p.uri => p.index = index,
             _ => {
-                let past_the_end = taken.is_some_and(|at| heard >= at);
+                // when a fade starts, the current track is not over
+                let past_the_end = !fades && taken.is_some_and(|at| heard >= at);
                 if past_the_end {
                     self.advance_after_eot();
                 } else if self.drop_next() {
@@ -149,7 +182,7 @@ impl Engine {
             return;
         };
         let Some(q) = p.queued.take() else { return };
-        self.become_current(p, q.spec, q.meta, q.duration, Some(at));
+        self.become_current(p, q.spec, q.meta, q.duration, q.tempo, Some(at));
     }
 
     /// Gives up the next track, whether it is still opening, waiting or already
@@ -158,11 +191,12 @@ impl Engine {
         let Some(p) = self.pending_next.take() else {
             return false;
         };
-        let sent = p.queued.as_ref().is_some_and(|q| !q.handover.cancel());
-        if sent && let Some(m) = &self.mixer {
+        let mut sent = false;
+        if let (Some(q), Some(m)) = (&p.queued, &self.mixer) {
+            sent = !q.handover.cancel();
             m.send(MixerCmd::BackToCurrent);
         }
-        p.worker.stop();
+        p.worker.leave();
         sent
     }
 
@@ -187,6 +221,7 @@ impl Engine {
     /// "Play here" still holds: not when the sound goes on from where it is.
     pub(super) fn jump(&mut self, secs: f64, flush: bool) {
         self.pending_eot = false;
+        self.stop_faded(); // the mixer drops its end
         let rate = self.cur_rate.load(Ordering::SeqCst).max(1);
         let frames = (secs * rate as f64) as u64;
         if let Some(m) = &self.mixer {
@@ -217,7 +252,10 @@ impl Engine {
     pub(super) fn seek_worker(&mut self, secs: f64) {
         if let Some(w) = &self.worker {
             let generation = self.generation.load(Ordering::SeqCst);
-            let _ = w.cmd_tx.send(WorkerCmd::Seek(secs, generation));
+            // the file knows nothing of the stretch of automix
+            let _ = w
+                .cmd_tx
+                .send(WorkerCmd::Seek(secs / self.tempo, generation));
             self.seeks_pending += 1;
         }
     }
@@ -247,6 +285,9 @@ impl PlayerEngine {
         self.generation.load(Ordering::SeqCst)
     }
 }
+
+#[cfg(test)]
+use crate::output::Cons;
 
 #[cfg(test)]
 #[path = "gapless_tests.rs"]
