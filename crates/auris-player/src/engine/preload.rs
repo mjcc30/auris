@@ -126,7 +126,8 @@ impl Engine {
 
     /// Automix (#121): computes the beat-matched plan (BPM of A and of B),
     /// sends the tempo_ratio to B's worker then promotes B. `analysed` = B's
-    /// worker sent its BPM and waits for the ratio: earlier, it ignores it.
+    /// worker sent its BPM and waits for the ratio: earlier, the ratio ends the
+    /// hold, without stretch (#1082).
     pub(super) fn finalize_pending(&mut self, analysed: bool) {
         if !self
             .pending_next
