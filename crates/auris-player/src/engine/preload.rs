@@ -214,7 +214,11 @@ impl Engine {
                             && !c.is_dsd_dop
                             && !spec.is_dsd_dop
                     })
-                    .unwrap_or(false);
+                    .unwrap_or(false)
+                    && self
+                        .output
+                        .as_ref()
+                        .is_none_or(|o| o.keeps_depth(spec.bits));
                 if !format_compat {
                     // Real format incompatibility: a retry would fail the
                     // same way every tick (~200 ms). Remember the URI so

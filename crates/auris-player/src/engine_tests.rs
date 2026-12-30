@@ -205,6 +205,38 @@ fn incompatible_ready_sets_preload_guard_796() {
     }
 }
 
+/// An exclusive stream has the depth of the track it was opened for: a deeper
+/// one opens it again, or 8 of its bits are lost. The others follow in it.
+#[test]
+fn a_deeper_track_does_not_follow_in_the_same_stream_1094() {
+    let follows = |open: Option<u8>, bits: u8| {
+        let mut engine = preload_test_engine("src://local/next.wav");
+        let mut output = AudioOutput::browser_only("card");
+        output.depth = open;
+        engine.output = Some(output);
+        engine.maybe_preload();
+        let (_prod, cons) = make_ring(2);
+        engine.handle_pending_msg(WorkerMsg::Ready {
+            spec: OutputSpec {
+                rate: 44_100,
+                channels: 2,
+                bits,
+                is_dsd_dop: false,
+            },
+            meta: Box::default(),
+            duration: Some(10.0),
+            cons,
+        });
+        let follows = engine.preload_dropped_uri.is_none();
+        engine.stop_playback();
+        follows
+    };
+    assert!(!follows(Some(16), 24));
+    assert!(follows(Some(24), 16), "no bit lost");
+    assert!(follows(Some(16), 16) && follows(Some(24), 24));
+    assert!(follows(None, 24), "a stream that ignores the depth");
+}
+
 #[test]
 fn a_chosen_dac_that_is_switched_off_is_reported() {
     let sources = Arc::new(SourcesManager::new(vec![]).unwrap());
