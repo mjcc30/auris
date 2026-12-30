@@ -280,6 +280,9 @@ pub(in crate::engine) fn spawn_worker(
                                 if let Some(c) = carried {
                                     apply!(c);
                                 }
+                                if generation != here {
+                                    continue; // `data` comes from before the jump (#1117)
+                                }
                             }
                         }
                     }
