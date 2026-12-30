@@ -19,6 +19,10 @@ curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | sudo
 Without `--user` or `--system`, the account that runs the script decides: root does
 the system install, any other account the user install (#1041).
 
+For the nightly, add `--nightly` (`bash -s -- --nightly`, or
+`sudo bash -s -- --system --nightly`), also each time you run the script again to stay
+on it: without it, you get the latest stable release.
+
 | Mode | Binary | Data | Service | Update |
 |---|---|---|---|---|
 | `--user` | `~/.local/bin/auris` | `~/.local/share/auris` | `systemctl --user` (unit `~/.config/systemd/user/auris.service`, linger recommended on headless) | from the web UI or with `auris update`, no `sudo` |
