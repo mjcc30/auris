@@ -162,6 +162,23 @@ mod tests {
     }
 
     #[test]
+    fn a_git_checkout_embeds_the_date_of_the_commit_978() {
+        // `.git` is a file in a worktree, and absent from a source archive or the image.
+        if !std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../.git")
+            .exists()
+        {
+            return;
+        }
+        // Without it, an older nightly would be offered again (#971).
+        let date = env!("AURIS_COMMIT_UNIX").parse::<i64>();
+        assert!(
+            date.is_ok_and(|d| d > 0),
+            "build.rs embedded no commit date"
+        );
+    }
+
+    #[test]
     fn a_build_is_told_from_an_install_whatever_the_folder_976() {
         let dir = std::env::temp_dir().join(format!("auris-976-{}", std::process::id()));
         let program = |folder: &str, beside: &[&str]| {
