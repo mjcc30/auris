@@ -12,6 +12,7 @@ use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
 
+use auris_core::{create_below, require_folder};
 use flate2::{Decompress, FlushDecompress};
 use zip::CompressionMethod;
 use zip::read::ZipArchive;
@@ -265,15 +266,35 @@ impl Seek for ZipMemberReader {
 /// Extracts every file member of the ZIP at `path` under `dest` (member
 /// sub-paths preserved, `..`/absolute components dropped). `on_progress`
 /// receives (bytes_done, bytes_total) after each 256 KiB chunk.
+///
+/// The folder that holds `dest` is never created: if the disk goes away, the
+/// extraction stops and names that folder (#1031).
 pub fn extract_archive(
     path: &Path,
     dest: &Path,
+    on_progress: impl FnMut(u64, u64),
+) -> Result<ExtractReport, String> {
+    let (Some(folder), Some(name)) = (dest.parent(), dest.file_name()) else {
+        return Err(format!("destination invalide: {}", dest.display()));
+    };
+    let result = extract_into(path, folder, Path::new(name), on_progress);
+    // a missing folder is the reason of any failure, and no success is one
+    // without it
+    require_folder(folder)?;
+    result
+}
+
+/// [`extract_archive`] into the folder `name` of `folder`.
+fn extract_into(
+    path: &Path,
+    folder: &Path,
+    name: &Path,
     mut on_progress: impl FnMut(u64, u64),
 ) -> Result<ExtractReport, String> {
     let members = list_archive(path)?;
     let files: Vec<&ArchiveMember> = members.iter().filter(|m| !m.is_dir).collect();
     let total: u64 = files.iter().map(|m| m.size).sum();
-    std::fs::create_dir_all(dest).map_err(|e| format!("creation {}: {e}", dest.display()))?;
+    let dest = create_below(folder, name)?;
     let mut done = 0u64;
     let mut count = 0usize;
     for m in files {
@@ -290,12 +311,14 @@ pub fn extract_archive(
         if hostile || rel.as_os_str().is_empty() {
             continue;
         }
-        let out_path = dest.join(&rel);
-        if let Some(parent) = out_path.parent() {
-            std::fs::create_dir_all(parent)
-                .map_err(|e| format!("creation {}: {e}", parent.display()))?;
-        }
+        // first: the archive goes away with its disk, even when an empty mount
+        // point stays, and nothing must be made there then
         let mut r = open_member(path, &m.name)?;
+        let below = name.join(&rel);
+        if let Some(parent) = below.parent() {
+            create_below(folder, parent)?;
+        }
+        let out_path = folder.join(below);
         let mut w =
             File::create(&out_path).map_err(|e| format!("creation {}: {e}", out_path.display()))?;
         let mut buf = vec![0u8; 256 * 1024];
