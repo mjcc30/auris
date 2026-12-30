@@ -99,9 +99,6 @@ impl Engine {
     /// while B's BPM has not arrived yet, we finalize with what
     /// we know (bpm_a alone → ratio 1.0).
     pub(super) fn maybe_finalize_pending(&mut self) {
-        if !self.automix_on.load(Ordering::SeqCst) {
-            return;
-        }
         if !self
             .pending_next
             .as_ref()
@@ -118,10 +115,11 @@ impl Engine {
         if dur <= 0.0 {
             return;
         }
-        let xf_ms = self.automix_max_ms.load(Ordering::SeqCst);
+        let xf_ms = self.fade_ms(); // automix may be switched off since
         let xf_frames = (xf_ms as f64 / 1000.0) * rate as f64;
         let start = (dur * rate as f64 - xf_frames).max(0.0) as u64;
-        if position >= start {
+        // a track shorter than announced ends before
+        if position >= start || self.pending_eot {
             self.finalize_pending(false);
         }
     }
@@ -246,16 +244,9 @@ impl Engine {
             }
             WorkerMsg::Seeked(_) => {}
             WorkerMsg::EndOfTrack | WorkerMsg::Error(_) => {
-                if self
-                    .pending_next
-                    .as_ref()
-                    .map(|p| p.ready.is_some())
-                    .unwrap_or(false)
-                {
-                    // B ready but BPM not received: crossfade with what we know
-                    self.finalize_pending(false);
-                } else if let Some(p) = self.pending_next.take() {
-                    // Preload failed before Ready: remember the URI so
+                if let Some(p) = self.pending_next.take() {
+                    // Preload failed before Ready, or while automix analysed it
+                    // (it plays without a fade then, #1082): remember the URI so
                     // maybe_preload doesn't retry it every tick (#796).
                     // Assumed trade-off: a transient error (e.g. NAS timeout)
                     // is not retried until the track changes; retrying
@@ -273,7 +264,7 @@ impl Engine {
     /// beat-matched plan known).
     pub(super) fn promote_pending(
         &mut self,
-        p: PendingNext,
+        mut p: PendingNext,
         ready: PendingReady,
         xf_ms: u64,
         tempo: f64,
@@ -287,7 +278,14 @@ impl Engine {
             self.queue_next(p, ready, xf_ms, tempo);
             return;
         }
-        // nothing left to fade: B starts now, alone
+        // nothing left to fade: B starts now, alone, if it still follows
+        match self.peek_following() {
+            Some((index, uri)) if uri == p.uri => p.index = index,
+            _ => {
+                p.worker.stop();
+                return;
+            }
+        }
         let (cons, spec) = (ready.cons, ready.spec);
         self.become_current(p, spec, ready.meta, ready.duration, tempo, None);
         if let Some(m) = &self.mixer {
@@ -330,7 +328,10 @@ impl Engine {
         heard_from: Option<u64>,
     ) {
         self.preload_dropped_uri = None;
-        self.pending_eot = false; // it was about the other track
+        // they were about the other track
+        self.pending_eot = false;
+        self.pending_skip = None;
+        self.error_streak.clear();
         // #832: B becomes the current track WITHOUT start_track, so the
         // prepare state must be re-armed here — otherwise prepare_done_uri
         // still holds B's URI and maybe_prepare_next returns early during

@@ -34,6 +34,8 @@ pub(in crate::engine) enum WorkerCmd {
     /// tempo_ratio sent by the engine (nothing is pushed to the ring before that).
     SetAutomix,
     /// Automix (#121): tempo-stretch applied to the whole stream B (1.0 = none).
+    /// Before the BPM is told, the fade cannot wait for it: ends the hold, without
+    /// stretch (#1082).
     SetTempoRatio(f64),
     Stop,
 }
@@ -226,7 +228,7 @@ pub(in crate::engine) fn spawn_worker(
         }
         loop {
             match cmd_rx.try_recv() {
-                Ok(cmd) => apply!(cmd), // SetTempoRatio: consumed in wait_tempo_ratio
+                Ok(cmd) => apply!(cmd),
                 Err(mpsc::TryRecvError::Disconnected) => return,
                 Err(mpsc::TryRecvError::Empty) => {}
             }
@@ -234,6 +236,7 @@ pub(in crate::engine) fn spawn_worker(
             let mut told = false; // the engine knows that the track is over
             match decoder.next_chunk(CHUNK_FRAMES) {
                 Ok(Some(mut data)) => {
+                    let mut carried = None;
                     // mono accumulation for BPM estimation (single send)
                     if !bpm_sent {
                         if let crate::decoder::ChunkData::F32(v) = &data {
@@ -249,7 +252,6 @@ pub(in crate::engine) fn spawn_worker(
                             if automix {
                                 // We block the ring until the engine has
                                 // sent back the tempo_ratio: all of B will be stretched.
-                                let mut carried = None;
                                 match wait_tempo_ratio(
                                     &cmd_rx,
                                     Duration::from_secs(5),
@@ -266,24 +268,28 @@ pub(in crate::engine) fn spawn_worker(
                                     Ok(None) => {}
                                     Err(()) => return,
                                 }
-                                if !flush_hold(
-                                    &mut hold,
-                                    &mut stretch,
-                                    &mut prod,
-                                    &cmd_rx,
-                                    generation,
-                                    &mut carried,
-                                    &mut ready,
-                                ) {
-                                    return;
-                                }
-                                if let Some(c) = carried {
-                                    apply!(c);
-                                }
-                                if generation != here {
-                                    continue; // `data` comes from before the jump (#1117)
-                                }
                             }
+                        }
+                    }
+                    let holds = automix && !bpm_sent;
+                    if !holds {
+                        // the tempo is known, or the fade could not wait for it
+                        if !flush_hold(
+                            &mut hold,
+                            &mut stretch,
+                            &mut prod,
+                            &cmd_rx,
+                            generation,
+                            &mut carried,
+                            &mut ready,
+                        ) {
+                            return;
+                        }
+                        if let Some(c) = carried {
+                            apply!(c);
+                        }
+                        if generation != here {
+                            continue; // `data` comes from before the jump (#1117)
                         }
                     }
                     pushed_frames += data.frames(spec.channels as usize);
@@ -294,8 +300,8 @@ pub(in crate::engine) fn spawn_worker(
                             *s *= gain;
                         }
                     }
-                    if automix && !bpm_sent {
-                        // hold: nothing is pushed before the BPM + tempo_ratio
+                    if holds {
+                        // nothing is pushed before the BPM + tempo_ratio
                         hold.push(Chunk { generation, data });
                         continue;
                     }
@@ -331,6 +337,7 @@ pub(in crate::engine) fn spawn_worker(
                     continue;
                 }
                 Ok(None) => {
+                    let mut carried = None;
                     // track shorter than the analysis window: we still send
                     // the BPM (None if insufficient) to unblock
                     // the waiting engine (automix #121)
@@ -339,7 +346,6 @@ pub(in crate::engine) fn spawn_worker(
                         let _ = msg_tx.send(WorkerMsg::Bpm(bpm));
                         bpm_sent = true; // nothing to hold after a jump
                         if automix {
-                            let mut carried = None;
                             match wait_tempo_ratio(&cmd_rx, Duration::from_secs(2), &mut carried) {
                                 Ok(Some(r)) => {
                                     if (r - 1.0).abs() > 1e-9 {
@@ -352,21 +358,21 @@ pub(in crate::engine) fn spawn_worker(
                                 Ok(None) => {}
                                 Err(()) => return,
                             }
-                            if !flush_hold(
-                                &mut hold,
-                                &mut stretch,
-                                &mut prod,
-                                &cmd_rx,
-                                generation,
-                                &mut carried,
-                                &mut ready,
-                            ) {
-                                return;
-                            }
-                            if let Some(c) = carried {
-                                apply!(c);
-                            }
                         }
+                    }
+                    if !flush_hold(
+                        &mut hold,
+                        &mut stretch,
+                        &mut prod,
+                        &cmd_rx,
+                        generation,
+                        &mut carried,
+                        &mut ready,
+                    ) {
+                        return;
+                    }
+                    if let Some(c) = carried {
+                        apply!(c);
                     }
                     // drains the stretcher to flush the OLA queue (a jump
                     // empties it and ends the loop)

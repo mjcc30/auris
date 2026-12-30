@@ -122,11 +122,10 @@ impl Engine {
             return false;
         }
         let following = self.peek_following();
-        let opening = self.fade_ms() == 0
-            && self
-                .pending_next
-                .as_ref()
-                .is_some_and(|p| following.is_some_and(|(_, uri)| uri == p.uri));
+        let opening = self
+            .pending_next
+            .as_ref()
+            .is_some_and(|p| following.is_some_and(|(_, uri)| uri == p.uri));
         !opening
             && self
                 .mixer

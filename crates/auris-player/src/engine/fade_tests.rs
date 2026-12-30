@@ -325,3 +325,95 @@ fn a_track_not_analysed_yet_keeps_its_length_1078() {
     s.until("the fade never started", |s| s.shown() == Some(1));
     assert_eq!(lock::read(&s.engine.state).duration_secs, 10.0);
 }
+
+/// The first track is over and the next one opens at the same moment: the list
+/// may have changed since it was chosen.
+#[test]
+fn a_list_changed_while_the_next_track_opens_is_followed_1082() {
+    let other = || Track::new("src://local/other.wav".into(), "other".into());
+    for removed in [true, false] {
+        let mut s = Scene::new();
+        s.engine.drop_next();
+        {
+            let mut st = lock::write(&s.engine.state);
+            if removed {
+                st.queue.remove(1..2);
+            }
+            st.queue.insert(0, vec![other()]);
+            st.queue_index = Some(1);
+        }
+        s.engine.handle_worker_msg(WorkerMsg::EndOfTrack);
+        s.next = open_next(&mut s.engine);
+        let st = lock::read(&s.engine.state).clone();
+        if removed {
+            assert_eq!(st.queue_index, Some(1), "a removed track is played");
+            assert!(s.next.stopped());
+            assert!(s.engine.pending_next.is_none(), "the list goes on");
+        } else {
+            assert_eq!(st.queue_index, Some(2));
+            assert_eq!(st.current.map(|t| t.uri).as_deref(), Some(NEXT));
+        }
+    }
+}
+
+/// Shorter than announced: the start of the fade never comes.
+#[test]
+fn automix_follows_a_track_that_ends_early_1082() {
+    let mut s = automix_scene();
+    s.engine.maybe_finalize_pending();
+    assert!(!s.engine.next_is_queued(), "far from the fade");
+    s.engine.handle_worker_msg(WorkerMsg::EndOfTrack);
+    s.engine.maybe_finalize_pending();
+    s.until("never started", |s| s.shown() == Some(1));
+}
+
+/// A jump to the very end is refused by the decoder, which then says that the
+/// track is over: the next one was skipped 5 s after its start.
+#[test]
+fn a_failed_first_track_does_not_skip_the_next_one_1082() {
+    let mut s = Scene::new();
+    s.engine.drop_next();
+    s.engine.pending_uri = Some("src://local/current.wav".into());
+    s.engine
+        .handle_worker_msg(WorkerMsg::Error("seek: out of range".into()));
+    assert!(s.engine.pending_skip.is_some());
+    s.engine.handle_worker_msg(WorkerMsg::EndOfTrack);
+    s.next = open_next(&mut s.engine);
+    assert_eq!(s.shown(), Some(1));
+    assert!(s.engine.pending_skip.is_none(), "about the other track");
+    // the same failure at the next turn of the list is a new one
+    assert!(s.engine.error_streak.is_empty());
+}
+
+/// The next track opens and breaks between two looks of the engine: it is
+/// already in the mixer when the failure is read.
+#[test]
+fn a_failure_told_with_the_opening_waits_for_its_turn_1082() {
+    let mut s = Scene::new();
+    s.engine.drop_next();
+    let (mut next, worker, cons) = Decoder::new();
+    next.push(0.9, 1.0);
+    next.ended.store(true, Ordering::SeqCst);
+    let ready = WorkerMsg::Ready {
+        spec: s.engine.cur_spec.unwrap(),
+        meta: Box::default(),
+        duration: Some(10.0),
+        cons,
+    };
+    next._msg_tx.send(ready).unwrap();
+    let failure = WorkerMsg::Error("decode: cut".into());
+    next._msg_tx.send(failure).unwrap();
+    s.engine.pending_next = Some(PendingNext {
+        worker,
+        index: 1,
+        uri: NEXT.into(),
+        ready: None,
+        queued: None,
+    });
+    s.engine.read_workers();
+    assert!(s.engine.next_is_queued(), "played under the wrong title");
+    s.first.push(0.5, 10.0);
+    s.until("the fade never started", |s| s.shown() == Some(1));
+    s.engine.read_workers();
+    assert!(s.engine.pending_skip.is_some(), "its failure is lost");
+}
