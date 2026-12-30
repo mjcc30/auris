@@ -98,6 +98,12 @@ without such a track, or a service that does not answer, is refused (`400`, a
 sentence in `error`) and the queue stays as it is. An empty local or network
 folder is refused by `play` and adds nothing with the two others.
 
+`addToQueue` and `replaceAndPlay` of the Volumio API (`/api/v1/…` and
+socket.io) give a `src://` address the same tracks. They refuse an unknown
+source, a missing file and a file that is not audio (`400` on REST). Over
+socket.io, what changes the queue runs in the order it was sent, and `stop` or
+`pause` cancels a `play` still listing its folder.
+
 ## Library
 
 | Method | Route | Description |

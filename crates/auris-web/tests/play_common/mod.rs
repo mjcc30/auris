@@ -138,6 +138,10 @@ impl SourceBackend for FakeService {
     }
 
     async fn list(&self, rel_path: &str) -> Result<Vec<BrowseEntry>> {
+        // a folder that takes its time, as a real service does
+        if rel_path.ends_with("slow") {
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        }
         self.folders
             .get(rel_path)
             .cloned()
@@ -241,6 +245,14 @@ impl Server {
         let res = res.unwrap();
         let status = res.status().as_u16();
         (status, res.json().await.unwrap_or(Value::Null))
+    }
+
+    /// Posts a body as it is, the status of the answer.
+    #[allow(dead_code)] // socket.io, for the #1139 tests
+    pub async fn send(&self, route: &str, body: String) -> u16 {
+        let url = format!("{}{route}", self.base);
+        let res = self.http.post(url).body(body).send().await.unwrap();
+        res.status().as_u16()
     }
 
     async fn queue(&self) -> Vec<Value> {
