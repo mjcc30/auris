@@ -12,7 +12,7 @@ import {
 import { SecretInput } from "../../components/SecretInput";
 import { UpdateModal } from "../../components/UpdateModal";
 import { t } from "../../i18n";
-import { bugReportUrl } from "../../text";
+import { bugReportUrl, versionName } from "../../text";
 import { InstallRow } from "./InstallRow";
 import { SetRow, type SettingsSection, type ShowFn, type UpdateSettingsFn } from "./primitives";
 
@@ -106,10 +106,13 @@ export function useSystemSection({
     finally { setBusy(""); }
   };
 
+  const latest = versionName(update?.latest_version || "?");
+  const current = versionName(update?.current_version || "?");
+
   const section: SettingsSection = {
     icon: "gear",
     title: t("Système"),
-    badge: update?.update_available ? t("v{latest} disponible", { latest: update.latest_version }) : undefined,
+    badge: update?.update_available ? t("{latest} disponible", { latest }) : undefined,
     rows: [
       // #418: single "Update" row showing installed version, check status, channel, and modal trigger.
       show("Mise à jour", "Version installée et dernière version disponible — vérifier et installer") && (
@@ -118,8 +121,8 @@ export function useSystemSection({
               ? update.error
                 ? t("Vérification impossible : {err}", { err: update.error })
                 : `${update.update_available
-                  ? `v${update.latest_version || "?"} disponible (installée : v${update.current_version || "?"})`
-                  : `À jour — v${update.current_version || "?"} (dernière : v${update.latest_version || "?"})`} · canal ${update.channel ?? "stable"}`
+                  ? `${latest} disponible (installée : ${current})`
+                  : `À jour — ${current} (dernière : ${latest})`} · canal ${update.channel ?? "stable"}`
               : t("vérification…")}`}>
           <select
             aria-label={t("Canal de mise à jour")}
