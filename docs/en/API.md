@@ -149,6 +149,7 @@ Conventions: the value is rounded with `Math.round` (nearest integer, halves tow
 | GET | `/api/playlists` | playlist list |
 | POST | `/api/playlists` | `{name, track_ids?}`; without `track_ids` = saves the current queue |
 | GET | `/api/playlists/{id}` | `{playlist, tracks}` (resolved tracks) |
+| PATCH | `/api/playlists/{id}` | `{name?, rules?, track_ids?}` → the playlist. `rules`: an object makes it a smart playlist with these rules; absent keeps them; `null` makes it a normal one (#1110), then empty if it was created smart, unless `track_ids` is sent too. `track_ids` is ignored for a smart playlist |
 | DELETE | `/api/playlists/{id}` | deletes |
 | POST | `/api/playlists/{id}/play` | plays the playlist |
 
@@ -329,6 +330,7 @@ to the Default Media Receiver (`CC1AD845`); a format change re-LOADs the stream.
 | GET | `/share/{token}` | public mini HTML page à la Nova (built-in audio player, track list) |
 | GET | `/share/{token}/stream` | audio stream of a "track" link (Content-Type per extension): always `200` with the whole file, sent piece by piece (#990); `Range` is ignored (#1066) |
 | GET | `/share/{token}/stream/{track_id}` | stream of a track from an "album"/"playlist" link (404 if out of share) |
+| GET | `/share/{token}/cover/{track_id}` | cover of a track of the link, any kind (`image/jpeg`, `Cache-Control: no-store`; 204 without a stored cover, 404 out of the share or for an unknown, revoked or expired link). `cover_url` of the public JSON points here (#1111) |
 
 Expired links are purged on read; the factory reset deletes them (stored in
 the library, sled tree `shares`). "Share" buttons: player bar (current

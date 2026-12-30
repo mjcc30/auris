@@ -1,7 +1,7 @@
 //! Engine tests (preload guard, missing DAC, stop of a worker, queue).
 
 use super::*;
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64};
 use std::sync::{Arc, Mutex, RwLock, mpsc};
 use std::time::Instant;
 
@@ -64,6 +64,7 @@ pub(super) fn preload_test_engine(next_uri: &str) -> Engine {
         exclusive_recover_at: None,
         stall: StallWatchdog::new(Instant::now()),
         out_mode: Arc::new(AtomicU8::new(0)),
+        outputs_asked: Arc::new(AtomicU32::new(0)),
         exclusive: Arc::new(AtomicBool::new(false)),
         browser_tx,
         browser_spec: Arc::new(RwLock::new(None)),

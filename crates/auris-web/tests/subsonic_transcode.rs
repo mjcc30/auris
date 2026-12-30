@@ -298,19 +298,21 @@ fn is_mp3(r: &reqwest::Response) -> bool {
     header(r, "content-type").as_deref() == Some("audio/mpeg")
 }
 
-/// Starts conversions that nobody reads, until there is no place left.
-async fn take_every_place(s: &Server, id: &str, query: &str) -> Vec<reqwest::Response> {
-    let mut listeners = Vec::new();
-    loop {
-        assert!(listeners.len() < 9, "no limit");
-        let r = s.stream(id, query).await;
-        assert_eq!(r.status(), 200);
-        if !is_mp3(&r) {
-            assert!(listeners.len() >= 2);
-            return listeners;
-        }
-        listeners.push(r);
-    }
+/// Asks for more conversions than there can be places, and reads none: the ones
+/// that got a place, and the answers of the others. All at once: a client that
+/// reads nothing lends its place after 10 s, and a busy machine can need longer
+/// than that to start them one after the other (#1108).
+async fn take_every_place(
+    s: &Server,
+    id: &str,
+    query: &str,
+) -> (Vec<reqwest::Response>, Vec<reqwest::Response>) {
+    let asked = (0..9).map(|_| s.stream(id, query));
+    let answers = futures_util::future::join_all(asked).await;
+    let (converted, others): (Vec<_>, Vec<_>) = answers.into_iter().partition(is_mp3);
+    assert!(!others.is_empty(), "no limit");
+    assert!(converted.len() >= 2, "only {} free places", converted.len());
+    (converted, others)
 }
 
 /// Above the limit a client gets the original, and a client that leaves gives
@@ -326,24 +328,22 @@ async fn conversions_at_once_are_limited() {
     let path = s.root.join("music/long.flac");
     make(&path, "anullsrc=r=44100:d=5000", &[]);
     let id = s.track("src://local1/long.flac", 5_000.0);
-    let query = "&format=mp3";
-    let places = take_every_place(&s, &id, query).await.len();
+    let (listeners, others) = take_every_place(&s, &id, "&format=mp3").await;
+    let file = std::fs::metadata(&path).unwrap().len();
+    for whole in &others {
+        assert_eq!(whole.status(), 200);
+        assert_eq!(header(whole, "content-length"), Some(file.to_string()));
+    }
+    let places = listeners.len();
+    drop((listeners, others));
     tokio::time::sleep(Duration::from_secs(1)).await;
 
-    let mut listeners = Vec::new();
-    for _ in 0..places {
-        let r = s.stream(&id, query).await;
-        assert!(is_mp3(&r), "a client that left kept its place");
-        listeners.push(r);
-    }
-    let (whole, middle) = tokio::join!(
-        s.stream(&id, query),
+    let (listeners, others) = take_every_place(&s, &id, "&format=mp3&timeOffset=60").await;
+    assert_eq!(listeners.len(), places, "a client that left kept its place");
+    for middle in &others {
         // the original would be the wrong music
-        s.stream(&id, "&format=mp3&timeOffset=60"),
-    );
-    let file = std::fs::metadata(&path).unwrap().len();
-    assert_eq!(header(&whole, "content-length"), Some(file.to_string()));
-    assert_eq!(middle.status(), 503);
+        assert_eq!(middle.status(), 503);
+    }
 }
 
 /// The ffmpeg of a client on pause works no more: another client takes the
@@ -360,7 +360,7 @@ async fn a_client_on_pause_lends_its_place() {
     make(&path, "anullsrc=r=44100:d=600", &[]);
     let id = s.track("src://local1/long.flac", 600.0);
     let query = "&format=mp3&maxBitRate=320";
-    let mut paused = take_every_place(&s, &id, query).await;
+    let (mut paused, _) = take_every_place(&s, &id, query).await;
     tokio::time::sleep(Duration::from_secs(8)).await;
 
     let playing = s.stream(&id, query).await;
