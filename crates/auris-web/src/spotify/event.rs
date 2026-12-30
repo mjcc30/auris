@@ -158,6 +158,56 @@ mod tests {
         assert!(!content.contains(&format!("%{EVENT_KEY_ENV}%")));
     }
 
+    /// The whole chain: `start` gives the key to librespot, its script sends it.
+    #[tokio::test]
+    async fn librespot_gets_the_key_from_start_991() {
+        let (port, mut state) = server("start").await;
+        let bin = state.data_dir.join("librespot.cmd");
+        // answers --version, and otherwise reports one event and ends
+        let stand_in = if cfg!(windows) {
+            "@echo off\r\nif \"%~1\"==\"--version\" (echo librespot 0.6.0& exit /b 0)\r\n\
+             set PLAYER_EVENT=playing\r\ncall \"%~dp0auris-spotify-event.cmd\"\r\n"
+        } else {
+            "#!/bin/sh\n[ \"$1\" = --version ] && echo librespot 0.6.0 && exit 0\n\
+             PLAYER_EVENT=playing exec \"$(dirname \"$0\")/auris-spotify-event.sh\"\n"
+        };
+        std::fs::write(&bin, stand_in).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        *state.bound_addr.write().unwrap() = Some(([127, 0, 0, 1], port).into());
+        state.sources = Arc::new(
+            auris_sources::SourcesManager::new(vec![super::super::tests::spotify_source(true)])
+                .unwrap(),
+        );
+        // the server keeps its own hub: same key, only the program differs
+        let served = state.spotify.clone();
+        let key = served.event_key.clone();
+        state.spotify = Arc::new(super::super::SpotHub {
+            inner: Default::default(),
+            bin: bin.to_string_lossy().into_owned(),
+            event_key: key.clone(),
+        });
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        // on Linux a file just written can be "busy" while another test forks
+        let started = loop {
+            match state.spotify.start(&state).await {
+                Ok(st) => break st,
+                Err(e) => assert!(std::time::Instant::now() < deadline, "{}", e.0),
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        };
+        let args = started.log.join("\n");
+        assert!(args.contains("--onevent") && !args.contains(&key), "{args}");
+        while served.status().last_event.as_deref() != Some("playing") {
+            let log = state.spotify.status().log;
+            assert!(std::time::Instant::now() < deadline, "no event: {log:?}");
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    }
+
     #[tokio::test]
     async fn the_event_key_opens_its_route_only_991() {
         let (port, state) = server("key").await;

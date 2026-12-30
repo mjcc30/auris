@@ -365,7 +365,7 @@ async fn post_stop(State(s): State<AppState>) -> ApiResult<Json<SpotStatus>> {
 mod tests {
     use super::*;
 
-    fn spotify_source(enabled: bool) -> auris_core::Source {
+    pub(super) fn spotify_source(enabled: bool) -> auris_core::Source {
         auris_core::Source {
             id: "spotify".into(),
             name: "Spotify Connect".into(),
