@@ -237,7 +237,9 @@ The CI `packaging-lint` job runs this script on every push/PR.
   - `v*.*.*` tag / published release → semver tags + **`latest`** (stable), only
     after the approval of the `release` environment and if the GitHub release exists
     (#985). Until then the images are only tagged `staging-vX.Y.Z-<arch>`. If the
-    approval came too early, re-run the failed jobs once the release is published;
+    approval came too early, re-run the failed jobs once the release is published.
+    Refuse or cancel the waiting run of an older version: approving it after a newer
+    one moves `latest` and `X.Y` back;
   - push to `main` → **`edge`** (latest main) + `sha` tag, without approval.
   The sidebar shows the version and the commit of the running container (#192);
   the same commit, in full, is on the image:
