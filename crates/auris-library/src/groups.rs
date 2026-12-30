@@ -261,7 +261,7 @@ fn album_of(old: Option<Album>, tracks: &[&Track]) -> Album {
         id,
         title: tracks[0].album.clone(),
         artist: tracks[0].album_artist.clone(),
-        year: tracks[0].year,
+        year: None,
         cover_track_id: None,
         track_count: 0,
         duration_secs: 0.0,
@@ -269,7 +269,8 @@ fn album_of(old: Option<Album>, tracks: &[&Track]) -> Album {
         publisher: None,
         copyright: None,
     });
-    // the first track may have no date while others have one (#1021)
+    // a new entry takes the year of all its tracks, never of the first one
+    // (#1021, #1033); an entry that has a year keeps it
     a.year = a.year.or_else(|| year_of(tracks));
     a.track_count = tracks.len();
     a.duration_secs = tracks.iter().filter_map(|t| t.duration_secs).sum();

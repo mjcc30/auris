@@ -98,10 +98,11 @@ mod tests {
         fake_github::serve("latest", status, body).0
     }
 
-    /// Version 0.9.0 on the default (nightly) channel.
+    /// Version 0.9.0 on the nightly channel, whatever the default of this build.
     fn updater(from_image: bool, api_base: String) -> Updater {
         let mut u = Updater::new(UpdaterConfig {
             current_version: "0.9.0".into(),
+            channel: UpdateChannel::Nightly,
             ..Default::default()
         });
         u.from_image = from_image;

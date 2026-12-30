@@ -1,9 +1,42 @@
-//! Crash-safe file writes.
+//! Writing files: crash-safe replacement, and folders of a music source that
+//! can be away.
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
+
+/// Refuses to write when the folder of a music source is missing: the disk is
+/// away, and creating it would send the files to the system disk (#1010). An
+/// empty mount point cannot be told apart and is accepted.
+pub fn require_folder(folder: &Path) -> Result<(), String> {
+    if folder.is_dir() {
+        return Ok(());
+    }
+    Err(format!(
+        "Folder not found: {}. Nothing was written: plug in the disk or mount the NAS, \
+         then try again.",
+        folder.display()
+    ))
+}
+
+/// Creates the missing folders of the relative path `below` inside `folder`,
+/// never `folder` itself or its parents (#1020).
+pub fn create_below(folder: &Path, below: impl AsRef<Path>) -> Result<PathBuf, String> {
+    require_folder(folder)?;
+    let mut dir = folder.to_path_buf();
+    for part in below.as_ref() {
+        dir.push(part);
+        // `create_dir` creates no parent, even if the disk goes away right now
+        if let Err(e) = fs::create_dir(&dir)
+            && !dir.is_dir()
+        {
+            require_folder(folder)?;
+            return Err(format!("mkdir {}: {e}", dir.display()));
+        }
+    }
+    Ok(dir)
+}
 
 /// Replaces `path` with `bytes`: temporary file in the same directory (0600 on
 /// Unix), flushed to disk, then renamed over the target. An interrupted write
@@ -55,6 +88,28 @@ mod tests {
             .unwrap()
             .map(|e| e.unwrap().file_name().into_string().unwrap())
             .collect()
+    }
+
+    #[test]
+    fn creates_only_below_an_existing_folder_1031() {
+        let d = dir("below");
+        let made = create_below(&d, "a/b").unwrap();
+        assert!(made.is_dir() && made == d.join("a").join("b"));
+        assert_eq!(create_below(&d, "a/b").unwrap(), made);
+
+        let gone = d.join("unplugged");
+        for below in ["x/y", ""] {
+            let e = create_below(&gone, below).unwrap_err();
+            assert!(e.contains("Folder not found"), "{e}");
+            assert!(e.contains("unplugged"), "{e}");
+        }
+        assert!(!gone.exists());
+
+        // a file in the way
+        fs::write(d.join("file"), b"").unwrap();
+        let e = create_below(&d, "file/sub").unwrap_err();
+        assert!(e.starts_with("mkdir "), "{e}");
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]

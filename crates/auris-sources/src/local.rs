@@ -5,7 +5,7 @@ use std::io::{BufReader, Read};
 use std::path::{Component, Path, PathBuf};
 
 use async_trait::async_trait;
-use auris_core::{AurisError, BrowseEntry, Result, Source, is_audio_file};
+use auris_core::{AurisError, BrowseEntry, Result, Source, create_below, is_audio_file};
 
 use crate::ziparch;
 use crate::{SeekRead, SourceBackend, make_uri};
@@ -54,35 +54,13 @@ impl LocalSource {
         Ok(self.root.join(rel))
     }
 
-    /// A missing root means the disk is unplugged or the share not mounted. An
-    /// empty mount point cannot be told apart and is accepted.
-    fn require_root(&self) -> Result<()> {
-        if self.root.is_dir() {
-            return Ok(());
-        }
-        Err(AurisError::other(format!(
-            "Folder not found: {}. Nothing was written: plug in the disk or mount the NAS, \
-             then try again.",
-            self.root.display()
-        )))
-    }
-
     /// Creates the missing folders of `dir` below the root, never the root or
     /// its parents: that would write to the system disk (#1020).
     fn create_below_root(&self, dir: &Path) -> Result<()> {
-        self.require_root()?;
-        let mut path = self.root.clone();
-        for part in dir.strip_prefix(&self.root).into_iter().flatten() {
-            path.push(part);
-            // `create_dir` creates no parent, even if the root goes away right now
-            if let Err(e) = fs::create_dir(&path)
-                && !path.is_dir()
-            {
-                self.require_root()?;
-                return Err(AurisError::other(format!("mkdir {}: {e}", path.display())));
-            }
-        }
-        Ok(())
+        let below = dir.strip_prefix(&self.root).unwrap_or(Path::new(""));
+        create_below(&self.root, below)
+            .map(drop)
+            .map_err(AurisError::other)
     }
 
     /// Splits `rel` into (archive file, inner member path) when `rel` points
