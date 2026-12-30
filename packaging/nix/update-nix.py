@@ -55,8 +55,12 @@ def main() -> int:
     version = workspace_version() if tag == "nightly" else tag.lstrip("v")
 
     src = open(FLAKE, encoding="utf-8").read()
-    src = re.sub(r'^  version = "[^"]+";', f'  version = "{version}";', src, count=1, flags=re.M)
-    src = re.sub(r'^  tag = "[^"]+";', f'  tag = "{tag}";', src, count=1, flags=re.M)
+    # Whatever their indentation; a line that is not found stops the script (#989).
+    for name, value in (("version", version), ("tag", tag)):
+        src, n = re.subn(rf'^([ \t]*{name} = )"[^"]*";', rf'\g<1>"{value}";', src, flags=re.M)
+        if n != 1:
+            print(f'ERROR: {n} `{name} = "...";` lines in {FLAKE}, expected one', file=sys.stderr)
+            return 1
     for system, fname in ASSETS.items():
         url = f"https://github.com/{REPO}/releases/download/{tag}/{fname}"
         sha = sha256_of(url)
@@ -69,7 +73,7 @@ def main() -> int:
             print(f"ERREUR: bloc {system} introuvable dans {FLAKE}", file=sys.stderr)
             return 1
         print(f"{system}: {fname} sha256={sha}")
-    open(FLAKE, "w", encoding="utf-8").write(src)
+    open(FLAKE, "w", encoding="utf-8", newline="\n").write(src)
     print(f"{FLAKE}: version={version} tag={tag}")
     return 0
 
