@@ -137,7 +137,7 @@ export function PluginsView({
                     {p.description ? ` — ${p.description}` : ""}
                   </div>
                   <div className="mr-base" style={{ opacity: 0.7 }}>{p.dir}</div>
-                  {p.last_error && <div className="mr-base" style={{ color: "#ff6b6b" }}>{p.last_error}</div>}
+                  {p.last_error && <div className="mr-base" style={{ color: "var(--err-ink, #ff6b6b)" }}>{p.last_error}</div>}
                   {testResult[p.id] && (
                     <pre style={{ margin: "6px 0 0", fontSize: 11, maxHeight: 120, overflow: "auto", background: "var(--bg)", padding: 8, borderRadius: 8 }}>
                       {testResult[p.id]}
@@ -217,7 +217,7 @@ export function PluginsView({
                       {e.homepage ? ` · ${e.homepage}` : ""}
                     </div>
                     {e.description && <div className="mr-base">{e.description}</div>}
-                    {installErr[e.id] && <div className="mr-base" style={{ color: "#ff6b6b" }}>{installErr[e.id]}</div>}
+                    {installErr[e.id] && <div className="mr-base" style={{ color: "var(--err-ink, #ff6b6b)" }}>{installErr[e.id]}</div>}
                   </div>
                   <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
                     {installed ? (
