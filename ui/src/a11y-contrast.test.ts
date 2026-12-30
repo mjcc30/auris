@@ -220,5 +220,6 @@ describe("a11y #216 — contraste WCAG 2.1 AA par thème (dark, light, packs)", 
     expect(m, "bloc @media (prefers-reduced-motion: reduce) absent").toBeTruthy();
     expect(m![1]).toMatch(/animation-duration:\s*0\.01ms !important/);
     expect(m![1]).toMatch(/transition-duration:\s*0\.01ms !important/);
+    expect(m![1]).toMatch(/animation-iteration-count:\s*1 !important/); // #905: no loop
   });
 });

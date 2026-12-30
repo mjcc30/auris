@@ -43,8 +43,11 @@
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important; /* #905: an endless animation, only faster, flickers */
     transition-duration: 0.01ms !important;
   }
   .card:hover { transform: none; }
   .btn:hover, .btn:active { transform: none; }
+  /* #905: a bar of unknown progress stands still, striped so it never reads as a share done. */
+  .scan-progress-track .fill.indeterminate, .upd-progress span { width: 100%; background: repeating-linear-gradient(-45deg, var(--accent) 0 6px, transparent 6px 12px); }
 }
