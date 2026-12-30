@@ -21,14 +21,27 @@ export function Playlists({ act, say, playAll, current }: { act: (fn: () => Prom
   const [modal, setModal] = useState<null | { mode: "new" } | { mode: "smart" } | { mode: "edit"; playlist: Playlist }>(null);
 
   if (detail) {
+    // #1110: a smart playlist holds no songs of its own, so those on display go
+    // with the end of the rules.
+    const toNormal = () => {
+      const { id, name } = detail.playlist;
+      if (!window.confirm(t("Convertir « {name} » en liste normale ? Ses titres actuels sont gardés, mais ses règles seront perdues définitivement et elle ne se mettra plus à jour toute seule.", { name }))) return;
+      act(async () => {
+        await api.updatePlaylist(id, { rules: null, track_ids: detail.tracks.map((x) => x.id) });
+        await api.playlist(id);
+      }, t("« {name} » est maintenant une liste normale", { name }));
+    };
     return (
       <div>
-        <div className="toolbar">
+        <div className="toolbar" style={{ flexWrap: "wrap" }}>
           <button className="btn ghost sm" onClick={() => setOpen(null)}><Icon name="back" size={16} /> Retour</button>
           <div className="spacer" />
           <button className="btn sm" onClick={() => act(() => api.playPlaylist(detail.playlist.id))}><Icon name="play" size={14} filled /> Lire</button>
           {detail.playlist.rules && (
-            <button className="btn ghost sm" onClick={() => setModal({ mode: "edit", playlist: detail.playlist })}><Icon name="edit" size={16} /> Modifier les règles</button>
+            <>
+              <button className="btn ghost sm" onClick={() => setModal({ mode: "edit", playlist: detail.playlist })}><Icon name="edit" size={16} /> Modifier les règles</button>
+              <button className="btn ghost sm" onClick={toNormal}><Icon name="playlist" size={16} /> {t("Convertir en liste normale")}</button>
+            </>
           )}
           <button className="btn ghost sm" onClick={() => act(async () => { await api.deletePlaylist(detail.playlist.id); setOpen(null); }, "Liste supprimée")}><Icon name="trash" size={16} /> Supprimer</button>
           <button className="btn ghost sm" onClick={async () => {
@@ -99,9 +112,8 @@ export function PlaylistModal({ mode, playlist, onClose, say }: { mode: "new" | 
     setBusy(true);
     try {
       if (!isSmart) {
-        if (playlist) await api.updatePlaylist(playlist.id, { name: name.trim(), rules: null });
-        else await api.addPlaylist(name.trim());
-        say(playlist ? t("Liste renommée") : t("Liste créée"));
+        await api.addPlaylist(name.trim());
+        say(t("Liste créée"));
       } else {
         const clean = rules
           .map((r) => ({ ...r, value: SMART_NUMERIC.includes(r.field) && typeof r.value === "string" && r.value.trim() !== "" ? Number(r.value) : r.value }))
