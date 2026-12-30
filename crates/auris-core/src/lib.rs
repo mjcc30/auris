@@ -38,7 +38,7 @@ pub use control::{ReloadReport, StopReply};
 pub use error::{AurisError, Result};
 pub use event::WsEvent;
 pub use fold::fold;
-pub use fs::write_atomic;
+pub use fs::{create_below, require_folder, write_atomic};
 pub use hash::{to_hex, verify_sha256};
 pub use link::public_link;
 pub use matching::{MatchCandidate, MatchChoice, MatchOverrides};
