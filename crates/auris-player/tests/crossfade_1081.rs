@@ -126,11 +126,13 @@ fn at_once<T: Send>(cases: impl IntoIterator<Item = T>, run: impl Fn(T) + Sync) 
 /// only what its ring held was mixed, 2.5 s at 44.1 kHz and 0.6 s at 192 kHz.
 #[test]
 fn both_tracks_are_heard_until_the_end_of_the_fade_1081() {
-    let cases = [(44_100, 3.0), (44_100, 12.0), (192_000, 5.0)];
+    let cases = [(44_100, 3.0), (44_100, 8.0), (192_000, 5.0)];
     at_once(cases, |(rate, fade)| {
         let frames = |secs: f64| (secs * f64::from(rate)) as usize;
-        let mut p = Player::play(rate, &[fade + 4.0, fade + 1.0], &crossfade(fade));
-        let (start, end) = (frames(4.0), frames(fade + 4.0));
+        // a fade takes at most half of a track (#1141)
+        let (first, next) = (2.0 * fade + 1.0, 2.0 * fade);
+        let mut p = Player::play(rate, &[first, next], &crossfade(fade));
+        let (start, end) = (frames(first - fade), frames(first));
         p.wait("the fade", |p| p.heard.len() > end + PACKET);
         for (i, &[first, next]) in p.heard.iter().enumerate() {
             let at = |i: usize| {

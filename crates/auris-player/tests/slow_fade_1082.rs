@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use auris_core::{BrowserFrame, OutputMode, PlaybackSettings, Track};
+use auris_core::{BrowserFrame, OutputMode, PlayStatus, PlaybackSettings, Track};
 use auris_player::PlayerEngine;
 use auris_sources::SourcesManager;
 use tokio::sync::broadcast::{Receiver, error::TryRecvError};
@@ -106,6 +106,8 @@ struct Player {
     files: Arc<Vec<Served>>,
     /// When sound was last received, and the place of its track (0 or 1).
     last: Option<(Instant, usize)>,
+    /// Frames of sound received so far.
+    sound: usize,
 }
 
 impl Player {
@@ -135,6 +137,7 @@ impl Player {
             rx,
             files,
             last: None,
+            sound: 0,
         }
     }
 
@@ -154,6 +157,7 @@ impl Player {
                     if level > 0.01 {
                         let gap = self.last.map_or(Duration::ZERO, |(at, _)| at.elapsed());
                         longest = longest.max(gap);
+                        self.sound += s.len() / 2;
                         self.last = Some((Instant::now(), usize::from(level > 0.6)));
                     }
                 }
@@ -300,6 +304,36 @@ fn what_automix_held_is_heard_when_the_track_breaks_1150() {
         p.hears(1) || p.engine.state().queue_index == Some(2)
     });
     assert!(p.hears(1), "nothing heard of the track that breaks");
+}
+
+/// Each request takes 1.5 s, and a track needs three before its first sound. A
+/// pause meanwhile must not have it downloaded again.
+#[test]
+fn a_fade_towards_a_slow_server_is_whole_1141() {
+    std::thread::scope(|s| {
+        for paused in [false, true] {
+            s.spawn(move || {
+                let slow = |_| Some(Duration::from_millis(1500));
+                let mut p = Player::play(
+                    44_100,
+                    &crossfade(3.0),
+                    vec![(14, Box::new(at_once_answered)), (6, Box::new(slow))],
+                );
+                if paused {
+                    p.silence_until("never opened", |p| p.requests(1) == 1);
+                    p.engine.pause();
+                    std::thread::sleep(Duration::from_secs(6)); // opened meanwhile
+                    p.engine.resume();
+                }
+                p.silence_until("the end", |p| {
+                    p.sound > 0 && p.engine.state().status == PlayStatus::Stopped
+                });
+                let fade = 14.0 + 6.0 - p.sound as f64 / 44_100.0;
+                assert!((2.5..3.1).contains(&fade), "paused {paused}: {fade:.2} s");
+                assert_eq!(p.requests(1), 4, "paused {paused}: requests");
+            });
+        }
+    });
 }
 
 /// The next track opens after the end of the first one. The engine gave it up

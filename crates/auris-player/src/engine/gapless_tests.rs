@@ -252,6 +252,7 @@ fn an_end_told_before_a_jump_is_ignored_1062() {
 #[test]
 fn the_next_track_opens_as_soon_as_the_decoder_ended_1074() {
     let mut s = Scene::new();
+    lock::write(&s.engine.state).duration_secs = 60.0;
     s.current.push(0.1);
     Scene::until("never sent", || {
         s.engine.mixer.as_ref().unwrap().position() == Some(2)

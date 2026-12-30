@@ -170,52 +170,6 @@ fn stop_playback_clears_preload_dropped_uri_796() {
     );
 }
 
-/// Ready of B arriving while paused (same format): B is dropped because of
-/// the status, not the format, so NO guard may be set — after resume,
-/// maybe_preload must relaunch the worker and the gapless transition is
-/// preserved (review of #796, iter 1).
-#[test]
-fn paused_ready_drop_keeps_preload_retry_796() {
-    let uri = "src://local/next.wav";
-    let mut engine = preload_test_engine(uri);
-    // Preload of B in flight.
-    engine.maybe_preload();
-    assert!(engine.pending_next.is_some());
-    // The user pauses while B is opening.
-    lock::write(&engine.state).status = PlayStatus::Paused;
-    // B's Ready arrives during the pause, same format as the current track.
-    let (_prod, cons) = make_ring(2);
-    engine.handle_pending_msg(WorkerMsg::Ready {
-        spec: OutputSpec {
-            rate: 44_100,
-            channels: 2,
-            bits: 16,
-            is_dsd_dop: false,
-        },
-        meta: Box::default(),
-        duration: Some(10.0),
-        cons,
-    });
-    assert!(engine.pending_next.is_none());
-    assert!(
-        engine.preload_dropped_uri.is_none(),
-        "a drop due to the pause must not set the guard (#796)"
-    );
-    // Resume: maybe_preload must relaunch the worker (gapless preserved).
-    lock::write(&engine.state).status = PlayStatus::Playing;
-    engine.maybe_preload();
-    assert!(
-        engine.pending_next.is_some(),
-        "after resume the preload must be retried (#796)"
-    );
-    if let Some(p) = engine.pending_next.take() {
-        p.worker.stop();
-    }
-    if let Some(m) = engine.mixer.take() {
-        m.stop();
-    }
-}
-
 /// Ready of B with a genuinely incompatible format while Playing: the guard
 /// MUST be set, otherwise maybe_preload retries every tick (~200 ms) — the
 /// loop of #796.
