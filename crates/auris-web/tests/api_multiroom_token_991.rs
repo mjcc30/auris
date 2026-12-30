@@ -262,6 +262,32 @@ async fn no_token_anywhere_still_joins_991() {
     assert_eq!(p.member_state.engine.state().volume, 37);
 }
 
+/// A stalled network loses one probe of the clock, not the ones that worked:
+/// without a clock, the member would play at once instead of with the others.
+#[tokio::test]
+async fn one_good_clock_probe_is_enough_991() {
+    for good in 0..3 {
+        let asked = Arc::new(AtomicU64::new(0));
+        let clock = move || async move {
+            if asked.fetch_add(1, Ordering::Relaxed) == good {
+                Ok(axum::Json(json!({ "now_ms": 0 })))
+            } else {
+                Err(StatusCode::INTERNAL_SERVER_ERROR)
+            }
+        };
+        let member = Router::new()
+            .route("/api/multiroom/clock", axum::routing::get(clock))
+            .route(RECEIVE, axum::routing::post(|| async {}));
+        let base = listen(member).await;
+        let (leader, leader_state) = auris(None).await;
+        let group = join(&leader_state, "stalled", &base);
+        let report = group_volume(&leader, &group, 37).await;
+        assert_eq!(report["ok"], json!(["local", "Kitchen"]), "{report}");
+        let clock = leader_state.multiroom.peer_clock("stalled");
+        assert!(clock.is_some(), "only probe {good} worked");
+    }
+}
+
 #[tokio::test]
 async fn an_older_member_with_a_token_is_named_as_such_991() {
     let refuse = || async { StatusCode::UNAUTHORIZED };

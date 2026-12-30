@@ -82,15 +82,21 @@ async fn clock_probe(
 }
 
 /// Estimates a peer's clock offset over several probes (3) and keeps
-/// the best RTT (#94). A peer that fails once is not asked again.
+/// the best RTT (#94). `retry` goes on after a failed probe: a command needs
+/// the clock now, the clock loop comes back and must not wait for a dead peer.
 pub(super) async fn estimate_clock(
     state: &AppState,
     client: &reqwest::Client,
     peer: &PeerInfo,
+    retry: bool,
 ) -> Option<PeerClock> {
     let mut samples = Vec::new();
     for _ in 0..3 {
-        samples.push(clock_probe(state, client, peer).await?);
+        match clock_probe(state, client, peer).await {
+            Some(sample) => samples.push(sample),
+            None if retry => {}
+            None => break,
+        }
     }
     let (offset_ms, rtt_ms) = best_of(&samples)?;
     Some(PeerClock {
@@ -226,7 +232,7 @@ pub(super) async fn broadcast(
             let clock = match state.multiroom.peer_clock(member) {
                 Some(c) if c.fresh() => Some(c),
                 _ => {
-                    let c = estimate_clock(state, &client, &peer).await;
+                    let c = estimate_clock(state, &client, &peer, true).await;
                     if let Some(c) = c {
                         state.multiroom.set_peer_clock(member, c);
                     }

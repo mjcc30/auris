@@ -20,7 +20,7 @@ async fn clock_loop(state: AppState) {
     let client = reqwest::Client::new();
     loop {
         for p in state.multiroom.probe_targets() {
-            if let Some(c) = estimate_clock(&state, &client, &p).await {
+            if let Some(c) = estimate_clock(&state, &client, &p, false).await {
                 state.multiroom.set_peer_clock(&p.id, c);
             }
         }

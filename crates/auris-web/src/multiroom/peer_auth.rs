@@ -34,7 +34,7 @@ const MAX_BODY: usize = 16 * 1024;
 /// makes each try slow. Two devices only understand each other with the same value.
 const KEY_ROUNDS: u32 = 100_000;
 
-pub struct PeerAuth {
+pub(crate) struct PeerAuth {
     /// Signs the challenges of this device, new at each start.
     secret: Uuid,
     started: Instant,
@@ -45,7 +45,7 @@ pub struct PeerAuth {
 }
 
 impl PeerAuth {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         PeerAuth {
             secret: Uuid::new_v4(),
             started: Instant::now(),
@@ -73,12 +73,14 @@ impl PeerAuth {
             return false;
         };
         let date = Duration::from_millis(date);
-        let now = self.started.elapsed();
-        let fresh = |date: Duration| now.saturating_sub(date) <= CHALLENGE_TTL;
         // after a panic the list may miss one: nothing is accepted any more
         let Ok(mut used) = self.used.lock() else {
             return false;
         };
+        // read under the lock: an older time could accept again what another
+        // request has just forgotten
+        let now = self.started.elapsed();
+        let fresh = |date: Duration| now.saturating_sub(date) <= CHALLENGE_TTL;
         used.retain(|_, date| fresh(*date));
         fresh(date) && used.insert(challenge.to_string(), date).is_none()
     }
@@ -106,7 +108,7 @@ impl PeerAuth {
 
     /// `Authorization` header that answers the `WWW-Authenticate` of a peer,
     /// `None` when that peer does not ask for this proof.
-    pub fn answer(
+    pub(crate) fn answer(
         &self,
         token: &str,
         peer: &str,
@@ -133,9 +135,9 @@ fn mac(key: &[u8], parts: &[&[u8]]) -> String {
 /// Lets a request of another Auris through when it proves that it has the
 /// access token of this one, and otherwise asks for that proof.
 pub(crate) async fn require_peer(s: &AppState, req: Request, next: Next) -> Response {
-    let Some(token) = auth::configured_token(s) else {
+    if auth::configured_token(s).is_none() {
         return next.run(req).await;
-    };
+    }
     let hub = s.multiroom.clone();
     let (head, body) = req.into_parts();
     let proof = head
@@ -146,6 +148,8 @@ pub(crate) async fn require_peer(s: &AppState, req: Request, next: Next) -> Resp
         .and_then(|v| v.split_once(' '));
     if let Some((challenge, signature)) = proof
         && let Ok(body) = to_bytes(body, MAX_BODY).await
+        // read after the body, which can take long to come
+        && let Some(token) = auth::configured_token(s)
     {
         let path = head.uri.path_and_query().map_or("", |p| p.as_str());
         let request = [head.method.as_str().as_bytes(), path.as_bytes(), &body];
