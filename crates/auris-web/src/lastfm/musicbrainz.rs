@@ -16,6 +16,9 @@ const MB_API_DEFAULT: &str = "https://musicbrainz.org/ws/2";
 const MB_MIN_INTERVAL: Duration = Duration::from_millis(1100);
 /// MusicBrainz cache TTL per track_id.
 const MB_CACHE_TTL_SECS: i64 = 600;
+/// Longest wait before the second try, whatever `Retry-After` says: a person
+/// is waiting.
+const MB_MAX_RETRY_WAIT: Duration = Duration::from_secs(3);
 
 pub struct MbClient {
     http: reqwest::Client,
@@ -44,22 +47,25 @@ impl MbClient {
         }
     }
 
-    async fn get(&self, url: &str) -> Result<Value, String> {
-        let wait = {
+    /// Sends one request in the next free slot.
+    async fn send(&self, url: &str) -> Result<reqwest::Response, String> {
+        let slot = {
             let mut last = self.last_req.lock_or_recover();
-            let wait = MB_MIN_INTERVAL.saturating_sub(last.elapsed());
-            *last = Instant::now();
-            wait
+            // the slot is booked: callers waiting together take one each
+            *last = (*last + MB_MIN_INTERVAL).max(Instant::now());
+            *last
         };
-        if wait > Duration::ZERO {
-            tokio::time::sleep(wait).await;
-        }
-        let resp = self
-            .http
+        tokio::time::sleep_until(slot.into()).await;
+        self.http
             .get(url)
             .send()
             .await
-            .map_err(|e| format!("musicbrainz http: {e}"))?;
+            .map_err(|e| format!("musicbrainz http: {e}"))
+    }
+
+    /// The JSON of an answer, `null` when not found. A refusal (503 when
+    /// MusicBrainz is busy) is an error, never a result.
+    async fn read(resp: reqwest::Response) -> Result<Value, String> {
         let status = resp.status();
         if status == reqwest::StatusCode::NOT_FOUND {
             return Ok(Value::Null);
@@ -68,8 +74,15 @@ impl MbClient {
             .text()
             .await
             .map_err(|e| format!("musicbrainz body: {e}"))?;
+        if !status.is_success() {
+            return Err(format!("musicbrainz HTTP {status}: {body}"));
+        }
         serde_json::from_str(&body)
             .map_err(|_| format!("musicbrainz réponse non JSON (HTTP {status}): {body}"))
+    }
+
+    async fn get(&self, url: &str) -> Result<Value, String> {
+        Self::read(self.send(url).await?).await
     }
 
     /// Recording entry by MBID (with artists, release-group, tags, ISRC, rating).
@@ -97,7 +110,8 @@ impl MbClient {
         self.get(&url).await
     }
 
-    /// Artist search by name (artist page #102): `artists` + score.
+    /// Artist search by name (artist page #102): `artists` + score + tags.
+    /// A busy MusicBrainz (503) is asked once more, after its `Retry-After`.
     pub async fn artist_search(&self, name: &str) -> Result<Value, String> {
         let q = format!("artist:\"{}\"", name.replace('"', ""));
         let url = format!(
@@ -105,7 +119,17 @@ impl MbClient {
             self.base,
             urlencode(&q)
         );
-        self.get(&url).await
+        let mut resp = self.send(&url).await?;
+        if resp.status() == reqwest::StatusCode::SERVICE_UNAVAILABLE {
+            let asked = resp
+                .headers()
+                .get(reqwest::header::RETRY_AFTER)
+                .and_then(|v| v.to_str().ok()?.parse().ok())
+                .map_or(Duration::from_secs(1), Duration::from_secs);
+            tokio::time::sleep(asked.min(MB_MAX_RETRY_WAIT)).await;
+            resp = self.send(&url).await?;
+        }
+        Self::read(resp).await
     }
 
     /// Artist entry by MBID: tags, rating, relations, genres, aliases (#102).
@@ -221,6 +245,9 @@ impl MbClient {
 pub struct MbCache {
     pub client: MbClient,
     pub map: Mutex<std::collections::HashMap<String, (i64, Value)>>,
+    /// Genre found for an artist radio (#1132), by artist name in lower case.
+    /// A failure is never kept.
+    pub(crate) radio_genres: Mutex<std::collections::HashMap<String, String>>,
 }
 
 impl MbCache {
@@ -228,6 +255,7 @@ impl MbCache {
         MbCache {
             client: MbClient::new(cfg),
             map: Mutex::new(std::collections::HashMap::new()),
+            radio_genres: Mutex::default(),
         }
     }
 

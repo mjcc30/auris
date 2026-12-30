@@ -107,6 +107,20 @@ MiB"}`. The other routes that read JSON keep a limit of 2 MB.
 | POST | `/api/library/scan` | `{source_id?}` starts a scan (all sources if omitted) |
 | GET | `/api/library/scan/status` | scan progress |
 
+## Artist radio
+
+| Method | Route | Description |
+|---|---|---|
+| GET | `/api/radios/artist?name=…` | web radios of the artist's genre: `{artist, tag, stations}` |
+| POST | `/api/radios/artist-radio` | `{name}`: plays up to 8 of those radios → `{artist, tag, count, state}` |
+
+The radio button of a track or of an artist uses the second route. The genre is chosen as follows (#1132):
+
+1. the genres of the artist's tracks in the library (several genres in one tag are separated by `;`), the most frequent first. Tracks are matched on the artist name, ignoring case, or on the album artist when no track of that artist has a genre;
+2. only when none of them gives at least 3 stations in the radio-browser.info directory: the tags of the artist on MusicBrainz, with the switch and address of the MusicBrainz settings and at most one request per second. A busy MusicBrainz (503) is asked once more after its `Retry-After`, 3 s at most. A genre found this way is kept in memory until the server restarts or the settings change.
+
+A failure answers 400 with `{error}`, one sentence in French for the page: no radio for this artist, MusicBrainz did not give the genre, or the radio directory does not answer. The detail is in the server log.
+
 ## Sources & browsing
 
 | Method | Route | Description |
