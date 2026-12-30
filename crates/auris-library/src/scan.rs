@@ -336,9 +336,14 @@ async fn collect_audio(
         Ok(e) => e,
         Err(e) => {
             tracing::warn!("browse {uri}: {e}");
-            let mut st = status.lock_or_recover();
-            st.errors += 1;
-            st.last_error = Some(e.to_string());
+            // below the root, a folder refused to Auris (`lost+found`) is no
+            // error of each scan; one that does not answer is (#1011)
+            let refused = std::io::ErrorKind::PermissionDenied;
+            if depth == 0 || !matches!(&e, AurisError::Io(e) if e.kind() == refused) {
+                let mut st = status.lock_or_recover();
+                st.errors += 1;
+                st.last_error = Some(e.to_string());
+            }
             return;
         }
     };

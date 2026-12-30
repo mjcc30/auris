@@ -47,6 +47,27 @@ fn a_scan_without_the_folder_keeps_the_tracks_1003() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// `lost+found` at the top of a disk, for example: said in the log only.
+#[cfg(unix)]
+#[test]
+fn a_refused_sub_folder_is_no_scan_error_1011() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = tmp("refused-folder");
+    let (music, refused) = (root.join("music"), root.join("music/lost+found"));
+    write_mp3(&music.join("t.mp3"), "Alpha", "Album", "Track", None);
+    std::fs::create_dir(&refused).unwrap();
+    let mode = |mode| std::fs::set_permissions(&refused, PermissionsExt::from_mode(mode));
+    mode(0o000).unwrap();
+    // root reads it all the same
+    if std::fs::read_dir(&refused).is_err() {
+        let lib = open(&root);
+        scan(&lib);
+        assert_eq!(lib.tracks().len(), 1);
+    }
+    mode(0o755).unwrap();
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A share that hangs in the middle of a scan: an album is listed no more, and
 /// a file of another one is there but cannot be read (#1011).
 #[test]

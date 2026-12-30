@@ -30,6 +30,11 @@ where
 {
     match tokio::time::timeout(timeout, fut).await {
         Ok(Ok(v)) => Ok(v),
+        // as for a local folder: a scan tells it from a share that is lost
+        Ok(Err(e)) if e.kind() == smb2::ErrorKind::AccessDenied => {
+            let refused = std::io::ErrorKind::PermissionDenied;
+            Err(std::io::Error::new(refused, format!("{what}: {e}")).into())
+        }
         Ok(Err(e)) => Err(AurisError::Network(format!("{what}: {e}"))),
         Err(_) => Err(AurisError::Network(format!(
             "{what}: délai dépassé (timeout {} s) — le serveur SMB ne répond plus (NAS éteint ou en veille ?)",

@@ -1,7 +1,7 @@
 //! Local source: directory mounted by the OS (NAS over NFS/SMB, USB drive...).
 
 use std::fs::{self, File};
-use std::io::{BufReader, Read};
+use std::io::{self, BufReader, Read};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
@@ -213,8 +213,9 @@ impl Files {
                 return self.list_archive_entries(&arc, &inner);
             }
         }
+        // keeps its kind: a scan tells a refused folder from one that is lost
         let rd = fs::read_dir(&dir)
-            .map_err(|e| AurisError::other(format!("lecture {}: {e}", dir.display())))?;
+            .map_err(|e| io::Error::new(e.kind(), format!("lecture {}: {e}", dir.display())))?;
         let mut out = Vec::new();
         for entry in rd.flatten() {
             call.step();
