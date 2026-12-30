@@ -4,7 +4,7 @@ use std::sync::atomic::Ordering;
 
 use auris_core::{OutputMode, PlayStatus, VolumeCurve, VolumeMode};
 
-use super::{Command, Engine, lock};
+use super::{Command, Engine, WorkerCmd, lock};
 use crate::decoder::TrackMeta;
 use crate::device_watch::DeviceWatch;
 use crate::eq::EqBandParams;
@@ -113,6 +113,12 @@ impl Engine {
                 self.automix_max_ms
                     .store((p.automix_max_secs.min(12) as u64) * 1000, Ordering::SeqCst);
                 self.gapless.store(p.gapless, Ordering::SeqCst);
+                if (!p.automix || p.automix_max_secs == 0)
+                    && let Some(next) = &self.pending_next
+                {
+                    // it may hold its sound until automix gives a tempo (#1082)
+                    let _ = next.worker.cmd_tx.send(WorkerCmd::SetTempoRatio(1.0));
+                }
                 // Parametric EQ: hot update (version bump -> chain rebuilt).
                 // Short-circuited if the DSP is delegated to CamillaDSP (#82).
                 let dsp_ext = self.dsp_external.load(Ordering::SeqCst);

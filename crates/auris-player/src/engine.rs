@@ -22,7 +22,7 @@ use crate::eq::EqConfig;
 use crate::karaoke::KaraokeCfg;
 use crate::lock;
 use crate::mixer::{MixerCmd, MixerHandle};
-use crate::output::{AudioOutput, Cons};
+use crate::output::AudioOutput;
 use crate::shuffle;
 
 mod camilla;
@@ -140,6 +140,10 @@ struct Engine {
     pending_eot: bool,
     /// Next track preloaded, waiting for promotion.
     pending_next: Option<PendingNext>,
+    /// Length of the current track once stretched by automix, for a length of 1.
+    tempo: f64,
+    /// First track of the crossfade under way: its end is still being mixed.
+    fading: Option<WorkerHandle>,
     /// Jumps sent to the worker of the current track and not done yet: until
     /// then, what it says of its end is about the old position.
     seeks_pending: u32,
@@ -252,6 +256,7 @@ impl Engine {
         self.frames_out.store(0, Ordering::SeqCst);
         self.seek_after_ready = seek_after;
         self.seeks_pending = 0;
+        self.tempo = 1.0;
         self.pending_uri = Some(uri.clone());
         self.pending_eot = false;
         self.preload_dropped_uri = None;
@@ -269,6 +274,7 @@ impl Engine {
         if let Some(m) = self.mixer.take() {
             m.stop();
         }
+        self.stop_faded();
         if let Some(w) = self.worker.take() {
             w.stop();
         }
@@ -304,6 +310,7 @@ impl Engine {
         if let Some(m) = self.mixer.take() {
             m.stop();
         }
+        self.stop_faded();
         if let Some(w) = self.worker.take() {
             w.stop();
         }
@@ -344,6 +351,23 @@ impl Engine {
         }
     }
 
+    fn read_workers(&mut self) {
+        let msgs: Vec<_> = self
+            .worker
+            .iter()
+            .flat_map(|w| w.msg_rx.try_iter())
+            .collect();
+        for m in msgs {
+            self.handle_worker_msg(m);
+        }
+        // one at a time: once queued, it speaks when it is the current track
+        while let Some(p) = self.pending_next.as_ref().filter(|p| p.queued.is_none())
+            && let Ok(m) = p.worker.msg_rx.try_recv()
+        {
+            self.handle_pending_msg(m);
+        }
+    }
+
     fn run(mut self) {
         loop {
             match self.cmd_rx.recv_timeout(self.tick()) {
@@ -351,27 +375,10 @@ impl Engine {
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
             }
-            let mut msgs: Vec<(bool, WorkerMsg)> = Vec::new();
-            if let Some(w) = &self.worker {
-                while let Ok(m) = w.msg_rx.try_recv() {
-                    msgs.push((false, m));
-                }
-            }
-            // once queued, it speaks when it is the current track
-            if let Some(p) = self.pending_next.as_ref().filter(|p| p.queued.is_none()) {
-                while let Ok(m) = p.worker.msg_rx.try_recv() {
-                    msgs.push((true, m));
-                }
-            }
-            for (pending, m) in msgs {
-                if pending {
-                    self.handle_pending_msg(m);
-                } else {
-                    self.handle_worker_msg(m);
-                }
-            }
+            self.read_workers();
             self.maybe_finalize_pending();
             self.follow_queued();
+            self.release_faded();
             // EndOfTrack pending: we transition only when the
             // output ring is actually drained (track played to the very end).
             if self.must_advance() {

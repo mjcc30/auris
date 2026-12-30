@@ -49,11 +49,21 @@ This page compares **Auris** with Volumio, moOde, Navidrome and Roon, without be
 ## Auris in 30 seconds
 
 ```bash
-# Raspberry Pi / Linux, one-line install:
+# Raspberry Pi / Linux, one-line install, for the whole machine:
 curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | sudo bash
 # then open from any device on the network:
 http://<machine-ip>:3000
 ```
+
+It installs the latest stable release. To follow the nightly, use this command
+instead, also each time you run it again:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | sudo bash -s -- --nightly
+```
+
+For your account only, without root, see
+[Install](install.md#install-script-linux).
 
 - A single Rust binary, zero dependencies to install (apart from `libasound2`, already present on Raspberry Pi OS).
 - Point it at your **NAS** (SMB/CIFS, UPnP/DLNA) or a local folder: the library scans itself.

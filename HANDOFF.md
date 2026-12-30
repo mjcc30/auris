@@ -24,6 +24,16 @@
 - **Tests only** (#1119, #1108, #1115). An unread Subsonic conversion lends its place after 10 s: a test that fills the places asks for them all at once. In a multi-thread MPD test, a library change made before the client connects can still be told after it.
 - **Not tried**: a real Chromecast or MPD app, a DAC unplugged while it plays, a shared page through Tailscale, Safari on an iPhone.
 
+## 2026-12-30: "Play all" on online services (#1134)
+
+- A folder of an online service, or an archive.org page of items, is listed and gives its own tracks in list order (`listed_tracks`, `auris-web/src/play.rs`). It is never walked: `walk_audio` sorts by address.
+- Nothing to play or no answer: `AurisError::Unplayable`, the queue stays.
+- **Pitfall**: a new online source goes in `is_catalogue` (`manager/catalogue.rs`) and in the `cacheable` list of `browse` (`manager/mod.rs`).
+- **Pitfall**: `/api/queue/clear` answers before the engine has emptied the queue. A script that clears then adds must wait for the empty queue, or it reads the old one.
+- **Measured** on a Raspberry Pi (real USB DAC), a NAS, umbrelOS and a Linux container: one false entry before, every track in order after, and the next track starts by itself.
+- **Open**: artist and album of Tidal and Jamendo tracks, track covers of Deezer, Tidal, Jamendo and YouTube (#1138), Volumio `addToQueue` on a folder (#1139), the page clears the queue before a refused "Clear queue and play" (#1140).
+- **Not tried**: a real Qobuz, Tidal or Jamendo account.
+
 ## 2026-12-29: engine, Tidal and web server split (#864, #619)
 
 - **Engine** (#1109): `engine.rs` keeps the `Command` enum, the `Engine` struct and the run loop (394 lines). `engine/commands.rs` runs the commands, `engine/worker_events.rs` the worker messages, `engine/camilla.rs` CamillaDSP, `engine/handle.rs` the public `PlayerEngine`.

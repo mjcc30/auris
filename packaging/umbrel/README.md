@@ -9,8 +9,8 @@ dossier `auris/` contenant `umbrel-app.yml`, `docker-compose.yml` et `icon.svg`
 1. Forker `getumbrel/umbrel-apps`, copier ce dossier dans `auris/`.
 2. Ouvrir une PR. À chaque release d'Auris : bump `version` dans
    `umbrel-app.yml` **et** le tag de l'image dans `docker-compose.yml`
-   (`ghcr.io/mjcc30/auris:X.Y.Z` — publié automatiquement par le workflow
-   `docker.yml` à chaque tag `vX.Y.Z`).
+   (`ghcr.io/mjcc30/auris:X.Y.Z` — publié par le workflow `docker.yml` du tag
+   `vX.Y.Z`, après l'approbation `release` de ce run).
 
 ## Test local (sans UmbrelOS)
 
