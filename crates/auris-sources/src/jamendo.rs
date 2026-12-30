@@ -212,9 +212,7 @@ fn audio_of(body: &Value, track_id: &str) -> Option<String> {
 async fn fetch_audio_url(client_id: &str, track_id: &str, rel_path: &str) -> Result<String> {
     let cid = client_id.to_string();
     let want = track_id.to_string();
-    let body = tokio::task::spawn_blocking(move || get_json(&cid, &open_url(&want)))
-        .await
-        .map_err(|e| AurisError::other(format!("jamendo open (join): {e}")))??;
+    let body = crate::blocking(move || get_json(&cid, &open_url(&want))).await??;
     audio_of(&body, track_id)
         .ok_or_else(|| AurisError::other(format!("jamendo: pas de flux audio pour {rel_path}")))
 }
@@ -526,9 +524,7 @@ impl SourceBackend for JamendoSource {
         let client_id = self.client_id()?.to_string();
         let src_id = self.source.id.clone();
         let rel = rel_path.to_string();
-        tokio::task::spawn_blocking(move || list_sync(&src_id, &client_id, &rel))
-            .await
-            .map_err(|e| AurisError::other(format!("jamendo list (join): {e}")))?
+        crate::blocking(move || list_sync(&src_id, &client_id, &rel)).await?
     }
 
     async fn open(&self, rel_path: &str) -> Result<Box<dyn SeekRead>> {
@@ -584,9 +580,7 @@ impl SourceBackend for JamendoSource {
         let client_id = self.client_id()?.to_string();
         let src_id = self.source.id.clone();
         let q = query.to_string();
-        tokio::task::spawn_blocking(move || search_sync(&src_id, &client_id, &q))
-            .await
-            .map_err(|e| AurisError::other(format!("jamendo search (join): {e}")))?
+        crate::blocking(move || search_sync(&src_id, &client_id, &q)).await?
     }
 
     /// Cover of an album/artist/playlist dir via the API `image` field

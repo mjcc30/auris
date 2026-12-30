@@ -293,9 +293,7 @@ impl SourceBackend for SpotifyProbeSource {
         let previews = self.preview_cache.clone();
         let covers = self.cover_cache.clone();
         let fetch = self.fetch.clone();
-        tokio::task::spawn_blocking(move || list_sync(&src_id, &rel, &previews, &covers, &fetch))
-            .await
-            .map_err(|e| AurisError::other(format!("spotify probe list (join): {e}")))?
+        crate::blocking(move || list_sync(&src_id, &rel, &previews, &covers, &fetch)).await?
     }
 
     async fn open(&self, rel_path: &str) -> Result<Box<dyn SeekRead>> {
@@ -307,9 +305,7 @@ impl SourceBackend for SpotifyProbeSource {
         let previews = self.preview_cache.clone();
         let fetch = self.fetch.clone();
         let open_url = self.open_url.clone();
-        tokio::task::spawn_blocking(move || open_sync(&track_id, &previews, &fetch, &open_url))
-            .await
-            .map_err(|e| AurisError::other(format!("spotify probe open (join): {e}")))?
+        crate::blocking(move || open_sync(&track_id, &previews, &fetch, &open_url)).await?
     }
 
     /// Cover of a browse path (#872): served from the cache populated by

@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use auris_core::{AurisError, MutexExt, public_link};
+use auris_core::{AurisError, MutexExt, contain, public_link};
 use auris_sources::live::IcyParser;
 use axum::{
     Json,
@@ -207,7 +207,8 @@ impl SegmentFile {
 
 /// Recording loop: reads the stream, strips ICY, splits by title.
 fn record_stream(url: &str, out_dir: &Path, stop: &AtomicBool, shared: &Arc<Mutex<Shared>>) {
-    if let Err(e) = try_record_stream(url, out_dir, stop, shared) {
+    let record = contain(|| try_record_stream(url, out_dir, stop, shared));
+    if let Err(e) = record.unwrap_or_else(Err) {
         shared.lock_or_recover().error = Some(e.to_string());
         tracing::warn!("enregistrement radio {}: {e}", public_link(url));
     }
@@ -473,9 +474,7 @@ pub async fn post_start(
 /// `POST /api/radio/record/stop` — stops and finalizes, then library rescan.
 pub async fn post_stop(State(s): State<AppState>) -> ApiResult<Json<RecordStatus>> {
     let hub = s.recorder.clone();
-    let st = tokio::task::spawn_blocking(move || hub.stop())
-        .await
-        .map_err(|e| AurisError::other(format!("join stop: {e}")))??;
+    let st = auris_sources::blocking(move || hub.stop()).await??;
     // recorded tracks must show up in the library
     let _ = s.library.scan_all();
     Ok(Json(st))
@@ -596,9 +595,8 @@ pub async fn delete_local_file(
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    tokio::task::spawn_blocking(move || std::fs::remove_file(&canon))
-        .await
-        .map_err(|e| AurisError::other(format!("join remove_file: {e}")))?
+    auris_sources::blocking(move || std::fs::remove_file(&canon))
+        .await?
         .map_err(|e| AurisError::Storage(format!("suppression de {name}: {e}")))?;
     let _ = s.library.scan_all();
     Ok(Json(serde_json::json!({ "removed": q.uri })))
@@ -664,9 +662,8 @@ pub async fn delete_file(
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    tokio::task::spawn_blocking(move || std::fs::remove_file(&canon))
-        .await
-        .map_err(|e| AurisError::other(format!("join remove_file: {e}")))?
+    auris_sources::blocking(move || std::fs::remove_file(&canon))
+        .await?
         .map_err(|e| AurisError::Storage(format!("suppression de {name}: {e}")))?;
     let _ = s.library.scan_all();
     Ok(Json(serde_json::json!({ "removed": q.uri })))

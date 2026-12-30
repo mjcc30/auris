@@ -5,7 +5,9 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
-use auris_core::{Album, Artist, Favorites, MutexExt, Pins, Result, ShareKind, ShareLink, Track};
+use auris_core::{
+    Album, Artist, Favorites, MutexExt, Pins, Result, ShareKind, ShareLink, Track, contain,
+};
 use sled::Batch;
 
 use crate::covers::CoverStore;
@@ -28,7 +30,8 @@ pub(crate) fn spawn(covers: &Arc<CoverStore>, memo: &Arc<Mutex<Memos>>) -> Resul
         let Some(covers) = covers.upgrade() else {
             return;
         };
-        match regroup(&covers, COPY_FREE_BYTES) {
+        // runs at each start: a panic that stopped Auris would come back (#1129)
+        match contain(|| regroup(&covers, COPY_FREE_BYTES)).unwrap_or_else(Err) {
             Ok(0) => {}
             Ok(changes) => {
                 *memo.lock_or_recover() = Memos::default();
