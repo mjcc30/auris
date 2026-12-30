@@ -12,6 +12,7 @@
 //! - `POST /api/sources/{id}/oauth/logout` → deletes the local session
 
 use std::collections::HashMap;
+use std::net::{IpAddr, Ipv4Addr};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -130,6 +131,13 @@ pub async fn start_oauth(
     State(s): State<AppState>,
     Path(id): Path<String>,
 ) -> ApiResult<Json<StartResponse>> {
+    // Every interface: LAN browser, published Docker port.
+    start_flow(s, id, Ipv4Addr::UNSPECIFIED.into()).await
+}
+
+/// `start_oauth` with the listening address chosen by the caller: tests pass
+/// 127.0.0.1 (#706).
+async fn start_flow(s: AppState, id: String, listen: IpAddr) -> ApiResult<Json<StartResponse>> {
     let src = s
         .sources
         .get(&id)
@@ -140,7 +148,7 @@ pub async fn start_oauth(
     // Tidal rejects non-registered redirect URIs with error 1005.
     s.oauth.cancel(&id).await;
     let loopback = flow::Loopback::bind_on_port(
-        std::net::Ipv4Addr::UNSPECIFIED.into(),
+        listen,
         &provider.redirect_host,
         Some(provider.redirect_port),
     )
@@ -446,7 +454,8 @@ pub async fn oauth_logout(
     State(s): State<AppState>,
     Path(id): Path<String>,
 ) -> ApiResult<Json<serde_json::Value>> {
-    s.oauth.pending.lock_or_recover().remove(&id);
+    // Stopped first: a sign-in in progress must not store a session after this.
+    s.oauth.cancel(&id).await;
     let path = flow::session_path(&s.data_dir, &id)?;
     flow::remove_session(&path)?;
     if let Some(src) = s.sources.get(&id) {
