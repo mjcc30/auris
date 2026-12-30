@@ -11,6 +11,7 @@
 - After two quick changes of the volume, mute, repeat, shuffle or output, the older value no longer comes back for a moment, and MPD apps no longer keep it (#1113).
 - Shared pages show their cover to visitors when an access token is set (#1111).
 - Through the API, `"rules": null` makes a smart playlist a normal one (#1110).
+- A fault in one feature (a request, a scan, a cover, a download, the lyrics) no longer stops the music, and a malformed Socket.IO packet no longer stops Auris. The program is larger for it: 31 MB instead of 19 MB on Windows (#1129).
 
 ## 0.9.1
 
