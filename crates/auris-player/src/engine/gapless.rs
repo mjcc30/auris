@@ -21,24 +21,25 @@ pub(in crate::engine) struct Queued {
 const TICK: Duration = Duration::from_millis(200);
 
 impl Engine {
-    /// Crossfade asked for, in ms (0 = none).
+    /// Crossfade asked for, in ms (0 = none). A track repeated alone has none.
     pub(super) fn fade_ms(&self) -> u64 {
-        if self.automix_on.load(Ordering::SeqCst) {
+        if lock::read(&self.state).repeat == RepeatMode::One {
+            0
+        } else if self.automix_on.load(Ordering::SeqCst) {
             self.automix_max_ms.load(Ordering::SeqCst)
         } else {
             self.crossfade_ms.load(Ordering::SeqCst)
         }
     }
 
-    /// Track that follows by itself, without moving the shuffle cycle. Gapless
-    /// repeats a track alone; a crossfade goes to the next one, as before.
+    /// Track that follows by itself, without moving the shuffle cycle.
     pub(super) fn peek_following(&mut self) -> Option<(usize, String)> {
         if self.stops_after_this() {
             return None;
         }
         let repeated = {
             let st = lock::read(&self.state);
-            (st.repeat == RepeatMode::One && self.fade_ms() == 0).then_some(st.queue_index)
+            (st.repeat == RepeatMode::One).then_some(st.queue_index)
         };
         let index = match repeated {
             Some(index) => index,
