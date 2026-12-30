@@ -101,9 +101,28 @@ const LAST_FILES: std::time::Duration = std::time::Duration::from_secs(3);
 fn main() -> anyhow::Result<()> {
     let runtime = tokio::runtime::Runtime::new()?;
     let done = runtime.block_on(run());
-    // dropped, it would wait for a thread held by a share that hangs (#1011)
-    runtime.shutdown_timeout(LAST_FILES);
+    stop(runtime);
     done
+}
+
+/// Ends the tasks, and leaves a moment to the blocking threads: dropped, the
+/// runtime would wait for one held by a share that hangs (#1011).
+///
+/// Such a thread may still wait on a timer of the runtime (the probe of a
+/// source, a request to a host that is off). The timer then panics, which ends
+/// a release build with an abort: that thread is put to sleep instead.
+fn stop(runtime: tokio::runtime::Runtime) {
+    let (me, as_before) = (std::thread::current().id(), std::panic::take_hook());
+    std::panic::set_hook(Box::new(move |panic| {
+        if std::thread::current().id() == me {
+            return as_before(panic);
+        }
+        tracing::debug!("thread left by the stop: {panic}");
+        loop {
+            std::thread::park();
+        }
+    }));
+    runtime.shutdown_timeout(LAST_FILES);
 }
 
 async fn run() -> anyhow::Result<()> {
@@ -157,6 +176,75 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The probe of a source on a folder that hangs, and a request to a host
+    /// that never answers, both still waiting when the server stops.
+    #[test]
+    fn a_stop_ends_no_thread_with_a_panic_1011() {
+        use std::sync::mpsc::{RecvTimeoutError, channel};
+        use std::time::Duration;
+
+        // in a process of its own: the panic hook is the one of all the tests
+        const CHILD: &str = "AURIS_TEST_STOP_1011";
+        if std::env::var_os(CHILD).is_none() {
+            let test = "tests::a_stop_ends_no_thread_with_a_panic_1011";
+            let out = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", test, "--nocapture"])
+                .env(CHILD, "1")
+                .output()
+                .unwrap();
+            let said = String::from_utf8_lossy(&out.stderr);
+            assert!(out.status.success(), "{said}");
+            return;
+        }
+
+        let dir = std::env::temp_dir().join(format!("auris-stop-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // a pipe with no writer: its opening hangs like a share
+        #[cfg(target_os = "linux")]
+        assert!(
+            std::process::Command::new("mkfifo")
+                .arg(dir.join("a.wav"))
+                .status()
+                .unwrap()
+                .success()
+        );
+        let source = auris_core::Source::new_local("nas", dir.to_str().unwrap());
+        let id = source.id.clone();
+        let sources = Arc::new(auris_sources::SourcesManager::new(vec![source]).unwrap());
+
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let (probed, probe) = channel();
+        let (timed, timer) = channel();
+        let handle = runtime.handle().clone();
+        runtime.spawn_blocking(move || {
+            let health = handle.block_on(sources.probe(&id));
+            probed.send(health.ok)
+        });
+        let handle = runtime.handle().clone();
+        // what the HTTP client does until the host answers
+        runtime.spawn_blocking(move || {
+            let never = std::future::pending::<()>();
+            let limit = Duration::from_secs(60);
+            let answer = handle.block_on(async { tokio::time::timeout(limit, never).await });
+            timed.send(answer.is_ok())
+        });
+        std::thread::sleep(Duration::from_millis(500));
+        stop(runtime);
+
+        // a thread that panicked has dropped its sender
+        let asleep = Err(RecvTimeoutError::Timeout);
+        assert_eq!(timer.recv_timeout(Duration::from_millis(100)), asleep);
+        let probe = probe.recv_timeout(Duration::from_millis(100));
+        if cfg!(target_os = "linux") {
+            assert_eq!(probe, asleep);
+        } else {
+            assert_eq!(probe, Ok(true), "an empty folder answers");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        // at once: the end of the tests waits for the hook, held by the sleepers
+        std::process::exit(0);
+    }
 
     #[test]
     fn log_file_is_still_written_after_a_panic_in_a_lock_holder_615() {
