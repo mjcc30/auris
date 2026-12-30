@@ -62,6 +62,7 @@ class CiChangedTest(unittest.TestCase):
             "uninstall.sh": {"tools"},
             "packaging/auris-self-install": {"pkg", "tools"},
             "packaging/rpm/auris.spec": {"pkg"},
+            "packaging/nix/flake.nix": {"pkg", "tools"},
             ".github/projections/auris-api-surface/extract.py": {"tools"},
             "README.md": {"docs"},
             "crates/auris-core/src/lib.rs": {"code"},

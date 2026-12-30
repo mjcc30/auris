@@ -16,6 +16,8 @@ fn updater(current_git: &str, build_unix: i64, api_base: String) -> Updater {
         current_version: "0.9.0".into(),
         current_git: current_git.into(),
         build_unix,
+        // Named: the default depends on how the tests are built (#978).
+        channel: UpdateChannel::Nightly,
         ..Default::default()
     });
     u.from_image = false;

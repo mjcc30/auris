@@ -35,6 +35,8 @@ impl Fixture {
         std::fs::create_dir_all(dir.join("music")).unwrap();
         let mut config = AppConfig {
             location: Some(dir.clone()),
+            // Named: the default depends on how the tests are built (#978).
+            update_channel: "nightly".into(),
             ..Default::default()
         };
         config.sources = vec![local("nas", &dir), local("usb", &dir)];
@@ -48,7 +50,10 @@ impl Fixture {
         let sources = Arc::new(SourcesManager::new(config.sources.clone()).unwrap());
         let library = Arc::new(Library::open(&dir.join("db"), sources.clone()).unwrap());
         let engine = PlayerEngine::start(sources.clone(), None, 80, false);
-        let updater = Arc::new(Updater::new(UpdaterConfig::default()));
+        let updater = Arc::new(Updater::new(UpdaterConfig {
+            channel: UpdateChannel::Nightly,
+            ..Default::default()
+        }));
         let state = AppState::new(engine, library, sources, updater, dir.clone());
         *state.settings.write().unwrap() = config.settings.clone();
         Fixture {
