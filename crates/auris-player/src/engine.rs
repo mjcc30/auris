@@ -220,6 +220,8 @@ struct Engine {
     /// another thread. Taking `shuffle_order` alone (cursor sync, persistence
     /// read) is fine: it is a leaf lock.
     shuffle_order: Arc<RwLock<Option<shuffle::ShuffleOrder>>>,
+    /// Tracks added while a new queue is still to come (#1112).
+    late: Arc<Mutex<enqueue::Late>>,
 }
 
 impl Engine {

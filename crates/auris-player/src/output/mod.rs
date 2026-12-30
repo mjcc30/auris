@@ -33,7 +33,7 @@ pub(crate) use render::WriteOut;
 
 /// Listing the devices opens each card for a moment: a track starting right then
 /// would find its DAC busy and fall back to the default output (#820).
-static DEVICE_ACCESS: Mutex<()> = Mutex::new(());
+pub(crate) static DEVICE_ACCESS: Mutex<()> = Mutex::new(());
 
 /// A dead or very slow device must not block the engine.
 const MAX_FADE_WAIT: Duration = Duration::from_millis(500);

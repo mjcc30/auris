@@ -109,6 +109,7 @@ pub(super) fn preload_test_engine(next_uri: &str) -> Engine {
         dsd_pcm_fallback: false,
         rng: shuffle::XorShift(0x853c49e6748fea9b),
         shuffle_order: Arc::new(RwLock::new(None)),
+        late: Arc::default(),
     }
 }
 
