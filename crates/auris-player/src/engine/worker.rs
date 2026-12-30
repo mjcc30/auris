@@ -1,6 +1,7 @@
 //! Per-track decode worker: opens the URI, decodes into the ring and
 //! reports to the engine (`WorkerMsg`).
 
+mod opening;
 #[cfg(test)]
 mod ready_tests;
 mod ring;
@@ -22,6 +23,7 @@ use crate::output::{Cons, Prod, make_ring};
 
 use super::{CHUNK_FRAMES, RING_CHUNKS};
 
+pub(in crate::engine) use opening::Opening;
 pub(in crate::engine) use ring::*;
 use until_end::UntilEnd;
 
@@ -63,6 +65,7 @@ pub(in crate::engine) struct WorkerHandle {
     /// The last frame is in the ring, or the decoder failed: nothing more comes
     /// until a seek.
     pub(in crate::engine) ended: Arc<AtomicBool>,
+    pub(in crate::engine) opening: Arc<Opening>,
 }
 
 /// Next track preloaded (crossfade / gapless), waiting for promotion.
@@ -96,12 +99,15 @@ impl WorkerHandle {
     /// download, it would hold a jump for seconds.
     pub(in crate::engine) fn leave(self) {
         let _ = self.cmd_tx.send(WorkerCmd::Stop);
+        self.opening.give_up();
     }
 
     pub(in crate::engine) fn stop(mut self) {
         let _ = self.cmd_tx.send(WorkerCmd::Stop);
+        self.opening.give_up();
         if let Some(j) = self.join.take() {
-            let deadline = std::time::Instant::now() + STOP_JOIN_TIMEOUT;
+            let limit = self.opening.stop_limit();
+            let deadline = std::time::Instant::now() + limit;
             loop {
                 if j.is_finished() {
                     let _ = j.join();
@@ -113,10 +119,7 @@ impl WorkerHandle {
                     // command check (top of the decode loop, `push_blocking`,
                     // `wait_tempo_ratio`) and exits on its own; the engine
                     // must not wait for a blocked I/O read (#770).
-                    tracing::warn!(
-                        "worker did not exit within {:?}: detached (blocked I/O?)",
-                        STOP_JOIN_TIMEOUT
-                    );
+                    tracing::warn!("worker did not exit within {limit:?}: detached (blocked I/O?)");
                     return;
                 }
                 std::thread::sleep(Duration::from_millis(10));
@@ -142,8 +145,10 @@ pub(in crate::engine) fn spawn_worker(
     let (cmd_tx, cmd_rx) = mpsc::channel();
     let ended = Arc::new(AtomicBool::new(false));
     let ended_flag = ended.clone();
+    let opening = Arc::<Opening>::default();
+    let opening_here = opening.clone();
     let handle = std::thread::spawn(move || {
-        let ended = ended_flag;
+        let (ended, opening) = (ended_flag, opening_here);
         let rt = match tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -157,13 +162,13 @@ pub(in crate::engine) fn spawn_worker(
         let open = |prefetch: bool| -> Result<Box<dyn Decoder>, String> {
             let link = auris_core::public_link(&uri);
             let reader = rt
-                .block_on(async {
+                .block_on(opening.run(async {
                     if prefetch {
                         sources.open_uri_prefetch(&uri).await
                     } else {
                         sources.open_uri(&uri).await
                     }
-                })
+                }))
                 .map_err(|e| format!("ouverture {link}: {e}"))?;
             let ext = uri
                 .rsplit('.')
@@ -189,6 +194,7 @@ pub(in crate::engine) fn spawn_worker(
                 return;
             }
         };
+        opening.done();
         let spec = decoder.spec();
         let (mut prod, cons): (Prod, Cons) = make_ring(RING_CHUNKS);
         let mut ready = ReadyGate {
@@ -452,5 +458,6 @@ pub(in crate::engine) fn spawn_worker(
         cmd_tx,
         join: Some(handle),
         ended,
+        opening,
     }
 }

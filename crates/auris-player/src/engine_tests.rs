@@ -283,6 +283,7 @@ fn stop_detaches_a_worker_blocked_in_io_770() {
         cmd_tx,
         join: Some(join),
         ended: Arc::default(),
+        opening: Arc::default(),
     };
     let start = std::time::Instant::now();
     handle.stop();
@@ -314,6 +315,7 @@ fn stop_joins_a_responsive_worker_770() {
         cmd_tx,
         join: Some(join),
         ended: Arc::default(),
+        opening: Arc::default(),
     };
     let start = std::time::Instant::now();
     handle.stop();

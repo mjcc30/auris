@@ -37,6 +37,7 @@ impl Decoder {
             cmd_tx,
             join: None,
             ended: ended.clone(),
+            opening: Arc::default(),
         };
         let decoder = Self {
             ring,

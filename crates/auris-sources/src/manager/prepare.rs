@@ -28,6 +28,17 @@ pub(crate) fn check_wanted(cancelled: &AtomicBool) -> Result<()> {
     Ok(())
 }
 
+/// Held by a future whose work runs on another thread: once the future is
+/// dropped (track stopped, client gone), the flag tells that work so (#1014).
+#[derive(Default)]
+pub(crate) struct WantedWhileHeld(pub(crate) Arc<AtomicBool>);
+
+impl Drop for WantedWhileHeld {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+}
+
 impl SourcesManager {
     /// Resolves ahead what opening `uri` needs, without opening it: the
     /// copy of a Spotify track, the link of a YouTube video. Opening it

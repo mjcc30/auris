@@ -153,6 +153,8 @@ mod tests {
     use super::*;
     use crate::SourceBackend;
     use crate::manager::prepare::CANCELLED;
+    use crate::test_env::TestEnv;
+    use crate::test_script::write_script;
     use crate::youtube::YoutubeSource;
 
     fn at(secs: u64) -> SystemTime {
@@ -185,6 +187,43 @@ mod tests {
         let error = result.unwrap_err().to_string();
         assert!(error.contains("annulée"), "{error}");
         running.join().unwrap().unwrap();
+    }
+
+    /// The player went on to another track, or the client of a stream left.
+    #[test]
+    fn an_opening_given_up_behind_another_extraction_never_extracts_1014() {
+        let dir = std::env::temp_dir().join(format!("auris-given-up-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (tool, called) = (dir.join("yt-dlp.cmd"), dir.join("called"));
+        let shell = if cfg!(windows) {
+            "@echo off"
+        } else {
+            "#!/bin/sh"
+        };
+        write_script(
+            &tool,
+            &format!("{shell}\necho yes > \"{}\"\n", called.display()),
+        );
+        let mut env = TestEnv::lock();
+        env.set("AURIS_YTDLP", &tool);
+
+        let source = r#"{"id":"y","name":"YouTube","enabled":true,"kind":"youtube"}"#;
+        let youtube = YoutubeSource::new(serde_json::from_str(source).unwrap()).unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let running = youtube.links.resolving.lock_or_recover();
+        runtime.block_on(async {
+            let opening = youtube.open("video/dQw4w9WgXcQ");
+            let wait = Duration::from_millis(100);
+            assert!(tokio::time::timeout(wait, opening).await.is_err());
+        });
+        drop(running);
+        drop(runtime); // once the work it moved to another thread is over
+        let extracted = called.exists();
+        let _ = std::fs::remove_dir_all(dir);
+        assert!(!extracted, "yt-dlp was started for a track nobody wants");
     }
 
     const LINK: &str =
