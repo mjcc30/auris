@@ -146,7 +146,7 @@ fn genre_stations(s: &AppState, genre: &str) -> auris_core::Result<Vec<DirStatio
     let body = match &s.ext_http {
         // replaced in the tests
         Some(get) => get(&format!("{DIR_BASE}{path}"))
-            .ok_or_else(|| AurisError::other(format!("radio-browser {path}: no answer")))?,
+            .map_err(|status| AurisError::other(format!("radio-browser {path}: {status:?}")))?,
         None => dir_get_sync(&path, 300)?,
     };
     parse_stations(&body)
