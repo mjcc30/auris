@@ -6,6 +6,7 @@
 //! Results cached in memory (key = normalized query), including
 //! negatives, so the API is not spammed on every grid render.
 
+use auris_core::MutexExt;
 use axum::{
     Json, Router,
     extract::{Path, State},
@@ -140,13 +141,13 @@ async fn fetch_parse(url: &str, f: impl FnOnce(&Value) -> Option<String>) -> Opt
 
 /// Picture of an artist already found, without asking again.
 pub(crate) fn cached_artist_image(name: &str) -> Option<String> {
-    let cache = cache().lock().ok()?;
+    let cache = cache().lock_or_recover();
     cache.get(&format!("artist:{}", norm(name))).cloned()?
 }
 
 /// Same, for an album.
 pub(crate) fn cached_album_image(title: &str, artist: &str) -> Option<String> {
-    let cache = cache().lock().ok()?;
+    let cache = cache().lock_or_recover();
     let key = format!("album:{}|{}", norm(title), norm(artist));
     cache.get(&key).cloned()?
 }
@@ -154,25 +155,23 @@ pub(crate) fn cached_album_image(title: &str, artist: &str) -> Option<String> {
 /// Artist image by name (memory cache, negative included).
 pub async fn artist_image_url(name: &str) -> Option<String> {
     let key = format!("artist:{}", norm(name));
-    if let Some(v) = cache().lock().ok().and_then(|m| m.get(&key).cloned()) {
-        return v;
+    if let Some(v) = cache().lock_or_recover().get(&key) {
+        return v.clone();
     }
     let url = format!(
         "https://api.deezer.com/search/artist?q={}&limit=8",
         urlencode(name)
     );
     let res = fetch_parse(&url, |b| parse_artist_image(b, name)).await;
-    if let Ok(mut m) = cache().lock() {
-        m.insert(key, res.clone());
-    }
+    cache().lock_or_recover().insert(key, res.clone());
     res
 }
 
 /// Album cover by title + artist (memory cache, negative included).
 pub async fn album_image_url(title: &str, artist: &str) -> Option<String> {
     let key = format!("album:{}|{}", norm(title), norm(artist));
-    if let Some(v) = cache().lock().ok().and_then(|m| m.get(&key).cloned()) {
-        return v;
+    if let Some(v) = cache().lock_or_recover().get(&key) {
+        return v.clone();
     }
     // Plain text query: the advanced syntax album:"" artist:"" returns a
     // empty list from the Deezer API. Fine filtering (exact title + artist) is
@@ -183,9 +182,7 @@ pub async fn album_image_url(title: &str, artist: &str) -> Option<String> {
         urlencode(&q)
     );
     let res = fetch_parse(&url, |b| parse_album_image(b, title, artist)).await;
-    if let Ok(mut m) = cache().lock() {
-        m.insert(key, res.clone());
-    }
+    cache().lock_or_recover().insert(key, res.clone());
     res
 }
 

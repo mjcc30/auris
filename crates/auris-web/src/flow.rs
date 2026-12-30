@@ -22,7 +22,7 @@ use axum::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use auris_core::{AurisError, PlayStatus, Track};
+use auris_core::{AurisError, MutexExt, PlayStatus, Track};
 use auris_library::Library;
 
 use crate::mix::{MixSeed, hash, score_track, split_genres};
@@ -215,7 +215,7 @@ pub fn seed_from_ctx(lib: &Library, kind: &str, id: &str) -> Option<MixSeed> {
 
 /// Flow JSON status (GET /api/flow, start/stop/refresh responses).
 pub fn flow_status(s: &AppState) -> Value {
-    let active = s.flow.lock().unwrap().clone();
+    let active = s.flow.lock_or_recover().clone();
     let skips = s.library.skip_counts();
     let total_skips: u32 = skips.values().sum();
     let mut top: Vec<(String, u32)> = skips.into_iter().collect();
@@ -283,7 +283,7 @@ pub async fn post_flow(
     let count = tracks.len();
     s.engine.play_queue(tracks, 0);
     let now = chrono::Utc::now().timestamp();
-    *s.flow.lock().unwrap() = Some(FlowActive {
+    *s.flow.lock_or_recover() = Some(FlowActive {
         started_at: now,
         generated_at: now,
         count,
@@ -294,14 +294,14 @@ pub async fn post_flow(
 
 /// POST /api/flow/stop — stops Flow (manual playback afterwards).
 pub async fn post_flow_stop(State(s): State<AppState>) -> ApiResult<Json<Value>> {
-    *s.flow.lock().unwrap() = None;
+    *s.flow.lock_or_recover() = None;
     Ok(Json(flow_status(&s)))
 }
 
 /// POST /api/flow/refresh — regenerates the queue tail if Flow is active AND playback
 /// is ongoing (called every hour by the UI). Never starts anything by itself.
 pub async fn post_flow_refresh(State(s): State<AppState>) -> ApiResult<Json<Value>> {
-    let active = s.flow.lock().unwrap().clone();
+    let active = s.flow.lock_or_recover().clone();
     let Some(f) = active else {
         return Ok(Json(flow_status(&s)));
     };
@@ -322,7 +322,7 @@ pub async fn post_flow_refresh(State(s): State<AppState>) -> ApiResult<Json<Valu
     let count = tracks.len();
     s.engine.replace_upcoming(tracks);
     let now = chrono::Utc::now().timestamp();
-    *s.flow.lock().unwrap() = Some(FlowActive {
+    *s.flow.lock_or_recover() = Some(FlowActive {
         generated_at: now,
         count,
         ..f

@@ -8,7 +8,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 
-use auris_core::{AurisError, Settings};
+use auris_core::{AurisError, RwLockExt, Settings};
 
 use crate::{ApiError, ApiResult, AppState, strip_ansi};
 
@@ -198,7 +198,7 @@ pub(super) async fn post_reset(
         sink(Vec::new());
     }
     {
-        let mut w = s.settings.write().unwrap();
+        let mut w = s.settings.write_or_recover();
         *w = Settings::default();
     }
     s.sources

@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use super::paths::{music_folder, safe_join};
 use super::{DOWNLOADS_SUBDIR, DownloadJob, DownloadsHub, JobStatus, create_below, require_folder};
 use crate::AppState;
+use auris_core::MutexExt;
 
 /// Copy block size.
 const CHUNK: usize = 256 * 1024;
@@ -24,12 +25,12 @@ pub fn spawn_worker(state: AppState, hub: Arc<DownloadsHub>) {
                 continue;
             };
             // re-check cancellation between two jobs
-            if hub.cancel.lock().unwrap().contains(&job.id) {
+            if hub.cancel.lock_or_recover().contains(&job.id) {
                 hub.update(&job.id, |j| {
                     j.status = JobStatus::Cancelled;
                     j.finished_at = Some(chrono::Utc::now().timestamp());
                 });
-                hub.cancel.lock().unwrap().remove(&job.id);
+                hub.cancel.lock_or_recover().remove(&job.id);
                 continue;
             }
             hub.update(&job.id, |j| {
@@ -123,7 +124,7 @@ fn copy_job(
     let root = &create_below(folder, DOWNLOADS_SUBDIR)?;
     let part = safe_join(root, &format!(".{id}.part")).ok_or("id de job invalide")?;
     {
-        let mut s = hub.state.lock().unwrap();
+        let mut s = hub.state.lock_or_recover();
         if let Some(j) = s.jobs.iter_mut().find(|j| j.id == id) {
             j.total_bytes = total;
         }
@@ -135,10 +136,10 @@ fn copy_job(
     let mut buf = vec![0u8; CHUNK];
     let mut last_save = Instant::now();
     loop {
-        if hub.cancel.lock().unwrap().contains(id) {
-            hub.cancel.lock().unwrap().remove(id);
+        if hub.cancel.lock_or_recover().contains(id) {
+            hub.cancel.lock_or_recover().remove(id);
             let _ = std::fs::remove_file(&part);
-            let mut s = hub.state.lock().unwrap();
+            let mut s = hub.state.lock_or_recover();
             if let Some(j) = s.jobs.iter_mut().find(|j| j.id == id) {
                 j.status = JobStatus::Cancelled;
                 j.finished_at = Some(chrono::Utc::now().timestamp());
@@ -147,9 +148,9 @@ fn copy_job(
             hub.save();
             return Err("annulé".into());
         }
-        if hub.pause.lock().unwrap().contains(id) {
-            hub.pause.lock().unwrap().remove(id);
-            let mut s = hub.state.lock().unwrap();
+        if hub.pause.lock_or_recover().contains(id) {
+            hub.pause.lock_or_recover().remove(id);
+            let mut s = hub.state.lock_or_recover();
             if let Some(j) = s.jobs.iter_mut().find(|j| j.id == id) {
                 j.status = JobStatus::Paused;
             }
@@ -176,7 +177,7 @@ fn copy_job(
             .map_err(|e| format!("write: {e}"))?;
         done += n as u64;
         {
-            let mut s = hub.state.lock().unwrap();
+            let mut s = hub.state.lock_or_recover();
             if let Some(j) = s.jobs.iter_mut().find(|j| j.id == id) {
                 j.done_bytes = done;
             }
@@ -206,7 +207,7 @@ fn copy_job(
         n += 1;
     }
     std::fs::rename(&part, &final_path).map_err(|e| format!("rename: {e}"))?;
-    let mut s = hub.state.lock().unwrap();
+    let mut s = hub.state.lock_or_recover();
     if let Some(j) = s.jobs.iter_mut().find(|j| j.id == id) {
         j.status = JobStatus::Done;
         j.done_bytes = j.total_bytes.unwrap_or(done);

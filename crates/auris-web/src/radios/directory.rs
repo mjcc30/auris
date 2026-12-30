@@ -10,7 +10,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 
-use auris_core::{AurisError, PlayerState};
+use auris_core::{AurisError, MutexExt, PlayerState};
 
 use super::radio_track;
 use crate::{ApiResult, AppState};
@@ -141,15 +141,14 @@ fn dir_fetch(path: &str) -> auris_core::Result<String> {
 /// Called from `dir_get` (async, via `offload_io`) or directly in a
 /// blocking task (artist radio resolution #78).
 pub(super) fn dir_get_sync(path: &str, ttl: i64) -> auris_core::Result<String> {
-    if let Some((ts, body)) = DIR_CACHE.lock().unwrap().get(path)
+    if let Some((ts, body)) = DIR_CACHE.lock_or_recover().get(path)
         && now_secs() - *ts < ttl
     {
         return Ok(body.clone());
     }
     let body = dir_fetch(path)?;
     DIR_CACHE
-        .lock()
-        .unwrap()
+        .lock_or_recover()
         .insert(path.to_string(), (now_secs(), body.clone()));
     Ok(body)
 }

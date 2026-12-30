@@ -23,7 +23,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 
-use auris_core::{AurisError, PlayerState, Track, json_store};
+use auris_core::{AurisError, MutexExt, PlayerState, Track, json_store};
 
 use crate::{ApiResult, AppState};
 
@@ -134,7 +134,7 @@ fn http_get(url: &str, ua: &str) -> auris_core::Result<String> {
 
 /// GET with memory cache (TTL in seconds).
 fn pod_get_sync(url: &str, ttl: i64) -> auris_core::Result<String> {
-    if let Some((ts, body)) = POD_CACHE.lock().unwrap().get(url)
+    if let Some((ts, body)) = POD_CACHE.lock_or_recover().get(url)
         && now_secs() - *ts < ttl
     {
         return Ok(body.clone());
@@ -144,8 +144,7 @@ fn pod_get_sync(url: &str, ttl: i64) -> auris_core::Result<String> {
         concat!("auris/", env!("CARGO_PKG_VERSION"), " (podcasts)"),
     )?;
     POD_CACHE
-        .lock()
-        .unwrap()
+        .lock_or_recover()
         .insert(url.to_string(), (now_secs(), body.clone()));
     Ok(body)
 }

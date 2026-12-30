@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use auris_core::SourceHealth;
+use auris_core::{MutexExt, SourceHealth};
 
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 struct Persisted {
@@ -49,7 +49,7 @@ impl HealthHub {
         let Some(path) = &self.persist_path else {
             return;
         };
-        let s = self.state.lock().unwrap();
+        let s = self.state.lock_or_recover();
         let mut results: Vec<SourceHealth> = s.values().cloned().collect();
         results.sort_by(|a, b| a.source_id.cmp(&b.source_id));
         let p = Persisted { results };
@@ -60,7 +60,7 @@ impl HealthHub {
 
     /// All known probes (one per source), sorted by source id.
     pub fn list(&self) -> Vec<SourceHealth> {
-        let s = self.state.lock().unwrap();
+        let s = self.state.lock_or_recover();
         let mut out: Vec<SourceHealth> = s.values().cloned().collect();
         out.sort_by(|a, b| a.source_id.cmp(&b.source_id));
         out
@@ -68,18 +68,18 @@ impl HealthHub {
 
     /// The latest probe of a source, if any.
     pub fn get(&self, source_id: &str) -> Option<SourceHealth> {
-        self.state.lock().unwrap().get(source_id).cloned()
+        self.state.lock_or_recover().get(source_id).cloned()
     }
 
     /// Records (or replaces) a probe result and persists it.
     pub fn record(&self, h: SourceHealth) {
-        self.state.lock().unwrap().insert(h.source_id.clone(), h);
+        self.state.lock_or_recover().insert(h.source_id.clone(), h);
         self.save();
     }
 
     /// Forgets the probe of a removed source.
     pub fn forget(&self, source_id: &str) {
-        self.state.lock().unwrap().remove(source_id);
+        self.state.lock_or_recover().remove(source_id);
         self.save();
     }
 }
