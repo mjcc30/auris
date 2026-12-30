@@ -29,6 +29,8 @@ pub mod tailscale;
 mod test_env;
 #[cfg(test)]
 mod test_log;
+#[cfg(test)]
+mod test_script;
 pub mod tidal;
 pub mod transfer;
 pub mod upnp;
