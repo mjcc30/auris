@@ -114,10 +114,10 @@ impl PlayerEngine {
                         let mut st = lock::write(&state);
                         // read under the lock: never the position of one track
                         // on the title of another
-                        let rate = cur_rate.load(Ordering::SeqCst).max(1) as f64;
-                        let pos = frames_out.load(Ordering::SeqCst) as f64 / rate;
+                        let rate = cur_rate.load(Ordering::SeqCst);
+                        let heard = frames_out.load(Ordering::SeqCst);
                         if st.status == PlayStatus::Playing {
-                            st.position_secs = pos;
+                            st.position_secs = position_shown(heard, rate, st.duration_secs);
                             publish = true;
                         }
                     }
@@ -157,6 +157,7 @@ impl PlayerEngine {
             mixer: None,
             pending_next: None,
             fading: None,
+            tempo: 1.0,
             seeks_pending: 0,
             pending_eot: false,
             cur_spec: None,
@@ -399,6 +400,18 @@ impl PlayerEngine {
     /// Spec of the current browser stream (rate, channels), if a track is playing.
     pub fn browser_spec(&self) -> Option<(u32, u16)> {
         *lock::read(&self.browser_spec)
+    }
+}
+
+/// Position in the track after `heard` frames. A decoder may give a little more
+/// than the length announced, like the padding of an AAC file (#1078). A live
+/// stream has no length (0).
+fn position_shown(heard: u64, rate: u64, length: f64) -> f64 {
+    let position = heard as f64 / rate.max(1) as f64;
+    if length > 0.0 {
+        position.min(length)
+    } else {
+        position
     }
 }
 

@@ -154,3 +154,68 @@ fn both_tracks_are_heard_until_the_end_of_the_fade_1081() {
         }
     });
 }
+
+/// Title, position and history change with the sound, not when the next track
+/// opens.
+#[test]
+fn the_title_changes_when_the_fade_is_heard_1078() {
+    let automix = PlaybackSettings {
+        automix: true,
+        automix_max_secs: 2,
+        ..Default::default()
+    };
+    at_once([crossfade(3.0), automix], |settings| {
+        let secs = [6.0, 7.0, 6.0];
+        let mut p = Player::play(44_100, &secs, &settings);
+        p.wait("no sound", |p| !p.heard.is_empty());
+        let mut shown = Some(0);
+        let mut titles = Vec::new();
+        while shown.is_some() {
+            // the state is read first: what it says was already sent
+            let st = p.engine.state();
+            std::thread::sleep(Duration::from_millis(20));
+            p.read();
+            assert!(
+                st.position_secs <= st.duration_secs + 0.05,
+                "{} s in a track of {} s",
+                st.position_secs,
+                st.duration_secs
+            );
+            if st.queue_index != shown {
+                titles.push(p.heard.len() as f64 / 44_100.0);
+                shown = st.queue_index;
+            }
+        }
+        // the first frame where a side that was silent sounds
+        let starts = p.heard.windows(2).enumerate().filter_map(|(i, w)| {
+            let starts = (0..2).any(|side| w[0][side] == 0.0 && w[1][side] != 0.0);
+            starts.then_some((i + 1) as f64 / 44_100.0)
+        });
+        let starts: Vec<f64> = starts.collect();
+        assert_eq!(starts.len(), 2, "{starts:?}, titles at {titles:?}");
+        for (title, start) in titles.iter().zip(&starts) {
+            let late = title - start;
+            assert!(
+                (0.0..0.5).contains(&late),
+                "{titles:?}, fades at {starts:?}"
+            );
+        }
+    });
+}
+
+/// The next track opens late: the fade is shorter, and still ends with the first
+/// track instead of being cut in the middle.
+#[test]
+fn a_late_fade_ends_with_the_first_track_1078() {
+    // a fade as long as the track: it is under way before the next one opens
+    let mut p = Player::play(44_100, &[5.0, 6.0], &crossfade(5.0));
+    let end = 5 * 44_100;
+    p.wait("the fade", |p| p.heard.len() > end + PACKET);
+    let steps = p.heard.windows(2).map(|w| (w[1][1] - w[0][1]).abs());
+    let (at, step) = steps
+        .enumerate()
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .unwrap();
+    assert!(step < 0.001, "the next track jumps by {step} at frame {at}");
+    assert!(p.heard[end][1] > 0.999 && p.heard[end][0] < 0.001);
+}

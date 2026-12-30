@@ -9,7 +9,7 @@ use super::super::tests::preload_test_engine;
 use super::*;
 use crate::decoder::{Chunk, ChunkData};
 use crate::mixer::spawn_mixer;
-use crate::output::{Prod, make_ring};
+use crate::output::{Cons, Prod, make_ring};
 
 const NEXT: &str = "src://local/next.wav";
 /// Length of a chunk of the test, in frames.
@@ -21,6 +21,7 @@ struct Decoder {
     cmd_rx: mpsc::Receiver<WorkerCmd>,
     // never read: a worker whose engine is gone stops
     _msg_tx: mpsc::Sender<WorkerMsg>,
+    generation: u64,
 }
 
 impl Decoder {
@@ -40,6 +41,7 @@ impl Decoder {
             ended,
             cmd_rx,
             _msg_tx,
+            generation: 0,
         };
         (decoder, handle, cons)
     }
@@ -48,7 +50,7 @@ impl Decoder {
     fn push(&mut self, level: f32, secs: f64) {
         for _ in 0..(secs * 10.0).round() as usize {
             let chunk = Chunk {
-                generation: 0,
+                generation: self.generation,
                 data: ChunkData::F32(vec![level; CHUNK * 2]),
             };
             assert!(self.ring.try_push(chunk).is_ok());
@@ -58,6 +60,31 @@ impl Decoder {
     fn stopped(&self) -> bool {
         matches!(self.cmd_rx.try_recv(), Ok(WorkerCmd::Stop))
     }
+}
+
+/// The next track is opened, with its first 5 s decoded: `Ready`.
+fn open_next(engine: &mut Engine) -> Decoder {
+    let (mut next, worker, cons) = Decoder::new();
+    next.push(0.0, 5.0);
+    engine.pending_next = Some(PendingNext {
+        worker,
+        index: 1,
+        uri: NEXT.into(),
+        ready: None,
+        queued: None,
+    });
+    engine.handle_pending_msg(WorkerMsg::Ready {
+        spec: OutputSpec {
+            rate: 44_100,
+            channels: 2,
+            bits: 16,
+            is_dsd_dop: false,
+        },
+        meta: Box::default(),
+        duration: Some(10.0),
+        cons,
+    });
+    next
 }
 
 struct Scene {
@@ -85,26 +112,7 @@ impl Scene {
         }
         engine.worker = Some(worker);
         engine.opened = true;
-        let (mut next, worker, cons) = Decoder::new();
-        next.push(0.0, 5.0);
-        engine.pending_next = Some(PendingNext {
-            worker,
-            index: 1,
-            uri: NEXT.into(),
-            ready: None,
-            queued: None,
-        });
-        engine.handle_pending_msg(WorkerMsg::Ready {
-            spec: OutputSpec {
-                rate: 44_100,
-                channels: 2,
-                bits: 16,
-                is_dsd_dop: false,
-            },
-            meta: Box::default(),
-            duration: Some(10.0),
-            cons,
-        });
+        let next = open_next(&mut engine);
         Self {
             engine,
             out,
@@ -130,6 +138,26 @@ impl Scene {
             std::thread::sleep(Duration::from_millis(1));
             self.round();
         }
+    }
+
+    /// The listener hears the sound up to `secs`, and no chunk more: `round`
+    /// may take a whole second at once.
+    fn hear(&mut self, secs: f64) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while self.position() < secs {
+            assert!(Instant::now() < deadline, "no sound");
+            match self.out.try_pop() {
+                Some(chunk) => {
+                    let frames = chunk.data.frames(2) as u64;
+                    self.engine.frames_out.fetch_add(frames, Ordering::SeqCst);
+                }
+                None => std::thread::sleep(Duration::from_millis(1)),
+            }
+        }
+    }
+
+    fn position(&self) -> f64 {
+        self.engine.frames_out.load(Ordering::SeqCst) as f64 / 44_100.0
     }
 
     fn shown(&self) -> Option<usize> {
@@ -186,4 +214,114 @@ fn nothing_of_the_first_track_is_left_after_a_command_1081() {
         assert!(s.engine.fading.is_none(), "{name}");
         assert!(s.first.stopped(), "{name}");
     }
+}
+
+#[test]
+fn the_state_goes_on_with_the_first_track_until_the_fade_1078() {
+    let mut s = Scene::new();
+    assert_eq!(s.shown(), Some(0), "opened, not heard yet");
+    s.first.push(0.5, 10.0);
+    s.until("the fade never started", |s| s.shown() == Some(1));
+    // one chunk is what the test hears at once: 2 s at most are sent ahead
+    assert!(s.position() <= 2.1, "{}", s.position());
+    s.until("never closed", |s| s.engine.fading.is_none());
+    let mixer = s.engine.mixer.as_ref().unwrap();
+    assert!(
+        mixer.position().unwrap() >= 3 * 44_100,
+        "counted from its start"
+    );
+}
+
+/// The list changes when the next track is waiting, then when its first notes
+/// are already sent: the first track goes on from where the listener is.
+#[test]
+fn a_next_track_removed_before_it_is_heard_leaves_the_first_one_1078() {
+    for sent in [false, true] {
+        let mut s = Scene::new();
+        s.first.push(0.5, if sent { 10.0 } else { 6.0 });
+        let heard = if sent { 5.5 } else { 4.5 };
+        s.hear(heard);
+        if sent {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            let pushed = &s.engine.mixer.as_ref().unwrap().frames_pushed;
+            while pushed.load(Ordering::SeqCst) <= 7 * 44_100 {
+                assert!(Instant::now() < deadline, "never sent");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+        s.engine.handle_command(Command::RemoveQueueItems(1..2));
+        s.engine.follow_queued();
+        assert_eq!(s.shown(), Some(0));
+        assert!(s.engine.pending_next.is_none());
+        assert!(s.next.stopped());
+        let jump = s.first.cmd_rx.try_recv();
+        assert_eq!(
+            sent,
+            matches!(jump, Ok(WorkerCmd::Seek(at, 1)) if at >= heard)
+        );
+        // the mixer is back on the first track, and nothing of the other is left
+        s.first.generation = u64::from(sent);
+        while s.out.try_pop().is_some() {}
+        s.first.push(0.25, 0.1);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            assert!(Instant::now() < deadline, "the first track is lost");
+            if let Some(chunk) = s.out.try_pop() {
+                let ChunkData::F32(v) = &chunk.data else {
+                    panic!("not PCM")
+                };
+                if chunk.generation == u64::from(sent) && v[0] == 0.25 {
+                    break;
+                }
+                s.engine
+                    .frames_out
+                    .fetch_add(CHUNK as u64, Ordering::SeqCst);
+            }
+        }
+    }
+}
+
+/// Automix between tracks of 100 and 104 beats, both already analysed once.
+fn automix_scene() -> Scene {
+    let mut s = Scene::new();
+    s.engine.drop_next();
+    s.engine.automix_on.store(true, Ordering::SeqCst);
+    s.engine.automix_max_ms.store(3_000, Ordering::SeqCst);
+    let current = "src://local/current.wav".to_string();
+    s.engine.pending_uri = Some(current.clone());
+    {
+        let mut bpm = lock::lock(&s.engine.bpm);
+        bpm.insert(current, 100.0);
+        bpm.insert(NEXT.into(), 104.0);
+    }
+    s.next = open_next(&mut s.engine);
+    s.first.push(0.5, 10.0);
+    s
+}
+
+/// Automix plays the next track slower or faster: its length and the jumps in it
+/// follow what is heard.
+#[test]
+fn a_stretched_track_has_the_length_that_is_heard_1078() {
+    let mut s = automix_scene();
+    s.engine.handle_pending_msg(WorkerMsg::Bpm(Some(104.0)));
+    s.until("the fade never started", |s| s.shown() == Some(1));
+    let length = lock::read(&s.engine.state).duration_secs;
+    assert!((length - 10.4).abs() < 1e-9, "{length}");
+    s.engine.seek(5.2);
+    let jump = s.next.cmd_rx.try_iter().find_map(|c| match c {
+        WorkerCmd::Seek(at, _) => Some(at),
+        _ => None,
+    });
+    assert!(jump.is_some_and(|at| (at - 5.0).abs() < 1e-9), "{jump:?}");
+}
+
+/// The fade starts before the end of the analysis: the decoder takes no tempo.
+#[test]
+fn a_track_not_analysed_yet_keeps_its_length_1078() {
+    let mut s = automix_scene();
+    s.hear(7.0);
+    s.engine.maybe_finalize_pending();
+    s.until("the fade never started", |s| s.shown() == Some(1));
+    assert_eq!(lock::read(&s.engine.state).duration_secs, 10.0);
 }

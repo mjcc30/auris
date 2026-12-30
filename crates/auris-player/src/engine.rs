@@ -22,7 +22,7 @@ use crate::eq::EqConfig;
 use crate::karaoke::KaraokeCfg;
 use crate::lock;
 use crate::mixer::{MixerCmd, MixerHandle};
-use crate::output::{AudioOutput, Cons};
+use crate::output::AudioOutput;
 use crate::shuffle;
 
 mod camilla;
@@ -140,6 +140,8 @@ struct Engine {
     pending_eot: bool,
     /// Next track preloaded, waiting for promotion.
     pending_next: Option<PendingNext>,
+    /// Length of the current track once stretched by automix, for a length of 1.
+    tempo: f64,
     /// First track of the crossfade under way: its end is still being mixed.
     fading: Option<WorkerHandle>,
     /// Jumps sent to the worker of the current track and not done yet: until
@@ -254,6 +256,7 @@ impl Engine {
         self.frames_out.store(0, Ordering::SeqCst);
         self.seek_after_ready = seek_after;
         self.seeks_pending = 0;
+        self.tempo = 1.0;
         self.pending_uri = Some(uri.clone());
         self.pending_eot = false;
         self.preload_dropped_uri = None;

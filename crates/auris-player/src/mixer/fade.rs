@@ -18,7 +18,7 @@ pub(super) struct Xf {
     pub(super) start_at: u64,
     /// The decoder of B pushed its last frame.
     pub(super) b_ended: Arc<AtomicBool>,
-    /// Says that the decoder of A ended.
+    /// Says that the decoder of A ended, and tells the engine where B starts.
     pub(super) handover: Option<Arc<Handover>>,
     /// Samples of A taken from its ring and not mixed yet: the chunks of the
     /// two tracks have different sizes (#1084).
@@ -30,6 +30,24 @@ pub(super) struct Xf {
 impl Xf {
     pub(super) fn a_ended(&self) -> bool {
         self.handover.as_ref().is_some_and(|h| h.current_ended())
+    }
+
+    /// B is being mixed, and the engine was told.
+    pub(super) fn started(&self) -> bool {
+        self.handover
+            .as_ref()
+            .is_some_and(|h| h.taken_at().is_some())
+    }
+
+    /// B is ready, after `at` frames of A. False = the engine gave B up. A fade
+    /// that starts late is shorter: it ends with A, not after it.
+    pub(super) fn start(&mut self, at: u64) -> bool {
+        let Some(handover) = self.handover.as_ref().filter(|_| !self.started()) else {
+            return true;
+        };
+        let late = at.saturating_sub(self.start_at) as usize;
+        self.xf_frames = self.xf_frames.saturating_sub(late).max(1);
+        handover.take(at)
     }
 
     /// Samples of A still missing to mix the chunk of B.

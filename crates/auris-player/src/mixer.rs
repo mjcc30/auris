@@ -54,9 +54,10 @@ pub enum MixerCmd {
         /// The decoder of B pushed its last frame.
         b_ended: Arc<AtomicBool>,
     },
-    /// Sent before a `StartCrossfade`: the mixer waits for the frames of the
-    /// current source until its decoder ended. Without it, what its ring holds
-    /// is all that is left of it.
+    /// Sent before a `StartCrossfade`, which the engine then follows like a
+    /// `PlayNext`: the counter goes on, and the mixer waits for the frames of
+    /// the current source until its decoder ended. Without it, what its ring
+    /// holds is all that is left of it.
     Handover(Arc<Handover>),
     /// Gapless: this track starts at the frame that follows the last one of
     /// the current source. The counter goes on: `Handover` says where it starts.
@@ -65,8 +66,8 @@ pub enum MixerCmd {
         channels: usize,
         handover: Arc<Handover>,
     },
-    /// The track taken by the last `PlayNext` is not wanted any more: back to
-    /// the one before it.
+    /// The track of the last `PlayNext` or `StartCrossfade` is not wanted any
+    /// more, whether it waits or is already sent: back to the one before it.
     BackToCurrent,
     /// Cancels an ongoing crossfade: we switch back to source B alone.
     CancelCrossfade,
@@ -199,7 +200,7 @@ fn run(
     let mut next: Option<Next> = None;
     // for the `StartCrossfade` that follows
     let mut handover: Option<Arc<Handover>> = None;
-    // source replaced by the last `PlayNext`, for `BackToCurrent`
+    // source replaced by the last change of track, for `BackToCurrent`
     let mut before: Option<(Cons, usize)> = None;
     let mut received = 0u64;
 
@@ -267,6 +268,7 @@ fn run(
                     channels,
                     handover,
                 }) => {
+                    before = None;
                     next = Some(Next {
                         cons,
                         channels: channels.max(1),
@@ -274,7 +276,11 @@ fn run(
                     });
                 }
                 Ok(MixerCmd::BackToCurrent) => {
-                    if let Some((cons, channels)) = before.take() {
+                    // one that waits or fades in left the current source in place
+                    if next.take().is_none()
+                        && xf.take().is_none()
+                        && let Some((cons, channels)) = before.take()
+                    {
                         src = Some(cons);
                         src_channels = channels;
                     }
@@ -291,11 +297,13 @@ fn run(
             }
         }
         if let Some(x) = xf.take_if(|x| x.done >= x.xf_frames) {
-            // fade finished: B becomes the main source, the counter
-            // restarts at the current position in B (the xf_frames mixed)
-            src = Some(x.cons_b);
+            // fade finished: B becomes the main source
+            before = src.replace(x.cons_b).map(|cons| (cons, src_channels));
             src_channels = x.channels;
-            frames.store(x.xf_frames as u64, Ordering::SeqCst);
+            if x.handover.is_none() {
+                // the counter restarts at the current position in B
+                frames.store(x.xf_frames as u64, Ordering::SeqCst);
+            }
             tracing::debug!(
                 "mixer: fondu termine, B devient la source (frames={})",
                 x.xf_frames
@@ -313,10 +321,22 @@ fn run(
             && src.as_ref().map(|c| c.is_empty()).unwrap_or(true);
         drained.store(is_drained, Ordering::SeqCst);
 
+        // Real-time pacing: we do not push more than `pace_margin`
+        // frames beyond what the callback has already consumed, to
+        // keep the end of the track available in the source ring (the
+        // crossfade mixes it with the start of the next track).
+        let ahead = frames
+            .load(Ordering::SeqCst)
+            .saturating_sub(frames_out.load(Ordering::SeqCst));
+        if ahead >= pace_margin {
+            std::thread::sleep(Duration::from_millis(2));
+            continue;
+        }
+
         if let Some(x) = xf.as_mut() {
             // --- mode crossfade ---
             // Before start_at, we forward A as-is (B is only pre-decoded).
-            if frames.load(Ordering::SeqCst) < x.start_at {
+            if !x.started() && frames.load(Ordering::SeqCst) < x.start_at {
                 if let Some(cons) = src.as_mut() {
                     // read before the ring, like every end of track below
                     let a_over = x.a_ended() || !cons.write_is_held();
@@ -327,10 +347,10 @@ fn run(
                         {
                             let fr = chunk.data.frames(x.channels) as u64;
                             frames.fetch_add(fr, Ordering::SeqCst);
-                            // re-tagged with the current generation (bump at the fade)
-                            let gnow = generation.load(Ordering::SeqCst);
+                            // not the generation read now: a jump may just have
+                            // changed it, and this comes from before
                             let chunk = Chunk {
-                                generation: gnow,
+                                generation: x.gen_b,
                                 data: chunk.data,
                             };
                             if !push_chunk(&mut prod, &stop, chunk) {
@@ -371,7 +391,9 @@ fn run(
                     Some(_) => continue, // stale generation: dropped
                     // B is shorter than the fade: it ends here
                     None if b_over => {
-                        x.xf_frames = x.done;
+                        if x.start(frames.load(Ordering::SeqCst)) {
+                            x.xf_frames = x.done;
+                        }
                         continue;
                     }
                     None => {
@@ -379,6 +401,10 @@ fn run(
                         continue;
                     }
                 }
+            }
+            if !x.start(frames.load(Ordering::SeqCst)) {
+                std::thread::sleep(Duration::from_millis(1));
+                continue; // given up: `BackToCurrent` is on its way
             }
             // as many frames of A, whatever the size of its chunks
             while x.wants_a() {
@@ -401,12 +427,12 @@ fn run(
             let out = x.mix();
             let pushed_frames = (out.len() / x.channels) as u64;
             frames.fetch_add(pushed_frames, Ordering::SeqCst);
-            let gnow = generation.load(Ordering::SeqCst);
+            let generation = x.gen_b;
             if !push_chunk(
                 &mut prod,
                 &stop,
                 Chunk {
-                    generation: gnow,
+                    generation,
                     data: ChunkData::F32(out),
                 },
             ) {
@@ -414,17 +440,6 @@ fn run(
             }
         } else if let Some(cons) = src.as_mut() {
             // --- normal mode: forward ---
-            // Real-time pacing: we do not push more than `pace_margin`
-            // frames beyond what the callback has already consumed, to
-            // keep the end of the track available in the source ring (the
-            // crossfade mixes it with the start of the next track).
-            let ahead = frames
-                .load(Ordering::SeqCst)
-                .saturating_sub(frames_out.load(Ordering::SeqCst));
-            if ahead >= pace_margin {
-                std::thread::sleep(Duration::from_millis(2));
-                continue;
-            }
             // Read before the ring: a decoder that ended pushes nothing more. One
             // that failed ended too, or left its side of the ring.
             let over = next
