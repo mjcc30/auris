@@ -21,6 +21,7 @@ pub mod bluetooth;
 mod browse_cover;
 mod camilla;
 pub mod cast;
+mod contain;
 mod discord;
 mod dlna_renderer;
 pub mod downloads;
@@ -70,8 +71,9 @@ mod util;
 mod volumio_v1;
 mod ytdlp;
 
+pub(crate) use contain::offload_io;
+pub(crate) use util::audio_content_type;
 use util::strip_ansi;
-pub(crate) use util::{audio_content_type, offload_io};
 
 pub use multiroom::{MultiroomHub, peer_id};
 pub use state::{
@@ -91,6 +93,7 @@ impl IntoResponse for ApiError {
         let msg = self.0.to_string();
         let status = match self.0 {
             AurisError::DiskFull(_) => StatusCode::INSUFFICIENT_STORAGE,
+            AurisError::Internal => StatusCode::INTERNAL_SERVER_ERROR,
             _ => StatusCode::BAD_REQUEST,
         };
         (status, Json(serde_json::json!({ "error": msg }))).into_response()
@@ -235,8 +238,10 @@ pub fn router(state: AppState) -> Router {
             state.clone(),
             remote_access::https_redirect,
         ))
-        // Serve yes, Funnel no: outermost layer, before any auth — #850
+        // Serve yes, Funnel no: before any auth — #850
         .layer(axum::middleware::from_fn(remote_access::funnel_guard))
+        // a panic in any of the above answers 500: outermost layer — #1129
+        .layer(axum::middleware::from_fn(contain::request))
         .with_state(state)
 }
 
