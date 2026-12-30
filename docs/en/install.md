@@ -13,15 +13,21 @@ The Homebrew and winget packages are not published yet.
 # for your account only, no root:
 curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | bash
 # for the whole machine, as root:
-curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | sudo bash -s -- --system
+curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | sudo bash
 ```
 
 Without `--user` or `--system`, the account that runs the script decides: root does
 the system install, any other account the user install (#1041).
 
-For the nightly, add `--nightly` (`bash -s -- --nightly`, or
-`sudo bash -s -- --system --nightly`), also each time you run the script again to stay
-on it: without it, you get the latest stable release.
+For the nightly, use these commands instead, also each time you run the script again to
+stay on it: without `--nightly`, you get the latest stable release.
+
+```bash
+# for your account only, no root:
+curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | bash -s -- --nightly
+# for the whole machine, as root:
+curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | sudo bash -s -- --nightly
+```
 
 | Mode | Binary | Data | Service | Update |
 |---|---|---|---|---|
@@ -160,7 +166,7 @@ See `packaging/yunohost/README.md` (sha256 to update at each release).
 ## Raspberry Pi (turnkey)
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | sudo bash -s -- --system
+curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | sudo bash
 # then: http://raspberrypi.local:3000
 ```
 

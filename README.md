@@ -51,14 +51,20 @@ This download is the current development build; from v0.9.1, the installer is al
 
 ```bash
 # Raspberry Pi / Linux — one-line install, for the whole machine:
-curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | sudo bash -s -- --system
+curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | sudo bash
 
 # then open from any device on the network:
 http://<machine-ip>:3000
 ```
 
-It installs the latest stable release. To follow the nightly, add `--nightly` after
-`--system`, also each time you run it again. For your account only, without root:
+It installs the latest stable release. To follow the nightly, use this command
+instead, also each time you run it again:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | sudo bash -s -- --nightly
+```
+
+For your account only, without root:
 [install guide](docs/en/install.md#install-script-linux).
 
 Or with Docker (image published on GHCR):
