@@ -1,6 +1,8 @@
 //! Helpers used by the HTTP handlers: encoding, content-types, HTML escaping,
 //! download naming, blocking IO off the async workers and outgoing GETs.
 
+use auris_core::{AudioFormat, Codec};
+
 use crate::{ApiError, ApiResult, AppState};
 
 /// Minimal percent-encoding for query parameters.
@@ -92,6 +94,19 @@ pub(crate) fn audio_content_type(uri: &str) -> &'static str {
         "aif" | "aiff" => "audio/aiff",
         "dsf" | "dff" => "audio/dsd",
         _ => "application/octet-stream",
+    }
+}
+
+/// `trackType` of the Volumio v1 API: as a real Volumio does with the file
+/// extension, it names the codec (#855); « pcm » when it is unknown.
+pub(crate) fn volumio_track_type(format: AudioFormat) -> &'static str {
+    match format {
+        AudioFormat::Dsd { .. } => "dsd",
+        AudioFormat::CodecOnly { codec }
+        | AudioFormat::Pcm {
+            codec: Some(codec), ..
+        } if codec != Codec::Other => codec.name(),
+        _ => "pcm",
     }
 }
 
@@ -265,6 +280,12 @@ mod tests {
         assert_eq!(fetch(&url), Err(Some(429)));
         // port 1: nothing listens
         assert_eq!(fetch("http://127.0.0.1:1/x"), Err(None));
+    }
+
+    #[test]
+    fn an_unknown_codec_keeps_pcm_as_track_type_855() {
+        let codec = Codec::Other;
+        assert_eq!(volumio_track_type(AudioFormat::CodecOnly { codec }), "pcm");
     }
 
     #[test]
