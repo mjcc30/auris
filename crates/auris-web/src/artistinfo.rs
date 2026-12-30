@@ -21,7 +21,7 @@ use axum::{
 };
 use serde_json::{Value, json};
 
-use auris_core::AurisError;
+use auris_core::{AurisError, MutexExt};
 
 use crate::{ApiResult, AppState, lastfm};
 
@@ -65,7 +65,7 @@ pub async fn get_artist_info(
         .ok_or_else(|| AurisError::ArtistNotFound(artist_id.clone()))?;
     let key = norm(&artist.name);
     let now = chrono::Utc::now().timestamp();
-    if let Some((ts, v)) = cache().lock().unwrap().get(&key)
+    if let Some((ts, v)) = cache().lock_or_recover().get(&key)
         && now - *ts < TTL_SECS
     {
         return Ok(Json(v.clone()));
@@ -166,9 +166,7 @@ pub async fn get_artist_info(
     images.dedup();
     info["images"] = json!(images);
 
-    if let Ok(mut m) = cache().lock() {
-        m.insert(key, (now, info.clone()));
-    }
+    cache().lock_or_recover().insert(key, (now, info.clone()));
     Ok(Json(info))
 }
 

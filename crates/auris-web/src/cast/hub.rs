@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 
-use auris_core::{BrowserFrame, OutputMode, PlayStatus, PlayerState, WsEvent};
+use auris_core::{BrowserFrame, MutexExt, OutputMode, PlayStatus, PlayerState, RwLockExt, WsEvent};
 
 use crate::{ApiResult, AppState};
 
@@ -86,7 +86,7 @@ impl CastHub {
     }
 
     fn log_line(&self, line: String) {
-        let mut l = self.log.lock().unwrap();
+        let mut l = self.log.lock_or_recover();
         l.push(line);
         if l.len() > 100 {
             let drop = l.len() - 100;
@@ -96,28 +96,28 @@ impl CastHub {
 
     /// Inserts or replaces a device (manual add by IP, or mDNS result).
     pub fn upsert_device(&self, d: CastDevice) {
-        self.inner.lock().unwrap().upsert(d);
+        self.inner.lock_or_recover().upsert(d);
     }
 
     pub fn devices(&self) -> Vec<CastDevice> {
-        self.inner.lock().unwrap().devices.clone()
+        self.inner.lock_or_recover().devices.clone()
     }
 
     pub fn active(&self) -> Option<Arc<dyn CastLink>> {
-        self.inner.lock().unwrap().link.clone()
+        self.inner.lock_or_recover().link.clone()
     }
 
     pub fn status(&self, available: bool, error: Option<String>) -> CastStatus {
-        let inner = self.inner.lock().unwrap();
+        let inner = self.inner.lock_or_recover();
         CastStatus {
             available,
             scanning: inner.scanning,
             devices: inner.devices.clone(),
             active: inner.link.as_ref().map(|l| ActiveCast {
                 device: l.device().clone(),
-                state: l.state().read().unwrap().clone(),
+                state: l.state().read_or_recover().clone(),
             }),
-            log: self.log.lock().unwrap().clone(),
+            log: self.log.lock_or_recover().clone(),
             error,
         }
     }
@@ -131,9 +131,9 @@ impl CastHub {
     /// One active mDNS query (QU, from an ephemeral port — works even when
     /// another daemon holds 5353). Answers are unicast back to us.
     pub async fn scan_once(&self, available: bool) -> CastStatus {
-        self.inner.lock().unwrap().scanning = true;
+        self.inner.lock_or_recover().scanning = true;
         let res = self.mdns_query().await;
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = self.inner.lock_or_recover();
         inner.scanning = false;
         match res {
             Ok(devs) => {
@@ -184,7 +184,7 @@ impl CastHub {
     /// Periodic discovery loop (spawned by `serve`), gated on cast.enabled.
     pub async fn discovery_loop(self: Arc<Self>, settings: Arc<RwLock<auris_core::Settings>>) {
         loop {
-            if settings.read().unwrap().cast.enabled {
+            if settings.read_or_recover().cast.enabled {
                 let _ = self.scan_once(true).await;
             }
             tokio::time::sleep(Duration::from_secs(30)).await;
@@ -195,7 +195,7 @@ impl CastHub {
     /// receiver status.
     pub async fn connect(&self, id: &str) -> Result<Arc<dyn CastLink>, String> {
         {
-            let inner = self.inner.lock().unwrap();
+            let inner = self.inner.lock_or_recover();
             if let Some(l) = &inner.link
                 && l.device().id == id
             {
@@ -204,8 +204,7 @@ impl CastHub {
         }
         let dev = self
             .inner
-            .lock()
-            .unwrap()
+            .lock_or_recover()
             .devices
             .iter()
             .find(|d| d.id == id)
@@ -218,12 +217,12 @@ impl CastHub {
         let link = (self.connector)(dev, state).await?;
         let rid = self.next_request_id();
         let _ = link.send(get_receiver_status_msg(rid)).await;
-        self.inner.lock().unwrap().link = Some(link.clone());
+        self.inner.lock_or_recover().link = Some(link.clone());
         Ok(link)
     }
 
     pub async fn disconnect(&self) {
-        let link = self.inner.lock().unwrap().link.take();
+        let link = self.inner.lock_or_recover().link.take();
         if let Some(l) = link {
             let _ = l
                 .send(CastMessage::string(
@@ -249,8 +248,7 @@ impl CastHub {
     pub fn base_url(&self, s: &AppState) -> String {
         let port = s
             .bound_addr
-            .read()
-            .unwrap()
+            .read_or_recover()
             .map(|a| a.port())
             .unwrap_or(3000);
         format!("http://{}:{}", crate::dlna_renderer::local_ip(), port)
@@ -288,7 +286,7 @@ impl CastHub {
         let link = self.connect(&dev.id).await.map_err(api_err)?;
         let state = link.state().clone();
         wait_for(&state, |st| st.receiver.is_some(), Duration::from_secs(5)).await;
-        if Self::app_transport_state(&state.read().unwrap()).is_none() {
+        if Self::app_transport_state(&state.read_or_recover()).is_none() {
             let rid = self.next_request_id();
             link.send(launch_app_msg(DEFAULT_MEDIA_RECEIVER_APP_ID, rid))
                 .await
@@ -300,7 +298,7 @@ impl CastHub {
             )
             .await;
         }
-        let transport = Self::app_transport_state(&state.read().unwrap()).ok_or_else(|| {
+        let transport = Self::app_transport_state(&state.read_or_recover()).ok_or_else(|| {
             api_err(format!(
                 "le Default Media Receiver ne repond pas sur « {} »",
                 dev.name
@@ -342,7 +340,7 @@ impl CastHub {
                 match rx.recv().await {
                     Ok(BrowserFrame::Spec { rate, channels }) if (rate, channels) != loaded => {
                         loaded = (rate, channels);
-                        let transport = Self::app_transport_state(&state.read().unwrap());
+                        let transport = Self::app_transport_state(&state.read_or_recover());
                         if let Some(t) = transport {
                             let id = rid.fetch_add(1, Ordering::Relaxed);
                             let _ = link
@@ -376,7 +374,7 @@ impl CastHub {
                             continue;
                         }
                         let stop_target = {
-                            let rd = state.read().unwrap();
+                            let rd = state.read_or_recover();
                             rd.media
                                 .as_ref()
                                 .and_then(|m| m.media_session_id)
@@ -409,7 +407,7 @@ impl CastHub {
             let state = link.state().clone();
             // RwLockReadGuard is not Send: extract owned values before awaiting.
             let stop = {
-                let rd = state.read().unwrap();
+                let rd = state.read_or_recover();
                 rd.media
                     .as_ref()
                     .and_then(|m| m.media_session_id)

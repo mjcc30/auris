@@ -5,6 +5,7 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
+use auris_core::{MutexExt, RwLockExt};
 use serde::Serialize;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
@@ -73,7 +74,7 @@ pub async fn wait_for(
 ) -> bool {
     let deadline = tokio::time::Instant::now() + timeout;
     loop {
-        if pred(&state.read().unwrap()) {
+        if pred(&state.read_or_recover()) {
             return true;
         }
         if tokio::time::Instant::now() >= deadline {
@@ -91,14 +92,14 @@ pub fn handle_incoming(msg: &CastMessage, state: &Arc<RwLock<ConnState>>) -> Opt
             if let Some(p) = &msg.payload_utf8
                 && let Some(rs) = parse_receiver_status(p)
             {
-                state.write().unwrap().receiver = Some(rs);
+                state.write_or_recover().receiver = Some(rs);
             }
         }
         NS_MEDIA => {
             if let Some(p) = &msg.payload_utf8
                 && let Some(ms) = parse_media_status(p)
             {
-                state.write().unwrap().media = Some(ms);
+                state.write_or_recover().media = Some(ms);
             }
         }
         NS_HEARTBEAT if msg.payload_utf8.as_deref() == Some("{\"type\":\"PING\"}") => {
@@ -160,7 +161,7 @@ pub fn spawn_session<IO: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
                 }
             }
         }
-        state.write().unwrap().open = false;
+        state.write_or_recover().open = false;
         let _ = done_tx.send(true);
     });
 }
@@ -308,11 +309,11 @@ pub fn mock_connector(sent: Arc<Mutex<Vec<CastMessage>>>, preset: ConnState) -> 
         let sent = sent.clone();
         let preset = preset.clone();
         Box::pin(async move {
-            *state.write().unwrap() = preset;
+            *state.write_or_recover() = preset;
             let (tx, mut rx) = tokio::sync::mpsc::channel::<CastMessage>(64);
             tokio::spawn(async move {
                 while let Some(m) = rx.recv().await {
-                    sent.lock().unwrap().push(m);
+                    sent.lock_or_recover().push(m);
                 }
             });
             let link: Arc<dyn CastLink> = Arc::new(ChannelLink {

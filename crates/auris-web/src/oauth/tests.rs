@@ -192,6 +192,27 @@ async fn cancel_stops_pending_flow_and_frees_its_port() {
     hub.cancel("t1").await; // no flow: no-op
 }
 
+// #614 — a panic with the pending flows held must not block « Connecter »
+// until the restart, and the flow it left can still be stopped.
+#[tokio::test]
+async fn a_panic_does_not_block_the_next_sign_in() {
+    let hub = OAuthHub::new();
+    let flow = tokio::spawn(std::future::pending::<()>());
+    let stopped = flow.abort_handle();
+    let held = hub.clone();
+    let bug = tokio::spawn(async move {
+        let mut pending = held.pending.lock().unwrap();
+        pending.insert("t1".into(), flow);
+        panic!("simulated bug");
+    });
+    assert!(bug.await.unwrap_err().is_panic());
+    assert!(hub.pending.is_poisoned());
+
+    hub.cancel("t1").await;
+    assert!(stopped.is_finished());
+    assert!(!hub.pending.is_poisoned());
+}
+
 // #507 — contract lock: the UI reads `authorizeUrl` / `redirectUri` (camelCase,
 // see ui/src/api.ts oauthStart). A snake_case regression here made « Connecter »
 // open about:blank (window.open(undefined)) against the real backend.

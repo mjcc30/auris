@@ -15,6 +15,7 @@ use std::collections::HashMap;
 use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
 use std::time::{Duration, Instant};
 
+use auris_core::RwLockExt;
 use auris_core::model::PlayStatus;
 use axum::{
     body::Bytes,
@@ -41,12 +42,12 @@ const ALIVE_PERIOD: Duration = Duration::from_secs(60);
 // ---------- device identity ----------
 
 fn renderer_enabled(s: &AppState) -> bool {
-    s.settings.read().unwrap().network.dlna_renderer
+    s.settings.read_or_recover().network.dlna_renderer
 }
 
 /// "Friendly" name shown in DLNA apps.
 pub fn friendly_name(s: &AppState) -> String {
-    let r = s.settings.read().unwrap();
+    let r = s.settings.read_or_recover();
     let name = r.system.device_name.trim();
     if !name.is_empty() {
         return name.to_string();
@@ -103,8 +104,7 @@ fn base_url(s: &AppState, headers: &HeaderMap) -> String {
     }
     let port = s
         .bound_addr
-        .read()
-        .unwrap()
+        .read_or_recover()
         .map(|a| a.port())
         .unwrap_or(3000);
     format!("http://{}:{}", local_ip(), port)
