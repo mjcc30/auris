@@ -8,6 +8,18 @@ import { fmtFormat, fmtPcmKbps, trackCover } from "../player";
 import { resolvedCopyLabel, copyIconName, copyPageUrl } from "../sources";
 import type { NpTab } from "../views/types";
 
+/** Under the lyrics: why there is no text, then where the answer came from. */
+export function LyricsTail({ lyrics, isLive }: { lyrics: LyricsResponse; isLive: boolean }) {
+  // the service failed or refused: nothing is known, so no source to name (#847)
+  const down = lyrics.source === "unavailable";
+  return (<>
+    {lyrics.synced.length === 0 && !lyrics.plain && (
+      <div className="np-muted">{down ? t("Paroles indisponibles pour le moment.") : isLive ? t("Paroles introuvables pour ce titre.") : t("Aucune parole trouvée pour cette piste.")}</div>
+    )}
+    {!down && <div className="np-muted np-src">source : {lyrics.source === "tag" ? "tag embarqué" : lyrics.source === "lrclib" ? "lrclib.net" : "aucune"}</div>}
+  </>);
+}
+
 export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = false, streamTitle = null, streamTrack = null, karaoke = false, karaokeIntensity = 70, onKaraoke, onKaraokeIntensity, resolved = null, onSearch }: {
   track: Track; pos: number; tab: NpTab; setTab: (t: NpTab) => void; onClose: () => void;
   /** Flux live (webradio/podcast) : pas de paroles ni de fiche piste (#90). */
@@ -291,10 +303,7 @@ export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = fal
             {lyrics && synced.length === 0 && lyrics.plain && (
               <p className="np-text">{lyrics.plain}</p>
             )}
-            {lyrics && synced.length === 0 && !lyrics.plain && (
-              <div className="np-muted">{isLive ? t("Paroles introuvables pour ce titre.") : "Aucune parole trouvée pour cette piste."}</div>
-            )}
-            {lyrics && <div className="np-muted np-src">source : {lyrics.source === "tag" ? "tag embarqué" : lyrics.source === "lrclib" ? "lrclib.net" : "aucune"}</div>}
+            {lyrics && <LyricsTail lyrics={lyrics} isLive={isLive} />}
           </div>
         )}
       </div>
