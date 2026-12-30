@@ -279,10 +279,62 @@ fn a_new_album_takes_the_year_of_its_dated_tracks_1021() {
         (&[None, a, b], b),
         (&[None, b, a], b),
         (&[None, None], None),
-        // the first track has one: as before
-        (&[a, None, b, b], a),
+        // the first track has one: it counts as any other (#1033)
+        (&[a, None, b, b], b),
+        (&[a, b, b], b),
+        (&[b, b, a], b),
     ] {
         assert_eq!(year_with(&fixture(), years), want, "{years:?}");
+    }
+}
+
+/// A short silent MP3 of the album "One", from `year`.
+fn mp3_from(year: u32) -> Vec<u8> {
+    let mut frames = Vec::new();
+    for (id, value) in [(b"TALB", "One"), (b"TYER", &year.to_string())] {
+        frames.extend(id);
+        frames.extend((value.len() as u32 + 1).to_be_bytes());
+        frames.extend([0, 0, 0]);
+        frames.extend(value.as_bytes());
+    }
+    let mut out = b"ID3\x03\0\0\0\0\0".to_vec();
+    out.push(frames.len() as u8);
+    out.extend(frames);
+    for _ in 0..20 {
+        out.extend([0xFF, 0xFB, 0x90, 0x00]);
+        out.extend([0u8; 413]);
+    }
+    out
+}
+
+/// A scan reads files in parallel: any of them can be the first of its album.
+#[tokio::test]
+async fn the_year_of_an_album_does_not_depend_on_which_file_is_read_first_1033() {
+    for read in [[1999, 2019, 2019], [2019, 1999, 2019], [2019, 2019, 1999]] {
+        let f = fixture();
+        std::fs::create_dir_all(&f.root).unwrap();
+        let music = auris_core::Source::new_local("music", f.root.to_str().unwrap());
+        let id = music.id.clone();
+        let sources = Arc::new(SourcesManager::new(vec![music]).unwrap());
+        let scan = async |name: &str, year| {
+            std::fs::write(f.root.join(name), mp3_from(year)).unwrap();
+            let uri = format!("src://{id}/{name}");
+            crate::index::probe_and_store(&f.lib.covers, &sources, &uri, None)
+                .await
+                .unwrap();
+        };
+        for (n, year) in read.into_iter().enumerate() {
+            scan(&format!("{n}.mp3"), year).await;
+        }
+        f.regroup();
+        assert_eq!(f.lib.albums()[0].year, Some(2019), "{read:?}");
+
+        // an album that has a year keeps it
+        for name in ["3.mp3", "4.mp3", "5.mp3"] {
+            scan(name, 1999).await;
+        }
+        f.regroup();
+        assert_eq!(f.lib.albums()[0].year, Some(2019), "{read:?}");
     }
 }
 

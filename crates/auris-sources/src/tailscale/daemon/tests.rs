@@ -3,6 +3,7 @@
 //! real socket is ever touched.
 
 use super::*;
+use crate::test_script::write_script;
 use std::path::{Path, PathBuf};
 
 fn temp_dir(tag: &str) -> PathBuf {
@@ -57,12 +58,7 @@ fn write_fake_cli(path: &Path, behavior: &str) {
         "managed" => "#!/bin/sh\ncase \"$1\" in --socket=*) echo '{\"BackendState\":\"Running\"}' ;; *) exit 1 ;; esac\n".to_string(),
         other => panic!("unknown behavior {other}"),
     };
-    std::fs::write(path, body).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    write_script(path, &body);
 }
 
 /// Fake `tailscaled`. Appends one line to `log` per spawn and optionally
@@ -133,12 +129,7 @@ fn write_fake_daemon(
             other => panic!("unknown behavior {other}"),
         }
     };
-    std::fs::write(path, body).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    write_script(path, &body);
 }
 
 #[test]

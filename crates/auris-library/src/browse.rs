@@ -397,7 +397,7 @@ impl Library {
 
 /// What makes two spellings one genre, on its card as in its view: the case,
 /// accented letters included (#1017). Accents themselves still count.
-fn genre_key(genre: &str) -> String {
+pub(crate) fn genre_key(genre: &str) -> String {
     genre.to_lowercase()
 }
 
@@ -407,7 +407,7 @@ fn has_genre(t: &Track, key: &str) -> bool {
 }
 
 /// Splits a genre tag into facets (separator `;`), trimmed and non-empty.
-fn genre_tags(t: &Track) -> Vec<String> {
+pub(crate) fn genre_tags(t: &Track) -> Vec<String> {
     t.genre
         .as_deref()
         .map(|g| {
