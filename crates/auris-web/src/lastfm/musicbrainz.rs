@@ -30,6 +30,8 @@ pub struct MbClient {
 impl MbClient {
     pub fn new(cfg: &MusicBrainzSettings) -> Self {
         let http = reqwest::Client::builder()
+            // out of reach: the person does not wait the whole timeout (#1132)
+            .connect_timeout(Duration::from_secs(5))
             .timeout(Duration::from_secs(15))
             .user_agent("auris/0.1 (https://auris.audio)")
             .build()

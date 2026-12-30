@@ -117,9 +117,11 @@ MiB"}`. The other routes that read JSON keep a limit of 2 MB.
 The radio button of a track or of an artist uses the second route. The genre is chosen as follows (#1132):
 
 1. the genres of the artist's tracks in the library (several genres in one tag are separated by `;`), the most frequent first. Tracks are matched on the artist name, ignoring case, or on the album artist when no track of that artist has a genre;
-2. only when none of them gives at least 3 stations in the radio-browser.info directory: the tags of the artist on MusicBrainz, with the switch and address of the MusicBrainz settings and at most one request per second. A busy MusicBrainz (503) is asked once more after its `Retry-After`, 3 s at most. A genre found this way is kept in memory until the server restarts or the settings change.
+2. only when none of them gives at least 3 stations in the radio-browser.info directory: the tags of the artist on MusicBrainz, with the switch and address of the MusicBrainz settings and at most one request per second. A busy MusicBrainz (503) is asked once more after its `Retry-After`, 3 s at most; one that is out of reach is given up after 5 s. A genre found this way is kept in memory until the server restarts or the settings change.
 
-A failure answers 400 with `{error}`, one sentence in French for the page: no radio for this artist, MusicBrainz did not give the genre, or the radio directory does not answer. The detail is in the server log.
+In both steps the directory is asked for each genre as it is written, then for its parts (`Rap/Hip Hop` → `rap`, `hip hop`; separators `/`, `,`, `&`, `|` and line breaks), then for the parts without their first words (`Speed Metal` → `metal`), at most 8 calls per step. `R&B` is looked up as `rnb`, its name in the directory. `tag` in the answer is the one that gave the stations.
+
+A failure answers 400 with `{error}`, one sentence in French for the page: no radio for this artist, MusicBrainz did not give the genre, or the radio directory does not answer (a call failed and no other genre gave a radio; the search stops at the second failed call). The detail is in the server log.
 
 ## Sources & browsing
 

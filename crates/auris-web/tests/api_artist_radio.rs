@@ -87,17 +87,26 @@ async fn fake_mb(script: &[Mb]) -> FakeMb {
     FakeMb { url, calls }
 }
 
-/// Directory answer for one genre: "rare" has too few stations, "none" nothing.
-fn stations(url: &str) -> String {
-    let genre = url
-        .split("/bytagexact/")
+/// The genre asked by a directory address.
+fn genre_of(url: &str) -> String {
+    url.split("/bytagexact/")
         .nth(1)
         .and_then(|rest| rest.split('?').next())
-        .unwrap_or_default();
+        .unwrap_or_default()
+        .replace("%20", " ")
+        .replace("%26", "&")
+        .replace("%2C", ",")
+        .replace("%2F", "/")
+        .replace("%7C", "|")
+}
+
+/// Directory answer for one genre: "rare" has too few stations, an unknown
+/// genre none, as the real directory does for `rap/hip hop` or `r&b`.
+fn stations(genre: &str) -> String {
     let n = match genre {
+        "alternative" | "hip hop" | "metal" | "pop" | "punk" | "rap" | "rnb" | "rock" => 3,
         "rare" => 2,
-        "none" => 0,
-        _ => 3,
+        _ => 0,
     };
     let list: Vec<Value> = (0..n)
         .map(|i| {
@@ -115,6 +124,15 @@ struct Server {
     base: String,
     root: std::path::PathBuf,
     state: AppState,
+    /// Genres asked to the directory, in order.
+    asked: Arc<Mutex<Vec<String>>>,
+}
+
+impl Server {
+    /// The genres asked to the directory since the last call.
+    fn asked(&self) -> Vec<String> {
+        std::mem::take(&mut self.asked.lock().unwrap())
+    }
 }
 
 impl Drop for Server {
@@ -124,7 +142,7 @@ impl Drop for Server {
 }
 
 /// `tracks`: (artist, album artist, genre). `directory_up` false: the radio
-/// directory answers nothing.
+/// directory answers nothing. It never answers for the genre "broken".
 async fn server(tracks: &[(&str, &str, Option<&str>)], mb: &FakeMb, directory_up: bool) -> Server {
     static SEQ: AtomicU64 = AtomicU64::new(0);
     let n = SEQ.fetch_add(1, Ordering::Relaxed);
@@ -155,8 +173,16 @@ async fn server(tracks: &[(&str, &str, Option<&str>)], mb: &FakeMb, directory_up
         ..Default::default()
     }));
     let mut state = AppState::new(engine, library, sources, updater, root.clone());
+    let asked: Arc<Mutex<Vec<String>>> = Arc::default();
+    let seen = asked.clone();
     state.ext_http = Some(Arc::new(move |url: &str| {
-        directory_up.then(|| stations(url))
+        let genre = genre_of(url);
+        seen.lock().unwrap().push(genre.clone());
+        if directory_up && genre != "broken" {
+            Ok(stations(&genre))
+        } else {
+            Err(None)
+        }
     }));
     state.settings.write().unwrap().musicbrainz = MusicBrainzSettings {
         enabled: true,
@@ -170,7 +196,12 @@ async fn server(tracks: &[(&str, &str, Option<&str>)], mb: &FakeMb, directory_up
             axum::serve(listener, router(st)).await.unwrap();
         }
     });
-    Server { base, root, state }
+    Server {
+        base,
+        root,
+        state,
+        asked,
+    }
 }
 
 /// `GET /api/radios/artist`: (status, body).
@@ -320,6 +351,128 @@ async fn a_directory_down_is_not_an_artist_without_a_genre_1132() {
     let down = server(&[("Band", "Band", Some("Rock"))], &mb, false).await;
     let directory_down = plain_message(radio(&down, "Band").await);
     assert_ne!(without_genre, directory_down);
+}
+
+/// One artist whose only genre tag is `genre`, and a MusicBrainz that is busy.
+async fn artist_with(genre: &str, directory_up: bool) -> (Server, FakeMb) {
+    let mb = fake_mb(&[Mb::Busy(1)]).await;
+    let s = server(&[("Band", "Band", Some(genre))], &mb, directory_up).await;
+    (s, mb)
+}
+
+/// The radio of a genre tag: the genres asked to the directory, the last one
+/// gives the radio, without MusicBrainz.
+async fn assert_asked(genre: &str, asked: &[&str]) {
+    let (s, mb) = artist_with(genre, true).await;
+    let (status, body) = radio(&s, "Band").await;
+    assert_eq!(status, 200, "{genre}: {body}");
+    assert_eq!(body["tag"], *asked.last().unwrap(), "{genre}");
+    assert_eq!(s.asked(), asked, "{genre}");
+    assert_eq!(mb.count(), 0, "{genre}");
+}
+
+#[tokio::test]
+async fn a_genre_known_to_the_directory_makes_one_call_1132() {
+    assert_asked("Rock", &["rock"]).await;
+    assert_asked("Hip Hop", &["hip hop"]).await;
+}
+
+#[tokio::test]
+async fn a_genre_made_of_several_gives_the_radio_of_one_1132() {
+    assert_asked("Rap/Hip Hop", &["rap/hip hop", "rap"]).await;
+    assert_asked("Zeuhl|Hip Hop", &["zeuhl|hip hop", "zeuhl", "hip hop"]).await;
+    assert_asked(
+        "Alternative, Rap/Hip Hop",
+        &["alternative, rap/hip hop", "alternative"],
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_precise_genre_gives_the_radio_of_a_wider_one_1132() {
+    assert_asked("Speed Metal", &["speed metal", "metal"]).await;
+    // every part before a wider one, the more precise first
+    assert_asked(
+        "Old Slow Metal / Zeuhl Pop",
+        &[
+            "old slow metal / zeuhl pop",
+            "old slow metal",
+            "zeuhl pop",
+            "slow metal",
+            "metal",
+        ],
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn r_and_b_is_not_cut_in_two_1132() {
+    assert_asked("R&B", &["r&b", "rnb"]).await;
+    assert_asked("Soul R & B", &["soul r & b", "soul rnb", "rnb"]).await;
+    // the end of a word and the start of another are not R&B
+    assert_asked("Guitar&Pop", &["guitar&pop", "guitar", "pop"]).await;
+    assert_asked(
+        "Guitar&Bass/Pop",
+        &["guitar&bass/pop", "guitar", "bass", "pop"],
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_genre_that_works_comes_before_the_parts_of_another_1132() {
+    let mb = fake_mb(&[Mb::Busy(1)]).await;
+    let tracks = [
+        ("Band", "Band", Some("Speed Metal; Speed Metal")),
+        ("Band", "Band", Some("Rock")),
+    ];
+    let s = server(&tracks, &mb, true).await;
+    let (_, body) = radio(&s, "Band").await;
+    assert_eq!(body["tag"], "rock", "{body}");
+    assert_eq!(s.asked(), ["speed metal", "rock"]);
+}
+
+#[tokio::test]
+async fn a_genre_without_a_radio_makes_eight_calls_at_most_1132() {
+    let (s, _mb) = artist_with("a b c d/e f g h, i j k l/a b c d", true).await;
+    s.state.settings.write().unwrap().musicbrainz.enabled = false;
+    let msg = plain_message(radio(&s, "Band").await);
+    assert!(msg.contains("Aucune radio"), "{msg}");
+    let asked = s.asked();
+    assert_eq!(asked.len(), 8, "{asked:?}");
+    assert_eq!(asked[1..4], ["a b c d", "e f g h", "i j k l"]);
+}
+
+#[tokio::test]
+async fn a_musicbrainz_tag_follows_the_same_rule_1132() {
+    let mb = fake_mb(&[Mb::Tags(&["Speed Metal"])]).await;
+    let s = server(&[], &mb, true).await;
+    let (status, body) = radio(&s, "Band").await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["tag"], "metal");
+}
+
+#[tokio::test]
+async fn one_failed_directory_call_does_not_end_the_search_1132() {
+    let (s, _mb) = artist_with("Broken; Rock", true).await;
+    let (status, body) = radio(&s, "Band").await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["tag"], "rock");
+    assert_eq!(s.asked(), ["broken", "rock"]);
+
+    // no radio, but one answer is missing: the directory is named
+    let (s, _mb) = artist_with("Broken; Zeuhl", true).await;
+    let msg = plain_message(radio(&s, "Band").await);
+    assert!(msg.contains("annuaire"), "{msg}");
+    assert_eq!(s.asked(), ["broken", "zeuhl"]);
+}
+
+#[tokio::test]
+async fn a_directory_that_is_down_costs_two_calls_1132() {
+    let (s, mb) = artist_with("Metal; Pop; Rock", false).await;
+    let msg = plain_message(radio(&s, "Band").await);
+    assert!(msg.contains("annuaire"), "{msg}");
+    assert_eq!(s.asked(), ["metal", "pop"]);
+    assert_eq!(mb.count(), 0);
 }
 
 #[tokio::test]

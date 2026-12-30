@@ -1,7 +1,7 @@
 //! Editorial selection and artist radio (#78).
 
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use axum::{
     Json,
@@ -54,7 +54,7 @@ pub async fn get_selection() -> ApiResult<Json<Vec<DirSection>>> {
         .collect();
     let fetched = futures_util::future::join_all(fetches).await;
     let mut out: Vec<DirSection> = Vec::new();
-    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut seen: HashSet<String> = HashSet::new();
     for (tag, body) in fetched {
         let body = body?;
         let mut stations = parse_stations(&body)?;
@@ -69,7 +69,8 @@ pub async fn get_selection() -> ApiResult<Json<Vec<DirSection>>> {
     Ok(Json(out))
 }
 
-/// Genres tried for one artist, and the radios a genre must give.
+/// Genres kept for one artist, which is also the number of directory calls made
+/// to find a radio for them, and the radios a genre must give.
 const MAX_GENRES: usize = 8;
 const MIN_STATIONS: usize = 3;
 
@@ -137,6 +138,39 @@ fn artist_tags(search: &Value, name: &str) -> Vec<String> {
     tags.into_iter().map(|(tag, _)| tag).collect()
 }
 
+/// The parts of a genre such as `rap/hip hop`. The directory writes R&B `rnb`.
+fn genre_parts(genre: &str) -> Vec<String> {
+    let mut parts = Vec::new();
+    for part in genre.split(['/', ',', '|', '\n', '\r']) {
+        let part = part.replace('&', " & ");
+        let words: Vec<&str> = part.split_whitespace().collect();
+        let part = format!(" {} ", words.join(" ")).replace(" r & b ", " rnb ");
+        parts.extend(part.split('&').map(|p| p.trim().to_string()));
+    }
+    parts.retain(|p| !p.is_empty());
+    parts
+}
+
+/// The tags to look for in the directory (#1132): the genres as they are, then
+/// their parts, then the parts without their first words, the longest first
+/// (`speed metal` -> `metal`).
+fn directory_tags(genres: Vec<String>) -> Vec<String> {
+    let parts: Vec<String> = genres.iter().flat_map(|g| genre_parts(g)).collect();
+    let mut wider: Vec<String> = parts
+        .iter()
+        .flat_map(|p| p.match_indices(' ').map(|(i, _)| p[i + 1..].to_string()))
+        .collect();
+    wider.sort_by_key(|tag| Reverse(tag.matches(' ').count()));
+    let mut seen = HashSet::new();
+    genres
+        .into_iter()
+        .chain(parts)
+        .chain(wider)
+        .filter(|tag| seen.insert(tag.clone()))
+        .take(MAX_GENRES)
+        .collect()
+}
+
 /// The radios of a genre, from the directory. Blocking.
 fn genre_stations(s: &AppState, genre: &str) -> auris_core::Result<Vec<DirStation>> {
     let path = format!(
@@ -153,7 +187,9 @@ fn genre_stations(s: &AppState, genre: &str) -> auris_core::Result<Vec<DirStatio
 }
 
 /// The first genre with enough radios. `genres` runs on the blocking thread
-/// too, as it may read the whole library. `Err`: the directory does not answer.
+/// too, as it may read the whole library. `Err`: a directory call failed and no
+/// genre gave a radio; the second failure ends the search, as each one may last
+/// until its timeout.
 async fn first_radio(
     s: &AppState,
     name: &str,
@@ -161,17 +197,22 @@ async fn first_radio(
 ) -> Result<Option<ArtistRadio>, String> {
     let (state, artist) = (s.clone(), name.to_string());
     crate::offload_io(move || {
-        for tag in genres(&state) {
-            let stations = genre_stations(&state, &tag)?;
-            if stations.len() >= MIN_STATIONS {
-                return Ok(Some(ArtistRadio {
-                    artist,
-                    tag,
-                    stations,
-                }));
+        let mut failure = None;
+        for tag in directory_tags(genres(&state)) {
+            match genre_stations(&state, &tag) {
+                Ok(stations) if stations.len() >= MIN_STATIONS => {
+                    return Ok(Some(ArtistRadio {
+                        artist,
+                        tag,
+                        stations,
+                    }));
+                }
+                Ok(_) => {}
+                Err(e) if failure.is_some() => return Err(e),
+                Err(e) => failure = Some(e),
             }
         }
-        Ok(None)
+        failure.map_or(Ok(None), Err)
     })
     .await
     .map_err(|e| {
@@ -266,4 +307,37 @@ pub async fn post_artist_radio(
         count,
         state: s.engine.state(),
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn artist_tags_ignore_the_other_artists_of_the_answer_1132() {
+        let search = json!({"artists": [
+            {"id": "1", "name": "Nirvana Tribute", "tags": [{"name": "polka", "count": 90}]},
+            {"id": "2", "name": "Nirvana", "tags": [
+                {"name": "rock", "count": 3},
+                {"name": "Grunge", "count": 20},
+            ]},
+            {"id": "3", "name": "Nirvana", "tags": [{"name": "psychedelic", "count": 50}]},
+        ]});
+        assert_eq!(artist_tags(&search, "nirvana"), ["grunge", "rock"]);
+    }
+
+    #[test]
+    fn a_tag_is_asked_once_and_line_breaks_separate_genres_1132() {
+        let tags = |genres: &[&str]| directory_tags(genres.iter().map(|g| g.to_string()).collect());
+        assert_eq!(
+            tags(&["rap/hip hop", "hip hop/rap"]),
+            ["rap/hip hop", "hip hop/rap", "rap", "hip hop", "hop"]
+        );
+        assert_eq!(
+            tags(&["zeuhl\r\nr&b & soul"])[1..],
+            ["zeuhl", "rnb", "soul"]
+        );
+        assert_eq!(tags(&["/ & |"]), ["/ & |"]);
+        assert!(tags(&[]).is_empty());
+    }
 }
