@@ -86,3 +86,44 @@ fn racine_ou_chemin_inconnu() {
     // "" would go through the network in list_sync; we only test error routing
     assert!(list_sync("dz", "nimportequoi").is_err());
 }
+
+#[test]
+fn a_listed_track_has_its_cover_without_a_request_1138() {
+    let mut env = crate::test_env::TestEnv::lock();
+    let dir = std::env::temp_dir().join(format!("auris-dz-{}", uuid::Uuid::new_v4()));
+    env.set("AURIS_DATA_DIR", &dir);
+    let picture = "https://cdn-images.dzcdn.net/images/cover/x/500x500.jpg";
+    let t = json!({"id": 3135553, "title": "x", "album": {"title": "D", "cover_big": picture}});
+    track_entry("dz", &t).unwrap();
+    let source = Source {
+        id: "dz".into(),
+        name: "Deezer".into(),
+        kind: SourceKind::Deezer,
+        enabled: true,
+    };
+    let source = DeezerSource::new(source).unwrap();
+    assert_eq!(source.cover_url("track/3135553").as_deref(), Some(picture));
+    for path in ["track/1/../2", "track/x", "album/1", ""] {
+        assert_eq!(source.cover_url(path), None, "{path}");
+    }
+}
+
+#[test]
+fn an_error_answered_with_200_is_an_error_1138() {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/album/1", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        let (mut sock, _) = listener.accept().unwrap();
+        let _ = sock.read(&mut [0u8; 4096]);
+        // as api.deezer.com answers for an album it does not know
+        let body = r#"{"error":{"type":"DataException","message":"no data","code":800}}"#;
+        let _ = write!(
+            sock,
+            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+            body.len()
+        );
+    });
+    let err = get_json(&url).unwrap_err().to_string();
+    assert!(err.contains("no data"), "{err}");
+}

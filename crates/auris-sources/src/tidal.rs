@@ -138,6 +138,15 @@ impl SourceBackend for TidalSource {
         Ok(Box::new(self.http.open_url(&url)?))
     }
 
+    fn cover_url(&self, rel_path: &str) -> Option<String> {
+        let id = crate::cache::track_id(rel_path)?;
+        crate::cache::track_cover("tidal", id, || {
+            let country = [("countryCode", self.client.country_code())];
+            let track = self.client.get(&format!("/tracks/{id}"), &country)?;
+            Ok(entries::picture_of(&track))
+        })
+    }
+
     async fn search(&self, query: &str) -> Result<Vec<BrowseEntry>> {
         let client = self.client.clone();
         let src_id = self.source.id.clone();

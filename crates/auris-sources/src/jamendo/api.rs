@@ -67,28 +67,21 @@ pub(super) fn results_of(body: &Value) -> Vec<Value> {
         .unwrap_or_default()
 }
 
-/// Tracks embedded in artists/tracks or albums/tracks: results[*]["tracks"][…].
-pub(super) fn embedded_tracks(body: &Value) -> Vec<Value> {
-    results_of(body)
-        .iter()
-        .filter_map(|r| r.get("tracks").and_then(|t| t.as_array()))
-        .flatten()
-        .cloned()
-        .collect()
-}
-
 // --- Canonical URLs (testable offline) — pitfalls #156: no `order=`,
 // no `search=` on /tracks/, and `trackid=` (not `id=`) for a track. ---
 
 /// Root: latest published tracks, without `order=` (any `order=` returns 0 results).
 pub(super) fn root_url() -> String {
-    format!("{API}/tracks/?format=json&limit=50")
+    format!("{API}/tracks/?format=json&limit=50&imagesize=600")
 }
 
 /// Track playback: `id=<id>` returns exactly that track, with its `audio` field
 /// (`trackid=` is no longer a recognized parameter — #318).
 pub(super) fn open_url(track_id: &str) -> String {
-    format!("{API}/tracks/?format=json&limit=1&id={}", pct(track_id))
+    format!(
+        "{API}/tracks/?format=json&limit=1&id={}&imagesize=600",
+        pct(track_id)
+    )
 }
 
 /// Disk-cache key of the signed `audio` URL of a track (TTL below).
@@ -163,7 +156,7 @@ pub(super) fn search_index_urls(q: &str) -> Vec<String> {
 /// Tracks of an artist (result = the artist, with embedded `tracks` field).
 pub(super) fn artist_tracks_url(artist_id: &str) -> String {
     format!(
-        "{API}/artists/tracks/?format=json&id={}&limit=10",
+        "{API}/artists/tracks/?format=json&id={}&limit=10&imagesize=600",
         pct(artist_id)
     )
 }
@@ -171,7 +164,7 @@ pub(super) fn artist_tracks_url(artist_id: &str) -> String {
 /// Tracks of an album (result = the album, with embedded `tracks` field).
 pub(super) fn album_tracks_url(album_id: &str) -> String {
     format!(
-        "{API}/albums/tracks/?format=json&id={}&limit=10",
+        "{API}/albums/tracks/?format=json&id={}&limit=10&imagesize=600",
         pct(album_id)
     )
 }
@@ -200,13 +193,16 @@ pub(super) fn playlists_url() -> String {
 
 /// Tracks of a genre: `tags=<tag>` on /tracks/.
 pub(super) fn genre_tracks_url(tag: &str) -> String {
-    format!("{API}/tracks/?format=json&limit=50&tags={}", pct(tag))
+    format!(
+        "{API}/tracks/?format=json&limit=50&tags={}&imagesize=600",
+        pct(tag)
+    )
 }
 
 /// Tracks of a playlist (result = the playlist, with embedded `tracks`).
 pub(super) fn playlist_tracks_url(playlist_id: &str) -> String {
     format!(
-        "{API}/playlists/tracks/?format=json&id={}&limit=50",
+        "{API}/playlists/tracks/?format=json&id={}&limit=50&imagesize=600",
         pct(playlist_id)
     )
 }

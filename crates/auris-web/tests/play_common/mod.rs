@@ -233,6 +233,16 @@ impl Server {
         (status, res.json().await.unwrap_or(Value::Null))
     }
 
+    /// `GET route?key=value`, the status and the JSON answer.
+    #[allow(dead_code)] // not used by the #1134 tests
+    pub async fn get(&self, route: &str, key: &str, value: &str) -> (u16, Value) {
+        let url = format!("{}{route}", self.base);
+        let res = self.http.get(url).query(&[(key, value)]).send().await;
+        let res = res.unwrap();
+        let status = res.status().as_u16();
+        (status, res.json().await.unwrap_or(Value::Null))
+    }
+
     async fn queue(&self) -> Vec<Value> {
         let url = format!("{}/api/state", self.base);
         let state: Value = self

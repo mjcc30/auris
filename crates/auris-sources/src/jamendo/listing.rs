@@ -55,15 +55,11 @@ pub(super) fn list_sync(src_id: &str, client_id: &str, rel_path: &str) -> Result
         other => {
             if let Some(id) = other.strip_prefix("album/") {
                 let body = get_json(client_id, &album_tracks_url(id))?;
-                let rs = results_of(&body);
-                let artist = rs.first().and_then(|a| get_str(a, "artist_name"));
-                return Ok(embedded_tracks_named(src_id, &body, artist));
+                return Ok(embedded_entries(src_id, &body, album_parent));
             }
             if let Some(id) = other.strip_prefix("artist/") {
                 let body = get_json(client_id, &artist_tracks_url(id))?;
-                let rs = results_of(&body);
-                let artist = rs.first().and_then(|a| get_str(a, "name"));
-                return Ok(embedded_tracks_named(src_id, &body, artist));
+                return Ok(embedded_entries(src_id, &body, artist_parent));
             }
             if let Some(tag) = other.strip_prefix("genre/") {
                 let body = get_json(client_id, &genre_tracks_url(&crate::percent_decode(tag)))?;
@@ -74,7 +70,7 @@ pub(super) fn list_sync(src_id: &str, client_id: &str, rel_path: &str) -> Result
             }
             if let Some(id) = other.strip_prefix("playlist/") {
                 let body = get_json(client_id, &playlist_tracks_url(id))?;
-                return Ok(embedded_tracks_named(src_id, &body, None));
+                return Ok(embedded_entries(src_id, &body, playlist_parent));
             }
             if let Some(q) = other.strip_prefix("search/") {
                 return search_sync(src_id, client_id, &crate::percent_decode(q));
@@ -100,13 +96,9 @@ pub(super) fn search_sync(src_id: &str, client_id: &str, query: &str) -> Result<
             let Some(aid) = get_str(a, "id") else {
                 continue;
             };
-            let aname = get_str(a, "name");
             if let Ok(tb) = get_json(client_id, &artist_tracks_url(aid)) {
-                for t in embedded_tracks(&tb) {
-                    if let Some(id) = get_str(&t, "id")
-                        && seen.insert(id.to_string())
-                        && let Some(e) = track_entry_artist(src_id, &t, aname)
-                    {
+                for e in embedded_entries(src_id, &tb, artist_parent) {
+                    if seen.insert(e.uri.clone()) {
                         out.push(e);
                     }
                     if out.len() >= 30 {
@@ -122,13 +114,9 @@ pub(super) fn search_sync(src_id: &str, client_id: &str, query: &str) -> Result<
             let Some(alid) = get_str(a, "id") else {
                 continue;
             };
-            let aname = get_str(a, "artist_name");
             if let Ok(tb) = get_json(client_id, &album_tracks_url(alid)) {
-                for t in embedded_tracks(&tb) {
-                    if let Some(id) = get_str(&t, "id")
-                        && seen.insert(id.to_string())
-                        && let Some(e) = track_entry_artist(src_id, &t, aname)
-                    {
+                for e in embedded_entries(src_id, &tb, album_parent) {
+                    if seen.insert(e.uri.clone()) {
                         out.push(e);
                     }
                     if out.len() >= 30 {

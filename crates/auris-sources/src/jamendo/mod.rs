@@ -141,9 +141,20 @@ impl SourceBackend for JamendoSource {
         crate::blocking(move || search_sync(&src_id, &client_id, &q)).await?
     }
 
-    /// Cover of an album/artist/playlist dir via the API `image` field
-    /// (per-item metadata, disk-cached 24 h — #249/#246).
+    /// Cover of a track, from its list (#1138), and of an album/artist/playlist
+    /// dir via the API `image` field (per-item metadata, disk-cached 24 h —
+    /// #249/#246).
     fn cover_url(&self, rel_path: &str) -> Option<String> {
+        if let Some(id) = crate::cache::track_id(rel_path) {
+            let client_id = self.client_id().ok()?;
+            return crate::cache::track_cover("jamendo", id, || {
+                let body = get_json(client_id, &open_url(id))?;
+                // by id: an ignored parameter answers another track (#318)
+                let results = results_of(&body);
+                let track = results.iter().find(|t| get_str(t, "id") == Some(id));
+                Ok(track.and_then(|t| get_str(t, "image")).map(str::to_string))
+            });
+        }
         let rel = rel_path.trim_matches('/');
         let (kind, id) = rel.split_once('/')?;
         let endpoint = match kind {

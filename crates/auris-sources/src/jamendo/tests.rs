@@ -172,12 +172,13 @@ fn embedded_tracks_extrait_le_champ_tracks() {
             {"id": "44640", "name": "Shazaam", "audio": "https://…/trackid=44640"}
         ]}]
     });
-    let t = embedded_tracks(&body);
+    let t = embedded_entries("jm", &body, artist_parent);
     assert_eq!(t.len(), 2);
-    assert_eq!(get_str(&t[0], "id"), Some("44639"));
+    assert_eq!(t[0].uri, "src://jm/track/44639");
     // response without tracks field -> nothing
-    assert!(embedded_tracks(&json!({"results": [{"id": "1"}]})).is_empty());
-    assert!(embedded_tracks(&json!({})).is_empty());
+    let none = json!({"results": [{"id": "1"}]});
+    assert!(embedded_entries("jm", &none, artist_parent).is_empty());
+    assert!(embedded_entries("jm", &json!({}), artist_parent).is_empty());
 }
 
 // --- explore browsing (#249) ---
@@ -247,20 +248,94 @@ fn cover_url_chemin_inconnu() {
     let s = JamendoSource::new(src).unwrap();
     assert_eq!(s.cover_url(""), None);
     assert_eq!(s.cover_url("genre/rock"), None);
-    assert_eq!(s.cover_url("track/123"), None);
+    // not an id: nothing is asked
+    assert_eq!(s.cover_url("track/abc"), None);
 }
 
 #[test]
 fn track_entry_artiste_de_repli() {
     // embedded track without artist_name -> fallback to the parent artist's name
     let t = json!({"id": "44639", "name": "Ta Liberté", "audio": "https://…"});
-    let e = track_entry_artist("jm", &t, Some("Fish Bone Rocket")).unwrap();
+    let artist = json!({"name": "Fish Bone Rocket"});
+    let e = track_entry_in("jm", &t, &artist_parent(&artist)).unwrap();
     assert_eq!(e.name, "Fish Bone Rocket — Ta Liberté");
     assert_eq!(e.uri, "src://jm/track/44639");
     // artist_name takes precedence over the fallback
     let t2 = json!({"id": "1", "name": "X", "artist_name": "A"});
+    let e = track_entry_in("jm", &t2, &artist_parent(&artist)).unwrap();
+    assert_eq!(e.name, "A — X");
+}
+
+// --- tags and covers of a track from the answer of its list (#1138) ---
+
+#[test]
+fn a_track_carries_the_tags_of_its_list_1138() {
+    // shape of /v3.0/tracks/: `duration` and `position` are numbers
+    let t = json!({"id": "5", "name": "Song", "artist_name": "A", "album_name": "Alb",
+                   "duration": 216, "position": 4});
+    let m = track_entry("jm", &t).unwrap().meta.expect("tags");
     assert_eq!(
-        track_entry_artist("jm", &t2, Some("B")).unwrap().name,
-        "A — X"
+        (m.title.as_str(), m.artist.as_str(), m.album.as_str()),
+        ("Song", "A", "Alb")
     );
+    assert_eq!((m.duration_secs, m.track_number), (Some(216.0), Some(4)));
+}
+
+#[test]
+fn album_tracks_take_the_artist_and_album_of_their_parent_1138() {
+    // shape of /albums/tracks/: the tracks say neither, and give texts
+    let body = json!({"results": [{"id": "96", "name": "Alb", "artist_name": "A", "tracks": [
+        {"id": "7", "name": "S", "duration": "216", "position": "2"}]}]});
+    let entries = embedded_entries("jm", &body, album_parent);
+    assert_eq!(entries[0].name, "A — S");
+    let m = entries[0].meta.as_ref().expect("tags");
+    assert_eq!((m.artist.as_str(), m.album.as_str()), ("A", "Alb"));
+    assert_eq!((m.duration_secs, m.track_number), (Some(216.0), Some(2)));
+}
+
+#[test]
+fn a_place_in_a_playlist_is_not_a_track_number_1138() {
+    // shape of /playlists/tracks/: no album name, `position` is the place
+    let body = json!({"results": [{"id": "1", "name": "P", "tracks": [
+        {"id": "7", "name": "S", "artist_name": "A", "duration": "216", "position": "9"}]}]});
+    let entries = embedded_entries("jm", &body, playlist_parent);
+    let m = entries[0].meta.as_ref().expect("tags");
+    assert_eq!((m.artist.as_str(), m.album.as_str()), ("A", ""));
+    assert_eq!((m.duration_secs, m.track_number), (Some(216.0), None));
+}
+
+#[test]
+fn a_listed_track_has_its_cover_without_a_request_1138() {
+    let mut env = crate::test_env::TestEnv::lock();
+    let dir = std::env::temp_dir().join(format!("auris-jm-{}", uuid::Uuid::new_v4()));
+    env.set("AURIS_DATA_DIR", &dir);
+    let picture = "https://usercontent.jamendo.com?type=album&id=96&width=600";
+    let body = json!({"results": [{"id": "96", "image": picture, "tracks": [
+        {"id": "7001", "name": "S"}]}]});
+    embedded_entries("jm", &body, album_parent);
+    let source = Source {
+        id: "jm".into(),
+        name: "Jamendo".into(),
+        kind: SourceKind::Jamendo {
+            client_id: Some("abc".into()),
+        },
+        enabled: true,
+    };
+    let source = JamendoSource::new(source).unwrap();
+    assert_eq!(source.cover_url("track/7001").as_deref(), Some(picture));
+    assert_eq!(source.cover_url("track/1/../2"), None);
+}
+
+#[test]
+fn track_lists_ask_for_pictures_of_600_pixels_1138() {
+    for url in [
+        root_url(),
+        open_url("1"),
+        genre_tracks_url("rock"),
+        artist_tracks_url("1"),
+        album_tracks_url("1"),
+        playlist_tracks_url("1"),
+    ] {
+        assert!(url.contains("imagesize=600"), "{url}");
+    }
 }

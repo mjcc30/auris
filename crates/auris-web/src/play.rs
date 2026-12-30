@@ -101,11 +101,20 @@ fn adopt(s: &AppState, e: BrowseEntry) -> Track {
         Some(old) if e.meta.is_none() => old,
         old => {
             let id = source_id_of(&e.uri);
+            // a Jamendo playlist names no album: the one already known stays
+            let no_album = e.meta.as_ref().is_some_and(|m| m.album.is_empty());
             let mut t = Track::from_entry(e, id);
             if let Some(old) = old {
                 t.id = old.id;
                 t.has_cover = old.has_cover;
                 t.added_at = old.added_at;
+                if no_album {
+                    t.album = old.album;
+                    t.album_artist = old.album_artist;
+                    t.track_number = old.track_number;
+                    t.disc_number = old.disc_number;
+                    t.finalize_keys();
+                }
             }
             t
         }

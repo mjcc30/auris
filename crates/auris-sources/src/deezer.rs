@@ -50,6 +50,11 @@ fn get_u64(v: &Value, key: &str) -> Option<u64> {
     v.get(key).and_then(|x| x.as_u64())
 }
 
+/// The cover of a track, 500 px wide.
+fn picture_of(t: &Value) -> Option<&str> {
+    t.get("album").and_then(|a| get_str(a, "cover_big"))
+}
+
 /// A Deezer track = one playable entry (`track/<id>`), 30 s excerpt on open.
 fn track_entry(src_id: &str, t: &Value) -> Option<BrowseEntry> {
     let id = get_u64(t, "id")?.to_string();
@@ -63,6 +68,7 @@ fn track_entry(src_id: &str, t: &Value) -> Option<BrowseEntry> {
     } else {
         format!("{artist} — {title}")
     };
+    crate::cache::put_cover("deezer", &id, picture_of(t));
     Some(BrowseEntry {
         name,
         uri: make_uri(src_id, &format!("track/{id}")),
@@ -73,8 +79,8 @@ fn track_entry(src_id: &str, t: &Value) -> Option<BrowseEntry> {
         format: Some(AudioFormat::CodecOnly { codec: Codec::Mp3 }),
         is_audio: true,
         // tags known without opening (#833): title, artist, the album when
-        // the endpoint gives one (album tracks carry none), the duration
-        // and the Deezer page — never invented
+        // the endpoint gives one, the duration and the Deezer page — never
+        // invented
         meta: Some(EntryMeta {
             title: title.to_string(),
             artist: artist.to_string(),
@@ -100,7 +106,8 @@ fn get_json(url: &str) -> Result<Value> {
     let body: Value = resp
         .json()
         .map_err(|e| AurisError::other(format!("deezer (json) {}", crate::get_error(url, e))))?;
-    if !status.is_success() {
+    // an unknown album or track is answered with 200 and an `error` object
+    if !status.is_success() || body.get("error").is_some_and(Value::is_object) {
         return Err(AurisError::other(format!(
             "deezer GET {}: HTTP {status} {}",
             auris_core::public_link(url),
@@ -366,6 +373,13 @@ impl SourceBackend for DeezerSource {
         let preview = get_str(&body, "preview")
             .ok_or_else(|| AurisError::other("deezer: pas d'extrait (preview) pour ce titre"))?;
         Ok(Box::new(self.http.open_url(preview)?))
+    }
+
+    fn cover_url(&self, rel_path: &str) -> Option<String> {
+        let id = crate::cache::track_id(rel_path)?;
+        crate::cache::track_cover("deezer", id, || {
+            Ok(picture_of(&track_json(id)?).map(str::to_string))
+        })
     }
 
     async fn search(&self, query: &str) -> Result<Vec<BrowseEntry>> {
