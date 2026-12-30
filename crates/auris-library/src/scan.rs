@@ -336,6 +336,9 @@ async fn collect_audio(
         Ok(e) => e,
         Err(e) => {
             tracing::warn!("browse {uri}: {e}");
+            let mut st = status.lock_or_recover();
+            st.errors += 1;
+            st.last_error = Some(e.to_string());
             return;
         }
     };

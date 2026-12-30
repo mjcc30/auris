@@ -4,6 +4,7 @@ pub mod archive;
 pub(crate) mod cache;
 pub mod deezer;
 mod deezer_match;
+mod folder;
 pub mod http;
 pub mod http_raw;
 pub mod jamendo;
@@ -28,6 +29,8 @@ pub mod tailscale;
 #[cfg(test)]
 mod test_env;
 #[cfg(test)]
+mod test_hang;
+#[cfg(test)]
 mod test_log;
 #[cfg(test)]
 mod test_script;
@@ -39,6 +42,7 @@ pub mod youtube;
 pub mod ytdlp;
 pub mod ziparch;
 
+pub use folder::{entry_is_dir, folder_answers, on_folder};
 pub use live::{LiveStream, open_live, radio_title};
 pub use manager::SourcesManager;
 pub use redirect::redirect_policy;

@@ -54,7 +54,7 @@ pub fn scan_media_dir(root: &Path) -> Vec<MountInfo> {
     if let Ok(rd) = std::fs::read_dir(root) {
         for e in rd.flatten() {
             let p = e.path();
-            if p.is_dir() {
+            if crate::entry_is_dir(&e) {
                 let label = e.file_name().to_string_lossy().to_string();
                 // macOS: skip the system disk
                 #[cfg(target_os = "macos")]
@@ -102,7 +102,9 @@ pub fn discover_removable() -> Vec<MountInfo> {
     {
         let mut out = Vec::new();
         for root in media_roots() {
-            out.extend(scan_media_dir(&root));
+            // a share that hangs may be mounted on the root itself (#1011)
+            let dir = root.clone();
+            out.extend(crate::on_folder(&root, move || scan_media_dir(&dir)).unwrap_or_default());
         }
         // dedup (e.g. /media/user and /media may hold the same links)
         out.sort_by(|a, b| a.path.cmp(&b.path));

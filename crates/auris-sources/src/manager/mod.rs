@@ -24,8 +24,7 @@ use crate::smb::SmbSource;
 use crate::stream_cache::StreamCache;
 use crate::upnp::UpnpDevice;
 use crate::{SourceBackend, UriRef, resolve_uri};
-#[cfg(test)]
-use open::block_on;
+pub(crate) use open::block_on;
 
 /// TTL of the in-memory browse cache for remote catalog sources (#248):
 /// each listing of Deezer/Jamendo/Archive/... costs ~1 s of HTTP, and the UI
