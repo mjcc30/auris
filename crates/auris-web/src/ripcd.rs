@@ -200,6 +200,7 @@ impl RipCdHub {
         let out = local_output_dir(s).ok_or_else(|| {
             err("configurez d'abord une source locale active (le CD y sera ripé)")
         })?;
+        auris_sources::folder_answers(std::path::Path::new(&out)).await?;
         crate::downloads::require_folder(std::path::Path::new(&out)).map_err(err)?;
 
         let mut args: Vec<String> = vec!["cd".into(), "rip".into(), "-o".into(), out.clone()];

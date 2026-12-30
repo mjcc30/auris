@@ -466,6 +466,7 @@ pub async fn post_start(
                 .into(),
         )
     })?;
+    auris_sources::folder_answers(&root).await?;
     let st = s.recorder.start(&b.url, &root)?;
     Ok(Json(st))
 }
@@ -570,6 +571,7 @@ pub async fn delete_local_file(
         }
     };
     let path = local_path_for(&root, &q.uri)?;
+    auris_sources::folder_answers(&root).await?;
     let root_canon = root
         .canonicalize()
         .map_err(|e| AurisError::Storage(format!("racine de la source introuvable: {e}")))?;
@@ -636,6 +638,7 @@ pub async fn delete_file(
         }
     };
     let path = recording_path_for(&root, &q.uri)?;
+    auris_sources::folder_answers(&root).await?;
     // Double check: the canonical path must stay under
     // <root>/<RECORD_SUBDIR> canonicalized (blocks symlinks and any escape).
     let rec_dir = root.join(RECORD_SUBDIR).canonicalize().map_err(|e| {

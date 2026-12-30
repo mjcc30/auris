@@ -47,7 +47,8 @@ pub(crate) async fn post_source(
     Json(src): Json<Source>,
 ) -> ApiResult<Json<Source>> {
     let src = normalize_source_secrets_in(src, None);
-    s.sources.add(src.clone())?;
+    let (sources, new) = (s.sources.clone(), src.clone());
+    offload_io(move || sources.add(new)).await?;
     s.persist_sources();
     Ok(Json(mask_source_secrets(src)))
 }
@@ -179,7 +180,8 @@ pub(crate) async fn put_source(
     }
     src.id = id.clone();
     let src = normalize_source_secrets_in(src, s.sources.get(&id).as_ref());
-    s.sources.update(src.clone())?;
+    let (sources, new) = (s.sources.clone(), src.clone());
+    offload_io(move || sources.update(new)).await?;
     // the address/params changed: the previous health probe is stale (#314)
     s.health.forget(&id);
     s.persist_sources();
@@ -291,8 +293,9 @@ async fn get_upnp_discover(
 }
 
 /// Removable disks (USB) detected by the OS.
-async fn get_usb_devices() -> Json<serde_json::Value> {
-    Json(serde_json::to_value(discover_removable()).unwrap_or_default())
+async fn get_usb_devices() -> ApiResult<Json<serde_json::Value>> {
+    let found = offload_io(|| Ok(discover_removable())).await?;
+    Ok(Json(serde_json::to_value(found).unwrap_or_default()))
 }
 
 /// Copy (import) of a file/folder from one source to a folder of
@@ -301,7 +304,8 @@ async fn post_copy(
     State(s): State<AppState>,
     Json(b): Json<CopyBody>,
 ) -> ApiResult<Json<serde_json::Value>> {
-    let report = s.sources.copy(&b.from, &b.to).await?;
+    let handle = tokio::runtime::Handle::current();
+    let report = offload_io(move || handle.block_on(s.sources.copy(&b.from, &b.to))).await?;
     Ok(Json(serde_json::to_value(report).unwrap_or_default()))
 }
 

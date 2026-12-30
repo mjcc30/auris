@@ -65,9 +65,10 @@ async fn probe_track_meta(s: &AppState, t: &Track) -> ApiResult<TrackMeta> {
         .next()
         .unwrap_or("")
         .to_string();
-    // Local path if available: ffprobe reads the file directly (#54).
-    let local_path = s.sources.local_path_for_uri(&t.uri);
+    let (sources, uri) = (s.sources.clone(), t.uri.clone());
     tokio::task::spawn_blocking(move || {
+        // Local path if available: ffprobe reads the file directly (#54).
+        let local_path = sources.local_path_for_uri(&uri);
         probe_meta_with_path(reader, &ext, local_path).map(|(m, _, _)| m)
     })
     .await

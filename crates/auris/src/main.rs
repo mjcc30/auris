@@ -95,8 +95,18 @@ fn init_logging(cli: &Cli) {
     tracing_subscriber::fmt().with_env_filter(filter).init();
 }
 
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
+/// What a stop leaves to the file work under way (a copy, a tag being read).
+const LAST_FILES: std::time::Duration = std::time::Duration::from_secs(3);
+
+fn main() -> anyhow::Result<()> {
+    let runtime = tokio::runtime::Runtime::new()?;
+    let done = runtime.block_on(run());
+    // dropped, it would wait for a thread held by a share that hangs (#1011)
+    runtime.shutdown_timeout(LAST_FILES);
+    done
+}
+
+async fn run() -> anyhow::Result<()> {
     let cli = Cli::parse();
     init_logging(&cli);
 

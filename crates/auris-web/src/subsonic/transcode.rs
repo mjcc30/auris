@@ -27,7 +27,7 @@ use super::{
     places::{self, PLACES},
     util::{param, suffix},
 };
-use crate::{AppState, file_stream, file_stream::TrackFile};
+use crate::{AppState, file_stream, file_stream::TrackFile, offload_io};
 
 /// A format we convert to. Everything ffmpeg gets is written here.
 #[derive(Debug, PartialEq)]
@@ -176,7 +176,9 @@ impl Conversion {
             return None;
         };
         let mut server = JoinSet::new();
-        let input = match s.sources.local_path_for_uri(&t.uri) {
+        let (sources, uri) = (s.sources.clone(), t.uri.clone());
+        let path = offload_io(move || Ok(sources.local_path_for_uri(&uri)));
+        let input = match path.await.ok()? {
             Some(path) => Input {
                 name: path.into(),
                 protocols: "file",

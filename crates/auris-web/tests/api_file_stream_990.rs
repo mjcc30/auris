@@ -335,19 +335,19 @@ async fn a_client_that_leaves_frees_the_file() {
 async fn a_file_that_never_opens_does_not_stall_the_server() {
     let s = spawn_server(Vec::new());
     let pipe = s.music.join("hung.wav");
-    let made = std::process::Command::new("mkfifo").arg(&pipe).status();
-    assert!(made.unwrap().success());
-    let hung = s.rest("stream", &s.track("src://local1/hung.wav"));
-    let other = s.rest("ping", "none");
-    let http = s.http.clone();
-    let stuck = tokio::spawn(async move { http.get(hung).send().await });
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    let answered = tokio::time::timeout(Duration::from_secs(5), s.get(&other, None)).await;
-    // releases the open, whatever the result
-    let writer = std::thread::spawn(move || drop(std::fs::File::create(pipe)));
-    assert!(answered.is_ok(), "the server stopped answering");
-    writer.join().unwrap();
-    let _ = stuck.await;
+    let mut mkfifo = std::process::Command::new("mkfifo");
+    assert!(mkfifo.arg(&pipe).status().unwrap().success());
+    let (id, other) = (s.track("src://local1/hung.wav"), s.rest("ping", "none"));
+    let (export, lyrics) = ("export?uri=src://local1/hung.wav", format!("lyrics/{id}"));
+    let api = |path: &str| format!("{}/api/{path}", s.base); // #1011
+    for hung in [s.rest("stream", &id), api(export), api(&lyrics)] {
+        let (stuck, pipe) = (tokio::spawn(s.http.get(&hung).send()), pipe.clone());
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let answered = tokio::time::timeout(Duration::from_secs(5), s.get(&other, None)).await;
+        let writer = std::thread::spawn(move || drop(std::fs::File::create(pipe))); // releases it
+        assert!(answered.is_ok(), "{hung}: the server stopped answering");
+        let _ = (writer.join().unwrap(), stuck.await);
+    }
 }
 
 /// Match memory that knows the copy of two Spotify tracks, so that opening

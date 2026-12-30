@@ -8,11 +8,12 @@ use axum::{
     routing::get,
 };
 use serde::Deserialize;
+use tokio::runtime::Handle;
 
 use auris_core::{AurisError, ZipWriter};
 use auris_sources::SourcesManager;
 
-use crate::{ApiResult, AppState, util::zip_download_name};
+use crate::{ApiResult, AppState, offload_io, util::zip_download_name};
 
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
@@ -27,7 +28,7 @@ struct ExportQuery {
 }
 
 /// Builds the ZIP archive (stored) of a source URI: file or folder.
-async fn build_zip_from_uri(sources: &SourcesManager, uri: &str) -> ApiResult<Vec<u8>> {
+async fn build_zip_from_uri(sources: &SourcesManager, uri: &str) -> Result<Vec<u8>, AurisError> {
     let entry = sources.stat(uri).await?;
     let mut z = ZipWriter::new();
     if entry.is_dir {
@@ -71,7 +72,8 @@ async fn get_export(
     State(s): State<AppState>,
     Query(q): Query<ExportQuery>,
 ) -> ApiResult<Response> {
-    let bytes = build_zip_from_uri(&s.sources, &q.uri).await?;
+    let (sources, uri, handle) = (s.sources.clone(), q.uri.clone(), Handle::current());
+    let bytes = offload_io(move || handle.block_on(build_zip_from_uri(&sources, &uri))).await?;
     let base = s
         .sources
         .stat(&q.uri)
@@ -94,14 +96,19 @@ async fn get_album_export(
         .library
         .album(&id)
         .ok_or_else(|| AurisError::AlbumNotFound(id.clone()))?;
-    let mut z = ZipWriter::new();
-    for t in &tracks {
-        let file_name = t.uri.rsplit('/').next().unwrap_or(&t.uri).to_string();
-        let name = format!("{} - {}/{}", album.artist, album.title, file_name);
-        let reader = s.sources.open_uri(&t.uri).await?;
-        z.add_stream(&name, reader, t.size_bytes)
-            .map_err(AurisError::Io)?;
-    }
-    let name = zip_download_name(&format!("{} - {}", album.artist, album.title));
-    Ok(zip_response(z.finish(), &name))
+    let folder = format!("{} - {}", album.artist, album.title);
+    let name = zip_download_name(&folder);
+    let handle = Handle::current();
+    let bytes = offload_io(move || {
+        let mut z = ZipWriter::new();
+        for t in &tracks {
+            let file_name = t.uri.rsplit('/').next().unwrap_or(&t.uri);
+            let reader = handle.block_on(s.sources.open_uri(&t.uri))?;
+            z.add_stream(&format!("{folder}/{file_name}"), reader, t.size_bytes)
+                .map_err(AurisError::Io)?;
+        }
+        Ok(z.finish())
+    })
+    .await?;
+    Ok(zip_response(bytes, &name))
 }
