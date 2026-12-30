@@ -7,8 +7,9 @@ import { playingProps, playingRow, type NowPlaying } from "../../nowPlaying";
 import { useCached } from "../../pageCache";
 import { usePlace } from "../../usePlace";
 import { type LibProps } from "../types";
+import type { Say } from "../../components/Toast";
 
-export function AlbumView({ id, title, artist, current, playAll, playTrack, say, favs, onToggleFav, onBack, onBrowseAlbum }: { id: string; title: string; artist: string; current?: NowPlaying | null; playAll: (t: Track[]) => void; playTrack: (t: Track) => void; say: (m: string) => void; onBack: () => void; onBrowseAlbum: (id: string) => void } & LibProps) {
+export function AlbumView({ id, title, artist, current, playAll, playTrack, say, favs, onToggleFav, onBack, onBrowseAlbum }: { id: string; title: string; artist: string; current?: NowPlaying | null; playAll: (t: Track[]) => void; playTrack: (t: Track) => void; say: Say; onBack: () => void; onBrowseAlbum: (id: string) => void } & LibProps) {
   const { data, error, reload } = useCached(api.album, id);
   usePlace("");
   const tracks = data?.tracks ?? [];
@@ -41,7 +42,7 @@ export function AlbumView({ id, title, artist, current, playAll, playTrack, say,
             const url = api.shareUrl(sh.token);
             await navigator.clipboard?.writeText(url).catch(() => {});
             say(`Lien de partage copié : ${url}`);
-          } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+          } catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
         }}><Icon name="share" size={16} /> Partager</button>
       </div>
       <h1>{title} <FavHeart on={favs.albums.includes(id)} onToggle={() => onToggleFav("album", id)} /></h1>

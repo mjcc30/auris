@@ -6,8 +6,9 @@ import { useCallback, useEffect, useState } from "react";
 import { api, type FsBrowse } from "../api";
 import { Icon } from "../Icon";
 import { t } from "../i18n";
+import type { Say } from "./Toast";
 
-export function FsPicker({ initial, onPick, onClose, say }: { initial: string; onPick: (p: string) => void; onClose: () => void; say: (m: string) => void }) {
+export function FsPicker({ initial, onPick, onClose, say }: { initial: string; onPick: (p: string) => void; onClose: () => void; say: Say }) {
   const [cur, setCur] = useState(initial);
   const [input, setInput] = useState(initial);
   const [data, setData] = useState<FsBrowse | null>(null);
@@ -25,7 +26,7 @@ export function FsPicker({ initial, onPick, onClose, say }: { initial: string; o
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       setError(msg);
-      say(msg);
+      say(msg, "error");
       // Chemin initial invalide (ex. édition d'une source) : retombe sur les racines.
       if (p && allowFallback) await load("", false);
     } finally {

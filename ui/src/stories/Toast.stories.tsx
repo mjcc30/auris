@@ -1,14 +1,11 @@
 import type { Meta, StoryObj } from "@storybook/react";
-import { Icon } from "../Icon";
+import { ToastRegion } from "../components/Toast";
 
-/** Toast `.toast` — feedback immédiat en bas à droite, au-dessus du lecteur. */
-function ToastDemo({ kind, msg }: { kind: "ok" | "error" | "info"; msg: string }) {
-  const border = kind === "error" ? "var(--error)" : kind === "info" ? "var(--text-dim)" : "var(--accent)";
+/** Toast — feedback immédiat en bas à droite, au-dessus du lecteur ; l'erreur a sa variante (#904). */
+function ToastDemo({ error, msg }: { error: boolean; msg: string }) {
   return (
     <div style={{ position: "relative", height: 220 }}>
-      <div className="toast" style={{ borderLeftColor: border }} role="status">
-        {kind === "error" && <Icon name="close" size={14} />} {msg}
-      </div>
+      <ToastRegion toast={{ message: msg, error }} />
     </div>
   );
 }
@@ -16,11 +13,11 @@ function ToastDemo({ kind, msg }: { kind: "ok" | "error" | "info"; msg: string }
 const meta = {
   title: "1. Composants/Toast",
   component: ToastDemo,
-  args: { kind: "ok", msg: "Source « NAS — FLAC » ajoutée — scan terminé : 1 234 titres." },
+  args: { error: false, msg: "Source « NAS — FLAC » ajoutée — scan terminé : 1 234 titres." },
 } satisfies Meta<typeof ToastDemo>;
 export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Succes: Story = {};
-export const Erreur: Story = { args: { kind: "error", msg: "Échec du scan : hôte injoignable 192.0.2.129:445" } };
-export const Info: Story = { args: { kind: "info", msg: "Mise à jour disponible : v0.9.0-beta" } };
+export const Erreur: Story = { args: { error: true, msg: "Échec du scan : hôte injoignable 192.0.2.129:445" } };
+export const Info: Story = { args: { msg: "Mise à jour disponible : v0.9.0-beta" } };

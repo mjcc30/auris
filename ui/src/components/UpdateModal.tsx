@@ -5,6 +5,7 @@ import { t } from "../i18n";
 import { Icon } from "../Icon";
 import { versionName } from "../text";
 import { formatReleaseDate, parseReleaseNotes, type NotesBlock } from "../updatenotes";
+import type { Say } from "./Toast";
 
 export type UpdatePhase = "checking" | "ready" | "installing" | "installed" | "restarting";
 
@@ -56,7 +57,7 @@ export function UpdateModal({ initialInfo, initialPhase = "checking", refreshOnO
   onClose: () => void;
   onInstalled?: (info: UpdateInfo) => void;
   onRestarted?: () => void;
-  say: (m: string) => void;
+  say: Say;
 }) {
   const [phase, setPhase] = useState<UpdatePhase>(initialPhase);
   const [info, setInfo] = useState<UpdateInfo | null>(initialInfo);
@@ -117,7 +118,7 @@ export function UpdateModal({ initialInfo, initialPhase = "checking", refreshOnO
     setPhase("restarting");
     try {
       const r = await api.updateRestart();
-      say(r.message ?? (r.ok ? t("Auris redémarré") : t("Redémarrage impossible")));
+      say(r.message ?? (r.ok ? t("Auris redémarré") : t("Redémarrage impossible")), r.ok ? undefined : "error");
       if (r.ok) {
         onRestarted?.();
         onClose();
@@ -125,7 +126,7 @@ export function UpdateModal({ initialInfo, initialPhase = "checking", refreshOnO
         setPhase("ready");
       }
     } catch (e) {
-      say(e instanceof Error ? e.message : String(e));
+      say(e instanceof Error ? e.message : String(e), "error");
       setPhase("ready");
     }
   }, [say, onRestarted, onClose]);

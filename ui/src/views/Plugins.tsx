@@ -7,6 +7,7 @@ import { Switch } from "../components/Switch";
 import { t } from "../i18n";
 
 import { categoryLabelKey, filterCatalog, presentCategories } from "../pluginCatalog";
+import type { Say } from "../components/Toast";
 
 import { useCallback, useEffect, useState } from "react";
 
@@ -19,7 +20,7 @@ export function PluginsView({
   updateSettings,
 }: {
   act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>;
-  say: (m: string) => void;
+  say: Say;
   settings: Settings | null;
   updateSettings: (patch: (s: Settings) => Settings, okMsg?: string) => Promise<void>;
 }) {
@@ -39,12 +40,12 @@ export function PluginsView({
 
   const reload = useCallback(async () => {
     try { setPlugins(await api.plugins()); setErr(null); }
-    catch (e) { const m = e instanceof Error ? e.message : String(e); setErr(m); say(m); }
+    catch (e) { const m = e instanceof Error ? e.message : String(e); setErr(m); say(m, "error"); }
   }, [say]);
 
   const reloadCatalog = useCallback(async (refresh = false) => {
     try { setCatalog(await api.pluginsCatalog(refresh)); }
-    catch (e) { say(t("Catalogue indisponible : {e}", { e: e instanceof Error ? e.message : String(e) })); }
+    catch (e) { say(t("Catalogue indisponible : {e}", { e: e instanceof Error ? e.message : String(e) }), "error"); }
   }, [say]);
 
   useEffect(() => { reload(); }, [reload]);

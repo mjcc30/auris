@@ -15,6 +15,7 @@ import { t } from "../../i18n";
 import { bugReportUrl, versionName } from "../../text";
 import { InstallRow } from "./InstallRow";
 import { SetRow, type SettingsSection, type ShowFn, type UpdateSettingsFn } from "./primitives";
+import type { Say } from "../../components/Toast";
 
 export function useSystemSection({
   settings,
@@ -28,7 +29,7 @@ export function useSystemSection({
   system: SystemInfo | null;
   updateSettings: UpdateSettingsFn;
   refresh: () => Promise<void>;
-  say: (m: string) => void;
+  say: Say;
   show: ShowFn;
 }): { section: SettingsSection | null; modals: React.ReactNode } {
   const [storage, setStorage] = useState<StorageInfo | null>(null);
@@ -59,7 +60,7 @@ export function useSystemSection({
   const power = async (fn: () => Promise<unknown>, label: string) => {
     setBusy(label);
     try { await fn(); say(`${label} demandé`); }
-    catch (e) { say(e instanceof Error ? e.message : String(e)); }
+    catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
     finally { setBusy(""); }
   };
 
@@ -70,7 +71,7 @@ export function useSystemSection({
       await api.systemReset();
       say("Reset effectué — redémarrage recommandé");
       await refresh();
-    } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
     finally { setBusy(""); }
   };
 
@@ -81,7 +82,7 @@ export function useSystemSection({
       setNeedsRestart(false);
       setUpdate(null);
       await loadUpdate();
-    } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
     finally { setBusy(""); }
   };
 
@@ -89,9 +90,9 @@ export function useSystemSection({
     setBusy("update-restart");
     try {
       const r = await api.updateRestart();
-      say(r.message ?? (r.ok ? t("Auris redémarré") : t("Redémarrage impossible")));
+      say(r.message ?? (r.ok ? t("Auris redémarré") : t("Redémarrage impossible")), r.ok ? undefined : "error");
       if (r.ok) setNeedsRestart(false);
-    } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
     finally { setBusy(""); }
   };
 
@@ -100,9 +101,9 @@ export function useSystemSection({
     try {
       const r = await api.ytdlpInstall();
       if (r.installed) say(t("yt-dlp {v} installé dans {p}", { v: r.version ?? r.release ?? "?", p: r.path ?? "" }));
-      else say(r.error ?? t("Installation de yt-dlp échouée"));
+      else say(r.error ?? t("Installation de yt-dlp échouée"), "error");
       loadYtdlp();
-    } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
     finally { setBusy(""); }
   };
 
@@ -181,12 +182,12 @@ export function useSystemSection({
       ),
       show("Stockage", "Espace utilisé par les données Auris") && (
         <SetRow key="storage" label="Stockage" desc={storage ? `${fmtBytes(storage.used_bytes)} utilisés sur ${fmtBytes(storage.total_bytes)} (libre ${fmtBytes(storage.free_bytes)}) — ${storage.data_dir}` : "chargement…"}>
-          <button className="btn ghost sm" onClick={() => api.systemStorage().then(setStorage).catch((e) => say(String(e)))}><Icon name="refresh" size={16} /> Actualiser</button>
+          <button className="btn ghost sm" onClick={() => api.systemStorage().then(setStorage).catch((e) => say(String(e), "error"))}><Icon name="refresh" size={16} /> Actualiser</button>
         </SetRow>
       ),
       show("Journaux", "Dernières lignes du journal Auris") && (
         <SetRow key="logs" label="Journaux" desc="400 dernières lignes du fichier de logs">
-          <button className="btn ghost sm" onClick={async () => { try { setLogs(await api.systemLogs()); } catch (e) { say(e instanceof Error ? e.message : String(e)); } }}><Icon name="list" size={16} /> Voir les logs</button>
+          <button className="btn ghost sm" onClick={async () => { try { setLogs(await api.systemLogs()); } catch (e) { say(e instanceof Error ? e.message : String(e), "error"); } }}><Icon name="list" size={16} /> Voir les logs</button>
         </SetRow>
       ),
       show("Signaler un bug", "Rapport de bug guidé sur GitHub, pré-rempli (version, OS, sortie)") && (
