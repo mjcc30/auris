@@ -18,8 +18,8 @@
 - **User changes** go through `Tree::save` (`disk.rs`): one write and one sync per action, before the answer. On an error the change is undone and the caller gets the error. The caller holds the lock of the records (`Library::keeping`, `history_writing`) from the reading to the end.
 - **Synced**: favorites, pins, playlists, ratings, bookmarks, share links, queue of the apps, history, chosen matches. **Not synced**: a scan, the regrouping of albums, the skips, an expired share link. A scan must never call `save`.
 - The wait goes through `waiting` (`block_in_place`), so the library stays synchronous and the server threads stay free. Do not call the library inside a `LocalSet`: `block_in_place` panics there.
-- **Pitfall**: sled never syncs its `blobs` folder (values too large for `db`, such as a playlist of thousands of tracks). `covers::flush` does it.
-- **Measured** on Windows, copy of a real library (16,817 tracks), 40 kills while writing: 185 confirmed playlists lost before, 0 after. Damaged snapshot: 0 starts of 4 before, 4 after. One favorite: about 2 ms before, 29 ms after (35 ms during a scan).
+- **Pitfall**: sled never syncs its `blobs` folder (values too large for `db`, such as a playlist of thousands of tracks). `blobs.rs` does it, each file once: sled can leave old ones there for good, so never sync the whole folder at each change. After a start, the files of the last 10 minutes are synced once more, by the first change.
+- **Measured** on Windows, copy of a real library (16,817 tracks), 40 kills while writing: 185 confirmed playlists lost before, 0 after. Damaged snapshot: 0 starts of 4 before, 4 after. One favorite: about 2 ms before, 29 ms after (35 ms during a scan). With 401 files left in `blobs` (a playlist of 6,000 tracks edited 400 times): 36 ms, and up to 1.4 s for the first change after a start if they are all recent.
 - **Not tried yet**: a real power cut, and the other machines.
 
 ## 2026-12-31: tests that failed now and then (#1121)
