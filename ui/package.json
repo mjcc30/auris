@@ -18,8 +18,8 @@
     "test:scripts": "node --test \"tests/**/*.test.mjs\""
   },
   "dependencies": {
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",
@@ -28,8 +28,8 @@
     "@storybook/addon-vitest": "^11.1.2",
     "@storybook/react-vite": "^11.1.2",
     "@types/node": "^22.20.8",
-    "@types/react": "^18.3.12",
-    "@types/react-dom": "^18.3.1",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^4.3.4",
     "@vitest/browser-playwright": "^4.1.12",
     "@vitest/coverage-istanbul": "^4.1.12",
