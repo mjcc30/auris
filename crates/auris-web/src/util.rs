@@ -1,7 +1,7 @@
 //! Helpers used by the HTTP handlers: encoding, content-types, HTML escaping,
 //! download naming, blocking IO off the async workers and outgoing GETs.
 
-use auris_core::{AudioFormat, Codec};
+use auris_core::{AudioFormat, Codec, contain};
 
 use crate::{ApiError, ApiResult, AppState};
 
@@ -147,12 +147,14 @@ where
 }
 
 /// Blocking HTTP GET (6 s max) via the injected fetcher, or reqwest by default.
-/// Returns the body of a 2xx answer, else the status (`None`: no answer).
+/// Returns the body of a 2xx answer, else the status (`None`: no answer, or a
+/// panic, which only goes to the log).
 pub(crate) fn http_get(s: &AppState, url: &str) -> Result<String, Option<u16>> {
-    let answer = match &s.ext_http {
+    let answer = contain(|| match &s.ext_http {
         Some(f) => f(url),
         None => fetch(url),
-    };
+    })
+    .unwrap_or(Err(None));
     if let Err(Some(status @ (429 | 500..))) = answer {
         // a query may hold a key or a token: it stays out of the log
         let address = url.split('?').next().unwrap_or_default();
@@ -162,28 +164,24 @@ pub(crate) fn http_get(s: &AppState, url: &str) -> Result<String, Option<u16>> {
 }
 
 fn fetch(url: &str) -> Result<String, Option<u16>> {
-    let url = url.to_string();
-    let get = move || {
-        let response = reqwest::blocking::Client::builder()
-            .user_agent(concat!("Auris/", env!("CARGO_PKG_VERSION")))
-            .timeout(std::time::Duration::from_secs(6))
-            .build()
-            .and_then(|client| client.get(&url).send())
-            .map_err(|_| None)?;
-        let status = response.status();
-        if !status.is_success() {
-            return Err(Some(status.as_u16()));
-        }
-        response.text().map_err(|_| None)
-    };
-    std::thread::spawn(get).join().unwrap_or(Err(None))
+    let response = reqwest::blocking::Client::builder()
+        .user_agent(concat!("Auris/", env!("CARGO_PKG_VERSION")))
+        .timeout(std::time::Duration::from_secs(6))
+        .build()
+        .and_then(|client| client.get(url).send())
+        .map_err(|_| None)?;
+    let status = response.status();
+    if !status.is_success() {
+        return Err(Some(status.as_u16()));
+    }
+    response.text().map_err(|_| None)
 }
 
 /// Async `http_get` for who only needs a body (does not block the executor).
 pub(crate) async fn http_get_async(s: &AppState, url: &str) -> Option<String> {
     let s = s.clone();
     let url = url.to_string();
-    tokio::task::spawn_blocking(move || http_get(&s, &url))
+    auris_sources::blocking(move || http_get(&s, &url))
         .await
         .ok()
         .and_then(Result::ok)

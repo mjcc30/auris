@@ -50,6 +50,11 @@ fn get_u64(v: &Value, key: &str) -> Option<u64> {
     v.get(key).and_then(|x| x.as_u64())
 }
 
+/// The cover of a track, 500 px wide.
+fn picture_of(t: &Value) -> Option<&str> {
+    t.get("album").and_then(|a| get_str(a, "cover_big"))
+}
+
 /// A Deezer track = one playable entry (`track/<id>`), 30 s excerpt on open.
 fn track_entry(src_id: &str, t: &Value) -> Option<BrowseEntry> {
     let id = get_u64(t, "id")?.to_string();
@@ -63,6 +68,7 @@ fn track_entry(src_id: &str, t: &Value) -> Option<BrowseEntry> {
     } else {
         format!("{artist} — {title}")
     };
+    crate::cache::put_cover("deezer", &id, picture_of(t));
     Some(BrowseEntry {
         name,
         uri: make_uri(src_id, &format!("track/{id}")),
@@ -73,8 +79,8 @@ fn track_entry(src_id: &str, t: &Value) -> Option<BrowseEntry> {
         format: Some(AudioFormat::CodecOnly { codec: Codec::Mp3 }),
         is_audio: true,
         // tags known without opening (#833): title, artist, the album when
-        // the endpoint gives one (album tracks carry none), the duration
-        // and the Deezer page — never invented
+        // the endpoint gives one, the duration and the Deezer page — never
+        // invented
         meta: Some(EntryMeta {
             title: title.to_string(),
             artist: artist.to_string(),
@@ -100,7 +106,8 @@ fn get_json(url: &str) -> Result<Value> {
     let body: Value = resp
         .json()
         .map_err(|e| AurisError::other(format!("deezer (json) {}", crate::get_error(url, e))))?;
-    if !status.is_success() {
+    // an unknown album or track is answered with 200 and an `error` object
+    if !status.is_success() || body.get("error").is_some_and(Value::is_object) {
         return Err(AurisError::other(format!(
             "deezer GET {}: HTTP {status} {}",
             auris_core::public_link(url),
@@ -368,6 +375,13 @@ impl SourceBackend for DeezerSource {
         Ok(Box::new(self.http.open_url(preview)?))
     }
 
+    fn cover_url(&self, rel_path: &str) -> Option<String> {
+        let id = crate::cache::track_id(rel_path)?;
+        crate::cache::track_cover("deezer", id, || {
+            Ok(picture_of(&track_json(id)?).map(str::to_string))
+        })
+    }
+
     async fn search(&self, query: &str) -> Result<Vec<BrowseEntry>> {
         let src_id = self.source.id.clone();
         let q = query.to_string();
@@ -376,93 +390,5 @@ impl SourceBackend for DeezerSource {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn track_entry_nom_artiste_titre() {
-        let t = json!({"id": 3135556, "title": "Harder, Better, Faster, Stronger", "artist": {"name": "Daft Punk"}});
-        let e = track_entry("dz", &t).unwrap();
-        assert!(e.is_audio);
-        assert!(!e.is_dir);
-        assert_eq!(e.name, "Daft Punk — Harder, Better, Faster, Stronger");
-        assert_eq!(e.uri, "src://dz/track/3135556");
-    }
-
-    #[test]
-    fn track_entry_remplit_les_meta_833() {
-        let t = json!({
-            "id": 3135556,
-            "title": "Harder, Better, Faster, Stronger",
-            "link": "https://www.deezer.com/track/3135556",
-            "duration": 224,
-            "artist": {"name": "Daft Punk"},
-            "album": {"title": "Discovery"}
-        });
-        let e = track_entry("dz", &t).unwrap();
-        let m = e.meta.expect("meta filled (#833)");
-        assert_eq!(m.title, "Harder, Better, Faster, Stronger");
-        assert_eq!(m.artist, "Daft Punk");
-        assert_eq!(m.album, "Discovery");
-        assert_eq!(m.duration_secs, Some(224.0));
-        assert_eq!(
-            m.external_url.as_deref(),
-            Some("https://www.deezer.com/track/3135556")
-        );
-    }
-
-    #[test]
-    fn track_entry_sans_album_garde_un_album_vide_833() {
-        // album/<id> tracks carry no album object of their own
-        let t = json!({
-            "id": 3135556,
-            "title": "Harder, Better, Faster, Stronger",
-            "duration": 224,
-            "artist": {"name": "Daft Punk"}
-        });
-        let e = track_entry("dz", &t).unwrap();
-        let m = e.meta.expect("meta filled (#833)");
-        assert_eq!(m.album, "");
-        assert_eq!(m.artist, "Daft Punk");
-        assert_eq!(m.duration_secs, Some(224.0));
-        assert_eq!(m.external_url, None);
-    }
-
-    #[test]
-    fn track_entry_sans_id_rejetee() {
-        assert!(track_entry("dz", &json!({"title": "x"})).is_none());
-    }
-
-    #[test]
-    fn track_entry_format_mp3_extrait_833() {
-        // the preview is an MP3 excerpt: the codec is known without opening,
-        // the stream parameters are not (#833)
-        let t = json!({"id": 3135556, "title": "x", "artist": {"name": "y"}});
-        let e = track_entry("dz", &t).unwrap();
-        assert_eq!(e.format, Some(AudioFormat::CodecOnly { codec: Codec::Mp3 }));
-    }
-
-    #[test]
-    fn tracks_of_data() {
-        let body = json!({"data": [{"id": 1, "title": "a"}, {"id": 2, "title": "b"}]});
-        assert_eq!(tracks_of(&body).len(), 2);
-        assert!(tracks_of(&json!({"error": {}})).is_empty());
-    }
-
-    #[test]
-    fn source_kind_serde() {
-        let src: Source =
-            serde_json::from_str(r#"{"id":"d","name":"Deezer","enabled":true,"kind":"deezer"}"#)
-                .unwrap();
-        assert!(matches!(src.kind, SourceKind::Deezer));
-        let s = serde_json::to_string(&src).unwrap();
-        assert!(s.contains(r#""kind":"deezer""#), "{s}");
-    }
-
-    #[test]
-    fn racine_ou_chemin_inconnu() {
-        // "" would go through the network in list_sync; we only test error routing
-        assert!(list_sync("dz", "nimportequoi").is_err());
-    }
-}
+#[path = "deezer_tests.rs"]
+mod tests;

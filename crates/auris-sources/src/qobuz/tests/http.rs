@@ -53,6 +53,78 @@ fn http_discover_section_album_cards() {
 }
 
 #[test]
+fn http_discover_tags_as_qobuz_writes_them_1152() {
+    // /playlist/getTags writes `is_discover` and `position` as texts; a
+    // boolean and a number are read too
+    let (base, h) = mock_qobuz_server(vec![
+        ("/user/login", LOGIN_OK),
+        (
+            "/playlist/getTags",
+            r#"{"tags":[
+                {"slug":"new-year","is_discover":"true","position":"10","name_json":"{\"en\":\"New Year\"}"},
+                {"slug":"hidden","is_discover":"false","position":"1"},
+                {"slug":"focus","is_discover":"true","position":"2"},
+                {"slug":"unplaced","is_discover":"true"},
+                {"slug":"older","is_discover":true,"position":3},
+                {"slug":"off","is_discover":false}]}"#,
+        ),
+        // the web player filters with `tags`
+        (
+            "tags=focus",
+            r#"{"items":[{"id":1,"name":"Calm","owner":{"name":"Qobuz"}}]}"#,
+        ),
+    ]);
+    let client = mock_client(&base);
+    let tags = list_sync(&client, "q1", "discover/tags").unwrap();
+    let names: Vec<&str> = tags.iter().map(|e| e.name.as_str()).collect();
+    assert_eq!(names, ["focus", "older", "New Year", "unplaced"]);
+    let lists = list_sync(&client, "q1", "discover/tag/focus").unwrap();
+    assert!(lists[0].uri.ends_with("/playlist/1"), "{}", lists[0].uri);
+    h.join().unwrap();
+}
+
+#[test]
+fn http_a_tag_filters_the_featured_playlists_too_1152() {
+    let (base, h) = mock_qobuz_server(vec![
+        ("/user/login", LOGIN_OK),
+        ("/discover/playlists", "not an answer"),
+        (
+            "/playlist/getFeatured?type=editor-picks&limit=50&tags=focus",
+            r#"{"playlists":{"items":[{"id":2,"name":"Deep","owner":{"name":"Qobuz"}}]}}"#,
+        ),
+    ]);
+    let client = mock_client(&base);
+    let lists = list_sync(&client, "q1", "discover/tag/focus").unwrap();
+    assert!(lists[0].uri.ends_with("/playlist/2"), "{}", lists[0].uri);
+    h.join().unwrap();
+}
+
+#[test]
+fn http_search_gives_albums_artists_and_tracks_1159() {
+    let (base, h) = mock_qobuz_server(vec![
+        ("/user/login", LOGIN_OK),
+        (
+            // no `type`: the request line ends here
+            "/catalog/search?query=miles&limit=20 ",
+            r#"{"albums":{"items":[{"id":"al1","title":"Kind of Blue","artist":{"name":"Miles Davis"}}]},"artists":{"items":[{"id":3,"name":"Miles Davis"}]},"tracks":{"items":[{"id":11,"title":"So What","performer":{"name":"Miles Davis"},"duration":545}]}}"#,
+        ),
+        ("/story/search", r#"{"stories":{"items":[]}}"#),
+    ]);
+    let client = mock_client(&base);
+    let found = list_sync(&client, "q1", "search/miles").unwrap();
+    let uris: Vec<&str> = found.iter().map(|e| e.uri.as_str()).collect();
+    assert_eq!(
+        uris,
+        [
+            "src://q1/album/al1",
+            "src://q1/artist/3",
+            "src://q1/track/11"
+        ]
+    );
+    h.join().unwrap();
+}
+
+#[test]
 fn http_playlist_tracks_named() {
     let (base, h) = mock_qobuz_server(vec![
         ("/user/login", LOGIN_OK),

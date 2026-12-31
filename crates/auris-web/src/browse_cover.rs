@@ -98,6 +98,15 @@ fn pick_cover_image<'a>(files: &[&'a BrowseEntry]) -> Option<&'a BrowseEntry> {
         })
 }
 
+/// A cover, from a file or a remote service, is read up to 15 MiB.
+fn read_cover(from: impl std::io::Read) -> auris_core::Result<Vec<u8>> {
+    let mut buf = Vec::new();
+    from.take(15 * 1024 * 1024)
+        .read_to_end(&mut buf)
+        .map_err(|e| AurisError::other(format!("lecture pochette: {e}")))?;
+    Ok(buf)
+}
+
 /// Resolves a cover image from a single folder's entries: priority image file
 /// first, then any image file, then embedded cover of the first audio file.
 async fn cover_from_entries(
@@ -106,11 +115,7 @@ async fn cover_from_entries(
 ) -> auris_core::Result<Option<(Vec<u8>, &'static str)>> {
     let files: Vec<&BrowseEntry> = entries.iter().filter(|e| !e.is_dir).collect();
     if let Some(e) = pick_cover_image(&files) {
-        let r = sources.open_uri(&e.uri).await?;
-        let mut buf = Vec::new();
-        std::io::Read::take(r, 15 * 1024 * 1024)
-            .read_to_end(&mut buf)
-            .map_err(|e| AurisError::other(format!("lecture pochette: {e}")))?;
+        let buf = read_cover(sources.open_uri(&e.uri).await?)?;
         let ct = content_type_for_image(&e.name, &buf);
         return Ok(Some((buf, ct)));
     }
@@ -132,52 +137,59 @@ async fn cover_from_entries(
     Ok(None)
 }
 
-/// Folder cover (Browse view): remote source thumbnail, else image file or
-/// embedded audio cover in the folder, else cover of the first disc subfolder
-/// (`CD1`, `Disc 1`…) for multi-disc albums (#670). `None` if none.
+/// Source-provided cover URL (e.g. archive.org item thumbnail #246): one cheap
+/// GET, instead of one metadata probe + audio probe per list entry.
+fn cover_address(sources: &SourcesManager, uri: &str) -> Option<String> {
+    match resolve_uri(uri) {
+        Ok(UriRef::Src { source_id, path }) => sources.backend(&source_id)?.cover_url(&path),
+        _ => None,
+    }
+}
+
+/// The picture at `url`. Not to be called inside `block_on`: its blocking
+/// client panics there in a debug build.
+fn remote_cover(url: &str) -> auris_core::Result<Option<(Vec<u8>, &'static str)>> {
+    // the address comes from the service: checked as any fetched one (#1138)
+    let checked = auris_core::check_fetch_url(url)?;
+    let failed = |e| AurisError::Network(format!("cover {}", auris_sources::get_error(url, e)));
+    let client = reqwest::blocking::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(5))
+        .timeout(std::time::Duration::from_secs(10))
+        .redirect(auris_sources::redirect_policy())
+        .build()
+        .map_err(failed)?;
+    let resp = client.get(checked).send().map_err(failed)?;
+    if !resp.status().is_success() {
+        return Ok(None);
+    }
+    let ct_hdr = resp
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    let buf = read_cover(resp)?;
+    let ct = if ct_hdr.starts_with("image/") {
+        // keep only the static mime part
+        match ct_hdr.split(';').next().unwrap_or("").trim() {
+            "image/png" => "image/png",
+            "image/webp" => "image/webp",
+            "image/gif" => "image/gif",
+            _ => "image/jpeg",
+        }
+    } else {
+        content_type_for_image(url, &buf)
+    };
+    Ok(Some((buf, ct)))
+}
+
+/// Folder cover (Browse view): image file or embedded audio cover in the
+/// folder, else cover of the first disc subfolder (`CD1`, `Disc 1`…) for
+/// multi-disc albums (#670). `None` if none.
 async fn browse_cover(
     sources: &SourcesManager,
     uri: &str,
 ) -> auris_core::Result<Option<(Vec<u8>, &'static str)>> {
-    // Source-provided cover URL (e.g. archive.org item thumbnail #246): one
-    // cheap GET, instead of one metadata probe + audio probe per list entry.
-    if let Ok(UriRef::Src { source_id, path }) = resolve_uri(uri)
-        && let Some(b) = sources.backend(&source_id)
-        && let Some(url) = b.cover_url(&path)
-    {
-        let client = reqwest::blocking::Client::builder()
-            .connect_timeout(std::time::Duration::from_secs(5))
-            .timeout(std::time::Duration::from_secs(10))
-            .build()
-            .unwrap_or_else(|_| reqwest::blocking::Client::new());
-        let resp = client.get(&url).send().map_err(|e| {
-            auris_core::AurisError::Network(format!("cover {}", auris_sources::get_error(&url, e)))
-        })?;
-        if !resp.status().is_success() {
-            return Ok(None);
-        }
-        let ct_hdr = resp
-            .headers()
-            .get(reqwest::header::CONTENT_TYPE)
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or("")
-            .to_string();
-        let buf = resp.bytes().map_err(|e| {
-            auris_core::AurisError::Network(format!("cover {}", auris_sources::get_error(&url, e)))
-        })?;
-        let ct = if ct_hdr.starts_with("image/") {
-            // keep only the static mime part
-            match ct_hdr.split(';').next().unwrap_or("").trim() {
-                "image/png" => "image/png",
-                "image/webp" => "image/webp",
-                "image/gif" => "image/gif",
-                _ => "image/jpeg",
-            }
-        } else {
-            content_type_for_image(&url, &buf)
-        };
-        return Ok(Some((buf.to_vec(), ct)));
-    }
     let entries = sources.browse(uri).await?;
     if let Some(cover) = cover_from_entries(sources, &entries).await? {
         return Ok(Some(cover));
@@ -209,7 +221,11 @@ pub(crate) async fn get_browse_cover(
     let handle = tokio::runtime::Handle::current();
     // browse + open the 1st audio file + metadata probe:
     // all blocking -> outside async workers.
-    let res = offload_io(move || handle.block_on(browse_cover(&sources, &uri))).await;
+    let res = offload_io(move || match cover_address(&sources, &uri) {
+        Some(url) => remote_cover(&url),
+        None => handle.block_on(browse_cover(&sources, &uri)),
+    })
+    .await;
     match res {
         Ok(Some((bytes, ct))) => {
             (StatusCode::OK, [(header::CONTENT_TYPE, ct)], bytes).into_response()

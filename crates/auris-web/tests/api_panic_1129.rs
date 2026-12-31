@@ -14,7 +14,7 @@ use auris_web::{AppState, router};
 
 const DETAIL: &str = "simulated bug, not for the client";
 
-/// The real routes, with two injected functions that panic.
+/// The real routes, with injected functions that panic, and one track.
 async fn serve() -> String {
     static HOOK: std::sync::Once = std::sync::Once::new();
     HOOK.call_once(auris_core::abort_on_panic);
@@ -22,6 +22,11 @@ async fn serve() -> String {
     let n = SEQ.fetch_add(1, Ordering::Relaxed);
     let root = std::env::temp_dir().join(format!("auris-panic-{}-{n}", std::process::id()));
     std::fs::create_dir_all(root.join("music")).unwrap();
+    // 0.1 s of silence, 16 bits, mono, 8 kHz
+    let mut wav = b"RIFF\x64\x06\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0".to_vec();
+    wav.extend_from_slice(b"\x40\x1f\0\0\x80\x3e\0\0\x02\0\x10\0data\x40\x06\0\0");
+    wav.resize(44 + 1600, 0);
+    std::fs::write(root.join("music/a.wav"), wav).unwrap();
     let src = Source::new_local("local1", root.join("music").to_str().unwrap());
     let sources = Arc::new(SourcesManager::new(vec![src]).unwrap());
     let library = Arc::new(Library::open(&root.join("db"), sources.clone()).unwrap());
@@ -33,6 +38,7 @@ async fn serve() -> String {
     let mut state = AppState::new(engine, library, sources, updater, root);
     state.device_lister = Some(Arc::new(|| panic!("{DETAIL}")));
     state.theme_fetch = Some(Arc::new(|_| panic!("{DETAIL}")));
+    state.ext_http = Some(Arc::new(|_| panic!("{DETAIL}")));
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
@@ -61,6 +67,41 @@ async fn a_panic_in_a_handler_answers_500() {
 #[tokio::test]
 async fn a_panic_in_the_blocking_part_of_a_handler_answers_500() {
     assert_only_this_request_fails("/api/themes/catalog?refresh=true").await;
+}
+
+async fn json(url: String) -> serde_json::Value {
+    let answer = reqwest::get(url).await.unwrap();
+    answer.error_for_status().unwrap().json().await.unwrap()
+}
+
+/// The same answer as a lyrics site that does not answer.
+#[tokio::test]
+async fn a_panic_while_asking_for_lyrics_is_no_answer() {
+    let base = serve().await;
+    for _ in 0..2 {
+        let lyrics = json(format!("{base}/api/lyrics/lookup?artist=a&title=b")).await;
+        assert_eq!(lyrics["source"], "unavailable", "{lyrics}");
+    }
+}
+
+/// The details of a track without the biography of its artist.
+#[tokio::test]
+async fn a_panic_while_asking_for_a_biography_is_no_biography() {
+    let base = serve().await;
+    let http = reqwest::Client::new();
+    let scan = http.post(format!("{base}/api/library/scan"));
+    let scan = scan.json(&serde_json::json!({}));
+    scan.send().await.unwrap().error_for_status().unwrap();
+    while json(format!("{base}/api/library/scan/status")).await["running"] == true {
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let tracks = json(format!("{base}/api/library/tracks")).await;
+    let id = tracks[0]["id"].as_str().unwrap();
+    for _ in 0..2 {
+        let infos = json(format!("{base}/api/infos/{id}")).await;
+        assert_eq!(infos["title"], "a.wav", "{infos}");
+        assert_eq!(infos["bio_source"], "none", "{infos}");
+    }
 }
 
 /// Two real ones: a character of several bytes where the type of a packet is

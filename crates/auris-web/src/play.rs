@@ -101,11 +101,20 @@ fn adopt(s: &AppState, e: BrowseEntry) -> Track {
         Some(old) if e.meta.is_none() => old,
         old => {
             let id = source_id_of(&e.uri);
+            // a Jamendo playlist names no album: the one already known stays
+            let no_album = e.meta.as_ref().is_some_and(|m| m.album.is_empty());
             let mut t = Track::from_entry(e, id);
             if let Some(old) = old {
                 t.id = old.id;
                 t.has_cover = old.has_cover;
                 t.added_at = old.added_at;
+                if no_album {
+                    t.album = old.album;
+                    t.album_artist = old.album_artist;
+                    t.track_number = old.track_number;
+                    t.disc_number = old.disc_number;
+                    t.finalize_keys();
+                }
             }
             t
         }
@@ -179,17 +188,35 @@ pub(crate) async fn resolve_uri_tracks(
     uri: &str,
     title: &Option<String>,
 ) -> ApiResult<Vec<Track>> {
+    resolve(s, uri, title, false).await
+}
+
+/// [`resolve_uri_tracks`]; `strict` (the Volumio apps, #1139) refuses what is
+/// not there or not audio instead of trying it.
+async fn resolve(
+    s: &AppState,
+    uri: &str,
+    title: &Option<String>,
+    strict: bool,
+) -> ApiResult<Vec<Track>> {
     let sources = s.sources.clone();
     let uri_stat = uri.to_string();
     let handle = tokio::runtime::Handle::current();
-    let entry = offload_io(move || handle.block_on(sources.stat(&uri_stat)))
-        .await
-        .ok();
+    let stat = offload_io(move || handle.block_on(sources.stat(&uri_stat))).await;
     let catalogue = s.sources.in_catalogue(uri);
     // elsewhere `stat` knows every folder: what it does not know is tried as a file
     let listable = catalogue || s.sources.kind_of(uri) == Some(SourceKind::Archive);
+    let entry = match stat {
+        Ok(e) if strict && !e.is_dir && !e.is_audio => {
+            let why = "uri non résolvable en piste audio (dossier ?)";
+            return Err(AurisError::other(why).into());
+        }
+        Err(e) if strict && !listable => return Err(e),
+        stat => stat.ok(),
+    };
     let tracks = match entry {
-        Some(e) if !e.is_dir && e.meta.is_some() => vec![adopt(s, e)],
+        // without tags nor a UI title, the entry's name is the title (#1139)
+        Some(e) if !e.is_dir && (e.meta.is_some() || title.is_none()) => vec![adopt(s, e)],
         Some(e) if !e.is_dir => vec![named(s, uri, title)],
         Some(_) if !catalogue => {
             let sources = s.sources.clone();
@@ -234,6 +261,65 @@ async fn player_tracks(s: &AppState, uri: &str, title: &Option<String>) -> ApiRe
         return Ok(vec![t]);
     }
     resolve_uri_tracks(s, uri, title).await
+}
+
+/// The tracks a Volumio app's address stands for (#1139), or `None` for one
+/// taken as it is: not `src://`, or of a source that only names a stream.
+async fn app_tracks(s: &AppState, uri: &str) -> ApiResult<Option<Vec<Track>>> {
+    if !auris_sources::is_src_uri(uri) {
+        return Ok(None);
+    }
+    match s.sources.kind_of(uri) {
+        None => Err(AurisError::SourceNotFound(source_id_of(uri)).into()),
+        // nothing to list there, and its address is not one to record
+        Some(SourceKind::Radio { .. } | SourceKind::LineIn { .. } | SourceKind::Http { .. }) => {
+            Ok(None)
+        }
+        Some(_) => resolve(s, uri, &None, true).await.map(Some),
+    }
+}
+
+/// "Replace and play" of the Volumio API (#1139): what the web page would
+/// queue, else the address itself, unless no longer `wanted` once found.
+/// Returns the address that starts.
+pub(crate) async fn play_for_app(
+    s: &AppState,
+    uri: &str,
+    wanted: impl Fn() -> bool,
+) -> ApiResult<String> {
+    let Some(tracks) = app_tracks(s, uri).await? else {
+        if wanted() {
+            s.engine.play_uri(uri);
+        }
+        return Ok(uri.to_string());
+    };
+    let first = tracks.first().map(|t| t.uri.clone()).ok_or_else(no_track)?;
+    if wanted() {
+        s.engine.play_queue(tracks, 0);
+    }
+    Ok(first)
+}
+
+/// "Add to queue" of the Volumio API (#1139): as above; an address taken as it
+/// is must be a `src://` one or that of a web radio.
+pub(crate) async fn add_for_app(s: &AppState, uri: &str) -> ApiResult<()> {
+    let tracks = match app_tracks(s, uri).await? {
+        Some(tracks) => tracks,
+        None => {
+            auris_sources::resolve_uri(uri)?;
+            let mut t = Track::new(uri.to_string(), source_id_of(uri));
+            // a line-in has a name and a format of its own
+            if matches!(s.sources.kind_of(uri), Some(SourceKind::LineIn { .. }))
+                && let Ok(e) = s.sources.stat(uri).await
+            {
+                t.title = e.name;
+                t.format = e.format;
+            }
+            vec![t]
+        }
+    };
+    s.engine.enqueue_all(tracks);
+    Ok(())
 }
 
 /// Adds a URI (file, folder or URL) to the queue.

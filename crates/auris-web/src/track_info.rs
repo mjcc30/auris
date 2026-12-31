@@ -9,6 +9,7 @@
 //! searching, never writing to the library.
 
 use std::cell::Cell;
+use std::path::PathBuf;
 
 use axum::{
     Json, Router,
@@ -21,11 +22,11 @@ use axum::{
 use auris_core::{AurisError, Track, lyrics};
 use auris_player::{TrackMeta, probe_meta_with_path};
 
-use auris_sources::lrclib;
+use auris_sources::{SeekRead, blocking, lrclib};
 
 use crate::library_routes::cover_url;
 use crate::util::{http_get, http_get_async, urlencode};
-use crate::{ApiError, ApiResult, AppState, lastfm};
+use crate::{ApiResult, AppState, lastfm};
 
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
@@ -71,12 +72,16 @@ async fn probe_track_meta(s: &AppState, t: &Track) -> ApiResult<TrackMeta> {
         .to_string();
     // Local path if available: ffprobe reads the file directly (#54).
     let local_path = s.sources.local_path_for_uri(&t.uri);
-    tokio::task::spawn_blocking(move || {
-        probe_meta_with_path(reader, &ext, local_path).map(|(m, _, _)| m)
-    })
-    .await
-    .map_err(|e| AurisError::other(format!("join sonde: {e}")))?
-    .map_err(ApiError)
+    read_meta(reader, ext, local_path).await
+}
+
+async fn read_meta(
+    reader: Box<dyn SeekRead>,
+    ext: String,
+    local_path: Option<PathBuf>,
+) -> ApiResult<TrackMeta> {
+    let read = move || probe_meta_with_path(reader, &ext, local_path).map(|(m, _, _)| m);
+    Ok(blocking(read).await??)
 }
 
 /// GET /api/lyrics/{track_id} — lyrics of a track.
@@ -139,7 +144,7 @@ async fn lrclib_find(
     duration: u64,
 ) -> Result<lrclib::Hit, &'static str> {
     let s = s.clone();
-    tokio::task::spawn_blocking(move || {
+    blocking(move || {
         let failed = Cell::new(false);
         let fetch = |url: &str| {
             let answer = http_get(&s, url);
@@ -353,4 +358,49 @@ pub(crate) async fn get_infos(
             serde_json::Value::Null
         },
     })))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Read, Result, Seek, SeekFrom};
+
+    use super::*;
+    use crate::ApiError;
+
+    struct Broken;
+
+    impl Read for Broken {
+        fn read(&mut self, _: &mut [u8]) -> Result<usize> {
+            panic!("simulated bug in a file")
+        }
+    }
+
+    impl Seek for Broken {
+        fn seek(&mut self, _: SeekFrom) -> Result<u64> {
+            Ok(0)
+        }
+    }
+
+    /// With the hook of the server, in a process of its own: a read that is not
+    /// contained would stop it (#1129).
+    #[tokio::test]
+    async fn a_panic_while_reading_a_track_is_an_error_1129() {
+        const CHILD: &str = "AURIS_TEST_TRACK_PANIC";
+        if std::env::var_os(CHILD).is_some() {
+            auris_core::abort_on_panic();
+            for ext in ["flac", "dsf"] {
+                let read = read_meta(Box::new(Broken), ext.into(), None).await;
+                assert!(matches!(read, Err(ApiError(AurisError::Internal))), "{ext}");
+            }
+            return;
+        }
+        let name = "track_info::tests::a_panic_while_reading_a_track_is_an_error_1129";
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", name, "--nocapture"])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        assert!(child.status.success(), "{child:?}");
+        assert!(String::from_utf8_lossy(&child.stderr).contains("simulated bug in a file"));
+    }
 }
