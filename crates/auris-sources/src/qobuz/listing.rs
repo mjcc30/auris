@@ -416,13 +416,10 @@ pub(super) fn search_sync(
     if q.is_empty() {
         return Ok(vec![]);
     }
+    // without `type` the answer holds all three lists (#1159)
     let body = client.get(
-        "/search",
-        &[
-            ("query", q.to_string()),
-            ("limit", "20".into()),
-            ("type", "albums,artists,tracks".into()),
-        ],
+        "/catalog/search",
+        &[("query", q.to_string()), ("limit", "20".into())],
     )?;
     let mut out = Vec::new();
     if let Some(albums) = body

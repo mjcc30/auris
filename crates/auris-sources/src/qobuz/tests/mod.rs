@@ -44,13 +44,23 @@ pub(super) fn mock_qobuz_server(
             let mut buf = [0u8; 65536];
             let n = sock.read(&mut buf).unwrap();
             let req = String::from_utf8_lossy(&buf[..n]).to_string();
-            assert!(req.contains(needle), "attendu {needle} dans {req}");
+            // as Qobuz answers (#1159): `/search` is gone, `type` takes one value
+            let line = req.lines().next().unwrap_or("");
+            let status = if line.contains("/0.2/search") {
+                "500 Internal Server Error"
+            } else if line.contains("type=") && line.contains("%2C") {
+                "400 Bad Request"
+            } else {
+                "200 OK"
+            };
             let resp = format!(
-                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
                 body.len(),
                 body
             );
             sock.write_all(resp.as_bytes()).unwrap();
+            // after the answer: the client gets its status, `join` the failure
+            assert!(req.contains(needle), "attendu {needle} dans {req}");
         }
     });
     (format!("http://127.0.0.1:{port}/api.json/0.2"), h)

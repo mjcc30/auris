@@ -62,7 +62,7 @@ jugé par son extension) — aucun taux, profondeur ou canal n'est inventé (#78
 | GET | `/api/library/albums/{id}` | `{album, tracks, cover_url}` |
 | GET | `/api/library/artists` | artistes |
 | GET | `/api/library/artists/{id}` | `{artist, albums, tracks, cover_url}` — page artiste complète |
-| GET | `/api/library/search?q=...` | recherche plein texte (titre/artiste/album/genre) sur les pistes |
+| GET | `/api/library/search?q=...` | recherche plein texte (titre/artiste/album/genre) sur les pistes. `sources` (services en ligne) garde 30 résultats par service, comptés à part pour ce qui se lit et pour les dossiers ; `total` les compte tous |
 | GET | `/api/library/cover/{track_id}` | image (JPEG/PNG) |
 | GET | `/api/lyrics/{track_id}` | paroles : `{source: "tag"|"lrclib"|"none", plain, synced: [[secs, ligne], ...]}` — tag USLT/LYRICS embarqué (LRC) d'abord, repli [lrclib.net](https://lrclib.net) ; piste inconnue → 400. Une piste hors bibliothèque (lien Spotify, URL directe — volontairement non enregistrée, #777) retombe sur la piste courante ou de la file du moteur avec le même id (#833) : `{source: "none"}` avec paroles vides, sans sonder le flux ni interroger lrclib |
 | GET | `/api/infos/{track_id}` | infos lecture en cours : métadonnées, `album_info`, `comment` (tag COMM) et `bio` Wikipedia de l'artiste (`bio_source`: `cache` sled / `wikipedia` / `none`) ; piste inconnue → 400. Même repli hors bibliothèque que `/api/lyrics` (#833) : les champs de la piste déjà connus du serveur, `bio` lue depuis le cache sled uniquement (pas de requête Wikipedia, pas d'écriture dans la bibliothèque), `album_info`/`musicbrainz` null |

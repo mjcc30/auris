@@ -1,5 +1,7 @@
 //! Search route: library, radios and external sources in one answer.
 
+use std::collections::HashMap;
+
 use axum::{
     Json, Router,
     extract::{Query, State},
@@ -34,9 +36,26 @@ fn sources_group_filtered(
     }
 }
 
+/// `SEARCH_CAP` for each service, and in it for what plays apart from the
+/// rest: one long list must not hide the others (#1159). The order is kept.
+fn sources_group_capped(items: Vec<auris_core::BrowseEntry>) -> Vec<auris_core::BrowseEntry> {
+    let mut seen: HashMap<(String, bool), usize> = HashMap::new();
+    items
+        .into_iter()
+        .filter(|e| {
+            let sid = auris_sources::parse_src_uri(&e.uri)
+                .map(|(id, _)| id)
+                .unwrap_or_default();
+            let n = seen.entry((sid, e.is_audio)).or_default();
+            *n += 1;
+            *n <= auris_library::SEARCH_CAP
+        })
+        .collect()
+}
+
 async fn get_search(
     State(s): State<AppState>,
-    Query(q): Query<std::collections::HashMap<String, String>>,
+    Query(q): Query<HashMap<String, String>>,
 ) -> Json<SearchResults> {
     let query = q.get("q").cloned().unwrap_or_default();
     let source = q.get("source").map(String::as_str);
@@ -91,10 +110,7 @@ async fn get_search(
     let total = src_items.len();
     res.sources = SearchGroup {
         total,
-        items: src_items
-            .into_iter()
-            .take(auris_library::SEARCH_CAP)
-            .collect(),
+        items: sources_group_capped(src_items),
     };
     Json(res)
 }
@@ -113,6 +129,29 @@ mod tests {
             is_audio: false,
             meta: None,
         }
+    }
+
+    #[test]
+    fn each_service_keeps_its_tracks_and_its_folders_1159() {
+        // two services, each giving 40 folders then 40 tracks
+        let found = |sid: &'static str| {
+            (0..80).map(move |i| {
+                let mut e = entry(&format!("src://{sid}/{i}"));
+                e.is_audio = i >= 40;
+                e
+            })
+        };
+        let kept = sources_group_capped(found("a").chain(found("b")).collect());
+        let uris: Vec<&str> = kept.iter().map(|e| e.uri.as_str()).collect();
+        let want: Vec<String> = ["a", "b"]
+            .iter()
+            .flat_map(|sid| {
+                (0..30)
+                    .chain(40..70)
+                    .map(move |i| format!("src://{sid}/{i}"))
+            })
+            .collect();
+        assert_eq!(uris, want);
     }
 
     #[test]

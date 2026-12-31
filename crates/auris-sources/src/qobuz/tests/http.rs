@@ -100,6 +100,31 @@ fn http_a_tag_filters_the_featured_playlists_too_1152() {
 }
 
 #[test]
+fn http_search_gives_albums_artists_and_tracks_1159() {
+    let (base, h) = mock_qobuz_server(vec![
+        ("/user/login", LOGIN_OK),
+        (
+            // no `type`: the request line ends here
+            "/catalog/search?query=miles&limit=20 ",
+            r#"{"albums":{"items":[{"id":"al1","title":"Kind of Blue","artist":{"name":"Miles Davis"}}]},"artists":{"items":[{"id":3,"name":"Miles Davis"}]},"tracks":{"items":[{"id":11,"title":"So What","performer":{"name":"Miles Davis"},"duration":545}]}}"#,
+        ),
+        ("/story/search", r#"{"stories":{"items":[]}}"#),
+    ]);
+    let client = mock_client(&base);
+    let found = list_sync(&client, "q1", "search/miles").unwrap();
+    let uris: Vec<&str> = found.iter().map(|e| e.uri.as_str()).collect();
+    assert_eq!(
+        uris,
+        [
+            "src://q1/album/al1",
+            "src://q1/artist/3",
+            "src://q1/track/11"
+        ]
+    );
+    h.join().unwrap();
+}
+
+#[test]
 fn http_playlist_tracks_named() {
     let (base, h) = mock_qobuz_server(vec![
         ("/user/login", LOGIN_OK),

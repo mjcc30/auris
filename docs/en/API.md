@@ -113,7 +113,7 @@ socket.io, what changes the queue runs in the order it was sent, and `stop` or
 | GET | `/api/library/albums/{id}` | `{album, tracks, cover_url}` |
 | GET | `/api/library/artists` | artists |
 | GET | `/api/library/artists/{id}` | `{artist, albums, tracks, cover_url}` — full artist page |
-| GET | `/api/library/search?q=...` | full-text search (title/artist/album/genre) over tracks |
+| GET | `/api/library/search?q=...` | full-text search (title/artist/album/genre) over tracks. `sources` (online services) keeps 30 results per service, counted apart for what plays and for folders; `total` counts them all |
 | GET | `/api/library/cover/{track_id}` | image (JPEG/PNG) |
 | GET | `/api/lyrics/{track_id}` | lyrics: `{source: "tag"|"lrclib"|"none", plain, synced: [[secs, line], ...]}` — embedded USLT/LYRICS (LRC) tag first, fallback [lrclib.net](https://lrclib.net); unknown track → 400. A track outside the library (Spotify link, direct URL — deliberately not recorded, #777) falls back to the engine's current or queued track with the same id (#833): `{source: "none"}` with empty lyrics, never probing the stream or querying lrclib |
 | GET | `/api/lyrics/lookup?artist=...&title=...` | lyrics by artist and title, for the track a web radio announces (#672): same shape as `/api/lyrics/{track_id}` with `track_id: null`, read from lrclib.net only (`source`: `lrclib` / `none`); a blank `artist` or `title` answers `none` without any request. The player state (`/api/state`, WebSocket) gives the pair in `stream_track: {artist, title}`, parsed from the ICY `stream_title` and absent when the station sends no `Artist - Title` |
