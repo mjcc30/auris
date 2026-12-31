@@ -160,6 +160,16 @@ describe("PlayerSync (#923)", () => {
     });
   });
 
+  it("ignores a read while the server is away: only the service worker answers then (#1131)", async () => {
+    let away = true;
+    sync.away = () => away;
+    await sync.read(async () => server({ volume: 10 }));
+    expect(shown?.volume).toBe(80);
+    away = false;
+    await sync.read(async () => server({ volume: 10 }));
+    expect(shown?.volume).toBe(10);
+  });
+
   it("stays empty until the server has answered once", () => {
     const empty = new PlayerSync(() => {});
     empty.optimistic({ volume: 85 });

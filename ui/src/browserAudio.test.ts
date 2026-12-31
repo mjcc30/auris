@@ -1,5 +1,5 @@
 // #321 — unit tests for the pure WebAudio scheduling helper nextStartTime.
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BrowserAudio, nextStartTime } from "./browserAudio";
 
 describe("nextStartTime (#321 zen/calm glitches)", () => {
@@ -265,5 +265,78 @@ describe("BrowserAudio.unlock (#536 iOS Safari gesture)", () => {
       expect((ba as unknown as { ctx: FakeAudioContext }).ctx).toBe(ac);
       expect(ac.resumeCalls).toBe(1);
     });
+  });
+});
+
+describe("the socket of \"Play here\" after a network cut (#1131)", () => {
+  class FakeSocket {
+    static all: FakeSocket[] = [];
+    binaryType = "";
+    closed = false;
+    onmessage: ((e: { data: unknown }) => void) | null = null;
+    onclose: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    constructor() { FakeSocket.all.push(this); }
+    close() { this.closed = true; }
+  }
+  const last = () => FakeSocket.all[FakeSocket.all.length - 1];
+  const open = () => FakeSocket.all.filter((s) => !s.closed);
+  const sound = () => last().onmessage?.({ data: new Float32Array(0).buffer });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    FakeSocket.all = [];
+    vi.stubGlobal("WebSocket", FakeSocket);
+    vi.stubGlobal("location", { protocol: "http:", host: "server" });
+  });
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+  it("is opened again once it was lost", () => {
+    const ba = new BrowserAudio();
+    ba.start();
+    last().onclose?.();
+    ba.reconnect();
+    expect(FakeSocket.all).toHaveLength(2);
+  });
+
+  it("is replaced when it brings nothing any more", () => {
+    const ba = new BrowserAudio();
+    ba.start();
+    const old = last();
+    sound();
+    vi.advanceTimersByTime(3000);
+    ba.reconnect();
+    expect(FakeSocket.all).toHaveLength(2);
+    expect(old.closed).toBe(true);
+    expect(open()).toHaveLength(1);
+  });
+
+  it("is kept while it brings sound", () => {
+    const ba = new BrowserAudio();
+    ba.start();
+    sound();
+    vi.advanceTimersByTime(200);
+    ba.reconnect();
+    expect(FakeSocket.all).toHaveLength(1);
+  });
+
+  it("stays the only one when the old one closes late", () => {
+    const ba = new BrowserAudio();
+    ba.start();
+    const old = last();
+    ba.stop();
+    ba.start();
+    old.onclose?.();
+    ba.start();
+    expect(open()).toHaveLength(1);
+  });
+
+  it("is not opened when this browser does not play", () => {
+    const ba = new BrowserAudio();
+    ba.reconnect();
+    ba.start();
+    ba.stop();
+    ba.reconnect();
+    expect(FakeSocket.all).toHaveLength(1);
   });
 });

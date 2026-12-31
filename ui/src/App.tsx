@@ -1,10 +1,9 @@
 import { isCoverBackground } from "./appearance";
 import { applyAppearance } from "./applyAppearance";
 import { Icon } from "./Icon";
-import { api, dopCarrier, type AlarmsInfo, type AudioDevice, type AuthStatus, type DopStatus, type FavKind, type Favorites, type FlowStatus, type LibraryStats, type Packs, type PlayerState, type Playlist, type ServerState, type Settings, type Source, type SourceHealth, type SystemInfo, type Track, type UpdateInfo, type UpnpDevice } from "./api";
+import { api, dopCarrier, type AlarmsInfo, type AudioDevice, type AuthStatus, type DopStatus, type FavKind, type Favorites, type FlowStatus, type LibraryStats, type Packs, type PlayerState, type Playlist, type Settings, type Source, type SourceHealth, type SystemInfo, type Track, type UpdateInfo, type UpnpDevice } from "./api";
 import { BrowserAudio } from "./browserAudio";
-import { withDevice } from "./device";
-import { isDemo } from "./demo";
+import { useReloadOnNewVersion, useServerConnection } from "./serverConnection";
 import { InstallLine } from "./components/InstallLine";
 import { LoginScreen } from "./components/LoginScreen";
 import { NowPlayingPanel } from "./components/NowPlayingPanel";
@@ -142,42 +141,15 @@ export default function App() {
     finally { setUpnpScanning(false); }
   }, []);
 
-  // #380: overlay « Connexion perdue » quand le backend redémarre (mise à jour) —
-  // on sonde /api/state et on recharge la page dès que le serveur répond.
-  const [connLost, setConnLost] = useState(false);
-
   useEffect(() => {
     refresh();
     scanUpnp();
-    // #480 : en mode démo (preview Pages sans backend), pas de WebSocket.
-    const ws = isDemo() ? null : new WebSocket(withDevice(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`) + `&queue_rev=${player.queueRev}`);
-    let disposed = false;
-    if (ws) ws.onclose = () => { if (!disposed) setConnLost(true); };
-    // Les événements « state » (horloge de position toutes les 500 ms) mettent à jour
-    // l'état directement sans requêtes HTTP ; seuls les autres événements rechargent tout.
-    if (ws) ws.onmessage = (e) => {
-      try {
-        const ev = JSON.parse(String(e.data));
-        if (ev?.type === "state" && ev.payload) { if (!player.onEvent(ev.payload as ServerState)) player.read(api.state).catch(() => {}); }
-        // engine messages (stream error, output switch, alarms…), named by their level (#904): toast + refresh
-        else if (ev?.type && ev.payload?.message) { say(String(ev.payload.message), ev.type === "error" ? "error" : undefined); refresh(); }
-        else if (ev?.type) refresh();
-        else player.onEvent(ev as PlayerState);
-      } catch { refresh(); }
-    };
-    const iv = setInterval(refresh, 10000);
-    return () => { disposed = true; ws?.close(); clearInterval(iv); };
-  }, [player, refresh, say, scanUpnp]);
+  }, [refresh, scanUpnp]);
 
-  // Redémarrage du backend (#380) : tant que /api/state ne répond pas, on reste
-  // sur l'overlay ; dès que le serveur est de retour, on recharge la page.
-  useEffect(() => {
-    if (!connLost) return;
-    const iv = setInterval(() => {
-      fetch("/api/state").then((r) => { if (r.ok) location.reload(); }).catch(() => {});
-    }, 2000);
-    return () => clearInterval(iv);
-  }, [connLost]);
+  // Live link with the server, and the "Connection lost" window (#380, #1131).
+  const hereBack = useCallback(() => browserAudio.current.reconnect(), []);
+  const connLost = useServerConnection({ player, refresh, say, onBack: hereBack });
+  useReloadOnNewVersion(system);
 
   // Applique l'apparence (thème, accent, fond, taille du texte #178) au document à chaque changement.
   const appearance = settings?.appearance;
