@@ -1,5 +1,6 @@
 //! Sources manager: id -> backend registry, URI resolution.
 
+mod catalogue;
 mod files;
 mod health;
 mod open;
@@ -24,6 +25,7 @@ use crate::smb::SmbSource;
 use crate::stream_cache::StreamCache;
 use crate::upnp::UpnpDevice;
 use crate::{SourceBackend, UriRef, resolve_uri};
+use catalogue::is_catalogue;
 pub(crate) use open::block_on;
 
 /// TTL of the in-memory browse cache for remote catalog sources (#248):
@@ -369,6 +371,7 @@ impl SourcesManager {
             if let Some(b) = self.backend(&s.id)
                 && let Ok(items) = b.search_filtered(query, filters).await
             {
+                self.remember_found(&s.id, &items);
                 out.extend(items);
             }
         }
@@ -464,15 +467,24 @@ impl SourcesManager {
         {
             return Ok(entry);
         }
+        let not_found = || {
+            let uri = auris_core::public_link(uri);
+            AurisError::InvalidUri(format!("entree introuvable: {uri}"))
+        };
+        // no entry of a catalogue is named like its address, an id: listing
+        // the parent would only cost a request (#1134)
+        if is_catalogue(&src.kind) {
+            return self.listed(uri).ok_or_else(not_found);
+        }
         let (dir, name) = match rel.rsplit_once('/') {
             Some((d, n)) => (d.to_string(), n.to_string()),
             None => (String::new(), rel.to_string()),
         };
         let entries = self.browse(&crate::make_uri(&source_id, &dir)).await?;
-        entries.into_iter().find(|e| e.name == name).ok_or_else(|| {
-            let uri = auris_core::public_link(uri);
-            AurisError::InvalidUri(format!("entree introuvable: {uri}"))
-        })
+        entries
+            .into_iter()
+            .find(|e| e.name == name)
+            .ok_or_else(not_found)
     }
 }
 

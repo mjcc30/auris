@@ -25,11 +25,12 @@ use axum::{
 type Request = axum::extract::Request;
 use tokio::sync::mpsc;
 
-use auris_core::{MutexExt, RepeatMode};
+use auris_core::{MutexExt, RepeatMode, contain_async};
 use auris_player::PlayerEngine;
 
-use crate::AppState;
+use crate::{AppState, contain::OnDrop};
 
+mod commands;
 mod payload;
 use payload::{decode_payload, encode_payload};
 
@@ -97,6 +98,7 @@ impl Session {
 #[derive(Default)]
 pub struct SocketIoHub {
     sessions: Mutex<HashMap<String, Session>>,
+    orders: commands::Orders,
 }
 
 impl SocketIoHub {
@@ -221,7 +223,10 @@ pub async fn socketio_get(State(s): State<AppState>, req: Request) -> Response {
             Ok(ws) => {
                 let state = s.clone();
                 return ws
-                    .on_upgrade(move |socket| ws_session(socket, state, q))
+                    .on_upgrade(move |socket| async move {
+                        // a panic closes this connection only (#1129)
+                        let _ = contain_async(ws_session(socket, state, q)).await;
+                    })
                     .into_response();
             }
             Err(e) => return e.into_response(),
@@ -280,10 +285,10 @@ pub async fn socketio_post(
 
 /// Handles a raw incoming EIO packet (polling or ws).
 fn handle_eio_packet(s: &AppState, sid: &str, packet: &str) {
-    if packet.is_empty() {
+    // empty, or starts with a character of several bytes: not a packet
+    let Some((kind, rest)) = packet.split_at_checked(1) else {
         return;
-    }
-    let (kind, rest) = packet.split_at(1);
+    };
     match kind {
         "2" => s.socketio.send(sid, "3"), // ping client -> pong
         "4" => handle_sio_packet(s, sid, rest),
@@ -294,10 +299,9 @@ fn handle_eio_packet(s: &AppState, sid: &str, packet: &str) {
 
 /// socket.io packet (after the EIO "4"): 0 connect, 1 disconnect, 2 event.
 fn handle_sio_packet(s: &AppState, sid: &str, packet: &str) {
-    if packet.is_empty() {
+    let Some((t, rest)) = packet.split_at_checked(1) else {
         return;
-    }
-    let (t, rest) = packet.split_at(1);
+    };
     match t {
         "0" => {
             s.socketio
@@ -323,21 +327,17 @@ fn dispatch(s: &AppState, sid: &str, name: &str, args: &[serde_json::Value]) {
     match name {
         "getState" => s.socketio.push_state(sid),
         "getQueue" => s.socketio.push_queue(sid),
-        "play" => {
-            if let Some(uri) = args
-                .first()
-                .and_then(|a| a.get("uri").and_then(|u| u.as_str()))
-            {
-                e.play_uri(uri.to_string());
-            } else if let Some(idx) = args.first().and_then(|a| a.as_u64()) {
-                e.play_queue_index(idx as usize);
-            } else {
-                e.resume();
-            }
+        // what changes or starts the queue keeps the order it was sent in
+        "play" | "replaceAndPlay" | "addToQueue" | "resume" | "clearQueue" | "playQueueIndex"
+        | "removeFromQueue" => commands::order(s, name, args.first()),
+        "pause" => {
+            s.socketio.orders.halt();
+            e.pause();
         }
-        "pause" => e.pause(),
-        "resume" => e.resume(),
-        "stop" => e.stop(),
+        "stop" => {
+            s.socketio.orders.halt();
+            e.stop();
+        }
         "next" | "nexttrack" => e.next(),
         "previous" | "previoustrack" => e.prev(),
         "seek" => {
@@ -362,26 +362,6 @@ fn dispatch(s: &AppState, sid: &str, name: &str, args: &[serde_json::Value]) {
             e.set_repeat(mode);
         }
         "shuffle" => e.set_shuffle(args.first().and_then(|a| a.as_bool()).unwrap_or(false)),
-        "clearQueue" => e.clear_queue(),
-        "playQueueIndex" => {
-            if let Some(i) = args.first().and_then(|a| a.as_u64()) {
-                e.play_queue_index(i as usize);
-            }
-        }
-        "removeFromQueue" => {
-            if let Some(i) = args.first().and_then(|a| a.as_u64()) {
-                e.remove_queue_item(i as usize);
-            }
-        }
-        "addToQueue" => {
-            if let Some(uri) = args
-                .first()
-                .and_then(|a| a.get("uri").and_then(|u| u.as_str()))
-                && let Some(t) = s.library.get_by_uri(uri)
-            {
-                e.enqueue(t);
-            }
-        }
         _ => tracing::debug!("socket.io: événement ignoré: {name}"),
     }
 }
@@ -427,34 +407,37 @@ async fn ws_session(socket: axum::extract::ws::WebSocket, s: AppState, q: HashMa
     let Some(mut out_rx) = out else {
         return;
     };
-    let engine = s.engine.clone();
-    let send_task = tokio::spawn(async move {
+    let _closed = OnDrop(|| s.socketio.close(&sid));
+    let send = async {
         while let Some(p) = out_rx.recv().await {
             if tx
-                .send(axum::extract::ws::Message::Text(p.text(&engine).into()))
+                .send(axum::extract::ws::Message::Text(p.text(&s.engine).into()))
                 .await
                 .is_err()
             {
                 break;
             }
         }
-    });
-    while let Some(msg) = rx.next().await {
-        match msg {
-            Ok(axum::extract::ws::Message::Text(t)) => {
-                for packet in t.split('\x1e') {
-                    if !packet.is_empty() {
+    };
+    let receive = async {
+        while let Some(msg) = rx.next().await {
+            match msg {
+                Ok(axum::extract::ws::Message::Text(t)) => {
+                    for packet in t.split('\x1e') {
                         handle_eio_packet(&s, &sid, packet);
                     }
                 }
+                Ok(axum::extract::ws::Message::Close(_)) => break,
+                Ok(_) => {}
+                Err(_) => break,
             }
-            Ok(axum::extract::ws::Message::Close(_)) => break,
-            Ok(_) => {}
-            Err(_) => break,
         }
+    };
+    // one task for both: when one ends, the connection does
+    tokio::select! {
+        () = send => {}
+        () = receive => {}
     }
-    s.socketio.close(&sid);
-    send_task.abort();
 }
 
 #[cfg(test)]

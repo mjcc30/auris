@@ -7,9 +7,10 @@ import { type NowPlaying } from "../nowPlaying";
 import { useCached, useSayError } from "../pageCache";
 import { SMART_FIELDS, SMART_NUMERIC, SMART_OPS, smartRulesSummary } from "../smart";
 import { usePlace } from "../usePlace";
+import type { Say } from "../components/Toast";
 import { useEffect, useState } from "react";
 
-export function Playlists({ act, say, playAll, current }: { act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void; playAll: (t: Track[]) => void; current?: NowPlaying | null }) {
+export function Playlists({ act, say, playAll, current }: { act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: Say; playAll: (t: Track[]) => void; current?: NowPlaying | null }) {
   const pls = useCached(api.playlists).data ?? [];
   const [open, setOpen] = useState<string | null>(null);
   const opened = useCached(open === null ? null : api.playlist, open ?? "");
@@ -50,7 +51,7 @@ export function Playlists({ act, say, playAll, current }: { act: (fn: () => Prom
               const url = api.shareUrl(sh.token);
               await navigator.clipboard?.writeText(url).catch(() => {});
               say(`Lien de partage copié : ${url}`);
-            } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+            } catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
           }}><Icon name="share" size={16} /> Partager</button>
         </div>
         <h1>{detail.playlist.name} {detail.playlist.rules && <span className="badge"><Icon name="sparkles" size={11} /> SMART</span>}</h1>
@@ -92,7 +93,7 @@ export function Playlists({ act, say, playAll, current }: { act: (fn: () => Prom
 }
 
 /** Modale de création/édition de liste : statique ("new") ou smart (#98, "smart"/"edit"). */
-export function PlaylistModal({ mode, playlist, onClose, say }: { mode: "new" | "smart" | "edit"; playlist: Playlist | null; onClose: () => void; say: (m: string) => void }) {
+export function PlaylistModal({ mode, playlist, onClose, say }: { mode: "new" | "smart" | "edit"; playlist: Playlist | null; onClose: () => void; say: Say }) {
   const isSmart = mode !== "new";
   const initialRules = playlist?.rules ?? null;
   const [name, setName] = useState(playlist?.name ?? "");
@@ -108,7 +109,7 @@ export function PlaylistModal({ mode, playlist, onClose, say }: { mode: "new" | 
     setRules((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
 
   const submit = async () => {
-    if (!name.trim()) { say(t("Nom requis")); return; }
+    if (!name.trim()) { say(t("Nom requis"), "error"); return; }
     setBusy(true);
     try {
       if (!isSmart) {
@@ -118,7 +119,7 @@ export function PlaylistModal({ mode, playlist, onClose, say }: { mode: "new" | 
         const clean = rules
           .map((r) => ({ ...r, value: SMART_NUMERIC.includes(r.field) && typeof r.value === "string" && r.value.trim() !== "" ? Number(r.value) : r.value }))
           .filter((r) => !(typeof r.value === "string" && r.value.trim() === ""));
-        if (clean.length === 0) { say(t("Ajoutez au moins une règle")); setBusy(false); return; }
+        if (clean.length === 0) { say(t("Ajoutez au moins une règle"), "error"); setBusy(false); return; }
         const sr: SmartRules = {
           match_all: matchAll,
           rules: clean,
@@ -130,7 +131,7 @@ export function PlaylistModal({ mode, playlist, onClose, say }: { mode: "new" | 
         say(playlist ? t("Smart playlist modifiée") : t("Smart playlist créée"));
       }
       onClose();
-    } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
     finally { setBusy(false); }
   };
 

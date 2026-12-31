@@ -4,7 +4,7 @@
 .ra-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .ra-head .ra-refresh { margin-left: auto; }
 .ra-url { color: var(--accent-ink); font-weight: 600; overflow-wrap: anywhere; }
-.ra-error { color: #ff6b6b; font-size: 13px; }
+.ra-error { color: var(--err-ink, #ff6b6b); font-size: 13px; }
 .ra-managed { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
 .ra-managed-status { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .ra-actions { display: flex; gap: 10px; flex-wrap: wrap; }

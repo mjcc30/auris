@@ -111,7 +111,8 @@ mkdocs build --strict
 ## 7. Quick architecture map
 
 Cargo workspace: `auris-core` (models + settings), `auris-sources` (NAS, radios,
-cloud, YouTube/yt-dlp), `auris-library` (index/search), `auris-player`
+cloud, YouTube/yt-dlp), `auris-store` (storage port and its SQLite adapter, not
+used yet), `auris-library` (index/search), `auris-player`
 (decoding, engine, DSP, mixer), `auris-web` (REST + WebSocket, embedded UI),
 `auris-updater` (self-update). React/TS UI in `ui/src`, e2e mock in
 `ui/e2e/mock-server.mjs`.

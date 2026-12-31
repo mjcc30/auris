@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 use super::paths::{music_folder, safe_join};
 use super::{DOWNLOADS_SUBDIR, DownloadJob, DownloadsHub, JobStatus, create_below, require_folder};
 use crate::AppState;
-use auris_core::MutexExt;
-use auris_sources::folder_answers;
+use auris_core::{MutexExt, contain_async};
+use auris_sources::{blocking, folder_answers};
 
 /// Copy block size.
 const CHUNK: usize = 256 * 1024;
@@ -48,7 +48,14 @@ pub fn spawn_worker(state: AppState, hub: Arc<DownloadsHub>) {
                 });
                 continue;
             };
-            run_job(&state, &hub, &job, &folder).await;
+            // the job is queued again at each start: a panic that stopped Auris
+            // would come back with it (#1129)
+            if let Err(e) = contain_async(run_job(&state, &hub, &job, &folder)).await {
+                hub.update(&job.id, |j| {
+                    j.status = JobStatus::Error;
+                    j.error = Some(e.to_string());
+                });
+            }
         }
     });
 }
@@ -78,7 +85,7 @@ async fn run_job(state: &AppState, hub: &Arc<DownloadsHub>, job: &DownloadJob, f
     let total = state.sources.stat(&uri).await.ok().and_then(|e| e.size);
     let hub2 = hub.clone();
     let id_c = id.clone();
-    let res = tokio::task::spawn_blocking(move || {
+    let res = blocking(move || {
         copy_job(
             &mut reader,
             &hub2,
@@ -96,7 +103,7 @@ async fn run_job(state: &AppState, hub: &Arc<DownloadsHub>, job: &DownloadJob, f
             tracing::info!("téléchargement terminé: {}", path.display());
             // rescan library to ingest the file (#116)
             let lib = state.library.clone();
-            let _ = tokio::task::spawn_blocking(move || lib.scan_all()).await;
+            let _ = blocking(move || lib.scan_all()).await;
         }
         Ok(Err(e)) => {
             if e != "annulé" && e != "pause" {
@@ -115,7 +122,7 @@ async fn run_job(state: &AppState, hub: &Arc<DownloadsHub>, job: &DownloadJob, f
         Err(e) => {
             hub.update(&id, |j| {
                 j.status = JobStatus::Error;
-                j.error = Some(format!("join: {e}"));
+                j.error = Some(e.to_string());
             });
         }
     }

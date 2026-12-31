@@ -3,6 +3,7 @@ import { Icon } from "../../Icon";
 import { api, fmtBytes, fmtMix, type DopStatus, type NetInterface, type Settings, type StreamCacheInfo } from "../../api";
 import { Switch } from "../../components/Switch";
 import { t } from "../../i18n";
+import type { Say } from "../../components/Toast";
 
 export type ShowFn = (label: string, desc?: string) => boolean;
 export type UpdateSettingsFn = (patch: (s: Settings) => Settings, ok?: string) => Promise<void>;
@@ -66,11 +67,11 @@ export function Advanced({ forceOpen, children }: { forceOpen?: boolean; childre
 }
 
 // Network interfaces status and up/down toggle (#44).
-export function NetInterfaces({ say }: { say: (m: string) => void }) {
+export function NetInterfaces({ say }: { say: Say }) {
   const [ifs, setIfs] = useState<NetInterface[] | null>(null);
   const [busy, setBusy] = useState(false);
   const load = useCallback(async () => {
-    try { setIfs(await api.netInterfaces()); } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+    try { setIfs(await api.netInterfaces()); } catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
   }, [say]);
   useEffect(() => { load(); }, [load]);
   const toggle = async (name: string, up: boolean) => {
@@ -78,7 +79,7 @@ export function NetInterfaces({ say }: { say: (m: string) => void }) {
     try {
       setIfs(await api.netInterfaceAction(name, up ? "down" : "up"));
       say(up ? `${name} désactivée` : `${name} activée`);
-    } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
     finally { setBusy(false); }
   };
   if (!ifs) return <div className="empty">{t("Chargement…")}</div>;
@@ -116,7 +117,7 @@ export function sameDevice(a: string, b: string): boolean {
   return x.length > 0 && y.length > 0 && (x.includes(y) || y.includes(x));
 }
 
-export function DopBanner({ carrier, dop, deviceName, backend, say, onChanged }: { carrier: number; dop: DopStatus; deviceName: string | null; backend: string | null; say: (m: string) => void; onChanged: () => void }) {
+export function DopBanner({ carrier, dop, deviceName, backend, say, onChanged }: { carrier: number; dop: DopStatus; deviceName: string | null; backend: string | null; say: Say; onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
   const dev = dop.devices.find((d) => deviceName != null && sameDevice(d.name, deviceName));
   const mix = dev?.mix ?? null;
@@ -124,10 +125,10 @@ export function DopBanner({ carrier, dop, deviceName, backend, say, onChanged }:
   if (backend !== "cpal") return null;
   // Warn only when the shared mix sample rate differs from the DoP carrier rate.
   if (!dop.windows || !mix || mix.rate === carrier) return null;
-  const run = async (fn: () => Promise<{ message: string }>) => {
+  const run = async (fn: () => Promise<{ ok: boolean; message: string }>) => {
     setBusy(true);
-    try { say((await fn()).message); onChanged(); }
-    catch (e) { say(e instanceof Error ? e.message : String(e)); }
+    try { const r = await fn(); say(r.message, r.ok ? undefined : "error"); onChanged(); }
+    catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
     finally { setBusy(false); }
   };
   return (

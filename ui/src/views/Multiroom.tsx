@@ -1,16 +1,17 @@
 import { Icon } from "../Icon";
 import { api, type MrGroup, type MultiroomState, type PlayerState } from "../api";
 import { t } from "../i18n";
+import type { Say } from "../components/Toast";
 import { useCallback, useEffect, useState } from "react";
 
-export function MultiroomView({ state, act, say }: { state: PlayerState | null; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void }) {
+export function MultiroomView({ state, act, say }: { state: PlayerState | null; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: Say }) {
   const [mr, setMr] = useState<MultiroomState | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [newGroup, setNewGroup] = useState("");
 
   const reload = useCallback(async () => {
     try { setMr(await api.multiroomState()); setErr(null); }
-    catch (e) { const m = e instanceof Error ? e.message : String(e); setErr(m); say(m); }
+    catch (e) { const m = e instanceof Error ? e.message : String(e); setErr(m); say(m, "error"); }
   }, [say]);
 
   useEffect(() => {
@@ -34,7 +35,7 @@ export function MultiroomView({ state, act, say }: { state: PlayerState | null; 
   const candidates = [mr.self_id, ...mr.peers.map((p) => p.id)];
 
   const report = (r: { ok: string[]; failed: string[] }, label: string) =>
-    say(`${label} — OK: ${r.ok.join(", ") || "—"}${r.failed.length ? ` | échec: ${r.failed.join(", ")}` : ""}`);
+    say(`${label} — OK: ${r.ok.join(", ") || "—"}${r.failed.length ? ` | échec: ${r.failed.join(", ")}` : ""}`, r.failed.length ? "error" : undefined);
 
   return (
     <div className="multiroom">
@@ -112,7 +113,7 @@ export function MultiroomView({ state, act, say }: { state: PlayerState | null; 
                 <span className="mr-name">{memberName(m)}</span>
                 <input type="range" min={0} max={100} defaultValue={state?.volume ?? 80} style={{ width: 90 }}
                   title={t("Volume de cette zone")}
-                  onChange={(e) => api.mrVolume(g.id, Number(e.target.value), m).then((r) => report(r, t("Volume zone"))).catch((e2) => say(String(e2)))} />
+                  onChange={(e) => api.mrVolume(g.id, Number(e.target.value), m).then((r) => report(r, t("Volume zone"))).catch((e2) => say(String(e2), "error"))} />
                 <button className="icon-btn" title={t("Retirer du groupe")}
                   onClick={() => act(async () => { await api.mrSetMember(g.id, m, false); await reload(); }, t("Membre retiré"))}>
                   <Icon name="close" size={14} />
@@ -127,7 +128,7 @@ export function MultiroomView({ state, act, say }: { state: PlayerState | null; 
           <div className="mr-groupvol">
             <span>{t("Volume du groupe")}</span>
             <input type="range" min={0} max={100} defaultValue={state?.volume ?? 80} style={{ width: 160 }}
-              onChange={(e) => api.mrVolume(g.id, Number(e.target.value)).then((r) => report(r, t("Volume groupe"))).catch((e2) => say(String(e2)))} />
+              onChange={(e) => api.mrVolume(g.id, Number(e.target.value)).then((r) => report(r, t("Volume groupe"))).catch((e2) => say(String(e2), "error"))} />
           </div>
         </div>
       ))}

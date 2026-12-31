@@ -99,6 +99,7 @@ fn init_logging(cli: &Cli) {
 const LAST_FILES: std::time::Duration = std::time::Duration::from_secs(3);
 
 fn main() -> anyhow::Result<()> {
+    auris_core::abort_on_panic();
     let runtime = tokio::runtime::Runtime::new()?;
     let done = runtime.block_on(run());
     stop(runtime);
@@ -198,6 +199,8 @@ mod tests {
             return;
         }
 
+        // as in `main`: `stop` has to come before it for the other threads
+        auris_core::abort_on_panic();
         let dir = std::env::temp_dir().join(format!("auris-stop-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         // a pipe with no writer: its opening hangs like a share

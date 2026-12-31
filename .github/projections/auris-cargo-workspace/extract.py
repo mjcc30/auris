@@ -5,9 +5,10 @@ the external crates they depend on, with normal / dev / build edges. Internal
 edges are checked against the intended layering so unwanted coupling shows up:
 
     layer 0  auris-core                      (models, settings: no internal deps)
-    layer 1  auris-sources, auris-library, auris-player, auris-plugins, auris-updater
-    layer 2  auris-web                       (transport: REST, Subsonic, MPD)
-    layer 3  auris                           (binary)
+    layer 1  auris-store, auris-sources, auris-player, auris-plugins, auris-updater
+    layer 2  auris-library                   (index and scan, over the storage port)
+    layer 3  auris-web                       (transport: REST, Subsonic, MPD)
+    layer 4  auris                           (binary)
 
 An internal dependency that does not point to a strictly lower layer is
 flagged with data.layering = "violation" (dev-dependencies are exempt).
@@ -23,13 +24,14 @@ from projections import request, result
 
 LAYERS = {
     "auris-core": 0,
+    "auris-store": 1,
     "auris-sources": 1,
-    "auris-library": 1,
     "auris-player": 1,
     "auris-plugins": 1,
     "auris-updater": 1,
-    "auris-web": 2,
-    "auris": 3,
+    "auris-library": 2,
+    "auris-web": 3,
+    "auris": 4,
 }
 SECTIONS = {
     "dependencies": "depends-on",

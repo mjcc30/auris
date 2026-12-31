@@ -9,7 +9,7 @@ use axum::{
 };
 use serde::Deserialize;
 
-use auris_core::{AurisError, BrowseEntry, Source, SourceHealth, SourceKind};
+use auris_core::{AurisError, BrowseEntry, Source, SourceHealth, SourceKind, contain_async};
 use auris_sources::{UriRef, discover_removable, resolve_uri};
 
 use crate::auth::{mask_opt_secret, mask_secret, normalize_opt_secret, normalize_secret};
@@ -189,8 +189,10 @@ pub(crate) async fn put_source(
     let sources = s.sources.clone();
     let health = s.health.clone();
     tokio::spawn(async move {
-        let h = sources.probe(&id).await;
-        health.record(h);
+        // after a panic the badge stays unknown (#1129)
+        if let Ok(h) = contain_async(sources.probe(&id)).await {
+            health.record(h);
+        }
     });
     Ok(Json(mask_source_secrets(src)))
 }

@@ -3,7 +3,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use auris_core::{AurisError, MutexExt, Result, Source};
+use auris_core::{AurisError, MutexExt, Result, Source, contain};
 use auris_sources::{SourcesManager, make_uri};
 use futures_util::StreamExt;
 
@@ -194,20 +194,13 @@ fn block_on_guarded(
     status: &Arc<Mutex<ScanStatus>>,
     fut: impl std::future::Future<Output = ()>,
 ) {
-    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| rt.block_on(fut)));
-    if let Err(p) = res {
-        let msg = p
-            .downcast_ref::<&str>()
-            .map(|s| s.to_string())
-            .or_else(|| p.downcast_ref::<String>().cloned())
-            .unwrap_or_else(|| "unknown panic".into());
-        tracing::error!("scan panicked: {msg}");
+    if let Err(e) = contain(|| rt.block_on(fut)) {
         let mut st = status.lock_or_recover();
         st.running = false;
         st.phase = ScanPhase::Done;
         st.current = None;
         st.errors += 1;
-        st.last_error = Some(format!("scan panicked: {msg}"));
+        st.last_error = Some(format!("scan stopped: {e}"));
         st.finished_at = Some(chrono::Utc::now().timestamp());
     }
 }
@@ -432,6 +425,27 @@ mod tests {
         assert!(lib.scan_all().is_ok());
         let _ = wait_idle(&lib);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// With the hook of the server, in a process of its own: a scan that is not
+    /// contained would stop it (#1129).
+    #[test]
+    fn a_panic_in_a_scan_does_not_stop_the_server_1129() {
+        const CHILD: &str = "AURIS_TEST_SCAN_PANIC";
+        if std::env::var_os(CHILD).is_some() {
+            auris_core::abort_on_panic();
+            panic_in_scan_source_releases_running();
+            panic_in_scan_all_releases_running();
+            return;
+        }
+        let name = "scan::tests::a_panic_in_a_scan_does_not_stop_the_server_1129";
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", name, "--nocapture"])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        assert!(child.status.success(), "{child:?}");
+        assert!(String::from_utf8_lossy(&child.stderr).contains("simulated probe panic"));
     }
 
     #[test]

@@ -3,6 +3,7 @@ import { useState } from "react";
 import { api } from "../api";
 import { t } from "../i18n";
 import { Icon } from "../Icon";
+import type { Say } from "./Toast";
 
 type PowerActionKind = "service" | "reboot" | "shutdown";
 
@@ -27,7 +28,7 @@ export async function runPowerRequest(
 }
 
 /** Nova-style power options modal (#436, #771): restart Auris service vs host power. */
-export function PowerModal({ onClose, say }: { onClose: () => void; say: (m: string) => void }) {
+export function PowerModal({ onClose, say }: { onClose: () => void; say: Say }) {
   const [busy, setBusy] = useState<PowerActionKind | "">("");
   const [error, setError] = useState("");
   const run = async (kind: PowerActionKind) => {
@@ -41,7 +42,7 @@ export function PowerModal({ onClose, say }: { onClose: () => void; say: (m: str
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       setError(msg);
-      say(msg);
+      say(msg, "error");
     } finally {
       setBusy("");
     }

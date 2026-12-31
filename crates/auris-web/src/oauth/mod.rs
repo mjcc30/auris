@@ -16,7 +16,7 @@ use std::net::{IpAddr, Ipv4Addr};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use auris_core::{AurisError, MutexExt, Source, SourceKind};
+use auris_core::{AurisError, MutexExt, Source, SourceKind, contain_async};
 use auris_sources::oauth as flow;
 use axum::{
     Json, Router,
@@ -185,7 +185,7 @@ async fn start_flow(s: AppState, id: String, listen: IpAddr) -> ApiResult<Json<S
     // Locked across the spawn so the task's final remove() runs after the insert.
     let mut pending = s.oauth.pending.lock_or_recover();
     let task = tokio::spawn(async move {
-        let result = async {
+        let result = contain_async(async {
             let params = loopback.wait_for_callback(&state, CALLBACK_TIMEOUT).await?;
             let client = reqwest::Client::new();
             let form = flow::token_form(&client_id, &params.code, &callback_uri, &verifier);
@@ -196,8 +196,9 @@ async fn start_flow(s: AppState, id: String, listen: IpAddr) -> ApiResult<Json<S
                 sources.update(src)?; // rebuild backend with the session token
             }
             Ok::<(), AurisError>(())
-        }
-        .await;
+        })
+        .await
+        .unwrap_or_else(Err);
         hub.pending.lock_or_recover().remove(&source_id);
         match result {
             Ok(()) => tracing::info!("oauth: source {source_id} connectée (session locale)"),
