@@ -11,6 +11,7 @@ use auris_core::{
 use auris_sources::SourcesManager;
 
 mod app_queue;
+mod blobs;
 mod bookmarks;
 mod browse;
 mod caches;

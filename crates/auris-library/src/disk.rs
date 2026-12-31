@@ -15,6 +15,7 @@ use std::time::Duration;
 use auris_core::{MutexExt, Result};
 use sled::{Batch, IVec};
 
+use crate::blobs::Blobs;
 use crate::covers::{flush, within};
 use crate::se;
 use crate::snapshot::set_aside_damaged;
@@ -148,6 +149,7 @@ fn news(told: &mut Room, now: Room) -> Option<Room> {
 
 struct Disk {
     dir: PathBuf,
+    blobs: Arc<Blobs>,
     free: FreeBytes,
     told: Mutex<Room>,
     unknown: Once,
@@ -165,6 +167,7 @@ impl Index {
     pub(crate) fn new(db: sled::Db, dir: &Path, free: FreeBytes) -> Self {
         let disk = Disk {
             dir: dir.to_path_buf(),
+            blobs: Arc::new(Blobs::open(dir)),
             free,
             told: Mutex::new(Room::Enough),
             unknown: Once::new(),
@@ -180,6 +183,10 @@ impl Index {
             tree: self.db.open_tree(name)?,
             disk: self.disk.clone(),
         })
+    }
+
+    pub(crate) fn blobs(&self) -> &Arc<Blobs> {
+        &self.disk.blobs
     }
 
     pub(crate) fn free_bytes(&self) -> Option<u64> {
@@ -302,7 +309,7 @@ impl Tree {
         }
         self.apply_batch(new).map_err(se)?;
         waiting(|| {
-            flush(&self.tree, &self.disk.dir, SAVE_LIMIT).inspect_err(|e| {
+            flush(&self.tree, &self.disk.blobs, SAVE_LIMIT).inspect_err(|e| {
                 tracing::warn!("library: change not saved: {e}");
                 // without `check`, and with a limit: sled may be what failed
                 let tree = self.tree.clone();
