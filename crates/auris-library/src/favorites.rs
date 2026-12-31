@@ -1,10 +1,10 @@
 //! Favorites (tracks, albums, artists) and pins (albums, playlists, radios).
 
 use auris_core::{
-    Album, Artist, AurisError, FavKind, Favorites, MutexExt, PinKind, Pins, Playlist, Result, Track,
+    Album, Artist, AurisError, FavKind, Favorites, PinKind, Pins, Playlist, Result, Track,
 };
 
-use crate::{Library, TREE_FAVS, TREE_PINS, dec, enc, se};
+use crate::{Library, TREE_FAVS, TREE_PINS, dec, enc};
 
 const FAVS_KEY: &str = "all";
 const PINS_KEY: &str = "all";
@@ -31,20 +31,19 @@ impl Library {
     }
 
     fn save_favorites(&self, f: &Favorites) -> Result<()> {
-        self.tree(TREE_FAVS).insert(FAVS_KEY, enc(f)?).map_err(se)?;
-        Ok(())
+        self.tree(TREE_FAVS).save([(FAVS_KEY, Some(enc(f)?))])
     }
 
     /// Replaces favorites (backup restore).
     pub fn restore_favorites(&self, f: &Favorites) -> Result<()> {
-        let _keeping = self.covers.keeping.lock_or_recover();
+        let _keeping = self.keeping();
         self.save_favorites(f)
     }
 
     /// Makes every item a favorite, or none of them, in one write: all or
     /// nothing. No write when they already are.
     pub fn set_favorites(&self, items: &[(FavKind, &str)], on: bool) -> Result<()> {
-        let _keeping = self.covers.keeping.lock_or_recover();
+        let _keeping = self.keeping();
         let mut f = self.favorites();
         let mut changed = false;
         for (kind, id) in items {
@@ -71,7 +70,7 @@ impl Library {
         if id.is_empty() {
             return Err(AurisError::other("id de favori vide"));
         }
-        let _keeping = self.covers.keeping.lock_or_recover();
+        let _keeping = self.keeping();
         let mut f = self.favorites();
         let list = list_of(&mut f, kind);
         let now = match list.iter().position(|x| x == id) {
@@ -128,13 +127,12 @@ impl Library {
     }
 
     fn save_pins(&self, p: &Pins) -> Result<()> {
-        self.tree(TREE_PINS).insert(PINS_KEY, enc(p)?).map_err(se)?;
-        Ok(())
+        self.tree(TREE_PINS).save([(PINS_KEY, Some(enc(p)?))])
     }
 
     /// Replaces pins (backup restore).
     pub fn restore_pins(&self, p: &Pins) -> Result<()> {
-        let _keeping = self.covers.keeping.lock_or_recover();
+        let _keeping = self.keeping();
         self.save_pins(p)
     }
 
@@ -144,7 +142,7 @@ impl Library {
         if id.is_empty() {
             return Err(AurisError::other("id vide".to_string()));
         }
-        let _keeping = self.covers.keeping.lock_or_recover();
+        let _keeping = self.keeping();
         let mut p = self.pins();
         let list = match kind {
             PinKind::Album => &mut p.albums,

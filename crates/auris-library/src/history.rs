@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use auris_core::{HistoryEntry, MutexExt, Result, SkipEntry, Track, fold};
 
+use crate::disk::waiting;
 use crate::{Library, TREE_HISTORY, TREE_SKIPS, dec, enc, se};
 
 const HISTORY_KEY: &str = "all";
@@ -34,7 +35,7 @@ impl Library {
     /// play, or `None` for now. A play sent late (an app that was offline,
     /// #1086) takes its place in the history; the same one twice counts once.
     pub fn record_plays(&self, plays: &[(&str, Option<i64>)]) -> Result<()> {
-        let _writing = self.history_writing.lock_or_recover();
+        let _writing = waiting(|| self.history_writing.lock_or_recover());
         let mut h = self.history_entries();
         let before = h.len();
         // sorted once at the end: a request can bring thousands of plays
@@ -69,9 +70,7 @@ impl Library {
             h.drain(..h.len() - HISTORY_CAP);
         }
         self.tree(TREE_HISTORY)
-            .insert(HISTORY_KEY, enc(&h)?)
-            .map_err(se)?;
-        Ok(())
+            .save([(HISTORY_KEY, Some(enc(&h)?))])
     }
 
     /// Recent entries (most recent first), limited to `limit`.
@@ -120,14 +119,12 @@ impl Library {
     /// Replaces the playback history (backup restore) by one in the order of
     /// `history`: most recent first.
     pub fn restore_history(&self, h: &[HistoryEntry]) -> Result<()> {
-        let _writing = self.history_writing.lock_or_recover();
+        let _writing = waiting(|| self.history_writing.lock_or_recover());
         let mut h = h.to_vec();
         h.reverse();
         h.sort_by_key(|e| e.played_at);
         self.tree(TREE_HISTORY)
-            .insert(HISTORY_KEY, enc(&h)?)
-            .map_err(se)?;
-        Ok(())
+            .save([(HISTORY_KEY, Some(enc(&h)?))])
     }
 
     // ---------- skips (#120 — Flow) ----------
@@ -141,9 +138,10 @@ impl Library {
             .unwrap_or_default()
     }
 
-    /// Records a manual skip on a track (Flow #120), capped at SKIPS_CAP.
+    /// Records a manual skip on a track (Flow #120), capped at SKIPS_CAP. Not
+    /// synced: nobody is told it is saved, and the next track waits for it.
     pub fn record_skip(&self, track_id: &str) -> Result<()> {
-        let _writing = self.history_writing.lock_or_recover();
+        let _writing = self.skips_writing.lock_or_recover();
         let mut sk = self.skip_entries();
         sk.push(SkipEntry {
             track_id: track_id.to_string(),
