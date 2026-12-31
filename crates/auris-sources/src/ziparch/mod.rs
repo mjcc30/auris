@@ -341,7 +341,7 @@ fn extract_into(
         if done - before != m.size {
             return Err(format!("lecture {}: membre incomplet", m.name));
         }
-        w.file.sync_all().map_err(failed)?;
+        w.sync().map_err(failed)?;
         w.finish().map_err(failed)?;
         count += 1;
     }

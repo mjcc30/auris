@@ -41,18 +41,31 @@ impl NewFile {
         })
     }
 
-    /// Gives the file its name, over the old one. To be called once all of it
-    /// is written and flushed.
+    /// To be called once all of it is written: a file is complete on the disk
+    /// before it takes its name.
+    pub(crate) fn sync(&self) -> io::Result<()> {
+        flushed(self.file.sync_all())
+    }
+
+    /// Gives the file its name, over the old one. To be called after `sync`.
     pub(crate) fn finish(self) -> io::Result<()> {
         drop(self.file);
         fs::rename(&self.hidden.0, &self.dest)
     }
 }
 
+/// A share mounted on macOS refuses the full flush `sync_all` asks for there.
+fn flushed(done: io::Result<()>) -> io::Result<()> {
+    match done {
+        Err(e) if e.kind() == io::ErrorKind::Unsupported => Ok(()),
+        done => done,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;
-    use std::io::{Cursor, Error, Read};
+    use std::io::{Cursor, Error, ErrorKind, Read};
     use std::path::{Path, PathBuf};
     use std::time::Duration;
 
@@ -62,6 +75,14 @@ mod tests {
     use crate::folder::Folder;
     use crate::local::LocalSource;
     use crate::test_hang::freeze;
+
+    #[test]
+    fn only_a_refused_flush_is_accepted_1011() {
+        assert!(super::flushed(Ok(())).is_ok());
+        assert!(super::flushed(Err(ErrorKind::Unsupported.into())).is_ok());
+        let full = super::flushed(Err(ErrorKind::StorageFull.into()));
+        assert_eq!(full.unwrap_err().kind(), ErrorKind::StorageFull);
+    }
 
     fn music() -> (PathBuf, LocalSource) {
         let root = std::env::temp_dir().join(format!("auris-1011-{}", uuid::Uuid::new_v4()));

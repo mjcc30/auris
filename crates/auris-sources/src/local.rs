@@ -319,8 +319,7 @@ impl SourceBackend for LocalSource {
             .run(rel_path, |files, rel, _| files.create(rel))
             .await?;
         // here, not in a call: writing or flushing a big file takes its time
-        let copied =
-            std::io::copy(&mut reader, &mut new.file).and_then(|n| new.file.sync_all().map(|()| n));
+        let copied = std::io::copy(&mut reader, &mut new.file).and_then(|n| new.sync().map(|()| n));
         // a copy that failed is removed by the same call
         let done = move |_: &Call| copied.and_then(|n| new.finish().map(|()| n));
         let done = self.folder.call(done).await?;
