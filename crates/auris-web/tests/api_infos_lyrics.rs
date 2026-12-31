@@ -6,7 +6,7 @@
 //! - unknown id -> 400 {"error": ...}.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
 use auris_core::Source;
 use auris_library::Library;
@@ -57,23 +57,29 @@ fn fake_http(wiki_calls: Arc<AtomicUsize>) -> auris_web::ExtHttpGet {
     Arc::new(move |url: &str| {
         // like the real lrclib: `duration` must be between 1 and 3600
         if url.contains("lrclib.net/api/get") && !url.ends_with("&duration=0") {
-            return Some(
-                r#"{"syncedLyrics":"[00:01.00]Hello\n[00:05.50]World","plainLyrics":"Hello\nWorld"}"#
-                    .to_string(),
-            );
+            return Ok(HIT.to_string());
         }
         if url.contains("lrclib.net/api/search") {
-            return Some("[]".to_string());
+            return Ok("[]".to_string());
         }
         if url.contains("wikipedia.org") {
             wiki_calls.fetch_add(1, Ordering::Relaxed);
-            return Some(r#"{"extract":"Bio test de l'artiste."}"#.to_string());
+            return Ok(r#"{"extract":"Bio test de l'artiste."}"#.to_string());
         }
-        None
+        Err(Some(404))
     })
 }
 
+const HIT: &str =
+    r#"{"syncedLyrics":"[00:01.00]Hello\n[00:05.50]World","plainLyrics":"Hello\nWorld"}"#;
+
 async fn spawn_server() -> (String, String, Arc<AtomicUsize>) {
+    let wiki_calls = Arc::new(AtomicUsize::new(0));
+    let (base, src_id) = spawn_with(fake_http(wiki_calls.clone())).await;
+    (base, src_id, wiki_calls)
+}
+
+async fn spawn_with(fetch: auris_web::ExtHttpGet) -> (String, String) {
     let root = unique_tmp("np");
     let dir = root.join("music/1970/Test");
     std::fs::create_dir_all(&dir).unwrap();
@@ -91,15 +97,109 @@ async fn spawn_server() -> (String, String, Arc<AtomicUsize>) {
         auto_check: false,
         ..Default::default()
     }));
-    let wiki_calls = Arc::new(AtomicUsize::new(0));
     let mut state = AppState::new(engine, library, sources, updater, root.clone());
-    state.ext_http = Some(fake_http(wiki_calls.clone()));
+    state.ext_http = Some(fetch);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
         axum::serve(listener, router(state)).await.unwrap();
     });
-    (format!("http://{addr}"), src.id, wiki_calls)
+    (format!("http://{addr}"), src.id)
+}
+
+async fn get_json(url: &str) -> serde_json::Value {
+    let r = reqwest::get(url).await.unwrap();
+    r.error_for_status().unwrap().json().await.unwrap()
+}
+
+/// #847: an lrclib that fails or refuses says nothing about the lyrics.
+#[tokio::test]
+async fn an_lrclib_that_fails_is_unavailable_not_none_847() {
+    type Answer = Result<&'static str, Option<u16>>;
+    // what `/api/get` answers, what `/api/search` answers, the source told
+    let cases: [(Answer, Answer, &str); 7] = [
+        (Err(Some(429)), Err(Some(429)), "unavailable"),
+        (Err(Some(404)), Err(Some(503)), "unavailable"),
+        // no answer at all, then a search that finds nothing
+        (Err(None), Ok("[]"), "unavailable"),
+        (Err(Some(403)), Ok("[]"), "unavailable"),
+        (Err(Some(404)), Ok("[]"), "none"),
+        (Err(Some(400)), Err(Some(400)), "none"),
+        (Err(Some(429)), Ok(r#"[{"plainLyrics":"Hello"}]"#), "lrclib"),
+    ];
+    for (get, search, source) in cases {
+        let (base, _) = spawn_with(Arc::new(move |url: &str| {
+            let answer = if url.contains("/api/get") {
+                get
+            } else {
+                search
+            };
+            answer.map(str::to_string)
+        }))
+        .await;
+        let l = get_json(&format!("{base}/api/lyrics/lookup?artist=a&title=b")).await;
+        assert_eq!(l["source"], source, "{get:?} {search:?}");
+        if source != "lrclib" {
+            assert_eq!(l["plain"], serde_json::Value::Null);
+            assert_eq!(l["synced"], serde_json::json!([]));
+        }
+    }
+}
+
+/// A refusal is logged, without the query of the address: a key may be there.
+#[tokio::test]
+async fn a_429_or_a_5xx_is_logged_without_the_query_847() {
+    let path = unique_tmp("log");
+    let file = std::fs::File::create(&path).unwrap();
+    // the only test of this binary that reads the log: it sets it up
+    tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_writer(Arc::new(file))
+        .init();
+    let (base, _) = spawn_with(Arc::new(|url: &str| {
+        Err(Some(if url.contains("/api/get") { 429 } else { 503 }))
+    }))
+    .await;
+    get_json(&format!("{base}/api/lyrics/lookup?artist=SECRET&title=b")).await;
+    let log = std::fs::read_to_string(&path).unwrap();
+    for part in [
+        "WARN",
+        "GET https://lrclib.net/api/get answered 429",
+        "GET https://lrclib.net/api/search answered 503",
+    ] {
+        assert!(log.contains(part), "{part} not in: {log}");
+    }
+    assert!(!log.contains("SECRET"), "{log}");
+}
+
+/// The failure is not remembered: the next request asks lrclib again.
+#[tokio::test]
+async fn lyrics_refused_once_are_asked_again_847() {
+    let refusing = Arc::new(AtomicBool::new(true));
+    let switch = refusing.clone();
+    let (base, src_id) = spawn_with(Arc::new(move |_: &str| {
+        if switch.load(Ordering::Relaxed) {
+            Err(Some(429))
+        } else {
+            Ok(HIT.to_string())
+        }
+    }))
+    .await;
+    let http = reqwest::Client::new();
+    wait_scan_done(&http, &base, &src_id).await;
+    let track = first_track(&http, &base).await;
+    let url = format!("{base}/api/lyrics/{}", track["id"].as_str().unwrap());
+    // the web page keeps the last answer of a route for offline use, unless
+    // it says `no-store`: a failure must not replace the lyrics kept there
+    let refused = reqwest::get(&url).await.unwrap();
+    assert_eq!(refused.headers()["cache-control"], "no-store");
+    let l: serde_json::Value = refused.json().await.unwrap();
+    assert_eq!(l["source"], "unavailable");
+    refusing.store(false, Ordering::Relaxed);
+    let found = reqwest::get(&url).await.unwrap();
+    assert_eq!(found.headers().get("cache-control"), None);
+    let l: serde_json::Value = found.json().await.unwrap();
+    assert_eq!(l["source"], "lrclib");
 }
 
 async fn wait_scan_done(http: &reqwest::Client, base: &str, source_id: &str) {

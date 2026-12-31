@@ -13,7 +13,7 @@ Les paquets Homebrew et winget ne sont pas encore publiés.
 # pour votre compte seulement, sans root :
 curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | bash
 # pour toute la machine, en root :
-curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | sudo bash -s -- --system
+curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | sudo bash
 ```
 
 Sans `--user` ni `--system`, le compte qui lance le script décide : root fait
@@ -154,7 +154,7 @@ Voir `packaging/yunohost/README.md` (mise à jour des sha256 à chaque release).
 ## Raspberry Pi (clé en main)
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | sudo bash -s -- --system
+curl -fsSL https://raw.githubusercontent.com/mjcc30/auris/main/install.sh | sudo bash
 # puis : http://raspberrypi.local:3000
 ```
 

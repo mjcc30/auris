@@ -5,7 +5,7 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
-use auris_core::{MutexExt, RwLockExt};
+use auris_core::{MutexExt, RwLockExt, contain_async};
 use serde::Serialize;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
@@ -145,22 +145,26 @@ pub fn spawn_session<IO: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
 
     tokio::spawn(async move {
         let mut buf: Vec<u8> = Vec::new();
-        loop {
-            tokio::select! {
-                res = read_frame(&mut rd, &mut buf) => match res {
-                    Ok(msg) => {
-                        if let Some(reply) = handle_incoming(&msg, &state) {
-                            let mut g = wr.lock().await;
-                            if write_frame(&mut *g, &reply).await.is_err() { break; }
+        // a panic on what the device sent closes this connection only (#1129)
+        let _ = contain_async(async {
+            loop {
+                tokio::select! {
+                    res = read_frame(&mut rd, &mut buf) => match res {
+                        Ok(msg) => {
+                            if let Some(reply) = handle_incoming(&msg, &state) {
+                                let mut g = wr.lock().await;
+                                if write_frame(&mut *g, &reply).await.is_err() { break; }
+                            }
                         }
+                        Err(_) => break,
+                    },
+                    _ = done_rx.changed() => {
+                        if *done_rx.borrow() { break; }
                     }
-                    Err(_) => break,
-                },
-                _ = done_rx.changed() => {
-                    if *done_rx.borrow() { break; }
                 }
             }
-        }
+        })
+        .await;
         state.write_or_recover().open = false;
         let _ = done_tx.send(true);
     });

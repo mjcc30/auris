@@ -37,7 +37,7 @@ pub(super) fn decode_payload(payload: &str) -> Vec<String> {
             .parse()
             .unwrap_or(0);
         i += 1; // skip ':'
-        let end = (i + len).min(chars.len());
+        let end = i.saturating_add(len).min(chars.len());
         out.push(chars[i..end].iter().collect());
         i = end;
     }
@@ -60,6 +60,13 @@ mod tests {
         assert_eq!(dec, packets);
         // EIO=3 concatenation without separator
         assert!(!enc.contains('\x1e'));
+    }
+
+    #[test]
+    fn a_length_beyond_the_payload_stops_at_its_end_1129() {
+        assert_eq!(decode_payload("99:2"), vec!["2".to_string()]);
+        let huge = format!("{}:2", usize::MAX);
+        assert_eq!(decode_payload(&huge), vec!["2".to_string()]);
     }
 
     #[test]
