@@ -69,7 +69,7 @@ jobs:
           cache: npm
           cache-dependency-path: ui/package-lock.json
       - run: npm ci --prefix ui && npm run build --prefix ui
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: ui-dist
           path: ui/dist
@@ -203,11 +203,11 @@ jobs:
         # sed drops the `*` that sha256sum writes on Windows (binary mode):
         # the updater only parses `<hex>  <name>` lines (#738).
         run: sha256sum auris-${{ matrix.target }}.* | sed 's/ \*/  /' > "checksums-${{ matrix.target }}.txt"
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.asset }}
           path: auris-${{ matrix.target }}.*
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: checksums-${{ matrix.target }}
           path: checksums-${{ matrix.target }}.txt
@@ -391,7 +391,7 @@ jobs:
               exit 1
             fi
           fi
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: deb-${{ matrix.arch }}
           path: |
@@ -459,7 +459,7 @@ jobs:
             rpm2cpio "$rpm" | (cd opened && cpio -idm)
             opened/usr/local/bin/auris version | grep -F "auris $V ("
           fi
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: rpm-${{ matrix.arch }}
           path: |
@@ -493,11 +493,11 @@ jobs:
           VERSION: v${{ needs.version.outputs.version }}
         shell: pwsh
         run: ./packaging/windows/build-installer.ps1 -Version $env:VERSION -AppDir app
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: installer-win
           path: auris-setup-x64.exe
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: checksums-installer-win
           path: checksums-installer-win.txt
@@ -546,7 +546,7 @@ jobs:
           flatpak install --user -y --bundle auris.flatpak
           flatpak info --user audio.auris.Auris | grep -E "Version: $V\$"
           flatpak run --user audio.auris.Auris version | grep -F "auris $V ("
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: flatpak-x64
           path: |

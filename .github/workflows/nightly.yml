@@ -50,7 +50,7 @@ jobs:
           cache: npm
           cache-dependency-path: ui/package-lock.json
       - run: npm ci --prefix ui && npm run build --prefix ui
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: ui-dist
           path: ui/dist
@@ -165,7 +165,7 @@ jobs:
           $version = (Select-String -Path crates/auris/Cargo.toml -Pattern '^version = "(.+)"')[0].Matches.Groups[1].Value
           ./packaging/windows/build-installer.ps1 -Version $version -AppDir target/${{ matrix.target }}/release
       # The installer and its checksum only exist on the Windows leg.
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: nightly-${{ matrix.target }}
           path: |

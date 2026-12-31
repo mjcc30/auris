@@ -91,7 +91,7 @@ jobs:
         env:
           CI: "1"
       - name: artefact téléchargeable
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: pr-${{ env.PR_NUMBER }}-screenshots
           path: |
@@ -129,7 +129,7 @@ jobs:
         run: |
           node e2e/visual-diff.mjs --before /tmp/shots-before --after /tmp/shots-after             --out /tmp/shots-diff --json /tmp/visual-diff.json --threshold 0.5
       - name: artefact diff visuel (PNG de diff + rapport JSON)
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: pr-${{ env.PR_NUMBER }}-visual-diff
           path: |

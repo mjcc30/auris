@@ -112,7 +112,7 @@ jobs:
         run: cargo llvm-cov --workspace --lcov --output-path lcov.info --fail-under-lines 60
       - name: résumé
         run: cargo llvm-cov --workspace --summary-only
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: coverage-lcov
           path: lcov.info
@@ -198,7 +198,7 @@ jobs:
       - run: npm test --prefix ui -- --run --passWithNoTests
       - run: npm run test:coverage --prefix ui
       - run: npm run test:scripts --prefix ui   # #478 : tests node:test de e2e/visual-diff.mjs
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: coverage-summary   # #479 : entrée "coverage" du scoring UX/UI/DX
           path: ui/coverage
@@ -225,7 +225,7 @@ jobs:
       - name: tests e2e (backend mock)
         run: npm run test:e2e
         working-directory: ui
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: uxdx-artifacts   # #479 : axe/console/labels/perf/overflow (e2e/uxdx.spec.ts)
@@ -350,7 +350,7 @@ jobs:
               commit -qm "docs(uxdx): score ${GITHUB_SHA:0:7}"
             git -C "$WORK" push -q origin HEAD:refs/heads/uxdx-history
           fi
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: uxdx-report
@@ -387,7 +387,7 @@ jobs:
           mkdir -p sb-artifacts
           cp coverage/storybook/coverage-summary.json sb-artifacts/storybook-coverage.json
           cp sb-results.json sb-artifacts/
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: storybook-artifacts

@@ -373,7 +373,7 @@ jobs:
           [ -f mutants.out/outcomes.json ] || printf '{"outcomes":[]}' > mutants.out/outcomes.json
       - name: upload rapport mutants
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: mutants-report-scoped-${{ matrix.crate }}-${{ matrix.shard }}
           path: mutants.out
@@ -489,7 +489,7 @@ jobs:
           [ -f mutants.out/outcomes.json ] || printf '{"outcomes":[]}' > mutants.out/outcomes.json
       - name: upload rapport mutants
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: mutants-report-${{ matrix.crate }}-${{ matrix.shard }}
           path: mutants.out
