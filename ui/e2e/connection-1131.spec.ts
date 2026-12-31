@@ -60,6 +60,24 @@ test.describe("Network cut (#1131)", () => {
     await expect(title(page)).toContainText("File d'attente");
   });
 
+  test("first load, a long queue still arriving: no window, one socket", async ({ page }) => {
+    let sockets = 0;
+    await page.routeWebSocket(/\/ws\?/, (ws) => {
+      sockets++;
+      const server = ws.connectToServer();
+      // opened at once, its messages 8 s later, as a long queue on a slow link
+      const held: (string | Buffer)[] = [];
+      let arrived = false;
+      server.onMessage((m) => { if (arrived) ws.send(m); else held.push(m); });
+      setTimeout(() => { arrived = true; held.forEach((m) => ws.send(m)); }, 8000);
+    });
+    await page.goto("/");
+    await watch(page);
+    await page.waitForTimeout(9000);
+    expect(await sawLost(page)).toBe(false);
+    expect(sockets).toBe(1);
+  });
+
   test("another version of the server: the page is reloaded", async ({ page }) => {
     await openQueue(page);
     await page.request.post("/api/__test/build", { data: { git: "v0.9.1-1-gnewbuild" } });

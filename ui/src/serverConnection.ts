@@ -18,7 +18,8 @@ export const RETRY_MAX_MS = 2000;
 /**
  * A socket still silent after this long is given up: the server sends the state at once.
  * That state holds the whole queue when it changed, slow to arrive on a slow link: each
- * socket given up this way doubles the time, up to the limit, until one answers.
+ * socket that opened and is given up this way doubles the time, up to the limit, until
+ * one answers. One that never opened was only connecting: the time stays.
  */
 export const OPEN_TIMEOUT_MS = 5000;
 export const OPEN_TIMEOUT_MAX_MS = 60_000;
@@ -40,6 +41,7 @@ export class ServerLink {
   private lost = false;
   private answered = false;
   private everAnswered = false;
+  private everFailed = false;
   private opened = 0;
   private delay = RETRY_FIRST_MS;
   private giveUp = OPEN_TIMEOUT_MS;
@@ -88,10 +90,20 @@ export class ServerLink {
     try { ws = new WebSocket(this.opts.url()); }
     catch { this.failed(); return; }
     this.ws = ws;
-    this.openTimer = setTimeout(() => {
-      this.giveUp = Math.min(this.giveUp * 2, OPEN_TIMEOUT_MAX_MS);
+    let open = false;
+    const giveUp = () => {
+      if (open) this.giveUp = Math.min(this.giveUp * 2, OPEN_TIMEOUT_MAX_MS);
       this.failed();
-    }, this.giveUp);
+    };
+    this.openTimer = setTimeout(giveUp, this.giveUp);
+    ws.onopen = () => {
+      open = true;
+      // the page load: no server was lost, a long queue is only slow to arrive
+      if (this.everFailed) return;
+      this.stopCounting();
+      clearTimeout(this.openTimer);
+      this.openTimer = setTimeout(giveUp, OPEN_TIMEOUT_MAX_MS);
+    };
     ws.onclose = () => this.failed();
     ws.onmessage = (e) => {
       // the first message, not `open`: a proxy can accept a socket without a server behind it
@@ -116,11 +128,12 @@ export class ServerLink {
     this.ws = null;
     this.answered = false;
     if (!ws) return;
-    ws.onmessage = ws.onclose = null;
+    ws.onopen = ws.onmessage = ws.onclose = null;
     ws.close();
   }
 
   private failed(): void {
+    this.everFailed = true;
     this.drop();
     if (takeRestartAsked()) this.setLost(true);
     else this.count();

@@ -6,11 +6,14 @@ import { LOST_AFTER_MS, OPEN_TIMEOUT_MAX_MS, OPEN_TIMEOUT_MS, RETRY_FIRST_MS, RE
 
 class FakeSocket {
   static all: FakeSocket[] = [];
+  onopen: (() => void) | null = null;
   onmessage: ((e: { data: string }) => void) | null = null;
   onclose: (() => void) | null = null;
   closed = false;
   constructor(readonly url: string) { FakeSocket.all.push(this); }
   close() { this.closed = true; }
+  /** The handshake is done: the message may still be on its way. */
+  accept() { this.onopen?.(); }
   /** The server answers. */
   say(data = "hello") { this.onmessage?.({ data }); }
   /** The network drops it. */
@@ -137,8 +140,9 @@ describe("ServerLink (#1131)", () => {
     connected();
     // every new socket answers after 8 s: a long queue on a slow link
     vi.stubGlobal("WebSocket", class extends FakeSocket {
+      private opening = setTimeout(() => this.accept(), 100);
       private answer = setTimeout(() => this.say("queue"), 8000);
-      close() { clearTimeout(this.answer); super.close(); }
+      close() { clearTimeout(this.opening); clearTimeout(this.answer); super.close(); }
     });
     last().drop();
     await wait(30_000);
@@ -146,16 +150,67 @@ describe("ServerLink (#1131)", () => {
     expect(shown).toEqual([true, false]);
   });
 
-  it("gives a silent socket twice as long each time, up to a limit, until an answer", async () => {
-    /** How long the socket just opened is kept. */
-    const kept = async () => {
-      const socket = last();
-      let ms = 0;
-      while (!socket.closed) { await wait(500); ms += 500; }
-      while (last() === socket) await wait(100);
-      return ms;
-    };
+  it("does not cover the first load while its message is still arriving", async () => {
     link.start();
+    await wait(100);
+    last().accept();
+    await wait(7900);
+    expect(sockets()).toHaveLength(1);
+    expect(shown).toEqual([]);
+    last().say("queue");
+    expect(messages).toEqual(["queue"]);
+    await wait(OPEN_TIMEOUT_MAX_MS);
+    expect(sockets()).toHaveLength(1);
+    expect(shown).toEqual([]);
+  });
+
+  it("gives up a first socket that opened and stays silent", async () => {
+    link.start();
+    const first = last();
+    first.accept();
+    await wait(OPEN_TIMEOUT_MAX_MS - 1);
+    expect(first.closed).toBe(false);
+    await wait(1);
+    expect(first.closed).toBe(true);
+    await wait(RETRY_FIRST_MS);
+    expect(sockets()).toHaveLength(2);
+    await wait(LOST_AFTER_MS);
+    expect(shown).toEqual([true]);
+  });
+
+  it("says the server is lost when the first socket opens and closes at once", async () => {
+    link.start();
+    // a proxy that accepts, then closes: no server behind it
+    for (let ms = 0; ms < LOST_AFTER_MS; ms += 100) {
+      if (!last().closed) { last().accept(); last().drop(); }
+      await wait(100);
+    }
+    expect(shown).toEqual([true]);
+  });
+
+  it("after a failure, an open socket without a message still counts as away", async () => {
+    link.start();
+    last().drop();
+    await wait(RETRY_FIRST_MS);
+    last().accept();
+    await wait(LOST_AFTER_MS);
+    expect(shown).toEqual([true]);
+  });
+
+  /** How long the socket just made is kept, opened or still connecting. */
+  async function kept(opens = true) {
+    const socket = last();
+    if (opens) socket.accept();
+    let ms = 0;
+    while (!socket.closed) { await wait(500); ms += 500; }
+    while (last() === socket) await wait(100);
+    return ms;
+  }
+
+  it("gives a silent socket twice as long each time, up to a limit, until an answer", async () => {
+    link.start();
+    last().drop();
+    await wait(RETRY_FIRST_MS);
     const times: number[] = [];
     for (let i = 0; i < 6; i++) times.push(await kept());
     const max = OPEN_TIMEOUT_MAX_MS;
@@ -166,12 +221,21 @@ describe("ServerLink (#1131)", () => {
     expect(await kept()).toBe(OPEN_TIMEOUT_MS);
   });
 
+  it("does not wait longer for a socket that never opened", async () => {
+    link.start();
+    const times: number[] = [];
+    // a device that is starting again: the connection hangs
+    for (let i = 0; i < 4; i++) times.push(await kept(false));
+    expect(times).toEqual(Array(4).fill(OPEN_TIMEOUT_MS));
+  });
+
   it("no longer listens to a socket it gave up", async () => {
     connected();
     const old = last();
     old.drop();
     await wait(500);
     // what the browser would still deliver goes to these
+    expect(old.onopen).toBeNull();
     expect(old.onmessage).toBeNull();
     expect(old.onclose).toBeNull();
     old.say("late");
