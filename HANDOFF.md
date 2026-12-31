@@ -11,6 +11,23 @@
 - #934 waits for the CasaOS guide to be followed on a real CasaOS.
 - Open follow-ups: #1110 (web page control to make a smart playlist a normal one; the server part is done), #1112 (lost tracks), #1117 (Automix jump), #1118 (MPD start), #1121 (flaky MPD tests).
 
+## 2026-12-31: online tracks (#1138, #1139, #1152, #1159)
+
+- Online tracks keep their title, artist, album and duration, also when a single one is clicked (Deezer, Tidal, Jamendo, YouTube), and their cover shows in the queue and the player (#1138).
+- Volumio apps: "add to queue" and "replace and play" give the tracks of an online album or playlist (#1139).
+- Qobuz: the discover tags are listed again and filter their playlists (#1152).
+- Qobuz: the search finds albums, artists and tracks again, and one service no longer hides the results of the others (#1159).
+- **Known until #1112 is merged**: over socket.io, a track added right after "replace and play" or "clear queue" can be lost.
+
+## 2026-12-31: artist radio (#1132)
+
+- The genre comes from the library, then from MusicBrainz (shared client, `lastfm/musicbrainz.rs`, one retry after a 503). `directory_tags` (`radios/artist.rs`) asks the directory for the exact genres, then their parts, then their last words, 8 calls per step.
+- Do not change `split_genres` (`mix.rs`) for this: Instant Mix and Flow share it.
+- **Pitfall**: the directory writes R&B `rnb`; the tag `r&b` alone gives nothing.
+- **Pitfall**: `play_queue` is asynchronous: a test of a route that plays waits for `engine.state().queue`.
+- **Measured** on a Raspberry Pi with a copy of a real library (16,817 tracks), MusicBrainz busy: 1 artist of 12 with a genre started a radio before, 11 of 12 after.
+- **Open**: HLS stations start without sound (#1145).
+
 ## 2026-12-30: a panic stops one feature, not Auris (#1129, PR #1146)
 
 - **How it works**: `panic = "abort"` is gone. `auris_core::abort_on_panic`, the first line of `main`, logs every panic, then stops the process, except inside `contain` or `contain_async` (`auris-core/src/contain.rs`): there the panic becomes `AurisError::Internal` (HTTP 500, no detail for the client).
@@ -42,8 +59,9 @@
 - **Pitfall**: a new online source goes in `is_catalogue` (`manager/catalogue.rs`) and in the `cacheable` list of `browse` (`manager/mod.rs`).
 - **Pitfall**: `/api/queue/clear` answers before the engine has emptied the queue. A script that clears then adds must wait for the empty queue, or it reads the old one.
 - **Measured** on a Raspberry Pi (real USB DAC), a NAS, umbrelOS and a Linux container: one false entry before, every track in order after, and the next track starts by itself.
-- **Open**: artist and album of Tidal and Jamendo tracks, track covers of Deezer, Tidal, Jamendo and YouTube (#1138), Volumio `addToQueue` on a folder (#1139), the page clears the queue before a refused "Clear queue and play" (#1140).
-- **Not tried**: a real Qobuz, Tidal or Jamendo account.
+- **Open**: the page clears the queue before a refused "Clear queue and play" (#1140).
+- **Tried after the merge** with a real Qobuz account on a Raspberry Pi: an album of 31 tracks and a playlist of 114, in order, with sound.
+- **Not tried**: a real Tidal or Jamendo account.
 
 ## 2026-12-29: engine, Tidal and web server split (#864, #619)
 

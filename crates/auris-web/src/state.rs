@@ -74,7 +74,8 @@ pub struct AppState {
     pub config_restore_sink: Option<ConfigRestoreSink>,
     /// Lists audio devices (default `AudioOutput::devices`).
     pub device_lister: Option<DeviceLister>,
-    /// External HTTP GET (lrclib lyrics, Wikipedia bio). `None` = real reqwest.
+    /// External HTTP GET (lrclib lyrics, Wikipedia bio, radio directory of the
+    /// artist radio). `None` = real reqwest.
     pub ext_http: Option<ExtHttpGet>,
     /// Data directory (storage, logs, factory reset).
     pub data_dir: PathBuf,
