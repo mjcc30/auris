@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock, mpsc};
 use std::time::Duration;
 
-use auris_core::{AurisError, MutexExt, Result, to_hex, write_atomic};
+use auris_core::{AurisError, MutexExt, Result, contain, to_hex, write_atomic};
 use sha2::{Digest, Sha256};
 
 use crate::disk::{Index, Tree};
@@ -256,7 +256,7 @@ pub(crate) fn within(
     f: impl FnOnce() -> Result<()> + Send + 'static,
 ) -> Result<()> {
     let (done, result) = mpsc::channel();
-    std::thread::spawn(move || done.send(f()));
+    std::thread::spawn(move || done.send(contain(f).unwrap_or_else(Err)));
     result.recv_timeout(limit).unwrap_or_else(|_| {
         Err(AurisError::other(format!(
             "the disk did not answer in {} s, is it full?",

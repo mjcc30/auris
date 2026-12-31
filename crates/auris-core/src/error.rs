@@ -29,12 +29,18 @@ pub enum AurisError {
     /// Nothing was written, the message is meant for the user (#956).
     #[error("{0}")]
     DiskFull(String),
+    /// Nothing to put in the queue, the message is meant for the user (#1134).
+    #[error("{0}")]
+    Unplayable(String),
     #[error("erreur de mise a jour: {0}")]
     Update(String),
     #[error("io: {0}")]
     Io(#[from] std::io::Error),
     #[error("json: {0}")]
     Json(#[from] serde_json::Error),
+    /// A contained panic (#1129): its details are only in the log.
+    #[error("internal error, see the log of the server")]
+    Internal,
     #[error("autre: {0}")]
     Other(String),
 }

@@ -18,13 +18,13 @@ pub(crate) fn router() -> Router<AppState> {
 
 pub async fn get_status(State(s): State<AppState>) -> Json<auris_sources::ytdlp::StatusReport> {
     let dd = s.data_dir.clone();
-    let res = tokio::task::spawn_blocking(move || auris_sources::ytdlp::status(&dd)).await;
+    let res = auris_sources::blocking(move || auris_sources::ytdlp::status(&dd)).await;
     Json(res.unwrap_or_else(|_| auris_sources::ytdlp::status(&s.data_dir)))
 }
 
 pub async fn post_install(State(s): State<AppState>) -> Json<serde_json::Value> {
     let dd = s.data_dir.clone();
-    let res = tokio::task::spawn_blocking(move || auris_sources::ytdlp::install(&dd)).await;
+    let res = auris_sources::blocking(move || auris_sources::ytdlp::install(&dd)).await;
     match res {
         Ok(Ok(i)) => Json(serde_json::to_value(i).unwrap_or_default()),
         Ok(Err(e)) => Json(serde_json::json!({ "installed": false, "error": e.to_string() })),

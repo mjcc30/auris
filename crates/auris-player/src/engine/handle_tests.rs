@@ -195,3 +195,10 @@ fn a_chosen_dac_does_not_hide_the_output_asked_after_it_1113() {
         assert_eq!(shown(&e), (OutputMode::Local, name("dac")));
     }
 }
+
+#[test]
+fn the_position_never_passes_the_length_of_the_track_1078() {
+    assert_eq!(position_shown(44_100, 44_100, 9.02), 1.0);
+    assert_eq!(position_shown(398_336, 44_100, 9.02), 9.02);
+    assert_eq!(position_shown(88_200, 44_100, 0.0), 2.0, "a live stream");
+}

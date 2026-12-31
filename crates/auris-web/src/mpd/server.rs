@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::task::Poll;
 use std::time::Duration;
 
-use auris_core::{DEFAULT_MPD_PORT, MpdError, MpdStatus, MutexExt};
+use auris_core::{DEFAULT_MPD_PORT, MpdError, MpdStatus, MutexExt, contain_async};
 use tokio::net::{TcpListener, TcpSocket};
 use tokio::sync::watch;
 use tokio::task::{JoinHandle, JoinSet};
@@ -123,7 +123,8 @@ async fn accept_loop(listener: Slot, state: AppState, follower: Follower) {
             Some(Ok((sock, peer))) => {
                 let (state, told) = (state.clone(), told.clone());
                 clients.spawn(async move {
-                    if let Err(e) = serve(sock, state, told).await {
+                    // a panic closes this connection only (#1129)
+                    if let Ok(Err(e)) = contain_async(serve(sock, state, told)).await {
                         tracing::debug!("mpd {peer}: {e}");
                     }
                 });

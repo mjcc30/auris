@@ -89,6 +89,15 @@ MiB"}`. The other routes that read JSON keep a limit of 2 MB.
 | DELETE | `/api/queue/{index}` | removes |
 | POST | `/api/queue/clear` | clears (and stops) |
 
+A folder given to `/api/player/play`, `/api/queue/add` or `/api/queue/add-next`
+becomes its tracks, never one entry of the queue. Local, USB, SMB, UPnP and
+archive.org folders are walked with their sub-folders. A folder of an online
+service (Qobuz, Tidal, Deezer, Jamendo, YouTube, Spotify), and an archive.org
+page of items, gives its own tracks only, in the order of its list. A folder
+without such a track, or a service that does not answer, is refused (`400`, a
+sentence in `error`) and the queue stays as it is. An empty local or network
+folder is refused by `play` and adds nothing with the two others.
+
 ## Library
 
 | Method | Route | Description |
@@ -106,6 +115,22 @@ MiB"}`. The other routes that read JSON keep a limit of 2 MB.
 | GET | `/api/library/albums/{id}/export` | exports the album as ZIP (tracks + covers) |
 | POST | `/api/library/scan` | `{source_id?}` starts a scan (all sources if omitted) |
 | GET | `/api/library/scan/status` | scan progress |
+
+## Artist radio
+
+| Method | Route | Description |
+|---|---|---|
+| GET | `/api/radios/artist?name=…` | web radios of the artist's genre: `{artist, tag, stations}` |
+| POST | `/api/radios/artist-radio` | `{name}`: plays up to 8 of those radios → `{artist, tag, count, state}` |
+
+The radio button of a track or of an artist uses the second route. The genre is chosen as follows (#1132):
+
+1. the genres of the artist's tracks in the library (several genres in one tag are separated by `;`), the most frequent first. Tracks are matched on the artist name, ignoring case, or on the album artist when no track of that artist has a genre;
+2. only when none of them gives at least 3 stations in the radio-browser.info directory: the tags of the artist on MusicBrainz, with the switch and address of the MusicBrainz settings and at most one request per second. A busy MusicBrainz (503) is asked once more after its `Retry-After`, 3 s at most; one that is out of reach is given up after 5 s. A genre found this way is kept in memory until the server restarts or the settings change.
+
+In both steps the directory is asked for each genre as it is written, then for its parts (`Rap/Hip Hop` → `rap`, `hip hop`; separators `/`, `,`, `&`, `|` and line breaks), then for the parts without their first words (`Speed Metal` → `metal`), at most 8 calls per step. `R&B` is looked up as `rnb`, its name in the directory. `tag` in the answer is the one that gave the stations.
+
+A failure answers 400 with `{error}`, one sentence in French for the page: no radio for this artist, MusicBrainz did not give the genre, or the radio directory does not answer (a call failed and no other genre gave a radio; the search stops at the second failed call). The detail is in the server log.
 
 ## Sources & browsing
 

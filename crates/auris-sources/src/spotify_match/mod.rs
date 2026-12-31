@@ -101,9 +101,7 @@ fn store(manager: &SourcesManager) -> Result<Arc<dyn MatchOverrides>> {
 /// The Spotify track behind `key`, read on open.spotify.com.
 async fn spotify_track_info(key: &str) -> Result<SpotifyTrack> {
     let link = parse_link(key).ok_or_else(|| AurisError::InvalidUri(key.to_string()))?;
-    let entity = tokio::task::spawn_blocking(move || fetch(&link))
-        .await
-        .map_err(|e| AurisError::other(format!("spotify (join): {e}")))??;
+    let entity = crate::blocking(move || fetch(&link)).await??;
     entity
         .tracks
         .into_iter()

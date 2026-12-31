@@ -70,7 +70,10 @@ pub(in crate::engine) fn apply_cmd(
             *automix = true;
             true
         }
-        WorkerCmd::SetTempoRatio(_) => true,
+        WorkerCmd::SetTempoRatio(_) => {
+            *automix = false;
+            true
+        }
     }
 }
 

@@ -10,6 +10,9 @@
 # Chaque job pousse des tags suffixés `<tag>-amd64` / `<tag>-arm64` (cache GHA
 # scopé par arch) ; le job `manifest` recrée ensuite les tags multi-arch
 # (`edge`, `sha-*`, semver, `latest`) via `docker buildx imagetools create`.
+#
+# #985: on a version tag, `build` only pushes `staging-vX.Y.Z-<arch>`. The final
+# tags wait for the `approve` job (`release` environment, GitHub release there).
 name: docker
 
 on:
@@ -71,9 +74,14 @@ jobs:
       - name: Tags suffixés par plateforme
         id: ptags
         run: |
+          tags="${{ steps.meta.outputs.tags }}"
+          # #985: nothing named after the version is public before the approval.
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            tags="ghcr.io/${{ github.repository_owner }}/auris:staging-$GITHUB_REF_NAME"
+          fi
           {
             echo "list<<EOF"
-            printf '%s\n' "${{ steps.meta.outputs.tags }}" | sed "s|$|-${{ matrix.arch }}|"
+            printf '%s\n' "$tags" | sed "s|$|-${{ matrix.arch }}|"
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
 
@@ -92,9 +100,30 @@ jobs:
           # provenance désactivé : non supporté en build par plateforme (matrice)
           provenance: false
 
+  # #985: a version is public only once the `release` environment is approved, as
+  # in release.yml, and once its GitHub release exists. Skipped for `main`.
+  approve:
+    name: approbation de la version
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      # release.yml failed, refused or still waiting: no release, so no tags.
+      # Publish it first, then re-run the failed jobs of this run.
+      - name: La release existe
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY"
+
   manifest:
     name: manifest multi-arch (tags finaux)
-    needs: build
+    needs: [build, approve]
+    # A skipped `approve` (main) must not skip this job; a refused or failed one
+    # (version tag) must.
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.approve.result == (startsWith(github.ref, 'refs/tags/v') && 'success' || 'skipped') }}
     runs-on: ubuntu-latest
     steps:
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
@@ -124,12 +153,14 @@ jobs:
           # ne PAS faire une boucle `for` directement sur cette sortie — la
           # newline casse la liste du for (syntax error, #524). Boucle ligne à ligne.
           while IFS= read -r t; do
-            bare="${t#$img:}"
-            echo "manifest: $img:$bare <- $bare-amd64 + $bare-arm64"
+            # A version comes from its staging images, pushed before the approval (#985).
+            src="$t"
+            if [[ "$GITHUB_REF" == refs/tags/v* ]]; then src="$img:staging-$GITHUB_REF_NAME"; fi
+            echo "manifest: $t <- $src-amd64 + $src-arm64"
             docker buildx imagetools create \
-              -t "$img:$bare" \
-              "$img:$bare-amd64" \
-              "$img:$bare-arm64"
+              -t "$t" \
+              "$src-amd64" \
+              "$src-arm64"
           done <<EOF
           ${{ steps.meta.outputs.tags }}
           EOF
