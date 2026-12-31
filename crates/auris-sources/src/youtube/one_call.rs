@@ -11,9 +11,9 @@ use super::search_sync;
 use crate::manager::prepare::{WantedWhileHeld, cancel_flag, check_wanted};
 
 /// Longest yt-dlp for one track, a search or a link (#1170): the next ones wait
-/// for it. It takes about 3 s on a PC, and 164 s to give up by itself, with its
-/// own reason, on a network that no longer answers: only a hang goes further.
-pub(super) const TRACK_LIMIT: Duration = Duration::from_secs(180);
+/// for it, and so does the listener. It takes about 5 s on a Raspberry Pi. On a
+/// silent network it would give its own reason, but only after 164 s: too long.
+pub(super) const TRACK_LIMIT: Duration = Duration::from_secs(60);
 
 /// The last search given up while it ran, and what it found: (source, text).
 type GivenUp = Option<((String, String), Vec<BrowseEntry>)>;
@@ -83,7 +83,7 @@ mod tests {
         let waited = start.elapsed();
         let _ = std::fs::remove_dir_all(dir);
         assert!(
-            error.contains("yt-dlp ne répond pas (arrêté après 1 s)"),
+            error.contains("n'a pas répondu à temps (yt-dlp arrêté après 1 s)"),
             "{error}"
         );
         assert!(

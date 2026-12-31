@@ -121,7 +121,9 @@ fn ytdlp_path() -> Result<String> {
 
 fn no_answer(cmd: &str, err: &std::io::Error) -> AurisError {
     if err.kind() == std::io::ErrorKind::TimedOut {
-        return AurisError::other(format!("YouTube: yt-dlp ne répond pas ({err})"));
+        return AurisError::other(format!(
+            "YouTube: le réseau ou YouTube n'a pas répondu à temps (yt-dlp {err})"
+        ));
     }
     AurisError::other(format!(
         "YouTube: binaire yt-dlp introuvable ({cmd}: {err}) — installez-le \
