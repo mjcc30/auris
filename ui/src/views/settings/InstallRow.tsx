@@ -2,9 +2,10 @@ import { AddToHomeButton, IosInstallSteps, useInstall } from "../../components/I
 import { t } from "../../i18n";
 import { offerInstallAgain } from "../../pwaInstall";
 import { SetRow } from "./primitives";
+import type { Say } from "../../components/Toast";
 
 /** Settings > System: install the app, or bring back the closed line (#898). */
-export function InstallRow({ say }: { say: (m: string) => void }) {
+export function InstallRow({ say }: { say: Say }) {
   const { ready, dismissed, platform, installed } = useInstall();
   if (installed) return null;
   const desc = platform === "ios" ? <IosInstallSteps />

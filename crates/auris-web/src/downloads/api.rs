@@ -129,6 +129,7 @@ pub async fn delete_job(
     if let Some(j) = s.downloads.list().into_iter().find(|j| j.id == id)
         && let Some(root) = local_downloads_root(&s)
     {
+        auris_sources::folder_answers(root.parent().unwrap_or(&root)).await?;
         if let Some(part) = safe_join(&root, &format!(".{id}.part")) {
             let _ = std::fs::remove_file(part);
         }

@@ -1,6 +1,6 @@
 //! Tidal JSON -> browse entries (folders, tracks, pages, feeds).
 
-use auris_core::BrowseEntry;
+use auris_core::{BrowseEntry, EntryMeta};
 use serde_json::Value;
 
 use super::json::{get_f64, get_str, get_u64, unwrap_item};
@@ -39,10 +39,47 @@ fn track_name(t: &Value) -> String {
     )
 }
 
+/// Tags of a track (#1138), as its list gives them.
+fn track_meta(t: &Value) -> EntryMeta {
+    let title = get_str(t, "title").unwrap_or_default();
+    let title = match get_str(t, "version").filter(|v| !v.is_empty()) {
+        Some(v) => format!("{title} ({v})"),
+        None => title,
+    };
+    let artist = t
+        .get("artist")
+        .filter(|a| !a.is_null())
+        .or_else(|| t.get("artists").and_then(|a| a.get(0)))
+        .and_then(|a| get_str(a, "name"));
+    EntryMeta {
+        title,
+        artist: artist.unwrap_or_default(),
+        album: t
+            .get("album")
+            .and_then(|a| get_str(a, "title"))
+            .unwrap_or_default(),
+        duration_secs: get_f64(t, "duration").filter(|d| *d > 0.0),
+        track_number: get_u64(t, "trackNumber").map(|n| n as u32),
+        year: None,
+        external_url: None,
+    }
+}
+
+/// The cover of a track, 640 px wide: built from the picture id of its album.
+pub(super) fn picture_of(t: &Value) -> Option<String> {
+    let id = get_str(t.get("album")?, "cover")?;
+    let plain = !id.is_empty() && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-');
+    plain.then(|| {
+        let path = id.replace('-', "/");
+        format!("https://resources.tidal.com/images/{path}/640x640.jpg")
+    })
+}
+
 pub(super) fn track_entry(src_id: &str, t: &Value) -> Option<BrowseEntry> {
     let t = unwrap_item(t);
     let id = get_u64(t, "id").map(|n| n.to_string())?;
     let quality = get_str(t, "audioQuality").unwrap_or_else(|| "LOSSLESS".into());
+    crate::cache::put_cover("tidal", &id, picture_of(t).as_deref());
     Some(BrowseEntry {
         name: track_name(t),
         uri: make_uri(src_id, &format!("track/{id}")),
@@ -50,7 +87,7 @@ pub(super) fn track_entry(src_id: &str, t: &Value) -> Option<BrowseEntry> {
         size: None,
         format: Some(format_for_quality(&quality)),
         is_audio: true,
-        meta: None,
+        meta: Some(track_meta(t)),
     })
 }
 

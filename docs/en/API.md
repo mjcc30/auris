@@ -98,6 +98,12 @@ without such a track, or a service that does not answer, is refused (`400`, a
 sentence in `error`) and the queue stays as it is. An empty local or network
 folder is refused by `play` and adds nothing with the two others.
 
+`addToQueue` and `replaceAndPlay` of the Volumio API (`/api/v1/…` and
+socket.io) give a `src://` address the same tracks. They refuse an unknown
+source, a missing file and a file that is not audio (`400` on REST). Over
+socket.io, what changes the queue runs in the order it was sent, and `stop` or
+`pause` cancels a `play` still listing its folder.
+
 ## Library
 
 | Method | Route | Description |
@@ -107,7 +113,7 @@ folder is refused by `play` and adds nothing with the two others.
 | GET | `/api/library/albums/{id}` | `{album, tracks, cover_url}` |
 | GET | `/api/library/artists` | artists |
 | GET | `/api/library/artists/{id}` | `{artist, albums, tracks, cover_url}` — full artist page |
-| GET | `/api/library/search?q=...` | full-text search (title/artist/album/genre) over tracks |
+| GET | `/api/library/search?q=...` | full-text search (title/artist/album/genre) over tracks. `sources` (online services) keeps 30 results per service, counted apart for what plays and for folders; `total` counts them all |
 | GET | `/api/library/cover/{track_id}` | image (JPEG/PNG) |
 | GET | `/api/lyrics/{track_id}` | lyrics: `{source: "tag"|"lrclib"|"none", plain, synced: [[secs, line], ...]}` — embedded USLT/LYRICS (LRC) tag first, fallback [lrclib.net](https://lrclib.net); unknown track → 400. A track outside the library (Spotify link, direct URL — deliberately not recorded, #777) falls back to the engine's current or queued track with the same id (#833): `{source: "none"}` with empty lyrics, never probing the stream or querying lrclib |
 | GET | `/api/lyrics/lookup?artist=...&title=...` | lyrics by artist and title, for the track a web radio announces (#672): same shape as `/api/lyrics/{track_id}` with `track_id: null`, read from lrclib.net only (`source`: `lrclib` / `none`); a blank `artist` or `title` answers `none` without any request. The player state (`/api/state`, WebSocket) gives the pair in `stream_track: {artist, title}`, parsed from the ICY `stream_title` and absent when the station sends no `Artist - Title` |
@@ -144,7 +150,7 @@ A failure answers 400 with `{error}`, one sentence in French for the page: no ra
 | POST | `/api/sources/{id}/test-playback` | playback probe (#538/#540, Qobuz & Tidal): resolves a track's signed stream URL server-side — body `{trackId?}` (default: first audio favorite); the URL is never returned, only `{ok, track_id, track, format}` |
 | GET | `/api/browse?uri=...` | folder contents (`src://id/...`, `upnp://...`, m3u URL) |
 | GET | `/api/browse/tree?uri=...` | **recursive** walk (audio files; a file = itself) |
-| GET | `/api/browse/cover?uri=...` | folder cover: the folder's `cover.jpg`/`folder.jpg`/…, else the embedded cover of the 1st audio file (404 if none) |
+| GET | `/api/browse/cover?uri=...` | folder cover: the folder's `cover.jpg`/`folder.jpg`/…, else the embedded cover of the 1st audio file (404 if none). A track of an online service (Qobuz, Tidal, Deezer, Jamendo, YouTube) gets the picture of its service, taken from the list that showed it |
 | GET | `/api/usb/devices` | removable disks detected by the OS (`[{label, path}]`) |
 | GET | `/api/upnp/discover` | UPnP servers on the LAN |
 | POST | `/api/spotify/resolve` | `{url}` (`open.spotify.com/…` or `spotify:…` link: track, album, playlist, artist) → `{kind, name, tracks, cover_url?, artist?, year?}`, read without an account (#582): the embed page gives an anonymous token, then the whole album or playlist is read through the web player API (#852; the embed page, at most 100 tracks, is the fallback). `cover_url`, `artist` (album artists or playlist owner) and `year` feed the header of the album view. A track in the library keeps its URI; the others get `spotify:track:<id>`, matched on Qobuz, Tidal then YouTube when played. Play them with `POST /api/player/play {queue, index}`. An artist gives its top 10 |

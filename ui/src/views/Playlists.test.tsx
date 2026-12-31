@@ -1,64 +1,22 @@
 // #1110: a smart playlist becomes a normal one, with the songs on display.
-// The repository has no DOM library: just enough DOM for react-dom to mount the
-// page; a click calls the React handler of the node. The track table is replaced
-// by a stub that notes what it was given.
+// Mounted with react-dom (see testDom.ts). The track table is replaced by a
+// stub that notes what it was given.
 
 import { act } from "react";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { type Playlist, type Track } from "../api";
 import { clearCache } from "../pageCache";
+import { all, El, host as newHost, installDom, propsOf } from "../testDom";
 
 const table = vi.hoisted(() => ({ props: null as null | { tracks: { id: string }[]; onMove?: unknown } }));
 vi.mock("../components/TrackTable", () => ({ TrackTable: (props: typeof table.props) => { table.props = props; return null; } }));
 
 import { Playlists } from "./Playlists";
 
-class El {
-  childNodes: El[] = [];
-  parentNode: El | null = null;
-  style = { setProperty() {} };
-  constructor(readonly nodeType: number, readonly nodeName: string, public nodeValue = "") {}
-  get tagName() { return this.nodeName; }
-  get ownerDocument() { return doc; }
-  get namespaceURI() { return "http://www.w3.org/1999/xhtml"; }
-  get textContent(): string { return this.nodeType === 3 ? this.nodeValue : this.childNodes.map((c) => c.textContent).join(""); }
-  set textContent(v: string) { this.childNodes = v ? [new El(3, "#text", v)] : []; }
-  appendChild(c: El) { return this.insertBefore(c, null); }
-  insertBefore(c: El, ref: El | null) {
-    c.parentNode?.removeChild(c);
-    this.childNodes.splice(ref ? this.childNodes.indexOf(ref) : this.childNodes.length, 0, c);
-    c.parentNode = this;
-    return c;
-  }
-  removeChild(c: El) {
-    this.childNodes.splice(this.childNodes.indexOf(c), 1);
-    c.parentNode = null;
-    return c;
-  }
-  setAttribute() {}
-  removeAttribute() {}
-  addEventListener() {}
-  removeEventListener() {}
-}
-const doc = Object.assign(new El(9, "#document"), {
-  activeElement: null,
-  querySelector: () => null,
-  createElement: (name: string) => new El(1, name.toUpperCase()),
-  createElementNS: (_ns: string, name: string) => new El(1, name),
-  createTextNode: (text: string) => new El(3, "#text", text),
-});
-const all = (el: El): El[] => [el, ...el.childNodes.flatMap(all)];
-const propsOf = (el: El) => Object.entries(el).find(([k]) => k.startsWith("__reactProps$"))?.[1] as { className?: string; onClick?: () => void } | undefined;
-
 const confirm = vi.fn();
 let createRoot: typeof import("react-dom/client").createRoot;
-beforeAll(async () => {
-  vi.stubGlobal("window", { document: doc, HTMLIFrameElement: class {}, addEventListener() {}, removeEventListener() {}, confirm });
-  vi.stubGlobal("document", doc);
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  ({ createRoot } = await import("react-dom/client"));
-});
+beforeAll(async () => { createRoot = await installDom({ confirm }); });
 afterAll(() => { vi.unstubAllGlobals(); });
 
 // The server: a playlist created smart holds no songs of its own.
@@ -94,7 +52,7 @@ async function openPlaylist() {
   const run = async (fn: () => Promise<unknown>, ok?: string) => {
     try { await fn(); if (ok) say(ok); } catch (e) { say((e as Error).message); }
   };
-  const host = new El(1, "DIV");
+  const host = newHost();
   const root = createRoot(host as unknown as Element);
   await act(async () => root.render(<Playlists act={run} say={say} playAll={() => {}} />));
   const button = (text: string) => all(host).find((e) => e.nodeName === "BUTTON" && e.textContent.includes(text));

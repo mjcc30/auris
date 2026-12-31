@@ -340,6 +340,26 @@ pub(super) fn tag_dir(src_id: &str, tag: &Value) -> Option<BrowseEntry> {
     Some(dir(src_id, &format!("discover/tag/{slug}"), &tag_name(tag)))
 }
 
+/// The tags of the discover page, in Qobuz's order. `/playlist/getTags` writes
+/// `is_discover` and `position` as texts (#1152).
+pub(super) fn discover_tags(src_id: &str, body: &Value) -> Vec<BrowseEntry> {
+    let all = body.get("tags").and_then(Value::as_array);
+    let mut tags: Vec<&Value> = all
+        .into_iter()
+        .flatten()
+        .filter(|t| t["is_discover"] == true || t["is_discover"] == "true")
+        .collect();
+    // a tag without a place goes last
+    tags.sort_by_key(|t| {
+        get_str(t, "position")
+            .and_then(|p| p.parse().ok())
+            .unwrap_or(u32::MAX)
+    });
+    tags.into_iter()
+        .filter_map(|t| tag_dir(src_id, t))
+        .collect()
+}
+
 /// Audio format of a track from its own hi-res fields, else its album's.
 pub(super) fn track_format(t: &Value) -> Option<AudioFormat> {
     let album = t.get("album");

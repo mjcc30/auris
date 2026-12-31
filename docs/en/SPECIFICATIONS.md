@@ -7,6 +7,9 @@ Reference document. Any change goes through an ADR (see `docs/adr/`).
 A self-contained audiophile player, a single Rust binary, controllable from a browser,
 that reads music from a NAS and delivers it bit-perfect to a DAC (PCM up to
 32 bit/768 kHz, DSD up to DSD256).
+It is made for the music lover who hosts the family's music and for the rest of
+the household: it plays all of it, on the DAC or on any screen, and just works.
+Who it is for and what must work: [product requirements](PRD.md).
 
 ## 2. Target platforms
 
@@ -17,9 +20,9 @@ that reads music from a NAS and delivers it bit-perfect to a DAC (PCM up to
 | macOS | `aarch64-apple-darwin` | macOS 13 Ventura | macos-latest |
 | Windows x86_64 | `x86_64-pc-windows-msvc` | Windows 10 1809+ | windows-latest |
 
-Build constraint: **100 % Rust, no compiled C dependency** (no crate with
-`cc`/`ring`/`aws-lc`) so that cross-compilation works everywhere without a
-C toolchain. TLS via `native-tls` (SChannel on Windows, SecureTransport on macOS,
+Build constraint: **Rust first**. A crate that compiles C must be on the list of
+[ADR-0002](adr/0002-pure-rust-no-c-deps.md) and build for every target: each one
+needs a C compiler. TLS via `native-tls` (SChannel on Windows, SecureTransport on macOS,
 system OpenSSL on Linux — provided by the OS, not compiled by us).
 
 ## 3. Software architecture
@@ -32,6 +35,7 @@ crates/auris        CLI (clap) + wiring (config, startup, clean shutdown)
 crates/auris-core   models, errors, events
 crates/auris-sources  backends: local, SMB2/3, HTTP(S) range, UPnP/DLNA
 crates/auris-player   decoding + playback engine + audio output (cpal)
+crates/auris-store    storage port and SQLite adapter (not used yet)
 crates/auris-library  embedded index (sled), scan, search
 crates/auris-web      REST API v1 + WebSocket + embedded UI
 crates/auris-updater  GitHub self-update
@@ -150,8 +154,11 @@ external process speaking JSON-RPC 2.0 over stdio. Full spec:
 
 ## 13. Out of scope for v1 (non-goals)
 
-- Synchronized multiroom, DRM services (Spotify Connect, Tidal Connect...) —
-  delegated to community plugins.
-- Native mobile apps (the responsive web UI is enough).
-- Native DSD output (without DoP) via Windows ASIO — v1.1 track (ALSA native DSD done, #756).
-- Equalizer / DSP — via plugins.
+What the product refuses is in the
+[product requirements](PRD.md#6-what-auris-does-not-do). On the technical side:
+
+- Tidal Connect and other DRM receivers — delegated to community plugins.
+  (Spotify Connect is built in, through the separate `librespot` program.)
+- Native mobile apps before v1.3 (the responsive web UI and the Subsonic apps do
+  the work).
+- Native DSD output (without DoP) via Windows ASIO (ALSA native DSD done, #756).

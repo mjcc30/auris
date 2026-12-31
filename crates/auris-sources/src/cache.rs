@@ -49,6 +49,41 @@ pub(crate) fn put(scope: &str, key: &str, content: &str) {
     }
 }
 
+/// The id of a `track/<id>` path, digits only: it goes into an address.
+pub(crate) fn track_id(rel_path: &str) -> Option<&str> {
+    let id = rel_path.trim_matches('/').strip_prefix("track/")?;
+    (!id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())).then_some(id)
+}
+
+const COVER_TTL: Duration = Duration::from_secs(24 * 3600);
+
+fn cover_key(track_id: &str) -> String {
+    format!("cover-track-{track_id}")
+}
+
+/// Keeps the picture a list gave for one of its tracks (#1138).
+pub(crate) fn put_cover(scope: &str, track_id: &str, url: Option<&str>) {
+    if let Some(url) = url.filter(|u| !u.is_empty()) {
+        put(scope, &cover_key(track_id), url);
+    }
+}
+
+/// The picture of a track: the one already known, else the one `ask` gets from
+/// the service. A track without a picture is asked once too.
+pub(crate) fn track_cover(
+    scope: &str,
+    track_id: &str,
+    ask: impl FnOnce() -> auris_core::Result<Option<String>>,
+) -> Option<String> {
+    let key = cover_key(track_id);
+    if let Some(known) = get(scope, &key, COVER_TTL) {
+        return Some(known).filter(|u| !u.is_empty());
+    }
+    let url = ask().ok()?;
+    put(scope, &key, url.as_deref().unwrap_or(""));
+    url
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

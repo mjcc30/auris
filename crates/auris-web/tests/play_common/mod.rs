@@ -129,6 +129,7 @@ pub fn tracks() -> Vec<BrowseEntry> {
 struct FakeService {
     source: Source,
     folders: HashMap<String, Vec<BrowseEntry>>,
+    cover: Option<String>,
 }
 
 #[async_trait]
@@ -137,7 +138,15 @@ impl SourceBackend for FakeService {
         &self.source
     }
 
+    fn cover_url(&self, _rel_path: &str) -> Option<String> {
+        self.cover.clone()
+    }
+
     async fn list(&self, rel_path: &str) -> Result<Vec<BrowseEntry>> {
+        // a folder that takes its time, as a real service does
+        if rel_path.ends_with("slow") {
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        }
         self.folders
             .get(rel_path)
             .cloned()
@@ -222,8 +231,28 @@ impl Server {
         let service = FakeService {
             source: self.source.clone(),
             folders,
+            cover: None,
         };
         self.sources.set_backend("s", Arc::new(service));
+    }
+
+    /// Stands a fake service in whose every cover is at `url`.
+    #[allow(dead_code)] // covers, for the #1138 tests
+    pub fn covers_at(&self, url: &str) {
+        let service = FakeService {
+            source: self.source.clone(),
+            folders: HashMap::new(),
+            cover: Some(url.to_string()),
+        };
+        self.sources.set_backend("s", Arc::new(service));
+    }
+
+    /// The body of `GET route?key=value`, as it is.
+    #[allow(dead_code)] // covers, for the #1138 tests
+    pub async fn bytes(&self, route: &str, key: &str, value: &str) -> Vec<u8> {
+        let url = format!("{}{route}", self.base);
+        let res = self.http.get(url).query(&[(key, value)]).send().await;
+        res.unwrap().bytes().await.unwrap().to_vec()
     }
 
     pub async fn post(&self, route: &str, body: Value) -> (u16, Value) {
@@ -231,6 +260,24 @@ impl Server {
         let res = self.http.post(url).json(&body).send().await.unwrap();
         let status = res.status().as_u16();
         (status, res.json().await.unwrap_or(Value::Null))
+    }
+
+    /// `GET route?key=value`, the status and the JSON answer.
+    #[allow(dead_code)] // not used by the #1134 tests
+    pub async fn get(&self, route: &str, key: &str, value: &str) -> (u16, Value) {
+        let url = format!("{}{route}", self.base);
+        let res = self.http.get(url).query(&[(key, value)]).send().await;
+        let res = res.unwrap();
+        let status = res.status().as_u16();
+        (status, res.json().await.unwrap_or(Value::Null))
+    }
+
+    /// Posts a body as it is, the status of the answer.
+    #[allow(dead_code)] // socket.io, for the #1139 tests
+    pub async fn send(&self, route: &str, body: String) -> u16 {
+        let url = format!("{}{route}", self.base);
+        let res = self.http.post(url).body(body).send().await.unwrap();
+        res.status().as_u16()
     }
 
     async fn queue(&self) -> Vec<Value> {

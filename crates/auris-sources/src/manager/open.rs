@@ -11,7 +11,7 @@ use crate::{SeekRead, UriRef, resolve_uri};
 
 /// Runs a future to completion on the current thread, outside any runtime:
 /// the stream-cache direct reader is opened from the synchronous decoder.
-pub(super) fn block_on<F: std::future::Future>(future: F) -> F::Output {
+pub(crate) fn block_on<F: std::future::Future>(future: F) -> F::Output {
     struct Unpark(std::thread::Thread);
     impl std::task::Wake for Unpark {
         fn wake(self: Arc<Self>) {

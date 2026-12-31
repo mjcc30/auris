@@ -16,6 +16,7 @@ import {
 } from "../../remoteAccess";
 import type { UpdateSettingsFn } from "./primitives";
 import "../../remote-access.css";
+import type { Say } from "../../components/Toast";
 
 /** Headless-login status poll (#880): every 3 s, at most 100 ticks (~5 min). */
 const LOGIN_POLL_MS = 3000;
@@ -137,7 +138,7 @@ export function RemoteAccessPanel({ data, error, busy, behindTlsProxy, onRefresh
 export function RemoteAccessCard({ settings, updateSettings, say, onOpenToken }: {
   settings: Settings;
   updateSettings: UpdateSettingsFn;
-  say: (m: string) => void;
+  say: Say;
   onOpenToken: () => void;
 }) {
   const [data, setData] = useState<RemoteAccess | null>(null);
@@ -169,9 +170,9 @@ export function RemoteAccessCard({ settings, updateSettings, say, onOpenToken }:
     try {
       const r = await api.remoteAccessTailscaleInstall();
       if (r.installed) say(t("Tailscale {v} installé dans {p}", { v: r.version ?? r.release ?? "?", p: r.path ?? "" }));
-      else say(r.error ?? t("Installation de Tailscale échouée"));
+      else say(r.error ?? t("Installation de Tailscale échouée"), "error");
       await load();
-    } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
     finally { setActionBusy(""); }
   };
 
@@ -231,7 +232,7 @@ export function RemoteAccessCard({ settings, updateSettings, say, onOpenToken }:
   return (
     <RemoteAccessPanel data={data} error={error} busy={busy} behindTlsProxy={behind}
       onRefresh={() => { void load(); }}
-      onCopy={async (c) => say((await copyText(c)) ? t("Commande copiée dans le presse-papiers") : t("Copie impossible"))}
+      onCopy={async (c) => { const ok = await copyText(c); say(ok ? t("Commande copiée dans le presse-papiers") : t("Copie impossible"), ok ? undefined : "error"); }}
       onToggleProxy={async (v) => {
         await updateSettings((s) => ({ ...s, system: { ...s.system, behind_tls_proxy: v } }));
         void load();

@@ -67,6 +67,7 @@ impl AudioOutput {
         // holds the endpoint in EXCLUSIVE and the new Initialize would fail
         // (AUDCLNT_E_DEVICE_IN_USE). Drop -> Stop + join of the worker.
         self.exclusive_stream = None;
+        self.depth = None;
         self.native_dsd = None;
         self.notice = None;
         self.stop_drain();
@@ -143,6 +144,11 @@ impl AudioOutput {
                 Ok(stream) => {
                     tracing::info!("sortie WASAPI exclusive: {}", stream.label());
                     self.backend = "exclusif";
+                    // A card that takes less than asked is not opened again for
+                    // each track: it would give the same.
+                    let (format, rate, channels) = stream.format();
+                    let opened = format.mix(rate, channels).bits_per_sample as u8;
+                    self.depth = Some(opened.max(spec.bits));
                     self.exclusive_stream = Some(stream);
                     return Ok(());
                 }

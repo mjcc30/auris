@@ -2,7 +2,9 @@
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Output, Stdio};
+use std::sync::mpsc;
+use std::time::Duration;
 
 use auris_core::{AudioFormat, AurisError, Result};
 
@@ -12,6 +14,8 @@ use crate::decoder::{OutputSpec, TrackMeta};
 /// Info extracted from `ffprobe -print_format json -show_format -show_streams`.
 pub(super) struct ProbeInfo {
     pub(super) duration: Option<f64>,
+    /// An HLS playlist without an end: a radio (#1145).
+    endless: bool,
     pub(super) rate: u32,
     pub(super) channels: u8,
     pub(super) bits: u8,
@@ -31,6 +35,36 @@ fn bits_from_stream(st: &serde_json::Value) -> u8 {
         "s64" | "s64p" => 64,
         _ => 32, // s32/flt and compressed codecs (opus -> f32)
     }
+}
+
+/// Longest probe of an address. ffprobe never gives up by itself on a radio
+/// whose pieces are missing or do not answer (#1145); a real one takes 0.4 s. As
+/// long as the silence after which the player says that a track is stuck.
+const URL_PROBE_LIMIT: Duration = Duration::from_secs(15);
+
+/// What `child` wrote on its output, killed after `limit`.
+fn output_within(mut child: Child, limit: Duration) -> Result<Output> {
+    let failed = |e: std::io::Error| AurisError::Decode(format!("ffprobe: {e}"));
+    let mut pipe = child.stdout.take();
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut stdout = Vec::new();
+        let read = pipe.as_mut().map(|p| p.read_to_end(&mut stdout));
+        let _ = tx.send(read.transpose().map(|_| stdout));
+    });
+    let Ok(stdout) = rx.recv_timeout(limit) else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(AurisError::Network(format!(
+            "le flux ne donne aucun son depuis {} s",
+            limit.as_secs()
+        )));
+    };
+    Ok(Output {
+        status: child.wait().map_err(failed)?,
+        stdout: stdout.map_err(failed)?,
+        stderr: Vec::new(),
+    })
 }
 
 /// Probes a stream via ffprobe. If the source has a local path (#54), ffprobe
@@ -81,9 +115,13 @@ pub(super) fn run_ffprobe(src: SharedReader) -> Result<ProbeInfo> {
     } else {
         None
     };
-    let out = child
-        .wait_with_output()
-        .map_err(|e| AurisError::Decode(format!("ffprobe: {e}")))?;
+    let out = if matches!(input_kind(&src), Input::Url(_)) {
+        output_within(child, URL_PROBE_LIMIT)?
+    } else {
+        child
+            .wait_with_output()
+            .map_err(|e| AurisError::Decode(format!("ffprobe: {e}")))?
+    };
     if let Some(f) = feeder {
         let _ = f.join();
     }
@@ -119,6 +157,12 @@ fn parse_probe(v: &serde_json::Value) -> Result<ProbeInfo> {
                 .and_then(|d| d.parse::<f64>().ok());
         }
     }
+    // a finished playlist has a duration
+    let endless = duration.is_none()
+        && format
+            .get("format_name")
+            .and_then(|n| n.as_str())
+            .is_some_and(|n| n.split(',').any(|n| n == "hls"));
     let tags = format
         .get("tags")
         // Ogg (Opus) has its tags on the stream
@@ -144,6 +188,7 @@ fn parse_probe(v: &serde_json::Value) -> Result<ProbeInfo> {
         .min(255) as u8;
     Ok(ProbeInfo {
         duration,
+        endless,
         rate,
         channels,
         bits: bits_from_stream(stream),
@@ -212,9 +257,19 @@ pub(super) fn meta_from_probe(info: &ProbeInfo) -> TrackMeta {
     }
 }
 
-/// Decodes the whole stream to f32le and returns the frame count (for the duration
-/// when ffprobe doesn't know it, e.g. OGG via pipe).
-pub(super) fn count_decoded_frames(src: SharedReader, channels: u8) -> Result<u64> {
+/// Length of the stream, measured by a fast decode when its container does not
+/// give it (OGG via pipe). A radio has none: that decode would never end (#245,
+/// #1145). An HLS playlist has a size, so its reader looks like the one of a file.
+pub(super) fn length(src: &SharedReader, info: &ProbeInfo) -> Result<Option<f64>> {
+    if info.duration.is_some() || src.is_live() || info.endless {
+        return Ok(info.duration);
+    }
+    let frames = count_decoded_frames(src.clone(), info.channels)?;
+    Ok(Some(frames as f64 / info.rate.max(1) as f64))
+}
+
+/// Decodes the whole stream to f32le and returns the frame count.
+fn count_decoded_frames(src: SharedReader, channels: u8) -> Result<u64> {
     let ffmpeg = ffmpeg_path().ok_or_else(|| {
         AurisError::UnsupportedFormat("ffmpeg introuvable (AURIS_FFMPEG ou PATH)".into())
     })?;
@@ -280,15 +335,7 @@ pub fn ffmpeg_probe(src: SharedReader) -> Result<(TrackMeta, OutputSpec, Option<
         bits: info.bits,
         is_dsd_dop: false,
     };
-    let duration = match info.duration {
-        Some(d) => Some(d),
-        // Live URL (#245): decoding to measure the duration would never end.
-        None if src.is_live() => None,
-        None => {
-            let frames = count_decoded_frames(src, info.channels)?;
-            Some(frames as f64 / info.rate.max(1) as f64)
-        }
-    };
+    let duration = length(&src, &info)?;
     Ok((meta_from_probe(&info), spec, duration))
 }
 
@@ -325,5 +372,38 @@ mod tests {
         );
         assert_eq!(m.title.as_deref(), Some("Song"));
         assert_eq!(m.replay_gain, None);
+    }
+
+    #[test]
+    fn a_playlist_without_an_end_is_a_radio_1145() {
+        let endless = |format| {
+            let streams = json!([{ "codec_type": "audio" }]);
+            let v = json!({ "format": format, "streams": streams });
+            parse_probe(&v).unwrap().endless
+        };
+        assert!(endless(json!({ "format_name": "hls" })));
+        assert!(!endless(
+            json!({ "format_name": "hls", "duration": "60.0" })
+        ));
+        assert!(!endless(json!({ "format_name": "ogg" })));
+    }
+
+    /// The server takes the request and never answers.
+    #[test]
+    fn a_probe_without_an_answer_is_given_up_1145() {
+        let Some(ffprobe) = ffprobe_path() else {
+            eprintln!("no ffprobe: skipped");
+            return;
+        };
+        let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let child = Command::new(ffprobe)
+            .arg(format!("http://{}/live.m3u8", silent.local_addr().unwrap()))
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let start = std::time::Instant::now();
+        assert!(output_within(child, Duration::from_millis(300)).is_err());
+        assert!(start.elapsed() < Duration::from_secs(5));
     }
 }

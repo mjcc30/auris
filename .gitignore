@@ -29,9 +29,7 @@ fuzz/artifacts/
 fuzz/corpus/
 ui/coverage/
 ui/storybook-static/
-# rapports axe par story + resultat JSON test-storybook + artifacts CI (#481)
-ui/storybook-axe/
-ui/.nyc_output/
+# story test results (with axe reports) + CI artifacts (#481)
 ui/sb-results.json
 ui/sb-artifacts/
 

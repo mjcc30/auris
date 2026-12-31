@@ -103,7 +103,7 @@ async fn no_more_than_100_clients_at_once_1096() {
     assert!(matches!(n, Ok(0) | Err(_)), "the 101st was served");
 
     // a place freed is taken again
-    clients.pop();
+    clients.pop().unwrap().leave().await;
     for _ in 0..50 {
         let mut sock = tokio::net::TcpStream::connect(("127.0.0.1", server.port))
             .await

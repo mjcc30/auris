@@ -30,6 +30,7 @@ use auris_player::PlayerEngine;
 
 use crate::{AppState, contain::OnDrop};
 
+mod commands;
 mod payload;
 use payload::{decode_payload, encode_payload};
 
@@ -97,6 +98,7 @@ impl Session {
 #[derive(Default)]
 pub struct SocketIoHub {
     sessions: Mutex<HashMap<String, Session>>,
+    orders: commands::Orders,
 }
 
 impl SocketIoHub {
@@ -325,21 +327,17 @@ fn dispatch(s: &AppState, sid: &str, name: &str, args: &[serde_json::Value]) {
     match name {
         "getState" => s.socketio.push_state(sid),
         "getQueue" => s.socketio.push_queue(sid),
-        "play" => {
-            if let Some(uri) = args
-                .first()
-                .and_then(|a| a.get("uri").and_then(|u| u.as_str()))
-            {
-                e.play_uri(uri.to_string());
-            } else if let Some(idx) = args.first().and_then(|a| a.as_u64()) {
-                e.play_queue_index(idx as usize);
-            } else {
-                e.resume();
-            }
+        // what changes or starts the queue keeps the order it was sent in
+        "play" | "replaceAndPlay" | "addToQueue" | "resume" | "clearQueue" | "playQueueIndex"
+        | "removeFromQueue" => commands::order(s, name, args.first()),
+        "pause" => {
+            s.socketio.orders.halt();
+            e.pause();
         }
-        "pause" => e.pause(),
-        "resume" => e.resume(),
-        "stop" => e.stop(),
+        "stop" => {
+            s.socketio.orders.halt();
+            e.stop();
+        }
         "next" | "nexttrack" => e.next(),
         "previous" | "previoustrack" => e.prev(),
         "seek" => {
@@ -364,26 +362,6 @@ fn dispatch(s: &AppState, sid: &str, name: &str, args: &[serde_json::Value]) {
             e.set_repeat(mode);
         }
         "shuffle" => e.set_shuffle(args.first().and_then(|a| a.as_bool()).unwrap_or(false)),
-        "clearQueue" => e.clear_queue(),
-        "playQueueIndex" => {
-            if let Some(i) = args.first().and_then(|a| a.as_u64()) {
-                e.play_queue_index(i as usize);
-            }
-        }
-        "removeFromQueue" => {
-            if let Some(i) = args.first().and_then(|a| a.as_u64()) {
-                e.remove_queue_item(i as usize);
-            }
-        }
-        "addToQueue" => {
-            if let Some(uri) = args
-                .first()
-                .and_then(|a| a.get("uri").and_then(|u| u.as_str()))
-                && let Some(t) = s.library.get_by_uri(uri)
-            {
-                e.enqueue(t);
-            }
-        }
         _ => tracing::debug!("socket.io: événement ignoré: {name}"),
     }
 }

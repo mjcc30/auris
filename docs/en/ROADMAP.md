@@ -1,5 +1,8 @@
 # Roadmap — Auris
 
+Who Auris is for, what must work and what it refuses:
+[product requirements (PRD)](PRD.md).
+
 GitHub milestones + kanban board: https://github.com/users/mjcc30/projects/2
 
 ## Deliveries — chronological order (oldest to newest)
@@ -45,7 +48,9 @@ Also what is left of the "should fix" findings of the 2026-12-15 audit
 `pub` items (#624). The split of `auris-web` (#619-#623) is done (#1116).
 Findings #608-#611, #613 and #615-#618 are done. Published `v*` releases and the
 `stable` update channel do not wait for 1.0: they come with [v0.9.1](#v091-fixes-and-stable-channel).
-*Exit: public 1.0, announcements, official packages.*
+*Exit: the criteria of [PRD section 7](PRD.md#7-when-v10-is-ready), first for a
+release candidate, then for 1.0; followed by the public announcements and the
+official packages. The date above is a day to take stock, not a promise.*
 
 ## v0.5.0 — Settings à la Nova (2027-06-30)
 
@@ -186,29 +191,35 @@ published as a Docker image.
 
 ## Post-v1.0.0 — roadmap (2027 H2)
 
-Ordered by WSJF (user value + risk reduced) / (dev effort + CI cost), oldest
+Music first since 2026-12-30: the [PRD](PRD.md) puts music and the household
+before the other uses. Within a milestone, items are ordered by WSJF
+(user value + risk reduced) / (dev effort + CI cost), oldest
 issues first. Each milestone has an exit criterion. Idea sources: the Readest
 audit of 2026-12-13 (readest/readest — AGPL-3.0 on both sides, so code reuse is
 license-compatible with attribution; see issues #528-#531), the open backlog
 (#24, #28, #163, #219, #220, #403) and the Volumio parity spec.
 
-### v1.1.0 — Audiobooks & search (2027-06-30)
+### v1.1.0 — Household, search and library (2027-06-30)
 
-- **Audiobooks — Audiobookshelf + OPDS audio source** (#528): chapters as
-  tracks, resume, Range/206 streaming straight to the origin, per-source
-  self-signed TLS opt-in (port of Readest's `services/audiobookshelf/`,
-  `services/opds/audioStream.ts`, `services/audiobook/mapping.ts`).
-- **Full-text search over SQLite FTS + diacritic folding + bench** (#529):
-  replaces the custom sled search in `auris-library` (port of Readest's
-  `librarySearchIndex.ts` + `utils/containsSearch.ts` + `bench/`).
-- **Library and playback**: tag editor (#569), m3u/m3u8 import/export (#570),
-  playback speed (#564), left/right balance (#565), in-track bookmarks (#571),
-  load-time measurement and latency (#584, #585, #586). Signed updates (#530)
-  moved to v0.9.0.
+- **The household**, in this order, each step needing the one before:
+  phone playback with the screen locked, proved on real phones (#992); listen
+  on a phone without touching the DAC (#993); ask before taking over the DAC
+  (#994); profiles, roles and passwords (#995); favorites and history for each
+  person (#996); one key per person for music apps (#997).
+- **Full-text search over SQLite FTS + diacritic folding + bench** (#529, FTS5
+  index #631): replaces the custom sled search in `auris-library` (port of
+  Readest's `librarySearchIndex.ts` + `utils/containsSearch.ts` + `bench/`).
+- **Missing albums** (#1068): search an album, keep it on a wish list, Lidarr
+  behind when there is one.
+- **Library and playback**: tag editor (#569, later, simple first), m3u/m3u8
+  import/export (#570), playback speed (#564), left/right balance (#565),
+  in-track bookmarks (#571), load-time measurement and latency (#584, #585,
+  #586). Signed updates (#530) moved to v0.9.0.
 - Bluetooth output #34 merged (`96d13f9`, PR !527).
 
-*Exit: an audiobook from a self-hosted Audiobookshelf server plays chapter by
-chapter with resume; search < 100 ms over 100k tracks, accent-insensitive.*
+*Exit: two people listen at once without disturbing each other, each with their
+own favorites, playlists and history; search < 100 ms over 100k tracks,
+accent-insensitive; an album asked in Auris arrives through Lidarr and plays.*
 
 ### v1.2.0 — Connected listening (2027-09-30)
 
@@ -226,9 +237,13 @@ chapter with resume; search < 100 ms over 100k tracks, accent-insensitive.*
 - Perf pass: server-side cover thumbnails + cover cache (port of
   `cover_thumbnail.rs` + `opds/cover.ts`), incremental scan by mtime
   (`dir_scanner.rs`).
+- **Household extras** (#998): quiet hours, party mode, guest pass, mobile data.
+- **Several servers**: one library view across them (#1001); a role for each
+  device and a direct link between devices (#1137).
 
 *Exit: two Auris instances converge on the same queue after concurrent edits;
-handoff resumes at the exact position; a Chromecast can seek.*
+handoff resumes at the exact position; a Chromecast can seek; a Raspberry Pi
+without a library plays the music of another device, bit-perfect (#1137).*
 
 ### v1.3.0 — Mobile, car & community (2027-12-31)
 
@@ -246,6 +261,18 @@ handoff resumes at the exact position; a Chromecast can seek.*
 
 *Exit: Auris remote-controllable from a phone; Android Auto shows the library;
 karaoke highlights word-by-word on TTML lyrics.*
+
+### Later, after the music (not versioned)
+
+- **Audiobooks — Audiobookshelf + OPDS audio source** (#528, #626, #627, #628):
+  chapters as tracks, resume, Range/206 streaming straight to the origin,
+  per-source self-signed TLS opt-in (port of Readest's
+  `services/audiobookshelf/`, `services/opds/audioStream.ts`,
+  `services/audiobook/mapping.ts`). Playback speed (#564) and resume position
+  (#571) also serve podcasts and stay in v1.1.
+
+*Exit: an audiobook from a self-hosted Audiobookshelf server plays chapter by
+chapter with resume.*
 
 ### Standing items (not versioned)
 
