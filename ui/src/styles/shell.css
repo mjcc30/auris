@@ -4,7 +4,8 @@
 .app { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
 .main { flex: 1; display: flex; min-height: 0; }
 /* #786: positioned so absolute children (.sr-only) stay inside the scroll area instead of stretching the page */
-.content { flex: 1; overflow-y: auto; padding: 0 28px 40px; min-width: 0; position: relative; }
+/* #1133: --gutter is the side padding, which the header band takes back to reach both edges. */
+.content { --gutter: 28px; flex: 1; overflow-y: auto; padding: 0 var(--gutter) 40px; min-width: 0; position: relative; }
 
 /* ---------- Barre latérale ---------- */
 
@@ -77,7 +78,8 @@
 .topbar {
   position: sticky; top: 0; z-index: 10;
   display: flex; align-items: center; justify-content: space-between; gap: 16px;
-  padding: 16px 0 14px;
+  margin: 0 calc(-1 * var(--gutter));
+  padding: 16px var(--gutter) 14px;
   background: color-mix(in srgb, var(--bg) 92%, transparent); /* #951: from the theme, never a fixed color */
   backdrop-filter: blur(10px);
 }

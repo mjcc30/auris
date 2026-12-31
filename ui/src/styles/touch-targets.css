@@ -6,6 +6,9 @@
   .chip-btn { min-height: 44px; padding: 0 16px; }
   .ctx-item, .more-item, .out-tile { min-height: 44px; }
   .src-item { min-height: 44px; }
+  /* #1133: in a table, the small heart takes the tap on 44px: a 10px halo around it. */
+  .tracks .fav-heart { position: relative; margin: 10px; }
+  .tracks .fav-heart::after { content: ""; position: absolute; inset: -10px; }
 }
 
 /* ---------- Accessibilite #178 : cibles >= 56x56 px pour les controles frequents

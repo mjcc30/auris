@@ -68,7 +68,7 @@ export function TrackTable(props: TableProps) {
   // A playlist may hold the same track twice: each occurrence needs its own key.
   const seen = new Map<string, number>();
   return (
-    <div className="tracks-box"><table className="tracks">
+    <div className="tracks-box"><table className="tracks with-actions">
       <thead><tr><th>#</th><th>Titre</th><th className="hide-sm">Artiste</th><th className="hide-sm col-album">Album</th><th className="hide-sm col-format">Format</th><th>Durée</th><th><span className="sr-only">{t("Options")}</span></th></tr></thead>
       <tbody ref={body}>
         {tracks.slice(0, shown).map((tr, i) => {

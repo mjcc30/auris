@@ -51,7 +51,7 @@ export const Queue = memo(function Queue({ state, act, say, playAll, autoMix, on
       </div>
       {queue.length === 0 && <EmptyState icon="queue" title={t("La file d'attente est vide.")} desc={t("Ajoutez des morceaux depuis la bibliothèque, Parcourir ou une recherche.")} actions={onNavigate && <button className="btn" onClick={() => onNavigate("browse")}><Icon name="folder" size={16} /> {t("Parcourir")}</button>} />}
       {queue.length > 0 && (
-        <div className="tracks-box"><table className="tracks">
+        <div className="tracks-box"><table className="tracks with-actions with-grip">
           <thead><tr><th className="grip-col"></th><th>#</th><th>Titre</th><th className="hide-sm">Artiste</th><th className="hide-sm col-album">Album</th><th>Durée</th><th></th></tr></thead>
           <tbody>
             {queue.map((row, i) => (

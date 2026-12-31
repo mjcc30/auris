@@ -48,5 +48,6 @@
 }
 .browse-row:hover { background: var(--surface); }
 .row-ico { color: var(--text-dim); display: inline-flex; }
-.browse-row .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
-.browse-row .meta { color: var(--text-dim); font-size: 12px; white-space: nowrap; }
+.browse-row .name { flex: 1; min-width: 30%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+/* #1133: a long address is cut, and leaves the name and the button in the row. */
+.browse-row .meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-dim); font-size: 12px; white-space: nowrap; }

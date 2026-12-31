@@ -69,6 +69,31 @@ async function waitServer(timeoutMs = 20000) {
 
 const SCENARIOS = buildScenarios({ BASE, OUT, post, openHome });
 
+// #1133: a phone and long titles, after a swipe to the side. Before, the queue and the home page
+// slide and the band behind the title stops short of the edges; after, nothing moves.
+// issue-1133-queue.png is the queue; issue-1133.png the home page, on its top tracks.
+SCENARIOS[1133] = async (page) => {
+  const title = "The Very Long Title Of A Symphonic Movement That Nobody Ever Shortened (Remastered Anniversary Edition)";
+  const track = { id: "l1", title, artist: "The Philharmonic Orchestra Of The Extraordinarily Long Names", album: title, uri: "auris://local/l1", source_id: "mock-local", duration_secs: 4000, has_cover: false };
+  await page.setViewportSize({ width: 360, height: 780 });
+  await post("/api/__test/reset");
+  await post("/api/queue/clear");
+  for (const n of [1, 2, 3]) await post("/api/queue/add", { uri: `auris://local/l${n}`, title: `${title} ${n}` });
+  await page.route("**/api/listens/stats*", (route) => route.fulfill({
+    json: { period: "30d", total: 3, top_tracks: [{ ...track, count: 12 }], top_artists: [{ name: track.artist, count: 12 }], top_albums: [{ title, artist: track.artist, count: 12 }] },
+  }));
+  await page.goto(BASE + "/", { waitUntil: "networkidle" });
+  const swipe = (top) => page.locator("main.content").evaluate((c, y) => c.scrollTo(150, y), top);
+  await page.locator(".tab-item", { hasText: "File d'attente" }).click();
+  await page.locator("table.tracks tbody tr").first().waitFor();
+  await swipe(60);
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: join(OUT, "issue-1133-queue.png") });
+  await page.locator(".tab-item", { hasText: "Accueil" }).click();
+  await page.locator(".stat-row").first().waitFor();
+  await swipe(await page.locator(".stats-cols").evaluate((el) => el.offsetTop - 90));
+};
+
 // Fresh mock state with the given sources, on the home page.
 async function openHome(page, extraSources = []) {
   await post("/api/__test/reset");

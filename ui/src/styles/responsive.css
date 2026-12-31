@@ -64,9 +64,9 @@
 
   .nav-toggle { display: inline-flex; }
 
-  .content { padding: 0 16px 32px; }
+  .content { --gutter: 16px; padding-bottom: 32px; }
 
-  .topbar { gap: 10px; padding: 12px 0 10px; }
+  .topbar { gap: 10px; padding: 12px var(--gutter) 10px; }
 
   .topbar-title { font-size: 19px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
@@ -115,7 +115,7 @@
 
   :root { --player-h: 76px; --sidebar-w: 260px; }
 
-  .content { padding: 0 12px 28px; }
+  .content { --gutter: 12px; padding-bottom: 28px; }
 
   .grid { grid-template-columns: repeat(2, 1fr); gap: 12px; }
 
@@ -145,10 +145,29 @@
 
   .tracks td, .tracks th { padding: 8px 6px; }
 
+  /* #1133: an unbroken word (a name, an address) or a long header never widens a table. */
+  .tracks th, .tracks td:not(.num, .num-time) { overflow-wrap: anywhere; }
+
   /* #378 : à <=640px les icônes d'action restent sur une seule ligne et la
      durée ne passe pas à la ligne (sinon la dernière colonne est tronquée) */
   .tracks td:last-child { white-space: nowrap; }
   .tracks .num-time { white-space: nowrap; }
+
+  /* #1133: a phone has no room for a title and its buttons side by side, so the
+     buttons take a second line: each row is its own grid, # | title | time. */
+  .tracks.with-actions, .with-actions > thead, .with-actions > tbody { display: block; }
+  .with-actions tr { display: grid; grid-template-columns: minmax(40px, max-content) minmax(0, 1fr) auto; border-bottom: 1px solid var(--row-hover); }
+  .tracks.with-actions th, .tracks.with-actions td { border-bottom: 0; }
+  .tracks.with-actions td { padding-bottom: 0; }
+  .tracks.with-actions .num { width: auto; }
+  /* The header of the actions holds no visible text. */
+  .with-actions th:last-child { grid-column: 1 / -1; padding: 0; }
+  .tracks.with-actions .row-actions, .tracks.with-actions .q-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: flex-end; width: auto; padding-block: 0 2px; }
+  .tracks.with-actions tr.playing .row-actions { box-shadow: inset 3px 0 0 var(--accent); }
+  /* The queue: the grip stands before both lines. */
+  .with-grip tr { grid-template-columns: 30px minmax(40px, max-content) minmax(0, 1fr) auto; }
+  .tracks.with-grip .grip-cell { grid-row: span 2; align-self: stretch; display: flex; align-items: center; }
+  .tracks.with-grip .q-actions { grid-column: 2 / -1; }
 
   /* #378 : lignes de Réglages empilées (label au-dessus du contrôle pleine largeur) */
   .set-row { flex-direction: column; align-items: stretch; gap: 8px; }
