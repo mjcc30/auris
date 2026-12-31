@@ -298,6 +298,46 @@ fn remember_checks_the_track_and_the_copy_832() {
     assert_eq!(store.get(&key), None);
 }
 
+/// A file can be moved, or on a NAS that is off: the title still plays, and the
+/// choice stays for the day the file is back.
+#[tokio::test]
+async fn a_chosen_file_that_is_missing_gives_way_to_a_search_1165() {
+    let dir = std::env::temp_dir().join(format!("auris-choice-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("found.flac"), b"found").unwrap();
+    let mut music = auris_core::Source::new_local("music", dir.to_str().unwrap());
+    music.id = "music".into();
+    let (m, store) = manager_with_store(vec![music]);
+    let key = format!("spotify:track:{ID}");
+    // what a search would find
+    let search = |uri: &str| {
+        m.spotify_cache
+            .lock()
+            .unwrap()
+            .insert(key.clone(), uri.into())
+    };
+    let read = async |chosen: &str| {
+        store.set(&key, chosen).unwrap();
+        let mut file = m.open_uri(&key).await?;
+        let mut text = String::new();
+        std::io::Read::read_to_string(&mut file, &mut text).unwrap();
+        Ok::<_, AurisError>(text)
+    };
+    for chosen in ["src://music/gone.flac", "src://removed/gone.flac"] {
+        search("src://music/found.flac");
+        assert_eq!(read(chosen).await.unwrap(), "found", "{chosen}");
+        assert_eq!(store.get(&key).as_deref(), Some(chosen));
+    }
+    // the file is back
+    std::fs::write(dir.join("gone.flac"), b"chosen").unwrap();
+    assert_eq!(read("src://music/gone.flac").await.unwrap(), "chosen");
+    // the copy that was found is gone too: looked up again next time
+    search("src://music/gone too.flac");
+    assert!(read("src://removed/gone.flac").await.is_err());
+    assert!(m.spotify_cache.lock().unwrap().is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The link is played and remembered whole, but never logged whole.
 #[tokio::test]
 async fn the_chosen_link_is_logged_without_its_private_parts_1039() {
