@@ -133,6 +133,7 @@ crates/
 ├── auris-core/     modèles + erreurs
 ├── auris-sources/  local, SMB (NAS), HTTP, UPnP/DLNA
 ├── auris-player/   décodage PCM (symphonia) + DSD (DSF/DFF → DoP), sortie cpal
+├── auris-store/    port de stockage et adaptateur SQLite (pas encore utilisé)
 ├── auris-library/  index sled, scan, recherche, pochettes
 ├── auris-web/      API REST + WebSocket + UI embarquée (rust-embed)
 └── auris-updater/  self-update depuis les releases GitHub

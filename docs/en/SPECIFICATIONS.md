@@ -20,9 +20,9 @@ Who it is for and what must work: [product requirements](PRD.md).
 | macOS | `aarch64-apple-darwin` | macOS 13 Ventura | macos-latest |
 | Windows x86_64 | `x86_64-pc-windows-msvc` | Windows 10 1809+ | windows-latest |
 
-Build constraint: **100 % Rust, no compiled C dependency** (no crate with
-`cc`/`ring`/`aws-lc`) so that cross-compilation works everywhere without a
-C toolchain. TLS via `native-tls` (SChannel on Windows, SecureTransport on macOS,
+Build constraint: **Rust first**. A crate that compiles C must be on the list of
+[ADR-0002](adr/0002-pure-rust-no-c-deps.md) and build for every target: each one
+needs a C compiler. TLS via `native-tls` (SChannel on Windows, SecureTransport on macOS,
 system OpenSSL on Linux — provided by the OS, not compiled by us).
 
 ## 3. Software architecture
@@ -35,6 +35,7 @@ crates/auris        CLI (clap) + wiring (config, startup, clean shutdown)
 crates/auris-core   models, errors, events
 crates/auris-sources  backends: local, SMB2/3, HTTP(S) range, UPnP/DLNA
 crates/auris-player   decoding + playback engine + audio output (cpal)
+crates/auris-store    storage port and SQLite adapter (not used yet)
 crates/auris-library  embedded index (sled), scan, search
 crates/auris-web      REST API v1 + WebSocket + embedded UI
 crates/auris-updater  GitHub self-update

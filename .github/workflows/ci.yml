@@ -24,6 +24,7 @@ jobs:
       ci: ${{ steps.f.outputs.ci }}
       tools: ${{ steps.f.outputs.tools }}
       pkg: ${{ steps.f.outputs.pkg }}
+      store: ${{ steps.f.outputs.store }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -81,6 +82,17 @@ jobs:
       - run: cargo test --workspace --locked
         env:
           RUSTFLAGS: "-D warnings"
+
+  # SQLite is C code: the other targets are built on a workstation, not macOS (#1166).
+  store-macos:
+    needs: [detect]
+    if: needs.detect.outputs.store == 'true'
+    name: auris-store (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - run: cargo test -p auris-store --locked
 
   coverage:
     needs: [detect]

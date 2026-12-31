@@ -36,7 +36,7 @@ python3 tools/i18n-audit.py                             # every t("...") key mus
   temporary `target-<id>`, temporary `--data-dir`, and finished worktree as soon
   as the build/task finishes.
 - Doc site: `mkdocs build --strict` (nav in `mkdocs.yml`, pages in `docs/`).
-- CI: 18 check-runs per PR (incl. `projections`, whose code-map comparison is
+- CI: 19 check-runs per PR (incl. `projections`, whose code-map comparison is
   posted as one PR comment by `projections-pull-request.yml`), plus `Mutation testing` on PRs touching `crates/**`
   (workflow `mutants.yml`: cargo-mutants on the changed crates + score ratchet
   `tools/mutants-ratchet.py` vs `tools/mutants-baseline.json`). On a `main` push,
@@ -239,7 +239,8 @@ Mandatory for every change. Baseline and targets: `AUDIT_REPORT.md`,
 ## Architecture in one page
 
 Cargo workspace: `auris-core` (models + settings), `auris-sources` (NAS, radios,
-cloud), `auris-library` (index/search), `auris-player` (symphonia/ffmpeg decoding,
+cloud), `auris-store` (storage port and its SQLite adapter, not used yet),
+`auris-library` (index/search), `auris-player` (symphonia/ffmpeg decoding,
 DSD→DoP, engine + crossfade mixer, DSP eq/karaoke/automix), `auris-web` (REST API +
 WebSocket, embedded UI), `auris-updater` (self-update). React/TS UI in `ui/src`
 (views in `ui/src/views/`, components in `ui/src/components/`), e2e mock in

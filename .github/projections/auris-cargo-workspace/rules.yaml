@@ -16,6 +16,13 @@ selectors:
       description: The library crates below the transport layer, every workspace crate but auris-web and the auris binary.
       in: workspace
       not: {id: ['crate:auris-web', 'crate:auris']}
+    outside-store:
+      description: Every workspace crate but auris-store.
+      in: workspace
+      not: {id: ['crate:auris-store']}
+    database:
+      description: The database engines.
+      id: ['external:rusqlite', 'external:sled']
   relationships:
     production:
       description: Normal dependencies; dev-dependencies are exempt.
@@ -33,6 +40,16 @@ rules:
     never:
       select: {from: libraries, to: web, via: production}
       reach: transitive
+  - id: only-the-store-knows-the-database
+    description: Only auris-store depends on a database engine; the others go through its port (ADR-0004).
+    enforcement: required
+    never:
+      select: {from: outside-store, to: database, via: production}
+      reach: direct
+    exceptions:
+      - from: crate:auris-library
+        to: external:sled
+        reason: 'Temporary: the sled code moves behind the port in the next pull request of #1166.'
   - id: no-dependency-cycles
     description: The workspace crates form no dependency cycle.
     enforcement: required
