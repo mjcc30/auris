@@ -284,6 +284,24 @@ fn extraction_cut_midway_leaves_no_half_file_1011() {
     fs::remove_dir_all(&dir).ok();
 }
 
+/// Silence deflates so well that the archive is read to its end while the
+/// decompressor still holds bytes that did not fit in the buffer.
+#[test]
+fn silence_past_the_buffer_is_extracted_whole_1011() {
+    let dir = tmp_dir("silence");
+    // just past the 256 KiB buffer of the extraction
+    for size in [262_165, 262_300, 262_386] {
+        let silence = vec![0u8; size];
+        let zip = make_zip(&[("01.wav", &silence, true), ("02.wav", b"next", true)]);
+        let p = write_fixture(&dir, "album.zip", &zip);
+        let dest = dir.join(size.to_string());
+        extract_archive(&p, &dest, |_, _| {}).unwrap();
+        assert!(fs::read(dest.join("01.wav")).unwrap() == silence, "{size}");
+        assert_eq!(fs::read(dest.join("02.wav")).unwrap(), b"next");
+    }
+    fs::remove_dir_all(&dir).ok();
+}
+
 #[test]
 fn extraction_never_creates_the_folder_of_its_destination_1031() {
     let (dir, music) = disk_with_archive("no-folder");

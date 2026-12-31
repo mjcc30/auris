@@ -203,8 +203,9 @@ impl Read for ZipMemberReader {
         // deflate (8): inflate chunks until `out` is full or the member ends
         let mut written = 0usize;
         while written < out.len() && self.pos < self.size {
-            if self.in_pos >= self.in_len && self.refill()? == 0 {
-                break;
+            // with no input left, the decompressor may still hold output
+            if self.in_pos >= self.in_len {
+                self.refill()?;
             }
             let in0 = self.decomp.total_in();
             let out0 = self.decomp.total_out();
