@@ -111,16 +111,16 @@ async fn a_folder_without_a_track_leaves_the_queue_to_a_volumio_app_1139() {
 async fn what_a_client_sends_next_does_not_overtake_a_slow_folder_1139() {
     let server = deezer().await;
     server.plays("src://s/track/9", &["9"]).await;
-    // a folder, then a track of the library
-    emit(&server, "replaceAndPlay", "src://s/album/slow").await;
+    // a folder, then a track of the library: two additions, which the player
+    // applies at once, so only the order of the commands decides
+    emit(&server, "addToQueue", "src://s/album/slow").await;
     emit(&server, "addToQueue", "src://s/track/9").await;
-    queue_becomes(&server, &["30", "10", "20", "9"]).await;
+    queue_becomes(&server, &["9", "30", "10", "20", "9"]).await;
 }
 
 #[tokio::test]
 async fn a_play_sent_after_a_slow_folder_plays_it_1139() {
     let server = deezer().await;
-    send(&server, serde_json::json!(["clearQueue"])).await;
     emit(&server, "addToQueue", "src://s/album/slow").await;
     send(&server, serde_json::json!(["play", 0])).await;
     queue_becomes(&server, &["30", "10", "20"]).await;
