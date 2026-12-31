@@ -3,7 +3,9 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api, type UpdateInfo } from "../api";
 import { t } from "../i18n";
 import { Icon } from "../Icon";
+import { versionName } from "../text";
 import { formatReleaseDate, parseReleaseNotes, type NotesBlock } from "../updatenotes";
+import type { Say } from "./Toast";
 
 export type UpdatePhase = "checking" | "ready" | "installing" | "installed" | "restarting";
 
@@ -55,7 +57,7 @@ export function UpdateModal({ initialInfo, initialPhase = "checking", refreshOnO
   onClose: () => void;
   onInstalled?: (info: UpdateInfo) => void;
   onRestarted?: () => void;
-  say: (m: string) => void;
+  say: Say;
 }) {
   const [phase, setPhase] = useState<UpdatePhase>(initialPhase);
   const [info, setInfo] = useState<UpdateInfo | null>(initialInfo);
@@ -116,7 +118,7 @@ export function UpdateModal({ initialInfo, initialPhase = "checking", refreshOnO
     setPhase("restarting");
     try {
       const r = await api.updateRestart();
-      say(r.message ?? (r.ok ? t("Auris redémarré") : t("Redémarrage impossible")));
+      say(r.message ?? (r.ok ? t("Auris redémarré") : t("Redémarrage impossible")), r.ok ? undefined : "error");
       if (r.ok) {
         onRestarted?.();
         onClose();
@@ -124,7 +126,7 @@ export function UpdateModal({ initialInfo, initialPhase = "checking", refreshOnO
         setPhase("ready");
       }
     } catch (e) {
-      say(e instanceof Error ? e.message : String(e));
+      say(e instanceof Error ? e.message : String(e), "error");
       setPhase("ready");
     }
   }, [say, onRestarted, onClose]);
@@ -137,6 +139,8 @@ export function UpdateModal({ initialInfo, initialPhase = "checking", refreshOnO
   const avis = phase === "ready" && !err && !!info?.update_available;
   const blocks = info?.notes ? parseReleaseNotes(info.notes) : [];
   const pubDate = info?.published_at ? formatReleaseDate(info.published_at) : "";
+  const latest = versionName(info?.latest_version || "?");
+  const current = versionName(info?.current_version || "?");
 
   return (
     <div className="modal-bg" onClick={() => { if (!busy) dismiss(); }}>
@@ -153,7 +157,7 @@ export function UpdateModal({ initialInfo, initialPhase = "checking", refreshOnO
             <div className="upd-hero"><Icon name="harp" size={40} /></div>
             <h2 className="upd-title">{t("Avis de mise à jour")}</h2>
             <p className="upd-lead">
-              <strong>{t("Auris v{latest} est disponible (version installée : v{current}).", { latest: info.latest_version || "?", current: info.current_version || "?" })}</strong>
+              <strong>{t("Auris {latest} est disponible (version installée : {current}).", { latest, current })}</strong>
             </p>
             <p className="upd-q">{t("Télécharger et installer maintenant ?")}</p>
             <button className="btn upd-cta" onClick={() => void install()}>
@@ -162,7 +166,7 @@ export function UpdateModal({ initialInfo, initialPhase = "checking", refreshOnO
             {blocks.length > 0 && (
               <section className="upd-changelog" aria-label={t("Journal des modifications")}>
                 <h3>{t("Journal des modifications")}</h3>
-                <div className="upd-changelog-head">v{info.latest_version || "?"}{pubDate ? ` (${pubDate})` : ""}</div>
+                <div className="upd-changelog-head">{latest}{pubDate ? ` (${pubDate})` : ""}</div>
                 <div className="upd-changelog-body">{renderBlocks(blocks)}</div>
               </section>
             )}
@@ -179,15 +183,15 @@ export function UpdateModal({ initialInfo, initialPhase = "checking", refreshOnO
             {phase === "checking" && <p className="dim">{t("Vérification des mises à jour…")}</p>}
             {phase === "installing" && (
               <>
-                <p className="dim">{t("Téléchargement et installation de v{v}…", { v: info?.latest_version || "?" })}</p>
-                <div className="upd-progress" role="progressbar" aria-label={t("Téléchargement et installation de v{v}…", { v: info?.latest_version || "?" })}><span /></div>
+                <p className="dim">{t("Téléchargement et installation de {v}…", { v: latest })}</p>
+                <div className="upd-progress" role="progressbar" aria-label={t("Téléchargement et installation de {v}…", { v: latest })}><span /></div>
                 <p className="upd-warn">{t("N'éteignez pas l'appareil pendant la mise à jour.")}</p>
               </>
             )}
             {phase === "restarting" && <p className="dim">{t("Redémarrage d’Auris…")}</p>}
             {phase === "installed" && (
               <>
-                <p>{t("Version {v} installée — Voulez-vous redémarrer Auris maintenant ?", { v: info?.latest_version || "?" })}</p>
+                <p>{t("Version {v} installée — Voulez-vous redémarrer Auris maintenant ?", { v: latest })}</p>
                 <p className="dim">{t("La page se reconnectera automatiquement après le redémarrage.")}</p>
               </>
             )}
@@ -197,7 +201,7 @@ export function UpdateModal({ initialInfo, initialPhase = "checking", refreshOnO
                 : t("Vérification impossible : {err}", { err })}</p>
             )}
             {phase === "ready" && !err && info && !info.update_available && (
-              <p>{t("Déjà à jour — v{current} (dernière : v{latest} · canal {channel} · vérifiée le {date})", { current: info.current_version || "?", latest: info.latest_version || "?", channel: info.channel ?? "stable", date: checked })}</p>
+              <p>{t("Déjà à jour — {current} (dernière : {latest} · canal {channel} · vérifiée le {date})", { current, latest, channel: info.channel ?? "stable", date: checked })}</p>
             )}
             <div className="modal-foot">
               {phase === "ready" && err && (

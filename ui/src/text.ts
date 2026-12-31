@@ -19,6 +19,12 @@ export function titleCellClass(title: string): string {
   return /\S{16}/.test(title) ? "cell-title long-word" : "cell-title";
 }
 
+/// A version as the page shows it (#1128). The server gives the name of the release
+/// (`v0.9.1`, `nightly-6dc382ee`) or a bare number (Docker image): only that gets a "v".
+export function versionName(version: string): string {
+  return /^\d/.test(version) ? `v${version}` : version;
+}
+
 /// Compte traduit avec singulier/pluriel : cl(1, "titre", "titres") → « 1 titre ».
 export function cl(n: number, one: string, many: string): string {
   return t(`{count} ${n === 1 ? one : many}`, { count: n });

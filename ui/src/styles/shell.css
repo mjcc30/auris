@@ -60,7 +60,7 @@
 .dot.down { background: #e5484d; }
 .dot.slow { background: #f5a524; }
 .dot.off { opacity: 0.45; }
-.form-error { color: #ff8a8a; background: rgba(229, 72, 77, 0.12); border: 1px solid rgba(229, 72, 77, 0.45); padding: 8px 12px; border-radius: 8px; font-size: 13px; margin: 4px 0 12px; }
+.form-error { color: var(--err-ink, #ff8a8a); background: rgba(229, 72, 77, 0.12); border: 1px solid rgba(229, 72, 77, 0.45); padding: 8px 12px; border-radius: 8px; font-size: 13px; margin: 4px 0 12px; }
 /* #436 : rangée d'icônes système en bas du rail (façon Nova) */
 .sys-icons { flex-shrink: 0; display: flex; gap: 6px; align-items: center; padding: 10px 12px; border-top: 1px solid var(--border); }
 .sys-ic { width: 44px; height: 44px; }

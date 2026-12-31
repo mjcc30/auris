@@ -2,7 +2,7 @@
 
 .rec-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #ff3b30; margin-right: 6px; animation: rec-blink 1.2s infinite; }
 
-.rec-active { color: #ff6b64; border-color: rgba(255, 59, 48, .5); }
+.rec-active { color: var(--err-ink, #ff6b64); border-color: rgba(255, 59, 48, .5); }
 
 @keyframes rec-blink { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
 
