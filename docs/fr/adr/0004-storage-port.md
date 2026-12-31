@@ -43,5 +43,9 @@ contre un second Auris.
 - + une action est faite entièrement ou pas du tout
 - − environ 50 opérations à garder identiques dans chaque adaptateur
 - − deux adaptateurs jusqu'au retrait de `sled`
+- − un favori ajouté pendant une analyse prend en général environ 10 ms, mais jusqu'à
+  environ 0,3 s dans une analyse typique sur la carte SD d'un Raspberry Pi (1,1 s au
+  pire observé). Des points de contrôle plus petits n'y ont rien gagné : SQLite garde
+  sa valeur par défaut, 1000 pages.
 - Pas de port pour une autre technologie tant qu'on n'en veut pas une seconde
   implémentation.

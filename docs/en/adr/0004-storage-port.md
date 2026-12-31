@@ -37,4 +37,7 @@ a full check at the opening, and a lock file against a second Auris.
 - + an action is done entirely or not at all
 - − about 50 operations to keep in step in each adapter
 - − two adapters until `sled` is removed
+- − a favorite added during a scan usually takes about 10 ms, but up to about 0.3 s
+  in a typical scan on the SD card of a Raspberry Pi (1.1 s at the very worst seen).
+  Smaller checkpoints did not help there: SQLite keeps its default, 1000 pages.
 - No port for another technology until a second implementation is wanted.

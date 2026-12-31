@@ -38,9 +38,9 @@ pub(crate) struct Settings {
 }
 
 pub(crate) const SETTINGS: Settings = Settings {
-    // A person's change waits for the checkpoint of a scan: the more pages, the
-    // longer. Fewer than this make a scan slower.
-    checkpoint_pages: 250,
+    // The default of SQLite. A person's change waits for the checkpoint of a
+    // scan, but on the SD card of a Raspberry Pi fewer pages did not shorten it.
+    checkpoint_pages: 1000,
     // the limit of SQLite
     max_pages: 4_294_967_294,
     min_free_bytes: 20_000_000,

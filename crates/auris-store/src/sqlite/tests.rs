@@ -156,7 +156,7 @@ fn a_commit_is_synced_and_the_settings_are_those_of_the_design() {
         let get = |name: &str| -> i64 { c.pragma_query_value(None, name, |r| r.get(0)).unwrap() };
         assert_eq!(get("synchronous"), 2, "FULL");
         assert_eq!(get("fullfsync"), 1);
-        assert_eq!(get("wal_autocheckpoint"), 250);
+        assert_eq!(get("wal_autocheckpoint"), 1000);
         assert_eq!(get("journal_size_limit"), 8_000_000);
         assert_eq!(get("cache_size"), -8000);
         assert_eq!(get("mmap_size"), 0);
