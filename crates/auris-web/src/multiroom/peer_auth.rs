@@ -93,9 +93,9 @@ impl PeerAuth {
             match &*kept {
                 Some((of, key)) if of == token => *key,
                 _ => {
-                    let mut key = [0; 32];
                     let salt = b"auris multiroom 1";
-                    pbkdf2::pbkdf2_hmac::<Sha256>(token.as_bytes(), salt, KEY_ROUNDS, &mut key);
+                    let key =
+                        pbkdf2::pbkdf2_hmac_array::<Sha256, 32>(token.as_bytes(), salt, KEY_ROUNDS);
                     *kept = Some((token.to_string(), key));
                     key
                 }
@@ -195,6 +195,14 @@ mod tests {
             s.spawn(hold).join()
         });
         assert!(held.is_err() && !a.spend(&next), "refused when in doubt");
+    }
+
+    /// Two versions of Auris must understand each other: this value never changes.
+    #[test]
+    fn a_signature_stays_the_same_between_versions_991() {
+        let signature = PeerAuth::new().sign("t", "id", [b"POST", b"/p", b"body"], "c");
+        let expected = "46f3eabc496aacea816b243c9451a4f015e1c03a546ad83ef141574c9b0e7e6a";
+        assert_eq!(signature, expected);
     }
 
     #[test]
