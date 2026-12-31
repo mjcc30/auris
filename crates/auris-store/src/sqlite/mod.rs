@@ -60,7 +60,17 @@ pub(crate) struct SqliteStore {
     dir: PathBuf,
     min_free_bytes: u64,
     /// Last: released once the connections are closed.
-    _lock: File,
+    _lock: Lock,
+}
+
+struct Lock(File);
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        // closing is not enough: on Linux a program being started has a copy of
+        // the file for a moment, and the copy keeps the lock
+        let _ = self.0.unlock();
+    }
 }
 
 impl SqliteStore {
@@ -128,7 +138,7 @@ impl Store for SqliteStore {
 
 /// SQLite lets two programs open the same file: two Auris would each keep lists
 /// the other one changes.
-fn lock(path: &Path) -> Result<File> {
+fn lock(path: &Path) -> Result<Lock> {
     let file = File::options()
         .create(true)
         .truncate(false)
@@ -146,7 +156,7 @@ fn lock(path: &Path) -> Result<File> {
             tracing::warn!("library: {} not locked: {e}", path.display())
         }
     }
-    Ok(file)
+    Ok(Lock(file))
 }
 
 fn file_error(path: &Path, e: &std::io::Error) -> StoreError {

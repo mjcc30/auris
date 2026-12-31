@@ -251,6 +251,16 @@ fn a_second_auris_is_refused_until_the_first_one_ends() {
     assert!(open_sqlite(&folder.0).is_ok());
 }
 
+/// On Linux a program being started has a copy of every open file for a moment.
+#[test]
+fn a_program_being_started_does_not_keep_the_lock() {
+    let folder = Folder::new();
+    let store = SqliteStore::open(&folder.0, SETTINGS).unwrap();
+    let _copy = store._lock.0.try_clone().unwrap();
+    drop(store);
+    assert!(open_sqlite(&folder.0).is_ok());
+}
+
 /// SQLite undoes the refused write only: the first one would be saved alone.
 #[test]
 fn a_refused_write_ends_the_change() {
