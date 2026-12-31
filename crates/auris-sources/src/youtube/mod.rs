@@ -25,17 +25,19 @@ mod listing;
 mod one_call;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use async_trait::async_trait;
 use auris_core::{AurisError, BrowseEntry, Result, Source, SourceKind, public_link};
 
 use links::{LinkCache, open_whole};
-use listing::list_sync;
-use listing::search_sync;
 pub use listing::{encode_query, parse_line, root_target, search_target};
+use listing::{list_sync, search_sync};
+use one_call::TRACK_LIMIT;
 pub(crate) use one_call::search_copy;
 
 use crate::manager::prepare::{WantedWhileHeld, cancel_flag, check_wanted};
+use crate::ytdlp::run::spawn_ytdlp;
 use crate::{SeekRead, SourceBackend, http::HttpSource};
 
 const WATCH: &str = "https://www.youtube.com/watch?v=";
@@ -117,20 +119,14 @@ fn ytdlp_path() -> Result<String> {
     .to_string())
 }
 
-fn missing_ytdlp(cmd: &str, err: &std::io::Error) -> AurisError {
+fn no_answer(cmd: &str, err: &std::io::Error) -> AurisError {
+    if err.kind() == std::io::ErrorKind::TimedOut {
+        return AurisError::other(format!("YouTube: yt-dlp ne répond pas ({err})"));
+    }
     AurisError::other(format!(
         "YouTube: binaire yt-dlp introuvable ({cmd}: {err}) — installez-le \
          (https://github.com/yt-dlp/yt-dlp) ou renseignez AURIS_YTDLP=/chemin/yt-dlp"
     ))
-}
-
-fn spawn_ytdlp(cmd: &str, args: &[&str]) -> std::io::Result<std::process::Output> {
-    std::process::Command::new(cmd)
-        // UTF-8 whatever the console code page: Windows gets cp1252 otherwise,
-        // which turns every accented title into U+FFFD
-        .args(["--encoding", "utf-8"])
-        .args(args)
-        .output()
 }
 
 /// First line of what yt-dlp wrote on stderr. A link quoted there loses its
@@ -148,11 +144,12 @@ fn first_line(stderr: &str) -> String {
     line.chars().take(200).collect()
 }
 
-fn run_ytdlp(args: &[&str]) -> Result<String> {
+fn run_ytdlp(args: &[&str], limit: Duration) -> Result<String> {
     // #832: without a user-pinned binary (AURIS_YTDLP), a missing yt-dlp
     // triggers the managed auto-install; the track waits inside `ensure`.
     run_ytdlp_inner(
         args,
+        limit,
         env_override().is_none(),
         ytdlp_path,
         crate::ytdlp::ensure_auto_installed,
@@ -161,12 +158,13 @@ fn run_ytdlp(args: &[&str]) -> Result<String> {
 
 fn run_ytdlp_inner(
     args: &[&str],
+    limit: Duration,
     auto_install: bool,
     path: impl Fn() -> Result<String>,
     ensure: impl FnOnce() -> Result<()>,
 ) -> Result<String> {
     let cmd = path()?;
-    let out = match spawn_ytdlp(&cmd, args) {
+    let out = match spawn_ytdlp(&cmd, args, limit) {
         Ok(out) => out,
         Err(e) if auto_install && e.kind() == std::io::ErrorKind::NotFound => {
             tracing::info!(
@@ -179,9 +177,9 @@ fn run_ytdlp_inner(
                 ))
             })?;
             let cmd = path()?;
-            spawn_ytdlp(&cmd, args).map_err(|e| missing_ytdlp(&cmd, &e))?
+            spawn_ytdlp(&cmd, args, limit).map_err(|e| no_answer(&cmd, &e))?
         }
-        Err(e) => return Err(missing_ytdlp(&cmd, &e)),
+        Err(e) => return Err(no_answer(&cmd, &e)),
     };
     if !out.status.success() {
         let msg = String::from_utf8_lossy(&out.stderr);
@@ -214,7 +212,7 @@ fn resolve_link(video_id: &str, selector: &str) -> Result<String> {
     }
     let args = open_args(video_id, selector);
     let refs: Vec<&str> = args.iter().map(|a| a.as_str()).collect();
-    let out = run_ytdlp(&refs)?;
+    let out = run_ytdlp(&refs, TRACK_LIMIT)?;
     let line = out
         .lines()
         .map(str::trim)
@@ -402,7 +400,9 @@ mod tests {
         let mut env = TestEnv::lock();
         // force a nonexistent path
         env.set("AURIS_YTDLP", "/chemin/inexistant/yt-dlp-xyz");
-        let err = run_ytdlp(&["--version"]).unwrap_err().to_string();
+        let err = run_ytdlp(&["--version"], TRACK_LIMIT)
+            .unwrap_err()
+            .to_string();
         assert!(err.contains("yt-dlp introuvable"), "{err}");
         assert!(err.contains("AURIS_YTDLP"), "{err}");
     }
@@ -442,7 +442,7 @@ mod tests {
             write_fake_ytdlp(&fake);
             Ok(())
         };
-        let out = run_ytdlp_inner(&["--version"], true, path, ensure).unwrap();
+        let out = run_ytdlp_inner(&["--version"], TRACK_LIMIT, true, path, ensure).unwrap();
         assert!(out.contains("FAKE-YTDLP"), "{out}");
         assert_eq!(ensures.get(), 1, "une seule installation automatique");
         assert_eq!(
@@ -461,6 +461,7 @@ mod tests {
         };
         let err = run_ytdlp_inner(
             &["--version"],
+            TRACK_LIMIT,
             true,
             || Ok("/inexistant/yt-dlp".to_string()),
             ensure,
@@ -484,6 +485,7 @@ mod tests {
         };
         let err = run_ytdlp_inner(
             &["--version"],
+            TRACK_LIMIT,
             false,
             || Ok("/inexistant/yt-dlp".to_string()),
             ensure,
