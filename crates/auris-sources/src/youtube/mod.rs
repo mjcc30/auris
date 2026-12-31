@@ -313,6 +313,10 @@ impl SourceBackend for YoutubeSource {
         .await?
     }
 
+    fn cover_url(&self, rel_path: &str) -> Option<String> {
+        listing::thumbnail(rel_path)
+    }
+
     async fn search(&self, query: &str) -> Result<Vec<BrowseEntry>> {
         let src_id = self.source.id.clone();
         let q = query.to_string();

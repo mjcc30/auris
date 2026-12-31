@@ -105,6 +105,17 @@ pub fn parse_line(src_id: &str, line: &str) -> Option<BrowseEntry> {
     })
 }
 
+/// The thumbnail of a `video/<id>` path (#1138): its address is made of the
+/// id, nothing is asked. `hqdefault` (480 × 360) is there for every video.
+pub(super) fn thumbnail(rel_path: &str) -> Option<String> {
+    let id = rel_path.trim_matches('/').strip_prefix("video/")?;
+    let plain = !id.is_empty()
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'));
+    plain.then(|| format!("https://i.ytimg.com/vi/{id}/hqdefault.jpg"))
+}
+
 fn entries_from_ytdlp(src_id: &str, out: &str) -> Vec<BrowseEntry> {
     out.lines().filter_map(|l| parse_line(src_id, l)).collect()
 }

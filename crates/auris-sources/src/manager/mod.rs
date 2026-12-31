@@ -372,6 +372,7 @@ impl SourcesManager {
             if let Some(b) = self.backend(&s.id)
                 && let Ok(items) = b.search_filtered(query, filters).await
             {
+                self.remember_found(&s.id, &items);
                 out.extend(items);
             }
         }
@@ -474,7 +475,7 @@ impl SourcesManager {
         // no entry of a catalogue is named like its address, an id: listing
         // the parent would only cost a request (#1134)
         if is_catalogue(&src.kind) {
-            return Err(not_found());
+            return self.listed(uri).ok_or_else(not_found);
         }
         let (dir, name) = match rel.rsplit_once('/') {
             Some((d, n)) => (d.to_string(), n.to_string()),
