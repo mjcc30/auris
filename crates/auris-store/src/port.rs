@@ -33,8 +33,8 @@ pub trait View: IndexRead + UserRead {
     fn damaged(&self) -> usize;
 }
 
-/// Reads see what this change has written. After an error of a write, only a
-/// drop is possible: `commit` is refused.
+/// Reads see what this change has written. After an error of a write, or of the
+/// disk in a read, only a drop is possible: writes and `commit` are refused.
 pub trait Change: View + IndexWrite + UserWrite {
     /// All or nothing; `Ok` once it is on the disk. A change dropped without it
     /// leaves nothing.

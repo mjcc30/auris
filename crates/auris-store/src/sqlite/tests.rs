@@ -251,6 +251,22 @@ fn a_second_auris_is_refused_until_the_first_one_ends() {
     assert!(open_sqlite(&folder.0).is_ok());
 }
 
+/// SQLite undoes the refused write only: the first one would be saved alone.
+#[test]
+fn a_refused_write_ends_the_change() {
+    let folder = Folder::new();
+    let store = SqliteStore::open(&folder.0, SETTINGS).unwrap();
+    let refuse = "CREATE TEMP TRIGGER t BEFORE INSERT ON bios \
+                  BEGIN SELECT RAISE(ABORT, 'refused'); END";
+    store.writer.lock().unwrap().execute_batch(refuse).unwrap();
+    let mut c = store.change().unwrap();
+    c.set_rating("a", 5).unwrap();
+    assert!(c.set_bio("a", "text").is_err());
+    assert!(c.set_rating("b", 5).is_err());
+    assert!(c.commit().is_err());
+    assert!(store.view().unwrap().ratings().unwrap().is_empty());
+}
+
 #[test]
 fn a_newer_file_is_reported_and_left_as_it_is() {
     let folder = Folder::new();

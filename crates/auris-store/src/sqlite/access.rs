@@ -205,8 +205,9 @@ impl<'a> Access<'a> {
     }
 
     fn check(&self) -> Result<()> {
-        if self.failed.get() {
-            let message = "a write of this change was refused: nothing was changed";
+        // a disk error undoes the change too, even in a read
+        if self.failed.get() || self.connection.is_autocommit() {
+            let message = "a part of this change failed: nothing was changed";
             return Err(StoreError::Io(message.into()));
         }
         Ok(())
@@ -223,5 +224,42 @@ impl Change for Access<'_> {
     fn commit(self: Box<Self>) -> Result<()> {
         self.check()?;
         self.connection.execute_batch("COMMIT").map_err(error)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::contract::Folder;
+    use crate::port::{IndexRead, Store, UserWrite};
+    use crate::sqlite::{SETTINGS, SqliteStore};
+
+    use super::*;
+
+    /// SQLite then undoes the whole change by itself, even for a read: what was
+    /// written next would stay, alone.
+    #[test]
+    fn a_failed_read_ends_the_change() {
+        let folder = Folder::new();
+        let store = SqliteStore::open(&folder.0, SETTINGS).unwrap();
+        let mut c = store.change().unwrap();
+        c.set_rating("before", 1).unwrap();
+        c.commit().unwrap();
+
+        let mut c = Access::begin(&store, &store.writer, "BEGIN IMMEDIATE").unwrap();
+        c.set_rating("a", 5).unwrap();
+        // the disk stops answering, then answers again
+        let log = folder.0.join("library.sqlite-wal");
+        let bytes = std::fs::read(&log).unwrap();
+        let cut = std::fs::File::options().write(true).open(&log).unwrap();
+        cut.set_len(0).unwrap();
+        c.connection.execute_batch("PRAGMA shrink_memory").unwrap();
+        assert!(matches!(c.bio("a"), Err(StoreError::Io(_))));
+        std::fs::write(&log, bytes).unwrap();
+
+        let written = c.set_rating("b", 5);
+        let committed = Box::new(c).commit();
+        let ratings = store.view().unwrap().ratings().unwrap();
+        assert_eq!(ratings, [("before".to_string(), 1)].into());
+        assert!(written.is_err() && committed.is_err());
     }
 }
