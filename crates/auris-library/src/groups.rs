@@ -5,7 +5,9 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
-use auris_core::{Album, Artist, Favorites, MutexExt, Pins, Result, ShareKind, ShareLink, Track};
+use auris_core::{
+    Album, Artist, Favorites, MutexExt, Pins, Result, ShareKind, ShareLink, Track, contain,
+};
 use sled::Batch;
 
 use crate::covers::CoverStore;
@@ -28,7 +30,8 @@ pub(crate) fn spawn(covers: &Arc<CoverStore>, memo: &Arc<Mutex<Memos>>) -> Resul
         let Some(covers) = covers.upgrade() else {
             return;
         };
-        match regroup(&covers, COPY_FREE_BYTES) {
+        // runs at each start: a panic that stopped Auris would come back (#1129)
+        match contain(|| regroup(&covers, COPY_FREE_BYTES)).unwrap_or_else(Err) {
             Ok(0) => {}
             Ok(changes) => {
                 *memo.lock_or_recover() = Memos::default();
@@ -261,7 +264,7 @@ fn album_of(old: Option<Album>, tracks: &[&Track]) -> Album {
         id,
         title: tracks[0].album.clone(),
         artist: tracks[0].album_artist.clone(),
-        year: tracks[0].year,
+        year: None,
         cover_track_id: None,
         track_count: 0,
         duration_secs: 0.0,
@@ -269,7 +272,8 @@ fn album_of(old: Option<Album>, tracks: &[&Track]) -> Album {
         publisher: None,
         copyright: None,
     });
-    // the first track may have no date while others have one (#1021)
+    // a new entry takes the year of all its tracks, never of the first one
+    // (#1021, #1033); an entry that has a year keeps it
     a.year = a.year.or_else(|| year_of(tracks));
     a.track_count = tracks.len();
     a.duration_secs = tracks.iter().filter_map(|t| t.duration_secs).sum();

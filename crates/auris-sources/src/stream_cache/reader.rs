@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use auris_core::MutexExt;
+use auris_core::{MutexExt, contain};
 
 use crate::SeekRead;
 
@@ -365,7 +365,10 @@ pub(super) fn download_to_cache(
         }
         let read_len = buffer.len().min(remaining as usize);
         let _priority = priority.acquire(prefetch);
-        match source.read(&mut buffer[..read_len]) {
+        // the reader waits for the end of this download: a panic of the source
+        // is told to it as an error (#1129)
+        let read = contain(|| source.read(&mut buffer[..read_len]));
+        match read.unwrap_or_else(|e| Err(std::io::Error::other(e))) {
             Ok(0) => {
                 failure = Some("source ended before the expected stream size".to_string());
                 break;

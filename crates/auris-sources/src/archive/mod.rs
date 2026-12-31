@@ -378,9 +378,7 @@ impl SourceBackend for ArchiveSource {
     async fn list(&self, rel_path: &str) -> Result<Vec<BrowseEntry>> {
         let src_id = self.source.id.clone();
         let rel = rel_path.to_string();
-        tokio::task::spawn_blocking(move || list_sync(&src_id, &rel))
-            .await
-            .map_err(|e| AurisError::other(format!("archive list (join): {e}")))?
+        crate::blocking(move || list_sync(&src_id, &rel)).await?
     }
 
     async fn open(&self, rel_path: &str) -> Result<Box<dyn SeekRead>> {
@@ -432,9 +430,7 @@ impl SourceBackend for ArchiveSource {
         {
             let src_id = self.source.id.clone();
             let (id, name) = (id.to_string(), name.to_string());
-            return tokio::task::spawn_blocking(move || stat_file_sync(&src_id, &id, &name))
-                .await
-                .map_err(|e| AurisError::other(format!("archive stat (join): {e}")))?;
+            return crate::blocking(move || stat_file_sync(&src_id, &id, &name)).await?;
         }
         Ok(None)
     }
@@ -451,9 +447,7 @@ impl SourceBackend for ArchiveSource {
         let src_id = self.source.id.clone();
         let q = query.to_string();
         let filters = filters.to_vec();
-        tokio::task::spawn_blocking(move || search_sync(&src_id, &q, &filters))
-            .await
-            .map_err(|e| AurisError::other(format!("archive search (join): {e}")))?
+        crate::blocking(move || search_sync(&src_id, &q, &filters)).await?
     }
 
     /// Item thumbnail via archive.org's image service — one cheap CDN GET,

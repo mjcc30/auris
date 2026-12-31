@@ -12,7 +12,7 @@ use axum::{
     routing::{delete, get, post},
 };
 
-use auris_core::{Alarm, AurisError, PlayStatus, WsEvent};
+use auris_core::{Alarm, AurisError, MutexExt, PlayStatus, RwLockExt, WsEvent};
 
 mod artistinfo;
 mod artwork;
@@ -21,6 +21,7 @@ pub mod bluetooth;
 mod browse_cover;
 mod camilla;
 pub mod cast;
+mod contain;
 mod discord;
 mod dlna_renderer;
 pub mod downloads;
@@ -70,8 +71,9 @@ mod util;
 mod volumio_v1;
 mod ytdlp;
 
+pub(crate) use contain::offload_io;
+pub(crate) use util::audio_content_type;
 use util::strip_ansi;
-pub(crate) use util::{audio_content_type, offload_io};
 
 pub use multiroom::{MultiroomHub, peer_id};
 pub use state::{
@@ -91,6 +93,7 @@ impl IntoResponse for ApiError {
         let msg = self.0.to_string();
         let status = match self.0 {
             AurisError::DiskFull(_) => StatusCode::INSUFFICIENT_STORAGE,
+            AurisError::Internal => StatusCode::INTERNAL_SERVER_ERROR,
             _ => StatusCode::BAD_REQUEST,
         };
         (status, Json(serde_json::json!({ "error": msg }))).into_response()
@@ -235,8 +238,10 @@ pub fn router(state: AppState) -> Router {
             state.clone(),
             remote_access::https_redirect,
         ))
-        // Serve yes, Funnel no: outermost layer, before any auth — #850
+        // Serve yes, Funnel no: before any auth — #850
         .layer(axum::middleware::from_fn(remote_access::funnel_guard))
+        // a panic in any of the above answers 500: outermost layer — #1129
+        .layer(axum::middleware::from_fn(contain::request))
         .with_state(state)
 }
 
@@ -304,11 +309,11 @@ pub async fn serve(state: AppState, addr: SocketAddr) -> anyhow::Result<()> {
             let now = chrono::Utc::now().timestamp();
             let offset = chrono::Local::now().offset().local_minus_utc();
             let (sleep, wake) = {
-                let r = state.settings.read().unwrap();
+                let r = state.settings.read_or_recover();
                 (r.playback.sleep_timer, r.playback.wake_time.clone())
             };
             let events = {
-                let mut a = state.alarms.lock().unwrap();
+                let mut a = state.alarms.lock_or_recover();
                 auris_core::tick(now, offset, sleep, wake.as_deref(), &mut a)
             };
             for ev in events {
@@ -346,7 +351,7 @@ pub async fn serve(state: AppState, addr: SocketAddr) -> anyhow::Result<()> {
     });
     let listener = tokio::net::TcpListener::bind(addr).await?;
     let bound = listener.local_addr().unwrap_or(addr);
-    *state_mr.bound_addr.write().unwrap() = Some(bound);
+    *state_mr.bound_addr.write_or_recover() = Some(bound);
     // multicast beacon for multiroom peer discovery (#23) — after the
     // bind, to announce the right base URL
     multiroom::spawn_beacon(state_mr.clone());

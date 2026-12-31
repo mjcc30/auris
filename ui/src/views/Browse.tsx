@@ -11,6 +11,7 @@ import { allSourcesEntries, archiveItemId, autoListView, groupRootEntries, hasRe
 import { useCached, useSayError } from "../pageCache";
 import { withFormatQuery } from "../searchSort";
 import { forgetPlace, LongList, useKept, usePlace } from "../usePlace";
+import type { Say } from "../components/Toast";
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 
 type MenuState = { x: number; y: number; entry: BrowseEntry } | null;
@@ -21,7 +22,7 @@ type BrowseSeg = { name: string; uri: string };
 
 const NO_ENTRIES: BrowseEntry[] = [];
 
-export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, act, say, browseTarget, onBrowseTargetDone, onBack, current }: { sources: Source[]; src: string | null; upnpDevs: UpnpDevice[]; health: Record<string, SourceHealth>; onPickSource: (id: string | null) => void; playUri: (u: string, title?: string) => void; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void; browseTarget?: string | null; onBrowseTargetDone?: () => void; onBack?: () => void; current?: NowPlaying | null }) {
+export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, act, say, browseTarget, onBrowseTargetDone, onBack, current }: { sources: Source[]; src: string | null; upnpDevs: UpnpDevice[]; health: Record<string, SourceHealth>; onPickSource: (id: string | null) => void; playUri: (u: string, title?: string) => void; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: Say; browseTarget?: string | null; onBrowseTargetDone?: () => void; onBack?: () => void; current?: NowPlaying | null }) {
   const handlers = useRef<{ open: (e: BrowseEntry) => void; menu: (ev: MouseEvent, e: BrowseEntry) => void }>(null!);
   // The folder open in a source; another source opens at its root, and so does this one after it.
   const [place, setPlace] = useKept<{ src: string | null; path: BrowseSeg[] }>("browse", { src, path: [] });
@@ -137,7 +138,7 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
   const openPlaylistsSub = async (entry: BrowseEntry) => {
     setMenuSub("playlists");
     try { setPlaylists(await api.playlists()); }
-    catch (e) { say(e instanceof Error ? e.message : String(e)); }
+    catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
     void entry;
   };
 
@@ -145,7 +146,7 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
     try {
       const r = await api.playlistAdd(pid, entry.uri);
       say(`Ajouté à « ${pname} » (${r.added} piste${r.added > 1 ? "s" : ""})`);
-    } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
     closeMenu();
   };
 
@@ -157,7 +158,7 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
       await api.addPlaylist(name.trim(), undefined, entry.uri);
       say(`Liste « ${name.trim()} » créée`);
       setPlaylists(await api.playlists());
-    } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
   };
 
   // #184/#208 : supprime un fichier d'une source locale/USB (les enregistrements
@@ -170,7 +171,7 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
       const rep = await api.extractSource(id, entry.uri);
       say(t("Archive extraite : {n} fichiers vers {dest}", { n: rep.files, dest: rep.dest }));
     } catch (e) {
-      say(e instanceof Error ? e.message : String(e));
+      say(e instanceof Error ? e.message : String(e), "error");
     } finally {
       setExtracting(false);
     }
@@ -324,7 +325,7 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
   );
 }
 
-export function CopyModal({ entry, sources, currentSrcId, onClose, say }: { entry: BrowseEntry; sources: Source[]; currentSrcId: string; onClose: () => void; say: (m: string) => void }) {
+export function CopyModal({ entry, sources, currentSrcId, onClose, say }: { entry: BrowseEntry; sources: Source[]; currentSrcId: string; onClose: () => void; say: Say }) {
   const writable = sources.filter((s) => s.enabled && ["local", "usb", "smb"].includes(s.kind) && s.id !== currentSrcId);
   const [dest, setDest] = useState<string>(writable[0]?.id ?? "");
   const [destPath, setDestPath] = useState("");
@@ -335,10 +336,10 @@ export function CopyModal({ entry, sources, currentSrcId, onClose, say }: { entr
     try {
       const to = `src://${dest}/${destPath.trim().replace(/^\/+|\/+$/g, "")}`;
       const r: CopyReport = await api.copy(entry.uri, to);
-      if (r.errors.length > 0) say(`Copie terminée avec ${r.errors.length} erreur(s): ${r.errors[0]}`);
+      if (r.errors.length > 0) say(`Copie terminée avec ${r.errors.length} erreur(s): ${r.errors[0]}`, "error");
       else say(`Copié : ${r.files} fichier(s), ${fmtBytes(r.bytes)}`);
       onClose();
-    } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
     finally { setBusy(false); }
   };
   return (

@@ -71,19 +71,25 @@ Contrasts: `text`/`bg` = 19.4:1, `text-dim`/`bg` = 8.6:1, `accent`/`bg` = 8.9:1
 
 ## Components
 
-- Primary buttons: `accent` background, black text, 500 px radius (pill), 40 px height.
+- Buttons (`.btn`) are outlined, never filled with gold: 1 px border and bold text in the
+  accent (`--accent-ink`), transparent ground, 14 % accent tint on hover and press, 16 px
+  radius, 40 px height (32 px `sm`). `ghost`: `border` outline and `text`. `danger`: filled red.
+- The label of a control cannot be selected, so a long press does not open the phone's Copy
+  menu. Titles, addresses and commands stay selectable.
 - Icons: inline SVG 24 px, stroke 2 px, rounded style (Material Symbols-like).
 - Sliders (progress, volume): 4 px `border` track, `accent` fill,
   12 px white thumb, appears on hover.
 - Quality badges: 10 px uppercase pill, `hires` (HD PCM) or `dsd` (DSD).
-- Toasts: bottom-right, `surface-high` background, 3 px left border (`accent`/`error`).
+- Toasts: bottom-right, `surface-high` background, 3 px left border (`accent`/`error`). An
+  error also has a warning icon and is announced as an alert, a message as a status.
 
 ## Motion
 
 - Durations 150–200 ms, easing `cubic-bezier(0.4, 0, 0.2, 1)`.
 - Card hover: scale(1.02) ; click: scale(0.98).
 - Track change: 150 ms fade.
-- `prefers-reduced-motion: reduce` → no animation.
+- `prefers-reduced-motion: reduce` → no looping animation: dots and spinners stand still, a
+  bar of unknown progress is a still striped bar.
 
 ## Accessibility
 

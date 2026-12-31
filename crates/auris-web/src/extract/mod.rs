@@ -5,6 +5,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use auris_core::MutexExt;
 use axum::{
     Json, Router,
     extract::{Path, State},
@@ -38,10 +39,10 @@ pub struct ExtractHub {
 
 impl ExtractHub {
     pub fn set(&self, p: ExtractProgress) {
-        *self.state.lock().unwrap() = Some(p);
+        *self.state.lock_or_recover() = Some(p);
     }
     pub fn get(&self) -> Option<ExtractProgress> {
-        self.state.lock().unwrap().clone()
+        self.state.lock_or_recover().clone()
     }
 }
 

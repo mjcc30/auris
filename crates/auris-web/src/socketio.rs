@@ -25,10 +25,10 @@ use axum::{
 type Request = axum::extract::Request;
 use tokio::sync::mpsc;
 
-use auris_core::RepeatMode;
+use auris_core::{MutexExt, RepeatMode, contain_async};
 use auris_player::PlayerEngine;
 
-use crate::AppState;
+use crate::{AppState, contain::OnDrop};
 
 mod payload;
 use payload::{decode_payload, encode_payload};
@@ -108,7 +108,7 @@ impl SocketIoHub {
     pub fn open(&self) -> String {
         let sid = format!("{:016x}{:016x}", rand_u64(), rand_u64());
         let (tx, rx) = mpsc::channel(256);
-        self.sessions.lock().unwrap().insert(
+        self.sessions.lock_or_recover().insert(
             sid.clone(),
             Session {
                 tx,
@@ -121,54 +121,53 @@ impl SocketIoHub {
     }
 
     pub fn close(&self, sid: &str) {
-        self.sessions.lock().unwrap().remove(sid);
+        self.sessions.lock_or_recover().remove(sid);
     }
 
     /// Sends a raw EIO packet to a session (noop if the session is closed).
     pub fn send(&self, sid: &str, packet: &str) {
-        if let Some(sess) = self.sessions.lock().unwrap().get(sid) {
+        if let Some(sess) = self.sessions.lock_or_recover().get(sid) {
             let _ = sess.tx.try_send(Packet::Text(packet.to_string()));
         }
     }
 
     /// Broadcasts a packet to all sessions (extraction progress).
     pub fn broadcast(&self, packet: &str) {
-        for sess in self.sessions.lock().unwrap().values() {
+        for sess in self.sessions.lock_or_recover().values() {
             let _ = sess.tx.try_send(Packet::Text(packet.to_string()));
         }
     }
 
     /// `pushState` to every session, on each engine event.
     pub(crate) fn broadcast_state(&self) {
-        for sess in self.sessions.lock().unwrap().values() {
+        for sess in self.sessions.lock_or_recover().values() {
             sess.push(&sess.state);
         }
     }
 
     fn push_state(&self, sid: &str) {
-        if let Some(sess) = self.sessions.lock().unwrap().get(sid) {
+        if let Some(sess) = self.sessions.lock_or_recover().get(sid) {
             sess.push(&sess.state);
         }
     }
 
     fn push_queue(&self, sid: &str) {
-        if let Some(sess) = self.sessions.lock().unwrap().get(sid) {
+        if let Some(sess) = self.sessions.lock_or_recover().get(sid) {
             sess.push(&sess.queue);
         }
     }
 
     pub fn session_count(&self) -> usize {
-        self.sessions.lock().unwrap().len()
+        self.sessions.lock_or_recover().len()
     }
 
     /// Borrows a session's receiver for a long-poll, restores it afterwards.
     async fn poll(&self, sid: &str, wait: std::time::Duration) -> Vec<Packet> {
         let rx = self
             .sessions
-            .lock()
-            .unwrap()
+            .lock_or_recover()
             .get(sid)
-            .and_then(|s| s.rx.lock().unwrap().take());
+            .and_then(|s| s.rx.lock_or_recover().take());
         let Some(mut rx) = rx else {
             return vec![Packet::Text("6".into())]; // noop
         };
@@ -179,8 +178,8 @@ impl SocketIoHub {
         while let Ok(p) = rx.try_recv() {
             packets.push(p);
         }
-        if let Some(sess) = self.sessions.lock().unwrap().get(sid) {
-            *sess.rx.lock().unwrap() = Some(rx);
+        if let Some(sess) = self.sessions.lock_or_recover().get(sid) {
+            *sess.rx.lock_or_recover() = Some(rx);
         }
         if packets.is_empty() {
             packets.push(Packet::Text("6".into())); // noop
@@ -222,7 +221,10 @@ pub async fn socketio_get(State(s): State<AppState>, req: Request) -> Response {
             Ok(ws) => {
                 let state = s.clone();
                 return ws
-                    .on_upgrade(move |socket| ws_session(socket, state, q))
+                    .on_upgrade(move |socket| async move {
+                        // a panic closes this connection only (#1129)
+                        let _ = contain_async(ws_session(socket, state, q)).await;
+                    })
                     .into_response();
             }
             Err(e) => return e.into_response(),
@@ -281,10 +283,10 @@ pub async fn socketio_post(
 
 /// Handles a raw incoming EIO packet (polling or ws).
 fn handle_eio_packet(s: &AppState, sid: &str, packet: &str) {
-    if packet.is_empty() {
+    // empty, or starts with a character of several bytes: not a packet
+    let Some((kind, rest)) = packet.split_at_checked(1) else {
         return;
-    }
-    let (kind, rest) = packet.split_at(1);
+    };
     match kind {
         "2" => s.socketio.send(sid, "3"), // ping client -> pong
         "4" => handle_sio_packet(s, sid, rest),
@@ -295,10 +297,9 @@ fn handle_eio_packet(s: &AppState, sid: &str, packet: &str) {
 
 /// socket.io packet (after the EIO "4"): 0 connect, 1 disconnect, 2 event.
 fn handle_sio_packet(s: &AppState, sid: &str, packet: &str) {
-    if packet.is_empty() {
+    let Some((t, rest)) = packet.split_at_checked(1) else {
         return;
-    }
-    let (t, rest) = packet.split_at(1);
+    };
     match t {
         "0" => {
             s.socketio
@@ -419,43 +420,46 @@ async fn ws_session(socket: axum::extract::ws::WebSocket, s: AppState, q: HashMa
 
     // pumps the session's outgoing packets to the ws
     let out = {
-        let mut sessions = s.socketio.sessions.lock().unwrap();
+        let mut sessions = s.socketio.sessions.lock_or_recover();
         match sessions.get_mut(&sid) {
-            Some(sess) => sess.rx.lock().unwrap().take(),
+            Some(sess) => sess.rx.lock_or_recover().take(),
             None => None,
         }
     };
     let Some(mut out_rx) = out else {
         return;
     };
-    let engine = s.engine.clone();
-    let send_task = tokio::spawn(async move {
+    let _closed = OnDrop(|| s.socketio.close(&sid));
+    let send = async {
         while let Some(p) = out_rx.recv().await {
             if tx
-                .send(axum::extract::ws::Message::Text(p.text(&engine).into()))
+                .send(axum::extract::ws::Message::Text(p.text(&s.engine).into()))
                 .await
                 .is_err()
             {
                 break;
             }
         }
-    });
-    while let Some(msg) = rx.next().await {
-        match msg {
-            Ok(axum::extract::ws::Message::Text(t)) => {
-                for packet in t.split('\x1e') {
-                    if !packet.is_empty() {
+    };
+    let receive = async {
+        while let Some(msg) = rx.next().await {
+            match msg {
+                Ok(axum::extract::ws::Message::Text(t)) => {
+                    for packet in t.split('\x1e') {
                         handle_eio_packet(&s, &sid, packet);
                     }
                 }
+                Ok(axum::extract::ws::Message::Close(_)) => break,
+                Ok(_) => {}
+                Err(_) => break,
             }
-            Ok(axum::extract::ws::Message::Close(_)) => break,
-            Ok(_) => {}
-            Err(_) => break,
         }
+    };
+    // one task for both: when one ends, the connection does
+    tokio::select! {
+        () = send => {}
+        () = receive => {}
     }
-    s.socketio.close(&sid);
-    send_task.abort();
 }
 
 #[cfg(test)]

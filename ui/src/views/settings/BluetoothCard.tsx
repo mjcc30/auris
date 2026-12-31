@@ -4,12 +4,13 @@ import { api, type BluetoothSettings, type BtStatus, type Settings } from "../..
 import { Switch } from "../../components/Switch";
 import { t } from "../../i18n";
 import { SetRow, type UpdateSettingsFn } from "./primitives";
+import type { Say } from "../../components/Toast";
 
 // Bluetooth A2DP audio output card (BlueZ bluetoothctl / OS audio endpoints, #34).
 export function BluetoothCard({ settings, updateSettings, say }: {
   settings: Settings;
   updateSettings: UpdateSettingsFn;
-  say: (m: string) => void;
+  say: Say;
 }) {
   const bt = settings.bluetooth;
   const [st, setSt] = useState<BtStatus | null>(null);
@@ -25,13 +26,13 @@ export function BluetoothCard({ settings, updateSettings, say }: {
   const run = async (label: string, fn: () => Promise<BtStatus>) => {
     setBusy(label);
     try { setSt(await fn()); say(`${label} OK`); }
-    catch (e) { say(e instanceof Error ? e.message : String(e)); }
+    catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
     finally { setBusy(""); load(); }
   };
   const useOutput = async (mac: string) => {
     setBusy(mac);
     try { await api.bluetoothOutput(mac); say(`${t("Utiliser comme sortie")} OK`); }
-    catch (e) { say(e instanceof Error ? e.message : String(e)); }
+    catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
     finally { setBusy(""); load(); }
   };
 

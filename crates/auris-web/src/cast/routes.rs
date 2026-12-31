@@ -8,7 +8,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 
-use auris_core::{BrowserFrame, PlayerState};
+use auris_core::{BrowserFrame, PlayerState, RwLockExt};
 
 use crate::{ApiError, ApiResult, AppState};
 
@@ -57,7 +57,7 @@ pub struct AddBody {
 }
 
 fn cast_enabled(s: &AppState) -> bool {
-    s.settings.read().unwrap().cast.enabled
+    s.settings.read_or_recover().cast.enabled
 }
 
 pub async fn get_devices(State(s): State<AppState>) -> Json<CastStatus> {

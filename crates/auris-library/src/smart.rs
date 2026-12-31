@@ -2,6 +2,8 @@
 
 use auris_core::{SmartField, SmartOp, SmartRule, SmartRules, SmartSort, Track};
 
+use crate::browse::{genre_key, genre_tags};
+
 // ---------- Smart playlists (#98) ----------
 
 /// Track field seen as a string (case-insensitive comparisons).
@@ -80,10 +82,19 @@ fn smart_rule_match(r: &SmartRule, t: &Track) -> bool {
         .as_str()
         .map(|s| s.to_lowercase())
         .unwrap_or_default();
+    // equal, not equal and contains look at each genre of the tag, as the genre
+    // cards do (#1028); no genre counts as an empty one
+    let mut values = match r.field {
+        SmartField::Genre => genre_tags(t).iter().map(|g| genre_key(g)).collect(),
+        _ => vec![sl.clone()],
+    };
+    if values.is_empty() {
+        values.push(String::new());
+    }
     match r.op {
-        SmartOp::Eq => sl == v,
-        SmartOp::Ne => sl != v,
-        SmartOp::Contains => !v.is_empty() && sl.contains(&v),
+        SmartOp::Eq => values.contains(&v),
+        SmartOp::Ne => !values.contains(&v),
+        SmartOp::Contains => !v.is_empty() && values.iter().any(|s| s.contains(&v)),
         SmartOp::Gt => sl > v,
         SmartOp::Lt => sl < v,
         SmartOp::Gte => sl >= v,
@@ -244,5 +255,39 @@ mod tests {
             limit: None,
         };
         assert_eq!(eval_smart_tracks(tracks.clone(), &rules).len(), 2);
+    }
+
+    #[test]
+    fn a_genre_rule_reads_each_genre_of_a_tag_1028() {
+        let genres = [
+            ("A", Some("Rock; Jazz")),
+            ("B", Some("Jazz")),
+            ("C", Some("Rock")),
+            ("D", Some("Acid Jazz;Électro")),
+            ("E", None),
+        ];
+        let tracks: Vec<Track> = genres
+            .map(|(title, genre)| mk_track(title, "X", genre, None, 1.0))
+            .into();
+        let titles = |op, value: &str| {
+            let rules = SmartRules {
+                match_all: true,
+                rules: vec![rule(SmartField::Genre, op, value.into())],
+                sort: None,
+                limit: None,
+            };
+            let found = eval_smart_tracks(tracks.clone(), &rules);
+            found.into_iter().map(|t| t.title).collect::<String>()
+        };
+        assert_eq!(titles(SmartOp::Eq, "jazz"), "AB");
+        assert_eq!(titles(SmartOp::Eq, "ÉLECTRO"), "D");
+        // none of its genres
+        assert_eq!(titles(SmartOp::Ne, "Jazz"), "CDE");
+        assert_eq!(titles(SmartOp::Contains, "jazz"), "ABD");
+        // never across two genres
+        assert_eq!(titles(SmartOp::Contains, "k; j"), "");
+        // no genre is an empty one
+        assert_eq!(titles(SmartOp::Eq, ""), "E");
+        assert_eq!(titles(SmartOp::Ne, ""), "ABCD");
     }
 }

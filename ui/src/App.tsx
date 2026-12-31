@@ -14,6 +14,7 @@ import { Sidebar } from "./components/Sidebar";
 import { dismissedUpdateVersion, UpdateModal } from "./components/UpdateModal";
 import { SearchView } from "./views/Search";
 import { TabBar } from "./components/TabBar";
+import { ToastRegion, useToast } from "./components/Toast";
 import { TrackMenu } from "./components/TrackTable";
 import { loadLocalePack, setLocale, t } from "./i18n";
 import { nowPlaying } from "./nowPlaying";
@@ -77,7 +78,7 @@ export default function App() {
   // Serveurs UPnP/DLNA découverts sur le LAN (#11) — chargés en arrière-plan.
   const [upnpDevs, setUpnpDevs] = useState<UpnpDevice[]>([]);
   const [upnpScanning, setUpnpScanning] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
+  const { toast, say } = useToast();
   const [searchNonce, setSearchNonce] = useState(0);
   const [searchQ, setSearchQ] = useState("");
   const [searchOpen, setSearchOpen] = useState(false); // #473 : topbar en mode icône seule
@@ -89,7 +90,6 @@ export default function App() {
   // Navigation différée vers la bibliothèque (depuis l'accueil) : artiste/album à ouvrir.
   const [pendingArtist, setPendingArtist] = useState<{ id: string; name: string } | null>(null);
   const [pendingAlbum, setPendingAlbum] = useState<{ id: string; title: string; artist: string } | null>(null);
-  const toastTimer = useRef<number | null>(null);
   const browserAudio = useRef(new BrowserAudio());
   // Token d'accès optionnel (#97) : écran de connexion si l'API répond 401.
   const [auth, setAuth] = useState<AuthStatus | null>(null);
@@ -115,12 +115,6 @@ export default function App() {
       .catch(() => {});
     return () => { dead = true; };
   }, [auth]);
-
-  const say = useCallback((msg: string) => {
-    setToast(msg);
-    if (toastTimer.current) window.clearTimeout(toastTimer.current);
-    toastTimer.current = window.setTimeout(() => setToast(null), 4500);
-  }, []);
 
   const refresh = useCallback(async () => {
     try {
@@ -165,8 +159,8 @@ export default function App() {
       try {
         const ev = JSON.parse(String(e.data));
         if (ev?.type === "state" && ev.payload) { if (!player.onEvent(ev.payload as ServerState)) player.read(api.state).catch(() => {}); }
-        // messages du moteur (erreur flux audio, bascule de sortie, alarmes…): toast + refresh
-        else if (ev?.type === "message" && ev.payload?.message) { say(String(ev.payload.message)); refresh(); }
+        // engine messages (stream error, output switch, alarms…), named by their level (#904): toast + refresh
+        else if (ev?.type && ev.payload?.message) { say(String(ev.payload.message), ev.type === "error" ? "error" : undefined); refresh(); }
         else if (ev?.type) refresh();
         else player.onEvent(ev as PlayerState);
       } catch { refresh(); }
@@ -277,7 +271,7 @@ export default function App() {
   const act = useCallback(async (fn: () => Promise<unknown>, okMsg?: string, optimistic?: Partial<PlayerState>) => {
     const settle = optimistic && player.optimistic(optimistic);
     try { await fn(); settle?.(true); if (okMsg) say(okMsg); }
-    catch (e) { settle?.(false); say(e instanceof Error ? e.message : String(e)); if (!settle) return; }
+    catch (e) { settle?.(false); say(e instanceof Error ? e.message : String(e), "error"); if (!settle) return; }
     await refresh();
   }, [player, refresh, say]);
 
@@ -458,7 +452,7 @@ export default function App() {
       const back = await api.updateSettings(next);
       setSettings(back);
       if (okMsg) say(okMsg);
-    } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
   };
 
   const playTrack = (t: Track) => act(() => api.playTrack(t.id));
@@ -690,7 +684,7 @@ export default function App() {
           onInstalled={() => { void refresh(); }}
           say={say} />
       )}
-      {toast && <div className="toast">{toast}</div>}
+      <ToastRegion toast={toast} />
       {!online && <div className="offline-banner">{t("Hors-ligne — affichage du dernier état connu (PWA)")}</div>}
       {connLost && (
         <div className="conn-lost">

@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use auris_core::{DiscordSettings, PlayStatus, Track};
+use auris_core::{DiscordSettings, MutexExt, PlayStatus, RwLockExt, Track};
 use serde_json::{Value, json};
 
 use crate::AppState;
@@ -32,7 +32,7 @@ const MAX_FRAME: usize = 1 << 20;
 const MAX_FIELD: usize = 128;
 
 pub fn discord_cfg(s: &AppState) -> DiscordSettings {
-    s.settings.read().unwrap().discord.clone()
+    s.settings.read_or_recover().discord.clone()
 }
 
 /// Encodes an IPC frame: 8-byte header (opcode, length, little-endian)
@@ -228,7 +228,7 @@ pub async fn test(cfg: &DiscordSettings) -> Result<Value, String> {
     if !(18..=20).contains(&cid.len()) || !cid.chars().all(|c| c.is_ascii_digit()) {
         return Err("client_id invalide : 18 à 20 chiffres attendus".into());
     }
-    tokio::task::spawn_blocking(move || -> Result<Value, String> {
+    auris_sources::blocking(move || -> Result<Value, String> {
         let _f = handshake(&cid)?;
         Ok(json!({ "ok": true, "detail": "Discord détecté — handshake IPC réussi" }))
     })
@@ -253,12 +253,10 @@ pub fn spawn_rp(state: AppState) {
             if !on {
                 if !cleared {
                     let conn2 = conn.clone();
-                    let _ = tokio::task::spawn_blocking(move || {
-                        let mut g = conn2.lock().unwrap();
-                        if let Some(f) = g.as_mut() {
-                            let _ = send_activity(f, None, new_nonce());
+                    let _ = auris_sources::blocking(move || {
+                        if let Some(mut f) = conn2.lock_or_recover().take() {
+                            let _ = send_activity(&mut f, None, new_nonce());
                         }
-                        *g = None;
                     })
                     .await;
                     cleared = true;
@@ -291,13 +289,17 @@ pub fn spawn_rp(state: AppState) {
             let conn2 = conn.clone();
             let cid = cfg.client_id.trim().to_string();
             let act = activity.clone();
-            let res = tokio::task::spawn_blocking(move || -> Result<(), String> {
-                let mut guard = conn2.lock().unwrap();
-                if guard.is_none() {
-                    *guard = Some(handshake(&cid)?);
-                }
-                let f = guard.as_mut().unwrap();
-                send_activity(f, act, new_nonce())
+            let res = auris_sources::blocking(move || -> Result<(), String> {
+                let mut guard = conn2.lock_or_recover();
+                // put back once the message is whole: after an error or a panic
+                // the next message opens a new pipe
+                let mut f = match guard.take() {
+                    Some(f) => f,
+                    None => handshake(&cid)?,
+                };
+                send_activity(&mut f, act, new_nonce())?;
+                *guard = Some(f);
+                Ok(())
             })
             .await;
             match res {
@@ -308,11 +310,6 @@ pub fn spawn_rp(state: AppState) {
                 }
                 Ok(Err(e)) => {
                     tracing::debug!("discord rp: {e}");
-                    let conn3 = conn.clone();
-                    let _ = tokio::task::spawn_blocking(move || {
-                        *conn3.lock().unwrap() = None;
-                    })
-                    .await;
                     cleared = false;
                 }
                 Err(_) => {}

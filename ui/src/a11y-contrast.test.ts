@@ -156,6 +156,39 @@ describe("a11y #951: grounds follow the theme", () => {
   });
 });
 
+// #955: the status texts were written in colours made for dark grounds.
+describe("a11y #955: status texts on light grounds", () => {
+  const rules = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  const scheme = varBlock(rules.match(/\[data-scheme="light"\]\s*\{([^}]*)\}/)?.[1] ?? "");
+  const light = [...themes.filter((t) => t.name === "light" || /color-scheme:\s*light/.test(t.pack ?? "")), groundThemes[groundThemes.length - 1]];
+
+  it("has no pale colour a light scheme cannot replace", () => {
+    expect(rules.match(/(?<![-\w])color:\s*(#ff8a8a|#eba01e|#ff6b6b|#c4b5fd|#ff6b64)\b/gi)).toBeNull();
+  });
+
+  it("gives each status ink 4.5:1 on every ground of a light theme", () => {
+    expect(light.length).toBeGreaterThanOrEqual(3);
+    for (const name of ["--err-ink", "--warn-ink", "--ai-ink"]) {
+      for (const t of light) {
+        for (const bg of ["--bg", "--surface", "--surface-high"]) {
+          const r = contrast(scheme[name] ?? "#ffffff", resolve(t.vars, t.vars[bg]));
+          expect.soft(r, `${t.name}: ${name} on ${bg} = ${r.toFixed(2)}`).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    }
+  });
+
+  it("writes light text on the black full-screen cover of the light theme", () => {
+    const meta = varBlock(rules.match(/\[data-theme="light"\] \.zen \.zen-meta\s*\{([^}]*)\}/)?.[1] ?? "");
+    const t = themes.find((t) => t.name === "light")!;
+    const ground = groundOf(t, ".zen");
+    for (const name of ["--text", "--text-dim"]) {
+      const r = worstContrast({ name: t.name, vars: { ...t.vars, ...meta } }, name, ground);
+      expect.soft(r, `${name} = ${r.toFixed(2)}`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+});
+
 // paires texte (seuil 4.5) : var couleur -> fonds possibles
 const TEXT_PAIRS: [string, string[]][] = [
   ["--text", ["--bg", "--surface", "--surface-high"]],
@@ -220,5 +253,6 @@ describe("a11y #216 — contraste WCAG 2.1 AA par thème (dark, light, packs)", 
     expect(m, "bloc @media (prefers-reduced-motion: reduce) absent").toBeTruthy();
     expect(m![1]).toMatch(/animation-duration:\s*0\.01ms !important/);
     expect(m![1]).toMatch(/transition-duration:\s*0\.01ms !important/);
+    expect(m![1]).toMatch(/animation-iteration-count:\s*1 !important/); // #905: no loop
   });
 });

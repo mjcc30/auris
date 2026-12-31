@@ -4,9 +4,9 @@
 use axum::{Json, extract::State};
 use serde::Deserialize;
 
-use auris_core::{AurisError, BrowseEntry, Track};
+use auris_core::{AurisError, BrowseEntry, SourceKind, Track};
 
-use crate::{ApiResult, AppState, offload_io};
+use crate::{ApiError, ApiResult, AppState, offload_io};
 
 #[derive(Deserialize)]
 pub(crate) struct PlayBody {
@@ -77,7 +77,7 @@ pub(crate) async fn post_play(
         // a folder is played as "play all": queue filled with its audio files
         let tracks = player_tracks(&s, &uri, &body.title).await?;
         if tracks.is_empty() {
-            return Err(AurisError::other("dossier sans fichier audio".to_string()).into());
+            return Err(no_track());
         }
         s.engine.play_queue(tracks, 0);
     } else {
@@ -112,10 +112,68 @@ fn adopt(s: &AppState, e: BrowseEntry) -> Track {
     }
 }
 
+/// The library track of an address, else one named after the UI title (#145).
+fn named(s: &AppState, uri: &str, title: &Option<String>) -> Track {
+    s.library.get_by_uri(uri).unwrap_or_else(|| {
+        let mut t = Track::new(uri.to_string(), source_id_of(uri));
+        t.title = display_title(uri, title);
+        t.finalize_keys();
+        t
+    })
+}
+
+/// Whether the address of a catalogue or of archive.org is that of one track.
+fn names_a_track(uri: &str) -> bool {
+    auris_sources::parse_src_uri(uri).is_some_and(|(_, path)| {
+        let path = path.trim_start_matches('/');
+        ["track/", "video/", "file/"]
+            .iter()
+            .any(|kind| path.starts_with(kind))
+    })
+}
+
+fn no_track() -> ApiError {
+    AurisError::Unplayable("Aucun titre à lire dans ce dossier.".into()).into()
+}
+
+/// A catalogue's folder, or an address `stat` does not know, listed (#1134):
+/// only its own tracks, in the order of the list. A walk would sort them by
+/// id, and go through the whole catalogue from a page of folders.
+async fn listed_tracks(s: &AppState, uri: &str, title: &Option<String>) -> ApiResult<Vec<Track>> {
+    let sources = s.sources.clone();
+    let dir = uri.to_string();
+    let handle = tokio::runtime::Handle::current();
+    let listed = offload_io(move || handle.block_on(sources.browse(&dir))).await;
+    let failed = listed.as_ref().err().map(ToString::to_string);
+    let tracks: Vec<Track> = listed
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|e| e.is_audio)
+        .map(|e| adopt(s, e))
+        .collect();
+    if !tracks.is_empty() {
+        return Ok(tracks);
+    }
+    // a single track that cannot be checked is still tried
+    if names_a_track(uri) {
+        return Ok(vec![named(s, uri, title)]);
+    }
+    let Some(why) = failed else {
+        return Err(no_track());
+    };
+    // the reason may hold an address: it goes to the log, not to the page
+    tracing::warn!("play {}: {why}", auris_core::public_link(uri));
+    Err(AurisError::Unplayable(
+        "Impossible d'ouvrir ce dossier : vérifiez la source ou réessayez plus tard.".into(),
+    )
+    .into())
+}
+
 /// Resolves a URI into tracks, recorded in the library: a folder gives
 /// its audio files (recursive; none when empty), a file its track — with
 /// the source's tags when it has some (#714), else the library track,
-/// else a track named after the UI title (#145).
+/// else a track named after the UI title (#145). The folder of an online
+/// service or an archive.org page of items: see [`listed_tracks`].
 pub(crate) async fn resolve_uri_tracks(
     s: &AppState,
     uri: &str,
@@ -127,26 +185,28 @@ pub(crate) async fn resolve_uri_tracks(
     let entry = offload_io(move || handle.block_on(sources.stat(&uri_stat)))
         .await
         .ok();
+    let catalogue = s.sources.in_catalogue(uri);
+    // elsewhere `stat` knows every folder: what it does not know is tried as a file
+    let listable = catalogue || s.sources.kind_of(uri) == Some(SourceKind::Archive);
     let tracks = match entry {
-        Some(e) if e.is_dir => {
+        Some(e) if !e.is_dir && e.meta.is_some() => vec![adopt(s, e)],
+        Some(e) if !e.is_dir => vec![named(s, uri, title)],
+        Some(_) if !catalogue => {
             let sources = s.sources.clone();
             let dir = uri.to_string();
             let handle = tokio::runtime::Handle::current();
             // Recursive browsing (blocking disk/network IO, sometimes slow
             // on a NAS) runs outside async workers to keep the UI responsive.
-            offload_io(move || handle.block_on(sources.walk_audio(&dir)))
-                .await?
-                .into_iter()
-                .map(|e| adopt(s, e))
-                .collect()
+            let walked = offload_io(move || handle.block_on(sources.walk_audio(&dir))).await?;
+            // archive.org that does not answer walks to nothing (#1134); an
+            // empty folder of files adds nothing, as it always did
+            if walked.is_empty() && listable {
+                return Err(no_track());
+            }
+            walked.into_iter().map(|e| adopt(s, e)).collect()
         }
-        Some(e) if e.meta.is_some() => vec![adopt(s, e)],
-        _ => vec![s.library.get_by_uri(uri).unwrap_or_else(|| {
-            let mut t = Track::new(uri.to_string(), source_id_of(uri));
-            t.title = display_title(uri, title);
-            t.finalize_keys();
-            t
-        })],
+        None if !listable => vec![named(s, uri, title)],
+        _ => listed_tracks(s, uri, title).await?,
     };
     for t in &tracks {
         let _ = s.library.upsert_track(t);

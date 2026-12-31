@@ -16,6 +16,7 @@ import {
 } from "../../musicApps";
 import { SetRow, type UpdateSettingsFn } from "./primitives";
 import "../../music-apps.css";
+import type { Say } from "../../components/Toast";
 
 type ServerSwitch = "subsonic_server" | "mpd_server" | "dlna_renderer";
 
@@ -97,14 +98,14 @@ export function MusicAppsPanel({ apps, page, token, deviceName, switches, onSwit
 export function MusicAppsCard({ settings, updateSettings, say, onOpenToken }: {
   settings: Settings;
   updateSettings: UpdateSettingsFn;
-  say: (m: string) => void;
+  say: Say;
   onOpenToken: () => void;
 }) {
   const [apps, setApps] = useState<MusicApps | null>(null);
   const nw = settings.network;
   // the server opens the port before it answers the change: read its state after
   useEffect(() => {
-    fetchMusicApps().then(setApps).catch((e) => say(e instanceof Error ? e.message : String(e)));
+    fetchMusicApps().then(setApps).catch((e) => say(e instanceof Error ? e.message : String(e), "error"));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nw.mpd_server]);
 
@@ -113,7 +114,7 @@ export function MusicAppsCard({ settings, updateSettings, say, onOpenToken }: {
       deviceName={settings.system.device_name}
       switches={nw}
       onSwitch={(server, on) => { void updateSettings((s) => ({ ...s, network: { ...s.network, [server]: on } })); }}
-      onCopy={async (v) => say((await copyText(v)) ? t("Copié dans le presse-papiers") : t("Copie impossible"))}
+      onCopy={async (v) => { const ok = await copyText(v); say(ok ? t("Copié dans le presse-papiers") : t("Copie impossible"), ok ? undefined : "error"); }}
       onOpenToken={onOpenToken} />
   );
 }

@@ -10,7 +10,7 @@ use auris_sources::SourcesManager;
 use auris_updater::{Updater, UpdaterConfig};
 use auris_web::{AppState, serve};
 
-use auris_core::RwLockExt;
+use auris_core::{RwLockExt, contain_async};
 
 use crate::cli::ServeArgs;
 use crate::config::AppConfig;
@@ -350,7 +350,9 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
         *state.bound_addr.write_or_recover() = Some(addr);
         let st = state.clone();
         tokio::spawn(async move {
-            if let Err(e) = st.spotify.start(&st).await {
+            // runs at each start: a panic that stopped Auris would come back (#1129)
+            let started = contain_async(st.spotify.start(&st)).await;
+            if let Err(e) = started.unwrap_or_else(|e| Err(e.into())) {
                 tracing::warn!("Spotify Connect: démarrage auto impossible: {e}");
             }
         });
@@ -362,7 +364,8 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
         if bt_cfg.enabled && bt_cfg.auto_connect {
             let st = state.clone();
             tokio::spawn(async move {
-                if let Err(e) = st.bt.auto_connect(&st).await {
+                let connected = contain_async(st.bt.auto_connect(&st)).await;
+                if let Err(e) = connected.unwrap_or_else(|e| Err(e.into())) {
                     tracing::warn!("Bluetooth auto-connect impossible: {e}");
                 }
             });
@@ -385,10 +388,8 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
                     let name = src.name.clone();
                     let probe = sources.clone();
                     let handle = tokio::runtime::Handle::current();
-                    let h = match tokio::task::spawn_blocking(move || {
-                        handle.block_on(probe.probe(&id))
-                    })
-                    .await
+                    let h = match auris_sources::blocking(move || handle.block_on(probe.probe(&id)))
+                        .await
                     {
                         Ok(h) => h,
                         Err(e) => {

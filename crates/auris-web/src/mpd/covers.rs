@@ -17,7 +17,7 @@ pub(super) async fn picture(ctx: &mut Ctx<'_>, args: &[String], embedded: bool) 
     let uri = ctx.roots.uri(&path).unwrap_or(path);
     let library = ctx.state.library.clone();
     let most = ctx.binary_limit.min(MAX_PIECE);
-    let read = tokio::task::spawn_blocking(move || {
+    let read = auris_sources::blocking(move || {
         let song = library.get_by_uri(&uri)?;
         Some(library.cover_part(&song, offset, most))
     });

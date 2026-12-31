@@ -7,6 +7,10 @@
 //! `POST /api/auth/login`), or with `Authorization: Bearer <token>`, or with
 //! `?access_token=<token>` (browser websocket / socket.io clients).
 
+use std::collections::HashMap;
+use std::sync::RwLockWriteGuard;
+
+use auris_core::RwLockExt;
 use axum::{
     Json, Router,
     extract::{Request, State},
@@ -49,8 +53,7 @@ pub fn router() -> Router<AppState> {
 /// Configured token (None = open access, default behavior).
 pub(crate) fn configured_token(s: &AppState) -> Option<String> {
     s.settings
-        .read()
-        .unwrap()
+        .read_or_recover()
         .system
         .access_token
         .clone()
@@ -70,8 +73,20 @@ pub(crate) fn constant_time_eq(a: &str, b: &str) -> bool {
     diff == 0
 }
 
+/// The login sessions. After a panic with the lock held, a sign-out may be lost:
+/// no session is trusted any more, and everyone signs in again (#614).
+fn sessions(s: &AppState) -> RwLockWriteGuard<'_, HashMap<String, i64>> {
+    s.sessions.write().unwrap_or_else(|poisoned| {
+        s.sessions.clear_poison();
+        let mut sessions = poisoned.into_inner();
+        sessions.clear();
+        tracing::warn!("sessions dropped after an earlier panic: sign in again");
+        sessions
+    })
+}
+
 fn session_valid(s: &AppState, sid: &str) -> bool {
-    let mut w = s.sessions.write().unwrap();
+    let mut w = sessions(s);
     let now = chrono::Utc::now().timestamp();
     // purge expired sessions along the way
     w.retain(|_, exp| *exp > now);
@@ -81,7 +96,7 @@ fn session_valid(s: &AppState, sid: &str) -> bool {
 fn create_session(s: &AppState) -> String {
     let sid = uuid::Uuid::new_v4().to_string().replace('-', "");
     let exp = chrono::Utc::now().timestamp() + SESSION_TTL_SECS;
-    s.sessions.write().unwrap().insert(sid.clone(), exp);
+    sessions(s).insert(sid.clone(), exp);
     sid
 }
 
@@ -185,7 +200,7 @@ async fn get_status(State(s): State<AppState>, req: Request) -> Json<AuthStatus>
 /// (`X-Forwarded-Proto: https`, set by `tailscale serve` and reverse proxies);
 /// never over plain local HTTP, where a `Secure` cookie would be dropped.
 fn cookie_secure(s: &AppState, headers: &HeaderMap) -> bool {
-    s.settings.read().unwrap().system.behind_tls_proxy
+    s.settings.read_or_recover().system.behind_tls_proxy
         || headers
             .get("x-forwarded-proto")
             .and_then(|v| v.to_str().ok())
@@ -238,7 +253,7 @@ async fn post_logout(State(s): State<AppState>, req: Request) -> Response {
     {
         for part in c.split(';') {
             if let Some(sid) = part.trim().strip_prefix("auris_session=") {
-                s.sessions.write().unwrap().remove(sid);
+                sessions(&s).remove(sid);
             }
         }
     }
