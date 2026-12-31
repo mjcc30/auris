@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "./api";
 import { restartAsked } from "./apiHttp";
-import { LOST_AFTER_MS, OPEN_TIMEOUT_MS, RETRY_MAX_MS, ServerLink, readServerMessage } from "./serverConnection";
+import { LOST_AFTER_MS, OPEN_TIMEOUT_MAX_MS, OPEN_TIMEOUT_MS, RETRY_FIRST_MS, RETRY_MAX_MS, ServerLink, readServerMessage } from "./serverConnection";
 
 class FakeSocket {
   static all: FakeSocket[] = [];
@@ -131,6 +131,39 @@ describe("ServerLink (#1131)", () => {
     expect(hung.closed).toBe(true);
     expect(sockets().length).toBeGreaterThan(2);
     expect(open()).toHaveLength(1);
+  });
+
+  it("waits long enough for a first message that is slow to arrive", async () => {
+    connected();
+    // every new socket answers after 8 s: a long queue on a slow link
+    vi.stubGlobal("WebSocket", class extends FakeSocket {
+      private answer = setTimeout(() => this.say("queue"), 8000);
+      close() { clearTimeout(this.answer); super.close(); }
+    });
+    last().drop();
+    await wait(30_000);
+    expect(messages).toEqual(["hello", "queue"]);
+    expect(shown).toEqual([true, false]);
+  });
+
+  it("gives a silent socket twice as long each time, up to a limit, until an answer", async () => {
+    /** How long the socket just opened is kept. */
+    const kept = async () => {
+      const socket = last();
+      let ms = 0;
+      while (!socket.closed) { await wait(500); ms += 500; }
+      while (last() === socket) await wait(100);
+      return ms;
+    };
+    link.start();
+    const times: number[] = [];
+    for (let i = 0; i < 6; i++) times.push(await kept());
+    const max = OPEN_TIMEOUT_MAX_MS;
+    expect(times).toEqual([OPEN_TIMEOUT_MS, 10_000, 20_000, 40_000, max, max]);
+    last().say();
+    last().drop();
+    await wait(RETRY_FIRST_MS);
+    expect(await kept()).toBe(OPEN_TIMEOUT_MS);
   });
 
   it("no longer listens to a socket it gave up", async () => {

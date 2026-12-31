@@ -15,8 +15,13 @@ export const LOST_AFTER_MS = 6000;
 /** Wait before the first new socket, doubled after each failure up to RETRY_MAX_MS. */
 export const RETRY_FIRST_MS = 500;
 export const RETRY_MAX_MS = 2000;
-/** A socket still silent after this long is given up: the server sends the state at once. */
+/**
+ * A socket still silent after this long is given up: the server sends the state at once.
+ * That state holds the whole queue when it changed, slow to arrive on a slow link: each
+ * socket given up this way doubles the time, up to the limit, until one answers.
+ */
 export const OPEN_TIMEOUT_MS = 5000;
+export const OPEN_TIMEOUT_MAX_MS = 60_000;
 
 interface LinkOptions {
   /** Asked for each new socket: it carries the queue held now. */
@@ -37,6 +42,7 @@ export class ServerLink {
   private everAnswered = false;
   private opened = 0;
   private delay = RETRY_FIRST_MS;
+  private giveUp = OPEN_TIMEOUT_MS;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private openTimer: ReturnType<typeof setTimeout> | undefined;
   private lostTimer: ReturnType<typeof setTimeout> | undefined;
@@ -82,7 +88,10 @@ export class ServerLink {
     try { ws = new WebSocket(this.opts.url()); }
     catch { this.failed(); return; }
     this.ws = ws;
-    this.openTimer = setTimeout(() => this.failed(), OPEN_TIMEOUT_MS);
+    this.openTimer = setTimeout(() => {
+      this.giveUp = Math.min(this.giveUp * 2, OPEN_TIMEOUT_MAX_MS);
+      this.failed();
+    }, this.giveUp);
     ws.onclose = () => this.failed();
     ws.onmessage = (e) => {
       // the first message, not `open`: a proxy can accept a socket without a server behind it
@@ -90,6 +99,7 @@ export class ServerLink {
       if (first) {
         this.answered = this.everAnswered = true;
         this.delay = RETRY_FIRST_MS;
+        this.giveUp = OPEN_TIMEOUT_MS;
         clearTimeout(this.openTimer);
         this.stopCounting();
         this.setLost(false);
