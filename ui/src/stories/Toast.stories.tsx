@@ -5,7 +5,7 @@ import { ToastRegion } from "../components/Toast";
 function ToastDemo({ error, msg }: { error: boolean; msg: string }) {
   return (
     <div style={{ position: "relative", height: 220 }}>
-      <ToastRegion toast={{ message: msg, error }} />
+      <ToastRegion toast={{ message: error ? null : msg, error: error ? msg : null }} />
     </div>
   );
 }

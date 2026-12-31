@@ -12,6 +12,8 @@
   font-size: 14px;
   animation: toast-in var(--dur-med) var(--ease);
 }
+/* #904: a message and an error can show together; an empty region takes no room. */
+.toast-region > :not(:empty) ~ :not(:empty) { margin-top: 8px; }
 /* #904: an error differs by its border and its icon, not by colour alone. */
 .toast.error { display: flex; gap: 10px; align-items: flex-start; border-left-color: var(--error); }
 .toast.error svg { flex-shrink: 0; color: var(--error); }

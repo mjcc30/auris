@@ -54,6 +54,26 @@ describe("toast (#904)", () => {
     expect(region("status").textContent).toBe("");
   });
 
+  // The engine sends `error` then `info` in the same call when it skips a failed track.
+  it("keeps an error when a message follows it, each with its own delay", async () => {
+    await act(async () => say("Scan impossible", "error"));
+    await act(async () => { vi.advanceTimersByTime(1000); });
+    await act(async () => say("titre suivant dans 5 s"));
+    expect(toastIn("alert")?.textContent).toBe("Scan impossible");
+    expect(toastIn("status")?.textContent).toBe("titre suivant dans 5 s");
+    await act(async () => { vi.advanceTimersByTime(3500); });
+    expect(toastIn("alert")).toBeUndefined();
+    expect(toastIn("status")).toBeDefined();
+    await act(async () => { vi.advanceTimersByTime(1000); });
+    expect(toastIn("status")).toBeUndefined();
+  });
+
+  it("replaces an older error with a newer one", async () => {
+    await act(async () => say("Scan impossible", "error"));
+    await act(async () => say("Sortie audio perdue", "error"));
+    expect(region("alert").textContent).toBe("Sortie audio perdue");
+  });
+
   it("goes away after 4.5 s, the regions stay", async () => {
     await act(async () => say("Scan impossible", "error"));
     await act(async () => { vi.advanceTimersByTime(4499); });

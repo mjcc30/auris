@@ -52,6 +52,21 @@ test.describe("toast (#904)", () => {
     }).toBeLessThanOrEqual(0);
   });
 
+  // What the engine sends, in one call, when it skips a track that failed.
+  test("the info that follows an error leaves it readable, one below the other", async ({ page }) => {
+    await event("error", "flux interrompu");
+    await event("info", "titre suivant dans 5 s");
+    const error = page.locator(".toast-region [role='alert'] .toast");
+    const info = page.locator(".toast-region [role='status'] .toast");
+    await expect(info).toHaveText("titre suivant dans 5 s");
+    await expect(error).toHaveText("flux interrompu");
+    // polled: the entrance animation moves each toast up by a few pixels
+    await expect.poll(async () => {
+      const [a, b] = await Promise.all([info.boundingBox(), error.boundingBox()]);
+      return Math.round(b!.y - (a!.y + a!.height));
+    }).toBe(8);
+  });
+
   test("any other message of the engine is a status", async ({ page }) => {
     await event("info", "titre suivant dans 5 s");
     await expect(page.locator(".toast-region [role='status'] .toast")).toHaveText("titre suivant dans 5 s");
