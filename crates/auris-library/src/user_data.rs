@@ -176,8 +176,8 @@ fn replaced(
 }
 
 /// Puts the records (id, key, record) that the first tree does not have. The
-/// second one gives the id of a key, which has one record: another one that had
-/// it is removed.
+/// second one gives the id of a key, which has one record: `link` leaves one in
+/// `records`, and another one that had it is removed.
 fn add_missing<'a, T: Serialize + 'a>(
     store: &CoverStore,
     names: [&'static str; 2],
@@ -186,21 +186,22 @@ fn add_missing<'a, T: Serialize + 'a>(
 ) -> Result<()> {
     let [by_id, by_key] = names.map(|name| store.db.open_tree(name).map_err(se));
     let (by_id, by_key) = (by_id?, by_key?);
-    let mut new: BTreeMap<&str, Option<Vec<u8>>> = BTreeMap::new();
+    let mut new: BTreeMap<&str, Vec<u8>> = BTreeMap::new();
     let mut ids: HashMap<&str, &str> = HashMap::new();
     let mut taken = Vec::new();
     for (id, key, record) in records {
         if new.contains_key(&id[..]) || by_id.contains_key(id).map_err(se)? {
             continue;
         }
-        if let Some(other) = ids.insert(key, id) {
-            new.insert(other, None);
-        } else if let Some(other) = by_key.get(key).map_err(se)? {
+        ids.insert(key, id);
+        if let Some(other) = by_key.get(key).map_err(se)? {
             taken.push((dec::<String>(&other)?.into_bytes(), None));
         }
-        new.insert(id, Some(enc(record)?));
+        new.insert(id, enc(record)?);
     }
-    let new = new.into_iter().map(|(id, record)| (id.into(), record));
+    let new = new
+        .into_iter()
+        .map(|(id, record)| (id.into(), Some(record)));
     let into = all.entry(names[0]).or_default();
     into.extend(taken);
     into.extend(new);

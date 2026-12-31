@@ -9,7 +9,7 @@
 //! an album that has no track yet, and the end of a scan looks for the tracks
 //! that are elsewhere now.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use auris_core::{Album, Artist, AudioFormat, MutexExt, Result, Track, UserData, is_audio_file};
 use auris_sources::SourcesManager;
@@ -25,6 +25,16 @@ use crate::{
 
 /// How much the length of the same file can differ between two versions of Auris.
 const SAME_SECONDS: f64 = 2.0;
+
+/// What a scan could see: a file it could not is not gone.
+#[derive(Default)]
+pub(crate) struct Answers {
+    /// Those whose folders were all read, and had files: the mount point of a disk
+    /// that is off is an empty folder.
+    pub(crate) sources: HashSet<String>,
+    /// Files that are there and could not be read.
+    pub(crate) unread: HashSet<String>,
+}
 
 /// Whether a scan can find this track. An online one keeps its address, and a
 /// file with its tags is another copy.
@@ -83,19 +93,39 @@ pub(crate) fn link(
             None => {}
         }
     }
-    ids.extend(by_tags(store, sources, &lost)?);
-    for (key, a) in &data.albums {
-        if !known(TREE_ALBUMS, &a.id)?
-            && let Some(id) = id_by_key(TREE_ALBUM_BY_KEY, key)?
-        {
-            ids.insert(a.id.clone(), id);
+    ids.extend(by_tags(store, sources, &lost, None)?);
+    // a radio gets a new record each time it is played: one address, one record
+    let mut one_id: HashMap<&str, String> = HashMap::new();
+    let mut new = Vec::new();
+    for t in &data.tracks {
+        match ids.get(&t.id) {
+            None if !known(TREE_TRACKS, &t.id)? => new.push(t),
+            id => drop(one_id.insert(&t.uri, id.unwrap_or(&t.id).clone())),
         }
     }
-    for (key, a) in &data.artists {
-        if !known(TREE_ARTISTS, &a.id)?
-            && let Some(id) = id_by_key(TREE_ARTIST_BY_KEY, key)?
-        {
-            ids.insert(a.id.clone(), id);
+    for t in new {
+        let id = one_id.entry(&t.uri).or_insert_with(|| t.id.clone());
+        if *id != t.id {
+            ids.insert(t.id.clone(), id.clone());
+        }
+    }
+    follow_choices(store, &mut data.match_choices, &data.tracks, &ids)?;
+    let albums: Vec<_> = data.albums.iter().map(|(key, a)| (key, &a.id)).collect();
+    let artists: Vec<_> = data.artists.iter().map(|(key, a)| (key, &a.id)).collect();
+    for (records, by_id, by_key) in [
+        (albums, TREE_ALBUMS, TREE_ALBUM_BY_KEY),
+        (artists, TREE_ARTISTS, TREE_ARTIST_BY_KEY),
+    ] {
+        let mut one_id = HashMap::new();
+        for (key, id) in records {
+            if known(by_id, id)? {
+                continue;
+            }
+            let here = id_by_key(by_key, key)?;
+            let here = here.unwrap_or_else(|| one_id.entry(key).or_insert(id).to_string());
+            if here != *id {
+                ids.insert(id.clone(), here);
+            }
         }
     }
 
@@ -125,10 +155,35 @@ fn keep<T>(records: Vec<T>, wanted: impl Fn(&T) -> Result<bool>) -> Result<Vec<T
         .collect())
 }
 
+/// The copies chosen for Spotify tracks are named by address: that of a file which
+/// has a new id is the address of this id.
+fn follow_choices(
+    store: &CoverStore,
+    choices: &mut BTreeMap<String, String>,
+    tracks: &[Track],
+    ids: &HashMap<String, String>,
+) -> Result<()> {
+    let new_id = |t: &'_ Track| Some((t.uri.clone(), ids.get(&t.id)?));
+    let new_ids: HashMap<String, &String> = tracks.iter().filter_map(new_id).collect();
+    let tree = store.db.open_tree(TREE_TRACKS).map_err(se)?;
+    for uri in choices.values_mut() {
+        if let Some(id) = new_ids.get(uri)
+            && let Some(record) = tree.get(id).map_err(se)?
+        {
+            *uri = dec::<Track>(&record)?.uri;
+        }
+    }
+    Ok(())
+}
+
 /// End of a scan: the restored tracks whose file is not at its address any more
 /// get the id of the same file elsewhere. What the user has done since the
 /// restore follows too.
-pub(crate) fn link_waiting(store: &CoverStore, sources: &SourcesManager) -> Result<()> {
+pub(crate) fn link_waiting(
+    store: &CoverStore,
+    sources: &SourcesManager,
+    scan: &Answers,
+) -> Result<()> {
     let _grouping = store.grouping.lock_or_recover();
     let waiting = waiting_ids(store)?;
     if waiting.is_empty() {
@@ -140,7 +195,8 @@ pub(crate) fn link_waiting(store: &CoverStore, sources: &SourcesManager) -> Resu
         let record = tree.get(id).map_err(se)?;
         lost.extend(record.and_then(|v| dec::<Track>(&v).ok()));
     }
-    let ids = by_tags(store, sources, &lost.iter().collect::<Vec<_>>())?;
+    let all: Vec<_> = lost.iter().collect();
+    let ids = by_tags(store, sources, &all, Some(scan))?;
     if ids.is_empty() {
         return Ok(());
     }
@@ -157,16 +213,22 @@ pub(crate) fn link_waiting(store: &CoverStore, sources: &SourcesManager) -> Resu
     }
     let _user_data = hold(store);
     let mut data = read(store)?;
+    follow_choices(store, &mut data.match_choices, &lost, &ids)?;
     data.rename_ids(&ids);
     tracing::info!("library: {} restored tracks found elsewhere", ids.len());
     replace_all(store, &data, gone)
 }
 
 /// New id of the `lost` tracks that have the same music as a track of the index.
+///
+/// Not those of a declared source that has not answered: a NAS that is off still
+/// has their files. Without a `scan` to tell, a source with a file in the index
+/// has answered.
 fn by_tags(
     store: &CoverStore,
     sources: &SourcesManager,
     lost: &[&Track],
+    scan: Option<&Answers>,
 ) -> Result<HashMap<String, String>> {
     type Tags = ([String; 3], Option<u32>, Option<u32>);
     fn tags(t: &Track) -> Tags {
@@ -179,16 +241,30 @@ fn by_tags(
     let waiting = waiting_ids(store)?;
     let wanted: HashSet<_> = lost.iter().map(|t| tags(t)).collect();
     let mut index = Vec::new();
+    let mut indexed = Answers::default();
     for entry in &store.db.open_tree(TREE_TRACKS).map_err(se)? {
         let (_, v) = entry.map_err(se)?;
-        if let Ok(t) = dec::<Track>(&v)
-            && wanted.contains(&tags(&t))
-            && !waiting.contains(&t.id)
-            && is_file(sources, &t)
-        {
+        let Ok(t) = dec::<Track>(&v) else {
+            continue;
+        };
+        if waiting.contains(&t.id) || !is_file(sources, &t) {
+            continue;
+        }
+        if !indexed.sources.contains(&t.source_id) {
+            indexed.sources.insert(t.source_id.clone());
+        }
+        if wanted.contains(&tags(&t)) {
             index.push(t);
         }
     }
+    let Answers {
+        sources: answered,
+        unread,
+    } = scan.unwrap_or(&indexed);
+    let gone = |t: &&&Track| {
+        let answered = answered.contains(&t.source_id) && !unread.contains(&t.uri);
+        answered || sources.get(&t.source_id).is_none()
+    };
     let mut same: HashMap<_, Vec<&Track>> = HashMap::new();
     for t in &index {
         same.entry(tags(t)).or_default().push(t);
@@ -197,7 +273,7 @@ fn by_tags(
         let candidates = same.get(&tags(t))?;
         Some((t.id.clone(), same_music(t, candidates)?.id.clone()))
     };
-    Ok(lost.iter().filter_map(new_id).collect())
+    Ok(lost.iter().filter(gone).filter_map(new_id).collect())
 }
 
 /// The track that has the music of `t` among those with its title, artist, album,

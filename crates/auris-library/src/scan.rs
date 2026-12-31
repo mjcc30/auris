@@ -9,7 +9,8 @@ use futures_util::StreamExt;
 
 use crate::covers::CoverStore;
 use crate::index::probe_and_store;
-use crate::{Library, Memos, groups, relink, se};
+use crate::relink::{self, Answers};
+use crate::{Library, Memos, groups, se};
 
 /// Phase of an ongoing scan (#319).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, Default)]
@@ -67,17 +68,13 @@ impl Library {
             if st.running {
                 return Err(AurisError::Other("un scan est deja en cours".into()));
             }
-            st.running = true;
-            st.source_id = Some(source_id.to_string());
-            st.source_name = self.sources.get(source_id).map(|s| s.name);
-            st.scanned = 0;
-            st.added = 0;
-            st.errors = 0;
-            st.last_error = None;
-            st.finished_at = None;
-            st.total = 0;
-            st.phase = ScanPhase::Collect;
-            st.current = None;
+            *st = ScanStatus {
+                running: true,
+                source_id: Some(source_id.to_string()),
+                source_name: self.sources.get(source_id).map(|s| s.name),
+                phase: ScanPhase::Collect,
+                ..Default::default()
+            };
         }
         let covers = self.covers.clone();
         let sources = self.sources.clone();
@@ -105,7 +102,14 @@ impl Library {
             block_on_guarded(
                 &rt,
                 &status,
-                scan_source_blocking(covers, sources, status.clone(), sid, true),
+                scan_source_blocking(
+                    covers,
+                    sources,
+                    status.clone(),
+                    sid,
+                    true,
+                    &mut Answers::default(),
+                ),
             );
             *memo.lock_or_recover() = Memos::default();
             changes.scan_ended();
@@ -121,17 +125,12 @@ impl Library {
             if st.running {
                 return Err(AurisError::Other("un scan est deja en cours".into()));
             }
-            st.running = true;
-            st.source_id = None;
-            st.source_name = Some("Toutes les sources".into());
-            st.scanned = 0;
-            st.added = 0;
-            st.errors = 0;
-            st.last_error = None;
-            st.finished_at = None;
-            st.total = 0;
-            st.phase = ScanPhase::Collect;
-            st.current = None;
+            *st = ScanStatus {
+                running: true,
+                source_name: Some("Toutes les sources".into()),
+                phase: ScanPhase::Collect,
+                ..Default::default()
+            };
         }
         let sources: Vec<Source> = self
             .sources
@@ -164,6 +163,7 @@ impl Library {
                 }
             };
             let mut left = sources.len();
+            let mut answers = Answers::default();
             for s in sources {
                 left -= 1;
                 {
@@ -181,6 +181,7 @@ impl Library {
                         status.clone(),
                         s.id.clone(),
                         left == 0,
+                        &mut answers,
                     ),
                 );
             }
@@ -232,18 +233,23 @@ async fn scan_source_blocking(
     source_id: String,
     // no other source is scanned after this one
     last: bool,
+    answers: &mut Answers,
 ) {
-    {
+    let errors = {
         let mut st = status.lock_or_recover();
         st.phase = ScanPhase::Collect;
         st.total = 0;
         st.scanned = 0;
         st.current = None;
-    }
+        st.errors
+    };
     let files: Arc<Mutex<Vec<AudioFile>>> = Arc::new(Mutex::new(Vec::new()));
     collect_audio(&sources, &source_id, "", 0, &files, &status).await;
     let files = std::mem::take(&mut *files.lock_or_recover());
     let total = files.len();
+    if total > 0 && status.lock_or_recover().errors == errors {
+        answers.sources.insert(source_id.clone());
+    }
     {
         let mut st = status.lock_or_recover();
         st.total = total;
@@ -253,6 +259,7 @@ async fn scan_source_blocking(
     // workers speed up large libraries a lot. Counts stay exact via an atomic.
     let workers = probe_workers();
     let scanned = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let unread = Mutex::new(&mut answers.unread);
     futures_util::stream::iter(files)
         .for_each_concurrent(workers, |(uri, size)| {
             let covers = covers.clone();
@@ -260,6 +267,7 @@ async fn scan_source_blocking(
             let status = status.clone();
             let scanned = scanned.clone();
             let sid = source_id.clone();
+            let unread = &unread;
             async move {
                 {
                     let st = status.lock_or_recover();
@@ -285,6 +293,7 @@ async fn scan_source_blocking(
                 match stored {
                     Ok(()) => st.added += 1,
                     Err(e) => {
+                        unread.lock_or_recover().insert(uri.clone());
                         st.errors += 1;
                         st.last_error = Some(match e {
                             // said once in the log, by the index
@@ -301,7 +310,7 @@ async fn scan_source_blocking(
         .await;
     // a restored track can be in a source that is still to be scanned
     let linked = match last {
-        true => relink::link_waiting(&covers, &sources),
+        true => relink::link_waiting(&covers, &sources, answers),
         false => Ok(()),
     };
     // all of them, even if one fails

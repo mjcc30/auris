@@ -37,7 +37,9 @@ mod snapshot;
 mod user_data;
 pub use changes::LibraryChanges;
 pub use covers::CoverPart;
-pub use restore::{Entries, PENDING_RESTORE, Restored, UserBackup, remove_pending};
+pub use restore::{
+    Entries, OLD_CONFIG, PENDING_RESTORE, Restored, UserBackup, remove_pending, undo_config,
+};
 pub use scan::{ScanPhase, ScanStatus};
 pub use search::SEARCH_CAP;
 pub use smart::eval_smart_tracks;

@@ -2,15 +2,16 @@
 //!
 //! `config.toml` and the library are two files, which no transaction covers. So
 //! the whole backup is first written to [`PENDING_RESTORE`], and removed when both
-//! are done: a start that finds it does the restore again.
+//! are done or undone: a start that finds it does the restore again, or undoes it.
 
 use std::io::Read;
+use std::path::Path;
 use std::sync::Mutex;
 
 use axum::{Json, body::Bytes, extract::State};
 
 use auris_core::{AurisError, MutexExt, Result, RwLockExt, Settings, read_zip};
-use auris_library::{PENDING_RESTORE, UserBackup, remove_pending};
+use auris_library::{OLD_CONFIG, PENDING_RESTORE, UserBackup, remove_pending, undo_config};
 
 use super::backup::WebdavBody;
 use crate::{ApiResult, AppState};
@@ -40,11 +41,12 @@ fn restore_config_file(s: &AppState, data: &[u8]) -> Result<bool> {
     Ok(false)
 }
 
-/// Puts back the `config.toml` there was before a restore that failed.
-fn undo_config(s: &AppState, before: Option<Vec<u8>>) -> Result<()> {
-    match before {
-        Some(before) => restore_config_file(s, &before).map(drop),
-        None => Ok(std::fs::remove_file(s.data_dir.join("config.toml"))?),
+/// Removes the `config.toml.bak` of an earlier restore: from now on, one that is
+/// there is what `undo_config` must put back.
+fn forget_old_config(dir: &Path) -> Result<()> {
+    match std::fs::remove_file(dir.join(OLD_CONFIG)) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+        _ => Ok(()),
     }
 }
 
@@ -63,14 +65,13 @@ fn restore_from_zip(s: &AppState, bytes: &[u8]) -> Result<serde_json::Value> {
         .map_err(|e| AurisError::other(format!("backup damaged, data/settings.json: {e}")))?;
     let config = file("config.toml");
 
+    forget_old_config(&s.data_dir)?;
     let pending = s.data_dir.join(PENDING_RESTORE);
     auris_core::write_atomic(&pending, bytes)?;
     let written = write(s, config, || s.library.restore_user_data(backup));
-    // kept only when half of the restore is there and could not be undone
-    if !matches!(written, Err(Failed { half: true, .. })) {
-        remove_pending(&pending);
-    }
-    let (mpd_off_by_port, done) = written.map_err(|failed| failed.why)?;
+    // also after an error: a later start would restore over newer data
+    remove_pending(&pending);
+    let (mpd_off_by_port, done) = written?;
 
     let mut restored = serde_json::to_value(&done.restored).unwrap_or_default();
     let mut current = s.settings.write_or_recover();
@@ -95,44 +96,36 @@ fn restore_from_zip(s: &AppState, bytes: &[u8]) -> Result<serde_json::Value> {
     }))
 }
 
-struct Failed {
-    why: AurisError,
-    /// `config.toml` is the one of the backup, the library is not.
-    half: bool,
-}
-
 /// Writes `config.toml`, then the user data. The first is undone if the second
 /// is refused.
 fn write<T>(
     s: &AppState,
     config: Option<&Vec<u8>>,
     user_data: impl FnOnce() -> Result<T>,
-) -> std::result::Result<(bool, T), Failed> {
-    let nothing_done = |why: AurisError| Failed { why, half: false };
-    let mut before = None;
-    let mut mpd_off_by_port = false;
-    if let Some(config) = config {
-        before = match std::fs::read(s.data_dir.join("config.toml")) {
-            Ok(before) => Some(before),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-            Err(e) => return Err(nothing_done(e.into())),
-        };
-        mpd_off_by_port = restore_config_file(s, config).map_err(nothing_done)?;
-    }
-    match user_data() {
-        Ok(done) => Ok((mpd_off_by_port, done)),
-        Err(why) if config.is_none() => Err(nothing_done(why)),
-        Err(why) => {
-            let undone = undo_config(s, before);
-            if let Err(e) = &undone {
-                tracing::error!("restore: config.toml not put back, done at the next start: {e}");
-            }
-            Err(Failed {
-                why,
-                half: undone.is_err(),
-            })
-        }
-    }
+) -> Result<(bool, T)> {
+    let path = s.data_dir.join("config.toml");
+    let had_config = path.exists();
+    let mpd_off_by_port = match config {
+        Some(config) => restore_config_file(s, config)?,
+        None => false,
+    };
+    let refused = match user_data() {
+        Ok(done) => return Ok((mpd_off_by_port, done)),
+        Err(why) => why,
+    };
+    let undone = match config {
+        Some(_) if !had_config => std::fs::remove_file(&path),
+        Some(_) => undo_config(&s.data_dir),
+        None => Ok(()),
+    };
+    undone.map_err(|e| {
+        let why = format!(
+            "{refused}; config.toml is now the one of the backup, {OLD_CONFIG} the former: {e}"
+        );
+        tracing::error!("restore: {why}");
+        AurisError::other(why)
+    })?;
+    Err(refused)
 }
 
 /// `POST /api/settings/restore` — body = the backup ZIP (application/zip).
@@ -224,8 +217,7 @@ mod tests {
                 assert_eq!(std::fs::read(&path).unwrap(), new);
                 Err::<(), _>(AurisError::DiskFull("full".into()))
             });
-            let failed = refused.unwrap_err();
-            assert!(matches!(failed.why, AurisError::DiskFull(_)) && !failed.half);
+            assert!(matches!(refused, Err(AurisError::DiskFull(_))));
             assert_eq!(std::fs::read(&path).ok(), before);
         }
         drop(state);

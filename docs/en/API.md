@@ -278,18 +278,22 @@ by default, #1087),
 | POST | `/api/settings/backup/webdav` | `{url, name?, user?, password?}`: sends the ZIP to a WebDAV folder |
 | POST | `/api/settings/restore/webdav` | `{url, user?, password?}`: restores a ZIP fetched from WebDAV |
 
-A restore is one change: everything is checked first, an error leaves `config.toml` and the
-library as they were, and one that a crash cuts is finished by the next start. It answers
-`{files, restored, config_restored, entries, message}`:
+A restore is one change: everything is checked first, and an error leaves `config.toml` and the
+library as they were. One that a crash cuts is finished by the next start before it answers any
+request; if it cannot (full disk), the restore is undone and this start fails with the reason: the
+next one is a normal one. It answers `{files, restored, config_restored, entries, message}`:
 
 - `entries` counts, for each kind (`playlists`, `favorites`, `history`…), the entries `saved`,
   those `waiting` for a scan to find their file, and those `not_found`: nothing says what they
-  are, which is the case of a backup made before 0.9.2 on another install.
+  are. Their track had left the library, or the backup was made before 0.9.2 on another install.
 - `message` is a sentence for the user when some entries have no music here, else `null`.
 
 A track is found by its id, then by its address, then by its tags: same title, artist, album, disc
 and track number, and same length within 2 s. Among those, a file of the same size is the same
-file, moved. Else the only file of the same format is taken; when there are two, none is.
+file, moved. Else the only file of the same format is taken; when there are two, none is. A file
+is only looked for elsewhere when its own source is no longer declared, or was scanned without
+error, has files and does not have this one: a NAS that is off keeps its tracks. A file chosen for
+a Spotify track follows in the same way; while it is missing, the track plays from a search.
 
 | Method | Route | Description |
 |---|---|---|

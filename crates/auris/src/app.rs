@@ -128,7 +128,7 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
     tracing::info!("{} source(s) configurée(s)", sources.list().len());
 
     let library = Arc::new(Library::open(&data_dir, sources.clone())?);
-    restore::finish_user_data(&start_dir, &data_dir, &library);
+    restore::finish_user_data(&start_dir, &data_dir, &library)?;
     tracing::info!("bibliothèque: {} pistes indexées", library.track_count());
 
     let settings = Arc::new(RwLock::new(config.settings.clone()));

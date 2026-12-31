@@ -4,8 +4,8 @@
 
 use std::path::Path;
 
-use auris_core::AurisError;
-use auris_library::{Library, PENDING_RESTORE, UserBackup, remove_pending};
+use anyhow::Context;
+use auris_library::{Library, PENDING_RESTORE, UserBackup, remove_pending, undo_config};
 
 use crate::config::AppConfig;
 
@@ -54,7 +54,15 @@ pub(crate) fn finish_config(dir: &Path) -> bool {
 
 /// Finishes the user data. `start_dir` has had [`finish_config`]; its
 /// `config.toml` can name another data directory.
-pub(crate) fn finish_user_data(start_dir: &Path, data_dir: &Path, library: &Library) {
+///
+/// If it cannot, on a full disk for example, the restore is undone and the start
+/// fails: this process has read the `config.toml` of the backup. The next start
+/// is a normal one.
+pub(crate) fn finish_user_data(
+    start_dir: &Path,
+    data_dir: &Path,
+    library: &Library,
+) -> anyhow::Result<()> {
     if data_dir != start_dir {
         finish_config(data_dir);
     }
@@ -62,16 +70,18 @@ pub(crate) fn finish_user_data(start_dir: &Path, data_dir: &Path, library: &Libr
         let Some(files) = pending(dir) else {
             continue;
         };
-        match UserBackup::read(&files).and_then(|backup| library.restore_user_data(backup)) {
-            Ok(_) => tracing::info!("restore cut by a stop, finished"),
-            Err(e @ AurisError::DiskFull(_)) => {
-                tracing::error!("restore not finished, tried again at the next start: {e}");
-                continue;
-            }
-            Err(e) => tracing::error!("restore not finished, only config.toml was restored: {e}"),
+        let done = UserBackup::read(&files).and_then(|backup| library.restore_user_data(backup));
+        if done.is_err() {
+            undo_config(dir).context("config.toml not put back after a restore that failed")?;
         }
         remove_pending(&dir.join(PENDING_RESTORE));
+        done.context(
+            "a restore cut by a stop could not be finished: it was given up and changed \
+             nothing. Start Auris again",
+        )?;
+        tracing::info!("restore cut by a stop, finished");
     }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -81,6 +91,7 @@ mod tests {
     use std::sync::atomic::{AtomicU32, Ordering};
 
     use auris_core::{FavKind, ZipWriter};
+    use auris_library::OLD_CONFIG;
     use auris_sources::SourcesManager;
 
     use super::*;
@@ -127,7 +138,7 @@ mod tests {
         std::fs::write(&left, pending).unwrap();
         let changed = finish_config(dir);
         let library = open(dir);
-        finish_user_data(dir, dir, &library);
+        finish_user_data(dir, dir, &library).unwrap();
         assert!(!left.exists());
         let config = std::fs::read(dir.join("config.toml")).unwrap();
         (config, library.favorites().tracks, changed)
@@ -159,13 +170,48 @@ mod tests {
         }
     }
 
+    /// Kept for a later start, it would come over what the user does until then.
+    #[test]
+    fn a_restore_that_a_start_cannot_finish_is_undone_1165() {
+        let mut z = ZipWriter::new();
+        z.add_file("config.toml", NEW);
+        z.add_file(
+            "data/favorites.json",
+            br#"{"tracks":["new"],"albums":[],"artists":[]}"#,
+        );
+        z.add_file("data/skips.json", b"refused");
+        let pending = z.finish();
+        // cut before config.toml, after it, and with one that is the same
+        for (config, old) in [(OLD, None), (NEW, Some(OLD)), (NEW, None)] {
+            let dir = data_dir("undone");
+            std::fs::write(dir.join("config.toml"), config).unwrap();
+            if let Some(old) = old {
+                std::fs::write(dir.join(OLD_CONFIG), old).unwrap();
+            }
+            std::fs::write(dir.join(PENDING_RESTORE), &pending).unwrap();
+            let library = open(&dir);
+            library.toggle_favorite(FavKind::Track, "old").unwrap();
+            finish_config(&dir);
+            assert!(finish_user_data(&dir, &dir, &library).is_err());
+            let now = std::fs::read(dir.join("config.toml")).unwrap();
+            assert_eq!(now, old.unwrap_or(config));
+            assert_eq!(library.favorites().tracks, ["old"]);
+            // the next start has nothing left to do
+            assert!(!finish_config(&dir));
+            finish_user_data(&dir, &dir, &library).unwrap();
+            assert_eq!(library.favorites().tracks, ["old"]);
+            drop(library);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
     #[test]
     fn the_restored_config_can_name_another_folder_1165() {
         let (start_dir, data_dir) = (data_dir("start"), data_dir("data"));
         std::fs::write(start_dir.join(PENDING_RESTORE), backup(NEW)).unwrap();
         assert!(finish_config(&start_dir));
         let library = open(&data_dir);
-        finish_user_data(&start_dir, &data_dir, &library);
+        finish_user_data(&start_dir, &data_dir, &library).unwrap();
         assert_eq!(library.favorites().tracks, ["new"]);
         assert!(!start_dir.join(PENDING_RESTORE).exists());
         drop(library);

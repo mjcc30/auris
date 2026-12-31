@@ -17,7 +17,8 @@ use crate::user_data::{hold, read, replace_all, with_records};
 use crate::{Library, TREE_ALBUMS, TREE_ARTISTS, TREE_RESTORED, TREE_TRACKS, enc, groups, se};
 
 /// In the data directory: the backup whose restore is not finished. A start that
-/// finds it does the restore again.
+/// finds it does the restore again, or undoes it, before Auris answers anyone: it
+/// never comes over what the user has done since.
 pub const PENDING_RESTORE: &str = "restore-pending.zip";
 
 /// Compressed: an Auris before #1165 refuses to restore a backup over 2 MB, and
@@ -37,6 +38,23 @@ pub fn remove_pending(pending: &Path) {
     if let Err(e) = std::fs::remove_file(pending).or(emptied) {
         tracing::error!("{} not removed: {e}", pending.display());
     }
+}
+
+/// The `config.toml` that a restore replaces, until the next restore.
+pub const OLD_CONFIG: &str = "config.toml.bak";
+
+/// Puts back the `config.toml` that a restore has replaced, if it has.
+pub fn undo_config(dir: &Path) -> std::io::Result<()> {
+    let (old, new) = (dir.join(OLD_CONFIG), dir.join("config.toml"));
+    if !old.exists() {
+        return Ok(());
+    }
+    // renamed: the disk may be full. Not over a link, nor to another disk
+    let link = new.is_symlink();
+    if !link && std::fs::rename(&old, &new).is_ok() {
+        return Ok(());
+    }
+    auris_core::write_atomic(&new, &std::fs::read(&old)?)
 }
 
 /// What the ids of the other files name.
@@ -213,21 +231,31 @@ impl UserBackup {
     }
 
     fn message(&self, entries: &BTreeMap<&'static str, Entries>) -> Option<String> {
-        let not_found: usize = entries.values().map(|e| e.not_found).sum();
-        let waiting: usize = entries.values().map(|e| e.waiting).sum();
-        if not_found > 0 && !self.has_records {
+        let sum = |count: fn(&Entries) -> usize| entries.values().map(count).sum::<usize>();
+        let (saved, waiting, not_found) =
+            (sum(|e| e.saved), sum(|e| e.waiting), sum(|e| e.not_found));
+        // ids are random: a library that has one of them is the one of the backup
+        if !self.has_records && not_found == saved && saved > 0 {
             return Some(format!(
                 "This backup comes from an older Auris, which did not save what its entries \
-                 name: {not_found} of them cannot be found in this library. Only the Auris \
+                 name: none of the {saved} can be found in this library. Only the Auris \
                  that made it can restore them: update it, then make a new backup."
             ));
         }
-        (waiting > 0).then(|| {
-            format!(
-                "{waiting} entries have no music in this library yet: they come back when a \
-                 scan finds their files."
-            )
-        })
+        let mut message = Vec::new();
+        if not_found > 0 {
+            message.push(format!(
+                "{not_found} of {saved} entries name music that has left the library: they \
+                 cannot be found."
+            ));
+        }
+        if waiting > 0 {
+            message.push(format!(
+                "{waiting} of {saved} entries have no music in this library yet: they come \
+                 back when a scan finds their files."
+            ));
+        }
+        (!message.is_empty()).then(|| message.join(" "))
     }
 }
 
@@ -242,6 +270,17 @@ impl Library {
             let _user_data = hold(&self.covers);
             with_records(&self.covers, read(&self.covers)?)?
         };
+        // `relink::follow_choices` needs those of the files chosen for Spotify tracks
+        let mut saved: HashSet<String> = data.tracks.iter().map(|t| t.id.clone()).collect();
+        for uri in data.match_choices.values() {
+            if let Some(mut t) = self.get_by_uri(uri)
+                && is_file(&self.sources, &t)
+                && saved.insert(t.id.clone())
+            {
+                t.lyrics = None;
+                data.tracks.push(t);
+            }
+        }
         data.history.reverse();
         let records = RecordsFile {
             tracks: data.tracks,
