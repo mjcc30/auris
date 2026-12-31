@@ -30,6 +30,7 @@ mod scan;
 mod search;
 mod shares;
 mod smart;
+mod snapshot;
 pub use changes::LibraryChanges;
 pub use covers::CoverPart;
 pub use scan::{ScanPhase, ScanStatus};

@@ -14,6 +14,8 @@ use std::sync::{Arc, Mutex, Once};
 use auris_core::MutexExt;
 use sled::{Batch, IVec};
 
+use crate::snapshot::set_aside_damaged;
+
 /// Free space under which the library refuses to change.
 pub(crate) const MIN_FREE_BYTES: u64 = 64_000_000;
 /// Free space under which the log warns that this is coming.
@@ -39,6 +41,7 @@ pub(crate) fn open_db(path: &Path) -> sled::Result<sled::Db> {
 
 fn open_with<T>(path: &Path, open: impl Fn() -> sled::Result<T>) -> sled::Result<T> {
     remove_half_snapshots(path);
+    set_aside_damaged(path);
     match open() {
         Err(sled::Error::Io(e))
             if e.kind() == ErrorKind::StorageFull
