@@ -8,9 +8,11 @@
 - `apt remove` stops Auris, which kept running on port 3000, and `dnf remove` keeps your settings, library and playlists in `/var/lib/auris`. **The 0.9.1 `.rpm` still deletes them when you remove it**: install the new one over it (#1105).
 - `apt purge`, `dnf remove` and `uninstall.sh --purge` no longer delete an `auris` account that was there before Auris (#1105).
 - "Play all", "+ Queue" and "Play next" work on the albums and playlists of the online services (Qobuz, Tidal, Deezer, Jamendo, YouTube, Spotify), in their order. A folder with nothing to play says so and the queue stays as it is (#1134).
+- The radio button of a track or an artist works when MusicBrainz is busy or out of reach: the genre comes from your library first, and genres such as "Rap/Hip Hop", "R&B" or "Speed Metal" find a radio too. When there is none, the page says why in a plain sentence (#1132).
 - After two quick changes of the volume, mute, repeat, shuffle or output, the older value no longer comes back for a moment, and MPD apps no longer keep it (#1113).
 - Shared pages show their cover to visitors when an access token is set (#1111).
 - Through the API, `"rules": null` makes a smart playlist a normal one (#1110).
+- A fault in one feature (a request, a scan, a cover, a download, the lyrics) no longer stops the music, and a malformed Socket.IO packet no longer stops Auris. The program is larger for it: 31 MB instead of 19 MB on Windows (#1129).
 
 ## 0.9.1
 

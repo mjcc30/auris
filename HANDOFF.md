@@ -11,6 +11,26 @@
 - #934 waits for the CasaOS guide to be followed on a real CasaOS.
 - Open follow-ups: #1110 (web page control to make a smart playlist a normal one; the server part is done), #1112 (lost tracks), #1117 (Automix jump), #1118 (MPD start), #1121 (flaky MPD tests).
 
+## 2026-12-31: artist radio (#1132)
+
+- The genre comes from the library, then from MusicBrainz (shared client, `lastfm/musicbrainz.rs`, one retry after a 503). `directory_tags` (`radios/artist.rs`) asks the directory for the exact genres, then their parts, then their last words, 8 calls per step.
+- Do not change `split_genres` (`mix.rs`) for this: Instant Mix and Flow share it.
+- **Pitfall**: the directory writes R&B `rnb`; the tag `r&b` alone gives nothing.
+- **Pitfall**: `play_queue` is asynchronous: a test of a route that plays waits for `engine.state().queue`.
+- **Measured** on a Raspberry Pi with a copy of a real library (16,817 tracks), MusicBrainz busy: 1 artist of 12 with a genre started a radio before, 11 of 12 after.
+- **Open**: HLS stations start without sound (#1145).
+
+## 2026-12-30: a panic stops one feature, not Auris (#1129, PR #1146)
+
+- **How it works**: `panic = "abort"` is gone. `auris_core::abort_on_panic`, the first line of `main`, logs every panic, then stops the process, except inside `contain` or `contain_async` (`auris-core/src/contain.rs`): there the panic becomes `AurisError::Internal` (HTTP 500, no detail for the client).
+- **Rule for new code**: a new blocking job goes through `auris_sources::blocking` (or `crate::offload_io` in `auris-web`), never through a bare `spawn_blocking`. Somebody must receive its error, and a "running" flag is released on the error path too.
+- **Never contain** a permanent loop, the player engine, the mixer or the audio callback: a server that answers but no longer plays is worse than a restart by the service.
+- **Pitfall**: `contain` marks the current thread only. A thread or task started inside it needs its own `contain`.
+- **Pitfall**: a debug test unwinds anyway, so a test of a panic proves nothing unless it installs the hook. See `auris-web/tests/api_panic_1129.rs`, or `track_info.rs` for a test that runs itself in a process of its own (the hook would stop the other tests that panic on purpose).
+- **Measured** on five machines with release builds: the seven contained cases stopped the process before; after, the sound goes on (longest gap 28 to 47 ms). A panic that must stop Auris is now logged, and systemd starts it again in 1.7 to 1.9 s. These builds did not have the lyrics, track details and biography part yet: it has tests with the hook only.
+- **Cost**: the Windows program goes from 19.3 to 31.0 MB, accepted by the owner on 2026-12-30.
+- **Not covered**, a panic there still stops Auris: the Spotify log readers (#991), the write side of a Cast session, the discovery loops. A file that makes the decoder panic ends the scan of its whole source with an error. A panic in the exclusive WASAPI output was not provoked.
+
 ## 2026-12-29: four fixes after the split (#1108, #1110, #1111, #1113, #1115)
 
 - **Player settings** (#1120, #1113): the caller alone writes a setting in the state (`PlayerEngine::change`, `engine/handle.rs`), the engine thread never writes it again. A new setter goes through it.
@@ -32,7 +52,8 @@
 - **Pitfall**: `/api/queue/clear` answers before the engine has emptied the queue. A script that clears then adds must wait for the empty queue, or it reads the old one.
 - **Measured** on a Raspberry Pi (real USB DAC), a NAS, umbrelOS and a Linux container: one false entry before, every track in order after, and the next track starts by itself.
 - **Open**: artist and album of Tidal and Jamendo tracks, track covers of Deezer, Tidal, Jamendo and YouTube (#1138), Volumio `addToQueue` on a folder (#1139), the page clears the queue before a refused "Clear queue and play" (#1140).
-- **Not tried**: a real Qobuz, Tidal or Jamendo account.
+- **Tried after the merge** with a real Qobuz account on a Raspberry Pi: an album of 31 tracks and a playlist of 114, in order, with sound.
+- **Not tried**: a real Tidal or Jamendo account.
 
 ## 2026-12-29: engine, Tidal and web server split (#864, #619)
 
