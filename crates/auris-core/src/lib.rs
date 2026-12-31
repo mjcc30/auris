@@ -29,6 +29,7 @@ mod track;
 mod track_filter;
 mod track_query;
 mod tree;
+mod user_data;
 pub mod zip;
 
 pub use album_list::{AlbumFacts, AlbumList};
@@ -56,6 +57,7 @@ pub use track::*;
 pub use track_filter::{Compare, Field, Tag, TrackFilter};
 pub use track_query::{Totals, TrackOrder, distinct_values, sort_tracks, totals, totals_by};
 pub use tree::{Node, Roots, is_under, tree_key, walk};
+pub use user_data::UserData;
 pub use zip::{ZipWriter, read_zip};
 
 /// Minimal SSRF guard for user-supplied URLs (streams, radios,

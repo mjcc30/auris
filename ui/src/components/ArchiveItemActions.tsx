@@ -2,10 +2,11 @@ import { useState } from "react";
 import { Icon } from "../Icon";
 import { api, fmtBytes, type BrowseEntry } from "../api";
 import { t } from "../i18n";
+import type { Say } from "./Toast";
 
 /// #665: header buttons of an archive.org item in Browse. `tracks` is the listed
 /// (format-filtered) content of the item: one download job per track.
-export function ArchiveItemActions({ identifier, tracks, say }: { identifier: string; tracks: BrowseEntry[]; say: (m: string) => void }) {
+export function ArchiveItemActions({ identifier, tracks, say }: { identifier: string; tracks: BrowseEntry[]; say: Say }) {
   const [busy, setBusy] = useState(false);
 
   const download = async () => {
@@ -20,7 +21,7 @@ export function ArchiveItemActions({ identifier, tracks, say }: { identifier: st
     setBusy(false);
     say(errors.length
       ? t("{n} pistes refusées : {error}", { n: errors.length, error: errors[0] })
-      : t("{n} pistes ajoutées aux téléchargements", { n: tracks.length }));
+      : t("{n} pistes ajoutées aux téléchargements", { n: tracks.length }), errors.length ? "error" : undefined);
   };
 
   const open = t("Ouvrir dans archive.org");

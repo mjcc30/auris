@@ -24,6 +24,7 @@ jobs:
       ci: ${{ steps.f.outputs.ci }}
       tools: ${{ steps.f.outputs.tools }}
       pkg: ${{ steps.f.outputs.pkg }}
+      store: ${{ steps.f.outputs.store }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -81,6 +82,17 @@ jobs:
       - run: cargo test --workspace --locked
         env:
           RUSTFLAGS: "-D warnings"
+
+  # SQLite is C code: the other targets are built on a workstation, not macOS (#1166).
+  store-macos:
+    needs: [detect]
+    if: needs.detect.outputs.store == 'true'
+    name: auris-store (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - run: cargo test -p auris-store --locked
 
   coverage:
     needs: [detect]
@@ -271,7 +283,7 @@ jobs:
           path: ui/coverage
       - uses: actions/download-artifact@v6
         with:
-          name: storybook-artifacts          # #481 : coverage test-runner + axe par story
+          name: storybook-artifacts          # #481: story coverage + axe report per story
           path: ui/uxdx-artifacts
       - name: tests unitaires du scorer
         run: python3 -m unittest discover -s tools -p 'test_*.py'
@@ -363,21 +375,18 @@ jobs:
         # The unused preinstalled Microsoft apt repo can answer 403 and fail `apt-get update`.
         run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && npx playwright install --with-deps chromium
         working-directory: ui
-      - name: tests d'interaction (play functions) sur le build statique
+      # sb-results.json holds the axe report of every story (meta.reports).
+      - name: story tests (play functions + axe)
         working-directory: ui
         run: |
-          python3 -m http.server 6006 --bind 127.0.0.1 --directory storybook-static &
-          sleep 2
-          npx test-storybook --url http://127.0.0.1:6006 --coverage \
-            --coverageDirectory coverage/storybook --json --outputFile sb-results.json
-      - name: rapport nyc (json-summary) + packaging artifacts (#481)
+          npm run test-storybook -- --coverage \
+            --reporter=default --reporter=json --outputFile.json=sb-results.json
+      - name: package artifacts (#481)
         working-directory: ui
         run: |
-          npx nyc report --reporter=json-summary -t coverage/storybook --report-dir coverage/storybook
           mkdir -p sb-artifacts
           cp coverage/storybook/coverage-summary.json sb-artifacts/storybook-coverage.json
           cp sb-results.json sb-artifacts/
-          cp -r storybook-axe sb-artifacts/axe
       - uses: actions/upload-artifact@v6
         if: always()
         with:

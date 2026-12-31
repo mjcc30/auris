@@ -356,3 +356,23 @@ fn a_start_on_a_full_disk_uses_the_reserve_956() {
     std::fs::remove_file(&reserve).unwrap();
     assert!(open_with(&dir, || error(ErrorKind::StorageFull)).is_err());
 }
+
+#[test]
+fn the_free_space_is_read_from_the_folder_itself_1121() {
+    let dir = std::env::temp_dir();
+    let read = available_bytes(&dir).expect("free space of the temporary folder");
+    let same = fs2::available_space(&dir).unwrap();
+    // others write on this disk between the two readings
+    assert!(read.abs_diff(same) < 1_000_000_000, "{read} {same}");
+    // a folder that is not there has no reading, not the one of the volume
+    // that its path names
+    assert_eq!(available_bytes(&dir.join("auris-not-there-1121")), None);
+
+    // past the 260 characters at which Windows stops by default
+    let base = dir.join(format!("auris-long-1121-{}", std::process::id()));
+    let long = (0..8).fold(base.clone(), |path, _| path.join("d".repeat(40)));
+    std::fs::create_dir_all(&long).unwrap();
+    let read = available_bytes(&long);
+    std::fs::remove_dir_all(&base).unwrap();
+    assert!(read.is_some(), "no reading of a long path");
+}

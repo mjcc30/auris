@@ -100,10 +100,7 @@ async fn search_source(
     match source.kind {
         // web search whatever the source setting: YouTube Music listings
         // carry neither the artist nor the duration
-        SourceKind::Youtube { .. } => {
-            let query = search_query(want);
-            crate::blocking(move || crate::youtube::search_sync(&id, &query, false)).await?
-        }
+        SourceKind::Youtube { .. } => crate::youtube::search_copy(id, search_query(want)).await,
         // search results are items: their files are listed
         SourceKind::Archive => {
             let query = archive_query(want);

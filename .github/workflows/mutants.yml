@@ -136,7 +136,7 @@ jobs:
             echo "aucun fichier crates/** modifié — mutants ignoré (hors crates/, ex. bump Cargo.lock seul)"
           elif git diff --name-only "$RANGE" | grep -qE '^(Cargo\.toml|Cargo\.lock)$'; then
             # dependency change: full workspace, sharded like the `full` job below
-            CRATES="auris auris-updater auris-plugins auris-library auris-core auris-sources auris-player auris-web"
+            CRATES="auris auris-updater auris-plugins auris-store auris-library auris-core auris-sources auris-player auris-web"
           else
             # crate diffs that are comment-only (///, //!, //, /* */) cannot change the
             # mutation score -> skip the job
@@ -423,6 +423,7 @@ jobs:
           - { crate: auris, shards: 1, shard: 0 }
           - { crate: auris-updater, shards: 1, shard: 0 }
           - { crate: auris-plugins, shards: 1, shard: 0 }
+          - { crate: auris-store, shards: 1, shard: 0 }
           - { crate: auris-library, shards: 1, shard: 0 }
           - { crate: auris-core, shards: 2, shard: 0 }
           - { crate: auris-core, shards: 2, shard: 1 }

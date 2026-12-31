@@ -68,6 +68,44 @@ fn remove_half_snapshots(path: &Path) {
 /// Free bytes of the disk, `None` if unknown.
 pub(crate) type FreeBytes = Box<dyn Fn() -> Option<u64> + Send + Sync>;
 
+/// Free bytes this user has on the disk of the folder `dir`.
+#[cfg(not(windows))]
+pub(crate) fn available_bytes(dir: &Path) -> Option<u64> {
+    fs2::available_space(dir).ok()
+}
+
+/// Free bytes this user has on the disk of the folder `dir`.
+///
+/// Not `fs2` here: it first asks Windows for the volume of the path, which
+/// opens each folder of it. On a busy machine that took 100 ms and more, at
+/// every write, while the writes of the other clients waited (#1121).
+#[cfg(windows)]
+pub(crate) fn available_bytes(dir: &Path) -> Option<u64> {
+    use std::os::windows::ffi::OsStrExt;
+    use std::ptr::null_mut;
+
+    unsafe extern "system" {
+        fn GetDiskFreeSpaceExW(
+            folder: *const u16,
+            available: *mut u64,
+            total: *mut u64,
+            free: *mut u64,
+        ) -> i32;
+    }
+    let read = |dir: &Path| {
+        let folder: Vec<u16> = dir.as_os_str().encode_wide().chain([0]).collect();
+        let mut available = 0;
+        // SAFETY: `folder` ends with a 0, `available` outlives the call, and
+        // the two other answers may be null
+        let done =
+            unsafe { GetDiskFreeSpaceExW(folder.as_ptr(), &mut available, null_mut(), null_mut()) };
+        (done != 0).then_some(available)
+    };
+    // a path past 260 characters is only understood in its long form, which
+    // `canonicalize` gives
+    read(dir).or_else(|| read(&dir.canonicalize().ok()?))
+}
+
 /// How much room is left, from the best to the worst.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Room {

@@ -11,13 +11,14 @@ import { usePlaybackEqualizerSections } from "./settings/PlaybackEqualizerSectio
 import { RemoteAccessCard } from "./settings/RemoteAccessCard";
 import { useSystemSection } from "./settings/SystemSection";
 import { DopBanner, SetGroup, StreamCacheRow, type SettingsSection } from "./settings/primitives";
+import type { Say } from "../components/Toast";
 
 export { BluetoothCard, DopBanner, StreamCacheRow };
 
 export function SettingsView({ settings, updateSettings, say, refresh, packs, system }: {
   settings: Settings | null;
   updateSettings: (patch: (s: Settings) => Settings, ok?: string) => Promise<void>;
-  say: (m: string) => void;
+  say: Say;
   refresh: () => Promise<void>;
   packs: Packs | null;
   system: SystemInfo | null;

@@ -3,6 +3,7 @@ import { api, type Settings, type StreamCacheInfo } from "../../api";
 import { Switch } from "../../components/Switch";
 import { t } from "../../i18n";
 import { Advanced, SetRow, StreamCacheRow, type SettingsSection, type ShowFn, type UpdateSettingsFn } from "./primitives";
+import type { Say } from "../../components/Toast";
 
 export function usePlaybackEqualizerSections({
   settings,
@@ -13,7 +14,7 @@ export function usePlaybackEqualizerSections({
 }: {
   settings: Settings | null;
   updateSettings: UpdateSettingsFn;
-  say: (m: string) => void;
+  say: Say;
   show: ShowFn;
   forceOpen: boolean;
 }): SettingsSection[] {
@@ -22,7 +23,7 @@ export function usePlaybackEqualizerSections({
 
   const loadStreamCache = useCallback(async () => {
     try { setStreamCache(await api.streamCache()); }
-    catch (e) { say(e instanceof Error ? e.message : String(e)); }
+    catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
   }, [say]);
 
   useEffect(() => {
@@ -43,7 +44,7 @@ export function usePlaybackEqualizerSections({
     try {
       setStreamCache(await api.clearStreamCache());
       say(t("Cache nettoyé"));
-    } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
     finally { setStreamCacheBusy(false); }
   };
 
@@ -131,7 +132,7 @@ export function usePlaybackEqualizerSections({
               <Switch checked={p.loudness} label="loudness" onChange={(v) => setPlayback("loudness", v)} />
               <button className="btn ghost sm" onClick={() => api.loudnessScan()
                 .then((r) => say(`${r.total} pistes à analyser (${r.cached} déjà en cache)`))
-                .catch((e) => say(e instanceof Error ? e.message : String(e)))}>
+                .catch((e) => say(e instanceof Error ? e.message : String(e), "error"))}>
                 {t("Analyser la bibliothèque")}
               </button>
             </div>

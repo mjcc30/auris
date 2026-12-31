@@ -6,6 +6,7 @@ import { StreamOrderList } from "../../components/StreamOrderList";
 import { Switch } from "../../components/Switch";
 import { t } from "../../i18n";
 import { NetInterfaces, SetRow, type SettingsSection, type ShowFn, type UpdateSettingsFn } from "./primitives";
+import type { Say } from "../../components/Toast";
 
 export function useIntegrationsNetworkSections({
   settings,
@@ -15,7 +16,7 @@ export function useIntegrationsNetworkSections({
 }: {
   settings: Settings | null;
   updateSettings: UpdateSettingsFn;
-  say: (m: string) => void;
+  say: Say;
   show: ShowFn;
 }): {
   sections: SettingsSection[];
@@ -61,7 +62,7 @@ export function useIntegrationsNetworkSections({
       a.click();
       URL.revokeObjectURL(a.href);
       say("Sauvegarde téléchargée");
-    } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
     finally { setBusy(""); }
   };
 
@@ -72,7 +73,7 @@ export function useIntegrationsNetworkSections({
       const r = await api.restore(f);
       say(`Sauvegarde restaurée (${r.files} fichiers)`);
       setTimeout(() => window.location.reload(), 800);
-    } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
     finally { setBusy(""); }
   };
 
@@ -81,7 +82,7 @@ export function useIntegrationsNetworkSections({
     try {
       const r = await api.backupWebdav({ url: davBase.trim(), user: davUser.trim() || undefined, password: davPass || undefined }); // ggignore - form field, not a secret
       say(`Sauvegarde envoyée : ${r.pushed} (${fmtBytes(r.bytes)})`);
-    } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
     finally { setBusy(""); }
   };
 
@@ -92,7 +93,7 @@ export function useIntegrationsNetworkSections({
       const r = await api.restoreWebdav({ url: davFile.trim(), user: davUser.trim() || undefined, password: davPass || undefined }); // ggignore - form field, not a secret
       say(`Sauvegarde restaurée depuis WebDAV (${r.files} fichiers)`);
       setTimeout(() => window.location.reload(), 800);
-    } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
     finally { setBusy(""); }
   };
 
@@ -169,7 +170,7 @@ export function useIntegrationsNetworkSections({
                   lfToken.current = r.token;
                   window.open(r.auth_url, "_blank", "noopener");
                   say("Autorisez Auris sur Last.fm dans l'onglet ouvert, puis cliquez sur « Finaliser »");
-                } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+                } catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
               }}>1. Autoriser…</button>
               <button className="btn ghost sm" disabled={!lfToken.current} onClick={async () => {
                 try {
@@ -177,13 +178,13 @@ export function useIntegrationsNetworkSections({
                   lfToken.current = null;
                   await setLastfm("session_key", r.session_key);
                   say(`Session enregistrée pour ${r.name}`);
-                } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+                } catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
               }}>2. Finaliser la session</button>
               <button className="btn ghost sm" disabled={!lf.session_key} onClick={async () => {
                 try {
                   const r = await api.lastfmTest();
                   say(`Last.fm connecté : ${r.name ?? "?"} (${r.playcount ?? 0} écoutes)`);
-                } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+                } catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
               }}>Tester</button>
             </div>
           </SetRow>
@@ -213,7 +214,7 @@ export function useIntegrationsNetworkSections({
                 try {
                   const r = await api.listenbrainzTest();
                   say(`ListenBrainz connecté : ${r.user ?? "?"}`);
-                } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+                } catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
               }}>Tester</button>
             </div>
           </SetRow>
@@ -244,7 +245,7 @@ export function useIntegrationsNetworkSections({
                 try {
                   const r = await api.discordTest();
                   say(r.detail ?? "Discord détecté");
-                } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+                } catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
               }}>Tester</button>
             </div>
           </SetRow>
@@ -308,7 +309,7 @@ export function ActiveSharesCard({
 }: {
   shares: ShareLink[];
   loadShares: () => void;
-  say: (m: string) => void;
+  say: Say;
 }) {
   return (
     <section className="set-card">
@@ -321,7 +322,7 @@ export function ActiveSharesCard({
           <code className="share-url">{api.shareUrl(sh.token)}</code>
           <button className="icon-btn" title="Copier le lien" onClick={async () => { await navigator.clipboard?.writeText(api.shareUrl(sh.token)).catch(() => { }); say("Lien copié dans le presse-papiers"); }}><Icon name="copy" size={16} /></button>
           <button className="icon-btn" title="Ouvrir dans un onglet" onClick={() => window.open(api.shareUrl(sh.token), "_blank")}><Icon name="link" size={16} /></button>
-          <button className="icon-btn danger" title="Révoquer ce lien" onClick={async () => { try { await api.deleteShare(sh.token); say("Lien révoqué"); loadShares(); } catch (e) { say(e instanceof Error ? e.message : String(e)); } }}><Icon name="trash" size={16} /></button>
+          <button className="icon-btn danger" title="Révoquer ce lien" onClick={async () => { try { await api.deleteShare(sh.token); say("Lien révoqué"); loadShares(); } catch (e) { say(e instanceof Error ? e.message : String(e), "error"); } }}><Icon name="trash" size={16} /></button>
         </div>
       ))}
     </section>

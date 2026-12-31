@@ -72,7 +72,7 @@ pub fn list_dirs(path: &Path) -> Result<FsBrowse, String> {
     for entry in read {
         let entry = entry.map_err(|e| format!("{}: {e}", canon.display()))?;
         let p = entry.path();
-        if p.is_dir() {
+        if auris_sources::entry_is_dir(&entry) {
             dirs.push(FsDir {
                 name: entry.file_name().to_string_lossy().into_owned(),
                 path: p.to_string_lossy().into_owned(),
@@ -100,7 +100,8 @@ pub async fn get_fs_browse(
         FsBrowse {
             path: String::new(),
             parent: None,
-            dirs: roots()
+            dirs: crate::offload_io(|| Ok(roots()))
+                .await?
                 .into_iter()
                 .map(|p| {
                     let s = p.to_string_lossy().into_owned();
@@ -114,7 +115,12 @@ pub async fn get_fs_browse(
         }
     } else {
         let pb = PathBuf::from(raw.trim());
-        crate::offload_io(move || list_dirs(&pb).map_err(auris_core::AurisError::other)).await?
+        crate::offload_io(move || {
+            let dir = pb.clone();
+            auris_sources::on_folder(&pb, move || list_dirs(&dir))?
+                .map_err(auris_core::AurisError::other)
+        })
+        .await?
     };
     Ok(Json(out))
 }

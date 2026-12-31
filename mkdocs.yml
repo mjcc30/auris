@@ -62,6 +62,7 @@ plugins:
             Updates (stable / nightly): Mises à jour (stable / nightly)
             CLI reference: Référence CLI
             Beta testers: Bêta testeurs
+            Product requirements (PRD): Exigences produit (PRD)
             Specifications: Spécifications
             Volumio 4 parity: Parité Volumio 4
             Features: Fonctionnalités
@@ -109,6 +110,7 @@ nav:
       - Remote access (Tailscale, SSH, HTTPS proxy): REMOTE-ACCESS.md
       - Beta testers: BETA.md
   - Reference:
+      - Product requirements (PRD): PRD.md
       - Specifications: SPECIFICATIONS.md
       - Volumio 4 parity: SPEC_VOLUMIO.md
       - REST API + WebSocket: API.md
@@ -126,8 +128,9 @@ nav:
       - Voluntary non-features: NON-FEATURES.md
       - ADR:
           - 0001 — Monorepo workspace: adr/0001-monorepo-workspace.md
-          - 0002 — Pure Rust, no C dependency: adr/0002-pure-rust-no-c-deps.md
+          - 0002 — Rust first, C code by exception: adr/0002-pure-rust-no-c-deps.md
           - 0003 — DSD via DoP: adr/0003-dsd-via-dop.md
+          - 0004 — Storage behind a port: adr/0004-storage-port.md
   - Developers:
       - Brand & graphic charter: CHARTE_GRAPHIQUE.md
       - Figma mockups: MAQUETTES.md

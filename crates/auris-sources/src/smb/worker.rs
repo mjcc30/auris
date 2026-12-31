@@ -11,6 +11,7 @@ use auris_core::{AurisError, Result, contain_async};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use super::join_path;
+use crate::new_file::hidden_name;
 
 /// TCP/SMB connection timeout (the NAS does not answer: off, asleep...).
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -30,6 +31,11 @@ where
 {
     match contain_async(tokio::time::timeout(timeout, fut)).await? {
         Ok(Ok(v)) => Ok(v),
+        // as for a local folder: a scan tells it from a share that is lost
+        Ok(Err(e)) if e.kind() == smb2::ErrorKind::AccessDenied => {
+            let refused = std::io::ErrorKind::PermissionDenied;
+            Err(std::io::Error::new(refused, format!("{what}: {e}")).into())
+        }
         Ok(Err(e)) => Err(AurisError::Network(format!("{what}: {e}"))),
         Err(_) => Err(AurisError::Network(format!(
             "{what}: délai dépassé (timeout {} s) — le serveur SMB ne répond plus (NAS éteint ou en veille ?)",
@@ -248,7 +254,9 @@ fn run_worker(
             }
         };
         let mut readers: HashMap<u64, smb2::client::stream::FileReader> = HashMap::new();
-        let mut writers: HashMap<u64, smb2::client::stream::FileWriter> = HashMap::new();
+        // with the hidden name the file has while it is written, then its own
+        let mut writers: HashMap<u64, (smb2::client::stream::FileWriter, String, String)> =
+            HashMap::new();
         let mut next_id: u64 = 1;
         while let Some(job) = next_job(&mut rx).await {
             match job {
@@ -311,17 +319,19 @@ fn run_worker(
                 }
                 Job::OpenWrite { path, tx } => {
                     let full = join_path(base_path, &path);
+                    let dir = full.rsplit_once('/').map_or("", |(dir, _)| dir);
+                    let hidden = join_path(dir, &hidden_name());
                     let res = io(IO_TIMEOUT, format!("open_write {full}"), async {
                         let conn = client.connection_for(&tree)?;
                         let w = smb2::client::stream::open_file_writer(
                             Arc::new(tree.clone()),
                             conn,
-                            &full,
+                            &hidden,
                         )
                         .await?;
                         let id = next_id;
                         next_id += 1;
-                        writers.insert(id, w);
+                        writers.insert(id, (w, hidden, full.clone()));
                         Ok::<u64, smb2::Error>(id)
                     })
                     .await;
@@ -329,7 +339,7 @@ fn run_worker(
                 }
                 Job::WriteChunk { handle, data, tx } => {
                     let res = match writers.get_mut(&handle) {
-                        Some(w) => {
+                        Some((w, ..)) => {
                             io(IO_TIMEOUT, "write_chunk".to_string(), w.write_chunk(&data)).await
                         }
                         None => Err(AurisError::Network("handle smb write inconnu".into())),
@@ -337,14 +347,35 @@ fn run_worker(
                     let _ = tx.send(res);
                 }
                 Job::FinishWrite { handle, tx } => {
-                    let res = match writers.remove(&handle) {
-                        Some(w) => io(IO_TIMEOUT, "finish_write".to_string(), w.finish()).await,
-                        None => Err(AurisError::Network("handle smb write inconnu".into())),
+                    let Some((w, hidden, full)) = writers.remove(&handle) else {
+                        let unknown = "handle smb write inconnu".into();
+                        let _ = tx.send(Err(AurisError::Network(unknown)));
+                        continue;
                     };
+                    let res = io(IO_TIMEOUT, "finish_write".to_string(), async {
+                        let size = w.finish().await?;
+                        // in one step: the old file is never missing (#1011)
+                        let over = smb2::RenameOptions::new().replace_if_exists(true);
+                        client.rename_with(&tree, &hidden, &full, over).await?;
+                        Ok(size)
+                    })
+                    .await;
+                    let failed = res.is_err();
                     let _ = tx.send(res);
+                    if failed {
+                        let gone = client.delete_file(&tree, &hidden);
+                        let _ = io(IO_TIMEOUT, format!("delete {hidden}"), gone).await;
+                    }
                 }
                 Job::CloseWrite { handle } => {
-                    writers.remove(&handle);
+                    if let Some((w, hidden, _)) = writers.remove(&handle) {
+                        let _ = io(IO_TIMEOUT, format!("delete {hidden}"), async {
+                            // closed first: an open file may not be deleted
+                            w.abort().await?;
+                            client.delete_file(&tree, &hidden).await
+                        })
+                        .await;
+                    }
                 }
                 Job::Mkdir { path, tx } => {
                     let full = join_path(base_path, &path);
@@ -419,72 +450,4 @@ fn friendly_connect_error(raw: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::sync::atomic::{AtomicBool, Ordering};
-
-    // #655: while the worker waits for a job, the runtime must keep driving
-    // smb2's background tasks (send/receive/keepalive), or the session stalls.
-    #[test]
-    fn waiting_for_a_job_lets_runtime_tasks_run() {
-        let rt = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap();
-        let (tx, mut rx) = unbounded_channel::<Job>();
-        let ticked = Arc::new(AtomicBool::new(false));
-        let ticked2 = ticked.clone();
-        let sender = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(300));
-            let _ = tx.send(Job::Close { handle: 1 });
-        });
-        let (got_job, ticked_before) = rt.block_on(async move {
-            tokio::spawn(async move {
-                tokio::time::sleep(Duration::from_millis(10)).await;
-                ticked2.store(true, Ordering::SeqCst);
-            });
-            let job = next_job(&mut rx).await;
-            (job.is_some(), ticked.load(Ordering::SeqCst))
-        });
-        sender.join().unwrap();
-        assert!(got_job);
-        assert!(
-            ticked_before,
-            "a runtime task starved while waiting for a job"
-        );
-    }
-
-    #[test]
-    fn guest_session_expliquee() {
-        let raw = "the server offered a guest session instead of signing in as mjcc. Check the username and password: a Samba server set to `map to guest = bad user` answers a wrong password this way. To sign in as guest, leave the username empty or use `Guest`";
-        let msg = friendly_connect_error(raw);
-        assert!(msg.contains("identifiants refusés"));
-        assert!(msg.contains("vide"));
-    }
-
-    #[test]
-    fn connexion_refusee_expliquee() {
-        let msg = friendly_connect_error("Connection refused (os error 10061)");
-        assert!(msg.contains("connexion refusée"));
-        assert!(msg.contains("445"));
-    }
-
-    #[test]
-    fn timeout_explique() {
-        let msg = friendly_connect_error("operation timed out");
-        assert!(msg.contains("délai"));
-    }
-
-    #[test]
-    fn hote_inconnu_explique() {
-        let msg = friendly_connect_error(
-            "failed to lookup address information: Name or service not known",
-        );
-        assert!(msg.contains("hôte inconnu"));
-    }
-
-    #[test]
-    fn autre_erreur_laissee_telle_quelle() {
-        assert_eq!(friendly_connect_error("weird error"), "weird error");
-    }
-}
+mod tests;

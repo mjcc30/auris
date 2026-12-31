@@ -21,7 +21,7 @@ use crate::decoder::{ChunkData, Decoder, OutputSpec, TrackMeta};
 
 mod probe;
 pub use probe::ffmpeg_probe;
-use probe::{count_decoded_frames, meta_from_probe, run_ffprobe};
+use probe::{length, meta_from_probe, run_ffprobe};
 
 /// Reader shared between the symphonia attempt and the ffmpeg fallback:
 /// the same seekable stream serves both (we rewind to the start before the fallback).
@@ -246,15 +246,7 @@ impl FfmpegDecoder {
             bits: info.bits,
             is_dsd_dop: false,
         };
-        // Missing duration (e.g. OGG via pipe): measured by fast decode.
-        // Not on a live URL (#245): the decode would never end.
-        let duration = match info.duration {
-            Some(d) => Some(d),
-            None if src.is_live() => None,
-            None => count_decoded_frames(src.clone(), info.channels)
-                .ok()
-                .map(|f| f as f64 / info.rate.max(1) as f64),
-        };
+        let duration = length(&src, &info).unwrap_or(None);
         let mut d = FfmpegDecoder {
             src,
             spec,

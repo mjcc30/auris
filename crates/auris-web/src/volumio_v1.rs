@@ -27,6 +27,7 @@ use serde_json::{Value, json};
 
 use auris_core::{BrowseEntry, PlayStatus, Track};
 
+use crate::play::{add_for_app, play_for_app};
 use crate::{ApiResult, AppState, offload_io, util::volumio_track_type};
 
 /// Waits until the engine state satisfies `pred` (playback starts
@@ -238,26 +239,26 @@ async fn replace_and_play(
     State(s): State<AppState>,
     Query(q): Query<HashMap<String, String>>,
     body: Option<Json<Value>>,
-) -> Json<Value> {
+) -> ApiResult<Json<Value>> {
     let uri = body
         .and_then(|Json(b)| b.get("uri").and_then(|u| u.as_str()).map(|s| s.to_string()))
         .or_else(|| q.get("uri").cloned())
         .unwrap_or_default();
     if !uri.is_empty() {
-        s.engine.play_uri(uri.clone());
+        let first = play_for_app(&s, &uri, || true).await?;
         // waits until the track is actually playing (async start)
         let st = settle(
             &s,
             |st| {
                 st.status != PlayStatus::Stopped
-                    && st.current.as_ref().map(|t| t.uri == uri).unwrap_or(false)
+                    && st.current.as_ref().map(|t| t.uri == first).unwrap_or(false)
             },
             40,
         )
         .await;
-        return Json(state_v1(&st));
+        return Ok(Json(state_v1(&st)));
     }
-    Json(state_v1(&s.engine.state()))
+    Ok(Json(state_v1(&s.engine.state())))
 }
 
 /// `GET /api/v1/addToQueue?uri=…` — adds the track/URI to the queue without playing it.
@@ -269,42 +270,8 @@ async fn add_to_queue(
         .get("uri")
         .cloned()
         .ok_or_else(|| crate::ApiError(auris_core::AurisError::other("paramètre uri requis")))?;
-    // Resolves the URI into a track entry (direct stat if src://, http URL as-is).
-    let entry = match auris_sources::resolve_uri(&uri) {
-        Ok(auris_sources::UriRef::Src { source_id, path }) => {
-            let sources = s.sources.clone();
-            let handle = tokio::runtime::Handle::current();
-            offload_io(move || {
-                handle.block_on(async move {
-                    let b = sources
-                        .backend(&source_id)
-                        .ok_or_else(|| auris_core::AurisError::SourceNotFound(source_id.clone()))?;
-                    b.stat(&path).await
-                })
-            })
-            .await?
-        }
-        Ok(auris_sources::UriRef::Http(_)) => None, // webradio: direct track below
-        Err(e) => return Err(crate::ApiError(e)),
-    };
-    let mut track = Track::new(uri.clone(), String::new());
-    if let Some(e) = entry {
-        if !e.is_audio {
-            return Err(crate::ApiError(auris_core::AurisError::other(
-                "uri non résolvable en piste audio (dossier ?)",
-            )));
-        }
-        track.title = e.name;
-        track.format = e.format;
-        track.size_bytes = e.size;
-        if let Ok(auris_sources::UriRef::Src { source_id, .. }) = auris_sources::resolve_uri(&uri) {
-            track.source_id = source_id;
-        }
-    }
-    // enqueue without restarting current playback (async command: wait
-    // until the queue reflects the addition before answering)
-    s.engine.enqueue(track);
-    let st = settle(&s, |st| st.queue.iter().any(|t| t.uri == uri), 30).await;
+    add_for_app(&s, &uri).await?;
+    let st = s.engine.state();
     Ok(Json(json!({
         "queue": st.queue.iter().map(track_v1).collect::<Vec<_>>(),
         "index": st.queue_index,

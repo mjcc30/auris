@@ -10,8 +10,9 @@ import { playFromIndex } from "../queue";
 import { isSpotifyTrackUri } from "../spotifyLink";
 import { titleCellClass } from "../text";
 import type { View } from "./types";
+import type { Say } from "../components/Toast";
 
-type QueueProps = { state: PlayerState | null; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void; playAll: (t: Track[]) => void; autoMix: boolean; onToggleAutoMix: () => void; /** Flow actif (#120) : bouton à bascule, comme l'accueil (#788). */ flowActive?: boolean; onStopFlow: () => void; /** Navigation inter-vues (état vide #438). */ onNavigate?: (v: View) => void };
+type QueueProps = { state: PlayerState | null; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: Say; playAll: (t: Track[]) => void; autoMix: boolean; onToggleAutoMix: () => void; /** Flow actif (#120) : bouton à bascule, comme l'accueil (#788). */ flowActive?: boolean; onStopFlow: () => void; /** Navigation inter-vues (état vide #438). */ onNavigate?: (v: View) => void };
 
 /** The clock moves twice a second: thousands of rows are drawn again only when they change (#1023).
  * The callbacks are left out: they do the same thing at every render. */
@@ -34,7 +35,7 @@ export const Queue = memo(function Queue({ state, act, say, playAll, autoMix, on
     try {
       await api.addPlaylist(name.trim());
       say(`Liste « ${name.trim()} » enregistrée (${queue.length} titres)`);
-    } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
     finally { setSaving(false); }
   };
   return (

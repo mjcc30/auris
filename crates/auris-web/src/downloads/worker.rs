@@ -9,7 +9,7 @@ use super::paths::{music_folder, safe_join};
 use super::{DOWNLOADS_SUBDIR, DownloadJob, DownloadsHub, JobStatus, create_below, require_folder};
 use crate::AppState;
 use auris_core::{MutexExt, contain_async};
-use auris_sources::blocking;
+use auris_sources::{blocking, folder_answers};
 
 /// Copy block size.
 const CHUNK: usize = 256 * 1024;
@@ -65,6 +65,13 @@ async fn run_job(state: &AppState, hub: &Arc<DownloadsHub>, job: &DownloadJob, f
     let uri = job.uri.clone();
     let file_name = job.file_name.clone();
     let dest = folder.to_path_buf();
+    if let Err(e) = folder_answers(folder).await {
+        hub.update(&id, |j| {
+            j.status = JobStatus::Error;
+            j.error = Some(e.to_string());
+        });
+        return;
+    }
     let mut reader = match state.sources.open_uri(&uri).await {
         Ok(r) => r,
         Err(e) => {
@@ -101,7 +108,10 @@ async fn run_job(state: &AppState, hub: &Arc<DownloadsHub>, job: &DownloadJob, f
         Ok(Err(e)) => {
             if e != "annulé" && e != "pause" {
                 // if the disk went away during the copy, say so
-                let e = require_folder(folder).err().unwrap_or(e);
+                let e = match folder_answers(folder).await {
+                    Ok(()) => require_folder(folder).err().unwrap_or(e),
+                    Err(hung) => hung.to_string(),
+                };
                 tracing::warn!("téléchargement {id} en erreur: {e}");
                 hub.update(&id, |j| {
                     j.status = JobStatus::Error;

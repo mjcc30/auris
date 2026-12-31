@@ -115,7 +115,7 @@ impl Library {
     /// Opens (or creates) the library in `data_dir/library`.
     pub fn open(data_dir: &Path, sources: Arc<SourcesManager>) -> Result<Self> {
         let dir = data_dir.join(migrate::INDEX_DIR);
-        let free = Box::new(move || fs2::available_space(&dir).ok());
+        let free = Box::new(move || disk::available_bytes(&dir));
         Self::open_on(data_dir, sources, free)
     }
 

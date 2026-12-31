@@ -17,6 +17,8 @@ use flate2::{Decompress, FlushDecompress};
 use zip::CompressionMethod;
 use zip::read::ZipArchive;
 
+use crate::new_file::NewFile;
+
 /// Extensions recognized as archives (virtual folders when they hold audio).
 pub fn is_archive_file(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
@@ -201,8 +203,9 @@ impl Read for ZipMemberReader {
         // deflate (8): inflate chunks until `out` is full or the member ends
         let mut written = 0usize;
         while written < out.len() && self.pos < self.size {
-            if self.in_pos >= self.in_len && self.refill()? == 0 {
-                break;
+            // with no input left, the decompressor may still hold output
+            if self.in_pos >= self.in_len {
+                self.refill()?;
             }
             let in0 = self.decomp.total_in();
             let out0 = self.decomp.total_out();
@@ -319,8 +322,10 @@ fn extract_into(
             create_below(folder, parent)?;
         }
         let out_path = folder.join(below);
-        let mut w =
-            File::create(&out_path).map_err(|e| format!("creation {}: {e}", out_path.display()))?;
+        let mut w = NewFile::create(&out_path)
+            .map_err(|e| format!("creation {}: {e}", out_path.display()))?;
+        let failed = |e: io::Error| format!("ecriture {}: {e}", out_path.display());
+        let before = done;
         let mut buf = vec![0u8; 256 * 1024];
         loop {
             let n = r
@@ -329,11 +334,15 @@ fn extract_into(
             if n == 0 {
                 break;
             }
-            w.write_all(&buf[..n])
-                .map_err(|e| format!("ecriture {}: {e}", out_path.display()))?;
+            w.file.write_all(&buf[..n]).map_err(failed)?;
             done += n as u64;
             on_progress(done, total);
         }
+        if done - before != m.size {
+            return Err(format!("lecture {}: membre incomplet", m.name));
+        }
+        w.sync().map_err(failed)?;
+        w.finish().map_err(failed)?;
         count += 1;
     }
     on_progress(done, total);

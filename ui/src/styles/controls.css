@@ -1,4 +1,7 @@
 /* ---------- Boutons & segments ---------- */
+/* #968: a long press on a phone selects a word of a label and opens the Copy menu, and the control
+   does nothing. Controls only: titles, addresses and commands stay selectable. */
+button, .btn, [role="button"], .nav-item, .src-item { -webkit-user-select: none; user-select: none; }
 
 .btn {
   display: inline-flex; align-items: center; gap: 8px;

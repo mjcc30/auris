@@ -67,7 +67,9 @@ impl Engine {
         {
             let mut st = lock::write(&self.state);
             st.queue.empty();
-            *lock::write(&self.shuffle_order) = None;
+            let mut order = lock::write(&self.shuffle_order);
+            *order = None;
+            self.add_late(&mut st, &mut order);
         }
         self.publish_queue();
     }
@@ -101,6 +103,7 @@ impl Engine {
                 }
                 None => *guard = None,
             }
+            self.add_late(&mut st, &mut guard);
         }
         self.publish_queue();
     }

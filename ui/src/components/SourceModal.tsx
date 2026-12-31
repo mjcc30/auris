@@ -4,6 +4,7 @@ import { FsPicker } from "./FsPicker";
 import { t } from "../i18n";
 import { keepEditedFields, showYoutubeTab, type SourceKindTab } from "../sources";
 import { slugify } from "../text";
+import type { Say } from "./Toast";
 import { useEffect, useRef, useState } from "react";
 
 /** #538/#540 — libellé du résultat d'un test de lecture (piste + format lisible). */
@@ -15,7 +16,7 @@ export function formatTestResult(r: { track: string | null; format: unknown }): 
     : t("Lecture OK ({format})", { format: fmt });
 }
 
-export function SourceModal({ source, sources, onClose, refresh, say, onProbe }: { source: Source | null; sources: Source[]; onClose: () => void; refresh: () => Promise<void>; say: (m: string) => void; onProbe: (id: string) => void }) {
+export function SourceModal({ source, sources, onClose, refresh, say, onProbe }: { source: Source | null; sources: Source[]; onClose: () => void; refresh: () => Promise<void>; say: Say; onProbe: (id: string) => void }) {
   const editing = source;
   const [tab, setTab] = useState<SourceKindTab>(editing ? (editing.kind as SourceKindTab) : "local");
   const [name, setName] = useState(editing?.name ?? "");
@@ -95,7 +96,7 @@ export function SourceModal({ source, sources, onClose, refresh, say, onProbe }:
 
   const submit = async () => {
     const src = build();
-    if (!src) { setError("Champs obligatoires manquants"); say("Champs obligatoires manquants"); return; }
+    if (!src) { setError("Champs obligatoires manquants"); say("Champs obligatoires manquants", "error"); return; }
     setBusy(true);
     setError(null);
     try {
@@ -120,7 +121,7 @@ export function SourceModal({ source, sources, onClose, refresh, say, onProbe }:
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       setError(msg); // visible dans la modale, pas seulement en toast (#146)
-      say(msg);
+      say(msg, "error");
     }
     finally { setBusy(false); }
   };
@@ -128,7 +129,7 @@ export function SourceModal({ source, sources, onClose, refresh, say, onProbe }:
   const detect = async () => {
     setDetecting(true);
     try { setMounts(await api.usbDevices()); }
-    catch (e) { say(e instanceof Error ? e.message : String(e)); }
+    catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
     finally { setDetecting(false); }
   };
 

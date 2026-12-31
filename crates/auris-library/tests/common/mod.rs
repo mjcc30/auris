@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use auris_core::Source;
-use auris_library::Library;
+use auris_library::{Library, ScanStatus};
 use auris_sources::SourcesManager;
 
 pub fn tmp(tag: &str) -> PathBuf {
@@ -62,12 +62,16 @@ pub fn open(root: &Path) -> Library {
 }
 
 pub fn scan(lib: &Library) {
+    let st = try_scan(lib);
+    assert_eq!(st.errors, 0, "{:?}", st.last_error);
+}
+
+pub fn try_scan(lib: &Library) -> ScanStatus {
     lib.scan_source("s").unwrap();
     for _ in 0..1200 {
         let st = lib.scan_status();
         if !st.running {
-            assert_eq!(st.errors, 0, "{:?}", st.last_error);
-            return;
+            return st;
         }
         std::thread::sleep(std::time::Duration::from_millis(25));
     }

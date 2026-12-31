@@ -7,6 +7,7 @@ import { t } from "../i18n";
 import { fmtFormat, liveOverride, nextRepeatMode, trackCover } from "../player";
 import { resolvedCopyLabel, sourceBadge } from "../sources";
 import { SmartImg } from "./SmartImg";
+import type { Say } from "./Toast";
 
 /** Label of an output device in the player-bar selector: default star, DoP, Bluetooth (#34). */
 export function deviceOptionLabel(d: AudioDevice): string {
@@ -45,7 +46,7 @@ export function CastDeviceList({ state, cast, onScan, onPick, onStop }: {
   );
 }
 
-export function PlayerBar({ state, devices, act, say, alarms, refreshDevices, npOpen, onToggleNp, onToggleDisplay, onOpenSignalPath, sources, initialMenuOpen = false, initialCastOpen = false, initialMoreOpen = false }: { state: PlayerState | null; devices: AudioDevice[]; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void; alarms: AlarmsInfo | null; refreshDevices: () => Promise<void>; npOpen: boolean; onToggleNp: () => void; onToggleDisplay: () => void; onOpenSignalPath: () => void; /** Sources actives, pour l'icône du badge de copie résolue (#833). */ sources?: Source[]; /** test : menu « Lire sur… » ouvert au rendu initial */ initialMenuOpen?: boolean; /** test : liste Cast ouverte au rendu initial (#28) */ initialCastOpen?: boolean; /** test : menu « ⋯ » ouvert au rendu initial */ initialMoreOpen?: boolean }) {
+export function PlayerBar({ state, devices, act, say, alarms, refreshDevices, npOpen, onToggleNp, onToggleDisplay, onOpenSignalPath, sources, initialMenuOpen = false, initialCastOpen = false, initialMoreOpen = false }: { state: PlayerState | null; devices: AudioDevice[]; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: Say; alarms: AlarmsInfo | null; refreshDevices: () => Promise<void>; npOpen: boolean; onToggleNp: () => void; onToggleDisplay: () => void; onOpenSignalPath: () => void; /** Sources actives, pour l'icône du badge de copie résolue (#833). */ sources?: Source[]; /** test : menu « Lire sur… » ouvert au rendu initial */ initialMenuOpen?: boolean; /** test : liste Cast ouverte au rendu initial (#28) */ initialCastOpen?: boolean; /** test : menu « ⋯ » ouvert au rendu initial */ initialMoreOpen?: boolean }) {
   const playing = state?.status === "playing";
   const [menuOpen, setMenuOpen] = useState(initialMenuOpen);
   // #171 : menu « ⋯ » qui regroupe affichage / sortie / signal path / partage / périphérique
@@ -146,7 +147,7 @@ export function PlayerBar({ state, devices, act, say, alarms, refreshDevices, np
               say(st.files.length > 0
                 ? `${t("Enregistrement arrêté")} — ${st.files.length} ${t("fichier(s)")} · ${st.output_dir ?? ""}`
                 : t("Enregistrement arrêté"));
-            } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+            } catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
           }}>
             <span className="rec-dot" /> {fmtTime(rec?.elapsed_secs ?? 0)}
           </button>
@@ -156,7 +157,7 @@ export function PlayerBar({ state, devices, act, say, alarms, refreshDevices, np
               const st = await api.recordStart(recUrl);
               setRec(st);
               say(t("Enregistrement démarré"));
-            } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+            } catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
           }}>
             <Icon name="record" size={18} />
           </button>
@@ -185,7 +186,7 @@ export function PlayerBar({ state, devices, act, say, alarms, refreshDevices, np
                   await navigator.clipboard?.writeText(url).catch(() => {});
                   say(t("Lien de partage copié : {url}", { url }));
                   setMoreOpen(false);
-                } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+                } catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
               }}>
                 <Icon name="share" size={18} /> {t("Partager la piste en cours")}
               </button>}
@@ -243,8 +244,8 @@ export function PlayerBar({ state, devices, act, say, alarms, refreshDevices, np
                     try {
                       const st = await api.castScan(true);
                       setCast(st);
-                      if (st.error) say(st.error);
-                    } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+                      if (st.error) say(st.error, "error");
+                    } catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
                   }}
                   onPick={async (d) => {
                     try {
@@ -252,7 +253,7 @@ export function PlayerBar({ state, devices, act, say, alarms, refreshDevices, np
                       const st = await api.castDevices();
                       setCast(st);
                       say(t("Cast vers {name}", { name: d.name }));
-                    } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+                    } catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
                   }}
                   onStop={async () => {
                     try {
@@ -260,7 +261,7 @@ export function PlayerBar({ state, devices, act, say, alarms, refreshDevices, np
                       const st = await api.castDevices();
                       setCast(st);
                       say(t("Cast arrêté — son sur le DAC local"));
-                    } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+                    } catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
                   }}
                 />
               )}

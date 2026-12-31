@@ -2,6 +2,7 @@
 // memory, whatever its age, and asks again in the background when it is too old.
 
 import { useCallback, useEffect, useState } from "react";
+import type { Say } from "./components/Toast";
 
 /** Answers kept; past it, the least recently used leaves. */
 export const MAX_ENTRIES = 50;
@@ -127,9 +128,9 @@ export function useCached<A extends unknown[], T>(q: Query<A, T> | null, ...args
 }
 
 /** Says the first error of a page among those that have nothing to show. */
-export function useSayError(say: (m: string) => void, ...results: { data: unknown; error: string | null }[]): void {
+export function useSayError(say: Say, ...results: { data: unknown; error: string | null }[]): void {
   const error = results.find((r) => r.error && r.data === null)?.error;
-  useEffect(() => { if (error) say(error); }, [say, error]);
+  useEffect(() => { if (error) say(error, "error"); }, [say, error]);
 }
 
 const idle = () => new Promise<void>((done) => {

@@ -9,8 +9,9 @@ import { labelOf, statusOf } from "../sourcehealth";
 import { usePlace } from "../usePlace";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SourceModal, formatTestResult } from "../components/SourceModal";
+import type { Say } from "../components/Toast";
 
-export function Sources({ sources, refresh, say }: { sources: Source[]; refresh: () => Promise<void>; say: (m: string) => void }) {
+export function Sources({ sources, refresh, say }: { sources: Source[]; refresh: () => Promise<void>; say: Say }) {
   const [modal, setModal] = useState<null | { mode: "add" } | { mode: "edit"; source: Source }>(null);
   const probes = useCached(api.sourcesHealth).data;
   const health = useMemo(() => Object.fromEntries((probes ?? []).map((h) => [h.source_id, h])), [probes]);
@@ -57,7 +58,7 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
   const spotifyRun = async (label: string, fn: () => Promise<SpotStatus>) => {
     setSpotifyBusy(true);
     try { setSpotifyStatus(await fn()); say(`${label} OK`); }
-    catch (e) { say(e instanceof Error ? e.message : String(e)); }
+    catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
     finally { setSpotifyBusy(false); }
   };
 
@@ -78,9 +79,9 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
       }
       // #540 — ne pas laisser « Connexion… » tourner en silence : le flux
       // redirect peut être bloqué (popup, redirect_uri non enregistrée…)
-      if (!ok) say(t("Connexion Tidal non finalisée après 60 s — collez un token avec le bouton clé, ou relancez « Connecter »"));
+      if (!ok) say(t("Connexion Tidal non finalisée après 60 s — collez un token avec le bouton clé, ou relancez « Connecter »"), "error");
     } catch (e) {
-      say(String(e));
+      say(String(e), "error");
     } finally {
       setConnecting(null);
       await loadOauth(sources);
@@ -93,7 +94,7 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
       say(t("Compte Tidal déconnecté"));
       await loadOauth(sources);
     } catch (e) {
-      say(String(e));
+      say(String(e), "error");
     }
   };
 
@@ -102,7 +103,7 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
     try {
       await api.probeSource(id);
     } catch (e) {
-      say(String(e));
+      say(String(e), "error");
     } finally {
       setProbing(null);
     }
@@ -114,7 +115,7 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
     try {
       say(formatTestResult(await api.testSourcePlayback(id)));
     } catch (e) {
-      say(String(e));
+      say(String(e), "error");
     } finally {
       setTesting(null);
     }
@@ -128,7 +129,7 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
       await api.moveSourceTo(id, to);
       await refresh();
     } catch (e) {
-      say(String(e));
+      say(String(e), "error");
     }
   };
 
@@ -168,7 +169,7 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
       await api.scan(s.id);
       say(t("Scan de « {name} » lancé", { name: s.name }));
       startScanPoll();
-    } catch (e) { say(e instanceof Error ? e.message : String(e)); setScanningId(null); }
+    } catch (e) { say(e instanceof Error ? e.message : String(e), "error"); setScanningId(null); }
   };
 
   const srcSummary = (s: Source): string => {
@@ -305,13 +306,13 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
           <Switch checked={s.enabled} label={`activer ${s.name}`}
             className={s.enabled && st === "down" ? "down" : undefined}
             title={s.enabled && st === "down" ? `${t("Source en panne")} — ${health[s.id]?.detail ?? ""}` : undefined}
-            onChange={async (v) => { try { await api.toggleSource(s.id, v); await refresh(); } catch (e) { say(String(e)); } }} />
+            onChange={async (v) => { try { await api.toggleSource(s.id, v); await refresh(); } catch (e) { say(String(e), "error"); } }} />
           <button className="icon-btn" title={t("Tester la source")} disabled={probing === s.id}
             onClick={() => probe(s.id)}>
             {probing === s.id ? <Icon name="refresh" size={18} className="spin" /> : <Icon name="heart" size={18} />}
           </button>
           <button className="icon-btn" title="Modifier" onClick={() => setModal({ mode: "edit", source: s })}><Icon name="edit" size={18} /></button>
-          <button className="icon-btn danger" title="Supprimer" onClick={async () => { try { await api.deleteSource(s.id); say(`Source « ${s.name} » supprimée`); await refresh(); } catch (e) { say(String(e)); } }}><Icon name="trash" size={18} /></button>
+          <button className="icon-btn danger" title="Supprimer" onClick={async () => { try { await api.deleteSource(s.id); say(`Source « ${s.name} » supprimée`); await refresh(); } catch (e) { say(String(e), "error"); } }}><Icon name="trash" size={18} /></button>
         </div>
         );
       })}
@@ -341,7 +342,7 @@ export function Sources({ sources, refresh, say }: { sources: Source[]; refresh:
 
 /** Modale « Coller un token de session » — Qobuz (#289, pas d'OAuth public) et
  *  Tidal (#540, alternative au flux redirect quand il bloque). */
-export function TokenModal({ sourceId, kind, onClose, say, onSaved }: { sourceId: string; kind: "qobuz" | "tidal"; onClose: () => void; say: (m: string) => void; onSaved: () => Promise<void> }) {
+export function TokenModal({ sourceId, kind, onClose, say, onSaved }: { sourceId: string; kind: "qobuz" | "tidal"; onClose: () => void; say: Say; onSaved: () => Promise<void> }) {
   const [token, setToken] = useState(""); // Qobuz user_auth_token / Tidal access_token
   const [refresh, setRefresh] = useState(""); // Tidal refresh_token (#540)
   const [appId, setAppId] = useState("");
@@ -364,7 +365,7 @@ export function TokenModal({ sourceId, kind, onClose, say, onSaved }: { sourceId
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       setError(msg);
-      say(msg);
+      say(msg, "error");
     } finally {
       setBusy(false);
     }
