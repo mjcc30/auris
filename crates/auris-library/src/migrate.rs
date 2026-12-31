@@ -18,6 +18,7 @@ use std::time::Duration;
 
 use auris_core::{AurisError, MutexExt, Result, contain};
 
+use crate::blobs::Blobs;
 use crate::covers::{CoverStore, FLUSH_LIMIT, flush};
 use crate::disk::{Tree, open_db};
 use crate::{TREE_COVERS, TREE_TRACKS, se};
@@ -113,6 +114,7 @@ fn copy_index(from: &sled::Db, copy: &Path) -> Result<()> {
         std::fs::remove_dir_all(copy)?;
     }
     let to = open_db(copy).map_err(se)?;
+    let blobs = Arc::new(Blobs::open(copy));
     for name in from.tree_names() {
         if name == TREE_COVERS || name == TREE_MIGRATION {
             continue;
@@ -123,13 +125,7 @@ fn copy_index(from: &sled::Db, copy: &Path) -> Result<()> {
             dest.insert(key, value).map_err(se)?;
         }
     }
-    flush(&to, copy, FLUSH_LIMIT)?;
-    // sled never syncs these: the values too large for its main file
-    for blob in std::fs::read_dir(copy.join("blobs"))? {
-        let file = std::fs::OpenOptions::new().write(true).open(blob?.path())?;
-        file.sync_all()?;
-    }
-    Ok(())
+    flush(&to, &blobs, FLUSH_LIMIT)
 }
 
 /// Step 2 in the background, if there is a `library-old`. Stops when the

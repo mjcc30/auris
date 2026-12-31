@@ -2,9 +2,13 @@
 
 use std::collections::BTreeMap;
 
-use auris_core::{MutexExt, Result};
+use auris_core::Result;
 
 use crate::{Library, TREE_RATINGS, se};
+
+fn record(rating: u8) -> Option<Vec<u8>> {
+    (rating > 0).then(|| vec![rating.min(5)])
+}
 
 impl Library {
     /// Every rating, for the serializers and the backup.
@@ -19,30 +23,22 @@ impl Library {
     /// 0 removes the rating.
     pub fn set_rating(&self, id: &str, rating: u8) -> Result<()> {
         // each rating is a record of its own: only `regroup` could undo this one
-        let _keeping = self.covers.keeping.lock_or_recover();
+        let _keeping = self.keeping();
         let tree = self.tree(TREE_RATINGS);
-        match rating {
-            // nothing to remove: no write, a full disk must not refuse it
-            0 if !tree.contains_key(id).map_err(se)? => return Ok(()),
-            0 => tree.remove(id),
-            rating => tree.insert(id, &[rating.min(5)]),
+        // nothing to remove: no write, a full disk must not refuse it
+        if rating == 0 && !tree.contains_key(id).map_err(se)? {
+            return Ok(());
         }
-        .map_err(se)?;
-        Ok(())
+        tree.save([(id, record(rating))])
     }
 
     /// Replaces the ratings (backup restore).
     pub fn restore_ratings(&self, ratings: &BTreeMap<String, u8>) -> Result<()> {
-        for id in self
-            .ratings()
-            .keys()
-            .filter(|id| !ratings.contains_key(*id))
-        {
-            self.set_rating(id, 0)?;
-        }
-        for (id, rating) in ratings {
-            self.set_rating(id, *rating)?;
-        }
-        Ok(())
+        let _keeping = self.keeping();
+        let mut records = self.ratings();
+        records.values_mut().for_each(|rating| *rating = 0);
+        records.extend(ratings.clone());
+        let records = records.into_iter().map(|(id, r)| (id, record(r)));
+        self.tree(TREE_RATINGS).save(records)
     }
 }

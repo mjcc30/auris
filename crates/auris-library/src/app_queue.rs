@@ -3,7 +3,7 @@
 
 use auris_core::{AppQueue, Result};
 
-use crate::{Library, TREE_APP_QUEUE, dec, enc, se};
+use crate::{Library, TREE_APP_QUEUE, dec, enc};
 
 const QUEUE_KEY: &str = "all";
 
@@ -26,12 +26,8 @@ impl Library {
 
     /// Replaces the saved queue, or removes it.
     pub fn set_app_queue(&self, queue: Option<&AppQueue>) -> Result<()> {
-        let tree = self.tree(TREE_APP_QUEUE);
-        match queue {
-            Some(queue) => tree.insert(QUEUE_KEY, enc(queue)?),
-            None => tree.remove(QUEUE_KEY),
-        }
-        .map_err(se)?;
-        Ok(())
+        let _keeping = self.keeping();
+        let queue = queue.map(enc).transpose()?;
+        self.tree(TREE_APP_QUEUE).save([(QUEUE_KEY, queue)])
     }
 }

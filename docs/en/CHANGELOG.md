@@ -17,6 +17,9 @@
 - Shared pages show their cover to visitors when an access token is set (#1111).
 - Through the API, `"rules": null` makes a smart playlist a normal one (#1110).
 - A fault in one feature (a request, a scan, a cover, a download, the lyrics) no longer stops the music, and a malformed Socket.IO packet no longer stops Auris. The program is larger for it: 31 MB instead of 19 MB on Windows (#1129).
+- Auris starts again, with everything in the library, when the snapshot of its index is damaged. The damaged file is kept next to it as `damaged-…` (#1160).
+- A favorite, a playlist, a rating, a bookmark or another change of yours is on the disk before Auris says it is saved: a crash no longer loses the last ones. If the disk refuses, you get an error and the change is not kept (#1160).
+- Windows: changes to the library (playlists, scans) no longer slow down as much on a busy PC (#1121).
 
 ## 0.9.1
 

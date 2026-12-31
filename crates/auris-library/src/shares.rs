@@ -1,6 +1,6 @@
 //! Public share links: creation, lookup with expiry, revocation.
 
-use auris_core::{MutexExt, Result, ShareKind, ShareLink};
+use auris_core::{Result, ShareKind, ShareLink};
 
 use crate::{Library, TREE_SHARES, dec, enc, se};
 
@@ -24,9 +24,9 @@ impl Library {
             created_at: now,
             expires_at: expires_in_secs.map(|d| now + d),
         };
-        self.tree(TREE_SHARES)
-            .insert(share.token.as_bytes(), enc(&share)?)
-            .map_err(se)?;
+        let _keeping = self.keeping();
+        let record = (&share.token, Some(enc(&share)?));
+        self.tree(TREE_SHARES).save([record])?;
         Ok(share)
     }
 
@@ -57,22 +57,20 @@ impl Library {
     /// Revokes a share link. Returns true if it existed.
     pub fn delete_share(&self, token: &str) -> Result<bool> {
         // `regroup` must not write a revoked link again
-        let _keeping = self.covers.keeping.lock_or_recover();
-        Ok(self
-            .tree(TREE_SHARES)
-            .remove(token.as_bytes())
-            .map_err(se)?
-            .is_some())
+        let _keeping = self.keeping();
+        let tree = self.tree(TREE_SHARES);
+        if !tree.contains_key(token).map_err(se)? {
+            return Ok(false);
+        }
+        tree.save([(token, None)])?;
+        Ok(true)
     }
 
     /// Adds/replaces share links (backup restore).
     pub fn restore_shares(&self, ss: &[ShareLink]) -> Result<()> {
-        let _keeping = self.covers.keeping.lock_or_recover();
-        for s in ss {
-            self.tree(TREE_SHARES)
-                .insert(s.token.as_bytes(), enc(s)?)
-                .map_err(se)?;
-        }
-        Ok(())
+        let _keeping = self.keeping();
+        let record = |s: &ShareLink| Ok((s.token.clone(), Some(enc(s)?)));
+        let records: Result<Vec<_>> = ss.iter().map(record).collect();
+        self.tree(TREE_SHARES).save(records?)
     }
 }
