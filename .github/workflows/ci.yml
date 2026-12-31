@@ -26,7 +26,7 @@ jobs:
       pkg: ${{ steps.f.outputs.pkg }}
       store: ${{ steps.f.outputs.store }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - id: f
@@ -38,7 +38,7 @@ jobs:
     name: rustfmt
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: stable
@@ -51,7 +51,7 @@ jobs:
     name: clippy
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: stable
@@ -72,7 +72,7 @@ jobs:
     name: tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: stable
@@ -91,7 +91,7 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - run: cargo test -p auris-store --locked
 
   coverage:
@@ -100,7 +100,7 @@ jobs:
     name: couverture (llvm-cov)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: stable
@@ -112,7 +112,7 @@ jobs:
         run: cargo llvm-cov --workspace --lcov --output-path lcov.info --fail-under-lines 60
       - name: résumé
         run: cargo llvm-cov --workspace --summary-only
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: coverage-lcov
           path: lcov.info
@@ -123,7 +123,7 @@ jobs:
     name: commentaires EN (ratchet, #258)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
@@ -134,10 +134,10 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2
+      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2
         with:
           tool: cocogitto
       - name: cog check
@@ -149,7 +149,7 @@ jobs:
     name: packaging (lint)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
@@ -168,7 +168,7 @@ jobs:
     name: nix (build du paquet)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32
         with:
           nix_path: nixpkgs=channel:nixos-unstable
@@ -185,7 +185,7 @@ jobs:
     name: UI (build + tests)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v6
         with:
           node-version: 22
@@ -198,7 +198,7 @@ jobs:
       - run: npm test --prefix ui -- --run --passWithNoTests
       - run: npm run test:coverage --prefix ui
       - run: npm run test:scripts --prefix ui   # #478 : tests node:test de e2e/visual-diff.mjs
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: coverage-summary   # #479 : entrée "coverage" du scoring UX/UI/DX
           path: ui/coverage
@@ -210,7 +210,7 @@ jobs:
     name: e2e UI (Playwright + backend mock)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v6
         with:
           node-version: 22
@@ -225,7 +225,7 @@ jobs:
       - name: tests e2e (backend mock)
         run: npm run test:e2e
         working-directory: ui
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: uxdx-artifacts   # #479 : axe/console/labels/perf/overflow (e2e/uxdx.spec.ts)
@@ -238,7 +238,7 @@ jobs:
     name: tests outils (python)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
@@ -251,13 +251,13 @@ jobs:
     name: projections (cartes du code)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - uses: githubnext/projections@c0d19fff983fc14f23d59643c0fb99c5ca608dd9 # v0
+      - uses: githubnext/projections@d35c5d66c0f418ff8912be4b4f6ef71fb8ca99cc # v0
         with:
           trust: true
   uxdx-score:
@@ -269,7 +269,7 @@ jobs:
       contents: write        # push de l'historique sur la branche uxdx-history (#648)
       pull-requests: write   # commentaire PR avec le score
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
@@ -350,7 +350,7 @@ jobs:
               commit -qm "docs(uxdx): score ${GITHUB_SHA:0:7}"
             git -C "$WORK" push -q origin HEAD:refs/heads/uxdx-history
           fi
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: uxdx-report
@@ -363,7 +363,7 @@ jobs:
     name: Storybook (build + tests d'interaction)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v6
         with:
           node-version: 22
@@ -387,7 +387,7 @@ jobs:
           mkdir -p sb-artifacts
           cp coverage/storybook/coverage-summary.json sb-artifacts/storybook-coverage.json
           cp sb-results.json sb-artifacts/
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: storybook-artifacts
@@ -404,7 +404,7 @@ jobs:
       # RUSTUP_TOOLCHAIN takes precedence over rust-toolchain.toml.
       RUSTUP_TOOLCHAIN: nightly
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@433b34784f5b975f1a98afdfcd8723899f9db394 # nightly
         with:
           toolchain: nightly
