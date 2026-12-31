@@ -155,7 +155,8 @@ pub(crate) async fn open(
     uri: &str,
     prefetch: bool,
 ) -> Result<Box<dyn SeekRead>> {
-    let target = playable_uri(manager, uri).await?;
+    // the search only is one at a time: a copy on Deezer has its own (#1170)
+    let target = manager.spotify_target(uri).await?;
     manager
         .open_uri_with_priority(&target, prefetch)
         .await
