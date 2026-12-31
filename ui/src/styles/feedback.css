@@ -1,9 +1,8 @@
 /* ---------- Toast ---------- */
 
+/* #904: the region holds the place, so it can stay empty in the page. */
+.toast-region { position: fixed; right: 16px; bottom: calc(var(--player-h) + var(--tabbar-h) + 16px); z-index: 100; max-width: min(420px, 100% - 32px); }
 .toast {
-  position: fixed;
-  right: 16px; bottom: calc(var(--player-h) + 16px);
-  z-index: 100;
   background: var(--surface-high);
   border: 1px solid var(--border);
   border-left: 3px solid var(--accent);
@@ -11,9 +10,13 @@
   box-shadow: var(--shadow-modal);
   padding: 12px 18px;
   font-size: 14px;
-  max-width: 420px;
   animation: toast-in var(--dur-med) var(--ease);
 }
+/* #904: a message and an error can show together; an empty region takes no room. */
+.toast-region > :not(:empty) ~ :not(:empty) { margin-top: 8px; }
+/* #904: an error differs by its border and its icon, not by colour alone. */
+.toast.error { display: flex; gap: 10px; align-items: flex-start; border-left-color: var(--error); }
+.toast.error svg { flex-shrink: 0; color: var(--error); }
 @keyframes toast-in {
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: none; }
@@ -42,8 +45,11 @@
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important; /* #905: an endless animation, only faster, flickers */
     transition-duration: 0.01ms !important;
   }
   .card:hover { transform: none; }
   .btn:hover, .btn:active { transform: none; }
+  /* #905: a bar of unknown progress stands still, striped so it never reads as a share done. */
+  .scan-progress-track .fill.indeterminate, .upd-progress span { width: 100%; background: repeating-linear-gradient(-45deg, var(--accent) 0 6px, transparent 6px 12px); }
 }

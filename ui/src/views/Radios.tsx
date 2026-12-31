@@ -5,6 +5,7 @@ import { t } from "../i18n";
 import { nowPlaying, playingProps } from "../nowPlaying";
 import { query, useCached, useSayError } from "../pageCache";
 import { forgetPlace, useKept, usePlace } from "../usePlace";
+import type { Say } from "../components/Toast";
 import { useState } from "react";
 
 type MenuTarget =
@@ -27,7 +28,7 @@ const stationsOf = query((view: string) => `stations/${view}`, 300_000, (view): 
   return api.radiosDirStations(kind === "local" ? "country" : kind, value.join(":"));
 });
 
-export function Radios({ state, act, say }: { state: PlayerState | null; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void }) {
+export function Radios({ state, act, say }: { state: PlayerState | null; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: Say }) {
   const radios = useCached(api.radios);
   const list = radios.data;
   const [menu, setMenu] = useState<RadioMenuState>(null);
@@ -60,7 +61,7 @@ export function Radios({ state, act, say }: { state: PlayerState | null; act: (f
       await api.addRadio(name.trim(), url.trim());
       say(`Radio « ${name.trim()} » ajoutée aux favoris`);
       setName(""); setUrl(""); setShowAdd(false);
-    } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
     finally { setAdding(false); }
   };
 
@@ -72,7 +73,7 @@ export function Radios({ state, act, say }: { state: PlayerState | null; act: (f
   const isFavUrl = (u: string) => list?.favorites.some((f) => f.url === u) ?? false;
   const addFav = async (t: MenuTarget) => {
     try { await api.addRadio(targetName(t), targetUrl(t)); say(`« ${targetName(t)} » ajouté aux favoris`); }
-    catch (e) { say(e instanceof Error ? e.message : String(e)); }
+    catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
   };
   const delFav = (r: RadioEntry) => act(() => api.deleteRadio(r.id),`« ${r.name} » retirée des favoris`);
 
@@ -146,13 +147,13 @@ export function Radios({ state, act, say }: { state: PlayerState | null; act: (f
     try {
       await api.podcastSubscribe({ feed_url: s.feed_url, title: s.title, artwork: s.artwork, author: s.author });
       say(t("« {title} » ajouté aux abonnements", { title: s.title }));
-    } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
   };
   const unsubscribe = async (s: PodcastShow) => {
     try {
       await api.podcastUnsubscribe(s.id);
       say(t("« {title} » retiré des abonnements", { title: s.title }));
-    } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
   };
   const playEpisode = (ep: PodcastEpisode, show: string) =>
     act(() => api.playPodcastEpisode({ url: ep.url, title: ep.title, show, duration_secs: ep.duration_secs }), `Lecture de « ${ep.title} »`);
@@ -291,7 +292,7 @@ export function Radios({ state, act, say }: { state: PlayerState | null; act: (f
     } else if (id === "local") {
       const code = localCountryCode();
       if (!code) {
-        say(t("Pays indétectable depuis le navigateur — utilisez « Par pays »."));
+        say(t("Pays indétectable depuis le navigateur — utilisez « Par pays »."), "error");
         setView("countries");
       } else {
         setView(`local:${code}`);

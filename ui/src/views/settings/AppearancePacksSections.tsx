@@ -15,6 +15,7 @@ import { ACCENT_PRESETS } from "../../text";
 import { TEXT_SCALE_LABELS, TEXT_SCALE_LEVELS } from "../../textscale";
 import { CORE_MODULES, filterThemes, themeSettingValue } from "../../themeCatalog";
 import { SetRow, type SettingsSection, type ShowFn, type UpdateSettingsFn } from "./primitives";
+import type { Say } from "../../components/Toast";
 
 export function useAppearancePacksSections({
   settings,
@@ -28,7 +29,7 @@ export function useAppearancePacksSections({
   packs: Packs | null;
   updateSettings: UpdateSettingsFn;
   refresh: () => Promise<void>;
-  say: (m: string) => void;
+  say: Say;
   show: ShowFn;
 }): SettingsSection[] {
   // Community CSS theme / JSON locale pack editor (#41).
@@ -81,7 +82,7 @@ export function useAppearancePacksSections({
     try {
       const back = await api.settingsModules(next);
       await updateSettings((s) => ({ ...s, modules: back }));
-    } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
   };
 
   const savePack = async () => {
@@ -95,7 +96,7 @@ export function useAppearancePacksSections({
       setPackId("");
       setPackBody("");
       await refresh();
-    } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
     finally { setPackBusy(false); }
   };
 
@@ -105,7 +106,7 @@ export function useAppearancePacksSections({
       else await api.deleteLocalePack(id);
       say(t("Pack « {id} » supprimé", { id }));
       await refresh();
-    } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
   };
 
   const applyRegistry = async () => {
@@ -123,7 +124,7 @@ export function useAppearancePacksSections({
       say(t("Thème « {id} » installé et activé", { id }));
       await refresh();
       loadTc();
-    } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
     finally { setTcBusy(""); }
   };
 
@@ -241,7 +242,7 @@ export function useAppearancePacksSections({
             const isCss = f.name.toLowerCase().endsWith(".css");
             setPackKind(isCss ? "theme" : "locale");
             setPackId(f.name.replace(/\.(css|json)$/i, ""));
-            f.text().then(setPackBody).catch((err) => say(String(err)));
+            f.text().then(setPackBody).catch((err) => say(String(err), "error"));
           }} />
         </SetRow>,
         <SetRow key="pack-edit" label={t("Nouveau pack")} desc={t("Thème CSS ou pack de langue JSON — utilisable ensuite dans la section Apparence ci-dessus")}>
@@ -275,7 +276,7 @@ export function useAppearancePacksSections({
               {!th.builtin && (
                 <button className="icon-btn" title={t("Modifier")} onClick={async () => {
                   setPackKind("theme"); setPackId(th.id);
-                  try { setPackBody(await api.packThemeCss(th.id)); } catch (e) { say(String(e)); }
+                  try { setPackBody(await api.packThemeCss(th.id)); } catch (e) { say(String(e), "error"); }
                 }}><Icon name="edit" size={16} /></button>
               )}
               {!th.builtin && (
@@ -297,7 +298,7 @@ export function useAppearancePacksSections({
               {!lo.builtin && (
                 <button className="icon-btn" title={t("Modifier")} onClick={async () => {
                   setPackKind("locale"); setPackId(lo.id);
-                  try { setPackBody(await api.packLocaleJson(lo.id)); } catch (e) { say(String(e)); }
+                  try { setPackBody(await api.packLocaleJson(lo.id)); } catch (e) { say(String(e), "error"); }
                 }}><Icon name="edit" size={16} /></button>
               )}
               {!lo.builtin && (

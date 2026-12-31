@@ -12,22 +12,23 @@ import { forgetPlace, LongList, useKept, usePlace } from "../usePlace";
 import { AlbumView } from "./library/AlbumView";
 import { ArtistView } from "./library/ArtistView";
 import { type LibProps } from "./types";
+import type { Say } from "../components/Toast";
 import { useCallback, useEffect, useState } from "react";
 
 /// #559 : ouvre le dossier de l'album dans la vue Parcourir (parent commun des
 /// pistes, ce qui couvre les albums multi-disques rangés dans un dossier par disque).
-export async function openAlbumInBrowse(id: string, openSource: (target: string) => void, say: (m: string) => void): Promise<void> {
+export async function openAlbumInBrowse(id: string, openSource: (target: string) => void, say: Say): Promise<void> {
   try {
     const d = await api.album(id);
     const target = albumFolderUri((d.tracks ?? []).map((tr) => tr.uri));
     if (target) openSource(target);
-    else say(t("Cet album n'est pas sur une source parcourable"));
+    else say(t("Cet album n'est pas sur une source parcourable"), "error");
   } catch (e) {
-    say(e instanceof Error ? e.message : String(e));
+    say(e instanceof Error ? e.message : String(e), "error");
   }
 }
 
-export function Library({ playTrack, playAll, playUri, openSource, say, searchNonce, searchQ, onClearSearch, searchSource, pendingArtist, onPendingArtistDone, pendingAlbum, onPendingAlbumDone, favs, onToggleFav, current }: { current?: NowPlaying | null; playTrack: (t: Track) => void; playAll: (t: Track[]) => void; playUri: (u: string, title?: string) => void; openSource: (id: string) => void; say: (m: string) => void; refresh: () => Promise<void>; searchNonce: number; searchQ: string; onClearSearch: () => void; searchSource?: string; pendingArtist: { id: string; name: string } | null; onPendingArtistDone: () => void; pendingAlbum: { id: string; title: string; artist: string } | null; onPendingAlbumDone: () => void } & LibProps) {
+export function Library({ playTrack, playAll, playUri, openSource, say, searchNonce, searchQ, onClearSearch, searchSource, pendingArtist, onPendingArtistDone, pendingAlbum, onPendingAlbumDone, favs, onToggleFav, current }: { current?: NowPlaying | null; playTrack: (t: Track) => void; playAll: (t: Track[]) => void; playUri: (u: string, title?: string) => void; openSource: (id: string) => void; say: Say; refresh: () => Promise<void>; searchNonce: number; searchQ: string; onClearSearch: () => void; searchSource?: string; pendingArtist: { id: string; name: string } | null; onPendingArtistDone: () => void; pendingAlbum: { id: string; title: string; artist: string } | null; onPendingAlbumDone: () => void } & LibProps) {
   const [tab, setTab] = useKept<"tracks" | "albums" | "artists">("library.tab", "tracks");
   // Onglet Titres paginé (#89) : on ne charge jamais les 16 k pistes d'un coup.
   const titles = useCached(api.titles);
@@ -293,7 +294,7 @@ export function Library({ playTrack, playAll, playUri, openSource, say, searchNo
 
 
 /// Vue Favoris (#68) : albums, artistes et titres aimés, résolus côté serveur.
-export function FavoritesView({ playAll, favs, onToggleFav, openAlbum, openArtist, openSource, say, current }: { current?: NowPlaying | null; playAll: (t: Track[]) => void; openAlbum: (a: { id: string; title: string; artist: string }) => void; openArtist: (a: { id: string; name: string }) => void; openSource: (target: string) => void; say: (m: string) => void } & LibProps) {
+export function FavoritesView({ playAll, favs, onToggleFav, openAlbum, openArtist, openSource, say, current }: { current?: NowPlaying | null; playAll: (t: Track[]) => void; openAlbum: (a: { id: string; title: string; artist: string }) => void; openArtist: (a: { id: string; name: string }) => void; openSource: (target: string) => void; say: Say } & LibProps) {
   const { data: resolved, error } = useCached(api.favoritesResolved);
   const data = resolved ?? (error ? { tracks: [], albums: [], artists: [] } : null);
   usePlace("favorites", data !== null);

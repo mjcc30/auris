@@ -11,7 +11,7 @@
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 
-use auris_core::MutexExt;
+use auris_core::{MutexExt, contain_async};
 use axum::{Json, extract::State};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, BufReader};
@@ -245,11 +245,12 @@ impl RipCdHub {
         let on_finished = self.on_finished.lock_or_recover().take();
         tokio::spawn(async move {
             let mut readers = Vec::new();
+            // the exit code tells how the rip went, whatever happens to them
             if let Some(o) = stdout {
-                readers.push(tokio::spawn(read_lines(o, hub.clone())));
+                readers.push(tokio::spawn(contain_async(read_lines(o, hub.clone()))));
             }
             if let Some(e) = stderr {
-                readers.push(tokio::spawn(read_lines(e, hub.clone())));
+                readers.push(tokio::spawn(contain_async(read_lines(e, hub.clone()))));
             }
             // scrutinizes try_wait at intervals: stop() may lock and kill
             // the process between two polls (wait() would block the mutex otherwise).

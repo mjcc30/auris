@@ -9,7 +9,7 @@ import { expect, test } from "@playwright/test";
 // #496 — « Avis de mise à jour » façon Readest : auto au démarrage quand une
 // version est disponible (1×/version, « Plus tard » persisté), CTA
 // « Télécharger et installer », « Journal des modifications » en liste à puces
-// avec en-tête « v{latest} (date) ».
+// avec en-tête « {latest} (date) » (#1128 : jamais « vv » ni « vnightly »).
 
 async function openSettings(p: import("@playwright/test").Page) {
   const burger = p.locator(".topbar .nav-toggle");
@@ -116,19 +116,20 @@ test.describe("Mise à jour depuis les réglages (#309)", () => {
     await dismissNoticeIfOpen(page);
     await openSettings(page);
     const row = page.locator(".set-row", { hasText: "Mise à jour" });
-    // badge vert « v… disponible » sur la ligne Système (#380, façon Volumio)
-    await expect(page.locator(".set-group", { hasText: "Système" }).locator(".upd-badge")).toHaveText("vnightly-7fef8411 disponible");
+    // badge vert « … disponible » sur la ligne Système (#380, façon Volumio)
+    await expect(page.locator(".set-group", { hasText: "Système" }).locator(".upd-badge")).toHaveText("nightly-7fef8411 disponible");
     await row.getByRole("button", { name: "Mettre à jour" }).click();
     // #496 : modale « Avis de mise à jour » façon Readest
     const modal = page.locator(".modal-bg .modal.upd-modal");
     await expect(modal).toBeVisible();
     await expect(modal).toContainText("Avis de mise à jour");
-    await expect(modal).toContainText("nightly-7fef8411");
+    await expect(modal).toContainText("Auris nightly-7fef8411 est disponible");
     await expect(modal).toContainText("(version installée : v0.9.0)");
     // changelog de la release dans l'avis : en-tête version + date, puce en <li>
     const cl = modal.locator(".upd-changelog");
     await expect(cl).toContainText("Journal des modifications");
-    await expect(cl.locator(".upd-changelog-head")).toContainText("vnightly-7fef8411 (");
+    await expect(cl.locator(".upd-changelog-head")).toContainText("nightly-7fef8411 (");
+    await expect(modal).not.toContainText("vnightly");
     await expect(cl.locator("li")).toContainText("fix cover url");
     const cta = modal.getByRole("button", { name: "Télécharger et installer" });
     await expect(cta).toBeVisible();

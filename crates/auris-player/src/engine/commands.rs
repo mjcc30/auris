@@ -33,22 +33,30 @@ impl Engine {
                     st.duration_secs = t.duration_secs.unwrap_or(0.0);
                     // a single-track queue: fresh shuffle cycle (#838).
                     // Lock ordering: state → shuffle_order (#838 iter 3).
-                    *lock::write(&self.shuffle_order) = None;
+                    let mut order = lock::write(&self.shuffle_order);
+                    *order = None;
+                    self.add_late(&mut st, &mut order);
                 }
                 self.start_track(uri, None);
                 self.set_status(PlayStatus::Playing);
                 self.publish();
             }
             Command::PlayQueue(tracks, idx) => {
-                {
+                let known = idx < tracks.len();
+                let index = {
                     let mut st = lock::write(&self.state);
                     st.queue = tracks.into();
                     st.queue_index = Some(idx.min(st.queue.len().saturating_sub(1)));
                     // a new queue: fresh shuffle cycle (#838).
                     // Lock ordering: state → shuffle_order (#838 iter 3).
-                    *lock::write(&self.shuffle_order) = None;
+                    let mut order = lock::write(&self.shuffle_order);
+                    *order = None;
+                    self.add_late(&mut st, &mut order);
+                    st.queue_index
+                };
+                if let Some(index) = index.filter(|_| known) {
+                    self.play_queue_index(index);
                 }
-                self.play_queue_index(idx);
             }
             Command::PlayQueueIndex(idx) => {
                 self.play_queue_index(idx);

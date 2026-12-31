@@ -599,8 +599,9 @@ export interface ShareLink {
 export interface LyricsResponse {
   /** null for an artist/title lookup (#672). */
   track_id: string | null;
-  /** "tag" (USLT/LYRICS embarqué), "lrclib" (lrclib.net) ou "none". */
-  source: "tag" | "lrclib" | "none" | string;
+  /** "tag" (USLT/LYRICS embarqué), "lrclib" (lrclib.net), "none", ou "unavailable"
+   * (lrclib en échec ou refusant : rien n'est connu, #847). */
+  source: "tag" | "lrclib" | "none" | "unavailable" | string;
   /** Paroles en texte brut (null si aucune). */
   plain: string | null;
   /** Paroles synchronisées LRC: [[secondes, ligne], ...]. */

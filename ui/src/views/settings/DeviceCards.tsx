@@ -13,6 +13,7 @@ import {
 import { Switch } from "../../components/Switch";
 import { t } from "../../i18n";
 import { Advanced, SetRow, sameDevice, type UpdateSettingsFn } from "./primitives";
+import type { Say } from "../../components/Toast";
 
 // Windows USB DAC DoP / WASAPI configuration card.
 export function DopWindowsCard({
@@ -24,7 +25,7 @@ export function DopWindowsCard({
   dop: DopStatus;
   loadDop: () => void;
   forceOpen: boolean;
-  say: (m: string) => void;
+  say: Say;
 }) {
   const [dopRate, setDopRate] = useState(176400);
   const [dopBusy, setDopBusy] = useState(false);
@@ -50,7 +51,7 @@ export function DopWindowsCard({
           <Switch checked={dop.exclusive_enabled} label="Mode exclusif WASAPI"
             onChange={async (v) => {
               try { await api.setExclusive(v); loadDop(); say(v ? "Mode exclusif WASAPI activé (bit-perfect)" : "Mode exclusif désactivé — mode partagé"); }
-              catch (e) { say(e instanceof Error ? e.message : String(e)); }
+              catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
             }} />
         </SetRow>
         <SetRow label="Porteuse DoP à appliquer"
@@ -62,8 +63,8 @@ export function DopWindowsCard({
             </select>
             <button className="btn sm" disabled={dopBusy} onClick={async () => {
               setDopBusy(true);
-              try { say((await api.dopSetup(dopRate, dop.current_device)).message); loadDop(); }
-              catch (e) { say(e instanceof Error ? e.message : String(e)); }
+              try { const r = await api.dopSetup(dopRate, dop.current_device); say(r.message, r.ok ? undefined : "error"); loadDop(); }
+              catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
               finally { setDopBusy(false); }
             }}>{dopBusy ? "…" : `Appliquer 24 bits / ${dopRate} Hz`}</button>
           </div>
@@ -72,8 +73,8 @@ export function DopWindowsCard({
           desc="Redémarre le service Audio Windows (invite UAC) pour adopter le format sans rebrancher le DAC. Alternative : rebrancher le câble USB du DAC.">
           <button className="btn sm" disabled={dopBusy} onClick={async () => {
             setDopBusy(true);
-            try { say((await api.restartAudio()).message); loadDop(); }
-            catch (e) { say(e instanceof Error ? e.message : String(e)); }
+            try { const r = await api.restartAudio(); say(r.message, r.ok ? undefined : "error"); loadDop(); }
+            catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
             finally { setDopBusy(false); }
           }}>Redémarrer Audio Windows</button>
         </SetRow>
@@ -86,7 +87,7 @@ export function DopWindowsCard({
 export function CamillaCard({ settings, updateSettings, say }: {
   settings: Settings;
   updateSettings: UpdateSettingsFn;
-  say: (m: string) => void;
+  say: Say;
 }) {
   const ca = settings.camilla;
   const [st, setSt] = useState<CamillaStatusResponse | null>(null);
@@ -148,7 +149,7 @@ export function CamillaCard({ settings, updateSettings, say }: {
                 setSt(r);
                 await updateSettings((s) => ({ ...s, camilla: { ...s.camilla, profile: name || null } }));
                 say(name ? `Profil « ${name} » activé sur CamillaDSP` : "Profil CamillaDSP désélectionné");
-              } catch (err) { say(err instanceof Error ? err.message : String(err)); load(); }
+              } catch (err) { say(err instanceof Error ? err.message : String(err), "error"); load(); }
               finally { setBusy(false); }
             }}>
             {currentProfile === "" && <option value="">(profil courant de CamillaDSP)</option>}
@@ -166,7 +167,7 @@ export function CamillaCard({ settings, updateSettings, say }: {
           <button className="btn sm" disabled={busy} onClick={async () => {
             setBusy(true);
             try { setSt(await api.camillaRefresh()); say("CamillaDSP re-sondé"); }
-            catch (e) { say(e instanceof Error ? e.message : String(e)); }
+            catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
             finally { setBusy(false); }
           }}>{t("Re-sonder")}</button>
         </div>
@@ -176,7 +177,7 @@ export function CamillaCard({ settings, updateSettings, say }: {
 }
 
 // CD ripping card via whipper (#27).
-export function RipCdCard({ say }: { say: (m: string) => void }) {
+export function RipCdCard({ say }: { say: Say }) {
   const [st, setSt] = useState<RipStatus | null>(null);
   const [busy, setBusy] = useState("");
   const load = useCallback(() => { api.ripStatus().then(setSt).catch(() => { }); }, []);
@@ -194,7 +195,7 @@ export function RipCdCard({ say }: { say: (m: string) => void }) {
   const run = async (label: string, fn: () => Promise<RipStatus>) => {
     setBusy(label);
     try { setSt(await fn()); say(`${label} OK`); }
-    catch (e) { say(e instanceof Error ? e.message : String(e)); }
+    catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
     finally { setBusy(""); load(); }
   };
 
@@ -222,7 +223,7 @@ export function RipCdCard({ say }: { say: (m: string) => void }) {
                 <Icon name="disc" size={16} /> {t("Ripper le CD")}
               </button>
               <button className="btn danger sm" disabled={!ripping || busy !== ""} onClick={() => run("Arrêt", () => api.ripStop())}>{t("Arrêter")}</button>
-              <button className="btn ghost sm" disabled={busy !== ""} onClick={async () => { try { const r = await api.ripEject(st.device); say(r.ok ? "Tiroir éjecté" : `Éjection échouée : ${r.stderr}`); } catch (e) { say(e instanceof Error ? e.message : String(e)); } }}>{t("Éjecter")}</button>
+              <button className="btn ghost sm" disabled={busy !== ""} onClick={async () => { try { const r = await api.ripEject(st.device); say(r.ok ? "Tiroir éjecté" : `Éjection échouée : ${r.stderr}`, r.ok ? undefined : "error"); } catch (e) { say(e instanceof Error ? e.message : String(e), "error"); } }}>{t("Éjecter")}</button>
             </div>
           </SetRow>
           {(ripping || st.progress > 0) && (

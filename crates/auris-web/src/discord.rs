@@ -228,7 +228,7 @@ pub async fn test(cfg: &DiscordSettings) -> Result<Value, String> {
     if !(18..=20).contains(&cid.len()) || !cid.chars().all(|c| c.is_ascii_digit()) {
         return Err("client_id invalide : 18 à 20 chiffres attendus".into());
     }
-    tokio::task::spawn_blocking(move || -> Result<Value, String> {
+    auris_sources::blocking(move || -> Result<Value, String> {
         let _f = handshake(&cid)?;
         Ok(json!({ "ok": true, "detail": "Discord détecté — handshake IPC réussi" }))
     })
@@ -253,7 +253,7 @@ pub fn spawn_rp(state: AppState) {
             if !on {
                 if !cleared {
                     let conn2 = conn.clone();
-                    let _ = tokio::task::spawn_blocking(move || {
+                    let _ = auris_sources::blocking(move || {
                         if let Some(mut f) = conn2.lock_or_recover().take() {
                             let _ = send_activity(&mut f, None, new_nonce());
                         }
@@ -289,7 +289,7 @@ pub fn spawn_rp(state: AppState) {
             let conn2 = conn.clone();
             let cid = cfg.client_id.trim().to_string();
             let act = activity.clone();
-            let res = tokio::task::spawn_blocking(move || -> Result<(), String> {
+            let res = auris_sources::blocking(move || -> Result<(), String> {
                 let mut guard = conn2.lock_or_recover();
                 // put back once the message is whole: after an error or a panic
                 // the next message opens a new pipe

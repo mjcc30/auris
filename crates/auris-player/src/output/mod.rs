@@ -33,7 +33,7 @@ pub(crate) use render::WriteOut;
 
 /// Listing the devices opens each card for a moment: a track starting right then
 /// would find its DAC busy and fall back to the default output (#820).
-static DEVICE_ACCESS: Mutex<()> = Mutex::new(());
+pub(crate) static DEVICE_ACCESS: Mutex<()> = Mutex::new(());
 
 /// A dead or very slow device must not block the engine.
 const MAX_FADE_WAIT: Duration = Duration::from_millis(500);
@@ -112,6 +112,9 @@ pub struct AudioOutput {
     exclusive: bool,
     /// Exclusive WASAPI stream active (if opened successfully).
     exclusive_stream: Option<crate::wasapi_exclusive::ExclusiveStream>,
+    /// Deepest track the open stream plays without losing bits (#1094). `None`:
+    /// it does not follow the depth of the tracks (all but the exclusive one).
+    pub(crate) depth: Option<u8>,
     /// `dsd_mode = native` (#756): DoP streams go out as raw DSD on ALSA `hw:`.
     dsd_native: bool,
     native_dsd: Option<alsa_dsd::NativeDsdStream>,
@@ -234,6 +237,7 @@ impl AudioOutput {
             dop_carrier: None,
             exclusive: false,
             exclusive_stream: None,
+            depth: None,
             dsd_native: false,
             native_dsd: None,
             notice: None,
@@ -259,6 +263,7 @@ impl AudioOutput {
             dop_carrier: None,
             exclusive: false,
             exclusive_stream: None,
+            depth: None,
             dsd_native: false,
             native_dsd: None,
             notice: None,
@@ -270,24 +275,10 @@ impl AudioOutput {
     /// the raw f32le PCM is written to the FIFO `path` (read by the
     /// `File`/`RawFile` capture of CamillaDSP, same rate/channels as the stream).
     pub fn pipe(path: &str) -> Self {
-        AudioOutput {
-            device: None,
-            pipe: Some(std::path::PathBuf::from(path)),
-            device_name: format!("pipe:{path}"),
-            stream: None,
-            drain_stop: None,
-            drain: None,
-            paused: Arc::new(AtomicBool::new(false)),
-            live: None,
-            latency_us: Arc::default(),
-            dop_carrier: None,
-            exclusive: false,
-            exclusive_stream: None,
-            dsd_native: false,
-            native_dsd: None,
-            notice: None,
-            backend: "pipe",
-        }
+        let mut out = Self::browser_only(&format!("pipe:{path}"));
+        out.pipe = Some(std::path::PathBuf::from(path));
+        out.backend = "pipe";
+        out
     }
 
     pub fn name(&self) -> &str {
@@ -318,6 +309,11 @@ impl AudioOutput {
     /// Backend used for the last built stream.
     pub fn backend(&self) -> &'static str {
         self.backend
+    }
+
+    /// Whether a track of this depth keeps all its bits in the open stream.
+    pub(crate) fn keeps_depth(&self, bits: u8) -> bool {
+        self.depth.is_none_or(|depth| bits <= depth)
     }
 
     /// True if the exclusive WASAPI stream was definitively invalidated (device
@@ -395,6 +391,7 @@ impl AudioOutput {
         }
         self.stream = None;
         self.exclusive_stream = None; // Drop -> Stop + join of the worker
+        self.depth = None;
         self.native_dsd = None;
         self.stop_drain();
         // At stream stop, rewrites the DoP Default Format: it is at rest

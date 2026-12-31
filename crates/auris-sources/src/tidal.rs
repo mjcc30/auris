@@ -124,9 +124,7 @@ impl SourceBackend for TidalSource {
         let client = self.client.clone();
         let src_id = self.source.id.clone();
         let rel = rel_path.to_string();
-        tokio::task::spawn_blocking(move || list_sync(&client, &src_id, &rel))
-            .await
-            .map_err(|e| AurisError::other(format!("tidal list (join): {e}")))?
+        crate::blocking(move || list_sync(&client, &src_id, &rel)).await?
     }
 
     async fn open(&self, rel_path: &str) -> Result<Box<dyn SeekRead>> {
@@ -136,19 +134,24 @@ impl SourceBackend for TidalSource {
             .ok_or_else(|| AurisError::InvalidUri(rel_path.to_string()))?
             .to_string();
         let client = self.client.clone();
-        let url = tokio::task::spawn_blocking(move || client.track_url(&track_id).map(|(u, _)| u))
-            .await
-            .map_err(|e| AurisError::other(format!("tidal open (join): {e}")))??;
+        let url = crate::blocking(move || client.track_url(&track_id).map(|(u, _)| u)).await??;
         Ok(Box::new(self.http.open_url(&url)?))
+    }
+
+    fn cover_url(&self, rel_path: &str) -> Option<String> {
+        let id = crate::cache::track_id(rel_path)?;
+        crate::cache::track_cover("tidal", id, || {
+            let country = [("countryCode", self.client.country_code())];
+            let track = self.client.get(&format!("/tracks/{id}"), &country)?;
+            Ok(entries::picture_of(&track))
+        })
     }
 
     async fn search(&self, query: &str) -> Result<Vec<BrowseEntry>> {
         let client = self.client.clone();
         let src_id = self.source.id.clone();
         let q = query.to_string();
-        tokio::task::spawn_blocking(move || search_sync(&client, &src_id, &q))
-            .await
-            .map_err(|e| AurisError::other(format!("tidal search (join): {e}")))?
+        crate::blocking(move || search_sync(&client, &src_id, &q)).await?
     }
 
     /// #540 — resolve a track's stream URL (base64 manifest of
@@ -157,9 +160,7 @@ impl SourceBackend for TidalSource {
     async fn test_track(&self, track_id: &str) -> Result<(String, Option<AudioFormat>)> {
         let client = self.client.clone();
         let tid = track_id.to_string();
-        tokio::task::spawn_blocking(move || client.track_url(&tid))
-            .await
-            .map_err(|e| AurisError::other(format!("tidal test_track (join): {e}")))?
+        crate::blocking(move || client.track_url(&tid)).await?
     }
 }
 

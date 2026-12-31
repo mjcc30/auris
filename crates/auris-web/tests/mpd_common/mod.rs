@@ -2,7 +2,9 @@
 
 #![allow(dead_code)] // each test binary uses its own part
 
+use std::net::{Ipv4Addr, TcpListener, UdpSocket};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use auris_core::{AudioFormat, Source, Track};
@@ -11,9 +13,57 @@ use auris_player::PlayerEngine;
 use auris_sources::SourcesManager;
 use auris_updater::{Updater, UpdaterConfig};
 use auris_web::AppState;
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, Lines};
+use tokio::io::{
+    AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, Lines, ReadHalf, WriteHalf,
+};
 use tokio::net::TcpStream;
-use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
+
+/// A port of the loopback for the MPD server of a test, its own until dropped.
+///
+/// One that `bind(0)` gave and that was closed again can go to another test
+/// before the server opens it: the clients then talk to the server of that
+/// other test (#1121). So these are below the ports the systems give by
+/// themselves, and the tests share them out: each holds the UDP port of the
+/// same number.
+pub struct Port {
+    pub number: u16,
+    _held: UdpSocket,
+}
+
+impl Port {
+    pub fn take() -> Port {
+        const FIRST: u32 = 20_000;
+        const COUNT: u32 = 10_000;
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        // test programs that run together start far from each other
+        let start = std::process::id().wrapping_mul(37);
+        for _ in 0..COUNT {
+            let next = start.wrapping_add(NEXT.fetch_add(1, Ordering::Relaxed));
+            let number = (FIRST + next % COUNT) as u16;
+            let addr = (Ipv4Addr::LOCALHOST, number);
+            // the second refuses a port that another program listens on
+            if let Ok(held) = UdpSocket::bind(addr)
+                && TcpListener::bind(addr).is_ok()
+            {
+                return Port {
+                    number,
+                    _held: held,
+                };
+            }
+        }
+        panic!("no free port from {FIRST} on");
+    }
+}
+
+/// Opens the MPD server of `state` on a port of its own.
+pub fn open_mpd(state: &AppState) -> Port {
+    let port = Port::take();
+    state
+        .mpd
+        .listen_on((Ipv4Addr::LOCALHOST, port.number).into());
+    state.apply_mpd(true);
+    port
+}
 
 pub struct Server {
     pub state: AppState,
@@ -22,6 +72,8 @@ pub struct Server {
     pub music: std::path::PathBuf,
     pub source_id: String,
     root: std::path::PathBuf,
+    /// Given back once the server is closed.
+    _reserved: Port,
 }
 
 impl Drop for Server {
@@ -32,8 +84,7 @@ impl Drop for Server {
 }
 
 fn unique_tmp() -> std::path::PathBuf {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static SEQ: AtomicU64 = AtomicU64::new(0);
+    static SEQ: AtomicU32 = AtomicU32::new(0);
     let n = SEQ.fetch_add(1, Ordering::Relaxed);
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -61,19 +112,14 @@ pub fn server() -> Server {
         ..Default::default()
     }));
     let state = AppState::new(engine, library, sources, updater, root.clone());
-    let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = free.local_addr().unwrap().port();
-    drop(free);
-    state
-        .mpd
-        .listen_on((std::net::Ipv4Addr::LOCALHOST, port).into());
-    state.apply_mpd(true);
+    let port = open_mpd(&state);
     Server {
         state,
-        port,
+        port: port.number,
         music,
         source_id,
         root,
+        _reserved: port,
     }
 }
 
@@ -160,19 +206,29 @@ impl Server {
 }
 
 pub struct Client {
-    lines: Lines<BufReader<OwnedReadHalf>>,
-    wr: OwnedWriteHalf,
+    lines: Lines<BufReader<ReadHalf<TcpStream>>>,
+    wr: WriteHalf<TcpStream>,
 }
 
 impl Client {
     pub async fn connect(port: u16) -> Self {
         let sock = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
-        let (rd, wr) = sock.into_split();
+        // closed without a TIME_WAIT: thousands of them, left by runs side by
+        // side, make Windows refuse a later connection as "address in use"
+        sock.set_zero_linger().unwrap();
+        // not `into_split`: its write half says goodbye first when dropped
+        let (rd, wr) = tokio::io::split(sock);
         let lines = BufReader::new(rd).lines();
         let mut c = Client { lines, wr };
         let hello = c.line().await.expect("greeting");
         assert!(hello.starts_with("OK MPD "), "{hello}");
         c
+    }
+
+    /// Leaves as an app does (FIN) and waits for the server to hang up.
+    pub async fn leave(mut self) {
+        self.wr.shutdown().await.unwrap();
+        assert_eq!(self.line().await, None);
     }
 
     pub async fn send(&mut self, text: &str) {

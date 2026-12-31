@@ -13,6 +13,7 @@ use auris_core::{
 use auris_sources::SourcesManager;
 use tokio::sync::broadcast;
 
+use super::enqueue::Late;
 use super::snapshot::snapshot;
 use super::{Command, Engine, LoudnessLookup, ResolvedLookup, lock};
 use crate::device_watch::DeviceWatch;
@@ -48,6 +49,7 @@ pub struct PlayerEngine {
     /// Lock ordering: `state` first, `shuffle_order` inside its critical
     /// section (#838 iter 3) — see the `Engine` field doc.
     pub(super) shuffle_order: Arc<RwLock<Option<shuffle::ShuffleOrder>>>,
+    pub(super) late: Arc<Mutex<Late>>,
 }
 
 impl PlayerEngine {
@@ -98,6 +100,7 @@ impl PlayerEngine {
         let dsp_external = Arc::new(AtomicBool::new(false));
         let dac_shared = Arc::new(AtomicBool::new(false));
         let shuffle_order = Arc::new(RwLock::new(None::<shuffle::ShuffleOrder>));
+        let late = Arc::<Mutex<Late>>::default();
 
         // position clock: 2x / second
         {
@@ -193,6 +196,7 @@ impl PlayerEngine {
                         .unwrap_or(1),
             ),
             shuffle_order: shuffle_order.clone(),
+            late: late.clone(),
         };
         std::thread::spawn(move || engine.run());
 
@@ -212,6 +216,7 @@ impl PlayerEngine {
             dac_shared,
             generation,
             shuffle_order,
+            late,
         })
     }
 
@@ -256,10 +261,10 @@ impl PlayerEngine {
         snapshot(&self.state, &self.resolved_lookup)
     }
     pub fn play_uri(&self, uri: impl Into<String>) {
-        self.send(Command::PlayUri(uri.into()));
+        self.send_replacing(Command::PlayUri(uri.into()));
     }
     pub fn play_queue(&self, tracks: Vec<Track>, index: usize) {
-        self.send(Command::PlayQueue(tracks, index));
+        self.send_replacing(Command::PlayQueue(tracks, index));
     }
     pub fn pause(&self) {
         self.send(Command::Pause);
@@ -349,11 +354,11 @@ impl PlayerEngine {
         self.change(|st| st.shuffle = s, Command::SetShuffle(s));
     }
     pub fn clear_queue(&self) {
-        self.send(Command::ClearQueue);
+        self.send_replacing(Command::ClearQueue);
     }
     /// Replaces the queue after the current track (Flow #120).
     pub fn replace_upcoming(&self, tracks: Vec<Track>) {
-        self.send(Command::ReplaceUpcoming(tracks));
+        self.send_replacing(Command::ReplaceUpcoming(tracks));
     }
     /// Plays the track at index `idx` of the queue.
     pub fn play_queue_index(&self, idx: usize) {

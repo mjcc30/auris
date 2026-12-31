@@ -10,6 +10,7 @@ import { sourceBadge } from "../sources";
 import { titleCellClass } from "../text";
 import { ContextMenu } from "./ContextMenu";
 import { FavHeart } from "./FavHeart";
+import type { Say } from "./Toast";
 
 type TableProps = { tracks: Track[]; current?: NowPlaying | null; playAll: (t: Track[]) => void; albumCover?: string | null; favs?: Favorites; onToggleFav?: (kind: FavKind, id: string) => void; loading?: boolean; onMove?: (from: number, to: number) => void; sources?: Source[];
   /** The view already loads `tracks` by pages: draw them all. */
@@ -156,7 +157,7 @@ const TrackRow = memo(function TrackRow({ tr, i, playing, last, cover, movable, 
 
 // ---------- Menu contextuel d'un morceau (#106) ----------
 
-export function TrackMenu({ menu, sub, pls, onClose, onSub, act, say, canDownload }: { menu: { track: Track; x: number; y: number }; sub: null | "playlists"; pls: Playlist[]; onClose: () => void; onSub: (s: null | "playlists") => void; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: (m: string) => void; canDownload?: (tr: Track) => boolean }) {
+export function TrackMenu({ menu, sub, pls, onClose, onSub, act, say, canDownload }: { menu: { track: Track; x: number; y: number }; sub: null | "playlists"; pls: Playlist[]; onClose: () => void; onSub: (s: null | "playlists") => void; act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; say: Say; canDownload?: (tr: Track) => boolean }) {
   const tr = menu.track;
   return (
     <ContextMenu x={menu.x} y={menu.y} title={tr.title} onClose={onClose}>

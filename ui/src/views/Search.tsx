@@ -15,6 +15,7 @@ import { cl } from "../text";
 import { isSpotifyLink } from "../spotifyLink";
 import { SpotifyHeader } from "../components/SpotifyHeader";
 import type { LibProps } from "./types";
+import type { Say } from "../components/Toast";
 import { useEffect, useRef, useState } from "react";
 
 /// Page « Recherche » v2 (#477, façon Nova/1337x) : barre compacte (le titre est
@@ -32,7 +33,7 @@ export function SearchView({ sources, q0, nonce, current, playAll, playUri, act,
   playAll: (ts: Track[]) => void;
   playUri: (u: string, title?: string) => void;
   act: (fn: () => Promise<unknown>, ok?: string) => Promise<void>;
-  say: (m: string) => void;
+  say: Say;
   openAlbum: (a: { id: string; title: string; artist: string }) => void;
   openArtist: (a: { id: string; name: string }) => void;
   openSource: (uri: string) => void;
@@ -69,7 +70,7 @@ export function SearchView({ sources, q0, nonce, current, playAll, playUri, act,
       setResults(null);
       api.spotifyResolve(query)
         .then(setSpotify)
-        .catch((e) => say(e instanceof Error ? e.message : String(e)))
+        .catch((e) => say(e instanceof Error ? e.message : String(e), "error"))
         .finally(() => setLoading(false));
       return;
     }
@@ -77,7 +78,7 @@ export function SearchView({ sources, q0, nonce, current, playAll, playUri, act,
     setFmt("all");
     api.search(query.trim(), source || undefined, sources.find((s) => s.id === source)?.kind === "archive" ? archiveParams(filters) : {})
       .then(setResults)
-      .catch((e) => say(e instanceof Error ? e.message : String(e)))
+      .catch((e) => say(e instanceof Error ? e.message : String(e), "error"))
       .finally(() => setLoading(false));
   };
 
@@ -98,7 +99,7 @@ export function SearchView({ sources, q0, nonce, current, playAll, playUri, act,
       const pick = tracks[Math.floor(Math.random() * tracks.length)];
       setQ(pick.title);
       run(pick.title, src);
-    } catch (e) { say(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
   };
 
   const enabled = sources.filter((s) => s.enabled);

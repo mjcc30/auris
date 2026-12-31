@@ -26,7 +26,7 @@ async fn power(s: AppState, action: PowerAction) -> PowerResult {
     let res = if let Some(ops) = s.power_ops.clone() {
         ops(action)
     } else {
-        tokio::task::spawn_blocking(move || real_power(action))
+        auris_sources::blocking(move || real_power(action))
             .await
             .unwrap_or_else(|e| Err(format!("échec de la tâche système : {e}")))
     };

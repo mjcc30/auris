@@ -32,7 +32,7 @@ export function LoginScreen({ onOk }: { onOk: () => void }) {
             onChange={(e) => setToken(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && submit()} />
         </label>
-        {err && <p className="dim" style={{ color: "#ff6b6b" }}>{err}</p>}
+        {err && <p className="dim" style={{ color: "var(--err-ink, #ff6b6b)" }}>{err}</p>}
         <div className="modal-foot">
           <button className="btn" disabled={busy || !token.trim()} onClick={submit}>{busy ? "…" : t("Se connecter")}</button>
         </div>

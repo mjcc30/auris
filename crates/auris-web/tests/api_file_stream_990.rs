@@ -201,18 +201,18 @@ async fn a_subsonic_app_gets_the_file_and_its_ranges() {
 }
 
 #[tokio::test]
-async fn a_share_link_gets_the_whole_file() {
+async fn a_share_link_gets_the_file_and_its_ranges_1066() {
     let s = spawn_server(Vec::new());
     let data = pattern(LEN);
     let url = s.share(&s.file("a.flac", &data));
-    for range in [None, Some("bytes=10-20")] {
-        let r = s.get(&url, range).await;
-        assert_eq!(r.status(), 200, "{range:?}");
-        assert_eq!(header(&r, "content-type"), Some("audio/flac"));
-        assert_eq!(header(&r, "content-length"), Some("1000003"));
-        assert_eq!(header(&r, "accept-ranges"), None);
-        assert!(r.bytes().await.unwrap() == data, "wrong bytes");
-    }
+    let r = s.get(&url, None).await;
+    assert_eq!(r.status(), 200);
+    assert_eq!(header(&r, "content-type"), Some("audio/flac"));
+    assert_eq!(header(&r, "content-length"), Some("1000003"));
+    assert_eq!(header(&r, "accept-ranges"), Some("bytes"));
+    assert!(r.bytes().await.unwrap() == data, "wrong bytes");
+    expect_part(&s, &url, &data, "bytes=262000-600000", 262_000..600_001).await;
+    expect_part(&s, &url, &data, "bytes=1000002-", LEN - 1..LEN).await;
     let r = s.http.head(&url).send().await.unwrap();
     assert_eq!(header(&r, "content-length"), Some("1000003"));
 }

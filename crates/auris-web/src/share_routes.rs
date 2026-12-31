@@ -3,7 +3,7 @@
 use axum::{
     Json, Router,
     extract::{Path, State},
-    http::{StatusCode, header},
+    http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
     routing::{delete, get},
 };
@@ -12,8 +12,8 @@ use serde::Deserialize;
 use auris_core::{AurisError, ShareKind, ShareLink, Track};
 
 use crate::{
-    ApiError, ApiResult, AppState, audio_content_type, file_stream, library_routes::cover_response,
-    page_routes::html_response, util::html_escape,
+    ApiError, ApiResult, AppState, file_stream, library_routes::cover_response,
+    page_routes::html_response, subsonic::file_response, util::html_escape,
 };
 
 /// Create, list and revoke links: behind the access token.
@@ -199,23 +199,18 @@ async fn public_share(State(s): State<AppState>, Path(token): Path<String>) -> R
     }
 }
 
-/// The whole file of a shared track: share links take no range.
-async fn stream_response(s: &AppState, t: &Track) -> Response {
-    let answer = async {
-        let file = file_stream::open(s, t).await?;
-        let len = file.len;
-        let body = file.body(0, len).await?;
-        Ok::<_, ApiError>((
-            [(header::CONTENT_TYPE, audio_content_type(&t.uri))],
-            len.map(|len| [(header::CONTENT_LENGTH, len.to_string())]),
-            body,
-        ))
-    };
+/// The file of a shared track, or the part `headers` ask (#1066).
+async fn stream_response(s: &AppState, t: &Track, headers: &HeaderMap) -> Response {
+    let answer = async { file_response(t, file_stream::open(s, t).await?, headers).await };
     answer.await.into_response()
 }
 
 /// Audio stream of a "track" link: `/share/<token>/stream`.
-async fn share_stream(State(s): State<AppState>, Path(token): Path<String>) -> Response {
+async fn share_stream(
+    State(s): State<AppState>,
+    Path(token): Path<String>,
+    headers: HeaderMap,
+) -> Response {
     let Some(share) = s.library.share(&token) else {
         return share_not_found(&token);
     };
@@ -228,13 +223,14 @@ async fn share_stream(State(s): State<AppState>, Path(token): Path<String>) -> R
     let Some(t) = s.library.track(&share.id) else {
         return share_not_found(&token);
     };
-    stream_response(&s, &t).await
+    stream_response(&s, &t, &headers).await
 }
 
 /// Audio stream of a track of an "album"/"playlist" link: `/share/<token>/stream/<track_id>`.
 async fn share_stream_track(
     State(s): State<AppState>,
     Path((token, track_id)): Path<(String, String)>,
+    headers: HeaderMap,
 ) -> Response {
     let Some(share) = s.library.share(&token) else {
         return share_not_found(&token);
@@ -244,7 +240,7 @@ async fn share_stream_track(
         return not_in_share();
     }
     match shared_track(&s, &share, &track_id) {
-        Ok(Some(t)) => stream_response(&s, &t).await,
+        Ok(Some(t)) => stream_response(&s, &t, &headers).await,
         Ok(None) => not_in_share(),
         Err(e) => ApiError(e).into_response(),
     }

@@ -23,7 +23,7 @@ use tokio::process::Command;
 
 use auris_core::{AudioDeviceInfo, MutexExt, OutputMode, PlayerState, RwLockExt};
 
-use crate::{ApiResult, AppState};
+use crate::{ApiResult, AppState, contain::OnDrop};
 
 mod routes;
 pub(crate) use routes::router;
@@ -483,9 +483,8 @@ impl BluetoothHub {
         // the adapter may be off (fresh boot): power it on before scanning,
         // otherwise bluez fails agent registration / discovery (#542)
         self.power_on("scan").await?;
-        {
-            self.inner.lock_or_recover().scanning = true;
-        }
+        self.inner.lock_or_recover().scanning = true;
+        let scanning = OnDrop(|| self.inner.lock_or_recover().scanning = false);
         let mut cmd = Command::new(&self.bin);
         cmd.stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
@@ -523,7 +522,6 @@ impl BluetoothHub {
         // agent registration errors are not fatal for discovery (#542): the
         // agent only serves pairing, another client may already hold the slot
         if let Some(f) = ctl_failed(&strip_agent_errors(&text)) {
-            self.inner.lock_or_recover().scanning = false;
             return Err(err(format!("scan: {f}")));
         }
         let found: Vec<BtDevice> = parse_found(&text)
@@ -534,11 +532,8 @@ impl BluetoothHub {
                 ..Default::default()
             })
             .collect();
-        {
-            let mut inner = self.inner.lock_or_recover();
-            inner.scanning = false;
-            inner.found = found;
-        }
+        self.inner.lock_or_recover().found = found;
+        drop(scanning);
         Ok(self.refresh().await)
     }
 

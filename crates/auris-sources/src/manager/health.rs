@@ -63,7 +63,7 @@ impl SourcesManager {
         let read = async {
             let mut reader = self.open_uri(&audio.uri).await?;
             // off the async worker: the share can hang here too (#1011)
-            tokio::task::spawn_blocking(move || {
+            crate::blocking(move || {
                 let mut buf = vec![0u8; 64 * 1024];
                 let mut total = 0u64;
                 loop {
@@ -78,8 +78,7 @@ impl SourcesManager {
                 }
                 Ok::<u64, AurisError>(total)
             })
-            .await
-            .map_err(|e| AurisError::other(e.to_string()))?
+            .await?
         };
         match tokio::time::timeout(PROBE_TIMEOUT, read).await {
             Err(_) => fail(

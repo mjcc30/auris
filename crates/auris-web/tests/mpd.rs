@@ -1,6 +1,8 @@
 //! Integration test of the MPD server (#80): line-by-line protocol on
 //! a dedicated TCP port, driven here via `dispatch_for_test` + a real TCP socket.
 
+mod mpd_common;
+
 use std::sync::Arc;
 
 use auris_core::{OutputMode, Source};
@@ -9,6 +11,7 @@ use auris_player::PlayerEngine;
 use auris_sources::SourcesManager;
 use auris_updater::{Updater, UpdaterConfig};
 use auris_web::{AppState, mpd};
+use mpd_common::open_mpd;
 
 fn write_test_wav(path: &std::path::Path, secs: u32) {
     let rate = 44100u32;
@@ -237,9 +240,9 @@ async fn mpd_socket_tcp_greeting_et_ok() {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     let (state, _root, _src) = spawn_state().await;
 
-    let port = start_mpd_server(&state).await;
+    let port = open_mpd(&state);
 
-    let sock = tokio::net::TcpStream::connect(("127.0.0.1", port))
+    let sock = tokio::net::TcpStream::connect(("127.0.0.1", port.number))
         .await
         .unwrap();
     let (rd, mut wr) = sock.into_split();
@@ -390,25 +393,14 @@ async fn mpd_seekcur_toggleoutput_move() {
     }
 }
 
-async fn start_mpd_server(state: &AppState) -> u16 {
-    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = l.local_addr().unwrap().port();
-    drop(l);
-    state
-        .mpd
-        .listen_on((std::net::Ipv4Addr::LOCALHOST, port).into());
-    state.apply_mpd(true);
-    port
-}
-
 #[tokio::test]
 async fn mpd_token_exige_password_avant_commande() {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     let (state, _root, _src) = spawn_state().await;
     state.settings.write().unwrap().system.access_token = Some("secret-mpd-602".into());
-    let port = start_mpd_server(&state).await;
+    let port = open_mpd(&state);
 
-    let sock = tokio::net::TcpStream::connect(("127.0.0.1", port))
+    let sock = tokio::net::TcpStream::connect(("127.0.0.1", port.number))
         .await
         .unwrap();
     let (rd, mut wr) = sock.into_split();
@@ -469,7 +461,7 @@ async fn mpd_token_exige_password_avant_commande() {
     assert!(cmds.contains("command: password"), "{cmds}");
 
     // Auth is per-connection: a second socket is still unauthenticated, `close` still works
-    let sock2 = tokio::net::TcpStream::connect(("127.0.0.1", port))
+    let sock2 = tokio::net::TcpStream::connect(("127.0.0.1", port.number))
         .await
         .unwrap();
     let (rd2, mut wr2) = sock2.into_split();
@@ -489,9 +481,9 @@ async fn mpd_token_exige_password_avant_commande() {
 async fn mpd_ligne_trop_longue_ferme_connexion() {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     let (state, _root, _src) = spawn_state().await;
-    let port = start_mpd_server(&state).await;
+    let port = open_mpd(&state);
 
-    let sock = tokio::net::TcpStream::connect(("127.0.0.1", port))
+    let sock = tokio::net::TcpStream::connect(("127.0.0.1", port.number))
         .await
         .unwrap();
     let (rd, mut wr) = sock.into_split();

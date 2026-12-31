@@ -89,6 +89,21 @@ MiB"}`. The other routes that read JSON keep a limit of 2 MB.
 | DELETE | `/api/queue/{index}` | removes |
 | POST | `/api/queue/clear` | clears (and stops) |
 
+A folder given to `/api/player/play`, `/api/queue/add` or `/api/queue/add-next`
+becomes its tracks, never one entry of the queue. Local, USB, SMB, UPnP and
+archive.org folders are walked with their sub-folders. A folder of an online
+service (Qobuz, Tidal, Deezer, Jamendo, YouTube, Spotify), and an archive.org
+page of items, gives its own tracks only, in the order of its list. A folder
+without such a track, or a service that does not answer, is refused (`400`, a
+sentence in `error`) and the queue stays as it is. An empty local or network
+folder is refused by `play` and adds nothing with the two others.
+
+`addToQueue` and `replaceAndPlay` of the Volumio API (`/api/v1/…` and
+socket.io) give a `src://` address the same tracks. They refuse an unknown
+source, a missing file and a file that is not audio (`400` on REST). Over
+socket.io, what changes the queue runs in the order it was sent, and `stop` or
+`pause` cancels a `play` still listing its folder.
+
 ## Library
 
 | Method | Route | Description |
@@ -98,7 +113,7 @@ MiB"}`. The other routes that read JSON keep a limit of 2 MB.
 | GET | `/api/library/albums/{id}` | `{album, tracks, cover_url}` |
 | GET | `/api/library/artists` | artists |
 | GET | `/api/library/artists/{id}` | `{artist, albums, tracks, cover_url}` — full artist page |
-| GET | `/api/library/search?q=...` | full-text search (title/artist/album/genre) over tracks |
+| GET | `/api/library/search?q=...` | full-text search (title/artist/album/genre) over tracks. `sources` (online services) keeps 30 results per service, counted apart for what plays and for folders; `total` counts them all |
 | GET | `/api/library/cover/{track_id}` | image (JPEG/PNG) |
 | GET | `/api/lyrics/{track_id}` | lyrics: `{source: "tag"|"lrclib"|"none", plain, synced: [[secs, line], ...]}` — embedded USLT/LYRICS (LRC) tag first, fallback [lrclib.net](https://lrclib.net); unknown track → 400. A track outside the library (Spotify link, direct URL — deliberately not recorded, #777) falls back to the engine's current or queued track with the same id (#833): `{source: "none"}` with empty lyrics, never probing the stream or querying lrclib |
 | GET | `/api/lyrics/lookup?artist=...&title=...` | lyrics by artist and title, for the track a web radio announces (#672): same shape as `/api/lyrics/{track_id}` with `track_id: null`, read from lrclib.net only (`source`: `lrclib` / `none`); a blank `artist` or `title` answers `none` without any request. The player state (`/api/state`, WebSocket) gives the pair in `stream_track: {artist, title}`, parsed from the ICY `stream_title` and absent when the station sends no `Artist - Title` |
@@ -106,6 +121,22 @@ MiB"}`. The other routes that read JSON keep a limit of 2 MB.
 | GET | `/api/library/albums/{id}/export` | exports the album as ZIP (tracks + covers) |
 | POST | `/api/library/scan` | `{source_id?}` starts a scan (all sources if omitted) |
 | GET | `/api/library/scan/status` | scan progress |
+
+## Artist radio
+
+| Method | Route | Description |
+|---|---|---|
+| GET | `/api/radios/artist?name=…` | web radios of the artist's genre: `{artist, tag, stations}` |
+| POST | `/api/radios/artist-radio` | `{name}`: plays up to 8 of those radios → `{artist, tag, count, state}` |
+
+The radio button of a track or of an artist uses the second route. The genre is chosen as follows (#1132):
+
+1. the genres of the artist's tracks in the library (several genres in one tag are separated by `;`), the most frequent first. Tracks are matched on the artist name, ignoring case, or on the album artist when no track of that artist has a genre;
+2. only when none of them gives at least 3 stations in the radio-browser.info directory: the tags of the artist on MusicBrainz, with the switch and address of the MusicBrainz settings and at most one request per second. A busy MusicBrainz (503) is asked once more after its `Retry-After`, 3 s at most; one that is out of reach is given up after 5 s. A genre found this way is kept in memory until the server restarts or the settings change.
+
+In both steps the directory is asked for each genre as it is written, then for its parts (`Rap/Hip Hop` → `rap`, `hip hop`; separators `/`, `,`, `&`, `|` and line breaks), then for the parts without their first words (`Speed Metal` → `metal`), at most 8 calls per step. `R&B` is looked up as `rnb`, its name in the directory. `tag` in the answer is the one that gave the stations.
+
+A failure answers 400 with `{error}`, one sentence in French for the page: no radio for this artist, MusicBrainz did not give the genre, or the radio directory does not answer (a call failed and no other genre gave a radio; the search stops at the second failed call). The detail is in the server log.
 
 ## Sources & browsing
 
@@ -119,7 +150,7 @@ MiB"}`. The other routes that read JSON keep a limit of 2 MB.
 | POST | `/api/sources/{id}/test-playback` | playback probe (#538/#540, Qobuz & Tidal): resolves a track's signed stream URL server-side — body `{trackId?}` (default: first audio favorite); the URL is never returned, only `{ok, track_id, track, format}` |
 | GET | `/api/browse?uri=...` | folder contents (`src://id/...`, `upnp://...`, m3u URL) |
 | GET | `/api/browse/tree?uri=...` | **recursive** walk (audio files; a file = itself) |
-| GET | `/api/browse/cover?uri=...` | folder cover: the folder's `cover.jpg`/`folder.jpg`/…, else the embedded cover of the 1st audio file (404 if none) |
+| GET | `/api/browse/cover?uri=...` | folder cover: the folder's `cover.jpg`/`folder.jpg`/…, else the embedded cover of the 1st audio file (404 if none). A track of an online service (Qobuz, Tidal, Deezer, Jamendo, YouTube) gets the picture of its service, taken from the list that showed it |
 | GET | `/api/usb/devices` | removable disks detected by the OS (`[{label, path}]`) |
 | GET | `/api/upnp/discover` | UPnP servers on the LAN |
 | POST | `/api/spotify/resolve` | `{url}` (`open.spotify.com/…` or `spotify:…` link: track, album, playlist, artist) → `{kind, name, tracks, cover_url?, artist?, year?}`, read without an account (#582): the embed page gives an anonymous token, then the whole album or playlist is read through the web player API (#852; the embed page, at most 100 tracks, is the fallback). `cover_url`, `artist` (album artists or playlist owner) and `year` feed the header of the album view. A track in the library keeps its URI; the others get `spotify:track:<id>`, matched on Qobuz, Tidal then YouTube when played. Play them with `POST /api/player/play {queue, index}`. An artist gives its top 10 |

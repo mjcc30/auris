@@ -13,7 +13,7 @@ use axum::{
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 
-use auris_core::{AurisError, OutputMode};
+use auris_core::{AurisError, OutputMode, contain_async};
 
 use crate::{ApiResult, AppState, state_feed::Feed};
 
@@ -138,7 +138,10 @@ pub(crate) async fn ws_audio_handler(
     State(s): State<AppState>,
 ) -> Response {
     let me = q.client.filter(|id| valid_id(id));
-    ws.on_upgrade(move |socket| handle_ws_audio(socket, s, me))
+    ws.on_upgrade(move |socket| async move {
+        // a panic closes this connection only (#1129)
+        let _ = contain_async(handle_ws_audio(socket, s, me)).await;
+    })
 }
 
 /// "Play here" binary stream: 1st text frame = JSON spec, then PCM f32 LE,
@@ -161,7 +164,7 @@ async fn handle_ws_audio(socket: axum::extract::ws::WebSocket, s: AppState, me: 
         let _ = tx.send(Message::Text(spec.to_string().into())).await;
     }
     let live = s.live.clone();
-    let send_task = tokio::spawn(async move {
+    let send = async move {
         loop {
             match frames.recv().await {
                 Ok(auris_core::BrowserFrame::Spec { rate, channels }) => {
@@ -193,15 +196,21 @@ async fn handle_ws_audio(socket: axum::extract::ws::WebSocket, s: AppState, me: 
                 Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
             }
         }
-    });
-    while let Some(msg) = rx.next().await {
-        match msg {
-            Ok(Message::Close(_)) => break,
-            Ok(_) => {}
-            Err(_) => break,
+    };
+    let receive = async move {
+        while let Some(msg) = rx.next().await {
+            match msg {
+                Ok(Message::Close(_)) => break,
+                Ok(_) => {}
+                Err(_) => break,
+            }
         }
+    };
+    // one task for both: when one ends, the connection does
+    tokio::select! {
+        () = send => {}
+        () = receive => {}
     }
-    send_task.abort();
 }
 
 // ---------- WebSocket ----------
@@ -219,7 +228,8 @@ pub(crate) async fn ws_handler(
         if let Some((id, name)) = &device {
             s.live.join(id, name);
         }
-        handle_ws(socket, &s, q.queue_rev).await;
+        // a panic closes this connection only (#1129)
+        let _ = contain_async(handle_ws(socket, &s, q.queue_rev)).await;
         if let Some((id, _)) = &device {
             s.live.leave(id);
         }
@@ -235,7 +245,7 @@ async fn handle_ws(socket: axum::extract::ws::WebSocket, s: &AppState, held: Opt
     let _ = tx
         .send(axum::extract::ws::Message::Text(initial.into()))
         .await;
-    let send_task = tokio::spawn(async move {
+    let send = async move {
         loop {
             match events.recv().await {
                 Ok(ev) => {
@@ -251,16 +261,22 @@ async fn handle_ws(socket: axum::extract::ws::WebSocket, s: &AppState, held: Opt
                 Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
             }
         }
-    });
+    };
     // reads (ping/pong + closes); incoming commands are ignored for now
-    while let Some(msg) = rx.next().await {
-        match msg {
-            Ok(axum::extract::ws::Message::Close(_)) => break,
-            Ok(_) => {}
-            Err(_) => break,
+    let receive = async move {
+        while let Some(msg) = rx.next().await {
+            match msg {
+                Ok(axum::extract::ws::Message::Close(_)) => break,
+                Ok(_) => {}
+                Err(_) => break,
+            }
         }
+    };
+    // one task for both: when one ends, the connection does
+    tokio::select! {
+        () = send => {}
+        () = receive => {}
     }
-    send_task.abort();
 }
 
 #[cfg(test)]
