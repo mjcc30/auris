@@ -225,6 +225,12 @@ impl Client {
         c
     }
 
+    /// Leaves as an app does (FIN) and waits for the server to hang up.
+    pub async fn leave(mut self) {
+        self.wr.shutdown().await.unwrap();
+        assert_eq!(self.line().await, None);
+    }
+
     pub async fn send(&mut self, text: &str) {
         let text = format!("{text}\n");
         self.wr.write_all(text.as_bytes()).await.unwrap();
