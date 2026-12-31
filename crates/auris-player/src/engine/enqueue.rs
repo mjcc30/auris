@@ -24,8 +24,9 @@ pub(super) struct Late {
     /// Replacements asked for, and done by the engine.
     asked: u64,
     done: u64,
-    /// With the number of replacements asked for before each one.
-    added: Vec<(u64, Place, Vec<Track>)>,
+    /// With the number of replacements asked for before each one, and the number
+    /// of its first entry in the queue.
+    added: Vec<(u64, Place, Vec<Track>, Option<u32>)>,
 }
 
 /// Returns the number of the first new entry.
@@ -61,8 +62,11 @@ impl Engine {
         late.done = (late.done + 1).min(late.asked);
         let done = late.done;
         late.added.retain(|(asked, ..)| *asked >= done);
-        for (_, place, tracks) in &late.added {
-            insert(st, order, *place, tracks.clone());
+        for (_, place, tracks, first) in &mut late.added {
+            // still there when it went before the current track, which stays
+            if first.is_none_or(|id| st.queue.position_of(id).is_none()) {
+                *first = insert(st, order, *place, tracks.clone());
+            }
         }
         if done == late.asked {
             late.added.clear();
@@ -103,11 +107,13 @@ impl PlayerEngine {
             let mut st = lock::write(&self.state);
             let mut order = lock::write(&self.shuffle_order);
             let mut late = lock::lock(&self.late);
-            if late.asked > late.done {
+            let again = (late.asked > late.done).then(|| tracks.clone());
+            let first = insert(&mut st, &mut order, place, tracks);
+            if let Some(tracks) = again {
                 let asked = late.asked;
-                late.added.push((asked, place, tracks.clone()));
+                late.added.push((asked, place, tracks, first));
             }
-            insert(&mut st, &mut order, place, tracks)
+            first
         };
         self.send(Command::Enqueued);
         first
@@ -144,6 +150,10 @@ mod tests {
             act(&engine);
         }
         engine.settled().await;
+        names(&engine)
+    }
+
+    fn names(engine: &PlayerEngine) -> String {
         let st = engine.state();
         let names = st.queue.iter().map(|t| &t.uri["src://dead/".len()..]);
         names.collect::<Vec<_>>().join(" ")
@@ -193,5 +203,26 @@ mod tests {
             e.enqueue(track("c"));
         });
         assert_eq!(queue.await, "a b c");
+    }
+
+    /// Before the track that plays, a track is in the part that stays.
+    #[tokio::test]
+    async fn a_track_added_before_the_current_one_is_there_once_1112() {
+        let sources = Arc::new(SourcesManager::new(vec![]).unwrap());
+        let engine = PlayerEngine::start(sources, None, 0, false);
+        {
+            let mut st = lock::write(&engine.state);
+            st.queue = vec![track("a"), track("old")].into();
+            st.queue_index = Some(0);
+        }
+        {
+            let _slow = lock::lock(&crate::output::DEVICE_ACCESS);
+            engine.select_device(Some("no such card".into()));
+            engine.replace_upcoming(vec![track("b")]);
+            engine.enqueue_at(0, vec![track("first")]);
+            engine.enqueue(track("c"));
+        }
+        engine.settled().await;
+        assert_eq!(names(&engine), "first a b c");
     }
 }
