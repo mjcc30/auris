@@ -90,7 +90,7 @@ async fn post_reload(State(s): State<AppState>) -> Response {
         return unavailable();
     };
     // reads the disk and rebuilds the changed sources
-    match tokio::task::spawn_blocking(move || reload(&s)).await {
+    match auris_sources::blocking(move || reload(&s)).await {
         Ok(Ok(report)) => Json(report).into_response(),
         Ok(Err(why)) => error(StatusCode::BAD_REQUEST, why),
         Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, e),

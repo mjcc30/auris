@@ -8,8 +8,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import type { ResolvedSource, StreamTrack, Track } from "../api";
+import { setLocale } from "../i18n";
 
-import { NowPlayingPanel } from "./NowPlayingPanel";
+import { LyricsTail, NowPlayingPanel } from "./NowPlayingPanel";
 
 const spotifyTrack: Track = {
   id: "sp1", title: "Never Gonna Give You Up", artist: "Rick Astley", album: "",
@@ -62,6 +63,33 @@ describe("NowPlayingPanel — bloc Source (#833)", () => {
     const local: Track = { ...spotifyTrack, uri: "auris://local/t1", source_id: "local", external_url: null };
     const html = renderPanel(local, null);
     expect(html).not.toContain("Ouvrir sur le site de la source");
+  });
+});
+
+describe("NowPlayingPanel — a lyrics answer without text (#847)", () => {
+  const tail = (source: string, isLive = false) =>
+    renderToStaticMarkup(<LyricsTail lyrics={{ track_id: "t1", source, plain: null, synced: [] }} isLive={isLive} />);
+
+  it("says the lyrics are unavailable, without a source line", () => {
+    for (const html of [tail("unavailable"), tail("unavailable", true)]) {
+      expect(html).toContain("Paroles indisponibles pour le moment.");
+      expect(html).not.toContain("source :");
+    }
+  });
+
+  it("keeps the 'nothing found' answer and its source", () => {
+    expect(tail("none")).toContain("Aucune parole trouvée pour cette piste.");
+    expect(tail("none")).toContain("source : aucune");
+    expect(tail("none", true)).toContain("Paroles introuvables pour ce titre.");
+  });
+
+  it("translates the 'nothing found' text", () => {
+    setLocale({ "Aucune parole trouvée pour cette piste.": "No lyrics found for this track." });
+    try {
+      expect(tail("none")).toContain("No lyrics found for this track.");
+    } finally {
+      setLocale();
+    }
   });
 });
 

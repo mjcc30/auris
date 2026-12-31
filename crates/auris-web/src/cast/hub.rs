@@ -8,7 +8,7 @@ use serde::Serialize;
 
 use auris_core::{BrowserFrame, MutexExt, OutputMode, PlayStatus, PlayerState, RwLockExt, WsEvent};
 
-use crate::{ApiResult, AppState};
+use crate::{ApiResult, AppState, contain::OnDrop};
 
 use super::mdns::{
     CastDevice, GOOGLECAST_SERVICE, MDNS_GROUP, MDNS_PORT, build_mdns_query, devices_from_records,
@@ -132,9 +132,10 @@ impl CastHub {
     /// another daemon holds 5353). Answers are unicast back to us.
     pub async fn scan_once(&self, available: bool) -> CastStatus {
         self.inner.lock_or_recover().scanning = true;
+        let scanning = OnDrop(|| self.inner.lock_or_recover().scanning = false);
         let res = self.mdns_query().await;
+        drop(scanning);
         let mut inner = self.inner.lock_or_recover();
-        inner.scanning = false;
         match res {
             Ok(devs) => {
                 for d in devs {
