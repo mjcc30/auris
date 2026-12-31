@@ -7,8 +7,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
-use auris_core::{AudioFormat, Source, Track};
-use auris_library::Library;
+use auris_core::{AudioFormat, Playlist, Source, Track};
+use auris_library::{Library, UserBackup};
 use auris_player::PlayerEngine;
 use auris_sources::SourcesManager;
 use auris_updater::{Updater, UpdaterConfig};
@@ -304,6 +304,13 @@ impl Client {
     pub async fn values(&mut self, command: &str, key: &str) -> Vec<String> {
         values(&self.ok(command).await, key)
     }
+}
+
+/// Writes playlists as a restored backup does, with their dates.
+pub fn restore_playlists(library: &Library, playlists: &[Playlist]) {
+    let file = serde_json::to_vec(playlists).unwrap();
+    let backup = UserBackup::read(&[("data/playlists.json".into(), file)]).unwrap();
+    library.restore_user_data(backup).unwrap();
 }
 
 pub fn values(lines: &[String], key: &str) -> Vec<String> {

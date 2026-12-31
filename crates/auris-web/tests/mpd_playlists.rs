@@ -4,7 +4,7 @@
 mod mpd_common;
 
 use auris_core::SmartRules;
-use mpd_common::{Client, Server, server, values};
+use mpd_common::{Client, Server, restore_playlists, server, values};
 
 const S1: &str = "Music/Alpha/First Light/01 Song 1.flac";
 const S2: &str = "Music/Alpha/First Light/02 Song 2.flac";
@@ -218,7 +218,7 @@ async fn playlists_of_the_web_page_are_told_apart_1096() {
         created_at: first.created_at - 10,
         ..first.clone()
     };
-    library.restore_playlists(&[older]).unwrap();
+    restore_playlists(library, &[older]);
     library.create_playlist("Mix", ids.clone()).unwrap();
     library.create_playlist("AC∕DC", ids[..2].to_vec()).unwrap();
     let slash = library.create_playlist("AC/DC", ids[..1].to_vec()).unwrap();
@@ -226,7 +226,7 @@ async fn playlists_of_the_web_page_are_told_apart_1096() {
         created_at: slash.created_at + 10,
         ..slash
     };
-    library.restore_playlists(&[newer]).unwrap();
+    restore_playlists(library, &[newer]);
     let mut c = server.client().await;
 
     // an app takes a `/` for a folder, and then shows no playlist at all

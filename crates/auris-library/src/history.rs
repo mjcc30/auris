@@ -116,17 +116,6 @@ impl Library {
             .collect()
     }
 
-    /// Replaces the playback history (backup restore) by one in the order of
-    /// `history`: most recent first.
-    pub fn restore_history(&self, h: &[HistoryEntry]) -> Result<()> {
-        let _writing = waiting(|| self.covers.history_writing.lock_or_recover());
-        let mut h = h.to_vec();
-        h.reverse();
-        h.sort_by_key(|e| e.played_at);
-        self.tree(TREE_HISTORY)
-            .save([(HISTORY_KEY, Some(enc(&h)?))])
-    }
-
     // ---------- skips (#120 — Flow) ----------
 
     fn skip_entries(&self) -> Vec<SkipEntry> {

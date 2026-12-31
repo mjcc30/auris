@@ -6,7 +6,7 @@ use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
 
-use auris_core::{AppQueue, Bookmark, FavKind, HistoryEntry, PinKind, Playlist, ShareKind, Track};
+use auris_core::{AppQueue, Bookmark, FavKind, PinKind, Playlist, ShareKind, Track};
 use auris_library::{Library, UserBackup};
 use auris_sources::SourcesManager;
 
@@ -35,6 +35,13 @@ fn playlist(id: &str) -> Playlist {
         changed_at: None,
         rules: None,
     }
+}
+
+fn restore_playlists(l: &Library, ids: &[&str]) {
+    let playlists: Vec<_> = ids.iter().map(|id| playlist(id)).collect();
+    let file = serde_json::to_vec(&playlists).unwrap();
+    let backup = UserBackup::read(&[("data/playlists.json".into(), file)]).unwrap();
+    drop(l.restore_user_data(backup).unwrap());
 }
 
 const CASES: [Case; 16] = [
@@ -82,10 +89,7 @@ const CASES: [Case; 16] = [
     ),
     (
         "playlists restored",
-        |l| {
-            l.restore_playlists(&[playlist("x"), playlist("y")])
-                .unwrap()
-        },
+        |l| restore_playlists(l, &["x", "y"]),
         |l| l.playlists().len() == 3,
     ),
     (
@@ -149,15 +153,9 @@ const CASES: [Case; 16] = [
         "history",
         |l| {
             l.record_plays(&[("t1", Some(10)), ("t2", Some(20))])
-                .unwrap();
-            let mut h = l.history(10);
-            h.push(HistoryEntry {
-                track_id: "t3".into(),
-                played_at: 5,
-            });
-            l.restore_history(&h).unwrap()
+                .unwrap()
         },
-        |l| l.history(10).len() == 3,
+        |l| l.history(10).len() == 2,
     ),
 ];
 
@@ -178,7 +176,7 @@ fn child() {
         t.id = "t1".into();
         t.finalize_keys();
         lib.upsert_track(&t).unwrap();
-        lib.restore_playlists(&[playlist("kept")]).unwrap();
+        restore_playlists(&lib, &["kept"]);
         lib.create_share(ShareKind::Track, "t1", "T", None).unwrap();
         lib.set_bookmark("old", 1, "").unwrap();
         lib.flush().unwrap();

@@ -418,14 +418,6 @@ fn a_long_list_is_one_write_1160() {
     };
     let lib = Library::open_on(&f.root, f.sources.clone(), Box::new(free)).unwrap();
     let ids: Vec<String> = (0..100).map(|n| format!("t{n}")).collect();
-    let p = lib.create_playlist("Mine", vec![]).unwrap();
-    let playlists: Vec<_> = ids
-        .iter()
-        .map(|id| auris_core::Playlist {
-            id: id.clone(),
-            ..p.clone()
-        })
-        .collect();
     let stars: Vec<_> = ids.iter().map(|id| (FavKind::Track, &id[..])).collect();
     let plays: Vec<_> = ids.iter().map(|id| (&id[..], Some(1))).collect();
 
@@ -435,10 +427,10 @@ fn a_long_list_is_one_write_1160() {
         let n = writes.load(Ordering::SeqCst) - before;
         assert_eq!(n, 1, "{name}");
     };
-    once("playlists", &|| lib.restore_playlists(&playlists));
     once("favorites", &|| lib.set_favorites(&stars, true));
     once("history", &|| lib.record_plays(&plays));
-    assert_eq!(lib.playlists().len(), 101);
+    assert_eq!(lib.favorites().tracks.len(), 100);
+    assert_eq!(lib.history(1000).len(), 100);
 }
 
 #[test]

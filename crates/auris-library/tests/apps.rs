@@ -40,8 +40,9 @@ fn late_plays_are_sorted_and_counted_once() {
     assert_eq!(history(&lib).len(), 5);
 
     // a backup has the most recent first
-    let backup = lib.history(500);
-    lib.restore_history(&backup).unwrap();
+    let backup = serde_json::to_vec(&lib.history(500)).unwrap();
+    let backup = UserBackup::read(&[("data/history.json".into(), backup)]).unwrap();
+    lib.restore_user_data(backup).unwrap();
     assert_eq!(history(&lib)[..4], want);
 
     // full: the oldest leave, and a play older than all of them does not enter

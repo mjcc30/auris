@@ -7,7 +7,7 @@ mod common;
 use std::collections::HashSet;
 use std::path::PathBuf;
 
-use auris_core::{AlbumList, FavKind, HistoryEntry, Track};
+use auris_core::{AlbumList, FavKind, Track};
 use auris_library::{Library, SEARCH_CAP};
 
 struct Fixture {
@@ -78,13 +78,8 @@ impl Fixture {
     }
 
     fn play(&self, ids: &[&str]) {
-        let plays = ids.iter().zip(1..).map(|(id, played_at)| HistoryEntry {
-            track_id: id.to_string(),
-            played_at,
-        });
-        self.lib
-            .restore_history(&plays.collect::<Vec<_>>())
-            .unwrap();
+        let plays = ids.iter().zip(1..).map(|(id, at)| (*id, Some(at)));
+        self.lib.record_plays(&plays.collect::<Vec<_>>()).unwrap();
     }
 }
 
