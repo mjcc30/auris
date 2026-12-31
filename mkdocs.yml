@@ -62,6 +62,7 @@ plugins:
             Updates (stable / nightly): Mises à jour (stable / nightly)
             CLI reference: Référence CLI
             Beta testers: Bêta testeurs
+            Product requirements (PRD): Exigences produit (PRD)
             Specifications: Spécifications
             Volumio 4 parity: Parité Volumio 4
             Features: Fonctionnalités
@@ -109,6 +110,7 @@ nav:
       - Remote access (Tailscale, SSH, HTTPS proxy): REMOTE-ACCESS.md
       - Beta testers: BETA.md
   - Reference:
+      - Product requirements (PRD): PRD.md
       - Specifications: SPECIFICATIONS.md
       - Volumio 4 parity: SPEC_VOLUMIO.md
       - REST API + WebSocket: API.md
