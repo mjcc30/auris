@@ -350,9 +350,7 @@ impl SourceBackend for DeezerSource {
     async fn list(&self, rel_path: &str) -> Result<Vec<BrowseEntry>> {
         let src_id = self.source.id.clone();
         let rel = rel_path.to_string();
-        tokio::task::spawn_blocking(move || list_sync(&src_id, &rel))
-            .await
-            .map_err(|e| AurisError::other(format!("deezer list (join): {e}")))?
+        crate::blocking(move || list_sync(&src_id, &rel)).await?
     }
 
     async fn open(&self, rel_path: &str) -> Result<Box<dyn SeekRead>> {
@@ -360,12 +358,11 @@ impl SourceBackend for DeezerSource {
         let track_id = rel
             .strip_prefix("track/")
             .ok_or_else(|| AurisError::InvalidUri(rel_path.to_string()))?;
-        let body = tokio::task::spawn_blocking({
+        let body = crate::blocking({
             let id = track_id.to_string();
             move || track_json(&id)
         })
-        .await
-        .map_err(|e| AurisError::other(format!("deezer open (join): {e}")))??;
+        .await??;
         let preview = get_str(&body, "preview")
             .ok_or_else(|| AurisError::other("deezer: pas d'extrait (preview) pour ce titre"))?;
         Ok(Box::new(self.http.open_url(preview)?))
@@ -374,9 +371,7 @@ impl SourceBackend for DeezerSource {
     async fn search(&self, query: &str) -> Result<Vec<BrowseEntry>> {
         let src_id = self.source.id.clone();
         let q = query.to_string();
-        tokio::task::spawn_blocking(move || search_sync(&src_id, &q))
-            .await
-            .map_err(|e| AurisError::other(format!("deezer search (join): {e}")))?
+        crate::blocking(move || search_sync(&src_id, &q)).await?
     }
 }
 

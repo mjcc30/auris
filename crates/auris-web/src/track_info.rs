@@ -8,20 +8,25 @@
 //! from what the server already knows — never probing the stream, never
 //! searching, never writing to the library.
 
+use std::cell::Cell;
+use std::path::PathBuf;
+
 use axum::{
     Json, Router,
     extract::{Path, Query, State},
+    http::header,
+    response::{IntoResponse, Response},
     routing::get,
 };
 
 use auris_core::{AurisError, Track, lyrics};
 use auris_player::{TrackMeta, probe_meta_with_path};
 
-use auris_sources::lrclib;
+use auris_sources::{SeekRead, blocking, lrclib};
 
 use crate::library_routes::cover_url;
 use crate::util::{http_get, http_get_async, urlencode};
-use crate::{ApiError, ApiResult, AppState, lastfm};
+use crate::{ApiResult, AppState, lastfm};
 
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
@@ -67,22 +72,27 @@ async fn probe_track_meta(s: &AppState, t: &Track) -> ApiResult<TrackMeta> {
         .to_string();
     // Local path if available: ffprobe reads the file directly (#54).
     let local_path = s.sources.local_path_for_uri(&t.uri);
-    tokio::task::spawn_blocking(move || {
-        probe_meta_with_path(reader, &ext, local_path).map(|(m, _, _)| m)
-    })
-    .await
-    .map_err(|e| AurisError::other(format!("join sonde: {e}")))?
-    .map_err(ApiError)
+    read_meta(reader, ext, local_path).await
+}
+
+async fn read_meta(
+    reader: Box<dyn SeekRead>,
+    ext: String,
+    local_path: Option<PathBuf>,
+) -> ApiResult<TrackMeta> {
+    let read = move || probe_meta_with_path(reader, &ext, local_path).map(|(m, _, _)| m);
+    Ok(blocking(read).await??)
 }
 
 /// GET /api/lyrics/{track_id} — lyrics of a track.
 /// Source 1: embedded tag (USLT/LYRICS, often in LRC format).
 /// Source 2: lrclib.net (exact match then search).
-/// Response: { track_id, source: "tag"|"lrclib"|"none", plain, synced: [[secs, line], ...] }.
+/// Response: { track_id, source: "tag"|"lrclib"|"none"|"unavailable", plain,
+/// synced: [[secs, line], ...] }.
 pub(crate) async fn get_lyrics(
     State(s): State<AppState>,
     Path(track_id): Path<String>,
-) -> ApiResult<Json<serde_json::Value>> {
+) -> ApiResult<Response> {
     let Some((t, in_library)) = find_track(&s, &track_id) else {
         return Err(AurisError::TrackNotFound(track_id.clone()).into());
     };
@@ -90,12 +100,7 @@ pub(crate) async fn get_lyrics(
         // Out-of-library track (Spotify, direct URL, …): never probe the
         // stream (opening it would resolve, search or run yt-dlp) and
         // never query lrclib — an empty answer, not an error (#833).
-        return Ok(Json(serde_json::json!({
-            "track_id": track_id,
-            "source": "none",
-            "plain": serde_json::Value::Null,
-            "synced": Vec::<serde_json::Value>::new(),
-        })));
+        return Ok(lrclib_answer(track_id.into(), Err("none")));
     }
     let meta = probe_track_meta(&s, &t).await?;
     if let Some(raw) = meta.lyrics.filter(|l| !l.trim().is_empty()) {
@@ -104,7 +109,8 @@ pub(crate) async fn get_lyrics(
             "source": "tag",
             "plain": lyrics::plain_text(&raw),
             "synced": lyrics::parse_lrc(&raw),
-        })));
+        }))
+        .into_response());
     }
     let title = meta
         .title
@@ -123,36 +129,59 @@ pub(crate) async fn get_lyrics(
         .or(t.duration_secs)
         .map(|d| d.round() as u64)
         .unwrap_or(0);
-    let hit = lrclib_find(&s, artist, title, album, duration).await;
-    Ok(Json(lrclib_answer(track_id.into(), hit)))
+    let found = lrclib_find(&s, artist, title, album, duration).await;
+    Ok(lrclib_answer(track_id.into(), found))
 }
 
-/// Runs the blocking lrclib lookup off the tokio executor.
+/// Runs the blocking lrclib lookup off the tokio executor. `Err` is the
+/// `source` of an answer without lyrics: `unavailable` when lrclib failed or
+/// refused, so nothing is known about them (#847), else `none`.
 async fn lrclib_find(
     s: &AppState,
     artist: String,
     title: String,
     album: String,
     duration: u64,
-) -> Option<lrclib::Hit> {
+) -> Result<lrclib::Hit, &'static str> {
     let s = s.clone();
-    tokio::task::spawn_blocking(move || {
-        lrclib::find(|url| http_get(&s, url), &artist, &title, &album, duration)
+    blocking(move || {
+        let failed = Cell::new(false);
+        let fetch = |url: &str| {
+            let answer = http_get(&s, url);
+            // 404 (not found) and 400 (nothing it can search) are answers
+            if !matches!(answer, Ok(_) | Err(Some(400 | 404))) {
+                failed.set(true);
+            }
+            answer.ok()
+        };
+        lrclib::find(fetch, &artist, &title, &album, duration).ok_or(if failed.get() {
+            "unavailable"
+        } else {
+            "none"
+        })
     })
     .await
-    .ok()
-    .flatten()
+    .unwrap_or(Err("unavailable"))
 }
 
-/// JSON answer of the lyrics routes for an lrclib result (`None` = no lyrics).
-fn lrclib_answer(track_id: serde_json::Value, hit: Option<lrclib::Hit>) -> serde_json::Value {
-    let Some((synced_raw, plain_raw)) = hit else {
-        return serde_json::json!({
-            "track_id": track_id,
-            "source": "none",
-            "plain": serde_json::Value::Null,
-            "synced": Vec::<serde_json::Value>::new(),
-        });
+/// Answer of the lyrics routes for an lrclib lookup.
+fn lrclib_answer(track_id: serde_json::Value, found: Result<lrclib::Hit, &str>) -> Response {
+    let (synced_raw, plain_raw) = match found {
+        Ok(hit) => hit,
+        Err(source) => {
+            let empty = Json(serde_json::json!({
+                "track_id": track_id,
+                "source": source,
+                "plain": serde_json::Value::Null,
+                "synced": Vec::<serde_json::Value>::new(),
+            }));
+            // the web page keeps the last answer of a route for offline use
+            // unless told otherwise: a failure must not replace lyrics (#847)
+            return match source {
+                "unavailable" => ([(header::CACHE_CONTROL, "no-store")], empty).into_response(),
+                _ => empty.into_response(),
+            };
+        }
     };
     let plain = plain_raw
         .filter(|p| !p.trim().is_empty())
@@ -162,12 +191,13 @@ fn lrclib_answer(track_id: serde_json::Value, hit: Option<lrclib::Hit>) -> serde
         .as_deref()
         .map(lyrics::parse_lrc)
         .unwrap_or_default();
-    serde_json::json!({
+    Json(serde_json::json!({
         "track_id": track_id,
         "source": "lrclib",
         "plain": plain,
         "synced": synced,
-    })
+    }))
+    .into_response()
 }
 
 /// Query of `GET /api/lyrics/lookup`.
@@ -185,14 +215,14 @@ pub(crate) struct LookupQuery {
 pub(crate) async fn lookup_lyrics(
     State(s): State<AppState>,
     Query(q): Query<LookupQuery>,
-) -> Json<serde_json::Value> {
+) -> Response {
     let (artist, title) = (q.artist.trim(), q.title.trim());
-    let hit = if artist.is_empty() || title.is_empty() {
-        None
+    let found = if artist.is_empty() || title.is_empty() {
+        Err("none")
     } else {
         lrclib_find(&s, artist.into(), title.into(), String::new(), 0).await
     };
-    Json(lrclib_answer(serde_json::Value::Null, hit))
+    lrclib_answer(serde_json::Value::Null, found)
 }
 
 /// GET /api/infos/{track_id} — current playback info: track metadata,
@@ -328,4 +358,49 @@ pub(crate) async fn get_infos(
             serde_json::Value::Null
         },
     })))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Read, Result, Seek, SeekFrom};
+
+    use super::*;
+    use crate::ApiError;
+
+    struct Broken;
+
+    impl Read for Broken {
+        fn read(&mut self, _: &mut [u8]) -> Result<usize> {
+            panic!("simulated bug in a file")
+        }
+    }
+
+    impl Seek for Broken {
+        fn seek(&mut self, _: SeekFrom) -> Result<u64> {
+            Ok(0)
+        }
+    }
+
+    /// With the hook of the server, in a process of its own: a read that is not
+    /// contained would stop it (#1129).
+    #[tokio::test]
+    async fn a_panic_while_reading_a_track_is_an_error_1129() {
+        const CHILD: &str = "AURIS_TEST_TRACK_PANIC";
+        if std::env::var_os(CHILD).is_some() {
+            auris_core::abort_on_panic();
+            for ext in ["flac", "dsf"] {
+                let read = read_meta(Box::new(Broken), ext.into(), None).await;
+                assert!(matches!(read, Err(ApiError(AurisError::Internal))), "{ext}");
+            }
+            return;
+        }
+        let name = "track_info::tests::a_panic_while_reading_a_track_is_an_error_1129";
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", name, "--nocapture"])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        assert!(child.status.success(), "{child:?}");
+        assert!(String::from_utf8_lossy(&child.stderr).contains("simulated bug in a file"));
+    }
 }
