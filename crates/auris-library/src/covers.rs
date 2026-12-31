@@ -238,15 +238,30 @@ fn remove_damaged(path: &Path) {
     let _ = std::fs::remove_file(path);
 }
 
-/// `Db::flush` alone does not survive a power cut on Linux: sled 0.34 only
-/// calls `sync_file_range` there. It also never returns once a full disk has
-/// stopped sled's own thread, hence the limit.
-pub(crate) fn flush(db: &sled::Db, index_dir: &Path, limit: Duration) -> Result<()> {
-    let (db, file) = (db.clone(), index_dir.join("db"));
-    within(limit, move || {
-        db.flush().map_err(se)?;
+/// Puts the whole index of a tree on disk. `flush` of sled alone does not
+/// survive a power cut on Linux: sled 0.34 only calls `sync_file_range` there.
+/// It also never returns once a full disk has stopped sled's own thread, hence
+/// the limit.
+pub(crate) fn flush(tree: &sled::Tree, index_dir: &Path, limit: Duration) -> Result<()> {
+    let (tree, dir) = (tree.clone(), index_dir.to_path_buf());
+    let sync = |file: &Path| {
         let file = std::fs::OpenOptions::new().write(true).open(file)?;
-        Ok(file.sync_all()?)
+        file.sync_all()
+    };
+    within(limit, move || {
+        tree.flush().map_err(se)?;
+        sync(&dir.join("db"))?;
+        // sled never syncs these: the pages too large for its main file, as a
+        // playlist of 4,000 tracks. There are only a few
+        for blob in std::fs::read_dir(dir.join("blobs"))? {
+            let blob = blob?.path();
+            match sync(&blob) {
+                // sled replaced it meanwhile
+                Err(_) if !blob.exists() => {}
+                synced => synced?,
+            }
+        }
+        Ok(())
     })
 }
 

@@ -123,13 +123,7 @@ fn copy_index(from: &sled::Db, copy: &Path) -> Result<()> {
             dest.insert(key, value).map_err(se)?;
         }
     }
-    flush(&to, copy, FLUSH_LIMIT)?;
-    // sled never syncs these: the values too large for its main file
-    for blob in std::fs::read_dir(copy.join("blobs"))? {
-        let file = std::fs::OpenOptions::new().write(true).open(blob?.path())?;
-        file.sync_all()?;
-    }
-    Ok(())
+    flush(&to, copy, FLUSH_LIMIT)
 }
 
 /// Step 2 in the background, if there is a `library-old`. Stops when the
