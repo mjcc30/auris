@@ -261,3 +261,6 @@ fn error(e: rusqlite::Error) -> StoreError {
         _ => StoreError::Io(text),
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -8,3 +8,6 @@ mod sqlite;
 pub use error::{Result, StoreError};
 pub use port::{Change, Digest, IndexRead, IndexWrite, Store, UserRead, UserWrite, View};
 pub use sqlite::open_sqlite;
+
+#[cfg(test)]
+mod contract;
