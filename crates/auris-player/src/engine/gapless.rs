@@ -79,9 +79,16 @@ impl Engine {
             });
         } else {
             let rate = f64::from(spec.rate);
-            // a track shorter than the fade fades from its start to its end
-            let total = (lock::read(&self.state).duration_secs * rate) as usize;
-            let xf_frames = ((xf_ms as f64 / 1000.0 * rate) as usize).min(total);
+            let secs = lock::read(&self.state).duration_secs;
+            let total = (secs * rate) as usize;
+            // half of the shorter track at most: longer, a short next track ended
+            // before the fade and took the end of this one with it (#1141)
+            let next = duration
+                .filter(|d| *d > 0.0)
+                .map_or(f64::MAX, |d| d * tempo);
+            let fade = (xf_ms as f64 / 1000.0).min(secs.min(next) / 2.0);
+            // 0 would replace this track at once
+            let xf_frames = ((fade * rate) as usize).max(1);
             // no bump: the end of the current track, already sent, stays valid
             let generation = self.generation.load(Ordering::SeqCst);
             mixer.send(MixerCmd::Handover(handover.clone()));
@@ -91,7 +98,7 @@ impl Engine {
                 channels,
                 gen_a: generation,
                 gen_b: generation,
-                start_at: (total - xf_frames) as u64,
+                start_at: total.saturating_sub(xf_frames) as u64,
                 b_ended: p.worker.ended.clone(),
             });
         }

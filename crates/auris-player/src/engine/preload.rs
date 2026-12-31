@@ -1,10 +1,31 @@
 //! Next track opened ahead of time, and its promotion (gapless, crossfade, automix).
 
+use auris_core::SourceKind;
+
 use super::*;
 
+/// How long before its turn the next track is opened.
+const LEAD_SECS: f64 = 1.0;
+
+/// The same for a track that comes from a server, which answers several requests
+/// before the first sound: 4.5 s from archive.org, 6 s for YouTube on a
+/// Raspberry Pi (#1141).
+const FAR_LEAD_SECS: f64 = 10.0;
+
 impl Engine {
-    /// Preloads the next track when the source position reaches
-    /// `duration - crossfade - margin` (crossfade) or `duration - 1 s` (gapless only).
+    /// A sound card is not opened early: what it hears would be played late.
+    fn lead_secs(&self, uri: &str) -> f64 {
+        let source = auris_sources::parse_src_uri(uri).and_then(|(id, _)| self.sources.get(&id));
+        match source.map(|s| s.kind) {
+            Some(SourceKind::Local { .. } | SourceKind::Usb { .. } | SourceKind::LineIn { .. }) => {
+                LEAD_SECS
+            }
+            _ => FAR_LEAD_SECS,
+        }
+    }
+
+    /// Preloads the next track, one at a time, when the source position reaches
+    /// `duration - crossfade - lead`.
     pub(super) fn maybe_preload(&mut self) {
         if self.pending_next.is_some() {
             return;
@@ -33,8 +54,7 @@ impl Engine {
         }
         let total = dur * rate as f64;
         let xf_frames = (xf_ms as f64 / 1000.0) * rate as f64;
-        // open/decode margin for the next track
-        let threshold = total - xf_frames - rate as f64;
+        let left = (total - xf_frames - position as f64) / rate as f64;
         // the track can end before the length it announced: what is already sent
         // covers the opening of the next one (#1074)
         let ended = self
@@ -42,7 +62,7 @@ impl Engine {
             .as_ref()
             .is_some_and(|w| w.ended.load(Ordering::SeqCst));
         let over = ended && self.pending_skip.is_none() && xf_ms == 0;
-        if (position as f64) < threshold && !over {
+        if left > FAR_LEAD_SECS && !over {
             return;
         }
         // peek only: the shuffle cursor must not move before the track
@@ -50,6 +70,9 @@ impl Engine {
         let Some((idx, uri)) = self.peek_following() else {
             return;
         };
+        if left > self.lead_secs(&uri) && !over {
+            return;
+        }
         // #796: don't retry a preload that was already dropped for this track.
         if self.preload_dropped_uri.as_deref() == Some(uri.as_str()) {
             return;
@@ -191,7 +214,11 @@ impl Engine {
                             && !c.is_dsd_dop
                             && !spec.is_dsd_dop
                     })
-                    .unwrap_or(false);
+                    .unwrap_or(false)
+                    && self
+                        .output
+                        .as_ref()
+                        .is_none_or(|o| o.keeps_depth(spec.bits));
                 if !format_compat {
                     // Real format incompatibility: a retry would fail the
                     // same way every tick (~200 ms). Remember the URI so
@@ -200,15 +227,13 @@ impl Engine {
                     p.worker.stop();
                     return;
                 }
-                if lock::read(&self.state).status != PlayStatus::Playing
+                // opened during a pause, it waits: it would be downloaded again
+                // after it (#1141)
+                if lock::read(&self.state).status == PlayStatus::Stopped
                     || (xf_ms == 0 && !self.gapless.load(Ordering::SeqCst))
                 {
-                    // Dropped for a transient reason (pause, or no
-                    // crossfade/gapless configured): NO guard, so
-                    // maybe_preload can retry after resume and the gapless
-                    // transition is preserved (#796). While paused,
-                    // maybe_preload returns early on the status check, so
-                    // this cannot loop.
+                    // Dropped for a transient reason (no crossfade/gapless
+                    // configured): NO guard, so maybe_preload can retry (#796).
                     p.worker.stop();
                     return;
                 }
