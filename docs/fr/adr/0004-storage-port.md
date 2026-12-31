@@ -1,0 +1,47 @@
+# ADR-0004 — Le stockage derrière un port
+
+- Statut : accepté
+- Date : 2026-12-31 (#1166)
+
+## Contexte
+
+La bibliothèque est stockée avec `sled`, dont les types apparaissent dans 10
+fichiers d'`auris-library`. Remplacer la base oblige à modifier la bibliothèque
+elle-même, et une action qui écrit à plusieurs endroits peut rester à moitié faite
+après un arrêt brutal.
+
+## Décision
+
+Une crate à part, `auris-store`, se tient entre la bibliothèque et la base.
+
+- **Le port** (`Store`, `View`, `Change`) contient une opération par besoin de la
+  bibliothèque, avec les modèles d'`auris-core`. Aucun type d'une base dans une
+  signature. Une opération sans appelant n'existe pas.
+- **Un changement par action** d'une personne, ou par lot d'une analyse. Un
+  `commit` qui répond `Ok` veut dire : sur le disque. Un changement abandonné avant
+  ne laisse rien.
+- **Une vue** est une image unique de la bibliothèque, aussi longtemps qu'on la lit.
+- **L'erreur** est la nôtre (`StoreError`) : disque plein, occupé, endommagé,
+  lecture seule, version plus récente. Un enregistrement endommagé est signalé,
+  jamais donné comme bon.
+- **Les règles de la bibliothèque** (regroupement, recherche, travail d'une
+  analyse) restent dehors.
+- **Une seule suite de contrat** pour tous les adaptateurs : mêmes réponses, arrêts
+  brutaux, disque plein, fichier endommagé.
+- La CI refuse un moteur de base dans toute autre crate (projection
+  `auris-cargo-workspace`). `auris-library` garde `sled` jusqu'à ce que son code
+  passe derrière le port.
+
+Le premier adaptateur est SQLite, un seul fichier `library.sqlite` : journal
+synchronisé à chaque commit, une connexion qui écrit et deux qui lisent, une somme
+de contrôle par ligne, une vérification complète à l'ouverture, et un fichier verrou
+contre un second Auris.
+
+## Conséquences
+
+- + une base se remplace sans toucher à la bibliothèque
+- + une action est faite entièrement ou pas du tout
+- − environ 50 opérations à garder identiques dans chaque adaptateur
+- − deux adaptateurs jusqu'au retrait de `sled`
+- Pas de port pour une autre technologie tant qu'on n'en veut pas une seconde
+  implémentation.

@@ -126,8 +126,9 @@ nav:
       - Voluntary non-features: NON-FEATURES.md
       - ADR:
           - 0001 — Monorepo workspace: adr/0001-monorepo-workspace.md
-          - 0002 — Pure Rust, no C dependency: adr/0002-pure-rust-no-c-deps.md
+          - 0002 — Rust first, C code by exception: adr/0002-pure-rust-no-c-deps.md
           - 0003 — DSD via DoP: adr/0003-dsd-via-dop.md
+          - 0004 — Storage behind a port: adr/0004-storage-port.md
   - Developers:
       - Brand & graphic charter: CHARTE_GRAPHIQUE.md
       - Figma mockups: MAQUETTES.md
