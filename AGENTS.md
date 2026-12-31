@@ -50,6 +50,7 @@ python3 tools/i18n-audit.py                             # every t("...") key mus
 - **Expedite class**: any PR that reduces CI cost/queue (mutants, runners, cache, build)
   is Expedite — it merges as soon as the gate is green, ahead of any feature. Example: #349 (--in-diff).
 - **Standard class**: backlog features and bugs, in decreasing WSJF order, oldest issues first.
+- **Product uses** ([PRD](docs/en/PRD.md) section 4): at equal priority, a bug on one of these uses comes first; a new feature names the use it serves.
 - **WIP = 1 per topic**: one branch = one topic (workflow rule 1). No parallel work on the same file.
   With Timon: at most 4 tasks in progress (`TIMON_MAX_PARALLEL=4`), never two jobs on the same file.
 
