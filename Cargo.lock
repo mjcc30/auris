@@ -267,6 +267,7 @@ dependencies = [
  "auris-core",
  "cpal",
  "flate2",
+ "libc",
  "md-5 0.10.6",
  "reqwest",
  "serde",
@@ -279,6 +280,7 @@ dependencies = [
  "tracing-subscriber",
  "url",
  "uuid",
+ "windows",
  "zip",
 ]
 
