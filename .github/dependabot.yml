@@ -1,30 +1,112 @@
+# One weekly pull request per ecosystem for minor and patch updates; each major
+# update gets its own, so a broken one does not block the others. Groups are
+# opened first, and the low limit keeps the CI queue short.
 version: 2
 updates:
   - package-ecosystem: "npm"
     directory: "/ui"
     schedule:
       interval: "weekly"
-    open-pull-requests-limit: 10
+    open-pull-requests-limit: 3
     groups:
       ui-deps:
-        applies-to: all-dependencies
+        applies-to: version-updates
         patterns:
           - "*"
+        update-types:
+          - "minor"
+          - "patch"
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
+    open-pull-requests-limit: 3
     groups:
       actions:
-        applies-to: all-dependencies
+        applies-to: version-updates
         patterns:
           - "*"
+        update-types:
+          - "minor"
+          - "patch"
   - package-ecosystem: "cargo"
     directory: "/"
     schedule:
       interval: "weekly"
+    open-pull-requests-limit: 3
     groups:
+      # Dependabot calls 0.x -> 0.y "minor" although Cargo treats it as breaking
+      # (dependabot-core#9681). So the direct 0.x dependencies only group their
+      # patches, in a second pull request: keep both lists identical and add
+      # any new 0.x dependency to them.
       cargo-deps:
-        applies-to: all-dependencies
+        applies-to: version-updates
         patterns:
           - "*"
+        exclude-patterns:
+          - "alsa"
+          - "async-trait"
+          - "axum"
+          - "chrono"
+          - "cpal"
+          - "fs2"
+          - "futures-util"
+          - "libc"
+          - "md-5"
+          - "minisign-verify"
+          - "reqwest"
+          - "ringbuf"
+          - "rustls"
+          - "serde_urlencoded"
+          - "sha2"
+          - "sled"
+          - "smb2"
+          - "symphonia"
+          - "symphonia-codec-wavpack"
+          - "tar"
+          - "tokio-rustls"
+          - "tokio-tungstenite"
+          - "toml"
+          - "tracing"
+          - "tracing-subscriber"
+          - "windows"
+        update-types:
+          - "minor"
+          - "patch"
+      cargo-deps-0x:
+        applies-to: version-updates
+        patterns:
+          - "alsa"
+          - "async-trait"
+          - "axum"
+          - "chrono"
+          - "cpal"
+          - "fs2"
+          - "futures-util"
+          - "libc"
+          - "md-5"
+          - "minisign-verify"
+          - "reqwest"
+          - "ringbuf"
+          - "rustls"
+          - "serde_urlencoded"
+          - "sha2"
+          - "sled"
+          - "smb2"
+          - "symphonia"
+          - "symphonia-codec-wavpack"
+          - "tar"
+          - "tokio-rustls"
+          - "tokio-tungstenite"
+          - "toml"
+          - "tracing"
+          - "tracing-subscriber"
+          - "windows"
+        update-types:
+          - "patch"
+    ignore:
+      # Held at 0.23.47: since 0.23.48 the ring provider costs one more round
+      # trip with most servers. Security updates are not affected by this rule.
+      - dependency-name: "rustls"
+        update-types:
+          - "version-update:semver-patch"
