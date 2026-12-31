@@ -85,18 +85,14 @@ les versions.
   `"1. Composants/<Nom>"`, `satisfies Meta<typeof Composant>`, états couverts par des
   play functions (`storybook/test` : `expect`, `within`, `userEvent`, `fn`) qui servent
   aussi de tests d'interaction. Lancer le dev server : `npm run storybook` (port 6006).
-  Lancer les tests sur le build statique avec couverture :
-  `npm run build-storybook && npx test-storybook --url http://127.0.0.1:6006 --coverage --coverageDirectory coverage/storybook --json --outputFile sb-results.json`
-  (servir d'abord `storybook-static/` sur le port 6006). L'instrumentation est faite par
-  `vite-plugin-istanbul` dans `.storybook/main.ts` (ne PAS utiliser
-  `@storybook/addon-coverage` : son preset vite exclut `**/*.stories.*` et casse
-  l'instrumentation des composants définis inline dans les stories). Accessibilité :
-  l'addon a11y est en `test: "error"` (`ui/.storybook/preview.tsx`) donc le test-runner
-  échoue sur toute violation axe, et le hook `postVisit` de `ui/.storybook/test-runner.ts`
-  écrit un rapport axe JSON par story dans `ui/storybook-axe/`. En CI (job `storybook`),
-  ces rapports + `coverage/storybook/coverage-summary.json` + `sb-results.json` sont
-  publiés dans l'artifact `storybook-artifacts` ; le job `uxdx-score` en extrait
-  `storybook-coverage.json` pour la moyenne avec la couverture vitest (entrée `coverage`
+  Lancer les tests des stories avec couverture : `npm run test-storybook -- --coverage`
+  (`@storybook/addon-vitest` dans Chromium, config `ui/vitest.storybook.config.ts`, sans
+  build ni serveur préalable). La couverture utilise istanbul (v8 perd les positions des
+  fichiers de stories sous Linux) et compte les stories. Accessibilité : l'addon a11y est
+  en `test: "error"` (`ui/.storybook/preview.tsx`), donc toute violation axe fait échouer
+  la story. En CI (job `storybook`), `sb-results.json` (rapport axe de chaque story) et
+  `storybook-coverage.json` sont publiés dans l'artifact `storybook-artifacts` ; le job
+  `uxdx-score` fait la moyenne de cette couverture avec celle de vitest (entrée `coverage`
   du score, voir [UXDX-SCORE.md](UXDX-SCORE.md)).
 
 ## 5. Revue
