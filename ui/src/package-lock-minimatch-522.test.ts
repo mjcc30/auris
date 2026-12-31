@@ -6,9 +6,8 @@ import { describe, expect, it } from "vitest";
 
 // #522 — Dependabot alerts #18 (DoS globparts, patched 11.0.1) and
 // #21 (escape(), patched 11.0.8), then GHSA-p9q2-3w37-w9wr (CPU DoS, patched
-// 11.0.25, #1052): no minimatch >=7.0.0 <11.0.25 may remain in the lock. The
-// package.json overrides push everything to ^11.0.25; this test blocks a lock
-// regression (e.g. a stale nested copy).
+// 11.0.25, #1052): no minimatch >=7.0.0 <11.0.25 may be in the lock. None is
+// left since Storybook 11 (#1187); this test blocks its return.
 
 const lock = JSON.parse(
   readFileSync(fileURLToPath(new URL("../package-lock.json", import.meta.url)), "utf-8"),
@@ -28,7 +27,6 @@ describe("package-lock.json — no vulnerable minimatch (#522)", () => {
     const entries = Object.entries(lock.packages).filter(([k]) =>
       k.endsWith("node_modules/minimatch"),
     );
-    expect(entries.length).toBeGreaterThan(0);
     for (const [path, p] of entries) {
       const vulnerable = cmp(p.version, "7.0.0") >= 0 && cmp(p.version, "11.0.25") < 0;
       expect(vulnerable, `${path}@${p.version} is vulnerable (minimatch alerts)`).toBe(false);
