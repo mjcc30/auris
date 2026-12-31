@@ -129,12 +129,17 @@ pub fn tracks() -> Vec<BrowseEntry> {
 struct FakeService {
     source: Source,
     folders: HashMap<String, Vec<BrowseEntry>>,
+    cover: Option<String>,
 }
 
 #[async_trait]
 impl SourceBackend for FakeService {
     fn source(&self) -> &Source {
         &self.source
+    }
+
+    fn cover_url(&self, _rel_path: &str) -> Option<String> {
+        self.cover.clone()
     }
 
     async fn list(&self, rel_path: &str) -> Result<Vec<BrowseEntry>> {
@@ -226,8 +231,28 @@ impl Server {
         let service = FakeService {
             source: self.source.clone(),
             folders,
+            cover: None,
         };
         self.sources.set_backend("s", Arc::new(service));
+    }
+
+    /// Stands a fake service in whose every cover is at `url`.
+    #[allow(dead_code)] // covers, for the #1138 tests
+    pub fn covers_at(&self, url: &str) {
+        let service = FakeService {
+            source: self.source.clone(),
+            folders: HashMap::new(),
+            cover: Some(url.to_string()),
+        };
+        self.sources.set_backend("s", Arc::new(service));
+    }
+
+    /// The body of `GET route?key=value`, as it is.
+    #[allow(dead_code)] // covers, for the #1138 tests
+    pub async fn bytes(&self, route: &str, key: &str, value: &str) -> Vec<u8> {
+        let url = format!("{}{route}", self.base);
+        let res = self.http.get(url).query(&[(key, value)]).send().await;
+        res.unwrap().bytes().await.unwrap().to_vec()
     }
 
     pub async fn post(&self, route: &str, body: Value) -> (u16, Value) {
