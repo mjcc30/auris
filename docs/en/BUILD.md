@@ -8,7 +8,8 @@ want to contribute, package it, or containerize it. All paths produce the same
 
 | Tool | Why | Version |
 |---|---|---|
-| Rust (via rustup) | builds the Cargo workspace | 1.100.1 pinned (`rust-toolchain.toml`), MSRV >= 1.88 (`rust-version`), edition 2024 |
+| Rust (via rustup) | builds the Cargo workspace | 1.100.1 pinned (`rust-toolchain.toml`), MSRV >= 1.89 (`rust-version`), edition 2024 |
+| C compiler (gcc, clang or MSVC) | `ring` and the bundled SQLite; for a cross build, the one of the target | — |
 | Node.js + npm | builds the UI (`ui/`) | recent LTS |
 | Python 3 | repo tooling (`tools/*.py`, i18n audit) | ≥ 3.10 |
 | ALSA dev (`libasound2-dev`), OpenSSL dev, pkg-config | native deps on Linux | — |

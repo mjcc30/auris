@@ -1,0 +1,150 @@
+//! What the library asks of a database. An adapter stores and finds records; it
+//! never computes an album or an artist.
+
+use std::collections::{BTreeMap, HashSet};
+
+use auris_core::{
+    Album, AppQueue, Artist, Bookmark, FavKind, Favorites, HistoryEntry, PinKind, Pins, Playlist,
+    ShareLink, SkipEntry, Track, UserData,
+};
+
+use crate::Result;
+
+/// sha256 of a picture.
+pub type Digest = [u8; 32];
+
+/// A thread holds one view or one change at a time: a second one is refused
+/// with `Busy`, as it could wait for the first one for ever.
+pub trait Store: Send + Sync {
+    /// To read a few records. It shows the store at one moment, whatever is
+    /// written meanwhile. Drop it soon.
+    fn view(&self) -> Result<Box<dyn View + '_>>;
+    /// The same for whole lists: a `view` does not wait for it.
+    fn long_view(&self) -> Result<Box<dyn View + '_>>;
+    /// To write. Waits for the change in progress: read the files before.
+    fn change(&self) -> Result<Box<dyn Change + '_>>;
+    /// `DiskFull` if the next changes would be refused: ask before a long work.
+    fn check_room(&self) -> Result<()>;
+}
+
+pub trait View: IndexRead + UserRead {
+    /// How many damaged records the lists read so far have left out. Do not
+    /// remove what a list no longer has unless this is 0.
+    fn damaged(&self) -> usize;
+}
+
+/// Reads see what this change has written. After an error of a write, or of the
+/// disk in a read, only a drop is possible: writes and `commit` are refused.
+pub trait Change: View + IndexWrite + UserWrite {
+    /// All or nothing; `Ok` once it is on the disk. A change dropped without it
+    /// leaves nothing.
+    fn commit(self: Box<Self>) -> Result<()>;
+}
+
+/// A record that cannot be read is `Damaged` when asked for by its id, address or
+/// key, and left out of the lists (see `View::damaged`).
+pub trait IndexRead {
+    fn track(&self, id: &str) -> Result<Option<Track>>;
+    fn track_by_uri(&self, uri: &str) -> Result<Option<Track>>;
+    fn track_count(&self) -> Result<usize>;
+    /// In no particular order.
+    fn each_track(&self, f: &mut dyn FnMut(Track)) -> Result<()>;
+
+    fn album(&self, id: &str) -> Result<Option<Album>>;
+    fn album_by_key(&self, key: &str) -> Result<Option<Album>>;
+    /// Each with the key it was put under, in no particular order.
+    fn albums(&self) -> Result<Vec<(String, Album)>>;
+    /// How many albums have a key that starts with `prefix`.
+    fn album_count(&self, prefix: &str) -> Result<usize>;
+
+    fn artist(&self, id: &str) -> Result<Option<Artist>>;
+    fn artist_by_key(&self, key: &str) -> Result<Option<Artist>>;
+    /// Each with the key it was put under, in no particular order.
+    fn artists(&self) -> Result<Vec<(String, Artist)>>;
+
+    /// Picture of a track.
+    fn cover(&self, track_id: &str) -> Result<Option<Digest>>;
+    /// Every picture a track has.
+    fn covers(&self) -> Result<HashSet<Digest>>;
+
+    /// Biography of an artist.
+    fn bio(&self, artist_key: &str) -> Result<Option<String>>;
+    /// Integrated loudness of a track, in LUFS.
+    fn loudness(&self, track_id: &str) -> Result<Option<f64>>;
+    fn loudness_count(&self) -> Result<usize>;
+
+    /// Tracks whose depth is still to be read again (#1089); `None` until
+    /// `list_unread_depths`.
+    fn unread_depths(&self) -> Result<Option<Vec<String>>>;
+}
+
+pub trait IndexWrite {
+    /// By id. An address has one track: another one that had it is removed.
+    fn put_track(&mut self, track: &Track) -> Result<()>;
+    fn remove_track(&mut self, id: &str) -> Result<()>;
+    /// By id. A key has one album: another one that had it is removed.
+    fn put_album(&mut self, key: &str, album: &Album) -> Result<()>;
+    fn remove_album(&mut self, id: &str) -> Result<()>;
+    /// As `put_album`.
+    fn put_artist(&mut self, key: &str, artist: &Artist) -> Result<()>;
+    fn remove_artist(&mut self, id: &str) -> Result<()>;
+    fn set_cover(&mut self, track_id: &str, picture: Option<&Digest>) -> Result<()>;
+    fn set_bio(&mut self, artist_key: &str, text: &str) -> Result<()>;
+    fn set_loudness(&mut self, track_id: &str, lufs: f64) -> Result<()>;
+    fn list_unread_depths(&mut self, track_ids: &[String]) -> Result<()>;
+    fn remove_unread_depth(&mut self, track_id: &str) -> Result<()>;
+}
+
+/// Damaged records: as `IndexRead`.
+pub trait UserRead {
+    /// In the order they were added.
+    fn favorites(&self) -> Result<Favorites>;
+    /// In the order they were added.
+    fn pins(&self) -> Result<Pins>;
+    /// Oldest first; plays of the same second in the order they were added.
+    fn history(&self) -> Result<Vec<HistoryEntry>>;
+    /// In the order they were added.
+    fn skips(&self) -> Result<Vec<SkipEntry>>;
+    /// By id.
+    fn playlists(&self) -> Result<Vec<Playlist>>;
+    fn playlist(&self, id: &str) -> Result<Option<Playlist>>;
+    /// By token.
+    fn shares(&self) -> Result<Vec<ShareLink>>;
+    fn share(&self, token: &str) -> Result<Option<ShareLink>>;
+    fn ratings(&self) -> Result<BTreeMap<String, u8>>;
+    /// By track.
+    fn bookmarks(&self) -> Result<Vec<Bookmark>>;
+    fn app_queue(&self) -> Result<Option<AppQueue>>;
+    /// Copy chosen for a `spotify:track:<id>`.
+    fn match_choice(&self, key: &str) -> Result<Option<String>>;
+    /// All of it, with the records it names.
+    fn user_data(&self) -> Result<UserData>;
+}
+
+pub trait UserWrite {
+    /// `false` if it was already so.
+    fn set_favorite(&mut self, kind: FavKind, id: &str, on: bool) -> Result<bool>;
+    /// `false` if it was already so.
+    fn set_pin(&mut self, kind: PinKind, id: &str, on: bool) -> Result<bool>;
+    /// Then keeps the `keep` latest plays.
+    fn add_play(&mut self, play: &HistoryEntry, keep: usize) -> Result<()>;
+    /// Then keeps the last `keep` skips.
+    fn add_skip(&mut self, skip: &SkipEntry, keep: usize) -> Result<()>;
+    fn put_playlist(&mut self, playlist: &Playlist) -> Result<()>;
+    /// `false` if there was none.
+    fn remove_playlist(&mut self, id: &str) -> Result<bool>;
+    fn put_share(&mut self, share: &ShareLink) -> Result<()>;
+    /// `false` if there was none.
+    fn remove_share(&mut self, token: &str) -> Result<bool>;
+    /// 0 removes the rating.
+    fn set_rating(&mut self, id: &str, rating: u8) -> Result<()>;
+    /// One per track.
+    fn put_bookmark(&mut self, bookmark: &Bookmark) -> Result<()>;
+    fn remove_bookmark(&mut self, track_id: &str) -> Result<()>;
+    fn set_app_queue(&mut self, queue: Option<&AppQueue>) -> Result<()>;
+    /// `None` forgets it. `false` if there was none before.
+    fn set_match_choice(&mut self, key: &str, chosen: Option<&str>) -> Result<bool>;
+    /// Replaces all the user data. A record it names is put in the index, unless
+    /// the index has one with this id: that one is more recent.
+    fn replace_all(&mut self, data: &UserData) -> Result<()>;
+}
