@@ -65,7 +65,7 @@ jobs:
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.action != 'closed')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v6
         with:
           node-version: 22
@@ -94,7 +94,7 @@ jobs:
     if: needs.build-preview.result == 'success'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
@@ -127,7 +127,7 @@ jobs:
     if: needs.deploy.result == 'success' && github.event_name != 'push' && github.event.action != 'closed'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: commentaire idempotent (marqueur auris-pr-preview)
         env:
           GH_TOKEN: ${{ github.token }}
@@ -151,7 +151,7 @@ jobs:
     if: github.event_name == 'pull_request' && github.event.action == 'closed'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: supprimer l'artefact pr-preview-${{ github.event.inputs.pr_number || github.event.pull_request.number || 'main' }} (best-effort)
         env:
           GH_TOKEN: ${{ github.token }}

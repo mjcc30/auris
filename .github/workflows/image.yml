@@ -34,7 +34,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: dépendances
         run: |
           # The unused preinstalled Microsoft apt repo can answer 403 and fail `apt-get update`.
