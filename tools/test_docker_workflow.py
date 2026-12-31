@@ -22,6 +22,7 @@ import unittest
 from pathlib import Path
 
 import check
+from test_release_publish_guard import split_workflow
 
 ROOT = Path(__file__).resolve().parent.parent
 DOCKER_YML = ROOT / ".github" / "workflows" / "docker.yml"
@@ -95,6 +96,83 @@ class ManifestStepTest(unittest.TestCase):
         # both arch-suffixed sources must be referenced
         self.assertIn("-amd64", script)
         self.assertIn("-arm64", script)
+
+
+IMG = "ghcr.io/mjcc30/auris"
+MAIN = "refs/heads/main"
+RELEASE = "refs/tags/v9.8.7"
+# what docker/metadata-action v6 emits on a version tag
+RELEASE_TAGS = [f"{IMG}:{t}" for t in ("9.8.7", "9.8", "latest", "sha-c2dade9")]
+PTAGS_STEP = "Tags suffixés par plateforme"
+
+
+def run_step(step: str, ref: str, tags: list) -> str:
+    """Output of a step's script for a ref, with a `docker` that only prints its arguments."""
+    script = extract_run_block(DOCKER_YML.read_text(encoding="utf-8"), step)
+    for expression, value in (
+        ("github.repository_owner", "mjcc30"),
+        ("steps.meta.outputs.tags", "\n".join(tags)),
+        ("matrix.arch", "amd64"),
+    ):
+        script = script.replace("${{ " + expression + " }}", value)
+    setup = (
+        f"set -e\nGITHUB_REF={ref}\nGITHUB_REF_NAME={ref.rsplit('/', 1)[1]}\n"
+        'GITHUB_OUTPUT="$(mktemp)"\ndocker() { echo "docker $*"; }\n'
+    )
+    # no /dev/stdout: WSL's bash, the `bash` of a Windows PATH, refuses it on a pipe
+    teardown = '\ncat "$GITHUB_OUTPUT"\nrm -f "$GITHUB_OUTPUT"\n'
+    proc = subprocess.run(["bash"], input=(setup + script + teardown).encode("utf-8"), capture_output=True, check=True)
+    return proc.stdout.decode("utf-8")
+
+
+@unittest.skipUnless(shutil.which("bash"), "bash not available")
+class VersionApprovalTest(unittest.TestCase):
+    """#985: the tags of a version are public only after the `release` approval."""
+
+    def pushed(self, ref, tags):
+        out = run_step(PTAGS_STEP, ref, tags)
+        return out.split("list<<EOF\n")[1].split("\nEOF")[0].splitlines()
+
+    def created(self, ref, tags):
+        out = run_step(STEP_NAME, ref, tags)
+        return [l.split()[5:] for l in out.splitlines() if l.startswith("docker buildx imagetools create -t ")]
+
+    def test_before_the_approval_a_version_pushes_a_staging_tag_only(self):
+        self.assertEqual(self.pushed(RELEASE, RELEASE_TAGS), [f"{IMG}:staging-v9.8.7-amd64"])
+
+    def test_main_pushes_the_same_tags_as_before(self):
+        self.assertEqual(
+            self.pushed(MAIN, SAMPLE_TAGS.splitlines()),
+            [f"{IMG}:edge-amd64", f"{IMG}:sha-c2dade9-amd64"],
+        )
+
+    def test_the_final_tags_of_a_version_come_from_its_staging_images(self):
+        staging = f"{IMG}:staging-v9.8.7"
+        self.assertEqual(
+            self.created(RELEASE, RELEASE_TAGS),
+            [[t, f"{staging}-amd64", f"{staging}-arm64"] for t in RELEASE_TAGS],
+        )
+
+    def test_the_final_tags_of_main_come_from_their_own_images(self):
+        tags = SAMPLE_TAGS.splitlines()
+        self.assertEqual(self.created(MAIN, tags), [[t, f"{t}-amd64", f"{t}-arm64"] for t in tags])
+
+    def test_a_version_waits_for_the_release_environment_and_the_release(self):
+        _, jobs = split_workflow(DOCKER_YML.read_text(encoding="utf-8"))
+        approve = jobs["approve"]
+        self.assertIn("\n    if: startsWith(github.ref, 'refs/tags/v')\n", approve)
+        self.assertIn("\n    needs: build\n", approve)
+        self.assertIn("\n    environment: release\n", approve)
+        self.assertIn('gh release view "$GITHUB_REF_NAME"', approve)
+        # A refused or failed approval stops the tags; the nightly image skips it.
+        manifest = jobs["manifest"]
+        self.assertIn("\n    needs: [build, approve]\n", manifest)
+        self.assertIn(
+            "if: ${{ !cancelled() && needs.build.result == 'success' && needs.approve.result == "
+            "(startsWith(github.ref, 'refs/tags/v') && 'success' || 'skipped') }}",
+            manifest,
+        )
+        self.assertNotIn("environment:", jobs["build"])
 
 
 class ImageUiTest(unittest.TestCase):

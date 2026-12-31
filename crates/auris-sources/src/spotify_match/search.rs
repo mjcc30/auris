@@ -97,22 +97,17 @@ async fn search_source(
     want: &SpotifyTrack,
 ) -> Result<Vec<BrowseEntry>> {
     let id = source.id.clone();
-    let joined = |e: tokio::task::JoinError| AurisError::other(format!("recherche (join): {e}"));
     match source.kind {
         // web search whatever the source setting: YouTube Music listings
         // carry neither the artist nor the duration
         SourceKind::Youtube { .. } => {
             let query = search_query(want);
-            tokio::task::spawn_blocking(move || crate::youtube::search_sync(&id, &query, false))
-                .await
-                .map_err(joined)?
+            crate::blocking(move || crate::youtube::search_sync(&id, &query, false)).await?
         }
         // search results are items: their files are listed
         SourceKind::Archive => {
             let query = archive_query(want);
-            tokio::task::spawn_blocking(move || crate::archive::match_files_sync(&id, &query))
-                .await
-                .map_err(joined)?
+            crate::blocking(move || crate::archive::match_files_sync(&id, &query)).await?
         }
         _ => {
             let backend = manager

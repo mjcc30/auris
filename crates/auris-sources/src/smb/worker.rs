@@ -7,7 +7,7 @@ use std::sync::mpsc::{Receiver, SyncSender};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use auris_core::{AurisError, Result};
+use auris_core::{AurisError, Result, contain_async};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use super::join_path;
@@ -22,12 +22,13 @@ const IO_TIMEOUT: Duration = Duration::from_secs(30);
 const CALL_TIMEOUT: Duration = Duration::from_secs(45);
 
 /// Runs an SMB operation with a timeout: a NAS asleep or crashed must not
-/// block the worker (and therefore all reads) forever.
+/// block the worker (and therefore all reads) forever. A panic on what the NAS
+/// answered is an error of this operation, the next one is served (#1129).
 async fn io<T, F>(timeout: Duration, what: String, fut: F) -> Result<T>
 where
     F: std::future::Future<Output = std::result::Result<T, smb2::Error>>,
 {
-    match tokio::time::timeout(timeout, fut).await {
+    match contain_async(tokio::time::timeout(timeout, fut)).await? {
         Ok(Ok(v)) => Ok(v),
         Ok(Err(e)) => Err(AurisError::Network(format!("{what}: {e}"))),
         Err(_) => Err(AurisError::Network(format!(

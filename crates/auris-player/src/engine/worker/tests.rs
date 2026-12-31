@@ -177,6 +177,58 @@ fn a_jump_drops_what_the_stretcher_held_and_keeps_the_tempo_1080() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// The jump comes while the held pieces are sent: the ring is full, and nobody
+/// reads it before the decoder took the jump. The piece decoded just before
+/// went into the emptied stretcher, then came out with the sound after it.
+#[test]
+fn a_jump_while_the_held_pieces_are_sent_drops_the_last_one_1117() {
+    let dir = std::env::temp_dir().join(format!("auris-stretch-1117-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    write_two_levels(&dir.join("a.wav"), 176_000, 240_000);
+    let source = auris_core::Source::new_local("local", dir.to_str().unwrap());
+    let uri = format!("src://{}/a.wav", source.id);
+    let sources = Arc::new(SourcesManager::new(vec![source]).unwrap());
+
+    let worker = spawn_worker(sources, uri, 0, true, false);
+    worker.cmd_tx.send(WorkerCmd::SetAutomix).unwrap();
+    let next = || worker.msg_rx.recv_timeout(Duration::from_secs(20));
+    let mut cons = None;
+    loop {
+        match next().expect("no BPM") {
+            WorkerMsg::Ready { cons: c, .. } => cons = Some(c),
+            WorkerMsg::Bpm(_) => break,
+            _ => {}
+        }
+    }
+    worker.cmd_tx.send(WorkerCmd::SetTempoRatio(1.05)).unwrap();
+    let mut cons = cons.expect("no ring");
+    // 20 s are held, the ring takes 14 s of them
+    worker.cmd_tx.send(WorkerCmd::Seek(25.0, 1)).unwrap();
+    while !matches!(next().expect("no jump"), WorkerMsg::Seeked(_)) {}
+    assert!(cons.is_full(), "all was sent before the jump");
+
+    let (mut before, mut frames) = (0, 0);
+    loop {
+        // read first: the end is only told once the ring is empty
+        let msg = worker.msg_rx.try_recv();
+        while let Some(c) = cons.try_pop() {
+            if let (1, ChunkData::F32(v)) = (c.generation, c.data) {
+                before += v.chunks(2).filter(|f| f[0] > 0.0).count();
+                frames += v.len() / 2;
+            }
+        }
+        if matches!(msg, Ok(WorkerMsg::EndOfTrack)) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    worker.stop();
+    let _ = std::fs::remove_dir_all(dir);
+    assert_eq!(before, 0, "frames from before the jump, of {frames}");
+    // 5 s are left, plus at most the packet the jump landed in, all at 1.05
+    assert!((42_000..=43_210).contains(&frames), "{frames} frames");
+}
+
 #[test]
 fn a_jump_drops_what_automix_still_held_1074() {
     let dir = std::env::temp_dir().join(format!("auris-hold-1074-{}", std::process::id()));

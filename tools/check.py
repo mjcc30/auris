@@ -56,7 +56,7 @@ def areas(files):
             found.add("rust")
             if f.startswith("crates/auris-web/src/"):  # a new route needs a mock
                 found.add("tools")
-        elif f.startswith(("tools/", ".githooks/", ".github/workflows/", "packaging/auris-self-install")) or f in ("Dockerfile", ".dockerignore", ".gitlab-ci.yml", "install.sh", "uninstall.sh"):
+        elif f.startswith(("tools/", ".githooks/", ".github/workflows/", "packaging/auris-self-install", "packaging/nix/")) or f in ("Dockerfile", ".dockerignore", ".gitlab-ci.yml", "install.sh", "uninstall.sh"):
             found.add("tools")
         elif f.startswith("ui/"):
             found.add("ui")

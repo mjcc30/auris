@@ -853,6 +853,8 @@
   "Paroles": "Lyrics",
   "Rechercher dans Auris": "Search in Auris",
   "Paroles introuvables pour ce titre.": "No lyrics found for this title.",
+  "Aucune parole trouvée pour cette piste.": "No lyrics found for this track.",
+  "Paroles indisponibles pour le moment.": "Lyrics are unavailable right now.",
   "Ajoutez Auris à votre écran d'accueil.": "Add Auris to your home screen.",
   "Pour installer Auris, touchez {icon} Partager, puis « Sur l'écran d'accueil ».": "To install Auris, tap {icon} Share, then “Add to Home Screen”.",
   "Auris s'ouvre dans sa propre fenêtre, sans la barre du navigateur.": "Auris opens in its own window, without the browser bar.",

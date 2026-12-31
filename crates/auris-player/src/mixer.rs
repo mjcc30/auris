@@ -54,6 +54,11 @@ pub enum MixerCmd {
         /// The decoder of B pushed its last frame.
         b_ended: Arc<AtomicBool>,
     },
+    /// Sent before a `StartCrossfade`, which the engine then follows like a
+    /// `PlayNext`: the counter goes on, and the mixer waits for the frames of
+    /// the current source until its decoder ended. Without it, what its ring
+    /// holds is all that is left of it.
+    Handover(Arc<Handover>),
     /// Gapless: this track starts at the frame that follows the last one of
     /// the current source. The counter goes on: `Handover` says where it starts.
     PlayNext {
@@ -61,8 +66,8 @@ pub enum MixerCmd {
         channels: usize,
         handover: Arc<Handover>,
     },
-    /// The track taken by the last `PlayNext` is not wanted any more: back to
-    /// the one before it.
+    /// The track of the last `PlayNext` or `StartCrossfade` is not wanted any
+    /// more, whether it waits or is already sent: back to the one before it.
     BackToCurrent,
     /// Cancels an ongoing crossfade: we switch back to source B alone.
     CancelCrossfade,
@@ -193,13 +198,11 @@ fn run(
     let mut pace_margin: u64 = 2 * 48000;
     let mut xf: Option<Xf> = None;
     let mut next: Option<Next> = None;
-    // source replaced by the last `PlayNext`, for `BackToCurrent`
+    // for the `StartCrossfade` that follows
+    let mut handover: Option<Arc<Handover>> = None;
+    // source replaced by the last change of track, for `BackToCurrent`
     let mut before: Option<(Cons, usize)> = None;
     let mut received = 0u64;
-    // partially consumed F32 stash: (interleaved samples, offset)
-    let mut stash_a: Option<(Vec<f32>, usize)> = None;
-    // chunk of B about to be mixed
-    let mut stash_b: Option<Vec<f32>> = None;
 
     'outer: loop {
         // drains the pending commands
@@ -218,10 +221,9 @@ fn run(
                     xf = None;
                     next = None;
                     before = None;
-                    stash_a = None;
-                    stash_b = None;
                     frames.store(0, Ordering::SeqCst);
                 }
+                Ok(MixerCmd::Handover(h)) => handover = Some(h),
                 Ok(MixerCmd::StartCrossfade {
                     cons_b,
                     xf_frames,
@@ -239,8 +241,6 @@ fn run(
                         src = Some(cons_b);
                         src_channels = channels.max(1);
                         xf = None;
-                        stash_a = None;
-                        stash_b = None;
                         frames.store(0, Ordering::SeqCst);
                     } else {
                         xf = Some(Xf {
@@ -252,8 +252,10 @@ fn run(
                             gen_b,
                             start_at,
                             b_ended,
+                            handover: handover.take(),
+                            a: Vec::new(),
+                            b: None,
                         });
-                        stash_b = None;
                         tracing::debug!(
                             "mixer: StartCrossfade recu (frames={}, start_at={start_at}, xf_frames={xf_frames}, generation={})",
                             frames.load(Ordering::SeqCst),
@@ -266,6 +268,7 @@ fn run(
                     channels,
                     handover,
                 }) => {
+                    before = None;
                     next = Some(Next {
                         cons,
                         channels: channels.max(1),
@@ -273,7 +276,11 @@ fn run(
                     });
                 }
                 Ok(MixerCmd::BackToCurrent) => {
-                    if let Some((cons, channels)) = before.take() {
+                    // one that waits or fades in left the current source in place
+                    if next.take().is_none()
+                        && xf.take().is_none()
+                        && let Some((cons, channels)) = before.take()
+                    {
                         src = Some(cons);
                         src_channels = channels;
                     }
@@ -282,8 +289,6 @@ fn run(
                     if let Some(x) = xf.take() {
                         src = Some(x.cons_b);
                         src_channels = x.channels;
-                        stash_a = None;
-                        stash_b = None;
                     }
                 }
                 Ok(MixerCmd::SetCount(n)) => frames.store(n, Ordering::SeqCst),
@@ -292,12 +297,13 @@ fn run(
             }
         }
         if let Some(x) = xf.take_if(|x| x.done >= x.xf_frames) {
-            // fade finished: B becomes the main source, the counter
-            // restarts at the current position in B (the xf_frames mixed)
-            src = Some(x.cons_b);
+            // fade finished: B becomes the main source
+            before = src.replace(x.cons_b).map(|cons| (cons, src_channels));
             src_channels = x.channels;
-            stash_a = None;
-            frames.store(x.xf_frames as u64, Ordering::SeqCst);
+            if x.handover.is_none() {
+                // the counter restarts at the current position in B
+                frames.store(x.xf_frames as u64, Ordering::SeqCst);
+            }
             tracing::debug!(
                 "mixer: fondu termine, B devient la source (frames={})",
                 x.xf_frames
@@ -307,23 +313,33 @@ fn run(
         applied.store(received - u64::from(xf.is_some()), Ordering::SeqCst);
 
         // Real end of playback: nothing left to push (source empty, no
-        // fade, no stash) and the output ring is empty (all consumed
+        // fade) and the output ring is empty (all consumed
         // by the callback). Set back to false at each push below.
         let is_drained = xf.is_none()
             && next.is_none()
-            && stash_a.is_none()
-            && stash_b.is_none()
             && prod.is_empty()
             && src.as_ref().map(|c| c.is_empty()).unwrap_or(true);
         drained.store(is_drained, Ordering::SeqCst);
 
+        // Real-time pacing: we do not push more than `pace_margin`
+        // frames beyond what the callback has already consumed, to
+        // keep the end of the track available in the source ring (the
+        // crossfade mixes it with the start of the next track).
+        let ahead = frames
+            .load(Ordering::SeqCst)
+            .saturating_sub(frames_out.load(Ordering::SeqCst));
+        if ahead >= pace_margin {
+            std::thread::sleep(Duration::from_millis(2));
+            continue;
+        }
+
         if let Some(x) = xf.as_mut() {
             // --- mode crossfade ---
             // Before start_at, we forward A as-is (B is only pre-decoded).
-            if frames.load(Ordering::SeqCst) < x.start_at {
+            if !x.started() && frames.load(Ordering::SeqCst) < x.start_at {
                 if let Some(cons) = src.as_mut() {
                     // read before the ring, like every end of track below
-                    let a_over = !cons.write_is_held();
+                    let a_over = x.a_ended() || !cons.write_is_held();
                     match cons.try_pop() {
                         Some(chunk)
                             if chunk.generation == x.gen_a
@@ -331,10 +347,10 @@ fn run(
                         {
                             let fr = chunk.data.frames(x.channels) as u64;
                             frames.fetch_add(fr, Ordering::SeqCst);
-                            // re-tagged with the current generation (bump at the fade)
-                            let gnow = generation.load(Ordering::SeqCst);
+                            // not the generation read now: a jump may just have
+                            // changed it, and this comes from before
                             let chunk = Chunk {
-                                generation: gnow,
+                                generation: x.gen_b,
                                 data: chunk.data,
                             };
                             if !push_chunk(&mut prod, &stop, chunk) {
@@ -352,14 +368,14 @@ fn run(
                 continue;
             }
             // A chunk of B is needed to move forward (A stays buffered otherwise).
-            if stash_b.is_none() {
+            if x.b.is_none() {
                 let b_over = x.b_ended.load(Ordering::SeqCst) || !x.cons_b.write_is_held();
                 match x.cons_b.try_pop() {
                     Some(Chunk {
                         generation: cg,
                         data: ChunkData::F32(v),
                     }) if cg == x.gen_b || cg == generation.load(Ordering::SeqCst) => {
-                        stash_b = Some(v);
+                        x.b = Some(v);
                     }
                     Some(Chunk {
                         data: ChunkData::I24Dop(_),
@@ -370,13 +386,14 @@ fn run(
                         let x = xf.take().unwrap();
                         src = Some(x.cons_b);
                         src_channels = x.channels;
-                        stash_a = None;
                         continue;
                     }
                     Some(_) => continue, // stale generation: dropped
                     // B is shorter than the fade: it ends here
                     None if b_over => {
-                        x.xf_frames = x.done;
+                        if x.start(frames.load(Ordering::SeqCst)) {
+                            x.xf_frames = x.done;
+                        }
                         continue;
                     }
                     None => {
@@ -385,29 +402,37 @@ fn run(
                     }
                 }
             }
-            // A remaining (optional)
-            if stash_a.is_none()
-                && let Some(cons) = src.as_mut()
-            {
-                match cons.try_pop() {
+            if !x.start(frames.load(Ordering::SeqCst)) {
+                std::thread::sleep(Duration::from_millis(1));
+                continue; // given up: `BackToCurrent` is on its way
+            }
+            // as many frames of A, whatever the size of its chunks
+            while x.wants_a() {
+                let a_over = x.a_ended()
+                    || x.handover.is_none()
+                    || src.as_ref().is_none_or(|cons| !cons.write_is_held());
+                match src.as_mut().and_then(|cons| cons.try_pop()) {
                     Some(Chunk {
                         generation: cg,
                         data: ChunkData::F32(v),
-                    }) if cg == x.gen_a => stash_a = Some((v, 0)),
+                    }) if cg == x.gen_a => x.a.extend(v),
                     Some(_) => {} // dropped
-                    None => {}
+                    None if a_over => break,
+                    None => {
+                        std::thread::sleep(Duration::from_millis(1));
+                        continue 'outer;
+                    }
                 }
             }
-            // mixes the whole chunk B with the equal-power curve
-            let out = x.mix(&mut stash_a, &stash_b.take().unwrap());
+            let out = x.mix();
             let pushed_frames = (out.len() / x.channels) as u64;
             frames.fetch_add(pushed_frames, Ordering::SeqCst);
-            let gnow = generation.load(Ordering::SeqCst);
+            let generation = x.gen_b;
             if !push_chunk(
                 &mut prod,
                 &stop,
                 Chunk {
-                    generation: gnow,
+                    generation,
                     data: ChunkData::F32(out),
                 },
             ) {
@@ -415,17 +440,6 @@ fn run(
             }
         } else if let Some(cons) = src.as_mut() {
             // --- normal mode: forward ---
-            // Real-time pacing: we do not push more than `pace_margin`
-            // frames beyond what the callback has already consumed, to
-            // keep the end of the track available in the source ring (the
-            // crossfade mixes it with the start of the next track).
-            let ahead = frames
-                .load(Ordering::SeqCst)
-                .saturating_sub(frames_out.load(Ordering::SeqCst));
-            if ahead >= pace_margin {
-                std::thread::sleep(Duration::from_millis(2));
-                continue;
-            }
             // Read before the ring: a decoder that ended pushes nothing more. One
             // that failed ended too, or left its side of the ring.
             let over = next
@@ -462,3 +476,7 @@ fn run(
 #[cfg(test)]
 #[path = "mixer_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "mixer/fade_tests.rs"]
+mod fade_tests;
